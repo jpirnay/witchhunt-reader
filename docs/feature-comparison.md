@@ -242,7 +242,7 @@ Transfer over the serial cable.
 | USB Transfer over the serial cable | ✅ | ❌ USB Drive instead | ❌ | ❌ |
 | Clock | ⚠️ X3 chip; X4 software clock, uses more battery | ✅ chip on all three | ⚠️ X3 only | ✅ boards with a clock chip |
 | KOReader sync in the background | ⚠️ on closing a book only | ✅ also on wake, sleep, while reading | ❌ manual | ❌ manual |
-| Bluetooth page-turn remotes | ❌ not yet (an X3 test build runs the radio in the second framebuffer's memory) | ⚠️ development builds for now; paused while Wi-Fi is on | ⚠️ in a book only, paused while a chapter indexes | ✅ |
+| Bluetooth page-turn remotes | ❌ not yet (an X3 test build runs the radio in the second framebuffer's memory) | ⚠️ development builds for now; linked through background KOReader syncs, off on Wi-Fi screens | ⚠️ in a book only, paused while a chapter indexes | ✅ |
 | Highlights and clippings | ❌ | ❌ | ⚠️ 256 per book | ✅ 1,024 per book |
 | Cover Grid home theme | ✅ cover themes on both | ✅ | ❌ needs PSRAM | ✅ |
 | Font area in flash | ⚠️ 3.0 MB (384 KB hold hyphenation) | ✅ 3.4 MB | — | — |
