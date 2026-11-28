@@ -12,6 +12,7 @@
 
 #include <utility>
 
+#include "BleRadio.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
 #include "KOReaderSyncMetadata.h"
@@ -164,14 +165,24 @@ bool KOReaderAutoSync::jobActive() { return KOReaderSyncWorker::isBusy(); }
 
 bool KOReaderAutoSync::heapAllowsBackgroundSession(const char* what) {
   constexpr uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-  const uint32_t freeInternal = heap_caps_get_free_size(caps);
-  const uint32_t contigInternal = heap_caps_get_largest_free_block(caps);
-  if (freeInternal < wifi_session::kMinFreeInternalBytes || contigInternal < wifi_session::kMinLargestInternalBytes) {
-    LOG_DBG("AutoSync", "%s skipped: internal heap too tight (free=%lu contig=%lu)", what,
-            static_cast<unsigned long>(freeInternal), static_cast<unsigned long>(contigInternal));
-    return false;
+  const auto fits = [] {
+    return heap_caps_get_free_size(caps) >= wifi_session::kMinFreeInternalBytes &&
+           heap_caps_get_largest_free_block(caps) >= wifi_session::kMinLargestInternalBytes;
+  };
+  if (fits()) return true;
+#if FREEINK_CAP_BLE_HID_HOST
+  // A Bluetooth remote's radio holds about 47 KB of internal RAM. Where the session and the radio do not fit together
+  // (the T5S3: 66.6 KB free with it up), the radio steps aside for this session and comes back after it; before, the
+  // session was skipped for as long as a remote was on.
+  if (BleRadio::status().on && BleRadio::yieldForWifi() && fits()) {
+    LOG_INF("AutoSync", "%s: the Bluetooth radio stepped aside for it", what);
+    return true;
   }
-  return true;
+#endif
+  LOG_DBG("AutoSync", "%s skipped: internal heap too tight (free=%lu contig=%lu)", what,
+          static_cast<unsigned long>(heap_caps_get_free_size(caps)),
+          static_cast<unsigned long>(heap_caps_get_largest_free_block(caps)));
+  return false;
 }
 
 bool KOReaderAutoSync::pullEnabled() { return KOREADER_STORE.hasCredentials() && KOREADER_STORE.getSyncOnWake(); }

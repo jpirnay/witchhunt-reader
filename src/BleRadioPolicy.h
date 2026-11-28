@@ -77,30 +77,46 @@ constexpr Keep whileRunning(const bool linked, const bool connecting, const uint
 // A start refused for memory is tried again after this long, or as soon as a book opens.
 inline constexpr uint32_t kRetryAfterRefusalMs = 30u * 1000u;
 
+// A radio that stepped aside for a background Wi-Fi session (BleRadio::yieldForWifi) starts again once that session is
+// over, or after this long if Wi-Fi never came up (the session was dropped before it began).
+inline constexpr uint32_t kWifiYieldHoldMs = 20u * 1000u;
+
 // What the loop task knows on a pass, for whether the radio is on.
 struct Wish {
-  bool wanted;       // switched on with a remote saved, the Bluetooth Remote screen open, or a serial start
-  bool wifiOn;       // Wi-Fi is up: the radio waits for it to go (plan step 4 puts the two side by side)
-  bool storageBusy;  // USB Drive has the card
-  bool idleLatched;  // stopped for idleness, and nothing has woken it since
-  bool retryDue;     // no refusal since the last start, or kRetryAfterRefusalMs since it
+  bool wanted;          // switched on with a remote saved, the Bluetooth Remote screen open, or a serial start
+  bool wifiOn;          // Wi-Fi is up
+  bool wifiForeground;  // a screen that uses Wi-Fi is open (File Transfer, OPDS, an update, ...)
+  bool wifiYield;       // the radio stepped aside for a background Wi-Fi session that is not over yet
+  bool storageBusy;     // USB Drive has the card
+  bool idleLatched;     // stopped for idleness, and nothing has woken it since
+  bool retryDue;        // no refusal since the last start, or kRetryAfterRefusalMs since it
 };
 
 enum class Decision : uint8_t {
   Keep,  // as it is; a running radio goes on to whileRunning()
   Start,
   StopUnwanted,  // switched off
-  StopWifi,      // Wi-Fi came up
+  StopWifi,      // a Wi-Fi screen opened
 };
 
 // For a radio that is on (`on`) or off, not stopping.
+//
+// A Wi-Fi screen stops the radio: nobody turns pages there, and an upload ran 25-45 % slower beside a linked remote
+// (X4 Pro, 2 MB over WebDAV). A background session (the reader's KOReader sync) runs beside it, so the remote keeps
+// turning pages through the sync; where the heap has no room for both, the sync's gate makes the radio step aside first
+// (BleRadio::yieldForWifi). A radio that is off starts only with Wi-Fi off: a start must not take the memory a session
+// already counted on.
 constexpr Decision decide(const bool on, const Wish& w) {
   if (on) {
     if (!w.wanted) return Decision::StopUnwanted;
-    if (w.wifiOn) return Decision::StopWifi;
+    if (w.wifiForeground) return Decision::StopWifi;
     return Decision::Keep;
   }
-  if (w.wanted && !w.wifiOn && !w.storageBusy && !w.idleLatched && w.retryDue) return Decision::Start;
+  // Nor while a Wi-Fi screen is open, its Wi-Fi up or not yet: the stop above would follow on the next pass (an X4 Pro
+  // went through 58 starts in 2.5 s on File Transfer's network picker).
+  if (w.wanted && !w.wifiOn && !w.wifiForeground && !w.wifiYield && !w.storageBusy && !w.idleLatched && w.retryDue) {
+    return Decision::Start;
+  }
   return Decision::Keep;
 }
 
