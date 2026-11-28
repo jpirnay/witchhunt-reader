@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 
 #include "activities/Activity.h"
@@ -8,7 +9,7 @@
 #include "components/UiAppHost.h"
 #include "util/ButtonNavigator.h"
 
-enum class SettingAction;
+enum class SettingAction : uint8_t;  // as declared in SettingInfo.h
 struct Rect;
 
 class UiListActivity : public Activity, protected UiAppHost {

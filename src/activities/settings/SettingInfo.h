@@ -9,7 +9,9 @@
 
 #include "CrossPointSettings.h"
 
-enum class SettingType { TOGGLE, ENUM, ACTION, VALUE, STRING };
+// One byte, as SettingAction (and its forward declaration in UiListActivity.h): the Settings screen keeps a copy of
+// every row, so a row's size is paid about 200 times there. On the X3, 8 more bytes a row took 1.6 KB of its heap.
+enum class SettingType : uint8_t { TOGGLE, ENUM, ACTION, VALUE, STRING };
 
 // What a setting NEEDS from the hardware, so the list can ask "can this board
 // do it" instead of "which board is this".
@@ -61,7 +63,7 @@ enum class SettingRequires : uint8_t {
   BleRadio,
 };
 
-enum class SettingAction {
+enum class SettingAction : uint8_t {
   None,
   RemapFrontButtons,
   ButtonActionsOverview,
