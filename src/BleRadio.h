@@ -8,7 +8,10 @@
 #include "BleRemoteKeyTable.h"
 
 // The one owner of the Bluetooth LE radio: the only code that starts, polls and stops the SDK's BleKeyboardHost
-// (BleHid). Loop task only, no task of its own; the rules it follows are BleRadioPolicy.h.
+// (BleHid). Loop task, no task of its own; the rules it follows are BleRadioPolicy.h. On the C3 the radio's heap is a
+// pool in the secondary framebuffer, held as a standing lend (HalDisplay::lendSecondaryBufferStanding), and whatever
+// needs the block back stops the radio from its own task (the render task's section build, say) through the lend's
+// callback; a mutex keeps that stop and the loop task's calls apart.
 //
 // It is up while the user has the remote switched on (SETTINGS.bleRemote) and a remote saved, or the Bluetooth Remote
 // screen is open (BleRadioPolicy::decide). It stays up through the reader's background Wi-Fi (its KOReader sync) where
@@ -19,9 +22,13 @@
 // While the radio is up the CPU stays at full speed and the chip out of light sleep (HalPowerManager::setRadioActive):
 // the controller needs the 80 MHz APB clock, as WiFi does.
 //
-// Builds without a BLE host linked (HalCapabilities::hasBleRadio() false: the C3 boards, the S3 release envs) get the
-// inline stubs below, so callers need no #if and those builds link no Bluetooth code; they do not compile
-// src/BleRadio.cpp at all ([base] build_src_filter in platformio.ini says why).
+// On the C3 (lib/hal/HalBlePool.h) it is up in a book and on the Bluetooth Remote screen only (Home lends the same
+// block to its cover decodes), and once something has taken the block back it starts again when the block has been home
+// for BleRadioPolicy::kPoolSettleMs.
+//
+// Builds without a BLE host linked (HalCapabilities::hasBleRadio() false: the release envs) get the inline stubs below,
+// so callers need no #if and those builds link no Bluetooth code; they do not compile src/BleRadio.cpp at all ([base]
+// build_src_filter in platformio.ini says why).
 namespace BleRadio {
 
 enum class StartResult : uint8_t {
@@ -35,6 +42,8 @@ enum class StartResult : uint8_t {
   RolledBack,    // came up, then BleRadioPolicy::afterStart took it down again
   BeginFailed,   // BleHid.begin() refused
   Stopping,      // an earlier stop has not finished
+  BufferBusy,    // the C3: the secondary framebuffer, the radio's pool, is lent to something else
+  PoolFailed,    // the C3: no pool in the block, or the controller's allocations were not routed to it
 };
 
 enum class StopReason : uint8_t {
@@ -44,8 +53,9 @@ enum class StopReason : uint8_t {
   Sleep,
   ExclusiveStorage,
   RolledBack,
-  Unwanted,  // the user switched the remote off
-  WifiOn,    // Wi-Fi came up; the radio starts again once it is gone
+  Unwanted,   // the user switched the remote off
+  WifiOn,     // Wi-Fi came up; the radio starts again once it is gone
+  Reclaimed,  // the C3: something needed the secondary framebuffer back (a section build, a release, sleep)
 };
 
 // What the loop task knows on a pass (main.cpp builds it).
@@ -84,6 +94,13 @@ struct Status {
   size_t largestAfter = 0;
   uint32_t lastBeginMs = 0;  // how long the last begin() took
   uint32_t lastEndMs = 0;    // how long the last finished stop took
+  // The C3's pool (lib/hal/HalBlePool.h): whether this build has it, what is allocated in it now and at most since the
+  // radio last started, the allocations it could not take, and how often the block was asked back since boot.
+  bool pooled = false;
+  size_t poolUsed = 0;
+  size_t poolPeak = 0;
+  uint32_t poolSpills = 0;
+  uint32_t reclaims = 0;
 };
 
 const char* name(StartResult result);

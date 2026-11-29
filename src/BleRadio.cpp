@@ -4,11 +4,17 @@
 #include <Arduino.h>
 #include <BleKeyboardHost.h>
 #include <FileReplace.h>
+#include <GfxRenderer.h>
+#include <HalBlePool.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <strings.h>
+
+#include <optional>
 
 #include "BleRadioPolicy.h"
 #include "BleRemoteKeyFile.h"
@@ -16,6 +22,11 @@
 #include "ButtonEventManager.h"
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
+#include "activities/Activity.h"  // complete before ActivityManager.h, which holds activities by unique_ptr
+#include "activities/ActivityManager.h"
+#include "activities/RenderLock.h"
+
+extern GfxRenderer renderer;  // main.cpp: the C3's pool is its secondary framebuffer
 #endif
 
 #include <cstdio>
@@ -50,6 +61,10 @@ const char* name(const StartResult result) {
       return "BeginFailed";
     case StartResult::Stopping:
       return "Stopping";
+    case StartResult::BufferBusy:
+      return "BufferBusy";
+    case StartResult::PoolFailed:
+      return "PoolFailed";
   }
   return "?";
 }
@@ -72,6 +87,8 @@ const char* name(const StopReason reason) {
       return "Unwanted";
     case StopReason::WifiOn:
       return "WifiOn";
+    case StopReason::Reclaimed:
+      return "Reclaimed";
   }
   return "?";
 }
@@ -120,6 +137,97 @@ bool hasFailure = false;
 uint32_t pendingPasskey = 0;
 bool hasPasskey = false;
 
+// --- The C3's pool (lib/hal/HalBlePool.h) ---
+//
+// The radio's heap is the secondary framebuffer, a standing lend. Whatever needs the block back calls onReclaim() from
+// its own task (the render task's section build, the loop task's sleep screen or Wi-Fi trim), and the radio stops
+// there. Everything else here runs on the loop task; the two share the radio under radioMutex. Lock order for a
+// blocking take: the render lock, then radioMutex. The loop task holds radioMutex for its calls and only ever tries the
+// render lock under it (takePool, givePoolBack).
+constexpr bool kPooled = HalBlePool::kBuilt;
+SemaphoreHandle_t radioMutex = nullptr;  // created by the first guard, on the loop task, before any lend exists
+uint8_t* poolBlock = nullptr;            // the lent block while the pool is attached
+bool poolReturnPending = false;          // the radio stopped, but the render lock was busy: service() gives it back
+uint32_t reclaimCount = 0;
+bool bufferWasHome = false;  // the last pass's hasSecondaryBuffer(), for when the block came home
+uint32_t bufferHomeSinceMs = 0;
+
+class RadioGuard {
+ public:
+  explicit RadioGuard(const TickType_t wait = portMAX_DELAY) {
+    if (!kPooled) return;
+    if (radioMutex == nullptr) radioMutex = xSemaphoreCreateRecursiveMutex();
+    owned_ = radioMutex != nullptr && xSemaphoreTakeRecursive(radioMutex, wait) == pdTRUE;
+  }
+  ~RadioGuard() {
+    if (owned_) xSemaphoreGiveRecursive(radioMutex);
+  }
+  RadioGuard(const RadioGuard&) = delete;
+  RadioGuard& operator=(const RadioGuard&) = delete;
+  // Always true where there is no pool: nothing else runs the radio there.
+  bool owned() const { return owned_ || !kPooled; }
+
+ private:
+  bool owned_ = false;
+};
+
+void onReclaim();
+
+// The block for the radio's heap, lent standing under the render lock (the frame buffers are the render task's), tried
+// and never waited for. What a borrower does around a lend for the frame's sake comes with it: the write buffer synced,
+// RED seeded and single-buffer FAST on for the X4 while the secondary is away (no-ops on the X3; Scenario 1 in
+// docs/secondary-buffer-management.md).
+bool takePool(StartResult& refusal) {
+  RenderLock lock(RenderLock::Mode::Try);
+  if (!lock.ownsLock()) {
+    refusal = StartResult::BufferBusy;
+    return false;
+  }
+  // The frame on the panel, then the activity's correction, in the order the screenshot and the light drawer use: in a
+  // book the write buffer holds the pre-rendered next page, which the sync overwrites, and a pre-render left marked
+  // ready makes the next forward turn show the page already on screen. The reader redraws its page and drops it.
+  renderer.syncWriteBufferFromDisplayed();
+  activityManager.prepareFramebufferForCapture();
+  renderer.syncRedRamFromFrameBuffer();
+  size_t size = 0;
+  uint8_t* const block = renderer.lendSecondaryBufferStanding(&size, &onReclaim);
+  if (block == nullptr) {
+    refusal = StartResult::BufferBusy;
+    return false;
+  }
+  if (!HalBlePool::attach(block, size)) {
+    renderer.endStandingLend();
+    refusal = StartResult::PoolFailed;
+    return false;
+  }
+  renderer.setSingleBufferFastDiff(true);
+  poolBlock = block;
+  return true;
+}
+
+// The pool empty and its block home, once the radio's end() has given its memory back. Under the render lock, which
+// a reclaim holds already and the loop task only tries: when it is busy the return waits for the next pass.
+void givePoolBack() {
+  if (poolBlock == nullptr) return;
+  std::optional<RenderLock> lock;
+  if (!RenderLock::heldByCurrentTask()) {
+    lock.emplace(RenderLock::Mode::Try);
+    if (!lock->ownsLock()) {
+      poolReturnPending = true;
+      return;
+    }
+  }
+  if (!HalBlePool::detach()) {
+    // Something still lives in it: the block stays lent rather than become the next frame under a live allocation.
+    poolReturnPending = true;
+    return;
+  }
+  poolBlock = nullptr;
+  poolReturnPending = false;
+  renderer.setSingleBufferFastDiff(false);
+  renderer.endStandingLend();
+}
+
 BleRadioPolicy::Heap internalHeap() {
   constexpr uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
   return {heap_caps_get_free_size(caps), heap_caps_get_largest_free_block(caps)};
@@ -157,6 +265,7 @@ void finishStop(const StopReason reason) {
   // Asleep until a book opens, a key is pressed in one, the screen opens or the remote is switched on again.
   if (reason == StopReason::IdleNoLink) idleLatched = true;
   powerManager.setRadioActive(false);
+  givePoolBack();
   const BleRadioPolicy::Heap heap = internalHeap();
   LOG_INF("BLE", "radio off (%s) after %lu ms: internal %u/%u", name(reason),
           static_cast<unsigned long>(state.lastEndMs), static_cast<unsigned>(heap.freeBytes),
@@ -299,10 +408,13 @@ void routeInput(const bool linked) {
 StartResult startRadio() {
   if (state.stopping) return refuse(StartResult::Stopping);
   if (state.on) return StartResult::AlreadyOn;
+  // A stop whose block could not go back yet: it goes first.
+  if (poolReturnPending) return StartResult::BufferBusy;
+  const BleRadioPolicy::Profile& profile = kPooled ? BleRadioPolicy::kC3Profile : BleRadioPolicy::kS3Profile;
   const BleRadioPolicy::Heap before = internalHeap();
   state.freeBefore = before.freeBytes;
   state.largestBefore = before.largestBlock;
-  switch (BleRadioPolicy::beforeStart(before, exclusiveStorage)) {
+  switch (BleRadioPolicy::beforeStart(before, exclusiveStorage, profile)) {
     case BleRadioPolicy::Verdict::Ok:
       break;
     case BleRadioPolicy::Verdict::StorageBusy:
@@ -311,6 +423,17 @@ StartResult startRadio() {
       return refuse(StartResult::HeapLow);
     case BleRadioPolicy::Verdict::HeapInPieces:
       return refuse(StartResult::HeapInPieces);
+  }
+
+  if (kPooled) {
+    StartResult refusal = StartResult::BufferBusy;
+    // Not counted as a refusal: the block comes home when what holds it is done, and the settle starts over then.
+    if (!takePool(refusal)) {
+      if (refusal == StartResult::PoolFailed) return refuse(refusal);
+      state.lastStart = refusal;
+      bufferWasHome = false;
+      return refusal;
+    }
   }
 
   // Full speed before the controller comes up, and held from here: begin() initialises the controller.
@@ -324,10 +447,17 @@ StartResult startRadio() {
   state.largestAfter = after.largestBlock;
   if (!begun) {
     powerManager.setRadioActive(false);
+    givePoolBack();
     return refuse(StartResult::BeginFailed);
   }
   state.on = true;
-  if (BleRadioPolicy::afterStart(after, exclusiveStorage) != BleRadioPolicy::Verdict::Ok) {
+  // The controller registers its allocator table in begin(): unrouted, it took its memory from a heap that has no room
+  // for it beside the reader.
+  if (kPooled && !HalBlePool::osiPatched()) {
+    beginStop(StopReason::RolledBack);
+    return refuse(StartResult::PoolFailed);
+  }
+  if (BleRadioPolicy::afterStart(after, exclusiveStorage, profile) != BleRadioPolicy::Verdict::Ok) {
     beginStop(StopReason::RolledBack);
     return refuse(StartResult::RolledBack);
   }
@@ -338,11 +468,44 @@ StartResult startRadio() {
   idleSinceMs = millis();
   // A remote bonded before comes back by itself once it advertises: the SDK scans for it for 120 s.
   if (BleHid.pairedCount() > 0) BleHid.armBondedReconnect(freeink::PickPolicy::First, nullptr);
-  LOG_INF("BLE", "radio on in %lu ms: internal %u/%u -> %u/%u, %u bonds", static_cast<unsigned long>(state.lastBeginMs),
-          static_cast<unsigned>(before.freeBytes), static_cast<unsigned>(before.largestBlock),
-          static_cast<unsigned>(after.freeBytes), static_cast<unsigned>(after.largestBlock),
-          static_cast<unsigned>(BleHid.pairedCount()));
+  LOG_INF("BLE", "radio on in %lu ms: internal %u/%u -> %u/%u, %u bonds, pool %u",
+          static_cast<unsigned long>(state.lastBeginMs), static_cast<unsigned>(before.freeBytes),
+          static_cast<unsigned>(before.largestBlock), static_cast<unsigned>(after.freeBytes),
+          static_cast<unsigned>(after.largestBlock), static_cast<unsigned>(BleHid.pairedCount()),
+          static_cast<unsigned>(HalBlePool::usedBytes()));
   return StartResult::Started;
+}
+
+// The standing lend's callback (HalDisplay::lendSecondaryBufferStanding), on the task that needs the block: the radio
+// stops here and the block goes home before this returns. The render lock first, as everywhere; a section build on the
+// render task holds it already.
+void onReclaim() {
+  std::optional<RenderLock> renderLock;
+  if (!RenderLock::heldByCurrentTask()) renderLock.emplace();
+  RadioGuard guard(pdMS_TO_TICKS(5000));
+  if (!guard.owned()) {
+    LOG_ERR("BLE", "reclaim: the radio is busy for 5 s, the block stays lent");
+    return;
+  }
+  if (poolBlock == nullptr) return;
+  ++reclaimCount;
+  const uint32_t t0 = millis();
+  if (state.on || state.stopping) {
+    stopStartedMs = t0;
+    bool ended = false;
+    // BleKeyboardHost::end() waits up to 2 s for a connect, pairing or discovery to leave; four tries, as the X3 did.
+    for (int i = 0; i < 4 && !ended; ++i) ended = tryEnd(1000);
+    if (!ended) {
+      LOG_ERR("BLE", "reclaim: the radio did not stop in 4 s, the block stays lent");
+      return;
+    }
+    finishStop(StopReason::Reclaimed);
+  } else {
+    givePoolBack();
+  }
+  bufferWasHome = false;
+  LOG_INF("BLE", "block reclaimed in %lu ms (%s)", static_cast<unsigned long>(millis() - t0),
+          poolBlock == nullptr ? "home" : "STILL LENT");
 }
 
 uint8_t savedRemotes() {
@@ -388,18 +551,28 @@ void noteSdkReports() {
 }  // namespace
 
 StartResult start() {
+  RadioGuard guard;
   serialStart = true;
   return startRadio();
 }
 
 void stop(const StopReason reason) {
+  RadioGuard guard;
   if (reason == StopReason::Requested) serialStart = false;
   if (!state.on || state.stopping) return;  // off, or service() finishes the stop under way
   beginStop(reason);
 }
 
 void service(const Scene& scene) {
+  // A reclaim is stopping the radio on another task: this pass waits.
+  RadioGuard guard(0);
+  if (!guard.owned()) return;
   exclusiveStorage = scene.exclusiveStorage;
+  if (poolReturnPending) givePoolBack();
+  // When the block came home, for BleRadioPolicy::poolReady().
+  const bool bufferHome = kPooled && renderer.hasSecondaryBuffer();
+  if (bufferHome && !bufferWasHome) bufferHomeSinceMs = millis();
+  bufferWasHome = bufferHome;
   if (state.stopping) {
     if (tryEnd(0)) finishStop(pendingStop);
     return;
@@ -424,7 +597,8 @@ void service(const Scene& scene) {
   }
 
   // With no remote saved only the screen wants the radio: there is nothing to reconnect to.
-  const bool wanted = serialStart || (scene.wanted && (screenOpen || savedRemotes() > 0));
+  const bool wanted = serialStart || (scene.wanted && (screenOpen || savedRemotes() > 0) &&
+                                      BleRadioPolicy::wantedHere(kPooled, scene.inReader, screenOpen));
   state.wifiPaused = wanted && !state.on && (scene.wifiOn || scene.wifiForeground || wifiYield);
   const BleRadioPolicy::Wish wish{wanted,
                                   scene.wifiOn,
@@ -432,7 +606,8 @@ void service(const Scene& scene) {
                                   wifiYield,
                                   exclusiveStorage,
                                   idleLatched,
-                                  !refused || millis() - refusedAtMs >= BleRadioPolicy::kRetryAfterRefusalMs};
+                                  !refused || millis() - refusedAtMs >= BleRadioPolicy::kRetryAfterRefusalMs,
+                                  BleRadioPolicy::poolReady(kPooled, bufferHome, millis() - bufferHomeSinceMs)};
   switch (BleRadioPolicy::decide(state.on, wish)) {
     case BleRadioPolicy::Decision::Keep:
       break;
@@ -477,14 +652,21 @@ void service(const Scene& scene) {
 }
 
 Status status() {
+  RadioGuard guard;
   Status out = state;
   out.supported = HalCapabilities::hasBleRadio();
   out.bonds = out.on ? BleHid.pairedCount() : 0;
   out.idleStopped = idleLatched;
+  out.pooled = kPooled;
+  out.poolUsed = HalBlePool::usedBytes();
+  out.poolPeak = HalBlePool::peakBytes();
+  out.poolSpills = HalBlePool::spills();
+  out.reclaims = reclaimCount;
   return out;
 }
 
 bool yieldForWifi() {
+  RadioGuard guard;
   if (state.stopping && tryEnd(kStopWaitMs)) finishStop(pendingStop);
   if (state.stopping) return false;  // an earlier stop still under way: the memory is not back yet
   if (!state.on) return true;
@@ -497,11 +679,13 @@ bool yieldForWifi() {
 }
 
 void setScreenOpen(const bool open) {
+  RadioGuard guard;
   screenOpen = open;
   if (open) idleLatched = false;
 }
 
 bool scan(const uint32_t ms) {
+  RadioGuard guard;
   if (!state.on || state.stopping) return false;
   hasFailure = false;
   hasPasskey = false;
@@ -512,12 +696,17 @@ bool scan(const uint32_t ms) {
 }
 
 void stopScan() {
+  RadioGuard guard;
   if (state.on && BleHid.isScanning()) BleHid.stopScan();
 }
 
-bool scanning() { return state.on && BleHid.isScanning(); }
+bool scanning() {
+  RadioGuard guard;
+  return state.on && BleHid.isScanning();
+}
 
 uint8_t foundCount() {
+  RadioGuard guard;
   if (!state.on) return 0;
   uint8_t count = 0;
   while (foundDevice(count) >= 0) ++count;
@@ -525,6 +714,7 @@ uint8_t foundCount() {
 }
 
 Peer found(const uint8_t index) {
+  RadioGuard guard;
   const int i = state.on ? foundDevice(index) : -1;
   if (i < 0) return {};
   const freeink::DiscoveredDevice& d = BleHid.device(static_cast<uint8_t>(i));
@@ -532,6 +722,7 @@ Peer found(const uint8_t index) {
 }
 
 bool pair(const char* addr) {
+  RadioGuard guard;
   if (!state.on || state.stopping || addr == nullptr || addr[0] == '\0') return false;
   hasFailure = false;
   hasPasskey = false;
@@ -540,15 +731,20 @@ bool pair(const char* addr) {
   return BleHid.connect(addr);
 }
 
-uint8_t savedRemoteCount() { return savedRemotes(); }
+uint8_t savedRemoteCount() {
+  RadioGuard guard;
+  return savedRemotes();
+}
 
 Peer savedRemote(const uint8_t index) {
+  RadioGuard guard;
   if (index >= savedRemotes()) return {};
   const freeink::PairedHidDevice& d = BleHid.paired(index);
   return {d.addr, d.name};
 }
 
 bool forget(const char* addr) {
+  RadioGuard guard;
   if (!state.on || state.stopping || addr == nullptr) return false;
   // Before the bond goes: forgetting the linked remote may end the link, and with it the address.
   if (routerLinked && strcasecmp(addr, BleHid.connectedAddr()) == 0) router.setKeys({});
@@ -560,6 +756,7 @@ bool forget(const char* addr) {
 }
 
 Peer linked() {
+  RadioGuard guard;
   if (!state.on || !BleHid.isConnected()) return {};
   return {BleHid.connectedAddr(), BleHid.connectedName()};
 }
@@ -577,6 +774,7 @@ bool passkey(uint32_t& out) {
 }
 
 void catchKeys(const bool on) {
+  RadioGuard guard;
   catching = on;
   catcher.reset();
   hasCaught = false;
@@ -584,15 +782,20 @@ void catchKeys(const bool on) {
 }
 
 bool takeCaughtKey(BleRemoteKeys::CaughtKey& out) {
+  RadioGuard guard;
   if (!hasCaught) return false;
   out = caught;
   hasCaught = false;
   return true;
 }
 
-BleRemoteKeys::KeyTable taughtKeys() { return state.on && routerLinked ? router.keys() : BleRemoteKeys::KeyTable{}; }
+BleRemoteKeys::KeyTable taughtKeys() {
+  RadioGuard guard;
+  return state.on && routerLinked ? router.keys() : BleRemoteKeys::KeyTable{};
+}
 
 bool teachKey(const BleRemoteKeys::Slot slot, const BleRemoteKeys::CaughtKey& key) {
+  RadioGuard guard;
   if (key.code == 0) return false;
   BleRemoteKeys::KeyTable keys = taughtKeys();
   keys.learn(slot, key.code, key.keycode);
@@ -603,12 +806,16 @@ bool teachKey(const BleRemoteKeys::Slot slot, const BleRemoteKeys::CaughtKey& ke
 }
 
 bool clearKey(const BleRemoteKeys::Slot slot) {
+  RadioGuard guard;
   BleRemoteKeys::KeyTable keys = taughtKeys();
   keys.clear(slot);
   return setTaughtKeys(keys);
 }
 
-bool clearKeys() { return setTaughtKeys({}); }
+bool clearKeys() {
+  RadioGuard guard;
+  return setTaughtKeys({});
+}
 #endif
 
 }  // namespace BleRadio

@@ -167,4 +167,47 @@ TEST(BleRadioPolicy, UsbDriveKeepsAWantedRadioOff) {
   EXPECT_EQ(decide(false, w), Decision::Keep);
 }
 
+// --- The C3: the pool in the secondary framebuffer ---
+
+using BleRadioPolicy::kC3Profile;
+using BleRadioPolicy::kPoolSettleMs;
+using BleRadioPolicy::poolReady;
+using BleRadioPolicy::wantedHere;
+
+TEST(BleRadioPolicy, TheX3StartsInABookAsItDidInTheSoak) {
+  // E2/E3 on the X3: about 59.8 KB free and a 51 KB block in a book before the start.
+  EXPECT_EQ(beforeStart(Heap{59768, 51188}, false, kC3Profile), Verdict::Ok);
+  // During a session the reader kept about 39.7 KB free and a 36.9 KB block: the start is not rolled back.
+  EXPECT_EQ(afterStart(Heap{39700, 36852}, false, kC3Profile), Verdict::Ok);
+}
+
+TEST(BleRadioPolicy, TheC3GateWaitsForTheRoomOutsideThePool) {
+  EXPECT_EQ(beforeStart(Heap{kC3Profile.stackBytes + kC3Profile.minimumLargest - 1, 40000}, false, kC3Profile),
+            Verdict::HeapLow);
+  EXPECT_EQ(beforeStart(Heap{60000, kC3Profile.minimumLargest - 1}, false, kC3Profile), Verdict::HeapInPieces);
+}
+
+TEST(BleRadioPolicy, ThePooledRadioRunsInABookAndOnItsScreenOnly) {
+  EXPECT_FALSE(wantedHere(/*pooled=*/true, /*inReader=*/false, /*screenOpen=*/false));
+  EXPECT_TRUE(wantedHere(true, true, false));
+  EXPECT_TRUE(wantedHere(true, false, true));
+  // The S3 boards keep it wherever the user is.
+  EXPECT_TRUE(wantedHere(false, false, false));
+}
+
+TEST(BleRadioPolicy, TheBlockIsTakenAgainOnceItHasSettled) {
+  EXPECT_FALSE(poolReady(/*pooled=*/true, /*bufferHome=*/false, 60000));
+  EXPECT_FALSE(poolReady(true, true, kPoolSettleMs - 1));
+  EXPECT_TRUE(poolReady(true, true, kPoolSettleMs));
+  EXPECT_TRUE(poolReady(false, false, 0));
+}
+
+TEST(BleRadioPolicy, NoStartWhileThePoolIsNotReady) {
+  Wish w = kWanted;
+  w.poolReady = false;
+  EXPECT_EQ(decide(false, w), Decision::Keep);
+  // A radio that is up keeps running: its block is its own until something asks for it.
+  EXPECT_EQ(decide(true, w), Decision::Keep);
+}
+
 }  // namespace

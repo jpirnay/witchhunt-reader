@@ -2040,6 +2040,7 @@ void cmdBle(const std::string_view arg) {
   char b[160];
   char c[96];
   char d[96];
+  char e[96];
   snprintf(a, sizeof(a), "BLE:result=%s on=%d stopping=%d linked=%d connecting=%d bonds=%u starts=%lu refusals=%lu",
            result, s.on ? 1 : 0, s.stopping ? 1 : 0, s.linked ? 1 : 0, s.connecting ? 1 : 0,
            static_cast<unsigned>(s.bonds), static_cast<unsigned long>(s.starts),
@@ -2058,10 +2059,15 @@ void cmdBle(const std::string_view arg) {
   snprintf(d, sizeof(d), " setting=%d swap=%d saved=%u idle=%d wifi_paused=%d", SETTINGS.bleRemote ? 1 : 0,
            SETTINGS.bleSwapKeys ? 1 : 0, static_cast<unsigned>(BleRadio::savedRemoteCount()), s.idleStopped ? 1 : 0,
            s.wifiPaused ? 1 : 0);
+  // The C3's pool in the secondary framebuffer (lib/hal/HalBlePool.h): 0 elsewhere.
+  snprintf(e, sizeof(e), " pooled=%d pool=%u/%u spills=%lu reclaims=%lu", s.pooled ? 1 : 0,
+           static_cast<unsigned>(s.poolUsed), static_cast<unsigned>(s.poolPeak),
+           static_cast<unsigned long>(s.poolSpills), static_cast<unsigned long>(s.reclaims));
   std::string line = a;
   line += b;
   line += c;
   line += d;
+  line += e;
   reply(line);
 }
 #endif
