@@ -5259,6 +5259,9 @@ EpubReaderActivity::SectionBuildMode EpubReaderActivity::chooseSectionBuildMode(
 EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const RenderLayout& layout,
                                                                          const bool embeddedStyle,
                                                                          const uint8_t imageRendering) {
+  // A standing lend's holder gives the block back before anything below asks whether there is one to build in or to
+  // release: without it a build on the C3 has neither (docs/future_work/ble-keyboards.md, E3).
+  renderer.reclaimSecondaryBuffer();
   // Use a cleaner waveform for the indexing popup right after image pages; a FAST popup refresh
   // can leave visible bleed on X3 transitioning image -> text.
   if (pendingHalfRefreshAfterImagePage && SETTINGS.halfRefreshAfterImagePage) {
@@ -5750,6 +5753,9 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
     // wastes). A lookup failure leaves 0 = unknown -> static floors only, the old behaviour.
     size_t inflatedSize = 0;
     epub->getSpineItemInflatedSize(currentSpineIndex, &inflatedSize);
+    // A standing lend's holder gives the secondary back before the mode is chosen: Background-C needs it home, and
+    // without it the chapter would build blocking behind its popup (seen on the X3).
+    if (resumeBackgroundBuild || !cacheHit) renderer.reclaimSecondaryBuffer();
     SectionBuildMode mode = (resumeBackgroundBuild || !cacheHit) && !cssFallbackRebuild
                                 ? chooseSectionBuildMode(embeddedStyle, inflatedSize)
                                 : SectionBuildMode::Blocking;
