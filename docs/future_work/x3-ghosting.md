@@ -169,5 +169,7 @@ check:activity=Home
 - The X3 is back on the owner's app0 (11-27 build). The Bluetooth session restored otadata and NVS and verified the
   card files and `GET:*`. `fadingFix` is 0, as the owner left it.
 - Separate, not part of this report: on `feat/ble-c3-radio`, `takePool()` overwrites the reader's pre-rendered next
-  page (it syncs the write buffer without clearing `preRenderedPage.ready`). That session has it and is fixing it
-  there.
+  page (it synced the write buffer without clearing `preRenderedPage.ready`). Fixed in PR #963: it and
+  `CMD:LEND:STANDING` now call `activityManager.prepareFramebufferForCapture()` after the sync, as the screenshot does,
+  checked on the X3. After that check the X3 went back to the owner's firmware, with NVS, otadata, card and settings
+  checked identical.
