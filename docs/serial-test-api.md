@@ -731,6 +731,7 @@ CMD:BLE
 CMD:BLE:ON
 CMD:BLE:OFF
 CMD:BLE:YIELD
+CMD:BLE:KEYS
 ```
 
 Only in builds that link a Bluetooth LE host (`HalCapabilities::hasBleRadio()`: the S3 dev envs, `[ble_s3]` in
@@ -754,6 +755,13 @@ wanted radio held off for Wi-Fi: a Wi-Fi screen is open, or the radio stepped as
 around the last `begin()`, `internal` now. `hold` says whether the power manager holds the clock for the radio
 (`HalPowerManager::setRadioActive`); with it set `cpu` stays at full speed and `rej_radio` counts the light-sleep
 slices the radio declined.
+
+`KEYS` lists the keys taught to the linked remote on the Remote Keys screen (`src/BleRemoteKeyTable.h`), each as its
+raw code (`freeink::RawButtonEvent::code()`: report id, byte, value) and the key the SDK read from it, `000000/00` for a
+slot nothing was taught to; all of them with no remote linked:
+
+`BLE_KEYS:linked=0|1 fwd=<code>/<key> back=<code>/<key> fwd_hold=<code>/<key> back_hold=<code>/<key>
+confirm=<code>/<key> back_button=<code>/<key>`
 
 ### Heap ballast: `HEAP`
 
