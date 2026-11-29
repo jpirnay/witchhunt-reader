@@ -357,8 +357,15 @@ static const char* redSyncedLabel(const bool hasRed, const bool synced) {
   return hasRed ? (synced ? "1" : "0") : "n/a";
 }
 
+namespace {
+// The holder of a standing lend, if one is out (lendSecondaryBufferStanding).
+StandingLend standingLend;
+}  // namespace
+
 bool HalDisplay::releaseSecondaryBuffer() {
   if (HalCapabilities::keepsSecondaryBuffer()) return false;
+  // A release wants the block in the heap. Asked before the bus lock: the holder's stop may wait on more than the bus.
+  if (!reclaimSecondaryBuffer()) return false;
   HalSpiBus::Lock spiLock;  // see the note above borrowSecondaryBuffer()
   // Double-release guard. releaseSecondaryBuffer() returning false means the
   // secondary buffer was already gone — i.e. a caller released it without
@@ -401,6 +408,8 @@ bool HalDisplay::releaseSecondaryBuffer() {
 }
 
 bool HalDisplay::reallocSecondaryBuffer() {
+  // The caller wants the display double-buffered again; a block lent standing is where that buffer is.
+  if (!reclaimSecondaryBuffer()) return false;
   HalSpiBus::Lock spiLock;  // see the note above borrowSecondaryBuffer()
   const bool ok = einkDisplay.reallocSecondaryBuffer();
   LOG_INF("FBUF", "reallocSecondary -> %d (hasSecondary=%d redSynced=%s contig=%lu)", ok ? 1 : 0,
@@ -490,9 +499,52 @@ bool HalDisplay::returnSecondaryBuffer() {
     return true;
   }
   HalSpiBus::Lock spiLock;
+  // Not the caller's to give back: the block is the holder's heap until its callback stops what lives there.
+  if (standingLend.held()) {
+    LOG_ERR("FBUF", "returnSecondary refused: the lend is a standing one (reclaimSecondaryBuffer asks its holder)");
+    return false;
+  }
   const bool ok = einkDisplay.returnSecondaryBuffer();
   LOG_INF("FBUF", "returnSecondary -> %d (hasSecondary=%d)", ok ? 1 : 0, einkDisplay.hasSecondaryBuffer() ? 1 : 0);
   return ok;
+}
+
+uint8_t* HalDisplay::lendSecondaryBufferStanding(size_t* size, const StandingLend::Reclaim reclaim) {
+  if (reclaim == nullptr || HalCapabilities::keepsSecondaryBuffer()) return nullptr;
+  HalSpiBus::Lock spiLock;  // as borrowSecondaryBuffer(), and so that no borrow comes between the lend and its holder
+  uint8_t* buf = einkDisplay.borrowSecondaryBuffer(size);
+  if (buf != nullptr && !standingLend.begin(reclaim)) {
+    einkDisplay.returnSecondaryBuffer();  // a standing lend already out: the display had nothing to lend anyway
+    buf = nullptr;
+  }
+  LOG_INF("FBUF", "lendSecondary standing -> %d (size=%lu)", buf ? 1 : 0,
+          static_cast<unsigned long>(buf && size ? *size : 0));
+  return buf;
+}
+
+bool HalDisplay::endStandingLend() {
+  HalSpiBus::Lock spiLock;
+  if (!standingLend.end()) {
+    LOG_ERR("FBUF", "endStandingLend: no standing lend out");
+    return false;
+  }
+  const bool ok = einkDisplay.returnSecondaryBuffer();
+  LOG_INF("FBUF", "standing lend ended -> %d (hasSecondary=%d)", ok ? 1 : 0, einkDisplay.hasSecondaryBuffer() ? 1 : 0);
+  return ok;
+}
+
+bool HalDisplay::standingLendHeld() const { return standingLend.held(); }
+
+bool HalDisplay::reclaimSecondaryBuffer() {
+  if (!standingLend.held()) return true;
+  const unsigned long start = millis();
+  const bool back = standingLend.reclaim();
+  if (back) {
+    LOG_INF("FBUF", "standing lend reclaimed in %lu ms", millis() - start);
+  } else {
+    LOG_ERR("FBUF", "standing lend NOT given back after %lu ms: the block stays lent", millis() - start);
+  }
+  return back;
 }
 
 void HalDisplay::setSingleBufferFastDiff(bool enabled) {

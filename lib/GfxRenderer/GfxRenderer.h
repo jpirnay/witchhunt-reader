@@ -542,6 +542,14 @@ class GfxRenderer {
     return lent;
   }
   bool lendsDuringRefresh() const { return display.lendsDuringRefresh(); }
+  // HalDisplay::lendSecondaryBufferStanding: the block lent until something needs it, and asked back through `reclaim`.
+  uint8_t* lendSecondaryBufferStanding(size_t* size, StandingLend::Reclaim reclaim) const {
+    return display.lendSecondaryBufferStanding(size, reclaim);
+  }
+  bool endStandingLend() const { return display.endStandingLend(); }
+  bool standingLendHeld() const { return display.standingLendHeld(); }
+  // Before a borrow that must not do without the block (a section build): a standing lend's holder gives it back.
+  bool reclaimSecondaryBuffer() const { return display.reclaimSecondaryBuffer(); }
   bool lendsPsramArena() const { return display.lendsPsramArena(); }
   // Keep fast differential alive (X4) after releaseSecondaryBuffer() by diffing
   // against the controller's retained baseline. See HalDisplay::setSingleBufferFastDiff.

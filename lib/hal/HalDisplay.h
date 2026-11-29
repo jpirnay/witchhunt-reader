@@ -3,6 +3,7 @@
 #include <BoardConfig.h>  // FREEINK_DRIVER_LGFX_EPD
 #include <EInkDisplay.h>
 #include <GrayLevelPlan.h>
+#include <StandingLend.h>
 
 class HalDisplay {
  public:
@@ -179,6 +180,22 @@ class HalDisplay {
   // a0e2025). Not the PSRAM arena boards, whose lend never waits (lendsPsramArena). How the reader's Indexing popups
   // use either: IndexingPopupGate.h.
   bool lendsDuringRefresh() const;
+
+  // A standing lend (StandingLend.h): the framebuffer lend above, held until something needs the block, by a holder
+  // that keeps its own heap in it (the C3's Bluetooth LE radio while reading). The holder's callback, `reclaim`, gives
+  // it back when asked. borrowSecondaryBuffer() does not ask: it gets nullptr while the lend stands, as with any lend,
+  // so what can do without the block (the look-ahead page, a render's scratch) leaves the holder alone. What cannot
+  // asks first with reclaimSecondaryBuffer(): releaseSecondaryBuffer() and reallocSecondaryBuffer() do it themselves,
+  // and the reader does before a build. returnSecondaryBuffer() never ends a standing lend: the block is the holder's
+  // heap until its callback says otherwise. nullptr where the display keeps its secondary
+  // (HalCapabilities::keepsSecondaryBuffer()): those boards have PSRAM for such a heap, and their lend is the arena.
+  // What the holder does around the lend for the frame's sake is a borrower's: sync the write buffer first.
+  uint8_t* lendSecondaryBufferStanding(size_t* size, StandingLend::Reclaim reclaim);
+  // The holder's own return, from its callback or when it stops on its own. False when no standing lend was out.
+  bool endStandingLend();
+  bool standingLendHeld() const;
+  // Asks a standing lend's holder for the block. True when none stands afterwards; false when the holder kept it.
+  bool reclaimSecondaryBuffer();
 
   // Allow fast differential refresh to continue (X4) after the secondary buffer
   // is released, diffing against the controller's retained RED-RAM baseline
