@@ -288,8 +288,9 @@ can be lent or a Background-C build failed. The full list, with the reasons, is 
 
 A borrow lasts for one piece of work. A standing lend (`HalDisplay::lendSecondaryBufferStanding()`, the rules in
 `lib/hal/StandingLend.h`) lasts until something else needs the block. Its holder keeps a heap of its own in the block
-and gives it a callback that stops what lives there and ends the lend. The C3's Bluetooth LE radio will hold one while
-the reader is open (step 7 of [future_work/ble-keyboards.md](future_work/ble-keyboards.md)); nothing holds one yet.
+and gives it a callback that stops what lives there and ends the lend. The C3's Bluetooth LE radio holds one while a
+book or the Bluetooth Remote screen is open (`src/BleRadio.cpp`, step 7 of
+[future_work/ble-keyboards.md](future_work/ble-keyboards.md)).
 
 - **Borrowers that can do without the block are left alone.** `borrowSecondaryBuffer()` returns nullptr while the lend
   stands, as it does while any lend is out. That covers Background-B's look-ahead page and a render's `LentSecondary`

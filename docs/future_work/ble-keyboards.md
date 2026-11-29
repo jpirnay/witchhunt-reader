@@ -2,7 +2,7 @@
 
 Status: **S3: steps 1-4 merged (#953, #955, #956, #957), in the dev envs; release envs after a soak. C3: decided
 2026-11-29, the X3 first, with the pooled session (E1-E3 below). Learned keys per remote (step 6) merged (#961). The C3
-(step 7) under way: its core build merged (#960), the standing lend in review.** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
+(step 7) under way: its core build (#960) and the standing lend (#962) merged, the radio on the C3 in review.** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
 out of scope (`SCOPE.md`).
 
 The measurements behind this page are on three branches that are never merged:
@@ -211,12 +211,19 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    taken did nothing), back from the card after a reboot, the record gone with Forget. C3: +248 B flash (strings).
 7. **The C3 (X3 first)** (under way): the pooled session above, in the `default` dev env first, in these PRs:
    1. The flash-only controller in the rebuilt C3 core, no BLE code linked (merged, #960).
-   2. A standing lend of the secondary (in review): the block lent until something needs it, and given back through
+   2. A standing lend of the secondary (merged, #962): the block lent until something needs it, and given back through
       the holder's callback. Builds, first-open indexing, the Wi-Fi trim and sleep ask for it first; a borrower's
       return never ends it. Measured on the X3 with a test holder (`CMD:LEND`).
-   3. The radio on the C3 (`[ble_c3]`): its heap in a pool in the standing lend (the OSI patch and NimBLE wrap of E2,
-      checked when building and at boot), the clock held while the host is up (E1), and a C3 profile in
-      `BleRadioPolicy` (the S3 start gate would refuse on the X3).
+   3. The radio on the C3 (`[ble_c3]`, in review): its heap in a pool in the standing lend (the OSI patch and NimBLE
+      wrap of E2, checked when building and at boot), the clock held while the host is up (E1), and a C3 profile in
+      `BleRadioPolicy` (the S3 start gate would refuse on the X3). Up in a book and on the Bluetooth Remote screen
+      only, once the block has been home 3 s. X3 with the Free2, 2026-11-29: on in 17-49 ms, pool 34,216 B (peak
+      34,316), no spills; the reader's heap 62.4 -> 45.9 KB, largest block 41-43 KB; paired in 3.7 s. A chapter built
+      on a turn: reclaim 27 ms, build 3.7 s, radio on 7.3 s and linked by 10.5 s after the press, two presses lost in
+      between; a reopened book reclaims too (87-186 ms), relinked 8-14 s after the open; sleep reclaims (177-186 ms).
+      Text AA is skipped while the block is lent (turns 1.09 s, against 1.23 s with AA). The lend first drops the
+      reader's pre-rendered page (`prepareFramebufferForCapture()`), or the next turn showed the page on screen. Flash
+      +401 KB (98 % of the slot, six map pages), static RAM +9.1 KB. The X4 is untested.
    4. The radio back after a build, once the page is on the glass.
    5. The radio stopped for every Wi-Fi session on the C3.
    6. The X4: the SSD1677's RED seed and single-buffer FAST while the block is lent. It stays in scope until the owner's
