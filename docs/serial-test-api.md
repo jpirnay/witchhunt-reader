@@ -25,6 +25,8 @@ the commands do, how to use them, and how to add one.
   - [Logging: `LOG`](#logging-log)
   - [Power: `SLEEP` and `REBOOT`](#power-sleep-and-reboot)
   - [Motion sensor: `IMU`](#motion-sensor-imu)
+  - [Bluetooth LE radio: `BLE`](#bluetooth-le-radio-ble)
+  - [A standing lend: `LEND`](#a-standing-lend-lend)
   - [Heap ballast: `HEAP`](#heap-ballast-heap)
   - [TrueType fonts: `TTF`](#truetype-fonts-ttf)
   - [Files on the card: `FS`](#files-on-the-card-fs)
@@ -762,6 +764,32 @@ slot nothing was taught to; all of them with no remote linked:
 
 `BLE_KEYS:linked=0|1 fwd=<code>/<key> back=<code>/<key> fwd_hold=<code>/<key> back_hold=<code>/<key>
 confirm=<code>/<key> back_button=<code>/<key>`
+
+### A standing lend: `LEND`
+
+```
+CMD:LEND
+CMD:LEND:STANDING
+CMD:LEND:END
+CMD:LEND:RETURN
+CMD:LEND:RECLAIM
+```
+
+The API holds a standing lend of the secondary framebuffer (`HalDisplay::lendSecondaryBufferStanding`, see
+[secondary-buffer-management.md](secondary-buffer-management.md)), as the C3's Bluetooth LE radio will. `STANDING` takes
+it under the render lock, after syncing the write buffer, and fills the block with a pattern. Whatever needs the block
+then asks for it back (a section build, a release, the Wi-Fi trim, ...); the API's callback checks the pattern and ends
+the lend. `END` gives it back as the holder would on its own. `RETURN` calls `returnSecondaryBuffer()` as any borrower
+would, which must leave a standing lend alone (`LEND_RETURN:0`). `RECLAIM` asks the holder through
+`reclaimSecondaryBuffer()` (`LEND_RECLAIM:1` when no lend stands afterwards). Each of them, and a bare `LEND`, then
+reports:
+
+`LEND:held=0|1 size=<bytes> reclaims=<n> corrupt=<n> secondary=0|1`
+
+`reclaims` counts the callbacks since boot. `corrupt` counts the bytes found changed when a block came back, which is
+something that drew or allocated in a block it had not been lent; it should stay 0. `secondary` is
+`hasSecondaryBuffer()`. Errors: `LEND_ERROR:held already`, `LEND_ERROR:none held`, `LEND_ERROR:refused` (a lend is out
+already, or the board keeps its secondary: the S3 boards). Development builds only.
 
 ### Heap ballast: `HEAP`
 

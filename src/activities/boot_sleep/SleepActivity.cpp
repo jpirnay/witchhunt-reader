@@ -598,6 +598,9 @@ bool sleepCoverNeedsPreparing(const std::string& bookPath, bool cropped) {
 }  // namespace
 
 void SleepActivity::onEnter() {
+  // The sleep screen's decode borrows the secondary and its exit releases it, each only when it is home; a standing
+  // lend's holder is asked for it here, before the sleep push's Wi-Fi wants the heap too.
+  renderer.reclaimSecondaryBuffer();
 #if CROSSPOINT_KOREADER_AUTOSYNC
   const uint64_t sleepPushSeq = KOReaderAutoSync::pushStashedSleepPushAsync();
 #endif

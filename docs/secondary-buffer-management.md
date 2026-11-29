@@ -284,6 +284,37 @@ heap, `SleepActivity` (cover and custom screens), and the reader's blocking sect
 can be lent or a Background-C build failed. The full list, with the reasons, is in
 [memory-allocation-strategy.md](memory-allocation-strategy.md) §9.1.
 
+### The standing lend
+
+A borrow lasts for one piece of work. A standing lend (`HalDisplay::lendSecondaryBufferStanding()`, the rules in
+`lib/hal/StandingLend.h`) lasts until something else needs the block. Its holder keeps a heap of its own in the block
+and gives it a callback that stops what lives there and ends the lend. The C3's Bluetooth LE radio will hold one while
+the reader is open (step 7 of [future_work/ble-keyboards.md](future_work/ble-keyboards.md)); nothing holds one yet.
+
+- **Borrowers that can do without the block are left alone.** `borrowSecondaryBuffer()` returns nullptr while the lend
+  stands, as it does while any lend is out. That covers Background-B's look-ahead page and a render's `LentSecondary`
+  scratch, which falls back to the heap.
+- **Code that cannot do without it asks first,** with `reclaimSecondaryBuffer()`, which calls the holder's callback.
+  `releaseSecondaryBuffer()` and `reallocSecondaryBuffer()` ask on their own. The reader asks when a section is to be
+  built, before it chooses how (Background-C needs the buffer home; without it the X3 built the chapter blocking), and
+  `compileSectionCache()` again for the builds that come another way. First-open indexing in `ReaderActivity`, the
+  Wi-Fi memory trim and `SleepActivity` ask before they check `hasSecondaryBuffer()`. The build, Background-C, the
+  release and the realloc are where the X3 experiment (E3 in the plan) had its radio step aside; in its soak every
+  build got the block. The indexing, the trim and the sleep screen need it for the same reason and were not part of
+  that soak.
+- **`returnSecondaryBuffer()` never ends a standing lend.** It returns false and logs. The block is the holder's heap
+  until its callback has stopped what lives there; handing it to the display early would let the next frame overwrite
+  a live heap. That was the hazard in `trimMemoryForNetworkSession()`, which returns any lent block before it trims.
+- **The callback runs on the task that needs the block,** the render task or the loop task, outside the display's bus
+  lock. It must not wait for that task, and it calls `endStandingLend()` before it returns. When it keeps the block (its
+  stop failed), `reclaimSecondaryBuffer()` returns false, a release or realloc fails, and the block is not touched.
+- **The holder treats the lend as a borrow** around it: sync the write buffer first, and see to RED and single-buffer
+  FAST as in Scenario 1 below.
+- **Not on the boards that keep their secondary** (`HalCapabilities::keepsSecondaryBuffer()`): the call returns
+  nullptr there. Those boards have PSRAM for such a heap, and their borrow lends the arena.
+
+`CMD:LEND` in the serial test API holds a standing lend to try this ([serial-test-api.md](serial-test-api.md)).
+
 ### Scenario 1 — a temporary lend while the screen stays live
 
 1. Hold the render lock.
@@ -382,6 +413,7 @@ On `FreeInkDisplay`, forwarded by `HalDisplay` and `GfxRenderer` unless noted.
 | Method | Notes |
 |---|---|
 | `borrowSecondaryBuffer(size_t*)` / `returnSecondaryBuffer()` | Lend the block without freeing it. Return cannot fail. |
+| `lendSecondaryBufferStanding(size_t*, reclaim)` / `endStandingLend()` / `reclaimSecondaryBuffer()` / `standingLendHeld()` (`HalDisplay`, `GfxRenderer`) | The standing lend above. `returnSecondaryBuffer()` refuses while one is out. |
 | `releaseSecondaryBuffer()` / `reallocSecondaryBuffer()` | Free and reallocate. Realloc returns false on OOM. `HalDisplay`'s release copies the displayed frame into the write buffer first and logs a double release. |
 | `hasSecondaryBuffer()` | `frameBufferActive != nullptr`. False both when lent and when released, and on an S3 while its PSRAM block is lent. |
 | `keepsPreviousFrame()` (`HalDisplay`, `GfxRenderer`) | The display still holds its previous frame: true during an S3 PSRAM-block lend, where `hasSecondaryBuffer()` is false. |

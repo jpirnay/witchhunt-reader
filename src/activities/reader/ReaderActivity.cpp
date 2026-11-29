@@ -1038,6 +1038,8 @@ void ReaderActivity::onEnter() {
     // performs no rendering.
     uint8_t* lentForIndexing = nullptr;
     size_t lentSize = 0;
+    // As a section build: a standing lend's holder gives the block back for the indexing.
+    if (indexing) renderer.reclaimSecondaryBuffer();
     if (indexing && renderer.hasSecondaryBuffer()) {
       RenderLock lock;
       // The popup's swap left the write buffer holding the pre-popup frame; the return below seeds

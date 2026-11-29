@@ -10,6 +10,9 @@
 
 void trimMemoryForNetworkSession(const GfxRenderer& renderer, const char* logTag) {
   renderer.releaseGlyphCaches();
+  // A standing lend (the C3's radio heap) is asked back by its holder, which stops what lives in the block first; the
+  // return below never ends one (HalDisplay::lendSecondaryBufferStanding).
+  if (!renderer.reclaimSecondaryBuffer()) LOG_ERR(logTag, "The standing lend was not given back: no trim");
   // Reclaim the buffer first if the reader lent it out for a background page build. A lent
   // buffer reports hasSecondaryBuffer() == false, so without this the trim below would quietly
   // do nothing AND the later releaseFrameBuffers() would bail out on _secondaryLent — leaving
