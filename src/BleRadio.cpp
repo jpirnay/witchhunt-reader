@@ -91,6 +91,10 @@ BleRemoteKeys::Router router;  // routeInput()
 bool routerLinked = false;     // the link state the router was last told about
 
 bool serialStart = false;  // start(): up whatever the setting says, until stop(Requested)
+// yieldForWifi(): the radio stepped aside for a background Wi-Fi session, and stays off until it is over.
+bool wifiYield = false;
+bool yieldSawWifi = false;  // the session's Wi-Fi came up since the yield
+uint32_t yieldAtMs = 0;
 bool screenOpen = false;   // setScreenOpen()
 bool idleLatched = false;  // stopped for idleness, and nothing has woken it since
 bool refused = false;      // a start refused since the last one that stayed up
@@ -303,10 +307,24 @@ void service(const Scene& scene) {
   if (enteredReader || switchedOn || screenOpen || (scene.inReader && scene.localKey)) idleLatched = false;
   if (enteredReader || switchedOn) refused = false;
 
+  // A yield holds until the session's Wi-Fi has come and gone, or for kWifiYieldHoldMs if it never comes.
+  if (wifiYield) {
+    if (scene.wifiOn) {
+      yieldSawWifi = true;
+    } else if (yieldSawWifi || millis() - yieldAtMs >= BleRadioPolicy::kWifiYieldHoldMs) {
+      wifiYield = false;
+    }
+  }
+
   // With no remote saved only the screen wants the radio: there is nothing to reconnect to.
   const bool wanted = serialStart || (scene.wanted && (screenOpen || savedRemotes() > 0));
-  state.wifiPaused = wanted && scene.wifiOn;
-  const BleRadioPolicy::Wish wish{wanted, scene.wifiOn, exclusiveStorage, idleLatched,
+  state.wifiPaused = wanted && !state.on && (scene.wifiOn || scene.wifiForeground || wifiYield);
+  const BleRadioPolicy::Wish wish{wanted,
+                                  scene.wifiOn,
+                                  scene.wifiForeground,
+                                  wifiYield,
+                                  exclusiveStorage,
+                                  idleLatched,
                                   !refused || millis() - refusedAtMs >= BleRadioPolicy::kRetryAfterRefusalMs};
   switch (BleRadioPolicy::decide(state.on, wish)) {
     case BleRadioPolicy::Decision::Keep:
@@ -357,6 +375,18 @@ Status status() {
   out.bonds = out.on ? BleHid.pairedCount() : 0;
   out.idleStopped = idleLatched;
   return out;
+}
+
+bool yieldForWifi() {
+  if (state.stopping && tryEnd(kStopWaitMs)) finishStop(pendingStop);
+  if (state.stopping) return false;  // an earlier stop still under way: the memory is not back yet
+  if (!state.on) return true;
+  wifiYield = true;
+  yieldSawWifi = false;
+  yieldAtMs = millis();
+  LOG_INF("BLE", "stepping aside for a background Wi-Fi session");
+  beginStop(StopReason::WifiOn);
+  return !state.on;
 }
 
 void setScreenOpen(const bool open) {

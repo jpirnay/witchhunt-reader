@@ -2081,6 +2081,7 @@ void loop() {
     BleRadio::Scene bleScene;
     bleScene.wanted = SETTINGS.bleRemote != 0;
     bleScene.wifiOn = WiFi.getMode() != WIFI_MODE_NULL;
+    bleScene.wifiForeground = activityManager.wifiActivityOnStack();
     bleScene.inReader = activityManager.isReaderActivity();
     bleScene.localKey = gpio.wasAnyReleased();
     BleRadio::service(bleScene);

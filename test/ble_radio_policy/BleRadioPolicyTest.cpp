@@ -90,8 +90,9 @@ using BleRadioPolicy::decide;
 using BleRadioPolicy::Decision;
 using BleRadioPolicy::Wish;
 
-constexpr Wish kWanted{/*wanted=*/true, /*wifiOn=*/false, /*storageBusy=*/false, /*idleLatched=*/false,
-                       /*retryDue=*/true};
+constexpr Wish kWanted{/*wanted=*/true,       /*wifiOn=*/false,      /*wifiForeground=*/false,
+                       /*wifiYield=*/false,
+                       /*storageBusy=*/false, /*idleLatched=*/false, /*retryDue=*/true};
 
 TEST(BleRadioPolicy, AWantedRadioStarts) { EXPECT_EQ(decide(false, kWanted), Decision::Start); }
 
@@ -107,12 +108,43 @@ TEST(BleRadioPolicy, SwitchingOffStopsARunningRadio) {
   EXPECT_EQ(decide(true, w), Decision::StopUnwanted);
 }
 
-TEST(BleRadioPolicy, WifiStopsTheRadioAndKeepsItOff) {
+TEST(BleRadioPolicy, AWifiScreenStopsTheRadioAndKeepsItOff) {
   Wish w = kWanted;
   w.wifiOn = true;
+  w.wifiForeground = true;
   EXPECT_EQ(decide(true, w), Decision::StopWifi);
   EXPECT_EQ(decide(false, w), Decision::Keep);
   w.wifiOn = false;
+  w.wifiForeground = false;
+  EXPECT_EQ(decide(false, w), Decision::Start);
+}
+
+// File Transfer's network picker: the screen is open before its Wi-Fi comes up. A start there would be stopped on the
+// next pass, and started again on the one after.
+TEST(BleRadioPolicy, AWifiScreenWithItsWifiNotYetUpStartsNothing) {
+  Wish w = kWanted;
+  w.wifiForeground = true;
+  EXPECT_EQ(decide(false, w), Decision::Keep);
+  EXPECT_EQ(decide(true, w), Decision::StopWifi);
+}
+
+TEST(BleRadioPolicy, ABackgroundSyncRunsBesideTheRadio) {
+  Wish w = kWanted;
+  w.wifiOn = true;
+  EXPECT_EQ(decide(true, w), Decision::Keep);
+}
+
+TEST(BleRadioPolicy, NoStartWhileWifiIsUp) {
+  Wish w = kWanted;
+  w.wifiOn = true;
+  EXPECT_EQ(decide(false, w), Decision::Keep);
+}
+
+TEST(BleRadioPolicy, ARadioThatSteppedAsideWaitsForTheSessionToEnd) {
+  Wish w = kWanted;
+  w.wifiYield = true;  // the sync's Wi-Fi is not up yet, or the session is still running
+  EXPECT_EQ(decide(false, w), Decision::Keep);
+  w.wifiYield = false;
   EXPECT_EQ(decide(false, w), Decision::Start);
 }
 

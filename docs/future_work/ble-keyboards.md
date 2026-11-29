@@ -161,7 +161,16 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    (`BTN_TOGGLE_BLE_REMOTE`, offered only where `HalCapabilities::hasBleRadio()`, `ButtonActionOptions.h`); switching on
    with no remote saved opens the screen on its search. Learned bindings per remote (CrossPoint's map buttons) are not
    in it.
-4. **Wi-Fi beside a remote** on the S3: a background KOReader sync and a File Transfer session with a remote linked.
+4. **Wi-Fi beside a remote** (in review): the reader's background KOReader sync runs beside the radio where the heap
+   has room (`KOReaderAutoSync::heapAllowsBackgroundSession`, the Wi-Fi session's 67.6 KB floor). X4 Pro, 2026-11-28,
+   the Free2 linked: 59 presses turned 59 pages through two syncs; association took 31.4 KB of internal RAM beside the
+   radio (52.6 KB free, 31.7 KB largest at the low point); the TLS handshake 620-669 ms against 464 ms with the radio
+   off; 1 of 3 PUTs got no answer and its retry did. Where there is no room (T5S3: 66.6 KB free with the radio up, so
+   every background sync was skipped while a remote was on) the radio steps aside for the session
+   (`BleRadio::yieldForWifi`, stopped in 53 ms) and starts again after it (11 ms, the Free2 relinked). Wi-Fi screens
+   (File Transfer, OPDS, updates, ...) stop the radio: an upload ran 25-45 % slower beside it (2 MB over WebDAV,
+   143-150 against 184-274 KB/s), and nobody turns pages there. Not measured: the Picco (more internal RAM than the
+   X4 Pro), a wake pull and a sleep push.
 5. **Release envs** on, after a soak with a real remote (Free3, Free2, a BOOX Keypage, a volume-key shutter).
 
 Credit for what is ported: Tuan Q. Nguyen (@martinqnguyen) and Justin Mitchell (@itsthisjustin), CrossPoint #3785 and

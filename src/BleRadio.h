@@ -9,9 +9,10 @@
 // (BleHid). Loop task only, no task of its own; the rules it follows are BleRadioPolicy.h.
 //
 // It is up while the user has the remote switched on (SETTINGS.bleRemote) and a remote saved, or the Bluetooth Remote
-// screen is open (BleRadioPolicy::decide). It waits while Wi-Fi is up or USB Drive has the card, stops before deep
-// sleep, and stops after BleRadioPolicy::kIdleNoLinkMs with no remote linked, until a book opens, a key is pressed in
-// one, or the screen opens.
+// screen is open (BleRadioPolicy::decide). It stays up through the reader's background Wi-Fi (its KOReader sync) where
+// the heap has room, steps aside for it where not, and waits while a Wi-Fi screen is open or USB Drive has the card. It
+// stops before deep sleep, and after BleRadioPolicy::kIdleNoLinkMs with no remote linked, until a book opens, a key is
+// pressed in one, or the screen opens.
 //
 // While the radio is up the CPU stays at full speed and the chip out of light sleep (HalPowerManager::setRadioActive):
 // the controller needs the 80 MHz APB clock, as WiFi does.
@@ -50,6 +51,7 @@ struct Scene {
   bool wanted = false;            // the user switched the remote on (SETTINGS.bleRemote)
   bool exclusiveStorage = false;  // USB Drive holds the card (ActivityManager::requiresExclusiveStorageLoop())
   bool wifiOn = false;            // Wi-Fi is up
+  bool wifiForeground = false;    // a screen that uses Wi-Fi is open (ActivityManager::wifiActivityOnStack())
   bool inReader = false;          // a book is open (ActivityManager::isReaderActivity())
   bool localKey = false;          // one of the device's own keys went up this pass
 };
@@ -72,7 +74,7 @@ struct Status {
   StartResult lastStart = StartResult::None;
   StopReason lastStop = StopReason::None;
   bool idleStopped = false;  // stopped for idleness, until a book opens, a key is pressed in one, or the screen opens
-  bool wifiPaused = false;   // wanted, and off while Wi-Fi is up
+  bool wifiPaused = false;   // wanted, and off for Wi-Fi: a Wi-Fi screen, or a background session it stepped aside for
   // Internal RAM around the last start that reached begin(): before it and right after it.
   size_t freeBefore = 0;
   size_t largestBefore = 0;
@@ -102,6 +104,11 @@ void stop(StopReason reason);
 void service(const Scene& scene);
 Status status();
 
+// A background Wi-Fi session (the reader's KOReader sync) is about to start and the heap with the radio up has no room
+// for it: the radio stops now, waiting at most about a second, and stays off until that session is over
+// (BleRadioPolicy::kWifiYieldHoldMs if Wi-Fi never comes up). True when the radio is off on return. Loop task only.
+bool yieldForWifi();
+
 // The Bluetooth Remote screen (src/activities/settings/BleRemoteActivity). Loop task only.
 // While it is open the radio does not stop for idleness, starts with no remote saved yet, and a stop for idleness ends.
 void setScreenOpen(bool open);
@@ -127,6 +134,7 @@ bool passkey(uint32_t& out);
 inline StartResult start() { return StartResult::Unsupported; }
 inline void stop(StopReason) {}
 inline void service(const Scene&) {}
+inline bool yieldForWifi() { return true; }
 inline Status status() {
   Status out;
   out.supported = HalCapabilities::hasBleRadio();

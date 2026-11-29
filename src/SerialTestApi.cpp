@@ -2004,16 +2004,19 @@ void cmdImu(std::string_view /*arg*/) {
 }
 
 #if FREEINK_CAP_BLE_HID_HOST
-// CMD:BLE[:ON|:OFF]: the Bluetooth LE radio's owner (src/BleRadio.h), started, stopped or only reported. ON keeps the
-// radio up whatever the Bluetooth Remote setting says; OFF ends that, and a radio the setting wants starts again.
+// CMD:BLE[:ON|:OFF|:YIELD]: the Bluetooth LE radio's owner (src/BleRadio.h), started, stopped or only reported. ON
+// keeps the radio up whatever the Bluetooth Remote setting says; OFF ends that, and a radio the setting wants starts
+// again. YIELD steps it aside as for a background Wi-Fi session (BleRadio::yieldForWifi).
 void cmdBle(const std::string_view arg) {
   const char* result = "";
   if (arg == "ON") {
     result = BleRadio::name(BleRadio::start());
   } else if (arg == "OFF") {
     BleRadio::stop(BleRadio::StopReason::Requested);
+  } else if (arg == "YIELD") {
+    result = BleRadio::yieldForWifi() ? "Yielded" : "StillStopping";
   } else if (!arg.empty()) {
-    reply("BLE_ERROR:ON, OFF or nothing");
+    reply("BLE_ERROR:ON, OFF, YIELD or nothing");
     return;
   }
   const BleRadio::Status s = BleRadio::status();
