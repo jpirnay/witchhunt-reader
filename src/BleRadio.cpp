@@ -390,9 +390,9 @@ void routeInput(const bool linked) {
   while (BleHid.popRawButton(raw)) {
     const BleRemoteKeys::Edge edge{raw.code(), raw.pressed, raw.wasRest, raw.atMs, raw.keycode};
     if (catching) {
-      BleRemoteKeys::CaughtKey key;
-      if (catcher.feed(edge, key) && !hasCaught) {
-        caught = key;
+      BleRemoteKeys::CaughtKey fed;
+      if (catcher.feed(edge, fed) && !hasCaught) {
+        caught = fed;
         hasCaught = true;
       }
       continue;
