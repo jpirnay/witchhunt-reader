@@ -2176,6 +2176,63 @@ void cmdLab(std::string_view arg) {
   replyf("LAB_OK:%lu", millis() - start);
 }
 
+// CMD:LEND: a standing lend of the secondary framebuffer (HalDisplay::lendSecondaryBufferStanding) held by this API,
+// as the C3's radio will hold its heap there. The block is filled with a pattern when it is lent and checked when it
+// comes back: a byte changed meanwhile is something that drew or allocated in a block it had not been lent.
+namespace lendtest {
+constexpr uint8_t kPattern = 0xA5;
+std::atomic<uint8_t*> block{nullptr};
+size_t blockSize = 0;
+std::atomic<uint32_t> reclaims{0};
+std::atomic<uint32_t> corrupt{0};
+
+// From the holder's side: the pattern checked, then the lend ended.
+void giveBack() {
+  uint8_t* const lent = block.exchange(nullptr);
+  if (lent == nullptr) return;
+  uint32_t changed = 0;
+  for (size_t i = 0; i < blockSize; ++i) changed += lent[i] != kPattern ? 1 : 0;
+  corrupt += changed;
+  if (changed != 0)
+    LOG_ERR("SER", "standing lend came back with %lu bytes changed", static_cast<unsigned long>(changed));
+  renderer.endStandingLend();
+}
+
+// The holder's callback: the render task or the loop task, whichever needs the block.
+void onReclaim() {
+  ++reclaims;
+  giveBack();
+}
+}  // namespace lendtest
+
+void cmdLend(std::string_view arg) {
+  if (arg == "STANDING") {
+    if (lendtest::block.load() != nullptr) return static_cast<void>(reply("LEND_ERROR:held already"));
+    RenderLock lock;  // the frame buffers are the render task's
+    renderer.syncWriteBufferFromDisplayed();
+    size_t size = 0;
+    uint8_t* const lent = renderer.lendSecondaryBufferStanding(&size, &lendtest::onReclaim);
+    if (lent == nullptr) return static_cast<void>(reply("LEND_ERROR:refused"));
+    std::memset(lent, lendtest::kPattern, size);
+    lendtest::blockSize = size;
+    lendtest::block.store(lent);
+  } else if (arg == "END") {
+    if (lendtest::block.load() == nullptr) return static_cast<void>(reply("LEND_ERROR:none held"));
+    lendtest::giveBack();
+  } else if (arg == "RETURN") {
+    // A borrower's return, which must leave a standing lend alone.
+    replyf("LEND_RETURN:%d", renderer.returnSecondaryBuffer() ? 1 : 0);
+  } else if (arg == "RECLAIM") {
+    replyf("LEND_RECLAIM:%d", renderer.reclaimSecondaryBuffer() ? 1 : 0);
+  } else if (!arg.empty()) {
+    return static_cast<void>(reply("LEND_ERROR:STANDING, END, RETURN, RECLAIM or nothing"));
+  }
+  replyf("LEND:held=%d size=%u reclaims=%lu corrupt=%lu secondary=%d", renderer.standingLendHeld() ? 1 : 0,
+         static_cast<unsigned>(lendtest::block.load() != nullptr ? lendtest::blockSize : 0),
+         static_cast<unsigned long>(lendtest::reclaims.load()), static_cast<unsigned long>(lendtest::corrupt.load()),
+         renderer.hasSecondaryBuffer() ? 1 : 0);
+}
+
 // CMD:SLEEP:SCREEN's BOOK=, taken by main.cpp when it paints the screen.
 std::string sleepScreenBook;
 
@@ -2289,7 +2346,7 @@ constexpr Command kCommands[] = {
     {"IDLE", &cmdIdle},       {"EVENTS", &cmdEvents}, {"GET", &cmdGet},     {"SET", &cmdSet},
     {"LOG", &cmdLog},         {"TOUCH", &cmdTouch},   {"SWIPE", &cmdSwipe}, {"SLEEP", &cmdSleep},
     {"REBOOT", &cmdReboot},   {"HEAP", &cmdHeap},     {"TTF", &cmdTtf},     {"FS", &cmdFs},
-    {"PAGE", &cmdPage},       {"LAB", &cmdLab},       {"IMU", &cmdImu},
+    {"PAGE", &cmdPage},       {"LAB", &cmdLab},       {"IMU", &cmdImu},     {"LEND", &cmdLend},
 #if FREEINK_CAP_BLE_HID_HOST
     {"BLE", &cmdBle},
 #endif
