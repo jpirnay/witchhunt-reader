@@ -1,9 +1,9 @@
 # BLE keyboards and page turners
 
-Status: **measured on devices (2026-11-28); S3 path chosen, its step 1 in review (#953); C3 to decide, the single-buffer
-session measured and failed.** A Bluetooth LE
-page turner serves reading; typing into the existing text fields is marginal, and a text editor is out of scope
-(`SCOPE.md`).
+Status: **S3: steps 1-4 merged (#953, #955, #956, #957), in the dev envs; release envs after a soak. C3: decided
+2026-11-29, the X3 first, with the pooled session (E1-E3 below). Next: learned keys per remote (step 6) and the C3 (step
+7).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
+out of scope (`SCOPE.md`).
 
 The measurements behind this page are on three branches that are never merged:
 
@@ -13,9 +13,9 @@ The measurements behind this page are on three branches that are never merged:
   (`docs/ble-gate-on-rebuild-2026-11-28.md` there).
 - `spike/ble-s3-probe`: the probe on the S3 boards, on top of the TinyUSB device-only build.
 
-The C3 figures assume the core rebuild with the #4212 trim (`docs/design/c3-core-rebuild.md`, branch
-`perf/c3-sdk-trim`), the S3 figures the TinyUSB device-only build (`docs/tinyusb-build.md`, branch
-`perf/s3-tinyusb-device-only`): each gives back about what BLE costs while it is off.
+The C3 figures assume the core rebuild with the #4212 trim (`docs/design/c3-core-rebuild.md`, merged in #950), the S3
+figures the TinyUSB device-only build (`docs/tinyusb-build.md`, #951): each gives back about what BLE costs while it is
+off.
 
 ## The S3 boards: the SDK host on NimBLE, host in PSRAM
 
@@ -36,7 +36,7 @@ NimBLE-Arduino 2.5.1, the prebuilt core's controller, NimBLE's host in PSRAM thr
   Pro), and gives all but 300 B back when it stops; the largest internal block does not always come back.
 - Flash: +219 KB (x4pro 5,963,849 → 6,183,093 B; 370 KB left in the slot).
 - The controller alone (raw HCI, `CTRL`) costs 35.8 KB on the X4 Pro; it runs, scans and stops cleanly on all three.
-- USB Drive works with BLE linked (X4 Pro). Not run yet: TLS or Wi-Fi beside a linked remote.
+- USB Drive works with BLE linked (X4 Pro). Wi-Fi and TLS beside a linked remote: step 4 of the plan.
 
 ### A real remote: the Free2
 
@@ -64,7 +64,7 @@ From CrossPoint's issues, PRs and code (`upstream/develop`, 2026-11-28). What ea
 |---|---|---|---|
 | HanLinYue Free3 / Free3-R (`Free3`) | page buttons raw `02 00 00` / `01 00 00` (Consumer 0xE9/0xEA in its R mode); third button tap `00 02 00`, hold `08 00 00` | works; third button by the SDK profile (chapters), page buttons learned (#3785, #3197) | third button: a held Page Forward / Page Back; page buttons by their decoded key |
 | BOOX Keypage | report 3: 02/04 forward, 01/08 back | built-in table (#3785) | the SDK profile |
-| Free2, Kobo/PC firmware (`Free2-M`) | Left/Right Arrow (reversed) | the e-paper firmware (`Free 2`) never reconnected in a book; Kobo/PC firmware fixed it (#4313) | the arrows; a swap per remote is step 3 |
+| Free2, Kobo/PC firmware (`Free2-M`) | Left/Right Arrow (reversed) | the e-paper firmware (`Free 2`) never reconnected in a book; Kobo/PC firmware fixed it (#4313) | the arrows, turned round by Swap Remote Keys (step 3, global); per remote with the learned keys (step 6) |
 | Kobo Remote / tolino flip | Down Arrow (big button), Up Arrow | the default keys (disc. #4088) | the arrows |
 | Flic Duo, HID keyboard mode | arrows in a bare key array | SDK fix 9ab48735 (Free-Ink #148) | in our SDK pin |
 | IINE Gamebrick, a video ring | not recorded | work (#2418, disc. #117) | not known |
@@ -75,9 +75,10 @@ Down, Down, Space, Enter, Volume Up, Scan Next forward. Ours are the same, the v
 off until the chapter is built), #4416 (remote turns in the reading statistics; ours take the button path, PR 2), #4389 (Lock
 Controls), #4304 (a passkey is never shown).
 
-## The C3 boards (X4, X3): decide
+## The C3 boards (X4, X3)
 
-**Open, the owner's decision.** Measured on an X3, flash-only controller (`CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y` in the
+**Decided 2026-11-29 (the owner): BLE on the C3 too, the X3 first, with the pooled session (option 2 as E1-E3 below
+made it work).** Measured on an X3, flash-only controller (`CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y` in the
 rebuild, CrossPoint's `patch_arduino_ble_controller.py`), free / largest block:
 
 | | Home | in a book (`alice-illustrated.epub`) |
@@ -106,6 +107,7 @@ The options:
 1. **No BLE on the C3.** The S3 boards carry it.
 2. **The reader goes single-buffer while the radio is up** (+52,272 B on the X3, +48,000 B on the X4): no
    anti-aliasing and no build arena while a remote is in use, and a chapter build then needs the radio stopped.
+   **Chosen**, in the form E2 and E3 measured: the radio's memory in a pool inside the lent secondary.
 3. **A hand-written host, with the radio up only between chapter builds**: stopped for every build, restarted after the
    page shows, at most once per boot into room kept for it. Every start costs the 37 ms plus the reconnect of the remote,
    and fragmentation after a stop is what upstream's X3 work fought for months (#2527, #3785, #4074, #4280).
@@ -131,6 +133,32 @@ builds and picture decodes inside the write buffer while the old page stays on t
 session, the radio's memory in a pool of its own so the heap keeps its shape, and a supervision timeout above the
 longest build stall.
 
+### What makes it work: the clock, a pool, yielding to builds (E1-E3)
+
+Same X3, branch and remote (`docs/ble-gate-on-rebuild-2026-11-28.md` there):
+
+- **E1, the CPU clock.** The C3 drops to 10 MHz in every waveform wait and after 500 ms idle (`HalPowerManager`). With
+  the clock held while the host runs, as CrossPoint does and #953 does on the S3: 40 refreshes, no drop, 13 of 13
+  presses. Without: the link dropped 31 s later and reconnects failed at service discovery, 0 of 10 presses. The soak's
+  link drops were the clock; its heap failures were not. `BleHid.begin()` with 44 KB free / 30 KB largest hung the
+  loop task: a C3 start needs a heap check first.
+- **E2, a pool in the lent secondary.** The secondary framebuffer (52,272 B, never in the heap) registered as a private
+  heap; the controller's allocator (`btdm_osi_funcs_register`, patched in the table copy `bt.c` passes) and NimBLE's
+  (`--wrap` of `nimble_platform_mem_*`) served from it. Five sessions with the Free2 linked, 30 turns each: pool peak
+  34,272 B, nothing routed to the heap, about 20 KB of radio memory outside it (stacks, objects, queues), the heap at
+  ~39.7 / 36.9 KB during a session, the pool empty after every stop, the buffer back and the largest block unchanged
+  (51,188 B). A restart relinks in 3.7-3.8 s.
+- **E3, the session yields to builds.** Before a chapter build, Background-C's borrow and a release or realloc of the
+  secondary, the radio stops, the empty pool is checked and the buffer goes home; 3 s after, the loop task borrows it
+  again and restarts the radio. Background-B's look-ahead is refused during a session. The M2 soak again: 0 aborted
+  parses (19 before), 0 dropped pictures (6), 0 failed reallocs (345), lowest free 27,432 B (4,972), full chapters, the
+  buffer back at the end. Reading in a session: 37-41 KB free, 32-37 KB largest. The cost: the remote is deaf for
+  about 8 s at the start of an unbuilt chapter (build, 3 s settle, 3.8 s reconnect); look-ahead built before the
+  session makes most crossings plain loads.
+
+Open: a shorter settle (resume once the page is on the glass) and reconnect; the X4 (a 48,000 B secondary, which its
+fast refresh needs) is not measured.
+
 ## The controller's memory at boot: dropped
 
 `bleInUse()` from a setting (memory released at boot when BLE is off, a reboot to switch it on) gives back 1,176 to
@@ -140,28 +168,28 @@ longest build stall.
 
 One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 build only).
 
-1. **Radio owner** (in review: #953, `src/BleRadio`, dev envs only): starts and stops `BleHid`, polls it from the loop task, stops it for USB Drive,
+1. **Radio owner** (merged, #953; `src/BleRadio`, dev envs only): starts and stops `BleHid`, polls it from the loop task, stops it for USB Drive,
    sleep and an idle time without a link, declines light sleep while up (`HalPowerManager`); a `HalCapabilities`
    predicate; no FreeRTOS task of an activity's. Host tests for its rules (CrossPoint's `RadioPolicy.h` is a model,
    with our numbers).
-2. **Input** (in review): `src/BleRemoteKeys.h` turns the SDK's raw button edges into Page Forward / Page Back presses
+2. **Input** (merged, #955): `src/BleRemoteKeys.h` turns the SDK's raw button edges into Page Forward / Page Back presses
    (CrossPoint's keys: arrows, Page Up/Down, Space, Enter, Backspace, the consumer volume and track keys; the SDK's Free3
    and BOOX Keypage profiles by raw code, the Free3's chapter key as a hold), a
    hold from the remote's own press and release times at the hardware buttons' 1 s; `BleRadio` injects each through
    `MappedInputManager::injectRawPress()` with the physical index the user's mapping gives the button, so remapping,
    press types, button actions, the reading statistics and the sleep timer all apply (CrossPoint's separate path is
    #4416's bug). With it the SDK's connection-parameter fix above (`acceptPeerConnParams`, Free-Ink branch
-   `fix/ble-accept-peer-conn-params`). A per-remote swap of the two directions (the Free2's right key sends Left
-   Arrow) and learned bindings come with step 3.
-3. **Settings row and pairing screen** (in review): Settings > Controls > Bluetooth Remote
+   `fix/ble-accept-peer-conn-params`). Swapping the two directions (the Free2's right key sends Left Arrow) is step 3's,
+   for all remotes; for one remote it comes with the learned keys, step 6.
+3. **Settings row and pairing screen** (merged, #956): Settings > Controls > Bluetooth Remote
    (`src/activities/settings/BleRemoteActivity`): on/off (`bleRemote`), a search that lists HID remotes first, pair,
    forget, Swap Remote Keys (`bleSwapKeys`, global). The radio follows the setting (`BleRadioPolicy::decide`): up while
    it is on and a remote is saved or the screen is open, paused while Wi-Fi is up, asleep after the idle time until a
    book opens, a key is pressed in one, or the screen opens. A Toggle Bluetooth Remote button/gesture action
    (`BTN_TOGGLE_BLE_REMOTE`, offered only where `HalCapabilities::hasBleRadio()`, `ButtonActionOptions.h`); switching on
-   with no remote saved opens the screen on its search. Learned bindings per remote (CrossPoint's map buttons) are not
-   in it.
-4. **Wi-Fi beside a remote** (in review): the reader's background KOReader sync runs beside the radio where the heap
+   with no remote saved opens the screen on its search. Learned bindings per remote are step 6. On the X3 its rows
+   cost the Settings screen 1.6 KB of heap (8 B a row), given back in #958.
+4. **Wi-Fi beside a remote** (merged, #957): the reader's background KOReader sync runs beside the radio where the heap
    has room (`KOReaderAutoSync::heapAllowsBackgroundSession`, the Wi-Fi session's 67.6 KB floor). X4 Pro, 2026-11-28,
    the Free2 linked: 59 presses turned 59 pages through two syncs; association took 31.4 KB of internal RAM beside the
    radio (52.6 KB free, 31.7 KB largest at the low point); the TLS handshake 620-669 ms against 464 ms with the radio
@@ -172,6 +200,10 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    143-150 against 184-274 KB/s), and nobody turns pages there. Not measured: the Picco (more internal RAM than the
    X4 Pro), a wake pull and a sleep push.
 5. **Release envs** on, after a soak with a real remote (Free3, Free2, a BOOX Keypage, a volume-key shutter).
+6. **Learned keys per remote** (next): CrossPoint's button mapping, so a remote whose keys none of the built-in tables
+   know still turns pages, and the Free2's reversed arrows are fixed for that remote alone.
+7. **The C3 (X3 first)** (next): the pooled session above, in the `default` dev env first. Its PRs are planned here with
+   the first of them.
 
 Credit for what is ported: Tuan Q. Nguyen (@martinqnguyen) and Justin Mitchell (@itsthisjustin), CrossPoint #3785 and
 #4074.
