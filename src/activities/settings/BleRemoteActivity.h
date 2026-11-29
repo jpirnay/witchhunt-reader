@@ -6,19 +6,20 @@
 #include <string>
 #include <vector>
 
+#include "BleRemoteKeyTable.h"
 #include "activities/UiListActivity.h"
 
 class MappedInputManager;
 
-// Settings > Controls > Bluetooth Remote: switch the remote on or off, pair one, forget one, swap its two keys. The
-// radio and the remotes belong to src/BleRadio; this screen only asks it. While the screen is open the radio does not
-// stop for idleness, so a scan and a pairing can take their time.
+// Settings > Controls > Bluetooth Remote: switch the remote on or off, pair one, forget one, teach the linked one its
+// keys, swap its two keys. The radio and the remotes belong to src/BleRadio; this screen only asks it. While the screen
+// is open the radio does not stop for idleness, so a scan and a pairing can take their time.
 //
-// The shape (one screen, a menu that opens a search and a list of paired remotes) is CrossPoint Reader's
-// BleSettingsActivity (#3785, Tuan Q. Nguyen with Justin Mitchell; #4187, Uri Tauber), without its learned bindings.
+// The shape (one screen, a menu that opens a search, a list of paired remotes and the remote's keys to teach) is
+// CrossPoint Reader's BleSettingsActivity (#3785, Tuan Q. Nguyen with Justin Mitchell; #4187, Uri Tauber).
 class BleRemoteActivity final : public UiListActivity {
  public:
-  enum class View : uint8_t { Menu, Search, Paired };
+  enum class View : uint8_t { Menu, Search, Paired, Keys, Learn };
 
   // `start` Search: the toggle action found no remote paired yet, and pairing is what the user needs next.
   explicit BleRemoteActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const View start = View::Menu)
@@ -36,7 +37,10 @@ class BleRemoteActivity final : public UiListActivity {
   void onBackButton() override;
   [[nodiscard]] bool isRowSelectable(int index) const override;
 
-  void showView(View target);
+  // Shows `target` with row `selected` chosen.
+  void showView(View target, int selected = 0);
+  // Leaves Learn (or any view) for `target`, ending the radio's catch of the remote's presses.
+  void stopLearning(View target);
   // Switching on with no remote paired goes straight to the search.
   void setEnabled(bool on);
   void startSearch();
@@ -62,4 +66,10 @@ class BleRemoteActivity final : public UiListActivity {
   bool searchPending = false;
   // The address a pairing was asked for: once it links, the screen goes back to the menu, which shows it connected.
   char pairingAddr[18] = {};
+  // Learn: the slot the remote's next press is taught to, and since when the screen waits for it.
+  BleRemoteKeys::Slot learnSlot = BleRemoteKeys::Slot::PageForward;
+  unsigned long learnStartedMs = 0;
+  // Keys and Learn: what each slot is called and what it holds, for the rows and the header to point into.
+  char slotLabels[BleRemoteKeys::kSlotCount][48] = {};
+  char slotValues[BleRemoteKeys::kSlotCount][16] = {};
 };

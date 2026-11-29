@@ -1,8 +1,8 @@
 # BLE keyboards and page turners
 
 Status: **S3: steps 1-4 merged (#953, #955, #956, #957), in the dev envs; release envs after a soak. C3: decided
-2026-11-29, the X3 first, with the pooled session (E1-E3 below). Next: learned keys per remote (step 6) and the C3 (step
-7).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
+2026-11-29, the X3 first, with the pooled session (E1-E3 below). Learned keys per remote (step 6) in review; next the C3
+(step 7).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
 out of scope (`SCOPE.md`).
 
 The measurements behind this page are on three branches that are never merged:
@@ -200,8 +200,15 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    143-150 against 184-274 KB/s), and nobody turns pages there. Not measured: the Picco (more internal RAM than the
    X4 Pro), a wake pull and a sleep push.
 5. **Release envs** on, after a soak with a real remote (Free3, Free2, a BOOX Keypage, a volume-key shutter).
-6. **Learned keys per remote** (next): CrossPoint's button mapping, so a remote whose keys none of the built-in tables
-   know still turns pages, and the Free2's reversed arrows are fixed for that remote alone.
+6. **Learned keys per remote** (in review): Settings > Controls > Bluetooth Remote > Remote Keys teaches a remote's key
+   to stand in for Next Page, Previous Page, either of them held, Confirm or Back, so a remote whose keys none of the
+   built-in tables know still turns pages, and the Free2's reversed arrows are fixed for that remote alone. The key
+   presses the device button, so remapping and the button actions apply to it (CrossPoint's Map Buttons, #3785, maps to
+   reader actions instead). A taught key comes before the SDK's profile and the decoded key, and takes its button from
+   the built-in keys; Swap Remote Keys turns only the built-in keys. One 42-byte record per remote in
+   `/.crosspoint/ble-remotes.bin` (eight at most), read when the remote links: only the linked remote's table is in RAM.
+   X4 Pro with the Free2: the two keys swapped by teaching (4 and 10 presses, one turn each; the key whose button was
+   taken did nothing), back from the card after a reboot, the record gone with Forget. C3: +248 B flash (strings).
 7. **The C3 (X3 first)** (next): the pooled session above, in the `default` dev env first. Its PRs are planned here with
    the first of them.
 

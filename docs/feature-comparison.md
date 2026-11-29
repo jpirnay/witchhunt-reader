@@ -17,6 +17,7 @@ sees and does on the device.
 > Picco](#measured-speed-and-memory) (Witch Reader 2.53).
 > **Updated 2026-11-28** for Bluetooth page-turn remotes on the S3 boards (Witch Reader development builds; the
 > release builds follow after a soak), checked against crosspoint-reader develop `dd86a5ec1`.
+> **Updated 2026-11-29** for keys taught to a Bluetooth remote, checked against crosspoint-reader develop `22ac5b74e`.
 
 ## At a glance
 
@@ -155,7 +156,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Button actions | ✅ short, double and long press on every button, from one list of actions | ⚠️ front-button remap, a few long-press and Power choices |
 | Touch on the reading page | ✅ every zone and gesture assignable; pinch, rotate, corner holds | ✅ tap or swipe page turns, tap links, hold to select text |
 | Bluetooth page-turn remotes | ⚠️ S3 boards, development builds for now | ✅ on the X3/X4 only inside a book |
-| Bluetooth: what a remote's keys do | ✅ they press Page Forward and Page Back, so button actions, holds and reading statistics apply; a key swap for a remote that turns the wrong way | ⚠️ their own path: up to 8 learned buttons per remote (pages, chapters, menu, clipping); its turns are not in the reading statistics (#4348) |
+| Bluetooth: what a remote's keys do | ✅ they press Page Forward and Page Back, so button actions, holds and reading statistics apply; a key swap for a remote that turns the wrong way; keys taught per remote press Page Forward or Back (short or long), Confirm or Back | ⚠️ their own path: up to 8 learned buttons per remote (pages, chapters, menu, clipping); its turns are not in the reading statistics (#4348) |
 | Bluetooth: switching it on | ✅ Settings, or any button or gesture bound to Toggle Bluetooth Remote (which opens the pairing search when no remote is paired) | ✅ Settings, the reader menu, the quick-settings panel |
 | Bluetooth: reconnecting | ✅ whichever paired remote wakes first | ⚠️ only the one chosen remote |
 | Night mode (white on black) | ✅ Dark Mode, in the reader and every menu; on a schedule, from the light panel or the Picco's slide switch on the boards with a reading light | ✅ |

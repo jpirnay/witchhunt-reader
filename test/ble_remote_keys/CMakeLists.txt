@@ -1,5 +1,6 @@
 add_executable(BleRemoteKeysTest
   BleRemoteKeysTest.cpp
+  BleRemoteKeyFileTest.cpp
 )
 
 target_include_directories(BleRemoteKeysTest PRIVATE

@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "BleRemoteKeyTable.h"
+
 // The one owner of the Bluetooth LE radio: the only code that starts, polls and stops the SDK's BleKeyboardHost
 // (BleHid). Loop task only, no task of its own; the rules it follows are BleRadioPolicy.h.
 //
@@ -124,12 +126,26 @@ bool pair(const char* addr);
 // The remotes saved (bonded) on this device, whether the radio is on or off.
 uint8_t savedRemoteCount();
 Peer savedRemote(uint8_t index);
-// Forgets a saved remote; false while the radio is off (the SDK deletes the bond through the stack).
+// Forgets a saved remote and the keys taught to it; false while the radio is off (the SDK deletes the bond through the
+// stack).
 bool forget(const char* addr);
 Peer linked();
 // The last connect failure (the SDK's words) or passkey to type, kept until the next search or pairing.
 bool lastFailure(char* out, size_t outLen);
 bool passkey(uint32_t& out);
+
+// The Remote Keys screen: the keys taught to the linked remote (BleRemoteKeyTable.h), kept on the card by its address
+// (BleRemoteKeyFile.h). Loop task only.
+// While catching, the linked remote's presses are kept for takeCaughtKey() instead of pressing buttons.
+void catchKeys(bool on);
+bool takeCaughtKey(BleRemoteKeys::CaughtKey& out);
+// The linked remote's taught keys; empty with no remote linked.
+BleRemoteKeys::KeyTable taughtKeys();
+// Teaches a key to the linked remote's slot, or clears one slot or all of them; saved on the card at once. False with
+// no remote linked or when the card refused, and then nothing changed.
+bool teachKey(BleRemoteKeys::Slot slot, const BleRemoteKeys::CaughtKey& key);
+bool clearKey(BleRemoteKeys::Slot slot);
+bool clearKeys();
 #else
 inline StartResult start() { return StartResult::Unsupported; }
 inline void stop(StopReason) {}
@@ -153,6 +169,12 @@ inline bool forget(const char*) { return false; }
 inline Peer linked() { return {}; }
 inline bool lastFailure(char*, size_t) { return false; }
 inline bool passkey(uint32_t&) { return false; }
+inline void catchKeys(bool) {}
+inline bool takeCaughtKey(BleRemoteKeys::CaughtKey&) { return false; }
+inline BleRemoteKeys::KeyTable taughtKeys() { return {}; }
+inline bool teachKey(BleRemoteKeys::Slot, const BleRemoteKeys::CaughtKey&) { return false; }
+inline bool clearKey(BleRemoteKeys::Slot) { return false; }
+inline bool clearKeys() { return false; }
 #endif
 
 }  // namespace BleRadio
