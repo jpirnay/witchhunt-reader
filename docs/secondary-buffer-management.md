@@ -308,8 +308,12 @@ the reader is open (step 7 of [future_work/ble-keyboards.md](future_work/ble-key
 - **The callback runs on the task that needs the block,** the render task or the loop task, outside the display's bus
   lock. It must not wait for that task, and it calls `endStandingLend()` before it returns. When it keeps the block (its
   stop failed), `reclaimSecondaryBuffer()` returns false, a release or realloc fails, and the block is not touched.
-- **The holder treats the lend as a borrow** around it: sync the write buffer first, and see to RED and single-buffer
-  FAST as in Scenario 1 below.
+- **The holder treats the lend as a borrow** around it: sync the write buffer first, then
+  `activityManager.prepareFramebufferForCapture()` (in that order, under the render lock, as the screenshot does), and
+  see to RED and single-buffer FAST as in Scenario 1 below. The second step is for the reader: its next page is
+  pre-rendered into the write buffer, the sync overwrites it, and a pre-render still marked ready is what the next
+  forward turn would show, the page already on screen. A lend taken from outside the reader (the radio, `CMD:LEND`)
+  cannot clear that mark itself; the reader's hook redraws its page and drops the pre-render.
 - **Not on the boards that keep their secondary** (`HalCapabilities::keepsSecondaryBuffer()`): the call returns
   nullptr there. Those boards have PSRAM for such a heap, and their borrow lends the arena.
 
