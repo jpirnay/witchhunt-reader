@@ -3,7 +3,8 @@
 > **Status.** Shipped for every ESP32-C3 env (X4 and X3: `default`, `gh_release`, `gh_release_rc`, `slim`, the
 > `bench*` envs). The S3 envs keep pioarduino's prebuilt core. Config: `[firmware_tuned]` in `platformio.ini`.
 > Scripts: `scripts/patch_pioarduino_cache.py` (the per-chip cache), `scripts/iram_budget.py` and
-> `tools/iram-budget/` (the linker script generated against the rebuilt libraries).
+> `tools/iram-budget/` (the linker script generated against the rebuilt libraries),
+> `scripts/patch_arduino_ble_controller.py` (the flash-only Bluetooth controller's archive).
 
 ## What it is
 
@@ -23,11 +24,29 @@ The options, grouped (`platformio.ini` has the reason for each):
 - **mbedTLS** (#4212): Camellia, every curve but P-256, SHA-512. mbedTLS serves only Wi-Fi crypto; TLS is wolfSSL.
 - **Arduino wrappers the firmware never includes** (CrossPoint #3857, Uri Tauber), and the unused components
   (cloud, Zigbee, Modbus, modem) removed from the rebuild.
+- **The Bluetooth LE controller** (ours, 2026-11-29), the one the C3's BLE remote will start
+  (`docs/future_work/ble-keyboards.md`), as `spike/ble-c3-rebuild-gate` measured it on the X3:
+  - `CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y`: the controller's code in flash instead of ROM and IRAM. It needs
+    `libbtdm_app_flash.a`, which pioarduino's prebuilt link list does not name:
+    `scripts/patch_arduino_ble_controller.py` (CrossPoint #3785, Tuan Q. Nguyen with Justin Mitchell) swaps
+    `-lbtdm_app` for it from the IDF package and drops the three BT ROM linker scripts that a flash-only IDF build
+    leaves out. It stops the build when the core's sdkconfig lacks the option, the archive is missing or the link list
+    names no `btdm_app`.
+  - NimBLE as a central for one HID remote, #3785's `[ble_page_turner]` sizes: no peripheral or broadcaster role, one
+    connection, four bonds, a 23 B MTU, a 4 KB host task, 12 + 12 message blocks, 8 ACL buffers.
+  - The controller cut down for that central: two activities (a scan and the link), a 20-device scan-duplicate cache
+    without the mesh filter, advertising-report flow control at 50 with a loss threshold of 10, no advertising, no
+    direct test mode. Up alone at Home on the X3 it took 27.1 KB of heap, against 30.4 KB with #3785's four activities
+    and the IDF's defaults for the rest.
+
+  The keys live in `[firmware_tuned]` and not in one env: the core is rebuilt once per chip from the env's
+  `custom_sdkconfig` plus the component lists (`scripts/patch_pioarduino_cache.py`, `<chip>/sdkconfig.crosspoint`), so
+  two C3 envs that asked for different sets would rebuild the core in turn.
 
 Kept on purpose: WPA3-SAE, H2E and OWE for joining networks; P-256 and ECDSA; `GCM_SUPPORT_NON_AES_CIPHER` (ARIA is
 on, and without it ARIA-GCM silently computes AES-GCM); the `network_provisioning` component (Arduino's WiFi library
-includes its headers). Bluetooth stays as the prebuilt core has it (`CONFIG_BT_ENABLED=y`, nothing linked), so the
-BLE work decides it (`docs/future_work/ble-keyboards.md`).
+includes its headers). No BLE code links on the C3 yet: `[base]` keeps `lib_ignore = BLE` and no C3 env sets
+`FREEINK_CAP_BLE_HID_HOST`.
 
 Every option was checked in the generated `framework-arduinoespressif32-libs/esp32c3/sdkconfig` against the prebuilt
 one: the values that differ are the options above, their dependents (`WPA_*`, `PPP_SUPPORT`, the removed components'
@@ -71,6 +90,28 @@ Run on the rebuilt build, all passed: Wi-Fi join (WPA2, 3.0 s), `/api/status` by
 1 MiB upload and download over HTTP twice (byte-identical; 215 against 216 KB/s up, 663-676 against 684-688 KB/s
 down), KOReader Sync authentication (TLS 1.3, P-256), NTP via Clock settings, the hotspot joined from a Linux host
 with a 1 MiB round trip (140 against 142 KB/s up, 231 against 248 down, one run each). The X4 did not run it.
+
+### The Bluetooth options (2026-11-29)
+
+Master 3dd228856 against this change, one worktree and one core directory, the change's core rebuilt there:
+
+| | `default` master | `default` with BT keys | `gh_release` master | `gh_release` with BT keys |
+|---|---|---|---|---|
+| `Flash:` | 6,018,171 | 6,018,171 | 5,881,993 | 5,881,993 |
+| `RAM:` (static) | 57,532 | 57,532 | 56,892 | 56,892 |
+| `.iram0.text` | 70,248 | 70,248 | 70,248 | 70,248 |
+| left in the 6,553,600 B slot | 535,429 | 535,429 | 671,607 | 671,607 |
+
+The image does not change until BLE code links: `.iram0.text`, `.flash.text` and `.dram0.data` are byte-identical to
+master's, `.flash.rodata` differs in the `__TIME__` strings alone. `gh_release`, `gh_release_rc` and `slim` built
+next on the same core, with no rebuild between them. The map loads `libbt.a` and `libbtdm_app_flash.a` (from the IDF
+package) and takes no member from either; the ELF's symbol table loses the 868 absolute symbols of the dropped BT ROM
+scripts and gains none. The generated sdkconfig differs from master's only in the keys above and their dependents (NimBLE's GATT
+services, gone with the peripheral role; its ACL buffer count, which follows the transport's); no Wi-Fi, coexistence
+or PHY key changed. The rebuilt `sections.ld` is master's but for its build path: the C3's controller fragment
+(`components/bt/controller/linker_rw_bt_controller.lf`) has no flash-only branch, so
+`ld/esp32c3-iram-budget/sections.ld`, regenerated, came out byte-identical. The S3 is untouched: the X4 Pro's `Flash:`
+6,195,521 and `RAM:` 92,260 match master's, and so do its loaded sections, byte for byte.
 
 ## What it does not do
 
@@ -120,5 +161,11 @@ with a 1 MiB round trip (140 against 142 KB/s up, 231 against 248 down, one run 
   `managed_components/` and `dependencies.lock` in the project; delete them and `.pio/build/<env>`.
 - **The fast C3 bootloader** (`bootloader/esp32c3/`) stays valid: the rebuild keeps ESP-IDF 5.5.5, which is all
   `scripts/c3_bootloader.py` requires, and changes nothing the bootloader shares with the app.
-- **`lib_ignore = BLE`** makes pioarduino drop the IDF `bt` component from the rebuild
-  (`[ESP-IDF] Ignoring components based on lib_ignore: bt`). A BLE build has to lift that for the C3.
+- **`lib_ignore = BLE` does not take `bt` out of the rebuild.** It drops the component from the rebuild run's own link
+  (`[ESP-IDF] Ignoring components based on lib_ignore: bt`, platform 55.03.311 `builder/frameworks/espidf.py:2789-2796`)
+  and its 56 include paths from the Arduino build (`[ComponentManager] Ignored library: bt`). The rebuild still
+  compiles every component (each library is a dependency of the project's linker script, `espidf.py:2756-2763`) and
+  copies every archive into the core (`espidf.py:3040`), so `libbt.a` follows the Bluetooth keys whichever C3 env
+  builds first: after this change's rebuild `libbt.a` was new, and its `ble_svc_ans.c.o` (a GATT service of the
+  peripheral role) held no symbols. A BLE build needs the include paths back: a library in `lib_deps` whose name says
+  BLE or NimBLE keeps them (`component_manager.py:682-707`), as `[ble_s3]` does.
