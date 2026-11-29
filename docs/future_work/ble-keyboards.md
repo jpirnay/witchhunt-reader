@@ -1,8 +1,8 @@
 # BLE keyboards and page turners
 
 Status: **S3: steps 1-4 merged (#953, #955, #956, #957), in the dev envs; release envs after a soak. C3: decided
-2026-11-29, the X3 first, with the pooled session (E1-E3 below). Learned keys per remote (step 6) in review; next the C3
-(step 7).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
+2026-11-29, the X3 first, with the pooled session (E1-E3 below). Learned keys per remote (step 6) merged (#961). The C3
+(step 7) under way: its core build merged (#960), the standing lend in review.** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
 out of scope (`SCOPE.md`).
 
 The measurements behind this page are on three branches that are never merged:
@@ -200,7 +200,7 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    143-150 against 184-274 KB/s), and nobody turns pages there. Not measured: the Picco (more internal RAM than the
    X4 Pro), a wake pull and a sleep push.
 5. **Release envs** on, after a soak with a real remote (Free3, Free2, a BOOX Keypage, a volume-key shutter).
-6. **Learned keys per remote** (in review): Settings > Controls > Bluetooth Remote > Remote Keys teaches a remote's key
+6. **Learned keys per remote** (merged, #961): Settings > Controls > Bluetooth Remote > Remote Keys teaches a remote's key
    to stand in for Next Page, Previous Page, either of them held, Confirm or Back, so a remote whose keys none of the
    built-in tables know still turns pages, and the Free2's reversed arrows are fixed for that remote alone. The key
    presses the device button, so remapping and the button actions apply to it (CrossPoint's Map Buttons, #3785, maps to
@@ -209,8 +209,19 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    `/.crosspoint/ble-remotes.bin` (eight at most), read when the remote links: only the linked remote's table is in RAM.
    X4 Pro with the Free2: the two keys swapped by teaching (4 and 10 presses, one turn each; the key whose button was
    taken did nothing), back from the card after a reboot, the record gone with Forget. C3: +248 B flash (strings).
-7. **The C3 (X3 first)** (next): the pooled session above, in the `default` dev env first. Its PRs are planned here with
-   the first of them.
+7. **The C3 (X3 first)** (under way): the pooled session above, in the `default` dev env first, in these PRs:
+   1. The flash-only controller in the rebuilt C3 core, no BLE code linked (merged, #960).
+   2. A standing lend of the secondary (in review): the block lent until something needs it, and given back through
+      the holder's callback. Builds, first-open indexing, the Wi-Fi trim and sleep ask for it first; a borrower's
+      return never ends it. Measured on the X3 with a test holder (`CMD:LEND`).
+   3. The radio on the C3 (`[ble_c3]`): its heap in a pool in the standing lend (the OSI patch and NimBLE wrap of E2,
+      checked when building and at boot), the clock held while the host is up (E1), and a C3 profile in
+      `BleRadioPolicy` (the S3 start gate would refuse on the X3).
+   4. The radio back after a build, once the page is on the glass.
+   5. The radio stopped for every Wi-Fi session on the C3.
+   6. The X4: the SSD1677's RED seed and single-buffer FAST while the block is lent. It stays in scope until the owner's
+      X4 run says otherwise.
+   7. The release envs, after a soak.
 
 Credit for what is ported: Tuan Q. Nguyen (@martinqnguyen) and Justin Mitchell (@itsthisjustin), CrossPoint #3785 and
 #4074.
