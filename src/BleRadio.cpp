@@ -3,11 +3,15 @@
 #if FREEINK_CAP_BLE_HID_HOST
 #include <Arduino.h>
 #include <BleKeyboardHost.h>
+#include <FileReplace.h>
 #include <HalPowerManager.h>
+#include <HalStorage.h>
 #include <Logging.h>
 #include <esp_heap_caps.h>
+#include <strings.h>
 
 #include "BleRadioPolicy.h"
+#include "BleRemoteKeyFile.h"
 #include "BleRemoteKeys.h"
 #include "ButtonEventManager.h"
 #include "CrossPointSettings.h"
@@ -89,6 +93,11 @@ StopReason pendingStop = StopReason::None;
 uint32_t stopStartedMs = 0;
 BleRemoteKeys::Router router;  // routeInput()
 bool routerLinked = false;     // the link state the router was last told about
+// catchKeys(): the Remote Keys screen takes the linked remote's next press.
+BleRemoteKeys::Catcher catcher;
+bool catching = false;
+bool hasCaught = false;
+BleRemoteKeys::CaughtKey caught;
 
 bool serialStart = false;  // start(): up whatever the setting says, until stop(Requested)
 // yieldForWifi(): the radio stepped aside for a background Wi-Fi session, and stays off until it is over.
@@ -165,27 +174,125 @@ void beginStop(const StopReason reason) {
   LOG_INF("BLE", "radio stop (%s) waits for the SDK", name(reason));
 }
 
-// The remote's keys as the mapped Page Forward / Page Back buttons (BleRemoteKeys.h). The key ring is drained unread:
-// every press also arrives as a raw edge, which carries the timing a hold needs. A press is injected at its release.
+// --- Taught keys on the card (BleRemoteKeyFile.h) ---
+
+constexpr char kKeyFileTmp[] = "/.crosspoint/ble-remotes.bin.tmp";
+
+// The key file into `data` (room for kMaxBytes). False when it is there but cannot be read whole, so a save does not
+// write over the other remotes' keys; `len` 0 when there is none.
+bool readKeyFile(uint8_t* data, size_t& len) {
+  len = 0;
+  if (!Storage.exists(BleRemoteKeyFile::kPath)) return true;
+  HalFile file;
+  if (!Storage.openFileForRead("BLE", BleRemoteKeyFile::kPath, file)) return false;
+  const size_t size = file.size();
+  if (size > BleRemoteKeyFile::kMaxBytes) {
+    LOG_ERR("BLE", "%s: %u bytes, more than it holds", BleRemoteKeyFile::kPath, static_cast<unsigned>(size));
+    return false;
+  }
+  if (file.read(data, size) != static_cast<int>(size)) return false;
+  len = size;
+  return true;
+}
+
+BleRemoteKeys::KeyTable loadKeys(const char* addr) {
+  uint8_t data[BleRemoteKeyFile::kMaxBytes];
+  size_t len = 0;
+  if (!readKeyFile(data, len)) {
+    LOG_ERR("BLE", "%s unreadable: the remote's built-in keys only", BleRemoteKeyFile::kPath);
+    return {};
+  }
+  if (len > 0 && BleRemoteKeyFile::recordCount(data, len) < 0) {
+    LOG_ERR("BLE", "%s is not a version %u key file: read as empty", BleRemoteKeyFile::kPath,
+            static_cast<unsigned>(BleRemoteKeyFile::kVersion));
+  }
+  return BleRemoteKeyFile::load(data, len, addr);
+}
+
+// `addr`'s keys into the file; an empty table drops its record, and the file goes with its last record.
+bool saveKeys(const char* addr, const BleRemoteKeys::KeyTable& keys) {
+  uint8_t data[BleRemoteKeyFile::kMaxBytes];
+  size_t len = 0;
+  if (!readKeyFile(data, len)) {
+    LOG_ERR("BLE", "%s unreadable: not saved", BleRemoteKeyFile::kPath);
+    return false;
+  }
+  len = BleRemoteKeyFile::put(data, len, addr, keys);
+  if (len == BleRemoteKeyFile::kHeaderBytes) {
+    if (!Storage.exists(BleRemoteKeyFile::kPath) || Storage.remove(BleRemoteKeyFile::kPath)) return true;
+    LOG_ERR("BLE", "could not remove %s", BleRemoteKeyFile::kPath);
+    return false;
+  }
+  bool written = false;
+  {
+    HalFile file;
+    if (Storage.openFileForWrite("BLE", kKeyFileTmp, file)) {
+      written = file.write(data, len) == len;
+      written = file.close() && written;
+    }
+  }
+  if (!written || !FileReplace::replace(kKeyFileTmp, BleRemoteKeyFile::kPath)) {
+    LOG_ERR("BLE", "could not save %s", BleRemoteKeyFile::kPath);
+    if (Storage.exists(kKeyFileTmp)) Storage.remove(kKeyFileTmp);
+    return false;
+  }
+  return true;
+}
+
+// The linked remote's new table: on the card first, then in the router.
+bool setTaughtKeys(const BleRemoteKeys::KeyTable& keys) {
+  if (!state.on || !routerLinked) return false;
+  if (!saveKeys(BleHid.connectedAddr(), keys)) return false;
+  router.setKeys(keys);
+  return true;
+}
+
+MappedInputManager::Button buttonFor(const BleRemoteKeys::Target target) {
+  switch (target) {
+    case BleRemoteKeys::Target::PageBack:
+      return MappedInputManager::Button::PageBack;
+    case BleRemoteKeys::Target::Confirm:
+      return MappedInputManager::Button::Confirm;
+    case BleRemoteKeys::Target::Back:
+      return MappedInputManager::Button::Back;
+    case BleRemoteKeys::Target::PageForward:
+    case BleRemoteKeys::Target::None:  // the router returns no press for it
+      break;
+  }
+  return MappedInputManager::Button::PageForward;
+}
+
+// The remote's keys as the device's mapped buttons (BleRemoteKeys.h), or, while the Remote Keys screen catches, its
+// next press for that screen. The key ring is drained unread: every press also arrives as a raw edge, which carries the
+// timing a hold needs. A press is injected at its release.
 void routeInput(const bool linked) {
-  if (linked != routerLinked) router.setRemote(linked ? BleHid.connectedName() : nullptr);
+  if (linked != routerLinked) {
+    router.setRemote(linked ? BleHid.connectedName() : nullptr);
+    router.setKeys(linked ? loadKeys(BleHid.connectedAddr()) : BleRemoteKeys::KeyTable{});
+  }
   routerLinked = linked;
+  // Swap Remote Keys: for a remote whose two keys turn the wrong way (the Free2 on its Kobo/PC firmware sends Left
+  // Arrow from its right key). The router turns only the built-in keys round.
+  router.setSwap(SETTINGS.bleSwapKeys != 0);
   freeink::KeyEvent key;
   while (BleHid.popKey(key)) {
   }
   freeink::RawButtonEvent raw;
   while (BleHid.popRawButton(raw)) {
-    BleRemoteKeys::Press press{};
-    if (!router.feed(BleRemoteKeys::Edge{raw.code(), raw.pressed, raw.wasRest, raw.atMs, raw.keycode}, press)) {
+    const BleRemoteKeys::Edge edge{raw.code(), raw.pressed, raw.wasRest, raw.atMs, raw.keycode};
+    if (catching) {
+      BleRemoteKeys::CaughtKey key;
+      if (catcher.feed(edge, key) && !hasCaught) {
+        caught = key;
+        hasCaught = true;
+      }
       continue;
     }
-    // Swap Remote Keys: for a remote whose two keys turn the wrong way (the Free2 on its Kobo/PC firmware sends Left
-    // Arrow from its right key).
-    const bool forward = (press.target == BleRemoteKeys::Target::PageForward) != (SETTINGS.bleSwapKeys != 0);
-    const MappedInputManager::Button button =
-        forward ? MappedInputManager::Button::PageForward : MappedInputManager::Button::PageBack;
+    BleRemoteKeys::Press press{};
+    if (!router.feed(edge, press)) continue;
+    const MappedInputManager::Button button = buttonFor(press.target);
     mappedInputManager.injectRawPress(mappedInputManager.rawIndex(button), press.hold, press.atMs);
-    LOG_DBG("BLE", "remote %s%s", forward ? "page forward" : "page back", press.hold ? " (hold)" : "");
+    LOG_DBG("BLE", "remote presses button %d%s", static_cast<int>(button), press.hold ? " (hold)" : "");
   }
 }
 
@@ -443,6 +550,9 @@ Peer savedRemote(const uint8_t index) {
 
 bool forget(const char* addr) {
   if (!state.on || state.stopping || addr == nullptr) return false;
+  // Before the bond goes: forgetting the linked remote may end the link, and with it the address.
+  if (routerLinked && strcasecmp(addr, BleHid.connectedAddr()) == 0) router.setKeys({});
+  saveKeys(addr, {});
   BleHid.forget(addr);
   savedCount = BleHid.pairedCount();
   LOG_INF("BLE", "forgot %s, %d saved", addr, savedCount);
@@ -465,6 +575,40 @@ bool passkey(uint32_t& out) {
   out = pendingPasskey;
   return true;
 }
+
+void catchKeys(const bool on) {
+  catching = on;
+  catcher.reset();
+  hasCaught = false;
+  router.forgetPress();
+}
+
+bool takeCaughtKey(BleRemoteKeys::CaughtKey& out) {
+  if (!hasCaught) return false;
+  out = caught;
+  hasCaught = false;
+  return true;
+}
+
+BleRemoteKeys::KeyTable taughtKeys() { return state.on && routerLinked ? router.keys() : BleRemoteKeys::KeyTable{}; }
+
+bool teachKey(const BleRemoteKeys::Slot slot, const BleRemoteKeys::CaughtKey& key) {
+  if (key.code == 0) return false;
+  BleRemoteKeys::KeyTable keys = taughtKeys();
+  keys.learn(slot, key.code, key.keycode);
+  if (!setTaughtKeys(keys)) return false;
+  LOG_INF("BLE", "taught %06lx (key %02x) to slot %u", static_cast<unsigned long>(key.code),
+          static_cast<unsigned>(key.keycode), static_cast<unsigned>(slot));
+  return true;
+}
+
+bool clearKey(const BleRemoteKeys::Slot slot) {
+  BleRemoteKeys::KeyTable keys = taughtKeys();
+  keys.clear(slot);
+  return setTaughtKeys(keys);
+}
+
+bool clearKeys() { return setTaughtKeys({}); }
 #endif
 
 }  // namespace BleRadio

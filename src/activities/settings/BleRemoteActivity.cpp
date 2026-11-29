@@ -20,9 +20,14 @@ namespace fui = freeink::ui;
 
 namespace {
 
-enum class MenuRow : int16_t { Enable, Pair, Paired, Swap };
+enum class MenuRow : int16_t { Enable, Pair, Paired, Keys, Swap };
 // A remote advertises for a while after a key wakes it; 15 s covers a press made after the search started.
 constexpr uint32_t kSearchMs = 15000;
+// How long Learn waits for the remote's key before it gives up, as CrossPoint's Map Buttons does.
+constexpr unsigned long kLearnMs = 15000;
+// Keys: the row that clears every taught key. Learn: the row that clears the slot's.
+constexpr int16_t kClearAll = -2;
+constexpr int16_t kClearSlot = -3;
 constexpr unsigned long kPollMs = 250;
 // A search finds remotes one at a time, and every repaint drives the panel again: what the radio does shows at most
 // this often. What the user does shows at once.
@@ -42,6 +47,7 @@ void BleRemoteActivity::onEnter() {
 }
 
 void BleRemoteActivity::onExit() {
+  BleRadio::catchKeys(false);
   BleRadio::stopScan();
   BleRadio::setScreenOpen(false);
   UiListActivity::onExit();
@@ -49,10 +55,27 @@ void BleRemoteActivity::onExit() {
 
 void BleRemoteActivity::loop() {
   UiListActivity::loop();
+  if (view == View::Learn) {
+    BleRemoteKeys::CaughtKey key;
+    if (BleRadio::takeCaughtKey(key)) {
+      BleRadio::teachKey(learnSlot, key);
+      stopLearning(View::Keys);
+      return;
+    }
+    if (millis() - learnStartedMs >= kLearnMs) {
+      stopLearning(View::Keys);
+      return;
+    }
+  }
   if (millis() - lastPollMs < kPollMs) return;
   lastPollMs = millis();
 
   const BleRadio::Status st = BleRadio::status();
+  // The keys are the linked remote's: with the link gone there is nothing to teach.
+  if ((view == View::Keys || view == View::Learn) && !st.linked) {
+    stopLearning(View::Menu);
+    return;
+  }
   if (searchPending && st.on && !st.stopping) {
     searchPending = false;
     BleRadio::scan(kSearchMs);
@@ -78,26 +101,46 @@ const char* BleRemoteActivity::headerTitle() const {
       return tr(STR_BLE_PAIR_REMOTE);
     case View::Paired:
       return tr(STR_BLE_PAIRED_REMOTES);
+    case View::Keys:
+      return tr(STR_BLE_REMOTE_KEYS);
+    case View::Learn:
+      return slotLabels[static_cast<uint8_t>(learnSlot)];
   }
   return tr(STR_BLE_REMOTE);
 }
 
-void BleRemoteActivity::showView(const View target) {
+void BleRemoteActivity::showView(const View target, const int selected) {
   {
     RenderLock lock(*this);
     view = target;
     nav.reset();
+    nav.selected = selected;
   }
   refresh();
   requestUpdate();
 }
 
+void BleRemoteActivity::stopLearning(const View target) {
+  BleRadio::catchKeys(false);
+  // Back on the list, on the key just taught.
+  showView(target, target == View::Keys ? static_cast<int>(learnSlot) : 0);
+}
+
 void BleRemoteActivity::onBackButton() {
-  if (view == View::Menu) {
-    finish();
-    return;
+  switch (view) {
+    case View::Menu:
+      finish();
+      return;
+    case View::Learn:
+      stopLearning(View::Keys);
+      return;
+    case View::Search:
+      BleRadio::stopScan();
+      break;
+    case View::Paired:
+    case View::Keys:
+      break;
   }
-  if (view == View::Search) BleRadio::stopScan();
   searchPending = false;
   showView(View::Menu);
 }
@@ -180,6 +223,31 @@ void BleRemoteActivity::refresh() {
     addrs.emplace_back(peer.addr);
   }
 
+  // Keys and Learn: each slot's name and the key taught to it, as the SDK read it (its HID usage) or as its raw report
+  // id, byte and value.
+  const BleRemoteKeys::KeyTable taught = BleRadio::taughtKeys();
+  if (view == View::Keys || view == View::Learn) {
+    using BleRemoteKeys::Slot;
+    snprintf(slotLabels[0], sizeof(slotLabels[0]), "%s", tr(STR_BTN_ACT_PAGE_FORWARD));
+    snprintf(slotLabels[1], sizeof(slotLabels[1]), "%s", tr(STR_BTN_ACT_PAGE_BACK));
+    snprintf(slotLabels[2], sizeof(slotLabels[2]), "%s (%s)", tr(STR_BTN_ACT_PAGE_FORWARD), tr(STR_BTN_LONG_PRESS));
+    snprintf(slotLabels[3], sizeof(slotLabels[3]), "%s (%s)", tr(STR_BTN_ACT_PAGE_BACK), tr(STR_BTN_LONG_PRESS));
+    snprintf(slotLabels[4], sizeof(slotLabels[4]), "%s", tr(STR_CONFIRM));
+    snprintf(slotLabels[5], sizeof(slotLabels[5]), "%s", tr(STR_BACK));
+    static_assert(BleRemoteKeys::kSlotCount == 6 && static_cast<int>(Slot::Back) == 5, "a label for every slot");
+    for (uint8_t i = 0; i < BleRemoteKeys::kSlotCount; ++i) {
+      const BleRemoteKeys::LearnedKey& key = taught.slots[i];
+      if (key.code == 0) {
+        snprintf(slotValues[i], sizeof(slotValues[i]), "%s", tr(STR_DEFAULT_VALUE));
+      } else if (key.keycode != 0) {
+        snprintf(slotValues[i], sizeof(slotValues[i]), "%s %02X", tr(STR_BLE_KEY), static_cast<unsigned>(key.keycode));
+      } else {
+        snprintf(slotValues[i], sizeof(slotValues[i]), "%02X:%02X:%02X", static_cast<unsigned>(key.code >> 16 & 0xFF),
+                 static_cast<unsigned>(key.code >> 8 & 0xFF), static_cast<unsigned>(key.code & 0xFF));
+      }
+    }
+  }
+
   rows.clear();
   const auto add = [this](const char* label, const int16_t code, const bool enabled = true) -> fui::ListItem& {
     fui::ListItem row;
@@ -200,6 +268,9 @@ void BleRemoteActivity::refresh() {
       auto& paired = add(tr(STR_BLE_PAIRED_REMOTES), static_cast<int16_t>(MenuRow::Paired), savedCount > 0);
       snprintf(pairedValue, sizeof(pairedValue), "%u", static_cast<unsigned>(savedCount));
       paired.value = pairedValue;
+      // Taught to the remote that is linked, so only while one is.
+      auto& keys = add(tr(STR_BLE_REMOTE_KEYS), static_cast<int16_t>(MenuRow::Keys), st.linked);
+      keys.subtitle = tr(STR_BLE_REMOTE_KEYS_HINT);
       auto& swap = add(tr(STR_BLE_SWAP_KEYS), static_cast<int16_t>(MenuRow::Swap));
       swap.subtitle = tr(STR_BLE_SWAP_KEYS_HINT);
       swap.toggle = true;
@@ -220,6 +291,17 @@ void BleRemoteActivity::refresh() {
         row.value = tr(STR_FORGET_BUTTON);
       }
       if (saved == 0) add(tr(STR_BLE_NONE_PAIRED), kNoAction, false);
+      break;
+    case View::Keys:
+      for (uint8_t i = 0; i < BleRemoteKeys::kSlotCount; ++i) {
+        auto& row = add(slotLabels[i], static_cast<int16_t>(i));
+        row.value = slotValues[i];
+      }
+      add(tr(STR_BLE_USE_DEFAULT_KEYS), kClearAll, taught.any());
+      break;
+    case View::Learn:
+      add(tr(STR_BLE_PRESS_KEY), kNoAction, false);
+      add(tr(STR_BLE_USE_DEFAULT), kClearSlot, taught.learned(learnSlot));
       break;
   }
   if (nav.selected >= static_cast<int>(rows.size())) nav.selected = static_cast<int>(rows.size()) - 1;
@@ -246,6 +328,9 @@ void BleRemoteActivity::activateIndex(const int index) {
         case MenuRow::Paired:
           showView(View::Paired);
           return;
+        case MenuRow::Keys:
+          showView(View::Keys);
+          return;
         case MenuRow::Swap:
           SETTINGS.bleSwapKeys = SETTINGS.bleSwapKeys ? 0 : 1;
           SETTINGS.saveToFile();
@@ -267,6 +352,20 @@ void BleRemoteActivity::activateIndex(const int index) {
         return;
       }
       break;
+    case View::Keys:
+      if (code == kClearAll) {
+        BleRadio::clearKeys();
+        break;
+      }
+      learnSlot = static_cast<BleRemoteKeys::Slot>(code);
+      learnStartedMs = millis();
+      BleRadio::catchKeys(true);
+      showView(View::Learn, 1);  // on Use the Default: the row above only says what to do
+      return;
+    case View::Learn:
+      if (code == kClearSlot) BleRadio::clearKey(learnSlot);
+      stopLearning(View::Keys);
+      return;
     case View::Paired: {
       // Copied: refresh() below rebuilds addrs.
       char addr[18];

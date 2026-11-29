@@ -133,3 +133,147 @@ TEST(BleRemoteKeys, ANewRemoteForgetsAPressInFlight) {
   router.setRemote(nullptr);
   EXPECT_FALSE(router.feed(release(0x010250, 160), out));
 }
+
+// --- Taught keys (BleRemoteKeyTable.h) and Swap Remote Keys ---
+
+namespace {
+
+using BleRemoteKeys::CaughtKey;
+using BleRemoteKeys::KeyTable;
+using BleRemoteKeys::Slot;
+
+// One press and its release, 60 ms apart (a tap) unless told otherwise; the press the router made of it.
+bool tap(Router& router, const uint32_t code, const uint8_t keycode, Press& out, const uint32_t heldMs = 60) {
+  static uint32_t now = 100000;
+  now += 1000;
+  router.feed(press(code, now, keycode), out);
+  return router.feed(release(code, now + heldMs), out);
+}
+
+}  // namespace
+
+// The Free2 on its Kobo/PC firmware: right key Left Arrow (0x010250), left key Right Arrow (0x01024F).
+constexpr uint32_t kFree2Right = 0x010250;
+constexpr uint32_t kFree2Left = 0x01024F;
+
+TEST(BleRemoteKeys, ATaughtKeyPressesItsSlotsButton) {
+  Router router;
+  router.setRemote("Free2-M");
+  KeyTable keys;
+  keys.learn(Slot::PageForward, kFree2Right, 0x50);
+  keys.learn(Slot::PageBack, kFree2Left, 0x4F);
+  router.setKeys(keys);
+  Press out{};
+  ASSERT_TRUE(tap(router, kFree2Right, 0x50, out));
+  EXPECT_EQ(out.target, Target::PageForward);
+  EXPECT_FALSE(out.hold);
+  ASSERT_TRUE(tap(router, kFree2Left, 0x4F, out));
+  EXPECT_EQ(out.target, Target::PageBack);
+  // A taught key held long is the button's long press, as a built-in one.
+  ASSERT_TRUE(tap(router, kFree2Right, 0x50, out, BleRemoteKeys::kHoldMs));
+  EXPECT_EQ(out.target, Target::PageForward);
+  EXPECT_TRUE(out.hold);
+}
+
+// Teaching one of the Free2's reversed keys must not leave both turning forward (CrossPoint's maps do until the second
+// is taught): the taught key takes the built-in ones' place in its slot, so the other key is silent until taught.
+TEST(BleRemoteKeys, ATaughtKeyTakesTheBuiltInKeysPlace) {
+  Router router;
+  router.setRemote("Free2-M");
+  KeyTable keys;
+  keys.learn(Slot::PageForward, kFree2Right, 0x50);
+  router.setKeys(keys);
+  Press out{};
+  ASSERT_TRUE(tap(router, kFree2Right, 0x50, out));
+  EXPECT_EQ(out.target, Target::PageForward);
+  EXPECT_FALSE(tap(router, kFree2Left, 0x4F, out));  // Right Arrow: built-in Page Forward, a taught key's slot now
+  EXPECT_FALSE(tap(router, 0x010251, 0x51, out));    // Down Arrow: built-in Page Forward too, also replaced
+  ASSERT_TRUE(tap(router, 0x010252, 0x52, out));     // Up Arrow: built-in Page Back, a slot nothing was taught to
+  EXPECT_EQ(out.target, Target::PageBack);
+}
+
+TEST(BleRemoteKeys, HoldSlotsAndConfirmAndBack) {
+  Router router;
+  router.setRemote("Free3-R");
+  KeyTable keys;
+  keys.learn(Slot::PageForwardHold, 0x020101, 0);
+  keys.learn(Slot::Confirm, 0x020102, 0);
+  keys.learn(Slot::Back, 0x020104, 0);
+  router.setKeys(keys);
+  Press out{};
+  ASSERT_TRUE(tap(router, 0x020101, 0, out));  // a tap of a hold slot's key is a long press however short
+  EXPECT_EQ(out.target, Target::PageForward);
+  EXPECT_TRUE(out.hold);
+  ASSERT_TRUE(tap(router, 0x020102, 0, out));
+  EXPECT_EQ(out.target, Target::Confirm);
+  ASSERT_TRUE(tap(router, 0x020104, 0, out));
+  EXPECT_EQ(out.target, Target::Back);
+  // The Free3's third button: the SDK profile's held Page Forward, whose slot a taught key now holds.
+  EXPECT_FALSE(tap(router, 0x050102, 0, out));
+  // Its hold code is Page Back held: no key taught there, so the profile still decides.
+  ASSERT_TRUE(tap(router, 0x000008, 0, out));
+  EXPECT_EQ(out.target, Target::PageBack);
+  EXPECT_TRUE(out.hold);
+}
+
+// Swap Remote Keys turns the built-in keys round, before the taught keys' check: with it on, a Free2 whose right key
+// alone was taught still turns back on its left key.
+TEST(BleRemoteKeys, SwapTurnsOnlyTheBuiltInKeys) {
+  Router router;
+  router.setRemote("Free2-M");
+  router.setSwap(true);
+  Press out{};
+  ASSERT_TRUE(tap(router, kFree2Right, 0x50, out));  // Left Arrow, swapped
+  EXPECT_EQ(out.target, Target::PageForward);
+  ASSERT_TRUE(tap(router, kFree2Left, 0x4F, out));
+  EXPECT_EQ(out.target, Target::PageBack);
+
+  KeyTable keys;
+  keys.learn(Slot::PageForward, kFree2Right, 0x50);
+  router.setKeys(keys);
+  ASSERT_TRUE(tap(router, kFree2Right, 0x50, out));  // taught: not swapped again
+  EXPECT_EQ(out.target, Target::PageForward);
+  ASSERT_TRUE(tap(router, kFree2Left, 0x4F, out));  // built in, swapped to Page Back, whose slot is free
+  EXPECT_EQ(out.target, Target::PageBack);
+}
+
+TEST(BleRemoteKeys, AKeyStandsInForOneButton) {
+  KeyTable keys;
+  keys.learn(Slot::PageForward, kFree2Right, 0x50);
+  keys.learn(Slot::Confirm, kFree2Right, 0x50);
+  EXPECT_FALSE(keys.learned(Slot::PageForward));
+  EXPECT_TRUE(keys.learned(Slot::Confirm));
+  EXPECT_EQ(keys.slotOf(kFree2Right), static_cast<int>(Slot::Confirm));
+  EXPECT_EQ(keys.slotOf(0), -1);
+  keys.clear(Slot::Confirm);
+  EXPECT_FALSE(keys.any());
+}
+
+TEST(BleRemoteKeys, SetKeysForgetsAPressInFlight) {
+  Router router;
+  Press out{};
+  router.feed(press(0x01024F, 100, 0x4F), out);
+  router.setKeys(KeyTable{});
+  EXPECT_FALSE(router.feed(release(0x01024F, 160), out));
+  router.feed(press(0x01024F, 200, 0x4F), out);
+  router.forgetPress();
+  EXPECT_FALSE(router.feed(release(0x01024F, 260), out));
+}
+
+// The Remote Keys screen catches any key, one it would not press anything with too, at its release; a status byte's
+// release does not count.
+TEST(BleRemoteKeys, TheCatcherTakesAnyWholePress) {
+  BleRemoteKeys::Catcher catcher;
+  CaughtKey key;
+  EXPECT_FALSE(catcher.feed(release(0x010204, 50), key));  // a release from before the catch
+  EXPECT_FALSE(catcher.feed(press(0x010204, 100, 0x04), key));
+  ASSERT_TRUE(catcher.feed(release(0x010204, 160), key));
+  EXPECT_EQ(key.code, 0x010204u);
+  EXPECT_EQ(key.keycode, 0x04);
+  catcher.feed(press(0x030001, 200, 0), key);
+  EXPECT_FALSE(catcher.feed(release(0x030001, 260, /*wasRest=*/true), key));
+  catcher.feed(press(0x050102, 300, 0), key);
+  ASSERT_TRUE(catcher.feed(release(0x050102, 2000), key));
+  EXPECT_EQ(key.code, 0x050102u);
+  EXPECT_EQ(key.keycode, 0);
+}
