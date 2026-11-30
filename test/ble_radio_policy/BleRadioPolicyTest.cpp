@@ -134,6 +134,22 @@ TEST(BleRadioPolicy, ABackgroundSyncRunsBesideTheRadio) {
   EXPECT_EQ(decide(true, w), Decision::Keep);
 }
 
+TEST(BleRadioPolicy, OnTheC3AnyWifiStopsTheRadio) {
+  Wish w = kWanted;
+  w.wifiOn = true;  // no Wi-Fi screen: Wi-Fi brought up some other way
+  w.besideWifi = BleRadioPolicy::runsBesideWifi(/*pooled=*/true);
+  EXPECT_EQ(decide(true, w), Decision::StopWifi);
+  // And it stays off until Wi-Fi is gone.
+  EXPECT_EQ(decide(false, w), Decision::Keep);
+  w.wifiOn = false;
+  EXPECT_EQ(decide(false, w), Decision::Start);
+}
+
+TEST(BleRadioPolicy, OnlyThePooledRadioStopsForBackgroundWifi) {
+  EXPECT_TRUE(BleRadioPolicy::runsBesideWifi(/*pooled=*/false));
+  EXPECT_FALSE(BleRadioPolicy::runsBesideWifi(/*pooled=*/true));
+}
+
 TEST(BleRadioPolicy, NoStartWhileWifiIsUp) {
   Wish w = kWanted;
   w.wifiOn = true;

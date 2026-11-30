@@ -619,7 +619,8 @@ void service(const Scene& scene) {
                                   exclusiveStorage,
                                   idleLatched,
                                   !refused || millis() - refusedAtMs >= BleRadioPolicy::kRetryAfterRefusalMs,
-                                  BleRadioPolicy::poolReady(kPooled, bufferHome, homeForMs, screenSettled)};
+                                  BleRadioPolicy::poolReady(kPooled, bufferHome, homeForMs, screenSettled),
+                                  BleRadioPolicy::runsBesideWifi(kPooled)};
   switch (BleRadioPolicy::decide(state.on, wish)) {
     case BleRadioPolicy::Decision::Keep:
       break;

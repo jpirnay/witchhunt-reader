@@ -115,15 +115,23 @@ constexpr bool poolReady(const bool pooled, const bool bufferHome, const uint32_
 
 // What the loop task knows on a pass, for whether the radio is on.
 struct Wish {
-  bool wanted;            // switched on with a remote saved, the Bluetooth Remote screen open, or a serial start
-  bool wifiOn;            // Wi-Fi is up
-  bool wifiForeground;    // a screen that uses Wi-Fi is open (File Transfer, OPDS, an update, ...)
-  bool wifiYield;         // the radio stepped aside for a background Wi-Fi session that is not over yet
-  bool storageBusy;       // USB Drive has the card
-  bool idleLatched;       // stopped for idleness, and nothing has woken it since
-  bool retryDue;          // no refusal since the last start, or kRetryAfterRefusalMs since it
-  bool poolReady = true;  // poolReady(): on the C3, the secondary framebuffer is home and the screen settled
+  bool wanted;             // switched on with a remote saved, the Bluetooth Remote screen open, or a serial start
+  bool wifiOn;             // Wi-Fi is up
+  bool wifiForeground;     // a screen that uses Wi-Fi is open (File Transfer, OPDS, an update, ...)
+  bool wifiYield;          // the radio stepped aside for a background Wi-Fi session that is not over yet
+  bool storageBusy;        // USB Drive has the card
+  bool idleLatched;        // stopped for idleness, and nothing has woken it since
+  bool retryDue;           // no refusal since the last start, or kRetryAfterRefusalMs since it
+  bool poolReady = true;   // poolReady(): on the C3, the secondary framebuffer is home and the screen settled
+  bool besideWifi = true;  // runsBesideWifi(): a radio that is up may stay up while Wi-Fi is on
 };
+
+// Whether a radio that is up stays up while Wi-Fi is on without a Wi-Fi screen: the S3s' background KOReader sync,
+// beside which the remote keeps turning pages (step 4). The C3's never does. No remote is needed while Wi-Fi runs there
+// (the owner, 2026-11-30), the C3 has no background session today (CROSSPOINT_KOREADER_AUTOSYNC needs PSRAM), and every
+// Wi-Fi session it has takes the radio's block for itself: trimMemoryForNetworkSession() asks for it back before Wi-Fi
+// comes up, and the board restarts after the session. This makes the stop the radio's own rule, not the callers'.
+constexpr bool runsBesideWifi(const bool pooled) { return !pooled; }
 
 enum class Decision : uint8_t {
   Keep,  // as it is; a running radio goes on to whileRunning()
@@ -135,14 +143,14 @@ enum class Decision : uint8_t {
 // For a radio that is on (`on`) or off, not stopping.
 //
 // A Wi-Fi screen stops the radio: nobody turns pages there, and an upload ran 25-45 % slower beside a linked remote
-// (X4 Pro, 2 MB over WebDAV). A background session (the reader's KOReader sync) runs beside it, so the remote keeps
-// turning pages through the sync; where the heap has no room for both, the sync's gate makes the radio step aside first
-// (BleRadio::yieldForWifi). A radio that is off starts only with Wi-Fi off: a start must not take the memory a session
-// already counted on.
+// (X4 Pro, 2 MB over WebDAV). On the S3s a background session (the reader's KOReader sync) runs beside it, so the
+// remote keeps turning pages through the sync; where the heap has no room for both, the sync's gate makes the radio
+// step aside first (BleRadio::yieldForWifi). On the C3 any Wi-Fi stops it (runsBesideWifi). A radio that is off starts
+// only with Wi-Fi off: a start must not take the memory a session already counted on.
 constexpr Decision decide(const bool on, const Wish& w) {
   if (on) {
     if (!w.wanted) return Decision::StopUnwanted;
-    if (w.wifiForeground) return Decision::StopWifi;
+    if (w.wifiForeground || (w.wifiOn && !w.besideWifi)) return Decision::StopWifi;
     return Decision::Keep;
   }
   // Nor while a Wi-Fi screen is open, its Wi-Fi up or not yet: the stop above would follow on the next pass (an X4 Pro
