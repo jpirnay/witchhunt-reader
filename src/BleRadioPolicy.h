@@ -33,6 +33,17 @@ inline constexpr size_t kS3InternalAllocMax = 4096;
 inline constexpr size_t kS3MinimumLargest = 6 * kS3InternalAllocMax;
 inline constexpr Profile kS3Profile{kS3StackBytes, kS3MinimumLargest};
 
+// C3 (X3/X4, no PSRAM): the controller's and NimBLE's own allocations live in a pool in the secondary framebuffer
+// (lib/hal/HalBlePool.h), so the general heap pays only what stays outside it: task stacks, NimBLE-Arduino's and the
+// SDK's C++ objects, queues. Measured on the X3 on 2026-11-28 with the Free2 linked (E2 in
+// docs/future_work/ble-keyboards.md): 59,768 B free before, about 39,700 B during, five sessions alike. Margin: one
+// allocator page, as on the S3.
+inline constexpr size_t kC3StackBytes = (59768 - 39700) + 4096;
+// The X3's gate for the radio's restart after a build in its soak (E3): 12,000 B kept whole. With less, begin() hung
+// the loop task once (44 KB free, 30 KB largest, before the pool).
+inline constexpr size_t kC3MinimumLargest = 12000;
+inline constexpr Profile kC3Profile{kC3StackBytes, kC3MinimumLargest};
+
 // A radio up this long with no remote linked or linking stops: it holds the CPU at full speed and keeps the chip out of
 // light sleep. The SDK's reconnect plans (armBondedReconnect) scan for 120 s after they are armed; past that nothing
 // links a remote that has not been asked for again, so the radio would only spend the battery.
@@ -81,15 +92,30 @@ inline constexpr uint32_t kRetryAfterRefusalMs = 30u * 1000u;
 // over, or after this long if Wi-Fi never came up (the session was dropped before it began).
 inline constexpr uint32_t kWifiYieldHoldMs = 20u * 1000u;
 
+// The C3's pool is the secondary framebuffer, which Home and the library lend to their cover decodes: there the radio
+// runs in a book and on its own screen only, as CrossPoint's C3 profile runs it in the reader.
+constexpr bool wantedHere(const bool pooled, const bool inReader, const bool screenOpen) {
+  return !pooled || inReader || screenOpen;
+}
+
+// A block the radio gave back (to a build, a release, the sleep screen) is taken again once it has been home this long:
+// what asked for it is done with it, and a look-ahead build that wants it next has had its chance. The X3 resumed this
+// way in its soak (E3): 3.8 s from the yield to the link.
+inline constexpr uint32_t kPoolSettleMs = 3000;
+constexpr bool poolReady(const bool pooled, const bool bufferHome, const uint32_t homeForMs) {
+  return !pooled || (bufferHome && homeForMs >= kPoolSettleMs);
+}
+
 // What the loop task knows on a pass, for whether the radio is on.
 struct Wish {
-  bool wanted;          // switched on with a remote saved, the Bluetooth Remote screen open, or a serial start
-  bool wifiOn;          // Wi-Fi is up
-  bool wifiForeground;  // a screen that uses Wi-Fi is open (File Transfer, OPDS, an update, ...)
-  bool wifiYield;       // the radio stepped aside for a background Wi-Fi session that is not over yet
-  bool storageBusy;     // USB Drive has the card
-  bool idleLatched;     // stopped for idleness, and nothing has woken it since
-  bool retryDue;        // no refusal since the last start, or kRetryAfterRefusalMs since it
+  bool wanted;            // switched on with a remote saved, the Bluetooth Remote screen open, or a serial start
+  bool wifiOn;            // Wi-Fi is up
+  bool wifiForeground;    // a screen that uses Wi-Fi is open (File Transfer, OPDS, an update, ...)
+  bool wifiYield;         // the radio stepped aside for a background Wi-Fi session that is not over yet
+  bool storageBusy;       // USB Drive has the card
+  bool idleLatched;       // stopped for idleness, and nothing has woken it since
+  bool retryDue;          // no refusal since the last start, or kRetryAfterRefusalMs since it
+  bool poolReady = true;  // poolReady(): on the C3, the secondary framebuffer is home and has settled
 };
 
 enum class Decision : uint8_t {
@@ -114,7 +140,8 @@ constexpr Decision decide(const bool on, const Wish& w) {
   }
   // Nor while a Wi-Fi screen is open, its Wi-Fi up or not yet: the stop above would follow on the next pass (an X4 Pro
   // went through 58 starts in 2.5 s on File Transfer's network picker).
-  if (w.wanted && !w.wifiOn && !w.wifiForeground && !w.wifiYield && !w.storageBusy && !w.idleLatched && w.retryDue) {
+  if (w.wanted && !w.wifiOn && !w.wifiForeground && !w.wifiYield && !w.storageBusy && !w.idleLatched && w.retryDue &&
+      w.poolReady) {
     return Decision::Start;
   }
   return Decision::Keep;

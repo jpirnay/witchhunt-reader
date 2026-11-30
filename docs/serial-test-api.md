@@ -737,8 +737,8 @@ CMD:BLE:KEYS
 ```
 
 Only in builds that link a Bluetooth LE host (`HalCapabilities::hasBleRadio()`: the S3 dev envs, `[ble_s3]` in
-`platformio.ini`); elsewhere the command does not exist. `ON` asks the radio's owner (`src/BleRadio.h`) to start it
-and keep it up whatever the Bluetooth Remote setting says; `OFF` stops it, and a radio the setting wants (on, with a
+`platformio.ini`, and the X3/X4 dev env `default`, `[ble_c3]`); elsewhere the command does not exist. `ON` asks the
+radio's owner (`src/BleRadio.h`) to start it and keep it up whatever the Bluetooth Remote setting says; `OFF` stops it, and a radio the setting wants (on, with a
 remote saved) starts again on the next pass. `YIELD` steps it aside as the reader's KOReader sync does when the heap has
 no room for both (`BleRadio::yieldForWifi`): it stays off until a Wi-Fi session has come and gone, or for 20 s if none
 comes (`result=Yielded`, or `StillStopping` while an earlier stop runs). All of them report its state the way a bare
@@ -746,17 +746,22 @@ comes (`result=Yielded`, or `StillStopping` while an earlier stop runs). All of 
 
 `BLE:result=<start result> on=0|1 stopping=0|1 linked=0|1 connecting=0|1 bonds=<n> starts=<n> refusals=<n>
 last_start=<result> last_stop=<reason> begin_ms=<ms> end_ms=<ms> before=<free>/<largest> after=<free>/<largest>
-internal=<free>/<largest> cpu=<MHz> hold=0|1 rej_radio=<n> setting=0|1 swap=0|1 saved=<n> idle=0|1 wifi_paused=0|1`
+internal=<free>/<largest> cpu=<MHz> hold=0|1 rej_radio=<n> setting=0|1 swap=0|1 saved=<n> idle=0|1 wifi_paused=0|1
+pooled=0|1 pool=<used>/<peak> spills=<n> reclaims=<n>`
 
 `result` is empty unless `ON` asked for a start: `Started`, `AlreadyOn`, `HeapLow`, `HeapInPieces`, `RolledBack`,
-`StorageBusy`, `BeginFailed`, `Stopping` (`src/BleRadioPolicy.h` has the rules); `last_start` is `None` until the
+`StorageBusy`, `BeginFailed`, `Stopping`, and on the X3/X4 `BufferBusy` (the secondary framebuffer, the radio's pool, is
+lent elsewhere) and `PoolFailed` (`src/BleRadioPolicy.h` has the rules); `last_start` is `None` until the
 first `ON` after a boot, `last_stop` names why the radio last went down (`Requested`, `IdleNoLink`, `Sleep`,
-`ExclusiveStorage`, `RolledBack`, `Unwanted`, `WifiOn`). `setting` and `swap` are the Bluetooth Remote and Swap Remote
-Keys settings, `saved` the remotes bonded on the device, `idle` a stop for idleness not yet woken, `wifi_paused` a
+`ExclusiveStorage`, `RolledBack`, `Unwanted`, `WifiOn`, `Reclaimed`: something needed the X3/X4's pool block back).
+`setting` and `swap` are the Bluetooth Remote and Swap Remote Keys settings, `saved` the remotes bonded on the device, `idle` a stop for idleness not yet woken, `wifi_paused` a
 wanted radio held off for Wi-Fi: a Wi-Fi screen is open, or the radio stepped aside for a background session. `before`/`after` are internal RAM
 around the last `begin()`, `internal` now. `hold` says whether the power manager holds the clock for the radio
 (`HalPowerManager::setRadioActive`); with it set `cpu` stays at full speed and `rej_radio` counts the light-sleep
-slices the radio declined.
+slices the radio declined. On the X3/X4 (`pooled=1`) the controller's and NimBLE's memory is a pool in the secondary
+framebuffer (`lib/hal/HalBlePool.h`): `pool` is what is allocated in it now and at most since the radio last started,
+`spills` the allocations it could not take (they went to the heap), `reclaims` how often since boot something asked for
+the block back (a chapter build, a book opened again, sleep, the Wi-Fi trim) and stopped the radio.
 
 `KEYS` lists the keys taught to the linked remote on the Remote Keys screen (`src/BleRemoteKeyTable.h`), each as its
 raw code (`freeink::RawButtonEvent::code()`: report id, byte, value) and the key the SDK read from it, `000000/00` for a
