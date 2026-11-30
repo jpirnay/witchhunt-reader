@@ -2,7 +2,8 @@
 
 Status: **S3: steps 1-4 merged (#953, #955, #956, #957), in the dev envs; release envs after a soak. C3: decided
 2026-11-29, the X3 first, with the pooled session (E1-E3 below). Learned keys per remote (step 6) merged (#961). The C3
-(step 7) under way: its core build (#960) and the standing lend (#962) merged, the radio on the C3 in review.** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
+(step 7) under way: its core build (#960), the standing lend (#962) and the radio on the C3 (#963) merged; steps 7.4-7.7
+next ([ble-c3-handover.md](ble-c3-handover.md) has the state of 2026-11-30).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
 out of scope (`SCOPE.md`).
 
 The measurements behind this page are on three branches that are never merged:
@@ -214,7 +215,7 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    2. A standing lend of the secondary (merged, #962): the block lent until something needs it, and given back through
       the holder's callback. Builds, first-open indexing, the Wi-Fi trim and sleep ask for it first; a borrower's
       return never ends it. Measured on the X3 with a test holder (`CMD:LEND`).
-   3. The radio on the C3 (`[ble_c3]`, in review): its heap in a pool in the standing lend (the OSI patch and NimBLE
+   3. The radio on the C3 (`[ble_c3]`, merged, #963): its heap in a pool in the standing lend (the OSI patch and NimBLE
       wrap of E2, checked when building and at boot), the clock held while the host is up (E1), and a C3 profile in
       `BleRadioPolicy` (the S3 start gate would refuse on the X3). Up in a book and on the Bluetooth Remote screen
       only, once the block has been home 3 s. X3 with the Free2, 2026-11-29: on in 17-49 ms, pool 34,216 B (peak
