@@ -1,4 +1,5 @@
 #pragma once
+#include <HalBlePool.h>  // CP_BLE_FRAMEBUFFER_POOL
 #include <Logging.h>
 
 #include <cassert>
@@ -17,6 +18,15 @@
 #include "SerialTestApi.h"  // SERIAL_TEST_API
 #include "TouchUi.h"        // CP_TOUCH_UI
 #include "util/ScreenshotInfo.h"
+
+// Activity::hasPendingScreenWork() is compiled where something asks it: the serial CMD:IDLE, and the C3's Bluetooth LE
+// radio, whose pool is the secondary framebuffer ([ble_c3] in platformio.ini). A virtual is a slot in every activity's
+// vtable, so builds with neither leave it out.
+#if SERIAL_TEST_API || CP_BLE_FRAMEBUFFER_POOL
+#define CP_SCREEN_WORK_QUERY 1
+#else
+#define CP_SCREEN_WORK_QUERY 0
+#endif
 
 class Activity {
   friend class ActivityManager;
@@ -150,13 +160,18 @@ class Activity {
   // Default: nothing beyond the activity's name, which the caller already writes.
   virtual void appendDebugState(std::string& /*out*/) const {}
 
-#if SERIAL_TEST_API
-  // For the serial CMD:IDLE (SerialTestApi). Both are called from the loop task WITHOUT the render
-  // lock; an activity that must lock to answer should Try and report busy when it cannot.
+#if CP_SCREEN_WORK_QUERY
+  // For ActivityManager::busyReason(), which the serial CMD:IDLE and the C3's Bluetooth LE radio ask. Called from the
+  // loop task WITHOUT the render lock, as hasPendingBackgroundWork() below; an activity that must lock to answer should
+  // Try and report busy when it cannot.
   //
   // True while what is on screen is about to change without input: the reader's page still being
-  // built, a page turn on its way to the panel. CMD:IDLE:SCREEN waits for it.
+  // built, a page turn on its way to the panel. CMD:IDLE:SCREEN waits for it, and so does the radio before it takes the
+  // secondary framebuffer back for its heap after a build (BleRadioPolicy::poolReady).
   virtual bool hasPendingScreenWork() { return false; }
+#endif
+#if SERIAL_TEST_API
+  // For the serial CMD:IDLE (SerialTestApi).
   // True while work the screen does on its own is running or about to start: a look-ahead section
   // build, a cover decode. A full CMD:IDLE waits for it too. Not skipLoopDelay(): the transfer
   // screens hold that for their whole life.

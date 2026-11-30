@@ -2,7 +2,8 @@
 
 // Whether the page the reader asked for is complete on the panel: its frame, and its gray where it gets one. It is
 // what the serial CMD:IDLE:SCREEN waits for (EpubReaderActivity::hasPendingScreenWork()), and so what a bench times
-// as "page complete".
+// as "page complete". The C3's Bluetooth LE radio waits for it too before it takes the secondary framebuffer back for
+// its heap after a build (BleRadioPolicy::poolReady).
 //
 // A chapter still being laid out (Background-C) is not part of it once its page is up: the rest of the build changes
 // nothing on the panel, and a plain CMD:IDLE waits for it as background work. Counted as screen work, it made the

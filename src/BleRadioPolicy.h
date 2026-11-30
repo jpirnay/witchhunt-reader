@@ -98,12 +98,19 @@ constexpr bool wantedHere(const bool pooled, const bool inReader, const bool scr
   return !pooled || inReader || screenOpen;
 }
 
-// A block the radio gave back (to a build, a release, the sleep screen) is taken again once it has been home this long:
-// what asked for it is done with it, and a look-ahead build that wants it next has had its chance. The X3 resumed this
-// way in its soak (E3): 3.8 s from the yield to the link.
+// A block the radio gave back (to a build, a release, the sleep screen) is taken again once it is home and the screen
+// has settled (`screenSettled`: ActivityManager::busyReason(false) has nothing, so the page the build was for is on the
+// panel with its gray, and no frame is queued or painting). What the reader would borrow the block for after that is
+// look-ahead (the image lane, Background-B), which gets nothing while the lend stands anyway; waiting for it kept the
+// remote deaf for nothing: 10.5 s from a turn into an unbuilt chapter to the link on the X3 (step 7.3), 3 s of it
+// this wait alone.
+//
+// Or once it has been home this long, settled or not: the rule the X3 ran in its soak (E3) and in step 7.3, kept for a
+// screen that never answers settled. A build holds the block (Background-C's borrow, or the render lock for a blocking
+// one), so neither rule takes it in the middle of one.
 inline constexpr uint32_t kPoolSettleMs = 3000;
-constexpr bool poolReady(const bool pooled, const bool bufferHome, const uint32_t homeForMs) {
-  return !pooled || (bufferHome && homeForMs >= kPoolSettleMs);
+constexpr bool poolReady(const bool pooled, const bool bufferHome, const uint32_t homeForMs, const bool screenSettled) {
+  return !pooled || (bufferHome && (screenSettled || homeForMs >= kPoolSettleMs));
 }
 
 // What the loop task knows on a pass, for whether the radio is on.
@@ -115,7 +122,7 @@ struct Wish {
   bool storageBusy;       // USB Drive has the card
   bool idleLatched;       // stopped for idleness, and nothing has woken it since
   bool retryDue;          // no refusal since the last start, or kRetryAfterRefusalMs since it
-  bool poolReady = true;  // poolReady(): on the C3, the secondary framebuffer is home and has settled
+  bool poolReady = true;  // poolReady(): on the C3, the secondary framebuffer is home and the screen settled
 };
 
 enum class Decision : uint8_t {

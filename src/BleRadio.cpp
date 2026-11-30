@@ -425,6 +425,9 @@ StartResult startRadio() {
       return refuse(StartResult::HeapInPieces);
   }
 
+  // How long the block had been home when the start took it: under BleRadioPolicy::kPoolSettleMs when the settled
+  // screen let it go first. For the log.
+  const uint32_t blockHomeMs = kPooled && bufferWasHome ? millis() - bufferHomeSinceMs : 0;
   if (kPooled) {
     StartResult refusal = StartResult::BufferBusy;
     // Not counted as a refusal: the block comes home when what holds it is done, and the settle starts over then.
@@ -468,11 +471,11 @@ StartResult startRadio() {
   idleSinceMs = millis();
   // A remote bonded before comes back by itself once it advertises: the SDK scans for it for 120 s.
   if (BleHid.pairedCount() > 0) BleHid.armBondedReconnect(freeink::PickPolicy::First, nullptr);
-  LOG_INF("BLE", "radio on in %lu ms: internal %u/%u -> %u/%u, %u bonds, pool %u",
+  LOG_INF("BLE", "radio on in %lu ms: internal %u/%u -> %u/%u, %u bonds, pool %u, block home %lu ms",
           static_cast<unsigned long>(state.lastBeginMs), static_cast<unsigned>(before.freeBytes),
           static_cast<unsigned>(before.largestBlock), static_cast<unsigned>(after.freeBytes),
           static_cast<unsigned>(after.largestBlock), static_cast<unsigned>(BleHid.pairedCount()),
-          static_cast<unsigned>(HalBlePool::usedBytes()));
+          static_cast<unsigned>(HalBlePool::usedBytes()), static_cast<unsigned long>(blockHomeMs));
   return StartResult::Started;
 }
 
@@ -586,6 +589,10 @@ void service(const Scene& scene) {
   wasWanted = scene.wanted;
   if (enteredReader || switchedOn || screenOpen || (scene.inReader && scene.localKey)) idleLatched = false;
   if (enteredReader || switchedOn) refused = false;
+  // A book opening: its first section may want the block, so the start waits for the first page as after a build, and
+  // not on a block that has been home since Home (BleRadioPolicy::poolReady). Started at once, the radio would stop
+  // again as soon as that section is built: the build reclaims the block.
+  if (enteredReader) bufferHomeSinceMs = millis();
 
   // A yield holds until the session's Wi-Fi has come and gone, or for kWifiYieldHoldMs if it never comes.
   if (wifiYield) {
@@ -600,6 +607,11 @@ void service(const Scene& scene) {
   const bool wanted = serialStart || (scene.wanted && (screenOpen || savedRemotes() > 0) &&
                                       BleRadioPolicy::wantedHere(kPooled, scene.inReader, screenOpen));
   state.wifiPaused = wanted && !state.on && (scene.wifiOn || scene.wifiForeground || wifiYield);
+  // The C3 takes its block back once the page it was given up for is on the panel. Asked only while a start waits on
+  // it: the reader answers under a try of the render lock.
+  const uint32_t homeForMs = millis() - bufferHomeSinceMs;
+  const bool screenSettled = kPooled && wanted && !state.on && bufferHome &&
+                             homeForMs < BleRadioPolicy::kPoolSettleMs && activityManager.busyReason(false) == nullptr;
   const BleRadioPolicy::Wish wish{wanted,
                                   scene.wifiOn,
                                   scene.wifiForeground,
@@ -607,7 +619,7 @@ void service(const Scene& scene) {
                                   exclusiveStorage,
                                   idleLatched,
                                   !refused || millis() - refusedAtMs >= BleRadioPolicy::kRetryAfterRefusalMs,
-                                  BleRadioPolicy::poolReady(kPooled, bufferHome, millis() - bufferHomeSinceMs)};
+                                  BleRadioPolicy::poolReady(kPooled, bufferHome, homeForMs, screenSettled)};
   switch (BleRadioPolicy::decide(state.on, wish)) {
     case BleRadioPolicy::Decision::Keep:
       break;
