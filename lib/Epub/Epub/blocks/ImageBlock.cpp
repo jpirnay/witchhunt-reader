@@ -767,10 +767,12 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
   }
 
   // Ensure the image is extracted to SD (lazy extraction if not already present).
+  const unsigned long probeExtractT0 = millis();
   if (!ensureExtracted()) {
     LOG_ERR("IMG", "Image unavailable: %s", imagePath.c_str());
     return;
   }
+  const unsigned long probeExtractMs = millis() - probeExtractT0;
 
   FsFile file;
   if (!Storage.openFileForRead("IMG", imagePath, file)) {
@@ -791,6 +793,7 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
   // extract became atomic) was decoded as garbage on every visit of its page -- "no SOF marker"
   // for a JPEG whose header sits 14 KB in (X3 2026-09-25). One central-directory lookup per
   // first decode catches it: a size that differs from the entry's is re-extracted, once.
+  const unsigned long probeSizeT0 = millis();
   if (!epubFilePath_.empty() && !epubEntryPath_.empty()) {
     Epub epub(epubFilePath_, "/.crosspoint");
     size_t entrySize = 0;
@@ -805,6 +808,8 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
     }
   }
 
+  LOG_INF("PROF", "img extract %lu ms, entry-size check %lu ms: %s", probeExtractMs, millis() - probeSizeT0,
+          imagePath.c_str());
   LOG_TRC("IMG", "Decoding and caching: %s", imagePath.c_str());
 
   // Adapted from crosspoint-reader PR #2386 (artwen, @artwem), which sniffs in the factory when the
