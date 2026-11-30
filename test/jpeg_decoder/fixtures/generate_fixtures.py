@@ -61,6 +61,9 @@ Fixtures:
                      the factor, so it is the same picture (asserted below). Taken as a 2x2 MCU,
                      75 x 4 blocks read as 38 x 2 MCUs of four ran past the data (JDR_FMT1), as a
                      real book's 2048x231 chapter divider did.
+  thin_lines_gray_h1v2.jpg   thin_lines_gray.jpg declaring 1x2 (0x12), as ImageMagick's
+                     `-sampling-factor 1x2` writes a gray file: TJpgDec refused any factor but
+                     0x11, 0x22 and 0x21 (JDR_FMT3, a placeholder) though it plays no part.
   busy_gray.jpg      Baseline grayscale, 64x48 (8 x 6 blocks), busy_picture's content.
   busy_gray_h2v2.jpg busy_gray.jpg declaring 0x22 the same way. Its blocks fill 4 x 3 MCUs of four
                      exactly, so a 2x2 MCU decoded without an error, the blocks out of place.
@@ -523,9 +526,11 @@ def with_declared_sampling(data, factor):
 
 busy_picture(64, 48, "L").save(os.path.join(HERE, "busy_gray.jpg"), "JPEG", quality=90, progressive=False,
                                 optimize=False)
-for plain, declared in (("thin_lines_gray.jpg", "thin_lines_gray_h2v2.jpg"), ("busy_gray.jpg", "busy_gray_h2v2.jpg")):
+for plain, declared, factor in (("thin_lines_gray.jpg", "thin_lines_gray_h2v2.jpg", 0x22),
+                                ("busy_gray.jpg", "busy_gray_h2v2.jpg", 0x22),
+                                ("thin_lines_gray.jpg", "thin_lines_gray_h1v2.jpg", 0x12)):
     with open(os.path.join(HERE, plain), "rb") as f:
-        patched = with_declared_sampling(f.read(), 0x22)
+        patched = with_declared_sampling(f.read(), factor)
     with open(os.path.join(HERE, declared), "wb") as f:
         f.write(patched)
     # libjpeg reads the same picture from it.
