@@ -7911,6 +7911,12 @@ void EpubReaderActivity::renderStatusBar() const {
 
   if (automaticPageTurnActive) {
     title = tr(STR_AUTO_TURN_ENABLED) + std::to_string(pageTurnDuration / 1000) + tr(STR_SECONDS_SUFFIX);
+  } else if (section->hasActiveBuild()) {
+    // The chapter is still being laid out behind its first pages (Background-C): the page total is an estimate, a
+    // turn past the last page built waits, and on the X3/X4 a Bluetooth remote is away until the build is done and it
+    // has relinked (the owner, 2026-11-30: no sign of it was the trouble). The page the build leaves on screen keeps it
+    // until the next turn, as it keeps the total's "~" (keepBuildPageOnScreen()).
+    title = tr(STR_INDEXING);
   } else if (SETTINGS.statusBarTitle == CrossPointSettings::STATUS_BAR_TITLE::CHAPTER_TITLE) {
     title = chapterTitle();
   } else if (SETTINGS.statusBarTitle == CrossPointSettings::STATUS_BAR_TITLE::BOOK_TITLE) {
