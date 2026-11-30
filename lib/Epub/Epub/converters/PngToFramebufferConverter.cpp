@@ -124,11 +124,12 @@ constexpr size_t PNG_DECODE_HEAP_FLOOR = 36 * 1024;
 // free.
 constexpr size_t PNG_DECODE_HEAP_FLOOR_WITH_ARENA = 16 * 1024;
 
-// Worst case the arena is asked for on this path, in the order PngStreamDecoder::begin() takes
-// them: two scanline buffers, then the ring (capped at 32 KB). The floors do not look at the
-// image, so budget the same way WARM_PASS_SCRATCH_BYTES does. Asking for the whole worst case is
-// deliberate — a partial fit sends the ring back to the heap, which is the block the floor
-// exists for.
+// Worst case the arena is asked for on this path: the ring (capped at 32 KB), which
+// PngStreamDecoder::begin() takes first, and two scanline buffers of up to 4 KB, as
+// WARM_PASS_SCRATCH_BYTES budgets them. The rows came first once, and a partial fit sent the ring
+// back to the heap, the block the floor exists for. Now only rows can spill (pngDecodeHeapNeed
+// charges wider ones), but the rule stays whole: a large picture beside a section build, whose
+// tail may hold its ring but not this, still waits for the lane after the build, as measured.
 constexpr size_t PNG_ARENA_WORST_CASE_BYTES = 32 * 1024 + 2 * 4096;
 
 size_t pngDecodeHeapFloor() {
@@ -173,13 +174,24 @@ OutputSize outputSizeFor(const int srcWidth, const int srcHeight, const RenderCo
 size_t pngDecodeHeapNeed(const PngStreamDecoder::Info& info, const RenderConfig& config) {
   const size_t worstCase = pngDecodeHeapFloor();
   const PngStreamDecoder::Scratch scratch = PngStreamDecoder::scratchFor(info);
-  // A header begin() will refuse, or a ring that fills the window: the worst case, unchanged.
-  if (scratch.rowBytes == 0 || scratch.wholeWindow) return worstCase;
+  // A header begin() will refuse: the worst case, unchanged.
+  if (scratch.rowBytes == 0) return worstCase;
 
-  // begin()'s scanline buffers and ring, all from the arena when it has room for the three (with the alignment padding
-  // before the second and third), else all from the heap.
-  const size_t blocks = 2 * scratch.rowBytes + scratch.ringBytes;
-  const size_t heapBlocks = image_scratch::canServe(blocks + 2 * alignof(std::max_align_t)) ? 0 : blocks;
+  // Where begin() puts them: the ring in the arena when it has room, then both scanline buffers in what is left of it
+  // (with the alignment padding before each), else on the heap.
+  constexpr size_t PAD = alignof(std::max_align_t);
+  const size_t rows = 2 * scratch.rowBytes;
+  const bool ringInArena = image_scratch::canServe(scratch.ringBytes);
+  const bool rowsInArena = image_scratch::canServe((ringInArena ? scratch.ringBytes + PAD : 0) + rows + PAD);
+
+  // A ring that fills the window is gated by the floors, as it always was. They were measured with rows of up to 4 KB
+  // beside the ring in the arena (PNG_ARENA_WORST_CASE_BYTES) or, without one, of up to 2 KB each beside it on the
+  // heap: wider rows that must come from the heap are charged on top.
+  if (scratch.wholeWindow) {
+    if (worstCase == PNG_DECODE_HEAP_FLOOR_WITH_ARENA) return rowsInArena ? worstCase : worstCase + rows;
+    return worstCase + (rows > 4096 ? rows - 4096 : 0);
+  }
+  const size_t heapBlocks = (ringInArena ? 0 : scratch.ringBytes) + (rowsInArena ? 0 : rows);
 
   // The rest, as decodeOpenFile() takes it: the decoder object, one source row, and for each 2-bit rendition (the
   // primary, and the companion when one is asked for) at most one ditherer of three error rows and a cache band.

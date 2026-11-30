@@ -3,12 +3,16 @@
 Hand-rolled (no PIL): writes a truecolour 8-bit PNG with a gradient + blocks so the
 decoded grayscale has structure, and large enough that the inflate ring matters
 (height * (rawRowBytes+1) well over the 32 KB ring cap).
+
+  python generate_fixtures.py gradient_rgb.png            # 160 x 120
+  python generate_fixtures.py wide_rgb_1600.png 1600 12   # rows of 4,801 bytes: wider than the 4 KB the
+                                                          # warm pass's arena budgets beside the ring
 """
 import struct
 import sys
 import zlib
 
-W, H = 160, 120
+W, H = (int(sys.argv[2]), int(sys.argv[3])) if len(sys.argv) > 3 else (160, 120)
 
 
 def chunk(tag, data):

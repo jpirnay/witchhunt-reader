@@ -120,6 +120,26 @@ TEST(PngDecoderArena, TooSmallArenaFallsBackToHeap) {
   EXPECT_EQ(viaHeap.gray, viaTiny.gray);
 }
 
+// Rows wider than the 4 KB the warm pass's arena budgets beside the ring (decoder review, 2026-11-30): 1600 px RGB,
+// two rows of 4,800 bytes. begin() took the rows first, which left the 41,216-byte arena too short for the 32 KB
+// ring, and the ring had to come from the heap in one piece. It now takes the ring first; the rows, which no longer
+// fit beside it, come from the heap.
+TEST(PngDecoderArena, TheRingTakesTheArenaBeforeWideRows) {
+  const std::string path = fixture("wide_rgb_1600.png");
+  const Decoded viaHeap = decodeAll(path, nullptr);
+  ASSERT_TRUE(viaHeap.ok);
+
+  constexpr size_t kWarmPassArenaBytes = 32 * 1024 + 2 * 4096 + 256;  // Section.cpp's WARM_PASS_SCRATCH_BYTES
+  BuildArena arena(kWarmPassArenaBytes);
+  ASSERT_TRUE(arena.valid());
+  const Decoded viaArena = decodeAll(path, &arena);
+  ASSERT_TRUE(viaArena.ok);
+  EXPECT_EQ(viaHeap.gray, viaArena.gray);
+  EXPECT_GE(arena.highWater(), 32u * 1024) << "the ring went to the heap";
+  EXPECT_EQ(arena.failedAllocSize(), 0u) << "a block was asked of the arena that it could not hold";
+  EXPECT_EQ(arena.used(), 0u) << "the scope was not given back";
+}
+
 TEST(PngDecoderArena, ZeroSizedArenaBehavesLikeNoArena) {
   const std::string path = fixture("gradient_rgb.png");
   const Decoded viaHeap = decodeAll(path, nullptr);
