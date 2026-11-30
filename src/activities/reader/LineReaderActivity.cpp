@@ -71,6 +71,12 @@ void LineReaderActivity::onEnter() {
 void LineReaderActivity::onExit() {
   Activity::onExit();
 
+  // The page last shown, if loop() has not written it yet. First: the save reports to the stats session and the
+  // plugins, both closed below, and reads the document, released below.
+  progressSave.flush([this](const int page) {
+    if (txt) saveProgress(page);
+  });
+
   // Same rule as EpubReaderActivity::onExit(), minus its anti-aliasing clause (these readers have
   // none): on a panel where EVERY push goes through a graded canvas (supportsGrayFrame -- the
   // T5S3), a B/W page leaves that canvas holding the page and the next screen's FAST diff runs
@@ -104,6 +110,11 @@ void LineReaderActivity::onExit() {
 }
 
 void LineReaderActivity::loop() {
+  // Ahead of input: a turn handled below moves currentPage, and the post is for the page render() showed.
+  progressSave.service([this](const int page) {
+    if (txt) saveProgress(page);
+  });
+
   const bool drainActive = inputDrainGuard.shouldDrain(mappedInput);
   if (!drainActive && drainWasActive) {
     halTiltSensor.clearPendingEvents();
@@ -286,7 +297,8 @@ void LineReaderActivity::goToNextPage() {
 }
 
 void LineReaderActivity::launchFinishedBookFlow() {
-  saveProgress();
+  progressSave.discard();
+  saveProgress(currentPage);
   BookFinished::launchFinishedBookFlow(*this, renderer, mappedInput, txt ? txt->getPath() : std::string(),
                                        std::string(), std::string());
 }
@@ -344,15 +356,14 @@ bool LineReaderActivity::shouldSkipPeriodicUpdate() const {
   return true;
 }
 
-void LineReaderActivity::saveProgress() const {
+void LineReaderActivity::saveProgress(const int page) const {
   FsFile f;
   if (Storage.openFileForWrite(logTag, txt->getCachePath() + "/progress.bin", f)) {
-    const size_t offset =
-        (currentPage >= 0 && currentPage < static_cast<int>(pageOffsets.size())) ? pageOffsets[currentPage] : 0;
-    const uint8_t percent = ReaderUtils::pageProgressPercentByte(currentPage, totalPages);
+    const size_t offset = (page >= 0 && page < static_cast<int>(pageOffsets.size())) ? pageOffsets[page] : 0;
+    const uint8_t percent = ReaderUtils::pageProgressPercentByte(page, totalPages);
     uint8_t data[7];
-    data[0] = currentPage & 0xFF;
-    data[1] = (currentPage >> 8) & 0xFF;
+    data[0] = page & 0xFF;
+    data[1] = (page >> 8) & 0xFF;
     data[2] = offset & 0xFF;
     data[3] = (offset >> 8) & 0xFF;
     data[4] = (offset >> 16) & 0xFF;
@@ -362,8 +373,8 @@ void LineReaderActivity::saveProgress() const {
     f.close();
     globalReadingSessionTracker().updateProgress(percent);
     if (totalPages > 0) {
-      plugin_events::reader::shown(static_cast<uint32_t>(currentPage), currentPage * 10000 / totalPages,
-                                   (currentPage + 1) * 100 / totalPages);
+      plugin_events::reader::shown(static_cast<uint32_t>(page), page * 10000 / totalPages,
+                                   (page + 1) * 100 / totalPages);
     }
   }
 }

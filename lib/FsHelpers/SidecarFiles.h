@@ -15,19 +15,25 @@
 // be readable by the reader but left behind when a finished book moved.
 //
 // ADDING A NEW KIND OF SIDECAR MEANS ADDING IT HERE AND NOWHERE ELSE.
+//
+// Each extension is listed in ONE spelling. The card is FAT or exFAT, which looks names up without
+// case, so ".opf" finds "Some Book.OPF" as well. Every probe here that misses scans the whole
+// folder the book sits in, and a miss is the common case: the tables used to list both spellings,
+// which made Home scan each recent book's folder ten times for its cover and metadata, five of
+// them for the same answer.
 namespace SidecarFiles {
 
 // Cover images, in resolution order: the first one that exists wins.
-inline constexpr const char* kCoverExtensions[] = {".jpg", ".jpeg", ".png", ".bmp", ".JPG", ".JPEG", ".PNG", ".BMP"};
+inline constexpr const char* kCoverExtensions[] = {".jpg", ".jpeg", ".png", ".bmp"};
 // Calibre-style metadata OPF.
-inline constexpr const char* kMetadataExtensions[] = {".opf", ".OPF"};
+inline constexpr const char* kMetadataExtensions[] = {".opf"};
 // A protected EPUB's content key, wrapped to the device (lib/BookProtection/BookKey.h). Its name is
 // the book's whole name and ".key" ("Some Book.epub.key"), the same as an extension of the base.
-inline constexpr const char* kKeyExtensions[] = {".epub.key", ".EPUB.key"};
+inline constexpr const char* kKeyExtensions[] = {".epub.key"};
 // The licence a plugin wrote beside a protected EPUB it fetched (the Plugin Hub's protected-content:
 // "Some Book.epub.rights", Adobe's rights.xml), which it derives the key from again after a flash
 // erase. Upstream moves it with the book too (EpubReaderActivity's SIDECARS).
-inline constexpr const char* kLicenseExtensions[] = {".epub.rights", ".EPUB.rights"};
+inline constexpr const char* kLicenseExtensions[] = {".epub.rights"};
 // metadataStamp() reads no further than this. It must cover every byte a reader
 // of the sidecar takes in, or an edit past the cap would go unnoticed.
 inline constexpr size_t kMetadataStampBytes = 16384;

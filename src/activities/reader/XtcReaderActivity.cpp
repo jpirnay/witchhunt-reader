@@ -69,6 +69,12 @@ void XtcReaderActivity::onEnter() {
 void XtcReaderActivity::onExit() {
   Activity::onExit();
 
+  // The page last shown, if loop() has not written it yet. First: the save reports to the stats session and the
+  // plugins, both closed below, and reads the book, released below.
+  progressSave.flush([this](const uint32_t page) {
+    if (xtc) saveProgress(page);
+  });
+
   // Same rule as EpubReaderActivity::onExit(). A 2-bit XTC page goes out through the grayscale
   // plane pass (renderPage, bitDepth == 2), which leaves grey on the glass that the controller's
   // B/W baseline does not describe; and on a graded-canvas panel (supportsGrayFrame -- the T5S3)
@@ -106,6 +112,11 @@ bool XtcReaderActivity::openChapterSelection() {
 }
 
 void XtcReaderActivity::loop() {
+  // Ahead of input: a turn handled below moves currentPage, and the post is for the page render() showed.
+  progressSave.service([this](const uint32_t page) {
+    if (xtc) saveProgress(page);
+  });
+
   if (inputDrainGuard.shouldDrain(mappedInput)) {
     buttonEvents.drain();
     return;
@@ -201,7 +212,8 @@ void XtcReaderActivity::loop() {
   // At end of the book, forward button opens the finished-book flow and back button returns to last page
   if (currentPage >= xtc->getPageCount()) {
     if (nextTriggered) {
-      saveProgress();
+      progressSave.discard();
+      saveProgress(currentPage);
       BookFinished::launchFinishedBookFlow(*this, renderer, mappedInput, xtc->getPath(), std::string(), std::string(),
                                            xtc->getAuthor());
     } else {
@@ -242,7 +254,8 @@ void XtcReaderActivity::render(RenderLock&&) {
   }
 
   renderPage();
-  saveProgress();
+  // Written by loop(), off this pass and its lock (DeferredProgressSave).
+  progressSave.post(currentPage);
 }
 
 void XtcReaderActivity::renderPage() {
@@ -372,23 +385,23 @@ ScreenshotInfo XtcReaderActivity::screenshotInfo() const {
   return info;
 }
 
-void XtcReaderActivity::saveProgress() const {
+void XtcReaderActivity::saveProgress(const uint32_t page) const {
   FsFile f;
   if (Storage.openFileForWrite("XTR", xtc->getCachePath() + "/progress.bin", f)) {
     const uint8_t percent =
-        ReaderUtils::pageProgressPercentByte(static_cast<int>(currentPage), static_cast<int>(xtc->getPageCount()));
+        ReaderUtils::pageProgressPercentByte(static_cast<int>(page), static_cast<int>(xtc->getPageCount()));
     uint8_t data[5];
-    data[0] = currentPage & 0xFF;
-    data[1] = (currentPage >> 8) & 0xFF;
-    data[2] = (currentPage >> 16) & 0xFF;
-    data[3] = (currentPage >> 24) & 0xFF;
+    data[0] = page & 0xFF;
+    data[1] = (page >> 8) & 0xFF;
+    data[2] = (page >> 16) & 0xFF;
+    data[3] = (page >> 24) & 0xFF;
     data[4] = percent;
     f.write(data, 5);
     f.close();
     globalReadingSessionTracker().updateProgress(percent);
-    if (const uint32_t pages = xtc->getPageCount(); pages > 0 && currentPage < pages) {
-      plugin_events::reader::shown(currentPage, static_cast<int>(static_cast<uint64_t>(currentPage) * 10000 / pages),
-                                   static_cast<int>(static_cast<uint64_t>(currentPage + 1) * 100 / pages));
+    if (const uint32_t pages = xtc->getPageCount(); pages > 0 && page < pages) {
+      plugin_events::reader::shown(page, static_cast<int>(static_cast<uint64_t>(page) * 10000 / pages),
+                                   static_cast<int>(static_cast<uint64_t>(page + 1) * 100 / pages));
     }
   }
 }

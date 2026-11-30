@@ -9,6 +9,7 @@
 
 #include <Xtc.h>
 
+#include "DeferredProgressSave.h"
 #include "ReaderUtils.h"
 #include "activities/Activity.h"
 
@@ -18,9 +19,11 @@ class XtcReaderActivity final : public Activity {
   uint32_t currentPage = 0;
   int pagesUntilFullRefresh = 0;
   ReaderUtils::InputDrainGuard inputDrainGuard;
+  // render() posts the page it showed; loop() writes it, and onExit() writes one still owed.
+  DeferredProgressSave<uint32_t> progressSave;
 
   void renderPage();
-  void saveProgress() const;
+  void saveProgress(uint32_t page) const;
   void loadProgress();
   // Open the chapter list. False when the book has none, so the caller can let the input that
   // asked for it go on to mean something else. Shared by Confirm and the touch menu gesture --
