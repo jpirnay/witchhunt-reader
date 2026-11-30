@@ -61,6 +61,10 @@ Fixtures:
                      the factor, so it is the same picture (asserted below). Taken as a 2x2 MCU,
                      75 x 4 blocks read as 38 x 2 MCUs of four ran past the data (JDR_FMT1), as a
                      real book's 2048x231 chapter divider did.
+  ramp_420_480.jpg   Baseline 4:2:0, 480x32, a grey ramp from black to white across. Drawn at 1:1
+                     for the B/W plane its MCU row is an 18-row dither band, 8,640 bytes: over the
+                     flat 8 KB the converter once allowed, which sent it to the 4-level Bayer
+                     (epub_pipeline JpegDownscaleTest).
   thin_lines_gray_tbl1.jpg   thin_lines_gray.jpg with its Huffman tables relabelled 1 and its scan
                      selecting table 1 (the same picture, asserted below). TJpgDec took table 0
                      for the first component whatever the scan said: JDR_FMT1.
@@ -536,6 +540,15 @@ for plain, declared in (("thin_lines_gray.jpg", "thin_lines_gray_h2v2.jpg"), ("b
     # libjpeg reads the same picture from it.
     assert (Image.open(os.path.join(HERE, declared)).tobytes() ==
             Image.open(os.path.join(HERE, plain)).tobytes())
+
+# --- ramp_420_480.jpg: a B/W decode at 1:1 whose dither band is over 8 KB ---
+ramp = Image.new("L", (480, 32))
+ImageDraw.Draw(ramp)
+for x in range(480):
+    for y in range(32):
+        ramp.putpixel((x, y), x * 255 // 479)
+save_baseline_420(ramp, os.path.join(HERE, "ramp_420_480.jpg"), quality=90)
+
 
 # --- thin_lines_gray_tbl1.jpg / contrast_420_tbl_swapped.jpg: the Huffman tables the scan selects ---
 def with_huffman_ids(data, ids, selectors):

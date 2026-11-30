@@ -51,6 +51,8 @@ struct DitherState {
 // companion sink (below) dithers the SAME sample rather than re-deriving it.
 uint8_t ditherGray(DitherState& d, uint8_t gray, int localX, int outX, int outY) {
   if (d.atkinson1Bit) return d.atkinson1Bit->processPixel(gray, localX) ? 3 : 0;
+  // A B/W decode whose Atkinson rows could not be had: still two levels (see applyBayerDither1Bit).
+  if (d.config->monochromeOutput) return applyBayerDither1Bit(gray, outX, outY);
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
   if (d.config->useDithering) {
     switch (d.config->ditherMode) {
