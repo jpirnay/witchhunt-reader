@@ -2,8 +2,9 @@
 
 Status: **S3: steps 1-4 merged (#953, #955, #956, #957), in the dev envs; release envs after a soak. C3: decided
 2026-11-29, the X3 first, with the pooled session (E1-E3 below). Learned keys per remote (step 6) merged (#961). The C3
-(step 7) under way: its core build (#960), the standing lend (#962) and the radio on the C3 (#963) merged; step 7.4 in review,
-7.5-7.7 next ([ble-c3-handover.md](ble-c3-handover.md) has the state of 2026-11-30).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
+(step 7) under way: its core build (#960), the standing lend (#962), the radio on the C3 (#963) and its restart once the
+page is up (#964) merged; step 7.5 in review; the X4 run (7.6) passed; the release envs (7.7) next
+([ble-c3-handover.md](ble-c3-handover.md) has the state of 2026-11-30).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
 out of scope (`SCOPE.md`).
 
 The measurements behind this page are on three branches that are never merged:
@@ -225,7 +226,7 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       Text AA is skipped while the block is lent (turns 1.09 s, against 1.23 s with AA). The lend first drops the
       reader's pre-rendered page (`prepareFramebufferForCapture()`), or the next turn showed the page on screen. Flash
       +401 KB (98 % of the slot, six map pages), static RAM +9.1 KB. The X4 is untested.
-   4. The radio back after a build, once the page is on the glass (in review): the block is taken again as soon as it
+   4. The radio back after a build, once the page is on the glass (merged, #964): the block is taken again as soon as it
       is home and the screen has settled (`ActivityManager::busyReason(false)`: no frame queued or painting, and the
       reader's page complete as `CMD:IDLE:SCREEN` counts it, its frame and its gray), not 3 s after it came home. The
       3 s stays as the fallback for a screen that never settles. A book's open starts that wait again, so the radio no
@@ -239,10 +240,30 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       13.4 s after (the Free2 took 7.4 s that time, 4 s in the other runs). A book opened from Home on a built chapter:
       the radio waited for the page and its gray, 1.7 s after the reader's onEnter. Six starts, no fallback, no
       refusal, pool peak 34,272 B, no spills. Flash +150 B (CI), static RAM unchanged.
-   5. The radio stopped for every Wi-Fi session on the C3.
-   6. The X4: the SSD1677's RED seed and single-buffer FAST while the block is lent. It stays in scope until the owner's
-      X4 run says otherwise.
+   5. The radio stopped for every Wi-Fi session on the C3 (in review): `BleRadioPolicy::runsBesideWifi`, false on the
+      C3, so a radio that is up stops as soon as Wi-Fi is on, screen or not, and nothing starts it until Wi-Fi is off
+      (the owner, 2026-11-30: no remote is needed during Wi-Fi). The S3s keep the remote beside their background sync.
+      The C3 has no background session (`CROSSPOINT_KOREADER_AUTOSYNC` needs PSRAM, so the sync's heap gate and
+      `yieldForWifi` never run there), and every Wi-Fi session it has trims first (`trimMemoryForNetworkSession()`
+      reclaims the block, which stops the radio) and restarts after; the rule makes that the radio's own. X3, a KOReader
+      sync started from a book with the Free2 linked: the radio stopped in 4 ms at the sync screen's trim, 2.4 s before
+      Wi-Fi started, and stayed off through the session; after it the X3 restarted into the page and the radio was on
+      4.7 s after boot. The Free2, cut off about 70 s, had gone to sleep and did not relink by itself: the next key
+      press woke it and still arrived, about 3.4 s later.
+   6. The X4: the SSD1677's RED seed and single-buffer FAST while the block is lent. The owner's X4 run, 2026-11-30
+      (#964's build, the Free2): passed. RED is seeded before every lend; turns while the block is lent are FAST from the
+      pre-rendered page, about 0.58 s from the press, and the owner saw no ghosting on turns, the reader bars, a new
+      chapter's popup and first page, the sleep screen or the page after waking. The pool is 34,216 B of the 48,000 B
+      block (peak 34,316 B), no spills; a start takes 17-53 ms. The reader with the radio up after a fresh boot: 58,692
+      B free, 53,236 B largest (the start 79,428/65,524 -> 61,324/57,332); in a boot where the radio had run on the
+      pairing screen first, the largest block stayed at 32,756 B. A press into an unbuilt 214-page chapter: its first
+      page up at +0.64 s, the radio on at +9.8 s, linked by +13.9 s.
    7. The release envs, after a soak.
+
+Open from the X4 run: the remote is deaf from a chapter crossing until the whole chapter is built and the radio has
+relinked (13.9 s for 214 pages), while the chapter's first page is up and readable after 0.64 s, and nothing on the
+screen says so (the owner). Either a sign that the remote is paused, or the radio left up while the chapter builds,
+which means a build without the secondary block (the soak of the single-buffer session above shows what that cost).
 
 Credit for what is ported: Tuan Q. Nguyen (@martinqnguyen) and Justin Mitchell (@itsthisjustin), CrossPoint #3785 and
 #4074.
