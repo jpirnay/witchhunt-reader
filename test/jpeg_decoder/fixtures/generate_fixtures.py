@@ -87,10 +87,19 @@ libs/assets/ProgressiveJpeg/test/host/run.py), each with its libjpeg luma as the
   prog_420_rst_row.jpg   4:2:0, 133x77, restart marker at every MCU row.
   prog_gray_rst.jpg      Grayscale, 101x63, restart marker every 5 blocks.
   prog_tiny_9x5.jpg      4:2:0, 9x5: smaller than one MCU.
+Hostile headers (review 2026-11-30); libjpeg refuses both, and each sent the interleaved DC loop past
+its band, writing past the decoder's workspace:
+  prog_gray_dupscan.jpg  prog_full_gray.jpg declaring 4x4 sampling, its first scan naming the one
+                     component twice (Ns = 2): an interleaved scan of a one-component frame.
+  prog_444_double_sof.jpg  prog_full_444_rst.jpg's picture, progressive 4:4:4 without restart markers
+                     (they stopped the decode before it overran), with a second SOF2 after the first,
+                     luma at 4x4: the geometry comes from the first frame header, the scans read the
+                     second.
   prog_noisy_420_index.jpg  Progressive 4:2:0, 400x300 of uniform random noise (about 123 KB): its index
                      scan polls for input every 32 KB, which no other fixture is large enough to reach. A
                      decode parked mid-index must keep polling there when it resumes (ImageParkTest).
 """
+import io
 import os
 from PIL import Image, ImageDraw
 
@@ -531,6 +540,37 @@ for plain, declared in (("thin_lines_gray.jpg", "thin_lines_gray_h2v2.jpg"), ("b
     # libjpeg reads the same picture from it.
     assert (Image.open(os.path.join(HERE, declared)).tobytes() ==
             Image.open(os.path.join(HERE, plain)).tobytes())
+
+# --- prog_gray_dupscan.jpg / prog_444_double_sof.jpg: hostile frame and scan headers ---
+def with_frame_sampling(segments, index, comp, factor):
+    """The SOF2 at `index` with component `comp` (0-based) declaring `factor`."""
+    sof = bytearray(segments[index][1])
+    sof[11 + 3 * comp] = factor
+    return bytes(sof)
+
+
+with open(os.path.join(HERE, "prog_full_gray.jpg"), "rb") as f:
+    gray = f.read()
+segments = jpeg_segments(gray)
+sof_index = next(k for k, (marker, _) in enumerate(segments) if marker == 0xC2)
+sos_index = next(k for k, (marker, _) in enumerate(segments) if marker == 0xDA)
+sos = segments[sos_index][1]
+assert sos[4] == 1, "a one-component scan"
+length, cs, tables = (sos[2] << 8) | sos[3], sos[5], sos[6]
+# Ns = 2 naming the same component twice; Ss, Se, Ah/Al and the entropy-coded data as they were.
+twice = bytes([0xFF, 0xDA]) + (length + 2).to_bytes(2, "big") + bytes([2, cs, tables, cs, tables]) + sos[7:]
+with open(os.path.join(HERE, "prog_gray_dupscan.jpg"), "wb") as f:
+    f.write(rebuilt(gray, segments, {sof_index: [with_frame_sampling(segments, sof_index, 0, 0x44)],
+                                     sos_index: [twice]}))
+
+colour_file = io.BytesIO()
+busy_picture(150, 90).save(colour_file, "JPEG", quality=85, subsampling=0, progressive=True, optimize=True)
+colour = colour_file.getvalue()
+segments = jpeg_segments(colour)
+sof_index = next(k for k, (marker, _) in enumerate(segments) if marker == 0xC2)
+with open(os.path.join(HERE, "prog_444_double_sof.jpg"), "wb") as f:
+    f.write(rebuilt(colour, segments, {sof_index: [segments[sof_index][1],
+                                                   with_frame_sampling(segments, sof_index, 0, 0x44)]}))
 
 print("Fixtures written to", HERE)
 for f in sorted(os.listdir(HERE)):

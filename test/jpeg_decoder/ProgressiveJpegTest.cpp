@@ -309,6 +309,33 @@ TEST(ProgressiveJpeg, RunsInACallerWorkspaceAndRefusesAShortOne) {
   EXPECT_EQ(refused.bands, 0);
 }
 
+// Hostile headers (fixtures/generate_fixtures.py): a one-component frame's scan naming its component twice, and a
+// second SOF2 changing the sampling after the geometry was laid out. Each sent the interleaved DC loop past its band
+// and wrote past the workspace. They must be refused, with the guard after the caller's workspace untouched.
+TEST(ProgressiveJpeg, RefusesHeadersThatWouldOverrunTheBand) {
+  constexpr size_t GUARD_BYTES = 64 * 1024;
+  constexpr uint8_t GUARD = 0xA5;
+  for (const char* name : {"prog_gray_dupscan.jpg", "prog_444_double_sof.jpg"}) {
+    for (int shift = 0; shift <= 3; ++shift) {
+      SCOPED_TRACE(std::string(name) + " at 1/" + std::to_string(1 << shift));
+      FsFile file;
+      ASSERT_TRUE(file.openForRead(fixture(name)));
+      ProgressiveJpeg::ImageInfo info;
+      ASSERT_EQ(ProgressiveJpeg::probe(file, info), ProgressiveJpeg::Result::Ok);
+      file.close();
+      const size_t need = ProgressiveJpeg::workspaceBytes(info, static_cast<uint8_t>(shift));
+      std::vector<uint8_t> block(need + GUARD_BYTES, GUARD);
+      Capture capture;
+      EXPECT_EQ(decode(name, shift, capture, block.data(), need), ProgressiveJpeg::Result::InvalidData);
+      EXPECT_EQ(capture.bands, 0);
+      const auto spill = std::find_if(block.begin() + static_cast<std::ptrdiff_t>(need), block.end(),
+                                      [](const uint8_t b) { return b != GUARD; });
+      EXPECT_TRUE(spill == block.end()) << "a write at +" << (spill - block.begin() - static_cast<std::ptrdiff_t>(need))
+                                        << " past the workspace";
+    }
+  }
+}
+
 // Home's cover pass drives the decoder a slice at a time and reads other files in between. However
 // the work is cut, the rows must be the one-shot decode's, byte for byte.
 struct SteppedRun {
