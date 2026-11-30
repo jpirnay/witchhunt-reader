@@ -268,6 +268,31 @@ TEST(JpegDecoder, OneComponentFrameDecodesOneBlockPerMcu) {
 }
 
 // ---------------------------------------------------------------------------
+// The Huffman tables a scan selects (decoder review, 2026-11-30): each relabelled fixture is its
+// plain twin with the DHT table ids remapped and the scan's selectors to match (fixtures/
+// generate_fixtures.py), so it must decode to the twin's pixels. TJpgDec took table 0 for the first
+// component and table 1 for the others, whatever the scan said: the gray file on table 1 failed
+// (JDR_FMT1), and the swapped colour file read its luma with the chroma tables.
+// ---------------------------------------------------------------------------
+TEST(JpegDecoder, DecodesWithTheHuffmanTablesTheScanSelects) {
+  struct Pair {
+    const char* plain;
+    const char* relabelled;
+  };
+  for (const Pair pair : {Pair{"thin_lines_gray.jpg", "thin_lines_gray_tbl1.jpg"},
+                          Pair{"contrast_420.jpg", "contrast_420_tbl_swapped.jpg"}}) {
+    for (uint8_t scale = 0; scale <= 3; scale++) {
+      SCOPED_TRACE(std::string(pair.relabelled) + " at 1/" + std::to_string(1 << scale));
+      const DecodeResult twin = decodeGray(fixture(pair.plain), scale);
+      const DecodeResult relabelled = decodeGray(fixture(pair.relabelled), scale);
+      ASSERT_EQ(twin.jr, JDR_OK);
+      EXPECT_EQ(relabelled.jr, JDR_OK);
+      EXPECT_TRUE(relabelled.gray == twin.gray) << "decoded with the wrong tables";
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // ProgressiveJpeg::decodeResized: the 1/8 decode resampled to a box, the converters' last resort
 // when the heap holds no finer scale's workspace. The 1/8 levels are whole blocks' averages, so it
 // interpolates between them in both axes.

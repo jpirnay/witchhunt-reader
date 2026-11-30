@@ -687,7 +687,7 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
 ) {
   int32_t* tmp = (int32_t*)jd->workbuf; /* Block working buffer for de-quantize and IDCT */
   int d, e;
-  unsigned int blk, nby, i, bc, z, id, cmp;
+  unsigned int blk, nby, i, bc, z, id, idAc, cmp;
   jd_yuv_t* bp;
   const int32_t* dqf;
 
@@ -700,8 +700,9 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
     if (cmp && jd->ncomp != 3) { /* Clear C blocks if not exist (monochrome image) */
       for (i = 0; i < 64; bp[i++] = 128);
 
-    } else {            /* Load Y/C blocks from input stream */
-      id = cmp ? 1 : 0; /* Huffman table ID of this component */
+    } else {                     /* Load Y/C blocks from input stream */
+      id = jd->hsel[cmp] >> 4;   /* DC Huffman table the scan selects for this component */
+      idAc = jd->hsel[cmp] & 15; /* and the AC one */
 
       /* Extract a DC element from input stream */
       d = huffext(jd, id, 0);             /* Extract a huffman coded data (bit length) */
@@ -723,7 +724,7 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
       memset(&tmp[1], 0, 63 * sizeof(int32_t)); /* Initialize all AC elements */
       z = 1;                                    /* Top of the AC elements (in zigzag-order) */
       do {
-        d = huffext(jd, id, 1);             /* Extract a huffman coded value (zero runs and bit length) */
+        d = huffext(jd, idAc, 1);           /* Extract a huffman coded value (zero runs and bit length) */
         if (d == 0) break;                  /* EOB? */
         if (d < 0) return (JRESULT)(0 - d); /* Err: invalid code or input error */
         bc = (unsigned int)d;
@@ -1045,12 +1046,16 @@ JRESULT jd_prepare(JDEC* jd,                                  /* Blank decompres
 
         /* Check if all tables corresponding to each components have been loaded */
         for (i = 0; i < jd->ncomp; i++) {
-          b = seg[2 + 2 * i];                               /* Get huffman table ID */
-          if (b != 0x00 && b != 0x11) return JDR_FMT3;      /* Err: Different table number for DC/AC element */
-          n = i ? 1 : 0;                                    /* Component class */
-          if (!jd->huffbits[n][0] || !jd->huffbits[n][1]) { /* Check huffman table for this component */
-            return JDR_FMT1;                                /* Err: Nnot loaded */
+          b = seg[2 + 2 * i]; /* Get huffman table IDs: DC << 4 | AC */
+          /* CrossPoint: the tables the scan selects, each 0 or 1 (baseline), the DC and AC ones apart. Upstream took
+             table 0 for the first component and table 1 for the others and refused a DC/AC pair that differed: a
+             grayscale file coded with table 1 failed (JDR_FMT1), and one mapping its tables otherwise decoded with
+             the wrong ones. */
+          if (b & 0xEE) return JDR_FMT3;                              /* Err: table 2 or 3 (not baseline) */
+          if (!jd->huffbits[b >> 4][0] || !jd->huffbits[b & 15][1]) { /* Check huffman tables for this component */
+            return JDR_FMT1;                                          /* Err: Not loaded */
           }
+          jd->hsel[i] = (uint8_t)b;
           if (!jd->qttbl[jd->qtid[i]]) { /* Check dequantizer table for this component */
             return JDR_FMT1;             /* Err: Not loaded */
           }

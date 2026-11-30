@@ -61,6 +61,11 @@ Fixtures:
                      the factor, so it is the same picture (asserted below). Taken as a 2x2 MCU,
                      75 x 4 blocks read as 38 x 2 MCUs of four ran past the data (JDR_FMT1), as a
                      real book's 2048x231 chapter divider did.
+  thin_lines_gray_tbl1.jpg   thin_lines_gray.jpg with its Huffman tables relabelled 1 and its scan
+                     selecting table 1 (the same picture, asserted below). TJpgDec took table 0
+                     for the first component whatever the scan said: JDR_FMT1.
+  contrast_420_tbl_swapped.jpg  contrast_420.jpg with tables 0 and 1 swapped and the scan selecting
+                     1 for luma, 0 for chroma: the old decoder read luma with the chroma tables.
   busy_gray.jpg      Baseline grayscale, 64x48 (8 x 6 blocks), busy_picture's content.
   busy_gray_h2v2.jpg busy_gray.jpg declaring 0x22 the same way. Its blocks fill 4 x 3 MCUs of four
                      exactly, so a 2x2 MCU decoded without an error, the blocks out of place.
@@ -530,6 +535,39 @@ for plain, declared in (("thin_lines_gray.jpg", "thin_lines_gray_h2v2.jpg"), ("b
         f.write(patched)
     # libjpeg reads the same picture from it.
     assert (Image.open(os.path.join(HERE, declared)).tobytes() ==
+            Image.open(os.path.join(HERE, plain)).tobytes())
+
+# --- thin_lines_gray_tbl1.jpg / contrast_420_tbl_swapped.jpg: the Huffman tables the scan selects ---
+def with_huffman_ids(data, ids, selectors):
+    """The baseline file with every DHT table's id mapped through `ids` (old -> new, both classes) and the
+    scan's table selectors (DC << 4 | AC, one per component) set to `selectors`. The coded data is unchanged."""
+    segments = jpeg_segments(data)
+    replaced = {}
+    for index, (marker, seg) in enumerate(segments):
+        seg = bytearray(seg)
+        if marker == 0xC4:
+            p, end = 4, 2 + ((seg[2] << 8) | seg[3])
+            while p < end:
+                seg[p] = (seg[p] & 0xF0) | ids[seg[p] & 0x0F]
+                p += 17 + sum(seg[p + 1:p + 17])
+            replaced[index] = [bytes(seg)]
+        elif marker == 0xDA:
+            assert seg[4] == len(selectors), "one selector per component of the scan"
+            for k, selector in enumerate(selectors):
+                seg[6 + 2 * k] = selector
+            replaced[index] = [bytes(seg)]
+    return rebuilt(data, segments, replaced)
+
+
+for plain, relabelled, ids, selectors in (("thin_lines_gray.jpg", "thin_lines_gray_tbl1.jpg", {0: 1}, [0x11]),
+                                          ("contrast_420.jpg", "contrast_420_tbl_swapped.jpg", {0: 1, 1: 0},
+                                           [0x11, 0x00, 0x00])):
+    with open(os.path.join(HERE, plain), "rb") as f:
+        data = with_huffman_ids(f.read(), ids, selectors)
+    with open(os.path.join(HERE, relabelled), "wb") as f:
+        f.write(data)
+    # libjpeg reads the same picture from it.
+    assert (Image.open(os.path.join(HERE, relabelled)).tobytes() ==
             Image.open(os.path.join(HERE, plain)).tobytes())
 
 print("Fixtures written to", HERE)
