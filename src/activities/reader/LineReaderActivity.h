@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "CrossPointSettings.h"
+#include "DeferredProgressSave.h"
 #include "ReaderUtils.h"
 #include "activities/Activity.h"
 
@@ -91,8 +92,10 @@ class LineReaderActivity : public Activity {
 
   // progress.bin, 7-byte format: page(2 LE) + file offset(4 LE) + percent(1).
   // The offset lets drawCurrentPageToBuffer render without requiring index.bin.
-  void saveProgress() const;
+  void saveProgress(int page) const;
   void loadProgress();
+  // render() posts the page it showed; loop() writes it, and onExit() writes one still owed.
+  DeferredProgressSave<int> progressSave;
 
  public:
   // Oriented text layout shared by the readers and their static sleep-overlay

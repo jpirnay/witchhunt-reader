@@ -253,8 +253,8 @@ void TxtReaderActivity::render(RenderLock&&) {
   renderer.clearScreen();
   renderPage();
 
-  // Save progress
-  saveProgress();
+  // Written by loop(), off this pass and its lock (DeferredProgressSave).
+  progressSave.post(currentPage);
 }
 
 void TxtReaderActivity::renderPage() {
