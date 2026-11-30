@@ -8,9 +8,9 @@ logs or session notes. Line numbers are on master `a7581c28a` (SDK pin `2dcb3f95
 
 - Merged: the S3 steps 1-4 (#953, #955, #956, #957), learned keys (#961), the C3 core build (#960), the standing lend
   (#962), the radio on the C3 (#963) and its restart once the page is up (#964, step 7.4), all merged 2026-11-30.
-  Step 7.5 is in review.
-- On the C3 the radio is in the `default` dev env only (`[ble_c3]`, `platformio.ini:479`, used at `:520-525`). The
-  release envs `gh_release`, `gh_release_rc` and `slim` have no Bluetooth, and neither do the S3 release envs.
+  Step 7.5 merged (#965); the release envs (7.7) are in review.
+- The radio is in every dev and release env once 7.7 merges (`[ble_c3]` for `default`, `gh_release` and
+  `gh_release_rc`; `[ble_s3]` for the S3 envs). `slim`, a measurement build, has none.
 - Tested on a device: the X3 with the Free2, 2026-11-29 and 2026-11-30 (steps 7.3-7.5 of the plan), and the owner's X4,
   2026-11-30 (step 7.6: passed).
 - Both boards keep #964's CI build, as the owner asked: in app1, otadata on app1, the owner's earlier firmware still in
@@ -30,7 +30,7 @@ In the plan's order. Each one is a PR against master, tested on the X3, with the
    press into an unbuilt chapter: radio on at +5.1-5.2 s (7.3 s before), linked by +8.6-9.0 s (10.5 s before). Left:
    the 1.1 s the start waits for the page's redraw and gray (starting before the gray would leave that page without
    it), and the Free2's own relink, 4-7.4 s.
-2. **7.5: the radio stopped for every Wi-Fi session on the C3: in review.** What this list said before was wrong: the
+2. **7.5: the radio stopped for every Wi-Fi session on the C3: #965, merged.** What this list said before was wrong: the
    background KOReader sync and its radio yield (`KOReaderAutoSync::heapAllowsBackgroundSession`) are compiled only
    where `CROSSPOINT_KOREADER_AUTOSYNC` is, the S3s with PSRAM. Every Wi-Fi session on the C3 is a screen's, trims
    first (the reclaim stops the radio) and restarts after. The step makes the stop the radio's own rule
@@ -40,12 +40,13 @@ In the plan's order. Each one is a PR against master, tested on the X3, with the
    chapter, sleep or wake; pool peak 34,316 B of the 48,000 B block; the reader 58.7 KB free, 53.2 KB largest with the
    radio up after a fresh boot.
    - **Open from it (the owner):** after a chapter crossing the remote is deaf until the whole chapter is built and
-     relinked (13.9 s for 214 pages), with the first page readable after 0.64 s and no sign on screen. A hint that the
-     remote is paused, or the radio up during builds: the owner's call.
-4. **7.7: the release envs.** This needs the owner's decision. With the radio, `default` is 6,420,471 B (a local
-   build; CI on master `a7581c28a`: 6,420,067 B): 98.0 % of
-   the 6,553,600 B app slot, 133 KB left. The C3's map pages go from 92 to 98, so the font cache gets six fewer. A
-   soak with real remotes comes first (plan step 5).
+     relinked (13.9 s for 214 pages), with the first page readable after 0.64 s and no sign on screen. The owner
+     leans to a sign that the chapter is still being indexed rather than one that the remote is paused; the plan's
+     "Open from the X4 run" says what such a sign has to settle.
+4. **7.7: the release envs: in review.** The owner's decision of 2026-11-30 ("every test we ran seems to be okay"):
+   every release env links the radio its dev env links. `default` with the radio is 6,420,227 B on CI: 98.0 % of
+   the 6,553,600 B app slot; the C3's map pages went from 92 to 98 with it, so the font cache has six fewer. CI builds
+   no release env on a pull request: the release candidate build is the first to build them all.
 5. **Not tested yet:** the IDF warns that the flash-only controller may misbehave during a flash erase. No one has
    tested a linked remote during a flash-area write (the font cache, the language slot) or an OTA.
 
