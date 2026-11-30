@@ -24,6 +24,7 @@
 #include <new>
 
 #include "../blocks/ImageBlock.h"  // image_scratch: pass-wide decode arena
+#include "DecodeProbe.h"
 #include "DirectPixelWriter.h"
 #include "DitherUtils.h"
 #include "PixelCache.h"
@@ -298,6 +299,7 @@ uint8_t ditherGray(JpegContext& ctx, uint8_t gray, int localX, int outX, int out
 // rationale on JpegContext::ditherBand. Runs the row-based ditherers in true
 // left-to-right, top-to-bottom order, which is what they require.
 void flushDitherBand(JpegContext& ctx) {
+  decode_probe::Scope probe(decode_probe::gFlush);
   const int bandTop = ctx.ditherBandTop;
   ctx.ditherBandTop = -1;  // band is consumed either way
   if (bandTop < 0) return;
@@ -378,6 +380,7 @@ struct TJpgSession {
 // TJpgDec stream input. When buff is non-null, read ndata bytes into it; when null,
 // remove (skip) ndata bytes from the stream. Returns the number of bytes consumed.
 size_t tjpgInput(JDEC* jd, uint8_t* buff, size_t ndata) {
+  decode_probe::Scope probe(decode_probe::gInput);
   auto* session = static_cast<TJpgSession*>(jd->device);
   FsFile* f = session->file;
   if (!f) return 0;
@@ -1156,6 +1159,7 @@ int emitGrayBlock(JpegContext& ctxRef, const uint8_t* pixels, int blockX, int bl
 // JRECT is inclusive; with JD_FORMAT=2 the bitmap is 8-bit gray packed tightly at the
 // block width, and MCUs arrive in raster top-to-bottom order (PixelCache contract).
 int tjpgOutput(JDEC* jd, void* bitmap, JRECT* rect) {
+  decode_probe::Scope probe(decode_probe::gOutput);
   JpegContext* ctx = static_cast<TJpgSession*>(jd->device)->ctx;
   if (!ctx) return 0;
   const int validW = rect->right - rect->left + 1;
@@ -1174,6 +1178,7 @@ int tjpgOutput(JDEC* jd, void* bitmap, JRECT* rect) {
 }
 
 bool progressiveOutput(void* user, uint16_t y, const uint8_t* grayscale, uint16_t width) {
+  decode_probe::Scope probe(decode_probe::gOutput);
   auto* ctx = static_cast<JpegContext*>(user);
   if (!ctx || width != ctx->dstWidth || y >= ctx->dstHeight) return false;
   return emitGrayBlock(*ctx, grayscale, 0, y, width, 1, width) != 0;
@@ -1188,6 +1193,7 @@ struct FullProgressiveSink {
 
 bool fullProgressiveOutput(void* user, uint16_t y, const uint8_t* gray, uint16_t width, uint16_t rows,
                            uint16_t stride) {
+  decode_probe::Scope probe(decode_probe::gOutput);
   auto* sink = static_cast<FullProgressiveSink*>(user);
   sink->emitted = true;
   return emitGrayBlock(*sink->ctx, gray, 0, y, width, rows, stride) != 0;
@@ -2104,6 +2110,8 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
 
   jpgCheckHeap("jpg_before_decode");
   unsigned long decodeStart = millis();
+  decode_probe::resetAll();
+  const uint32_t probeLoopT0 = probeCycles();
   ProgressiveJpeg::Result progressiveResult = ProgressiveJpeg::Result::Ok;
   bool aborted = false;  // stopped for input between two rows of blocks
   bool isParked = false;
@@ -2198,6 +2206,7 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
     }
   }
   unsigned long decodeTime = millis() - decodeStart;
+  const uint32_t probeLoopCycles = probeCycles() - probeLoopT0;
   // Check before abort() so a corrupt reading is attributed to the decode itself
   // rather than to the SD-buffer free inside cache cleanup. Runs on both paths.
   jpgCheckHeap("jpg_after_decode");
@@ -2246,6 +2255,7 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
   LOG_DBG("JPG", "JPEG decoding complete - render time: %lu ms%s%s", decodeTime,
           ctx.companion ? " (both variants)" : "", resuming ? " (resumed)" : "");
 
+  const unsigned long probeFinT0 = millis();
   // Finalize the streamed cache file. Note: a flush failure mid-decode clears
   // ctx.caching (the partial file is dropped), so re-read the flag here.
   if (ctx.caching && ctx.cache.finalize() && finerNeed.bytes != 0) {
@@ -2262,6 +2272,16 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
     }
   }
   if (resuming) Storage.remove(config.checkpointPath.c_str());
+  LOG_INF("PROF",
+          "jpg %s %dx%d->%dx%d 1/%d%s%s: loop %lu ms %lu kcyc | in %lu kcyc %lu | out %lu kcyc %lu | flush %lu kcyc "
+          "%lu | cacheio %lu kcyc %lu | finalize %lu ms | %s",
+          fullProgressive ? "prog" : "base", srcWidth, srcHeight, destWidth, destHeight, 1 << tjpgScale,
+          ctx.companion ? " both" : "", resuming ? " resumed" : "", decodeTime,
+          static_cast<unsigned long>(probeLoopCycles / 1000U), decode_probe::kcyc(decode_probe::gInput),
+          static_cast<unsigned long>(decode_probe::gInput.calls), decode_probe::kcyc(decode_probe::gOutput),
+          static_cast<unsigned long>(decode_probe::gOutput.calls), decode_probe::kcyc(decode_probe::gFlush),
+          static_cast<unsigned long>(decode_probe::gFlush.calls), decode_probe::kcyc(decode_probe::gCacheIo),
+          static_cast<unsigned long>(decode_probe::gCacheIo.calls), millis() - probeFinT0, imagePath.c_str());
 
   return true;
 }
