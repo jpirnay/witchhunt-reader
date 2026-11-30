@@ -7753,7 +7753,7 @@ void EpubReaderActivity::appendDebugState(std::string& out) const {
 #endif
 }
 
-#if SERIAL_TEST_API
+#if CP_SCREEN_WORK_QUERY
 bool EpubReaderActivity::hasPendingScreenWork() {
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock()) return true;  // a render pass or a build slice has it: busy by definition
@@ -7775,7 +7775,9 @@ bool EpubReaderActivity::hasPendingScreenWork() {
   }
   return PageComplete::screenWorkPending(reader);
 }
+#endif  // CP_SCREEN_WORK_QUERY
 
+#if SERIAL_TEST_API
 bool EpubReaderActivity::hasPendingBackgroundWork() {
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock()) return true;  // a render pass or a build slice has it: busy by definition

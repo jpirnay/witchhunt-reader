@@ -2,7 +2,8 @@
 
 Status: **S3: steps 1-4 merged (#953, #955, #956, #957), in the dev envs; release envs after a soak. C3: decided
 2026-11-29, the X3 first, with the pooled session (E1-E3 below). Learned keys per remote (step 6) merged (#961). The C3
-(step 7) under way: its core build (#960) and the standing lend (#962) merged, the radio on the C3 in review.** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
+(step 7) under way: its core build (#960), the standing lend (#962) and the radio on the C3 (#963) merged; step 7.4 in review,
+7.5-7.7 next ([ble-c3-handover.md](ble-c3-handover.md) has the state of 2026-11-30).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
 out of scope (`SCOPE.md`).
 
 The measurements behind this page are on three branches that are never merged:
@@ -156,7 +157,7 @@ Same X3, branch and remote (`docs/ble-gate-on-rebuild-2026-11-28.md` there):
   about 8 s at the start of an unbuilt chapter (build, 3 s settle, 3.8 s reconnect); look-ahead built before the
   session makes most crossings plain loads.
 
-Open: a shorter settle (resume once the page is on the glass) and reconnect; the X4 (a 48,000 B secondary, which its
+Open: a shorter settle (resume once the page is on the glass: step 7.4 of the plan) and reconnect; the X4 (a 48,000 B secondary, which its
 fast refresh needs) is not measured.
 
 ## The controller's memory at boot: dropped
@@ -214,7 +215,7 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    2. A standing lend of the secondary (merged, #962): the block lent until something needs it, and given back through
       the holder's callback. Builds, first-open indexing, the Wi-Fi trim and sleep ask for it first; a borrower's
       return never ends it. Measured on the X3 with a test holder (`CMD:LEND`).
-   3. The radio on the C3 (`[ble_c3]`, in review): its heap in a pool in the standing lend (the OSI patch and NimBLE
+   3. The radio on the C3 (`[ble_c3]`, merged, #963): its heap in a pool in the standing lend (the OSI patch and NimBLE
       wrap of E2, checked when building and at boot), the clock held while the host is up (E1), and a C3 profile in
       `BleRadioPolicy` (the S3 start gate would refuse on the X3). Up in a book and on the Bluetooth Remote screen
       only, once the block has been home 3 s. X3 with the Free2, 2026-11-29: on in 17-49 ms, pool 34,216 B (peak
@@ -224,7 +225,20 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       Text AA is skipped while the block is lent (turns 1.09 s, against 1.23 s with AA). The lend first drops the
       reader's pre-rendered page (`prepareFramebufferForCapture()`), or the next turn showed the page on screen. Flash
       +401 KB (98 % of the slot, six map pages), static RAM +9.1 KB. The X4 is untested.
-   4. The radio back after a build, once the page is on the glass.
+   4. The radio back after a build, once the page is on the glass (in review): the block is taken again as soon as it
+      is home and the screen has settled (`ActivityManager::busyReason(false)`: no frame queued or painting, and the
+      reader's page complete as `CMD:IDLE:SCREEN` counts it, its frame and its gray), not 3 s after it came home. The
+      3 s stays as the fallback for a screen that never settles. A book's open starts that wait again, so the radio no
+      longer starts on a block that has been home since Home only to stop for the first section's build.
+      `Activity::hasPendingScreenWork()` is compiled with the pool as well as with the serial test API (no release env
+      has either). The look-ahead the old settle let in gets nothing while the lend stands anyway. X3 with the Free2,
+      2026-11-30, a Page Back press into an unbuilt chapter (two runs): reclaim at +0.4 s (24 ms), the chapter built
+      by +4.0-4.1 s, the radio on at +5.1-5.2 s (7.3 s before), the link by +8.6-9.0 s (10.5 s before); the presses in
+      between were lost, every one after the link arrived. The 1.1 s from the block's return to the start is the
+      page's redraw and its gray. A reopened book with an unbuilt chapter: radio on 6.1 s after the open, linked
+      13.4 s after (the Free2 took 7.4 s that time, 4 s in the other runs). A book opened from Home on a built chapter:
+      the radio waited for the page and its gray, 1.7 s after the reader's onEnter. Six starts, no fallback, no
+      refusal, pool peak 34,272 B, no spills. Flash +150 B (CI), static RAM unchanged.
    5. The radio stopped for every Wi-Fi session on the C3.
    6. The X4: the SSD1677's RED seed and single-buffer FAST while the block is lent. It stays in scope until the owner's
       X4 run says otherwise.

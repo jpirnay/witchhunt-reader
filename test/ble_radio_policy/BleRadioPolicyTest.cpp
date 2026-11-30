@@ -195,12 +195,24 @@ TEST(BleRadioPolicy, ThePooledRadioRunsInABookAndOnItsScreenOnly) {
   EXPECT_TRUE(wantedHere(false, false, false));
 }
 
-TEST(BleRadioPolicy, TheBlockIsTakenAgainOnceItHasSettled) {
-  EXPECT_FALSE(poolReady(/*pooled=*/true, /*bufferHome=*/false, 60000));
-  EXPECT_FALSE(poolReady(true, true, kPoolSettleMs - 1));
-  EXPECT_TRUE(poolReady(true, true, kPoolSettleMs));
-  EXPECT_TRUE(poolReady(false, false, 0));
+TEST(BleRadioPolicy, TheBlockIsTakenAgainOnceThePageIsOnThePanel) {
+  // Home and the screen settled: at once, with no settle time.
+  EXPECT_TRUE(poolReady(/*pooled=*/true, /*bufferHome=*/true, /*homeForMs=*/0, /*screenSettled=*/true));
+  // A frame still on its way (the page after a build, its gray): the block waits.
+  EXPECT_FALSE(poolReady(true, true, kPoolSettleMs - 1, false));
 }
+
+TEST(BleRadioPolicy, AScreenThatNeverSettlesGetsTheRadioAfterTheSettleTime) {
+  EXPECT_TRUE(poolReady(true, true, kPoolSettleMs, false));
+}
+
+TEST(BleRadioPolicy, ABlockAwayIsNeverTakenWhateverTheScreenSays) {
+  // A build holds it (Background-C's borrow), or it is lent elsewhere.
+  EXPECT_FALSE(poolReady(true, false, 60000, true));
+  EXPECT_FALSE(poolReady(true, false, 60000, false));
+}
+
+TEST(BleRadioPolicy, WithoutAPoolTheBlockIsNoCondition) { EXPECT_TRUE(poolReady(false, false, 0, false)); }
 
 TEST(BleRadioPolicy, NoStartWhileThePoolIsNotReady) {
   Wish w = kWanted;

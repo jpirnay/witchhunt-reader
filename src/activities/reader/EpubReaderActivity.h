@@ -1597,8 +1597,10 @@ class EpubReaderActivity final : public Activity {
   // section loaded " chapter=<toc title> chapter_page=<n>/<total>[~] percent=<book %>" (1-based;
   // 0/0 while no section is loaded; ~ = the total is an estimate).
   void appendDebugState(std::string& out) const override;
-#if SERIAL_TEST_API
+#if CP_SCREEN_WORK_QUERY
   bool hasPendingScreenWork() override;
+#endif
+#if SERIAL_TEST_API
   bool hasPendingBackgroundWork() override;
   const char* sendPageOnScreen() override;
 #endif

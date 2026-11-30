@@ -23,8 +23,8 @@
 // the controller needs the 80 MHz APB clock, as WiFi does.
 //
 // On the C3 (lib/hal/HalBlePool.h) it is up in a book and on the Bluetooth Remote screen only (Home lends the same
-// block to its cover decodes), and once something has taken the block back it starts again when the block has been home
-// for BleRadioPolicy::kPoolSettleMs.
+// block to its cover decodes), and once something has taken the block back it starts again when the block is home and
+// the screen has settled, the page on the panel (BleRadioPolicy::poolReady).
 //
 // Builds without a BLE host linked (HalCapabilities::hasBleRadio() false: the release envs) get the inline stubs below,
 // so callers need no #if and those builds link no Bluetooth code; they do not compile src/BleRadio.cpp at all ([base]
