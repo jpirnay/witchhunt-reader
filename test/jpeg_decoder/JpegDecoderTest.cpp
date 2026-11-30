@@ -10,6 +10,9 @@
 //   2. Grayscale clamp: with JD_FASTDECODE>=1 the IDCT writes unclamped int16_t.
 //      The grayscale output path must BYTECLIP it, or IDCT overshoot near sharp
 //      edges wraps mod 256 -> black speckle in white areas.
+//   3. One-component MCU: a grayscale frame's scan is non-interleaved, one block
+//      an MCU whatever sampling factor the frame declares. TJpgDec took a
+//      declared 2x2 as its MCU and read past the data or misplaced the blocks.
 //
 // Fixtures live in fixtures/ and are reproducible via fixtures/generate_fixtures.py.
 
@@ -241,6 +244,27 @@ TEST(JpegDecoder, GrayscaleOutputIsClamped) {
   // IDCT rounding differs from Pillow by <=1; the unclamped wrap bug gave 255.
   EXPECT_LE(maxDiff, 8) << "grayscale output not clamped (IDCT overshoot wrapped mod 256)";
   EXPECT_LE(meanDiff, 3.0);
+}
+
+// ---------------------------------------------------------------------------
+// Bug 3: each *_h2v2.jpg is its plain twin with only the frame header's sampling byte set to 0x22
+// (fixtures/generate_fixtures.py), so it must decode to the twin's pixels at every scale. Taken as a
+// 2x2 MCU, thin_lines' 75 x 4 blocks ran out before the 38 x 2 MCUs did (JDR_FMT1; a book's chapter
+// divider drew as an empty frame), and busy_gray's 8 x 6 blocks filled their MCUs out of place.
+// ---------------------------------------------------------------------------
+TEST(JpegDecoder, OneComponentFrameDecodesOneBlockPerMcu) {
+  for (const char* plain : {"thin_lines_gray", "busy_gray"}) {
+    for (uint8_t scale = 0; scale <= 3; scale++) {
+      SCOPED_TRACE(std::string(plain) + " at 1/" + std::to_string(1 << scale));
+      const DecodeResult twin = decodeGray(fixture((std::string(plain) + ".jpg").c_str()), scale);
+      const DecodeResult declared = decodeGray(fixture((std::string(plain) + "_h2v2.jpg").c_str()), scale);
+      ASSERT_EQ(twin.jr, JDR_OK);
+      EXPECT_EQ(declared.jr, JDR_OK);
+      EXPECT_EQ(declared.outRight, twin.outRight);
+      EXPECT_EQ(declared.outBottom, twin.outBottom);
+      EXPECT_TRUE(declared.gray == twin.gray) << "blocks out of place";
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
