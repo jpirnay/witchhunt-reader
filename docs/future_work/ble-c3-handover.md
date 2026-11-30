@@ -7,15 +7,17 @@ logs or session notes. Line numbers are on master `a7581c28a` (SDK pin `2dcb3f95
 ## Where it stands
 
 - Merged: the S3 steps 1-4 (#953, #955, #956, #957), learned keys (#961), the C3 core build (#960), the standing lend
-  (#962) and the radio on the C3 (#963, merged 2026-11-30). Step 7.4 is #964 (in review).
+  (#962), the radio on the C3 (#963) and its restart once the page is up (#964, step 7.4), all merged 2026-11-30.
+  Step 7.5 is in review.
 - On the C3 the radio is in the `default` dev env only (`[ble_c3]`, `platformio.ini:479`, used at `:520-525`). The
   release envs `gh_release`, `gh_release_rc` and `slim` have no Bluetooth, and neither do the S3 release envs.
-- Tested on a device: the X3 with the Free2, 2026-11-29 (the results are in step 7.3 of the plan). Nobody has run it on
-  an X4.
-- After the 7.4 run (2026-11-30) the X3 keeps the test build, as the owner asked: #964's CI `firmware.bin` in app1,
-  otadata on app1, the owner's earlier dev build still in app0, and #964's web bundle on the card. The card files were
-  put back and checked identical; `GET:*` is identical but for the two Bluetooth rows the old build lacked (both
-  off). The NVS was not put back: the saved copy holds the stale Free2 bond, the NVS now a fresh one (Wi-Fi untouched).
+- Tested on a device: the X3 with the Free2, 2026-11-29 and 2026-11-30 (steps 7.3-7.5 of the plan), and the owner's X4,
+  2026-11-30 (step 7.6: passed).
+- Both boards keep #964's CI build, as the owner asked: in app1, otadata on app1, the owner's earlier firmware still in
+  app0 (the X3: a dev build; the X4: a release build), #964's web bundle on the card. On both the card files were put
+  back and checked identical, `GET:*` too (on the X3 but for the two Bluetooth rows its old build lacked, both off).
+  The NVS was not put back: the X3's saved copy holds a stale Free2 bond. The Free2 was paired with the X4 last, so
+  the X3 may need it paired again.
 - The X3 ghosting report of 2026-11-29 is a separate thread: branch `docs/x3-ghosting-handover`
   (`docs/future_work/x3-ghosting.md` there). The radio is not in the build the report is about.
 
@@ -28,22 +30,18 @@ In the plan's order. Each one is a PR against master, tested on the X3, with the
    press into an unbuilt chapter: radio on at +5.1-5.2 s (7.3 s before), linked by +8.6-9.0 s (10.5 s before). Left:
    the 1.1 s the start waits for the page's redraw and gray (starting before the gray would leave that page without
    it), and the Free2's own relink, 4-7.4 s.
-2. **7.5: the radio stopped for every Wi-Fi session on the C3.** Today a background KOReader sync asks
-   `KOReaderAutoSync::heapAllowsBackgroundSession` (`src/activities/reader/KOReaderAutoSync.cpp:166-186`). It yields
-   the radio when the session's floor, 67,584 B free (`src/network/WifiSessionVerdict.h:20`), does not fit. The X3
-   has 45.9 KB free with the radio up, below that floor, so it should yield every time. Not run on any C3: a sync
-   with the radio up, whether it fits after the yield, the radio coming back after it, and the Wi-Fi trim's reclaim
-   (`src/activities/NetworkMemoryTrim.cpp:15`). The step makes the stop unconditional on the C3 instead of resting on
-   the heap figure.
-3. **7.6: the owner's X4 run.** The X4 runs the same `default` binary. The lend seeds RED before it goes
-   (`renderer.syncRedRamFromFrameBuffer()`, `src/BleRadio.cpp:191`), and the X4 refreshes single-buffer FAST while the
-   block is lent. Neither path has run. Its secondary is 48,000 B, against the X3's 52,272; the pool peaked at
-   34,316 B on the X3. Things to check:
-   - turns, menus and sleep with the radio up, for ghosting;
-   - the pool fields of `CMD:BLE`;
-   - the reader's free heap and its largest block.
-
-   The owner decided on 2026-11-29 that the X4 stays in scope until this run says otherwise.
+2. **7.5: the radio stopped for every Wi-Fi session on the C3: in review.** What this list said before was wrong: the
+   background KOReader sync and its radio yield (`KOReaderAutoSync::heapAllowsBackgroundSession`) are compiled only
+   where `CROSSPOINT_KOREADER_AUTOSYNC` is, the S3s with PSRAM. Every Wi-Fi session on the C3 is a screen's, trims
+   first (the reclaim stops the radio) and restarts after. The step makes the stop the radio's own rule
+   (`BleRadioPolicy::runsBesideWifi`). Measured on the X3 with a KOReader sync from a book: the radio off 2.4 s before
+   Wi-Fi, back 4.7 s after the restart; the Free2 slept after ~70 s cut off and needed a key press, which still arrived.
+3. **7.6: the owner's X4 run: passed** (step 7.6 of the plan has the figures). No ghosting on turns, menus, a new
+   chapter, sleep or wake; pool peak 34,316 B of the 48,000 B block; the reader 58.7 KB free, 53.2 KB largest with the
+   radio up after a fresh boot.
+   - **Open from it (the owner):** after a chapter crossing the remote is deaf until the whole chapter is built and
+     relinked (13.9 s for 214 pages), with the first page readable after 0.64 s and no sign on screen. A hint that the
+     remote is paused, or the radio up during builds: the owner's call.
 4. **7.7: the release envs.** This needs the owner's decision. With the radio, `default` is 6,420,471 B (a local
    build; CI on master `a7581c28a`: 6,420,067 B): 98.0 % of
    the 6,553,600 B app slot, 133 KB left. The C3's map pages go from 92 to 98, so the font cache gets six fewer. A
@@ -102,7 +100,14 @@ The rules come from incidents on this X3 (writing over the owner's firmware, boo
   appended to a command file, polls `CMD:BLE` on request), `ask.py` (a command and its reply through it),
   `flash_app1.sh` (the otadata gate, then otadata and app1 in one call), `ota.py` (reads otadata, writes the app1
   record) and `bookhash.py` (a book's `epub_<hash>` folder), with the logs and the backups, in
-  `~/.local/state/witchhunt-device-backups/2026-11-30-x3-radio-74/` there. The same privacy applies.
+  `~/.local/state/witchhunt-device-backups/2026-11-30-x3-radio-74/` there. The same privacy applies. The X4 run's
+  copies, logs and backups (and the 7.5 run's X3 log): `2026-11-30-x4-radio-76/` beside it.
+  - `serlog.py` does not reopen the port: after a deep sleep it loops on read errors and ignores its command file.
+    Stop it before a sleep and start it again after the wake.
+- **The X4** (the owner's reading device; on COM4 on the Windows machine, 2026-11-30): the same rules as the X3, the
+  test build in app1 beside the owner's release build in app0. A release build has no `FS`: back up the card files
+  with the test build, right after its first boot. Its card has no `/test/moby-dick.epub`; the run used
+  `/test/The Anarchy - Dalrymple, William.epub` at `@30%` (its early spine items are one-page front matter).
 
 ## Building on the other machine
 
