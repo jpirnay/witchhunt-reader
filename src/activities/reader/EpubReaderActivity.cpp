@@ -563,6 +563,11 @@ void noteHeapWatermark(const char* stage) {
 
 void logReaderMemSnapshot(const char* stage) {
   noteHeapWatermark(stage);
+#if LOG_LEVEL >= 2
+  // Only where the LOG_DBG below is compiled in. Both calls walk the heap's block lists, a fragmented heap's worth of
+  // blocks each time, at five points of every page render; a release build (LOG_LEVEL 1) used to run them all and
+  // throw the result away. The watermark check above is a single read and stays in every build: its LOG_ERR is what a
+  // user's log shows of a dip.
   const uint32_t freeHeap = esp_get_free_heap_size();
   const uint32_t contigHeap = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT);
   // free+contig alone cannot tell "something is retaining bytes" from "the same bytes have
@@ -576,6 +581,7 @@ void logReaderMemSnapshot(const char* stage) {
   LOG_DBG("ERS", "Reader mem[%s]: free=%lu contig=%lu allocBlk=%lu freeBlk=%lu allocBytes=%lu", stage, freeHeap,
           contigHeap, static_cast<unsigned long>(info.allocated_blocks), static_cast<unsigned long>(info.free_blocks),
           static_cast<unsigned long>(info.total_allocated_bytes));
+#endif
 }
 #else
 inline void logReaderMemSnapshot(const char*) {}
