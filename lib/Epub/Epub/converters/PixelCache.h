@@ -7,6 +7,8 @@
 #include <cstring>
 #include <string>
 
+#include "DecodeProbe.h"
+
 namespace image_scratch {
 void noteHeapShort();  // ImageBlock.h: a cache band the heap refused is a decode short of memory
 }  // namespace image_scratch
@@ -210,6 +212,7 @@ struct PixelCache {
   // contiguous in `buffer`, so they go out as ONE write; only rows past the band's end (gaps
   // left by a clipped or short decode) fall back to the pre-filled spare row.
   bool flushThrough(int newTopRow) {
+    decode_probe::Scope probe(decode_probe::gCacheIo);
     const int pending = newTopRow - flushedRows;
     if (pending <= 0) return true;
     const int inBand = pending < bandRows ? pending : bandRows;
