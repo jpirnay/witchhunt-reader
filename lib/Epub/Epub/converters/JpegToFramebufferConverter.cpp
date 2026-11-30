@@ -1147,7 +1147,10 @@ void configureResample(JpegContext& ctx, const bool allowAreaAverage) {
 // its region back on every page turn, and in runs 18-21 (X3) it threw away 73 s of preempted
 // decodes against 54 s it completed; one image restarted five times.
 namespace park {
-constexpr uint32_t MAGIC = 0x314B504A;  // "JPK1"
+// "JPK2": TJpgDec decodes a one-component frame one block per MCU (tjpgd.c, jd_prepare). A grayscale 0x22 decode
+// parked before that holds rows with their blocks out of place and, for an odd block width, an entropy position
+// the new row size does not reach: it starts over.
+constexpr uint32_t MAGIC = 0x324B504A;
 enum Kind : uint8_t { KIND_PROGRESSIVE = 1, KIND_BASELINE = 2 };
 enum Flag : uint16_t {
   F_MONOCHROME = 1 << 0,
