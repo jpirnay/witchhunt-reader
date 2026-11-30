@@ -8,6 +8,7 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <HalSystem.h>  // feedWatchdog()
+#include <HeapFit.h>
 #include <ImageScale.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -186,6 +187,13 @@ struct JpegContext {
   // implies banding is active; sized dstWidth * ditherBandCapacityRows.
   std::unique_ptr<uint8_t[]> ditherBand;
   int ditherBandCapacityRows{0};
+
+  // A baseline decode's row of MCUs, gathered from TJpgDec's blocks by tjpgOutput and handed to emitGrayBlock as one
+  // full-width block, as the progressive decoder hands over its bands: one call, one area pass and one band flush a
+  // row instead of one per MCU (34,050 calls for a 1200x1813 picture at 1/2, about a third of its decode on the X3).
+  // Null where the heap could not spare it: block by block, as before.
+  std::unique_ptr<uint8_t[]> mcuRowStrip;
+  int mcuRowStripRows{0};
   int ditherBandTop{-1};      // dst Y of band row 0; -1 = no band currently open
   int ditherBandUsedRows{0};  // rows actually spanned by the open band (<= capacity)
   int ditherBandXStart{0};    // union of visible dst-X ranges written into the band
@@ -1065,7 +1073,17 @@ int tjpgOutput(JDEC* jd, void* bitmap, JRECT* rect) {
   if (!ctx) return 0;
   const int validW = rect->right - rect->left + 1;
   const int blockH = rect->bottom - rect->top + 1;
-  return emitGrayBlock(*ctx, static_cast<const uint8_t*>(bitmap), rect->left, rect->top, validW, blockH, validW);
+  const auto* pixels = static_cast<const uint8_t*>(bitmap);
+  const int stripW = ctx->scaledSrcWidth;
+  if (!ctx->mcuRowStrip || blockH > ctx->mcuRowStripRows || rect->left + validW > stripW) {
+    return emitGrayBlock(*ctx, pixels, rect->left, rect->top, validW, blockH, validW);
+  }
+  // Gather the row of MCUs (JpegContext::mcuRowStrip); its last MCU sends the row on whole. TJpgDec outputs a row's
+  // MCUs left to right, all of one height, and only stops between rows (jd_decomp_rows), so a row is never split.
+  uint8_t* to = ctx->mcuRowStrip.get() + rect->left;
+  for (int r = 0; r < blockH; ++r) memcpy(to + static_cast<size_t>(r) * stripW, pixels + r * validW, validW);
+  if (rect->left + validW < stripW) return 1;
+  return emitGrayBlock(*ctx, ctx->mcuRowStrip.get(), 0, rect->top, stripW, blockH, stripW);
 }
 
 bool progressiveOutput(void* user, uint16_t y, const uint8_t* grayscale, uint16_t width) {
@@ -1977,6 +1995,19 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
       } else if (coarseDecode) {
         ctx.companion->cache.markCoarse();
       }
+    }
+  }
+
+  // The MCU-row strip (JpegContext::mcuRowStrip), last of the decode's buffers: only where the heap holds a block for
+  // it and MCU_ROW_STRIP_HEADROOM_BYTES besides, so a tight heap keeps the block-by-block path it always had. 2.4 KB
+  // for a 1200 px gray picture at 1/2; 16 KB for a 1024 px 4:2:0 one at 1/1.
+  if (mode == JpegMode::Baseline) {
+    constexpr size_t MCU_ROW_STRIP_HEADROOM_BYTES = 16 * 1024;
+    const int stripRows = std::max(1, (8 * static_cast<int>(jdec.msy)) >> tjpgScale);
+    const size_t stripBytes = static_cast<size_t>(ctx.scaledSrcWidth) * static_cast<size_t>(stripRows);
+    if (stripBytes > 0 && heapHasBlockFor(stripBytes) && heapHasFree(stripBytes + MCU_ROW_STRIP_HEADROOM_BYTES)) {
+      ctx.mcuRowStrip = makeUniqueNoThrow<uint8_t[]>(stripBytes);
+      if (ctx.mcuRowStrip) ctx.mcuRowStripRows = stripRows;
     }
   }
 
