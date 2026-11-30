@@ -59,7 +59,7 @@ enum class BootPhase : uint8_t {
   SetupEntry,      // first statement of setup()
   NvsSettings,     // startup settings read from NVS (precedes the wake gate)
   WakeGate,        // power-button wake gesture decided
-  HwInit,          // a serial-log build's 250 ms USB wait, then system / SPI bus / GPIO / power / tilt brought up
+  HwInit,          // USB wait (serial-log builds, to 250 ms from app start), then system / SPI / GPIO / power / tilt
   SerialUp,        // USB-CDC opened (only when USB is connected; earlier phases log nothing)
   RecoverySettle,  // UP+POWER recovery-combo sample window
   SdMount,         // Storage.begin()
