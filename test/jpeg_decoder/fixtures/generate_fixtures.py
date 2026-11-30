@@ -61,6 +61,8 @@ Fixtures:
                      the factor, so it is the same picture (asserted below). Taken as a 2x2 MCU,
                      75 x 4 blocks read as 38 x 2 MCUs of four ran past the data (JDR_FMT1), as a
                      real book's 2048x231 chapter divider did.
+  thin_lines_gray_noeoi.jpg  thin_lines_gray.jpg without its final EOI marker: TJpgDec's 16-bit
+                     look-ahead ran off the end and its last MCUs failed (JDR_INP).
   ramp_420_480.jpg   Baseline 4:2:0, 480x32, a grey ramp from black to white across. Drawn at 1:1
                      for the B/W plane its MCU row is an 18-row dither band, 8,640 bytes: over the
                      flat 8 KB the converter once allowed, which sent it to the 4-level Bayer
@@ -540,6 +542,14 @@ for plain, declared in (("thin_lines_gray.jpg", "thin_lines_gray_h2v2.jpg"), ("b
     # libjpeg reads the same picture from it.
     assert (Image.open(os.path.join(HERE, declared)).tobytes() ==
             Image.open(os.path.join(HERE, plain)).tobytes())
+
+# --- thin_lines_gray_noeoi.jpg: a complete file whose EOI is missing ---
+with open(os.path.join(HERE, "thin_lines_gray.jpg"), "rb") as f:
+    whole = f.read()
+assert whole.endswith(b"\xFF\xD9")
+with open(os.path.join(HERE, "thin_lines_gray_noeoi.jpg"), "wb") as f:
+    f.write(whole[:-2])
+
 
 # --- ramp_420_480.jpg: a B/W decode at 1:1 whose dither band is over 8 KB ---
 ramp = Image.new("L", (480, 32))

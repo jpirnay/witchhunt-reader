@@ -365,16 +365,30 @@ void flushDitherBand(JpegContext& ctx) {
 struct TJpgSession {
   FsFile* file{nullptr};
   JpegContext* ctx{nullptr};
+  bool endMarkerGiven{false};  // tjpgInput's EOI at the end of the file, handed out once
 };
 
 // TJpgDec stream input. When buff is non-null, read ndata bytes into it; when null,
 // remove (skip) ndata bytes from the stream. Returns the number of bytes consumed.
 size_t tjpgInput(JDEC* jd, uint8_t* buff, size_t ndata) {
-  FsFile* f = static_cast<TJpgSession*>(jd->device)->file;
+  auto* session = static_cast<TJpgSession*>(jd->device);
+  FsFile* f = session->file;
   if (!f) return 0;
   if (buff) {
     const int n = f->read(buff, ndata);
-    return n > 0 ? static_cast<size_t>(n) : 0;
+    if (n > 0) return static_cast<size_t>(n);
+    // At the end of the file, not short of it: an EOI marker, once. TJpgDec reads 16 bits ahead, so a file whose
+    // encoder left the EOI out lost its last MCUs to JDR_INP, a framed gap; after any marker TJpgDec stuffs bits,
+    // which carries it to the end. A file cut inside its data still fails, on those stuffed bits (no code is all
+    // ones) at the end of its input: the file's fault, framed and remembered as before (FailedDecodeFixture). A
+    // read that stops short of the end is the card's: 0 and JDR_INP, as before.
+    if (n == 0 && ndata >= 2 && !session->endMarkerGiven && f->position() >= f->size()) {
+      session->endMarkerGiven = true;
+      buff[0] = 0xFF;
+      buff[1] = 0xD9;
+      return 2;
+    }
+    return 0;
   }
   if (!f->seek(f->position() + static_cast<uint32_t>(ndata))) return 0;
   return ndata;

@@ -155,6 +155,16 @@ TEST_F(JpegDownscaleFixture, ABwDecodeWithoutRoomForItsBandStaysTwoLevel) {
   EXPECT_NEAR(c.black, 0.5, 0.06);
 }
 
+// A file without its EOI (decoder review, 2026-11-30): TJpgDec's 16-bit look-ahead ran off the end and the last MCUs
+// failed (JDR_INP), a framed gap; it now decodes as the whole file does. A file cut inside its data still draws the
+// frame (FailedDecodeFixture).
+TEST_F(JpegDownscaleFixture, AFileWithoutItsEoiDecodesWhole) {
+  const Levels whole = decode("thin_lines_gray.jpg", 600, 32);
+  const Levels noEoi = decode("thin_lines_gray_noeoi.jpg", 600, 32);
+  ASSERT_EQ(whole.px.size(), 600u * 32);
+  EXPECT_TRUE(noEoi.px == whole.px);
+}
+
 TEST_F(JpegDownscaleFixture, VerticalLinesSurviveTheResidualDownscale) {
   const Levels img = decode("thin_lines_gray.jpg", kDstLength, kDstBreadth);
   ASSERT_EQ(img.px.size(), static_cast<size_t>(kDstLength) * kDstBreadth);
