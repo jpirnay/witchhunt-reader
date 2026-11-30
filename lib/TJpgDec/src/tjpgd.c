@@ -1006,6 +1006,11 @@ JRESULT jd_prepare(JDEC* jd,                                  /* Blank decompres
           jd->qtid[i] = seg[8 + 3 * i];         /* Get dequantizer table ID for this component */
           if (jd->qtid[i] > 3) return JDR_FMT3; /* Err: Invalid ID */
         }
+        /* CrossPoint: a one-component frame's scan is non-interleaved (T.81 A.2.2), so its MCU is one
+           block whatever sampling factor the frame declares. Taken as a 2x2 MCU, a grayscale 0x22 file
+           read past its data (JDR_FMT1, a book's chapter divider drawn as an empty frame) or, with an
+           even block count both ways, decoded with its blocks out of place. */
+        if (jd->ncomp == 1) jd->msx = jd->msy = 1;
         break;
 
       case 0xDD: /* DRI - Define Restart Interval */

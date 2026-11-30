@@ -55,6 +55,15 @@ Fixtures:
                      preview it replaced shows 1/8 resolution, where they all blur away.
   thin_hlines_gray.jpg   The same, transposed (32x600, horizontal lines): lines in the last
                      row of an MCU row need the carry across MCU rows, not just blocks.
+  thin_lines_gray_h2v2.jpg   thin_lines_gray.jpg with its frame header declaring a 2x2 sampling
+                     factor (0x22) for its one component, the entropy-coded data unchanged: a
+                     one-component scan is non-interleaved (T.81 A.2.2), one block an MCU whatever
+                     the factor, so it is the same picture (asserted below). Taken as a 2x2 MCU,
+                     75 x 4 blocks read as 38 x 2 MCUs of four ran past the data (JDR_FMT1), as a
+                     real book's 2048x231 chapter divider did.
+  busy_gray.jpg      Baseline grayscale, 64x48 (8 x 6 blocks), busy_picture's content.
+  busy_gray_h2v2.jpg busy_gray.jpg declaring 0x22 the same way. Its blocks fill 4 x 3 MCUs of four
+                     exactly, so a 2x2 MCU decoded without an error, the blocks out of place.
   prog_420_dc_first.jpg  prog_full_420.jpg with its DC first scan (Al = 1) and its DC refinement merged
                      into one DC scan at Al = 0, every other scan as it was: DC complete in the first
                      scan, as in the real covers measured, where libjpeg's script completes it 55-80%
@@ -499,6 +508,29 @@ with open(os.path.join(HERE, "prog_420_chroma_first.jpg"), "wb") as f:
     f.write(chroma_first_dc_scans(open(os.path.join(HERE, "prog_full_420.jpg"), "rb").read()))
 assert (Image.open(os.path.join(HERE, "prog_420_chroma_first.jpg")).convert("RGB").tobytes() ==
         Image.open(os.path.join(HERE, "prog_full_420.jpg")).convert("RGB").tobytes())
+
+
+# --- thin_lines_gray_h2v2.jpg / busy_gray_h2v2.jpg: a one-component frame declaring a sampling factor ---
+def with_declared_sampling(data, factor):
+    """The baseline one-component file with its frame header declaring `factor` for that component. The
+    component then spans the whole picture (H = Hmax, V = Vmax) and its scan stays non-interleaved, so the
+    entropy-coded data needs no change."""
+    segments = jpeg_segments(data)
+    index, sof = next((k, seg) for k, (marker, seg) in enumerate(segments) if marker == 0xC0)
+    assert sof[9] == 1 and sof[11] == 0x11, "a one-component frame sampled 1x1"
+    return rebuilt(data, segments, {index: [sof[:11] + bytes([factor]) + sof[12:]]})
+
+
+busy_picture(64, 48, "L").save(os.path.join(HERE, "busy_gray.jpg"), "JPEG", quality=90, progressive=False,
+                                optimize=False)
+for plain, declared in (("thin_lines_gray.jpg", "thin_lines_gray_h2v2.jpg"), ("busy_gray.jpg", "busy_gray_h2v2.jpg")):
+    with open(os.path.join(HERE, plain), "rb") as f:
+        patched = with_declared_sampling(f.read(), 0x22)
+    with open(os.path.join(HERE, declared), "wb") as f:
+        f.write(patched)
+    # libjpeg reads the same picture from it.
+    assert (Image.open(os.path.join(HERE, declared)).tobytes() ==
+            Image.open(os.path.join(HERE, plain)).tobytes())
 
 print("Fixtures written to", HERE)
 for f in sorted(os.listdir(HERE)):
