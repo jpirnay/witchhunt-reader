@@ -2,8 +2,8 @@
 
 Status: **S3: steps 1-4 merged (#953, #955, #956, #957), in the dev envs; release envs after a soak. C3: decided
 2026-11-29, the X3 first, with the pooled session (E1-E3 below). Learned keys per remote (step 6) merged (#961). The C3
-(step 7) under way: its core build (#960), the standing lend (#962) and the radio on the C3 (#963) merged; steps 7.4-7.7
-next ([ble-c3-handover.md](ble-c3-handover.md) has the state of 2026-11-30).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
+(step 7) under way: its core build (#960), the standing lend (#962) and the radio on the C3 (#963) merged; step 7.4 in review,
+7.5-7.7 next ([ble-c3-handover.md](ble-c3-handover.md) has the state of 2026-11-30).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
 out of scope (`SCOPE.md`).
 
 The measurements behind this page are on three branches that are never merged:
@@ -157,7 +157,7 @@ Same X3, branch and remote (`docs/ble-gate-on-rebuild-2026-11-28.md` there):
   about 8 s at the start of an unbuilt chapter (build, 3 s settle, 3.8 s reconnect); look-ahead built before the
   session makes most crossings plain loads.
 
-Open: a shorter settle (resume once the page is on the glass) and reconnect; the X4 (a 48,000 B secondary, which its
+Open: a shorter settle (resume once the page is on the glass: step 7.4 of the plan) and reconnect; the X4 (a 48,000 B secondary, which its
 fast refresh needs) is not measured.
 
 ## The controller's memory at boot: dropped
@@ -225,7 +225,13 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       Text AA is skipped while the block is lent (turns 1.09 s, against 1.23 s with AA). The lend first drops the
       reader's pre-rendered page (`prepareFramebufferForCapture()`), or the next turn showed the page on screen. Flash
       +401 KB (98 % of the slot, six map pages), static RAM +9.1 KB. The X4 is untested.
-   4. The radio back after a build, once the page is on the glass.
+   4. The radio back after a build, once the page is on the glass (in review): the block is taken again as soon as it
+      is home and the screen has settled (`ActivityManager::busyReason(false)`: no frame queued or painting, and the
+      reader's page complete as `CMD:IDLE:SCREEN` counts it, its frame and its gray), not 3 s after it came home. The
+      3 s stays as the fallback for a screen that never settles. A book's open starts that wait again, so the radio no
+      longer starts on a block that has been home since Home only to stop for the first section's build.
+      `Activity::hasPendingScreenWork()` is compiled with the pool as well as with the serial test API (no release env
+      has either). The look-ahead the old settle let in gets nothing while the lend stands anyway.
    5. The radio stopped for every Wi-Fi session on the C3.
    6. The X4: the SSD1677's RED seed and single-buffer FAST while the block is lent. It stays in scope until the owner's
       X4 run says otherwise.
