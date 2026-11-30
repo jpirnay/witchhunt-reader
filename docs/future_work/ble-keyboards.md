@@ -231,7 +231,14 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       3 s stays as the fallback for a screen that never settles. A book's open starts that wait again, so the radio no
       longer starts on a block that has been home since Home only to stop for the first section's build.
       `Activity::hasPendingScreenWork()` is compiled with the pool as well as with the serial test API (no release env
-      has either). The look-ahead the old settle let in gets nothing while the lend stands anyway.
+      has either). The look-ahead the old settle let in gets nothing while the lend stands anyway. X3 with the Free2,
+      2026-11-30, a Page Back press into an unbuilt chapter (two runs): reclaim at +0.4 s (24 ms), the chapter built
+      by +4.0-4.1 s, the radio on at +5.1-5.2 s (7.3 s before), the link by +8.6-9.0 s (10.5 s before); the presses in
+      between were lost, every one after the link arrived. The 1.1 s from the block's return to the start is the
+      page's redraw and its gray. A reopened book with an unbuilt chapter: radio on 6.1 s after the open, linked
+      13.4 s after (the Free2 took 7.4 s that time, 4 s in the other runs). A book opened from Home on a built chapter:
+      the radio waited for the page and its gray, 1.7 s after the reader's onEnter. Six starts, no fallback, no
+      refusal, pool peak 34,272 B, no spills. Flash +150 B (CI), static RAM unchanged.
    5. The radio stopped for every Wi-Fi session on the C3.
    6. The X4: the SSD1677's RED seed and single-buffer FAST while the block is lent. It stays in scope until the owner's
       X4 run says otherwise.

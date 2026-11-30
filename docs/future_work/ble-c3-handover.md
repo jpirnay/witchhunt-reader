@@ -7,13 +7,15 @@ logs or session notes. Line numbers are on master `a7581c28a` (SDK pin `2dcb3f95
 ## Where it stands
 
 - Merged: the S3 steps 1-4 (#953, #955, #956, #957), learned keys (#961), the C3 core build (#960), the standing lend
-  (#962) and the radio on the C3 (#963, merged 2026-11-30). No Bluetooth PR is open.
+  (#962) and the radio on the C3 (#963, merged 2026-11-30). Step 7.4 is #964 (in review).
 - On the C3 the radio is in the `default` dev env only (`[ble_c3]`, `platformio.ini:479`, used at `:520-525`). The
   release envs `gh_release`, `gh_release_rc` and `slim` have no Bluetooth, and neither do the S3 release envs.
 - Tested on a device: the X3 with the Free2, 2026-11-29 (the results are in step 7.3 of the plan). Nobody has run it on
   an X4.
-- The X3 was given back as it was before the test: the owner's firmware in app0 and otadata on app0, the card files,
-  `GET:*` and the NVS checked identical. No X3 restore is owed.
+- After the 7.4 run (2026-11-30) the X3 keeps the test build, as the owner asked: #964's CI `firmware.bin` in app1,
+  otadata on app1, the owner's earlier dev build still in app0, and #964's web bundle on the card. The card files were
+  put back and checked identical; `GET:*` is identical but for the two Bluetooth rows the old build lacked (both
+  off). The NVS was not put back: the saved copy holds the stale Free2 bond, the NVS now a fresh one (Wi-Fi untouched).
 - The X3 ghosting report of 2026-11-29 is a separate thread: branch `docs/x3-ghosting-handover`
   (`docs/future_work/x3-ghosting.md` there). The radio is not in the build the report is about.
 
@@ -21,12 +23,11 @@ logs or session notes. Line numbers are on master `a7581c28a` (SDK pin `2dcb3f95
 
 In the plan's order. Each one is a PR against master, tested on the X3, with the X4 built.
 
-1. **7.4: the radio back sooner after a build.** After a reclaim, the radio starts again only once the block has been
-   home for `kPoolSettleMs` = 3 s (`src/BleRadioPolicy.h:104`, checked in `service()`, `src/BleRadio.cpp:572-610`).
-   Then the start takes 17-49 ms and the Free2 relinks in about 3.7 s. That gives 10.5 s from the press to the link
-   for a chapter built on a turn; two presses were lost in that gap. A reopened book relinked 8-14 s after the open.
-   The plan's aim is a restart once the page is on the glass. The 3 s is E3's choice (`spike/ble-c3-rebuild-gate`):
-   nothing measured here shows that a shorter settle fails or holds.
+1. **7.4: the radio back sooner after a build: #964.** The radio starts once the block is home and the screen has
+   settled (the page and its gray on the panel), with the 3 s as a fallback; a book's open restarts the wait. X3, a
+   press into an unbuilt chapter: radio on at +5.1-5.2 s (7.3 s before), linked by +8.6-9.0 s (10.5 s before). Left:
+   the 1.1 s the start waits for the page's redraw and gray (starting before the gray would leave that page without
+   it), and the Free2's own relink, 4-7.4 s.
 2. **7.5: the radio stopped for every Wi-Fi session on the C3.** Today a background KOReader sync asks
    `KOReaderAutoSync::heapAllowsBackgroundSession` (`src/activities/reader/KOReaderAutoSync.cpp:166-186`). It yields
    the radio when the session's floor, 67,584 B free (`src/network/WifiSessionVerdict.h:20`), does not fit. The X3
@@ -43,7 +44,8 @@ In the plan's order. Each one is a PR against master, tested on the X3, with the
    - the reader's free heap and its largest block.
 
    The owner decided on 2026-11-29 that the X4 stays in scope until this run says otherwise.
-4. **7.7: the release envs.** This needs the owner's decision. With the radio, `default` is 6,420,471 B: 98.0 % of
+4. **7.7: the release envs.** This needs the owner's decision. With the radio, `default` is 6,420,471 B (a local
+   build; CI on master `a7581c28a`: 6,420,067 B): 98.0 % of
    the 6,553,600 B app slot, 133 KB left. The C3's map pages go from 92 to 98, so the font cache gets six fewer. A
    soak with real remotes comes first (plan step 5).
 5. **Not tested yet:** the IDF warns that the flash-only controller may misbehave during a flash erase. No one has
@@ -85,8 +87,9 @@ The rules come from incidents on this X3 (writing over the owner's firmware, boo
   - The X3's NVS holds an old Free2 bond from the E2 spike. The restore put it back, so forget every saved remote
     before pairing again.
   - The Free2 advertises as "Free2-M". The owner puts it in pairing mode (light 1 flashing, 3 minutes).
-  - The key the owner calls forward sends Page Back (button 7). Cue presses as "the key you pressed last", not by
-    direction.
+  - On 2026-11-29 the key the owner calls forward sent Page Back (button 7); paired afresh on 2026-11-30 (no taught
+    keys, Swap Remote Keys off) it sent Page Forward (button 8). Read the button from the log (`remote presses
+    button N`, 7 Page Back, 8 Page Forward) before cueing a direction.
   - `ACT:READER @N` and `STATE`'s spine are 1-based; the logs are 0-based.
   - Do not open a book straight from `CMD:SLEEP:SCREEN`. The sleep screen keeps a frame-sized block, and the open hits
     the heap-recovery restart (a test path; a real sleep ends in a restart).
@@ -95,6 +98,11 @@ The rules come from incidents on this X3 (writing over the owner's firmware, boo
   line, cues the owner) and `flash_x3.sh` (the otadata gate above), with the logs. They are in
   `~/.local/state/witchhunt-device-backups/2026-11-29-x3-radio/`. That folder also holds the owner's card files and
   NVS, with the Wi-Fi and KOReader credentials. Copy it privately, never into the repo.
+- **The Windows machine's drivers** (the 7.4 run): `serlog.py` (holds the port, timestamps every line, sends what is
+  appended to a command file, polls `CMD:BLE` on request), `ask.py` (a command and its reply through it),
+  `flash_app1.sh` (the otadata gate, then otadata and app1 in one call), `ota.py` (reads otadata, writes the app1
+  record) and `bookhash.py` (a book's `epub_<hash>` folder), with the logs and the backups, in
+  `~/.local/state/witchhunt-device-backups/2026-11-30-x3-radio-74/` there. The same privacy applies.
 
 ## Building on the other machine
 
@@ -114,6 +122,10 @@ The rules come from incidents on this X3 (writing over the owner's firmware, boo
     take its firmware.
 - **Sizes:** compare with a master build in the same worktree. The same code built in two worktrees differs by a few
   hundred bytes.
+- **On Windows the rebuilt C3 core does not match CI's** (2026-11-30): its `esp32c3/ld/sections.ld` hashes differently
+  from the Linux one `ld/esp32c3-iram-budget/sections.ld` was generated from, with line endings and the build path
+  left out, so `scripts/iram_budget.py` stops the link. Nothing here explains the difference yet. For a device run,
+  flash CI's `firmware.bin` (and its `web-*.bin`) from the PR's X3/X4 leg instead: CI builds pull requests only.
 
 ## Branches
 
