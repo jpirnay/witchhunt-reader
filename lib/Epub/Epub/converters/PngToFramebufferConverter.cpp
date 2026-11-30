@@ -17,6 +17,7 @@
 #include <new>
 
 #include "../blocks/ImageBlock.h"  // image_scratch: pass-wide decode arena
+#include "DecodeProbe.h"
 #include "DirectPixelWriter.h"
 #include "DitherUtils.h"
 #include "PixelCache.h"
@@ -462,6 +463,8 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
   bool ok = true;
   int decodedSrcY = -1;  // source row currently held in grayLine
   const unsigned long decodeStart = millis();
+  decode_probe::resetAll();
+  const uint32_t probeLoopT0 = probeCycles();
 
   // Driven by the DESTINATION rows, pulling the source row each one needs. Deriving dstY from
   // srcY (the obvious direction) leaves output rows unwritten whenever dstHeight differs from
@@ -479,7 +482,12 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
       // Only the row about to be drawn needs its pixels. The ones a downscale collapses still
       // have to be inflated — DEFLATE is sequential — but not converted.
       const bool needPixels = (decodedSrcY + 1 == wantSrcY);
-      if (!(needPixels ? decoder->nextRow(grayLine.get()) : decoder->skipRow())) {
+      bool rowOk;
+      {
+        decode_probe::Scope probe(decode_probe::gPngRow);
+        rowOk = needPixels ? decoder->nextRow(grayLine.get()) : decoder->skipRow();
+      }
+      if (!rowOk) {
         LOG_ERR("PNG", "Decode failed at row %d", decodedSrcY + 1);
         ok = false;
         break;
@@ -570,6 +578,12 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
     }
   }
 
+  LOG_INF("PROF", "png %ux%u->%dx%d%s: loop %lu ms %lu kcyc | rows %lu kcyc %lu | cacheio %lu kcyc %lu | %s",
+          static_cast<unsigned>(srcWidth), static_cast<unsigned>(srcHeight), dstWidth, dstHeight,
+          companion.caching ? " both" : "", millis() - decodeStart,
+          static_cast<unsigned long>((probeCycles() - probeLoopT0) / 1000U), decode_probe::kcyc(decode_probe::gPngRow),
+          static_cast<unsigned long>(decode_probe::gPngRow.calls), decode_probe::kcyc(decode_probe::gCacheIo),
+          static_cast<unsigned long>(decode_probe::gCacheIo.calls), imagePath.c_str());
   LOG_DBG("PNG", "PNG decoding complete - render time: %lu ms%s, heap: took %u of %u free, gate %u",
           millis() - decodeStart, companion.caching ? " (both variants)" : "", (unsigned)heapTaken, (unsigned)freeHeap,
           (unsigned)need);
