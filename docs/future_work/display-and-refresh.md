@@ -310,19 +310,6 @@ for that reason.
 
 **Next.** Add `PopupShip::Window`, which ships the returned `Rect` through `GfxRenderer::displayWindow()`.
 
-## drawImage() does not rotate bitmap bits
-
-**Open.** `GfxRenderer::drawImage()` moves the origin for the current orientation but does not rotate
-the bitmap (`// TODO: Rotate bits`). A bitmap that is not rotation-symmetric lies on its side outside
-the panel's native orientation. The busy indicator draws its hourglass with `drawLine()` to avoid this.
-
-**Where.** Callers: `BootActivity`, `SleepActivity` and `SystemInformationActivity` (`Logo120`),
-`SleepActivity::renderLastScreenSleepScreen()` (`MoonIcon`), the Quick Resume path in `main.cpp`
-(`LoadingIcon`).
-
-**Next.** Rotate the bits per orientation in `drawImage()` and check each caller in all four
-orientations.
-
 ## X3 and the pre-render heap floor
 
 **Likely resolved: confirm, then delete this item.** On 2026-09-23 Background A (next-page
