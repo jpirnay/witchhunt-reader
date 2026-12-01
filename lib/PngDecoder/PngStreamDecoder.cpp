@@ -2,6 +2,7 @@
 
 #include <Logging.h>
 
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 
@@ -216,23 +217,32 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
     return false;
   }
 
-  // Scanline buffers: from the scratch arena when one was supplied and both fit, else the heap.
-  // Both must come from the same source — a half-arena pair would make end() free an arena
-  // pointer. The ring is taken later (it needs height_, parsed below) from the same block.
+  // From the scratch arena when one was supplied: first the inflate ring, the largest block on this path (up to
+  // 32 KB) and the one a fragmented heap is least likely to hold, then both scanline buffers, or neither (end()
+  // frees heap rows, never arena ones). What the arena cannot hold comes from the heap. The rows used to go first,
+  // so rows over 4,224 bytes (RGB wider than 1,408 px, RGBA than 1,056) left the warm pass's 41,216-byte arena too
+  // short for the ring, which then had to find 32 KB in one piece on the heap: "Inflate ring alloc failed", image
+  // dropped. A deflate back-reference never points further back than the bytes produced so far, so the ring is
+  // capped at the exact uncompressed size (filter byte + raw bytes per row): small images pay only a few KB.
+  const size_t uncompressed = inflatedBytesFor(height_, rawRowBytes_);
+  uint8_t* arenaRing = nullptr;
   if (scratchArena_ && scratchArena_->valid()) {
     scratchBlock_ = scratchArena_->reserveBlock();
     if (scratchBlock_.valid()) {
-      auto* cur = static_cast<uint8_t*>(scratchArena_->alloc(rawRowBytes_));
-      auto* prev = static_cast<uint8_t*>(scratchArena_->alloc(rawRowBytes_));
-      if (cur && prev) {
-        currentRow_ = cur;
-        previousRow_ = prev;
-        memset(previousRow_, 0, rawRowBytes_);  // calloc equivalent: the filter reads row -1
-        arenaOwnsBuffers_ = true;
-      } else {
-        // Arena too small for this image — hand the scope straight back and use the heap.
-        scratchArena_->release(scratchBlock_);
+      constexpr size_t PAD = alignof(std::max_align_t);  // alloc() aligns each block up to this
+      const auto room = [this](const size_t bytes) {
+        return scratchArena_->capacity() - scratchArena_->used() >= bytes + PAD;
+      };
+      const size_t ringSize = InflateReader::ringSizeFor(uncompressed);
+      if (room(ringSize)) arenaRing = static_cast<uint8_t*>(scratchArena_->alloc(ringSize));
+      if (room(2 * static_cast<size_t>(rawRowBytes_) + PAD)) {
+        currentRow_ = static_cast<uint8_t*>(scratchArena_->alloc(rawRowBytes_));
+        previousRow_ = static_cast<uint8_t*>(scratchArena_->alloc(rawRowBytes_));
+        arenaOwnsBuffers_ = currentRow_ && previousRow_;
+        if (arenaOwnsBuffers_) memset(previousRow_, 0, rawRowBytes_);  // calloc equivalent: the filter reads row -1
       }
+      // Nothing of this decode's in the scope: hand it straight back.
+      if (!arenaRing && !arenaOwnsBuffers_) scratchArena_->release(scratchBlock_);
     }
   }
   if (!arenaOwnsBuffers_) {
@@ -314,22 +324,13 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
     return false;
   }
 
-  // A deflate back-reference can never point further back than the bytes
-  // produced so far, so cap the ring at the exact uncompressed size (filter
-  // byte + raw bytes per row). Small images thus pay only a few KB.
-  const size_t uncompressed = inflatedBytesFor(height_, rawRowBytes_);
-  // The ring is the largest single block on this path (up to 32 KB). Take it from the same
-  // arena scope as the scanline buffers when available — initWithExternalRing leaves ownership
-  // with us, so deinit() will not free arena memory.
+  // The ring taken from the arena above, if it had room: initWithExternalRing leaves ownership with us, so deinit()
+  // will not free arena memory. Otherwise the heap's.
   bool ringReady = false;
-  if (arenaOwnsBuffers_) {
+  if (arenaRing) {
     const size_t ringSize = InflateReader::ringSizeFor(uncompressed);
-    if (auto* ring = static_cast<uint8_t*>(scratchArena_->alloc(ringSize))) {
-      memset(ring, 0, ringSize);
-      ringReady = reader_.initWithExternalRing(ring, ringSize);
-    }
-    // No arena room for the ring: fall through to the heap. The scanline buffers stay in the
-    // arena — they are already live and the block is released as a whole by end().
+    memset(arenaRing, 0, ringSize);
+    ringReady = reader_.initWithExternalRing(arenaRing, ringSize);
   }
   if (!ringReady && !reader_.init(true, uncompressed)) {
     // The ring CANNOT be retried smaller: ringSizeFor's contract is "total output <= ring size
@@ -340,7 +341,7 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
     // memory problem rather than a malformed PNG.
     LOG_ERR("PNG", "Inflate ring alloc failed: need %u contiguous bytes (scratch arena: %s); image dropped",
             static_cast<unsigned>(InflateReader::ringSizeFor(uncompressed)),
-            arenaOwnsBuffers_ ? "present but too small" : "none supplied");
+            scratchArena_ && scratchArena_->valid() ? "present but too small" : "none supplied");
     outOfMemory_ = true;
     end();
     return false;

@@ -50,6 +50,13 @@ inline constexpr Tables kTables = makeTables();
 
 }  // namespace bayer4_detail
 
+// Ordered dither to black or white (level 0 or 3) for a 1-bit plane: thresholds 8, 24 .. 248 over the 4x4 cell.
+// The stateless stand-in for Atkinson1BitDitherer where a decode has no raster-order band for it. The 4-level
+// Bayer below is not one: the B/W plane draws levels 1 and 2 black, so a mid-grey came out mostly black.
+inline uint8_t applyBayerDither1Bit(uint8_t gray, int x, int y) {
+  return gray >= bayer4x4[y & 3][x & 3] * 16 + 8 ? 3 : 0;
+}
+
 // Apply Bayer dithering and quantize to 4 levels (0-3): quantizeGray4Level(clamp(gray + (bayer - 8) * 5)).
 // Stateless - works correctly with any pixel processing order
 inline uint8_t applyBayerDither4Level(uint8_t gray, int x, int y) {

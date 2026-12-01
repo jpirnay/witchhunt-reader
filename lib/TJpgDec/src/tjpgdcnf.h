@@ -13,6 +13,8 @@
  * jd_decomp_rows() -- jd_decomp in resumable slices, which
  * jd_decomp itself now calls -- in tjpgd.c/tjpgd.h (JDCURSOR); tjpgd.h is otherwise
  * verbatim.
+ * Also CrossPoint's: the Huffman tables each component's scan selects (JDEC::hsel, set in
+ * jd_prepare's SOS case and read by mcu_load) -- upstream took them from the component's position.
  */
 
 #define JD_SZBUF 512

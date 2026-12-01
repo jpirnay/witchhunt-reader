@@ -8,6 +8,7 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <HalSystem.h>  // feedWatchdog()
+#include <HeapFit.h>
 #include <ImageScale.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -242,6 +243,9 @@ uint8_t ditherGray(JpegContext& ctx, uint8_t gray, int localX, int outX, int out
   if (ctx.atkinson1BitDitherer) {
     return ctx.atkinson1BitDitherer->processPixel(gray, localX) ? 3 : 0;
   }
+  // A B/W decode without the band Atkinson needs (or its rows): still two levels, never the 4-level Bayer below,
+  // whose levels 1 and 2 the B/W plane draws black.
+  if (ctx.config && ctx.config->monochromeOutput) return applyBayerDither1Bit(gray, outX, outY);
 
   if (!ctx.config || !ctx.config->useDithering) {
     return quantizeGray4Level(gray);
@@ -273,6 +277,9 @@ uint8_t ditherGray(JpegContext& ctx, uint8_t gray, int localX, int outX, int out
   if (ctx.atkinson1BitDitherer) {
     return ctx.atkinson1BitDitherer->processPixel(gray, localX) ? 3 : 0;
   }
+  // A B/W decode without the band Atkinson needs (or its rows): still two levels, never the 4-level Bayer below,
+  // whose levels 1 and 2 the B/W plane draws black.
+  if (ctx.config && ctx.config->monochromeOutput) return applyBayerDither1Bit(gray, outX, outY);
   (void)localX;
   return applyBayerDither4Level(gray, outX, outY);
 }
@@ -358,16 +365,30 @@ void flushDitherBand(JpegContext& ctx) {
 struct TJpgSession {
   FsFile* file{nullptr};
   JpegContext* ctx{nullptr};
+  bool endMarkerGiven{false};  // tjpgInput's EOI at the end of the file, handed out once
 };
 
 // TJpgDec stream input. When buff is non-null, read ndata bytes into it; when null,
 // remove (skip) ndata bytes from the stream. Returns the number of bytes consumed.
 size_t tjpgInput(JDEC* jd, uint8_t* buff, size_t ndata) {
-  FsFile* f = static_cast<TJpgSession*>(jd->device)->file;
+  auto* session = static_cast<TJpgSession*>(jd->device);
+  FsFile* f = session->file;
   if (!f) return 0;
   if (buff) {
     const int n = f->read(buff, ndata);
-    return n > 0 ? static_cast<size_t>(n) : 0;
+    if (n > 0) return static_cast<size_t>(n);
+    // At the end of the file, not short of it: an EOI marker, once. TJpgDec reads 16 bits ahead, so a file whose
+    // encoder left the EOI out lost its last MCUs to JDR_INP, a framed gap; after any marker TJpgDec stuffs bits,
+    // which carries it to the end. A file cut inside its data still fails, on those stuffed bits (no code is all
+    // ones) at the end of its input: the file's fault, framed and remembered as before (FailedDecodeFixture). A
+    // read that stops short of the end is the card's: 0 and JDR_INP, as before.
+    if (n == 0 && ndata >= 2 && !session->endMarkerGiven && f->position() >= f->size()) {
+      session->endMarkerGiven = true;
+      buff[0] = 0xFF;
+      buff[1] = 0xD9;
+      return 2;
+    }
+    return 0;
   }
   if (!f->seek(f->position() + static_cast<uint32_t>(ndata))) return 0;
   return ndata;
@@ -1773,24 +1794,28 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
 
   bool ditherBandReady = false;
   if (wantsStatefulDither && destWidth > 0) {
-    // Budget: keep well under the headroom left after the 12KB TJpgDec work pool
-    // and up to 24KB PixelCache band on a page that may have only ~55KB free.
+    // A band up to DITHER_BAND_MAX_BYTES is always asked for. A larger one -- a 4:2:0 MCU row is 16 source rows,
+    // so 18 rows at about 1:1, 8.6 KB at 480 px; an upscale is taller -- when the heap holds a block for it and
+    // DITHER_BAND_HEADROOM_BYTES besides, for what the decode allocates after it (the ditherer and carry rows, about
+    // 6-9 KB at 500 px). A flat 8 KB refused the common X3 case outright: a 480-528 px 4:2:0 picture at about 1:1
+    // lost Atkinson, its companion and, through the 4-level Bayer then used, half its greys to black.
     constexpr size_t DITHER_BAND_MAX_BYTES = 8 * 1024;
-    int bandRows = maxBlockDstRows < 1 ? 1 : maxBlockDstRows;
-    size_t maxRowsByMem = DITHER_BAND_MAX_BYTES / (size_t)destWidth;
-    if (maxRowsByMem < 1) maxRowsByMem = 1;
-    if ((size_t)bandRows <= maxRowsByMem) {
-      ctx.ditherBand = makeUniqueNoThrow<uint8_t[]>((size_t)destWidth * (size_t)bandRows);
+    constexpr size_t DITHER_BAND_HEADROOM_BYTES = 16 * 1024;
+    const int bandRows = maxBlockDstRows < 1 ? 1 : maxBlockDstRows;
+    const size_t bandBytes = (size_t)destWidth * (size_t)bandRows;
+    if (bandBytes <= DITHER_BAND_MAX_BYTES ||
+        (heapHasBlockFor(bandBytes) && heapHasFree(bandBytes + DITHER_BAND_HEADROOM_BYTES))) {
+      ctx.ditherBand = makeUniqueNoThrow<uint8_t[]>(bandBytes);
       if (ctx.ditherBand) {
         ctx.ditherBandCapacityRows = bandRows;
         ditherBandReady = true;
       } else {
-        LOG_ERR("JPG", "OOM allocating %d-row dither band (%u bytes); falling back to Bayer dithering", bandRows,
-                (unsigned)((size_t)destWidth * (size_t)bandRows));
+        LOG_ERR("JPG", "OOM allocating %d-row dither band (%u bytes); falling back to ordered dithering", bandRows,
+                (unsigned)bandBytes);
       }
     } else {
-      LOG_DBG("JPG", "Dither band needs %d rows > %u budget rows; falling back to Bayer dithering", bandRows,
-              (unsigned)maxRowsByMem);
+      LOG_INF("JPG", "No room for a %d-row dither band (%u bytes); falling back to ordered dithering", bandRows,
+              (unsigned)bandBytes);
     }
   }
 
