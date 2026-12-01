@@ -1288,6 +1288,10 @@ void ActivityManager::showBusyIndicator() {
   // not surface for many page turns. Measured on X4 Pro: the promoted HALF cost a 112 ms push and
   // a 1269 ms drain. Skip instead; the transition is about to repaint anyway.
   if (renderer.hasRefreshOverridePending()) return;
+  // A refresh still on its way out (a wake's restored page is started without waiting for it, setup()): the indicator
+  // would first wait for it to finish, its ship drains it, and so land no sooner than the screen it announces while
+  // holding that screen back by its own waveform. X4, 2026-12-01: the reader's entry waited 1,435 ms for a wake's HALF.
+  if (renderer.isRefreshPending()) return;
   // Only where the panel can ship it cheaply, judged by what a FAST refresh actually COSTS on
   // the controller in front of us rather than by which board this is. An X4 Pro can come up on
   // SSD1677, UC8179 or UC8279 and they do not agree, so the board name is not the question.
