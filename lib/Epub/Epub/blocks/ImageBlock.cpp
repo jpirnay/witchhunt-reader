@@ -629,11 +629,14 @@ void ImageBlock::renderPlaceholder(GfxRenderer& renderer, const int x, const int
   constexpr int PADDING = 6;
 
   if (kind == Placeholder::LowMemory && lowMemoryDrawn_ < UINT16_MAX) lowMemoryDrawn_++;
+  // The box this block takes on the page: a slice of a split picture (makeCrop) only its own rows. The whole
+  // picture's height ran a slice's box over what follows it on the page, past the screen for a picture near its end.
+  const int boxH = srcHeight_ > 0 ? srcHeight_ : height;
   // The failed picture's frame is the decoder's (framedGap), which leaves a box past the screen undrawn: so does this.
   const bool offScreen =
-      x < 0 || y < 0 || x + width > renderer.getScreenWidth() || y + height > renderer.getScreenHeight();
+      x < 0 || y < 0 || x + width > renderer.getScreenWidth() || y + boxH > renderer.getScreenHeight();
   if (kind == Placeholder::Failed && offScreen) return;
-  renderer.drawRect(x, y, width, height, BORDER, true);
+  renderer.drawRect(x, y, width, boxH, BORDER, true);
   if (kind == Placeholder::Failed) return;  // as the decoder's own frame for a file it cannot draw (framedGap)
 
   const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
@@ -643,9 +646,9 @@ void ImageBlock::renderPlaceholder(GfxRenderer& renderer, const int x, const int
   const int lineCount = large ? (hasAlt ? 3 : 2) : (hasAlt ? 2 : 1);
   const int totalTextH = lineH * lineCount;
 
-  if (lineH > 0 && width > PADDING * 2 && height > totalTextH + PADDING * 2) {
+  if (lineH > 0 && width > PADDING * 2 && boxH > totalTextH + PADDING * 2) {
     const int textX = x + PADDING;
-    const int textY = y + (height - totalTextH) / 2;
+    const int textY = y + (boxH - totalTextH) / 2;
     if (!large) {
       if (hasAlt) renderer.drawText(UI_10_FONT_ID, textX, textY, altText.c_str());
       renderer.drawText(UI_10_FONT_ID, textX, textY + lineH * (lineCount - 1),

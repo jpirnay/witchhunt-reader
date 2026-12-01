@@ -632,16 +632,25 @@ TEST_F(FailedDecodeFixture, AFileCutInsideItsHeadersDrawsTheFrameAndIsAttemptedO
   EXPECT_EQ(rects + 4, renderer.rectsDrawn);
 }
 
-TEST_F(FailedDecodeFixture, TheFrameOfACropThatReachesPastTheScreenIsNotDrawn) {
+// A crop's frame is its own rows' box, drawn where they fit. It used to be the whole picture's, so a crop near the
+// bottom of the screen got none: its 40 rows fit, the whole box's 104 did not.
+TEST_F(FailedDecodeFixture, AFailedCropIsFramedInItsOwnRows) {
   const std::string jpg = cutCopy("prog_full_420_base.jpg");
   ImageBlock whole(jpg, 150, 104, "");
   whole.render(renderer, 12, 30, true, true);  // fails, remembered
   const auto crop = whole.makeCrop(0, 40);
   ASSERT_TRUE(crop);
+  static int frameH = 0;
+  frameH = 0;
+  GfxRenderer::onFrame = [](int, int, int, const int h) { frameH = h; };
   const int rects = renderer.rectsDrawn;
-  const int y = renderer.getScreenHeight() - 50;  // the 40 rows fit, the whole box's 104 do not
-  crop->render(renderer, 12, y, true, true);
-  EXPECT_EQ(rects, renderer.rectsDrawn);
+  crop->render(renderer, 12, renderer.getScreenHeight() - 50, true, true);
+  EXPECT_EQ(rects + 1, renderer.rectsDrawn);
+  EXPECT_EQ(frameH, 40);
+  // Where its own rows do not fit either, nothing is drawn (the render's bounds check).
+  crop->render(renderer, 12, renderer.getScreenHeight() - 30, true, true);
+  GfxRenderer::onFrame = nullptr;
+  EXPECT_EQ(rects + 1, renderer.rectsDrawn);
 }
 
 TEST(DecodeFailuresList, HoldsEightAndEvictsTheOldest) {

@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -218,6 +219,23 @@ TEST_F(ImageDitherPlacementFixture, APieceInTheImageLaneDrawsNothing) {
   EXPECT_TRUE(other.hasPixelCache());
   EXPECT_EQ(bitsSet(), kStride * kRows * 8) << "a picture drawn into the framebuffer the lane keeps shut";
   EXPECT_GT(renderer.getWriteRows(), 0);
+}
+
+// A piece shown as a placeholder (here mid-build, where nothing is decoded) is a box of the piece's rows. The whole
+// picture's height ran it over what follows the piece on the page.
+TEST_F(ImageDitherPlacementFixture, APiecesPlaceholderIsThePiecesBox) {
+  ImageBlock image = block();
+  const auto piece = image.makeCrop(60, 50);
+  static std::vector<std::array<int, 4>> frames;
+  frames.clear();
+  GfxRenderer::onFrame = [](const int x, const int y, const int w, const int h) { frames.push_back({x, y, w, h}); };
+  {
+    const ImageBlock::PlaceholderOnlyScope scope(ImageBlock::Placeholder::Loading);
+    piece->render(renderer, kX, kY, /*forceLoad=*/true, /*monochromeOutput=*/true);
+  }
+  GfxRenderer::onFrame = nullptr;
+  ASSERT_EQ(frames.size(), 1u);
+  EXPECT_EQ(frames[0], (std::array<int, 4>{kX, kY, kWidth, 50}));
 }
 
 // A gray plane starts clear and a pixel is set where it takes that gray. The 1-bit cache has no gray to give, so an

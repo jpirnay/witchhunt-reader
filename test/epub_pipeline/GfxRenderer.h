@@ -106,7 +106,12 @@ class GfxRenderer {
   void drawLine(int, int, int, int, bool = true) const {}
   void drawLine(int, int, int, int, int, bool) const {}
   void drawRect(int, int, int, int, bool = true) const {}
-  void drawRect(int, int, int, int, int, bool) const { ++rectsDrawn; }
+  void drawRect(const int x, const int y, const int w, const int h, int, bool) const {
+    ++rectsDrawn;
+    if (onFrame != nullptr) onFrame(x, y, w, h);
+  }
+  // Test seam: each bordered drawRect's box (a placeholder frame). Null: nothing.
+  inline static void (*onFrame)(int x, int y, int w, int h) = nullptr;
   // Test seam: the bordered drawRect calls so far (a placeholder frame).
   mutable int rectsDrawn = 0;
   void fillRect(const int x, const int y, const int w, const int h, bool = true) const {
