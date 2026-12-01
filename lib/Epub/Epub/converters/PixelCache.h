@@ -49,7 +49,8 @@ struct PixelCache {
   int maxBlockRows;  // tallest single decode block, from begin() -- see advanceTo()
   FsFile file;
   std::string cachePathStr;  // the finished cache
-  std::string partPathStr;   // where the rows go until finalize() renames it to cachePathStr
+  std::string partPathStr;   // a parked cache's file, and a resumed one's until finalize() renames it to cachePathStr
+  bool inPlace = false;      // the rows go straight to cachePathStr (begin), not to partPathStr (resume)
   bool ok;
 
   // Byte the band is (re)filled with: four pixels of value 3. 3 is the only value DirectPixelWriter
@@ -99,6 +100,9 @@ struct PixelCache {
   // had no quality key, so a preview-grade image stood in for the book's for good (memory audit
   // 2026-09, F3).
   static constexpr uint16_t PXC_MAGIC_COARSE = 0x8006;
+  // The stamp of a cache still being written: no version, so every reader takes it for a stale cache (and
+  // renderFromCache deletes it). finalize() overwrites it with PXC_MAGIC once every row is in the file.
+  static constexpr uint16_t PXC_MAGIC_PENDING = 0x8000;
   static bool magicIsValid(const uint16_t magic) { return magic == PXC_MAGIC || magic == PXC_MAGIC_COARSE; }
   bool coarse = false;
   // Flag the cache being written as a below-requested-quality decode; finalize() stamps it.
@@ -127,9 +131,14 @@ struct PixelCache {
     return rows > 0 ? static_cast<size_t>(rows + 1) * static_cast<size_t>((w + 3) / 4) : 0;
   }
 
-  // The partial file of a cache being written (or parked): renamed to the cache path only once
-  // every row is in it, so a reader never replays a half-written picture, and a checkpointed
-  // decode (see park()/resume()) can leave it on the card and append to it later.
+  // The partial file of a parked cache (see park()/resume()): a checkpointed decode leaves it on the card and appends
+  // to it later, and finalize() renames it to the cache path once every row is in it.
+  //
+  // A cache written in one go needs no such name. begin() writes it at the cache path itself under
+  // PXC_MAGIC_PENDING, which every reader refuses, and finalize() stamps PXC_MAGIC over it last: a reader still never
+  // replays a half-written picture, and one a reset cut short is deleted as stale and decoded again. The rename this
+  // replaced was most of a cache's finalize: 51-66 ms of 55-78 on the X3, about 18 of 25 on the Murphy M3 (FAT looks
+  // both names up in the book's cache folder), paid twice per picture, for its two variants.
   static std::string partPathFor(const std::string& cachePath) { return cachePath + ".part"; }
 
   // Set up geometry and the band buffer for a w x h cache whose tallest decode block is
@@ -181,16 +190,17 @@ struct PixelCache {
   // to hold the tallest single decode block (maxBlockDstRows output rows).
   bool begin(const std::string& cachePath, int w, int h, int ox, int oy, int maxBlockDstRows) {
     if (!setUp(w, h, ox, oy, maxBlockDstRows)) return false;
-    const std::string partPath = partPathFor(cachePath);
-    if (!Storage.openFileForWrite("IMG", partPath, file)) {
-      LOG_ERR("IMG", "Failed to open cache file for writing: %s", partPath.c_str());
+    // At the cache path itself, stamped pending until finalize() (see partPathFor).
+    if (!Storage.openFileForWrite("IMG", cachePath, file)) {
+      LOG_ERR("IMG", "Failed to open cache file for writing: %s", cachePath.c_str());
       dropBuffer();
       return false;
     }
     cachePathStr = cachePath;
-    partPathStr = partPath;
+    partPathStr = partPathFor(cachePath);
+    inPlace = true;
 
-    const uint16_t magic = PXC_MAGIC;
+    const uint16_t magic = PXC_MAGIC_PENDING;
     uint16_t w16 = (uint16_t)w;
     uint16_t h16 = (uint16_t)h;
     if (file.write(reinterpret_cast<const uint8_t*>(&magic), 2) != 2 ||
@@ -269,6 +279,19 @@ struct PixelCache {
       return false;
     }
     file.close();
+    // A cache written in place moves to its .part name: a parked cache is found there (resume(), and
+    // ImageBlock::restoreCoarseCache, which drops it), and the cache path stays free for the coarse picture a
+    // CoarseRedecodeScope puts back. The one rename a cache still pays, and only when its decode stops for input.
+    if (inPlace) {
+      Storage.remove(partPathStr.c_str());  // one a reset left behind: FAT rename does not overwrite
+      if (!Storage.rename(cachePathStr.c_str(), partPathStr.c_str())) {
+        LOG_ERR("IMG", "Failed to park pixel cache: %s", cachePathStr.c_str());
+        Storage.remove(cachePathStr.c_str());
+        ok = false;
+        return false;
+      }
+      inPlace = false;
+    }
     ok = false;  // parked: the destructor leaves the partial file alone
     return true;
   }
@@ -287,9 +310,10 @@ struct PixelCache {
     }
     uint16_t header[3] = {};
     const size_t expected = PXC_HEADER_BYTES + static_cast<size_t>(bytesPerRow) * static_cast<size_t>(rowsDone);
+    // Stamped pending, or PXC_MAGIC by a firmware that wrote every cache under its .part name.
     if (file.size() != expected || file.read(header, sizeof(header)) != static_cast<int>(sizeof(header)) ||
-        header[0] != PXC_MAGIC || header[1] != static_cast<uint16_t>(w) || header[2] != static_cast<uint16_t>(h) ||
-        !file.seekSet(expected)) {
+        (header[0] != PXC_MAGIC_PENDING && header[0] != PXC_MAGIC) || header[1] != static_cast<uint16_t>(w) ||
+        header[2] != static_cast<uint16_t>(h) || !file.seekSet(expected)) {
       LOG_ERR("IMG", "Parked cache does not match its checkpoint: %s", partPath.c_str());
       file.close();
       dropBuffer();
@@ -297,6 +321,7 @@ struct PixelCache {
     }
     cachePathStr = cachePath;
     partPathStr = partPath;
+    inPlace = false;
     flushedRows = rowsDone;
     bandStart = rowsDone;
     coarse = wasCoarse;
@@ -315,18 +340,17 @@ struct PixelCache {
       abort();
       return false;
     }
-    if (coarse) {
-      const uint16_t magic = PXC_MAGIC_COARSE;
-      if (!file.seekSet(0) || file.write(reinterpret_cast<const uint8_t*>(&magic), 2) != 2) {
-        LOG_ERR("IMG", "Failed to stamp coarse pixel cache: %s", cachePathStr.c_str());
-        abort();
-        return false;
-      }
+    // Every row is in the file: the stamp goes on last, over PXC_MAGIC_PENDING (see partPathFor).
+    const uint16_t magic = coarse ? PXC_MAGIC_COARSE : PXC_MAGIC;
+    if (!file.seekSet(0) || file.write(reinterpret_cast<const uint8_t*>(&magic), 2) != 2) {
+      LOG_ERR("IMG", "Failed to stamp pixel cache: %s", cachePathStr.c_str());
+      abort();
+      return false;
     }
     file.close();
-    // Publish. FAT rename does not overwrite, so a stale cache of the same name (a coarse one being
-    // replaced) is removed first -- a readable file only: anything else at that path is not ours.
-    if (!Storage.rename(partPathStr.c_str(), cachePathStr.c_str())) {
+    // A resumed cache still has to be published. FAT rename does not overwrite, so a stale cache of the same name (a
+    // coarse one being replaced) is removed first -- a readable file only: anything else at that path is not ours.
+    if (!inPlace && !Storage.rename(partPathStr.c_str(), cachePathStr.c_str())) {
       bool staleFile = false;
       FsFile existing;
       if (Storage.openFileForRead("IMG", cachePathStr, existing)) {
@@ -348,11 +372,13 @@ struct PixelCache {
     return true;
   }
 
-  // Drop a partial/failed cache so a later decode re-creates it cleanly.
+  // Drop a partial/failed cache so a later decode re-creates it cleanly: the file being written, at the cache path
+  // (begin) or its .part name (resume).
   void abort() {
     if (file.isOpen()) file.close();
-    if (!partPathStr.empty()) {
-      Storage.remove(partPathStr.c_str());
+    const std::string& written = inPlace ? cachePathStr : partPathStr;
+    if (!written.empty()) {
+      Storage.remove(written.c_str());
     }
     ok = false;
   }

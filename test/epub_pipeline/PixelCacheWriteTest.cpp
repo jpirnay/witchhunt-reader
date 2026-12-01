@@ -11,6 +11,7 @@
 // including the fill used for rows a decode never covered.
 #include <gtest/gtest.h>
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -136,6 +137,85 @@ TEST_F(PixelCacheFixture, BandBytesForMatchesWhatBeginAllocates) {
   // A full-width page image from a progressive JPEG costs a couple of KB, not the 24 KB the gate
   // used to charge -- the premise of the gate's sizing.
   EXPECT_LT(PixelCache::bandBytesFor(512, 525, 1), 4096u);
+}
+
+// --- Where the rows go
+// ------------------------------------------------------------------------------------------------ A cache is written
+// at its own path under PXC_MAGIC_PENDING, which no reader takes, and stamped PXC_MAGIC once every row is in: no .part
+// name and no rename, which was most of a cache's finalize on the X3 (51-66 of 55-78 ms). Only a decode that parks
+// moves its rows to the .part name, and only a resumed cache is renamed back.
+
+void paint(PixelCache& cache, const int row, const uint8_t value) {
+  uint8_t packed = 0;
+  for (int i = 0; i < 4; i++) packed = static_cast<uint8_t>((packed << 2) | (value & 0x03));
+  memset(cache.buffer + static_cast<size_t>(row - cache.bandStart) * cache.bytesPerRow, packed,
+         static_cast<size_t>(cache.bytesPerRow));
+}
+
+uint16_t magicOf(const std::vector<uint8_t>& file) {
+  return file.size() < 2 ? 0 : static_cast<uint16_t>(file[0] | (file[1] << 8));
+}
+
+TEST_F(PixelCacheFixture, ACacheIsWrittenAtItsPathAndStampedLast) {
+  const std::string path = (work / "inplace.pxc").string();
+  PixelCache cache;
+  ASSERT_TRUE(cache.begin(path, 64, 40, 0, 0, 1));
+  for (int row = 0; row < 40; row++) {
+    ASSERT_TRUE(cache.advanceTo(row));
+    paint(cache, row, 2);
+  }
+  EXPECT_TRUE(fs::exists(path)) << "written where it will stay";
+  EXPECT_FALSE(fs::exists(PixelCache::partPathFor(path)));
+  ASSERT_TRUE(cache.finalize());
+  EXPECT_EQ(readFile(path), expected(64, 40, 40, 2));
+  EXPECT_FALSE(fs::exists(PixelCache::partPathFor(path)));
+}
+
+TEST_F(PixelCacheFixture, AnAbortedCacheLeavesNothing) {
+  const std::string path = (work / "aborted.pxc").string();
+  {
+    PixelCache cache;
+    ASSERT_TRUE(cache.begin(path, 64, 40, 0, 0, 1));
+    ASSERT_TRUE(cache.advanceTo(30));
+    cache.abort();
+  }
+  EXPECT_FALSE(fs::exists(path));
+  EXPECT_FALSE(fs::exists(PixelCache::partPathFor(path)));
+  {
+    PixelCache cache;  // dropped without finalize() or abort(): the destructor's abort
+    ASSERT_TRUE(cache.begin(path, 64, 40, 0, 0, 1));
+    ASSERT_TRUE(cache.advanceTo(30));
+  }
+  EXPECT_FALSE(fs::exists(path));
+}
+
+// A decode that stops for input parks its rows under the .part name, stamped pending, and leaves the cache path free (a
+// coarse picture set aside goes back there: ImageBlock::restoreCoarseCache). The resumed cache is published from there.
+TEST_F(PixelCacheFixture, AParkedCacheGoesToItsPartNameAndIsPublishedFromThere) {
+  const std::string path = (work / "parked.pxc").string();
+  const std::string part = PixelCache::partPathFor(path);
+  {
+    PixelCache cache;
+    ASSERT_TRUE(cache.begin(path, 64, 40, 0, 0, 1));
+    for (int row = 0; row < 25; row++) {
+      ASSERT_TRUE(cache.advanceTo(row));
+      paint(cache, row, 1);
+    }
+    ASSERT_TRUE(cache.park(25));
+  }
+  EXPECT_FALSE(fs::exists(path));
+  ASSERT_TRUE(fs::exists(part));
+  EXPECT_EQ(magicOf(readFile(part)), PixelCache::PXC_MAGIC_PENDING);
+
+  PixelCache cache;
+  ASSERT_TRUE(cache.resume(path, 64, 40, 0, 0, 1, 25, false));
+  for (int row = 25; row < 40; row++) {
+    ASSERT_TRUE(cache.advanceTo(row));
+    paint(cache, row, 1);
+  }
+  ASSERT_TRUE(cache.finalize());
+  EXPECT_EQ(readFile(path), expected(64, 40, 40, 1));
+  EXPECT_FALSE(fs::exists(part));
 }
 
 }  // namespace
