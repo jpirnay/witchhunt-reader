@@ -7,8 +7,9 @@
  * Modified from upstream here (config + the JD_FASTPATH macro below) and in tjpgd.c
  * (the JD_FASTPATH annotations on the hot decode functions, plus a BYTECLIP clamp
  * on the grayscale output path that fixes an upstream wrap-around bug — see the
- * note in mcu_output), a one-block MCU for every one-component frame (jd_prepare's SOF0
- * case: upstream took a grayscale frame's declared sampling factor as its MCU size), and
+ * note in mcu_output), a one-block MCU for every one-component frame, whatever sampling
+ * factor it declares (jd_prepare's SOF0 case: upstream took a grayscale frame's factor as
+ * its MCU size and refused any but 1x1, 2x2 and 2x1), and
  * jd_decomp_rows() -- jd_decomp in resumable slices, which
  * jd_decomp itself now calls -- in tjpgd.c/tjpgd.h (JDCURSOR); tjpgd.h is otherwise
  * verbatim.

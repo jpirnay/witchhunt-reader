@@ -473,6 +473,10 @@ Result parseHuffmanTables(State<C>& st, uint32_t p, const uint32_t end) {
 
 template <class C>
 Result parseFrame(State<C>& st, uint32_t p, const uint32_t end) {
+  // One frame a file (T.81 B.2.1). The band geometry comes from the first (probe()), and the index
+  // checks only its size against this one: a second SOF2 changing the sampling sent the
+  // interleaved DC loop past the band.
+  if (st.frameSeen) return Result::InvalidData;
   if (end - p < 6) return Result::InvalidData;
   const int precision = st.source.at(p);
   st.height = static_cast<uint16_t>((st.source.at(p + 1) << 8) | st.source.at(p + 2));
@@ -496,6 +500,9 @@ Result parseFrame(State<C>& st, uint32_t p, const uint32_t end) {
   }
   // Luma must carry the full sampling, or its blocks would not map 1:1 onto output pixels.
   if (st.compCount > 1 && (st.comps[0].h != st.maxH || st.comps[0].v != st.maxV)) return Result::Unsupported;
+  // A one-component frame's scans are non-interleaved, one block an MCU (T.81 A.2.2), as geometryFor() lays out
+  // its band: the declared factor plays no part, and nothing may read it.
+  if (st.compCount == 1) st.comps[0].h = st.comps[0].v = st.maxH = st.maxV = 1;
   st.frameSeen = true;
   return Result::Ok;
 }
@@ -526,6 +533,11 @@ Result parseScan(State<C>& st, uint32_t p, const uint32_t end) {
       if (st.comps[c].id == selector) index = c;
     }
     if (index < 0 || tables < 0) return Result::InvalidData;
+    // A scan's components are distinct (T.81 B.2.3). Named twice, a one-component frame's scan took the
+    // interleaved path, which walks each component's h x v blocks an MCU over a band of one block row.
+    for (int seen = 0; seen < k; ++seen) {
+      if (scan.comp[seen] == index) return Result::InvalidData;
+    }
     scan.comp[k] = static_cast<uint8_t>(index);
     dcIds[k] = static_cast<uint8_t>(tables >> 4) & 3;
     acId = static_cast<uint8_t>(tables & 3);

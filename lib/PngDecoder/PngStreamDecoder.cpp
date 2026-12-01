@@ -186,7 +186,10 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
   const uint8_t compression = ihdrRest[2];
   const uint8_t filter = ihdrRest[3];
   const uint8_t interlace = ihdrRest[4];
-  file.seekCur(4);  // IHDR CRC
+  if (!file.seekCur(4)) {  // IHDR CRC
+    LOG_ERR("PNG", "File ends inside IHDR");
+    return false;
+  }
 
   if (compression != 0 || filter != 0) {
     LOG_ERR("PNG", "Unsupported compression/filter method");
@@ -253,34 +256,40 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
     }
   }
 
-  // Walk chunks collecting PLTE / tRNS until the first IDAT.
+  // Walk chunks collecting PLTE / tRNS until the first IDAT. `rest` is what is left of a chunk
+  // after the bytes read from it, its CRC included, in 64 bits: chunkLen + 4 wrapped to a short
+  // seek. A seek past the end of the file fails and leaves the position where it was (SdFat), and
+  // walking on from there read the chunk's own data as chunk headers, 8 bytes at a time, to the
+  // end of the file (of the whole EPUB, for a PNG decoded where it lies in the archive), taking
+  // any "IDAT" on the way for the picture's: a damaged file, refused.
   bool foundIdat = false;
   while (!foundIdat) {
     uint32_t chunkLen;
     if (!readBE32(file, chunkLen)) break;
     uint8_t chunkType[4];
     if (file.read(chunkType, 4) != 4) break;
+    const auto rest = [chunkLen](const uint32_t read) { return static_cast<int64_t>(chunkLen) - read + 4; };
 
+    bool skipped = true;
     if (memcmp(chunkType, "PLTE", 4) == 0) {
       int entries = chunkLen / 3;
       if (entries > 256) entries = 256;
       paletteSize_ = entries;
       const size_t palBytes = static_cast<size_t>(entries) * 3;
       file.read(palette_, palBytes);
-      if (chunkLen > palBytes) file.seekCur(chunkLen - palBytes);
-      file.seekCur(4);  // CRC
+      skipped = file.seekCur(rest(static_cast<uint32_t>(palBytes)));
     } else if (memcmp(chunkType, "tRNS", 4) == 0) {
       if (colorType_ == PNG_COLOR_PALETTE) {
         uint32_t n = chunkLen;
         if (n > 256) n = 256;
         file.read(paletteAlpha_, n);  // remaining entries stay 255 (opaque)
-        if (chunkLen > n) file.seekCur(chunkLen - n);
+        skipped = file.seekCur(rest(n));
         hasPaletteAlpha_ = true;
       } else if (colorType_ == PNG_COLOR_GRAYSCALE && chunkLen >= 2) {
         uint8_t b[2];
         file.read(b, 2);
         keyGray_ = (static_cast<uint16_t>(b[0]) << 8) | b[1];
-        if (chunkLen > 2) file.seekCur(chunkLen - 2);
+        skipped = file.seekCur(rest(2));
         hasColorKey_ = true;
       } else if (colorType_ == PNG_COLOR_RGB && chunkLen >= 6) {
         uint8_t b[6];
@@ -288,19 +297,24 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
         keyR_ = (static_cast<uint16_t>(b[0]) << 8) | b[1];
         keyG_ = (static_cast<uint16_t>(b[2]) << 8) | b[3];
         keyB_ = (static_cast<uint16_t>(b[4]) << 8) | b[5];
-        if (chunkLen > 6) file.seekCur(chunkLen - 6);
+        skipped = file.seekCur(rest(6));
         hasColorKey_ = true;
       } else {
-        file.seekCur(chunkLen);
+        skipped = file.seekCur(rest(0));
       }
-      file.seekCur(4);  // CRC
     } else if (memcmp(chunkType, "IDAT", 4) == 0) {
       chunkBytesRemaining_ = chunkLen;
       foundIdat = true;
     } else if (memcmp(chunkType, "IEND", 4) == 0) {
       break;
     } else {
-      file.seekCur(chunkLen + 4);  // skip data + CRC
+      skipped = file.seekCur(rest(0));
+    }
+    if (!skipped) {
+      LOG_ERR("PNG", "Chunk %.4s of %u bytes runs past the end of the file", reinterpret_cast<const char*>(chunkType),
+              static_cast<unsigned>(chunkLen));
+      end();
+      return false;
     }
   }
 
@@ -353,7 +367,7 @@ bool PngStreamDecoder::findNextIdatChunk() {
       chunkBytesRemaining_ = chunkLen;
       return true;
     }
-    if (!file_->seekCur(chunkLen + 4)) return false;  // skip data + CRC
+    if (!file_->seekCur(static_cast<int64_t>(chunkLen) + 4)) return false;  // data + CRC, unwrapped (see begin())
     if (memcmp(chunkType, "IEND", 4) == 0) return false;
   }
 }

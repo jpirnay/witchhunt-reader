@@ -247,17 +247,23 @@ TEST(JpegDecoder, GrayscaleOutputIsClamped) {
 }
 
 // ---------------------------------------------------------------------------
-// Bug 3: each *_h2v2.jpg is its plain twin with only the frame header's sampling byte set to 0x22
+// Bug 3: each *_h<H>v<V>.jpg is its plain twin with only the frame header's sampling byte changed
 // (fixtures/generate_fixtures.py), so it must decode to the twin's pixels at every scale. Taken as a
 // 2x2 MCU, thin_lines' 75 x 4 blocks ran out before the 38 x 2 MCUs did (JDR_FMT1; a book's chapter
-// divider drew as an empty frame), and busy_gray's 8 x 6 blocks filled their MCUs out of place.
+// divider drew as an empty frame), and busy_gray's 8 x 6 blocks filled their MCUs out of place. A
+// 1x2 factor (ImageMagick's gray -sampling-factor 1x2) was refused outright (JDR_FMT3).
 // ---------------------------------------------------------------------------
 TEST(JpegDecoder, OneComponentFrameDecodesOneBlockPerMcu) {
-  for (const char* plain : {"thin_lines_gray", "busy_gray"}) {
+  struct Pair {
+    const char* plain;
+    const char* declared;
+  };
+  for (const Pair pair : {Pair{"thin_lines_gray", "thin_lines_gray_h2v2"}, Pair{"busy_gray", "busy_gray_h2v2"},
+                          Pair{"thin_lines_gray", "thin_lines_gray_h1v2"}}) {
     for (uint8_t scale = 0; scale <= 3; scale++) {
-      SCOPED_TRACE(std::string(plain) + " at 1/" + std::to_string(1 << scale));
-      const DecodeResult twin = decodeGray(fixture((std::string(plain) + ".jpg").c_str()), scale);
-      const DecodeResult declared = decodeGray(fixture((std::string(plain) + "_h2v2.jpg").c_str()), scale);
+      SCOPED_TRACE(std::string(pair.declared) + " at 1/" + std::to_string(1 << scale));
+      const DecodeResult twin = decodeGray(fixture((std::string(pair.plain) + ".jpg").c_str()), scale);
+      const DecodeResult declared = decodeGray(fixture((std::string(pair.declared) + ".jpg").c_str()), scale);
       ASSERT_EQ(twin.jr, JDR_OK);
       EXPECT_EQ(declared.jr, JDR_OK);
       EXPECT_EQ(declared.outRight, twin.outRight);

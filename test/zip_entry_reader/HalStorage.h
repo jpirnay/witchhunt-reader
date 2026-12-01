@@ -263,9 +263,15 @@ class HalFile : public Print {
     return fp_ && fseek(fp_, static_cast<long>(pos + header()), SEEK_SET) == 0;
   }
   bool seekSet(size_t pos) { return seek(pos); }
+  // As SdFat: seekCur is seekSet(curPosition() + offset), which refuses a position past the end of a
+  // file and leaves the position where it was (FatFile::seekSet). fseek allowed it, so a decoder that
+  // ignored the failure on the device (PngStreamDecoder's chunk walk) passed its tests here.
   bool seekCur(int64_t offset) {
     ++calls;
-    return fp_ && fseek(fp_, static_cast<long>(offset), SEEK_CUR) == 0;
+    if (!fp_) return false;
+    const int64_t target = static_cast<int64_t>(position()) + offset;
+    if (target < 0 || target > static_cast<int64_t>(fileSize())) return false;
+    return fseek(fp_, static_cast<long>(offset), SEEK_CUR) == 0;
   }
   bool seek64(uint64_t pos) { return fp_ && fseek(fp_, static_cast<long>(pos + header()), SEEK_SET) == 0; }
   bool seekSet64(uint64_t pos) { return seek64(pos); }
