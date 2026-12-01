@@ -310,19 +310,6 @@ for that reason.
 
 **Next.** Add `PopupShip::Window`, which ships the returned `Rect` through `GfxRenderer::displayWindow()`.
 
-## drawImage() does not rotate bitmap bits
-
-**Open.** `GfxRenderer::drawImage()` moves the origin for the current orientation but does not rotate
-the bitmap (`// TODO: Rotate bits`). A bitmap that is not rotation-symmetric lies on its side outside
-the panel's native orientation. The busy indicator draws its hourglass with `drawLine()` to avoid this.
-
-**Where.** Callers: `BootActivity`, `SleepActivity` and `SystemInformationActivity` (`Logo120`),
-`SleepActivity::renderLastScreenSleepScreen()` (`MoonIcon`), the Quick Resume path in `main.cpp`
-(`LoadingIcon`).
-
-**Next.** Rotate the bits per orientation in `drawImage()` and check each caller in all four
-orientations.
-
 ## X3 and the pre-render heap floor
 
 **Likely resolved: confirm, then delete this item.** On 2026-09-23 Background A (next-page
@@ -548,6 +535,8 @@ half of the 4.5 s from app start to page.
   drives each pixel to its target independently of the previous plane" (`restorePageFromSleepCover()`,
   `yacp2/lib/hal/HalDisplay.cpp:76-85`, tag `v2.0.0-yacp.877`). About 460 ms instead of 2.3 s. Whether `_half` clears a
   four-level cover or sleep image without residue is untested here.
+- On a Quick Resume wake the page is already on the glass, and the full sync visibly flashes it (X3, 2026-12-01).
+  YACP loads the saved frame into the controller as the old frame and runs a differential FAST instead.
 - Run the no-op `_fast` settle ("the first differential after a full garbles on X3") just before the first FAST that
   needs it, instead of inside the wake refresh.
 

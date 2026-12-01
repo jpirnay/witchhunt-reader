@@ -1121,10 +1121,9 @@ Rect BaseTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
 }
 
 // Lucide's "hourglass" on its native 24x24 grid, drawn as STROKES rather than blitted from a
-// bitmap. GfxRenderer::drawImage() rotates a bitmap's position but not its bits (see the
-// "TODO: Rotate bits" there), so a bitmap icon lies on its side as soon as the UI is not in the
-// panel's native orientation. drawLine() goes through rotateCoordinates() and is upright in all
-// four.
+// bitmap, so it scales with `size`. It was drawn so first because GfxRenderer::drawImage() rotated
+// a bitmap's position but not its bits; it has turned them since (2026-12-01). drawLine() goes
+// through rotateCoordinates() and is upright in all four orientations.
 static void drawHourglass(const GfxRenderer& renderer, const int originX, const int originY, const int size) {
   // Grid coordinates in thousandths (the arcs' chords end at 6.172 and 17.828), scaled by size / 24 and rounded.
   const int stroke = std::max(2, (size + 6) / 12);  // Lucide stroke-width 2

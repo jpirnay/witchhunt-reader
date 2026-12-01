@@ -1887,27 +1887,25 @@ void GfxRenderer::fillRoundedRect(const int x, const int y, const int width, con
 }
 
 void GfxRenderer::drawImage(const uint8_t bitmap[], const int x, const int y, const int width, const int height) const {
-  const auto currentOrientation = getOrientation();
-  int rotatedX = 0;
-  int rotatedY = 0;
-  rotateCoordinates(currentOrientation, x, y, &rotatedX, &rotatedY, getDisplayWidth(), getDisplayHeight());
-  // Rotate origin corner
-  switch (currentOrientation) {
-    case Portrait:
-      rotatedY = rotatedY - height;
-      break;
-    case PortraitInverted:
-      rotatedX = rotatedX - width;
-      break;
-    case LandscapeClockwise:
-      rotatedY = rotatedY - height;
-      rotatedX = rotatedX - width;
-      break;
-    case LandscapeCounterClockwise:
-      break;
+  // The bitmaps are stored as the panel takes them for portrait: `height` rows of `width` bits, MSB first, a set bit
+  // white. Portrait blits them whole: bit (row, col) lands at logical (x + height - row, y + col).
+  if (getOrientation() == Portrait) {
+    int rotatedX = 0;
+    int rotatedY = 0;
+    rotateCoordinates(Portrait, x, y, &rotatedX, &rotatedY, getDisplayWidth(), getDisplayHeight());
+    display.drawImage(bitmap, rotatedX, rotatedY - height, width, height);
+    return;
   }
-  // TODO: Rotate bits
-  display.drawImage(bitmap, rotatedX, rotatedY, width, height);
+  // Any other orientation puts each bit at that same logical place through drawPixel(), which turns it for the
+  // orientation, so the picture stands upright as it does in portrait. The blit moved only its corner and laid the
+  // picture on its side. A few thousand pixels for an icon.
+  const int rowBytes = (width + 7) / 8;
+  for (int row = 0; row < height; row++) {
+    for (int col = 0; col < width; col++) {
+      const bool white = ((bitmap[row * rowBytes + col / 8] >> (7 - col % 8)) & 1) != 0;
+      drawPixel(x + height - row, y + col, !white);
+    }
+  }
 }
 
 void GfxRenderer::drawIcon(const uint8_t bitmap[], const int x, const int y, const int width, const int height) const {

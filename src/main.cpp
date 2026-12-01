@@ -463,45 +463,74 @@ void disarmSerialTransferReboot() {
 // Deep sleep loses the framebuffer (and the SDK's previous-frame copy) with the power domain, so
 // anything the wake path wants to composite onto must be persisted to SD first.
 //
-// Only Quick Resume saves one. It keeps the last reader page on screen during deep sleep (just
-// overlaid with a moon icon) and restores that frame on wake, so reading resumes with no visible
-// boot at all — the user is looking at their own page for the whole load.
-//
-// A plain reader resume deliberately saves NOTHING, because painting a restored frame would
-// consume the X3's one mandatory post-wake full sync on an interstitial and push the page behind
-// a second refresh (see enterDeepSleep). The presence of this file is therefore also what setup()
-// uses to tell the two resume flows apart.
+// Two sleeps save one, and the wake paints it before the book opens (setup(), BootResume::QuickResume):
+// - Quick Resume keeps the last page on screen during deep sleep (just overlaid with a moon icon), and saves it after
+//   the moon is up (saveSleepFrameBuffer).
+// - Every other sleep screen, sleeping from the reader, saves the page before the sleep screen draws over it
+//   (saveWakePage), where that paint can run while the book opens.
+// Otherwise nothing is saved and the wake paints nothing before the reader's own page, because a frame painted first
+// would spend the X3's one mandatory post-wake full sync and hold the page behind it (see enterDeepSleep). The
+// presence of this file is therefore also what setup() uses to tell the resume flows apart.
 constexpr char SLEEP_FRAME_FILE[] = "/.crosspoint/sleep_frame.bin";
 
-static void saveSleepFrameBuffer() {
+// Writes the write buffer as it is on the glass; loadSleepFrameBuffer() converts back for the wake's polarity. With
+// `drawnIn`, one more byte follows the frame: the orientation the page was drawn in. A frame without it was drawn in
+// portrait (Quick Resume's moon, drawn after the reader put portrait back). False, and no file, when it could not be
+// written whole.
+static bool writeSleepFrame(const GfxRenderer::Orientation* drawnIn = nullptr) {
   FsFile file;
   if (!Storage.openFileForWrite("SLP", SLEEP_FRAME_FILE, file)) {
-    return;
+    return false;
   }
   const size_t bufferSize = renderer.getBufferSize();
-  // Runs after the sleep screen's moon refresh, whose displayBuffer() ended in a swap: the write buffer is now the
-  // frame displayed BEFORE it, the reader page without the moon. That is the frame to restore. The wake draws its
-  // loading icon where the moon was (both opaque, same size and place), so the missing moon changes nothing. Do NOT
-  // syncWriteBufferFromDisplayed() first: that saves the moon frame, and where the moon was drawn onto a stale write
-  // buffer (docs/future_work/display-and-refresh.md, D3) it saves the stale page instead of this one. With the
-  // secondary released there is no swap, and this buffer holds the moon frame itself.
-  // Saved as it is on the glass; loadSleepFrameBuffer() converts back for the wake's polarity.
   const bool invert = DarkMode::glassDiffersFromBuffer(renderer.isOutputInverted());
   if (invert) renderer.invertScreen();
-  const size_t written = file.write(renderer.getFrameBuffer(), bufferSize);
+  size_t written = file.write(renderer.getFrameBuffer(), bufferSize);
   if (invert) renderer.invertScreen();
-  file.close();
-  if (written != bufferSize) {
-    LOG_DBG("MAIN", "Quick Resume frame save short write: %u/%u", static_cast<unsigned>(written),
-            static_cast<unsigned>(bufferSize));
-    Storage.remove(SLEEP_FRAME_FILE);
+  if (drawnIn != nullptr && written == bufferSize) {
+    const uint8_t orientation = static_cast<uint8_t>(*drawnIn);
+    written += file.write(&orientation, 1);
   }
+  file.close();
+  const size_t expected = bufferSize + (drawnIn != nullptr ? 1 : 0);
+  if (written == expected) return true;
+  LOG_DBG("MAIN", "Sleep frame save short write: %u/%u", static_cast<unsigned>(written),
+          static_cast<unsigned>(expected));
+  Storage.remove(SLEEP_FRAME_FILE);
+  return false;
 }
 
-// Restores the previously saved framebuffer into the display buffer. Returns false if the file is
-// missing or the size does not match — in that case the caller should fall back to a boot screen.
-// The file is always removed (success or failure) so a future cold boot does not see a stale frame.
-static bool loadSleepFrameBuffer() {
+// Quick Resume. Runs after the sleep screen's moon refresh, whose displayBuffer() ended in a swap: the write buffer is
+// now the frame displayed BEFORE it, the reader page without the moon. That is the frame to restore. The wake draws
+// its loading icon where the moon was (both opaque, same size and place), so the missing moon changes nothing. Do NOT
+// syncWriteBufferFromDisplayed() first: that saves the moon frame, and where the moon was drawn onto a stale write
+// buffer (docs/future_work/display-and-refresh.md, D3) it saves the stale page instead of this one. With the secondary
+// released there is no swap, and this buffer holds the moon frame itself.
+static void saveSleepFrameBuffer() { writeSleepFrame(); }
+
+// Any other sleep screen, sleeping from the reader: the page on the glass, before the sleep screen draws over it. Only
+// where the wake's paint of it runs while the book opens (HalDisplay::cardReadableDuringRefresh()): elsewhere a page
+// painted before the book opens holds the wake for a whole refresh first. And only while the displayed frame is known:
+// the secondary holds something else after a lend came back or a reallocation, and is not the glass under Dark Mode's
+// inversion (secondaryHoldsFrameOnScreen()). The wake then paints nothing before the reader's page, as before. A
+// protected book's page is saved like any other, in the clear as Quick Resume's frame is (docs/design/cache-cipher.md,
+// "What stays plain": the owner's decision).
+static bool saveWakePage() {
+  if (!display.cardReadableDuringRefresh()) return false;
+  RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
+  if (!renderer.secondaryHoldsFrameOnScreen()) return false;
+  renderer.syncWriteBufferFromDisplayed();
+  // The reader's, still current: the reader has not exited yet (goToSleep() is next).
+  const GfxRenderer::Orientation drawnIn = renderer.getOrientation();
+  return writeSleepFrame(&drawnIn);
+}
+
+// Restores the previously saved framebuffer into the display buffer, and the orientation its page was drawn in
+// (portrait when the file does not say). Returns false if the file is missing or the size does not match — in that
+// case the caller should fall back to a boot screen. The file is always removed (success or failure) so a future cold
+// boot does not see a stale frame.
+static bool loadSleepFrameBuffer(GfxRenderer::Orientation& drawnIn) {
+  drawnIn = GfxRenderer::Portrait;
   FsFile file;
   if (!Storage.openFileForRead("SLP", SLEEP_FRAME_FILE, file)) {
     return false;
@@ -509,9 +538,13 @@ static bool loadSleepFrameBuffer() {
   const size_t bufferSize = display.getBufferSize();
   const size_t fileSize = file.size();
   const int bytesRead = file.read(display.getFrameBuffer(), bufferSize);
+  uint8_t orientation = GfxRenderer::Portrait;
+  const bool hasOrientation = fileSize == bufferSize + 1 && file.read(&orientation, 1) == 1 &&
+                              orientation <= GfxRenderer::LandscapeCounterClockwise;
   file.close();
   Storage.remove(SLEEP_FRAME_FILE);
-  if (fileSize != bufferSize || bytesRead < 0 || static_cast<size_t>(bytesRead) != bufferSize) {
+  if (hasOrientation) drawnIn = static_cast<GfxRenderer::Orientation>(orientation);
+  if ((fileSize != bufferSize && !hasOrientation) || bytesRead < 0 || static_cast<size_t>(bytesRead) != bufferSize) {
     LOG_DBG("MAIN", "Quick Resume frame size mismatch (file=%u, read=%d, expected=%u)", static_cast<unsigned>(fileSize),
             bytesRead, static_cast<unsigned>(bufferSize));
     return false;
@@ -815,6 +848,11 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   // The trade-off, deliberately taken: for the ~700 ms the book takes to open there is no
   // on-screen acknowledgement of the wake press. The panel is not blank — it still physically
   // holds the sleep screen — so this reads as "not woken yet" rather than as a fault.
+  //
+  // Where the page can be saved and painted while the book opens (saveWakePage), the wake paints
+  // it first instead: that frame IS the page, so the sync is spent on it, and the book opens
+  // during its waveform. The reader's own refresh is then a FAST over it. X3, 2026-12-01: the
+  // card read 1 MB during that waveform without slowing it.
   const bool resumeIntoReader = APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty();
   APP_STATE.showBootScreen = !(isQuickResumeSleep || resumeIntoReader);
 
@@ -856,6 +894,14 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   const bool paintSleepScreen =
       sleepEventsPass == SleepEventsPass::Send || (sleepEventsPass == SleepEventsPass::SentDownloaded &&
                                                    !isQuickResumeSleep && SleepActivity::showsCustomImageOnly());
+  // The page for the wake to paint while the book opens, saved before the sleep screen covers it (saveWakePage). Once
+  // per sleep: a sleep-events boot that restarted into this function has no reader to save from, and keeps the file
+  // the first pass wrote. Quick Resume saves its own frame after the moon, below. Otherwise a frame an earlier sleep
+  // left goes, so a wake never paints a page older than the one it left.
+  if (sleepEventsPass == SleepEventsPass::Send && !isQuickResumeSleep && !(resumeIntoReader && saveWakePage()) &&
+      Storage.exists(SLEEP_FRAME_FILE)) {
+    Storage.remove(SLEEP_FRAME_FILE);
+  }
   if (paintSleepScreen) activityManager.goToSleep(fromTimeout);
 
 #if CROSSPOINT_KOREADER_AUTOSYNC
@@ -1826,7 +1872,8 @@ void setup() {
   // retained frame and input dispatches against a visible UI.
   //
   // Both suppressed-splash flows set showBootScreen=false, so the saved frame is what tells
-  // them apart: enterDeepSleep() persists one only for Quick Resume. Present means "restore it
+  // them apart: enterDeepSleep() persists one for Quick Resume, and for another sleep screen
+  // where the page can be painted while the book opens (saveWakePage). Present means "restore it
   // and paint the loading icon"; absent means a plain reader resume, which paints nothing at
   // boot so the page gets the X3's one mandatory full sync (see BootResume::ReaderResume).
   const bool haveSleepFrame = !APP_STATE.showBootScreen && Storage.exists(SLEEP_FRAME_FILE);
@@ -1855,23 +1902,40 @@ void setup() {
       // resume FAST as normal.
       renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
       break;
-    case BootResume::QuickResume:
+    case BootResume::QuickResume: {
       // One-shot flag: re-arm the splash for the next non-quick-resume boot. Save
       // before any painting so a hang in the blocking paint path can't strand
       // us in a quick-resume-with-no-frame loop on the next boot.
       APP_STATE.showBootScreen = true;
       APP_STATE.saveToFile();
-      if (loadSleepFrameBuffer()) {
-        // Frame restored: swap the sleep moon for the loading icon. Worth the mandatory full
-        // sync here because the restored frame IS the reader page — the user reads their book
-        // while it loads rather than watching an interstitial.
+      GfxRenderer::Orientation pageDrawnIn = GfxRenderer::Portrait;
+      if (loadSleepFrameBuffer(pageDrawnIn)) {
+        // Frame restored: the loading icon bottom left, in the orientation the page was read in, where Quick Resume's
+        // moon was (portrait for its frame: the moon is drawn after the reader put portrait back). Worth the mandatory
+        // full sync because the restored frame IS the reader page — the user reads their book while it loads rather
+        // than watching an interstitial.
+        const GfxRenderer::Orientation bootOrientation = renderer.getOrientation();
+        renderer.setDrawOrientation(pageDrawnIn);
         const auto pageHeight = renderer.getScreenHeight();
         renderer.drawImage(LoadingIcon, 0, pageHeight - LOADINGICON_HEIGHT, LOADINGICON_WIDTH, LOADINGICON_HEIGHT);
-        renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+        renderer.setDrawOrientation(bootOrientation);
+        // Started, not waited for, where the card can be read meanwhile: the book opens during the
+        // waveform, and the reader's first refresh, a FAST over this page, finishes it first (every
+        // display call does, under the bus lock). Painted to the end before anything else elsewhere.
+        if (display.cardReadableDuringRefresh()) {
+          renderer.triggerDisplay(HalDisplay::HALF_REFRESH);
+        } else {
+          renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+        }
+      } else if (APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty()) {
+        // Frame file unreadable on a wake into the book: paint nothing before the reader's page,
+        // as a plain reader resume does (see that branch for the HALF).
+        renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
       } else {
         activityManager.goToBoot();  // frame file missing, fall back to the splash
       }
       break;
+    }
     case BootResume::ReaderResume:
       // Deliberately paints nothing: the panel keeps physically showing the sleep screen until
       // the reader's own first render lands, so the X3's single mandatory full sync is spent on
@@ -1903,7 +1967,9 @@ void setup() {
   // The paints above are synchronous (BootActivity::onEnter -> displayBuffer), so this
   // stamp is the moment the panel finished the waveform — i.e. when the user actually
   // sees the logo. On a power-button boot it is also the first visible feedback of any
-  // kind, which is what makes the gap back to `gate` the number that matters.
+  // kind, which is what makes the gap back to `gate` the number that matters. A restored
+  // page started without waiting is the exception: this stamps its start, and the page is
+  // on the glass about one waveform later (the X3's _full: ~0.9 s).
   BootDiag::markPhase(BootPhase::FirstPaint);
 
   // Split checkpoints: two boots of the same firmware differed by 14780 B of free heap and, far
