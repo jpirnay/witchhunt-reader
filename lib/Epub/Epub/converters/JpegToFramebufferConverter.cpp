@@ -690,9 +690,10 @@ void areaRowTaps(const JpegContext& ctx, const AreaBlock& b, const int r, AreaRo
 // as taps. Adds to sum/weight (weights 8.8 per axis). A footprint column is a partial first source column, whole ones
 // (weight 256) and a partial last one, so the sum is taken row by row from those three. This used to work out the
 // weight of every source pixel (wx * wy) with a min and a max per axis, for every output pixel: the same integers, so
-// sum and weight, and the pixels, come out identical.
-inline void areaContribution(const JpegContext& ctx, const AreaBlock& b, const AreaRowTaps& taps, const int d,
-                             uint32_t& sum, uint32_t& weight) {
+// sum and weight, and the pixels, come out identical. Inlined: at -Os GCC keeps it out of line, and a call per output
+// pixel with sum and weight passed through memory cost more than the arithmetic.
+[[gnu::always_inline]] inline void areaContribution(const JpegContext& ctx, const AreaBlock& b, const AreaRowTaps& taps,
+                                                    const int d, uint32_t& sum, uint32_t& weight) {
   if (taps.count == 0) return;
   const int32_t x0 = std::max(d * ctx.invScaleFPX, b.leftFP);
   const int32_t x1 = std::min((d + 1) * ctx.invScaleFPX, b.rightFP);
@@ -1078,6 +1079,15 @@ int emitGrayBlock(JpegContext& ctxRef, const uint8_t* pixels, int blockX, int bl
 
     areaRowTaps(*ctx, area, dstY, taps);
     const int carryIndex = dstY - area.ys;
+    // The dither band's row for this dst row, as sinkPixel finds it per pixel (null: outside the band, dropped). The
+    // band is the reader's B/W decode, the common case, and sinkPixel is a call per pixel at -Os.
+    uint8_t* bandRow = nullptr;
+    if (useBand) {
+      const int r = dstY - ctx->ditherBandTop;
+      if (r >= 0 && r < ctx->ditherBandCapacityRows) {
+        bandRow = &ctx->ditherBand[static_cast<size_t>(r) * static_cast<size_t>(ctx->dstWidth)];
+      }
+    }
     for (int dstX = dstXStart; dstX < dstXEnd; dstX++) {
       uint32_t sum = 0;
       uint32_t weight = 0;
@@ -1101,7 +1111,11 @@ int emitGrayBlock(JpegContext& ctxRef, const uint8_t* pixels, int blockX, int bl
         if (lx >= validW) lx = validW - 1;
         gray = row[lx];
       }
-      sinkPixel(dstX, dstY, cfgX + dstX, outY, gray);
+      if (useBand) {
+        if (bandRow) bandRow[dstX] = gray;
+      } else {
+        sinkPixel(dstX, dstY, cfgX + dstX, outY, gray);
+      }
     }
   }
 
