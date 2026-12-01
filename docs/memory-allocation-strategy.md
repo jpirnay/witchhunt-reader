@@ -912,7 +912,8 @@ generated script is checked in; `scripts/iram_budget.py` (a post: script, C3 env
 from, and `scripts/iram_budget.py` stops the build when the installed one differs (or the flash mode is not DIO).
 Regenerate: update the IDF commit in `tools/iram-budget/fetch_idf.sh` to the one in
 `framework-arduinoespressif32-libs/versions.txt`, fetch, run `gen_sections_ld.py --check` (it must reproduce the
-platform's file byte for byte), then `gen_sections_ld.py`, and re-check that every option is still linker-only.
+platform's file line for line, its build path and empty lines left out), then `gen_sections_ld.py`, and re-check that
+every option is still linker-only.
 
 **The safety rule.** While a flash erase or write runs (glyph store installs, OTA, NVS), the cache is off and only
 IRAM code runs: the flash driver, and interrupts registered with `ESP_INTR_FLAG_IRAM` with everything they call. Code

@@ -14,10 +14,10 @@ The C3 envs rebuild the core from [firmware_tuned]'s custom_sdkconfig. After a c
 rebuilds the core into framework-arduinoespressif32-libs/esp32c3 and stops at scripts/iram_budget.py, whose check
 then fails. Run the two commands above (--libs if PLATFORMIO_CORE_DIR is not ~/.platformio) and build again.
 
---check regenerates with no option changed and requires the platform's own sections.ld, byte for byte: the proof that
+--check regenerates with no option changed and requires the platform's own sections.ld, line for line: the proof that
 the inputs (IDF commit, fragment selection, libraries, template preprocessing) are the ones the libraries were built
-with. The output records the sha256 of that platform file, its build-path line left out; scripts/iram_budget.py refuses
-to link when it differs.
+with. The output records the sha256 of that platform file, its build-path line and empty lines left out (source_text);
+scripts/iram_budget.py refuses to link when it differs.
 kconfiglib is not needed: fragment conditions are evaluated against the sdkconfig file itself (an undefined symbol is
 n, as kconfiglib evaluates it with warnings off).
 """
@@ -144,11 +144,23 @@ class SDKConfig:
 
 
 # The "Generated from:" line names the absolute path of the build that made the file: Espressif's for the prebuilt
-# core, the project's .pio for one pioarduino rebuilt (so it differs per worktree, machine and CI runner). It is left
-# out of the comparison and of the hash; scripts/iram_budget.py does the same before it compares.
+# core, the project's .pio for one pioarduino rebuilt (so it differs per worktree, machine and CI runner).
 def without_build_path(text):
     return re.sub(r"^/\* Generated from: .* \*/$", "/* Generated from: esp_system/ld/sections.ld.in */", text, count=1,
                   flags=re.M)
+
+
+# What --check compares and the source-sha256 header records; scripts/iram_budget.py loads this function to check that
+# hash. Left out: the build path, and empty lines. A core rebuilt on Windows has an sdkconfig.h with CRLF line ends,
+# and the preprocessor (-C keeps comments) breaks each line of that header's comment twice, so its sections.ld has
+# three more empty lines than one rebuilt on Linux (2026-12-01: otherwise the same, line for line). ld reads a line
+# break as white space. The text is read in text mode, so CRLF is LF here.
+def source_text(text):
+    return "\n".join(line for line in without_build_path(text).split("\n") if line.strip())
+
+
+def source_digest(text):
+    return hashlib.sha256(source_text(text).encode("utf-8")).hexdigest()
 
 
 def main():
@@ -165,6 +177,7 @@ def main():
                     help="fragment entries to drop, so the functions keep the archive's IRAM placement")
     ap.add_argument("--check", action="store_true", help="no option changed: must reproduce the platform's file")
     args = ap.parse_args()
+    args.idf = os.path.abspath(args.idf)  # one spelling of the fragment paths that are compared below
 
     sys.path.insert(0, os.path.join(args.idf, "tools", "ldgen"))
     from ldgen.entity import EntityDB
@@ -185,10 +198,17 @@ def main():
     # linker-only, so the template does not read them).
     ld_dir = os.path.join(args.idf, "components", "esp_system", "ld")
     with tempfile.TemporaryDirectory() as tmp:
+        # sdkconfig.h, the one header the template includes from the core, with LF line ends: a core rebuilt on
+        # Windows has CRLF, and its comment would come out with empty lines between its lines (see source_text).
+        include = os.path.join(tmp, "include")
+        os.makedirs(include)
+        with open(os.path.join(args.libs, "dio_qspi", "include", "sdkconfig.h"), encoding="utf-8") as src, \
+                open(os.path.join(include, "sdkconfig.h"), "w", encoding="utf-8", newline="\n") as dst:
+            dst.write(src.read())
         template = os.path.join(tmp, "sections.ld.in")
         cc = os.path.join(args.toolchain, "riscv32-esp-elf-gcc")
-        text = subprocess.run([cc, "-C", "-P", "-x", "c", "-E", "-I", os.path.join(args.libs, "dio_qspi", "include"),
-                               "-I", ld_dir, os.path.join(ld_dir, "esp32c3", "sections.ld.in")],
+        text = subprocess.run([cc, "-C", "-P", "-x", "c", "-E", "-I", include, "-I", ld_dir,
+                               os.path.join(ld_dir, "esp32c3", "sections.ld.in")],
                               check=True, capture_output=True, text=True).stdout
         with open(template, "w", encoding="utf-8") as f:
             f.write(text.replace("\\n", "\n"))  # as ld.cmake does
@@ -212,7 +232,7 @@ def main():
                 component = os.path.relpath(root, os.path.join(args.idf, "components")).split(os.sep)[0]
                 if component not in components:
                     continue
-                rel = os.path.relpath(os.path.join(root, f), os.path.join(args.idf, "components"))
+                rel = os.path.relpath(os.path.join(root, f), os.path.join(args.idf, "components")).replace(os.sep, "/")
                 # The components' CMakeLists choose these per target and option; for the C3 (not SMP, no SPIRAM
                 # workaround, newlib, TWAI without FD) they are:
                 if rel in NOT_FOR_C3:
@@ -221,7 +241,7 @@ def main():
                     continue
                 path = os.path.join(root, f)
                 fragments.append(path)
-        fragments.sort()
+        fragments.sort(key=lambda p: p.replace(os.sep, "/"))  # Linux's order on Windows too
 
         # The keep list: `<fragment> <object>:<function>` lines whose `(default)` (flash) entry is dropped from a copy
         # of the fragment, so the function falls back to its archive's rule (for libfreertos.a, FREERTOS_IN_IRAM's
@@ -235,7 +255,7 @@ def main():
                     keep.setdefault(fragment, []).append(entity)
         components_dir = os.path.join(args.idf, "components")
         for fragment, kept in keep.items():
-            source = os.path.join(components_dir, fragment)
+            source = os.path.join(components_dir, *fragment.split("/"))
             if source not in fragments:
                 sys.exit("keep list: %s is not a fragment of this build" % fragment)
             lines = open(source, encoding="utf-8").read().split("\n")
@@ -244,7 +264,7 @@ def main():
                 if len(hits) != 1:
                     sys.exit("keep list: %s matches %d lines of %s" % (entity, len(hits), fragment))
                 lines[hits[0]] = re.sub(r"\S.*$", "# kept in IRAM (keep_in_iram.txt): " + entity, lines[hits[0]])
-            copy = os.path.join(tmp, fragment.replace(os.sep, "_"))
+            copy = os.path.join(tmp, fragment.replace("/", "_"))
             with open(copy, "w", encoding="utf-8") as f:
                 f.write("\n".join(lines))
             fragments[fragments.index(source)] = copy
@@ -259,20 +279,21 @@ def main():
         script.write(out)
     text = without_build_path(out.getvalue())
     original_path = os.path.join(args.libs, "ld", "sections.ld")
-    expected = without_build_path(open(original_path, encoding="utf-8").read())
+    expected = open(original_path, encoding="utf-8").read()
     if args.check:
-        if text != expected:
+        if source_text(text) != source_text(expected):
             sys.exit("--check: the regenerated script differs from %s" % original_path)
         print("--check: %d fragments, %d libraries reproduce %s" % (len(fragments), len(libs), original_path))
         return
-    digest = hashlib.sha256(expected.encode("utf-8")).hexdigest()
+    digest = source_digest(expected)
     header = ("/* Generated by tools/iram-budget/gen_sections_ld.py; do not edit. */\n"
-              "/* source-sha256: %s (framework-arduinoespressif32-libs/esp32c3/ld/sections.ld, build path left out) */\n"
+              "/* source-sha256: %s (framework-arduinoespressif32-libs/esp32c3/ld/sections.ld, build path and empty "
+              "lines left out) */\n"
               "/* options: %s */\n"
               "/* kept in IRAM: %s */\n" % (digest, ", ".join("CONFIG_%s=%s" % kv for kv in sorted(overrides.items())),
                                             ", ".join(e for es in keep.values() for e in es)))
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as f:
+    with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(header + text)
     print("%d fragments, %d libraries -> %s" % (len(fragments), len(libs), args.out), file=sys.stderr)
 
