@@ -352,6 +352,15 @@ class HalDisplay {
   // after every refresh and the UC8253's after a full sync, with its conditioning passes; its Indexing popup is built
   // through already, borrowSecondaryBufferDuringRefresh, the page refresh has not been tried).
   bool refreshLeavesBusToCard() const;
+  // Whether the card can be read while a refresh started with triggerDisplay() runs, by a caller that touches no
+  // display method (nor the frame buffers) until it lets the refresh finish: any display call finishes it first, under
+  // the bus lock. Looser than refreshLeavesBusToCard(), which also lends the secondary out meanwhile. True where the
+  // refresh is started without waiting for it (supportsAsyncRefresh(): not under Dark Mode's inversion) and the card
+  // has a bus of its own, or shares the panel's with a controller that leaves it alone during the waveform: every SPI
+  // panel but the T5S3's (a host task clocks the waveform out; card traffic beside it has not been tried). The X3,
+  // measured 2026-12-01: 1.06 MB read through the wake's full sync, the waveform (936 ms) and its finish (1,213 ms)
+  // unchanged to the millisecond and every byte as read again afterwards.
+  bool cardReadableDuringRefresh() const;
   // Sleeps until the pending refresh's waveform has ended, WITHOUT the bus lock every other display entry point takes,
   // so that the card can be read meanwhile. Only where refreshLeavesBusToCard(). The finish is still owed:
   // completeDisplay() next, which takes the lock and finds the waveform over. Returns at once with nothing pending.
