@@ -350,7 +350,11 @@ reader's pre-reboot image warm pass.
 
 Deep sleep: `SleepActivity` releases the secondary for cover and custom screens and never reallocs;
 waking resets the chip. Quick Resume saves `getFrameBuffer()` to the SD card after the sleep screen
-(`saveSleepFrameBuffer()`); on wake `loadSleepFrameBuffer()` loads it and pushes it with HALF.
+(`saveSleepFrameBuffer()`). Any other sleep screen, sleeping from the reader, saves the page on the glass before
+the sleep screen draws (`saveWakePage()`: synced from the secondary while `secondaryHoldsFrameOnScreen()`, where
+`HalDisplay::cardReadableDuringRefresh()`, not for a protected book). On wake `loadSleepFrameBuffer()` loads either
+and pushes it with HALF, started without waiting where the card can be read meanwhile: the book opens during the
+waveform, and the reader's first refresh finishes it.
 
 ### Code patterns
 

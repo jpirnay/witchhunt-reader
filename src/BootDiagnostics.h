@@ -65,7 +65,7 @@ enum class BootPhase : uint8_t {
   SdMount,         // Storage.begin()
   ConfigLoad,      // settings, app state, i18n, KOReader, OPDS, weather, theme
   DisplayFonts,    // panel init + framebuffer alloc + font registration + SD font scan
-  FirstPaint,      // splash / quick-resume frame handed to the panel (logo now visible)
+  FirstPaint,      // splash / restored page handed to the panel (visible; a page started async: started)
   StoreLoad,       // clock, recent books, bookmarks, reading stats
   ActivityRoute,   // target activity entered (home / reader / recovery)
   PowerRelease,    // wake press released (stable), input sampler about to start
