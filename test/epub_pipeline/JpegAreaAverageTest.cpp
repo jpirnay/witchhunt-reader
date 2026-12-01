@@ -47,6 +47,8 @@ bool decodeGray(const std::string& name, const int width, const int height, Samp
   DirectGray8Writer writer;
   writer.init(renderer, canvas.data(), kPanelW);
   RenderConfig config;
+  config.x = 0;  // RenderConfig leaves the position uninitialised
+  config.y = 0;
   config.maxWidth = width;
   config.maxHeight = height;
   config.useExactDimensions = true;
