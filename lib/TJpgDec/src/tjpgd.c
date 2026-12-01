@@ -262,6 +262,7 @@ static JRESULT create_huffman_tbl(                     /* 0:OK, !0:Failed */
   return JDR_OK;
 }
 
+#if JD_FASTDECODE != 2 /* CrossPoint: with the lookup tables mcu_load reads through a BitReader (below) */
 /*-----------------------------------------------------------------------*/
 /* Extract a huffman decoded data from input stream                      */
 /*-----------------------------------------------------------------------*/
@@ -490,6 +491,7 @@ static JD_FASTPATH int bitext(                  /* >=0: extracted data, <0: erro
   return (int)(w >> ((wbit - nbit) % 32));
 #endif
 }
+#endif /* JD_FASTDECODE != 2 */
 
 /*-----------------------------------------------------------------------*/
 /* Process restart interval                                              */
@@ -679,6 +681,106 @@ static JD_FASTPATH void block_idct(int32_t* src, /* Input block data (de-quantiz
   }
 }
 
+#if JD_FASTDECODE == 2
+/*-----------------------------------------------------------------------*/
+/* Entropy-coded bits for mcu_load, held in locals (CrossPoint)          */
+/*-----------------------------------------------------------------------*/
+/* Upstream's huffext() and bitext() load the bit reader from JDEC and store it back on every call,
+/  a few times per coefficient. mcu_load keeps it in a BitReader for a whole MCU instead and stores
+/  it once (image decoder review 2026-11-30, P2). These functions take the same bytes, drop the same
+/  0xFF stuffing and feed the same 0xFF bits once a marker has stalled the stream as huffext() and
+/  bitext() did, so the output is bit-identical. They are always inlined: a BitReader whose address
+/  reached a call would have to stay in memory, which is what this avoids. */
+typedef struct {
+  uint8_t* dp;       /* Next byte in inbuf */
+  size_t dc;         /* Bytes left in inbuf */
+  uint32_t w;        /* Bit buffer: its low wbit bits are the next ones, the bits above them are spent */
+  unsigned int wbit; /* Bits in w */
+} BitReader;
+
+/* The next input byte, refilling inbuf when it is empty; -1 when the input has ended. */
+static inline __attribute__((always_inline)) int br_byte(JDEC* jd, BitReader* br) {
+  if (!br->dc) {
+    br->dp = jd->inbuf;
+    br->dc = jd->infunc(jd, br->dp, JD_SZBUF);
+    if (!br->dc) return -1;
+  }
+  br->dc--;
+  return *br->dp++;
+}
+
+/* At least n (1..16) bits in the buffer. */
+static inline __attribute__((always_inline)) JRESULT br_need(JDEC* jd, BitReader* br, unsigned int n) {
+  while (br->wbit < n) {
+    int b = 0xFF; /* The stream has stalled at a marker: feed stuff bits */
+    if (!jd->marker) {
+      b = br_byte(jd, br);
+      if (b == 0xFF) { /* 0xFF 0x00 is a data 0xFF; 0xFF and any other byte is a marker */
+        b = br_byte(jd, br);
+        if (b < 0) return JDR_INP;
+        if (b != 0) jd->marker = (uint8_t)b;
+        b = 0xFF;
+      } else if (b < 0) {
+        return JDR_INP;
+      }
+    }
+    br->w = br->w << 8 | (uint32_t)b;
+    br->wbit += 8;
+  }
+  return JDR_OK;
+}
+
+/* The next Huffman-coded value of table id, class cls (0:DC, 1:AC), or a negative error code, as huffext() returns
+/  it. */
+static inline __attribute__((always_inline)) int br_huff(JDEC* jd, BitReader* br, unsigned int id, unsigned int cls) {
+  const uint8_t *hb, *hd;
+  const uint16_t* hc;
+  unsigned int d, nc, bl;
+
+  if (br_need(jd, br, 16)) return 0 - (int)JDR_INP;
+  d = (unsigned int)(br->w >> (br->wbit - HUFF_BIT)) & HUFF_MASK; /* Short code as table index */
+  if (cls) {
+    d = jd->hufflut_ac[id][d];
+    if (d != 0xFFFF) {      /* A short code: b15..8 its length, b7..0 zero run and following data bits */
+      br->wbit -= d >> 8;
+      return d & 0xFF;
+    }
+  } else {
+    d = jd->hufflut_dc[id][d];
+    if (d != 0xFF) {        /* A short code: b7..4 its length, b3..0 following data bits */
+      br->wbit -= d >> 4;
+      return d & 0xF;
+    }
+  }
+
+  /* Incremental search for the codes longer than HUFF_BIT */
+  hb = jd->huffbits[id][cls] + HUFF_BIT;
+  hc = jd->huffcode[id][cls] + jd->longofs[id][cls];
+  hd = jd->huffdata[id][cls] + jd->longofs[id][cls];
+  for (bl = HUFF_BIT + 1; bl <= 16; bl++) {
+    nc = *hb++;
+    if (nc) {
+      d = (unsigned int)(br->w >> (br->wbit - bl)) & ((1u << bl) - 1);
+      do {
+        if (d == *hc++) {
+          br->wbit -= bl;
+          return *hd;
+        }
+        hd++;
+      } while (--nc);
+    }
+  }
+  return 0 - (int)JDR_FMT1; /* Err: code not found (may be collapted data) */
+}
+
+/* The next n (1..16) bits, or a negative error code, as bitext() returns them. */
+static inline __attribute__((always_inline)) int br_bits(JDEC* jd, BitReader* br, unsigned int n) {
+  if (br_need(jd, br, n)) return 0 - (int)JDR_INP;
+  br->wbit -= n;
+  return (int)((br->w >> br->wbit) & ((1u << n) - 1));
+}
+#endif
+
 /*-----------------------------------------------------------------------*/
 /* Load all blocks in an MCU into working buffer                         */
 /*-----------------------------------------------------------------------*/
@@ -687,14 +789,30 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
 ) {
   int32_t* tmp = (int32_t*)jd->workbuf; /* Block working buffer for de-quantize and IDCT */
   int d, e;
-  unsigned int blk, nby, i, bc, z, id, idAc, cmp;
+  unsigned int blk, nby, nblk, i, bc, z, id, idAc, cmp;
   jd_yuv_t* bp;
   const int32_t* dqf;
+#if JD_FASTDECODE == 2
+  BitReader br;
+
+  br.dp = jd->dptr;
+  br.dc = jd->dctr;
+  br.w = jd->wreg;
+  br.wbit = jd->dbit % 32;
+#define HUFFEXT(id, cls) br_huff(jd, &br, id, cls)
+#define BITEXT(n) br_bits(jd, &br, n)
+#else
+#define HUFFEXT(id, cls) huffext(jd, id, cls)
+#define BITEXT(n) bitext(jd, n)
+#endif
 
   nby = jd->msx * jd->msy; /* Number of Y blocks (1, 2 or 4) */
   bp = jd->mcubuf;         /* Pointer to the first block of MCU */
+  /* CrossPoint: gray output reads only the Y blocks, so a one-component frame skips the two C blocks it would fill
+  /  with 128 */
+  nblk = (JD_FORMAT == 2 && jd->ncomp != 3) ? nby : nby + 2;
 
-  for (blk = 0; blk < nby + 2; blk++) {    /* Get nby Y blocks and two C blocks */
+  for (blk = 0; blk < nblk; blk++) {       /* Get nby Y blocks and two C blocks */
     cmp = (blk < nby) ? 0 : blk - nby + 1; /* Component number 0:Y, 1:Cb, 2:Cr */
 
     if (cmp && jd->ncomp != 3) { /* Clear C blocks if not exist (monochrome image) */
@@ -705,12 +823,12 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
       idAc = jd->hsel[cmp] & 15; /* and the AC one */
 
       /* Extract a DC element from input stream */
-      d = huffext(jd, id, 0);             /* Extract a huffman coded data (bit length) */
+      d = HUFFEXT(id, 0);                 /* Extract a huffman coded data (bit length) */
       if (d < 0) return (JRESULT)(0 - d); /* Err: invalid code or input */
       bc = (unsigned int)d;
       d = jd->dcv[cmp];                     /* DC value of previous block */
       if (bc) {                             /* If there is any difference from previous block */
-        e = bitext(jd, bc);                 /* Extract data bits */
+        e = BITEXT(bc);                     /* Extract data bits */
         if (e < 0) return (JRESULT)(0 - e); /* Err: input */
         bc = 1 << (bc - 1);                 /* MSB position */
         if (!(e & bc)) e -= (bc << 1) - 1;  /* Restore negative value if needed */
@@ -724,14 +842,14 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
       memset(&tmp[1], 0, 63 * sizeof(int32_t)); /* Initialize all AC elements */
       z = 1;                                    /* Top of the AC elements (in zigzag-order) */
       do {
-        d = huffext(jd, idAc, 1);           /* Extract a huffman coded value (zero runs and bit length) */
+        d = HUFFEXT(idAc, 1);               /* Extract a huffman coded value (zero runs and bit length) */
         if (d == 0) break;                  /* EOB? */
         if (d < 0) return (JRESULT)(0 - d); /* Err: invalid code or input error */
         bc = (unsigned int)d;
         z += bc >> 4;                         /* Skip leading zero run */
         if (z >= 64) return JDR_FMT1;         /* Too long zero run */
         if (bc &= 0x0F) {                     /* Bit length? */
-          d = bitext(jd, bc);                 /* Extract data bits */
+          d = BITEXT(bc);                     /* Extract data bits */
           if (d < 0) return (JRESULT)(0 - d); /* Err: input device */
           bc = 1 << (bc - 1);                 /* MSB position */
           if (!(d & bc)) d -= (bc << 1) - 1;  /* Restore negative value if needed */
@@ -757,6 +875,14 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
 
     bp += 64; /* Next block */
   }
+#undef HUFFEXT
+#undef BITEXT
+#if JD_FASTDECODE == 2
+  jd->dptr = br.dp;
+  jd->dctr = br.dc;
+  jd->wreg = br.w;
+  jd->dbit = (uint8_t)br.wbit;
+#endif
 
   return JDR_OK; /* All blocks have been loaded successfully */
 }

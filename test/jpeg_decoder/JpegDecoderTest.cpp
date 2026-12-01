@@ -299,6 +299,88 @@ TEST(JpegDecoder, DecodesWithTheHuffmanTablesTheScanSelects) {
 }
 
 // ---------------------------------------------------------------------------
+// The decoder's exact output, pinned: each baseline fixture at every scale, as the result, the
+// extent and a hash of the pixels. Between them the fixtures take every MCU layout (one-block gray,
+// 1x1, 2x1 and 2x2 colour, part-filled at the edges), Huffman codes longer than the 10-bit lookup,
+// restart markers and a stream that ends without EOI. A change to the decoder that is meant to be
+// bit-identical leaves every row alone; one that changes pixels shows here which scales it changed.
+// ---------------------------------------------------------------------------
+namespace {
+
+uint32_t fnv1a(const std::vector<uint8_t>& bytes) {
+  uint32_t hash = 2166136261u;
+  for (const uint8_t b : bytes) hash = (hash ^ b) * 16777619u;
+  return hash;
+}
+
+}  // namespace
+
+TEST(JpegDecoder, BaselineFixturesDecodeToTheirPinnedPixels) {
+  struct Pin {
+    const char* name;
+    uint8_t scale;
+    JRESULT jr;
+    int width;
+    int height;
+    uint32_t hash;
+  };
+  static const Pin PINS[] = {
+      {"busy_gray.jpg", 0, JDR_OK, 64, 48, 0x89a4d8ccu},
+      {"busy_gray.jpg", 1, JDR_OK, 32, 24, 0xc1770a0eu},
+      {"busy_gray.jpg", 2, JDR_OK, 16, 12, 0x3f9fbecau},
+      {"busy_gray.jpg", 3, JDR_OK, 8, 6, 0x29bda01u},
+      {"busy_444_base.jpg", 0, JDR_OK, 150, 90, 0x9fd737b9u},
+      {"busy_444_base.jpg", 1, JDR_OK, 75, 45, 0x22318baeu},
+      {"busy_444_base.jpg", 2, JDR_OK, 37, 22, 0x47b47fb9u},
+      {"busy_444_base.jpg", 3, JDR_OK, 18, 11, 0xb2d25c0du},
+      {"busy_422_base.jpg", 0, JDR_OK, 117, 61, 0xfb4660f1u},
+      {"busy_422_base.jpg", 1, JDR_OK, 58, 30, 0x38a186f7u},
+      {"busy_422_base.jpg", 2, JDR_OK, 29, 15, 0x72e81edfu},
+      {"busy_422_base.jpg", 3, JDR_OK, 14, 7, 0xbd6f9a28u},
+      {"contrast_420.jpg", 0, JDR_OK, 96, 64, 0x1b9c4ff5u},
+      {"contrast_420.jpg", 1, JDR_OK, 48, 32, 0xc79c33bcu},
+      {"contrast_420.jpg", 2, JDR_OK, 24, 16, 0xf1f489b9u},
+      {"contrast_420.jpg", 3, JDR_OK, 12, 8, 0x119ba5b3u},
+      {"odd_420.jpg", 0, JDR_OK, 35, 53, 0xd983532u},
+      {"odd_420.jpg", 1, JDR_OK, 17, 26, 0x44601146u},
+      {"odd_420.jpg", 2, JDR_OK, 8, 13, 0xb160cd84u},
+      {"odd_420.jpg", 3, JDR_OK, 4, 6, 0x5a838020u},
+      {"prog_full_420_base.jpg", 0, JDR_OK, 203, 141, 0xa1c1efe8u},
+      {"prog_full_420_base.jpg", 1, JDR_OK, 101, 70, 0x91f1c3edu},
+      {"prog_full_420_base.jpg", 2, JDR_OK, 50, 35, 0x1579867fu},
+      {"prog_full_420_base.jpg", 3, JDR_OK, 25, 17, 0x15ab0d5u},
+      {"prog_full_420_base_rst.jpg", 0, JDR_OK, 203, 141, 0xa1c1efe8u},
+      {"prog_full_420_base_rst.jpg", 1, JDR_OK, 101, 70, 0x91f1c3edu},
+      {"prog_full_420_base_rst.jpg", 2, JDR_OK, 50, 35, 0x1579867fu},
+      {"prog_full_420_base_rst.jpg", 3, JDR_OK, 25, 17, 0x15ab0d5u},
+      {"ramp_420_480.jpg", 0, JDR_OK, 480, 32, 0xfd79b345u},
+      {"ramp_420_480.jpg", 1, JDR_OK, 240, 16, 0xd388ae45u},
+      {"ramp_420_480.jpg", 2, JDR_OK, 120, 8, 0x5a6375c5u},
+      {"ramp_420_480.jpg", 3, JDR_OK, 60, 4, 0xea2c456du},
+      {"thin_hlines_gray.jpg", 0, JDR_OK, 32, 600, 0x5bfcb905u},
+      {"thin_hlines_gray.jpg", 1, JDR_OK, 16, 300, 0x775f4a65u},
+      {"thin_hlines_gray.jpg", 2, JDR_OK, 8, 150, 0xda45ed2du},
+      {"thin_hlines_gray.jpg", 3, JDR_OK, 4, 75, 0xcd07aea9u},
+      {"thin_lines_gray.jpg", 0, JDR_OK, 600, 32, 0xb4d36f05u},
+      {"thin_lines_gray.jpg", 1, JDR_OK, 300, 16, 0x1934ac85u},
+      {"thin_lines_gray.jpg", 2, JDR_OK, 150, 8, 0xed129b5u},
+      {"thin_lines_gray.jpg", 3, JDR_OK, 75, 4, 0x22e139a9u},
+      {"thin_lines_gray_noeoi.jpg", 0, JDR_INP, 600, 32, 0xbbbbe835u},
+      {"thin_lines_gray_noeoi.jpg", 1, JDR_INP, 300, 16, 0x8d6f11du},
+      {"thin_lines_gray_noeoi.jpg", 2, JDR_INP, 150, 8, 0xc41eeaa9u},
+      {"thin_lines_gray_noeoi.jpg", 3, JDR_INP, 75, 4, 0x5be19364u},
+  };
+  for (const Pin& pin : PINS) {
+    SCOPED_TRACE(std::string(pin.name) + " at 1/" + std::to_string(1 << pin.scale));
+    const DecodeResult dec = decodeGray(fixture(pin.name), pin.scale);
+    const uint32_t hash = fnv1a(dec.gray);
+    EXPECT_TRUE(dec.jr == pin.jr && dec.outRight == pin.width && dec.outBottom == pin.height && hash == pin.hash)
+        << "decoded as {\"" << pin.name << "\", " << int{pin.scale} << ", " << int{dec.jr} << ", " << dec.outRight
+        << ", " << dec.outBottom << ", 0x" << std::hex << hash << "u}";
+  }
+}
+
+// ---------------------------------------------------------------------------
 // ProgressiveJpeg::decodeResized: the 1/8 decode resampled to a box, the converters' last resort
 // when the heap holds no finer scale's workspace. The 1/8 levels are whole blocks' averages, so it
 // interpolates between them in both axes.

@@ -14,7 +14,10 @@
  * jd_decomp itself now calls -- in tjpgd.c/tjpgd.h (JDCURSOR); tjpgd.h is otherwise
  * verbatim.
  * Also CrossPoint's: the Huffman tables each component's scan selects (JDEC::hsel, set in
- * jd_prepare's SOS case and read by mcu_load) -- upstream took them from the component's position.
+ * jd_prepare's SOS case and read by mcu_load) -- upstream took them from the component's position;
+ * mcu_load's entropy decode through a BitReader held in locals for the whole MCU (with
+ * JD_FASTDECODE 2; huffext/bitext remain for the other levels), and no C blocks for a
+ * one-component frame under gray output.
  */
 
 #define JD_SZBUF 512
