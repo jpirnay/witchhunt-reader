@@ -590,7 +590,7 @@ const BatteryMonitor& batteryMonitor() {
 }
 }  // namespace
 
-bool HalPowerManager::isExternalPowerPresent() const { return gpio.isUsbConnected() || chargerInputPower(); }
+bool HalPowerManager::isExternalPowerPresent() const { return gpio.isUsbConnectedCached() || chargerInputPower(); }
 
 bool HalPowerManager::wasChargerInputChanged() {
   const bool now = chargerInputPower();

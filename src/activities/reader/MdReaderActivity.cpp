@@ -893,7 +893,8 @@ void MdReaderActivity::render(RenderLock&&) {
   renderer.clearScreen();
   renderPage();
 
-  saveProgress();
+  // Written by loop(), off this pass and its lock (DeferredProgressSave).
+  progressSave.post(currentPage);
 }
 
 int MdReaderActivity::drawSpanAt(const int x, const int y, const MdParser::Span& span, const bool tableLine) const {

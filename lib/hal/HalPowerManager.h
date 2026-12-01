@@ -189,11 +189,14 @@ class HalPowerManager {
   // Get battery percentage (range 0-100)
   uint16_t getBatteryPercentage() const;
 
-  // Power is coming in: what the charging bolt and "Charging" show. A USB host link always counts
-  // (HalGPIO::isUsbConnected()). A wall charger enumerates nothing, so a board whose charger IC reports its input
+  // Power is coming in: what the charging bolt and "Charging" show. A USB host link or cable always counts, as the
+  // loop last sampled it (HalGPIO::isUsbConnectedCached()): the status bar asks on every draw, from the render task,
+  // and on the X3 a fresh isUsbConnected() is a fuel-gauge I2C read. The sample is the same verdict whose change
+  // (wasUsbStateChanged()) triggers the battery icon's redraw, so the icon shows the edge it was redrawn for. A wall
+  // charger enumerates nothing, so a board whose charger IC reports its input
   // (HalCapabilities::chargerReportsInputPower()) asks the charger too, at most once per BATTERY_POLL_MS under the
-  // I2C lock: the status bar asks on every draw, from the render task. isUsbConnected() keeps its own meaning, a
-  // link or cable, for the light-sleep, serial-log and wake decisions that hang on it.
+  // I2C lock. isUsbConnected() keeps its own meaning, a fresh reading of link or cable, for the serial-log and wake
+  // decisions that hang on it.
   bool isExternalPowerPresent() const;
 
   // Loop task: true once each time the charger IC's answer changes, so the battery icon redraws when a wall charger
