@@ -35,8 +35,13 @@ never the differential transition.
 
 **Open.** Five host-buffer defects (D1-D5) were found by code reading on 2026-09-23, fixed on a branch,
 flashed, and reverted when they turned out not to cause the X3 sleep ghost. D1 was re-landed (SDK
-`4a320d6`: `cleanupGrayscaleWithPreviousBuffer()` accepts only `frameBufferActive`). D2-D5 are the four
-items below.
+`4a320d6`: `cleanupGrayscaleWithPreviousBuffer()` accepts only `frameBufferActive`). D2, D3 and D5 are the
+items below. D4 is closed as no defect (2026-12-01). It said Quick Resume saves the slot the moon refresh's swap
+leaves behind, "the page without the moon (or, with AA off, the page before)". That slot is the frame displayed
+before the sleep screen, the current page, and the wake covers the moon's place with its loading icon. On an X3 with
+AA off, after three page turns, the wake's first frame showed the current page (5/20) and no moon. The proposed fix,
+a sync before the write, would have saved the moon frame, and under D3's trigger the stale page drawn into it
+(comment at `saveSleepFrameBuffer()` in `main.cpp`).
 
 **Why it matters.** Each one composites or saves the wrong frame in a specific state. None of them was
 the observed symptom, so none has device evidence yet.
@@ -75,6 +80,9 @@ available. Reverted with the rest.
 replace runs `EpubReaderActivity::onExit()`, which calls `restoreCurrentPageToBufferIfPreRendered()`,
 so there only the sync half is missing.
 
+The Quick Resume frame file is not affected: it is saved after the moon refresh's swap, so it holds the frame
+displayed before the sleep screen, not the moon frame drawn here.
+
 **Narrowed.** With AA on it is correct: every completed or aborted AA pass ends in
 `cleanupGrayscaleWithPreviousBuffer()`, which copies the displayed frame into the write buffer (X3,
 2026-09-24: Overlay sleep after two quick turns showed the current page). Still possible with AA off,
@@ -83,19 +91,6 @@ or for a sleep in the ~0.5 s before the deferred AA pass runs.
 **Tried.** `goToSleep()` running the pair under a `RenderLock` before the pump. Reverted.
 
 **Next.** Repeat the test with AA off. Re-land only if it shows the previous page.
-
-## D4: Quick Resume saves the post-swap slot
-
-**Open.** `SleepActivity::renderLastScreenSleepScreen()` draws the moon and calls `displayBuffer()` (HALF, or FAST
-where Dark Mode's moon goes out fast, `DarkMode::moonGoesOutFast()`), which swaps. `saveSleepFrameBuffer()` in
-`main.cpp` then writes `renderer.getFrameBuffer()`, which is now the other slot: the page without the moon (or, with
-AA off, the page before), not what the panel shows.
-
-**Why it matters.** On wake, `loadSleepFrameBuffer()` restores that frame as the reader page.
-
-**Tried.** Nothing on a device. The wake check (does the restored frame show the moon?) never ran.
-
-**Next.** Run the check. The fix is to call `syncWriteBufferFromDisplayed()` before the write.
 
 ## D5: a resident secondary can hold a frame that was never displayed
 
@@ -538,6 +533,25 @@ gray-level plan) is in [grayscale-aa-rendering.md](../grayscale-aa-rendering.md#
   resets it.
 - **16-level text (Picco):** has no soft level under #871's paths; the pull pass pulls deep levels back instead. The
   firmware does not use 16-level text.
+
+## X3 wake refresh: 2.3 s of waveform (for the review of all refresh modes)
+
+**Open, parked for that review (2026-12-01).** The first refresh after every X3 wake is the full sync that
+`Uc8253X3Driver::begin()` arms (`_initialFullSyncsRemaining = 1`). Measured on master `d2a5a8fd7`, both resume paths:
+panel power-on 128 ms, `_full` 934 ms, `delay(200)`, the `_normal` settle pass 459 ms, the no-op `_fast` settle
+433 ms: `displayBuffer mode=HALF took 2302 ms`. The page is on the glass after `_full`; the last two passes change
+nothing visible, but they hold the panel, so the first turn waits for them. On a plain reader resume the refresh is
+half of the 4.5 s from app start to page.
+
+**Options.**
+- YACP wakes from a cover sleep screen with a plain `_half` and no forced sync: "After seamless begin(), UC8253 Half
+  drives each pixel to its target independently of the previous plane" (`restorePageFromSleepCover()`,
+  `yacp2/lib/hal/HalDisplay.cpp:76-85`, tag `v2.0.0-yacp.877`). About 460 ms instead of 2.3 s. Whether `_half` clears a
+  four-level cover or sleep image without residue is untested here.
+- Run the no-op `_fast` settle ("the first differential after a full garbles on X3") just before the first FAST that
+  needs it, instead of inside the wake refresh.
+
+**Next.** Decide in the refresh-mode review, with photographs of a gray cover replaced by `_half` against the full sync.
 
 ## For the next SDK resync
 
