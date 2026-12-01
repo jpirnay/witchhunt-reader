@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 
 #include "../../../../src/fontIds.h"
 #include "../../Epub.h"
@@ -628,11 +629,14 @@ void ImageBlock::renderPlaceholder(GfxRenderer& renderer, const int x, const int
   constexpr int PADDING = 6;
 
   if (kind == Placeholder::LowMemory && lowMemoryDrawn_ < UINT16_MAX) lowMemoryDrawn_++;
+  // The box this block takes on the page: a slice of a split picture (makeCrop) only its own rows. The whole
+  // picture's height ran a slice's box over what follows it on the page, past the screen for a picture near its end.
+  const int boxH = srcHeight_ > 0 ? srcHeight_ : height;
   // The failed picture's frame is the decoder's (framedGap), which leaves a box past the screen undrawn: so does this.
   const bool offScreen =
-      x < 0 || y < 0 || x + width > renderer.getScreenWidth() || y + height > renderer.getScreenHeight();
+      x < 0 || y < 0 || x + width > renderer.getScreenWidth() || y + boxH > renderer.getScreenHeight();
   if (kind == Placeholder::Failed && offScreen) return;
-  renderer.drawRect(x, y, width, height, BORDER, true);
+  renderer.drawRect(x, y, width, boxH, BORDER, true);
   if (kind == Placeholder::Failed) return;  // as the decoder's own frame for a file it cannot draw (framedGap)
 
   const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
@@ -642,9 +646,9 @@ void ImageBlock::renderPlaceholder(GfxRenderer& renderer, const int x, const int
   const int lineCount = large ? (hasAlt ? 3 : 2) : (hasAlt ? 2 : 1);
   const int totalTextH = lineH * lineCount;
 
-  if (lineH > 0 && width > PADDING * 2 && height > totalTextH + PADDING * 2) {
+  if (lineH > 0 && width > PADDING * 2 && boxH > totalTextH + PADDING * 2) {
     const int textX = x + PADDING;
-    const int textY = y + (height - totalTextH) / 2;
+    const int textY = y + (boxH - totalTextH) / 2;
     if (!large) {
       if (hasAlt) renderer.drawText(UI_10_FONT_ID, textX, textY, altText.c_str());
       renderer.drawText(UI_10_FONT_ID, textX, textY + lineH * (lineCount - 1),
@@ -754,6 +758,23 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
   // Leaving both variants untoned is also what keeps them interchangeable inputs: they now
   // differ only in ditherer (1-bit Atkinson vs 4-level Bayer) over an identical grey stream.
 
+  // A slice of a picture split over pages (makeCrop): the decoders know nothing of srcYOffset_ and draw the whole
+  // picture from (x, y), its top rows in the slice's place and the rest over whatever follows it on the page. Reached
+  // where a page is drawn before its pictures were warmed (a pre-rendered page, the sleep screen). The slice decodes
+  // into the caches alone and is drawn from them, its own rows, as a resumed decode is (below).
+  const bool slice = srcHeight_ > 0;
+  std::optional<GfxRenderer::ScopedCacheOnlyImageWrites> cacheOnly;
+  if (slice) cacheOnly.emplace(renderer);
+  const auto drawSlice = [&]() {
+    cacheOnly.reset();
+    if (renderFromCache(renderer, cachePath, x, y, width, height, srcYOffset_, srcHeight_)) return;
+    // A picture the decoder could not read: its frame, as it draws one for a whole picture (framedGap). Anything else
+    // (a decode parked for input, no heap for the cache) leaves the slice for the next draw.
+    if (decodeFailures_ != nullptr && decodeFailures_->has(failureHash) && renderer.getWriteRows() > 0) {
+      renderPlaceholder(renderer, x, y, Placeholder::Failed);
+    }
+  };
+
   // Shortcut: a PNG the archive stores uncompressed needs no extraction at all — decode it
   // where it lies (see decodePngInPlace). Only attempted while the file is genuinely absent
   // from SD; once extracted, reading the plain file is simpler and no slower.
@@ -763,6 +784,7 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
   // through to the extract exactly as before.
   if (!epubFilePath_.empty() && !epubEntryPath_.empty() && !Storage.exists(imagePath.c_str()) &&
       FsHelpers::hasPngExtension(imagePath) && decodePngInPlace(epubFilePath_, epubEntryPath_, renderer, config)) {
+    if (slice) drawSlice();
     return;
   }
 
@@ -830,6 +852,8 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
   const uint32_t heapShortBefore = image_scratch::heapShortCount();
   const uint32_t decodeFailedBefore = image_scratch::decodeFailedCount();
   bool success = decoder->decodeToFramebuffer(imagePath, renderer, config);
+  // Back to the caller's write window before anything below draws.
+  cacheOnly.reset();
   // The decoder drew the frame itself. What it counted as the file's fault is not tried again until the book closes.
   if (decodeFailures_ != nullptr && image_scratch::decodeFailedCount() != decodeFailedBefore) {
     decodeFailures_->add(failureHash);
@@ -843,7 +867,9 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
     }
     return;
   }
-  if (resuming && !Storage.exists(config.checkpointPath.c_str())) {
+  if (slice) {
+    drawSlice();
+  } else if (resuming && !Storage.exists(config.checkpointPath.c_str())) {
     renderFromCache(renderer, cachePath, x, y, width, height, srcYOffset_, srcHeight_);
   }
 }

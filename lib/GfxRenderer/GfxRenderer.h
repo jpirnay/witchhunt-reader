@@ -1202,15 +1202,20 @@ class GfxRenderer {
   // While one of these is live the raw pixel writers see a zero-row write window and touch no
   // framebuffer byte, while the decoders' pixel caches are written as usual: an image can be
   // decoded into its .pxc without the displayed frame changing. The reader's image lane uses it
-  // to warm the caches of the next few pages between page turns (memory audit 2026-09, R7).
+  // to warm the caches of the next few pages between page turns (memory audit 2026-09, R7). They
+  // nest: one ending inside another leaves the outer one's window shut (ImageBlock opens one for a
+  // slice of a split picture, which the image lane may be decoding under its own).
   struct ScopedCacheOnlyImageWrites {
-    explicit ScopedCacheOnlyImageWrites(const GfxRenderer& r) : renderer_(r) { renderer_.cacheOnlyImageWrites_ = true; }
-    ~ScopedCacheOnlyImageWrites() { renderer_.cacheOnlyImageWrites_ = false; }
+    explicit ScopedCacheOnlyImageWrites(const GfxRenderer& r) : renderer_(r), was_(r.cacheOnlyImageWrites_) {
+      renderer_.cacheOnlyImageWrites_ = true;
+    }
+    ~ScopedCacheOnlyImageWrites() { renderer_.cacheOnlyImageWrites_ = was_; }
     ScopedCacheOnlyImageWrites(const ScopedCacheOnlyImageWrites&) = delete;
     ScopedCacheOnlyImageWrites& operator=(const ScopedCacheOnlyImageWrites&) = delete;
 
    private:
     const GfxRenderer& renderer_;
+    const bool was_;
   };
   bool isStripActive() const { return false; }
   bool glyphIntersectsStrip(int, int, int, int) const { return true; }
