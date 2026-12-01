@@ -117,6 +117,28 @@ TEST_F(ImageDitherPlacementFixture, TheOneBitCacheIsADitherAtTheDrawnSize) {
   EXPECT_LT(blacks, kWidth * kHeight) << "a dither, not a solid block";
 }
 
+// A cache is written at its own path, stamped PXC_MAGIC_PENDING until its last row is in (PixelCache::partPathFor). One
+// a reset cut short is left there pending: no reader replays it, the render deletes it and decodes the picture again.
+TEST_F(ImageDitherPlacementFixture, ACacheAResetCutShortIsDecodedAgain) {
+  ImageBlock image = block();
+  const CachedImage bw = decodeBoth(image);
+  ASSERT_EQ(bw.height, kHeight);
+  {
+    std::fstream cut(image.bwCachePath(), std::ios::binary | std::ios::in | std::ios::out);
+    const uint16_t pending = PixelCache::PXC_MAGIC_PENDING;
+    cut.write(reinterpret_cast<const char*>(&pending), 2);  // as begin() leaves it; the rows hardly matter
+  }
+  fill(0xFF);
+  image.render(renderer, kX, kY, /*forceLoad=*/true, /*monochromeOutput=*/true);
+  const CachedImage again = read(image.bwCachePath());
+  ASSERT_EQ(again.height, kHeight) << "decoded and stamped again";
+  int mismatches = 0;
+  for (int row = 0; row < kHeight; ++row) {
+    for (int col = 0; col < kWidth; ++col) mismatches += black(kX + col, kY + row) != (bw.at(col, row) == 0);
+  }
+  EXPECT_EQ(mismatches, 0) << "drawn as decoded, not from the cut file";
+}
+
 // The B/W pass puts each cached pixel on its own screen pixel at the image's place, and draws nothing outside it.
 TEST_F(ImageDitherPlacementFixture, TheBwPassDrawsTheCacheOnePixelToOne) {
   ImageBlock image = block();
