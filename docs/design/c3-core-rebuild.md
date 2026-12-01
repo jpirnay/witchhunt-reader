@@ -138,8 +138,11 @@ or PHY key changed. The rebuilt `sections.ld` is master's but for its build path
 - **A change of options changes the core's `sections.ld`.** `scripts/iram_budget.py` compares its sha256 with the
   one `ld/esp32c3-iram-budget/sections.ld` was generated from and stops the build. Regenerate with
   `tools/iram-budget/gen_sections_ld.py` (its docstring), then build again. Its `--check` reproduces the rebuilt core's
-  file byte for byte. Both leave the file's `Generated from:` line out of the hash: in a rebuilt core it names the
-  `.pio` directory of the build that made it, so it differs per worktree and per CI runner.
+  file line for line. Both leave two things out of the hash (`source_text` in the generator, which the hook calls):
+  the file's `Generated from:` line, which in a rebuilt core names the `.pio` directory of the build that made it, so
+  it differs per worktree and per CI runner; and empty lines. A core rebuilt on Windows has an `sdkconfig.h` with CRLF
+  line ends, and the template's preprocessing (`-C` keeps comments) breaks each line of that header's comment twice:
+  its `sections.ld` has three more empty lines than Linux's and is otherwise the same (2026-12-01, `default`).
 - **The rebuild run itself is not checked.** pioarduino's hybrid compile sets `ARDUINO_LIB_COMPILE_FLAG=Build`,
   compiles the IDF libraries with the prebuilt core still installed, copies them in, and links the firmware in a child
   `pio run`. `scripts/iram_budget.py` stands aside in that outer run (on a cold cache its check would stop the rebuild

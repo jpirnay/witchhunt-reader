@@ -127,10 +127,10 @@ The rules come from incidents on this X3 (writing over the owner's firmware, boo
     take its firmware.
 - **Sizes:** compare with a master build in the same worktree. The same code built in two worktrees differs by a few
   hundred bytes.
-- **On Windows the rebuilt C3 core does not match CI's** (2026-11-30): its `esp32c3/ld/sections.ld` hashes differently
-  from the Linux one `ld/esp32c3-iram-budget/sections.ld` was generated from, with line endings and the build path
-  left out, so `scripts/iram_budget.py` stops the link. Nothing here explains the difference yet. For a device run,
-  flash CI's `firmware.bin` (and its `web-*.bin`) from the PR's X3/X4 leg instead: CI builds pull requests only.
+- **A C3 core rebuilt on Windows matches CI's** but for three empty lines in a comment of its `esp32c3/ld/sections.ld`
+  (its `sdkconfig.h` has CRLF line ends; `docs/design/c3-core-rebuild.md`, "Working with it"). The IRAM budget check
+  leaves empty lines out of its hash since 2026-12-01; before that, `scripts/iram_budget.py` stopped every Windows C3
+  link. `tools/iram-budget/gen_sections_ld.py` runs on Windows too (from a venv, `fetch_idf.sh` in Git Bash).
 
 ## Branches
 

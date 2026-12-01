@@ -10,10 +10,11 @@ disabled, and the unused RMT interrupt handlers, placed in flash instead of IRAM
 same SRAM as the heap, so every byte that leaves .iram0.text is a byte of heap at boot.
 
 The generated script is only valid for the libraries it was generated against. Its header records the sha256 of the
-platform's sections.ld it was derived from (its "Generated from:" line, a build path, left out); when the platform's
-file differs (pioarduino updated its libraries, or custom_sdkconfig changed and the core was rebuilt), the build stops
-here: regenerate (see gen_sections_ld.py) rather than link a stale script. It was generated for the DIO flash mode's
-libspi_flash.a; any other flash mode stops the build too.
+platform's sections.ld it was derived from (its "Generated from:" line, a build path, and its empty lines left out:
+gen_sections_ld.py's source_digest, which this script calls); when the platform's file differs (pioarduino updated its
+libraries, or custom_sdkconfig changed and the core was rebuilt), the build stops here: regenerate (see
+gen_sections_ld.py) rather than link a stale script. It was generated for the DIO flash mode's libspi_flash.a; any
+other flash mode stops the build too.
 
 ESP32-S3 and ESP32 envs (X4 Pro, LilyGo T5S3, Murphy) are left alone.
 
@@ -23,7 +24,7 @@ a library path ahead of the platform's would find our file too, but SCons leaves
 and the build cache then hands back an ELF linked with the other script.
 """
 
-import hashlib
+import importlib.util
 import os
 import re
 
@@ -51,13 +52,14 @@ if board.get("build.mcu", "") == "esp32c3" and not rebuild_pass:
     if not m:
         print("iram_budget: %s has no source-sha256 header" % ours)
         env.Exit(1)  # noqa: F821
+    # The hash the generator recorded, computed by the generator's own function: it leaves out the build path and the
+    # empty lines a core rebuilt on Windows adds (gen_sections_ld.py, source_text).
+    spec = importlib.util.spec_from_file_location(
+        "gen_sections_ld", os.path.join(project, "tools", "iram-budget", "gen_sections_ld.py"))
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
     with open(original, encoding="utf-8") as f:
-        text = f.read()
-    # A rebuilt core's sections.ld names the absolute .pio directory it was built in; as in
-    # tools/iram-budget/gen_sections_ld.py (without_build_path), that line is left out of the hash.
-    text = re.sub(r"^/\* Generated from: .* \*/$", "/* Generated from: esp_system/ld/sections.ld.in */", text, count=1,
-                  flags=re.M)
-    actual = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        actual = gen.source_digest(f.read())
     if actual != m.group(1):
         print("iram_budget: ERROR: the platform's %s (sha256 %s) is not the one %s was generated from (%s)."
               % (original, actual, ours, m.group(1)))
