@@ -26,6 +26,7 @@ namespace {
 
 const char* kBook = CORPUS_DIR "/test_png_images.epub";
 const char* kEntry = "OEBPS/images/scaling_test.png";
+const char* kJpegBook = CORPUS_DIR "/test_jpeg_images.epub";
 constexpr int kWidth = 120;
 constexpr int kHeight = 160;
 // Where the image is drawn. Landscape counter-clockwise is the identity transform on the stub's panel, so a screen
@@ -62,6 +63,10 @@ struct ImageDitherPlacementFixture : testing::Test {
   }
 
   ImageBlock block() const { return ImageBlock((work / "img.png").string(), kWidth, kHeight, "", kBook, kEntry); }
+  // A baseline JPEG, extracted to the card before it is decoded (the PNG above is decoded where it lies in the book).
+  ImageBlock jpegBlock() const {
+    return ImageBlock((work / "img.jpg").string(), kWidth, kHeight, "", kJpegBook, "OEBPS/images/centering_test.jpg");
+  }
 
   void fill(const uint8_t byte) const { std::memset(renderer.getWriteTarget(), byte, kStride * kRows); }
   bool black(const int x, const int y) const {
@@ -158,6 +163,61 @@ TEST_F(ImageDitherPlacementFixture, ASplitImageContinuesTheSameDither) {
   for (int col = 0; col < kWidth; ++col) {
     EXPECT_FALSE(black(kX + col, kY + kRowsDrawn)) << "drawn past the piece at column " << col;
   }
+}
+
+// A piece drawn before any cache of its picture exists (a pre-rendered page, the sleep screen) is decoded, and the
+// decoders know only the whole picture: they drew it all from the piece's place, its top rows where the piece's belong
+// and the rest over what follows the piece on the page. The piece draws its own rows, as from the cache.
+TEST_F(ImageDitherPlacementFixture, APieceDecodedWithoutItsCacheDrawsItsOwnRows) {
+  constexpr int kFrom = 60;
+  constexpr int kRowsDrawn = 50;
+  for (const bool jpeg : {false, true}) {
+    SCOPED_TRACE(jpeg ? "JPEG, extracted" : "PNG, decoded in place");
+    fs::remove_all(work);
+    fs::create_directories(work);
+    ImageBlock image = jpeg ? jpegBlock() : block();
+    ASSERT_FALSE(image.hasPixelCache());
+    const auto piece = image.makeCrop(kFrom, kRowsDrawn);
+    fill(0xFF);
+    piece->render(renderer, kX, kY, /*forceLoad=*/true, /*monochromeOutput=*/true);
+    const CachedImage bw = read(image.bwCachePath());
+    ASSERT_EQ(bw.height, kHeight) << "the decode caches the whole picture";
+    int mismatches = 0;
+    for (int row = 0; row < kRowsDrawn; ++row) {
+      for (int col = 0; col < kWidth; ++col) {
+        mismatches += black(kX + col, kY + row) != (bw.at(col, kFrom + row) == 0);
+      }
+    }
+    EXPECT_EQ(mismatches, 0) << "the piece's own rows of the dither";
+    int outside = 0;
+    for (int y = 0; y < kRows; ++y) {
+      for (int x = 0; x < kStride * 8; ++x) {
+        const bool inPiece = x >= kX && x < kX + kWidth && y >= kY && y < kY + kRowsDrawn;
+        outside += !inPiece && black(x, y);
+      }
+    }
+    EXPECT_EQ(outside, 0) << "drawn outside the piece";
+  }
+}
+
+// The image lane warms the caches of the next pages with the framebuffer shut (ScopedCacheOnlyImageWrites). A piece
+// shuts it again for its own decode and opens it to draw from the cache: inside the lane it must stay shut, for the
+// piece and for every picture decoded after it, or they drew over the page on screen.
+TEST_F(ImageDitherPlacementFixture, APieceInTheImageLaneDrawsNothing) {
+  ImageBlock image = block();
+  ImageBlock other = jpegBlock();
+  const auto piece = image.makeCrop(60, 50);
+  fill(0xFF);
+  {
+    const GfxRenderer::ScopedCacheOnlyImageWrites lane(renderer);
+    piece->render(renderer, kX, kY, /*forceLoad=*/true, /*monochromeOutput=*/true);
+    EXPECT_EQ(renderer.getWriteRows(), 0) << "the piece reopened the lane's framebuffer";
+    other.render(renderer, kX, kY + 200, /*forceLoad=*/true, /*monochromeOutput=*/true);
+  }
+  EXPECT_TRUE(image.hasPixelCache());
+  EXPECT_TRUE(other.hasPixelCache());
+  EXPECT_EQ(bitsSet(), kStride * kRows * 8) << "a picture drawn into the framebuffer the lane keeps shut";
+  EXPECT_GT(renderer.getWriteRows(), 0);
 }
 
 // A gray plane starts clear and a pixel is set where it takes that gray. The 1-bit cache has no gray to give, so an

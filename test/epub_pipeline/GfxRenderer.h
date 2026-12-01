@@ -80,7 +80,21 @@ class GfxRenderer {
   void setRenderMode(const RenderMode mode) const { renderMode_ = mode; }
   uint8_t* getWriteTarget() const { return frameBuffer_; }
   int getWriteOriginY() const { return 0; }
-  int getWriteRows() const { return 800; }
+  int getWriteRows() const { return cacheOnlyImageWrites_ ? 0 : 800; }
+  // As the device's: while one is live the raw pixel writers see a zero-row window, and they nest.
+  mutable bool cacheOnlyImageWrites_ = false;
+  struct ScopedCacheOnlyImageWrites {
+    explicit ScopedCacheOnlyImageWrites(const GfxRenderer& r) : renderer_(r), was_(r.cacheOnlyImageWrites_) {
+      renderer_.cacheOnlyImageWrites_ = true;
+    }
+    ~ScopedCacheOnlyImageWrites() { renderer_.cacheOnlyImageWrites_ = was_; }
+    ScopedCacheOnlyImageWrites(const ScopedCacheOnlyImageWrites&) = delete;
+    ScopedCacheOnlyImageWrites& operator=(const ScopedCacheOnlyImageWrites&) = delete;
+
+   private:
+    const GfxRenderer& renderer_;
+    const bool was_;
+  };
   bool keepsImagePolarity() const { return false; }  // light mode: the harness has no inverted output
   void clearScreen(uint8_t = 0xFF) const {}
 
