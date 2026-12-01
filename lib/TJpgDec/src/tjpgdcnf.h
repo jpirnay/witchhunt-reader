@@ -14,7 +14,12 @@
  * jd_decomp itself now calls -- in tjpgd.c/tjpgd.h (JDCURSOR); tjpgd.h is otherwise
  * verbatim.
  * Also CrossPoint's: the Huffman tables each component's scan selects (JDEC::hsel, set in
- * jd_prepare's SOS case and read by mcu_load) -- upstream took them from the component's position.
+ * jd_prepare's SOS case and read by mcu_load) -- upstream took them from the component's position;
+ * mcu_load's entropy decode through a BitReader held in locals for the whole MCU (with
+ * JD_FASTDECODE 2; huffext/bitext remain for the other levels), no C blocks for a
+ * one-component frame under gray output, and at 1/2 with gray output each Y block's 2x2
+ * means computed straight from its coefficients (block_idct_half) instead of averaged
+ * from the full IDCT.
  */
 
 #define JD_SZBUF 512
@@ -41,13 +46,11 @@
 /* Hot-path placement (CrossPoint, ESP32-C3)    */
 /*----------------------------------------------*/
 /* On the C3 the per-MCU decode loop executes from flash through the instruction
-/  cache, so the tight inner functions pay i-cache miss stalls. With
-/  JD_FASTPATH_IRAM=1 the compute-bound functions are linked into IRAM, trading a
-/  few KB of IRAM for the removal of those stalls. huffext/bitext stay out-of-line
-/  and land in IRAM directly; block_idct, mcu_load and mcu_output get inlined into
-/  the jd_decomp driver by -O2, so jd_decomp itself carries the attribute to pull
-/  those inlined bodies into IRAM too. Set from platformio.ini build flags so the
-/  benchmark can A/B it; default 0 keeps host/native builds (no esp_attr.h) clean. */
+/  cache. JD_FASTPATH_IRAM=1 links the functions marked JD_FASTPATH in tjpgd.c into
+/  IRAM instead. It is off: on the X3 it took 2.8 KB of IRAM, which the C3 carves
+/  from the heap (3 KB less heap from boot on), and saved about 1 % of JPEG decode
+/  time (image decoder review 2026-11-30, H2). The knob stays for A/B runs, set as a
+/  build flag; default 0 also keeps host builds (no esp_attr.h) clean. */
 #ifndef JD_FASTPATH_IRAM
 #define JD_FASTPATH_IRAM 0
 #endif

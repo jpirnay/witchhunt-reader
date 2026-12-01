@@ -262,6 +262,7 @@ static JRESULT create_huffman_tbl(                     /* 0:OK, !0:Failed */
   return JDR_OK;
 }
 
+#if JD_FASTDECODE != 2 /* CrossPoint: with the lookup tables mcu_load reads through a BitReader (below) */
 /*-----------------------------------------------------------------------*/
 /* Extract a huffman decoded data from input stream                      */
 /*-----------------------------------------------------------------------*/
@@ -490,6 +491,7 @@ static JD_FASTPATH int bitext(                  /* >=0: extracted data, <0: erro
   return (int)(w >> ((wbit - nbit) % 32));
 #endif
 }
+#endif /* JD_FASTDECODE != 2 */
 
 /*-----------------------------------------------------------------------*/
 /* Process restart interval                                              */
@@ -679,6 +681,168 @@ static JD_FASTPATH void block_idct(int32_t* src, /* Input block data (de-quantiz
   }
 }
 
+#if JD_USE_SCALE && JD_FORMAT == 2
+/*-----------------------------------------------------------------------*/
+/* Half-scale IDCT: a block's 2x2 means straight from its coefficients   */
+/*-----------------------------------------------------------------------*/
+/* CrossPoint (image decoder review 2026-11-30, P2). At 1/2 upstream ran the full 8x8 IDCT, clipped
+/  its 64 pixels and averaged each 2x2 of them. The mean of samples 2m and 2m+1 of block_idct's
+/  8-point IDCT is a 4-point one: input u (AAN-prescaled, as tmp[] is) adds Y(u) cos((2m+1)u pi/8)
+/  to it. For u = 5..7 that is -Y(u) cos((2m+1)(8-u) pi/8), so inputs 5..7 fold onto 3..1 negated,
+/  and input 4 adds nothing. Folded in both directions, a 4x4 IDCT gives the block's 16 means. They
+/  differ from upstream's by rounding, and where the 8x8 output leaves 0..255 (upstream clipped
+/  before averaging). */
+static JD_FASTPATH void block_idct_half(int32_t* src, /* Input block, as block_idct takes it; overwritten */
+                                        jd_yuv_t* dst  /* 4x4 clipped means, rows of 4 */
+) {
+  const int32_t C1 = (int32_t)(0.92388 * 4096), C2 = (int32_t)(0.70711 * 4096), C3 = (int32_t)(0.38268 * 4096);
+  int32_t ws[16];
+  int32_t* r;
+  int32_t t0, t1, o0, o1;
+  int i;
+
+  for (i = 0; i < 8; i++) { /* Fold rows 5..7 onto 3..1 */
+    src[8 * 1 + i] -= src[8 * 7 + i];
+    src[8 * 2 + i] -= src[8 * 6 + i];
+    src[8 * 3 + i] -= src[8 * 5 + i];
+  }
+  for (i = 0; i < 4; i++) { /* Then columns 5..7 onto 3..1, in rows 0..3 */
+    r = src + 8 * i;
+    r[1] -= r[7];
+    r[2] -= r[6];
+    r[3] -= r[5];
+  }
+
+  for (i = 0; i < 4; i++) { /* Process columns */
+    t0 = src[8 * 0 + i] + (src[8 * 2 + i] * C2 >> 12);
+    t1 = src[8 * 0 + i] - (src[8 * 2 + i] * C2 >> 12);
+    o0 = (src[8 * 1 + i] * C1 >> 12) + (src[8 * 3 + i] * C3 >> 12);
+    o1 = (src[8 * 1 + i] * C3 >> 12) - (src[8 * 3 + i] * C1 >> 12);
+    ws[4 * 0 + i] = t0 + o0;
+    ws[4 * 1 + i] = t1 + o1;
+    ws[4 * 2 + i] = t1 - o1;
+    ws[4 * 3 + i] = t0 - o0;
+  }
+
+  for (i = 0; i < 4; i++) { /* Process rows */
+    r = ws + 4 * i;
+    /* Remove the DC offset (-128). The -96 biases the means to upstream's rounding, which truncated each pixel and
+    /  then the 2x2 sum: it leaves 91 % of them identical to upstream's on the review's test pictures, against 38 %
+    /  rounded to nearest. */
+    r[0] += (128L << 8) - 96;
+    t0 = r[0] + (r[2] * C2 >> 12);
+    t1 = r[0] - (r[2] * C2 >> 12);
+    o0 = (r[1] * C1 >> 12) + (r[3] * C3 >> 12);
+    o1 = (r[1] * C3 >> 12) - (r[3] * C1 >> 12);
+    dst[0] = BYTECLIP((t0 + o0) >> 8);
+    dst[1] = BYTECLIP((t1 + o1) >> 8);
+    dst[2] = BYTECLIP((t1 - o1) >> 8);
+    dst[3] = BYTECLIP((t0 - o0) >> 8);
+    dst += 4;
+  }
+}
+#endif
+
+#if JD_FASTDECODE == 2
+/*-----------------------------------------------------------------------*/
+/* Entropy-coded bits for mcu_load, held in locals (CrossPoint)          */
+/*-----------------------------------------------------------------------*/
+/* Upstream's huffext() and bitext() load the bit reader from JDEC and store it back on every call,
+/  a few times per coefficient. mcu_load keeps it in a BitReader for a whole MCU instead and stores
+/  it once (image decoder review 2026-11-30, P2). These functions take the same bytes, drop the same
+/  0xFF stuffing and feed the same 0xFF bits once a marker has stalled the stream as huffext() and
+/  bitext() did, so the output is bit-identical. They are always inlined: a BitReader whose address
+/  reached a call would have to stay in memory, which is what this avoids. */
+typedef struct {
+  uint8_t* dp;       /* Next byte in inbuf */
+  size_t dc;         /* Bytes left in inbuf */
+  uint32_t w;        /* Bit buffer: its low wbit bits are the next ones, the bits above them are spent */
+  unsigned int wbit; /* Bits in w */
+} BitReader;
+
+/* The next input byte, refilling inbuf when it is empty; -1 when the input has ended. */
+static inline __attribute__((always_inline)) int br_byte(JDEC* jd, BitReader* br) {
+  if (!br->dc) {
+    br->dp = jd->inbuf;
+    br->dc = jd->infunc(jd, br->dp, JD_SZBUF);
+    if (!br->dc) return -1;
+  }
+  br->dc--;
+  return *br->dp++;
+}
+
+/* At least n (1..16) bits in the buffer. */
+static inline __attribute__((always_inline)) JRESULT br_need(JDEC* jd, BitReader* br, unsigned int n) {
+  while (br->wbit < n) {
+    int b = 0xFF; /* The stream has stalled at a marker: feed stuff bits */
+    if (!jd->marker) {
+      b = br_byte(jd, br);
+      if (b == 0xFF) { /* 0xFF 0x00 is a data 0xFF; 0xFF and any other byte is a marker */
+        b = br_byte(jd, br);
+        if (b < 0) return JDR_INP;
+        if (b != 0) jd->marker = (uint8_t)b;
+        b = 0xFF;
+      } else if (b < 0) {
+        return JDR_INP;
+      }
+    }
+    br->w = br->w << 8 | (uint32_t)b;
+    br->wbit += 8;
+  }
+  return JDR_OK;
+}
+
+/* The next Huffman-coded value of table id, class cls (0:DC, 1:AC), or a negative error code, as huffext() returns
+/  it. */
+static inline __attribute__((always_inline)) int br_huff(JDEC* jd, BitReader* br, unsigned int id, unsigned int cls) {
+  const uint8_t *hb, *hd;
+  const uint16_t* hc;
+  unsigned int d, nc, bl;
+
+  if (br_need(jd, br, 16)) return 0 - (int)JDR_INP;
+  d = (unsigned int)(br->w >> (br->wbit - HUFF_BIT)) & HUFF_MASK; /* Short code as table index */
+  if (cls) {
+    d = jd->hufflut_ac[id][d];
+    if (d != 0xFFFF) {      /* A short code: b15..8 its length, b7..0 zero run and following data bits */
+      br->wbit -= d >> 8;
+      return d & 0xFF;
+    }
+  } else {
+    d = jd->hufflut_dc[id][d];
+    if (d != 0xFF) {        /* A short code: b7..4 its length, b3..0 following data bits */
+      br->wbit -= d >> 4;
+      return d & 0xF;
+    }
+  }
+
+  /* Incremental search for the codes longer than HUFF_BIT */
+  hb = jd->huffbits[id][cls] + HUFF_BIT;
+  hc = jd->huffcode[id][cls] + jd->longofs[id][cls];
+  hd = jd->huffdata[id][cls] + jd->longofs[id][cls];
+  for (bl = HUFF_BIT + 1; bl <= 16; bl++) {
+    nc = *hb++;
+    if (nc) {
+      d = (unsigned int)(br->w >> (br->wbit - bl)) & ((1u << bl) - 1);
+      do {
+        if (d == *hc++) {
+          br->wbit -= bl;
+          return *hd;
+        }
+        hd++;
+      } while (--nc);
+    }
+  }
+  return 0 - (int)JDR_FMT1; /* Err: code not found (may be collapted data) */
+}
+
+/* The next n (1..16) bits, or a negative error code, as bitext() returns them. */
+static inline __attribute__((always_inline)) int br_bits(JDEC* jd, BitReader* br, unsigned int n) {
+  if (br_need(jd, br, n)) return 0 - (int)JDR_INP;
+  br->wbit -= n;
+  return (int)((br->w >> br->wbit) & ((1u << n) - 1));
+}
+#endif
+
 /*-----------------------------------------------------------------------*/
 /* Load all blocks in an MCU into working buffer                         */
 /*-----------------------------------------------------------------------*/
@@ -687,14 +851,30 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
 ) {
   int32_t* tmp = (int32_t*)jd->workbuf; /* Block working buffer for de-quantize and IDCT */
   int d, e;
-  unsigned int blk, nby, i, bc, z, id, idAc, cmp;
+  unsigned int blk, nby, nblk, i, bc, z, id, idAc, cmp;
   jd_yuv_t* bp;
   const int32_t* dqf;
+#if JD_FASTDECODE == 2
+  BitReader br;
+
+  br.dp = jd->dptr;
+  br.dc = jd->dctr;
+  br.w = jd->wreg;
+  br.wbit = jd->dbit % 32;
+#define HUFFEXT(id, cls) br_huff(jd, &br, id, cls)
+#define BITEXT(n) br_bits(jd, &br, n)
+#else
+#define HUFFEXT(id, cls) huffext(jd, id, cls)
+#define BITEXT(n) bitext(jd, n)
+#endif
 
   nby = jd->msx * jd->msy; /* Number of Y blocks (1, 2 or 4) */
   bp = jd->mcubuf;         /* Pointer to the first block of MCU */
+  /* CrossPoint: gray output reads only the Y blocks, so a one-component frame skips the two C blocks it would fill
+  /  with 128 */
+  nblk = (JD_FORMAT == 2 && jd->ncomp != 3) ? nby : nby + 2;
 
-  for (blk = 0; blk < nby + 2; blk++) {    /* Get nby Y blocks and two C blocks */
+  for (blk = 0; blk < nblk; blk++) {       /* Get nby Y blocks and two C blocks */
     cmp = (blk < nby) ? 0 : blk - nby + 1; /* Component number 0:Y, 1:Cb, 2:Cr */
 
     if (cmp && jd->ncomp != 3) { /* Clear C blocks if not exist (monochrome image) */
@@ -705,12 +885,12 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
       idAc = jd->hsel[cmp] & 15; /* and the AC one */
 
       /* Extract a DC element from input stream */
-      d = huffext(jd, id, 0);             /* Extract a huffman coded data (bit length) */
+      d = HUFFEXT(id, 0);                 /* Extract a huffman coded data (bit length) */
       if (d < 0) return (JRESULT)(0 - d); /* Err: invalid code or input */
       bc = (unsigned int)d;
       d = jd->dcv[cmp];                     /* DC value of previous block */
       if (bc) {                             /* If there is any difference from previous block */
-        e = bitext(jd, bc);                 /* Extract data bits */
+        e = BITEXT(bc);                     /* Extract data bits */
         if (e < 0) return (JRESULT)(0 - e); /* Err: input */
         bc = 1 << (bc - 1);                 /* MSB position */
         if (!(e & bc)) e -= (bc << 1) - 1;  /* Restore negative value if needed */
@@ -724,14 +904,14 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
       memset(&tmp[1], 0, 63 * sizeof(int32_t)); /* Initialize all AC elements */
       z = 1;                                    /* Top of the AC elements (in zigzag-order) */
       do {
-        d = huffext(jd, idAc, 1);           /* Extract a huffman coded value (zero runs and bit length) */
+        d = HUFFEXT(idAc, 1);               /* Extract a huffman coded value (zero runs and bit length) */
         if (d == 0) break;                  /* EOB? */
         if (d < 0) return (JRESULT)(0 - d); /* Err: invalid code or input error */
         bc = (unsigned int)d;
         z += bc >> 4;                         /* Skip leading zero run */
         if (z >= 64) return JDR_FMT1;         /* Too long zero run */
         if (bc &= 0x0F) {                     /* Bit length? */
-          d = bitext(jd, bc);                 /* Extract data bits */
+          d = BITEXT(bc);                     /* Extract data bits */
           if (d < 0) return (JRESULT)(0 - d); /* Err: input device */
           bc = 1 << (bc - 1);                 /* MSB position */
           if (!(d & bc)) d -= (bc << 1) - 1;  /* Restore negative value if needed */
@@ -744,12 +924,23 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
         if (z == 1 || (JD_USE_SCALE && jd->scale == 3)) { /* If no AC element or scale ratio is 1/8, IDCT can be ommited
                                                              and the block is filled with DC value */
           d = (jd_yuv_t)((*tmp / 256) + 128);
+#if JD_USE_SCALE && JD_FORMAT == 2
+          if (jd->scale == 1) { /* CrossPoint: the 4x4 of means block_idct_half would give */
+            d = BYTECLIP(d);
+            for (i = 0; i < 16; bp[i++] = d);
+          } else
+#endif
           if (JD_FASTDECODE >= 1) {
             for (i = 0; i < 64; bp[i++] = d);
           } else {
             memset(bp, d, 64);
           }
         } else {
+#if JD_USE_SCALE && JD_FORMAT == 2
+          if (jd->scale == 1) {
+            block_idct_half(tmp, bp); /* CrossPoint: the block's 2x2 means, straight from the coefficients */
+          } else
+#endif
           block_idct(tmp, bp); /* Apply IDCT and store the block to the MCU buffer */
         }
       }
@@ -757,6 +948,14 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
 
     bp += 64; /* Next block */
   }
+#undef HUFFEXT
+#undef BITEXT
+#if JD_FASTDECODE == 2
+  jd->dptr = br.dp;
+  jd->dctr = br.dc;
+  jd->wreg = br.w;
+  jd->dbit = (uint8_t)br.wbit;
+#endif
 
   return JDR_OK; /* All blocks have been loaded successfully */
 }
@@ -795,6 +994,18 @@ static JRESULT mcu_output(JDEC* jd,                             /* Pointer to th
   rect.top = y;
   rect.bottom = y + ry - 1;
 
+#if JD_USE_SCALE && JD_FORMAT == 2
+  if (jd->scale == 1) { /* CrossPoint: mcu_load left each Y block's 4x4 of means at the start of its slot */
+    pix = (uint8_t*)jd->workbuf;
+    for (iy = 0; iy < my / 2; iy++) {
+      py = jd->mcubuf + (iy >= 4 ? 64 * (mx / 8) : 0) + (iy & 3) * 4; /* Upper or lower blocks, row in the 4x4 */
+      for (ix = 0; ix < mx / 2; ix++) {
+        if (ix == 4) py += 64 - 4; /* On to the right-hand block */
+        *pix++ = (uint8_t)*py++;
+      }
+    }
+  } else
+#endif
   if (!JD_USE_SCALE || jd->scale != 3) { /* Not for 1/8 scaling */
     pix = (uint8_t*)jd->workbuf;
 

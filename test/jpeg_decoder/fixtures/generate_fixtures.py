@@ -50,6 +50,9 @@ Fixtures:
   prog_full_420_base_rst.jpg  prog_full_420_base.jpg's picture, baseline, restart marker every 3
                      MCUs: with 13 MCUs a row, restarts fall inside rows and, every third row,
                      exactly on a row boundary -- where a parked TJpgDec decode resumes.
+  busy_444_base.jpg, busy_422_base.jpg  The same picture baseline at 4:4:4 (150x90) and 4:2:2
+                     (117x61): TJpgDec's 1x1 and 2x1 colour MCUs, part-filled at the right and
+                     bottom edges (pinned decode, JpegDecoderTest).
   thin_lines_prog.jpg    thin_lines_gray.jpg's picture as a progressive JPEG (libjpeg script).
                      Through JpegToFramebufferConverter it must keep every line: the DC-only
                      preview it replaced shows 1/8 resolution, where they all blur away.
@@ -243,6 +246,10 @@ busy_picture(203, 141).save(os.path.join(HERE, "prog_full_420_base.jpg"), "JPEG"
                              progressive=False, optimize=False)
 busy_picture(203, 141).save(os.path.join(HERE, "prog_full_420_base_rst.jpg"), "JPEG", quality=90, subsampling=2,
                              progressive=False, optimize=False, restart_marker_blocks=3)
+busy_picture(150, 90).save(os.path.join(HERE, "busy_444_base.jpg"), "JPEG", quality=85, subsampling=0,
+                            progressive=False, optimize=False)
+busy_picture(117, 61).save(os.path.join(HERE, "busy_422_base.jpg"), "JPEG", quality=85, subsampling=1,
+                            progressive=False, optimize=False)
 busy_picture(157, 99, "L").save(os.path.join(HERE, "prog_full_gray.jpg"), "JPEG", quality=90,
                                  progressive=True, optimize=True)
 save_reference("prog_full_gray.jpg", "prog_full_gray.y.pgm")
