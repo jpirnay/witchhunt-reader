@@ -534,6 +534,25 @@ gray-level plan) is in [grayscale-aa-rendering.md](../grayscale-aa-rendering.md#
 - **16-level text (Picco):** has no soft level under #871's paths; the pull pass pulls deep levels back instead. The
   firmware does not use 16-level text.
 
+## X3 wake refresh: 2.3 s of waveform (for the review of all refresh modes)
+
+**Open, parked for that review (2026-12-01).** The first refresh after every X3 wake is the full sync that
+`Uc8253X3Driver::begin()` arms (`_initialFullSyncsRemaining = 1`). Measured on master `d2a5a8fd7`, both resume paths:
+panel power-on 128 ms, `_full` 934 ms, `delay(200)`, the `_normal` settle pass 459 ms, the no-op `_fast` settle
+433 ms: `displayBuffer mode=HALF took 2302 ms`. The page is on the glass after `_full`; the last two passes change
+nothing visible, but they hold the panel, so the first turn waits for them. On a plain reader resume the refresh is
+half of the 4.5 s from app start to page.
+
+**Options.**
+- YACP wakes from a cover sleep screen with a plain `_half` and no forced sync: "After seamless begin(), UC8253 Half
+  drives each pixel to its target independently of the previous plane" (`restorePageFromSleepCover()`,
+  `yacp2/lib/hal/HalDisplay.cpp:76-85`, tag `v2.0.0-yacp.877`). About 460 ms instead of 2.3 s. Whether `_half` clears a
+  four-level cover or sleep image without residue is untested here.
+- Run the no-op `_fast` settle ("the first differential after a full garbles on X3") just before the first FAST that
+  needs it, instead of inside the wake refresh.
+
+**Next.** Decide in the refresh-mode review, with photographs of a gray cover replaced by `_half` against the full sync.
+
 ## For the next SDK resync
 
 Two open Free-Ink PRs would break this firmware silently if they land as they are. Both were still open at the
