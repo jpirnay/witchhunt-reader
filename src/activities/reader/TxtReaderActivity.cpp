@@ -19,6 +19,7 @@
 #include "StarredPagesActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/LineBreakSearch.h"
 
 namespace {
 constexpr size_t CHUNK_SIZE = 8 * 1024;  // 8KB chunk for reading
@@ -48,22 +49,18 @@ size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOff
       renderer.ensureFontReady(fontId, line.c_str());
     }
 
+    std::string prefix;  // the measured prefix, NUL-terminated for getTextWidth()
     while (!line.empty() && static_cast<int>(outLines.size()) < linesPerPage) {
-      if (renderer.getTextWidth(fontId, line.c_str()) <= vw) {
+      size_t breakPos = LineBreakSearch::lineEnd(line, 0, [&](const size_t n) {
+        if (n == line.size()) return renderer.getTextWidth(fontId, line.c_str()) <= vw;
+        prefix.assign(line, 0, n);
+        return renderer.getTextWidth(fontId, prefix.c_str()) <= vw;
+      });
+      if (breakPos == line.length()) {
         outLines.push_back(line);
         lineBytePos = displayLen;
         line.clear();
         break;
-      }
-      size_t breakPos = line.length();
-      while (breakPos > 0 && renderer.getTextWidth(fontId, line.substr(0, breakPos).c_str()) > vw) {
-        size_t spacePos = line.rfind(' ', breakPos - 1);
-        if (spacePos != std::string::npos && spacePos > 0) {
-          breakPos = spacePos;
-        } else {
-          breakPos--;
-          while (breakPos > 0 && (line[breakPos] & 0xC0) == 0x80) breakPos--;
-        }
       }
       if (breakPos == 0) {
         breakPos = 1;
