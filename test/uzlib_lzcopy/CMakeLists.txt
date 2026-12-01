@@ -9,7 +9,7 @@ function(add_uzlib_lzcopy_variant suffix use_memcpy)
   target_compile_definitions(${uzlib_lib} PUBLIC UZLIB_CONF_USE_MEMCPY=${use_memcpy})
 
   set(test_exe "UzlibLzCopyTest_${suffix}")
-  add_executable(${test_exe} UzlibLzCopyTest.cpp UzlibChksumStubs.cpp)
+  add_executable(${test_exe} UzlibLzCopyTest.cpp UzlibIncompleteCodeTest.cpp UzlibChksumStubs.cpp)
   target_compile_definitions(${test_exe} PRIVATE UZLIB_CONF_USE_MEMCPY=${use_memcpy})
   target_include_directories(${test_exe} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(${test_exe} PRIVATE
