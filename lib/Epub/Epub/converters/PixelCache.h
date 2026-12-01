@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Arduino.h>  // millis(): PROBE (DO NOT MERGE)
 #include <HalStorage.h>
 #include <Logging.h>
 #include <stdint.h>
@@ -51,6 +52,9 @@ struct PixelCache {
   std::string cachePathStr;  // the finished cache
   std::string partPathStr;   // where the rows go until finalize() renames it to cachePathStr
   bool ok;
+  unsigned long probeWriteMs = 0;  // PROBE (DO NOT MERGE)
+  unsigned probeWrites = 0;
+  size_t probeBytes = 0;
 
   // Byte the band is (re)filled with: four pixels of value 3. 3 is the only value DirectPixelWriter
   // treats as "leave alone" in every render mode, so any pixel the decode never covers stays page
@@ -215,6 +219,9 @@ struct PixelCache {
     const int inBand = pending < bandRows ? pending : bandRows;
 
     const size_t runBytes = (size_t)inBand * bytesPerRow;
+    const unsigned long probeT0 = millis();
+    probeWrites += inBand > 0 ? 1 : 0;
+    probeBytes += inBand > 0 ? runBytes : 0;
     if (inBand > 0 && file.write(buffer, runBytes) != runBytes) {
       LOG_ERR("IMG", "Cache write error at row %d", flushedRows);
       ok = false;
@@ -227,6 +234,7 @@ struct PixelCache {
         return false;
       }
     }
+    probeWriteMs += millis() - probeT0;
     flushedRows = newTopRow;
     bandStart = newTopRow;
     memset(buffer, FILL_BYTE, (size_t)bandRows * bytesPerRow);  // fresh band (gaps stay white)
@@ -311,10 +319,14 @@ struct PixelCache {
       abort();
       return false;
     }
+    const unsigned long probeF0 = millis();
+    const unsigned long probeW0 = probeWriteMs;
     if (!flushThrough(height)) {
       abort();
       return false;
     }
+    const unsigned long probeFlushMs = millis() - probeF0;
+    (void)probeW0;
     if (coarse) {
       const uint16_t magic = PXC_MAGIC_COARSE;
       if (!file.seekSet(0) || file.write(reinterpret_cast<const uint8_t*>(&magic), 2) != 2) {
@@ -323,7 +335,10 @@ struct PixelCache {
         return false;
       }
     }
+    const unsigned long probeC0 = millis();
     file.close();
+    const unsigned long probeCloseMs = millis() - probeC0;
+    const unsigned long probeR0 = millis();
     // Publish. FAT rename does not overwrite, so a stale cache of the same name (a coarse one being
     // replaced) is removed first -- a readable file only: anything else at that path is not ours.
     if (!Storage.rename(partPathStr.c_str(), cachePathStr.c_str())) {
@@ -342,6 +357,9 @@ struct PixelCache {
         return false;
       }
     }
+    LOG_INF("PROF", "pxc %dx%d: %u writes %u bytes %lu ms in all | finalize: last band %lu ms, close %lu ms, rename %lu ms | %s",
+            width, height, probeWrites, (unsigned)probeBytes, probeWriteMs, probeFlushMs, probeCloseMs, millis() - probeR0,
+            cachePathStr.c_str());
     LOG_DBG("IMG", "Cache written: %s (%dx%d, %d bytes%s)", cachePathStr.c_str(), width, height,
             (int)PXC_HEADER_BYTES + bytesPerRow * height, coarse ? ", coarse" : "");
     ok = false;  // file handed off; nothing left to clean up
