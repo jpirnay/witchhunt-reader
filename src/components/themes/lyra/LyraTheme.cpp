@@ -782,10 +782,29 @@ void LyraTheme::drawCoverStandIn(const GfxRenderer& renderer, const Rect box, co
     case CoverThumb::Pending:
       drawCoverLoading(renderer, box);
       return;
-    case CoverThumb::Absent:
-      renderer.fillRect(box.x, box.y + box.height / 3, box.width, 2 * box.height / 3, true);
-      renderer.drawIcon(CoverIcon, box.x + 24, box.y + 24, 32, 32);
+    case CoverThumb::Absent: {
+      // A book with no cover: a dark binding under a light top with the cover icon in it, 24 px in from the corner
+      // where the top third holds that (the 4.2" to 5.3" panels' covers). A smaller box -- the Murphy M3's tile cover,
+      // 48 x 76 -- centres the icon and lets the light top grow to hold it, up to half the box, with the 24-px book
+      // icon where the 32-px one does not fit. At the fixed inset the icon ran past such a box's edge and into its
+      // dark part.
+      constexpr int INSET = 24;
+      constexpr int PAD = 2;
+      if (box.height / 3 >= INSET + 32 && box.width >= INSET + 32) {
+        renderer.fillRect(box.x, box.y + box.height / 3, box.width, 2 * box.height / 3, true);
+        renderer.drawIcon(CoverIcon, box.x + INSET, box.y + INSET, 32, 32);
+        return;
+      }
+      const int room = std::min(box.width, box.height / 2);
+      const int size = room >= 32 + 2 * PAD ? 32 : room >= 24 + 2 * PAD ? 24 : 0;
+      const int light = std::max(box.height / 3, size + 2 * PAD);
+      renderer.fillRect(box.x, box.y + light, box.width, box.height - light, true);
+      if (size > 0) {
+        renderer.drawIcon(size == 32 ? CoverIcon : Book24Icon, box.x + (box.width - size) / 2,
+                          box.y + (light - size) / 2, size, size);
+      }
       return;
+    }
   }
 }
 
