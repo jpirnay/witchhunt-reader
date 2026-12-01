@@ -8,8 +8,10 @@
 // which is most of the point.
 #include <gtest/gtest.h>
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include "SidecarFiles.h"
@@ -102,12 +104,11 @@ TEST_F(SidecarFilesFixture, ExistingExtensionsIgnoresUnrelatedNeighbours) {
   EXPECT_STREQ(found[0], ".opf");
 }
 
-// The tables list every extension in both cases, and the SD card is FAT/exFAT,
-// which answers to either. One file must therefore be reported once - a caller
-// that moves them would otherwise rename it twice, the second failing because
-// the first already moved it. The host filesystem is case-sensitive, so a hard
-// link gives each file its upper-case name the way FAT would; without it this
-// passes whether or not anything is deduplicated.
+// The SD card is FAT/exFAT, which answers to a name in any case. One file must
+// therefore be reported once - a caller that moves them would otherwise rename it
+// twice, the second failing because the first already moved it. The host
+// filesystem is case-sensitive, so a hard link gives each file its upper-case name
+// the way FAT would; without it this passes whatever the tables list.
 TEST_F(SidecarFilesFixture, OneFileIsReportedOncePerExtension) {
   touch("book.epub");
   touch("book.jpg");
@@ -118,6 +119,30 @@ TEST_F(SidecarFilesFixture, OneFileIsReportedOncePerExtension) {
   ASSERT_EQ(found.size(), 2u) << "a single file reported under both cases of its extension";
   EXPECT_STREQ(found[0], ".jpg");
   EXPECT_STREQ(found[1], ".opf");
+}
+
+// Every probe that misses scans the book's whole folder on the card, and FAT finds
+// "book.OPF" through ".opf" anyway, so a second spelling of an extension only adds
+// a scan that can never find anything new (it used to be five of Home's ten probes
+// per recent book).
+TEST(SidecarFilesTables, EachExtensionIsListedInOneSpelling) {
+  const auto lower = [](const char* ext) {
+    std::string out(ext);
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+  };
+  const auto expectNoCaseDuplicates = [&](const char* const* exts, const size_t count, const char* table) {
+    for (size_t i = 0; i < count; i++) {
+      for (size_t j = i + 1; j < count; j++) {
+        EXPECT_NE(lower(exts[i]), lower(exts[j])) << table << " lists " << exts[i] << " and " << exts[j];
+      }
+    }
+  };
+  using namespace SidecarFiles;
+  expectNoCaseDuplicates(kCoverExtensions, std::size(kCoverExtensions), "kCoverExtensions");
+  expectNoCaseDuplicates(kMetadataExtensions, std::size(kMetadataExtensions), "kMetadataExtensions");
+  expectNoCaseDuplicates(kKeyExtensions, std::size(kKeyExtensions), "kKeyExtensions");
+  expectNoCaseDuplicates(kLicenseExtensions, std::size(kLicenseExtensions), "kLicenseExtensions");
 }
 
 TEST_F(SidecarFilesFixture, ExtensionlessBookHasNoSidecars) {

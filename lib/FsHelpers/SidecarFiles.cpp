@@ -9,8 +9,7 @@ namespace SidecarFiles {
 namespace {
 
 // Local rather than strcasecmp/_stricmp, which differ by platform and would
-// need a portability shim for a four-character comparison. Extensions, and the
-// two base paths of a rename.
+// need a portability shim for a short comparison. The two base paths of a rename.
 bool sameIgnoringCase(const char* a, const char* b) {
   while (*a && *b) {
     if (std::tolower(static_cast<unsigned char>(*a)) != std::tolower(static_cast<unsigned char>(*b))) return false;
@@ -97,23 +96,12 @@ std::vector<const char*> existingExtensions(const std::string& bookPath) {
   for (const Table& table : tables) total += table.count;
   found.reserve(total);
 
-  // The tables list each extension in both cases, but the SD card is FAT/exFAT
-  // and answers to either - so "book.jpg" matches ".jpg" AND ".JPG", and
-  // reporting both would have a caller that moves them rename the same file
-  // twice, the second failing because the first already moved it. Report the
-  // first case that matched and skip its variants. On a case-sensitive
-  // filesystem nothing is skipped that did not genuinely match first.
-  const auto alreadyMatched = [&found](const char* ext) {
-    for (const char* seen : found) {
-      if (sameIgnoringCase(seen, ext)) return true;
-    }
-    return false;
-  };
-
+  // One spelling per extension (the header says why), so one file is reported once. A table that
+  // listed ".jpg" and ".JPG" would report "book.jpg" twice on FAT, and a caller moving the set would
+  // rename it twice, the second failing because the first had already moved it.
   for (const Table& table : tables) {
     for (size_t i = 0; i < table.count; i++) {
       const char* ext = table.extensions[i];
-      if (alreadyMatched(ext)) continue;
       if (Storage.exists((base + ext).c_str())) found.push_back(ext);
     }
   }
@@ -153,7 +141,7 @@ bool moveProtection(const std::string& bookPath, const std::string& targetBookPa
       const std::string from = srcBase + exts[i];
       if (!Storage.exists(from.c_str())) continue;
       if (!FileReplace::replace(from.c_str(), (dstBase + exts[i]).c_str())) success = false;
-      return;  // its other spelling is this same file on FAT
+      return;  // one file of each kind
     }
   };
   moveFirst(kKeyExtensions, sizeof(kKeyExtensions) / sizeof(kKeyExtensions[0]));

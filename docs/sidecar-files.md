@@ -24,8 +24,9 @@ The rule is the same for both: **a sidecar wins over what is inside the book.**
 
 ## Cover sidecar — `book.jpg`
 
-Recognised extensions, in this order: `.jpg`, `.jpeg`, `.png`, `.bmp` (and their
-uppercase forms). The first one found wins.
+Recognised extensions, in this order: `.jpg`, `.jpeg`, `.png`, `.bmp`, in any case:
+the card's FAT or exFAT filesystem looks names up without case, so `.jpg` also
+finds `book.JPG`. The first one found wins.
 
 When present it replaces the book's embedded cover on the home screen and in the
 Library, and the firmware skips extracting the embedded cover entirely.
@@ -117,7 +118,7 @@ The sidecar is deliberately **not** baked into the `book.bin` cache. That cache
 is only rebuilt when the EPUB's own bytes change, so a baked value would leave an
 edited sidecar silently ineffective. Instead the overlay is applied on every
 load, including the cached path (`Epub::applyMetadataSidecar()`). Cost when no
-sidecar exists is a file-existence check per extension (`.opf`, `.OPF`).
+sidecar exists is one file-existence check (`.opf`, which also finds `.OPF`).
 
 Deleting the sidecar restores the book's embedded metadata, again on next load.
 
