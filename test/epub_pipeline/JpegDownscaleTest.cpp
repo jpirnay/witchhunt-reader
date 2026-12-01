@@ -24,6 +24,7 @@
 #include "GfxRenderer.h"
 #include "HalStorage.h"
 #include "ProgressiveJpeg.h"
+#include "esp_heap_caps.h"  // HostFreeHeap
 
 namespace fs = std::filesystem;
 
@@ -56,17 +57,19 @@ struct JpegDownscaleFixture : testing::Test {
   void TearDown() override { fs::remove_all(work); }
 
   // Decodes a fixture into a .pxc and unpacks it.
-  Levels decode(const char* name, const int width, const int height) {
-    return decodePath(std::string(JPEG_FIXTURE_DIR "/") + name, width, height);
+  Levels decode(const char* name, const int width, const int height, const bool monochrome = false) {
+    return decodePath(std::string(JPEG_FIXTURE_DIR "/") + name, width, height, monochrome);
   }
-  Levels decodePath(const std::string& jpg, const int width, const int height) {
+  // `monochrome`: the reader's B/W rendition (RenderConfig::monochromeOutput, dithered), not plain quantization.
+  Levels decodePath(const std::string& jpg, const int width, const int height, const bool monochrome = false) {
     RenderConfig config;
     config.x = 0;
     config.y = 0;
     config.maxWidth = width;
     config.maxHeight = height;
     config.useExactDimensions = true;
-    config.useDithering = false;  // plain 4-level quantization: a darkened pixel is visible as < 3
+    config.useDithering = monochrome;  // else plain 4-level quantization: a darkened pixel is visible as < 3
+    config.monochromeOutput = monochrome;
     config.cachePath = (work / "lines.pxc").string();
     fs::remove(config.cachePath);  // what is read below is this decode's, or nothing
     JpegToFramebufferConverter converter;
@@ -108,10 +111,58 @@ struct JpegDownscaleFixture : testing::Test {
   }
 };
 
+// Levels other than black (0) and white (3) in a B/W rendition, and its share of black.
+struct BwCount {
+  int grey = 0;
+  double black = 0;
+};
+BwCount countBw(const Levels& l) {
+  BwCount c;
+  int black = 0;
+  for (const uint8_t v : l.px) {
+    if (v == 0) ++black;
+    if (v != 0 && v != 3) ++c.grey;
+  }
+  c.black = l.px.empty() ? 0 : static_cast<double>(black) / l.px.size();
+  return c;
+}
+
 std::string join(const std::vector<int>& v) {
   std::string s;
   for (const int x : v) s += std::to_string(x) + " ";
   return s;
+}
+
+// The reader's B/W decode of a 4:2:0 picture at 1:1 (decoder review, 2026-11-30): its MCU row is an 18-row dither
+// band, 8,640 bytes at 480 px, over the flat 8 KB the converter allowed. It was refused, and the picture fell back to
+// the 4-level Bayer, whose levels 1 and 2 the B/W plane draws black: three quarters of a ramp went black. The band
+// is now taken when the heap has room; without room the fallback is a 1-bit ordered dither. Either way the cache
+// holds black and white only, about as much black as the ramp is dark.
+TEST_F(JpegDownscaleFixture, ABwDecodeAtOneToOneGetsItsDitherBand) {
+  const Levels levels = decode("ramp_420_480.jpg", 480, 32, true);
+  ASSERT_EQ(levels.width, 480);
+  const BwCount c = countBw(levels);
+  EXPECT_EQ(c.grey, 0) << "a 4-level rendition where the B/W one was asked for";
+  EXPECT_NEAR(c.black, 0.5, 0.06);
+}
+
+TEST_F(JpegDownscaleFixture, ABwDecodeWithoutRoomForItsBandStaysTwoLevel) {
+  const HostFreeHeap tight(20 * 1024);  // the 8,640-byte band, but not the headroom the decode needs after it
+  const Levels levels = decode("ramp_420_480.jpg", 480, 32, true);
+  ASSERT_EQ(levels.width, 480);
+  const BwCount c = countBw(levels);
+  EXPECT_EQ(c.grey, 0) << "the ordered fallback must still be two levels";
+  EXPECT_NEAR(c.black, 0.5, 0.06);
+}
+
+// A file without its EOI (decoder review, 2026-11-30): TJpgDec's 16-bit look-ahead ran off the end and the last MCUs
+// failed (JDR_INP), a framed gap; it now decodes as the whole file does. A file cut inside its data still draws the
+// frame (FailedDecodeFixture).
+TEST_F(JpegDownscaleFixture, AFileWithoutItsEoiDecodesWhole) {
+  const Levels whole = decode("thin_lines_gray.jpg", 600, 32);
+  const Levels noEoi = decode("thin_lines_gray_noeoi.jpg", 600, 32);
+  ASSERT_EQ(whole.px.size(), 600u * 32);
+  EXPECT_TRUE(noEoi.px == whole.px);
 }
 
 TEST_F(JpegDownscaleFixture, VerticalLinesSurviveTheResidualDownscale) {

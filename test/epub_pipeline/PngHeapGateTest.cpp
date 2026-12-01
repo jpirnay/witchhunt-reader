@@ -195,6 +195,27 @@ TEST_F(PngHeapGateFixture, TheGateIsWhereTheDecodeStarts) {
 }
 
 // A header the gate cannot read is charged the worst case; begin() then says what is wrong with it.
+// Rows wider than the floors budget (decoder review, 2026-11-30): 1600 px RGB, two rows of 4,800 bytes. begin() takes
+// the ring first, so where the arena serves the worst case but not this picture's rows, the rows come from the heap
+// and are charged on top of the lower floor; without an arena, on top of the 2 KB each the full floor has room for. An
+// arena that holds them too changes nothing.
+TEST_F(PngHeapGateFixture, WideRowsTheArenaCannotHoldAreChargedOnTop) {
+  const std::string wide = PNG_FIXTURE_DIR "/wide_rgb_1600.png";
+  const RenderConfig c = config("wide", 480, 4);
+  constexpr size_t kRows = 2 * 4800;
+  EXPECT_EQ(kFloor + kRows - 4096, need(wide, c));
+  {
+    BuildArena arena(kArenaWorstCase + 64);
+    const image_scratch::ScopedArena scope(&arena);
+    EXPECT_EQ(kFloorWithArena + kRows, need(wide, c));
+  }
+  {
+    BuildArena arena(64 * 1024);
+    const image_scratch::ScopedArena scope(&arena);
+    EXPECT_EQ(kFloorWithArena, need(wide, c));
+  }
+}
+
 TEST_F(PngHeapGateFixture, AnUnreadableHeaderIsChargedTheWorstCase) {
   const std::string broken = (work / "broken.png").string();
   {
