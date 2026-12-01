@@ -681,6 +681,68 @@ static JD_FASTPATH void block_idct(int32_t* src, /* Input block data (de-quantiz
   }
 }
 
+#if JD_USE_SCALE && JD_FORMAT == 2
+/*-----------------------------------------------------------------------*/
+/* Half-scale IDCT: a block's 2x2 means straight from its coefficients   */
+/*-----------------------------------------------------------------------*/
+/* CrossPoint (image decoder review 2026-11-30, P2). At 1/2 upstream ran the full 8x8 IDCT, clipped
+/  its 64 pixels and averaged each 2x2 of them. The mean of samples 2m and 2m+1 of block_idct's
+/  8-point IDCT is a 4-point one: input u (AAN-prescaled, as tmp[] is) adds Y(u) cos((2m+1)u pi/8)
+/  to it. For u = 5..7 that is -Y(u) cos((2m+1)(8-u) pi/8), so inputs 5..7 fold onto 3..1 negated,
+/  and input 4 adds nothing. Folded in both directions, a 4x4 IDCT gives the block's 16 means. They
+/  differ from upstream's by rounding, and where the 8x8 output leaves 0..255 (upstream clipped
+/  before averaging). */
+static JD_FASTPATH void block_idct_half(int32_t* src, /* Input block, as block_idct takes it; overwritten */
+                                        jd_yuv_t* dst  /* 4x4 clipped means, rows of 4 */
+) {
+  const int32_t C1 = (int32_t)(0.92388 * 4096), C2 = (int32_t)(0.70711 * 4096), C3 = (int32_t)(0.38268 * 4096);
+  int32_t ws[16];
+  int32_t* r;
+  int32_t t0, t1, o0, o1;
+  int i;
+
+  for (i = 0; i < 8; i++) { /* Fold rows 5..7 onto 3..1 */
+    src[8 * 1 + i] -= src[8 * 7 + i];
+    src[8 * 2 + i] -= src[8 * 6 + i];
+    src[8 * 3 + i] -= src[8 * 5 + i];
+  }
+  for (i = 0; i < 4; i++) { /* Then columns 5..7 onto 3..1, in rows 0..3 */
+    r = src + 8 * i;
+    r[1] -= r[7];
+    r[2] -= r[6];
+    r[3] -= r[5];
+  }
+
+  for (i = 0; i < 4; i++) { /* Process columns */
+    t0 = src[8 * 0 + i] + (src[8 * 2 + i] * C2 >> 12);
+    t1 = src[8 * 0 + i] - (src[8 * 2 + i] * C2 >> 12);
+    o0 = (src[8 * 1 + i] * C1 >> 12) + (src[8 * 3 + i] * C3 >> 12);
+    o1 = (src[8 * 1 + i] * C3 >> 12) - (src[8 * 3 + i] * C1 >> 12);
+    ws[4 * 0 + i] = t0 + o0;
+    ws[4 * 1 + i] = t1 + o1;
+    ws[4 * 2 + i] = t1 - o1;
+    ws[4 * 3 + i] = t0 - o0;
+  }
+
+  for (i = 0; i < 4; i++) { /* Process rows */
+    r = ws + 4 * i;
+    /* Remove the DC offset (-128). The -96 biases the means to upstream's rounding, which truncated each pixel and
+    /  then the 2x2 sum: it leaves 91 % of them identical to upstream's on the review's test pictures, against 38 %
+    /  rounded to nearest. */
+    r[0] += (128L << 8) - 96;
+    t0 = r[0] + (r[2] * C2 >> 12);
+    t1 = r[0] - (r[2] * C2 >> 12);
+    o0 = (r[1] * C1 >> 12) + (r[3] * C3 >> 12);
+    o1 = (r[1] * C3 >> 12) - (r[3] * C1 >> 12);
+    dst[0] = BYTECLIP((t0 + o0) >> 8);
+    dst[1] = BYTECLIP((t1 + o1) >> 8);
+    dst[2] = BYTECLIP((t1 - o1) >> 8);
+    dst[3] = BYTECLIP((t0 - o0) >> 8);
+    dst += 4;
+  }
+}
+#endif
+
 #if JD_FASTDECODE == 2
 /*-----------------------------------------------------------------------*/
 /* Entropy-coded bits for mcu_load, held in locals (CrossPoint)          */
@@ -862,12 +924,23 @@ static JD_FASTPATH JRESULT mcu_load(JDEC* jd /* Pointer to the decompressor obje
         if (z == 1 || (JD_USE_SCALE && jd->scale == 3)) { /* If no AC element or scale ratio is 1/8, IDCT can be ommited
                                                              and the block is filled with DC value */
           d = (jd_yuv_t)((*tmp / 256) + 128);
+#if JD_USE_SCALE && JD_FORMAT == 2
+          if (jd->scale == 1) { /* CrossPoint: the 4x4 of means block_idct_half would give */
+            d = BYTECLIP(d);
+            for (i = 0; i < 16; bp[i++] = d);
+          } else
+#endif
           if (JD_FASTDECODE >= 1) {
             for (i = 0; i < 64; bp[i++] = d);
           } else {
             memset(bp, d, 64);
           }
         } else {
+#if JD_USE_SCALE && JD_FORMAT == 2
+          if (jd->scale == 1) {
+            block_idct_half(tmp, bp); /* CrossPoint: the block's 2x2 means, straight from the coefficients */
+          } else
+#endif
           block_idct(tmp, bp); /* Apply IDCT and store the block to the MCU buffer */
         }
       }
@@ -921,6 +994,18 @@ static JRESULT mcu_output(JDEC* jd,                             /* Pointer to th
   rect.top = y;
   rect.bottom = y + ry - 1;
 
+#if JD_USE_SCALE && JD_FORMAT == 2
+  if (jd->scale == 1) { /* CrossPoint: mcu_load left each Y block's 4x4 of means at the start of its slot */
+    pix = (uint8_t*)jd->workbuf;
+    for (iy = 0; iy < my / 2; iy++) {
+      py = jd->mcubuf + (iy >= 4 ? 64 * (mx / 8) : 0) + (iy & 3) * 4; /* Upper or lower blocks, row in the 4x4 */
+      for (ix = 0; ix < mx / 2; ix++) {
+        if (ix == 4) py += 64 - 4; /* On to the right-hand block */
+        *pix++ = (uint8_t)*py++;
+      }
+    }
+  } else
+#endif
   if (!JD_USE_SCALE || jd->scale != 3) { /* Not for 1/8 scaling */
     pix = (uint8_t*)jd->workbuf;
 

@@ -16,8 +16,10 @@
  * Also CrossPoint's: the Huffman tables each component's scan selects (JDEC::hsel, set in
  * jd_prepare's SOS case and read by mcu_load) -- upstream took them from the component's position;
  * mcu_load's entropy decode through a BitReader held in locals for the whole MCU (with
- * JD_FASTDECODE 2; huffext/bitext remain for the other levels), and no C blocks for a
- * one-component frame under gray output.
+ * JD_FASTDECODE 2; huffext/bitext remain for the other levels), no C blocks for a
+ * one-component frame under gray output, and at 1/2 with gray output each Y block's 2x2
+ * means computed straight from its coefficients (block_idct_half) instead of averaged
+ * from the full IDCT.
  */
 
 #define JD_SZBUF 512

@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <tjpgd.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -299,6 +300,59 @@ TEST(JpegDecoder, DecodesWithTheHuffmanTablesTheScanSelects) {
 }
 
 // ---------------------------------------------------------------------------
+// At 1/2 TJpgDec computes each block's 2x2 means straight from its coefficients (block_idct_half)
+// instead of averaging the full decode. They must be the full decode's means (truncated, as the
+// averaging was) up to one level of rounding, except in a block where the full decode left 0..255:
+// it clips each pixel before the mean, the half-scale IDCT only the means. Measured on these
+// fixtures: 68-93 % identical, 90-100 % within one level.
+// ---------------------------------------------------------------------------
+TEST(JpegDecoder, HalfScaleIsTheMeanOfTheFullDecode) {
+  for (const char* name :
+       {"busy_gray.jpg", "busy_444_base.jpg", "busy_422_base.jpg", "prog_full_420_base.jpg", "odd_420.jpg",
+        "ramp_420_480.jpg", "thin_lines_gray.jpg", "thin_hlines_gray.jpg", "contrast_420.jpg"}) {
+    SCOPED_TRACE(name);
+    const DecodeResult full = decodeGray(fixture(name), 0);
+    const DecodeResult half = decodeGray(fixture(name), 1);
+    ASSERT_EQ(full.jr, JDR_OK);
+    ASSERT_EQ(half.jr, JDR_OK);
+    const int fullW = full.width;
+    const int halfW = full.width >> 1;
+    const int halfH = full.height >> 1;
+    ASSERT_EQ(half.gray.size(), static_cast<size_t>(halfW) * halfH);
+    const auto px = [&](const int x, const int y) { return static_cast<int>(full.gray[y * fullW + x]); };
+    const auto blockClipped = [&](const int bx, const int by) {
+      for (int y = by * 8; y < std::min(by * 8 + 8, full.height); y++) {
+        for (int x = bx * 8; x < std::min(bx * 8 + 8, full.width); x++) {
+          if (px(x, y) == 0 || px(x, y) == 255) return true;
+        }
+      }
+      return false;
+    };
+
+    int identical = 0;
+    int withinOne = 0;
+    int unexplained = 0;
+    std::string first;
+    for (int y = 0; y < halfH; y++) {
+      for (int x = 0; x < halfW; x++) {
+        const int mean =
+            (px(2 * x, 2 * y) + px(2 * x + 1, 2 * y) + px(2 * x, 2 * y + 1) + px(2 * x + 1, 2 * y + 1)) >> 2;
+        const int diff = std::abs(static_cast<int>(half.gray[y * halfW + x]) - mean);
+        identical += diff == 0;
+        withinOne += diff <= 1;
+        if (diff > 1 && !blockClipped(x / 4, y / 4) && unexplained++ == 0) {
+          first = std::to_string(x) + "," + std::to_string(y) + " is off by " + std::to_string(diff);
+        }
+      }
+    }
+    const int pixels = halfW * halfH;
+    EXPECT_EQ(unexplained, 0) << "pixels off by more than rounding in a block that did not clip, first " << first;
+    EXPECT_GE(withinOne * 100, 85 * pixels);
+    EXPECT_GE(identical * 100, 60 * pixels) << "rounded away from the averaging";
+  }
+}
+
+// ---------------------------------------------------------------------------
 // The decoder's exact output, pinned: each baseline fixture at every scale, as the result, the
 // extent and a hash of the pixels. Between them the fixtures take every MCU layout (one-block gray,
 // 1x1, 2x1 and 2x2 colour, part-filled at the edges), Huffman codes longer than the 10-bit lookup,
@@ -326,47 +380,47 @@ TEST(JpegDecoder, BaselineFixturesDecodeToTheirPinnedPixels) {
   };
   static const Pin PINS[] = {
       {"busy_gray.jpg", 0, JDR_OK, 64, 48, 0x89a4d8ccu},
-      {"busy_gray.jpg", 1, JDR_OK, 32, 24, 0xc1770a0eu},
+      {"busy_gray.jpg", 1, JDR_OK, 32, 24, 0x9694d37au},
       {"busy_gray.jpg", 2, JDR_OK, 16, 12, 0x3f9fbecau},
       {"busy_gray.jpg", 3, JDR_OK, 8, 6, 0x29bda01u},
       {"busy_444_base.jpg", 0, JDR_OK, 150, 90, 0x9fd737b9u},
-      {"busy_444_base.jpg", 1, JDR_OK, 75, 45, 0x22318baeu},
+      {"busy_444_base.jpg", 1, JDR_OK, 75, 45, 0xa9cbe726u},
       {"busy_444_base.jpg", 2, JDR_OK, 37, 22, 0x47b47fb9u},
       {"busy_444_base.jpg", 3, JDR_OK, 18, 11, 0xb2d25c0du},
       {"busy_422_base.jpg", 0, JDR_OK, 117, 61, 0xfb4660f1u},
-      {"busy_422_base.jpg", 1, JDR_OK, 58, 30, 0x38a186f7u},
+      {"busy_422_base.jpg", 1, JDR_OK, 58, 30, 0x33aa8bf9u},
       {"busy_422_base.jpg", 2, JDR_OK, 29, 15, 0x72e81edfu},
       {"busy_422_base.jpg", 3, JDR_OK, 14, 7, 0xbd6f9a28u},
       {"contrast_420.jpg", 0, JDR_OK, 96, 64, 0x1b9c4ff5u},
-      {"contrast_420.jpg", 1, JDR_OK, 48, 32, 0xc79c33bcu},
+      {"contrast_420.jpg", 1, JDR_OK, 48, 32, 0x7f4a26b2u},
       {"contrast_420.jpg", 2, JDR_OK, 24, 16, 0xf1f489b9u},
       {"contrast_420.jpg", 3, JDR_OK, 12, 8, 0x119ba5b3u},
       {"odd_420.jpg", 0, JDR_OK, 35, 53, 0xd983532u},
-      {"odd_420.jpg", 1, JDR_OK, 17, 26, 0x44601146u},
+      {"odd_420.jpg", 1, JDR_OK, 17, 26, 0xef9cc399u},
       {"odd_420.jpg", 2, JDR_OK, 8, 13, 0xb160cd84u},
       {"odd_420.jpg", 3, JDR_OK, 4, 6, 0x5a838020u},
       {"prog_full_420_base.jpg", 0, JDR_OK, 203, 141, 0xa1c1efe8u},
-      {"prog_full_420_base.jpg", 1, JDR_OK, 101, 70, 0x91f1c3edu},
+      {"prog_full_420_base.jpg", 1, JDR_OK, 101, 70, 0xd92770f1u},
       {"prog_full_420_base.jpg", 2, JDR_OK, 50, 35, 0x1579867fu},
       {"prog_full_420_base.jpg", 3, JDR_OK, 25, 17, 0x15ab0d5u},
       {"prog_full_420_base_rst.jpg", 0, JDR_OK, 203, 141, 0xa1c1efe8u},
-      {"prog_full_420_base_rst.jpg", 1, JDR_OK, 101, 70, 0x91f1c3edu},
+      {"prog_full_420_base_rst.jpg", 1, JDR_OK, 101, 70, 0xd92770f1u},
       {"prog_full_420_base_rst.jpg", 2, JDR_OK, 50, 35, 0x1579867fu},
       {"prog_full_420_base_rst.jpg", 3, JDR_OK, 25, 17, 0x15ab0d5u},
       {"ramp_420_480.jpg", 0, JDR_OK, 480, 32, 0xfd79b345u},
-      {"ramp_420_480.jpg", 1, JDR_OK, 240, 16, 0xd388ae45u},
+      {"ramp_420_480.jpg", 1, JDR_OK, 240, 16, 0x45dc1ea5u},
       {"ramp_420_480.jpg", 2, JDR_OK, 120, 8, 0x5a6375c5u},
       {"ramp_420_480.jpg", 3, JDR_OK, 60, 4, 0xea2c456du},
       {"thin_hlines_gray.jpg", 0, JDR_OK, 32, 600, 0x5bfcb905u},
-      {"thin_hlines_gray.jpg", 1, JDR_OK, 16, 300, 0x775f4a65u},
+      {"thin_hlines_gray.jpg", 1, JDR_OK, 16, 300, 0xd4f59c65u},
       {"thin_hlines_gray.jpg", 2, JDR_OK, 8, 150, 0xda45ed2du},
       {"thin_hlines_gray.jpg", 3, JDR_OK, 4, 75, 0xcd07aea9u},
       {"thin_lines_gray.jpg", 0, JDR_OK, 600, 32, 0xb4d36f05u},
-      {"thin_lines_gray.jpg", 1, JDR_OK, 300, 16, 0x1934ac85u},
+      {"thin_lines_gray.jpg", 1, JDR_OK, 300, 16, 0xb6405145u},
       {"thin_lines_gray.jpg", 2, JDR_OK, 150, 8, 0xed129b5u},
       {"thin_lines_gray.jpg", 3, JDR_OK, 75, 4, 0x22e139a9u},
       {"thin_lines_gray_noeoi.jpg", 0, JDR_INP, 600, 32, 0xbbbbe835u},
-      {"thin_lines_gray_noeoi.jpg", 1, JDR_INP, 300, 16, 0x8d6f11du},
+      {"thin_lines_gray_noeoi.jpg", 1, JDR_INP, 300, 16, 0x8c04e2a5u},
       {"thin_lines_gray_noeoi.jpg", 2, JDR_INP, 150, 8, 0xc41eeaa9u},
       {"thin_lines_gray_noeoi.jpg", 3, JDR_INP, 75, 4, 0x5be19364u},
   };
