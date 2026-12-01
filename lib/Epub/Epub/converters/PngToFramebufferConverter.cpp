@@ -188,9 +188,11 @@ class PngAreaRows {
   static constexpr int32_t ONE = 1 << 16;
   static constexpr int32_t MAX_INV = 16 << 16;
 
-  // Whether this resize is a downscale the average covers.
+  // Whether this resize is a downscale the average covers. A row's footprints are worked in 32 bits: under 65536
+  // source columns its 16.16 end fits.
   static bool covers(const int srcWidth, const int srcHeight, const int dstWidth, const int dstHeight) {
     if (dstWidth > srcWidth || dstHeight > srcHeight || (dstWidth == srcWidth && dstHeight == srcHeight)) return false;
+    if (srcWidth >= 65536) return false;
     return (static_cast<int64_t>(srcWidth) << 16) / dstWidth < MAX_INV &&
            (static_cast<int64_t>(srcHeight) << 16) / dstHeight < MAX_INV;
   }
@@ -239,42 +241,53 @@ class PngAreaRows {
     const uint32_t shareNext = straddles ? static_cast<uint32_t>(bottom - rowEnd) >> 8 : 0;
     const uint32_t rowShares = rowShares_ + shareHere;
 
-    const int64_t srcEnd = static_cast<int64_t>(srcWidth_) << 16;
-    int64_t x0 = 0;
+    // Most source rows only add to the row in progress; the one that finishes it also divides. Two loops, so the
+    // common one carries nothing of the other. 32-bit positions: the C3 pays for every 64-bit operation twice.
+    const uint32_t srcEnd = static_cast<uint32_t>(srcWidth_) << 16;
+    const uint32_t inv = static_cast<uint32_t>(invX_);
+    uint32_t* acc = acc_.get();
+    uint32_t x0 = 0;
+    if (!finishes) {
+      for (int d = 0; d < dstWidth_; ++d) {
+        const uint32_t x1 = std::min(x0 + inv, srcEnd);
+        uint32_t shares;
+        acc[d] += shareHere * columnSum(gray, x0, x1, shares);
+        x0 = x1;
+      }
+      rowShares_ = rowShares;
+      return;
+    }
+    uint8_t* out = row_.get();
     for (int d = 0; d < dstWidth_; ++d) {
-      const int64_t x1 = std::min(x0 + invX_, srcEnd);
-      // The footprint's columns: a partial first one, whole ones (256), a partial last one.
-      uint32_t sum;
+      const uint32_t x1 = std::min(x0 + inv, srcEnd);
       uint32_t columnShares;
-      const int first = static_cast<int>(x0 >> 16);
-      const int last = static_cast<int>((x1 - 1) >> 16);
-      if (first == last) {
-        columnShares = static_cast<uint32_t>(x1 - x0) >> 8;
-        sum = columnShares * gray[first];
-      } else {
-        const uint32_t wFirst = static_cast<uint32_t>((static_cast<int64_t>(first + 1) << 16) - x0) >> 8;
-        const uint32_t wLast = static_cast<uint32_t>(x1 - (static_cast<int64_t>(last) << 16)) >> 8;
-        uint32_t whole = 0;
-        for (int i = first + 1; i < last; ++i) whole += gray[i];
-        sum = wFirst * gray[first] + (whole << 8) + wLast * gray[last];
-        columnShares = wFirst + (static_cast<uint32_t>(last - first - 1) << 8) + wLast;
-      }
-      uint32_t& acc = acc_[static_cast<size_t>(d)];
-      acc += shareHere * sum;
-      if (finishes) {
-        const uint32_t weight = columnShares * rowShares;
-        // A footprint every weight of which truncated to zero (no real picture has one): the pixel under its start.
-        row_[static_cast<size_t>(d)] = weight > 0 ? static_cast<uint8_t>((acc + weight / 2) / weight) : gray[first];
-        acc = shareNext * sum;
-      }
+      const uint32_t sum = columnSum(gray, x0, x1, columnShares);
+      const uint32_t total = acc[d] + shareHere * sum;
+      const uint32_t weight = columnShares * rowShares;
+      // A footprint every weight of which truncated to zero (no real picture has one): the pixel under its start.
+      out[d] = weight > 0 ? static_cast<uint8_t>((total + weight / 2) / weight) : gray[x0 >> 16];
+      acc[d] = shareNext * sum;
       x0 = x1;
     }
-    if (finishes) {
-      ++done_;
-      rowShares_ = shareNext;
-    } else {
-      rowShares_ = rowShares;
+    ++done_;
+    rowShares_ = shareNext;
+  }
+
+  // The source row's pixels under footprint [x0, x1) (16.16), weighted 8.8: a partial first column, whole ones (256),
+  // a partial last one. `shares` is the weights' sum.
+  static inline uint32_t columnSum(const uint8_t* gray, const uint32_t x0, const uint32_t x1, uint32_t& shares) {
+    const uint32_t first = x0 >> 16;
+    const uint32_t last = (x1 - 1) >> 16;
+    if (first == last) {
+      shares = (x1 - x0) >> 8;
+      return shares * gray[first];
     }
+    const uint32_t wFirst = (((first + 1) << 16) - x0) >> 8;
+    const uint32_t wLast = (x1 - (last << 16)) >> 8;
+    uint32_t whole = 0;
+    for (uint32_t i = first + 1; i < last; ++i) whole += gray[i];
+    shares = wFirst + ((last - first - 1) << 8) + wLast;
+    return wFirst * gray[first] + (whole << 8) + wLast * gray[last];
   }
 
   int srcWidth_ = 0, srcHeight_ = 0, dstWidth_ = 0, dstHeight_ = 0;
