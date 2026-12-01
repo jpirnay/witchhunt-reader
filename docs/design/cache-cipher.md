@@ -110,8 +110,8 @@ once more under a new salt, so the position and the bookmarks were lost for good
 
 ## What stays plain
 
-- Screenshots and Quick Resume's `sleep_frame.bin` (owner's decision). The same file saved under another sleep screen
-  (`saveWakePage()`) is not written for a protected book.
+- Screenshots and `sleep_frame.bin`, the page a wake paints first: Quick Resume's frame, and the page saved under
+  another sleep screen (`saveWakePage()`), a protected book's too (owner's decisions).
 - A book font copied into a card-backed flash-area image (`flash-area.img`, the S3 boards without a usable `spiffs`
   partition; [flash-area.md](flash-area.md)) stays unenciphered there (owner's decision).
 

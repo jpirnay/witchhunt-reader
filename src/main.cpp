@@ -45,7 +45,6 @@
 #include <iterator>
 
 #include "BleRadio.h"
-#include "BookRelocation.h"
 #include "BootDiagnostics.h"
 #include "ButtonActionCaps.h"
 #include "ButtonEventManager.h"
@@ -513,14 +512,11 @@ static void saveSleepFrameBuffer() { writeSleepFrame(); }
 // where the wake's paint of it runs while the book opens (HalDisplay::cardReadableDuringRefresh()): elsewhere a page
 // painted before the book opens holds the wake for a whole refresh first. And only while the displayed frame is known:
 // the secondary holds something else after a lend came back or a reallocation, and is not the glass under Dark Mode's
-// inversion (secondaryHoldsFrameOnScreen()). The wake then paints nothing before the reader's page, as before. Not
-// for a protected book either: its cache folder is enciphered (cipher.bin, docs/design/cache-cipher.md), and the
-// decision to keep a page on the card in the clear was taken for Quick Resume's frame alone.
+// inversion (secondaryHoldsFrameOnScreen()). The wake then paints nothing before the reader's page, as before. A
+// protected book's page is saved like any other, in the clear as Quick Resume's frame is (docs/design/cache-cipher.md,
+// "What stays plain": the owner's decision).
 static bool saveWakePage() {
   if (!display.cardReadableDuringRefresh()) return false;
-  const std::string cipherMarker =
-      BookRelocation::cacheDirFor(APP_STATE.openEpubPath) + '/' + cache_cipher::kMarkerName;
-  if (Storage.exists(cipherMarker.c_str())) return false;
   RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
   if (!renderer.secondaryHoldsFrameOnScreen()) return false;
   renderer.syncWriteBufferFromDisplayed();
