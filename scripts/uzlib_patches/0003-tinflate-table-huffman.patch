@@ -1,0 +1,415 @@
+diff --git a/lib/uzlib/src/tinflate.c b/lib/uzlib/src/tinflate.c
+index 4af366559..c8a516b66 100644
+--- a/lib/uzlib/src/tinflate.c
++++ b/lib/uzlib/src/tinflate.c
+@@ -186,6 +186,44 @@ static void tinf_build_tree(TINF_TREE *t, const unsigned char *lengths, unsigned
+    }
+ }
+ 
++/* Local change (table-driven Huffman decoding, scripts/uzlib_patches/0003-tinflate-table-huffman.patch): the lookup
++   table for the tree built from these code lengths. Entry i is the code its low TINF_FAST_BITS
++   bits start with (deflate packs codes most significant bit first, so a code's bits are reversed): len << 12 |
++   symbol, or 0 when the code is longer or is no code of the tree. Codes are assigned in canonical order (RFC 1951
++   3.2.2), the order tinf_decode_symbol()'s bit-by-bit walk reads them in, so both decode a code alike. An
++   over-subscribed tree (no valid deflate stream has one) gets no table and is decoded bit by bit, as before. */
++static const unsigned short *tinf_build_fast(const unsigned char *lengths, unsigned int num, unsigned short *fast)
++{
++   unsigned short count[16];
++   unsigned short next[16];
++   unsigned int i, len, code;
++   int left = 1;
++
++   /* counted here, not taken from the tree: tinf_build_fixed_trees() sets only the counts its lengths use */
++   for (len = 0; len < 16; ++len) count[len] = 0;
++   for (i = 0; i < num; ++i) count[lengths[i]]++;
++   count[0] = 0;
++   for (len = 1; len < 16; ++len) {
++      left = (left << 1) - count[len];
++      if (left < 0) return 0;
++   }
++   for (code = 0, len = 1; len < 16; ++len) {
++      code = (code + count[len - 1]) << 1;
++      next[len] = (unsigned short)code;
++   }
++   memset(fast, 0, sizeof(unsigned short) << TINF_FAST_BITS);
++   for (i = 0; i < num; ++i) {
++      unsigned int rev = 0, k;
++      len = lengths[i];
++      if (len == 0) continue;
++      code = next[len]++;
++      if (len > TINF_FAST_BITS) continue;
++      for (k = 0; k < len; ++k) rev |= ((code >> k) & 1u) << (len - 1 - k);
++      for (k = rev; k < (1u << TINF_FAST_BITS); k += 1u << len) fast[k] = (unsigned short)(len << 12 | i);
++   }
++   return fast;
++}
++
+ /* ---------------------- *
+  * -- decode functions -- *
+  * ---------------------- */
+@@ -216,12 +254,25 @@ unsigned char uzlib_get_byte(TINF_DATA *d)
+     return 0;
+ }
+ 
++/* a trailer after the stream: its first bytes may already sit in the bit buffer (local change, see tinf_refill) */
++static int tinf_aligned_byte(TINF_DATA *d);
++
++static uint32_t tinf_trailer_byte(TINF_DATA *d)
++{
++    const int byte = tinf_aligned_byte(d);
++    if (byte < 0) {
++        d->eof = true;
++        return 0;
++    }
++    return (uint32_t)byte;
++}
++
+ uint32_t tinf_get_le_uint32(TINF_DATA *d)
+ {
+     uint32_t val = 0;
+     int i;
+     for (i = 4; i--;) {
+-        val = val >> 8 | ((uint32_t)uzlib_get_byte(d)) << 24;
++        val = val >> 8 | tinf_trailer_byte(d) << 24;
+     }
+     return val;
+ }
+@@ -231,58 +282,93 @@ uint32_t tinf_get_be_uint32(TINF_DATA *d)
+     uint32_t val = 0;
+     int i;
+     for (i = 4; i--;) {
+-        val = val << 8 | uzlib_get_byte(d);
++        val = val << 8 | tinf_trailer_byte(d);
+     }
+     return val;
+ }
+ 
+-/* get one bit from source stream */
+-static int tinf_getbit(TINF_DATA *d)
+-{
+-   unsigned int bit;
++/* Local change (table-driven Huffman decoding): the bit buffer holds up to 32 input bits and is topped up to at least
++   25 a byte at a time, so a field or a code (at most 16 bits) comes out of a register instead of a call per bit. Past
++   the end of the input it takes zero bytes and counts them (padbits): a decode that takes such a bit was cut short,
++   which TINF_CUT_SHORT tells. uzlib read a byte only when it needed one and took d->eof for that; with the look-ahead,
++   eof means only that the input has ended. */
++#define TINF_CUT_SHORT(d) ((d)->bitcount < (d)->padbits)
+ 
+-   /* check if tag is empty */
+-   if (!d->bitcount--)
+-   {
+-      /* load next tag */
+-      d->tag = uzlib_get_byte(d);
+-      d->bitcount = 7;
++static void tinf_refill(TINF_DATA *d)
++{
++   while (d->bitcount <= 24) {
++      unsigned int byte;
++      if (d->source < d->source_limit) {
++         byte = *d->source++;
++      } else {
++         byte = uzlib_get_byte(d);
++         if (d->eof) d->padbits += 8;
++      }
++      d->tag |= byte << d->bitcount;
++      d->bitcount += 8;
+    }
++}
+ 
+-   /* shift bit out of tag */
+-   bit = d->tag & 0x01;
+-   d->tag >>= 1;
++/* read a num bit value (num <= 16) from a stream */
++static unsigned int tinf_bits(TINF_DATA *d, int num)
++{
++   unsigned int val;
++   if (d->bitcount < (unsigned int)num) tinf_refill(d);
++   val = d->tag & ((1u << num) - 1);
++   d->tag >>= num;
++   d->bitcount -= num;
++   return val;
++}
+ 
+-   return bit;
++/* get one bit from source stream */
++static int tinf_getbit(TINF_DATA *d)
++{
++   return (int)tinf_bits(d, 1);
+ }
+ 
+ /* read a num bit value from a stream and add base */
+ static unsigned int tinf_read_bits(TINF_DATA *d, int num, int base)
+ {
+-   unsigned int val = 0;
+-
+-   /* read num bits */
+-   if (num)
+-   {
+-      unsigned int limit = 1 << (num);
+-      unsigned int mask;
++   return tinf_bits(d, num) + base;
++}
+ 
+-      for (mask = 1; mask < limit; mask *= 2)
+-         if (tinf_getbit(d)) val += mask;
++/* The next whole byte at a byte boundary (a stored block's, a trailer's): whole bytes the bit buffer holds come first,
++   then the source. -1 when the input has none. Not d->eof: the look-ahead sets it while the buffer still holds the
++   input's last bytes. */
++static int tinf_aligned_byte(TINF_DATA *d)
++{
++   unsigned char byte;
++   if (d->bitcount & 7) tinf_bits(d, d->bitcount & 7);
++   if (d->bitcount >= 8) {
++      byte = (unsigned char)tinf_bits(d, 8);
++      return TINF_CUT_SHORT(d) ? -1 : byte;
+    }
+-
+-   return val + base;
++   byte = uzlib_get_byte(d);
++   return d->eof ? -1 : byte;
+ }
+ 
+-/* given a data stream and a tree, decode a symbol */
+-static int tinf_decode_symbol(TINF_DATA *d, TINF_TREE *t)
++/* given a data stream and a tree (with its lookup table, or NULL), decode a symbol */
++static int tinf_decode_symbol(TINF_DATA *d, TINF_TREE *t, const unsigned short *fast)
+ {
+    int sum = 0, cur = 0, len = 0;
+ 
++   /* a code takes at most 16 bits, including the one that finds it is none */
++   if (d->bitcount < 16) tinf_refill(d);
++   if (fast) {
++      const unsigned int entry = fast[d->tag & ((1u << TINF_FAST_BITS) - 1)];
++      if (entry) {
++         d->tag >>= entry >> 12;
++         d->bitcount -= entry >> 12;
++         return (int)(entry & 0x0fff);
++      }
++   }
++
+    /* get more bits while code value is above sum */
+    do {
+ 
+-      cur = 2*cur + tinf_getbit(d);
++      cur = 2*cur + (int)(d->tag & 1);
++      d->tag >>= 1;
++      d->bitcount--;
+ 
+       if (++len == TINF_ARRAY_SIZE(t->table)) {
+          return TINF_DATA_ERROR;
+@@ -338,7 +424,7 @@ static int tinf_decode_trees(TINF_DATA *d, TINF_TREE *lt, TINF_TREE *dt)
+    hlimit = hlit + hdist;
+    for (num = 0; num < hlimit; )
+    {
+-      int sym = tinf_decode_symbol(d, lt);
++      int sym = tinf_decode_symbol(d, lt, 0);
+       unsigned char fill_value = 0;
+       int lbits, lbase = 3;
+ 
+@@ -392,9 +478,16 @@ static int tinf_decode_trees(TINF_DATA *d, TINF_TREE *lt, TINF_TREE *dt)
+    }
+    #endif
+ 
++   /* the tree's header ran past the end of the input */
++   if (TINF_CUT_SHORT(d)) return TINF_DATA_ERROR;
++
+    /* build dynamic trees */
+    tinf_build_tree(lt, lengths, hlit);
+    tinf_build_tree(dt, lengths + hlit, hdist);
++   if (d->fast_buf) {
++      d->lfast = tinf_build_fast(lengths, hlit, d->fast_buf);
++      d->dfast = tinf_build_fast(lengths + hlit, hdist, d->fast_buf + (1u << TINF_FAST_BITS));
++   }
+ 
+    return TINF_OK;
+ }
+@@ -409,10 +502,12 @@ static int tinf_inflate_block_data(TINF_DATA *d, TINF_TREE *lt, TINF_TREE *dt)
+     if (d->curlen == 0) {
+         unsigned int offs;
+         int dist;
+-        int sym = tinf_decode_symbol(d, lt);
++        int sym = tinf_decode_symbol(d, lt, d->lfast);
+         //printf("huff sym: %02x\n", sym);
+ 
+-        if (d->eof) {
++        /* Local change: the code took bits past the end of the input (d->eof says only that the look-ahead reached
++           it, see tinf_refill) */
++        if (TINF_CUT_SHORT(d)) {
+             return TINF_DATA_ERROR;
+         }
+ 
+@@ -421,10 +516,20 @@ static int tinf_inflate_block_data(TINF_DATA *d, TINF_TREE *lt, TINF_TREE *dt)
+             return sym;
+         }
+ 
+-        /* literal byte */
+-        if (sym < 256) {
++        /* literal bytes. Local change: decoded here while there is room for them, not one per call through
++           uzlib_uncompress()'s dispatch, which most of a text's output is */
++        while (sym < 256) {
+             TINF_PUT(d, sym);
+-            return TINF_OK;
++            if (d->dest >= d->dest_limit) {
++                return TINF_OK;
++            }
++            sym = tinf_decode_symbol(d, lt, d->lfast);
++            if (TINF_CUT_SHORT(d)) {
++                return TINF_DATA_ERROR;
++            }
++            if (sym < 0) {
++                return sym;
++            }
+         }
+ 
+         /* end of block */
+@@ -441,7 +546,7 @@ static int tinf_inflate_block_data(TINF_DATA *d, TINF_TREE *lt, TINF_TREE *dt)
+         /* possibly get more bits from length code */
+         d->curlen = tinf_read_bits(d, length_bits[sym], length_base[sym]);
+ 
+-        dist = tinf_decode_symbol(d, dt);
++        dist = tinf_decode_symbol(d, dt, d->dfast);
+         /* a negative dist is tinf_decode_symbol's error; as an index it read before dist_bits/dist_base */
+         if (dist < 0 || dist >= 30) {
+             return TINF_DATA_ERROR;
+@@ -450,6 +555,13 @@ static int tinf_inflate_block_data(TINF_DATA *d, TINF_TREE *lt, TINF_TREE *dt)
+         /* possibly get more bits from distance code */
+         offs = tinf_read_bits(d, dist_bits[dist], dist_base[dist]);
+ 
++        /* Local change: a back-reference whose length, distance or extra bits ran past the end of the input is not
++           copied (uzlib copied it from zero bits and failed at the next symbol) */
++        if (TINF_CUT_SHORT(d)) {
++            d->curlen = 0;
++            return TINF_DATA_ERROR;
++        }
++
+         /* calculate and validate actual LZ offset to use */
+         if (d->dict_ring) {
+             if (offs > d->dict_size) {
+@@ -543,33 +655,31 @@ static int tinf_inflate_uncompressed_block(TINF_DATA *d)
+     if (d->curlen == 0) {
+         unsigned int length, invlength;
+ 
++        /* Local change: the block starts at a byte boundary, and whole bytes the bit buffer read ahead are its own
++           (see tinf_refill): the rest of the current byte is dropped, LEN and NLEN come out of the buffer */
++        tinf_bits(d, d->bitcount & 7);
+         /* get length */
+-        length = uzlib_get_byte(d);
+-        length += 256 * uzlib_get_byte(d);
++        length = tinf_bits(d, 16);
+         /* get one's complement of length */
+-        invlength = uzlib_get_byte(d);
+-        invlength += 256 * uzlib_get_byte(d);
++        invlength = tinf_bits(d, 16);
+         /* check length */
+-        if (d->eof || length != (~invlength & 0x0000ffff)) return TINF_DATA_ERROR;
++        if (TINF_CUT_SHORT(d) || length != (~invlength & 0x0000ffff)) return TINF_DATA_ERROR;
+ 
+         /* increment length to properly return TINF_DONE below, without
+            producing data at the same time */
+         d->curlen = length + 1;
+-
+-        /* make sure we start next block on a byte boundary */
+-        d->bitcount = 0;
+     }
+ 
+     if (--d->curlen == 0) {
+         return TINF_DONE;
+     }
+ 
+-    unsigned char c = uzlib_get_byte(d);
++    const int c = tinf_aligned_byte(d);
+     /* The input ended inside the block (a stream cut short, or a read that failed): its rest is
+        missing, not zeros. Local change: uzlib wrote zeros up to the block's stated length, so a
+        failed read in an archive's last stored block passed as a whole entry of the right size. */
+-    if (d->eof) return TINF_DATA_ERROR;
+-    TINF_PUT(d, c);
++    if (c < 0) return TINF_DATA_ERROR;
++    TINF_PUT(d, (unsigned char)c);
+     return TINF_OK;
+ }
+ 
+@@ -595,7 +705,12 @@ void uzlib_init(void)
+ void uzlib_uncompress_init(TINF_DATA *d, void *dict, unsigned int dictLen)
+ {
+    d->eof = 0;
++   d->tag = 0;
+    d->bitcount = 0;
++   d->padbits = 0;
++   /* fast_buf is the caller's, set before or after this; the tables in it belong to no tree yet */
++   d->lfast = 0;
++   d->dfast = 0;
+    d->bfinal = 0;
+    d->btype = -1;
+    d->dict_size = dictLen;
+@@ -619,6 +734,10 @@ next_blk:
+             d->bfinal = tinf_getbit(d);
+             /* read block type (2 bits) */
+             d->btype = tinf_read_bits(d, 2, 0);
++            /* Local change: a block header past the end of the input (see tinf_refill) */
++            if (TINF_CUT_SHORT(d)) {
++                return TINF_DATA_ERROR;
++            }
+ 
+             #if UZLIB_CONF_DEBUG_LOG >= 1
+             printf("Started new block: type=%d final=%d\n", d->btype, d->bfinal);
+@@ -627,8 +746,21 @@ next_blk:
+             if (d->btype == 1 && old_btype != 1) {
+                 /* build fixed huffman trees */
+                 tinf_build_fixed_trees(&d->ltree, &d->dtree);
++                d->lfast = d->dfast = 0;
++                if (d->fast_buf) {
++                    unsigned char lengths[288];
++                    int i;
++                    for (i = 0; i < 144; ++i) lengths[i] = 8;
++                    for (; i < 256; ++i) lengths[i] = 9;
++                    for (; i < 280; ++i) lengths[i] = 7;
++                    for (; i < 288; ++i) lengths[i] = 8;
++                    d->lfast = tinf_build_fast(lengths, 288, d->fast_buf);
++                    for (i = 0; i < 32; ++i) lengths[i] = 5;
++                    d->dfast = tinf_build_fast(lengths, 32, d->fast_buf + (1u << TINF_FAST_BITS));
++                }
+             } else if (d->btype == 2) {
+-                /* decode trees from stream */
++                /* decode trees from stream; the code length tree is built over ltree */
++                d->lfast = d->dfast = 0;
+                 res = tinf_decode_trees(d, &d->ltree, &d->dtree);
+                 if (res != TINF_OK) {
+                     return res;
+diff --git a/lib/uzlib/src/uzlib.h b/lib/uzlib/src/uzlib.h
+index 681ad7403..a32486f8b 100644
+--- a/lib/uzlib/src/uzlib.h
++++ b/lib/uzlib/src/uzlib.h
+@@ -73,6 +73,12 @@ extern "C" {
+ /* helper macros */
+ #define TINF_ARRAY_SIZE(arr) (sizeof(arr) / sizeof(*(arr)))
+ 
++/* Local change: a code of at most TINF_FAST_BITS bits is decoded with one lookup in a table of 1 << TINF_FAST_BITS
++   entries per tree (len << 12 | symbol, 0 for a longer code), longer ones bit by bit. uzlib_uncomp::fast_buf holds
++   both trees' tables: TINF_FAST_ENTRIES unsigned shorts, 2 KB. */
++#define TINF_FAST_BITS 9
++#define TINF_FAST_ENTRIES (2u << TINF_FAST_BITS)
++
+ /* data structures */
+ 
+ typedef struct {
+@@ -92,8 +98,20 @@ struct uzlib_uncomp {
+        source_limit fields, thus allowing for buffered operation. */
+     int (*source_read_cb)(struct uzlib_uncomp *uncomp);
+ 
++    /* Bit buffer: bitcount input bits, least significant first. Local change (table-driven Huffman decoding,
++       scripts/uzlib_patches/0003-tinflate-table-huffman.patch): it holds up to 32 bits and is refilled a byte at a
++       time ahead of use; past the end of the input it is filled with zero bits, padbits of them, and a decode
++       that takes one of those (bitcount < padbits) found the input cut short. */
+     unsigned int tag;
+     unsigned int bitcount;
++    unsigned int padbits;
++
++    /* Room for the two trees' lookup tables, TINF_FAST_ENTRIES entries, set by the caller (or NULL: every code is
++       decoded bit by bit, as uzlib always did). lfast/dfast point into it while the current block's trees have
++       tables. */
++    unsigned short *fast_buf;
++    const unsigned short *lfast;
++    const unsigned short *dfast;
+ 
+     /* Destination (output) buffer start */
+     unsigned char *dest_start;

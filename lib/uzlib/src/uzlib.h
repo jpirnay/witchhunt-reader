@@ -73,6 +73,12 @@ extern "C" {
 /* helper macros */
 #define TINF_ARRAY_SIZE(arr) (sizeof(arr) / sizeof(*(arr)))
 
+/* Local change: a code of at most TINF_FAST_BITS bits is decoded with one lookup in a table of 1 << TINF_FAST_BITS
+   entries per tree (len << 12 | symbol, 0 for a longer code), longer ones bit by bit. uzlib_uncomp::fast_buf holds
+   both trees' tables: TINF_FAST_ENTRIES unsigned shorts, 2 KB. */
+#define TINF_FAST_BITS 9
+#define TINF_FAST_ENTRIES (2u << TINF_FAST_BITS)
+
 /* data structures */
 
 typedef struct {
@@ -92,8 +98,20 @@ struct uzlib_uncomp {
        source_limit fields, thus allowing for buffered operation. */
     int (*source_read_cb)(struct uzlib_uncomp *uncomp);
 
+    /* Bit buffer: bitcount input bits, least significant first. Local change (table-driven Huffman decoding,
+       scripts/uzlib_patches/0003-tinflate-table-huffman.patch): it holds up to 32 bits and is refilled a byte at a
+       time ahead of use; past the end of the input it is filled with zero bits, padbits of them, and a decode
+       that takes one of those (bitcount < padbits) found the input cut short. */
     unsigned int tag;
     unsigned int bitcount;
+    unsigned int padbits;
+
+    /* Room for the two trees' lookup tables, TINF_FAST_ENTRIES entries, set by the caller (or NULL: every code is
+       decoded bit by bit, as uzlib always did). lfast/dfast point into it while the current block's trees have
+       tables. */
+    unsigned short *fast_buf;
+    const unsigned short *lfast;
+    const unsigned short *dfast;
 
     /* Destination (output) buffer start */
     unsigned char *dest_start;
