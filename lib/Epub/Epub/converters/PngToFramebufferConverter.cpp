@@ -170,6 +170,122 @@ OutputSize outputSizeFor(const int srcWidth, const int srcHeight, const RenderCo
   return out;
 }
 
+// A downscale as an area average: each output pixel is the coverage-weighted mean of the source pixels under its
+// footprint, as the JPEG converter's (JpegToFramebufferConverter, areaContribution). Taking one source pixel per output
+// pixel, as this converter did, dropped every source row and column the sample grid stepped over: at 0.7, 25 of 86
+// one-pixel lines of a diagram vanished (image decoder review 2026-11-30, C6).
+//
+// PNG rows arrive whole and in order, so the average streams: one accumulator per output column holds the output row
+// in progress. Each source row is summed across every column's footprint (a partial first source column, whole ones,
+// a partial last one, 8.8 weights) and added with its share of the row's height. A source row straddling two output
+// rows finishes the first and starts the second: a downscale lets one source row reach no more than two.
+//
+// Footprints are 16.16 source coordinates. Under MAX_INV per axis a pixel's weight stays under 4096 * 4096 and its
+// sum, at most 255 times that plus half of it for the rounding, within uint32: larger reductions keep the nearest
+// pixel.
+class PngAreaRows {
+ public:
+  static constexpr int32_t ONE = 1 << 16;
+  static constexpr int32_t MAX_INV = 16 << 16;
+
+  // Whether this resize is a downscale the average covers.
+  static bool covers(const int srcWidth, const int srcHeight, const int dstWidth, const int dstHeight) {
+    if (dstWidth > srcWidth || dstHeight > srcHeight || (dstWidth == srcWidth && dstHeight == srcHeight)) return false;
+    return (static_cast<int64_t>(srcWidth) << 16) / dstWidth < MAX_INV &&
+           (static_cast<int64_t>(srcHeight) << 16) / dstHeight < MAX_INV;
+  }
+
+  // False without the heap for its two rows (5 bytes an output column): the decode keeps the nearest pixel then.
+  bool begin(const int srcWidth, const int srcHeight, const int dstWidth, const int dstHeight) {
+    srcWidth_ = srcWidth;
+    srcHeight_ = srcHeight;
+    dstWidth_ = dstWidth;
+    dstHeight_ = dstHeight;
+    invX_ = static_cast<int32_t>((static_cast<int64_t>(srcWidth) << 16) / dstWidth);
+    invY_ = static_cast<int32_t>((static_cast<int64_t>(srcHeight) << 16) / dstHeight);
+    acc_ = makeUniqueNoThrow<uint32_t[]>(static_cast<size_t>(dstWidth));
+    row_ = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(dstWidth));
+    if (!acc_ || !row_) return false;
+    memset(acc_.get(), 0, static_cast<size_t>(dstWidth) * sizeof(uint32_t));
+    return true;
+  }
+
+  // Output row `dstY` (each in turn, from 0) into row(): source rows are pulled from `next` (it fills a gray row of
+  // srcWidth, false on a decode error) until the row is complete. False on a decode error.
+  template <typename Next>
+  bool produce(const int dstY, Next&& next, uint8_t* gray) {
+    while (done_ <= dstY) {
+      if (srcY_ >= srcHeight_ || !next(gray)) return false;
+      addSourceRow(gray);
+      ++srcY_;
+      if ((srcY_ & 31) == 0) HalSystem::feedWatchdog();
+    }
+    return true;
+  }
+
+  const uint8_t* row() const { return row_.get(); }
+
+ private:
+  // The source row srcY_ in `gray`: its share of output row done_ (and of done_ + 1 where it straddles them). Finishes
+  // row done_ into row_ when the source row reaches the row's end.
+  void addSourceRow(const uint8_t* gray) {
+    const int64_t top = static_cast<int64_t>(srcY_) << 16;
+    const int64_t bottom = top + ONE;
+    const int64_t rowTop = static_cast<int64_t>(done_) * invY_;
+    const int64_t rowEnd = rowTop + invY_;
+    const uint32_t shareHere = static_cast<uint32_t>(std::min(bottom, rowEnd) - std::max(top, rowTop)) >> 8;
+    const bool finishes = bottom >= rowEnd;
+    const bool straddles = bottom > rowEnd && done_ + 1 < dstHeight_;
+    const uint32_t shareNext = straddles ? static_cast<uint32_t>(bottom - rowEnd) >> 8 : 0;
+    const uint32_t rowShares = rowShares_ + shareHere;
+
+    const int64_t srcEnd = static_cast<int64_t>(srcWidth_) << 16;
+    int64_t x0 = 0;
+    for (int d = 0; d < dstWidth_; ++d) {
+      const int64_t x1 = std::min(x0 + invX_, srcEnd);
+      // The footprint's columns: a partial first one, whole ones (256), a partial last one.
+      uint32_t sum;
+      uint32_t columnShares;
+      const int first = static_cast<int>(x0 >> 16);
+      const int last = static_cast<int>((x1 - 1) >> 16);
+      if (first == last) {
+        columnShares = static_cast<uint32_t>(x1 - x0) >> 8;
+        sum = columnShares * gray[first];
+      } else {
+        const uint32_t wFirst = static_cast<uint32_t>((static_cast<int64_t>(first + 1) << 16) - x0) >> 8;
+        const uint32_t wLast = static_cast<uint32_t>(x1 - (static_cast<int64_t>(last) << 16)) >> 8;
+        uint32_t whole = 0;
+        for (int i = first + 1; i < last; ++i) whole += gray[i];
+        sum = wFirst * gray[first] + (whole << 8) + wLast * gray[last];
+        columnShares = wFirst + (static_cast<uint32_t>(last - first - 1) << 8) + wLast;
+      }
+      uint32_t& acc = acc_[static_cast<size_t>(d)];
+      acc += shareHere * sum;
+      if (finishes) {
+        const uint32_t weight = columnShares * rowShares;
+        // A footprint every weight of which truncated to zero (no real picture has one): the pixel under its start.
+        row_[static_cast<size_t>(d)] = weight > 0 ? static_cast<uint8_t>((acc + weight / 2) / weight) : gray[first];
+        acc = shareNext * sum;
+      }
+      x0 = x1;
+    }
+    if (finishes) {
+      ++done_;
+      rowShares_ = shareNext;
+    } else {
+      rowShares_ = rowShares;
+    }
+  }
+
+  int srcWidth_ = 0, srcHeight_ = 0, dstWidth_ = 0, dstHeight_ = 0;
+  int32_t invX_ = ONE, invY_ = ONE;
+  std::unique_ptr<uint32_t[]> acc_;
+  std::unique_ptr<uint8_t[]> row_;
+  int srcY_ = 0;            // the next source row
+  int done_ = 0;            // output rows finished so far
+  uint32_t rowShares_ = 0;  // height shares (8.8) the output row in progress has from its source rows so far
+};
+
 // Free heap a decode of an image with this header must find before it starts, drawn as `config` asks.
 size_t pngDecodeHeapNeed(const PngStreamDecoder::Info& info, const RenderConfig& config) {
   const size_t worstCase = pngDecodeHeapFloor();
@@ -468,6 +584,15 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
   DirectPixelWriter pw;
   pw.init(renderer);
 
+  // A downscale averages its source pixels (PngAreaRows); an upscale, a 1:1 decode and a reduction past 16 keep the
+  // nearest one, as does a heap without the average's two rows.
+  PngAreaRows area;
+  const bool averaging = PngAreaRows::covers(srcWidth, srcHeight, dstWidth, dstHeight) &&
+                         area.begin(srcWidth, srcHeight, dstWidth, dstHeight);
+  if (!averaging && PngAreaRows::covers(srcWidth, srcHeight, dstWidth, dstHeight)) {
+    LOG_DBG("PNG", "No heap for the %d-column area average; nearest pixel instead", dstWidth);
+  }
+
   // The decode's whole working set is in place here (the rows below allocate nothing): what it took of the free heap
   // it started from, against its gate. Its low point is the difference.
   const size_t freeDuring = ESP.getFreeHeap();
@@ -488,21 +613,30 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
     const int outY = config.y + dstY;
     if (outY >= screenHeight) break;
 
-    const int wantSrcY = (int)((int64_t)dstY * srcHeight / dstHeight);
-    while (decodedSrcY < wantSrcY) {
-      // Only the row about to be drawn needs its pixels. The ones a downscale collapses still
-      // have to be inflated — DEFLATE is sequential — but not converted.
-      const bool needPixels = (decodedSrcY + 1 == wantSrcY);
-      if (!(needPixels ? decoder->nextRow(grayLine.get()) : decoder->skipRow())) {
-        LOG_ERR("PNG", "Decode failed at row %d", decodedSrcY + 1);
+    if (averaging) {
+      // Every source row under this output row, each converted: all of them count.
+      if (!area.produce(dstY, [&](uint8_t* gray) { return decoder->nextRow(gray); }, grayLine.get())) {
+        LOG_ERR("PNG", "Decode failed before output row %d", dstY);
         ok = false;
         break;
       }
-      decodedSrcY++;
-      // Feed the WDT periodically: a large image can take seconds to inflate.
-      if ((decodedSrcY & 31) == 0) HalSystem::feedWatchdog();
+    } else {
+      const int wantSrcY = (int)((int64_t)dstY * srcHeight / dstHeight);
+      while (decodedSrcY < wantSrcY) {
+        // Only the row about to be drawn needs its pixels. The ones a downscale collapses still
+        // have to be inflated — DEFLATE is sequential — but not converted.
+        const bool needPixels = (decodedSrcY + 1 == wantSrcY);
+        if (!(needPixels ? decoder->nextRow(grayLine.get()) : decoder->skipRow())) {
+          LOG_ERR("PNG", "Decode failed at row %d", decodedSrcY + 1);
+          ok = false;
+          break;
+        }
+        decodedSrcY++;
+        // Feed the WDT periodically: a large image can take seconds to inflate.
+        if ((decodedSrcY & 31) == 0) HalSystem::feedWatchdog();
+      }
+      if (!ok) break;
     }
-    if (!ok) break;
 
     pw.beginRow(outY);
     if (gray8Out) config.gray8->beginRow(outY);
@@ -532,7 +666,9 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
       }
     }
 
-    // Bresenham-style horizontal scaling: advance srcX by srcWidth/dstWidth per dst column.
+    // Bresenham-style horizontal scaling: advance srcX by srcWidth/dstWidth per dst column (the nearest pixel; an
+    // averaged row is already at the output's width).
+    const uint8_t* averaged = averaging ? area.row() : nullptr;
     int srcX = 0;
     int error = 0;
     for (int dstX = 0; dstX < dstWidth; dstX++) {
@@ -540,7 +676,7 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
       // Level-correct once, then hand the SAME sample to both ditherers: the two renditions must
       // differ only in dither, never in the tone they were dithered from. Identity when the
       // caller supplied no points (every reader image; only the sleep screen supplies any).
-      const uint8_t gray = adaptive_tone::apply(config.adaptiveTone, grayLine[srcX]);
+      const uint8_t gray = adaptive_tone::apply(config.adaptiveTone, averaged ? averaged[dstX] : grayLine[srcX]);
       if (gray8Out) {
         // The tone-mapped sample IS the output; the panel quantises it later at its
         // own depth. No ditherer runs, so unlike the branch below there is no

@@ -1,18 +1,20 @@
-"""Generate a deterministic PNG fixture for PngStreamDecoder arena tests.
+"""Generate deterministic PNG fixtures for the PNG decoder and converter tests.
 
-Hand-rolled (no PIL): writes a truecolour 8-bit PNG with a gradient + blocks so the
-decoded grayscale has structure, and large enough that the inflate ring matters
-(height * (rawRowBytes+1) well over the 32 KB ring cap).
+Hand-rolled (no PIL), so the bytes do not depend on a library version.
 
-  python generate_fixtures.py gradient_rgb.png            # 160 x 120
+  python generate_fixtures.py gradient_rgb.png            # 160 x 120 truecolour gradient + blocks: large enough
+                                                          # that the inflate ring matters (height * (rawRowBytes+1)
+                                                          # well over the 32 KB ring cap)
   python generate_fixtures.py wide_rgb_1600.png 1600 12   # rows of 4,801 bytes: wider than the 4 KB the
                                                           # warm pass's arena budgets beside the ring
+  python generate_fixtures.py thin_lines.png lines        # 600 x 32 grey, white with a 1-px black line every 7 px
+                                                          # from x = 3 (the JPEG fixture thin_lines_gray.jpg's lines)
+  python generate_fixtures.py thin_hlines.png lines t     # the same transposed: 32 x 600, horizontal lines
+  python generate_fixtures.py noise_gray.png noise        # 200 x 150 grey, deterministic noise over a gradient
 """
 import struct
 import sys
 import zlib
-
-W, H = (int(sys.argv[2]), int(sys.argv[3])) if len(sys.argv) > 3 else (160, 120)
 
 
 def chunk(tag, data):
@@ -24,21 +26,53 @@ def chunk(tag, data):
     )
 
 
-raw = bytearray()
-for y in range(H):
-    raw.append(0)  # filter type 0 (None) — keeps the fixture reproducible
-    for x in range(W):
-        r = (x * 255) // (W - 1)
-        g = (y * 255) // (H - 1)
-        b = 255 if ((x // 16) + (y // 16)) % 2 == 0 else 0
-        raw += bytes((r, g, b))
+def png(width, height, color_type, rows):
+    """rows: one bytes object of samples per row (filter type 0, None, keeps the fixture reproducible)."""
+    raw = bytearray()
+    for row in rows:
+        raw.append(0)
+        raw += row
+    data = b"\x89PNG\r\n\x1a\n"
+    data += chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0))
+    data += chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+    data += chunk(b"IEND", b"")
+    return data, len(raw)
 
-png = b"\x89PNG\r\n\x1a\n"
-png += chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))  # colorType 2 = RGB
-png += chunk(b"IDAT", zlib.compress(bytes(raw), 6))
-png += chunk(b"IEND", b"")
 
 out = sys.argv[1]
+mode = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].isdigit() else "gradient"
+
+if mode == "lines":
+    LENGTH, BREADTH, PITCH, FIRST = 600, 32, 7, 3
+    line = bytes(0 if x % PITCH == FIRST else 255 for x in range(LENGTH))
+    if len(sys.argv) > 3:  # transposed: horizontal lines
+        data, raw = png(BREADTH, LENGTH, 0, [bytes([line[y]]) * BREADTH for y in range(LENGTH)])
+    else:
+        data, raw = png(LENGTH, BREADTH, 0, [line] * BREADTH)
+elif mode == "noise":
+    W, H = 200, 150
+    seed = 12345
+    rows = []
+    for y in range(H):
+        row = bytearray()
+        for x in range(W):
+            seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+            row.append(min(255, (x * 255 // (W - 1)) // 2 + ((seed >> 16) & 0x7F)))
+        rows.append(bytes(row))
+    data, raw = png(W, H, 0, rows)
+else:
+    W, H = (int(sys.argv[2]), int(sys.argv[3])) if len(sys.argv) > 3 else (160, 120)
+    rows = []
+    for y in range(H):
+        row = bytearray()
+        for x in range(W):
+            r = (x * 255) // (W - 1)
+            g = (y * 255) // (H - 1)
+            b = 255 if ((x // 16) + (y // 16)) % 2 == 0 else 0
+            row += bytes((r, g, b))
+        rows.append(bytes(row))
+    data, raw = png(W, H, 2, rows)  # colorType 2 = RGB
+
 with open(out, "wb") as f:
-    f.write(png)
-print("wrote", out, len(png), "bytes; raw =", len(raw))
+    f.write(data)
+print("wrote", out, len(data), "bytes; raw =", raw)
