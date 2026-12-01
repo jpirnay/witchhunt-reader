@@ -175,10 +175,15 @@ OutputSize outputSizeFor(const int srcWidth, const int srcHeight, const RenderCo
 // pixel, as this converter did, dropped every source row and column the sample grid stepped over: at 0.7, 25 of 86
 // one-pixel lines of a diagram vanished (image decoder review 2026-11-30, C6).
 //
-// PNG rows arrive whole and in order, so the average streams: one accumulator per output column holds the output row
-// in progress. Each source row is summed across every column's footprint (a partial first source column, whole ones,
-// a partial last one, 8.8 weights) and added with its share of the row's height. A source row straddling two output
-// rows finishes the first and starts the second: a downscale lets one source row reach no more than two.
+// PNG rows arrive whole and in order, so the average streams, height first: one accumulator per SOURCE column holds the
+// output row in progress, each source row added with its share of the row's height (8.8). The source row that finishes
+// the output row walks the columns once, handing each source pixel's sum to the output columns its width falls in --
+// all of a column's, or a partial first or last one's (8.8). A source row straddling two output rows finishes the first
+// and starts the second: a downscale lets one source row or column reach no more than two.
+//
+// Height first because it is the cheap way round here: a row's add is one multiply-add a source pixel, and the work per
+// output column comes once an output row instead of once a source row. Summing every source row across the output
+// columns cost a 900x600 line drawing 270-310 ms on the X3, as much as its whole decode had taken without the average.
 //
 // Footprints are 16.16 source coordinates. Under MAX_INV per axis a pixel's weight stays under 4096 * 4096 and its
 // sum, at most 255 times that plus half of it for the rounding, within uint32: larger reductions keep the nearest
@@ -197,7 +202,8 @@ class PngAreaRows {
            (static_cast<int64_t>(srcHeight) << 16) / dstHeight < MAX_INV;
   }
 
-  // False without the heap for its two rows (5 bytes an output column): the decode keeps the nearest pixel then.
+  // False without the heap for its two rows (4 bytes a source column, 1 an output column): the decode keeps the nearest
+  // pixel then.
   bool begin(const int srcWidth, const int srcHeight, const int dstWidth, const int dstHeight) {
     srcWidth_ = srcWidth;
     srcHeight_ = srcHeight;
@@ -205,10 +211,10 @@ class PngAreaRows {
     dstHeight_ = dstHeight;
     invX_ = static_cast<int32_t>((static_cast<int64_t>(srcWidth) << 16) / dstWidth);
     invY_ = static_cast<int32_t>((static_cast<int64_t>(srcHeight) << 16) / dstHeight);
-    acc_ = makeUniqueNoThrow<uint32_t[]>(static_cast<size_t>(dstWidth));
+    acc_ = makeUniqueNoThrow<uint32_t[]>(static_cast<size_t>(srcWidth));
     row_ = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(dstWidth));
     if (!acc_ || !row_) return false;
-    memset(acc_.get(), 0, static_cast<size_t>(dstWidth) * sizeof(uint32_t));
+    memset(acc_.get(), 0, static_cast<size_t>(srcWidth) * sizeof(uint32_t));
     return true;
   }
 
@@ -241,53 +247,50 @@ class PngAreaRows {
     const uint32_t shareNext = straddles ? static_cast<uint32_t>(bottom - rowEnd) >> 8 : 0;
     const uint32_t rowShares = rowShares_ + shareHere;
 
-    // Most source rows only add to the row in progress; the one that finishes it also divides. Two loops, so the
-    // common one carries nothing of the other. 32-bit positions: the C3 pays for every 64-bit operation twice.
-    const uint32_t srcEnd = static_cast<uint32_t>(srcWidth_) << 16;
-    const uint32_t inv = static_cast<uint32_t>(invX_);
     uint32_t* acc = acc_.get();
-    uint32_t x0 = 0;
+    const int width = srcWidth_;
     if (!finishes) {
-      for (int d = 0; d < dstWidth_; ++d) {
-        const uint32_t x1 = std::min(x0 + inv, srcEnd);
-        uint32_t shares;
-        acc[d] += shareHere * columnSum(gray, x0, x1, shares);
-        x0 = x1;
-      }
+      for (int x = 0; x < width; ++x) acc[x] += shareHere * gray[x];
       rowShares_ = rowShares;
       return;
     }
+    // Across the source columns, each pixel's sum (its height done) to the output column its width falls in, a pixel
+    // straddling two output columns to both: 16.16 positions in 32 bits (covers() keeps them under 65536 columns).
     uint8_t* out = row_.get();
-    for (int d = 0; d < dstWidth_; ++d) {
-      const uint32_t x1 = std::min(x0 + inv, srcEnd);
-      uint32_t columnShares;
-      const uint32_t sum = columnSum(gray, x0, x1, columnShares);
-      const uint32_t total = acc[d] + shareHere * sum;
+    const uint32_t inv = static_cast<uint32_t>(invX_);
+    uint32_t columnEnd = inv;  // where output column d ends
+    uint32_t sum = 0;          // output column d so far: weighted sums, and its width's weights
+    uint32_t columnShares = 0;
+    int d = 0;
+    int x = 0;
+    for (; x < width && d < dstWidth_; ++x) {
+      const uint32_t total = acc[x] + shareHere * gray[x];
+      acc[x] = shareNext * gray[x];
+      const uint32_t left = static_cast<uint32_t>(x) << 16;
+      const uint32_t right = left + ONE;
+      if (right < columnEnd) {
+        sum += total << 8;
+        columnShares += 256;
+        continue;
+      }
+      // The pixel ends output column d: its share of it, then the column out, then the rest of it to column d + 1.
+      const uint32_t here = (columnEnd - left) >> 8;
+      sum += here * total;
+      columnShares += here;
       const uint32_t weight = columnShares * rowShares;
-      // A footprint every weight of which truncated to zero (no real picture has one): the pixel under its start.
-      out[d] = weight > 0 ? static_cast<uint8_t>((total + weight / 2) / weight) : gray[x0 >> 16];
-      acc[d] = shareNext * sum;
-      x0 = x1;
+      // A footprint every weight of which truncated to zero (no real picture has one): the pixel under its end.
+      out[d] = weight > 0 ? static_cast<uint8_t>((sum + weight / 2) / weight) : gray[x];
+      ++d;
+      const uint32_t next = (right - columnEnd) >> 8;
+      sum = next * total;
+      columnShares = next;
+      columnEnd += inv;
     }
+    // The source columns past the last output column's end (the 16.16 scale truncated): no output column takes them,
+    // but their carry into the next row is reset like the others'.
+    for (; x < width; ++x) acc[x] = shareNext * gray[x];
     ++done_;
     rowShares_ = shareNext;
-  }
-
-  // The source row's pixels under footprint [x0, x1) (16.16), weighted 8.8: a partial first column, whole ones (256),
-  // a partial last one. `shares` is the weights' sum.
-  static inline uint32_t columnSum(const uint8_t* gray, const uint32_t x0, const uint32_t x1, uint32_t& shares) {
-    const uint32_t first = x0 >> 16;
-    const uint32_t last = (x1 - 1) >> 16;
-    if (first == last) {
-      shares = (x1 - x0) >> 8;
-      return shares * gray[first];
-    }
-    const uint32_t wFirst = (((first + 1) << 16) - x0) >> 8;
-    const uint32_t wLast = (x1 - (last << 16)) >> 8;
-    uint32_t whole = 0;
-    for (uint32_t i = first + 1; i < last; ++i) whole += gray[i];
-    shares = wFirst + ((last - first - 1) << 8) + wLast;
-    return wFirst * gray[first] + (whole << 8) + wLast * gray[last];
   }
 
   int srcWidth_ = 0, srcHeight_ = 0, dstWidth_ = 0, dstHeight_ = 0;
