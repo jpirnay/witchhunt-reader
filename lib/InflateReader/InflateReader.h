@@ -92,8 +92,15 @@ class InflateReader {
   // uzlib struct directly (e.g. updating source/source_limit).
   uzlib_uncomp* raw() { return &decomp; }
 
+  // Whether this stream decodes its Huffman codes through lookup tables (uzlib_uncomp::fast_buf, 2 KB from the heap
+  // taken at init). Without them, as when the heap had no 2 KB, every code is decoded bit by bit: slower, not wrong.
+  bool hasFastTables() const { return fastTables_ != nullptr; }
+
  private:
+  void takeFastTables();
+
   uzlib_uncomp decomp = {};
   uint8_t* ringBuffer = nullptr;
   bool ownsRing_ = true;
+  unsigned short* fastTables_ = nullptr;
 };
