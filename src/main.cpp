@@ -1334,8 +1334,8 @@ void setup() {
   // latch0 is GPIO13; the X3 profiles leave latch0 unassigned and carry GPIO13 as their
   // SD rail enable, which wants HIGH at boot anyway. selectDevice() in gpio.begin()
   // re-runs holdPowerRails() with the resolved profile. It stays ahead of the serial
-  // bring-up below because that one spends 250 ms in delay(): on a non-self-latching
-  // unit the rail must already be held before anything blocks for that long.
+  // bring-up below because that one can spend up to 250 ms in delay(): on a
+  // non-self-latching unit the rail must already be held before anything blocks for that long.
   BoardConfig::holdPowerRails();
 
   // On a power-on reset the RTC timer started with the rail, so it minus millis() is what ran before the app: the ROM
@@ -1355,7 +1355,7 @@ void setup() {
   // whichever press type(s) the user configured to put the device to sleep.
   SETTINGS.loadStartupFromNvs();
   BootDiag::markPhase(BootPhase::NvsSettings);
-  // Ahead of the serial bring-up below: its 250 ms delay() used to come first, and a press
+  // Ahead of the serial bring-up below: its delay() used to come first, and a press
   // released during it found the pin HIGH and was refused, so it lengthened the hold every
   // wake needs, release builds included. Neither this nor the NVS read logs anything, which
   // is all the TX timeout below has to come first for.
@@ -1373,12 +1373,23 @@ void setup() {
   // satisfy that gate from electrical detection, so Serial.begin() never ran
   // there and no log line could reach the host however the transport was set.
   //
-  // The 250 ms stall lets the USB Serial/JTAG peripheral finish power-on and the
+  // The 250 ms floor lets the USB Serial/JTAG peripheral finish power-on and the
   // host complete enumeration before we touch CDC state; without it a cold boot
   // races and the board has to be physically replugged before logs flow (a warm
   // reboot hides this, because USB is already enumerated). Ported from
   // upstream/feat-touch, which carries the same reasoning.
-  delay(250);
+  //
+  // Counted from the app's start, not from here: that is where the delay ran when
+  // it was sized, before the wake gate above was moved ahead of it. A boot on a USB
+  // plug-in reaches this line a few ms into the app and still waits nearly all of
+  // it. A Power-button wake has usually spent it already in the wake gate (a long
+  // press, or the hold counted from power-on on the X3), and every release build
+  // used to add the whole 250 ms of dark screen on top of that. YACP 1.x
+  // (Sichroteph/YACP, src/main.cpp) waits only this remainder too.
+  constexpr unsigned long kUsbEnumerationFloorMs = 250;
+  if (const unsigned long appMs = millis(); appMs < kUsbEnumerationFloorMs) {
+    delay(kUsbEnumerationFloorMs - appMs);
+  }
   Serial.begin(115200);
 #endif
 #if defined(ENABLE_SERIAL_LOG) && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
