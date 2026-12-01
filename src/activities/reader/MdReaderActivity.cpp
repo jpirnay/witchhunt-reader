@@ -19,6 +19,7 @@
 #include "ReadingSessionTracker.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/LineBreakSearch.h"
 
 namespace {
 constexpr size_t CHUNK_SIZE = 8 * 1024;
@@ -316,21 +317,11 @@ bool MdReaderActivity::wrapSpans(const std::vector<MdParser::Span>& spans, const
         break;
       }
 
-      size_t breakPos = remaining.size();
       // A break inside the leading spaces would leave a blank line (a code line's indentation).
       const size_t leadingSpaces = remaining.find_first_not_of(' ');
-
-      while (breakPos > 0 && advanceOf(remaining.substr(0, breakPos), span) > availableWidth() - currentWidth) {
-        size_t spacePos = remaining.rfind(' ', breakPos - 1);
-        if (spacePos != std::string::npos && spacePos > leadingSpaces) {
-          breakPos = spacePos;
-        } else {
-          breakPos--;
-          while (breakPos > 0 && (remaining[breakPos] & 0xC0) == 0x80) {
-            breakPos--;
-          }
-        }
-      }
+      const int room = availableWidth() - currentWidth;
+      size_t breakPos = LineBreakSearch::lineEnd(
+          remaining, leadingSpaces, [&](const size_t n) { return advanceOf(remaining.substr(0, n), span) <= room; });
 
       // The line would end inside a word (a code span or an emphasised word has no space to break
       // at). With a space before it, a word that fits on a line of its own moves to the next line
