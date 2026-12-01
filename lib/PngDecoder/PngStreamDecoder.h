@@ -47,10 +47,10 @@ class PngStreamDecoder {
         chunkBytesRemaining_(0),
         idatFinished_(false),
         readBuf_{},
-        palette_{},
+        sampleGray_{},
+        sampleAlpha_{},
+        sampleOut_{},
         paletteSize_(0),
-        paletteAlpha_{},
-        hasPaletteAlpha_(false),
         hasColorKey_(false),
         keyGray_(0),
         keyR_(0),
@@ -120,6 +120,7 @@ class PngStreamDecoder {
   bool findNextIdatChunk();
   bool decodeFilteredRow();  // inflate + reverse-filter into currentRow_
   void finishRow();
+  void buildSampleTables();
 
   InflateReader reader_;  // MUST be first member (see idatReadCallback)
   FsFile* file_ = nullptr;
@@ -146,10 +147,14 @@ class PngStreamDecoder {
 
   uint8_t readBuf_[2048];  // IDAT feed buffer for uzlib
 
-  uint8_t palette_[256 * 3];
+  // Palette and grayscale images of up to 8 bits a sample: what each sample value stands for, so a row converts with
+  // one table lookup per pixel. The grey (a palette entry's luma), its alpha (tRNS: the palette's alpha, or 0 for
+  // the grayscale colour key; 255 otherwise) and the two composited over white. Palette entries are converted to
+  // grey as PLTE is read: the RGB palette itself is never kept.
+  uint8_t sampleGray_[256];
+  uint8_t sampleAlpha_[256];
+  uint8_t sampleOut_[256];
   int paletteSize_ = 0;
-  uint8_t paletteAlpha_[256];  // tRNS for indexed; 255 (opaque) by default
-  bool hasPaletteAlpha_ = false;
 
   // tRNS colour-key for grayscale / truecolour images.
   bool hasColorKey_ = false;

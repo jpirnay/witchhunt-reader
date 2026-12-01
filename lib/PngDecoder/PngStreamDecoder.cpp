@@ -37,6 +37,36 @@ inline uint8_t compositeOverWhite(uint8_t value, uint8_t alpha) {
   return static_cast<uint8_t>((value * alpha + 255 * (255 - alpha)) / 255);
 }
 
+// One row of 1, 2, 4 or 8-bit samples, packed most significant first, each looked up in a 256-entry table: the grey
+// it stands for and, with alphaOut, its alpha. A whole byte's samples come out by shifts, with no per-pixel division.
+void lookUpSamples(const uint8_t* src, const uint32_t w, const unsigned bits, const uint8_t* grayTable,
+                   uint8_t* grayOut, const uint8_t* alphaTable, uint8_t* alphaOut) {
+  if (bits == 8) {
+    for (uint32_t x = 0; x < w; x++) {
+      const uint8_t s = src[x];
+      grayOut[x] = grayTable[s];
+      if (alphaOut) alphaOut[x] = alphaTable[s];
+    }
+    return;
+  }
+  const unsigned mask = (1u << bits) - 1;
+  const unsigned top = 8 - bits;
+  const unsigned perByte = 8 / bits;
+  unsigned byte = 0;
+  unsigned left = 0;  // samples still in `byte`
+  for (uint32_t x = 0; x < w; x++) {
+    if (left == 0) {
+      byte = *src++;
+      left = perByte;
+    }
+    const unsigned s = (byte >> top) & mask;
+    byte <<= bits;
+    left--;
+    grayOut[x] = grayTable[s];
+    if (alphaOut) alphaOut[x] = alphaTable[s];
+  }
+}
+
 inline uint8_t paethPredictor(uint8_t a, uint8_t b, uint8_t c) {
   int p = static_cast<int>(a) + b - c;
   int pa = p > a ? p - a : a - p;
@@ -57,9 +87,10 @@ bool readBE32(FsFile& file, uint32_t& value) {
 
 // PNG spec table 11.1: the bit depths each colour type allows. Any other pairing is a corrupt
 // IHDR that nextRow() cannot unpack: a grayscale/palette depth of 3/5/6/7 indexes past the end
-// of the row buffer, and a sub-byte path with a depth above 8 (grayscale 9-15, palette 16) makes
-// ppb = 8 / bitDepth zero and divides by it. RISC-V does not trap that division, so a corrupt
-// EPUB image read garbage memory instead of being rejected.
+// of the row buffer, and a depth above 8 on the sample-table path (grayscale 9-15, palette 16)
+// indexes past the 256-entry tables (it once made ppb = 8 / bitDepth zero and divided by it,
+// which RISC-V does not trap), so a corrupt EPUB image read garbage memory instead of being
+// rejected.
 // Ported from crosspoint-reader PR #3979 (phucisstupid).
 bool isValidBitDepth(const uint8_t colorType, const uint8_t bitDepth) {
   switch (colorType) {
@@ -158,11 +189,11 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
   outOfMemory_ = false;
   rowsProduced_ = 0;
   paletteSize_ = 0;
-  hasPaletteAlpha_ = false;
   hasColorKey_ = false;
   idatFinished_ = false;
   chunkBytesRemaining_ = 0;
-  memset(paletteAlpha_, 255, sizeof(paletteAlpha_));
+  sampleGray_[0] = 0;  // a palette image without PLTE: every index draws entry 0, black
+  memset(sampleAlpha_, 255, sizeof(sampleAlpha_));
 
   // Signature + IHDR
   uint8_t sig[8];
@@ -276,15 +307,20 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
       if (entries > 256) entries = 256;
       paletteSize_ = entries;
       const size_t palBytes = static_cast<size_t>(entries) * 3;
-      file.read(palette_, palBytes);
+      // Through readBuf_, which feeds IDAT to uzlib only once this walk has found it.
+      static_assert(sizeof(readBuf_) >= 256 * 3, "PLTE is read through readBuf_");
+      file.read(readBuf_, palBytes);
+      for (int i = 0; i < entries; ++i) {
+        const uint8_t* rgb = readBuf_ + i * 3;
+        sampleGray_[i] = rgbToGray(rgb[0], rgb[1], rgb[2]);
+      }
       skipped = file.seekCur(rest(static_cast<uint32_t>(palBytes)));
     } else if (memcmp(chunkType, "tRNS", 4) == 0) {
       if (colorType_ == PNG_COLOR_PALETTE) {
         uint32_t n = chunkLen;
         if (n > 256) n = 256;
-        file.read(paletteAlpha_, n);  // remaining entries stay 255 (opaque)
+        file.read(sampleAlpha_, n);  // remaining entries stay 255 (opaque)
         skipped = file.seekCur(rest(n));
-        hasPaletteAlpha_ = true;
       } else if (colorType_ == PNG_COLOR_GRAYSCALE && chunkLen >= 2) {
         uint8_t b[2];
         file.read(b, 2);
@@ -323,6 +359,7 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
     end();
     return false;
   }
+  buildSampleTables();
 
   // The ring taken from the arena above, if it had room: initWithExternalRing leaves ownership with us, so deinit()
   // will not free arena memory. Otherwise the heap's.
@@ -445,6 +482,27 @@ void PngStreamDecoder::finishRow() {
   rowsProduced_++;
 }
 
+void PngStreamDecoder::buildSampleTables() {
+  const unsigned count = 1u << bitDepth_;
+  if (colorType_ == PNG_COLOR_PALETTE) {
+    // An index past the palette draws entry 0, its alpha included.
+    for (unsigned i = paletteSize_ > 0 ? paletteSize_ : 1; i < count; i++) {
+      sampleGray_[i] = sampleGray_[0];
+      sampleAlpha_[i] = sampleAlpha_[0];
+    }
+  } else if (colorType_ == PNG_COLOR_GRAYSCALE && bitDepth_ <= 8) {
+    // The colour key is compared at the image's depth.
+    const unsigned mask = count - 1;
+    for (unsigned s = 0; s < count; s++) {
+      sampleGray_[s] = static_cast<uint8_t>(s * 255 / mask);
+      sampleAlpha_[s] = (hasColorKey_ && s == (keyGray_ & mask)) ? 0 : 255;
+    }
+  } else {
+    return;
+  }
+  for (unsigned s = 0; s < count; s++) sampleOut_[s] = compositeOverWhite(sampleGray_[s], sampleAlpha_[s]);
+}
+
 bool PngStreamDecoder::skipRow() {
   if (!started_ || rowsProduced_ >= height_ || !decodeFilteredRow()) return false;
   finishRow();
@@ -464,18 +522,7 @@ bool PngStreamDecoder::nextRow(uint8_t* grayOut, uint8_t* alphaOut) {
 
   switch (colorType_) {
     case PNG_COLOR_GRAYSCALE: {
-      if (bitDepth_ == 8) {
-        for (uint32_t x = 0; x < w; x++) {
-          const uint8_t v = src[x];
-          const uint8_t a = (hasColorKey_ && v == (keyGray_ & 0xFF)) ? 0 : 255;
-          if (wantAlpha) {
-            grayOut[x] = v;
-            alphaOut[x] = a;
-          } else {
-            grayOut[x] = compositeOverWhite(v, a);
-          }
-        }
-      } else if (bitDepth_ == 16) {
+      if (bitDepth_ == 16) {
         for (uint32_t x = 0; x < w; x++) {
           const uint16_t sample = (static_cast<uint16_t>(src[x * 2]) << 8) | src[x * 2 + 1];
           const uint8_t v = src[x * 2];  // high byte
@@ -488,20 +535,7 @@ bool PngStreamDecoder::nextRow(uint8_t* grayOut, uint8_t* alphaOut) {
           }
         }
       } else {
-        const int ppb = 8 / bitDepth_;
-        const uint8_t mask = (1 << bitDepth_) - 1;
-        for (uint32_t x = 0; x < w; x++) {
-          const int shift = (ppb - 1 - (x % ppb)) * bitDepth_;
-          const uint8_t sample = (src[x / ppb] >> shift) & mask;
-          const uint8_t v = static_cast<uint8_t>(sample * 255 / mask);
-          const uint8_t a = (hasColorKey_ && sample == (keyGray_ & mask)) ? 0 : 255;
-          if (wantAlpha) {
-            grayOut[x] = v;
-            alphaOut[x] = a;
-          } else {
-            grayOut[x] = compositeOverWhite(v, a);
-          }
-        }
+        lookUpSamples(src, w, bitDepth_, wantAlpha ? sampleGray_ : sampleOut_, grayOut, sampleAlpha_, alphaOut);
       }
       break;
     }
@@ -534,25 +568,9 @@ bool PngStreamDecoder::nextRow(uint8_t* grayOut, uint8_t* alphaOut) {
       break;
     }
 
-    case PNG_COLOR_PALETTE: {
-      const int ppb = 8 / bitDepth_;
-      const uint8_t mask = (1 << bitDepth_) - 1;
-      for (uint32_t x = 0; x < w; x++) {
-        const int shift = (ppb - 1 - (x % ppb)) * bitDepth_;
-        uint8_t idx = (src[x / ppb] >> shift) & mask;
-        if (idx >= paletteSize_) idx = 0;
-        const uint8_t* p = palette_ + idx * 3;
-        const uint8_t v = rgbToGray(p[0], p[1], p[2]);
-        const uint8_t a = hasPaletteAlpha_ ? paletteAlpha_[idx] : 255;
-        if (wantAlpha) {
-          grayOut[x] = v;
-          alphaOut[x] = a;
-        } else {
-          grayOut[x] = compositeOverWhite(v, a);
-        }
-      }
+    case PNG_COLOR_PALETTE:
+      lookUpSamples(src, w, bitDepth_, wantAlpha ? sampleGray_ : sampleOut_, grayOut, sampleAlpha_, alphaOut);
       break;
-    }
 
     case PNG_COLOR_GRAYSCALE_ALPHA: {
       const int stride = (bitDepth_ == 16) ? 4 : 2;
