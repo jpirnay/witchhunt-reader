@@ -797,10 +797,15 @@ template <class C>
 bool decodeDcFirst(const State<C>& st, BitReader& in, const Scan& scan, const uint8_t scanComp, const BlockRef& block) {
   const int size = in.symbol(st.pool[scan.dcTable[scanComp]]);
   if (size < 0 || size > 11) return false;
-  const uint8_t comp = scan.comp[scanComp];
-  in.c.predictor[comp] += BitReader::extend(in.bits(static_cast<uint8_t>(size)), static_cast<uint8_t>(size));
+  // In 64 bits, the running DC held to +-2^24: a valid stream's stays under 2^11, but a hostile file's differences
+  // could add up past int32, and a resumed checkpoint's predictor can be anything (sessionSound leaves it).
+  int32_t& predictor = in.c.predictor[scan.comp[scanComp]];
+  const int64_t dc = static_cast<int64_t>(predictor) +
+                     BitReader::extend(in.bits(static_cast<uint8_t>(size)), static_cast<uint8_t>(size));
+  predictor = static_cast<int32_t>(std::clamp<int64_t>(dc, -(1 << 24), 1 << 24));
   if (block.coef) {
-    block.coef[0] = static_cast<int16_t>(std::clamp<int32_t>(in.c.predictor[comp] * (1 << scan.al), -32768, 32767));
+    block.coef[0] =
+        static_cast<int16_t>(std::clamp<int64_t>(static_cast<int64_t>(predictor) * (1 << scan.al), -32768, 32767));
   }
   return true;
 }
@@ -1333,6 +1338,111 @@ bool writeSession(const Session<C>& ss, const DecodeOptions& options, FsFile& ou
          out.write(reinterpret_cast<const uint8_t*>(&ss), sizeof(Session<C>)) == sizeof(Session<C>);
 }
 
+bool sameInfo(const ImageInfo& a, const ImageInfo& b) {
+  return a.width == b.width && a.height == b.height && a.componentCount == b.componentCount &&
+         a.maxHorizontal == b.maxHorizontal && a.maxVertical == b.maxVertical;
+}
+
+bool sameGeometry(const Geometry& a, const Geometry& b) {
+  return a.lumaCols == b.lumaCols && a.lumaRows == b.lumaRows && a.mcuCols == b.mcuCols &&
+         a.paddedCols == b.paddedCols && a.bandBlockRows == b.bandBlockRows && a.bandCount == b.bandCount &&
+         a.n == b.n && a.kept == b.kept && a.outWidth == b.outWidth && a.outHeight == b.outHeight;
+}
+
+bool sameLayout(const Layout& a, const Layout& b) {
+  return a.maskOffset == b.maskOffset && a.coefOffset == b.coefOffset && a.pixelOffset == b.pixelOffset &&
+         a.total == b.total;
+}
+
+// A bool's byte as stored: anything but 0 or 1 is undefined behaviour once loaded as a bool.
+bool boolByteValid(const bool& b) {
+  uint8_t v;
+  memcpy(&v, &b, 1);
+  return v <= 1;
+}
+
+// A checkpoint is the session's raw bytes, read back whole: a damaged one, or one a layout change left the
+// same size and magic, can hold any value in any field. Before it decodes, the image, geometry and workspace
+// layout must be the fresh claim's, and every count, index and length the index pass and the band loop
+// address memory with must be one the index pass could have produced (image decoder review 2026-11-30, S4).
+// Values that only shape pixels -- quantizers, predictors, bit buffers, file positions -- stay as they are.
+template <class C>
+bool sessionSound(const Session<C>& ss, const ImageInfo& info, const Geometry& g, const Layout& layout) {
+  if (!sameInfo(ss.info, info) || !sameGeometry(ss.g, g) || !sameLayout(ss.layout, layout)) return false;
+  if (ss.phase == Phase::Index) {
+    if (ss.nextBand != 0) return false;
+  } else if (ss.phase != Phase::Bands || ss.nextBand > g.bandCount) {
+    return false;
+  }
+  const State<C>& st = ss.st;
+  if (!boolByteValid(st.frameSeen) || !boolByteValid(ss.index.started) || !boolByteValid(ss.index.inEntropy)) {
+    return false;
+  }
+
+  // The frame (parseFrame): the one the probe saw, luma at the widest sampling, a one-component frame 1x1.
+  // Before it, nothing of it is set, and no scan can be recorded.
+  if (st.frameSeen) {
+    if (st.width != info.width || st.height != info.height || st.compCount != info.componentCount ||
+        st.compCount == 0 || st.compCount > MAX_COMPONENTS) {
+      return false;
+    }
+    const bool oneComponent = st.compCount == 1;
+    if (st.maxH != (oneComponent ? 1 : info.maxHorizontal) || st.maxV != (oneComponent ? 1 : info.maxVertical)) {
+      return false;
+    }
+    for (uint8_t i = 0; i < st.compCount; ++i) {
+      const Component& c = st.comps[i];
+      if (c.h == 0 || c.v == 0 || c.h > st.maxH || c.v > st.maxV || c.quantizer >= 4) return false;
+    }
+    if (st.comps[0].h != st.maxH || st.comps[0].v != st.maxV) return false;
+  } else if (ss.phase != Phase::Index || st.compCount != 0 || st.maxH != 1 || st.maxV != 1 || st.scanCount != 0) {
+    return false;
+  }
+
+  // Tables (parseHuffmanTables, parseScan): indices into the pool, each table's codes inside its symbols,
+  // each lookahead entry empty or a code of 1..8 bits.
+  if (st.poolUsed > C::kTables || st.lookaheadsUsed > C::kLookaheads) return false;
+  for (const auto& cls : st.current) {
+    for (const int8_t t : cls) {
+      if (t < -1 || t >= C::kTables) return false;
+    }
+  }
+  for (const auto& table : st.pool) {
+    if (table.symbolCount > C::kSymbols) return false;
+    for (uint8_t length = 1; length <= 16; ++length) {
+      if (static_cast<uint32_t>(table.firstSymbol[length]) + table.count[length] > table.symbolCount) return false;
+    }
+  }
+  for (const Lookahead& la : st.lookaheads) {
+    for (const uint16_t e : la.entry) {
+      if (e != 0 && ((e >> 8) == 0 || (e >> 8) > 8)) return false;
+    }
+  }
+
+  // Scans (parseScan): distinct components of the frame, luma among them; DC scans span 0..0 and AC ones a
+  // single component's ss..se <= 63; tables in the pool. A DC session records DC scans only.
+  if (st.scanCount > C::kScans) return false;
+  for (uint8_t s = 0; s < st.scanCount; ++s) {
+    const Scan& scan = st.scans[s];
+    if (scan.compCount == 0 || scan.compCount > st.compCount) return false;
+    bool luma = false;
+    for (uint8_t k = 0; k < scan.compCount; ++k) {
+      if (scan.comp[k] >= st.compCount) return false;
+      for (uint8_t seen = 0; seen < k; ++seen) {
+        if (scan.comp[seen] == scan.comp[k]) return false;
+      }
+      luma |= scan.comp[k] == 0;
+      if (scan.ss == 0 && scan.ah == 0 && scan.dcTable[k] >= C::kTables) return false;
+    }
+    const bool badSpectrum = scan.ss == 0 ? scan.se != 0 : (scan.se < scan.ss || scan.se > 63 || scan.compCount != 1);
+    if (!luma || badSpectrum || scan.al > 13) return false;
+    if (scan.ss > 0 && (C::kDcOnly || scan.acTable >= C::kTables)) return false;
+    // A cursor holds at most the 32 bits fill() leaves.
+    if (!boolByteValid(st.cursors[s].markerHit) || st.cursors[s].bitCount > 32) return false;
+  }
+  return true;
+}
+
 // A checkpoint's session read over a freshly claimed one. False when it does not fit.
 template <class C>
 bool readSession(Session<C>& ss, const DecodeOptions& options, const BandCallback callback, void* user, FsFile& file,
@@ -1352,12 +1462,7 @@ bool readSession(Session<C>& ss, const DecodeOptions& options, const BandCallbac
   if (checkpoint.read(reinterpret_cast<uint8_t*>(&ss), sizeof(Session<C>)) != static_cast<int>(sizeof(Session<C>))) {
     return false;
   }
-  if (ss.info.width != info.width || ss.info.height != info.height || ss.info.componentCount != info.componentCount ||
-      ss.g.bandCount != g.bandCount || ss.g.n != g.n || ss.g.paddedCols != g.paddedCols ||
-      ss.g.outWidth != g.outWidth || ss.g.outHeight != g.outHeight || ss.layout.total != layout.total ||
-      ss.phase == Phase::Done || ss.nextBand > g.bandCount) {
-    return false;
-  }
+  if (!sessionSound(ss, info, g, layout)) return false;
   // Re-bind what the checkpoint cannot carry: this workspace, this file, this caller.
   ss.workspace = workspace;
   ss.callback = callback;
@@ -1372,6 +1477,8 @@ bool readSession(Session<C>& ss, const DecodeOptions& options, const BandCallbac
     if (offset % sizeof(Lookahead) != 0 || offset / sizeof(Lookahead) >= C::kLookaheads) return false;
     table.lookahead = &ss.st.lookaheads[offset / sizeof(Lookahead)];
   }
+  // The basis and the kept coefficients follow from the output scale alone: built again, not taken.
+  if constexpr (!C::kDcOnly) buildBasis(ss.st, ss.g.n);
   return true;
 }
 
