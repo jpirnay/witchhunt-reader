@@ -474,9 +474,11 @@ void disarmSerialTransferReboot() {
 // presence of this file is therefore also what setup() uses to tell the resume flows apart.
 constexpr char SLEEP_FRAME_FILE[] = "/.crosspoint/sleep_frame.bin";
 
-// Writes the write buffer as it is on the glass; loadSleepFrameBuffer() converts back for the wake's polarity. False,
-// and no file, when it could not be written whole.
-static bool writeSleepFrame() {
+// Writes the write buffer as it is on the glass; loadSleepFrameBuffer() converts back for the wake's polarity. With
+// `drawnIn`, one more byte follows the frame: the orientation the page was drawn in. A frame without it was drawn in
+// portrait (Quick Resume's moon, drawn after the reader put portrait back). False, and no file, when it could not be
+// written whole.
+static bool writeSleepFrame(const GfxRenderer::Orientation* drawnIn = nullptr) {
   FsFile file;
   if (!Storage.openFileForWrite("SLP", SLEEP_FRAME_FILE, file)) {
     return false;
@@ -484,12 +486,17 @@ static bool writeSleepFrame() {
   const size_t bufferSize = renderer.getBufferSize();
   const bool invert = DarkMode::glassDiffersFromBuffer(renderer.isOutputInverted());
   if (invert) renderer.invertScreen();
-  const size_t written = file.write(renderer.getFrameBuffer(), bufferSize);
+  size_t written = file.write(renderer.getFrameBuffer(), bufferSize);
   if (invert) renderer.invertScreen();
+  if (drawnIn != nullptr && written == bufferSize) {
+    const uint8_t orientation = static_cast<uint8_t>(*drawnIn);
+    written += file.write(&orientation, 1);
+  }
   file.close();
-  if (written == bufferSize) return true;
+  const size_t expected = bufferSize + (drawnIn != nullptr ? 1 : 0);
+  if (written == expected) return true;
   LOG_DBG("MAIN", "Sleep frame save short write: %u/%u", static_cast<unsigned>(written),
-          static_cast<unsigned>(bufferSize));
+          static_cast<unsigned>(expected));
   Storage.remove(SLEEP_FRAME_FILE);
   return false;
 }
@@ -517,13 +524,17 @@ static bool saveWakePage() {
   RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
   if (!renderer.secondaryHoldsFrameOnScreen()) return false;
   renderer.syncWriteBufferFromDisplayed();
-  return writeSleepFrame();
+  // The reader's, still current: the reader has not exited yet (goToSleep() is next).
+  const GfxRenderer::Orientation drawnIn = renderer.getOrientation();
+  return writeSleepFrame(&drawnIn);
 }
 
-// Restores the previously saved framebuffer into the display buffer. Returns false if the file is
-// missing or the size does not match — in that case the caller should fall back to a boot screen.
-// The file is always removed (success or failure) so a future cold boot does not see a stale frame.
-static bool loadSleepFrameBuffer() {
+// Restores the previously saved framebuffer into the display buffer, and the orientation its page was drawn in
+// (portrait when the file does not say). Returns false if the file is missing or the size does not match — in that
+// case the caller should fall back to a boot screen. The file is always removed (success or failure) so a future cold
+// boot does not see a stale frame.
+static bool loadSleepFrameBuffer(GfxRenderer::Orientation& drawnIn) {
+  drawnIn = GfxRenderer::Portrait;
   FsFile file;
   if (!Storage.openFileForRead("SLP", SLEEP_FRAME_FILE, file)) {
     return false;
@@ -531,9 +542,13 @@ static bool loadSleepFrameBuffer() {
   const size_t bufferSize = display.getBufferSize();
   const size_t fileSize = file.size();
   const int bytesRead = file.read(display.getFrameBuffer(), bufferSize);
+  uint8_t orientation = GfxRenderer::Portrait;
+  const bool hasOrientation = fileSize == bufferSize + 1 && file.read(&orientation, 1) == 1 &&
+                              orientation <= GfxRenderer::LandscapeCounterClockwise;
   file.close();
   Storage.remove(SLEEP_FRAME_FILE);
-  if (fileSize != bufferSize || bytesRead < 0 || static_cast<size_t>(bytesRead) != bufferSize) {
+  if (hasOrientation) drawnIn = static_cast<GfxRenderer::Orientation>(orientation);
+  if ((fileSize != bufferSize && !hasOrientation) || bytesRead < 0 || static_cast<size_t>(bytesRead) != bufferSize) {
     LOG_DBG("MAIN", "Quick Resume frame size mismatch (file=%u, read=%d, expected=%u)", static_cast<unsigned>(fileSize),
             bytesRead, static_cast<unsigned>(bufferSize));
     return false;
@@ -1891,18 +1906,23 @@ void setup() {
       // resume FAST as normal.
       renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
       break;
-    case BootResume::QuickResume:
+    case BootResume::QuickResume: {
       // One-shot flag: re-arm the splash for the next non-quick-resume boot. Save
       // before any painting so a hang in the blocking paint path can't strand
       // us in a quick-resume-with-no-frame loop on the next boot.
       APP_STATE.showBootScreen = true;
       APP_STATE.saveToFile();
-      if (loadSleepFrameBuffer()) {
-        // Frame restored: the loading icon where Quick Resume's moon was. Worth the mandatory full
-        // sync because the restored frame IS the reader page — the user reads their book while it
-        // loads rather than watching an interstitial.
+      GfxRenderer::Orientation pageDrawnIn = GfxRenderer::Portrait;
+      if (loadSleepFrameBuffer(pageDrawnIn)) {
+        // Frame restored: the loading icon bottom left, in the orientation the page was read in, where Quick Resume's
+        // moon was (portrait for its frame: the moon is drawn after the reader put portrait back). Worth the mandatory
+        // full sync because the restored frame IS the reader page — the user reads their book while it loads rather
+        // than watching an interstitial.
+        const GfxRenderer::Orientation bootOrientation = renderer.getOrientation();
+        renderer.setDrawOrientation(pageDrawnIn);
         const auto pageHeight = renderer.getScreenHeight();
         renderer.drawImage(LoadingIcon, 0, pageHeight - LOADINGICON_HEIGHT, LOADINGICON_WIDTH, LOADINGICON_HEIGHT);
+        renderer.setDrawOrientation(bootOrientation);
         // Started, not waited for, where the card can be read meanwhile: the book opens during the
         // waveform, and the reader's first refresh, a FAST over this page, finishes it first (every
         // display call does, under the bus lock). Painted to the end before anything else elsewhere.
@@ -1919,6 +1939,7 @@ void setup() {
         activityManager.goToBoot();  // frame file missing, fall back to the splash
       }
       break;
+    }
     case BootResume::ReaderResume:
       // Deliberately paints nothing: the panel keeps physically showing the sleep screen until
       // the reader's own first render lands, so the X3's single mandatory full sync is spent on
