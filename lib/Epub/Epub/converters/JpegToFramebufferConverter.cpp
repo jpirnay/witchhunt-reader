@@ -688,27 +688,66 @@ struct AreaBlock {
   int xs, xe, ys, ye;
 };
 
-// Coverage-weighted sum of the block's pixels under dst pixel (d, r)'s footprint, clamped to
-// the block. Adds to sum/weight (weights 8.8 per axis).
-void areaContribution(const JpegContext& ctx, const AreaBlock& b, const int d, const int r, uint32_t& sum,
-                      uint32_t& weight) {
-  const int32_t x0 = std::max(d * ctx.invScaleFPX, b.leftFP);
-  const int32_t x1 = std::min((d + 1) * ctx.invScaleFPX, b.rightFP);
+// The block's source rows under dst row r's footprint, clamped to the block, with their weights (8.8). Worked out once
+// per dst row: a footprint row is 1/fine source rows and MAX_AREA_INV_FP keeps that under 12, so at most 13 of them.
+struct AreaRowTaps {
+  static constexpr int MAX = 13;
+  const uint8_t* rows[MAX]{};
+  uint16_t weights[MAX]{};
+  int count{0};
+  uint32_t weightSum{0};
+};
+
+void areaRowTaps(const JpegContext& ctx, const AreaBlock& b, const int r, AreaRowTaps& taps) {
+  taps.count = 0;
+  taps.weightSum = 0;
   const int32_t y0 = std::max(r * ctx.invScaleFPY, b.topFP);
   const int32_t y1 = std::min((r + 1) * ctx.invScaleFPY, b.bottomFP);
-  if (x1 <= x0 || y1 <= y0) return;
-  const int blockX = b.leftFP >> FP_SHIFT;
+  if (y1 <= y0) return;
   const int blockY = b.topFP >> FP_SHIFT;
-  for (int32_t iy = y0 >> FP_SHIFT; (iy << FP_SHIFT) < y1; iy++) {
+  for (int32_t iy = y0 >> FP_SHIFT; (iy << FP_SHIFT) < y1 && taps.count < AreaRowTaps::MAX; iy++) {
     const uint32_t wy = static_cast<uint32_t>(std::min((iy + 1) << FP_SHIFT, y1) - std::max(iy << FP_SHIFT, y0)) >> 8;
-    const uint8_t* srcRow = &b.pixels[(iy - blockY) * b.stride];
-    for (int32_t ix = x0 >> FP_SHIFT; (ix << FP_SHIFT) < x1; ix++) {
-      const uint32_t wx = static_cast<uint32_t>(std::min((ix + 1) << FP_SHIFT, x1) - std::max(ix << FP_SHIFT, x0)) >> 8;
-      const uint32_t w = wx * wy;
-      sum += w * srcRow[ix - blockX];
-      weight += w;
-    }
+    taps.rows[taps.count] = &b.pixels[(iy - blockY) * b.stride];
+    taps.weights[taps.count] = static_cast<uint16_t>(wy);
+    taps.weightSum += wy;
+    ++taps.count;
   }
+}
+
+// Coverage-weighted sum of the block's pixels under dst pixel (d, r)'s footprint, clamped to the block, r's rows given
+// as taps. Adds to sum/weight (weights 8.8 per axis). A footprint column is a partial first source column, whole ones
+// (weight 256) and a partial last one, so the sum is taken row by row from those three. This used to work out the
+// weight of every source pixel (wx * wy) with a min and a max per axis, for every output pixel: the same integers, so
+// sum and weight, and the pixels, come out identical. Inlined: at -Os GCC keeps it out of line, and a call per output
+// pixel with sum and weight passed through memory cost more than the arithmetic.
+[[gnu::always_inline]] inline void areaContribution(const JpegContext& ctx, const AreaBlock& b, const AreaRowTaps& taps,
+                                                    const int d, uint32_t& sum, uint32_t& weight) {
+  if (taps.count == 0) return;
+  const int32_t x0 = std::max(d * ctx.invScaleFPX, b.leftFP);
+  const int32_t x1 = std::min((d + 1) * ctx.invScaleFPX, b.rightFP);
+  if (x1 <= x0) return;
+  const int32_t first = x0 >> FP_SHIFT;
+  const int32_t last = (x1 - 1) >> FP_SHIFT;  // the last column with (ix << FP_SHIFT) < x1
+  const int offset = first - (b.leftFP >> FP_SHIFT);
+  uint32_t s = 0;
+  if (first == last) {
+    const uint32_t wx = static_cast<uint32_t>(x1 - x0) >> 8;
+    for (int k = 0; k < taps.count; k++) s += taps.weights[k] * taps.rows[k][offset];
+    sum += s * wx;
+    weight += wx * taps.weightSum;
+    return;
+  }
+  const uint32_t wFirst = static_cast<uint32_t>(((first + 1) << FP_SHIFT) - x0) >> 8;
+  const uint32_t wLast = static_cast<uint32_t>(x1 - (last << FP_SHIFT)) >> 8;
+  const int span = last - first;
+  for (int k = 0; k < taps.count; k++) {
+    const uint8_t* p = taps.rows[k] + offset;
+    uint32_t whole = 0;
+    for (int i = 1; i < span; i++) whole += p[i];
+    s += taps.weights[k] * (wFirst * p[0] + (whole << 8) + wLast * p[span]);
+  }
+  sum += s;
+  weight += (wFirst + (static_cast<uint32_t>(span - 1) << 8) + wLast) * taps.weightSum;
 }
 
 // First block of an MCU row: forget the previous row's column carry and open the slot this
@@ -730,12 +769,14 @@ void areaEndBlock(JpegContext& ctx, const AreaBlock& b) {
   if (b.xe < ctx.dstWidth) {
     // A block that owns no column passes the carry it received on, plus its own share.
     const bool continues = b.xs == b.xe && carry->rowCol == b.xs;
+    AreaRowTaps taps;
     for (int r = std::max(b.ys, 0); r < std::min(b.ye, ctx.dstHeight); r++) {
       const int i = r - b.ys;
       if (i >= AreaCarry::MAX_ROWS) break;
       uint32_t sum = continues ? carry->rowSum[i] : 0;
       uint32_t weight = continues ? carry->rowWeight[i] : 0;
-      areaContribution(ctx, b, b.xe, r, sum, weight);
+      areaRowTaps(ctx, b, r, taps);
+      areaContribution(ctx, b, taps, b.xe, sum, weight);
       carry->rowSum[i] = sum;
       carry->rowWeight[i] = weight;
     }
@@ -747,10 +788,12 @@ void areaEndBlock(JpegContext& ctx, const AreaBlock& b) {
   if (b.ye < ctx.dstHeight) {
     AreaCarry::PendingRow* slot = carry->slotFor(b.ye);
     if (!slot) return;
+    AreaRowTaps taps;
+    areaRowTaps(ctx, b, b.ye, taps);
     for (int d = std::max(b.xs, 0); d <= std::min(b.xe, ctx.dstWidth - 1); d++) {
       uint32_t sum = 0;
       uint32_t weight = 0;
-      areaContribution(ctx, b, d, b.ye, sum, weight);
+      areaContribution(ctx, b, taps, d, sum, weight);
       AreaCarry::add(*slot, d, sum, weight);
     }
   }
@@ -1033,6 +1076,7 @@ int emitGrayBlock(JpegContext& ctxRef, const uint8_t* pixels, int blockX, int bl
   AreaCarry* carry = ctx->areaCarry.get();
   AreaCarry::PendingRow* above = carry ? carry->slotFor(area.ys) : nullptr;
   const bool takeRowCarry = carry && carry->rowCol == area.xs;
+  AreaRowTaps taps;
 
   for (int dstY = dstYStart; dstY < dstYEnd; dstY++) {
     const int outY = cfgY + dstY;
@@ -1050,33 +1094,56 @@ int emitGrayBlock(JpegContext& ctxRef, const uint8_t* pixels, int blockX, int bl
     if (ly < 0) ly = 0;
     if (ly >= blockH) ly = blockH - 1;
     const uint8_t* row = &pixels[ly * stride];
-    const int carryIndex = dstY - area.ys;
 
-    for (int dstX = dstXStart; dstX < dstXEnd; dstX++) {
-      const int outX = cfgX + dstX;
-      const int32_t srcFxFP = dstX * invScaleFPX;
-      int lx = (srcFxFP >> FP_SHIFT) - blockX;
-      if (lx < 0) lx = 0;
-      if (lx >= validW) lx = validW - 1;
-      uint8_t gray = row[lx];
-
-      if (ctx->areaAverage) {
-        uint32_t sum = 0;
-        uint32_t weight = 0;
-        areaContribution(*ctx, area, dstX, dstY, sum, weight);
-        if (takeRowCarry && dstX == area.xs && carryIndex < AreaCarry::MAX_ROWS) {
-          sum += carry->rowSum[carryIndex];
-          weight += carry->rowWeight[carryIndex];
-        }
-        if (above && dstY == area.ys) {
-          const uint32_t w = above->weight[dstX];
-          sum += (static_cast<uint32_t>(above->mean[dstX]) * w) << 8;
-          weight += w << 8;
-        }
-        if (weight > 0) gray = static_cast<uint8_t>((sum + weight / 2) / weight);
+    if (!ctx->areaAverage) {
+      for (int dstX = dstXStart; dstX < dstXEnd; dstX++) {
+        int lx = ((dstX * invScaleFPX) >> FP_SHIFT) - blockX;
+        if (lx < 0) lx = 0;
+        if (lx >= validW) lx = validW - 1;
+        sinkPixel(dstX, dstY, cfgX + dstX, outY, row[lx]);
       }
+      continue;
+    }
 
-      sinkPixel(dstX, dstY, outX, outY, gray);
+    areaRowTaps(*ctx, area, dstY, taps);
+    const int carryIndex = dstY - area.ys;
+    // The dither band's row for this dst row, as sinkPixel finds it per pixel (null: outside the band, dropped). The
+    // band is the reader's B/W decode, the common case, and sinkPixel is a call per pixel at -Os.
+    uint8_t* bandRow = nullptr;
+    if (useBand) {
+      const int r = dstY - ctx->ditherBandTop;
+      if (r >= 0 && r < ctx->ditherBandCapacityRows) {
+        bandRow = &ctx->ditherBand[static_cast<size_t>(r) * static_cast<size_t>(ctx->dstWidth)];
+      }
+    }
+    for (int dstX = dstXStart; dstX < dstXEnd; dstX++) {
+      uint32_t sum = 0;
+      uint32_t weight = 0;
+      areaContribution(*ctx, area, taps, dstX, sum, weight);
+      if (takeRowCarry && dstX == area.xs && carryIndex < AreaCarry::MAX_ROWS) {
+        sum += carry->rowSum[carryIndex];
+        weight += carry->rowWeight[carryIndex];
+      }
+      if (above && dstY == area.ys) {
+        const uint32_t w = above->weight[dstX];
+        sum += (static_cast<uint32_t>(above->mean[dstX]) * w) << 8;
+        weight += w << 8;
+      }
+      // A pixel no source pixel reaches (weight 0) keeps the nearest one, as before.
+      uint8_t gray;
+      if (weight > 0) {
+        gray = static_cast<uint8_t>((sum + weight / 2) / weight);
+      } else {
+        int lx = ((dstX * invScaleFPX) >> FP_SHIFT) - blockX;
+        if (lx < 0) lx = 0;
+        if (lx >= validW) lx = validW - 1;
+        gray = row[lx];
+      }
+      if (useBand) {
+        if (bandRow) bandRow[dstX] = gray;
+      } else {
+        sinkPixel(dstX, dstY, cfgX + dstX, outY, gray);
+      }
     }
   }
 

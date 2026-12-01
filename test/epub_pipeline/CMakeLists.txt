@@ -177,6 +177,7 @@ add_executable(EpubPipelineTest
   SaxStateInArenaTest.cpp
   OwnedBuildRegionTest.cpp
   JpegDownscaleTest.cpp
+  JpegAreaAverageTest.cpp
   JpegMcuRowStripTest.cpp
   CompanionCacheTest.cpp
   ImageParkTest.cpp
