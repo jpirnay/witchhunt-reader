@@ -35,6 +35,7 @@ bool InflateReader::init(const bool streaming, const size_t expectedOutputSize) 
   }
 
   uzlib_uncompress_init(&decomp, ringBuffer, ringBuffer ? dictSize : 0);
+  takeFastTables();
   return true;
 }
 
@@ -45,7 +46,16 @@ bool InflateReader::initWithExternalRing(uint8_t* ring, const size_t ringSize) {
   ownsRing_ = false;
   memset(ringBuffer, 0, ringSize);
   uzlib_uncompress_init(&decomp, ringBuffer, ringSize);
+  takeFastTables();
   return true;
+}
+
+// uzlib decodes a Huffman code bit by bit, a call and a loop pass per bit; with the tables most codes take one lookup
+// (scripts/uzlib_patches/0003-tinflate-table-huffman.patch). Taken per stream and given back by deinit(), so a reader
+// holds nothing between streams; a heap without 2 KB leaves the stream on the bit-by-bit decode.
+void InflateReader::takeFastTables() {
+  fastTables_ = static_cast<unsigned short*>(malloc(TINF_FAST_ENTRIES * sizeof(unsigned short)));
+  decomp.fast_buf = fastTables_;
 }
 
 void InflateReader::deinit() {
@@ -54,6 +64,8 @@ void InflateReader::deinit() {
     ringBuffer = nullptr;
   }
   ownsRing_ = true;
+  free(fastTables_);
+  fastTables_ = nullptr;
   memset(&decomp, 0, sizeof(decomp));
 }
 
