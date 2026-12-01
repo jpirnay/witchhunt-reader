@@ -535,6 +535,8 @@ half of the 4.5 s from app start to page.
   drives each pixel to its target independently of the previous plane" (`restorePageFromSleepCover()`,
   `yacp2/lib/hal/HalDisplay.cpp:76-85`, tag `v2.0.0-yacp.877`). About 460 ms instead of 2.3 s. Whether `_half` clears a
   four-level cover or sleep image without residue is untested here.
+- On a Quick Resume wake the page is already on the glass, and the full sync visibly flashes it (X3, 2026-12-01).
+  YACP loads the saved frame into the controller as the old frame and runs a differential FAST instead.
 - Run the no-op `_fast` settle ("the first differential after a full garbles on X3") just before the first FAST that
   needs it, instead of inside the wake refresh.
 
