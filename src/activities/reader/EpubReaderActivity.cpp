@@ -6506,6 +6506,11 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       if (!buildSection(layout)) {
         return;
       }
+      // A build that ended inside this pass -- a short chapter whose kickoff slices finished it while the Indexing
+      // popup painted -- still holds the secondary buffer, which the call at the top of render() ran too early to take
+      // back. Without it the page drew BW (no AA) and its pictures were cached without their grey companion, which a
+      // later AA pass then decoded again (X3, 2026-12-01).
+      recoverSecondaryBufferIfNeeded();
       WakeTrace::mark(WakeTrace::Phase::SectionReady);
       // Flush any image dimensions this build just resolved (foreground path).
       epub->persistImageManifest();
