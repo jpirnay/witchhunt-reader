@@ -479,6 +479,12 @@ static void saveSleepFrameBuffer() {
     return;
   }
   const size_t bufferSize = renderer.getBufferSize();
+  // Runs after the sleep screen's moon refresh, whose displayBuffer() ended in a swap: the write buffer is now the
+  // frame displayed BEFORE it, the reader page without the moon. That is the frame to restore. The wake draws its
+  // loading icon where the moon was (both opaque, same size and place), so the missing moon changes nothing. Do NOT
+  // syncWriteBufferFromDisplayed() first: that saves the moon frame, and where the moon was drawn onto a stale write
+  // buffer (docs/future_work/display-and-refresh.md, D3) it saves the stale page instead of this one. With the
+  // secondary released there is no swap, and this buffer holds the moon frame itself.
   // Saved as it is on the glass; loadSleepFrameBuffer() converts back for the wake's polarity.
   const bool invert = DarkMode::glassDiffersFromBuffer(renderer.isOutputInverted());
   if (invert) renderer.invertScreen();

@@ -35,8 +35,13 @@ never the differential transition.
 
 **Open.** Five host-buffer defects (D1-D5) were found by code reading on 2026-09-23, fixed on a branch,
 flashed, and reverted when they turned out not to cause the X3 sleep ghost. D1 was re-landed (SDK
-`4a320d6`: `cleanupGrayscaleWithPreviousBuffer()` accepts only `frameBufferActive`). D2-D5 are the four
-items below.
+`4a320d6`: `cleanupGrayscaleWithPreviousBuffer()` accepts only `frameBufferActive`). D2, D3 and D5 are the
+items below. D4 is closed as no defect (2026-12-01). It said Quick Resume saves the slot the moon refresh's swap
+leaves behind, "the page without the moon (or, with AA off, the page before)". That slot is the frame displayed
+before the sleep screen, the current page, and the wake covers the moon's place with its loading icon. On an X3 with
+AA off, after three page turns, the wake's first frame showed the current page (5/20) and no moon. The proposed fix,
+a sync before the write, would have saved the moon frame, and under D3's trigger the stale page drawn into it
+(comment at `saveSleepFrameBuffer()` in `main.cpp`).
 
 **Why it matters.** Each one composites or saves the wrong frame in a specific state. None of them was
 the observed symptom, so none has device evidence yet.
@@ -75,6 +80,9 @@ available. Reverted with the rest.
 replace runs `EpubReaderActivity::onExit()`, which calls `restoreCurrentPageToBufferIfPreRendered()`,
 so there only the sync half is missing.
 
+The Quick Resume frame file is not affected: it is saved after the moon refresh's swap, so it holds the frame
+displayed before the sleep screen, not the moon frame drawn here.
+
 **Narrowed.** With AA on it is correct: every completed or aborted AA pass ends in
 `cleanupGrayscaleWithPreviousBuffer()`, which copies the displayed frame into the write buffer (X3,
 2026-09-24: Overlay sleep after two quick turns showed the current page). Still possible with AA off,
@@ -83,19 +91,6 @@ or for a sleep in the ~0.5 s before the deferred AA pass runs.
 **Tried.** `goToSleep()` running the pair under a `RenderLock` before the pump. Reverted.
 
 **Next.** Repeat the test with AA off. Re-land only if it shows the previous page.
-
-## D4: Quick Resume saves the post-swap slot
-
-**Open.** `SleepActivity::renderLastScreenSleepScreen()` draws the moon and calls `displayBuffer()` (HALF, or FAST
-where Dark Mode's moon goes out fast, `DarkMode::moonGoesOutFast()`), which swaps. `saveSleepFrameBuffer()` in
-`main.cpp` then writes `renderer.getFrameBuffer()`, which is now the other slot: the page without the moon (or, with
-AA off, the page before), not what the panel shows.
-
-**Why it matters.** On wake, `loadSleepFrameBuffer()` restores that frame as the reader page.
-
-**Tried.** Nothing on a device. The wake check (does the restored frame show the moon?) never ran.
-
-**Next.** Run the check. The fix is to call `syncWriteBufferFromDisplayed()` before the write.
 
 ## D5: a resident secondary can hold a frame that was never displayed
 
