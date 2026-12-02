@@ -7,6 +7,7 @@
 
 #include "CrossPointSettings.h"
 #include "DeferredProgressSave.h"
+#include "OpenBookkeeping.h"
 #include "ReaderUtils.h"
 #include "activities/Activity.h"
 
@@ -96,6 +97,8 @@ class LineReaderActivity : public Activity {
   void loadProgress();
   // render() posts the page it showed; loop() writes it, and onExit() writes one still owed.
   DeferredProgressSave<int> progressSave;
+  // state.json's last book and the recent books, owed from onEnter() until render() has shown a page.
+  OpenBookkeeping openBookkeeping;
 
  public:
   // Oriented text layout shared by the readers and their static sleep-overlay

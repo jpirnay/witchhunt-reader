@@ -10,10 +10,8 @@
 #include "CrossPointState.h"
 #include "FinishedBookActivity.h"
 #include "KOReaderDocumentId.h"
-#include "ReaderActivity.h"
 #include "ReaderUtils.h"
 #include "ReadingSessionTracker.h"
-#include "RecentBooksStore.h"
 #include "SerialTestApi.h"
 #include "activities/home/BookDetails.h"
 #include "components/UITheme.h"
@@ -41,11 +39,9 @@ void LineReaderActivity::onEnter() {
   txt->setupCacheDir();
   onReaderEnter();
 
-  // Save as last opened file and add to recent books
+  // The last-book state and the recent books: written once the first page is up (OpenBookkeeping).
   const std::string filePath = txt->getPath();
   const std::string fileName = filePath.substr(filePath.rfind('/') + 1);
-  APP_STATE.openEpubPath = filePath;
-  APP_STATE.saveToFile();
   // A text book has no metadata of its own: it is listed under its .opf sidecar's title and author
   // when it has one (the web interface's Details dialog writes it), and its file name otherwise.
   BookDetails details;
@@ -54,7 +50,7 @@ void LineReaderActivity::onEnter() {
   const std::string series = !details.series.empty() && !details.seriesIndex.empty()
                                  ? details.series + " #" + details.seriesIndex
                                  : details.series;
-  RECENT_BOOKS.addBook(filePath, title, details.author, series, ReaderActivity::coverThumbPlaceholder(filePath));
+  openBookkeeping.owe(filePath, title, details.author, series);
 
   // Start reading-stats session. Same filename-hash policy as EPUB, so the history is keyed by the
   // file name; BookRelocation carries it over when the file is renamed. A device test's book is no history
@@ -101,6 +97,8 @@ void LineReaderActivity::onExit() {
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
 
   pageOffsets.clear();
+  // A reader left before its first page was up (Back during the open, a sleep) still lists the book.
+  openBookkeeping.writeIfOwed();
   APP_STATE.readerActivityLoadCount = 0;
   APP_STATE.saveToFile();
   UITheme::getInstance().getMutableTheme().onBookWillClose(txt ? txt->getPath() : "", nullptr, nullptr, txt.get());
@@ -114,6 +112,8 @@ void LineReaderActivity::loop() {
   progressSave.service([this](const int page) {
     if (txt) saveProgress(page);
   });
+  // Outside the lock, as the save above is not: the render task never waits for these writes.
+  openBookkeeping.writeOnceShown();
 
   const bool drainActive = inputDrainGuard.shouldDrain(mappedInput);
   if (!drainActive && drainWasActive) {

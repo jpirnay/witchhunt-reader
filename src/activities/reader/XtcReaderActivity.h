@@ -10,6 +10,7 @@
 #include <Xtc.h>
 
 #include "DeferredProgressSave.h"
+#include "OpenBookkeeping.h"
 #include "ReaderUtils.h"
 #include "activities/Activity.h"
 
@@ -21,6 +22,8 @@ class XtcReaderActivity final : public Activity {
   ReaderUtils::InputDrainGuard inputDrainGuard;
   // render() posts the page it showed; loop() writes it, and onExit() writes one still owed.
   DeferredProgressSave<uint32_t> progressSave;
+  // state.json's last book and the recent books, owed from onEnter() until render() has shown a page.
+  OpenBookkeeping openBookkeeping;
 
   void renderPage();
   void saveProgress(uint32_t page) const;

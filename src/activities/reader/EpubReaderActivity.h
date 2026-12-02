@@ -31,6 +31,7 @@
 #include "KOReaderSyncWorker.h"
 #include "LaneBeforeBuild.h"
 #include "LookAheadPause.h"
+#include "OpenBookkeeping.h"
 #include "PackOffer.h"
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
@@ -673,6 +674,8 @@ class EpubReaderActivity final : public Activity {
     int pageCount = 0;
   };
   PendingProgressSave pendingProgressSave;
+  // state.json's last book and the recent books, owed from onEnter() until the first page is up.
+  OpenBookkeeping openBookkeeping_;
   bool pendingScreenshot = false;
   bool skipNextButtonCheck = false;  // Skip button processing for one frame after subactivity exit
   bool finishedBookActivityStarted_ = false;

@@ -21,10 +21,8 @@
 #include "FinishedBookActivity.h"
 #include "KOReaderDocumentId.h"
 #include "MappedInputManager.h"
-#include "ReaderActivity.h"
 #include "ReaderUtils.h"
 #include "ReadingSessionTracker.h"
-#include "RecentBooksStore.h"
 #include "SerialTestApi.h"
 #include "XtcReaderChapterSelectionActivity.h"
 #include "components/UITheme.h"
@@ -47,11 +45,8 @@ void XtcReaderActivity::onEnter() {
   // Load saved progress
   loadProgress();
 
-  // Save current XTC as last opened book and add to recent books
-  APP_STATE.openEpubPath = xtc->getPath();
-  APP_STATE.saveToFile();
-  RECENT_BOOKS.addBook(xtc->getPath(), xtc->getTitle(), xtc->getAuthor(), "",
-                       ReaderActivity::coverThumbPlaceholder(xtc->getPath()));
+  // The last-book state and the recent books: written once the first page is up (OpenBookkeeping).
+  openBookkeeping.owe(xtc->getPath(), xtc->getTitle(), xtc->getAuthor(), "");
 
   // Start the reading-stats session. XTC has real title/author from the
   // file header so the per-book screen will look nicer than TXT/MD. A device test's book is no history
@@ -90,6 +85,8 @@ void XtcReaderActivity::onExit() {
   plugin_events::reader::closed();
   globalReadingSessionTracker().end();
 
+  // A reader left before its first page was up (Back during the open, a sleep) still lists the book.
+  openBookkeeping.writeIfOwed();
   APP_STATE.readerActivityLoadCount = 0;
   APP_STATE.saveToFile();
 
@@ -116,6 +113,8 @@ void XtcReaderActivity::loop() {
   progressSave.service([this](const uint32_t page) {
     if (xtc) saveProgress(page);
   });
+  // Outside the lock, as the save above is not: the render task never waits for these writes.
+  openBookkeeping.writeOnceShown();
 
   if (inputDrainGuard.shouldDrain(mappedInput)) {
     buttonEvents.drain();
@@ -256,6 +255,7 @@ void XtcReaderActivity::render(RenderLock&&) {
   renderPage();
   // Written by loop(), off this pass and its lock (DeferredProgressSave).
   progressSave.post(currentPage);
+  openBookkeeping.notePageShown();
 }
 
 void XtcReaderActivity::renderPage() {

@@ -886,6 +886,7 @@ void MdReaderActivity::render(RenderLock&&) {
 
   // Written by loop(), off this pass and its lock (DeferredProgressSave).
   progressSave.post(currentPage);
+  openBookkeeping.notePageShown();
 }
 
 int MdReaderActivity::drawSpanAt(const int x, const int y, const MdParser::Span& span, const bool tableLine) const {
