@@ -354,7 +354,9 @@ waking resets the chip. Quick Resume saves `getFrameBuffer()` to the SD card aft
 the sleep screen draws (`saveWakePage()`: synced from the secondary while `secondaryHoldsFrameOnScreen()`, where
 `HalDisplay::cardReadableDuringRefresh()`). On wake `loadSleepFrameBuffer()` loads either
 and pushes it with HALF, started without waiting where the card can be read meanwhile: the book opens during the
-waveform, and the reader's first refresh finishes it.
+waveform, and the reader's first refresh finishes it. That refresh is a FAST over the page, also on the panels that
+give every new screen a HALF (`HalCapabilities::clearsGhostsOnEveryScreen()`): the wake tells the activity manager
+(`notePanelShowsWakePage()`), which leaves out the HALF for the reader's first frame.
 
 ### Code patterns
 
