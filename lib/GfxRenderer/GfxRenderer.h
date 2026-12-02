@@ -520,6 +520,10 @@ class GfxRenderer {
   // write buffer up: it is still two refreshes old until the next full render.
   // Call this BEFORE borrowSecondaryBuffer() when the next draw may be an overlay.
   void syncWriteBufferFromDisplayed() const { display.syncWriteBufferFromActive(); }
+  // The next displayBuffer() runs the X3's full sync instead of its plain mode; no-op on other panels. For screens
+  // that stay up for hours and must start from a fully driven panel: sleep screens and Screen Repair. Call it
+  // directly before that displayBuffer(), which consumes the request.
+  void requestPanelSync() const { display.requestResync(1); }
 
   // Temporarily free the secondary (previous-frame) buffer (~52 KB) during
   // operations that don't need it (e.g. chapter compilation). BW rendering

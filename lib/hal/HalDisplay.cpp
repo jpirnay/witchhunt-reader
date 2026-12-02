@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "HalSpiBus.h"
+#include "HalfSettlePlan.h"
 
 namespace {
 const char* displayControllerName(BoardConfig::DisplayController controller) {
@@ -70,6 +71,19 @@ static_assert(BoardConfig::XTEINK_X3.display.sclk == BoardConfig::XTEINK_X4.disp
               "X3 and X4 ship in one binary but disagree on display pins; HalDisplay's constructor "
               "runs before selectDevice() and would latch the wrong ones");
 #endif
+
+// Every path that reaches the panel logs one line with a shared sequence number.
+// Only displayBuffer() used to log, so a second refresh arriving through
+// refreshDisplay / triggerDisplay / displayWindow was invisible -- and an
+// invisible extra refresh is exactly what "the menu update appeared twice" and a
+// doubled displayBuffer time look like from the outside. Cheap: one counter and a
+// DBG line per refresh, not per pixel.
+//
+// Counted outside the log line, so a build that logs nothing still counts: framesShipped() tells a screen whether the
+// panel still shows a frame it knows (the reader, the first open's Indexing popup), and armSettleFor() whether a
+// refresh is the first since begin().
+static std::atomic<uint32_t> panelSeq{0};
+static unsigned long nextPanelSeq() { return ++panelSeq; }
 
 HalDisplay::HalDisplay()
     : einkDisplay(BoardConfig::ACTIVE.display.sclk, BoardConfig::ACTIVE.display.mosi, BoardConfig::ACTIVE.display.cs,
@@ -151,6 +165,8 @@ void HalDisplay::begin(bool seamless) {
   LOG_DBG("DISP", "Controller after init=%s variant=0x%02X", displayControllerName(profile.displayController),
           profile.displayControllerVariant);
 
+  panelSeqAtBegin = panelSeq.load(std::memory_order_relaxed);
+
   // Request resync after specific wakeup events to ensure clean display state.
   // Skip when seamless=true so the current panel content is preserved (Quick Resume).
   if (!seamless) {
@@ -199,14 +215,19 @@ EInkDisplay::RefreshMode convertRefreshMode(HalDisplay::RefreshMode mode) {
 }
 
 void HalDisplay::armSettleFor(const RefreshMode mode) {
-  const bool half = HalCapabilities::panelNeedsHalfRefreshSettle() && mode == RefreshMode::HALF_REFRESH;
-  if (half || pendingX3SettlePasses > 0) {
+  if (!HalCapabilities::panelNeedsHalfRefreshSettle()) return;
+  // A HALF is the plain `_half`. The full sync runs only when a caller asked for it (requestResync) or at the first
+  // refresh since begin(), where the driver syncs anyway and the wake and boot paint keep their pass (HalfSettlePlan).
+  const bool firstSinceBegin = panelSeq.load(std::memory_order_relaxed) == panelSeqAtBegin;
+  const uint8_t passes =
+      HalfSettlePlan::halfSettlePasses(mode == RefreshMode::HALF_REFRESH, firstSinceBegin, pendingX3SettlePasses);
+  if (passes > 0) {
     // The request is for the refresh about to start. A refresh still pending, shipped async (an Indexing popup), is
     // finished first: its finish clears the request (Uc8253X3Driver::displayFinish), and the X3's HALF went out without
     // its full sync and settle passes (TXT first open after the popup: X3_DRF_half 462 ms against X3_DRF_full 938 ms
     // and two settle passes, 2026-11-17).
     einkDisplay.finishDisplayAsync();
-    einkDisplay.requestResync(half ? (pendingX3SettlePasses > 1 ? pendingX3SettlePasses : 1) : pendingX3SettlePasses);
+    einkDisplay.requestResync(passes);
   }
   pendingX3SettlePasses = 0;
 }
@@ -230,18 +251,6 @@ void HalDisplay::setInverted(const bool inverted) {
 bool HalDisplay::isInverted() const { return einkDisplay.isInverted(); }
 
 bool HalDisplay::invertsGrayFrame() const { return einkDisplay.invertsGrayFrame(); }
-
-// Every path that reaches the panel logs one line with a shared sequence number.
-// Only displayBuffer() used to log, so a second refresh arriving through
-// refreshDisplay / triggerDisplay / displayWindow was invisible -- and an
-// invisible extra refresh is exactly what "the menu update appeared twice" and a
-// doubled displayBuffer time look like from the outside. Cheap: one counter and a
-// DBG line per refresh, not per pixel.
-//
-// Counted outside the log line, so a build that logs nothing still counts: framesShipped() tells a screen whether the
-// panel still shows a frame it knows (the reader, the first open's Indexing popup).
-static std::atomic<uint32_t> panelSeq{0};
-static unsigned long nextPanelSeq() { return ++panelSeq; }
 
 uint32_t HalDisplay::framesShipped() const { return panelSeq.load(std::memory_order_relaxed); }
 

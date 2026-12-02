@@ -95,8 +95,9 @@ class HalDisplay {
   // Diagnostics: last X4 displayMode byte (0x0C fast / 0x1C OTP-flash / 0xD4 half / 0x34 full).
   uint8_t getLastDisplayModeByte() const;
 
-  // Request extra X3 ghost-clearing on the next display refresh.
-  // No-op on non-X3 panels. Consumed by the next displayBuffer/refreshDisplay call.
+  // The sync request GfxRenderer::requestPanelSync() sends: on the X3 the next displayBuffer() / refreshDisplay()
+  // runs the full sync with `settlePasses` `_normal` passes instead of its plain mode, and consumes the request.
+  // No-op on other panels, and for 0 passes.
   void requestResync(uint8_t settlePasses = 0);
 
   // Dark mode: the panel shows every frame inverted, white on black. The frame buffers keep their
@@ -375,7 +376,10 @@ class HalDisplay {
  private:
   EInkDisplay einkDisplay;
   uint8_t pendingX3SettlePasses = 0;
-  // The UC8253's settle for the refresh displayBuffer() / refreshDisplay() is about to start (requestResync).
+  // The refresh count when begin() ran: a refresh that finds it unchanged is the first since begin().
+  uint32_t panelSeqAtBegin = 0;
+  // Arms the X3's full sync for the refresh displayBuffer() / refreshDisplay() is about to start, when it is owed
+  // (HalfSettlePlan::halfSettlePasses).
   void armSettleFor(RefreshMode mode);
   RefreshMode lastRefreshMode = RefreshMode::FAST_REFRESH;
 
