@@ -23,4 +23,5 @@ extern "C" void esp_task_wdt_reset() {}
 // ImageBlock.cpp's (the reader's memory ladder counts decodes short of memory); not linked here.
 namespace image_scratch {
 void noteHeapShort() {}
+void noteDecodeFailed() {}
 }  // namespace image_scratch

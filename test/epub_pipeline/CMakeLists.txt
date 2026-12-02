@@ -182,6 +182,7 @@ add_executable(EpubPipelineTest
   JpegMcuRowStripTest.cpp
   CompanionCacheTest.cpp
   ImageParkTest.cpp
+  ImageFileFaultTest.cpp
   StoredEntryDecodeTest.cpp
   PlaceholderOnlyScopeTest.cpp
   Gray8PictureTest.cpp

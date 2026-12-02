@@ -51,16 +51,27 @@ struct GifState {
   // Sub-block streaming
   uint8_t blockBuf[256];
   int blockPos, blockLen;
+
+  // A read from the card failed (an error, not the short count of a file that ends): a decode that stopped on it is
+  // not the file's fault, and may succeed next time.
+  bool readError;
 };
 
-static bool readColorTable(FsFile& f, uint8_t* table, int numColors) {
-  return f.read(table, numColors * 3) == numColors * 3;
+// Exactly `n` bytes from `f`, noting a card error in `st`.
+static bool gifRead(FsFile& f, GifState& st, void* buf, const int n) {
+  const int got = f.read(buf, static_cast<size_t>(n));
+  if (got < 0) st.readError = true;
+  return got == n;
 }
 
-static bool skipSubBlocks(FsFile& f) {
+static bool readColorTable(FsFile& f, GifState& st, uint8_t* table, int numColors) {
+  return gifRead(f, st, table, numColors * 3);
+}
+
+static bool skipSubBlocks(FsFile& f, GifState& st) {
   for (;;) {
     uint8_t len;
-    if (f.read(&len, 1) != 1) return false;
+    if (!gifRead(f, st, &len, 1)) return false;
     if (len == 0) return true;
     if (!f.seek(f.position() + len)) return false;
   }
@@ -86,8 +97,8 @@ static void gifInitLzw(GifState& st, int minCodeSize) {
 static int gifReadByte(FsFile& f, GifState& st) {
   while (st.blockPos >= st.blockLen) {
     uint8_t len;
-    if (f.read(&len, 1) != 1 || len == 0) return -1;
-    if ((int)f.read(st.blockBuf, len) != (int)len) return -1;
+    if (!gifRead(f, st, &len, 1) || len == 0) return -1;
+    if (!gifRead(f, st, st.blockBuf, len)) return -1;
     st.blockPos = 0;
     st.blockLen = (int)len;
   }
@@ -128,10 +139,10 @@ static void indexedToGray(const uint8_t* src, uint8_t* gray, int width, const Gi
 // Returns false if the file is truncated or no image was found.
 static bool parseGifHeader(FsFile& f, GifState& st) {
   uint8_t hdr[6];
-  if (f.read(hdr, 6) != 6 || hdr[0] != 'G' || hdr[1] != 'I' || hdr[2] != 'F') return false;
+  if (!gifRead(f, st, hdr, 6) || hdr[0] != 'G' || hdr[1] != 'I' || hdr[2] != 'F') return false;
 
   uint8_t lsd[7];
-  if (f.read(lsd, 7) != 7) return false;
+  if (!gifRead(f, st, lsd, 7)) return false;
   bool hasGct = (lsd[4] >> 7) & 1;
   int gctColors = hasGct ? (2 << (lsd[4] & 0x07)) : 0;
   st.hasTransparent = false;
@@ -140,38 +151,38 @@ static bool parseGifHeader(FsFile& f, GifState& st) {
   st.colorTableSize = 0;
 
   if (hasGct) {
-    if (!readColorTable(f, st.globalColorTable, gctColors)) return false;
+    if (!readColorTable(f, st, st.globalColorTable, gctColors)) return false;
     st.colorTable = st.globalColorTable;
     st.colorTableSize = gctColors;
   }
 
   for (;;) {
     uint8_t blockId;
-    if (f.read(&blockId, 1) != 1) return false;
+    if (!gifRead(f, st, &blockId, 1)) return false;
     if (blockId == 0x3B) return false;  // Trailer with no image
 
     if (blockId == 0x21) {  // Extension
       uint8_t label;
-      if (f.read(&label, 1) != 1) return false;
+      if (!gifRead(f, st, &label, 1)) return false;
       if (label == 0xF9) {
         uint8_t subLen;
-        if (f.read(&subLen, 1) != 1) return false;
+        if (!gifRead(f, st, &subLen, 1)) return false;
         uint8_t data[4] = {};
         int toRead = (subLen < 4) ? (int)subLen : 4;
-        if (toRead > 0 && f.read(data, toRead) != toRead) return false;
+        if (toRead > 0 && !gifRead(f, st, data, toRead)) return false;
         if (subLen > toRead && !f.seek(f.position() + (subLen - toRead))) return false;
         if (data[0] & 0x01) {
           st.hasTransparent = true;
           st.transparentIndex = data[3];
         }
       }
-      skipSubBlocks(f);
+      skipSubBlocks(f, st);
       continue;
     }
 
     if (blockId == 0x2C) {  // Image Descriptor
       uint8_t desc[9];
-      if (f.read(desc, 9) != 9) return false;
+      if (!gifRead(f, st, desc, 9)) return false;
       st.frameLeft = desc[0] | (desc[1] << 8);
       st.frameTop = desc[2] | (desc[3] << 8);
       st.frameWidth = desc[4] | (desc[5] << 8);
@@ -180,7 +191,7 @@ static bool parseGifHeader(FsFile& f, GifState& st) {
       bool hasLct = (desc[8] >> 7) & 1;
       int lctColors = hasLct ? (2 << (desc[8] & 0x07)) : 0;
       if (hasLct) {
-        if (!readColorTable(f, st.localColorTable, lctColors)) return false;
+        if (!readColorTable(f, st, st.localColorTable, lctColors)) return false;
         st.colorTable = st.localColorTable;
         st.colorTableSize = lctColors;
       }
@@ -317,17 +328,29 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     f.close();
     delete st;
   };
+  // A GIF that stops for a fault of the file (a header or data this cannot read, the same on every try): its frame,
+  // and the reader remembers it (ImageBlock::render). A plain failure, as for a lack of memory, left a blank box that
+  // was decoded again on every pass over the page (image decoder review 2026-11-30, follow-up to C8). A card read that
+  // failed is no fault of the file: that decode fails plainly and the next pass tries again.
+  const auto stop = [&]() {
+    const bool fileFault = !st->readError;
+    cleanup();
+    if (!fileFault) return false;
+    image_scratch::noteDecodeFailed();
+    return framedGap(renderer, config);
+  };
 
-  if (!Storage.openFileForRead("GIF", imagePath, f) || !parseGifHeader(f, *st)) {
+  if (!Storage.openFileForRead("GIF", imagePath, f)) {
+    LOG_ERR("GIF", "Failed to open GIF: %s", imagePath.c_str());
+    cleanup();
+    return false;
+  }
+  if (!parseGifHeader(f, *st)) {
     LOG_ERR("GIF", "Failed to parse GIF: %s", imagePath.c_str());
-    cleanup();
-    return false;
+    return stop();
   }
 
-  if (!validateImageDimensions(st->frameWidth, st->frameHeight, "GIF")) {
-    cleanup();
-    return false;
-  }
+  if (!validateImageDimensions(st->frameWidth, st->frameHeight, "GIF")) return stop();
 
   const int srcW = st->frameWidth;
   const int srcH = st->frameHeight;
@@ -350,10 +373,9 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
   }
 
   uint8_t lzwMin;
-  if (f.read(&lzwMin, 1) != 1 || lzwMin < 2 || lzwMin > 11) {
+  if (!gifRead(f, *st, &lzwMin, 1) || lzwMin < 2 || lzwMin > 11) {
     LOG_ERR("GIF", "Invalid LZW min code size in: %s", imagePath.c_str());
-    cleanup();
-    return false;
+    return stop();
   }
   gifInitLzw(*st, lzwMin);
 
@@ -459,9 +481,17 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
 
   free(indexedRow);
   free(grayRow);
+  if (aborted) {
+    cleanup();
+    return false;
+  }
+  if (srcRow <= 0) {
+    LOG_ERR("GIF", "No row decoded: %s", imagePath.c_str());
+    return stop();
+  }
   cleanup();
   LOG_DBG("GIF", "GIF decoding complete (%d rows)", srcRow);
-  return srcRow > 0 && !aborted;
+  return true;
 }
 
 bool GifToFramebufferConverter::decodeFirstFrameToGrayscale(const std::string& path, std::vector<uint8_t>& outPixels,

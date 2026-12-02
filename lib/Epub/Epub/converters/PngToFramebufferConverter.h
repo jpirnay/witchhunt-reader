@@ -17,6 +17,10 @@ class PngToFramebufferConverter final : public ImageToFramebufferDecoder {
   //
   // `label` names the source in logs only. The caller owns the file and must keep it open for
   // the whole call; this never closes it.
+  //
+  // A PNG this cannot draw leaves its box alone, whatever the reason: the in-place caller falls
+  // through to extracting the entry, and decodeToFramebuffer() then draws the frame of a file at
+  // fault and counts it (framedGap).
   static bool decodeOpenFile(FsFile& file, const std::string& label, GfxRenderer& renderer, const RenderConfig& config);
 
   // The free heap a decode of the PNG at the file's read position must find before it starts (its memory gate), from
@@ -45,4 +49,10 @@ class PngToFramebufferConverter final : public ImageToFramebufferDecoder {
 
   static bool supportsFormat(const std::string& extension);
   const char* getFormatName() const override { return "PNG"; }
+
+ private:
+  // What a decode came to: the picture drawn; refused for a fault of the file, a header or data the decoder cannot
+  // read, the same on every try; or stopped by what a later try may not meet, the heap or a card read.
+  enum class Outcome : uint8_t { Drawn, FileFault, Retry };
+  static Outcome decode(FsFile& file, const std::string& label, GfxRenderer& renderer, const RenderConfig& config);
 };

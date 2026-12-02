@@ -496,13 +496,24 @@ bool PngToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     LOG_ERR("PNG", "Failed to open PNG: %s", imagePath.c_str());
     return false;
   }
-  const bool ok = decodeOpenFile(file, imagePath, renderer, config);
+  const Outcome outcome = decode(file, imagePath, renderer, config);
   file.close();
-  return ok;
+  if (outcome != Outcome::FileFault) return outcome == Outcome::Drawn;
+  // The file's fault: the same on every try, so the reader remembers it (ImageBlock::render) and draws this frame on
+  // later passes instead of decoding it again. It used to return a plain failure, as for a lack of memory: a blank
+  // box, decoded again on every pass over the page (image decoder review 2026-11-30, follow-up to C8).
+  image_scratch::noteDecodeFailed();
+  return framedGap(renderer, config);
 }
 
 bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& label, GfxRenderer& renderer,
                                                const RenderConfig& config) {
+  return decode(file, label, renderer, config) == Outcome::Drawn;
+}
+
+PngToFramebufferConverter::Outcome PngToFramebufferConverter::decode(FsFile& file, const std::string& label,
+                                                                     GfxRenderer& renderer,
+                                                                     const RenderConfig& config) {
   LOG_TRC("PNG", "Decoding PNG: %s", label.c_str());
   const std::string& imagePath = label;  // logging only; the stream is the caller's
 
@@ -511,21 +522,24 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
   if (freeHeap < need) {
     LOG_ERR("PNG", "Not enough heap for PNG decode (%u free, need %u)", (unsigned)freeHeap, (unsigned)need);
     image_scratch::noteHeapShort();
-    return false;
+    return Outcome::Retry;
   }
 
   auto decoder = std::unique_ptr<PngStreamDecoder>(new (std::nothrow) PngStreamDecoder());
   if (!decoder) {
     LOG_ERR("PNG", "Failed to allocate PNG decoder");
     image_scratch::noteHeapShort();
-    return false;
+    return Outcome::Retry;
   }
   decoder->setScratchArena(image_scratch::get());
   PngStreamDecoder::Info info;
   if (!decoder->begin(file, info)) {
     LOG_ERR("PNG", "Failed to start PNG decode: %s", imagePath.c_str());
-    if (decoder->outOfMemory()) image_scratch::noteHeapShort();
-    return false;
+    if (decoder->outOfMemory()) {
+      image_scratch::noteHeapShort();
+      return Outcome::Retry;
+    }
+    return decoder->readFailed() ? Outcome::Retry : Outcome::FileFault;
   }
 
   const int srcWidth = static_cast<int>(info.width);
@@ -550,7 +564,7 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
   if (!grayLine) {
     LOG_ERR("PNG", "Failed to allocate gray line buffer");
     image_scratch::noteHeapShort();
-    return false;
+    return Outcome::Retry;
   }
 
   DitherState dither;
@@ -738,10 +752,11 @@ bool PngToFramebufferConverter::decodeOpenFile(FsFile& file, const std::string& 
     }
   }
 
+  if (!ok) return decoder->readFailed() ? Outcome::Retry : Outcome::FileFault;
   LOG_DBG("PNG", "PNG decoding complete - render time: %lu ms%s, heap: took %u of %u free, gate %u",
           millis() - decodeStart, companion.caching ? " (both variants)" : "", (unsigned)heapTaken, (unsigned)freeHeap,
           (unsigned)need);
-  return ok;
+  return Outcome::Drawn;
 }
 
 bool PngToFramebufferConverter::supportsFormat(const std::string& extension) {

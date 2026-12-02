@@ -1476,27 +1476,6 @@ bool parkDecode(JpegContext& ctx, const RenderConfig& config, Header header, Wri
 }
 }  // namespace park
 
-// Draw a simple bordered placeholder where an undecodable (non-baseline) JPEG would
-// have gone, so the layout shows a framed gap rather than a silent blank. The decode's result:
-// true, the picture's place is taken care of. Not for a native-gray decode (RenderConfig::gray8),
-// which writes nothing but samples: false, and the caller keeps what the B/W pass drew there.
-bool framedGap(GfxRenderer& renderer, const RenderConfig& config) {
-  if (HalDisplay::kMayLendGray8Canvas && config.gray8) return false;
-  const int w = config.maxWidth;
-  const int h = config.maxHeight;
-  if (w <= 0 || h <= 0) return true;
-  // A cache-only decode (the reader's image lane) must leave the displayed frame alone; the raw
-  // pixel writers already see a zero-row window, this box would not.
-  if (renderer.getWriteRows() == 0) return true;
-  if (config.x < 0 || config.y < 0 || config.x + w > renderer.getScreenWidth() ||
-      config.y + h > renderer.getScreenHeight()) {
-    return true;
-  }
-  constexpr int BORDER = 1;
-  renderer.drawRect(config.x, config.y, w, h, BORDER, true);
-  return true;
-}
-
 }  // namespace
 
 bool JpegToFramebufferConverter::getDimensionsFromBuffer(const uint8_t* buf, const size_t len, ImageDimensions& out,

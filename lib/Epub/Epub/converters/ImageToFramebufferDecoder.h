@@ -105,8 +105,8 @@ struct RenderConfig {
   // needs has no counterpart here — there are no planes to fill.
   //
   // Honoured by PngToFramebufferConverter and JpegToFramebufferConverter
-  // (baseline and progressive); a JPEG it cannot decode fails rather than
-  // drawing its framed gap. Other decoders ignore it, so callers must check
+  // (baseline and progressive); a picture either cannot decode fails rather than
+  // drawing its framed gap (framedGap). Other decoders ignore it, so callers must check
   // getGrayLevels() AND the format before relying on it.
   DirectGray8Writer* gray8 = nullptr;
 };
@@ -127,4 +127,11 @@ class ImageToFramebufferDecoder {
 
   bool validateImageDimensions(int width, int height, const std::string& format);
   void warnUnsupportedFeature(const std::string& feature, const std::string& imagePath);
+
+  // A picture its file will not let the decoder draw (a header or data it cannot read, the same on every try): a
+  // bordered frame in its box, so the page shows a framed gap rather than a silent blank. The decode's result: true,
+  // the picture's place is taken care of. Not for a native-gray decode (RenderConfig::gray8), which writes nothing
+  // but samples: false, and the caller keeps what the B/W pass drew there. A decoder that draws it also calls
+  // image_scratch::noteDecodeFailed(), and the reader leaves the picture alone until the book closes (ImageBlock).
+  static bool framedGap(GfxRenderer& renderer, const RenderConfig& config);
 };
