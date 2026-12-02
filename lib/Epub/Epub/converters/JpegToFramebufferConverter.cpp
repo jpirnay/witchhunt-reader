@@ -403,8 +403,8 @@ size_t tjpgInput(JDEC* jd, uint8_t* buff, size_t ndata) {
 
 // TJpgDec work area. With JD_FASTDECODE=2 the huffman LUTs (~6 KB for a colour JPEG)
 // are carved from this pool on top of the ~3 KB base tables/buffers; 12 KB leaves
-// headroom and still beats JPEGDEC's ~20 KB struct. (jd_prepare returns JDR_MEM1 and
-// we fail gracefully if an unusual image needs more.)
+// headroom and still beats JPEGDEC's ~20 KB struct. A file whose headers need more gets
+// JDR_MEM1 from jd_prepare: the file's fault, drawn as a framed gap (decodeToFramebuffer).
 constexpr size_t TJPG_WORK_POOL_SIZE = 12 * 1024;
 
 // A decoder's working block (TJpgDec's work pool, or the progressive decoder's workspace), drawn
@@ -1727,9 +1727,12 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
     if (jr != JDR_OK) {
       LOG_ERR("JPG", "TJpgDec prepare failed (jr=%d): %s", jr, imagePath.c_str());
       // A file cut inside its headers, or whose headers are damaged or of a kind TJpgDec does not take: the file's
-      // fault, drawn as the progressive equivalents are. A read that stopped short of the end is the card's.
-      const bool headerFault =
-          jr == JDR_FMT1 || jr == JDR_FMT2 || jr == JDR_FMT3 || (jr == JDR_INP && file.position() >= file.size());
+      // fault, drawn as the progressive equivalents are. A read that stopped short of the end is the card's. So are
+      // headers that do not fit the work pool (JDR_MEM1) or a segment that does not fit its input buffer (JDR_MEM2):
+      // the pool is a fixed TJPG_WORK_POOL_SIZE whatever the heap holds, so the next try fails the same way. Counted
+      // as memory, such a picture stayed blank and was decoded again on every pass (image decoder review, C8).
+      const bool headerFault = jr == JDR_FMT1 || jr == JDR_FMT2 || jr == JDR_FMT3 || jr == JDR_MEM1 || jr == JDR_MEM2 ||
+                               (jr == JDR_INP && file.position() >= file.size());
       file.close();
       if (!headerFault) return false;
       image_scratch::noteDecodeFailed();

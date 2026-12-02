@@ -19,8 +19,9 @@
  * JD_FASTDECODE 2; huffext/bitext remain for the other levels), no C blocks for a
  * one-component frame under gray output, and at 1/2 with gray output each Y block's 2x2
  * means computed straight from its coefficients (block_idct_half) instead of averaged
- * from the full IDCT; and jd_prepare() wants SOI as the stream's first two bytes (upstream
- * searched the whole input for it).
+ * from the full IDCT; jd_prepare() wants SOI as the stream's first two bytes (upstream
+ * searched the whole input for it); and a Huffman or quantiser table defined again is written
+ * over the first (create_huffman_tbl, create_qt_tbl) where upstream took new blocks from the pool.
  */
 
 #define JD_SZBUF 512
