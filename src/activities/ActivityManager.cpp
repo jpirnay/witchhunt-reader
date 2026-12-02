@@ -1324,7 +1324,11 @@ void ActivityManager::showBusyIndicator() {
   // drawPopup()'s frame style, sync rule and ship contract are exactly the ones this wants.
   // Async so the waveform overlaps the transition's own work -- the next screen's displayBuffer()
   // opens with syncPendingAsync() and joins it, so nothing here owes an explicit finish.
-  GUI.drawBusyIndicator(renderer, /*overlayDisplayedFrame=*/!alreadyPrepared, PopupShip::Async);
+  // Under a hold, as every popup: the next screen's first frame pays an owed clean, not the indicator.
+  {
+    const GfxRenderer::CheckpointHold hold(renderer);
+    GUI.drawBusyIndicator(renderer, /*overlayDisplayedFrame=*/!alreadyPrepared, PopupShip::Async);
+  }
 
   // The number this feature lives or dies on: what the acknowledgement ADDS to the transition it
   // is acknowledging.
