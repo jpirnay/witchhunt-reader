@@ -831,11 +831,7 @@ bool HalDisplay::refreshLeavesBusToCard() const {
          !einkDisplay.asyncRefreshHoldsFrameBuffer();
 }
 
-bool HalDisplay::cardReadableDuringRefresh() const {
-  return einkDisplay.supportsAsyncRefresh() &&
-         (!HalCapabilities::sdUsesSpi() ||
-          BoardConfig::ACTIVE.displayController != BoardConfig::DisplayController::LgfxEpd);
-}
+bool HalDisplay::cardReadableDuringRefresh() const { return einkDisplay.supportsAsyncRefresh(); }
 
 // A waveform is 0.5 to 1.7 s; the finish that follows is up to this much later than the BUSY edge.
 static constexpr uint32_t REFRESH_OFF_BUS_POLL_MS = 5;
