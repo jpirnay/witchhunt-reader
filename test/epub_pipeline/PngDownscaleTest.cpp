@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Epub/converters/DirectPixelWriter.h"
@@ -217,6 +218,42 @@ TEST(PngAreaAverage, EveryPixelIsTheMeanUnderItsFootprint) {
     }
     EXPECT_LT(worst, 2.0);
     EXPECT_LT(total / (c.dstW * c.dstH), 0.3);
+  }
+}
+
+// An Adam7-interlaced PNG through the converter (decoder review 2026-11-30, C5; it was refused): drawn from its last
+// pass, which holds the odd rows, rows 2k and 2k + 1 both showing row 2k + 1. noise_gray_adam7.png holds
+// noise_gray.png's pixels: at 1:1 each row is its twin's shown row, and downscaled each pixel is the mean of those rows
+// under its footprint, as EveryPixelIsTheMeanUnderItsFootprint asks of a plain picture.
+TEST(PngInterlaced, TheConverterDrawsEachOddRowTwice) {
+  constexpr int kW = 200;
+  constexpr int kH = 150;
+  Samples plain;
+  Samples interlaced;
+  ASSERT_TRUE(decodeGray("noise_gray.png", kW, kH, plain));
+  ASSERT_TRUE(decodeGray("noise_gray_adam7.png", kW, kH, interlaced));
+  Samples shown = plain;
+  for (int y = 0; y < kH; ++y) {
+    const int src = (y | 1) < kH ? (y | 1) : y - 1;
+    for (int x = 0; x < kW; ++x) shown.px[static_cast<size_t>(y) * kW + x] = plain.at(x, src);
+  }
+  ASSERT_EQ(shown.px, interlaced.px);
+
+  for (const auto& [dstW, dstH] : {std::pair{109, 73}, std::pair{167, 116}, std::pair{13, 10}}) {
+    SCOPED_TRACE(std::to_string(dstW) + "x" + std::to_string(dstH));
+    Samples dst;
+    ASSERT_TRUE(decodeGray("noise_gray_adam7.png", dstW, dstH, dst));
+    double worst = 0;
+    double total = 0;
+    for (int y = 0; y < dstH; ++y) {
+      for (int x = 0; x < dstW; ++x) {
+        const double diff = std::fabs(dst.at(x, y) - exactMean(shown, dstW, dstH, x, y));
+        worst = std::max(worst, diff);
+        total += diff;
+      }
+    }
+    EXPECT_LT(worst, 2.0);
+    EXPECT_LT(total / (dstW * dstH), 0.3);
   }
 }
 

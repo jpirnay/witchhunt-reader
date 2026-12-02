@@ -193,10 +193,10 @@ TEST_F(PngDecoderIhdr, RejectsOtherCorruptHeaderFields) {
   EXPECT_FALSE(decode(buildPng(5, 3, 8, 1))) << "colour type 1";
   EXPECT_FALSE(decode(buildPng(5, 3, 8, 7))) << "colour type 7";
 
-  // Compression, filter and interlace bytes: IHDR data offsets 10, 11, 12.
+  // Compression and filter methods other than 0 and interlace methods past 1 (Adam7): IHDR data offsets 10, 11, 12.
   for (const size_t field : {10u, 11u, 12u}) {
     auto png = buildPng(5, 3, 8, 0);
-    png[8 + 8 + field] = 1;  // signature, chunk length + type, then IHDR data
+    png[8 + 8 + field] = field == 12 ? 2 : 1;  // signature, chunk length + type, then IHDR data
     EXPECT_FALSE(decode(png)) << "IHDR byte " << field;
   }
 }

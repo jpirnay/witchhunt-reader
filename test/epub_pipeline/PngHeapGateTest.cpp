@@ -15,6 +15,7 @@
 #include <fstream>
 #include <string>
 
+#include "../png_decoder/PngTestImage.h"
 #include "Epub.h"
 #include "Epub/blocks/ImageBlock.h"
 #include "Epub/converters/PngToFramebufferConverter.h"
@@ -214,6 +215,20 @@ TEST_F(PngHeapGateFixture, WideRowsTheArenaCannotHoldAreChargedOnTop) {
     const image_scratch::ScopedArena scope(&arena);
     EXPECT_EQ(kFloorWithArena, need(wide, c));
   }
+}
+
+// An interlaced stream is longer than its plain twin's, by the filter bytes of the passes' extra rows, and the gate
+// charges the ring begin() will take for it: read from the header's interlace byte. 100 by 60 grey has 113 pass rows to
+// the plain image's 60.
+TEST_F(PngHeapGateFixture, AnInterlacedPngIsChargedItsLongerStream) {
+  const png_test::Image im = png_test::noise(0, 8, 100, 60, 1);
+  const std::string plain = (work / "plain.png").string();
+  const std::string interlaced = (work / "interlaced.png").string();
+  ASSERT_TRUE(png_test::writeFile(plain, png_test::build(im, false).png));
+  ASSERT_TRUE(png_test::writeFile(interlaced, png_test::build(im, true).png));
+  const RenderConfig c = config("gray", 100, 60);
+  EXPECT_LT(need(interlaced, c), kFloor) << "small enough to be charged its blocks, not the floor";
+  EXPECT_EQ(need(plain, c) + 53, need(interlaced, c));
 }
 
 TEST_F(PngHeapGateFixture, AnUnreadableHeaderIsChargedTheWorstCase) {

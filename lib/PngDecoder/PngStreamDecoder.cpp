@@ -137,11 +137,46 @@ bool rowLayoutFor(const uint8_t colorType, const uint8_t bitDepth, const uint32_
   }
 }
 
-// The image's whole inflated stream: a filter byte and the raw bytes of each row. A deflate back-reference never
-// reaches further back than what was produced, so the inflate ring is capped at it (InflateReader::ringSizeFor).
-// begin() and scratchFor() size the ring by this.
-size_t inflatedBytesFor(const uint32_t height, const uint32_t rawRowBytes) {
-  return static_cast<size_t>(height) * (rawRowBytes + 1);
+// Adam7 (PNG spec 8.2): each pass's first column and row, and its step across and down.
+struct Adam7Pass {
+  uint8_t x0, y0, dx, dy;
+};
+constexpr Adam7Pass ADAM7[7] = {{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4},
+                                {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}};
+constexpr int ADAM7_LAST = 6;
+
+// The columns (or rows) of a pass: one every `step` from `start`. Zero for a pass the image is too small to reach.
+uint32_t passExtent(const uint32_t size, const uint8_t start, const uint8_t step) {
+  return size > start ? (size - start + step - 1) / step : 0;
+}
+
+// What pass `p` adds to the inflated stream: a filter byte and the raw bytes of each of its rows. An empty pass adds
+// nothing, not even filter bytes.
+size_t passBytes(const uint8_t colorType, const uint8_t bitDepth, const uint32_t width, const uint32_t height,
+                 const int p) {
+  const uint32_t w = passExtent(width, ADAM7[p].x0, ADAM7[p].dx);
+  const uint32_t h = passExtent(height, ADAM7[p].y0, ADAM7[p].dy);
+  uint8_t bytesPerPixel = 0;
+  uint32_t rawRowBytes = 0;
+  if (w == 0 || h == 0 || !rowLayoutFor(colorType, bitDepth, w, bytesPerPixel, rawRowBytes)) return 0;
+  return static_cast<size_t>(h) * (rawRowBytes + 1);
+}
+
+// The image's whole inflated stream: a filter byte and the raw bytes of each row, or of each pass's rows when it is
+// interlaced. A deflate back-reference never reaches further back than what was produced, so the inflate ring is
+// capped at it (InflateReader::ringSizeFor): it must not come out short. begin() and scratchFor() size the ring by
+// this.
+size_t inflatedBytesFor(const uint8_t colorType, const uint8_t bitDepth, const uint32_t width, const uint32_t height,
+                        const bool interlaced) {
+  if (!interlaced) {
+    uint8_t bytesPerPixel = 0;
+    uint32_t rawRowBytes = 0;
+    if (!rowLayoutFor(colorType, bitDepth, width, bytesPerPixel, rawRowBytes)) return 0;
+    return static_cast<size_t>(height) * (rawRowBytes + 1);
+  }
+  size_t bytes = 0;
+  for (int p = 0; p <= ADAM7_LAST; ++p) bytes += passBytes(colorType, bitDepth, width, height, p);
+  return bytes;
 }
 
 constexpr int MAX_IMAGE_WIDTH = 2048;
@@ -155,12 +190,14 @@ PngStreamDecoder::Scratch PngStreamDecoder::scratchFor(const Info& info) {
   uint32_t rawRowBytes = 0;
   if (info.width == 0 || info.height == 0 || info.width > MAX_IMAGE_WIDTH || info.height > MAX_IMAGE_HEIGHT ||
       !rowLayoutFor(info.colorType, info.bitDepth, info.width, bytesPerPixel, rawRowBytes) ||
-      !isValidBitDepth(info.colorType, info.bitDepth) || rawRowBytes == 0 || rawRowBytes > MAX_RAW_ROW_BYTES) {
+      !isValidBitDepth(info.colorType, info.bitDepth) || rawRowBytes == 0 || rawRowBytes > MAX_RAW_ROW_BYTES ||
+      (info.interlaced && info.height < 2)) {
     return {};
   }
   Scratch scratch;
   scratch.rowBytes = rawRowBytes;
-  scratch.ringBytes = InflateReader::ringSizeFor(inflatedBytesFor(info.height, rawRowBytes));
+  scratch.ringBytes = InflateReader::ringSizeFor(
+      inflatedBytesFor(info.colorType, info.bitDepth, info.width, info.height, info.interlaced));
   scratch.wholeWindow = scratch.ringBytes == InflateReader::ringSizeFor(0);  // 0: the full window
   return scratch;
 }
@@ -188,6 +225,9 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
   file_ = &file;
   outOfMemory_ = false;
   rowsProduced_ = 0;
+  interlaced_ = false;
+  lastPassReached_ = false;
+  lastPassRows_ = 0;
   paletteSize_ = 0;
   hasColorKey_ = false;
   idatFinished_ = false;
@@ -226,14 +266,21 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
     LOG_ERR("PNG", "Unsupported compression/filter method");
     return false;
   }
-  if (interlace != 0) {
-    LOG_ERR("PNG", "Interlaced PNGs not supported");
+  if (interlace > 1) {
+    LOG_ERR("PNG", "Unknown interlace method %u", interlace);
     return false;
   }
   if (width_ == 0 || height_ == 0 || width_ > MAX_IMAGE_WIDTH || height_ > MAX_IMAGE_HEIGHT) {
     LOG_ERR("PNG", "Image too large or zero (%ux%u)", width_, height_);
     return false;
   }
+  interlaced_ = interlace == 1;
+  if (interlaced_ && height_ < 2) {
+    // Pass 7 starts at row 1: a one-row image's pixels are all in passes 1, 2, 4 and 6.
+    LOG_ERR("PNG", "Interlaced PNG one row tall: not supported");
+    return false;
+  }
+  lastPassRows_ = interlaced_ ? height_ / 2 : 0;
 
   if (!rowLayoutFor(colorType_, bitDepth_, width_, bytesPerPixel_, rawRowBytes_)) {
     LOG_ERR("PNG", "Unsupported color type: %d", colorType_);
@@ -255,7 +302,7 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
   // short for the ring, which then had to find 32 KB in one piece on the heap: "Inflate ring alloc failed", image
   // dropped. A deflate back-reference never points further back than the bytes produced so far, so the ring is
   // capped at the exact uncompressed size (filter byte + raw bytes per row): small images pay only a few KB.
-  const size_t uncompressed = inflatedBytesFor(height_, rawRowBytes_);
+  const size_t uncompressed = inflatedBytesFor(colorType_, bitDepth_, width_, height_, interlaced_);
   uint8_t* arenaRing = nullptr;
   if (scratchArena_ && scratchArena_->valid()) {
     scratchBlock_ = scratchArena_->reserveBlock();
@@ -390,6 +437,10 @@ bool PngStreamDecoder::begin(FsFile& file, Info& info) {
   info.height = height_;
   info.bitDepth = bitDepth_;
   info.colorType = colorType_;
+  info.interlaced = interlaced_;
+  if (interlaced_) {
+    LOG_DBG("PNG", "Interlaced %ux%u: drawn from Adam7 pass 7, every second row", width_, height_);
+  }
   started_ = true;
   return true;
 }
@@ -475,11 +526,37 @@ bool PngStreamDecoder::decodeFilteredRow() {
   return true;
 }
 
-void PngStreamDecoder::finishRow() {
-  uint8_t* tmp = previousRow_;
-  previousRow_ = currentRow_;
-  currentRow_ = tmp;
+// Passes 1-6 of an interlaced image, inflated through currentRow_ and dropped (see nextRow()). previousRow_, still the
+// row of zeros begin() made it, is what pass 7's first row filters against.
+bool PngStreamDecoder::skipToLastPass() {
+  size_t left = 0;
+  for (int p = 0; p < ADAM7_LAST; ++p) left += passBytes(colorType_, bitDepth_, width_, height_, p);
+  while (left > 0) {
+    const size_t n = left < rawRowBytes_ ? left : rawRowBytes_;
+    if (!reader_.read(currentRow_, n)) return false;
+    left -= n;
+  }
+  lastPassReached_ = true;
+  return true;
+}
+
+const uint8_t* PngStreamDecoder::advanceRow() {
+  if (!started_ || rowsProduced_ >= height_) return nullptr;
+  bool decode = true;
+  if (interlaced_) {
+    if (!lastPassReached_ && !skipToLastPass()) return nullptr;
+    // Rows 2k and 2k + 1 are both pass 7's row k, the picture's row 2k + 1. An odd height's last row repeats the one
+    // above it.
+    decode = (rowsProduced_ & 1) == 0 && rowsProduced_ / 2 < lastPassRows_;
+  }
+  if (decode) {
+    if (!decodeFilteredRow()) return nullptr;
+    uint8_t* const decoded = currentRow_;  // the next row's filter history
+    currentRow_ = previousRow_;
+    previousRow_ = decoded;
+  }
   rowsProduced_++;
+  return previousRow_;
 }
 
 void PngStreamDecoder::buildSampleTables() {
@@ -503,20 +580,16 @@ void PngStreamDecoder::buildSampleTables() {
   for (unsigned s = 0; s < count; s++) sampleOut_[s] = compositeOverWhite(sampleGray_[s], sampleAlpha_[s]);
 }
 
-bool PngStreamDecoder::skipRow() {
-  if (!started_ || rowsProduced_ >= height_ || !decodeFilteredRow()) return false;
-  finishRow();
-  return true;
-}
+bool PngStreamDecoder::skipRow() { return advanceRow() != nullptr; }
 
 bool PngStreamDecoder::nextRow(uint8_t* grayOut, uint8_t* alphaOut) {
   if (!started_ || rowsProduced_ >= height_) return false;
-  if (!decodeFilteredRow()) {
+  const uint8_t* src = advanceRow();
+  if (!src) {
     LOG_ERR("PNG", "Failed to decode scanline %u", rowsProduced_);
     return false;
   }
 
-  const uint8_t* src = currentRow_;
   const uint32_t w = width_;
   const bool wantAlpha = (alphaOut != nullptr);
 
@@ -609,7 +682,5 @@ bool PngStreamDecoder::nextRow(uint8_t* grayOut, uint8_t* alphaOut) {
       if (wantAlpha) memset(alphaOut, 255, w);
       break;
   }
-
-  finishRow();
   return true;
 }

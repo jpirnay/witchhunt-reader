@@ -340,8 +340,9 @@ size_t pngDecodeHeapNeed(const PngStreamDecoder::Info& info, const RenderConfig&
 
 // The header of the PNG at the file's read position, which is put back: the gate reads it before the decoder exists.
 bool peekHeader(FsFile& file, PngStreamDecoder::Info& info) {
-  // Signature, IHDR's length and type, width and height (what getDimensionsFromBuffer checks), bit depth, colour type.
-  uint8_t header[26];
+  // Signature, IHDR's length and type, width and height (what getDimensionsFromBuffer checks), bit depth, colour type,
+  // compression and filter method, interlace method: an interlaced stream is longer, and the ring is sized by it.
+  uint8_t header[29];
   const size_t start = file.position();
   const int n = file.read(header, sizeof(header));
   if (!file.seekSet(start)) return false;
@@ -354,6 +355,7 @@ bool peekHeader(FsFile& file, PngStreamDecoder::Info& info) {
   info.height = static_cast<uint32_t>(dims.height);
   info.bitDepth = header[24];
   info.colorType = header[25];
+  info.interlaced = header[28] != 0;
   return true;
 }
 
