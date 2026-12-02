@@ -2873,15 +2873,18 @@ HalDisplay::RefreshMode GfxRenderer::applyHygiene(const HalDisplay::RefreshMode 
     refreshDebt_.onClean();
     return effective;
   }
+  const bool readerPage = !weighFrames_.load(std::memory_order_relaxed);
+  const refresh::FastFrame frame = refresh::fastFrameKind(
+      overridden, checkpointHolds_.load(std::memory_order_relaxed) != 0, fastRefreshesCounted_, readerPage);
   // A frame drawn only for the minute tick adds nothing and pays nothing (93f422a99).
   if (!fastRefreshesCounted_) {
-    refreshDebt_.onFast(0, /*mayPay=*/false);
+    refreshDebt_.onFast(0, frame);
     return effective;
   }
   // Without the frame on the glass in host memory (a lend, Home's carousel cache, a release, the reader's one-pass
   // mask) a frame weighs one page (spec 6.1, user decision 5).
   refresh::Pages weight = refresh::kOnePage;
-  if (weighFrames_.load(std::memory_order_relaxed) && refreshDebt_.weightMatters()) {
+  if (!readerPage && refreshDebt_.weightMatters()) {
     const uint8_t* const shown = display.displayedFrame();
     if (shown && shown != frameBuffer) {
       const size_t rowBytes = getDisplayWidthBytes();
@@ -2893,10 +2896,10 @@ HalDisplay::RefreshMode GfxRenderer::applyHygiene(const HalDisplay::RefreshMode 
     }
   }
   const bool checkpoint = refreshDebt_.checkpointPending();
-  const bool mayPay = !overridden && checkpointHolds_.load(std::memory_order_relaxed) == 0;
-  const bool clean = refreshDebt_.onFast(weight, mayPay) == refresh::Ship::Clean;
-  LOG_DBG("RFSH", "w=%lu debt=%lu ck=%d pay=%d -> %s", static_cast<unsigned long>(weight),
-          static_cast<unsigned long>(refreshDebt_.debt()), checkpoint, mayPay, clean ? "HALF" : "FAST");
+  const bool clean = refreshDebt_.onFast(weight, frame) == refresh::Ship::Clean;
+  LOG_DBG("RFSH", "w=%lu debt=%lu ck=%d kind=%d -> %s", static_cast<unsigned long>(weight),
+          static_cast<unsigned long>(refreshDebt_.debt()), checkpoint, static_cast<int>(frame),
+          clean ? "HALF" : "FAST");
   return clean ? HalDisplay::HALF_REFRESH : effective;
 }
 

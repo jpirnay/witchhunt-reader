@@ -101,7 +101,7 @@ TEST(RefreshDebt, BootOwes) {
   RefreshDebt d;
   d.setBudgetPages(15);
   d.markCheckpoint();
-  EXPECT_EQ(d.onFast(0, true), Ship::Clean);
+  EXPECT_EQ(d.onFast(0, FastFrame::Screen), Ship::Clean);
 }
 
 TEST(RefreshDebt, FourteenPagesThenClean) {
@@ -110,17 +110,17 @@ TEST(RefreshDebt, FourteenPagesThenClean) {
   d.onClean();
   for (int i = 0; i < 14; i++) {
     d.markCheckpoint();
-    EXPECT_EQ(d.onFast(kOnePage, true), Ship::Fast);
+    EXPECT_EQ(d.onFast(kOnePage, FastFrame::Screen), Ship::Fast);
   }
   d.markCheckpoint();
-  EXPECT_EQ(d.onFast(kOnePage, true), Ship::Clean);
+  EXPECT_EQ(d.onFast(kOnePage, FastFrame::Screen), Ship::Clean);
 }
 
 TEST(RefreshDebt, NeverPaysWithoutCheckpoint) {
   RefreshDebt d;
   d.setBudgetPages(2);
   d.onClean();
-  for (int i = 0; i < 10; i++) EXPECT_EQ(d.onFast(kOnePage, true), Ship::Fast);
+  for (int i = 0; i < 10; i++) EXPECT_EQ(d.onFast(kOnePage, FastFrame::Screen), Ship::Fast);
   EXPECT_TRUE(d.cleanOwed(0));
 }
 
@@ -128,9 +128,9 @@ TEST(RefreshDebt, OwedCleanPaidAtNextCheckpoint) {
   RefreshDebt d;
   d.setBudgetPages(2);
   d.onClean();
-  d.onFast(3 * kOnePage, true);
+  d.onFast(3 * kOnePage, FastFrame::Screen);
   d.markCheckpoint();
-  EXPECT_EQ(d.onFast(0, true), Ship::Clean);
+  EXPECT_EQ(d.onFast(0, FastFrame::Screen), Ship::Clean);
   EXPECT_EQ(d.debt(), 0u);
 }
 
@@ -138,11 +138,11 @@ TEST(RefreshDebt, HeldFrameNeitherPaysNorClearsCheckpoint) {
   RefreshDebt d;
   d.setBudgetPages(1);
   d.onClean();
-  d.onFast(kOnePage, true);
+  d.onFast(kOnePage, FastFrame::Screen);
   d.markCheckpoint();
-  EXPECT_EQ(d.onFast(0, false), Ship::Fast);
+  EXPECT_EQ(d.onFast(0, FastFrame::Held), Ship::Fast);
   EXPECT_TRUE(d.checkpointPending());
-  EXPECT_EQ(d.onFast(0, true), Ship::Clean);
+  EXPECT_EQ(d.onFast(0, FastFrame::Screen), Ship::Clean);
 }
 
 TEST(RefreshDebt, CheckpointSurvivesUntilAFrameShips) {
@@ -157,7 +157,7 @@ TEST(RefreshDebt, CheckpointWithNothingOwedShipsFastAndIsUsedUp) {
   d.setBudgetPages(15);
   d.onClean();
   d.markCheckpoint();
-  EXPECT_EQ(d.onFast(kOnePage, true), Ship::Fast);
+  EXPECT_EQ(d.onFast(kOnePage, FastFrame::Screen), Ship::Fast);
   EXPECT_FALSE(d.checkpointPending());
   EXPECT_EQ(d.debt(), kOnePage);
 }
@@ -166,18 +166,18 @@ TEST(RefreshDebt, ExplicitFastOverrideKeepsCheckpoint) {  // the renderer passes
   RefreshDebt d;
   d.setBudgetPages(1);
   d.onClean();
-  d.onFast(kOnePage, true);
+  d.onFast(kOnePage, FastFrame::Screen);
   d.markCheckpoint();
-  EXPECT_EQ(d.onFast(0, false), Ship::Fast);
+  EXPECT_EQ(d.onFast(0, FastFrame::Held), Ship::Fast);
   EXPECT_TRUE(d.checkpointPending());
 }
 
 TEST(RefreshDebt, ZeroBudgetNeverPays) {
   RefreshDebt d;
   d.setBudgetPages(0);
-  d.onFast(100 * kOnePage, true);
+  d.onFast(100 * kOnePage, FastFrame::Screen);
   d.markCheckpoint();
-  EXPECT_EQ(d.onFast(kOnePage, true), Ship::Fast);
+  EXPECT_EQ(d.onFast(kOnePage, FastFrame::Screen), Ship::Fast);
   EXPECT_FALSE(d.cleanOwed(UINT32_MAX));
 }
 
@@ -187,7 +187,7 @@ TEST(RefreshDebt, WakePageGetsNoSecondClean) {
     d.setBudgetPages(budget);
     d.onClean();  // the wake's HALF
     d.markCheckpoint();
-    EXPECT_EQ(d.onFast(kOnePage, true), Ship::Fast) << int(budget);  // the reader's first frame
+    EXPECT_EQ(d.onFast(kOnePage, FastFrame::Screen), Ship::Fast) << int(budget);  // the reader's first frame
   }
 }
 
@@ -204,8 +204,8 @@ TEST(RefreshDebt, SaturatesInsteadOfWrapping) {
   RefreshDebt d;
   d.setBudgetPages(60);
   d.onClean();
-  d.onFast(UINT32_MAX - 1, true);
-  d.onFast(kOnePage, true);
+  d.onFast(UINT32_MAX - 1, FastFrame::Screen);
+  d.onFast(kOnePage, FastFrame::Screen);
   EXPECT_EQ(d.debt(), UINT32_MAX);
 }
 
@@ -214,8 +214,33 @@ TEST(RefreshDebt, WeightMattersOnlyWhileNothingIsOwed) {
   d.setBudgetPages(2);
   d.onClean();
   EXPECT_TRUE(d.weightMatters());
-  d.onFast(2 * kOnePage, false);
+  d.onFast(2 * kOnePage, FastFrame::Held);
   EXPECT_FALSE(d.weightMatters());
   d.setBudgetPages(0);
   EXPECT_FALSE(d.weightMatters());  // nothing is ever owed, so nothing needs weighing
+}
+
+// A reader's page pays nothing until one reader resolver decides its mode (PR 3): the reader chose FAST before it drew,
+// and its own cadence would clean again a page later. It still uses a pending checkpoint up, so an overlay opened next
+// does not pay it.
+TEST(RefreshDebt, AReaderPageUsesTheCheckpointUpWithoutPaying) {
+  RefreshDebt d;
+  d.setBudgetPages(2);
+  d.onClean();
+  d.onFast(3 * kOnePage, FastFrame::Screen);  // a clean is owed, no checkpoint yet
+  d.markCheckpoint();                         // back in the book from its menu
+  EXPECT_EQ(d.onFast(kOnePage, FastFrame::Page), Ship::Fast);
+  EXPECT_FALSE(d.checkpointPending());
+  EXPECT_EQ(d.debt(), 4 * kOnePage);
+}
+
+TEST(FastFrameKind, FromWhatTheRendererKnows) {
+  // fastFrameKind(overridden, held, counted, readerPage)
+  EXPECT_EQ(fastFrameKind(false, false, true, false), FastFrame::Screen);
+  EXPECT_EQ(fastFrameKind(false, false, true, true), FastFrame::Page);
+  EXPECT_EQ(fastFrameKind(true, false, true, false), FastFrame::Held);    // an explicit mode
+  EXPECT_EQ(fastFrameKind(true, false, true, true), FastFrame::Held);     // an explicit mode in a reader
+  EXPECT_EQ(fastFrameKind(false, true, true, true), FastFrame::Held);     // a popup in a reader
+  EXPECT_EQ(fastFrameKind(false, true, true, false), FastFrame::Held);    // a popup on a screen
+  EXPECT_EQ(fastFrameKind(false, false, false, false), FastFrame::Held);  // the minute tick
 }

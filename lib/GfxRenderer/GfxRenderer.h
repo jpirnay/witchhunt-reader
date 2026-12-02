@@ -503,8 +503,8 @@ class GfxRenderer {
   void markRefreshCheckpoint() const { refreshDebt_.markCheckpoint(); }
   // Refresh Frequency, in pages; 0 = never clean for hygiene. The render pass sets it.
   void setRefreshBudgetPages(const uint8_t pages) const { refreshDebt_.setBudgetPages(pages); }
-  // Off: each FAST weighs one page without comparing frames. The readers' pages, whose mode is chosen before they are
-  // drawn (spec 6.1).
+  // Off in the readers: their pages weigh one page each without comparing frames, and never pay an owed clean
+  // (refresh::FastFrame::Page). Their mode is chosen before they are drawn, and their own cadence cleans them.
   void weighFrames(const bool on) const { weighFrames_.store(on, std::memory_order_relaxed); }
   // The debt in 1/256 pages, for logs and the serial STATE line.
   refresh::Pages refreshDebt() const { return refreshDebt_.debt(); }

@@ -97,6 +97,26 @@ inline Pages pagesFromCount(const uint32_t count, const uint32_t panelPixels,
 
 enum class Ship : uint8_t { Fast, Clean };
 
+// How a FAST frame meets the debt.
+enum class FastFrame : uint8_t {
+  // A popup, the busy indicator, an explicit mode or the minute tick: it neither pays nor uses a checkpoint up.
+  Held,
+  // A reader's page: it uses a pending checkpoint up without paying. The reader chose FAST before it drew, and its own
+  // cadence cleans the page (pagesUntilFullRefresh); a clean the debt chose behind it would be followed by the
+  // cadence's
+  // a page later, and a page planned as one-pass would lose its text AA. Until one reader resolver decides the page's
+  // mode from the debt (spec 6.5, PR 3).
+  Page,
+  // Any other frame: it pays an owed clean at a pending checkpoint.
+  Screen,
+};
+
+// What the renderer knows about a FAST frame, as a FastFrame.
+constexpr FastFrame fastFrameKind(const bool overridden, const bool held, const bool counted, const bool readerPage) {
+  if (overridden || held || !counted) return FastFrame::Held;
+  return readerPage ? FastFrame::Page : FastFrame::Screen;
+}
+
 class RefreshDebt {
  public:
   // Refresh Frequency, in pages; 0 = never clean for hygiene.
@@ -112,11 +132,12 @@ class RefreshDebt {
   // weighing the frame.
   bool weightMatters() const { return budget_ > 0 && !cleanOwed(0); }
 
-  // A FAST about to ship. A frame that may pay (no hold, no explicit FAST override) at a pending checkpoint uses the
-  // checkpoint up and becomes a clean if one is owed with its weight. Any other frame adds its weight and leaves a
-  // pending checkpoint for the next frame that may pay.
-  Ship onFast(const Pages weight, const bool mayPay) {
-    if (mayPay && checkpoint_.exchange(false, std::memory_order_relaxed) && cleanOwed(weight)) {
+  // A FAST about to ship. A Screen frame at a pending checkpoint uses the checkpoint up and becomes a clean if one is
+  // owed with its weight. A Page frame uses it up without paying. Every frame that does not become a clean adds its
+  // weight; a Held one leaves a pending checkpoint for the next frame.
+  Ship onFast(const Pages weight, const FastFrame frame) {
+    if (frame != FastFrame::Held && checkpoint_.exchange(false, std::memory_order_relaxed) &&
+        frame == FastFrame::Screen && cleanOwed(weight)) {
       debt_ = 0;
       return Ship::Clean;
     }
