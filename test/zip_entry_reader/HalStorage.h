@@ -40,6 +40,7 @@ class HalFile : public Print {
         entrySize_(o.entrySize_),
         entryDate_(o.entryDate_),
         entryTime_(o.entryTime_),
+        openStamp_(o.openStamp_),
         entries_(std::move(o.entries_)),
         next_(o.next_),
         dirPath_(std::move(o.dirPath_)),
@@ -61,6 +62,7 @@ class HalFile : public Print {
       entrySize_ = o.entrySize_;
       entryDate_ = o.entryDate_;
       entryTime_ = o.entryTime_;
+      openStamp_ = o.openStamp_;
       entries_ = std::move(o.entries_);
       next_ = o.next_;
       dirPath_ = std::move(o.dirPath_);
@@ -93,6 +95,11 @@ class HalFile : public Print {
     fp_ = fopen(path.c_str(), "rb");
     applyStdioPolicy(fp_);
     if (fp_ && trackOpenPaths) openPaths[fp_] = path;
+    // SdFat reads the stamp from the directory entry the open found.
+    if (fp_) {
+      fatStamp(path, entryDate_, entryTime_);
+      openStamp_ = true;
+    }
     return fp_ != nullptr;
   }
 
@@ -345,7 +352,7 @@ class HalFile : public Print {
   }
   bool rename(const char*) { return false; }
   bool getModifyDateTime(uint16_t* pdate, uint16_t* ptime) {
-    if (!hasName_ || pdate == nullptr || ptime == nullptr) return false;
+    if (!(hasName_ || (fp_ != nullptr && openStamp_)) || pdate == nullptr || ptime == nullptr) return false;
     *pdate = entryDate_;
     *ptime = entryTime_;
     return true;
@@ -421,6 +428,7 @@ class HalFile : public Print {
   uint64_t entrySize_ = 0;  // a directory entry's size and FAT stamp, as SdFat's openNext gives them
   uint16_t entryDate_ = 0;
   uint16_t entryTime_ = 0;
+  bool openStamp_ = false;  // a file opened for reading by path has its stamp in the two above
   std::vector<DirEntry> entries_;
   size_t next_ = 0;
   std::string dirPath_;
