@@ -773,11 +773,29 @@ static bool deliverSleepPluginEvents() {
   return false;
 }
 
+// The stores that no first paint draws from. setup() loads them after its paint (BootPhase::StoreLoad), so a Quick
+// Resume page goes out without waiting for them: on the X3 about 55 ms, most of it the plugin scan. The sleep-events
+// boot sends from them before any paint, and loads them itself.
+static void loadDeferredStores() {
+  KOREADER_STORE.loadFromFile();
+#if CROSSPOINT_KOREADER_AUTOSYNC
+  WIFI_STORE.loadFromFile();
+  AUTOSYNC_STATE.loadFromFile();
+#endif
+  OPDS_STORE.loadFromFile();
+  WEATHER_SETTINGS.loadFromFile();
+  // The plugins whose device.json subscribes to events; nothing stays allocated when none does. The reader's page
+  // turns reach their reading time through the stats tracker.
+  plugin_events::refreshSubscriptions();
+  globalReadingSessionTracker().setTurnListener(plugin_events::reader::turned);
+}
+
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
 // framebuffers, so Wi-Fi and TLS have the heap. No screen yet: no toasts, and the sleep screen painted before the
 // restart stays up. Then on into the sleep, which draws that screen again only when a download replaced a file (a new
 // sleep image). Never returns.
 static void sendSleepEventsThenSleep(const bool fromTimeout) {
+  loadDeferredStores();
   bool downloaded = false;
   const WifiCredential* cred = sleepEventsNetwork();
   if (cred != nullptr && joinForSleepEvents(*cred)) downloaded = plugin_events::drain(nullptr).downloads > 0;
@@ -1795,17 +1813,6 @@ void setup() {
   I18N.setPackExtension(&CjkUiFonts::packExtension());
   I18N.loadSettings();
   HyphenationPacks::begin();
-  KOREADER_STORE.loadFromFile();
-#if CROSSPOINT_KOREADER_AUTOSYNC
-  WIFI_STORE.loadFromFile();
-  AUTOSYNC_STATE.loadFromFile();
-#endif
-  OPDS_STORE.loadFromFile();
-  WEATHER_SETTINGS.loadFromFile();
-  // The plugins whose device.json subscribes to events; nothing stays allocated when none does. The reader's page
-  // turns reach their reading time through the stats tracker.
-  plugin_events::refreshSubscriptions();
-  globalReadingSessionTracker().setTurnListener(plugin_events::reader::turned);
   UITheme::getInstance().reload();
   ButtonNavigator::setMappedInputManager(mappedInputManager);
   buttonEventManager.setReaderOnTopQuery([] { return activityManager.currentIsReaderActivity(); });
@@ -1981,6 +1988,7 @@ void setup() {
   // what decides whether a big chapter's section build finishes or aborts, so it needs to be
   // attributable to one of these three stores rather than inferred across boots.
   logStartupMemory("before_stores");
+  loadDeferredStores();
   // The recent-books list is not loaded here, nor anywhere: each call reads what it needs from
   // recent-books.bin (RecentBooksStore). Loaded at boot it split the largest free block for the
   // session -- the reader opened every book with 45 KB of it instead of 61 KB (X3).
