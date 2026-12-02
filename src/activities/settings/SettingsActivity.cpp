@@ -44,7 +44,6 @@ bool SettingsActivity::releaseBuriedState() {
 }
 
 void SettingsActivity::onEnter() {
-  needsHalfRefresh = true;
   buildRows();
 
   resetUi();
@@ -306,14 +305,13 @@ void SettingsActivity::activateIndex(const int index) {
         CrossPointSettings::normalizeDependentSettings(SETTINGS);
         SETTINGS.saveToFile();
         applyUiLookIfChanged(themeBefore, fontSizeBefore);
-        needsHalfRefresh = true;
         rebuildRowsIfShownChanged();
       });
     }
     return;
   }
 
-  if (setting.type == SettingType::ACTION && tryOpenSliderFor(setting.action, [this] { needsHalfRefresh = true; })) {
+  if (setting.type == SettingType::ACTION && tryOpenSliderFor(setting.action)) {
     return;
   }
 
@@ -322,7 +320,6 @@ void SettingsActivity::activateIndex(const int index) {
       CrossPointSettings::normalizeDependentSettings(SETTINGS);
       SETTINGS.saveToFile();
       if (usedWifi) endRadioLeftOnBySettingAction();
-      needsHalfRefresh = true;
       const auto* menuResult = std::get_if<MenuResult>(&result.data);
       if (menuResult && menuResult->action != -1) {
         auto activity = createActivityForAction(static_cast<SettingAction>(menuResult->action), renderer, mappedInput);
@@ -332,7 +329,6 @@ void SettingsActivity::activateIndex(const int index) {
             CrossPointSettings::normalizeDependentSettings(SETTINGS);
             SETTINGS.saveToFile();
             if (nextUsedWifi) endRadioLeftOnBySettingAction();
-            needsHalfRefresh = true;
           });
         }
       }
@@ -344,7 +340,7 @@ void SettingsActivity::activateIndex(const int index) {
       if (it != submenuData.end()) {
         startActivityForResult(
             std::make_unique<SettingsSubmenuActivity>(renderer, mappedInput, setting.nameId, it->items),
-            [this](const ActivityResult&) { needsHalfRefresh = true; });
+            [](const ActivityResult&) {});
       }
     } else {
       auto activity = createActivityForAction(setting.action, renderer, mappedInput);
@@ -390,7 +386,6 @@ void SettingsActivity::applyUiLookIfChanged(const uint8_t themeBefore, const uin
     applyUiLook();
     resetUi();
   }
-  needsHalfRefresh = true;
 }
 
 void SettingsActivity::materializeListWindow() {
@@ -474,18 +469,7 @@ void SettingsActivity::render(RenderLock&&) {
   publishListWindow();
   drawFooter();
 
-  // Only spend the HALF if enough FAST refreshes have piled up since the last one to have
-  // reintroduced ghosting. needsHalfRefresh is armed on entry AND on returning from every
-  // child activity, so without this gate bouncing in and out of a submenu paid a 2186 ms HALF
-  // per return against a FAST's 435 ms (X3-measured), even when the previous HALF was three
-  // updates ago. Correctness HALFs are armed via setNextDisplayRefreshMode() and bypass this
-  // entirely -- see GfxRenderer::ghostClearingHalfWorthwhile().
-  const bool halfRefresh =
-      renderer.ghostsUnderFastRefresh() && needsHalfRefresh && renderer.ghostClearingHalfWorthwhile();
-  // Cleared whether or not it was spent, i.e. a gated request is DROPPED, not deferred. Deferring
-  // would land the 2.2 s stall a few cursor moves into the screen, which reads as a freeze; on
-  // entry it reads as the screen change it is. The ghosting cost of dropping is marginal because
-  // the gate only fires when a HALF ran within the last few updates.
-  needsHalfRefresh = false;
-  renderer.displayBuffer(halfRefresh ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
+  // An owed clean is paid at the first frame after entering, returning from a child or changing tab: the debt decides
+  // (RefreshPolicy.h).
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

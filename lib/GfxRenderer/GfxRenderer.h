@@ -575,7 +575,6 @@ class GfxRenderer {
   // What the panel does -- see HalDisplay::fastRefreshNeedsHostFrame and friends.
   bool fastRefreshNeedsHostFrame() const { return display.fastRefreshNeedsHostFrame(); }
   bool asyncRefreshHoldsFrameBuffer() const { return display.asyncRefreshHoldsFrameBuffer(); }
-  bool ghostsUnderFastRefresh() const { return display.ghostsUnderFastRefresh(); }
   // Dark mode: the panel shows the frame inverted. See HalDisplay::setInverted; ActivityManager sets it per screen.
   bool isOutputInverted() const { return display.isInverted(); }
   void setOutputInverted(const bool inverted) const { display.setInverted(inverted); }

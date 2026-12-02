@@ -346,8 +346,6 @@ class HalDisplay {
   // An async refresh keeps the live frame buffer in use, and the refresh pending, until it
   // completes -- for the whole waveform (the X3).
   bool asyncRefreshHoldsFrameBuffer() const;
-  // Repeated FAST refreshes leave residue only a HALF clears (the X3's UC8253 / UC8279d).
-  bool ghostsUnderFastRefresh() const;
   // The card is on the panel's SPI bus, and a pending refresh needs that bus only to start and to finish: between the
   // two the controller runs the waveform from its own RAM, with its chip select released. Card work can then use the
   // waveform, if whoever waits for it does so without the bus lock (waitRefreshOffBus). The X4, on any of its three

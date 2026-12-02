@@ -24,7 +24,7 @@
 //
 // The call sites have moved over: board questions to the predicates here, panel
 // questions to the SDK's display (GfxRenderer::fastRefreshNeedsHostFrame(),
-// asyncRefreshHoldsFrameBuffer(), ghostsUnderFastRefresh()), key placement to
+// asyncRefreshHoldsFrameBuffer()), key placement to
 // ButtonGeometry. Each answers as `deviceIsX3()` did on every shipped board.
 //
 // `deviceIsX3()` itself stays for the one question it IS: which C3 board this is.
