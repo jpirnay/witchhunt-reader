@@ -10,8 +10,17 @@ with an 8 KB read-ahead. The SDK's sector read-ahead (freeink-sdk cf63426ef, pin
 boards only (`SdmmcBlockDevice`); the X3 and X4 read over SPI without it. #220 found the same per-call cost on writes.
 matcha-reader #245, Eszter Schuffert (eszter007).
 
-**Why it matters.** Unknown until measured. The one figure here is 0.47 ms per 512 B refill on the X4, from the
-dictionary's reads ([cjk.md](../cjk.md)), a quarter of matcha-reader's figure; there is no X3 figure.
+**Why it matters.** Not yet clear. There are two figures.
+
+- **X4:** 0.47 ms per 512 B refill, from the dictionary's reads ([cjk.md](../cjk.md)). That is a quarter of
+  matcha-reader's figure.
+- **X3, 2026-11-30:** probe build draft #969, cold decodes of six pictures, cycle counter inside `tjpgInput`. The
+  reads took 2-12 % of the decode loop, for example:
+  - a 1200x1813 grey picture: 246 ms of 3,635 ms;
+  - a 900x602 4:2:0 picture: 135 ms of 1,147 ms.
+
+  That is below the 15 % bar in the next step. Since then #975 and #993 have shortened the rest of the loop (#993 alone
+  cut the X3's eight-picture sum by 25 %), so the reads' share is higher now and needs measuring again.
 
 **Next step (triage spec §15).** On the X3 and X4, dev build, a measurement-only patch: accumulate `micros()` inside
 `tjpgInput` and log it with the decode's total for five cold baseline decodes of a 300-600 KB JPEG. Build the change
