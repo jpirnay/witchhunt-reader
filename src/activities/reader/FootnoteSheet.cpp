@@ -179,9 +179,7 @@ FootnoteSheet::Event FootnoteSheet::loop(ButtonEventManager& events) {
     // A side key comes in under both its names for one press (ButtonEventManager.h, aliased buttons). Set to turn
     // pages, its page-turn name has turned the note already, through the reader (takesAction): its list name, the one
     // matched below, must not turn it again.
-    if ((ev.button == B::Up || ev.button == B::Down) &&
-        takesAction(ButtonEventManager::configuredAction(ev.button == B::Up ? B::PageBack : B::PageForward,
-                                                         ButtonEventManager::PressType::Short))) {
+    if ((ev.button == B::Up || ev.button == B::Down) && takesAction(ButtonEventManager::keyShortAction(ev.button))) {
       continue;
     }
     // Either axis pages, as in the footnote list: the logical directions, so a side key is one step and not two

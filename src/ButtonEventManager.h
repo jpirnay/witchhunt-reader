@@ -115,6 +115,10 @@ class ButtonEventManager {
   // action, so these fall through to the screen, which is what list screens match on. BTN_DEFAULT for a long Power
   // too (see the table).
   static uint8_t configuredAction(Button button, PressType type);
+  // The action a short press of this key is set to, by either of its names: Up and Down answer with their
+  // PageBack/PageForward twin's setting, which configuredAction() keeps for the twin. For a screen that reads a side key
+  // by its list name and pages as the key turns the book (FootnoteSheet, DictionaryDefinitionActivity; #1007).
+  static uint8_t keyShortAction(Button button);
 
   // Returns true if a double-click action is configured for this button.
   // ButtonEventManager queries CrossPointSettings internally. Answers identically for
