@@ -806,22 +806,12 @@ void EpubReaderActivity::onEnter() {
   logReaderMemSnapshot("onEnter_after_bookmarks_loaded");
   loadLinkBackStack();
 
-  // Save current epub as last opened epub and add to recent books
-  APP_STATE.openEpubPath = epub->getPath();
-  const uint32_t lastBookSaveHeap = esp_get_free_heap_size();
-  if (APP_STATE.saveToFile()) {
-    LOG_INF("ERS", "Saved last-book state: %s (heap=%lu)", APP_STATE.openEpubPath.c_str(),
-            static_cast<unsigned long>(lastBookSaveHeap));
-  } else {
-    LOG_ERR("ERS", "Failed to save last-book state: %s (heap=%lu)", APP_STATE.openEpubPath.c_str(),
-            static_cast<unsigned long>(lastBookSaveHeap));
-  }
+  // The last-book state and the recent books: written once the first page is up (OpenBookkeeping).
   std::string series = epub->getSeries();
   if (!series.empty() && !epub->getSeriesIndex().empty()) {
     series += " #" + epub->getSeriesIndex();
   }
-  RECENT_BOOKS.addBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), series,
-                       ReaderActivity::coverThumbPlaceholder(epub->getPath()));
+  openBookkeeping_.owe(epub->getPath(), epub->getTitle(), epub->getAuthor(), std::move(series));
   setBookOverrides(RECENT_BOOKS.readerOverrides(epub->getPath()));
   renderer.setTextDarkness(getEffectiveTextDarkness());
   // Found by the builds (adoptBuiltBodySize); taken into account with Normalize Font Size and the book's style on
@@ -983,6 +973,8 @@ void EpubReaderActivity::onExit() {
   // Reset orientation back to portrait for the rest of the UI
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
 
+  // A reader left before its first page was up (Back during the open, a sleep) still lists the book.
+  openBookkeeping_.writeIfOwed();
   APP_STATE.readerActivityLoadCount = 0;
   const uint32_t readerExitSaveHeap = esp_get_free_heap_size();
   if (!APP_STATE.saveToFile()) {
@@ -1102,6 +1094,8 @@ void EpubReaderActivity::loop() {
       saveProgress(pendingProgressSave.spineIndex, pendingProgressSave.page, pendingProgressSave.pageCount);
     }
   }
+  // Outside the lock: the render task never waits for these writes.
+  openBookkeeping_.writeOnceShown();
 
   // Deferred by the render task (renderFinishedBookPass) because it ends in pushActivity().
   // After the progress flush and before input handling: this is the reader's LAST loop() pass —
@@ -6649,6 +6643,8 @@ void EpubReaderActivity::saveStateForRestart() {
   // The reboot skips onExit, which is where the stack is otherwise saved. Unlike the position it
   // does not depend on the build phase: every entry was recorded when its link was followed.
   saveLinkBackStack();
+  // The reboot reopens the book state.json names: a restart before the first page is up has not written it yet.
+  openBookkeeping_.writeIfOwed();
 }
 
 bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, const int spineIndex,
@@ -7356,6 +7352,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // measured wake by ~2.1 s (trace said 858 ms while the page landed at ~2.4 s), which is
   // exactly the number this trace exists to get right.
   WakeTrace::mark(WakeTrace::Phase::PageVisible);
+  openBookkeeping_.notePageShown();
   WakeTrace::logSummary();
 }
 
@@ -7491,6 +7488,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
   // would report a wake latency that includes the whole rest of the build. After
   // completeDisplay() for the same reason as renderContents(): the pixels are settled here.
   WakeTrace::mark(WakeTrace::Phase::PageVisible);
+  openBookkeeping_.notePageShown();
   WakeTrace::logSummary();
 }
 
@@ -7671,6 +7669,7 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
   // completeDisplay(): unlike renderContents()'s trigger/complete split, displayBuffer() is
   // the blocking variant and has already waited out the waveform by this line.
   WakeTrace::mark(WakeTrace::Phase::PageVisible);
+  openBookkeeping_.notePageShown();
   WakeTrace::logSummary();
   // Capture before the AA replay below overwrites the renderer's last-mode (see renderContents).
   lastPageRefreshMode_ = renderer.getLastRefreshMode();

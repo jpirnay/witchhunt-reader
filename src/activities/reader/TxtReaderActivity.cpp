@@ -252,6 +252,7 @@ void TxtReaderActivity::render(RenderLock&&) {
 
   // Written by loop(), off this pass and its lock (DeferredProgressSave).
   progressSave.post(currentPage);
+  openBookkeeping.notePageShown();
 }
 
 void TxtReaderActivity::renderPage() {
