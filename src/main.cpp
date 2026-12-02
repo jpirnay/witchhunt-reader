@@ -1900,6 +1900,21 @@ void setup() {
   // framebuffer, rather than the 10 KB parse arena: the X4 Pro's resident builds laid out at less than half the speed.
   if (HalCapabilities::keepsSecondaryBuffer()) Section::setOwnedBuildRegionBytes(WordShapeCache::kLargeArenaBytes);
 
+  // A wake straight back into the book (the last branch of the routing below). Decided before the paint, so that the
+  // boot-loop guard -- the path cleared from the state until the reader has opened the book -- goes into the one state
+  // write the Quick Resume and reader-resume branches make anyway, ahead of their paint: a resume writes state.json
+  // once here and once when the reader is in, not twice here. Back is the one held through the wake.
+  const bool wakeIntoBook = APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty();
+  const bool resumeIntoBook = !recoveryFirmwareMode && resume != BootResume::Silent && wakeIntoBook &&
+                              !mappedInputManager.isPressed(MappedInputManager::Button::Back) &&
+                              APP_STATE.readerActivityLoadCount == 0;
+  const std::string resumePath = resumeIntoBook ? APP_STATE.openEpubPath : std::string();
+  if (resumeIntoBook) {
+    APP_STATE.openEpubPath = "";
+    APP_STATE.readerActivityLoadCount++;
+  }
+  bool stateSaved = false;
+
   switch (resume) {
     case BootResume::Silent:
       // After a silent reboot the panel still shows the previous session's pixels but
@@ -1915,6 +1930,7 @@ void setup() {
       // us in a quick-resume-with-no-frame loop on the next boot.
       APP_STATE.showBootScreen = true;
       APP_STATE.saveToFile();
+      stateSaved = true;
       GfxRenderer::Orientation pageDrawnIn = GfxRenderer::Portrait;
       if (loadSleepFrameBuffer(pageDrawnIn)) {
         // Frame restored: the loading icon bottom left, in the orientation the page was read in, where Quick Resume's
@@ -1936,7 +1952,7 @@ void setup() {
         }
         // FAST on the panels that give every new screen a HALF (the Murphy, the T5S3) as well.
         activityManager.notePanelShowsWakePage();
-      } else if (APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty()) {
+      } else if (wakeIntoBook) {
         // Frame file unreadable on a wake into the book: paint nothing before the reader's page,
         // as a plain reader resume does (see that branch for the HALF).
         renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
@@ -1951,6 +1967,7 @@ void setup() {
       // the page instead of an interstitial. Still re-arms the splash for the next plain boot.
       APP_STATE.showBootScreen = true;
       APP_STATE.saveToFile();
+      stateSaved = true;
       // Because nothing painted, that first render lands on a panel still holding the sleep image
       // while begin() has just cleared the SDK's RED-RAM diff buffer — and seamless=true above
       // skipped the resync that would otherwise rebase it. A FAST refresh only flips the pixels
@@ -2042,20 +2059,17 @@ void setup() {
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome();
-  } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
-             mappedInputManager.isPressed(MappedInputManager::Button::Back) || APP_STATE.readerActivityLoadCount > 0) {
+  } else if (!resumeIntoBook) {
     activityManager.goHome();
   } else {
-    // Clear app state to avoid getting into a boot loop if the epub doesn't load
-    const auto path = APP_STATE.openEpubPath;
-    APP_STATE.openEpubPath = "";
-    APP_STATE.readerActivityLoadCount++;
-    APP_STATE.saveToFile();
+    // The state already holds the boot-loop guard (resumeIntoBook, above): on the card if a resume branch wrote it,
+    // here otherwise (the splash), before the book is opened.
+    if (!stateSaved) APP_STATE.saveToFile();
     // This is the wake-straight-back-into-the-book branch: tell the wake trace that the open
     // it is about to see is a resume, so its summary line separates resume cost from the cost
     // of an ordinary library open.
     WakeTrace::armResume();
-    activityManager.goToReader(path);
+    activityManager.goToReader(resumePath);
   }
 
   BootDiag::markPhase(BootPhase::ActivityRoute);
