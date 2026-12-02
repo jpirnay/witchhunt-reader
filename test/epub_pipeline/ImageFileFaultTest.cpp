@@ -1,5 +1,5 @@
-// A PNG the decoder cannot draw for a fault of its file (a header or data it cannot read, the same on every
-// try): its frame, and one decode attempt a session (DecodeFailures), as a JPEG's (FailedDecodeFixture). It used to
+// A PNG or GIF the decoder cannot draw for a fault of its file (a header or data it cannot read, the same on every
+// try): its frame, and one decode attempt a session (DecodeFailures), as a JPEG's (FailedDecodeFixture). They used to
 // return a plain failure, as for a lack of memory: a blank box, decoded again on every pass over the page. Seen on the
 // X3 with interlaced PNGs before #996 (image decoder review 2026-11-30, follow-up to C8). A card read that fails and a
 // heap that refuses the decode are no fault of the file: no frame, not counted, and the next pass decodes it.
@@ -16,6 +16,7 @@
 
 #include "../png_decoder/PngTestImage.h"
 #include "Epub/blocks/ImageBlock.h"
+#include "Epub/converters/GifToFramebufferConverter.h"
 #include "Epub/converters/PngToFramebufferConverter.h"
 #include "GfxRenderer.h"
 #include "HalStorage.h"
@@ -174,6 +175,43 @@ TEST_F(ImageFileFaultFixture, ABrokenStoredPngIsFramedOnceThroughItsExtractedCop
   EXPECT_EQ(failedBefore + 1, image_scratch::decodeFailedCount());
   EXPECT_EQ(framesBefore + 3, renderer.rectsDrawn) << "one frame a pass: the in-place attempt draws none";
   EXPECT_TRUE(fs::exists(target)) << "the in-place attempt fell through to the extract";
+}
+
+// --- GIF ------------------------------------------------------------------------------------------------------------
+
+// A 1 x 1 GIF: black, from a two-entry global table. LZW minimum code size 2: clear, 0, end (0x44 0x01).
+std::vector<uint8_t> onePixelGif() {
+  return {'G',  'I',  'F', '8', '9', 'a', 1, 0, 1, 0, 0x80, 0, 0, 0,    0,    0, 0xFF, 0xFF,
+          0xFF, 0x2C, 0,   0,   0,   0,   1, 0, 1, 0, 0,    2, 2, 0x44, 0x01, 0, 0x3B};
+}
+constexpr size_t kGifFlags = 10;    // the logical screen's flags: bit 7, a global colour table
+constexpr size_t kGifLzwMin = 29;   // the LZW minimum code size, after the image descriptor
+constexpr size_t kGifLzwData = 31;  // the first data sub-block's two bytes
+
+TEST_F(ImageFileFaultFixture, AGifThatWillNotDecodeDrawsTheFrameAndIsAttemptedOnce) {
+  std::vector<uint8_t> noTable = onePixelGif();
+  noTable[kGifFlags] = 0;  // no colour table at all; its six bytes are read as blocks
+  std::vector<uint8_t> codeSize = onePixelGif();
+  codeSize[kGifLzwMin] = 12;
+  std::vector<uint8_t> noRows = onePixelGif();
+  noRows[kGifLzwData] = 0x05;  // the end code first: no pixel
+  noRows[kGifLzwData + 1] = 0;
+  const std::pair<const char*, std::vector<uint8_t>> cases[] = {
+      {"table.gif", noTable}, {"code.gif", codeSize}, {"rows.gif", noRows}};
+  for (const auto& [name, bytes] : cases) {
+    SCOPED_TRACE(name);
+    const Passes p = render(write(name, bytes), 3);
+    EXPECT_EQ(1u, p.failed);
+    EXPECT_EQ(3, p.frames);
+    EXPECT_EQ(0u, p.heapShort);
+  }
+}
+
+// A card read that fails, in the header (the logical screen descriptor) or in the picture's data.
+TEST_F(ImageFileFaultFixture, AGifCardReadThatFailsIsNotTheFilesFault) {
+  const std::string path = write("card.gif", onePixelGif());
+  GifToFramebufferConverter converter;
+  for (const long at : {6L, static_cast<long>(kGifLzwData)}) expectACardReadIsRetried(converter, path, at);
 }
 
 }  // namespace

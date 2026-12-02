@@ -8,7 +8,8 @@
 #include <string>
 
 namespace image_scratch {
-void noteHeapShort();  // ImageBlock.h: a cache band the heap refused is a decode short of memory
+void noteHeapShort();     // ImageBlock.h: a cache band the heap refused is a decode short of memory
+void noteDecodeFailed();  // ImageBlock.h: a decode that failed for its file (GifToFramebufferConverter)
 }  // namespace image_scratch
 
 // Streaming cache writer for 2-bit pixels (4 levels) during decode.
