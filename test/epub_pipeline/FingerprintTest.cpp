@@ -4,6 +4,9 @@
 // planted inside the cache dir survives iff the cache was NOT wiped.
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -131,6 +134,105 @@ TEST_F(FingerprintFixture, NeedsFirstOpenIndexingReportsContentSwap) {
     Epub epub(bookPath.string(), cacheDir);
     EXPECT_TRUE(epub.needsFirstOpenIndexing()) << "caller must get its progress popup before the rebuild";
   }
+}
+
+// fingerprint.bin as written: "XFP2", the fingerprint (8), the file size (4), the central directory's offset (4) and
+// size (4), the entry count (2), the modify stamp (4), the flags (1).
+constexpr size_t kRecordBytes = 4 + 27;
+
+std::string readBytes(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void writeBytes(const fs::path& path, const std::string& bytes) {
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out << bytes;
+}
+
+// A warm open takes the fingerprint recorded with the archive's EOCD facts instead of walking the whole central
+// directory to compute it again.
+TEST_F(FingerprintFixture, AWarmOpenTakesTheRecordedFingerprintWithoutAWalk) {
+  fs::copy_file(kBookA, bookPath);
+  ASSERT_EQ(loadTitle(), "Heading Font Size Test");
+  ASSERT_EQ(readBytes(epubCacheRoot() / "fingerprint.bin").substr(0, 4), "XFP2");
+  plantCanary();
+  zipScanStats() = {};
+  {
+    Epub epub(bookPath.string(), cacheDir);
+    EXPECT_FALSE(epub.clearCacheIfContentChanged());
+    EXPECT_FALSE(epub.needsFirstOpenIndexing());
+    ASSERT_TRUE(epub.load(true));
+    EXPECT_EQ(epub.getTitle(), "Heading Font Size Test");
+  }
+  EXPECT_EQ(zipScanStats().walks, 0u);
+  EXPECT_TRUE(canaryAlive());
+}
+
+// A record from before the EOCD facts ("XFP1", the fingerprint alone) is walked once, as every open was before, and
+// takes the facts, so the next open does without the walk.
+TEST_F(FingerprintFixture, AFingerprintRecordedAloneTakesTheArchiveFactsAtTheNextOpen) {
+  fs::copy_file(kBookA, bookPath);
+  ASSERT_EQ(loadTitle(), "Heading Font Size Test");
+  const fs::path record = epubCacheRoot() / "fingerprint.bin";
+  const std::string written = readBytes(record);
+  ASSERT_EQ(written.size(), kRecordBytes);
+  writeBytes(record, "XFP1" + written.substr(4, 8));
+  plantCanary();
+
+  zipScanStats() = {};
+  EXPECT_EQ(loadTitle(), "Heading Font Size Test");
+  EXPECT_GE(zipScanStats().walks, 1u) << "no facts to compare: walked";
+  EXPECT_TRUE(canaryAlive()) << "the same content keeps its cache";
+  EXPECT_EQ(readBytes(record), written) << "the record takes the facts";
+
+  zipScanStats() = {};
+  EXPECT_EQ(loadTitle(), "Heading Font Size Test");
+  EXPECT_EQ(zipScanStats().walks, 0u);
+}
+
+// One fact that differs sends the open to the walk. The content, the same, keeps its cache, and the record its facts.
+TEST_F(FingerprintFixture, ARecordWhoseArchiveFactsDifferIsWalked) {
+  fs::copy_file(kBookA, bookPath);
+  ASSERT_EQ(loadTitle(), "Heading Font Size Test");
+  const fs::path record = epubCacheRoot() / "fingerprint.bin";
+  const std::string written = readBytes(record);
+  ASSERT_EQ(written.size(), kRecordBytes);
+  for (const size_t field : {4 + 8, 4 + 12, 4 + 16, 4 + 20, 4 + 22}) {
+    std::string changed = written;
+    changed[field] = static_cast<char>(changed[field] ^ 0x01);
+    writeBytes(record, changed);
+    plantCanary();
+    zipScanStats() = {};
+    EXPECT_EQ(loadTitle(), "Heading Font Size Test");
+    EXPECT_GE(zipScanStats().walks, 1u) << "field at " << field;
+    EXPECT_TRUE(canaryAlive()) << "field at " << field;
+    EXPECT_EQ(readBytes(record), written) << "field at " << field;
+  }
+}
+
+// An edit that leaves every size where it was (a one-word fix whose chapter deflates to the same length) matches all
+// four EOCD facts. Copying the book over from a computer changes its stamp, which sends the open to the walk, and the
+// walk sees the new content. Here the edit is the mimetype entry's CRC in the central directory: the walk hashes it,
+// and nothing reads that entry, so the book still opens.
+TEST_F(FingerprintFixture, AnEditThatKeepsEverySizeIsCaughtByTheStamp) {
+  fs::copy_file(kBookA, bookPath);
+  ASSERT_EQ(loadTitle(), "Heading Font Size Test");
+  plantCanary();
+  const auto before = fs::last_write_time(bookPath);
+
+  std::string bytes = readBytes(bookPath);
+  const size_t eocd = bytes.size() - 22;
+  ASSERT_EQ(bytes.substr(eocd, 4), std::string("PK\x05\x06", 4)) << "no archive comment";
+  uint32_t centralDir = 0;
+  std::memcpy(&centralDir, bytes.data() + eocd + 16, 4);
+  ASSERT_EQ(bytes.substr(centralDir + 46, 8), "mimetype");
+  bytes[centralDir + 16] = static_cast<char>(bytes[centralDir + 16] ^ 0x01);
+  writeBytes(bookPath, bytes);
+  fs::last_write_time(bookPath, before + std::chrono::hours(1));
+
+  EXPECT_EQ(loadTitle(), "Heading Font Size Test");
+  EXPECT_FALSE(canaryAlive()) << "the edited book kept the cache built from the one before";
 }
 
 }  // namespace

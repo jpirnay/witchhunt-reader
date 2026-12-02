@@ -524,21 +524,14 @@ void Epub::primeZip(ZipFile& zip) const {
   // A lookup's read window comes out of the region lent to load() while it runs (released before
   // the lookup returns), else from the heap.
   zip.setLookupScratch(loadScratch_);
-  if (!zipDetailsCached_) return;
-  ZipFile::ZipDetails d;
-  d.centralDirOffset = zipCentralDirOffset_;
-  d.totalEntries = zipTotalEntries_;
-  d.isSet = true;
-  zip.seedDetails(d);
+  zip.seedDetails(zipDetails_);
 }
 
 void Epub::adoptZipDetails(const ZipFile& zip) const {
   if (zip.lookupCursor() != 0) zipLookupCursor_ = zip.lookupCursor();
   const auto& d = zip.details();
-  if (!d.isSet || zipDetailsCached_) return;
-  zipCentralDirOffset_ = d.centralDirOffset;
-  zipTotalEntries_ = d.totalEntries;
-  zipDetailsCached_ = true;
+  if (!d.isSet || zipDetails_.isSet) return;
+  zipDetails_ = d;
 }
 
 bool Epub::lookupItemStat(ZipFile& zip, const std::string& path, ZipFile::FileStatSlim* out) const {
@@ -569,7 +562,7 @@ void notePackageDocument(void* const ctx, const std::string_view name, const Zip
 }  // namespace
 
 bool Epub::computeZipFingerprint(uint64_t* out) const {
-  if (!zipFingerprintComputed_) {
+  if (!zipFingerprintComputed_ && !adoptRecordedFingerprint()) {
     ZipFile zip(filepath);
     primeZip(zip);
     // Noted for this instance's load() (see packageEntries_); none if the heap has no room.
@@ -658,7 +651,15 @@ book_protection::OpenResult Epub::protectionResult() const {
 }
 
 namespace {
-constexpr uint32_t FINGERPRINT_MAGIC = 0x31504658;  // "XFP1"
+constexpr uint32_t FINGERPRINT_MAGIC = 0x31504658;  // "XFP1": the fingerprint alone
+// "XFP2": the fingerprint, then the archive's facts (size, central-directory offset and size, entry count, modify
+// stamp) and a flags byte (bit 0: META-INF/encryption.xml present). Firmware that knows only XFP1 takes it for no
+// record, as for a cache from before fingerprints: it keeps the cache and writes XFP1 over it.
+constexpr uint32_t FINGERPRINT_MAGIC_V2 = 0x32504658;
+constexpr uint8_t RECORD_HAS_ENCRYPTION_XML = 0x01;
+// The record after its magic: fingerprint 8, file size 4, central-directory offset 4 and size 4, entries 2, modify
+// stamp 4, flags 1.
+constexpr size_t RECORD_BODY_BYTES = 8 + 4 + 4 + 4 + 2 + 4 + 1;
 constexpr const char* FINGERPRINT_FILE = "/fingerprint.bin";
 constexpr const char* TOC_RETRY_FILE = "/toc.retry";
 // Builds that may end without the TOC: the first one, then a retry on each of two later opens.
@@ -666,13 +667,16 @@ constexpr uint8_t MAX_TOC_LOSSES = 3;
 }  // namespace
 
 uint8_t Epub::readTocLossCount() const {
+  if (tocLossCount_ >= 0) return static_cast<uint8_t>(tocLossCount_);
   // A plain open, not openFileForRead: the sidecar is absent for almost every book, and
   // openFileForRead logs every miss.
   FsFile f = Storage.open((cachePath + TOC_RETRY_FILE).c_str());
-  if (!f) return 0;
   uint8_t count = 0;
-  if (f.read(&count, 1) != 1) count = 0;
-  f.close();
+  if (f) {
+    if (f.read(&count, 1) != 1) count = 0;
+    f.close();
+  }
+  tocLossCount_ = count;
   return count;
 }
 
@@ -684,6 +688,7 @@ void Epub::writeTocLossCount(const uint8_t count) const {
   }
   f.write(&count, 1);
   f.close();
+  tocLossCount_ = count;
 }
 
 bool Epub::lostTocRetryDue() const {
@@ -691,27 +696,107 @@ bool Epub::lostTocRetryDue() const {
   return losses > 0 && losses < MAX_TOC_LOSSES;
 }
 
+bool Epub::readRecordedArchive(RecordedArchive& out) const {
+  if (recordedState_ < 0) {
+    recordedState_ = 0;
+    recorded_ = {};
+    // A plain open, not openFileForRead: a first open has no cache yet, and openFileForRead logs every miss.
+    FsFile f = Storage.open((cachePath + FINGERPRINT_FILE).c_str());
+    if (f) {
+      uint32_t magic = 0;
+      uint8_t body[RECORD_BODY_BYTES] = {};
+      const int got = f.read(&magic, sizeof(magic)) == sizeof(magic) ? f.read(body, sizeof(body)) : 0;
+      f.close();
+      // Fields read with memcpy: the C3 faults on unaligned loads.
+      if ((magic == FINGERPRINT_MAGIC || magic == FINGERPRINT_MAGIC_V2) && got >= 8) {
+        memcpy(&recorded_.fingerprint, body, 8);
+        recordedState_ = 1;
+      }
+      if (recordedState_ == 1 && magic == FINGERPRINT_MAGIC_V2 && got == static_cast<int>(sizeof(body))) {
+        memcpy(&recorded_.fileSize, body + 8, 4);
+        memcpy(&recorded_.centralDirOffset, body + 12, 4);
+        memcpy(&recorded_.centralDirSize, body + 16, 4);
+        memcpy(&recorded_.totalEntries, body + 20, 2);
+        memcpy(&recorded_.modified, body + 22, 4);
+        recorded_.hasEncryptionXml = (body[26] & RECORD_HAS_ENCRYPTION_XML) != 0;
+        recorded_.hasArchiveFacts = true;
+      }
+    }
+  }
+  if (recordedState_ != 1) return false;
+  out = recorded_;
+  return true;
+}
+
 bool Epub::readStoredFingerprint(uint64_t* out) const {
-  FsFile f;
-  if (!Storage.openFileForRead("EBP", cachePath + FINGERPRINT_FILE, f)) return false;
-  uint32_t magic = 0;
-  uint64_t fp = 0;
-  const bool ok = f.read(&magic, sizeof(magic)) == sizeof(magic) && magic == FINGERPRINT_MAGIC &&
-                  f.read(&fp, sizeof(fp)) == sizeof(fp);
-  f.close();
-  if (ok) *out = fp;
-  return ok;
+  RecordedArchive rec;
+  if (!readRecordedArchive(rec)) return false;
+  *out = rec.fingerprint;
+  return true;
+}
+
+void Epub::loadArchiveDetails() const {
+  if (zipDetails_.isSet) return;
+  ZipFile zip(filepath);
+  primeZip(zip);
+  zip.loadDetails();
+  adoptZipDetails(zip);
 }
 
 void Epub::writeStoredFingerprint(const uint64_t fp) const {
+  loadArchiveDetails();
+  RecordedArchive rec;
+  rec.fingerprint = fp;
+  rec.fileSize = zipDetails_.fileSize;
+  rec.centralDirOffset = zipDetails_.centralDirOffset;
+  rec.centralDirSize = zipDetails_.centralDirSize;
+  rec.totalEntries = zipDetails_.totalEntries;
+  rec.modified = zipDetails_.modified;
+  rec.hasEncryptionXml = hasEncryptionManifest();
+  // No EOCD, no facts: the record then holds the fingerprint alone, and every open walks.
+  rec.hasArchiveFacts = zipDetails_.isSet;
+  const uint32_t magic = rec.hasArchiveFacts ? FINGERPRINT_MAGIC_V2 : FINGERPRINT_MAGIC;
+  uint8_t body[RECORD_BODY_BYTES] = {};
+  memcpy(body, &rec.fingerprint, 8);
+  memcpy(body + 8, &rec.fileSize, 4);
+  memcpy(body + 12, &rec.centralDirOffset, 4);
+  memcpy(body + 16, &rec.centralDirSize, 4);
+  memcpy(body + 20, &rec.totalEntries, 2);
+  memcpy(body + 22, &rec.modified, 4);
+  body[26] = rec.hasEncryptionXml ? RECORD_HAS_ENCRYPTION_XML : 0;
   FsFile f;
   if (!Storage.openFileForWrite("EBP", cachePath + FINGERPRINT_FILE, f)) {
     LOG_ERR("EBP", "Could not write fingerprint sidecar");
     return;
   }
-  f.write(reinterpret_cast<const uint8_t*>(&FINGERPRINT_MAGIC), sizeof(FINGERPRINT_MAGIC));
-  f.write(reinterpret_cast<const uint8_t*>(&fp), sizeof(fp));
+  f.write(reinterpret_cast<const uint8_t*>(&magic), sizeof(magic));
+  f.write(body, rec.hasArchiveFacts ? sizeof(body) : 8);
   f.close();
+  recorded_ = rec;
+  recordedState_ = 1;
+}
+
+bool Epub::archiveMatchesRecord(const RecordedArchive& rec) const {
+  if (!rec.hasArchiveFacts) return false;
+  loadArchiveDetails();
+  return zipDetails_.isSet && zipDetails_.fileSize == rec.fileSize &&
+         zipDetails_.centralDirOffset == rec.centralDirOffset && zipDetails_.centralDirSize == rec.centralDirSize &&
+         zipDetails_.totalEntries == rec.totalEntries && zipDetails_.modified == rec.modified;
+}
+
+bool Epub::adoptRecordedFingerprint() const {
+  // The walk reads the whole central directory to tell a different book dropped onto the same path from the one the
+  // cache was built from. The archive's size, its central directory's offset, size and entry count (from the EOCD
+  // record every open reads anyway) and its modify stamp tell the same apart unless a different book matches all five:
+  // an edit that leaves every size as it was needs the stamp, which a copy from a computer changes. The noted package
+  // documents (packageEntries_) are not made: a load() that builds looks them up instead.
+  RecordedArchive rec;
+  if (!readRecordedArchive(rec) || !archiveMatchesRecord(rec)) return false;
+  zipFingerprint_ = rec.fingerprint;
+  zipFingerprintValid_ = true;
+  zipFingerprintComputed_ = true;
+  if (hasEncryptionXml_ < 0) hasEncryptionXml_ = rec.hasEncryptionXml ? 1 : 0;
+  return true;
 }
 
 bool Epub::clearCacheIfContentChanged() const {
@@ -720,14 +805,19 @@ bool Epub::clearCacheIfContentChanged() const {
   // the entire cache dir (sections, CSS, thumbs, the book's fonts -- all derived from the old bytes).
   uint64_t zipFp = 0;
   if (!computeZipFingerprint(&zipFp) || !BookMetadataCache::cacheExists(cachePath)) return false;
-  uint64_t storedFp = 0;
-  if (!readStoredFingerprint(&storedFp)) {
+  RecordedArchive rec;
+  if (!readRecordedArchive(rec)) {
     // Pre-fingerprint cache (created before this firmware): adopt the current
     // content instead of forcing every existing book through a full rebuild.
     writeStoredFingerprint(zipFp);
     return false;
   }
-  if (storedFp == zipFp) return false;
+  if (rec.fingerprint == zipFp) {
+    // The same content: a record without this archive's EOCD facts (one from before them, or the archive re-zipped
+    // with the same content) takes them now, so the next open skips the walk.
+    if (!archiveMatchesRecord(rec)) writeStoredFingerprint(zipFp);
+    return false;
+  }
   LOG_INF("EBP", "Book content changed at same path, rebuilding cache");
   clearCache();
   return true;
@@ -1099,6 +1189,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
     writeTocLossCount(tocLossesAfter);
   } else if (!tocLost && tocLossesBefore > 0) {
     Storage.remove((cachePath + TOC_RETRY_FILE).c_str());
+    tocLossCount_ = 0;
   }
 
   // EPUB 2.01 page-map.xml — only parse if neither NCX <pageList> nor nav page-list
@@ -1340,6 +1431,9 @@ bool Epub::loadForMetadata(BuildArena* scratch, const bool useBookBin) {
 bool Epub::clearCache(const BookCache::Keep keep, const bool preserveThumbs) const {
   // The book's protection holds its manifest open, and the manifest goes with the cache.
   book_protection::closeBook(filepath);
+  // The sidecars as read are forgotten, whatever the clear keeps of them: read again when asked.
+  recordedState_ = -1;
+  tocLossCount_ = -1;
   // preserveThumbs keeps the thumbnail and cover BMPs and the cached raw cover image, so that Home
   // does not have to make them again (a ZIP inflate and an image conversion).
   if (!BookCache::clear(cachePath, keep, preserveThumbs)) {

@@ -711,7 +711,12 @@ bool ZipFile::loadZipDetails() {
       memcpy(&candidate, &buffer[i], sizeof(candidate));
       if (candidate == 0x06054b50) {
         memcpy(&zipDetails.totalEntries, &buffer[i + 10], sizeof(zipDetails.totalEntries));
+        memcpy(&zipDetails.centralDirSize, &buffer[i + 12], sizeof(zipDetails.centralDirSize));
         memcpy(&zipDetails.centralDirOffset, &buffer[i + 16], sizeof(zipDetails.centralDirOffset));
+        zipDetails.fileSize = static_cast<uint32_t>(fileSize);
+        uint16_t date = 0;
+        uint16_t time = 0;
+        zipDetails.modified = file.getModifyDateTime(&date, &time) ? (uint32_t{date} << 16) | time : 0;
         zipDetails.isSet = true;
         LOG_DBG("ZIP", "EOCD found at offset %zu in file", windowStart + static_cast<size_t>(i));
         return true;

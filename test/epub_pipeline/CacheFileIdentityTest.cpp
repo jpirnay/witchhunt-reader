@@ -98,10 +98,13 @@ std::string manifest(const std::string& bookCacheDir, const std::string& bookPat
   const std::vector<std::pair<std::string, std::string>> subs = {{bookCacheDir, "<cache>"}, {bookPath, "<book>"}};
   for (const auto& entry : fs::recursive_directory_iterator(bookCacheDir)) {
     if (!entry.is_regular_file()) continue;
-    const std::string bytes = normalised(readFile(entry.path()), subs);
+    const std::string relative = fs::relative(entry.path(), bookCacheDir).generic_string();
+    std::string bytes = normalised(readFile(entry.path()), subs);
+    // fingerprint.bin records the book file's FAT modify stamp (bytes 26 to 29), which a checkout sets: hashed as 0.
+    constexpr size_t kStampAt = 4 + 8 + 4 + 4 + 4 + 2;
+    if (relative == "fingerprint.bin" && bytes.size() >= kStampAt + 4) bytes.replace(kStampAt, 4, 4, '\0');
     char line[512];
-    snprintf(line, sizeof(line), "%s %zu %08x", fs::relative(entry.path(), bookCacheDir).generic_string().c_str(),
-             bytes.size(), fnv1a(bytes));
+    snprintf(line, sizeof(line), "%s %zu %08x", relative.c_str(), bytes.size(), fnv1a(bytes));
     lines.emplace_back(line);
   }
   std::sort(lines.begin(), lines.end());

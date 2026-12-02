@@ -88,13 +88,26 @@ class Epub {
   mutable uint64_t zipFingerprint_ = 0;
   mutable bool zipFingerprintComputed_ = false;
   mutable bool zipFingerprintValid_ = false;
-  // Session cache of the archive's EOCD details (raw fields, keeping ZipFile
-  // forward-declared), harvested from the first successful ZipFile operation
+  // Session cache of the archive's EOCD details, harvested from the first successful ZipFile operation
   // and seeded into every later instance so the per-instance EOCD scan runs
   // once per book instead of once per item read.
-  mutable uint32_t zipCentralDirOffset_ = 0;
-  mutable uint16_t zipTotalEntries_ = 0;
-  mutable bool zipDetailsCached_ = false;
+  mutable ZipFile::ZipDetails zipDetails_ = {0, 0, false};
+  // fingerprint.bin as this instance read it (readRecordedArchive()), read once: the cache checks before load() and
+  // load() itself all ask. `hasArchiveFacts`: a record that also holds the EOCD facts and the encryption flag.
+  struct RecordedArchive {
+    uint64_t fingerprint = 0;
+    uint32_t fileSize = 0;
+    uint32_t centralDirOffset = 0;
+    uint32_t centralDirSize = 0;
+    uint32_t modified = 0;
+    uint16_t totalEntries = 0;
+    bool hasEncryptionXml = false;
+    bool hasArchiveFacts = false;
+  };
+  mutable RecordedArchive recorded_;
+  mutable int8_t recordedState_ = -1;  // -1 not read yet, 0 none (or unreadable), 1 read
+  // toc.retry's count as read once (readTocLossCount()); -1 not read yet.
+  mutable int16_t tocLossCount_ = -1;
   // The lookup cursor of the last ZipFile, handed to the next (ZipFile::seedLookupCursor): the
   // package documents sit together, often behind every chapter and image, and a lookup that
   // started at the first entry each time read the whole directory for every one of them.
@@ -185,7 +198,17 @@ class Epub {
   // built from. The cache key is path-derived (see the constructor), so this is
   // what detects a different book dropped onto the same path.
   bool readStoredFingerprint(uint64_t* out) const;
+  // Writes `fp` with this archive's EOCD facts and encryption flag (the record readRecordedArchive() reads).
   void writeStoredFingerprint(uint64_t fp) const;
+  // The record, read from the card the first time and remembered; false when there is none.
+  bool readRecordedArchive(RecordedArchive& out) const;
+  // zipDetails_, from the EOCD search when no ZipFile operation has made it yet.
+  void loadArchiveDetails() const;
+  // Whether the record's EOCD facts are this archive's.
+  bool archiveMatchesRecord(const RecordedArchive& rec) const;
+  // A warm open's shortcut past the central-directory walk: when fingerprint.bin records this archive's EOCD facts,
+  // its fingerprint and encryption flag are taken as this archive's. False when it cannot be taken.
+  bool adoptRecordedFingerprint() const;
 
   // toc.retry sidecar in the cache dir: how many index builds ended without the TOC the book
   // declares (0 when there is none). book.bin is reused as it is, so without it a TOC lost to a
