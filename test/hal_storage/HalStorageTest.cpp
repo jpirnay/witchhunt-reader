@@ -2,7 +2,9 @@
 // in-memory card. Whatever an open returns, its handle may be closed: an open that fails holds the
 // Impl all failed opens share, costing no heap, and an open whose own Impl cannot be had fails like
 // any other instead of aborting the device, an open for writing before it touches the card. A
-// handle never opened keeps its assert. A remove deletes a file the card marks read-only.
+// handle never opened keeps its assert. A remove deletes a file the card marks read-only. A path inside a
+// book's cache folder is found from the folder's held handle, which is let go before the folder is removed,
+// moved or grown behind it, on FAT and on exFAT.
 // As in HalStorage.cpp: FsFile is SdFat's here, which the test mounts and writes through.
 #define HAL_STORAGE_IMPL
 #include <HalClock.h>
@@ -63,10 +65,12 @@ namespace {
 class RamCard final : public FsBlockDeviceInterface {
  public:
   explicit RamCard(const Sector_t sectors) : sectors_(sectors) {}
+  void setSectorCount(const Sector_t sectors) { sectors_ = sectors; }
 
   bool isBusy() override { return false; }
   bool readSector(const Sector_t sector, uint8_t* dst) override {
     if (sector >= sectors_) return false;
+    ++reads_;
     const auto it = data_.find(sector);
     if (it == data_.end()) {
       memset(dst, 0, 512);
@@ -82,6 +86,7 @@ class RamCard final : public FsBlockDeviceInterface {
     return true;
   }
   Sector_t sectorCount() override { return sectors_; }
+  size_t reads() const { return reads_; }  // sectors read from the card so far
   bool syncDevice() override { return true; }
   bool writeSector(const Sector_t sector, const uint8_t* src) override {
     if (sector >= sectors_) return false;
@@ -97,6 +102,7 @@ class RamCard final : public FsBlockDeviceInterface {
 
  private:
   Sector_t sectors_;
+  size_t reads_ = 0;
   std::unordered_map<Sector_t, std::array<uint8_t, 512>> data_;
 };
 
@@ -104,8 +110,7 @@ class HalStorageTest : public ::testing::Test {
  protected:
   void SetUp() override {
     uint8_t buffer[512];
-    FatFormatter formatter;
-    ASSERT_TRUE(formatter.format(&card_, buffer, nullptr));
+    ASSERT_TRUE(formatCard(buffer));
     ASSERT_TRUE(vol_.begin(&card_));
     SDCardManager::getInstance().vol = &vol_;
     ASSERT_TRUE(Storage.begin());
@@ -118,7 +123,14 @@ class HalStorageTest : public ::testing::Test {
     refuseNothrowNew = false;
     refuseNothrowSize = 0;
     EXPECT_EQ(hostSemaphoreDepth(), 0) << "a StorageLock was not given back";
+    // The folder HalStorage holds open is closed while its card is still mounted: the next test mounts another.
+    Storage.prepareForSleep();
     SDCardManager::getInstance().vol = nullptr;
+  }
+
+  virtual bool formatCard(uint8_t* buffer) {
+    FatFormatter formatter;
+    return formatter.format(&card_, buffer, nullptr);
   }
 
   // A file of `text` at `path`, written straight through SdFat.
@@ -127,6 +139,24 @@ class HalStorageTest : public ::testing::Test {
     ASSERT_TRUE(file);
     ASSERT_EQ(file.write(text.data(), text.size()), text.size());
     ASSERT_TRUE(file.close());
+  }
+
+  // A file of `text` at `path`, written through Storage.
+  void write(const char* path, const std::string& text) {
+    HalFile file;
+    ASSERT_TRUE(Storage.openFileForWrite("TEST", path, file));
+    ASSERT_EQ(file.write(text.data(), text.size()), text.size());
+    ASSERT_TRUE(file.close());
+  }
+
+  // The file at `path` as Storage reads it; "<none>" when there is none.
+  std::string read(const char* path) {
+    HalFile file;
+    if (!Storage.openFileForRead("TEST", path, file)) return "<none>";
+    std::string text(file.fileSize(), '\0');
+    EXPECT_EQ(file.read(text.data(), text.size()), static_cast<int>(text.size()));
+    file.close();
+    return text;
   }
 
   // The file at `path` as SdFat reads it; "<none>" when there is none.
@@ -355,21 +385,6 @@ class CacheCipherStorageTest : public HalStorageTest {
     Storage.setCacheKeySource(nullptr);
     HalStorageTest::TearDown();
   }
-
-  void write(const char* path, const std::string& text) {
-    HalFile file;
-    ASSERT_TRUE(Storage.openFileForWrite("TEST", path, file));
-    ASSERT_EQ(file.write(text.data(), text.size()), text.size());
-    ASSERT_TRUE(file.close());
-  }
-  std::string read(const char* path) {
-    HalFile file;
-    if (!Storage.openFileForRead("TEST", path, file)) return "<none>";
-    std::string text(file.fileSize(), '\0');
-    EXPECT_EQ(file.read(text.data(), text.size()), static_cast<int>(text.size()));
-    file.close();
-    return text;
-  }
 };
 
 TEST_F(CacheCipherStorageTest, AFileIsPlainThroughItsHandleAndEncipheredOnTheCard) {
@@ -496,8 +511,8 @@ TEST_F(CacheCipherStorageTest, APlainFolderStaysPlain) {
   EXPECT_FALSE(Storage.cacheFolderEnciphered("/.crosspoint/epub_8"));
 }
 
-// A remove through Storage forgets what it knew of the folder (this stub's removeDir() does nothing, so the folder is
-// emptied file by file, as BookCache::clear() empties one): without its marker, the same folder is plain again.
+// A remove through Storage forgets what it knew of the folder (emptied file by file, as BookCache::clear() empties
+// one): without its marker, the same folder is plain again.
 TEST_F(CacheCipherStorageTest, ARemovedMarkerIsForgotten) {
   write(kFile, kText);
   EXPECT_TRUE(Storage.cacheFolderEnciphered(kFolder));
@@ -507,5 +522,267 @@ TEST_F(CacheCipherStorageTest, ARemovedMarkerIsForgotten) {
   write("/.crosspoint/epub_7/book.bin", kText);
   EXPECT_EQ(contents("/.crosspoint/epub_7/book.bin"), kText);
 }
+
+// --- The held folder (HeldFolder, HalStorage.cpp) ------------------------------------------------------------------
+
+enum class CardFormat : uint8_t { Fat, ExFat };
+
+// On FAT (FAT16 at this card's 64 MB) and on exFAT, whose handles keep a folder's length.
+class HeldFolderTest : public HalStorageTest, public testing::WithParamInterface<CardFormat> {
+ protected:
+  bool formatCard(uint8_t* buffer) override {
+    if (GetParam() == CardFormat::Fat) return HalStorageTest::formatCard(buffer);
+    card_.setSectorCount(0x100000);  // 512 MB, the least SdFat formats as exFAT
+    ExFatFormatter formatter;
+    return formatter.format(&card_, buffer, nullptr);
+  }
+
+  // /.crosspoint and `count` book folders in it, bookFolder(0) first, made straight through SdFat.
+  void makeBookFolders(const int count) {
+    ASSERT_TRUE(vol_.mkdir("/.crosspoint"));
+    for (int i = 0; i < count; ++i) ASSERT_TRUE(vol_.mkdir(bookFolder(i).c_str()));
+  }
+  static std::string bookFolder(const int i) { return "/.crosspoint/epub_" + std::to_string(1000000000 + i); }
+  static std::string in(const int i, const std::string& name) { return bookFolder(i) + "/" + name; }
+
+  // The sectors `step` reads from the card.
+  template <class Step>
+  size_t readsOf(Step&& step) {
+    const size_t before = card_.reads();
+    step();
+    return card_.reads() - before;
+  }
+};
+
+// What the held folder is for. On the X3, with 250 book folders, finding a book's folder in /.crosspoint took up to
+// 21 ms before each lookup inside it. Held, a lookup reads that folder's own entries, for a name that is not there too.
+TEST_P(HeldFolderTest, ALookupInsideTheHeldFolderReadsOnlyThatFolder) {
+  makeBookFolders(200);
+  const std::string progress = in(199, "progress.bin");  // made last: at the end of /.crosspoint
+  put(progress.c_str(), "page");
+  const size_t fromRoot = readsOf([&] { EXPECT_TRUE(vol_.exists(progress.c_str())); });
+  EXPECT_TRUE(Storage.exists(progress.c_str()));  // finds the folder and holds it
+
+  const size_t held = readsOf([&] { EXPECT_TRUE(Storage.exists(progress.c_str())); });
+  const size_t missing = readsOf([&] { EXPECT_FALSE(Storage.exists(in(199, "bookmarks.bin").c_str())); });
+
+  EXPECT_GT(fromRoot, 30u) << "too few book folders to tell the two apart";
+  EXPECT_LE(held, 2u) << "from the root: " << fromRoot;
+  EXPECT_LE(missing, 2u) << "from the root: " << fromRoot;
+}
+
+// The held folder is there while its handle is: asked for, it costs no lookup (Epub::setupCacheDir asks at each open).
+TEST_P(HeldFolderTest, TheHeldFolderItselfIsThereWithoutALookup) {
+  makeBookFolders(200);
+  put(in(199, "progress.bin").c_str(), "page");
+  EXPECT_TRUE(Storage.exists(in(199, "progress.bin").c_str()));  // holds bookFolder(199)
+
+  EXPECT_EQ(readsOf([&] { EXPECT_TRUE(Storage.exists(bookFolder(199).c_str())); }), 0u);
+  ASSERT_TRUE(Storage.removeDir(bookFolder(199).c_str()));
+  EXPECT_FALSE(Storage.exists(bookFolder(199).c_str()));
+}
+
+// fonts and hyphenation are looked in once at an open and found from the root: the book's folder stays held.
+TEST_P(HeldFolderTest, OnlyABooksFolderIsHeld) {
+  makeBookFolders(200);
+  ASSERT_TRUE(vol_.mkdir("/.crosspoint/fonts"));
+  put("/.crosspoint/fonts/family.bin", "glyphs");
+  put(in(199, "progress.bin").c_str(), "page");
+  EXPECT_TRUE(Storage.exists(in(199, "progress.bin").c_str()));  // holds bookFolder(199)
+  EXPECT_EQ(read("/.crosspoint/fonts/family.bin"), "glyphs");
+
+  EXPECT_LE(readsOf([&] { EXPECT_TRUE(Storage.exists(in(199, "progress.bin").c_str())); }), 2u);
+}
+
+// FileReplace's renames inside the folder, and a replace of a file in /.crosspoint itself, leave it held.
+TEST_P(HeldFolderTest, ARenameOfAnotherPathKeepsTheFolderHeld) {
+  makeBookFolders(200);
+  write(in(199, "progress.bin.part").c_str(), "new");
+  ASSERT_TRUE(Storage.rename(in(199, "progress.bin.part").c_str(), in(199, "progress.bin").c_str()));
+  put("/.crosspoint/state.json.part", "{}");
+  ASSERT_TRUE(Storage.rename("/.crosspoint/state.json.part", "/.crosspoint/state.json"));
+
+  EXPECT_LE(readsOf([&] { EXPECT_EQ(read(in(199, "progress.bin").c_str()), "new"); }), 3u);
+}
+
+// Made, replaced, renamed, updated and removed inside the held folder, the folder growing past its first cluster on
+// the way: the card holds what SdFat finds from the root, after the folder is let go as well.
+TEST_P(HeldFolderTest, WhatIsDoneInsideTheHeldFolderIsWhatTheCardHolds) {
+  makeBookFolders(3);
+  // FileReplace's steps.
+  put(in(1, "progress.bin").c_str(), "old");
+  write(in(1, "progress.bin.part").c_str(), "new");
+  ASSERT_TRUE(Storage.rename(in(1, "progress.bin").c_str(), in(1, "progress.bin.aside").c_str()));
+  ASSERT_TRUE(Storage.rename(in(1, "progress.bin.part").c_str(), in(1, "progress.bin").c_str()));
+  ASSERT_TRUE(Storage.remove(in(1, "progress.bin.aside").c_str()));
+  // A section file, in a bucket folder made with its parent.
+  ASSERT_TRUE(Storage.mkdir(in(1, "spines/0").c_str()));
+  write(in(1, "spines/0/html_3.bin").c_str(), "section");
+  HalFile updated;
+  ASSERT_TRUE(Storage.openFileForUpdate("TEST", in(1, "spines/0/html_3.bin"), updated));
+  ASSERT_EQ(updated.write("S", 1), 1u);
+  ASSERT_TRUE(updated.close());
+  // Three entries each for a long name: a third of a cluster's worth of them takes the folder past its first.
+  const int pictures = static_cast<int>(vol_.bytesPerCluster() / 32 / 3 + 8);
+  const auto picture = [](const int i) { return "img_" + std::to_string(i) + ".264x126.1bit.pxc"; };
+  for (int i = 0; i < pictures; ++i) write(in(1, picture(i)).c_str(), std::to_string(i));
+
+  Storage.prepareForSleep();  // lets the folder go
+
+  EXPECT_EQ(contents(in(1, "progress.bin").c_str()), "new");
+  EXPECT_EQ(contents(in(1, "progress.bin.part").c_str()), "<none>");
+  EXPECT_EQ(contents(in(1, "progress.bin.aside").c_str()), "<none>");
+  EXPECT_EQ(contents(in(1, "spines/0/html_3.bin").c_str()), "Section");
+  for (int i = 0; i < pictures; ++i) EXPECT_EQ(contents(in(1, picture(i)).c_str()), std::to_string(i));
+  FsFile folder = vol_.open(bookFolder(1).c_str(), O_RDONLY);
+  ASSERT_TRUE(folder);
+  int listed = 0;
+  for (FsFile entry = folder.openNextFile(); entry; entry = folder.openNextFile()) ++listed;
+  EXPECT_EQ(listed, pictures + 2);  // progress.bin, spines and the pictures
+  for (const int i : {0, 2}) {
+    FsFile other = vol_.open(bookFolder(i).c_str(), O_RDONLY);
+    ASSERT_TRUE(other);
+    EXPECT_FALSE(other.openNextFile()) << bookFolder(i) << " is not empty";
+  }
+}
+
+TEST_P(HeldFolderTest, EachFolderAnswersForItself) {
+  makeBookFolders(3);
+  put(in(0, "book.bin").c_str(), "zero");
+  put(in(2, "book.bin").c_str(), "two");
+  for (int round = 0; round < 2; ++round) {
+    EXPECT_EQ(read(in(0, "book.bin").c_str()), "zero");
+    EXPECT_EQ(read(in(2, "book.bin").c_str()), "two");
+    EXPECT_FALSE(Storage.exists(in(1, "book.bin").c_str()));
+  }
+  write(in(1, "book.bin").c_str(), "one");
+  EXPECT_EQ(contents(in(1, "book.bin").c_str()), "one");
+  EXPECT_EQ(read(in(0, "book.bin").c_str()), "zero");
+}
+
+// As from the root: nothing is found or made inside a folder that is not there, or is a file. mkdir makes the folder,
+// with its parents when asked to.
+TEST_P(HeldFolderTest, NothingIsFoundOrMadeInAFolderThatIsNotThere) {
+  makeBookFolders(1);
+  EXPECT_FALSE(Storage.exists(in(0, "progress.bin").c_str()));  // holds bookFolder(0)
+  const char* kAbsent = "/.crosspoint/epub_42/progress.bin";
+  EXPECT_FALSE(Storage.exists(kAbsent));
+  EXPECT_FALSE(Storage.open(kAbsent, O_RDWR | O_CREAT));
+  EXPECT_FALSE(Storage.remove(kAbsent));
+  EXPECT_FALSE(Storage.rename(kAbsent, "/.crosspoint/epub_42/other.bin"));
+  EXPECT_FALSE(vol_.exists("/.crosspoint/epub_42"));
+  put("/.crosspoint/state.json", "{}");
+  EXPECT_FALSE(Storage.exists("/.crosspoint/state.json/x"));
+
+  EXPECT_TRUE(Storage.mkdir("/.crosspoint/epub_42/spines/0"));
+  EXPECT_TRUE(vol_.exists("/.crosspoint/epub_42/spines/0"));
+  write(kAbsent, "page");
+  EXPECT_EQ(contents(kAbsent), "page");
+}
+
+// The held folder goes with its folder. Kept, its handle would find files in the clusters the folder left, and an open
+// for writing would make one there with no folder on the card to hold it.
+TEST_P(HeldFolderTest, ARemovedFolderIsNotUsedAgain) {
+  makeBookFolders(3);
+  ASSERT_TRUE(Storage.mkdir(in(1, "spines/0").c_str()));
+  write(in(1, "spines/0/html_1.bin").c_str(), "section");
+  write(in(1, "progress.bin").c_str(), "old");
+  ASSERT_TRUE(Storage.removeDir(bookFolder(1).c_str()));
+  ASSERT_FALSE(vol_.exists(bookFolder(1).c_str()));
+
+  EXPECT_FALSE(Storage.exists(in(1, "progress.bin").c_str()));
+  EXPECT_FALSE(Storage.open(in(1, "bookmarks.bin").c_str(), O_RDWR | O_CREAT));
+  ASSERT_TRUE(Storage.mkdir(bookFolder(1).c_str()));
+  write(in(1, "progress.bin").c_str(), "new");
+  EXPECT_EQ(contents(in(1, "progress.bin").c_str()), "new");
+  EXPECT_EQ(contents(in(1, "bookmarks.bin").c_str()), "<none>");
+}
+
+TEST_P(HeldFolderTest, AnEmptiedFolderRemovedByRmdirIsNotUsedAgain) {
+  makeBookFolders(3);
+  write(in(1, "progress.bin").c_str(), "old");
+  ASSERT_TRUE(Storage.remove(in(1, "progress.bin").c_str()));
+  ASSERT_TRUE(Storage.rmdir(bookFolder(1).c_str()));
+
+  EXPECT_FALSE(Storage.open(in(1, "progress.bin").c_str(), O_RDWR | O_CREAT));
+  EXPECT_FALSE(vol_.exists(bookFolder(1).c_str()));
+}
+
+TEST_P(HeldFolderTest, ARenamedFolderIsFoundUnderItsNewNameOnly) {
+  makeBookFolders(2);
+  write(in(0, "book.bin").c_str(), "zero");
+  ASSERT_TRUE(Storage.rename(bookFolder(0).c_str(), "/.crosspoint/epub_7"));
+
+  EXPECT_FALSE(Storage.exists(in(0, "book.bin").c_str()));
+  EXPECT_FALSE(Storage.open(in(0, "progress.bin").c_str(), O_RDWR | O_CREAT));
+  EXPECT_EQ(read("/.crosspoint/epub_7/book.bin"), "zero");
+  EXPECT_EQ(contents("/.crosspoint/epub_7/progress.bin"), "<none>");
+}
+
+// FAT names are the same in any letter case.
+TEST_P(HeldFolderTest, AFolderRenamedInOtherLettersIsLetGo) {
+  makeBookFolders(2);
+  write(in(0, "book.bin").c_str(), "zero");
+  ASSERT_TRUE(Storage.rename("/.CROSSPOINT/EPUB_1000000000", "/.crosspoint/epub_7"));
+
+  EXPECT_FALSE(Storage.exists(in(0, "book.bin").c_str()));
+  EXPECT_EQ(read("/.crosspoint/epub_7/book.bin"), "zero");
+}
+
+TEST_P(HeldFolderTest, AFolderMovedWithItsParentIsLetGo) {
+  makeBookFolders(1);
+  write(in(0, "book.bin").c_str(), "zero");
+  ASSERT_TRUE(Storage.rename("/.crosspoint", "/.crosspoint-old"));
+
+  EXPECT_FALSE(Storage.exists(in(0, "book.bin").c_str()));
+  EXPECT_FALSE(Storage.open(in(0, "progress.bin").c_str(), O_RDWR | O_CREAT));
+  EXPECT_EQ(contents("/.crosspoint-old/epub_1000000000/book.bin"), "zero");
+  EXPECT_EQ(contents("/.crosspoint-old/epub_1000000000/progress.bin"), "<none>");
+}
+
+TEST_P(HeldFolderTest, AFolderRenamedThroughItsHandleIsLetGo) {
+  makeBookFolders(1);
+  write(in(0, "book.bin").c_str(), "zero");
+  {
+    HalFile folder = Storage.open(bookFolder(0).c_str());
+    ASSERT_TRUE(folder);
+    ASSERT_TRUE(folder.isDirectory());
+    ASSERT_TRUE(folder.rename("/.crosspoint/epub_7"));
+  }
+
+  EXPECT_FALSE(Storage.exists(in(0, "book.bin").c_str()));
+  EXPECT_EQ(read("/.crosspoint/epub_7/book.bin"), "zero");
+}
+
+// What the held folder must never be grown behind: an exFAT handle keeps its folder's length, and the first write
+// through a handle that missed a cluster added from the root cuts that cluster off, with the names in it. Here the
+// files come from a folder outside /.crosspoint, so the book folder stays held while the renames go from the root.
+TEST_P(HeldFolderTest, AFolderGrownFromTheRootIsLetGo) {
+  makeBookFolders(1);
+  write(in(0, "progress.bin").c_str(), "page");  // holds bookFolder(0)
+  ASSERT_TRUE(vol_.mkdir("/inbox"));
+  // Three entries each on exFAT: more than a 128 KB cluster holds.
+  const int moved = static_cast<int>(vol_.bytesPerCluster() / 32 / 3 + 40);
+  const auto name = [](const char* stem, const int i) { return std::string(stem) + std::to_string(i) + ".bin"; };
+  for (int i = 0; i < moved; ++i) put(("/inbox/" + name("m", i)).c_str(), std::to_string(i));
+  for (int i = 0; i < moved; ++i) {
+    ASSERT_TRUE(Storage.rename(("/inbox/" + name("m", i)).c_str(), in(0, name("m", i)).c_str())) << i;
+  }
+  for (int i = 0; i < 40; ++i) write(in(0, name("w", i)).c_str(), std::to_string(i));
+
+  Storage.prepareForSleep();
+  FsFile folder = vol_.open(bookFolder(0).c_str(), O_RDONLY);
+  ASSERT_TRUE(folder);
+  int listed = 0;
+  for (FsFile entry = folder.openNextFile(); entry; entry = folder.openNextFile()) ++listed;
+  EXPECT_EQ(listed, 1 + moved + 40);
+  for (int i = 0; i < moved; ++i) ASSERT_EQ(contents(in(0, name("m", i)).c_str()), std::to_string(i)) << i;
+  for (int i = 0; i < 40; ++i) ASSERT_EQ(contents(in(0, name("w", i)).c_str()), std::to_string(i)) << i;
+}
+
+INSTANTIATE_TEST_SUITE_P(Formats, HeldFolderTest, testing::Values(CardFormat::Fat, CardFormat::ExFat),
+                         [](const testing::TestParamInfo<CardFormat>& info) {
+                           return info.param == CardFormat::Fat ? std::string("Fat") : std::string("ExFat");
+                         });
 
 }  // namespace

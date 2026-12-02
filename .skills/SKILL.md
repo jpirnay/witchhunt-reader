@@ -142,6 +142,10 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
 - SD access goes through `Storage` / `HalFile`. `FsFile` is an alias of `HalFile` outside the HAL. Never
   use SdFat, `SDCardManager`, `EInkDisplay` or `InputManager` directly outside `lib/hal`. A `HalFile`
   closes in its destructor. `close()` on a handle that was never opened asserts.
+- `HalStorage` keeps the last `/.crosspoint/<folder>` it found open and finds paths inside it from there
+  (`HeldFolder`, `lib/hal/HalStorage.cpp`): finding a book folder among hundreds took up to 24 ms a lookup on
+  the X3. Inside `HalStorage.cpp`, anything that removes or moves such a folder, or makes something in it from the
+  root, drops the held one first; a new card call there goes through the `card*` helpers.
 - To replace a file, use `FileReplace::replace()` (`lib/FsHelpers/FileReplace.h`). It never leaves the
   card with neither copy. When firmware code moves or renames a book, call `BookRelocation`
   (`src/BookRelocation.h`), or the book loses its cache, position and bookmarks.

@@ -6,6 +6,7 @@
 #include <SdFat.h>
 #include <WString.h>
 
+#include <string>
 #include <vector>
 
 class SDCardManager {
@@ -37,7 +38,21 @@ class SDCardManager {
     file = vol->open(path, O_RDWR | O_CREAT | O_TRUNC);
     return file.isOpen();
   }
-  bool removeDir(const char*) { return false; }
+  // As the SDK's: what the folder holds, folders in it first, then the folder.
+  bool removeDir(const char* path) {
+    FsFile dir = vol->open(path, O_RDONLY);
+    if (!dir || !dir.isDirectory()) return false;
+    char name[128];
+    for (FsFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
+      if (entry.getName(name, sizeof(name)) == 0) return false;
+      const std::string child = std::string(path) + "/" + name;
+      const bool folder = entry.isDirectory();
+      entry.close();
+      if (!(folder ? removeDir(child.c_str()) : vol->remove(child.c_str()))) return false;
+    }
+    dir.close();
+    return vol->rmdir(path);
+  }
 
   static SDCardManager& getInstance() {
     static SDCardManager instance;
