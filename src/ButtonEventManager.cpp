@@ -125,14 +125,14 @@ void ButtonEventManager::pushEventFront(const ButtonEvent& event) {
 bool ButtonEventManager::isShortPending(const Button button) const {
   const int idx = buttonToIndex(button);
   if (idx < 0) return false;
-  return buttons[idx].state == State::ReleasedOnce;
+  return buttons[idx].gesture.shortPending();
 }
 
 bool ButtonEventManager::isGestureInFlight() const { return eventHead != eventTail || isMidGesture(); }
 
 bool ButtonEventManager::isMidGesture() const {
   for (const auto& b : buttons) {
-    if (b.state != State::Idle) return true;
+    if (b.gesture.midGesture()) return true;
   }
   return false;
 }
@@ -146,9 +146,7 @@ bool ButtonEventManager::consumeEvent(ButtonEvent& out) {
 
 void ButtonEventManager::drain() {
   for (auto& b : buttons) {
-    b.state = State::Idle;
-    b.pressDownTime = 0;
-    b.releaseTime = 0;
+    b.gesture.reset();
     b.loggedPressMs = 0;
     b.priorLoggedPressMs = 0;
     b.pressCount = 0;
@@ -164,6 +162,10 @@ void ButtonEventManager::drain() {
   input.flushTouchEvents();
 }
 
+PressGesture::DoublePolicy ButtonEventManager::doublePolicy(const Button button) const {
+  return hasDoubleAction(button) ? PressGesture::DoublePolicy::WaitForDouble : PressGesture::DoublePolicy::None;
+}
+
 void ButtonEventManager::applyEdge(const int idx, const Button btn, const bool pressed, const unsigned long t) {
   PerButton& s = buttons[idx];
   // Count and time every press-down edge before the state machine has its say: pressLog() has to
@@ -174,80 +176,9 @@ void ButtonEventManager::applyEdge(const int idx, const Button btn, const bool p
     s.loggedPressMs = t;
     s.pressCount++;
   }
-  switch (s.state) {
-    case State::Idle:
-      if (pressed) {
-        s.state = State::Pressed;
-        s.pressDownTime = t;
-      }
-      break;
-
-    case State::Pressed:
-      if (!pressed) {
-        const unsigned long heldMs = t - s.pressDownTime;
-        if (heldMs >= LONG_PRESS_MS) {
-          pushEvent(btn, PressType::Long, s.pressDownTime);
-          s.state = State::Idle;
-        } else if (hasDoubleAction(btn)) {
-          // Delay short-press decision until double-click window expires.
-          s.releaseTime = t;
-          s.state = State::ReleasedOnce;
-        } else {
-          // No double action configured — fire immediately.
-          pushEvent(btn, PressType::Short, s.pressDownTime);
-          s.state = State::Idle;
-        }
-      }
-      break;
-
-    case State::ReleasedOnce:
-      if (pressed) {
-        if (t - s.releaseTime >= DOUBLE_WINDOW_MS) {
-          // Window already elapsed before this press arrived (e.g. the loop task
-          // was blocked past it): the first press was a Short, this starts fresh.
-          pushEvent(btn, PressType::Short, s.pressDownTime);
-          s.state = State::Pressed;
-          s.pressDownTime = t;
-        } else {
-          // Second press within the window — start tracking the double.
-          s.state = State::DoublePressed;
-          s.pressDownTime = t;
-        }
-      }
-      break;
-
-    case State::DoublePressed:
-      if (!pressed) {
-        pushEvent(btn, PressType::Double, s.pressDownTime);
-        s.state = State::Idle;
-      }
-      break;
-  }
-}
-
-void ButtonEventManager::applyTimeout(const int idx, const Button btn, const unsigned long now, const bool heldNow) {
-  PerButton& s = buttons[idx];
-  switch (s.state) {
-    case State::Pressed:
-      if (heldNow && now - s.pressDownTime >= LONG_PRESS_MS) {
-        // Fire Long as soon as the hold threshold passes, without waiting for
-        // release. The eventual release edge lands in Idle and is ignored.
-        pushEvent(btn, PressType::Long, s.pressDownTime);
-        s.state = State::Idle;
-      }
-      break;
-
-    case State::ReleasedOnce:
-      if (now - s.releaseTime >= DOUBLE_WINDOW_MS) {
-        // Window expired without a second press — it was a Short.
-        pushEvent(btn, PressType::Short, s.pressDownTime);
-        s.state = State::Idle;
-      }
-      break;
-
-    default:
-      break;
-  }
+  // onEdge() reads the policy at a first release only, so a press need not ask the settings for it.
+  const auto policy = pressed ? PressGesture::DoublePolicy::None : doublePolicy(btn);
+  pushEmitted(btn, s.gesture.onEdge(pressed, t, policy));
 }
 
 void ButtonEventManager::update() {
@@ -270,6 +201,6 @@ void ButtonEventManager::update() {
   //    double-click-window expiry.
   const unsigned long now = millis();
   for (int i = 0; i < NUM_BUTTONS; i++) {
-    applyTimeout(i, ALL_BUTTONS[i], now, input.isPressed(ALL_BUTTONS[i]));
+    pushEmitted(ALL_BUTTONS[i], buttons[i].gesture.onTime(now, input.isPressed(ALL_BUTTONS[i])));
   }
 }
