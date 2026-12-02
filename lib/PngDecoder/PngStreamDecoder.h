@@ -62,7 +62,8 @@ class PngStreamDecoder {
         keyG_(0),
         keyB_(0),
         started_(false),
-        outOfMemory_(false) {}
+        outOfMemory_(false),
+        readFailed_(false) {}
   ~PngStreamDecoder();
   PngStreamDecoder(const PngStreamDecoder&) = delete;
   PngStreamDecoder& operator=(const PngStreamDecoder&) = delete;
@@ -73,6 +74,9 @@ class PngStreamDecoder {
   bool begin(FsFile& file, Info& info);
   // begin() failed because a buffer could not be allocated: the image may well decode with more memory.
   bool outOfMemory() const { return outOfMemory_; }
+  // A read from the card failed (an error, not the short count of a file that ends) since begin(): begin() or a row
+  // that failed may well succeed next time. Any other failure is the file's: its header or data, the same each try.
+  bool readFailed() const { return readFailed_; }
 
   // The blocks begin() takes for an image with this header, from the scratch arena when it has room for all of them
   // and otherwise from the heap: two scanline buffers of rowBytes, then the inflate ring. The ring is the image's whole
@@ -128,6 +132,8 @@ class PngStreamDecoder {
   // uzlib read callback. InflateReader (hence its uzlib_uncomp) is the first
   // member, so uzlib_uncomp* casts back to PngStreamDecoder*.
   static int idatReadCallback(uzlib_uncomp* uncomp);
+  bool readExactly(void* dst, size_t bytes);  // from file_; an error sets readFailed_
+  bool readBE32(uint32_t& value);
   bool findNextIdatChunk();
   bool decodeFilteredRow();     // inflate + reverse-filter into currentRow_
   const uint8_t* advanceRow();  // the next row's reverse-filtered bytes, or null at the end or on an error
@@ -178,4 +184,5 @@ class PngStreamDecoder {
 
   bool started_ = false;
   bool outOfMemory_ = false;
+  bool readFailed_ = false;
 };
