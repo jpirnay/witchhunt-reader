@@ -96,7 +96,7 @@ TEST(LineBreakSearch, MeasuresAboutOneLineNotTheParagraph) {
     return font.widthOf(paragraph, n) <= available;
   });
   EXPECT_EQ(forwardEnd, backwardEnd);
-  EXPECT_LE(forward, 9u) << "one measurement per word on the line, plus the whole text and the first that overflows";
+  EXPECT_LE(forward, 8u) << "one measurement per word on the line, plus the first that overflows";
   EXPECT_GT(backward, 40u) << "the backward search measured every word end down to the fit";
 }
 

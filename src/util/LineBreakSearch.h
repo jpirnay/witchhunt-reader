@@ -24,19 +24,24 @@ inline size_t nextCharEnd(const std::string_view text, size_t pos) {
 // length. The readers searched backward from the end of the paragraph, measuring every prefix down to the fit: a
 // 114 KB TXT of 280-character paragraphs took over a minute to index on the X3 (2026-12-01). Both find the same
 // break as long as a longer prefix is never narrower, which holds for a line of text (test/line_break_search).
+// The whole text is measured last, only when every prefix up to its last space fits: it is the longest measurement,
+// and every line of a paragraph but its last overflows before that.
 template <typename Fits>
 size_t lineEnd(const std::string_view text, const size_t minSpace, Fits&& fits) {
-  if (fits(text.size())) return text.size();
-
   size_t firstSpace = std::string_view::npos;
   size_t best = 0;
+  bool overflowed = false;
   // minSpace may be npos (a Markdown span of spaces only), which leaves no space to break at.
   const size_t from = minSpace >= text.size() ? text.size() : minSpace + 1;
   for (size_t space = text.find(' ', from); space != std::string_view::npos; space = text.find(' ', space + 1)) {
     if (firstSpace == std::string_view::npos) firstSpace = space;
-    if (!fits(space)) break;
+    if (!fits(space)) {
+      overflowed = true;
+      break;
+    }
     best = space;
   }
+  if (!overflowed && fits(text.size())) return text.size();
   if (best != 0) return best;
 
   const size_t limit = firstSpace == std::string_view::npos ? text.size() : firstSpace;
