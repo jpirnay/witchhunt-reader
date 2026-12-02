@@ -268,9 +268,12 @@ the request is armed, stays wherever a request is still armed.
 Each PR ships alone, branched from `origin/master` after the previous one merges.
 
 1. **The X3's HALF is the plain `_half`.**
-   - `armSettleFor` arms only a requested SYNC.
+   - `armSettleFor` arms only a requested SYNC, and a HALF that is the first refresh since `begin()` (builder's call:
+     a non-seamless `begin()` requests the sync with no pass, which would drop the boot splash's `_normal` pass).
    - Sleep screens and Screen Repair ask for SYNC, so they look as they do today.
-   - On its own it makes every Settings clean and every reader cadence about 1.7 s faster on the X3.
+   - On its own it makes every Settings clean and every reader cadence about 1.5 s faster on the X3 (a
+     `displayBuffer()` HALF: 2177-2198 ms before, 686-709 ms after, 2026-12-02). The force "Refresh" button outside the
+     readers becomes the plain `_half` too.
 2. **The policy, the debt and the menu checkpoints, on every board.** This fixes the user's complaint.
    - SDK first: the Dark Mode predicate (6.1), on `witchhunt`, then the pin bump.
    - `RefreshPolicy` with host tests.
@@ -288,7 +291,8 @@ Each PR ships alone, branched from `origin/master` after the previous one merges
      `12c7230c`.
    - Wake and sleep drop the `_normal` pass if a photo shows it changes nothing.
 6. **Leftovers:**
-   - The force "Refresh" button asks for Clean everywhere (today: `_half` in EPUB, the full sync elsewhere).
+   - The force "Refresh" button asks for Clean everywhere (since PR 1 the X3 runs the plain `_half` for it on every
+     screen; the intent is still to be typed).
    - Popups stop pre-arming HALF.
    - The moon and the sleep gray base use one form.
    - `halfRefreshFlashesBlack()` becomes a driver trait.

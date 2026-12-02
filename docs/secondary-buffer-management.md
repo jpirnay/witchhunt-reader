@@ -131,11 +131,15 @@ below do not ask it yet.
   DTM1. One short pass, not an inverting clear.
 - **FULL:** DTM1 ← white, `_full` bank, long timing. FULL also runs for any request while
   `_redRamSynced` is false, a resync is pending or boot full-syncs remain.
-- **Full sync (resync):** `_full`, then `_normal` passes and a `_fast` settle, about 2.2 s. The firmware asks for it
-  (`HalDisplay::armSettleFor`) only for a requested sync (`GfxRenderer::requestPanelSync()`: sleep screens and Screen
-  Repair) and for a HALF that is the first refresh since `begin()` (the boot and wake paint, one `_normal` pass). Every
-  other HALF is the plain `_half` (433-462 ms), whichever entry point ships it (`HalfSettlePlan`). A Dark Mode switch
-  still arms it from `setInverted()`.
+- **Full sync (resync):** `_full`, then `_normal` passes and a `_fast` settle: 2177-2198 ms for a `displayBuffer()`
+  HALF on the X3, against 686-709 ms for the plain `_half` (waveform 432-461 ms; 2026-12-02).
+  - The driver runs one on its own for the first refresh after `begin()`, with one `_normal` pass. The light-mode wake
+    paint (`triggerDisplay()`) gets it that way.
+  - The firmware arms one (`HalDisplay::armSettleFor`, `HalfSettlePlan`) for a requested sync
+    (`GfxRenderer::requestPanelSync()`: sleep screens, Screen Repair) and for a HALF through `displayBuffer()` /
+    `refreshDisplay()` that is the first refresh since `begin()` (the boot splash, a Dark Mode wake), keeping its pass.
+    `setInverted()` arms one for the first frame in the new polarity.
+  - Every other HALF is the plain `_half`, whichever entry point ships it.
 - **Grayscale overlay** (reader AA): LSB → DTM1, MSB → DTM2, `gc` nudge bank.
 - **Grayscale absolute** (sleep cover, BMP viewer): `beginGrayscale(Absolute)` first pushes a real B/W
   base through `displayGrayscaleBase()`; the planes then go out under a bank that leaves WW and BB

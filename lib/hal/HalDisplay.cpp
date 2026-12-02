@@ -216,8 +216,8 @@ EInkDisplay::RefreshMode convertRefreshMode(HalDisplay::RefreshMode mode) {
 
 void HalDisplay::armSettleFor(const RefreshMode mode) {
   if (!HalCapabilities::panelNeedsHalfRefreshSettle()) return;
-  // A HALF is the plain `_half`. The full sync runs only when a caller asked for it (requestResync) or at the first
-  // refresh since begin(), where the driver syncs anyway and the wake and boot paint keep their pass (HalfSettlePlan).
+  // A HALF is the plain `_half`. The full sync runs only when a caller asked for it (requestResync) or for a HALF that
+  // is the first refresh since begin(), where the driver syncs anyway and the pass is kept (HalfSettlePlan).
   const bool firstSinceBegin = panelSeq.load(std::memory_order_relaxed) == panelSeqAtBegin;
   const uint8_t passes =
       HalfSettlePlan::halfSettlePasses(mode == RefreshMode::HALF_REFRESH, firstSinceBegin, pendingX3SettlePasses);
@@ -242,8 +242,8 @@ void HalDisplay::setInverted(const bool inverted) {
   if (einkDisplay.isInverted() == inverted) return;  // every render pass asks; no bus lock for a no-op
   HalSpiBus::Lock spiLock;                           // a pending refresh is drained first
   einkDisplay.setInverted(inverted);
-  // The SDK turns the next FAST into a HALF, below this layer, so displayBuffer() cannot see it to
-  // add the UC8253's settle the way it does for every HALF it is asked for (see there).
+  // The SDK turns the next FAST into a HALF, below this layer, and the X3's first frame in the new polarity keeps the
+  // full sync: displayBuffer() cannot see the promotion, so the request is made here.
   if (HalCapabilities::panelNeedsHalfRefreshSettle()) einkDisplay.requestResync(1);
   LOG_INF("DISP", "Output %s", inverted ? "inverted (dark mode)" : "normal");
 }
