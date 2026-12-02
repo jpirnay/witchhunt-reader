@@ -63,10 +63,12 @@ namespace {
 class RamCard final : public FsBlockDeviceInterface {
  public:
   explicit RamCard(const Sector_t sectors) : sectors_(sectors) {}
+  void setSectorCount(const Sector_t sectors) { sectors_ = sectors; }
 
   bool isBusy() override { return false; }
   bool readSector(const Sector_t sector, uint8_t* dst) override {
     if (sector >= sectors_) return false;
+    ++reads_;
     const auto it = data_.find(sector);
     if (it == data_.end()) {
       memset(dst, 0, 512);
@@ -82,6 +84,7 @@ class RamCard final : public FsBlockDeviceInterface {
     return true;
   }
   Sector_t sectorCount() override { return sectors_; }
+  size_t reads() const { return reads_; }  // sectors read from the card so far
   bool syncDevice() override { return true; }
   bool writeSector(const Sector_t sector, const uint8_t* src) override {
     if (sector >= sectors_) return false;
@@ -97,6 +100,7 @@ class RamCard final : public FsBlockDeviceInterface {
 
  private:
   Sector_t sectors_;
+  size_t reads_ = 0;
   std::unordered_map<Sector_t, std::array<uint8_t, 512>> data_;
 };
 
@@ -104,8 +108,7 @@ class HalStorageTest : public ::testing::Test {
  protected:
   void SetUp() override {
     uint8_t buffer[512];
-    FatFormatter formatter;
-    ASSERT_TRUE(formatter.format(&card_, buffer, nullptr));
+    ASSERT_TRUE(formatCard(buffer));
     ASSERT_TRUE(vol_.begin(&card_));
     SDCardManager::getInstance().vol = &vol_;
     ASSERT_TRUE(Storage.begin());
@@ -121,12 +124,35 @@ class HalStorageTest : public ::testing::Test {
     SDCardManager::getInstance().vol = nullptr;
   }
 
+  virtual bool formatCard(uint8_t* buffer) {
+    FatFormatter formatter;
+    return formatter.format(&card_, buffer, nullptr);
+  }
+
   // A file of `text` at `path`, written straight through SdFat.
   void put(const char* path, const std::string& text) {
     FsFile file = vol_.open(path, O_RDWR | O_CREAT | O_TRUNC);
     ASSERT_TRUE(file);
     ASSERT_EQ(file.write(text.data(), text.size()), text.size());
     ASSERT_TRUE(file.close());
+  }
+
+  // A file of `text` at `path`, written through Storage.
+  void write(const char* path, const std::string& text) {
+    HalFile file;
+    ASSERT_TRUE(Storage.openFileForWrite("TEST", path, file));
+    ASSERT_EQ(file.write(text.data(), text.size()), text.size());
+    ASSERT_TRUE(file.close());
+  }
+
+  // The file at `path` as Storage reads it; "<none>" when there is none.
+  std::string read(const char* path) {
+    HalFile file;
+    if (!Storage.openFileForRead("TEST", path, file)) return "<none>";
+    std::string text(file.fileSize(), '\0');
+    EXPECT_EQ(file.read(text.data(), text.size()), static_cast<int>(text.size()));
+    file.close();
+    return text;
   }
 
   // The file at `path` as SdFat reads it; "<none>" when there is none.
@@ -355,21 +381,6 @@ class CacheCipherStorageTest : public HalStorageTest {
     Storage.setCacheKeySource(nullptr);
     HalStorageTest::TearDown();
   }
-
-  void write(const char* path, const std::string& text) {
-    HalFile file;
-    ASSERT_TRUE(Storage.openFileForWrite("TEST", path, file));
-    ASSERT_EQ(file.write(text.data(), text.size()), text.size());
-    ASSERT_TRUE(file.close());
-  }
-  std::string read(const char* path) {
-    HalFile file;
-    if (!Storage.openFileForRead("TEST", path, file)) return "<none>";
-    std::string text(file.fileSize(), '\0');
-    EXPECT_EQ(file.read(text.data(), text.size()), static_cast<int>(text.size()));
-    file.close();
-    return text;
-  }
 };
 
 TEST_F(CacheCipherStorageTest, AFileIsPlainThroughItsHandleAndEncipheredOnTheCard) {
@@ -496,8 +507,8 @@ TEST_F(CacheCipherStorageTest, APlainFolderStaysPlain) {
   EXPECT_FALSE(Storage.cacheFolderEnciphered("/.crosspoint/epub_8"));
 }
 
-// A remove through Storage forgets what it knew of the folder (this stub's removeDir() does nothing, so the folder is
-// emptied file by file, as BookCache::clear() empties one): without its marker, the same folder is plain again.
+// A remove through Storage forgets what it knew of the folder (emptied file by file, as BookCache::clear() empties
+// one): without its marker, the same folder is plain again.
 TEST_F(CacheCipherStorageTest, ARemovedMarkerIsForgotten) {
   write(kFile, kText);
   EXPECT_TRUE(Storage.cacheFolderEnciphered(kFolder));
