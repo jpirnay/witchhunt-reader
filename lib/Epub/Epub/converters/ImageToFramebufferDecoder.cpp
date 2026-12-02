@@ -1,5 +1,7 @@
 #include "ImageToFramebufferDecoder.h"
 
+#include <GfxRenderer.h>
+#include <HalDisplay.h>
 #include <Logging.h>
 
 bool ImageToFramebufferDecoder::validateImageDimensions(int width, int height, const std::string& format) {
@@ -19,4 +21,21 @@ void ImageToFramebufferDecoder::warnUnsupportedFeature(const std::string& featur
           imagePath.c_str());
   (void)feature;
   (void)imagePath;
+}
+
+bool ImageToFramebufferDecoder::framedGap(GfxRenderer& renderer, const RenderConfig& config) {
+  if (HalDisplay::kMayLendGray8Canvas && config.gray8) return false;
+  const int w = config.maxWidth;
+  const int h = config.maxHeight;
+  if (w <= 0 || h <= 0) return true;
+  // A cache-only decode (the reader's image lane) must leave the displayed frame alone; the raw
+  // pixel writers already see a zero-row window, this box would not.
+  if (renderer.getWriteRows() == 0) return true;
+  if (config.x < 0 || config.y < 0 || config.x + w > renderer.getScreenWidth() ||
+      config.y + h > renderer.getScreenHeight()) {
+    return true;
+  }
+  constexpr int BORDER = 1;
+  renderer.drawRect(config.x, config.y, w, h, BORDER, true);
+  return true;
 }

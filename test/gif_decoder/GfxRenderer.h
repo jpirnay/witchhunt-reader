@@ -22,4 +22,5 @@ class GfxRenderer {
   int getScreenWidth() const { return 480; }
   int getScreenHeight() const { return 800; }
   Orientation getOrientation() const { return Portrait; }
+  void drawRect(int, int, int, int, int, bool) const {}  // ImageToFramebufferDecoder::framedGap
 };
