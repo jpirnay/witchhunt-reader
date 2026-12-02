@@ -11,6 +11,7 @@
 #include <cstdio>
 
 #include "ButtonEventManager.h"
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "SerialTestApi.h"  // SERIAL_TEST_API
 #include "components/TapZones.h"
@@ -26,6 +27,23 @@ namespace {
 constexpr int kRule = 2;
 
 }  // namespace
+
+bool FootnoteSheet::takesAction(const uint8_t action) {
+  using BA = CrossPointSettings::BUTTON_ACTION;
+  return action == BA::BTN_PAGE_FORWARD || action == BA::BTN_PAGE_BACK;
+}
+
+FootnoteSheet::Event FootnoteSheet::takeAction(const uint8_t action) {
+  using BA = CrossPointSettings::BUTTON_ACTION;
+  switch (action) {
+    case BA::BTN_PAGE_FORWARD:
+      return nextPage();
+    case BA::BTN_PAGE_BACK:
+      return previousPage();
+    default:
+      return Event::None;
+  }
+}
 
 FootnoteSheet::FootnoteSheet(GfxRenderer& renderer, MappedInputManager& mappedInput, const int fontId,
                              const char* marker, const LanguageHyphenator* hyphenator, const Place place)
@@ -158,6 +176,14 @@ FootnoteSheet::Event FootnoteSheet::loop(ButtonEventManager& events) {
     using D = MappedInputManager::Direction;
     if (ev.button == B::Back) return Event::Close;
     if (ev.button == B::Confirm) return Event::Follow;
+    // A side key comes in under both its names for one press (ButtonEventManager.h, aliased buttons). Set to turn
+    // pages, its page-turn name has turned the note already, through the reader (takesAction): its list name, the one
+    // matched below, must not turn it again.
+    if ((ev.button == B::Up || ev.button == B::Down) &&
+        takesAction(ButtonEventManager::configuredAction(ev.button == B::Up ? B::PageBack : B::PageForward,
+                                                         ButtonEventManager::PressType::Short))) {
+      continue;
+    }
     // Either axis pages, as in the footnote list: the logical directions, so a side key is one step and not two
     // (buttonFor() never answers PageBack/PageForward).
     if (MappedInputManager::isDirection(ev.button, D::Up) || MappedInputManager::isDirection(ev.button, D::Left)) {
