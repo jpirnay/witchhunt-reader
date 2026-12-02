@@ -2846,7 +2846,9 @@ void GfxRenderer::setNextDisplayRefreshMode(const HalDisplay::RefreshMode refres
   refreshOverride.store(encodeRefreshMode(refreshMode), std::memory_order_release);
 }
 
-HalDisplay::RefreshMode GfxRenderer::consumeRefreshOverride(const HalDisplay::RefreshMode requested) const {
+HalDisplay::RefreshMode GfxRenderer::consumeRefreshOverride(const HalDisplay::RefreshMode requested,
+                                                            bool* const overridden) const {
+  if (overridden) *overridden = false;
   unsigned int overrideValue = refreshOverride.load(std::memory_order_acquire);
   if (overrideValue == REFRESH_OVERRIDE_NONE) {
     return requested;
@@ -2854,18 +2856,49 @@ HalDisplay::RefreshMode GfxRenderer::consumeRefreshOverride(const HalDisplay::Re
   unsigned int expected = overrideValue;
   if (refreshOverride.compare_exchange_strong(expected, REFRESH_OVERRIDE_NONE, std::memory_order_acq_rel,
                                               std::memory_order_acquire)) {
+    if (overridden) *overridden = true;
     return decodeRefreshMode(overrideValue);
   }
   if (expected != REFRESH_OVERRIDE_NONE) {
     refreshOverride.store(REFRESH_OVERRIDE_NONE, std::memory_order_release);
+    if (overridden) *overridden = true;
     return decodeRefreshMode(expected);
   }
   return requested;
 }
 
+HalDisplay::RefreshMode GfxRenderer::applyHygiene(const HalDisplay::RefreshMode effective,
+                                                  const bool overridden) const {
+  if (effective != HalDisplay::FAST_REFRESH) {
+    refreshDebt_.onClean();
+    return effective;
+  }
+  // A frame drawn only for the minute tick adds nothing and pays nothing (93f422a99).
+  if (!fastRefreshesCounted_) {
+    refreshDebt_.onFast(0, /*mayPay=*/false);
+    return effective;
+  }
+  // Without the frame on the glass in host memory (a lend, Home's carousel cache, a release, the reader's one-pass
+  // mask) a frame weighs one page (spec 6.1, user decision 5).
+  refresh::Pages weight = refresh::kOnePage;
+  if (weighFrames_.load(std::memory_order_relaxed) && refreshDebt_.weightMatters()) {
+    const uint8_t* const shown = display.displayedFrame();
+    if (shown && shown != frameBuffer) {
+      weight = refresh::pagesFromCount(
+          refresh::countLeavingBlack(shown, frameBuffer, frameBufferSize, display.isInverted()), frameBufferSize * 8);
+    }
+  }
+  const bool checkpoint = refreshDebt_.checkpointPending();
+  const bool mayPay = !overridden && checkpointHolds_.load(std::memory_order_relaxed) == 0;
+  const bool clean = refreshDebt_.onFast(weight, mayPay) == refresh::Ship::Clean;
+  LOG_DBG("RFSH", "w=%lu debt=%lu ck=%d pay=%d -> %s", static_cast<unsigned long>(weight),
+          static_cast<unsigned long>(refreshDebt_.debt()), checkpoint, mayPay, clean ? "HALF" : "FAST");
+  return clean ? HalDisplay::HALF_REFRESH : effective;
+}
+
 void GfxRenderer::triggerDisplay(const HalDisplay::RefreshMode mode, const bool turnOffScreen) const {
-  const HalDisplay::RefreshMode effectiveMode = consumeRefreshOverride(mode);
-  noteRefresh(effectiveMode);
+  bool overridden = false;
+  const HalDisplay::RefreshMode effectiveMode = applyHygiene(consumeRefreshOverride(mode, &overridden), overridden);
   const bool effectiveTurnOff = turnOffScreen || fadingFix.load(std::memory_order_relaxed);
   display.triggerDisplay(effectiveMode, effectiveTurnOff);
   // triggerDisplay swaps display buffers; keep renderer's cached pointer in
@@ -2874,8 +2907,8 @@ void GfxRenderer::triggerDisplay(const HalDisplay::RefreshMode mode, const bool 
 }
 
 void GfxRenderer::triggerDisplayAsync(const HalDisplay::RefreshMode mode, const bool turnOffScreen) const {
-  const HalDisplay::RefreshMode effectiveMode = consumeRefreshOverride(mode);
-  noteRefresh(effectiveMode);
+  bool overridden = false;
+  const HalDisplay::RefreshMode effectiveMode = applyHygiene(consumeRefreshOverride(mode, &overridden), overridden);
   const bool effectiveTurnOff = turnOffScreen || fadingFix.load(std::memory_order_relaxed);
   display.triggerDisplayAsync(effectiveMode, effectiveTurnOff);
   // The buffer swap happened before the waveform started; resync the cached
@@ -2894,8 +2927,8 @@ void GfxRenderer::displayBuffer(const HalDisplay::RefreshMode refreshMode) const
     return;
   }
   if (beforePushHook_) beforePushHook_();
-  const auto effectiveMode = consumeRefreshOverride(refreshMode);
-  noteRefresh(effectiveMode);
+  bool overridden = false;
+  const auto effectiveMode = applyHygiene(consumeRefreshOverride(refreshMode, &overridden), overridden);
 
   if (start_ms_valid.load(std::memory_order_acquire)) {
     const unsigned long elapsed = millis() - start_ms.load(std::memory_order_relaxed);
@@ -3360,7 +3393,7 @@ bool GfxRenderer::displayGrayLevelBase() const {
   if (!display.grayLevelPlan()) return false;
   const HalDisplay::RefreshMode effective = consumeRefreshOverride(HalDisplay::HALF_REFRESH);
   if (!display.displayGrayLevelBase(frameBuffer, effective)) return false;
-  noteRefresh(effective);
+  noteGrayRefresh(effective);
   // Same contract as displayGrayscaleFrame(): follow the display if it swapped buffers.
   frameBuffer = display.getFrameBuffer();
   return true;
@@ -3381,7 +3414,7 @@ bool GfxRenderer::displayGray8Canvas() const {
     if (armed != REFRESH_OVERRIDE_NONE) refreshOverride.compare_exchange_strong(none, armed, std::memory_order_acq_rel);
     return false;
   }
-  noteRefresh(HalDisplay::FULL_REFRESH);
+  noteGrayRefresh(HalDisplay::FULL_REFRESH);
   return true;
 }
 
@@ -3408,22 +3441,22 @@ bool GfxRenderer::supportsGrayFrame() const { return display.supportsGrayFrame()
 
 void GfxRenderer::triggerGrayscaleFrame(const HalDisplay::RefreshMode mode) const {
   const HalDisplay::RefreshMode effectiveMode = consumeRefreshOverride(mode);
-  noteRefresh(effectiveMode);
+  noteGrayRefresh(effectiveMode);
   display.triggerGrayscaleFrame(effectiveMode, fadingFix);
   // No cached-pointer resync here: unlike triggerDisplay(), this path deliberately does not swap
   // buffers (see FreeInkDisplay::displayGrayscaleFrame), so frameBuffer still points where it did.
 }
 
 void GfxRenderer::displayOnePassFrame(const HalDisplay::RefreshMode mode) const {
-  const HalDisplay::RefreshMode effectiveMode = consumeRefreshOverride(mode);
-  noteRefresh(effectiveMode);
+  bool overridden = false;
+  const HalDisplay::RefreshMode effectiveMode = applyHygiene(consumeRefreshOverride(mode, &overridden), overridden);
   display.displayOnePassFrame(effectiveMode, fadingFix.load(std::memory_order_relaxed));
   frameBuffer = display.getFrameBuffer();  // back from the mask to the page
 }
 
 void GfxRenderer::displayGrayscaleFrame(const HalDisplay::RefreshMode mode) const {
   const HalDisplay::RefreshMode effectiveMode = consumeRefreshOverride(mode);
-  noteRefresh(effectiveMode);
+  noteGrayRefresh(effectiveMode);
   display.displayGrayscaleFrame(effectiveMode, fadingFix);
   // Same contract as triggerDisplay(): the display swapped buffers, so the
   // cached pointer must follow or every later draw writes to the frame now on
