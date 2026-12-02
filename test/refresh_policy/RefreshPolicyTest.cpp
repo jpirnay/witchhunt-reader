@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <vector>
 
 #include "RefreshPolicy.h"
 
@@ -35,6 +36,54 @@ TEST(CountLeavingBlack, WordsAndTailTogether) {
   for (auto& v : b) v = 0xFF;
   EXPECT_EQ(countLeavingBlack(a, b, 9, false), 72u);
   EXPECT_EQ(countLeavingBlack(b, a, 9, true), 72u);
+}
+
+namespace {
+// A frame of pseudo-random bytes (a fixed LCG, so every run sees the same frames).
+std::vector<uint8_t> noise(const size_t n, uint32_t seed) {
+  std::vector<uint8_t> out(n);
+  for (auto& v : out) {
+    seed = seed * 1103515245u + 12345u;
+    v = static_cast<uint8_t>(seed >> 16);
+  }
+  return out;
+}
+
+uint32_t leavingBlackBitByBit(const uint8_t* shown, const uint8_t* next, const size_t bytes, const bool inverted) {
+  uint32_t count = 0;
+  for (size_t i = 0; i < bytes; i++) {
+    for (int bit = 0; bit < 8; bit++) {
+      const bool wasWhite = (shown[i] >> bit) & 1, isWhite = (next[i] >> bit) & 1;
+      count += inverted ? (wasWhite && !isWhite) : (!wasWhite && isWhite);
+    }
+  }
+  return count;
+}
+}  // namespace
+
+TEST(CountLeavingBlack, MatchesABitByBitCountAtEveryAlignment) {
+  const auto a = noise(1031, 7), b = noise(1031, 11);
+  for (const size_t offset : {0, 1, 2, 3}) {
+    for (const bool inverted : {false, true}) {
+      EXPECT_EQ(countLeavingBlack(a.data() + offset, b.data() + offset, 1021, inverted),
+                leavingBlackBitByBit(a.data() + offset, b.data() + offset, 1021, inverted))
+          << "offset " << offset << " inverted " << inverted;
+    }
+  }
+}
+
+TEST(CountLeavingBlackRows, EveryRowIsTheExactCount) {
+  const auto a = noise(99 * 8, 3), b = noise(99 * 8, 5);  // 8 rows as wide as the X3's (99 bytes)
+  EXPECT_EQ(countLeavingBlackRows(a.data(), b.data(), 99, 8, false, 1),
+            countLeavingBlack(a.data(), b.data(), 99 * 8, false));
+}
+
+TEST(CountLeavingBlackRows, EverySecondRowScalesUp) {
+  // Only the even rows change: sampling them and doubling counts each changed row twice.
+  std::vector<uint8_t> a(10 * 6, 0x00), b(10 * 6, 0x00);
+  for (size_t row = 0; row < 6; row += 2) b[row * 10 + 3] = 0x0F;  // 4 pixels leave black on each even row
+  EXPECT_EQ(countLeavingBlackRows(a.data(), b.data(), 10, 6, false, 2), 3u * 4u * 2u);
+  EXPECT_EQ(countLeavingBlackRows(a.data(), b.data(), 10, 6, false, 1), 3u * 4u);
 }
 
 TEST(PagesFromCount, OnePageAtTheCalibratedCount) {

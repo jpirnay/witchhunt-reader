@@ -2884,8 +2884,12 @@ HalDisplay::RefreshMode GfxRenderer::applyHygiene(const HalDisplay::RefreshMode 
   if (weighFrames_.load(std::memory_order_relaxed) && refreshDebt_.weightMatters()) {
     const uint8_t* const shown = display.displayedFrame();
     if (shown && shown != frameBuffer) {
-      weight = refresh::pagesFromCount(
-          refresh::countLeavingBlack(shown, frameBuffer, frameBufferSize, display.isInverted()), frameBufferSize * 8);
+      const size_t rowBytes = getDisplayWidthBytes();
+      if (rowBytes > 0) {
+        const uint32_t leaving = refresh::countLeavingBlackRows(
+            shown, frameBuffer, rowBytes, frameBufferSize / rowBytes, display.isInverted(), refresh::kWeighRowStep);
+        weight = refresh::pagesFromCount(leaving, frameBufferSize * 8);
+      }
     }
   }
   const bool checkpoint = refreshDebt_.checkpointPending();

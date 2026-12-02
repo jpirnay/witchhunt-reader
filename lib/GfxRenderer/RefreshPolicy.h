@@ -27,22 +27,61 @@ inline constexpr Pages kOnePage = 256;
 // 0 = not calibrated: a frame that moves any pixel off black weighs one page.
 inline constexpr uint32_t kPageFractionQ16 = 0;
 
-// Pixels black on the glass in `shown` and white in `next`. Framebuffer bit 1 is white; with the output inverted the
-// glass shows the opposite, so there black is bit 1.
-inline uint32_t countLeavingBlack(const uint8_t* shown, const uint8_t* next, const size_t bytes, const bool inverted) {
-  uint32_t count = 0;
-  size_t i = 0;
-  for (; i + 4 <= bytes; i += 4) {
-    uint32_t s, n;  // memcpy loads: the C3 faults on unaligned 32-bit loads
-    memcpy(&s, shown + i, 4);
-    memcpy(&n, next + i, 4);
-    count += static_cast<uint32_t>(__builtin_popcount(inverted ? (s & ~n) : (~s & n)));
+// Set bits, without a call: the C3 has no popcount instruction, and __builtin_popcount is a libgcc call per word.
+inline uint32_t popcount32(uint32_t x) {
+  x = x - ((x >> 1) & 0x55555555u);
+  x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
+  x = (x + (x >> 4)) & 0x0F0F0F0Fu;
+  return (x * 0x01010101u) >> 24;
+}
+
+namespace detail {
+// `aligned`: both pointers are 4-aligned, so the memcpy loads become plain word loads. Otherwise they stay byte loads:
+// the C3 faults on an unaligned 32-bit load.
+template <bool aligned>
+inline uint32_t countLeavingBlackWords(const uint8_t* shown, const uint8_t* next, const size_t words,
+                                       const uint32_t flip) {
+  if (aligned) {
+    shown = static_cast<const uint8_t*>(__builtin_assume_aligned(shown, 4));
+    next = static_cast<const uint8_t*>(__builtin_assume_aligned(next, 4));
   }
-  for (; i < bytes; i++) {
-    const unsigned s = shown[i], n = next[i];
-    count += static_cast<uint32_t>(__builtin_popcount((inverted ? (s & ~n) : (~s & n)) & 0xFFu));
+  uint32_t count = 0;
+  for (size_t w = 0; w < words; w++) {
+    uint32_t s, n;
+    memcpy(&s, shown + w * 4, 4);
+    memcpy(&n, next + w * 4, 4);
+    count += popcount32(~(s ^ flip) & (n ^ flip));
   }
   return count;
+}
+}  // namespace detail
+
+// Pixels black on the glass in `shown` and white in `next`. Framebuffer bit 1 is white; with the output inverted the
+// glass shows the opposite, so there black is bit 1 (flipping both frames turns that case into the other).
+inline uint32_t countLeavingBlack(const uint8_t* shown, const uint8_t* next, const size_t bytes, const bool inverted) {
+  const uint32_t flip = inverted ? 0xFFFFFFFFu : 0u;
+  const size_t words = bytes / 4;
+  const bool aligned = ((reinterpret_cast<uintptr_t>(shown) | reinterpret_cast<uintptr_t>(next)) & 3u) == 0;
+  uint32_t count = aligned ? detail::countLeavingBlackWords<true>(shown, next, words, flip)
+                           : detail::countLeavingBlackWords<false>(shown, next, words, flip);
+  for (size_t i = words * 4; i < bytes; i++) count += popcount32(~(shown[i] ^ flip) & (next[i] ^ flip) & 0xFFu);
+  return count;
+}
+
+// The renderer weighs every 4th row. Measured on the X3 (C3, 52 KB frames) on 2026-12-02 over 60 frames: every row
+// 3.1 ms (median), every 4th row 0.9 ms, and never more than 0.03 pages off the exact count. Every 2nd row was slower
+// than every row there: 99-byte rows leave half the rows unaligned, read byte by byte.
+inline constexpr size_t kWeighRowStep = 4;
+
+// countLeavingBlack() over every `rowStep`-th of `rows` rows `rowBytes` long, scaled back up by the step: a cheaper
+// estimate for a frame, since a menu change covers many rows.
+inline uint32_t countLeavingBlackRows(const uint8_t* shown, const uint8_t* next, const size_t rowBytes,
+                                      const size_t rows, const bool inverted, const size_t rowStep) {
+  uint32_t count = 0;
+  for (size_t row = 0; row < rows; row += rowStep) {
+    count += countLeavingBlack(shown + row * rowBytes, next + row * rowBytes, rowBytes, inverted);
+  }
+  return count * static_cast<uint32_t>(rowStep);
 }
 
 // A count of pixels leaving black, in pages, saturating.
