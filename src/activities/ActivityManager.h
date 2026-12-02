@@ -119,6 +119,8 @@ class ActivityManager {
   }
   // The count the last frame saw. Render task, and the loop task for a screen that paints itself.
   std::atomic<uint32_t> activityChangesRendered{0};
+  // notePanelShowsWakePage() was called and no frame has gone to a screen other than the reader's first since.
+  std::atomic<bool> wakePageOnPanel{false};
   // The last book's fonts open behind the UI faces while the current activity draws book text (syncUiBookFonts).
   void syncBookFonts();
   // Counts render passes as they start. A popup drawn in one pass (or between two) is gone once the
@@ -168,6 +170,9 @@ class ActivityManager {
   // `clockOnly`: the frame draws only the minute tick (MinuteTick::ClockOnlyFrame), which does not
   // bring the cadence HALF; that waits for the next frame that changes something.
   void armGhostClearingRefresh(bool clockOnly = false);
+  // The wake painted the reader's page from the sleep-frame file, with a HALF (main.cpp). The reader opens over that
+  // very page, so its first frame does without the activity-change HALF, as the X3's and the X4's FAST over it does.
+  void notePanelShowsWakePage();
   // Dark Mode: sets the panel's polarity for the screen on top (DarkMode::invertsOutput). Every activity change and
   // every render pass does, so a change of the setting lands on the next frame; boot does before its first paint.
   // Under RenderLock, or before anything renders: a refresh in flight is drained first.

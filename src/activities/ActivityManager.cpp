@@ -273,10 +273,24 @@ void ActivityManager::armGhostClearingRefresh(const bool clockOnly) {
   const uint32_t changes = activityChanges.load(std::memory_order_relaxed);
   const bool activityChanged = activityChangesRendered.exchange(changes, std::memory_order_relaxed) != changes;
 
+  // The wake's restored page (notePanelShowsWakePage()): every activity on the way into the book is a reader
+  // (ReaderActivity, then the format's), and the first frame that ships lands on the page it shows. A wake that ends
+  // anywhere else -- Home after a book that will not open -- gets its HALF, as does every frame after the reader's
+  // first. On the T5S3 2026-12-01, with the HALF, the reader put the restored page out again with a second full
+  // refresh, complete 7.2 s after the press.
+  if (wakePageOnPanel.load(std::memory_order_relaxed)) {
+    if (activityChanged && currentActivity->isReaderActivity()) return;
+    wakePageOnPanel.store(false, std::memory_order_relaxed);
+  }
+
   const int frequency = SETTINGS.getRefreshFrequency();
   const bool cadenceDue = frequency > 0 && !clockOnly && !currentActivity->isReaderActivity() &&
                           renderer.ghostClearingHalfWorthwhile(static_cast<uint8_t>(frequency - 1));
   if (activityChanged || cadenceDue) renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
+}
+
+void ActivityManager::notePanelShowsWakePage() {
+  if (HalCapabilities::clearsGhostsOnEveryScreen()) wakePageOnPanel.store(true, std::memory_order_relaxed);
 }
 
 void ActivityManager::applyOutputPolarity() {
