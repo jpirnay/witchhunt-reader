@@ -40,6 +40,12 @@ class Activity {
   ActivityResultHandler resultHandler;
   ActivityResult result;
   ListRowTap::ActivationState listTapActivation;
+  // A sheet over the screen it was opened from (the light drawer, a confirmation, Quick Overrides, the dictionary's
+  // word select), set in its constructor. Opening one is not a refresh checkpoint, so it never pays an owed clean;
+  // closing it returns to the screen below, which does (RefreshPolicy.h). A field, not a virtual like
+  // overlaysScreenBelow(): it is needed on every board, where that one is compiled out with the touch layer and steers
+  // only the touch gate.
+  bool opensAsOverlay_ = false;
 
  private:
   // Set by ActivityManager when releaseBuriedState() dropped something: this activity can not be
@@ -88,6 +94,7 @@ class Activity {
   // while the host still owns the sectors.
   virtual bool requiresExclusiveStorageLoop() const { return false; }
   virtual bool isReaderActivity() const { return false; }
+  bool opensAsOverlay() const { return opensAsOverlay_; }
   // The reader's page controls take the input while this screen is on top: the reader actions set on buttons and
   // gestures come here (ActivityManager::currentIsReaderActivity()). The EPUB reader answers false while its bars are
   // open over the page and it draws them itself: they take the keys and the touch, as a screen pushed over it would.

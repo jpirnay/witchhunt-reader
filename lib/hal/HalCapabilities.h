@@ -235,17 +235,6 @@ inline bool upKeyIsBootStrap() {
 // touch boards. Read by ThemeMetrics in touch phase 5.
 inline float uiScale() { return BoardConfig::ACTIVE.uiScale; }
 
-// FAST ghosts badly enough on these panels that the UI cannot rely on each screen's own cleaning:
-// every activity change gets a HALF and every screen follows the refresh frequency setting, the
-// way the reader's pages do (ActivityManager::armGhostClearingRefresh()). Murphy's UC8253, and the
-// T5S3's ED047TC2, whose fast bank drives only the pixels whose target changed: photographed
-// 2026-11-13, Settings opened over Home showed the cover through its rows, and Home the Settings rows.
-// Not the same question as the SDK's ghostsUnderFastRefresh(), which is true on the X3 too and only
-// asks for the occasional HALF on a menu.
-inline bool clearsGhostsOnEveryScreen() {
-  return BoardConfig::isMurphyM3() || BoardConfig::ACTIVE.board == BoardConfig::Board::LilyGoT5S3;
-}
-
 // A HALF refresh takes the whole page through black. The Picco's driver draws every refresh that is not FAST with
 // Onyx's full waveform (Ssd2677Driver::display), so the extra refresh after a page with pictures blanks the page to
 // black on every turn of an illustrated book; the X3's HALF bank, by contrast, only drives toward white. The Picco's

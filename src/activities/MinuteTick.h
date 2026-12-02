@@ -18,11 +18,11 @@ bool redraws(const bool useClock, const bool screenShowsTime, Skips&& skips) {
 }
 
 // Whether the next render pass draws the minute tick and nothing else. Such a frame moves only the
-// clock, so it does not spend the ghost-clearing count that the menus' HALF follows
-// (ActivityManager::armGhostClearingRefresh), as the reader's status-bar tick does not spend its page
-// budget (EpubReaderActivity::renderContents). Counted, an idle menu took a full-screen HALF every
-// refreshFrequencyPages minutes for a clock digit; seen on the T5S3 2026-11-26, whose menus follow
-// that count. Any other request for the same frame makes it an ordinary one.
+// clock, so it adds no weight to the refresh debt and pays no owed clean (RefreshPolicy.h,
+// GfxRenderer::countFastRefreshes), as the reader's status-bar tick does not spend its page budget
+// (EpubReaderActivity::renderContents). Counted, an idle menu took a full-screen HALF every
+// refreshFrequencyPages minutes for a clock digit (T5S3, 2026-11-26). Any other request for the same
+// frame makes it an ordinary one.
 class ClockOnlyFrame {
  public:
   // The tick asked for a frame. `othersAsked`: something else already had, in this loop() pass.
