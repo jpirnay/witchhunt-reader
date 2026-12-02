@@ -55,6 +55,9 @@ struct Boundary {
   // Text whose spaces the book keeps (CSS white-space; keepsSpaces), in the byte noSpaceBefore leaves spare: annotation
   // is full.
   bool keptSpaces : 1 = false;
+  // A piece layout cut from the token before it (hyphenation's remainder, a Bionic Reading span after the word's
+  // first), in the same byte: not a token of the parser's, so it counts none (parserTokens).
+  bool splitPart : 1 = false;
   // Bits 0-1 RubyRole; bits 2-5 the emphasis mark (TextEmphasis); bit 6 the combine request (text-combine-upright);
   // bit 7 an inline object (isObject).
   uint8_t annotation = 0;
@@ -64,6 +67,12 @@ struct Boundary {
 };
 
 constexpr bool allowsBreak(const Boundary b) { return allowsBreak(b.continues, b.noSpaceBefore); }
+
+// The parser's tokens this one stands for: itself and those merged into it, or none for a piece split from one. A link
+// is placed by the parser's count of the tokens before it, and a line by these, so a word layout splits must count
+// once: counted per piece, every split before a link moved the count past it, and the link was listed a page early
+// (#1006).
+constexpr uint32_t parserTokens(const Boundary b) { return b.splitPart ? 0u : 1u + b.merged; }
 
 // True for an ordinary word gap, the only kind measured as a space.
 constexpr bool hasSpace(const Boundary b) { return !b.continues && !b.noSpaceBefore; }

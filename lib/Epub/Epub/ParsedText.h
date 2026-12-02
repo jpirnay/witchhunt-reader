@@ -730,8 +730,8 @@ class ParsedText {
   // Tokens from `first` on are not merged by the next layout pass: the bases of a ruby still open, which the parser
   // counts until their reading makes them a group (a ruby token is never merged). The pass clears it.
   void keepUnmergedFrom(const size_t first) { unmergedFrom_ = first; }
-  // The tokens as the parser added them: size(), with each merged token counted as its parts. A footnote's anchor is
-  // placed by it, as lastLineTokenCount() counts the lines.
+  // The tokens as the parser added them: each merged token counted as its parts, a piece layout split from one as none
+  // (TokenBoundary::parserTokens). A footnote's anchor is placed by it, as lastLineTokenCount() counts the lines.
   size_t sourceTokenCount() const;
   void setBeforeLineHook(std::function<void(uint8_t maxSizePct, bool annotated)> hook) {
     beforeLine_ = std::move(hook);
