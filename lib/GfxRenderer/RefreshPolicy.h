@@ -23,9 +23,10 @@ namespace refresh {
 using Pages = uint32_t;
 inline constexpr Pages kOnePage = 256;
 
-// The fraction of the panel's pixels that leaves black on one page turn of a plain text book, in 1/65536ths.
-// 0 = not calibrated: a frame that moves any pixel off black weighs one page.
-inline constexpr uint32_t kPageFractionQ16 = 0;
+// The fraction of the panel's pixels that leaves black on one page turn of a plain text book, in 1/65536ths. Measured
+// on the X3 on 2026-12-02: 20 turns of Pride and Prejudice in Serif 14 pt at 100% line spacing, from 7.7% to 12.1% of
+// the panel, median 9.91% (6496). No X4 was at hand. 0 would mean "not calibrated": any change weighs one page.
+inline constexpr uint32_t kPageFractionQ16 = 6496;
 
 // Set bits, without a call: the C3 has no popcount instruction, and __builtin_popcount is a libgcc call per word.
 inline uint32_t popcount32(uint32_t x) {
