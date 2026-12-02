@@ -1177,12 +1177,12 @@ JRESULT jd_prepare(JDEC* jd,                                  /* Blank decompres
   jd->inbuf = seg = alloc_pool(jd, JD_SZBUF); /* Allocate stream input buffer */
   if (!seg) return JDR_MEM1;
 
-  ofs = marker = 0; /* Find SOI marker */
-  do {
-    if (jd->infunc(jd, seg, 1) != 1) return JDR_INP; /* Err: SOI was not detected */
-    ofs++;
-    marker = marker << 8 | seg[0];
-  } while (marker != 0xFFD8);
+  /* CrossPoint: SOI must open the stream, as libjpeg and this firmware's other JPEG paths require.
+  /  Upstream searched for it a byte at a time to the end of the input, so a large file that is no
+  /  JPEG was read to its end, one input call per byte (image decoder review 2026-11-30, S6). */
+  if (jd->infunc(jd, seg, 2) != 2) return JDR_INP; /* Err: SOI was not detected */
+  if (LDB_WORD(seg) != 0xFFD8) return JDR_FMT1;     /* Err: not a JPEG */
+  ofs = 2;
 
   for (;;) { /* Parse JPEG segments */
     /* Get a JPEG marker */

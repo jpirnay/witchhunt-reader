@@ -1298,6 +1298,18 @@ struct BaselineState {
   uint8_t marker;
 };
 
+// The checkpoint's TJpgDec cursor is one jd_decomp_rows() could have left between two rows of MCUs:
+// started and not done, at the top of an MCU row inside the image, inside the restart interval. A
+// damaged checkpoint holds any value (image decoder review 2026-11-30, S4).
+bool baselineSound(const BaselineState& b, const JDEC& jd) {
+  const JDCURSOR& c = b.cursor;
+  return c.started == 1 && c.done == 0 && c.y < jd.height && c.y % (jd.msy * 8u) == 0 && c.rst <= jd.nrst;
+}
+
+// A carried row number: a row of the picture, or -1 for none. The Atkinson row walks forward to the
+// next row one step at a time (prepareOneBitDitherRow), so a damaged one could stall the decode.
+bool rowSound(const int32_t row, const JpegContext& ctx) { return row >= -1 && row <= ctx.dstHeight; }
+
 template <typename T>
 bool writeAll(FsFile& f, const T* p, const size_t count) {
   const size_t n = sizeof(T) * count;
@@ -1387,7 +1399,8 @@ bool readSink(FsFile& f, JpegContext& ctx) {
     AreaCarry& carry = *ctx.areaCarry;
     for (AreaCarry::PendingRow& slot : carry.pending) {
       int32_t row = -1;
-      if (!readAll(f, &row, 1) || !readAll(f, slot.weight.get(), static_cast<size_t>(carry.width)) ||
+      if (!readAll(f, &row, 1) || !rowSound(row, ctx) ||
+          !readAll(f, slot.weight.get(), static_cast<size_t>(carry.width)) ||
           !readAll(f, slot.mean.get(), static_cast<size_t>(carry.width))) {
         return false;
       }
@@ -1396,12 +1409,12 @@ bool readSink(FsFile& f, JpegContext& ctx) {
   }
   if (ctx.atkinson1BitDitherer) {
     int32_t row = -1;
-    if (!readAll(f, &row, 1) || !readDither(f, *ctx.atkinson1BitDitherer)) return false;
+    if (!readAll(f, &row, 1) || !rowSound(row, ctx) || !readDither(f, *ctx.atkinson1BitDitherer)) return false;
     ctx.oneBitDitherRow = row;
   }
   if (ctx.companion) {
     int32_t row = -1;
-    if (!readAll(f, &row, 1)) return false;
+    if (!readAll(f, &row, 1) || !rowSound(row, ctx)) return false;
     ctx.companion->row = row;
     if (ctx.companion->atkinson1Bit && !readDither(f, *ctx.companion->atkinson1Bit)) return false;
   }
@@ -2031,7 +2044,7 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
       progressiveSink.emitted = true;  // rows exist: a failure from here on is no case for the 1/8 retry
       if (ok) resumeGate.pollFromBand = static_cast<uint16_t>(progressive.bandsDone() + 1);
     } else if (ok) {
-      ok = park::readAll(checkpoint, &baseline, 1);
+      ok = park::readAll(checkpoint, &baseline, 1) && park::baselineSound(baseline, jdec);
     }
     ok = ok && checkpoint.seekSet(sizeof(park::Header)) &&
          ctx.cache.resume(config.cachePath, destWidth, destHeight, config.x, config.y, maxBlockDstRows,

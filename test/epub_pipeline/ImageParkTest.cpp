@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -28,6 +29,7 @@
 #include "GfxRenderer.h"
 #include "HalStorage.h"
 #include "ProgressiveJpeg.h"
+#include "tjpgd.h"
 
 namespace fs = std::filesystem;
 
@@ -269,6 +271,48 @@ TEST_P(ImageParkFixture, ADamagedPartialFileStartsOverNextTime) {
   EXPECT_EQ(read(c.cachePath), read(ref.cachePath));
 }
 
+// A checkpoint whose TJpgDec cursor jd_decomp_rows() could not have left -- inside a row of MCUs, or past the
+// image -- fails that one decode and clears the way, as a damaged partial file does (image decoder review
+// 2026-11-30, S4). The progressive session's fields have their own tests (ProgressiveCheckpointTest).
+struct BaselineParkFixture : ImageParkFixture {};
+
+TEST_P(BaselineParkFixture, ADamagedCursorStartsOverNextTime) {
+  const RenderConfig ref = config("ref", 150, 104, false);
+  ASSERT_FALSE(decodeOnce(ref, 0));
+
+  // The baseline state ends the checkpoint (park::BaselineState), its cursor first.
+  struct BaselineTail {
+    JDCURSOR cursor;
+    uint32_t wreg;
+    uint32_t nextByte;
+    int16_t dcv[3];
+    uint8_t dbit;
+    uint8_t marker;
+  };
+  for (const uint32_t shift : {1u, 1u << 20}) {
+    SCOPED_TRACE("cursor moved by " + std::to_string(shift));
+    const RenderConfig c = config("cursor_" + std::to_string(shift));
+    ASSERT_TRUE(decodeOnce(c, 3));
+    std::vector<uint8_t> bytes = read(c.checkpointPath);
+    ASSERT_GE(bytes.size(), sizeof(BaselineTail));
+    BaselineTail tail;
+    memcpy(&tail, bytes.data() + bytes.size() - sizeof(tail), sizeof(tail));
+    ASSERT_EQ(tail.cursor.started, 1) << "the tail is not the baseline state";
+    ASSERT_EQ(tail.cursor.done, 0);
+    ASSERT_GT(tail.cursor.y, 0u);
+    tail.cursor.y += shift;
+    memcpy(bytes.data() + bytes.size() - sizeof(tail), &tail, sizeof(tail));
+    std::ofstream(c.checkpointPath, std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+
+    JpegToFramebufferConverter converter;
+    EXPECT_FALSE(converter.decodeToFramebuffer(image(), renderer, c)) << "this decode fails";
+    EXPECT_FALSE(fs::exists(c.checkpointPath));
+    ASSERT_FALSE(decodeOnce(c, 0));
+    EXPECT_EQ(read(c.cachePath), read(ref.cachePath));
+  }
+}
+
 // A pass that cannot cache (the heap gate refused one) must not throw a parked decode away: it
 // draws without touching the parked partial files, and the next pass with room resumes. It used to
 // discard the checkpoint, so a page render on a tight heap undid the image lane's work.
@@ -324,6 +368,8 @@ TEST_P(ImageParkFixture, WithoutACheckpointPathADecodeDoesNotPark) {
 INSTANTIATE_TEST_SUITE_P(ProgressiveAndBaseline, ImageParkFixture,
                          testing::Values("prog_full_420.jpg", "prog_full_420_base.jpg", "prog_full_gray.jpg",
                                          "prog_full_420_base_rst.jpg"));
+INSTANTIATE_TEST_SUITE_P(Baseline, BaselineParkFixture,
+                         testing::Values("prog_full_420_base.jpg", "prog_full_420_base_rst.jpg"));
 
 // Guards the restart fixture itself: restart markers only change the entropy coding, so the same
 // picture with and without them must decode to the same caches -- else the park tests above would
