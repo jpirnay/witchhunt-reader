@@ -20,8 +20,10 @@
 #include <functional>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "../jpeg_decoder/JpegSegments.h"
 #include "CooperativeAbort.h"
 #include "Epub/blocks/ImageBlock.h"
 #include "Epub/converters/JpegToFramebufferConverter.h"
@@ -666,6 +668,43 @@ TEST_F(FailedDecodeFixture, AHeapThatRefusesTheDecodeIsNotAFailure) {
   ESP.setFreeHeap(200 * 1024);
   block.render(renderer, 12, 30, true, true);
   EXPECT_TRUE(block.hasPixelCache()) << "decoded once the memory is back";
+}
+
+// Headers TJpgDec's fixed pool cannot hold (JDR_MEM1), or a segment longer than its input buffer (JDR_MEM2): the
+// file's, since the pool is the same size on every try (image decoder review 2026-11-30, C8). Counted as memory, the
+// picture stayed blank and was decoded again on every pass. The first file defines AC table 0 a hundred times, each
+// with more codes than the last, so each takes new blocks; the second packs three 200-code tables in one segment.
+TEST_F(FailedDecodeFixture, HeadersThePoolCannotHoldDrawTheFrameAndAreAttemptedOnce) {
+  const std::vector<uint8_t> jpg = jpeg_test::readFile(std::string(JPEG_FIXTURE_DIR "/") + "prog_full_420_base.jpg");
+  std::vector<uint8_t> growing;
+  for (int codes = 100; codes < 200; ++codes) {
+    jpeg_test::appendSegment(growing, 0xC4, jpeg_test::huffmanTable(1, 0, 8, codes));
+  }
+  std::vector<uint8_t> oneSegment;
+  for (uint8_t id = 0; id < 2; ++id) {
+    const auto t = jpeg_test::huffmanTable(1, id, 8, 200);
+    oneSegment.insert(oneSegment.end(), t.begin(), t.end());
+  }
+  const auto third = jpeg_test::huffmanTable(1, 0, 8, 200);
+  oneSegment.insert(oneSegment.end(), third.begin(), third.end());
+  std::vector<uint8_t> oversized;
+  jpeg_test::appendSegment(oversized, 0xC4, oneSegment);
+
+  for (const auto& [name, extra] : {std::pair{"pool.jpg", growing}, std::pair{"segment.jpg", oversized}}) {
+    SCOPED_TRACE(name);
+    const fs::path path = work / name;
+    const std::vector<uint8_t> bytes = jpeg_test::afterSoi(jpg, extra);
+    std::ofstream(path, std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    ImageBlock block(path.string(), 150, 104, "");
+    const uint32_t before = image_scratch::decodeFailedCount();
+    const uint32_t shortBefore = image_scratch::heapShortCount();
+    const int rects = renderer.rectsDrawn;
+    for (int pass = 0; pass < 4; ++pass) block.render(renderer, 12, 30, true, true);
+    EXPECT_EQ(before + 1, image_scratch::decodeFailedCount()) << "one decode attempt, not one per pass";
+    EXPECT_EQ(rects + 4, renderer.rectsDrawn) << "the frame on every pass";
+    EXPECT_EQ(shortBefore, image_scratch::heapShortCount()) << "not a lack of memory";
+  }
 }
 
 TEST_F(FailedDecodeFixture, AFileCutInsideItsHeadersDrawsTheFrameAndIsAttemptedOnce) {
