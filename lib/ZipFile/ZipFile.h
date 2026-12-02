@@ -42,6 +42,13 @@ class ZipFile {
     uint32_t centralDirOffset;
     uint16_t totalEntries;
     bool isSet;
+    // The central directory's size, from the same EOCD record, and the archive's: with the two above, what a caller
+    // compares to tell whether the archive is still the one it recorded (Epub's fingerprint.bin).
+    uint32_t centralDirSize = 0;
+    uint32_t fileSize = 0;
+    // The archive's FAT modify stamp, (date << 16) | time, 0 when unreadable. A file the firmware wrote while the clock
+    // was unsynced carries 1980-01-01, so it tells such files apart by nothing.
+    uint32_t modified = 0;
   };
 
   // A name for a batch walk to find (FNV-1a 64 of the normalised path, and its length), and the
@@ -340,6 +347,9 @@ class ZipFile {
   // item read) can harvest details() after a successful operation and seed the
   // next instance, eliminating the repeated scans (~15 per book-open observed).
   const ZipDetails& details() const { return zipDetails; }
+  // details() as the EOCD search finds them, searching now when no operation has yet; null when the archive has no
+  // EOCD (not a ZIP, or unreadable).
+  const ZipDetails* loadDetails() { return loadZipDetails() ? &zipDetails : nullptr; }
   void seedDetails(const ZipDetails& d) {
     if (d.isSet && !zipDetails.isSet) zipDetails = d;
   }
