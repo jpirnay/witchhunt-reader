@@ -52,9 +52,11 @@ void ScreenRepairActivity::runRepairCycle() {
 
   // HALF rather than FAST throughout. FAST is the differential bank, which drives only what
   // changed -- and after the first black push nothing does. HALF is the clean bank, the one
-  // waveform on this board that drives every pixel every time, which is the whole exercise.
+  // waveform on this board that drives every pixel every time, which is the whole exercise. On the X3 each push
+  // keeps the full sync the plain HALF no longer runs (requestPanelSync()), as the repair always had.
   const auto drive = [this](const uint8_t colour) {
     renderer.clearScreen(colour);
+    renderer.requestPanelSync();
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
   };
 

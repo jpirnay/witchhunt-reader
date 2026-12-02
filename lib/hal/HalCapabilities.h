@@ -113,9 +113,12 @@ static_assert(!usbPresenceFromFuelGauge(BoardConfig::XTEINK_X4) &&
 // --- Display -----------------------------------------------------------------
 
 // A genuine silicon quirk, and the one case B0 allows to key on the controller:
-// the UC8253 needs extra settle passes after a half refresh or it ghosts. This
-// is a property of the panel controller, not of "being an X3" — a future UC8253
-// board would need it too, and an SSD1677 X3 variant would not.
+// the UC8253 has a full sync (`_full`, `_normal` settle passes, a `_fast` settle)
+// beside its plain `_half`, armed by HalDisplay only when asked for (sleep screens,
+// Screen Repair) and for a HALF that is the first refresh since begin(); every other
+// HALF is the plain `_half`, which clears FAST residue (2026-12-01). This is a
+// property of the panel controller, not of "being an X3" — a future UC8253 board
+// would have it too, and an SSD1677 X3 variant would not.
 inline bool panelNeedsHalfRefreshSettle() {
   return BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8253;
 }

@@ -185,10 +185,15 @@ int sleepEqualizeBlend(const GfxRenderer& renderer) {
 // what keeps the BW frame intact for them while the next plane is drawn into the write buffer.
 // Once the secondary is released or lent there is no swap, and the plane would overwrite the very
 // frame they re-read, so the base has to finish before anything draws again.
+//
+// Every sleep screen's HALF through displayBuffer() asks for the panel sync first (requestPanelSync()): a sleep
+// screen stays up for hours, so on the X3 it keeps the full sync that every other HALF gave up for the plain `_half`
+// (docs/superpowers/specs/2026-12-02-refresh-policy-design.md, 6.4). The async start above never had it.
 void shipSleepGrayBase(const GfxRenderer& renderer) {
   if (renderer.hasSecondaryBuffer()) {
     renderer.triggerDisplayAsync(HalDisplay::HALF_REFRESH);
   } else {
+    renderer.requestPanelSync();
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
   }
 }
@@ -775,6 +780,7 @@ void SleepActivity::renderDefaultSleepScreen() const {
     renderer.invertScreen();
   }
 
+  renderer.requestPanelSync();
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
 
@@ -1127,6 +1133,7 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
   }
 
   if (!hasGreyscale) {
+    renderer.requestPanelSync();
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
   } else {
     // Absolute planes for the BMP sleep screen follow crosspoint-reader PR
@@ -1299,6 +1306,7 @@ void SleepActivity::renderCoverSleepScreen() const {
 
 void SleepActivity::renderBlankSleepScreen() const {
   renderer.clearScreen();
+  renderer.requestPanelSync();
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
 
@@ -1308,8 +1316,9 @@ void SleepActivity::renderLastScreenSleepScreen() const {
   // it before the boot screen would otherwise paint.
   const auto pageHeight = renderer.getScreenHeight();
   renderer.drawImage(MoonIcon, 0, pageHeight - MOONICON_HEIGHT, MOONICON_WIDTH, MOONICON_HEIGHT);
-  renderer.displayBuffer(DarkMode::moonGoesOutFast(renderer.isOutputInverted()) ? HalDisplay::FAST_REFRESH
-                                                                                : HalDisplay::HALF_REFRESH);
+  const bool moonFast = DarkMode::moonGoesOutFast(renderer.isOutputInverted());
+  if (!moonFast) renderer.requestPanelSync();
+  renderer.displayBuffer(moonFast ? HalDisplay::FAST_REFRESH : HalDisplay::HALF_REFRESH);
 }
 
 void SleepActivity::renderOverlaySleepScreen() const {
@@ -1461,5 +1470,6 @@ void SleepActivity::renderOverlaySleepScreen() const {
   }
 
   renderer.setOrientation(savedOrientation);
+  renderer.requestPanelSync();
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
