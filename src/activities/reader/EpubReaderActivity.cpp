@@ -1224,7 +1224,7 @@ void EpubReaderActivity::loop() {
           (ev.button == MappedInputManager::Button::Right && SETTINGS.btnLongRight == BA::BTN_DEFAULT && leftIsPrev) ||
           (ev.button == MappedInputManager::Button::Left && SETTINGS.btnLongLeft == BA::BTN_DEFAULT && !leftIsPrev);
       if (prevChapter || nextChapter) {
-        onButtonAction(nextChapter ? BA::BTN_NEXT_SECTION : BA::BTN_PREV_SECTION);
+        onButtonAction(nextChapter ? BA::BTN_NEXT_SECTION : BA::BTN_PREV_SECTION, 0);
         return;
       }
     }
@@ -4611,11 +4611,22 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn) {
   requestUpdate();
 }
 
-void EpubReaderActivity::jumpPages(const bool isForwardTurn, const int count) {
+void EpubReaderActivity::jumpPages(const bool isForwardTurn, const int count, const bool afterTurn) {
   // One lock for the whole jump, like pageTurn(): the render task publishes the deferred-AA page
   // and the pre-render flags, and a jump that lands in a render's unlocked waveform window must
   // not interleave with that.
   RenderLock lock(*this);
+  // A jump stops at the first chapter edge it crosses: the crossing step drops the section, and the next step finds
+  // none. When the turn ahead of this jump crossed one, it was the whole jump. It did when it left the reader in a
+  // chapter not loaded yet, or on the edge of the one it entered, where a turn within a chapter never lands: page 0
+  // going forward; going back, the last page, or while that chapter builds, the last-page target still unresolved.
+  const auto turnCrossedChapter = [&] {
+    if (!section) return true;
+    if (isForwardTurn) return section->currentPage == 0;
+    if (section->hasActiveBuild()) return navTarget.kind != NavigationTarget::Kind::Page;
+    return section->currentPage == section->pageCount - 1;
+  };
+  if (afterTurn && turnCrossedChapter()) return;
   // The same hand-off pageTurn() makes on its non-pre-rendered path. Without it the jump's render
   // request reached render() with the old page's deferred AA still owed and that page's
   // pre-render still armed, was classified as a PreRender and shelved ("PreRender deferred: AA
@@ -9345,11 +9356,11 @@ void EpubReaderActivity::onReaderBarsClosed(const ActivityResult& result) {
       openReaderMenu();
       return;
     case ReaderBarsResult::Action::PrevChapter:
-      onButtonAction(CrossPointSettings::BTN_PREV_SECTION);
+      onButtonAction(CrossPointSettings::BTN_PREV_SECTION, 0);
       requestUpdate();
       return;
     case ReaderBarsResult::Action::NextChapter:
-      onButtonAction(CrossPointSettings::BTN_NEXT_SECTION);
+      onButtonAction(CrossPointSettings::BTN_NEXT_SECTION, 0);
       requestUpdate();
       return;
     case ReaderBarsResult::Action::GoToPercent:
@@ -9708,7 +9719,8 @@ bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, con
   return false;
 }
 
-void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action) {
+void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,
+                                        const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
   switch (action) {
     case BA::BTN_PAGE_FORWARD:
@@ -9718,10 +9730,10 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       pageTurn(false);
       break;
     case BA::BTN_PAGE_FORWARD_10:
-      jumpPages(true, 10);
+      jumpPages(true, 10 - pagesTurnedAhead, pagesTurnedAhead > 0);
       break;
     case BA::BTN_PAGE_BACK_10:
-      jumpPages(false, 10);
+      jumpPages(false, 10 - pagesTurnedAhead, pagesTurnedAhead > 0);
       break;
     case BA::BTN_STAR_PAGE: {
       RenderLock lock(*this);

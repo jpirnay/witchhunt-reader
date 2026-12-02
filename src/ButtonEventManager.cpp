@@ -40,8 +40,7 @@ ButtonEventManager::Button ButtonEventManager::pairedAlias(const Button button) 
 // action. That is why Up/Down resolve to the PageBack/PageForward settings (there are
 // no separate btnDoubleUp/Down) and why the forced mask is tested across the pair.
 bool ButtonEventManager::hasDoubleAction(const Button button) const {
-  const uint32_t pairMask = (1u << static_cast<int>(button)) | (1u << static_cast<int>(pairedAlias(button)));
-  if (forcedDoubleMask & pairMask) {
+  if (doubleForced(button)) {
     return true;
   }
   const uint8_t action = configuredDoubleAction(button);
@@ -106,12 +105,13 @@ ButtonEventManager::PressLog ButtonEventManager::pressLog(const Button button) c
   return {s.pressCount, s.loggedPressMs, s.priorLoggedPressMs};
 }
 
-void ButtonEventManager::pushEvent(const Button button, const PressType type, const unsigned long pressMs) {
+void ButtonEventManager::pushEvent(const Button button, const PressType type, const unsigned long pressMs,
+                                   const bool shortWentAhead) {
   const int next = (eventTail + 1) % EVENT_BUF;
   // Full means a screen that polls has left its events here. A press that waits on this queue to
   // reach that screen must not be the one given up (MappedInputManager::setConfirmWaitsForGesture).
   if (next == eventHead) eventHead = (eventHead + 1) % EVENT_BUF;
-  eventBuf[eventTail] = {button, type, pressMs};
+  eventBuf[eventTail] = {.button = button, .type = type, .pressMs = pressMs, .shortWentAhead = shortWentAhead};
   eventTail = next;
 }
 
@@ -125,14 +125,14 @@ void ButtonEventManager::pushEventFront(const ButtonEvent& event) {
 bool ButtonEventManager::isShortPending(const Button button) const {
   const int idx = buttonToIndex(button);
   if (idx < 0) return false;
-  return buttons[idx].state == State::ReleasedOnce;
+  return buttons[idx].gesture.shortPending();
 }
 
 bool ButtonEventManager::isGestureInFlight() const { return eventHead != eventTail || isMidGesture(); }
 
 bool ButtonEventManager::isMidGesture() const {
   for (const auto& b : buttons) {
-    if (b.state != State::Idle) return true;
+    if (b.gesture.midGesture()) return true;
   }
   return false;
 }
@@ -146,9 +146,7 @@ bool ButtonEventManager::consumeEvent(ButtonEvent& out) {
 
 void ButtonEventManager::drain() {
   for (auto& b : buttons) {
-    b.state = State::Idle;
-    b.pressDownTime = 0;
-    b.releaseTime = 0;
+    b.gesture.reset();
     b.loggedPressMs = 0;
     b.priorLoggedPressMs = 0;
     b.pressCount = 0;
@@ -164,6 +162,55 @@ void ButtonEventManager::drain() {
   input.flushTouchEvents();
 }
 
+namespace {
+
+enum class PageStep : uint8_t { None, Back, Forward };
+
+// The page a Short turns with `action` on `button` (named as the settings name it: PageBack, not Up): a page turn set
+// on it, or the reader's own turn on a page key left at its default.
+PageStep shortStep(const MappedInputManager::Button button, const uint8_t action) {
+  using B = MappedInputManager::Button;
+  switch (action) {
+    case CrossPointSettings::BTN_PAGE_BACK:
+      return PageStep::Back;
+    case CrossPointSettings::BTN_PAGE_FORWARD:
+      return PageStep::Forward;
+    case CrossPointSettings::BTN_DEFAULT:
+      if (button == B::Left || button == B::PageBack) return PageStep::Back;
+      if (button == B::Right || button == B::PageForward) return PageStep::Forward;
+      return PageStep::None;
+    default:
+      return PageStep::None;
+  }
+}
+
+PageStep jumpStep(const uint8_t action) {
+  switch (action) {
+    case CrossPointSettings::BTN_PAGE_BACK_10:
+      return PageStep::Back;
+    case CrossPointSettings::BTN_PAGE_FORWARD_10:
+      return PageStep::Forward;
+    default:
+      return PageStep::None;
+  }
+}
+
+}  // namespace
+
+bool ButtonEventManager::shortGoesAheadOfDouble(const Button button) {
+  // Up and Down under their twins' names, as configuredDoubleAction() reads them: one physical key, one policy.
+  const Button named = button == Button::Up || button == Button::Down ? pairedAlias(button) : button;
+  const PageStep turns = shortStep(named, configuredAction(named, PressType::Short));
+  return turns != PageStep::None && turns == jumpStep(configuredDoubleAction(named));
+}
+
+PressGesture::DoublePolicy ButtonEventManager::doublePolicy(const Button button) const {
+  if (!hasDoubleAction(button)) return PressGesture::DoublePolicy::None;
+  // A double forced on (forceDoubleAction) is the screen's own, whatever the settings say.
+  if (!doubleForced(button) && shortGoesAheadOfDouble(button)) return PressGesture::DoublePolicy::ShortAhead;
+  return PressGesture::DoublePolicy::WaitForDouble;
+}
+
 void ButtonEventManager::applyEdge(const int idx, const Button btn, const bool pressed, const unsigned long t) {
   PerButton& s = buttons[idx];
   // Count and time every press-down edge before the state machine has its say: pressLog() has to
@@ -174,80 +221,9 @@ void ButtonEventManager::applyEdge(const int idx, const Button btn, const bool p
     s.loggedPressMs = t;
     s.pressCount++;
   }
-  switch (s.state) {
-    case State::Idle:
-      if (pressed) {
-        s.state = State::Pressed;
-        s.pressDownTime = t;
-      }
-      break;
-
-    case State::Pressed:
-      if (!pressed) {
-        const unsigned long heldMs = t - s.pressDownTime;
-        if (heldMs >= LONG_PRESS_MS) {
-          pushEvent(btn, PressType::Long, s.pressDownTime);
-          s.state = State::Idle;
-        } else if (hasDoubleAction(btn)) {
-          // Delay short-press decision until double-click window expires.
-          s.releaseTime = t;
-          s.state = State::ReleasedOnce;
-        } else {
-          // No double action configured — fire immediately.
-          pushEvent(btn, PressType::Short, s.pressDownTime);
-          s.state = State::Idle;
-        }
-      }
-      break;
-
-    case State::ReleasedOnce:
-      if (pressed) {
-        if (t - s.releaseTime >= DOUBLE_WINDOW_MS) {
-          // Window already elapsed before this press arrived (e.g. the loop task
-          // was blocked past it): the first press was a Short, this starts fresh.
-          pushEvent(btn, PressType::Short, s.pressDownTime);
-          s.state = State::Pressed;
-          s.pressDownTime = t;
-        } else {
-          // Second press within the window — start tracking the double.
-          s.state = State::DoublePressed;
-          s.pressDownTime = t;
-        }
-      }
-      break;
-
-    case State::DoublePressed:
-      if (!pressed) {
-        pushEvent(btn, PressType::Double, s.pressDownTime);
-        s.state = State::Idle;
-      }
-      break;
-  }
-}
-
-void ButtonEventManager::applyTimeout(const int idx, const Button btn, const unsigned long now, const bool heldNow) {
-  PerButton& s = buttons[idx];
-  switch (s.state) {
-    case State::Pressed:
-      if (heldNow && now - s.pressDownTime >= LONG_PRESS_MS) {
-        // Fire Long as soon as the hold threshold passes, without waiting for
-        // release. The eventual release edge lands in Idle and is ignored.
-        pushEvent(btn, PressType::Long, s.pressDownTime);
-        s.state = State::Idle;
-      }
-      break;
-
-    case State::ReleasedOnce:
-      if (now - s.releaseTime >= DOUBLE_WINDOW_MS) {
-        // Window expired without a second press — it was a Short.
-        pushEvent(btn, PressType::Short, s.pressDownTime);
-        s.state = State::Idle;
-      }
-      break;
-
-    default:
-      break;
-  }
+  // onEdge() reads the policy at a first release only, so a press need not ask the settings for it.
+  const auto policy = pressed ? PressGesture::DoublePolicy::None : doublePolicy(btn);
+  pushEmitted(btn, s.gesture.onEdge(pressed, t, policy));
 }
 
 void ButtonEventManager::update() {
@@ -270,6 +246,6 @@ void ButtonEventManager::update() {
   //    double-click-window expiry.
   const unsigned long now = millis();
   for (int i = 0; i < NUM_BUTTONS; i++) {
-    applyTimeout(i, ALL_BUTTONS[i], now, input.isPressed(ALL_BUTTONS[i]));
+    pushEmitted(ALL_BUTTONS[i], buttons[i].gesture.onTime(now, input.isPressed(ALL_BUTTONS[i])));
   }
 }

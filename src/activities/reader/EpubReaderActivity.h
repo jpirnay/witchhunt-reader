@@ -1441,8 +1441,9 @@ class EpubReaderActivity final : public Activity {
   void pageTurn(bool isForwardTurn);
   // Jump `count` pages (the 10-page double-click action): steps the page state under one lock
   // and makes pageTurn()'s hand-off -- drops the old page's deferred AA and pre-render -- before
-  // requesting the render. Stops early at a chapter boundary.
-  void jumpPages(bool isForwardTurn, int count);
+  // requesting the render. Stops early at a chapter boundary. `afterTurn`: the rest of a ten-page
+  // jump whose first page the same press already turned (Activity::onButtonAction's pagesTurnedAhead).
+  void jumpPages(bool isForwardTurn, int count, bool afterTurn);
 #if ENABLE_BENCHMARKS
   void runRenderBenchmark();
   std::string buildRenderBenchmarkReport(const LastRenderStats& startSnapshot, const BenchmarkAggregate& aggregate,
@@ -1605,7 +1606,7 @@ class EpubReaderActivity final : public Activity {
   const char* sendPageOnScreen() override;
 #endif
   bool shouldSkipPeriodicUpdate() const override;
-  void onButtonAction(CrossPointSettings::BUTTON_ACTION action) override;
+  void onButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead) override;
   bool handleForcedRefresh(HalDisplay::RefreshMode mode) override;
 
   // Renders the last saved page to the frame buffer without flushing to display.

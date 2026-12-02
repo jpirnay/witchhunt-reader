@@ -138,5 +138,5 @@ class MdReaderActivity final : public LineReaderActivity {
   explicit MdReaderActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Txt> txt)
       : LineReaderActivity("MdReader", "MDR", renderer, mappedInput, std::move(txt)) {}
   void render(RenderLock&&) override;
-  void onButtonAction(CrossPointSettings::BUTTON_ACTION action) override;
+  void onButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead) override;
 };

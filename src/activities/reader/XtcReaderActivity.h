@@ -39,7 +39,7 @@ class XtcReaderActivity final : public Activity {
   void render(RenderLock&&) override;
   bool isReaderActivity() const override { return true; }
   ScreenshotInfo screenshotInfo() const override;
-  void onButtonAction(CrossPointSettings::BUTTON_ACTION action) override;
+  void onButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead) override;
   bool handleForcedRefresh(HalDisplay::RefreshMode mode) override;
 
   // Renders the last saved page to the frame buffer without flushing to display.

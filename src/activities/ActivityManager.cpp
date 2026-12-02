@@ -970,13 +970,14 @@ bool ActivityManager::currentTakesButtonAction(const CrossPointSettings::BUTTON_
   return currentActivity && currentActivity->takesButtonAction(action, button);
 }
 
-void ActivityManager::dispatchButtonAction(const CrossPointSettings::BUTTON_ACTION action) {
+void ActivityManager::dispatchButtonAction(const CrossPointSettings::BUTTON_ACTION action,
+                                           const uint8_t pagesTurnedAhead) {
   // A screen other than the reader opts in per button, which this call does not know, so it is
   // let through here and vetted by the callers: main.cpp hands a reader-scoped button action to
   // such a screen only once currentTakesButtonAction() agreed, and the gesture path offers it none
   // outside the reader. Every other screen keeps the no-op onButtonAction().
   if (currentActivity) {
-    currentActivity->onButtonAction(action);
+    currentActivity->onButtonAction(action, pagesTurnedAhead);
   }
 }
 

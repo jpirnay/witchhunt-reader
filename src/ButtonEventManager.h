@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "MappedInputManager.h"
+#include "util/PressGesture.h"
 
 // Forward declaration for the global accessor used by Activity.h.
 // Defined in main.cpp alongside the ButtonEventManager instance.
@@ -13,13 +14,15 @@ ButtonEventManager& globalButtonEvents();
 //
 // Edges are produced by the background sampler (HalGPIO) and queued with the
 // millis() timestamp at which they were detected. update() drains that queue and
-// drives a per-button state machine from each discrete edge, so a complete tap
+// drives a per-button state machine (PressGesture) from each discrete edge, so a complete tap
 // that began and ended while the loop task was busy (a single drained edge pair)
 // is still classified correctly. The key latency rule:
 //   - If no double-click action is configured for a button, Short fires immediately
 //     on release (zero extra wait).
 //   - If a double-click action IS configured, Short is delayed by DOUBLE_WINDOW_MS
-//     to allow disambiguation.
+//     to allow disambiguation -- unless the double carries on from the Short (the ten-page
+//     jump on a key that turns one page the same way): then the Short fires on release all
+//     the same, and a Double after it is marked shortWentAhead (shortGoesAheadOfDouble()).
 //   - Long fires as soon as hold time >= LONG_PRESS_MS; release is not required.
 //   - Double fires on the second release within DOUBLE_WINDOW_MS.
 //
@@ -40,7 +43,7 @@ class ButtonEventManager {
   // The most events the queue holds at once: its ring keeps one slot free to tell full from empty.
   static constexpr int MAX_QUEUED_EVENTS = 15;
 
-  enum class PressType { Short, Double, Long };
+  using PressType = PressGesture::Kind;
 
   struct ButtonEvent {
     Button button;
@@ -54,11 +57,13 @@ class ButtonEventManager {
     // A screen that polls leaves its events in the queue, so main.cpp meets this one again every
     // frame. Set once it has passed the press on to those screens.
     bool offeredToPolling = false;
+    // A Double whose first press already went out as a Short: of a ten-page jump, one page is turned.
+    bool shortWentAhead = false;
   };
 
   // Timing constants (milliseconds)
-  static constexpr unsigned long LONG_PRESS_MS = 1000;
-  static constexpr unsigned long DOUBLE_WINDOW_MS = 300;
+  static constexpr unsigned long LONG_PRESS_MS = PressGesture::LONG_PRESS_MS;
+  static constexpr unsigned long DOUBLE_WINDOW_MS = PressGesture::DOUBLE_WINDOW_MS;
 
   explicit ButtonEventManager(MappedInputManager& input) : input(input) {}
 
@@ -115,6 +120,12 @@ class ButtonEventManager {
   // ButtonEventManager queries CrossPointSettings internally. Answers identically for
   // both names of an aliased pair, so one physical button always has one wait policy.
   bool hasDoubleAction(Button button) const;
+  // Whether this button's Short may fire on release although a double action is configured: the
+  // double is the ten-page jump the same way the Short turns one page, so a Double after it jumps
+  // the other nine pages and lands where the double alone would have. Read the settings before a
+  // right-to-left page mirrors Left and Right: main.cpp mirrors a set action and the reader its own
+  // default, both or neither on one key, so the two still agree. Same answer for both names of a pair.
+  static bool shortGoesAheadOfDouble(Button button);
 
   // Whether a reader activity is on top. Set once from main.cpp; until it is, every configured
   // double action is assumed to apply and its key waits out the double-click window.
@@ -144,6 +155,10 @@ class ButtonEventManager {
   };
 
   uint32_t forcedDoubleMask = 0;
+  // forceDoubleAction() is on for this key under either of its names.
+  bool doubleForced(Button button) const {
+    return (forcedDoubleMask & ((1u << static_cast<int>(button)) | (1u << static_cast<int>(pairedAlias(button))))) != 0;
+  }
 
   ReaderOnTopQuery readerOnTopQuery = nullptr;
 
@@ -151,13 +166,9 @@ class ButtonEventManager {
   // so both names of a physical key share one wait policy.
   static uint8_t configuredDoubleAction(Button button);
 
-  enum class State { Idle, Pressed, ReleasedOnce, DoublePressed };
-
   struct PerButton {
-    State state = State::Idle;
-    unsigned long pressDownTime = 0;  // when the current (or first) press started
-    unsigned long releaseTime = 0;    // when the first release happened (for double-click window)
-    // Independent of the FSM above: every press-down edge is counted and timed, whatever state
+    PressGesture gesture;
+    // Independent of the gesture: every press-down edge is counted and timed, whatever state
     // the machine is in and whatever it decides to do with it. See pressLog().
     unsigned long loggedPressMs = 0;
     unsigned long priorLoggedPressMs = 0;
@@ -174,14 +185,17 @@ class ButtonEventManager {
 
   MappedInputManager& input;
 
-  void pushEvent(Button button, PressType type, unsigned long pressMs);
+  void pushEvent(Button button, PressType type, unsigned long pressMs, bool shortWentAhead);
+  // Queues what a button's gesture decided, if it decided anything.
+  void pushEmitted(Button button, const PressGesture::Emit& emitted) {
+    if (emitted.fired) pushEvent(button, emitted.kind, emitted.pressMs, emitted.shortWentAhead);
+  }
   // The other logical name for the same physical button (Up<->PageBack,
   // Down<->PageForward); the button itself when it has no alias.
   static Button pairedAlias(Button button);
+  // How a first release of `button` waits for a second press, from the settings now.
+  PressGesture::DoublePolicy doublePolicy(Button button) const;
   // Advance one button's FSM on a discrete press/release edge captured at time t.
   void applyEdge(int idx, Button btn, bool pressed, unsigned long t);
-  // Advance one button's FSM on elapsed time (long-press-while-held, double-window
-  // expiry), evaluated at `now` against whether the button is currently held.
-  void applyTimeout(int idx, Button btn, unsigned long now, bool heldNow);
   static int buttonToIndex(Button button);
 };

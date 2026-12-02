@@ -643,7 +643,7 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
   return true;
 }
 
-void TxtReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action) {
+void TxtReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action, const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
   auto clampPage = [this]() {
     if (currentPage < 0) currentPage = 0;
@@ -668,7 +668,7 @@ void TxtReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
       break;
     case BA::BTN_PAGE_FORWARD_10: {
       const int prevPage = currentPage;
-      currentPage += 10;
+      currentPage += 10 - pagesTurnedAhead;
       clampPage();
       // cppcheck-suppress knownConditionTrueFalse
       if (currentPage != prevPage) {
@@ -680,7 +680,7 @@ void TxtReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
     }
     case BA::BTN_PAGE_BACK_10: {
       const int prevPage = currentPage;
-      currentPage -= 10;
+      currentPage -= 10 - pagesTurnedAhead;
       clampPage();
       // cppcheck-suppress knownConditionTrueFalse
       if (currentPage != prevPage) {

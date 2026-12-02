@@ -350,8 +350,9 @@ AA is each firmware's default on the board: two passes on the X3 for both; on th
 passes (one pass is a setting) and CrossPoint always uses one pass. On the X4 Pro Witch Reader opens a chapter without
 a cache faster in every mode, and turns AA pages faster; without AA the two turn pages alike. Without AA CrossPoint
 reopened a chapter slightly faster (2.6 s against 2.8 s, measured before the last of 2.53's changes to opening a
-book). Witch Reader's default binds "skip 10 pages" to a double press of the page keys, which makes every single
-press wait out the double-press window (about 0.33 s on the X3); it was set to Ignore for these runs.
+book). Witch Reader's default binds "skip 10 pages" to a double press of the page keys, which then made every single
+press wait out the double-press window (about 0.33 s on the X3); it was set to Ignore for these runs. A single press
+no longer waits for that double (`ButtonEventManager::shortGoesAheadOfDouble()`).
 
 **BOOX Picco**
 
