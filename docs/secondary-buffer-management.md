@@ -131,6 +131,11 @@ below do not ask it yet.
   DTM1. One short pass, not an inverting clear.
 - **FULL:** DTM1 ← white, `_full` bank, long timing. FULL also runs for any request while
   `_redRamSynced` is false, a resync is pending or boot full-syncs remain.
+- **Full sync (resync):** `_full`, then `_normal` passes and a `_fast` settle, about 2.2 s. The firmware asks for it
+  (`HalDisplay::armSettleFor`) only for a requested sync (`GfxRenderer::requestPanelSync()`: sleep screens and Screen
+  Repair) and for a HALF that is the first refresh since `begin()` (the boot and wake paint, one `_normal` pass). Every
+  other HALF is the plain `_half` (433-462 ms), whichever entry point ships it (`HalfSettlePlan`). A Dark Mode switch
+  still arms it from `setInverted()`.
 - **Grayscale overlay** (reader AA): LSB → DTM1, MSB → DTM2, `gc` nudge bank.
 - **Grayscale absolute** (sleep cover, BMP viewer): `beginGrayscale(Absolute)` first pushes a real B/W
   base through `displayGrayscaleBase()`; the planes then go out under a bank that leaves WW and BB
