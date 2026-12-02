@@ -353,6 +353,57 @@ TEST(JpegDecoder, HalfScaleIsTheMeanOfTheFullDecode) {
 }
 
 // ---------------------------------------------------------------------------
+// SOI opens a JPEG (image decoder review 2026-11-30, S6). TJpgDec searched for it a byte at a time to
+// the end of the input, so the cover path read a large file that is no JPEG to its end, one input call
+// per byte. jd_prepare() now refuses anything else after two bytes: also a JPEG behind junk, which
+// libjpeg and the firmware's other JPEG paths refuse as well.
+// ---------------------------------------------------------------------------
+TEST(JpegDecoder, PrepareRefusesAStreamThatDoesNotOpenWithSoi) {
+  struct Input {
+    std::vector<uint8_t> bytes;
+    size_t pos = 0;
+    int calls = 0;
+  };
+  const auto prepare = [](Input& in) {
+    std::vector<uint8_t> pool(32 * 1024);
+    JDEC jdec;
+    return jd_prepare(
+        &jdec,
+        [](JDEC* jd, uint8_t* buf, const size_t n) -> size_t {
+          auto& in = *static_cast<Input*>(jd->device);
+          ++in.calls;
+          const size_t take = std::min(n, in.bytes.size() - in.pos);
+          if (buf) memcpy(buf, in.bytes.data() + in.pos, take);
+          in.pos += take;
+          return take;
+        },
+        pool.data(), pool.size(), &in);
+  };
+  std::vector<uint8_t> jpeg;
+  {
+    FILE* fp = fopen(fixture("busy_gray.jpg").c_str(), "rb");
+    ASSERT_NE(fp, nullptr);
+    for (int c; (c = fgetc(fp)) != EOF;) jpeg.push_back(static_cast<uint8_t>(c));
+    fclose(fp);
+  }
+
+  Input valid{jpeg};
+  EXPECT_EQ(prepare(valid), JDR_OK);
+
+  Input noJpeg{std::vector<uint8_t>(1 << 20, 0x5A)};
+  EXPECT_EQ(prepare(noJpeg), JDR_FMT1);
+  EXPECT_EQ(noJpeg.pos, 2u) << "read past the first two bytes";
+  EXPECT_EQ(noJpeg.calls, 1);
+
+  Input behindJunk{std::vector<uint8_t>(16 + jpeg.size(), 0x00)};
+  std::copy(jpeg.begin(), jpeg.end(), behindJunk.bytes.begin() + 16);
+  EXPECT_EQ(prepare(behindJunk), JDR_FMT1);
+
+  Input oneByte{{0xFF}};
+  EXPECT_EQ(prepare(oneByte), JDR_INP);
+}
+
+// ---------------------------------------------------------------------------
 // The decoder's exact output, pinned: each baseline fixture at every scale, as the result, the
 // extent and a hash of the pixels. Between them the fixtures take every MCU layout (one-block gray,
 // 1x1, 2x1 and 2x2 colour, part-filled at the edges), Huffman codes longer than the 10-bit lookup,
