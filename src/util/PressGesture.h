@@ -54,8 +54,9 @@ class PressGesture {
  private:
   enum class State : uint8_t { Idle, Pressed, ReleasedOnce, DoublePressed };
 
+  // The two one-byte fields side by side: one of these per button name, nine of them, in DRAM on the C3.
   State state = State::Idle;
+  bool shortSent = false;           // the first press's Short went out at its release (ShortAhead)
   unsigned long pressDownTime = 0;  // when the current (or first) press started
   unsigned long releaseTime = 0;    // when the first release happened (for the double window)
-  bool shortSent = false;           // the first press's Short went out at its release (ShortAhead)
 };
