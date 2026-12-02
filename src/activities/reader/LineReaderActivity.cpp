@@ -211,7 +211,8 @@ void LineReaderActivity::applyOrientation(const uint8_t orientation) {
   requestUpdate();
 }
 
-void LineReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action) {
+void LineReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,
+                                        const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
   switch (action) {
     // Routed through the same helpers the buttons use, so the end-of-book handoff to the
@@ -226,7 +227,7 @@ void LineReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       // max(0, ...) because totalPages is 0 for an empty file (MdReaderActivity::buildPageIndex
       // returns early on a zero-byte document), and the naive clamp to totalPages - 1 would
       // land currentPage on -1 and render off the end of pageOffsets.
-      const int target = std::min(currentPage + 10, std::max(0, totalPages - 1));
+      const int target = std::min(currentPage + 10 - pagesTurnedAhead, std::max(0, totalPages - 1));
       if (target != currentPage) {
         currentPage = target;
         onPageChanged();
@@ -237,7 +238,7 @@ void LineReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       break;
     }
     case BA::BTN_PAGE_BACK_10: {
-      const int target = std::max(currentPage - 10, 0);
+      const int target = std::max(currentPage - (10 - pagesTurnedAhead), 0);
       if (target != currentPage) {
         currentPage = target;
         onPageChanged();

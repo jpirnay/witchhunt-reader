@@ -23,6 +23,11 @@ PressGesture::Emit PressGesture::onEdge(const bool pressed, const unsigned long 
           releaseTime = t;
           state = State::ReleasedOnce;
           return {};
+        case DoublePolicy::ShortAhead:
+          releaseTime = t;
+          state = State::ReleasedOnce;
+          shortSent = true;
+          return {true, Kind::Short, pressDownTime};
       }
       return {};
 
@@ -31,9 +36,10 @@ PressGesture::Emit PressGesture::onEdge(const bool pressed, const unsigned long 
       if (t - releaseTime >= DOUBLE_WINDOW_MS) {
         // The window had run out before this press arrived (the loop task was busy past it): the first press was a
         // Short, and this one starts afresh.
-        const Emit first{true, Kind::Short, pressDownTime};
+        const Emit first{!shortSent, Kind::Short, pressDownTime};
         state = State::Pressed;
         pressDownTime = t;
+        shortSent = false;
         return first;
       }
       state = State::DoublePressed;
@@ -41,10 +47,13 @@ PressGesture::Emit PressGesture::onEdge(const bool pressed, const unsigned long 
       return {};
     }
 
-    case State::DoublePressed:
+    case State::DoublePressed: {
       if (pressed) return {};
+      const Emit pair{true, Kind::Double, pressDownTime, shortSent};
       state = State::Idle;
-      return {true, Kind::Double, pressDownTime};
+      shortSent = false;
+      return pair;
+    }
   }
   return {};
 }
@@ -62,8 +71,10 @@ PressGesture::Emit PressGesture::onTime(const unsigned long now, const bool held
 
     case State::ReleasedOnce:
       if (now - releaseTime >= DOUBLE_WINDOW_MS) {
+        const Emit single{!shortSent, Kind::Short, pressDownTime};
         state = State::Idle;
-        return {true, Kind::Short, pressDownTime};
+        shortSent = false;
+        return single;
       }
       return {};
 

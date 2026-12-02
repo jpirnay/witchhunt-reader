@@ -1152,7 +1152,7 @@ void MdReaderActivity::savePageIndexCache() const {
   LOG_DBG("MDR", "Saved page index cache: %d pages", totalPages);
 }
 
-void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action) {
+void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action, const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
   auto clampPage = [this]() {
     if (totalPages == 0) {
@@ -1182,13 +1182,13 @@ void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION ac
       }
       break;
     case BA::BTN_PAGE_FORWARD_10:
-      currentPage += 10;
+      currentPage += 10 - pagesTurnedAhead;
       clampPage();
       onPageChanged();
       requestUpdate();
       break;
     case BA::BTN_PAGE_BACK_10:
-      currentPage -= 10;
+      currentPage -= 10 - pagesTurnedAhead;
       clampPage();
       onPageChanged();
       requestUpdate();

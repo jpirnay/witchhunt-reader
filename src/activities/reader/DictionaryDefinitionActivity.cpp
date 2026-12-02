@@ -138,7 +138,8 @@ bool DictionaryDefinitionActivity::takesButtonAction(const CrossPointSettings::B
   return button == MappedInputManager::Button::Power && (action == BA::BTN_PAGE_FORWARD || action == BA::BTN_PAGE_BACK);
 }
 
-void DictionaryDefinitionActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action) {
+void DictionaryDefinitionActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,
+                                                  uint8_t /*pagesTurnedAhead*/) {
   using BA = CrossPointSettings::BUTTON_ACTION;
   switch (action) {
     case BA::BTN_PAGE_FORWARD:

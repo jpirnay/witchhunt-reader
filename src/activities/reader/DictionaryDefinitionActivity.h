@@ -61,7 +61,7 @@ class DictionaryDefinitionActivity final : public Activity {
   void loop() override;
   void render(RenderLock&&) override;
   bool takesButtonAction(CrossPointSettings::BUTTON_ACTION action, MappedInputManager::Button button) const override;
-  void onButtonAction(CrossPointSettings::BUTTON_ACTION action) override;
+  void onButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead) override;
 
  private:
   void nextPage();

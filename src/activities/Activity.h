@@ -217,7 +217,10 @@ class Activity {
   // Called by ActivityManager when a globally-configured button action targets the
   // current activity. Override in reader activities to handle reader-specific actions.
   // Non-reader activities can ignore this (default is no-op).
-  virtual void onButtonAction(CrossPointSettings::BUTTON_ACTION) {}
+  // `pagesTurnedAhead`: for the ten-page jumps, the pages the same press's Short already turned
+  // (ButtonEventManager::shortGoesAheadOfDouble(): the Short does not wait for the Double); jump the
+  // rest. 0 for every other action and every other press.
+  virtual void onButtonAction(CrossPointSettings::BUTTON_ACTION, uint8_t /*pagesTurnedAhead*/) {}
 
   // Whether a reader-scoped `action` configured on `button` comes here through onButtonAction()
   // although this is not the reader. Off that screen the press normally falls through raw, so the

@@ -2432,13 +2432,14 @@ void loop() {
     // gesture path runs exactly the same code: a gesture bound to "Reader Menu"
     // must do precisely what a button bound to it does, and two copies of this
     // ladder would not stay that way. Returns false only when the device is on
-    // its way into deep sleep and the caller must stop.
-    auto runAction = [&](const BA action) -> bool {
+    // its way into deep sleep and the caller must stop. `pagesTurnedAhead`: a Double
+    // whose Short already turned a page (ButtonEvent::shortWentAhead).
+    auto runAction = [&](const BA action, const uint8_t pagesTurnedAhead) -> bool {
       // A reader action is the screen's to carry out (Activity::onButtonAction()). Whether it reaches the screen at
       // all is decided before this is called: the button loop below lets it fall through outside the reader, and
       // the gesture path does not claim the contact.
       if (isReaderScopedAction(action)) {
-        activityManager.dispatchButtonAction(action);
+        activityManager.dispatchButtonAction(action, pagesTurnedAhead);
         return true;
       }
       switch (action) {
@@ -2597,6 +2598,19 @@ void loop() {
     const auto leaveToScreen = [&](const ButtonEventManager::ButtonEvent& event) {
       if (defaultCount < ButtonEventManager::MAX_QUEUED_EVENTS) defaultEvents[defaultCount++] = event;
     };
+    // Takes back a Short of `button` left to the screen in this pass; false when there is none.
+    const auto takeShortLeftToScreen = [&](const B button) {
+      for (int i = 0; i < defaultCount; ++i) {
+        const ButtonEventManager::ButtonEvent& left = defaultEvents[i];
+        if (left.button != button || left.type != ButtonEventManager::PressType::Short || left.bypassActionMapping) {
+          continue;
+        }
+        for (int j = i; j + 1 < defaultCount; ++j) defaultEvents[j] = defaultEvents[j + 1];
+        --defaultCount;
+        return true;
+      }
+      return false;
+    };
     while (buttonEventManager.consumeEvent(ev)) {
       if (ev.bypassActionMapping) {
         leaveToScreen(ev);
@@ -2614,7 +2628,12 @@ void loop() {
         leaveToScreen(ev);
         continue;
       }
-      if (!runAction(static_cast<BA>(action))) return;
+      // A Double whose Short went ahead jumps the rest of the way once the screen has turned the Short's page. When
+      // both came in this one pass, that Short is still here, waiting for the screen, which turns its page after this
+      // runs: the pair is then one whole double again, and the Short is dropped.
+      uint8_t pagesTurnedAhead = ev.shortWentAhead ? 1 : 0;
+      if (pagesTurnedAhead > 0 && takeShortLeftToScreen(ev.button)) pagesTurnedAhead = 0;
+      if (!runAction(static_cast<BA>(action), pagesTurnedAhead)) return;
     }
 
     for (int i = defaultCount - 1; i >= 0; --i) {
@@ -2644,7 +2663,7 @@ void loop() {
       BA gestureAction = BA::BTN_DEFAULT;
       if (gestureEventManager.consumeAction(gestureAction, activityManager.currentIsReaderActivity(),
                                             mirrorLeftRight) &&
-          !runAction(gestureAction)) {
+          !runAction(gestureAction, 0)) {
         return;
       }
     }

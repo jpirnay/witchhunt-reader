@@ -54,6 +54,7 @@ TEST(PressGesture, ASecondPressInsideTheWindowMakesADouble) {
     ASSERT_TRUE(e.fired) << gap;
     EXPECT_EQ(e.kind, Kind::Double);
     EXPECT_EQ(e.pressMs, 1080 + gap) << "the second press's time";
+    EXPECT_FALSE(e.shortWentAhead);
     EXPECT_FALSE(g.midGesture());
   }
 }
@@ -99,4 +100,58 @@ TEST(PressGesture, ResetForgetsAGestureInFlight) {
   g.reset();
   EXPECT_FALSE(g.midGesture());
   EXPECT_FALSE(g.onTime(1080 + WINDOW, false).fired);
+}
+
+// ShortAhead: the double carries on from the Short (the ten-page jump on a key that turns one page), so the page turns
+// at the release, and a second press inside the window still makes the Double that jumps the rest.
+TEST(PressGesture, AShortThatGoesAheadFiresAtTheReleaseAndTheWindowEndsQuietly) {
+  PressGesture g;
+  const auto e = tap(g, 1000, 1080, Policy::ShortAhead);
+  ASSERT_TRUE(e.fired);
+  EXPECT_EQ(e.kind, Kind::Short);
+  EXPECT_EQ(e.pressMs, 1000u);
+  EXPECT_FALSE(g.shortPending()) << "nothing pending: the Short is out";
+  EXPECT_TRUE(g.midGesture()) << "a Double may still follow";
+  EXPECT_FALSE(g.onTime(1080 + WINDOW - 1, false).fired);
+  EXPECT_FALSE(g.onTime(1080 + WINDOW, false).fired) << "no second Short";
+  EXPECT_FALSE(g.midGesture());
+}
+
+TEST(PressGesture, ADoubleAfterAShortThatWentAheadSaysSo) {
+  for (const unsigned long gap : {100ul, WINDOW - 1}) {
+    PressGesture g;
+    ASSERT_TRUE(tap(g, 1000, 1080, Policy::ShortAhead).fired);
+    EXPECT_FALSE(g.onEdge(true, 1080 + gap, Policy::ShortAhead).fired);
+    const auto e = g.onEdge(false, 1080 + gap + 70, Policy::ShortAhead);
+    ASSERT_TRUE(e.fired) << gap;
+    EXPECT_EQ(e.kind, Kind::Double);
+    EXPECT_TRUE(e.shortWentAhead);
+    EXPECT_EQ(e.pressMs, 1080 + gap);
+    EXPECT_FALSE(g.midGesture());
+    // The next press is a gesture of its own.
+    const auto next = tap(g, 2000, 2080, Policy::ShortAhead);
+    ASSERT_TRUE(next.fired);
+    EXPECT_EQ(next.kind, Kind::Short);
+  }
+}
+
+// A second press that reaches the gesture after the window (the loop task was busy) is a press of its own, and the
+// first, already out, is not reported again.
+TEST(PressGesture, ASecondPressAfterTheWindowDoesNotRepeatAShortThatWentAhead) {
+  PressGesture g;
+  ASSERT_TRUE(tap(g, 1000, 1080, Policy::ShortAhead).fired);
+  EXPECT_FALSE(g.onEdge(true, 1080 + WINDOW + 1, Policy::ShortAhead).fired);
+  const auto second = g.onEdge(false, 1080 + WINDOW + 60, Policy::ShortAhead);
+  ASSERT_TRUE(second.fired);
+  EXPECT_EQ(second.kind, Kind::Short);
+  EXPECT_EQ(second.pressMs, 1080 + WINDOW + 1);
+}
+
+TEST(PressGesture, ALongIsALongWhateverTheDoublePolicy) {
+  PressGesture g;
+  EXPECT_FALSE(g.onEdge(true, 1000, Policy::ShortAhead).fired);
+  const auto e = g.onTime(1000 + LONG, true);
+  ASSERT_TRUE(e.fired);
+  EXPECT_EQ(e.kind, Kind::Long);
+  EXPECT_FALSE(g.onEdge(false, 1000 + LONG + 100, Policy::ShortAhead).fired) << "no Short after the Long";
 }

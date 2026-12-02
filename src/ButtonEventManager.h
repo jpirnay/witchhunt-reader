@@ -20,7 +20,9 @@ ButtonEventManager& globalButtonEvents();
 //   - If no double-click action is configured for a button, Short fires immediately
 //     on release (zero extra wait).
 //   - If a double-click action IS configured, Short is delayed by DOUBLE_WINDOW_MS
-//     to allow disambiguation.
+//     to allow disambiguation -- unless the double carries on from the Short (the ten-page
+//     jump on a key that turns one page the same way): then the Short fires on release all
+//     the same, and a Double after it is marked shortWentAhead (shortGoesAheadOfDouble()).
 //   - Long fires as soon as hold time >= LONG_PRESS_MS; release is not required.
 //   - Double fires on the second release within DOUBLE_WINDOW_MS.
 //
@@ -55,6 +57,8 @@ class ButtonEventManager {
     // A screen that polls leaves its events in the queue, so main.cpp meets this one again every
     // frame. Set once it has passed the press on to those screens.
     bool offeredToPolling = false;
+    // A Double whose first press already went out as a Short: of a ten-page jump, one page is turned.
+    bool shortWentAhead = false;
   };
 
   // Timing constants (milliseconds)
@@ -116,6 +120,12 @@ class ButtonEventManager {
   // ButtonEventManager queries CrossPointSettings internally. Answers identically for
   // both names of an aliased pair, so one physical button always has one wait policy.
   bool hasDoubleAction(Button button) const;
+  // Whether this button's Short may fire on release although a double action is configured: the
+  // double is the ten-page jump the same way the Short turns one page, so a Double after it jumps
+  // the other nine pages and lands where the double alone would have. Read the settings before a
+  // right-to-left page mirrors Left and Right: main.cpp mirrors a set action and the reader its own
+  // default, both or neither on one key, so the two still agree. Same answer for both names of a pair.
+  static bool shortGoesAheadOfDouble(Button button);
 
   // Whether a reader activity is on top. Set once from main.cpp; until it is, every configured
   // double action is assumed to apply and its key waits out the double-click window.
@@ -145,6 +155,10 @@ class ButtonEventManager {
   };
 
   uint32_t forcedDoubleMask = 0;
+  // forceDoubleAction() is on for this key under either of its names.
+  bool doubleForced(Button button) const {
+    return (forcedDoubleMask & ((1u << static_cast<int>(button)) | (1u << static_cast<int>(pairedAlias(button))))) != 0;
+  }
 
   ReaderOnTopQuery readerOnTopQuery = nullptr;
 
@@ -171,10 +185,10 @@ class ButtonEventManager {
 
   MappedInputManager& input;
 
-  void pushEvent(Button button, PressType type, unsigned long pressMs);
+  void pushEvent(Button button, PressType type, unsigned long pressMs, bool shortWentAhead);
   // Queues what a button's gesture decided, if it decided anything.
   void pushEmitted(Button button, const PressGesture::Emit& emitted) {
-    if (emitted.fired) pushEvent(button, emitted.kind, emitted.pressMs);
+    if (emitted.fired) pushEvent(button, emitted.kind, emitted.pressMs, emitted.shortWentAhead);
   }
   // The other logical name for the same physical button (Up<->PageBack,
   // Down<->PageForward); the button itself when it has no alias.

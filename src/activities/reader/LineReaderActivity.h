@@ -121,6 +121,6 @@ class LineReaderActivity : public Activity {
   // readers reported themselves as readers -- so main.cpp routed every reader-scoped action to
   // them -- and then dropped the lot: a swipe bound to "Next page" or "Exit reader" did nothing
   // here while working in the EPUB reader.
-  void onButtonAction(CrossPointSettings::BUTTON_ACTION action) override;
+  void onButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead) override;
   bool handleForcedRefresh(HalDisplay::RefreshMode mode) override;
 };

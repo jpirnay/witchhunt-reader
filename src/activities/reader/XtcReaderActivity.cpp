@@ -157,7 +157,7 @@ void XtcReaderActivity::loop() {
           (ev.button == MappedInputManager::Button::PageForward && SETTINGS.btnLongPageForward == BA::BTN_DEFAULT) ||
           (ev.button == MappedInputManager::Button::Right && SETTINGS.btnLongRight == BA::BTN_DEFAULT);
       if (prevChapter || nextChapter) {
-        onButtonAction(nextChapter ? BA::BTN_NEXT_SECTION : BA::BTN_PREV_SECTION);
+        onButtonAction(nextChapter ? BA::BTN_NEXT_SECTION : BA::BTN_PREV_SECTION, 0);
         return;
       }
     }
@@ -480,7 +480,7 @@ bool XtcReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
   return true;
 }
 
-void XtcReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action) {
+void XtcReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action, const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
   if (!xtc) return;
   const uint32_t pageCount = xtc->getPageCount();
@@ -503,7 +503,8 @@ void XtcReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
       break;
     case BA::BTN_PAGE_FORWARD_10: {
       const uint32_t prevPage = currentPage;
-      currentPage = (currentPage + 10 < pageCount) ? currentPage + 10 : pageCount - 1;
+      const uint32_t jump = 10 - pagesTurnedAhead;
+      currentPage = (currentPage + jump < pageCount) ? currentPage + jump : pageCount - 1;
       if (currentPage != prevPage) {
         globalReadingSessionTracker().onPageTurn();
         ReaderUtils::powerPanelForTurn();
@@ -513,7 +514,8 @@ void XtcReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
     }
     case BA::BTN_PAGE_BACK_10: {
       const uint32_t prevPage = currentPage;
-      currentPage = (currentPage >= 10) ? currentPage - 10 : 0;
+      const uint32_t jump = 10 - pagesTurnedAhead;
+      currentPage = (currentPage >= jump) ? currentPage - jump : 0;
       if (currentPage != prevPage) {
         globalReadingSessionTracker().onPageTurn();
         ReaderUtils::powerPanelForTurn();

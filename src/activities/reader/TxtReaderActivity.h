@@ -36,7 +36,7 @@ class TxtReaderActivity final : public LineReaderActivity {
   explicit TxtReaderActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Txt> txt)
       : LineReaderActivity("TxtReader", "TRS", renderer, mappedInput, std::move(txt)) {}
   void render(RenderLock&&) override;
-  void onButtonAction(CrossPointSettings::BUTTON_ACTION action) override;
+  void onButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead) override;
 
   // Renders the last saved page to the frame buffer without flushing to display.
   // Used by SleepActivity to prepare the background for the overlay sleep mode.

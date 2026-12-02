@@ -40,8 +40,7 @@ ButtonEventManager::Button ButtonEventManager::pairedAlias(const Button button) 
 // action. That is why Up/Down resolve to the PageBack/PageForward settings (there are
 // no separate btnDoubleUp/Down) and why the forced mask is tested across the pair.
 bool ButtonEventManager::hasDoubleAction(const Button button) const {
-  const uint32_t pairMask = (1u << static_cast<int>(button)) | (1u << static_cast<int>(pairedAlias(button)));
-  if (forcedDoubleMask & pairMask) {
+  if (doubleForced(button)) {
     return true;
   }
   const uint8_t action = configuredDoubleAction(button);
@@ -106,12 +105,13 @@ ButtonEventManager::PressLog ButtonEventManager::pressLog(const Button button) c
   return {s.pressCount, s.loggedPressMs, s.priorLoggedPressMs};
 }
 
-void ButtonEventManager::pushEvent(const Button button, const PressType type, const unsigned long pressMs) {
+void ButtonEventManager::pushEvent(const Button button, const PressType type, const unsigned long pressMs,
+                                   const bool shortWentAhead) {
   const int next = (eventTail + 1) % EVENT_BUF;
   // Full means a screen that polls has left its events here. A press that waits on this queue to
   // reach that screen must not be the one given up (MappedInputManager::setConfirmWaitsForGesture).
   if (next == eventHead) eventHead = (eventHead + 1) % EVENT_BUF;
-  eventBuf[eventTail] = {button, type, pressMs};
+  eventBuf[eventTail] = {.button = button, .type = type, .pressMs = pressMs, .shortWentAhead = shortWentAhead};
   eventTail = next;
 }
 
@@ -162,8 +162,53 @@ void ButtonEventManager::drain() {
   input.flushTouchEvents();
 }
 
+namespace {
+
+enum class PageStep : uint8_t { None, Back, Forward };
+
+// The page a Short turns with `action` on `button` (named as the settings name it: PageBack, not Up): a page turn set
+// on it, or the reader's own turn on a page key left at its default.
+PageStep shortStep(const MappedInputManager::Button button, const uint8_t action) {
+  using B = MappedInputManager::Button;
+  switch (action) {
+    case CrossPointSettings::BTN_PAGE_BACK:
+      return PageStep::Back;
+    case CrossPointSettings::BTN_PAGE_FORWARD:
+      return PageStep::Forward;
+    case CrossPointSettings::BTN_DEFAULT:
+      if (button == B::Left || button == B::PageBack) return PageStep::Back;
+      if (button == B::Right || button == B::PageForward) return PageStep::Forward;
+      return PageStep::None;
+    default:
+      return PageStep::None;
+  }
+}
+
+PageStep jumpStep(const uint8_t action) {
+  switch (action) {
+    case CrossPointSettings::BTN_PAGE_BACK_10:
+      return PageStep::Back;
+    case CrossPointSettings::BTN_PAGE_FORWARD_10:
+      return PageStep::Forward;
+    default:
+      return PageStep::None;
+  }
+}
+
+}  // namespace
+
+bool ButtonEventManager::shortGoesAheadOfDouble(const Button button) {
+  // Up and Down under their twins' names, as configuredDoubleAction() reads them: one physical key, one policy.
+  const Button named = button == Button::Up || button == Button::Down ? pairedAlias(button) : button;
+  const PageStep turns = shortStep(named, configuredAction(named, PressType::Short));
+  return turns != PageStep::None && turns == jumpStep(configuredDoubleAction(named));
+}
+
 PressGesture::DoublePolicy ButtonEventManager::doublePolicy(const Button button) const {
-  return hasDoubleAction(button) ? PressGesture::DoublePolicy::WaitForDouble : PressGesture::DoublePolicy::None;
+  if (!hasDoubleAction(button)) return PressGesture::DoublePolicy::None;
+  // A double forced on (forceDoubleAction) is the screen's own, whatever the settings say.
+  if (!doubleForced(button) && shortGoesAheadOfDouble(button)) return PressGesture::DoublePolicy::ShortAhead;
+  return PressGesture::DoublePolicy::WaitForDouble;
 }
 
 void ButtonEventManager::applyEdge(const int idx, const Button btn, const bool pressed, const unsigned long t) {

@@ -348,7 +348,7 @@ class ActivityManager {
   // Reader-specific actions (page navigation, TOC, bookmarks, footnotes) are forwarded
   // to the reader on top, and to another screen only for what it opted into through
   // currentTakesButtonAction(); others are no-ops in other contexts.
-  void dispatchButtonAction(CrossPointSettings::BUTTON_ACTION action);
+  void dispatchButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead);
 
   // Offer a manual force refresh to the activity on top. False when it leaves the refresh to the
   // caller -- see Activity::handleForcedRefresh().
