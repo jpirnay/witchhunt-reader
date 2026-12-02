@@ -165,10 +165,16 @@ static JRESULT create_qt_tbl(                     /* 0:OK, !0:Failed */
     ndata -= 65;
     d = *data++;                                        /* Get table property */
     if (d & 0xF0) return JDR_FMT1;                      /* Err: not 8-bit resolution */
-    i = d & 3;                                          /* Get table ID */
-    pb = alloc_pool(jd, 64 * sizeof(int32_t));          /* Allocate a memory block for the table */
-    if (!pb) return JDR_MEM1;                           /* Err: not enough memory */
-    jd->qttbl[i] = pb;                                  /* Register the table */
+    i = d & 3; /* Get table ID */
+    /* CrossPoint: a table defined again is written over the first (the last definition before the scan counts,
+    /  T.81 B.2.4.1). Upstream took a new block from the pool for each definition, and a file repeating its
+    /  tables ran the fixed pool out: JDR_MEM1, every time it was opened (image decoder review 2026-11-30, C8). */
+    pb = jd->qttbl[i];
+    if (!pb) {
+      pb = alloc_pool(jd, 64 * sizeof(int32_t)); /* Allocate a memory block for the table */
+      if (!pb) return JDR_MEM1;                  /* Err: not enough memory */
+      jd->qttbl[i] = pb;                         /* Register the table */
+    }
     for (i = 0; i < 64; i++) {                          /* Load the table */
       zi = Zig[i];                                      /* Zigzag-order to raster-order conversion */
       pb[zi] = (int32_t)((uint32_t)*data++ * Ipsf[zi]); /* Apply scale factor of Arai algorithm to the de-quantizers */
@@ -188,7 +194,7 @@ static JRESULT create_huffman_tbl(                     /* 0:OK, !0:Failed */
                                   size_t ndata         /* Size of input data */
 ) {
   unsigned int i, j, b, cls, num;
-  size_t np;
+  size_t np, held;
   uint8_t d, *pb, *pd;
   uint16_t hc, *ph;
 
@@ -198,16 +204,29 @@ static JRESULT create_huffman_tbl(                     /* 0:OK, !0:Failed */
     d = *data++;                   /* Get table number and class */
     if (d & 0xEE) return JDR_FMT1; /* Err: invalid class/number */
     cls = d >> 4;
-    num = d & 0x0F;           /* class = dc(0)/ac(1), table number = 0/1 */
-    pb = alloc_pool(jd, 16);  /* Allocate a memory block for the bit distribution table */
-    if (!pb) return JDR_MEM1; /* Err: not enough memory */
-    jd->huffbits[num][cls] = pb;
+    num = d & 0x0F; /* class = dc(0)/ac(1), table number = 0/1 */
+    /* CrossPoint: a table defined again is written over the first, as create_qt_tbl does: its fixed-size blocks
+    /  always, its code and symbol blocks when they hold the new table's codes (`held`, the old table's count).
+    /  Upstream took new blocks for each definition, and a file repeating its tables ran the fixed pool out:
+    /  JDR_MEM1, every time it was opened (image decoder review 2026-11-30, C8). */
+    pb = jd->huffbits[num][cls];
+    held = 0;
+    if (pb) {
+      for (i = 0; i < 16; i++) held += pb[i];
+    } else {
+      pb = alloc_pool(jd, 16);  /* Allocate a memory block for the bit distribution table */
+      if (!pb) return JDR_MEM1; /* Err: not enough memory */
+      jd->huffbits[num][cls] = pb;
+    }
     for (np = i = 0; i < 16; i++) { /* Load number of patterns for 1 to 16-bit code */
       np += (pb[i] = *data++);      /* Get sum of code words for each code */
     }
-    ph = alloc_pool(jd, np * sizeof(uint16_t)); /* Allocate a memory block for the code word table */
-    if (!ph) return JDR_MEM1;                   /* Err: not enough memory */
-    jd->huffcode[num][cls] = ph;
+    ph = jd->huffcode[num][cls];
+    if (!ph || np > held) {
+      ph = alloc_pool(jd, np * sizeof(uint16_t)); /* Allocate a memory block for the code word table */
+      if (!ph) return JDR_MEM1;                   /* Err: not enough memory */
+      jd->huffcode[num][cls] = ph;
+    }
     hc = 0;
     for (j = i = 0; i < 16; i++) { /* Re-build huffman code word table */
       b = pb[i];
@@ -217,9 +236,12 @@ static JRESULT create_huffman_tbl(                     /* 0:OK, !0:Failed */
 
     if (ndata < np) return JDR_FMT1; /* Err: wrong data size */
     ndata -= np;
-    pd = alloc_pool(jd, np);  /* Allocate a memory block for the decoded data */
-    if (!pd) return JDR_MEM1; /* Err: not enough memory */
-    jd->huffdata[num][cls] = pd;
+    pd = jd->huffdata[num][cls];
+    if (!pd || np > held) {
+      pd = alloc_pool(jd, np);  /* Allocate a memory block for the decoded data */
+      if (!pd) return JDR_MEM1; /* Err: not enough memory */
+      jd->huffdata[num][cls] = pd;
+    }
     for (i = 0; i < np; i++) { /* Load decoded data corresponds to each code word */
       d = *data++;
       if (!cls && d > 11) return JDR_FMT1;
@@ -232,14 +254,20 @@ static JRESULT create_huffman_tbl(                     /* 0:OK, !0:Failed */
       uint8_t* tbl_dc = 0;
 
       if (cls) {
-        tbl_ac = alloc_pool(jd, HUFF_LEN * sizeof(uint16_t)); /* LUT for AC elements */
-        if (!tbl_ac) return JDR_MEM1;                         /* Err: not enough memory */
-        jd->hufflut_ac[num] = tbl_ac;
+        tbl_ac = jd->hufflut_ac[num];
+        if (!tbl_ac) {
+          tbl_ac = alloc_pool(jd, HUFF_LEN * sizeof(uint16_t)); /* LUT for AC elements */
+          if (!tbl_ac) return JDR_MEM1;                         /* Err: not enough memory */
+          jd->hufflut_ac[num] = tbl_ac;
+        }
         memset(tbl_ac, 0xFF, HUFF_LEN * sizeof(uint16_t)); /* Default value (0xFFFF: may be long code) */
       } else {
-        tbl_dc = alloc_pool(jd, HUFF_LEN * sizeof(uint8_t)); /* LUT for AC elements */
-        if (!tbl_dc) return JDR_MEM1;                        /* Err: not enough memory */
-        jd->hufflut_dc[num] = tbl_dc;
+        tbl_dc = jd->hufflut_dc[num];
+        if (!tbl_dc) {
+          tbl_dc = alloc_pool(jd, HUFF_LEN * sizeof(uint8_t)); /* LUT for AC elements */
+          if (!tbl_dc) return JDR_MEM1;                        /* Err: not enough memory */
+          jd->hufflut_dc[num] = tbl_dc;
+        }
         memset(tbl_dc, 0xFF, HUFF_LEN * sizeof(uint8_t)); /* Default value (0xFF: may be long code) */
       }
       for (i = b = 0; b < HUFF_BIT; b++) { /* Create LUT */

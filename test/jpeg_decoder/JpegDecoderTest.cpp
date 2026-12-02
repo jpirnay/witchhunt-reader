@@ -23,12 +23,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "BitmapHelpers.h"
 #include "BuildArena.h"
 #include "HalStorage.h"  // FsFile (stdio-backed shim)
+#include "JpegSegments.h"
 #include "JpegToBmpConverter.h"
 #include "Print.h"
 #include "ProgressiveJpeg.h"
@@ -401,6 +404,102 @@ TEST(JpegDecoder, PrepareRefusesAStreamThatDoesNotOpenWithSoi) {
 
   Input oneByte{{0xFF}};
   EXPECT_EQ(prepare(oneByte), JDR_INP);
+}
+
+// ---------------------------------------------------------------------------
+// A table defined again before the scan takes the place of the first (T.81 B.2.4.1; image decoder
+// review 2026-11-30, C8). TJpgDec took new blocks from its fixed pool for every definition, so a
+// file repeating its tables ran the firmware's 12 KB pool out: JDR_MEM1, on every visit.
+// ---------------------------------------------------------------------------
+namespace {
+
+struct BytesDecode {
+  JRESULT jr = JDR_OK;
+  size_t poolLeft = 0;  // what jd_prepare left of the pool
+  std::vector<uint8_t> gray;
+};
+
+// Decoded from memory with the firmware's pool (TJPG_WORK_POOL_SIZE), or another.
+BytesDecode decodeBytes(const std::vector<uint8_t>& jpg, const size_t poolBytes = 12 * 1024) {
+  struct MemCtx : DriverCtx {
+    const std::vector<uint8_t>* bytes = nullptr;
+    size_t pos = 0;
+  };
+  BytesDecode out;
+  DecodeResult res;
+  MemCtx ctx;
+  ctx.res = &res;
+  ctx.bytes = &jpg;
+  std::vector<uint8_t> pool(poolBytes);
+  JDEC jdec;
+  out.jr = jd_prepare(
+      &jdec,
+      [](JDEC* jd, uint8_t* buf, const size_t n) -> size_t {
+        auto& c = *static_cast<MemCtx*>(static_cast<DriverCtx*>(jd->device));
+        const size_t take = std::min(n, c.bytes->size() - c.pos);
+        if (buf) memcpy(buf, c.bytes->data() + c.pos, take);
+        c.pos += take;
+        return take;
+      },
+      pool.data(), pool.size(), static_cast<DriverCtx*>(&ctx));
+  if (out.jr != JDR_OK) return out;
+  out.poolLeft = jdec.sz_pool;
+  ctx.bufW = jdec.width;
+  res.gray.assign(static_cast<size_t>(jdec.width) * jdec.height, 0);
+  out.jr = jd_decomp(&jdec, driverOutput, 0);
+  out.gray = std::move(res.gray);
+  return out;
+}
+
+}  // namespace
+
+TEST(JpegDecoder, ATableDefinedAgainTakesThePlaceOfTheFirst) {
+  for (const char* name : {"contrast_420.jpg", "busy_444_base.jpg", "busy_gray.jpg"}) {
+    SCOPED_TRACE(name);
+    const std::vector<uint8_t> jpg = jpeg_test::readFile(fixture(name));
+    const BytesDecode plain = decodeBytes(jpg);
+    ASSERT_EQ(plain.jr, JDR_OK);
+    const std::vector<uint8_t> tables = jpeg_test::tableSegments(jpg);
+    ASSERT_FALSE(tables.empty());
+
+    // The file's tables four times more: the same pixels, and not a byte more of the pool.
+    std::vector<uint8_t> four;
+    for (int i = 0; i < 4; ++i) four.insert(four.end(), tables.begin(), tables.end());
+    const BytesDecode repeated = decodeBytes(jpeg_test::beforeScan(jpg, four));
+    ASSERT_EQ(repeated.jr, JDR_OK);
+    EXPECT_TRUE(repeated.gray == plain.gray);
+    EXPECT_EQ(repeated.poolLeft, plain.poolLeft) << "a table defined again took new blocks";
+
+    // Other tables in between, then the file's again: the last definition counts. Tables of one code each are
+    // smaller than the file's, which then needs new code and symbol blocks; tables of 200 AC codes are larger, and
+    // the file's are written into theirs. Flat quantisers stand in for the file's.
+    const auto [huffman, quantisers] = jpeg_test::tableIds(jpg);
+    for (const bool larger : {false, true}) {
+      SCOPED_TRACE(larger ? "larger tables between" : "smaller tables between");
+      std::vector<uint8_t> other;
+      for (const auto& [cls, id] : huffman) {
+        jpeg_test::appendSegment(
+            other, 0xC4,
+            larger ? jpeg_test::huffmanTable(cls, id, 8, cls ? 200 : 12) : jpeg_test::huffmanTable(cls, id, 1, 1));
+      }
+      for (const uint8_t id : quantisers) {
+        const auto q = jpeg_test::flatQuantiser(id, 1);
+        other.insert(other.end(), q.begin(), q.end());
+      }
+      std::vector<uint8_t> extra = other;
+      extra.insert(extra.end(), tables.begin(), tables.end());
+      const BytesDecode between = decodeBytes(jpeg_test::beforeScan(jpg, extra));
+      ASSERT_EQ(between.jr, JDR_OK);
+      EXPECT_TRUE(between.gray == plain.gray) << "decoded with tables that were defined over";
+      // The other tables first of all, before the file's own.
+      const BytesDecode first = decodeBytes(jpeg_test::afterSoi(jpg, other));
+      ASSERT_EQ(first.jr, JDR_OK);
+      EXPECT_TRUE(first.gray == plain.gray) << "decoded with tables that were defined over";
+      // And the other tables last: they are the ones the scan gets.
+      const BytesDecode last = decodeBytes(jpeg_test::beforeScan(jpg, other));
+      EXPECT_FALSE(last.jr == JDR_OK && last.gray == plain.gray);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
