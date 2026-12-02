@@ -13,6 +13,7 @@
 #include "CrossPointState.h"
 #include "DarkMode.h"
 #include "GlobalBookmarkIndex.h"
+#include "LineIndexHeader.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "ReadingSessionTracker.h"
@@ -24,9 +25,9 @@
 namespace {
 constexpr size_t CHUNK_SIZE = 8 * 1024;  // 8KB chunk for reading
 // Cache file magic and version
-constexpr uint32_t CACHE_MAGIC = 0x54585449;  // "TXTI"
-constexpr uint8_t CACHE_VERSION = 2;          // Increment when cache format changes
-constexpr uint32_t MAX_CACHE_PAGES = 65535;   // Sanity cap to prevent unbounded reserve()
+constexpr uint32_t CACHE_MAGIC = LineIndexHeader::TXT_MAGIC;
+constexpr uint8_t CACHE_VERSION = LineIndexHeader::TXT_VERSION;  // Increment when cache format changes
+constexpr uint32_t MAX_CACHE_PAGES = 65535;                      // Sanity cap to prevent unbounded reserve()
 
 // Parses and word-wraps lines from a file chunk into outLines.
 // Returns the number of bytes consumed from the start of buffer.
@@ -480,15 +481,15 @@ void TxtReaderActivity::savePageIndexCache() const {
   }
 
   // Write header using serialization module
-  serialization::writePod(f, CACHE_MAGIC);
-  serialization::writePod(f, CACHE_VERSION);
-  serialization::writePod(f, static_cast<uint32_t>(txt->getFileSize()));
-  serialization::writePod(f, static_cast<int32_t>(viewportWidth));
-  serialization::writePod(f, static_cast<int32_t>(linesPerPage));
-  serialization::writePod(f, static_cast<int32_t>(cachedFontId));
-  serialization::writePod(f, static_cast<int32_t>(cachedSideMargin));
-  serialization::writePod(f, cachedParagraphAlignment);
-  serialization::writePod(f, static_cast<uint32_t>(pageOffsets.size()));
+  LineIndexHeader::Fields header;
+  header.fileSize = static_cast<uint32_t>(txt->getFileSize());
+  header.viewportWidth = static_cast<int32_t>(viewportWidth);
+  header.linesPerPage = static_cast<int32_t>(linesPerPage);
+  header.fontId = static_cast<int32_t>(cachedFontId);
+  header.sideMargin = static_cast<int32_t>(cachedSideMargin);
+  header.alignment = cachedParagraphAlignment;
+  header.pageCount = static_cast<uint32_t>(pageOffsets.size());
+  LineIndexHeader::write(f, CACHE_MAGIC, CACHE_VERSION, header);
 
   // Write page offsets
   for (size_t offset : pageOffsets) {
