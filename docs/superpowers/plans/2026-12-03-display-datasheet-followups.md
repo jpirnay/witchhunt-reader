@@ -29,6 +29,9 @@
 - `docs/superpowers/specs/2026-12-03-display-datasheet-review-x3-murphy.md`: X-1 to X-8, M-1 to M-3.
 - `docs/superpowers/specs/2026-12-03-display-datasheet-review-solomon.md`: S1677-01 to -07, S2677-01 to -05,
   DOC-01 to -04.
+- `docs/superpowers/specs/2026-12-03-display-datasheet-review-upstream-commits.md`: Free-Ink's recent driver commits
+  against the sheets, and CrossPoint #4608. Added during execution; it corrects F2 (Task 6) and adds the drift check
+  (Task 8).
 - `docs/vendor/README.md`: the datasheets, and the evidence that the X3's chip is a UC8179c.
 
 Line numbers below are at SDK `aa0074c6` and firmware `c4ab1c65a`. If `witchhunt` or `master` has moved, find the
@@ -78,9 +81,14 @@ code by the quoted text.
 
 ## Decisions this plan takes (overrule at review)
 
-- **D1. UltraChip SPI cap of 20 MHz.**
-  - The UC8179c sheet says "up to 20MHz" (p. 3), while its write timing allows only 10 MHz (p. 59).
-  - The X3's UC8179c has run at 20 MHz in the field. The 10 MHz question is experiment E-SPI (Task 5).
+- **D1. No UltraChip SPI cap (revised 2026-12-03, during execution; the draft capped at 20 MHz).**
+  - The UC8179c sheet says "up to 20MHz" (p. 3), while its write timing asks for a 100 ns cycle, 10 MHz
+    (p. 59).
+  - X3 units (UC8179c) in the field have run at 40 MHz for months, and the user measured it 50-100 ms faster
+    per refresh than 20 MHz. Neither sheet figure is a hard limit, so the board profile keeps deciding, and
+    Task 1 corrects only the comments.
+  - Whether 40 MHz becomes the X3 default is the user's decision, made on a 20 vs 40 MHz measurement (Task 3's
+    device run, `spi-clock.md`).
 - **D2. The C3 X4's SSD1677 keeps 40 MHz.** Only its comment changes. The read-back experiment in E-SPI decides
   further.
 - **D3. Idle power-off on the X4, X4 Pro and X4 Classic starts at the X3's 120 s.**
@@ -104,6 +112,11 @@ code by the quoted text.
 ## Phase 1: compliance, diagnostics, docs
 
 ### Task 1: cap the UltraChip SPI clock (F1, X-1)
+
+> **Executed as comments only (D1, revised).** No `UltraChipSpi.h` and no `spiHz()` change. The driver and
+> `BoardConfig.h` comments state p. 3, p. 59 and the field evidence; the board profile decides the clock. The
+> rest of this task is the superseded draft. Its one lasting part: `test_pro.cpp` was ported to the current
+> gray16 image API, because `run_pro.py` no longer compiled on `witchhunt`.
 
 **Files:**
 - Create: `libs/display/FreeInkDisplay/src/driver/UltraChipSpi.h` (SDK).
@@ -240,22 +253,25 @@ the X3 and 5 on the X4 family; at its ~500 kHz bit-bang, 4 more bytes add about 
 
 **Files:**
 - Modify: `platformio.ini:416-420`, the overclock comment. Replace it with:
-  - the flag takes the C3 X4's SSD1677 from 10 to 40 MHz, twice its 20 MHz write maximum (SSD1677 p. 5);
-  - UltraChip units the probe finds are capped at 20 MHz by their drivers;
+  - the flag takes the C3 X4 profile from 10 to 40 MHz: twice the SSD1677's 20 MHz write maximum (P 6/47);
+  - UltraChip units the probe finds on a C3 X4 keep the profile's clock; the UC8179c sheet states 20 MHz
+    (p. 3) and a 100 ns write cycle (p. 59), and X3 units in the field run 40 MHz (D1);
+  - the X3 has its own 20 MHz constant and ignores the flag;
   - the evidence question is in future_work (Task 5's `spi-clock.md`).
 - Modify `docs/contributing/eink-controllers.md`:
   - `:71-75`: DTM1 holds the shown frame after a refresh only with CDI N2OCP=1 (UC8179c p. 27, off by default). The
     X3 and UC8179 drivers set it (`0x29`/`0xA9`); the UC8253c has no such bit.
   - `:78`: the UC8179 init programs the booster; PLL and VCOM_DC are not written.
-  - Add one line: the UltraChip TSSET and the SSD1677 `0x1A` values are forced temperatures, and no driver reads the
-    panel's temperature.
+  - Add one line: the UltraChip TSSET and the SSD1677 `0x1A` values are forced temperatures. (As executed: the
+    SSD1677 otherwise loads its internal sensor, `0x18 = 0x80`, so the line says no driver reports the
+    temperature to the firmware, not that none is read.)
 - Modify: the `freeink-sdk` pin, to `witchhunt`'s tip containing Tasks 1-3.
 - Add: this plan and its three spec files, already on this branch.
 
 - [ ] **Step 1: build.** Run `pio run -e default` and `pio run -e gh_release`. Record `RAM:` and `Flash:` against
   master. Expected: within a few hundred bytes.
 - [ ] **Step 2: run the host suite.** Read "100% tests passed".
-- [ ] **Step 3: commit.** `chore(sdk): pin the ultrachip spi cap and revision read` and
+- [ ] **Step 3: commit.** `chore(sdk): pin the datasheet comment fixes and revision read` and
   `docs: correct the controller notes against the datasheets`.
 - [ ] **Step 4: open PR F1.** It carries Tasks 1-4. Run `gh pr checks` after the push.
 
@@ -272,7 +288,7 @@ the X3 and 5 on the X4 family; at its ~500 kHz bit-bang, 4 more bytes add about 
 
 | File | Findings |
 |---|---|
-| `spi-clock.md` | X-1 and F1 follow-up: X3 soak at 20 vs 10 MHz, cold and at low battery. S1677-03: C3 X4 SSD1677 RAM read-back at 40 MHz; X4 Pro and X4C SSD1677 at 20 MHz (−38 ms/turn); upstream's reason for 10 MHz on the X4 Pro |
+| `spi-clock.md` | X-1 and F1 follow-up: X3 at 20 vs 40 MHz (units in the field run 40; the user decides the default) and 10 MHz, cold and at low battery. S1677-03: C3 X4 SSD1677 RAM read-back at 40 MHz; X4 Pro and X4C SSD1677 at 20 MHz (−38 ms/turn); upstream's reason for 10 MHz on the X4 Pro |
 | `ssd1677-fast-lut-reload.md` | S1677-02: FAST timing with `0xFC`/`0xDC`/`0xCC`/`0x1C`; the post-HALF 90 °C proof; why `FREEINK_X4_FAST_DU_SHORTCUT` ghosted |
 | `ssd1677-ram-ping-pong.md` | S1677-04: read `0x2D` first; the three-FAST moving-block test |
 | `ssd1677-small-items.md` | S1677-07: double auto-fill at boot, per-byte LUT transactions, `0x21 = 0x88` inversion, the HV-ready read |
@@ -283,7 +299,7 @@ the X3 and 5 on the X4 family; at its ~500 kHz bit-bang, 4 more bytes add about 
 | `murphy-one-plane-fast.md` | M-2: the cold-A, warm-B, three-warm test |
 | `murphy-reset-per-refresh.md` | M-1 step 2, after Task 10: drop the reset itself, watching for the half-latch |
 | `ultrachip-frame-rate.md` | M-3: PLL 100-200 Hz for finer gray steps; the lab's Test 2 ladder |
-| `x3-idle-power.md` | X-7: idle timer 120 s → 10-20 s from the `X3_PON` time; X-6: PWS `0xE3` with a current probe |
+| `x3-idle-power.md` | X-7: idle timer 120 s → 10-20 s from the `X3_PON` time, with a static-page drift check (Task 8); X-6: PWS `0xE3` with a current probe |
 | `x3-fixed-overhead.md` | X-4's open part: 120-140 ms per refresh unexplained; needs a logic analyser on BUSY |
 | `picco-gate-count.md` | S1677-05: FAST time with `01 8F 02` vs `DF 01 02` on a YRD or DEPG unit |
 | `picco-deep-sleep-value.md` | S1677-06: the BUSY level after `deepSleep()`, or sleep current, at `0x01` vs `0x03` |
@@ -316,6 +332,13 @@ means: record the result in the matching future_work file, and close the branch.
 
 **Interfaces:** none new. `_oldPlaneValid` and `_bwPlanesSynced` are still set where the uploads were: the chip's
 copy makes them true.
+
+> **Correction (2026-12-03, `docs/superpowers/specs/2026-12-03-display-datasheet-review-upstream-commits.md`).** Keep `:929-930`. Under the default
+> `RestTextAa`, DTM2 holds the rest/to-white code plane and `finish()` rewrites `high()`, the page's white plane:
+> the two writes are not duplicates, and N2OCP would copy the code plane, not the page. For `finishTextFrame`,
+> port upstream's deferred DTM1 restore instead (Free-Ink c0d0c5d5 + 260213d9): write DTM1 only, just before a
+> FAST, and drop the DTM2 write; check `displayWindow` and XTF_PRE_BW_MID for reads of DTM2 outside the
+> rewritten area. Step 1's expected counts for the text path change with it.
 
 - [ ] **Step 1: write the failing test.** Add `testUc8179ReliesOnN2ocp()`:
   - After `begin` and a FULL, `bus.clear()`, then a FAST with `turnOff` false:
@@ -413,6 +436,10 @@ copy makes them true.
     26 µA).
   - Same run on an X4 Pro or UC8179 X4 if one is at hand. If not, the UC8179 part goes in as host-tested only, and
     the PR says so.
+  - **Static-page drift check** (added 2026-12-03, `docs/superpowers/specs/2026-12-03-display-datasheet-review-upstream-commits.md`): leave one text page
+    shown with the rails off for 30 minutes, and overnight if possible, and compare it with a photo taken right
+    after the power-down. Free-Ink moved the EEGO A4 from deep sleep to an idle POF because, with the rails off,
+    static pages "drift and get dirty" (9371f111). A page that drifts is a stop.
 
 ### Task 9: Picco SE0400 powers on early and does not wait for power-off (S2677-01)
 
