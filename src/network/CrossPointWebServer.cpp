@@ -73,6 +73,7 @@
 #include "util/ByteSize.h"
 #include "util/FontDownloadRules.h"
 #include "util/FontManifestReader.h"
+#include "util/PanelProbeText.h"
 #include "util/PluginLocations.h"
 #include "util/UrlUtils.h"
 
@@ -1270,8 +1271,7 @@ void fillBootHardware(JsonDocument& doc) {
   doc["promotedByProbe"] = probe.promoted;
   if (probe.valid) {
     char buf[48];
-    snprintf(buf, sizeof(buf), "ver %02X %02X %02X %02X %02X flg %02X v%u%s", probe.ver[0], probe.ver[1], probe.ver[2],
-             probe.ver[3], probe.ver[4], probe.flg, probe.verdict, probe.mtpValid ? " mtp" : "");
+    formatPanelProbe(buf, sizeof(buf), probe.ver, probe.verBytesRead, probe.flg, probe.verdict, probe.mtpValid);
     doc["panelProbe"] = buf;
   } else {
     doc["panelProbe"] = nullptr;  // no probe ran: itself a finding
