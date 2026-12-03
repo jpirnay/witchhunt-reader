@@ -31,9 +31,10 @@ task gets the CPU during the ~0.5 s refresh — that window is when background w
 **Loop-task reads of render-owned state.** `section`, and the metadata cache inside `epub`, belong
 to whichever task holds the lock; the render task replaces `section` under it. Loop-task code
 therefore reads them only with the lock held. The background steps (`runDeferredGrayscalePass()`,
-`stepCurrentSectionBuild()`, `stepBackgroundSectionBuild()`) skip the tick while
-`RenderLock::peek()` reports the mutex held, then take it blocking. Code that must never wait uses
-`RenderLock(RenderLock::Mode::Try)` and checks `ownsLock()`. A Try answers "is the mutex free", not
+`stepBackgroundSectionBuild()`) skip the tick while `RenderLock::peek()` reports the mutex held, then
+take it blocking. The build slices of C and of the line readers' index start through
+`ReaderBuildSlice::run`, which tries the lock after the peek and skips the tick when a pass took it in
+between. Code that must never wait uses `RenderLock(RenderLock::Mode::Try)` and checks `ownsLock()`. A Try answers "is the mutex free", not
 "is a pass in flight": it can succeed during the waveform window above.
 
 - `skipLoopDelay()` / `preventAutoSleep()`, polled by `main.cpp` every loop, read the build state
@@ -59,7 +60,8 @@ navigated to and have nothing to read yet — so it has the highest priority.
 
 ## TXT and Markdown index
 
-The line readers (`LineReaderActivity`) have no lanes, but their page index builds as C does:
+The line readers (`LineReaderActivity`) have no lanes, but their page index builds as C does, through the same gate
+(`ReaderBuildSlice::run`):
 - On the loop task, in `BG_BUILD_BUDGET_MS` slices (`LineIndexBuild::step`, the budget checked between pages), each
   under `RenderLock(RenderLock::Mode::Try)` and `HalPowerManager::Lock`. `serviceIndexBuild()` runs one per loop pass
   that took no input; a pass that finds the lock held, or a refresh holding the card's bus
