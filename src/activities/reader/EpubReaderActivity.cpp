@@ -7138,8 +7138,8 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // the driver, not the board.
   //
   // This was `!renderer.isX3()`, i.e. "everything that is not an X3 is an X4".
-  // On the T5S3 that is false twice over: LgfxEpdDriver does not override
-  // PanelDriver::supportsAsyncDisplay() and so cannot overlap at all, yet the
+  // On the T5S3 that was false twice over: LgfxEpdDriver did not then override
+  // PanelDriver::supportsAsyncDisplay() and so could not overlap at all, yet the
   // board took the inline path and paid the plane / gray flush / restore writes
   // additively, with a blocking refresh underneath. A suspected contributor to the
   // ghosting seen there.
