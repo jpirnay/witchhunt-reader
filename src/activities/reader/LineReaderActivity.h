@@ -8,6 +8,7 @@
 #include "CrossPointSettings.h"
 #include "DeferredProgressSave.h"
 #include "LineIndexBuild.h"
+#include "LineReadTarget.h"
 #include "OpenBookkeeping.h"
 #include "ReaderUtils.h"
 #include "activities/Activity.h"
@@ -101,7 +102,8 @@ class LineReaderActivity : public Activity, protected LinePager {
   // progress.bin, 7-byte format: page(2 LE) + file offset(4 LE) + percent(1).
   // The offset lets drawCurrentPageToBuffer render without requiring index.bin.
   void saveProgress(int page) const;
-  void loadProgress();
+  // Reads progress.bin: the saved text position (byte offset) or, for the shorter records, the page.
+  LineReadTarget loadProgressTarget() const;
   // render() posts the page it showed; loop() writes it, and onExit() writes one still owed.
   DeferredProgressSave<int> progressSave;
   // state.json's last book and the recent books, owed from onEnter() until render() has shown a page.

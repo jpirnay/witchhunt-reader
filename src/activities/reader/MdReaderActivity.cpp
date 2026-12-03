@@ -153,7 +153,7 @@ void MdReaderActivity::initializeReader() {
   }
   assignHeadingPageNumbers();
 
-  loadProgress();
+  currentPage = std::max(0, resolveReadTarget(loadProgressTarget(), pageOffsets, txt->getFileSize(), true));
 
   initialized = true;
 }

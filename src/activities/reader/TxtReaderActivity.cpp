@@ -136,7 +136,7 @@ void TxtReaderActivity::initializeReader() {
   }
 
   // Load saved progress
-  loadProgress();
+  currentPage = std::max(0, resolveReadTarget(loadProgressTarget(), pageOffsets, txt->getFileSize(), true));
 
   initialized = true;
 }
@@ -335,8 +335,7 @@ void TxtReaderActivity::applyPendingBookmarkJump() {
     uint8_t data[6] = {0};
     data[0] = jump.pageNumber & 0xFF;
     data[1] = (jump.pageNumber >> 8) & 0xFF;
-    // Offset bytes stay 0: loadProgress reads only the page, and the lazy
-    // initializeReader() rebuilds the page index on first render anyway.
+    // Offset bytes stay 0: a record of 6 bytes reads as a page, only the 7-byte one carries an offset.
     if (f.write(data, 6) == 6) {
       persisted = f.close();
     } else {

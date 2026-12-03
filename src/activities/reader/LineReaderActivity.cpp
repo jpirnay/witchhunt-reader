@@ -380,23 +380,17 @@ void LineReaderActivity::saveProgress(const int page) const {
   }
 }
 
-void LineReaderActivity::loadProgress() {
+LineReadTarget LineReaderActivity::loadProgressTarget() const {
   FsFile f;
-  if (Storage.openFileForRead(logTag, txt->getCachePath() + "/progress.bin", f)) {
-    // Page sits in bytes 0-1 in both the legacy 4-byte format and the current
-    // 7-byte format (page counts stay well under 65536).
-    uint8_t data[2];
-    if (f.read(data, 2) == 2) {
-      const int loadedPage = data[0] + (data[1] << 8);
-      if (totalPages <= 0) {
-        currentPage = 0;
-      } else {
-        currentPage = std::min(loadedPage, totalPages - 1);
-      }
-      LOG_DBG(logTag, "Loaded progress: page %d/%d", currentPage, totalPages);
-    }
-    f.close();
-  }
+  if (!Storage.openFileForRead(logTag, txt->getCachePath() + "/progress.bin", f)) return LineReadTarget::atOffset(0);
+  uint8_t data[7] = {0};
+  const int n = f.read(data, sizeof(data));
+  f.close();
+  const LineReadTarget target =
+      LineReadTarget::fromProgress(data, n > 0 ? static_cast<size_t>(n) : 0, txt->getFileSize());
+  LOG_DBG(logTag, "Loaded progress: %s %u", target.kind == LineReadTarget::Kind::Offset ? "offset" : "page",
+          static_cast<unsigned>(target.value));
+  return target;
 }
 
 ScreenshotInfo LineReaderActivity::screenshotInfo() const {
