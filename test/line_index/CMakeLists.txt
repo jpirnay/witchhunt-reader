@@ -12,7 +12,9 @@ target_include_directories(LineIndexTest PRIVATE
   ${REPO_ROOT}/src/activities/reader
   ${REPO_ROOT}/lib/Serialization
   ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
 )
 
 target_link_libraries(LineIndexTest PRIVATE

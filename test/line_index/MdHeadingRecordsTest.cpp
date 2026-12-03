@@ -93,3 +93,24 @@ TEST(MdHeadingRecordsTest, RejectsMoreHeadingsThanTheCap) {
   std::vector<MdHeading> out;
   EXPECT_FALSE(MdHeadingRecords::read(f, out));
 }
+
+// A count the rest of the file cannot hold (each record is at least 7 bytes) is refused before anything is
+// reserved or read: on the device a reserve of that many headings that fails aborts and reboots.
+TEST(MdHeadingRecordsTest, RejectsACountTheRemainingBytesCannotHold) {
+  std::string s;
+  put<uint32_t>(s, 60000);
+  s += oneRecord(1, 1, "a").substr(4);  // one valid record after the count
+  FsFile f = FsFile::fromString(s);
+  std::vector<MdHeading> out = {{9, 1, "stale"}};
+  EXPECT_FALSE(MdHeadingRecords::read(f, out));
+  EXPECT_TRUE(out.empty());
+  EXPECT_EQ(f.position(), sizeof(uint32_t));
+}
+
+TEST(MdHeadingRecordsTest, AcceptsACountThatExactlyFillsTheFile) {
+  const std::vector<MdHeading> in = {{0, 1, ""}, {7, 3, ""}};
+  FsFile f = FsFile::fromString(bytesOf(in));
+  std::vector<MdHeading> out;
+  ASSERT_TRUE(MdHeadingRecords::read(f, out));
+  EXPECT_EQ(out, in);
+}
