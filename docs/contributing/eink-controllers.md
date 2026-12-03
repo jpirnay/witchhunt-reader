@@ -103,7 +103,8 @@ images), and each driver translates them into its controller's selector pattern.
 
 From the datasheets:
 
-- **SSD1677:** deep sleep (`0x10` + `0x01`) does not keep RAM ("Cannot retain RAM data"); waking needs
+- **SSD1677:** deep sleep (`0x10` + `0x03`; the sheet defines no other value, though the Picco's panels
+  send `0x01` as stock does) does not keep RAM ("Cannot retain RAM data"); waking needs
   a hardware reset and the full init. The SW reset command (`0x12`) leaves RAM alone. After boot or
   wake the driver promotes the first paint to an absolute refresh, because RED no longer describes
   the glass.

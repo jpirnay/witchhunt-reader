@@ -105,7 +105,8 @@ the driver IC of an opened unit would settle it too. No teardown photo of that I
 
 A [firmware analysis of the X3](https://gist.github.com/CrazyCoder/82fec0bbd0e515dcc237d3db7451ec6f)
 names the part SSD1677. That is wrong: `0x00` PSR, `0x61` TRES and the `0x10`/`0x13` data commands are
-UltraChip's command set, not Solomon Systech's.
+UltraChip's command set, not the SSD1677's. (Solomon's SSD2677 uses some of them, but it does not match the X3
+either: its PWR takes six bytes, `0x90` is its OTP program mode and it has no `0x13`.)
 
 ## Not available
 
