@@ -22,7 +22,9 @@ ConfirmationActivity::ConfirmationActivity(GfxRenderer& renderer, MappedInputMan
     : ConfirmationActivity(renderer, mappedInput, Question{"", heading, body}) {}
 
 ConfirmationActivity::ConfirmationActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, Question question)
-    : Activity("Confirmation", renderer, mappedInput), UiAppHost(renderer), question(std::move(question)) {}
+    : Activity("Confirmation", renderer, mappedInput), UiAppHost(renderer), question(std::move(question)) {
+  opensAsOverlay_ = true;
+}
 
 void ConfirmationActivity::onEnter() {
   Activity::onEnter();

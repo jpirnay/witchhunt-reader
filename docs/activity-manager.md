@@ -301,6 +301,42 @@ the manager sees the flag.      the render to finish.         render is done.
 
 An activity can call `isUpdateSuperseded()` from `render()` to learn that another render is already queued, and skip a purely cosmetic tail of the current one. The answer is advisory.
 
+## Refresh hygiene
+
+A FAST refresh leaves residue where a pixel goes from black to white, and the residue builds up. One rule decides, on
+every board, when the panel gets a cleaning refresh (`lib/GfxRenderer/RefreshPolicy.h`).
+
+- **The debt.** Each FAST adds the pixels it moved off black, counted in pages, to one debt held by `GfxRenderer`. One
+  page is the change of a page turn in a plain text book (`kPageFractionQ16`). The user's Refresh Frequency is the
+  budget: the render pass sets it (`setRefreshBudgetPages()`), Dark Mode halves it, and 0 turns hygiene cleans off.
+  Any clean pays the debt off: a HALF, a FULL, the X3's full sync.
+- **What a frame weighs.**
+  - What it moves off black against the frame on the glass (`HalDisplay::displayedFrame()`), in either polarity.
+  - One page, without that frame in host memory: while the secondary buffer is lent or released, Home's carousel
+    cache, the reader's one-pass mask.
+  - One page for a reader's page (`weighFrames(false)`): its mode is chosen before it is drawn. A reader's page never
+    pays an owed clean: it uses a pending checkpoint up, and the reader's own cadence (`pagesUntilFullRefresh`) cleans
+    it, as before. A clean the debt chose behind the reader would be followed by the cadence's a page later, and a page
+    planned as one-pass text would lose its anti-aliasing. One reader resolver (planned) will decide from the debt.
+  - Nothing for a frame that draws only the minute tick (`countFastRefreshes(false)`), and nothing for a gray pass.
+- **Checkpoints.** An owed clean is paid, as a HALF, by the first frame that may pay after a checkpoint:
+  - an activity change (`noteActivityChanged()`), except an overlay opening. An overlay sets `opensAsOverlay_` in its
+    constructor: the light drawer, confirmations, Quick Overrides, the dictionary's word select. Closing one returns to
+    the screen below, which is an activity change and pays;
+  - a tab change (`TabbedUiListActivity::enterTab()`);
+  - a frame painted outside `render()` that stays up, which marks one itself (`CrossPointWebServerActivity`).
+
+  A clean is never paid in the middle of a list, and never dropped: it waits for the next checkpoint.
+- **Frames that may not pay.** Popups and the busy indicator ship under a `GfxRenderer::CheckpointHold`, and a mode
+  armed with `setNextDisplayRefreshMode()` ships as asked. Neither uses up a pending checkpoint, so the screen's own
+  first frame pays.
+- **Correctness is not hygiene.** A book open, a reader exit, an inversion, a stale baseline: these arm a HALF with
+  `setNextDisplayRefreshMode()`, and it always runs.
+
+A screen ships its frames with `displayBuffer(FAST_REFRESH)` and leaves cleaning to the rule. Ask for a HALF yourself
+only for correctness. Development builds log each decision: `RFSH w=<weight> debt=<debt> ck=<checkpoint> pay=<may pay>
+-> HALF|FAST`, weights and debt in 1/256 pages.
+
 ## Lifecycle
 
 Replace:

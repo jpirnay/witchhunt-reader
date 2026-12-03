@@ -453,6 +453,8 @@ bool HalDisplay::hasSecondaryBuffer() const { return einkDisplay.hasSecondaryBuf
 bool HalDisplay::keepsPreviousFrame() const { return einkDisplay.hasSecondaryBuffer(); }
 bool HalDisplay::secondaryHoldsFrameOnScreen() const { return einkDisplay.secondaryHoldsFrameOnScreen(); }
 
+const uint8_t* HalDisplay::displayedFrame() const { return einkDisplay.displayedFrame(); }
+
 // The four buffer-ownership transitions below all take the SPI bus lock, for two reasons that
 // both trace back to them running on the LOOP task (reader background builds) while the render
 // task drives the panel:
@@ -831,8 +833,6 @@ void HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h, b
 bool HalDisplay::fastRefreshNeedsHostFrame() const { return einkDisplay.fastRefreshNeedsHostFrame(); }
 
 bool HalDisplay::asyncRefreshHoldsFrameBuffer() const { return einkDisplay.asyncRefreshHoldsFrameBuffer(); }
-
-bool HalDisplay::ghostsUnderFastRefresh() const { return einkDisplay.ghostsUnderFastRefresh(); }
 
 bool HalDisplay::refreshLeavesBusToCard() const {
   return HalCapabilities::sdUsesSpi() &&

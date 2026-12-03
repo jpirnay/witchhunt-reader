@@ -42,6 +42,7 @@ QuickOverridesActivity::QuickOverridesActivity(
       pendingLineSpacingOverride(initialLineSpacingOverride),
       pendingVerticalTextOverride(initialVerticalTextOverride),
       pendingPublisherFontsOverride(initialPublisherFontsOverride) {
+  opensAsOverlay_ = true;
   buildMenuItems(verticalAllowed);
 }
 

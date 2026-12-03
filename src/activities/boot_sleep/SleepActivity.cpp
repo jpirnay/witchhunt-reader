@@ -1318,6 +1318,9 @@ void SleepActivity::renderLastScreenSleepScreen() const {
   renderer.drawImage(MoonIcon, 0, pageHeight - MOONICON_HEIGHT, MOONICON_WIDTH, MOONICON_HEIGHT);
   const bool moonFast = DarkMode::moonGoesOutFast(renderer.isOutputInverted());
   if (!moonFast) renderer.requestPanelSync();
+  // The moon is drawn over the page like a popup, and in Dark Mode it must go out FAST: a clean owed by the refresh
+  // debt would flash the dark page white. The change to this screen is a checkpoint, so it is shipped under a hold.
+  const GfxRenderer::CheckpointHold hold(renderer);
   renderer.displayBuffer(moonFast ? HalDisplay::FAST_REFRESH : HalDisplay::HALF_REFRESH);
 }
 

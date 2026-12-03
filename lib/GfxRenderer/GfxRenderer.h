@@ -22,6 +22,7 @@ class Shaped;
 #include "Bitmap.h"
 #include "FontLookup.h"
 #include "GrayLevelQuantizer.h"
+#include "RefreshPolicy.h"
 #include "ScaledGlyphResample.h"
 #include "TextWrap.h"
 
@@ -209,23 +210,27 @@ class GfxRenderer {
   // triggerDisplay() so the override is honored on BOTH the blocking and non-blocking display
   // paths (otherwise a HALF set before a triggerDisplay() render would persist and leak onto a
   // later displayBuffer() turn).
-  HalDisplay::RefreshMode consumeRefreshOverride(HalDisplay::RefreshMode requested) const;
+  // `overridden`, when given, says whether an override was consumed: an explicit mode, which the hygiene debt leaves
+  // alone (applyHygiene).
+  HalDisplay::RefreshMode consumeRefreshOverride(HalDisplay::RefreshMode requested, bool* overridden = nullptr) const;
 
-  // FAST refreshes shipped since the last HALF or FULL. Saturating uint8: the only question ever
-  // asked of it is "at least N?", and N is single digits. Starts saturated so a repaint issued
-  // before any refresh has happened still gets its ghost-clearing HALF.
-  mutable uint8_t fastRefreshesSinceFull_ = 0xFF;
+  // The hygiene debt (RefreshPolicy.h): what the FASTs since the last clean did, and whether a checkpoint is pending.
+  // Starts owing a clean, so a repaint issued before any refresh has happened still gets one.
+  mutable refresh::RefreshDebt refreshDebt_;
   // Off while a render pass draws only the minute tick (countFastRefreshes()).
   mutable bool fastRefreshesCounted_ = true;
-  // Counts one shipped frame. Called from every path that reaches the panel, with the EFFECTIVE
-  // mode (i.e. after consumeRefreshOverride), because an armed override is what actually drives
-  // the waveform and therefore what actually clears the ghosting.
-  void noteRefresh(HalDisplay::RefreshMode effectiveMode) const {
-    if (effectiveMode == HalDisplay::FAST_REFRESH) {
-      if (fastRefreshesCounted_ && fastRefreshesSinceFull_ < 0xFF) fastRefreshesSinceFull_++;
-    } else {
-      fastRefreshesSinceFull_ = 0;
-    }
+  // Off in the readers, whose pages weigh one page each (weighFrames()). Set on the loop task.
+  mutable std::atomic<bool> weighFrames_{true};
+  // CheckpointHolds alive. Popups ship from either task, always under RenderLock.
+  mutable std::atomic<uint32_t> checkpointHolds_{0};
+  // The mode a B/W frame ships with, from the EFFECTIVE mode (after consumeRefreshOverride: an armed override is what
+  // drives the waveform). A clean pays the debt off. A FAST adds its weight, and the first FAST that may pay after a
+  // checkpoint becomes a HALF when a clean is owed. Called from every B/W path that reaches the panel.
+  HalDisplay::RefreshMode applyHygiene(HalDisplay::RefreshMode effective, bool overridden) const;
+  // A gray pass adds no weight and leaves a pending checkpoint for the page's own frame; one shipped with a clean mode
+  // pays the debt off.
+  void noteGrayRefresh(const HalDisplay::RefreshMode effective) const {
+    if (effective != HalDisplay::FAST_REFRESH) refreshDebt_.onClean();
   }
 
   void renderChar(const EpdFontFamily& fontFamily, uint32_t cp, int* x, int* y, bool pixelState,
@@ -487,30 +492,39 @@ class GfxRenderer {
   // the reader keeps the indexing popup FAST but forces the following content page to HALF itself.
   void clearRefreshOverride() const { consumeRefreshOverride(HalDisplay::FAST_REFRESH); }
 
-  // FAST refreshes a non-reader screen may accumulate before another ghost-clearing HALF earns
-  // its cost. Deliberately far below the reader's refreshFrequencyPages (15): a page turn
-  // replaces every word on the panel where a menu repaint changes a highlight bar and a few
-  // rows, so UI ghosting builds more slowly -- but UI text is also read from close up, so this
-  // stays conservative rather than maximal.
-  static constexpr uint8_t GHOST_CLEARING_FAST_BUDGET = 4;
-  // True when enough FAST refreshes have accumulated since the last HALF/FULL that another
-  // ghost-clearing HALF is worth its cost. Measured on an X3: HALF 2186 ms against FAST 435 ms.
+  // Refresh hygiene, one rule on every board (RefreshPolicy.h; docs/activity-manager.md, "Refresh hygiene"). Each
+  // FAST adds the pixels it moved off black, in pages, to one debt, and Refresh Frequency is the budget. An owed clean
+  // is paid by the first frame after a checkpoint, as a HALF: never in the middle of a list, never dropped. Correctness
+  // refreshes (a book open, a reader exit, a stale baseline) are armed through setNextDisplayRefreshMode() and are not
+  // the debt's business: an override ships as asked.
   //
-  // Non-reader screens arm a HALF whenever they repaint everything after something else was on
-  // the panel -- SettingsActivity does it on entry AND on returning from every child activity --
-  // so bouncing in and out of a submenu paid ~2.2 s per return even when the HALF three updates
-  // earlier had already cleared the panel.
-  //
-  // This gates ONLY that hygiene HALF. The correctness ones -- a stale differential baseline
-  // after a framebuffer release, a reader exit -- are armed through setNextDisplayRefreshMode(),
-  // and consumeRefreshOverride() replaces the requested mode outright, so they are unreachable
-  // from here and cannot be suppressed.
-  bool ghostClearingHalfWorthwhile(const uint8_t fastRefreshBudget = GHOST_CLEARING_FAST_BUDGET) const {
-    return fastRefreshesSinceFull_ >= fastRefreshBudget;
-  }
-  // Whether the FAST refreshes shipped from now on count toward ghostClearingHalfWorthwhile(). Off only
-  // for a render pass that draws the minute tick and nothing else (MinuteTick::ClockOnlyFrame), on the
-  // render task, and back on once that pass is done. A HALF or FULL resets the count either way.
+  // The next frame that may pay is a checkpoint: an activity change other than an overlay opening, a tab change.
+  // Set on the loop task; it waits for the first frame that may pay.
+  void markRefreshCheckpoint() const { refreshDebt_.markCheckpoint(); }
+  // Refresh Frequency, in pages; 0 = never clean for hygiene. The render pass sets it.
+  void setRefreshBudgetPages(const uint8_t pages) const { refreshDebt_.setBudgetPages(pages); }
+  // Off in the readers: their pages weigh one page each without comparing frames, and never pay an owed clean
+  // (refresh::FastFrame::Page). Their mode is chosen before they are drawn, and their own cadence cleans them.
+  void weighFrames(const bool on) const { weighFrames_.store(on, std::memory_order_relaxed); }
+  // The debt in 1/256 pages, for logs and the serial STATE line.
+  refresh::Pages refreshDebt() const { return refreshDebt_.debt(); }
+  // While one lives, frames neither pay an owed clean nor use up a pending checkpoint: a popup or the busy indicator
+  // over a screen's first frame leaves the clean to the screen's own frame.
+  class CheckpointHold {
+   public:
+    explicit CheckpointHold(const GfxRenderer& renderer) : renderer_(renderer) {
+      renderer_.checkpointHolds_.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~CheckpointHold() { renderer_.checkpointHolds_.fetch_sub(1, std::memory_order_relaxed); }
+    CheckpointHold(const CheckpointHold&) = delete;
+    CheckpointHold& operator=(const CheckpointHold&) = delete;
+
+   private:
+    const GfxRenderer& renderer_;
+  };
+  // Whether the FAST refreshes shipped from now on add weight to the debt. Off only for a render pass that draws the
+  // minute tick and nothing else (MinuteTick::ClockOnlyFrame), on the render task, and back on once that pass is
+  // done: such a frame adds nothing and pays nothing. A HALF or FULL pays the debt off either way.
   void countFastRefreshes(const bool counted) const { fastRefreshesCounted_ = counted; }
   // Make the write framebuffer match the currently displayed frame. Call before
   // a partial repaint that patches a few regions and re-displays without
@@ -561,7 +575,6 @@ class GfxRenderer {
   // What the panel does -- see HalDisplay::fastRefreshNeedsHostFrame and friends.
   bool fastRefreshNeedsHostFrame() const { return display.fastRefreshNeedsHostFrame(); }
   bool asyncRefreshHoldsFrameBuffer() const { return display.asyncRefreshHoldsFrameBuffer(); }
-  bool ghostsUnderFastRefresh() const { return display.ghostsUnderFastRefresh(); }
   // Dark mode: the panel shows the frame inverted. See HalDisplay::setInverted; ActivityManager sets it per screen.
   bool isOutputInverted() const { return display.isInverted(); }
   void setOutputInverted(const bool inverted) const { display.setInverted(inverted); }

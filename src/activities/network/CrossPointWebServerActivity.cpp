@@ -253,8 +253,9 @@ void CrossPointWebServerActivity::showServerScreenAndReleaseBuffers() {
   renderer.clearScreen();
   renderServerRunning();
   // Painted here rather than in render(), and render() ships nothing from here on, so this frame
-  // stays up for the whole session with nothing to clean it later.
-  activityManager.armGhostClearingRefresh();
+  // stays up for the whole session with nothing to clean it later. An earlier frame of this screen may have used the
+  // activity change's checkpoint, so this one is a checkpoint of its own: it pays an owed clean (RefreshPolicy.h).
+  renderer.markRefreshCheckpoint();
   renderer.displayBuffer();
   buffersReleased = true;
   // Only where the session ends in a restart, which allocates them again. The PSRAM boards keep the

@@ -25,7 +25,6 @@ class SettingsActivity final : public TabbedUiListActivity {
                                                          StrId::STR_CAT_CONTROLS, StrId::STR_CAT_SYSTEM};
 
   std::vector<SettingInfo::SubmenuData> submenuData;
-  bool needsHalfRefresh = false;
   // The tab onEnter() opens on (a categoryNames slot), with its bar focused.
   int initialTab = 0;
 

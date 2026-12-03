@@ -1086,6 +1086,8 @@ void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
 
 void BaseTheme::shipPopup(const GfxRenderer& renderer, const PopupShip ship) {
   if (ship == PopupShip::Caller) return;  // drawn only; the caller's displayBuffer() ships it
+  // A popup leaves an owed clean, and a pending checkpoint, to the screen's own frame (RefreshPolicy.h).
+  const GfxRenderer::CheckpointHold hold(renderer);
   if (ship == PopupShip::Async) {
     renderer.triggerDisplayAsync();
   } else {
@@ -1178,6 +1180,7 @@ void BaseTheme::fillPopupProgress(const GfxRenderer& renderer, const Rect& layou
 
   renderer.fillRect(barX, barY, fillWidth, barHeight, true);
 
+  const GfxRenderer::CheckpointHold hold(renderer);  // a popup's progress: see shipPopup()
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
