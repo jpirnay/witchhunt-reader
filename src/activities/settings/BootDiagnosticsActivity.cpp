@@ -151,11 +151,14 @@ void BootDiagnosticsActivity::render(RenderLock&&) {
     // controller and still differ here, and an unrun or inconclusive probe is itself a
     // finding. Bytes are what a cross-reference between two reporters actually compares.
     if (probe.valid) {
+      // Its own full-width line: seven bytes plus flag and verdict outrun the value column in
+      // portrait, and the byte cut off would be the last one, CHIP_REV, which names the chip.
       formatPanelProbe(buf, sizeof(buf), probe.ver, probe.verBytesRead, probe.flg, probe.verdict, probe.mtpValid);
+      drawRow(tr(STR_DIAG_PANEL_PROBE), "");
+      drawWide(buf);
     } else {
-      snprintf(buf, sizeof(buf), "%s", tr(STR_DIAG_UNKNOWN));
+      drawRow(tr(STR_DIAG_PANEL_PROBE), tr(STR_DIAG_UNKNOWN));
     }
-    drawRow(tr(STR_DIAG_PANEL_PROBE), buf);
   }
 
   // ---- This boot -----------------------------------------------------------------
