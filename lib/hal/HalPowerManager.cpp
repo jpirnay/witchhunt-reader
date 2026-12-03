@@ -349,11 +349,14 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   // (CONFIG_ESP_SLEEP_FLASH_LEAKAGE_WORKAROUND) pulls the DIO-unused SPIWP pad
   // low on light-sleep entry, which would power an X4 off outright and cut the
   // X3's card out from under an open file. Drive the pad HIGH and pad-hold it:
-  // the hold latches the level and overrides both the sleep-time pull and any
-  // pad re-muxing on the wake path. It is left enabled while running — the wake
-  // path may restore flash-pad muxing, so even a brief release between slices
-  // can drop it. Nothing downstream is blocked by that: both deep-sleep paths
-  // release the hold first (startDeepSleep()'s own gpio_hold_dis on X4,
+  // the hold latches the level through the sleep-time pull. It stays enabled
+  // while the chip runs. Each slice below releases it only for the few
+  // instructions that drive the pad HIGH again and re-hold it, and in that window
+  // the pad is in its running setup, a GPIO output already HIGH: the IDF applies
+  // a pad's sleep settings by hardware sleep-select while asleep and restores the
+  // running ones on wake (esp_hw_support/sleep_gpio.c), and nothing re-muxes
+  // GPIO13. Nothing downstream is blocked by the hold: both deep-sleep paths
+  // release it first (startDeepSleep()'s own gpio_hold_dis on X4,
   // holdRailOff()'s inside powerDownRailsForSleep() on X3).
   // Level is set BEFORE direction so the pad never glitches low on the way to
   // output mode. Non-Xteink boards are left alone — GPIO13 is an ordinary signal
