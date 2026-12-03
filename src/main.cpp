@@ -1913,6 +1913,9 @@ void setup() {
     APP_STATE.openEpubPath = "";
     APP_STATE.readerActivityLoadCount++;
   }
+  // The saves below come before the book opens, so they skip state-copy.json (CrossPointState::Copy). A cut one
+  // leaves state.json unreadable and the next boot loads the copy the last sleep wrote, which resumes into the book
+  // once more: its own wake writes the boot-loop guard again before the book opens.
   bool stateSaved = false;
 
   switch (resume) {
@@ -1929,7 +1932,7 @@ void setup() {
       // before any painting so a hang in the blocking paint path can't strand
       // us in a quick-resume-with-no-frame loop on the next boot.
       APP_STATE.showBootScreen = true;
-      APP_STATE.saveToFile();
+      APP_STATE.saveToFile(CrossPointState::Copy::Skip);
       stateSaved = true;
       GfxRenderer::Orientation pageDrawnIn = GfxRenderer::Portrait;
       if (loadSleepFrameBuffer(pageDrawnIn)) {
@@ -1964,7 +1967,7 @@ void setup() {
       // the reader's own first render lands, so the X3's single mandatory full sync is spent on
       // the page instead of an interstitial. Still re-arms the splash for the next plain boot.
       APP_STATE.showBootScreen = true;
-      APP_STATE.saveToFile();
+      APP_STATE.saveToFile(CrossPointState::Copy::Skip);
       stateSaved = true;
       // Because nothing painted, that first render lands on a panel still holding the sleep image
       // while begin() has just cleared the SDK's RED-RAM diff buffer — and seamless=true above
@@ -2062,7 +2065,7 @@ void setup() {
   } else {
     // The state already holds the boot-loop guard (resumeIntoBook, above): on the card if a resume branch wrote it,
     // here otherwise (the splash), before the book is opened.
-    if (!stateSaved) APP_STATE.saveToFile();
+    if (!stateSaved) APP_STATE.saveToFile(CrossPointState::Copy::Skip);
     // This is the wake-straight-back-into-the-book branch: tell the wake trace that the open
     // it is about to see is a resume, so its summary line separates resume cost from the cost
     // of an ordinary library open.
