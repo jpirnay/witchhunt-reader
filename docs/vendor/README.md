@@ -51,7 +51,7 @@ Notes on single files:
 | Board | Controllers | Local sheet |
 |---|---|---|
 | Xteink X4 | SSD1677, UC8179 or UC8279 | `ssd1677.pdf`, `UC8179.pdf`; UC8279 none |
-| Xteink X3 | original units: UC8179c-compatible (see below), called UC8253 in code; newer units: UC8279d | `UC8179.pdf` for original units; UC8279d none |
+| Xteink X3 | original units: UC8179c (chip revision read, see below), called UC8253 in code; newer units: UC8279d | `UC8179.pdf` for original units; UC8279d none |
 | Xteink X4 Pro | SSD1677, UC8179 or UC8279 | as X4 |
 | LilyGo T5S3 | none on glass: ED047TC2 panel, TPS65185 PMIC | `ED047TC1.pdf` (sibling panel), `TPS65185.pdf` |
 | Murphy M3 | UC8253 | `UC8253.pdf` |
@@ -99,10 +99,11 @@ UC8179. The sheet says what happens to them (p. 40): "When too many parameters a
 only defined parameters, and ignores undefined ones." The sheet gives no analog values or waveforms for the
 X3's glass: the X3's OTP is blank, so the driver loads every LUT from registers.
 
-To confirm, read seven bytes of `0x70` on an original X3: a seventh byte of `0x0C` is the UC8179c's chip
-revision. The gray lab already has read paths for the Murphy and could do this. Reading the marking on
-the driver IC of an opened unit would settle it too. No teardown photo of that IC had been published by
-2026-12-03.
+**Confirmed on the X3.** The boot probe reads seven bytes of `0x70` since SDK `8ad9e60f`. On an original X3
+(MAC 70:af:09:5f:8a:84, 2026-12-03) Boot Diagnostics showed `ver FF FF FF FF FF FF 0C`: six blank OTP bytes,
+then CHIP_REV `0x0C`, the UC8179c's value (`UC8179.pdf` p. 32). A UC8253c would have returned `0x09` in its
+second byte. That is one unit; the marking on the driver IC of an opened unit would settle it for good. No
+teardown photo of that IC had been published by 2026-12-03.
 
 A [firmware analysis of the X3](https://gist.github.com/CrazyCoder/82fec0bbd0e515dcc237d3db7451ec6f)
 names the part SSD1677. That is wrong: `0x00` PSR, `0x61` TRES and the `0x10`/`0x13` data commands are
@@ -120,7 +121,7 @@ GitHub code and issues, ESPHome's UC8279 driver (esphome/esphome#20545) and Chin
   measurement. The SDK's `docs/display-driver-references.md` lists a "UC8279d datasheet" as a source for
   the X3 driver, but neither repository holds a copy. Ask UltraChip, or Xteink or EEGO, for one.
 - **ED047TC2** (T5S3 panel): no public sheet. See `ED047TC1.pdf` above.
-- **The X3's original controller**: no sheet of its own; the evidence above points to a UC8179c.
+- **The X3's original controller**: a UC8179c by its chip revision (above), so `UC8179.pdf` is its sheet.
 
 Two mirrors refuse scripted downloads (HTTP 403): buydisplay.com/download/ic/ and orientdisplay.com.
 They may still hold the source files of the two copies committed without a URL.
