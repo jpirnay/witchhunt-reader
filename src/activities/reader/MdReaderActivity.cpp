@@ -13,7 +13,9 @@
 
 #include "CrossPointSettings.h"
 #include "DarkMode.h"
+#include "LineIndexHeader.h"
 #include "MappedInputManager.h"
+#include "MdHeadingRecords.h"
 #include "MdReaderTocSelectionActivity.h"
 #include "ReaderUtils.h"
 #include "ReadingSessionTracker.h"
@@ -25,7 +27,7 @@ namespace {
 constexpr size_t CHUNK_SIZE = 8 * 1024;
 constexpr size_t MAX_LINE_LENGTH = 64 * 1024;
 constexpr uint32_t CACHE_MAGIC = 0x4D4B4449;  // "MKDI"
-constexpr uint8_t CACHE_VERSION = 11;         // Bumped: synthetic bold is wider than the regular
+constexpr uint8_t CACHE_VERSION = 12;         // Bumped: the headings follow the page records
 }  // namespace
 
 uint32_t MdReaderActivity::TableContext::pack() const {
@@ -166,9 +168,9 @@ void MdReaderActivity::initializeReader() {
   computeViewportLayout();
 
   pageBuffer.reserve(CHUNK_SIZE + 1);
-  scanHeadings();
 
   if (!loadPageIndexCache()) {
+    scanHeadings();
     buildPageIndex();
     savePageIndexCache();
   }
@@ -1043,6 +1045,11 @@ bool MdReaderActivity::loadPageIndexCache() {
     pageTableState.push_back(tableState);
   }
 
+  if (!MdHeadingRecords::read(f, headings)) {
+    LOG_DBG("MDR", "Cache headings unreadable, rebuilding");
+    return false;
+  }
+
   totalPages = pageOffsets.size();
   LOG_DBG("MDR", "Loaded page index cache: %d pages", totalPages);
   return true;
@@ -1056,21 +1063,22 @@ void MdReaderActivity::savePageIndexCache() const {
     return;
   }
 
-  serialization::writePod(f, CACHE_MAGIC);
-  serialization::writePod(f, CACHE_VERSION);
-  serialization::writePod(f, static_cast<uint32_t>(txt->getFileSize()));
-  serialization::writePod(f, static_cast<int32_t>(viewportWidth));
-  serialization::writePod(f, static_cast<int32_t>(linesPerPage));
-  serialization::writePod(f, static_cast<int32_t>(cachedFontId));
-  serialization::writePod(f, static_cast<int32_t>(cachedSideMargin));
-  serialization::writePod(f, cachedParagraphAlignment);
-  serialization::writePod(f, static_cast<uint32_t>(pageOffsets.size()));
+  LineIndexHeader::Fields fields;
+  fields.fileSize = static_cast<uint32_t>(txt->getFileSize());
+  fields.viewportWidth = viewportWidth;
+  fields.linesPerPage = linesPerPage;
+  fields.fontId = cachedFontId;
+  fields.sideMargin = cachedSideMargin;
+  fields.alignment = cachedParagraphAlignment;
+  fields.pageCount = static_cast<uint32_t>(pageOffsets.size());
+  LineIndexHeader::write(f, CACHE_MAGIC, CACHE_VERSION, fields);
 
   for (size_t i = 0; i < pageOffsets.size(); i++) {
     serialization::writePod(f, static_cast<uint32_t>(pageOffsets[i]));
     serialization::writePod(f, pageCodeBlockState[i]);
     serialization::writePod(f, i < pageTableState.size() ? pageTableState[i] : 0u);
   }
+  MdHeadingRecords::write(f, headings);
 
   LOG_DBG("MDR", "Saved page index cache: %d pages", totalPages);
 }
