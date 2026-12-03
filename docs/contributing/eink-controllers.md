@@ -139,6 +139,10 @@ From the datasheets:
 
 ## Sources
 
+Local copies of the controller datasheets, with where and when each was fetched, are in
+[docs/vendor/](../vendor/README.md). The UC8253c sheet there covers the Murphy M3's controller; it does
+not match the commands the X3 driver sends ([X3 section](../vendor/README.md#xteink-x3-no-matching-datasheet)).
+
 - SSD1677 datasheet, Solomon Systech, Rev 1.0, Nov 2018: DC characteristics (deep sleep current,
   "Cannot retain RAM data"), SW Reset ("RAM are unaffected by this command"), initialisation flow.
 - UC8179c datasheet v0.6, UltraChip: POF ("register data will be kept until VDD turned OFF or Deep
