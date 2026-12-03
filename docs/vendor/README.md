@@ -14,7 +14,7 @@ citation refers to.
 | File | Part | Revision | Used by | Source | Fetched |
 |---|---|---|---|---|---|
 | `ssd1677.pdf` | Solomon Systech SSD1677 | Rev 1.0, Nov 2018, 47 pp. | X4, X4 Pro and X4 Classic (SSD1677 units), Picco (all panels but the SE0400NQW47), Sticky | Committed without a source in c699a618. Byte-identical to [osptek/display-epd-4.26inch-480x800 @ 4dda8930, `SSD_1677_447731c055.pdf`](https://github.com/osptek/display-epd-4.26inch-480x800/blob/4dda8930794924713c0def9d492cc7b91464139f/versions/EPD0426A02/datasheets/SSD_1677_447731c055.pdf) (compared 2026-12-03) | 2026-11-20 |
-| `UC8179.pdf` | UltraChip UC8179c | IC version c_C, datasheet rev 0.6 "for TFT module use only", 26 Nov 2019 | X4, X4 Pro and X4 Classic (UC8179 units) | Committed without a source in 8f8481e5. Same revision as the [CursedHardware mirror](https://cursedhardware.github.io/epd-driver-ic/UC8179c.pdf), but not the same bytes | 2026-11-20 |
+| `UC8179.pdf` | UltraChip UC8179c | IC version c_C, datasheet rev 0.6 "for TFT module use only", 26 Nov 2019 | X4, X4 Pro and X4 Classic (UC8179 units); original X3 units (see below) | Committed without a source in 8f8481e5. Same revision as the [CursedHardware mirror](https://cursedhardware.github.io/epd-driver-ic/UC8179c.pdf), but not the same bytes | 2026-11-20 |
 | `UC8253.pdf` | UltraChip UC8253c | IC version c_A, datasheet rev 0.61, 25 Nov 2020 | Murphy M3. **Not the X3**: see below | [files.waveshare.com/upload/7/7a/UC8253c.pdf](https://files.waveshare.com/upload/7/7a/UC8253c.pdf) | 2026-12-03 |
 | `SSD2677.pdf` | Solomon Systech SSD2677 | Rev 1.0 "Advance Information", 28 Mar 2024, 35 pp. | Picco (SE0400NQW47 panel), Sticky (newer units) | [files.waveshare.com/wiki/common/SSD2677_1.0.pdf](https://files.waveshare.com/wiki/common/SSD2677_1.0.pdf) | 2026-12-03 |
 | `ED047TC1.pdf` | E Ink ED047TC1 panel | Version 1.0, 19 Mar 2015 | LilyGo T5S3 (closest available sheet: see below) | [Xinyuan-LilyGO/T5S3-4.7-e-paper-PRO @ 87436b5c, `hardware/ED047TC1.pdf`](https://github.com/Xinyuan-LilyGO/T5S3-4.7-e-paper-PRO/blob/87436b5c9d0d4fc09f44ef43a4fb5d41a757494a/hardware/ED047TC1.pdf) | 2026-12-03 |
@@ -51,7 +51,7 @@ Notes on single files:
 | Board | Controllers | Local sheet |
 |---|---|---|
 | Xteink X4 | SSD1677, UC8179 or UC8279 | `ssd1677.pdf`, `UC8179.pdf`; UC8279 none |
-| Xteink X3 | original units: unidentified, called UC8253 in code; newer units: UC8279d | none (see below) |
+| Xteink X3 | original units: UC8179c-compatible (see below), called UC8253 in code; newer units: UC8279d | `UC8179.pdf` for original units; UC8279d none |
 | Xteink X4 Pro | SSD1677, UC8179 or UC8279 | as X4 |
 | LilyGo T5S3 | none on glass: ED047TC2 panel, TPS65185 PMIC | `ED047TC1.pdf` (sibling panel), `TPS65185.pdf` |
 | Murphy M3 | UC8253 | `UC8253.pdf` |
@@ -60,33 +60,52 @@ Notes on single files:
 | Seeed reTerminal Sticky (experimental) | SSD1677, SSD2677 on newer units | `ssd1677.pdf`, `SSD2677.pdf` |
 | EEGO Reader A4 (experimental) | UC8279C | none |
 
-## Xteink X3: no matching datasheet
+## Xteink X3: use the UC8179c sheet
 
 The firmware calls the original X3 controller UC8253 (`Uc8253X3Driver`,
-`BoardConfig::DisplayController::UC8253`). The name came with the X3 support inherited from the
-community-sdk and CrossPoint. The UC8253c sheet in this folder does not describe the commands that
-`Uc8253X3Driver` sends:
+`BoardConfig::DisplayController::UC8253`). The name dates from the FreeInk SDK's first commit
+(e2ed8f72, 2026-06-02), which listed the X3 beside the Murphy M3. The community-sdk, where X3 support
+began, never named the chip. The evidence rules out the UC8253c and fits a UC8179c whose OTP is blank:
 
-| Command | UC8253c (`UC8253.pdf`) | `Uc8253X3Driver` sends | UC8179c (`UC8179.pdf`) |
-|---|---|---|---|
-| PSR `0x00` | 2 bytes (p. 14) | 2 bytes, `3F 0A` | 1 byte (p. 12) |
-| PWR `0x01` | 5 bytes (p. 16) | 5 bytes, `07 17 3F 3F 17` | 5 bytes (p. 13) |
-| BTST `0x06` | 3 bytes (p. 19) | 4 bytes, `25 25 3C 37` | 4 bytes (p. 16) |
-| LUTs `0x20`–`0x24` | 7-byte groups: a group repeat, then two states of two phases (p. 22) | 6-byte groups: one level byte for four phases, four frame counts, a repeat | 6-byte groups (p. 19) |
-| TRES `0x61` | 3 bytes, at most 240 × 480 (p. 32) | 4 bytes, `03 18 02 58` = 792 × 600 | 4 bytes, up to 800 × 600 (p. 31) |
-| PTL `0x90` | 7 bytes, 8-bit horizontal banks (p. 37) | 9 bytes | 9 bytes, 10-bit horizontal banks (p. 36) |
+1. **Output channels.** The UC8253c has 240 source and 480 gate outputs (`UC8253.pdf` p. 3, p. 7). One
+   chip drives the X3's 792 columns. The UC8179c has 800 and 600 (`UC8179.pdf` p. 3, p. 7), and the driver
+   addresses 792 × 600.
+2. **Command layout.** Every format the driver depends on is the UC8179c's:
 
-The UC8253c sheet is right for the Murphy M3: `Uc8253MurphyDriver` uses the 7-byte LUT groups and the
-240-wide panel it describes. The X3's resolution, booster, LUT and partial-window formats are those of the
-800 × 600 UltraChip generation (UC8179c). Its 2-byte PSR is not. No public sheet matches all six commands,
-so the X3's original chip is unidentified. `UC8179.pdf` is the closest reference for command layout. It
-gives no analog values or waveforms for the X3's glass. A
-[firmware analysis of the X3](https://gist.github.com/CrazyCoder/82fec0bbd0e515dcc237d3db7451ec6f)
-names the part SSD1677. That is wrong as well: `0x00` PSR, `0x61` TRES and the `0x10`/`0x13` data
-commands are UltraChip's command set, not Solomon Systech's.
+   | Command | UC8253c (`UC8253.pdf`) | `Uc8253X3Driver` sends | UC8179c (`UC8179.pdf`) |
+   |---|---|---|---|
+   | PSR `0x00` | 2 bytes (p. 14) | 2 bytes, `3F 0A` | 1 byte (p. 12) |
+   | PWR `0x01` | 5 bytes (p. 16) | 5 bytes, `07 17 3F 3F 17` | 5 bytes (p. 13) |
+   | BTST `0x06` | 3 bytes (p. 19) | 4 bytes, `25 25 3C 37` | 4 bytes (p. 16) |
+   | LUTs `0x20`–`0x24` | 7-byte groups: a group repeat, then two states of two phases (p. 22) | 6-byte groups: one level byte for four phases, four frame counts, a repeat | 6-byte groups (p. 19) |
+   | TRES `0x61` | 3 bytes, at most 240 × 480 (p. 32) | 4 bytes, `03 18 02 58` = 792 × 600 | 4 bytes, up to 800 × 600 (p. 31) |
+   | PTL `0x90` | 7 bytes, 8-bit horizontal banks (p. 37) | 9 bytes | 9 bytes, 10-bit horizontal banks (p. 36) |
 
-To settle it, read the marking on the driver IC of an opened X3: it sits on the glass or the FPC. No
-teardown photo of it had been published by 2026-12-03.
+3. **Measured on the X3.** The gray lab found the LUT plane mapping of the UC8179c's DDX table on our X3
+   (`tools/murphy-gray-lab/README.md`, "The Xteink X3", 2026-11-07). PLL `0x09` is 80 Hz in the
+   UC8179c table (p. 24), and the X3's FAST time fits 80 Hz frames: 383 ms predicted, 382 ms measured
+   (2026-12-01).
+4. **Revision read.** On `0x70` the UC8253c returns a reserved byte and then its chip revision, fixed at
+   `0x09` (`UC8253.pdf` p. 33). The UC8179c returns three bytes of product revision and three of LUT
+   revision, all from OTP and `FF` when unprogrammed, then its chip revision `0x0C` (`UC8179.pdf` p. 32).
+   Original X3 units read `FF FF FF FF FF`, with a status read (`0x71`) of `0x13`
+   ([calendula-os#350](https://github.com/chongfun/calendula-os/issues/350)). A status byte that is not
+   all ones or all zeros shows the chip drives the line, so the missing `0x09` is real. An X4 Pro UC8179
+   unit reads `00 00 01 FF FF` (FreeInk `XteinkDetect.cpp`), the same layout with a product ID programmed.
+
+Two bytes remain unexplained: the second PSR byte (`0x0A`) and `0xE1 0x02`. The UC8179c defines neither.
+In Fitipower's UltraChip-compatible JD79653A, `0xE1` is SET_OTP_BANK. Presumably the chip ignores both,
+but nothing has tested that. The sheet gives no analog values or waveforms for the X3's glass either: the
+X3's OTP is blank, so the driver loads every LUT from registers.
+
+To confirm, read seven bytes of `0x70` on an original X3: a seventh byte of `0x0C` is the UC8179c's chip
+revision. The gray lab already has read paths for the Murphy and could do this. Reading the marking on
+the driver IC of an opened unit would settle it too. No teardown photo of that IC had been published by
+2026-12-03.
+
+A [firmware analysis of the X3](https://gist.github.com/CrazyCoder/82fec0bbd0e515dcc237d3db7451ec6f)
+names the part SSD1677. That is wrong: `0x00` PSR, `0x61` TRES and the `0x10`/`0x13` data commands are
+UltraChip's command set, not Solomon Systech's.
 
 ## Not available
 
@@ -99,7 +118,7 @@ GitHub code and issues, ESPHome's UC8279 driver (esphome/esphome#20545) and Chin
   measurement. The SDK's `docs/display-driver-references.md` lists a "UC8279d datasheet" as a source for
   the X3 driver, but neither repository holds a copy. Ask UltraChip, or Xteink or EEGO, for one.
 - **ED047TC2** (T5S3 panel): no public sheet. See `ED047TC1.pdf` above.
-- **The X3's original controller**: unidentified, see above.
+- **The X3's original controller**: no sheet of its own; the evidence above points to a UC8179c.
 
 Two mirrors refuse scripted downloads (HTTP 403): buydisplay.com/download/ic/ and orientdisplay.com.
 They may still hold the source files of the two copies committed without a URL.

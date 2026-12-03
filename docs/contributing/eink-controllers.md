@@ -140,8 +140,9 @@ From the datasheets:
 ## Sources
 
 Local copies of the controller datasheets, with where and when each was fetched, are in
-[docs/vendor/](../vendor/README.md). The UC8253c sheet there covers the Murphy M3's controller; it does
-not match the commands the X3 driver sends ([X3 section](../vendor/README.md#xteink-x3-no-matching-datasheet)).
+[docs/vendor/](../vendor/README.md). The UC8253c sheet there covers the Murphy M3's controller. For the X3 use
+the UC8179c sheet: the X3's chip matches its command layout and channel count, not the UC8253c's
+([X3 section](../vendor/README.md#xteink-x3-use-the-uc8179c-sheet)).
 
 - SSD1677 datasheet, Solomon Systech, Rev 1.0, Nov 2018: DC characteristics (deep sleep current,
   "Cannot retain RAM data"), SW Reset ("RAM are unaffected by this command"), initialisation flow.
