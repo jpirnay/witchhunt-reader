@@ -39,7 +39,10 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 133;  // v133: an inline id between blocks names the next block's first
+constexpr uint8_t SECTION_FILE_VERSION = 134;  // v134: a word hyphenation or Bionic Reading splits counts once:
+                                               // a footnote link or an inline id after one was put on a page
+                                               // before its own (#1006)
+                                               // v133: an inline id between blocks names the next block's first
                                                // line; a nested or degraded table's cell is laid out in parts and a
                                                // paragraph per block in it; a list marker in a cell is the cell's
                                                // v132: in a table, a TOC anchor breaks the page only before the

@@ -1175,8 +1175,8 @@ constexpr size_t kMaxMergedBytes = 512;
 constexpr size_t kMaxSyllableMergeBytes = 2 * kMaxMergedBytes;
 
 size_t ParsedText::sourceTokenCount() const {
-  size_t count = words.size();
-  for (const TokenBoundary::Boundary& b : wordBoundaries) count += b.merged;
+  size_t count = 0;
+  for (const TokenBoundary::Boundary& b : wordBoundaries) count += TokenBoundary::parserTokens(b);
   return count;
 }
 
@@ -2801,6 +2801,8 @@ void ParsedText::applyBionicReadingTransform() {
     if (TokenBoundary::rubyRole(originalBoundary) != TokenBoundary::RubyRole::None) {
       kGlued = TokenBoundary::withRubyRole(kGlued, TokenBoundary::RubyRole::Follower);
     }
+    // A span after the first is a piece of the parser's token, which the first counts (TokenBoundary::parserTokens).
+    kGlued.splitPart = true;
     TokenBoundary::Boundary boundary = originalBoundary;
     for (size_t spanIndex = 0; spanIndex < spans.size(); ++spanIndex) {
       const TokenSpan span = spans[spanIndex];
@@ -3291,8 +3293,11 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   // wordBoundaries[wordIndex] is intentionally left unchanged — the prefix keeps its original attachment.
   // The remainder keeps the word's emphasis mark, combine request and kept white space. A cut in kept text leaves no
   // space between the parts, should they share a line on a later pass.
-  wordBoundaries.insert(wordBoundaries.begin() + wordIndex + 1,
-                        TokenBoundary::withWordMarks(TokenBoundary::Boundary{false, kept}, wordBoundaries[wordIndex]));
+  // The remainder is a piece of the parser's token, which the prefix counts (TokenBoundary::parserTokens).
+  TokenBoundary::Boundary remainderBoundary =
+      TokenBoundary::withWordMarks(TokenBoundary::Boundary{false, kept}, wordBoundaries[wordIndex]);
+  remainderBoundary.splitPart = true;
+  wordBoundaries.insert(wordBoundaries.begin() + wordIndex + 1, remainderBoundary);
 
   // Update cached widths to reflect the new prefix/remainder pairing. A shaped word's parts are shaped again, as the
   // tokens they now are; a part that is not shaped is measured as its code points.
@@ -3968,9 +3973,9 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   const size_t lastBreakAt = breakIndex > 0 ? lineBreakIndices[breakIndex - 1] : 0;
   lastLineVisibleOffset_ = lastBreakAt < wordVisibleOffsets.size() ? wordVisibleOffsets[lastBreakAt] : 0;
   const size_t lineWordCount = lineBreak - lastBreakAt;
-  // The parser's tokens: a merged token counts as its parts.
-  uint32_t lineTokens = static_cast<uint32_t>(lineWordCount);
-  for (size_t i = lastBreakAt; i < lineBreak; ++i) lineTokens += boundaries[i].merged;
+  // The parser's tokens: a merged token counts as its parts, a split one on the line its first piece is on.
+  uint32_t lineTokens = 0;
+  for (size_t i = lastBreakAt; i < lineBreak; ++i) lineTokens += TokenBoundary::parserTokens(boundaries[i]);
   lastLineTokenCount_ = lineTokens + controlsOnlyTokens_;
 
   // Apply indent only to line 0 of the layout pass; firstLineIndent is already
