@@ -279,3 +279,15 @@ TEST(LineIndexBuildTest, TheLiveEstimateFirmsUpToThePageCount) {
   }
   EXPECT_EQ(build.estimatedTotal(pager.offsets.size()), static_cast<int>(pager.offsets.size()));
 }
+
+// progress.bin holds the byte offset of the page last shown. A page the index does not hold has no offset (the record
+// would name the book's start), and while the reader waits for its position the page on screen is not the one it is
+// reading.
+TEST(IndexWaitTest, OnlyAPageLaidOutAndShownReplacesTheSavedProgress) {
+  EXPECT_TRUE(replacesSavedProgress(IndexWait::None, 3, 4));
+  EXPECT_TRUE(replacesSavedProgress(IndexWait::NextPage, 3, 4));  // the page shown while a turn waits a slice
+  EXPECT_FALSE(replacesSavedProgress(IndexWait::Position, 3, 4));
+  EXPECT_FALSE(replacesSavedProgress(IndexWait::None, 4, 4));
+  EXPECT_FALSE(replacesSavedProgress(IndexWait::None, -1, 4));
+  EXPECT_FALSE(replacesSavedProgress(IndexWait::None, 0, 0));  // an empty file
+}

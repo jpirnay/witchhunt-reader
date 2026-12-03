@@ -144,6 +144,7 @@ class LineReaderActivity : public Activity, protected LinePager {
 
   // progress.bin, 7-byte format: page(2 LE) + file offset(4 LE) + percent(1).
   // The offset lets drawCurrentPageToBuffer render without requiring index.bin.
+  // Writes nothing for a page outside the index or while a Position wait stands (replacesSavedProgress).
   void saveProgress(int page) const;
   // Reads progress.bin: the saved text position (byte offset) or, for the shorter records, the page.
   LineReadTarget loadProgressTarget() const;

@@ -225,6 +225,11 @@ void LineReaderActivity::applyOrientation(const uint8_t orientation) {
     // the slices after it run from loop() (serviceIndexBuild), each under the lock.
     RenderLock lock(*this);
     const LineReadTarget target = currentReadTarget();  // before the index it reads is cleared
+    // A page a pass posted and loop() has not written belongs to the index about to go: written against it now. Read
+    // against the new one it would name another page's text, or the book's start.
+    progressSave.flush([this](const int page) {
+      if (txt) saveProgress(page);
+    });
     ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
     prepareIndex(target);
   }
@@ -547,9 +552,17 @@ bool LineReaderActivity::shouldSkipPeriodicUpdate() const {
 }
 
 void LineReaderActivity::saveProgress(const int page) const {
+  // The record names the text shown by its byte offset. Without one (a page the index does not hold), or while the
+  // reader waits for its position, it would replace the saved place with another: the book's start, or a page the
+  // reader is not on.
+  if (!replacesSavedProgress(indexWait, page, pageOffsets.size())) {
+    LOG_DBG(logTag, "Progress kept: page %d, %zu pages laid out, %s", page, pageOffsets.size(),
+            showsIndexPopup(indexWait) ? "waiting for the position" : "not laid out");
+    return;
+  }
   FsFile f;
   if (Storage.openFileForWrite(logTag, txt->getCachePath() + "/progress.bin", f)) {
-    const size_t offset = (page >= 0 && page < static_cast<int>(pageOffsets.size())) ? pageOffsets[page] : 0;
+    const size_t offset = pageOffsets[page];
     // While the build runs, the percent and the plugins' figures are of the estimated total.
     const int pageCount = shownPageCount();
     const uint8_t percent = ReaderUtils::pageProgressPercentByte(page, pageCount);

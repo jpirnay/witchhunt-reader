@@ -96,3 +96,11 @@ constexpr InputFirst::Work indexSliceWork(const IndexWait w) {
   }
   return InputFirst::Work::ChapterForPage;
 }
+
+// Whether a progress.bin write for `page` may replace the record on the card. The record is the byte offset of the
+// page shown: a page outside the index has none (the record would name the book's start), and while the reader waits
+// for its position (after a relayout, a starred page beyond the build) the record on the card is the one it waits
+// for.
+constexpr bool replacesSavedProgress(const IndexWait wait, const int page, const size_t pagesKnown) {
+  return wait != IndexWait::Position && page >= 0 && static_cast<size_t>(page) < pagesKnown;
+}
