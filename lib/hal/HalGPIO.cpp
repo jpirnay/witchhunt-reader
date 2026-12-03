@@ -236,7 +236,9 @@ void HalGPIO::begin() {
 
 // Ported from crosspoint-reader PR #2998 ("fix: Guard GPIO13 power control for
 // Xteink C3 boards only", Justin Mitchell / @itsthisjustin). The predicate is
-// his, verbatim; the call sites differ because this fork has no light sleep.
+// his, verbatim; the call sites are this fork's: the GPIO13 hold in each idle
+// light-sleep slice and its release before deep sleep (HalPowerManager), and the
+// X3's power-on wake reason below.
 bool HalGPIO::isXteinkDevice() const {
   return BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3 ||
          BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3Uc8279 ||
