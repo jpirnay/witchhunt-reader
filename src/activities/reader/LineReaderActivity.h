@@ -81,6 +81,8 @@ class LineReaderActivity : public Activity, protected LinePager {
   bool renderIndexWait();
   // A starred page: shown at once when laid out, else behind the popup until the build reaches it.
   void jumpToPage(int page);
+  // The index's state for the decisions in LineIndexBuild.h: Building while a build runs, else Complete.
+  LineIndexBuild::Status indexStatus() const;
   // The page count shown: the estimate while building (status bar "~"), else the pages.
   int shownPageCount() const;
   // Where the reader is: the target it waits for, else the offset of the page shown (0 with none).

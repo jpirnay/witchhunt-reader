@@ -317,20 +317,28 @@ void LineReaderActivity::goToPreviousPage() {
 
 void LineReaderActivity::goToNextPage() {
   if (showsIndexPopup(indexWait)) return;
-  if (currentPage < totalPages - 1) {
-    currentPage++;
-    onPageChanged();
-    globalReadingSessionTracker().onPageTurn();
-    ReaderUtils::powerPanelForTurn();
-    requestUpdate();
-  } else if (indexBuild) {
-    // The last page laid out, and the build goes on: the next slice lays out the next page (a slice lays out at least
-    // one), and serviceIndexBuild() turns to it then, or opens the finished-book flow if it found the end. No popup.
-    readTarget = LineReadTarget::atPage(static_cast<uint32_t>(currentPage + 1));
-    waitForIndex(IndexWait::NextPage);
-  } else {
-    launchFinishedBookFlow();
+  switch (forwardTurn(currentPage, totalPages, indexStatus())) {
+    case ForwardTurn::Turn:
+      currentPage++;
+      onPageChanged();
+      globalReadingSessionTracker().onPageTurn();
+      ReaderUtils::powerPanelForTurn();
+      requestUpdate();
+      break;
+    case ForwardTurn::WaitNextPage:
+      // The next slice lays out the next page (a slice lays out at least one), and serviceIndexBuild() turns to it
+      // then, or opens the finished-book flow if it found the end.
+      readTarget = LineReadTarget::atPage(static_cast<uint32_t>(currentPage + 1));
+      waitForIndex(IndexWait::NextPage);
+      break;
+    case ForwardTurn::Finish:
+      launchFinishedBookFlow();
+      break;
   }
+}
+
+LineIndexBuild::Status LineReaderActivity::indexStatus() const {
+  return indexBuild ? LineIndexBuild::Status::Building : LineIndexBuild::Status::Complete;
 }
 
 void LineReaderActivity::clearPageIndex() {
@@ -374,11 +382,8 @@ IndexWait LineReaderActivity::runIndexSlice() {
     case LineIndexBuild::Status::Building:
       break;
     case LineIndexBuild::Status::Complete:
-      onIndexComplete();
-      savePageIndexCache();
       LOG_INF(logTag, "index built: %d pages, %u slices, %lu ms", totalPages,
               static_cast<unsigned>(indexBuild->steps()), millis() - indexBuildStartMs);
-      indexBuild.reset();
       break;
     case LineIndexBuild::Status::Failed:
       // A read error or a failed allocation (the reader logged which), or a page that did not move. The pages before
@@ -386,37 +391,28 @@ IndexWait LineReaderActivity::runIndexSlice() {
       // short of the book.
       LOG_ERR(logTag, "index build failed at byte %u of %u after %d pages: kept for this session, not saved",
               static_cast<unsigned>(indexBuild->cursor()), static_cast<unsigned>(txt->getFileSize()), totalPages);
-      onIndexComplete();
-      indexBuild.reset();
       break;
   }
+  if (status != LineIndexBuild::Status::Building) {
+    onIndexComplete();
+    if (savesIndexCache(status)) savePageIndexCache();
+    indexBuild.reset();
+  }
 
+  if (indexWait == IndexWait::None) return IndexWait::None;
   // Once the build is reset, the index is all there is: complete.
   const bool whole = !indexBuild.has_value();
   const size_t cursor = whole ? txt->getFileSize() : indexBuild->cursor();
-  switch (indexWait) {
-    case IndexWait::None:
-      return IndexWait::None;
-    case IndexWait::Position: {
-      const int page = resolveReadTarget(readTarget, pageOffsets, cursor, whole);
-      if (page < 0) return IndexWait::None;
-      currentPage = page;
-      indexWait = IndexWait::None;
-      indexPopupShown = false;
-      onPageChanged();
-      requestUpdate();
-      return IndexWait::None;
-    }
-    case IndexWait::NextPage:
-      if (currentPage + 1 != static_cast<int>(readTarget.value)) {
-        indexWait = IndexWait::None;  // the reader went elsewhere since: the turn is void
-        return IndexWait::None;
-      }
-      if (resolveReadTarget(readTarget, pageOffsets, cursor, whole) < 0) return IndexWait::None;
-      indexWait = IndexWait::None;
-      return IndexWait::NextPage;
+  const IndexWaitSettle settled = settleIndexWait(indexWait, resolveReadTarget(readTarget, pageOffsets, cursor, whole),
+                                                  currentPage, readTarget.value);
+  indexWait = settled.wait;
+  if (settled.page >= 0) {
+    currentPage = settled.page;
+    indexPopupShown = false;
+    onPageChanged();
+    requestUpdate();
   }
-  return IndexWait::None;
+  return settled.turn ? IndexWait::NextPage : IndexWait::None;
 }
 
 void LineReaderActivity::serviceIndexBuild() {

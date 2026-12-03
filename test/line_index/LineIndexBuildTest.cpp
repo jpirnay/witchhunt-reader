@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "LineIndexBuild.h"
+#include "LineReadTarget.h"
 
 namespace {
 
@@ -290,4 +291,83 @@ TEST(IndexWaitTest, OnlyAPageLaidOutAndShownReplacesTheSavedProgress) {
   EXPECT_FALSE(replacesSavedProgress(IndexWait::None, 4, 4));
   EXPECT_FALSE(replacesSavedProgress(IndexWait::None, -1, 4));
   EXPECT_FALSE(replacesSavedProgress(IndexWait::None, 0, 0));  // an empty file
+}
+
+// goToNextPage(): turn, wait one slice for the next page, or open the finished-book flow.
+TEST(IndexDecisionTest, AForwardTurnTurnsWaitsForTheBuildOrFinishes) {
+  using S = LineIndexBuild::Status;
+  EXPECT_EQ(forwardTurn(3, 10, S::Building), ForwardTurn::Turn);
+  EXPECT_EQ(forwardTurn(3, 10, S::Complete), ForwardTurn::Turn);
+  EXPECT_EQ(forwardTurn(9, 10, S::Building), ForwardTurn::WaitNextPage);  // the last page known: never the end yet
+  EXPECT_EQ(forwardTurn(9, 10, S::Complete), ForwardTurn::Finish);
+  EXPECT_EQ(forwardTurn(0, 0, S::Complete), ForwardTurn::Finish);  // an empty file
+}
+
+// runIndexSlice(): the cache is written once, for a build that reached the end of the text.
+TEST(IndexDecisionTest, OnlyACompleteBuildIsSaved) {
+  EXPECT_TRUE(savesIndexCache(LineIndexBuild::Status::Complete));
+  EXPECT_FALSE(savesIndexCache(LineIndexBuild::Status::Building));
+  EXPECT_FALSE(savesIndexCache(LineIndexBuild::Status::Failed));
+}
+
+// runIndexSlice() settles the wait after each slice from resolveReadTarget(), which counts the index as complete once
+// the build has ended (cursor = file size, complete), as the activity passes it.
+TEST(IndexDecisionTest, APositionWaitEndsOnceItsPageIsKnown) {
+  const std::vector<size_t> offsets{0, 100, 200};
+  // Building, the target beyond the bytes laid out: the popup stays.
+  int resolved = resolveReadTarget(LineReadTarget::atOffset(5000), offsets, 250, false);
+  IndexWaitSettle s = settleIndexWait(IndexWait::Position, resolved, 0, 5000);
+  EXPECT_EQ(s.wait, IndexWait::Position);
+  EXPECT_EQ(s.page, -1);
+  EXPECT_FALSE(s.turn);
+  // Building, the target laid out: shown.
+  resolved = resolveReadTarget(LineReadTarget::atOffset(150), offsets, 250, false);
+  s = settleIndexWait(IndexWait::Position, resolved, 0, 150);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_EQ(s.page, 1);
+  // A build that failed at byte 250 ended: the target clamps to the last page known, and the popup goes.
+  resolved = resolveReadTarget(LineReadTarget::atOffset(5000), offsets, 10000, true);
+  s = settleIndexWait(IndexWait::Position, resolved, 0, 5000);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_EQ(s.page, 2);
+  // A starred page beyond a build that ended: the last page.
+  resolved = resolveReadTarget(LineReadTarget::atPage(40), offsets, 10000, true);
+  EXPECT_EQ(settleIndexWait(IndexWait::Position, resolved, 0, 40).page, 2);
+  // An empty file: its build completes at once with no page, and the wait ends on page 0 ("Empty file").
+  resolved = resolveReadTarget(LineReadTarget::atOffset(0), {}, 0, true);
+  s = settleIndexWait(IndexWait::Position, resolved, 0, 0);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_EQ(s.page, 0);
+}
+
+TEST(IndexDecisionTest, ANextPageWaitTurnsOnceThePageIsLaidOutOrTheBuildIsComplete) {
+  const std::vector<size_t> offsets{0, 100, 200};
+  // Page 3 not laid out yet: the turn still waits.
+  int resolved = resolveReadTarget(LineReadTarget::atPage(3), offsets, 250, false);
+  IndexWaitSettle s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3);
+  EXPECT_EQ(s.wait, IndexWait::NextPage);
+  EXPECT_FALSE(s.turn);
+  // Laid out: turn.
+  const std::vector<size_t> more{0, 100, 200, 300};
+  resolved = resolveReadTarget(LineReadTarget::atPage(3), more, 350, false);
+  s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_EQ(s.page, -1);
+  EXPECT_TRUE(s.turn);
+  // The build completed at page 2: the turn goes ahead and finds the end (forwardTurn: Finish).
+  resolved = resolveReadTarget(LineReadTarget::atPage(3), offsets, 10000, true);
+  s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_TRUE(s.turn);
+  // The reader turned back meanwhile: the owed turn is dropped.
+  s = settleIndexWait(IndexWait::NextPage, 3, 1, 3);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_FALSE(s.turn);
+}
+
+TEST(IndexDecisionTest, NoWaitNothingToSettle) {
+  const IndexWaitSettle s = settleIndexWait(IndexWait::None, 4, 2, 0);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_EQ(s.page, -1);
+  EXPECT_FALSE(s.turn);
 }

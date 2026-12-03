@@ -97,6 +97,55 @@ constexpr InputFirst::Work indexSliceWork(const IndexWait w) {
   return InputFirst::Work::ChapterForPage;
 }
 
+// The line readers' decisions around the build, apart from the activity so the host can test them
+// (LineReaderActivity::goToNextPage, runIndexSlice).
+
+// What a forward turn does, from the page shown, the pages known and the index: Building while a build runs.
+enum class ForwardTurn : uint8_t {
+  Turn,          // the next page is known: turn to it
+  WaitNextPage,  // the last page known, and the build goes on: the next slice lays out the next one (no popup)
+  Finish,        // the last page of the index: the finished-book flow
+};
+constexpr ForwardTurn forwardTurn(const int page, const int pages, const LineIndexBuild::Status index) {
+  if (page < pages - 1) return ForwardTurn::Turn;
+  switch (index) {
+    case LineIndexBuild::Status::Building:
+      return ForwardTurn::WaitNextPage;
+    case LineIndexBuild::Status::Complete:
+    case LineIndexBuild::Status::Failed:
+      return ForwardTurn::Finish;
+  }
+  return ForwardTurn::Finish;
+}
+
+// The cache is written once, for a build that reached the end of the text: never a partial one.
+constexpr bool savesIndexCache(const LineIndexBuild::Status slice) { return slice == LineIndexBuild::Status::Complete; }
+
+// What a slice did to the reader's wait.
+struct IndexWaitSettle {
+  IndexWait wait = IndexWait::None;  // the wait from now on
+  int page = -1;                     // >= 0: the Position wait landed here: show it
+  bool turn = false;                 // the NextPage wait came through: turn forward once the lock is let go
+};
+// `resolved`: resolveReadTarget() of the wait's target after the slice, the index counting as complete once the build
+// has ended; -1 while it does not cover it. `page`: the page shown. `target`: the wait's LineReadTarget::value (for
+// NextPage, the page after the one shown when the turn was asked).
+constexpr IndexWaitSettle settleIndexWait(const IndexWait wait, const int resolved, const int page,
+                                          const uint32_t target) {
+  switch (wait) {
+    case IndexWait::None:
+      return {};
+    case IndexWait::Position:
+      if (resolved < 0) return {IndexWait::Position, -1, false};
+      return {IndexWait::None, resolved, false};
+    case IndexWait::NextPage:
+      if (page + 1 != static_cast<int>(target)) return {};  // the reader went elsewhere since: the turn is void
+      if (resolved < 0) return {IndexWait::NextPage, -1, false};
+      return {IndexWait::None, -1, true};
+  }
+  return {};
+}
+
 // Whether a progress.bin write for `page` may replace the record on the card. The record is the byte offset of the
 // page shown: a page outside the index has none (the record would name the book's start), and while the reader waits
 // for its position (after a relayout, a starred page beyond the build) the record on the card is the one it waits
