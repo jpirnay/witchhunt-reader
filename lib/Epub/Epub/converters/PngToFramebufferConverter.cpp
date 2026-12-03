@@ -31,7 +31,7 @@
 namespace {
 
 // Ditherer state, mirroring the modes the old PNGdec path supported:
-//   monochromeOutput -> 1-bit Atkinson (reader images)
+//   monochromeOutput -> 1-bit Atkinson (reader images, the sleep screen's 1-bit filters)
 //   else             -> 4-level Bayer (sleep-screen grayscale planes), plus the
 //                       optional error-diffusion ditherers behind the extension flag.
 struct DitherState {

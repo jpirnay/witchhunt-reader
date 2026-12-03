@@ -323,6 +323,9 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
   config.ditherMode = ImageDitherMode::Bayer;
   config.performanceMode = false;
   config.useExactDimensions = false;
+  // The 1-bit filters: a 1-bit Atkinson dither to black and white, drawn on the B/W plane alone (below).
+  const bool monochrome = sleepCoverIsMonochrome();
+  config.monochromeOutput = monochrome;
 
   // A panel that resolves more than four levels renders this image natively below,
   // in one decode with no plane encoding. The .pxc cache is 2 bits per pixel by
@@ -332,7 +335,7 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
   // kMayLendGray8Canvas (the T5S3). The Picco reports 16 levels for its BMP
   // covers, and there the decoder would draw into the framebuffer instead, which
   // the native path then clears: a blank sleep screen with only the overlay.
-  const bool nativeGray = HalDisplay::kMayLendGray8Canvas && renderer.getGrayLevels() > 4;
+  const bool nativeGray = !monochrome && HalDisplay::kMayLendGray8Canvas && renderer.getGrayLevels() > 4;
 
   // Mirror the decoder's own output sizing so the cache can be validated against the
   // geometry a fresh decode would produce (see PngToFramebufferConverter: fit to the
@@ -478,6 +481,17 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
     // The decode just wrote the cache, so the remaining passes replay instead of
     // decoding again, once it carries its source's stamp.
     useCache = !config.cachePath.empty() && stampSleepPixelCache(cachePath, cacheW, cacheH, sourceStamp);
+  }
+  if (monochrome) {
+    // The 1-bit filters end with this pass, as renderBitmapSleepScreen() draws them: no gray planes, the frame flipped
+    // for Inverted, then the overlay on top.
+    if (SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::INVERTED_BLACK_AND_WHITE) {
+      renderer.invertScreen();
+    }
+    drawOverlay();
+    renderer.requestPanelSync();
+    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    return true;
   }
   drawOverlay();
   // Fire the BW scrub without waiting where that is safe (see shipSleepGrayBase): the
