@@ -136,6 +136,30 @@ was measured.
 (gray owed, build live, picture on screen, look-ahead due: rules R1, R4); then move the steps that test shows out of
 order.
 
+## Background work in the pass after a screen is queued
+
+**Open.** A screen the EPUB reader opens is pushed only at the end of the loop pass, because navigation is queued.
+When the action came through `main.cpp` (a double or long press, a gesture), which dispatches before
+`activityManager.loop()`, the reader's own `loop()` still runs in that pass. It finds no event and calls
+`serviceBackgroundWork()`, after `prepareForOverlay()` has given back B's buffer and dropped the staged page work.
+
+#1015 made the return safe: closing the screen drops the page's staged work again, so a pre-render armed in that pass
+no longer leaves the screen on the panel (Quick Overrides on a double press, X3, 2026-12-02). Still possible in that
+pass, and not seen:
+- Background-B borrows the secondary framebuffer back. The screen then runs without it, and on the X4 its FASTs become
+  HALFs (about 1.75 s, `fastRefreshNeedsHostFrame()`) until it closes. It needs an uncached next section at that moment.
+- The image lane or the glyph-store step delays the screen's first frame.
+
+**Options.** Decided 2026-12-03: neither for now; revisit if a slow X4 menu is seen.
+- A reader-only flag: set in `EpubReaderActivity::startActivityForResult()`, checked by `serviceBackgroundWork()`,
+  cleared when the screen returns. The risk: a way back that misses the clear stops the background work (pre-rendered
+  pages, section builds) for the rest of the session.
+- `ActivityManager` skips the current activity's `loop()` while a navigation is queued. It covers every screen, but it
+  changes every screen's input handling for that pass.
+
+**Where.** `EpubReaderActivity::startActivityForResult()`, `prepareForOverlay()` and `serviceBackgroundWork()`; in
+`main.cpp`, the action dispatch ahead of `activityManager.loop()`.
+
 ## First window and partial sections (decision D6)
 
 **Decide.** A: not now. B: design CrossPoint's model (lay out a window, build the rest as look-ahead) for chapters above
