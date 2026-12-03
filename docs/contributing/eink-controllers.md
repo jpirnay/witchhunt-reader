@@ -26,7 +26,7 @@ The T5S3 panel has its own reference: [lilygo-t5s3-display-stack.md](../lilygo-t
 
 | Board | Build env | Panel | Controller | Driver |
 |---|---|---|---|---|
-| X3 | `default` (ESP32-C3) | 792×528 | UC8253 | `Uc8253X3Driver` |
+| X3 | `default` (ESP32-C3) | 792×528 | UC8179c (the SDK calls it UC8253; see [Sources](#sources)) | `Uc8253X3Driver` |
 | X3, newer units | same | same | UC8279d | `Uc8279Driver` |
 | X4 | `default` (ESP32-C3) | 800×480 (GDEQ0426T82) | SSD1677 | `Ssd1677Driver` |
 | X4, newer units | same | same | UC8179 or UC8279 | `Uc8179Driver`, `Uc8279X4Driver` |
@@ -42,7 +42,7 @@ SSD1677 does not answer) to find which controller this unit carries; on the X4 P
 `BoardConfig::ACTIVE.displayController` and the panel selection (`setDisplayX3()`).
 
 To find out which controller a unit has: Settings > System Information shows it, and the refresh
-waits in the serial log name it: `X3_DRF…` (UC8253), `8279_…` (UC8279d), `refresh` (SSD1677),
+waits in the serial log name it: `X3_DRF…` (the X3's UC8179c), `8279_…` (UC8279d), `refresh` (SSD1677),
 `8179_…` (UC8179), `8279x4_…` (UC8279 X4).
 
 The SDK has more drivers (`Ed2208M5Driver`, `M5OfficialDriver`, `It8951Driver`, `PaperMonoDriver`,
@@ -103,7 +103,8 @@ images), and each driver translates them into its controller's selector pattern.
 
 From the datasheets:
 
-- **SSD1677:** deep sleep (`0x10` + `0x01`) does not keep RAM ("Cannot retain RAM data"); waking needs
+- **SSD1677:** deep sleep (`0x10` + `0x03`; the sheet defines no other value, though the Picco's panels
+  send `0x01` as stock does) does not keep RAM ("Cannot retain RAM data"); waking needs
   a hardware reset and the full init. The SW reset command (`0x12`) leaves RAM alone. After boot or
   wake the driver promotes the first paint to an absolute refresh, because RED no longer describes
   the glass.
@@ -138,6 +139,11 @@ From the datasheets:
 ---
 
 ## Sources
+
+Local copies of the controller datasheets, with where and when each was fetched, are in
+[docs/vendor/](../vendor/README.md). The UC8253c sheet there covers the Murphy M3's controller. For the X3 use
+the UC8179c sheet: the X3's chip matches its command layout and channel count, not the UC8253c's
+([X3 section](../vendor/README.md#xteink-x3-use-the-uc8179c-sheet)).
 
 - SSD1677 datasheet, Solomon Systech, Rev 1.0, Nov 2018: DC characteristics (deep sleep current,
   "Cannot retain RAM data"), SW Reset ("RAM are unaffected by this command"), initialisation flow.
