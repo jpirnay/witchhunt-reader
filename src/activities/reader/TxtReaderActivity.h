@@ -18,9 +18,10 @@ class TxtReaderActivity final : public LineReaderActivity {
   void renderStatusBar() const;
 
   void initializeReader();
-  bool loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset);
-  void buildPageIndex();
-  bool layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override;
+  Layout loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset);
+  // False when the build failed: the index stops short of the file, and is not saved.
+  bool buildPageIndex();
+  Layout layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override;
   bool loadPageIndexCache();
   void savePageIndexCache() const;
   // Consume a persisted bookmark-jump request (from GlobalBookmarksActivity) for

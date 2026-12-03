@@ -3,6 +3,7 @@
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <HeapFit.h>
 #include <I18n.h>
 #include <Serialization.h>
 #include <Utf8.h>
@@ -147,9 +148,9 @@ void MdReaderActivity::initializeReader() {
   if (!loadPageIndexCache()) {
     headings.clear();
     headingScan.reset();
-    buildPageIndex();
+    const bool complete = buildPageIndex();
     headingScan.finish();
-    savePageIndexCache();
+    if (complete) savePageIndexCache();
   }
   assignHeadingPageNumbers();
 
@@ -446,22 +447,37 @@ bool MdReaderActivity::appendFlattenedTableRow(const MdParser::ParsedLine& parse
   return fullyConsumed;
 }
 
-bool MdReaderActivity::loadPageAtOffset(size_t offset, bool startInCodeBlock, TableContext startTable,
-                                        std::vector<RenderedLine>& outLines, size_t& nextOffset, bool& endInCodeBlock,
-                                        TableContext& endTable) {
+bool MdReaderActivity::sizePageBuffer(const size_t bytes) {
+  if (bytes > pageBuffer.capacity()) {
+    if (!heapHasBlockFor(bytes)) {
+      LOG_ERR("MDR", "No block of %zu bytes for the page buffer", bytes);
+      return false;
+    }
+    pageBuffer.reserve(bytes);  // exactly this much; resize() alone may ask for twice the old capacity
+  }
+  pageBuffer.resize(bytes);
+  return true;
+}
+
+LinePager::Layout MdReaderActivity::loadPageAtOffset(size_t offset, bool startInCodeBlock, TableContext startTable,
+                                                     std::vector<RenderedLine>& outLines, size_t& nextOffset,
+                                                     bool& endInCodeBlock, TableContext& endTable) {
   outLines.clear();
   endInCodeBlock = startInCodeBlock;
   endTable = startTable;
   const size_t fileSize = txt->getFileSize();
 
   if (offset >= fileSize) {
-    return false;
+    return Layout::End;
   }
 
   size_t bufferSize = std::min(CHUNK_SIZE, fileSize - offset);
-  pageBuffer.resize(bufferSize + 1);
+  if (!sizePageBuffer(bufferSize + 1)) {
+    return Layout::Failed;
+  }
   if (!txt->readContent(pageBuffer.data(), offset, bufferSize)) {
-    return false;
+    LOG_ERR("MDR", "Failed to read %zu bytes at %zu", bufferSize, offset);
+    return Layout::Failed;
   }
   pageBuffer[bufferSize] = '\0';
 
@@ -489,9 +505,12 @@ bool MdReaderActivity::loadPageAtOffset(size_t offset, bool startInCodeBlock, Ta
         break;
       }
 
-      pageBuffer.resize(bufferSize + extra + 1);
+      if (!sizePageBuffer(bufferSize + extra + 1)) {
+        return Layout::Failed;
+      }
       if (!txt->readContent(pageBuffer.data() + bufferSize, offset + bufferSize, extra)) {
-        return false;
+        LOG_ERR("MDR", "Failed to read %zu bytes at %zu", extra, offset + bufferSize);
+        return Layout::Failed;
       }
       bufferSize += extra;
       pageBuffer[bufferSize] = '\0';
@@ -682,10 +701,10 @@ bool MdReaderActivity::loadPageAtOffset(size_t offset, bool startInCodeBlock, Ta
 
   endInCodeBlock = inCodeBlock;
   endTable = tableCtx;
-  return !outLines.empty();
+  return outLines.empty() ? Layout::End : Layout::Page;
 }
 
-void MdReaderActivity::buildPageIndex() {
+bool MdReaderActivity::buildPageIndex() {
   pageOffsets.clear();
   pageCodeBlockState.clear();
   pageTableState.clear();
@@ -694,7 +713,7 @@ void MdReaderActivity::buildPageIndex() {
   if (fileSize == 0) {
     totalPages = 0;
     LOG_DBG("MDR", "Empty markdown file, no pages");
-    return;
+    return true;
   }
 
   LOG_DBG("MDR", "Building page index for %zu bytes...", fileSize);
@@ -713,17 +732,25 @@ void MdReaderActivity::buildPageIndex() {
   }
 
   totalPages = static_cast<int>(pageOffsets.size());
+  if (build.failed()) {
+    // A read error or a failed allocation: the pages before it serve this session, and the next open builds again.
+    LOG_ERR("MDR", "Page index failed at byte %zu of %zu after %d pages: not saved", build.cursor(), fileSize,
+            totalPages);
+    return false;
+  }
   LOG_DBG("MDR", "Built page index: %d pages", totalPages);
+  return true;
 }
 
-bool MdReaderActivity::layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset,
-                                       LinePageState& end) {
+LinePager::Layout MdReaderActivity::layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset,
+                                                    LinePageState& end) {
   std::vector<RenderedLine> lines;
   bool endInCodeBlock = false;
   TableContext endTable;
-  if (!loadPageAtOffset(offset, start.inCodeBlock != 0, TableContext::unpack(start.table), lines, nextOffset,
-                        endInCodeBlock, endTable)) {
-    return false;
+  const Layout layout = loadPageAtOffset(offset, start.inCodeBlock != 0, TableContext::unpack(start.table), lines,
+                                         nextOffset, endInCodeBlock, endTable);
+  if (layout != Layout::Page) {
+    return layout;
   }
   end.inCodeBlock = endInCodeBlock ? 1 : 0;
   end.table = endTable.pack();
@@ -731,7 +758,7 @@ bool MdReaderActivity::layoutIndexPage(size_t offset, const LinePageState& start
   if (nextOffset > offset) {
     headingScan.feed(pageBuffer.data(), std::min(nextOffset - offset, pageBuffer.size() - 1), offset);
   }
-  return true;
+  return Layout::Page;
 }
 
 void MdReaderActivity::addIndexPage(size_t offset, const LinePageState& start) {

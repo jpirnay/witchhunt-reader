@@ -129,10 +129,8 @@ void TxtReaderActivity::initializeReader() {
 
   // Try to load cached page index first
   if (!loadPageIndexCache()) {
-    // Cache not found, build page index
-    buildPageIndex();
-    // Save to cache for next time
-    savePageIndexCache();
+    // Cache not found: build the page index, and save it for next time unless it stops short of the file
+    if (buildPageIndex()) savePageIndexCache();
   }
 
   // Load saved progress
@@ -141,7 +139,7 @@ void TxtReaderActivity::initializeReader() {
   initialized = true;
 }
 
-void TxtReaderActivity::buildPageIndex() {
+bool TxtReaderActivity::buildPageIndex() {
   pageOffsets.clear();
 
   const size_t fileSize = txt->getFileSize();
@@ -162,21 +160,30 @@ void TxtReaderActivity::buildPageIndex() {
   }
 
   totalPages = static_cast<int>(pageOffsets.size());
+  if (build.failed()) {
+    // A read error or a failed allocation: the pages before it serve this session, and the next open builds again.
+    LOG_ERR("TRS", "Page index failed at byte %zu of %zu after %d pages: not saved", build.cursor(), fileSize,
+            totalPages);
+    return false;
+  }
   LOG_DBG("TRS", "Built page index: %d pages", totalPages);
+  return true;
 }
 
-bool TxtReaderActivity::layoutIndexPage(size_t offset, const LinePageState&, size_t& nextOffset, LinePageState& end) {
+LinePager::Layout TxtReaderActivity::layoutIndexPage(size_t offset, const LinePageState&, size_t& nextOffset,
+                                                     LinePageState& end) {
   end = LinePageState{};
   std::vector<std::string> lines;
   return loadPageAtOffset(offset, lines, nextOffset);
 }
 
-bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset) {
+LinePager::Layout TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>& outLines,
+                                                      size_t& nextOffset) {
   outLines.clear();
   const size_t fileSize = txt->getFileSize();
 
   if (offset >= fileSize) {
-    return false;
+    return Layout::End;
   }
 
   // Read a chunk from file
@@ -184,12 +191,13 @@ bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>
   auto* buffer = static_cast<uint8_t*>(malloc(chunkSize + 1));
   if (!buffer) {
     LOG_ERR("TRS", "Failed to allocate %zu bytes", chunkSize);
-    return false;
+    return Layout::Failed;
   }
 
   if (!txt->readContent(buffer, offset, chunkSize)) {
+    LOG_ERR("TRS", "Failed to read %zu bytes at %zu", chunkSize, offset);
     free(buffer);
-    return false;
+    return Layout::Failed;
   }
   buffer[chunkSize] = '\0';
 
@@ -202,7 +210,8 @@ bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>
 
   free(buffer);
 
-  return !outLines.empty();
+  // No line from what is left: a tail of blank lines, the end of the text as the index has always taken it.
+  return outLines.empty() ? Layout::End : Layout::Page;
 }
 
 void TxtReaderActivity::render(RenderLock&&) {

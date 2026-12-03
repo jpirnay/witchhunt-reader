@@ -76,11 +76,15 @@ class MdReaderActivity final : public LineReaderActivity {
   void renderStatusBar() const;
 
   void initializeReader();
-  bool loadPageAtOffset(size_t offset, bool startInCodeBlock, TableContext startTable,
-                        std::vector<RenderedLine>& outLines, size_t& nextOffset, bool& endInCodeBlock,
-                        TableContext& endTable);
-  void buildPageIndex();
-  bool layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override;
+  Layout loadPageAtOffset(size_t offset, bool startInCodeBlock, TableContext startTable,
+                          std::vector<RenderedLine>& outLines, size_t& nextOffset, bool& endInCodeBlock,
+                          TableContext& endTable);
+  // pageBuffer at `bytes` long, or false: a long line asks for up to MAX_LINE_LENGTH, more than a C3 heap may hold in
+  // one block, and the vector's own growth would abort.
+  bool sizePageBuffer(size_t bytes);
+  // False when the build failed: the index stops short of the file, and is not saved.
+  bool buildPageIndex();
+  Layout layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override;
   void addIndexPage(size_t offset, const LinePageState& start) override;
   bool loadPageIndexCache();
   void savePageIndexCache() const;

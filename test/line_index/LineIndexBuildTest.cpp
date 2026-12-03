@@ -19,8 +19,8 @@ class FakeTxtPager : public LinePager {
   std::vector<size_t> offsets;
   std::vector<LinePageState> states;
 
-  bool layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override {
-    if (offset >= text_.size()) return false;
+  Layout layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override {
+    if (offset >= text_.size()) return Layout::End;
     size_t pos = offset;
     end = start;
     for (int line = 0; line < 18 && pos < text_.size(); ++line) {
@@ -32,7 +32,7 @@ class FakeTxtPager : public LinePager {
     }
     onPage(offset, pos);
     nextOffset = pos;
-    return true;
+    return Layout::Page;
   }
   void addIndexPage(size_t offset, const LinePageState& start) override {
     offsets.push_back(offset);
@@ -101,7 +101,7 @@ std::vector<size_t> oldLoop(FakeTxtPager& pager, size_t size) {
   while (offset < size) {
     size_t next = offset;
     LinePageState end;
-    if (!pager.layoutIndexPage(offset, LinePageState{}, next, end)) break;
+    if (pager.layoutIndexPage(offset, LinePageState{}, next, end) != LinePager::Layout::Page) break;
     if (next <= offset) break;
     offset = next;
     if (offset < size) out.push_back(offset);
@@ -111,18 +111,19 @@ std::vector<size_t> oldLoop(FakeTxtPager& pager, size_t size) {
 
 class ScriptedPager : public LinePager {
  public:
-  ScriptedPager(int failAt, int stallAt) : failAt_(failAt), stallAt_(stallAt) {}
+  ScriptedPager(int failAt, int stallAt, int endAt = -1) : failAt_(failAt), stallAt_(stallAt), endAt_(endAt) {}
   std::vector<size_t> offsets;
-  bool layoutIndexPage(size_t offset, const LinePageState&, size_t& next, LinePageState&) override {
+  Layout layoutIndexPage(size_t offset, const LinePageState&, size_t& next, LinePageState&) override {
     const int n = calls_++;
-    if (n == failAt_) return false;
+    if (n == failAt_) return Layout::Failed;
+    if (n == endAt_) return Layout::End;
     next = n == stallAt_ ? offset : offset + 10;
-    return true;
+    return Layout::Page;
   }
   void addIndexPage(size_t offset, const LinePageState&) override { offsets.push_back(offset); }
 
  private:
-  int failAt_, stallAt_, calls_ = 0;
+  int failAt_, stallAt_, endAt_, calls_ = 0;
 };
 
 }  // namespace
@@ -183,15 +184,44 @@ TEST(LineIndexBuildTest, EmptyFileCompletesWithNoPages) {
 TEST(LineIndexBuildTest, LayoutFailureEndsTheBuild) {
   ScriptedPager pager(2, -1);
   LineIndexBuild build(10000);
-  EXPECT_EQ(build.step(pager, UINT32_MAX), LineIndexBuild::Status::Complete);
+  EXPECT_EQ(build.step(pager, UINT32_MAX), LineIndexBuild::Status::Failed);
   EXPECT_EQ(pager.offsets.size(), 3u);
   EXPECT_EQ(build.pagesLaidOut(), 2u);
 }
 
+// A read error or a failed allocation is not the end of the text: the index it leaves stops short, and saved as
+// complete it would be reused as the whole book until a layout setting changed.
+TEST(LineIndexBuildTest, AFailedLayoutIsNotComplete) {
+  ScriptedPager pager(2, -1);
+  LineIndexBuild build(10000);
+  const LineIndexBuild::Status status = build.step(pager, UINT32_MAX);
+  EXPECT_NE(status, LineIndexBuild::Status::Complete);
+  EXPECT_NE(status, LineIndexBuild::Status::Building);
+  EXPECT_FALSE(build.complete());
+  EXPECT_EQ(build.step(pager, UINT32_MAX), status);  // ended: a later step lays out nothing
+  EXPECT_EQ(pager.offsets.size(), 3u);
+  EXPECT_EQ(status, LineIndexBuild::Status::Failed);
+  EXPECT_TRUE(build.failed());
+}
+
+// The text can end before the file does (TXT: a tail of blank lines lays out to no lines). That is the end of the
+// content, as it always was, not a failure.
+TEST(LineIndexBuildTest, TheTextEndingBeforeTheFileCompletes) {
+  ScriptedPager pager(-1, -1, 2);
+  LineIndexBuild build(10000);
+  EXPECT_EQ(build.step(pager, UINT32_MAX), LineIndexBuild::Status::Complete);
+  EXPECT_TRUE(build.complete());
+  EXPECT_FALSE(build.failed());
+  EXPECT_EQ(pager.offsets.size(), 3u);
+}
+
+// A page that does not move the cursor would loop for good. The build stops there and cannot vouch for the bytes after
+// it: a failure, not the end.
 TEST(LineIndexBuildTest, NoProgressEndsTheBuild) {
   ScriptedPager pager(-1, 1);
   LineIndexBuild build(10000);
-  EXPECT_EQ(build.step(pager, UINT32_MAX), LineIndexBuild::Status::Complete);
+  EXPECT_EQ(build.step(pager, UINT32_MAX), LineIndexBuild::Status::Failed);
+  EXPECT_FALSE(build.complete());
   EXPECT_EQ(pager.offsets.size(), 2u);
 }
 
