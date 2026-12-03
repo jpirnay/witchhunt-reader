@@ -32,6 +32,10 @@ The user asked for indexing sliced like EPUB's section builds.
 - Saving a partial index, or resuming a build across opens.
 - New navigation (go to page or percent).
 - The heap cost of `pageOffsets` on very large files: unchanged.
+- Pictures in Markdown (decided with the user, 2026-12-03). The reader shows `![alt](path)` as `[alt]`
+  (`lib/Md/MdParser.cpp`) and decodes nothing, so the build has no image lane. Most Markdown pictures are web links:
+  showing them would mean a download, a Wi-Fi session from inside the reader. If pictures come later, a page's height
+  needs the picture's size before the index can count it.
 
 ## Anti-goals (failures even if the code works)
 
