@@ -26,14 +26,6 @@ constexpr size_t CHUNK_SIZE = 8 * 1024;
 constexpr size_t MAX_LINE_LENGTH = 64 * 1024;
 constexpr uint32_t CACHE_MAGIC = 0x4D4B4449;  // "MKDI"
 constexpr uint8_t CACHE_VERSION = 11;         // Bumped: synthetic bold is wider than the regular
-
-static std::string flattenHeadingText(const MdParser::ParsedLine& parsed) {
-  std::string result;
-  for (const auto& span : parsed.spans) {
-    result += span.text;
-  }
-  return result;
-}
 }  // namespace
 
 uint32_t MdReaderActivity::TableContext::pack() const {
@@ -123,11 +115,7 @@ void MdReaderActivity::scanHeadings() {
     return;
   }
 
-  std::string pending;
-  size_t pendingOffset = 0;
-  bool hasPending = false;
-  bool inCodeBlock = false;
-
+  MdHeadingScan scan(headings);
   pageBuffer.resize(CHUNK_SIZE + 1);
   size_t offset = 0;
 
@@ -136,76 +124,10 @@ void MdReaderActivity::scanHeadings() {
     if (!txt->readContent(pageBuffer.data(), offset, toRead)) {
       return;
     }
-    pageBuffer[toRead] = '\0';
-
-    size_t pos = 0;
-    while (pos < toRead) {
-      size_t lineEnd = pos;
-      while (lineEnd < toRead && pageBuffer[lineEnd] != '\n') {
-        lineEnd++;
-      }
-
-      const bool hasNewline = (lineEnd < toRead && pageBuffer[lineEnd] == '\n');
-      const bool fileHasMore = (offset + toRead < fileSize);
-      const size_t rawLen = lineEnd - pos;
-      const bool hasCR = (rawLen > 0 && pageBuffer[pos + rawLen - 1] == '\r');
-      const size_t displayLen = hasCR ? rawLen - 1 : rawLen;
-      const size_t lineStartOffset = hasPending ? pendingOffset : (offset + pos);
-
-      std::string rawLine;
-      if (hasPending) {
-        rawLine = std::move(pending);
-        pending.clear();
-        hasPending = false;
-      }
-      rawLine.append(reinterpret_cast<char*>(pageBuffer.data() + pos), displayLen);
-
-      if (!hasNewline && fileHasMore) {
-        if (!hasPending) {
-          pendingOffset = lineStartOffset;
-        }
-        pending = std::move(rawLine);
-        hasPending = true;
-        break;
-      }
-
-      if (MdParser::isCodeFence(rawLine)) {
-        inCodeBlock = !inCodeBlock;
-      }
-      const MdParser::ParsedLine parsed = MdParser::parseLine(rawLine, inCodeBlock);
-      if (parsed.blockType == MdParser::BlockType::Header1 || parsed.blockType == MdParser::BlockType::Header2 ||
-          parsed.blockType == MdParser::BlockType::Header3) {
-        int level = 1;
-        if (parsed.blockType == MdParser::BlockType::Header2) {
-          level = 2;
-        } else if (parsed.blockType == MdParser::BlockType::Header3) {
-          level = 3;
-        }
-        headings.push_back({lineStartOffset, level, flattenHeadingText(parsed)});
-      }
-
-      pos = hasNewline ? lineEnd + 1 : lineEnd;
-    }
-
+    scan.feed(pageBuffer.data(), toRead, offset);
     offset += toRead;
   }
-
-  if (hasPending) {
-    if (MdParser::isCodeFence(pending)) {
-      inCodeBlock = !inCodeBlock;
-    }
-    const MdParser::ParsedLine parsed = MdParser::parseLine(pending, inCodeBlock);
-    if (parsed.blockType == MdParser::BlockType::Header1 || parsed.blockType == MdParser::BlockType::Header2 ||
-        parsed.blockType == MdParser::BlockType::Header3) {
-      int level = 1;
-      if (parsed.blockType == MdParser::BlockType::Header2) {
-        level = 2;
-      } else if (parsed.blockType == MdParser::BlockType::Header3) {
-        level = 3;
-      }
-      headings.push_back({pendingOffset, level, flattenHeadingText(parsed)});
-    }
-  }
+  scan.finish();
 }
 
 void MdReaderActivity::onReaderExit() {

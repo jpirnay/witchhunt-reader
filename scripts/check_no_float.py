@@ -44,6 +44,7 @@ FLOAT_FREE = [
     "lib/GfxRenderer/BitmapHelpers.cpp",
     "lib/JpegToBmpConverter/",
     "lib/PngToBmpConverter/",
+    "lib/Md/MdHeadingScan.cpp",
     "lib/Txt/",
     "lib/Xtc/",
     "src/activities/home/FileBrowserActivity.cpp",

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <MdHeadingScan.h>
 #include <MdParser.h>
 #include <Txt.h>
 
@@ -7,13 +8,6 @@
 
 #include "CrossPointSettings.h"
 #include "LineReaderActivity.h"
-
-struct MdHeading {
-  size_t offset = 0;
-  int level = 1;
-  std::string title;
-  int pageIndex = -1;
-};
 
 class MdReaderActivity final : public LineReaderActivity {
   // Table-line flags on RenderedLine::tableFlags.
