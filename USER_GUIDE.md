@@ -560,8 +560,8 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
   - "Crop" - Scale and crop to fill the screen
 - **Sleep Screen Cover Filter**: Filter applied to the cover image:
   - "None" (default) - Grayscale
-  - "Contrast" - Black & white without grayscale conversion
-  - "Inverted" - Inverted black & white
+  - "Contrast" - Black & white: grays become a pattern of black and white dots, the darkest shades solid black and the lightest solid white
+  - "Inverted" - The same black & white picture, inverted
   - "Adaptive" - Stretches the picture between its own darkest and lightest points
   - "Equalize" - Spreads the tones by how much of the picture carries them; stronger than Adaptive, and the better choice for a mostly dark cover with a small bright title
 - **Sleep Screen Info Overlay**: When the device sleeps from a book, a band along the bottom of the sleep image with the book's title, author and progress (chapter, page and percentage, counted as the status bar counted them when you closed the book):

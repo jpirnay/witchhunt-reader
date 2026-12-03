@@ -2,6 +2,7 @@ add_executable(BitmapRowsTest
   BitmapRowsTest.cpp
   BitmapRowTargetTest.cpp
   BitmapRowCacheTest.cpp
+  BitmapMonochromeTest.cpp
   ${REPO_ROOT}/lib/GfxRenderer/Bitmap.cpp
   ${REPO_ROOT}/lib/GfxRenderer/BitmapRowCache.cpp
   ${REPO_ROOT}/lib/GfxRenderer/BitmapHelpers.cpp

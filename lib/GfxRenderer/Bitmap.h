@@ -76,6 +76,11 @@ inline adaptive_tone::Mode toneAnalysisMode(const BitmapToneMapping toneMapping)
   return toneMapping == BitmapToneMapping::Equalize ? adaptive_tone::Mode::Equalize : adaptive_tone::Mode::Stretch;
 }
 
+// How many levels readNextRow()'s 2-bit values take. Monochrome: black (0) and white (3) only, dithered to those two,
+// for a picture drawn on the B/W plane alone (the sleep screen's 1-bit filters). GfxRenderer::drawBitmap() in BW mode
+// draws every value below white black, so the four-level dither's grays came out solid black there.
+enum class BitmapLevels : uint8_t { Gray4, Monochrome };
+
 class Bitmap {
  public:
   static const char* errorToString(BmpReaderError err);
@@ -84,8 +89,8 @@ class Bitmap {
   // it defaulted unless the image is bound for a panel that resolves more than the
   // dual-plane four levels. See EQ_BLEND_NUM_DEEP.
   explicit Bitmap(FsFile& file, bool dithering = false, BitmapToneMapping toneMapping = BitmapToneMapping::None,
-                  int eqBlendNum = adaptive_tone::EQ_BLEND_NUM)
-      : file(file), dithering(dithering), toneMapping(toneMapping), eqBlendNum(eqBlendNum) {}
+                  int eqBlendNum = adaptive_tone::EQ_BLEND_NUM, BitmapLevels levels = BitmapLevels::Gray4)
+      : file(file), dithering(dithering), toneMapping(toneMapping), eqBlendNum(eqBlendNum), levels(levels) {}
   ~Bitmap();
   BmpReaderError parseHeaders();
   // `data` receives the row packed at 2 bits per pixel, as always.
@@ -151,6 +156,7 @@ class Bitmap {
   bool dithering = false;
   BitmapToneMapping toneMapping = BitmapToneMapping::None;
   int eqBlendNum = adaptive_tone::EQ_BLEND_NUM;
+  BitmapLevels levels = BitmapLevels::Gray4;
   adaptive_tone::Points adaptiveTonePoints;
   int width = 0;
   int height = 0;
@@ -169,6 +175,7 @@ class Bitmap {
 
   mutable AtkinsonDitherer* atkinsonDitherer = nullptr;
   mutable FloydSteinbergDitherer* fsDitherer = nullptr;
+  mutable Atkinson1BitDitherer* atkinson1BitDitherer = nullptr;  // BitmapLevels::Monochrome
 
   BitmapRowCache* rowCache = nullptr;
 };

@@ -29,6 +29,7 @@ Bitmap::~Bitmap() {
 
   delete atkinsonDitherer;
   delete fsDitherer;
+  delete atkinson1BitDitherer;
 }
 
 uint16_t Bitmap::readLE16(FsFile& f) {
@@ -201,7 +202,10 @@ BmpReaderError Bitmap::parseHeaders() {
   }
 
   const bool highColor = !nativePalette;
-  if (highColor && dithering) {
+  if (levels == BitmapLevels::Monochrome && bpp > 1) {
+    // Two levels, a native palette's grays included: the B/W plane has no level for them.
+    if (dithering) atkinson1BitDitherer = new (std::nothrow) Atkinson1BitDitherer(width);
+  } else if (highColor && dithering) {
     // The panel-tuned quantizer, tone mapping or not: the tone curve corrects the IMAGE's
     // range and the quantizer's thresholds correct for the PANEL, so the two are
     // orthogonal (see the note on quantizeGray4()).
@@ -360,10 +364,13 @@ bool Bitmap::renditionFingerprint(uint32_t& out) const {
   // How a luminance becomes a 2-bit value: the ditherer as it is (none when it, or its error rows, could not be had),
   // and for each luminance what the tone curve, adjustPixel() and the undithered quantiser make of it -- so a change
   // to their constants shows here without RENDITION_VERSION -- then the panel's gray-4 table the ditherers use.
-  const uint8_t ditherer = (atkinsonDitherer && atkinsonDitherer->active()) ? 1
-                           : (fsDitherer && fsDitherer->active())           ? 2
-                                                                            : 0;
+  const uint8_t ditherer = (atkinsonDitherer && atkinsonDitherer->active())           ? 1
+                           : (fsDitherer && fsDitherer->active())                     ? 2
+                           : (atkinson1BitDitherer && atkinson1BitDitherer->active()) ? 3
+                                                                                      : 0;
   mix(ditherer);
+  // Only for the two-level rows, so the four-level ones keep the fingerprint their caches were recorded with.
+  if (levels == BitmapLevels::Monochrome) mix(levels);
   for (int lum = 0; lum < 256; lum++) {
     const auto adjusted = static_cast<uint8_t>(adjustPixel(applyAdaptiveTone(static_cast<uint8_t>(lum))));
     mix(adjusted);
@@ -443,13 +450,18 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer, uint8_t* g
       return;
     }
     uint8_t color;
-    if (atkinsonDitherer) {
+    if (atkinson1BitDitherer) {
+      // It applies adjustPixel() itself.
+      color = atkinson1BitDitherer->processPixel(lum, currentX) ? 3 : 0;
+    } else if (atkinsonDitherer) {
       color = atkinsonDitherer->processPixel(adjustPixel(lum), currentX);
     } else if (fsDitherer) {
       color = fsDitherer->processPixel(adjustPixel(lum), currentX);
     } else {
       const int adjusted = adjustPixel(lum);
-      if (nativePalette) {
+      if (levels == BitmapLevels::Monochrome && bpp > 1) {
+        color = adjusted < 128 ? 0 : 3;  // no ditherer to be had: still two levels
+      } else if (nativePalette) {
         // Palette matches native gray levels: direct mapping (still apply brightness/contrast/gamma)
         color = static_cast<uint8_t>(adjusted >> 6);
       } else {
@@ -530,6 +542,8 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer, uint8_t* g
     atkinsonDitherer->nextRow();
   else if (fsDitherer)
     fsDitherer->nextRow();
+  else if (atkinson1BitDitherer)
+    atkinson1BitDitherer->nextRow();
 
   // Flush remaining bits if width is not a multiple of 4
   if (bitShift != 6) *outPtr = currentOutByte;
@@ -548,6 +562,7 @@ BmpReaderError Bitmap::rewindToData() const {
   // Reset dithering when rewinding
   if (fsDitherer) fsDitherer->reset();
   if (atkinsonDitherer) atkinsonDitherer->reset();
+  if (atkinson1BitDitherer) atkinson1BitDitherer->reset();
 
   return BmpReaderError::Ok;
 }

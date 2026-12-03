@@ -73,12 +73,15 @@ std::string sleepPixelCachePath(const std::string& imagePath, uint8_t filter) {
   return sleepSidecarPath(imagePath, ".f" + std::to_string(filter) + ".pxc");
 }
 
-// A BMP's rows as Bitmap::readNextRow() makes them (BitmapRowCache.h): "/sleep/foo.bmp" -> "/sleep/.foo.bmp.t0.rows".
-// Keyed by the tone mapping rather than the filter, the one input the filter changes in the rows: the plain and the
-// 1-bit filters (tone mapping None) share one file. Everything else that makes the rows is in its header.
+// A BMP's rows as Bitmap::readNextRow() makes them (BitmapRowCache.h): "/sleep/foo.bmp" -> "/sleep/.foo.bmp.t0.rows",
+// or ".t0m.rows" for the black-and-white rows of the 1-bit filters. Keyed by what the filter changes in the rows, the
+// tone mapping and the levels, rather than by the filter: the two 1-bit filters share one file (Inverted flips the
+// frame, not the rows). Everything else that makes the rows is in its header.
 constexpr char ROW_CACHE_SUFFIX[] = ".rows";
-std::string sleepRowCachePath(const std::string& imagePath, const BitmapToneMapping toneMapping) {
-  return sleepSidecarPath(imagePath, ".t" + std::to_string(static_cast<int>(toneMapping)) + ROW_CACHE_SUFFIX);
+std::string sleepRowCachePath(const std::string& imagePath, const BitmapToneMapping toneMapping,
+                              const BitmapLevels levels) {
+  return sleepSidecarPath(imagePath, ".t" + std::to_string(static_cast<int>(toneMapping)) +
+                                         (levels == BitmapLevels::Monochrome ? "m" : "") + ROW_CACHE_SUFFIX);
 }
 
 // Header and rows of a width x height sleep pixel cache: where its source stamp starts.
@@ -171,6 +174,20 @@ BitmapToneMapping sleepImageToneMapping() {
       return BitmapToneMapping::None;
   }
 }
+
+// The 1-bit filters draw the picture on the B/W plane alone, dithered to black and white; Inverted then flips the
+// frame.
+bool sleepCoverIsMonochrome() {
+  switch (SETTINGS.sleepScreenCoverFilter) {
+    case CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::BLACK_AND_WHITE:
+    case CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::INVERTED_BLACK_AND_WHITE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+BitmapLevels sleepBitmapLevels() { return sleepCoverIsMonochrome() ? BitmapLevels::Monochrome : BitmapLevels::Gray4; }
 
 // Equalization strength for a sleep BMP, chosen by how it will actually reach the
 // panel (SleepEqualizeBlend.h). A sleep PNG goes another way: SleepEqualizeBlend::forPng.
@@ -554,7 +571,7 @@ std::vector<std::string> collectSleepImages(bool allowPng) {
     }
     dir.close();
     for (const auto& cache : rowCaches) {
-      // ".<picture>.t<n>.rows", or a recording's ".part" of one: the picture is what lies between the dot and ".t".
+      // ".<picture>.t<n>[m].rows", or a recording's ".part" of one: the picture is what lies between the dot and ".t".
       const size_t tone = cache.rfind(".t", cache.find(ROW_CACHE_SUFFIX));
       if (tone == std::string::npos || tone < 2) continue;
       const std::string picture = cache.substr(1, tone - 1);
@@ -703,7 +720,7 @@ void SleepActivity::renderCustomSleepScreen() const {
   // An explicitly selected custom sleep image should override random images from /.sleep or /sleep.
   FsFile explicitSleepFile;
   if (Storage.openFileForRead("SLP", "/sleep.bmp", explicitSleepFile)) {
-    Bitmap bitmap(explicitSleepFile, true, sleepImageToneMapping(), sleepEqualizeBlend(renderer));
+    Bitmap bitmap(explicitSleepFile, true, sleepImageToneMapping(), sleepEqualizeBlend(renderer), sleepBitmapLevels());
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Loading explicit custom sleep image: /sleep.bmp");
       const BookOverlayInfo resolvedOverlayInfo =
@@ -737,7 +754,7 @@ void SleepActivity::renderCustomSleepScreen() const {
       FsFile file;
       if (!Storage.openFileForRead("SLP", filename, file)) return false;
       delay(100);
-      Bitmap bitmap(file, true, sleepImageToneMapping(), sleepEqualizeBlend(renderer));
+      Bitmap bitmap(file, true, sleepImageToneMapping(), sleepEqualizeBlend(renderer), sleepBitmapLevels());
       const bool parsed = bitmap.parseHeaders() == BmpReaderError::Ok;
       if (parsed) renderBitmapSleepScreen(bitmap, filename, resolvedOverlayInfo);
       file.close();
@@ -960,7 +977,7 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
   BitmapRowCache rowCache;
   // cppcheck-suppress knownConditionTrueFalse ; levelPlan stays nullptr only in builds without kMayRunGrayLevelPlan
   if (!nativeGray && levelPlan == nullptr && !bitmap.is1Bit()) {
-    rowCache.attach(bitmap, sleepRowCachePath(bitmapPath, sleepImageToneMapping()));
+    rowCache.attach(bitmap, sleepRowCachePath(bitmapPath, sleepImageToneMapping(), sleepBitmapLevels()));
   }
   // The picture into the framebuffer, on `ground`. A cache read that fails partway leaves the pass short and drops
   // the cache; the plane is then cleared and drawn again from the BMP.
@@ -1280,8 +1297,8 @@ void SleepActivity::renderCoverSleepScreen() const {
     // so dithering happens here, with this panel's table, rather than at generation
     // time, and the adaptive filter has real tonal data to work with. 2-bit covers (XTC
     // covers, a 2-bit BMP beside a TXT book) take the native-palette path inside Bitmap
-    // and are unaffected by either flag.
-    Bitmap bitmap(file, /*dithering=*/true, sleepImageToneMapping(), sleepEqualizeBlend(renderer));
+    // and are unaffected by either flag; the 1-bit filters dither their grays to black and white.
+    Bitmap bitmap(file, /*dithering=*/true, sleepImageToneMapping(), sleepEqualizeBlend(renderer), sleepBitmapLevels());
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Rendering sleep cover: %s", coverBmpPath.c_str());
       const uint8_t overlayMode = SETTINGS.sleepCoverOverlay;

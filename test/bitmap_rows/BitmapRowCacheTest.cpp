@@ -101,10 +101,11 @@ class BitmapRowCacheTest : public ::testing::Test {
   }
 
   // Every row a plain decode makes, as every pass without a cache gets them.
-  Rows decoded(const BitmapToneMapping tone = BitmapToneMapping::None) {
+  Rows decoded(const BitmapToneMapping tone = BitmapToneMapping::None,
+               const BitmapLevels levels = BitmapLevels::Gray4) {
     FsFile file;
     EXPECT_TRUE(Storage.openFileForRead("T", bmpPath_, file));
-    Bitmap bitmap(file, true, tone);
+    Bitmap bitmap(file, true, tone, adaptive_tone::EQ_BLEND_NUM, levels);
     EXPECT_EQ(bitmap.parseHeaders(), BmpReaderError::Ok);
     return readRows(bitmap, bitmap.getHeight());
   }
@@ -125,11 +126,12 @@ class BitmapRowCacheTest : public ::testing::Test {
 
   // Attaches again; true when it replays. The rows it hands out must be a decode's either way, and a recording it
   // makes is published.
-  bool replays(const BitmapToneMapping tone = BitmapToneMapping::None) {
-    const Rows expected = decoded(tone);
+  bool replays(const BitmapToneMapping tone = BitmapToneMapping::None,
+               const BitmapLevels levels = BitmapLevels::Gray4) {
+    const Rows expected = decoded(tone, levels);
     FsFile file;
     EXPECT_TRUE(Storage.openFileForRead("T", bmpPath_, file));
-    Bitmap bitmap(file, true, tone);
+    Bitmap bitmap(file, true, tone, adaptive_tone::EQ_BLEND_NUM, levels);
     EXPECT_EQ(bitmap.parseHeaders(), BmpReaderError::Ok);
     BitmapRowCache cache;
     EXPECT_TRUE(cache.attach(bitmap, cachePath_));
@@ -209,6 +211,13 @@ TEST_F(BitmapRowCacheTest, AnotherToneMappingIsRecordedAgain) {
   ASSERT_NE(decoded(BitmapToneMapping::Adaptive), decoded());  // the stretch changes the rows
   record();
   EXPECT_FALSE(replays(BitmapToneMapping::Adaptive));
+}
+
+// The 1-bit filters' rows, black and white only, are not the gray filters' rows of the same picture.
+TEST_F(BitmapRowCacheTest, AnotherLevelCountIsRecordedAgain) {
+  ASSERT_NE(decoded(BitmapToneMapping::None, BitmapLevels::Monochrome), decoded());
+  record();
+  EXPECT_FALSE(replays(BitmapToneMapping::None, BitmapLevels::Monochrome));
 }
 
 TEST_F(BitmapRowCacheTest, AnotherPanelTableIsRecordedAgain) {
