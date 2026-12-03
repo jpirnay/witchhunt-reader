@@ -392,6 +392,11 @@ void LineReaderActivity::prepareIndex(const LineReadTarget& target) {
 
 IndexWait LineReaderActivity::runIndexSlice() {
   if (!indexBuild) return IndexWait::None;
+  // The layout needs glyph metrics only. A page drawn between slices leaves an SD-card font wired to that page's
+  // bitmap cache, and the layout would then load nearly every other glyph from the card (lane C measured 7.4 s of a
+  // 9.6 s build, EpubReaderActivity::stepBackgroundSectionBuild). Reset it on every slice, as lane C does; the next
+  // page render rebuilds its cache in its own prewarm.
+  renderer.clearFontAccumulation();
   const LineIndexBuild::Status status = indexBuild->step(*this, BG_BUILD_BUDGET_MS);
   switch (status) {
     case LineIndexBuild::Status::Building:

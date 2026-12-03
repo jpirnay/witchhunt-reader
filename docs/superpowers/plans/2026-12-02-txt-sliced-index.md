@@ -85,7 +85,7 @@ The spec left these open ("Left to the builder", and what its sections leave uns
 | P13 | An empty TXT file builds to 0 pages and shows "Empty file", as Markdown does. Today it shows a blank page 1/1. | One step for both formats. An empty file's old 1-page cache still loads as before. |
 | P14 | Markdown's cache v12 appends a heading count (`u32`) after the page records, then per heading `u32` offset, `u8` level, `u16` title length and the title's bytes. Limits: 65,535 headings, 1,024-byte titles. `pageIndex` is not stored; it is computed again. | It is compact, read in one pass, and has no field the reader can compute itself. |
 | P15 | The TXT and Markdown `onButtonAction` cases `BTN_PAGE_FORWARD`/`BTN_PAGE_BACK` call `goToNextPage()`/`goToPreviousPage()`. A gesture bound to forward on the last page now opens the finished-book flow, as the button does. | Gestures then follow the build's rules. The base class says this was the intent (`LineReaderActivity.cpp:218-219`); the subclasses lost it when they overrode it. |
-| P16 | No `clearFontAccumulation()` per slice. | Today the build accumulates across the whole file on the render task. Only the task changes. |
+| P16 | ~~No `clearFontAccumulation()` per slice.~~ Reversed in the final review: every slice calls it, as EPUB lane C does. | The original reason ("only the task changes") was wrong. Page 1 is now drawn between slices, and that render leaves an SD-card font wired to the page's bitmap cache. The layout then loads nearly every other glyph from the card. |
 | P17 | `STATE` gets `book=` and `page=n/total` (with `~` while building) for the line readers, and a full `IDLE` waits for the build. This is its own task (8). | The device run (Task 9) needs both. |
 
 ## File map
