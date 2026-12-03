@@ -93,6 +93,11 @@ code by the quoted text.
     (`spi-clock.md`, "Measured on the X3"). D1 stands only because Phase 1 changes no clock; the user is to
     reconfirm it with that result in view before any task raises or keeps a clock above 20 MHz on an UltraChip
     part.
+  - **Decided 2026-12-04: D1 is reversed; the cap stands at 20 MHz.** The user asked for a 20 against 40 MHz
+    measurement on the X3 and the sheet's value if the difference was negligible. The A/B repeated the bench result
+    (no refresh at 40 MHz) and showed a working 40 MHz could save about 21 ms of a 652 ms page turn. The SDK adds
+    `UltraChipSpi.h` as Task 1's draft had it, except that a profile of 0 keeps today's 16 MHz default (no UltraChip
+    profile uses 0).
 - **D2. The C3 X4's SSD1677 keeps 40 MHz.** Only its comment changes. The read-back experiment in E-SPI decides
   further.
 - **D3. Idle power-off on the X4, X4 Pro and X4 Classic starts at the X3's 120 s.**
@@ -117,10 +122,11 @@ code by the quoted text.
 
 ### Task 1: cap the UltraChip SPI clock (F1, X-1)
 
-> **Executed as comments only (D1, revised).** No `UltraChipSpi.h` and no `spiHz()` change. The driver and
-> `BoardConfig.h` comments state p. 3, p. 59 and the field evidence; the board profile decides the clock. The
-> rest of this task is the superseded draft. Its one lasting part: `test_pro.cpp` was ported to the current
-> gray16 image API, because `run_pro.py` no longer compiled on `witchhunt`.
+> **Executed in two steps.** First as comments only (D1, revised): the driver and `BoardConfig.h` comments stated
+> p. 3, p. 59 and the field evidence, and `test_pro.cpp` was ported to the current gray16 image API, because
+> `run_pro.py` no longer compiled on `witchhunt`. Then, after the X3 A/B of 2026-12-04 (D1, "Decided"), as drafted
+> below: `UltraChipSpi.h`, the four `spiHz()` functions and `testUltraChipSpiCap()`, except that a profile of 0
+> keeps 16 MHz.
 
 **Files:**
 - Create: `libs/display/FreeInkDisplay/src/driver/UltraChipSpi.h` (SDK).
