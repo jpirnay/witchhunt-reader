@@ -26,7 +26,7 @@ The T5S3 panel has its own reference: [lilygo-t5s3-display-stack.md](../lilygo-t
 
 | Board | Build env | Panel | Controller | Driver |
 |---|---|---|---|---|
-| X3 | `default` (ESP32-C3) | 792×528 | UC8253 | `Uc8253X3Driver` |
+| X3 | `default` (ESP32-C3) | 792×528 | UC8179c (the SDK calls it UC8253; see [Sources](#sources)) | `Uc8253X3Driver` |
 | X3, newer units | same | same | UC8279d | `Uc8279Driver` |
 | X4 | `default` (ESP32-C3) | 800×480 (GDEQ0426T82) | SSD1677 | `Ssd1677Driver` |
 | X4, newer units | same | same | UC8179 or UC8279 | `Uc8179Driver`, `Uc8279X4Driver` |
@@ -42,7 +42,7 @@ SSD1677 does not answer) to find which controller this unit carries; on the X4 P
 `BoardConfig::ACTIVE.displayController` and the panel selection (`setDisplayX3()`).
 
 To find out which controller a unit has: Settings > System Information shows it, and the refresh
-waits in the serial log name it: `X3_DRF…` (UC8253), `8279_…` (UC8279d), `refresh` (SSD1677),
+waits in the serial log name it: `X3_DRF…` (the X3's UC8179c), `8279_…` (UC8279d), `refresh` (SSD1677),
 `8179_…` (UC8179), `8279x4_…` (UC8279 X4).
 
 The SDK has more drivers (`Ed2208M5Driver`, `M5OfficialDriver`, `It8951Driver`, `PaperMonoDriver`,

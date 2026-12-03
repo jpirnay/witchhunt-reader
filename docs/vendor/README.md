@@ -93,10 +93,11 @@ began, never named the chip. The evidence rules out the UC8253c and fits a UC817
    all ones or all zeros shows the chip drives the line, so the missing `0x09` is real. An X4 Pro UC8179
    unit reads `00 00 01 FF FF` (FreeInk `XteinkDetect.cpp`), the same layout with a product ID programmed.
 
-Two bytes remain unexplained: the second PSR byte (`0x0A`) and `0xE1 0x02`. The UC8179c defines neither.
-In Fitipower's UltraChip-compatible JD79653A, `0xE1` is SET_OTP_BANK. Presumably the chip ignores both,
-but nothing has tested that. The sheet gives no analog values or waveforms for the X3's glass either: the
-X3's OTP is blank, so the driver loads every LUT from registers.
+The UC8179c defines neither the second PSR byte (`0x0A`) nor `0xE1 0x02`, but the X4 Pro's UC8179 driver
+sends the same `3F 0A` and `E1 02` (`Uc8179Driver.cpp:112-125` in the SDK), and its chip is a confirmed
+UC8179. The sheet says what happens to them (p. 40): "When too many parameters are input, the chip accepts
+only defined parameters, and ignores undefined ones." The sheet gives no analog values or waveforms for the
+X3's glass: the X3's OTP is blank, so the driver loads every LUT from registers.
 
 To confirm, read seven bytes of `0x70` on an original X3: a seventh byte of `0x0C` is the UC8179c's chip
 revision. The gray lab already has read paths for the Murphy and could do this. Reading the marking on
