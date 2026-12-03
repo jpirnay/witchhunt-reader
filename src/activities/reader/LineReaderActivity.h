@@ -7,6 +7,7 @@
 
 #include "CrossPointSettings.h"
 #include "DeferredProgressSave.h"
+#include "LineIndexBuild.h"
 #include "OpenBookkeeping.h"
 #include "ReaderUtils.h"
 #include "activities/Activity.h"
@@ -20,7 +21,7 @@
 // and hook in via onReaderEnter()/onReaderExit() for extras such as bookmarks
 // or headings, onConfirmShortPress() for their navigation overlay, and
 // onPageChanged() for per-page bookkeeping.
-class LineReaderActivity : public Activity {
+class LineReaderActivity : public Activity, protected LinePager {
  protected:
   std::unique_ptr<Txt> txt;
   // Module tag used for storage/log calls so TXT and MD keep distinct logs.
@@ -34,6 +35,12 @@ class LineReaderActivity : public Activity {
 
   // Streaming reader state: file offset for the start of each page.
   std::vector<size_t> pageOffsets;
+  // The index build adds each page it reaches; Markdown also keeps the state the page starts in.
+  void addIndexPage(size_t offset, const LinePageState& start) override {
+    (void)start;
+    pageOffsets.push_back(offset);
+    totalPages = static_cast<int>(pageOffsets.size());
+  }
   int linesPerPage = 0;
   int viewportWidth = 0;
   bool initialized = false;

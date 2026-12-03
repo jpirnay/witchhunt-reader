@@ -11,6 +11,7 @@
 #include <functional>
 #include <numeric>
 
+#include "BuildSliceBudget.h"
 #include "CrossPointSettings.h"
 #include "DarkMode.h"
 #include "LineIndexHeader.h"
@@ -106,32 +107,6 @@ void MdReaderActivity::jumpToHeading(bool next) {
   requestUpdate();
 }
 
-void MdReaderActivity::scanHeadings() {
-  headings.clear();
-  if (!txt) {
-    return;
-  }
-
-  const size_t fileSize = txt->getFileSize();
-  if (fileSize == 0) {
-    return;
-  }
-
-  MdHeadingScan scan(headings);
-  pageBuffer.resize(CHUNK_SIZE + 1);
-  size_t offset = 0;
-
-  while (offset < fileSize) {
-    const size_t toRead = std::min(CHUNK_SIZE, fileSize - offset);
-    if (!txt->readContent(pageBuffer.data(), offset, toRead)) {
-      return;
-    }
-    scan.feed(pageBuffer.data(), toRead, offset);
-    offset += toRead;
-  }
-  scan.finish();
-}
-
 void MdReaderActivity::onReaderExit() {
   pageCodeBlockState.clear();
   pageTableState.clear();
@@ -170,8 +145,10 @@ void MdReaderActivity::initializeReader() {
   pageBuffer.reserve(CHUNK_SIZE + 1);
 
   if (!loadPageIndexCache()) {
-    scanHeadings();
+    headings.clear();
+    headingScan.reset();
     buildPageIndex();
+    headingScan.finish();
     savePageIndexCache();
   }
   assignHeadingPageNumbers();
@@ -720,14 +697,6 @@ void MdReaderActivity::buildPageIndex() {
     return;
   }
 
-  pageOffsets.push_back(0);
-  pageCodeBlockState.push_back(0);
-  pageTableState.push_back(0);
-
-  size_t offset = 0;
-  bool inCodeBlock = false;
-  TableContext tableCtx;
-
   LOG_DBG("MDR", "Building page index for %zu bytes...", fileSize);
 
   // Overlays the displayed frame (drawPopup resyncs the write buffer). Where the card can be read while it paints, it
@@ -737,37 +706,38 @@ void MdReaderActivity::buildPageIndex() {
   GUI.drawPopup(renderer, tr(STR_INDEXING), /*overlayDisplayedFrame=*/true,
                 indexWhilePopupPaints ? PopupShip::Async : PopupShip::Blocking);
 
-  while (offset < fileSize) {
-    std::vector<RenderedLine> tempLines;
-    size_t nextOffset = offset;
-    bool nextCodeBlock = inCodeBlock;
-    TableContext nextTable;
-
-    if (!loadPageAtOffset(offset, inCodeBlock, tableCtx, tempLines, nextOffset, nextCodeBlock, nextTable)) {
-      break;
-    }
-
-    if (nextOffset <= offset) {
-      break;
-    }
-
-    offset = nextOffset;
-    inCodeBlock = nextCodeBlock;
-    tableCtx = nextTable;
-
-    if (offset < fileSize) {
-      pageOffsets.push_back(offset);
-      pageCodeBlockState.push_back(inCodeBlock ? 1 : 0);
-      pageTableState.push_back(tableCtx.pack());
-    }
-
-    if (pageOffsets.size() % 20 == 0) {
-      vTaskDelay(1);
-    }
+  LineIndexBuild build(fileSize);
+  // Yield to other tasks between slices
+  while (build.step(*this, BG_BUILD_BUDGET_MS) == LineIndexBuild::Status::Building) {
+    vTaskDelay(1);
   }
 
-  totalPages = pageOffsets.size();
+  totalPages = static_cast<int>(pageOffsets.size());
   LOG_DBG("MDR", "Built page index: %d pages", totalPages);
+}
+
+bool MdReaderActivity::layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset,
+                                       LinePageState& end) {
+  std::vector<RenderedLine> lines;
+  bool endInCodeBlock = false;
+  TableContext endTable;
+  if (!loadPageAtOffset(offset, start.inCodeBlock != 0, TableContext::unpack(start.table), lines, nextOffset,
+                        endInCodeBlock, endTable)) {
+    return false;
+  }
+  end.inCodeBlock = endInCodeBlock ? 1 : 0;
+  end.table = endTable.pack();
+  // pageBuffer holds this page's bytes from `offset`; a page that ran past the buffer leaves a gap the scan bridges.
+  if (nextOffset > offset) {
+    headingScan.feed(pageBuffer.data(), std::min(nextOffset - offset, pageBuffer.size() - 1), offset);
+  }
+  return true;
+}
+
+void MdReaderActivity::addIndexPage(size_t offset, const LinePageState& start) {
+  LineReaderActivity::addIndexPage(offset, start);
+  pageCodeBlockState.push_back(start.inCodeBlock);
+  pageTableState.push_back(start.table);
 }
 
 void MdReaderActivity::render(RenderLock&&) {

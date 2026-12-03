@@ -20,6 +20,7 @@ class TxtReaderActivity final : public LineReaderActivity {
   void initializeReader();
   bool loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset);
   void buildPageIndex();
+  bool layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override;
   bool loadPageIndexCache();
   void savePageIndexCache() const;
   // Consume a persisted bookmark-jump request (from GlobalBookmarksActivity) for

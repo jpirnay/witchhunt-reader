@@ -60,3 +60,15 @@ TEST(MdHeadingScanTest, ResetForgetsTheOpenFence) {
   ASSERT_EQ(out.size(), 1u);
   EXPECT_EQ(out[0], (MdHeading{0, 1, "y"}));
 }
+
+TEST(MdHeadingScanTest, AGapBetweenFeedsContinuesTheOpenLine) {
+  std::vector<MdHeading> out;
+  MdHeadingScan s(out);
+  const uint8_t a[] = {'#', ' ', 'A'};
+  const uint8_t b[] = {'B', '\n'};
+  s.feed(a, sizeof(a), 0);
+  s.feed(b, sizeof(b), 100);
+  s.finish();
+  ASSERT_EQ(out.size(), 1u);
+  EXPECT_EQ(out[0], (MdHeading{0, 1, "AB"}));
+}

@@ -68,6 +68,7 @@ FLOAT_FREE = [
     "src/activities/boot_sleep/SleepActivity.cpp",
     "src/activities/reader/BookSearchActivity.cpp",
     "src/activities/reader/EpubNavigationTarget.cpp",
+    "src/activities/reader/LineIndexBuild.cpp",
     "src/activities/reader/EpubReaderAutoSync.cpp",
     "src/activities/reader/FinishedBookActivity.cpp",
     "src/activities/reader/KOReaderSyncActivity.cpp",

@@ -57,6 +57,7 @@ class MdReaderActivity final : public LineReaderActivity {
   std::vector<uint8_t> pageBuffer;
 
   std::vector<MdHeading> headings;
+  MdHeadingScan headingScan{headings};
   int currentHeadingIndex = -1;
 
   // Indent constants (in pixels)
@@ -79,9 +80,10 @@ class MdReaderActivity final : public LineReaderActivity {
                         std::vector<RenderedLine>& outLines, size_t& nextOffset, bool& endInCodeBlock,
                         TableContext& endTable);
   void buildPageIndex();
+  bool layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override;
+  void addIndexPage(size_t offset, const LinePageState& start) override;
   bool loadPageIndexCache();
   void savePageIndexCache() const;
-  void scanHeadings();
   void assignHeadingPageNumbers();
   int getHeadingIndexForOffset(size_t offset) const;
   void jumpToHeading(bool next);

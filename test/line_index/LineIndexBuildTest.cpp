@@ -1,0 +1,210 @@
+#include <Arduino.h>
+#include <MdHeadingScan.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "LineIndexBuild.h"
+
+namespace {
+
+// A page is 18 lines; a line ends after '\n' or after 60 bytes.
+class FakeTxtPager : public LinePager {
+ public:
+  explicit FakeTxtPager(std::string text) : text_(std::move(text)) {}
+
+  std::vector<size_t> offsets;
+  std::vector<LinePageState> states;
+
+  bool layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override {
+    if (offset >= text_.size()) return false;
+    size_t pos = offset;
+    end = start;
+    for (int line = 0; line < 18 && pos < text_.size(); ++line) {
+      const size_t lineStart = pos;
+      while (pos < text_.size() && pos - lineStart < 60) {
+        if (text_[pos++] == '\n') break;
+      }
+      onLine(text_.substr(lineStart, pos - lineStart), end);
+    }
+    onPage(offset, pos);
+    nextOffset = pos;
+    return true;
+  }
+  void addIndexPage(size_t offset, const LinePageState& start) override {
+    offsets.push_back(offset);
+    states.push_back(start);
+  }
+
+ protected:
+  virtual void onLine(const std::string&, LinePageState&) {}
+  virtual void onPage(size_t, size_t) {}
+  const std::string text_;
+};
+
+class FakeMdPager : public FakeTxtPager {
+ public:
+  explicit FakeMdPager(std::string text) : FakeTxtPager(std::move(text)), scan(headings) {}
+  std::vector<MdHeading> headings;
+  MdHeadingScan scan;
+
+ protected:
+  void onLine(const std::string& line, LinePageState& st) override {
+    if (line.rfind("```", 0) == 0) {
+      st.inCodeBlock = st.inCodeBlock ? 0 : 1;
+    } else if (!st.inCodeBlock) {
+      st.table = line[0] == '|' ? st.table + 1 : 0;
+    }
+  }
+  void onPage(size_t offset, size_t next) override {
+    scan.feed(reinterpret_cast<const uint8_t*>(text_.data()) + offset, next - offset, offset);
+  }
+};
+
+std::string makeText() {
+  std::string s;
+  uint32_t seed = 12345;
+  while (s.size() < 40000) {
+    seed = seed * 1103515245u + 12345u;
+    const size_t len = (seed >> 16) % 140;
+    s.append(len, static_cast<char>('a' + (seed >> 8) % 26));
+    s += '\n';
+  }
+  return s;
+}
+
+constexpr int kBlocks = 40;
+std::string makeMarkdown() {
+  std::string s;
+  for (int i = 0; i < kBlocks; ++i) {
+    s += "# Part\r\n";
+    for (int p = 0; p < 6; ++p)
+      s += "Some prose that fills the page with words and more words, line " + std::to_string(p) + ".\n";
+    s += "```\n# not a heading\n| a | b |\n```\n";
+    s += "| h1 | h2 |\n| -- | -- |\n| x | y |\n";
+    s += "## Section\n";
+  }
+  return s;
+}
+
+struct OldLoopPager : FakeTxtPager {
+  using FakeTxtPager::FakeTxtPager;
+};
+
+// TxtReaderActivity::buildPageIndex before this change.
+std::vector<size_t> oldLoop(FakeTxtPager& pager, size_t size) {
+  std::vector<size_t> out{0};
+  size_t offset = 0;
+  while (offset < size) {
+    size_t next = offset;
+    LinePageState end;
+    if (!pager.layoutIndexPage(offset, LinePageState{}, next, end)) break;
+    if (next <= offset) break;
+    offset = next;
+    if (offset < size) out.push_back(offset);
+  }
+  return out;
+}
+
+class ScriptedPager : public LinePager {
+ public:
+  ScriptedPager(int failAt, int stallAt) : failAt_(failAt), stallAt_(stallAt) {}
+  std::vector<size_t> offsets;
+  bool layoutIndexPage(size_t offset, const LinePageState&, size_t& next, LinePageState&) override {
+    const int n = calls_++;
+    if (n == failAt_) return false;
+    next = n == stallAt_ ? offset : offset + 10;
+    return true;
+  }
+  void addIndexPage(size_t offset, const LinePageState&) override { offsets.push_back(offset); }
+
+ private:
+  int failAt_, stallAt_, calls_ = 0;
+};
+
+}  // namespace
+
+TEST(LineIndexBuildTest, SlicedTxtMatchesOneRun) {
+  const std::string text = makeText();
+  FakeTxtPager whole(text), sliced(text);
+  LineIndexBuild one(text.size());
+  ASSERT_EQ(one.step(whole, UINT32_MAX), LineIndexBuild::Status::Complete);
+  host_clock::Ticking tick(1);
+  LineIndexBuild many(text.size());
+  while (many.step(sliced, 3) == LineIndexBuild::Status::Building) {
+  }
+  EXPECT_GT(many.steps(), 1u);
+  EXPECT_EQ(sliced.offsets, whole.offsets);
+}
+
+TEST(LineIndexBuildTest, SlicedMarkdownCarriesStateAndHeadings) {
+  const std::string text = makeMarkdown();
+  FakeMdPager whole(text), sliced(text);
+  LineIndexBuild one(text.size());
+  ASSERT_EQ(one.step(whole, UINT32_MAX), LineIndexBuild::Status::Complete);
+  whole.scan.finish();
+  host_clock::Ticking tick(1);
+  LineIndexBuild many(text.size());
+  while (many.step(sliced, 3) == LineIndexBuild::Status::Building) {
+  }
+  sliced.scan.finish();
+  EXPECT_GT(many.steps(), 1u);
+  EXPECT_EQ(sliced.offsets, whole.offsets);
+  EXPECT_EQ(sliced.states, whole.states);
+  EXPECT_EQ(sliced.headings, whole.headings);
+  bool code = false, table = false;
+  for (const auto& s : sliced.states) {
+    code |= s.inCodeBlock == 1;
+    table |= s.table != 0;
+  }
+  EXPECT_TRUE(code);
+  EXPECT_TRUE(table);
+  EXPECT_EQ(sliced.headings.size(), static_cast<size_t>(2 * kBlocks));
+}
+
+TEST(LineIndexBuildTest, MatchesTheOldLoop) {
+  const std::string text = makeText();
+  FakeTxtPager a(text), b(text);
+  LineIndexBuild build(text.size());
+  ASSERT_EQ(build.step(a, UINT32_MAX), LineIndexBuild::Status::Complete);
+  EXPECT_EQ(a.offsets, oldLoop(b, text.size()));
+}
+
+TEST(LineIndexBuildTest, EmptyFileCompletesWithNoPages) {
+  FakeTxtPager pager("");
+  LineIndexBuild build(0);
+  EXPECT_EQ(build.step(pager, 40), LineIndexBuild::Status::Complete);
+  EXPECT_TRUE(pager.offsets.empty());
+}
+
+TEST(LineIndexBuildTest, LayoutFailureEndsTheBuild) {
+  ScriptedPager pager(2, -1);
+  LineIndexBuild build(10000);
+  EXPECT_EQ(build.step(pager, UINT32_MAX), LineIndexBuild::Status::Complete);
+  EXPECT_EQ(pager.offsets.size(), 3u);
+  EXPECT_EQ(build.pagesLaidOut(), 2u);
+}
+
+TEST(LineIndexBuildTest, NoProgressEndsTheBuild) {
+  ScriptedPager pager(-1, 1);
+  LineIndexBuild build(10000);
+  EXPECT_EQ(build.step(pager, UINT32_MAX), LineIndexBuild::Status::Complete);
+  EXPECT_EQ(pager.offsets.size(), 2u);
+}
+
+TEST(LineIndexBuildTest, CompleteOnlyAtTheEnd) {
+  const std::string text = makeText();
+  FakeTxtPager pager(text);
+  host_clock::Ticking tick(1);
+  LineIndexBuild build(text.size());
+  LineIndexBuild::Status status;
+  while ((status = build.step(pager, 0)) == LineIndexBuild::Status::Building) {
+    EXPECT_LT(build.cursor(), text.size());
+    EXPECT_FALSE(build.complete());
+  }
+  EXPECT_TRUE(build.complete());
+  EXPECT_EQ(build.cursor(), text.size());
+}

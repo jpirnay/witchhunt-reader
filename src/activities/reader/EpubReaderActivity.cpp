@@ -58,6 +58,7 @@
 #include "BookRelocation.h"
 #include "BookSearchActivity.h"
 #include "BuildDuringRefresh.h"
+#include "BuildSliceBudget.h"
 #include "CarriedSpineNav.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -314,10 +315,6 @@ static_assert(LaneBeforeBuild::kMaxYields >= BG_BUILD_THROUGH_PAGES + 1,
 #ifndef BG_BUILD_MAX_PREEMPTIONS
 #define BG_BUILD_MAX_PREEMPTIONS 2
 #endif
-// Per-slice time budget for a Background-B parse step. Conservative start (handoff plan
-// suggests 30–50 ms); tune from the DEBUG_BACKGROUND_WORK serial counters.
-constexpr uint32_t BG_BUILD_BUDGET_MS = 40;
-
 // How long the B/W page stays up before inline AA commits, for a press to arrive that takes the pass
 // away: AaSettle.h. Polled at this interval.
 constexpr uint32_t AA_SETTLE_POLL_MS = 5;

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 
+#include "BuildSliceBudget.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DarkMode.h"
@@ -142,9 +143,7 @@ void TxtReaderActivity::initializeReader() {
 
 void TxtReaderActivity::buildPageIndex() {
   pageOffsets.clear();
-  pageOffsets.push_back(0);  // First page starts at offset 0
 
-  size_t offset = 0;
   const size_t fileSize = txt->getFileSize();
 
   LOG_DBG("TRS", "Building page index for %zu bytes...", fileSize);
@@ -156,32 +155,20 @@ void TxtReaderActivity::buildPageIndex() {
   GUI.drawPopup(renderer, tr(STR_INDEXING), /*overlayDisplayedFrame=*/true,
                 indexWhilePopupPaints ? PopupShip::Async : PopupShip::Blocking);
 
-  while (offset < fileSize) {
-    std::vector<std::string> tempLines;
-    size_t nextOffset = offset;
-
-    if (!loadPageAtOffset(offset, tempLines, nextOffset)) {
-      break;
-    }
-
-    if (nextOffset <= offset) {
-      // No progress made, avoid infinite loop
-      break;
-    }
-
-    offset = nextOffset;
-    if (offset < fileSize) {
-      pageOffsets.push_back(offset);
-    }
-
-    // Yield to other tasks periodically
-    if (pageOffsets.size() % 20 == 0) {
-      vTaskDelay(1);
-    }
+  LineIndexBuild build(fileSize);
+  // Yield to other tasks between slices
+  while (build.step(*this, BG_BUILD_BUDGET_MS) == LineIndexBuild::Status::Building) {
+    vTaskDelay(1);
   }
 
-  totalPages = pageOffsets.size();
+  totalPages = static_cast<int>(pageOffsets.size());
   LOG_DBG("TRS", "Built page index: %d pages", totalPages);
+}
+
+bool TxtReaderActivity::layoutIndexPage(size_t offset, const LinePageState&, size_t& nextOffset, LinePageState& end) {
+  end = LinePageState{};
+  std::vector<std::string> lines;
+  return loadPageAtOffset(offset, lines, nextOffset);
 }
 
 bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset) {
