@@ -147,6 +147,12 @@ void LineReaderActivity::loop() {
         return;
       }
       if (ev.type == ButtonEventManager::PressType::Short) {
+        // Back during the ToC's wait cancels the wait, not the reading.
+        if (indexWait == IndexWait::WholeIndex) {
+          waitForIndex(IndexWait::None);
+          requestUpdate();
+          return;
+        }
         ReaderUtils::enforceExitFullRefresh(renderer);
         finish();
         return;
@@ -415,7 +421,17 @@ IndexWait LineReaderActivity::runIndexSlice() {
   const size_t cursor = whole ? txt->getFileSize() : indexBuild->cursor();
   const IndexWaitSettle settled = settleIndexWait(indexWait, resolveReadTarget(readTarget, pageOffsets, cursor, whole),
                                                   currentPage, readTarget.value, indexStatus());
+  const bool wasWholeWait = indexWait == IndexWait::WholeIndex;
   indexWait = settled.wait;
+  if (wasWholeWait && settled.wait == IndexWait::None) {
+    // Over: the popup comes down, and the page shows again unless the ToC opens over it.
+    indexPopupShown = false;
+    if (!settled.whole) {
+      LOG_ERR(logTag, "toc wait ended: the index stops short of the book, the toc stays shut");
+      requestUpdate();
+    }
+  }
+  if (settled.whole) return IndexWait::WholeIndex;
   if (settled.page >= 0) {
     currentPage = settled.page;
     indexPopupShown = false;
@@ -436,6 +452,7 @@ void LineReaderActivity::serviceIndexBuild() {
   ReaderBuildSlice::run(renderer, request, [this, &ended] { ended = runIndexSlice(); });
   // Without the lock: the turn takes it itself, and the finished-book flow navigates.
   if (ended == IndexWait::NextPage) goToNextPage();
+  if (ended == IndexWait::WholeIndex) onWholeIndexReady();
 }
 
 void LineReaderActivity::waitForIndex(const IndexWait wait) {

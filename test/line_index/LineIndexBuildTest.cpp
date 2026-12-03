@@ -240,10 +240,43 @@ TEST(LineIndexBuildTest, CompleteOnlyAtTheEnd) {
   EXPECT_EQ(build.cursor(), text.size());
 }
 
-TEST(IndexWaitTest, OnlyAPositionWaitShowsThePopup) {
+TEST(IndexWaitTest, OnlyAPositionOrTocWaitShowsThePopup) {
   EXPECT_FALSE(showsIndexPopup(IndexWait::None));
   EXPECT_FALSE(showsIndexPopup(IndexWait::NextPage));
   EXPECT_TRUE(showsIndexPopup(IndexWait::Position));
+  EXPECT_TRUE(showsIndexPopup(IndexWait::WholeIndex));
+}
+
+TEST(IndexWaitTest, TheTocWaitShowsThePopupAndKeepsTheSlicesGoing) {
+  EXPECT_TRUE(showsIndexPopup(IndexWait::WholeIndex));
+  InputFirst::Press held;
+  held.gestureOpen = true;
+  EXPECT_TRUE(InputFirst::mayRunSlice(indexSliceWork(IndexWait::WholeIndex), held));
+}
+
+// The ToC wait ends with the build: opened on a complete index, not on one cut short (its headings stop short of the
+// book), and in neither case does the popup stay.
+TEST(IndexDecisionTest, TheTocWaitEndsWithTheBuild) {
+  using S = LineIndexBuild::Status;
+  IndexWaitSettle s = settleIndexWait(IndexWait::WholeIndex, -1, 0, 0, S::Building);
+  EXPECT_EQ(s.wait, IndexWait::WholeIndex);
+  EXPECT_FALSE(s.whole);
+  EXPECT_FALSE(s.turn);
+  s = settleIndexWait(IndexWait::WholeIndex, 7, 0, 0, S::Complete);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_TRUE(s.whole);
+  EXPECT_EQ(s.page, -1);
+  s = settleIndexWait(IndexWait::WholeIndex, 7, 0, 0, S::Failed);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_FALSE(s.whole);
+  EXPECT_FALSE(showsIndexPopup(s.wait));
+}
+
+TEST(IndexDecisionTest, OtherWaitsNeverReportTheWholeIndex) {
+  using S = LineIndexBuild::Status;
+  EXPECT_FALSE(settleIndexWait(IndexWait::Position, 3, 0, 3, S::Complete).whole);
+  EXPECT_FALSE(settleIndexWait(IndexWait::NextPage, 3, 2, 3, S::Complete).whole);
+  EXPECT_FALSE(settleIndexWait(IndexWait::None, 3, 0, 0, S::Complete).whole);
 }
 
 TEST(IndexWaitTest, AWaitingReaderKeepsTheSlicesGoingThroughAPress) {

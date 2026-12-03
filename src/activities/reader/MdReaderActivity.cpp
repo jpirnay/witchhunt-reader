@@ -114,10 +114,28 @@ void MdReaderActivity::onReaderExit() {
 }
 
 bool MdReaderActivity::onConfirmShortPress() {
-  // The headings and their pages are known once the index is complete.
-  if (indexBuild || headings.empty()) {
+  // The headings and their pages are known once the index is complete: until then the Indexing popup waits for them.
+  if (indexBuild) {
+    waitForIndex(IndexWait::WholeIndex);
+    requestUpdate();  // the popup
+    return true;
+  }
+  if (headings.empty()) {
     return false;
   }
+  openToc();
+  return true;
+}
+
+void MdReaderActivity::onWholeIndexReady() {
+  if (headings.empty()) {
+    requestUpdate();  // nothing to open: the popup comes down
+    return;
+  }
+  openToc();
+}
+
+void MdReaderActivity::openToc() {
   onPageChanged();
   ReaderUtils::enforceExitFullRefresh(renderer);
   startActivityForResult(
@@ -129,7 +147,6 @@ bool MdReaderActivity::onConfirmShortPress() {
           requestUpdate();
         }
       });
-  return true;
 }
 
 void MdReaderActivity::onPageChanged() {
@@ -1074,19 +1091,7 @@ void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION ac
       jumpToHeading(false);
       break;
     case BA::BTN_OPEN_TOC:
-      // The headings and their pages are known once the index is complete.
-      if (!indexBuild && !headings.empty()) {
-        onPageChanged();
-        startActivityForResult(
-            std::make_unique<MdReaderTocSelectionActivity>(renderer, mappedInput, headings, currentHeadingIndex),
-            [this](const ActivityResult& result) {
-              if (!result.isCancelled) {
-                currentPage = std::get<PageResult>(result.data).page;
-                onPageChanged();
-                requestUpdate();
-              }
-            });
-      }
+      onConfirmShortPress();
       break;
     case BA::BTN_EXIT_READER:
       ReaderUtils::enforceExitFullRefresh(renderer);

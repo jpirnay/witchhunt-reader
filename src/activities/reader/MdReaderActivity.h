@@ -114,6 +114,9 @@ class MdReaderActivity final : public LineReaderActivity {
   // |attrs| is an inline code span. Every width of a span goes through here.
   int advanceOf(const std::string& text, const MdParser::Span& attrs) const;
 
+  // Opens the heading list over the page; the index is complete and `headings` is not empty.
+  void openToc();
+
   // Measure total pixel width of a span list
   int measureSpans(const std::vector<MdParser::Span>& spans) const;
 
@@ -132,6 +135,8 @@ class MdReaderActivity final : public LineReaderActivity {
   void onReaderExit() override;
   // Opens the ToC overlay when the document has headings, once the index is complete.
   bool onConfirmShortPress() override;
+  // The ToC was asked for during the build: it opens now.
+  void onWholeIndexReady() override;
   // Keeps currentHeadingIndex in sync with the page shown.
   void onPageChanged() override;
 

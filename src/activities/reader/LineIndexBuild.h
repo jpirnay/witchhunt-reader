@@ -67,9 +67,10 @@ class LineIndexBuild {
 
 // What the reader waits for from the build, if anything.
 enum class IndexWait : uint8_t {
-  None,      // the page on screen is laid out; nothing waits on the build
-  NextPage,  // a forward turn from the last page laid out, owed to the next slice; no popup
-  Position,  // the target lies beyond the pages laid out: the Indexing popup
+  None,        // the page on screen is laid out; nothing waits on the build
+  NextPage,    // a forward turn from the last page laid out, owed to the next slice; no popup
+  Position,    // the target lies beyond the pages laid out: the Indexing popup
+  WholeIndex,  // the heading list (Markdown's ToC) needs the finished index: the Indexing popup
 };
 
 // Behind the popup only Back acts.
@@ -79,6 +80,7 @@ constexpr bool showsIndexPopup(const IndexWait w) {
     case IndexWait::NextPage:
       return false;
     case IndexWait::Position:
+    case IndexWait::WholeIndex:
       return true;
   }
   return false;
@@ -92,6 +94,7 @@ constexpr InputFirst::Work indexSliceWork(const IndexWait w) {
       return InputFirst::Work::ChapterBehindPage;
     case IndexWait::NextPage:
     case IndexWait::Position:
+    case IndexWait::WholeIndex:
       return InputFirst::Work::ChapterForPage;
   }
   return InputFirst::Work::ChapterForPage;
@@ -143,6 +146,7 @@ struct IndexWaitSettle {
   IndexWait wait = IndexWait::None;  // the wait from now on
   int page = -1;                     // >= 0: the Position wait landed here: show it
   bool turn = false;                 // the NextPage wait came through: turn forward once the lock is let go
+  bool whole = false;                // the WholeIndex wait came through: the index is complete, act on it
 };
 // `resolved`: resolveReadTarget() of the wait's target after the slice, the index counting as complete once the build
 // has ended; -1 while it does not cover it. `page`: the page shown. `target`: the wait's LineReadTarget::value (for
@@ -161,6 +165,17 @@ constexpr IndexWaitSettle settleIndexWait(const IndexWait wait, const int resolv
       // The build failed before the page asked for: the wait ends without the turn, which would find no next page.
       if (index == LineIndexBuild::Status::Failed && resolved != static_cast<int>(target)) return {};
       return {IndexWait::None, -1, true};
+    case IndexWait::WholeIndex:
+      switch (index) {
+        case LineIndexBuild::Status::Building:
+          return {IndexWait::WholeIndex, -1, false, false};
+        case LineIndexBuild::Status::Complete:
+          return {IndexWait::None, -1, false, true};
+        case LineIndexBuild::Status::Failed:
+          // The headings stop short of the book: the wait ends without acting on them, not a ToC that looks whole.
+          return {};
+      }
+      return {};
   }
   return {};
 }

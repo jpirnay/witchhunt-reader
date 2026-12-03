@@ -69,6 +69,8 @@ class LineReaderActivity : public Activity, protected LinePager {
   // The index is whole: from the cache, a completed build, or a build that failed (then for this session only).
   // Markdown numbers its headings' pages here.
   virtual void onIndexComplete() {}
+  // Loop task, no lock held: a WholeIndex wait came through, the index complete (Markdown opens its ToC).
+  virtual void onWholeIndexReady() {}
 
   // Loop task, RenderLock held: lays out the index for the current settings and orientation, aimed at `target`. A
   // cache hit settles it at once; a miss starts the build and runs its first slice, so a first open's first render
