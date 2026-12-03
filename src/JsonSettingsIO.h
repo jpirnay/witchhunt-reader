@@ -20,7 +20,9 @@ bool saveSettings(const CrossPointSettings& s, const char* path);
 bool loadSettings(CrossPointSettings& s, const char* json, bool* needsResave = nullptr);
 
 // CrossPointState
-bool saveState(const CrossPointState& s, const char* path);
+// Writes the state to `copyPath` first, when given, and then to `path`, from one document: a save cut short leaves
+// one of the two whole (CrossPointState::loadFromFile()).
+bool saveState(const CrossPointState& s, const char* path, const char* copyPath = nullptr);
 bool loadState(CrossPointState& s, const char* json);
 
 // WifiCredentialStore

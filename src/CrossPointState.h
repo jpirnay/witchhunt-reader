@@ -186,7 +186,10 @@ class CrossPointState {
   // Get singleton instance
   static CrossPointState& getInstance() { return instance; }
 
-  bool saveToFile() const;
+  // Whether a save writes state-copy.json first (CrossPointState.cpp). Every save does but the wake's: those come
+  // before the book opens, and the copy's lookup would hold the wake up (10 to 20 ms on an X3 with 250 books).
+  enum class Copy : uint8_t { Write, Skip };
+  bool saveToFile(Copy copy = Copy::Write) const;
 
   bool loadFromFile();
 };
