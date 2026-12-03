@@ -13,6 +13,7 @@
 #include "CrossPointState.h"
 #include "DarkMode.h"
 #include "GlobalBookmarkIndex.h"
+#include "LineIndexHeader.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "ReadingSessionTracker.h"
@@ -24,9 +25,9 @@
 namespace {
 constexpr size_t CHUNK_SIZE = 8 * 1024;  // 8KB chunk for reading
 // Cache file magic and version
-constexpr uint32_t CACHE_MAGIC = 0x54585449;  // "TXTI"
-constexpr uint8_t CACHE_VERSION = 2;          // Increment when cache format changes
-constexpr uint32_t MAX_CACHE_PAGES = 65535;   // Sanity cap to prevent unbounded reserve()
+constexpr uint32_t CACHE_MAGIC = LineIndexHeader::TXT_MAGIC;
+constexpr uint8_t CACHE_VERSION = LineIndexHeader::TXT_VERSION;  // Increment when cache format changes
+constexpr uint32_t MAX_CACHE_PAGES = 65535;                      // Sanity cap to prevent unbounded reserve()
 
 // Parses and word-wraps lines from a file chunk into outLines.
 // Returns the number of bytes consumed from the start of buffer.
@@ -108,87 +109,27 @@ bool TxtReaderActivity::onConfirmShortPress() {
   startActivityForResult(std::make_unique<StarredPagesActivity>(renderer, mappedInput, bookmarkStore),
                          [this](const ActivityResult& result) {
                            if (!result.isCancelled) {
-                             const auto& starred = std::get<StarredPageResult>(result.data);
-                             currentPage = starred.pageNumber;
-                             if (currentPage >= totalPages) currentPage = totalPages - 1;
-                             if (currentPage < 0) currentPage = 0;
+                             jumpToPage(std::get<StarredPageResult>(result.data).pageNumber);
                            }
                            requestUpdate();
                          });
   return true;
 }
 
-void TxtReaderActivity::initializeReader() {
-  if (initialized) {
-    return;
-  }
-
-  computeViewportLayout();
-
-  // Try to load cached page index first
-  if (!loadPageIndexCache()) {
-    // Cache not found, build page index
-    buildPageIndex();
-    // Save to cache for next time
-    savePageIndexCache();
-  }
-
-  // Load saved progress
-  loadProgress();
-
-  initialized = true;
+LinePager::Layout TxtReaderActivity::layoutIndexPage(size_t offset, const LinePageState&, size_t& nextOffset,
+                                                     LinePageState& end) {
+  end = LinePageState{};
+  std::vector<std::string> lines;
+  return loadPageAtOffset(offset, lines, nextOffset);
 }
 
-void TxtReaderActivity::buildPageIndex() {
-  pageOffsets.clear();
-  pageOffsets.push_back(0);  // First page starts at offset 0
-
-  size_t offset = 0;
-  const size_t fileSize = txt->getFileSize();
-
-  LOG_DBG("TRS", "Building page index for %zu bytes...", fileSize);
-
-  // Overlays the displayed frame (drawPopup resyncs the write buffer). Where the card can be read while it paints, it
-  // ships async and the index is built through its waveform (IndexingPopupGate::indexesThroughPopup): the page drawn
-  // next goes into the write buffer its swap left free, and the page's refresh finishes the popup's first.
-  const bool indexWhilePopupPaints = IndexingPopupGate::indexesThroughPopup(ReaderUtils::indexingPopupPanel(renderer));
-  GUI.drawPopup(renderer, tr(STR_INDEXING), /*overlayDisplayedFrame=*/true,
-                indexWhilePopupPaints ? PopupShip::Async : PopupShip::Blocking);
-
-  while (offset < fileSize) {
-    std::vector<std::string> tempLines;
-    size_t nextOffset = offset;
-
-    if (!loadPageAtOffset(offset, tempLines, nextOffset)) {
-      break;
-    }
-
-    if (nextOffset <= offset) {
-      // No progress made, avoid infinite loop
-      break;
-    }
-
-    offset = nextOffset;
-    if (offset < fileSize) {
-      pageOffsets.push_back(offset);
-    }
-
-    // Yield to other tasks periodically
-    if (pageOffsets.size() % 20 == 0) {
-      vTaskDelay(1);
-    }
-  }
-
-  totalPages = pageOffsets.size();
-  LOG_DBG("TRS", "Built page index: %d pages", totalPages);
-}
-
-bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset) {
+LinePager::Layout TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>& outLines,
+                                                      size_t& nextOffset) {
   outLines.clear();
   const size_t fileSize = txt->getFileSize();
 
   if (offset >= fileSize) {
-    return false;
+    return Layout::End;
   }
 
   // Read a chunk from file
@@ -196,12 +137,13 @@ bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>
   auto* buffer = static_cast<uint8_t*>(malloc(chunkSize + 1));
   if (!buffer) {
     LOG_ERR("TRS", "Failed to allocate %zu bytes", chunkSize);
-    return false;
+    return Layout::Failed;
   }
 
   if (!txt->readContent(buffer, offset, chunkSize)) {
+    LOG_ERR("TRS", "Failed to read %zu bytes at %zu", chunkSize, offset);
     free(buffer);
-    return false;
+    return Layout::Failed;
   }
   buffer[chunkSize] = '\0';
 
@@ -214,19 +156,18 @@ bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>
 
   free(buffer);
 
-  return !outLines.empty();
+  // No line from what is left: a tail of blank lines, the end of the text as the index has always taken it.
+  return outLines.empty() ? Layout::End : Layout::Page;
 }
 
 void TxtReaderActivity::render(RenderLock&&) {
   if (!txt) {
     return;
   }
-
-  // Initialize reader if not done
-  if (!initialized) {
-    // A first open's "Indexing..." popup (buildPageIndex) paints FAST: the open's HALF is for the page below.
-    const ReaderUtils::BookOpenRefreshHold bookOpenRefresh(renderer);
-    initializeReader();
+  // The index is built on the loop task (LineReaderActivity::serviceIndexBuild); while it has not reached the
+  // reader's position, the Indexing popup stands in for the page.
+  if (renderIndexWait()) {
+    return;
   }
 
   if (pageOffsets.empty()) {
@@ -323,13 +264,16 @@ void TxtReaderActivity::renderPage() {
 }
 
 void TxtReaderActivity::renderStatusBar() const {
-  const ProgressPpb progress = ProgressPpb::of(currentPage + 1, totalPages);
+  // Until the index is complete, the total is its estimate, shown with a leading "~".
+  const int pageCount = shownPageCount();
+  const ProgressPpb progress = ProgressPpb::of(currentPage + 1, pageCount);
   std::string title;
   if (SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE) {
     title = txt->getTitle();
   }
   const bool isStarred = bookmarkStore.has(0, static_cast<uint16_t>(currentPage));
-  GUI.drawStatusBar(renderer, progress, currentPage + 1, totalPages, title, 0, isStarred);
+  GUI.drawStatusBar(renderer, progress, currentPage + 1, pageCount, title, 0, isStarred, std::string(),
+                    /*fillMargin=*/true, /*pageCountApproximate=*/pageCountIsEstimate(indexStatus()));
 
   noteStatusBarRendered();
 }
@@ -347,8 +291,7 @@ void TxtReaderActivity::applyPendingBookmarkJump() {
     uint8_t data[6] = {0};
     data[0] = jump.pageNumber & 0xFF;
     data[1] = (jump.pageNumber >> 8) & 0xFF;
-    // Offset bytes stay 0: loadProgress reads only the page, and the lazy
-    // initializeReader() rebuilds the page index on first render anyway.
+    // Offset bytes stay 0: a record of 6 bytes reads as a page, only the 7-byte one carries an offset.
     if (f.write(data, 6) == 6) {
       persisted = f.close();
     } else {
@@ -480,15 +423,15 @@ void TxtReaderActivity::savePageIndexCache() const {
   }
 
   // Write header using serialization module
-  serialization::writePod(f, CACHE_MAGIC);
-  serialization::writePod(f, CACHE_VERSION);
-  serialization::writePod(f, static_cast<uint32_t>(txt->getFileSize()));
-  serialization::writePod(f, static_cast<int32_t>(viewportWidth));
-  serialization::writePod(f, static_cast<int32_t>(linesPerPage));
-  serialization::writePod(f, static_cast<int32_t>(cachedFontId));
-  serialization::writePod(f, static_cast<int32_t>(cachedSideMargin));
-  serialization::writePod(f, cachedParagraphAlignment);
-  serialization::writePod(f, static_cast<uint32_t>(pageOffsets.size()));
+  LineIndexHeader::Fields header;
+  header.fileSize = static_cast<uint32_t>(txt->getFileSize());
+  header.viewportWidth = static_cast<int32_t>(viewportWidth);
+  header.linesPerPage = static_cast<int32_t>(linesPerPage);
+  header.fontId = static_cast<int32_t>(cachedFontId);
+  header.sideMargin = static_cast<int32_t>(cachedSideMargin);
+  header.alignment = cachedParagraphAlignment;
+  header.pageCount = static_cast<uint32_t>(pageOffsets.size());
+  LineIndexHeader::write(f, CACHE_MAGIC, CACHE_VERSION, header);
 
   // Write page offsets
   for (size_t offset : pageOffsets) {
@@ -646,26 +589,20 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
 
 void TxtReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action, const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
+  // Behind the Indexing popup only leaving the book and turning it act.
+  if (showsIndexPopup(indexWait) && action != BA::BTN_EXIT_READER && action != BA::BTN_CYCLE_ORIENTATION) return;
+  // To the pages laid out: while the index builds, those so far. An empty file has none (page 0).
   auto clampPage = [this]() {
     if (currentPage < 0) currentPage = 0;
-    if (currentPage >= totalPages) currentPage = totalPages - 1;
+    if (currentPage >= totalPages) currentPage = std::max(0, totalPages - 1);
   };
   switch (action) {
+    // The helpers the buttons use: the build's wait for the next page, and the finished-book flow at the end.
     case BA::BTN_PAGE_FORWARD:
-      if (currentPage < totalPages - 1) {
-        currentPage++;
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      goToNextPage();
       break;
     case BA::BTN_PAGE_BACK:
-      if (currentPage > 0) {
-        currentPage--;
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      goToPreviousPage();
       break;
     case BA::BTN_PAGE_FORWARD_10: {
       const int prevPage = currentPage;
@@ -701,9 +638,7 @@ void TxtReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
         startActivityForResult(std::make_unique<StarredPagesActivity>(renderer, mappedInput, bookmarkStore),
                                [this](const ActivityResult& result) {
                                  if (!result.isCancelled) {
-                                   const auto& starred = std::get<StarredPageResult>(result.data);
-                                   currentPage = starred.pageNumber;
-                                   requestUpdate();
+                                   jumpToPage(std::get<StarredPageResult>(result.data).pageNumber);
                                  }
                                });
       }

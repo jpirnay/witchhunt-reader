@@ -90,7 +90,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `bodysize.bin` | EPUB | `BodySize::kVersion` (1) | The size of the book's running text, for Normalize Font Size (`lib/Epub/Epub/BodySize.h`): `u8` version, `u8` body size in percent of the reader's size (0: an older firmware's measurement failed), `u8` its failed attempts. Written by the first chapter build with 8,000 characters of running text (`BodySize::kDecideChars`) while the book has none, removed when the CSS is compiled again |
 | `kosync_push.bin` | EPUB | `LastPush::kVersion` (1) | Our last KOReader push: [below](#kosync_pushbin) |
 | `koreader_docid.txt`, `koreader_syncmethod.txt` | EPUB | none | The KOReader document id, after the file size and fingerprint it was computed for, and the match method learned for the book |
-| `index.bin` | TXT, Markdown | `CACHE_VERSION`: TXT 2 (magic `TXTI`), Markdown 11 (`MKDI`) | Page offsets under the current layout. `SleepActivity` checks the TXT magic and version too |
+| `index.bin` | TXT, Markdown | `CACHE_VERSION`: TXT 2 (magic `TXTI`), Markdown 12 (`MKDI`) | Page offsets under the current layout, and for Markdown its headings after them. `SleepActivity` checks the TXT magic and version too |
 | `page_<n>.bw1`, `page_<n>.gr2` | XTC | none | Up to four pages' planes, transposed for drawing (`Xtc::kPageCacheMax`) |
 
 Builds also write scratch files that they remove when done: `spine.bin.tmp`, `toc.bin.tmp` and
@@ -460,7 +460,7 @@ u32 visibleOffset       where the page starts in the chapter's text (VisibleText
 
 Everything after `percent` is optional. The reader writes the first 7 bytes as pages turn, and the paragraph and the status-bar tail when it closes the book (`EpubReaderActivity::onExit`); the tail is for the sleep screen, which cannot lay the book out to count pages itself. `EpubProgressRecord::decode` accepts 4, 6, 7, 9 and 14 or more bytes: a 5-byte file is a torn write and is rejected, and a record torn inside the tail keeps what came before it. The progress badge in book lists reads only the percent byte (`BookProgressPresentation`).
 
-**XTC**: `u32 page`, `u8 percent`. **TXT and Markdown**: `u16 page`, `u32` byte offset of the page, `u8 percent`. The TXT and Markdown readers take only the page, so the shorter files of older firmware, and the 6-byte one a bookmark jump writes, still read.
+**XTC**: `u32 page`, `u8 percent`. **TXT and Markdown**: `u16 page`, `u32` byte offset of the page, `u8 percent`. The reader reopens at the 7-byte record's offset, which lands on the same text after a font, margin or orientation change; when the offset is at or past the end of the file, or the record is shorter (older firmware, the 6-byte one a bookmark jump writes), the page gives the position.
 
 ## `linkstack.bin`
 

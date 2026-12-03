@@ -10,7 +10,6 @@ using IndexingPopupGate::buildsThroughPopup;
 using IndexingPopupGate::cardReadsDuringRefresh;
 using IndexingPopupGate::chapterLend;
 using IndexingPopupGate::firstOpenLend;
-using IndexingPopupGate::indexesThroughPopup;
 using IndexingPopupGate::Lend;
 using IndexingPopupGate::Panel;
 
@@ -142,17 +141,6 @@ TEST(IndexingPopupGate, SectionBuildingPopupShipsAsyncWhereTheSliceRunsThroughIt
   EXPECT_FALSE(buildsThroughPopup(darkMode(sdmmcS3())));
 }
 
-TEST(IndexingPopupGate, TxtAndMarkdownIndexWhileThePopupPaintsWhereTheCardCanBeRead) {
-  EXPECT_TRUE(indexesThroughPopup(x3()));
-  EXPECT_TRUE(indexesThroughPopup(x4()));
-  EXPECT_TRUE(indexesThroughPopup(sdmmcS3()));
-  EXPECT_FALSE(indexesThroughPopup(t5s3()));
-  EXPECT_FALSE(indexesThroughPopup(darkMode(x3())));
-  Panel single = x3();
-  single.hasSecondaryBuffer = false;  // the popup's frame would be the one the page is drawn into
-  EXPECT_FALSE(indexesThroughPopup(single));
-}
-
 TEST(IndexingPopupGate, NothingAsyncWhereTheDriverBlocks) {
   Panel p;  // a driver that finishes the refresh in the call that starts it
   p.cardOffPanelBus = true;
@@ -162,7 +150,6 @@ TEST(IndexingPopupGate, NothingAsyncWhereTheDriverBlocks) {
   EXPECT_EQ(firstOpenLend(p), Lend::Blocking);
   EXPECT_EQ(chapterLend(p), Lend::Blocking);
   EXPECT_FALSE(buildsThroughPopup(p));
-  EXPECT_FALSE(indexesThroughPopup(p));
 }
 
 }  // namespace

@@ -3,19 +3,23 @@
 #include <HalClock.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
+#include <I18n.h>
 
 #include <algorithm>
 
 #include "BookRelocation.h"
+#include "BuildSliceBudget.h"
 #include "CrossPointState.h"
 #include "FinishedBookActivity.h"
 #include "KOReaderDocumentId.h"
+#include "ReaderBuildSlice.h"
 #include "ReaderUtils.h"
 #include "ReadingSessionTracker.h"
 #include "SerialTestApi.h"
 #include "activities/home/BookDetails.h"
 #include "components/UITheme.h"
 #include "util/PluginReaderEvents.h"
+#include "util/SerialCommandGrammar.h"
 
 void LineReaderActivity::onEnter() {
   Activity::onEnter();
@@ -60,6 +64,12 @@ void LineReaderActivity::onEnter() {
     globalReadingSessionTracker().begin(KOReaderDocumentId::calculateFromFilename(filePath), title, details.author);
   }
 
+  // The index, aimed at the saved position: the cache, or the build's first slice, so the first render has the page.
+  {
+    RenderLock lock(*this);
+    prepareIndex(loadProgressTarget());
+  }
+
   // Trigger first update
   requestUpdate();
 }
@@ -96,6 +106,9 @@ void LineReaderActivity::onExit() {
   // Reset orientation back to portrait for the rest of the UI
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
 
+  // A build left mid-way is dropped, as EPUB drops a section's: nothing is written, and the next open builds again.
+  indexBuild.reset();
+  indexWait = IndexWait::None;
   pageOffsets.clear();
   // A reader left before its first page was up (Back during the open, a sleep) still lists the book.
   openBookkeeping.writeIfOwed();
@@ -135,11 +148,20 @@ void LineReaderActivity::loop() {
         return;
       }
       if (ev.type == ButtonEventManager::PressType::Short) {
+        // Back during the ToC's wait cancels the wait, not the reading.
+        if (indexWait == IndexWait::WholeIndex) {
+          waitForIndex(IndexWait::None);
+          requestUpdate();
+          return;
+        }
         ReaderUtils::enforceExitFullRefresh(renderer);
         finish();
         return;
       }
     }
+
+    // Behind the Indexing popup only Back acts: the page under it is not the one the reader goes to.
+    if (showsIndexPopup(indexWait)) continue;
 
     if (ev.button == MappedInputManager::Button::Confirm && ev.type == ButtonEventManager::PressType::Short) {
       if (onConfirmShortPress()) {
@@ -168,7 +190,9 @@ void LineReaderActivity::loop() {
   //
   // Kept next to the page-turn zones as it is there, and for the same reason: the zones do not
   // overlap (outer thirds vs centre), so the order is not load-bearing.
-  if (ReaderUtils::isTouchMenuGesture(renderer, mappedInput) && onConfirmShortPress()) return;
+  if (!showsIndexPopup(indexWait) && ReaderUtils::isTouchMenuGesture(renderer, mappedInput) && onConfirmShortPress()) {
+    return;
+  }
 
   uint8_t heldOrientation = 0;
   if (ReaderUtils::takeAutoRotation(heldOrientation)) {
@@ -188,6 +212,9 @@ void LineReaderActivity::loop() {
     goToPreviousPage();
   } else if (nextTriggered) {
     goToNextPage();
+  } else {
+    // A pass with no input: one slice of the index, if one is building.
+    serviceIndexBuild();
   }
 }
 
@@ -200,13 +227,18 @@ void LineReaderActivity::applyOrientation(const uint8_t orientation) {
   {
     // This runs on the loop task, while the render task reads the renderer's orientation
     // and pageOffsets on every pass. Rebuilding the index here, unlocked, cleared and
-    // refilled the vector under a render that was indexing it. The lock covers the two
-    // writes; the rebuild itself is left to render(), which runs initializeReader() under
-    // the lock it already holds whenever `initialized` is false -- so the slow part does
-    // not hold up this task, and nothing reads a half-built index.
+    // refilled the vector under a render that was indexing it. So the lock covers both: the
+    // rebuild starts here, aimed at the text shown, and its first slice runs under this lock;
+    // the slices after it run from loop() (serviceIndexBuild), each under the lock.
     RenderLock lock(*this);
+    const LineReadTarget target = currentReadTarget();  // before the index it reads is cleared
+    // A page a pass posted and loop() has not written belongs to the index about to go: written against it now. Read
+    // against the new one it would name another page's text, or the book's start.
+    progressSave.flush([this](const int page) {
+      if (txt) saveProgress(page);
+    });
     ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-    initialized = false;
+    prepareIndex(target);
   }
   requestUpdate();
 }
@@ -214,6 +246,8 @@ void LineReaderActivity::applyOrientation(const uint8_t orientation) {
 void LineReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,
                                         const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
+  // Behind the Indexing popup only leaving the book acts.
+  if (showsIndexPopup(indexWait) && action != BA::BTN_EXIT_READER) return;
   switch (action) {
     // Routed through the same helpers the buttons use, so the end-of-book handoff to the
     // finished-book flow and the session bookkeeping happen for a gesture too.
@@ -224,9 +258,10 @@ void LineReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       goToPreviousPage();
       break;
     case BA::BTN_PAGE_FORWARD_10: {
-      // max(0, ...) because totalPages is 0 for an empty file (MdReaderActivity::buildPageIndex
-      // returns early on a zero-byte document), and the naive clamp to totalPages - 1 would
-      // land currentPage on -1 and render off the end of pageOffsets.
+      // max(0, ...) because totalPages is 0 for an empty file (the index build adds no page
+      // for a zero-byte document), and the naive clamp to totalPages - 1 would land
+      // currentPage on -1 and render off the end of pageOffsets. While the build runs,
+      // totalPages is the pages laid out so far.
       const int target = std::min(currentPage + 10 - pagesTurnedAhead, std::max(0, totalPages - 1));
       if (target != currentPage) {
         currentPage = target;
@@ -276,6 +311,8 @@ bool LineReaderActivity::handleForcedRefresh(const HalDisplay::RefreshMode mode)
 }
 
 void LineReaderActivity::goToPreviousPage() {
+  if (showsIndexPopup(indexWait)) return;
+  if (indexWait == IndexWait::NextPage) waitForIndex(IndexWait::None);  // the turn owed to the build is taken back
   if (currentPage > 0) {
     currentPage--;
     onPageChanged();
@@ -286,16 +323,210 @@ void LineReaderActivity::goToPreviousPage() {
 }
 
 void LineReaderActivity::goToNextPage() {
-  if (currentPage < totalPages - 1) {
-    currentPage++;
-    onPageChanged();
-    globalReadingSessionTracker().onPageTurn();
-    ReaderUtils::powerPanelForTurn();
-    requestUpdate();
-  } else {
-    launchFinishedBookFlow();
+  if (showsIndexPopup(indexWait)) return;
+  switch (forwardTurn(currentPage, totalPages, indexStatus())) {
+    case ForwardTurn::Turn:
+      currentPage++;
+      onPageChanged();
+      globalReadingSessionTracker().onPageTurn();
+      ReaderUtils::powerPanelForTurn();
+      requestUpdate();
+      break;
+    case ForwardTurn::WaitNextPage:
+      // The next slice lays out the next page (a slice lays out at least one), and serviceIndexBuild() turns to it
+      // then, or opens the finished-book flow if it found the end.
+      readTarget = LineReadTarget::atPage(static_cast<uint32_t>(currentPage + 1));
+      waitForIndex(IndexWait::NextPage);
+      break;
+    case ForwardTurn::Finish:
+      launchFinishedBookFlow();
+      break;
+    case ForwardTurn::Stay:
+      // Not the end of the book: the build failed after this page (logged then). The finished-book flow would mark it
+      // finished.
+      LOG_INF(logTag, "No page after %d: the index stopped short of the book", currentPage + 1);
+      break;
   }
 }
+
+LineIndexBuild::Status LineReaderActivity::indexStatus() const {
+  if (indexBuild) return LineIndexBuild::Status::Building;
+  return indexCutShort ? LineIndexBuild::Status::Failed : LineIndexBuild::Status::Complete;
+}
+
+void LineReaderActivity::clearPageIndex() {
+  pageOffsets.clear();
+  totalPages = 0;
+}
+
+void LineReaderActivity::prepareIndex(const LineReadTarget& target) {
+  if (!txt) return;
+  indexBuild.reset();
+  clearPageIndex();
+  indexWait = IndexWait::None;
+  indexPopupShown = false;
+  indexCutShort = false;
+  indexCutShortTotal = 0;
+  readTarget = target;
+  computeViewportLayout();
+
+  const unsigned long startMs = millis();
+  if (loadPageIndexCache()) {
+    currentPage = std::max(0, resolveReadTarget(target, pageOffsets, txt->getFileSize(), true));
+    onIndexComplete();
+    onPageChanged();
+    LOG_INF(logTag, "index from cache: %d pages in %lu ms", totalPages, millis() - startMs);
+    return;
+  }
+
+  // A cache rejected part-way (Markdown's headings are read after its pages) leaves what it read.
+  clearPageIndex();
+  indexBuild.emplace(txt->getFileSize());
+  indexWait = IndexWait::Position;
+  indexBuildStartMs = millis();
+  // The first slice now: it lays out at least a page, so a first open's first render has page 1, without a popup.
+  // Full clock, as for the slices after it (ReaderBuildSlice::run).
+  HalPowerManager::Lock powerLock;
+  runIndexSlice();
+}
+
+IndexWait LineReaderActivity::runIndexSlice() {
+  if (!indexBuild) return IndexWait::None;
+  // The layout needs glyph metrics only. A page drawn between slices leaves an SD-card font wired to that page's
+  // bitmap cache, and the layout would then load nearly every other glyph from the card (lane C measured 7.4 s of a
+  // 9.6 s build, EpubReaderActivity::stepBackgroundSectionBuild). Reset it on every slice, as lane C does; the next
+  // page render rebuilds its cache in its own prewarm.
+  renderer.clearFontAccumulation();
+  const LineIndexBuild::Status status = indexBuild->step(*this, BG_BUILD_BUDGET_MS);
+  switch (status) {
+    case LineIndexBuild::Status::Building:
+      break;
+    case LineIndexBuild::Status::Complete:
+      LOG_INF(logTag, "index built: %d pages, %u slices, %lu ms", totalPages,
+              static_cast<unsigned>(indexBuild->steps()), millis() - indexBuildStartMs);
+      break;
+    case LineIndexBuild::Status::Failed:
+      // A read error or a failed allocation (the reader logged which), or a page that did not move. The pages before
+      // it serve this session; nothing is saved, so the next open builds again rather than reuse an index that stops
+      // short of the book.
+      LOG_ERR(logTag, "index build failed at byte %u of %u after %d pages: kept for this session, not saved",
+              static_cast<unsigned>(indexBuild->cursor()), static_cast<unsigned>(txt->getFileSize()), totalPages);
+      indexCutShortTotal = indexBuild->estimatedTotal(pageOffsets.size());
+      indexCutShort = true;
+      break;
+  }
+  if (status != LineIndexBuild::Status::Building) {
+    onIndexComplete();
+    if (savesIndexCache(status)) savePageIndexCache();
+    indexBuild.reset();
+  }
+
+  if (indexWait == IndexWait::None) return IndexWait::None;
+  // Once the build is reset, the index is all there is: complete.
+  const bool whole = !indexBuild.has_value();
+  const size_t cursor = whole ? txt->getFileSize() : indexBuild->cursor();
+  const IndexWaitSettle settled = settleIndexWait(indexWait, resolveReadTarget(readTarget, pageOffsets, cursor, whole),
+                                                  currentPage, readTarget.value, indexStatus());
+  const bool wasWholeWait = indexWait == IndexWait::WholeIndex;
+  indexWait = settled.wait;
+  if (wasWholeWait && settled.wait == IndexWait::None) {
+    // Over: the popup comes down, and the page shows again unless the ToC opens over it.
+    indexPopupShown = false;
+    if (!settled.whole) {
+      LOG_ERR(logTag, "toc wait ended: the index stops short of the book, the toc stays shut");
+      requestUpdate();
+    }
+  }
+  if (settled.whole) return IndexWait::WholeIndex;
+  if (settled.page >= 0) {
+    currentPage = settled.page;
+    indexPopupShown = false;
+    onPageChanged();
+    requestUpdate();
+  }
+  return settled.turn ? IndexWait::NextPage : IndexWait::None;
+}
+
+void LineReaderActivity::serviceIndexBuild() {
+  if (!indexBuild) return;
+  // Input first, a render pass, a refresh holding the card's bus: the slice waits for the next loop pass
+  // (ReaderBuildSlice.h). A press holds it unless the reader waits on the build (indexSliceWork).
+  ReaderBuildSlice::Request request;
+  request.work = indexSliceWork(indexWait);
+  request.press = pressInFlight();
+  IndexWait ended = IndexWait::None;
+  ReaderBuildSlice::run(renderer, request, [this, &ended] { ended = runIndexSlice(); });
+  // Without the lock: the turn takes it itself, and the finished-book flow navigates.
+  if (ended == IndexWait::NextPage) goToNextPage();
+  if (ended == IndexWait::WholeIndex) onWholeIndexReady();
+}
+
+void LineReaderActivity::waitForIndex(const IndexWait wait) {
+  RenderLock lock(*this);
+  indexWait = wait;
+  indexPopupShown = false;
+}
+
+bool LineReaderActivity::renderIndexWait() {
+  if (!showsIndexPopup(indexWait)) return false;
+  if (!indexPopupShown) {
+    // Over the frame on screen, once per wait. Blocking: the slices run on the loop task, not behind this pass, and a
+    // refresh left pending would hold them up (serviceIndexBuild). The open's HALF is kept for the page
+    // (BookOpenRefreshHold).
+    const ReaderUtils::BookOpenRefreshHold bookOpenRefresh(renderer);
+    GUI.drawPopup(renderer, tr(STR_INDEXING), /*overlayDisplayedFrame=*/true, PopupShip::Blocking);
+    indexPopupShown = true;
+  }
+  return true;
+}
+
+void LineReaderActivity::jumpToPage(const int page) {
+  if (!indexBuild || page < static_cast<int>(pageOffsets.size())) {
+    currentPage = std::clamp(page, 0, std::max(0, totalPages - 1));
+    onPageChanged();
+    requestUpdate();
+    return;
+  }
+  {
+    RenderLock lock(*this);
+    readTarget = LineReadTarget::atPage(static_cast<uint32_t>(page));
+    indexWait = IndexWait::Position;
+    indexPopupShown = false;
+  }
+  requestUpdate();
+}
+
+int LineReaderActivity::shownPageCount() const {
+  switch (indexStatus()) {
+    case LineIndexBuild::Status::Building:
+      return indexBuild->estimatedTotal(pageOffsets.size());
+    case LineIndexBuild::Status::Failed:
+      return indexCutShortTotal;
+    case LineIndexBuild::Status::Complete:
+      return totalPages;
+  }
+  return totalPages;
+}
+
+LineReadTarget LineReaderActivity::currentReadTarget() const {
+  if (indexWait == IndexWait::Position) return readTarget;
+  if (currentPage >= 0 && currentPage < static_cast<int>(pageOffsets.size())) {
+    return LineReadTarget::atOffset(static_cast<uint32_t>(pageOffsets[currentPage]));
+  }
+  return LineReadTarget::atOffset(0);
+}
+
+InputFirst::Press LineReaderActivity::pressInFlight() const {
+  return ReaderBuildSlice::pressInFlight(buttonEvents, isUpdateSuperseded());
+}
+
+bool LineReaderActivity::skipLoopDelay() {
+  // No slice runs while a render pass holds the lock, nor while a press holds them back (InputFirst): the loop would
+  // only spin, and where the loop and render tasks share a core that spin slows the render (see EpubReaderActivity).
+  return indexBuild && ReaderBuildSlice::sliceWouldRun(indexSliceWork(indexWait), pressInFlight());
+}
+
+bool LineReaderActivity::preventAutoSleep() { return indexBuild.has_value(); }
 
 void LineReaderActivity::launchFinishedBookFlow() {
   progressSave.discard();
@@ -358,10 +589,22 @@ bool LineReaderActivity::shouldSkipPeriodicUpdate() const {
 }
 
 void LineReaderActivity::saveProgress(const int page) const {
+  // The record names the text shown by its byte offset. Without one (a page the index does not hold), or while the
+  // reader waits for its position, it would replace the saved place with another: the book's start, or a page the
+  // reader is not on.
+  if (!replacesSavedProgress(indexWait, page, pageOffsets.size())) {
+    LOG_DBG(logTag, "Progress kept: page %d, %zu pages laid out, %s", page, pageOffsets.size(),
+            showsIndexPopup(indexWait) ? "waiting for the position" : "not laid out");
+    return;
+  }
   FsFile f;
   if (Storage.openFileForWrite(logTag, txt->getCachePath() + "/progress.bin", f)) {
-    const size_t offset = (page >= 0 && page < static_cast<int>(pageOffsets.size())) ? pageOffsets[page] : 0;
-    const uint8_t percent = ReaderUtils::pageProgressPercentByte(page, totalPages);
+    const size_t offset = pageOffsets[page];
+    // Until the index is complete, the percent and the plugins' figures are of the estimated total, and never 100.
+    const int pageCount = shownPageCount();
+    const LineIndexBuild::Status index = indexStatus();
+    const uint8_t percent =
+        static_cast<uint8_t>(recordedPercent(ReaderUtils::pageProgressPercentByte(page, pageCount), index));
     uint8_t data[7];
     data[0] = page & 0xFF;
     data[1] = (page >> 8) & 0xFF;
@@ -373,30 +616,24 @@ void LineReaderActivity::saveProgress(const int page) const {
     f.write(data, 7);
     f.close();
     globalReadingSessionTracker().updateProgress(percent);
-    if (totalPages > 0) {
-      plugin_events::reader::shown(static_cast<uint32_t>(page), page * 10000 / totalPages,
-                                   (page + 1) * 100 / totalPages);
+    if (pageCount > 0) {
+      plugin_events::reader::shown(static_cast<uint32_t>(page), page * 10000 / pageCount,
+                                   recordedPercent((page + 1) * 100 / pageCount, index));
     }
   }
 }
 
-void LineReaderActivity::loadProgress() {
+LineReadTarget LineReaderActivity::loadProgressTarget() const {
   FsFile f;
-  if (Storage.openFileForRead(logTag, txt->getCachePath() + "/progress.bin", f)) {
-    // Page sits in bytes 0-1 in both the legacy 4-byte format and the current
-    // 7-byte format (page counts stay well under 65536).
-    uint8_t data[2];
-    if (f.read(data, 2) == 2) {
-      const int loadedPage = data[0] + (data[1] << 8);
-      if (totalPages <= 0) {
-        currentPage = 0;
-      } else {
-        currentPage = std::min(loadedPage, totalPages - 1);
-      }
-      LOG_DBG(logTag, "Loaded progress: page %d/%d", currentPage, totalPages);
-    }
-    f.close();
-  }
+  if (!Storage.openFileForRead(logTag, txt->getCachePath() + "/progress.bin", f)) return LineReadTarget::atOffset(0);
+  uint8_t data[7] = {0};
+  const int n = f.read(data, sizeof(data));
+  f.close();
+  const LineReadTarget target =
+      LineReadTarget::fromProgress(data, n > 0 ? static_cast<size_t>(n) : 0, txt->getFileSize());
+  LOG_DBG(logTag, "Loaded progress: %s %u", target.kind == LineReadTarget::Kind::Offset ? "offset" : "page",
+          static_cast<unsigned>(target.value));
+  return target;
 }
 
 ScreenshotInfo LineReaderActivity::screenshotInfo() const {
@@ -404,6 +641,15 @@ ScreenshotInfo LineReaderActivity::screenshotInfo() const {
   if (!txt) return info;
   info.title = txt->getTitle();  // the file's name without its extension
   info.page = currentPage + 1;
-  info.percent = ReaderUtils::pageProgressPercentByte(currentPage, totalPages);
+  info.percent = recordedPercent(ReaderUtils::pageProgressPercentByte(currentPage, shownPageCount()), indexStatus());
   return info;
+}
+
+void LineReaderActivity::appendDebugState(std::string& out) const {
+  using SerialCommandGrammar::appendField;
+  appendField(out, "book", txt ? txt->getPath() : std::string("none"));
+  char number[24];
+  snprintf(number, sizeof(number), "%d/%d%s", currentPage + 1, shownPageCount(),
+           pageCountIsEstimate(indexStatus()) ? "~" : "");
+  appendField(out, "page", number);
 }

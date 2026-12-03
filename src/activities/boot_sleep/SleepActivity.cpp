@@ -29,6 +29,7 @@
 #include "../reader/EpubProgressRecord.h"
 #include "../reader/EpubReaderActivity.h"
 #include "../reader/KOReaderAutoSync.h"
+#include "../reader/LineIndexHeader.h"
 #include "../reader/TxtReaderActivity.h"
 #include "../reader/XtcReaderActivity.h"
 #include "CrossPointSettings.h"
@@ -824,16 +825,8 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
           uint32_t totalPages = 0;
           FsFile indexFile;
           if (Storage.openFileForRead("SLP", txt.getCachePath() + "/index.bin", indexFile)) {
-            uint32_t magic;
-            serialization::readPod(indexFile, magic);
-            uint8_t version;
-            serialization::readPod(indexFile, version);
-            static constexpr uint32_t INDEX_CACHE_MAGIC = 0x54585449;  // "TXTI"
-            static constexpr uint8_t INDEX_CACHE_VERSION = 2;
-            if (magic == INDEX_CACHE_MAGIC && version == INDEX_CACHE_VERSION) {
-              indexFile.seek(32);
-              serialization::readPod(indexFile, totalPages);
-            }
+            LineIndexHeader::readPageCount(indexFile, LineIndexHeader::TXT_MAGIC, LineIndexHeader::TXT_VERSION,
+                                           totalPages);
             indexFile.close();
           }
 

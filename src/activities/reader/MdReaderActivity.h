@@ -1,5 +1,6 @@
 #pragma once
 
+#include <MdHeadingScan.h>
 #include <MdParser.h>
 #include <Txt.h>
 
@@ -7,13 +8,6 @@
 
 #include "CrossPointSettings.h"
 #include "LineReaderActivity.h"
-
-struct MdHeading {
-  size_t offset = 0;
-  int level = 1;
-  std::string title;
-  int pageIndex = -1;
-};
 
 class MdReaderActivity final : public LineReaderActivity {
   // Table-line flags on RenderedLine::tableFlags.
@@ -63,6 +57,7 @@ class MdReaderActivity final : public LineReaderActivity {
   std::vector<uint8_t> pageBuffer;
 
   std::vector<MdHeading> headings;
+  MdHeadingScan headingScan{headings};
   int currentHeadingIndex = -1;
 
   // Indent constants (in pixels)
@@ -80,14 +75,14 @@ class MdReaderActivity final : public LineReaderActivity {
   void renderPage();
   void renderStatusBar() const;
 
-  void initializeReader();
-  bool loadPageAtOffset(size_t offset, bool startInCodeBlock, TableContext startTable,
-                        std::vector<RenderedLine>& outLines, size_t& nextOffset, bool& endInCodeBlock,
-                        TableContext& endTable);
-  void buildPageIndex();
-  bool loadPageIndexCache();
-  void savePageIndexCache() const;
-  void scanHeadings();
+  Layout loadPageAtOffset(size_t offset, bool startInCodeBlock, TableContext startTable,
+                          std::vector<RenderedLine>& outLines, size_t& nextOffset, bool& endInCodeBlock,
+                          TableContext& endTable);
+  // pageBuffer at `bytes` long, or false: a long line asks for up to MAX_LINE_LENGTH, more than a C3 heap may hold in
+  // one block, and the vector's own growth would abort.
+  bool sizePageBuffer(size_t bytes);
+  Layout layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override;
+  void addIndexPage(size_t offset, const LinePageState& start) override;
   void assignHeadingPageNumbers();
   int getHeadingIndexForOffset(size_t offset) const;
   void jumpToHeading(bool next);
@@ -119,6 +114,9 @@ class MdReaderActivity final : public LineReaderActivity {
   // |attrs| is an inline code span. Every width of a span goes through here.
   int advanceOf(const std::string& text, const MdParser::Span& attrs) const;
 
+  // Opens the heading list over the page; the index is complete and `headings` is not empty.
+  void openToc();
+
   // Measure total pixel width of a span list
   int measureSpans(const std::vector<MdParser::Span>& spans) const;
 
@@ -128,9 +126,17 @@ class MdReaderActivity final : public LineReaderActivity {
   int drawSpanAt(int x, int y, const MdParser::Span& span, bool tableLine) const;
 
  protected:
+  bool loadPageIndexCache() override;
+  void savePageIndexCache() const override;
+  // Also the page states and the headings, and the heading scan's open line.
+  void clearPageIndex() override;
+  // The scan's last line, and each heading's page.
+  void onIndexComplete() override;
   void onReaderExit() override;
-  // Opens the ToC overlay when the document has headings.
+  // Opens the ToC overlay when the document has headings, once the index is complete.
   bool onConfirmShortPress() override;
+  // The ToC was asked for during the build: it opens now.
+  void onWholeIndexReady() override;
   // Keeps currentHeadingIndex in sync with the page shown.
   void onPageChanged() override;
 

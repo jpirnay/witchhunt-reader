@@ -17,16 +17,15 @@ class TxtReaderActivity final : public LineReaderActivity {
   void renderPage();
   void renderStatusBar() const;
 
-  void initializeReader();
-  bool loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset);
-  void buildPageIndex();
-  bool loadPageIndexCache();
-  void savePageIndexCache() const;
+  Layout loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset);
+  Layout layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override;
   // Consume a persisted bookmark-jump request (from GlobalBookmarksActivity) for
-  // this TXT file. Rewrites progress.bin before initializeReader() reads it.
+  // this TXT file. Rewrites progress.bin before onEnter() reads it (loadProgressTarget).
   void applyPendingBookmarkJump();
 
  protected:
+  bool loadPageIndexCache() override;
+  void savePageIndexCache() const override;
   void onReaderEnter() override;
   void onReaderExit() override;
   // Opens the starred-pages overlay when bookmarks exist.

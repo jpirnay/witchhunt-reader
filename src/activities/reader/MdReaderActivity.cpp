@@ -3,6 +3,7 @@
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <HeapFit.h>
 #include <I18n.h>
 #include <Serialization.h>
 #include <Utf8.h>
@@ -13,7 +14,9 @@
 
 #include "CrossPointSettings.h"
 #include "DarkMode.h"
+#include "LineIndexHeader.h"
 #include "MappedInputManager.h"
+#include "MdHeadingRecords.h"
 #include "MdReaderTocSelectionActivity.h"
 #include "ReaderUtils.h"
 #include "ReadingSessionTracker.h"
@@ -25,15 +28,7 @@ namespace {
 constexpr size_t CHUNK_SIZE = 8 * 1024;
 constexpr size_t MAX_LINE_LENGTH = 64 * 1024;
 constexpr uint32_t CACHE_MAGIC = 0x4D4B4449;  // "MKDI"
-constexpr uint8_t CACHE_VERSION = 11;         // Bumped: synthetic bold is wider than the regular
-
-static std::string flattenHeadingText(const MdParser::ParsedLine& parsed) {
-  std::string result;
-  for (const auto& span : parsed.spans) {
-    result += span.text;
-  }
-  return result;
-}
+constexpr uint8_t CACHE_VERSION = 12;         // Bumped: the headings follow the page records
 }  // namespace
 
 uint32_t MdReaderActivity::TableContext::pack() const {
@@ -112,102 +107,6 @@ void MdReaderActivity::jumpToHeading(bool next) {
   requestUpdate();
 }
 
-void MdReaderActivity::scanHeadings() {
-  headings.clear();
-  if (!txt) {
-    return;
-  }
-
-  const size_t fileSize = txt->getFileSize();
-  if (fileSize == 0) {
-    return;
-  }
-
-  std::string pending;
-  size_t pendingOffset = 0;
-  bool hasPending = false;
-  bool inCodeBlock = false;
-
-  pageBuffer.resize(CHUNK_SIZE + 1);
-  size_t offset = 0;
-
-  while (offset < fileSize) {
-    const size_t toRead = std::min(CHUNK_SIZE, fileSize - offset);
-    if (!txt->readContent(pageBuffer.data(), offset, toRead)) {
-      return;
-    }
-    pageBuffer[toRead] = '\0';
-
-    size_t pos = 0;
-    while (pos < toRead) {
-      size_t lineEnd = pos;
-      while (lineEnd < toRead && pageBuffer[lineEnd] != '\n') {
-        lineEnd++;
-      }
-
-      const bool hasNewline = (lineEnd < toRead && pageBuffer[lineEnd] == '\n');
-      const bool fileHasMore = (offset + toRead < fileSize);
-      const size_t rawLen = lineEnd - pos;
-      const bool hasCR = (rawLen > 0 && pageBuffer[pos + rawLen - 1] == '\r');
-      const size_t displayLen = hasCR ? rawLen - 1 : rawLen;
-      const size_t lineStartOffset = hasPending ? pendingOffset : (offset + pos);
-
-      std::string rawLine;
-      if (hasPending) {
-        rawLine = std::move(pending);
-        pending.clear();
-        hasPending = false;
-      }
-      rawLine.append(reinterpret_cast<char*>(pageBuffer.data() + pos), displayLen);
-
-      if (!hasNewline && fileHasMore) {
-        if (!hasPending) {
-          pendingOffset = lineStartOffset;
-        }
-        pending = std::move(rawLine);
-        hasPending = true;
-        break;
-      }
-
-      if (MdParser::isCodeFence(rawLine)) {
-        inCodeBlock = !inCodeBlock;
-      }
-      const MdParser::ParsedLine parsed = MdParser::parseLine(rawLine, inCodeBlock);
-      if (parsed.blockType == MdParser::BlockType::Header1 || parsed.blockType == MdParser::BlockType::Header2 ||
-          parsed.blockType == MdParser::BlockType::Header3) {
-        int level = 1;
-        if (parsed.blockType == MdParser::BlockType::Header2) {
-          level = 2;
-        } else if (parsed.blockType == MdParser::BlockType::Header3) {
-          level = 3;
-        }
-        headings.push_back({lineStartOffset, level, flattenHeadingText(parsed)});
-      }
-
-      pos = hasNewline ? lineEnd + 1 : lineEnd;
-    }
-
-    offset += toRead;
-  }
-
-  if (hasPending) {
-    if (MdParser::isCodeFence(pending)) {
-      inCodeBlock = !inCodeBlock;
-    }
-    const MdParser::ParsedLine parsed = MdParser::parseLine(pending, inCodeBlock);
-    if (parsed.blockType == MdParser::BlockType::Header1 || parsed.blockType == MdParser::BlockType::Header2 ||
-        parsed.blockType == MdParser::BlockType::Header3) {
-      int level = 1;
-      if (parsed.blockType == MdParser::BlockType::Header2) {
-        level = 2;
-      } else if (parsed.blockType == MdParser::BlockType::Header3) {
-        level = 3;
-      }
-      headings.push_back({pendingOffset, level, flattenHeadingText(parsed)});
-    }
-  }
-}
-
 void MdReaderActivity::onReaderExit() {
   pageCodeBlockState.clear();
   pageTableState.clear();
@@ -215,9 +114,33 @@ void MdReaderActivity::onReaderExit() {
 }
 
 bool MdReaderActivity::onConfirmShortPress() {
-  if (headings.empty()) {
-    return false;
+  // The headings and their pages are known once the index is complete: until then the Indexing popup waits for them.
+  switch (tocPress(indexStatus(), !headings.empty())) {
+    case TocPress::WaitForIndex:
+      waitForIndex(IndexWait::WholeIndex);
+      requestUpdate();  // the popup
+      return true;
+    case TocPress::Open:
+      openToc();
+      return true;
+    case TocPress::Refuse:
+      LOG_ERR(logTag, "toc refused: the index stops short of the book");
+      return false;
+    case TocPress::Nothing:
+      return false;
   }
+  return false;
+}
+
+void MdReaderActivity::onWholeIndexReady() {
+  if (headings.empty()) {
+    requestUpdate();  // nothing to open: the popup comes down
+    return;
+  }
+  openToc();
+}
+
+void MdReaderActivity::openToc() {
   onPageChanged();
   ReaderUtils::enforceExitFullRefresh(renderer);
   startActivityForResult(
@@ -229,32 +152,23 @@ bool MdReaderActivity::onConfirmShortPress() {
           requestUpdate();
         }
       });
-  return true;
 }
 
 void MdReaderActivity::onPageChanged() {
   currentHeadingIndex = pageOffsets.empty() ? -1 : getHeadingIndexForOffset(pageOffsets[currentPage]);
 }
 
-void MdReaderActivity::initializeReader() {
-  if (initialized) {
-    return;
-  }
+void MdReaderActivity::clearPageIndex() {
+  LineReaderActivity::clearPageIndex();
+  pageCodeBlockState.clear();
+  pageTableState.clear();
+  headings.clear();
+  headingScan.reset();
+}
 
-  computeViewportLayout();
-
-  pageBuffer.reserve(CHUNK_SIZE + 1);
-  scanHeadings();
-
-  if (!loadPageIndexCache()) {
-    buildPageIndex();
-    savePageIndexCache();
-  }
+void MdReaderActivity::onIndexComplete() {
+  headingScan.finish();
   assignHeadingPageNumbers();
-
-  loadProgress();
-
-  initialized = true;
 }
 
 int MdReaderActivity::advanceOf(const std::string& text, const MdParser::Span& attrs) const {
@@ -545,22 +459,37 @@ bool MdReaderActivity::appendFlattenedTableRow(const MdParser::ParsedLine& parse
   return fullyConsumed;
 }
 
-bool MdReaderActivity::loadPageAtOffset(size_t offset, bool startInCodeBlock, TableContext startTable,
-                                        std::vector<RenderedLine>& outLines, size_t& nextOffset, bool& endInCodeBlock,
-                                        TableContext& endTable) {
+bool MdReaderActivity::sizePageBuffer(const size_t bytes) {
+  if (bytes > pageBuffer.capacity()) {
+    if (!heapHasBlockFor(bytes)) {
+      LOG_ERR("MDR", "No block of %zu bytes for the page buffer", bytes);
+      return false;
+    }
+    pageBuffer.reserve(bytes);  // exactly this much; resize() alone may ask for twice the old capacity
+  }
+  pageBuffer.resize(bytes);
+  return true;
+}
+
+LinePager::Layout MdReaderActivity::loadPageAtOffset(size_t offset, bool startInCodeBlock, TableContext startTable,
+                                                     std::vector<RenderedLine>& outLines, size_t& nextOffset,
+                                                     bool& endInCodeBlock, TableContext& endTable) {
   outLines.clear();
   endInCodeBlock = startInCodeBlock;
   endTable = startTable;
   const size_t fileSize = txt->getFileSize();
 
   if (offset >= fileSize) {
-    return false;
+    return Layout::End;
   }
 
   size_t bufferSize = std::min(CHUNK_SIZE, fileSize - offset);
-  pageBuffer.resize(bufferSize + 1);
+  if (!sizePageBuffer(bufferSize + 1)) {
+    return Layout::Failed;
+  }
   if (!txt->readContent(pageBuffer.data(), offset, bufferSize)) {
-    return false;
+    LOG_ERR("MDR", "Failed to read %zu bytes at %zu", bufferSize, offset);
+    return Layout::Failed;
   }
   pageBuffer[bufferSize] = '\0';
 
@@ -588,9 +517,12 @@ bool MdReaderActivity::loadPageAtOffset(size_t offset, bool startInCodeBlock, Ta
         break;
       }
 
-      pageBuffer.resize(bufferSize + extra + 1);
+      if (!sizePageBuffer(bufferSize + extra + 1)) {
+        return Layout::Failed;
+      }
       if (!txt->readContent(pageBuffer.data() + bufferSize, offset + bufferSize, extra)) {
-        return false;
+        LOG_ERR("MDR", "Failed to read %zu bytes at %zu", extra, offset + bufferSize);
+        return Layout::Failed;
       }
       bufferSize += extra;
       pageBuffer[bufferSize] = '\0';
@@ -781,80 +713,42 @@ bool MdReaderActivity::loadPageAtOffset(size_t offset, bool startInCodeBlock, Ta
 
   endInCodeBlock = inCodeBlock;
   endTable = tableCtx;
-  return !outLines.empty();
+  return outLines.empty() ? Layout::End : Layout::Page;
 }
 
-void MdReaderActivity::buildPageIndex() {
-  pageOffsets.clear();
-  pageCodeBlockState.clear();
-  pageTableState.clear();
-
-  const size_t fileSize = txt->getFileSize();
-  if (fileSize == 0) {
-    totalPages = 0;
-    LOG_DBG("MDR", "Empty markdown file, no pages");
-    return;
+LinePager::Layout MdReaderActivity::layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset,
+                                                    LinePageState& end) {
+  std::vector<RenderedLine> lines;
+  bool endInCodeBlock = false;
+  TableContext endTable;
+  const Layout layout = loadPageAtOffset(offset, start.inCodeBlock != 0, TableContext::unpack(start.table), lines,
+                                         nextOffset, endInCodeBlock, endTable);
+  if (layout != Layout::Page) {
+    return layout;
   }
-
-  pageOffsets.push_back(0);
-  pageCodeBlockState.push_back(0);
-  pageTableState.push_back(0);
-
-  size_t offset = 0;
-  bool inCodeBlock = false;
-  TableContext tableCtx;
-
-  LOG_DBG("MDR", "Building page index for %zu bytes...", fileSize);
-
-  // Overlays the displayed frame (drawPopup resyncs the write buffer). Where the card can be read while it paints, it
-  // ships async and the index is built through its waveform (IndexingPopupGate::indexesThroughPopup): the page drawn
-  // next goes into the write buffer its swap left free, and the page's refresh finishes the popup's first.
-  const bool indexWhilePopupPaints = IndexingPopupGate::indexesThroughPopup(ReaderUtils::indexingPopupPanel(renderer));
-  GUI.drawPopup(renderer, tr(STR_INDEXING), /*overlayDisplayedFrame=*/true,
-                indexWhilePopupPaints ? PopupShip::Async : PopupShip::Blocking);
-
-  while (offset < fileSize) {
-    std::vector<RenderedLine> tempLines;
-    size_t nextOffset = offset;
-    bool nextCodeBlock = inCodeBlock;
-    TableContext nextTable;
-
-    if (!loadPageAtOffset(offset, inCodeBlock, tableCtx, tempLines, nextOffset, nextCodeBlock, nextTable)) {
-      break;
-    }
-
-    if (nextOffset <= offset) {
-      break;
-    }
-
-    offset = nextOffset;
-    inCodeBlock = nextCodeBlock;
-    tableCtx = nextTable;
-
-    if (offset < fileSize) {
-      pageOffsets.push_back(offset);
-      pageCodeBlockState.push_back(inCodeBlock ? 1 : 0);
-      pageTableState.push_back(tableCtx.pack());
-    }
-
-    if (pageOffsets.size() % 20 == 0) {
-      vTaskDelay(1);
-    }
+  end.inCodeBlock = endInCodeBlock ? 1 : 0;
+  end.table = endTable.pack();
+  // pageBuffer holds this page's bytes from `offset`; a page that ran past the buffer leaves a gap the scan bridges.
+  if (nextOffset > offset) {
+    headingScan.feed(pageBuffer.data(), std::min(nextOffset - offset, pageBuffer.size() - 1), offset);
   }
+  return Layout::Page;
+}
 
-  totalPages = pageOffsets.size();
-  LOG_DBG("MDR", "Built page index: %d pages", totalPages);
+void MdReaderActivity::addIndexPage(size_t offset, const LinePageState& start) {
+  LineReaderActivity::addIndexPage(offset, start);
+  pageCodeBlockState.push_back(start.inCodeBlock);
+  pageTableState.push_back(start.table);
 }
 
 void MdReaderActivity::render(RenderLock&&) {
   if (!txt) {
     return;
   }
-
-  if (!initialized) {
-    // A first open's "Indexing..." popup (buildPageIndex) paints FAST: the open's HALF is for the page below.
-    const ReaderUtils::BookOpenRefreshHold bookOpenRefresh(renderer);
-    initializeReader();
+  // The index is built on the loop task (LineReaderActivity::serviceIndexBuild); while it has not reached the
+  // reader's position, the Indexing popup stands in for the page.
+  if (renderIndexWait()) {
+    return;
   }
 
   if (pageOffsets.empty()) {
@@ -1019,12 +913,15 @@ void MdReaderActivity::renderPage() {
 }
 
 void MdReaderActivity::renderStatusBar() const {
-  const ProgressPpb progress = ProgressPpb::of(currentPage + 1, totalPages);
+  // Until the index is complete, the total is its estimate, shown with a leading "~".
+  const int pageCount = shownPageCount();
+  const ProgressPpb progress = ProgressPpb::of(currentPage + 1, pageCount);
   std::string title;
   if (SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE) {
     title = txt->getTitle();
   }
-  GUI.drawStatusBar(renderer, progress, currentPage + 1, totalPages, title);
+  GUI.drawStatusBar(renderer, progress, currentPage + 1, pageCount, title, 0, false, std::string(),
+                    /*fillMargin=*/true, /*pageCountApproximate=*/pageCountIsEstimate(indexStatus()));
 
   noteStatusBarRendered();
 }
@@ -1121,6 +1018,11 @@ bool MdReaderActivity::loadPageIndexCache() {
     pageTableState.push_back(tableState);
   }
 
+  if (!MdHeadingRecords::read(f, headings)) {
+    LOG_DBG("MDR", "Cache headings unreadable, rebuilding");
+    return false;
+  }
+
   totalPages = pageOffsets.size();
   LOG_DBG("MDR", "Loaded page index cache: %d pages", totalPages);
   return true;
@@ -1134,27 +1036,31 @@ void MdReaderActivity::savePageIndexCache() const {
     return;
   }
 
-  serialization::writePod(f, CACHE_MAGIC);
-  serialization::writePod(f, CACHE_VERSION);
-  serialization::writePod(f, static_cast<uint32_t>(txt->getFileSize()));
-  serialization::writePod(f, static_cast<int32_t>(viewportWidth));
-  serialization::writePod(f, static_cast<int32_t>(linesPerPage));
-  serialization::writePod(f, static_cast<int32_t>(cachedFontId));
-  serialization::writePod(f, static_cast<int32_t>(cachedSideMargin));
-  serialization::writePod(f, cachedParagraphAlignment);
-  serialization::writePod(f, static_cast<uint32_t>(pageOffsets.size()));
+  LineIndexHeader::Fields fields;
+  fields.fileSize = static_cast<uint32_t>(txt->getFileSize());
+  fields.viewportWidth = viewportWidth;
+  fields.linesPerPage = linesPerPage;
+  fields.fontId = cachedFontId;
+  fields.sideMargin = cachedSideMargin;
+  fields.alignment = cachedParagraphAlignment;
+  fields.pageCount = static_cast<uint32_t>(pageOffsets.size());
+  LineIndexHeader::write(f, CACHE_MAGIC, CACHE_VERSION, fields);
 
   for (size_t i = 0; i < pageOffsets.size(); i++) {
     serialization::writePod(f, static_cast<uint32_t>(pageOffsets[i]));
     serialization::writePod(f, pageCodeBlockState[i]);
     serialization::writePod(f, i < pageTableState.size() ? pageTableState[i] : 0u);
   }
+  MdHeadingRecords::write(f, headings);
 
   LOG_DBG("MDR", "Saved page index cache: %d pages", totalPages);
 }
 
 void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action, const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
+  // Behind the Indexing popup only leaving the book and turning it act.
+  if (showsIndexPopup(indexWait) && action != BA::BTN_EXIT_READER && action != BA::BTN_CYCLE_ORIENTATION) return;
+  // To the pages laid out: while the index builds, those so far.
   auto clampPage = [this]() {
     if (totalPages == 0) {
       currentPage = 0;
@@ -1164,23 +1070,12 @@ void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION ac
     if (currentPage >= totalPages) currentPage = totalPages - 1;
   };
   switch (action) {
+    // The helpers the buttons use: the build's wait for the next page, and the finished-book flow at the end.
     case BA::BTN_PAGE_FORWARD:
-      if (currentPage < totalPages - 1) {
-        currentPage++;
-        onPageChanged();
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      goToNextPage();
       break;
     case BA::BTN_PAGE_BACK:
-      if (currentPage > 0) {
-        currentPage--;
-        onPageChanged();
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      goToPreviousPage();
       break;
     case BA::BTN_PAGE_FORWARD_10:
       currentPage += 10 - pagesTurnedAhead;
@@ -1201,18 +1096,7 @@ void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION ac
       jumpToHeading(false);
       break;
     case BA::BTN_OPEN_TOC:
-      if (!headings.empty()) {
-        onPageChanged();
-        startActivityForResult(
-            std::make_unique<MdReaderTocSelectionActivity>(renderer, mappedInput, headings, currentHeadingIndex),
-            [this](const ActivityResult& result) {
-              if (!result.isCancelled) {
-                currentPage = std::get<PageResult>(result.data).page;
-                onPageChanged();
-                requestUpdate();
-              }
-            });
-      }
+      onConfirmShortPress();
       break;
     case BA::BTN_EXIT_READER:
       ReaderUtils::enforceExitFullRefresh(renderer);

@@ -5,8 +5,9 @@
 #include "BuildDuringRefresh.h"
 
 // How an "Indexing" popup ships. The popup is feedback; the work it announces (the first open's indexing, a chapter
-// build, a TXT or Markdown page index) is what produces the page, and it used to wait for the popup's refresh before it
-// started: 0.63-0.66 s on a C3 first open (X3, X4, 2026-11-16), a FAST refresh on every chapter crossing elsewhere.
+// build) is what produces the page, and it used to wait for the popup's refresh before it started: 0.63-0.66 s on a
+// C3 first open (X3, X4, 2026-11-16), a FAST refresh on every chapter crossing elsewhere. (A TXT or Markdown index
+// builds on the loop task, and its rare popup ships blocking: LineReaderActivity::renderIndexWait.)
 // Where the panel and the board allow it, the popup ships async (PopupShip::Async) and the work runs through its
 // waveform. What each panel's refresh needs from the host, and for how long, is in
 // docs/design/reader-priority-scheme.md, section 4.
@@ -110,12 +111,6 @@ constexpr bool buildsThroughPopup(const Panel& p) {
   slice.cardOffPanelBus = p.decodesThroughRefresh;
   slice.buildPageWaitOffBus = BuildDuringRefresh::waitsOffBus(true, p.refreshLeavesBusToCard);
   return p.asyncRefresh && !BuildDuringRefresh::sliceWaits(slice);
-}
-
-// A TXT or Markdown page index, built on the render task under the popup with nothing lent. The page drawn after it
-// goes into the write buffer, which the popup's swap left free, and its refresh finishes the popup's first.
-constexpr bool indexesThroughPopup(const Panel& p) {
-  return p.asyncRefresh && p.hasSecondaryBuffer && cardReadsDuringRefresh(p);
 }
 
 }  // namespace IndexingPopupGate
