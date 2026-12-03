@@ -1738,7 +1738,24 @@ void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& acti
     dismissLiveNote();
     prepareForOverlay(activity ? activity->getName().c_str() : "<null>");
   }
-  Activity::startActivityForResult(std::move(activity), std::move(resultHandler));
+  // What prepareForOverlay() dropped can be staged again before the screen covers the page: the push waits for the end
+  // of this loop pass (navigation is queued), and the reader runs until then. Opened by an action dispatched from
+  // main.cpp (a double or long press, a gesture), which runs before ActivityManager::loop(), the reader's own loop()
+  // still runs on this tick: it finds no event and hands the pass to the background work, whose Background-A re-arm
+  // (stepBackgroundSectionBuild) passes its #354 gate -- the page drawn last is still the current one, under the screen
+  // about to cover it -- and arms the pre-render again. The render the screen's return asks for was then classified as
+  // that pre-render: it drew the next page off-screen and shipped nothing, so the screen stayed on the panel (the shape
+  // of #351; Quick Overrides on a double press, X3 2026-12-02, 4 runs in 5). So the work staged for the page is dropped
+  // again when the screen closes, before its result is handled: whatever armed it, the page it was for is not on the
+  // panel, and the return's render is a Normal pass that draws it.
+  Activity::startActivityForResult(std::move(activity),
+                                   [this, handler = std::move(resultHandler)](const ActivityResult& result) {
+                                     {
+                                       RenderLock lock(*this);
+                                       dropStagedPageWork("Screen closed");
+                                     }
+                                     if (handler) handler(result);
+                                   });
 }
 
 // See the header: B's borrow must not outlive the reader being the top activity, or every redraw the child makes runs
