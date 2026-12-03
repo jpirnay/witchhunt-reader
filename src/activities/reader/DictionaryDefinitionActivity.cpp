@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "ButtonEventManager.h"
 #include "CrossPointSettings.h"
 #include "activities/ActivityResult.h"
 #include "components/TapZones.h"
@@ -107,8 +108,32 @@ void DictionaryDefinitionActivity::loop() {
     }
   }
 
-  buttonNavigator.onNext([this] { nextPage(); });
-  buttonNavigator.onPrevious([this] { previousPage(); });
+  // A key set to turn pages turns the definition's the same way, wherever it points (#1007): read here, from the keys
+  // the navigator polls, rather than taken as the action (takesButtonAction), which a side key would carry out once
+  // more under its other name.
+  for (const MappedInputManager::Button button : ButtonNavigator::getNextButtons()) pageWith(button, true);
+  for (const MappedInputManager::Button button : ButtonNavigator::getPreviousButtons()) pageWith(button, false);
+}
+
+void DictionaryDefinitionActivity::pageWith(const MappedInputManager::Button button, const bool pointsOn) {
+  bool on = pointsOn;
+  switch (ButtonEventManager::keyShortAction(button)) {
+    case CrossPointSettings::BTN_PAGE_FORWARD:
+      on = true;
+      break;
+    case CrossPointSettings::BTN_PAGE_BACK:
+      on = false;
+      break;
+    default:
+      break;
+  }
+  buttonNavigator.onPressAndContinuous({button}, [this, on] {
+    if (on) {
+      nextPage();
+    } else {
+      previousPage();
+    }
+  });
 }
 
 void DictionaryDefinitionActivity::nextPage() {
@@ -127,8 +152,9 @@ void DictionaryDefinitionActivity::previousPage() {
 
 // Power set to turn pages turned them in the book but did nothing here: a reader-scoped action
 // reaches no screen but the reader, and the raw Power press that falls through instead is one this
-// screen has no use for. Taken only from Power -- the front and side buttons already page here, and
-// taking their configured page action as well would turn twice per press.
+// screen has no use for. Taken only from Power -- the front and side buttons page here already, by
+// their configured page action where they have one (pageWith), and taking it as well would turn
+// twice per press.
 //
 // Based on crosspoint-reader PR #3361 (Amin Alaee, @aminalaee), reworked to take the configured
 // action through the shared dispatch instead of reading the Power setting here.

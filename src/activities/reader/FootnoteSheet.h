@@ -59,6 +59,13 @@ class FootnoteSheet {
   // still down, and its release must not land here as a Confirm), and on a touch board a tap. Loop task.
   Event loop(ButtonEventManager& events);
 
+  // The button actions the sheet carries out: a key set to turn the book's pages turns the note's the same way (#1007).
+  // The reader takes them for it (EpubReaderActivity::takesButtonAction) and hands them to takeAction(); without that
+  // the key came here as a plain press and paged by where it points, whichever way it was set to turn.
+  static bool takesAction(uint8_t action);
+  // Carries out `action`, as a page key in loop() would; None for one takesAction() refuses. Loop task.
+  Event takeAction(uint8_t action);
+
   // The sheet, the hint strip's band and the hints into the frame being drawn; no refresh. Under RenderLock.
   void draw() const;
 

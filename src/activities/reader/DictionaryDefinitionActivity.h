@@ -66,6 +66,9 @@ class DictionaryDefinitionActivity final : public Activity {
  private:
   void nextPage();
   void previousPage();
+  // Pages on a press (and while held) of `button`, the way it is set to turn the book's pages, else on (`pointsOn`) or
+  // back by where it points.
+  void pageWith(MappedInputManager::Button button, bool pointsOn);
 
   // Usable body-text rectangle between the header and the button hints. Carries its origin as
   // well as its size because the tap-to-page split has to land on exactly the rectangle the text
