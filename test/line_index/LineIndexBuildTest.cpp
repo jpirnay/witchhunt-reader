@@ -447,3 +447,16 @@ TEST(LineIndexBuildTest, AFailedBuildStillEstimatesTheBook) {
   ASSERT_EQ(build.step(pager, UINT32_MAX), LineIndexBuild::Status::Failed);
   EXPECT_EQ(build.estimatedTotal(pager.offsets.size()), 1000);  // 2 pages in the first 20 bytes of 10,000
 }
+
+// Asking for the ToC: it waits for a build, opens on a complete index with headings, and never opens on an index cut
+// short, on the first press after the failure or any later one.
+TEST(IndexDecisionTest, TheTocNeverOpensOnACutShortIndex) {
+  using S = LineIndexBuild::Status;
+  EXPECT_EQ(tocPress(S::Building, false), TocPress::WaitForIndex);
+  EXPECT_EQ(tocPress(S::Building, true), TocPress::WaitForIndex);
+  EXPECT_EQ(tocPress(S::Complete, true), TocPress::Open);
+  EXPECT_EQ(tocPress(S::Complete, false), TocPress::Nothing);
+  // The second press after a wait ended in Failed: headings found, still no ToC.
+  EXPECT_EQ(tocPress(S::Failed, true), TocPress::Refuse);
+  EXPECT_EQ(tocPress(S::Failed, false), TocPress::Refuse);
+}

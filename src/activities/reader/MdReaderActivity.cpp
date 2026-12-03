@@ -115,16 +115,21 @@ void MdReaderActivity::onReaderExit() {
 
 bool MdReaderActivity::onConfirmShortPress() {
   // The headings and their pages are known once the index is complete: until then the Indexing popup waits for them.
-  if (indexBuild) {
-    waitForIndex(IndexWait::WholeIndex);
-    requestUpdate();  // the popup
-    return true;
+  switch (tocPress(indexStatus(), !headings.empty())) {
+    case TocPress::WaitForIndex:
+      waitForIndex(IndexWait::WholeIndex);
+      requestUpdate();  // the popup
+      return true;
+    case TocPress::Open:
+      openToc();
+      return true;
+    case TocPress::Refuse:
+      LOG_ERR(logTag, "toc refused: the index stops short of the book");
+      return false;
+    case TocPress::Nothing:
+      return false;
   }
-  if (headings.empty()) {
-    return false;
-  }
-  openToc();
-  return true;
+  return false;
 }
 
 void MdReaderActivity::onWholeIndexReady() {

@@ -187,3 +187,22 @@ constexpr IndexWaitSettle settleIndexWait(const IndexWait wait, const int resolv
 constexpr bool replacesSavedProgress(const IndexWait wait, const int page, const size_t pagesKnown) {
   return wait != IndexWait::Position && page >= 0 && static_cast<size_t>(page) < pagesKnown;
 }
+
+// What a request for the heading list (Confirm, the touch gesture, the ToC button) does.
+enum class TocPress : uint8_t {
+  WaitForIndex,  // the build runs: the Indexing popup until it ends
+  Open,          // the index is complete and has headings
+  Nothing,       // a complete index without headings
+  Refuse,        // the index stops short of the book: its headings do, too, and the ToC would look whole
+};
+constexpr TocPress tocPress(const LineIndexBuild::Status index, const bool hasHeadings) {
+  switch (index) {
+    case LineIndexBuild::Status::Building:
+      return TocPress::WaitForIndex;
+    case LineIndexBuild::Status::Complete:
+      return hasHeadings ? TocPress::Open : TocPress::Nothing;
+    case LineIndexBuild::Status::Failed:
+      return TocPress::Refuse;
+  }
+  return TocPress::Nothing;
+}
