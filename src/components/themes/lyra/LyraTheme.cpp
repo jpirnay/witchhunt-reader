@@ -937,6 +937,7 @@ void LyraTheme::fillPopupProgress(const GfxRenderer& renderer, const Rect& layou
 
   renderer.fillRect(barX, barY, fillWidth, barHeight, false);
 
+  const GfxRenderer::CheckpointHold hold(renderer);  // a popup's progress: see BaseTheme::shipPopup()
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 

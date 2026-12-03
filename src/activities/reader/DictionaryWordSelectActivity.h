@@ -40,7 +40,9 @@ class DictionaryWordSelectActivity final : public Activity {
         fontId(fontId),
         marginLeft(marginLeft),
         marginTop(marginTop),
-        hyphenator(hyphenator) {}
+        hyphenator(hyphenator) {
+    opensAsOverlay_ = true;
+  }
 
   void onEnter() override;
   void loop() override;

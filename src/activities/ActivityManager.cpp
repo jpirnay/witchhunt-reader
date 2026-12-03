@@ -193,7 +193,7 @@ void ActivityManager::renderTaskLoop() {
       // A Dark Mode change since the last frame (Settings, the web settings, the light drawer) lands on this one.
       applyOutputPolarity();
       const bool clockOnly = clockOnlyFrame.takeForPass();
-      armGhostClearingRefresh(clockOnly);
+      renderer.setRefreshBudgetPages(static_cast<uint8_t>(SETTINGS.getRefreshFrequency()));
       renderer.countFastRefreshes(!clockOnly);
       {
         // A screen that draws book text draws its first-sight glyphs in the secondary framebuffer, not on the heap:
@@ -255,42 +255,14 @@ void ActivityManager::renderTaskLoop() {
   }
 }
 
-// For a panel that ghosts badly under FAST (HalCapabilities::clearsGhostsOnEveryScreen()). Here
-// rather than in the activities because every render() passes through this one point, and arming
-// beats whatever mode it asks for. A screen that paints outside render() has to call this itself.
-//  - The first frame after any activity change gets a HALF. That is entering and leaving alike:
-//    leaving an activity is the first frame of whatever comes next, on a push, pop or replace.
-//  - A non-reader screen gets a HALF every refreshFrequencyPages frames, counted like the reader
-//    counts pages (N-1 FAST, then the HALF), so a list ghosts no more than a book does. The
-//    reader runs that same cadence itself (ReaderUtils), and counting it here too would double it.
-//    A frame that draws only the minute tick neither counts nor brings the HALF, as the reader's
-//    clock tick does not spend its page budget (MinuteTick::ClockOnlyFrame).
-// The override stays armed through a pass that ships nothing, so it lands on the next real frame.
-// It also replaces a FULL a screen asked for, which costs nothing on the panels this is for: their
-// drivers have a single waveform for every mode but FAST (on the T5S3, LgfxEpdDriver's epdModeFor()).
-void ActivityManager::armGhostClearingRefresh(const bool clockOnly) {
-  if (!HalCapabilities::clearsGhostsOnEveryScreen()) return;
-  const uint32_t changes = activityChanges.load(std::memory_order_relaxed);
-  const bool activityChanged = activityChangesRendered.exchange(changes, std::memory_order_relaxed) != changes;
-
-  // The wake's restored page (notePanelShowsWakePage()): every activity on the way into the book is a reader
-  // (ReaderActivity, then the format's), and the first frame that ships lands on the page it shows. A wake that ends
-  // anywhere else -- Home after a book that will not open -- gets its HALF, as does every frame after the reader's
-  // first. On the T5S3 2026-12-01, with the HALF, the reader put the restored page out again with a second full
-  // refresh, complete 7.2 s after the press.
-  if (wakePageOnPanel.load(std::memory_order_relaxed)) {
-    if (activityChanged && currentActivity->isReaderActivity()) return;
-    wakePageOnPanel.store(false, std::memory_order_relaxed);
-  }
-
-  const int frequency = SETTINGS.getRefreshFrequency();
-  const bool cadenceDue = frequency > 0 && !clockOnly && !currentActivity->isReaderActivity() &&
-                          renderer.ghostClearingHalfWorthwhile(static_cast<uint8_t>(frequency - 1));
-  if (activityChanged || cadenceDue) renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-}
-
-void ActivityManager::notePanelShowsWakePage() {
-  if (HalCapabilities::clearsGhostsOnEveryScreen()) wakePageOnPanel.store(true, std::memory_order_relaxed);
+// Refresh hygiene (RefreshPolicy.h, docs/activity-manager.md "Refresh hygiene"): an activity change is where an owed
+// clean is paid, by the first frame that may pay. Opening an overlay is not one: the sheet is part of the screen it
+// covers, and closing it returns to that screen, which pays. The wake needs no exception: its HALF pays the debt off,
+// and the reader's first frame over the same page then adds one page, below any budget of 2 or more.
+void ActivityManager::noteRefreshCheckpoint() {
+  if (!currentActivity) return;
+  renderer.weighFrames(!currentActivity->isReaderActivity());
+  if (!currentActivity->opensAsOverlay()) renderer.markRefreshCheckpoint();
 }
 
 void ActivityManager::applyOutputPolarity() {
@@ -1352,7 +1324,11 @@ void ActivityManager::showBusyIndicator() {
   // drawPopup()'s frame style, sync rule and ship contract are exactly the ones this wants.
   // Async so the waveform overlaps the transition's own work -- the next screen's displayBuffer()
   // opens with syncPendingAsync() and joins it, so nothing here owes an explicit finish.
-  GUI.drawBusyIndicator(renderer, /*overlayDisplayedFrame=*/!alreadyPrepared, PopupShip::Async);
+  // Under a hold, as every popup: the next screen's first frame pays an owed clean, not the indicator.
+  {
+    const GfxRenderer::CheckpointHold hold(renderer);
+    GUI.drawBusyIndicator(renderer, /*overlayDisplayedFrame=*/!alreadyPrepared, PopupShip::Async);
+  }
 
   // The number this feature lives or dies on: what the acknowledgement ADDS to the transition it
   // is acknowledging.

@@ -43,7 +43,9 @@ uint8_t clampBrightness(const int value) {
 }  // namespace
 
 FrontlightPanelActivity::FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-    : Activity("FrontlightPanel", renderer, mappedInput), UiAppHost(renderer) {}
+    : Activity("FrontlightPanel", renderer, mappedInput), UiAppHost(renderer) {
+  opensAsOverlay_ = true;
+}
 
 void FrontlightPanelActivity::onEnter() {
   Activity::onEnter();

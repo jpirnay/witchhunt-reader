@@ -117,7 +117,31 @@ PasswordKey passwordKeyOf(const JsonDocument& doc, const char* tag) {
 
 // ---- CrossPointState ----
 
-bool JsonSettingsIO::saveState(const CrossPointState& s, const char* path) {
+namespace {
+
+// Streamed rather than serialised into a String first, to keep the heap out of it (it runs on the way to sleep).
+// ArduinoJson writes the punctuation a character at a time, so a small buffer on the stack gathers the ~900 bytes
+// into a handful of writes instead of several hundred, each taking the storage lock.
+bool writeStateFile(const JsonDocument& doc, const char* path) {
+  FsFile file;
+  if (!Storage.openFileForWrite("CPS", path, file)) {
+    return false;
+  }
+  const size_t expected = JsonText::measure(doc);
+  uint8_t streamBuffer[256];
+  BufferedPrint out(file, streamBuffer, sizeof(streamBuffer));
+  const size_t written = JsonText::write(doc, out);
+  const bool flushed = out.flushBuffer();
+  file.flush();
+  if (!file.close()) {
+    return false;
+  }
+  return flushed && written == expected;
+}
+
+}  // namespace
+
+bool JsonSettingsIO::saveState(const CrossPointState& s, const char* path, const char* copyPath) {
   JsonDocument doc;
   doc["openEpubPath"] = s.openEpubPath;
   doc["lastSleepImage"] = s.lastSleepImage;
@@ -173,24 +197,12 @@ bool JsonSettingsIO::saveState(const CrossPointState& s, const char* path) {
     return false;
   }
 
-  FsFile file;
-  if (!Storage.openFileForWrite("CPS", path, file)) {
-    return false;
+  // The copy first: while `path` is being written, the copy holds this state whole. A copy that fails is logged and
+  // `path` still written, as before there was a copy.
+  if (copyPath && !writeStateFile(doc, copyPath)) {
+    LOG_ERR("CPS", "%s not written", copyPath);
   }
-
-  // Streamed rather than serialised into a String first, to keep the heap out of it (it runs on the way to sleep).
-  // ArduinoJson writes the punctuation a character at a time, so a small buffer on the stack gathers the ~900 bytes
-  // into a handful of writes instead of several hundred, each taking the storage lock.
-  const size_t expected = JsonText::measure(doc);
-  uint8_t streamBuffer[256];
-  BufferedPrint out(file, streamBuffer, sizeof(streamBuffer));
-  const size_t written = JsonText::write(doc, out);
-  const bool flushed = out.flushBuffer();
-  file.flush();
-  if (!file.close()) {
-    return false;
-  }
-  return flushed && written == expected;
+  return writeStateFile(doc, path);
 }
 
 bool JsonSettingsIO::loadState(CrossPointState& s, const char* json) {

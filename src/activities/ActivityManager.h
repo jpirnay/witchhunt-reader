@@ -112,15 +112,17 @@ class ActivityManager {
   // interface stamps what it observes on screen with it, so a popup or a highlighted row noted
   // on one screen is never reported for the next. Written on the loop task, read from any.
   std::atomic<uint32_t> activityChanges{0};
-  // Every change of currentActivity also sets the panel's polarity for it, before its onEnter() draws anything.
+  // Every change of currentActivity also sets the panel's polarity for it, before its onEnter() draws anything, and
+  // marks a refresh checkpoint unless it opens an overlay (noteRefreshCheckpoint()).
   void noteActivityChanged() {
     activityChanges.fetch_add(1, std::memory_order_relaxed);
     applyOutputPolarity();
+    noteRefreshCheckpoint();
   }
-  // The count the last frame saw. Render task, and the loop task for a screen that paints itself.
-  std::atomic<uint32_t> activityChangesRendered{0};
-  // notePanelShowsWakePage() was called and no frame has gone to a screen other than the reader's first since.
-  std::atomic<bool> wakePageOnPanel{false};
+  // The first frame of the screen now on top may pay an owed clean (RefreshPolicy.h), unless the screen is an overlay
+  // opening (Activity::opensAsOverlay()). Marked on the loop task before onEnter(), whose frame may be the first. The
+  // readers' pages weigh one page each instead of being weighed.
+  void noteRefreshCheckpoint();
   // The last book's fonts open behind the UI faces while the current activity draws book text (syncUiBookFonts).
   void syncBookFonts();
   // Counts render passes as they start. A popup drawn in one pass (or between two) is gone once the
@@ -166,13 +168,6 @@ class ActivityManager {
   bool hasReturnHint = false;
 
  public:
-  // render() gets this for free. A screen that paints from anywhere else calls it first.
-  // `clockOnly`: the frame draws only the minute tick (MinuteTick::ClockOnlyFrame), which does not
-  // bring the cadence HALF; that waits for the next frame that changes something.
-  void armGhostClearingRefresh(bool clockOnly = false);
-  // The wake painted the reader's page from the sleep-frame file, with a HALF (main.cpp). The reader opens over that
-  // very page, so its first frame does without the activity-change HALF, as the X3's and the X4's FAST over it does.
-  void notePanelShowsWakePage();
   // Dark Mode: sets the panel's polarity for the screen on top (DarkMode::invertsOutput). Every activity change and
   // every render pass does, so a change of the setting lands on the next frame; boot does before its first paint.
   // Under RenderLock, or before anything renders: a refresh in flight is drained first.

@@ -156,6 +156,10 @@ class HalDisplay {
   // on screen. False once a lend has come back: the return seeds it from the write buffer. See
   // FreeInkDisplay::secondaryHoldsFrameOnScreen.
   bool secondaryHoldsFrameOnScreen() const;
+  // The frame the panel shows, as the renderer drew it, in either polarity (Dark Mode included), or nullptr when no
+  // buffer holds it. Read-only: the refresh debt weighs the next FAST against it (RefreshPolicy.h). See
+  // FreeInkDisplay::displayedFrame.
+  const uint8_t* displayedFrame() const;
 
   // Borrow/return variant of release/realloc: the display drops to the same
   // single-buffer mode, but the block stays owned by the display and is lent to
@@ -342,8 +346,6 @@ class HalDisplay {
   // An async refresh keeps the live frame buffer in use, and the refresh pending, until it
   // completes -- for the whole waveform (the X3).
   bool asyncRefreshHoldsFrameBuffer() const;
-  // Repeated FAST refreshes leave residue only a HALF clears (the X3's UC8253 / UC8279d).
-  bool ghostsUnderFastRefresh() const;
   // The card is on the panel's SPI bus, and a pending refresh needs that bus only to start and to finish: between the
   // two the controller runs the waveform from its own RAM, with its chip select released. Card work can then use the
   // waveform, if whoever waits for it does so without the bus lock (waitRefreshOffBus). The X4, on any of its three

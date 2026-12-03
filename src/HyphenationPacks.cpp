@@ -33,8 +33,10 @@ namespace {
 
 class SdPackSource final : public HyphenationPackSource {
  public:
+  // Quietly false when there is no file at `path`: openPack() asks one folder after the other.
   bool open(const char* path) {
-    if (!Storage.openFileForRead("HYP", path, file_)) return false;
+    file_ = Storage.open(path);
+    if (!file_.isOpen()) return false;
     size_ = static_cast<uint32_t>(file_.fileSize());
     return true;
   }
@@ -53,10 +55,15 @@ class SdPackSource final : public HyphenationPackSource {
   uint32_t size_ = 0;
 };
 
+// The path of the pack of `code` in `dir`.
+void packPath(const char* dir, const char* code, char (&out)[48]) {
+  snprintf(out, sizeof(out), "%s/hyph-%s.cphyph", dir, code);
+}
+
 // Where the card holds the pack of `code`: our folder first, then CrossInk's. False when neither has it.
 bool findPack(const char* code, char (&out)[48]) {
   for (const char* dir : {DIR, CROSSINK_DIR}) {
-    snprintf(out, sizeof(out), "%s/hyph-%s.cphyph", dir, code);
+    packPath(dir, code, out);
     if (Storage.exists(out)) return true;
   }
   return false;
@@ -80,11 +87,18 @@ void markOnCard(const char* code, const bool onCard) {
 
 [[maybe_unused]] bool knownMissing(const char* code) { return (missingOnCard & bitOf(findLanguageEntry(code))) != 0; }
 
-// Opens the card's pack of `code` and reads its header. False, quietly, when the card has none.
+// Opens the card's pack of `code` and reads its header. False, quietly, when the card has none. Opened where it is
+// looked for, our folder first: an exists() before the open walked /.crosspoint to the pack's folder twice at every
+// book open (on the X3 with 250 book folders, hyphenation is entry 215 there).
 bool openPack(const char* code, SdPackSource& src, hyphpack::Header& header) {
   char path[48];
-  if (!findPack(code, path)) return false;
-  if (!src.open(path)) return false;
+  bool opened = false;
+  for (const char* dir : {DIR, CROSSINK_DIR}) {
+    packPath(dir, code, path);
+    opened = src.open(path);
+    if (opened) break;
+  }
+  if (!opened) return false;
   if (!readPackHeader(src, header)) {
     LOG_ERR("HYP", "%s is not a hyphenation pack this firmware reads", path);
     return false;

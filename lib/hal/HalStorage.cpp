@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cctype>
 #include <cstring>
 #include <ctime>
 #include <new>
@@ -36,6 +37,240 @@ namespace {
 freeink::UsbMassStorage usbMassStorage;
 }  // namespace
 #endif
+
+namespace {
+
+// A book's cache folder held open, so that a path inside it is found from there rather than from the root.
+//
+// SdFat finds a path one name at a time, reading each folder's entries in order until the name turns up, and
+// /.crosspoint holds a folder for every book ever opened. Measured on the X3, whose /.crosspoint held 302 entries (250
+// book folders): a lookup in the book folder at entry 299 took 21 to 24 ms, all but 1 to 3 ms of it spent finding that
+// folder, and the reader makes a dozen such lookups before its first page. From the held folder's handle a lookup
+// reads only that folder's own entries.
+//
+// Only a book's own folder (epub_<n>, txt_<n>, xtc_<n>) is held: it is the one looked in again and again, by the open,
+// its pictures, its sections and every page turn. fonts and hyphenation are looked in once at an open and found from
+// the root: held, each would push the book's folder out, and the next lookup there would walk to it again.
+//
+// The handle is good only while its folder is where it was. Whatever may remove or move the folder, or one that holds
+// it, drops the handle first, under the storage lock: any rmdir or removeDir, a rename of the folder or of one above
+// it, a folder renamed through its own handle, a mount, sleep and a USB Drive session. Closed while its folder is still
+// there, the handle writes nothing wrong; one kept past its folder would read names from, and write entries into,
+// clusters that may hold another file by then.
+//
+// The folder also grows only through its handle: an exFAT handle keeps its folder's length, so a cluster added from
+// the root behind it would be cut off by the handle's next write. Anything made inside the folder that is not made
+// through the handle (a path spelled other than plainly, a rename into it from elsewhere, SdFat's own whole-file
+// helpers) drops the handle first.
+class HeldFolder {
+ public:
+  enum class Lookup : uint8_t {
+    Root,     // not inside a folder below /.crosspoint: found from the root, as without a held folder
+    Held,     // inside the held folder: `folder` is its handle and `rest` the path below it
+    Missing,  // inside a folder below /.crosspoint that is not there, or is a file: nothing in it is found or made
+  };
+
+  // Holds the folder `path` lies in, unless it is held already.
+  Lookup find(const char* path, FsFile*& folder, const char*& rest) {
+    const size_t len = folderLength(path);
+    if (len == 0) return Lookup::Root;
+    if (len != len_ || memcmp(path, path_, len) != 0) {
+      char name[kMaxPath + 1];
+      memcpy(name, path, len);
+      name[len] = '\0';
+      FsFile opened = SDCard.open(name, O_RDONLY);
+      if (!opened.isOpen() || !opened.isDirectory()) return Lookup::Missing;
+      forget();
+      handle_ = std::move(opened);
+      memcpy(path_, name, len + 1);
+      len_ = static_cast<uint8_t>(len);
+    }
+    folder = &handle_;
+    rest = path + len + 1;
+    return Lookup::Held;
+  }
+
+  // Whether `path` names the held folder itself, spelled as it was found.
+  bool isHeld(const char* path) const { return len_ != 0 && strncmp(path, path_, len_ + 1) == 0; }
+
+  // Whether `path` lies inside the held folder, and the path below it. Opens nothing.
+  bool holds(const char* path, const char*& rest) const {
+    const size_t len = folderLength(path);
+    if (len == 0 || len != len_ || memcmp(path, path_, len) != 0) return false;
+    rest = path + len + 1;
+    return true;
+  }
+
+  void forget() {
+    if (len_ == 0) return;
+    handle_.close();
+    len_ = 0;
+    path_[0] = '\0';
+  }
+
+  // Before `path` is moved: drops the held folder when `path` is the folder or one that holds it.
+  void forgetIfAbove(const char* path) {
+    if (relationTo(path) == Relation::Above) forget();
+  }
+  // Before something is made at `path` from the root: drops the held folder when `path` lies inside it.
+  void forgetIfInside(const char* path) {
+    if (relationTo(path) == Relation::Inside) forget();
+  }
+
+ private:
+  static constexpr size_t kMaxPath = 48;  // "/.crosspoint/epub_4294967295" is 28
+
+  // An absolute path without an empty, "." or ".." name in it: one whose folders can be told from its spelling.
+  static bool plainPath(const char* path) {
+    if (path == nullptr || path[0] != '/') return false;
+    for (const char* name = path + 1; *name != '\0';) {
+      const char* end = strchr(name, '/');
+      const size_t n = end ? static_cast<size_t>(end - name) : strlen(name);
+      if ((n == 0 && end) || (n == 1 && name[0] == '.') || (n == 2 && name[0] == '.' && name[1] == '.')) return false;
+      if (!end) break;
+      name = end + 1;
+    }
+    return true;
+  }
+
+  // The length of "/.crosspoint/<kind>_<n>", a book's cache folder, when `path` is a plain path to something inside
+  // it; else 0.
+  static size_t folderLength(const char* path) {
+    constexpr char kRoot[] = "/.crosspoint/";
+    constexpr size_t kRootLength = sizeof(kRoot) - 1;
+    if (!plainPath(path) || strncmp(path, kRoot, kRootLength) != 0) return 0;
+    const char* name = path + kRootLength;
+    const char* slash = strchr(name, '/');
+    if (slash == nullptr || slash[1] == '\0' || !bookFolderName(name, slash)) return 0;
+    const size_t len = static_cast<size_t>(slash - path);
+    return len <= kMaxPath ? len : 0;
+  }
+
+  // Lowercase letters, '_' and digits, as Epub, Txt and Xtc name their cache folders.
+  static bool bookFolderName(const char* name, const char* end) {
+    const char* at = name;
+    while (at < end && *at >= 'a' && *at <= 'z') ++at;
+    if (at == name || at == end || *at != '_') return false;
+    const char* digits = ++at;
+    while (at < end && *at >= '0' && *at <= '9') ++at;
+    return at == end && at != digits;
+  }
+
+  enum class Relation : uint8_t {
+    Apart,   // neither the folder, nor one above it, nor inside it
+    Above,   // the folder itself, or a folder that holds it
+    Inside,  // something inside the folder
+  };
+
+  // Where `path` lies from the held folder, however its slashes and letter case are spelled: SdFat reads "//" as "/",
+  // and FAT compares names without case.
+  Relation relationTo(const char* path) const {
+    if (len_ == 0 || path == nullptr) return Relation::Apart;
+    const char* p = path;
+    const char* f = path_;
+    while (true) {
+      while (*p == '/') ++p;
+      while (*f == '/') ++f;
+      if (*p == '\0') return Relation::Above;  // every name of `path` is one of the folder's, in order
+      if (*f == '\0') return Relation::Inside;
+      while (*p != '\0' && *p != '/' && *f != '\0' && *f != '/' &&
+             tolower(static_cast<unsigned char>(*p)) == tolower(static_cast<unsigned char>(*f))) {
+        ++p;
+        ++f;
+      }
+      if ((*p != '\0' && *p != '/') || (*f != '\0' && *f != '/')) return Relation::Apart;
+    }
+  }
+
+  FsFile handle_;
+  char path_[kMaxPath + 1] = {};
+  uint8_t len_ = 0;  // 0: none held
+};
+
+HeldFolder heldFolder;
+
+// SdFat's calls by path, each found from the held folder when the path lies inside one. Under the storage lock.
+FsFile cardOpen(const char* path, const oflag_t oflag) {
+  FsFile* folder = nullptr;
+  const char* rest = nullptr;
+  switch (heldFolder.find(path, folder, rest)) {
+    case HeldFolder::Lookup::Held: {
+      FsFile file;
+      file.open(folder, rest, oflag);
+      return file;
+    }
+    case HeldFolder::Lookup::Missing:
+      return FsFile();
+    case HeldFolder::Lookup::Root:
+      break;
+  }
+  if ((oflag & O_CREAT) != 0) heldFolder.forgetIfInside(path);
+  return SDCard.open(path, oflag);
+}
+
+bool cardExists(const char* path) {
+  if (heldFolder.isHeld(path)) return true;  // its handle is open: it is there
+  FsFile* folder = nullptr;
+  const char* rest = nullptr;
+  switch (heldFolder.find(path, folder, rest)) {
+    case HeldFolder::Lookup::Held:
+      return folder->exists(rest);
+    case HeldFolder::Lookup::Missing:
+      return false;
+    case HeldFolder::Lookup::Root:
+      break;
+  }
+  return SDCard.exists(path);
+}
+
+bool cardRemove(const char* path) {
+  FsFile* folder = nullptr;
+  const char* rest = nullptr;
+  switch (heldFolder.find(path, folder, rest)) {
+    case HeldFolder::Lookup::Held:
+      return folder->remove(rest);
+    case HeldFolder::Lookup::Missing:
+      return false;
+    case HeldFolder::Lookup::Root:
+      break;
+  }
+  return SDCard.remove(path);
+}
+
+// Found from the held folder at both ends when both lie inside it, as SdFat's rename does from the root.
+bool cardRename(const char* oldPath, const char* newPath) {
+  FsFile* folder = nullptr;
+  const char* oldRest = nullptr;
+  const char* newRest = nullptr;
+  switch (heldFolder.find(oldPath, folder, oldRest)) {
+    case HeldFolder::Lookup::Held:
+      if (heldFolder.holds(newPath, newRest)) {
+        FsFile file;
+        return file.open(folder, oldRest, O_RDONLY) && file.rename(folder, newRest);
+      }
+      break;
+    case HeldFolder::Lookup::Missing:
+      return false;
+    case HeldFolder::Lookup::Root:
+      break;
+  }
+  heldFolder.forgetIfInside(newPath);
+  return SDCard.rename(oldPath, newPath);
+}
+
+bool cardMkdir(const char* path, const bool pFlag) {
+  FsFile* folder = nullptr;
+  const char* rest = nullptr;
+  if (heldFolder.find(path, folder, rest) == HeldFolder::Lookup::Held) {
+    FsFile made;
+    return made.mkdir(folder, rest, pFlag);
+  }
+  // From the root, which makes the folders above it too when pFlag asks for them.
+  heldFolder.forgetIfInside(path);
+  return SDCard.mkdir(path, pFlag);
+}
+
+}  // namespace
 
 HalStorage HalStorage::instance;
 
@@ -88,6 +323,7 @@ bool HalStorage::begin() {
     // SD init drives the shared bus, so it must be serialized against the
     // display too when this profile uses SPI. Native SDMMC is independent.
     const auto spiLock = sdSharesDisplaySpiBus() ? std::optional<HalSpiBus::Lock>(std::in_place) : std::nullopt;
+    heldFolder.forget();  // a folder of the card mounted before, if any, closed while that is still mounted
     if (!SDCard.begin()) return false;
   }
   FsDateTime::setCallback([](uint16_t* date, uint16_t* time) {
@@ -110,8 +346,6 @@ bool HalStorage::begin() {
 }
 
 bool HalStorage::ready() const { return SDCard.ready(); }
-
-void HalStorage::prepareForSleep() { SDCard.prepareForSleep(); }
 
 // For the rest of the methods, we acquire the mutex to ensure thread safety
 
@@ -140,6 +374,14 @@ class HalStorage::StorageLock {
   std::optional<HalSpiBus::Lock> spiLock;
 };
 
+void HalStorage::prepareForSleep() {
+  {
+    StorageLock lock;
+    heldFolder.forget();  // closed while the card is still mounted
+  }
+  SDCard.prepareForSleep();
+}
+
 // --- USB Drive -------------------------------------------------------------
 //
 // beginUsbDrive() unmounts the filesystem and hands the bare block device to
@@ -155,6 +397,7 @@ bool HalStorage::beginUsbDrive() {
   // power may go before the session ends.
   noteContentChange(nullptr);
   cipherFolders_.clear();  // what it knew of the cache folders: the host may change any of them
+  heldFolder.forget();     // closed while the card is still mounted
   auto* const blockDevice = SDCard.detachFilesystemForRawAccess();
   if (!blockDevice) {
     LOG_ERR("USB", "USB Drive needs a mounted SD card");
@@ -190,6 +433,7 @@ void HalStorage::endUsbDrive() {
   usbMassStorage.end();
   noteContentChange(nullptr);  // the host may have changed anything
   cipherFolders_.clear();      // a cache folder's marker among it
+  heldFolder.forget();
 #endif
 }
 
@@ -395,12 +639,16 @@ bool HalStorage::writeFile(const char* path, const String& content) {
     return file.close() && wrote;
   }
   noteContentChange(path);
-  HAL_STORAGE_WRAPPED_CALL(writeFile, path, content);
+  StorageLock lock;
+  heldFolder.forgetIfInside(path);  // SdFat's helper makes its files from the root
+  return SDCard.writeFile(path, content);
 }
 
 bool HalStorage::ensureDirectoryExists(const char* path) {
   noteContentChange(path);
-  HAL_STORAGE_WRAPPED_CALL(ensureDirectoryExists, path);
+  StorageLock lock;
+  heldFolder.forgetIfInside(path);
+  return SDCard.ensureDirectoryExists(path);
 }
 
 uint64_t HalStorage::sdTotalBytes() const {
@@ -423,7 +671,7 @@ uint64_t HalStorage::sdFreeBytes() {
 class HalFile::Impl {
  public:
   explicit Impl(FsFile&& fsFile) : file(std::move(fsFile)) {}
-  Impl(const char* path, const oflag_t oflag) : file(SDCard.open(path, oflag)) {}  // openInto()
+  Impl(const char* path, const oflag_t oflag) : file(cardOpen(path, oflag)) {}  // openInto()
   FsFile file;
   // Set for a file of an enciphered cache folder (HalStorage::attachCacheCipher): its bytes on the card start with
   // the cache_cipher header, which every size, position and seek below leaves out.
@@ -504,7 +752,7 @@ HalFile HalStorage::openRaw(const char* path, const oflag_t oflag) {
   StorageLock lock;
   if (opensForWriting(oflag)) noteContentChange(path);
   if (changesOnOpen(oflag)) return HalFile(HalFile::Impl::openInto(path, oflag));
-  return HalFile(HalFile::Impl::adopt(SDCard.open(path, oflag)));
+  return HalFile(HalFile::Impl::adopt(cardOpen(path, oflag)));
 }
 
 namespace {
@@ -536,8 +784,8 @@ void HalStorage::setCacheKeySource(const cache_cipher::KeySource source) {
 cache_cipher::FolderState HalStorage::cacheFolderState(const char* path, const size_t folderLen,
                                                        uint8_t (&key)[cache_cipher::kKeyBytes]) {
   const auto readMarker = [](const char* markerPath, uint8_t* bytes, const size_t cap) -> int {
-    if (!SDCard.exists(markerPath)) return 0;
-    FsFile marker = SDCard.open(markerPath, O_RDONLY);
+    if (!cardExists(markerPath)) return 0;
+    FsFile marker = cardOpen(markerPath, O_RDONLY);
     if (!marker) return -1;  // there and not readable: refuse the folder rather than take it as plain
     const int got = marker.read(bytes, cap);
     marker.close();
@@ -579,7 +827,7 @@ void HalStorage::attachCacheCipher(HalFile& file, const char* path, const bool m
   file.impl->file.close();
   file = HalFile(&HalFile::Impl::failed);
   noteContentChange(path);
-  SDCard.remove(path);
+  cardRemove(path);
 }
 
 bool HalStorage::markCacheFolderEnciphered(const char* folder) {
@@ -591,13 +839,13 @@ bool HalStorage::markCacheFolderEnciphered(const char* folder) {
   memset(salt, 0, sizeof(salt));
   const std::string path = std::string(folder) + "/" + cache_cipher::kMarkerName;
   noteContentChange(path.c_str());
-  FsFile marker = SDCard.open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC);
+  FsFile marker = cardOpen(path.c_str(), O_RDWR | O_CREAT | O_TRUNC);
   const bool ok = marker && marker.write(bytes, sizeof(bytes)) == sizeof(bytes) && marker.close();
   memset(bytes, 0, sizeof(bytes));
   cipherFolders_.forget(folder);
   if (!ok) {
     LOG_ERR("SD", "Could not mark %s enciphered", folder);
-    SDCard.remove(path.c_str());
+    cardRemove(path.c_str());
   }
   return ok;
 }
@@ -636,10 +884,14 @@ bool HalStorage::insideEncipheredFolder(const char* path) {
 
 bool HalStorage::mkdir(const char* path, const bool pFlag) {
   noteContentChange(path);
-  HAL_STORAGE_WRAPPED_CALL(mkdir, path, pFlag);
+  StorageLock lock;
+  return cardMkdir(path, pFlag);
 }
 
-bool HalStorage::exists(const char* path) { HAL_STORAGE_WRAPPED_CALL(exists, path); }
+bool HalStorage::exists(const char* path) {
+  StorageLock lock;
+  return cardExists(path);
+}
 
 // SdFat removes a file by opening it for writing, and refuses that for a file with the FAT
 // read-only flag: one set on a PC (Windows' Read-only box, a file locked on a Mac, a read-only file
@@ -650,9 +902,9 @@ bool HalStorage::remove(const char* path) {
   noteContentChange(path);
   StorageLock lock;
   cipherFolders_.forget(path);
-  if (SDCard.remove(path)) return true;
+  if (cardRemove(path)) return true;
 
-  FsFile file = SDCard.open(path, O_RDONLY);
+  FsFile file = cardOpen(path, O_RDONLY);
   if (!file || file.isDirectory()) return false;
   const int attributes = file.attrib();
   if (attributes < 0 || (attributes & FS_ATTRIB_READ_ONLY) == 0) return false;
@@ -663,7 +915,7 @@ bool HalStorage::remove(const char* path) {
     return false;
   }
   LOG_INF("SD", "Cleared the read-only flag of %s to remove it", path);
-  return SDCard.remove(path);
+  return cardRemove(path);
 }
 bool HalStorage::rename(const char* oldPath, const char* newPath) {
   noteContentChange(oldPath);
@@ -671,13 +923,15 @@ bool HalStorage::rename(const char* oldPath, const char* newPath) {
   StorageLock lock;
   cipherFolders_.forget(oldPath);
   cipherFolders_.forget(newPath);
-  return SDCard.rename(oldPath, newPath);
+  heldFolder.forgetIfAbove(oldPath);
+  return cardRename(oldPath, newPath);
 }
 
 bool HalStorage::rmdir(const char* path) {
   noteContentChange(path);
   StorageLock lock;
   cipherFolders_.forget(path);
+  heldFolder.forget();
   return SDCard.rmdir(path);
 }
 
@@ -713,8 +967,9 @@ bool HalStorage::openFileForRead(const char* moduleName, const char* path, HalFi
     file = HalFile(&HalFile::Impl::failed);
     return false;
   }
-  FsFile fsFile;
-  const bool ok = SDCard.openFileForRead(moduleName, path, fsFile);
+  FsFile fsFile = cardOpen(path, O_RDONLY);
+  const bool ok = fsFile.isOpen();
+  if (!ok) LOG_ERR(moduleName, "Failed to open file for reading: %s", path);
   file = HalFile(HalFile::Impl::adopt(std::move(fsFile)));
   attachCacheCipher(file, path, false);
   return ok && file.isOpen();  // not open after all when its Impl could not be had, or its cipher
@@ -750,7 +1005,7 @@ bool HalStorage::openFileForUpdate(const char* moduleName, const char* path, Hal
     file = HalFile(&HalFile::Impl::failed);
     return false;
   }
-  FsFile fsFile = SDCard.open(path, O_RDWR);
+  FsFile fsFile = cardOpen(path, O_RDWR);
   const bool ok = static_cast<bool>(fsFile);
   if (!ok) {
     LOG_ERR(moduleName, "Failed to open %s for update", path);
@@ -768,6 +1023,7 @@ bool HalStorage::removeDir(const char* path) {
   noteContentChange(path);
   StorageLock lock;
   cipherFolders_.forget(path);
+  heldFolder.forget();
   return SDCard.removeDir(path);
 }
 
@@ -863,7 +1119,15 @@ size_t HalFile::write(const uint8_t* buf, size_t count) { return write(static_ca
 size_t HalFile::write(uint8_t b) { return write(static_cast<const void*>(&b), 1); }
 bool HalFile::rename(const char* newPath) {
   Storage.noteContentChange(nullptr);  // the old path is not known here
-  HAL_FILE_WRAPPED_CALL(rename, newPath);
+  HalStorage::StorageLock lock;
+  assert(impl != nullptr);
+  // A folder may be the held one, or hold it; a file goes from the root.
+  if (impl->file.isDirectory()) {
+    heldFolder.forget();
+  } else {
+    heldFolder.forgetIfInside(newPath);
+  }
+  return impl->file.rename(newPath);
 }
 bool HalFile::getModifyDateTime(uint16_t* pdate, uint16_t* ptime) {
   HAL_FILE_WRAPPED_CALL(getModifyDateTime, pdate, ptime);
