@@ -334,11 +334,17 @@ void LineReaderActivity::goToNextPage() {
     case ForwardTurn::Finish:
       launchFinishedBookFlow();
       break;
+    case ForwardTurn::Stay:
+      // Not the end of the book: the build failed after this page (logged then). The finished-book flow would mark it
+      // finished.
+      LOG_INF(logTag, "No page after %d: the index stopped short of the book", currentPage + 1);
+      break;
   }
 }
 
 LineIndexBuild::Status LineReaderActivity::indexStatus() const {
-  return indexBuild ? LineIndexBuild::Status::Building : LineIndexBuild::Status::Complete;
+  if (indexBuild) return LineIndexBuild::Status::Building;
+  return indexCutShort ? LineIndexBuild::Status::Failed : LineIndexBuild::Status::Complete;
 }
 
 void LineReaderActivity::clearPageIndex() {
@@ -352,6 +358,8 @@ void LineReaderActivity::prepareIndex(const LineReadTarget& target) {
   clearPageIndex();
   indexWait = IndexWait::None;
   indexPopupShown = false;
+  indexCutShort = false;
+  indexCutShortTotal = 0;
   readTarget = target;
   computeViewportLayout();
 
@@ -391,6 +399,8 @@ IndexWait LineReaderActivity::runIndexSlice() {
       // short of the book.
       LOG_ERR(logTag, "index build failed at byte %u of %u after %d pages: kept for this session, not saved",
               static_cast<unsigned>(indexBuild->cursor()), static_cast<unsigned>(txt->getFileSize()), totalPages);
+      indexCutShortTotal = indexBuild->estimatedTotal(pageOffsets.size());
+      indexCutShort = true;
       break;
   }
   if (status != LineIndexBuild::Status::Building) {
@@ -404,7 +414,7 @@ IndexWait LineReaderActivity::runIndexSlice() {
   const bool whole = !indexBuild.has_value();
   const size_t cursor = whole ? txt->getFileSize() : indexBuild->cursor();
   const IndexWaitSettle settled = settleIndexWait(indexWait, resolveReadTarget(readTarget, pageOffsets, cursor, whole),
-                                                  currentPage, readTarget.value);
+                                                  currentPage, readTarget.value, indexStatus());
   indexWait = settled.wait;
   if (settled.page >= 0) {
     currentPage = settled.page;
@@ -464,7 +474,15 @@ void LineReaderActivity::jumpToPage(const int page) {
 }
 
 int LineReaderActivity::shownPageCount() const {
-  return indexBuild ? indexBuild->estimatedTotal(pageOffsets.size()) : totalPages;
+  switch (indexStatus()) {
+    case LineIndexBuild::Status::Building:
+      return indexBuild->estimatedTotal(pageOffsets.size());
+    case LineIndexBuild::Status::Failed:
+      return indexCutShortTotal;
+    case LineIndexBuild::Status::Complete:
+      return totalPages;
+  }
+  return totalPages;
 }
 
 LineReadTarget LineReaderActivity::currentReadTarget() const {
@@ -559,9 +577,11 @@ void LineReaderActivity::saveProgress(const int page) const {
   FsFile f;
   if (Storage.openFileForWrite(logTag, txt->getCachePath() + "/progress.bin", f)) {
     const size_t offset = pageOffsets[page];
-    // While the build runs, the percent and the plugins' figures are of the estimated total.
+    // Until the index is complete, the percent and the plugins' figures are of the estimated total, and never 100.
     const int pageCount = shownPageCount();
-    const uint8_t percent = ReaderUtils::pageProgressPercentByte(page, pageCount);
+    const LineIndexBuild::Status index = indexStatus();
+    const uint8_t percent =
+        static_cast<uint8_t>(recordedPercent(ReaderUtils::pageProgressPercentByte(page, pageCount), index));
     uint8_t data[7];
     data[0] = page & 0xFF;
     data[1] = (page >> 8) & 0xFF;
@@ -574,7 +594,8 @@ void LineReaderActivity::saveProgress(const int page) const {
     f.close();
     globalReadingSessionTracker().updateProgress(percent);
     if (pageCount > 0) {
-      plugin_events::reader::shown(static_cast<uint32_t>(page), page * 10000 / pageCount, (page + 1) * 100 / pageCount);
+      plugin_events::reader::shown(static_cast<uint32_t>(page), page * 10000 / pageCount,
+                                   recordedPercent((page + 1) * 100 / pageCount, index));
     }
   }
 }
@@ -597,6 +618,6 @@ ScreenshotInfo LineReaderActivity::screenshotInfo() const {
   if (!txt) return info;
   info.title = txt->getTitle();  // the file's name without its extension
   info.page = currentPage + 1;
-  info.percent = ReaderUtils::pageProgressPercentByte(currentPage, shownPageCount());
+  info.percent = recordedPercent(ReaderUtils::pageProgressPercentByte(currentPage, shownPageCount()), indexStatus());
   return info;
 }

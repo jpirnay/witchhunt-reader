@@ -72,7 +72,9 @@ The line readers (`LineReaderActivity`) have no lanes, but their page index buil
   a layout change, a starred page further on), and ships blocking. While it builds, the status bar's total is an
   estimate with a leading "~".
 - The cache is written once, when the build completes. Leaving the book drops the build; a page that cannot be laid
-  out (a read error, a failed allocation) ends it, keeps the pages for the session and writes no cache.
+  out (a read error, a failed allocation) ends it, keeps the pages for the session and writes no cache. That index is
+  not the book's: its total stays an estimate, a forward turn on its last page stays there (no finished-book flow),
+  and no progress record says 100 %.
 
 ## Priority — `serviceBackgroundWork()`
 

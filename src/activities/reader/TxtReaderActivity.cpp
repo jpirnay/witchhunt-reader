@@ -264,7 +264,7 @@ void TxtReaderActivity::renderPage() {
 }
 
 void TxtReaderActivity::renderStatusBar() const {
-  // While the index builds, the total is its estimate, shown with a leading "~".
+  // Until the index is complete, the total is its estimate, shown with a leading "~".
   const int pageCount = shownPageCount();
   const ProgressPpb progress = ProgressPpb::of(currentPage + 1, pageCount);
   std::string title;
@@ -273,7 +273,7 @@ void TxtReaderActivity::renderStatusBar() const {
   }
   const bool isStarred = bookmarkStore.has(0, static_cast<uint16_t>(currentPage));
   GUI.drawStatusBar(renderer, progress, currentPage + 1, pageCount, title, 0, isStarred, std::string(),
-                    /*fillMargin=*/true, /*pageCountApproximate=*/indexBuild.has_value());
+                    /*fillMargin=*/true, /*pageCountApproximate=*/pageCountIsEstimate(indexStatus()));
 
   noteStatusBarRendered();
 }

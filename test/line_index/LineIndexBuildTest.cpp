@@ -313,61 +313,104 @@ TEST(IndexDecisionTest, OnlyACompleteBuildIsSaved) {
 // runIndexSlice() settles the wait after each slice from resolveReadTarget(), which counts the index as complete once
 // the build has ended (cursor = file size, complete), as the activity passes it.
 TEST(IndexDecisionTest, APositionWaitEndsOnceItsPageIsKnown) {
+  using S = LineIndexBuild::Status;
   const std::vector<size_t> offsets{0, 100, 200};
   // Building, the target beyond the bytes laid out: the popup stays.
   int resolved = resolveReadTarget(LineReadTarget::atOffset(5000), offsets, 250, false);
-  IndexWaitSettle s = settleIndexWait(IndexWait::Position, resolved, 0, 5000);
+  IndexWaitSettle s = settleIndexWait(IndexWait::Position, resolved, 0, 5000, S::Building);
   EXPECT_EQ(s.wait, IndexWait::Position);
   EXPECT_EQ(s.page, -1);
   EXPECT_FALSE(s.turn);
   // Building, the target laid out: shown.
   resolved = resolveReadTarget(LineReadTarget::atOffset(150), offsets, 250, false);
-  s = settleIndexWait(IndexWait::Position, resolved, 0, 150);
+  s = settleIndexWait(IndexWait::Position, resolved, 0, 150, S::Building);
   EXPECT_EQ(s.wait, IndexWait::None);
   EXPECT_EQ(s.page, 1);
   // A build that failed at byte 250 ended: the target clamps to the last page known, and the popup goes.
   resolved = resolveReadTarget(LineReadTarget::atOffset(5000), offsets, 10000, true);
-  s = settleIndexWait(IndexWait::Position, resolved, 0, 5000);
+  s = settleIndexWait(IndexWait::Position, resolved, 0, 5000, S::Failed);
   EXPECT_EQ(s.wait, IndexWait::None);
   EXPECT_EQ(s.page, 2);
   // A starred page beyond a build that ended: the last page.
   resolved = resolveReadTarget(LineReadTarget::atPage(40), offsets, 10000, true);
-  EXPECT_EQ(settleIndexWait(IndexWait::Position, resolved, 0, 40).page, 2);
+  EXPECT_EQ(settleIndexWait(IndexWait::Position, resolved, 0, 40, S::Complete).page, 2);
   // An empty file: its build completes at once with no page, and the wait ends on page 0 ("Empty file").
   resolved = resolveReadTarget(LineReadTarget::atOffset(0), {}, 0, true);
-  s = settleIndexWait(IndexWait::Position, resolved, 0, 0);
+  s = settleIndexWait(IndexWait::Position, resolved, 0, 0, S::Complete);
   EXPECT_EQ(s.wait, IndexWait::None);
   EXPECT_EQ(s.page, 0);
 }
 
 TEST(IndexDecisionTest, ANextPageWaitTurnsOnceThePageIsLaidOutOrTheBuildIsComplete) {
+  using S = LineIndexBuild::Status;
   const std::vector<size_t> offsets{0, 100, 200};
   // Page 3 not laid out yet: the turn still waits.
   int resolved = resolveReadTarget(LineReadTarget::atPage(3), offsets, 250, false);
-  IndexWaitSettle s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3);
+  IndexWaitSettle s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3, S::Building);
   EXPECT_EQ(s.wait, IndexWait::NextPage);
   EXPECT_FALSE(s.turn);
   // Laid out: turn.
   const std::vector<size_t> more{0, 100, 200, 300};
   resolved = resolveReadTarget(LineReadTarget::atPage(3), more, 350, false);
-  s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3);
+  s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3, S::Building);
   EXPECT_EQ(s.wait, IndexWait::None);
   EXPECT_EQ(s.page, -1);
   EXPECT_TRUE(s.turn);
   // The build completed at page 2: the turn goes ahead and finds the end (forwardTurn: Finish).
   resolved = resolveReadTarget(LineReadTarget::atPage(3), offsets, 10000, true);
-  s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3);
+  s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3, S::Complete);
   EXPECT_EQ(s.wait, IndexWait::None);
   EXPECT_TRUE(s.turn);
   // The reader turned back meanwhile: the owed turn is dropped.
-  s = settleIndexWait(IndexWait::NextPage, 3, 1, 3);
+  s = settleIndexWait(IndexWait::NextPage, 3, 1, 3, S::Building);
   EXPECT_EQ(s.wait, IndexWait::None);
   EXPECT_FALSE(s.turn);
 }
 
 TEST(IndexDecisionTest, NoWaitNothingToSettle) {
-  const IndexWaitSettle s = settleIndexWait(IndexWait::None, 4, 2, 0);
+  const IndexWaitSettle s = settleIndexWait(IndexWait::None, 4, 2, 0, LineIndexBuild::Status::Building);
   EXPECT_EQ(s.wait, IndexWait::None);
   EXPECT_EQ(s.page, -1);
   EXPECT_FALSE(s.turn);
+}
+
+// A build that failed (a read error; a Markdown line longer than the heap's largest block, on every open of a C3)
+// leaves an index that stops short of the book. It serves the session, but it is not the book: no last page, so no
+// finished-book flow, which would mark the book finished.
+TEST(IndexDecisionTest, ACutShortIndexHasNoLastPage) {
+  using S = LineIndexBuild::Status;
+  EXPECT_EQ(forwardTurn(2, 3, S::Failed), ForwardTurn::Stay);
+  EXPECT_EQ(forwardTurn(1, 3, S::Failed), ForwardTurn::Turn);
+  // The forward turn a failure settles: its page was never laid out, so the wait ends with no turn.
+  const std::vector<size_t> offsets{0, 100, 200};
+  int resolved = resolveReadTarget(LineReadTarget::atPage(3), offsets, 10000, true);
+  IndexWaitSettle s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3, S::Failed);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_FALSE(s.turn);
+  // A page the failing slice laid out before it failed is turned to.
+  const std::vector<size_t> more{0, 100, 200, 300};
+  resolved = resolveReadTarget(LineReadTarget::atPage(3), more, 10000, true);
+  s = settleIndexWait(IndexWait::NextPage, resolved, 2, 3, S::Failed);
+  EXPECT_EQ(s.wait, IndexWait::None);
+  EXPECT_TRUE(s.turn);
+}
+
+// Nor is its page count exact: the status bar keeps the "~" and the estimate, and no progress record says 100 % (Home
+// and the Library read it) until an index is complete.
+TEST(IndexDecisionTest, OnlyACompleteIndexHasAnExactCountAndAHundredPercent) {
+  using S = LineIndexBuild::Status;
+  EXPECT_TRUE(pageCountIsEstimate(S::Building));
+  EXPECT_TRUE(pageCountIsEstimate(S::Failed));
+  EXPECT_FALSE(pageCountIsEstimate(S::Complete));
+  EXPECT_EQ(recordedPercent(100, S::Failed), 99);
+  EXPECT_EQ(recordedPercent(100, S::Building), 99);
+  EXPECT_EQ(recordedPercent(57, S::Failed), 57);
+  EXPECT_EQ(recordedPercent(100, S::Complete), 100);
+}
+
+TEST(LineIndexBuildTest, AFailedBuildStillEstimatesTheBook) {
+  ScriptedPager pager(2, -1);
+  LineIndexBuild build(10000);
+  ASSERT_EQ(build.step(pager, UINT32_MAX), LineIndexBuild::Status::Failed);
+  EXPECT_EQ(build.estimatedTotal(pager.offsets.size()), 1000);  // 2 pages in the first 20 bytes of 10,000
 }

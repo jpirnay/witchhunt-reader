@@ -100,11 +100,16 @@ constexpr InputFirst::Work indexSliceWork(const IndexWait w) {
 // The line readers' decisions around the build, apart from the activity so the host can test them
 // (LineReaderActivity::goToNextPage, runIndexSlice).
 
-// What a forward turn does, from the page shown, the pages known and the index: Building while a build runs.
+// `index`, in these: the state of the reader's index. Building while a build runs; Complete once whole (the cache, or a
+// build that reached the end of the text); Failed when its build failed: the pages laid out serve the session, but the
+// index stops short of the book, so it has no last page, no exact count and no 100 %.
+
+// What a forward turn does, from the page shown and the pages known.
 enum class ForwardTurn : uint8_t {
   Turn,          // the next page is known: turn to it
   WaitNextPage,  // the last page known, and the build goes on: the next slice lays out the next one (no popup)
-  Finish,        // the last page of the index: the finished-book flow
+  Finish,        // the last page of a complete index: the finished-book flow
+  Stay,          // the last page of an index cut short: nothing follows that the reader can lay out
 };
 constexpr ForwardTurn forwardTurn(const int page, const int pages, const LineIndexBuild::Status index) {
   if (page < pages - 1) return ForwardTurn::Turn;
@@ -112,10 +117,22 @@ constexpr ForwardTurn forwardTurn(const int page, const int pages, const LineInd
     case LineIndexBuild::Status::Building:
       return ForwardTurn::WaitNextPage;
     case LineIndexBuild::Status::Complete:
-    case LineIndexBuild::Status::Failed:
       return ForwardTurn::Finish;
+    case LineIndexBuild::Status::Failed:
+      return ForwardTurn::Stay;
   }
-  return ForwardTurn::Finish;
+  return ForwardTurn::Stay;
+}
+
+// The status bar marks the total as an estimate ("~").
+constexpr bool pageCountIsEstimate(const LineIndexBuild::Status index) {
+  return index != LineIndexBuild::Status::Complete;
+}
+
+// The percent a progress record carries (progress.bin, which Home and the Library show): 100 only from a complete
+// index, whose last page is the book's.
+constexpr int recordedPercent(const int percent, const LineIndexBuild::Status index) {
+  return index != LineIndexBuild::Status::Complete && percent > 99 ? 99 : percent;
 }
 
 // The cache is written once, for a build that reached the end of the text: never a partial one.
@@ -129,9 +146,9 @@ struct IndexWaitSettle {
 };
 // `resolved`: resolveReadTarget() of the wait's target after the slice, the index counting as complete once the build
 // has ended; -1 while it does not cover it. `page`: the page shown. `target`: the wait's LineReadTarget::value (for
-// NextPage, the page after the one shown when the turn was asked).
+// NextPage, the page after the one shown when the turn was asked). `index`: after the slice.
 constexpr IndexWaitSettle settleIndexWait(const IndexWait wait, const int resolved, const int page,
-                                          const uint32_t target) {
+                                          const uint32_t target, const LineIndexBuild::Status index) {
   switch (wait) {
     case IndexWait::None:
       return {};
@@ -141,6 +158,8 @@ constexpr IndexWaitSettle settleIndexWait(const IndexWait wait, const int resolv
     case IndexWait::NextPage:
       if (page + 1 != static_cast<int>(target)) return {};  // the reader went elsewhere since: the turn is void
       if (resolved < 0) return {IndexWait::NextPage, -1, false};
+      // The build failed before the page asked for: the wait ends without the turn, which would find no next page.
+      if (index == LineIndexBuild::Status::Failed && resolved != static_cast<int>(target)) return {};
       return {IndexWait::None, -1, true};
   }
   return {};

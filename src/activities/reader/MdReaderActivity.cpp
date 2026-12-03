@@ -891,7 +891,7 @@ void MdReaderActivity::renderPage() {
 }
 
 void MdReaderActivity::renderStatusBar() const {
-  // While the index builds, the total is its estimate, shown with a leading "~".
+  // Until the index is complete, the total is its estimate, shown with a leading "~".
   const int pageCount = shownPageCount();
   const ProgressPpb progress = ProgressPpb::of(currentPage + 1, pageCount);
   std::string title;
@@ -899,7 +899,7 @@ void MdReaderActivity::renderStatusBar() const {
     title = txt->getTitle();
   }
   GUI.drawStatusBar(renderer, progress, currentPage + 1, pageCount, title, 0, false, std::string(),
-                    /*fillMargin=*/true, /*pageCountApproximate=*/indexBuild.has_value());
+                    /*fillMargin=*/true, /*pageCountApproximate=*/pageCountIsEstimate(indexStatus()));
 
   noteStatusBarRendered();
 }

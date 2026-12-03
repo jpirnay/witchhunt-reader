@@ -56,6 +56,10 @@ class LineReaderActivity : public Activity, protected LinePager {
   // Render task, under the lock: this Position wait's popup is up (it is drawn once per wait).
   bool indexPopupShown = false;
   unsigned long indexBuildStartMs = 0;  // for the completion log
+  // The build failed: the pages laid out serve the session, but the index stops short of the book (indexStatus()
+  // Failed), and the page count shown stays the estimate taken when it failed. Loop task, under the lock.
+  bool indexCutShort = false;
+  int indexCutShortTotal = 0;
 
   // The page index cache (index.bin): loaded whole or not at all, and written once a build completes.
   virtual bool loadPageIndexCache() = 0;
@@ -81,9 +85,11 @@ class LineReaderActivity : public Activity, protected LinePager {
   bool renderIndexWait();
   // A starred page: shown at once when laid out, else behind the popup until the build reaches it.
   void jumpToPage(int page);
-  // The index's state for the decisions in LineIndexBuild.h: Building while a build runs, else Complete.
+  // The index's state for the decisions in LineIndexBuild.h: Building while a build runs, Failed when one stopped
+  // short of the book, else Complete.
   LineIndexBuild::Status indexStatus() const;
-  // The page count shown: the estimate while building (status bar "~"), else the pages.
+  // The page count shown: an estimate unless the index is complete (status bar "~": pageCountIsEstimate()), else the
+  // pages.
   int shownPageCount() const;
   // Where the reader is: the target it waits for, else the offset of the page shown (0 with none).
   LineReadTarget currentReadTarget() const;
