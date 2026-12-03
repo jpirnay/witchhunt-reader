@@ -89,6 +89,10 @@ code by the quoted text.
     Task 1 corrects only the comments.
   - Whether 40 MHz becomes the X3 default is the user's decision, made on a 20 vs 40 MHz measurement (Task 3's
     device run, `spi-clock.md`).
+  - Bench result, 2026-12-03: one X3 at 40 MHz never saw BUSY end, so most likely no refresh ran
+    (`spi-clock.md`, "Measured on the X3"). D1 stands only because Phase 1 changes no clock; the user is to
+    reconfirm it with that result in view before any task raises or keeps a clock above 20 MHz on an UltraChip
+    part.
 - **D2. The C3 X4's SSD1677 keeps 40 MHz.** Only its comment changes. The read-back experiment in E-SPI decides
   further.
 - **D3. Idle power-off on the X4, X4 Pro and X4 Classic starts at the X3's 120 s.**

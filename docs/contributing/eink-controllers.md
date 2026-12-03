@@ -86,8 +86,9 @@ The SDK has more drivers (`Ed2208M5Driver`, `M5OfficialDriver`, `It8951Driver`, 
   the AA path switches PLL to 40 Hz around a slower image waveform. The UC8279 drivers load raw OEM
   banks for grayscale (XTF_AA and XTF_PRE_BW_MID, plus XTH4 on the UC8279d).
 - Forced temperatures: the UC8179 driver sets CCSET TSFIX and writes TSSET before every refresh
-  (`0x1E` = 30 °C for a full refresh, `0x5A` = 90 °C for a fast one; UC8179c p. 38-39, p. 48); the
-  UC8279 drivers do so only for AA preconditioning. These pick an OTP waveform range and are not
+  (`0x1E` = 30 °C for a full refresh, `0x5A` = 90 °C for a fast one; UC8179c p. 38-39, p. 48), and
+  so does the UC8279 X4 driver; the X3's UC8279d driver writes them only for AA preconditioning.
+  These pick an OTP waveform range and are not
   measurements. No driver reports the panel's temperature to the firmware.
 - Partial-window commands PTL (`0x90`), PTIN (`0x91`) and PTOUT (`0x92`) exist. The drivers use them
   for whole-panel partial refreshes and windowed grayscale preconditioning. Of the drivers our
