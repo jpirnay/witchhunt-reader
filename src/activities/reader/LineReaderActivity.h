@@ -193,4 +193,16 @@ class LineReaderActivity : public Activity, protected LinePager {
   // here while working in the EPUB reader.
   void onButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead) override;
   bool handleForcedRefresh(HalDisplay::RefreshMode mode) override;
+  // " book=<path> page=<n>/<count>", 1-based; the count carries a "~" while it is an estimate (index building or cut
+  // short).
+  void appendDebugState(std::string& out) const override;
+#if CP_SCREEN_WORK_QUERY
+  // The Indexing popup stands in for the page, or a turn waits for the index. The loop task is the only writer of the
+  // wait, so this reads it without the lock.
+  bool hasPendingScreenWork() override { return indexWait != IndexWait::None; }
+#endif
+#if SERIAL_TEST_API
+  // The index build is running (a cut-short index has none, so it is idle).
+  bool hasPendingBackgroundWork() override { return indexBuild.has_value(); }
+#endif
 };

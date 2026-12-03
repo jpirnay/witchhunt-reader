@@ -19,6 +19,7 @@
 #include "activities/home/BookDetails.h"
 #include "components/UITheme.h"
 #include "util/PluginReaderEvents.h"
+#include "util/SerialCommandGrammar.h"
 
 void LineReaderActivity::onEnter() {
   Activity::onEnter();
@@ -637,4 +638,13 @@ ScreenshotInfo LineReaderActivity::screenshotInfo() const {
   info.page = currentPage + 1;
   info.percent = recordedPercent(ReaderUtils::pageProgressPercentByte(currentPage, shownPageCount()), indexStatus());
   return info;
+}
+
+void LineReaderActivity::appendDebugState(std::string& out) const {
+  using SerialCommandGrammar::appendField;
+  appendField(out, "book", txt ? txt->getPath() : std::string("none"));
+  char number[24];
+  snprintf(number, sizeof(number), "%d/%d%s", currentPage + 1, shownPageCount(),
+           pageCountIsEstimate(indexStatus()) ? "~" : "");
+  appendField(out, "page", number);
 }
