@@ -68,7 +68,7 @@ At 40 MHz, the same day, unit and pages: the same build with the X3 profile's `s
 log shows no BUSY wait that ended at all ("Wait complete" never appears). One-pass page turns took a median 1309 ms
 after the press and the AA upload 83 ms; a plain FAST `displayBuffer` returned in 86 ms. `EpdBus::waitBusy()` in
 X3TwoPhase mode waits up to 1000 ms for BUSY to go low and returns without a log line if it never does, so the
-controller most likely never started a refresh at 40 MHz on this unit. Nobody watched the panel during the run, so
+controller most likely never started a refresh at 40 MHz on this unit. Nobody watched the panel during that run, so
 this is read from the log only. It contradicts the field units that run 40 MHz; the SDK's X3 constant has been 20 MHz
 in every commit, so how those units get 40 MHz is open.
 
@@ -84,6 +84,9 @@ each 20 page turns forward and 20 back.
 At 40 MHz the upload includes the 50 ms `EpdBus::cmdNoWait()` gives BUSY to go low after the refresh command
 before it decides the refresh never started, so its SPI part was about 33 ms against 56 ms. The same result as
 the day before: at 40 MHz this X3 does not start a refresh.
+
+Watched by the maintainer the same day, six turns forward and six back at each clock: at 40 MHz the panel never
+changed (no boot screen, no book opening, no page turn); at 20 MHz every turn showed.
 
 The X3's SPI time per refresh is small next to its BUSY wait, so the clock can only shorten the upload part: at
 20 MHz that is 56 ms per AA frame and under 28 ms per plain FAST, so 40 MHz can save at most half of it, about 14-28
