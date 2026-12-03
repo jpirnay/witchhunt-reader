@@ -8601,8 +8601,9 @@ void EpubReaderActivity::stepFootnoteSheet(const size_t link, const int delta) {
   closeLiveNote();
 }
 
-void EpubReaderActivity::serviceLiveNote() {
-  const FootnoteSheet::Event event = liveNote_->loop(buttonEvents);
+void EpubReaderActivity::serviceLiveNote(const CrossPointSettings::BUTTON_ACTION action) {
+  const FootnoteSheet::Event event =
+      action != CrossPointSettings::BTN_DEFAULT ? liveNote_->takeAction(action) : liveNote_->loop(buttonEvents);
   switch (event) {
     case FootnoteSheet::Event::None:
       return;
@@ -9291,6 +9292,12 @@ void EpubReaderActivity::drawLiveOverlay() {
 
 bool EpubReaderActivity::takesReaderControls() const { return !liveOverlayOpen(); }
 
+bool EpubReaderActivity::takesButtonAction(const CrossPointSettings::BUTTON_ACTION action,
+                                           MappedInputManager::Button /*button*/) const {
+  // Only while the sheet takes the input: the live bars, when open, take it ahead of the sheet (loop()).
+  return liveNote_ != nullptr && !liveBarsOpen() && FootnoteSheet::takesAction(action);
+}
+
 bool EpubReaderActivity::liveOverlayPageDue() const {
   if (liveOverlayPageOwed_) return true;
   switch (classifyRenderPass()) {
@@ -9738,6 +9745,11 @@ bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, con
 void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,
                                         const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
+  // The sheet open: only its page turns come here (takesButtonAction), and they turn the note, not the book.
+  if (liveNote_) {
+    if (FootnoteSheet::takesAction(action)) serviceLiveNote(action);
+    return;
+  }
   switch (action) {
     case BA::BTN_PAGE_FORWARD:
       pageTurn(true);

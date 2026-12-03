@@ -1315,8 +1315,9 @@ class EpubReaderActivity final : public Activity {
   // while closed. Opened, stepped and closed on the loop task under the render lock; the render task draws it.
   std::unique_ptr<FootnoteSheet> liveNote_;
   size_t liveNoteLink_ = 0;
-  // One loop() pass with the sheet open: its input, then what it asked for.
-  void serviceLiveNote();
+  // One loop() pass with the sheet open: its input, then what it asked for. `action`: a key's action the sheet takes
+  // (onButtonAction, FootnoteSheet::takesAction), carried out in place of the input.
+  void serviceLiveNote(CrossPointSettings::BUTTON_ACTION action = CrossPointSettings::BTN_DEFAULT);
   // The sheet closed by its own input: it comes down and the page is drawn again.
   void closeLiveNote();
   // The sheet down, the reader leaving or another screen opening over it. Under RenderLock.
@@ -1573,6 +1574,9 @@ class EpubReaderActivity final : public Activity {
   bool isReaderActivity() const override { return true; }
   // Not while the live bars are open: reader actions on keys and gestures would turn the page under them.
   bool takesReaderControls() const override;
+  // With the footnote sheet open, the page turns a key is set to (FootnoteSheet::takesAction): they turn the note's
+  // pages as they turn the book's (#1007).
+  bool takesButtonAction(CrossPointSettings::BUTTON_ACTION action, MappedInputManager::Button button) const override;
   bool mirrorsLeftRight() const override {
     return pageProgressionRtl_.load() && SETTINGS.pageTurnButtons == CrossPointSettings::PAGE_TURN_FOLLOW_BOOK;
   }

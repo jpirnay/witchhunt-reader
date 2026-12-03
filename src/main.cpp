@@ -1950,8 +1950,6 @@ void setup() {
         } else {
           renderer.displayBuffer(HalDisplay::HALF_REFRESH);
         }
-        // FAST on the panels that give every new screen a HALF (the Murphy, the T5S3) as well.
-        activityManager.notePanelShowsWakePage();
       } else if (wakeIntoBook) {
         // Frame file unreadable on a wake into the book: paint nothing before the reader's page,
         // as a plain reader resume does (see that branch for the HALF).

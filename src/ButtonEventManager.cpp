@@ -92,6 +92,11 @@ uint8_t ButtonEventManager::configuredAction(const Button button, const PressTyp
   return field != nullptr ? SETTINGS.*field : S::BTN_DEFAULT;
 }
 
+uint8_t ButtonEventManager::keyShortAction(const Button button) {
+  const Button named = button == Button::Up || button == Button::Down ? pairedAlias(button) : button;
+  return configuredAction(named, PressType::Short);
+}
+
 uint8_t ButtonEventManager::configuredDoubleAction(const Button button) {
   // Up and Down answer with their PageBack/PageForward twin's setting, which configuredAction() keeps for the twin.
   const Button named = button == Button::Up || button == Button::Down ? pairedAlias(button) : button;

@@ -49,6 +49,8 @@ void TabbedUiListActivity::enterTab(const int slot, const bool barFocus) {
   if (slot < 0 || slot >= tabCount()) return;
   selectedTabSlot = slot;
   onTabSelected(slot);
+  // A new tab replaces the list: its first frame may pay an owed clean (RefreshPolicy.h), on both paths below.
+  renderer.markRefreshCheckpoint();
   resetPublishedWindow();
   if (barFocus) {
     focusTabs();
