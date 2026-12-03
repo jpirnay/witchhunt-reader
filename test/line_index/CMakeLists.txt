@@ -4,6 +4,7 @@ add_executable(LineIndexTest
   MdHeadingRecordsTest.cpp
   LineIndexBuildTest.cpp
   LineReadTargetTest.cpp
+  ReaderBuildSliceTest.cpp
   ${REPO_ROOT}/src/activities/reader/LineIndexBuild.cpp
   ${REPO_ROOT}/lib/Md/MdHeadingScan.cpp
   ${REPO_ROOT}/lib/Md/MdParser.cpp
