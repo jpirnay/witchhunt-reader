@@ -75,19 +75,14 @@ class MdReaderActivity final : public LineReaderActivity {
   void renderPage();
   void renderStatusBar() const;
 
-  void initializeReader();
   Layout loadPageAtOffset(size_t offset, bool startInCodeBlock, TableContext startTable,
                           std::vector<RenderedLine>& outLines, size_t& nextOffset, bool& endInCodeBlock,
                           TableContext& endTable);
   // pageBuffer at `bytes` long, or false: a long line asks for up to MAX_LINE_LENGTH, more than a C3 heap may hold in
   // one block, and the vector's own growth would abort.
   bool sizePageBuffer(size_t bytes);
-  // False when the build failed: the index stops short of the file, and is not saved.
-  bool buildPageIndex();
   Layout layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset, LinePageState& end) override;
   void addIndexPage(size_t offset, const LinePageState& start) override;
-  bool loadPageIndexCache();
-  void savePageIndexCache() const;
   void assignHeadingPageNumbers();
   int getHeadingIndexForOffset(size_t offset) const;
   void jumpToHeading(bool next);
@@ -128,8 +123,14 @@ class MdReaderActivity final : public LineReaderActivity {
   int drawSpanAt(int x, int y, const MdParser::Span& span, bool tableLine) const;
 
  protected:
+  bool loadPageIndexCache() override;
+  void savePageIndexCache() const override;
+  // Also the page states and the headings, and the heading scan's open line.
+  void clearPageIndex() override;
+  // The scan's last line, and each heading's page.
+  void onIndexComplete() override;
   void onReaderExit() override;
-  // Opens the ToC overlay when the document has headings.
+  // Opens the ToC overlay when the document has headings, once the index is complete.
   bool onConfirmShortPress() override;
   // Keeps currentHeadingIndex in sync with the page shown.
   void onPageChanged() override;

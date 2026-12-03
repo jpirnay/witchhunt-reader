@@ -12,7 +12,6 @@
 #include <functional>
 #include <numeric>
 
-#include "BuildSliceBudget.h"
 #include "CrossPointSettings.h"
 #include "DarkMode.h"
 #include "LineIndexHeader.h"
@@ -115,7 +114,8 @@ void MdReaderActivity::onReaderExit() {
 }
 
 bool MdReaderActivity::onConfirmShortPress() {
-  if (headings.empty()) {
+  // The headings and their pages are known once the index is complete.
+  if (indexBuild || headings.empty()) {
     return false;
   }
   onPageChanged();
@@ -136,27 +136,17 @@ void MdReaderActivity::onPageChanged() {
   currentHeadingIndex = pageOffsets.empty() ? -1 : getHeadingIndexForOffset(pageOffsets[currentPage]);
 }
 
-void MdReaderActivity::initializeReader() {
-  if (initialized) {
-    return;
-  }
+void MdReaderActivity::clearPageIndex() {
+  LineReaderActivity::clearPageIndex();
+  pageCodeBlockState.clear();
+  pageTableState.clear();
+  headings.clear();
+  headingScan.reset();
+}
 
-  computeViewportLayout();
-
-  pageBuffer.reserve(CHUNK_SIZE + 1);
-
-  if (!loadPageIndexCache()) {
-    headings.clear();
-    headingScan.reset();
-    const bool complete = buildPageIndex();
-    headingScan.finish();
-    if (complete) savePageIndexCache();
-  }
+void MdReaderActivity::onIndexComplete() {
+  headingScan.finish();
   assignHeadingPageNumbers();
-
-  currentPage = std::max(0, resolveReadTarget(loadProgressTarget(), pageOffsets, txt->getFileSize(), true));
-
-  initialized = true;
 }
 
 int MdReaderActivity::advanceOf(const std::string& text, const MdParser::Span& attrs) const {
@@ -704,44 +694,6 @@ LinePager::Layout MdReaderActivity::loadPageAtOffset(size_t offset, bool startIn
   return outLines.empty() ? Layout::End : Layout::Page;
 }
 
-bool MdReaderActivity::buildPageIndex() {
-  pageOffsets.clear();
-  pageCodeBlockState.clear();
-  pageTableState.clear();
-
-  const size_t fileSize = txt->getFileSize();
-  if (fileSize == 0) {
-    totalPages = 0;
-    LOG_DBG("MDR", "Empty markdown file, no pages");
-    return true;
-  }
-
-  LOG_DBG("MDR", "Building page index for %zu bytes...", fileSize);
-
-  // Overlays the displayed frame (drawPopup resyncs the write buffer). Where the card can be read while it paints, it
-  // ships async and the index is built through its waveform (IndexingPopupGate::indexesThroughPopup): the page drawn
-  // next goes into the write buffer its swap left free, and the page's refresh finishes the popup's first.
-  const bool indexWhilePopupPaints = IndexingPopupGate::indexesThroughPopup(ReaderUtils::indexingPopupPanel(renderer));
-  GUI.drawPopup(renderer, tr(STR_INDEXING), /*overlayDisplayedFrame=*/true,
-                indexWhilePopupPaints ? PopupShip::Async : PopupShip::Blocking);
-
-  LineIndexBuild build(fileSize);
-  // Yield to other tasks between slices
-  while (build.step(*this, BG_BUILD_BUDGET_MS) == LineIndexBuild::Status::Building) {
-    vTaskDelay(1);
-  }
-
-  totalPages = static_cast<int>(pageOffsets.size());
-  if (build.failed()) {
-    // A read error or a failed allocation: the pages before it serve this session, and the next open builds again.
-    LOG_ERR("MDR", "Page index failed at byte %zu of %zu after %d pages: not saved", build.cursor(), fileSize,
-            totalPages);
-    return false;
-  }
-  LOG_DBG("MDR", "Built page index: %d pages", totalPages);
-  return true;
-}
-
 LinePager::Layout MdReaderActivity::layoutIndexPage(size_t offset, const LinePageState& start, size_t& nextOffset,
                                                     LinePageState& end) {
   std::vector<RenderedLine> lines;
@@ -771,11 +723,10 @@ void MdReaderActivity::render(RenderLock&&) {
   if (!txt) {
     return;
   }
-
-  if (!initialized) {
-    // A first open's "Indexing..." popup (buildPageIndex) paints FAST: the open's HALF is for the page below.
-    const ReaderUtils::BookOpenRefreshHold bookOpenRefresh(renderer);
-    initializeReader();
+  // The index is built on the loop task (LineReaderActivity::serviceIndexBuild); while it has not reached the
+  // reader's position, the Indexing popup stands in for the page.
+  if (renderIndexWait()) {
+    return;
   }
 
   if (pageOffsets.empty()) {
@@ -940,12 +891,15 @@ void MdReaderActivity::renderPage() {
 }
 
 void MdReaderActivity::renderStatusBar() const {
-  const ProgressPpb progress = ProgressPpb::of(currentPage + 1, totalPages);
+  // While the index builds, the total is its estimate, shown with a leading "~".
+  const int pageCount = shownPageCount();
+  const ProgressPpb progress = ProgressPpb::of(currentPage + 1, pageCount);
   std::string title;
   if (SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE) {
     title = txt->getTitle();
   }
-  GUI.drawStatusBar(renderer, progress, currentPage + 1, totalPages, title);
+  GUI.drawStatusBar(renderer, progress, currentPage + 1, pageCount, title, 0, false, std::string(),
+                    /*fillMargin=*/true, /*pageCountApproximate=*/indexBuild.has_value());
 
   noteStatusBarRendered();
 }
@@ -1082,6 +1036,9 @@ void MdReaderActivity::savePageIndexCache() const {
 
 void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action, const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
+  // Behind the Indexing popup only leaving the book and turning it act.
+  if (showsIndexPopup(indexWait) && action != BA::BTN_EXIT_READER && action != BA::BTN_CYCLE_ORIENTATION) return;
+  // To the pages laid out: while the index builds, those so far.
   auto clampPage = [this]() {
     if (totalPages == 0) {
       currentPage = 0;
@@ -1091,23 +1048,12 @@ void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION ac
     if (currentPage >= totalPages) currentPage = totalPages - 1;
   };
   switch (action) {
+    // The helpers the buttons use: the build's wait for the next page, and the finished-book flow at the end.
     case BA::BTN_PAGE_FORWARD:
-      if (currentPage < totalPages - 1) {
-        currentPage++;
-        onPageChanged();
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      goToNextPage();
       break;
     case BA::BTN_PAGE_BACK:
-      if (currentPage > 0) {
-        currentPage--;
-        onPageChanged();
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      goToPreviousPage();
       break;
     case BA::BTN_PAGE_FORWARD_10:
       currentPage += 10 - pagesTurnedAhead;
@@ -1128,7 +1074,8 @@ void MdReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION ac
       jumpToHeading(false);
       break;
     case BA::BTN_OPEN_TOC:
-      if (!headings.empty()) {
+      // The headings and their pages are known once the index is complete.
+      if (!indexBuild && !headings.empty()) {
         onPageChanged();
         startActivityForResult(
             std::make_unique<MdReaderTocSelectionActivity>(renderer, mappedInput, headings, currentHeadingIndex),

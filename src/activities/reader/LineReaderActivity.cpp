@@ -3,13 +3,16 @@
 #include <HalClock.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
+#include <I18n.h>
 
 #include <algorithm>
 
 #include "BookRelocation.h"
+#include "BuildSliceBudget.h"
 #include "CrossPointState.h"
 #include "FinishedBookActivity.h"
 #include "KOReaderDocumentId.h"
+#include "ReaderBuildSlice.h"
 #include "ReaderUtils.h"
 #include "ReadingSessionTracker.h"
 #include "SerialTestApi.h"
@@ -60,6 +63,12 @@ void LineReaderActivity::onEnter() {
     globalReadingSessionTracker().begin(KOReaderDocumentId::calculateFromFilename(filePath), title, details.author);
   }
 
+  // The index, aimed at the saved position: the cache, or the build's first slice, so the first render has the page.
+  {
+    RenderLock lock(*this);
+    prepareIndex(loadProgressTarget());
+  }
+
   // Trigger first update
   requestUpdate();
 }
@@ -96,6 +105,9 @@ void LineReaderActivity::onExit() {
   // Reset orientation back to portrait for the rest of the UI
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
 
+  // A build left mid-way is dropped, as EPUB drops a section's: nothing is written, and the next open builds again.
+  indexBuild.reset();
+  indexWait = IndexWait::None;
   pageOffsets.clear();
   // A reader left before its first page was up (Back during the open, a sleep) still lists the book.
   openBookkeeping.writeIfOwed();
@@ -141,6 +153,9 @@ void LineReaderActivity::loop() {
       }
     }
 
+    // Behind the Indexing popup only Back acts: the page under it is not the one the reader goes to.
+    if (showsIndexPopup(indexWait)) continue;
+
     if (ev.button == MappedInputManager::Button::Confirm && ev.type == ButtonEventManager::PressType::Short) {
       if (onConfirmShortPress()) {
         return;
@@ -168,7 +183,9 @@ void LineReaderActivity::loop() {
   //
   // Kept next to the page-turn zones as it is there, and for the same reason: the zones do not
   // overlap (outer thirds vs centre), so the order is not load-bearing.
-  if (ReaderUtils::isTouchMenuGesture(renderer, mappedInput) && onConfirmShortPress()) return;
+  if (!showsIndexPopup(indexWait) && ReaderUtils::isTouchMenuGesture(renderer, mappedInput) && onConfirmShortPress()) {
+    return;
+  }
 
   uint8_t heldOrientation = 0;
   if (ReaderUtils::takeAutoRotation(heldOrientation)) {
@@ -188,6 +205,9 @@ void LineReaderActivity::loop() {
     goToPreviousPage();
   } else if (nextTriggered) {
     goToNextPage();
+  } else {
+    // A pass with no input: one slice of the index, if one is building.
+    serviceIndexBuild();
   }
 }
 
@@ -200,13 +220,13 @@ void LineReaderActivity::applyOrientation(const uint8_t orientation) {
   {
     // This runs on the loop task, while the render task reads the renderer's orientation
     // and pageOffsets on every pass. Rebuilding the index here, unlocked, cleared and
-    // refilled the vector under a render that was indexing it. The lock covers the two
-    // writes; the rebuild itself is left to render(), which runs initializeReader() under
-    // the lock it already holds whenever `initialized` is false -- so the slow part does
-    // not hold up this task, and nothing reads a half-built index.
+    // refilled the vector under a render that was indexing it. So the lock covers both: the
+    // rebuild starts here, aimed at the text shown, and its first slice runs under this lock;
+    // the slices after it run from loop() (serviceIndexBuild), each under the lock.
     RenderLock lock(*this);
+    const LineReadTarget target = currentReadTarget();  // before the index it reads is cleared
     ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-    initialized = false;
+    prepareIndex(target);
   }
   requestUpdate();
 }
@@ -214,6 +234,8 @@ void LineReaderActivity::applyOrientation(const uint8_t orientation) {
 void LineReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,
                                         const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
+  // Behind the Indexing popup only leaving the book acts.
+  if (showsIndexPopup(indexWait) && action != BA::BTN_EXIT_READER) return;
   switch (action) {
     // Routed through the same helpers the buttons use, so the end-of-book handoff to the
     // finished-book flow and the session bookkeeping happen for a gesture too.
@@ -224,9 +246,10 @@ void LineReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       goToPreviousPage();
       break;
     case BA::BTN_PAGE_FORWARD_10: {
-      // max(0, ...) because totalPages is 0 for an empty file (MdReaderActivity::buildPageIndex
-      // returns early on a zero-byte document), and the naive clamp to totalPages - 1 would
-      // land currentPage on -1 and render off the end of pageOffsets.
+      // max(0, ...) because totalPages is 0 for an empty file (the index build adds no page
+      // for a zero-byte document), and the naive clamp to totalPages - 1 would land
+      // currentPage on -1 and render off the end of pageOffsets. While the build runs,
+      // totalPages is the pages laid out so far.
       const int target = std::min(currentPage + 10 - pagesTurnedAhead, std::max(0, totalPages - 1));
       if (target != currentPage) {
         currentPage = target;
@@ -276,6 +299,8 @@ bool LineReaderActivity::handleForcedRefresh(const HalDisplay::RefreshMode mode)
 }
 
 void LineReaderActivity::goToPreviousPage() {
+  if (showsIndexPopup(indexWait)) return;
+  if (indexWait == IndexWait::NextPage) waitForIndex(IndexWait::None);  // the turn owed to the build is taken back
   if (currentPage > 0) {
     currentPage--;
     onPageChanged();
@@ -286,16 +311,180 @@ void LineReaderActivity::goToPreviousPage() {
 }
 
 void LineReaderActivity::goToNextPage() {
+  if (showsIndexPopup(indexWait)) return;
   if (currentPage < totalPages - 1) {
     currentPage++;
     onPageChanged();
     globalReadingSessionTracker().onPageTurn();
     ReaderUtils::powerPanelForTurn();
     requestUpdate();
+  } else if (indexBuild) {
+    // The last page laid out, and the build goes on: the next slice lays out the next page (a slice lays out at least
+    // one), and serviceIndexBuild() turns to it then, or opens the finished-book flow if it found the end. No popup.
+    readTarget = LineReadTarget::atPage(static_cast<uint32_t>(currentPage + 1));
+    waitForIndex(IndexWait::NextPage);
   } else {
     launchFinishedBookFlow();
   }
 }
+
+void LineReaderActivity::clearPageIndex() {
+  pageOffsets.clear();
+  totalPages = 0;
+}
+
+void LineReaderActivity::prepareIndex(const LineReadTarget& target) {
+  if (!txt) return;
+  indexBuild.reset();
+  clearPageIndex();
+  indexWait = IndexWait::None;
+  indexPopupShown = false;
+  readTarget = target;
+  computeViewportLayout();
+
+  const unsigned long startMs = millis();
+  if (loadPageIndexCache()) {
+    currentPage = std::max(0, resolveReadTarget(target, pageOffsets, txt->getFileSize(), true));
+    onIndexComplete();
+    onPageChanged();
+    LOG_INF(logTag, "index from cache: %d pages in %lu ms", totalPages, millis() - startMs);
+    return;
+  }
+
+  // A cache rejected part-way (Markdown's headings are read after its pages) leaves what it read.
+  clearPageIndex();
+  indexBuild.emplace(txt->getFileSize());
+  indexWait = IndexWait::Position;
+  indexBuildStartMs = millis();
+  // The first slice now: it lays out at least a page, so a first open's first render has page 1, without a popup.
+  // Full clock, as for the slices after it (ReaderBuildSlice::run).
+  HalPowerManager::Lock powerLock;
+  runIndexSlice();
+}
+
+IndexWait LineReaderActivity::runIndexSlice() {
+  if (!indexBuild) return IndexWait::None;
+  const LineIndexBuild::Status status = indexBuild->step(*this, BG_BUILD_BUDGET_MS);
+  switch (status) {
+    case LineIndexBuild::Status::Building:
+      break;
+    case LineIndexBuild::Status::Complete:
+      onIndexComplete();
+      savePageIndexCache();
+      LOG_INF(logTag, "index built: %d pages, %u slices, %lu ms", totalPages,
+              static_cast<unsigned>(indexBuild->steps()), millis() - indexBuildStartMs);
+      indexBuild.reset();
+      break;
+    case LineIndexBuild::Status::Failed:
+      // A read error or a failed allocation (the reader logged which), or a page that did not move. The pages before
+      // it serve this session; nothing is saved, so the next open builds again rather than reuse an index that stops
+      // short of the book.
+      LOG_ERR(logTag, "index build failed at byte %u of %u after %d pages: kept for this session, not saved",
+              static_cast<unsigned>(indexBuild->cursor()), static_cast<unsigned>(txt->getFileSize()), totalPages);
+      onIndexComplete();
+      indexBuild.reset();
+      break;
+  }
+
+  // Once the build is reset, the index is all there is: complete.
+  const bool whole = !indexBuild.has_value();
+  const size_t cursor = whole ? txt->getFileSize() : indexBuild->cursor();
+  switch (indexWait) {
+    case IndexWait::None:
+      return IndexWait::None;
+    case IndexWait::Position: {
+      const int page = resolveReadTarget(readTarget, pageOffsets, cursor, whole);
+      if (page < 0) return IndexWait::None;
+      currentPage = page;
+      indexWait = IndexWait::None;
+      indexPopupShown = false;
+      onPageChanged();
+      requestUpdate();
+      return IndexWait::None;
+    }
+    case IndexWait::NextPage:
+      if (currentPage + 1 != static_cast<int>(readTarget.value)) {
+        indexWait = IndexWait::None;  // the reader went elsewhere since: the turn is void
+        return IndexWait::None;
+      }
+      if (resolveReadTarget(readTarget, pageOffsets, cursor, whole) < 0) return IndexWait::None;
+      indexWait = IndexWait::None;
+      return IndexWait::NextPage;
+  }
+  return IndexWait::None;
+}
+
+void LineReaderActivity::serviceIndexBuild() {
+  if (!indexBuild) return;
+  // Input first, a render pass, a refresh holding the card's bus: the slice waits for the next loop pass
+  // (ReaderBuildSlice.h). A press holds it unless the reader waits on the build (indexSliceWork).
+  ReaderBuildSlice::Request request;
+  request.work = indexSliceWork(indexWait);
+  request.press = pressInFlight();
+  IndexWait ended = IndexWait::None;
+  ReaderBuildSlice::run(renderer, request, [this, &ended] { ended = runIndexSlice(); });
+  // Without the lock: the turn takes it itself, and the finished-book flow navigates.
+  if (ended == IndexWait::NextPage) goToNextPage();
+}
+
+void LineReaderActivity::waitForIndex(const IndexWait wait) {
+  RenderLock lock(*this);
+  indexWait = wait;
+  indexPopupShown = false;
+}
+
+bool LineReaderActivity::renderIndexWait() {
+  if (!showsIndexPopup(indexWait)) return false;
+  if (!indexPopupShown) {
+    // Over the frame on screen, once per wait. Blocking: the slices run on the loop task, not behind this pass, and a
+    // refresh left pending would hold them up (serviceIndexBuild). The open's HALF is kept for the page
+    // (BookOpenRefreshHold).
+    const ReaderUtils::BookOpenRefreshHold bookOpenRefresh(renderer);
+    GUI.drawPopup(renderer, tr(STR_INDEXING), /*overlayDisplayedFrame=*/true, PopupShip::Blocking);
+    indexPopupShown = true;
+  }
+  return true;
+}
+
+void LineReaderActivity::jumpToPage(const int page) {
+  if (!indexBuild || page < static_cast<int>(pageOffsets.size())) {
+    currentPage = std::clamp(page, 0, std::max(0, totalPages - 1));
+    onPageChanged();
+    requestUpdate();
+    return;
+  }
+  {
+    RenderLock lock(*this);
+    readTarget = LineReadTarget::atPage(static_cast<uint32_t>(page));
+    indexWait = IndexWait::Position;
+    indexPopupShown = false;
+  }
+  requestUpdate();
+}
+
+int LineReaderActivity::shownPageCount() const {
+  return indexBuild ? indexBuild->estimatedTotal(pageOffsets.size()) : totalPages;
+}
+
+LineReadTarget LineReaderActivity::currentReadTarget() const {
+  if (indexWait == IndexWait::Position) return readTarget;
+  if (currentPage >= 0 && currentPage < static_cast<int>(pageOffsets.size())) {
+    return LineReadTarget::atOffset(static_cast<uint32_t>(pageOffsets[currentPage]));
+  }
+  return LineReadTarget::atOffset(0);
+}
+
+InputFirst::Press LineReaderActivity::pressInFlight() const {
+  return ReaderBuildSlice::pressInFlight(buttonEvents, isUpdateSuperseded());
+}
+
+bool LineReaderActivity::skipLoopDelay() {
+  // No slice runs while a render pass holds the lock, nor while a press holds them back (InputFirst): the loop would
+  // only spin, and where the loop and render tasks share a core that spin slows the render (see EpubReaderActivity).
+  return indexBuild && ReaderBuildSlice::sliceWouldRun(indexSliceWork(indexWait), pressInFlight());
+}
+
+bool LineReaderActivity::preventAutoSleep() { return indexBuild.has_value(); }
 
 void LineReaderActivity::launchFinishedBookFlow() {
   progressSave.discard();
@@ -361,7 +550,9 @@ void LineReaderActivity::saveProgress(const int page) const {
   FsFile f;
   if (Storage.openFileForWrite(logTag, txt->getCachePath() + "/progress.bin", f)) {
     const size_t offset = (page >= 0 && page < static_cast<int>(pageOffsets.size())) ? pageOffsets[page] : 0;
-    const uint8_t percent = ReaderUtils::pageProgressPercentByte(page, totalPages);
+    // While the build runs, the percent and the plugins' figures are of the estimated total.
+    const int pageCount = shownPageCount();
+    const uint8_t percent = ReaderUtils::pageProgressPercentByte(page, pageCount);
     uint8_t data[7];
     data[0] = page & 0xFF;
     data[1] = (page >> 8) & 0xFF;
@@ -373,9 +564,8 @@ void LineReaderActivity::saveProgress(const int page) const {
     f.write(data, 7);
     f.close();
     globalReadingSessionTracker().updateProgress(percent);
-    if (totalPages > 0) {
-      plugin_events::reader::shown(static_cast<uint32_t>(page), page * 10000 / totalPages,
-                                   (page + 1) * 100 / totalPages);
+    if (pageCount > 0) {
+      plugin_events::reader::shown(static_cast<uint32_t>(page), page * 10000 / pageCount, (page + 1) * 100 / pageCount);
     }
   }
 }
@@ -398,6 +588,6 @@ ScreenshotInfo LineReaderActivity::screenshotInfo() const {
   if (!txt) return info;
   info.title = txt->getTitle();  // the file's name without its extension
   info.page = currentPage + 1;
-  info.percent = ReaderUtils::pageProgressPercentByte(currentPage, totalPages);
+  info.percent = ReaderUtils::pageProgressPercentByte(currentPage, shownPageCount());
   return info;
 }

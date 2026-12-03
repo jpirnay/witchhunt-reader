@@ -9,7 +9,6 @@
 
 #include <algorithm>
 
-#include "BuildSliceBudget.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DarkMode.h"
@@ -110,63 +109,10 @@ bool TxtReaderActivity::onConfirmShortPress() {
   startActivityForResult(std::make_unique<StarredPagesActivity>(renderer, mappedInput, bookmarkStore),
                          [this](const ActivityResult& result) {
                            if (!result.isCancelled) {
-                             const auto& starred = std::get<StarredPageResult>(result.data);
-                             currentPage = starred.pageNumber;
-                             if (currentPage >= totalPages) currentPage = totalPages - 1;
-                             if (currentPage < 0) currentPage = 0;
+                             jumpToPage(std::get<StarredPageResult>(result.data).pageNumber);
                            }
                            requestUpdate();
                          });
-  return true;
-}
-
-void TxtReaderActivity::initializeReader() {
-  if (initialized) {
-    return;
-  }
-
-  computeViewportLayout();
-
-  // Try to load cached page index first
-  if (!loadPageIndexCache()) {
-    // Cache not found: build the page index, and save it for next time unless it stops short of the file
-    if (buildPageIndex()) savePageIndexCache();
-  }
-
-  // Load saved progress
-  currentPage = std::max(0, resolveReadTarget(loadProgressTarget(), pageOffsets, txt->getFileSize(), true));
-
-  initialized = true;
-}
-
-bool TxtReaderActivity::buildPageIndex() {
-  pageOffsets.clear();
-
-  const size_t fileSize = txt->getFileSize();
-
-  LOG_DBG("TRS", "Building page index for %zu bytes...", fileSize);
-
-  // Overlays the displayed frame (drawPopup resyncs the write buffer). Where the card can be read while it paints, it
-  // ships async and the index is built through its waveform (IndexingPopupGate::indexesThroughPopup): the page drawn
-  // next goes into the write buffer its swap left free, and the page's refresh finishes the popup's first.
-  const bool indexWhilePopupPaints = IndexingPopupGate::indexesThroughPopup(ReaderUtils::indexingPopupPanel(renderer));
-  GUI.drawPopup(renderer, tr(STR_INDEXING), /*overlayDisplayedFrame=*/true,
-                indexWhilePopupPaints ? PopupShip::Async : PopupShip::Blocking);
-
-  LineIndexBuild build(fileSize);
-  // Yield to other tasks between slices
-  while (build.step(*this, BG_BUILD_BUDGET_MS) == LineIndexBuild::Status::Building) {
-    vTaskDelay(1);
-  }
-
-  totalPages = static_cast<int>(pageOffsets.size());
-  if (build.failed()) {
-    // A read error or a failed allocation: the pages before it serve this session, and the next open builds again.
-    LOG_ERR("TRS", "Page index failed at byte %zu of %zu after %d pages: not saved", build.cursor(), fileSize,
-            totalPages);
-    return false;
-  }
-  LOG_DBG("TRS", "Built page index: %d pages", totalPages);
   return true;
 }
 
@@ -218,12 +164,10 @@ void TxtReaderActivity::render(RenderLock&&) {
   if (!txt) {
     return;
   }
-
-  // Initialize reader if not done
-  if (!initialized) {
-    // A first open's "Indexing..." popup (buildPageIndex) paints FAST: the open's HALF is for the page below.
-    const ReaderUtils::BookOpenRefreshHold bookOpenRefresh(renderer);
-    initializeReader();
+  // The index is built on the loop task (LineReaderActivity::serviceIndexBuild); while it has not reached the
+  // reader's position, the Indexing popup stands in for the page.
+  if (renderIndexWait()) {
+    return;
   }
 
   if (pageOffsets.empty()) {
@@ -320,13 +264,16 @@ void TxtReaderActivity::renderPage() {
 }
 
 void TxtReaderActivity::renderStatusBar() const {
-  const ProgressPpb progress = ProgressPpb::of(currentPage + 1, totalPages);
+  // While the index builds, the total is its estimate, shown with a leading "~".
+  const int pageCount = shownPageCount();
+  const ProgressPpb progress = ProgressPpb::of(currentPage + 1, pageCount);
   std::string title;
   if (SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE) {
     title = txt->getTitle();
   }
   const bool isStarred = bookmarkStore.has(0, static_cast<uint16_t>(currentPage));
-  GUI.drawStatusBar(renderer, progress, currentPage + 1, totalPages, title, 0, isStarred);
+  GUI.drawStatusBar(renderer, progress, currentPage + 1, pageCount, title, 0, isStarred, std::string(),
+                    /*fillMargin=*/true, /*pageCountApproximate=*/indexBuild.has_value());
 
   noteStatusBarRendered();
 }
@@ -642,26 +589,20 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
 
 void TxtReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action, const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
+  // Behind the Indexing popup only leaving the book and turning it act.
+  if (showsIndexPopup(indexWait) && action != BA::BTN_EXIT_READER && action != BA::BTN_CYCLE_ORIENTATION) return;
+  // To the pages laid out: while the index builds, those so far. An empty file has none (page 0).
   auto clampPage = [this]() {
     if (currentPage < 0) currentPage = 0;
-    if (currentPage >= totalPages) currentPage = totalPages - 1;
+    if (currentPage >= totalPages) currentPage = std::max(0, totalPages - 1);
   };
   switch (action) {
+    // The helpers the buttons use: the build's wait for the next page, and the finished-book flow at the end.
     case BA::BTN_PAGE_FORWARD:
-      if (currentPage < totalPages - 1) {
-        currentPage++;
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      goToNextPage();
       break;
     case BA::BTN_PAGE_BACK:
-      if (currentPage > 0) {
-        currentPage--;
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      goToPreviousPage();
       break;
     case BA::BTN_PAGE_FORWARD_10: {
       const int prevPage = currentPage;
@@ -697,9 +638,7 @@ void TxtReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
         startActivityForResult(std::make_unique<StarredPagesActivity>(renderer, mappedInput, bookmarkStore),
                                [this](const ActivityResult& result) {
                                  if (!result.isCancelled) {
-                                   const auto& starred = std::get<StarredPageResult>(result.data);
-                                   currentPage = starred.pageNumber;
-                                   requestUpdate();
+                                   jumpToPage(std::get<StarredPageResult>(result.data).pageNumber);
                                  }
                                });
       }

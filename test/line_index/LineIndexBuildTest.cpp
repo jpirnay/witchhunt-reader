@@ -238,3 +238,44 @@ TEST(LineIndexBuildTest, CompleteOnlyAtTheEnd) {
   EXPECT_TRUE(build.complete());
   EXPECT_EQ(build.cursor(), text.size());
 }
+
+TEST(IndexWaitTest, OnlyAPositionWaitShowsThePopup) {
+  EXPECT_FALSE(showsIndexPopup(IndexWait::None));
+  EXPECT_FALSE(showsIndexPopup(IndexWait::NextPage));
+  EXPECT_TRUE(showsIndexPopup(IndexWait::Position));
+}
+
+TEST(IndexWaitTest, AWaitingReaderKeepsTheSlicesGoingThroughAPress) {
+  InputFirst::Press held;
+  held.gestureOpen = true;
+  EXPECT_FALSE(InputFirst::mayRunSlice(indexSliceWork(IndexWait::None), held));
+  EXPECT_TRUE(InputFirst::mayRunSlice(indexSliceWork(IndexWait::NextPage), held));
+  EXPECT_TRUE(InputFirst::mayRunSlice(indexSliceWork(IndexWait::Position), held));
+  InputFirst::Press turn;
+  turn.turnWaiting = true;
+  EXPECT_FALSE(InputFirst::mayRunSlice(indexSliceWork(IndexWait::Position), turn));
+}
+
+TEST(LineIndexBuildTest, EstimateScalesThePagesLaidOutByTheBytes) {
+  EXPECT_EQ(LineIndexBuild::estimateTotal(10, 11, 1000, 10000, false), 100);
+  EXPECT_EQ(LineIndexBuild::estimateTotal(3, 4, 9000, 10000, false), 4);                // never below the pages known
+  EXPECT_EQ(LineIndexBuild::estimateTotal(0, 1, 0, 10000, false), 1);                   // nothing laid out yet
+  EXPECT_EQ(LineIndexBuild::estimateTotal(2000, 2001, 1500000, 3000000, false), 4000);  // product > 2^32
+  EXPECT_EQ(LineIndexBuild::estimateTotal(272, 272, 168000, 168000, true), 272);
+}
+
+TEST(LineIndexBuildTest, TheLiveEstimateFirmsUpToThePageCount) {
+  const std::string text = makeText();
+  FakeTxtPager pager(text);
+  host_clock::Ticking tick(1);
+  LineIndexBuild build(text.size());
+  ASSERT_EQ(build.step(pager, 0), LineIndexBuild::Status::Building);
+  ASSERT_EQ(build.step(pager, 0), LineIndexBuild::Status::Building);
+  EXPECT_EQ(
+      build.estimatedTotal(pager.offsets.size()),
+      LineIndexBuild::estimateTotal(build.pagesLaidOut(), pager.offsets.size(), build.cursor(), text.size(), false));
+  EXPECT_GT(build.estimatedTotal(pager.offsets.size()), static_cast<int>(pager.offsets.size()));
+  while (build.step(pager, 0) == LineIndexBuild::Status::Building) {
+  }
+  EXPECT_EQ(build.estimatedTotal(pager.offsets.size()), static_cast<int>(pager.offsets.size()));
+}

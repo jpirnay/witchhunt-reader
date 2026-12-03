@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "InputFirst.h"
+
 // What a page start carries: Markdown's, zero for TXT.
 struct LinePageState {
   uint8_t inCodeBlock = 0;  // 1: the page starts inside a fenced code block
@@ -43,6 +45,16 @@ class LineIndexBuild {
   size_t pagesLaidOut() const { return laidOut_; }
   uint32_t steps() const { return steps_; }  // calls of step() that ran
 
+  // The page count to show while building, from the pages known (the index's length).
+  int estimatedTotal(size_t pagesKnown) const {
+    return estimateTotal(static_cast<uint32_t>(laidOut_), static_cast<uint32_t>(pagesKnown),
+                         static_cast<uint32_t>(cursor_), static_cast<uint32_t>(fileSize_), complete());
+  }
+  // Complete, or nothing laid out: pagesKnown. Else the pages laid out scaled by the file size over the bytes they
+  // took, never below pagesKnown. In 64 bits: 2,000 pages of a 3 MB file overflow 32.
+  static int estimateTotal(uint32_t pagesLaidOut, uint32_t pagesKnown, uint32_t cursor, uint32_t fileSize,
+                           bool complete);
+
  private:
   size_t fileSize_;
   size_t cursor_ = 0;
@@ -52,3 +64,35 @@ class LineIndexBuild {
   bool started_ = false;
   Status status_ = Status::Building;
 };
+
+// What the reader waits for from the build, if anything.
+enum class IndexWait : uint8_t {
+  None,      // the page on screen is laid out; nothing waits on the build
+  NextPage,  // a forward turn from the last page laid out, owed to the next slice; no popup
+  Position,  // the target lies beyond the pages laid out: the Indexing popup
+};
+
+// Behind the popup only Back acts.
+constexpr bool showsIndexPopup(const IndexWait w) {
+  switch (w) {
+    case IndexWait::None:
+    case IndexWait::NextPage:
+      return false;
+    case IndexWait::Position:
+      return true;
+  }
+  return false;
+}
+
+// A slice the reader waits on goes on through a press (InputFirst.h); once the page asked for is up, the slices lay
+// out the pages after it and a press holds them.
+constexpr InputFirst::Work indexSliceWork(const IndexWait w) {
+  switch (w) {
+    case IndexWait::None:
+      return InputFirst::Work::ChapterBehindPage;
+    case IndexWait::NextPage:
+    case IndexWait::Position:
+      return InputFirst::Work::ChapterForPage;
+  }
+  return InputFirst::Work::ChapterForPage;
+}

@@ -3,6 +3,7 @@
 #include <Txt.h>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "CrossPointSettings.h"
@@ -29,7 +30,7 @@ class LineReaderActivity : public Activity, protected LinePager {
   const char* logTag;
 
   int currentPage = 0;
-  int totalPages = 1;
+  int totalPages = 1;  // the pages in pageOffsets: while the build runs, the pages known so far
   int pagesUntilFullRefresh = 0;
   ReaderUtils::InputDrainGuard inputDrainGuard;
   bool drainWasActive = false;
@@ -44,7 +45,49 @@ class LineReaderActivity : public Activity, protected LinePager {
   }
   int linesPerPage = 0;
   int viewportWidth = 0;
-  bool initialized = false;
+
+  // The index build, sliced on the loop task (serviceIndexBuild). Held by value: nothing to allocate, nothing to fail.
+  // Engaged while building. The loop task alone writes it and the wait below, under the RenderLock, so it reads them
+  // without the lock and render() with it.
+  std::optional<LineIndexBuild> indexBuild;
+  IndexWait indexWait = IndexWait::None;
+  // What a Position or NextPage wait waits for. Loop task only.
+  LineReadTarget readTarget;
+  // Render task, under the lock: this Position wait's popup is up (it is drawn once per wait).
+  bool indexPopupShown = false;
+  unsigned long indexBuildStartMs = 0;  // for the completion log
+
+  // The page index cache (index.bin): loaded whole or not at all, and written once a build completes.
+  virtual bool loadPageIndexCache() = 0;
+  virtual void savePageIndexCache() const = 0;
+  // Drops the index: pageOffsets, totalPages = 0. Markdown also drops its page states and headings.
+  virtual void clearPageIndex();
+  // The index is whole: from the cache, a completed build, or a build that failed (then for this session only).
+  // Markdown numbers its headings' pages here.
+  virtual void onIndexComplete() {}
+
+  // Loop task, RenderLock held: lays out the index for the current settings and orientation, aimed at `target`. A
+  // cache hit settles it at once; a miss starts the build and runs its first slice, so a first open's first render
+  // has page 1.
+  void prepareIndex(const LineReadTarget& target);
+  // Loop task, RenderLock and HalPowerManager::Lock held: one slice of the build, then settles the wait. Returns the
+  // wait it ended that needs the lock released to act on (NextPage: the turn), else None.
+  IndexWait runIndexSlice();
+  // Loop task, no lock held: a slice when a build runs and the gate lets it start (ReaderBuildSlice::run).
+  void serviceIndexBuild();
+  // Loop task, no lock held: sets the wait under the lock.
+  void waitForIndex(IndexWait wait);
+  // render(): true when the Indexing popup stands in for the page.
+  bool renderIndexWait();
+  // A starred page: shown at once when laid out, else behind the popup until the build reaches it.
+  void jumpToPage(int page);
+  // The page count shown: the estimate while building (status bar "~"), else the pages.
+  int shownPageCount() const;
+  // Where the reader is: the target it waits for, else the offset of the page shown (0 with none).
+  LineReadTarget currentReadTarget() const;
+  // A press on its way to a turn (ReaderBuildSlice::pressInFlight). A line-reader turn is currentPage++ and
+  // requestUpdate(), so the render asked for and not started is the turn that waits for the lock.
+  InputFirst::Press pressInFlight() const;
 
   // Cached settings for index-cache validation (font/margin/alignment changes
   // require re-indexing) and oriented layout for rendering.
@@ -82,11 +125,11 @@ class LineReaderActivity : public Activity, protected LinePager {
   virtual void onPageChanged() {}
 
   // Turns the reader to `orientation` (a CrossPointSettings::ORIENTATION) and saves it: the
-  // orientation action and auto-rotate. The page index is rebuilt by the next render.
+  // orientation action and auto-rotate. The page index is laid out again, aimed at the text shown.
   void applyOrientation(uint8_t orientation);
 
   // Page-turn helpers used by loop(); going forward past the last page
-  // launches the finished-book flow.
+  // launches the finished-book flow once the index is complete. Behind the popup they do nothing.
   void goToPreviousPage();
   void goToNextPage();
   void launchFinishedBookFlow();
@@ -126,6 +169,10 @@ class LineReaderActivity : public Activity, protected LinePager {
   void onEnter() override;
   void onExit() override;
   void loop() override;
+  // Polled by main.cpp on the loop task, the build's only writer, with no lock held. While the build runs: the loop
+  // runs fast when a slice could start, and auto-sleep waits, as for EPUB's Background-C.
+  bool skipLoopDelay() override;
+  bool preventAutoSleep() override;
   bool isReaderActivity() const override { return true; }
   ScreenshotInfo screenshotInfo() const override;
   bool shouldSkipPeriodicUpdate() const override;

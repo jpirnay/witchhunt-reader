@@ -573,13 +573,14 @@ the target the sliced build aims at.
 - Modify: `src/activities/reader/LineReaderActivity.{h,cpp}` (as in the table below)
 - Modify: `src/activities/reader/TxtReaderActivity.{h,cpp}`, `MdReaderActivity.{h,cpp}`:
   - Delete `initializeReader()`, `buildPageIndex()` and the popup code, and `initialized`
-    (`LineReaderActivity.h:39`).
+    (`LineReaderActivity.h:47`).
   - `loadPageIndexCache`/`savePageIndexCache` become protected overrides.
   - `render()` begins `if (!txt) return; if (renderIndexWait()) return;`.
-  - The status bars (TXT 325-335, MD 1021-1030) pass `shownPageCount()` and `pageCountApproximate =
+  - The status bars (TXT 313-323, MD 915-924) pass `shownPageCount()` and `pageCountApproximate =
     indexBuild.has_value()`.
 - Modify: `src/activities/reader/IndexingPopupGate.h:115-119`, `test/indexing_popup_gate/IndexingPopupGateTest.cpp`
-  (the `using` at line 13 and the test `TxtAndMarkdownIndexWhileThePopupPaintsWhereTheCardCanBeRead`) (P7)
+  (the `using` at line 13, the test `TxtAndMarkdownIndexWhileThePopupPaintsWhereTheCardCanBeRead`, and line 165 in
+  `NothingAsyncWhereTheDriverBlocks`) (P7)
 - Modify: `docs/background-rendering.md`:
   - After the lanes table (line 58), add a short section "TXT and Markdown index": loop task, `BG_BUILD_BUDGET_MS`
     slices under a try-lock, Background-C's `InputFirst` rules, and the popup only while the position lies beyond
@@ -653,7 +654,7 @@ the target the sliced build aims at.
 - TXT and Markdown `onButtonAction` first return when `showsIndexPopup(indexWait)`, except for
   `BTN_EXIT_READER` and `BTN_CYCLE_ORIENTATION`. `BTN_PAGE_FORWARD`/`BTN_PAGE_BACK` call the base helpers (P15).
 - The ±10 cases keep their clamp to `totalPages - 1`, the pages laid out.
-- TXT's two starred-page result handlers (`TxtReaderActivity.cpp:110-115`, `703-707`) call
+- TXT's two starred-page result handlers (`TxtReaderActivity.cpp:110-119`, `688-695`) call
   `jumpToPage(starred.pageNumber)`.
 - Markdown: while `indexBuild` is engaged, `onConfirmShortPress` returns false and `BTN_OPEN_TOC` does nothing (Task 7
   adds the wait). `clearPageIndex` and `onIndexComplete` are overridden as listed above.

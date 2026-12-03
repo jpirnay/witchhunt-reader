@@ -19,8 +19,9 @@ A Chinese novel is often a `.txt`, and that is where our CJK work stops. `TxtRea
 - no chapters (`TXT files have no headings/chapters`), and the setting for line spacing is ignored;
 - no language, so `ReaderActivity` calls `clearReaderLanguage()`: Chinese text in a Latin font draws boxes;
 - UTF-8 only;
-- the whole file is indexed on open (`buildPageIndex`), and `parseAndWrapLines` measures a line backwards, one character
-  at a time, with a temporary `substr` each step.
+- the whole file is still laid out to index it, though no longer whole on open: it builds in slices on the loop task
+  (`LineIndexBuild`, `LineReaderActivity::serviceIndexBuild`); and `parseAndWrapLines` measures a line backwards, one
+  character at a time, with a temporary `substr` each step.
 
 **The wrap's cost,** from a simulation of that loop at 28 characters a line, on a 1M-character novel with no ASCII spaces.
 These are counts, not device times:
