@@ -84,6 +84,7 @@
 #include "QuickOverridesActivity.h"
 #include "ReaderActivity.h"
 #include "ReaderBarsController.h"
+#include "ReaderBuildSlice.h"
 #include "ReaderGrayCanvas.h"
 #include "ReaderImageMode.h"
 #include "ReaderLayoutControls.h"
@@ -1414,9 +1415,10 @@ void EpubReaderActivity::serviceBackgroundWork() {
   // Input first (InputFirst.h): a pass that found no event still has a press on its way to one.
   const InputFirst::Press press = pressInFlight();
   if (currentSectionBuildActive) {
-    if (!InputFirst::mayRunSlice(InputFirst::chapterWork(askedPageDrawn), press)) return;
+    const InputFirst::Work work = InputFirst::chapterWork(askedPageDrawn);
+    if (!InputFirst::mayRunSlice(work, press)) return;
     // The page being read outranks the pages after it: its gray (BuildPageGray), a picture on it (LaneBeforeBuild).
-    if (!askBuildPageGray() && !stepImageLaneDuringBuild()) stepCurrentSectionBuild();
+    if (!askBuildPageGray() && !stepImageLaneDuringBuild()) stepCurrentSectionBuild(work, press);
     return;
   }
   if (!InputFirst::mayRunSlice(InputFirst::Work::LookAhead, press)) return;
@@ -1428,11 +1430,7 @@ void EpubReaderActivity::serviceBackgroundWork() {
 }
 
 InputFirst::Press EpubReaderActivity::pressInFlight() const {
-  InputFirst::Press press;
-  press.down = CooperativeAbort::shouldAbortLongTask();
-  press.gestureOpen = buttonEvents.isGestureInFlight();
-  press.turnWaiting = pageTurnWaitingForLock_.load(std::memory_order_acquire);
-  return press;
+  return ReaderBuildSlice::pressInFlight(buttonEvents, pageTurnWaitingForLock_.load(std::memory_order_acquire));
 }
 
 bool EpubReaderActivity::lookAheadMayRun() const {
@@ -2809,24 +2807,21 @@ void EpubReaderActivity::noteImageWarmMiss(const int spine, const int page) {
   slot.tries = 1;
 }
 
-void EpubReaderActivity::stepCurrentSectionBuild() {
-  // Don't contend with the render task for the lock while a refresh/render is in flight: a
-  // blocked loop task can't service input. peek() is true when the mutex is HELD (busy).
-  if (RenderLock::peek()) {
-    return;
-  }
-  RenderLock lock;
-  // A refresh in flight holds the panel's bus. Where the card is on another one and the build's memory is PSRAM, the
-  // slice runs through it, as an image decode does (HalCapabilities::decodesThroughRefresh): on the X4 Pro the build
-  // under the live bars sat out 1.3 s of refreshes in a 6.2 s rebuild. Where the card shares the bus, it runs through
-  // the refresh of the page the build drew, whose wait has let go of the bus (displayBuildPage).
-  BuildDuringRefresh::Slice slice;
-  slice.refreshPending = renderer.isRefreshPending();
-  // cppcheck-suppress knownConditionTrueFalse ; a constant of each board: false on a C3 build, true on the X4 Pro
-  slice.cardOffPanelBus = HalCapabilities::decodesThroughRefresh();
-  slice.buildPageWaitOffBus = buildPageWaitOffBus_.load(std::memory_order_acquire);
-  const bool refreshBlocks = BuildDuringRefresh::sliceWaits(slice);
-  if (!epub || !section || !section->hasActiveBuild() || refreshBlocks || imageProcessingActive_) {
+void EpubReaderActivity::stepCurrentSectionBuild(const InputFirst::Work work, const InputFirst::Press& press) {
+  // The gate (ReaderBuildSlice.h): the press, then the render lock, tried and never waited for, then a refresh in
+  // flight, which holds the panel's bus. Where the card is on another one and the build's memory is PSRAM, the slice
+  // runs through it, as an image decode does (HalCapabilities::decodesThroughRefresh): on the X4 Pro the build under
+  // the live bars sat out 1.3 s of refreshes in a 6.2 s rebuild. Where the card shares the bus, it runs through the
+  // refresh of the page the build drew, whose wait has let go of the bus (displayBuildPage).
+  ReaderBuildSlice::Request request;
+  request.work = work;
+  request.press = press;
+  request.buildPageWaitOffBus = &buildPageWaitOffBus_;
+  ReaderBuildSlice::run(renderer, request, [this] { runCurrentSectionSlice(); });
+}
+
+void EpubReaderActivity::runCurrentSectionSlice() {
+  if (!epub || !section || !section->hasActiveBuild() || imageProcessingActive_) {
     return;
   }
 
@@ -2902,17 +2897,8 @@ void EpubReaderActivity::stepCurrentSectionBuild() {
 #if DEBUG_BACKGROUND_WORK
   bgCounters_.cRuns++;
 #endif
-  Section::BuildStep step;
-  {
-    // Full clock for the slice, same reasoning as the Background-B slice: this runs on the loop
-    // task, and a build long enough to matter has already passed IDLE_DOWNCLOCK_MS with no
-    // button press, so main.cpp's idle saver has dropped the CPU to LOW_POWER_FREQ. The wall-clock
-    // BG_BUILD_BUDGET_MS is only checked between ~1 KB visitor chunks, so at 10 MHz one chunk
-    // overruns the whole budget and the slice stops being a slice. Worse here than for B: this is
-    // the build the reader is actually waiting on behind the "Indexing" popup.
-    HalPowerManager::Lock powerLock;
-    step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
-  }
+  // Full clock: the gate holds HalPowerManager::Lock around the slice (ReaderBuildSlice.h).
+  const Section::BuildStep step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
   checkHeapIntegrity("after_c_slice");
 
   if (step == Section::BuildStep::More) {
@@ -8176,15 +8162,14 @@ bool EpubReaderActivity::skipLoopDelay() {
   // would only spin on yield(). Where the loop and render tasks share a core at the same priority, that spin halves
   // the render: the X4 Pro streamed the first page's planes in 183-212 ms each, against 52 ms with the loop idle
   // (2026-11-16). The loop's short sleep instead costs the build at most one sleep once the pass is done.
-  if (RenderLock::peek()) return false;
   // Nor while a press holds the slices back (InputFirst): every pass would find the gate shut. X3, 2026-11-17, a
   // press during the chapter's build: about three passes a millisecond until the key was let go. The loop's short
-  // sleep is also the pace a key is read at with nothing building.
+  // sleep is also the pace a key is read at with nothing building. ReaderBuildSlice::sliceWouldRun asks both.
   const InputFirst::Press press = pressInFlight();
   if (loopHintCurrentBuild_) {
-    return InputFirst::mayRunSlice(InputFirst::chapterWork(loopHintAskedPageDrawn_), press);
+    return ReaderBuildSlice::sliceWouldRun(InputFirst::chapterWork(loopHintAskedPageDrawn_), press);
   }
-  return loopHintBackgroundBuild_ && InputFirst::mayRunSlice(InputFirst::Work::LookAhead, press);
+  return loopHintBackgroundBuild_ && ReaderBuildSlice::sliceWouldRun(InputFirst::Work::LookAhead, press);
 }
 
 bool EpubReaderActivity::shouldSkipPeriodicUpdate() const {

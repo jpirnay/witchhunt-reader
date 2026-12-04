@@ -1018,8 +1018,11 @@ class EpubReaderActivity final : public Activity {
   // highest reader-build priority (ahead of A and B). On a newly built target page or on
   // completion it posts a requestUpdate() so the render task draws it; on completion it resolves
   // the nav target and transitions back to READING; on a failed/degraded build it latches a
-  // blocking-rebuild fallback. Serialises against the render task via RenderLock.
-  void stepCurrentSectionBuild();
+  // blocking-rebuild fallback. The slice starts through ReaderBuildSlice::run, which tries the
+  // render lock and skips the tick when it is held. `work` and `press` are serviceBackgroundWork's.
+  void stepCurrentSectionBuild(InputFirst::Work work, const InputFirst::Press& press);
+  // The slice itself, with the render lock and HalPowerManager::Lock held (ReaderBuildSlice::run).
+  void runCurrentSectionSlice();
   // How the current section's (re)build should run. Resident/Released are both incremental
   // Background-C builds (responsive, build-while-you-read); they differ only in whether the
   // secondary buffer stays in RAM or is freed for headroom on a tight heap. Blocking is the old
