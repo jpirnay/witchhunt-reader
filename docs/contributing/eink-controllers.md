@@ -63,21 +63,33 @@ The SDK has more drivers (`Ed2208M5Driver`, `M5OfficialDriver`, `It8951Driver`, 
 - Refreshes run the built-in OTP waveforms, chosen by the update-sequence byte (`0x22`); the X4
   profile uses `0xFC` for FAST, `0xD7` for HALF and `0xF7` for FULL. A custom 105-byte LUT (`0x32`)
   is loaded only for grayscale.
+- Temperature: init selects the internal sensor (`0x18` = `0x80`), which FAST and FULL load. HALF
+  and the grayscale LUT path write a forced temperature to `0x1A` instead (`halfRefreshTemp`,
+  `0x5A` = 90 °C; SSD1677 P 18/47, P 26/47), which picks the OTP range and is not a measurement.
 - BUSY is high while busy.
 
 ### UltraChip UC81xx (UC8253, UC8279d, UC8179, UC8279)
 
 - Two RAM planes, DTM1 (`0x10`, "old") and DTM2 (`0x13`, "new"), one framebuffer each.
-- **The controller keeps its own baseline:** after every refresh DTM1 holds the displayed frame. The
-  driver writes it back in `displayFinish()`; the X3's UC8253 does so only after a full sync, because
-  after a FAST, HALF or one-pass refresh the controller has already put the frame there (#860, from
-  Free-Ink/freeink-sdk#220). The host's `prev` is ignored, except by the Murphy's
+- **The controller can keep its own baseline:** with CDI N2OCP set (bit 3, off by default; UC8179c
+  p. 27) it copies DTM2 to DTM1 after a refresh, so DTM1 holds the displayed frame. The X3 and UC8179
+  drivers set it (CDI `0x29` and `0xA9`); the UC8253c has no such bit, and we have no UC8279 sheet to
+  check the UC8279 drivers' values against. The driver writes DTM1 back in `displayFinish()`; the X3
+  driver (`Uc8253X3Driver`, though the original X3's chip is a UC8179c) does so only after a full
+  sync, because after a FAST, HALF or one-pass refresh N2OCP has already put the frame there (#860,
+  from Free-Ink/freeink-sdk#220). The host's `prev` is ignored, except by the Murphy's
   `Uc8253MurphyDriver`, which writes `prev` into DTM1 for a FAST and takes a full refresh without it.
 - CDI (`0x50`) chooses whether a bank selects per pixel on (old, new) or ignores the old plane.
 - Waveforms: UC8253 loads five LUT registers per bank (VCOM, WW, BW, WB, BB at `0x20`-`0x24`).
-  UC8179 runs the OTP waveforms but needs an explicit PLL, booster and VCOM bring-up, without which
-  it develops no image. The UC8279 drivers load raw OEM banks for grayscale (XTF_AA and
-  XTF_PRE_BW_MID, plus XTH4 on the UC8279d).
+  UC8179 runs the OTP waveforms. Its init writes PSR, TRES, GSST, PFS, the booster (BTST) and the
+  gate scan; it writes neither PLL nor VCOM_DC. Only the direct-grayscale loader sets those, and
+  the AA path switches PLL to 40 Hz around a slower image waveform. The UC8279 drivers load raw OEM
+  banks for grayscale (XTF_AA and XTF_PRE_BW_MID, plus XTH4 on the UC8279d).
+- Forced temperatures: the UC8179 driver sets CCSET TSFIX and writes TSSET before every refresh
+  (`0x1E` = 30 °C for a full refresh, `0x5A` = 90 °C for a fast one; UC8179c p. 38-39, p. 48), and
+  so does the UC8279 X4 driver; the X3's UC8279d driver writes them only for AA preconditioning.
+  These pick an OTP waveform range and are not
+  measurements. No driver reports the panel's temperature to the firmware.
 - Partial-window commands PTL (`0x90`), PTIN (`0x91`) and PTOUT (`0x92`) exist. The drivers use them
   for whole-panel partial refreshes and windowed grayscale preconditioning. Of the drivers our
   builds link, the SSD1677 and the UC8279 X4 drivers implement a real `displayWindow()` (the UC8279
