@@ -523,6 +523,14 @@ and #223 (Katie Paxton-Fear), with each panel's own doses (`lut/Uc8179Gray16Luts
   new levels' measured L*. Full-screen grays 0-255 against the sweep's own black and white: worst error 5.3 to 2.7 L*,
   mean 2.6 to 1.0, and now rising at every step. A 16-level picture takes 2.40 s on a clean screen. The design doses
   stay as `kGray16Design*`, for the reference-table test.
+- **Picco tone target (2026-12-04).** The dither aimed each gray at its L* stretched evenly over the panel's 7.9..70.6.
+  Against the panel's white that lifts a dark picture's shadows by a share of the black, and dark sleep covers looked
+  flat. The driver now aims at `kGray16TargetTenths` (SDK `lut/Ssd2677Gray16Luts.h`): halfway in L* between that
+  stretch and black-point compensation in luminance, where the gray's luminance is scaled between the panel's black and
+  white luminance. Gray 64 now aims at 22.4 instead of 24.9 L*, gray 128 at 39.4 instead of 41.5; black and white keep
+  their levels. The 50 % was chosen by eye on two sleep covers, one dark and one light. Strengths 0-100 % were switched
+  at runtime in a test build: 75 % and 100 % came out too dark, and 25 % was about as good as 50 %. A second full clear
+  before the image, the start #223's levels were measured from, made no visible difference, so one clear stays. The X4 Pro keeps the even stretch: `canvasToLevels()` takes a target table only from a panel that passes one.
 
 **Limits.** X4 Pro units with SSD1677 or UC8279 keep four levels. PNG sleep images stay at four levels on the X4 Pro
 and the Picco: the PNG decoder paints the canvas only in builds where `HalDisplay::kMayLendGray8Canvas` (the T5S3),
