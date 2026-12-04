@@ -548,6 +548,48 @@ half of the 4.5 s from app start to page.
 
 **Next.** Decide in the refresh-mode review, with photographs of a gray cover replaced by `_half` against the full sync.
 
+## Picco: a gray picture's area reads lighter on the next page
+
+**Open, seen 2026-12-04, by eye only.** On the BOOX Picco, the page drawn after a page with a gray picture shows the
+picture's area slightly lighter than the paper around it. The owner saw it four times out of four:
+- on master before #1024 (5f177bbf2, SDK afd8c972) and on freeink-sdk #15's test image;
+- each with the chapter cache warm and cold.
+
+It came up during #15's device run and does not come from #15.
+
+**How it was shown: serial jumps, not page turns.**
+- `CMD:ACT:READER:/test/people.epub@80:1` opened the author photo in *People We Meet on Vacation* (spine 79, page 0 in
+  the log), then `@14:1` opened a text page.
+- A jump reopens the book, so both pages came up with a HALF refresh followed by the gray pass:
+  - the photo page logged `triggerDisplay mode=HALF` and `Deferred AA: ... gray=269ms`;
+  - the text page logged `triggerGrayscaleFrame mode=HALF`.
+- Settings: Text anti-aliasing on, one-pass text AA on, Image rendering "Display", Refresh after image pages off.
+- Not checked: whether an ordinary FAST turn off a picture page shows it too.
+
+**Not caused by the Picco's tone target (#1024).** The master build predates it, and reader pictures on the Picco do
+not go through the 16-level canvas: `HalDisplay::kMayLendGray8Canvas` is set only for the T5S3
+(`lib/hal/HalDisplay.h:313`).
+
+**A lead, not tested.**
+- After a gray pass the driver flags the page's gray pixels (`_grayPending`). The next B/W frame starts each of them
+  opposite its target, "so the differential waveform drives each of them". See `Ssd2677Driver::displayStart()`,
+  `freeink-sdk/libs/display/FreeInkDisplay/src/driver/Ssd2677Driver.cpp:231-236` at afd8c972.
+- So a photo pixel that is white on the next page gets the black-to-white row from gray, while the paper around it
+  gets white-to-white.
+- HALF runs `lut_picco_se0400_full` (`lut/Ssd2677Luts.h:32`). If that row overshoots white when it starts from gray,
+  the area reads lighter.
+- The rest pass of one-pass text decides its own drives from gray to white (`restTextDrives()`,
+  `driver/RestTextCodes.h:22`). It is the other path to check.
+
+**Next.**
+- Photograph the area against the paper, or measure it with the reference card, after the jump above and after a FAST
+  turn off the photo page.
+- Refresh after image pages is on by default but off on this Picco. It adds a HALF on the turn after a picture page
+  (`pendingHalfRefreshAfterImagePage` in `src/activities/reader/EpubReaderActivity.cpp`). The jumps already ran a
+  HALF and still showed the area, so the setting is not expected to hide it. Check that on a FAST turn with the
+  setting on.
+- If the black-to-white row from gray is the cause, try a gentler drive for flagged gray pixels that end white.
+
 ## For the next SDK resync
 
 Two open Free-Ink PRs would break this firmware silently if they land as they are. Both were still open at the
