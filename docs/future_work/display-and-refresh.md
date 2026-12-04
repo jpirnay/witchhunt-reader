@@ -520,6 +520,12 @@ gray-level plan) is in [grayscale-aa-rendering.md](../grayscale-aa-rendering.md#
   resets it.
 - **16-level text (Picco):** has no soft level under #871's paths; the pull pass pulls deep levels back instead. The
   firmware does not use 16-level text.
+- **Tone target, other panels:** only the Picco's 16-level dither aims halfway toward black-point compensation in
+  luminance (`kGray16TargetTenths`). The X4 Pro's 16 levels and every 4-level table (#873, which aims at an even L*
+  ramp between the panel's own black and white) still lift a dark picture's shadows. That matters most on the Murphy,
+  whose glass spans only 7:1. Not looked at on those panels. The Picco's 50 % was judged by one person on two covers.
+- **Sleep cover filter on the Picco:** the Adaptive filter together with the new tone target looked best on both
+  covers. The filter's default is still None on every board.
 
 ## X3 wake refresh: 2.3 s of waveform (for the review of all refresh modes)
 
