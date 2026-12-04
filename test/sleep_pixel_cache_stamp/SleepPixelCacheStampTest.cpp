@@ -80,16 +80,19 @@ TEST(SleepPixelCacheStamp, TrailingBytesOfAnotherKindAreNoStamp) {
 }
 
 // A cache stamped by an earlier version holds pixels this one would not draw: "SPS1" caches from the X4 Pro and the
-// Picco took the 16-level Equalize curve into four levels. It is not replayed, whatever file it was decoded from.
+// Picco took the 16-level Equalize curve into four levels, "SPS2" caches of the 1-bit filters the 4-level dither. It is
+// not replayed, whatever file it was decoded from.
 TEST(SleepPixelCacheStamp, AStampOfAnEarlierVersionNeverMatches) {
-  HalFile cache = decodedCache();
   const SourceStamp source = stamp(48213, 0x5B37, 0x6C2A);
-  uint8_t version1[sleep_pixel_cache::kBytes] = {'S', 'P', 'S', '1'};
-  memcpy(version1 + 4, &source.size, sizeof(source.size));
-  memcpy(version1 + 8, &source.date, sizeof(source.date));
-  memcpy(version1 + 10, &source.time, sizeof(source.time));
-  cache.write(version1, sizeof(version1));
-  EXPECT_FALSE(sleep_pixel_cache::matches(cache, kPixelBytes, source, kHeaderBytes));
+  for (const char version : {'1', '2'}) {
+    HalFile cache = decodedCache();
+    uint8_t earlier[sleep_pixel_cache::kBytes] = {'S', 'P', 'S', static_cast<uint8_t>(version)};
+    memcpy(earlier + 4, &source.size, sizeof(source.size));
+    memcpy(earlier + 8, &source.date, sizeof(source.date));
+    memcpy(earlier + 10, &source.time, sizeof(source.time));
+    cache.write(earlier, sizeof(earlier));
+    EXPECT_FALSE(sleep_pixel_cache::matches(cache, kPixelBytes, source, kHeaderBytes)) << "SPS" << version;
+  }
 
   HalFile current = decodedCache();
   ASSERT_TRUE(sleep_pixel_cache::append(current, kPixelBytes, source));

@@ -89,6 +89,8 @@ class Atkinson1BitDitherer {
   }
 
   ~Atkinson1BitDitherer() { delete[] errorRows; }
+  // False when the error rows could not be had: processPixel() then thresholds without diffusing anything.
+  bool active() const { return errorRows != nullptr; }
 
   // The heap the constructor takes beside the object: its three error rows.
   static size_t errorRowBytesFor(const int width) { return static_cast<size_t>(width + 4) * 3 * sizeof(int16_t); }
