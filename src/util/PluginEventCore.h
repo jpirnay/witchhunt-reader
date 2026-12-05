@@ -96,6 +96,11 @@ const char* eventBook(JsonVariantConst vars);
 // Whether a book's flat <book>.meta.json holds a non-empty string or a whole number under a key hashing to `wanted`.
 bool metaMatches(const std::string& json, uint32_t wanted);
 
+// Takes the sleep.enter lines about `book` ("" for a sleep outside a book) out of a queue, in place, and returns how
+// many went: a newer sleep.enter for the same book replaces them, so a queue that waited through many sleeps sends one
+// request per book rather than one per sleep. A line it cannot read stays for the drain to judge.
+size_t dropQueuedSleepEnter(std::string& outbox, const char* book);
+
 // Whether a queue holds an event whose bit is set in `connectMask`.
 bool outboxWantsConnect(const std::string& outbox, uint8_t connectMask);
 

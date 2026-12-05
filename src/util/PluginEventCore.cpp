@@ -130,6 +130,29 @@ SleepJoinRecord afterSleepJoinSkipped(SleepJoinRecord r) {
 
 SleepJoinRecord afterDrain(SleepJoinRecord) { return SleepJoinRecord{}; }
 
+size_t dropQueuedSleepEnter(std::string& outbox, const char* book) {
+  // eventLine() writes "e" first, so only these lines are parsed.
+  char prefix[40];
+  const int prefixLen = snprintf(prefix, sizeof(prefix), "{\"e\":\"%s\"", eventName(Event::SleepEnter));
+  size_t dropped = 0;
+  size_t pos = 0;
+  while (pos < outbox.size()) {
+    const size_t nl = outbox.find('\n', pos);
+    const size_t end = nl == std::string::npos ? outbox.size() : nl + 1;
+    if (outbox.compare(pos, prefixLen, prefix) == 0) {
+      JsonDocument doc;
+      if (JsonText::parse(doc, outbox.data() + pos, end - pos) == DeserializationError::Ok &&
+          strcmp(eventBook(doc["vars"]), book) == 0) {
+        outbox.erase(pos, end - pos);
+        dropped++;
+        continue;
+      }
+    }
+    pos = end;
+  }
+  return dropped;
+}
+
 bool outboxWantsConnect(const std::string& outbox, const uint8_t connectMask) {
   for (size_t i = 0; i < kEventCount; i++) {
     if (!(connectMask & (1u << i))) continue;

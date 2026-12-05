@@ -403,7 +403,10 @@ one line per event (`{"e", "id", "ts", "vars"}`). A line is at most 512 bytes;
 a queue over 4 KB is dropped whole, as its events are stale by then. Delivery is
 at least once and in order per plugin: an event leaves the queue when its
 request answers 2xx (a download: when its file is in place), and the first
-failure stops that plugin's queue until the next try. A plugin whose handlers
+failure stops that plugin's queue until the next try. A `sleep.enter` takes the
+place of that plugin's queued `sleep.enter` events about the same book (or, out
+of a book, of those out of a book), so a queue that waited through many sleeps
+sends the last of them, not one request per sleep. A plugin whose handlers
 this firmware cannot run has its queue removed.
 
 **When it is sent.** Whenever the reader joins Wi-Fi through its network picker

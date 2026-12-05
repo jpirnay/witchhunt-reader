@@ -519,3 +519,56 @@ TEST(SleepJoinBackoff, SkippedSaturates) {
   r.skipped = 3;
   EXPECT_EQ(afterSleepJoinSkipped(r).skipped, 4);
 }
+
+// A sleep.enter replaces the plugin's queued ones about the same book, so a queue that waited through many sleeps sends
+// one request per book rather than one per sleep (each a monthwallpaper download of 20-60 s on the X3).
+namespace {
+std::string sleepEnter(const char* book, const char* id) {
+  if (book == nullptr) return eventLine(Event::SleepEnter, nullptr, 0, id, kT);
+  const Var vars[] = {{"book", book}, {"percent", "10"}, {"end_percent", "12"}};
+  return eventLine(Event::SleepEnter, vars, 3, id, kT);
+}
+}  // namespace
+
+TEST(SleepEnterMerge, TheQueuedOnesForTheSameBookGo) {
+  std::string outbox = sleepEnter("/a.epub", "1") + sleepEnter("/a.epub", "2");
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 2u);
+  EXPECT_EQ(outbox, "");
+}
+
+TEST(SleepEnterMerge, AnotherBooksStays) {
+  const std::string b = sleepEnter("/b.epub", "2");
+  std::string outbox = sleepEnter("/a.epub", "1") + b + sleepEnter("/a.epub", "3");
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 2u);
+  EXPECT_EQ(outbox, b);
+}
+
+TEST(SleepEnterMerge, ASleepOutsideABookReplacesOnlyTheOnesOutsideABook) {
+  const std::string a = sleepEnter("/a.epub", "2");
+  std::string outbox = sleepEnter(nullptr, "1") + a + sleepEnter(nullptr, "3");
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, ""), 2u);
+  EXPECT_EQ(outbox, a);
+}
+
+TEST(SleepEnterMerge, OtherEventsAboutTheBookStay) {
+  const Var vars[] = {{"book", "/a.epub"}, {"percent", "10"}, {"end_percent", "12"}};
+  const std::string exit = eventLine(Event::ReaderExit, vars, 3, "1", kT);
+  std::string outbox = exit + sleepEnter("/a.epub", "2") + exit;
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 1u);
+  EXPECT_EQ(outbox, exit + exit);
+}
+
+TEST(SleepEnterMerge, ATornLineStaysForTheDrainToJudge) {
+  const std::string torn = sleepEnter("/a.epub", "1").substr(0, 30) + "\n";
+  std::string outbox = torn;
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 0u);
+  EXPECT_EQ(outbox, torn);
+}
+
+TEST(SleepEnterMerge, AFinalLineWithoutItsNewlineIsReadToo) {
+  const std::string b = sleepEnter("/b.epub", "1");
+  std::string outbox = b + sleepEnter("/a.epub", "2");
+  outbox.pop_back();
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 1u);
+  EXPECT_EQ(outbox, b);
+}

@@ -56,6 +56,33 @@ bool readSmallFile(const std::string& path, std::string& out) {
   return Storage.readFileToString("PEVT", path, kMaxSmallFile, out);
 }
 
+// Queues a sleep.enter in the place of the plugin's queued ones about the same book (dropQueuedSleepEnter()): the
+// outbox is rewritten without them and with `line` at its end. False when none was queued, or when the outbox cannot
+// be read or rewritten, or is over the limit: the caller then appends, as for any event (and drops a queue over the
+// limit).
+bool replaceQueuedSleepEnter(const Subscriber& s, const std::string& path, const std::string& line, const char* book) {
+  if (!Storage.exists(path.c_str()) || !heapHasBlockFor(kMaxOutboxBytes + kMaxEventLine)) return false;
+  std::string raw;
+  if (!Storage.readFileToString("PEVT", path, kMaxOutboxBytes + kMaxEventLine, raw)) return false;
+  const size_t dropped = dropQueuedSleepEnter(raw, book);
+  if (dropped == 0 || raw.size() > kMaxOutboxBytes) return false;
+  // Into a sibling first, so a failed write leaves the queue as it was (sending one again beats losing one).
+  const std::string tmp = path + ".tmp";
+  HalFile file;
+  bool written = Storage.openFileForWrite("PEVT", tmp, file);
+  written = written && file.write(raw.data(), raw.size()) == raw.size();
+  written = written && file.write(line.data(), line.size()) == line.size();
+  if (file) written = file.close() && written;
+  if (!written || !FileReplace::replace(tmp.c_str(), path.c_str())) {
+    Storage.remove(tmp.c_str());
+    LOG_ERR("PEVT", "%s: outbox rewrite failed", s.name);
+    return false;
+  }
+  LOG_DBG("PEVT", "%s: queued %s in the place of %u", s.name, eventName(Event::SleepEnter),
+          static_cast<unsigned>(dropped));
+  return true;
+}
+
 }  // namespace
 
 int64_t trustedEpoch() { return HalClock::isSynced() && !HalClock::isStaleRestore() ? HalClock::now() : 0; }
@@ -156,6 +183,7 @@ void emit(const Event e, const Var* vars, const size_t count) {
       if (meta.empty() || !metaMatches(meta, wanted)) continue;
     }
     const std::string path = outboxPath(s);
+    if (e == Event::SleepEnter && replaceQueuedSleepEnter(s, path, line, book)) continue;
     HalFile file = Storage.open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND);
     if (!file) {
       LOG_ERR("PEVT", "%s: cannot open the outbox", s.name);
