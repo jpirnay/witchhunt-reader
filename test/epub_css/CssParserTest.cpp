@@ -65,6 +65,43 @@ TEST(CssParserDeclarations, ImageWidthImportant) {
   ASSERT_EQ(style.imageWidth.value, cssNumber(50));
 }
 
+// `height: 100vh` on a cover was read as 100 px: the number was kept and the unit dropped.
+TEST(CssParserDeclarations, ViewportUnitsKeepTheirUnit) {
+  const CssStyle cover = CssParser::parseInlineStyle("HEIGHT: 100VH");
+  ASSERT_TRUE(cover.hasImageHeight());
+  EXPECT_EQ(CssUnit::ViewportHeight, cover.imageHeight.unit);
+  EXPECT_EQ(cssNumber(100), cover.imageHeight.value);
+  const CssStyle sized = CssParser::parseInlineStyle("width: 12.5vw; height: 30vmin");
+  EXPECT_EQ(CssUnit::ViewportWidth, sized.imageWidth.unit);
+  EXPECT_EQ(cssNumber(125, 10), sized.imageWidth.value);
+  EXPECT_EQ(CssUnit::ViewportMin, sized.imageHeight.unit);
+  EXPECT_EQ(CssUnit::ViewportMax, CssParser::parseInlineStyle("height: 40vmax").imageHeight.unit);
+  // Every property a length is read for, not only an image's size.
+  const CssStyle block = CssParser::parseInlineStyle("margin: 25vh 5vw; text-indent: 3vw; padding-bottom: 1vmax");
+  EXPECT_EQ(CssUnit::ViewportHeight, block.marginTop.unit);
+  EXPECT_EQ(CssUnit::ViewportWidth, block.marginRight.unit);
+  EXPECT_EQ(CssUnit::ViewportHeight, block.marginBottom.unit);
+  EXPECT_EQ(CssUnit::ViewportWidth, block.textIndent.unit);
+  EXPECT_EQ(CssUnit::ViewportMax, block.paddingBottom.unit);
+}
+
+// svh, lvh and dvh differ only where a browser's toolbars come and go; a page has none.
+TEST(CssParserDeclarations, SmallLargeAndDynamicViewportUnitsAreThePlainOnes) {
+  const struct {
+    const char* declaration;
+    CssUnit unit;
+  } cases[] = {
+      {"height: 100svh", CssUnit::ViewportHeight}, {"height: 100lvh", CssUnit::ViewportHeight},
+      {"height: 100dvh", CssUnit::ViewportHeight}, {"height: 50svw", CssUnit::ViewportWidth},
+      {"height: 50dvmin", CssUnit::ViewportMin},   {"height: 50lvmax", CssUnit::ViewportMax},
+  };
+  for (const auto& c : cases) {
+    const CssStyle style = CssParser::parseInlineStyle(c.declaration);
+    ASSERT_TRUE(style.hasImageHeight()) << c.declaration;
+    EXPECT_EQ(c.unit, style.imageHeight.unit) << c.declaration;
+  }
+}
+
 // Issue #388: every value but `none` used to read as Block, so a <span> styled display:inline
 // could not be told from one styled display:block -- and the parser lays out only the latter
 // as a block. Block-level values are Block; every other shown value is Inline.

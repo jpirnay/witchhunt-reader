@@ -159,7 +159,8 @@ class CssParser {
   //      ended the sheet before it. Otherwise the rule records and the index are as v35 wrote them.
   // v37: a length is 16.16 fixed point (CssLength), the font-size multiplier and the line-height TextScale (u32);
   //      floats before. The payload's size is unchanged.
-  static constexpr uint8_t CSS_CACHE_VERSION = 37;
+  // v38: vw, vh, vmin and vmax (and their s/l/d forms) keep their unit, CssUnit 6-9; a v37 cache holds them as pixels.
+  static constexpr uint8_t CSS_CACHE_VERSION = 38;
   // Bytes before the complex-rule table and the sorted offset index: version(1) + ruleCount(2) +
   // totalSelectorCandidates(4) + unsupportedSelectorSkips(4) + flags(1) + complexTableBytes(2).
   static constexpr uint32_t CSS_CACHE_HEADER_BYTES = 14;
@@ -679,7 +680,7 @@ class CssParser {
    *  string mark, an unknown keyword or no keyword at all. */
   static std::optional<uint8_t> parseTextEmphasisStyle(std::string_view value);
   static CssLength interpretLength(std::string_view val);
-  /** Returns true only when a numeric length was parsed (e.g. 2em, 50%). False for auto/inherit/initial. */
+  /** Returns true only when a numeric length was parsed (e.g. 2em, 50%, 100vh). False for auto/inherit/initial. */
   static bool tryInterpretLength(std::string_view val, CssLength& out);
   /** width:/height: on an image. Returns true when the declaration applies, with `out` holding
    *  either the length or the CssUnit::Auto marker; false for values we ignore. */
