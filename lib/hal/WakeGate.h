@@ -168,3 +168,16 @@ class FreshPress {
   bool releasing_ = false;
   unsigned long releasedSince_ = 0;
 };
+
+// Whether the pin reads released at every POLL_INTERVAL_MS step across BOUNCE_TOLERANCE_MS. One reading is not enough
+// where a held press passed on as released would wake the device from its own sleep gesture: a contact bounce mid-hold
+// reads released for a moment, the dropout WakeGate tolerates. A pressed reading answers at once, so a held button
+// costs no wait.
+template <typename Pressed, typename Wait>
+bool releasedThroughout(Pressed pressed, Wait wait) {
+  for (unsigned long t = 0;; t += WakeGate::POLL_INTERVAL_MS) {
+    if (pressed()) return false;
+    if (t >= WakeGate::BOUNCE_TOLERANCE_MS) return true;
+    wait(WakeGate::POLL_INTERVAL_MS);
+  }
+}

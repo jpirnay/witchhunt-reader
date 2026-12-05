@@ -1,6 +1,9 @@
 // WakeGate: the boot wake gate's press classification, sampled at fixed times. FreshPress: which press is new.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <vector>
+
 #include "WakeGate.h"
 
 namespace {
@@ -171,6 +174,45 @@ TEST(FreshPress, AReleaseAfterARefusalArmsItAgain) {
   FreshPress p = FreshPress(false);
   EXPECT_FALSE(release(p, 0, 200));
   EXPECT_TRUE(p.sample(true, 210));
+}
+
+// A pin read at fixed steps: reading i is pressedAt[i], the last one repeating; the waits only add up.
+struct ScriptedPin {
+  std::vector<bool> pressedAt;
+  size_t reads = 0;
+  unsigned long waitedMs = 0;
+};
+
+bool releasedOn(ScriptedPin& pin) {
+  return releasedThroughout([&] { return pin.pressedAt[std::min(pin.reads++, pin.pressedAt.size() - 1)]; },
+                            [&](const unsigned long ms) { pin.waitedMs += ms; });
+}
+
+TEST(ReleasedThroughout, APinReleasedAcrossTheBounceWindowIsReleased) {
+  ScriptedPin pin{{false}};
+  EXPECT_TRUE(releasedOn(pin));
+  EXPECT_GE(pin.waitedMs, WakeGate::BOUNCE_TOLERANCE_MS);
+}
+
+TEST(ReleasedThroughout, AHeldPinIsNotReleasedAndCostsNoWait) {
+  ScriptedPin pin{{true}};
+  EXPECT_FALSE(releasedOn(pin));
+  EXPECT_EQ(pin.reads, 1u);
+  EXPECT_EQ(pin.waitedMs, 0u);
+}
+
+TEST(ReleasedThroughout, AHoldWhoseFirstReadingIsABounceIsNotReleased) {
+  // The sleep hold still down at the restart, first read inside a contact bounce: released for 40 ms, then held.
+  ScriptedPin pin{{false, false, false, false, false, true}};
+  EXPECT_FALSE(releasedOn(pin));
+}
+
+TEST(ReleasedThroughout, APressAtTheWindowsLastReadingCounts) {
+  // Readings every POLL_INTERVAL_MS from 0 to BOUNCE_TOLERANCE_MS inclusive: the last one is pressed.
+  std::vector<bool> readings(WakeGate::BOUNCE_TOLERANCE_MS / WakeGate::POLL_INTERVAL_MS, false);
+  readings.push_back(true);
+  ScriptedPin pin{readings};
+  EXPECT_FALSE(releasedOn(pin));
 }
 
 }  // namespace

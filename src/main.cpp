@@ -1030,7 +1030,9 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   // The screen is up and the reader closed (its reader.exit queued): the queue goes from a clean boot, which restarts
   // into this function to finish the sleep.
   if (sendEventsFromCleanBoot) {
-    sleepEventsPowerReleased = HalGPIO::powerPinPressed() ? 0 : SLEEP_EVENTS_POWER_RELEASED;
+    sleepEventsPowerReleased = releasedThroughout(HalGPIO::powerPinPressed, [](const unsigned long ms) { delay(ms); })
+                                   ? SLEEP_EVENTS_POWER_RELEASED
+                                   : 0;
     armSilentReboot(fromTimeout ? SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT
                                 : SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS);
     LOG_INF("PEVT", "events wait for a connection: sending them from a clean boot");
