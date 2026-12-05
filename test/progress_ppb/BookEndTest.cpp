@@ -1,0 +1,110 @@
+// The book's end in the percent a page reports (src/activities/reader/BookEnd.h).
+//
+// The EPUB reader records the percent of a page's top in progress.bin, which Home, the Library and the sleep screen
+// show. A book left on its last page read short of 100 % there (95 % on the last of 10 pages of a last chapter that is
+// half the book), while rounding read a long book's last pages as 100 % before its end. The plugin events had
+// the rule already: 100 on the last page and on no other.
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "Epub/ProgressPpb.h"
+#include "activities/reader/BookEnd.h"
+
+namespace {
+
+// A book of three spine items, the last half of it, in 10 pages.
+constexpr uint32_t kBookBytes = 100000;
+constexpr uint32_t kBeforeLast = 50000;
+constexpr uint32_t kLastBytes = 50000;
+constexpr int kSpines = 3;
+constexpr int kLastPages = 10;
+
+// Where the top of `page` of the last spine falls in the book, as Epub::calculateProgress gives it.
+ProgressPpb lastSpineTop(const int page, const int pageCount) {
+  return ProgressPpb::across(kBeforeLast, kLastBytes, kBookBytes, ProgressPpb::of(page, pageCount));
+}
+
+TEST(BookEnd, LastPageOfTheLastSpineReportsHundred) {
+  const int top = lastSpineTop(kLastPages - 1, kLastPages).percentHalfUp();
+  ASSERT_EQ(top, 95);
+  EXPECT_EQ(BookEnd::pagePercent(top, kSpines - 1, kSpines, kLastPages - 1, kLastPages), 100);
+}
+
+TEST(BookEnd, OnePageLastSpineReportsHundredOnArrival) {
+  // The page's top is the spine's start, half way into the book.
+  const int top = lastSpineTop(0, 1).percentHalfUp();
+  ASSERT_EQ(top, 50);
+  EXPECT_EQ(BookEnd::pagePercent(top, kSpines - 1, kSpines, 0, 1), 100);
+}
+
+TEST(BookEnd, PagePastTheCountStillCounts) {
+  EXPECT_EQ(BookEnd::pagePercent(95, kSpines - 1, kSpines, kLastPages, kLastPages), 100);
+}
+
+TEST(BookEnd, OtherPagesReportTheirOwnPercent) {
+  EXPECT_EQ(BookEnd::pagePercent(90, kSpines - 1, kSpines, kLastPages - 2, kLastPages), 90);
+  EXPECT_EQ(BookEnd::pagePercent(0, 0, kSpines, 0, 12), 0);
+  // The last page of an earlier spine is no end.
+  EXPECT_EQ(BookEnd::pagePercent(50, kSpines - 2, kSpines, 11, 12), 50);
+}
+
+TEST(BookEnd, UnknownPageCountOrSpineIsNoEnd) {
+  // 0 pages: a page turned while its chapter was still being laid out.
+  EXPECT_EQ(BookEnd::pagePercent(95, kSpines - 1, kSpines, 0, 0), 95);
+  // No spine: a book whose metadata did not load (Epub::getSpineItemsCount() is 0).
+  EXPECT_EQ(BookEnd::pagePercent(95, 0, 0, 0, 1), 95);
+}
+
+TEST(BookEnd, NoOtherPageReportsHundred) {
+  // A page short of the end whose percent rounds up to the whole.
+  EXPECT_EQ(BookEnd::pagePercent(100, kSpines - 1, kSpines, kLastPages - 2, kLastPages), 99);
+  EXPECT_EQ(BookEnd::pagePercent(100, kSpines - 2, kSpines, 11, 12), 99);
+}
+
+// A long book walked page by page as the reader records it (the page's top, rounded half up) and as the plugin events
+// report the page's end (its bottom, floored): never falling, and 100 on the last page only. 120 spine items of uneven
+// size and length, about 3000 pages; its last pages' tops round to 100 without the rule.
+TEST(BookEnd, LongBookReachesHundredOnItsLastPageOnly) {
+  constexpr int kChapters = 120;
+  std::vector<uint32_t> before(kChapters);
+  std::vector<uint32_t> bytes(kChapters);
+  std::vector<int> pages(kChapters);
+  uint32_t book = 0;
+  for (int c = 0; c < kChapters; c++) {
+    pages[c] = 10 + (c * 7) % 31;
+    bytes[c] = static_cast<uint32_t>(pages[c]) * (1800 + static_cast<uint32_t>((c * 13) % 400));
+    before[c] = book;
+    book += bytes[c];
+  }
+
+  int recordedHundreds = 0;
+  int shownHundreds = 0;
+  int previousRecorded = 0;
+  int previousShown = 0;
+  int unruledHundreds = 0;
+  for (int c = 0; c < kChapters; c++) {
+    for (int p = 0; p < pages[c]; p++) {
+      const ProgressPpb top = ProgressPpb::across(before[c], bytes[c], book, ProgressPpb::of(p, pages[c]));
+      const ProgressPpb bottom = ProgressPpb::across(before[c], bytes[c], book, ProgressPpb::of(p + 1, pages[c]));
+      const int recorded = BookEnd::pagePercent(top.percentHalfUp(), c, kChapters, p, pages[c]);
+      const int shown = BookEnd::pagePercent(bottom.percentFloor(), c, kChapters, p, pages[c]);
+      EXPECT_GE(recorded, previousRecorded) << "chapter " << c << " page " << p;
+      EXPECT_GE(shown, previousShown) << "chapter " << c << " page " << p;
+      previousRecorded = recorded;
+      previousShown = shown;
+      if (recorded == 100) recordedHundreds++;
+      if (shown == 100) shownHundreds++;
+      if (top.percentHalfUp() == 100) unruledHundreds++;
+    }
+  }
+  EXPECT_EQ(previousRecorded, 100);
+  EXPECT_EQ(previousShown, 100);
+  EXPECT_EQ(recordedHundreds, 1);
+  EXPECT_EQ(shownHundreds, 1);
+  // The case the cap is for: without it several pages before the end read 100.
+  EXPECT_GT(unruledHundreds, 1);
+}
+
+}  // namespace

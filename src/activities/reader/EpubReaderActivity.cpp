@@ -54,6 +54,7 @@
 #include <optional>
 #include <utility>
 
+#include "BookEnd.h"
 #include "BookPackOffer.h"
 #include "BookRelocation.h"
 #include "BookSearchActivity.h"
@@ -586,15 +587,17 @@ inline void logReaderMemSnapshot(const char*) {}
 inline void noteHeapWatermark(const char*) {}
 #endif
 
-// Computes the [0..100] EPUB progress percent. Returns 0 when pageCount is unknown (sync/bookmark
-// pre-render writes), in which case the next saveProgress() will overwrite progress.bin with the
-// real value before the user can leave the reader.
+// Computes the [0..100] EPUB progress percent: where the page's top falls in the book, rounded half
+// up, and 100 on the book's last page only (BookEnd). Returns 0 when pageCount is unknown
+// (sync/bookmark pre-render writes), in which case the next saveProgress() will overwrite
+// progress.bin with the real value before the user can leave the reader.
 uint8_t epubProgressPercentByte(const Epub& epub, const int spineIndex, const int currentPage, const int pageCount) {
   if (pageCount <= 0) {
     return 0;
   }
-  return ReaderUtils::fractionProgressPercentByte(
-      epub.calculateProgress(spineIndex, ProgressPpb::of(currentPage, pageCount)));
+  const ProgressPpb top = epub.calculateProgress(spineIndex, ProgressPpb::of(currentPage, pageCount));
+  return static_cast<uint8_t>(
+      BookEnd::pagePercent(top.percentHalfUp(), spineIndex, epub.getSpineItemsCount(), currentPage, pageCount));
 }
 
 int clampPercent(int percent) {
@@ -6691,12 +6694,12 @@ void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
     // The plugin events' view of the page: byte-weighted whole-book progress at its top and its bottom (100 only on the
     // last page), read only while a plugin subscribes.
     if (plugin_events::reader::tracking()) {
-      const bool lastPage = spineIndex + 1 >= epub->getSpineItemsCount() && currentPage + 1 >= pageCount;
       const ProgressPpb top = epub->calculateProgress(spineIndex, ProgressPpb::of(currentPage, pageCount));
       const ProgressPpb bottom = epub->calculateProgress(spineIndex, ProgressPpb::of(currentPage + 1, pageCount));
-      plugin_events::reader::shown((static_cast<uint32_t>(spineIndex) << 16) | static_cast<uint16_t>(currentPage),
-                                   static_cast<int>(top.basisPoints()),
-                                   lastPage ? 100 : std::min(99, bottom.percentFloor()));
+      plugin_events::reader::shown(
+          (static_cast<uint32_t>(spineIndex) << 16) | static_cast<uint16_t>(currentPage),
+          static_cast<int>(top.basisPoints()),
+          BookEnd::pagePercent(bottom.percentFloor(), spineIndex, epub->getSpineItemsCount(), currentPage, pageCount));
     }
   }
   LOG_DBG("ERS", "Progress saved: Chapter %d, Page %d (%d%%)", spineIndex, currentPage, percent);
