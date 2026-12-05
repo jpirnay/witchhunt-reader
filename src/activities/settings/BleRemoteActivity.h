@@ -70,6 +70,8 @@ class BleRemoteActivity final : public UiListActivity {
   BleRemoteKeys::Slot learnSlot = BleRemoteKeys::Slot::PageForward;
   unsigned long learnStartedMs = 0;
   // Keys and Learn: what each slot is called and what it holds, for the rows and the header to point into.
-  char slotLabels[BleRemoteKeys::kSlotCount][48] = {};
-  char slotValues[BleRemoteKeys::kSlotCount][16] = {};
+  // Sized for the translations, in UTF-8 bytes: "Page Forward (Long Press)" takes up to 73 (Belarusian) and
+  // "Default" up to 31 (Ukrainian). snprintf cuts by bytes, so a smaller buffer can split a letter.
+  char slotLabels[BleRemoteKeys::kSlotCount][96] = {};
+  char slotValues[BleRemoteKeys::kSlotCount][40] = {};
 };
