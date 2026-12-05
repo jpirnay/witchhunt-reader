@@ -8,6 +8,7 @@
 #include <JsonText.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <SecureHttpClient.h>
 #include <esp_random.h>
 
 #include <cstdio>
@@ -188,6 +189,26 @@ struct DrainContext {
   JsonDocument config;
   std::string token;
   PluginHosts::Reach reach;
+  bool (*stop)() = nullptr;  // drain()'s
+};
+
+// Whether drain()'s stop came: a request that failed then was cancelled by it (SecureHttpClient::setCancelCheck()).
+bool stopped(const DrainContext& dc) { return dc.stop != nullptr && dc.stop(); }
+
+// While a drain with a stop runs, every wait of its requests asks the stop too, so a request in flight ends with it.
+class CancelScope {
+ public:
+  explicit CancelScope(bool (*stop)()) : active_(stop != nullptr) {
+    if (active_) crosspoint::SecureHttpClient::setCancelCheck(stop);
+  }
+  ~CancelScope() {
+    if (active_) crosspoint::SecureHttpClient::setCancelCheck(nullptr);
+  }
+  CancelScope(const CancelScope&) = delete;
+  CancelScope& operator=(const CancelScope&) = delete;
+
+ private:
+  bool active_;
 };
 
 bool refusedPluginFile(const std::string& path) { return isProtectedPluginFile(String(path.c_str())); }
@@ -220,6 +241,7 @@ enum class LineOutcome : uint8_t {
   Downloaded,  // a download replaced its file
   Dropped,     // it can never go (corrupt, no handler for its event any more, an unsafe destination): removed unsent
   Kept,        // it failed now: it and the lines behind it wait for the next drain
+  Stopped,     // drain()'s stop cancelled its request: kept as a failed one is, and the drain ends
 };
 
 // Sends one queued line.
@@ -304,6 +326,7 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
     if (result != HttpDownloader::OK || status < 200 || status >= 300 ||
         !FileReplace::replace(part.c_str(), dest.c_str())) {
       Storage.remove(part.c_str());
+      if (stopped(dc)) return LineOutcome::Stopped;
       LOG_ERR("PEVT", "download %s to %s failed (%d)", url.c_str(), dest.c_str(), status);
       return LineOutcome::Kept;
     }
@@ -318,6 +341,7 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
         },
         tls);
     if (status < 200 || status >= 300) {
+      if (stopped(dc)) return LineOutcome::Stopped;
       LOG_ERR("PEVT", "%s %s answered %d", method, url.c_str(), status);
       return LineOutcome::Kept;
     }
@@ -332,6 +356,7 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
 
 DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)()) {
   DrainResult result;
+  const CancelScope cancel(stop);
   size_t budget = maxEvents;
   for (size_t i = 0; i < subscriberCount && budget > 0; i++) {
     const Subscriber& s = subscribers[i];
@@ -347,6 +372,7 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
     DrainContext dc;
     dc.name = s.name;
     dc.dir = s.dir;
+    dc.stop = stop;
     {
       std::string text;
       // Unreadable now (a card fault, a manifest being replaced): the queue waits for the next drain.
@@ -394,6 +420,10 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
           break;
         }
         switch (deliverLine(dc, raw.substr(pos, nl - pos), renderer)) {
+          case LineOutcome::Stopped:
+            result.stopped = true;
+            stalled = true;
+            break;
           case LineOutcome::Kept:
             stalled = true;
             break;

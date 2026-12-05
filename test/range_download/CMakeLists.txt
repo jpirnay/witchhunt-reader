@@ -2,7 +2,8 @@
 # https test (HttpsSchemeTest.cpp); response header lines past its line cap (LongHeaderTest.cpp);
 # responses that carry no body (BodilessReplyTest.cpp); and how a URL is read for a request
 # (UrlTargetTest.cpp); where an OPDS catalog's login may go (OpdsLoginScopeTest.cpp); the KOReader
-# sync server a stored URL names, and when its login stays (KOReaderServerUrlTest.cpp).
+# sync server a stored URL names, and when its login stays (KOReaderServerUrlTest.cpp); a request
+# stopped by its cancel check (RequestCancelTest.cpp).
 # The stubs (Arduino, Client, WiFiClient, WiFi, base64, Logging) come first on the include path; the
 # stub SecureClient is in RangeDownloadTest.cpp.
 add_executable(RangeDownloadTest
@@ -16,6 +17,7 @@ add_executable(RangeDownloadTest
   BodilessReplyTest.cpp
   UrlTargetTest.cpp
   OpdsLoginScopeTest.cpp
+  RequestCancelTest.cpp
   KOReaderServerUrlTest.cpp
   ${REPO_ROOT}/lib/SecureNet/src/RangeDownload.cpp
   ${REPO_ROOT}/lib/SecureNet/src/SecureHttpClient.cpp

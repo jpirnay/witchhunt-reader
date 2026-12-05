@@ -215,4 +215,115 @@ TEST(ReleasedThroughout, APressAtTheWindowsLastReadingCounts) {
   EXPECT_FALSE(releasedOn(pin));
 }
 
+// WakeWatch: FreshPress and a WakeGate for each new press, one reading at a time, never waiting.
+bool feed(WakeWatch& w, const bool pressed, const unsigned long from, const unsigned long to) {
+  bool accepted = false;
+  for (unsigned long t = from; t <= to; t += WakeGate::POLL_INTERVAL_MS) accepted = w.sample(pressed, t) || accepted;
+  return accepted;
+}
+
+TEST(WakeWatch, NothingPressedIsNothingAccepted) {
+  WakeWatch w(kLongOnly, 300, true);
+  EXPECT_FALSE(feed(w, false, 0, 2000));
+  EXPECT_FALSE(w.accepted());
+  EXPECT_EQ(w.refusals(), 0u);
+}
+
+TEST(WakeWatch, AHoldIsAcceptedOnceItLastsTheRequiredTimeFromItsFirstReading) {
+  WakeWatch w(kLongOnly, 300, true);
+  EXPECT_FALSE(feed(w, false, 0, 90));
+  EXPECT_FALSE(feed(w, true, 100, 390));
+  EXPECT_TRUE(w.sample(true, 400));
+  EXPECT_TRUE(w.accepted());
+  EXPECT_EQ(w.verdict(), V::LongHold);
+}
+
+TEST(WakeWatch, TheSleepHoldStillDownAtTheStartIsNotAPress) {
+  WakeWatch w(kLongOnly, 300, false);
+  EXPECT_FALSE(feed(w, true, 0, 3000));
+  EXPECT_FALSE(w.accepted());
+  EXPECT_EQ(w.refusals(), 0u);
+}
+
+TEST(WakeWatch, APressAfterTheSleepHoldIsLetGoCounts) {
+  WakeWatch w(kLongOnly, 300, false);
+  EXPECT_FALSE(feed(w, true, 0, 500));
+  EXPECT_FALSE(feed(w, false, 510, 800));  // longer than FreshPress::RELEASE_STABLE_MS
+  EXPECT_FALSE(feed(w, true, 810, 1100));
+  EXPECT_TRUE(w.sample(true, 1110));
+  EXPECT_EQ(w.verdict(), V::LongHold);
+}
+
+TEST(WakeWatch, ARefusedTapIsCountedAndAHoldAfterItWakes) {
+  WakeWatch w(kLongOnly, 300, true);
+  EXPECT_FALSE(feed(w, true, 100, 150));
+  EXPECT_FALSE(feed(w, false, 160, 300));  // refused BOUNCE_TOLERANCE_MS after the release, at 260
+  EXPECT_EQ(w.refusals(), 1u);
+  EXPECT_EQ(w.lastRefusal(), V::ReleasedEarly);
+  EXPECT_FALSE(feed(w, false, 310, 600));  // released long enough for the next press to be new
+  EXPECT_FALSE(feed(w, true, 610, 900));
+  EXPECT_TRUE(w.sample(true, 910));
+  EXPECT_EQ(w.verdict(), V::LongHold);
+  EXPECT_EQ(w.refusals(), 1u);
+}
+
+TEST(WakeWatch, AHoldRightAfterARefusalIsNotNewUntilAReleaseBetween) {
+  // The tap is refused at 260; a press at 270 has had no stable release since, so it is the same old press.
+  WakeWatch w(kLongOnly, 300, true);
+  EXPECT_FALSE(feed(w, true, 100, 150));
+  EXPECT_FALSE(feed(w, false, 160, 260));
+  EXPECT_EQ(w.refusals(), 1u);
+  EXPECT_FALSE(feed(w, true, 270, 1500));
+  EXPECT_FALSE(w.accepted());
+}
+
+TEST(WakeWatch, ADoubleClickWakesWhereItIsTheGesture) {
+  WakeWatch w(kDouble, 300, true);
+  EXPECT_FALSE(feed(w, true, 100, 150));
+  EXPECT_FALSE(feed(w, false, 160, 220));
+  EXPECT_TRUE(w.sample(true, 230));
+  EXPECT_EQ(w.verdict(), V::DoubleClick);
+}
+
+TEST(WakeWatch, OnceAcceptedLaterReadingsChangeNothing) {
+  WakeWatch w(kShort, 300, true);
+  EXPECT_TRUE(w.sample(true, 100));
+  EXPECT_EQ(w.verdict(), V::ShortPress);
+  EXPECT_TRUE(feed(w, false, 110, 1000));
+  EXPECT_TRUE(feed(w, true, 1010, 2000));
+  EXPECT_EQ(w.verdict(), V::ShortPress);
+  EXPECT_EQ(w.refusals(), 0u);
+}
+
+// judging(): the events boot ends only once the press it caught mid-judgement has its verdict.
+TEST(WakeWatch, AHoldIsJudgedFromItsFirstReadingUntilItsVerdict) {
+  WakeWatch w(kLongOnly, 300, true);
+  EXPECT_FALSE(feed(w, false, 0, 90));
+  EXPECT_FALSE(w.judging());
+  EXPECT_FALSE(w.sample(true, 100));
+  EXPECT_TRUE(w.judging());
+  EXPECT_FALSE(feed(w, true, 110, 390));
+  EXPECT_TRUE(w.judging());
+  EXPECT_TRUE(w.sample(true, 400));
+  EXPECT_FALSE(w.judging());
+}
+
+TEST(WakeWatch, ARefusedTapIsJudgedUntilItsRefusal) {
+  WakeWatch w(kLongOnly, 300, true);
+  EXPECT_FALSE(feed(w, true, 0, 50));
+  EXPECT_TRUE(w.judging());
+  // Released at 60: ReleasedEarly once the release has lasted BOUNCE_TOLERANCE_MS.
+  EXPECT_FALSE(feed(w, false, 60, 150));
+  EXPECT_TRUE(w.judging());
+  EXPECT_FALSE(w.sample(false, 160));
+  EXPECT_FALSE(w.judging());
+  EXPECT_EQ(w.refusals(), 1u);
+}
+
+TEST(WakeWatch, TheSleepHoldStillDownIsNotBeingJudged) {
+  WakeWatch w(kLongOnly, 300, false);
+  EXPECT_FALSE(feed(w, true, 0, 1000));
+  EXPECT_FALSE(w.judging());
+}
+
 }  // namespace

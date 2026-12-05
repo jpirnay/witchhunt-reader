@@ -4,7 +4,7 @@
 
 // The power-button wake gate's press classification, as a pure stepper: no pin, no clock. The caller samples the pin
 // every POLL_INTERVAL_MS and passes each reading with its time; HalGPIO::verifyPowerButtonWakeup() runs it at boot, and
-// the X3/X4 sleep-events boot runs it on a press seen while it waits for Wi-Fi.
+// the X3/X4 sleep-events boot runs one for each new press inside a WakeWatch (PowerWatch.h).
 //
 // It classifies the first press exactly like the awake FSM (ButtonEventManager): held past the required time is a long
 // hold; released earlier and followed by a second press within DOUBLE_WINDOW_MS is a double click; otherwise a short
@@ -167,6 +167,65 @@ class FreshPress {
   // A release is being timed. Not a zero time: 0 is a valid sample time.
   bool releasing_ = false;
   unsigned long releasedSince_ = 0;
+};
+
+// The power watch of the X3/X4 sleep-events boot, as a pure stepper: FreshPress finds a press that began after the
+// last one ended, and a WakeGate started at that press's first reading judges it, the hold counted from there. It
+// never waits, so a timer can feed it every POLL_INTERVAL_MS while the boot blocks in a request. A refused press is
+// counted and let go: the next one counts after a release.
+class WakeWatch {
+ public:
+  WakeWatch(const WakeGate::Gestures gestures, const uint16_t requiredMs, const bool releasedAtStart)
+      : gestures_(gestures), requiredMs_(requiredMs), gate_(gestures, requiredMs), fresh_(releasedAtStart) {}
+
+  // One reading of the pin. True once a press the gestures accept was made; later readings change nothing.
+  bool sample(const bool pressed, const unsigned long nowMs) {
+    if (accepted_) return true;
+    if (!judging_) {
+      if (!fresh_.sample(pressed, nowMs)) return false;
+      gate_ = WakeGate(gestures_, requiredMs_, 0, nowMs);
+      judging_ = true;
+    }
+    if (!gate_.sample(pressed, nowMs)) return false;
+    judging_ = false;
+    switch (gate_.verdict()) {
+      case WakeGate::Verdict::ShortPress:
+      case WakeGate::Verdict::LongHold:
+      case WakeGate::Verdict::DoubleClick:
+        accepted_ = true;
+        verdict_ = gate_.verdict();
+        return true;
+      case WakeGate::Verdict::NotPressed:  // not reached: the gate starts on a pressed reading
+      case WakeGate::Verdict::ReleasedEarly:
+      case WakeGate::Verdict::NoSecondPress:
+        break;
+    }
+    refusals_++;
+    lastRefusal_ = gate_.verdict();
+    fresh_ = FreshPress(false);
+    return false;
+  }
+
+  bool accepted() const { return accepted_; }
+  // A new press is down or just released and its verdict is not in yet: a caller about to stop sampling waits for it,
+  // or the press is lost.
+  bool judging() const { return judging_; }
+  // The accepted press's verdict; NotPressed before one.
+  WakeGate::Verdict verdict() const { return verdict_; }
+  // Presses the gestures refused so far, and the last one's verdict.
+  unsigned refusals() const { return refusals_; }
+  WakeGate::Verdict lastRefusal() const { return lastRefusal_; }
+
+ private:
+  WakeGate::Gestures gestures_;
+  uint16_t requiredMs_;
+  WakeGate gate_;
+  FreshPress fresh_;
+  bool judging_ = false;
+  bool accepted_ = false;
+  WakeGate::Verdict verdict_ = WakeGate::Verdict::NotPressed;
+  unsigned refusals_ = 0;
+  WakeGate::Verdict lastRefusal_ = WakeGate::Verdict::NotPressed;
 };
 
 // Whether the pin reads released at every POLL_INTERVAL_MS step across BOUNCE_TOLERANCE_MS. One reading is not enough

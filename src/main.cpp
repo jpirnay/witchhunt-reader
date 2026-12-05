@@ -31,6 +31,7 @@
 #endif
 #include <I18n.h>
 #include <Logging.h>
+#include <PowerWatch.h>
 #include <SPI.h>
 #include <WiFi.h>
 #include <builtinFonts/all.h>
@@ -270,7 +271,7 @@ constexpr uint32_t SLEEP_EVENTS_SENT_DOWNLOADED = 0x5E0E5E02;
 // Set by the first pass of a sleep that sends its events from a clean boot, just before it restarts into
 // SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS, and read and cleared by that boot's setup(): the power button was up then,
 // so any press the events boot sees is a new one. Any other value means the sleep's own hold may still be down, and a
-// press counts only after a release (FreshPress, sleepEventsWakePress()).
+// press counts only after a release (PowerWatch::start()'s releasedAtStart).
 RTC_NOINIT_ATTR uint32_t sleepEventsPowerReleased;
 constexpr uint32_t SLEEP_EVENTS_POWER_RELEASED = 0x5E0E5E10;
 // What this boot's sleep does about plugin events: the ordinary sleep sends them; the sleep a sleep-events boot
@@ -760,8 +761,8 @@ static SleepJoin joinForSleepEvents(const WifiCredential& cred, bool (*wakePress
   WiFi.mode(WIFI_STA);
   WiFi.begin(cred.ssid.c_str(), cred.password.c_str());
   const unsigned long deadline = millis() + 10000;
-  // A watched join polls at the wake gate's own interval: each click of a double click must be seen, and one can be
-  // shorter than 100 ms.
+  // A watched join asks at the wake gate's own interval: PowerWatch's timer judges the press, but without one the
+  // asking is the reading, and each click of a double click, which can be shorter than 100 ms, must be seen.
   const unsigned long pollMs = wakePressed != nullptr ? WakeGate::POLL_INTERVAL_MS : 100;
   while (WiFi.status() != WL_CONNECTED && static_cast<long>(deadline - millis()) > 0) {
     HalSystem::feedWatchdog();
@@ -822,25 +823,19 @@ static void loadDeferredStores() {
   globalReadingSessionTracker().setTurnListener(plugin_events::reader::turned);
 }
 
-// The sleep-events boot's power watch: which press is new, and the gesture of the press that woke it, for the log.
-static FreshPress sleepEventsPress{false};
-static HalGPIO::WakeVerdict sleepEventsWakeVerdict = HalGPIO::WakeVerdict::NotPressed;
+// The refused presses the sleep-events boot has logged.
+static unsigned sleepEventsRefusalsLogged = 0;
 
-// One look at the power button during the sleep-events boot. A new press is judged as the boot's wake gate judges one,
-// with the hold counted from when it was first seen: true when the wake gesture accepts it. A refused press is let
-// go, and the next one counts after a release.
+// Whether the power watch saw a press the wake gesture accepts. Asked by the join, and by the drain before each
+// request and at every wait of one. PowerWatch's timer judges the press as it happens, so one made while a request
+// blocks is not lost; a refused one is logged here, on the boot's own task.
 static bool sleepEventsWakePress() {
-  if (!sleepEventsPress.sample(HalGPIO::powerPinPressed(), millis())) return false;
-  const auto hold = CrossPointSettings::wakeHoldFor(0);
-  const HalGPIO::WakeCheck check =
-      gpio.verifyPowerButtonWakeup(wakeGestureFromSettings(), hold.requiredMs, hold.heldBeforeAppMs, millis());
-  if (check.accepted()) {
-    sleepEventsWakeVerdict = check.verdict;
-    return true;
+  if (const unsigned refusals = PowerWatch::refusals(); refusals != sleepEventsRefusalsLogged) {
+    sleepEventsRefusalsLogged = refusals;
+    LOG_INF("PEVT", "power press refused during the events boot (%s)",
+            HalGPIO::wakeVerdictName(PowerWatch::lastRefusal()));
   }
-  LOG_INF("PEVT", "power press refused during the events boot (%s)", HalGPIO::wakeVerdictName(check.verdict));
-  sleepEventsPress = FreshPress(false);
-  return false;
+  return PowerWatch::accepted();
 }
 
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
@@ -848,17 +843,18 @@ static bool sleepEventsWakePress() {
 // restart stays up. Then on into the sleep, which draws that screen again only when a download replaced a file (a new
 // sleep image). Never returns.
 //
-// The device looks asleep meanwhile, for 10 s and more when the network is out of reach, so the power button is
-// watched: a press the wake gesture accepts wakes it, as from deep sleep. powerReleasedAtRestart: the button was up
-// when the first pass restarted (sleepEventsPowerReleased); otherwise the sleep's own hold may still be down, and a
-// press counts only after a release.
+// The device looks asleep meanwhile, for 10 s and more when the network is out of reach, and a slow server held it a
+// minute, so the power button is watched throughout: a press the wake gesture accepts wakes it, as from deep sleep, and
+// cancels the request in flight (a TLS handshake under way ends first). powerReleasedAtRestart: the button was up when
+// the first pass restarted (sleepEventsPowerReleased); otherwise the sleep's own hold may still be down, and a press
+// counts only after a release.
 static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerReleasedAtRestart) {
   // A press made during the restart, which this boot's own wake gate has judged.
   bool woken = powerReleasedAtRestart && BootDiag::wakeCheck().accepted();
-  if (woken) sleepEventsWakeVerdict = BootDiag::wakeCheck().verdict;
-  sleepEventsPress = FreshPress(powerReleasedAtRestart);
+  HalGPIO::WakeVerdict wakeVerdict = BootDiag::wakeCheck().verdict;
   bool downloaded = false;
   if (!woken) {
+    PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::wakeHoldFor(0).requiredMs, powerReleasedAtRestart);
     loadDeferredStores();
     const WifiCredential* cred = sleepEventsNetwork();
     if (cred != nullptr) {
@@ -877,8 +873,13 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
           break;
       }
     }
-    // A press after the last request, or while nothing was sent.
-    woken = woken || sleepEventsWakePress();
+    // A press after the last request, or while nothing was sent; one still being judged gets its verdict first.
+    if (!woken) {
+      PowerWatch::awaitVerdict();
+      woken = sleepEventsWakePress();
+    }
+    PowerWatch::stop();
+    if (woken) wakeVerdict = PowerWatch::verdict();
   }
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
@@ -887,7 +888,7 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
     // reset, which routes from what the first pass saved (the book's page or Home), and keeps the still-held button
     // away from the event system (bootPowerReleasePending). The queue stays for the next connection.
     LOG_INF("PEVT", "power press (%s) during the events boot: waking; the queue waits for the next connection",
-            HalGPIO::wakeVerdictName(sleepEventsWakeVerdict));
+            HalGPIO::wakeVerdictName(wakeVerdict));
     restartKeepingFlashArea();
   }
   sleepEventsSent = downloaded ? SLEEP_EVENTS_SENT_DOWNLOADED : SLEEP_EVENTS_SENT_NO_DOWNLOAD;
