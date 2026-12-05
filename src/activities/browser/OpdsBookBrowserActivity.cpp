@@ -10,7 +10,6 @@
 #include <Logging.h>
 #include <OpdsStream.h>
 #include <OpenSearchDescription.h>
-#include <SecureHttpClient.h>
 #include <WiFi.h>
 
 #include <algorithm>
@@ -33,6 +32,7 @@
 #include "network/HttpDownloader.h"
 #include "network/WifiSessionEnd.h"
 #include "util/OpdsFilename.h"
+#include "util/OpdsLoginScope.h"
 #include "util/StringUtils.h"
 #include "util/UrlUtils.h"
 
@@ -744,10 +744,8 @@ crosspoint::TlsPolicy OpdsBookBrowserActivity::catalogTlsPolicy() const {
 
 OpdsBookBrowserActivity::CatalogLogin OpdsBookBrowserActivity::loginFor(const std::string& url) const {
   // A feed's links may name any host (a CDN, a mirror, a feed someone else wrote), and the login is
-  // the catalog's: it goes only to the origin of the catalog's own URL, by the rule a redirect is
-  // held to, so an http catalog that upgrades to https keeps it. The stored URL may lack its scheme;
-  // every request built from it gets one (UrlUtils::buildUrl()), and so does the comparison.
-  if (crosspoint::SecureHttpClient::sameCredentialOrigin(UrlUtils::ensureProtocol(server.url), url)) {
+  // the catalog's: it goes only to the origin of the catalog's own URL.
+  if (OpdsLoginScope::reaches(server.url, url)) {
     return {server.username, server.password};
   }
   if (!server.username.empty() || !server.password.empty()) {
