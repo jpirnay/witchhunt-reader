@@ -1,4 +1,4 @@
-// WakeGate: the boot wake gate's press classification, sampled at fixed times.
+// WakeGate: the boot wake gate's press classification, sampled at fixed times. FreshPress: which press is new.
 #include <gtest/gtest.h>
 
 #include "WakeGate.h"
@@ -114,6 +114,63 @@ TEST(WakeGate, VerdictsKeepTheirStoredValues) {
   EXPECT_EQ(static_cast<int>(V::DoubleClick), 3);
   EXPECT_EQ(static_cast<int>(V::ReleasedEarly), 4);
   EXPECT_EQ(static_cast<int>(V::NoSecondPress), 5);
+}
+
+// FreshPress: a press that began after the last one ended.
+
+// Samples the released pin every POLL_INTERVAL_MS from `from` to `to`, inclusive; true if any sample said "new press".
+bool release(FreshPress& p, const unsigned long from, const unsigned long to) {
+  bool fresh = false;
+  for (unsigned long t = from; t <= to; t += WakeGate::POLL_INTERVAL_MS) fresh = p.sample(false, t) || fresh;
+  return fresh;
+}
+
+TEST(FreshPress, ReleasedAtTheStartAnyPressIsNew) {
+  FreshPress p(true);
+  EXPECT_TRUE(p.sample(true, 0));
+}
+
+TEST(FreshPress, HeldAtTheStartTheHoldIsNotNew) {
+  FreshPress p(false);
+  for (unsigned long t = 0; t <= 1000; t += 10) EXPECT_FALSE(p.sample(true, t)) << t;
+}
+
+TEST(FreshPress, AReleaseShorterThanTheWindowDoesNotArm) {
+  FreshPress p(false);
+  EXPECT_FALSE(p.sample(true, 0));
+  EXPECT_FALSE(release(p, 10, 190));
+  EXPECT_FALSE(p.sample(true, 200));
+}
+
+TEST(FreshPress, AStableReleaseArmsIt) {
+  FreshPress p(false);
+  EXPECT_FALSE(p.sample(true, 0));
+  EXPECT_FALSE(release(p, 10, 210));
+  EXPECT_TRUE(p.sample(true, 220));
+}
+
+TEST(FreshPress, ABounceRestartsTheWindow) {
+  FreshPress p(false);
+  EXPECT_FALSE(release(p, 10, 100));
+  EXPECT_FALSE(p.sample(true, 110));
+  EXPECT_FALSE(release(p, 120, 310));
+  EXPECT_FALSE(p.sample(true, 315));
+  EXPECT_FALSE(release(p, 320, 520));
+  EXPECT_TRUE(p.sample(true, 530));
+}
+
+TEST(FreshPress, OnceArmedEveryPressIsNew) {
+  FreshPress p(true);
+  EXPECT_TRUE(p.sample(true, 0));
+  EXPECT_FALSE(p.sample(false, 10));
+  EXPECT_TRUE(p.sample(true, 20));
+}
+
+TEST(FreshPress, AReleaseAfterARefusalArmsItAgain) {
+  // The caller's reset after the gate refused a press; samples start at 0, a valid time.
+  FreshPress p = FreshPress(false);
+  EXPECT_FALSE(release(p, 0, 200));
+  EXPECT_TRUE(p.sample(true, 210));
 }
 
 }  // namespace

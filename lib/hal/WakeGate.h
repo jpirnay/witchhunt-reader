@@ -136,3 +136,35 @@ class WakeGate {
   unsigned long decidedAtMs_ = 0;
   unsigned long heldMs_ = 0;
 };
+
+// Which press of the power button is new. With the pin released at the start, any press is new. Otherwise a press is
+// new only after the pin was seen released for RELEASE_STABLE_MS without a break, so the hold that started a sleep and
+// its release bounce do not count. Once armed it stays armed. A caller whose press the gate refused starts a new
+// FreshPress(false).
+class FreshPress {
+ public:
+  static constexpr unsigned long RELEASE_STABLE_MS = 200;  // serviceBootPowerRelease()'s window (src/main.cpp)
+
+  constexpr explicit FreshPress(const bool releasedAtStart) : armed_(releasedAtStart) {}
+
+  // One reading of the pin. True: the pin is pressed and the press is new.
+  bool sample(const bool pressed, const unsigned long nowMs) {
+    if (armed_) return pressed;
+    if (pressed) {
+      releasing_ = false;  // still the old press, or a bounce: the window starts again
+      return false;
+    }
+    if (!releasing_) {
+      releasing_ = true;
+      releasedSince_ = nowMs;
+    }
+    if (nowMs - releasedSince_ >= RELEASE_STABLE_MS) armed_ = true;
+    return false;
+  }
+
+ private:
+  bool armed_ = false;
+  // A release is being timed. Not a zero time: 0 is a valid sample time.
+  bool releasing_ = false;
+  unsigned long releasedSince_ = 0;
+};
