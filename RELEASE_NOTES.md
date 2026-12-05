@@ -2,7 +2,7 @@
 
 User-facing changes only. Full commit history is in git log.
 
-## 2.56 — 2026-12-05
+## 2.56 — 2026-12-06
 
 **A Bluetooth page-turn remote on every board, pictures that draw right, and a quicker reader.** A Bluetooth LE remote
 turns pages on the X3 and X4 as well as on the boards with PSRAM. A review of the picture decoders fixed pictures that
