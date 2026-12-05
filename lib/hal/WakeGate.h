@@ -1,0 +1,138 @@
+#pragma once
+
+#include <cstdint>
+
+// The power-button wake gate's press classification, as a pure stepper: no pin, no clock. The caller samples the pin
+// every POLL_INTERVAL_MS and passes each reading with its time; HalGPIO::verifyPowerButtonWakeup() runs it at boot, and
+// the X3/X4 sleep-events boot runs it on a press seen while it waits for Wi-Fi.
+//
+// It classifies the first press exactly like the awake FSM (ButtonEventManager): held past the required time is a long
+// hold; released earlier and followed by a second press within DOUBLE_WINDOW_MS is a double click; otherwise a short
+// tap. Whichever it turns out to be, it is accepted only if that gesture is enabled.
+class WakeGate {
+ public:
+  // Which power-button press pattern(s) are accepted as an intentional wake. Mirrors whichever press type(s) the user
+  // configured to put the device to sleep: several can be set at once (e.g. both short AND long press power off), in
+  // which case any one of the enabled gestures wakes it.
+  struct Gestures {
+    bool shortAllowed = false;  // any press/release, however brief, wakes the device
+    bool doubleClick = false;   // two presses with releases within the double-click window
+    bool longHold = true;       // sustained hold of the required time (the safe default)
+  };
+
+  // What the gate observed on the power pin. Reported so a "the button did nothing" report can be told apart from a
+  // slow boot: the rejecting verdicts each name a different user error (let go too soon, second click missed).
+  // Stored in /.crosspoint/bootdiag.bin (BootDiagRing.h, kWakeVerdictCount): keep the values, append only.
+  enum class Verdict : uint8_t {
+    NotPressed,     // pin already released when the gate first sampled it
+    ShortPress,     // accepted: short-press-to-sleep is configured, any press wakes
+    LongHold,       // accepted: held past the required time
+    DoubleClick,    // accepted: released early, second press inside the window
+    ReleasedEarly,  // rejected: released before the threshold, double-click not configured
+    NoSecondPress,  // rejected: released early, double-click armed, second press never came
+  };
+
+  static constexpr unsigned long POLL_INTERVAL_MS = 10;
+  // How long the pin must stay released before we conclude the press really ENDED. Long, because concluding it wrongly
+  // refuses the wake: a contact bounce mid-hold would return ReleasedEarly and drop the device back into sleep with the
+  // user's finger still on the button.
+  static constexpr unsigned long BOUNCE_TOLERANCE_MS = 100;
+  // How long the pin must stay released before a following press counts as the SECOND CLICK of a double rather than
+  // the same press bouncing. Much shorter than the tolerance above, and deliberately so: the two thresholds guard
+  // opposite errors. Concluding "second click" wrongly only accepts a wake the user was asking for anyway, so this side
+  // can afford to be generous, while the reject side cannot.
+  //
+  // It has to be short. At 100 ms (when this decision shared BOUNCE_TOLERANCE_MS) a second press landing inside the
+  // tolerance window never reached the release branch at all: it just refreshed the last pressed sample, so the gate
+  // saw ONE continuous press and then rejected it as ReleasedEarly. A brisk double-click could not wake the device,
+  // while the awake FSM (5 ms InputManager debounce) accepted the very same gesture as the double-click that put it to
+  // sleep. 30 ms clears typical contact bounce (10-50 ms is the range waitForStablePowerRelease() is written against)
+  // and sits well under the ~60 ms floor of a deliberate double-click.
+  static constexpr unsigned long RELEASE_DEBOUNCE_MS = 30;
+  // Mirrors ButtonEventManager::DOUBLE_WINDOW_MS so a double-click-to-sleep gesture wakes on the same cadence it was
+  // configured with. Measured from the first released sample, like the awake FSM measures from the release edge, not
+  // from the sample that confirms the release, which would shift the whole window BOUNCE_TOLERANCE_MS late.
+  static constexpr unsigned long DOUBLE_WINDOW_MS = 300;
+
+  // The long hold is requiredMs, counted from originMs, plus heldBeforeMs the press had already lasted by then. Origin
+  // 0 is the app's start: at boot the press began before setup() ran, so boot time counts toward the hold rather than
+  // being charged to the user twice (see HalGPIO::verifyPowerButtonWakeup()). A press first seen later passes the time
+  // it was first seen.
+  WakeGate(const Gestures gestures, const uint16_t requiredMs, const uint16_t heldBeforeMs = 0,
+           const unsigned long originMs = 0)
+      : gestures_(gestures), requiredMs_(requiredMs), heldBeforeMs_(heldBeforeMs), originMs_(originMs) {}
+
+  // One reading of the pin. True once the verdict is reached; later samples change nothing.
+  bool sample(const bool pressed, const unsigned long nowMs) {
+    if (decided_) return true;
+    if (!started_) {
+      started_ = true;
+      firstSampleMs_ = nowMs;
+      lastSeenPressedMs_ = nowMs;
+      if (!pressed) return decide(Verdict::NotPressed, nowMs, 0);
+      if (gestures_.shortAllowed) return decide(Verdict::ShortPress, nowMs, 0);
+    }
+    if (pressed) {
+      if (releasing_) {
+        // The pin was released and is pressed again: either the second click of a double, or the first press
+        // bouncing. The gap decides.
+        if (gestures_.doubleClick && nowMs - releaseSeenAtMs_ >= RELEASE_DEBOUNCE_MS) {
+          return decide(Verdict::DoubleClick, nowMs, lastSeenPressedMs_ - firstSampleMs_);
+        }
+        releasing_ = false;  // bounce: still the same press
+      }
+      lastSeenPressedMs_ = nowMs;
+      const unsigned long sinceOrigin = nowMs >= originMs_ ? nowMs - originMs_ : 0;
+      if (gestures_.longHold && sinceOrigin + heldBeforeMs_ >= requiredMs_) {
+        return decide(Verdict::LongHold, nowMs, nowMs - firstSampleMs_);
+      }
+      return false;
+    }
+    if (!releasing_) {
+      releasing_ = true;
+      releaseSeenAtMs_ = nowMs;
+    }
+    const unsigned long releasedFor = nowMs - releaseSeenAtMs_;
+    // Released before the long-hold threshold. A double-click gesture gets one more chance: a second press within the
+    // window after this release, handled above.
+    if (!gestures_.doubleClick) {
+      if (releasedFor >= BOUNCE_TOLERANCE_MS)
+        return decide(Verdict::ReleasedEarly, nowMs, lastSeenPressedMs_ - firstSampleMs_);
+    } else if (releasedFor >= DOUBLE_WINDOW_MS) {
+      return decide(Verdict::NoSecondPress, nowMs, lastSeenPressedMs_ - firstSampleMs_);
+    }
+    return false;
+  }
+
+  bool decided() const { return decided_; }
+  Verdict verdict() const { return verdict_; }
+  unsigned long decidedAtMs() const { return decidedAtMs_; }
+  // How long the gate itself saw the first press, from its first sample: NOT the user's real hold, which began before
+  // the gate did.
+  unsigned long heldMs() const { return heldMs_; }
+
+ private:
+  bool decide(const Verdict verdict, const unsigned long nowMs, const unsigned long heldMs) {
+    decided_ = true;
+    verdict_ = verdict;
+    decidedAtMs_ = nowMs;
+    heldMs_ = heldMs;
+    return true;
+  }
+
+  Gestures gestures_{};
+  uint16_t requiredMs_ = 0;
+  uint16_t heldBeforeMs_ = 0;
+  unsigned long originMs_ = 0;
+
+  bool started_ = false;
+  bool decided_ = false;
+  // A release is being timed. Not a zero time: 0 is a valid sample time.
+  bool releasing_ = false;
+  Verdict verdict_ = Verdict::NotPressed;
+  unsigned long firstSampleMs_ = 0;
+  unsigned long lastSeenPressedMs_ = 0;
+  unsigned long releaseSeenAtMs_ = 0;
+  unsigned long decidedAtMs_ = 0;
+  unsigned long heldMs_ = 0;
+};
