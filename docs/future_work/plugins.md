@@ -29,6 +29,14 @@ catalogs run in the browser and never on the reader, events run on all boards, a
   - a password grant's token refresh on 401/403. No event plugin in the Hub uses one.
 
   Take it up when someone uses Readeck or ybx. Meanwhile the Plugins page marks those handlers "not sent yet".
+- **A press during a sleep-events request (X3 and X4)**: a power press during the events boot wakes the reader, but
+  the button is read only between requests, so a press made and let go while one is in flight is lost. On the X3,
+  monthwallpaper's one request took 1.6 to 28 s (TLS handshake up to 6.7 s, a slow 48 KB body up to 19 s). Decided
+  (owner, 2026-12-05): a follow-up samples the button on a 10 ms timer for the whole events boot, with a non-blocking
+  watch built from `WakeGate` and `FreshPress` (`lib/hal/WakeGate.h`, host-tested), and cancels a download's body once
+  the press is accepted; the cancelled event stays queued (`LineOutcome::Kept`). A press during a TLS connect wakes
+  when the connect ends. Also: a press that begins while the sleep screen still draws counts as the sleep press. Then
+  phase 2 of `docs/superpowers/plans/2026-12-05-sleep-events-detour.md` (fail fast, back off, one notice).
 - **Not done from the survey**: an `/api/settings?keys=` filter (`CrossPointWebServer::handleGetSettings` reads no
   arguments); the job queue (`registerAction` only warns, `src/network/html/shared/PluginHost.js.inc`). The job queue
   matters to `protected-content` ([protected-content.md](protected-content.md)): it renews a loan only as a queued job
