@@ -152,6 +152,12 @@ class SecureHttpClient {
   // Close the held-open keep-alive connection (if any).
   void close();
 
+  // Asked at every wait of every request (before it connects, while it waits for the answer, while its body stalls):
+  // true ends the request at once with ERR_ABORTED, without the retry a dead kept-alive connection earns. A connect or
+  // a TLS handshake under way is not asked: it runs to its end. Process-wide, so it is for a caller that makes no other
+  // request meanwhile: the X3/X4 sleep-events boot, which stops for a power press. nullptr (the default) asks nothing.
+  static void setCancelCheck(bool (*check)());
+
   // Whether a request to url runs over TLS: the test every hop of request() and get() makes, for a
   // caller that has to know beforehand. False for a URL the client cannot parse.
   static bool isHttps(const std::string& url);
@@ -267,6 +273,9 @@ class SecureHttpClient {
   // status line or chunk size is refused.
   enum class LineRead : uint8_t { Complete, Overlong, Failed };
   LineRead readLine(std::string& line, uint32_t deadline);
+  // The cancel check (setCancelCheck()), asked at a wait; once it says stop, the rest of the request is cancelled too.
+  bool cancelRequested();
+  bool _cancelled = false;
 
   // Transport: one of these is active per connection depending on scheme.
   SecureClient _secure;
