@@ -156,6 +156,11 @@ class SecureHttpClient {
   // caller that has to know beforehand. False for a URL the client cannot parse.
   static bool isHttps(const std::string& url);
 
+  // Whether url is on the origin the credentials for scopeUrl belong to: the rule every redirect
+  // hop is held to, for a caller that decides beforehand whether to hand them over at all (an OPDS
+  // feed's links may name any host). False when either URL cannot be parsed.
+  static bool sameCredentialOrigin(const std::string& scopeUrl, const std::string& url);
+
   // Negative return codes from get()/request() (distinct from HTTP status).
   enum SecureHttpError {
     ERR_BAD_URL = -1,

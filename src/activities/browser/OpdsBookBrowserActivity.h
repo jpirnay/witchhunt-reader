@@ -78,6 +78,12 @@ class OpdsBookBrowserActivity final : public Activity {
   void drawFormatNotice() const;
   // The TLS policy of every request to this catalog (see the definition).
   crosspoint::TlsPolicy catalogTlsPolicy() const;
+  struct CatalogLogin {
+    std::string username;
+    std::string password;
+  };
+  // The catalog's login for a request to url: empty unless url is on the catalog's own origin.
+  CatalogLogin loginFor(const std::string& url) const;
   void dismissFormatNotice();
 
   void checkAndConnectWifi();

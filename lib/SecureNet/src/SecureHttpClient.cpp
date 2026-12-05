@@ -124,6 +124,12 @@ bool SecureHttpClient::sameCredentialOrigin(const Url& scope, const Url& hop) {
   return !scope.https() && hop.https() && scope.port == 80 && hop.port == 443;
 }
 
+bool SecureHttpClient::sameCredentialOrigin(const std::string& scopeUrl, const std::string& url) {
+  Url scope;
+  Url target;
+  return parseUrl(scopeUrl, scope) && parseUrl(url, target) && sameCredentialOrigin(scope, target);
+}
+
 bool SecureHttpClient::credentialsFollow(Url& scope, const Url& hop, int index) const {
   if (index == 0) {
     if (!_credentialScopePinned) {
