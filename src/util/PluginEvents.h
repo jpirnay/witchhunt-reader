@@ -38,13 +38,16 @@ void emit(Event e, const Var* vars, size_t count);
 // What a drain did that its caller may have to act on.
 struct DrainResult {
   size_t downloads = 0;  // downloads that replaced their file (a new sleep image wants the sleep screen drawn again)
+  bool stopped = false;  // `stop` ended the drain before a request; that event and the rest wait in the queue
 };
 
 // Replays queued events through their handlers. Only while Wi-Fi is connected: each is one HTTPS request on the
 // calling task, at most `maxEvents` per call so a backlog cannot stall the screen it runs under. A delivered event
 // leaves the outbox; a failed one stays, and the plugin's later events wait behind it. With `renderer`, a handler's
-// "toast" shows as the standard popup after its request succeeds.
-DrainResult drain(GfxRenderer* renderer, size_t maxEvents = 4);
+// "toast" shows as the standard popup after its request succeeds. With `stop`, asked before each request: true ends
+// the drain there, and the queue stays as a failed request leaves it (the X3/X4 sleep-events boot stops for a power
+// press).
+DrainResult drain(GfxRenderer* renderer, size_t maxEvents = 4, bool (*stop)() = nullptr);
 
 // The trusted wall clock for a reading session's times: 0 while the clock is unset or only restored from a stale
 // backup.
