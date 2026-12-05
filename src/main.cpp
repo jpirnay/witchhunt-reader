@@ -267,6 +267,12 @@ constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_SLEEP_SEND_EV
 RTC_NOINIT_ATTR uint32_t sleepEventsSent;
 constexpr uint32_t SLEEP_EVENTS_SENT_NO_DOWNLOAD = 0x5E0E5E01;
 constexpr uint32_t SLEEP_EVENTS_SENT_DOWNLOADED = 0x5E0E5E02;
+// Set by the first pass of a sleep that sends its events from a clean boot, just before it restarts into
+// SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS, and read and cleared by that boot's setup(): the power button was up then,
+// so any press the events boot sees is a new one. Any other value means the sleep's own hold may still be down, and a
+// press counts only after a release (FreshPress, sleepEventsWakePress()).
+RTC_NOINIT_ATTR uint32_t sleepEventsPowerReleased;
+constexpr uint32_t SLEEP_EVENTS_POWER_RELEASED = 0x5E0E5E10;
 // What this boot's sleep does about plugin events: the ordinary sleep sends them; the sleep a sleep-events boot
 // restarted into has sent them, and knows whether a download replaced a file (a sleep image to draw again).
 enum class SleepEventsPass : uint8_t { Send, SentNoDownload, SentDownloaded };
@@ -706,6 +712,25 @@ static void onSleepStep(HalPowerManager::SleepStep step, unsigned long waitedMs,
   }
 }
 
+// Maps the user's configured power-button sleep gesture(s) to the matching wake
+// gesture(s), so waking mirrors however the device was put to sleep: a long hold
+// wakes from a long-hold sleep, a double click wakes from a double-click sleep, and
+// so on. Several can be configured at once (e.g. short AND long both power off), in
+// which case any one of them wakes it. Relies on SETTINGS already having been loaded
+// via loadStartupFromNvs() — btnShortPower/btnDoublePower/btnLongPower are NVS-backed
+// specifically so this decision doesn't need the full settings file loaded from SD.
+static HalGPIO::WakeGestures wakeGestureFromSettings() {
+  using BA = CrossPointSettings::BUTTON_ACTION;
+  HalGPIO::WakeGestures gestures;
+  gestures.shortAllowed = SETTINGS.btnShortPower == BA::BTN_SLEEP;
+  gestures.doubleClick = SETTINGS.btnDoublePower == BA::BTN_SLEEP;
+  // Long-press-to-sleep is not user-remappable (loop()'s power-hold timer always owns
+  // it, independent of btnLongPower's value — see the "not user-remappable" comment at
+  // its call site), so long-hold-to-wake is unconditionally enabled to match.
+  gestures.longHold = true;
+  return gestures;
+}
+
 // Plugin events at sleep entry (util/PluginEvents.h): what was read is queued as reader.session and sleep.enter with
 // the open book, then the queue goes out when that is worth a connection: Wi-Fi already up, or a queued event whose
 // handler asks to connect ("connect", and sleep.enter always). The join is bounded (10 s), needs 20 % battery and a
@@ -726,19 +751,26 @@ static const WifiCredential* sleepEventsNetwork() {
   return cred;
 }
 
-static bool joinForSleepEvents(const WifiCredential& cred) {
+// How a sleep join ended. Woken: `wakePressed` saw a press that wakes the device (sleepEventsWakePress()).
+enum class SleepJoin : uint8_t { Connected, Failed, Woken };
+
+static SleepJoin joinForSleepEvents(const WifiCredential& cred, bool (*wakePressed)() = nullptr) {
   LOG_INF("PEVT", "joining %s for plugin events (heap %u, largest %u)", cred.ssid.c_str(),
           static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
   WiFi.mode(WIFI_STA);
   WiFi.begin(cred.ssid.c_str(), cred.password.c_str());
   const unsigned long deadline = millis() + 10000;
+  // A watched join polls at the wake gate's own interval: each click of a double click must be seen, and one can be
+  // shorter than 100 ms.
+  const unsigned long pollMs = wakePressed != nullptr ? WakeGate::POLL_INTERVAL_MS : 100;
   while (WiFi.status() != WL_CONNECTED && static_cast<long>(deadline - millis()) > 0) {
     HalSystem::feedWatchdog();
-    delay(100);
+    if (wakePressed != nullptr && wakePressed()) return SleepJoin::Woken;
+    delay(pollMs);
   }
-  if (WiFi.status() == WL_CONNECTED) return true;
+  if (WiFi.status() == WL_CONNECTED) return SleepJoin::Connected;
   LOG_INF("PEVT", "join timed out: events wait for the next connection");
-  return false;
+  return SleepJoin::Failed;
 }
 
 // Queues sleep.enter and sends the queue where it can. True when it must go from a clean boot
@@ -769,7 +801,7 @@ static bool deliverSleepPluginEvents() {
   if (cred == nullptr) return false;
   if (HalCapabilities::sendsSleepEventsFromCleanBoot()) return true;
   GUI.drawPopup(renderer, tr(STR_CONNECTING_SAVED_WIFI));
-  if (joinForSleepEvents(*cred)) plugin_events::drain(&renderer);
+  if (joinForSleepEvents(*cred) == SleepJoin::Connected) plugin_events::drain(&renderer);
   return false;
 }
 
@@ -790,17 +822,74 @@ static void loadDeferredStores() {
   globalReadingSessionTracker().setTurnListener(plugin_events::reader::turned);
 }
 
+// The sleep-events boot's power watch: which press is new, and the gesture of the press that woke it, for the log.
+static FreshPress sleepEventsPress{false};
+static HalGPIO::WakeVerdict sleepEventsWakeVerdict = HalGPIO::WakeVerdict::NotPressed;
+
+// One look at the power button during the sleep-events boot. A new press is judged as the boot's wake gate judges one,
+// with the hold counted from when it was first seen: true when the wake gesture accepts it. A refused press is let
+// go, and the next one counts after a release.
+static bool sleepEventsWakePress() {
+  if (!sleepEventsPress.sample(HalGPIO::powerPinPressed(), millis())) return false;
+  const auto hold = CrossPointSettings::wakeHoldFor(0);
+  const HalGPIO::WakeCheck check =
+      gpio.verifyPowerButtonWakeup(wakeGestureFromSettings(), hold.requiredMs, hold.heldBeforeAppMs, millis());
+  if (check.accepted()) {
+    sleepEventsWakeVerdict = check.verdict;
+    return true;
+  }
+  LOG_INF("PEVT", "power press refused during the events boot (%s)", HalGPIO::wakeVerdictName(check.verdict));
+  sleepEventsPress = FreshPress(false);
+  return false;
+}
+
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
 // framebuffers, so Wi-Fi and TLS have the heap. No screen yet: no toasts, and the sleep screen painted before the
 // restart stays up. Then on into the sleep, which draws that screen again only when a download replaced a file (a new
 // sleep image). Never returns.
-static void sendSleepEventsThenSleep(const bool fromTimeout) {
-  loadDeferredStores();
+//
+// The device looks asleep meanwhile, for 10 s and more when the network is out of reach, so the power button is
+// watched: a press the wake gesture accepts wakes it, as from deep sleep. powerReleasedAtRestart: the button was up
+// when the first pass restarted (sleepEventsPowerReleased); otherwise the sleep's own hold may still be down, and a
+// press counts only after a release.
+static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerReleasedAtRestart) {
+  // A press made during the restart, which this boot's own wake gate has judged.
+  bool woken = powerReleasedAtRestart && BootDiag::wakeCheck().accepted();
+  if (woken) sleepEventsWakeVerdict = BootDiag::wakeCheck().verdict;
+  sleepEventsPress = FreshPress(powerReleasedAtRestart);
   bool downloaded = false;
-  const WifiCredential* cred = sleepEventsNetwork();
-  if (cred != nullptr && joinForSleepEvents(*cred)) downloaded = plugin_events::drain(nullptr).downloads > 0;
+  if (!woken) {
+    loadDeferredStores();
+    const WifiCredential* cred = sleepEventsNetwork();
+    if (cred != nullptr) {
+      switch (joinForSleepEvents(*cred, sleepEventsWakePress)) {
+        case SleepJoin::Connected: {
+          const plugin_events::DrainResult drained =
+              plugin_events::drain(nullptr, /*maxEvents=*/4, sleepEventsWakePress);
+          woken = drained.stopped;
+          downloaded = drained.downloads > 0;
+          break;
+        }
+        case SleepJoin::Woken:
+          woken = true;
+          break;
+        case SleepJoin::Failed:
+          break;
+      }
+    }
+    // A press after the last request, or while nothing was sent.
+    woken = woken || sleepEventsWakePress();
+  }
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
+  if (woken) {
+    // As from deep sleep. Nothing is armed: setup() cleared the silent reboot, so the next boot is a plain software
+    // reset, which routes from what the first pass saved (the book's page or Home), and keeps the still-held button
+    // away from the event system (bootPowerReleasePending). The queue stays for the next connection.
+    LOG_INF("PEVT", "power press (%s) during the events boot: waking; the queue waits for the next connection",
+            HalGPIO::wakeVerdictName(sleepEventsWakeVerdict));
+    restartKeepingFlashArea();
+  }
   sleepEventsSent = downloaded ? SLEEP_EVENTS_SENT_DOWNLOADED : SLEEP_EVENTS_SENT_NO_DOWNLOAD;
   armSilentReboot(fromTimeout ? SILENT_REBOOT_TARGET_SLEEP_TIMEOUT : SILENT_REBOOT_TARGET_SLEEP);
   LOG_INF("PEVT", "events sent from a clean boot%s; on into the sleep",
@@ -941,6 +1030,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   // The screen is up and the reader closed (its reader.exit queued): the queue goes from a clean boot, which restarts
   // into this function to finish the sleep.
   if (sendEventsFromCleanBoot) {
+    sleepEventsPowerReleased = HalGPIO::powerPinPressed() ? 0 : SLEEP_EVENTS_POWER_RELEASED;
     armSilentReboot(fromTimeout ? SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT
                                 : SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS);
     LOG_INF("PEVT", "events wait for a connection: sending them from a clean boot");
@@ -1297,25 +1387,6 @@ extern "C" __attribute__((constructor(101))) void heapProbePreCppCtors() {
 static BootHeapProbe s_probeMainLast(5);
 #endif
 
-// Maps the user's configured power-button sleep gesture(s) to the matching wake
-// gesture(s), so waking mirrors however the device was put to sleep: a long hold
-// wakes from a long-hold sleep, a double click wakes from a double-click sleep, and
-// so on. Several can be configured at once (e.g. short AND long both power off), in
-// which case any one of them wakes it. Relies on SETTINGS already having been loaded
-// via loadStartupFromNvs() — btnShortPower/btnDoublePower/btnLongPower are NVS-backed
-// specifically so this decision doesn't need the full settings file loaded from SD.
-static HalGPIO::WakeGestures wakeGestureFromSettings() {
-  using BA = CrossPointSettings::BUTTON_ACTION;
-  HalGPIO::WakeGestures gestures;
-  gestures.shortAllowed = SETTINGS.btnShortPower == BA::BTN_SLEEP;
-  gestures.doubleClick = SETTINGS.btnDoublePower == BA::BTN_SLEEP;
-  // Long-press-to-sleep is not user-remappable (loop()'s power-hold timer always owns
-  // it, independent of btnLongPower's value — see the "not user-remappable" comment at
-  // its call site), so long-hold-to-wake is unconditionally enabled to match.
-  gestures.longHold = true;
-  return gestures;
-}
-
 #ifdef ENABLE_SERIAL_LOG
 // Open the USB-CDC log wire when a host is actually on the other end.
 //
@@ -1534,10 +1605,13 @@ void setup() {
   // Read-and-clear alongside the magic: a stale 1 here must not outlive the reboot that set it.
   const bool lightWasOnAtSilentReboot = isSilentReboot && silentRebootLightOn == 1;
   const uint32_t sleepEventsSentSnapshot = isSilentReboot ? sleepEventsSent : 0;
+  const bool powerReleasedAtSleepEventsRestart =
+      isSilentReboot && sleepEventsPowerReleased == SLEEP_EVENTS_POWER_RELEASED;
   silentRebootMagic = 0;
   silentRebootTarget = 0;
   silentRebootLightOn = 0;
   sleepEventsSent = 0;
+  sleepEventsPowerReleased = 0;
   if (!isSilentReboot) {
     heapRecoveryRestartLatch = 0;
   }
@@ -1870,7 +1944,8 @@ void setup() {
   logStartupMemory("before_display_fonts");
   if (silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS ||
       silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT) {
-    sendSleepEventsThenSleep(silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT);
+    sendSleepEventsThenSleep(silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT,
+                             powerReleasedAtSleepEventsRestart);
   }
 
   // Resolve the single boot-presentation decision. Skipping the splash also
