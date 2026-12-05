@@ -28,7 +28,9 @@ namespace {
 // v18: the spine's page-progression-direction (a byte after the description); a v17 cache does not have it
 // v19: NCX links resolve against the NCX's folder, not the OPF's; a v18 cache holds an NCX in a subfolder's TOC
 //      entries unmapped (-1). Layout unchanged.
-constexpr uint8_t BOOK_CACHE_VERSION = 19;
+// v20: TOC titles are stored without soft hyphens; a v19 cache holds them as the nav or NCX gave them. Layout
+//      unchanged.
+constexpr uint8_t BOOK_CACHE_VERSION = 20;
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";
@@ -62,6 +64,25 @@ PassTable<ZipFile::StatTarget> sizeLookupTable(BuildArena* scratch, const size_t
     table = PassTable<ZipFile::StatTarget>::fromHeap(spineCount, sizing, SIZE_LOOKUP_WINDOW_BYTES);
   }
   return table;
+}
+
+// `text` as writeString would write it once its soft hyphens (U+00AD) are taken out: the length, then the runs between
+// them, so no stripped copy is made. C2 is only ever a lead byte in UTF-8, so a C2 AD found anywhere is U+00AD, and
+// the AD of another character ("í" is C3 AD) is left alone.
+void writeStringWithoutSoftHyphens(serialization::BufferedFileWriter& out, const std::string_view text) {
+  constexpr std::string_view SOFT_HYPHEN = "\xC2\xAD";
+  size_t softHyphens = 0;
+  for (size_t pos = text.find(SOFT_HYPHEN); pos != std::string_view::npos;
+       pos = text.find(SOFT_HYPHEN, pos + SOFT_HYPHEN.size())) {
+    softHyphens++;
+  }
+  out.writePod(static_cast<uint32_t>(text.size() - softHyphens * SOFT_HYPHEN.size()));
+  size_t runStart = 0;
+  for (size_t pos = text.find(SOFT_HYPHEN); pos != std::string_view::npos; pos = text.find(SOFT_HYPHEN, runStart)) {
+    if (pos > runStart) out.write(text.data() + runStart, pos - runStart);
+    runStart = pos + SOFT_HYPHEN.size();
+  }
+  if (runStart < text.size()) out.write(text.data() + runStart, text.size() - runStart);
 }
 }  // namespace
 
@@ -714,7 +735,14 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
   // Its spine item is found later, a table-full of entries at a time (resolvePendingTocEntries);
   // the record goes out now. Written field by field, not through a TocEntry: its three string
   // copies were heap blocks per TOC entry, thousands on a web novel's TOC.
-  tocWriter_->writeString(title);
+  //
+  // A book run through a hyphenation tool can carry U+00AD in its TOC labels as well as its text
+  // (crosspoint-reader #4659 names Calibre's "Insert soft hyphens"). The UI fonts have a glyph for
+  // it and the UI text path draws it, a hyphen in mid-word in the chapter list, the status bar,
+  // search results, the sleep screen and the KOSync screens. Taken out here, once, so every reader
+  // of a title gets it without. Body text keeps its soft hyphens: the layout breaks lines on them.
+  // Idea from crosspoint-reader #4659 (kanavnet), which strips them where it composes the title.
+  writeStringWithoutSoftHyphens(*tocWriter_, title);
   tocWriter_->writeString(href);
   tocWriter_->writeString(anchor);
   tocWriter_->writePod(level);
