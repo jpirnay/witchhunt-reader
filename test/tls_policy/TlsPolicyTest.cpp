@@ -100,6 +100,19 @@ TEST(TlsPolicy, OnlyACertificateFailureIsRetriedUnverified) {
       crosspoint::retryUnverified(planTls(TlsPolicy::Strict, false, false), VerifiedConnectFailure::Certificate));
 }
 
+// A cancelled handshake (SecureClient::setCancelCheck(): the X3/X4 sleep-events boot stops for a power press) is not
+// tried again in any form: each retry is another handshake of up to 15 s.
+TEST(TlsPolicy, ACancelledConnectIsNotRetriedUnverified) {
+  EXPECT_FALSE(crosspoint::retryUnverified(kVerifyThenFallBack, VerifiedConnectFailure::Cancelled));
+}
+
+TEST(TlsPolicy, OnlyAFailureOutsideTheCertificateIsRetriedInTls12) {
+  // Some TLS-1.2-only servers choke on a 1.3-capable hello; a certificate failure would only fail again.
+  EXPECT_TRUE(crosspoint::retryInTls12(VerifiedConnectFailure::Other));
+  EXPECT_FALSE(crosspoint::retryInTls12(VerifiedConnectFailure::Certificate));
+  EXPECT_FALSE(crosspoint::retryInTls12(VerifiedConnectFailure::Cancelled));
+}
+
 // The plugin relay's request carries what the page gives it. A password grant sends its secret in the body with no
 // header, and a cross-origin 307 or 308 keeps the body while the page drops the headers: judged by the headers alone,
 // either went over the unverified fallback. A body, or a method that acts on the server, is a credential too.

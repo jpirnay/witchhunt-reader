@@ -121,6 +121,12 @@ bool isVerificationError(int err) {
   }
 }
 
+// Why a connect failed, as TlsPolicy's retry decisions read it.
+VerifiedConnectFailure failureOf(const bool cancelled, const int err) {
+  if (cancelled) return VerifiedConnectFailure::Cancelled;
+  return isVerificationError(err) ? VerifiedConnectFailure::Certificate : VerifiedConnectFailure::Other;
+}
+
 // Per-certificate verification timing. wolfSSL issues the verify callback once per chain
 // certificate -- intermediates first, leaf last -- so the gap between consecutive invocations is
 // that certificate's verification cost. This is what turns a single "the server flight took
@@ -209,6 +215,7 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
   // tell a slow resolver from a slow server from our own 5 ms poll granularity, and on this
   // device the handshake is now the largest item in a sync.
   const uint32_t transportStartMs = millis();
+  if (cancelAsked()) return 0;  // the TCP connect itself is not asked: it is not begun
   if (!_transport.connect(host, port)) return 0;
   const uint32_t transportMs = millis() - transportStartMs;
 
@@ -330,6 +337,14 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
       stop();
       return 0;
     }
+    // The X3/X4 sleep-events boot stops here for a power press: a handshake to a stalled server would otherwise hold
+    // the press up to this deadline, and then the TLS 1.2 retry's.
+    if (cancelAsked()) {
+      LOG_INF("TLS", "handshake to %s cancelled after %lu ms", host,
+              static_cast<unsigned long>(millis() - handshakeStartMs));
+      stop();
+      return 0;
+    }
     delay(5);
   }
   sampleHeapTrough();
@@ -387,8 +402,8 @@ int SecureClient::connectAtVerify(const char* host, uint16_t port, bool verifyPe
   // 1.2 otherwise). WOLFSSL_TLS13 is enabled in user_settings.h.
   if (connectWithMethod(host, port, wolfSSLv23_client_method(), "auto", verifyPeer)) return 1;
   // Some TLS-1.2-only servers choke on a 1.3-capable ClientHello; retry 1.2-only,
-  // but only if the failure wasn't a cert-verify problem (that won't change).
-  if (isVerificationError(_lastConnectErr)) return 0;
+  // but not after a cert-verify problem (that won't change) or a cancel.
+  if (!retryInTls12(failureOf(_connectCancelled, _lastConnectErr))) return 0;
   return connectWithMethod(host, port, wolfTLSv1_2_client_method(), "tls1.2", verifyPeer);
 }
 
@@ -399,6 +414,7 @@ int SecureClient::connect(const char* host, uint16_t port) {
   // misclassify it and trigger a pointless insecure-fallback retry.
   _lastConnectErr = 0;
   _lastReadErr = 0;
+  _connectCancelled = false;
   _handshakeMinFree = SIZE_MAX;
   _handshakeMinLargest = SIZE_MAX;
 
@@ -418,8 +434,7 @@ int SecureClient::connect(const char* host, uint16_t port) {
   // Only fall back to insecure on a verification-class failure, when allowed (the caller allows it
   // only for a request without credentials: HttpDownloader, TlsPolicy::VerifiedThenUnverified).
   const TlsPlan plan{true, _allowInsecureFallback};
-  if (retryUnverified(plan, isVerificationError(_lastConnectErr) ? VerifiedConnectFailure::Certificate
-                                                                 : VerifiedConnectFailure::Other)) {
+  if (retryUnverified(plan, failureOf(_connectCancelled, _lastConnectErr))) {
     LOG_INF("TLS", "%s: certificate not verifiable (err=%d), continuing unverified (no credentials)",
             tlsPeer(host, port).c_str(), _lastConnectErr);
     const int ok = connectAtVerify(host, port, /*verifyPeer=*/false);

@@ -845,9 +845,9 @@ static bool sleepEventsWakePress() {
 //
 // The device looks asleep meanwhile, for 10 s and more when the network is out of reach, and a slow server held it a
 // minute, so the power button is watched throughout: a press the wake gesture accepts wakes it, as from deep sleep, and
-// cancels the request in flight (a TLS handshake under way ends first). powerReleasedAtRestart: the button was up when
-// the first pass restarted (sleepEventsPowerReleased); otherwise the sleep's own hold may still be down, and a press
-// counts only after a release.
+// cancels the request in flight, its TLS handshake included (a DNS lookup or a TCP connect under way ends first).
+// powerReleasedAtRestart: the button was up when the first pass restarted (sleepEventsPowerReleased); otherwise the
+// sleep's own hold may still be down, and a press counts only after a release.
 static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerReleasedAtRestart) {
   // A press made during the restart, which this boot's own wake gate has judged.
   bool woken = powerReleasedAtRestart && BootDiag::wakeCheck().accepted();

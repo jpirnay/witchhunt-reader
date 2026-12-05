@@ -70,6 +70,12 @@ class SecureClient : public Client {
   // Approach adapted from the Kapfilm/witchhunt-reader fork, which had (2); (1) is what makes
   // it actually work on a cold-booted RTC-less board.
   void setAllowCertificateDateErrors(bool allow) { _allowCertificateDateErrors = allow; }
+  // Asked before the TCP connect and at each poll of the handshake: true ends the connect, with no TLS 1.2 retry and
+  // no unverified fallback, and lastConnectCancelled() says so. A DNS lookup or a TCP connect under way is not asked.
+  // SecureHttpClient passes its cancel check on (SecureHttpClient::setCancelCheck()). nullptr asks nothing.
+  void setCancelCheck(bool (*check)()) { _cancelCheck = check; }
+  // True if the last connect() ended at the cancel check.
+  bool lastConnectCancelled() const { return _connectCancelled; }
   // True if the last successful connect() fell back to an unverified handshake.
   bool lastConnectWasInsecure() const { return _lastWasInsecure; }
   // True if the last read() that failed hard on this connection could not allocate the buffer for
@@ -105,6 +111,14 @@ class SecureClient : public Client {
   int connectWithMethod(const char* host, uint16_t port, void* method, const char* label, bool verifyPeer);
   // One connect attempt at the given verification level, incl. the TLS1.2 retry.
   int connectAtVerify(const char* host, uint16_t port, bool verifyPeer);
+  // The cancel check, asked during a connect; once it says stop, the connect stays cancelled.
+  bool cancelAsked() {
+    if (!_connectCancelled && _cancelCheck != nullptr && _cancelCheck()) _connectCancelled = true;
+    return _connectCancelled;
+  }
+
+  bool (*_cancelCheck)() = nullptr;
+  bool _connectCancelled = false;
 
   WiFiClient _transport;
   const char* _rootCA = nullptr;

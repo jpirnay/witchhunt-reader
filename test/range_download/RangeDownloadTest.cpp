@@ -31,7 +31,14 @@ int SecureClient::connect(IPAddress, uint16_t) { return 0; }
 int SecureClient::connect(const char* host, uint16_t port) {
   _lastReadErr = 0;
   _lastWasInsecure = false;
+  _connectCancelled = false;
   const std::string peer = tlsPeer(host, port);
+  // The handshake asks the cancel check, as the real one does at each poll, and is not tried again after it.
+  if (cancelAsked()) {
+    FakeNet::handshakes().push_back(peer + " cancelled");
+    _connected = false;
+    return 0;
+  }
   const char* how = "unverified";
   if (!_insecure) {
     if (FakeNet::unverifiable().count(peer) == 0) {

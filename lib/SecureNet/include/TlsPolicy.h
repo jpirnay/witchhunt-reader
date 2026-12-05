@@ -61,12 +61,16 @@ TlsPlan planHop(const TlsPlan& request, bool hopSendsCredentials, bool peerUnver
 
 // Why a verified connect failed: in certificate verification, or anywhere else (DNS, TCP, a
 // timeout, the handshake itself). Only the first is worth an unverified retry.
-enum class VerifiedConnectFailure : uint8_t { Certificate, Other };
+enum class VerifiedConnectFailure : uint8_t { Certificate, Other, Cancelled };
 
 // Whether a verified connect that failed is retried once unverified (SecureClient::connect()).
 inline bool retryUnverified(const TlsPlan& plan, const VerifiedConnectFailure failure) {
   return plan.fallbackOnVerifyError && failure == VerifiedConnectFailure::Certificate;
 }
+
+// Whether a connect attempt that failed is tried again TLS-1.2-only (SecureClient::connectAtVerify()): some
+// TLS-1.2-only servers choke on a 1.3-capable hello. Not a certificate failure, which would fail again, nor a cancel.
+inline bool retryInTls12(const VerifiedConnectFailure failure) { return failure == VerifiedConnectFailure::Other; }
 
 // How the TLS log lines and UnverifiableHosts name a server: "host:port", the port always given, so
 // a request to https://example.org/ and a redirect to https://example.org:443/ name one server.
