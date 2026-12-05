@@ -95,6 +95,64 @@ inline Pages pagesFromCount(const uint32_t count, const uint32_t panelPixels,
   return pages > UINT32_MAX ? UINT32_MAX : static_cast<Pages>(pages);
 }
 
+// A box on the panel in physical pixels, so it means the same in every orientation. Empty when w or h is 0.
+struct PanelBox {
+  uint16_t x = 0;
+  uint16_t y = 0;
+  uint16_t w = 0;
+  uint16_t h = 0;
+
+  bool empty() const { return w == 0 || h == 0; }
+  // Nothing is inside anything; an empty box holds nothing else.
+  bool contains(const PanelBox& o) const {
+    if (o.empty()) return true;
+    if (empty()) return false;
+    return o.x >= x && o.y >= y && o.x + o.w <= x + w && o.y + o.h <= y + h;
+  }
+  // The smallest box holding both.
+  void unite(const PanelBox& o) {
+    if (o.empty()) return;
+    if (empty()) {
+      *this = o;
+      return;
+    }
+    const uint32_t right = x + w > o.x + o.w ? x + w : o.x + o.w;
+    const uint32_t bottom = y + h > o.y + o.h ? y + h : o.y + o.h;
+    x = x < o.x ? x : o.x;
+    y = y < o.y ? y : o.y;
+    w = static_cast<uint16_t>(right - x);
+    h = static_cast<uint16_t>(bottom - y);
+  }
+};
+
+// Where the pictures are: in the frame being drawn, and on the glass since the last clean. A FAST leaves a picture's
+// residue visible after one refresh (X3, 2026-12-05: Home's cover on Settings with the debt at 10.6 of 20 pages), so
+// it is no matter for the debt: a checkpoint frame pays when a picture on the glass is not drawn over again
+// (RefreshDebt::onFast's pictureLeaving). A `_half` there left nothing on the X3. One box each, the union of the
+// pictures: a screen that draws its pictures where they were contains the box on the glass.
+class PictureTrail {
+ public:
+  // A picture drawn into the frame, or pasted back from a cache.
+  void onPicture(const PanelBox& box) { frame_.unite(box); }
+  // The frame was cleared: what it held is gone from it. A frame patched over the one shown keeps its pictures.
+  void onNewFrame() { frame_ = PanelBox{}; }
+  // At a checkpoint: a picture on the glass that the frame about to ship does not cover with pictures of its own.
+  bool leaving() const { return !frame_.contains(glass_); }
+  // A frame reached the panel. A clean leaves only that frame's pictures on the glass; a FAST leaves the residue of
+  // every picture since the last clean.
+  void onShipped(const bool clean) {
+    if (clean) {
+      glass_ = frame_;
+    } else {
+      glass_.unite(frame_);
+    }
+  }
+
+ private:
+  PanelBox frame_;
+  PanelBox glass_;
+};
+
 enum class Ship : uint8_t { Fast, Clean };
 
 // How a FAST frame meets the debt.
@@ -133,11 +191,13 @@ class RefreshDebt {
   bool weightMatters() const { return budget_ > 0 && !cleanOwed(0); }
 
   // A FAST about to ship. A Screen frame at a pending checkpoint uses the checkpoint up and becomes a clean if one is
-  // owed with its weight. A Page frame uses it up without paying. Every frame that does not become a clean adds its
-  // weight; a Held one leaves a pending checkpoint for the next frame.
-  Ship onFast(const Pages weight, const FastFrame frame) {
+  // owed with its weight, or if a picture leaves the glass with it (PictureTrail::leaving(), whatever the budget:
+  // Refresh Frequency 0 turns the debt off, and the picture rule has a setting of its own). A Page frame uses the
+  // checkpoint up without paying. Every frame that does not become a clean adds its weight; a Held one leaves a pending
+  // checkpoint for the next frame.
+  Ship onFast(const Pages weight, const FastFrame frame, const bool pictureLeaving = false) {
     if (frame != FastFrame::Held && checkpoint_.exchange(false, std::memory_order_relaxed) &&
-        frame == FastFrame::Screen && cleanOwed(weight)) {
+        frame == FastFrame::Screen && (pictureLeaving || cleanOwed(weight))) {
       debt_ = 0;
       return Ship::Clean;
     }

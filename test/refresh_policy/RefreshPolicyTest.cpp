@@ -244,3 +244,139 @@ TEST(FastFrameKind, FromWhatTheRendererKnows) {
   EXPECT_EQ(fastFrameKind(false, true, true, false), FastFrame::Held);    // a popup on a screen
   EXPECT_EQ(fastFrameKind(false, false, false, false), FastFrame::Held);  // the minute tick
 }
+
+// ---- Pictures leaving the glass ----------------------------------------------------------------------------------
+// FAST's residue of a picture shows after one refresh, far below any budget (X3, 2026-12-05: Home's cover on Settings
+// with the debt at 10.6 of 20 pages; a `_half` at that transition left nothing). So a checkpoint frame pays when a
+// picture on the glass is not drawn over again.
+
+TEST(PanelBox, UniteAndContain) {
+  PanelBox a{10, 10, 20, 20}, b{40, 0, 10, 10};
+  PanelBox u = a;
+  u.unite(b);
+  EXPECT_EQ(u.x, 10);
+  EXPECT_EQ(u.y, 0);
+  EXPECT_EQ(u.w, 40);
+  EXPECT_EQ(u.h, 30);
+  EXPECT_TRUE(u.contains(a));
+  EXPECT_TRUE(u.contains(b));
+  EXPECT_FALSE(a.contains(u));
+  EXPECT_TRUE(a.contains(PanelBox{}));  // nothing is inside anything
+  EXPECT_FALSE(PanelBox{}.contains(a));
+  PanelBox e;
+  e.unite(a);
+  EXPECT_EQ(e.x, 10);
+  EXPECT_EQ(e.w, 20);
+}
+
+TEST(PictureTrail, NothingOnTheGlassNothingLeaves) {
+  PictureTrail t;
+  EXPECT_FALSE(t.leaving());
+  t.onShipped(false);
+  EXPECT_FALSE(t.leaving());
+}
+
+TEST(PictureTrail, APictureLeavesWhenTheNextFrameHasNone) {
+  PictureTrail t;
+  t.onPicture({0, 100, 200, 300});  // Home's cover
+  t.onShipped(false);
+  t.onNewFrame();  // Settings clears the screen and draws no picture
+  EXPECT_TRUE(t.leaving());
+}
+
+TEST(PictureTrail, TheSamePictureRedrawnDoesNotLeave) {
+  PictureTrail t;
+  t.onPicture({0, 100, 200, 300});
+  t.onShipped(false);
+  t.onNewFrame();  // an overlay closes and Home draws its cover again
+  t.onPicture({0, 100, 200, 300});
+  EXPECT_FALSE(t.leaving());
+}
+
+TEST(PictureTrail, ARegionThatHoldsThePictureDoesNotLeave) {
+  PictureTrail t;
+  t.onPicture({16, 100, 200, 300});
+  t.onShipped(false);
+  t.onNewFrame();
+  t.onPicture({0, 90, 480, 320});  // the cover band pasted back from a cache
+  EXPECT_FALSE(t.leaving());
+}
+
+TEST(PictureTrail, APictureElsewhereStillLeaves) {
+  PictureTrail t;
+  t.onPicture({0, 100, 200, 300});  // Home's cover
+  t.onShipped(false);
+  t.onNewFrame();
+  t.onPicture({250, 50, 200, 300});  // Book Info's cover, somewhere else
+  EXPECT_TRUE(t.leaving());
+}
+
+TEST(PictureTrail, FastFramesKeepEveryPictureSinceTheClean) {
+  PictureTrail t;
+  t.onPicture({0, 0, 100, 100});
+  t.onShipped(false);
+  t.onNewFrame();  // a frame without it: its residue is still on the glass
+  t.onShipped(false);
+  t.onNewFrame();
+  EXPECT_TRUE(t.leaving());
+}
+
+TEST(PictureTrail, ACleanLeavesOnlyWhatItShipped) {
+  PictureTrail t;
+  t.onPicture({0, 0, 100, 100});
+  t.onShipped(false);
+  t.onNewFrame();
+  t.onShipped(true);  // a clean of a frame without pictures takes the residue away
+  t.onNewFrame();
+  EXPECT_FALSE(t.leaving());
+  t.onPicture({0, 0, 100, 100});
+  t.onShipped(true);  // a clean that shows a picture leaves it on the glass
+  t.onNewFrame();
+  EXPECT_TRUE(t.leaving());
+}
+
+TEST(PictureTrail, APatchedFrameKeepsItsPicture) {
+  PictureTrail t;
+  t.onPicture({0, 0, 100, 100});
+  t.onShipped(false);
+  // No onNewFrame(): the next frame patches the one shown (syncWriteBufferFromDisplayed), so the picture is in it, and
+  // a clean of it leaves the picture on the glass.
+  t.onShipped(true);
+  EXPECT_FALSE(t.leaving());
+  t.onNewFrame();  // the next screen draws no picture
+  EXPECT_TRUE(t.leaving());
+}
+
+TEST(RefreshDebt, APictureLeavingPaysAtACheckpointWithNothingOwed) {
+  RefreshDebt d;
+  d.setBudgetPages(20);
+  d.onClean();
+  d.markCheckpoint();
+  EXPECT_EQ(d.onFast(kOnePage, FastFrame::Screen, /*pictureLeaving=*/true), Ship::Clean);
+  EXPECT_EQ(d.debt(), 0u);
+}
+
+TEST(RefreshDebt, APictureLeavingNeverPaysWithoutACheckpoint) {
+  RefreshDebt d;
+  d.setBudgetPages(20);
+  d.onClean();
+  EXPECT_EQ(d.onFast(kOnePage, FastFrame::Screen, true), Ship::Fast);  // a carousel move
+}
+
+TEST(RefreshDebt, APictureLeavingDoesNotMakeAPopupOrAReaderPagePay) {
+  RefreshDebt d;
+  d.setBudgetPages(20);
+  d.onClean();
+  d.markCheckpoint();
+  EXPECT_EQ(d.onFast(0, FastFrame::Held, true), Ship::Fast);
+  EXPECT_TRUE(d.checkpointPending());
+  EXPECT_EQ(d.onFast(kOnePage, FastFrame::Page, true), Ship::Fast);
+}
+
+TEST(RefreshDebt, APictureLeavingPaysEvenWithAZeroBudget) {
+  // Refresh Frequency 0 turns the debt off, not the picture rule: that has its own setting.
+  RefreshDebt d;
+  d.setBudgetPages(0);
+  d.markCheckpoint();
+  EXPECT_EQ(d.onFast(kOnePage, FastFrame::Screen, true), Ship::Clean);
+}

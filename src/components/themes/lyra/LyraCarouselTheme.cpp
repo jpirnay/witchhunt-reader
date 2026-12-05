@@ -392,6 +392,8 @@ bool LyraCarouselTheme::tryFastHomeRender(GfxRenderer& renderer, const std::vect
   renderer.clearScreen();
   renderer.copyBufferToRegion(0, gCachedFrameRegionY, pageWidth, gCachedFrameRegionH, gCachedFrames[slotIdx],
                               gCachedFrameBytes);
+  // The covers in it are pictures on the glass once this frame ships (GfxRenderer::notePicture).
+  renderer.notePicture(0, gCachedFrameRegionY, pageWidth, gCachedFrameRegionH);
   UITheme::getInstance().getTheme().drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.homeTopPadding},
                                                nullptr);
 
