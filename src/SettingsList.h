@@ -671,7 +671,9 @@ inline void buildSettings(const RowSink& emit) {
   emit(SettingInfo::DynamicString(
       StrId::STR_SYNC_SERVER_URL, static_cast<SettingInfo::StringGetterFn>(getKoReaderServerUrl),
       [](void*, const std::string& v) {
-        KOREADER_STORE.setServerUrl(v);
+        // The web API and the serial SET: neither shows the password, so a move to another server
+        // drops it. A password posted in the same save is applied after this row (list order).
+        KOREADER_STORE.changeServerUrl(v);
         KOREADER_STORE.saveToFile();
       },
       "koServerUrl", StrId::STR_KOREADER_SYNC));

@@ -84,6 +84,9 @@ class KOReaderCredentialStore {
 
   // Server URL management
   void setServerUrl(const std::string& url);
+  // setServerUrl() for an edit made where the password is not shown (the web API, the serial SET): the
+  // stored password stays only when the URL stays on the same server (KOReaderServerUrl::keepsLogin()).
+  void changeServerUrl(const std::string& url);
   const std::string& getServerUrl() const { return serverUrl; }
 
   // Get base URL for API calls (with http:// normalization if no protocol, falls back to default)

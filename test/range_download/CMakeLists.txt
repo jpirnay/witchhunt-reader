@@ -1,8 +1,8 @@
 # The download loop, and where SecureHttpClient sends credentials, over a scripted network; its
 # https test (HttpsSchemeTest.cpp); response header lines past its line cap (LongHeaderTest.cpp);
 # responses that carry no body (BodilessReplyTest.cpp); and how a URL is read for a request
-# (UrlTargetTest.cpp); where an OPDS catalog's login may go
-# (OpdsLoginScopeTest.cpp).
+# (UrlTargetTest.cpp); where an OPDS catalog's login may go (OpdsLoginScopeTest.cpp); the KOReader
+# sync server a stored URL names, and when its login stays (KOReaderServerUrlTest.cpp).
 # The stubs (Arduino, Client, WiFiClient, WiFi, base64, Logging) come first on the include path; the
 # stub SecureClient is in RangeDownloadTest.cpp.
 add_executable(RangeDownloadTest
@@ -16,6 +16,7 @@ add_executable(RangeDownloadTest
   BodilessReplyTest.cpp
   UrlTargetTest.cpp
   OpdsLoginScopeTest.cpp
+  KOReaderServerUrlTest.cpp
   ${REPO_ROOT}/lib/SecureNet/src/RangeDownload.cpp
   ${REPO_ROOT}/lib/SecureNet/src/SecureHttpClient.cpp
   ${REPO_ROOT}/lib/SecureNet/src/HttpRange.cpp
@@ -28,6 +29,7 @@ target_include_directories(RangeDownloadTest BEFORE PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs
   ${REPO_ROOT}/lib/SecureNet/include
   ${REPO_ROOT}/src/util
+  ${REPO_ROOT}/lib/KOReaderSync
 )
 
 target_link_libraries(RangeDownloadTest PRIVATE

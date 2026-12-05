@@ -7,15 +7,13 @@
 
 #include "../../src/JsonSettingsIO.h"
 #include "../../src/util/UrlUtils.h"
+#include "KOReaderServerUrl.h"
 
 // Initialize the static instance
 KOReaderCredentialStore KOReaderCredentialStore::instance;
 
 namespace {
 constexpr char KOREADER_FILE_JSON[] = "/.crosspoint/koreader.json";
-
-// Default sync server URL
-constexpr char DEFAULT_SERVER_URL[] = "https://sync.koreader.rocks:443";
 }  // namespace
 
 bool KOReaderCredentialStore::saveToFile() const {
@@ -78,30 +76,25 @@ void KOReaderCredentialStore::setServerUrl(const std::string& url) {
   LOG_DBG("KRS", "Set server URL: %s", serverUrl.empty() ? "(default)" : serverUrl.c_str());
 }
 
+void KOReaderCredentialStore::changeServerUrl(const std::string& url) {
+  if (!password.empty() && !KOReaderServerUrl::keepsLogin(serverUrl, url)) {
+    password.clear();
+    passwordKeyUnknown = false;
+    LOG_INF("KRS", "Sync server moved to another host, stored password dropped");
+  }
+  setServerUrl(url);
+}
+
 std::string KOReaderCredentialStore::getBaseUrl() const {
-  std::string url;
-  if (serverUrl.empty()) {
-    url = DEFAULT_SERVER_URL;
-  } else {
-    // A URL entered as "https:/host" (one slash) carries a scheme no "://" test can
-    // see; without the repair it becomes "http://https:/host", which resolves to the
-    // host "https:" and fails every connect.
-    const std::string repaired = UrlUtils::repairSchemeSeparator(serverUrl);
-    if (repaired != serverUrl) {
-      // Quoted so a missing slash is unmistakable in a log; on screen "https:/host"
-      // and "https://host" look almost identical.
-      LOG_INF("KRS", "Repaired malformed sync URL: '%s' -> '%s'", serverUrl.c_str(), repaired.c_str());
-    }
-    // Falls back to http:// when no protocol was given (local servers typically don't have SSL).
-    url = UrlUtils::ensureProtocol(repaired);
+  // A URL entered as "https:/host" (one slash) carries a scheme no "://" test can see; without the
+  // repair it becomes "http://https:/host", which resolves to the host "https:" and fails every connect.
+  const std::string repaired = UrlUtils::repairSchemeSeparator(serverUrl);
+  if (repaired != serverUrl) {
+    // Quoted so a missing slash is unmistakable in a log; on screen "https:/host" and "https://host"
+    // look almost identical.
+    LOG_INF("KRS", "Repaired malformed sync URL: '%s' -> '%s'", serverUrl.c_str(), repaired.c_str());
   }
-
-  // Strip trailing slashes to avoid double-slash in API paths
-  while (!url.empty() && url.back() == '/') {
-    url.pop_back();
-  }
-
-  return url;
+  return KOReaderServerUrl::base(serverUrl);
 }
 
 void KOReaderCredentialStore::setMatchMethod(DocumentMatchMethod method) {
