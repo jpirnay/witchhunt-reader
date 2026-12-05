@@ -330,7 +330,7 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
 
 }  // namespace
 
-DrainResult drain(GfxRenderer* renderer, const size_t maxEvents) {
+DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)()) {
   DrainResult result;
   size_t budget = maxEvents;
   for (size_t i = 0; i < subscriberCount && budget > 0; i++) {
@@ -387,6 +387,12 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents) {
       size_t nl = raw.find('\n', pos);
       if (nl == std::string::npos) nl = raw.size();
       if (nl > pos) {
+        // Kept as a failed request keeps it: the outbox is rewritten from this line, and nothing later is read.
+        if (stop != nullptr && stop()) {
+          result.stopped = true;
+          stalled = true;
+          break;
+        }
         switch (deliverLine(dc, raw.substr(pos, nl - pos), renderer)) {
           case LineOutcome::Kept:
             stalled = true;
@@ -415,7 +421,8 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents) {
         LOG_ERR("PEVT", "%s: outbox rewrite failed", s.name);
       }
     }
-    LOG_DBG("PEVT", "%s: drained%s", s.name, stalled ? ", stalled" : "");
+    LOG_DBG("PEVT", "%s: drained%s", s.name, result.stopped ? ", stopped" : stalled ? ", stalled" : "");
+    if (result.stopped) return result;
   }
   return result;
 }

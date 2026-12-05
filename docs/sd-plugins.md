@@ -423,7 +423,10 @@ the display takes its buffers (about 210 KB free), and restarts into the sleep.
 The two restarts take about 1.7 s each on the X3, on top of the network time.
 The sleep screen is drawn again only when a download replaced a file and the
 screen is made of custom images alone (Custom, or Cover with no book open);
-Quick Resume and Overlay keep what was painted. No toasts there.
+Quick Resume and Overlay keep what was painted. No toasts there. The reader
+looks asleep meanwhile, so the power button is watched: a press that the wake
+gesture accepts wakes it as from sleep, and the queue waits for the next
+connection. A press made and let go while a request is in flight is not seen.
 
 **Trust.** A request, and any download with headers, needs a verified server
 certificate, since it carries the user's data; a plain download falls back as a

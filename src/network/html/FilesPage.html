@@ -2190,8 +2190,9 @@
     // Initialize network status
     console.log('[Network] Initial status:', isNetworkOnline ? 'online' : 'offline');
 
+    // Text into markup. Takes anything: what a failed upload or conversion threw may not be a string.
     function escapeHtml(unsafe) {
-      return unsafe
+      return String(unsafe)
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;")
@@ -3138,8 +3139,8 @@
           item.title = `${img.width}×${img.height} - Cover image (locked)`;
           item.innerHTML = `
           <span class="image-state-badge cover-badge">🔒</span>
-          <img src="${img.dataUrl}" alt="${img.name}" loading="lazy">
-          <div class="image-name">${img.name}</div>
+          <img src="${img.dataUrl}" alt="${escapeHtml(img.name)}" loading="lazy">
+          <div class="image-name">${escapeHtml(img.name)}</div>
         `;
         } else if (isSeparator) {
           // Separator/ornament - locked, cannot be split
@@ -3147,8 +3148,8 @@
           item.title = `${img.width}×${img.height} - Separator (locked)`;
           item.innerHTML = `
           <span class="image-state-badge separator-badge">✦</span>
-          <img src="${img.dataUrl}" alt="${img.name}" loading="lazy">
-          <div class="image-name">${img.name}</div>
+          <img src="${img.dataUrl}" alt="${escapeHtml(img.name)}" loading="lazy">
+          <div class="image-name">${escapeHtml(img.name)}</div>
         `;
         } else {
           // All other images are selectable - all modes allowed
@@ -3202,8 +3203,8 @@
           <div class="image-preview-overlay">
             ${splitLinesHtml}
           </div>
-          <img src="${img.dataUrl}" alt="${img.name}" loading="lazy">
-          <div class="image-name">${img.name}</div>
+          <img src="${img.dataUrl}" alt="${escapeHtml(img.name)}" loading="lazy">
+          <div class="image-name">${escapeHtml(img.name)}</div>
         `;
         }
 
@@ -4165,7 +4166,7 @@
         if (partsInfo && partsInfo.length > 0) {
           const baseName = name.replace(/\.[^.]+$/, '');
           partsDetail = partsInfo.map(p =>
-            `${baseName}${p.suffix}.jpg (${p.width}×${p.height}, ${formatBytes(p.size)})`
+            `${escapeHtml(baseName)}${p.suffix}.jpg (${p.width}×${p.height}, ${formatBytes(p.size)})`
           ).join(', ');
         }
         const savedInfo = saved > 0 ? `, <span style="color:#27ae60">-${savedPct}%</span>` : '';
@@ -6173,7 +6174,7 @@
       // Initialize logging
       clearLog();
       showLog();
-      log(`<strong>${file.name}</strong> <span class="log-detail">(${formatBytes(originalSize)})</span>`, '', 'INFO');
+      log(`<strong>${escapeHtml(file.name)}</strong> <span class="log-detail">(${formatBytes(originalSize)})</span>`, '', 'INFO');
       log(`Quality: ${JPEG_QUALITY}% | Overlap: ${OVERLAP_PERCENT}% | Rotation: ${HANDEDNESS === 'right' ? 'CW' : 'CCW'} | Grayscale: ${ENABLE_GRAYSCALE ? 'ON' : 'OFF'}`, '', 'INFO');
 
       const zip = await JSZip.loadAsync(file);
@@ -6222,7 +6223,7 @@
           } catch (imageError) {
             // Log error but continue with original image
             console.error(`Failed to process image ${path}:`, imageError);
-            log(`Warning: Failed to process ${path.split('/').pop()}, using original`, 'warning', 'IMG-ERR');
+            log(`Warning: Failed to process ${escapeHtml(path.split('/').pop())}, using original`, 'warning', 'IMG-ERR');
             // The original bytes keep their original name. Under the .jpg name a PNG, GIF, WebP or
             // BMP would be mislabelled, and fixOPF() would declare it image/jpeg: this reader
             // decodes by content, other readers go by the declared type. Every later rewrite of
@@ -6318,10 +6319,10 @@
         }
 
         const r = fixSvgCover(t);
-        if (r.fixed) { t = r.c; logFix('SVG cover', xhtmlPath.split('/').pop()); }
+        if (r.fixed) { t = r.c; logFix('SVG cover', escapeHtml(xhtmlPath.split('/').pop())); }
 
         const r2 = fixSvgWrappedImages(t);
-        if (r2.fixed) { t = r2.c; logFix(`SVG images (${r2.count})`, xhtmlPath.split('/').pop()); }
+        if (r2.fixed) { t = r2.c; logFix(`SVG images (${r2.count})`, escapeHtml(xhtmlPath.split('/').pop())); }
 
         // Use DOMParser for all img modifications: remove width/height and handle split images
         try {
@@ -6965,7 +6966,7 @@
             // Add upload errors to batch log
             if (useBatchLog) {
               failedFiles.forEach(ff => {
-                logError(`Upload failed for ${ff.name}: ${ff.error}`);
+                logError(`Upload failed for ${escapeHtml(ff.name)}: ${escapeHtml(ff.error)}`);
               });
               finalizeBatchLog();
             }
@@ -7051,7 +7052,7 @@
         const onError = (error) => {
           // Save failed file log to batch if in batch mode
           if (useBatchLog && needsConversion) {
-            logError(`Upload failed: ${error}`);
+            logError(`Upload failed: ${escapeHtml(error)}`);
             // Preserve conversion size totals when convert succeeded but upload failed;
             // otherwise nothing was produced and 0/0 is correct.
             saveToFileBatchLog(file.name, false, convOriginalSize, convNewSize);
@@ -7119,7 +7120,7 @@
               if (operationCancelled) { if (uploadGeneration === myGeneration) restoreAfterCancel(); return; }
               console.error('Conversion error:', convError);
               // Log the error
-              logError(`Conversion failed: ${convError.message}`);
+              logError(`Conversion failed: ${escapeHtml(convError.message)}`);
               log('Uploading original file instead...', 'warning', 'INFO');
               conversionFailed = true;
 
@@ -7174,7 +7175,7 @@
           console.error('Upload error:', error);
           // Log upload error if conversion succeeded but upload failed
           if (conversionSucceeded) {
-            logError(`Upload failed: ${error.message}`);
+            logError(`Upload failed: ${escapeHtml(error.message)}`);
           }
 
           if (useWebSocket && error.message === 'WebSocket connection failed') {

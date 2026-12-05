@@ -673,6 +673,11 @@ class ChapterHtmlSlimParser final : public Print {
   uint8_t paragraphAlignment;
   uint16_t viewportWidth;
   uint16_t viewportHeight;
+  // What vw, vh, vmin and vmax are shares of: the page as the reader holds it, so in a vertical-rl section, whose
+  // frame decideFrame turns, the viewport's sides swapped back.
+  CssViewport cssViewport() const {
+    return vertical_ ? CssViewport{viewportHeight, viewportWidth} : CssViewport{viewportWidth, viewportHeight};
+  }
   bool hyphenationEnabled;
   // When true, widen the per-word font-size dead zone (±10% snaps publisher <span font-size:0.92em>
   // body wrappers back to native size); when false, only a tight ±3% dead zone is applied.

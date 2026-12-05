@@ -1,10 +1,11 @@
 add_executable(ProgressPpbTest
   ProgressPpbTest.cpp
+  BookEndTest.cpp
 )
 
 target_include_directories(ProgressPpbTest PRIVATE
   ${REPO_ROOT}/lib/Epub
-  # util/PrintfDouble.h
+  # util/PrintfDouble.h, activities/reader/BookEnd.h
   ${REPO_ROOT}/src
 )
 

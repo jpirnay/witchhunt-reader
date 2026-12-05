@@ -190,26 +190,28 @@ struct BlockStyle {
   // Create a BlockStyle from CSS style properties, resolving CssLength values to pixels
   // emSize is the current font line height, used for em/rem unit conversion
   // paragraphAlignment is the user's paragraphAlignment setting preference
+  // viewportWidth is what percentages resolve against, viewport what vw, vh, vmin and vmax do (CssViewport)
   static BlockStyle fromCssStyle(const CssStyle& cssStyle, const int emSize, const CssTextAlign paragraphAlignment,
-                                 const uint16_t viewportWidth = 0) {
+                                 const uint16_t viewportWidth = 0, const CssViewport viewport = {}) {
     BlockStyle blockStyle;
     const int vw = viewportWidth;
     const auto maxHorizontalInsetPx = static_cast<int16_t>(emSize * MAX_HORIZONTAL_INSET_EM);
     // Resolve all CssLength values to pixels using the current font's em size and viewport width
-    blockStyle.marginTop = cssStyle.marginTop.toPixelsInt16(emSize, vw);
-    blockStyle.marginBottom = cssStyle.marginBottom.toPixelsInt16(emSize, vw);
-    blockStyle.marginLeft = clampInset(cssStyle.marginLeft.toPixelsInt16(emSize, vw), maxHorizontalInsetPx);
-    blockStyle.marginRight = clampInset(cssStyle.marginRight.toPixelsInt16(emSize, vw), maxHorizontalInsetPx);
+    blockStyle.marginTop = cssStyle.marginTop.toPixelsInt16(emSize, vw, viewport);
+    blockStyle.marginBottom = cssStyle.marginBottom.toPixelsInt16(emSize, vw, viewport);
+    blockStyle.marginLeft = clampInset(cssStyle.marginLeft.toPixelsInt16(emSize, vw, viewport), maxHorizontalInsetPx);
+    blockStyle.marginRight = clampInset(cssStyle.marginRight.toPixelsInt16(emSize, vw, viewport), maxHorizontalInsetPx);
 
-    blockStyle.paddingTop = cssStyle.paddingTop.toPixelsInt16(emSize, vw);
-    blockStyle.paddingBottom = cssStyle.paddingBottom.toPixelsInt16(emSize, vw);
-    blockStyle.paddingLeft = clampInset(cssStyle.paddingLeft.toPixelsInt16(emSize, vw), maxHorizontalInsetPx);
-    blockStyle.paddingRight = clampInset(cssStyle.paddingRight.toPixelsInt16(emSize, vw), maxHorizontalInsetPx);
+    blockStyle.paddingTop = cssStyle.paddingTop.toPixelsInt16(emSize, vw, viewport);
+    blockStyle.paddingBottom = cssStyle.paddingBottom.toPixelsInt16(emSize, vw, viewport);
+    blockStyle.paddingLeft = clampInset(cssStyle.paddingLeft.toPixelsInt16(emSize, vw, viewport), maxHorizontalInsetPx);
+    blockStyle.paddingRight =
+        clampInset(cssStyle.paddingRight.toPixelsInt16(emSize, vw, viewport), maxHorizontalInsetPx);
 
     // For textIndent: if it's a percentage we can't resolve (no viewport width),
     // leave textIndentDefined=false so applyParagraphIndent() applies a pixel fallback
-    if (cssStyle.hasTextIndent() && cssStyle.textIndent.isResolvable(vw)) {
-      blockStyle.textIndent = cssStyle.textIndent.toPixelsInt16(emSize, vw);
+    if (cssStyle.hasTextIndent() && cssStyle.textIndent.isResolvable(vw, viewport)) {
+      blockStyle.textIndent = cssStyle.textIndent.toPixelsInt16(emSize, vw, viewport);
       blockStyle.textIndentDefined = true;
     }
     blockStyle.textAlignDefined = cssStyle.hasTextAlign();

@@ -39,7 +39,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 134;  // v134: a word hyphenation or Bionic Reading splits counts once:
+constexpr uint8_t SECTION_FILE_VERSION = 135;  // v135: vw, vh, vmin and vmax are shares of the viewport, not
+                                               // pixels: a `height: 100vh` cover fills the page
+                                               // v134: a word hyphenation or Bionic Reading splits counts once:
                                                // a footnote link or an inline id after one was put on a page
                                                // before its own (#1006)
                                                // v133: an inline id between blocks names the next block's first

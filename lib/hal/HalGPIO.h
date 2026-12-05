@@ -9,6 +9,7 @@
 #include <atomic>
 
 #include "UsbLinkDebounce.h"
+#include "WakeGate.h"
 
 // Display SPI pins (custom pins for XteinkX4, not hardware SPI defaults)
 #define EPD_SCLK 8   // SPI Clock
@@ -480,27 +481,9 @@ class HalGPIO {
   // held button is stable and passes. Blocks for confirmSamples * 10 ms.
   bool isHeldNow(uint8_t buttonIndex, uint8_t confirmSamples = 4);
 
-  // Which power-button press pattern(s) are accepted as an intentional wake. Mirrors
-  // whichever press type(s) the user configured to put the device to sleep — several
-  // can be set at once (e.g. both short AND long press power off), in which case any
-  // one of the enabled gestures wakes it.
-  struct WakeGestures {
-    bool shortAllowed = false;  // any press/release, however brief, wakes the device
-    bool doubleClick = false;   // two presses with releases within the double-click window
-    bool longHold = true;       // sustained hold of requiredDurationMs (the safe default)
-  };
-
-  // What the boot-time wake gate actually observed on the power pin. Reported so a
-  // "the button did nothing" report can be told apart from a slow boot: the rejecting
-  // verdicts each name a different user error (let go too soon, second click missed).
-  enum class WakeVerdict : uint8_t {
-    NotPressed,     // pin already HIGH when the gate first sampled it
-    ShortPress,     // accepted: short-press-to-sleep is configured, any press wakes
-    LongHold,       // accepted: held past requiredDurationMs
-    DoubleClick,    // accepted: released early, second press inside the window
-    ReleasedEarly,  // rejected: released before the threshold, double-click not configured
-    NoSecondPress,  // rejected: released early, double-click armed, second press never came
-  };
+  // The wake gate's press classification lives in WakeGate (pure, host-tested); these keep the HalGPIO names.
+  using WakeGestures = WakeGate::Gestures;
+  using WakeVerdict = WakeGate::Verdict;
 
   struct WakeCheck {
     WakeVerdict verdict = WakeVerdict::NotPressed;
@@ -527,7 +510,10 @@ class HalGPIO {
   // is only used by the longHold gesture, and counts `heldBeforeAppMs` as already held: what
   // the press lasted before the app started, when that is known (a power-on the press caused).
   // Call as early as possible so cold-boot initialization cannot hide a short press.
-  WakeCheck verifyPowerButtonWakeup(WakeGestures gestures, uint16_t requiredDurationMs, uint16_t heldBeforeAppMs = 0);
+  // pressSeenAtMs is where the hold is counted from: 0, the app's start, at boot; the millis() a press was first seen
+  // for one that began later (the sleep-events boot's watch).
+  WakeCheck verifyPowerButtonWakeup(WakeGestures gestures, uint16_t requiredDurationMs, uint16_t heldBeforeAppMs = 0,
+                                    unsigned long pressSeenAtMs = 0);
 
   // Check if USB is connected
   bool isUsbConnected() const;

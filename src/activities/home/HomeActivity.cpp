@@ -621,7 +621,12 @@ bool HomeActivity::storeCoverBuffer() {
 
 bool HomeActivity::restoreCoverBuffer() {
   if (!coverBuffer || coverRectW <= 0 || coverRectH <= 0) return false;
-  return renderer.copyBufferToRegion(coverRectX, coverRectY, coverRectW, coverRectH, coverBuffer, coverBufferSize);
+  if (!renderer.copyBufferToRegion(coverRectX, coverRectY, coverRectW, coverRectH, coverBuffer, coverBufferSize)) {
+    return false;
+  }
+  // The cover in it is a picture on the glass once this frame ships (GfxRenderer::notePicture).
+  renderer.notePicture(coverRectX, coverRectY, coverRectW, coverRectH);
+  return true;
 }
 
 void HomeActivity::freeCoverBuffer() {

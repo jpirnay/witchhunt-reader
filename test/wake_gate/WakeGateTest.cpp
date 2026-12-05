@@ -1,0 +1,218 @@
+// WakeGate: the boot wake gate's press classification, sampled at fixed times. FreshPress: which press is new.
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <vector>
+
+#include "WakeGate.h"
+
+namespace {
+
+using G = WakeGate::Gestures;
+using V = WakeGate::Verdict;
+constexpr G kLongOnly{};  // the default: long hold only
+constexpr G kShort{true, false, true};
+constexpr G kDouble{false, true, true};
+
+// Samples every POLL_INTERVAL_MS from `from` to `to`, inclusive; true if any sample decided.
+bool feed(WakeGate& g, const bool pressed, const unsigned long from, const unsigned long to) {
+  bool decided = false;
+  for (unsigned long t = from; t <= to; t += WakeGate::POLL_INTERVAL_MS) decided = g.sample(pressed, t) || decided;
+  return decided;
+}
+
+TEST(WakeGate, ReleasedAtTheFirstSampleIsNotPressed) {
+  WakeGate g(kLongOnly, 300);
+  EXPECT_TRUE(g.sample(false, 20));
+  EXPECT_TRUE(g.decided());
+  EXPECT_EQ(g.verdict(), V::NotPressed);
+  EXPECT_EQ(g.decidedAtMs(), 20u);
+  EXPECT_EQ(g.heldMs(), 0u);
+}
+
+TEST(WakeGate, ShortPressAcceptsAnyPressAtOnce) {
+  WakeGate g(kShort, 300);
+  EXPECT_TRUE(g.sample(true, 20));
+  EXPECT_EQ(g.verdict(), V::ShortPress);
+}
+
+TEST(WakeGate, LongHoldCountsFromTheAppsStart) {
+  WakeGate g(kLongOnly, 300);
+  EXPECT_FALSE(feed(g, true, 20, 290));
+  EXPECT_TRUE(g.sample(true, 300));
+  EXPECT_EQ(g.verdict(), V::LongHold);
+  EXPECT_EQ(g.decidedAtMs(), 300u);
+  EXPECT_EQ(g.heldMs(), 280u);
+}
+
+TEST(WakeGate, TheHoldBeforeTheAppCounts) {
+  WakeGate g(kLongOnly, 400, 1000);
+  EXPECT_TRUE(g.sample(true, 20));
+  EXPECT_EQ(g.verdict(), V::LongHold);
+}
+
+TEST(WakeGate, ReleasedBeforeTheHoldIsRefusedAfterTheBounceTolerance) {
+  WakeGate g(kLongOnly, 300);
+  EXPECT_FALSE(feed(g, true, 20, 150));
+  EXPECT_FALSE(feed(g, false, 160, 250));
+  EXPECT_TRUE(g.sample(false, 260));
+  EXPECT_EQ(g.verdict(), V::ReleasedEarly);
+  EXPECT_EQ(g.heldMs(), 130u);
+}
+
+TEST(WakeGate, ABounceShorterThanTheToleranceIsTheSamePress) {
+  WakeGate g(kLongOnly, 300);
+  EXPECT_FALSE(feed(g, true, 20, 100));
+  EXPECT_FALSE(feed(g, false, 110, 150));
+  EXPECT_FALSE(feed(g, true, 160, 290));
+  EXPECT_TRUE(g.sample(true, 300));
+  EXPECT_EQ(g.verdict(), V::LongHold);
+}
+
+TEST(WakeGate, ASecondPressAfterTheDebounceIsADoubleClick) {
+  WakeGate g(kDouble, 300);
+  EXPECT_FALSE(feed(g, true, 20, 100));
+  EXPECT_FALSE(feed(g, false, 110, 130));
+  EXPECT_TRUE(g.sample(true, 140));
+  EXPECT_EQ(g.verdict(), V::DoubleClick);
+}
+
+TEST(WakeGate, ASecondPressInsideTheDebounceIsABounce) {
+  WakeGate g(kDouble, 300);
+  EXPECT_FALSE(feed(g, true, 20, 100));
+  EXPECT_FALSE(g.sample(false, 110));
+  EXPECT_FALSE(g.sample(true, 130));
+  EXPECT_FALSE(feed(g, true, 140, 290));
+  EXPECT_TRUE(g.sample(true, 300));
+  EXPECT_EQ(g.verdict(), V::LongHold);
+}
+
+TEST(WakeGate, NoSecondPressInsideTheWindowIsRefused) {
+  WakeGate g(kDouble, 300);
+  EXPECT_FALSE(feed(g, true, 20, 100));
+  EXPECT_FALSE(feed(g, false, 110, 400));
+  EXPECT_TRUE(g.sample(false, 410));
+  EXPECT_EQ(g.verdict(), V::NoSecondPress);
+}
+
+TEST(WakeGate, AnOriginCountsTheHoldFromThere) {
+  WakeGate g(kLongOnly, 300, 0, 5000);
+  EXPECT_FALSE(g.sample(true, 5000));
+  EXPECT_FALSE(feed(g, true, 5010, 5290));
+  EXPECT_TRUE(g.sample(true, 5300));
+  EXPECT_EQ(g.verdict(), V::LongHold);
+  EXPECT_EQ(g.decidedAtMs(), 5300u);
+
+  // Without an origin the same press counts from the app's start, and is long enough at once.
+  WakeGate g0(kLongOnly, 300);
+  EXPECT_TRUE(g0.sample(true, 5000));
+  EXPECT_EQ(g0.verdict(), V::LongHold);
+}
+
+TEST(WakeGate, VerdictsKeepTheirStoredValues) {
+  // /.crosspoint/bootdiag.bin stores these values: append only.
+  EXPECT_EQ(static_cast<int>(V::NotPressed), 0);
+  EXPECT_EQ(static_cast<int>(V::ShortPress), 1);
+  EXPECT_EQ(static_cast<int>(V::LongHold), 2);
+  EXPECT_EQ(static_cast<int>(V::DoubleClick), 3);
+  EXPECT_EQ(static_cast<int>(V::ReleasedEarly), 4);
+  EXPECT_EQ(static_cast<int>(V::NoSecondPress), 5);
+}
+
+// FreshPress: a press that began after the last one ended.
+
+// Samples the released pin every POLL_INTERVAL_MS from `from` to `to`, inclusive; true if any sample said "new press".
+bool release(FreshPress& p, const unsigned long from, const unsigned long to) {
+  bool fresh = false;
+  for (unsigned long t = from; t <= to; t += WakeGate::POLL_INTERVAL_MS) fresh = p.sample(false, t) || fresh;
+  return fresh;
+}
+
+TEST(FreshPress, ReleasedAtTheStartAnyPressIsNew) {
+  FreshPress p(true);
+  EXPECT_TRUE(p.sample(true, 0));
+}
+
+TEST(FreshPress, HeldAtTheStartTheHoldIsNotNew) {
+  FreshPress p(false);
+  for (unsigned long t = 0; t <= 1000; t += 10) EXPECT_FALSE(p.sample(true, t)) << t;
+}
+
+TEST(FreshPress, AReleaseShorterThanTheWindowDoesNotArm) {
+  FreshPress p(false);
+  EXPECT_FALSE(p.sample(true, 0));
+  EXPECT_FALSE(release(p, 10, 190));
+  EXPECT_FALSE(p.sample(true, 200));
+}
+
+TEST(FreshPress, AStableReleaseArmsIt) {
+  FreshPress p(false);
+  EXPECT_FALSE(p.sample(true, 0));
+  EXPECT_FALSE(release(p, 10, 210));
+  EXPECT_TRUE(p.sample(true, 220));
+}
+
+TEST(FreshPress, ABounceRestartsTheWindow) {
+  FreshPress p(false);
+  EXPECT_FALSE(release(p, 10, 100));
+  EXPECT_FALSE(p.sample(true, 110));
+  EXPECT_FALSE(release(p, 120, 310));
+  EXPECT_FALSE(p.sample(true, 315));
+  EXPECT_FALSE(release(p, 320, 520));
+  EXPECT_TRUE(p.sample(true, 530));
+}
+
+TEST(FreshPress, OnceArmedEveryPressIsNew) {
+  FreshPress p(true);
+  EXPECT_TRUE(p.sample(true, 0));
+  EXPECT_FALSE(p.sample(false, 10));
+  EXPECT_TRUE(p.sample(true, 20));
+}
+
+TEST(FreshPress, AReleaseAfterARefusalArmsItAgain) {
+  // The caller's reset after the gate refused a press; samples start at 0, a valid time.
+  FreshPress p = FreshPress(false);
+  EXPECT_FALSE(release(p, 0, 200));
+  EXPECT_TRUE(p.sample(true, 210));
+}
+
+// A pin read at fixed steps: reading i is pressedAt[i], the last one repeating; the waits only add up.
+struct ScriptedPin {
+  std::vector<bool> pressedAt;
+  size_t reads = 0;
+  unsigned long waitedMs = 0;
+};
+
+bool releasedOn(ScriptedPin& pin) {
+  return releasedThroughout([&] { return pin.pressedAt[std::min(pin.reads++, pin.pressedAt.size() - 1)]; },
+                            [&](const unsigned long ms) { pin.waitedMs += ms; });
+}
+
+TEST(ReleasedThroughout, APinReleasedAcrossTheBounceWindowIsReleased) {
+  ScriptedPin pin{{false}};
+  EXPECT_TRUE(releasedOn(pin));
+  EXPECT_GE(pin.waitedMs, WakeGate::BOUNCE_TOLERANCE_MS);
+}
+
+TEST(ReleasedThroughout, AHeldPinIsNotReleasedAndCostsNoWait) {
+  ScriptedPin pin{{true}};
+  EXPECT_FALSE(releasedOn(pin));
+  EXPECT_EQ(pin.reads, 1u);
+  EXPECT_EQ(pin.waitedMs, 0u);
+}
+
+TEST(ReleasedThroughout, AHoldWhoseFirstReadingIsABounceIsNotReleased) {
+  // The sleep hold still down at the restart, first read inside a contact bounce: released for 40 ms, then held.
+  ScriptedPin pin{{false, false, false, false, false, true}};
+  EXPECT_FALSE(releasedOn(pin));
+}
+
+TEST(ReleasedThroughout, APressAtTheWindowsLastReadingCounts) {
+  // Readings every POLL_INTERVAL_MS from 0 to BOUNCE_TOLERANCE_MS inclusive: the last one is pressed.
+  std::vector<bool> readings(WakeGate::BOUNCE_TOLERANCE_MS / WakeGate::POLL_INTERVAL_MS, false);
+  readings.push_back(true);
+  ScriptedPin pin{readings};
+  EXPECT_FALSE(releasedOn(pin));
+}
+
+}  // namespace

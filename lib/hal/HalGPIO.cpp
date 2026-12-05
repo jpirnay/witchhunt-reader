@@ -1119,102 +1119,25 @@ const char* HalGPIO::wakeVerdictName(WakeVerdict verdict) {
 }
 
 HalGPIO::WakeCheck HalGPIO::verifyPowerButtonWakeup(WakeGestures gestures, uint16_t requiredDurationMs,
-                                                    const uint16_t heldBeforeAppMs) {
-  // How long the pin must stay HIGH before we conclude the press really ENDED. Long,
-  // because concluding it wrongly refuses the wake: a contact bounce mid-hold would return
-  // ReleasedEarly and drop the device back into sleep with the user's finger still on the
-  // button.
-  constexpr unsigned long BOUNCE_TOLERANCE_MS = 100;
-  // How long the pin must stay HIGH before a following press counts as the SECOND CLICK of
-  // a double rather than the same press bouncing. Much shorter than the tolerance above,
-  // and deliberately so: the two thresholds guard opposite errors. Concluding "second
-  // click" wrongly only accepts a wake the user was asking for anyway, so this side can
-  // afford to be generous, while the reject side cannot.
+                                                    const uint16_t heldBeforeAppMs, const unsigned long pressSeenAtMs) {
+  // Must be called before any long-running init (it is the first statement of setup()) so a short press cannot be
+  // hidden by boot work: a released button is decided at the first sample and returns at once, which is also why
+  // running this on every boot costs nothing on non-button resets.
   //
-  // It has to be short. At 100 ms — when this decision shared BOUNCE_TOLERANCE_MS — a
-  // second press landing inside the tolerance window never reached the release branch at
-  // all: it just refreshed lastSeenPressed, so the gate saw ONE continuous press and then
-  // rejected it as ReleasedEarly. A brisk double-click could not wake the device, while
-  // the awake FSM (5 ms InputManager debounce) accepted the very same gesture as the
-  // double-click that put it to sleep. 30 ms clears typical contact bounce (10-50 ms is
-  // the range waitForStablePowerRelease() is written against) and sits well under the
-  // ~60 ms floor of a deliberate double-click.
-  constexpr unsigned long RELEASE_DEBOUNCE_MS = 30;
-  constexpr unsigned long POLL_INTERVAL_MS = 10;
-  // Mirrors ButtonEventManager::DOUBLE_WINDOW_MS so a double-click-to-sleep gesture
-  // wakes on the same cadence it was configured with. Measured from the first HIGH sample,
-  // like the awake FSM measures from the release edge — not from the sample that confirms
-  // the release, which would shift the whole window BOUNCE_TOLERANCE_MS late.
-  constexpr unsigned long DOUBLE_WINDOW_MS = 300;
-
-  // Must be called before any long-running init (it is the first statement of setup()) so a short
-  // press cannot be hidden by boot work: a released button is detected below and returns
-  // immediately, which is also why running this on every boot costs nothing on non-button resets.
-  const unsigned long gateStart = millis();
+  // At boot (pressSeenAtMs 0) requiredDurationMs (longHold) is compared against millis() directly: time since app
+  // start, NOT time since this call. That is deliberate: the press that caused the wake began before setup() ran, so
+  // boot time counts toward the hold rather than being charged to the user twice. millis() starts at app init, though,
+  // and so excludes the ROM and the bootloader, which the press lasted through as well. Where that time is known -- a
+  // power-on the press itself caused, when the bootloader checks the whole app image for about a second -- the caller
+  // passes it as heldBeforeAppMs and it counts too, against a correspondingly longer requiredDurationMs
+  // (CrossPointSettings::wakeHoldFor()). Elsewhere the real hold stays longer than the configured value. Erring long is
+  // the safe direction: the failure mode being guarded against is a stray tap waking the device.
   const auto stamp = [](unsigned long ms) { return static_cast<uint16_t>(ms > UINT16_MAX ? UINT16_MAX : ms); };
-  const auto verdict = [requiredDurationMs](const WakeVerdict v, const uint16_t decidedAtMs, const uint16_t heldMs) {
-    return WakeCheck{v, decidedAtMs, heldMs, requiredDurationMs};
-  };
 
   configurePowerPin();
-  if (!powerPinPressed()) {
-    return verdict(WakeVerdict::NotPressed, stamp(millis()), 0);
-  }
-
-  if (gestures.shortAllowed) {
-    return verdict(WakeVerdict::ShortPress, stamp(millis()), stamp(millis() - gateStart));
-  }
-
-  // requiredDurationMs (longHold) is compared against millis() directly — time since app
-  // start, NOT time since this call. That is deliberate: the press that caused the wake
-  // began before setup() ran, so boot time counts toward the hold rather than being
-  // charged to the user twice. millis() starts at app init, though, and so excludes the
-  // ROM and the bootloader, which the press lasted through as well. Where that time is
-  // known -- a power-on the press itself caused, when the bootloader checks the whole app
-  // image for about a second -- the caller passes it as heldBeforeAppMs and it counts too,
-  // against a correspondingly longer requiredDurationMs (CrossPointSettings::wakeHoldFor()).
-  // Elsewhere the real hold stays longer than the configured value. Erring long is the safe
-  // direction — the failure mode being guarded against is a stray tap waking the device.
-  //
-  // Watch the first press through to release, classifying it exactly like the awake FSM
-  // (ButtonEventManager): held past requiredDurationMs is a long press; released earlier
-  // followed by a second press within DOUBLE_WINDOW_MS is a double click; otherwise it's
-  // a short tap. Whichever it turns out to be, accept it only if that gesture is enabled.
-  unsigned long lastSeenPressed = millis();
-  unsigned long releaseSeenAt = 0;  // first HIGH sample of the current release; 0 while held
-  while (true) {
-    const unsigned long now = millis();
-    const uint16_t heldMs = stamp(lastSeenPressed - gateStart);
-    if (powerPinPressed()) {
-      if (releaseSeenAt != 0) {
-        // The pin went HIGH and is LOW again: either the second click of a double, or the
-        // first press bouncing. The gap decides.
-        if (gestures.doubleClick && now - releaseSeenAt >= RELEASE_DEBOUNCE_MS) {
-          return verdict(WakeVerdict::DoubleClick, stamp(now), heldMs);
-        }
-        releaseSeenAt = 0;  // bounce — still the same press
-      }
-      lastSeenPressed = now;
-      if (gestures.longHold && now + heldBeforeAppMs >= requiredDurationMs) {
-        return verdict(WakeVerdict::LongHold, stamp(now), stamp(now - gateStart));
-      }
-    } else {
-      if (releaseSeenAt == 0) {
-        releaseSeenAt = now;
-      }
-      const unsigned long releasedFor = now - releaseSeenAt;
-      // Released before the long-hold threshold. A double-click gesture gets one more
-      // chance: a second press within the window after this release, handled above.
-      if (!gestures.doubleClick) {
-        if (releasedFor >= BOUNCE_TOLERANCE_MS) {
-          return verdict(WakeVerdict::ReleasedEarly, stamp(now), heldMs);
-        }
-      } else if (releasedFor >= DOUBLE_WINDOW_MS) {
-        return verdict(WakeVerdict::NoSecondPress, stamp(now), heldMs);
-      }
-    }
-    delay(POLL_INTERVAL_MS);
-  }
+  WakeGate gate(gestures, requiredDurationMs, heldBeforeAppMs, pressSeenAtMs);
+  while (!gate.sample(powerPinPressed(), millis())) delay(WakeGate::POLL_INTERVAL_MS);
+  return WakeCheck{gate.verdict(), stamp(gate.decidedAtMs()), stamp(gate.heldMs()), requiredDurationMs};
 }
 
 bool HalGPIO::isUsbHostLinkActive() const { return usb_serial_jtag_is_connected(); }

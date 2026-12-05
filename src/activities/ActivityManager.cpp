@@ -194,6 +194,7 @@ void ActivityManager::renderTaskLoop() {
       applyOutputPolarity();
       const bool clockOnly = clockOnlyFrame.takeForPass();
       renderer.setRefreshBudgetPages(static_cast<uint8_t>(SETTINGS.getRefreshFrequency()));
+      renderer.setCleanAfterPictures(SETTINGS.halfRefreshAfterImagePage != 0);
       renderer.countFastRefreshes(!clockOnly);
       {
         // A screen that draws book text draws its first-sight glyphs in the secondary framebuffer, not on the heap:

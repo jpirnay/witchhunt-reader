@@ -104,6 +104,27 @@ TEST(CssLength, ResolvesToPixels) {
   EXPECT_EQ(-2, CssLength::of(-25, 10, CssUnit::Pixels).toPixelsRounded(16));  // (int)(-2.5 + 0.5f)
 }
 
+TEST(CssLength, ViewportUnitsAreHundredthsOfThePage) {
+  constexpr CssViewport page{480, 760};
+  EXPECT_EQ(760, CssLength::of(100, 1, CssUnit::ViewportHeight).toPixels(16, 0, page));
+  EXPECT_EQ(60, CssLength::of(125, 10, CssUnit::ViewportWidth).toPixels(16, 0, page));
+  EXPECT_EQ(480, CssLength::of(100, 1, CssUnit::ViewportMin).toPixels(16, 0, page));
+  EXPECT_EQ(760, CssLength::of(100, 1, CssUnit::ViewportMax).toPixels(16, 0, page));
+  EXPECT_EQ(-38, CssLength::of(-5, 1, CssUnit::ViewportHeight).toPixels(16, 0, page));
+  // A third of the page: 253.33 px, so 253 either way; the container is no base for them.
+  EXPECT_EQ(253, CssLength::of(100, 3, CssUnit::ViewportHeight).toPixelsRounded(16, 333, page));
+  EXPECT_EQ(190, CssLength::of(25, 1, CssUnit::ViewportHeight).toPixelsInt16(16, 333, page));
+}
+
+TEST(CssLength, AViewportUnitWithoutAViewportIsUnresolvable) {
+  constexpr CssViewport page{480, 760};
+  EXPECT_FALSE(CssLength::of(10, 1, CssUnit::ViewportHeight).isResolvable(460));
+  EXPECT_TRUE(CssLength::of(10, 1, CssUnit::ViewportHeight).isResolvable(0, page));
+  EXPECT_FALSE(CssLength::of(10, 1, CssUnit::ViewportWidth).isResolvable(460, CssViewport{0, 760}));
+  EXPECT_FALSE(CssLength::of(10, 1, CssUnit::Percent).isResolvable(0, page));
+  EXPECT_TRUE(CssLength::of(10, 1, CssUnit::Em).isResolvable());
+}
+
 // For the decimals stylesheets write (two places, -5 to 5) at every em size and in every container a page has: the
 // pixels the float code resolved, but where the length is a whole number of pixels and float landed just short of it.
 TEST(CssLength, ResolvesAsTheFloatCodeDidButAtWholePixels) {
