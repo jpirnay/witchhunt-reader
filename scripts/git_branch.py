@@ -9,8 +9,9 @@ PlatformIO pre-build script: inject Git metadata into preprocessor defines.
   or local Git remotes. A safe fallback is defined in src/network/OtaUpdater.h in case
   resolution here fails.
 - All environments get CROSSPOINT_DISPLAY_SDK, the display SDK name and Git version.
+- All environments get CROSSPOINT_GIT_COMMIT, the checkout's short commit (with -dirty).
 
-CROSSPOINT_VERSION and CROSSPOINT_DISPLAY_SDK reach only the sources that name them
+CROSSPOINT_VERSION, CROSSPOINT_DISPLAY_SDK and CROSSPOINT_GIT_COMMIT reach only the sources that name them
 (see add_scoped_defines), so a Git change recompiles those few objects, not the tree.
 """
 
@@ -164,6 +165,24 @@ def get_display_sdk(project_dir):
     return f'{name} {version}'
 
 
+def get_git_commit(project_dir):
+    """The checkout's commit, short, with "-dirty" when tracked files differ from it.
+
+    CROSSPOINT_VERSION names only the branch in a dev build, so two builds of master a day apart
+    look the same; CMD:VERSION reports this beside it. --exclude=* skips the tags, so describe
+    falls back to the hash. Returns None when Git cannot say.
+    """
+    try:
+        commit = run_git_command('describe', '--always', '--dirty', '--abbrev=9', '--exclude=*',
+                                 project_dir=project_dir)
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return None
+    except Exception as e:  # noqa: BLE001 — never fail the build over a version string
+        warn(f'unexpected error reading the Git commit: {e}')
+        return None
+    return ''.join(c for c in commit if c not in '"\\') or None
+
+
 def get_base_version(project_dir):
     ini_path = os.path.join(project_dir, 'platformio.ini')
     if not os.path.isfile(ini_path):
@@ -285,6 +304,13 @@ def inject_version(env):
     if display_sdk:
         scoped_defines['CROSSPOINT_DISPLAY_SDK'] = f'\\"{display_sdk}\\"'
         print(f'CrossPoint display SDK: {display_sdk}')
+
+    # Every environment: it follows the commit and the working tree, so it is scoped like the
+    # SDK's, and only SystemStatus.cpp names it.
+    git_commit = get_git_commit(project_dir)
+    if git_commit:
+        scoped_defines['CROSSPOINT_GIT_COMMIT'] = f'\\"{git_commit}\\"'
+        print(f'CrossPoint Git commit: {git_commit}')
 
     version_string = get_injected_version(env['PIOENV'], project_dir)
     if version_string:
