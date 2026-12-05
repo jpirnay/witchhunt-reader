@@ -74,7 +74,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `thumb_*.bmp` | all | in the name | Cover thumbnails: [below](#cover-thumbnails) |
 | `cover.bmp` | all | none | The sleep screen's cover (`cover_crop.bmp` for an EPUB's cropped one) |
 | `.cover.bmp.t<n>.rows`, `.cover.bmp.t0m.rows` | all | `BRC` and a version byte (`1`) | The sleep cover's 2-bit rows as `Bitmap::readNextRow()` makes them, one file per tone mapping `<n>` and one for the 1-bit filters' black-and-white rows (`.cover_crop.bmp.t<n>.rows` beside the cropped one): [below](#sleep-picture-row-caches-rows) |
-| `book.bin` | EPUB | `BOOK_CACHE_VERSION` (19) | Metadata, spine and TOC: [below](#bookbin) |
+| `book.bin` | EPUB | `BOOK_CACHE_VERSION` (20) | Metadata, spine and TOC: [below](#bookbin) |
 | `fingerprint.bin`, `toc.retry` | EPUB | none | [below](#fingerprintbin-and-tocretry) |
 | `pagelist.bin` | EPUB | none | The printed-page list: [below](#pagelistbin) |
 | `css_rules.cache`, `css_bg.bin`, `css_fonts.bin` | EPUB | `CSS_CACHE_VERSION` (37), `BACKGROUND_IMAGES_FILE_VERSION` (1) | [below](#css_rulescache-css_bgbin-and-css_fontsbin) |
@@ -160,7 +160,7 @@ design record [design/cache-cipher.md](design/cache-cipher.md)):
 
 ## `book.bin`
 
-Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 19 (whose layout is version 18's).
+Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 20 (whose layout is version 18's).
 
 ImHex Pattern:
 
@@ -217,7 +217,7 @@ struct SpineEntry {
 // === TOC Entry Structure ===
 
 struct TocEntry {
-    String title [[comment("Chapter/section title")]];
+    String title [[comment("Chapter/section title, without soft hyphens (U+00AD)")]];
     String href [[comment("Resource path")]];
     String anchor [[comment("Fragment identifier")]];
     u8 level [[comment("Nesting level (0-255)"), color("95E1D3")]];
