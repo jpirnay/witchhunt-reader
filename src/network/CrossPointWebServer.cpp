@@ -63,6 +63,7 @@
 #include "WebDAVHandler.h"
 #include "WebPathGuard.h"
 #include "WifiCredentialStore.h"
+#include "WifiNetworkEdit.h"
 #include "activities/home/HomeMenu.h"
 #include "components/UITheme.h"
 #include "components/themes/PanelMetrics.h"
@@ -3299,8 +3300,9 @@ void CrossPointWebServer::handlePostWifiNetwork() {
     return;
   }
 
-  // The password field is optional in the JSON payload. When absent (vs. present but empty),
-  // preserve the existing password for updates. Empty passwords are valid for open networks.
+  // The password field is optional in the JSON payload. When absent (vs. present but empty), an
+  // update keeps the existing password if it keeps the SSID (WifiNetworkEdit). Empty passwords are
+  // valid for open networks.
   bool hasPasswordField = doc["password"].is<const char*>() || doc["password"].is<std::string>();
   std::string password = doc["password"] | std::string("");
 
@@ -3313,9 +3315,12 @@ void CrossPointWebServer::handlePostWifiNetwork() {
     }
 
     const std::string oldSsid = credentials[static_cast<size_t>(idx)].ssid;
-    if (!hasPasswordField) {
-      password = credentials[static_cast<size_t>(idx)].password;
+    const std::string& storedPassword = credentials[static_cast<size_t>(idx)].password;
+    if (!hasPasswordField && oldSsid != ssid && !storedPassword.empty()) {
+      LOG_INF("WEB", "Wi-Fi network %d renamed, stored password dropped", idx);
     }
+    password = WifiNetworkEdit::password(oldSsid, storedPassword, ssid,
+                                         hasPasswordField ? std::optional<std::string>(password) : std::nullopt);
 
     bool ok = true;
     if (oldSsid != ssid) {
