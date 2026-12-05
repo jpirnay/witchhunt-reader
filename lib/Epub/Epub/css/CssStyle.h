@@ -28,7 +28,28 @@ enum class CssTextAlign : uint8_t {
 // must beat a length set earlier in the cascade rather than be ignored as unparseable. Only
 // imageWidth/imageHeight carry it (see CssStyle::hasImageWidth/hasImageHeight, which report the
 // property as unset when it is present); toPixels() never sees it.
-enum class CssUnit : uint8_t { Pixels = 0, Em = 1, Rem = 2, Points = 3, Percent = 4, Auto = 5 };
+// The viewport units (vw, vh, vmin, vmax) are hundredths of a side of the page (CssViewport). Before CSS cache v38 they
+// were read as pixels, which made a `height: 100vh` cover 100 px tall.
+enum class CssUnit : uint8_t {
+  Pixels = 0,
+  Em = 1,
+  Rem = 2,
+  Points = 3,
+  Percent = 4,
+  Auto = 5,
+  ViewportWidth = 6,
+  ViewportHeight = 7,
+  ViewportMin = 8,
+  ViewportMax = 9
+};
+
+// The page a viewport unit is a share of: the area the section is laid out in, as the reader holds the device. A
+// vertical-rl section is laid out in a turned frame whose width is this height; vh still means the reader's height
+// there, as CSS's viewport units are physical. Zero while unknown, which leaves such a length unresolvable.
+struct CssViewport {
+  int width = 0;
+  int height = 0;
+};
 
 // A CSS length: a number in its unit, resolved to pixels once the em size and the container are known. The number is
 // 16.16 fixed point (`value` / 65536, about +-32,768), its magnitude rounded up onto that grid as it is read, so a
@@ -51,25 +72,39 @@ struct CssLength {
   }
   static constexpr CssLength of(const CssNumber& n, const CssUnit u) { return of(n.num, n.den, u); }
 
-  // Returns true if this length can be resolved to pixels with the given context.
-  // Percentage units require a non-zero containerWidth to resolve.
-  [[nodiscard]] constexpr bool isResolvable(const int containerWidth = 0) const {
-    return unit != CssUnit::Percent || containerWidth > 0;
+  // Returns true if this length can be resolved to pixels with the given context: a percentage needs a non-zero
+  // containerWidth, a viewport unit a non-zero side of the viewport.
+  [[nodiscard]] constexpr bool isResolvable(const int containerWidth = 0, const CssViewport viewport = {}) const {
+    switch (unit) {
+      case CssUnit::Percent:
+        return containerWidth > 0;
+      case CssUnit::ViewportWidth:
+      case CssUnit::ViewportHeight:
+      case CssUnit::ViewportMin:
+      case CssUnit::ViewportMax:
+        return viewportSide(viewport) > 0;
+      default:
+        return true;
+    }
   }
 
-  // Pixels for the current em size (font line height) and container width (percentages), truncated toward zero.
-  [[nodiscard]] constexpr int toPixels(const int emSize, const int containerWidth = 0) const {
-    const Fraction px = pixels(emSize, containerWidth);
+  // Pixels for the current em size (font line height), container width (percentages) and viewport (vw, vh, vmin,
+  // vmax), truncated toward zero.
+  [[nodiscard]] constexpr int toPixels(const int emSize, const int containerWidth = 0,
+                                       const CssViewport viewport = {}) const {
+    const Fraction px = pixels(emSize, containerWidth, viewport);
     return static_cast<int>(px.num / px.den);
   }
   // The same rounded: px + 1/2, truncated toward zero, as the float code wrote (int)(px + 0.5f).
-  [[nodiscard]] constexpr int toPixelsRounded(const int emSize, const int containerWidth = 0) const {
-    const Fraction px = pixels(emSize, containerWidth);
+  [[nodiscard]] constexpr int toPixelsRounded(const int emSize, const int containerWidth = 0,
+                                              const CssViewport viewport = {}) const {
+    const Fraction px = pixels(emSize, containerWidth, viewport);
     return static_cast<int>((2 * px.num + px.den) / (2 * px.den));
   }
   // Resolve to int16_t pixels (for BlockStyle fields)
-  [[nodiscard]] constexpr int16_t toPixelsInt16(const int emSize, const int containerWidth = 0) const {
-    return static_cast<int16_t>(toPixels(emSize, containerWidth));
+  [[nodiscard]] constexpr int16_t toPixelsInt16(const int emSize, const int containerWidth = 0,
+                                                const CssViewport viewport = {}) const {
+    return static_cast<int16_t>(toPixels(emSize, containerWidth, viewport));
   }
 
  private:
@@ -77,8 +112,24 @@ struct CssLength {
     int64_t num;
     int64_t den;
   };
+  // The side of the viewport a viewport unit is a hundredth of; 0 for the other units.
+  [[nodiscard]] constexpr int viewportSide(const CssViewport viewport) const {
+    switch (unit) {
+      case CssUnit::ViewportWidth:
+        return viewport.width;
+      case CssUnit::ViewportHeight:
+        return viewport.height;
+      case CssUnit::ViewportMin:
+        return viewport.width < viewport.height ? viewport.width : viewport.height;
+      case CssUnit::ViewportMax:
+        return viewport.width > viewport.height ? viewport.width : viewport.height;
+      default:
+        return 0;
+    }
+  }
   // The length in pixels, exactly: num / den.
-  [[nodiscard]] constexpr Fraction pixels(const int emSize, const int containerWidth) const {
+  [[nodiscard]] constexpr Fraction pixels(const int emSize, const int containerWidth,
+                                          const CssViewport viewport) const {
     constexpr int64_t one = int64_t{1} << kShift;
     switch (unit) {
       case CssUnit::Em:
@@ -88,6 +139,11 @@ struct CssLength {
         return {static_cast<int64_t>(value) * 133, one * 100};  // 1.33 px a point, as it has always been taken
       case CssUnit::Percent:
         return {static_cast<int64_t>(value) * containerWidth, one * 100};
+      case CssUnit::ViewportWidth:
+      case CssUnit::ViewportHeight:
+      case CssUnit::ViewportMin:
+      case CssUnit::ViewportMax:
+        return {static_cast<int64_t>(value) * viewportSide(viewport), one * 100};
       default:
         return {value, one};
     }

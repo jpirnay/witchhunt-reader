@@ -735,6 +735,25 @@ bool splitLength(const std::string_view v, CssNumber& number, std::string_view& 
   unit = v.substr(unitStart);
   return CssNumber::parse(v.substr(0, unitStart), number, /*exponent=*/false) != 0;
 }
+
+// vw, vh, vmin and vmax. The small, large and dynamic forms (svh, lvw, dvmin, ...) differ only where a browser's
+// toolbars come and go; a page has none, so each is its plain unit. Keeping vh and vw as units of the page rather than
+// pixels is the idea of CrossInk commit dbfaf99ee (Julia Nguyen), which did it for an image's width and height.
+bool viewportUnit(std::string_view unit, CssUnit& out) {
+  if (unit.size() > 2 && (unit[0] == 's' || unit[0] == 'l' || unit[0] == 'd') && unit[1] == 'v') unit.remove_prefix(1);
+  if (unit == "vw") {
+    out = CssUnit::ViewportWidth;
+  } else if (unit == "vh") {
+    out = CssUnit::ViewportHeight;
+  } else if (unit == "vmin") {
+    out = CssUnit::ViewportMin;
+  } else if (unit == "vmax") {
+    out = CssUnit::ViewportMax;
+  } else {
+    return false;
+  }
+  return true;
+}
 }  // namespace
 
 bool CssParser::tryInterpretLength(const std::string_view v, CssLength& out) {
@@ -758,6 +777,8 @@ bool CssParser::tryInterpretLength(const std::string_view v, CssLength& out) {
     unit = CssUnit::Points;
   } else if (unitPart == "%") {
     unit = CssUnit::Percent;
+  } else if (!viewportUnit(unitPart, unit)) {
+    unit = CssUnit::Pixels;  // px, and the units read as it (ex, ch, cm, ...), as they always have been
   }
 
   out = CssLength::of(number, unit);
