@@ -7,6 +7,7 @@ This document show most common issues and possible solutions while using the dev
     - [Connection Drops or Times Out](#connection-drops-or-times-out)
     - [Upload Fails](#upload-fails)
     - [Saved Password Not Working](#saved-password-not-working)
+    - [A Picture in a Book Still Looks Wrong After an Update](#a-picture-in-a-book-still-looks-wrong-after-an-update)
 
 ### Cannot See the Device on the Network
 
@@ -58,3 +59,18 @@ This document show most common issues and possible solutions while using the dev
 4. Choose to save the new password
 
 You can open the same prompt from the network list: highlight a network with a saved password and press Left.
+
+**After an edit on the web Settings page:** renaming a saved Wi-Fi network, or pointing an OPDS catalog or the
+KOReader sync server at another server, drops the stored password unless you type it again in the same save. The
+entry then shows the password as "Not set": enter it again. See
+[Wi-Fi networks and OPDS servers](./webserver.md#wi-fi-networks-and-opds-servers).
+
+### A Picture in a Book Still Looks Wrong After an Update
+
+**Problem:** an update fixed how a kind of picture is drawn, but a book you had opened before still shows it the old
+way.
+
+**Solution:** the reader keeps the pictures it has drawn in the book's cache and does not draw them again after an
+update. Open the book's menu in the library (hold **Right**, or touch the book and hold on a touch screen) and choose
+**Delete Book Cache**, or clear every book's cache with **Settings → System → Clear Reading Cache** (answer **Keep**
+to keep bookmarks and reading progress).

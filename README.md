@@ -134,7 +134,8 @@ Hebrew, Arabic and Greek layouts. StarDict dictionaries look words up in horizon
   spacing or margins; a search through the whole book that finds *café* when you type *cafe*.
 - **Device:** a clock on every board, Dark Mode (on a schedule on the boards with a reading light), sleep screens with an
   information overlay, a transparent picture over the page or the weather forecast, user-defined actions for each
-  button's single, double and long press, touch gestures on the X4 Pro, T5S3, Murphy and Picco.
+  button's single, double and long press, touch gestures on the X4 Pro, T5S3, Murphy and Picco, a Bluetooth LE
+  page-turn remote on every board.
 
 ## What this reader doesn't
 
