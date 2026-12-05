@@ -748,6 +748,7 @@ Behavior notes:
 - When the server turns the username or password down, the browser says **Authentication failed**.
 - A catalog without a username and password is opened even when its HTTPS certificate cannot be checked against the reader's certificates: nothing secret goes over that connection, so the reader continues without the check (and notes it in the log). A catalog with a login is always checked, unless **Skip HTTPS validation** is on.
 - Saved OPDS and KOReader passwords are stored scrambled on the SD card and keep working when the card moves to another reader.
+- A catalog's login goes to the catalog's own server only. A feed that links to books or covers on another host (a mirror, say) gets those without the login.
 
 You can also manage OPDS servers from the web interface while in File Transfer mode:
 
@@ -778,7 +779,7 @@ While in **File Transfer** mode, the web settings page has **Wi-Fi networks** an
 Behavior notes:
 
 - Passwords are never shown back in the web UI after saving.
-- Leaving Password blank while editing keeps the existing saved password unchanged.
+- Leaving Password blank while editing keeps the existing saved password, unless the edit renames the network or moves the OPDS catalog to another server (another host name or port): then the reader drops the password, and the field says so while you type. Type the password again to keep the login. The KOReader sync server URL works the same way. Details: [Web Interface Guide](./docs/webserver.md#wi-fi-networks-and-opds-servers).
 - The web UI can save hidden-network SSIDs. On the device, join one through **Add hidden network...** in the network list; its saved password is reused.
 
 #### 3.7.7 KOReader Sync Quick Setup
@@ -891,7 +892,7 @@ To use custom sleep images, set the sleep screen mode to **Custom** or **Cover +
 - **Multiple Images (recommended):** Create a `.sleep` directory in the root of the SD card and place any number of `.bmp` or `.png` images inside. (A directory named `sleep` is also accepted as a fallback.)
 - **Single Image:** Place a file named `sleep.bmp` or `sleep.png` in the root directory. While it is there, it is shown instead of the images in the `.sleep`/`sleep` directory.
 - **Weather forecast:** Each time the **Weather** screen fetches a forecast, it saves the screen, without its button hints, as `sleep/weather.bmp`, so it joins the custom images. It shows sideways, as the Weather screen does. Deleting the file only lasts until the next fetch.
-- **From a plugin:** a community plugin such as **Month Wallpaper** fetches a new `sleep.bmp` each time the reader goes to sleep, joining your last Wi-Fi network for it (not under 20 % battery). Sleep then takes as long as the download. On the X3 and X4 the reader shows the sleep screen first, restarts twice while it fetches, and shows the new picture after; a book's cover stays as it is. See [Plugins](./docs/webserver.md#11-plugins).
+- **From a plugin:** a community plugin such as **Month Wallpaper** fetches a new `sleep.bmp` each time the reader goes to sleep, joining your last Wi-Fi network for it (not under 20 % battery). Sleep then takes as long as the download. On the X3 and X4 the reader shows the sleep screen first, restarts twice while it fetches, and shows the new picture after; a book's cover stays as it is. The reader looks asleep meanwhile: **Power**, pressed as you would to wake it, wakes it as from sleep, and the fetch waits for the next time. A quick press can be missed while a download is under way: press again. See [Plugins](./docs/webserver.md#11-plugins).
 
 A BMP image is placed by **Sleep Screen Cover Mode** as a cover is. **Fit** shows it whole, centred, scaled down if it is larger than the screen. **Crop** fills the screen with an image that is larger than it both ways. An image larger than the screen one way and smaller the other (an X4-sized picture on the X3) is cut only where it runs over the edge and centred the other way, since images are never scaled up.
 
@@ -1454,5 +1455,7 @@ If the device is stuck in a bootloop, press and release the Reset button. Then, 
 **"Emergency mode" on the way to Home (X3, X4):** the device kept the partition table of the firmware it had before (an install over its original firmware, or an SD card or OTA update from another firmware), and that table has no `spiffs` partition for Witch Reader's flash area, or a smaller one than ours (3.4 MB; the X3's original table has 1 MB). The reader keeps its fonts, the interface language and hyphenation patterns there. It still works: where the area has no room for the interface language or the hyphenation patterns, they are read from the SD card instead (System Information's **Language** row then reads, for German, `DE: card`), and a chapter in a hyphenated language takes longer to prepare (about two to three times as long for German on an X3). TrueType fonts may not load. We strongly recommend a **Full install** with the [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/): it writes our partition table, and the SD card keeps everything. A device that cannot be flashed over USB keeps working as it is. The notice is shown once per layout; **System Information** shows "Emergency mode" in its Flash section until the table is ours. The X4 Pro, T5 S3, Murphy M3 and BOOX Picco keep the area in their PSRAM instead (see **[Language packs](#language-packs)**) and never run in emergency mode.
 
 **Books are no longer hyphenated after an update:** every language but English now hyphenates with a downloadable pack. With **Hyphenation** on, opening such a book offers its pack; if you answered **No**, install it from its row in the Font Manager (**Hyphenation-German** and so on) (see **[Hyphenation packs](#hyphenation-packs)**).
+
+**A picture in a book still looks as it did before an update:** the reader keeps the pictures it has drawn in the book's cache and does not draw them again when an update changes how pictures are drawn. Open the book's menu in the library (hold **Right**, or touch the book and hold on a touch screen) and choose **Delete Book Cache**; the book then draws its pictures again. **Clear Reading Cache** under **[System](#374-system)** does it for every book.
 
 There can be issues with broken cache or config. In this case, delete the `.crosspoint` directory on your SD card (or consider deleting only `settings.json`, `state.json`, or `epub_*` cache directories in the `.crosspoint/` folder).

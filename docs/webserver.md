@@ -276,6 +276,14 @@ A saved password is never shown, so you can't read it or correct a typo in it: t
 again to replace it, leave the field empty to keep the stored one, or tick **Clear the stored
 password**.
 
+An empty field keeps the stored password only while the entry still points where it did. Rename a
+network, or move a catalog to another server, and the reader drops the password unless you type it
+again: the field says **Not kept under a new name - type it again** or **Not kept for another server -
+type it again** while you edit. The KOReader sync server works the same way: saving a sync server URL
+on another server drops the stored sync password. "Another server" means another host name or port. A
+new path on the same server keeps the password, and so does `http://` becoming `https://` when neither
+address names a port.
+
 **Plugins** under Connections holds the cards of plugins that add themselves to the Settings page.
 
 ## 7. Home Screen
@@ -613,6 +621,10 @@ job (an upload, a font install) to finish before starting the next.
 - The files that hold your saved Wi-Fi, OPDS and KOReader passwords can't be downloaded or overwritten
   through the File Manager or WebDAV. The Settings page never shows a saved password: you can replace
   it with a new one or clear it, but you can't read it or correct it in place.
+- A saved password goes only where it was saved for. An OPDS catalog's login is sent to the catalog's
+  own server only, not to another host its feed links to (a mirror, say). An edit that renames a Wi-Fi
+  network, or points a catalog or the KOReader sync server at another server, drops the stored
+  password, so nobody on the network can redirect it to a server of their own.
 - The reader joins 2.4 GHz Wi-Fi networks only.
 
 ---

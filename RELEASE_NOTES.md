@@ -2,6 +2,159 @@
 
 User-facing changes only. Full commit history is in git log.
 
+## 2.56 — 2026-12-05
+
+**A Bluetooth page-turn remote on every board, pictures that draw right, and a quicker reader.** A Bluetooth LE remote
+turns pages on the X3 and X4 as well as on the boards with PSRAM. A review of the picture decoders fixed pictures that
+were drawn wrong or not at all and made them faster, and books, wakes and TXT files open sooner.
+
+Read the upgrade notes at the end of this section before you update.
+
+### Bluetooth remote
+
+- **A Bluetooth LE page-turn remote** (Settings → Controls → **Bluetooth Remote**). A remote in keyboard mode (arrows,
+  Page Up and Down, Space, Enter or the volume keys) turns pages as **Page Forward** and **Page Back** do, so your
+  button remapping and button actions apply to it, its long press included. **Pair a Remote** searches for 15 s,
+  **Paired Remotes** forgets one, and **Swap Remote Keys** is for a remote that turns the wrong way. See
+  [Controls](USER_GUIDE.md#373-controls).
+- **Remote Keys** teaches the linked remote which of its keys presses Next Page, Previous Page, either of them held,
+  Confirm or Back: for a remote whose keys the reader does not know. The keys are kept per remote.
+- **Toggle Bluetooth Remote**, a new button and gesture action. Switched on with no remote paired, it opens the search.
+- **On the X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco** the remote keeps working while the book syncs with KOReader
+  in the background; on the T5 S3 it is away for the few seconds of each sync. A Wi-Fi screen switches it off.
+- **On the X3 and X4** it works in a book and on its own screen: its memory is the screen's second buffer, which Home
+  and the other screens need. When a chapter is laid out for the first time, the remote is away until the chapter is
+  ready and a few seconds more (about 9 s from the key press on the X3, for a chapter of 80 pages); keys pressed
+  meanwhile are lost. While it is on, text is drawn without its grey edges, and it is off whenever Wi-Fi is on.
+- A remote that speaks Bluetooth Classic only cannot link: these boards have Bluetooth LE alone. Tested with a Free2 on
+  its Kobo/PC firmware; [tell us](https://github.com/jpirnay/witchhunt-reader/issues) how yours does.
+
+### Pictures in books
+
+- **Pictures that were drawn wrong or not at all now draw:** grayscale JPEGs that declare an unusual sampling (a
+  chapter divider showed as an empty frame), JPEGs that pick their code tables differently or define one twice, wide
+  PNGs, JPEGs that end without their end marker, and interlaced PNGs, which left empty space (they now draw with half
+  their vertical detail).
+- **A picture taller than the page**, drawn in slices, could draw its top in each slice's place and the rest over the
+  text below it.
+- **Black & White pictures keep their grays as dots.** On the X3, a picture whose dither did not fit in memory fell
+  back to a pattern that drew about 85 % of a gray ramp black.
+- **Thin lines in scaled-down PNGs stay:** each dot is the average of the pixels under it, not the nearest one, which
+  lost about a third of one-pixel lines at 70 %.
+- **A PNG or GIF that cannot be decoded gets a frame**, as a JPEG does, and is not decoded again on every pass over
+  the page.
+- **The first page of a chapter laid out under the "Indexing" message** has its anti-aliasing.
+- **Damaged or crafted JPEG, PNG and compressed data** can no longer write past the decoder's memory.
+- **Faster:** JPEGs decode about a quarter faster, and the X3 and X4 keep 3 KB more memory free. Scaling a JPEG down
+  takes half as long, palette and 1-bit PNGs decode up to a third faster, and a picture's cache is written in 14 ms
+  instead of 127 on the X3. Everything compressed inflates faster: an EPUB's chapters lay out about 6 % sooner.
+
+### Faster
+
+- **Left and Right turn the page as you let go.** Their double press (by default ten pages the way the single press
+  turns one) no longer makes them wait a third of a second for a second press: a second press inside that time skips
+  the other nine pages. The same holds for any key whose double press is the ten-page skip in its own direction.
+- **A wake into a book shows the page you left first** and opens the book while it shows: readable after about 2.0 s
+  instead of 3.3 s on the X3 with the cover sleep screen, 2.5 s instead of 3.1 on the X4. On the Murphy M3 and the
+  LilyGo T5 S3 the page is no longer refreshed a second time. A wake by the Power button no longer waits a further
+  250 ms on a dark screen.
+- **Books open sooner.** On an X3 whose card holds 250 book folders, finding a file in a book's folder took 22 ms and
+  now takes 2; a book opened before no longer reads its whole archive directory (on the X3, 670 ms instead of 770 for a 2.3 MB
+  book); the last book and the recent books are written after the first page is up.
+- **TXT and Markdown:** a 114 KB file with long paragraphs built its page index in 6.8 s instead of 86.8 on the X3.
+  The index is now built in steps: page 1 shows after the first one (1.75 s instead of 11.6 for a 168 KB file), the
+  total shows with a "~" until the index is complete, and page turns, Back, Home and sleep work meanwhile. A Markdown
+  book's headings are kept with its index, so its contents open at once.
+- **More memory:** the X3 and X4 firmware leaves out network and encryption code it never uses (about 145 KB of flash
+  and 9 KB of memory, which the Bluetooth remote takes back: see the upgrade notes), and the boards with USB Drive and
+  PSRAM gain about 25 KB of internal memory.
+
+### Screen refresh
+
+- **Refresh Frequency now counts the menus too.** Each screen counts by how much of the screen it changed, and the
+  full refresh that clears ghosting comes at the next change of screen or tab once the count reaches the setting,
+  never while you move through a list. Every board follows this rule: the Murphy M3 and LilyGo T5 S3 no longer clean
+  on every screen change, and the others now clean their menus too. **0** means never, menus included.
+- **Leaving a screen with covers or pictures** (Home to Settings, for example) gets a full refresh, so no faint copy
+  of the cover stays behind. **Refresh After Image Pages** turns it off.
+- **On the X3 a full refresh takes 0.7 s instead of 2.2** when you open Settings or turn the first page of a book;
+  sleep screens and Screen Repair keep the deeper one.
+- **The Contrast and Inverted sleep-cover filters** dither the picture to black and white instead of drawing its
+  grays black, and sleep PNGs follow both filters.
+- **On the BOOX Picco** a sleep picture comes in with one flash fewer, about 0.4 s sooner, and keeps its dark tones
+  darker; a page turn starts powering the screen up at once and no longer waits for it to power down.
+- **An X4 whose screen has an UltraChip controller** drives it at 20 MHz, the most its datasheet allows, instead of 40.
+  **Boot Diagnostics** shows the screen controller's revision bytes on a line of their own.
+- **On the Murphy M3** a book without a cover shows its icon inside Home's small cover box.
+- Fix: a screen opened by a key or gesture (Quick Overrides on a double press, for example) could stay on the screen
+  after Back.
+
+### Reading
+
+- **A book left on its last page shows 100 %** (and Finished) on Home, in the Library and on the sleep screen; the
+  pages just before the end of a long book no longer round up to 100 %.
+- **CSS `vw`, `vh`, `vmin` and `vmax`** are shares of the page: a full-page cover or picture styled `height: 100vh`
+  fills the page instead of being 100 px tall.
+- **Chapter titles** no longer show stray hyphens from soft hyphens in the book's table of contents.
+- Fix: a footnote near the top of a page was listed on the page before it, after words earlier in its paragraph had
+  been hyphenated or split by Bionic Reading.
+- Fix: with the side keys set to turn pages the other way, the footnote sheet and the dictionary paged opposite to the
+  book. They now page as the keys turn the book.
+- Fix: on the X3 and X4, a press of Power while the reader sent plugin events on its way to sleep was lost ("Power
+  works every second time"). It now wakes the reader.
+- Fix: a save cut short by a power cut or a reset could send the reader to Home instead of your book on the next start.
+  It now keeps a copy of its state, written first.
+
+### Wi-Fi and the web page
+
+- **An OPDS catalog's login goes only to the catalog's own server**, not to other hosts its feeds link to. A web edit
+  that moves a catalog to another server drops its stored password.
+- **Changing the KOReader sync server, or renaming a saved Wi-Fi network**, from the web page drops the stored password
+  instead of offering it to the new server or network, and the page says so while you type.
+- **The EPUB optimizer shows a book's file names as text**, so a crafted name can no longer put code into the page.
+
+### Boards
+
+- **X4 Pro units with the newer BOE screens**, which Xteink has shipped since late November, start with a picture.
+- **BOOX Picco:** charging shows on units with the other charger chip (AW32001).
+
+### Upgrade notes
+
+- **Check for updates on 2.51 to 2.55 installs 2.56.** On 2.38 to 2.50, install once by hand, as under 2.51.
+- **Books are laid out again.** Each EPUB chapter is laid out again the first time you open it, because `vw` and `vh`
+  change the layout, and Markdown books build their index again. TXT indexes are kept.
+- **Picture caches are kept**, so a picture the old decoders got wrong and cached keeps its old look. **Delete Book
+  Cache** (the Library's options or the reader menu) draws that book's pictures again with the fixes.
+- **Refresh Frequency** now applies to menus too. If menus clean more or less often than you like, change it.
+- **The Bluetooth remote's cost on the X3 and X4:** it is built in whether you use it or not, and takes about 9 KB
+  of memory and 400 KB of flash. Counting the code this release leaves out (see **More memory**), the X3 and X4
+  firmware keeps about 6 KB more memory for itself than 2.55 and is about 280 KB larger, 96 % of its partition.
+- **Languages:** the Bluetooth screen's labels exist in every language and arrive with the language-pack update
+  **Check for updates** offers; until then they show in English. Where crosspoint-reader's translators had worded the
+  same label, theirs is used; the rest is machine-translated, and corrections are welcome.
+- **Which file:** `firmware.bin` (X3, X4) or `firmware-<device>.bin` for the card (`x4pro`, `lilygo`, `murphy`,
+  `picco`, and the experimental `x4c`, `sticky`, `eego_a4`), `full-install-<device>.bin` at 0x0.
+
+### With thanks to
+
+- **Tuan Q. Nguyen** and **Justin Mitchell**, whose Bluetooth page turner for CrossPoint (crosspoint-reader #3785,
+  #4074) this remote builds on: its memory settings, the X3's flash-only Bluetooth controller, the screen's shape and
+  the idea of teaching a remote's keys. Justin also wrote Free-Ink's Bluetooth keyboard host, and **Uri Tauber** the
+  settings screen this one follows (#4187).
+- **Arthur Tazhitdinov** and **Uri Tauber** (crosspoint-reader #4212, #3857), whose trimmed Arduino core gives the X3
+  and X4 their 145 KB, and **Sung-jin Brian Hong** (crosspoint-reader #3488), whose USB build gives the S3 boards
+  their 25 KB.
+- **hqamen**, who reported the footnote list and paging bugs (#1006, #1007).
+- **eszter007** (crosspoint-reader #4552, the last page at 100 %), **kanavnet** (crosspoint-reader #4659, soft hyphens
+  in chapter titles) and **Julia Nguyen** (CrossInk: `vh` and `vw` for pictures, and escaping an EPUB's names), whose
+  ideas these fixes follow.
+- **Sichroteph**, whose YACP reader the speed work in this release was measured against.
+- From the Free-Ink changes this release takes in: **Justin Mitchell** (the X4 Pro's BOE screens, the Picco's other
+  charger chip), with **Aryeh95**, **Uri Tauber**, **trungtypo** and **Julia Nguyen**, most of whose changes serve
+  the Metalio E-Ink4 Plus.
+
+Source-level credits remain in the relevant files.
+
 ## 2.55 — 2026-11-27
 
 **Three new boards to try, fewer restarts after Wi-Fi, and touch that takes fewer taps.** Builds for the Xteink X4
