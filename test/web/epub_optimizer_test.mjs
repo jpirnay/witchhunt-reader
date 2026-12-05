@@ -588,6 +588,56 @@ await test('an image whose conversion fails keeps its name, type and references'
   check(JSON.stringify(srcs) === JSON.stringify(['../Images/bad.png', '../Images/good.jpg']), `the chapter points at both files (${srcs.join(', ')})`);
 });
 
+// --- Names from the book ---------------------------------------------------------------------
+
+// A file name inside an EPUB is anyone's text: the page shows it, never runs it as its own markup.
+// Each name below would add an element of class "pwn" or a data-pwn attribute if it were.
+const HOSTILE_NAMES = ['cover<b class="pwn">.jpg', 'sep" data-pwn="1.png', 'pic<img class="pwn">.png'];
+
+function injected(root) {
+  return root.querySelectorAll('.pwn, [data-pwn]').length;
+}
+
+await test('the image picker shows the names of a book\'s images as text', async () => {
+  const entry = (name, extra) => ({ path: `OEBPS/Images/${name}`, name, dataUrl: 'blob:test', width: 1200, height: 1600,
+    isCover: false, isSeparator: false, fitsScreen: false, canHSplit: true, canVSplit: true, ...extra });
+  const images = [entry(HOSTILE_NAMES[0], { isCover: true }), entry(HOSTILE_NAMES[1], { isSeparator: true }), entry(HOSTILE_NAMES[2])];
+  run(`epubImagesCache = ${JSON.stringify(images)}; imageStates = {}; renderImageGrid();`);
+  const grid = w.document.getElementById('imageGrid');
+  check(injected(grid) === 0, `no name becomes markup (${grid.innerHTML.length} bytes of grid)`);
+  const shown = [...grid.querySelectorAll('.image-name')].map((e) => e.textContent);
+  check(JSON.stringify(shown) === JSON.stringify(HOSTILE_NAMES), `each name is shown as it is (${shown.join(' | ')})`);
+  const alts = [...grid.querySelectorAll('img')].map((i) => i.getAttribute('alt'));
+  check(JSON.stringify(alts) === JSON.stringify(HOSTILE_NAMES), `each name is its picture's alt text (${alts.join(' | ')})`);
+  run('epubImagesCache = []; imageStates = {}; renderImageGrid();');
+});
+
+await test('the conversion log shows the names of a book\'s files as text', async () => {
+  const badImage = `OEBPS/Images/${HOSTILE_NAMES[2]}`;
+  const svgChapter = `OEBPS/Text/${HOSTILE_NAMES[0].replace('.jpg', '.xhtml')}`;
+  const bytes = await smallBook({
+    [badImage]: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]),
+    [svgChapter]: xhtml('Plate', '<div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">' +
+      '<image xlink:href="../Images/plate.jpg"/></svg></div>'),
+  });
+  run(`processImageFailPaths.add(${JSON.stringify(badImage)})`);
+  let out;
+  try {
+    out = await optimize(bytes, 'book<b class="pwn">.epub');
+  } finally {
+    run('processImageFailPaths.clear()');
+  }
+  const logEl = w.document.getElementById('log-container');
+  check(/Failed to process pic<img class="pwn">\.png/.test(out.log), 'the failed image is named as it is');
+  check(out.log.includes('cover<b class="pwn">.xhtml'), 'the repaired chapter is named as it is');
+  check(out.log.includes('book<b class="pwn">.epub'), 'the book is named as it is');
+  // A split picture's parts are listed under the picture's name.
+  w.logImage(HOSTILE_NAMES[2], 1200, 1600, 'png', 5000, 480, 800, 4000, true, 2,
+    [{ suffix: '_1', width: 480, height: 800, size: 2000 }, { suffix: '_2', width: 480, height: 800, size: 2000 }], 1);
+  check(pageLogText().includes('pic<img class="pwn">_1.jpg'), 'a split picture\'s parts are named as they are');
+  check(injected(logEl) === 0, 'no name becomes markup in the log');
+});
+
 // --- Long chapters ---------------------------------------------------------------------------
 
 const LOREM = ('Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut ' +
