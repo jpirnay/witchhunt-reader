@@ -17,8 +17,13 @@ bool start(WakeGate::Gestures gestures, uint16_t requiredMs, bool releasedAtStar
 // Stops the timer. What was seen stays readable; nothing more is read.
 void stop();
 
-// True once a press the gestures accept was made. Cheap enough for a wait loop, and safe from any task.
+// True once a press the gestures accept was made. Cheap enough for a wait loop. While the timer runs, any task may
+// ask; without it (Polled) the asking samples the pin, so one task asks.
 bool accepted();
+
+// Waits, while a new press is being judged, for its verdict (at most the longest one can take), so a press the end of
+// the boot overtakes is not lost: the boot's own wake gate judges a press to the end too. Then accepted().
+bool awaitVerdict();
 
 // The accepted press's verdict; NotPressed before one.
 WakeGate::Verdict verdict();

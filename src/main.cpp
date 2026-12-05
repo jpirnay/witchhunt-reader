@@ -873,8 +873,11 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
           break;
       }
     }
-    // A press after the last request, or while nothing was sent.
-    woken = woken || sleepEventsWakePress();
+    // A press after the last request, or while nothing was sent; one still being judged gets its verdict first.
+    if (!woken) {
+      PowerWatch::awaitVerdict();
+      woken = sleepEventsWakePress();
+    }
     PowerWatch::stop();
     if (woken) wakeVerdict = PowerWatch::verdict();
   }

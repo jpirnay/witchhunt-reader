@@ -207,6 +207,9 @@ class WakeWatch {
   }
 
   bool accepted() const { return accepted_; }
+  // A new press is down or just released and its verdict is not in yet: a caller about to stop sampling waits for it,
+  // or the press is lost.
+  bool judging() const { return judging_; }
   // The accepted press's verdict; NotPressed before one.
   WakeGate::Verdict verdict() const { return verdict_; }
   // Presses the gestures refused so far, and the last one's verdict.

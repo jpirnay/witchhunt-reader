@@ -295,4 +295,35 @@ TEST(WakeWatch, OnceAcceptedLaterReadingsChangeNothing) {
   EXPECT_EQ(w.refusals(), 0u);
 }
 
+// judging(): the events boot ends only once the press it caught mid-judgement has its verdict.
+TEST(WakeWatch, AHoldIsJudgedFromItsFirstReadingUntilItsVerdict) {
+  WakeWatch w(kLongOnly, 300, true);
+  EXPECT_FALSE(feed(w, false, 0, 90));
+  EXPECT_FALSE(w.judging());
+  EXPECT_FALSE(w.sample(true, 100));
+  EXPECT_TRUE(w.judging());
+  EXPECT_FALSE(feed(w, true, 110, 390));
+  EXPECT_TRUE(w.judging());
+  EXPECT_TRUE(w.sample(true, 400));
+  EXPECT_FALSE(w.judging());
+}
+
+TEST(WakeWatch, ARefusedTapIsJudgedUntilItsRefusal) {
+  WakeWatch w(kLongOnly, 300, true);
+  EXPECT_FALSE(feed(w, true, 0, 50));
+  EXPECT_TRUE(w.judging());
+  // Released at 60: ReleasedEarly once the release has lasted BOUNCE_TOLERANCE_MS.
+  EXPECT_FALSE(feed(w, false, 60, 150));
+  EXPECT_TRUE(w.judging());
+  EXPECT_FALSE(w.sample(false, 160));
+  EXPECT_FALSE(w.judging());
+  EXPECT_EQ(w.refusals(), 1u);
+}
+
+TEST(WakeWatch, TheSleepHoldStillDownIsNotBeingJudged) {
+  WakeWatch w(kLongOnly, 300, false);
+  EXPECT_FALSE(feed(w, true, 0, 1000));
+  EXPECT_FALSE(w.judging());
+}
+
 }  // namespace
