@@ -26,6 +26,7 @@
 #include <new>
 #include <vector>
 
+#include "../reader/BookEnd.h"
 #include "../reader/EpubProgressRecord.h"
 #include "../reader/EpubReaderActivity.h"
 #include "../reader/KOReaderAutoSync.h"
@@ -892,9 +893,12 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
           const int currentPage = record->page;
           const int pageCount = record->pageCount;
           if (pageCount > 0) {
-            // Rounded as the "%.0f" of the translated strings below rounded the float it was.
-            const double bookPercent = printfDouble(
-                epub.calculateProgress(currentSpineIndex, ProgressPpb::of(currentPage, pageCount)).percentHalfEven());
+            // Rounded as the "%.0f" of the translated strings below rounded the float it was; 100 on the book's last
+            // page only, as Home has it (BookEnd).
+            const int shownPercent = BookEnd::pagePercent(
+                epub.calculateProgress(currentSpineIndex, ProgressPpb::of(currentPage, pageCount)).percentHalfEven(),
+                currentSpineIndex, epub.getSpineItemsCount(), currentPage, pageCount);
+            const double bookPercent = printfDouble(static_cast<uint32_t>(shownPercent));
 
             // The reader records what its status bar showed when it closed the book: the page within
             // the whole TOC chapter (#325) and the printed page. Records without it (older ones, a
