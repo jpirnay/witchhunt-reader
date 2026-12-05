@@ -4,7 +4,7 @@
 
 // The power-button wake gate's press classification, as a pure stepper: no pin, no clock. The caller samples the pin
 // every POLL_INTERVAL_MS and passes each reading with its time; HalGPIO::verifyPowerButtonWakeup() runs it at boot, and
-// the X3/X4 sleep-events boot runs it on a press seen while it waits for Wi-Fi.
+// the X3/X4 sleep-events boot runs one for each new press inside a WakeWatch (PowerWatch.h).
 //
 // It classifies the first press exactly like the awake FSM (ButtonEventManager): held past the required time is a long
 // hold; released earlier and followed by a second press within DOUBLE_WINDOW_MS is a double click; otherwise a short
