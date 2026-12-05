@@ -2,7 +2,7 @@
 
 User-facing changes only. Full commit history is in git log.
 
-## 2.56 — 2026-12-05
+## 2.56 — 2026-12-06
 
 **A Bluetooth page-turn remote on every board, pictures that draw right, and a quicker reader.** A Bluetooth LE remote
 turns pages on the X3 and X4 as well as on the boards with PSRAM. A review of the picture decoders fixed pictures that
@@ -101,7 +101,8 @@ Read the upgrade notes at the end of this section before you update.
 - Fix: with the side keys set to turn pages the other way, the footnote sheet and the dictionary paged opposite to the
   book. They now page as the keys turn the book.
 - Fix: on the X3 and X4, a press of Power while the reader sent plugin events on its way to sleep was lost ("Power
-  works every second time"). It now wakes the reader.
+  works every second time"). It now wakes the reader, even in the middle of a download or of setting up a secure
+  connection, which it stops; only looking up the server and connecting to it run to their end first.
 - Fix: a save cut short by a power cut or a reset could send the reader to Home instead of your book on the next start.
   It now keeps a copy of its state, written first.
 
