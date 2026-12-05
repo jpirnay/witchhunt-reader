@@ -574,7 +574,7 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
   - "Never" (default), "In Reader", "Always"
 - **Refresh Frequency** (submenu): Settings for screen refresh behaviour while reading:
   - **Refresh Frequency** - Slider (0 = Never, up to 60): how many pages' worth of change the screen collects before a full refresh clears its ghosting. Menus count too, by how much of the screen they change: their full refresh comes when you open another screen or change tab, never while you move through a list
-  - **Refresh After Image Pages** - Whether to do an extra refresh after pages containing images. Not after images shown in Black & White (see **Images**). Off by default on the BOOX Picco, where that refresh takes the whole page through black, so an illustrated book would flash on every turn; the Picco clears a picture's gray on the next page without it
+  - **Refresh After Image Pages** - Whether to do an extra refresh after pages containing images. Not after images shown in Black & White (see **Images**). It also covers menus: when you leave a screen with covers or pictures for one that does not show them in the same place (Home to Settings, for example), that change gets a full refresh, so no trace of the covers is left. Moving through Home or a list of covers stays quick. Off by default on the BOOX Picco, where that refresh takes the whole page through black, so an illustrated book would flash on every turn; the Picco clears a picture's gray on the next page without it
 - **Sunlight Fading Fix**: Software fix for white X4 models that may fade in direct sunlight. "OFF" (default) / "ON".
 
 **User interface**:

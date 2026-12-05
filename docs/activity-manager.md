@@ -327,6 +327,17 @@ every board, when the panel gets a cleaning refresh (`lib/GfxRenderer/RefreshPol
   - a frame painted outside `render()` that stays up, which marks one itself (`CrossPointWebServerActivity`).
 
   A clean is never paid in the middle of a list, and never dropped: it waits for the next checkpoint.
+- **Pictures leaving the glass.** A FAST leaves a picture's residue visible after one refresh, far below any budget (X3,
+  2026-12-05: Home's cover showed on Settings with the debt at 10.6 of 20 pages; a HALF at that change left nothing).
+  So a checkpoint frame is also a HALF when a picture on the glass is not drawn over again: Home to Settings, Home to
+  Book Info. Home drawing its covers again (an overlay closing, a return from the cache) does not pay, and nothing
+  pays in the middle of a list, so a carousel or a grid of covers keeps moving with FAST.
+  - `GfxRenderer` keeps two boxes in panel pixels (`refresh::PictureTrail`): the pictures in the frame being drawn
+    and those on the glass since the last clean. `drawBitmap()` and `drawBitmap1Bit()` record their own;
+    `clearScreen()` starts a new frame; a screen that pastes covers back from a cache records the region with
+    `notePicture()` (Home's cover buffer, the carousel's frame cache).
+  - It follows the "Refresh after image pages" setting (`setCleanAfterPictures()`, set by the render pass), which is
+    off by default where a HALF flashes black (the Picco), and it does not depend on Refresh Frequency.
 - **Frames that may not pay.** Popups and the busy indicator ship under a `GfxRenderer::CheckpointHold`, and a mode
   armed with `setNextDisplayRefreshMode()` ships as asked. Neither uses up a pending checkpoint, so the screen's own
   first frame pays.
@@ -334,8 +345,9 @@ every board, when the panel gets a cleaning refresh (`lib/GfxRenderer/RefreshPol
   `setNextDisplayRefreshMode()`, and it always runs.
 
 A screen ships its frames with `displayBuffer(FAST_REFRESH)` and leaves cleaning to the rule. Ask for a HALF yourself
-only for correctness. Development builds log each decision: `RFSH w=<weight> debt=<debt> ck=<checkpoint> pay=<may pay>
--> HALF|FAST`, weights and debt in 1/256 pages.
+only for correctness. Development builds log each decision: `RFSH w=<weight> debt=<debt> ck=<checkpoint>
+kind=<frame> pic=<picture leaving> -> HALF|FAST`, weights and debt in 1/256 pages, the frame kind as
+`refresh::FastFrame` numbers it (0 held, 1 a reader's page, 2 a screen).
 
 ## Lifecycle
 

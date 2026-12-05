@@ -223,6 +223,11 @@ class GfxRenderer {
   mutable std::atomic<bool> weighFrames_{true};
   // CheckpointHolds alive. Popups ship from either task, always under RenderLock.
   mutable std::atomic<uint32_t> checkpointHolds_{0};
+  // Where the pictures are, in the frame being drawn and on the glass (RefreshPolicy.h). Drawn and shipped under
+  // RenderLock, like the debt.
+  mutable refresh::PictureTrail pictureTrail_;
+  // A picture leaving the glass pays at a checkpoint ("Refresh after image pages"). The render pass sets it.
+  mutable std::atomic<bool> cleanAfterPictures_{true};
   // The mode a B/W frame ships with, from the EFFECTIVE mode (after consumeRefreshOverride: an armed override is what
   // drives the waveform). A clean pays the debt off. A FAST adds its weight, and the first FAST that may pay after a
   // checkpoint becomes a HALF when a clean is owed. Called from every B/W path that reaches the panel.
@@ -231,6 +236,7 @@ class GfxRenderer {
   // pays the debt off.
   void noteGrayRefresh(const HalDisplay::RefreshMode effective) const {
     if (effective != HalDisplay::FAST_REFRESH) refreshDebt_.onClean();
+    pictureTrail_.onShipped(effective != HalDisplay::FAST_REFRESH);
   }
 
   void renderChar(const EpdFontFamily& fontFamily, uint32_t cp, int* x, int* y, bool pixelState,
@@ -508,6 +514,12 @@ class GfxRenderer {
   void weighFrames(const bool on) const { weighFrames_.store(on, std::memory_order_relaxed); }
   // The debt in 1/256 pages, for logs and the serial STATE line.
   refresh::Pages refreshDebt() const { return refreshDebt_.debt(); }
+  // Whether a picture leaving the glass makes the next checkpoint frame a clean (RefreshPolicy.h, PictureTrail): the
+  // "Refresh after image pages" setting, which the readers apply to their own pages. The render pass sets it.
+  void setCleanAfterPictures(const bool on) const { cleanAfterPictures_.store(on, std::memory_order_relaxed); }
+  // A picture in the frame, in logical pixels. drawBitmap() and drawBitmap1Bit() record their own; a screen that pastes
+  // covers back from a cache (copyBufferToRegion) records the region it pasted.
+  void notePicture(int x, int y, int width, int height) const;
   // While one lives, frames neither pay an owed clean nor use up a pending checkpoint: a popup or the busy indicator
   // over a screen's first frame leaves the clean to the screen's own frame.
   class CheckpointHold {

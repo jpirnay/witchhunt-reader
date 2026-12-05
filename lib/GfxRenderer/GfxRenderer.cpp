@@ -2320,6 +2320,9 @@ void GfxRenderer::drawBitmap(const Bitmap& bitmap, const int x, const int y, con
     drawBitmap1Bit(bitmap, x, y, maxWidth, maxHeight);
     return;
   }
+  // The box it is fitted into, or its own size without one: the same box each time a screen draws it there. A canvas
+  // is not the frame.
+  if (!gray8) notePicture(x, y, maxWidth > 0 ? maxWidth : shownWidth, maxHeight > 0 ? maxHeight : shownHeight);
 
   // The first shown column and row; an odd remainder is cut from the right and the bottom.
   const int cropPixX = (bitmap.getWidth() - shownWidth) / 2;
@@ -2541,6 +2544,7 @@ void GfxRenderer::drawBitmap(const Bitmap& bitmap, const int x, const int y, con
 
 void GfxRenderer::drawBitmap1Bit(const Bitmap& bitmap, const int x, const int y, const int maxWidth,
                                  const int maxHeight) const {
+  notePicture(x, y, maxWidth > 0 ? maxWidth : bitmap.getWidth(), maxHeight > 0 ? maxHeight : bitmap.getHeight());
   // The smaller of the bounds' ratios, up or down; a ratio of exactly 1 binds nothing.
   ImageScale scale;
   bool isScaled = false;
@@ -2779,6 +2783,7 @@ void GfxRenderer::clearScreen(const uint8_t color) const {
   start_ms.store(millis(), std::memory_order_relaxed);
   start_ms_valid.store(true, std::memory_order_release);
   display.clearScreen(color);
+  pictureTrail_.onNewFrame();
 }
 
 bool GfxRenderer::isComposingFrame(const uint32_t maxAgeMs) const {
@@ -2871,6 +2876,7 @@ HalDisplay::RefreshMode GfxRenderer::applyHygiene(const HalDisplay::RefreshMode 
                                                   const bool overridden) const {
   if (effective != HalDisplay::FAST_REFRESH) {
     refreshDebt_.onClean();
+    pictureTrail_.onShipped(true);
     return effective;
   }
   const bool readerPage = !weighFrames_.load(std::memory_order_relaxed);
@@ -2879,6 +2885,7 @@ HalDisplay::RefreshMode GfxRenderer::applyHygiene(const HalDisplay::RefreshMode 
   // A frame drawn only for the minute tick adds nothing and pays nothing (93f422a99).
   if (!fastRefreshesCounted_) {
     refreshDebt_.onFast(0, frame);
+    pictureTrail_.onShipped(false);
     return effective;
   }
   // Without the frame on the glass in host memory (a lend, Home's carousel cache, a release, the reader's one-pass
@@ -2896,9 +2903,11 @@ HalDisplay::RefreshMode GfxRenderer::applyHygiene(const HalDisplay::RefreshMode 
     }
   }
   const bool checkpoint = refreshDebt_.checkpointPending();
-  const bool clean = refreshDebt_.onFast(weight, frame) == refresh::Ship::Clean;
-  LOG_DBG("RFSH", "w=%lu debt=%lu ck=%d kind=%d -> %s", static_cast<unsigned long>(weight),
-          static_cast<unsigned long>(refreshDebt_.debt()), checkpoint, static_cast<int>(frame),
+  const bool pictureLeaving = cleanAfterPictures_.load(std::memory_order_relaxed) && pictureTrail_.leaving();
+  const bool clean = refreshDebt_.onFast(weight, frame, pictureLeaving) == refresh::Ship::Clean;
+  pictureTrail_.onShipped(clean);
+  LOG_DBG("RFSH", "w=%lu debt=%lu ck=%d kind=%d pic=%d -> %s", static_cast<unsigned long>(weight),
+          static_cast<unsigned long>(refreshDebt_.debt()), checkpoint, static_cast<int>(frame), pictureLeaving,
           clean ? "HALF" : "FAST");
   return clean ? HalDisplay::HALF_REFRESH : effective;
 }
@@ -3084,6 +3093,14 @@ bool GfxRenderer::copyBufferToRegion(int lx, int ly, int lw, int lh, const uint8
   if (bufSize < span.size() || !frameBuffer || !buf) return false;
   frameregion::copyIn(frameBuffer, panelWidthBytes, span, buf);
   return true;
+}
+
+void GfxRenderer::notePicture(const int x, const int y, const int width, const int height) const {
+  frameregion::Span span;
+  if (!regionSpan(getOrientation(), x, y, width, height, panelWidth, panelHeight, &span)) return;
+  pictureTrail_.onPicture(refresh::PanelBox{static_cast<uint16_t>(span.byte0 * 8), static_cast<uint16_t>(span.row0),
+                                            static_cast<uint16_t>(span.rowBytes * 8),
+                                            static_cast<uint16_t>(span.rows)});
 }
 
 int GfxRenderer::getSpaceWidth(const int fontId, const EpdFontFamily::Style style) const {
