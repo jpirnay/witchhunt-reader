@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -139,6 +140,27 @@ TEST_F(RequestCancel, ADownloadCutAfterTheCancelIsNotReconnected) {
   EXPECT_EQ(crosspoint::downloadToSink(http, "https://slow.example/big.bmp", sink, session, &largestForChunks),
             SecureHttpClient::ERR_ABORTED);
   EXPECT_EQ(FakeNet::connects(), 1);
+}
+
+// The check says stop from its second ask on: the first is the request's own, before it connects; the second comes
+// from inside the handshake (SecureClient::setCancelCheck()).
+int asks = 0;
+bool cancelFromTheSecondAsk() { return ++asks >= 2; }
+
+TEST_F(RequestCancel, AHandshakeCancelledMidwayEndsTheRequestAsACancel) {
+  FakeNet::replies().push_back(fakeOk());
+  asks = 0;
+  SecureHttpClient::setCancelCheck(cancelFromTheSecondAsk);
+  EXPECT_EQ(get("https://slow.example/x"), SecureHttpClient::ERR_ABORTED);
+  EXPECT_EQ(FakeNet::handshakes(), std::vector<std::string>{"slow.example:443 cancelled"});
+  EXPECT_TRUE(FakeNet::requests().empty());
+}
+
+TEST_F(RequestCancel, AHandshakeCancelledMidwayFailsTheOpen) {
+  asks = 0;
+  SecureHttpClient::setCancelCheck(cancelFromTheSecondAsk);
+  EXPECT_FALSE(http.open("https://slow.example/x"));
+  EXPECT_EQ(FakeNet::handshakes(), std::vector<std::string>{"slow.example:443 cancelled"});
 }
 
 TEST_F(RequestCancel, ACancelledWaitOnAReusedConnectionIsNotRetried) {

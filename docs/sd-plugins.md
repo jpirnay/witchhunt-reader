@@ -426,11 +426,10 @@ screen is made of custom images alone (Custom, or Cover with no book open);
 Quick Resume and Overlay keep what was painted. No toasts there. The reader
 looks asleep meanwhile, so the power button is read every 10 ms throughout: a
 press that the wake gesture accepts wakes it as from sleep, and the queue waits
-for the next connection. The press cancels a request in flight, whether it is
-waiting for the server's answer or for more of a download; a TLS handshake under
-way ends first. A handshake gets up to 15 s, and one that fails is tried again in
-TLS 1.2, so a stalled server can hold the press about 30 s (one on the X3 took
-13.7 s). The cancelled event stays queued. A press still being judged when the
+for the next connection. The press cancels a request in flight, whether it is in
+its TLS handshake, waiting for the server's answer or for more of a download; a
+cancelled handshake is not tried again. A DNS lookup or a TCP connect under way
+ends first. The cancelled event stays queued. A press still being judged when the
 events are done gets its verdict first. A press that begins while the sleep
 screen is still being drawn is the sleep press: it counts once it has been let go
 and pressed again.

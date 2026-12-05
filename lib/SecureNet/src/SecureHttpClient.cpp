@@ -197,7 +197,13 @@ bool SecureHttpClient::ensureConnected(const Url& u, const bool sendsCredentials
     _secure.setAllowInsecureFallback(hop.fallbackOnVerifyError);
     _secure.setAllowCertificateDateErrors(_allowCertificateDateErrors);
     _secure.setTimeout(_timeoutMs / 1000);
+    _secure.setCancelCheck(cancelCheck);
     if (!_secure.connect(u.host.c_str(), u.port)) {
+      if (_secure.lastConnectCancelled()) {
+        _cancelled = true;
+        LOG_INF("HTTP", "https connect cancelled: %s:%u", u.host.c_str(), u.port);
+        return false;
+      }
       LOG_ERR("HTTP", "https connect failed: %s:%u", u.host.c_str(), u.port);
       return false;
     }
@@ -305,8 +311,9 @@ int SecureHttpClient::transact(const char* method, const Url& u, const uint8_t* 
     _trace.attempts = static_cast<uint8_t>(attempt + 1);
     const uint32_t connectStartMs = millis();
     if (!ensureConnected(u, credentials && holdsCredentials())) {
-      logRequestTrace(method, u, ERR_CONNECT);
-      return ERR_CONNECT;
+      const int rc = _cancelled ? ERR_ABORTED : ERR_CONNECT;  // a handshake the check cancelled
+      logRequestTrace(method, u, rc);
+      return rc;
     }
     _trace.connectMs = millis() - connectStartMs;
     if (!sendRequest(method, u, body, bodyLen, credentials)) {
