@@ -4,6 +4,7 @@
 // network of RangeDownloadTest (stubs/WiFiClient.h), whose delay() moves the clock.
 
 #include <Arduino.h>
+#include <RangeDownload.h>
 #include <SecureHttpClient.h>
 #include <WiFiClient.h>
 #include <gtest/gtest.h>
@@ -17,6 +18,10 @@ using crosspoint::SecureHttpClient;
 unsigned long cancelAt = 0;  // from this time on the check asks to stop
 bool cancelFromThen() { return millis() >= cancelAt; }
 
+// A press the watch accepted while bytes were flowing, so no wait asked yet: true once the body has begun.
+const std::string* watchedBody = nullptr;
+bool cancelOnceTheBodyBegan() { return watchedBody != nullptr && !watchedBody->empty(); }
+
 FakeReply silent() { return {"", FakeReply::End::KeepOpen}; }
 
 struct RequestCancel : ::testing::Test {
@@ -28,7 +33,10 @@ struct RequestCancel : ::testing::Test {
     http.setTimeout(60000);
     http.setCACert("roots");
   }
-  void TearDown() override { SecureHttpClient::setCancelCheck(nullptr); }
+  void TearDown() override {
+    SecureHttpClient::setCancelCheck(nullptr);
+    watchedBody = nullptr;
+  }
 
   void cancelIn(const unsigned long ms) {
     cancelAt = millis() + ms;
@@ -78,6 +86,59 @@ TEST_F(RequestCancel, ACancelBeforeTheRequestMakesNoConnection) {
   cancelIn(0);
   EXPECT_EQ(get("http://any.example/x"), SecureHttpClient::ERR_ABORTED);
   EXPECT_EQ(FakeNet::connects(), 0);
+}
+
+TEST_F(RequestCancel, ABodyCutAfterTheCancelEndsAsACancel) {
+  // The drop is seen before any wait asks; a pending cancel still names the end, so no caller retries it.
+  FakeNet::replies().push_back({"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n0123456789", FakeReply::End::Close});
+  watchedBody = &body;
+  SecureHttpClient::setCancelCheck(cancelOnceTheBodyBegan);
+  EXPECT_EQ(get("https://slow.example/x"), SecureHttpClient::ERR_ABORTED);
+  EXPECT_EQ(body, "0123456789");
+}
+
+TEST_F(RequestCancel, APostAnswerCutAfterTheCancelEndsAsACancel) {
+  FakeNet::replies().push_back({"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n0123456789", FakeReply::End::Close});
+  watchedBody = &body;
+  SecureHttpClient::setCancelCheck(cancelOnceTheBodyBegan);
+  EXPECT_EQ(http.request("POST", "https://slow.example/progress", std::string_view("{}"),
+                         [this](const uint8_t* d, const size_t n) {
+                           body.append(reinterpret_cast<const char*>(d), n);
+                           return true;
+                         }),
+            SecureHttpClient::ERR_ABORTED);
+}
+
+TEST_F(RequestCancel, ACancelBeforeAnOpenMakesNoConnection) {
+  // open() connects ahead of a download's requests: a handshake there would hold the press to its end.
+  cancelIn(0);
+  EXPECT_FALSE(http.open("https://any.example/x"));
+  EXPECT_EQ(FakeNet::connects(), 0);
+}
+
+size_t largestForChunks() { return 16372; }  // RangeDownloadTest's X3 figure: the download goes in ranges
+
+TEST_F(RequestCancel, ADownloadCutAfterTheCancelIsNotReconnected) {
+  // A range download reconnects (a full TLS handshake) after a dropped connection; not once the cancel came.
+  std::string resource(20000, 'r');
+  FakeNet::resource() = resource;
+  FakeNet::serving() = true;
+  FakeNet::faults()[0] = {1000, FakeReply::End::Close};
+  watchedBody = &body;
+  SecureHttpClient::setCancelCheck(cancelOnceTheBodyBegan);
+  crosspoint::DownloadSink sink;
+  sink.write = [this](const uint8_t* d, const size_t n) {
+    body.append(reinterpret_cast<const char*>(d), n);
+    return true;
+  };
+  sink.rewind = [this] {
+    body.clear();
+    return true;
+  };
+  crosspoint::ChunkSession session;
+  EXPECT_EQ(crosspoint::downloadToSink(http, "https://slow.example/big.bmp", sink, session, &largestForChunks),
+            SecureHttpClient::ERR_ABORTED);
+  EXPECT_EQ(FakeNet::connects(), 1);
 }
 
 TEST_F(RequestCancel, ACancelledWaitOnAReusedConnectionIsNotRetried) {

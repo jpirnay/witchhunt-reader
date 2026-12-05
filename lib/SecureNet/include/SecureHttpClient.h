@@ -113,7 +113,8 @@ class SecureHttpClient {
 
   // --- requests ---
   // Open the connection for url (or keep the matching kept-alive one) without sending anything, so
-  // a caller can see the heap its requests will start from. False on a bad URL or a failed connect.
+  // a caller can see the heap its requests will start from. False on a bad URL, a failed connect, or
+  // a cancel (setCancelCheck()) before it.
   bool open(const std::string& url);
 
   // Streaming GET: body is delivered to sink in chunks. Returns the final HTTP
@@ -152,10 +153,12 @@ class SecureHttpClient {
   // Close the held-open keep-alive connection (if any).
   void close();
 
-  // Asked at every wait of every request (before it connects, while it waits for the answer, while its body stalls):
-  // true ends the request at once with ERR_ABORTED, without the retry a dead kept-alive connection earns. A connect or
-  // a TLS handshake under way is not asked: it runs to its end. Process-wide, so it is for a caller that makes no other
-  // request meanwhile: the X3/X4 sleep-events boot, which stops for a power press. nullptr (the default) asks nothing.
+  // Asked at every wait of every request (before it connects, open() included, while it waits for the answer, while its
+  // body stalls) and when a body fails: true ends the request with ERR_ABORTED, without the retry a dead kept-alive
+  // connection or a dropped range download earns. A connect or a TLS handshake under way is not asked: it runs to its
+  // end, up to 15 s a handshake, and one that fails is tried again in TLS 1.2. Process-wide, so it is for a caller
+  // that makes no other request meanwhile: the X3/X4 sleep-events boot, which stops for a power press. nullptr (the
+  // default) asks nothing.
   static void setCancelCheck(bool (*check)());
 
   // Whether a request to url runs over TLS: the test every hop of request() and get() makes, for a

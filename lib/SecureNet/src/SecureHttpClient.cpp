@@ -223,6 +223,10 @@ bool SecureHttpClient::ensureConnected(const Url& u, const bool sendsCredentials
 bool SecureHttpClient::open(const std::string& url) {
   Url u;
   if (!parseUrl(url, u)) return false;
+  // A connect, which the check cannot interrupt, is not begun for a caller that is already cancelled. A new request
+  // begins here, as in transact(): an earlier request's cancel does not carry over.
+  _cancelled = false;
+  if (cancelRequested()) return false;
   // Whether the request that follows sends the credentials here is not known yet: assume it does.
   return ensureConnected(u, holdsCredentials());
 }
@@ -558,7 +562,9 @@ int SecureHttpClient::get(const std::string& url, const BodySink& sink, const Pr
       // Undrained body bytes would poison the kept-alive socket: the next
       // request would parse the leftovers as its status line.
       close();
-      return rc;
+      // A drop or a cut line seen before any wait asked the check: with a cancel pending it is a cancel, which no
+      // caller retries (a range download would reconnect, a full handshake).
+      return cancelRequested() ? ERR_ABORTED : rc;
     }
     // A close-delimited body (no framing) ends WITH the connection; never keep it.
     if (!meta.keepAlive || (meta.contentLength < 0 && !meta.chunked)) close();
@@ -632,7 +638,7 @@ int SecureHttpClient::request(const char* method, const std::string& url, const 
       // Undrained body bytes would poison the kept-alive socket: the next
       // request would parse the leftovers as its status line.
       close();
-      return rc;
+      return cancelRequested() ? ERR_ABORTED : rc;  // see get()
     }
     // A close-delimited body (no framing) ends WITH the connection; never keep it.
     if (!meta.keepAlive || (meta.contentLength < 0 && !meta.chunked)) close();
