@@ -31,7 +31,7 @@ the commands do, how to use them, and how to add one.
   - [TrueType fonts: `TTF`](#truetype-fonts-ttf)
   - [Files on the card: `FS`](#files-on-the-card-fs)
   - [The web bundle: `WEB`](#the-web-bundle-web)
-  - [Other: `BOOTLOG`, `HELP`](#other-bootlog-help)
+  - [Other: `BOOTLOG`, `VERSION`, `HELP`](#other-bootlog-version-help)
 - [The USB Transfer screen](#the-usb-transfer-screen)
 - [Safety notes](#safety-notes)
 - [A worked session with tools/devctl.py](#a-worked-session-with-toolsdevctlpy)
@@ -71,7 +71,7 @@ keep only these:
 | `ACT` | `HOME`, `READER:<path>`, `SETTINGS`, `BOOKMARKS`, `FILES`, `LIBRARY`, `USB_TRANSFER` |
 | `STATE` | screen, stack, the reader's book, spine and page, and the reader bars' focus |
 | `WEB` | all of it ([The web bundle](#the-web-bundle-web)) |
-| `SCREENSHOT`, `BOOTLOG`, `HELP` | all of it |
+| `SCREENSHOT`, `BOOTLOG`, `VERSION`, `HELP` | all of it |
 
 The USB Transfer screen answers them too, and its file-transfer protocol is the same in every
 build. `ACT:USB_TRANSFER` and `WEB` are there for the web flasher (`flasher/`), which writes the
@@ -1085,10 +1085,21 @@ does it after a flash, in this order:
 < WEB_ERROR:no bundle file on the SD card
 ```
 
-### Other: `BOOTLOG`, `HELP`
+### Other: `BOOTLOG`, `VERSION`, `HELP`
 
 - `CMD:BOOTLOG` prints the boot summary again (for a monitor attached after boot) as log lines,
   then `BOOTLOG_OK`.
+- `CMD:VERSION` says which build is running, in one line:
+
+  ```
+  > CMD:VERSION
+  < VERSION:version=2.55-dev+master commit=5f5cd0417 sdk="FreeInk 4f1c7ba6" board=xteink_x3 slot=app1
+  ```
+
+  `version` is what the device shows in Settings, which in a development build names only the branch. `commit` is
+  the commit the build was made from, ending in `-dirty` when tracked files differed from it, and `unknown` when the
+  tree had no Git. `sdk` is the display SDK and its commit. `board` is the board found at boot, and `slot` is the app
+  partition that booted (`app0` or `app1`, and `app` on the Picco's stock table).
 - `CMD:HELP` replies `HELP:` and the names of the commands this build has (see
   [Which builds have it](#which-builds-have-it)).
 

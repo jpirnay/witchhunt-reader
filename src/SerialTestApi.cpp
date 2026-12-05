@@ -18,6 +18,7 @@
 
 #include "BleRadio.h"
 #include "BootDiagnostics.h"
+#include "SystemStatus.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/RenderLock.h"
@@ -2311,6 +2312,20 @@ void cmdBootLog(std::string_view /*arg*/) {
   reply("BOOTLOG_OK");
 }
 
+// Which build this is, for a script or a session that has to tell two images apart: a dev build's version names only
+// its branch, so the commit stands beside it, and the slot says which of two flashed images booted.
+void cmdVersion(std::string_view /*arg*/) {
+  std::string line = "VERSION:version=";
+  line.reserve(128);
+  SerialCommandGrammar::appendValue(line, SystemStatus::firmwareVersion());
+  appendField(line, "commit", SystemStatus::gitCommit());
+  appendField(line, "sdk", SystemStatus::displaySdkVersion());
+  appendField(line, "board", BoardConfig::ACTIVE.name);
+  const esp_partition_t* const running = esp_ota_get_running_partition();
+  appendField(line, "slot", running ? running->label : "unknown");
+  reply(line);
+}
+
 // ---- WEB ------------------------------------------------------------------------------------
 // The web interface's bundle (network/WebAssets.h). CMD:WEB says which bundle this build expects
 // and whether it is installed; CMD:WEB:INSTALL installs web-<hash>.bin from the card's top folder,
@@ -2350,7 +2365,7 @@ struct Command {
 };
 constexpr Command kCommands[] = {
     {"BTN", &cmdButton},      {"ACT", &cmdActivity},  {"STATE", &cmdState}, {"SCREENSHOT", &cmdScreenshot},
-    {"BOOTLOG", &cmdBootLog}, {"WEB", &cmdWeb},       {"HELP", &cmdHelp},
+    {"BOOTLOG", &cmdBootLog}, {"WEB", &cmdWeb},       {"HELP", &cmdHelp},   {"VERSION", &cmdVersion},
 #if SERIAL_TEST_API
     {"IDLE", &cmdIdle},       {"EVENTS", &cmdEvents}, {"GET", &cmdGet},     {"SET", &cmdSet},
     {"LOG", &cmdLog},         {"TOUCH", &cmdTouch},   {"SWIPE", &cmdSwipe}, {"SLEEP", &cmdSleep},
