@@ -43,13 +43,15 @@ inline const char* displayControllerName(BoardConfig::DisplayController controll
 // Snapshot of device system status, shared between the web server and the
 // System Information activity so both surfaces show consistent data.
 struct SystemStatus {
-  // The build's Git-derived identity: CROSSPOINT_VERSION, and the display/hardware
-  // SDK name + version (CROSSPOINT_DISPLAY_SDK, e.g. "FreeInk 61aa2aa"). Defined out
-  // of line in SystemStatus.cpp, never read here: scripts/git_branch.py hands those
-  // two defines only to the sources whose own text names them, and this header is
+  // The build's Git-derived identity: CROSSPOINT_VERSION, the display/hardware
+  // SDK name + version (CROSSPOINT_DISPLAY_SDK, e.g. "FreeInk 61aa2aa") and the
+  // commit. Defined out of line in SystemStatus.cpp, never read here: scripts/git_branch.py
+  // hands those defines only to the sources whose own text names them, and this header is
   // included by sources that do not (the web server, the settings dispatcher).
   static const char* firmwareVersion();
   static const char* displaySdkVersion();
+  // The checkout's short commit, "-dirty" when tracked files differed from it: CMD:VERSION.
+  static const char* gitCommit();
 
   const char* version;
   const char* displaySdk;  // display/hardware SDK name + version
