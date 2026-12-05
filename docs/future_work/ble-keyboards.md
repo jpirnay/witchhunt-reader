@@ -1,9 +1,9 @@
 # BLE keyboards and page turners
 
-Status: **S3: steps 1-4 merged (#953, #955, #956, #957), in the dev envs; release envs after a soak. C3: decided
+Status: **S3: steps 1-4 merged (#953, #955, #956, #957); the release envs in review with the C3's (step 5). C3: decided
 2026-11-29, the X3 first, with the pooled session (E1-E3 below). Learned keys per remote (step 6) merged (#961). The C3
 (step 7) under way: its core build (#960), the standing lend (#962), the radio on the C3 (#963) and its restart once the
-page is up (#964) merged; step 7.5 in review; the X4 run (7.6) passed; the release envs (7.7) next
+page is up (#964) and the radio off for Wi-Fi (#965) merged; the X4 run (7.6) passed; the release envs (7.7) in review
 ([ble-c3-handover.md](ble-c3-handover.md) has the state of 2026-11-30).** A Bluetooth LE page turner serves reading; typing into the existing text fields is marginal, and a text editor is
 out of scope (`SCOPE.md`).
 
@@ -201,7 +201,9 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    (File Transfer, OPDS, updates, ...) stop the radio: an upload ran 25-45 % slower beside it (2 MB over WebDAV,
    143-150 against 184-274 KB/s), and nobody turns pages there. Not measured: the Picco (more internal RAM than the
    X4 Pro), a wake pull and a sleep push.
-5. **Release envs** on, after a soak with a real remote (Free3, Free2, a BOOX Keypage, a volume-key shutter).
+5. **Release envs** on (in review, with the C3's in step 7.7): every S3 release env links `[ble_s3]`, the experimental
+   boards' included. The owner's decision of 2026-11-30, after the runs above; the Free2 is the only real remote that
+   ran. The Free3, a BOOX Keypage and a volume-key shutter are known only from CrossPoint (the table above).
 6. **Learned keys per remote** (merged, #961): Settings > Controls > Bluetooth Remote > Remote Keys teaches a remote's key
    to stand in for Next Page, Previous Page, either of them held, Confirm or Back, so a remote whose keys none of the
    built-in tables know still turns pages, and the Free2's reversed arrows are fixed for that remote alone. The key
@@ -240,7 +242,7 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       13.4 s after (the Free2 took 7.4 s that time, 4 s in the other runs). A book opened from Home on a built chapter:
       the radio waited for the page and its gray, 1.7 s after the reader's onEnter. Six starts, no fallback, no
       refusal, pool peak 34,272 B, no spills. Flash +150 B (CI), static RAM unchanged.
-   5. The radio stopped for every Wi-Fi session on the C3 (in review): `BleRadioPolicy::runsBesideWifi`, false on the
+   5. The radio stopped for every Wi-Fi session on the C3 (merged, #965): `BleRadioPolicy::runsBesideWifi`, false on the
       C3, so a radio that is up stops as soon as Wi-Fi is on, screen or not, and nothing starts it until Wi-Fi is off
       (the owner, 2026-11-30: no remote is needed during Wi-Fi). The S3s keep the remote beside their background sync.
       The C3 has no background session (`CROSSPOINT_KOREADER_AUTOSYNC` needs PSRAM, so the sync's heap gate and
@@ -258,12 +260,17 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       B free, 53,236 B largest (the start 79,428/65,524 -> 61,324/57,332); in a boot where the radio had run on the
       pairing screen first, the largest block stayed at 32,756 B. A press into an unbuilt 214-page chapter: its first
       page up at +0.64 s, the radio on at +9.8 s, linked by +13.9 s.
-   7. The release envs, after a soak.
+   7. The release envs (in review): `gh_release` and `gh_release_rc` link `[ble_c3]`, as `default` does; `slim`, a
+      measurement build, stays without. The owner's decision of 2026-11-30, after steps 7.3-7.6. Each release env now
+      differs from its dev env only in the build's own flags (no serial test API, info-level logging, the version).
 
 Open from the X4 run: the remote is deaf from a chapter crossing until the whole chapter is built and the radio has
 relinked (13.9 s for 214 pages), while the chapter's first page is up and readable after 0.64 s, and nothing on the
-screen says so (the owner). Either a sign that the remote is paused, or the radio left up while the chapter builds,
-which means a build without the secondary block (the soak of the single-buffer session above shows what that cost).
+screen says so (the owner). The owner, 2026-11-30: a sign that the chapter is still being indexed is likely more
+helpful than one that the remote is paused. The reader keeps the build's page on screen at the build's end without
+drawing it again (a refresh saved, the owner's call of 2026-11-15), so such a sign needs a rule for when it goes. The
+other way out, the radio left up while the chapter builds, means a build without the secondary block (the soak of the
+single-buffer session above shows what that cost).
 
 Credit for what is ported: Tuan Q. Nguyen (@martinqnguyen) and Justin Mitchell (@itsthisjustin), CrossPoint #3785 and
 #4074.
