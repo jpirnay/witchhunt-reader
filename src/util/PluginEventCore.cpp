@@ -104,6 +104,32 @@ bool metaMatches(const std::string& json, const uint32_t wanted) {
   return false;
 }
 
+bool sleepJoinDue(const SleepJoinRecord& r, const int64_t trustedNow) {
+  if (r.failures < kSleepJoinFailuresBeforeBackoff) return true;
+  if (trustedNow == 0) return r.skipped + 1 >= kSleepJoinBackoffSleeps;
+  return r.lastTryEpoch == 0 || trustedNow < r.lastTryEpoch || trustedNow - r.lastTryEpoch >= kSleepJoinBackoffSeconds;
+}
+
+SleepJoinRecord afterSleepJoin(SleepJoinRecord r, const bool joined, const int64_t trustedNow) {
+  r.lastTryEpoch = trustedNow;
+  r.skipped = 0;
+  if (joined) {
+    r.failures = 0;
+    r.noticePending = false;
+    return r;
+  }
+  if (r.failures < UINT8_MAX) r.failures++;
+  if (r.failures == kSleepJoinFailuresBeforeBackoff) r.noticePending = true;
+  return r;
+}
+
+SleepJoinRecord afterSleepJoinSkipped(SleepJoinRecord r) {
+  if (r.skipped < UINT8_MAX) r.skipped++;
+  return r;
+}
+
+SleepJoinRecord afterDrain(SleepJoinRecord) { return SleepJoinRecord{}; }
+
 bool outboxWantsConnect(const std::string& outbox, const uint8_t connectMask) {
   for (size_t i = 0; i < kEventCount; i++) {
     if (!(connectMask & (1u << i))) continue;

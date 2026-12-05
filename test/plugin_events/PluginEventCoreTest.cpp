@@ -427,3 +427,95 @@ TEST(PluginEventCore, HomePicturePluginsSubscribe) {
   EXPECT_FALSE(reach.allows("https://cdn.example/today.png"));
   EXPECT_TRUE(declaredBy(fixture["sleep"].as<JsonVariantConst>()).allows(handlerUrl(atSleep, ctx)));
 }
+
+// The sleep join's back-off (plan Task 7): after 3 failed sleep joins in a row a sleep tries once an hour, or every
+// 10th sleep without a trusted clock, until a join or any drain succeeds; the 3rd failure leaves one notice.
+namespace {
+constexpr int64_t kT = 1795000000;
+
+SleepJoinRecord failedThrice() {
+  SleepJoinRecord r;
+  for (int i = 0; i < 3; i++) r = afterSleepJoin(r, false, kT);
+  return r;
+}
+}  // namespace
+
+TEST(SleepJoinBackoff, DueWhileUnderThreeFailures) {
+  SleepJoinRecord r;
+  for (uint8_t failures = 0; failures < kSleepJoinFailuresBeforeBackoff; failures++) {
+    r.failures = failures;
+    r.lastTryEpoch = kT;
+    EXPECT_TRUE(sleepJoinDue(r, kT)) << int(failures);
+  }
+}
+
+TEST(SleepJoinBackoff, TheThirdFailureSetsTheNotice) {
+  SleepJoinRecord r = afterSleepJoin(SleepJoinRecord{}, false, kT);
+  r = afterSleepJoin(r, false, kT);
+  EXPECT_FALSE(r.noticePending);
+  r = afterSleepJoin(r, false, kT);
+  EXPECT_EQ(r.failures, 3);
+  EXPECT_TRUE(r.noticePending);
+  r.noticePending = false;  // painted
+  r = afterSleepJoin(r, false, kT + 3600);
+  EXPECT_EQ(r.failures, 4);
+  EXPECT_FALSE(r.noticePending);
+}
+
+TEST(SleepJoinBackoff, BackedOffForAnHour) {
+  const SleepJoinRecord r = failedThrice();
+  EXPECT_FALSE(sleepJoinDue(r, kT + kSleepJoinBackoffSeconds - 1));
+  EXPECT_TRUE(sleepJoinDue(r, kT + kSleepJoinBackoffSeconds));
+}
+
+TEST(SleepJoinBackoff, WithoutAClockEveryTenthSleep) {
+  SleepJoinRecord r = failedThrice();
+  for (uint8_t skipped = 0; skipped + 1 < kSleepJoinBackoffSleeps; skipped++) {
+    r.skipped = skipped;
+    EXPECT_FALSE(sleepJoinDue(r, 0)) << int(skipped);
+  }
+  r.skipped = kSleepJoinBackoffSleeps - 1;
+  EXPECT_TRUE(sleepJoinDue(r, 0));
+}
+
+TEST(SleepJoinBackoff, AClockBehindTheLastTryIsDue) { EXPECT_TRUE(sleepJoinDue(failedThrice(), kT - 60)); }
+
+TEST(SleepJoinBackoff, ALastTryWithoutAClockIsDueOnceTheClockIsTrusted) {
+  SleepJoinRecord r = failedThrice();
+  r.lastTryEpoch = 0;
+  EXPECT_TRUE(sleepJoinDue(r, kT));
+}
+
+TEST(SleepJoinBackoff, ATryRecordsItsTimeAndClearsSkipped) {
+  SleepJoinRecord r;
+  r.skipped = 7;
+  r = afterSleepJoin(r, false, kT);
+  EXPECT_EQ(r.lastTryEpoch, kT);
+  EXPECT_EQ(r.skipped, 0);
+}
+
+TEST(SleepJoinBackoff, ASuccessClearsTheNotice) {
+  SleepJoinRecord r = failedThrice();
+  r.skipped = 4;
+  r = afterSleepJoin(r, true, kT + 7200);
+  EXPECT_EQ(r.failures, 0);
+  EXPECT_EQ(r.skipped, 0);
+  EXPECT_FALSE(r.noticePending);
+}
+
+TEST(SleepJoinBackoff, ADrainResetsEverything) {
+  SleepJoinRecord r = failedThrice();
+  r.skipped = 4;
+  r = afterDrain(r);
+  EXPECT_EQ(r.failures, 0);
+  EXPECT_EQ(r.skipped, 0);
+  EXPECT_FALSE(r.noticePending);
+}
+
+TEST(SleepJoinBackoff, SkippedSaturates) {
+  SleepJoinRecord r;
+  r.skipped = 255;
+  EXPECT_EQ(afterSleepJoinSkipped(r).skipped, 255);
+  r.skipped = 3;
+  EXPECT_EQ(afterSleepJoinSkipped(r).skipped, 4);
+}
