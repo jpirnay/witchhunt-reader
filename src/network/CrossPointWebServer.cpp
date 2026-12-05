@@ -73,6 +73,7 @@
 #include "util/ByteSize.h"
 #include "util/FontDownloadRules.h"
 #include "util/FontManifestReader.h"
+#include "util/OpdsLoginScope.h"
 #include "util/PanelProbeText.h"
 #include "util/PluginLocations.h"
 #include "util/UrlUtils.h"
@@ -3469,10 +3470,16 @@ void CrossPointWebServer::handlePostOpdsServer() {
       server->send(400, "text/plain", "Invalid server index");
       return;
     }
-    // Preserve existing password if not explicitly provided
+    // An edit that leaves the password out keeps the stored one, but only on the catalog's own origin:
+    // the API never returns a password, so whoever points the entry at another host could not see that
+    // the next browse would hand that host the login.
     if (!hasPasswordField) {
       const auto* existing = OPDS_STORE.getServer(static_cast<size_t>(idx));
-      if (existing) password = existing->password;
+      if (existing && OpdsLoginScope::reaches(existing->url, opdsServer.url)) {
+        password = existing->password;
+      } else if (existing && !existing->password.empty()) {
+        LOG_INF("WEB", "OPDS server %d moved to another origin, stored password dropped", idx);
+      }
     }
     if (password.size() > OpdsServerStore::MAX_PASSWORD_LENGTH) {
       server->send(400, "text/plain", "Password too long");

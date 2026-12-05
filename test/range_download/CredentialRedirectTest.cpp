@@ -170,4 +170,23 @@ TEST_F(CredentialRedirect, AnUnparseablePinnedScopeSendsThemNowhere) {
   EXPECT_TRUE(noCredentialsSent(0));
 }
 
+// The same rule, asked before a request by a caller that decides whether to hand the credentials
+// over at all: an OPDS feed's links may name any host, and the catalog's login is the catalog's.
+TEST(CredentialOrigin, TwoUrlsShareOneTheWayARedirectWould) {
+  using crosspoint::SecureHttpClient;
+  const std::string catalog = "https://opds.example/opds";
+  EXPECT_TRUE(SecureHttpClient::sameCredentialOrigin(catalog, "https://OPDS.example:443/books/1.epub"));
+  EXPECT_TRUE(SecureHttpClient::sameCredentialOrigin("http://opds.example/opds", "https://opds.example/cover.jpg"));
+  EXPECT_FALSE(SecureHttpClient::sameCredentialOrigin(catalog, "https://cdn.example/1.epub"));
+  EXPECT_FALSE(SecureHttpClient::sameCredentialOrigin(catalog, "https://opds.example.attacker.test/feed"));
+  EXPECT_FALSE(SecureHttpClient::sameCredentialOrigin(catalog, "https://opds.example:8443/feed"));
+  EXPECT_FALSE(SecureHttpClient::sameCredentialOrigin(catalog, "http://opds.example/feed"));
+}
+
+TEST(CredentialOrigin, AnUnparseableUrlSharesNone) {
+  using crosspoint::SecureHttpClient;
+  EXPECT_FALSE(SecureHttpClient::sameCredentialOrigin("not a url", "https://opds.example/feed"));
+  EXPECT_FALSE(SecureHttpClient::sameCredentialOrigin("https://opds.example/opds", "not a url"));
+}
+
 }  // namespace
