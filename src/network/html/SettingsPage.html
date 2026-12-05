@@ -233,7 +233,7 @@
   function passwordField(id, isSet, label) {
     const input = el('input', {
       type: 'password', id, value: '', autocomplete: 'new-password',
-      placeholder: isSet ? 'Unchanged - type to replace' : 'Not set', 'aria-label': label
+      placeholder: isSet ? KEPT_HINT : 'Not set', 'aria-label': label
     });
     if (!isSet) return [input];
     return [input, el('label', { className: 'clear-cred' }, [
@@ -247,6 +247,58 @@
     const clear = $(id + '-clear');
     if (clear && clear.checked) return '';
     return input.value === '' ? undefined : input.value;
+  }
+
+  // The reader keeps a stored password only for the server or network it was stored for: a save that
+  // points the sync server or an OPDS catalog at another server, or renames a Wi-Fi network, drops it
+  // unless a new one is typed (KOReaderServerUrl::keepsLogin(), OpdsLoginScope::reaches(),
+  // WifiNetworkEdit::password()). The field says so while the edit is typed, by the reader's rule.
+  const KEPT_HINT = 'Unchanged - type to replace';
+  const SERVER_DROPPED_HINT = 'Not kept for another server - type it again';
+  const RENAMED_DROPPED_HINT = 'Not kept under a new name - type it again';
+  const SYNC_PUBLIC_SERVER = 'https://sync.koreader.rocks:443';
+
+  function passwordHint(id, isSet, keeps, droppedHint) {
+    const input = $(id);
+    if (input && isSet) input.placeholder = keeps ? KEPT_HINT : droppedHint;
+  }
+
+  // `url` as the reader reads it: a mistyped "https:/host" repaired, `scheme` when it names none.
+  // Null for anything but an http(s) URL with a host.
+  function serverOf(url, scheme) {
+    const repaired = url.trim().replace(/^(https?):\/*/i, '$1://');
+    try {
+      const u = new URL(repaired.includes('://') ? repaired : scheme + '://' + repaired);
+      return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? u : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // SecureHttpClient::sameCredentialOrigin(): the same host and, within a scheme, the same port; http
+  // may move to https on the default ports, https never to http. URL lowercases the host and leaves a
+  // default port empty.
+  function sameServer(from, to) {
+    if (!from || !to || from.hostname !== to.hostname) return false;
+    const port = (u) => Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+    if (from.protocol === to.protocol) return port(from) === port(to);
+    return from.protocol === 'http:' && to.protocol === 'https:' && port(from) === 80 && port(to) === 443;
+  }
+
+  // KOReaderServerUrl::keepsLogin(): an empty URL is the public server, one without a scheme http, and
+  // a URL left as it was keeps the password whatever it names.
+  function syncServerKeepsLogin(from, to) {
+    const base = (u) => (u === '' ? SYNC_PUBLIC_SERVER : u).replace(/\/+$/, '');
+    return base(from) === base(to) || sameServer(serverOf(base(from), 'http'), serverOf(base(to), 'http'));
+  }
+
+  function refreshSyncPasswordHint() {
+    const url = settings.find((s) => s.key === 'koServerUrl');
+    const pass = settings.find((s) => s.key === 'koPassword');
+    const input = $('set-koServerUrl');
+    if (url && pass && input) {
+      passwordHint('set-koPassword', pass.isSet, syncServerKeepsLogin(url.value || '', input.value), SERVER_DROPPED_HINT);
+    }
   }
 
   // A short choice reads better as buttons than as a dropdown.
@@ -482,6 +534,7 @@
     host.addEventListener('input', refreshDirty);
     host.addEventListener('change', refreshDirty);
   }
+  $('settingsPanels').addEventListener('input', refreshSyncPasswordHint);
 
   window.addEventListener('beforeunload', (e) => {
     if (Object.keys(changes()).length) { e.preventDefault(); e.returnValue = ''; }
@@ -511,8 +564,9 @@
         if (s.obfuscated) s.isSet = changed[s.key] !== '';
         else s.value = changed[s.key];
       }
-      // A size list belongs to the selected font family, so a new family needs fresh lists.
-      if ('fontFamily' in changed || 'txtFontFamily' in changed) await loadSettings();
+      // A size list belongs to the selected font family, so a new family needs fresh lists. A new sync
+      // server may have dropped the stored password (KOReaderServerUrl::keepsLogin()): the reader says.
+      if ('fontFamily' in changed || 'txtFontFamily' in changed || 'koServerUrl' in changed) await loadSettings();
       else renderSettings();
       runSearch();
       toast('Settings saved.');
@@ -588,7 +642,8 @@
       el('div', { className: 'item-head' }, [idx < 0 ? 'New network' : net.ssid,
         net.isLastConnected ? el('span', { className: 'badge', textContent: 'Last connected' }) : null]),
       el('div', { className: 'rows' }, [
-        field('Network name (SSID)', el('input', { type: 'text', id: 'wifi-ssid-' + id, value: net.ssid || '' })),
+        field('Network name (SSID)', el('input', { type: 'text', id: 'wifi-ssid-' + id, value: net.ssid || '',
+          oninput: (e) => passwordHint('wifi-pass-' + id, net.hasPassword, e.target.value.trim() === net.ssid, RENAMED_DROPPED_HINT) })),
         field('Password', passwordField('wifi-pass-' + id, net.hasPassword, 'Password'))]),
       el('div', { className: 'item-actions' }, [
         idx < 0 ? el('button', { type: 'button', className: 'btn', textContent: 'Cancel', onclick: renderWifi })
@@ -639,7 +694,11 @@
       el('div', { className: 'item-head' }, idx < 0 ? 'New server' : (srv.name || srv.url)),
       el('div', { className: 'rows' }, [
         field('Name', el('input', { type: 'text', id: 'opds-name-' + id, value: srv.name || '' })),
-        field('Catalog URL', el('input', { type: 'text', id: 'opds-url-' + id, value: srv.url || '', placeholder: 'https://example.com/opds' })),
+        // A save stores a URL without a scheme as https (OpdsServerValidation::normalizeUrl()); one stored
+        // without, from before that, is read as http.
+        field('Catalog URL', el('input', { type: 'text', id: 'opds-url-' + id, value: srv.url || '', placeholder: 'https://example.com/opds',
+          oninput: (e) => passwordHint('opds-pass-' + id, srv.hasPassword,
+            sameServer(serverOf(srv.url || '', 'http'), serverOf(e.target.value, 'https')), SERVER_DROPPED_HINT) })),
         field('Username', el('input', { type: 'text', id: 'opds-user-' + id, value: srv.username || '', autocomplete: 'off' })),
         field('Password', passwordField('opds-pass-' + id, srv.hasPassword, 'Password'))]),
       el('div', { className: 'item-actions' }, [
