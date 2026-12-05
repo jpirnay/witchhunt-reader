@@ -1,6 +1,6 @@
 # Sleep-events detour: a press wakes, failed joins back off
 
-Status: approaches chosen by the maintainer (2026-12-05); this document awaits approval.
+Status: approved by the maintainer (2026-12-05). Plan: docs/superpowers/plans/2026-12-05-sleep-events-detour.md.
 
 ## Why
 
