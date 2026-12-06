@@ -406,7 +406,13 @@ request answers 2xx (a download: when its file is in place), and the first
 failure stops that plugin's queue until the next try. A `sleep.enter` takes the
 place of that plugin's queued `sleep.enter` events about the same book (or, out
 of a book, of those out of a book), so a queue that waited through many sleeps
-sends the last of them, not one request per sleep. A plugin whose handlers
+sends the last of them, not one request per sleep. Queued events that come out
+as the same request (the same method, URL, headers and body, or the same
+download to the same file) go once per drain: a repeat of a download, `GET`,
+`HEAD`, `PUT` or `DELETE` that was just delivered leaves the queue unsent, as
+sending it again would do the same thing. A `POST` or `PATCH` always goes, since
+a server may count each one: a plugin that wants every event delivered as its
+own request puts `{event.id}` or `{event.ts}` in it. A plugin whose handlers
 this firmware cannot run has its queue removed.
 
 **When it is sent.** Whenever the reader joins Wi-Fi through its network picker

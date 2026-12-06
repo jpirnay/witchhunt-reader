@@ -105,6 +105,37 @@ std::string sleepJoinNotice(const char* format, const char* ssid);
 // request per book rather than one per sleep. A line it cannot read stays for the drain to judge.
 size_t dropQueuedSleepEnter(std::string& outbox, const char* book);
 
+// A request's identity for the drain's duplicate check (FNV-1a, 64 bits): its method, URL, headers, body and, for a
+// download, the file it fills. Queued events that come out as the same request do the same thing, so the drain sends
+// one (monthwallpaper's sleep.enter: its URL holds only its settings). Each part goes in with its length, so parts
+// cannot run into each other.
+class RequestKey {
+ public:
+  RequestKey& add(const std::string& part);
+  uint64_t value() const { return hash_; }
+
+ private:
+  void mix(const uint8_t* bytes, size_t n);
+  uint64_t hash_ = 14695981039346656037ull;
+};
+
+// Whether sending a request twice does what sending it once does (RFC 9110 9.2.2): a download, GET, HEAD, PUT, DELETE.
+// A POST or a PATCH may count each one, so it always goes.
+bool repeatIsHarmless(const char* method, bool download);
+
+// The requests one drain delivered for one plugin (RequestKey), so a queued event that comes out as one of them goes
+// unsent. Past kCapacity a new one is not remembered, and its repeat goes as it did before the check.
+class DeliveredRequests {
+ public:
+  static constexpr size_t kCapacity = 8;
+  bool contains(uint64_t key) const;
+  void add(uint64_t key);
+
+ private:
+  uint64_t keys_[kCapacity] = {};
+  size_t count_ = 0;
+};
+
 // Whether a queue holds an event whose bit is set in `connectMask`.
 bool outboxWantsConnect(const std::string& outbox, uint8_t connectMask);
 

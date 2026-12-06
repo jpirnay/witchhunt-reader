@@ -163,6 +163,38 @@ size_t dropQueuedSleepEnter(std::string& outbox, const char* book) {
   return dropped;
 }
 
+void RequestKey::mix(const uint8_t* bytes, const size_t n) {
+  for (size_t i = 0; i < n; i++) hash_ = (hash_ ^ bytes[i]) * 1099511628211ull;
+}
+
+RequestKey& RequestKey::add(const std::string& part) {
+  uint8_t length[8];
+  const uint64_t size = part.size();
+  for (size_t i = 0; i < sizeof(length); i++) length[i] = static_cast<uint8_t>(size >> (8 * i));
+  mix(length, sizeof(length));
+  mix(reinterpret_cast<const uint8_t*>(part.data()), part.size());
+  return *this;
+}
+
+bool repeatIsHarmless(const char* method, const bool download) {
+  if (download) return true;
+  for (const char* m : {"GET", "HEAD", "PUT", "DELETE"}) {
+    if (strcmp(method, m) == 0) return true;
+  }
+  return false;
+}
+
+bool DeliveredRequests::contains(const uint64_t key) const {
+  for (size_t i = 0; i < count_; i++) {
+    if (keys_[i] == key) return true;
+  }
+  return false;
+}
+
+void DeliveredRequests::add(const uint64_t key) {
+  if (count_ < kCapacity && !contains(key)) keys_[count_++] = key;
+}
+
 bool outboxWantsConnect(const std::string& outbox, const uint8_t connectMask) {
   for (size_t i = 0; i < kEventCount; i++) {
     if (!(connectMask & (1u << i))) continue;

@@ -288,7 +288,8 @@ struct DrainContext {
   JsonDocument config;
   std::string token;
   PluginHosts::Reach reach;
-  bool (*stop)() = nullptr;  // drain()'s
+  bool (*stop)() = nullptr;     // drain()'s
+  DeliveredRequests delivered;  // what this drain sent for the plugin: a queued repeat of one goes unsent
 };
 
 // Whether drain()'s stop came: a request that failed then was cancelled by it (SecureHttpClient::setCancelCheck()).
@@ -341,10 +342,11 @@ enum class LineOutcome : uint8_t {
   Dropped,     // it can never go (corrupt, no handler for its event any more, an unsafe destination): removed unsent
   Kept,        // it failed now: it and the lines behind it wait for the next drain
   Stopped,     // drain()'s stop cancelled its request: kept as a failed one is, and the drain ends
+  Repeat,      // the same request as one this drain delivered (repeatIsHarmless()): removed unsent
 };
 
 // Sends one queued line.
-LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRenderer* renderer) {
+LineOutcome deliverLine(DrainContext& dc, const std::string& line, GfxRenderer* renderer) {
   JsonDocument doc;
   if (JsonText::parse(doc, line) != DeserializationError::Ok) return LineOutcome::Dropped;
   const int e = eventFromName(doc["e"] | "");
@@ -384,6 +386,18 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
     headers.emplace_back(h.key().c_str(), expand(h.value() | "", ctx));
   }
   const char* method = req["method"] | (download ? "GET" : "POST");
+  const std::string body = download ? std::string() : expand(req["body"] | "", ctx);
+  const std::string dest = download ? expand(handler["download"]["dest"] | "", ctx) : std::string();
+  RequestKey key;
+  key.add(method).add(url);
+  for (const auto& h : headers) key.add(h.first).add(h.second);
+  key.add(body).add(dest);
+  const bool collapses = repeatIsHarmless(method, download);
+  if (collapses && dc.delivered.contains(key.value())) {
+    LOG_INF("PEVT", "%s: %s not sent, the same request as one just delivered", dc.name,
+            eventName(static_cast<Event>(e)));
+    return LineOutcome::Repeat;
+  }
   // A request carries the user's data (a progress, a key): its server's certificate must verify. A plain download
   // may fall back like any public read.
   const bool credentialed = !headers.empty() || !download;
@@ -392,7 +406,6 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
 
   int status = 0;
   if (download) {
-    const std::string dest = expand(handler["download"]["dest"] | "", ctx);
     if (dest.empty() || dest[0] != '/' || dest.find("..") != std::string::npos ||
         isProtectedWebPath(String(dest.c_str()), ProtectedPaths::Target::Item, false) ||
         PluginLocations::isInsidePluginFolder(dest)) {
@@ -433,7 +446,7 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
     // request() follows no redirect: a 3xx comes back as the answer.
     size_t received = 0;
     status = HttpDownloader::request(
-        method, url, headers, expand(req["body"] | "", ctx), nullptr,
+        method, url, headers, body, nullptr,
         [&received](int, const uint8_t*, const size_t n) {
           received += n;
           return received <= MAX_RESPONSE_BYTES;
@@ -445,6 +458,7 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
       return LineOutcome::Kept;
     }
   }
+  if (collapses) dc.delivered.add(key.value());
   LOG_INF("PEVT", "delivered %s (%d)", eventName(static_cast<Event>(e)), status);
   const char* toast = handler["toast"] | "";
   if (renderer != nullptr && toast[0] != '\0') GUI.drawPopup(*renderer, expand(toast, ctx).c_str());
@@ -523,7 +537,11 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
           stalled = true;
           break;
         }
+        bool spent = true;  // a request went out, or was tried
         switch (deliverLine(dc, raw.substr(pos, nl - pos), renderer)) {
+          case LineOutcome::Repeat:
+            spent = false;
+            break;
           case LineOutcome::Stopped:
             result.stopped = true;
             stalled = true;
@@ -539,7 +557,7 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
             break;
         }
         if (stalled) break;
-        budget--;
+        if (spent) budget--;
       }
       pos = nl + 1;
     }
