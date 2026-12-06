@@ -181,3 +181,16 @@ TEST(LoanFloor, LoanTimeIsTheClockNeverEarlierThanTheFloor) {
   EXPECT_EQ(loanTime(0, kBefore2025), 0);
   EXPECT_EQ(loanTime(kBefore2025, 0), 0);  // a stored floor outside the window is no time either
 }
+
+// The sleep join's back-off waits an hour between tries; an hour measured on a clock that lost the time asleep is an
+// hour awake. An X4 with Clock off wakes on the epoch saved before the sleep (NvsRestore).
+TEST(ClockAuthority, OnlyAClockThatRanThroughTheSleepKeptItsTime) {
+  using clock_authority::keptTimeThroughSleep;
+  EXPECT_TRUE(keptTimeThroughSleep(Source::Ntp));
+  EXPECT_TRUE(keptTimeThroughSleep(Source::HardwareRtc));
+  EXPECT_TRUE(keptTimeThroughSleep(Source::SleepEstimate));
+  EXPECT_TRUE(keptTimeThroughSleep(Source::Client));
+  EXPECT_FALSE(keptTimeThroughSleep(Source::NvsRestore));
+  EXPECT_FALSE(keptTimeThroughSleep(Source::NvsStaleRestore));
+  EXPECT_FALSE(keptTimeThroughSleep(Source::Unset));
+}

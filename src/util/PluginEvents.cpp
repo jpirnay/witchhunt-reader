@@ -90,6 +90,10 @@ int64_t trustedEpoch() { return HalClock::isSynced() && !HalClock::isStaleRestor
 
 namespace {
 
+// The clock the back-off measures its hour on: only one that kept time through the sleeps. An X4 with Clock off wakes
+// on the epoch saved before the sleep, and an hour on it is an hour awake: there the back-off counts sleeps instead.
+int64_t backOffClock() { return clock_authority::keptTimeThroughSleep(HalClock::source()) ? trustedEpoch() : 0; }
+
 // The sleep join's record (SleepJoinRecord) in NVS, which a restart and a deep sleep keep: one key per field.
 constexpr char kJoinNamespace[] = "pevt_join";
 
@@ -127,11 +131,11 @@ void saveJoinRecord(const SleepJoinRecord& was, const SleepJoinRecord& now) {
 
 }  // namespace
 
-bool sleepJoinDue() { return sleepJoinDue(loadJoinRecord(), trustedEpoch()); }
+bool sleepJoinDue() { return sleepJoinDue(loadJoinRecord(), backOffClock()); }
 
 void noteSleepJoin(const bool joined) {
   const SleepJoinRecord was = loadJoinRecord();
-  const SleepJoinRecord now = afterSleepJoin(was, joined, trustedEpoch());
+  const SleepJoinRecord now = afterSleepJoin(was, joined, backOffClock());
   saveJoinRecord(was, now);
   if (now.noticePending && !was.noticePending) {
     LOG_INF("PEVT", "%u sleep joins failed in a row: sleeps now try once an hour", static_cast<unsigned>(now.failures));

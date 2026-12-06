@@ -64,11 +64,11 @@ bool parseSubscription(const std::string& json, Subscription& out);
 
 // The sleep join's record, kept in NVS by PluginEvents.cpp: a sleep joins the last network to send queued events, and
 // one that is out of reach would cost every sleep the whole join. After kSleepJoinFailuresBeforeBackoff failed joins in
-// a row a sleep tries once in kSleepJoinBackoffSeconds of trusted clock, or once in kSleepJoinBackoffSleeps sleeps
-// without one, until a join or any drain succeeds.
+// a row a sleep tries once in kSleepJoinBackoffSeconds, or, on a clock that did not keep time through the sleeps (an X4
+// with Clock off), once in kSleepJoinBackoffSleeps sleeps, until a join or any drain succeeds.
 struct SleepJoinRecord {
   uint8_t failures = 0;        // failed sleep joins in a row (saturates at 255)
-  int64_t lastTryEpoch = 0;    // trusted clock at the last try; 0: not known
+  int64_t lastTryEpoch = 0;    // the clock at the last try (see sleepJoinDue()); 0: not known
   uint8_t skipped = 0;         // sleeps passed over since the last try (saturates at 255)
   bool noticePending = false;  // set by the failure that starts the back-off; cleared once shown, by a join, a drain
 };
@@ -76,8 +76,9 @@ inline constexpr uint8_t kSleepJoinFailuresBeforeBackoff = 3;
 inline constexpr int64_t kSleepJoinBackoffSeconds = 3600;
 inline constexpr uint8_t kSleepJoinBackoffSleeps = 10;
 
-// Whether this sleep joins. trustedNow: the trusted clock (trustedEpoch()), 0 without one. A clock behind the last try
-// (reset, or moved) or a last try made without a clock makes it due rather than skipped for hours.
+// Whether this sleep joins. trustedNow: a trusted clock that kept time through the sleeps (trustedEpoch() and
+// clock_authority::keptTimeThroughSleep()), else 0. A clock behind the last try (reset, or moved) or a last try made
+// without a clock makes it due rather than skipped for hours.
 bool sleepJoinDue(const SleepJoinRecord& r, int64_t trustedNow);
 // After a sleep join that connected or failed (a join a power press ended is not a try).
 SleepJoinRecord afterSleepJoin(SleepJoinRecord r, bool joined, int64_t trustedNow);
