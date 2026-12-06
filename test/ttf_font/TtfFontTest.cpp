@@ -1101,6 +1101,23 @@ Font kernedBoxes() {
   return font;
 }
 
+// The boxes kerned as a font that splits its kern lookups by script kerns them (Segoe Script, Frank Ruehl CLM): latn's
+// lookup kerns A/B by -100 units, cyrl's A/B by -50 and C/D by -60.
+Font scriptKernedBoxes() {
+  Font font = kernedBoxes();
+  LayoutLookup latin;
+  PairSubtable latinPairs;
+  latinPairs.pairs = {{1, {{2, -100}}}};
+  latin.pairSubtables = {latinPairs};
+  LayoutLookup cyrillic;
+  PairSubtable cyrillicPairs;
+  cyrillicPairs.pairs = {{1, {{2, -50}}}, {3, {{4, -60}}}};
+  cyrillic.pairSubtables = {cyrillicPairs};
+  font.extraTables = {
+      {"GPOS", layoutTable({{"cyrl", {1}}, {"latn", {0}}}, {{"kern", {0}}, {"kern", {1}}}, {latin, cyrillic})}};
+  return font;
+}
+
 }  // namespace
 
 TEST_F(TtfFontTest, KerningIsTheFontsAtEachSizesScale) {
@@ -1114,6 +1131,15 @@ TEST_F(TtfFontTest, KerningIsTheFontsAtEachSizesScale) {
   ASSERT_TRUE(font->nativeFonts(48, fonts));
   EXPECT_EQ(-77, fonts[kRegular]->getKerning('A', 'B'));  // the same pair at 48 px: -4.8 px
   EXPECT_EQ(1u, font->kernLookups());
+}
+
+TEST_F(TtfFontTest, KerningTakesTheLatinLookupsFirst) {
+  // A/B's left glyph is one latn's kern lookup covers: it kerns by that alone, -100 units (every script's lookups
+  // together gave -150). C, which latn's leave out, kerns by cyrl's: -60 units.
+  useBuiltFont(scriptKernedBoxes());
+  const auto font = open();
+  EXPECT_EQ(-47, font->kerning(kRegular, 'A', 'B'));
+  EXPECT_EQ(-28, font->kerning(kRegular, 'C', 'D'));
 }
 
 TEST_F(TtfFontTest, CaeciliaLookupFlagsTakeLetterKerningAway) {
