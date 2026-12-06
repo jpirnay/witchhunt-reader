@@ -250,20 +250,25 @@ bool TtfFontSet::load(const Files* families, const uint8_t count, const uint8_t 
 
   ttf::ScratchPlan plan;
   kerningPredatesGdef_ = false;
+  kerningPredatesScripts_ = false;
   TtfFont::StylesResult styles = openStyles(families, count, &plan);
-  // A store that predates GDEF-aware kerning, read-only (Install::Never): drawn as it is, its pairs as they were.
-  const bool kerningChanged = styles == TtfFont::StylesResult::Ok && kerningPredatesGdef_;
+  // A store whose pairs predate the reader's kerning, read-only (Install::Never): drawn as it is, its pairs as they
+  // were.
+  const bool kerningChanged = styles == TtfFont::StylesResult::Ok && (kerningPredatesGdef_ || kerningPredatesScripts_);
   if ((styles == TtfFont::StylesResult::MapFailed || styles == TtfFont::StylesResult::Changed || kerningChanged) &&
       !installed && mode == Install::IfNeeded) {
     // The regions opened but a style no longer maps, as the mapping budget shrank since the install (a firmware
-    // update), an SD-mode style's file is not the one installed, or the store predates GDEF-aware kerning and a
-    // style's kerning depends on GDEF. Install again, with a plan for today's budget and today's files (spec 6.2); a
-    // fresh install that still cannot open its styles is refused below rather than installed again at every load.
+    // update), an SD-mode style's file is not the one installed, or the store predates GDEF-aware kerning or kerning
+    // by script and a style now kerns otherwise. Install again, with a plan for today's budget and today's files (spec
+    // 6.2); a fresh install that still cannot open its styles is refused below rather than installed again at every
+    // load.
     LOG_INF("TTF", "%s; installing the families again",
             styles == TtfFont::StylesResult::MapFailed ? "a style no longer fits the mapping budget"
             : styles == TtfFont::StylesResult::Changed ? "a style's file on the card changed since the install"
-                                                       : "the stored kerning predates GDEF lookup flags");
+            : kerningPredatesGdef_                     ? "the stored kerning predates GDEF lookup flags"
+                                                       : "the stored kerning predates kerning by script");
     kerningPredatesGdef_ = false;
+    kerningPredatesScripts_ = false;
     if (!install(families, count, identity, onBusy)) return false;
     opened = store_.open(identity);
     if (opened != OpenResult::Ready) {
@@ -279,6 +284,11 @@ bool TtfFontSet::load(const Files* families, const uint8_t count, const uint8_t 
   // later loads skip the check (it reads each style's kern lookups whole).
   if (!kerningPredatesGdef_ && !store_.kerningHonoursGdef() && mode == Install::IfNeeded) {
     store_.markKerningHonoursGdef();
+  }
+  // The same for kerning by script; the check reads each style's script, feature and lookup lists and its kern
+  // subtables' coverage.
+  if (!kerningPredatesScripts_ && !store_.kerningByScript() && mode == Install::IfNeeded) {
+    store_.markKerningByScript();
   }
 
   // One block for every family: the output region doubles as the batch buffer, so it also holds the record header
@@ -443,7 +453,7 @@ bool TtfFontSet::install(const Files* families, const uint8_t count, const uint8
   }
   bool noHeaderMemory = false;
   // Its pairs are kerned as the GPOS reader kerns now: a later load need not check the families again.
-  layout.geometry.flags |= glyphstore::kFlagGdefKerning;
+  layout.geometry.flags |= glyphstore::kFlagGdefKerning | glyphstore::kFlagScriptKerning;
   if (!store_.beginInstall(layout, identity, work->info, kept, &noHeaderMemory)) {
     failedForNow_ = noHeaderMemory;  // its header, made before anything is erased
     return false;
@@ -870,6 +880,12 @@ TtfFont::StylesResult TtfFont::openStyles(const ttf::FileSource (&files)[4], uin
     if (!set_.store_.kerningHonoursGdef() && !set_.kerningPredatesGdef_ && ttf::kernsByGdefClass(bytes, style.face)) {
       LOG_INF("TTF", "family %u style %u kerns by GDEF class; the store's pairs predate that", family_, s);
       set_.kerningPredatesGdef_ = true;
+    }
+    // A store installed before kerning took the primary script's lookups first holds this style's pairs as every
+    // script's lookups kerned them: the load installs the families again when the tiers change them.
+    if (!set_.store_.kerningByScript() && !set_.kerningPredatesScripts_ && ttf::splitsKernByScript(bytes, style.face)) {
+      LOG_INF("TTF", "family %u style %u kerns by script; the store's pairs predate that", family_, s);
+      set_.kerningPredatesScripts_ = true;
     }
     ttf::resolveLigatures(bytes, style.face, &style.ligatures);
     maxNativePx_ = std::min(maxNativePx_, nativeCeilingPx(style.face));

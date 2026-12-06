@@ -274,6 +274,14 @@ class FlashGlyphStore {
   /// later opens need not check: kGdefCheckedMagic programmed once into the header sector's last word. False when the
   /// store is not open or the write failed.
   bool markKerningHonoursGdef();
+  /// The pairs the store holds are kerned by the script tiers as the GPOS reader kerns now: it was installed with
+  /// kFlagScriptKerning, or, installed before, it was found to hold no family whose kerning they change
+  /// (markKerningByScript()).
+  bool kerningByScript() const { return kerningByScript_; }
+  /// Records that an open store installed before kFlagScriptKerning holds no family whose kerning the script tiers
+  /// change: kScriptCheckedMagic programmed once at kScriptCheckedOffset. False when the store is not open or the write
+  /// failed.
+  bool markKerningByScript();
 
  private:
   enum class Insert : uint8_t { Done, ChainFull, WriteFailed };
@@ -354,6 +362,7 @@ class FlashGlyphStore {
   mutable Recent recent_[kRecentSets][kRecentWays];  // find() is const: the answers are RAM, not store state
   glyphstore::Geometry geometry_{};
   bool kerningHonoursGdef_ = false;
+  bool kerningByScript_ = false;
   uint32_t styleOffset_[glyphstore::kMaxStyles] = {};
   uint32_t styleSize_[glyphstore::kMaxStyles] = {};
   const uint8_t* region_ = nullptr;  // one mapping: index, pair index, log

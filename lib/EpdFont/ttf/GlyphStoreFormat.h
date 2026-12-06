@@ -195,10 +195,15 @@ struct StyleInfo {
 /// GDEF: the families whose kerning depends on it (gpos::KernsByGdefClass()) are installed again, and a store with
 /// none is marked once (kGdefCheckedOffset).
 constexpr uint8_t kFlagGdefKerning = 0x01;
+/// Geometry::flags: the store was installed by firmware whose GPOS kerning takes the primary script's kern lookups
+/// first (latn's, else DFLT's; the other scripts' for the glyphs those leave out). A store without it holds pairs
+/// kerned by every script's lookups together: the families whose kerning that changes (gpos::SplitsKernByScript()) are
+/// installed again, and a store with none is marked once (kScriptCheckedOffset).
+constexpr uint8_t kFlagScriptKerning = 0x02;
 
 struct Geometry {
   uint8_t styleCount;
-  uint8_t flags;  ///< kFlagGdefKerning; 0 in a store installed before it
+  uint8_t flags;  ///< kFlagGdefKerning, kFlagScriptKerning; 0 in a store installed before them
   uint8_t reserved[2];
   uint32_t indexOffset;
   uint32_t indexSlots;
@@ -227,6 +232,12 @@ static_assert(sizeof(Header) <= kSectorBytes, "the header fits its sector");
 constexpr uint32_t kGdefCheckedOffset = kSectorBytes - 4;
 constexpr uint32_t kGdefCheckedMagic = 0x47444546;  // "GDEF"
 static_assert(sizeof(Header) <= kGdefCheckedOffset, "the header leaves the sector's last word erased");
+
+/// The word before it: kScriptCheckedMagic once a store installed before kFlagScriptKerning was found to hold no family
+/// whose kerning the script tiers change, programmed and erased as kGdefCheckedOffset is.
+constexpr uint32_t kScriptCheckedOffset = kSectorBytes - 8;
+constexpr uint32_t kScriptCheckedMagic = 0x53435250;  // "SCRP"
+static_assert(sizeof(Header) <= kScriptCheckedOffset, "the header leaves the sector's last two words erased");
 
 /// The first 16 bytes of every log segment. The epoch is written with its complement, so a torn write fails the check;
 /// `retired` is programmed 0 before the segment is erased, so a cut during the erase never leaves a half-erased segment

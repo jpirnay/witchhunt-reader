@@ -17,7 +17,8 @@
 // That includes the script's quirks (Python round-half-to-even, CPython set
 // order for ligature lookups) and its kerning rule, lib/EpdFont/scripts/
 // kern_extract.py: OpenType's, the first subtable of a lookup that matches a
-// pair decides it.
+// pair decides it, and a left glyph takes the primary script's lookups when
+// they cover it, the other scripts' when not.
 //
 // No Node or DOM APIs; runs in a module Web Worker.
 
@@ -70,15 +71,8 @@ export function prepareKerning(font, codepoints) {
   const add = (lg, rg, v) => { const k = lg * 65536 + rg; raw.set(k, (raw.get(k) ?? 0) + v); };
 
   const gpos = font.layout('GPOS');
-  const kernLookups = new Set();
-  let hasGposKern = false;
-  if (gpos) {
-    for (const f of gpos.features()) {
-      if (f.tag !== 'kern') continue;
-      hasGposKern = true;
-      for (const i of f.lookupIndices) kernLookups.add(i);
-    }
-  }
+  const features = gpos ? gpos.features() : [];
+  const hasGposKern = features.some((f) => f.tag === 'kern');
 
   if (!hasGposKern) {
     for (const pairs of font.kernSubtables()) {
@@ -87,17 +81,59 @@ export function prepareKerning(font, codepoints) {
         if (glyphToCps.has(lg) && glyphToCps.has(rg)) add(lg, rg, v);
       }
     }
+    return { upem: font.unitsPerEm(), raw, glyphToCps };
   }
-  const gdef = kernLookups.size ? font.gdef() : null;
-  for (const li of kernLookups) {
+  // The primary script's lookups for every left glyph they cover, the other scripts' for the rest.
+  const { primary, fallback } = kernLookupSets(gpos.scripts(), features);
+  const gdef = primary.size || fallback.size ? font.gdef() : null;
+  const covered = addKernLookups(gpos, gdef, primary, glyphToCps, add);
+  addKernLookups(gpos, gdef, fallback, glyphToCps, (lg, rg, v) => { if (!covered.has(lg)) add(lg, rg, v); });
+  return { upem: font.unitsPerEm(), raw, glyphToCps };
+}
+
+/**
+ * The GPOS 'kern' lookups as { primary, fallback }, Sets of LookupList indices (kern_extract.py's
+ * _kern_lookup_sets()). A script's lookups are those of the 'kern' features its DefaultLangSys lists, its
+ * required feature included. primary: latn's, else DFLT's, else none. fallback: what the scripts tagged
+ * neither DFLT nor dflt list, less the primary's: the other scripts' less the lookups only DFLT or dflt lists.
+ * `scripts` and `features` as LayoutTable.scripts() and features() return them.
+ */
+function kernLookupSets(scripts, features) {
+  const withDefault = scripts.filter((s) => s.defaultFeatures).map((s) => {
+    const lookups = new Set();
+    for (const i of s.defaultFeatures) {
+      if (features[i]?.tag === 'kern') for (const li of features[i].lookupIndices) lookups.add(li);
+    }
+    return { tag: s.tag, lookups };
+  });
+  const primary = (withDefault.find((s) => s.tag === 'latn') ?? withDefault.find((s) => s.tag === 'DFLT'))?.lookups
+    ?? new Set();
+  const fallback = new Set();
+  for (const s of withDefault) {
+    if (s.tag === 'DFLT' || s.tag === 'dflt') continue;
+    for (const li of s.lookups) if (!primary.has(li)) fallback.add(li);
+  }
+  return { primary, fallback };
+}
+
+/**
+ * Calls add(lg, rg, units) for what the lookups kern among `glyphs`, each lookup once, and returns the left
+ * glyphs they cover: those a PairPos subtable with an XAdvance lists first in a pair (pairPosLeftGlyphs()),
+ * in a lookup whose flags keep them (kern_extract.py's _add_kern_lookups()).
+ */
+function addKernLookups(gpos, gdef, lookupIndices, glyphs, add) {
+  const covered = new Set();
+  for (const li of [...lookupIndices].sort((a, b) => a - b)) {
     const lookup = gpos.lookup(li);
-    const wanted = lookupGlyphs(gdef, lookup, glyphToCps);
+    const wanted = lookupGlyphs(gdef, lookup, glyphs);
     const claimed = { pairs: new Set(), left: new Set() };
     for (const st of lookup.subtables) {
-      if (st.type === 2) gpos.pairPos(st.off, wanted, add, claimed);
+      if (st.type !== 2) continue;
+      for (const g of gpos.pairPosLeftGlyphs(st.off)) if (wanted.has(g)) covered.add(g);
+      gpos.pairPos(st.off, wanted, add, claimed);
     }
   }
-  return { upem: font.unitsPerEm(), raw, glyphToCps };
+  return covered;
 }
 
 /**

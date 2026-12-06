@@ -47,6 +47,11 @@ class Kerning {
 /// ligatures, or skips marks and can kern a pair holding one), read from its mapped tables. False without GPOS or GDEF.
 bool kernsByGdefClass(FontBytes& bytes, const Face& face);
 
+/// Whether the style kerns a pair otherwise than every script's kern lookups together (gpos::SplitsKernByScript(): a
+/// lookup only DFLT lists, or another script's lookup that covers a glyph latn's or DFLT's cover), read from its mapped
+/// GPOS. False without GPOS.
+bool splitsKernByScript(FontBytes& bytes, const Face& face);
+
 /// The ligatures EpdFont applies (fi, fl, ff, ffi, ffl) where the font's GSUB has them. They are keyed by their
 /// Unicode presentation forms, U+FB00-FB04, whatever the font's cmap says of those: `glyphs` gives the glyph each one
 /// draws. ffi and ffl chain through ff, as EpdFont applies them two at a time.

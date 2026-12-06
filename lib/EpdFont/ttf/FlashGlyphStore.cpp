@@ -242,6 +242,9 @@ FlashGlyphStore::OpenResult FlashGlyphStore::open(const uint8_t identity[kIdenti
   uint32_t checked = kErased;
   kerningHonoursGdef_ = (g.flags & kFlagGdefKerning) != 0 ||
                         (flash_.read(kGdefCheckedOffset, &checked, sizeof checked) && checked == kGdefCheckedMagic);
+  checked = kErased;
+  kerningByScript_ = (g.flags & kFlagScriptKerning) != 0 ||
+                     (flash_.read(kScriptCheckedOffset, &checked, sizeof checked) && checked == kScriptCheckedMagic);
   firstSd_ = g.styleCount;
   for (uint8_t s = 0; s < g.styleCount; ++s) {
     styleOffset_[s] = header->styles[s].offset;
@@ -301,6 +304,18 @@ bool FlashGlyphStore::markKerningHonoursGdef() {
   return true;
 }
 
+bool FlashGlyphStore::markKerningByScript() {
+  if (!region_) return false;
+  if (kerningByScript_) return true;
+  const uint32_t magic = kScriptCheckedMagic;
+  if (!flash_.program(kScriptCheckedOffset, &magic, sizeof magic)) {
+    LOG_ERR("GST", "could not record the script kerning check");
+    return false;
+  }
+  kerningByScript_ = true;
+  return true;
+}
+
 void FlashGlyphStore::close() {
   if (styleMap_) flash_.unmap(styleMap_);
   if (sdMap_) flash_.unmap(sdMap_);
@@ -311,6 +326,7 @@ void FlashGlyphStore::close() {
   region_ = index_ = pairs_ = log_ = nullptr;
   geometry_ = Geometry{};
   kerningHonoursGdef_ = false;
+  kerningByScript_ = false;
   resetRing();
   journal_ = Journal{};
   rebuilds_ = 0;

@@ -453,6 +453,9 @@ class TtfFontSet {
   // During a load: the store predates GDEF-aware kerning (glyphstore::kFlagGdefKerning) and a style's kerning depends
   // on GDEF, so the pairs it holds are not those the style kerns now.
   bool kerningPredatesGdef_ = false;
+  // During a load: the store predates kerning by script (glyphstore::kFlagScriptKerning) and a style's kerning the
+  // script tiers change, so the pairs it holds are not those the style kerns now.
+  bool kerningPredatesScripts_ = false;
   bool missesStarved_ = false;  // the heap could not hold a miss's memory in this pass (beginMiss())
   bool ringMode_ = false;
 
