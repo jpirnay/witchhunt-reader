@@ -22,7 +22,7 @@ constexpr int optionOf(const uint8_t value, const bool fastOffered) {
   return fastOffered || value == CrossPointSettings::TEXT_AA_OFF ? value : 1;
 }
 
-// The settings row, under Reader -> EPUB Font. Option i stores i: Off, then Fast (or On).
+// The settings row, under Reader -> Reader Font. Option i stores i: Off, then Fast (or On).
 inline SettingInfo make(const bool fastOffered) {
   std::vector<StrId> options;
   if (fastOffered) {

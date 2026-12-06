@@ -71,7 +71,7 @@ Read the upgrade notes at the end of this section before you update.
 
 ### Screen refresh
 
-- **Text Anti-Aliasing is one setting with three choices** (Settings → Reader → EPUB Font). **Fast**, the new default,
+- **Text Anti-Aliasing is one setting with three choices** (Settings → Reader → Reader Font). **Fast**, the new default,
   puts a text page and its grey edges up in one refresh, as One-Pass Anti-Aliasing did, with one grey level;
   **Two-Pass** shows the page and adds its grey in a second refresh, with two; **Off** draws text in black and white.
   Fast is offered on the X3, an X4 with an SSD1677 panel, an X4 Pro with a UC8179 panel, the Murphy M3 and the BOOX
