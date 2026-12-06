@@ -42,6 +42,7 @@
 #include <soc/rtc.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <iterator>
 
@@ -739,8 +740,10 @@ static HalGPIO::WakeGestures wakeGestureFromSettings() {
 // goes on the next drain. Upstream CrossPoint's sleep delivery (PR #3114, Justin Mitchell).
 
 // The saved network to send queued events on, or null: nothing queued wants a connection, the battery is under 20 %,
-// or the last network has no saved password.
-static const WifiCredential* sleepEventsNetwork() {
+// the last network has no saved password, or `backOff` and the sleep joins are backed off after failing
+// (plugin_events::sleepJoinDue()), which counts this sleep as passed over. The X3/X4 events boot passes false: the
+// first pass judged it, and the restart is paid for.
+static const WifiCredential* sleepEventsNetwork(const bool backOff) {
   if (!plugin_events::wantsConnectAny()) return nullptr;
   if (powerManager.getBatteryPercentage() < 20) {
     LOG_INF("PEVT", "battery under 20 %%: events wait for the next connection");
@@ -748,29 +751,65 @@ static const WifiCredential* sleepEventsNetwork() {
   }
   WIFI_STORE.loadFromFile();
   const WifiCredential* cred = WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid());
-  if (cred == nullptr) LOG_INF("PEVT", "no saved network to send events on");
+  if (cred == nullptr) {
+    LOG_INF("PEVT", "no saved network to send events on");
+    return nullptr;
+  }
+  if (backOff && !plugin_events::sleepJoinDue()) {
+    plugin_events::noteSleepJoinSkipped();
+    return nullptr;
+  }
   return cred;
 }
 
 // How a sleep join ended. Woken: `wakePressed` saw a press that wakes the device (sleepEventsWakePress()).
 enum class SleepJoin : uint8_t { Connected, Failed, Woken };
 
+// Set from the Wi-Fi event task when the station reports the network missing (WIFI_REASON_NO_AP_FOUND).
+static std::atomic<bool> sleepJoinNetworkMissing{false};
+
+// Joins `cred` for 10 s at most. It gives up at the first report that the network is missing: the station reports
+// reason 201 (NO_AP_FOUND) after its first scan, while WiFi.status() stays WL_DISCONNECTED to the deadline (the core's
+// reconnect hides WL_NO_SSID_AVAIL). Measured on the X3, five joins each way: every one out of range reported it at
+// ~2.4 s, none in range did.
 static SleepJoin joinForSleepEvents(const WifiCredential& cred, bool (*wakePressed)() = nullptr) {
   LOG_INF("PEVT", "joining %s for plugin events (heap %u, largest %u)", cred.ssid.c_str(),
           static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
   WiFi.mode(WIFI_STA);
+  sleepJoinNetworkMissing = false;
+  const wifi_event_id_t missing = WiFi.onEvent(
+      [](arduino_event_id_t, arduino_event_info_t info) {
+        if (info.wifi_sta_disconnected.reason == WIFI_REASON_NO_AP_FOUND) sleepJoinNetworkMissing = true;
+      },
+      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  const unsigned long began = millis();
   WiFi.begin(cred.ssid.c_str(), cred.password.c_str());
-  const unsigned long deadline = millis() + 10000;
+  const unsigned long deadline = began + 10000;
   // A watched join asks at the wake gate's own interval: PowerWatch's timer judges the press, but without one the
   // asking is the reading, and each click of a double click, which can be shorter than 100 ms, must be seen.
   const unsigned long pollMs = wakePressed != nullptr ? WakeGate::POLL_INTERVAL_MS : 100;
-  while (WiFi.status() != WL_CONNECTED && static_cast<long>(deadline - millis()) > 0) {
+  SleepJoin result = SleepJoin::Failed;
+  while (static_cast<long>(deadline - millis()) > 0) {
     HalSystem::feedWatchdog();
-    if (wakePressed != nullptr && wakePressed()) return SleepJoin::Woken;
+    if (WiFi.status() == WL_CONNECTED) {
+      result = SleepJoin::Connected;
+      break;
+    }
+    if (sleepJoinNetworkMissing) break;
+    if (wakePressed != nullptr && wakePressed()) {
+      result = SleepJoin::Woken;
+      break;
+    }
     delay(pollMs);
   }
-  if (WiFi.status() == WL_CONNECTED) return SleepJoin::Connected;
-  LOG_INF("PEVT", "join timed out: events wait for the next connection");
+  WiFi.removeEvent(missing);
+  if (result == SleepJoin::Failed && WiFi.status() == WL_CONNECTED) result = SleepJoin::Connected;
+  if (result != SleepJoin::Failed) return result;
+  if (sleepJoinNetworkMissing) {
+    LOG_INF("PEVT", "%s not found (+%lu ms): events wait for the next connection", cred.ssid.c_str(), millis() - began);
+  } else {
+    LOG_INF("PEVT", "join timed out: events wait for the next connection");
+  }
   return SleepJoin::Failed;
 }
 
@@ -798,11 +837,13 @@ static bool deliverSleepPluginEvents() {
     plugin_events::drain(&renderer);
     return false;
   }
-  const WifiCredential* cred = sleepEventsNetwork();
+  const WifiCredential* cred = sleepEventsNetwork(/*backOff=*/true);
   if (cred == nullptr) return false;
   if (HalCapabilities::sendsSleepEventsFromCleanBoot()) return true;
   GUI.drawPopup(renderer, tr(STR_CONNECTING_SAVED_WIFI));
-  if (joinForSleepEvents(*cred) == SleepJoin::Connected) plugin_events::drain(&renderer);
+  const bool joined = joinForSleepEvents(*cred) == SleepJoin::Connected;
+  plugin_events::noteSleepJoin(joined);
+  if (joined) plugin_events::drain(&renderer);
   return false;
 }
 
@@ -821,6 +862,22 @@ static void loadDeferredStores() {
   // turns reach their reading time through the stats tracker.
   plugin_events::refreshSubscriptions();
   globalReadingSessionTracker().setTurnListener(plugin_events::reader::turned);
+}
+
+// The sleep join's notice (plugin_events::sleepJoinNoticePending()): asked for once a boot, when the first screen has
+// begun its first frame, which the notice waits out (ToggleNotice's busy screen) rather than waiting for one after it:
+// in a book none comes until a page turn. Left pending in NVS until it is on the panel, so one given up (the screen
+// changed, or stayed busy 5 s) comes at the next boot.
+static bool sleepJoinNoticeAsked = false;
+
+static void askForSleepJoinNotice() {
+  if (sleepJoinNoticeAsked || activityManager.renderPassCount() == 0) return;
+  sleepJoinNoticeAsked = true;
+  if (!plugin_events::sleepJoinNoticePending()) return;
+  WIFI_STORE.loadFromFile();
+  const std::string text =
+      plugin_events::sleepJoinNotice(tr(STR_SLEEP_JOIN_FAILED), WIFI_STORE.getLastConnectedSsid().c_str());
+  ToggleNotice::showMessage(text.c_str(), /*afterFrame=*/false, plugin_events::clearSleepJoinNotice);
 }
 
 // The refused presses the sleep-events boot has logged.
@@ -856,10 +913,11 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
   if (!woken) {
     PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::wakeHoldFor(0).requiredMs, powerReleasedAtRestart);
     loadDeferredStores();
-    const WifiCredential* cred = sleepEventsNetwork();
+    const WifiCredential* cred = sleepEventsNetwork(/*backOff=*/false);
     if (cred != nullptr) {
       switch (joinForSleepEvents(*cred, sleepEventsWakePress)) {
         case SleepJoin::Connected: {
+          plugin_events::noteSleepJoin(true);
           const plugin_events::DrainResult drained =
               plugin_events::drain(nullptr, /*maxEvents=*/4, sleepEventsWakePress);
           woken = drained.stopped;
@@ -867,9 +925,11 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
           break;
         }
         case SleepJoin::Woken:
+          // Not a try: the join was cut short.
           woken = true;
           break;
         case SleepJoin::Failed:
+          plugin_events::noteSleepJoin(false);
           break;
       }
     }
@@ -2233,6 +2293,9 @@ void loop() {
 
   mappedInputManager.update();
   buttonEventManager.update();
+  // A press or a tap reads a message that stays until one (the sleep join's notice): counted before any path below can
+  // end the pass early.
+  if (gpio.wasAnyPressed() || (gpio.wasTouchActivity() && SETTINGS.touchLock == 0)) ToggleNotice::notePress();
 
   if (activityManager.requiresExclusiveStorageLoop()) {
     // USB Drive has handed the raw SD card to a host and the filesystem is
@@ -2782,6 +2845,7 @@ void loop() {
   // the call, so neither passes millis(). Ported from crosspoint-reader PR #4538 (John Stader, @jstader).
   lastActivityTime += activityDuration;
   sleepTimerStart += activityDuration;
+  askForSleepJoinNotice();
   // A toggle action's message, once the frame the toggle asked for (if any) is on the panel.
   ToggleNotice::service(renderer);
 

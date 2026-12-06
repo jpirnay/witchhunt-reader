@@ -403,7 +403,16 @@ one line per event (`{"e", "id", "ts", "vars"}`). A line is at most 512 bytes;
 a queue over 4 KB is dropped whole, as its events are stale by then. Delivery is
 at least once and in order per plugin: an event leaves the queue when its
 request answers 2xx (a download: when its file is in place), and the first
-failure stops that plugin's queue until the next try. A plugin whose handlers
+failure stops that plugin's queue until the next try. A `sleep.enter` takes the
+place of that plugin's queued `sleep.enter` events about the same book (or, out
+of a book, of those out of a book), so a queue that waited through many sleeps
+sends the last of them, not one request per sleep. Queued events that come out
+as the same request (the same method, URL, headers and body, or the same
+download to the same file) go once per drain: a repeat of a download, `GET`,
+`HEAD`, `PUT` or `DELETE` that was just delivered leaves the queue unsent, as
+sending it again would do the same thing. A `POST` or `PATCH` always goes, since
+a server may count each one: a plugin that wants every event delivered as its
+own request puts `{event.id}` or `{event.ts}` in it. A plugin whose handlers
 this firmware cannot run has its queue removed.
 
 **When it is sent.** Whenever the reader joins Wi-Fi through its network picker
@@ -412,7 +421,12 @@ connection that is up, or by joining the last network with its saved password
 when a queued event's handler says `"connect": true` (`sleep.enter` always
 does). The join waits 10 s at most, and not under 20 % battery; a failed join
 or request does not hold up the sleep, and the queue waits for the next
-connection. At most 4 events go per drain. A `toast` shows as a popup after its
+connection. The join gives up as soon as Wi-Fi reports the network missing
+(about 2.4 s on the X3). After 3 failed sleep joins in a row a sleep tries once
+an hour, or every 10th sleep where the clock did not keep time through the sleep
+(an X4 with Clock off wakes on the time saved before it), until a join succeeds or
+the reader is online on any network (any drain), and the next wake shows one
+notice naming the network. At most 4 events go per drain. A `toast` shows as a popup after its
 request succeeded. The subscriptions are read at boot; plugins are installed
 over File Transfer, whose end restarts the reader.
 

@@ -1729,8 +1729,8 @@
       "files": [
         {
           "name": "Language-Arabic/ar.cplang",
-          "size": 14242,
-          "crc32": 404376489
+          "size": 14302,
+          "crc32": 1912374330
         }
       ]
     },
@@ -1743,8 +1743,8 @@
       "files": [
         {
           "name": "Language-Belarusian/be.cplang",
-          "size": 15286,
-          "crc32": 859318506
+          "size": 15373,
+          "crc32": 3713581404
         }
       ]
     },
@@ -1757,8 +1757,8 @@
       "files": [
         {
           "name": "Language-Catalan/ca.cplang",
-          "size": 13450,
-          "crc32": 685927691
+          "size": 13542,
+          "crc32": 3110624006
         }
       ]
     },
@@ -1771,8 +1771,8 @@
       "files": [
         {
           "name": "Language-ChineseSimplified/zh.cplang",
-          "size": 12069,
-          "crc32": 2629349805
+          "size": 12133,
+          "crc32": 3379362685
         }
       ]
     },
@@ -1785,8 +1785,8 @@
       "files": [
         {
           "name": "Language-Czech/cs.cplang",
-          "size": 13945,
-          "crc32": 2235072007
+          "size": 14016,
+          "crc32": 846870743
         }
       ]
     },
@@ -1799,8 +1799,8 @@
       "files": [
         {
           "name": "Language-Danish/da.cplang",
-          "size": 12499,
-          "crc32": 1497129273
+          "size": 12570,
+          "crc32": 4185599988
         }
       ]
     },
@@ -1813,8 +1813,8 @@
       "files": [
         {
           "name": "Language-Dutch/nl.cplang",
-          "size": 12847,
-          "crc32": 1794444529
+          "size": 12910,
+          "crc32": 320944756
         }
       ]
     },
@@ -1827,8 +1827,8 @@
       "files": [
         {
           "name": "Language-Finnish/fi.cplang",
-          "size": 13255,
-          "crc32": 1638042727
+          "size": 13328,
+          "crc32": 956428785
         }
       ]
     },
@@ -1841,8 +1841,8 @@
       "files": [
         {
           "name": "Language-French/fr.cplang",
-          "size": 13254,
-          "crc32": 1252866641
+          "size": 13333,
+          "crc32": 2373855200
         }
       ]
     },
@@ -1855,8 +1855,8 @@
       "files": [
         {
           "name": "Language-German/de.cplang",
-          "size": 12881,
-          "crc32": 931284622
+          "size": 12950,
+          "crc32": 636424828
         }
       ]
     },
@@ -1869,8 +1869,8 @@
       "files": [
         {
           "name": "Language-Hebrew/he.cplang",
-          "size": 13309,
-          "crc32": 745297020
+          "size": 13387,
+          "crc32": 3783720612
         }
       ]
     },
@@ -1883,8 +1883,8 @@
       "files": [
         {
           "name": "Language-Hungarian/hu.cplang",
-          "size": 13801,
-          "crc32": 602959310
+          "size": 13879,
+          "crc32": 1750721423
         }
       ]
     },
@@ -1897,8 +1897,8 @@
       "files": [
         {
           "name": "Language-Italian/it.cplang",
-          "size": 13010,
-          "crc32": 3451214190
+          "size": 13090,
+          "crc32": 3125101521
         }
       ]
     },
@@ -1911,8 +1911,8 @@
       "files": [
         {
           "name": "Language-Japanese/ja.cplang",
-          "size": 13224,
-          "crc32": 2146975231
+          "size": 13292,
+          "crc32": 4094088303
         }
       ]
     },
@@ -1925,8 +1925,8 @@
       "files": [
         {
           "name": "Language-Kazakh/kk.cplang",
-          "size": 15024,
-          "crc32": 936737979
+          "size": 15108,
+          "crc32": 589485611
         }
       ]
     },
@@ -1939,8 +1939,8 @@
       "files": [
         {
           "name": "Language-Korean/ko.cplang",
-          "size": 12699,
-          "crc32": 3562966623
+          "size": 12772,
+          "crc32": 1257196126
         }
       ]
     },
@@ -1953,8 +1953,8 @@
       "files": [
         {
           "name": "Language-Lithuanian/lt.cplang",
-          "size": 13471,
-          "crc32": 3124719776
+          "size": 13538,
+          "crc32": 1311155258
         }
       ]
     },
@@ -1967,8 +1967,8 @@
       "files": [
         {
           "name": "Language-Persian/fa.cplang",
-          "size": 13948,
-          "crc32": 4037289310
+          "size": 14028,
+          "crc32": 3296934718
         }
       ]
     },
@@ -1981,8 +1981,8 @@
       "files": [
         {
           "name": "Language-Polish/pl.cplang",
-          "size": 13775,
-          "crc32": 1039915175
+          "size": 13841,
+          "crc32": 1073972102
         }
       ]
     },
@@ -1995,8 +1995,8 @@
       "files": [
         {
           "name": "Language-PortugueseBR/po.cplang",
-          "size": 13283,
-          "crc32": 3075970812
+          "size": 13355,
+          "crc32": 1658036522
         }
       ]
     },
@@ -2009,8 +2009,8 @@
       "files": [
         {
           "name": "Language-PortuguesePT/pt.cplang",
-          "size": 13582,
-          "crc32": 3972005401
+          "size": 13652,
+          "crc32": 2326127176
         }
       ]
     },
@@ -2023,8 +2023,8 @@
       "files": [
         {
           "name": "Language-Romanian/ro.cplang",
-          "size": 13477,
-          "crc32": 1047433638
+          "size": 13552,
+          "crc32": 1346342813
         }
       ]
     },
@@ -2037,8 +2037,8 @@
       "files": [
         {
           "name": "Language-Russian/ru.cplang",
-          "size": 15206,
-          "crc32": 1721302215
+          "size": 15294,
+          "crc32": 1704348946
         }
       ]
     },
@@ -2051,8 +2051,8 @@
       "files": [
         {
           "name": "Language-Slovenian/si.cplang",
-          "size": 13189,
-          "crc32": 2888704624
+          "size": 13252,
+          "crc32": 2027264906
         }
       ]
     },
@@ -2065,8 +2065,8 @@
       "files": [
         {
           "name": "Language-Spanish/es.cplang",
-          "size": 13448,
-          "crc32": 1003331563
+          "size": 13524,
+          "crc32": 2997180519
         }
       ]
     },
@@ -2079,8 +2079,8 @@
       "files": [
         {
           "name": "Language-Swedish/sv.cplang",
-          "size": 12953,
-          "crc32": 2653953721
+          "size": 13015,
+          "crc32": 1607824268
         }
       ]
     },
@@ -2093,8 +2093,8 @@
       "files": [
         {
           "name": "Language-Turkish/tr.cplang",
-          "size": 13310,
-          "crc32": 4118438908
+          "size": 13360,
+          "crc32": 3591858408
         }
       ]
     },
@@ -2107,8 +2107,8 @@
       "files": [
         {
           "name": "Language-Ukrainian/uk.cplang",
-          "size": 15162,
-          "crc32": 2245734777
+          "size": 15255,
+          "crc32": 540456345
         }
       ]
     },
@@ -2121,8 +2121,8 @@
       "files": [
         {
           "name": "Language-Vietnamese/vi.cplang",
-          "size": 13293,
-          "crc32": 320468782
+          "size": 13365,
+          "crc32": 1448087829
         }
       ]
     },

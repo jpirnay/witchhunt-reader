@@ -1103,23 +1103,37 @@ Rect BaseTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   if (overlayDisplayedFrame) renderer.syncWriteBufferFromDisplayed();
   constexpr int margin = 15;
   constexpr int y = 60;
-  // The box has to stay on the panel, or it loses its frame and both ends of the message.
-  const std::string fitted =
-      renderer.truncatedText(UI_12_FONT_ID, message, renderer.getScreenWidth() - (margin + 2) * 2, EpdFontFamily::BOLD);
-  const int textWidth = renderer.getTextWidth(UI_12_FONT_ID, fitted.c_str(), EpdFontFamily::BOLD);
-  const int textHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  int textWidth = 0;
+  const std::vector<std::string> lines =
+      popupLines(renderer, message, renderer.getScreenWidth() - (margin + 2) * 2, /*bold=*/true, textWidth);
+  const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
   const int w = textWidth + margin * 2;
-  const int h = textHeight + margin * 2;
+  const int h = lineHeight * static_cast<int>(lines.size()) + margin * 2;
   const int x = (renderer.getScreenWidth() - w) / 2;
 
   renderer.fillRect(x - 2, y - 2, w + 4, h + 4, true);  // frame thickness 2
   renderer.fillRect(x, y, w, h, false);
 
-  const int textX = x + (w - textWidth) / 2;
-  const int textY = y + margin - 2;
-  renderer.drawText(UI_12_FONT_ID, textX, textY, fitted.c_str(), true, EpdFontFamily::BOLD);
+  int textY = y + margin - 2;
+  for (const std::string& line : lines) {
+    const int lineWidth = renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), EpdFontFamily::BOLD);
+    renderer.drawText(UI_12_FONT_ID, x + (w - lineWidth) / 2, textY, line.c_str(), true, EpdFontFamily::BOLD);
+    textY += lineHeight;
+  }
   shipPopup(renderer, ship);
   return Rect{x, y, w, h};
+}
+
+std::vector<std::string> BaseTheme::popupLines(const GfxRenderer& renderer, const char* message, const int maxWidth,
+                                               const bool bold, int& widest) {
+  const EpdFontFamily::Style style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+  std::vector<std::string> lines = renderer.wrappedText(UI_12_FONT_ID, message, maxWidth, POPUP_MAX_LINES, style);
+  if (lines.empty()) lines.emplace_back();  // an empty message: the box keeps its one line
+  widest = 0;
+  for (const std::string& line : lines) {
+    widest = std::max(widest, renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), style));
+  }
+  return lines;
 }
 
 // Lucide's "hourglass" on its native 24x24 grid, drawn as STROKES rather than blitted from a

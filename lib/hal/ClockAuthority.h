@@ -19,6 +19,24 @@ enum class Source : uint8_t {
   Client,           // set by a hotspot client's browser
 };
 
+/// Whether the clock counted the time the device was asleep or off, so a span measured across sleeps holds against it
+/// (the sleep join's back-off waits an hour between tries). An NVS restore lost the time off: an X4 with Clock off
+/// wakes on the epoch saved before the sleep, and an hour on it is an hour awake.
+constexpr bool keptTimeThroughSleep(const Source source) {
+  switch (source) {
+    case Source::Ntp:
+    case Source::HardwareRtc:
+    case Source::SleepEstimate:
+    case Source::Client:
+      return true;
+    case Source::Unset:
+    case Source::NvsRestore:
+    case Source::NvsStaleRestore:
+      return false;
+  }
+  return false;
+}
+
 // The curated roots' validity window: a clock outside it cannot load them (HalClock::isPlausibleForTls()).
 constexpr time_t kMinPlausibleEpoch = 1735689600;  // 2025-01-01 00:00:00 UTC
 constexpr time_t kMaxPlausibleEpoch = 2114380800;  // 2037-01-01 00:00:00 UTC, below the roots' latest notAfter (2038)

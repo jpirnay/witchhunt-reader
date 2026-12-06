@@ -8,6 +8,7 @@
 #include <JsonText.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <Preferences.h>
 #include <SecureHttpClient.h>
 #include <esp_random.h>
 
@@ -56,9 +57,106 @@ bool readSmallFile(const std::string& path, std::string& out) {
   return Storage.readFileToString("PEVT", path, kMaxSmallFile, out);
 }
 
+// Queues a sleep.enter in the place of the plugin's queued ones about the same book (dropQueuedSleepEnter()): the
+// outbox is rewritten without them and with `line` at its end. False when none was queued, or when the outbox cannot
+// be read or rewritten, or is over the limit: the caller then appends, as for any event (and drops a queue over the
+// limit).
+bool replaceQueuedSleepEnter(const Subscriber& s, const std::string& path, const std::string& line, const char* book) {
+  if (!Storage.exists(path.c_str()) || !heapHasBlockFor(kMaxOutboxBytes + kMaxEventLine)) return false;
+  std::string raw;
+  if (!Storage.readFileToString("PEVT", path, kMaxOutboxBytes + kMaxEventLine, raw)) return false;
+  const size_t dropped = dropQueuedSleepEnter(raw, book);
+  if (dropped == 0 || raw.size() > kMaxOutboxBytes) return false;
+  // Into a sibling first, so a failed write leaves the queue as it was (sending one again beats losing one).
+  const std::string tmp = path + ".tmp";
+  HalFile file;
+  bool written = Storage.openFileForWrite("PEVT", tmp, file);
+  written = written && file.write(raw.data(), raw.size()) == raw.size();
+  written = written && file.write(line.data(), line.size()) == line.size();
+  if (file) written = file.close() && written;
+  if (!written || !FileReplace::replace(tmp.c_str(), path.c_str())) {
+    Storage.remove(tmp.c_str());
+    LOG_ERR("PEVT", "%s: outbox rewrite failed", s.name);
+    return false;
+  }
+  LOG_DBG("PEVT", "%s: queued %s in the place of %u", s.name, eventName(Event::SleepEnter),
+          static_cast<unsigned>(dropped));
+  return true;
+}
+
 }  // namespace
 
 int64_t trustedEpoch() { return HalClock::isSynced() && !HalClock::isStaleRestore() ? HalClock::now() : 0; }
+
+namespace {
+
+// The clock the back-off measures its hour on: only one that kept time through the sleeps. An X4 with Clock off wakes
+// on the epoch saved before the sleep, and an hour on it is an hour awake: there the back-off counts sleeps instead.
+int64_t backOffClock() { return clock_authority::keptTimeThroughSleep(HalClock::source()) ? trustedEpoch() : 0; }
+
+// The sleep join's record (SleepJoinRecord) in NVS, which a restart and a deep sleep keep: one key per field.
+constexpr char kJoinNamespace[] = "pevt_join";
+
+SleepJoinRecord loadJoinRecord() {
+  SleepJoinRecord r;
+  Preferences nvs;
+  if (!nvs.begin(kJoinNamespace, /*readOnly=*/true)) return r;  // never written: no join has failed
+  r.failures = nvs.getUChar("fails", 0);
+  r.lastTryEpoch = nvs.getLong64("last", 0);
+  r.skipped = nvs.getUChar("skip", 0);
+  r.noticePending = nvs.getUChar("notice", 0) != 0;
+  nvs.end();
+  return r;
+}
+
+// Writes only the fields that changed: while backed off every sleep counts a skip, and NVS sectors have an erase
+// budget.
+void saveJoinRecord(const SleepJoinRecord& was, const SleepJoinRecord& now) {
+  const bool fails = was.failures != now.failures;
+  const bool last = was.lastTryEpoch != now.lastTryEpoch;
+  const bool skip = was.skipped != now.skipped;
+  const bool notice = was.noticePending != now.noticePending;
+  if (!fails && !last && !skip && !notice) return;
+  Preferences nvs;
+  if (!nvs.begin(kJoinNamespace, /*readOnly=*/false)) {
+    LOG_ERR("PEVT", "cannot write the sleep join record");
+    return;
+  }
+  if (fails) nvs.putUChar("fails", now.failures);
+  if (last) nvs.putLong64("last", now.lastTryEpoch);
+  if (skip) nvs.putUChar("skip", now.skipped);
+  if (notice) nvs.putUChar("notice", now.noticePending ? 1 : 0);
+  nvs.end();
+}
+
+}  // namespace
+
+bool sleepJoinDue() { return sleepJoinDue(loadJoinRecord(), backOffClock()); }
+
+void noteSleepJoin(const bool joined) {
+  const SleepJoinRecord was = loadJoinRecord();
+  const SleepJoinRecord now = afterSleepJoin(was, joined, backOffClock());
+  saveJoinRecord(was, now);
+  if (now.noticePending && !was.noticePending) {
+    LOG_INF("PEVT", "%u sleep joins failed in a row: sleeps now try less often", static_cast<unsigned>(now.failures));
+  }
+}
+
+void noteSleepJoinSkipped() {
+  const SleepJoinRecord was = loadJoinRecord();
+  saveJoinRecord(was, afterSleepJoinSkipped(was));
+  LOG_INF("PEVT", "sleep join backed off after %u failures: events wait for the next connection",
+          static_cast<unsigned>(was.failures));
+}
+
+bool sleepJoinNoticePending() { return loadJoinRecord().noticePending; }
+
+void clearSleepJoinNotice() {
+  const SleepJoinRecord was = loadJoinRecord();
+  SleepJoinRecord now = was;
+  now.noticePending = false;
+  saveJoinRecord(was, now);
+}
 
 void refreshSubscriptions() {
   subscribers.reset();
@@ -156,6 +254,7 @@ void emit(const Event e, const Var* vars, const size_t count) {
       if (meta.empty() || !metaMatches(meta, wanted)) continue;
     }
     const std::string path = outboxPath(s);
+    if (e == Event::SleepEnter && replaceQueuedSleepEnter(s, path, line, book)) continue;
     HalFile file = Storage.open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND);
     if (!file) {
       LOG_ERR("PEVT", "%s: cannot open the outbox", s.name);
@@ -189,7 +288,8 @@ struct DrainContext {
   JsonDocument config;
   std::string token;
   PluginHosts::Reach reach;
-  bool (*stop)() = nullptr;  // drain()'s
+  bool (*stop)() = nullptr;     // drain()'s
+  DeliveredRequests delivered;  // what this drain sent for the plugin: a queued repeat of one goes unsent
 };
 
 // Whether drain()'s stop came: a request that failed then was cancelled by it (SecureHttpClient::setCancelCheck()).
@@ -242,10 +342,11 @@ enum class LineOutcome : uint8_t {
   Dropped,     // it can never go (corrupt, no handler for its event any more, an unsafe destination): removed unsent
   Kept,        // it failed now: it and the lines behind it wait for the next drain
   Stopped,     // drain()'s stop cancelled its request: kept as a failed one is, and the drain ends
+  Repeat,      // the same request as one this drain delivered (repeatIsHarmless()): removed unsent
 };
 
 // Sends one queued line.
-LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRenderer* renderer) {
+LineOutcome deliverLine(DrainContext& dc, const std::string& line, GfxRenderer* renderer) {
   JsonDocument doc;
   if (JsonText::parse(doc, line) != DeserializationError::Ok) return LineOutcome::Dropped;
   const int e = eventFromName(doc["e"] | "");
@@ -285,6 +386,18 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
     headers.emplace_back(h.key().c_str(), expand(h.value() | "", ctx));
   }
   const char* method = req["method"] | (download ? "GET" : "POST");
+  const std::string body = download ? std::string() : expand(req["body"] | "", ctx);
+  const std::string dest = download ? expand(handler["download"]["dest"] | "", ctx) : std::string();
+  RequestKey key;
+  key.add(method).add(url);
+  for (const auto& h : headers) key.add(h.first).add(h.second);
+  key.add(body).add(dest);
+  const bool collapses = repeatIsHarmless(method, download);
+  if (collapses && dc.delivered.contains(key.value())) {
+    LOG_INF("PEVT", "%s: %s not sent, the same request as one just delivered", dc.name,
+            eventName(static_cast<Event>(e)));
+    return LineOutcome::Repeat;
+  }
   // A request carries the user's data (a progress, a key): its server's certificate must verify. A plain download
   // may fall back like any public read.
   const bool credentialed = !headers.empty() || !download;
@@ -293,7 +406,6 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
 
   int status = 0;
   if (download) {
-    const std::string dest = expand(handler["download"]["dest"] | "", ctx);
     if (dest.empty() || dest[0] != '/' || dest.find("..") != std::string::npos ||
         isProtectedWebPath(String(dest.c_str()), ProtectedPaths::Target::Item, false) ||
         PluginLocations::isInsidePluginFolder(dest)) {
@@ -334,7 +446,7 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
     // request() follows no redirect: a 3xx comes back as the answer.
     size_t received = 0;
     status = HttpDownloader::request(
-        method, url, headers, expand(req["body"] | "", ctx), nullptr,
+        method, url, headers, body, nullptr,
         [&received](int, const uint8_t*, const size_t n) {
           received += n;
           return received <= MAX_RESPONSE_BYTES;
@@ -346,6 +458,7 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
       return LineOutcome::Kept;
     }
   }
+  if (collapses) dc.delivered.add(key.value());
   LOG_INF("PEVT", "delivered %s (%d)", eventName(static_cast<Event>(e)), status);
   const char* toast = handler["toast"] | "";
   if (renderer != nullptr && toast[0] != '\0') GUI.drawPopup(*renderer, expand(toast, ctx).c_str());
@@ -356,6 +469,11 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
 
 DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)()) {
   DrainResult result;
+  // Online, whichever network: a sleep tries its join again.
+  if (subscriberCount > 0) {
+    const SleepJoinRecord was = loadJoinRecord();
+    saveJoinRecord(was, afterDrain(was));
+  }
   const CancelScope cancel(stop);
   size_t budget = maxEvents;
   for (size_t i = 0; i < subscriberCount && budget > 0; i++) {
@@ -419,7 +537,11 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
           stalled = true;
           break;
         }
+        bool spent = true;  // a request went out, or was tried
         switch (deliverLine(dc, raw.substr(pos, nl - pos), renderer)) {
+          case LineOutcome::Repeat:
+            spent = false;
+            break;
           case LineOutcome::Stopped:
             result.stopped = true;
             stalled = true;
@@ -435,7 +557,7 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
             break;
         }
         if (stalled) break;
-        budget--;
+        if (spent) budget--;
       }
       pos = nl + 1;
     }

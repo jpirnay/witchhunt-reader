@@ -393,6 +393,9 @@ Kingdom's public holidays (**From the web… → Month calendar**), and the Eart
 installs as it saves: **Home screen picture 1**, **Home screen picture 2** and so on. You will find them on the web
 interface's **Plugins** page. They fetch the picture again each time the reader goes to sleep (or, if you choose so for
 the picture, after you close a book), so the calendar turns to the new day and the Earth shows the latest image. The page also fetches each picture once as it saves, so Home shows them at once.
+Away from your Wi-Fi network, a sleep gives up on it after a few seconds, and the picture is fetched the next time the
+reader is online. After 3 such sleeps in a row the reader tells you once, naming the network, and sleeps try less often
+until the reader is online again.
 <br clear="right">
 
 **Pictures on Home:** the layouts with a picture take one from the folder **/home** on the SD card, a different one each time the device starts. JPEG and PNG pictures are cut to the picture's place and converted to black and white once, the first time Home shows them (it says **Loading** meanwhile), and kept in `/.crosspoint/home`; a BMP is drawn as it is, so make one at the size of its place. Until the folder holds a picture, the place says where to put one. On a device with a key for each direction, such as the X3 and X4, **Up** and **Down** move between the rows and **Left** and **Right** along a row; on the card, **Left** and **Right** bring the previous or next recent book. Elsewhere **Up** and **Down** step through everything in turn.

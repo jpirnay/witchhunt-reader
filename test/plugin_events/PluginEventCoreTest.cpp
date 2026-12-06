@@ -427,3 +427,217 @@ TEST(PluginEventCore, HomePicturePluginsSubscribe) {
   EXPECT_FALSE(reach.allows("https://cdn.example/today.png"));
   EXPECT_TRUE(declaredBy(fixture["sleep"].as<JsonVariantConst>()).allows(handlerUrl(atSleep, ctx)));
 }
+
+// The sleep join's back-off (plan Task 7): after 3 failed sleep joins in a row a sleep tries once an hour, or every
+// 10th sleep without a trusted clock, until a join or any drain succeeds; the 3rd failure leaves one notice.
+namespace {
+constexpr int64_t kT = 1795000000;
+
+SleepJoinRecord failedThrice() {
+  SleepJoinRecord r;
+  for (int i = 0; i < 3; i++) r = afterSleepJoin(r, false, kT);
+  return r;
+}
+}  // namespace
+
+TEST(SleepJoinBackoff, DueWhileUnderThreeFailures) {
+  SleepJoinRecord r;
+  for (uint8_t failures = 0; failures < kSleepJoinFailuresBeforeBackoff; failures++) {
+    r.failures = failures;
+    r.lastTryEpoch = kT;
+    EXPECT_TRUE(sleepJoinDue(r, kT)) << int(failures);
+  }
+}
+
+TEST(SleepJoinBackoff, TheThirdFailureSetsTheNotice) {
+  SleepJoinRecord r = afterSleepJoin(SleepJoinRecord{}, false, kT);
+  r = afterSleepJoin(r, false, kT);
+  EXPECT_FALSE(r.noticePending);
+  r = afterSleepJoin(r, false, kT);
+  EXPECT_EQ(r.failures, 3);
+  EXPECT_TRUE(r.noticePending);
+  r.noticePending = false;  // painted
+  r = afterSleepJoin(r, false, kT + 3600);
+  EXPECT_EQ(r.failures, 4);
+  EXPECT_FALSE(r.noticePending);
+}
+
+TEST(SleepJoinBackoff, BackedOffForAnHour) {
+  const SleepJoinRecord r = failedThrice();
+  EXPECT_FALSE(sleepJoinDue(r, kT + kSleepJoinBackoffSeconds - 1));
+  EXPECT_TRUE(sleepJoinDue(r, kT + kSleepJoinBackoffSeconds));
+}
+
+TEST(SleepJoinBackoff, WithoutAClockEveryTenthSleep) {
+  SleepJoinRecord r = failedThrice();
+  for (uint8_t skipped = 0; skipped + 1 < kSleepJoinBackoffSleeps; skipped++) {
+    r.skipped = skipped;
+    EXPECT_FALSE(sleepJoinDue(r, 0)) << int(skipped);
+  }
+  r.skipped = kSleepJoinBackoffSleeps - 1;
+  EXPECT_TRUE(sleepJoinDue(r, 0));
+}
+
+TEST(SleepJoinBackoff, AClockBehindTheLastTryIsDue) { EXPECT_TRUE(sleepJoinDue(failedThrice(), kT - 60)); }
+
+TEST(SleepJoinBackoff, ALastTryWithoutAClockIsDueOnceTheClockIsTrusted) {
+  SleepJoinRecord r = failedThrice();
+  r.lastTryEpoch = 0;
+  EXPECT_TRUE(sleepJoinDue(r, kT));
+}
+
+TEST(SleepJoinBackoff, ATryRecordsItsTimeAndClearsSkipped) {
+  SleepJoinRecord r;
+  r.skipped = 7;
+  r = afterSleepJoin(r, false, kT);
+  EXPECT_EQ(r.lastTryEpoch, kT);
+  EXPECT_EQ(r.skipped, 0);
+}
+
+TEST(SleepJoinBackoff, ASuccessClearsTheNotice) {
+  SleepJoinRecord r = failedThrice();
+  r.skipped = 4;
+  r = afterSleepJoin(r, true, kT + 7200);
+  EXPECT_EQ(r.failures, 0);
+  EXPECT_EQ(r.skipped, 0);
+  EXPECT_FALSE(r.noticePending);
+}
+
+TEST(SleepJoinBackoff, ADrainResetsEverything) {
+  SleepJoinRecord r = failedThrice();
+  r.skipped = 4;
+  r = afterDrain(r);
+  EXPECT_EQ(r.failures, 0);
+  EXPECT_EQ(r.skipped, 0);
+  EXPECT_FALSE(r.noticePending);
+}
+
+TEST(SleepJoinBackoff, SkippedSaturates) {
+  SleepJoinRecord r;
+  r.skipped = 255;
+  EXPECT_EQ(afterSleepJoinSkipped(r).skipped, 255);
+  r.skipped = 3;
+  EXPECT_EQ(afterSleepJoinSkipped(r).skipped, 4);
+}
+
+// A sleep.enter replaces the plugin's queued ones about the same book, so a queue that waited through many sleeps sends
+// one request per book rather than one per sleep (each a monthwallpaper download of 20-60 s on the X3).
+namespace {
+std::string sleepEnter(const char* book, const char* id) {
+  if (book == nullptr) return eventLine(Event::SleepEnter, nullptr, 0, id, kT);
+  const Var vars[] = {{"book", book}, {"percent", "10"}, {"end_percent", "12"}};
+  return eventLine(Event::SleepEnter, vars, 3, id, kT);
+}
+}  // namespace
+
+TEST(SleepEnterMerge, TheQueuedOnesForTheSameBookGo) {
+  std::string outbox = sleepEnter("/a.epub", "1") + sleepEnter("/a.epub", "2");
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 2u);
+  EXPECT_EQ(outbox, "");
+}
+
+TEST(SleepEnterMerge, AnotherBooksStays) {
+  const std::string b = sleepEnter("/b.epub", "2");
+  std::string outbox = sleepEnter("/a.epub", "1") + b + sleepEnter("/a.epub", "3");
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 2u);
+  EXPECT_EQ(outbox, b);
+}
+
+TEST(SleepEnterMerge, ASleepOutsideABookReplacesOnlyTheOnesOutsideABook) {
+  const std::string a = sleepEnter("/a.epub", "2");
+  std::string outbox = sleepEnter(nullptr, "1") + a + sleepEnter(nullptr, "3");
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, ""), 2u);
+  EXPECT_EQ(outbox, a);
+}
+
+TEST(SleepEnterMerge, OtherEventsAboutTheBookStay) {
+  const Var vars[] = {{"book", "/a.epub"}, {"percent", "10"}, {"end_percent", "12"}};
+  const std::string exit = eventLine(Event::ReaderExit, vars, 3, "1", kT);
+  std::string outbox = exit + sleepEnter("/a.epub", "2") + exit;
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 1u);
+  EXPECT_EQ(outbox, exit + exit);
+}
+
+TEST(SleepEnterMerge, ATornLineStaysForTheDrainToJudge) {
+  const std::string torn = sleepEnter("/a.epub", "1").substr(0, 30) + "\n";
+  std::string outbox = torn;
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 0u);
+  EXPECT_EQ(outbox, torn);
+}
+
+TEST(SleepEnterMerge, AFinalLineWithoutItsNewlineIsReadToo) {
+  const std::string b = sleepEnter("/b.epub", "1");
+  std::string outbox = b + sleepEnter("/a.epub", "2");
+  outbox.pop_back();
+  EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 1u);
+  EXPECT_EQ(outbox, b);
+}
+
+// The notice names the network in the user's language; Russian is 218 bytes before the name (UTF-8), so a fixed buffer
+// cut it mid-letter. The popup wraps and ends a text too long for its lines itself.
+TEST(SleepJoinNotice, NamesTheNetworkInAWholeText) {
+  const char* const ru =
+      "События плагинов не смогли достучаться до %s при последних 3 переходах в сон. "
+      "Теперь попытки реже, пока не получится.";
+  const std::string ssid(32, 'n');  // the longest an SSID can be
+  std::string expected = ru;
+  expected.replace(expected.find("%s"), 2, ssid);
+  EXPECT_EQ(sleepJoinNotice(ru, ssid.c_str()), expected);
+}
+
+namespace {
+
+// The drain's duplicate check: queued events that come out as the same request (monthwallpaper's sleep.enter, whose URL
+// holds only its settings) go once.
+uint64_t keyOf(const char* method, const char* url, const char* header, const char* body, const char* dest) {
+  return RequestKey().add(method).add(url).add("X-Key").add(header).add(body).add(dest).value();
+}
+
+TEST(QueuedDuplicates, TheSameRequestHasTheSameKey) {
+  EXPECT_EQ(keyOf("GET", "https://a.example/x.bmp?w=480", "k", "", "/sleep.bmp"),
+            keyOf("GET", "https://a.example/x.bmp?w=480", "k", "", "/sleep.bmp"));
+}
+
+TEST(QueuedDuplicates, AnyPartOfTheRequestMakesAnother) {
+  const uint64_t base = keyOf("PUT", "https://s.example/p", "k", "{\"p\":1}", "");
+  EXPECT_NE(base, keyOf("POST", "https://s.example/p", "k", "{\"p\":1}", ""));
+  EXPECT_NE(base, keyOf("PUT", "https://s.example/q", "k", "{\"p\":1}", ""));
+  EXPECT_NE(base, keyOf("PUT", "https://s.example/p", "j", "{\"p\":1}", ""));
+  EXPECT_NE(base, keyOf("PUT", "https://s.example/p", "k", "{\"p\":2}", ""));
+  EXPECT_NE(base, keyOf("PUT", "https://s.example/p", "k", "{\"p\":1}", "/x"));
+}
+
+TEST(QueuedDuplicates, PartsDoNotRunIntoEachOther) {
+  EXPECT_NE(RequestKey().add("ab").add("c").value(), RequestKey().add("a").add("bc").value());
+  EXPECT_NE(RequestKey().add("").add("a").value(), RequestKey().add("a").add("").value());
+}
+
+// RFC 9110 9.2.2: sending one of these twice does what sending it once does. A POST or a PATCH may count each one.
+TEST(QueuedDuplicates, ARepeatOfADownloadGetHeadPutOrDeleteIsDropped) {
+  EXPECT_TRUE(repeatIsHarmless("GET", /*download=*/true));
+  EXPECT_TRUE(repeatIsHarmless("GET", false));
+  EXPECT_TRUE(repeatIsHarmless("HEAD", false));
+  EXPECT_TRUE(repeatIsHarmless("PUT", false));
+  EXPECT_TRUE(repeatIsHarmless("DELETE", false));
+}
+
+TEST(QueuedDuplicates, APostOrPatchAlwaysGoes) {
+  EXPECT_FALSE(repeatIsHarmless("POST", false));
+  EXPECT_FALSE(repeatIsHarmless("PATCH", false));
+  EXPECT_FALSE(repeatIsHarmless("put", false));  // methods are case-sensitive (RFC 9110 9.1): not one we know
+}
+
+TEST(QueuedDuplicates, TheDeliveredRequestsAreRememberedUpToTheCapacity) {
+  DeliveredRequests delivered;
+  EXPECT_FALSE(delivered.contains(7));
+  delivered.add(7);
+  EXPECT_TRUE(delivered.contains(7));
+  EXPECT_FALSE(delivered.contains(8));
+  for (uint64_t k = 100; k < 100 + DeliveredRequests::kCapacity; k++) delivered.add(k);
+  // Full: the first ones stay, a new one is not remembered (its repeat goes again, as before this check).
+  EXPECT_TRUE(delivered.contains(7));
+  EXPECT_TRUE(delivered.contains(100 + DeliveredRequests::kCapacity - 2));
+  EXPECT_FALSE(delivered.contains(100 + DeliveredRequests::kCapacity - 1));
+}
+
+}  // namespace

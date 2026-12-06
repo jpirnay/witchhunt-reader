@@ -54,4 +54,14 @@ DrainResult drain(GfxRenderer* renderer, size_t maxEvents = 4, bool (*stop)() = 
 // backup.
 int64_t trustedEpoch();
 
+// The sleep join's back-off (SleepJoinRecord, kept in NVS): a sleep joins the last network to send the queue only when
+// sleepJoinDue(). Every sleep join that connected or failed is noted, a sleep passed over too (which logs it), and any
+// drain ends the back-off: the reader was online.
+bool sleepJoinDue();
+void noteSleepJoin(bool joined);
+void noteSleepJoinSkipped();
+// Whether the failure that began the back-off has not been shown yet; the wake shows it once, then clears it.
+bool sleepJoinNoticePending();
+void clearSleepJoinNotice();
+
 }  // namespace plugin_events

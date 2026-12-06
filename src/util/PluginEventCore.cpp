@@ -104,6 +104,97 @@ bool metaMatches(const std::string& json, const uint32_t wanted) {
   return false;
 }
 
+bool sleepJoinDue(const SleepJoinRecord& r, const int64_t trustedNow) {
+  if (r.failures < kSleepJoinFailuresBeforeBackoff) return true;
+  if (trustedNow == 0) return r.skipped + 1 >= kSleepJoinBackoffSleeps;
+  return r.lastTryEpoch == 0 || trustedNow < r.lastTryEpoch || trustedNow - r.lastTryEpoch >= kSleepJoinBackoffSeconds;
+}
+
+SleepJoinRecord afterSleepJoin(SleepJoinRecord r, const bool joined, const int64_t trustedNow) {
+  r.lastTryEpoch = trustedNow;
+  r.skipped = 0;
+  if (joined) {
+    r.failures = 0;
+    r.noticePending = false;
+    return r;
+  }
+  if (r.failures < UINT8_MAX) r.failures++;
+  if (r.failures == kSleepJoinFailuresBeforeBackoff) r.noticePending = true;
+  return r;
+}
+
+SleepJoinRecord afterSleepJoinSkipped(SleepJoinRecord r) {
+  if (r.skipped < UINT8_MAX) r.skipped++;
+  return r;
+}
+
+SleepJoinRecord afterDrain(SleepJoinRecord) { return SleepJoinRecord{}; }
+
+std::string sleepJoinNotice(const char* format, const char* ssid) {
+  // Sized by the text: a fixed buffer cut the Cyrillic and Persian translations mid-letter. The popup wraps it and
+  // ends what its lines cannot hold.
+  const int length = snprintf(nullptr, 0, format, ssid);
+  if (length <= 0) return "";
+  std::string text(static_cast<size_t>(length), '\0');
+  snprintf(text.data(), text.size() + 1, format, ssid);
+  return text;
+}
+
+size_t dropQueuedSleepEnter(std::string& outbox, const char* book) {
+  // eventLine() writes "e" first, so only these lines are parsed.
+  char prefix[40];
+  const int prefixLen = snprintf(prefix, sizeof(prefix), "{\"e\":\"%s\"", eventName(Event::SleepEnter));
+  size_t dropped = 0;
+  size_t pos = 0;
+  while (pos < outbox.size()) {
+    const size_t nl = outbox.find('\n', pos);
+    const size_t end = nl == std::string::npos ? outbox.size() : nl + 1;
+    if (outbox.compare(pos, prefixLen, prefix) == 0) {
+      JsonDocument doc;
+      if (JsonText::parse(doc, outbox.data() + pos, end - pos) == DeserializationError::Ok &&
+          strcmp(eventBook(doc["vars"]), book) == 0) {
+        outbox.erase(pos, end - pos);
+        dropped++;
+        continue;
+      }
+    }
+    pos = end;
+  }
+  return dropped;
+}
+
+void RequestKey::mix(const uint8_t* bytes, const size_t n) {
+  for (size_t i = 0; i < n; i++) hash_ = (hash_ ^ bytes[i]) * 1099511628211ull;
+}
+
+RequestKey& RequestKey::add(const std::string& part) {
+  uint8_t length[8];
+  const uint64_t size = part.size();
+  for (size_t i = 0; i < sizeof(length); i++) length[i] = static_cast<uint8_t>(size >> (8 * i));
+  mix(length, sizeof(length));
+  mix(reinterpret_cast<const uint8_t*>(part.data()), part.size());
+  return *this;
+}
+
+bool repeatIsHarmless(const char* method, const bool download) {
+  if (download) return true;
+  for (const char* m : {"GET", "HEAD", "PUT", "DELETE"}) {
+    if (strcmp(method, m) == 0) return true;
+  }
+  return false;
+}
+
+bool DeliveredRequests::contains(const uint64_t key) const {
+  for (size_t i = 0; i < count_; i++) {
+    if (keys_[i] == key) return true;
+  }
+  return false;
+}
+
+void DeliveredRequests::add(const uint64_t key) {
+  if (count_ < kCapacity && !contains(key)) keys_[count_++] = key;
+}
+
 bool outboxWantsConnect(const std::string& outbox, const uint8_t connectMask) {
   for (size_t i = 0; i < kEventCount; i++) {
     if (!(connectMask & (1u << i))) continue;

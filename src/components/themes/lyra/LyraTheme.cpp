@@ -903,22 +903,24 @@ Rect LyraTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   if (overlayDisplayedFrame) renderer.syncWriteBufferFromDisplayed();
   constexpr int y = 132;
   constexpr int outline = 2;
-  // The box has to stay on the panel, or it loses its frame and both ends of the message.
-  const std::string fitted = renderer.truncatedText(
-      UI_12_FONT_ID, message, renderer.getScreenWidth() - (popupMarginX + outline) * 2, EpdFontFamily::REGULAR);
-  const int textWidth = renderer.getTextWidth(UI_12_FONT_ID, fitted.c_str(), EpdFontFamily::REGULAR);
-  const int textHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  int textWidth = 0;
+  const std::vector<std::string> lines = popupLines(
+      renderer, message, renderer.getScreenWidth() - (popupMarginX + outline) * 2, /*bold=*/false, textWidth);
+  const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
   const int w = textWidth + popupMarginX * 2;
-  const int h = textHeight + popupMarginY * 2;
+  const int h = lineHeight * static_cast<int>(lines.size()) + popupMarginY * 2;
   const int x = (renderer.getScreenWidth() - w) / 2;
 
   renderer.fillRoundedRect(x - outline, y - outline, w + outline * 2, h + outline * 2, cornerRadius + outline,
                            Color::White);
   renderer.fillRoundedRect(x, y, w, h, cornerRadius, Color::Black);
 
-  const int textX = x + (w - textWidth) / 2;
-  const int textY = y + popupMarginY - 2;
-  renderer.drawText(UI_12_FONT_ID, textX, textY, fitted.c_str(), false, EpdFontFamily::REGULAR);
+  int textY = y + popupMarginY - 2;
+  for (const std::string& line : lines) {
+    const int lineWidth = renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), EpdFontFamily::REGULAR);
+    renderer.drawText(UI_12_FONT_ID, x + (w - lineWidth) / 2, textY, line.c_str(), false, EpdFontFamily::REGULAR);
+    textY += lineHeight;
+  }
   shipPopup(renderer, ship);
 
   return Rect{x, y, w, h};
