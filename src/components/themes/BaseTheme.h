@@ -423,6 +423,14 @@ class BaseTheme {
   // isn't a look at all.
   static void shipPopup(const GfxRenderer& renderer, PopupShip ship);
 
+  // A popup message too wide for one line wraps to this many lines (each theme's drawPopup()), the last one cut short
+  // when more is left. The box has to stay on the panel, or it loses its frame and both ends of the message.
+  static constexpr int POPUP_MAX_LINES = 3;
+  // The lines a popup draws `message` in (UI_12, bold or regular), each no wider than `maxWidth`, and the widest one's
+  // width. Never empty.
+  static std::vector<std::string> popupLines(const GfxRenderer& renderer, const char* message, int maxWidth, bool bold,
+                                             int& widest);
+
   // ---- Hint box sizing, shared by every drawButtonHints() / drawSideButtonHints() ----
   // See HintLayout.h for the rule: a box grows to fit its label, then the label shrinks, then
   // it is clipped.
