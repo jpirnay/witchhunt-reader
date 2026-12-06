@@ -55,6 +55,11 @@ bool kernsByGdefClass(FontBytes& bytes, const Face& face) {
          freeink::font::gpos::KernsByGdefClass(gpos, face.gposLength, gdef, face.gdefLength);
 }
 
+bool splitsKernByScript(FontBytes& bytes, const Face& face) {
+  const uint8_t* gpos = face.gpos != 0 ? bytes.span(face.gpos, face.gposLength) : nullptr;
+  return gpos != nullptr && freeink::font::gpos::SplitsKernByScript(gpos, face.gposLength);
+}
+
 uint16_t Ligatures::glyphFor(FontBytes& bytes, const Face& face, const uint32_t codepoint) const {
   // A glyph key names the glyph itself; one past the font's glyphs names none.
   if (glyph_key::is(codepoint)) {

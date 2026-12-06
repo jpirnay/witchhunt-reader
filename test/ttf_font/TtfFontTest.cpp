@@ -1161,7 +1161,8 @@ TEST_F(TtfFontTest, CaeciliaLookupFlagsTakeLetterKerningAway) {
 void markInstalledBeforeGdefKerning(SimNorFlash& chip) {
   glyphstore::Header header;
   std::memcpy(&header, chip.raw(), sizeof header);
-  ASSERT_EQ(glyphstore::kFlagGdefKerning, header.geometry.flags);  // as this firmware installs
+  // As this firmware installs; kerning by script came later still.
+  ASSERT_EQ(glyphstore::kFlagGdefKerning | glyphstore::kFlagScriptKerning, header.geometry.flags);
   header.geometry.flags = 0;
   header.check = glyphstore::fnv1a(&header, offsetof(glyphstore::Header, check));
   std::memcpy(chip.raw(), &header, sizeof header);
@@ -1229,6 +1230,75 @@ TEST_F(TtfFontTest, AStoreFromBeforeGdefKerningIsInstalledOnceMoreForAFamilyWhos
     ASSERT_NE(nullptr, open(identity));
     EXPECT_EQ(2, busy) << grantha;  // and kept from then on
   }
+}
+
+// The store as an install from before kerning by script left it: kFlagScriptKerning clear (the header's check written
+// again to match).
+void markInstalledBeforeScriptKerning(SimNorFlash& chip) {
+  glyphstore::Header header;
+  std::memcpy(&header, chip.raw(), sizeof header);
+  ASSERT_NE(0, header.geometry.flags & glyphstore::kFlagScriptKerning);  // as this firmware installs
+  header.geometry.flags &= static_cast<uint8_t>(~glyphstore::kFlagScriptKerning);
+  header.check = glyphstore::fnv1a(&header, offsetof(glyphstore::Header, check));
+  std::memcpy(chip.raw(), &header, sizeof header);
+}
+
+TEST_F(TtfFontTest, AStoreFromBeforeScriptKerningKeepsFamiliesWhoseKerningItDoesNotChange) {
+  // Source Serif, Noto Sans and Inter kern every script's letters by lookups those scripts share, and the boxes by
+  // latn's alone: their pairs are the same, and a store installed before keeps them.
+  const std::vector<std::vector<std::string>> families = {
+      {"SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", "SourceSerif4Caption/SourceSerif4Caption-Bold.ttf",
+       "SourceSerif4Caption/SourceSerif4Caption-It.ttf", "SourceSerif4Caption/SourceSerif4Caption-BoldIt.ttf"},
+      {"NotoSans/NotoSans-Regular.ttf", "NotoSans/NotoSans-Bold.ttf", "NotoSans/NotoSans-Italic.ttf",
+       "NotoSans/NotoSans-BoldItalic.ttf"},
+      {"Inter/Inter-Regular.ttf", "Inter/Inter-Bold.ttf"},
+      {}};
+  for (uint8_t f = 0; f < families.size(); ++f) {
+    const auto& names = families[f];
+    if (names.empty()) {
+      useBuiltFont(kernedBoxes());
+    } else {
+      for (int s = 0; s < 4; ++s) files[s].bytes = s < static_cast<int>(names.size()) ? readFont(names[s]) : Bytes{};
+    }
+    const std::string name = names.empty() ? "boxes" : names[0];
+    const uint8_t identity[glyphstore::kIdentityBytes] = {'f', 'a', 'm', 'i',
+                                                          'l', 'y', '-', static_cast<uint8_t>('C' + f)};
+    busy = 0;
+    ASSERT_NE(nullptr, open(identity)) << name;
+    EXPECT_EQ(1, busy) << name;
+    markInstalledBeforeScriptKerning(flash);
+    ASSERT_NE(nullptr, open(identity)) << name;
+    EXPECT_EQ(1, busy) << name;  // not installed again
+    // Found to kern as before: remembered in the header sector's second-to-last word, so the next open skips the check.
+    uint32_t checked = 0;
+    std::memcpy(&checked, flash.raw() + glyphstore::kScriptCheckedOffset, sizeof checked);
+    EXPECT_EQ(glyphstore::kScriptCheckedMagic, checked) << name;
+    ASSERT_NE(nullptr, open(identity)) << name;
+    EXPECT_EQ(1, busy) << name;
+  }
+}
+
+TEST_F(TtfFontTest, AStoreFromBeforeScriptKerningIsInstalledOnceMoreForAFamilyWhoseKerningChanges) {
+  // The boxes kerned by script: A/B kerned -150 units before, -100 now. Installed again once, then kept.
+  useBuiltFont(scriptKernedBoxes());
+  ASSERT_NE(nullptr, open());
+  EXPECT_EQ(1, busy);
+  markInstalledBeforeScriptKerning(flash);
+  {
+    // Read-only, as a resume opens it: drawn as it is, its pairs as they were.
+    TtfFontSet same(flash);
+    ttf::FileSource sources[4];
+    sources[0] = files[0].source();
+    EXPECT_TRUE(same.load(&sources, 1, kIdentityA, [this] { ++busy; }, TtfFontSet::Install::Never));
+    EXPECT_EQ(1, busy);
+  }
+  ASSERT_NE(nullptr, open());
+  EXPECT_EQ(2, busy);  // installed again
+  uint32_t checked = 0;
+  std::memcpy(&checked, flash.raw() + glyphstore::kScriptCheckedOffset, sizeof checked);
+  EXPECT_EQ(glyphstore::kErased, checked);  // the new install's flag says it all
+  ASSERT_NE(nullptr, open());
+  EXPECT_EQ(2, busy);  // and kept from then on
 }
 
 TEST_F(TtfFontTest, StoredKerningServesTheNextBoot) {
