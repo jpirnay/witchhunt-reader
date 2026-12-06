@@ -6,7 +6,8 @@ User-facing changes only. Full commit history is in git log.
 
 **A Bluetooth page-turn remote on every board, pictures that draw right, and a quicker reader.** A Bluetooth LE remote
 turns pages on the X3 and X4 as well as on the boards with PSRAM. A review of the picture decoders fixed pictures that
-were drawn wrong or not at all and made them faster, and books, wakes and TXT files open sooner.
+were drawn wrong or not at all and made them faster. A book you come back to opens in less than half the time, after
+a wake or a restart too, and a long TXT file shows its first page while its index builds.
 
 Read the upgrade notes at the end of this section before you update.
 
@@ -51,6 +52,11 @@ Read the upgrade notes at the end of this section before you update.
 
 ### Faster
 
+- **A book you come back to opens in less than half the time**, from Home and on a wake or a restart into it, which
+  opens it the same way: its first page shows after about 1.0 s instead of 2.2 on an X3 whose card holds 250 book
+  folders (a 2.3 MB book, with a picture on that page). Each file in the book's own folder is found in 2 ms instead of
+  22, the book no longer reads its whole archive directory, and the last book and the recent books are written after
+  the first page is up.
 - **Left and Right turn the page as you let go.** Their double press (by default ten pages the way the single press
   turns one) no longer makes them wait a third of a second for a second press: a second press inside that time skips
   the other nine pages. The same holds for any key whose double press is the ten-page skip in its own direction.
@@ -58,9 +64,6 @@ Read the upgrade notes at the end of this section before you update.
   instead of 3.3 s on the X3 with the cover sleep screen, 2.5 s instead of 3.1 on the X4. On the Murphy M3 and the
   LilyGo T5 S3 the page is no longer refreshed a second time. A wake by the Power button no longer waits a further
   250 ms on a dark screen.
-- **Books open sooner.** On an X3 whose card holds 250 book folders, finding a file in a book's folder took 22 ms and
-  now takes 2; a book opened before no longer reads its whole archive directory (on the X3, 670 ms instead of 770 for a 2.3 MB
-  book); the last book and the recent books are written after the first page is up.
 - **TXT and Markdown:** a 114 KB file with long paragraphs built its page index in 6.8 s instead of 86.8 on the X3.
   The index is now built in steps: page 1 shows after the first one (1.75 s instead of 11.6 for a 168 KB file), the
   total shows with a "~" until the index is complete, and page turns, Back, Home and sleep work meanwhile. A Markdown
