@@ -572,3 +572,15 @@ TEST(SleepEnterMerge, AFinalLineWithoutItsNewlineIsReadToo) {
   EXPECT_EQ(dropQueuedSleepEnter(outbox, "/a.epub"), 1u);
   EXPECT_EQ(outbox, b);
 }
+
+// The notice names the network in the user's language; Russian is 218 bytes before the name (UTF-8), so a fixed buffer
+// cut it mid-letter. The popup wraps and ends a text too long for its lines itself.
+TEST(SleepJoinNotice, NamesTheNetworkInAWholeText) {
+  const char* const ru =
+      "События плагинов не смогли достучаться до %s при последних 3 переходах в сон. "
+      "Теперь попытки реже, пока не получится.";
+  const std::string ssid(32, 'n');  // the longest an SSID can be
+  std::string expected = ru;
+  expected.replace(expected.find("%s"), 2, ssid);
+  EXPECT_EQ(sleepJoinNotice(ru, ssid.c_str()), expected);
+}

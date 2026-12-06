@@ -130,6 +130,16 @@ SleepJoinRecord afterSleepJoinSkipped(SleepJoinRecord r) {
 
 SleepJoinRecord afterDrain(SleepJoinRecord) { return SleepJoinRecord{}; }
 
+std::string sleepJoinNotice(const char* format, const char* ssid) {
+  // Sized by the text: a fixed buffer cut the Cyrillic and Persian translations mid-letter. The popup wraps it and
+  // ends what its lines cannot hold.
+  const int length = snprintf(nullptr, 0, format, ssid);
+  if (length <= 0) return "";
+  std::string text(static_cast<size_t>(length), '\0');
+  snprintf(text.data(), text.size() + 1, format, ssid);
+  return text;
+}
+
 size_t dropQueuedSleepEnter(std::string& outbox, const char* book) {
   // eventLine() writes "e" first, so only these lines are parsed.
   char prefix[40];

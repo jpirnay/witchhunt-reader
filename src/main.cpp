@@ -875,9 +875,9 @@ static void askForSleepJoinNotice() {
   sleepJoinNoticeAsked = true;
   if (!plugin_events::sleepJoinNoticePending()) return;
   WIFI_STORE.loadFromFile();
-  char text[192];
-  snprintf(text, sizeof(text), tr(STR_SLEEP_JOIN_FAILED), WIFI_STORE.getLastConnectedSsid().c_str());
-  ToggleNotice::showMessage(text, /*afterFrame=*/false, plugin_events::clearSleepJoinNotice);
+  const std::string text =
+      plugin_events::sleepJoinNotice(tr(STR_SLEEP_JOIN_FAILED), WIFI_STORE.getLastConnectedSsid().c_str());
+  ToggleNotice::showMessage(text.c_str(), /*afterFrame=*/false, plugin_events::clearSleepJoinNotice);
 }
 
 // The refused presses the sleep-events boot has logged.
