@@ -61,7 +61,7 @@ const SETTINGS_HELP = {
     "autoRotate": "The reader turns the page to the way you hold the device, once it has been held that way for a moment. Lying flat changes nothing.",
     "fontFamily": "Font for EPUB books: Serif, Noto Sans or a font installed on the SD card.",
     "fontSize": "Text size for EPUB books; the sizes offered depend on the font family chosen.",
-    "textAntiAliasing": "Smooths the edges of text with grey; page turns get slightly slower.",
+    "textAntiAliasing": "Smooths the edges of text with grey. Fast puts a text page and its grey up in one refresh, with one grey level; Two-Pass adds the grey in a second refresh, with two levels. Screens that cannot do Fast offer On and Off.",
     "textDarkness": "How dark text is drawn, from Lighter through Normal up to Maximum.",
     "txtFontFamily": "Font for .txt and .md files, chosen separately from the EPUB font.",
     "txtFontSize": "Text size for .txt and .md files; the sizes offered depend on the font chosen.",

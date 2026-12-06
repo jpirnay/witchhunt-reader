@@ -104,7 +104,8 @@ void BookReaderOverrides::setFromStored(const Field field, const int stored, con
       paragraphAlignmentOverride = inRange(stored, CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT - 1);
       return;
     case Field::TextAntiAliasing:
-      textAntiAliasingOverride = inRange(stored, kOnOff);
+      // An override from before Fast and Two-Pass stored off or on, 0 or 1: its on reads as Fast.
+      textAntiAliasingOverride = inRange(stored, CrossPointSettings::TEXT_AA_COUNT - 1);
       return;
     case Field::Hyphenation:
       hyphenationOverride = inRange(stored, kOnOff);

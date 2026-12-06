@@ -1404,6 +1404,11 @@ class EpubReaderActivity final : public Activity {
   bool imagesTakeGrayPass(const Page& page) const;
   uint8_t getEffectiveParagraphAlignment() const;
   bool getEffectiveTextAntiAliasing() const;
+  // Text Anti-Aliasing's Fast, where the panel draws it (one refresh for a text page and its grey): the book's own
+  // choice, else the setting. On any other panel Fast is the setting's On, and pages go the two-pass way.
+  bool getEffectiveFastTextAntiAliasing() const;
+  // Off, Fast or Two-Pass (CrossPointSettings::TEXT_ANTI_ALIASING): the book's own choice, else the setting.
+  uint8_t effectiveTextAntiAliasingMode() const;
   // The book's own left and right margin, else the setting (CrossPointSettings::screenMarginHorizontal).
   uint8_t getEffectiveMarginHorizontal() const;
   bool getEffectiveExtraParagraphSpacing() const;

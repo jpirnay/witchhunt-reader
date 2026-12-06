@@ -52,6 +52,18 @@ TEST(BookReaderOverrides, ValuesAFieldCannotHaveFollowTheSetting) {
   EXPECT_FALSE(overrides.any());
 }
 
+// Off, Fast and Two-Pass; an override from the switch it was stored 0 or 1, which read as Off and Fast.
+TEST(BookReaderOverrides, TextAntiAliasingKeepsEveryMode) {
+  for (int value = 0; value < CrossPointSettings::TEXT_AA_COUNT; ++value) {
+    BookReaderOverrides overrides;
+    overrides.setFromStored(Field::TextAntiAliasing, value, kCurrent);
+    EXPECT_EQ(overrides.get(Field::TextAntiAliasing), value);
+  }
+  BookReaderOverrides overrides;
+  overrides.setFromStored(Field::TextAntiAliasing, CrossPointSettings::TEXT_AA_COUNT, kCurrent);
+  EXPECT_EQ(overrides.get(Field::TextAntiAliasing), -1);
+}
+
 TEST(BookReaderOverrides, AFontSizeIsReadInTheNumberingItWasStoredIn) {
   BookReaderOverrides overrides;
   overrides.setFromStored(Field::FontSize, CrossPointSettings::DEFAULT_FONT_POINT_SIZE, kCurrent);
