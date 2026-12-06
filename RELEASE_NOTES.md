@@ -71,6 +71,12 @@ Read the upgrade notes at the end of this section before you update.
 
 ### Screen refresh
 
+- **Text Anti-Aliasing is one setting with three choices** (Settings → Reader → EPUB Font). **Fast**, the new default,
+  puts a text page and its grey edges up in one refresh, as One-Pass Anti-Aliasing did, with one grey level;
+  **Two-Pass** shows the page and adds its grey in a second refresh, with two; **Off** draws text in black and white.
+  Fast is offered on the X3, an X4 with an SSD1677 panel, an X4 Pro with a UC8179 panel, the Murphy M3 and the BOOX
+  Picco; the other boards keep On and Off. A book's own setting in the reader menu and Quick Overrides offers the same
+  choices.
 - **Refresh Frequency now counts the menus too.** Each screen counts by how much of the screen it changed, and the
   full refresh that clears ghosting comes at the next change of screen or tab once the count reaches the setting,
   never while you move through a list. Every board follows this rule: the Murphy M3 and LilyGo T5 S3 no longer clean
@@ -127,12 +133,16 @@ Read the upgrade notes at the end of this section before you update.
 - **Picture caches are kept**, so a picture the old decoders got wrong and cached keeps its old look. **Delete Book
   Cache** (the Library's options or the reader menu) draws that book's pictures again with the fixes.
 - **Refresh Frequency** now applies to menus too. If menus clean more or less often than you like, change it.
+- **Text Anti-Aliasing that was on becomes Fast**, whatever One-Pass Anti-Aliasing was set to, and so does a book set to
+  On in the reader menu: on the boards that offer Fast, a text page now comes up in one refresh with one grey level.
+  Choose **Two-Pass** for the two steps you had. Anti-aliasing that was off stays off.
 - **The Bluetooth remote's cost on the X3 and X4:** it is built in whether you use it or not, and takes about 9 KB
   of memory and 400 KB of flash. Counting the code this release leaves out (see **More memory**), the X3 and X4
   firmware keeps about 6 KB more memory for itself than 2.55 and is about 280 KB larger, 96 % of its partition.
-- **Languages:** the Bluetooth screen's labels exist in every language and arrive with the language-pack update
-  **Check for updates** offers; until then they show in English. Where crosspoint-reader's translators had worded the
-  same label, theirs is used; the rest is machine-translated, and corrections are welcome.
+- **Languages:** the Bluetooth screen's labels and Text Anti-Aliasing's Fast and Two-Pass exist in every language and
+  arrive with the language-pack update **Check for updates** offers; until then they show in English. Where
+  crosspoint-reader's translators had worded the same label, theirs is used; the rest is machine-translated, and
+  corrections are welcome.
 - **Which file:** `firmware.bin` (X3, X4) or `firmware-<device>.bin` for the card (`x4pro`, `lilygo`, `murphy`,
   `picco`, and the experimental `x4c`, `sticky`, `eego_a4`), `full-install-<device>.bin` at 0x0.
 

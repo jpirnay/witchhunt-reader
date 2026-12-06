@@ -10,8 +10,8 @@ buffer holds a frame the display needs, and take their memory from the heap:
 - **A pre-render with TrueType misses** (15-26 KB on the X3, `PreRenderGate.h`): the buffer holds the page on screen
   (`EpubReaderActivity::renderPreRenderPass`). Its heap floor already asks for that cost
   (`EpubReaderActivity::preRenderMinFreeHeap`). Most turns show a pre-rendered page.
-- **A C3 page that goes out composed one-pass** (X3, X4, One-Pass Anti-Aliasing on, FAST, text only; since 2.50,
-  029416411): the buffer holds the frame on screen that the one-pass needs (`prewarmKeepsFrameOnScreen` in
+- **A C3 page that goes out composed one-pass** (X3, X4, Text Anti-Aliasing on Fast, FAST, text only; since 2.50,
+  029416411; Fast is the default since 2.56, where it was opt-in before): the buffer holds the frame on screen that the one-pass needs (`prewarmKeepsFrameOnScreen` in
   `EpubReaderActivity::renderContents`). That page's prewarm is back on the heap as before #519: the built-in
   fonts' group ring (the prewarm's free low median was 43,434 B on the X3 then), and a TrueType miss's 10.5-14.5 KB
   until `releaseTtfMissMemory()` frees it before the black-and-white render. A page whose glyphs starved before
