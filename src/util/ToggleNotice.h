@@ -17,6 +17,12 @@ namespace ToggleNotice {
 // would draw over it. A newer message replaces one not shown yet.
 void show(StrId name, bool on, bool afterFrame);
 
+// A message to be read rather than glanced at, at most three lines (the sleep join's notice): it stays until a frame of
+// the screen's own draws over it (ToggleNoticeGate::Shown::untilNextFrame). `onShown` runs once it is on the panel, so
+// a message given up (the screen changed, or stayed busy too long) can be asked for again at the next boot. Replaces a
+// message not shown yet, as show() does, and show() replaces it.
+void showMessage(const char* text, bool afterFrame, void (*onShown)() = nullptr);
+
 // Paints the message once the screen is idle, or drops it when the screen changed or it waited too long, and takes it
 // down again (ToggleNoticeGate). The main loop calls it on every pass, after the activity's.
 void service(GfxRenderer& renderer);

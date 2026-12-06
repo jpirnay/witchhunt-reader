@@ -864,6 +864,22 @@ static void loadDeferredStores() {
   globalReadingSessionTracker().setTurnListener(plugin_events::reader::turned);
 }
 
+// The sleep join's notice (plugin_events::sleepJoinNoticePending()): asked for once a boot, when the first screen has
+// begun its first frame, which the notice waits out (ToggleNotice's busy screen) rather than waiting for one after it:
+// in a book none comes until a page turn. Left pending in NVS until it is on the panel, so one given up (the screen
+// changed, or stayed busy 5 s) comes at the next boot.
+static bool sleepJoinNoticeAsked = false;
+
+static void askForSleepJoinNotice() {
+  if (sleepJoinNoticeAsked || activityManager.renderPassCount() == 0) return;
+  sleepJoinNoticeAsked = true;
+  if (!plugin_events::sleepJoinNoticePending()) return;
+  WIFI_STORE.loadFromFile();
+  char text[192];
+  snprintf(text, sizeof(text), tr(STR_SLEEP_JOIN_FAILED), WIFI_STORE.getLastConnectedSsid().c_str());
+  ToggleNotice::showMessage(text, /*afterFrame=*/false, plugin_events::clearSleepJoinNotice);
+}
+
 // The refused presses the sleep-events boot has logged.
 static unsigned sleepEventsRefusalsLogged = 0;
 
@@ -2826,6 +2842,7 @@ void loop() {
   // the call, so neither passes millis(). Ported from crosspoint-reader PR #4538 (John Stader, @jstader).
   lastActivityTime += activityDuration;
   sleepTimerStart += activityDuration;
+  askForSleepJoinNotice();
   // A toggle action's message, once the frame the toggle asked for (if any) is on the panel.
   ToggleNotice::service(renderer);
 

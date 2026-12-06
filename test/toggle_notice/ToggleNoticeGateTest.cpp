@@ -107,4 +107,13 @@ TEST(ToggleNoticeGate, MeasuresTheTimeUpAcrossTheClockWrapping) {
   EXPECT_EQ(clear(s, now(kShowMs - 500)), Clear::Redraw);
 }
 
+// A message to be read, not glanced at (the sleep join's notice): it stays until the screen draws over it.
+TEST(ToggleNoticeGate, AMessageUntilTheNextFrameIsNotTakenDown) {
+  Shown s = shown();
+  s.untilNextFrame = true;
+  EXPECT_EQ(clear(s, now(1000 + kShowMs + 10000)), Clear::Keep);
+  EXPECT_EQ(clear(s, now(1000 + kShowMs + 10000, /*renderPasses=*/21)), Clear::Gone);
+  EXPECT_EQ(clear(s, now(1200, 20, false, /*activityChanges=*/8)), Clear::Gone);
+}
+
 }  // namespace

@@ -5,6 +5,7 @@
 #include <Logging.h>
 
 #include <cstdio>
+#include <string>
 
 #include "ToggleNoticeGate.h"
 #include "activities/Activity.h"  // complete before ActivityManager.h, which holds activities by unique_ptr
@@ -19,8 +20,24 @@ struct Pending {
   StrId name = StrId::STR_ON;
   bool on = false;
   ToggleNoticeGate::Asked asked;
+  // showMessage()'s: on the heap only while one waits, as one comes at most once a boot.
+  std::string message;
+  void (*onShown)() = nullptr;
 };
 Pending pending;
+
+void ask(const bool afterFrame) {
+  pending.armed = true;
+  pending.asked.atMs = millis();
+  pending.asked.activityChanges = activityManager.activityChangeCount();
+  pending.asked.renderPasses = activityManager.renderPassCount();
+  pending.asked.afterFrame = afterFrame;
+}
+
+void forgetMessage() {
+  std::string().swap(pending.message);
+  pending.onShown = nullptr;
+}
 
 // The message painted and not yet drawn over.
 bool onPanel = false;
@@ -48,13 +65,16 @@ void takeDownWhenDue(const ToggleNoticeGate::Now& now) {
 namespace ToggleNotice {
 
 void show(const StrId name, const bool on, const bool afterFrame) {
-  pending.armed = true;
+  forgetMessage();
   pending.name = name;
   pending.on = on;
-  pending.asked.atMs = millis();
-  pending.asked.activityChanges = activityManager.activityChangeCount();
-  pending.asked.renderPasses = activityManager.renderPassCount();
-  pending.asked.afterFrame = afterFrame;
+  ask(afterFrame);
+}
+
+void showMessage(const char* text, const bool afterFrame, void (*onShown)()) {
+  pending.message = text;
+  pending.onShown = onShown;
+  ask(afterFrame);
 }
 
 void service(GfxRenderer& renderer) {
@@ -78,30 +98,45 @@ void service(GfxRenderer& renderer) {
       return;
     case ToggleNoticeGate::Step::Drop:
       pending.armed = false;
+      forgetMessage();
       LOG_DBG("TGL", "Message not shown: the screen changed or stayed busy");
       return;
     case ToggleNoticeGate::Step::Paint:
       break;
   }
 
-  RenderLock lock;
-  // A refresh still uses the buffers: a later pass.
-  if (renderer.isRefreshPending()) return;
-  pending.armed = false;
-  char text[96];
-  snprintf(text, sizeof(text), "%s: %s", I18N.get(pending.name), pending.on ? tr(STR_ON) : tr(STR_OFF));
-  // The frame on the panel, as a screenshot takes it (ScreenshotUtil::service): displayBuffer() ends in a swap, so the
-  // write buffer is two frames behind, and the reader may have its next page there (prepareFramebufferForCapture()).
-  if (renderer.keepsPreviousFrame()) renderer.syncWriteBufferFromDisplayed();
-  activityManager.prepareFramebufferForCapture();
-  GUI.drawPopup(renderer, text, /*overlayDisplayedFrame=*/false);
-  // Timed from the end of the refresh that put it up. The counts are the ones read before it: no render pass starts
-  // while this holds the lock, so a frame asked for meanwhile counts as one that drew over the message.
-  onPanel = true;
-  shown.atMs = millis();
-  shown.activityChanges = now.activityChanges;
-  shown.renderPasses = now.renderPasses;
-  LOG_DBG("TGL", "Message shown (%s)", pending.on ? "on" : "off");
+  void (*onShown)() = nullptr;
+  {
+    RenderLock lock;
+    // A refresh still uses the buffers: a later pass.
+    if (renderer.isRefreshPending()) return;
+    pending.armed = false;
+    char text[96];
+    const bool message = !pending.message.empty();
+    if (!message) snprintf(text, sizeof(text), "%s: %s", I18N.get(pending.name), pending.on ? tr(STR_ON) : tr(STR_OFF));
+    // The frame on the panel, as a screenshot takes it (ScreenshotUtil::service): displayBuffer() ends in a swap, so
+    // the write buffer is two frames behind, and the reader may have its next page there
+    // (prepareFramebufferForCapture()).
+    if (renderer.keepsPreviousFrame()) renderer.syncWriteBufferFromDisplayed();
+    activityManager.prepareFramebufferForCapture();
+    GUI.drawPopup(renderer, message ? pending.message.c_str() : text, /*overlayDisplayedFrame=*/false);
+    // Timed from the end of the refresh that put it up. The counts are the ones read before it: no render pass starts
+    // while this holds the lock, so a frame asked for meanwhile counts as one that drew over the message.
+    onPanel = true;
+    shown.atMs = millis();
+    shown.activityChanges = now.activityChanges;
+    shown.renderPasses = now.renderPasses;
+    shown.untilNextFrame = message;
+    if (message) {
+      onShown = pending.onShown;
+      forgetMessage();
+      LOG_DBG("TGL", "Message shown, until the next frame");
+    } else {
+      LOG_DBG("TGL", "Message shown (%s)", pending.on ? "on" : "off");
+    }
+  }
+  // Outside the lock: it may write (the sleep join's notice clears its NVS flag).
+  if (onShown != nullptr) onShown();
 }
 
 }  // namespace ToggleNotice
