@@ -338,8 +338,16 @@ glyph id; fontTools keeps glyph names unique, so ids and names map one to one.
 
 **Kerning, as `extract_raw_kerning` (`lib/EpdFont/scripts/kern_extract.py`) does it.**
 - What is read:
-  - every `kern`-feature lookup from all scripts and languages; the format-0 `kern` pairs
-    only when GPOS has no `kern` feature;
+  - the `kern` lookups of each script's default language system (its required feature
+    too; a named language system's are not read); the format-0 `kern` pairs only when GPOS
+    has no `kern` feature;
+  - one set of those lookups per left glyph, as a `.cpfont` holds one table for every
+    script: the primary script's (`latn`'s, else `DFLT`'s) when one of them covers the glyph
+    (a PairPos subtable with an XAdvance lists it first, in a lookup whose flags keep it),
+    even for a pair they give no value; else the other scripts' lookups, less the primary's
+    and less those only `DFLT` or `dflt` lists. `kernLookupSets()` and `addKernLookups()`;
+    `test/web/kern_scripts_test.mjs` checks it. Taking every `kern` lookup over-kerned Latin
+    in fonts that split their kerning by script;
   - only PairPos (type 2, also inside type-9 extensions), `Value1.XAdvance` only;
   - lookups add up. Within a lookup the **first subtable that matches a pair decides it**, as
     in OpenType: format 1 matches the pairs it lists (zero values too), format 2 every pair

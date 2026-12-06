@@ -107,6 +107,136 @@ lookup RESERVED {
 feature kern { lookup BASE; lookup LIGS; lookup MARKS; lookup ATTACH; lookup SET; lookup RESERVED; } kern;
 """
 
+# The 'kern' lookups by script (ScriptTest): A T V o are Latin, De ucyr Cyrillic, acute a mark.
+SCRIPT_GLYPHS = ['.notdef', 'A', 'T', 'V', 'o', 'acute', 'De', 'ucyr']
+SCRIPT_CMAP = {0x41: 'A', 0x54: 'T', 0x56: 'V', 0x6F: 'o', 0x301: 'acute', 0x414: 'De', 0x443: 'ucyr'}
+
+# Latin and Cyrillic kern apart, and CYRILLIC also kerns A, which LATIN covers.
+SPLIT_KERN = """
+languagesystem DFLT dflt;
+languagesystem latn dflt;
+languagesystem cyrl dflt;
+lookup LATIN {
+  pos A V -80;
+  pos T o -40;
+} LATIN;
+lookup CYRILLIC {
+  pos A V -30;
+  pos A o -25;
+  pos De ucyr -50;
+} CYRILLIC;
+feature kern {
+  script latn;
+  lookup LATIN;
+  script cyrl;
+  lookup CYRILLIC;
+} kern;
+"""
+
+# DEFAULT is listed by DFLT alone. With latn present it reaches no script the font names; without, it is the primary.
+DFLT_ONLY_KERN = """
+languagesystem DFLT dflt;
+languagesystem latn dflt;
+lookup LATIN {
+  pos A V -80;
+} LATIN;
+lookup DEFAULT {
+  pos A V -20;
+  pos T o -40;
+} DEFAULT;
+feature kern {
+  script DFLT;
+  lookup DEFAULT;
+  script latn;
+  lookup LATIN;
+} kern;
+"""
+DFLT_PRIMARY_KERN = """
+languagesystem DFLT dflt;
+languagesystem cyrl dflt;
+lookup DEFAULT {
+  pos A V -20;
+  pos T o -40;
+} DEFAULT;
+lookup CYRILLIC {
+  pos A V -30;
+  pos De ucyr -50;
+} CYRILLIC;
+feature kern {
+  script DFLT;
+  lookup DEFAULT;
+  script cyrl;
+  lookup CYRILLIC;
+} kern;
+"""
+
+# TURKISH is in a 'kern' feature only latn's named language system TRK lists.
+NAMED_LANGSYS_KERN = """
+languagesystem DFLT dflt;
+languagesystem latn dflt;
+languagesystem latn TRK;
+lookup LATIN {
+  pos A V -80;
+} LATIN;
+lookup TURKISH {
+  pos A V -15;
+  pos T o -40;
+} TURKISH;
+feature kern {
+  script latn;
+  lookup LATIN;
+  language TRK exclude_dflt;
+  lookup TURKISH;
+} kern;
+"""
+
+# LATIN ignores marks: it kerns neither A acute nor acute V, and covers A but not acute.
+FLAGS_SCRIPT_KERN = """
+languagesystem DFLT dflt;
+languagesystem latn dflt;
+languagesystem cyrl dflt;
+table GDEF {
+  GlyphClassDef [A T V o De ucyr], , [acute], ;
+} GDEF;
+lookup LATIN {
+  lookupflag IgnoreMarks;
+  pos A V -80;
+  pos A acute -40;
+  pos acute V -60;
+} LATIN;
+lookup CYRILLIC {
+  pos A V -30;
+  pos A acute -9;
+  pos acute V -12;
+} CYRILLIC;
+feature kern {
+  script latn;
+  lookup LATIN;
+  script cyrl;
+  lookup CYRILLIC;
+} kern;
+"""
+
+
+def build_script_fonts():
+    """{case: font bytes} for ScriptTest. 'required' is 'split' with latn's 'kern' feature made its default language
+    system's required feature, which feaLib does not write."""
+    fonts = {name: build_font(fea, glyphs=SCRIPT_GLYPHS, cmap=SCRIPT_CMAP) for name, fea in (
+        ('split', SPLIT_KERN), ('DFLT only', DFLT_ONLY_KERN), ('DFLT primary', DFLT_PRIMARY_KERN),
+        ('named LangSys', NAMED_LANGSYS_KERN), ('flags', FLAGS_SCRIPT_KERN))}
+    fonts['required'] = with_required_latin_kern(fonts['split'])
+    return fonts
+
+
+def with_required_latin_kern(font_bytes):
+    font = TTFont(io.BytesIO(font_bytes))
+    latn = next(r.Script.DefaultLangSys for r in font['GPOS'].table.ScriptList.ScriptRecord if r.ScriptTag == 'latn')
+    assert len(latn.FeatureIndex) == 1, "latn's default language system lists its 'kern' feature alone"
+    latn.ReqFeatureIndex, latn.FeatureIndex = latn.FeatureIndex[0], []
+    out = io.BytesIO()
+    font.save(out)
+    return out.getvalue()
+
 
 def build_gdef_font(with_gdef=True):
     """GDEF_KERN, V moved to the undefined class 5 and the reserved bit 0x0020 set on RESERVED: what
@@ -288,6 +418,45 @@ class GdefFlagsTest(unittest.TestCase):
         self.assertEqual(python_kerning(with_pair_lookup_flags(serif, 0x000E, drop_gdef=True), pairs), kern)
 
 
+class ScriptTest(unittest.TestCase):
+    """The 'kern' lookups of each script's default language system, the primary script's (latn, else DFLT) alone for
+    a left glyph they cover, the other scripts' for the rest. Taking every 'kern' lookup over-kerned Latin in fonts
+    that split their kerning by script."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kern = {name: python_kerning(font) for name, font in build_script_fonts().items()}
+
+    def test_latin_pair_takes_the_primary_lookups_alone(self):
+        self.assertEqual(self.kern['split'][('A', 'V')], -80)  # not also CYRILLIC's -30
+
+    def test_left_glyph_the_primary_covers_takes_no_other_value(self):
+        # LATIN covers A and has nothing for A o: CYRILLIC's -25 does not apply.
+        self.assertNotIn(('A', 'o'), self.kern['split'])
+
+    def test_left_glyph_the_primary_does_not_cover_takes_the_other_scripts(self):
+        self.assertEqual(self.kern['split'], {('A', 'V'): -80, ('T', 'o'): -40, ('De', 'ucyr'): -50})
+
+    def test_required_kern_feature_counts(self):
+        self.assertEqual(self.kern['required'], self.kern['split'])
+        self.assertEqual(self.kern['required'][('A', 'V')], -80)
+
+    def test_lookup_only_dflt_lists_is_dropped_beside_latn(self):
+        # T is not LATIN's, but DEFAULT reaches no script the font names: no T o.
+        self.assertEqual(self.kern['DFLT only'], {('A', 'V'): -80})
+
+    def test_without_latn_dflt_is_the_primary(self):
+        self.assertEqual(self.kern['DFLT primary'], {('A', 'V'): -20, ('T', 'o'): -40, ('De', 'ucyr'): -50})
+
+    def test_kern_feature_only_a_named_language_system_lists_is_ignored(self):
+        self.assertEqual(self.kern['named LangSys'], {('A', 'V'): -80})
+
+    def test_primary_lookup_whose_flags_skip_the_left_glyph_does_not_cover_it(self):
+        # LATIN ignores acute, so CYRILLIC kerns acute V. It covers A, though, so A acute takes LATIN's nothing,
+        # not CYRILLIC's -9.
+        self.assertEqual(self.kern['flags'], {('A', 'V'): -80, ('acute', 'V'): -12})
+
+
 class FullPairListTest(unittest.TestCase):
     """The whole pair list (every glyph the cmap maps) as before GDEF-aware kerning, for fonts whose
     lookups skip nothing a pair holds: Ubuntu has no GDEF; Source Serif's and Noto Sans's lookups
@@ -325,6 +494,12 @@ class BrowserConverterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for name, font in (('flags', build_gdef_font()), ('flags without GDEF', build_gdef_font(False)),
                                ('Caecilia flags', with_pair_lookup_flags(serif, 0x000E))):
+                with self.subTest(font=name):
+                    self.assertEqual(browser_kerning(font, tmp), python_kerning(font))
+
+    def test_takes_the_same_lookups_by_script_as_the_python_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, font in build_script_fonts().items():
                 with self.subTest(font=name):
                     self.assertEqual(browser_kerning(font, tmp), python_kerning(font))
 

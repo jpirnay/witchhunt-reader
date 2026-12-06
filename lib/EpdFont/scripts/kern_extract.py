@@ -4,7 +4,15 @@ FreeType's get_kerning() reads only the legacy 'kern' table, while modern fonts 
 in the GPOS 'kern' feature. extract_raw_kerning() reads both: the legacy table, and the feature's
 PairPos lookups (type 2, and type 9 Extension lookups wrapping them) in both formats, by the rules
 a shaper follows:
-  - the 'kern' feature's lookups each add their adjustment;
+  - a script's 'kern' lookups are those its default language system lists (as its required
+    feature too); a named language system's are not read. A shaper applies one script's, and a
+    .cpfont holds one table for all of them, so each left glyph takes one set: the primary
+    script's (latn, else DFLT) when a lookup of theirs covers it (a PairPos subtable with an
+    XAdvance lists it first in a pair, and the lookup's flags keep it), even for a pair they do
+    not kern; else the other scripts' lookups, less the primary's and less those only DFLT or
+    dflt lists, which reach no script the font names. Taking every 'kern' lookup over-kerned
+    Latin in fonts that split their kerning by script;
+  - the lookups of a set each add their adjustment;
   - within one lookup, the FIRST subtable that matches a pair decides it, even with a zero value.
     A PairPos format 1 subtable matches only the pairs it lists; a format 2 subtable matches every
     pair whose left glyph it covers, through its class matrix (class 0 included). Fonts put their
@@ -37,6 +45,11 @@ IGNORE_MARKS = 0x0008
 USE_MARK_FILTERING_SET = 0x0010
 MARK_ATTACHMENT_TYPE = 0xFF00
 SKIPPING_FLAGS = IGNORE_BASE_GLYPHS | IGNORE_LIGATURES | IGNORE_MARKS | USE_MARK_FILTERING_SET | MARK_ATTACHMENT_TYPE
+
+# The ValueFormat bit of a ValueRecord's XAdvance. A PairPos subtable without it in its first record covers no left
+# glyph for the primary script, as the firmware's GPOS reader reads it (freeink-sdk Gpos.cpp leftCoverage()).
+X_ADVANCE = 0x0004
+NO_REQUIRED_FEATURE = 0xFFFF
 
 
 def _gdef(font):
@@ -171,32 +184,71 @@ def extract_raw_kerning(font, glyphs):
                     if lg in glyphs and rg in glyphs:
                         raw_kern[(lg, rg)] = raw_kern.get((lg, rg), 0) + val
 
-    # 2. GPOS 'kern' feature. Lookups add up, so the order they are read in does not matter.
+    # 2. GPOS 'kern' feature: the primary script's lookups for every left glyph they cover, the
+    #    other scripts' for the rest.
     if kern_features:
         gdef = _gdef(font)
-        kern_lookup_indices = set()
-        for fr in kern_features:
-            kern_lookup_indices.update(fr.Feature.LookupListIndex)
-        for li in kern_lookup_indices:
-            lookup = gpos.LookupList.Lookup[li]
-            lookup_glyphs = _lookup_glyphs(gdef, lookup, glyphs)
-            claimed_pairs, claimed_left = set(), set()
-            for st in lookup.SubTable:
-                actual = st
-                # Unwrap Extension (lookup type 9) wrappers. After unwrapping,
-                # `lookup.LookupType` is still 9 and the unwrapped subtable
-                # carries `Format` rather than `LookupType`, so the *effective*
-                # type for the dispatch below comes from `st.ExtensionLookupType`.
-                if lookup.LookupType == 9 and hasattr(st, 'ExtSubTable'):
-                    actual = st.ExtSubTable
-                effective_type = getattr(st, 'ExtensionLookupType', lookup.LookupType)
-                if hasattr(actual, 'Format'):
-                    # Only PairPos (type 2) is kerning: another type under 'kern' (contextual
-                    # positioning, say) has a Format too, but none of the fields read above.
-                    if effective_type == 2:
-                        _pairpos_subtable(actual, lookup_glyphs, raw_kern, claimed_pairs, claimed_left)
-                    else:
-                        print(f"  Debug: skipping unsupported GPOS kern lookupType="
-                              f"{effective_type} (outer={lookup.LookupType}, Format={actual.Format})",
-                              file=sys.stderr)
+        primary, fallback = _kern_lookup_sets(gpos)
+        covered = _add_kern_lookups(gpos, gdef, primary, glyphs, raw_kern)
+        fallback_kern = {}
+        _add_kern_lookups(gpos, gdef, fallback, glyphs, fallback_kern)
+        raw_kern.update((pair, value) for pair, value in fallback_kern.items() if pair[0] not in covered)
     return raw_kern
+
+
+def _kern_lookup_sets(gpos):
+    """The GPOS 'kern' lookups as (primary, fallback), sets of LookupList indices.
+
+    A script's lookups are those of the 'kern' features its DefaultLangSys lists, its required
+    feature included; a script without a DefaultLangSys has none, and LangSysRecords are not read.
+    primary: latn's, else DFLT's, else none. fallback: the other scripts' less the primary's and
+    less those only DFLT or dflt lists; that is, what the scripts tagged neither DFLT nor dflt
+    list, less the primary's.
+    """
+    features = gpos.FeatureList.FeatureRecord
+    scripts = []  # (tag, lookups) of each script with a DefaultLangSys, in ScriptList order
+    for record in (gpos.ScriptList.ScriptRecord if gpos.ScriptList else []):
+        langsys = record.Script.DefaultLangSys if record.Script else None
+        if langsys is None:
+            continue
+        indices = list(langsys.FeatureIndex)
+        if langsys.ReqFeatureIndex != NO_REQUIRED_FEATURE:
+            indices.append(langsys.ReqFeatureIndex)
+        lookups = {li for i in indices if i < len(features) and features[i].FeatureTag == 'kern'
+                   for li in features[i].Feature.LookupListIndex}
+        scripts.append((record.ScriptTag, lookups))
+    primary = next((lookups for want in ('latn', 'DFLT') for tag, lookups in scripts if tag == want), set())
+    named = set().union(*(lookups for tag, lookups in scripts if tag not in ('DFLT', 'dflt')))
+    return primary, named - primary
+
+
+def _add_kern_lookups(gpos, gdef, lookup_indices, glyphs, raw_kern):
+    """Adds what the lookups kern among `glyphs` to raw_kern, each lookup once, and returns the left
+    glyphs they cover: those a PairPos subtable with an XAdvance (X_ADVANCE) lists first in a pair,
+    in a lookup whose flags keep them. Lookups add up, so the order they are read in does not matter."""
+    covered = set()
+    for li in sorted(lookup_indices):
+        lookup = gpos.LookupList.Lookup[li]
+        lookup_glyphs = _lookup_glyphs(gdef, lookup, glyphs)
+        claimed_pairs, claimed_left = set(), set()
+        for st in lookup.SubTable:
+            actual = st
+            # Unwrap Extension (lookup type 9) wrappers. After unwrapping,
+            # `lookup.LookupType` is still 9 and the unwrapped subtable
+            # carries `Format` rather than `LookupType`, so the *effective*
+            # type for the dispatch below comes from `st.ExtensionLookupType`.
+            if lookup.LookupType == 9 and hasattr(st, 'ExtSubTable'):
+                actual = st.ExtSubTable
+            effective_type = getattr(st, 'ExtensionLookupType', lookup.LookupType)
+            if hasattr(actual, 'Format'):
+                # Only PairPos (type 2) is kerning: another type under 'kern' (contextual
+                # positioning, say) has a Format too, but none of the fields read above.
+                if effective_type == 2:
+                    if actual.Format in (1, 2) and actual.ValueFormat1 & X_ADVANCE:
+                        covered.update(g for g in actual.Coverage.glyphs if g in lookup_glyphs)
+                    _pairpos_subtable(actual, lookup_glyphs, raw_kern, claimed_pairs, claimed_left)
+                else:
+                    print(f"  Debug: skipping unsupported GPOS kern lookupType="
+                          f"{effective_type} (outer={lookup.LookupType}, Format={actual.Format})",
+                          file=sys.stderr)
+    return covered

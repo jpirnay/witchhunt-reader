@@ -325,8 +325,35 @@ export class LayoutTable {
     this.tag = tag;
     this.label = label;
     this.extType = tag === 'GPOS' ? 9 : 7;
+    this.scriptListOff = dv.getUint16(4);
     this.featureListOff = dv.getUint16(6);
     this.lookupListOff = dv.getUint16(8);
+  }
+
+  /**
+   * ScriptRecords in file order: [{tag, defaultFeatures}], defaultFeatures the feature indices the script's
+   * DefaultLangSys lists, its required feature last, or null without a DefaultLangSys (fontTools: None).
+   * LangSysRecords are not read.
+   */
+  scripts() {
+    const dv = this.dv, sl = this.scriptListOff;
+    if (!sl) return [];
+    const n = dv.getUint16(sl);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const rec = sl + 2 + 6 * i;
+      const script = dv.getUint16(rec + 4) ? sl + dv.getUint16(rec + 4) : 0;
+      const langSys = script && dv.getUint16(script) ? script + dv.getUint16(script) : 0;
+      let defaultFeatures = null;
+      if (langSys) {
+        const required = dv.getUint16(langSys + 2), count = dv.getUint16(langSys + 4);
+        defaultFeatures = [];
+        for (let k = 0; k < count; k++) defaultFeatures.push(dv.getUint16(langSys + 6 + 2 * k));
+        if (required !== 0xFFFF) defaultFeatures.push(required);
+      }
+      out.push({ tag: tagAt(dv, rec), defaultFeatures });
+    }
+    return out;
   }
 
   /** FeatureRecords in file order: [{tag, lookupIndices}] (fontTools ignores the ScriptList here). */
@@ -372,6 +399,17 @@ export class LayoutTable {
       } else subtables.push({ type, off });
     }
     return { type, flags, markSet, subtables };
+  }
+
+  /**
+   * The left glyphs a PairPos subtable kerns with: its coverage, when it is format 1 or 2 and its first
+   * ValueRecord has an XAdvance; else none (kern_extract.py's X_ADVANCE, the firmware's leftCoverage()).
+   */
+  pairPosLeftGlyphs(off) {
+    const dv = this.dv;
+    const format = dv.getUint16(off);
+    if ((format !== 1 && format !== 2) || !(dv.getUint16(off + 4) & 0x0004)) return [];
+    return readCoverage(dv, off + dv.getUint16(off + 2));
   }
 
   /**
