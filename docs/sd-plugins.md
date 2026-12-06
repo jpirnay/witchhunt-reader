@@ -415,7 +415,11 @@ connection that is up, or by joining the last network with its saved password
 when a queued event's handler says `"connect": true` (`sleep.enter` always
 does). The join waits 10 s at most, and not under 20 % battery; a failed join
 or request does not hold up the sleep, and the queue waits for the next
-connection. At most 4 events go per drain. A `toast` shows as a popup after its
+connection. The join gives up as soon as Wi-Fi reports the network missing
+(about 2.4 s on the X3). After 3 failed sleep joins in a row a sleep tries once
+an hour (every 10th sleep while the clock is not set), until a join succeeds or
+the reader is online on any network (any drain), and the next wake shows one
+notice naming the network. At most 4 events go per drain. A `toast` shows as a popup after its
 request succeeded. The subscriptions are read at boot; plugins are installed
 over File Transfer, whose end restarts the reader.
 

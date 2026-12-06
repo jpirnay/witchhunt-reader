@@ -4,10 +4,11 @@ Status: upstream's web and device plugins run here as far as the owner's decisio
 per-plugin host approval (#797), the Plugin Hub on the Plugins page, marked by compatibility (#807), `device.json`
 catalogs in the browser (#809), their sign-in, XML (WebDAV) catalogs and plugin-named files (#814), `device.json`-only
 plugins in our catalog (#824), a failed `/api/fetch` naming the server's answer (#827), dot folders listed by path
-(#828), `api.crypto` for the Hub's `protected-content` (#857) and the device events, step 1 (#861). What runs and how is
-in [sd-plugins.md](../sd-plugins.md). The decisions: hosts are approved per plugin on the Plugins page, `device.json`
-catalogs run in the browser and never on the reader, events run on all boards, and the Hub's plugins are offered
-(fetched at install, never copied here: the Hub and sd-plugins have no license).
+(#828), `api.crypto` for the Hub's `protected-content` (#857) and the device events, step 1 (#861), with a sleep join
+that gives up on a missing network, backs off after 3 failures and merges queued `sleep.enter` events. What runs and
+how is in [sd-plugins.md](../sd-plugins.md). The decisions: hosts are approved per plugin on the Plugins page,
+`device.json` catalogs run in the browser and never on the reader, events run on all boards, and the Hub's plugins are
+offered (fetched at install, never copied here: the Hub and sd-plugins have no license).
 
 ## Open
 
@@ -29,15 +30,6 @@ catalogs run in the browser and never on the reader, events run on all boards, a
   - a password grant's token refresh on 401/403. No event plugin in the Hub uses one.
 
   Take it up when someone uses Readeck or ybx. Meanwhile the Plugins page marks those handlers "not sent yet".
-- **The sleep join: fail fast, back off, one notice** (phase 2 of
-  `docs/superpowers/plans/2026-12-05-sleep-events-detour.md`). With the last network out of range, every sleep waits
-  the join's full 10 s. Measured on the X3 (2026-12-05, five joins each): `WiFi.status()` never reports the missing
-  network (it stays 6), but the driver's disconnect event says `NO_AP_FOUND` (reason 201) at +2.42 s every time, and
-  no in-range join (connected at 1.6 to 2.0 s) saw a disconnect event at all. Decided (owner): the join stops at the
-  first `NO_AP_FOUND`, for every board's sleep join; after 3 failures in a row a sleep tries once an hour (every 10th
-  sleep without a trusted clock), with one popup naming the network. Also decided: queued `sleep.enter` events merge
-  into the newest one per plugin. Each failed sleep queued one, and the next good join sent one 20 to 60 s
-  monthwallpaper download for each, all of the same picture.
 - **Not done from the survey**: an `/api/settings?keys=` filter (`CrossPointWebServer::handleGetSettings` reads no
   arguments); the job queue (`registerAction` only warns, `src/network/html/shared/PluginHost.js.inc`). The job queue
   matters to `protected-content` ([protected-content.md](protected-content.md)): it renews a loan only as a queued job
