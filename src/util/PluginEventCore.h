@@ -83,7 +83,7 @@ bool sleepJoinDue(const SleepJoinRecord& r, int64_t trustedNow);
 SleepJoinRecord afterSleepJoin(SleepJoinRecord r, bool joined, int64_t trustedNow);
 // After a sleep that sleepJoinDue() passed over.
 SleepJoinRecord afterSleepJoinSkipped(SleepJoinRecord r);
-// After any drain, on any connection: the queue went, so the next sleep tries again.
+// After any drain (one runs only while Wi-Fi is up): the reader was online, so the next sleep tries again.
 SleepJoinRecord afterDrain(SleepJoinRecord r);
 
 // One queue line, '\n'-terminated: {"e":"reader.exit","id":"...","ts":...,"vars":{...}}. Empty when longer than

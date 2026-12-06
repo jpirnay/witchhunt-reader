@@ -739,8 +739,10 @@ static HalGPIO::WakeGestures wakeGestureFromSettings() {
 // goes on the next drain. Upstream CrossPoint's sleep delivery (PR #3114, Justin Mitchell).
 
 // The saved network to send queued events on, or null: nothing queued wants a connection, the battery is under 20 %,
-// or the last network has no saved password.
-static const WifiCredential* sleepEventsNetwork() {
+// the last network has no saved password, or `backOff` and the sleep joins are backed off after failing
+// (plugin_events::sleepJoinDue()), which counts this sleep as passed over. The X3/X4 events boot passes false: the
+// first pass judged it, and the restart is paid for.
+static const WifiCredential* sleepEventsNetwork(const bool backOff) {
   if (!plugin_events::wantsConnectAny()) return nullptr;
   if (powerManager.getBatteryPercentage() < 20) {
     LOG_INF("PEVT", "battery under 20 %%: events wait for the next connection");
@@ -748,7 +750,14 @@ static const WifiCredential* sleepEventsNetwork() {
   }
   WIFI_STORE.loadFromFile();
   const WifiCredential* cred = WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid());
-  if (cred == nullptr) LOG_INF("PEVT", "no saved network to send events on");
+  if (cred == nullptr) {
+    LOG_INF("PEVT", "no saved network to send events on");
+    return nullptr;
+  }
+  if (backOff && !plugin_events::sleepJoinDue()) {
+    plugin_events::noteSleepJoinSkipped();
+    return nullptr;
+  }
   return cred;
 }
 
@@ -798,11 +807,13 @@ static bool deliverSleepPluginEvents() {
     plugin_events::drain(&renderer);
     return false;
   }
-  const WifiCredential* cred = sleepEventsNetwork();
+  const WifiCredential* cred = sleepEventsNetwork(/*backOff=*/true);
   if (cred == nullptr) return false;
   if (HalCapabilities::sendsSleepEventsFromCleanBoot()) return true;
   GUI.drawPopup(renderer, tr(STR_CONNECTING_SAVED_WIFI));
-  if (joinForSleepEvents(*cred) == SleepJoin::Connected) plugin_events::drain(&renderer);
+  const bool joined = joinForSleepEvents(*cred) == SleepJoin::Connected;
+  plugin_events::noteSleepJoin(joined);
+  if (joined) plugin_events::drain(&renderer);
   return false;
 }
 
@@ -856,10 +867,11 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
   if (!woken) {
     PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::wakeHoldFor(0).requiredMs, powerReleasedAtRestart);
     loadDeferredStores();
-    const WifiCredential* cred = sleepEventsNetwork();
+    const WifiCredential* cred = sleepEventsNetwork(/*backOff=*/false);
     if (cred != nullptr) {
       switch (joinForSleepEvents(*cred, sleepEventsWakePress)) {
         case SleepJoin::Connected: {
+          plugin_events::noteSleepJoin(true);
           const plugin_events::DrainResult drained =
               plugin_events::drain(nullptr, /*maxEvents=*/4, sleepEventsWakePress);
           woken = drained.stopped;
@@ -867,9 +879,11 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
           break;
         }
         case SleepJoin::Woken:
+          // Not a try: the join was cut short.
           woken = true;
           break;
         case SleepJoin::Failed:
+          plugin_events::noteSleepJoin(false);
           break;
       }
     }

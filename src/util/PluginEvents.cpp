@@ -8,6 +8,7 @@
 #include <JsonText.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <Preferences.h>
 #include <SecureHttpClient.h>
 #include <esp_random.h>
 
@@ -86,6 +87,72 @@ bool replaceQueuedSleepEnter(const Subscriber& s, const std::string& path, const
 }  // namespace
 
 int64_t trustedEpoch() { return HalClock::isSynced() && !HalClock::isStaleRestore() ? HalClock::now() : 0; }
+
+namespace {
+
+// The sleep join's record (SleepJoinRecord) in NVS, which a restart and a deep sleep keep: one key per field.
+constexpr char kJoinNamespace[] = "pevt_join";
+
+SleepJoinRecord loadJoinRecord() {
+  SleepJoinRecord r;
+  Preferences nvs;
+  if (!nvs.begin(kJoinNamespace, /*readOnly=*/true)) return r;  // never written: no join has failed
+  r.failures = nvs.getUChar("fails", 0);
+  r.lastTryEpoch = nvs.getLong64("last", 0);
+  r.skipped = nvs.getUChar("skip", 0);
+  r.noticePending = nvs.getUChar("notice", 0) != 0;
+  nvs.end();
+  return r;
+}
+
+// Writes only the fields that changed: while backed off every sleep counts a skip, and NVS sectors have an erase
+// budget.
+void saveJoinRecord(const SleepJoinRecord& was, const SleepJoinRecord& now) {
+  const bool fails = was.failures != now.failures;
+  const bool last = was.lastTryEpoch != now.lastTryEpoch;
+  const bool skip = was.skipped != now.skipped;
+  const bool notice = was.noticePending != now.noticePending;
+  if (!fails && !last && !skip && !notice) return;
+  Preferences nvs;
+  if (!nvs.begin(kJoinNamespace, /*readOnly=*/false)) {
+    LOG_ERR("PEVT", "cannot write the sleep join record");
+    return;
+  }
+  if (fails) nvs.putUChar("fails", now.failures);
+  if (last) nvs.putLong64("last", now.lastTryEpoch);
+  if (skip) nvs.putUChar("skip", now.skipped);
+  if (notice) nvs.putUChar("notice", now.noticePending ? 1 : 0);
+  nvs.end();
+}
+
+}  // namespace
+
+bool sleepJoinDue() { return sleepJoinDue(loadJoinRecord(), trustedEpoch()); }
+
+void noteSleepJoin(const bool joined) {
+  const SleepJoinRecord was = loadJoinRecord();
+  const SleepJoinRecord now = afterSleepJoin(was, joined, trustedEpoch());
+  saveJoinRecord(was, now);
+  if (now.noticePending && !was.noticePending) {
+    LOG_INF("PEVT", "%u sleep joins failed in a row: sleeps now try once an hour", static_cast<unsigned>(now.failures));
+  }
+}
+
+void noteSleepJoinSkipped() {
+  const SleepJoinRecord was = loadJoinRecord();
+  saveJoinRecord(was, afterSleepJoinSkipped(was));
+  LOG_INF("PEVT", "sleep join backed off after %u failures: events wait for the next connection",
+          static_cast<unsigned>(was.failures));
+}
+
+bool sleepJoinNoticePending() { return loadJoinRecord().noticePending; }
+
+void clearSleepJoinNotice() {
+  const SleepJoinRecord was = loadJoinRecord();
+  SleepJoinRecord now = was;
+  now.noticePending = false;
+  saveJoinRecord(was, now);
+}
 
 void refreshSubscriptions() {
   subscribers.reset();
@@ -384,6 +451,11 @@ LineOutcome deliverLine(const DrainContext& dc, const std::string& line, GfxRend
 
 DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)()) {
   DrainResult result;
+  // Online, whichever network: a sleep tries its join again.
+  if (subscriberCount > 0) {
+    const SleepJoinRecord was = loadJoinRecord();
+    saveJoinRecord(was, afterDrain(was));
+  }
   const CancelScope cancel(stop);
   size_t budget = maxEvents;
   for (size_t i = 0; i < subscriberCount && budget > 0; i++) {
