@@ -138,7 +138,7 @@ void noteSleepJoin(const bool joined) {
   const SleepJoinRecord now = afterSleepJoin(was, joined, backOffClock());
   saveJoinRecord(was, now);
   if (now.noticePending && !was.noticePending) {
-    LOG_INF("PEVT", "%u sleep joins failed in a row: sleeps now try once an hour", static_cast<unsigned>(now.failures));
+    LOG_INF("PEVT", "%u sleep joins failed in a row: sleeps now try less often", static_cast<unsigned>(now.failures));
   }
 }
 

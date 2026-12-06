@@ -417,7 +417,8 @@ does). The join waits 10 s at most, and not under 20 % battery; a failed join
 or request does not hold up the sleep, and the queue waits for the next
 connection. The join gives up as soon as Wi-Fi reports the network missing
 (about 2.4 s on the X3). After 3 failed sleep joins in a row a sleep tries once
-an hour (every 10th sleep while the clock is not set), until a join succeeds or
+an hour, or every 10th sleep where the clock did not keep time through the sleep
+(an X4 with Clock off wakes on the time saved before it), until a join succeeds or
 the reader is online on any network (any drain), and the next wake shows one
 notice naming the network. At most 4 events go per drain. A `toast` shows as a popup after its
 request succeeded. The subscriptions are read at boot; plugins are installed
