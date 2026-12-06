@@ -9,6 +9,7 @@
 #include "MappedInputManager.h"
 #include "SdCardFontGlobals.h"
 #include "activities/ActivityResult.h"
+#include "activities/settings/TextAntiAliasingOption.h"
 #include "components/UITheme.h"
 #include "components/themes/HeaderLayout.h"
 #include "fontIds.h"
@@ -230,17 +231,19 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
         }));
   }
 
-  // Text anti-aliasing: default / on / off
+  // Text anti-aliasing: default / off / fast / two-pass, or default / on / off where the panel has no Fast
   // cppcheck-suppress knownConditionTrueFalse ; a compile-time constant on Murphy, live on the other boards
   if (HalCapabilities::panelShowsGray()) {
     menuItems.push_back(SettingInfo::DynamicEnumCtx(
-        StrId::STR_TEXT_AA, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
+        StrId::STR_TEXT_AA, TextAntiAliasingOption::overrideOptions(display.supportsOnePassText()), self,
         [](const void* ctx) -> uint8_t {
-          return threeStateSlotFromOverride(
-              static_cast<const QuickOverridesActivity*>(ctx)->pendingTextAntiAliasingOverride);
+          return TextAntiAliasingOption::overrideSlot(
+              static_cast<const QuickOverridesActivity*>(ctx)->pendingTextAntiAliasingOverride,
+              display.supportsOnePassText());
         },
         [](void* ctx, uint8_t v) {
-          static_cast<QuickOverridesActivity*>(ctx)->pendingTextAntiAliasingOverride = threeStateOverrideFromSlot(v);
+          static_cast<QuickOverridesActivity*>(ctx)->pendingTextAntiAliasingOverride =
+              TextAntiAliasingOption::overrideFromSlot(v, display.supportsOnePassText());
         }));
   }
 

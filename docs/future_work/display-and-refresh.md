@@ -356,8 +356,8 @@ quick turns found a pre-rendered page.
 The deferred path (`EpubReaderActivity::usesDeferredAa()`) is the X3's, any panel's that cannot overlap, and since
 #811 also the two-pass pages of the Picco's SE0400 and the Murphy's UC8253 (`HalDisplay::keepsDeferredGrayPass()`),
 whose drivers can overlap but were checked with the deferred pass only. On the X3, A runs again as of 2026-10-08
-(item above). The opt-in One-Pass Anti-Aliasing (#648 on the X3) sends a text page with its gray in one refresh and
-no deferred pass; the default and image pages are unchanged. The X3 log shows the order on every page: the deferred
+(item above). Text Anti-Aliasing's Fast (#648 on the X3, the default since 2.56) sends a text page with its gray in one refresh and
+no deferred pass; Two-Pass and image pages are unchanged. The X3 log shows the order on every page: the deferred
 AA (planes ~296 + gray ~357 + restore ~50 ms), then the pre-render (~70 ms).
 
 **Next.** Measure how often a quick turn lands inside the AA window, on the X3 and, in two-pass mode, on the Picco and
@@ -444,7 +444,7 @@ from the reader's own scheduling (a Background-B borrow, the page a chapter buil
 4. Run `kUc8279X3_Xth4`'s tail fix on a UC8279 X3. It applies directly to `Uc8279X3Luts.h`, which lacks it, but is
    unverified against stock.
 
-**The Picco's clean refresh shows two-pass gray.** Since 2026-11-16 (#801) a HALF page with One-Pass Anti-Aliasing on
+**The Picco's clean refresh shows two-pass gray.** Since 2026-11-16 (#801) a HALF page with Text Anti-Aliasing on Fast
 gets the overlay's two grays, and the pages after it the rest table's one. Whether that shows is for the eye: the
 overlay's level on this panel was not measured. If it does, the choices are one code for all gray (the overlay's light
 step), the rest pass back on a clean refresh (0.18-0.19 s a HALF page), or a short gray-from-black table tuned in the
@@ -476,7 +476,7 @@ stays black takes 15 frames toward black that nothing pays back, through the mar
 `Uc8253MurphyDriver::writeOldPlane()` adds. Lab Test 11 on this Murphy (#654) measured part of it: black
 held for 500 pages under the per-page VSH 15 re-drive fades by 14.5 and, driven white, comes back 8 points lighter
 than the white around it; rest and the FAST row leave about 1 point (`tools/murphy-gray-lab/README.md`, Test 11). The
-one-pass path rests such pixels, so on text pages with One-Pass Anti-Aliasing on this gets smaller, not larger. What
+one-pass path rests such pixels, so on text pages with Text Anti-Aliasing on Fast this gets smaller, not larger. What
 weeks of reading do is still unmeasured.
 - Next step: read for some weeks, then compare a clean white and black with the shots kept from the lab.
 

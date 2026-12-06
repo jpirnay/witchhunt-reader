@@ -27,6 +27,7 @@
 #include "activities/reader/KOReaderAutoSync.h"
 #include "activities/settings/DarkModeOption.h"
 #include "activities/settings/SettingInfo.h"
+#include "activities/settings/TextAntiAliasingOption.h"
 #include "activities/settings/TimezoneOptions.h"
 #include "activities/settings/WeekStartOption.h"
 #include "components/themes/PanelMetrics.h"
@@ -308,16 +309,9 @@ inline void buildSettings(const RowSink& emit) {
   emit(SettingInfo::Toggle(StrId::STR_FONT_SIZE_NORMALIZATION, &CrossPointSettings::fontSizeNormalization,
                            "fontSizeNormalization", StrId::STR_CAT_READER)
            .withSubmenu(StrId::STR_MENU_READER_FONT));
-  emit(SettingInfo::Toggle(StrId::STR_TEXT_AA, &CrossPointSettings::textAntiAliasing, "textAntiAliasing",
-                           StrId::STR_CAT_READER)
-           .withSubmenu(StrId::STR_MENU_READER_FONT)
-           .requiring(SettingRequires::GrayscalePanel));
-  // Global on purpose: a book's Text Anti-Aliasing override still turns AA off, but how the panel
-  // draws it is one choice for the device, so there is no per-book override of this.
-  emit(SettingInfo::Toggle(StrId::STR_ONE_PASS_AA, &CrossPointSettings::onePassTextAa, "onePassTextAa",
-                           StrId::STR_CAT_READER)
-           .withSubmenu(StrId::STR_MENU_READER_FONT)
-           .requiring(SettingRequires::OnePassTextPanel));
+  // Asked of the driver at each build of the rows: before the display is up (the settings load) it answers no
+  // Fast, and the row still keeps a stored Two-Pass (TextAntiAliasingOption::optionOf).
+  emit(TextAntiAliasingOption::make(display.supportsOnePassText()));
   emit(SettingInfo::Enum(
            StrId::STR_TEXT_DARKNESS, &CrossPointSettings::textDarkness,
            {StrId::STR_NORMAL, StrId::STR_DARK, StrId::STR_EXTRA_DARK, StrId::STR_MAX_DARK, StrId::STR_LIGHTER},
@@ -816,8 +810,6 @@ inline bool boardHas(const SettingRequires capability) {
     case SettingRequires::GrayscalePanel:
       // cppcheck-suppress knownConditionTrueFalse ; a compile-time constant on Murphy, live on the other boards
       return HalCapabilities::panelShowsGray();
-    case SettingRequires::OnePassTextPanel:
-      return display.supportsOnePassText();
     case SettingRequires::ReadingLight:
       // Asked of the HAL rather than the board profile: the EEGO A4's I2C
       // light is only present after begin() gets an ACK, so the profile alone
@@ -856,10 +848,6 @@ inline bool boardKeeps(const SettingRequires capability) {
       return HalCapabilities::hasTouch();
     case SettingRequires::MultiTouchPanel:
       return HalCapabilities::hasMultiTouch();
-    case SettingRequires::OnePassTextPanel:
-      // The settings load before the display comes up, so the driver cannot be asked yet, and a row
-      // missing from that load would go from the next save. A spare row costs a board nothing.
-      return true;
     case SettingRequires::ReadingLight:
       return HalCapabilities::hasFrontlight();
     case SettingRequires::WarmLight:

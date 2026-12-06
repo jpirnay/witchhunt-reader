@@ -75,7 +75,7 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Progressive JPEG | ✅ full resolution | ⚠️ 1/8 resolution |
 | GIF images | ✅ including interlaced | ⚠️ interlaced GIFs show a placeholder |
 | Large images | ✅ placeholder until Confirm; a tall image continues on the next page | ⚠️ shrunk to one page; a Placeholder mode for all images |
-| Anti-aliasing | ✅ on/off, one-pass AA on most boards, 4 text darkness levels | ✅ on/off |
+| Anti-aliasing | ✅ off, Fast (one refresh, the default on most boards) or Two-Pass, 4 text darkness levels | ✅ on/off |
 | Guide dots between words | ✅ | ❌ |
 | Markdown (`.md`) | ✅ headings, lists, tables, code, rules, TOC | ❌ shown as plain text |
 
@@ -371,8 +371,8 @@ no longer waits for that double (`ButtonEventManager::shortGoesAheadOfDouble()`)
 | Free internal heap in the reader at rest | 173 KB | 165 KB |
 | Lowest free internal heap since boot | 150 KB | 127 KB |
 
-Both firmwares draw AA in two passes on the Picco by default; Witch Reader's One-Pass Anti-Aliasing is a setting
-there, and CrossPoint has no one-pass path for this panel. The two turn pages alike, with or without AA. After an open
+Both firmwares drew AA in two passes on the Picco by default when this was measured; Witch Reader's Fast
+anti-aliasing (one pass, the default since 2.56) is a choice there, and CrossPoint has no one-pass path for this panel. The two turn pages alike, with or without AA. After an open
 without a cache Witch Reader shows the page sooner, completes it with its AA sooner and has the whole chapter laid out
 a second sooner: it adds the AA to the page while the rest of the chapter is laid out. CrossPoint shows the page once
 part of the chapter is laid out, adds the AA, and lays out the rest while the page is up. CrossPoint turns into the

@@ -4043,9 +4043,18 @@ bool EpubReaderActivity::imagesTakeGrayPass(const Page& page) const {
 bool EpubReaderActivity::getEffectiveTextAntiAliasing() const {
   // cppcheck-suppress knownConditionTrueFalse ; a compile-time constant on Murphy, live on the other boards
   if (!HalCapabilities::panelShowsGray()) return false;  // a book's stored override included
-  const bool wanted =
-      bookTextAntiAliasingOverride >= 0 ? bookTextAntiAliasingOverride != 0 : SETTINGS.textAntiAliasing != 0;
+  const bool wanted = effectiveTextAntiAliasingMode() != CrossPointSettings::TEXT_AA_OFF;
   return DarkMode::showsTextAntiAliasing(wanted, renderer.isOutputInverted(), renderer.invertsGrayFrame());
+}
+
+uint8_t EpubReaderActivity::effectiveTextAntiAliasingMode() const {
+  return bookTextAntiAliasingOverride >= 0 ? static_cast<uint8_t>(bookTextAntiAliasingOverride)
+                                           : SETTINGS.textAntiAliasing;
+}
+
+bool EpubReaderActivity::getEffectiveFastTextAntiAliasing() const {
+  return effectiveTextAntiAliasingMode() == CrossPointSettings::TEXT_AA_FAST && display.supportsOnePassText() &&
+         getEffectiveTextAntiAliasing();
 }
 
 uint8_t EpubReaderActivity::getEffectiveMarginHorizontal() const {
@@ -4064,8 +4073,7 @@ uint8_t EpubReaderActivity::getEffectiveTextDarkness() const {
 
 // The same choice where the planes are composed in the frame buffers (the X3, the X4).
 bool EpubReaderActivity::onePassComposedFor(const Page& page) const {
-  return SETTINGS.onePassTextAa != 0 && renderer.composesOnePassText() && getEffectiveTextAntiAliasing() &&
-         !imagesTakeGrayPass(page);
+  return getEffectiveFastTextAntiAliasing() && renderer.composesOnePassText() && !imagesTakeGrayPass(page);
 }
 
 // The page is in the write buffer. The buffer holding the page on screen becomes the old plane: it
@@ -4141,7 +4149,7 @@ bool EpubReaderActivity::displayPageOnGrayCanvas(const Page& page, const int mar
 // Text only: the planes ride the glyph blit and record no image grays, so a page whose images take the gray pass keeps
 // the two-pass path, which draws them. Black & White images have no grays: their page goes one-pass like text.
 bool EpubReaderActivity::onePassTextFor(const Page& page) const {
-  return SETTINGS.onePassTextAa != 0 && getEffectiveTextAntiAliasing() && !imagesTakeGrayPass(page);
+  return getEffectiveFastTextAntiAliasing() && !imagesTakeGrayPass(page);
 }
 
 bool EpubReaderActivity::getEffectiveHyphenation() const {

@@ -60,7 +60,7 @@ struct BookReaderOverrides {
   int8_t bionicReadingOverride = -1;
   // CrossPointSettings::PARAGRAPH_ALIGNMENT.
   int8_t paragraphAlignmentOverride = -1;
-  // 0 = off, 1 = on.
+  // CrossPointSettings::TEXT_ANTI_ALIASING.
   int8_t textAntiAliasingOverride = -1;
   // 0 = off, 1 = on.
   int8_t hyphenationOverride = -1;

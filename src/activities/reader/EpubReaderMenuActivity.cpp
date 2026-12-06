@@ -3,6 +3,7 @@
 #include <Epub/LineSpacing.h>
 #include <GfxRenderer.h>
 #include <HalCapabilities.h>
+#include <HalDisplay.h>
 #include <I18n.h>
 
 #include "DiagnosticScreens.h"
@@ -12,6 +13,7 @@
 #include "SdCardFontGlobals.h"
 #include "activities/SliderPickerActivity.h"
 #include "activities/settings/SettingActionDispatch.h"
+#include "activities/settings/TextAntiAliasingOption.h"
 #include "components/UITheme.h"
 #include "components/themes/HeaderLayout.h"
 #include "components/themes/PanelMetrics.h"
@@ -364,17 +366,19 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
             .withSelectorActivity());
   }
 
-  // Text anti-aliasing: default / on / off (mirrors QuickOverrides)
+  // Text anti-aliasing: default / off / fast / two-pass, or default / on / off (mirrors QuickOverrides)
   // cppcheck-suppress knownConditionTrueFalse ; a compile-time constant on Murphy, live on the other boards
   if (HalCapabilities::panelShowsGray()) {
     settingsItems.push_back(SettingInfo::DynamicEnumCtx(
-        StrId::STR_TEXT_AA, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
+        StrId::STR_TEXT_AA, TextAntiAliasingOption::overrideOptions(display.supportsOnePassText()), self,
         [](const void* ctx) -> uint8_t {
-          return threeStateSlotFromOverride(
-              static_cast<const EpubReaderMenuActivity*>(ctx)->pendingTextAntiAliasingOverride);
+          return TextAntiAliasingOption::overrideSlot(
+              static_cast<const EpubReaderMenuActivity*>(ctx)->pendingTextAntiAliasingOverride,
+              display.supportsOnePassText());
         },
         [](void* ctx, uint8_t v) {
-          static_cast<EpubReaderMenuActivity*>(ctx)->pendingTextAntiAliasingOverride = threeStateOverrideFromSlot(v);
+          static_cast<EpubReaderMenuActivity*>(ctx)->pendingTextAntiAliasingOverride =
+              TextAntiAliasingOption::overrideFromSlot(v, display.supportsOnePassText());
         }));
   }
 
@@ -669,8 +673,9 @@ std::string EpubReaderMenuActivity::getItemValueString(int index) const {
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
     if (item.nameId == StrId::STR_TEXT_AA && pendingTextAntiAliasingOverride < 0) {
-      const auto defaultEffective = (SETTINGS.textAntiAliasing != 0) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
-      return std::string(tr(STR_DEFAULT_VALUE)) + " (" + defaultEffective + ")";
+      const auto label = item.getEnumOptionLabel(
+          TextAntiAliasingOption::overrideSlot(SETTINGS.textAntiAliasing, display.supportsOnePassText()));
+      if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
     if (item.nameId == StrId::STR_HYPHENATION && pendingHyphenationOverride < 0) {
       const auto defaultEffective = (SETTINGS.hyphenationEnabled != 0) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);

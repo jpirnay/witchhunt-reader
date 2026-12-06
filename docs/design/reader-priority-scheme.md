@@ -24,7 +24,7 @@ Three classes of work, with input above all of them (the owner's order):
 3. **Everything else:** the next page's pre-render, the look-ahead build, the glyph store, bookmarks, the final page
    count.
 
-The page count may stay an estimate ("~") and never holds back the gray. One-Pass Anti-Aliasing is designed for first.
+The page count may stay an estimate ("~") and never holds back the gray. Fast anti-aliasing (one pass, the default since 2.56) is designed for first.
 
 | Page kind | Complete when |
 |---|---|
