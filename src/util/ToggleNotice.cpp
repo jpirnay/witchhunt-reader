@@ -39,24 +39,47 @@ void forgetMessage() {
   pending.onShown = nullptr;
 }
 
-// The message painted and not yet drawn over.
+// The message painted and not yet drawn over, and showMessage()'s text while it stays until a press.
 bool onPanel = false;
 ToggleNoticeGate::Shown shown;
+std::string shownText;
 
-void takeDownWhenDue(const ToggleNoticeGate::Now& now) {
+uint32_t presses = 0;
+
+// Over the frame on the panel, as a screenshot takes it (ScreenshotUtil::service): displayBuffer() ends in a swap, so
+// the write buffer is two frames behind, and the reader may have its next page there (prepareFramebufferForCapture()).
+// The caller holds the RenderLock.
+void paintOverPanel(GfxRenderer& renderer, const char* text) {
+  if (renderer.keepsPreviousFrame()) renderer.syncWriteBufferFromDisplayed();
+  activityManager.prepareFramebufferForCapture();
+  GUI.drawPopup(renderer, text, /*overlayDisplayedFrame=*/false);
+}
+
+void takeDownWhenDue(GfxRenderer& renderer, const ToggleNoticeGate::Now& now) {
   switch (ToggleNoticeGate::clear(shown, now)) {
     case ToggleNoticeGate::Clear::Keep:
       return;
     case ToggleNoticeGate::Clear::Gone:
       onPanel = false;
+      std::string().swap(shownText);
       return;
     case ToggleNoticeGate::Clear::Redraw:
       onPanel = false;
+      std::string().swap(shownText);
       // The screen's own frame takes it down: in a book the page on the panel drawn again, as a clock tick draws it
       // (a fast refresh, not billed to the ghosting budget), with its gray planes.
       activityManager.requestUpdate();
       LOG_DBG("TGL", "Message taken down");
       return;
+    case ToggleNoticeGate::Clear::Repaint: {
+      RenderLock lock;
+      if (renderer.isRefreshPending()) return;
+      paintOverPanel(renderer, shownText.c_str());
+      // The count read before the lock, as for the first paint: a frame asked for meanwhile draws over it again.
+      shown.renderPasses = now.renderPasses;
+      LOG_DBG("TGL", "Message painted again over a frame no press asked for");
+      return;
+    }
   }
 }
 
@@ -70,6 +93,8 @@ void show(const StrId name, const bool on, const bool afterFrame) {
   pending.on = on;
   ask(afterFrame);
 }
+
+void notePress() { presses++; }
 
 void showMessage(const char* text, const bool afterFrame, void (*onShown)()) {
   pending.message = text;
@@ -86,10 +111,11 @@ void service(GfxRenderer& renderer) {
   // Also waits while the secondary buffer is lent out (a chapter build on the C3s): the frame on the panel cannot be
   // put back in the write buffer then, and the box would go up on a stale frame (ActivityManager::showBusyIndicator()).
   now.busy = activityManager.busyReason(/*includeBackground=*/false) != nullptr || !renderer.hasSecondaryBuffer();
+  now.presses = presses;
 
   // Nothing to paint: the message on the panel comes down when due. One still to paint goes first and replaces it.
   if (!pending.armed) {
-    takeDownWhenDue(now);
+    takeDownWhenDue(renderer, now);
     return;
   }
 
@@ -114,24 +140,22 @@ void service(GfxRenderer& renderer) {
     char text[96];
     const bool message = !pending.message.empty();
     if (!message) snprintf(text, sizeof(text), "%s: %s", I18N.get(pending.name), pending.on ? tr(STR_ON) : tr(STR_OFF));
-    // The frame on the panel, as a screenshot takes it (ScreenshotUtil::service): displayBuffer() ends in a swap, so
-    // the write buffer is two frames behind, and the reader may have its next page there
-    // (prepareFramebufferForCapture()).
-    if (renderer.keepsPreviousFrame()) renderer.syncWriteBufferFromDisplayed();
-    activityManager.prepareFramebufferForCapture();
-    GUI.drawPopup(renderer, message ? pending.message.c_str() : text, /*overlayDisplayedFrame=*/false);
+    paintOverPanel(renderer, message ? pending.message.c_str() : text);
     // Timed from the end of the refresh that put it up. The counts are the ones read before it: no render pass starts
     // while this holds the lock, so a frame asked for meanwhile counts as one that drew over the message.
     onPanel = true;
     shown.atMs = millis();
     shown.activityChanges = now.activityChanges;
     shown.renderPasses = now.renderPasses;
-    shown.untilNextFrame = message;
+    shown.untilPress = message;
+    shown.presses = now.presses;
     if (message) {
       onShown = pending.onShown;
+      shownText.swap(pending.message);
       forgetMessage();
-      LOG_DBG("TGL", "Message shown, until the next frame");
+      LOG_DBG("TGL", "Message shown, until a press");
     } else {
+      std::string().swap(shownText);
       LOG_DBG("TGL", "Message shown (%s)", pending.on ? "on" : "off");
     }
   }

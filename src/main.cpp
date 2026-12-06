@@ -2293,6 +2293,9 @@ void loop() {
 
   mappedInputManager.update();
   buttonEventManager.update();
+  // A press or a tap reads a message that stays until one (the sleep join's notice): counted before any path below can
+  // end the pass early.
+  if (gpio.wasAnyPressed() || (gpio.wasTouchActivity() && SETTINGS.touchLock == 0)) ToggleNotice::notePress();
 
   if (activityManager.requiresExclusiveStorageLoop()) {
     // USB Drive has handed the raw SD card to a host and the filesystem is

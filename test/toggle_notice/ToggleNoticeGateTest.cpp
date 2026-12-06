@@ -107,13 +107,59 @@ TEST(ToggleNoticeGate, MeasuresTheTimeUpAcrossTheClockWrapping) {
   EXPECT_EQ(clear(s, now(kShowMs - 500)), Clear::Redraw);
 }
 
-// A message to be read, not glanced at (the sleep join's notice): it stays until the screen draws over it.
-TEST(ToggleNoticeGate, AMessageUntilTheNextFrameIsNotTakenDown) {
+// A message to be read, not glanced at (the sleep join's notice): it stays until a press or a tap.
+Shown untilPress() {
   Shown s = shown();
-  s.untilNextFrame = true;
-  EXPECT_EQ(clear(s, now(1000 + kShowMs + 10000)), Clear::Keep);
-  EXPECT_EQ(clear(s, now(1000 + kShowMs + 10000, /*renderPasses=*/21)), Clear::Gone);
-  EXPECT_EQ(clear(s, now(1200, 20, false, /*activityChanges=*/8)), Clear::Gone);
+  s.untilPress = true;
+  s.presses = 4;
+  return s;
+}
+
+Now pressed(const unsigned long ms, const uint32_t renderPasses, const bool busy = false) {
+  Now n = now(ms, renderPasses, busy);
+  n.presses = 5;
+  return n;
+}
+
+TEST(ToggleNoticeGate, AMessageUntilAPressStaysUpWithoutOne) {
+  Now n = now(1000 + kShowMs + 600000);
+  n.presses = 4;
+  EXPECT_EQ(clear(untilPress(), n), Clear::Keep);
+}
+
+// The X3, 2026-12-06: the reader's clock tick drew the page again 5 s after the notice went up, and took it down.
+TEST(ToggleNoticeGate, AMessageUntilAPressIsPaintedAgainOverAFrameNobodyAskedFor) {
+  Now n = now(1000 + 5000, /*renderPasses=*/21);
+  n.presses = 4;
+  EXPECT_EQ(clear(untilPress(), n), Clear::Repaint);
+}
+
+TEST(ToggleNoticeGate, AMessageUntilAPressWaitsForTheFrameOverItToBeOnThePanel) {
+  Now n = now(1000 + 5000, /*renderPasses=*/21, /*busy=*/true);
+  n.presses = 4;
+  EXPECT_EQ(clear(untilPress(), n), Clear::Keep);
+}
+
+TEST(ToggleNoticeGate, AMessageUntilAPressIsGoneOnceThePressDrewOverIt) {
+  EXPECT_EQ(clear(untilPress(), pressed(1200, /*renderPasses=*/21)), Clear::Gone);
+}
+
+// A press the screen drew nothing for: the message asks for the frame that takes it down.
+TEST(ToggleNoticeGate, AMessageUntilAPressAsksForAFrameWhenThePressBroughtNone) {
+  EXPECT_EQ(clear(untilPress(), pressed(1200, 20, /*busy=*/true)), Clear::Keep);
+  EXPECT_EQ(clear(untilPress(), pressed(1200, 20, /*busy=*/false)), Clear::Redraw);
+}
+
+TEST(ToggleNoticeGate, AMessageUntilAPressIsGoneOnAnotherScreen) {
+  Now n = now(1200, 20, false, /*activityChanges=*/8);
+  n.presses = 4;
+  EXPECT_EQ(clear(untilPress(), n), Clear::Gone);
+}
+
+// A toggle's message is not one to be read: a frame takes it down whatever the presses.
+TEST(ToggleNoticeGate, AToggleMessageIgnoresThePresses) {
+  EXPECT_EQ(clear(shown(), pressed(1200, /*renderPasses=*/21)), Clear::Gone);
+  EXPECT_EQ(clear(shown(), pressed(1200, 20)), Clear::Keep);
 }
 
 }  // namespace
