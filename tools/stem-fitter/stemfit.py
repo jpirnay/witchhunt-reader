@@ -335,6 +335,21 @@ def mul_fix(a, b):
     return (ab + 0x8000 - (1 if ab < 0 else 0)) >> 16
 
 
+def strongest_width(pts, ends, ppem, axis):
+    """The width of the outline's strongest stem on the axis (the first on ties), 0 when it has none."""
+    o = orientation(pts, ends)
+    if o == 0:
+        return 0
+    segs = segments([list(p) for p in pts], ends, axis, o > 0)
+    if not segs:
+        return 0
+    raw = stems(segs, ppem)
+    if not raw:
+        return 0
+    strongest = max(raw, key=lambda s: s["strength"])  # max() keeps the first on ties
+    return strongest["hi"] - strongest["lo"]
+
+
 def references(o_pts, o_ends, ppem):
     """2.12, from the outline of 'o' at the size (None when the face has none): the standard widths (x, y), the
     strongest stem of each axis, the first on ties; and the top of 'o'."""
@@ -342,17 +357,76 @@ def references(o_pts, o_ends, ppem):
     if not o_pts:
         return std, 0
     o_top = max(p[1] for p in o_pts)
-    o = orientation(o_pts, o_ends)
-    if o != 0:
-        for axis in (0, 1):
-            segs = segments([list(p) for p in o_pts], o_ends, axis, o > 0)
-            if segs is None:
-                continue
-            raw = stems(segs, ppem)
-            if raw:
-                strongest = max(raw, key=lambda s: s["strength"])  # max() keeps the first on ties
-                std[axis] = strongest["hi"] - strongest["lo"]
+    for axis in (0, 1):
+        std[axis] = strongest_width(o_pts, o_ends, ppem, axis)
     return std, o_top
+
+
+# 2.13: the shaped scripts. Per script, FreeType's autofit data (afblue.dat, afscript.h): the characters whose tops make
+# its top line, whether only their flat tops count, and per axis the characters a standard width is measured on (the
+# first the face maps; else the first of the line's).
+SCRIPTS = {
+    "deva": dict(line=[0x915, 0x928, 0x92E, 0x909, 0x91B, 0x91F, 0x920, 0x921], flat=True,  # the headline
+                 std=([0x920, 0x935, 0x91F], [0x920, 0x935, 0x91F])),
+    "beng": dict(line=[0x985, 0x9A1, 0x9A4, 0x9A8, 0x9AC, 0x9AD, 0x9B2, 0x995], flat=True,  # the headline
+                 std=([0x9E6, 0x9EA], [0x9E6, 0x9EA])),
+    # No top line: the join runs on the baseline. The y width from tatweel, the join stroke itself: lam's is thicker.
+    "arab": dict(line=[], flat=False, std=([0x644, 0x62D], [0x640])),
+    "mymr": dict(line=[0x1001, 0x1002, 0x1004, 0x1012, 0x101D, 0x1065, 0x104A, 0x104B], flat=False,
+                 std=([0x101D, 0x1004, 0x1002], [0x101D, 0x1004, 0x1002])),
+}
+
+
+def flat_top(pts, ends):
+    """The highest top edge among the outline's flat runs along x (2.3's segments on the y axis), None if none."""
+    o = orientation(pts, ends)
+    if o == 0:
+        return None
+    segs = segments([list(p) for p in pts], ends, 1, o > 0)
+    tops = [s[0] for s in segs or [] if s[3] == -1]
+    return max(tops) if tops else None
+
+
+def script_references(script, outlines, ppem):
+    """2.13: a shaped script's standard widths and lines at the size. `outlines` maps each of the script's characters
+    the face has to its outline (as drawn: emboldened when the style is). Returns (std, lines, top): the lines as
+    lines_for() gives them, the baseline and the top line; `top` the top line as (position, row), or None."""
+    spec = SCRIPTS[script]
+    std = [0, 0]
+    for axis in (0, 1):
+        chars = [c for c in spec["std"][axis] if c in outlines] or [c for c in spec["line"] if c in outlines]
+        if chars:
+            pts, ends = outlines[chars[0]]
+            std[axis] = strongest_width(pts, ends, ppem, axis)
+    tops = []
+    for c in spec["line"]:
+        if c in outlines:
+            pts, ends = outlines[c]
+            t = flat_top(pts, ends) if spec["flat"] else (max(p[1] for p in pts) if pts else None)
+            if t is not None:
+                tops.append(t)
+    lines = [(0, False, 0)]
+    top = None
+    if tops:
+        tops.sort()
+        line = tops[len(tops) // 2]  # FreeType's median: flats[num_flats / 2] after a sort
+        top = (line, (line + XH_BIAS) & ~63)
+        lines.append((line, True, top[1]))
+    return std, lines, top
+
+
+def fit_mark(pts, ppem, top):
+    """2.13: a glyph wholly above the script's top line (a vowel sign or a mark over the headline) moves with the line,
+    as a whole: GPOS placed it against the base's unfitted top, which the line moves by the same amount. True when the
+    glyph is one; then nothing else is fitted."""
+    if top is None or not pts or ppem > FIT_MAX_PPEM:
+        return False
+    line, row = top
+    if min(p[1] for p in pts) < line - tol(ppem):
+        return False
+    for p in pts:
+        p[1] += row - line
+    return True
 
 
 def lines_for(x_height, cap_height, scale16_16, o_top):
