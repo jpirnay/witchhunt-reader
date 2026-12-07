@@ -1,7 +1,6 @@
 #pragma once
 
-#include <WiFi.h>
-
+#include <cstddef>
 #include <cstdint>
 
 // Watches one Wi-Fi join for the station's reports that its network is missing, so the join can give up at the
@@ -16,6 +15,9 @@
 //   watch.stop();
 class WifiJoinWatch {
  public:
+  // wifi_event_id_t, without <WiFi.h> in every header that holds a watch (checked in the .cpp).
+  using EventId = size_t;
+
   WifiJoinWatch() = default;
   ~WifiJoinWatch() { stop(); }
   WifiJoinWatch(const WifiJoinWatch&) = delete;
@@ -29,6 +31,6 @@ class WifiJoinWatch {
   bool networkMissing() const;
 
  private:
-  wifi_event_id_t handler = 0;
+  EventId handler = 0;
   uint32_t join = 0;  // 0 while not watching
 };

@@ -1,6 +1,12 @@
 #include "WifiJoinWatch.h"
 
+#include <WiFi.h>
+
+#include <type_traits>
+
 #include "WifiJoinTally.h"
+
+static_assert(std::is_same_v<WifiJoinWatch::EventId, wifi_event_id_t>);
 
 static_assert(wifi_join::REASON_ASSOC_LEAVE == WIFI_REASON_ASSOC_LEAVE);
 static_assert(wifi_join::REASON_STA_LEAVING == WIFI_REASON_STA_LEAVING);
