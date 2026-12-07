@@ -325,6 +325,11 @@ book or the Bluetooth Remote screen is open (`src/BleRadio.cpp`, step 7 of
   pre-rendered into the write buffer, the sync overwrites it, and a pre-render still marked ready is what the next
   forward turn would show, the page already on screen. A lend taken from outside the reader (the radio, `CMD:LEND`)
   cannot clear that mark itself; the reader's hook redraws its page and drops the pre-render.
+- **And when it ends the lend for its own reasons,** the hook again first. The display seeds the returned block from
+  the write buffer, and the reader pre-renders its next page there while the block is away, so the block would come
+  home holding that page as the frame on the panel: with the radio on, Quick Resume saved the next page as the wake's
+  frame (the sleep stops the radio before it draws). A reclaim needs no hook: its caller takes the block next and sees
+  to its own frames (`PoolHome` in `src/BleRadio.cpp`).
 - **Not on the boards that keep their secondary** (`HalCapabilities::keepsSecondaryBuffer()`): the call returns
   nullptr there. Those boards have PSRAM for such a heap, and their borrow lends the arena.
 
