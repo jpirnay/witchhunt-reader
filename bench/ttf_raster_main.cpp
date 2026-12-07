@@ -11,6 +11,11 @@
 //
 // Build & flash: pio run -e bench_ttf_raster -t upload
 #include <Arduino.h>
+// Not used here. The libraries pull FsHelpers and GfxRenderer in, but the library finder (chain mode) reads a library's
+// own sources only when the project includes it, as src/ does for the firmware; without these their sources miss the
+// headers they include (hal, CacheCipher, SdFat, InflateReader).
+#include <FsHelpers.h>
+#include <GfxRenderer.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <ttf/TtfFamily.h>
