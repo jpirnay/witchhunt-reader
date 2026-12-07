@@ -105,33 +105,59 @@ A still shows where the panel ends up, not how it got there: a flash, a two-step
 so the change is filmed from its start and timed from the moment the command left the host:
 
 ```sh
+./film.py calibrate --port "$MURPHY_PORT" --card 325,85,1130,115   # once per setup and film size
 ./film.py record turn --port "$MURPHY_PORT" --command BTN:RIGHT --seconds 2
-./film.py report turn       # when the panel started and stopped changing, and how far it flashed
+./film.py report turn --turn 90   # when the panel started and stopped changing, and how far it flashed
 ```
 
-Frame times are the camera driver's own timestamps, on the clock `time.monotonic()` reads. `report` needs no
-calibration: of the blocks of pixels that changed, it measures the one whose change came in one burst, so a
-hand moving beside the stand is left out, and it times each frame's progress from the old picture to the new
-one over that block, with thresholds from the frames at rest before the command. It prints when the change
-reached 10, 50 and 90 %, how far the panel flashed darker or lighter than both ends, and the device's lines
-from the film (`Wait complete: ...`), and writes a contact sheet with one contrast stretch for every tile.
-The analysis follows eink-bench's `turn.py` by Justin Mitchell (<https://github.com/itsthisjustin/eink-bench>).
+`calibrate` has the device draw a white frame and then `cam.py`'s corner marks with `CMD:LAB:DRAW:FULL`
+(any panel, development builds), films both at the film size, and finds the panel and which way it is
+turned: the orientation mark beside the first corner tells a turned or mirrored panel apart, and where
+the four corners put it checks the fit. `--card` is the box around the reference card's gray ramp, from
+step 1's outer edge to step 10's, in frame pixels; the steps used are those that read clearly darker
+than the one before, at most 1-9 (step 10 prints no darker than 9). It writes
+`films/calibration-<W>x<H>.json` and a `-check.png` with the panel outline, its x (red) and y (blue)
+from the (0,0) corner and the card's sample boxes: look at it before trusting a report. Then it goes
+Home (`--restore`).
 
-On the 20MP U3, MJPEG at 1920×1080 runs at 30.0 fps with exposure 3300, about a quarter as bright as a
-still: the X4 Pro's white page read about 60, so a glyph changes by only 10-30 levels (2026-12-07). The
-camera sends one frame, pauses about 1.5 s, then streams; `record` drops that first frame. Its timestamps
-step 32 or 36 ms apart, so each time is good to a frame.
+With a calibration at the film's size, `report` measures the panel inside its outline, gives each
+frame's mean on the card's lightness scale through that frame's own ramp (room light that changes
+during the film or between films cancels), and draws the sheet straightened, turned by `--turn` from
+the panel's own orientation. It warns when the panel's edge has lost its contrast against the bezel
+since the calibration, which a device moved on the stand does. Without a calibration, or with
+`--no-calibration`, it finds the panel from the change: of the blocks of pixels that changed, the one
+whose change came in one burst, so a hand moving beside the stand is left out.
 
-The X4 Pro on the stand, 2026-12-07, a development build in a book:
+Frame times are the camera driver's own timestamps, on the clock `time.monotonic()` reads. `report`
+times each frame's progress from the old picture to the new one, with thresholds from the frames at
+rest before the command. It prints when the change reached 10, 50 and 90 %, how far the panel flashed
+darker or lighter than both ends, and the device's lines from the film (`Wait complete: ...`), and
+writes a contact sheet with one contrast stretch for every tile. The analysis follows eink-bench's
+`turn.py` by Justin Mitchell (<https://github.com/itsthisjustin/eink-bench>).
+
+The 20MP U3 streams MJPEG at 30 fps only in its 16:9 sizes, which are the middle of its 4:3 sensor:
+at 1920×1080 the card's ramp is off the top of the frame. Films are 1600×1200 at 27.5 fps by default,
+which keeps it (36 ms a frame). At exposure 3300 a film frame is about a quarter as bright as a still:
+on 2026-12-07 the card's lightest step read 46 and the X4 Pro's text page only 14, so a glyph changes
+by a few levels. The camera sends one frame, pauses about 1.5 s, then streams; `record` drops that
+first frame.
+
+The X4 Pro on the stand, 2026-12-07, a development build in a book (UC8179). The first three films
+are 1920×1080 at 30 fps without a calibration; the last two 1600×1200 at 27.5 fps, calibrated, with
+the card:
 
 | Film | 10 % | 50 % | 90 % | Flash | Device |
 |---|---|---|---|---|---|
 | Page turn (`BTN:RIGHT`) | 546 ms | 608 ms | 731 ms | none: a crossfade | `8179_text_DRF (530 ms)` ended at 1008 ms |
 | Page turn, again | 557 ms | 618 ms | 750 ms | none | the same |
 | Book to Home (`BTN:BACK`) | 696 ms | 1254 ms | 1477 ms | 10 levels below both ends, dark from 690 to 1220 ms | `8179_DRF (1493 ms)` ended at 2046 ms |
+| Page turn, calibrated | 556 ms | 622 ms | 759 ms | none; L 61 before, 63 after | `8179_text_DRF (530 ms)` ended at 1011 ms |
+| Book to Home, calibrated | 654 ms | 1221 ms | 1597 ms | L 63 to 23, then 57 | `8179_DRF (1494 ms)` ended at 2047 ms |
 
-The page turn shows nothing in the last 200 ms of its waveform. Going Home holds the panel dark for half a
-second, flashes white, and its last few percent creep in until the waveform ends.
+The page turn shows nothing in the last 200 ms of its waveform. Going Home first drives the new screen
+inverted, light lines on dark, from about 690 to 1230 ms, passes a flat gray at 1270 ms, then develops
+the screen; its last few percent creep in until the waveform ends. The straightened sheet with one
+contrast stretch showed the inverted picture, which the uncalibrated film had read as a dark panel.
 
 ## The tests
 
