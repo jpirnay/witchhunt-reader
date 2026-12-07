@@ -3,8 +3,11 @@
 > **Status.** Done in six areas (#862, #863, #864, #866, #867, #868). The X3/X4 build's own code makes no soft-float
 > call (`scripts/float_inventory.py`: 0 call sites after #868). `scripts/check_no_float.py` keeps it so: it fails the
 > build when an object built from a source in its `FLOAT_FREE` list calls a soft-float, libm or float-parsing routine.
-> Host tests: `test/image_scale`, `test/text_scale`, `test/progress_ppb`, `test/byte_size`, `test/fixed_decimal`,
-> `test/weather_units`, `test/clock_drift`, `test/imu_motion`, `CssNumberTest` in `test/epub_css`.
+> It reads each object's undefined symbols with objdump. With link-time optimisation those objects keep their machine
+> code next to the bytecode (`-ffat-lto-objects`), and an object with bytecode alone fails the check
+> (`docs/design/lto.md`, trap 4). Host tests: `test/image_scale`, `test/text_scale`, `test/progress_ppb`,
+> `test/byte_size`, `test/fixed_decimal`, `test/weather_units`, `test/clock_drift`, `test/imu_motion`, `CssNumberTest`
+> in `test/epub_css`.
 
 ## Why
 

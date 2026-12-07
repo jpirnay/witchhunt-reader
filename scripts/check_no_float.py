@@ -11,9 +11,15 @@ anyway. So this script reads the listed sources' own objects: any undefined soft
 float-parsing symbol in one of them fails the build. Code inlined from a header is checked in the objects
 that include it.
 
+It reads an object's machine-code symbol table with objdump, not nm. Under link-time optimisation
+(docs/design/lto.md) an object carries bytecode, and nm reads the bytecode's table through the LTO plugin: every
+header function the file could reach, used or not. scripts/lto.py builds the sources listed here with
+-ffat-lto-objects so the machine code is there too; an object that holds bytecode only cannot be checked, and
+fails the build rather than pass unread.
+
 PlatformIO runs it after every link (platformio.ini: extra_scripts = post:scripts/check_no_float.py).
 By hand:
-    python scripts/check_no_float.py <path to nm> <build dir>
+    python scripts/check_no_float.py <path to objdump> <build dir>
 """
 
 import os
@@ -152,18 +158,47 @@ def float_free_objects(build_dir):
                     break
 
 
-def float_symbols(nm, obj, env=None):
-    out = subprocess.run([nm, "-u", obj], capture_output=True, text=True, check=True, env=env).stdout
-    symbols = {line.split()[-1] for line in out.splitlines() if line.strip()}
-    return sorted(s for s in symbols if SOFT_FLOAT.match(s) or LIBM.match(s))
+# Every object GCC writes as LTO bytecode without machine code (-flto without -ffat-lto-objects) defines this.
+LTO_SLIM_MARKER = "__gnu_lto_slim"
 
 
-def check(nm, build_dir, env=None):
+class BytecodeOnly(Exception):
+    """The object holds LTO bytecode and no machine code to read."""
+
+
+def undefined_symbols(objdump_output):
+    """Names from `objdump -t` lines whose section is *UND*; raises BytecodeOnly on a slim LTO object."""
+    symbols = set()
+    for line in objdump_output.splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        if fields[-1] == LTO_SLIM_MARKER:
+            raise BytecodeOnly()
+        if "*UND*" in fields:
+            symbols.add(fields[-1])
+    return symbols
+
+
+def float_symbols(objdump, obj, env=None):
+    out = subprocess.run([objdump, "-t", obj], capture_output=True, text=True, check=True, env=env).stdout
+    return sorted(s for s in undefined_symbols(out) if SOFT_FLOAT.match(s) or LIBM.match(s))
+
+
+def check(objdump, build_dir, env=None):
     """Prints the verdict; returns the number of offending objects."""
     found_objects = sorted(float_free_objects(build_dir))
     bad = 0
     for obj, _ in found_objects:
-        found = float_symbols(nm, obj, env)
+        try:
+            found = float_symbols(objdump, obj, env)
+        except BytecodeOnly:
+            bad += 1
+            print(
+                f"check_no_float: {os.path.relpath(obj, build_dir)} is LTO bytecode only, nothing to check: "
+                "scripts/lto.py builds float-free sources with -ffat-lto-objects"
+            )
+            continue
         if found:
             bad += 1
             print(f"check_no_float: {os.path.relpath(obj, build_dir)} uses floating point: {', '.join(found)}")
@@ -186,11 +221,11 @@ except NameError:
 if env is not None:
 
     def _after_link(target, source, env):  # noqa: ARG001 -- SCons action signature
-        nm = env.WhereIs(env.subst("$CC").replace("gcc", "nm"))
-        if not nm:
-            print("check_no_float: cannot find the toolchain's nm")
+        objdump = env.WhereIs(env.subst("$CC").replace("gcc", "objdump"))
+        if not objdump:
+            print("check_no_float: cannot find the toolchain's objdump")
             return 1
-        return 1 if check(nm, env.subst("$BUILD_DIR"), env["ENV"]) else 0
+        return 1 if check(objdump, env.subst("$BUILD_DIR"), env["ENV"]) else 0
 
     env.AddPostAction(  # noqa: F821
         "$BUILD_DIR/${PROGNAME}.elf", env.VerboseAction(_after_link, "Checking float-free sources for floating point")

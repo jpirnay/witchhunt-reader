@@ -69,15 +69,21 @@ class TinyUsbTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_link_guard_accepts_msc_cdc(self):
-        checker.check_symbols("4000 T tud_msc_set_sense\n4010 T cdcd_init\n3fc0 b _mscd_itf\n")
+        checker.check_symbols("4000 T mscd_init\n4010 T cdcd_init\n3fc0 b _mscd_itf\n")
 
     def test_link_guard_rejects_unused_ram(self):
         with self.assertRaisesRegex(ValueError, "_audiod_fct"):
-            checker.check_symbols("4000 T tud_msc_set_sense\n4010 T cdcd_init\n3fc0 b _mscd_itf\n3fd0 b _audiod_fct\n")
+            checker.check_symbols("4000 T mscd_init\n4010 T cdcd_init\n3fc0 b _mscd_itf\n3fd0 b _audiod_fct\n")
 
     def test_link_guard_rejects_missing_mass_storage(self):
-        with self.assertRaisesRegex(ValueError, "tud_msc_set_sense"):
+        with self.assertRaisesRegex(ValueError, "mscd_init"):
             checker.check_symbols("4010 T cdcd_init\n")
+
+    def test_link_guard_reads_names_link_time_optimisation_renamed(self):
+        # A static promoted by LTO: name.lto_priv.N on RISC-V, name$lto_priv$N on Xtensa.
+        checker.check_symbols("4000 T mscd_init\n4010 T cdcd_init\n3fc0 b _mscd_itf$lto_priv$0\n")
+        with self.assertRaisesRegex(ValueError, "_hidh_itf"):
+            checker.check_symbols("4000 T mscd_init\n4010 T cdcd_init\n3fc0 b _mscd_itf\n3fd0 b _hidh_itf.lto_priv.0\n")
 
 
 if __name__ == "__main__":

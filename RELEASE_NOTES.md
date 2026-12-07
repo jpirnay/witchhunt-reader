@@ -71,6 +71,9 @@ Read the upgrade notes at the end of this section before you update.
 - **More memory:** the X3 and X4 firmware leaves out network and encryption code it never uses (about 145 KB of flash
   and 9 KB of memory, which the Bluetooth remote takes back: see the upgrade notes), and the boards with USB Drive and
   PSRAM gain about 25 KB of internal memory.
+- **Smaller firmware on every board:** it is now built with link-time optimisation, which lets the compiler work
+  across all of its code at once: about 310 KB smaller on the X3 and X4 and about 260 KB on the other boards, with page
+  turns and free memory as before.
 
 ### Screen refresh
 
@@ -154,8 +157,9 @@ Read the upgrade notes at the end of this section before you update.
   On in the reader menu: on the boards that offer Fast, a text page now comes up in one refresh with one grey level.
   Choose **Two-Pass** for the two steps you had. Anti-aliasing that was off stays off.
 - **The Bluetooth remote's cost on the X3 and X4:** it is built in whether you use it or not, and takes about 9 KB
-  of memory and 400 KB of flash. Counting the code this release leaves out (see **More memory**), the X3 and X4
-  firmware keeps about 6 KB more memory for itself than 2.55 and is about 280 KB larger, 96 % of its partition.
+  of memory and 400 KB of flash. Counting the code this release leaves out and its smaller build (see **More
+  memory** and **Smaller firmware**), the X3 and X4 firmware keeps about 6 KB more memory for itself than 2.55 and is
+  about 20 KB smaller, 92 % of its partition.
 - **Languages:** the Bluetooth screen's labels, Text Anti-Aliasing's Fast and Two-Pass, and the sleep's Wi-Fi notice
   exist in every language and arrive with the language-pack update **Check for updates** offers; until then they show
   in English. Where crosspoint-reader's translators had worded the same label, theirs is used; the rest is

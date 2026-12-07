@@ -54,3 +54,8 @@ cites it as "D2".
 fixed-point type each area chose (`ImageScale`, `TextScale`, `CssNumber`/`CssLength`, `ProgressPpb`, the clock's
 drift model, `ByteSize`/`FixedDecimal`/`WeatherUnits`), the format bumps, what stays float, how
 `scripts/float_inventory.py` measures and `scripts/check_no_float.py` guards it, and what no device has run.
+
+`lto.md` is the record of link-time optimisation for every env (`custom_lto` in `platformio.ini`, `scripts/lto.py`,
+`scripts/lto_link.py`): how the flags reach each source and the link, what it saved per env and in the C3's MMU
+window, the device runs against master, and the traps: `--wrap` and the libraries kept out for it, IRAM, the float
+check, renamed and inlined symbols, stack depth and `-fconserve-stack`, the map file.

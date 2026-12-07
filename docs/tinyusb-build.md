@@ -44,7 +44,9 @@ pin and the guard together, and compare upstream's configuration and build recip
 link an older TinyUSB archive against newer headers.
 
 Every link of an affected env runs `scripts/check_tinyusb.py`: it requires the MSC and CDC symbols and rejects the host
-stack's and the unused classes'. Host tests (CI runs them in the host-test job):
+stack's and the unused classes'. A name that link-time optimisation renamed (`_mscd_itf.lto_priv.0`) counts by its base
+name, and the MSC driver is required by `mscd_init`, which LTO cannot inline away (`docs/design/lto.md`, trap 7). Host
+tests (CI runs them in the host-test job):
 
 ```sh
 python3 -m unittest discover -s test/tinyusb -v

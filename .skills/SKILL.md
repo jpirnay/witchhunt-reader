@@ -88,6 +88,12 @@ Details: `docs/memory-allocation-strategy.md`, `docs/contributing/heap-and-data-
   (`scripts/iram_budget.py`, `tools/iram-budget/`).
 - Flash: each 64 KB of app growth on the C3 costs the font cache one MMU map page. Quote size changes
   from the `RAM:` and `Flash:` lines of `pio run`, compared with a master build in the same worktree.
+- Every env links with link-time optimisation (`custom_lto` in `[base]`, `scripts/lto.py`,
+  `docs/design/lto.md`). A library whose own functions are `--wrap`'ed, or whose `IRAM_ATTR` code would take
+  in flash helpers, goes into `custom_lto_exclude`; after such a change compare the `__wrap_` references and
+  `.iram0.text` with master. Inlining across files grows stack frames (`-fconserve-stack` holds it back). A
+  check that reads symbols must expect bytecode objects, inlined functions and renamed statics
+  (`name.lto_priv.0`, `name$lto_priv$0`). Per-object size attribution from `firmware.map` needs `custom_lto = no`.
 - New on-device maths is integer or fixed point: the C3 has no FPU. The sources listed in `FLOAT_FREE` in
   `scripts/check_no_float.py` (the TTF engine and every area of the integer-maths work, `docs/design/integer-math.md`)
   fail the build if they use floating point. Images scale by exact ratios (`ImageScale`), text by
