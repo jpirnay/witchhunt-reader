@@ -916,29 +916,21 @@ void cmdLog(const std::string_view arg) {
 
 // ---- TOUCH / SWIPE --------------------------------------------------------------------------
 
-// CMD:TOUCH:<x>,<y>[:LONG] (2 numbers) or CMD:SWIPE:<x1>,<y1>,<x2>,<y2> (4): logical screen pixels
-// as drawn now, mapped to the touch HAL's normalized panel coordinates and queued like a contact.
-// Builds for boards without a digitiser (CP_TOUCH_UI 0: X3, X4) only say so.
-void injectContact(const std::string_view arg, const size_t count, const char* ok, const bool longPress = false) {
 #if CP_TOUCH_UI
-  if (!gpio.hasTouch() || !testRenderer) {
-    reply("TOUCH_ERROR:no touch panel");
-    return;
-  }
-  int xy[4];
+// `count` / 2 points in logical screen pixels as drawn now (one for a tap or a long touch, two for a swipe), mapped to
+// the touch HAL's normalized panel coordinates and queued like a contact. False, with nothing queued, when a point is
+// off the screen.
+bool queueContact(const int* xy, const size_t count, const bool longPress) {
   float n[4];
-  bool onScreen = SerialCommandGrammar::parseIntList(arg, xy, count);
   // The reader's frame, as the touch HAL maps it: a vertical page holds the turned frame as the live one while it
   // draws, and a contact sent then is still a point of the reader's.
   const GfxRenderer::Orientation held = testRenderer->getHeldOrientation();
-  for (size_t i = 0; onScreen && i < count; i += 2) {
-    onScreen = xy[i] >= 0 && xy[i + 1] >= 0 && xy[i] < testRenderer->getScreenWidth(held) &&
-               xy[i + 1] < testRenderer->getScreenHeight(held);
-    if (onScreen) testRenderer->logicalToTap(xy[i], xy[i + 1], n[i], n[i + 1]);
-  }
-  if (!onScreen) {
-    reply("TOUCH_ERROR:not on screen ", arg);
-    return;
+  for (size_t i = 0; i < count; i += 2) {
+    if (xy[i] < 0 || xy[i + 1] < 0 || xy[i] >= testRenderer->getScreenWidth(held) ||
+        xy[i + 1] >= testRenderer->getScreenHeight(held)) {
+      return false;
+    }
+    testRenderer->logicalToTap(xy[i], xy[i + 1], n[i], n[i + 1]);
   }
   if (count == 4) {
     gpio.injectSwipe(n[0], n[1], n[2], n[3]);
@@ -948,6 +940,23 @@ void injectContact(const std::string_view arg, const size_t count, const char* o
     gpio.injectTouch(n[0], n[1]);
   }
   noteEffect(Effect::Input);
+  return true;
+}
+#endif
+
+// CMD:TOUCH:<x>,<y>[:LONG] (2 numbers) or CMD:SWIPE:<x1>,<y1>,<x2>,<y2> (4): logical screen pixels
+// as drawn now. Builds for boards without a digitiser (CP_TOUCH_UI 0: X3, X4) only say so.
+void injectContact(const std::string_view arg, const size_t count, const char* ok, const bool longPress = false) {
+#if CP_TOUCH_UI
+  if (!gpio.hasTouch() || !testRenderer) {
+    reply("TOUCH_ERROR:no touch panel");
+    return;
+  }
+  int xy[4];
+  if (!SerialCommandGrammar::parseIntList(arg, xy, count) || !queueContact(xy, count, longPress)) {
+    reply("TOUCH_ERROR:not on screen ", arg);
+    return;
+  }
   reply(ok);
 #else
   (void)arg;
