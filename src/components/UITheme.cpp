@@ -96,6 +96,11 @@ void UITheme::setTheme(CrossPointSettings::UI_THEME type) {
       break;
   }
   UiFontLadder::applyTo(currentMetrics, fontGrowth());
+#if FREEINK_DEVICE_XUEGAO
+  // XueGao omits both physical button hint strips, at every UI font size.
+  currentMetrics.buttonHintsHeight = 0;
+  currentMetrics.sideButtonHintsWidth = 0;
+#endif
 }
 
 Rect UITheme::getHeaderRect(const GfxRenderer& renderer, const bool hasBottomHints, const bool hasSideHints) {

@@ -166,9 +166,13 @@ void SystemInformationActivity::loop() {
   }
 
   if (pageCount_ > 1) {
-    const bool next = mappedInput.wasPressed(MappedInputManager::frontStripNext()) ||
+    const auto swipe = mappedInput.wasSwipe();
+    const bool swipeNext = swipe == MappedInputManager::SwipeDir::Up;
+    const bool swipePrev = swipe == MappedInputManager::SwipeDir::Down;
+    if (swipeNext || swipePrev) mappedInput.suppressTouchContact();
+    const bool next = swipeNext || mappedInput.wasPressed(MappedInputManager::frontStripNext()) ||
                       mappedInput.wasPressed(MappedInputManager::Button::PageForward);
-    const bool prev = mappedInput.wasPressed(MappedInputManager::frontStripPrevious()) ||
+    const bool prev = swipePrev || mappedInput.wasPressed(MappedInputManager::frontStripPrevious()) ||
                       mappedInput.wasPressed(MappedInputManager::Button::PageBack);
     if (next || prev) {
       page_ = (page_ + (next ? 1 : pageCount_ - 1)) % pageCount_;
