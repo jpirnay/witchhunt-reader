@@ -20,4 +20,14 @@ constexpr int pagePercent(const int percent, const int spineIndex, const int spi
   return percent < 0 ? 0 : percent > 99 ? 99 : percent;
 }
 
+// The same for a book of pages alone (TXT, Markdown, XTC): where the bottom of page `page` of `pageCount` falls,
+// rounded half up, under the rule above. Rounded alone, the last pages of a book of 200 pages or more read 100, and
+// Home and the Library marked it Finished before its end. 0 when the count or the page is unknown.
+constexpr int pagesPercent(const int page, const int pageCount) {
+  if (pageCount <= 0 || page < 0) return 0;
+  if (page + 1 >= pageCount) return 100;
+  const long percent = (static_cast<long>(page + 1) * 200L + pageCount) / (2L * pageCount);
+  return pagePercent(static_cast<int>(percent), 0, 1, page, pageCount);
+}
+
 }  // namespace BookEnd

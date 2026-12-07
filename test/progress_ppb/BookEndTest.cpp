@@ -107,4 +107,39 @@ TEST(BookEnd, LongBookReachesHundredOnItsLastPageOnly) {
   EXPECT_GT(unruledHundreds, 1);
 }
 
+// A book of pages alone (TXT, Markdown, XTC; ReaderUtils::pageProgressPercentByte): the page's bottom rounded half up,
+// 100 on the last page only. Rounded alone, the page before the last of 300 read 100 too: Finished on Home there.
+TEST(BookEnd, PagesPercentReachesHundredOnTheLastPageOnly) {
+  constexpr int kPages = 300;
+  int hundreds = 0;
+  int unruledHundreds = 0;
+  int previous = 0;
+  for (int p = 0; p < kPages; p++) {
+    const int percent = BookEnd::pagesPercent(p, kPages);
+    EXPECT_GE(percent, previous) << "page " << p;
+    previous = percent;
+    if (percent == 100) hundreds++;
+    if (((p + 1) * 200 + kPages) / (2 * kPages) >= 100) unruledHundreds++;
+  }
+  EXPECT_EQ(BookEnd::pagesPercent(kPages - 1, kPages), 100);
+  EXPECT_EQ(BookEnd::pagesPercent(kPages - 2, kPages), 99);
+  EXPECT_EQ(hundreds, 1);
+  EXPECT_EQ(unruledHundreds, 2);
+}
+
+TEST(BookEnd, PagesPercentKeepsItsRounding) {
+  EXPECT_EQ(BookEnd::pagesPercent(0, 10), 10);
+  EXPECT_EQ(BookEnd::pagesPercent(4, 10), 50);
+  // Page 1 of 3 ends at 66.7 %: half up.
+  EXPECT_EQ(BookEnd::pagesPercent(1, 3), 67);
+  EXPECT_EQ(BookEnd::pagesPercent(0, 1), 100);
+}
+
+TEST(BookEnd, PagesPercentOfNoPagesOrPastTheEnd) {
+  EXPECT_EQ(BookEnd::pagesPercent(0, 0), 0);
+  EXPECT_EQ(BookEnd::pagesPercent(-1, 10), 0);
+  // The end-of-book screen sits one past the last page.
+  EXPECT_EQ(BookEnd::pagesPercent(10, 10), 100);
+}
+
 }  // namespace

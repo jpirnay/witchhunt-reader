@@ -205,9 +205,17 @@ bool takePool(StartResult& refusal) {
   return true;
 }
 
+// Who the block goes home to (givePoolBack).
+enum class PoolHome : uint8_t {
+  // The screen, as its previous frame again: the radio stopped by itself (a request, idleness, sleep, Wi-Fi, ...).
+  Screen,
+  // A reclaim's caller, which takes the block for itself next and sees to its own frames.
+  Reclaimer,
+};
+
 // The pool empty and its block home, once the radio's end() has given its memory back. Under the render lock, which
 // a reclaim holds already and the loop task only tries: when it is busy the return waits for the next pass.
-void givePoolBack() {
+void givePoolBack(const PoolHome home) {
   if (poolBlock == nullptr) return;
   std::optional<RenderLock> lock;
   if (!RenderLock::heldByCurrentTask()) {
@@ -224,6 +232,11 @@ void givePoolBack() {
   }
   poolBlock = nullptr;
   poolReturnPending = false;
+  // The display seeds the block from the write buffer as it takes it back (EInkDisplay::returnSecondaryBuffer). In a
+  // book that buffer may hold the pre-rendered next page, which the reader draws there while the block is away: the
+  // page on the panel goes back first, as takePool() put it there. Without it the block held the next page as the
+  // screen's previous frame, and Quick Resume saved that page as the wake's frame (the sleep stops the radio first).
+  if (home == PoolHome::Screen) activityManager.prepareFramebufferForCapture();
   renderer.setSingleBufferFastDiff(false);
   renderer.endStandingLend();
 }
@@ -251,7 +264,7 @@ bool tryEnd(const uint32_t waitMs) {
 }
 
 // end() finished: the radio's memory is back, and the chip may slow down and light-sleep again.
-void finishStop(const StopReason reason) {
+void finishStop(const StopReason reason, const PoolHome home) {
   state.on = false;
   state.stopping = false;
   state.linked = false;
@@ -265,7 +278,7 @@ void finishStop(const StopReason reason) {
   // Asleep until a book opens, a key is pressed in one, the screen opens or the remote is switched on again.
   if (reason == StopReason::IdleNoLink) idleLatched = true;
   powerManager.setRadioActive(false);
-  givePoolBack();
+  givePoolBack(home);
   const BleRadioPolicy::Heap heap = internalHeap();
   LOG_INF("BLE", "radio off (%s) after %lu ms: internal %u/%u", name(reason),
           static_cast<unsigned long>(state.lastEndMs), static_cast<unsigned>(heap.freeBytes),
@@ -275,7 +288,7 @@ void finishStop(const StopReason reason) {
 void beginStop(const StopReason reason) {
   stopStartedMs = millis();
   if (tryEnd(kStopWaitMs)) {
-    finishStop(reason);
+    finishStop(reason, PoolHome::Screen);
     return;
   }
   state.stopping = true;
@@ -450,7 +463,7 @@ StartResult startRadio() {
   state.largestAfter = after.largestBlock;
   if (!begun) {
     powerManager.setRadioActive(false);
-    givePoolBack();
+    givePoolBack(PoolHome::Screen);
     return refuse(StartResult::BeginFailed);
   }
   state.on = true;
@@ -499,12 +512,19 @@ void onReclaim() {
     // BleKeyboardHost::end() waits up to 2 s for a connect, pairing or discovery to leave; four tries, as the X3 did.
     for (int i = 0; i < 4 && !ended; ++i) ended = tryEnd(1000);
     if (!ended) {
-      LOG_ERR("BLE", "reclaim: the radio did not stop in 4 s, the block stays lent");
+      // end() has begun the teardown and left it half done (BleKeyboardHost::end): the radio is stopping, not on, and
+      // service() finishes the stop and gives the block back, as after a stop the SDK could not finish at once. A stop
+      // already under way keeps its reason.
+      if (!state.stopping) {
+        state.stopping = true;
+        pendingStop = StopReason::Reclaimed;
+      }
+      LOG_ERR("BLE", "reclaim: the radio did not stop in 4 s, the block stays lent until it does");
       return;
     }
-    finishStop(StopReason::Reclaimed);
+    finishStop(StopReason::Reclaimed, PoolHome::Reclaimer);
   } else {
-    givePoolBack();
+    givePoolBack(PoolHome::Reclaimer);
   }
   bufferWasHome = false;
   LOG_INF("BLE", "block reclaimed in %lu ms (%s)", static_cast<unsigned long>(millis() - t0),
@@ -571,13 +591,13 @@ void service(const Scene& scene) {
   RadioGuard guard(0);
   if (!guard.owned()) return;
   exclusiveStorage = scene.exclusiveStorage;
-  if (poolReturnPending) givePoolBack();
+  if (poolReturnPending) givePoolBack(PoolHome::Screen);
   // When the block came home, for BleRadioPolicy::poolReady().
   const bool bufferHome = kPooled && renderer.hasSecondaryBuffer();
   if (bufferHome && !bufferWasHome) bufferHomeSinceMs = millis();
   bufferWasHome = bufferHome;
   if (state.stopping) {
-    if (tryEnd(0)) finishStop(pendingStop);
+    if (tryEnd(0)) finishStop(pendingStop, PoolHome::Screen);
     return;
   }
 
@@ -680,7 +700,7 @@ Status status() {
 
 bool yieldForWifi() {
   RadioGuard guard;
-  if (state.stopping && tryEnd(kStopWaitMs)) finishStop(pendingStop);
+  if (state.stopping && tryEnd(kStopWaitMs)) finishStop(pendingStop, PoolHome::Screen);
   if (state.stopping) return false;  // an earlier stop still under way: the memory is not back yet
   if (!state.on) return true;
   wifiYield = true;

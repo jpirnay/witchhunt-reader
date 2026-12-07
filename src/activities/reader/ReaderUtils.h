@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "BookEnd.h"
 #include "IndexingPopupGate.h"
 #include "MappedInputManager.h"
 #include "components/TapZones.h"
@@ -19,18 +20,10 @@ namespace ReaderUtils {
 
 constexpr unsigned long GO_HOME_MS = 1000;
 
-// Round-half-up integer division clamped to [0, 100], used as the percent byte appended to
-// progress.bin so the home screen can render a per-book badge without re-loading the document.
-// All reader types must funnel through this so the displayed value matches across formats.
+// The percent byte a book of pages (TXT, Markdown, XTC) appends to progress.bin, so the home screen can render a
+// per-book badge without re-loading the document: 100 on the last page only (BookEnd::pagesPercent), as EPUB.
 inline uint8_t pageProgressPercentByte(int currentPage, int totalPages) {
-  if (totalPages <= 0 || currentPage < 0) {
-    return 0;
-  }
-  const long numerator = static_cast<long>(currentPage + 1) * 200L + totalPages;
-  const long percent = numerator / (2L * totalPages);
-  if (percent < 0) return 0;
-  if (percent > 100) return 100;
-  return static_cast<uint8_t>(percent);
+  return static_cast<uint8_t>(BookEnd::pagesPercent(currentPage, totalPages));
 }
 
 // Round-half-up percent of a pre-computed progress (used by EPUB, where progress is byte-weighted

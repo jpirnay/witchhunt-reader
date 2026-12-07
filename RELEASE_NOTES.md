@@ -104,7 +104,10 @@ Read the upgrade notes at the end of this section before you update.
 ### Reading
 
 - **A book left on its last page shows 100 %** (and Finished) on Home, in the Library and on the sleep screen; the
-  pages just before the end of a long book no longer round up to 100 %.
+  pages just before the end of a long book, TXT, Markdown and XTC books too, no longer round up to 100 %.
+- **A finished book's cover has a black band across its bottom** in the Library's Covers view, with a tick and
+  **Finished**, where a book you are reading has its bar; the small covers of Home's Also reading row show the tick
+  alone. It replaces the folded corner, which hardly showed on dark covers.
 - **CSS `vw`, `vh`, `vmin` and `vmax`** are shares of the page: a full-page cover or picture styled `height: 100vh`
   fills the page instead of being 100 px tall.
 - **Chapter titles** no longer show stray hyphens from soft hyphens in the book's table of contents.
@@ -149,7 +152,8 @@ Read the upgrade notes at the end of this section before you update.
 
 - **Check for updates on 2.51 to 2.55 installs 2.56.** On 2.38 to 2.50, install once by hand, as under 2.51.
 - **Books are laid out again.** Each EPUB chapter is laid out again the first time you open it, because `vw` and `vh`
-  change the layout, and Markdown books build their index again. TXT indexes are kept.
+  change the layout, and each EPUB reads its table of contents again on its first open, for the soft-hyphen fix.
+  Markdown books build their index again. TXT indexes are kept.
 - **Picture caches are kept**, so a picture the old decoders got wrong and cached keeps its old look. **Delete Book
   Cache** (the Library's options or the reader menu) draws that book's pictures again with the fixes.
 - **Refresh Frequency** now applies to menus too. If menus clean more or less often than you like, change it.
