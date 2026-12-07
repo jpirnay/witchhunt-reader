@@ -6,6 +6,7 @@ shows: gray levels, the ghost a change leaves behind, and how a refresh plays ou
 | Script | What it does | Boards |
 | --- | --- | --- |
 | `cam.py` | the camera: locked capture, where the panel lies, levels per region | all |
+| `aim.py` | a live picture in the browser for placing a board and focusing: sharpness per ninth, the saved outline | all |
 | `film.py` | films a refresh and times it | all, development builds |
 | `ui_ghost.py` | the ghost a Settings list's selection bar leaves | all, development builds |
 | `x4lab.py` | the long-hold gray test, through the reader's `CMD:LAB` | X4 |
@@ -59,6 +60,14 @@ glossy front mirrors the room. Shade the stand or shoot at night, and take the b
 run. The reader also repaints its page over a lab frame when the battery percentage or the clock minute
 changes (it did ~50 s after a draw while charging), so shoot right after each draw, and run long watches
 from a screen that does not repaint.
+
+### Aiming the camera
+
+`LAB_BOARD=<board> ./aim.py --lock` serves a live picture on http://127.0.0.1:8770/ while the stand is moved or the
+lens ring turned: a centre cross, lines at the thirds, the panel's outline from the board's last `film.py calibrate`
+at this size, and in each ninth of the frame its sharpness now and the best since **Reset best**. Turn the ring until
+the ninths over the panel peak, with text on the screen. It reads the camera directly, so it works where the desktop's
+camera app does not find the camera; Ctrl-C frees it for the other scripts.
 
 ### Filming a refresh
 

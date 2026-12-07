@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the lab firmware for the PC and runs lab.py against it, then film.py's report on a made-up film.
+# Builds the lab firmware for the PC and runs lab.py against it, then film.py's report on a made-up film and
+# aim.py's measures on made-up pictures.
 # No device and no camera involved.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -13,3 +14,4 @@ g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-result \
 
 FAKE_DEVICE="$build/fake_device" python3 "$here/test_lab.py" "$@"
 python3 "$here/test_film.py" "$@"
+python3 "$here/test_aim.py" "$@"
