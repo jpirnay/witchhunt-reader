@@ -299,6 +299,17 @@ class RepliesAreTheirCommands(unittest.TestCase):
         self.assertIn("DICT:result=found", out)
         self.assertNotIn("NO REPLY", out)
 
+    def test_bench_commands_written_with_a_space_take_their_bare_replies(self):
+        # CrossPoint's names (CMD:KEY NEXT) answer a bare KEY_OK, or KEY_ERR for a failure.
+        device = FakeDevice({"KEY NEXT": ["KEY_OK"], "TAP 0.5 0.5": ["TAP_ERR"], "STATE": ["STATE:activity=Home"]})
+        port = connect(device)
+        ok, out = run(port, ["cmd:KEY NEXT", "cmd:TAP 0.5 0.5", "state"])
+        self.assertFalse(ok)
+        self.assertIn("step failed: cmd:TAP 0.5 0.5", out)
+        self.assertNotIn("step failed: cmd:KEY NEXT", out)
+        self.assertNotIn("NO REPLY", out)
+        self.assertIn("STATE:activity=Home", out)
+
     def test_a_log_line_with_error_in_it_does_not_end_a_listing(self):
         device = FakeDevice({"GET:*": ["GET:a=1", "[123] [ERR] [SD] READ_ERROR on sector 7", "GET:b=2", "GET_END:2"]})
         port = connect(device)

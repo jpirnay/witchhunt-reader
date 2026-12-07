@@ -42,6 +42,18 @@ bool parseInt(std::string_view text, int& out);
 // Exactly `count` comma-separated integers ("x,y" for a tap, "x1,y1,x2,y2" for a swipe).
 bool parseIntList(std::string_view text, int* out, size_t count);
 
+// CrossPoint's bench commands (crosspoint-reader#4678), as eink-bench and agent-eyes send them: words split by spaces
+// and tabs, not by ':'.
+//
+// CMD:KEY's key, in any case: CONFIRM, BACK, HOME, NEXT or PREV.
+enum class BenchKey : uint8_t { Confirm, Back, Home, Next, Prev };
+bool parseBenchKey(std::string_view arg, BenchKey& key);
+// CMD:TAP's "<fx> <fy> [<ms>]": a point of the screen as it is shown, as fractions 0..1 of its width and height from
+// the top left ("0", "1", "0.25", ".5"; digits past the sixth decimal are dropped), in millionths, and how long the
+// finger stays down (0 when not given).
+inline constexpr uint32_t kBenchFractionOne = 1000000;
+bool parseBenchTap(std::string_view arg, uint32_t& fx, uint32_t& fy, int& holdMs);
+
 // CMD:HEAP's ballast: "HOLD=<bytes>" or "HOLD=<bytes>,<blocks>", the bytes split over 1..maxBlocks equal blocks.
 bool parseHeapHold(std::string_view arg, int& bytes, int& blocks, int maxBlocks);
 // CMD:HEAP's refusals: "REFUSE=<decodes>" or "REFUSE=<decodes>,<reloads>", each 0..255.

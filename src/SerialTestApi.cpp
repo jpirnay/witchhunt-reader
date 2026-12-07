@@ -41,6 +41,7 @@
 #include <GlyphKey.h>
 #include <GlyphProvider.h>
 #include <GlyphRun.h>
+#include <HalFrontlight.h>
 #include <HalSystem.h>
 #include <HalTiltSensor.h>
 #include <IndicScripts.h>
@@ -59,6 +60,7 @@
 #include "CjkUiFonts.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "MappedInputManager.h"
 #include "SdCardFontGlobals.h"
 #include "SettingsByKey.h"
 #include "TouchUi.h"  // CP_TOUCH_UI
@@ -70,7 +72,8 @@
 #endif
 
 #if SERIAL_TEST_API
-extern GfxRenderer renderer;  // main.cpp: CMD:LAB draws into its frame buffer
+extern GfxRenderer renderer;                   // main.cpp: CMD:LAB draws into its frame buffer
+extern MappedInputManager mappedInputManager;  // main.cpp: CMD:KEY presses its buttons
 #endif
 
 namespace SerialTestApi {
@@ -916,29 +919,21 @@ void cmdLog(const std::string_view arg) {
 
 // ---- TOUCH / SWIPE --------------------------------------------------------------------------
 
-// CMD:TOUCH:<x>,<y>[:LONG] (2 numbers) or CMD:SWIPE:<x1>,<y1>,<x2>,<y2> (4): logical screen pixels
-// as drawn now, mapped to the touch HAL's normalized panel coordinates and queued like a contact.
-// Builds for boards without a digitiser (CP_TOUCH_UI 0: X3, X4) only say so.
-void injectContact(const std::string_view arg, const size_t count, const char* ok, const bool longPress = false) {
 #if CP_TOUCH_UI
-  if (!gpio.hasTouch() || !testRenderer) {
-    reply("TOUCH_ERROR:no touch panel");
-    return;
-  }
-  int xy[4];
+// `count` / 2 points in logical screen pixels as drawn now (one for a tap or a long touch, two for a swipe), mapped to
+// the touch HAL's normalized panel coordinates and queued like a contact. False, with nothing queued, when a point is
+// off the screen.
+bool queueContact(const int* xy, const size_t count, const bool longPress) {
   float n[4];
-  bool onScreen = SerialCommandGrammar::parseIntList(arg, xy, count);
   // The reader's frame, as the touch HAL maps it: a vertical page holds the turned frame as the live one while it
   // draws, and a contact sent then is still a point of the reader's.
   const GfxRenderer::Orientation held = testRenderer->getHeldOrientation();
-  for (size_t i = 0; onScreen && i < count; i += 2) {
-    onScreen = xy[i] >= 0 && xy[i + 1] >= 0 && xy[i] < testRenderer->getScreenWidth(held) &&
-               xy[i + 1] < testRenderer->getScreenHeight(held);
-    if (onScreen) testRenderer->logicalToTap(xy[i], xy[i + 1], n[i], n[i + 1]);
-  }
-  if (!onScreen) {
-    reply("TOUCH_ERROR:not on screen ", arg);
-    return;
+  for (size_t i = 0; i < count; i += 2) {
+    if (xy[i] < 0 || xy[i + 1] < 0 || xy[i] >= testRenderer->getScreenWidth(held) ||
+        xy[i + 1] >= testRenderer->getScreenHeight(held)) {
+      return false;
+    }
+    testRenderer->logicalToTap(xy[i], xy[i + 1], n[i], n[i + 1]);
   }
   if (count == 4) {
     gpio.injectSwipe(n[0], n[1], n[2], n[3]);
@@ -948,6 +943,23 @@ void injectContact(const std::string_view arg, const size_t count, const char* o
     gpio.injectTouch(n[0], n[1]);
   }
   noteEffect(Effect::Input);
+  return true;
+}
+#endif
+
+// CMD:TOUCH:<x>,<y>[:LONG] (2 numbers) or CMD:SWIPE:<x1>,<y1>,<x2>,<y2> (4): logical screen pixels
+// as drawn now. Builds for boards without a digitiser (CP_TOUCH_UI 0: X3, X4) only say so.
+void injectContact(const std::string_view arg, const size_t count, const char* ok, const bool longPress = false) {
+#if CP_TOUCH_UI
+  if (!gpio.hasTouch() || !testRenderer) {
+    reply("TOUCH_ERROR:no touch panel");
+    return;
+  }
+  int xy[4];
+  if (!SerialCommandGrammar::parseIntList(arg, xy, count) || !queueContact(xy, count, longPress)) {
+    reply("TOUCH_ERROR:not on screen ", arg);
+    return;
+  }
   reply(ok);
 #else
   (void)arg;
@@ -971,6 +983,111 @@ void cmdTouch(const std::string_view arg) {
   injectContact(point, 2, "TOUCH_OK", kind == SerialCommandGrammar::PressKind::Long);
 }
 void cmdSwipe(const std::string_view arg) { injectContact(arg, 4, "SWIPE_OK"); }
+
+// ---- KEY / TAP / LIGHT ----------------------------------------------------------------------
+
+// CrossPoint's bench commands, from crosspoint-reader#4678 (Justin Mitchell): CMD:KEY NEXT, CMD:TAP 0.5 0.5 and
+// CMD:LIGHT 40, as eink-bench and agent-eyes send them. They answer as CrossPoint does, with a bare <NAME>_OK or
+// <NAME>_ERR, because those tools look for exactly that line; the reason for an ERR goes to the log.
+void replyBench(const char* name, const char* refusal = nullptr, const std::string_view arg = {}) {
+  if (refusal) {
+    LOG_INF("SER", "%s refused: %s %.*s", name, refusal, static_cast<int>(arg.size()), arg.data());
+    replyf("%s_ERR", name);
+    return;
+  }
+  replyf("%s_OK", name);
+}
+
+// CMD:KEY CONFIRM|BACK|HOME|NEXT|PREV: one press of a mapped button, as a page turner's remote sends it (BleRadio's
+// routeInput), so NEXT and PREV turn the page in the reader and move the selection in a list. HOME goes Home, as
+// CMD:ACT:HOME does.
+void cmdKey(const std::string_view arg) {
+  using SerialCommandGrammar::BenchKey;
+  BenchKey key = BenchKey::Confirm;
+  if (!SerialCommandGrammar::parseBenchKey(arg, key)) {
+    replyBench("KEY", "unknown key", arg);
+    return;
+  }
+  // A held press plays out over its hold; a press now would reach the screen before it ends.
+  if (!heldPresses.idle()) {
+    replyBench("KEY", "busy");
+    return;
+  }
+  using Button = MappedInputManager::Button;
+  Button button = Button::Confirm;
+  switch (key) {
+    case BenchKey::Confirm:
+      button = Button::Confirm;
+      break;
+    case BenchKey::Back:
+      button = Button::Back;
+      break;
+    case BenchKey::Next:
+      button = Button::PageForward;
+      break;
+    case BenchKey::Prev:
+      button = Button::PageBack;
+      break;
+    case BenchKey::Home:
+      activityManager.goHome();
+      noteEffect(Effect::Screen);
+      replyBench("KEY");
+      return;
+  }
+  mappedInputManager.injectRawPress(mappedInputManager.rawIndex(button));
+  noteEffect(Effect::Input);
+  replyBench("KEY");
+}
+
+// CMD:TAP <fx> <fy> [<ms>]: a touch at fractions 0..1 of the screen as it is shown, from its top left. A finger held
+// for the SDK's long-press time or longer is a long touch: InputManager::TOUCH_LONG_PRESS_MS, private to it.
+constexpr int kTouchLongPressMs = 500;
+void cmdTap(const std::string_view arg) {
+  uint32_t fx = 0;
+  uint32_t fy = 0;
+  int holdMs = 0;
+  if (!SerialCommandGrammar::parseBenchTap(arg, fx, fy, holdMs)) {
+    replyBench("TAP", "not a point", arg);
+    return;
+  }
+#if CP_TOUCH_UI
+  if (!gpio.hasTouch() || !testRenderer) {
+    replyBench("TAP", "no touch panel");
+    return;
+  }
+  const GfxRenderer::Orientation held = testRenderer->getHeldOrientation();
+  const int width = testRenderer->getScreenWidth(held);
+  const int height = testRenderer->getScreenHeight(held);
+  // 1 is the far edge, whose last pixel is one short of the width.
+  const int xy[2] = {
+      std::min(width - 1, static_cast<int>(uint64_t{fx} * width / SerialCommandGrammar::kBenchFractionOne)),
+      std::min(height - 1, static_cast<int>(uint64_t{fy} * height / SerialCommandGrammar::kBenchFractionOne))};
+  if (!queueContact(xy, 2, holdMs >= kTouchLongPressMs)) {
+    replyBench("TAP", "not on screen", arg);
+    return;
+  }
+  replyBench("TAP");
+#else
+  replyBench("TAP", "no touch panel");
+#endif
+}
+
+// CMD:LIGHT <percent>: the frontlight's level, 0 for off. Not saved, as on CrossPoint: the settings keep the
+// reader's own level.
+void cmdLight(const std::string_view arg) {
+  int percent = 0;
+  if (!SerialCommandGrammar::parseInt(arg, percent) || percent < 0 || percent > 100) {
+    replyBench("LIGHT", "not a percentage", arg);
+    return;
+  }
+  if (!Frontlight.present()) {
+    replyBench("LIGHT", "no frontlight");
+    return;
+  }
+  if (percent > 0) Frontlight.setBrightness(static_cast<uint8_t>(percent));
+  Frontlight.setOn(percent > 0);
+  replyBench("LIGHT");
+}
 
 // ---- HEAP -----------------------------------------------------------------------------------
 
@@ -2371,6 +2488,7 @@ constexpr Command kCommands[] = {
     {"LOG", &cmdLog},         {"TOUCH", &cmdTouch},   {"SWIPE", &cmdSwipe}, {"SLEEP", &cmdSleep},
     {"REBOOT", &cmdReboot},   {"HEAP", &cmdHeap},     {"TTF", &cmdTtf},     {"FS", &cmdFs},
     {"PAGE", &cmdPage},       {"LAB", &cmdLab},       {"IMU", &cmdImu},     {"LEND", &cmdLend},
+    {"KEY", &cmdKey},         {"TAP", &cmdTap},       {"LIGHT", &cmdLight},
 #if FREEINK_CAP_BLE_HID_HOST
     {"BLE", &cmdBle},
 #endif
@@ -2518,9 +2636,11 @@ bool handleLine(const std::string_view line) {
   const HalPowerManager::Lock fullSpeed;
   powerManager.ensureFullSpeed();
   const std::string_view command = trim(line.substr(kPrefix.size()));
-  std::string_view name;
-  std::string_view arg;
-  splitHead(command, name, arg);
+  // A name ends at ':' or, as CrossPoint's bench commands write it (CMD:KEY NEXT), at a space.
+  const size_t end = command.find_first_of(": \t");
+  const std::string_view name = command.substr(0, end);
+  std::string_view arg = end == std::string_view::npos ? std::string_view() : command.substr(end + 1);
+  if (end != std::string_view::npos && command[end] != ':') arg = trim(arg);
   for (const Command& entry : kCommands) {
     if (name == entry.name) {
       entry.run(arg);

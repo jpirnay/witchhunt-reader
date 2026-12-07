@@ -114,14 +114,20 @@ class LinkUnsynced(Exception):
 
 def failed(line):
     """Whether a reply reports a failure: its type, the text before the first ':', ends in _ERROR or _TIMEOUT
-    (BTN_ERROR:..., IDLE_TIMEOUT:..., CMD_ERROR:...). Only the type: a book title or a file name in the body may hold
-    those words."""
-    return line.split(":", 1)[0].endswith(("_ERROR", "_TIMEOUT"))
+    (BTN_ERROR:..., IDLE_TIMEOUT:..., CMD_ERROR:...), or in _ERR, as CrossPoint's bench commands answer (KEY_ERR).
+    Only the type: a book title or a file name in the body may hold those words."""
+    return line.split(":", 1)[0].endswith(("_ERROR", "_ERR", "_TIMEOUT"))
+
+
+def command_name(text):
+    """The name of CMD:<text>: the text up to ':' or, as CrossPoint's bench commands write it (KEY NEXT), a space.
+    The device trims the text, so this does too."""
+    return re.split(r"[:\s]", text.strip(), maxsplit=1)[0]
 
 
 def reply_prefixes(text):
     """What a reply to CMD:<text> starts with (see OTHER_REPLIES)."""
-    name = text.split(":", 1)[0].strip()
+    name = command_name(text)
     return (f"{name}_", f"{name}:", "CMD_ERROR") + OTHER_REPLIES.get(name, ())
 
 
