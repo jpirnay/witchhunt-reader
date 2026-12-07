@@ -109,14 +109,29 @@ so the change is filmed from its start and timed from the moment the command lef
 ./film.py report turn       # when the panel started and stopped changing, and how far it flashed
 ```
 
-Frame times are the camera driver's own timestamps, on the clock `time.monotonic()` reads, and `report`
-reads the pixels that changed during the film, so it needs no calibration. It takes its noise floor from
-the frames before the command. On the 20MP U3, MJPEG at 1920×1080 ran at 30.0 fps with exposure 3300
-(2026-12-07). The camera sends one frame, pauses about 1.5 s, then streams; `record` drops that first frame.
-Its timestamps step 32 or 36 ms apart, so each end of a change is good to a frame. The device lines that
-came during the film (`Wait complete: refresh (... ms)`) are kept in `film.json`, to set beside what the
-panel did. The analysis follows eink-bench's `turn.py` by Justin Mitchell
-(<https://github.com/itsthisjustin/eink-bench>).
+Frame times are the camera driver's own timestamps, on the clock `time.monotonic()` reads. `report` needs no
+calibration: of the blocks of pixels that changed, it measures the one whose change came in one burst, so a
+hand moving beside the stand is left out, and it times each frame's progress from the old picture to the new
+one over that block, with thresholds from the frames at rest before the command. It prints when the change
+reached 10, 50 and 90 %, how far the panel flashed darker or lighter than both ends, and the device's lines
+from the film (`Wait complete: ...`), and writes a contact sheet with one contrast stretch for every tile.
+The analysis follows eink-bench's `turn.py` by Justin Mitchell (<https://github.com/itsthisjustin/eink-bench>).
+
+On the 20MP U3, MJPEG at 1920×1080 runs at 30.0 fps with exposure 3300, about a quarter as bright as a
+still: the X4 Pro's white page read about 60, so a glyph changes by only 10-30 levels (2026-12-07). The
+camera sends one frame, pauses about 1.5 s, then streams; `record` drops that first frame. Its timestamps
+step 32 or 36 ms apart, so each time is good to a frame.
+
+The X4 Pro on the stand, 2026-12-07, a development build in a book:
+
+| Film | 10 % | 50 % | 90 % | Flash | Device |
+|---|---|---|---|---|---|
+| Page turn (`BTN:RIGHT`) | 546 ms | 608 ms | 731 ms | none: a crossfade | `8179_text_DRF (530 ms)` ended at 1008 ms |
+| Page turn, again | 557 ms | 618 ms | 750 ms | none | the same |
+| Book to Home (`BTN:BACK`) | 696 ms | 1254 ms | 1477 ms | 10 levels below both ends, dark from 690 to 1220 ms | `8179_DRF (1493 ms)` ended at 2046 ms |
+
+The page turn shows nothing in the last 200 ms of its waveform. Going Home holds the panel dark for half a
+second, flashes white, and its last few percent creep in until the waveform ends.
 
 ## The tests
 

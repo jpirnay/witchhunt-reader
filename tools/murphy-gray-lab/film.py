@@ -13,10 +13,11 @@ Frame times are the camera driver's buffer timestamps (CLOCK_MONOTONIC, the cloc
 are measured from the moment the command left the host, not from when Python got round to a frame. A frame's
 timestamp is taken as it arrives, so the light in it was gathered up to a frame period earlier.
 
-The change timing, the per-frame differences from the first and the last frame and the contact sheet follow
-eink-bench's turn.py by Justin Mitchell (https://github.com/itsthisjustin/eink-bench), with his permission.
-Where turn.py reads a fixed box of the frame, `report` reads the pixels that changed during the film, so it needs
-no calibration and works at any framing and capture size.
+`report` finds the panel without a calibration: among the blocks of pixels that changed, the one whose change came
+in one burst. Each frame's progress is how far it has gone from the old picture to the new one over those pixels, so
+a dim frame or a faint change still times cleanly; its residual is how far it lies off that path (a flash, a
+crossfade's overlap). The change timing, the contact sheet and the idea of filming the refresh come from eink-bench's
+turn.py by Justin Mitchell (https://github.com/itsthisjustin/eink-bench), with his permission.
 """
 import argparse
 import fcntl
@@ -32,7 +33,7 @@ import time
 from fractions import Fraction
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 import cam
 
@@ -237,23 +238,173 @@ def record(args):
 
 
 def load_frames(folder, film, reduce):
-    """Luma of every frame. JPEG decodes straight to a fraction of its size, which costs a fraction of the time."""
+    """Luma of every frame, softened over 3x3 pixels. JPEG decodes straight to a fraction of its size, which costs a
+    fraction of the time; the blur takes most of the sensor's per-pixel noise and keeps glyph-sized detail."""
     images = []
     for entry in film["frames"]:
         image = Image.open(folder / entry["file"])
         image.draft("L", (image.width // reduce, image.height // reduce))
-        images.append(image.convert("L"))
+        images.append(image.convert("L").filter(ImageFilter.BoxBlur(1)))
     return images
 
 
-def changed_mask(images, threshold):
-    """The pixels whose level moved by more than `threshold` at some point in the film: the part of the panel
-    the refresh touched. Gentle blurring first, so single noisy pixels do not count."""
-    low, high = images[0], images[0]
+def frame_noise(images):
+    """Mean per-pixel difference between neighbouring frames of a still scene."""
+    pairs = list(zip(images, images[1:]))
+    return statistics.mean(ImageStat.Stat(ImageChops.difference(a, b)).mean[0] for a, b in pairs)
+
+
+def average(images):
+    result = images[0]
+    for index, image in enumerate(images[1:], start=2):
+        result = Image.blend(result, image, 1 / index)
+    return result
+
+
+def rest_frames(rows_or_images, times):
+    """The frames at rest before the command, or else the last few, where the panel has settled. Only the later
+    half of those before the command: the camera's own level still settled by about 1 % in the first half second
+    of the X4 Pro's film (a white card beside the device, 2026-12-07)."""
+    before = [item for t, item in zip(times, rows_or_images) if t < 0]
+    before = before[len(before) // 2 :]
+    return before if len(before) >= 3 else list(rows_or_images)[-6:]
+
+
+def binary(image, threshold):
+    return image.point(lambda value: 255 if value > threshold else 0)
+
+
+def connected_blocks(mask, cell=16, reach=2):
+    """Boxes around the connected blocks of changed pixels, on a grid of cells, largest first, with their cell
+    counts. A cell counts when a twentieth of it changed; cells up to `reach` apart join one block, so a page's
+    paragraphs, a gap of a line or two between them, stay one block."""
+    columns, lines = -(-mask.width // cell), -(-mask.height // cell)
+    density = mask.resize((columns, lines), Image.Resampling.BOX).tobytes()
+    active = {i for i, value in enumerate(density) if value > 255 // 20}
+    found, seen = [], set()
+    for start in sorted(active):
+        if start in seen:
+            continue
+        seen.add(start)
+        stack, members = [start], []
+        while stack:
+            index = stack.pop()
+            members.append(index)
+            y, x = divmod(index, columns)
+            for dy in range(-reach, reach + 1):
+                for dx in range(-reach, reach + 1):
+                    other = (y + dy) * columns + x + dx
+                    if 0 <= y + dy < lines and 0 <= x + dx < columns and other in active and other not in seen:
+                        seen.add(other)
+                        stack.append(other)
+        ys, xs = zip(*(divmod(index, columns) for index in members))
+        found.append((len(members), (min(xs) * cell, min(ys) * cell, min(mask.width, (max(xs) + 1) * cell),
+                                     min(mask.height, (max(ys) + 1) * cell))))  # fmt: skip
+    return sorted(found, reverse=True)
+
+
+def burst(images, times, mask, box, window_ms=500):
+    """The largest share of a block's frame-to-frame change that falls inside one window of `window_ms`. A
+    refresh does most of its changing at once; a hand or a shadow moving beside the stand spreads its change over
+    the film. On the X4 Pro's first film a person at the frame's edge changed more pixels than the page did
+    (2026-12-07), so the size of a block cannot tell which one the panel is."""
+    crop_mask = mask.crop(box)
+    activity = [ImageStat.Stat(ImageChops.difference(a.crop(box), b.crop(box)), crop_mask).mean[0]
+                for a, b in zip(images, images[1:])]  # fmt: skip
+    # Sensor noise changes every frame a little: taken out, so a long film does not dilute a short refresh.
+    floor = statistics.median(activity)
+    activity = [max(0.0, value - floor) for value in activity]
+    total = sum(activity)
+    if total <= 0:
+        return 0.0
+    best, left = 0.0, 0
+    running = 0.0
+    for right, value in enumerate(activity):
+        running += value
+        while times[right + 1] - times[left + 1] > window_ms:
+            running -= activity[left]
+            left += 1
+        best = max(best, running / total)
+    return best
+
+
+def analyse(images, times, box_mask=None):
+    """Per frame: how far it has gone from the first frame to the last (progress, 0 to 1, over the pixels that end
+    up different), how far it lies off that straight path (residual, mean levels: the in-between states, ghosts and
+    flashes) and its mean level over the pixels that changed. The thresholds come from the noise of frames at rest:
+    those before the command, or else the last few, where the panel has settled.
+
+    A dim frame was what broke a fixed threshold: at 30 fps the X4 Pro's white read about 60 and a glyph changed by
+    10-30 levels, so the pixels over a fixed swing of 24 were mostly noise at glyph edges (2026-12-07). Progress
+    sums every changed pixel's move, so it stays clear of the noise however dim the frame is."""
+    rest = rest_frames(images, times)
+    noise = frame_noise(rest)
+    # The old and the new picture, each averaged over three frames: the frames just before the command, and the last.
+    before_frames = [image for t, image in zip(times, images) if t < 0][-3:] or images[:1]
+    first, last = average(before_frames), average(images[-3:])
+    net = binary(ImageChops.difference(first, last), max(4, 6 * noise))
+    low, high = first, first
     for image in images[1:]:
         low, high = ImageChops.darker(low, image), ImageChops.lighter(high, image)
-    spread = ImageChops.subtract(high, low)
-    return spread.point(lambda value: 255 if value > threshold else 0)
+    swing = binary(ImageChops.subtract(high, low), max(8, 12 * noise))
+    candidates = []
+    if box_mask is None:
+        mask = ImageChops.lighter(net, swing)
+        blocks = connected_blocks(mask.filter(ImageFilter.MinFilter(3)))  # a lone pixel over the threshold is noise
+        if not blocks:
+            return None
+        # The panel is the block whose change came in one burst; blocks under a tenth of the largest are specks.
+        blocks = [block for block in blocks if block[0] >= max(4, blocks[0][0] // 10)][:5]
+        candidates = sorted(((burst(images, times, mask, box), box) for _, box in blocks), reverse=True)
+        box_mask = Image.new("L", mask.size, 0)
+        box_mask.paste(255, candidates[0][1])
+        mask = ImageChops.multiply(mask, box_mask)
+    else:
+        mask = box_mask
+    net = ImageChops.multiply(net, box_mask)
+    region = box_mask
+    flat_mask, flat_net = mask.tobytes(), net.tobytes()
+    where = [i for i, value in enumerate(flat_mask) if value]
+    moving = [i for i, value in enumerate(flat_net) if value]
+    if not where:
+        return None
+    before, after = first.tobytes(), last.tobytes()
+    delta = {i: after[i] - before[i] for i in moving}
+    scale = sum(d * d for d in delta.values())
+    rows = []
+    for t, image in zip(times, images):
+        data = image.tobytes()
+        progress = sum((data[i] - before[i]) * d for i, d in delta.items()) / scale if scale else 0.0
+        residual = statistics.mean(abs(data[i] - before[i] - progress * delta.get(i, 0)) for i in where)
+        mean = statistics.mean(data[i] for i in where)
+        rows.append({"t_ms": t, "mean": round(mean, 2), "progress": round(progress, 3), "residual": round(residual, 2)})
+    return {"rows": rows, "noise": noise, "area": len(where) / len(flat_mask), "net_area": len(moving) / len(flat_mask),
+            "bounds": region.getbbox(), "candidates": candidates}  # fmt: skip
+
+
+def change_window(rows, times, threshold=None):
+    """Indices of the first frame that left the old picture and of the first from which the new one held, and the
+    thresholds used. A film with no net change (a flash back to the same page) is timed on its residual alone."""
+    rest = rest_frames(rows, times)
+    step = threshold or max(0.05, 3 * max(abs(row["progress"]) for row in rest))
+    off = max(1.0, 3 * max(row["residual"] for row in rest))
+    moved = [i for i, row in enumerate(rows) if abs(row["progress"]) > step or row["residual"] > off]
+    if not moved:
+        return None
+    unsettled = [i for i, row in enumerate(rows) if abs(1 - row["progress"]) > step or row["residual"] > off]
+    if all(row["progress"] == 0.0 for row in rows):
+        unsettled = moved
+    end = min(len(rows) - 1, unsettled[-1] + 1) if unsettled else moved[0]
+    return moved[0], end, step, off
+
+
+def crossing(rows, start, share):
+    """When progress first reached `share` from the change's start on, between frames, or None."""
+    for previous, row in zip(rows[max(0, start - 1) :], rows[start:]):
+        if row["progress"] >= share > previous["progress"]:
+            fraction = (share - previous["progress"]) / (row["progress"] - previous["progress"])
+            return previous["t_ms"] + fraction * (row["t_ms"] - previous["t_ms"])
+    return None
 
 
 def report(args):
@@ -262,35 +413,21 @@ def report(args):
     reduce = args.reduce
     images = load_frames(folder, film, reduce)
     times = [entry["t_ms"] for entry in film["frames"]]
-    if len(images) < 3:
+    if len(images) < 8:
         raise SystemExit("too few frames")
+    box_mask = None
     if args.box:
         x0, y0, x1, y1 = (round(int(v) / reduce) for v in args.box.split(","))
-        images = [image.crop((x0, y0, x1, y1)) for image in images]
-        mask = Image.new("L", images[0].size, 255)
-    else:
-        mask = changed_mask(images, args.mask_threshold)
-    area = ImageStat.Stat(mask).mean[0] / 255
-    if area < 0.001:
+        box_mask = Image.new("L", images[0].size, 0)
+        box_mask.paste(255, (x0, y0, x1, y1))
+    result = analyse(images, times, box_mask)
+    if result is None or result["area"] < 0.0005:
         raise SystemExit("nothing changed during the film (give --box to measure a region anyway)")
-    bounds = mask.getbbox()
-    first, last = images[0], images[-1]
-    rows = []
-    for t, image in zip(times, images):
-        mean = ImageStat.Stat(image, mask).mean[0]
-        from_first = ImageStat.Stat(ImageChops.difference(image, first), mask).mean[0]
-        to_last = ImageStat.Stat(ImageChops.difference(image, last), mask).mean[0]
-        rows.append({"t_ms": t, "mean": round(mean, 2), "from_first": round(from_first, 2), "to_last": round(to_last, 2)})
-    # The noise floor: how much frames differ from the first while the panel is still at rest, before the command.
-    rest = [row["from_first"] for row in rows[1:] if row["t_ms"] < 0]
-    noise = max(rest) if rest else None
-    threshold = args.threshold if args.threshold else max(1.5, 3 * noise) if noise is not None else 1.5
-    changing = [i for i, row in enumerate(rows) if row["from_first"] > threshold]
-    settling = [i for i, row in enumerate(rows) if row["to_last"] > threshold]
-    if not changing:
-        raise SystemExit(f"no frame differs from the first by more than {threshold:.2f}")
-    start, end = changing[0], (settling[-1] + 1 if settling else changing[0])
-    end = min(end, len(rows) - 1)
+    rows = result["rows"]
+    window = change_window(rows, times, args.threshold)
+    if window is None:
+        raise SystemExit("no frame left the first one's picture by more than the noise")
+    start, end, step, off = window
     # A flash: the panel goes darker (or lighter) than both where it began and where it ended.
     ends = (rows[0]["mean"], rows[-1]["mean"])
     darkest = min(rows[start : end + 1], key=lambda row: row["mean"])
@@ -298,31 +435,59 @@ def report(args):
     dip = min(ends) - darkest["mean"]
     rise = lightest["mean"] - max(ends)
     summary = {
-        "frames": len(rows), "fps": film.get("fps_measured"), "changed_area": round(area, 4), "threshold": round(threshold, 2),
-        "noise": None if noise is None else round(noise, 2), "start_ms": rows[start]["t_ms"],
-        "settled_ms": rows[end]["t_ms"], "mean_before": ends[0], "mean_after": ends[1],
-        "darkest": darkest, "lightest": lightest, "flash_dark": round(dip, 2), "flash_light": round(rise, 2),
+        "frames": len(rows), "fps": film.get("fps_measured"), "changed_area": round(result["area"], 4),
+        "net_area": round(result["net_area"], 4), "noise": round(result["noise"], 2), "progress_threshold": round(step, 3),
+        "residual_threshold": round(off, 2), "start_ms": rows[start]["t_ms"], "settled_ms": rows[end]["t_ms"],
+        "mean_before": ends[0], "mean_after": ends[1], "darkest": darkest, "lightest": lightest,
+        "flash_dark": round(dip, 2), "flash_light": round(rise, 2),
+        "region": [v * reduce for v in result["bounds"]],
+        "most_off": max(rows[start : end + 1], key=lambda row: row["residual"]),
     }  # fmt: skip
     (folder / "report.json").write_text(json.dumps({"summary": summary, "rows": rows}, indent=1))
     period = 1000 / film["fps_measured"] if film.get("fps_measured") else 0
     command = f"CMD:{film['command']}" if film.get("command") else "the first frame"
-    print(f"{args.name}: {len(rows)} frames, {period:.0f} ms apart; {100 * area:.1f} % of the frame changed; "
-          f"threshold {threshold:.2f}" + (f" (noise at rest {noise:.2f})" if noise is not None else " (no frames at rest)"))
+    print(f"{args.name}: {len(rows)} frames, {period:.0f} ms apart; {100 * result['area']:.1f} % of the frame changed, "
+          f"{100 * result['net_area']:.1f} % for good; noise {result['noise']:.2f} levels a pixel")
+    scale = reduce
+    for k, (score, box) in enumerate(result["candidates"]):
+        print(f"  {'measured' if k == 0 else 'left out'}: frame box {tuple(v * scale for v in box)}, "
+              f"{100 * score:.0f} % of its change within 500 ms")
     print(f"  changing from {rows[start]['t_ms']:.0f} ms to {rows[end]['t_ms']:.0f} ms after {command} "
-          f"({rows[end]['t_ms'] - rows[start]['t_ms']:.0f} ms, each end within one frame)")
+          f"({rows[end]['t_ms'] - rows[start]['t_ms']:.0f} ms, each end within one frame; thresholds: progress "
+          f"{100 * step:.0f} %, residual {off:.1f})")
+    marks = {share: crossing(rows, max(0, start - 1), share) for share in (0.1, 0.5, 0.9)}
+    summary["progress_ms"] = {f"{round(100 * share)}%": None if t is None else round(t) for share, t in marks.items()}
+    (folder / "report.json").write_text(json.dumps({"summary": summary, "rows": rows}, indent=1))
+    if all(t is not None for t in marks.values()):
+        print(f"  10 % of the change at {marks[0.1]:.0f} ms, 50 % at {marks[0.5]:.0f} ms, 90 % at {marks[0.9]:.0f} ms "
+              f"(between frames)")
     print(f"  mean {ends[0]:.1f} before, {ends[1]:.1f} after; darkest {darkest['mean']:.1f} at {darkest['t_ms']:.0f} ms "
           f"({dip:+.1f} below both ends), lightest {lightest['mean']:.1f} at {lightest['t_ms']:.0f} ms ({rise:+.1f} above)")
     for row in rows[max(0, start - 1) : min(len(rows), end + 2)]:
-        print(f"  t={row['t_ms']:7.0f}  mean={row['mean']:6.1f}  from-first={row['from_first']:5.1f}  "
-              f"to-last={row['to_last']:5.1f}")
+        print(f"  t={row['t_ms']:7.0f}  mean={row['mean']:6.1f}  progress={100 * row['progress']:6.1f} %  "
+              f"residual={row['residual']:5.1f}")
     for t, line in film.get("lines", []):
-        if any(key in line for key in ("refresh", "Wait complete", "_OK", "_ERROR", "Entering")):
+        if any(key in line for key in ("refresh", "Wait complete", "_OK", "_ERROR", "Entering", "page complete")):
             print(f"  device {t:6d} ms: {line}")
     selected = list(range(max(0, start - 1), min(len(rows), end + 2)))
     if len(selected) > args.sheet_max:
-        step = len(selected) / args.sheet_max
-        selected = [selected[round(i * step)] for i in range(args.sheet_max)]
+        step_k = len(selected) / args.sheet_max
+        selected = [selected[round(i * step_k)] for i in range(args.sheet_max)]
+    bounds = result["bounds"]
     crops = [images[i].crop(bounds) for i in selected]
+    # One stretch for every tile, from all of them together: a stretch per tile would lift a dark flash to look
+    # like the frames around it.
+    histogram = [sum(counts) for counts in zip(*(crop.histogram() for crop in crops))]
+    total, low, high, seen = sum(histogram), 0, 255, 0
+    for level, count in enumerate(histogram):
+        seen += count
+        if seen <= total // 100:
+            low = level
+        if seen >= total - total // 100:
+            high = level
+            break
+    span = max(1, high - low)
+    crops = [crop.point(lambda v: max(0, min(255, (v - low) * 255 // span))) for crop in crops]
     tile_w = 200
     tile_h = max(1, round(tile_w * crops[0].height / crops[0].width))
     columns = 8
@@ -359,8 +524,7 @@ def main():
     rep = steps.add_parser("report", help="when the panel changed, and the frames that show it")
     rep.add_argument("name")
     rep.add_argument("--box", help="x0,y0,x1,y1 in frame pixels, instead of the pixels that changed")
-    rep.add_argument("--threshold", type=float, help="mean difference that counts as changed (default from noise)")
-    rep.add_argument("--mask-threshold", type=int, default=24, help="level swing that puts a pixel in the region")
+    rep.add_argument("--threshold", type=float, help="share of the change (0-1) that counts as moved (default: noise)")
     rep.add_argument("--reduce", type=int, default=2, choices=(1, 2, 4, 8), help="decode frames at 1/N size")
     rep.add_argument("--sheet-max", type=int, default=48)
     args = parser.parse_args()
