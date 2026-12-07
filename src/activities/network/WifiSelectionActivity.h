@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "activities/Activity.h"
+#include "network/WifiJoinWatch.h"
 #include "util/ButtonNavigator.h"
 
 // Structure to hold WiFi network information
@@ -109,6 +110,12 @@ class WifiSelectionActivity final : public Activity {
   uint16_t evtIdGotIp = 0;
   uint16_t evtIdStaStart = 0;
   uint16_t evtIdDisconnected = 0;
+
+  // The auto-connect's reports that the last network is missing (WifiJoinWatch): it gives up at the third, not
+  // at CONNECTION_TIMEOUT_MS. Only that join, and only until its first link: a network picked from the list, and
+  // the auto-cycle's candidates, were in the scan seconds before, so a report there is a missed sweep; after a link
+  // the mesh move's pinned scan (WifiApChoice) can report one with the network there.
+  WifiJoinWatch joinWatch;
 
   // `headerSubtitle` is the network count render() gives the header: the list and the legend stay
   // above the line Base keeps for it.
