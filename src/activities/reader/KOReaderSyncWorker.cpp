@@ -18,6 +18,8 @@
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
+#include "network/WifiJoinTally.h"
+#include "network/WifiJoinWatch.h"
 
 namespace {
 constexpr unsigned long AUTO_CONNECT_TIMEOUT_MS = 10000;
@@ -78,14 +80,24 @@ bool connectToSavedNetwork(const unsigned long timeoutMs) {
 
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
+  // Away from the network the join gives up at the third report that it is missing, not at timeoutMs.
+  WifiJoinWatch watch;
+  watch.start();
   WiFi.begin(ssid.c_str(), password.c_str());
 
   const unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs) {
+  while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs && !watch.networkMissing()) {
     vTaskDelay(pdMS_TO_TICKS(200));
   }
+  const bool missing = watch.networkMissing();
+  watch.stop();
   if (WiFi.status() != WL_CONNECTED) {
-    LOG_INF("KOSyncWorker", "Auto-connect to %s timed out", ssid.c_str());
+    if (missing) {
+      LOG_INF("KOSyncWorker", "Auto-connect: %s not found after %u sweeps (+%lu ms)", ssid.c_str(),
+              static_cast<unsigned>(wifi_join::MISSING_AFTER_REPORTS), millis() - start);
+    } else {
+      LOG_INF("KOSyncWorker", "Auto-connect to %s timed out", ssid.c_str());
+    }
     WiFi.disconnect(false);
     return false;
   }
