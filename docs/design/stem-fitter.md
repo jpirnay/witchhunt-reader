@@ -286,6 +286,47 @@ The table compares unhinted, FreeType's auto-hinter and the fitter:
 
   They are kept in the reference only as a possible "sharper" choice later.
 
+### On the X4 Pro
+
+A camera A/B was run on 2026-12-07 with `tools/camera-lab`. The two builds differed only in `kStemFitVersion`: 0
+(off) and 1. Each build drew one page per font, in 2-bit AA, at 10, 12 and 14 pt:
+
+- a Noto Serif SC subset (CFF), drawn by the engine;
+- a Merriweather subset (TrueType), drawn by the engine;
+- the same two fonts as `.cpfont` files from FreeType's auto-hinter. They draw the same bytes under both builds, so
+  they serve as the reference and the drift check.
+
+Two sources were measured:
+
+- **The camera** gives the levels. It resolves about 2.7 camera pixels per panel pixel and the lens blurs, so a
+  level is a local mean.
+- **The `SCREENSHOT` of the B/W plane** is exact but shows no grays.
+
+Figures at 10 / 12 / 14 pt, unfitted → fitted (auto-hinter in brackets):
+
+| Measure | Noto Serif SC | Merriweather |
+|---|---|---|
+| Darkest 1 % of the page, camera level (0 black, 255 white) | 149.8 / 135.8 / 115.7 → 149.9 / 121.2 / 100.2 (146.7 / 120.3 / 99.9) | 90.6 / 81.4 / 62.4 → 86.9 / 58.6 / 55.2 (87.1 / 60.5 / 55.5) |
+| Edge energy, camera (mean gradient) | 6.2 / 7.4 / 8.6 → 6.4 / 8.0 / 9.6 (6.6 / 8.1 / 9.6) | 14.8 / 15.4 / 14.6 → 15.6 / 16.5 / 15.4 (15.6 / 15.5 / 14.9) |
+| Black pixels in the B/W plane | 38,239 / 41,077 / 44,023 → 35,099 / 38,973 / 39,537 (35,655 / 39,329 / 39,819) | n/a |
+| Share of horizontal black runs 3 px wide, B/W plane | .086 / .168 / .326 → .080 / .124 / .177 (.078 / .130 / .181) | .523 / .478 / .335 → .648 / .554 / .145 (.630 / .580 / .102) |
+
+The noise floor is the mean level difference per panel pixel between two shots of one page. It was 1.2-2.3 for the
+same build and 1.3-2.7 for the auto-hinted fonts across builds, with one outlier at 5.0 (Merriweather 12 pt). The
+fitted Noto Serif SC page came closer to the auto-hinted page: from 5.2 to 3.8 at 12 pt and from 5.3 to 3.7 at
+14 pt. At 10 pt it did not (3.1 to 3.4).
+
+The Latin pages are not compared pixel by pixel: the engine's page and the `.cpfont` page lay out differently.
+
+In short:
+
+- Fitted, both fonts measure as the auto-hinter does: in darkness, in edges, and in the stroke widths of the B/W
+  plane.
+- The B/W plane of the CJK page shows the gain: unfitted strokes straddle two pixels unevenly, fitted ones are
+  single clean strokes.
+- At 10 pt the CJK camera figures hardly move, although the B/W plane changes as at the larger sizes: 8 % fewer
+  black pixels, against 5 % at 12 pt and 10 % at 14 pt. The camera does not resolve that page's difference.
+
 ## 5. Tests and cost
 
 - `test/ttf_rasterizer/TtfStemFitTest.cpp` compares every glyph of six fonts at 8, 10, 12, 14 and 20 pt with the
@@ -336,7 +377,7 @@ The table compares unhinted, FreeType's auto-hinter and the fitter:
 The device checks are listed in `docs/future_work/stem-fitter.md`:
 
 - making it faster, since CJK glyphs cost more than estimated (section 5);
-- the look on the panels (camera A/B);
+- the look on the X3, and of sans fonts (the X4 Pro A/B is in section 4);
 - B/W pages, where a 0.75 px hairline turns black;
 - synthetic bold and italic;
 - the shaped scripts;

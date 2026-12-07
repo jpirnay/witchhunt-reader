@@ -1,8 +1,8 @@
 # Stem fitter: device checks and follow-ups
 
 The stem fitter (`lib/EpdFont/ttf/TtfStemFit.cpp`, record `docs/design/stem-fitter.md`) was measured on the host:
-point for point against its reference, and against FreeType's auto-hinter on 2-bit images. On a device, only its
-time has been measured so far (on the X3).
+point for point against its reference, and against FreeType's auto-hinter on 2-bit images. On devices, the X3
+measured its time and the X4 Pro was compared with the auto-hinter through the camera, both on 2026-12-07.
 
 ## Time on the C3
 
@@ -26,12 +26,14 @@ unfitted. What remains to be done:
 
 ## The look on the panels
 
-Use a camera A/B (`tools/camera-lab`), fitted against unfitted, at 10, 12 and 14 pt, on the X4 Pro and then the X3:
+The X4 Pro A/B covered a Song/Ming CJK font (Noto Serif SC) and a Latin serif (Merriweather) at 10, 12 and 14 pt
+(design 4, "On the X4 Pro"). Fitted, both measured as FreeType's auto-hinter does. Still to do:
 
-- a Song/Ming CJK font and a sans CJK font;
-- a Latin serif and a Latin sans.
+- run the same on the X3;
+- a sans CJK font and a Latin sans.
 
-Look for these, which the host numbers cannot settle:
+The camera resolves about 2.7 camera pixels per panel pixel, and the `SCREENSHOT` holds only the B/W plane, so
+these questions are still open:
 
 - gray columns that sit on the same side in every stem;
 - even weight along a line;
