@@ -13,6 +13,7 @@
 #include "TtfStemFit.h"
 #include "TtfTestUtil.h"
 #include "stem_fit_golden.h"
+#include "ttf_raster_golden.h"
 
 using namespace ttf;
 using namespace ttf_test;
@@ -205,6 +206,29 @@ TEST_F(StemFitRules, LeavesAGlyphAboveTheSizeCapAlone) {
   // 49 px: 113 and 183 units are 5.537 and 8.967 px, unmoved.
   EXPECT_EQ(354, xMin);
   EXPECT_EQ(574, xMax);
+}
+
+TEST(StemFitBench, TheDeviceBenchExpectsThisOutput) {
+  // bench/ttf_raster_main.cpp computes the same hash on the device: every glyph of Source Serif 4 Caption at 14 pt,
+  // fitted with the references measured on its 'o', as the bitmaps the engine draws, in the bench's block.
+  const std::vector<uint8_t> data = readFont("SourceSerif4Caption/SourceSerif4Caption-Regular.ttf");
+  FontBytes bytes(data.data(), static_cast<uint32_t>(data.size()));
+  Face face;
+  ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
+  Rasterizer rasterizer;
+  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(40), kPoolBytesFlash, true, true, true)));
+  const uint32_t ppem = ppemFromPoints(14);
+  const StemFitReferences references = measure(rasterizer, bytes, face, ppem);
+  uint32_t hash = ttf_golden::kSeed;
+  for (uint16_t g = 0; g < face.numGlyphs; ++g) {
+    EpdGlyph metrics{};
+    Status status = rasterizer.load(bytes, face, g, ppem, &metrics);
+    if (status == Status::Ok) status = rasterizer.fit(references, !face.italic, &metrics);
+    if (status == Status::Ok) status = rasterizer.rasterize(rasterizer.output());
+    if (status != Status::Ok) continue;
+    hash = ttf_golden::hashGlyph(hash, g, metrics, rasterizer.output());
+  }
+  EXPECT_EQ(ttf_golden::kSerifRegular14ptFitted, hash) << std::hex << hash;
 }
 
 TEST(StemFit, PlansRoomForTheMoves) {

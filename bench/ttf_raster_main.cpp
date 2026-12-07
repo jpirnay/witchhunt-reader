@@ -7,7 +7,10 @@
 // italic_14pt_pool4k and italic_40pt_pool4k), emboldened then slanted (bolditalic_14pt_pool4k), and the kanji slanted
 // (<name>_kanji_12pt_pool8k_italic). Then the kana and kanji of a Japanese subset at
 // 12 pt, as CFF with and without subroutines and as TrueType (test/fixtures/fonts/README.md): what decoding a
-// charstring costs on a store miss. Ends with "=== done ===".
+// charstring costs on a store miss. Then the stem fitter (TtfStemFit.h): the same glyphs unfitted, fitted and unfitted
+// again (fit_<font>_<pt>pt_plain, _fit, _plain2, and emboldened _bold, _boldfit), what measuring a face's references on
+// its 'o' costs, and the loop task's stack after it; fitted Caption at 14 pt must equal the host's hash. Ends with
+// "=== done ===".
 //
 // Build & flash: pio run -e bench_ttf_raster -t upload
 #include <Arduino.h>
@@ -20,6 +23,7 @@
 #include <esp_timer.h>
 #include <ttf/TtfFamily.h>
 #include <ttf/TtfRasterizer.h>
+#include <ttf/TtfStemFit.h>
 
 #include "ttf_raster_golden.h"
 
@@ -48,10 +52,12 @@ struct Run {
 };
 
 // The glyphs of `glyphs` (count of them), or every glyph of the face when it is null. `bold`: each is emboldened
-// between load and rasterize, the three timed together as a store miss for a synthetic bold style. `slant`: each is
-// sheared after the emboldening, timed with the rest, for a synthetic italic or bold italic style.
+// between load and rasterize, the three timed together as a store miss for a synthetic bold style. `fit`: each is
+// fitted with these references after the emboldening, as TtfFont::load() does. `slant`: each is sheared after that,
+// timed with the rest, for a synthetic italic or bold italic style.
 Run renderGlyphs(Rasterizer& rasterizer, FontBytes& bytes, const Face& face, const uint16_t* glyphs, uint32_t count,
-                 const uint32_t ppem26_6, const bool bold = false, const bool slant = false) {
+                 const uint32_t ppem26_6, const bool bold = false, const bool slant = false,
+                 const StemFitReferences* fit = nullptr) {
   Run run;
   for (uint32_t i = 0; i < count; ++i) {
     const uint32_t g = glyphs ? glyphs[i] : i;
@@ -59,6 +65,7 @@ Run renderGlyphs(Rasterizer& rasterizer, FontBytes& bytes, const Face& face, con
     const int64_t start = esp_timer_get_time();
     Status status = rasterizer.load(bytes, face, static_cast<uint16_t>(g), ppem26_6, &metrics);
     if (status == Status::Ok && bold) status = rasterizer.embolden(emboldenStrength(ppem26_6), &metrics);
+    if (status == Status::Ok && fit) status = rasterizer.fit(*fit, !face.italic && !slant, &metrics);
     if (status == Status::Ok && slant) status = rasterizer.slant(&metrics);
     if (status == Status::Ok) status = rasterizer.rasterize(rasterizer.output());
     const int64_t us = esp_timer_get_time() - start;
@@ -163,6 +170,60 @@ bool flashRead(void* ctx, const uint32_t offset, void* dst, const uint32_t len) 
   return true;
 }
 
+// The references as TtfFontSet::fitReferences() measures them: the OS/2 lines, then 'o' loaded (and emboldened) and
+// read. `us`: what that took.
+StemFitReferences measureReferences(Rasterizer& rasterizer, FontBytes& bytes, const Face& face, const uint32_t ppem26_6,
+                                    const bool bold, int64_t* us) {
+  const int64_t start = esp_timer_get_time();
+  StemFitReferences references = stemFitLines(face, ppem26_6);
+  const uint16_t o = glyphIndex(bytes, face, 'o');
+  if (o != 0) {
+    EpdGlyph metrics{};
+    Status status = rasterizer.load(bytes, face, o, ppem26_6, &metrics);
+    if (status == Status::Ok && bold) status = rasterizer.embolden(emboldenStrength(ppem26_6), &metrics);
+    if (status == Status::Ok) rasterizer.measureStemFit(&references);
+  }
+  *us = esp_timer_get_time() - start;
+  return references;
+}
+
+// The stem fitter on a store miss: `glyphs` (or every glyph) at `points`, unfitted, fitted and unfitted again, then
+// emboldened without and with the fit. The block is the engine's for a family planned to 40 pt with every synthesis,
+// so the plain and fitted runs share it. `golden`: the fitted run's hash must equal it (0: not checked).
+void benchStemFit(const char* name, FontBytes& bytes, const Face& face, const uint16_t* glyphs, const uint32_t count,
+                  const uint32_t points, const uint32_t golden) {
+  const uint32_t ppem = ppemFromPoints(points);
+  Rasterizer rasterizer;
+  if (!rasterizer.allocate(planScratch(face, ppemFromPoints(40), kPoolBytesFlash, true, true, true))) {
+    Serial.printf("fit_%s: FATAL: scratch block\n", name);
+    return;
+  }
+  int64_t regularUs = 0;
+  int64_t boldUs = 0;
+  const StemFitReferences regular = measureReferences(rasterizer, bytes, face, ppem, false, &regularUs);
+  const StemFitReferences bold = measureReferences(rasterizer, bytes, face, ppem, true, &boldUs);
+  Serial.printf("fit_%s_%upt references: %lldus (bold %lldus), std %d/%d (bold %d/%d), x-height row %d of %d\n", name,
+                static_cast<unsigned>(points), regularUs, boldUs, regular.stdWidth[0], regular.stdWidth[1],
+                bold.stdWidth[0], bold.stdWidth[1], regular.xHeightRow, regular.xHeight);
+  char label[40];
+  snprintf(label, sizeof(label), "fit_%s_%upt_plain", name, static_cast<unsigned>(points));
+  report(label, renderGlyphs(rasterizer, bytes, face, glyphs, count, ppem));
+  snprintf(label, sizeof(label), "fit_%s_%upt_fit", name, static_cast<unsigned>(points));
+  const Run fitted = renderGlyphs(rasterizer, bytes, face, glyphs, count, ppem, false, false, &regular);
+  report(label, fitted);
+  if (golden != 0) {
+    Serial.printf("fitted hash %08x: %s the host's %08x\n", static_cast<unsigned>(fitted.hash),
+                  fitted.hash == golden ? "MATCHES" : "DIFFERS FROM", static_cast<unsigned>(golden));
+  }
+  snprintf(label, sizeof(label), "fit_%s_%upt_plain2", name, static_cast<unsigned>(points));
+  report(label, renderGlyphs(rasterizer, bytes, face, glyphs, count, ppem));
+  snprintf(label, sizeof(label), "fit_%s_%upt_bold", name, static_cast<unsigned>(points));
+  report(label, renderGlyphs(rasterizer, bytes, face, glyphs, count, ppem, true));
+  snprintf(label, sizeof(label), "fit_%s_%upt_boldfit", name, static_cast<unsigned>(points));
+  report(label, renderGlyphs(rasterizer, bytes, face, glyphs, count, ppem, true, false, &bold));
+  rasterizer.release();
+}
+
 // One font of the subset at 12 pt: kana and kanji together, the kanji alone (the dense ones), and the kanji
 // with the SD mode's 8 KB pool. Then kana and kanji: drawn twice each (warm), with 8 KB of other
 // flash read before each glyph (polluted), from a copy of the file in RAM (no flash reads of the font), and in SD mode.
@@ -248,6 +309,10 @@ void benchJapanese(const char* name, const uint8_t* start, const uint8_t* end) {
     delete block;
   }
   rasterizer.release();
+  snprintf(label, sizeof(label), "%s_kana+kanji", name);
+  benchStemFit(label, bytes, face, glyphs, count, 12, 0);
+  snprintf(label, sizeof(label), "%s_kanji", name);
+  benchStemFit(label, bytes, face, kanji, kKanjiCount, 12, 0);
 }
 
 }  // namespace
@@ -305,6 +370,13 @@ void setup() {
   report("render_40pt_pool8k", renderAll(rasterizer, bytes, face, heading));
   rasterizer.release();
   Serial.printf("after release: heap %u B\n", freeHeap());
+
+  const unsigned stackBeforeFit = static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr));
+  benchStemFit("serif", bytes, face, nullptr, face.numGlyphs, 10, 0);
+  benchStemFit("serif", bytes, face, nullptr, face.numGlyphs, 12, 0);
+  benchStemFit("serif", bytes, face, nullptr, face.numGlyphs, 14, ttf_golden::kSerifRegular14ptFitted);
+  Serial.printf("loop task stack: lowest free %u B before the stem fitter, %u B after\n", stackBeforeFit,
+                static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
 
   benchJapanese("truetype", kTrueTypeStart, kTrueTypeEnd);
   benchJapanese("cff_flat", kCffFlatStart, kCffFlatEnd);
