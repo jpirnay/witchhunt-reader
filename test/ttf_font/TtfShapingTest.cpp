@@ -206,20 +206,6 @@ uint16_t glyphCountOf(const std::vector<uint8_t>& file) {
   return face.numGlyphs;
 }
 
-// What the rasterizer draws for glyph `gid` at `ppem` (26.6), by index.
-Reference referenceByGlyph(const std::vector<uint8_t>& file, const uint16_t gid, const uint32_t ppem) {
-  FontBytes bytes(file.data(), static_cast<uint32_t>(file.size()));
-  ttf::Face face;
-  EXPECT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(bytes, &face));
-  ttf::Rasterizer rasterizer;
-  EXPECT_TRUE(rasterizer.allocate(
-      ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash)));
-  Reference ref;
-  EXPECT_EQ(ttf::Status::Ok, rasterizer.render(bytes, face, gid, ppem, &ref.metrics));
-  ref.bitmap.assign(rasterizer.output(), rasterizer.output() + ref.metrics.dataLength);
-  return ref;
-}
-
 int lockChecks = 0;
 bool countedLock() {
   ++lockChecks;
@@ -263,7 +249,8 @@ TEST_F(TtfGlyphKeys, AGlyphKeyDrawsThatGlyph) {
   TtfFont& font = *set->font(0);
   const uint16_t gid = gidOf(subset[kRegular].bytes, 0x0915);
   ASSERT_NE(0, gid);
-  expectDrawnAs(reference(subset[kRegular].bytes, 0x0915, 14), font, kRegular,
+  // A shaped run's glyph is fitted with the face's shaped script's references (TtfFont.cpp fitScriptFor()).
+  expectDrawnAs(glyphReferenceAt(subset[kRegular].bytes, gid, ttf::ppemFromPoints(14)), font, kRegular,
                 font.glyph(kRegular, glyph_key::of(gid)));
   const uint32_t renders = font.renders();
   EXPECT_NE(nullptr, font.glyph(kRegular, glyph_key::of(gid)));
@@ -288,7 +275,7 @@ TEST_F(TtfGlyphKeys, ASyntheticBoldKeyDrawsEmboldened) {
   ASSERT_NE(nullptr, set);
   TtfFont& font = *set->font(0);
   const uint16_t gid = gidOf(subset[kRegular].bytes, 0x0915);
-  expectDrawnAs(emboldenedAt(subset[kRegular].bytes, 0x0915, ttf::ppemFromPoints(14)), font, kBold,
+  expectDrawnAs(glyphReferenceAt(subset[kRegular].bytes, gid, ttf::ppemFromPoints(14), true), font, kBold,
                 font.glyph(kBold, glyph_key::of(gid)));
 }
 
@@ -303,7 +290,7 @@ TEST_F(TtfGlyphKeys, KeysDrawInRingMode) {
   ASSERT_GT(run.count, 0);
   for (uint8_t i = 0; i < run.count; ++i) {
     const uint16_t gid = run.glyphs[i].gid;
-    expectDrawnAs(referenceByGlyph(subset[kRegular].bytes, gid, ttf::ppemFromPoints(14)), font, kRegular,
+    expectDrawnAs(glyphReferenceAt(subset[kRegular].bytes, gid, ttf::ppemFromPoints(14)), font, kRegular,
                   font.glyph(kRegular, glyph_key::of(gid)));
   }
   EXPECT_TRUE(font.ringMode());
@@ -324,7 +311,7 @@ TEST_F(TtfGlyphKeys, PrefetchGlyphsStoresTheRunInABatch) {
   EXPECT_EQ(gids.size(), font.renders());  // each once
   const uint32_t hits = font.storeHits();
   for (const uint16_t gid : gids) {
-    expectDrawnAs(referenceByGlyph(subset[kRegular].bytes, gid, ttf::ppemFromPoints(14)), font, kRegular,
+    expectDrawnAs(glyphReferenceAt(subset[kRegular].bytes, gid, ttf::ppemFromPoints(14)), font, kRegular,
                   font.glyph(kRegular, glyph_key::of(gid)));
   }
   EXPECT_EQ(hits + gids.size(), font.storeHits());  // the lookups after it are hits
@@ -1279,7 +1266,7 @@ class TtfGlyphRun : public ::testing::Test {
   const Reference& referenceOf(const uint8_t style, const uint32_t ppem, const uint16_t gid) {
     const uint64_t key = uint64_t{style} << 48 | uint64_t{ppem} << 16 | gid;
     auto it = references.find(key);
-    if (it == references.end()) it = references.emplace(key, referenceByGlyph(subset[style].bytes, gid, ppem)).first;
+    if (it == references.end()) it = references.emplace(key, glyphReferenceAt(subset[style].bytes, gid, ppem)).first;
     return it->second;
   }
 

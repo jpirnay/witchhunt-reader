@@ -95,6 +95,15 @@ uint8_t nativeCeilingPx(const ttf::Face& face) {
   return static_cast<uint8_t>(px);
 }
 
+// Whether the stem fitter is built in (TtfStemFit.h); then, its gate by size.
+constexpr bool fitsStems() { return ttf::kStemFitVersion != 0; }
+bool fitsStems(const uint32_t ppem26_6) { return fitsStems() && ppem26_6 <= ttf::kStemFitMaxPpem26_6; }
+// Whose rules fit the glyph of `codepoint` (design 2.13): a shaped run's glyph, keyed by glyph ID, the face's shaped
+// script's.
+ttf::FitScript fitScriptFor(const uint32_t codepoint) {
+  return glyph_key::is(codepoint) ? ttf::FitScript::Shaped : ttf::fitScriptOf(codepoint);
+}
+
 // EpdGlyphRef carries left and top as int8 (spec 8.1): a glyph reaching further from the pen cannot be placed.
 ttf::Status placeable(const ttf::Status loaded, const EpdGlyph& metrics) {
   if (loaded != ttf::Status::Ok) return loaded;
@@ -889,7 +898,7 @@ TtfFont::StylesResult TtfFont::openStyles(const ttf::FileSource (&files)[4], uin
     }
     ttf::resolveLigatures(bytes, style.face, &style.ligatures);
     maxNativePx_ = std::min(maxNativePx_, nativeCeilingPx(style.face));
-    *plan = ttf::mergePlans(*plan, ttf::planScratch(style.face, largest, poolFor(style)));
+    *plan = ttf::mergePlans(*plan, ttf::planScratch(style.face, largest, poolFor(style), false, false, fitsStems()));
   }
   if (!draws(0)) return StylesResult::Failed;
   if (!body_.styles) {
@@ -906,7 +915,8 @@ TtfFont::StylesResult TtfFont::openStyles(const ttf::FileSource (&files)[4], uin
   for (uint8_t s = 0; s < 4; ++s) {
     if (!synthetic(s) || !draws(s)) continue;
     const Style& source = *styleAt(s);
-    *plan = ttf::mergePlans(*plan, ttf::planScratch(source.face, largest, poolFor(source), emboldened(s), slanted(s)));
+    *plan = ttf::mergePlans(
+        *plan, ttf::planScratch(source.face, largest, poolFor(source), emboldened(s), slanted(s), fitsStems()));
   }
   return StylesResult::Ok;
 }
@@ -1191,7 +1201,7 @@ const EpdGlyph* TtfFont::render(const Size& size, const uint8_t style, const uin
   }
   glyph_miss::noteDrawn();
   EpdGlyph metrics{};
-  const ttf::Status loaded = load(bytes, face, index, size, style, &metrics);
+  const ttf::Status loaded = load(bytes, face, index, size, style, codepoint, &metrics);
   if (loaded != ttf::Status::Ok) {
     set.failed(style, codepoint, loaded, haveKey, key);
     return nullptr;
@@ -1217,28 +1227,94 @@ const EpdGlyph* TtfFont::render(const Size& size, const uint8_t style, const uin
   return set.drawToRing(metrics);
 }
 
-// The rasterizer's load(), then embolden() and slant() as the style asks (spec 7.2, 7.4), for a glyph EpdGlyphRef can
-// place. A glyph that the synthesis makes too large (the output region's cap, the box or advance limits, EpdGlyphRef's
-// 8-bit offsets), though its file's glyph fits, is drawn without the slant, then without the emboldening too, rather
-// than missing. A Transient stays so.
+// The rasterizer's load(), then embolden(), fit() and slant() as the style, the size and `codepoint`'s script ask
+// (spec 7.2, 7.4; TtfStemFit.h), for a glyph EpdGlyphRef can place. Fitted after the emboldening, so the fitter sees
+// the bold stems and gaps; before the slant, whose shear keeps the fitted rows. A glyph that the synthesis makes too
+// large (the output region's cap, the box or advance limits, EpdGlyphRef's 8-bit offsets), though its file's glyph
+// fits, is drawn without the slant, then without the emboldening too, rather than missing; each form unfitted when only
+// the fitting's moves keep it from fitting. A Transient stays so.
 ttf::Status TtfFont::load(FontBytes& bytes, const ttf::Face& face, const uint16_t index, const Size& size,
-                          const uint8_t style, EpdGlyph* metrics) {
+                          const uint8_t style, const uint32_t codepoint, EpdGlyph* metrics) {
   ttf::Rasterizer& rasterizer = set_.rasterizer_;
+  const bool fit = fitsStems(size.ppem);
   bool bold = emboldened(style);
   bool slant = slanted(style);
-  for (;;) {
+  bool fileLoads = true;
+  const auto draw = [&](const ttf::StemFitReferences* references) {
     ttf::Status loaded = rasterizer.load(bytes, face, index, size.ppem, metrics);
-    if (loaded != ttf::Status::Ok) return loaded;
+    if (loaded != ttf::Status::Ok) {
+      fileLoads = false;  // no form of it will
+      return loaded;
+    }
     if (bold) loaded = rasterizer.embolden(ttf::emboldenStrength(size.ppem), metrics);
+    // The x axis stays for a slanted style: the shear would move the fitted columns off the grid again.
+    if (references && loaded == ttf::Status::Ok) loaded = rasterizer.fit(*references, !face.italic && !slant, metrics);
     if (slant && loaded == ttf::Status::Ok) loaded = rasterizer.slant(metrics);
-    loaded = placeable(loaded, *metrics);
-    if (loaded != ttf::Status::Unsupported || (!bold && !slant)) return loaded;
+    return placeable(loaded, *metrics);
+  };
+  ttf::StemFitReferences references;
+  const ttf::FitScript script = fitScriptFor(codepoint);
+  for (;;) {
+    bool fitted = fit;
+    if (fit) {  // measured as heavy as the glyph is drawn: again once the emboldening goes
+      const ttf::Status measured = set_.fitReferences(bytes, face, size.ppem, bold, script, &references);
+      if (measured != ttf::Status::Ok) return measured;
+      fitted = references.fits;
+    }
+    ttf::Status loaded = draw(fitted ? &references : nullptr);
+    if (loaded == ttf::Status::Unsupported && fileLoads && fitted) loaded = draw(nullptr);
+    if (!fileLoads || loaded != ttf::Status::Unsupported || (!bold && !slant)) return loaded;
     if (slant) {
       slant = false;  // upright first
     } else {
       bold = false;  // then the file's own weight
     }
   }
+}
+
+// The fitter's references for `script`'s glyphs, measured as the style draws its glyphs (emboldened when it is), once
+// per face, size, weight and script while fits_ keeps them: the glyph to draw is loaded after them, since both use the
+// scratch block. Default: the standard widths and x-height row from the face's 'o' (design 2.12); a face without an
+// 'o', or whose 'o' does not load, fits by its OS/2 lines alone. A shaped script: from its own characters (2.13);
+// Unfitted, none. Only an SD read that failed is not an answer: the glyph is tried again later.
+ttf::Status TtfFontSet::fitReferences(FontBytes& bytes, const ttf::Face& face, const uint32_t ppem26_6, const bool bold,
+                                      const ttf::FitScript script, ttf::StemFitReferences* references) {
+  if (script == ttf::FitScript::Unfitted) {  // nothing to measure, and no entry to take
+    *references = ttf::StemFitReferences{};
+    references->fits = false;
+    return ttf::Status::Ok;
+  }
+  for (const FitEntry& entry : fits_) {
+    if (entry.face == face.stamp && entry.ppem == ppem26_6 && entry.bold == bold && entry.script == script) {
+      *references = entry.references;
+      return ttf::Status::Ok;
+    }
+  }
+  ttf::StemFitReferences measured;
+  if (script == ttf::FitScript::Default) {
+    measured = ttf::stemFitLines(face, ppem26_6);
+    const uint16_t o = ttf::glyphIndex(bytes, face, 'o');
+    if (bytes.ioError()) return ttf::Status::Transient;
+    if (o != 0) {
+      EpdGlyph metrics{};
+      ttf::Status loaded = rasterizer_.load(bytes, face, o, ppem26_6, &metrics);
+      if (loaded == ttf::Status::Ok && bold) loaded = rasterizer_.embolden(ttf::emboldenStrength(ppem26_6), &metrics);
+      if (loaded == ttf::Status::Transient) return loaded;
+      rasterizer_.measureStemFit(&measured);
+    }
+  } else {
+    const ttf::Status loaded = rasterizer_.measureScript(bytes, face, ppem26_6, bold, script, &measured);
+    if (loaded != ttf::Status::Ok) return loaded;
+  }
+  FitEntry& entry = fits_[nextFit_];
+  nextFit_ = static_cast<uint8_t>((nextFit_ + 1) % kFitEntries);
+  entry.face = face.stamp;
+  entry.ppem = static_cast<uint16_t>(ppem26_6);  // at most kStemFitMaxPpem26_6
+  entry.bold = bold;
+  entry.script = script;
+  entry.references = measured;
+  *references = measured;
+  return ttf::Status::Ok;
 }
 
 int8_t TtfFont::kerning(const Size& size, const uint8_t drawn, const uint32_t left, const uint32_t right) {
@@ -1379,7 +1455,7 @@ void TtfFont::renderPending(const Size& size, const uint8_t style, const uint8_t
     const TtfFontSet::Pending& p = pending[i];
     const uint32_t key = glyphstore::makeKey(p.codepoint, style, size.index);
     EpdGlyph metrics{};
-    const ttf::Status loaded = load(bytes, face, p.glyph, size, style, &metrics);
+    const ttf::Status loaded = load(bytes, face, p.glyph, size, style, p.codepoint, &metrics);
     if (loaded != ttf::Status::Ok) {
       set.failed(style, p.codepoint, loaded, true, key);
       continue;

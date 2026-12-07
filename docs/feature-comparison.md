@@ -21,6 +21,10 @@ sees and does on the device.
 > development builds), checked against crosspoint-reader develop `22ac5b74e`.
 > **Updated 2026-11-30**: Bluetooth page-turn remotes are in Witch Reader's release builds on every board, after the runs
 > on the X3 and the X4. The CrossPoint column was not checked again.
+> **Updated 2026-12-07** for TrueType glyphs fitted to the pixel grid (Witch Reader's stem fitter, not yet in a
+> release), checked against crosspoint-reader develop `66873570c`.
+> **Updated 2026-12-08**: the stem fitter also fits Arabic, Devanagari, Bengali and Burmese. The CrossPoint column was
+> not checked again.
 
 ## At a glance
 
@@ -224,6 +228,7 @@ Transfer over the serial cable.
 | Feature | Witch Reader C3 | Witch Reader S3 | CrossPoint C3 | CrossPoint S3 |
 | --- | :---: | :---: | :---: | :---: |
 | TrueType and OpenType fonts | ✅ glyph store in flash | ✅ | ❌ `.cpfont` only | ✅ |
+| TrueType glyphs fitted to the pixel grid (hinting) | ✅ own stem fitter, 8 KB; Arabic, Devanagari, Bengali and Burmese by their own lines; not yet the other eight Indic scripts | ✅ | — | ✅ FreeType's auto-hinter |
 | Publisher Fonts (the book's own fonts) | ✅ | ✅ | ❌ | ❌ |
 | Shaping: Arabic script, 10 Indic scripts, Burmese | ✅ | ✅ | ⚠️ Arabic presentation forms only | ⚠️ Arabic presentation forms only |
 | Bidi (Hebrew, Arabic, mixed lines) | ✅ | ✅ | ⚠️ as on S3 | ⚠️ 52.6% of book lines right |

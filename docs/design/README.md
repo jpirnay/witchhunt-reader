@@ -59,3 +59,8 @@ drift model, `ByteSize`/`FixedDecimal`/`WeatherUnits`), the format bumps, what s
 `scripts/lto_link.py`): how the flags reach each source and the link, what it saved per env and in the C3's MMU
 window, the device runs against master, and the traps: `--wrap` and the libraries kept out for it, IRAM, the float
 check, renamed and inlined symbols, stack depth and `-fconserve-stack`, the map file.
+
+`stem-fitter.md` is the record of the stem fitter (`lib/EpdFont/ttf/TtfStemFit.cpp`), the TrueType engine's own grid
+fit in place of FreeType's auto-hinter: why, the algorithm step by step (code cites it as "design 2.N"), where it sits
+among synthetic bold and italic, how the glyph stores are keyed to it, the AA measurements behind its rules, its tests
+against the reference in `tools/stem-fitter/`, and its cost on the C3.

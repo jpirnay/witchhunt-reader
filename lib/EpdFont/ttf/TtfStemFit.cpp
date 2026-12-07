@@ -1,0 +1,760 @@
+#include "TtfStemFit.h"
+
+#include <cstdint>
+#include <cstring>
+
+#include "TtfFixed.h"
+#include "TtfGrays.h"
+#include "TtfRasterizer.h"
+
+// The stem fitter's steps, design sections 2.3-2.11 (docs/design/stem-fitter.md), as tools/stem-fitter/stemfit.py runs
+// them. The axis being fitted is A: `u` is a point's coordinate on it, `v` the other. Every value is 26.6.
+namespace ttf {
+
+namespace {
+
+constexpr int32_t kSlope = 14;        // a vector runs along the axis when |dv| >= 14 * (|du| - 1) and |dv| > |du|
+constexpr int32_t kMinLen = 64;       // shortest segment, along
+constexpr int32_t kMaxDrift = 64;     // widest a segment may wander, across
+constexpr int32_t kMinOverlap = 48;   // two segments make a stem when they face each other along at least this
+constexpr int32_t kDup = 8;           // two stems whose edges both agree this closely are one stroke
+constexpr int32_t kBlueReach = 64;    // a line moves an edge at most this far
+constexpr int32_t kXHeightBias = 40;  // a top line's row is (line + 40) & ~63, FreeType's x-height threshold
+constexpr int32_t kEdge = 8;          // a flat edge this near the glyph's own top or bottom may become a single
+constexpr int32_t kNear = 16;         // a single this near an item's edge is not added
+constexpr int32_t kThinMin = 48;      // a stroke under a pixel keeps its width, at least this: one gray row in AA
+constexpr int32_t kSoftLow = 22;      // a width's fraction below this is dropped ...
+constexpr int32_t kSoftHigh = 42;     // ... from this it is a whole pixel, and between it stays
+constexpr int32_t kStdDiv = 6;        // a stem within min(std / 6, 32) of the standard width takes it
+constexpr int32_t kStdMax = 32;
+constexpr int32_t kTie = 3;           // stems of one glyph whose widths differ by at most this get one fitted width
+constexpr int32_t kGapKeep = 16;      // facing stems at least this far apart ...
+constexpr int32_t kMinGap = 64;       // ... stay at least a pixel apart
+constexpr int32_t kCoordMax = 30000;  // a glyph with a coordinate beyond this either way is not fitted
+constexpr uint32_t kBaselineStrength = 1u << 30;  // never dropped
+constexpr uint8_t kMaxSegments = 96;
+constexpr uint8_t kMaxItems = 48;
+constexpr uint8_t kMaxKnots = 2 * kMaxItems + 2;
+constexpr uint8_t kNoPartner = 0xFF;
+constexpr int8_t kNoClass = 2;  // a zero-length edge, which neither starts nor ends a run
+
+// A run of the control polygon along A (2.3): `pos` across it, `vmin`..`vmax` along. `pol` +1 when the ink is on its
+// high side across, as a stem's low edge.
+struct Segment {
+  int16_t pos;
+  int16_t vmin;
+  int16_t vmax;
+  int8_t pol;
+  uint8_t used;  // in a stem
+};
+static_assert(sizeof(Segment) == 8, "the segment table is 96 x 8 bytes");
+
+constexpr uint8_t kSingle = 1;    // an edge on its own (lo == hi): a flat top or bottom, or near a line
+constexpr uint8_t kBaseline = 2;  // the baseline item, never dropped
+constexpr uint8_t kHighSide = 4;  // placed by its high edge (a top line's row)
+
+// A stem or a single (2.4-2.9): its edges, its extent along, its widths and where it goes.
+struct Item {
+  int16_t lo;
+  int16_t hi;
+  int16_t vmin;
+  int16_t vmax;
+  int16_t width;   // hi - lo, or the standard width it snapped to
+  int16_t fitted;  // the width it is drawn
+  int16_t ideal;   // its foot's low edge
+  uint8_t flags;
+  uint8_t pad;
+  uint32_t strength;
+};
+static_assert(sizeof(Item) == 20, "the item table is 48 x 20 bytes");
+
+struct Knot {
+  int32_t from;  // origin
+  int32_t to;    // fitted
+};
+
+// The tables in the cell pool: segments, partners and items side by side; the crowding bounds and then the knots where
+// the segments were, dead by then.
+constexpr uint32_t kSegmentsOffset = 0;
+constexpr uint32_t kRegionBytes = kMaxKnots * sizeof(Knot);
+static_assert(kRegionBytes >= kMaxSegments * sizeof(Segment) && kRegionBytes >= 2 * kMaxItems * sizeof(int32_t),
+              "the knots' region holds the segments and the crowding bounds");
+constexpr uint32_t kPartnersOffset = kSegmentsOffset + kRegionBytes;
+constexpr uint32_t kItemsOffset = kPartnersOffset + kMaxSegments;
+static_assert(kItemsOffset % alignof(Item) == 0, "items aligned");
+static_assert(kItemsOffset + kMaxItems * sizeof(Item) == kStemFitScratchBytes, "kStemFitScratchBytes is the layout");
+
+struct Tables {
+  explicit Tables(uint8_t* pool)
+      : segments(reinterpret_cast<Segment*>(pool + kSegmentsOffset)),
+        partners(pool + kPartnersOffset),
+        items(reinterpret_cast<Item*>(pool + kItemsOffset)),
+        low(reinterpret_cast<int32_t*>(pool + kSegmentsOffset)),
+        high(low + kMaxItems),
+        knots(reinterpret_cast<Knot*>(pool + kSegmentsOffset)) {}
+  Segment* segments;
+  uint8_t* partners;
+  Item* items;
+  int32_t* low;   // 2.9's forward bounds
+  int32_t* high;  // ... and backward bounds
+  Knot* knots;
+};
+
+int32_t absOf(const int32_t v) { return v < 0 ? -v : v; }
+int32_t minOf(const int32_t a, const int32_t b) { return a < b ? a : b; }
+int32_t maxOf(const int32_t a, const int32_t b) { return a > b ? a : b; }
+int32_t roundPixel(const int32_t v) { return (v + 32) & ~63; }
+// How near a line or the baseline an edge counts as on it (stemfit.py's tol()).
+int32_t toleranceOf(const uint32_t ppem26_6) { return minOf(static_cast<int32_t>(ppem26_6 / 40), 32); }
+
+// 2.13: per shaped script, FreeType's autofit data (afblue.dat, afscript.h) as stemfit.py's SCRIPTS holds it: the
+// characters whose tops make the top line (only their flat tops, or any point), and per axis the characters a
+// standard width is measured on.
+struct ScriptRules {
+  const uint16_t* line;
+  uint8_t lineCount;
+  bool flat;
+  const uint16_t* standard[2];
+  uint8_t standardCount[2];
+};
+constexpr uint16_t kDevanagariLine[] = {0x915, 0x928, 0x92E, 0x909, 0x91B, 0x91F, 0x920, 0x921};
+constexpr uint16_t kDevanagariStandard[] = {0x920, 0x935, 0x91F};
+constexpr uint16_t kBengaliLine[] = {0x985, 0x9A1, 0x9A4, 0x9A8, 0x9AC, 0x9AD, 0x9B2, 0x995};
+constexpr uint16_t kBengaliStandard[] = {0x9E6, 0x9EA};
+constexpr uint16_t kArabicStandardX[] = {0x644, 0x62D};
+constexpr uint16_t kArabicStandardY[] = {0x640};  // tatweel, the join stroke: lam's horizontal is thicker
+constexpr uint16_t kMyanmarLine[] = {0x1001, 0x1002, 0x1004, 0x1012, 0x101D, 0x1065, 0x104A, 0x104B};
+constexpr uint16_t kMyanmarStandard[] = {0x101D, 0x1004, 0x1002};
+constexpr uint8_t kLineChars = 8;  // the most any script has
+
+constexpr ScriptRules kDevanagariRules = {kDevanagariLine, 8, true, {kDevanagariStandard, kDevanagariStandard}, {3, 3}};
+constexpr ScriptRules kBengaliRules = {kBengaliLine, 8, true, {kBengaliStandard, kBengaliStandard}, {2, 2}};
+constexpr ScriptRules kArabicRules = {nullptr, 0, false, {kArabicStandardX, kArabicStandardY}, {2, 1}};
+constexpr ScriptRules kMyanmarRules = {kMyanmarLine, 8, false, {kMyanmarStandard, kMyanmarStandard}, {3, 3}};
+
+const ScriptRules* rulesOf(const FitScript script) {
+  switch (script) {
+    case FitScript::Devanagari:
+      return &kDevanagariRules;
+    case FitScript::Bengali:
+      return &kBengaliRules;
+    case FitScript::Arabic:
+      return &kArabicRules;
+    case FitScript::Myanmar:
+      return &kMyanmarRules;
+    case FitScript::Default:
+    case FitScript::Shaped:
+    case FitScript::Unfitted:
+      return nullptr;
+  }
+  return nullptr;
+}
+
+int32_t along(const FT_Vector& p, const int axis) { return static_cast<int32_t>(axis == 0 ? p.x : p.y); }
+int32_t across(const FT_Vector& p, const int axis) { return static_cast<int32_t>(axis == 0 ? p.y : p.x); }
+
+// +1 or -1 when the edge runs along A (by its direction), 0 when not, kNoClass when it has no length.
+int8_t edgeClass(const FT_Vector& from, const FT_Vector& to, const int axis) {
+  const int32_t du = along(to, axis) - along(from, axis);
+  const int32_t dv = across(to, axis) - across(from, axis);
+  if (du == 0 && dv == 0) return kNoClass;
+  const int32_t adu = absOf(du);
+  const int32_t adv = absOf(dv);
+  if (dv != 0 && adv >= kSlope * (adu - 1) && adv > adu) return dv > 0 ? 1 : -1;
+  return 0;
+}
+
+// 2.3: the segments of every contour. False when there are more than the table holds.
+bool findSegments(const FT_Vector* points, const unsigned short* ends, const uint16_t numContours, const int axis,
+                  const bool trueType, Segment* segments, uint8_t* count) {
+  uint8_t n = 0;
+  uint32_t first = 0;
+  for (uint16_t c = 0; c < numContours; ++c) {
+    const uint32_t base = first;
+    const uint32_t size = static_cast<uint32_t>(ends[c]) + 1 - base;  // load() checked the ends ascend
+    first = static_cast<uint32_t>(ends[c]) + 1;
+    if (size < 2) continue;
+    const auto next = [size](const uint32_t k) { return k + 1 == size ? 0 : k + 1; };
+    const auto classOf = [&](const uint32_t k) { return edgeClass(points[base + k], points[base + next(k)], axis); };
+    // Start at a change of class, so no run is cut in two by the contour's first point.
+    int8_t prev = kNoClass;
+    for (uint32_t k = size; k-- > 0;) {
+      prev = classOf(k);
+      if (prev != kNoClass) break;
+    }
+    if (prev == kNoClass) continue;
+    uint32_t start = size;
+    for (uint32_t k = 0; k < size; ++k) {
+      const int8_t cls = classOf(k);
+      if (cls == kNoClass) continue;
+      if (cls != prev) {
+        start = k;
+        break;
+      }
+      prev = cls;
+    }
+    if (start == size) continue;  // one class all round: nothing starts or ends
+
+    int8_t run = 0;
+    int32_t umin = 0;
+    int32_t umax = 0;
+    int32_t vmin = 0;
+    int32_t vmax = 0;
+    const auto close = [&]() {
+      if (run == 0 || vmax - vmin < kMinLen || umax - umin > kMaxDrift) return true;
+      if (n == kMaxSegments) return false;
+      const bool inkHigh = axis == 0 ? (run > 0) == trueType : (run < 0) == trueType;
+      segments[n++] = {static_cast<int16_t>((umin + umax) >> 1), static_cast<int16_t>(vmin), static_cast<int16_t>(vmax),
+                       static_cast<int8_t>(inkHigh ? 1 : -1), 0};
+      return true;
+    };
+    for (uint32_t step = 0; step < size; ++step) {
+      const uint32_t k = start + step < size ? start + step : start + step - size;
+      const int8_t cls = classOf(k);
+      if (cls == kNoClass) continue;
+      const FT_Vector& from = points[base + k];
+      const FT_Vector& to = points[base + next(k)];
+      if (cls != run) {
+        if (!close()) return false;
+        run = cls;
+        if (cls != 0) {
+          umin = umax = along(from, axis);
+          vmin = vmax = across(from, axis);
+        }
+      }
+      if (run != 0) {
+        umin = minOf(umin, along(to, axis));
+        umax = maxOf(umax, along(to, axis));
+        vmin = minOf(vmin, across(to, axis));
+        vmax = maxOf(vmax, across(to, axis));
+      }
+    }
+    if (!close()) return false;
+  }
+  *count = n;
+  return true;
+}
+
+int32_t overlap(const Segment& a, const Segment& b) { return minOf(a.vmax, b.vmax) - maxOf(a.vmin, b.vmin); }
+
+// 2.4: each segment's nearest facing partner of the other polarity; mutual pairs are stems, into `items` in segment
+// order. Marks their segments used. At most kMaxSegments / 2 stems, since a segment is in one at most.
+uint8_t pairStems(Segment* segments, const uint8_t count, const uint32_t ppem26_6, uint8_t* partners, Item* items) {
+  const int32_t thinnest = maxOf(static_cast<int32_t>(ppem26_6 / 64), 16);
+  const int32_t widest = maxOf(static_cast<int32_t>(ppem26_6 / 4), 192);
+  for (uint8_t i = 0; i < count; ++i) {
+    uint8_t best = kNoPartner;
+    int32_t bestDistance = 0;
+    int32_t bestOverlap = 0;
+    for (uint8_t j = 0; j < count; ++j) {
+      if (segments[j].pol == segments[i].pol) continue;
+      const int32_t distance = (segments[j].pos - segments[i].pos) * segments[i].pol;
+      if (distance < thinnest || distance > widest) continue;
+      const int32_t facing = overlap(segments[i], segments[j]);
+      if (facing < kMinOverlap) continue;
+      // Nearest first, then the longest facing, then the first.
+      if (best == kNoPartner || distance < bestDistance || (distance == bestDistance && facing > bestOverlap)) {
+        best = j;
+        bestDistance = distance;
+        bestOverlap = facing;
+      }
+    }
+    partners[i] = best;
+  }
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < count; ++i) {
+    const uint8_t j = partners[i];
+    if (segments[i].pol != 1 || j == kNoPartner || partners[j] != i) continue;
+    Item& stem = items[n++];
+    stem = Item{};
+    stem.lo = segments[i].pos;
+    stem.hi = segments[j].pos;
+    stem.vmin = static_cast<int16_t>(minOf(segments[i].vmin, segments[j].vmin));
+    stem.vmax = static_cast<int16_t>(maxOf(segments[i].vmax, segments[j].vmax));
+    stem.strength = static_cast<uint32_t>(overlap(segments[i], segments[j]));
+    segments[i].used = segments[j].used = 1;
+  }
+  return n;
+}
+
+// Stable insertion sort: the tables hold 48 items at most, and the order of equals is part of the result.
+template <typename Before>
+void sortItems(Item* items, const uint8_t count, Before before) {
+  for (uint8_t i = 1; i < count; ++i) {
+    const Item item = items[i];
+    uint8_t k = i;
+    while (k > 0 && before(item, items[k - 1])) {
+      items[k] = items[k - 1];
+      --k;
+    }
+    items[k] = item;
+  }
+}
+
+// 2.5: strongest first, a stem that overlaps a kept one merges into it when both its edges agree, else goes. The kept
+// ones end up at the front, by their low edge.
+uint8_t selectStems(Item* items, const uint8_t count) {
+  sortItems(items, count, [](const Item& a, const Item& b) {
+    if (a.strength != b.strength) return a.strength > b.strength;
+    return a.lo != b.lo ? a.lo < b.lo : a.hi < b.hi;
+  });
+  uint8_t kept = 0;
+  for (uint8_t k = 0; k < count; ++k) {
+    const Item stem = items[k];
+    Item* over = nullptr;
+    for (uint8_t m = 0; m < kept && !over; ++m) {
+      if (stem.lo < items[m].hi && items[m].lo < stem.hi) over = &items[m];
+    }
+    if (!over) {
+      items[kept++] = stem;  // kept <= k: an entry already read
+    } else if (absOf(stem.lo - over->lo) <= kDup && absOf(stem.hi - over->hi) <= kDup) {
+      over->vmin = static_cast<int16_t>(minOf(over->vmin, stem.vmin));
+      over->vmax = static_cast<int16_t>(maxOf(over->vmax, stem.vmax));
+      over->strength += stem.strength;
+    }
+  }
+  sortItems(items, kept, [](const Item& a, const Item& b) { return a.lo < b.lo; });
+  return kept;
+}
+
+// 2.7: a stroke under a pixel keeps its width, but at least kThinMin; above, the fraction is dropped below kSoftLow,
+// made a whole pixel from kSoftHigh, and kept between.
+int32_t fittedWidth(const int32_t width) {
+  if (width < 64) return maxOf(width, kThinMin);
+  const int32_t fraction = width & 63;
+  if (fraction < kSoftLow) return width - fraction;
+  if (fraction >= kSoftHigh) return width - fraction + 64;
+  return width;
+}
+
+int32_t footOf(const Item& item) { return (item.fitted + 63) & ~63; }
+
+struct TopLine {
+  int32_t pos;
+  int32_t row;
+};
+
+// Fits axis A of the outline in place. Leaves it alone where stemfit.py's fit_axis() returns a reason.
+void fitAxis(FT_Vector* points, const unsigned short* ends, const uint16_t numContours, const uint16_t numPoints,
+             const int axis, const bool trueType, const uint32_t ppem26_6, const int32_t standard, const TopLine* tops,
+             const uint8_t topCount, const Tables& t) {
+  uint8_t segmentCount = 0;
+  if (!findSegments(points, ends, numContours, axis, trueType, t.segments, &segmentCount) || segmentCount == 0) {
+    return;
+  }
+  uint8_t count = selectStems(t.items, pairStems(t.segments, segmentCount, ppem26_6, t.partners, t.items));
+  int32_t umin = along(points[0], axis);
+  int32_t umax = umin;
+  for (uint16_t i = 1; i < numPoints; ++i) {
+    umin = minOf(umin, along(points[i], axis));
+    umax = maxOf(umax, along(points[i], axis));
+  }
+  const int32_t tolerance = toleranceOf(ppem26_6);
+  const auto nearItem = [&](const int32_t pos) {
+    for (uint8_t k = 0; k < count; ++k) {
+      if (t.items[k].lo - kNear <= pos && pos <= t.items[k].hi + kNear) return true;
+    }
+    return false;
+  };
+
+  if (axis == 1) {  // 2.6: singles, then the baseline
+    for (uint8_t s = 0; s < segmentCount; ++s) {
+      const Segment& seg = t.segments[s];
+      if (seg.used) continue;
+      bool want = (seg.pol == 1 && seg.pos - umin <= kEdge) || (seg.pol == -1 && umax - seg.pos <= kEdge) ||
+                  (seg.pol == 1 && absOf(seg.pos) <= tolerance);
+      for (uint8_t l = 0; l < topCount && !want; ++l) want = seg.pol == -1 && absOf(seg.pos - tops[l].pos) <= tolerance;
+      if (!want || nearItem(seg.pos)) continue;
+      if (count == kMaxItems) return;
+      Item& single = t.items[count++];
+      single = Item{};
+      single.lo = single.hi = seg.pos;
+      single.vmin = seg.vmin;
+      single.vmax = seg.vmax;
+      single.strength = static_cast<uint32_t>(seg.vmax - seg.vmin);
+      single.flags = kSingle;
+    }
+    if (!nearItem(0)) {
+      if (count == kMaxItems) return;
+      Item& base = t.items[count++];
+      base = Item{};
+      base.strength = kBaselineStrength;
+      base.flags = kSingle | kBaseline;
+    }
+    sortItems(t.items, count, [](const Item& a, const Item& b) { return a.lo != b.lo ? a.lo < b.lo : a.hi < b.hi; });
+    // One single per place: a single at the previous item's high edge goes.
+    uint8_t kept = 0;
+    int32_t previousHigh = 0;
+    for (uint8_t k = 0; k < count; ++k) {
+      const Item item = t.items[k];
+      if (k == 0 || item.lo != item.hi || item.lo != previousHigh) t.items[kept++] = item;
+      previousHigh = item.hi;
+    }
+    count = kept;
+  }
+  if (count == 0) return;
+
+  // 2.7: widths. A stem near the standard width takes it; stems whose widths tie take the first one's fitted width.
+  for (uint8_t k = 0; k < count; ++k) {
+    Item& item = t.items[k];
+    int32_t width = item.hi - item.lo;
+    if (width > 0 && standard > 0 && absOf(width - standard) <= minOf(standard / kStdDiv, kStdMax)) width = standard;
+    item.width = static_cast<int16_t>(width);
+    int32_t fitted = 0;
+    if (width != 0) {
+      fitted = fittedWidth(width);
+      for (uint8_t m = 0; m < k; ++m) {
+        if (t.items[m].width > 0 && absOf(t.items[m].width - width) <= kTie) {
+          fitted = t.items[m].fitted;
+          break;
+        }
+      }
+    }
+    item.fitted = static_cast<int16_t>(fitted);
+  }
+
+  // 2.8: places. The low edge on the grid (a fraction of the width, a gray column above or right of it), a bottom on
+  // the baseline, or the top edge on a top line's row.
+  for (uint8_t k = 0; k < count; ++k) {
+    Item& item = t.items[k];
+    item.ideal = static_cast<int16_t>(roundPixel(item.lo));
+    if (axis != 1) continue;
+    if (absOf(item.lo) <= tolerance) {  // on the baseline (a low edge at +32 would round a row up)
+      item.ideal = 0;
+      continue;
+    }
+    for (uint8_t l = 0; l < topCount; ++l) {
+      if (absOf(item.hi - tops[l].pos) <= tolerance && absOf(tops[l].row - item.hi) <= kBlueReach) {
+        item.ideal = static_cast<int16_t>(tops[l].row - footOf(item));
+        item.flags |= kHighSide;
+        break;
+      }
+    }
+  }
+
+  // 2.9: crowding. Where the stems cannot all keep a pixel between facing ones, the weakest goes, until they can.
+  for (;;) {
+    const auto gapAfter = [&](const uint8_t k) {
+      const Item& a = t.items[k];
+      const Item& b = t.items[k + 1];
+      const bool facing = a.lo != a.hi && b.lo != b.hi && minOf(a.vmax, b.vmax) - maxOf(a.vmin, b.vmin) > 0;
+      return facing && b.lo - a.hi >= kGapKeep ? kMinGap : 0;
+    };
+    t.high[count - 1] = t.items[count - 1].ideal;
+    for (uint8_t k = count - 1; k-- > 0;) {
+      t.high[k] = minOf(t.items[k].ideal, t.high[k + 1] - footOf(t.items[k]) - gapAfter(k));
+    }
+    t.low[0] = t.items[0].ideal;
+    for (uint8_t k = 1; k < count; ++k) {
+      t.low[k] = maxOf(t.items[k].ideal, t.low[k - 1] + footOf(t.items[k - 1]) + gapAfter(k - 1));
+    }
+    uint8_t victim = kMaxItems;
+    bool conflict = false;
+    for (uint8_t k = 0; k < count; ++k) {
+      if (t.low[k] <= t.high[k]) continue;
+      conflict = true;
+      if (t.items[k].flags & kBaseline) continue;
+      if (victim == kMaxItems || t.items[k].strength < t.items[victim].strength) victim = k;
+    }
+    if (!conflict) break;
+    if (victim == kMaxItems) return;  // only the baseline conflicts
+    std::memmove(&t.items[victim], &t.items[victim + 1], (count - victim - 1) * sizeof(Item));
+    --count;
+  }
+
+  // 2.10: knots, each edge's origin and its fitted place, and pins at the outline's ends.
+  uint8_t knots = 0;
+  for (uint8_t k = 0; k < count; ++k) {
+    const Item& item = t.items[k];
+    const int32_t low = item.ideal + ((item.flags & kHighSide) ? footOf(item) - item.fitted : 0);
+    t.knots[knots++] = {item.lo, low};
+    if (item.hi != item.lo) t.knots[knots++] = {item.hi, low + item.fitted};
+  }
+  if (umin < t.knots[0].from) {
+    const Knot first = t.knots[0];
+    int32_t to = minOf(umin, first.to - ((first.from - umin) >> 1));
+    if (axis == 1 && absOf(umin) <= tolerance) to = minOf(0, first.to);  // the baseline
+    std::memmove(&t.knots[1], &t.knots[0], knots * sizeof(Knot));
+    t.knots[0] = {umin, to};
+    ++knots;
+  }
+  if (umax > t.knots[knots - 1].from) {
+    const Knot last = t.knots[knots - 1];
+    int32_t to = maxOf(umax, last.to + ((umax - last.from) >> 1));
+    if (axis == 1) {
+      bool pinned = false;
+      int32_t row = 0;
+      for (uint8_t l = 0; l < topCount; ++l) {  // the last line that matches
+        if (absOf(umax - tops[l].pos) <= tolerance) {
+          pinned = true;
+          row = tops[l].row;
+        }
+      }
+      if (pinned) to = maxOf(row, last.to);
+    }
+    t.knots[knots++] = {umax, to};
+  }
+  // Origins non-decreasing (two stems that touch share one), and so the places: else the map would fold.
+  for (uint8_t k = 1; k < knots; ++k) {
+    if (t.knots[k].from < t.knots[k - 1].from || t.knots[k].to < t.knots[k - 1].to) return;
+  }
+  // Within 2^15 both ways, the interpolation below stays in 32 bits. A glyph that fits 255 px always is.
+  if (t.knots[knots - 1].from - t.knots[0].from > 32767 || t.knots[knots - 1].to - t.knots[0].to > 32767) return;
+
+  // 2.11: one monotone piecewise-linear map, every point.
+  const Knot* knot = t.knots;
+  for (uint16_t i = 0; i < numPoints; ++i) {
+    const int32_t u = along(points[i], axis);
+    int32_t v = 0;
+    if (u <= knot[0].from) {
+      v = u + knot[0].to - knot[0].from;
+    } else if (u >= knot[knots - 1].from) {
+      v = u + knot[knots - 1].to - knot[knots - 1].from;
+    } else {
+      // The first knot k >= 1 with u <= its origin; then the one before lies below u.
+      uint8_t lo = 1;
+      uint8_t hi = static_cast<uint8_t>(knots - 1);
+      while (lo < hi) {
+        const uint8_t mid = static_cast<uint8_t>((lo + hi) / 2);
+        if (knot[mid].from < u) {
+          lo = static_cast<uint8_t>(mid + 1);
+        } else {
+          hi = mid;
+        }
+      }
+      const Knot& a = knot[lo - 1];
+      const Knot& b = knot[lo];
+      const uint32_t num = static_cast<uint32_t>(u - a.from) * static_cast<uint32_t>(b.to - a.to);
+      const uint32_t den = static_cast<uint32_t>(b.from - a.from);
+      v = a.to + static_cast<int32_t>((2 * num + den) / (2 * den));  // rounded half up
+    }
+    if (axis == 0) {
+      points[i].x = v;
+    } else {
+      points[i].y = v;
+    }
+  }
+}
+
+}  // namespace
+
+FitScript fitScriptOf(const uint32_t codepoint) {
+  const auto in = [codepoint](const uint32_t first, const uint32_t last) {
+    return codepoint >= first && codepoint <= last;
+  };
+  if (in(0x0900, 0x097F) || in(0xA8E0, 0xA8FF)) return FitScript::Devanagari;
+  if (in(0x0980, 0x09FF)) return FitScript::Bengali;
+  // Arabic, its supplement and extensions, and both presentation-form blocks.
+  if (in(0x0600, 0x06FF) || in(0x0750, 0x077F) || in(0x0870, 0x08FF) || in(0xFB50, 0xFDFF) || in(0xFE70, 0xFEFF)) {
+    return FitScript::Arabic;
+  }
+  if (in(0x1000, 0x109F) || in(0xA9E0, 0xA9FF) || in(0xAA60, 0xAA7F)) return FitScript::Myanmar;
+  if (in(0x0A00, 0x0DFF)) return FitScript::Unfitted;  // the other Indic scripts: headlines and marks not measured
+  return FitScript::Default;
+}
+
+StemFitReferences stemFitLines(const Face& face, const uint32_t ppem26_6) {
+  StemFitReferences references;
+  const int32_t scale = unitsToPixels(face, ppem26_6);
+  constexpr int32_t kLineMax = INT16_MAX - 63;  // the line and its row in 16 bits
+  if (face.xHeight > 0 && mulFix(face.xHeight, scale) <= kLineMax) {
+    references.hasXHeight = true;
+    references.xHeight = static_cast<int16_t>(mulFix(face.xHeight, scale));
+    references.xHeightRow = static_cast<int16_t>((references.xHeight + kXHeightBias) & ~63);
+  }
+  if (face.capHeight > 0 && mulFix(face.capHeight, scale) <= kLineMax) {
+    references.hasCapHeight = true;
+    references.capHeight = static_cast<int16_t>(mulFix(face.capHeight, scale));
+    references.capRow = static_cast<int16_t>((references.capHeight + kXHeightBias) & ~63);
+  }
+  return references;
+}
+
+bool shapedScriptOf(FontBytes& bytes, const Face& face, FitScript* script) {
+  // A face maps a script when it maps any of the characters its rules read. The shaped scripts without rules count
+  // too, by their KA (Sinhala's KAYANNA): their glyph keys would otherwise be fitted by another script's lines.
+  constexpr FitScript kScripts[] = {FitScript::Devanagari, FitScript::Bengali, FitScript::Arabic, FitScript::Myanmar};
+  constexpr uint16_t kUnfitted[] = {0x0A15, 0x0A95, 0x0B15, 0x0B95, 0x0C15, 0x0C95, 0x0D15, 0x0D9A};
+  uint8_t found = 0;
+  *script = FitScript::Default;
+  for (const FitScript candidate : kScripts) {
+    const ScriptRules& rules = *rulesOf(candidate);
+    bool maps = false;
+    const auto look = [&](const uint16_t* chars, const uint8_t count) {
+      for (uint8_t k = 0; k < count && !maps; ++k) maps = glyphIndex(bytes, face, chars[k]) != 0;
+    };
+    look(rules.line, rules.lineCount);
+    look(rules.standard[0], rules.standardCount[0]);
+    look(rules.standard[1], rules.standardCount[1]);
+    if (bytes.ioError()) return false;
+    if (maps) {
+      ++found;
+      *script = candidate;
+    }
+  }
+  for (uint8_t k = 0; k < sizeof kUnfitted / sizeof kUnfitted[0] && found < 2; ++k) {
+    if (glyphIndex(bytes, face, kUnfitted[k]) != 0) ++found;
+    if (bytes.ioError()) return false;
+  }
+  if (found != 1) *script = FitScript::Default;
+  return true;
+}
+
+Status Rasterizer::fit(const StemFitReferences& references, const bool fitX, EpdGlyph* metrics) {
+  if (loaded_ != Status::Ok) return loaded_;
+  if (numPoints_ == 0 || ppem_ > kStemFitMaxPpem26_6) return Status::Ok;
+  // At the glyph's origin, where the lines and the grid are.
+  unbox();
+  auto* points = reinterpret_cast<FT_Vector*>(block_ + pointsOffset_);
+  if (references.marksFollow && references.hasXHeight) {
+    // 2.13: a glyph wholly above the script's top line (a vowel sign or a mark over the headline) moves with the line,
+    // as a whole. GPOS placed it against its base's unfitted top, which the line moves by just as much.
+    int32_t lowest = static_cast<int32_t>(points[0].y);
+    for (uint16_t i = 1; i < numPoints_; ++i) lowest = minOf(lowest, static_cast<int32_t>(points[i].y));
+    if (lowest >= references.xHeight - toleranceOf(ppem_)) {
+      const int32_t shift = references.xHeightRow - references.xHeight;
+      for (uint16_t i = 0; i < numPoints_; ++i) points[i].y += shift;
+      return loaded_ = placeBox(metrics);
+    }
+  }
+  bool inRange = true;
+  for (uint16_t i = 0; i < numPoints_ && inRange; ++i) {
+    inRange = points[i].x >= -kCoordMax && points[i].x <= kCoordMax && points[i].y >= -kCoordMax &&
+              points[i].y <= kCoordMax;  // every table entry fits 16 bits
+  }
+  const int8_t orientation = inRange ? orientationNow() : 0;
+  if (orientation != 0) {
+    TopLine tops[2];
+    uint8_t topCount = 0;
+    if (references.hasXHeight) tops[topCount++] = {references.xHeight, references.xHeightRow};
+    if (references.hasCapHeight) tops[topCount++] = {references.capHeight, references.capRow};
+    const auto* ends = reinterpret_cast<const unsigned short*>(block_ + contoursOffset_);
+    const Tables tables(block_);
+    const bool trueType = orientation > 0;
+    // x first: y then sees the fitted columns.
+    if (fitX) {
+      fitAxis(points, ends, numContours_, numPoints_, 0, trueType, ppem_, references.stdWidth[0], tops, 0, tables);
+    }
+    fitAxis(points, ends, numContours_, numPoints_, 1, trueType, ppem_, references.stdWidth[1], tops, topCount, tables);
+  }
+  return loaded_ = placeBox(metrics);
+}
+
+int16_t Rasterizer::measuredWidth(const int axis) {
+  const int8_t orientation = orientationNow();
+  if (orientation == 0) return 0;
+  // On the boxed outline: a move by whole pixels changes no width.
+  const auto* points = reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_);
+  const auto* ends = reinterpret_cast<const unsigned short*>(block_ + contoursOffset_);
+  const Tables tables(block_);
+  uint8_t segmentCount = 0;
+  if (!findSegments(points, ends, numContours_, axis, orientation > 0, tables.segments, &segmentCount)) return 0;
+  const uint8_t stems = pairStems(tables.segments, segmentCount, ppem_, tables.partners, tables.items);
+  const Item* strongest = nullptr;  // the first of the strongest
+  for (uint8_t k = 0; k < stems; ++k) {
+    if (!strongest || tables.items[k].strength > strongest->strength) strongest = &tables.items[k];
+  }
+  return strongest ? static_cast<int16_t>(strongest->hi - strongest->lo) : 0;
+}
+
+bool Rasterizer::measuredTop(const bool flat, int32_t* top) {
+  const auto* points = reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_);
+  int32_t highest = 0;
+  bool found = false;
+  if (!flat) {
+    highest = static_cast<int32_t>(points[0].y);
+    for (uint16_t i = 1; i < numPoints_; ++i) highest = maxOf(highest, static_cast<int32_t>(points[i].y));
+    found = true;
+  } else {
+    const int8_t orientation = orientationNow();
+    const Tables tables(block_);
+    uint8_t segmentCount = 0;
+    const auto* ends = reinterpret_cast<const unsigned short*>(block_ + contoursOffset_);
+    if (orientation != 0 &&
+        findSegments(points, ends, numContours_, 1, orientation > 0, tables.segments, &segmentCount)) {
+      for (uint8_t s = 0; s < segmentCount; ++s) {
+        if (tables.segments[s].pol != -1) continue;  // a top edge: ink below it
+        highest = found ? maxOf(highest, tables.segments[s].pos) : tables.segments[s].pos;
+        found = true;
+      }
+    }
+  }
+  // The boxed outline's rows are counted from its bottom; the lines from the baseline.
+  *top = highest + bottom_ * 64;
+  return found;
+}
+
+Status Rasterizer::measureScript(FontBytes& bytes, const Face& face, const uint32_t ppem26_6, const bool bold,
+                                 FitScript script, StemFitReferences* references) {
+  *references = StemFitReferences{};
+  if (script == FitScript::Shaped && !shapedScriptOf(bytes, face, &script)) return Status::Transient;
+  const ScriptRules* const rules = rulesOf(script);
+  if (!rules) {
+    references->fits = false;  // a face of no fitted script, or of several: its shaped glyphs stay as drawn
+    return Status::Ok;
+  }
+  // Loads `codepoint` as the style draws it. Ok: loaded; Unsupported: the face lacks it or it does not load.
+  const auto loadChar = [&](const uint16_t codepoint) {
+    const uint16_t glyph = glyphIndex(bytes, face, codepoint);
+    if (bytes.ioError()) return Status::Transient;
+    if (glyph == 0) return Status::Unsupported;
+    EpdGlyph metrics{};
+    Status loaded = load(bytes, face, glyph, ppem26_6, &metrics);
+    if (loaded == Status::Ok && bold) loaded = embolden(emboldenStrength(ppem26_6), &metrics);
+    if (loaded == Status::Ok && numPoints_ == 0) return Status::Unsupported;
+    return loaded == Status::Ok || loaded == Status::Transient ? loaded : Status::Unsupported;
+  };
+  // Per axis: the strongest stem of the first standard character that loads, else of the first line character.
+  for (int axis = 0; axis < 2; ++axis) {
+    bool measured = false;
+    for (int pass = 0; pass < 2 && !measured; ++pass) {
+      const uint16_t* chars = pass == 0 ? rules->standard[axis] : rules->line;
+      const uint8_t count = pass == 0 ? rules->standardCount[axis] : rules->lineCount;
+      for (uint8_t k = 0; k < count && !measured; ++k) {
+        const Status loaded = loadChar(chars[k]);
+        if (loaded == Status::Transient) return loaded;
+        if (loaded != Status::Ok) continue;
+        references->stdWidth[axis] = measuredWidth(axis);
+        measured = true;
+      }
+    }
+  }
+  // The top line: the median of the line characters' tops (FreeType's flats[num_flats / 2] after a sort).
+  int32_t tops[kLineChars];
+  uint8_t topCount = 0;
+  for (uint8_t k = 0; k < rules->lineCount; ++k) {
+    const Status loaded = loadChar(rules->line[k]);
+    if (loaded == Status::Transient) return loaded;
+    if (loaded != Status::Ok) continue;
+    int32_t top = 0;
+    if (!measuredTop(rules->flat, &top)) continue;
+    uint8_t at = topCount++;
+    for (; at > 0 && tops[at - 1] > top; --at) tops[at] = tops[at - 1];
+    tops[at] = top;
+  }
+  constexpr int32_t kLineMax = INT16_MAX - 63;  // the line and its row in 16 bits
+  if (topCount > 0 && tops[topCount / 2] <= kLineMax && tops[topCount / 2] >= INT16_MIN) {
+    references->hasXHeight = true;
+    references->xHeight = static_cast<int16_t>(tops[topCount / 2]);
+    references->xHeightRow = static_cast<int16_t>((tops[topCount / 2] + kXHeightBias) & ~63);
+    references->marksFollow = true;
+  }
+  return Status::Ok;
+}
+
+void Rasterizer::measureStemFit(StemFitReferences* references) {
+  if (loaded_ != Status::Ok || numPoints_ == 0) return;
+  // On the boxed outline: a move by whole pixels changes no width. The top of 'o' is counted from the baseline.
+  const auto* points = reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_);
+  int32_t top = static_cast<int32_t>(points[0].y);
+  for (uint16_t i = 1; i < numPoints_; ++i) top = maxOf(top, static_cast<int32_t>(points[i].y));
+  top += bottom_ * 64;
+  for (int axis = 0; axis < 2; ++axis) references->stdWidth[axis] = measuredWidth(axis);
+  // FreeType takes the x-height row from the round letters' overshoot (af_latin_metrics_scale_dim): Merriweather at
+  // 14 pt has every x-height top on row 17 that way, on row 16 from OS/2's flat x-height.
+  if (references->hasXHeight && top > 0 && absOf(top - references->xHeight) <= 64) {
+    references->xHeightRow = static_cast<int16_t>((top + kXHeightBias) & ~63);
+  }
+}
+
+}  // namespace ttf

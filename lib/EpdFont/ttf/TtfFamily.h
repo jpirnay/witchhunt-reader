@@ -200,7 +200,9 @@ bool fitsStore(const uint32_t* fileBytes, const uint32_t* sdBytes, uint8_t count
                uint32_t freeMapPages);
 
 /// Bump whenever the engine's output changes for the same font (the rasterizer, the 150 dpi sizing, the 2-bit
-/// thresholds): the identity changes with it, so every installed store is rebuilt.
+/// thresholds) in a way that changes metrics or layout: the identity changes with it, so every installed store is
+/// rebuilt, and with the font IDs every laid-out section. A change to the pixels alone goes into the set identity
+/// instead (setIdentity(): the stem fitter's kStemFitVersion), which rebuilds the stores and keeps the sections.
 /// 2: kerning and GSUB ligatures (2c-3): U+FB00-FB04 now draw the glyphs GSUB names, so stores holding the cmap's
 /// glyphs or a no-glyph marker for them must go.
 /// 3: synthetic italic (spec 7.4): a family with neither a bold nor an italic file stored its bold italic emboldened
@@ -230,8 +232,8 @@ bool tableDirectoryHash(const FileSource& file, uint32_t* hash);
 void familyIdentity(const FileStamp (&styles)[4], uint8_t out[glyphstore::kIdentityBytes]);
 
 /// A family set's identity, the glyph store's (spec 11.1): FNV-1a over the families' identities in the set's
-/// order, in four lanes as familyIdentity(). Another family, another order or another count gives another identity,
-/// and the store is installed again.
+/// order, then kStemFitVersion, in four lanes as familyIdentity(). Another family, another order or another count
+/// gives another identity, and the store is installed again.
 void setIdentity(const uint8_t (*families)[glyphstore::kIdentityBytes], uint8_t count,
                  uint8_t out[glyphstore::kIdentityBytes]);
 

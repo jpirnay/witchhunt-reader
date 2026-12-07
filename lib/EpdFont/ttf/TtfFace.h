@@ -51,7 +51,9 @@ struct Face {
   int16_t yMax = 0;
   int16_t ascender = 0;  ///< FreeType's face metrics: hhea, or OS/2's when it asks (USE_TYPO_METRICS)
   int16_t descender = 0;
-  int16_t height = 0;  ///< ascender - descender + line gap
+  int16_t height = 0;     ///< ascender - descender + line gap
+  int16_t xHeight = 0;    ///< OS/2 (version 2 on) sxHeight, font units; 0 when absent. The stem fitter's lines.
+  int16_t capHeight = 0;  ///< ... sCapHeight
   uint8_t cmapFormat = 0;
   bool longLoca = false;
   /// A bold face: head.macStyle says bold, or OS/2's weight class is 600 or more. Never emboldened (spec 7.1).

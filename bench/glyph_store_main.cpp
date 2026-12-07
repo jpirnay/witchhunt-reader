@@ -8,6 +8,11 @@
 // Build & flash: pio run -e bench_glyph_store -t upload
 #include <Arduino.h>
 #include <FlashAreaRegion.h>
+// Not used here. The libraries pull FsHelpers and GfxRenderer in, but the library finder (chain mode) reads a library's
+// own sources only when the project includes it, as src/ does for the firmware; without these their sources miss the
+// headers they include (hal, CacheCipher, SdFat, InflateReader).
+#include <FsHelpers.h>
+#include <GfxRenderer.h>
 #include <esp_partition.h>
 #include <esp_timer.h>
 #include <ttf/FlashGlyphStore.h>

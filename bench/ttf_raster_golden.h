@@ -13,6 +13,9 @@ namespace ttf_golden {
 
 constexpr uint32_t kSeed = 2166136261u;
 constexpr uint32_t kSerifRegular14pt = 0x239DD1BBu;
+/// The same glyphs fitted by the stem fitter (TtfStemFit.h), with the references measured on the font's 'o': from
+/// test/ttf_rasterizer/TtfStemFitTest.cpp. A change to the fitter's output changes it.
+constexpr uint32_t kSerifRegular14ptFitted = 0x4CDA1F53u;
 
 inline uint32_t mix(const uint32_t hash, const uint8_t byte) { return (hash ^ byte) * 16777619u; }
 
