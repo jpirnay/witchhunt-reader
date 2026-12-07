@@ -126,11 +126,16 @@ Read the upgrade notes at the end of this section before you update.
 - **The EPUB optimizer shows a book's file names as text**, so a crafted name can no longer put code into the page.
 - **Plugins that go online as the reader sleeps:** away from your Wi-Fi network, a sleep gives up on it after about
   7 s instead of waiting 10 (the X3 is asleep 13 s after you put it to sleep, instead of about 15), while a weak
-  network that Wi-Fi misses once or twice still joins. After 3 such
-  sleeps in a row the reader tells you once, naming the network, and sleeps try once an hour (every 10th sleep when the
-  reader cannot tell the time across a sleep) until the reader is online again. A plugin's sleep events for the same
-  book are merged, so the next good connection fetches a wallpaper once, not once for every sleep it missed. That
-  notice, like every popup, now wraps onto up to three lines instead of being cut off.
+  network that Wi-Fi misses once or twice still joins. After 3 such sleeps in a row the reader tells you once, naming
+  the network, and sleeps try once an hour (every 10th sleep when the reader cannot tell the time across a sleep) until
+  the reader is online again. A plugin's sleep events for the same book are merged, so the next good connection fetches
+  a wallpaper once, not once for every sleep it missed. That notice, like every popup, now wraps onto up to three lines
+  instead of being cut off.
+- **Wi-Fi Networks no longer waits 15 s for a last network that is not there.** It gives up on it after about 6 s and
+  tries your other saved networks: on the X3, away from the last network, it had a link after about 12 s instead of 21.
+  A network you pick from the list still gets its 15 s.
+- **A KOReader sync in the background** (X4 Pro, LilyGo T5 S3, Murphy M3, BOOX Picco) gives up the same way on a
+  network that is not there, instead of keeping Wi-Fi on for 10 s.
 
 ### Boards
 
