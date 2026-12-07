@@ -14,7 +14,7 @@ The cause, established by reading and on the device (X3, master CI build, 2026-1
 
 - **Every FAST leaves residue on the X3.** The waveform bytes have not changed since community-sdk. The gray lab
   measured that a pixel leaving black reaches about 86 against 94-98 for white held, 10-12 points short
-  (`tools/murphy-gray-lab/README.md`, "The Xteink X3"). Driving it longer gains 1.5 points, and a second drive about 2.
+  (`tools/camera-lab/README.md`, "The Xteink X3"). Driving it longer gains 1.5 points, and a second drive about 2.
 - **X3 menus are almost never cleaned:**
   - Home never asks for a clean.
   - Settings asks, but `ghostClearingHalfWorthwhile()` drops the request below 4 FASTs (`37d44fe94`).

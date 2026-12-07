@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixed webcam for the gray lab: locked capture, panel mapping and level measurement.
+"""Fixed webcam for the camera lab: locked capture, panel mapping and level measurement.
 
 Levels are reported per region against the same region in a clean white and a clean black shot, so
 uneven light and lens falloff cancel. 0 % is black, 100 % is white. The camera's gamma stays on, so
@@ -76,9 +76,13 @@ AUTO_EXPOSURE_MANUAL = 1
 AUTO_EXPOSURE_APERTURE = 3
 POWER_LINE_50HZ = 1
 
-EXPOSURE = int(os.environ.get("MURPHY_EXPOSURE", "900" if GLOBAL_SHUTTER else "3300" if U3_20MP else "1000"))
+# MURPHY_EXPOSURE and MURPHY_PORT are the names from when the lab served the Murphy alone.
+EXPOSURE = int(os.environ.get("LAB_EXPOSURE") or os.environ.get("MURPHY_EXPOSURE")
+               or ("900" if GLOBAL_SHUTTER else "3300" if U3_20MP else "1000"))
+# The serial port of the board on the stand.
+PORT = os.environ.get("LAB_PORT") or os.environ.get("MURPHY_PORT")
 GAIN = int(os.environ.get("CAM_GAIN", "128" if GLOBAL_SHUTTER else "255" if U3_20MP else "0"))
-STATE = Path(os.path.expanduser("~/.local/state/murphy-gray-lab"))
+STATE = Path(os.path.expanduser("~/.local/state/camera-lab"))
 # Each board sits on the stand in its own place, so it keeps its own calibration and shots.
 _SUFFIX = "" if os.environ.get("LAB_BOARD", "murphy") == "murphy" else "-" + os.environ["LAB_BOARD"]
 SHOTS = STATE / ("shots" + _SUFFIX)

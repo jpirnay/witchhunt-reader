@@ -1,4 +1,4 @@
-// Murphy M3 gray lab: a serial command loop around Uc8253Lab. tools/murphy-gray-lab/lab.py drives
+// Murphy M3 gray lab: a serial command loop around Uc8253Lab. tools/camera-lab/lab.py drives
 // it; see the README. One text line in, one OK or ERR line out. State is kept per boot, so a host
 // sends its whole setup with each step and a reset costs nothing but ARM.
 

@@ -12,7 +12,7 @@ B/W timing. The Murphy's gray steps today are 0, 13, 35 and 58 % per 20 ms frame
 **Why it matters.** Finer gray steps for AA text and pictures. The OTP format stores a frame rate per temperature
 range (UC8253c p. 53, UC8179c p. 51), which supports choosing the PLL by temperature. The gray lab's Test 2 already
 names 100 and 200 Hz as the next levers if its curve jumps inside one frame (Test 2: frame-count wedge, in the
-[gray lab README](../../../tools/murphy-gray-lab/README.md)).
+[camera lab README](../../../tools/camera-lab/README.md)).
 
 **Where.** The PLL writes in `libs/display/FreeInkDisplay/src/driver/` at SDK `aa0074c6`: `Uc8253MurphyDriver.cpp:178`
 and `Uc8253X3Driver.cpp:168-169` (`CMD_PLL_CONTROL`, `0x09`).

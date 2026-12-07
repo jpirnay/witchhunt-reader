@@ -172,7 +172,7 @@ def record(args):
     device = None
     if args.command:
         if not args.port:
-            raise SystemExit("--command needs --port (or MURPHY_PORT)")
+            raise SystemExit("--command needs --port (or LAB_PORT)")
         device = devctl.Device(args.port)
     exposure = cam.lock(args.device, args.exposure, args.gain)
     stream = Stream(args.device, args.size, args.fps)
@@ -402,7 +402,7 @@ def lightness(value, ramp, used):
 
 def calibrate(args):
     if not args.port:
-        raise SystemExit("calibrate needs --port (or MURPHY_PORT)")
+        raise SystemExit("calibrate needs --port (or LAB_PORT)")
     exposure = cam.lock(args.device, args.exposure, args.gain)
     device = devctl.Device(args.port)
     stream = Stream(args.device, args.size, args.fps)
@@ -847,7 +847,7 @@ def main():
     rec = steps.add_parser("record", help="film the panel, sending a command once the camera rolls")
     rec.add_argument("name")
     rec.add_argument("--command", help="sent as CMD:<command> (the prefix may be given or left out)")
-    rec.add_argument("--port", default=os.environ.get("MURPHY_PORT"))
+    rec.add_argument("--port", default=cam.PORT)
     rec.add_argument("--seconds", type=float, default=3.0, help="filmed after the command")
     rec.add_argument("--pre", type=float, default=0.5, help="seconds filmed before the command")
     rec.add_argument("--size", type=size_arg, default=FILM_SIZE)
@@ -864,7 +864,7 @@ def main():
     rep.add_argument("--turn", type=int, default=0, choices=(0, 90, 180, 270),
                      help="degrees clockwise to turn the calibrated sheet, from the panel's own orientation")
     cal = steps.add_parser("calibrate", help="find the panel from marks it draws, and the card's ramp")
-    cal.add_argument("--port", default=os.environ.get("MURPHY_PORT"))
+    cal.add_argument("--port", default=cam.PORT)
     cal.add_argument("--card", help="x0,y0,x1,y1 in frame pixels: the card's ramp, step 1's outer edge to step 10's")
     cal.add_argument("--settle", type=float, default=1.5, help="seconds after a draw's reply before the frames")
     cal.add_argument("--restore", default="ACT:HOME", help="command that gives the screen back ('' leaves the marks)")

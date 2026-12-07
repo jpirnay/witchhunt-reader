@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host side of the Murphy M3 gray lab. See README.md for the tests and the stop rules.
+"""Host side of the UC8253 gray lab (Murphy M3, Xteink X3). See README.md for the tests and the stop rules.
 
 Every step is one run of this script, so a person can photograph the panel between steps. Each step
 re-sends everything it needs, because the firmware keeps no state worth trusting across a reset.
@@ -1153,8 +1153,9 @@ def read_info(lab):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--port", default=os.environ.get("MURPHY_PORT"), help="serial port, or set MURPHY_PORT")
-    parser.add_argument("--state", default="~/.local/state/murphy-gray-lab", help="journal and OTP dumps")
+    parser.add_argument("--port", default=os.environ.get("LAB_PORT") or os.environ.get("MURPHY_PORT"),
+                        help="serial port, or set LAB_PORT")
+    parser.add_argument("--state", default="~/.local/state/camera-lab", help="journal and OTP dumps")
     parser.add_argument("--dry-run", action="store_true")
     steps = parser.add_subparsers(dest="step", required=True)
 
@@ -1238,7 +1239,7 @@ def main():
     elif args.port:
         link = SerialLink(args.port)
     else:
-        sys.exit("give --port or set MURPHY_PORT")
+        sys.exit("give --port or set LAB_PORT")
     lab = Lab(link, os.path.expanduser(args.state), args.dry_run)
 
     try:

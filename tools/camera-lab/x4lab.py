@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The gray lab's long-hold test on the Xteink X4 (SSD1677), through the reader firmware's CMD:LAB.
+"""The camera lab's long-hold test on the Xteink X4 (SSD1677), through the reader firmware's CMD:LAB.
 
 The X4 has no lab firmware. A development build of the reader draws each frame (both RAM planes, from
 rectangles) and sends it with an external LUT built here from the X4 Pro's text table, the one the X4's
@@ -10,7 +10,7 @@ one-pass runs. The row is RED * 2 + BW, so the plane codes are the UC8253 lab's:
   ./x4lab.py t11 [--stay nudge|rest]       Test 11 (see lab.py): bands held black 1-500 pages, watched an hour
   ./x4lab.py t11-cancel [--pages N]        pay back what it drove (give the same --stay)
 
-Set MURPHY_PORT to the X4's port; cam.py keeps the X4's shots apart (LAB_BOARD=x4, set here).
+Set LAB_PORT to the X4's port; cam.py keeps the X4's shots apart (LAB_BOARD=x4, set here).
 """
 
 import argparse
@@ -198,7 +198,9 @@ def main():
             print(f"{name}: {r[0]:#04x} {r[1]:#04x} drive {drive(r):+}")
         print("owed after a full run:", owed(args.stay))
         return
-    x4 = X4(os.environ["MURPHY_PORT"])
+    if not cam.PORT:
+        sys.exit("set LAB_PORT to the X4's port")
+    x4 = X4(cam.PORT)
     if args.step in ("white", "black"):
         print(x4.full(3 if args.step == "white" else 0))
     elif args.step == "marks":

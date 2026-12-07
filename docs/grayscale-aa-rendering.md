@@ -221,7 +221,7 @@ all four codes (`kRestTextUc8179` in `Uc8179Driver.cpp`):
   frame, a menu say, it is not known, and every pixel of the next page is driven to its target once.
 - `FREEINK_UC8179_TEXT_REST=0` builds the charge-map pass described below.
 
-**Measured on one X4 Pro, gray lab (2026-11-14, `tools/murphy-gray-lab/x4prolab.py`).** Reader runs: 150 pages each,
+**Measured on one X4 Pro, gray lab (2026-11-14, `tools/camera-lab/x4prolab.py`).** Reader runs: 150 pages each,
 key to finished frame over serial, one-pass on, a HALF every 30 pages. Levels: % of white from the webcam, 0 = black.
 
 | | Charge map (until 2026-11-14) | Rest |
@@ -294,7 +294,7 @@ gray that stays gray takes the gray drive again on every page.
 | Gray | VSL 5, VSH 8, VSL 3 | VSH 8 takes any start to black, 1% from white; VSL 3 then lands about 48%, between the nudge's 35% and 58% |
 | To black | VSH 15 | FAST's `R23` |
 
-**Measured, `tools/murphy-gray-lab` Test 9 (2026-11-07), one panel, room temperature:**
+**Measured, `tools/camera-lab` Test 9 (2026-11-07), one panel, room temperature:**
 - Gray lands within the panel's own spread from white or gray. That spread is about 6 points from top to bottom, with
   every band starting white.
 - A pixel that was black lands 7-10 points darker, the first time only. From a HALF's black it is the 10.
@@ -307,7 +307,7 @@ boot keep the two passes. 12 of 12 fast presses landed, no fault.
 
 A pixel that stays black rests every page, which matters on this panel: the gray lab's Test 11 (2026-11-08) shows
 black re-driven every page fading by 14.5 after 500 pages and coming back 8 points lighter than the white around it,
-where rest stays clean (`tools/murphy-gray-lab/README.md`).
+where rest stays clean (`tools/camera-lab/README.md`).
 
 ### Xteink X3 (UC8253): composed, no extra memory
 
@@ -317,7 +317,7 @@ The X3 has no PSRAM, so its planes are composed in the two frame buffers it alre
 `displayOnePassFrame()` sends both planes and makes the page the frame on screen. `_activeMatchesGlass`
 guards it: only a frame a display just put there counts, and after a lend or a window update the page
 takes the two-pass path. `Uc8253X3Driver` runs one 24-frame bank: rest, FAST's 18 frames to white and
-to black, and gray VSL 9, VSH 12, VSL 3 (lab Test 9 on an X3, see `tools/murphy-gray-lab/README.md`).
+to black, and gray VSL 9, VSH 12, VSL 3 (lab Test 9 on an X3, see `tools/camera-lab/README.md`).
 
 **Measured in the reader (X3, 2026-11-07):** 26 text pages one-pass, each one refresh of 445 ms (FAST
 alone is 382 ms) after a gray render of about 55 ms; heap flat; the setting holds over a reboot. Those were
@@ -445,7 +445,7 @@ the register order. Take the exchange with it.
 
 Murphy builds have four-level gray, through `-DFREEINK_MURPHY_GRAY` in `[murphy_board]`; a build without it hides the
 settings through `HalCapabilities::panelShowsGray()`. How the gray was found, and every table behind the decisions
-below, are in [tools/murphy-gray-lab/README.md](../tools/murphy-gray-lab/README.md). All of it comes from one panel,
+below, are in [tools/camera-lab/README.md](../tools/camera-lab/README.md). All of it comes from one panel,
 at room temperature. Open work is in [future_work/display-and-refresh.md](future_work/display-and-refresh.md),
 "Murphy M3 gray".
 
