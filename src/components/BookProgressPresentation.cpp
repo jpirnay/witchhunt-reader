@@ -13,6 +13,7 @@
 #include <ctime>
 #include <string>
 
+#include "FinishedCoverMark.h"
 #include "KOReaderDocumentId.h"
 #include "ReadingStats.h"
 #include "fontIds.h"
@@ -56,6 +57,32 @@ std::string bookEtaSuffix(const RecentBook& book, int progressPercent) {
     return {};
   }
   return "~" + formatEtaShort(etaSeconds);
+}
+
+// Finished: a black band across the foot of the cover with a white tick and the word, laid out by
+// FinishedCoverMark. A white line above the band keeps it apart from dark cover art. UI_10 bold, not
+// the cover labels' SMALL: SMALL has no bold face, and its thin regular strokes break up white on black.
+void drawFinishedMark(const GfxRenderer& renderer, const Rect& coverRect) {
+  constexpr int font = UI_10_FONT_ID;
+  const char* const word = tr(STR_BOOK_FINISHED);
+  const FinishedCoverMark::Layout mark =
+      FinishedCoverMark::place({coverRect.x, coverRect.y, coverRect.width, coverRect.height},
+                               {renderer.getLineHeight(font), renderer.getFontAscenderSize(font),
+                                renderer.getTextWidth(font, word, EpdFontFamily::BOLD)});
+  const FinishedCoverMark::Box& band = mark.band;
+  if (band.width <= 0 || band.height <= 0) return;
+  if (band.y - 1 > coverRect.y) renderer.fillRect(band.x, band.y - 1, band.width, 1, false);
+  renderer.fillRect(band.x, band.y, band.width, band.height, true);
+
+  const FinishedCoverMark::Box& tick = mark.tick;
+  if (tick.width > 0) {
+    // drawLine thickens downwards, so the strokes' top edges keep `stroke` px clear of the tick's foot.
+    const int foot = tick.y + tick.height - mark.stroke;
+    const int elbowX = tick.x + tick.width / 3;
+    renderer.drawLine(tick.x, tick.y + (foot - tick.y) / 2 + 1, elbowX, foot, mark.stroke, false);
+    renderer.drawLine(elbowX, foot, tick.x + tick.width - 1, tick.y, mark.stroke, false);
+  }
+  if (mark.showWord) renderer.drawText(font, mark.wordX, mark.wordY, word, false, EpdFontFamily::BOLD);
 }
 }  // namespace
 
@@ -106,21 +133,7 @@ void drawIndicator(const GfxRenderer& renderer, Rect coverRect, int progressPerc
   }
 
   if (progressPercent >= 100) {
-    // Finished: a folded top-right corner. White backing wedge first so the
-    // fold reads over dark art, then the solid black fold on top.
-    constexpr int size = 18;
-    const int right = coverRect.x + coverRect.width - 2;  // stay inside the 1px cover border
-    const int top = coverRect.y + 1;
-    for (int i = 0; i <= size; ++i) {
-      const int haloW = size - i + 2;
-      renderer.fillRect(right - haloW + 1, top + i, haloW, 1, false);
-    }
-    for (int i = 0; i <= size; ++i) {
-      const int w = size - i;
-      if (w > 0) {
-        renderer.fillRect(right - w + 1, top + i, w, 1, true);
-      }
-    }
+    drawFinishedMark(renderer, coverRect);
     return;
   }
 

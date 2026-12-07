@@ -27,9 +27,10 @@ int readPercent(const RecentBook& book);
 int readPercent(const std::string& bookPath);
 
 // Draws a reading-progress overlay directly on a cover thumbnail: a thin bar along the
-// bottom edge while in progress (1..99%), a folded top-right corner when finished (100%),
-// and nothing for unread books (0% / <0). Drawn with a white halo so it stays legible over
-// any cover art on the 1-bit display. `coverRect` is the cover frame including its 1px border.
+// bottom edge while in progress (1..99%), a black band across the foot with a tick and
+// "Finished" when finished (100%; FinishedCoverMark), and nothing for unread books (0% / <0).
+// Drawn with a white halo so it stays legible over any cover art on the 1-bit display.
+// `coverRect` is the cover frame including its 1px border.
 void drawIndicator(const GfxRenderer& renderer, Rect coverRect, int progressPercent);
 
 // Compact progress/ETA status string for a recent book, e.g. "62% · ~45m" — the percentage
