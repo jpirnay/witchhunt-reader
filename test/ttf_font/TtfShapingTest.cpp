@@ -263,7 +263,8 @@ TEST_F(TtfGlyphKeys, AGlyphKeyDrawsThatGlyph) {
   TtfFont& font = *set->font(0);
   const uint16_t gid = gidOf(subset[kRegular].bytes, 0x0915);
   ASSERT_NE(0, gid);
-  expectDrawnAs(reference(subset[kRegular].bytes, 0x0915, 14), font, kRegular,
+  // A shaped run's glyph is drawn unfitted (TtfFont.cpp fitsStems()).
+  expectDrawnAs(reference(subset[kRegular].bytes, 0x0915, 14, false), font, kRegular,
                 font.glyph(kRegular, glyph_key::of(gid)));
   const uint32_t renders = font.renders();
   EXPECT_NE(nullptr, font.glyph(kRegular, glyph_key::of(gid)));
@@ -288,7 +289,7 @@ TEST_F(TtfGlyphKeys, ASyntheticBoldKeyDrawsEmboldened) {
   ASSERT_NE(nullptr, set);
   TtfFont& font = *set->font(0);
   const uint16_t gid = gidOf(subset[kRegular].bytes, 0x0915);
-  expectDrawnAs(emboldenedAt(subset[kRegular].bytes, 0x0915, ttf::ppemFromPoints(14)), font, kBold,
+  expectDrawnAs(emboldenedAt(subset[kRegular].bytes, 0x0915, ttf::ppemFromPoints(14), false), font, kBold,
                 font.glyph(kBold, glyph_key::of(gid)));
 }
 

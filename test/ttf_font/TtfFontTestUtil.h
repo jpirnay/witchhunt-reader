@@ -11,6 +11,7 @@
 #include "TtfFamily.h"
 #include "TtfFont.h"
 #include "TtfRasterizer.h"
+#include "TtfStemFit.h"
 
 /// The bytes the test program's news hold now (TtfFontTest.cpp replaces operator new and delete to count them).
 extern size_t heapBytesHeld;
@@ -50,36 +51,60 @@ struct Reference {
   std::vector<uint8_t> bitmap;
 };
 
-/// The same at a pixels-per-em (26.6).
-inline Reference referenceAt(const std::vector<uint8_t>& file, const uint32_t cp, const uint32_t ppem) {
+/// The stem fitter's reference values as TtfFont measures them for a style (TtfFont::fitReferences): the OS/2 lines,
+/// then the face's 'o', emboldened when `bold`. Loads 'o' into `rasterizer`: call before loading the glyph.
+inline ttf::StemFitReferences fitReferencesOf(ttf::Rasterizer& rasterizer, FontBytes& bytes, const ttf::Face& face,
+                                              const uint32_t ppem, const bool bold) {
+  ttf::StemFitReferences references = ttf::stemFitLines(face, ppem);
+  const uint16_t o = ttf::glyphIndex(bytes, face, 'o');
+  EpdGlyph metrics{};
+  if (o != 0 && rasterizer.load(bytes, face, o, ppem, &metrics) == ttf::Status::Ok) {
+    if (!bold || rasterizer.embolden(ttf::emboldenStrength(ppem), &metrics) == ttf::Status::Ok) {
+      rasterizer.measureStemFit(&references);
+    }
+  }
+  return references;
+}
+
+/// The same at a pixels-per-em (26.6), fitted as TtfFont fits a codepoint's glyph, unless `fitted` is false (a shaped
+/// run's glyph key: drawn unfitted).
+inline Reference referenceAt(const std::vector<uint8_t>& file, const uint32_t cp, const uint32_t ppem,
+                             const bool fitted = true) {
   FontBytes bytes(file.data(), static_cast<uint32_t>(file.size()));
   ttf::Face face;
   EXPECT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(bytes, &face));
   ttf::Rasterizer rasterizer;
   EXPECT_TRUE(rasterizer.allocate(
       ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash)));
+  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, false);
   Reference ref;
-  EXPECT_EQ(ttf::Status::Ok, rasterizer.render(bytes, face, ttf::glyphIndex(bytes, face, cp), ppem, &ref.metrics));
+  EXPECT_EQ(ttf::Status::Ok, rasterizer.load(bytes, face, ttf::glyphIndex(bytes, face, cp), ppem, &ref.metrics));
+  if (fitted) EXPECT_EQ(ttf::Status::Ok, rasterizer.fit(references, !face.italic, &ref.metrics));
+  EXPECT_EQ(ttf::Status::Ok, rasterizer.rasterize(rasterizer.output()));
   ref.bitmap.assign(rasterizer.output(), rasterizer.output() + ref.metrics.dataLength);
   return ref;
 }
 
-inline Reference reference(const std::vector<uint8_t>& file, const uint32_t cp, const uint8_t points) {
-  return referenceAt(file, cp, ttf::ppemFromPoints(points));
+inline Reference reference(const std::vector<uint8_t>& file, const uint32_t cp, const uint8_t points,
+                           const bool fitted = true) {
+  return referenceAt(file, cp, ttf::ppemFromPoints(points), fitted);
 }
 
-/// What the rasterizer draws for `cp` at a pixels-per-em (26.6), emboldened at the engine's strength: what a glyph of
-/// a synthetic bold style must equal.
-inline Reference emboldenedAt(const std::vector<uint8_t>& file, const uint32_t cp, const uint32_t ppem) {
+/// What the rasterizer draws for `cp` at a pixels-per-em (26.6), emboldened at the engine's strength and then fitted
+/// (unless `fitted` is false): what a glyph of a synthetic bold style must equal.
+inline Reference emboldenedAt(const std::vector<uint8_t>& file, const uint32_t cp, const uint32_t ppem,
+                              const bool fitted = true) {
   FontBytes bytes(file.data(), static_cast<uint32_t>(file.size()));
   ttf::Face face;
   EXPECT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(bytes, &face));
   ttf::Rasterizer rasterizer;
   EXPECT_TRUE(rasterizer.allocate(
       ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, true)));
+  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, true);
   Reference ref;
   EXPECT_EQ(ttf::Status::Ok, rasterizer.load(bytes, face, ttf::glyphIndex(bytes, face, cp), ppem, &ref.metrics));
   EXPECT_EQ(ttf::Status::Ok, rasterizer.embolden(ttf::emboldenStrength(ppem), &ref.metrics));
+  if (fitted) EXPECT_EQ(ttf::Status::Ok, rasterizer.fit(references, !face.italic, &ref.metrics));
   EXPECT_EQ(ttf::Status::Ok, rasterizer.rasterize(rasterizer.output()));
   ref.bitmap.assign(rasterizer.output(), rasterizer.output() + ref.metrics.dataLength);
   return ref;

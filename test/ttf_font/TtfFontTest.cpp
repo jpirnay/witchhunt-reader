@@ -100,8 +100,8 @@ Reference emboldened(const std::vector<uint8_t>& file, const uint32_t cp, const 
   return emboldenedAt(file, cp, ttf::ppemFromPoints(points));
 }
 
-/// The same, slanted at the engine's shear, emboldened first when `bold`: what a glyph of a synthetic italic style must
-/// equal. The plan is the one a regular-only family merges.
+/// The same, slanted at the engine's shear, emboldened first when `bold`, fitted in y between: what a glyph of a
+/// synthetic italic style must equal. The plan is the one a regular-only family merges.
 Reference slantedAt(const std::vector<uint8_t>& file, const uint32_t cp, const uint32_t ppem, const bool bold = false) {
   FontBytes bytes(file.data(), static_cast<uint32_t>(file.size()));
   ttf::Face face;
@@ -109,9 +109,11 @@ Reference slantedAt(const std::vector<uint8_t>& file, const uint32_t cp, const u
   ttf::Rasterizer rasterizer;
   EXPECT_TRUE(rasterizer.allocate(
       ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, true, true)));
+  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold);
   Reference ref;
   EXPECT_EQ(ttf::Status::Ok, rasterizer.load(bytes, face, ttf::glyphIndex(bytes, face, cp), ppem, &ref.metrics));
   if (bold) EXPECT_EQ(ttf::Status::Ok, rasterizer.embolden(ttf::emboldenStrength(ppem), &ref.metrics));
+  EXPECT_EQ(ttf::Status::Ok, rasterizer.fit(references, false, &ref.metrics));
   EXPECT_EQ(ttf::Status::Ok, rasterizer.slant(&ref.metrics));
   EXPECT_EQ(ttf::Status::Ok, rasterizer.rasterize(rasterizer.output()));
   ref.bitmap.assign(rasterizer.output(), rasterizer.output() + ref.metrics.dataLength);
@@ -123,8 +125,8 @@ Reference slanted(const std::vector<uint8_t>& file, const uint32_t cp, const uin
 }
 
 /// What an italic style must draw for `cp`, where the slant may not fit: the first of the slanted glyph (emboldened
-/// first when `bold`), the same without the slant, and the plain one, that the rasterizer draws with left and top
-/// inside int8. `*leaning` says whether the slant stayed.
+/// first when `bold`), the same without the slant, and the plain one, each fitted and then unfitted, that the
+/// rasterizer draws with left and top inside int8. `*leaning` says whether the slant stayed.
 Reference drawnAt(const std::vector<uint8_t>& file, const uint32_t cp, const uint32_t ppem, const bool bold,
                   bool* leaning) {
   FontBytes bytes(file.data(), static_cast<uint32_t>(file.size()));
@@ -133,15 +135,18 @@ Reference drawnAt(const std::vector<uint8_t>& file, const uint32_t cp, const uin
   ttf::Rasterizer rasterizer;
   EXPECT_TRUE(rasterizer.allocate(
       ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, true, true)));
+  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold);
   const uint16_t index = ttf::glyphIndex(bytes, face, cp);
   Reference ref;
-  for (int attempt = 0; attempt < 3; ++attempt) {
-    const bool slant = attempt == 0;
-    const bool embolden = bold && attempt < 2;
+  for (int attempt = 0; attempt < 6; ++attempt) {
+    const bool fit = attempt % 2 == 0;
+    const bool slant = attempt < 2;
+    const bool embolden = bold && attempt < 4;
     ttf::Status status = rasterizer.load(bytes, face, index, ppem, &ref.metrics);
     if (status == ttf::Status::Ok && embolden) {
       status = rasterizer.embolden(ttf::emboldenStrength(ppem), &ref.metrics);
     }
+    if (status == ttf::Status::Ok && fit) status = rasterizer.fit(references, !face.italic && !slant, &ref.metrics);
     if (status == ttf::Status::Ok && slant) status = rasterizer.slant(&ref.metrics);
     const bool fits = ref.metrics.left >= INT8_MIN && ref.metrics.left <= INT8_MAX && ref.metrics.top >= INT8_MIN &&
                       ref.metrics.top <= INT8_MAX;
@@ -1891,17 +1896,20 @@ TEST_F(TtfFontSetTest, APrefetchReadsTheOutlinesForwardThroughTheFile) {
   SimNorFlash chip{kSdOnlyBytes};
   const auto set = openFamilies(chip, {files}, busy);
   ASSERT_NE(nullptr, set);
+  // The stem fitter reads 'o' once, at the size's first miss (TtfFontSet::fitReferences): that miss comes first.
+  ASSERT_NE(nullptr, set->font(0)->glyph(kRegular, '.'));
+  const uint32_t before = set->font(0)->renders();
   files[kRegular].offsets.clear();
   set->font(0)->prefetch(kRegular, "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA");
   const std::vector<uint32_t>& reads = files[kRegular].offsets;
   ASSERT_GT(reads.size(), 4u);
   EXPECT_TRUE(std::is_sorted(reads.begin(), reads.end()));
-  const uint32_t rendered = set->font(0)->renders();
+  const uint32_t rendered = set->font(0)->renders() - before;
   EXPECT_EQ(52u, rendered);
   for (const uint32_t cp : {uint32_t{'a'}, uint32_t{'q'}, uint32_t{'Z'}}) {
     expectDrawnAs(reference(files[kRegular].bytes, cp, 14), *set->font(0), kRegular, set->font(0)->glyph(kRegular, cp));
   }
-  EXPECT_EQ(rendered, set->font(0)->renders());  // stored by the batch
+  EXPECT_EQ(before + rendered, set->font(0)->renders());  // stored by the batch
 }
 
 TEST_F(TtfFontSetTest, AFileOnTheCardThatChangedInstallsTheSetAgain) {

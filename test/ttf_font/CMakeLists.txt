@@ -28,6 +28,7 @@ add_executable(TtfFontTest
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfCffLoad.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfFace.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfRasterizer.cpp
+  ${REPO_ROOT}/lib/EpdFont/ttf/TtfStemFit.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/third_party/freetype/ftgrays.c
   # the shaper's engine: the install writes each block's CPac with it (TtfFont.cpp), the probe reserves a room only
   # for a font naming one of its scripts (TtfFamily.cpp), and the tests compare that room with its writer
