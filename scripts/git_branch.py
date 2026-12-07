@@ -282,6 +282,11 @@ def add_scoped_defines(env, defines):
         # library's), so the object keeps every other flag it would have had.
         scoped_env = build_env.Clone()
         scoped_env.Append(CPPDEFINES=wanted)
+        # This object is built here, so another script's per-source compile flags are applied here too:
+        # scripts/lto.py sets CP_SOURCE_CCFLAGS (src/main.cpp is float-free and uses these defines).
+        source_ccflags = scoped_env.get('CP_SOURCE_CCFLAGS')
+        if source_ccflags:
+            scoped_env.Replace(CCFLAGS=source_ccflags(node, scoped_env['CCFLAGS']))
         return scoped_env.Object(node)
 
     env.AddBuildMiddleware(scope_git_defines)

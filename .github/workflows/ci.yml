@@ -375,6 +375,9 @@ jobs:
       - name: TinyUSB build tests
         run: python3 -m unittest discover -s test/tinyusb -v
 
+      - name: Link-time optimisation build tests
+        run: python3 -m unittest discover -s test/lto -v
+
       - name: Build
         run: |
           ccache --zero-stats
