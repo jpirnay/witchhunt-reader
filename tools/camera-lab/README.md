@@ -1,69 +1,31 @@
-# Murphy M3 gray lab
+# Camera lab
 
-A standalone firmware and host script for finding out whether the Murphy M3 panel can show usable
-gray. It replaces the reader on the device while a test runs and shares no code with it.
+A fixed camera over a stand that takes each board in turn, and the scripts that measure what its panel
+shows: gray levels, the ghost a change leaves behind, and how a refresh plays out frame by frame.
 
-The Murphy firmware reports no gray today (`HalCapabilities::panelShowsGray()`). That rests on there
-being no OEM gray table, not on a test of the panel. This lab is the test.
+| Script | What it does | Boards |
+| --- | --- | --- |
+| `cam.py` | the camera: locked capture, where the panel lies, levels per region | all |
+| `film.py` | films a refresh and times it | all, development builds |
+| `ui_ghost.py` | the ghost a Settings list's selection bar leaves | all, development builds |
+| `x4lab.py` | the long-hold gray test, through the reader's `CMD:LAB` | X4 |
+| `lab.py`, `src/` | gray tests on a firmware of their own, for UC8253 panels | Murphy M3, X3 |
 
-## Why it does not simply run the bench recipe
-
-These points come from the UC8253c datasheet, the Good Display sample and the
-[Murphy findings](https://github.com/crosspoint-reader/Murphy/blob/main/m3/findings/display_driver.md):
-
-- A LUT sub-phase byte is `level[7:6] | frames[5:0]`. The bench read `0x88` and `0x48` as voltage
-  codes, so its smallest step was 8 frames (160 ms at 50 Hz). The vendor's own LUT for this panel
-  swings fully in 15 frames and uses 1-frame sub-phases.
-- The recipe's light gray only ever pushes toward white, so it should do nothing to a white pixel.
-- Its `W` recovery sent `0x00`, which selects LUT 24, and its B/W bank ends that LUT on black.
-  White is `0xFF`, in production and in the vendor's clear screen.
-
-## Rules for the one Murphy we have
-
-The firmware refuses what breaks these (`src/LabRules.h`), and the host tests prove it:
-
-- Nothing moves ink until `ARM`, and a reset disarms. `lab.py` sends `ARM` itself in driving steps.
-- No raw command path. 0xA0, 0xA1 and 0xA3 program the OTP for good, so they do not exist here.
-- Voltages stay within settings already seen on this panel family. VSH cannot be changed.
-- A LUT nets at most 32 frames in one direction, and runs at most 96 frames.
-
-Only `t1` and `t1-slots` run the recipe, which carries a net drive. `lab.py` journals those refreshes
-and `undo` replays them with VSH and VSL swapped, which cancels the drive pixel by pixel. Run it
-before anything else. Everything from Test 2 on nets to zero by construction.
-
-Bench at 20-30 °C, and never leave a run unattended. **Stop** on a BUSY timeout, on an image still
-visible after two `white` runs, or if white looks darker than it did before the session.
-
-## Setup
-
-```sh
-export MURPHY_PORT=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_90:70:69:F8:0C:68-if00
-ESPTOOL="$HOME/.platformio/penv/bin/python $HOME/.platformio/packages/tool-esptoolpy/esptool.py"
-
-# Back up the whole flash first. It takes a few minutes.
-$ESPTOOL --chip esp32s3 --port "$MURPHY_PORT" --baud 921600 read-flash 0 0x1000000 \
-  ~/.local/state/witchhunt-device-backups/murphy-$(date +%Y%m%d-%H%M%S)-flash.bin
-
-# Flash the lab. Same partition table as the reader, and the SD card is not touched.
-cd tools/murphy-gray-lab
-~/.platformio/penv/bin/pio run -t upload --upload-port "$MURPHY_PORT"
-```
-
-To put the reader back, run `pio run -e murphy -t upload` from the repo root, or write the backup
-back with `$ESPTOOL ... write-flash 0 <file>`.
-
-`bash test/run.sh` runs the host tests. They build this firmware for the PC with a simulated
-controller behind the bus, so they prove what goes over the wire and nothing about the panel.
+`LAB_BOARD` names the board on the stand: `murphy` when unset, `x3`, `x4`, `x4pro` or `picco`. Each sits
+in its own place, so each keeps its own camera calibration and shots under `~/.local/state/camera-lab/`.
+`LAB_PORT` is its serial port and `LAB_EXPOSURE` the camera's exposure; `MURPHY_PORT` and
+`MURPHY_EXPOSURE`, their names from when the lab served the Murphy alone, still work.
 
 ## Camera
 
 `cam.py` drives a fixed USB webcam, with exposure, white balance and gain locked. `cam.py calibrate`
-finds the panel from `lab.py marks`, so the panel can sit at any rotation. Levels are measured per
-region against the same region in the `baseline-white` and `baseline-black` shots, so glare and uneven
-light cancel: 0 % is black, 100 % is white, on a scale close to perceived lightness.
+finds the panel from the marks `lab.py marks` draws (`x4lab.py marks` on the X4), so the panel can sit
+at any rotation. Levels are measured per region against the same region in the `baseline-white` and
+`baseline-black` shots, so glare and uneven light cancel: 0 % is black, 100 % is white, on a scale close
+to perceived lightness.
 
 ```sh
-./cam.py sweep                  # choose an exposure, then MURPHY_EXPOSURE=<value> if not 1000
+./cam.py sweep                  # choose an exposure, then LAB_EXPOSURE=<value> if not 1000
 ./lab.py white;  ./cam.py shot baseline-white
 ./lab.py black;  ./cam.py shot baseline-black
 ./lab.py marks;  ./cam.py shot marks;  ./cam.py calibrate
@@ -105,8 +67,8 @@ A still shows where the panel ends up, not how it got there: a flash, a two-step
 so the change is filmed from its start and timed from the moment the command left the host:
 
 ```sh
-./film.py calibrate --port "$MURPHY_PORT" --card 325,85,1130,115   # once per setup and film size
-./film.py record turn --port "$MURPHY_PORT" --command BTN:RIGHT --seconds 2
+./film.py calibrate --port "$LAB_PORT" --card 325,85,1130,115   # once per setup and film size
+./film.py record turn --port "$LAB_PORT" --command BTN:RIGHT --seconds 2
 ./film.py report turn --turn 90   # when the panel started and stopped changing, and how far it flashed
 ```
 
@@ -159,6 +121,63 @@ inverted, light lines on dark, from about 690 to 1230 ms, passes a flat gray at 
 the screen; its last few percent creep in until the waveform ends. The straightened sheet with one
 contrast stretch showed the inverted picture, which the uncalibrated film had read as a dark panel.
 
+## The UC8253 gray lab: Murphy M3
+
+A standalone firmware and host script for finding out whether the Murphy M3 panel can show usable
+gray. It replaces the reader on the device while a test runs and shares no code with it.
+
+The Murphy firmware reports no gray today (`HalCapabilities::panelShowsGray()`). That rests on there
+being no OEM gray table, not on a test of the panel. This lab is the test.
+
+### Why it does not simply run the bench recipe
+
+These points come from the UC8253c datasheet, the Good Display sample and the
+[Murphy findings](https://github.com/crosspoint-reader/Murphy/blob/main/m3/findings/display_driver.md):
+
+- A LUT sub-phase byte is `level[7:6] | frames[5:0]`. The bench read `0x88` and `0x48` as voltage
+  codes, so its smallest step was 8 frames (160 ms at 50 Hz). The vendor's own LUT for this panel
+  swings fully in 15 frames and uses 1-frame sub-phases.
+- The recipe's light gray only ever pushes toward white, so it should do nothing to a white pixel.
+- Its `W` recovery sent `0x00`, which selects LUT 24, and its B/W bank ends that LUT on black.
+  White is `0xFF`, in production and in the vendor's clear screen.
+
+### Rules for the one Murphy we have
+
+The firmware refuses what breaks these (`src/LabRules.h`), and the host tests prove it:
+
+- Nothing moves ink until `ARM`, and a reset disarms. `lab.py` sends `ARM` itself in driving steps.
+- No raw command path. 0xA0, 0xA1 and 0xA3 program the OTP for good, so they do not exist here.
+- Voltages stay within settings already seen on this panel family. VSH cannot be changed.
+- A LUT nets at most 32 frames in one direction, and runs at most 96 frames.
+
+Only `t1` and `t1-slots` run the recipe, which carries a net drive. `lab.py` journals those refreshes
+and `undo` replays them with VSH and VSL swapped, which cancels the drive pixel by pixel. Run it
+before anything else. Everything from Test 2 on nets to zero by construction.
+
+Bench at 20-30 °C, and never leave a run unattended. **Stop** on a BUSY timeout, on an image still
+visible after two `white` runs, or if white looks darker than it did before the session.
+
+### Setup
+
+```sh
+export LAB_PORT=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_90:70:69:F8:0C:68-if00
+ESPTOOL="$HOME/.platformio/penv/bin/python $HOME/.platformio/packages/tool-esptoolpy/esptool.py"
+
+# Back up the whole flash first. It takes a few minutes.
+$ESPTOOL --chip esp32s3 --port "$LAB_PORT" --baud 921600 read-flash 0 0x1000000 \
+  ~/.local/state/witchhunt-device-backups/murphy-$(date +%Y%m%d-%H%M%S)-flash.bin
+
+# Flash the lab. Same partition table as the reader, and the SD card is not touched.
+cd tools/camera-lab
+~/.platformio/penv/bin/pio run -t upload --upload-port "$LAB_PORT"
+```
+
+To put the reader back, run `pio run -e murphy -t upload` from the repo root, or write the backup
+back with `$ESPTOOL ... write-flash 0 <file>`.
+
+`bash test/run.sh` runs the host tests. They build this firmware for the PC with a simulated
+controller behind the bus, so they prove what goes over the wire and nothing about the panel.
+
 ## The tests
 
 `--dry-run` shows what a step would send without touching a port. Each test decides whether the next
@@ -170,7 +189,7 @@ is worth running.
 ./lab.py info
 ```
 
-Reads the revision and dumps the OTP to `~/.local/state/murphy-gray-lab/`. `CHIP_REV` is fixed at
+Reads the revision and dumps the OTP to `~/.local/state/camera-lab/`. `CHIP_REV` is fixed at
 0x09, which proves the read timing before any OTP data is believed. The OTP holds the factory VCOM,
 rails and waveforms for 17 temperature ranges. An SDK comment says UC8253 has no 0xA2 read while the
 UC8253c datasheet lists one, so an empty dump is a possible answer, and the tests go on without it.
@@ -276,8 +295,8 @@ for four phases), `0x11` after each plane, power on before the refresh and its t
 the X3's full bank with both planes alike, so only WW and BB fire. The read paths stay Murphy-only.
 
 ```sh
-export LAB_BOARD=x3 MURPHY_PORT=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_70:AF:09:5F:8A:84-if00
-cd tools/murphy-gray-lab && ~/.platformio/penv/bin/pio run -e x3_gray_lab   # then flash it to the idle slot
+export LAB_BOARD=x3 LAB_PORT=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_70:AF:09:5F:8A:84-if00
+cd tools/camera-lab && ~/.platformio/penv/bin/pio run -e x3_gray_lab   # then flash it to the idle slot
 ./lab.py t0            # which plane code selects which LUT
 ./lab.py t2 white; ./lab.py t2 black
 ./lab.py t9 --gray 3 --swing 12 --again --from-onepass
@@ -380,7 +399,7 @@ through `CMD:LAB` (both RAM planes from rectangles, an external LUT built from t
 one-pass runs). Rows: black VSH1 17 and white VSL 24 as shipped, a VSH1 2 nudge or rest as the stay row.
 
 ```sh
-LAB_BOARD=x4 MURPHY_PORT=<X4 port> ./x4lab.py white|black|marks    # cam.py baselines and calibration
+LAB_BOARD=x4 LAB_PORT=<X4 port> ./x4lab.py white|black|marks    # cam.py baselines and calibration
 ./x4lab.py t11 --stay nudge; ./x4lab.py t11-cancel --stay nudge
 ```
 

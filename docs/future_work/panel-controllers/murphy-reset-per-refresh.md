@@ -14,7 +14,7 @@ retains LUT/RAM state between refreshes, and reusing it leaves pixels half-latch
 / flashes without settling)." The sheet asks for a 50 µs low pulse (p. 6) and more than 1 ms after it (p. 44), and
 keeps registers and SRAM until VDD goes off (p. 18, p. 14). The gray lab found that a refresh leaves DTM1 and DTM2 trading
 roles until the next reset, and that this may be why the manufacturer asks for a reset before every refresh (the
-`t5` runs in the [gray lab README](../../../tools/murphy-gray-lab/README.md)). The gray nudge already skips the reset
+`t5` runs in the [camera lab README](../../../tools/camera-lab/README.md)). The gray nudge already skips the reset
 when the controller is warm, and swaps the planes (`:349-360`; Free-Ink 53d58b62).
 
 **Where.** `libs/display/FreeInkDisplay/src/driver/Uc8253MurphyDriver.cpp` at SDK `aa0074c6`: reset, init and PON

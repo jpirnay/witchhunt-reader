@@ -8,7 +8,7 @@ Board: Murphy M3 (UC8253c). Plausible, untested.
 **Open.** Whether the Murphy's DTM1 and DTM2 "trading roles" after a refresh is the chip's own NEW/OLD swap. The
 UC8253c has no N2OCP bit (p. 29), and the sheet is silent on how OLD gets the frame that was shown. The gray lab's
 table, where only the (0,1) and (1,0) selectors swap, is exactly a NEW/OLD exchange (the `t5` runs in the
-[gray lab README](../../../tools/murphy-gray-lab/README.md)). If so:
+[camera lab README](../../../tools/camera-lab/README.md)). If so:
 
 - a warm FAST needs one plane upload and no `prev`;
 - the trade toggles on each refresh, rather than lasting "until the next reset". That was never tested past one warm

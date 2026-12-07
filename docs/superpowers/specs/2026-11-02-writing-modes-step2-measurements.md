@@ -1722,7 +1722,7 @@ backslash-u text, made by `make_corpus_sample.py`.
 ## PR 4b: Arabic on the page
 
 Measured on the X3 (528x792 panel) on 2026-11-08, NotoNaskhArabic at 14 pt in portrait unless stated, against master
-(PR 4a's factory build; a701c5ce1 to the merge base b5209cf46 changes only docs and `tools/murphy-gray-lab`).
+(PR 4a's factory build; a701c5ce1 to the merge base b5209cf46 changes only docs and `tools/camera-lab`).
 
 **Builds measured:**
 - bf371ea7f, the default build: 6,314,543 B;

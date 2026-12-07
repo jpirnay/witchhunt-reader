@@ -2049,7 +2049,7 @@ void cmdFs(const std::string_view arg) {
 
 // ---- Power ----------------------------------------------------------------------------------
 
-// CMD:LAB, development builds only: frames for the gray lab's X4 tests (tools/murphy-gray-lab/x4lab.py).
+// CMD:LAB, development builds only: frames for the camera lab's X4 tests (tools/camera-lab/x4lab.py).
 //   LAB:LUT:<hex>   the external LUT that LAB:DRAW:LUT sends, in the panel driver's own layout
 //   LAB:DRAW:<FULL|LUT>:<bg>:<x>,<y>,<w>,<h>,<c>;...   both planes from rectangles in panel RAM
 //                   coordinates, each code c (and the background bg) being RED * 2 + BW. FULL draws the BW
