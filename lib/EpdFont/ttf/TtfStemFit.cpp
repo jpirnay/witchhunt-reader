@@ -758,9 +758,16 @@ Status Rasterizer::measureScript(FontBytes& bytes, const Face& face, const uint3
     if (loaded == Status::Ok && numPoints_ == 0) return Status::Unsupported;
     return loaded == Status::Ok || loaded == Status::Transient ? loaded : Status::Unsupported;
   };
-  // Per axis: the strongest stem of the first standard character that loads, else of the first line character.
+  // Per axis: the strongest stem of the first standard character that loads, else of the first line character. When
+  // both axes read the same characters, both widths come from one load.
+  const bool shared = rules->standard[0] == rules->standard[1] && rules->standardCount[0] == rules->standardCount[1];
+  bool measured = false;  // the outline loaded last is the x axis's character
   for (int axis = 0; axis < 2; ++axis) {
-    bool measured = false;
+    if (axis == 1 && shared) {
+      if (measured) references->stdWidth[1] = measuredWidth(1);
+      break;
+    }
+    measured = false;
     for (int pass = 0; pass < 2 && !measured; ++pass) {
       const uint16_t* chars = pass == 0 ? rules->standard[axis] : rules->line;
       const uint8_t count = pass == 0 ? rules->standardCount[axis] : rules->lineCount;
