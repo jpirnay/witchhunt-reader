@@ -556,11 +556,16 @@ def connected_blocks(mask, cell=16, reach=2):
     return sorted(found, reverse=True)
 
 
-def burst(images, times, mask, box, window_ms=500):
+BURST_MS = 1000
+
+
+def burst(images, times, mask, box, window_ms=BURST_MS):
     """The largest share of a block's frame-to-frame change that falls inside one window of `window_ms`. A
     refresh does most of its changing at once; a hand or a shadow moving beside the stand spreads its change over
     the film. On the X4 Pro's first film a person at the frame's edge changed more pixels than the page did
-    (2026-12-07), so the size of a block cannot tell which one the panel is."""
+    (2026-12-07), so the size of a block cannot tell which one the panel is. Going Home spread the panel's change
+    over 1.5 s: a 500 ms window held 46 % of it and 44 % of the person's, 1000 ms 88 % and 61 %; on two page turns
+    1000 ms gave 79 % against 52-56 %."""
     crop_mask = mask.crop(box)
     activity = [ImageStat.Stat(ImageChops.difference(a.crop(box), b.crop(box)), crop_mask).mean[0]
                 for a, b in zip(images, images[1:])]  # fmt: skip
@@ -763,7 +768,7 @@ def report(args):
     scale = reduce
     for k, (score, box) in enumerate(result["candidates"]):
         print(f"  {'measured' if k == 0 else 'left out'}: frame box {tuple(v * scale for v in box)}, "
-              f"{100 * score:.0f} % of its change within 500 ms")
+              f"{100 * score:.0f} % of its change within {BURST_MS} ms")
     print(f"  changing from {rows[start]['t_ms']:.0f} ms to {rows[end]['t_ms']:.0f} ms after {command} "
           f"({rows[end]['t_ms'] - rows[start]['t_ms']:.0f} ms, each end within one frame; thresholds: progress "
           f"{100 * step:.0f} %, residual {off:.1f})")
