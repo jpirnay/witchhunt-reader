@@ -135,7 +135,7 @@ Read the upgrade notes at the end of this section before you update.
   tries your other saved networks: on the X3, away from the last network, it had a link after about 12 s instead of 21.
   A network you pick from the list still gets its 15 s.
 - **A KOReader sync in the background** (X4 Pro, LilyGo T5 S3, Murphy M3, BOOX Picco) gives up the same way on a
-  network that is not there, instead of keeping Wi-Fi on for 10 s.
+  network that is not there, after about 7 s instead of keeping Wi-Fi on for 10.
 
 ### Boards
 
