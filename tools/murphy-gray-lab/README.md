@@ -74,6 +74,30 @@ light cancel: 0 % is black, 100 % is white, on a scale close to perceived lightn
 A webcam at this distance gives about 2.25 camera pixels per panel pixel. That is plenty for levels
 and for the mean of a fine pattern, but it cannot judge text: that needs eyes.
 
+The global-shutter camera (OV9281, mono, raw 1280×800, on the stand since 2026-11-14) is recognised by
+its name. Its exposure jumps between plateaus, so it stays at 900 and `sweep` steps the gain instead
+(`CAM_GAIN`, 128 by default). Its lens is wide: on the X4 Pro the four-mark fit was up to 8 panel pixels
+off between the marks, more than a band's inset. After `calibrate`, draw the driver's grid and fit the
+lens (`./x4prolab.py grid; ./cam.py shot grid; ./cam.py mesh`; `x4prolab.py` is on the lab branch
+`feat/x4pro-onepass-lab`, as the UC8179 lab hook it drives is not on master); checked halfway between the grid squares,
+the mesh was at most 1.3 panel pixels off. A new `calibrate` drops the mesh. At 0.78 camera pixels per
+X4 Pro panel pixel it reads region levels, not single pixels.
+
+The 20MP U3 camera (colour, raw 5120×3840 at 7.5 fps, on the stand since 2026-11-16) is recognised by its
+name too. Its lens is focused by hand: the focus control does nothing. It runs at exposure 3300 (near
+the top, which the frame time caps at about 3500) and gain 255; `sweep` steps the exposure. On the X4 Pro
+it samples 3.9 camera pixels per panel pixel, so rectified shots keep 4 (`SCALE`), but the lens blurs a
+panel edge over 2.2-2.6 panel pixels (10-90 %) everywhere on the panel and at every capture size: it
+resolves 2-pixel patterns, not 1-pixel ones. The mesh was at most 0.94 panel pixels off halfway between
+grid squares (median 0.62). Mechanically it held within 0.2 camera pixels over nine minutes.
+
+The room's light is now the weak point. Sun through the window raised it about fivefold in a few minutes
+(2026-11-16): the white page clipped at 3300, and the black page read 165 instead of 24, because the
+glossy front mirrors the room. Shade the stand or shoot at night, and take the baselines right before a
+run. The reader also repaints its page over a lab frame when the battery percentage or the clock minute
+changes (it did ~50 s after a draw while charging), so shoot right after each draw, and run long watches
+from a screen that does not repaint.
+
 ## The tests
 
 `--dry-run` shows what a step would send without touching a port. Each test decides whether the next
@@ -398,6 +422,7 @@ black driven repeatedly lifts several points less than the Test 2 table says.
 white through FAST beside a strip that never changes, and `./cam.py strip` reports the difference.
 `--settled` draws the black with a full refresh first, which is what UI black is, and `--dwell` leaves
 it up. Check `./cam.py still baseline-white <shot>` after each run: a bumped camera reads as a result.
+`still` reports how far the scene outside the panel has shifted, in panel pixels, and fails above one.
 `./ui_ghost.py <tag> --port <port>` measures the same thing on a real Settings list with the reader on
 the device.
 
