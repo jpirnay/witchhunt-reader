@@ -5,6 +5,7 @@
 #include <HalGPIO.h>
 #include <HalPowerManager.h>
 #include <I18n.h>
+#include <BoardConfig.h>
 
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,7 @@
 #include "UiFontScale.h"
 #include "components/BookProgressPresentation.h"
 #include "components/UITheme.h"
+#include "components/themes/ButtonHintStrip.h"
 #include "components/icons/book.h"
 #include "components/icons/book24.h"
 #include "components/icons/cover.h"
@@ -409,6 +411,10 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
 
 void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
                                 const char* btn4) const {
+  if (BoardConfig::ACTIVE.board == BoardConfig::Board::XueGao) {
+    ButtonHintStrip::invalidate();
+    return;
+  }
   const GfxRenderer::Orientation orig_orientation = renderer.getOrientation();
   // Inverted draws the strip inverted too, so the labels are the right way up for the reader —
   // see BaseTheme::drawButtonHints for why that works and why landscape is a separate problem.
@@ -496,6 +502,10 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
 }
 
 void LyraTheme::drawSideButtonHints(GfxRenderer& renderer, const char* upBtn, const char* downBtn) const {
+  if (BoardConfig::ACTIVE.board == BoardConfig::Board::XueGao) {
+    ButtonHintStrip::Side::invalidate();
+    return;
+  }
   if (LyraMetrics::values.sideButtonHintsWidth == 0) return;  // no side column on this panel
   // Panel coordinates and the inverted mirroring, for the reasons spelled out in
   // BaseTheme::drawSideButtonHints — including why LandscapeCounterClockwise draws inverted too.

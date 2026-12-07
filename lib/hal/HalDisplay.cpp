@@ -19,6 +19,8 @@
 namespace {
 const char* displayControllerName(BoardConfig::DisplayController controller) {
   switch (controller) {
+    case BoardConfig::DisplayController::XueGao:
+      return "XueGao";
     case BoardConfig::DisplayController::SSD1677:
       return "SSD1677";
     case BoardConfig::DisplayController::UC8253:

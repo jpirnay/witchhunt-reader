@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include <BoardConfig.h>
+
 #include "I18n.h"
 #include "RecentBooksStore.h"
 #include "SerialTestApi.h"
@@ -288,6 +290,10 @@ int BaseTheme::sideHintNeededLength(const GfxRenderer& renderer, const int fontI
 
 void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
                                 const char* btn4) const {
+  if (BoardConfig::ACTIVE.board == BoardConfig::Board::XueGao) {
+    ButtonHintStrip::invalidate();
+    return;
+  }
   const GfxRenderer::Orientation orig_orientation = renderer.getOrientation();
   // The strip is laid out in panel coordinates so each box lands beside the button it names. In
   // PortraitInverted the panel is simply turned 180°, so drawing it inverted instead of upright
@@ -352,6 +358,10 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
 }
 
 void BaseTheme::drawSideButtonHints(GfxRenderer& renderer, const char* upBtn, const char* downBtn) const {
+  if (BoardConfig::ACTIVE.board == BoardConfig::Board::XueGao) {
+    ButtonHintStrip::Side::invalidate();
+    return;
+  }
   if (BaseMetrics::values.sideButtonHintsWidth == 0) return;  // no side column on this panel
   // Like drawButtonHints: the geometry below is written in PANEL coordinates, so each box stays
   // beside the button it names whichever way the device is held. The side buttons sit on the
