@@ -42,7 +42,6 @@
 #include <soc/rtc.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstring>
 #include <iterator>
 
@@ -83,6 +82,8 @@
 #include "fontIds.h"
 #include "images/LoadingIcon.h"
 #include "network/OtaBootSwitch.h"
+#include "network/WifiJoinTally.h"
+#include "network/WifiJoinWatch.h"
 #include "network/WifiSessionEnd.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/ButtonNavigator.h"
@@ -765,23 +766,14 @@ static const WifiCredential* sleepEventsNetwork(const bool backOff) {
 // How a sleep join ended. Woken: `wakePressed` saw a press that wakes the device (sleepEventsWakePress()).
 enum class SleepJoin : uint8_t { Connected, Failed, Woken };
 
-// Set from the Wi-Fi event task when the station reports the network missing (WIFI_REASON_NO_AP_FOUND).
-static std::atomic<bool> sleepJoinNetworkMissing{false};
-
-// Joins `cred` for 10 s at most. It gives up at the first report that the network is missing: the station reports
-// reason 201 (NO_AP_FOUND) after its first scan, while WiFi.status() stays WL_DISCONNECTED to the deadline (the core's
-// reconnect hides WL_NO_SSID_AVAIL). Measured on the X3, five joins each way: every one out of range reported it at
-// ~2.4 s, none in range did.
+// Joins `cred` for 10 s at most. It gives up at the third report in a row that the network is missing (WifiJoinWatch):
+// on the X3 an absent network reports at 2.4, 4.8 and 7.3 s, and a present one can miss a sweep or two first.
 static SleepJoin joinForSleepEvents(const WifiCredential& cred, bool (*wakePressed)() = nullptr) {
   LOG_INF("PEVT", "joining %s for plugin events (heap %u, largest %u)", cred.ssid.c_str(),
           static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
   WiFi.mode(WIFI_STA);
-  sleepJoinNetworkMissing = false;
-  const wifi_event_id_t missing = WiFi.onEvent(
-      [](arduino_event_id_t, arduino_event_info_t info) {
-        if (info.wifi_sta_disconnected.reason == WIFI_REASON_NO_AP_FOUND) sleepJoinNetworkMissing = true;
-      },
-      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WifiJoinWatch watch;
+  watch.start();
   const unsigned long began = millis();
   WiFi.begin(cred.ssid.c_str(), cred.password.c_str());
   const unsigned long deadline = began + 10000;
@@ -795,18 +787,20 @@ static SleepJoin joinForSleepEvents(const WifiCredential& cred, bool (*wakePress
       result = SleepJoin::Connected;
       break;
     }
-    if (sleepJoinNetworkMissing) break;
+    if (watch.networkMissing()) break;
     if (wakePressed != nullptr && wakePressed()) {
       result = SleepJoin::Woken;
       break;
     }
     delay(pollMs);
   }
-  WiFi.removeEvent(missing);
+  const bool missing = watch.networkMissing();
+  watch.stop();
   if (result == SleepJoin::Failed && WiFi.status() == WL_CONNECTED) result = SleepJoin::Connected;
   if (result != SleepJoin::Failed) return result;
-  if (sleepJoinNetworkMissing) {
-    LOG_INF("PEVT", "%s not found (+%lu ms): events wait for the next connection", cred.ssid.c_str(), millis() - began);
+  if (missing) {
+    LOG_INF("PEVT", "%s not found after %u sweeps (+%lu ms): events wait for the next connection", cred.ssid.c_str(),
+            static_cast<unsigned>(wifi_join::MISSING_AFTER_REPORTS), millis() - began);
   } else {
     LOG_INF("PEVT", "join timed out: events wait for the next connection");
   }

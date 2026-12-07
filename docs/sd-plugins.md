@@ -421,8 +421,9 @@ connection that is up, or by joining the last network with its saved password
 when a queued event's handler says `"connect": true` (`sleep.enter` always
 does). The join waits 10 s at most, and not under 20 % battery; a failed join
 or request does not hold up the sleep, and the queue waits for the next
-connection. The join gives up as soon as Wi-Fi reports the network missing
-(about 2.4 s on the X3). After 3 failed sleep joins in a row a sleep tries once
+connection. The join gives up once Wi-Fi reports the network missing three
+times in a row (about 7.3 s on the X3); a present network can miss a sweep or
+two before it joins. After 3 failed sleep joins in a row a sleep tries once
 an hour, or every 10th sleep where the clock did not keep time through the sleep
 (an X4 with Clock off wakes on the time saved before it), until a join succeeds or
 the reader is online on any network (any drain), and the next wake shows one
