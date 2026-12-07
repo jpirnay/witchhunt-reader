@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -42,8 +43,15 @@ std::vector<int32_t> pointsOf(const Rasterizer& rasterizer) {
   return out;
 }
 
-// The references as the engine measures them (TtfFont::fitReferences without the bold): the OS/2 lines, then 'o'.
-StemFitReferences measure(Rasterizer& rasterizer, FontBytes& bytes, const Face& face, const uint32_t ppem) {
+// The references as the engine measures them (TtfFontSet::fitReferences without the bold): the OS/2 lines, then 'o';
+// for a shaped script, its own characters.
+StemFitReferences measure(Rasterizer& rasterizer, FontBytes& bytes, const Face& face, const uint32_t ppem,
+                          const FitScript script = FitScript::Default) {
+  if (script != FitScript::Default) {
+    StemFitReferences references;
+    EXPECT_EQ(Status::Ok, rasterizer.measureScript(bytes, face, ppem, false, script, &references));
+    return references;
+  }
   StemFitReferences references = stemFitLines(face, ppem);
   const uint16_t o = glyphIndex(bytes, face, 'o');
   if (o != 0) {
@@ -69,9 +77,17 @@ TEST_P(StemFitGolden, FitsEveryGlyphAsTheReference) {
   plan.outputBytes = kMaxOutputBytes;
   ASSERT_TRUE(rasterizer.allocate(plan));
 
-  const StemFitReferences references = measure(rasterizer, bytes, face, ppem);
+  const auto script = static_cast<FitScript>(c.script);
+  const StemFitReferences references = measure(rasterizer, bytes, face, ppem, script);
   EXPECT_EQ(c.stdX, references.stdWidth[0]);
   EXPECT_EQ(c.stdY, references.stdWidth[1]);
+  if (script != FitScript::Default) {
+    ASSERT_TRUE(references.fits);
+    EXPECT_EQ(c.line != 0, references.hasXHeight);  // the top line takes the x-height's place
+    EXPECT_EQ(c.line != 0, references.marksFollow);
+    if (c.line != 0) EXPECT_EQ(c.line, references.xHeight);
+    EXPECT_FALSE(references.hasCapHeight);
+  }
 
   uint32_t moved = 0;
   uint32_t loadFailures = 0;
@@ -206,6 +222,176 @@ TEST_F(StemFitRules, LeavesAGlyphAboveTheSizeCapAlone) {
   // 49 px: 113 and 183 units are 5.537 and 8.967 px, unmoved.
   EXPECT_EQ(354, xMin);
   EXPECT_EQ(574, xMax);
+}
+
+TEST(StemFitScripts, TakesACodePointsScriptFromItsBlock) {
+  EXPECT_EQ(FitScript::Default, fitScriptOf('a'));
+  EXPECT_EQ(FitScript::Default, fitScriptOf(0x4E00));  // CJK: fitted as the default, on the face's 'o' and OS/2
+  EXPECT_EQ(FitScript::Default, fitScriptOf(0x05FF));
+  EXPECT_EQ(FitScript::Arabic, fitScriptOf(0x0600));
+  EXPECT_EQ(FitScript::Arabic, fitScriptOf(0x0644));
+  EXPECT_EQ(FitScript::Default, fitScriptOf(0x0700));  // Syriac
+  EXPECT_EQ(FitScript::Arabic, fitScriptOf(0x0750));
+  EXPECT_EQ(FitScript::Arabic, fitScriptOf(0x08FF));
+  EXPECT_EQ(FitScript::Arabic, fitScriptOf(0xFB50));
+  EXPECT_EQ(FitScript::Arabic, fitScriptOf(0xFEFF));
+  EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x0900));
+  EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x097F));
+  EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0xA8E0));
+  EXPECT_EQ(FitScript::Bengali, fitScriptOf(0x0980));
+  EXPECT_EQ(FitScript::Bengali, fitScriptOf(0x09FF));
+  EXPECT_EQ(FitScript::Unfitted, fitScriptOf(0x0A00));  // Gurmukhi to Sinhala: no rules yet
+  EXPECT_EQ(FitScript::Unfitted, fitScriptOf(0x0D9A));
+  EXPECT_EQ(FitScript::Unfitted, fitScriptOf(0x0DFF));
+  EXPECT_EQ(FitScript::Default, fitScriptOf(0x0E01));  // Thai
+  EXPECT_EQ(FitScript::Myanmar, fitScriptOf(0x1000));
+  EXPECT_EQ(FitScript::Myanmar, fitScriptOf(0x109F));
+  EXPECT_EQ(FitScript::Default, fitScriptOf(0x10A0));  // Georgian
+  EXPECT_EQ(FitScript::Myanmar, fitScriptOf(0xAA60));
+}
+
+TEST(StemFitScripts, TakesAFacesShapedScriptFromItsCharacters) {
+  const struct {
+    bool fixture;
+    const char* file;
+    FitScript script;
+  } kFaces[] = {
+      {true, "NotoSansDevanagari-Shaping-Regular.ttf", FitScript::Devanagari},
+      {true, "NotoSansBengali-Book-Regular.ttf", FitScript::Bengali},
+      {true, "NotoNaskhArabic-Shaping-Regular.ttf", FitScript::Arabic},
+      {true, "NotoSansMyanmar-Shaping-Regular.ttf", FitScript::Myanmar},
+      {false, "NotoSans/NotoSans-Regular.ttf", FitScript::Devanagari},  // Latin with a Devanagari block
+      {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", FitScript::Default},
+      {true, "NotoSansJP-TrueType.ttf", FitScript::Default},
+  };
+  for (const auto& f : kFaces) {
+    const std::vector<uint8_t> data = f.fixture ? readFixture(f.file) : readFont(f.file);
+    ASSERT_FALSE(data.empty()) << f.file;
+    FontBytes bytes(data.data(), static_cast<uint32_t>(data.size()));
+    Face face;
+    ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
+    FitScript script = FitScript::Shaped;
+    ASSERT_TRUE(shapedScriptOf(bytes, face, &script)) << f.file;
+    EXPECT_EQ(f.script, script) << f.file;
+  }
+}
+
+// A font of a Devanagari-like base with a flat top at 0.615 em, 12.3 px at 20 px per em, off the grid, under every
+// character of the script's top line; and marks above it.
+class StemFitShaped : public ::testing::Test {
+ protected:
+  static constexpr uint32_t kPpem = 20 * 64;
+
+  void build(const std::map<uint32_t, uint16_t>& extra) {
+    Font font;
+    font.unitsPerEm = 1000;
+    Glyph notdef;
+    notdef.contours = {rect(0, 0, 64, 64)};
+    font.glyphs = {notdef, clockwise(100, 0, 500, 615), clockwise(200, 700, 300, 800), clockwise(200, 600, 300, 800),
+                   clockwise(200, 580, 300, 800)};
+    for (const uint32_t cp : {0x0915, 0x0928, 0x092E, 0x0909, 0x091B, 0x091F, 0x0920, 0x0921}) font.cmap[cp] = 1;
+    for (const auto& [cp, glyph] : extra) font.cmap[cp] = glyph;
+    data_ = buildFont(font);
+    bytes_ = FontBytes(data_.data(), static_cast<uint32_t>(data_.size()));
+    ASSERT_EQ(FaceStatus::Ok, parseFace(bytes_, &face_));
+    ASSERT_TRUE(rasterizer_.allocate(planScratch(face_, kPpem, kPoolBytesFlash)));
+  }
+
+  // A glyph of one TrueType (clockwise) rectangle.
+  static Glyph clockwise(const int16_t x0, const int16_t y0, const int16_t x1, const int16_t y1) {
+    std::vector<Point> contour = rect(x0, y0, x1, y1);
+    std::reverse(contour.begin(), contour.end());
+    Glyph glyph;
+    glyph.contours = {contour};
+    glyph.advance = 600;
+    return glyph;
+  }
+
+  // Glyph `glyph`'s points as loaded, then as fitted with `references`.
+  void loadAndFit(const uint16_t glyph, const StemFitReferences& references, std::vector<int32_t>* before,
+                  std::vector<int32_t>* after) {
+    EpdGlyph metrics{};
+    ASSERT_EQ(Status::Ok, rasterizer_.load(bytes_, face_, glyph, kPpem, &metrics));
+    *before = pointsOf(rasterizer_);
+    ASSERT_EQ(Status::Ok, rasterizer_.fit(references, true, &metrics));
+    *after = pointsOf(rasterizer_);
+  }
+
+  Bytes data_;
+  FontBytes bytes_;
+  Face face_;
+  Rasterizer rasterizer_;
+};
+
+TEST_F(StemFitShaped, TakesTheTopLineFromTheScriptsCharacters) {
+  build({});
+  StemFitReferences references;
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Shaped, &references));
+  EXPECT_TRUE(references.fits);
+  EXPECT_TRUE(references.marksFollow);
+  ASSERT_TRUE(references.hasXHeight);
+  EXPECT_EQ(787, references.xHeight);  // 615 units at 20 px: 787.2
+  EXPECT_EQ(768, references.xHeightRow);
+  EXPECT_FALSE(references.hasCapHeight);
+}
+
+TEST_F(StemFitShaped, MovesAMarkAboveTheLineWithIt) {
+  build({});
+  StemFitReferences references;
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Devanagari, &references));
+  const int32_t shift = references.xHeightRow - references.xHeight;
+  ASSERT_EQ(-19, shift);
+  // Wholly above the line (glyph 2), and reaching below it by less than the tolerance (glyph 3: 768 against 787, a
+  // tolerance of 32 at 20 px): each point moves down with the line, by as much, and nothing else.
+  for (const uint16_t glyph : {2, 3}) {
+    std::vector<int32_t> before;
+    std::vector<int32_t> after;
+    loadAndFit(glyph, references, &before, &after);
+    ASSERT_EQ(before.size(), after.size());
+    for (size_t i = 0; i < before.size(); i += 2) {
+      EXPECT_EQ(before[i], after[i]) << "glyph " << glyph << " point " << i / 2;
+      EXPECT_EQ(before[i + 1] + shift, after[i + 1]) << "glyph " << glyph << " point " << i / 2;
+    }
+  }
+}
+
+TEST_F(StemFitShaped, FitsAGlyphReachingBelowTheLineAsAnyOther) {
+  build({});
+  StemFitReferences references;
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Devanagari, &references));
+  StemFitReferences noMarks = references;
+  noMarks.marksFollow = false;
+  // Glyph 4 starts at 742, 45 below the line.
+  std::vector<int32_t> before;
+  std::vector<int32_t> asShaped;
+  std::vector<int32_t> asAnyOther;
+  loadAndFit(4, references, &before, &asShaped);
+  loadAndFit(4, noMarks, &before, &asAnyOther);
+  EXPECT_EQ(asAnyOther, asShaped);
+}
+
+TEST_F(StemFitShaped, CountsAShapedScriptWithoutRulesAsOneMore) {
+  build({{0x0A15, 1}});  // and a Gurmukhi KA: a glyph key may be Gurmukhi's
+  FitScript script = FitScript::Shaped;
+  ASSERT_TRUE(shapedScriptOf(bytes_, face_, &script));
+  EXPECT_EQ(FitScript::Default, script);
+  StemFitReferences references;
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Unfitted, &references));
+  EXPECT_FALSE(references.fits);
+}
+
+TEST_F(StemFitShaped, LeavesAFaceOfSeveralShapedScriptsUnfitted) {
+  build({{0x0644, 1}});  // and an Arabic lam
+  FitScript script = FitScript::Shaped;
+  ASSERT_TRUE(shapedScriptOf(bytes_, face_, &script));
+  EXPECT_EQ(FitScript::Default, script);
+  StemFitReferences references;
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Shaped, &references));
+  EXPECT_FALSE(references.fits);
+  // A code point's glyph names its script itself: the Devanagari references are still there.
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Devanagari, &references));
+  EXPECT_TRUE(references.fits);
+  EXPECT_TRUE(references.hasXHeight);
 }
 
 TEST(StemFitBench, TheDeviceBenchExpectsThisOutput) {

@@ -3,7 +3,8 @@
 fonts at a few sizes, as hashes, for TtfStemFitTest.cpp to hold the C++ fitter to point for point.
 
 Outlines come from FreeType unhinted (freetype-py), which the engine's loader matches glyph for glyph
-(TtfVsFreeTypeTest.cpp). The standard widths come from each font's 'o', the lines from OS/2.
+(TtfVsFreeTypeTest.cpp). The standard widths come from each font's 'o', the lines from OS/2; for a shaped script's
+font (2.13), both from the script's own characters, as a glyph of a shaped run is fitted.
 
     python3 tools/stem-fitter/gen_golden.py      # needs freetype-py and fontTools
 """
@@ -23,15 +24,22 @@ FONT_DIR = REPO / "lib/EpdFont/builtinFonts/source"  # TTF_FONT_DIR
 FIXTURE_DIR = REPO / "test/fixtures/fonts"  # TTF_FIXTURE_DIR
 OUT = REPO / "test/ttf_rasterizer/stem_fit_golden.h"
 
-# (directory, file): Latin sans, sans italic (no x fit), serif; CJK in TrueType and CFF outlines, sans and serif.
+# (directory, file, script): Latin sans, sans italic (no x fit), serif; CJK in TrueType and CFF outlines, sans and
+# serif; the shaped scripts the fitter has rules for (stemfit.SCRIPTS), every glyph fitted with the script's references.
 FONTS = [
-    (0, "NotoSans/NotoSans-Regular.ttf"),
-    (0, "NotoSans/NotoSans-Italic.ttf"),
-    (0, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf"),
-    (1, "NotoSansJP-TrueType.ttf"),
-    (1, "NotoSansJP-Cff.otf"),
-    (1, "NotoSerifJP-Cff.otf"),
+    (0, "NotoSans/NotoSans-Regular.ttf", None),
+    (0, "NotoSans/NotoSans-Italic.ttf", None),
+    (0, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", None),
+    (1, "NotoSansJP-TrueType.ttf", None),
+    (1, "NotoSansJP-Cff.otf", None),
+    (1, "NotoSerifJP-Cff.otf", None),
+    (1, "NotoSansDevanagari-Book-Regular.ttf", "deva"),
+    (1, "NotoSansBengali-Book-Regular.ttf", "beng"),
+    (1, "NotoNaskhArabic-Book-Regular.ttf", "arab"),
+    (1, "NotoSansMyanmar-Book-Regular.ttf", "mymr"),
 ]
+# ttf::FitScript's values.
+FIT_SCRIPT = {None: 0, "deva": 1, "beng": 2, "arab": 3, "mymr": 4}
 POINTS = [8, 10, 12, 14, 20]
 BLOCK_GLYPHS = 256
 
@@ -68,19 +76,36 @@ def outline(face, glyph):
     return [[int(x), int(y)] for x, y in ol.points], [int(e) for e in ol.contours]
 
 
-def run(directory, name, points):
+def script_outlines(face, script):
+    """The outlines of the script's characters the face has and draws, as Rasterizer::measureScript loads them."""
+    spec = stemfit.SCRIPTS[script]
+    outlines = {}
+    for c in spec["line"] + list(spec["std"][0]) + list(spec["std"][1]):
+        g = face.get_char_index(c)
+        if g and c not in outlines:
+            pts, ends = outline(face, g)
+            if pts:
+                outlines[c] = (pts, ends)
+    return outlines
+
+
+def run(directory, name, script, points):
     path = (FONT_DIR if directory == 0 else FIXTURE_DIR) / name
     font = TTFont(str(path), lazy=True)
     face = F.Face(str(path))
     face.set_char_size(points << 6, points << 6, 150, 150)
     ppem = (points * 64 * 150 + 36) // 72
-    o_pts = o_ends = None
-    o = face.get_char_index("o")
-    if o:
-        o_pts, o_ends = outline(face, o)
-    std, o_top = stemfit.references(o_pts, o_ends, ppem)
-    x_height, cap_height = os2_lines(font)
-    lines = stemfit.lines_for(x_height, cap_height, face.size.x_scale, o_top)
+    top = None
+    if script:
+        std, lines, top = stemfit.script_references(script, script_outlines(face, script), ppem)
+    else:
+        o_pts = o_ends = None
+        o = face.get_char_index("o")
+        if o:
+            o_pts, o_ends = outline(face, o)
+        std, o_top = stemfit.references(o_pts, o_ends, ppem)
+        x_height, cap_height = os2_lines(font)
+        lines = stemfit.lines_for(x_height, cap_height, face.size.x_scale, o_top)
     fit_x = not italic(font)
 
     blocks = []
@@ -92,23 +117,25 @@ def run(directory, name, points):
             block = 2166136261
         pts, ends = outline(face, g)
         before = [list(p) for p in pts]
-        stemfit.fit(pts, ends, ppem, std, lines, fit_x)
+        if not stemfit.fit_mark(pts, ppem, top):
+            stemfit.fit(pts, ends, ppem, std, lines, fit_x)
         moved += pts != before
         data = bytearray(le(g, 2) + le(len(pts), 2))
         for x, y in pts:
             data += le(x, 4) + le(y, 4)
         block = fnv1a(data, block)
     blocks.append(block)
-    return dict(directory=directory, name=name, points=points, glyphs=face.num_glyphs, moved=moved, std=std,
-                blocks=blocks)
+    return dict(directory=directory, name=name, script=FIT_SCRIPT[script], points=points, glyphs=face.num_glyphs,
+                moved=moved, std=std, line=top[0] if top else 0, blocks=blocks)
 
 
 def main():
     cases = []
-    for directory, name in FONTS:
+    for directory, name, script in FONTS:
         for points in POINTS:
-            case = run(directory, name, points)
-            print(f"{name} {points} pt: {case['glyphs']} glyphs, {case['moved']} moved, std {case['std']}")
+            case = run(directory, name, script, points)
+            print(f"{name} {points} pt: {case['glyphs']} glyphs, {case['moved']} moved, std {case['std']}, "
+                  f"line {case['line']}")
             cases.append(case)
     out = [
         "// Generated by tools/stem-fitter/gen_golden.py from the reference, tools/stem-fitter/stemfit.py: do not edit.",
@@ -125,11 +152,13 @@ def main():
         "struct Case {",
         "  bool fixture;       // under TTF_FIXTURE_DIR, else TTF_FONT_DIR",
         "  const char* file;",
+        "  uint8_t script;     // ttf::FitScript: Default measures 'o' and reads OS/2, a shaped script its characters",
         "  uint32_t points;",
         "  uint32_t glyphs;",
         "  uint32_t moved;     // glyphs the fitter moved",
-        "  int32_t stdX;       // the standard widths from 'o'",
+        "  int32_t stdX;       // the standard widths",
         "  int32_t stdY;",
+        "  int32_t line;       // a shaped script's top line, 26.6; 0 for none",
         "  uint32_t blockCount;",
         "  const uint32_t* blocks;",
         "};",
@@ -141,8 +170,9 @@ def main():
     out.append("")
     out.append("constexpr Case kCases[] = {")
     for k, c in enumerate(cases):
-        out.append(f"    {{{'true' if c['directory'] else 'false'}, \"{c['name']}\", {c['points']}, {c['glyphs']}, "
-                   f"{c['moved']}, {c['std'][0]}, {c['std'][1]}, {len(c['blocks'])}, kBlocks{k}}},")
+        out.append(f"    {{{'true' if c['directory'] else 'false'}, \"{c['name']}\", {c['script']}, {c['points']}, "
+                   f"{c['glyphs']}, {c['moved']}, {c['std'][0]}, {c['std'][1]}, {c['line']}, {len(c['blocks'])}, "
+                   f"kBlocks{k}}},")
     out.append("};")
     out.append("")
     out.append("}  // namespace stem_fit_golden")

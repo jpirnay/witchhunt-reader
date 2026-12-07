@@ -12,11 +12,13 @@ constexpr uint32_t kBlockGlyphs = 256;
 struct Case {
   bool fixture;  // under TTF_FIXTURE_DIR, else TTF_FONT_DIR
   const char* file;
+  uint8_t script;  // ttf::FitScript: Default measures 'o' and reads OS/2, a shaped script its characters
   uint32_t points;
   uint32_t glyphs;
   uint32_t moved;  // glyphs the fitter moved
-  int32_t stdX;    // the standard widths from 'o'
+  int32_t stdX;    // the standard widths
   int32_t stdY;
+  int32_t line;  // a shaped script's top line, 26.6; 0 for none
   uint32_t blockCount;
   const uint32_t* blocks;
 };
@@ -71,38 +73,78 @@ constexpr uint32_t kBlocks26[] = {0x337586C0u, 0x79CDC108u};
 constexpr uint32_t kBlocks27[] = {0xB88819BFu, 0xC5C21703u};
 constexpr uint32_t kBlocks28[] = {0xFDC5F2A2u, 0x50EAA2BCu};
 constexpr uint32_t kBlocks29[] = {0xFF40405Fu, 0x92ABE7C9u};
+constexpr uint32_t kBlocks30[] = {0x28632DBEu, 0x235879CAu};
+constexpr uint32_t kBlocks31[] = {0xB0FDCDAFu, 0xCCACC045u};
+constexpr uint32_t kBlocks32[] = {0xC5B7EEF5u, 0x19EEA65Au};
+constexpr uint32_t kBlocks33[] = {0x06382040u, 0xF53B3E24u};
+constexpr uint32_t kBlocks34[] = {0x1328FFB1u, 0x8154E7C2u};
+constexpr uint32_t kBlocks35[] = {0x1FB0AE2Au, 0x41815BA6u};
+constexpr uint32_t kBlocks36[] = {0xA44ED545u, 0x9982EE08u};
+constexpr uint32_t kBlocks37[] = {0x5B6F46C3u, 0x74931507u};
+constexpr uint32_t kBlocks38[] = {0x935712A1u, 0x23BAA9DCu};
+constexpr uint32_t kBlocks39[] = {0xCBFE7102u, 0x62A3DD26u};
+constexpr uint32_t kBlocks40[] = {0x3C7E1406u, 0x8D0FA487u};
+constexpr uint32_t kBlocks41[] = {0x3FB11092u, 0xC3D4F82Cu};
+constexpr uint32_t kBlocks42[] = {0x02DB369Du, 0xC4A6B2C1u};
+constexpr uint32_t kBlocks43[] = {0xDFDE2A3Cu, 0x85638C92u};
+constexpr uint32_t kBlocks44[] = {0xD6407F88u, 0xAB447EB6u};
+constexpr uint32_t kBlocks45[] = {0x1DEB54B6u, 0xF5310BA7u};
+constexpr uint32_t kBlocks46[] = {0xCB2250D8u, 0x5483F43Du};
+constexpr uint32_t kBlocks47[] = {0x762713AEu, 0x77A29C84u};
+constexpr uint32_t kBlocks48[] = {0x9E042DB0u, 0xF7BF7C0Au};
+constexpr uint32_t kBlocks49[] = {0xB73ABD81u, 0xD229C5C3u};
 
 constexpr Case kCases[] = {
-    {false, "NotoSans/NotoSans-Regular.ttf", 8, 4503, 4358, 97, 79, 18, kBlocks0},
-    {false, "NotoSans/NotoSans-Regular.ttf", 10, 4503, 4412, 122, 99, 18, kBlocks1},
-    {false, "NotoSans/NotoSans-Regular.ttf", 12, 4503, 4420, 146, 119, 18, kBlocks2},
-    {false, "NotoSans/NotoSans-Regular.ttf", 14, 4503, 4429, 170, 138, 18, kBlocks3},
-    {false, "NotoSans/NotoSans-Regular.ttf", 20, 4503, 4433, 242, 197, 18, kBlocks4},
-    {false, "NotoSans/NotoSans-Italic.ttf", 8, 4459, 4151, 95, 78, 18, kBlocks5},
-    {false, "NotoSans/NotoSans-Italic.ttf", 10, 4459, 4291, 119, 98, 18, kBlocks6},
-    {false, "NotoSans/NotoSans-Italic.ttf", 12, 4459, 4339, 142, 117, 18, kBlocks7},
-    {false, "NotoSans/NotoSans-Italic.ttf", 14, 4459, 4367, 166, 136, 18, kBlocks8},
-    {false, "NotoSans/NotoSans-Italic.ttf", 20, 4459, 4372, 237, 194, 18, kBlocks9},
-    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 8, 1464, 1371, 111, 64, 6, kBlocks10},
-    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 10, 1464, 1408, 139, 80, 6, kBlocks11},
-    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 12, 1464, 1418, 166, 96, 6, kBlocks12},
-    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 14, 1464, 1432, 194, 112, 6, kBlocks13},
-    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 20, 1464, 1425, 277, 160, 6, kBlocks14},
-    {true, "NotoSansJP-TrueType.ttf", 8, 288, 259, 101, 81, 2, kBlocks15},
-    {true, "NotoSansJP-TrueType.ttf", 10, 288, 261, 126, 101, 2, kBlocks16},
-    {true, "NotoSansJP-TrueType.ttf", 12, 288, 260, 151, 122, 2, kBlocks17},
-    {true, "NotoSansJP-TrueType.ttf", 14, 288, 259, 176, 142, 2, kBlocks18},
-    {true, "NotoSansJP-TrueType.ttf", 20, 288, 259, 250, 203, 2, kBlocks19},
-    {true, "NotoSansJP-Cff.otf", 8, 288, 259, 101, 81, 2, kBlocks20},
-    {true, "NotoSansJP-Cff.otf", 10, 288, 261, 126, 101, 2, kBlocks21},
-    {true, "NotoSansJP-Cff.otf", 12, 288, 260, 151, 122, 2, kBlocks22},
-    {true, "NotoSansJP-Cff.otf", 14, 288, 260, 176, 142, 2, kBlocks23},
-    {true, "NotoSansJP-Cff.otf", 20, 288, 259, 250, 203, 2, kBlocks24},
-    {true, "NotoSerifJP-Cff.otf", 8, 288, 254, 95, 33, 2, kBlocks25},
-    {true, "NotoSerifJP-Cff.otf", 10, 288, 269, 119, 41, 2, kBlocks26},
-    {true, "NotoSerifJP-Cff.otf", 12, 288, 279, 142, 50, 2, kBlocks27},
-    {true, "NotoSerifJP-Cff.otf", 14, 288, 284, 166, 58, 2, kBlocks28},
-    {true, "NotoSerifJP-Cff.otf", 20, 288, 283, 237, 83, 2, kBlocks29},
+    {false, "NotoSans/NotoSans-Regular.ttf", 0, 8, 4503, 4358, 97, 79, 0, 18, kBlocks0},
+    {false, "NotoSans/NotoSans-Regular.ttf", 0, 10, 4503, 4412, 122, 99, 0, 18, kBlocks1},
+    {false, "NotoSans/NotoSans-Regular.ttf", 0, 12, 4503, 4420, 146, 119, 0, 18, kBlocks2},
+    {false, "NotoSans/NotoSans-Regular.ttf", 0, 14, 4503, 4429, 170, 138, 0, 18, kBlocks3},
+    {false, "NotoSans/NotoSans-Regular.ttf", 0, 20, 4503, 4433, 242, 197, 0, 18, kBlocks4},
+    {false, "NotoSans/NotoSans-Italic.ttf", 0, 8, 4459, 4151, 95, 78, 0, 18, kBlocks5},
+    {false, "NotoSans/NotoSans-Italic.ttf", 0, 10, 4459, 4291, 119, 98, 0, 18, kBlocks6},
+    {false, "NotoSans/NotoSans-Italic.ttf", 0, 12, 4459, 4339, 142, 117, 0, 18, kBlocks7},
+    {false, "NotoSans/NotoSans-Italic.ttf", 0, 14, 4459, 4367, 166, 136, 0, 18, kBlocks8},
+    {false, "NotoSans/NotoSans-Italic.ttf", 0, 20, 4459, 4372, 237, 194, 0, 18, kBlocks9},
+    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 0, 8, 1464, 1371, 111, 64, 0, 6, kBlocks10},
+    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 0, 10, 1464, 1408, 139, 80, 0, 6, kBlocks11},
+    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 0, 12, 1464, 1418, 166, 96, 0, 6, kBlocks12},
+    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 0, 14, 1464, 1432, 194, 112, 0, 6, kBlocks13},
+    {false, "SourceSerif4Caption/SourceSerif4Caption-Regular.ttf", 0, 20, 1464, 1425, 277, 160, 0, 6, kBlocks14},
+    {true, "NotoSansJP-TrueType.ttf", 0, 8, 288, 259, 101, 81, 0, 2, kBlocks15},
+    {true, "NotoSansJP-TrueType.ttf", 0, 10, 288, 261, 126, 101, 0, 2, kBlocks16},
+    {true, "NotoSansJP-TrueType.ttf", 0, 12, 288, 260, 151, 122, 0, 2, kBlocks17},
+    {true, "NotoSansJP-TrueType.ttf", 0, 14, 288, 259, 176, 142, 0, 2, kBlocks18},
+    {true, "NotoSansJP-TrueType.ttf", 0, 20, 288, 259, 250, 203, 0, 2, kBlocks19},
+    {true, "NotoSansJP-Cff.otf", 0, 8, 288, 259, 101, 81, 0, 2, kBlocks20},
+    {true, "NotoSansJP-Cff.otf", 0, 10, 288, 261, 126, 101, 0, 2, kBlocks21},
+    {true, "NotoSansJP-Cff.otf", 0, 12, 288, 260, 151, 122, 0, 2, kBlocks22},
+    {true, "NotoSansJP-Cff.otf", 0, 14, 288, 260, 176, 142, 0, 2, kBlocks23},
+    {true, "NotoSansJP-Cff.otf", 0, 20, 288, 259, 250, 203, 0, 2, kBlocks24},
+    {true, "NotoSerifJP-Cff.otf", 0, 8, 288, 254, 95, 33, 0, 2, kBlocks25},
+    {true, "NotoSerifJP-Cff.otf", 0, 10, 288, 269, 119, 41, 0, 2, kBlocks26},
+    {true, "NotoSerifJP-Cff.otf", 0, 12, 288, 279, 142, 50, 0, 2, kBlocks27},
+    {true, "NotoSerifJP-Cff.otf", 0, 14, 288, 284, 166, 58, 0, 2, kBlocks28},
+    {true, "NotoSerifJP-Cff.otf", 0, 20, 288, 283, 237, 83, 0, 2, kBlocks29},
+    {true, "NotoSansDevanagari-Book-Regular.ttf", 1, 8, 403, 392, 85, 76, 664, 2, kBlocks30},
+    {true, "NotoSansDevanagari-Book-Regular.ttf", 1, 10, 403, 396, 107, 95, 829, 2, kBlocks31},
+    {true, "NotoSansDevanagari-Book-Regular.ttf", 1, 12, 403, 399, 128, 113, 995, 2, kBlocks32},
+    {true, "NotoSansDevanagari-Book-Regular.ttf", 1, 14, 403, 399, 149, 132, 1161, 2, kBlocks33},
+    {true, "NotoSansDevanagari-Book-Regular.ttf", 1, 20, 403, 399, 213, 189, 1659, 2, kBlocks34},
+    {true, "NotoSansBengali-Book-Regular.ttf", 2, 8, 315, 304, 80, 76, 664, 2, kBlocks35},
+    {true, "NotoSansBengali-Book-Regular.ttf", 2, 10, 315, 307, 101, 95, 829, 2, kBlocks36},
+    {true, "NotoSansBengali-Book-Regular.ttf", 2, 12, 315, 306, 121, 113, 995, 2, kBlocks37},
+    {true, "NotoSansBengali-Book-Regular.ttf", 2, 14, 315, 306, 141, 132, 1161, 2, kBlocks38},
+    {true, "NotoSansBengali-Book-Regular.ttf", 2, 20, 315, 306, 201, 189, 1659, 2, kBlocks39},
+    {true, "NotoNaskhArabic-Book-Regular.ttf", 3, 8, 303, 244, 47, 81, 0, 2, kBlocks40},
+    {true, "NotoNaskhArabic-Book-Regular.ttf", 3, 10, 303, 254, 58, 101, 0, 2, kBlocks41},
+    {true, "NotoNaskhArabic-Book-Regular.ttf", 3, 12, 303, 273, 72, 122, 0, 2, kBlocks42},
+    {true, "NotoNaskhArabic-Book-Regular.ttf", 3, 14, 303, 275, 84, 142, 0, 2, kBlocks43},
+    {true, "NotoNaskhArabic-Book-Regular.ttf", 3, 20, 303, 275, 120, 203, 0, 2, kBlocks44},
+    {true, "NotoSansMyanmar-Book-Regular.ttf", 4, 8, 470, 449, 97, 79, 583, 2, kBlocks45},
+    {true, "NotoSansMyanmar-Book-Regular.ttf", 4, 10, 470, 450, 122, 99, 728, 2, kBlocks46},
+    {true, "NotoSansMyanmar-Book-Regular.ttf", 4, 12, 470, 450, 146, 119, 874, 2, kBlocks47},
+    {true, "NotoSansMyanmar-Book-Regular.ttf", 4, 14, 470, 450, 170, 138, 1019, 2, kBlocks48},
+    {true, "NotoSansMyanmar-Book-Regular.ttf", 4, 20, 470, 450, 242, 197, 1456, 2, kBlocks49},
 };
 
 }  // namespace stem_fit_golden

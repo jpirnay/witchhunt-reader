@@ -252,8 +252,8 @@ class TtfFont {
   // Renders the first `count` of the set's pending glyphs in one batch, in glyph order, and stores them.
   void renderPending(const Size& size, uint8_t style, uint8_t count, FontBytes& bytes);
   const EpdGlyph* render(const Size& size, uint8_t style, uint32_t codepoint, bool haveKey, uint32_t key);
-  ttf::Status load(FontBytes& bytes, const ttf::Face& face, uint16_t index, const Size& size, uint8_t style, bool fit,
-                   EpdGlyph* metrics);
+  ttf::Status load(FontBytes& bytes, const ttf::Face& face, uint16_t index, const Size& size, uint8_t style,
+                   uint32_t codepoint, EpdGlyph* metrics);
 
   TtfFontSet& set_;
   uint8_t family_;  // its index in the set: in its face entries and pair slots
@@ -428,10 +428,11 @@ class TtfFontSet {
   void freeRing();
   bool ownsBitmap(const EpdGlyph* glyph, const uint8_t*& bitmap) const;
   void failed(uint8_t style, uint32_t codepoint, ttf::Status status, bool haveKey, uint32_t key);
-  // The stem fitter's reference values for `face` at `ppem26_6`, emboldened or not: from fits_, else measured on its
-  // 'o' (TtfFont.cpp). Loads 'o' into the scratch block: call before loading the glyph.
+  // The stem fitter's reference values for `script`'s glyphs of `face` at `ppem26_6`, emboldened or not: from fits_,
+  // else measured on its 'o' or the script's characters (TtfFont.cpp). Loads them into the scratch block: call before
+  // loading the glyph.
   ttf::Status fitReferences(FontBytes& bytes, const ttf::Face& face, uint32_t ppem26_6, bool bold,
-                            ttf::StemFitReferences* references);
+                            ttf::FitScript script, ttf::StemFitReferences* references);
   void noteCommit(FlashGlyphStore::Commit result);
   void noteWiped(uint32_t startMs);
   uint32_t batchCapacity() const { return rasterizer_.plan().outputBytes; }
@@ -444,13 +445,14 @@ class TtfFontSet {
   NorFlash& flash_;
   FlashGlyphStore store_;
   ttf::Rasterizer rasterizer_;
-  // The stem fitter's reference values (TtfStemFit.h) of the faces, sizes and weights drawn last, each measured on its
-  // 'o' once (fitReferences()); a newcomer takes the oldest entry. A body's four styles, a heading size and an accent
-  // family fit together.
+  // The stem fitter's reference values (TtfStemFit.h) of the faces, sizes, weights and scripts drawn last, each
+  // measured once (fitReferences()); a newcomer takes the oldest entry. A body's four styles, a heading size and an
+  // accent family fit together.
   struct FitEntry {
     uint32_t face = 0;  // the face's stamp; 0: empty
     uint16_t ppem = 0;
     bool bold = false;
+    ttf::FitScript script = ttf::FitScript::Default;
     ttf::StemFitReferences references;
   };
   static constexpr uint8_t kFitEntries = 8;

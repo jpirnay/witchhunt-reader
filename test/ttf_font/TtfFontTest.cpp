@@ -109,7 +109,7 @@ Reference slantedAt(const std::vector<uint8_t>& file, const uint32_t cp, const u
   ttf::Rasterizer rasterizer;
   EXPECT_TRUE(rasterizer.allocate(
       ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, true, true)));
-  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold);
+  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold, ttf::fitScriptOf(cp));
   Reference ref;
   EXPECT_EQ(ttf::Status::Ok, rasterizer.load(bytes, face, ttf::glyphIndex(bytes, face, cp), ppem, &ref.metrics));
   if (bold) EXPECT_EQ(ttf::Status::Ok, rasterizer.embolden(ttf::emboldenStrength(ppem), &ref.metrics));
@@ -135,7 +135,7 @@ Reference drawnAt(const std::vector<uint8_t>& file, const uint32_t cp, const uin
   ttf::Rasterizer rasterizer;
   EXPECT_TRUE(rasterizer.allocate(
       ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, true, true)));
-  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold);
+  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold, ttf::fitScriptOf(cp));
   const uint16_t index = ttf::glyphIndex(bytes, face, cp);
   Reference ref;
   for (int attempt = 0; attempt < 6; ++attempt) {

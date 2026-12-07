@@ -138,6 +138,12 @@ class Rasterizer {
   /// the last load() (and embolden()), which is 'o': into `references`, which stemFitLines() made. After a failed
   /// load() it changes nothing.
   void measureStemFit(StemFitReferences* references);
+  /// A shaped script's references (design 2.13), measured on its own characters as `bold` draws them: its standard
+  /// widths and its top line. Shaped: the face's script (shapedScriptOf()) first. Loads each character, so the glyph
+  /// to draw is loaded after it. A face with no rules for it gets references whose `fits` is false. Transient on an
+  /// SD read that failed.
+  Status measureScript(FontBytes& bytes, const Face& face, uint32_t ppem26_6, bool bold, FitScript script,
+                       StemFitReferences* references);
   /// Point `i` of the outline of the last load() (and what followed it) at the glyph's origin, 26.6. False past the
   /// last point or after a failed load(). The host tests compare fitted points with the reference through it.
   bool outlinePoint(uint16_t i, int32_t* x, int32_t* y) const;
@@ -165,6 +171,11 @@ class Rasterizer {
   /// The outline's orientation as it now is (FT_Outline_Get_Orientation): +1 TrueType's, -1 PostScript's, 0 none.
   /// For fit() and measureStemFit(), which live in TtfStemFit.cpp.
   int8_t orientationNow() const;
+  /// The width of the strongest stem on `axis` of the outline of the last load(), 0 when it has none (design 2.12).
+  int16_t measuredWidth(int axis);
+  /// The top of that outline from the baseline: its highest flat top edge (`flat`) or its highest point (2.13). False
+  /// when it has no flat top edge.
+  bool measuredTop(bool flat, int32_t* top);
 
   CffSourceCache cffSources_;         // loadCff's: the last CID-keyed glyph's FDSelect range and font DICT
   uint8_t* block_ = nullptr;          // owned_, or the caller's (attach())

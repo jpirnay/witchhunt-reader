@@ -104,6 +104,51 @@ int32_t absOf(const int32_t v) { return v < 0 ? -v : v; }
 int32_t minOf(const int32_t a, const int32_t b) { return a < b ? a : b; }
 int32_t maxOf(const int32_t a, const int32_t b) { return a > b ? a : b; }
 int32_t roundPixel(const int32_t v) { return (v + 32) & ~63; }
+// How near a line or the baseline an edge counts as on it (stemfit.py's tol()).
+int32_t toleranceOf(const uint32_t ppem26_6) { return minOf(static_cast<int32_t>(ppem26_6 / 40), 32); }
+
+// 2.13: per shaped script, FreeType's autofit data (afblue.dat, afscript.h) as stemfit.py's SCRIPTS holds it: the
+// characters whose tops make the top line (only their flat tops, or any point), and per axis the characters a
+// standard width is measured on.
+struct ScriptRules {
+  const uint16_t* line;
+  uint8_t lineCount;
+  bool flat;
+  const uint16_t* standard[2];
+  uint8_t standardCount[2];
+};
+constexpr uint16_t kDevanagariLine[] = {0x915, 0x928, 0x92E, 0x909, 0x91B, 0x91F, 0x920, 0x921};
+constexpr uint16_t kDevanagariStandard[] = {0x920, 0x935, 0x91F};
+constexpr uint16_t kBengaliLine[] = {0x985, 0x9A1, 0x9A4, 0x9A8, 0x9AC, 0x9AD, 0x9B2, 0x995};
+constexpr uint16_t kBengaliStandard[] = {0x9E6, 0x9EA};
+constexpr uint16_t kArabicStandardX[] = {0x644, 0x62D};
+constexpr uint16_t kArabicStandardY[] = {0x640};  // tatweel, the join stroke: lam's horizontal is thicker
+constexpr uint16_t kMyanmarLine[] = {0x1001, 0x1002, 0x1004, 0x1012, 0x101D, 0x1065, 0x104A, 0x104B};
+constexpr uint16_t kMyanmarStandard[] = {0x101D, 0x1004, 0x1002};
+constexpr uint8_t kLineChars = 8;  // the most any script has
+
+constexpr ScriptRules kDevanagariRules = {kDevanagariLine, 8, true, {kDevanagariStandard, kDevanagariStandard}, {3, 3}};
+constexpr ScriptRules kBengaliRules = {kBengaliLine, 8, true, {kBengaliStandard, kBengaliStandard}, {2, 2}};
+constexpr ScriptRules kArabicRules = {nullptr, 0, false, {kArabicStandardX, kArabicStandardY}, {2, 1}};
+constexpr ScriptRules kMyanmarRules = {kMyanmarLine, 8, false, {kMyanmarStandard, kMyanmarStandard}, {3, 3}};
+
+const ScriptRules* rulesOf(const FitScript script) {
+  switch (script) {
+    case FitScript::Devanagari:
+      return &kDevanagariRules;
+    case FitScript::Bengali:
+      return &kBengaliRules;
+    case FitScript::Arabic:
+      return &kArabicRules;
+    case FitScript::Myanmar:
+      return &kMyanmarRules;
+    case FitScript::Default:
+    case FitScript::Shaped:
+    case FitScript::Unfitted:
+      return nullptr;
+  }
+  return nullptr;
+}
 
 int32_t along(const FT_Vector& p, const int axis) { return static_cast<int32_t>(axis == 0 ? p.x : p.y); }
 int32_t across(const FT_Vector& p, const int axis) { return static_cast<int32_t>(axis == 0 ? p.y : p.x); }
@@ -304,7 +349,7 @@ void fitAxis(FT_Vector* points, const unsigned short* ends, const uint16_t numCo
     umin = minOf(umin, along(points[i], axis));
     umax = maxOf(umax, along(points[i], axis));
   }
-  const int32_t tolerance = minOf(static_cast<int32_t>(ppem26_6 / 40), 32);
+  const int32_t tolerance = toleranceOf(ppem26_6);
   const auto nearItem = [&](const int32_t pos) {
     for (uint8_t k = 0; k < count; ++k) {
       if (t.items[k].lo - kNear <= pos && pos <= t.items[k].hi + kNear) return true;
@@ -493,6 +538,21 @@ void fitAxis(FT_Vector* points, const unsigned short* ends, const uint16_t numCo
 
 }  // namespace
 
+FitScript fitScriptOf(const uint32_t codepoint) {
+  const auto in = [codepoint](const uint32_t first, const uint32_t last) {
+    return codepoint >= first && codepoint <= last;
+  };
+  if (in(0x0900, 0x097F) || in(0xA8E0, 0xA8FF)) return FitScript::Devanagari;
+  if (in(0x0980, 0x09FF)) return FitScript::Bengali;
+  // Arabic, its supplement and extensions, and both presentation-form blocks.
+  if (in(0x0600, 0x06FF) || in(0x0750, 0x077F) || in(0x0870, 0x08FF) || in(0xFB50, 0xFDFF) || in(0xFE70, 0xFEFF)) {
+    return FitScript::Arabic;
+  }
+  if (in(0x1000, 0x109F) || in(0xA9E0, 0xA9FF) || in(0xAA60, 0xAA7F)) return FitScript::Myanmar;
+  if (in(0x0A00, 0x0DFF)) return FitScript::Unfitted;  // the other Indic scripts: headlines and marks not measured
+  return FitScript::Default;
+}
+
 StemFitReferences stemFitLines(const Face& face, const uint32_t ppem26_6) {
   StemFitReferences references;
   const int32_t scale = unitsToPixels(face, ppem26_6);
@@ -510,12 +570,53 @@ StemFitReferences stemFitLines(const Face& face, const uint32_t ppem26_6) {
   return references;
 }
 
+bool shapedScriptOf(FontBytes& bytes, const Face& face, FitScript* script) {
+  // A face maps a script when it maps any of the characters its rules read. The shaped scripts without rules count
+  // too, by their KA (Sinhala's KAYANNA): their glyph keys would otherwise be fitted by another script's lines.
+  constexpr FitScript kScripts[] = {FitScript::Devanagari, FitScript::Bengali, FitScript::Arabic, FitScript::Myanmar};
+  constexpr uint16_t kUnfitted[] = {0x0A15, 0x0A95, 0x0B15, 0x0B95, 0x0C15, 0x0C95, 0x0D15, 0x0D9A};
+  uint8_t found = 0;
+  *script = FitScript::Default;
+  for (const FitScript candidate : kScripts) {
+    const ScriptRules& rules = *rulesOf(candidate);
+    bool maps = false;
+    const auto look = [&](const uint16_t* chars, const uint8_t count) {
+      for (uint8_t k = 0; k < count && !maps; ++k) maps = glyphIndex(bytes, face, chars[k]) != 0;
+    };
+    look(rules.line, rules.lineCount);
+    look(rules.standard[0], rules.standardCount[0]);
+    look(rules.standard[1], rules.standardCount[1]);
+    if (bytes.ioError()) return false;
+    if (maps) {
+      ++found;
+      *script = candidate;
+    }
+  }
+  for (uint8_t k = 0; k < sizeof kUnfitted / sizeof kUnfitted[0] && found < 2; ++k) {
+    if (glyphIndex(bytes, face, kUnfitted[k]) != 0) ++found;
+    if (bytes.ioError()) return false;
+  }
+  if (found != 1) *script = FitScript::Default;
+  return true;
+}
+
 Status Rasterizer::fit(const StemFitReferences& references, const bool fitX, EpdGlyph* metrics) {
   if (loaded_ != Status::Ok) return loaded_;
   if (numPoints_ == 0 || ppem_ > kStemFitMaxPpem26_6) return Status::Ok;
   // At the glyph's origin, where the lines and the grid are.
   unbox();
   auto* points = reinterpret_cast<FT_Vector*>(block_ + pointsOffset_);
+  if (references.marksFollow && references.hasXHeight) {
+    // 2.13: a glyph wholly above the script's top line (a vowel sign or a mark over the headline) moves with the line,
+    // as a whole. GPOS placed it against its base's unfitted top, which the line moves by just as much.
+    int32_t lowest = static_cast<int32_t>(points[0].y);
+    for (uint16_t i = 1; i < numPoints_; ++i) lowest = minOf(lowest, static_cast<int32_t>(points[i].y));
+    if (lowest >= references.xHeight - toleranceOf(ppem_)) {
+      const int32_t shift = references.xHeightRow - references.xHeight;
+      for (uint16_t i = 0; i < numPoints_; ++i) points[i].y += shift;
+      return loaded_ = placeBox(metrics);
+    }
+  }
   bool inRange = true;
   for (uint16_t i = 0; i < numPoints_ && inRange; ++i) {
     inRange = points[i].x >= -kCoordMax && points[i].x <= kCoordMax && points[i].y >= -kCoordMax &&
@@ -539,6 +640,108 @@ Status Rasterizer::fit(const StemFitReferences& references, const bool fitX, Epd
   return loaded_ = placeBox(metrics);
 }
 
+int16_t Rasterizer::measuredWidth(const int axis) {
+  const int8_t orientation = orientationNow();
+  if (orientation == 0) return 0;
+  // On the boxed outline: a move by whole pixels changes no width.
+  const auto* points = reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_);
+  const auto* ends = reinterpret_cast<const unsigned short*>(block_ + contoursOffset_);
+  const Tables tables(block_);
+  uint8_t segmentCount = 0;
+  if (!findSegments(points, ends, numContours_, axis, orientation > 0, tables.segments, &segmentCount)) return 0;
+  const uint8_t stems = pairStems(tables.segments, segmentCount, ppem_, tables.partners, tables.items);
+  const Item* strongest = nullptr;  // the first of the strongest
+  for (uint8_t k = 0; k < stems; ++k) {
+    if (!strongest || tables.items[k].strength > strongest->strength) strongest = &tables.items[k];
+  }
+  return strongest ? static_cast<int16_t>(strongest->hi - strongest->lo) : 0;
+}
+
+bool Rasterizer::measuredTop(const bool flat, int32_t* top) {
+  const auto* points = reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_);
+  int32_t highest = 0;
+  bool found = false;
+  if (!flat) {
+    highest = static_cast<int32_t>(points[0].y);
+    for (uint16_t i = 1; i < numPoints_; ++i) highest = maxOf(highest, static_cast<int32_t>(points[i].y));
+    found = true;
+  } else {
+    const int8_t orientation = orientationNow();
+    const Tables tables(block_);
+    uint8_t segmentCount = 0;
+    const auto* ends = reinterpret_cast<const unsigned short*>(block_ + contoursOffset_);
+    if (orientation != 0 &&
+        findSegments(points, ends, numContours_, 1, orientation > 0, tables.segments, &segmentCount)) {
+      for (uint8_t s = 0; s < segmentCount; ++s) {
+        if (tables.segments[s].pol != -1) continue;  // a top edge: ink below it
+        highest = found ? maxOf(highest, tables.segments[s].pos) : tables.segments[s].pos;
+        found = true;
+      }
+    }
+  }
+  // The boxed outline's rows are counted from its bottom; the lines from the baseline.
+  *top = highest + bottom_ * 64;
+  return found;
+}
+
+Status Rasterizer::measureScript(FontBytes& bytes, const Face& face, const uint32_t ppem26_6, const bool bold,
+                                 FitScript script, StemFitReferences* references) {
+  *references = StemFitReferences{};
+  if (script == FitScript::Shaped && !shapedScriptOf(bytes, face, &script)) return Status::Transient;
+  const ScriptRules* const rules = rulesOf(script);
+  if (!rules) {
+    references->fits = false;  // a face of no fitted script, or of several: its shaped glyphs stay as drawn
+    return Status::Ok;
+  }
+  // Loads `codepoint` as the style draws it. Ok: loaded; Unsupported: the face lacks it or it does not load.
+  const auto loadChar = [&](const uint16_t codepoint) {
+    const uint16_t glyph = glyphIndex(bytes, face, codepoint);
+    if (bytes.ioError()) return Status::Transient;
+    if (glyph == 0) return Status::Unsupported;
+    EpdGlyph metrics{};
+    Status loaded = load(bytes, face, glyph, ppem26_6, &metrics);
+    if (loaded == Status::Ok && bold) loaded = embolden(emboldenStrength(ppem26_6), &metrics);
+    if (loaded == Status::Ok && numPoints_ == 0) return Status::Unsupported;
+    return loaded == Status::Ok || loaded == Status::Transient ? loaded : Status::Unsupported;
+  };
+  // Per axis: the strongest stem of the first standard character that loads, else of the first line character.
+  for (int axis = 0; axis < 2; ++axis) {
+    bool measured = false;
+    for (int pass = 0; pass < 2 && !measured; ++pass) {
+      const uint16_t* chars = pass == 0 ? rules->standard[axis] : rules->line;
+      const uint8_t count = pass == 0 ? rules->standardCount[axis] : rules->lineCount;
+      for (uint8_t k = 0; k < count && !measured; ++k) {
+        const Status loaded = loadChar(chars[k]);
+        if (loaded == Status::Transient) return loaded;
+        if (loaded != Status::Ok) continue;
+        references->stdWidth[axis] = measuredWidth(axis);
+        measured = true;
+      }
+    }
+  }
+  // The top line: the median of the line characters' tops (FreeType's flats[num_flats / 2] after a sort).
+  int32_t tops[kLineChars];
+  uint8_t topCount = 0;
+  for (uint8_t k = 0; k < rules->lineCount; ++k) {
+    const Status loaded = loadChar(rules->line[k]);
+    if (loaded == Status::Transient) return loaded;
+    if (loaded != Status::Ok) continue;
+    int32_t top = 0;
+    if (!measuredTop(rules->flat, &top)) continue;
+    uint8_t at = topCount++;
+    for (; at > 0 && tops[at - 1] > top; --at) tops[at] = tops[at - 1];
+    tops[at] = top;
+  }
+  constexpr int32_t kLineMax = INT16_MAX - 63;  // the line and its row in 16 bits
+  if (topCount > 0 && tops[topCount / 2] <= kLineMax && tops[topCount / 2] >= INT16_MIN) {
+    references->hasXHeight = true;
+    references->xHeight = static_cast<int16_t>(tops[topCount / 2]);
+    references->xHeightRow = static_cast<int16_t>((tops[topCount / 2] + kXHeightBias) & ~63);
+    references->marksFollow = true;
+  }
+  return Status::Ok;
+}
+
 void Rasterizer::measureStemFit(StemFitReferences* references) {
   if (loaded_ != Status::Ok || numPoints_ == 0) return;
   // On the boxed outline: a move by whole pixels changes no width. The top of 'o' is counted from the baseline.
@@ -546,21 +749,7 @@ void Rasterizer::measureStemFit(StemFitReferences* references) {
   int32_t top = static_cast<int32_t>(points[0].y);
   for (uint16_t i = 1; i < numPoints_; ++i) top = maxOf(top, static_cast<int32_t>(points[i].y));
   top += bottom_ * 64;
-  const int8_t orientation = orientationNow();
-  if (orientation != 0) {
-    const auto* ends = reinterpret_cast<const unsigned short*>(block_ + contoursOffset_);
-    const Tables tables(block_);
-    for (int axis = 0; axis < 2; ++axis) {
-      uint8_t segmentCount = 0;
-      if (!findSegments(points, ends, numContours_, axis, orientation > 0, tables.segments, &segmentCount)) continue;
-      const uint8_t stems = pairStems(tables.segments, segmentCount, ppem_, tables.partners, tables.items);
-      const Item* strongest = nullptr;  // the first of the strongest
-      for (uint8_t k = 0; k < stems; ++k) {
-        if (!strongest || tables.items[k].strength > strongest->strength) strongest = &tables.items[k];
-      }
-      if (strongest) references->stdWidth[axis] = static_cast<int16_t>(strongest->hi - strongest->lo);
-    }
-  }
+  for (int axis = 0; axis < 2; ++axis) references->stdWidth[axis] = measuredWidth(axis);
   // FreeType takes the x-height row from the round letters' overshoot (af_latin_metrics_scale_dim): Merriweather at
   // 14 pt has every x-height top on row 17 that way, on row 16 from OS/2's flat x-height.
   if (references->hasXHeight && top > 0 && absOf(top - references->xHeight) <= 64) {
