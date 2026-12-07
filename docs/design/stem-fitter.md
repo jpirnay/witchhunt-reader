@@ -298,6 +298,33 @@ The table compares unhinted, FreeType's auto-hinter and the fitter:
   grid with its fraction above it, the x axis left alone, the size cap and the plan's room.
 - `test/ttf_font/` draws its references fitted as the engine does, along the whole synthetic ladder.
 - Flash: the C3 (`default`) grows by 6,222 bytes (6,144,863 to 6,151,085). The `RAM:` line is unchanged.
+- Time, on the X3 (ESP32-C3), 2026-12-07: the font bench (`bench/ttf_raster_main.cpp`, env `bench_ttf_raster`)
+  draws each glyph set unfitted, fitted, unfitted again, bold and bold fitted. Each figure is the mean per glyph
+  for the load, the fit and the rasterization, with no store write. The 12 pt Japanese sets are 186 kana and kanji,
+  or the 20 densest kanji.
+
+  | Glyphs | Unfitted | Fitted | Added |
+  |---|---|---|---|
+  | Source Serif 4 Caption, 10 pt | 272 µs | 486 µs | 214 µs |
+  | the same, 12 pt | 304 µs | 523 µs | 219 µs |
+  | the same, 14 pt | 336 µs | 552 µs | 216 µs |
+  | the same, 14 pt, synthetic bold | 589 µs | 835 µs | 246 µs |
+  | Noto Sans JP TrueType, kana and kanji | 496 µs | 831 µs | 335 µs |
+  | the same, kanji | 703 µs | 1,409 µs | 706 µs |
+  | Noto Sans JP CFF, kana and kanji | 531 µs | 1,085 µs | 554 µs |
+  | the same, kanji | 806 µs | 1,722 µs | 916 µs |
+  | Noto Sans JP CFF with subroutines, kana and kanji | 551 µs | 1,125 µs | 574 µs |
+  | the same, kanji | 839 µs | 1,806 µs | 967 µs |
+
+  - The two unfitted passes give the same times and output, so the order of the passes does not show in the
+    figures.
+  - The fitted 14 pt serif output hashes as the host's does (`kSerifRegular14ptFitted`, checked by
+    `TtfStemFitTest`'s `StemFitBench`).
+  - The references take 340-400 µs for a TrueType face and 710-780 µs for a CFF face. They are measured once per
+    face, size and weight.
+  - The loop task's stack runs 416 B deeper: the lowest free fell from 14,056 to 13,640 B.
+  - The estimate from operation counts was 0.1 ms for a Latin glyph and 0.35 ms for a CJK glyph. Latin costs twice
+    that. TrueType kana and kanji cost what was estimated. CFF and dense kanji cost up to 2.8 times as much.
 - RAM:
   - the tables take 1,840 bytes in the scratch block's cell pool, between `load()` and `rasterize()`, which no
     other step uses then (`static_assert` in `setPlan()`), and nothing per point;
@@ -308,7 +335,7 @@ The table compares unhinted, FreeType's auto-hinter and the fitter:
 
 The device checks are listed in `docs/future_work/stem-fitter.md`:
 
-- the time per store miss on the C3;
+- making it faster, since CJK glyphs cost more than estimated (section 5);
 - the look on the panels (camera A/B);
 - B/W pages, where a 0.75 px hairline turns black;
 - synthetic bold and italic;

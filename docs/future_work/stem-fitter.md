@@ -1,19 +1,28 @@
 # Stem fitter: device checks and follow-ups
 
-The stem fitter (`lib/EpdFont/ttf/TtfStemFit.cpp`, record `docs/design/stem-fitter.md`) was measured on the host
-only: point for point against its reference and against FreeType's auto-hinter on 2-bit images. Nothing below has
-run on a device.
+The stem fitter (`lib/EpdFont/ttf/TtfStemFit.cpp`, record `docs/design/stem-fitter.md`) was measured on the host:
+point for point against its reference, and against FreeType's auto-hinter on 2-bit images. On a device, only its
+time has been measured so far (on the X3).
 
-## Time per store miss on the C3
+## Time on the C3
 
-The C3 never timed it. The design estimated it from operation counts: about 0.1 ms per Latin glyph and 0.35 ms per
-typical CJK glyph, on top of a store miss of 0.48-0.67 ms (`docs/design/cjk-ttf-fonts.md`). Measure a cold store on
-the X3, CJK and Latin, with `kStemFitVersion` 1 and 0. The serial API's glyph store stats give the miss counts. If
-the pairing (segments squared) or the divide per point shows:
+The X3 timed it with the font bench on 2026-12-07 (design section 5). The fitter adds:
 
-- sort the segments by position and scan only up to the widest stem;
-- use one 16.16 slope per knot interval. That changes the rounding, so `stemfit.py` and the golden have to change
-  with it.
+- about 0.22 ms to a Latin glyph (0.1 ms was estimated);
+- 0.34 ms to TrueType kana and kanji, as estimated;
+- 0.55-0.57 ms to CFF kana and kanji;
+- 0.7-0.97 ms to the densest kanji.
+
+The last two are more than the 0.35 ms estimated for CJK. A CFF CJK glyph takes about twice as long fitted as
+unfitted. What remains to be done:
+
+- Profile where a CFF kanji spends the time. Neither the pairing of segments (quadratic in their number) nor the
+  divide per point has been measured on its own. Then try:
+  - sort the segments by position and scan only up to the widest stem;
+  - use one 16.16 slope per knot interval. That changes the rounding, so `stemfit.py` and the golden have to
+    change with it.
+- Time a page on the X3 with a cold store, fitted and unfitted. The bench leaves out the store write and the
+  page's other work.
 
 ## The look on the panels
 
