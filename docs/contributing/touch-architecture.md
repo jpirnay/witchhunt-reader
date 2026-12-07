@@ -353,7 +353,8 @@ initialisers in `CrossPointSettings.h`. Why they are what they are:
 - With `CP_TOUCH_UI` 0, `MappedInputManager.h` answers every touch query inline ("nothing
   happened"), so a screen's tap, swipe and drag branches are dead code in its own translation unit
   and leave the image without a guard of their own. Out-of-line queries that returned false at
-  run time kept them all: the build has no LTO. cppcheck (`CPPCHECK_ANALYSIS`) sees only the
+  run time kept them all when this was written, before the build had link-time optimisation
+  (`docs/design/lto.md`); the inline answers do not depend on it. cppcheck (`CPPCHECK_ANALYSIS`) sees only the
   declarations and checks both sides.
 - `FREEINK_CAP_TOUCH` 0 compiles `HalGPIO`'s touch event rings, their snapshot and the sampler's
   latching out of the same builds. The queries stay declared and report no event.

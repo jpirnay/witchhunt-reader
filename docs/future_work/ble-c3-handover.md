@@ -45,8 +45,9 @@ In the plan's order. Each one is a PR against master, tested on the X3, with the
      "Open from the X4 run" says what such a sign has to settle.
 4. **7.7: the release envs: in review.** The owner's decision of 2026-11-30 ("every test we ran seems to be okay"):
    every release env links the radio its dev env links. `default` with the radio is 6,420,227 B on CI: 98.0 % of
-   the 6,553,600 B app slot; the C3's map pages went from 92 to 98 with it, so the font cache has six fewer. CI builds
-   no release env on a pull request: the release candidate build is the first to build them all.
+   the 6,553,600 B app slot; the C3's map pages went from 92 to 98 with it, so the font cache has six fewer.
+   Link-time optimisation (`docs/design/lto.md`) gave four back: `default` 6,156,737 B (93.9 %), 94 map pages. CI
+   builds no release env on a pull request: the release candidate build is the first to build them all.
 5. **Not tested yet:** the IDF warns that the flash-only controller may misbehave during a flash erase. No one has
    tested a linked remote during a flash-area write (the font cache, the language slot) or an OTA.
 

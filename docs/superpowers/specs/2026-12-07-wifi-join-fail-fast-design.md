@@ -28,9 +28,8 @@ auto-connect and the KOReader background sync.
 - **A join gives up at the third report in a row** (owner). Any other disconnect reason resets the count, because
   the AP answered. The station's own leave does not reset it: reason 36 `STA_LEAVING` follows every report, and 8
   `ASSOC_LEAVE` is a deliberate disconnect. An absent network is given up at ~5.8 s (picker, X3) and ~7.3 s (sleep
-  join, X3). The sync was not measured: it runs on the S3 boards, without the picker's scan settings, so its
-  sweeps may be timed differently. A present network that two sweeps miss still joins; one missed three times in a
-  row is given up.
+  join, X3) and ~7.4 s (background sync, Murphy M3, against its 10 s timeout). A present network that two sweeps
+  miss still joins; one missed three times in a row is given up.
 - **The sleep join moves to the same rule.** Its out-of-range sleep takes ~5 s longer than with #1050, and a weak home
   network no longer counts as a failed sleep join toward the back-off.
 - **The picker gives up early only on its auto-connect** (`AUTO_CONNECTING`: the last network, not scanned yet). A
@@ -63,5 +62,5 @@ auto-connect and the KOReader background sync.
   - the picker's auto-connect to an absent saved network gives up at the third report, scans, and joins another;
   - auto-connects in range show no early give-up;
   - a sleep join to the absent network gives up at the third report.
-- The background sync runs only on the PSRAM boards (`CROSSPOINT_KOREADER_AUTOSYNC`). Its device check needs an S3
-  board (Murphy) and is named as not run if none is available.
+- The background sync runs only on the PSRAM boards (`CROSSPOINT_KOREADER_AUTOSYNC`): checked on the Murphy M3 with
+  the same hook and a dummy sync account whose server cannot be reached.
