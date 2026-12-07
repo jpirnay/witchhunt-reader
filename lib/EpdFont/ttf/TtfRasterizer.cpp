@@ -145,17 +145,19 @@ Orientation orientation(const FT_Vector* points, const unsigned short* contours,
   xshift = xshift > 0 ? xshift : 0;
   int yshift = msb(static_cast<uint32_t>(yMax - yMin)) - 14;
   yshift = yshift > 0 ? yshift : 0;
+  // After the shifts an x is within [-2^15, 2^15), a y within 2^24 and a difference of two y within 2^15 either way:
+  // the factors fit 32 bits and only their product needs 64, one widening multiplication on the C3 rather than three.
   int64_t area = 0;
   int last = -1;
   for (uint16_t c = 0; c < numContours; ++c) {
     const int first = last + 1;
     last = contours[c];
-    int64_t prevX = points[last].x >> xshift;
-    int64_t prevY = points[last].y >> yshift;
+    int32_t prevX = static_cast<int32_t>(points[last].x >> xshift);
+    int32_t prevY = static_cast<int32_t>(points[last].y >> yshift);
     for (int n = first; n <= last; ++n) {
-      const int64_t curX = points[n].x >> xshift;
-      const int64_t curY = points[n].y >> yshift;
-      area += (curY - prevY) * (curX + prevX);
+      const int32_t curX = static_cast<int32_t>(points[n].x >> xshift);
+      const int32_t curY = static_cast<int32_t>(points[n].y >> yshift);
+      area += static_cast<int64_t>(curY - prevY) * (curX + prevX);
       prevX = curX;
       prevY = curY;
     }
