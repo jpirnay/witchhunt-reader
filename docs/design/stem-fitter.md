@@ -1,0 +1,316 @@
+# Stem fitter: grid fitting for the TrueType engine
+
+Record of the stem fitter (`lib/EpdFont/ttf/TtfStemFit.h`, `TtfStemFit.cpp`), added 2026-12-07. Code comments cite
+it as "design 2.N": section 2 is the algorithm, step by step. The reference implementation is
+`tools/stem-fitter/stemfit.py`; the C++ matches it point for point (section 5).
+
+## 1. Why, and the result in short
+
+The TrueType/CFF engine (`docs/design/cjk-ttf-fonts.md`) draws outlines unhinted. A stem whose edges fall inside
+pixels draws as two gray columns instead of one dark one, and the same stroke comes out at a different weight in
+each letter. FreeType's auto-hinter fixes that, and CrossPoint's S3 builds use it (`FtFont::HintingMode::Auto`,
+`-DFREEINK_FONT_ENABLE_AUTOHINT=1`). The FreeType module costs the C3 62.5 KB of flash, and all of FreeType 188 KB
+(measured 2026-12-07). The stem fitter does the part of the auto-hinter that carries the gain, in 6.2 KB:
+
+1. Find the near-straight runs of the control polygon along each axis (segments), and pair facing ones into stems.
+2. Per axis, give each stem a fitted width and a place on the pixel grid. Where stems crowd, drop the weakest.
+3. Move **every** point through one monotone piecewise-linear map per axis, defined by the stems' edges. There is
+   no per-point state, no strong and weak points, and no second pass.
+4. On the y axis, the baseline, the x-height and the cap height are alignment lines. The x-height and cap height
+   come from OS/2. The x-height row is taken from the top of 'o', and so is one standard stem width per axis.
+
+It is judged in 2-bit AA, the display's normal mode: B/W is the exception. A stroke under a pixel stays a clean
+gray row. A stroke a fraction above whole pixels keeps the fraction as one gray column, always on the right or top
+side. Section 4 has the numbers.
+
+v1 choices:
+
+- Always on: a build constant (`kStemFitVersion`, 0 turns it off), no setting.
+- No fitting above 48 px per em (`kStemFitMaxPpem26_6`), where unhinted measured level with fitted.
+- Glyphs of shaped runs (Arabic, the Indic scripts, Myanmar: keys from `0x110000`, `glyph_key::is()`) are drawn
+  unfitted. Their joins and headlines have not been looked at fitted on real text.
+- The advance is never touched, so line breaking and the laid-out sections do not change.
+
+## 2. The algorithm
+
+### 2.0 Input, conventions, constants
+
+Input: the outline after `load()` (and `embolden()`), at the glyph's origin, in 26.6. The fitter works on the
+control polygon, so it treats off-curve points like on-curve ones; quadratic and cubic outlines need no separate
+handling. The other inputs are `ppem` (26.6) and the reference values (2.12).
+
+All values are integers. `>>` and `& ~63` floor negative values. `round(v) = (v + 32) & ~63`. The axis being fitted
+is A (0: x, 1: y): for a point, `u` is its coordinate on A and `v` the other. The fitter does x first, so y sees
+the x-fitted outline.
+
+| constant | value | meaning |
+|---|---|---|
+| `kSlope` | 14 | a vector runs along the axis when `\|dv\| >= 14 * (\|du\| - 1)` and `\|dv\| > \|du\|` (FreeType's 4.1 degrees, one unit of slack) |
+| `kMinLen` | 64 | shortest segment, along |
+| `kMaxDrift` | 64 | widest a segment may wander, across |
+| `kMinOverlap` | 48 | two segments make a stem when they face each other along at least this |
+| max stem | `max(ppem / 4, 192)` | widest stem |
+| min stem | `max(ppem / 64, 16)` | thinnest stem, a quarter pixel at reading sizes |
+| `kDup` | 8 | two stems whose edges both agree this closely are one stroke |
+| tolerance | `min(ppem / 40, 32)` | how near a line an edge must be (half a pixel from 20 px per em up) |
+| `kBlueReach` | 64 | a line moves an edge at most this far |
+| `kXHeightBias` | 40 | a top line's row is `(line + 40) & ~63` (FreeType's x-height threshold) |
+| `kEdge` | 8 | a flat edge this near the glyph's own top or bottom may become a single |
+| `kNear` | 16 | a single this near an item's edge is not added |
+| `kThinMin` | 48 | a stroke under a pixel keeps its width, at least this |
+| `kSoftLow`, `kSoftHigh` | 22, 42 | above a pixel: a fraction below 22/64 is dropped, from 42/64 it is a whole pixel, between it stays |
+| `kStdDiv`, `kStdMax` | 6, 32 | a stem within `min(std / 6, 32)` of the standard width takes it |
+| `kTie` | 3 | stems of one glyph whose widths differ by at most this get one fitted width |
+| `kGapKeep`, `kMinGap` | 16, 64 | facing stems at least 16 apart stay at least a pixel apart |
+| `kMaxSegments`, `kMaxItems` | 96, 48 | table sizes, per axis |
+| `kCoordMax` | 30000 | a glyph with a coordinate beyond this either way is not fitted |
+| `kStemFitMaxPpem26_6` | 3072 | no fitting above 48 px per em |
+
+### 2.1 Gate
+
+`Rasterizer::fit()` leaves the glyph as loaded when:
+
+- it has no points;
+- `ppem > kStemFitMaxPpem26_6`;
+- a coordinate lies outside `[-kCoordMax, kCoordMax]`, so every table entry fits `int16`;
+- the outline has no orientation (2.2).
+
+It leaves one axis alone when:
+
+- it is x, and the face is italic or the style will be slanted (3.1);
+- it has no segment;
+- the segment table or the item table overflows;
+- it has no items;
+- the knots are out of order (2.10);
+- or the map's span exceeds 32,767 (2.11).
+
+The outline is reboxed after the fit (`placeBox()`) in every case.
+
+### 2.2 Orientation
+
+The engine's `orientation()` (`TtfRasterizer.cpp`), through `Rasterizer::orientationNow()`: +1 TrueType (clockwise
+outer contours), -1 PostScript, 0 none. Polarities in 2.3 depend on it.
+
+### 2.3 Segments
+
+Per contour, every point gets the class of the vector to its successor:
+
+- `sign(dv)` when the vector runs along the axis (`kSlope`);
+- 0 when it does not;
+- none when it has zero length. Such a vector neither starts nor ends a run.
+
+A run of points of one non-zero class is a candidate. The walk starts at a change of class, so the contour's first
+point never cuts a run in two. A run is a segment when its extent along is at least `kMinLen` and its spread across
+is at most `kMaxDrift`. Its fields:
+
+- `pos`: the middle of its spread across;
+- `vmin`, `vmax`: its extent along;
+- `pol`: +1 when the ink lies on its high side across (a stem's low edge), -1 when it lies on its low side.
+
+What this means for shapes:
+
+- A straight edge is one segment. A serif end shorter than a pixel is none.
+- A round shape has a segment at each extreme where its control polygon is flat for a pixel or more, which is
+  where the stems of 'o' come from.
+- A diagonal has none.
+
+### 2.4 Stems
+
+Each segment's partner is the segment of the other polarity on its ink side that is between the min and max stem
+width away and faces it along at least `kMinOverlap`. Of several, it is the nearest, then the one with the longest
+overlap, then the first. A pair whose segments name each other is a stem:
+
+- `lo`, `hi`: the two positions;
+- `vmin`, `vmax`: the union of the two extents;
+- strength: the overlap.
+
+A counter (white between a falling and a rising edge) is never a stem.
+
+### 2.5 Selection
+
+Stems in order of strength, strongest first, ties by `lo` then `hi` (a stable sort). A stem that overlaps one already
+kept merges into it when both its edges agree within `kDup` (extents joined, strengths added), and is dropped
+otherwise. The kept stems end ordered by `lo`. One map per axis cannot fit two overlapping stems.
+
+### 2.6 Singles and the baseline (y axis only)
+
+A segment that is not in a stem becomes a single (`lo == hi`) when it is any of:
+
+- a low edge within `kEdge` of the glyph's bottom;
+- a high edge within `kEdge` of its top;
+- a low edge within the tolerance of the baseline;
+- a high edge within the tolerance of a top line.
+
+It is skipped when it lies within `kNear` of an item. Then, unless an item lies within `kNear` of y = 0, a baseline
+item is added at 0 that is never dropped. The items are sorted by `lo`, then `hi`. A single at the previous item's
+high edge is dropped (one single per place).
+
+### 2.7 Widths
+
+A stem within `min(std / kStdDiv, kStdMax)` of the standard width takes it. Its fitted width:
+
+```
+fitted(w):
+  if w < 64: return max(w, kThinMin)       # under a pixel: kept, at least 3/4 px; one gray row in AA
+  f = w & 63
+  if f < kSoftLow:  return w - f           # the fraction dropped
+  if f >= kSoftHigh: return w - f + 64     # a whole pixel more
+  return w                                 # black core and one gray column
+```
+
+A stem whose width is within `kTie` of an earlier stem's takes that stem's fitted width, so equal strokes in one
+glyph stay equal. A stem's footprint is its fitted width rounded up to whole pixels.
+
+### 2.8 Places
+
+A stem's low edge goes to `round(lo)`, so the fraction of a soft width is the gray column above or right of it.
+Two exceptions on the y axis:
+
+- an item whose low edge is within the tolerance of the baseline goes to 0;
+- an item whose high edge is within the tolerance of a top line, with that line's row within `kBlueReach`, has its
+  high edge put on the row (`ideal = row - footprint`, placed from the high side).
+
+A place depends only on the stem's own edges, its width and the lines, so one design feature lands on the same row
+in every glyph unless crowding drops it.
+
+### 2.9 Crowding
+
+Two facing stems (both `lo != hi`, overlapping along, at least `kGapKeep` apart) need `kMinGap` between their
+footprints. From both ends the fitter computes how far each item may sit from its ideal place. Where an item cannot
+sit at its ideal place with the footprints and gaps around it, the weakest such item is dropped, never the
+baseline, and this repeats until none conflicts. Every surviving item then sits at its ideal place. A dropped stem
+is not fitted: its points move with the map between its neighbours, as FreeType's skipped CJK stems do.
+
+### 2.10 Knots and pins
+
+Each item gives knots of origin and fitted place: its low edge, and its high edge when it is a stem. Pins keep the
+glyph's own lowest and highest coordinates from being carried along with the outermost stem:
+
+- An outer span may shrink to half; past that its end moves.
+- On y, a bottom near the baseline pins to 0, and a top near a line pins to its row.
+
+Two stems may share an edge, as crossing strokes drawn as separate contours do (囊, 晫), so origins only need to be
+non-decreasing. Origins or places that decrease leave the axis alone.
+
+### 2.11 Moving the points
+
+```
+warp(u):
+  below the first knot or above the last: shifted with it
+  between knots a and b: a.to + (2 * (u - a.from) * (b.to - a.to) + den) / (2 * den),  den = b.from - a.from
+```
+
+The knot interval is found by binary search. Every point, on and off curve, goes through the map, so straight
+lines stay straight and the order of points on each axis is kept. Within 2^15 the products stay in 32 bits.
+
+### 2.12 Reference values
+
+Per face, size and synthetic-bold state (`StemFitReferences`, 14 bytes):
+
+- the lines, from OS/2 version 2 or later (`sxHeight`, `sCapHeight`), scaled with the engine's `mulFix`
+  (`stemFitLines()`);
+- `stdWidth[A]`: the width of the strongest stem of 'o' on each axis, or 0. 'o' is loaded as the style draws it,
+  emboldened when the style is (`Rasterizer::measureStemFit()`);
+- the x-height row: `(top of 'o' + 40) & ~63` when 'o' tops out within a pixel of the OS/2 x-height, else the
+  line's own row. FreeType decides the row from the round letters' overshoot (`af_latin_metrics_scale_dim`).
+  From the flat OS/2 height, Merriweather at 14 pt puts every x-height top on row 16, where FreeType and unhinted
+  text reach 17.
+
+`TtfFontSet::fitReferences()` measures them and keeps the last eight in `fits_`, round robin. That is enough for a
+body's four styles, a heading size and an accent family. 'o' is loaded before the glyph being drawn, since both use
+the scratch block.
+
+## 3. Integration
+
+### 3.1 Order with synthetic bold and italic
+
+`TtfFont::load()`: `load -> embolden -> fit -> slant`.
+
+- **After embolden.** The fitter sees the bold stems and the bold gaps, and the gap rule protects them. The
+  standard width is measured on the emboldened 'o' for the same reason.
+- **Before slant.** The shear moves x by y and leaves y alone, so the fitted rows survive it.
+- **No x fit for an italic face or a slanted style.** Italic stems are not vertical and the slope test finds none.
+  The shear would move fitted columns off the grid again. FreeType skips the axis for italics too.
+
+### 3.2 The box and the ladder
+
+A fitted glyph's box can grow by a pixel at each end. `planScratch(..., fitted)` gives the output region 4 more rows
+and columns. That costs 67-221 bytes for Noto Sans and Noto Sans JP at 12-30 pt (arithmetic from head's box), none
+at the 4 KB cap, and only while a miss is drawn. A glyph whose fitted form still does not fit or cannot be placed
+is drawn unfitted. That is the first rung of the ladder before "upright" and "unemboldened": each synthetic form is
+tried fitted, then unfitted.
+
+### 3.3 The glyph store's identity
+
+`kStemFitVersion` is hashed into the **set** identity (`setIdentity()`, `TtfFamily.cpp`), not into `kRenderVersion`.
+A change to the fitter rebuilds the glyph stores once, and font IDs, sections and line breaks stay.
+
+Two values a section caches from ink boxes, an italic drop cap's width and a narrowed CJK mark's place
+(`cjk-ttf-fonts.md`), keep the unfitted box until the section is rebuilt for another reason. They are off by at
+most a pixel. `SECTION_FILE_VERSION` was not bumped for that.
+
+## 4. Evaluation
+
+Host measurements, made with the prototype harness before the port. The harness and the fonts beyond the repo's
+test fonts are not in the repo. Each figure is at 10, 12 and 14 pt and 150 DPI, on the 2-bit levels the engine draws
+(nibble >= 12 / 8 / 4).
+
+The metrics:
+
+- **fringe**: gray pixels in a straight run of three or more with ink across the run, per ink pixel of the
+  unhinted page. These are blurred stroke edges, or a stroke straddling two rows. Lower is crisper.
+- **ink**: the sum of levels against unhinted, which shows how faithful the weight is.
+
+The table compares unhinted, FreeType's auto-hinter and the fitter:
+
+| Font | fringe unhinted | FreeType auto | stem fitter | ink, FreeType auto | ink, stem fitter |
+|---|---|---|---|---|---|
+| Noto Serif SC | .30 .29 .29 | .15 .16 .06 | .16 .15 .05 | +1.9 +9.7 +5.1 % | 0.0 +9.5 +5.1 % |
+| Noto Sans SC | .32 .29 .27 | .25 .14 .12 | .24 .09 .06 | -1.0 +2.8 -0.6 % | +3.0 +4.9 +0.2 % |
+| Noto Serif JP | .36 .32 .27 | .13 .12 .10 | .13 .11 .11 | +1.6 +8.0 +2.7 % | -0.3 +6.8 +3.5 % |
+| Merriweather | .19 .16 .14 | .16 .07 .12 | .16 .05 .10 | +3.3 +3.5 +6.6 % | +3.5 +7.3 +5.3 % |
+| Lora | .14 .27 .23 | .01 .15 .01 | .02 .11 .05 | +7.0 +6.0 +4.0 % | +3.4 +4.3 +3.4 % |
+
+- The fitter has less fringe than FreeType in 10 of 15 cells and is within .01 in two. It has more on Lora at 10 and
+  14 pt (FreeType rounds Lora's 14 pt stems to 3 px) and on Noto Serif JP at 14 pt.
+- **The thin rule.** At 10 pt the Song/Ming horizontals are 0.6-0.9 px. A one-pixel minimum draws them black: +8.9 %
+  ink on Noto Serif SC, and the face's stroke contrast is gone. Kept at their width, at least 0.75 px, they draw as
+  one clean gray row, as FreeType's do.
+- **The low edge on the grid.** If the fitter put whichever edge was nearer on the grid, the gray column of a soft
+  width would fall left in one letter and right in the next. Merriweather at 10 pt drew `331` in seven stems and
+  `133` in four. With the low edge always on the grid, every stem has one pattern, and fringe and ink move by under
+  .02 and 2 %.
+- **Whole-pixel widths** (all fractions rounded) are crisper still: fringe .00-.05. They are uneven, though:
+  - Noto Sans SC at 10 pt draws 括 and 四 with 2 px verticals beside the 1 px verticals of 域 and 辽.
+  - The weight swings with size: Merriweather -6.4 % at 10 pt, Noto Serif SC +13.5 % at 12 pt.
+
+  They are kept in the reference only as a possible "sharper" choice later.
+
+## 5. Tests and cost
+
+- `test/ttf_rasterizer/TtfStemFitTest.cpp` compares every glyph of six fonts at 8, 10, 12, 14 and 20 pt with the
+  reference, as FNV-1a hashes of the fitted points in blocks of 256 glyphs. The fonts are Noto Sans Regular and
+  Italic, Source Serif 4 Caption, and Noto Sans JP in TrueType and CFF and Noto Serif JP in CFF. That is 56,450
+  glyph fits, of which 54,592 move. `tools/stem-fitter/gen_golden.py` writes `stem_fit_golden.h` from
+  `stemfit.py`, with outlines from FreeType unhinted (equal to the engine's, `TtfVsFreeTypeTest.cpp`). A change to
+  the fitter changes both files and bumps `kStemFitVersion`.
+- The rules the golden fonts do not show on their own are tested on a built font: the OS/2 lines, a stem put on the
+  grid with its fraction above it, the x axis left alone, the size cap and the plan's room.
+- `test/ttf_font/` draws its references fitted as the engine does, along the whole synthetic ladder.
+- Flash: the C3 (`default`) grows by 6,222 bytes (6,144,863 to 6,151,085). The `RAM:` line is unchanged.
+- RAM:
+  - the tables take 1,840 bytes in the scratch block's cell pool, between `load()` and `rasterize()`, which no
+    other step uses then (`static_assert` in `setPlan()`), and nothing per point;
+  - `TtfFontSet::fits_` holds 192 bytes;
+  - the plan's room is described in 3.2.
+
+## 6. Not done
+
+The device checks are listed in `docs/future_work/stem-fitter.md`:
+
+- the time per store miss on the C3;
+- the look on the panels (camera A/B);
+- B/W pages, where a 0.75 px hairline turns black;
+- synthetic bold and italic;
+- the shaped scripts;
+- whether to offer a setting.

@@ -36,6 +36,7 @@ make parallel PRs conflict: two PRs that each delete a neighbouring bullet edit 
 | [reader-state.md](reader-state.md) | Mark as read vs. a pending page save, menu actions after a layout change, sync mid-build, front matter skipped after a first-open pull, `CMD:REBOOT` dropping a page save, a deleted font family left as the TXT/Markdown font, bookmarks after a relayout (Global Bookmarks labels, same-layout rebuilds, the X3 run), Back after a jump (decide) |
 | [screen-flow.md](screen-flow.md) | Screens that end on a message and wait for Back: one timed return for all of them; the reader bars' layout change that still waits |
 | [screen-layout.md](screen-layout.md) | Overlaps and layout arithmetic left from the header/body audit, cleanup |
+| [stem-fitter.md](stem-fitter.md) | The stem fitter's device checks: time per store miss on the C3, the look on the panels (camera A/B), B/W pages, synthetic bold and italic, the shaped scripts left unfitted, Latin outlier stems, a setting (decide), ink boxes cached in sections |
 | [test-suite.md](test-suite.md) | Host test suite: firmware paths with no host test, tests blind to corruption, goldens to extend, renames and moves, small cleanups from the second audit, the epub_optimizer sweep |
 | [txt-pipeline.md](txt-pipeline.md) | TXT on the EPUB pipeline and the browser converter to UTF-8: decided, not started, parked; design, traps, order of work |
 | [ui-languages-and-keyboards.md](ui-languages-and-keyboards.md) | Estonian as an interface language and a Vietnamese keyboard (both decide), a CJK keyboard |
