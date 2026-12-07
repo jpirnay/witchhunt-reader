@@ -237,8 +237,13 @@ def calibrate(white, marks):
     found.sort(key=lambda blob: -blob[2])
     if len(found) < 5:
         raise SystemExit(f"expected 5 marks, found {len(found)}: {found}")
-    found = found[:5]
-    points = [(x, y) for x, y, _ in found]
+    return fit_marks([(x, y) for x, y, _ in found[:5]])
+
+
+def fit_marks(points):
+    """The panel's place in the camera from the camera centres of the five marks, in any order: the four corner marks
+    and the orientation mark. Returns the coefficients, the corner marks in CALIB_MARKS order and the orientation
+    mark."""
     # The orientation mark is the one closest to another mark, and that other is the first corner.
     pairs = [(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2), i, j)
              for i, a in enumerate(points) for j, b in enumerate(points) if i < j]  # fmt: skip
@@ -257,7 +262,7 @@ def calibrate(white, marks):
     top_right, bottom_left = rest
     camera = [first, top_right, bottom_left, far]
     panel = [centre(mark) for mark in CALIB_MARKS]
-    return {"coefficients": perspective_coefficients(panel, camera), "marks": camera}
+    return {"coefficients": perspective_coefficients(panel, camera), "marks": camera, "orient": orient}
 
 
 def load_camera():
