@@ -89,8 +89,12 @@ inline Reference drawnGlyph(const std::vector<uint8_t>& file, const bool byGlyph
   const uint16_t gid = byGlyph ? static_cast<uint16_t>(id) : ttf::glyphIndex(bytes, face, id);
   Reference ref;
   EXPECT_EQ(ttf::Status::Ok, rasterizer.load(bytes, face, gid, ppem, &ref.metrics));
-  if (bold) EXPECT_EQ(ttf::Status::Ok, rasterizer.embolden(ttf::emboldenStrength(ppem), &ref.metrics));
-  if (references.fits) EXPECT_EQ(ttf::Status::Ok, rasterizer.fit(references, !face.italic, &ref.metrics));
+  if (bold) {
+    EXPECT_EQ(ttf::Status::Ok, rasterizer.embolden(ttf::emboldenStrength(ppem), &ref.metrics));
+  }
+  if (references.fits) {
+    EXPECT_EQ(ttf::Status::Ok, rasterizer.fit(references, !face.italic, &ref.metrics));
+  }
   EXPECT_EQ(ttf::Status::Ok, rasterizer.rasterize(rasterizer.output()));
   ref.bitmap.assign(rasterizer.output(), rasterizer.output() + ref.metrics.dataLength);
   return ref;

@@ -85,7 +85,9 @@ TEST_P(StemFitGolden, FitsEveryGlyphAsTheReference) {
     ASSERT_TRUE(references.fits);
     EXPECT_EQ(c.line != 0, references.hasXHeight);  // the top line takes the x-height's place
     EXPECT_EQ(c.line != 0, references.marksFollow);
-    if (c.line != 0) EXPECT_EQ(c.line, references.xHeight);
+    if (c.line != 0) {
+      EXPECT_EQ(c.line, references.xHeight);
+    }
     EXPECT_FALSE(references.hasCapHeight);
   }
 
