@@ -133,6 +133,65 @@ bool parseIntList(std::string_view text, int* out, const size_t count) {
 }
 
 namespace {
+bool isBlank(const char c) { return c == ' ' || c == '\t'; }
+
+// The next word of `text`, taken off its front.
+std::string_view takeWord(std::string_view& text) {
+  while (!text.empty() && isBlank(text.front())) text.remove_prefix(1);
+  size_t end = 0;
+  while (end < text.size() && !isBlank(text[end])) ++end;
+  const std::string_view word = text.substr(0, end);
+  text.remove_prefix(end);
+  return word;
+}
+
+// 0..1 in millionths: "0", "1", "0.5", ".25", "1.000". False for a sign, an exponent or anything above 1.
+bool parseUnitFraction(const std::string_view text, uint32_t& out) {
+  const size_t dot = text.find('.');
+  const std::string_view whole = text.substr(0, dot);
+  const std::string_view decimals = dot == std::string_view::npos ? std::string_view() : text.substr(dot + 1);
+  if (whole.size() > 1 || (whole.empty() && decimals.empty())) return false;
+  if (!whole.empty() && whole[0] != '0' && whole[0] != '1') return false;
+  uint32_t value = whole == "1" ? kBenchFractionOne : 0;
+  uint32_t place = kBenchFractionOne / 10;
+  for (const char c : decimals) {
+    if (c < '0' || c > '9') return false;
+    if (value == kBenchFractionOne && c != '0') return false;
+    value += static_cast<uint32_t>(c - '0') * place;
+    place /= 10;
+  }
+  out = value;
+  return true;
+}
+}  // namespace
+
+bool parseBenchKey(const std::string_view arg, BenchKey& key) {
+  // BenchKey's order.
+  static constexpr const char* const kKeys[] = {"CONFIRM", "BACK", "HOME", "NEXT", "PREV"};
+  for (size_t i = 0; i < std::size(kKeys); ++i) {
+    if (equalsIgnoreCase(arg, kKeys[i])) {
+      key = static_cast<BenchKey>(i);
+      return true;
+    }
+  }
+  return false;
+}
+
+bool parseBenchTap(std::string_view arg, uint32_t& fx, uint32_t& fy, int& holdMs) {
+  uint32_t x = 0;
+  uint32_t y = 0;
+  if (!parseUnitFraction(takeWord(arg), x) || !parseUnitFraction(takeWord(arg), y)) return false;
+  int ms = 0;
+  const std::string_view hold = takeWord(arg);
+  if (!hold.empty() && (hold[0] < '0' || hold[0] > '9' || !parseInt(hold, ms))) return false;
+  if (!takeWord(arg).empty()) return false;
+  fx = x;
+  fy = y;
+  holdMs = ms;
+  return true;
+}
+
+namespace {
 // "<key>=<a>" or "<key>=<a>,<b>"; `numbers[1]` keeps its value when there is no second number.
 bool parseKeyedPair(const std::string_view arg, const std::string_view wantedKey, int (&numbers)[2]) {
   std::string_view key;

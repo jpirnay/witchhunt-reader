@@ -22,6 +22,7 @@ the commands do, how to use them, and how to add one.
   - [Settings: `GET` and `SET`](#settings-get-and-set)
   - [Dictionary: `ACT:DICT`](#dictionary-actdict)
   - [Touch: `TOUCH` and `SWIPE`](#touch-touch-and-swipe)
+  - [CrossPoint's bench commands: `KEY`, `TAP` and `LIGHT`](#crosspoints-bench-commands-key-tap-and-light)
   - [Logging: `LOG`](#logging-log)
   - [Power: `SLEEP` and `REBOOT`](#power-sleep-and-reboot)
   - [Motion sensor: `IMU`](#motion-sensor-imu)
@@ -133,7 +134,8 @@ CMD:BTN:RIGHT
 Anything that does not start with `CMD:` is ignored, so a stray key in a terminal does no harm.
 The firmware reads one command per pass of its main loop (a pass takes about 10 ms when idle) and
 answers with one line that starts with a fixed prefix for that command: `BTN_OK`, `STATE:...`,
-`SET_ERROR:...`. Errors always end in `_ERROR:<reason>`; an unknown command gets
+`SET_ERROR:...`. Errors end in `_ERROR:<reason>` (CrossPoint's [bench
+commands](#crosspoints-bench-commands-key-tap-and-light) answer a bare `_ERR`); an unknown command gets
 `CMD_ERROR:unknown command <text>`. The replies that are not a single line are `CMD:GET:*` (one
 line per setting, then `GET_END:<count>`), `CMD:FS:LS` (one line per entry, then `FS_END`),
 `CMD:PAGE` (one line per element and word, then `PAGE_END`), and the three that carry bytes:
@@ -429,8 +431,8 @@ timeout (default 10000 ms, at most 600000): `IDLE_TIMEOUT:<what kept it busy>`.
 `IDLE_ERROR:press dropped` replaces either answer when a held press (`BTN:<key>:<ms>`) failed since
 the last `IDLE` answer, during the wait or before it: the press or its release was not taken in.
 
-`IDLE` follows the last command that should change the screen (`BTN`, `TOUCH`, `SWIPE`, an `ACT`
-that opens a screen) to its end, so it never answers between the command and its effect. The
+`IDLE` follows the last command that should change the screen (`BTN`, `TOUCH`, `SWIPE`, `KEY`, `TAP`, an
+`ACT` that opens a screen) to its end, so it never answers between the command and its effect. The
 device stays busy until the press has been taken in by the input path (and the double-press window
 is over), or until the new screen is on top; then until the frame that causes has been drawn. A
 press that changes nothing on screen counts as done 1 s after it was taken in.
@@ -480,8 +482,8 @@ install. A 20.6 s open of a book with a TrueType family not yet installed was an
 > CMD:SCREENSHOT
 ```
 
-**The "page complete" stamp.** Every command `IDLE` follows (`BTN`, `TOUCH`, `SWIPE`, an `ACT` that opens a
-screen) also starts a `:SCREEN` wait of its own, answered in the log instead of on the line:
+**The "page complete" stamp.** Every command `IDLE` follows (`BTN`, `TOUCH`, `SWIPE`, `KEY`, `TAP`, an `ACT`
+that opens a screen) also starts a `:SCREEN` wait of its own, answered in the log instead of on the line:
 
 ```
 [INF] [SER] page complete: 913 ms after the press
@@ -672,6 +674,34 @@ something took the long press, as on a real contact. Three limits: screens that 
 while it is still down (a row lighting up under it) do not see an injected touch, outside the
 reader taps only work while the "touch controls" setting is on, and an injected contact enters
 above the touch driver, so it cannot show a fault in the driver itself.
+
+### CrossPoint's bench commands: `KEY`, `TAP` and `LIGHT`
+
+```
+CMD:KEY <CONFIRM|BACK|HOME|NEXT|PREV>
+CMD:TAP <fx> <fy> [<ms>]
+CMD:LIGHT <percent>
+```
+
+CrossPoint's names for a key press, a touch and the light level (crosspoint-reader#4678), which Justin Mitchell's
+camera benches [eink-bench](https://github.com/itsthisjustin/eink-bench) and
+[agent-eyes](https://github.com/itsthisjustin/agent-eyes) send, so their scripts drive this firmware unchanged. A
+space follows the name, as CrossPoint writes it (`CMD:KEY:NEXT` works too). They answer as CrossPoint does, with the
+bare line those tools look for: `KEY_OK` or `KEY_ERR`, `TAP_OK` or `TAP_ERR`, `LIGHT_OK` or `LIGHT_ERR`. The reason
+for an `_ERR` goes to the log (`[SER] KEY refused: unknown key LEFT`), and `tools/devctl.py` counts an `_ERR` as a
+failure.
+
+- `KEY` presses a mapped button the way a Bluetooth page turner does: `CONFIRM` and `BACK` the buttons of those
+  names, `NEXT` and `PREV` the page-turn buttons, which turn the page in the reader and move the selection in a
+  list. `HOME` goes to Home, as `ACT:HOME` does. The name in any case. `KEY_ERR` for another name, or while a held
+  `BTN:<key>:<ms>` press plays out.
+- `TAP` touches the screen at fractions 0..1 of its width and height as it is shown, from the top left (`0.5 0.5`
+  is the middle, in any orientation); six decimals count. The point becomes a pixel and goes the way of `TOUCH`. A
+  hold of 500 ms or more (the SDK's long-press time) is `TOUCH`'s `:LONG`; a shorter one, or none, is a tap.
+  `TAP_ERR` on a board without a touch panel (the X3/X4 build), and for anything but two fractions and an optional
+  whole number of milliseconds.
+- `LIGHT` sets the frontlight's level, 0 for off. Not saved: the settings keep the reader's own level, and the next
+  boot restores it. `LIGHT_ERR` on a board without a frontlight, and for anything but a whole number from 0 to 100.
 
 ### Logging: `LOG`
 
@@ -1245,7 +1275,7 @@ The code is in `src/SerialTestApi.cpp`; the argument grammar is in `src/util/Ser
 so it can be tested on the host (`test/serial_command_grammar`).
 
 1. Write a handler `void cmdName(std::string_view arg)` in `SerialTestApi.cpp` and add it to the
-   `kCommands` table. `arg` is the text after `CMD:NAME:`.
+   `kCommands` table. `arg` is the text after `CMD:NAME:` (or after `CMD:NAME `, the bench commands' form).
 2. Parse anything beyond a keyword in `SerialCommandGrammar`, with a host test for it.
 3. Reply with exactly one line through `writeLine()` / `replyf()`, with a prefix of its own
    (`NAME_OK...`) and `NAME_ERROR:<reason>` for every failure. Write only from the main loop
