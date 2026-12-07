@@ -151,6 +151,11 @@ waveform that drives every pixel) and takes a clean base for the next grayscale 
 UC8179 and UC8279 X4 use `_redriveAfterGray`. UC8279d and SSD1677 do not track it (open, see
 [future_work/display-and-refresh.md](future_work/display-and-refresh.md)).
 
+An absolute pass (the sleep cover, the BMP viewer) on `Uc8253X3Driver` scrubs the glass to white before its base
+whatever the glass holds, B/W screens included: from Home, the differential base left Home's blacks visible through
+the cover's light grays (X3, 2026-12-06). It costs one `_half` (~460 ms). The reader's overlay base keeps the plain
+differential.
+
 ### Timing (X3 UC8253, device log 2026-09-23)
 
 | Refresh | Duration |

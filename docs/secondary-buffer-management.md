@@ -146,7 +146,8 @@ below do not ask it yet.
   idle. It can add greys to a base; it cannot remove what the base left.
 - **`displayGrayscaleBase()`:** takes a clean base (a real `display()` in the fallback mode, then the
   `_aa_pre_bw_mid` settle) when `cleanBaseNeeded`; otherwise the gentle `_aa_pre_bw_mid` differential
-  against DTM1.
+  against DTM1. Before that differential it scrubs to white (`X3_GRAYBASE_scrub`) when `_grayOnGlass` is set,
+  and always for an absolute pass (the sleep cover, the BMP viewer), whatever screen it follows.
 - **`_grayOnGlass`:** set by every gray waveform; cleared only by `_full`, `_half` or
   `grayscaleRevert()`, never by a RAM restore; part of `cleanBaseNeeded`. It keeps a sleep cover after
   AA pages from diffing against greys that are still on the glass.
