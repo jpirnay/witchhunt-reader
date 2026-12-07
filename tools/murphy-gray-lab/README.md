@@ -98,6 +98,26 @@ run. The reader also repaints its page over a lab frame when the battery percent
 changes (it did ~50 s after a draw while charging), so shoot right after each draw, and run long watches
 from a screen that does not repaint.
 
+### Filming a refresh
+
+A still shows where the panel ends up, not how it got there: a flash, a two-step drive, ghost text fading.
+`film.py` keeps every camera frame for a few seconds and sends a device command once the camera is rolling,
+so the change is filmed from its start and timed from the moment the command left the host:
+
+```sh
+./film.py record turn --port "$MURPHY_PORT" --command BTN:RIGHT --seconds 2
+./film.py report turn       # when the panel started and stopped changing, and how far it flashed
+```
+
+Frame times are the camera driver's own timestamps, on the clock `time.monotonic()` reads, and `report`
+reads the pixels that changed during the film, so it needs no calibration. It takes its noise floor from
+the frames before the command. On the 20MP U3, MJPEG at 1920×1080 ran at 30.0 fps with exposure 3300
+(2026-12-07). The camera sends one frame, pauses about 1.5 s, then streams; `record` drops that first frame.
+Its timestamps step 32 or 36 ms apart, so each end of a change is good to a frame. The device lines that
+came during the film (`Wait complete: refresh (... ms)`) are kept in `film.json`, to set beside what the
+panel did. The analysis follows eink-bench's `turn.py` by Justin Mitchell
+(<https://github.com/itsthisjustin/eink-bench>).
+
 ## The tests
 
 `--dry-run` shows what a step would send without touching a port. Each test decides whether the next
