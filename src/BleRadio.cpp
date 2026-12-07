@@ -512,7 +512,14 @@ void onReclaim() {
     // BleKeyboardHost::end() waits up to 2 s for a connect, pairing or discovery to leave; four tries, as the X3 did.
     for (int i = 0; i < 4 && !ended; ++i) ended = tryEnd(1000);
     if (!ended) {
-      LOG_ERR("BLE", "reclaim: the radio did not stop in 4 s, the block stays lent");
+      // end() has begun the teardown and left it half done (BleKeyboardHost::end): the radio is stopping, not on, and
+      // service() finishes the stop and gives the block back, as after a stop the SDK could not finish at once. A stop
+      // already under way keeps its reason.
+      if (!state.stopping) {
+        state.stopping = true;
+        pendingStop = StopReason::Reclaimed;
+      }
+      LOG_ERR("BLE", "reclaim: the radio did not stop in 4 s, the block stays lent until it does");
       return;
     }
     finishStop(StopReason::Reclaimed, PoolHome::Reclaimer);
