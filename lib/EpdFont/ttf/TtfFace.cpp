@@ -214,6 +214,10 @@ FaceStatus parseFace(FontBytes& bytes, Face* face) {
   if (haveOs2) haveOs2 = os2.length >= os2Length(bytes.u16(os2.offset));
   if (haveOs2 && bytes.u16(os2.offset + 4) >= 600) face->bold = true;              // usWeightClass
   if (haveOs2 && (bytes.u16(os2.offset + 62) & 0x0201) != 0) face->italic = true;  // fsSelection: ITALIC, OBLIQUE
+  if (haveOs2 && bytes.u16(os2.offset) >= 2) {
+    face->xHeight = bytes.i16(os2.offset + 86);
+    face->capHeight = bytes.i16(os2.offset + 88);
+  }
   // post.italicAngle, read as FreeType accepts the table (tt_face_load_post).
   Table post;
   if (findTable(bytes, numTables, tag("post"), kPostHeaderBytes, &post)) {

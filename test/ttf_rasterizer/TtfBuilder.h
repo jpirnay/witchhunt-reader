@@ -78,7 +78,10 @@ struct Font {
   bool os2 = false;
   uint16_t weightClass = 400;  ///< OS/2 usWeightClass
   uint16_t os2Selection = 0;
-  uint16_t os2Bytes = 78;  ///< the OS/2 table's length; shorter than its version's, FreeType ignores it
+  uint16_t os2Bytes = 78;   ///< the OS/2 table's length; shorter than its version's, FreeType ignores it
+  uint16_t os2Version = 0;  ///< 2 and on: sxHeight and sCapHeight below (and os2Bytes at least 96)
+  int16_t xHeight = 0;
+  int16_t capHeight = 0;
   int16_t typoAscender = 0;
   int16_t typoDescender = 0;
   int16_t typoLineGap = 0;
@@ -404,7 +407,8 @@ inline Bytes buildFont(const Font& font) {
       {"hmtx", hmtx},
   };
   if (font.os2) {
-    Bytes os2(78, 0);
+    Bytes os2(96, 0);
+    set16(os2, 0, font.os2Version);
     set16(os2, 4, font.weightClass);
     set16(os2, 62, font.os2Selection);
     set16(os2, 68, static_cast<uint16_t>(font.typoAscender));
@@ -412,6 +416,8 @@ inline Bytes buildFont(const Font& font) {
     set16(os2, 72, static_cast<uint16_t>(font.typoLineGap));
     set16(os2, 74, font.winAscent);
     set16(os2, 76, font.winDescent);
+    set16(os2, 86, static_cast<uint16_t>(font.xHeight));
+    set16(os2, 88, static_cast<uint16_t>(font.capHeight));
     os2.resize(font.os2Bytes);
     tables.emplace_back("OS/2", os2);
   }

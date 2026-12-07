@@ -6,6 +6,7 @@
 #include "EpdFontData.h"
 #include "FontBytes.h"
 #include "TtfFace.h"
+#include "TtfStemFit.h"
 
 namespace ttf {
 
@@ -57,9 +58,9 @@ struct ScratchPlan {
 /// but never less than the em square, since head's box can lie; each capped. A glyph past a cap at a planned size
 /// reports Unsupported. `emboldened`: with room for synthetic bold's growth too, twice its strength each way (a sharp
 /// corner reaches past the strength). `slanted`: with room for synthetic italic's shear too, the planned height times
-/// kSlant, across.
+/// kSlant, across. `fitted`: with room for the stem fitter's moves too (TtfStemFit.h), two pixels each way.
 ScratchPlan planScratch(const Face& face, uint32_t maxPpem26_6, uint32_t poolBytes, bool emboldened = false,
-                        bool slanted = false);
+                        bool slanted = false, bool fitted = false);
 /// The larger of each part, so one block serves every style of a family.
 ScratchPlan mergePlans(const ScratchPlan& a, const ScratchPlan& b);
 
@@ -126,6 +127,20 @@ class Rasterizer {
   /// it again; the advance stays. After a failed load() or embolden() it returns that status; a bitmap that no longer
   /// fits reports what load() would.
   Status slant(EpdGlyph* metrics);
+  /// Stem fitting (TtfStemFit.h): moves the outline of the last load() (and embolden()) so its straight strokes, and
+  /// its baseline, x-height and cap-height edges, sit on the pixel grid, and boxes it again; the advance stays. `fitX`:
+  /// the x axis too, which an italic face or a style that will be slanted leaves alone. A glyph the fitter does not
+  /// read (no orientation, above kStemFitMaxPpem26_6, a coordinate past its range) stays as it is, and so does an axis
+  /// it cannot fit. After a failed load() or embolden() it returns that status; a bitmap that no longer fits reports
+  /// what load() would.
+  Status fit(const StemFitReferences& references, bool fitX, EpdGlyph* metrics);
+  /// The stem fitter's standard widths, and the x-height row from the top of 'o' (design 2.12), from the outline of
+  /// the last load() (and embolden()), which is 'o': into `references`, which stemFitLines() made. After a failed
+  /// load() it changes nothing.
+  void measureStemFit(StemFitReferences* references);
+  /// Point `i` of the outline of the last load() (and what followed it) at the glyph's origin, 26.6. False past the
+  /// last point or after a failed load(). The host tests compare fitted points with the reference through it.
+  bool outlinePoint(uint16_t i, int32_t* x, int32_t* y) const;
   /// Draws the glyph of the last load() into `dst`, writing all of its dataLength bytes (MSB-first, rows
   /// continuous, as .cpfont bitmaps). After a failed load() it writes nothing and returns that status.
   Status rasterize(uint8_t* dst);
@@ -147,6 +162,9 @@ class Rasterizer {
   /// Moves the outline back from its bitmap box's corner to the glyph's origin, where load() had it and where
   /// FreeType's synthesis reads it.
   void unbox();
+  /// The outline's orientation as it now is (FT_Outline_Get_Orientation): +1 TrueType's, -1 PostScript's, 0 none.
+  /// For fit() and measureStemFit(), which live in TtfStemFit.cpp.
+  int8_t orientationNow() const;
 
   CffSourceCache cffSources_;         // loadCff's: the last CID-keyed glyph's FDSelect range and font DICT
   uint8_t* block_ = nullptr;          // owned_, or the caller's (attach())

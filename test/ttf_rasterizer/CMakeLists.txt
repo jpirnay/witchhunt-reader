@@ -25,6 +25,7 @@ add_executable(TtfRasterizerTest
   TtfVsFreeTypeTest.cpp
   TtfEmboldenTest.cpp
   TtfSlantTest.cpp
+  TtfStemFitTest.cpp
   TtfCorruptFontTest.cpp
   CffFixtureTest.cpp
   TtfCffTest.cpp
@@ -39,6 +40,7 @@ add_executable(TtfRasterizerTest
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfCffLoad.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfFace.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfRasterizer.cpp
+  ${REPO_ROOT}/lib/EpdFont/ttf/TtfStemFit.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/third_party/freetype/ftgrays.c
   # the shaper's script tags, which TtfFamily.cpp's CPac room is reserved by (ot::isShapedScriptTag)
   ${OT_SHAPER_SOURCES}
