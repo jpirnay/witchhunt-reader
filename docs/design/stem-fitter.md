@@ -327,6 +327,16 @@ In short:
 - At 10 pt the CJK camera figures hardly move, although the B/W plane changes as at the larger sizes: 8 % fewer
   black pixels, against 5 % at 12 pt and 10 % at 14 pt. The camera does not resolve that page's difference.
 
+Each picture below is one line of a page, in three rows: unfitted, fitted, and FreeType's auto-hinter. The B/W plane
+is drawn at 4x. The camera pictures are mapped through the white and black baselines.
+
+![Noto Serif SC 12 pt, B/W plane](../images/stem-fitter/cjk-12pt-bw.png)
+![Noto Serif SC 12 pt, camera](../images/stem-fitter/cjk-12pt-camera.png)
+![Noto Serif SC 14 pt, B/W plane](../images/stem-fitter/cjk-14pt-bw.png)
+![Merriweather 12 pt, B/W plane](../images/stem-fitter/latin-12pt-bw.png)
+![Merriweather 12 pt, camera](../images/stem-fitter/latin-12pt-camera.png)
+![Merriweather 14 pt, B/W plane](../images/stem-fitter/latin-14pt-bw.png)
+
 ## 5. Tests and cost
 
 - `test/ttf_rasterizer/TtfStemFitTest.cpp` compares every glyph of six fonts at 8, 10, 12, 14 and 20 pt with the
