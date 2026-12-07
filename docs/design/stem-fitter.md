@@ -10,7 +10,8 @@ The TrueType/CFF engine (`docs/design/cjk-ttf-fonts.md`) draws outlines unhinted
 pixels draws as two gray columns instead of one dark one, and the same stroke comes out at a different weight in
 each letter. FreeType's auto-hinter fixes that, and CrossPoint's S3 builds use it (`FtFont::HintingMode::Auto`,
 `-DFREEINK_FONT_ENABLE_AUTOHINT=1`). The FreeType module costs the C3 62.5 KB of flash, and all of FreeType 188 KB
-(measured 2026-12-07). The stem fitter does the part of the auto-hinter that carries the gain, in 6.2 KB:
+(measured 2026-12-07). The stem fitter does the part of the auto-hinter that carries the gain, in 8 KB (6.2 KB,
+and 1.8 KB for the shaped scripts' rules):
 
 1. Find the near-straight runs of the control polygon along each axis (segments), and pair facing ones into stems.
 2. Per axis, give each stem a fitted width and a place on the pixel grid. Where stems crowd, drop the weakest.
@@ -27,8 +28,8 @@ v1 choices:
 
 - Always on: a build constant (`kStemFitVersion`, 0 turns it off), no setting.
 - No fitting above 48 px per em (`kStemFitMaxPpem26_6`), where unhinted measured level with fitted.
-- Glyphs of shaped runs (Arabic, the Indic scripts, Myanmar: keys from `0x110000`, `glyph_key::is()`) are drawn
-  unfitted. Their joins and headlines have not been looked at fitted on real text.
+- Devanagari, Bengali, Arabic and Myanmar are fitted by their own characters' references: the headline or top line,
+  and standard widths (2.13). The other shaped scripts, Gurmukhi to Sinhala, are drawn unfitted.
 - The advance is never touched, so line breaking and the laid-out sections do not change.
 
 ## 2. The algorithm
@@ -205,7 +206,7 @@ lines stay straight and the order of points on each axis is kept. Within 2^15 th
 
 ### 2.12 Reference values
 
-Per face, size and synthetic-bold state (`StemFitReferences`, 14 bytes):
+Per face, size, synthetic-bold state and script (`StemFitReferences`, 16 bytes; the scripts in 2.13):
 
 - the lines, from OS/2 version 2 or later (`sxHeight`, `sCapHeight`), scaled with the engine's `mulFix`
   (`stemFitLines()`);
@@ -219,6 +220,44 @@ Per face, size and synthetic-bold state (`StemFitReferences`, 14 bytes):
 `TtfFontSet::fitReferences()` measures them and keeps the last eight in `fits_`, round robin. That is enough for a
 body's four styles, a heading size and an accent family. 'o' is loaded before the glyph being drawn, since both use
 the scratch block.
+
+### 2.13 Shaped scripts
+
+The Latin references do not fit these scripts. Noto Sans Devanagari's OS/2 x-height and cap height are not its
+headline, and Noto Naskh Arabic has none. FreeType's auto-hinter keeps one set of references per script, taken from
+its own characters (`afblue.dat`, `afscript.h`). The fitter does the same for four scripts (`ScriptRules`,
+`TtfStemFit.cpp`, and `SCRIPTS` in `stemfit.py`):
+
+| Script | Top line from | Its tops | Standard widths from |
+|---|---|---|---|
+| Devanagari | क न म उ छ ट ठ ड | flat only: the headline | ठ व ट |
+| Bengali | অ ড ত ন ব ভ ল ক | flat only: the headline | ০ ৪ |
+| Arabic | none: the joins run on the baseline | | x: ل ح; y: ـ (tatweel, the join stroke itself) |
+| Myanmar | ခ ဂ င ဒ ဝ ၥ ၊ ။ | the highest point | ဝ င ဂ |
+
+- **The top line** is the median of the tops of the line characters the face has: after a sort, `tops[n / 2]`, as
+  FreeType takes `flats[num_flats / 2]`. A flat top is the highest top edge among the glyph's y-axis segments (2.3).
+  The line takes the x-height's place in `StemFitReferences`, and its row is `(line + 40) & ~63` as the x-height's.
+  A shaped script has no cap-height line.
+- **The standard width** on each axis is that of the strongest stem (2.12) of the first standard character the face
+  has, else of the first line character. The y width of Arabic comes from tatweel, because lam's is thicker than the
+  join stroke.
+- **Marks.** GPOS placed a mark against its base's unfitted top, and the top line moves that top by `row - line`. A
+  glyph wholly above the top line, whose lowest point is at least `line - tolerance` (2.0), moves by the same amount, as a
+  whole, and nothing else of it is fitted. A mark that reaches lower is fitted as any other glyph.
+
+Which references a glyph gets (`TtfFont::load()`):
+
+- **A code point's glyph**: its Unicode block's script (`fitScriptOf()`). The Arabic blocks and both presentation-form
+  blocks, Devanagari and its extension, Bengali, and Myanmar with its extensions. U+0A00-0DFF (Gurmukhi to Sinhala)
+  are drawn unfitted. Everything else takes the default references of 2.12.
+- **A glyph key** (a shaped run's glyph, from `0x110000`, `glyph_key::is()`): a glyph ID does not say its script, so
+  the face's script is used (`shapedScriptOf()`). That is the one script of the four whose characters the face maps.
+  When the face maps none of them, or also maps another shaped script, its keys are drawn unfitted. The test for
+  another script includes the KA of each script without rules. Noto Sans has a Devanagari block, so its keys are
+  Devanagari's.
+
+`TtfFontSet::fitReferences()` keeps the references per script among its eight entries.
 
 ## 3. Integration
 
@@ -337,18 +376,48 @@ is drawn at 4x. The camera pictures are mapped through the white and black basel
 ![Merriweather 12 pt, camera](../images/stem-fitter/latin-12pt-camera.png)
 ![Merriweather 14 pt, B/W plane](../images/stem-fitter/latin-14pt-bw.png)
 
+### Shaped scripts, on the host
+
+Measured with the prototype harness before the port, on Noto Sans and Noto Serif Devanagari, Noto Sans Bengali,
+Noto Naskh Arabic and Noto Sans Myanmar at 10, 12 and 14 pt. "With the Latin rules" means OS/2 lines and 'o', as
+a code point's glyph was fitted before 2.13.
+
+- **Headlines.** The core glyphs are those whose headline has the same top and bottom row unfitted: 651 in Noto
+  Sans Devanagari, 515 in the serif and 449 in Bengali. The share of them that kept one top row and one bottom row
+  in AA:
+  - Devanagari, sans and serif: 100 % at every size. With the Latin rules: 73.4 % (sans) and 99.2 % (serif) at
+    10 pt.
+  - Bengali: 97.6 % at 10 pt and 100 % at 12 and 14 pt. With the Latin rules: 59.5 % at 10 pt.
+- **Arabic joins.** The share of joining glyphs whose join stroke kept tatweel's rows in AA (right joins and left
+  joins): 99.3 % and 97.5 % at 10 pt, 99.6 % and 100 % at 12 pt, 99.1 % and 99.4 % at 14 pt. No join edge moved
+  inward, away from its neighbour, by a quarter pixel or more. Ten right joins at 12 pt and one at 14 pt moved
+  outward by half a pixel or more (at most 47/64 px), so they overlap their neighbour. Four 10 pt glyphs came out
+  worse than with the y width from lam (`uni0750.init`, `uni06AA.medi`, `uni06AA.init`, `_885`). At 12 and 14 pt
+  none did.
+- **Myanmar.** 220 of the 221 glyphs with a top at the line drew it on one row (99.5 %), at each size.
+- **Marks.** The mark rule caught 85 of 169 marks in Noto Sans Devanagari, 116 to 122 of 212 in the serif, 13 of 57
+  in Bengali and 35 of 241 in Myanmar. It also caught 1 to 3 glyphs per font that GDEF does not call marks, signs
+  that sit above the line as well (Vedic signs, Myanmar's reduplication signs). For every base with a flat top at the line, the gap between it and
+  a mark changed by less than half a pixel.
+
+None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md`).
+
 ## 5. Tests and cost
 
-- `test/ttf_rasterizer/TtfStemFitTest.cpp` compares every glyph of six fonts at 8, 10, 12, 14 and 20 pt with the
+- `test/ttf_rasterizer/TtfStemFitTest.cpp` compares every glyph of ten fonts at 8, 10, 12, 14 and 20 pt with the
   reference, as FNV-1a hashes of the fitted points in blocks of 256 glyphs. The fonts are Noto Sans Regular and
-  Italic, Source Serif 4 Caption, and Noto Sans JP in TrueType and CFF and Noto Serif JP in CFF. That is 56,450
-  glyph fits, of which 54,592 move. `tools/stem-fitter/gen_golden.py` writes `stem_fit_golden.h` from
+  Italic, Source Serif 4 Caption, and Noto Sans JP in TrueType and CFF and Noto Serif JP in CFF. Four more are
+  fitted with their script's references (2.13): Noto Sans Devanagari, Noto Sans Bengali, Noto Naskh Arabic and Noto
+  Sans Myanmar. That is 63,905 glyph fits, of which 61,676 move. `tools/stem-fitter/gen_golden.py` writes `stem_fit_golden.h` from
   `stemfit.py`, with outlines from FreeType unhinted (equal to the engine's, `TtfVsFreeTypeTest.cpp`). A change to
   the fitter changes both files and bumps `kStemFitVersion`.
 - The rules the golden fonts do not show on their own are tested on a built font: the OS/2 lines, a stem put on the
-  grid with its fraction above it, the x axis left alone, the size cap and the plan's room.
+  grid with its fraction above it, the x axis left alone, the size cap and the plan's room. For 2.13: the top line
+  measured, a mark moved with it, a glyph below it fitted as any other, and a face of several shaped scripts left
+  unfitted. The script of each block and of the shaped test fonts is tested too.
 - `test/ttf_font/` draws its references fitted as the engine does, along the whole synthetic ladder.
-- Flash: the C3 (`default`) grows by 6,222 bytes (6,144,863 to 6,151,085). The `RAM:` line is unchanged.
+- Flash: the C3 (`default`) grows by 6,222 bytes (6,144,863 to 6,151,085), and by 1,752 more for 2.13 (to
+  6,152,837). The `RAM:` line is unchanged.
 - Time, on the X3 (ESP32-C3), 2026-12-07: the font bench (`bench/ttf_raster_main.cpp`, env `bench_ttf_raster`)
   draws each glyph set unfitted, fitted, unfitted again, bold and bold fitted. Each figure is the mean per glyph
   for the load, the fit and the rasterization, with no store write. The 12 pt Japanese sets are 186 kana and kanji,
@@ -390,5 +459,5 @@ The device checks are listed in `docs/future_work/stem-fitter.md`:
 - the look on the X3, and of sans fonts (the X4 Pro A/B is in section 4);
 - B/W pages, where a 0.75 px hairline turns black;
 - synthetic bold and italic;
-- the shaped scripts;
+- the shaped scripts on a panel, and rules for the eight without them;
 - whether to offer a setting.

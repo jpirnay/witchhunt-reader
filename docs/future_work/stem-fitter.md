@@ -53,16 +53,17 @@ device.
 
 ## Shaped scripts
 
-Glyphs of shaped runs (keys from `0x110000`: Arabic, the Indic scripts, Myanmar) are drawn unfitted
-(`fitsStems()` in `TtfFont.cpp`). The design's host sweeps found nothing unsafe. The lower edge of Noto Serif
-Devanagari's headline sat on one row in 560 of 566 glyphs at 12 pt. The open questions:
+Devanagari, Bengali, Arabic and Myanmar are fitted by their own characters' references (design 2.13). They were
+measured only on the host (design 4, "Shaped scripts, on the host"). Still to do:
 
-- whether the other six break a line's headline;
-- whether Arabic joins stay joined;
-- whether marks still sit on their bases (GPOS anchors are in unfitted units, and the base moves by up to a pixel).
-
-To answer them, render joined Arabic words, Devanagari words and stacked Vietnamese marks fitted, and look. Then
-drop the `glyph_key::is()` condition and bump `kStemFitVersion`.
+- Look at Devanagari words, joined Arabic words and Myanmar on a panel, fitted and unfitted, at 10-14 pt.
+- Arabic at 10 pt: four join glyphs come out worse with the y width from tatweel than from lam. See whether a word
+  shows it.
+- Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam and Sinhala are drawn unfitted. FreeType has blue
+  strings for most of them. Each needs its line characters, a host sweep like 2.13's and a look on a panel.
+- A face of several shaped scripts (a pan-Indic font) leaves its glyph keys unfitted, because a glyph ID does not
+  say its script. The shaper knows each run's script: passing it along with the glyph key would let such a face be
+  fitted.
 
 ## Outlier stems in Latin
 
