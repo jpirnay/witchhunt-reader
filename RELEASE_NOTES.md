@@ -2,7 +2,7 @@
 
 User-facing changes only. Full commit history is in git log.
 
-## 2.56 — 2026-12-06
+## 2.56 — 2026-12-07
 
 **A Bluetooth page-turn remote on every board, pictures that draw right, and a quicker reader.** A Bluetooth LE remote
 turns pages on the X3 and X4 as well as on the boards with PSRAM. A review of the picture decoders fixed pictures that
@@ -112,6 +112,8 @@ Read the upgrade notes at the end of this section before you update.
 - Fix: on the X3 and X4, a press of Power while the reader sent plugin events on its way to sleep was lost ("Power
   works every second time"). It now wakes the reader, even in the middle of a download or of setting up a secure
   connection, which it stops; only looking up the server and connecting to it run to their end first.
+- Fix: a TrueType or OpenType font that kerns each script on its own kerned Latin text with its Cyrillic, Greek or
+  Hebrew pairs as well. Latin text now takes the font's Latin kerning.
 - Fix: a save cut short by a power cut or a reset could send the reader to Home instead of your book on the next start.
   It now keeps a copy of its state, written first.
 
@@ -122,6 +124,12 @@ Read the upgrade notes at the end of this section before you update.
 - **Changing the KOReader sync server, or renaming a saved Wi-Fi network**, from the web page drops the stored password
   instead of offering it to the new server or network, and the page says so while you type.
 - **The EPUB optimizer shows a book's file names as text**, so a crafted name can no longer put code into the page.
+- **Plugins that go online as the reader sleeps:** away from your Wi-Fi network, a sleep gives up on it after about
+  2.4 s instead of waiting 10 (the X3 is asleep 8 s after you put it to sleep, instead of about 15). After 3 such
+  sleeps in a row the reader tells you once, naming the network, and sleeps try once an hour (every 10th sleep when the
+  reader cannot tell the time across a sleep) until the reader is online again. A plugin's sleep events for the same
+  book are merged, so the next good connection fetches a wallpaper once, not once for every sleep it missed. That
+  notice, like every popup, now wraps onto up to three lines instead of being cut off.
 
 ### Boards
 
@@ -142,10 +150,10 @@ Read the upgrade notes at the end of this section before you update.
 - **The Bluetooth remote's cost on the X3 and X4:** it is built in whether you use it or not, and takes about 9 KB
   of memory and 400 KB of flash. Counting the code this release leaves out (see **More memory**), the X3 and X4
   firmware keeps about 6 KB more memory for itself than 2.55 and is about 280 KB larger, 96 % of its partition.
-- **Languages:** the Bluetooth screen's labels and Text Anti-Aliasing's Fast and Two-Pass exist in every language and
-  arrive with the language-pack update **Check for updates** offers; until then they show in English. Where
-  crosspoint-reader's translators had worded the same label, theirs is used; the rest is machine-translated, and
-  corrections are welcome.
+- **Languages:** the Bluetooth screen's labels, Text Anti-Aliasing's Fast and Two-Pass, and the sleep's Wi-Fi notice
+  exist in every language and arrive with the language-pack update **Check for updates** offers; until then they show
+  in English. Where crosspoint-reader's translators had worded the same label, theirs is used; the rest is
+  machine-translated, and corrections are welcome.
 - **Which file:** `firmware.bin` (X3, X4) or `firmware-<device>.bin` for the card (`x4pro`, `lilygo`, `murphy`,
   `picco`, and the experimental `x4c`, `sticky`, `eego_a4`), `full-install-<device>.bin` at 0x0.
 
