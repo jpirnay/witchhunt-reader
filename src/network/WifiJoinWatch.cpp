@@ -13,15 +13,15 @@ static_assert(wifi_join::REASON_STA_LEAVING == WIFI_REASON_STA_LEAVING);
 static_assert(wifi_join::REASON_NO_AP_FOUND == WIFI_REASON_NO_AP_FOUND);
 
 namespace {
-// One for every join: the joins share one station, so they never overlap; a late report of an earlier one is ignored.
+// One for every join; a report for any but the latest is ignored (MissTally).
 wifi_join::MissTally tally;
 }  // namespace
 
 void WifiJoinWatch::start() {
   stop();
   const uint32_t thisJoin = tally.begin();
-  // The join number goes into the handler by value: a handler that outlives stop() (its removal can race the event
-  // task) reports under a number that is no longer the latest.
+  // The join number goes into the handler by value, so a later watch's begin() makes this one's reports stale. The
+  // core dispatches and removes handlers under one mutex (NetworkEvents, core 3.3.11): none runs after stop().
   handler =
       WiFi.onEvent([thisJoin](arduino_event_id_t,
                               arduino_event_info_t info) { tally.report(thisJoin, info.wifi_sta_disconnected.reason); },

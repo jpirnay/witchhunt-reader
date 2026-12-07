@@ -19,15 +19,18 @@ auto-connect and the KOReader background sync.
     scanned and joined another network, 21 s in all.
   - Task 6 of the sleep-events plan: 5 out-of-range joins.
 - **A present network can miss sweeps too.** `docs/network-stack-findings.md` recorded PYSY missed at most once at
-  -63 to -69 dBm, and two or three times at -72 dBm, before it joined. The first-report rule fails such a join.
+  -63 to -69 dBm with today's scan budget, and two or three times at -72 dBm under a budget since reverted
+  (`min = max = 120 ms`, while the signal also dropped), before it joined. The first-report rule fails such a join.
   The 5 in-range sleep joins of Task 6 (good signal) had no report.
 
 ## Decisions
 
 - **A join gives up at the third report in a row** (owner). Any other disconnect reason resets the count, because
   the AP answered. The station's own leave does not reset it: reason 36 `STA_LEAVING` follows every report, and 8
-  `ASSOC_LEAVE` is a deliberate disconnect. An absent network is given up at ~5.8 s (picker), ~5.8 s (sync) and
-  ~7.3 s (sleep join). A present network that two sweeps miss still joins.
+  `ASSOC_LEAVE` is a deliberate disconnect. An absent network is given up at ~5.8 s (picker, X3) and ~7.3 s (sleep
+  join, X3). The sync was not measured: it runs on the S3 boards, without the picker's scan settings, so its
+  sweeps may be timed differently. A present network that two sweeps miss still joins; one missed three times in a
+  row is given up.
 - **The sleep join moves to the same rule.** Its out-of-range sleep takes ~5 s longer than with #1050, and a weak home
   network no longer counts as a failed sleep join toward the back-off.
 - **The picker gives up early only on its auto-connect** (`AUTO_CONNECTING`: the last network, not scanned yet). A
@@ -42,8 +45,8 @@ auto-connect and the KOReader background sync.
 
 - **First report (#1050's rule) everywhere.** The fastest, ~2 s, but it fails a present network that one sweep misses.
   The picker would show "Network not found" for a network it lists. Not taken.
-- **Second report.** ~4 s. It tolerates the one miss at -63 to -69 dBm but not the two or three at -72 dBm. Not taken.
-- **Third report** (taken).
+- **Second report.** ~4 s. It tolerates the one miss at -63 to -69 dBm but not two. Not taken.
+- **Third report** (taken). It tolerates two misses; the runs with three were under the reverted scan budget.
 - **A scan before the auto-connect, to see whether the network is there.** The picker skips the scan on purpose to
   join a present network sooner, and a scan can miss a weak network as well. Not taken.
 
