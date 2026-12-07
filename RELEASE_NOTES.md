@@ -125,7 +125,8 @@ Read the upgrade notes at the end of this section before you update.
   instead of offering it to the new server or network, and the page says so while you type.
 - **The EPUB optimizer shows a book's file names as text**, so a crafted name can no longer put code into the page.
 - **Plugins that go online as the reader sleeps:** away from your Wi-Fi network, a sleep gives up on it after about
-  7 s instead of waiting 10, while a weak network that Wi-Fi misses once or twice still joins. After 3 such
+  7 s instead of waiting 10 (the X3 is asleep 13 s after you put it to sleep, instead of about 15), while a weak
+  network that Wi-Fi misses once or twice still joins. After 3 such
   sleeps in a row the reader tells you once, naming the network, and sleeps try once an hour (every 10th sleep when the
   reader cannot tell the time across a sleep) until the reader is online again. A plugin's sleep events for the same
   book are merged, so the next good connection fetches a wallpaper once, not once for every sleep it missed. That
