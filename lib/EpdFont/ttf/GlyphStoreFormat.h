@@ -292,6 +292,9 @@ struct PlanInput {
   uint32_t styleBytes[kMaxStyles];
   uint32_t usableBytes;   ///< NorFlash::size(): the partition below the language slot
   uint32_t freeMapPages;  ///< NorFlash::freeMapPages(), measured while nothing of the store is mapped
+  /// Pages another mapping needs beside the open store (on the C3, a book's hyphenation trie: TtfFont::Hooks), taken
+  /// out of the log while the log keeps kMinLogPages; else the plan is made without them.
+  uint32_t reservedMapPages;
 };
 
 struct Layout {
@@ -302,8 +305,9 @@ struct Layout {
 };
 
 /// Region sizes from the mapping budget:
-///   log pages = free pages - mapped style pages - index pages - pair pages - 2 spare,
-/// also bounded by the partition and by the format (a page a segment, at most kMaxSegments of them, under
+///   log pages = free pages - mapped style pages - index pages - pair pages - 2 spare - reserved pages,
+/// the reserved pages left out again when the log would be under kMinLogPages with them; also bounded by the
+/// partition and by the format (a page a segment, at most kMaxSegments of them, under
 /// kMaxLogBytes: 63 pages). The index gets enough pages that 70 % of its slots holds the records the log
 /// holds, so it does not fill first: kExpectedRecordSd bytes each when the body (the first style) is in SD mode, a
 /// font too large for flash mode being a CJK font, else kExpectedRecordFlash. Flash-mode blocks map one at a time,

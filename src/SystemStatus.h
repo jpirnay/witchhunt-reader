@@ -78,11 +78,11 @@ struct SystemStatus {
   uint64_t flashAppPartitionSize;  // Size of the running OTA app partition
   uint16_t batteryPercent;
   bool charging;
-  // A BQ27220's design and full-charge capacity in mAh, what batteryPercent is counted against; both 0 on a board
-  // without one. TI's 3000 mAh default on a smaller cell makes the percentage crawl and the device die near 80%
-  // (issue #1064); these two numbers on a photo of System Information tell that apart from a capacity that loaded.
-  uint16_t gaugeDesignMah;
-  uint16_t gaugeFullChargeMah;
+  // A BQ27220's remaining, full-charge and design capacity in mAh; all 0 on a board without one (issue #1064).
+  // batteryPercent is remaining over full charge, rounded up, so it moves in steps of about 6.5 mAh on the X3's
+  // cell: remaining shows whether the gauge counts a short session at all. A design capacity of TI's 3000 mAh
+  // default on a smaller cell makes the percentage crawl and the device die near 80%.
+  HalPowerManager::GaugeCapacity gauge;
   uint32_t uptimeSeconds;
   uint64_t sdTotalBytes;
   uint64_t sdUsedBytes;
@@ -145,10 +145,7 @@ struct SystemStatus {
     // bus pull-ups made this read HIGH (= "charging") permanently. The power
     // manager also asks a charger IC, which sees a wall charger (Picco, T5S3).
     s.charging = powerManager.isExternalPowerPresent();
-    if (!powerManager.readGaugeCapacity(s.gaugeDesignMah, s.gaugeFullChargeMah)) {
-      s.gaugeDesignMah = 0;
-      s.gaugeFullChargeMah = 0;
-    }
+    if (!powerManager.readGaugeCapacity(s.gauge)) s.gauge = {};
     s.uptimeSeconds = millis() / 1000;
     const auto& sleepStats = powerManager.lightSleepStats();
     s.lightSleepRaw = sleepStats;

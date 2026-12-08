@@ -241,6 +241,9 @@ bool TtfFontSet::load(const Files* families, const uint8_t count, const uint8_t 
     }
   }
   bool installed = false;
+  const uint32_t reserved = hooks.reservedMapPages ? hooks.reservedMapPages() : 0;
+  store_.close();  // as install() plans: the free mapping pages with nothing of the store mapped
+  const uint32_t freeMapPages = flash_.freeMapPages();
   OpenResult opened = store_.open(identity);
   if (opened == OpenResult::NotInstalled || opened == OpenResult::OtherFamily || opened == OpenResult::MapFailed) {
     if (mode == Install::Never) {
@@ -264,16 +267,23 @@ bool TtfFontSet::load(const Files* families, const uint8_t count, const uint8_t 
   // A store whose pairs predate the reader's kerning, read-only (Install::Never): drawn as it is, its pairs as they
   // were.
   const bool kerningChanged = styles == TtfFont::StylesResult::Ok && (kerningPredatesGdef_ || kerningPredatesScripts_);
-  if ((styles == TtfFont::StylesResult::MapFailed || styles == TtfFont::StylesResult::Changed || kerningChanged) &&
+  // A store installed before the pages were reserved, or for a smaller trie, whose log leaves a book's trie no room
+  // to map: on an X4 German's (4 pages) found 3 free beside a 17-page log and was read from the card, building its
+  // chapters about 5 times slower (docs/design/flash-area.md).
+  const bool reserveMissing = styles == TtfFont::StylesResult::Ok && !kerningChanged && !installed &&
+                              mode == Install::IfNeeded && !leavesReservedPages(freeMapPages, reserved);
+  if ((styles == TtfFont::StylesResult::MapFailed || styles == TtfFont::StylesResult::Changed || kerningChanged ||
+       reserveMissing) &&
       !installed && mode == Install::IfNeeded) {
     // The regions opened but a style no longer maps, as the mapping budget shrank since the install (a firmware
-    // update), an SD-mode style's file is not the one installed, or the store predates GDEF-aware kerning or kerning
-    // by script and a style now kerns otherwise. Install again, with a plan for today's budget and today's files (spec
-    // 6.2); a fresh install that still cannot open its styles is refused below rather than installed again at every
-    // load.
+    // update), an SD-mode style's file is not the one installed, the store predates GDEF-aware kerning or kerning by
+    // script and a style now kerns otherwise, or its log leaves fewer pages to other mappings than today's plan does.
+    // Install again, with a plan for today's budget and today's files (spec 6.2); a fresh install that still cannot
+    // open its styles is refused below rather than installed again at every load.
     LOG_INF("TTF", "%s; installing the families again",
             styles == TtfFont::StylesResult::MapFailed ? "a style no longer fits the mapping budget"
             : styles == TtfFont::StylesResult::Changed ? "a style's file on the card changed since the install"
+            : reserveMissing                           ? "the log leaves too few mapping pages to a hyphenation trie"
             : kerningPredatesGdef_                     ? "the stored kerning predates GDEF lookup flags"
                                                        : "the stored kerning predates kerning by script");
     kerningPredatesGdef_ = false;
@@ -387,6 +397,7 @@ bool TtfFontSet::install(const Files* families, const uint8_t count, const uint8
   in.styleCount = styles;
   in.usableBytes = flash_.size();
   in.freeMapPages = flash_.freeMapPages();
+  in.reservedMapPages = hooks.reservedMapPages ? hooks.reservedMapPages() : 0;
   glyphstore::Layout layout{};
   glyphstore::Layout fits{};  // the first plan that fits, should none keep the log the rule asks for
   bool fitted = false;
@@ -499,10 +510,33 @@ bool TtfFontSet::install(const Files* families, const uint8_t count, const uint8
   }
   if (!store_.finishInstall()) return false;
   lastInstallMs = hooks.nowMs ? hooks.nowMs() - startMs : 0;
-  LOG_INF("TTF", "%u famil%s installed: %u styles (%d kept, %u in SD mode), log %lu B, %lu ms", count,
-          count == 1 ? "y" : "ies", styles, __builtin_popcount(kept), onCard,
-          static_cast<unsigned long>(layout.geometry.logSize), static_cast<unsigned long>(lastInstallMs.load()));
+  LOG_INF("TTF",
+          "%u famil%s installed: %u styles (%d kept, %u in SD mode), log %lu B, %lu ms (%lu mapping pages free, %lu "
+          "asked for beside it)",
+          count, count == 1 ? "y" : "ies", styles, __builtin_popcount(kept), onCard,
+          static_cast<unsigned long>(layout.geometry.logSize), static_cast<unsigned long>(lastInstallMs.load()),
+          static_cast<unsigned long>(in.freeMapPages), static_cast<unsigned long>(in.reservedMapPages));
   return true;
+}
+
+bool TtfFontSet::leavesReservedPages(const uint32_t freeMapPages, const uint32_t reserved) const {
+  if (reserved == 0 || !store_.isOpen()) return true;
+  glyphstore::PlanInput in{};
+  in.styleCount = store_.styleCount();
+  in.usableBytes = flash_.size();
+  in.freeMapPages = freeMapPages;
+  in.reservedMapPages = reserved;
+  for (uint8_t s = 0; s < in.styleCount; ++s) {
+    glyphstore::StyleInfo info{};
+    if (!store_.styleInfo(s, info)) return true;  // unread: the store stays as it is
+    in.styleMode[s] = info.mode;
+    in.styleBytes[s] = info.size;
+  }
+  glyphstore::Layout layout{};
+  // A plan that cannot keep the pages is made without them, so it is no smaller than the store's own log and a store
+  // installed so is not installed again at every load.
+  if (!glyphstore::planLayout(in, layout)) return true;
+  return layout.geometry.logSize >= store_.geometry().logSize;
 }
 
 bool TtfFontSet::wipeIfPending(const std::function<void()>& onBusy) {

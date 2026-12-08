@@ -83,6 +83,8 @@ class HyphenationStore {
   uint32_t capacity() const;
   bool entryAt(uint8_t index, Entry& out) const;
   bool find(const char* code, Entry& out) const;
+  // The MMU pages map() takes for the largest trie the store holds (German's 206 KB: 4); 0 when it holds none.
+  uint32_t largestMapPages() const;
 
   // Copies the pack `header` describes (from readPackHeader) out of `src` into the store, dropping the oldest
   // entries while there is no room, and replacing this language's entry if it holds other bytes. `scratch` is the

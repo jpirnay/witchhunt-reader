@@ -214,6 +214,7 @@ Rule at install:
 
 ```
 log pages = free pages − (largest style, or the copied tables) − index pages − 1 (pair index) − 2 spare pages
+            − reserved pages (as built since 2026-12-08: the largest stored hyphenation trie's, while the log keeps 4)
 ```
 
 The largest style is ≤10 pages in flash mode; the copied tables are about 7 pages for CJK in SD mode.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -37,6 +38,11 @@ void prepareForBook(const std::string& languageTag, const std::function<void()>&
 // to the font cache through Home, Settings and the Font Manager. A layout outside a book that asks for a language
 // later (the sleep screen's page, laid out from the book's progress) maps it again. With PSRAM the loaded trie stays.
 void bookClosed();
+
+// The MMU pages a book's trie needs mapped beside the TTF glyph store (TtfFont::Hooks::reservedMapPages): those of
+// the largest trie the flash store holds, as one is mapped at a time for the open book. 0 with PSRAM (the trie lies in
+// PSRAM) and where the store is not mounted (tries are read from the card).
+uint32_t triePagesToKeep();
 
 // The pack file of `code` the Font Manager installs into DIR: "hyph-de.cphyph" (and a pack's language from it, false
 // for a name of another shape).

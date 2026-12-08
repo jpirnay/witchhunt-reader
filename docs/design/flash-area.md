@@ -51,6 +51,15 @@ How each one uses it:
 | `FlashLangPartition` (UI language) | the 40 B header | the slot's strings (1 page; 2 with a CJK language's UI faces) for the whole run: `I18n::get()` hands out `const char*` into it | erases what the pack needs, 512 B programs, header last | a language or pack change, a new firmware |
 | `SystemStatus` | the 776 B .cpfont index and the area's size | none | none | never |
 
+On the C3 the mappings share the MMU pages the app's code and rodata leave free. The glyph store plans its log from
+them at install (`glyphstore::planLayout`), and leaves the pages of the largest trie the hyphenation store holds free
+beside it (`TtfFont::Hooks::reservedMapPages`, `HyphenationPacks::triePagesToKeep()`), out of the log, as long as the
+log keeps its 4 pages. On an X4 (2026-12-08, one TTF family for the UI) German's trie (4 pages) found 3 free beside a
+16-page log, and the book's chapters were laid out without hyphenation; with the pages kept the log is 12 pages and the
+trie maps. A reserved page costs the log about 650 Latin glyphs at ~100 B (German's
+4: about 2,600). A store installed before is installed again once, at its next load, when a plan made then gives a
+smaller log; one whose log cannot spare the pages is planned without them, and kept.
+
 Every consumer is a **cache of an original on the SD card** (the .cpfont files, the TTF files, the .cphyph packs, the
 .cplang packs), and each one already survives a power cut at any instant: headers are written last, the language slot
 and the hyphenation store check CRCs, the glyph store has its torn-write rules (`NorFlash.h`).
@@ -155,12 +164,17 @@ Hyphenation does not stop: a C3 without the hyphenation region (no area, or one 
 `FlashFontPartition::hyphRegionOffset()` is 0) reads the open book's trie in place from its pack file on the card,
 through eight 512-byte pages of it (`PagedTrieReader`, 4 KB of heap with the open file while a book in the language is
 open; `src/HyphenationPacks.cpp`). The same happens for a language whose copy into a mounted store failed with
-`NoSpace` or `FlashFailed`. Breaks are the same as from the store (host test `PagedTrieReader.*` over every hosted
-pack). The cost is card reads during section builds, for the word at a line's end: measured on the host over the
-test word lists, a German or Russian word needs about 25 page reads, Swedish, Dutch, Czech, Ukrainian and Hungarian
-16 to 21, Spanish 9, French, Polish and the smaller Latin tries 3 to 5, and a trie of 4 KB or less (Belarusian, Italian,
-Portuguese, Catalan, Finnish, Turkish, the Indic languages) none once read. The boot log says
-`[HYP] no hyphenation store: the tries of books in other languages are read from the card`.
+`NoSpace` or `FlashFailed`, and, until the next book open or close, for one whose stored trie the store could not hand
+out: no MMU pages free to map it (an X4 once had 3 free beside a TTF family's glyph store, and German's 206 KB need 4),
+both slots taken, or bytes that fail their CRC. The card holds the same trie under the same CRC, so a section's layout
+key does not change (host test `HyphenationPacksTest`). Breaks are the same as from the store (host test
+`PagedTrieReader.*` over every hosted pack). The cost is card reads during section builds, for the word at a line's
+end: measured on the host over the test word lists, a German or Russian word needs about 25 page reads, Swedish,
+Dutch, Czech, Ukrainian and Hungarian 16 to 21, Spanish 9, French, Polish and the smaller Latin tries 3 to 5, and a
+trie of 4 KB or less (Belarusian, Italian, Portuguese, Catalan, Finnish, Turkish, the Indic languages) none once read.
+On an X4 (2026-12-08, DejaVu Sans 16 pt with a warm glyph log) a 107-page German chapter built in 18.8 s with the
+trie read from the card, against 3.5 s (112 pages) with hyphenation off: the fallback keeps the breaks, not the speed.
+The boot log says `[HYP] no hyphenation store: the tries of books in other languages are read from the card`.
 
 **What shows it.** System Information's Flash section has a **Flash area** row ("spiffs 3.4 MB"; "PSRAM + card" or
 "-", then on the next line what the table holds: "spiffs 80.0 KB", "spiffs -") and a **Language** row: the language's code, and
