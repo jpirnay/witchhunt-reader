@@ -59,6 +59,13 @@ The SDK has more drivers (`Ed2208M5Driver`, `M5OfficialDriver`, `It8951Driver`, 
   host keeps RED current:** each FAST writes the new frame to BW and the facade's previous frame
   (`prev`, the secondary framebuffer) to RED. That is why this is the one controller where releasing
   the secondary buffer affects fast refresh.
+- **RAM ping-pong** (`0x37` byte F bit 6, read back with `0x2D`; P 30/47, P 32/47) makes the controller
+  copy the new frame into RED after a mode-2 update, the FAST. It is the counterpart of the UC81xx
+  N2OCP below, and the panel's OTP sets it or not. On the X4 we tested it is on. Cleared by hand, FASTs
+  that left RED to the controller put the page before back on the glass (#1067). On the X4,
+  `Ssd1677Driver::enableRamPingPong()` reads `0x2D` at `begin()` and, when the OTP leaves the bit off,
+  writes `0x37` back with the bytes as read and only that bit set; the boot log's
+  `SSD1677 display options` line gives the bytes and the outcome. The driver still writes RED itself.
 - HALF and FULL set `CTRL1_BYPASS_RED` (`0x21` = `0x40`), so RED is ignored, and write both planes.
 - Refreshes run the built-in OTP waveforms, chosen by the update-sequence byte (`0x22`); the X4
   profile uses `0xFC` for FAST, `0xD7` for HALF and `0xF7` for FULL. A custom 105-byte LUT (`0x32`)
