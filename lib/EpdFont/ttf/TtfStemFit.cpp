@@ -181,84 +181,92 @@ Coord acrossOf(const int axis) { return axis == 0 ? &FT_Vector::y : &FT_Vector::
   return 0;
 }
 
+// A run of edges along A in findSegments(): its class (+1 or -1 along A, 0 across) and the extent of its points.
+struct Run {
+  int8_t cls;
+  int32_t umin;
+  int32_t umax;
+  int32_t vmin;
+  int32_t vmax;
+};
+
+// Ends `run`: a segment when it runs along A, long enough and straight enough. False when the table is full. `sign`
+// turns its class into the segment's polarity. Inline, so a run lives in registers rather than in a closure.
+[[gnu::always_inline]] inline bool closeRun(const Run& run, const int8_t sign, Segment* segments, uint8_t* n) {
+  if (run.cls == 0 || run.vmax - run.vmin < kMinLen || run.umax - run.umin > kMaxDrift) return true;
+  if (*n == kMaxSegments) return false;
+  Segment& segment = segments[(*n)++];
+  segment.pos = static_cast<int16_t>((run.umin + run.umax) >> 1);
+  segment.vmin = static_cast<int16_t>(run.vmin);
+  segment.vmax = static_cast<int16_t>(run.vmax);
+  segment.pol = static_cast<int8_t>(run.cls * sign);
+  segment.used = 0;
+  return true;
+}
+
 // 2.3: the segments of every contour. False when there are more than the table holds.
+//
+// A contour's runs are cut where the class changes, so a run may wrap round its first point. The walk starts at that
+// point anyway: the edges up to the first change (the head) belong to the run the contour ends with, which takes in
+// their extent when it closes, last, as it would starting at the first change.
 bool findSegments(const FT_Vector* points, const unsigned short* ends, const uint16_t numContours, const int axis,
                   const bool trueType, Segment* segments, uint8_t* count) {
   const Coord u = alongOf(axis);
   const Coord v = acrossOf(axis);
+  // A low edge (ink on its high side) is a run up the axis for TrueType's x and PostScript's y, down it otherwise.
+  const int8_t sign = (axis == 0) == trueType ? 1 : -1;
   uint8_t n = 0;
   uint32_t first = 0;
   for (uint16_t c = 0; c < numContours; ++c) {
-    const uint32_t base = first;
-    const uint32_t size = static_cast<uint32_t>(ends[c]) + 1 - base;  // load() checked the ends ascend
+    const uint32_t size = static_cast<uint32_t>(ends[c]) + 1 - first;  // load() checked the ends ascend
+    const FT_Vector* const contour = points + first;
     first = static_cast<uint32_t>(ends[c]) + 1;
     if (size < 2) continue;
-    const auto next = [size](const uint32_t k) { return k + 1 == size ? 0 : k + 1; };
-    const FT_Vector* const contour = points + base;
-    const auto classOf = [&](const uint32_t k) {
-      const FT_Vector& from = contour[k];
-      const FT_Vector& to = contour[next(k)];
-      return edgeClass(at(to, u) - at(from, u), at(to, v) - at(from, v));
-    };
-    // Start at a change of class, so no run is cut in two by the contour's first point.
-    int8_t prev = kNoClass;
-    for (uint32_t k = size; k-- > 0;) {
-      prev = classOf(k);
-      if (prev != kNoClass) break;
+    // The class of the last edge that has a length: the run the first point is in.
+    int8_t last = kNoClass;
+    for (uint32_t k = size; k-- > 0 && last == kNoClass;) {
+      const FT_Vector& to = contour[k + 1 == size ? 0 : k + 1];
+      last = edgeClass(at(to, u) - at(contour[k], u), at(to, v) - at(contour[k], v));
     }
-    if (prev == kNoClass) continue;
-    uint32_t start = size;
-    for (uint32_t k = 0; k < size; ++k) {
-      const int8_t cls = classOf(k);
-      if (cls == kNoClass) continue;
-      if (cls != prev) {
-        start = k;
-        break;
-      }
-      prev = cls;
-    }
-    if (start == size) continue;  // one class all round: nothing starts or ends
+    if (last == kNoClass) continue;
 
-    int8_t run = 0;
-    int32_t umin = 0;
-    int32_t umax = 0;
-    int32_t vmin = 0;
-    int32_t vmax = 0;
-    const auto close = [&]() {
-      if (run == 0 || vmax - vmin < kMinLen || umax - umin > kMaxDrift) return true;
-      if (n == kMaxSegments) return false;
-      const bool inkHigh = axis == 0 ? (run > 0) == trueType : (run < 0) == trueType;
-      segments[n++] = {static_cast<int16_t>((umin + umax) >> 1), static_cast<int16_t>(vmin), static_cast<int16_t>(vmax),
-                       static_cast<int8_t>(inkHigh ? 1 : -1), 0};
-      return true;
-    };
-    // Each edge from the point before it: one point read per edge.
-    uint32_t k = start;
-    int32_t fromU = at(contour[k], u);
-    int32_t fromV = at(contour[k], v);
-    for (uint32_t step = 0; step < size; ++step) {
-      k = next(k);
-      const int32_t toU = at(contour[k], u);
-      const int32_t toV = at(contour[k], v);
+    int32_t fromU = at(contour[0], u);
+    int32_t fromV = at(contour[0], v);
+    Run run = {last, fromU, fromU, fromV, fromV};
+    Run head = run;
+    bool changed = false;
+    for (uint32_t k = 1; k <= size; ++k) {
+      const FT_Vector& to = contour[k == size ? 0 : k];
+      const int32_t toU = at(to, u);
+      const int32_t toV = at(to, v);
       const int8_t cls = edgeClass(toU - fromU, toV - fromV);
       if (cls != kNoClass) {
-        if (cls != run) {
-          if (!close()) return false;
-          run = cls;
-          umin = umax = fromU;  // read only while a run along A is open
-          vmin = vmax = fromV;
+        if (cls != run.cls) {
+          if (!changed) {
+            head = run;
+            changed = true;
+          } else if (!closeRun(run, sign, segments, &n)) {
+            return false;
+          }
+          run = {cls, fromU, fromU, fromV, fromV};  // read only while a run along A is open
         }
-        if (run != 0) {
-          umin = minOf(umin, toU);
-          umax = maxOf(umax, toU);
-          vmin = minOf(vmin, toV);
-          vmax = maxOf(vmax, toV);
+        if (run.cls != 0) {
+          run.umin = minOf(run.umin, toU);
+          run.umax = maxOf(run.umax, toU);
+          run.vmin = minOf(run.vmin, toV);
+          run.vmax = maxOf(run.vmax, toV);
         }
       }
       fromU = toU;
       fromV = toV;
     }
-    if (!close()) return false;
+    if (!changed) continue;  // one class all round: nothing starts or ends
+    // The run the walk ends in is the head's: the class of the last edge with a length.
+    run.umin = minOf(run.umin, head.umin);
+    run.umax = maxOf(run.umax, head.umax);
+    run.vmin = minOf(run.vmin, head.vmin);
+    run.vmax = maxOf(run.vmax, head.vmax);
+    if (!closeRun(run, sign, segments, &n)) return false;
   }
   *count = n;
   return true;
