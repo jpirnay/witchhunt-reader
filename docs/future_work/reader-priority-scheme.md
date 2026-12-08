@@ -25,17 +25,24 @@ second, two-pass refresh about 0.65 s later (decision D1, option A). A true one-
 strips against the old frame still in the write buffer, and an SDK start that takes a staged mask (D1, option C):
 possible by the controllers' needs, not measured.
 
-## Build-through pages never get their gray (V3)
+## Build-through pages get their gray only after the build (V3)
 
-**Open.** On a chapter's last `BG_BUILD_THROUGH_PAGES` (3) pages Background-B keeps the borrowed buffer through the
-turns (X3, X4). Those pages go out B/W, and nothing arms their gray when B gives the buffer back. X4, 2.53 bench: page
-71 of 74 shown during the build-through with no AA line, build done 0.3 s later, next press 1.3 s after that.
+**Partly done.** On a chapter's last four pages Background-B keeps the borrowed buffer through the turns while it lays
+out the next chapter (X3, X4; `BG_BUILD_THROUGH_PAGES`, which also says when that happens: only when the next chapter
+was not cached before). A page turned to while that build runs goes out B/W. The page still on screen when B gives the
+buffer back now gets its gray then (`serviceBuildThroughGray()`, `BuildThroughGate::owedGray()`); before, it stayed B/W
+until the next turn (X4, 2.53 bench: page 71 of 74 shown during the build-through with no AA line, build done 0.3 s
+later, next press 1.3 s after that). A page turned past while the build ran never gets it. Checked on the X3
+(2026-12-08, a 48-page next chapter uncached, one turn while B built it): before, page 85 of 87 went out FAST with no
+AA and got none in the 15 s after the build; with the change, "AA owed after the build-through" 20 ms after the build
+ended and the deferred AA 0.4 s after it. The X4 the same day (209-page next chapter, three turns while it built):
+"AA owed" 0.32 s after the build ended, the deferred AA 0.58 s after it; the old code drew none.
 
 **Where.** `EpubReaderActivity::recoverSecondaryBufferIfNeeded()` (keeps B's borrow through the turn),
-`renderContents()` (AA gated on a resident buffer), `endBackgroundBorrow()` (re-arms nothing).
+`renderContents()` (AA gated on a resident buffer), `serviceBuildThroughGray()` (the gray once the buffer is back).
 
 **Next step.** The `Pass::Redraw` treatment for a build-through page, whose build also holds the secondary buffer as
-its arena; or, at the least, arm the gray for the page still on screen when B gives the buffer back.
+its arena: the gray between two slices, as a chapter build's own page gets it (#823).
 
 ## Look-ahead lends the frame on screen (V2 (ii), decision D5)
 
@@ -69,18 +76,6 @@ Not measured.
 
 **Next step.** Keep B's build through page turns where the lend is a PSRAM arena, then measure a fast reader's chapter
 crossings on the X4 Pro and the Picco.
-
-## The X4: RED one frame behind after a deferred single-buffer FAST
-
-**Open.** A blocking single-buffer FAST on the SSD1677 rewrites both RAM planes with the page after its waveform; a
-deferred one does not (`Ssd1677Driver::displayImpl()` resyncs only when not async, `displayStart()`). While the
-secondary buffer is away (a C build in single-buffer fast differential, a build-through), each further deferred FAST
-leaves RED one frame behind: a second page drawn during a borrowed build diffs against RED two frames back (#813). The
-`Pass::Redraw` cleanup writes the page to RED, so a page that gets its gray during the build is reseeded; with AA off
-nothing is. By the code, not seen on a panel.
-
-**Next step.** Reseed RED in the deferred finish of a single-buffer FAST (`Ssd1677Driver::displayFinish()`), on
-`witchhunt`. Check: three FAST turns during a build with AA off, no ghost by eye.
 
 ## The X3 and the T5S3: the build idles through its page's refresh (V7)
 

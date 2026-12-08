@@ -346,13 +346,18 @@ book or the Bluetooth Remote screen is open (`src/BleRadio.cpp`, step 7 of
 5. If FAST refreshes will happen during the window, call `setSingleBufferFastDiff(true)`. Without it
    every FAST on a non-X3 board becomes HALF.
 6. Do the work. B/W refreshes work; anti-aliasing does not (the reader turns AA off while
-   `hasSecondaryBuffer()` is false).
+   `hasSecondaryBuffer()` is false). Each FAST leaves its frame in RED for the next one: a blocking one
+   when it returns, a deferred one (`triggerDisplay()`) at `completeDisplay()`, from the write buffer, so
+   draw nothing into it until then. Before freeink-sdk 334b512 the deferred one left RED alone and the
+   next FAST diffed against the frame before, which stacked a build-through's pages on the X4 (#1067).
 7. Return (or realloc), then `setSingleBufferFastDiff(false)`. No reseed is needed: the return arms a
    one-shot (`_redBaselineAuthoritative`), so the next full-frame FAST diffs against the RED plane the
    SSD1677 kept rather than against the unproven seed.
 
-Background-B seeds nothing and opts into nothing: no refresh happens while it holds the block, because
-every render takes the block back first (`recoverSecondaryBufferIfNeeded()`).
+Background-B's borrow seeds RED while the secondary still holds the frame on screen
+(`BuildThroughGate::seedsRed`), and every render takes the block back first
+(`recoverSecondaryBufferIfNeeded()`), except in a build-through (`BG_BUILD_THROUGH_PAGES`): there B keeps
+the block, single-buffer FAST is on, and the reader's pages run as in step 6.
 
 ### Scenario 2 — releasing both buffers before a reboot
 
