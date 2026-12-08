@@ -202,11 +202,11 @@ bool mounted = false;
 // measurements), so 1 KB pieces add ~17 ms to German's copy over 4 KB ones, and hold 3 KB less while a book opens.
 constexpr uint32_t kScratchBytes = 1024;
 
-// A trie read in place from its pack on the card, a page at a time (PagedTrieReader), where the flash store cannot hold
-// it: every pack language's when the store is not mounted (a partition table whose flash area has no room for the
-// region: FlashFontPartition::hyphRegionOffset()), and a language's whose copy failed for a reason the next book open
-// would meet again (copyFailed). Its pages and the open pack file are held while the language is hyphenated, and go
-// with the patterns (unmapAll()).
+// A trie read in place from its pack on the card, a page at a time (PagedTrieReader), where the flash store cannot hand
+// it out: every pack language's when the store is not mounted (a partition table whose flash area has no room for the
+// region: FlashFontPartition::hyphRegionOffset()), a language's whose copy failed for a reason the next book open
+// would meet again (copyFailed), and a language's whose stored trie could not be handed out for this book (notMapped).
+// Its pages and the open pack file are held while the language is hyphenated, and go with the patterns (unmapAll()).
 //
 // The payload's CRC is not checked here, where the store and the PSRAM load check it: that would be one read of the
 // whole trie (German's: 206 KB) at the first book open after every wake, as a wake is a boot. The Font
@@ -229,7 +229,16 @@ std::unique_ptr<CardTrie> cardTries[HyphenationStore::kMaxMapped];
 // FlashFailed (a bit per registry entry). Cleared when a copy succeeds.
 uint32_t copyFailed = 0;
 
-bool readsCard(const char* code) { return !mounted || (copyFailed & bitOf(findLanguageEntry(code))) != 0; }
+// The languages whose stored trie could not be handed out since the last unmapAll() (a bit per registry entry): no MMU
+// pages free for it, both slots taken, or the stored bytes fail their CRC. They are read from the card until the next
+// book open or close, which tries the store again. On the X4 a German trie (206 KB, 4 pages) once found 3 pages free
+// beside a TTF family's glyph store, and the book's chapters were laid out without hyphenation. The card holds the same
+// trie under the same CRC, so the layout key and the breaks are the store's (host test HyphenationPacksTest).
+uint32_t notMapped = 0;
+
+bool readsCard(const char* code) {
+  return !mounted || ((copyFailed | notMapped) & bitOf(findLanguageEntry(code))) != 0;
+}
 
 void releaseCardTries() {
   for (auto& trie : cardTries) trie.reset();
@@ -266,7 +275,13 @@ CardTrie* cardTrie(const char* code) {
 
 bool provide(const char* code, SerializedHyphenationPatterns& out, uint32_t& crc32) {
   if (knownMissing(code)) return false;
-  if (!readsCard(code)) return store.map(code, out, &crc32);
+  if (!readsCard(code)) {
+    if (store.map(code, out, &crc32)) return true;
+    // The store logged why. A language it does not hold (left for its first book: WouldDrop) reads the card as well.
+    LOG_INF("HYP", "%s: the flash store could not hand out its trie, read from the card until the next book open",
+            code);
+    notMapped |= bitOf(findLanguageEntry(code));
+  }
   CardTrie* trie = cardTrie(code);
   if (!trie) return false;
   out = SerializedHyphenationPatterns{trie->header.rootOffset, nullptr, trie->header.payloadSize, &trie->reader};
@@ -276,11 +291,12 @@ bool provide(const char* code, SerializedHyphenationPatterns& out, uint32_t& crc
 
 // Every language's patterns taken back and unmapped, while no build holds them: their MMU pages return to the font
 // cache, the tries read from the card close their files and free their pages, and the next lookup of a language
-// maps or opens it again.
+// maps or opens it again, from the store first.
 void unmapAll() {
   forgetPackPatterns();
   store.unmapAll();
   releaseCardTries();
+  notMapped = 0;
 }
 
 const char* fillName(const HyphenationStore::Fill result) {
