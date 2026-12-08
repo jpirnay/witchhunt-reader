@@ -57,6 +57,11 @@ class TtfFont {
     /// Whether a glyph drawn now counts as a use for the store's reclaims: the app answers true in the renderer's
     /// black-and-white pass, the first of a page's passes. Null counts every draw.
     bool (*countsDraw)() = nullptr;
+    /// MMU pages another mapping needs while the store is open (on the C3, the largest hyphenation trie the flash
+    /// holds: HyphenationPacks::triePagesToKeep()). The install plans them out of the log
+    /// (glyphstore::PlanInput::reservedMapPages), and a load installs again a store whose log leaves fewer than a plan
+    /// for today would. Null reserves none.
+    uint32_t (*reservedMapPages)() = nullptr;
   };
   static void setHooks(const Hooks& hooks);
 
@@ -423,6 +428,9 @@ class TtfFontSet {
 
   TtfFont::StylesResult openStyles(const Files* families, uint8_t count, ttf::ScratchPlan* plan);
   bool install(const Files* families, uint8_t count, const uint8_t* identity, const std::function<void()>& onBusy);
+  // Whether the open store's log leaves `reserved` pages beside it as a plan made now, from `freeMapPages` (measured
+  // with nothing of the store mapped) and its own styles, would.
+  bool leavesReservedPages(uint32_t freeMapPages, uint32_t reserved) const;
   const EpdGlyph* drawToRing(const EpdGlyph& metrics);
   void freeRingSlot(uint8_t slot);
   void freeRing();

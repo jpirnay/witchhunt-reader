@@ -1,5 +1,7 @@
 #include "GlyphStoreFormat.h"
 
+#include <initializer_list>
+
 namespace glyphstore {
 
 namespace {
@@ -49,21 +51,26 @@ bool planLayout(const PlanInput& in, Layout& out) {
   const uint32_t expected = in.styleMode[0] == kModeSd ? kExpectedRecordSd : kExpectedRecordFlash;
 
   // From the largest log the partition could hold, or the format takes, down: the first that fits both the mapping
-  // budget and the partition, together with the index it needs.
-  for (uint32_t log = usablePages < kMaxLogPages ? usablePages : kMaxLogPages; log >= kMinLogPages; --log) {
-    const uint32_t index = indexPagesFor(log, expected);
-    if (mappedStyles + index + kPairPages + log + kSparePages > in.freeMapPages) continue;
-    if (fixedPages + index + kPairPages + log > usablePages) continue;
-    Geometry& g = out.geometry;
-    g.styleCount = in.styleCount;
-    g.indexOffset = offset;
-    g.indexSlots = index * kSlotsPerPage;
-    g.pairOffset = g.indexOffset + index * kPageBytes;
-    g.pairSlots = kPairPages * kSlotsPerPage;
-    g.logOffset = g.pairOffset + kPairPages * kPageBytes;
-    g.logSize = log * kPageBytes;
-    g.segmentBytes = kPageBytes;  // the log starts on a page, so a page is the largest unit that fits
-    return true;
+  // budget and the partition, together with the index it needs. The reserved pages come out of the log; when no log
+  // keeps them, the plan is made without them, as a store that holds the fonts beats one that leaves pages to a trie
+  // (which then reads from the card: HyphenationPacks).
+  for (const uint32_t reserved : {in.reservedMapPages, uint32_t{0}}) {
+    for (uint32_t log = usablePages < kMaxLogPages ? usablePages : kMaxLogPages; log >= kMinLogPages; --log) {
+      const uint32_t index = indexPagesFor(log, expected);
+      if (uint64_t{mappedStyles} + index + kPairPages + log + kSparePages + reserved > in.freeMapPages) continue;
+      if (fixedPages + index + kPairPages + log > usablePages) continue;
+      Geometry& g = out.geometry;
+      g.styleCount = in.styleCount;
+      g.indexOffset = offset;
+      g.indexSlots = index * kSlotsPerPage;
+      g.pairOffset = g.indexOffset + index * kPageBytes;
+      g.pairSlots = kPairPages * kSlotsPerPage;
+      g.logOffset = g.pairOffset + kPairPages * kPageBytes;
+      g.logSize = log * kPageBytes;
+      g.segmentBytes = kPageBytes;  // the log starts on a page, so a page is the largest unit that fits
+      return true;
+    }
+    if (reserved == 0) break;
   }
   out = Layout{};
   return false;
