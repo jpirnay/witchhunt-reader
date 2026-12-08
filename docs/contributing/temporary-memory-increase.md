@@ -62,8 +62,8 @@ When the embedded-style gate refuses, `Section::startBuild` builds the section w
 
 When the reader has to draw pages without the secondary buffer (a build is running in it, or a realloc failed), `secondaryBufferDegraded_` is set:
 
-- text AA is off;
-- page turns use `FULL_REFRESH` instead of the normal cadence. The exception is a Background-B build-through on the X3 (the last pages of a chapter, `BG_BUILD_THROUGH_PAGES`), where the controller keeps diffing against its own copy of the frame on screen.
+- text AA is off; after a Background-B build-through the page left on screen gets its gray once the buffer is back (`serviceBuildThroughGray()`);
+- page turns use `FULL_REFRESH` instead of the normal cadence. The exception is a Background-B build-through on the X3 and the X4 (the last four pages of a chapter, `BG_BUILD_THROUGH_PAGES`): the X3's controller keeps diffing against its own copy of the frame on screen, the X4's against the RED that B's borrow seeded.
 
 A borrow ends with `returnSecondaryBuffer()`, which cannot fail. After a release the reader recovers on its own: at the start of each render, `recoverSecondaryBufferIfNeeded` calls `reallocSecondaryEvictingCaches` and clears the flag when it succeeds. That function frees what is likely to sit in the hole before each attempt: first the font page slots, then the CSS caches, Background-B's section and the image manifest (reloaded afterwards).
 

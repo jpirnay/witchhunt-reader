@@ -318,14 +318,36 @@ cache hit, not a blocking parse. `stepBackgroundSectionBuild()`, one bounded sli
     reason a clock-minute status-bar tick waits while B holds the block (`shouldSkipPeriodicUpdate()`
     sets `statusRefreshDeferred_`, and `endBackgroundBorrow()` requests the refresh when the block
     comes back); a page turn still renders at once.
-  - **Build-through (X3, X4):** on the last `BG_BUILD_THROUGH_PAGES` (3) pages of a chapter, B's
-    build of the next chapter starts without the quiet period and keeps the block across page turns.
-    Those pages draw in B/W with the normal refresh, without AA or a pre-render. If the reader gets
-    to the next chapter first, C adopts the live build. The X3's controller keeps the displayed
-    frame as its own baseline. The X4 diffs against RED, so its build-through starts only while RED
-    is still the frame B's borrow seeded, and keeps its pages FAST in single-buffer fast
-    differential (`BuildThroughGate`, #805). Not where B lends a PSRAM arena: there the display
-    loses no buffer, and a build-through would only give up AA and the pre-render.
+  - **Build-through (X3, X4):** on a chapter's last pages, B's build of the next chapter starts
+    without the quiet period and keeps the block across page turns. The window is the page with
+    `BG_BUILD_THROUGH_PAGES` (3) pages after it and the pages after that, so the last four
+    (`nearChapterEndForBuildThrough()`). If the reader gets to the next chapter first, C adopts the
+    live build.
+    - *When it happens:* only when the next chapter is not laid out yet once the reader is in the
+      window. B starts on it as soon as fewer than `BG_BUILD_LOOKAHEAD_PAGES` (50) pages of runway
+      are left and a page has stayed up for the quiet period, so at a steady pace it is cached long
+      before and the last pages draw like any other, with AA and a pre-render. It is not cached when
+      the reader lands in the window (opens the book there, follows a link or a contents entry,
+      jumps there, or the chapter has four pages or fewer), when B lost the chapter to page turns
+      earlier in it (*Preemption* below) and retries it here, or when B was held back (the image
+      lane first, or a pause after a build that ran short of memory).
+    - *What it costs:* a page turned to while the build runs draws in B/W with the normal refresh,
+      without AA or a pre-render. A text chapter builds in 1–2 s (X4, 2026-11-17: 31 pages in 1.3 s,
+      54 in 2.1 s), so a reader who stays on a page for longer than that turns to none during it:
+      the page the build starts on has had its gray, which runs before B (`serviceBackgroundWork()`).
+      Turning faster leaves B/W pages, and so does a turn into the window while a quiet-period B
+      build is running, which then goes on as a build-through (`recoverSecondaryBufferIfNeeded()`).
+      The page still on screen when the block comes back gets its gray then
+      (`serviceBuildThroughGray()`, `BuildThroughGate::owedGray()`): the deferred pass over a page of
+      text, a redraw for one with pictures, nothing for one with placeholders, which the image lane
+      redraws. Before, it stayed B/W until the next turn (X4, 2.53 bench: page 71 of 74, build done
+      0.3 s after it went out, next press 1.3 s later). 2026-12-08: the deferred AA 0.4 s after the
+      build ended on the X3 and 0.58 s after it on the X4, where the old code drew none.
+    - *The panel:* the X3's controller keeps the displayed frame as its own baseline. The X4 diffs
+      against RED, so its build-through starts only while RED is still the frame B's borrow seeded,
+      and keeps its pages FAST in single-buffer fast differential (`BuildThroughGate`, #805). Not
+      where B lends a PSRAM arena: there the display loses no buffer, and a build-through would only
+      give up AA and the pre-render.
   - **No decode beside the build:** a page render that finds an image to decode while B keeps the
     buffer (`renderContents()`) has B yield it first, and renders as if B had never held it. It
     used to decode on the heap beside the build (X3, 2026-10-19, anti-aliasing off: a JPEG at

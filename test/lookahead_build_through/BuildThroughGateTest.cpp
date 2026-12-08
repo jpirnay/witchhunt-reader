@@ -9,6 +9,9 @@ namespace {
 
 using BuildThroughGate::keepsFastRefresh;
 using BuildThroughGate::mayBegin;
+using BuildThroughGate::OwedGray;
+using BuildThroughGate::owedGray;
+using BuildThroughGate::OwedGrayState;
 using BuildThroughGate::Panel;
 using BuildThroughGate::seedsRed;
 
@@ -51,6 +54,63 @@ TEST(BuildThroughGate, ABoardThatLendsAPsramArenaIsLeftOut) {
   EXPECT_FALSE(keepsFastRefresh(kPsramBoard));
   EXPECT_FALSE(seedsRed(kPsramBoard, true));
   EXPECT_FALSE(mayBegin(kPsramBoard, true, 41, 41));
+}
+
+// The page left on the panel when the build hands the buffer back: a page of text, AA on, nothing over it.
+OwedGrayState textPageBack() {
+  OwedGrayState s;
+  s.stillOnScreen = true;
+  s.antiAliasing = true;
+  return s;
+}
+
+// X4, 2.53 bench: page 71 of 74 went out during the build-through, the build was done 0.3 s later, and the page stayed
+// black and white until the next press 1.3 s after that.
+TEST(BuildThroughGateOwedGray, APageOfTextGetsTheGrayPassOnceTheBufferIsBack) {
+  EXPECT_EQ(owedGray(textPageBack()), OwedGray::Pass);
+}
+
+TEST(BuildThroughGateOwedGray, WaitsWhileTheBufferIsLent) {
+  OwedGrayState s = textPageBack();
+  s.bufferLent = true;  // the build goes on, or a picture's decode took the buffer from it
+  EXPECT_EQ(owedGray(s), OwedGray::Later);
+}
+
+TEST(BuildThroughGateOwedGray, WaitsForTheRefreshAnotherPassOrAPress) {
+  OwedGrayState s = textPageBack();
+  s.busy = true;
+  EXPECT_EQ(owedGray(s), OwedGray::Later);
+}
+
+TEST(BuildThroughGateOwedGray, NothingOnceThePageIsNoLongerTheFrameOnThePanel) {
+  OwedGrayState s = textPageBack();
+  s.stillOnScreen = false;  // a turn, a redraw, an overlay: whatever drew since decided the gray itself
+  s.bufferLent = true;
+  EXPECT_EQ(owedGray(s), OwedGray::Drop);
+}
+
+TEST(BuildThroughGateOwedGray, NothingWithAntiAliasingOffOrSomethingOverThePage) {
+  OwedGrayState off = textPageBack();
+  off.antiAliasing = false;
+  EXPECT_EQ(owedGray(off), OwedGray::Drop);
+  OwedGrayState bars = textPageBack();
+  bars.overPage = true;
+  EXPECT_EQ(owedGray(bars), OwedGray::Drop);
+}
+
+TEST(BuildThroughGateOwedGray, APageWithPicturesIsDrawnAgain) {
+  OwedGrayState s = textPageBack();
+  s.hasImages = true;
+  EXPECT_EQ(owedGray(s), OwedGray::Redraw);
+  s.busy = true;
+  EXPECT_EQ(owedGray(s), OwedGray::Later);
+}
+
+TEST(BuildThroughGateOwedGray, PlaceholdersAreLeftToTheImageLanesRedraw) {
+  OwedGrayState s = textPageBack();
+  s.hasImages = true;
+  s.placeholders = true;
+  EXPECT_EQ(owedGray(s), OwedGray::Drop);
 }
 
 }  // namespace
