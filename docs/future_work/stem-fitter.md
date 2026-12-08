@@ -6,21 +6,14 @@ measured its time and the X4 Pro was compared with the auto-hinter through the c
 
 ## Time on the C3
 
-The X3 timed it with the font bench on 2026-12-07 (design section 5). The fitter adds:
+The X3 timed the first version with the font bench on 2026-12-07 (design section 5). It added about 0.22 ms to a
+Latin glyph, 0.34 ms to TrueType kana and kanji, 0.55-0.57 ms to CFF kana and kanji, and up to 0.97 ms to the
+densest kanji, which took twice as long fitted.
 
-- about 0.22 ms to a Latin glyph (0.1 ms was estimated);
-- 0.34 ms to TrueType kana and kanji, as estimated;
-- 0.55-0.57 ms to CFF kana and kanji;
-- 0.7-0.97 ms to the densest kanji.
+Since then the fitter does the same work in fewer instructions (design 5): counted on RV32, a dense kanji fits in
+31.5k instead of 71.3k, a Latin glyph in 8.0k instead of 16.7k. What remains:
 
-The last two are more than the 0.35 ms estimated for CJK. A CFF CJK glyph takes about twice as long fitted as
-unfitted. What remains to be done:
-
-- Profile where a CFF kanji spends the time. Neither the pairing of segments (quadratic in their number) nor the
-  divide per point has been measured on its own. Then try:
-  - sort the segments by position and scan only up to the widest stem;
-  - use one 16.16 slope per knot interval. That changes the rounding, so `stemfit.py` and the golden have to
-    change with it.
+- Time it again on the X3 with the font bench (`bench_ttf_raster`), to see what the counts come to in time.
 - Time a page on the X3 with a cold store, fitted and unfitted. The bench leaves out the store write and the
   page's other work.
 
