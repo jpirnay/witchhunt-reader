@@ -10,8 +10,31 @@ Board: the X4 first.
 were clean; with `0x37` written back with F = `00`, the same turns left the page before on the glass; with RED
 written white before each one, the pages stacked even with ping-pong on. So the controller diffs against RED as it
 stands and, with ping-pong on, copies the new frame into it after the update. Since then the X4 driver sets the bit at
-`begin()` where the OTP leaves it off (`Ssd1677Driver::enableRamPingPong()`). Still open: the gain below, which needs
-the driver to stop writing RED.
+`begin()` where the OTP leaves it off (`Ssd1677Driver::enableRamPingPong()`). On the same X4, one `0x37` write with
+F = `00` held through UI FASTs, HALFs, a gray pass and seven one-pass text turns (no FULL ran); with the bit cleared
+that way, `enableRamPingPong()` set it again and the lent turns were clean. Still open: using it (next section).
+
+**Next: rely on it, as the X3 relies on N2OCP.** With ping-pong on, the SSD1677 keeps its own baseline, as the X3's
+UC8179c does with N2OCP (`docs/contributing/eink-controllers.md`), whose driver ignores `prev` and whose
+`fastRefreshNeedsHostFrame()` is false. The X4 still works as if the controller did not:
+- each FAST uploads `prev` into RED, 48 KB;
+- a deferred FAST with no `prev` rewrites both planes at its finish (#1070; 614 ms against 570 ms on a lent page);
+- `fastRefreshNeedsHostFrame()` is true, so a lent or released secondary buffer still costs the X4 what it costs no X3:
+  the FAST downgraded to a HALF after a release (~1755 ms against ~476 ms), B's RED seed, the HALF after a popup, and
+  the build-through gate (`BuildThroughGate`).
+
+Where `enableRamPingPong()` reported the bit on (from the OTP or set), the driver could skip those writes and the HAL
+could answer false like the X3's. The prize on the C3: the 48 KB secondary buffer no longer carries the panel's
+baseline, so lending or releasing it costs nothing on the glass.
+
+To check before relying on it:
+- Mode-2 refreshes that use RED for something other than the old frame: the gray passes and their cleanup
+  (`cleanupGrayscaleBuffers`), the one-pass text frame (`_textAaRestoreOwed`). Does ping-pong copy BW into RED after
+  them too, and is that what the next FAST needs?
+- HALF and FULL are mode 1, which ping-pong does not cover (P 32/47). They write both planes today; that must stay.
+- A FULL refresh, which the 12-08 check never ran, and a deep-sleep wake (the reset reloads the OTP; `begin()` sets the
+  bit again).
+- Panels where the read fails (`unreadable`) or the write does not hold: they keep today's path.
 
 **Why it matters.** Each FAST uploads BW from `fb` and RED from `prev`, 96 KB. Without `prev` the driver rewrites
 both planes after the refresh, another 96 KB. On an X4, a FAST downgraded for lack of a baseline took ~1755 ms
