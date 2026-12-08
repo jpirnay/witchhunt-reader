@@ -59,7 +59,9 @@ Rules:
   the SDK's load (`BatteryMonitor::loadDesignCapacity()`) one short step at a time over about 8 s,
   holding `HalI2cBus::Lock` for each step. The SDK writes only when the gauge needs it. The X3
   profiles set `designCapacityMah` (650 mAh) and the LilyGo T5S3 its 1500 mAh cell (Free-Ink 1e2823a,
-  from the 2026-11-27 resync); every other board returns on the first call.
+  from the 2026-11-27 resync); every other board returns on the first call. Whether a gauge took it shows on
+  System Information, which lists a BQ27220's design and full-charge capacity under Battery (`3000 / 3000 mAh`
+  is TI's default, not the cell), and in the serial boot log's `BQ27220 at boot` line.
 - An IMU reads through the SDK's `freeink::Imu` (`HalTiltSensor`), which applies the profile's mount correction
   (`imuSwapXY`, `imuFlipX`, `imuFlipY`). Tilt page turns (`lib/hal/TiltRate.h`) and auto-rotate
   (`lib/hal/OrientationTracker.h`) take its axes in the panel's native frame: X along the long side toward native +x,
