@@ -5,9 +5,13 @@ Part of [Panel controllers](../panel-controllers.md).
 **Finding:** S1677-04 ([Solomon review](../../superpowers/specs/2026-12-03-display-datasheet-review-solomon.md)).
 Board: the X4 first.
 
-**Open.** Whether the SSD1677's RAM ping-pong makes the controller keep the previous image itself after a mode-2
-update, so that a FAST needs one plane upload. Nobody has read the register on our panels, and the panel's OTP may
-already set the bit.
+**Partly answered** (2026-12-08, the owner's X4, #1067). `0x2D` reads `00 10 40 00 00 00 40 00 00 00 00`: byte F
+= `0x40`, so the OTP turns ping-pong on. With it on, three deferred FASTs that wrote no RED (the frame buffer lent)
+were clean; with `0x37` written back with F = `00`, the same turns left the page before on the glass; with RED
+written white before each one, the pages stacked even with ping-pong on. So the controller diffs against RED as it
+stands and, with ping-pong on, copies the new frame into it after the update. Since then the X4 driver sets the bit at
+`begin()` where the OTP leaves it off (`Ssd1677Driver::enableRamPingPong()`). Still open: the gain below, which needs
+the driver to stop writing RED.
 
 **Why it matters.** Each FAST uploads BW from `fb` and RED from `prev`, 96 KB. Without `prev` the driver rewrites
 both planes after the refresh, another 96 KB. On an X4, a FAST downgraded for lack of a baseline took ~1755 ms
@@ -29,9 +33,10 @@ changed.
 
 **Device test** (from S1677-04):
 
-1. Read `0x2D` on an X4 (11 bytes).
+1. Read `0x2D` on an X4 (11 bytes). Done, above.
 2. Run three FASTs that write BW only and never touch RED, with a moving block.
-3. With ping-pong, the old block clears on each turn; without it, the second turn leaves the block behind.
+3. With ping-pong, the old block clears on each turn; without it, the second turn leaves the block behind. Shown
+   with page turns rather than a block on 2026-12-08 (above); not yet on an X4 Pro or a Picco SSD1677 panel.
 
 **Gate.** The block clears on every turn of step 3. Then a reading session with BW-only FASTs, checked for any trace
 of the page before last, before the driver drops the RED upload.
