@@ -68,6 +68,21 @@ struct Item {
 };
 static_assert(sizeof(Item) == 20, "the item table is 48 x 20 bytes");
 
+// Field by field: at -Os the C3's compiler makes any struct copy over 8 bytes a call to memcpy, some 60 instructions
+// for an item against 20 inline. Lists every field of Item.
+[[gnu::always_inline]] inline void copyItem(Item& to, const Item& from) {
+  to.lo = from.lo;
+  to.hi = from.hi;
+  to.vmin = from.vmin;
+  to.vmax = from.vmax;
+  to.width = from.width;
+  to.fitted = from.fitted;
+  to.ideal = from.ideal;
+  to.flags = from.flags;
+  to.pad = from.pad;
+  to.strength = from.strength;
+}
+
 struct Knot {
   int32_t from;  // origin
   int32_t to;    // fitted
@@ -321,17 +336,20 @@ uint8_t pairStems(Segment* segments, const uint8_t count, const uint32_t ppem26_
   return n;
 }
 
-// Stable insertion sort: the tables hold 48 items at most, and the order of equals is part of the result.
+// Stable insertion sort: the tables hold 48 items at most, and the order of equals is part of the result. An item
+// already in place is not copied.
 template <typename Before>
 void sortItems(Item* items, const uint8_t count, Before before) {
   for (uint8_t i = 1; i < count; ++i) {
-    const Item item = items[i];
+    if (!before(items[i], items[i - 1])) continue;
+    Item item;
+    copyItem(item, items[i]);
     uint8_t k = i;
-    while (k > 0 && before(item, items[k - 1])) {
-      items[k] = items[k - 1];
+    do {
+      copyItem(items[k], items[k - 1]);
       --k;
-    }
-    items[k] = item;
+    } while (k > 0 && before(item, items[k - 1]));
+    copyItem(items[k], item);
   }
 }
 
@@ -344,13 +362,14 @@ uint8_t selectStems(Item* items, const uint8_t count) {
   });
   uint8_t kept = 0;
   for (uint8_t k = 0; k < count; ++k) {
-    const Item stem = items[k];
+    const Item& stem = items[k];  // kept <= k: what is written below is before it, or it
     Item* over = nullptr;
     for (uint8_t m = 0; m < kept && !over; ++m) {
       if (stem.lo < items[m].hi && items[m].lo < stem.hi) over = &items[m];
     }
     if (!over) {
-      items[kept++] = stem;  // kept <= k: an entry already read
+      if (kept != k) copyItem(items[kept], stem);
+      ++kept;
     } else if (absOf(stem.lo - over->lo) <= kDup && absOf(stem.hi - over->hi) <= kDup) {
       over->vmin = static_cast<int16_t>(minOf(over->vmin, stem.vmin));
       over->vmax = static_cast<int16_t>(maxOf(over->vmax, stem.vmax));
@@ -426,9 +445,13 @@ void fitAxis(FT_Vector* points, const unsigned short* ends, const uint16_t numCo
     uint8_t kept = 0;
     int32_t previousHigh = 0;
     for (uint8_t k = 0; k < count; ++k) {
-      const Item item = t.items[k];
-      if (k == 0 || item.lo != item.hi || item.lo != previousHigh) t.items[kept++] = item;
-      previousHigh = item.hi;
+      const Item& item = t.items[k];  // kept <= k, as in selectStems()
+      const int32_t high = item.hi;
+      if (k == 0 || item.lo != item.hi || item.lo != previousHigh) {
+        if (kept != k) copyItem(t.items[kept], item);
+        ++kept;
+      }
+      previousHigh = high;
     }
     count = kept;
   }
