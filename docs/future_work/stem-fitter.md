@@ -8,14 +8,13 @@ measured its time and the X4 Pro was compared with the auto-hinter through the c
 
 The X3 timed the fitter before and after the speed-ups on 2026-12-08 (design section 5). The fit now adds about
 0.1 ms to a Latin glyph, 0.15 ms to TrueType kana and kanji and 0.32 ms to its densest kanji, 0.27-0.30 ms to CFF
-kana and kanji and 0.43-0.46 ms to its densest kanji. A fitted regular glyph takes 1.28-1.55 times as long as an
-unfitted one, against 1.63-2.16 before. What remains:
+kana and kanji and 0.43-0.46 ms to its densest kanji, and 0.08-0.11 ms to a glyph of the four shaped scripts. A
+fitted regular glyph takes 1.25-1.55 times as long as an unfitted one, against 1.52-2.16 before. What remains:
 
 - Time a page on the X3 with a cold store, fitted and unfitted. The bench leaves out the store write and the
   page's other work.
-- The bold CFF fit gained only 21-39 % in the bench image, against about half for every other set, with its
-  instructions halved as well. Time synthetic-bold CFF text in the firmware, whose code is laid out differently
-  in flash, before treating this as a cost of the fitter.
+- CFF text moves by up to 16 % with where the linker puts the code (design 5, the layout test). Time a CFF change
+  with the same layout on both sides, or with a padded control.
 
 ## The look on the panels
 
@@ -46,8 +45,8 @@ device.
 
 ## Shaped scripts
 
-Devanagari, Bengali, Arabic and Myanmar are fitted by their own characters' references (design 2.13). They were
-measured only on the host (design 4, "Shaped scripts, on the host"). Still to do:
+Devanagari, Bengali, Arabic and Myanmar are fitted by their own characters' references (design 2.13). Their look was
+measured only on the host (design 4, "Shaped scripts, on the host"); the X3 timed them (design 5). Still to do:
 
 - Look at Devanagari words, joined Arabic words and Myanmar on a panel, fitted and unfitted, at 10-14 pt.
 - Arabic at 10 pt: four join glyphs come out worse with the y width from tatweel than from lam. See whether a word
