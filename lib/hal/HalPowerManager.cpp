@@ -701,17 +701,20 @@ uint16_t HalPowerManager::getBatteryPercentage() const {
   return _batteryCachedPercent / 10;
 }
 
-namespace {
-// BQ27220 standard commands, read only for the before/after log lines below. The
-// load itself, and the decision whether one is needed, belong to the SDK.
-constexpr uint8_t BQ27220_FULL_CHARGE_CAPACITY_REG = 0x12;
-constexpr uint8_t BQ27220_DESIGN_CAPACITY_REG = 0x3C;
+bool HalPowerManager::readGaugeCapacity(uint16_t& designMah, uint16_t& fullChargeMah) const {
+  if (!_batteryUseI2C) return false;
+  // Through the SDK, which reads on the profile's own controller: X3GPIO's helper always uses Wire, and a gauge
+  // can sit on Wire1 (Sticky).
+  const HalI2cBus::Lock i2cLock;
+  return BatteryMonitor::readCapacity(designMah, fullChargeMah);
+}
 
-void logGaugeCapacity(const char* when, const uint8_t addr, const uint16_t profileMah) {
+namespace {
+// The before/after log lines below. The load itself, and the decision whether one is needed, belong to the SDK.
+void logGaugeCapacity(const HalPowerManager& power, const char* when, const uint16_t profileMah) {
   uint16_t design = 0;
   uint16_t fullCharge = 0;
-  if (X3GPIO::readI2CReg16LE(addr, BQ27220_DESIGN_CAPACITY_REG, &design) &&
-      X3GPIO::readI2CReg16LE(addr, BQ27220_FULL_CHARGE_CAPACITY_REG, &fullCharge)) {
+  if (power.readGaugeCapacity(design, fullCharge)) {
     LOG_INF("PWR", "BQ27220 %s: design %u mAh, full-charge %u mAh (profile %u mAh)", when, design, fullCharge,
             profileMah);
   } else {
@@ -748,7 +751,7 @@ void HalPowerManager::serviceGaugeCapacityLoad() {
   const bool firstCall = _gaugeCapacityStartMs == 0;
   if (firstCall) {
     _gaugeCapacityStartMs = now;
-    logGaugeCapacity("at boot", gauge.gaugeAddr, gauge.designCapacityMah);
+    logGaugeCapacity(*this, "at boot", gauge.designCapacityMah);
   }
   {
     HalI2cBus::Lock i2cLock;
@@ -760,7 +763,7 @@ void HalPowerManager::serviceGaugeCapacityLoad() {
     LOG_INF("PWR", "BQ27220 capacity: nothing to load");
   } else {
     LOG_INF("PWR", "BQ27220 capacity load finished after %lu ms", now - _gaugeCapacityStartMs);
-    logGaugeCapacity("after load", gauge.gaugeAddr, gauge.designCapacityMah);
+    logGaugeCapacity(*this, "after load", gauge.designCapacityMah);
   }
 }
 

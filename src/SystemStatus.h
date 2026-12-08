@@ -78,6 +78,11 @@ struct SystemStatus {
   uint64_t flashAppPartitionSize;  // Size of the running OTA app partition
   uint16_t batteryPercent;
   bool charging;
+  // A BQ27220's design and full-charge capacity in mAh, what batteryPercent is counted against; both 0 on a board
+  // without one. TI's 3000 mAh default on a smaller cell makes the percentage crawl and the device die near 80%
+  // (issue #1064); these two numbers on a photo of System Information tell that apart from a capacity that loaded.
+  uint16_t gaugeDesignMah;
+  uint16_t gaugeFullChargeMah;
   uint32_t uptimeSeconds;
   uint64_t sdTotalBytes;
   uint64_t sdUsedBytes;
@@ -140,6 +145,10 @@ struct SystemStatus {
     // bus pull-ups made this read HIGH (= "charging") permanently. The power
     // manager also asks a charger IC, which sees a wall charger (Picco, T5S3).
     s.charging = powerManager.isExternalPowerPresent();
+    if (!powerManager.readGaugeCapacity(s.gaugeDesignMah, s.gaugeFullChargeMah)) {
+      s.gaugeDesignMah = 0;
+      s.gaugeFullChargeMah = 0;
+    }
     s.uptimeSeconds = millis() / 1000;
     const auto& sleepStats = powerManager.lightSleepStats();
     s.lightSleepRaw = sleepStats;
