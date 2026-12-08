@@ -92,6 +92,10 @@ The outline is reboxed after the fit (`placeBox()`) in every case.
 The engine's `orientation()` (`TtfRasterizer.cpp`), through `Rasterizer::orientationNow()`: +1 TrueType (clockwise
 outer contours), -1 PostScript, 0 none. Polarities in 2.3 depend on it.
 
+`fit()` takes the same sum in the pass that moves the outline to the glyph's origin. FreeType scales x and y to 14
+bits before summing; within `kCoordMax` that changes nothing for an outline under 2^15 units high, which every box
+`load()` accepts (255 px) is. A taller outline would be handed to `orientationNow()`.
+
 ### 2.3 Segments
 
 Per contour, every point gets the class of the vector to its successor:
@@ -100,8 +104,9 @@ Per contour, every point gets the class of the vector to its successor:
 - 0 when it does not;
 - none when it has zero length. Such a vector neither starts nor ends a run.
 
-A run of points of one non-zero class is a candidate. The walk starts at a change of class, so the contour's first
-point never cuts a run in two. A run is a segment when its extent along is at least `kMinLen` and its spread across
+A run of points of one non-zero class is a candidate. A run may wrap round the contour's first point. The walk
+starts there anyway: the edges before the first change of class belong to the run the contour ends with, which takes
+in their extent when it closes, last, as a walk from the first change would close it. A run is a segment when its extent along is at least `kMinLen` and its spread across
 is at most `kMaxDrift`. Its fields:
 
 - `pos`: the middle of its spread across;
@@ -126,6 +131,10 @@ overlap, then the first. A pair whose segments name each other is a stem:
 - strength: the overlap.
 
 A counter (white between a falling and a rising edge) is never a stem.
+
+A pair's distance and overlap are the same seen from either segment, so `pairStems()` looks at each pair of a low
+edge and a high edge once and offers each to the other. The ties above are broken by index, so the order it looks
+in does not change the result.
 
 ### 2.5 Selection
 
@@ -201,8 +210,17 @@ warp(u):
   between knots a and b: a.to + (2 * (u - a.from) * (b.to - a.to) + den) / (2 * den),  den = b.from - a.from
 ```
 
-The knot interval is found by binary search. Every point, on and off curve, goes through the map, so straight
-lines stay straight and the order of points on each axis is kept. Within 2^15 the products stay in 32 bits.
+Every point, on and off curve, goes through the map, so straight lines stay straight and the order of points on
+each axis is kept. Within 2^15 the products stay in 32 bits.
+
+Points along a contour mostly stay in one knot interval or move to the next, so the interval is held until a point
+leaves it, and the search steps from there. A point on the interval's upper knot (most points of a straight stroke)
+takes that knot's place, which is what the formula gives there. Elsewhere the division by `2 * den` is a
+multiplication by the interval's reciprocal `ceil(2^32 / (2 * den))`, whose high word is the quotient or one more;
+one comparison corrects it. That is exact for every dividend below 2^32.
+
+The ends of the axis's extent go through the same map. It is monotone, so they are the ends of the fitted extent, and
+the bitmap box (3.2) is taken from them rather than from the points again.
 
 ### 2.12 Reference values
 
@@ -416,8 +434,8 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
   measured, a mark moved with it, a glyph below it fitted as any other, and a face of several shaped scripts left
   unfitted. The script of each block and of the shaped test fonts is tested too.
 - `test/ttf_font/` draws its references fitted as the engine does, along the whole synthetic ladder.
-- Flash: the C3 (`default`) grows by 6,222 bytes (6,144,863 to 6,151,085), and by 1,752 more for 2.13 (to
-  6,152,837). The `RAM:` line is unchanged.
+- Flash: the C3 (`default`) grows by 6,222 bytes (6,144,863 to 6,151,085), by 1,752 more for 2.13 (to
+  6,152,837), and by 1,214 more for the speed-ups below (to 6,154,051). The `RAM:` line is unchanged.
 - Time, on the X3 (ESP32-C3), 2026-12-07: the font bench (`bench/ttf_raster_main.cpp`, env `bench_ttf_raster`)
   draws each glyph set unfitted, fitted, unfitted again, bold and bold fitted. Each figure is the mean per glyph
   for the load, the fit and the rasterization, with no store write. The 12 pt Japanese sets are 186 kana and kanji,
@@ -442,9 +460,25 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
     `TtfStemFitTest`'s `StemFitBench`).
   - The references take 340-400 µs for a TrueType face and 710-780 µs for a CFF face. They are measured once per
     face, size and weight.
-  - The loop task's stack runs 416 B deeper: the lowest free fell from 14,056 to 13,640 B.
+  - The loop task's stack runs 416 B deeper: the lowest free fell from 14,056 to 13,640 B. The speed-ups below add
+    64 B to the deepest frames (`-fstack-usage`, RV32 `-Os`); the X3 has not measured that.
   - The estimate from operation counts was 0.1 ms for a Latin glyph and 0.35 ms for a CJK glyph. Latin costs twice
     that. TrueType kana and kanji cost what was estimated. CFF and dense kanji cost up to 2.8 times as much.
+- Instructions, 2026-12-08: since that timing the fitter does the same work in fewer instructions, with every fit
+  unchanged (39 fonts at 8 sizes, with the default references and with each shaped script's). The engine was built
+  with the C3's compiler at `-Os` and run under an emulator (Unicorn), which counts RV32 instructions per glyph:
+
+  | Glyphs, 12 pt | Load and raster | Fit, before | Fit, now |
+  |---|---|---|---|
+  | Noto Sans JP CFF, the 20 densest kanji | 89.8k | 71.3k | 31.5k |
+  | the same, kana and kanji | 59.9k | 30.9k | 14.5k |
+  | Source Serif 4 Caption, ASCII | 28.1k | 16.7k | 8.0k |
+
+  Fitted over unfitted that is 1.79 to 1.35, 1.52 to 1.24 and 1.59 to 1.28 in instructions. Where they went: struct
+  copies the compiler made calls to `memcpy` (136 a kanji), closures in the segment walk, a division per point (189
+  divisions a kanji then, 25 now), each pair of segments looked at twice, and three passes over the points that the
+  fit shares now. The X3 has not timed it again. On 2026-12-07 a fitted instruction cost it about 1.4 times what an
+  unfitted one did (806 µs for 89.8k against 916 µs for 71.3k), so the times will not fall in quite these ratios.
 - RAM:
   - the tables take 1,840 bytes in the scratch block's cell pool, between `load()` and `rasterize()`, which no
     other step uses then (`static_assert` in `setPlan()`), and nothing per point;
