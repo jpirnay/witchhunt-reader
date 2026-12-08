@@ -336,11 +336,13 @@ cache hit, not a blocking parse. `stepBackgroundSectionBuild()`, one bounded sli
       54 in 2.1 s), so a reader who stays on a page for longer than that turns to none during it:
       the page the build starts on has had its gray, which runs before B (`serviceBackgroundWork()`).
       Turning faster leaves B/W pages, and so does a turn into the window while a quiet-period B
-      build is running, which then goes on as a build-through (`recoverSecondaryBufferIfNeeded()`). The page still on screen when the block comes back gets its gray then
+      build is running, which then goes on as a build-through (`recoverSecondaryBufferIfNeeded()`).
+      The page still on screen when the block comes back gets its gray then
       (`serviceBuildThroughGray()`, `BuildThroughGate::owedGray()`): the deferred pass over a page of
       text, a redraw for one with pictures, nothing for one with placeholders, which the image lane
       redraws. Before, it stayed B/W until the next turn (X4, 2.53 bench: page 71 of 74, build done
-      0.3 s after it went out, next press 1.3 s later).
+      0.3 s after it went out, next press 1.3 s later). X3, 2026-12-08: the deferred AA 0.4 s after
+      the build ended, where the old code drew none in the next 15 s.
     - *The panel:* the X3's controller keeps the displayed frame as its own baseline. The X4 diffs
       against RED, so its build-through starts only while RED is still the frame B's borrow seeded,
       and keeps its pages FAST in single-buffer fast differential (`BuildThroughGate`, #805). Not
