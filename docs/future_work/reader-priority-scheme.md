@@ -72,15 +72,14 @@ crossings on the X4 Pro and the Picco.
 
 ## The X4: RED one frame behind after a deferred single-buffer FAST
 
-**Open.** A blocking single-buffer FAST on the SSD1677 rewrites both RAM planes with the page after its waveform; a
-deferred one does not (`Ssd1677Driver::displayImpl()` resyncs only when not async, `displayStart()`). While the
-secondary buffer is away (a C build in single-buffer fast differential, a build-through), each further deferred FAST
-leaves RED one frame behind: a second page drawn during a borrowed build diffs against RED two frames back (#813). The
-`Pass::Redraw` cleanup writes the page to RED, so a page that gets its gray during the build is reseeded; with AA off
-nothing is. By the code, not seen on a panel.
+**Fixed in code, not checked on a panel.** A deferred single-buffer FAST on the SSD1677 left RED one frame behind
+while the secondary buffer was away (a C build in single-buffer fast differential, a build-through), so each further
+FAST diffed against RED two frames back (#813). Pages drawn through a build-through stacked on the chapter's last page
+(#1067). Since freeink-sdk 334b512 (#1070) `Ssd1677Driver::displayFinish()` writes the frame into RED at the end of
+such a FAST, as the blocking path already did.
 
-**Next step.** Reseed RED in the deferred finish of a single-buffer FAST (`Ssd1677Driver::displayFinish()`), on
-`witchhunt`. Check: three FAST turns during a build with AA off, no ghost by eye.
+**Next step.** The check on an X4 with AA off: three FAST turns during a build-through (turn into a chapter's last four
+pages when the next chapter is not cached, then keep turning), no ghost by eye on the chapter's last page.
 
 ## The X3 and the T5S3: the build idles through its page's refresh (V7)
 

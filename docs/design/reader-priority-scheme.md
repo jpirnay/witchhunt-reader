@@ -107,8 +107,8 @@ is read.
   it during a refresh, and the Indexing popup's work runs in it (#819).
 - **X4:** during a waveform both buffers and the bus are free; #813 uses the bus, #819 lends the frame not being
   painted as on the X3. Between refreshes S is needed only as the carrier of the baseline, and a 14 ms seed moves that
-  into RED. But every further deferred FAST while S is away leaves RED one frame behind (by the code, not seen on a
-  panel).
+  into RED. Every further deferred FAST while S is away left RED one frame behind until freeink-sdk 334b512 (#1067,
+  #1070), which writes the frame into RED at its finish.
 
 **Lending, by the controllers' needs alone.**
 
