@@ -573,8 +573,9 @@ void fitAxis(FT_Vector* points, const unsigned short* ends, const uint16_t numCo
   if (t.knots[knots - 1].from - t.knots[0].from > 32767 || t.knots[knots - 1].to - t.knots[0].to > 32767) return;
 
   // 2.11: one monotone piecewise-linear map, every point. Points along a contour mostly stay in one knot interval or
-  // move to the next, so the search steps from the last one. The division is a multiplication by the interval's
-  // reciprocal (the item table, dead now), corrected to the exact quotient.
+  // move to the next, so the interval is held until a point leaves it and the search steps from there. A point on its
+  // upper knot (most, on straight strokes) goes to that knot's place; elsewhere the division is a multiplication by the
+  // interval's reciprocal (the item table, dead now), corrected to the exact quotient.
   const Knot* knot = t.knots;
   auto* const reciprocal = reinterpret_cast<uint32_t*>(t.items);
   static_assert(kMaxKnots * sizeof(uint32_t) <= kMaxItems * sizeof(Item), "the reciprocals fit the items' table");
@@ -583,30 +584,48 @@ void fitAxis(FT_Vector* points, const unsigned short* ends, const uint16_t numCo
     const uint32_t d = 2 * static_cast<uint32_t>(knot[k].from - knot[k - 1].from);
     reciprocal[k] = d != 0 ? UINT32_MAX / d + 1 : 0;
   }
-  uint8_t last = 1;  // the interval (last - 1, last]
+  const int32_t firstFrom = knot[0].from;
+  const int32_t firstShift = knot[0].to - knot[0].from;
+  const int32_t lastFrom = knot[knots - 1].from;
+  const int32_t lastShift = knot[knots - 1].to - knot[knots - 1].from;
+  uint8_t last = 1;  // the interval (last - 1, last]; empty until the first point inside
+  int32_t aFrom = firstFrom;
+  int32_t aTo = 0;
+  int32_t bFrom = firstFrom;
+  int32_t bTo = 0;
+  uint32_t m = 0;
   for (uint16_t i = 0; i < numPoints; ++i) {
     const int32_t from = at(points[i], u);
     int32_t to = 0;
-    if (from <= knot[0].from) {
-      to = from + knot[0].to - knot[0].from;
-    } else if (from >= knot[knots - 1].from) {
-      to = from + knot[knots - 1].to - knot[knots - 1].from;
+    if (from <= firstFrom) {
+      to = from + firstShift;
+    } else if (from >= lastFrom) {
+      to = from + lastShift;
     } else {
-      // The first knot k >= 1 with from <= its origin; then the one before lies below. Both loops stop: knot 0 lies
-      // below `from` and the last knot above it.
-      while (knot[last].from < from) ++last;
-      while (knot[last - 1].from >= from) --last;
-      const Knot& a = knot[last - 1];
-      const Knot& b = knot[last];
-      // x / d rounded half up, x = 2 * num + den < 2^31 + 2^15 within the 2^15 spans checked above. The product's
-      // high word is the quotient or one above it (m = ceil(2^32 / d) < 2^32 / d + 1, x < 2^32).
-      const uint32_t num = static_cast<uint32_t>(from - a.from) * static_cast<uint32_t>(b.to - a.to);
-      const uint32_t den = static_cast<uint32_t>(b.from - a.from);
-      const uint32_t x = 2 * num + den;
-      const uint32_t d = 2 * den;
-      uint32_t q = static_cast<uint32_t>((static_cast<uint64_t>(x) * reciprocal[last]) >> 32);
-      if (q * d > x) --q;
-      to = a.to + static_cast<int32_t>(q);
+      if (from > bFrom || from <= aFrom) {
+        // The first knot k >= 1 with from <= its origin; then the one before lies below. Both loops stop: knot 0 lies
+        // below `from` and the last knot above it.
+        while (knot[last].from < from) ++last;
+        while (knot[last - 1].from >= from) --last;
+        aFrom = knot[last - 1].from;
+        aTo = knot[last - 1].to;
+        bFrom = knot[last].from;
+        bTo = knot[last].to;
+        m = reciprocal[last];
+      }
+      if (from == bFrom) {
+        to = bTo;  // the quotient below is bTo - aTo exactly
+      } else {
+        // x / d rounded half up, x = 2 * num + den < 2^31 + 2^15 within the 2^15 spans checked above. The product's
+        // high word is the quotient or one above it (m = ceil(2^32 / d) < 2^32 / d + 1, x < 2^32).
+        const uint32_t num = static_cast<uint32_t>(from - aFrom) * static_cast<uint32_t>(bTo - aTo);
+        const uint32_t den = static_cast<uint32_t>(bFrom - aFrom);
+        const uint32_t x = 2 * num + den;
+        const uint32_t d = 2 * den;
+        uint32_t q = static_cast<uint32_t>((static_cast<uint64_t>(x) * m) >> 32);
+        if (q * d > x) --q;
+        to = aTo + static_cast<int32_t>(q);
+      }
     }
     points[i].*u = to;
   }
