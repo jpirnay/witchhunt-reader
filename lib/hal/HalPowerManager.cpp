@@ -701,22 +701,21 @@ uint16_t HalPowerManager::getBatteryPercentage() const {
   return _batteryCachedPercent / 10;
 }
 
-bool HalPowerManager::readGaugeCapacity(uint16_t& designMah, uint16_t& fullChargeMah) const {
+bool HalPowerManager::readGaugeCapacity(GaugeCapacity& out) const {
   if (!_batteryUseI2C) return false;
   // Through the SDK, which reads on the profile's own controller: X3GPIO's helper always uses Wire, and a gauge
   // can sit on Wire1 (Sticky).
   const HalI2cBus::Lock i2cLock;
-  return BatteryMonitor::readCapacity(designMah, fullChargeMah);
+  return BatteryMonitor::readCapacity(out);
 }
 
 namespace {
 // The before/after log lines below. The load itself, and the decision whether one is needed, belong to the SDK.
 void logGaugeCapacity(const HalPowerManager& power, const char* when, const uint16_t profileMah) {
-  uint16_t design = 0;
-  uint16_t fullCharge = 0;
-  if (power.readGaugeCapacity(design, fullCharge)) {
-    LOG_INF("PWR", "BQ27220 %s: design %u mAh, full-charge %u mAh (profile %u mAh)", when, design, fullCharge,
-            profileMah);
+  HalPowerManager::GaugeCapacity capacity;
+  if (power.readGaugeCapacity(capacity)) {
+    LOG_INF("PWR", "BQ27220 %s: remaining %u mAh, full-charge %u mAh, design %u mAh (profile %u mAh)", when,
+            capacity.remainingMah, capacity.fullChargeMah, capacity.designMah, profileMah);
   } else {
     LOG_INF("PWR", "BQ27220 %s: capacity read failed", when);
   }
