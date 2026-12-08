@@ -283,10 +283,25 @@ constexpr uint32_t LARGEST_FREE_BLOCK_SLACK = 16;
 // next chapter opened on "Indexing". A text chapter builds in 0.4-1 s of slices, which fits into
 // the waveforms of the few turns left.
 //
-// The price is paid on those pages only, and only while the build runs: they draw in BW with the
-// normal refresh, without anti-aliasing or a pre-render of the page after. At that pace the AA was
-// already being lost ("AA replay skipped: page preempted by navigation"). If the reader reaches
-// the next chapter first, Background-C adopts the live build (see buildSection).
+// The window is the page with BG_BUILD_THROUGH_PAGES pages after it and every page after that,
+// so the last four (nearChapterEndForBuildThrough). Build-through happens only when the next chapter
+// is not laid out yet once the reader is in it. B lays it out as soon as fewer than
+// BG_BUILD_LOOKAHEAD_PAGES of runway are left and a page has stayed up for the quiet period, so at
+// a steady pace it is cached long before, and the last pages draw like any other. It is not when:
+//   - the reader lands in the window: opens the book, follows a link or a contents entry, or
+//     jumps there, or the chapter has four pages or fewer;
+//   - B lost the next chapter to page turns earlier in the chapter (BG_BUILD_MAX_PREEMPTIONS) and
+//     retries it here;
+//   - B was held back: the image lane had pictures to decode first (LaneBeforeBuild), or the last
+//     build ran short of memory and B pauses until the next chapter.
+//
+// The price is paid on those pages only, and only while the build runs: a page turned to then
+// draws in BW with the normal refresh, without anti-aliasing or a pre-render of the page after
+// (X4, 2026-11-17: text chapters of 31 and 54 pages built in 1.3 and 2.1 s). At that pace the AA
+// was already being lost ("AA replay skipped: page preempted by navigation"). The page still on
+// screen when the buffer comes back gets its gray then (serviceBuildThroughGray); before, it
+// stayed BW until the next turn. If the reader reaches the next chapter first, Background-C
+// adopts the live build (see buildSection).
 //
 // The X3's controller keeps the displayed frame as the diff baseline, so its FAST refresh needs no
 // host-side copy of the previous frame. The X4 diffs against RED: B's borrow seeds it from the
@@ -1402,6 +1417,10 @@ void EpubReaderActivity::serviceBackgroundWork() {
     RenderLock lock;
     if (pendingGrayscale_.active) {
       return;  // AA still owed (display bus busy); it keeps priority over B/C
+    }
+    // So is the gray of the page a build-through left in black and white, once the buffer is back.
+    if (serviceBuildThroughGray()) {
+      return;
     }
   }
   // Background C (build of the section the reader is waiting on) takes priority over A and B:
@@ -3118,6 +3137,69 @@ void EpubReaderActivity::armBuildPageGray(const BuildPageOnScreen& shown, std::u
   pendingGrayscale_.marginLeft = shown.marginLeft;
   pendingGrayscale_.contentTop = shown.contentTop;
   markStagedForCurrentPage();
+}
+
+void EpubReaderActivity::noteBuildThroughPage(const Page& page, const int marginLeft, const int contentTop,
+                                              const bool grayWentOut) {
+  buildThroughGray_ = {};
+  if (!backgroundBuildThrough_ || grayWentOut || !section || !getEffectiveTextAntiAliasing() || uiOverPage()) return;
+  buildThroughGray_.shown = {currentSpineIndex, section->currentPage, page.hasImages(), marginLeft, contentTop};
+  buildThroughGray_.frame = renderer.framesShipped();
+}
+
+bool EpubReaderActivity::serviceBuildThroughGray() {
+  // Under the render lock (serviceBackgroundWork). A build-through sent this page out in black and white: a turn landed
+  // while B was still laying out the next chapter in the buffer the gray needs (see BG_BUILD_THROUGH_PAGES). It stayed
+  // that way until the next turn (X4, 2.53 bench: page 71 of 74, build done 0.3 s after it went out, next press 1.3 s
+  // later). Its gray comes as soon as the buffer is back, ahead of the look-ahead that would take the buffer again.
+  const BuildThroughGray owed = buildThroughGray_;
+  if (owed.shown.spine < 0) return false;
+  BuildThroughGate::OwedGrayState state;
+  // And the write buffer still holds it: the pass's glyph lend and its restore take it for the page on screen. A build-
+  // through holds the pre-render off, and nothing below runs before this.
+  state.stillOnScreen = section && !section->hasActiveBuild() && owed.shown.spine == currentSpineIndex &&
+                        owed.shown.page == section->currentPage && owed.frame == renderer.framesShipped() &&
+                        !preRenderedPage.ready && !usePreRenderedBuffer;
+  state.antiAliasing = getEffectiveTextAntiAliasing();
+  state.overPage = uiOverPage() || liveOverlayOpen();
+  state.bufferLent =
+      backgroundBorrowActive_ || secondaryBorrowed_ || secondaryBufferDegraded_ || !renderer.hasSecondaryBuffer();
+  // A render already asked for (the status refresh B held back, a relayout) draws the page again, and decides its gray.
+  state.busy = renderer.isRefreshPending() || pendingGrayscale_.active || imageProcessingActive_ ||
+               isUpdateSuperseded() || CooperativeAbort::shouldAbortLongTask();
+  state.hasImages = owed.shown.hasImages;
+  state.placeholders = pageHasPlaceholders;
+  switch (BuildThroughGate::owedGray(state)) {
+    case BuildThroughGate::OwedGray::Drop:
+      buildThroughGray_ = {};
+      return false;
+    case BuildThroughGate::OwedGray::Later:
+      // A lent buffer comes back through the work below (B's next slice ends its build): let it run. Anything else
+      // passes within a tick or two; until then nothing below may draw into the write buffer, which the pass's glyph
+      // lend and its restore take for the page on screen (a pre-render would).
+      return !state.bufferLent;
+    case BuildThroughGate::OwedGray::Redraw:
+      buildThroughGray_ = {};
+      LOG_INF("ERS", "Page %d of spine %d: drawn again with its gray after the build-through", owed.shown.page + 1,
+              owed.shown.spine);
+      requestUpdate();  // -> Normal pass, the buffer resident: pictures and gray
+      return true;
+    case BuildThroughGate::OwedGray::Pass:
+      break;
+  }
+  buildThroughGray_ = {};
+  std::unique_ptr<Page> page = section->loadPageFromSectionFile();
+  if (!page) return false;
+  // As keepBuildPageOnScreen(): the deferred pass over the page as it is, then the next page's pre-render, which the
+  // pass asks for once it is done and which a build-through had held off.
+  armBuildPageGray(owed.shown, std::move(page));
+  preRenderAfterAa_ = !usesDeferredAa();
+  if (section->currentPage + 1 < section->pageCount) {
+    pendingPreRender = true;
+    markStagedForCurrentPage();
+  }
+  LOG_INF("ERS", "Page %d of spine %d: AA owed after the build-through", owed.shown.page + 1, owed.shown.spine);
+  return true;
 }
 
 BuildPageGray::Pass EpubReaderActivity::buildPageGrayPass() const {
@@ -7190,6 +7272,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // abandon-to-adjacent-section path, which reaches this Normal pass without going through
   // renderSectionBuildingPass()/displayBuildPage() where buildingPopupShown_ is otherwise reset.
   buildingPopupShown_ = false;
+  noteBuildThroughPage(*page, orientedMarginLeft, contentTop, lastRenderStats.textAntiAliasing);
   // Capture this page's refresh mode/byte NOW, before the lock is released and the deferred-AA
   // grayscale display overwrites the renderer's last-mode (which would otherwise mislabel the
   // page summary logged afterwards).
@@ -7709,8 +7792,11 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
   if (aaPreempted) {
     LOG_DBG("ERS", "AA replay skipped: page preempted by navigation");
   }
-  if (!singlePushThisPage && !composedOnePassThisPage && !aaPreempted && getEffectiveTextAntiAliasing() &&
-      renderer.hasSecondaryBuffer() && !secondaryBufferDegraded_) {
+  const bool replayGray = !singlePushThisPage && !composedOnePassThisPage && !aaPreempted &&
+                          getEffectiveTextAntiAliasing() && renderer.hasSecondaryBuffer() && !secondaryBufferDegraded_;
+  noteBuildThroughPage(page, orientedMarginLeft, contentTop,
+                       singlePushThisPage || composedOnePassThisPage || replayGray);
+  if (replayGray) {
     const int fontId = getEffectiveReaderFontId();
     // Re-warm the page's glyph BITMAPS before the AA replay. The pre-render pass warmed
     // them, but background work since may have dropped or re-wired the cache (B's
