@@ -620,27 +620,31 @@ Status Rasterizer::load(FontBytes& bytes, const Face& face, const uint16_t glyph
 }
 
 Status Rasterizer::placeBox(EpdGlyph* metrics) {
+  if (numPoints_ == 0) return placeBox(metrics, nullptr);
+  // FreeType's control box.
+  const auto* points = reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_);
+  FT_BBox box{points[0].x, points[0].y, points[0].x, points[0].y};
+  for (uint16_t i = 1; i < numPoints_; ++i) {
+    box.xMin = points[i].x < box.xMin ? points[i].x : box.xMin;
+    box.yMin = points[i].y < box.yMin ? points[i].y : box.yMin;
+    box.xMax = points[i].x > box.xMax ? points[i].x : box.xMax;
+    box.yMax = points[i].y > box.yMax ? points[i].y : box.yMax;
+  }
+  return placeBox(metrics, &box);
+}
+
+Status Rasterizer::placeBox(EpdGlyph* metrics, const FT_BBox_* control) {
   auto* points = reinterpret_cast<FT_Vector*>(block_ + pointsOffset_);
   int32_t left = 0;
   int32_t top = 0;
   int32_t width = 0;
   int32_t height = 0;
-  if (numPoints_ > 0) {
+  if (control) {
     // FreeType's bitmap box for gray rendering: the control box, floored and ceiled to whole pixels.
-    FT_Pos xMin = points[0].x;
-    FT_Pos yMin = points[0].y;
-    FT_Pos xMax = xMin;
-    FT_Pos yMax = yMin;
-    for (uint16_t i = 1; i < numPoints_; ++i) {
-      xMin = points[i].x < xMin ? points[i].x : xMin;
-      yMin = points[i].y < yMin ? points[i].y : yMin;
-      xMax = points[i].x > xMax ? points[i].x : xMax;
-      yMax = points[i].y > yMax ? points[i].y : yMax;
-    }
-    left = static_cast<int32_t>(xMin >> 6);
-    const int32_t bottom = static_cast<int32_t>(yMin >> 6);
-    top = static_cast<int32_t>((yMax + 63) >> 6);
-    width = static_cast<int32_t>((xMax + 63) >> 6) - left;
+    left = static_cast<int32_t>(control->xMin >> 6);
+    const int32_t bottom = static_cast<int32_t>(control->yMin >> 6);
+    top = static_cast<int32_t>((control->yMax + 63) >> 6);
+    width = static_cast<int32_t>((control->xMax + 63) >> 6) - left;
     height = top - bottom;
     if (width > 255 || height > 255 || left < INT16_MIN || left > INT16_MAX || top < INT16_MIN || top > INT16_MAX) {
       return Status::Unsupported;

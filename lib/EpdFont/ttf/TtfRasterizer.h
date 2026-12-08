@@ -8,6 +8,8 @@
 #include "TtfFace.h"
 #include "TtfStemFit.h"
 
+struct FT_BBox_;  // ftimage.h's control box, which fit() hands placeBox()
+
 namespace ttf {
 
 /// What became of a glyph (spec 6.1).
@@ -165,6 +167,9 @@ class Rasterizer {
   /// load()'s bitmap box from the outline as it now is: moves the points so the box starts at (0, 0), records the
   /// corner it moved them from, and fills the box part of `metrics`. Leaves loaded_ alone.
   Status placeBox(EpdGlyph* metrics);
+  /// The same from the outline's control box, known already (fit() maps its ends with the points); null when the
+  /// outline has no points.
+  Status placeBox(EpdGlyph* metrics, const FT_BBox_* control);
   /// Moves the outline back from its bitmap box's corner to the glyph's origin, where load() had it and where
   /// FreeType's synthesis reads it.
   void unbox();
