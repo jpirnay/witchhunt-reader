@@ -51,6 +51,14 @@ How each one uses it:
 | `FlashLangPartition` (UI language) | the 40 B header | the slot's strings (1 page; 2 with a CJK language's UI faces) for the whole run: `I18n::get()` hands out `const char*` into it | erases what the pack needs, 512 B programs, header last | a language or pack change, a new firmware |
 | `SystemStatus` | the 776 B .cpfont index and the area's size | none | none | never |
 
+On the C3 the mappings share the MMU pages the app's code and rodata leave free. The glyph store plans its log from
+them at install (`glyphstore::planLayout`), and leaves the pages of the largest trie the hyphenation store holds free
+beside it (`TtfFont::Hooks::reservedMapPages`, `HyphenationPacks::triePagesToKeep()`), out of the log, as long as the
+log keeps its 4 pages. On an X4 (2026-12-08) German's trie (4 pages) found 3 free beside a 17-page log, and the book's
+chapters were laid out without hyphenation. A reserved page costs the log about 650 Latin glyphs at ~100 B (German's
+4: about 2,600). A store installed before is installed again once, at its next load, when a plan made then gives a
+smaller log; one whose log cannot spare the pages is planned without them, and kept.
+
 Every consumer is a **cache of an original on the SD card** (the .cpfont files, the TTF files, the .cphyph packs, the
 .cplang packs), and each one already survives a power cut at any instant: headers are written last, the language slot
 and the hyphenation store check CRCs, the glyph store has its torn-write rules (`NorFlash.h`).

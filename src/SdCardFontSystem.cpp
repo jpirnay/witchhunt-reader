@@ -25,6 +25,7 @@
 
 #include "CjkUiFonts.h"
 #include "CrossPointSettings.h"
+#include "HyphenationPacks.h"
 #include "SdCardFontGlobals.h"
 #include "SerialTestApi.h"
 #include "activities/RenderLock.h"
@@ -55,6 +56,9 @@ bool ttfReclaim() { return ttfRenderer && ttfRenderer->releaseFontCaches(); }
 uint32_t ttfNowMs() { return millis(); }
 // A page's glyph uses count once: in its black-and-white pass, the first of its passes.
 bool ttfCountsDraw() { return ttfRenderer && ttfRenderer->getRenderMode() == GfxRenderer::BW; }
+// The glyph store leaves the pages of the largest stored hyphenation trie free beside it: on the C3 a book's trie is
+// mapped from the same flash while the store is open.
+uint32_t ttfReservedMapPages() { return HyphenationPacks::triePagesToKeep(); }
 
 // A render pass's glyph misses outside the reader draw in the secondary framebuffer, lent on the first one that needs
 // a scratch block (glyph_miss::LendScope, ActivityManager) and given back as the frame is about to be pushed
@@ -763,7 +767,8 @@ void SdCardFontSystem::begin(GfxRenderer& renderer) {
   manager_.setUiFontHook(&CjkUiFonts::setReaderFont);
   GfxRenderer::setBeforePushHook(&returnGlyphLend);
   GfxRenderer::setShapingFaceRelease(&ttfReleaseShapingFaces);
-  TtfFont::setHooks({&RenderLock::heldByCurrentTask, &ttfYield, &ttfReclaim, &ttfNowMs, &ttfCountsDraw});
+  TtfFont::setHooks(
+      {&RenderLock::heldByCurrentTask, &ttfYield, &ttfReclaim, &ttfNowMs, &ttfCountsDraw, &ttfReservedMapPages});
   // A miss's memory on the heap lasts as long as the pass that drew it: whichever task rendered gives it back with
   // RenderLock, and a page drawn from the glyph store needs none of it (TtfFontSet::releaseMissMemory).
   RenderLock::setReleaseHook(&ttfPassEnded);

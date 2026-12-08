@@ -136,6 +136,20 @@ bool HyphenationStore::entryAt(const uint8_t index, Entry& out) const {
   return active_ >= 0 && index < count_ && readEntry(active_, index, out);
 }
 
+uint32_t HyphenationStore::largestMapPages() const {
+  constexpr uint32_t kPage = NorFlash::kMapPageBytes;
+  uint32_t largest = 0;
+  for (uint8_t i = 0; i < count_; ++i) {
+    Entry e;
+    if (!entryAt(i, e) || e.size == 0) continue;
+    // A mapping takes every page its bytes touch. The region starts on a page (FlashAreaRegion::beginRegion()), as
+    // does the partition, so an offset in it lies in the page it does on the chip.
+    const uint32_t pages = (e.offset % kPage + e.size + kPage - 1) / kPage;
+    if (pages > largest) largest = pages;
+  }
+  return largest;
+}
+
 bool HyphenationStore::find(const char* code, Entry& out) const {
   if (!code || active_ < 0) return false;
   for (uint8_t i = 0; i < count_; ++i) {
