@@ -341,8 +341,8 @@ cache hit, not a blocking parse. `stepBackgroundSectionBuild()`, one bounded sli
       (`serviceBuildThroughGray()`, `BuildThroughGate::owedGray()`): the deferred pass over a page of
       text, a redraw for one with pictures, nothing for one with placeholders, which the image lane
       redraws. Before, it stayed B/W until the next turn (X4, 2.53 bench: page 71 of 74, build done
-      0.3 s after it went out, next press 1.3 s later). X3, 2026-12-08: the deferred AA 0.4 s after
-      the build ended, where the old code drew none in the next 15 s.
+      0.3 s after it went out, next press 1.3 s later). 2026-12-08: the deferred AA 0.4 s after the
+      build ended on the X3 and 0.58 s after it on the X4, where the old code drew none.
     - *The panel:* the X3's controller keeps the displayed frame as its own baseline. The X4 diffs
       against RED, so its build-through starts only while RED is still the frame B's borrow seeded,
       and keeps its pages FAST in single-buffer fast differential (`BuildThroughGate`, #805). Not

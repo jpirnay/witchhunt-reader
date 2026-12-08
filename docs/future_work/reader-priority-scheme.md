@@ -35,16 +35,14 @@ until the next turn (X4, 2.53 bench: page 71 of 74 shown during the build-throug
 later, next press 1.3 s after that). A page turned past while the build ran never gets it. Checked on the X3
 (2026-12-08, a 48-page next chapter uncached, one turn while B built it): before, page 85 of 87 went out FAST with no
 AA and got none in the 15 s after the build; with the change, "AA owed after the build-through" 20 ms after the build
-ended and the deferred AA 0.4 s after it. Not yet checked on the X4.
+ended and the deferred AA 0.4 s after it. The X4 the same day (209-page next chapter, three turns while it built):
+"AA owed" 0.32 s after the build ended, the deferred AA 0.58 s after it; the old code drew none.
 
 **Where.** `EpubReaderActivity::recoverSecondaryBufferIfNeeded()` (keeps B's borrow through the turn),
 `renderContents()` (AA gated on a resident buffer), `serviceBuildThroughGray()` (the gray once the buffer is back).
 
-**Next step.** The same check on the X4: turn into the last four pages of a chapter whose next one is not cached (a
-contents jump to its last page), turn once more while B builds, then stay on the page. Expected: "AA owed after the
-build-through" in the log, then the deferred AA line, and gray on the panel. Then the `Pass::Redraw` treatment for a
-build-through page, whose build also holds the secondary buffer as its arena: the gray between two slices, as a chapter
-build's own page gets it (#823).
+**Next step.** The `Pass::Redraw` treatment for a build-through page, whose build also holds the secondary buffer as
+its arena: the gray between two slices, as a chapter build's own page gets it (#823).
 
 ## Look-ahead lends the frame on screen (V2 (ii), decision D5)
 
