@@ -174,10 +174,12 @@ Coord acrossOf(const int axis) { return axis == 0 ? &FT_Vector::y : &FT_Vector::
 // +1 or -1 when an edge of this extent (to minus from) runs along A (by its direction), 0 when not, kNoClass when it
 // has no length.
 [[gnu::always_inline]] inline int8_t edgeClass(const int32_t du, const int32_t dv) {
-  if (du == 0 && dv == 0) return kNoClass;
+  // Straight along A or across it first, as most edges are; the test below gives either the same answer.
+  if (du == 0) return dv == 0 ? kNoClass : dv > 0 ? 1 : -1;
+  if (dv == 0) return 0;
   const int32_t adu = absOf(du);
   const int32_t adv = absOf(dv);
-  if (dv != 0 && adv >= kSlope * (adu - 1) && adv > adu) return dv > 0 ? 1 : -1;
+  if (adv >= kSlope * (adu - 1) && adv > adu) return dv > 0 ? 1 : -1;
   return 0;
 }
 
@@ -274,10 +276,11 @@ bool findSegments(const FT_Vector* points, const unsigned short* ends, const uin
 
 int32_t overlap(const Segment& a, const Segment& b) { return minOf(a.vmax, b.vmax) - maxOf(a.vmin, b.vmin); }
 
-// pairStems()'s best partner so far of a segment: how far, and how long they face.
+// pairStems()'s best partner so far of a segment: how far (up to a quarter of 255 px), and how long they face (up to
+// the 16-bit span of a segment).
 struct Best {
-  int32_t distance;
-  int32_t facing;
+  uint16_t distance;
+  uint16_t facing;
 };
 
 // Offers `from` to `to` as its partner: nearest first, then the longest facing, then the first.
@@ -288,7 +291,7 @@ struct Best {
   if (held == kNoPartner || distance < b.distance ||
       (distance == b.distance && (facing > b.facing || (facing == b.facing && from < held)))) {
     partners[to] = from;
-    best[to] = {distance, facing};
+    best[to] = {static_cast<uint16_t>(distance), static_cast<uint16_t>(facing)};
   }
 }
 
@@ -299,28 +302,32 @@ uint8_t pairStems(Segment* segments, const uint8_t count, const uint32_t ppem26_
   const int32_t widest = maxOf(static_cast<int32_t>(ppem26_6 / 4), 192);
   // A pair is a low edge (+1) below a high edge (-1); its distance and its facing are the same seen from either, so
   // each pair is looked at once, for both. Each segment's best so far lives in the item table, free until the stems
-  // are written: its distance and facing, and the low and high edges' indices.
-  static_assert(kMaxSegments * (sizeof(Best) + 2) <= kMaxItems * sizeof(Item), "the pairing's tables fit the items'");
+  // are written: its distance and facing, the low and high edges' indices, and the high edges' places side by side for
+  // the inner loop.
+  static_assert(kMaxSegments * (sizeof(Best) + 2 + sizeof(int16_t)) <= kMaxItems * sizeof(Item),
+                "the pairing's tables fit the items'");
   auto* const best = reinterpret_cast<Best*>(items);
-  auto* const lows = reinterpret_cast<uint8_t*>(best + kMaxSegments);
+  auto* const highPos = reinterpret_cast<int16_t*>(best + kMaxSegments);
+  auto* const lows = reinterpret_cast<uint8_t*>(highPos + kMaxSegments);
   uint8_t* const highs = lows + kMaxSegments;
-  uint8_t lowCount = 0;
-  uint8_t highCount = 0;
+  uint32_t lowCount = 0;
+  uint32_t highCount = 0;
   for (uint8_t i = 0; i < count; ++i) {
     partners[i] = kNoPartner;
     if (segments[i].pol == 1) {
       lows[lowCount++] = i;
     } else {
+      highPos[highCount] = segments[i].pos;
       highs[highCount++] = i;
     }
   }
   const uint32_t span = static_cast<uint32_t>(widest - thinnest);
-  for (uint8_t a = 0; a < lowCount; ++a) {
+  for (uint32_t a = 0; a < lowCount; ++a) {
     const Segment& low = segments[lows[a]];
     const int32_t nearest = low.pos + thinnest;
-    for (uint8_t b = 0; b < highCount; ++b) {
+    for (uint32_t b = 0; b < highCount; ++b) {
+      if (static_cast<uint32_t>(highPos[b] - nearest) > span) continue;  // thinnest <= distance <= widest
       const Segment& high = segments[highs[b]];
-      if (static_cast<uint32_t>(high.pos - nearest) > span) continue;  // thinnest <= distance <= widest
       const int32_t facing = overlap(low, high);
       if (facing < kMinOverlap) continue;
       const int32_t distance = high.pos - low.pos;
@@ -432,15 +439,15 @@ class KnotMap {
     if (from <= firstFrom_) return from + firstShift_;
     if (from >= lastFrom_) return from + lastShift_;
     if (from > bFrom_ || from <= aFrom_) {
-      // The first knot k >= 1 with from <= its origin; then the one before lies below. Both loops stop: knot 0 lies
-      // below `from` and the last knot above it.
-      while (knot_[last_].from < from) ++last_;
-      while (knot_[last_ - 1].from >= from) --last_;
-      aFrom_ = knot_[last_ - 1].from;
-      aTo_ = knot_[last_ - 1].to;
-      bFrom_ = knot_[last_].from;
-      bTo_ = knot_[last_].to;
-      m_ = reciprocal_[last_];
+      // The first knot after the first with from <= its origin; then the one before lies below. Both loops stop: the
+      // first knot lies below `from` and the last above it.
+      while (upper_->from < from) ++upper_;
+      while (upper_[-1].from >= from) --upper_;
+      aFrom_ = upper_[-1].from;
+      aTo_ = upper_[-1].to;
+      bFrom_ = upper_->from;
+      bTo_ = upper_->to;
+      m_ = reciprocal_[upper_ - knot_];
     }
     if (from == bFrom_) return bTo_;  // the quotient below is bTo - aTo exactly
     // x / d rounded half up, x = 2 * num + den < 2^31 + 2^15 within the 2^15 spans fitAxis() checked. The product's
@@ -461,7 +468,7 @@ class KnotMap {
   int32_t firstShift_;
   int32_t lastFrom_;
   int32_t lastShift_;
-  uint8_t last_ = 1;  // the interval (last_ - 1, last_]; empty until the first value inside
+  const Knot* upper_ = knot_ + 1;  // the interval's upper knot; empty until the first value inside
   int32_t aFrom_;
   int32_t aTo_ = 0;
   int32_t bFrom_;
@@ -640,7 +647,7 @@ void fitAxis(FT_Vector* points, const unsigned short* ends, const uint16_t numCo
   // 2.11: one map, every point. The reciprocals go in the item table, dead now.
   static_assert(kMaxKnots * sizeof(uint32_t) <= kMaxItems * sizeof(Item), "the reciprocals fit the items' table");
   KnotMap map(t.knots, knots, reinterpret_cast<uint32_t*>(t.items));
-  for (uint16_t i = 0; i < numPoints; ++i) points[i].*u = map(at(points[i], u));
+  for (uint32_t i = 0; i < numPoints; ++i) points[i].*u = map(at(points[i], u));
   *fittedMin = map(umin);
   *fittedMax = map(umax);
 }
