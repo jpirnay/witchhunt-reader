@@ -458,7 +458,8 @@ class EpubReaderActivity final : public Activity {
   bool backgroundHeapLowTracked_ = false;
   // B is building the next chapter while the reader is on the last few pages of this one, so its
   // borrow survives page turns instead of being taken back by every render (see
-  // BG_BUILD_THROUGH_PAGES). Those pages draw in BW with no pre-render. Cleared when the buffer
+  // BG_BUILD_THROUGH_PAGES). Those pages draw in BW with no pre-render; the one still on screen
+  // when the buffer comes back gets its gray then (buildThroughGray_). Cleared when the buffer
   // goes back or the build passes to the foreground.
   bool backgroundBuildThrough_ = false;
   // B's borrow seeded the panel's previous-frame plane (RED) from the frame on screen
@@ -538,6 +539,22 @@ class EpubReaderActivity final : public Activity {
     BuildPageGray::Gray gray = BuildPageGray::Gray::None;
   };
   BuildPageOnScreen buildPageOnScreen_;
+  // The page a build-through sent out in black and white, its gray owed once the buffer is back
+  // (serviceBuildThroughGray, BuildThroughGate::owedGray). frame: framesShipped() after its
+  // refresh; while unchanged, the panel still shows that page. shown.spine -1: nothing owed.
+  struct BuildThroughGray {
+    BuildPageOnScreen shown;
+    uint32_t frame = 0;
+  };
+  BuildThroughGray buildThroughGray_;
+  // Called by both draws of a page (renderContents, displayPreRenderedPage): records the page when
+  // a build-through kept its gray off (grayWentOut false), clears the record otherwise. Any other
+  // frame on the panel makes the record stale (frame).
+  void noteBuildThroughPage(const Page& page, int marginLeft, int contentTop, bool grayWentOut);
+  // From the loop under the render lock, ahead of the look-ahead: arms the owed gray pass, or asks
+  // for a redraw. True when it did, or when it waits on something that passes within a tick and
+  // the work below must not draw into the write buffer meanwhile.
+  bool serviceBuildThroughGray();
   // The first open's Indexing popup, drawn by ReaderActivity before the book was indexed: the panel's frame count with
   // it on screen, and the orientation it was drawn in. The chapter build that follows leaves it there rather than paint
   // the same popup again, while nothing else has been drawn since (indexingPopupStillShown).
@@ -548,8 +565,8 @@ class EpubReaderActivity final : public Activity {
   };
   IndexingPopupOnScreen indexingPopupOnScreen_;
   bool indexingPopupStillShown() const;
-  // keepBuildPageOnScreen() owes the page's AA pass on a panel that otherwise draws AA inline: the pass asks for the
-  // next page's pre-render once it is done, as it does on the deferred-AA panels.
+  // keepBuildPageOnScreen() or serviceBuildThroughGray() owes the page's AA pass on a panel that otherwise draws AA
+  // inline: the pass asks for the next page's pre-render once it is done, as it does on the deferred-AA panels.
   bool preRenderAfterAa_ = false;
   bool keepBuildPageOnScreen();
   // The deferred gray pass of the page the build drew (`shown`, loaded as `page`), its glyphs warmed first.
@@ -804,8 +821,8 @@ class EpubReaderActivity final : public Activity {
   // --- render() pass dispatch (see RenderPass) ---
   // Opportunistically restore the secondary display buffer if a prior OOM degraded it.
   void recoverSecondaryBufferIfNeeded();
-  // The reader is within BG_BUILD_THROUGH_PAGES of the end of the chapter on screen, on a panel
-  // that can show pages while Background-B holds the secondary buffer (BuildThroughGate).
+  // At most BG_BUILD_THROUGH_PAGES pages follow the one on screen in its chapter (the last four),
+  // on a panel that can show pages while Background-B holds the secondary buffer (BuildThroughGate).
   bool nearChapterEndForBuildThrough() const;
   // What the renderer says for BuildThroughGate.
   BuildThroughGate::Panel buildThroughPanel() const;
