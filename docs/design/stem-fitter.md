@@ -460,12 +460,14 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
     `TtfStemFitTest`'s `StemFitBench`).
   - The references take 340-400 µs for a TrueType face and 710-780 µs for a CFF face. They are measured once per
     face, size and weight.
-  - The loop task's stack runs 416 B deeper: the lowest free fell from 14,056 to 13,640 B. The speed-ups below add
-    64 B to the deepest frames (`-fstack-usage`, RV32 `-Os`); the X3 has not measured that.
+  - The loop task's stack runs 416 B deeper: the lowest free fell from 14,056 to 13,640 B. The shaped scripts
+    (2.13) took 48 B more (13,592 B on 2026-12-08). With the speed-ups below the lowest free is 13,640 B again,
+    although `-fstack-usage` (RV32 `-Os`) gives their deepest frames 64 B more.
   - The estimate from operation counts was 0.1 ms for a Latin glyph and 0.35 ms for a CJK glyph. Latin costs twice
     that. TrueType kana and kanji cost what was estimated. CFF and dense kanji cost up to 2.8 times as much.
 - Instructions, 2026-12-08: since that timing the fitter does the same work in fewer instructions, with every fit
-  unchanged (39 fonts at 8 sizes, with the default references and with each shaped script's). The engine was built
+  unchanged (39 fonts at 8 sizes, with the default references and with each shaped script's, and the same again in
+  synthetic bold: 3,758,580 and 3,758,560 fits). The engine was built
   with the C3's compiler at `-Os` and run under an emulator (Unicorn), which counts RV32 instructions per glyph:
 
   | Glyphs, 12 pt | Load and raster | Fit, before | Fit, now |
@@ -477,8 +479,36 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
   Fitted over unfitted that is 1.79 to 1.35, 1.52 to 1.24 and 1.59 to 1.28 in instructions. Where they went: struct
   copies the compiler made calls to `memcpy` (136 a kanji), closures in the segment walk, a division per point (189
   divisions a kanji then, 25 now), each pair of segments looked at twice, and three passes over the points that the
-  fit shares now. The X3 has not timed it again. On 2026-12-07 a fitted instruction cost it about 1.4 times what an
-  unfitted one did (806 µs for 89.8k against 916 µs for 71.3k), so the times will not fall in quite these ratios.
+  fit shares now. In synthetic bold the fit halves as well: 70.1k to 31.0k a kanji, 31.0k to 14.6k for kana and
+  kanji. The unfitted load runs 120 instructions more a glyph (0.3 %), from the box function split in two.
+- Time again, on the X3, 2026-12-08: the font bench with the fitter before the speed-ups (master 6bbce2868) and
+  after them, two runs each, one after the other. Each figure is the mean of the two runs, which differ by under
+  1 %. All 85 bench outputs hash the same in all four runs. Added is fitted minus unfitted in the same build.
+
+  | Glyphs | Unfitted | Fitted, before | Fitted, now | Added, before | Added, now |
+  |---|---|---|---|---|---|
+  | Source Serif 4 Caption, 10 pt | 273 µs | 482 µs | 370 µs | 210 µs | 97 µs |
+  | the same, 12 pt | 305 µs | 519 µs | 405 µs | 216 µs | 100 µs |
+  | the same, 14 pt | 337 µs | 548 µs | 433 µs | 212 µs | 96 µs |
+  | the same, 14 pt, synthetic bold | 588 µs | 833 µs | 700 µs | 244 µs | 112 µs |
+  | Noto Sans JP TrueType, kana and kanji | 497 µs | 829 µs | 649 µs | 334 µs | 152 µs |
+  | the same, kanji | 702 µs | 1,402 µs | 1,019 µs | 702 µs | 317 µs |
+  | the same, kanji, synthetic bold | 1,384 µs | 2,114 µs | 1,713 µs | 726 µs | 330 µs |
+  | Noto Sans JP CFF, kana and kanji | 540 µs | 1,081 µs | 812 µs | 554 µs | 273 µs |
+  | the same, kanji | 808 µs | 1,731 µs | 1,234 µs | 931 µs | 426 µs |
+  | the same, kanji, synthetic bold | 1,492 µs | 2,446 µs | 2,084 µs | 966 µs | 593 µs |
+  | Noto Sans JP CFF with subroutines, kana and kanji | 559 µs | 1,129 µs | 859 µs | 581 µs | 300 µs |
+  | the same, kanji | 845 µs | 1,802 µs | 1,309 µs | 964 µs | 464 µs |
+
+  - The fit costs 48-55 % less, as the instructions said. Fitted over unfitted, Latin went from 1.63-1.77 to
+    1.28-1.36, TrueType Japanese from 1.67-2.00 to 1.31-1.45, CFF Japanese from 2.05-2.16 to 1.51-1.55.
+  - The bold CFF fit gained less: 21 % for kana and kanji and 39 % for the dense kanji. Its instructions halved as
+    the others did, but each cost 40-70 % more than in the regular CFF fit. The code and the counts are the same,
+    so the cause is most likely the flash cache. The C3 runs code from flash through a 16 KB cache, and the CFF
+    loader, embolden, the fit and the raster together come close to that size. Which code evicts which depends on
+    where the linker put it, and the firmware's layout is not the bench's.
+  - In the same way, the unfitted CFF glyphs take 1-2 % longer in the new image (528 to 540 µs). The 120 more
+    instructions explain about 1.5 µs of that.
 - RAM:
   - the tables take 1,840 bytes in the scratch block's cell pool, between `load()` and `rasterize()`, which no
     other step uses then (`static_assert` in `setPlan()`), and nothing per point;
@@ -489,7 +519,8 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
 
 The device checks are listed in `docs/future_work/stem-fitter.md`:
 
-- making it faster, since CJK glyphs cost more than estimated (section 5);
+- a page timed with a cold store, fitted and unfitted, and the bold CFF fit in the firmware's own code layout
+  (section 5);
 - the look on the X3, and of sans fonts (the X4 Pro A/B is in section 4);
 - B/W pages, where a 0.75 px hairline turns black;
 - synthetic bold and italic;

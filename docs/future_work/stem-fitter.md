@@ -6,16 +6,16 @@ measured its time and the X4 Pro was compared with the auto-hinter through the c
 
 ## Time on the C3
 
-The X3 timed the first version with the font bench on 2026-12-07 (design section 5). It added about 0.22 ms to a
-Latin glyph, 0.34 ms to TrueType kana and kanji, 0.55-0.57 ms to CFF kana and kanji, and up to 0.97 ms to the
-densest kanji, which took twice as long fitted.
+The X3 timed the fitter before and after the speed-ups on 2026-12-08 (design section 5). The fit now adds about
+0.1 ms to a Latin glyph, 0.15 ms to TrueType kana and kanji and 0.32 ms to its densest kanji, 0.27-0.30 ms to CFF
+kana and kanji and 0.43-0.46 ms to its densest kanji. A fitted regular glyph takes 1.28-1.55 times as long as an
+unfitted one, against 1.63-2.16 before. What remains:
 
-Since then the fitter does the same work in fewer instructions (design 5): counted on RV32, a dense kanji fits in
-31.5k instead of 71.3k, a Latin glyph in 8.0k instead of 16.7k. What remains:
-
-- Time it again on the X3 with the font bench (`bench_ttf_raster`), to see what the counts come to in time.
 - Time a page on the X3 with a cold store, fitted and unfitted. The bench leaves out the store write and the
   page's other work.
+- The bold CFF fit gained only 21-39 % in the bench image, against about half for every other set, with its
+  instructions halved as well. Time synthetic-bold CFF text in the firmware, whose code is laid out differently
+  in flash, before treating this as a cost of the fitter.
 
 ## The look on the panels
 
