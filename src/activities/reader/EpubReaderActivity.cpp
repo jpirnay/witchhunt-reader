@@ -7305,8 +7305,9 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // display controller scans the old one. If a page turn fires during the
   // waveform it will clear preRenderedPage.ready and the stale pre-render
   // result is discarded — no correctness issue.
-  // Not during a build-through: with no second buffer the X3's post-waveform frame sync reads this
-  // very buffer, and the X4's next FAST diffs against the frame it holds (see BG_BUILD_THROUGH_PAGES).
+  // Not during a build-through: with no second buffer the post-waveform frame sync reads this very
+  // buffer, the X3's into its DTM1 and the X4's into RED, which the next FAST diffs against (see
+  // BG_BUILD_THROUGH_PAGES).
   if (glyphStarvedRedraw_) {
     // The page drew with gaps (above): the next pass draws it again, once this one has given its memory back, and not
     // as a pre-render, which would find no more memory than this pass did. Its AA is not worth waiting for.
