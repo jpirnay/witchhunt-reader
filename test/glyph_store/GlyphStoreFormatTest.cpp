@@ -131,6 +131,31 @@ TEST(GlyphStorePlan, CjkSdModeGetsTheLargestLog) {
   EXPECT_EQ(21 * 65536u, g.logSize);
 }
 
+// A book's hyphenation trie maps beside the open store on the C3 (on an X4, German's 4 pages found 3 free): the pages
+// asked for come out of the log.
+TEST(GlyphStorePlan, ReservedPagesComeOutOfTheLog) {
+  PlanInput in = input(kModeSd, 1, 430000);
+  in.reservedMapPages = 4;
+  Layout layout{};
+  ASSERT_TRUE(planLayout(in, layout));
+  EXPECT_EQ(17 * 65536u, layout.geometry.logSize);  // 21 pages without them (CjkSdModeGetsTheLargestLog)
+  EXPECT_EQ(kSlotsPerPage, layout.geometry.indexSlots);
+}
+
+// Pages the log cannot spare and still keep kMinLogPages are not reserved: the fonts are installed whole, and the trie
+// reads from the card.
+TEST(GlyphStorePlan, ReservedPagesThatDoNotFitAreLeftOut) {
+  // 7 pages of tables, an index page, a pair page and 2 spare leave 5 of 16 to the log; 4 reserved would leave 1.
+  PlanInput in = input(kModeSd, 1, 430000, 16);
+  in.reservedMapPages = 4;
+  Layout layout{};
+  ASSERT_TRUE(planLayout(in, layout));
+  EXPECT_EQ(5 * 65536u, layout.geometry.logSize);
+  in.reservedMapPages = 1;  // one page fits: the log keeps 4
+  ASSERT_TRUE(planLayout(in, layout));
+  EXPECT_EQ(4 * 65536u, layout.geometry.logSize);
+}
+
 TEST(GlyphStorePlan, TheLogIsCutIntoPageSegments) {
   Layout layout{};
   ASSERT_TRUE(planLayout(input(kModeSd, 1, 430000), layout));

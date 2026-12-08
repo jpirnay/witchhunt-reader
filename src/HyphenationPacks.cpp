@@ -409,6 +409,14 @@ void bookClosed() {
 #endif
 }
 
+uint32_t triePagesToKeep() {
+#if CONFIG_SPIRAM
+  return 0;
+#else
+  return mounted ? store.largestMapPages() : 0;
+#endif
+}
+
 bool codeOfPackFile(const char* fileName, char (&code)[3]) {
   // "hyph-" + two lowercase letters + ".cphyph"
   if (!fileName || strlen(fileName) != 14 || strncmp(fileName, "hyph-", 5) != 0 || strcmp(fileName + 7, ".cphyph") != 0)

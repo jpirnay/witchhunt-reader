@@ -232,6 +232,25 @@ TEST(HyphenationStore, StoresMapsAndKnowsWhatItHolds) {
   EXPECT_EQ(flash.reprograms(), 0u);
 }
 
+// The pages the TTF glyph store leaves free for a book's trie (HyphenationPacks::triePagesToKeep()): those of the
+// largest trie held, counted as map() pays them.
+TEST(HyphenationStore, KnowsTheMapPagesOfItsLargestTrie) {
+  SimNorFlash flash(kRegionBytes);
+  HyphenationStore store(flash);
+  ASSERT_TRUE(store.mount());
+  EXPECT_EQ(store.largestMapPages(), 0u);
+  ASSERT_EQ(fillFrom(store, packOf("pt", pt_patterns)), HyphenationStore::Fill::Stored);
+  EXPECT_EQ(store.largestMapPages(), 1u);
+  ASSERT_EQ(fillFrom(store, packOf("de", de_patterns)), HyphenationStore::Fill::Stored);
+  EXPECT_EQ(store.largestMapPages(), 4u);
+  // What map() takes for it.
+  SerializedHyphenationPatterns mapped{};
+  const uint32_t before = flash.freeMapPages();
+  ASSERT_TRUE(store.map("de", mapped));
+  EXPECT_EQ(before - flash.freeMapPages(), store.largestMapPages());
+  store.unmapAll();
+}
+
 TEST(HyphenationStore, RefusesAPackWhosePayloadFailsItsCrc) {
   SimNorFlash flash(kRegionBytes);
   HyphenationStore store(flash);

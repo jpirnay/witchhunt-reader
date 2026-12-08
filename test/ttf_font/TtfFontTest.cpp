@@ -263,6 +263,59 @@ TEST_F(TtfFontTest, AStyleThatNoLongerMapsIsInstalledAgain) {
   expectDrawnAs(reference(files[kBold].bytes, 'A', 14), *font, kBold, font->glyph(kBold, 'A'));
 }
 
+namespace {
+
+uint32_t gReservedPages = 0;
+uint32_t reservedPages() { return gReservedPages; }
+
+}  // namespace
+
+// The pages a book's hyphenation trie needs beside the open store (TtfFont::Hooks::reservedMapPages): a store
+// installed without them is installed again with a log that leaves them, once.
+TEST_F(TtfFontTest, AStoreThatLeavesTooFewPagesForATrieIsInstalledAgainOnce) {
+  // The regular style's 4 pages, an index, a pair page and 2 spare leave 8 of 16 to the log.
+  flash.setFreePages(16);
+  ASSERT_NE(nullptr, open());
+  ASSERT_EQ(8u, open().set->stats().segments);
+  EXPECT_EQ(1, busy);
+
+  gReservedPages = 4;  // German's trie
+  TtfFont::Hooks hooks{};
+  hooks.reservedMapPages = &reservedPages;
+  TtfFont::setHooks(hooks);
+  {
+    const auto font = open();  // one set at a time holds the store's mappings, as on the device
+    ASSERT_NE(nullptr, font);
+    EXPECT_EQ(2, busy);
+    EXPECT_EQ(4u, font.set->stats().segments);
+    expectDrawnAs(reference(files[kRegular].bytes, 'A', 14), *font, kRegular, font->glyph(kRegular, 'A'));
+  }
+  EXPECT_NE(nullptr, open());
+  EXPECT_EQ(2, busy) << "a store that leaves the pages is kept";
+
+  gReservedPages = 2;  // a smaller trie: the store leaves more than it needs, and stays
+  EXPECT_NE(nullptr, open());
+  EXPECT_EQ(2, busy);
+}
+
+// Pages the log cannot spare are not reserved, and a store installed without them is not installed again at every
+// load for them.
+TEST_F(TtfFontTest, ReservedPagesTheLogCannotSpareInstallNothingAgain) {
+  flash.setFreePages(13);  // a five-page log: 4 reserved would leave it 1
+  gReservedPages = 4;
+  TtfFont::Hooks hooks{};
+  hooks.reservedMapPages = &reservedPages;
+  TtfFont::setHooks(hooks);
+  {
+    const auto font = open();
+    ASSERT_NE(nullptr, font);
+    EXPECT_EQ(5u, font.set->stats().segments);
+  }
+  EXPECT_NE(nullptr, open());
+  EXPECT_NE(nullptr, open());
+  EXPECT_EQ(1, busy);
+}
+
 TEST_F(TtfFontTest, AFamilyWithoutARegularStyleIsRefused) {
   files[0].bytes.clear();
   EXPECT_EQ(nullptr, open());
