@@ -697,6 +697,20 @@ bool HalDisplay::setLabRegisters(const uint8_t* records, const size_t len) {
   return einkDisplay.setLabRegisters(records, len);
 }
 
+bool HalDisplay::labReadRegister(const uint8_t cmd, uint8_t* out, const uint8_t len) {
+  HalSpiBus::Lock spiLock;  // SCLK and MOSI leave the bus for the read
+  return einkDisplay.labReadRegister(cmd, out, len);
+}
+
+bool HalDisplay::setLabCommand(const uint8_t* record, const size_t len) {
+  HalSpiBus::Lock spiLock;
+  return einkDisplay.setLabCommand(record, len);
+}
+
+bool HalDisplay::setLabSwitches(const uint32_t switches) { return einkDisplay.setLabSwitches(switches); }
+
+size_t HalDisplay::takeLabEvents(char* out, const size_t cap) { return einkDisplay.takeLabEvents(out, cap); }
+
 bool HalDisplay::setGray16Calibration(const uint8_t black[3], const uint8_t white[3], const uint8_t erase,
                                       const uint8_t (*paths)[3]) {
   // The driver checks new doses against the paths in force and new paths against the doses in force, so a change of

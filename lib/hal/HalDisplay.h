@@ -274,6 +274,11 @@ class HalDisplay {
   bool displayLabFrame(const uint8_t* bw, const uint8_t* red, const uint8_t* lut);
   // Register writes sent with every lab frame until cleared (FreeInkDisplay::setLabRegisters()); development builds.
   bool setLabRegisters(const uint8_t* records, size_t len);
+  // TEST (#1067): FreeInkDisplay's register read, kept command, switches and event log; development builds.
+  bool labReadRegister(uint8_t cmd, uint8_t* out, uint8_t len);
+  bool setLabCommand(const uint8_t* record, size_t len);
+  bool setLabSwitches(uint32_t switches);
+  size_t takeLabEvents(char* out, size_t cap);
   // A 16-level panel's calibration (FreeInkDisplay::setGray16Passes and setGray16Levels): three doses toward black and
   // three toward white in frames, the fast-turn erase, and each level's path {black dose 0..3, white dose 0..3, deep
   // 0/1}. Kept until the next call or a restart. False where the panel has no 16 levels or a path nets outside the

@@ -2060,6 +2060,10 @@ void cmdFs(const std::string_view arg) {
 //   LAB:REG:<hex>   register writes sent with every LUT frame until the next LAB:REG (empty clears): records of
 //                   command, length and that many bytes (frame rate, source voltages, VCOM). LAB_OK:reg <bytes>,
 //                   or LAB_ERROR where the panel driver takes none (PanelDriver::setLabRegisters()).
+//   TEST (#1067): LAB:RD:<cmd hex>:<len>  the bytes the panel controller drives after <cmd> (LAB_RD:<hex>);
+//                 LAB:CMD:<hex>  a command record (command, bytes) sent now, after every reset and before every
+//                 refresh (empty clears); LAB:SW:<n>  the driver's test switches; LAB:EV  its refreshes since the last
+//                 LAB:EV, oldest first.
 //   LAB:G16:<b1>,<b2>,<b3>:<w1>,<w2>,<w3>:<erase>:<paths>  a 16-level panel's doses (frames toward black, toward
 //                   white, the fast-turn erase) and level paths, kept until the next LAB:G16 or a restart: <paths> is
 //                   16 groups of three digits, black dose 0..3, white dose 0..3, deep 0/1, level 0 first; one group
@@ -2201,6 +2205,49 @@ void cmdLab(std::string_view arg) {
       return static_cast<void>(reply("LAB_ERROR:bad lut"));
     lab::lutLength = hex.size() / 2;
     return static_cast<void>(replyf("LAB_OK:lut %u", static_cast<unsigned>(lab::lutLength)));
+  }
+  if (arg.substr(0, 3) == "RD:") {
+    std::string_view rest = arg.substr(3);
+    const size_t colon = rest.find(':');
+    uint8_t cmd = 0;
+    long len = 0;
+    if (colon != 2 || !ascii_parse::hexBytes(rest.data(), &cmd, 1))
+      return static_cast<void>(reply("LAB_ERROR:bad cmd"));
+    rest.remove_prefix(3);
+    if (!lab::takeNumber(rest, ':', len) || len < 1 || len > 32) return static_cast<void>(reply("LAB_ERROR:bad len"));
+    uint8_t bytes[32];
+    RenderLock lock;  // the panel is the render task's
+    if (!display.labReadRegister(cmd, bytes, static_cast<uint8_t>(len)))
+      return static_cast<void>(reply("LAB_ERROR:no register read on this panel"));
+    char hex[3 * 32 + 1] = {};
+    for (long i = 0; i < len; ++i) snprintf(hex + 3 * i, 4, "%02X ", bytes[i]);
+    return static_cast<void>(replyf("LAB_RD:%02X %s", cmd, hex));
+  }
+  if (arg.substr(0, 4) == "CMD:") {
+    const std::string_view hex = arg.substr(4);
+    uint8_t record[16];
+    if (hex.size() % 2 != 0 || hex.size() / 2 > sizeof(record) ||
+        (!hex.empty() && !ascii_parse::hexBytes(hex.data(), record, hex.size() / 2)))
+      return static_cast<void>(reply("LAB_ERROR:bad cmd"));
+    RenderLock lock;
+    if (!display.setLabCommand(hex.empty() ? nullptr : record, hex.size() / 2))
+      return static_cast<void>(reply("LAB_ERROR:command not taken"));
+    return static_cast<void>(replyf("LAB_OK:cmd %u", static_cast<unsigned>(hex.size() / 2)));
+  }
+  if (arg.substr(0, 3) == "SW:") {
+    std::string_view rest = arg.substr(3);
+    long switches = 0;
+    if (!lab::takeNumber(rest, ':', switches)) return static_cast<void>(reply("LAB_ERROR:bad switches"));
+    RenderLock lock;
+    if (!display.setLabSwitches(static_cast<uint32_t>(switches)))
+      return static_cast<void>(reply("LAB_ERROR:no switches on this panel"));
+    return static_cast<void>(replyf("LAB_OK:sw %ld", switches));
+  }
+  if (arg == "EV") {
+    char events[7 + 48 * 6 + 1] = "LAB_EV:";  // longer than replyf()'s line
+    RenderLock lock;
+    const size_t n = display.takeLabEvents(events + 7, sizeof(events) - 7);
+    return static_cast<void>(reply(std::string_view(events, 7 + n)));
   }
   if (arg.substr(0, 4) == "REG:") {
     const std::string_view hex = arg.substr(4);
