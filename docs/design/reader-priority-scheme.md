@@ -108,7 +108,9 @@ is read.
 - **X4:** during a waveform both buffers and the bus are free; #813 uses the bus, #819 lends the frame not being
   painted as on the X3. Between refreshes S is needed only as the carrier of the baseline, and a 14 ms seed moves that
   into RED. Every further deferred FAST while S is away left RED one frame behind until freeink-sdk 334b512 (#1067,
-  #1070), which writes the frame into RED at its finish.
+  #1070), which writes the frame into RED at its finish. On an X4 whose RAM ping-pong was cleared, the old code
+  stacked a build-through's pages and 334b512 kept them clean (2026-12-08); a panel whose OTP sets ping-pong keeps
+  RED itself and never showed it.
 
 **Lending, by the controllers' needs alone.**
 
