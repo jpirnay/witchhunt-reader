@@ -9,8 +9,9 @@
 // 12 pt, as CFF with and without subroutines and as TrueType (test/fixtures/fonts/README.md): what decoding a
 // charstring costs on a store miss. Then the stem fitter (TtfStemFit.h): the same glyphs unfitted, fitted and unfitted
 // again (fit_<font>_<pt>pt_plain, _fit, _plain2, and emboldened _bold, _boldfit), what measuring a face's references on
-// its 'o' costs, and the loop task's stack after it; fitted Caption at 14 pt must equal the host's hash. Ends with
-// "=== done ===".
+// its 'o' costs, and the loop task's stack after it; fitted Caption at 14 pt must equal the host's hash. Then the
+// same for every glyph of the book subsets of Devanagari, Bengali, Arabic and Myanmar at 12 pt, fitted with the
+// references of the face's script as a shaped run's glyphs are (fit_<script>_12pt_*). Ends with "=== done ===".
 //
 // Build & flash: pio run -e bench_ttf_raster -t upload
 #include <Arduino.h>
@@ -37,6 +38,14 @@ extern const uint8_t kCffFlatStart[] asm("_binary_test_fixtures_fonts_NotoSansJP
 extern const uint8_t kCffFlatEnd[] asm("_binary_test_fixtures_fonts_NotoSansJP_CffFlat_otf_end");
 extern const uint8_t kTrueTypeStart[] asm("_binary_test_fixtures_fonts_NotoSansJP_TrueType_ttf_start");
 extern const uint8_t kTrueTypeEnd[] asm("_binary_test_fixtures_fonts_NotoSansJP_TrueType_ttf_end");
+extern const uint8_t kDevanagariStart[] asm("_binary_test_fixtures_fonts_NotoSansDevanagari_Book_Regular_ttf_start");
+extern const uint8_t kDevanagariEnd[] asm("_binary_test_fixtures_fonts_NotoSansDevanagari_Book_Regular_ttf_end");
+extern const uint8_t kBengaliStart[] asm("_binary_test_fixtures_fonts_NotoSansBengali_Book_Regular_ttf_start");
+extern const uint8_t kBengaliEnd[] asm("_binary_test_fixtures_fonts_NotoSansBengali_Book_Regular_ttf_end");
+extern const uint8_t kArabicStart[] asm("_binary_test_fixtures_fonts_NotoNaskhArabic_Book_Regular_ttf_start");
+extern const uint8_t kArabicEnd[] asm("_binary_test_fixtures_fonts_NotoNaskhArabic_Book_Regular_ttf_end");
+extern const uint8_t kMyanmarStart[] asm("_binary_test_fixtures_fonts_NotoSansMyanmar_Book_Regular_ttf_start");
+extern const uint8_t kMyanmarEnd[] asm("_binary_test_fixtures_fonts_NotoSansMyanmar_Book_Regular_ttf_end");
 
 using namespace ttf;
 
@@ -171,12 +180,16 @@ bool flashRead(void* ctx, const uint32_t offset, void* dst, const uint32_t len) 
 }
 
 // The references as TtfFontSet::fitReferences() measures them: the OS/2 lines, then 'o' loaded (and emboldened) and
-// read. `us`: what that took.
+// read; for `script` (a shaped run's glyphs: FitScript::Shaped), that script's own characters. `us`: what that took.
 StemFitReferences measureReferences(Rasterizer& rasterizer, FontBytes& bytes, const Face& face, const uint32_t ppem26_6,
-                                    const bool bold, int64_t* us) {
+                                    const bool bold, const FitScript script, int64_t* us) {
   const int64_t start = esp_timer_get_time();
   StemFitReferences references = stemFitLines(face, ppem26_6);
-  const uint16_t o = glyphIndex(bytes, face, 'o');
+  const uint16_t o = script == FitScript::Default ? glyphIndex(bytes, face, 'o') : 0;
+  if (script != FitScript::Default &&
+      rasterizer.measureScript(bytes, face, ppem26_6, bold, script, &references) != Status::Ok) {
+    references.fits = false;
+  }
   if (o != 0) {
     EpdGlyph metrics{};
     Status status = rasterizer.load(bytes, face, o, ppem26_6, &metrics);
@@ -189,9 +202,10 @@ StemFitReferences measureReferences(Rasterizer& rasterizer, FontBytes& bytes, co
 
 // The stem fitter on a store miss: `glyphs` (or every glyph) at `points`, unfitted, fitted and unfitted again, then
 // emboldened without and with the fit. The block is the engine's for a family planned to 40 pt with every synthesis,
-// so the plain and fitted runs share it. `golden`: the fitted run's hash must equal it (0: not checked).
+// so the plain and fitted runs share it. `golden`: the fitted run's hash must equal it (0: not checked). `script`: the
+// references' script (measureReferences()).
 void benchStemFit(const char* name, FontBytes& bytes, const Face& face, const uint16_t* glyphs, const uint32_t count,
-                  const uint32_t points, const uint32_t golden) {
+                  const uint32_t points, const uint32_t golden, const FitScript script = FitScript::Default) {
   const uint32_t ppem = ppemFromPoints(points);
   Rasterizer rasterizer;
   if (!rasterizer.allocate(planScratch(face, ppemFromPoints(40), kPoolBytesFlash, true, true, true))) {
@@ -200,11 +214,12 @@ void benchStemFit(const char* name, FontBytes& bytes, const Face& face, const ui
   }
   int64_t regularUs = 0;
   int64_t boldUs = 0;
-  const StemFitReferences regular = measureReferences(rasterizer, bytes, face, ppem, false, &regularUs);
-  const StemFitReferences bold = measureReferences(rasterizer, bytes, face, ppem, true, &boldUs);
-  Serial.printf("fit_%s_%upt references: %lldus (bold %lldus), std %d/%d (bold %d/%d), x-height row %d of %d\n", name,
+  const StemFitReferences regular = measureReferences(rasterizer, bytes, face, ppem, false, script, &regularUs);
+  const StemFitReferences bold = measureReferences(rasterizer, bytes, face, ppem, true, script, &boldUs);
+  Serial.printf("fit_%s_%upt references: %lldus (bold %lldus), std %d/%d (bold %d/%d), x-height row %d of %d%s\n", name,
                 static_cast<unsigned>(points), regularUs, boldUs, regular.stdWidth[0], regular.stdWidth[1],
-                bold.stdWidth[0], bold.stdWidth[1], regular.xHeightRow, regular.xHeight);
+                bold.stdWidth[0], bold.stdWidth[1], regular.xHeightRow, regular.xHeight,
+                regular.fits && bold.fits ? "" : ", NOT FITTED");
   char label[40];
   snprintf(label, sizeof(label), "fit_%s_%upt_plain", name, static_cast<unsigned>(points));
   report(label, renderGlyphs(rasterizer, bytes, face, glyphs, count, ppem));
@@ -315,6 +330,20 @@ void benchJapanese(const char* name, const uint8_t* start, const uint8_t* end) {
   benchStemFit(label, bytes, face, kanji, kKanjiCount, 12, 0);
 }
 
+// One of the four scripts the fitter fits by its own characters (design 2.13): every glyph of its book subset at 12 pt,
+// with the references of the face's script, as TtfFont fits a shaped run's glyph keys.
+void benchShaped(const char* name, const uint8_t* start, const uint8_t* end) {
+  FontBytes bytes(start, static_cast<uint32_t>(end - start));
+  Face face;
+  if (parseFace(bytes, &face) != FaceStatus::Ok) {
+    Serial.printf("%s: parse FAILED\n", name);
+    return;
+  }
+  Serial.printf("%s: font %u B, %u glyphs\n", name, static_cast<unsigned>(bytes.size()),
+                static_cast<unsigned>(face.numGlyphs));
+  benchStemFit(name, bytes, face, nullptr, face.numGlyphs, 12, 0, FitScript::Shaped);
+}
+
 }  // namespace
 
 void setup() {
@@ -382,6 +411,12 @@ void setup() {
   benchJapanese("cff_flat", kCffFlatStart, kCffFlatEnd);
   benchJapanese("cff_subrs", kCffStart, kCffEnd);
   Serial.printf("after the Japanese runs: heap %u B\n", freeHeap());
+
+  benchShaped("devanagari", kDevanagariStart, kDevanagariEnd);
+  benchShaped("bengali", kBengaliStart, kBengaliEnd);
+  benchShaped("arabic", kArabicStart, kArabicEnd);
+  benchShaped("myanmar", kMyanmarStart, kMyanmarEnd);
+  Serial.printf("after the shaped runs: heap %u B\n", freeHeap());
   Serial.println("=== done ===");
 }
 
