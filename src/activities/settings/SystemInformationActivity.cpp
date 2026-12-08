@@ -282,7 +282,7 @@ void SystemInformationActivity::render(RenderLock&&) {
   const char* panelOptionState = nullptr;
   const size_t panelOptionCount = display.panelOptions(panelOptionBytes, sizeof(panelOptionBytes), &panelOptionState);
   const bool hasPanelOptions = panelOptionState != nullptr;
-  drawSection(tr(STR_SEC_VERSION), 5 + (kExperimentalBoard ? 1 : 0) + (hasPanelOptions ? 2 : 0));
+  drawSection(tr(STR_SEC_VERSION), 5 + (kExperimentalBoard ? 1 : 0) + (hasPanelOptions ? 3 : 0));
   drawRow(tr(STR_FW_VERSION), status.version);
   drawRow(tr(STR_DISPLAY_SDK), status.displaySdk);
   drawRow(tr(STR_DEVICE), std::string(status.deviceType) + " (" + std::to_string(status.displayWidth) + " x " +
@@ -291,13 +291,16 @@ void SystemInformationActivity::render(RenderLock&&) {
   drawRow(tr(STR_DISPLAY_CONTROLLER), status.displayController);
   if (hasPanelOptions) {
     drawRow("RAM ping-pong", panelOptionState);
-    char optionBuf[40] = "";
-    size_t used = 0;
-    for (size_t i = 0; i < panelOptionCount && used + 3 < sizeof(optionBuf); ++i) {
-      used += static_cast<size_t>(
-          snprintf(optionBuf + used, sizeof(optionBuf) - used, i ? " %02X" : "%02X", panelOptionBytes[i]));
+    // Six bytes a row: the value column is half the screen. Byte 7, the first of the second row, is 0x37's byte F.
+    for (size_t first = 0; first < panelOptionCount; first += 6) {
+      char optionBuf[24] = "";
+      size_t used = 0;
+      for (size_t i = first; i < panelOptionCount && i < first + 6; ++i) {
+        used += static_cast<size_t>(
+            snprintf(optionBuf + used, sizeof(optionBuf) - used, i > first ? " %02X" : "%02X", panelOptionBytes[i]));
+      }
+      drawRow(first == 0 ? "0x2D" : "", optionBuf);
     }
-    drawRow("0x2D", optionBuf);
   }
   // The profile, not just "X3"/"X4": the per-batch panel variants select different
   // sibling profiles, and that distinction is what makes two field reports comparable.
