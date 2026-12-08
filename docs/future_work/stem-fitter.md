@@ -2,7 +2,9 @@
 
 The stem fitter (`lib/EpdFont/ttf/TtfStemFit.cpp`, record `docs/design/stem-fitter.md`) was measured on the host:
 point for point against its reference, and against FreeType's auto-hinter on 2-bit images. On devices, the X3
-measured its time and the X4 Pro was compared with the auto-hinter through the camera, both on 2026-12-07.
+measured its time and the X4 Pro was compared with the auto-hinter through the camera, both on 2026-12-07. On
+2026-12-08 both boards compared a Latin TTF with its `.cpfont` and drew the four shaped scripts (design 4, "`.cpfont`
+and the shaped scripts, on the X4 Pro and the X3").
 
 ## Time on the C3
 
@@ -19,9 +21,10 @@ fitted regular glyph takes 1.25-1.55 times as long as an unfitted one, against 1
 ## The look on the panels
 
 The X4 Pro A/B covered a Song/Ming CJK font (Noto Serif SC) and a Latin serif (Merriweather) at 10, 12 and 14 pt
-(design 4, "On the X4 Pro"). Fitted, both measured as FreeType's auto-hinter does. Still to do:
+(design 4, "On the X4 Pro"). Fitted, both measured as FreeType's auto-hinter does. Both boards then drew Bitter as a
+TTF and as `.cpfont` files: fitted, it measured as the auto-hinted `.cpfont` on each. Still to do:
 
-- run the same on the X3;
+- a CJK page on the X3;
 - a sans CJK font and a Latin sans.
 
 The camera resolves about 2.7 camera pixels per panel pixel, and the `SCREENSHOT` holds only the B/W plane, so
@@ -45,10 +48,13 @@ device.
 
 ## Shaped scripts
 
-Devanagari, Bengali, Arabic and Myanmar are fitted by their own characters' references (design 2.13). Their look was
-measured only on the host (design 4, "Shaped scripts, on the host"); the X3 timed them (design 5). Still to do:
+Devanagari, Bengali, Arabic and Myanmar are fitted by their own characters' references (design 2.13). The host
+measured them (design 4, "Shaped scripts, on the host"), the X3 timed them (design 5), and both boards drew them
+at 10-14 pt, fitted and unfitted. Devanagari, Bengali and Myanmar stems came out even (design 4, "`.cpfont` and the
+shaped scripts"). Still to do:
 
-- Look at Devanagari words, joined Arabic words and Myanmar on a panel, fitted and unfitted, at 10-14 pt.
+- Arabic on a panel: its pages were drawn, but the stem measure counts only vertical stems, and nothing measured
+  the joins. Look at joined words.
 - Arabic at 10 pt: four join glyphs come out worse with the y width from tatweel than from lam. See whether a word
   shows it.
 - Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam and Sinhala are drawn unfitted. FreeType has blue

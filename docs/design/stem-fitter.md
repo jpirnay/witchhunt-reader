@@ -418,7 +418,59 @@ a code point's glyph was fitted before 2.13.
   that sit above the line as well (Vedic signs, Myanmar's reduplication signs). For every base with a flat top at the line, the gap between it and
   a mark changed by less than half a pixel.
 
-None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md`).
+The panels' figures for Devanagari, Bengali and Myanmar are in the next section.
+
+### `.cpfont` and the shaped scripts, on the X4 Pro and the X3
+
+A second A/B was run on 2026-12-08 on both boards. The builds differed only in `kStemFitVersion`: 0 (off) and 2. Each
+build drew one page per font, in 2-bit AA, at 10, 12 and 14 pt:
+
+- Bitter, the weight 500 instance of the Google variable font (TrueType), drawn by the engine;
+- the same instance as two `.cpfont` files. One was converted with CrossPoint's default load flags (`FT_LOAD_RENDER`),
+  one with the auto-hinter forced, as this fork's converters do (`fontconvert_sdcard.py`). An instance of a Google
+  variable font keeps a 7-byte `prep` and no other instructions, and that stops FreeType from auto-hinting it, so
+  the default flags draw it unhinted. Both `.cpfont` pages drew the same bytes under both builds;
+- Noto Sans Devanagari, Noto Sans Bengali, Noto Naskh Arabic and Noto Sans Myanmar, drawn by the engine. The X3 drew
+  its card's own versions of the Devanagari and Bengali fonts.
+
+The camera could not separate the builds: the same page differed by 5-10 levels between runs a few minutes apart, as
+much as the builds did. The figures come from the `SCREENSHOT`'s B/W plane. A black pixel belongs to a vertical stem
+if its column of black is at least 6, 7 or 8 rows long (10, 12, 14 pt). Each pixel row of a stem is counted by the
+stem's width there. The tables give the share of stem rows at a width, X4 Pro / X3.
+
+| Bitter | 10 pt, 2 px | 10 pt, 3 px | 14 pt, 3 px | 14 pt, 4 px or more |
+|---|---|---|---|---|
+| `.cpfont`, default flags | .462 / .462 | .285 / .284 | .537 / .536 | .172 / .178 |
+| TTF, unfitted | .486 / .488 | .285 / .284 | .535 / .535 | .170 / .177 |
+| `.cpfont`, auto-hinter | .713 / .716 | .053 / .053 | .650 / .648 | .055 / .067 |
+| TTF, fitted | .712 / .712 | .050 / .051 | .634 / .630 | .052 / .064 |
+
+At 12 pt Bitter's stems are close to a whole 3 px, and all four pages draw them alike (3 px: .57-.62).
+
+| 12 pt, unfitted → fitted | 2 px | 3 px |
+|---|---|---|
+| Devanagari | .289 → .664 / .281 → .656 | .434 → .042 / .428 → .032 |
+| Bengali | .274 → .667 / .260 → .653 | .426 → .040 / .422 → .036 |
+| Myanmar | .375 → .416 / .382 → .413 | .193 → .051 / .195 → .052 |
+
+At 10 pt the share at 3 px falls as well (Devanagari .109 → .053 / .099 → .037, Bengali .077 → .049 / .055 → .032,
+Myanmar .141 → .055 / .141 → .054). At 14 pt Devanagari and Bengali gather on 3 px (Devanagari .515 → .561 / .506 →
+.549, Bengali .483 → .562 / .461 → .537), and Myanmar moves from 3 px to 2 px. Arabic is left out: its strokes run
+along the line, and this measure counts only vertical stems.
+
+Controls: the `.cpfont` pages were bit-identical between the builds, and a repeated TTF page equalled its first shot.
+On the X3 only the status-bar clock differed, so the page bodies were compared.
+
+In short:
+
+- Unfitted, the engine's TTF measures as the `.cpfont` from CrossPoint's default flags. Fitted, it measures as the
+  auto-hinted `.cpfont`, on both boards.
+- At 12 pt, unfitted, Devanagari and Bengali stems split between 2 and 3 px. Fitted, 3 px rows fall from about two
+  in five to one in twenty-five; in Myanmar from one in five to one in twenty.
+- On Bitter the two boards agree to .012. The shaped scripts differ by up to .025, with other font versions on the X3.
+
+![Bitter 10 pt, B/W plane](../images/stem-fitter/bitter-10pt-bw.png)
+![Noto Sans Devanagari 12 pt, B/W plane](../images/stem-fitter/devanagari-12pt-bw.png)
 
 ## 5. Tests and cost
 
@@ -541,8 +593,8 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
 The device checks are listed in `docs/future_work/stem-fitter.md`:
 
 - a page timed with a cold store, fitted and unfitted (section 5);
-- the look on the X3, and of sans fonts (the X4 Pro A/B is in section 4);
+- CJK on the X3, and sans fonts (the A/Bs are in section 4);
 - B/W pages, where a 0.75 px hairline turns black;
 - synthetic bold and italic;
-- the shaped scripts on a panel, and rules for the eight without them;
+- Arabic joins on a panel, and rules for the eight shaped scripts without them;
 - whether to offer a setting.
