@@ -70,18 +70,6 @@ Not measured.
 **Next step.** Keep B's build through page turns where the lend is a PSRAM arena, then measure a fast reader's chapter
 crossings on the X4 Pro and the Picco.
 
-## The X4: RED one frame behind after a deferred single-buffer FAST
-
-**Open.** A blocking single-buffer FAST on the SSD1677 rewrites both RAM planes with the page after its waveform; a
-deferred one does not (`Ssd1677Driver::displayImpl()` resyncs only when not async, `displayStart()`). While the
-secondary buffer is away (a C build in single-buffer fast differential, a build-through), each further deferred FAST
-leaves RED one frame behind: a second page drawn during a borrowed build diffs against RED two frames back (#813). The
-`Pass::Redraw` cleanup writes the page to RED, so a page that gets its gray during the build is reseeded; with AA off
-nothing is. By the code, not seen on a panel.
-
-**Next step.** Reseed RED in the deferred finish of a single-buffer FAST (`Ssd1677Driver::displayFinish()`), on
-`witchhunt`. Check: three FAST turns during a build with AA off, no ghost by eye.
-
 ## The X3 and the T5S3: the build idles through its page's refresh (V7)
 
 **Open.** On the X4 the chapter build runs through the refresh of the page it drew (#813); on the Picco and the
