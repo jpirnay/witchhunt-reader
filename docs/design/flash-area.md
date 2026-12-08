@@ -163,6 +163,8 @@ key does not change (host test `HyphenationPacksTest`). Breaks are the same as f
 end: measured on the host over the test word lists, a German or Russian word needs about 25 page reads, Swedish,
 Dutch, Czech, Ukrainian and Hungarian 16 to 21, Spanish 9, French, Polish and the smaller Latin tries 3 to 5, and a
 trie of 4 KB or less (Belarusian, Italian, Portuguese, Catalan, Finnish, Turkish, the Indic languages) none once read.
+On an X4 (2026-12-08, DejaVu Sans 16 pt with a warm glyph log) a 107-page German chapter built in 18.8 s with the
+trie read from the card, against 3.5 s (112 pages) with hyphenation off: the fallback keeps the breaks, not the speed.
 The boot log says `[HYP] no hyphenation store: the tries of books in other languages are read from the card`.
 
 **What shows it.** System Information's Flash section has a **Flash area** row ("spiffs 3.4 MB"; "PSRAM + card" or
