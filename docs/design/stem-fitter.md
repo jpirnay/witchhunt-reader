@@ -502,13 +502,34 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
 
   - The fit costs 48-55 % less, as the instructions said. Fitted over unfitted, Latin went from 1.63-1.77 to
     1.28-1.36, TrueType Japanese from 1.67-2.00 to 1.31-1.45, CFF Japanese from 2.05-2.16 to 1.51-1.55.
-  - The bold CFF fit gained less: 21 % for kana and kanji and 39 % for the dense kanji. Its instructions halved as
-    the others did, but each cost 40-70 % more than in the regular CFF fit. The code and the counts are the same,
-    so the cause is most likely the flash cache. The C3 runs code from flash through a 16 KB cache, and the CFF
-    loader, embolden, the fit and the raster together come close to that size. Which code evicts which depends on
-    where the linker put it, and the firmware's layout is not the bench's.
-  - In the same way, the unfitted CFF glyphs take 1-2 % longer in the new image (528 to 540 µs). The 120 more
-    instructions explain about 1.5 µs of that.
+  - The bold CFF fit gained less in this image, 21 % for kana and kanji and 39 % for the dense kanji, and unfitted
+    CFF glyphs took 1-2 % longer. Yet the bold fit's instructions halved as the others did, and the unfitted load
+    runs only 0.3 % more. CFF times depend on where the linker puts the code, as the layout test below shows.
+- The shaped scripts, on the X3, 2026-12-08: the bench also draws the book subsets of the four scripts of 2.13
+  (`test/fixtures/fonts/`), every glyph at 12 pt, fitted with the references of the face's script as a shaped run's
+  glyphs are. Two runs of each build; all 105 outputs hash the same in all four runs.
+
+  | Book subset, 12 pt | Glyphs | Unfitted | Fitted, before | Fitted, now | Added, before | Added, now |
+  |---|---|---|---|---|---|---|
+  | Noto Sans Devanagari | 403 | 344 µs | 586 µs | 457 µs | 242 µs | 113 µs |
+  | Noto Sans Bengali | 315 | 338 µs | 569 µs | 445 µs | 231 µs | 107 µs |
+  | Noto Naskh Arabic | 303 | 285 µs | 460 µs | 370 µs | 175 µs | 85 µs |
+  | Noto Sans Myanmar | 470 | 322 µs | 491 µs | 401 µs | 169 µs | 79 µs |
+
+  Fitted over unfitted went from 1.52-1.70 to 1.25-1.33, and in synthetic bold from 1.31-1.38 to 1.17-1.21. A script's
+  references take 0.7-1.6 ms, and 0.7-3.8 ms in synthetic bold, once per face, size and weight: they load the
+  script's line and standard characters.
+- A layout test, in that larger image (1.1 MB). Three builds ran twice each: master's fitter, master's fitter with
+  1,152 bytes of code that never runs added to `TtfStemFit.cpp` (as much as the speed-ups add), and the new fitter.
+  - The padding alone made unfitted CFF glyphs 1-6 % slower, 6-16 % in synthetic bold. It moved master's CFF fit by
+    up to 84 µs.
+  - TrueType, Latin and the shaped scripts moved by about 1 %, except the row that reads 8 KB of other flash per
+    glyph.
+  - With the new fitter, unfitted CFF glyphs were 3-9 % slower than with master's, within what the padding did. The
+    CFF differences come from where the code falls in the C3's 16 KB flash cache, not from the new code.
+  - The new fitter's own cost held from one image to the other: 426 and 430 µs for the dense CFF kanji, 100 and 99
+    µs for Latin at 12 pt.
+  - A CFF change timed on the C3 needs the same layout on both sides, or a padded control like this one.
 - RAM:
   - the tables take 1,840 bytes in the scratch block's cell pool, between `load()` and `rasterize()`, which no
     other step uses then (`static_assert` in `setPlan()`), and nothing per point;
@@ -519,8 +540,7 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
 
 The device checks are listed in `docs/future_work/stem-fitter.md`:
 
-- a page timed with a cold store, fitted and unfitted, and the bold CFF fit in the firmware's own code layout
-  (section 5);
+- a page timed with a cold store, fitted and unfitted (section 5);
 - the look on the X3, and of sans fonts (the X4 Pro A/B is in section 4);
 - B/W pages, where a 0.75 px hairline turns black;
 - synthetic bold and italic;
