@@ -612,6 +612,10 @@ bool HalDisplay::keepsDeferredGrayPass() const {
   return controller != nullptr && (strcmp(controller, "SSD2677") == 0 || strcmp(controller, "UC8253") == 0);
 }
 
+size_t HalDisplay::panelOptions(uint8_t* bytes, size_t cap, const char** state) const {
+  return einkDisplay.getPanelOptions(bytes, cap, state);
+}
+
 void HalDisplay::finishDisplayAsync() {
   HalSpiBus::Lock spiLock;
   einkDisplay.finishDisplayAsync();

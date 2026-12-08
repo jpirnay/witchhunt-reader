@@ -2,6 +2,7 @@
 
 #include <FlashLangPartition.h>
 #include <GfxRenderer.h>
+#include <HalDisplay.h>
 #include <I18n.h>
 
 #include <algorithm>
@@ -276,13 +277,28 @@ void SystemInformationActivity::render(RenderLock&&) {
 
   const auto& status = *status_;
 
-  drawSection(tr(STR_SEC_VERSION), 5 + (kExperimentalBoard ? 1 : 0));
+  // TEST (#1067): the X4 SSD1677's display options as read at boot (0x2D), byte 7 holding RAM ping-pong (0x40).
+  uint8_t panelOptionBytes[11] = {};
+  const char* panelOptionState = nullptr;
+  const size_t panelOptionCount = display.panelOptions(panelOptionBytes, sizeof(panelOptionBytes), &panelOptionState);
+  const bool hasPanelOptions = panelOptionState != nullptr;
+  drawSection(tr(STR_SEC_VERSION), 5 + (kExperimentalBoard ? 1 : 0) + (hasPanelOptions ? 2 : 0));
   drawRow(tr(STR_FW_VERSION), status.version);
   drawRow(tr(STR_DISPLAY_SDK), status.displaySdk);
   drawRow(tr(STR_DEVICE), std::string(status.deviceType) + " (" + std::to_string(status.displayWidth) + " x " +
                               std::to_string(status.displayHeight) + " px)");
   if (kExperimentalBoard) drawRow(tr(STR_BOARD_SUPPORT), tr(STR_BOARD_EXPERIMENTAL));
   drawRow(tr(STR_DISPLAY_CONTROLLER), status.displayController);
+  if (hasPanelOptions) {
+    drawRow("RAM ping-pong", panelOptionState);
+    char optionBuf[40] = "";
+    size_t used = 0;
+    for (size_t i = 0; i < panelOptionCount && used + 3 < sizeof(optionBuf); ++i) {
+      used += static_cast<size_t>(
+          snprintf(optionBuf + used, sizeof(optionBuf) - used, i ? " %02X" : "%02X", panelOptionBytes[i]));
+    }
+    drawRow("0x2D", optionBuf);
+  }
   // The profile, not just "X3"/"X4": the per-batch panel variants select different
   // sibling profiles, and that distinction is what makes two field reports comparable.
   drawRow(tr(STR_DIAG_BOARD_PROFILE), status.boardProfile);

@@ -75,6 +75,9 @@ class HalDisplay {
   // By the SDK's controller identity, so a Picco with an SSD1677 panel keeps the inline pass it has. The X3's UC8253
   // answers true as well, which changes nothing there: it defers for asyncRefreshHoldsFrameBuffer().
   bool keepsDeferredGrayPass() const;
+  // TEST (#1067): the panel controller's display-option bytes as the driver read them at begin(), and what it did
+  // about RAM ping-pong; 0 and a null state where the driver reads none (only the X4's SSD1677 does).
+  size_t panelOptions(uint8_t* bytes, size_t cap, const char** state) const;
   void finishDisplayAsync();
   bool isRefreshPending() const;
   // The pending refresh's waveform still runs (the panel's BUSY line); its finish is still owed after it ends.
