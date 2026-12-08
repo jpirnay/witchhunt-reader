@@ -387,12 +387,12 @@ void SystemInformationActivity::render(RenderLock&&) {
     batteryLabel += ")";
   }
   drawRow(tr(STR_BATTERY), batteryLabel);
-  // What the gauge counts that percentage against. A design capacity of 3000 mAh is TI's default, not the cell: the
-  // percentage then moves at a fraction of the real rate (see SystemStatus::gauge).
+  // The gauge's own numbers behind that percentage: remaining / full charge, and the design capacity the full charge
+  // is learned from. A design capacity of 3000 mAh is TI's default, not the cell (see SystemStatus::gauge).
   if (hasGauge) {
-    char capacityBuf[24];
-    snprintf(capacityBuf, sizeof(capacityBuf), "%u / %u mAh", static_cast<unsigned>(status.gauge.designMah),
-             static_cast<unsigned>(status.gauge.fullChargeMah));
+    char capacityBuf[28];
+    snprintf(capacityBuf, sizeof(capacityBuf), "%u / %u / %u mAh", static_cast<unsigned>(status.gauge.remainingMah),
+             static_cast<unsigned>(status.gauge.fullChargeMah), static_cast<unsigned>(status.gauge.designMah));
     drawRow(tr(STR_GAUGE_CAPACITY), capacityBuf);
   }
 
