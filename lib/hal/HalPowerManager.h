@@ -210,6 +210,10 @@ class HalPowerManager {
   // on every board whose profile sets no design capacity.
   void serviceGaugeCapacityLoad();
 
+  // The BQ27220's design and full-charge capacity in mAh, which its percentage is counted against: what shows
+  // whether serviceGaugeCapacityLoad() has taken. false on a board without a BQ27220 or when the read fails.
+  bool readGaugeCapacity(uint16_t& designMah, uint16_t& fullChargeMah) const;
+
   // RAII helper class to manage power saving locks
   // Usage: create an instance of Lock in a scope to disable power saving, for example when running a task that needs
   // full performance. When the Lock instance is destroyed (goes out of scope), power saving will be re-enabled.
