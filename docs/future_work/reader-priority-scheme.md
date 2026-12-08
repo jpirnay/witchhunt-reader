@@ -25,17 +25,24 @@ second, two-pass refresh about 0.65 s later (decision D1, option A). A true one-
 strips against the old frame still in the write buffer, and an SDK start that takes a staged mask (D1, option C):
 possible by the controllers' needs, not measured.
 
-## Build-through pages never get their gray (V3)
+## Build-through pages get their gray only after the build (V3)
 
-**Open.** On a chapter's last `BG_BUILD_THROUGH_PAGES` (3) pages Background-B keeps the borrowed buffer through the
-turns (X3, X4). Those pages go out B/W, and nothing arms their gray when B gives the buffer back. X4, 2.53 bench: page
-71 of 74 shown during the build-through with no AA line, build done 0.3 s later, next press 1.3 s after that.
+**Partly done.** On a chapter's last four pages Background-B keeps the borrowed buffer through the turns while it lays
+out the next chapter (X3, X4; `BG_BUILD_THROUGH_PAGES`, which also says when that happens: only when the next chapter
+was not cached before). A page turned to while that build runs goes out B/W. The page still on screen when B gives the
+buffer back now gets its gray then (`serviceBuildThroughGray()`, `BuildThroughGate::owedGray()`); before, it stayed B/W
+until the next turn (X4, 2.53 bench: page 71 of 74 shown during the build-through with no AA line, build done 0.3 s
+later, next press 1.3 s after that). A page turned past while the build ran never gets it. Not yet checked on a
+panel.
 
 **Where.** `EpubReaderActivity::recoverSecondaryBufferIfNeeded()` (keeps B's borrow through the turn),
-`renderContents()` (AA gated on a resident buffer), `endBackgroundBorrow()` (re-arms nothing).
+`renderContents()` (AA gated on a resident buffer), `serviceBuildThroughGray()` (the gray once the buffer is back).
 
-**Next step.** The `Pass::Redraw` treatment for a build-through page, whose build also holds the secondary buffer as
-its arena; or, at the least, arm the gray for the page still on screen when B gives the buffer back.
+**Next step.** First the check: on the X3 and the X4, turn into the last four pages of a chapter that is not cached
+(a contents jump to its last page), turn once more while B builds, then stay on the page. Expected: "AA owed after the
+build-through" in the log, then the deferred AA line, and gray on the panel. Then the `Pass::Redraw` treatment for a
+build-through page, whose build also holds the secondary buffer as its arena: the gray between two slices, as a chapter
+build's own page gets it (#823).
 
 ## Look-ahead lends the frame on screen (V2 (ii), decision D5)
 
