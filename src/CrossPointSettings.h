@@ -919,8 +919,9 @@ class CrossPointSettings {
   uint8_t showBookmarksOnHome = 1;
   uint8_t showFileTransferOnHome = 1;
   uint8_t showWeatherOnHome = 1;
-  // Reading statistics: an option of ReadingStatsLimits.h's table, not seconds. Defaults: 30 s.
+  // Reading statistics: options of ReadingStatsLimits.h's tables, not seconds. Defaults: 30 s and 90 s.
   uint8_t minSessionTime = ReadingStatsLimits::MIN_SESSION_DEFAULT;
+  uint8_t idleTimeThreshold = ReadingStatsLimits::IDLE_TIME_THRESHOLD_DEFAULT;
   // Include release candidate builds when checking for OTA updates.
   uint8_t includeBetaUpdates = 0;
   // Accept any TLS certificate on https requests (1 = skip validation).

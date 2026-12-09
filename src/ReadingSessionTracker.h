@@ -7,7 +7,8 @@
 //
 // Design notes
 //   - Idle-clamped (CrossPet/KOReader pattern). Each page-turn delta is capped
-//     at MAX_IDLE_MS, so leaving a book open overnight doesn't poison totals.
+//     at the Idle Time Threshold, so leaving a book open overnight doesn't
+//     poison totals.
 //   - Two clock sources, mandatory dual-track:
 //       * elapsedMs accumulator driven by millis() — always correct, survives
 //         a never-synced HalClock.
@@ -26,15 +27,12 @@
 //     (ReadingStatsLimits.h).
 class ReadingSessionTracker {
  public:
-  // Maximum gap (millis) between two activity events that still counts toward
-  // session time. Beyond this, the gap is treated as idle and dropped.
-  static constexpr uint32_t MAX_IDLE_MS = 90 * 1000;
-
   // What the settings ask of a session, in seconds (ReadingStatsLimits.h). Asked each time it is needed rather than
   // handed over at boot: Quick Resume opens a book before the boot's deferred work runs. Defined with the settings
   // (ReadingStatsLimits.cpp); the host test defines its own.
   struct Limits {
-    uint32_t minSessionSeconds;  // a sitting shorter than this is not recorded
+    uint32_t minSessionSeconds;         // a sitting shorter than this is not recorded
+    uint32_t idleTimeThresholdSeconds;  // the most one page counts; the rest of its time is idle
   };
   static Limits limits();
 

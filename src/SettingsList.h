@@ -635,8 +635,9 @@ inline void buildSettings(const RowSink& emit) {
                            StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_SKIP_HTTPS_VALIDATION, &CrossPointSettings::skipHttpsValidation,
                            "skipHttpsValidation", StrId::STR_CAT_SYSTEM));
-  // On the device under the Reading Stats row (SettingsActivity), whose figures it decides.
+  // On the device under the Reading Stats row (SettingsActivity), whose figures they decide.
   emit(ReadingStatsLimitOption::minSessionRow());
+  emit(ReadingStatsLimitOption::idleTimeThresholdRow());
   // Set from the reader menu's picker, so it stays out of the settings screen.
   emit(SettingInfo::Value(StrId::STR_AUTO_TURN_SECONDS, &CrossPointSettings::autoTurnSeconds, {5, 120, 1},
                           "autoTurnSeconds"));

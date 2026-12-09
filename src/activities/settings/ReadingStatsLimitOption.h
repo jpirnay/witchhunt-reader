@@ -30,4 +30,15 @@ inline SettingInfo minSessionRow() {
   return row;
 }
 
+inline SettingInfo idleTimeThresholdRow() {
+  auto row = SettingInfo::Enum(StrId::STR_IDLE_TIME_THRESHOLD, &CrossPointSettings::idleTimeThreshold, {},
+                               "idleTimeThreshold", StrId::STR_CAT_SYSTEM);
+  row.withDynamicOptions([](const void*) { return ReadingStatsLimits::IDLE_TIME_THRESHOLD_COUNT; },
+                         [](const void*, const uint8_t option) {
+                           return durationLabel(ReadingStatsLimits::idleTimeThresholdSeconds(option));
+                         })
+      .withSelectorActivity();
+  return row;
+}
+
 }  // namespace ReadingStatsLimitOption

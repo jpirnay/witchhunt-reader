@@ -137,7 +137,7 @@ void SettingsActivity::buildRows() {
       sawIncludeBetaUpdates = true;
       return;
     }
-    if (enriched.nameId == StrId::STR_MIN_SESSION_TIME) {
+    if (enriched.nameId == StrId::STR_MIN_SESSION_TIME || enriched.nameId == StrId::STR_IDLE_TIME_THRESHOLD) {
       readingStatsRows.push_back(enriched);
       return;
     }
