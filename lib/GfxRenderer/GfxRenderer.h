@@ -560,6 +560,10 @@ class GfxRenderer {
   bool hasSecondaryBuffer() const { return display.hasSecondaryBuffer(); }
   bool keepsPreviousFrame() const { return display.keepsPreviousFrame(); }
   bool secondaryHoldsFrameOnScreen() const { return display.secondaryHoldsFrameOnScreen(); }
+  // The same in either polarity: in Dark Mode the host buffers keep the frame as drawn, which is what
+  // syncWriteBufferFromDisplayed() copies and syncRedRamFromFrameBuffer() inverts for the panel. See
+  // HalDisplay::displayedFrame.
+  bool secondaryHoldsDisplayedFrame() const { return display.displayedFrame() != nullptr; }
   // Borrow/return variant of release/realloc: the block never enters the heap,
   // so nothing can allocate inside it and the return cannot fail. See
   // FreeInkDisplay::borrowSecondaryBuffer.
