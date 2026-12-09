@@ -690,13 +690,13 @@
       "files": [
         {
           "name": "NotoNaskhArabic/NotoNaskhArabic-Bold.ttf",
-          "size": 261352,
-          "crc32": 2488840503
+          "size": 281884,
+          "crc32": 3643048223
         },
         {
           "name": "NotoNaskhArabic/NotoNaskhArabic-Regular.ttf",
-          "size": 261600,
-          "crc32": 3703577629
+          "size": 281988,
+          "crc32": 3736188132
         }
       ]
     },
@@ -712,13 +712,13 @@
       "files": [
         {
           "name": "NotoSansArabic/NotoSansArabic-Bold.ttf",
-          "size": 233044,
-          "crc32": 2275605681
+          "size": 249336,
+          "crc32": 3213304591
         },
         {
           "name": "NotoSansArabic/NotoSansArabic-Regular.ttf",
-          "size": 232704,
-          "crc32": 381995503
+          "size": 248968,
+          "crc32": 2820305277
         }
       ]
     },
@@ -734,13 +734,13 @@
       "files": [
         {
           "name": "NotoSansBengali/NotoSansBengali-Bold.ttf",
-          "size": 193780,
-          "crc32": 3295404897
+          "size": 209728,
+          "crc32": 66877470
         },
         {
           "name": "NotoSansBengali/NotoSansBengali-Regular.ttf",
-          "size": 194508,
-          "crc32": 1705345350
+          "size": 210440,
+          "crc32": 2369730857
         }
       ]
     },
@@ -756,13 +756,13 @@
       "files": [
         {
           "name": "NotoSansDevanagari/NotoSansDevanagari-Bold.ttf",
-          "size": 266580,
-          "crc32": 2599427370
+          "size": 285580,
+          "crc32": 2704173218
         },
         {
           "name": "NotoSansDevanagari/NotoSansDevanagari-Regular.ttf",
-          "size": 269804,
-          "crc32": 3016022005
+          "size": 285904,
+          "crc32": 1962477739
         }
       ]
     },
@@ -816,13 +816,13 @@
       "files": [
         {
           "name": "NotoSansGujarati/NotoSansGujarati-Bold.ttf",
-          "size": 237024,
-          "crc32": 2688844120
+          "size": 253244,
+          "crc32": 844694625
         },
         {
           "name": "NotoSansGujarati/NotoSansGujarati-Regular.ttf",
-          "size": 238396,
-          "crc32": 2489311264
+          "size": 254592,
+          "crc32": 1800395820
         }
       ]
     },
@@ -838,13 +838,13 @@
       "files": [
         {
           "name": "NotoSansGurmukhi/NotoSansGurmukhi-Bold.ttf",
-          "size": 117100,
-          "crc32": 298265558
+          "size": 132956,
+          "crc32": 2483787927
         },
         {
           "name": "NotoSansGurmukhi/NotoSansGurmukhi-Regular.ttf",
-          "size": 116768,
-          "crc32": 1210157278
+          "size": 132608,
+          "crc32": 3815678588
         }
       ]
     },
@@ -860,13 +860,13 @@
       "files": [
         {
           "name": "NotoSansHebrew/NotoSansHebrew-Bold.ttf",
-          "size": 109840,
-          "crc32": 957899077
+          "size": 125840,
+          "crc32": 4129104704
         },
         {
           "name": "NotoSansHebrew/NotoSansHebrew-Regular.ttf",
-          "size": 109196,
-          "crc32": 195019135
+          "size": 125200,
+          "crc32": 1816514531
         }
       ]
     },
@@ -914,13 +914,13 @@
       "files": [
         {
           "name": "NotoSansKannada/NotoSansKannada-Bold.ttf",
-          "size": 215536,
-          "crc32": 2389245400
+          "size": 234268,
+          "crc32": 3543663913
         },
         {
           "name": "NotoSansKannada/NotoSansKannada-Regular.ttf",
-          "size": 216588,
-          "crc32": 2282184591
+          "size": 235312,
+          "crc32": 3426006601
         }
       ]
     },
@@ -936,13 +936,13 @@
       "files": [
         {
           "name": "NotoSansMalayalam/NotoSansMalayalam-Bold.ttf",
-          "size": 157276,
-          "crc32": 3093068215
+          "size": 173144,
+          "crc32": 3060845830
         },
         {
           "name": "NotoSansMalayalam/NotoSansMalayalam-Regular.ttf",
-          "size": 158060,
-          "crc32": 2833100757
+          "size": 173880,
+          "crc32": 1703405656
         }
       ]
     },
@@ -958,13 +958,13 @@
       "files": [
         {
           "name": "NotoSansMyanmar/NotoSansMyanmar-Bold.ttf",
-          "size": 235856,
-          "crc32": 89567689
+          "size": 254788,
+          "crc32": 3186192089
         },
         {
           "name": "NotoSansMyanmar/NotoSansMyanmar-Regular.ttf",
-          "size": 240256,
-          "crc32": 4280863031
+          "size": 256456,
+          "crc32": 3347578859
         }
       ]
     },
@@ -980,13 +980,13 @@
       "files": [
         {
           "name": "NotoSansOriya/NotoSansOriya-Bold.ttf",
-          "size": 212420,
-          "crc32": 20349496
+          "size": 230980,
+          "crc32": 3532014614
         },
         {
           "name": "NotoSansOriya/NotoSansOriya-Regular.ttf",
-          "size": 213000,
-          "crc32": 1093744522
+          "size": 231556,
+          "crc32": 3213047009
         }
       ]
     },
@@ -1018,13 +1018,13 @@
       "files": [
         {
           "name": "NotoSansSinhala/NotoSansSinhala-Bold.ttf",
-          "size": 170620,
-          "crc32": 1080559939
+          "size": 186612,
+          "crc32": 226436981
         },
         {
           "name": "NotoSansSinhala/NotoSansSinhala-Regular.ttf",
-          "size": 171908,
-          "crc32": 3748700699
+          "size": 190204,
+          "crc32": 1737687674
         }
       ]
     },
@@ -1056,13 +1056,13 @@
       "files": [
         {
           "name": "NotoSansTamil/NotoSansTamil-Bold.ttf",
-          "size": 129380,
-          "crc32": 3032892447
+          "size": 145384,
+          "crc32": 2817765539
         },
         {
           "name": "NotoSansTamil/NotoSansTamil-Regular.ttf",
-          "size": 128972,
-          "crc32": 4147110850
+          "size": 144960,
+          "crc32": 1932405058
         }
       ]
     },
@@ -1078,13 +1078,13 @@
       "files": [
         {
           "name": "NotoSansTelugu/NotoSansTelugu-Bold.ttf",
-          "size": 250408,
-          "crc32": 439283067
+          "size": 266464,
+          "crc32": 1679536584
         },
         {
           "name": "NotoSansTelugu/NotoSansTelugu-Regular.ttf",
-          "size": 249504,
-          "crc32": 358635285
+          "size": 265548,
+          "crc32": 4124465585
         }
       ]
     },
@@ -1100,13 +1100,13 @@
       "files": [
         {
           "name": "NotoSerifBengali/NotoSerifBengali-Bold.ttf",
-          "size": 283464,
-          "crc32": 1677976300
+          "size": 303464,
+          "crc32": 2418045315
         },
         {
           "name": "NotoSerifBengali/NotoSerifBengali-Regular.ttf",
-          "size": 284288,
-          "crc32": 1477390827
+          "size": 304104,
+          "crc32": 3638434963
         }
       ]
     },
@@ -1122,13 +1122,13 @@
       "files": [
         {
           "name": "NotoSerifDevanagari/NotoSerifDevanagari-Bold.ttf",
-          "size": 286472,
-          "crc32": 1255588793
+          "size": 306660,
+          "crc32": 2367393955
         },
         {
           "name": "NotoSerifDevanagari/NotoSerifDevanagari-Regular.ttf",
-          "size": 302032,
-          "crc32": 2284082704
+          "size": 322032,
+          "crc32": 3390695867
         }
       ]
     },
@@ -1182,13 +1182,13 @@
       "files": [
         {
           "name": "NotoSerifGujarati/NotoSerifGujarati-Bold.ttf",
-          "size": 190440,
-          "crc32": 1875737715
+          "size": 212772,
+          "crc32": 3826329059
         },
         {
           "name": "NotoSerifGujarati/NotoSerifGujarati-Regular.ttf",
-          "size": 193192,
-          "crc32": 1117652026
+          "size": 215308,
+          "crc32": 3003869004
         }
       ]
     },
@@ -1204,13 +1204,13 @@
       "files": [
         {
           "name": "NotoSerifGurmukhi/NotoSerifGurmukhi-Bold.ttf",
-          "size": 128532,
-          "crc32": 1864444948
+          "size": 148464,
+          "crc32": 2530983339
         },
         {
           "name": "NotoSerifGurmukhi/NotoSerifGurmukhi-Regular.ttf",
-          "size": 128592,
-          "crc32": 687237679
+          "size": 148328,
+          "crc32": 3557844367
         }
       ]
     },
@@ -1226,13 +1226,13 @@
       "files": [
         {
           "name": "NotoSerifHebrew/NotoSerifHebrew-Bold.ttf",
-          "size": 122348,
-          "crc32": 620040609
+          "size": 142468,
+          "crc32": 233491640
         },
         {
           "name": "NotoSerifHebrew/NotoSerifHebrew-Regular.ttf",
-          "size": 122272,
-          "crc32": 2684793000
+          "size": 142236,
+          "crc32": 3990206403
         }
       ]
     },
@@ -1280,13 +1280,13 @@
       "files": [
         {
           "name": "NotoSerifKannada/NotoSerifKannada-Bold.ttf",
-          "size": 192476,
-          "crc32": 3394417179
+          "size": 212596,
+          "crc32": 2066587546
         },
         {
           "name": "NotoSerifKannada/NotoSerifKannada-Regular.ttf",
-          "size": 227968,
-          "crc32": 1101747005
+          "size": 247896,
+          "crc32": 2178119401
         }
       ]
     },
@@ -1302,13 +1302,13 @@
       "files": [
         {
           "name": "NotoSerifMalayalam/NotoSerifMalayalam-Bold.ttf",
-          "size": 161032,
-          "crc32": 1449922952
+          "size": 180404,
+          "crc32": 3996085533
         },
         {
           "name": "NotoSerifMalayalam/NotoSerifMalayalam-Regular.ttf",
-          "size": 162284,
-          "crc32": 756564102
+          "size": 181476,
+          "crc32": 1036951410
         }
       ]
     },
@@ -1324,13 +1324,13 @@
       "files": [
         {
           "name": "NotoSerifMyanmar/NotoSerifMyanmar-Bold.ttf",
-          "size": 312344,
-          "crc32": 1625925376
+          "size": 332612,
+          "crc32": 559638808
         },
         {
           "name": "NotoSerifMyanmar/NotoSerifMyanmar-Regular.ttf",
-          "size": 310460,
-          "crc32": 210671806
+          "size": 330588,
+          "crc32": 594471931
         }
       ]
     },
@@ -1346,13 +1346,13 @@
       "files": [
         {
           "name": "NotoSerifOriya/NotoSerifOriya-Bold.ttf",
-          "size": 241844,
-          "crc32": 2671383896
+          "size": 261948,
+          "crc32": 3324524463
         },
         {
           "name": "NotoSerifOriya/NotoSerifOriya-Regular.ttf",
-          "size": 242752,
-          "crc32": 610925984
+          "size": 262656,
+          "crc32": 3127962711
         }
       ]
     },
@@ -1384,13 +1384,13 @@
       "files": [
         {
           "name": "NotoSerifSinhala/NotoSerifSinhala-Bold.ttf",
-          "size": 284604,
-          "crc32": 3922027002
+          "size": 304880,
+          "crc32": 733593335
         },
         {
           "name": "NotoSerifSinhala/NotoSerifSinhala-Regular.ttf",
-          "size": 288744,
-          "crc32": 3223090175
+          "size": 308820,
+          "crc32": 1435586383
         }
       ]
     },
@@ -1422,13 +1422,13 @@
       "files": [
         {
           "name": "NotoSerifTamil/NotoSerifTamil-Bold.ttf",
-          "size": 145444,
-          "crc32": 517777753
+          "size": 165628,
+          "crc32": 1388254358
         },
         {
           "name": "NotoSerifTamil/NotoSerifTamil-Regular.ttf",
-          "size": 145200,
-          "crc32": 1322851179
+          "size": 165192,
+          "crc32": 1385592472
         }
       ]
     },
@@ -1444,13 +1444,13 @@
       "files": [
         {
           "name": "NotoSerifTelugu/NotoSerifTelugu-Bold.ttf",
-          "size": 284620,
-          "crc32": 835000651
+          "size": 304752,
+          "crc32": 1544765733
         },
         {
           "name": "NotoSerifTelugu/NotoSerifTelugu-Regular.ttf",
-          "size": 286668,
-          "crc32": 2903776474
+          "size": 306600,
+          "crc32": 2053323828
         }
       ]
     },
