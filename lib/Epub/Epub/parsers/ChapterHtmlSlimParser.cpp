@@ -2125,6 +2125,35 @@ bool ChapterHtmlSlimParser::ensurePage() {
   return true;
 }
 
+bool ChapterHtmlSlimParser::placeUndrawnRuleSpace(const CssStyle& cssStyle, const BlockStyle& rule, const int emSize) {
+  // A percentage height is of a container whose height the content decides: it computes to auto, as in CSS. Each part
+  // is held to a page, which is all the room a blank can take, and keeps the y below in int16_t.
+  const int page = viewportHeight;
+  const int height = cssStyle.hasImageHeight() && cssStyle.imageHeight.unit != CssUnit::Percent
+                         ? std::clamp(cssStyle.imageHeight.toPixels(emSize, viewportWidth, cssViewport()), 0, page)
+                         : 0;
+  const int body =
+      std::min(height + std::clamp<int>(rule.paddingTop, 0, page) + std::clamp<int>(rule.paddingBottom, 0, page), page);
+  const int marginTop = std::clamp<int>(rule.marginTop, 0, page);
+  const int marginBottom = std::clamp<int>(rule.marginBottom, 0, page);
+  if (body == 0 && marginTop == 0 && marginBottom == 0) return true;
+  if (!ensurePage()) return false;
+  // lastBlockMarginBottom is the margin under the block above, already on the page: a margin that meets it adds only
+  // what it has more. The next block's margin-top meets this rule's margin-bottom the same way (applyBlockTopSpacing).
+  const int above = lastBlockMarginBottom;
+  if (body == 0) {
+    const int margin = std::max(marginTop, marginBottom);
+    currentPageNextY = static_cast<int16_t>(currentPageNextY + margin - std::min(above, margin));
+    lastBlockMarginBottom = static_cast<int16_t>(std::max(above, margin));
+    return true;
+  }
+  currentPageNextY = static_cast<int16_t>(currentPageNextY + marginTop - std::min(above, marginTop) + body);
+  noteBoxContent(currentPageNextY);  // a box around the rule holds its blank
+  currentPageNextY = static_cast<int16_t>(currentPageNextY + marginBottom);
+  lastBlockMarginBottom = static_cast<int16_t>(marginBottom);
+  return true;
+}
+
 bool ChapterHtmlSlimParser::addPageElement(std::unique_ptr<PageElement> element) {
   // A build the heap refused is over: stopForHeap stops only the SAX parser, and the paragraph being laid out goes on
   // through its lines, which a page the break in flight emitted would otherwise follow with a hole in it.
@@ -4383,9 +4412,11 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     }
     self->clearSpentBlockDirection(self->depth);
     self->applyPendingPageBreak();
-    // A rule the book leaves nothing to draw of only ends the block: a section break that is a centred dash, with the
-    // <hr> kept for the structure, has no line and takes no room.
-    if (!self->embeddedStyle || !cssStyle.hidesRule()) {
+    // A rule the book leaves nothing to draw of has no line: a section break that is a centred dash, with the <hr> kept
+    // for the structure, or a blank the <hr>'s height makes (#1081), which keeps its room.
+    if (self->embeddedStyle && cssStyle.hidesRule()) {
+      if (!self->placeUndrawnRuleSpace(cssStyle, userAlignmentBlockStyle, emSize)) return;
+    } else {
       if (!self->ensurePage()) return;
       const int lineHeight = self->lineCompression.apply(self->renderer.getLineHeight(self->fontId));
       const int16_t marginV = static_cast<int16_t>(lineHeight / 2);

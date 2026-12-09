@@ -94,6 +94,31 @@ struct BookAlignmentFixture : testing::Test {
     return rules;
   }
 
+  // How far the chapter's second text line sits below its first, on the first page.
+  int lineGap(const std::string& css, const std::string& body) {
+    auto epub = std::make_shared<Epub>(makeBook(css, body, "en"), (work / "cache").string());
+    EXPECT_TRUE(epub->load(true));
+    Section::BuildParams params;
+    params.viewportWidth = 480;
+    params.viewportHeight = 800;
+    params.lineCompression = TextScale();
+    params.embeddedStyle = true;
+    GfxRenderer renderer;
+    Section section(epub, 0, renderer);
+    EXPECT_TRUE(section.createSectionFile(params, {}, /*skipEviction=*/true));
+    EXPECT_TRUE(section.loadSectionFile(params));
+    section.currentPage = 0;
+    const auto page = section.loadPageFromSectionFile();
+    EXPECT_TRUE(page);
+    std::vector<int> tops;
+    for (const auto& el : page->elements) {
+      if (el->getTag() != TAG_PageLine) continue;
+      if (static_cast<const PageLine&>(*el).getBlock()->wordCount() != 0) tops.push_back(el->yPos);
+    }
+    EXPECT_EQ(2u, tops.size());
+    return tops.size() == 2 ? tops[1] - tops[0] : 0;
+  }
+
   // The alignment of the chapter's first text line.
   CssTextAlign firstLine(const std::string& css, const std::string& body, const uint8_t paragraphAlignment,
                          const bool embeddedStyle = true, const std::string& language = "en") {
@@ -177,4 +202,50 @@ TEST_F(BookAlignmentFixture, ARuleThatALaterSelectorPaintsIsDrawn) {
 
 TEST_F(BookAlignmentFixture, WithTheBooksStylesOffTheRuleIsDrawn) {
   EXPECT_EQ(1, rulesDrawn("hr { border: none; }", "<p>Alpha</p><hr/><p>Bravo</p>", /*embeddedStyle=*/false));
+}
+
+// A rule the book strips of its border still has its box: a scene break that is a blank as tall as the book makes it
+// (issue #1081). The stub's em is 18 px.
+namespace {
+constexpr const char* kResetCss =
+    "address, blockquote, dd, div, dl, dt, h1, h2, h3, h4, h5, h6, hr, li, ol, p, pre, ul { font-size: 1em; "
+    "font-style: inherit; font-weight: inherit; line-height: inherit; margin: 0; padding: 0; text-indent: 0; }\n";
+constexpr const char* kTwoParagraphs = "<p>Alpha</p><p>Bravo</p>";
+constexpr const char* kSceneBreak = "<p>Alpha</p><hr/><p>Bravo</p>";
+}  // namespace
+
+TEST_F(BookAlignmentFixture, ABorderlessRuleKeepsTheHeightTheBookGivesIt) {
+  const std::string reset = kResetCss;
+  const int noBreak = lineGap(reset, kTwoParagraphs);
+  const std::string css = reset + "hr { width: 0; margin: 0; height: 2.5em; border: none; background: none; }";
+  EXPECT_EQ(0, rulesDrawn(css, kSceneBreak));
+  EXPECT_EQ(noBreak + 45, lineGap(css, kSceneBreak));
+}
+
+TEST_F(BookAlignmentFixture, ABorderlessRuleKeepsItsMarginsAndPadding) {
+  const std::string reset = kResetCss;
+  const int noBreak = lineGap(reset, kTwoParagraphs);
+  EXPECT_EQ(noBreak + 18 + 9 + 18 + 9 + 18,
+            lineGap(reset + "hr { border: none; height: 1em; padding: 0.5em 0; margin: 1em 0; }", kSceneBreak));
+}
+
+// Its margins meet the paragraphs' as a browser's do: each side the larger of the two that touch.
+TEST_F(BookAlignmentFixture, ABorderlessRulesMarginsCollapseWithTheParagraphs) {
+  const std::string css = std::string(kResetCss) + "p { margin: 2em 0; }\n";
+  const int noBreak = lineGap(css, kTwoParagraphs);  // the paragraphs' 36 px margins collapse into one
+  EXPECT_EQ(noBreak - 36 + 36 + 18 + 36,
+            lineGap(css + "hr { border: none; height: 1em; margin: 1em 0; }", kSceneBreak));
+}
+
+// With no height its two margins touch, and collapse into one with the paragraphs' too.
+TEST_F(BookAlignmentFixture, AnEmptyBorderlessRulesMarginsCollapseThroughIt) {
+  const std::string reset = kResetCss;
+  EXPECT_EQ(lineGap(reset, kTwoParagraphs) + 18, lineGap(reset + "hr { border: none; margin: 1em 0; }", kSceneBreak));
+  const std::string spaced = reset + "p { margin: 2em 0; }\n";
+  EXPECT_EQ(lineGap(spaced, kTwoParagraphs), lineGap(spaced + "hr { border: none; margin: 1em 0; }", kSceneBreak));
+}
+
+TEST_F(BookAlignmentFixture, ABorderlessRuleTheBookGivesNoRoomTakesNone) {
+  const std::string reset = kResetCss;
+  EXPECT_EQ(lineGap(reset, kTwoParagraphs), lineGap(reset + "hr { border: none; }", kSceneBreak));
 }
