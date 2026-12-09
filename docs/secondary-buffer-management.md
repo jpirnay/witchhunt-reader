@@ -303,7 +303,7 @@ book or the Bluetooth Remote screen is open (`src/BleRadio.cpp`, step 7 of
 [future_work/ble-keyboards.md](future_work/ble-keyboards.md)).
 
 - **Borrowers that can do without the block are left alone.** `borrowSecondaryBuffer()` returns nullptr while the lend
-  stands, as it does while any lend is out. That covers Background-B's look-ahead page and a render's `LentSecondary`
+  stands, as it does while any lend is out. That covers Background-B's look-ahead page and a render's `ScratchLend`
   scratch, which falls back to the heap.
 - **Code that cannot do without it asks first,** with `reclaimSecondaryBuffer()`, which calls the holder's callback.
   `releaseSecondaryBuffer()` and `reallocSecondaryBuffer()` ask on their own. The reader asks when a section is to be
@@ -355,10 +355,23 @@ book or the Bluetooth Remote screen is open (`src/BleRadio.cpp`, step 7 of
    SSD1677 kept rather than against the unproven seed. A gray pass between the return and that FAST
    breaks this: its cleanup (`cleanupGrayscaleWithPreviousBuffer()`) writes the secondary, now the
    write buffer's copy, into RED. After a refresh with the secondary in place the write buffer holds the
-   frame from two refreshes ago, so a lend before a page's deferred gray pass does steps 2 and 3 even
-   though it draws nothing: on the X4 the page a chapter build left on screen otherwise took the
-   Indexing popup over the page before into RED, and the next page went out over both (#1067,
-   `keepDisplayedFrameThroughLend()` in `EpubReaderActivity.cpp`).
+   frame from two refreshes ago, so a lend before a page's deferred gray pass needs the frame on
+   screen in the write buffer even though it draws nothing: on the X4 the page a chapter build left on
+   screen otherwise took the Indexing popup over the page before into RED, and the next page went out
+   over both (#1067). That lend is a `ScratchLend` that keeps the page on glass (below).
+
+`ScratchLend` (`lib/GfxRenderer/ScratchLend.h`) does steps 2 to 4 and 7 for a lend whose block is
+scratch, and says what the host keeps meanwhile (`HalDisplay::lendScratch`, freeink-sdk #27):
+
+- `Keeps::PageStaysOnGlass`: the frame on screen stays and nothing draws until the return. Where the
+  secondary holds that frame, the display lends the older buffer and keeps the frame on screen as the
+  framebuffer, so the return seeds the secondary with it: no copy. `getFrameBuffer()` moves, and
+  `GfxRenderer` follows.
+- `Keeps::FrameBeingDrawn`: the write buffer holds a frame being drawn or a pre-render, and keeps it.
+
+Either way the display writes the frame on screen into RED first, where a FAST reads RED and RED does
+not hold that frame (`oldPlaneCurrent()`, never with RAM ping-pong on): the caller seeds nothing. Step 5
+is still the caller's.
 
 Background-B's borrow seeds RED while the secondary still holds the frame on screen
 (`BuildThroughGate::seedsRed`), and every render takes the block back first

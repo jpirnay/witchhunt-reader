@@ -41,6 +41,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <ScratchLend.h>
 #include <SdCardFont.h>
 #include <Utf8.h>
 #include <esp_heap_caps.h>
@@ -625,50 +626,6 @@ int clampPercent(int percent) {
   return percent;
 }
 
-// The secondary framebuffer lent as a bump arena for the scope, or nothing when there is none to lend (arena() is
-// nullptr). The block never enters the heap, so giving it back cannot fail; it is given back with the scope, or at
-// giveBack(). returnSecondaryBuffer() seeds the buffer from the framebuffer as it is then, so the lend ends before the
-// page is displayed, never after. The image decodes, the TrueType misses and the built-in fonts' group rings of a
-// render draw in it.
-class LentSecondary {
- public:
-  // With a `holder`, a build that has the buffer already: the arena is what it leaves free, and nothing is given back.
-  explicit LentSecondary(GfxRenderer& renderer, BuildArena* holder = nullptr) : renderer_(renderer), holder_(holder) {
-    size_t size = 0;
-    uint8_t* const block = holder_ ? holder_->freeTail(&size) : renderer_.borrowSecondaryBuffer(&size);
-    if (block) arena_.emplace(block, size);
-  }
-  ~LentSecondary() { giveBack(); }
-  LentSecondary(const LentSecondary&) = delete;
-  LentSecondary& operator=(const LentSecondary&) = delete;
-
-  BuildArena* arena() { return arena_ ? &*arena_ : nullptr; }
-  void giveBack() {
-    if (!arena_) return;
-    arena_.reset();
-    if (!holder_) renderer_.returnSecondaryBuffer();
-  }
-
- private:
-  GfxRenderer& renderer_;
-  BuildArena* holder_;
-  std::optional<BuildArena> arena_;
-};
-
-// Before a LentSecondary over a page that stays on screen for its deferred gray pass. The return seeds the secondary
-// from the write buffer, and the pass's cleanup writes the secondary into the controller's previous-frame plane,
-// which the next FAST diffs against. After a refresh with the secondary in place the write buffer holds the frame from
-// two refreshes ago: on the X4 the Indexing popup over the previous page, which the next page then went out over
-// (#1067). So the write buffer is made the frame on screen first. RED is seeded from it as well, because the return
-// also makes the next FAST trust RED, which a FAST given its previous frame leaves one frame behind unless the
-// controller copies the new frame there itself. Nothing where the lend is the PSRAM arena, which moves no frame, or
-// where the secondary no longer holds the frame shown (an earlier lend came back), as before.
-void keepDisplayedFrameThroughLend(const GfxRenderer& renderer) {
-  if (renderer.lendsPsramArena() || !renderer.secondaryHoldsDisplayedFrame()) return;
-  renderer.syncRedRamFromFrameBuffer();  // returns at once where the FAST needs no host frame (the X3)
-  renderer.syncWriteBufferFromDisplayed();
-}
-
 // The two panel-native planes a page render fills as it draws (GfxRenderer::beginGrayCapture), for a page that goes out
 // with its gray in one push; the capture begins here and the caller ends it. Both or neither: false, with both null,
 // when they cannot be had, and the page goes out without them.
@@ -987,7 +944,7 @@ void EpubReaderActivity::onExit() {
   // In the secondary framebuffer when it can be lent (the page is back in the framebuffer, which seeds it on return),
   // else on the heap: the last chance before the book closes.
   if (epub && StarAnchoring::parseOwed(bookmarkStore, nullptr, -1)) {
-    LentSecondary lend(renderer);
+    ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn);
     while (StarAnchoring::parseNext(bookmarkStore, epub, nullptr, -1, lend.arena()) == StarAnchoring::Work::Parsed) {
     }
   }
@@ -1525,7 +1482,7 @@ bool EpubReaderActivity::stepStarredPages() {
     // X3 has been measured with less contiguous heap than the inflate ring's 32 KB. Out with Background-B, or
     // released, the buffer is waited for. Lent only for a parse: a lend is not free (the buffer comes back seeded from
     // the framebuffer).
-    LentSecondary lend(renderer);
+    ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn);
     if (!lend.arena()) return false;
     HalPowerManager::Lock powerLock;  // full clock, as for the image lane's decodes
     StarAnchoring::parseNext(bookmarkStore, epub, section.get(), currentSpineIndex, lend.arena());
@@ -2595,7 +2552,7 @@ bool EpubReaderActivity::warmPageForImageLane(const Page& page, const int spine,
   const int contentTop = layout.marginTop + ReaderPageLayout::imageOnlyPageYOffset(page, viewportHeight);
 
   const bool building = section && section->hasActiveBuild();
-  LentSecondary lend(renderer, arenaOfBuildHoldingBuffer());
+  ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn, arenaOfBuildHoldingBuffer());
   BuildArena* const arena = lend.arena();
   if (!arena) return false;
   // Full clock: a waveform wait downclocks unless someone holds it up.
@@ -3135,15 +3092,12 @@ void EpubReaderActivity::armBuildPageGray(const BuildPageOnScreen& shown, std::u
   // The page's glyphs, as a render leaves them for its deferred pass: the build's draw gave its slots back for the
   // rest of the build, and the pass without them took 1,458 ms of planes on the X3 (920 on the X4 Pro) against
   // 116-149 ms after a turn (2026-11-15). The pass releases them (releasePageGlyphArena). As in renderContents(),
-  // the misses and the built-in fonts' ring take their scratch from the secondary buffer, given back seeded from the
-  // write buffer. The build's page went out with the secondary in place, so the write buffer is made that page first:
-  // it is the frame the pass's cleanup restores (keepDisplayedFrameThroughLend).
+  // the misses and the built-in fonts' ring take their scratch from the secondary buffer. The build's page stays on
+  // the glass: the lend keeps it as the framebuffer, and the return seeds the secondary with it, the frame the pass's
+  // cleanup restores (#1067).
   {
-    std::optional<LentSecondary> prewarmLend;
-    if (renderer.hasSecondaryBuffer()) {
-      keepDisplayedFrameThroughLend(renderer);
-      prewarmLend.emplace(renderer);
-    }
+    std::optional<ScratchLend> prewarmLend;
+    if (renderer.hasSecondaryBuffer()) prewarmLend.emplace(renderer, ScratchLend::Keeps::PageStaysOnGlass);
     const glyph_miss::Scope misses(prewarmLend ? prewarmLend->arena() : nullptr);
     prewarmPageFonts(*page, shown.marginLeft, shown.contentTop);
   }
@@ -3815,7 +3769,7 @@ EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const ui
     if (anchor.xpath.empty() || anchor.mappingFailed) return target;
     // Else its XPath, in the secondary framebuffer, as stepStarredPages() parses. The page drawn next is the one
     // jumped to, not one patched over the page on screen.
-    LentSecondary lend(renderer);
+    ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn);
     offset = StarAnchoring::textOffset(bookmarkStore, *index, epub, lend.arena());
     if (!offset) return target;
   }
@@ -4221,8 +4175,8 @@ bool EpubReaderActivity::displayPageOnGrayCanvas(const Page& page, const int mar
   // The decoders' scratch, as in the warm pass: on these boards a block of PSRAM, where a progressive JPEG also keeps
   // its read windows (T5S3: the index of a 1206x1525 picture took 1.85 s without them, 0.93 s with). Uninstalled
   // before the lend goes back.
-  std::optional<LentSecondary> lend;
-  if (renderer.hasSecondaryBuffer()) lend.emplace(renderer);
+  std::optional<ScratchLend> lend;
+  if (renderer.hasSecondaryBuffer()) lend.emplace(renderer, ScratchLend::Keeps::FrameBeingDrawn);
   const image_scratch::ScopedArena scratch(lend ? lend->arena() : nullptr);
   const ReaderGrayCanvas::PageBuffers buffers{.frameBuffer = renderer.getFrameBuffer(),
                                               .lsbPlane = capLsb,
@@ -6920,9 +6874,9 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // Release stays as the fallback for when there is nothing to lend (already released for a C
   // build, or no secondary buffer at all), so the previous behaviour is intact on those paths.
   // See docs/memory-allocation-strategy.md §9.3.
-  std::optional<LentSecondary> warmLend;
+  std::optional<ScratchLend> warmLend;
   if (imageProcessingActive_ && renderer.hasSecondaryBuffer()) {
-    warmLend.emplace(renderer);
+    warmLend.emplace(renderer, ScratchLend::Keeps::FrameBeingDrawn);
     if (!warmLend->arena()) {
       warmLend.reset();
       releasedSecondaryForWarm = renderer.releaseSecondaryBuffer();
@@ -7093,9 +7047,10 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     // lent to both, as to a decode above: a miss and a ring each take their block from it and give it back before
     // they return (glyph_miss, FontDecompressor's ringArena()). The page slots stay on the heap: the BW render and the
     // AA pass read them after the lend. Not when Background-B holds the buffer.
-    std::optional<LentSecondary> prewarmLend;
+    std::optional<ScratchLend> prewarmLend;
     // cppcheck-suppress knownConditionTrueFalse ; compile-time true on the S3s, which keep the frame either way
-    if (renderer.hasSecondaryBuffer() && !prewarmKeepsFrameOnScreen) prewarmLend.emplace(renderer);
+    if (renderer.hasSecondaryBuffer() && !prewarmKeepsFrameOnScreen)
+      prewarmLend.emplace(renderer, ScratchLend::Keeps::FrameBeingDrawn);
     const glyph_miss::Scope misses(prewarmLend ? prewarmLend->arena() : nullptr);
     prewarmPageFonts(*page, orientedMarginLeft, contentTop);
   }
@@ -8624,7 +8579,7 @@ bool EpubReaderActivity::openFootnoteSheet(const size_t link, const bool atLastP
       // frame is put in the write buffer, which seeds the buffer when it comes back: the sheet is painted over it.
       prepareForOverlay("FootnoteSheet");
       renderer.syncWriteBufferFromDisplayed();
-      LentSecondary lend(renderer, arenaOfBuildHoldingBuffer());
+      ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn, arenaOfBuildHoldingBuffer());
       captured = FootnotePreviews::captureNote(*epub, currentSpineIndex, entry.href, markup, lend.arena());
       lend.giveBack();
       // The page under the sheet, for where its marker stands and which of its lines an edge would cut. During an

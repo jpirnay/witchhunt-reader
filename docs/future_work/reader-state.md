@@ -74,7 +74,7 @@ Left over:
   fingerprint and its page count both match (`standsIn()` in `StarAnchoring.cpp`). A rebuild that keeps both but
   breaks its pages elsewhere leaves bookmarks on their old page numbers. Next step: compare the page's visible-text
   offset (`Section::getVisibleTextOffsetForPage`) with the stored one when the chapter loads.
-- **The X3 has not run it.** The parse borrows the secondary framebuffer at idle (`LentSecondary` in
+- **The X3 has not run it.** The parse borrows the secondary framebuffer at idle (`ScratchLend` in
   `stepStarredPages()`); device results so far are Murphy and Picco. On the X3, check a large chapter's `STAR` parse
   time and the ghosting of the next page turn after a bookmark is named.
 

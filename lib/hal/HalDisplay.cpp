@@ -492,6 +492,35 @@ uint8_t* HalDisplay::borrowSecondaryBuffer(size_t* size) {
   return buf;
 }
 
+uint8_t* HalDisplay::lendScratch(const LendKeeps keeps, size_t* size) {
+  if (lendsPsramArena()) return borrowSecondaryBuffer(size);  // moves no frame, whatever the host keeps
+  HalSpiBus::Lock spiLock;  // may seed the previous-frame plane, and moves the buffers, as borrowSecondaryBuffer()
+  uint8_t* buf = einkDisplay.lendScratch(keeps, size);
+  LOG_INF("FBUF", "lendScratch(%s) -> %d (size=%lu redSynced=%s)",
+          keeps == LendKeeps::DisplayedFrame ? "displayed" : "write", buf ? 1 : 0,
+          static_cast<unsigned long>(buf && size ? *size : 0),
+          redSyncedLabel(fastRefreshNeedsHostFrame(), einkDisplay.isRedRamSynced()));
+  return buf;
+}
+
+bool HalDisplay::endScratchLend(const WriteBufferHolds holds) {
+  if (psramArenaLent) return returnSecondaryBuffer();
+  HalSpiBus::Lock spiLock;
+  if (standingLend.held()) {  // as returnSecondaryBuffer()
+    LOG_ERR("FBUF", "endScratchLend refused: the lend is a standing one (reclaimSecondaryBuffer asks its holder)");
+    return false;
+  }
+  const bool ok = einkDisplay.endScratchLend(holds);
+  const bool tracked = einkDisplay.displayedFrame() != nullptr;
+  if (ok && holds == WriteBufferHolds::DisplayedFrame && !tracked) {
+    // The caller said nothing was drawn, and the facade knew otherwise: a draw it cannot see, or a refresh while lent
+    // that left the glass beside the framebuffer. The next FAST takes the plane; the caller's word is the bug.
+    LOG_ERR("FBUF", "endScratchLend: the write buffer is not the frame on the glass; returned as unknown");
+  }
+  LOG_INF("FBUF", "endScratchLend -> %d (tracked=%d)", ok ? 1 : 0, tracked ? 1 : 0);
+  return ok;
+}
+
 uint8_t* HalDisplay::borrowSecondaryBufferDuringRefresh(size_t* size) {
   if (!lendsDuringRefresh()) return borrowSecondaryBuffer(size);
   HalSpiBus::Lock spiLock;  // moves frameBuffer and frameBufferActive, as the borrow above does

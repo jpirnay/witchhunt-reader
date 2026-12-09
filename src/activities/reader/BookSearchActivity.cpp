@@ -6,11 +6,11 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <ScratchLend.h>
 #include <Utf8.h>
 
 #include <algorithm>
 #include <cstring>
-#include <optional>
 
 #include "MappedInputManager.h"
 #include "activities/ActivityResult.h"
@@ -128,23 +128,13 @@ void BookSearchActivity::searchStep() {
     // The secondary framebuffer, lent as a section build takes it: the inflate window and the parser's state, not
     // the heap. No render runs under the lock, so nothing draws while it is out.
     //
-    // The list stays on screen, and the return seeds the secondary from the write buffer, which after a refresh holds
-    // the frame before it. An overlay that takes the frame on screen for its base (a toggle notice, the forced
-    // refresh, a screenshot) then drew over the older list, and a glyph lend in the next list draw seeded RED from it,
-    // so the list came up over the one before. So the write buffer and RED are made the list on screen first, as the
-    // reader does before its build page's lend (#1067). Not the PSRAM arena, which moves no frame. Nothing either once
-    // a lend has come back since the list went out: the secondary may no longer be the list, and after an earlier
-    // step's lend both buffers hold it already.
-    if (!renderer.lendsPsramArena() && renderer.secondaryHoldsDisplayedFrame()) {
-      renderer.syncRedRamFromFrameBuffer();  // returns at once where the FAST needs no host frame (the X3)
-      renderer.syncWriteBufferFromDisplayed();
-    }
-    size_t lentSize = 0;
-    uint8_t* const lent = renderer.borrowSecondaryBuffer(&lentSize);
+    // The list stays on screen. A return seeded from a write buffer holding the frame before it let an overlay that
+    // takes the frame on screen for its base (a toggle notice, the forced refresh, a screenshot) draw over the older
+    // list, and a glyph lend in the next list draw seed RED from it, so the list came up over the one before (#1067).
+    // Kept on glass, the lend leaves the list in the framebuffer and the return seeds the secondary with it.
     {
-      std::optional<BuildArena> arena;
-      if (lent != nullptr) arena.emplace(lent, lentSize);
-      BuildArena* const scratch = arena ? &*arena : nullptr;
+      ScratchLend lend(renderer, ScratchLend::Keeps::PageStaysOnGlass);
+      BuildArena* const scratch = lend.arena();
       // The chapter's bytes, as the book's progress weighs it: each hit's place in the chapter comes from them.
       const size_t before = spine > 0 ? epub->getCumulativeSpineItemSize(spine - 1) : 0;
       const auto chapterBytes = static_cast<uint32_t>(epub->getCumulativeSpineItemSize(spine) - before);
@@ -154,7 +144,6 @@ void BookSearchActivity::searchStep() {
                                                                         1024, chapter.stopFlag(), scratch);
       parsed = chapter.finish() && parsed;
     }
-    if (lent != nullptr) renderer.returnSecondaryBuffer();
     // On the card before the list reads it; and the window read again, the last one having perhaps grown.
     hitFile.flush();
     windowCount = 0;

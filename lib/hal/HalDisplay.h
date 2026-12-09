@@ -173,6 +173,16 @@ class HalDisplay {
   // single-buffer fast diff) is harmless there, so callers need not ask.
   uint8_t* borrowSecondaryBuffer(size_t* size);
   bool returnSecondaryBuffer();
+  // The lend that says what the host keeps (FreeInkDisplay::lendScratch): LendKeeps::DisplayedFrame for a frame that
+  // stays on the glass, WriteBuffer for a frame being drawn. The facade keeps the previous-frame plane current itself,
+  // so the caller seeds nothing. The PSRAM arena where the display keeps its secondary, as borrowSecondaryBuffer().
+  // DisplayedFrame can move the framebuffer: getFrameBuffer() changes.
+  using LendKeeps = EInkDisplay::LendKeeps;
+  using WriteBufferHolds = EInkDisplay::WriteBufferHolds;
+  uint8_t* lendScratch(LendKeeps keeps, size_t* size);
+  // Ends it; WriteBufferHolds::DisplayedFrame is the caller's word that nothing was drawn since the lend or its last
+  // push, which development builds check (FREEINK_CHECK_LEND_STATEMENTS). See FreeInkDisplay::endScratchLend.
+  bool endScratchLend(WriteBufferHolds holds);
   // The lend is that PSRAM block (the arena could be had): it leaves both frames where they are and waits for no
   // refresh, so a caller may borrow and work while a refresh it started still paints.
   bool lendsPsramArena() const;

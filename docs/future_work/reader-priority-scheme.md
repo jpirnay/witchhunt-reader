@@ -56,7 +56,7 @@ two slow turns sent the next turn down the two-pass path once in 10 turns.
 **Where.** SDK: `FreeInkDisplay::borrowSecondaryBuffer()` lends `frameBufferActive`;
 `borrowSecondaryBufferDuringRefresh()` lends the other block only while a refresh is pending;
 `returnSecondaryBuffer()` clears `_activeMatchesGlass`. Reader: `beginBackgroundBorrow()`, `warmPageForImageLane()`,
-`stepStarredPages()` (`LentSecondary`).
+`stepStarredPages()` (`ScratchLend`).
 
 **Next step (option (d) of the design record).** On the fork's `witchhunt`: a lend of the write buffer with no refresh
 pending, and a return that keeps `_activeMatchesGlass` when nothing drew meanwhile. Then B, the lane and the bookmark
