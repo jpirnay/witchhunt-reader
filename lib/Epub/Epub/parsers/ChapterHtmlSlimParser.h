@@ -1552,6 +1552,10 @@ class ChapterHtmlSlimParser final : public Print {
   // so far kept and the section marked truncated, and the caller places nothing. A bare `new Page()` aborted the
   // firmware there (-fno-exceptions), mid-build, and the next open of the chapter rebuilt into the same abort.
   [[nodiscard]] bool ensurePage();
+  // An <hr> that draws nothing (CssStyle::hidesRule) still has its box: the room its height, padding and margins take
+  // (`rule` holds the last three in pixels), a scene break that is a blank. Its margins collapse with the blocks'
+  // around it, and with nothing between them its own two collapse into one. False when the build has stopped (no page).
+  [[nodiscard]] bool placeUndrawnRuleSpace(const CssStyle& cssStyle, const BlockStyle& rule, int emSize);
   // The heap refused `bytes` for `what`, which the build cannot go on without: stop it as every such refusal does
   // (streamFailed, layoutFailed, the parser stopped). The pages so far are kept, the section marked truncated.
   void stopForHeap(const char* what, size_t bytes);
