@@ -352,7 +352,13 @@ book or the Bluetooth Remote screen is open (`src/BleRadio.cpp`, step 7 of
    next FAST diffed against the frame before, which stacked a build-through's pages on the X4 (#1067).
 7. Return (or realloc), then `setSingleBufferFastDiff(false)`. No reseed is needed: the return arms a
    one-shot (`_redBaselineAuthoritative`), so the next full-frame FAST diffs against the RED plane the
-   SSD1677 kept rather than against the unproven seed.
+   SSD1677 kept rather than against the unproven seed. A gray pass between the return and that FAST
+   breaks this: its cleanup (`cleanupGrayscaleWithPreviousBuffer()`) writes the secondary, now the
+   write buffer's copy, into RED. After a refresh with the secondary in place the write buffer holds the
+   frame from two refreshes ago, so a lend before a page's deferred gray pass does steps 2 and 3 even
+   though it draws nothing: on the X4 the page a chapter build left on screen otherwise took the
+   Indexing popup over the page before into RED, and the next page went out over both (#1067,
+   `keepDisplayedFrameThroughLend()` in `EpubReaderActivity.cpp`).
 
 Background-B's borrow seeds RED while the secondary still holds the frame on screen
 (`BuildThroughGate::seedsRed`), and every render takes the block back first
