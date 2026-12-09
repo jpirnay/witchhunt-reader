@@ -655,6 +655,20 @@ class LentSecondary {
   std::optional<BuildArena> arena_;
 };
 
+// Before a LentSecondary over a page that stays on screen for its deferred gray pass. The return seeds the secondary
+// from the write buffer, and the pass's cleanup writes the secondary into the controller's previous-frame plane,
+// which the next FAST diffs against. After a refresh with the secondary in place the write buffer holds the frame from
+// two refreshes ago: on the X4 the Indexing popup over the previous page, which the next page then went out over
+// (#1067). So the write buffer is made the frame on screen first. RED is seeded from it as well, because the return
+// also makes the next FAST trust RED, which a FAST given its previous frame leaves one frame behind unless the
+// controller copies the new frame there itself. Nothing where the lend is the PSRAM arena, which moves no frame, or
+// where the secondary no longer holds the frame shown (an earlier lend came back), as before.
+void keepDisplayedFrameThroughLend(const GfxRenderer& renderer) {
+  if (renderer.lendsPsramArena() || !renderer.secondaryHoldsDisplayedFrame()) return;
+  renderer.syncRedRamFromFrameBuffer();  // returns at once where the FAST needs no host frame (the X3)
+  renderer.syncWriteBufferFromDisplayed();
+}
+
 // The two panel-native planes a page render fills as it draws (GfxRenderer::beginGrayCapture), for a page that goes out
 // with its gray in one push; the capture begins here and the caller ends it. Both or neither: false, with both null,
 // when they cannot be had, and the page goes out without them.
@@ -3121,11 +3135,15 @@ void EpubReaderActivity::armBuildPageGray(const BuildPageOnScreen& shown, std::u
   // The page's glyphs, as a render leaves them for its deferred pass: the build's draw gave its slots back for the
   // rest of the build, and the pass without them took 1,458 ms of planes on the X3 (920 on the X4 Pro) against
   // 116-149 ms after a turn (2026-11-15). The pass releases them (releasePageGlyphArena). As in renderContents(),
-  // the misses and the built-in fonts' ring take their scratch from the secondary buffer; given back seeded from
-  // the write buffer, which holds the page on screen, so it is still that page's frame for the pass's restore.
+  // the misses and the built-in fonts' ring take their scratch from the secondary buffer, given back seeded from the
+  // write buffer. The build's page went out with the secondary in place, so the write buffer is made that page first:
+  // it is the frame the pass's cleanup restores (keepDisplayedFrameThroughLend).
   {
     std::optional<LentSecondary> prewarmLend;
-    if (renderer.hasSecondaryBuffer()) prewarmLend.emplace(renderer);
+    if (renderer.hasSecondaryBuffer()) {
+      keepDisplayedFrameThroughLend(renderer);
+      prewarmLend.emplace(renderer);
+    }
     const glyph_miss::Scope misses(prewarmLend ? prewarmLend->arena() : nullptr);
     prewarmPageFonts(*page, shown.marginLeft, shown.contentTop);
   }

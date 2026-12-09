@@ -31,6 +31,10 @@ To check before relying on it:
 - Mode-2 refreshes that use RED for something other than the old frame: the gray passes and their cleanup
   (`cleanupGrayscaleBuffers`), the one-pass text frame (`_textAaRestoreOwed`). Does ping-pong copy BW into RED after
   them too, and is that what the next FAST needs?
+- The gray cleanup writes RED itself, from the host's secondary buffer, after any copy the controller made. Ping-pong
+  cannot correct a wrong host copy there: a lend returned before the pass left the write buffer's older frame in it,
+  and in a host simulation of the driver the next page stacked over it with ping-pong on (#1067, the page a chapter
+  build left on screen).
 - HALF and FULL are mode 1, which ping-pong does not cover (P 32/47). They write both planes today; that must stay.
 - A FULL refresh, which the 12-08 check never ran, and a deep-sleep wake (the reset reloads the OTP; `begin()` sets the
   bit again).
