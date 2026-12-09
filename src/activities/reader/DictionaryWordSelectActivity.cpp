@@ -1077,7 +1077,7 @@ void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadwor
     startActivityForResult(
         std::make_unique<DictionaryDefinitionActivity>(
             renderer, mappedInput, std::move(headword), std::move(definition), hyphenator, html,
-            multiple ? std::string(SETTINGS.dictionaryName) : std::string(), definitionFontId(script)),
+            multiple ? std::string(SETTINGS.dictionaryName) : std::string(), definitionFontId(script), fontId),
         [this](const ActivityResult& result) {
           // The child overdrew the page; the snapshot no longer matches.
           snapshotIdx = -1;

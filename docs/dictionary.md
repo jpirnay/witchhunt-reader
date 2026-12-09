@@ -155,6 +155,8 @@ Definitions of Latin-script words render in Noto Sans at a fixed size rather tha
 
 A lookup that started on Chinese, Japanese or Korean text renders its definition in your reading font instead: Noto Sans has no Han, kana or Hangul, and the CJK font the book is read in has them (pinyin's tone marks too, in a TrueType family; see "Characters your reading font lacks" above).
 
+So does a definition written in a script Noto Sans lacks, when your reading font has it: an English–Burmese dictionary's definitions draw in Burmese once the book is read in Noto Sans Myanmar from the Font Manager. The Font Manager's Indic, Arabic, Hebrew and Myanmar families carry the phonetic alphabet too, so the pronunciation line stays whole. Plain-text definitions in an Indic, Myanmar or Arabic script go through the text-layout engine as HTML ones do, because only it joins, stacks and reorders their letters. Symbols and punctuation Noto Sans lacks (an arrow, a star) do not change the font.
+
 ## What the reader does not do
 
 Decided on 2026-10-28, after a comparison with matcha-reader's dictionary support:

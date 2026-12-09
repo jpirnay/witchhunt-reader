@@ -81,14 +81,32 @@ void onDefault(void* user, const char* s, const int len) {
 
 // Parse normalized output the way ChapterHtmlSlimParser::setup() does --
 // htmlVoidTagRepair on, which is what this normalizer relies on for <br>.
-ParseTrace parseNormalized(const std::string& html) {
-  const std::string document = normalize(html);
+ParseTrace parseDocument(const std::string& document) {
   ParseTrace trace;
   SaxParser parser;
   if (!parser.init(&trace, onStart, onEnd, onChar, onDefault, /*htmlVoidTagRepair=*/true)) return trace;
   if (!parser.feed(reinterpret_cast<const uint8_t*>(document.data()), document.size())) return trace;
   trace.ok = parser.finalize();
   return trace;
+}
+
+ParseTrace parseNormalized(const std::string& html) { return parseDocument(normalize(html)); }
+
+std::string asXhtml(const std::string& text) {
+  StringSink sink;
+  EXPECT_TRUE(writePlainTextAsXhtml(text, sink)) << text;
+  return sink.text;
+}
+
+// The body of a plain text's document, as body() gives a fragment's.
+std::string plainBody(const std::string& text) {
+  const std::string full = asXhtml(text);
+  const std::string open = "<html><body>";
+  const std::string close = "</body></html>";
+  EXPECT_EQ(full.compare(0, open.size(), open), 0) << full;
+  EXPECT_GE(full.size(), open.size() + close.size());
+  EXPECT_EQ(full.compare(full.size() - close.size(), close.size(), close), 0) << full;
+  return full.substr(open.size(), full.size() - open.size() - close.size());
 }
 
 TEST(DictHtmlNormalize, WrapsFragmentInARootElement) {
@@ -224,6 +242,40 @@ TEST(DictHtmlNormalize, VoidTagsAreLeftToTheParserAndStillBalance) {
     EXPECT_EQ(trace.ends, (std::vector<std::string>{"br", "body", "html"})) << fragment;
     EXPECT_EQ(trace.text, "ab") << fragment;
   }
+}
+
+// --- plain text, laid out the way an HTML definition is (#1080) -------------
+
+TEST(PlainTextAsXhtml, EscapesWhatXmlReservesAndNothingElse) {
+  // Markup in plain text is text: "<adj>" is a word in angle brackets, not an element.
+  EXPECT_EQ(plainBody("Tom & Jerry <adj> 3 > 2 &nbsp;"), "Tom &amp; Jerry &lt;adj&gt; 3 &gt; 2 &amp;nbsp;");
+  EXPECT_EQ(plainBody("ရိုးရာ"), "ရိုးရာ");
+  EXPECT_EQ(asXhtml(""), "<html><body></body></html>");
+}
+
+TEST(PlainTextAsXhtml, EachNewlineEndsALine) {
+  // As the plain layout breaks them: a blank line stays one (the parser gives a <br> on an empty line a line of its
+  // own).
+  EXPECT_EQ(plainBody("a\nb\n\nc\n"), "a<br/>b<br/><br/>c<br/>");
+}
+
+TEST(PlainTextAsXhtml, DropsTheControlCharactersXmlForbids) {
+  // A carriage return is the plain layout's space at a token edge; the rest draw nothing and fail an XML parse.
+  EXPECT_EQ(plainBody("a\r\nb\x01"
+                      "c\td\x1f"),
+            "a<br/>bc\td");
+}
+
+TEST(PlainTextAsXhtml, ParsesCleanlyAndKeepsTheText) {
+  const ParseTrace trace = parseDocument(asXhtml("folklore /fəʊ/ n [U]\nx < y & z\nရာ"));
+  ASSERT_TRUE(trace.ok);
+  EXPECT_EQ(trace.starts, (std::vector<std::string>{"html", "body", "br", "br"}));
+  EXPECT_EQ(trace.text, "folklore /fəʊ/ n [U]x < y & zရာ");
+}
+
+TEST(PlainTextAsXhtml, StopsWhenTheSinkRefusesAWrite) {
+  StringSink sink(/*failAfter=*/8);
+  EXPECT_FALSE(writePlainTextAsXhtml(std::string(4096, 'x'), sink));
 }
 
 }  // namespace

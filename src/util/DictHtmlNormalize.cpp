@@ -252,3 +252,34 @@ bool normalizeDictionaryHtml(const std::string& html, Print& out) {
 
   return sink.append("</body></html>") && sink.flush();
 }
+
+bool writePlainTextAsXhtml(const std::string& text, Print& out) {
+  Sink sink(out);
+  if (!sink.append("<html><body>")) return false;
+  for (const char c : text) {
+    bool written = true;
+    switch (c) {
+      case '&':
+        written = sink.append("&amp;");
+        break;
+      case '<':
+        written = sink.append("&lt;");
+        break;
+      case '>':
+        written = sink.append("&gt;");
+        break;
+      case '\n':
+        written = sink.append("<br/>");
+        break;
+      case '\t':
+        written = sink.append(c);
+        break;
+      default:
+        // XML 1.0 allows no other control character, and none draws anything.
+        if (static_cast<unsigned char>(c) >= 0x20) written = sink.append(c);
+        break;
+    }
+    if (!written) return false;
+  }
+  return sink.append("</body></html>") && sink.flush();
+}

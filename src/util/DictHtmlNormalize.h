@@ -37,3 +37,11 @@
 // the fragment failed to parse, so the caller falls back to plain text. Damage
 // this cannot repair (mismatched or crossed tags) surfaces the same way.
 bool normalizeDictionaryHtml(const std::string& html, Print& out);
+
+// Write a plain-text definition as the XHTML document an HTML definition of the same text would be, streaming it into
+// `out`: the text in <html><body>, '&', '<' and '>' escaped, each newline a <br/>, and the control characters XML
+// forbids (a carriage return among them) dropped.
+//
+// For plain text the line-by-line layout cannot draw: an Indic, Myanmar or Arabic definition, which only the chapter
+// parser's layout shapes (#1080). False when `out` refused a write, as above.
+bool writePlainTextAsXhtml(const std::string& text, Print& out);

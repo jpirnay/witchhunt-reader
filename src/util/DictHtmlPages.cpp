@@ -59,8 +59,8 @@ bool heapAllowsStyledRetain() {
 
 }  // namespace
 
-bool buildDictionaryHtmlPages(GfxRenderer& renderer, const std::string& definition, const int fontId,
-                              const uint16_t viewportWidth, const uint16_t viewportHeight,
+bool buildDictionaryHtmlPages(GfxRenderer& renderer, const std::string& definition, const DefinitionMarkup markup,
+                              const int fontId, const uint16_t viewportWidth, const uint16_t viewportHeight,
                               const LanguageHyphenator* hyphenator, std::vector<std::unique_ptr<Page>>& pagesOut) {
   pagesOut.clear();
   if (definition.empty()) return false;
@@ -154,7 +154,8 @@ bool buildDictionaryHtmlPages(GfxRenderer& renderer, const std::string& definiti
     // Normalize straight into the parser. A rejected write means the XML parser
     // has already failed, so this stops at the first bad byte rather than
     // pushing the rest of the fragment through a dead parser.
-    const bool streamed = normalizeDictionaryHtml(definition, *parser);
+    const bool streamed = markup == DefinitionMarkup::Html ? normalizeDictionaryHtml(definition, *parser)
+                                                           : writePlainTextAsXhtml(definition, *parser);
     // finalize() regardless: it is what flushes the last page and tears the SAX
     // state down, and it reports a document that ended mid-element.
     parsed = parser->finalize() && streamed && parser->streamSucceeded();

@@ -25,7 +25,9 @@
 //
 // A lookup that started on CJK text uses the reader's font instead: Noto Sans has
 // no Han, kana or Hangul, and the font that drew the page has the characters
-// (DictionaryWordSelectActivity::definitionFontId() chooses).
+// (DictionaryWordSelectActivity::definitionFontId() chooses). So does a definition
+// written in a script Noto Sans lacks that the reader's font has, such as Burmese
+// under an English headword (definition_font::choose, #1080).
 #define DICTIONARY_FONT_ID NOTOSANS_14_FONT_ID
 
 class LanguageHyphenator;
@@ -43,18 +45,20 @@ class DictionaryDefinitionActivity final : public Activity {
   // An empty `headword` draws the header with no title: a CJK definition carries its
   // headwords in the body, which may be in a script the UI font cannot draw.
   // `fontId` draws the body: DICTIONARY_FONT_ID, or the reader's font for a CJK lookup.
+  // `bookFontId`, the reader's font, draws it instead when the definition's script needs it (onEnter()).
   // `hyphenator`: the open book's language's patterns (null for none), which a styled definition hyphenates by.
   explicit DictionaryDefinitionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string headword,
                                         std::string definition, const LanguageHyphenator* hyphenator,
                                         bool htmlDefinition = false, std::string dictionaryName = {},
-                                        int fontId = DICTIONARY_FONT_ID)
+                                        int fontId = DICTIONARY_FONT_ID, int bookFontId = DICTIONARY_FONT_ID)
       : Activity("DictionaryDefinition", renderer, mappedInput),
         headword(std::move(headword)),
         definition(std::move(definition)),
         hyphenator(hyphenator),
         htmlDefinition(htmlDefinition),
         dictionaryName(std::move(dictionaryName)),
-        bodyFontId(fontId) {}
+        bodyFontId(fontId),
+        bookFontId(bookFontId) {}
 
   void onEnter() override;
   void onExit() override;
@@ -91,8 +95,9 @@ class DictionaryDefinitionActivity final : public Activity {
   const bool htmlDefinition;
   // Empty when there is nothing to switch to.
   const std::string dictionaryName;
-  // What the body is laid out and drawn in.
+  // What the body is laid out and drawn in, unless its script takes it to bookFontId.
   const int bodyFontId;
+  const int bookFontId;
   bool canSwitchDictionary() const { return !dictionaryName.empty(); }
   PagedTextBody body;
   // The body could not be laid out (no heap for its line table): the screen
