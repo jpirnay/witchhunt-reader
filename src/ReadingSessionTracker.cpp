@@ -56,6 +56,12 @@ void ReadingSessionTracker::cutAtMidnight() {
   if (walltimeStartEpoch == 0 || !HalClock::isSynced()) return;
   const auto now = static_cast<time_t>(HalClock::now());
   if (localDayIndexFromEpoch(now) <= localDayIndexFromEpoch(static_cast<time_t>(walltimeStartEpoch))) return;
+  // Not yet a session: then it read nothing the day before. The sitting moves to the new day whole, and counts there
+  // once it reaches the minimum.
+  if (getLiveSeconds() < limits().minSessionSeconds) {
+    walltimeStartEpoch = static_cast<int64_t>(now);
+    return;
+  }
 
   const std::string book = docId;
   const std::string bookTitle = title;
@@ -103,7 +109,11 @@ void ReadingSessionTracker::end() {
   LOG_DBG("RST", "Session end doc=%s secs=%u pages=%u prog=%u wall=%lld", docId.c_str(), seconds,
           pagesTurnedThisSession, lastKnownProgress, (long long)walltime);
 
-  if (!docId.empty()) {
+  // The whole sitting is held to the minimum: after a cut at midnight, the part before it reached it already.
+  const uint32_t minSeconds = limits().minSessionSeconds;
+  if (carriedSeconds + seconds < minSeconds) {
+    LOG_DBG("RST", "Under the minimum session time (%u s): not recorded", minSeconds);
+  } else if (!docId.empty()) {
     // One book and the global figures, written in place copy-on-write: ~10 KB of heap whatever the history holds.
     const auto result = READING_STATS.recordSession(docId, title, author, seconds, pagesTurnedThisSession,
                                                     lastKnownProgress, static_cast<time_t>(walltime));

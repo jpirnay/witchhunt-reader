@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "ReadingStatsLimits.h"
 #include "TouchUi.h"  // CP_TOUCH_UI
 #include "components/themes/PanelMetrics.h"
 #include "util/DictionaryRegistry.h"
@@ -918,6 +919,8 @@ class CrossPointSettings {
   uint8_t showBookmarksOnHome = 1;
   uint8_t showFileTransferOnHome = 1;
   uint8_t showWeatherOnHome = 1;
+  // Reading statistics: an option of ReadingStatsLimits.h's table, not seconds. Defaults: 30 s.
+  uint8_t minSessionTime = ReadingStatsLimits::MIN_SESSION_DEFAULT;
   // Include release candidate builds when checking for OTA updates.
   uint8_t includeBetaUpdates = 0;
   // Accept any TLS certificate on https requests (1 = skip validation).
