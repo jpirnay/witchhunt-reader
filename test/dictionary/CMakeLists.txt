@@ -106,6 +106,25 @@ target_link_libraries(CjkLookupRunTest PRIVATE
 
 gtest_discover_tests(CjkLookupRunTest)
 
+# The font a definition is drawn in: a choice over the definition's characters and two fonts' answers, which the test
+# gives as sets.
+add_executable(DefinitionFontTest
+  DefinitionFontTest.cpp
+  ${REPO_ROOT}/lib/Utf8/Utf8.cpp
+)
+
+target_include_directories(DefinitionFontTest PRIVATE
+  ${REPO_ROOT}/src/util
+  ${REPO_ROOT}/lib/Utf8
+)
+
+target_link_libraries(DefinitionFontTest PRIVATE
+  crosspoint_test_common
+  GTest::gtest_main
+)
+
+gtest_discover_tests(DefinitionFontTest)
+
 # A seeded random oracle for the CJK prefix search: 40 generated dictionaries, checked against tables
 # built from their source data. It owns its own SD root, so it needs no lock against DictionaryTest.
 set(DICT_ORACLE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/sdroot_oracle")
