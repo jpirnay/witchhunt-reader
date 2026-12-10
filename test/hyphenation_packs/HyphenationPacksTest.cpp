@@ -138,4 +138,24 @@ TEST_F(HyphenationPacksTest, TheNextBookOpenTriesTheStoreAgain) {
   EXPECT_EQ(1u, area.mappings()) << "the trie is mapped from the store again";
 }
 
+// A pack taken off the card stops hyphenating its books, though the flash store still holds its trie: for every
+// language of the table.
+TEST_F(HyphenationPacksTest, APackTakenOffTheCardStopsHyphenatingWhateverTheLanguage) {
+  size_t checked = 0;
+  for (const LanguageEntry& entry : getLanguageEntries()) {
+    if (entry.builtIn) continue;
+    SCOPED_TRACE(entry.cliName);
+    const char* code = entry.primaryTag;
+    const fs::path pack = root / ".crosspoint/hyphenation" / (std::string("hyph-") + code + ".cphyph");
+    fs::copy_file(hostedPack(code), pack, fs::copy_options::overwrite_existing);
+    HyphenationPacks::prepareForBook(code, nullptr);
+    EXPECT_NE(Hyphenator::layoutKey(code, true), kNoPatternsLayoutKey);
+    fs::remove(pack);
+    HyphenationPacks::packRemoved(code);
+    EXPECT_EQ(Hyphenator::layoutKey(code, true), kNoPatternsLayoutKey);
+    ++checked;
+  }
+  EXPECT_GT(checked, 30u);
+}
+
 }  // namespace

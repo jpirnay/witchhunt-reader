@@ -587,6 +587,18 @@ TEST(HyphenationStore, AddedLanguagesHyphenateAsTheirPatterns) {
   EXPECT_GT(checked, 20000u);
 }
 
+// The sets of languages the registry and the packs keep hold each language of the table in a bit of its own.
+TEST(HyphenationStore, EachLanguageHasABitOfItsOwn) {
+  LanguageBits seen = 0;
+  for (const LanguageEntry& entry : getLanguageEntries()) {
+    const LanguageBits bit = languageBit(&entry);
+    EXPECT_NE(bit, LanguageBits{0}) << entry.cliName;
+    EXPECT_EQ(seen & bit, LanguageBits{0}) << entry.cliName;
+    seen |= bit;
+  }
+  EXPECT_EQ(languageBit(nullptr), LanguageBits{0});
+}
+
 // Two pack languages are hyphenated at once (the open book's and one more). A third waits for the next book open,
 // rather than taking a slot from a language whose hyphenator a caller may hold.
 TEST(HyphenationStore, TwoPackLanguagesAtOnceAndAThirdAfterTheNextBookOpen) {

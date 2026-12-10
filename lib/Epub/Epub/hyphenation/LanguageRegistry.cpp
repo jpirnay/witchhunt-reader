@@ -94,13 +94,13 @@ const LanguageEntry* slotOwner[kPackSlots] = {};
 
 HyphenationPatternProvider packProvider = nullptr;
 // The pack languages the provider had nothing for since the last forgetPackPatterns(): asked once rather than on
-// every lookup, as a miss reads the store's header from flash. A bit per kEntries index.
-uint32_t packMissing = 0;
-static_assert(kEntryCount <= 32, "a bit per language");  // 32 now: the next language widens packMissing
+// every lookup, as a miss reads the store's header from flash.
+LanguageBits packMissing = 0;
+static_assert(kEntryCount <= sizeof(LanguageBits) * 8, "a bit per language");
 
 // A pack language's patterns and their CRC, from the provider. False when its pack is not available.
 bool askProvider(const LanguageEntry& entry, SerializedHyphenationPatterns& out, uint32_t& crc) {
-  const uint32_t bit = 1u << static_cast<uint32_t>(&entry - kEntries);
+  const LanguageBits bit = languageBit(&entry);
   if (!packProvider || (packMissing & bit) != 0) return false;
   if (packProvider(entry.primaryTag, out, crc) && out.available()) return true;
   packMissing |= bit;
@@ -123,6 +123,10 @@ const LanguageEntry* findLanguageEntry(const char* primaryTag) {
     if (std::strcmp(primaryTag, entry.primaryTag) == 0) return &entry;
   }
   return nullptr;
+}
+
+LanguageBits languageBit(const LanguageEntry* entry) {
+  return entry ? LanguageBits{1} << static_cast<size_t>(entry - kEntries) : 0;
 }
 
 const LanguageHyphenator* getLanguageHyphenatorForPrimaryTag(const std::string& primaryTag) {
