@@ -136,6 +136,10 @@ constexpr Fallback FALLBACKS[] = {
     {0x274F, 0x2022},  // ❏ lower right drop-shadowed white square
     {0x2750, 0x2022},  // ❐ upper right drop-shadowed white square
     {0x2751, 0x2022},  // ❑ lower right shadowed white square
+    // Curved angle brackets, in no shipped font. The Oxford Dictionary of English (a PocketBookDic conversion) heads
+    // the sections of an article with them, ⧼PHRASES⧽ and ⧼DERIVATIVES⧽; the single guillemets are the same shape.
+    {0x29FC, 0x2039},  // ⧼ left-pointing curved angle bracket
+    {0x29FD, 0x203A},  // ⧽ right-pointing curved angle bracket
 };
 
 constexpr size_t FALLBACK_COUNT = sizeof(FALLBACKS) / sizeof(FALLBACKS[0]);

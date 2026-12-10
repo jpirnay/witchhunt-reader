@@ -72,6 +72,13 @@ TEST(GlyphFallback, MapsBulletShapesToABullet) {
   EXPECT_EQ(fallbackGlyphCodepoint(0x274E), 0x274Eu);  // ❎ is a cross mark, not a bullet
 }
 
+TEST(GlyphFallback, MapsTheCurvedAngleBracketsToTheSingleGuillemets) {
+  // The Oxford Dictionary of English heads an article's sections ⧼PHRASES⧽ and ⧼DERIVATIVES⧽; no shipped font has
+  // them, and every font but the Arabic UI face has the guillemets.
+  EXPECT_EQ(fallbackGlyphCodepoint(0x29FC), 0x2039u);  // ⧼ -> ‹
+  EXPECT_EQ(fallbackGlyphCodepoint(0x29FD), 0x203Au);  // ⧽ -> ›
+}
+
 TEST(GlyphFallback, MapsTheSymbolsDictionariesUseAsMarkers) {
   // Noto Sans -- the font definitions are pinned to -- ships none of the arrow
   // or math block, and dictionaries use it structurally. The tilde operator
