@@ -28,6 +28,7 @@ the commands do, how to use them, and how to add one.
   - [Motion sensor: `IMU`](#motion-sensor-imu)
   - [Bluetooth LE radio: `BLE`](#bluetooth-le-radio-ble)
   - [A standing lend: `LEND`](#a-standing-lend-lend)
+  - [The X4's controller planes: `EPD`](#the-x4s-controller-planes-epd)
   - [Heap ballast: `HEAP`](#heap-ballast-heap)
   - [TrueType fonts: `TTF`](#truetype-fonts-ttf)
   - [Files on the card: `FS`](#files-on-the-card-fs)
@@ -826,6 +827,67 @@ reports:
 something that drew or allocated in a block it had not been lent; it should stay 0. `secondary` is
 `hasSecondaryBuffer()`. Errors: `LEND_ERROR:held already`, `LEND_ERROR:none held`, `LEND_ERROR:refused` (a lend is out
 already, or the board keeps its secondary: the S3 boards). Development builds only.
+
+### The X4's controller planes: `EPD`
+
+```
+CMD:EPD
+CMD:EPD:PLANES
+CMD:EPD:PINGPONG:<ON|OFF>
+CMD:EPD:TRUST:<ON|OFF>
+```
+
+For one question from #1067: does the X4's RAM ping-pong keep RED by itself as the frame on the glass? RED is the
+SSD1677's previous-frame plane, which a FAST diffs against. Only `-e default` has `EPD` (`-DFREEINK_PLANE_DIAGNOSTICS=1`,
+freeink-sdk's plane diagnostics), and only the X4's SSD1677 answers it. Other panels reply
+`EPD_ERROR:no plane read on this panel`.
+
+`EPD` (or `EPD:PLANES`) reads both RAM planes back over the panel's SPI pins. The read is bit-banged at 500 kHz and
+takes about a second a plane, with the render lock held, so nothing draws meanwhile. It compares each plane with the
+host's frames, in the panel's polarity:
+
+`EPD_PLANES:bw=<hash> red=<hash> shown=<hash>|none write=<hash> bwShown=<n>|- redShown=<n>|- bwWrite=<n> redWrite=<n>
+bytes=<n> pp=0|1 trust=0|1 current=0|1 secondary=0|1 inverted=0|1 frames=<n> ms=<n>`
+
+- Hashes are 32-bit FNV-1a over the bytes as the panel holds them:
+  - `bw` and `red`: the two planes.
+  - `shown`: the frame on the glass as the renderer drew it (`HalDisplay::displayedFrame()`), or `none` where no
+    buffer holds it (a lend, the sleep screen).
+  - `write`: the write buffer.
+- `bwShown`, `redShown`, `bwWrite` and `redWrite` count the bytes that differ. The `Shown` counts are `-` when there
+  is no shown frame.
+- `bytes`: what a plane read gave. It is the frame's size unless the read broke.
+- `pp`: the ping-pong bit as last read back.
+- `trust`: the experiment below.
+- `current`: the SDK's `oldPlaneCurrent()`.
+- `secondary`: `hasSecondaryBuffer()`.
+- `frames`: `framesShipped()`.
+
+How to read the reply:
+
+- After a B/W refresh, `bw` is the frame sent.
+- With ping-pong on, the controller copies BW into RED after each FAST, so RED holds the frame on the glass after
+  every refresh (`redShown=0` where the frame is tracked).
+- With ping-pong off, a FAST given the host's previous frame leaves RED one frame behind (`redShown>0`). That is how
+  this check shows it can see a stale RED.
+- After a text-AA page, the cleanup has written RED from the shown frame, while BW may still hold a gray plane.
+
+`EPD:PINGPONG:ON|OFF` writes the ping-pong bit (0x37 byte F, bit 6), with every other bit as read, then reads it back.
+The reply is `EPD_PINGPONG:ok=0|1 pp=0|1 trust=0|1`. A restart sets the bit back as the panel's OTP and the boot left
+it.
+
+`EPD:TRUST:ON|OFF` turns the experiment on or off. While `pp=1`:
+
+- The driver writes no RED before a FAST and does not resync RED after one.
+- `fastRefreshNeedsHostFrame()` turns false, so the reader treats the X4 as the X3: no RED seeds, and no FAST turned
+  into a HALF while the secondary is released or lent.
+
+The reply is `EPD_TRUST:ok=0|1 trust=0|1 pp=0|1`. Trust lasts until a restart, or until ping-pong reads off. Never
+leave it on for reading: if the panel's ping-pong does not do what the bit says, pages stack on the glass. The
+read-back sees RAM, not ink, so look at the glass as well.
+
+`tools/plane_check.py` drives the reader through the paths that write the panel and reads the planes after each step.
+Its docstring lists the steps and the modes. `EPD` is in development builds only.
 
 ### Heap ballast: `HEAP`
 

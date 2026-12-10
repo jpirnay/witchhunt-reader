@@ -2360,6 +2360,99 @@ void cmdLend(std::string_view arg) {
          renderer.hasSecondaryBuffer() ? 1 : 0);
 }
 
+#if FREEINK_PLANE_DIAGNOSTICS
+// EPD: the X4 controller's two RAM planes read back and set against the host's frames, for #1067's question: does
+// RAM ping-pong keep RED, the plane a FAST diffs against, the frame on the glass by itself?
+namespace planecheck {
+uint32_t fnv(const uint32_t hash, const uint8_t byte) { return (hash ^ byte) * 16777619u; }
+constexpr uint32_t kFnvBasis = 2166136261u;
+
+// One plane as it streams in: its hash, and how many of its bytes differ from each host frame, taken in the panel's
+// polarity (Dark Mode sends every byte inverted).
+struct Compare {
+  const uint8_t* shown = nullptr;  // the frame on the glass as the renderer drew it, or nullptr where none holds it
+  const uint8_t* write = nullptr;  // the write buffer
+  uint32_t size = 0;
+  uint8_t flip = 0;
+  uint32_t at = 0;
+  uint32_t hash = kFnvBasis;
+  uint32_t vsShown = 0;
+  uint32_t vsWrite = 0;
+};
+
+void sink(void* ctx, const uint8_t* bytes, const uint16_t len) {
+  Compare& c = *static_cast<Compare*>(ctx);
+  for (uint16_t i = 0; i < len; ++i, ++c.at) {
+    c.hash = fnv(c.hash, bytes[i]);
+    if (c.at >= c.size) continue;  // more than a frame: `at` says so in the reply
+    if (c.shown && bytes[i] != static_cast<uint8_t>(c.shown[c.at] ^ c.flip)) ++c.vsShown;
+    if (c.write && bytes[i] != static_cast<uint8_t>(c.write[c.at] ^ c.flip)) ++c.vsWrite;
+  }
+}
+
+// The hash a plane holding `frame` reads back with.
+uint32_t hashOf(const uint8_t* frame, const uint32_t size, const uint8_t flip) {
+  uint32_t hash = kFnvBasis;
+  for (uint32_t i = 0; i < size; ++i) hash = fnv(hash, static_cast<uint8_t>(frame[i] ^ flip));
+  return hash;
+}
+
+void replyPlanes() {
+  RenderLock lock;  // nothing draws or refreshes while the planes are read: the frames compared stay as they are
+  const unsigned long start = millis();
+  Compare bw;
+  bw.shown = display.displayedFrame();
+  bw.write = display.getFrameBuffer();
+  bw.size = display.getBufferSize();
+  bw.flip = display.isInverted() ? 0xFF : 0x00;
+  if (bw.write == nullptr) return static_cast<void>(reply("EPD_ERROR:framebuffer released"));
+  Compare red = bw;
+  if (!display.readControllerPlane(false, &sink, &bw) || !display.readControllerPlane(true, &sink, &red)) {
+    return static_cast<void>(reply("EPD_ERROR:no plane read on this panel"));
+  }
+  char shown[12] = "none";
+  if (bw.shown) snprintf(shown, sizeof(shown), "%08lx", static_cast<unsigned long>(hashOf(bw.shown, bw.size, bw.flip)));
+  char bwShown[12] = "-";
+  char redShown[12] = "-";
+  if (bw.shown) {
+    snprintf(bwShown, sizeof(bwShown), "%lu", static_cast<unsigned long>(bw.vsShown));
+    snprintf(redShown, sizeof(redShown), "%lu", static_cast<unsigned long>(red.vsShown));
+  }
+  replyf(
+      "EPD_PLANES:bw=%08lx red=%08lx shown=%s write=%08lx bwShown=%s redShown=%s bwWrite=%lu redWrite=%lu "
+      "bytes=%lu pp=%d trust=%d current=%d secondary=%d inverted=%d frames=%lu ms=%lu",
+      static_cast<unsigned long>(bw.hash), static_cast<unsigned long>(red.hash), shown,
+      static_cast<unsigned long>(hashOf(bw.write, bw.size, bw.flip)), bwShown, redShown,
+      static_cast<unsigned long>(bw.vsWrite), static_cast<unsigned long>(red.vsWrite),
+      static_cast<unsigned long>(bw.at), display.ramPingPongOn() ? 1 : 0, display.trustsRamPingPong() ? 1 : 0,
+      display.isRedRamSynced() ? 1 : 0, display.hasSecondaryBuffer() ? 1 : 0, bw.flip ? 1 : 0,
+      static_cast<unsigned long>(display.framesShipped()), static_cast<unsigned long>(millis() - start));
+}
+}  // namespace planecheck
+
+// EPD[:PLANES], EPD:PINGPONG:ON|OFF, EPD:TRUST:ON|OFF (docs/serial-test-api.md).
+void cmdEpd(const std::string_view arg) {
+  std::string_view head;
+  std::string_view rest;
+  splitHead(arg, head, rest);
+  if (head.empty() || head == "PLANES") return planecheck::replyPlanes();
+  if (head != "PINGPONG" && head != "TRUST") {
+    return static_cast<void>(reply("EPD_ERROR:expected PLANES, PINGPONG:ON|OFF or TRUST:ON|OFF, got ", head));
+  }
+  if (rest != "ON" && rest != "OFF") return static_cast<void>(reply("EPD_ERROR:expected ON or OFF, got ", rest));
+  const bool on = rest == "ON";
+  RenderLock lock;  // between refreshes
+  if (head == "PINGPONG") {
+    const bool ok = display.setRamPingPong(on);
+    replyf("EPD_PINGPONG:ok=%d pp=%d trust=%d", ok ? 1 : 0, display.ramPingPongOn() ? 1 : 0,
+           display.trustsRamPingPong() ? 1 : 0);
+  } else {
+    const bool trust = display.setTrustRamPingPong(on);
+    replyf("EPD_TRUST:ok=%d trust=%d pp=%d", trust == on ? 1 : 0, trust ? 1 : 0, display.ramPingPongOn() ? 1 : 0);
+  }
+}
+#endif
+
 // CMD:SLEEP:SCREEN's BOOK=, taken by main.cpp when it paints the screen.
 std::string sleepScreenBook;
 
@@ -2491,6 +2584,9 @@ constexpr Command kCommands[] = {
     {"KEY", &cmdKey},         {"TAP", &cmdTap},       {"LIGHT", &cmdLight},
 #if FREEINK_CAP_BLE_HID_HOST
     {"BLE", &cmdBle},
+#endif
+#if FREEINK_PLANE_DIAGNOSTICS
+    {"EPD", &cmdEpd},
 #endif
 #endif
 };
