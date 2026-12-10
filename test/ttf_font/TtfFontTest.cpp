@@ -3409,6 +3409,24 @@ TEST_F(TtfFontNotdefTest, ALookalikeComesBeforeTheNotdef) {
   EXPECT_EQ(letter.height, relative.height);
 }
 
+// A dictionary's ❍ in a font that has a bullet but no Dingbats, as every reading font here (#1080): the font's own •.
+TEST_F(TtfFontNotdefTest, ADingbatBulletIsDrawnAsTheFontsBullet) {
+  Font built = boxedFont();
+  built.cmap = {{0x2022, 1}};
+  useBuiltFont(built);
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  const EpdFontFamily family(font->font(0), font->font(1), font->font(2), font->font(3));
+  const EpdGlyphRef bullet = family.getGlyph(0x2022, EpdFontFamily::REGULAR);
+  const EpdGlyphRef dingbat = family.getGlyph(0x274D, EpdFontFamily::REGULAR);  // ❍
+  ASSERT_TRUE(static_cast<bool>(bullet));
+  ASSERT_TRUE(static_cast<bool>(dingbat));
+  EXPECT_EQ(bullet.advanceX, dingbat.advanceX);
+  EXPECT_EQ(bullet.width, dingbat.width);
+  EXPECT_EQ(bullet.height, dingbat.height);
+  EXPECT_FALSE(family.hasGlyph(0x274D, EpdFontFamily::REGULAR));  // drawn as a stand-in, not counted as the font's
+}
+
 // A font with a U+FFFD of its own keeps drawing it.
 TEST_F(TtfFontNotdefTest, AFontsOwnReplacementGlyphIsDrawnNotItsNotdef) {
   const auto font = openOnly("NotoSans/NotoSans-Regular.ttf");  // maps U+FFFD; Source Serif 4 Caption does not

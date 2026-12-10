@@ -64,6 +64,12 @@ TEST(GlyphFallback, MapsBulletShapesToABullet) {
   // U+2022 is in the General Punctuation range every font here carries.
   EXPECT_EQ(fallbackGlyphCodepoint(0x25AA), 0x2022u);
   EXPECT_EQ(fallbackGlyphCodepoint(0x25C6), 0x2022u);
+  // The Dingbats an English-Myanmar dictionary separates its examples and idioms with (#1080).
+  EXPECT_EQ(fallbackGlyphCodepoint(0x274D), 0x2022u);  // ❍
+  EXPECT_EQ(fallbackGlyphCodepoint(0x274F), 0x2022u);  // ❏
+  EXPECT_EQ(fallbackGlyphCodepoint(0x2750), 0x2022u);  // ❐
+  EXPECT_EQ(fallbackGlyphCodepoint(0x2751), 0x2022u);  // ❑
+  EXPECT_EQ(fallbackGlyphCodepoint(0x274E), 0x274Eu);  // ❎ is a cross mark, not a bullet
 }
 
 TEST(GlyphFallback, MapsTheSymbolsDictionariesUseAsMarkers) {
@@ -97,8 +103,8 @@ TEST(GlyphFallback, HasNoMappingForCodepointsWithNoGoodStandIn) {
 
 TEST(GlyphFallback, SubstitutesAreThemselvesNeverSubstituted) {
   // A substitution must terminate: whatever the table maps to has to be a
-  // codepoint the table leaves alone, or a caller retrying could loop.
-  for (uint32_t cp = 0x0250; cp <= 0x25FF; cp++) {
+  // codepoint the table leaves alone, or a caller retrying could loop. The whole BMP: the table holds nothing above it.
+  for (uint32_t cp = 0x0250; cp <= 0xFFFF; cp++) {
     const uint32_t once = fallbackGlyphCodepoint(cp);
     if (once == cp) continue;
     EXPECT_EQ(fallbackGlyphCodepoint(once), once) << "U+" << std::hex << cp << " -> U+" << once << " -> further";
