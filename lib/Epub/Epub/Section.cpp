@@ -39,7 +39,10 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 136;  // v136: an <hr> that draws nothing keeps the room its height,
+constexpr uint8_t SECTION_FILE_VERSION = 137;  // v137: Bionic Reading splits Greek words, and a Greek
+                                               // word breaks at its soft hyphens; the ano teleia, the Greek
+                                               // question mark and the koronis end a word for hyphenation
+                                               // v136: an <hr> that draws nothing keeps the room its height,
                                                // padding and margins give it: a blank scene break (#1081)
                                                // v135: vw, vh, vmin and vmax are shares of the viewport, not
                                                // pixels: a `height: 100vh` cover fills the page
