@@ -48,6 +48,8 @@ Welcome to **Witch Reader** firmware. This guide outlines the hardware controls,
     - [Searching the book](#searching-the-book)
     - [Finished Book Screen](#finished-book-screen)
     - [Protected books](#protected-books)
+    - [Text Shaping, RTL, CJK & Vertical Formatting](#text-shaping-rtl-cjk--vertical-formatting)
+      - [How Witch Reader compares with CrossPoint, CrossInk and Matcha Reader](#how-witch-reader-compares-with-crosspoint-crossink-and-matcha-reader)
     - [Supported Languages](#supported-languages)
     - [Language packs](#language-packs)
       - [Interface languages](#interface-languages)
@@ -1123,6 +1125,71 @@ EPUB.
   key that belongs to this reader: copied off the card, it cannot be read. A protected book first opened by an older
   firmware has that cache made again the next time you open it or see it on Home; where you were, your bookmarks and
   the book's own settings stay.
+
+### Text Shaping, RTL, CJK & Vertical Formatting
+
+Small ESP32 e-readers often treat text as a flat sequence of pre-rendered bitmaps, which breaks as soon as a book uses joining letters, stacked vowel marks, mixed left-to-right and right-to-left lines, or vertical columns. Witch Reader runs its full layout, bidirectional, and OpenType shaping pipeline on **every supported board** — including the no-PSRAM ESP32-C3 Xteink X3 and X4 (all screenshots below come straight from an X3).
+
+#### Complex Script Shaping (Arabic, Indic, Burmese)
+
+When a chapter is prepared for the first time, Witch Reader runs an OpenType GSUB/GPOS shaper (ported from HarfBuzz 14.5) over the book's TrueType font and stores the shaped glyph runs in the chapter cache on the SD card, so subsequent page turns draw straight from the cache with no shaping delay:
+
+* **Indic scripts (10 scripts) & Burmese:** Forms consonant conjuncts, half-forms, reph, stacked consonants and kinzi, keeps meaningful `ZWJ`/`ZWNJ` joiners intact, places vowel signs around their base, and breaks lines cleanly at syllable boundaries (without inserting hyphens) when an Indic hyphenation pack is installed or in Burmese text.
+* **Arabic, Persian & Urdu:** Performs full contextual letter joining (matching HarfBuzz on the shipped Noto fonts), places diacritics/vowel marks (`harakat`) over their letters, and wraps digits inside the end-of-ayah (`۝`) and related Arabic number signs.
+* **Automatic script fonts & crisp e-ink rendering:** Opening a book in a script your current reading font lacks automatically switches to an installed Noto family for that script (or offers to download it from the **Font Manager**). TrueType glyphs are fitted to the e-ink pixel grid (including Arabic, Devanagari, Bengali and Burmese stems) for clean black-and-white and anti-aliased edges.
+
+#### Right-to-Left (Hebrew & Arabic) and Mixed Bidi
+
+* **Full Unicode Bidirectional layout:** Follows the Unicode Bidirectional Algorithm (honoring HTML `dir`, `<bdi>`, `<bdo>`, and CSS `unicode-bidi`), keeping embedded English titles, numbers, percentages, and punctuation in the right reading order inside Hebrew, Yiddish, Ladino, Arabic, Persian, and Urdu paragraphs.
+* **Hebrew & Arabic typography:** Places Hebrew `niqqud` (vowel points) and cantillation marks on their base letters, handles Hebrew divine-name shaping, and draws Arabic/Persian/Urdu in joined contextual forms.
+* **Right-to-left reading flow:** With **Page Turn Buttons** on *Follow Book* (the default), page turns, chapter skips, touch tap/swipe zones, progress bars, and **Go to %** all follow the book's right-to-left progression.
+* **Dictionary support:** StarDict lookups on pointed Hebrew or vowelled Arabic automatically retry without vowel marks (`שָׁלוֹם` → `שלום`, `كَتَبَ` → `كتب`) if the pointed spelling is not listed.
+
+| Devanagari shaping (Hindi) | Hebrew RTL + mixed bidi & niqqud | Arabic RTL OpenType shaping |
+| --- | --- | --- |
+| <img src="docs/images/languages/shaping-hindi.png" width="220" alt="A page of Premchand's Gaban in Hindi on an Xteink X3 set in Noto Serif Devanagari, showing shaped conjuncts, reph, vowel signs and connected headlines."> | <img src="docs/images/languages/rtl-hebrew-bidi.png" width="220" alt="A Hebrew bidirectional test page on an Xteink X3 set in Noto Sans Hebrew, showing mixed Hebrew with embedded English (The Book of Ruth), numbers (25, 3.50, 14%) and pointed biblical Hebrew with niqqud."> | <img src="docs/images/languages/rtl-arabic.png" width="220" alt="A page of Jurji Zaydan's Rihla ila Urubba in Arabic on an Xteink X3 set in Noto Naskh Arabic, showing contextual OpenType letter joining, lam-alef ligatures, vowel marks and justified right-to-left lines."> |
+
+#### CJK Support (Chinese, Japanese & Korean)
+
+* **Line breaking & typography:** Applies CJK kinsoku line-breaking and punctuation spacing rules, offers a dedicated CJK line-spacing grid (1.2× to 3.0× text size), keeps paragraph indents on whole-character boundaries, and draws `<ruby>` furigana/pinyin annotations and CSS `text-emphasis` dots.
+* **Interface & titles outside a book:** Downloadable CJK interface packs (**ChineseUI**, **ChineseTradUI**, **JapaneseUI**, **KoreanUI**) render CJK titles, authors, and chapters cleanly in the Library, Home, and Table of Contents.
+* **CJK StarDict dictionaries:** Automatically extends the highlight across the longest matching dictionary headword starting at the cursor (up to 12 characters, skipping ruby readings) and displays both the longest match and shorter prefix matches (see [Dictionary](./docs/dictionary.md#chinese-japanese-and-korean)).
+
+#### Top-Down / Vertical Formatting (`vertical-rl`)
+
+* **Automatic or manual vertical columns:** **Settings → Reader → Vertical Text** (*Automatic* by default; also toggleable per book in the reader menu) lays Chinese, Japanese, and Korean books out in vertical columns reading top-to-bottom, advancing right-to-left across the screen whenever the book's CSS or right-to-left page progression asks for it.
+* **Vertical typesetting details:** Places furigana/ruby and emphasis dots alongside their columns, rotates brackets, quotes, ellipses, and dashes, shifts small kana (`っ`, `ゃ`, `ッ`, `ァ`) and punctuation (`、`, `。`) into their vertical cell positions, and sets CSS `text-combine-upright` (*tate-chu-yoko*, such as upright `13` in `第13章`) horizontally across a single character cell while turning longer Latin words and years sideways.
+* **RTL navigation & vertical dictionary:** Pages turn right-to-left automatically, and in dictionary word selection **Up / Down** step down a column while **Left / Right** jump between columns.
+
+| Horizontal CJK (Traditional Chinese) | Vertical Japanese: ruby & sideways Latin | Vertical Japanese: `tate-chu-yoko` & small kana |
+| --- | --- | --- |
+| <img src="docs/images/languages/cjk-chinese.png" width="220" alt="A page of Dream of the Red Chamber in Traditional Chinese on an Xteink X3 set in Noto Serif TC, showing CJK kinsoku line breaking and punctuation spacing."> | <img src="docs/images/languages/vertical-ruby.png" width="220" alt="Vertical Japanese (vertical-rl) on an Xteink X3 set in Noto Serif JP showing right-to-left columns, furigana ruby beside kanji, vertical quotation brackets, vertical link underline and sideways Latin text (Winterfell, 1998)."> | <img src="docs/images/languages/vertical-tatechuyoko.png" width="220" alt="Vertical Japanese on an Xteink X3 showing upright combined digits 13 in 第13章 (tate-chu-yoko), vertically positioned small kana, and rotated ellipses, dashes and brackets."> |
+
+*(See also the 10-script gallery on the [README](README.md) showing English, Hebrew, Arabic, Hindi, Bengali, Tamil, Burmese, vertical Japanese, Chinese and Korean on an X3, and [Text Shaping](./docs/text-shaping.md) for the technical architecture.)*
+
+#### How Witch Reader compares with CrossPoint, CrossInk and Matcha Reader
+
+All four firmwares share the [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) lineage for compact ESP32 e-readers, but each focuses on different strengths. Verified directly against source on **2026-12-10** (`witchhunt-reader` `master` `d1c2205ed`, [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) `develop` `485a00ca5`, [CrossInk](https://github.com/uxjulia/CrossInk) `development` `8d46f4617` / `main` `d53849e1c`, and [Matcha Reader](https://github.com/eszter007/matcha-reader) `develop` `055f5f38a`; all four evolve quickly):
+
+| Capability | Witch Reader | CrossPoint (`develop`) | CrossInk (`development`) | Matcha Reader (`develop`) |
+| --- | --- | --- | --- | --- |
+| **Primary focus** | Full CSS layout, complex-script shaping, vertical CJK, C3+S3 parity | Broad board support, highlights/clippings, Readium LCP, plugins | Polished UI/UX, modular packs, refined everyday reading | Japanese & Chinese reading and language learning |
+| **TrueType (`.ttf`/`.otf`) on C3 (X3 / X4)** | ✅ Flash glyph store + stem fitter | ❌ `.cpfont` only (TTF on S3/PSRAM) | ❌ `.cpfont` only (TTF on S3/PSRAM) | ❌ `.cpfont` only (TTF on S3/PSRAM) |
+| **Indic (10 scripts)** | ✅ OpenType `OtShaper` + Indic syllable hyphenation (12 languages) | ✅ OpenType `OtShaper` (`ComplexShaper` on TTF & `.cpfont` blobs); no Indic hyphenation | ✅ OpenType `OtShaper` (on `development`, not yet `main`) | ✅ OpenType `OtShaper` (inherited from CrossPoint) |
+| **Burmese (Myanmar script)** | ✅ OpenType shaping (`OtMyanmar`) + syllable line breaks | ❌ Not shaped | ❌ Not shaped | ❌ Not shaped |
+| **Arabic / Persian / Urdu** | ✅ HarfBuzz-grade OpenType GSUB/GPOS shaping + vowel marks + end-of-ayah | ⚠️ Presentation forms only | ⚠️ CrossPoint base (RTL + RTL clippings) | ⚠️ CrossPoint base (CJK-focused) |
+| **Hebrew & mixed Bidi** | ✅ Full Unicode Bidi (99.9% of book lines), niqqud, RTL buttons/taps/bars | ⚠️ Partial bidi (52.6% of book lines); taps/swipes RTL | ⚠️ RTL + RTL clipping selection & gesture reversal | ⚠️ CrossPoint base |
+| **Vertical CJK (`vertical-rl` / tategaki)** | ✅ Automatic & per-book, ruby, emphasis dots, `tate-chu-yoko`, vertical dict | ❌ Horizontal only | ❌ Horizontal only | ✅ Native tategaki, vertical punctuation/small kana, furigana scaling (40–70%) |
+| **CJK dictionaries & study tools** | ✅ StarDict longest-prefix lookup (no deinflection / Anki) | ⚠️ Basic StarDict | ⚠️ CrossPoint base | ✅ Smart word segmentation, Japanese deinflection, Yomitan/pitch accent, Anki sentence mining |
+| **CSS layout & extras** | ✅ Floating images, 8-col tables, Markdown, Publisher Fonts, Weather | ✅ Highlights/clippings, LCP loans, OPDS 2, on-device plugins | ✅ Polished UI, guide dots, inline images/tables, modular SD packs, `inky` web tool | ✅ Manga reader mode, embedded book fonts, separate Latin/CJK profiles, language-split stats |
+
+**Which one should you pick?**
+* Pick **Witch Reader** if you read Arabic/Persian/Urdu, Hebrew, or Burmese, want **TrueType + OpenType shaping + vertical CJK + Publisher Fonts** working identically on an **X3/X4** (no PSRAM) as well as S3 boards, or want floating images, 8-column tables, and Markdown.
+* Pick **Matcha Reader** if your main goal is studying Japanese or Chinese — its Japanese deinflection, Yomitan/pitch-accent dictionaries, furigana sizing, Anki sentence mining, and manga mode are built specifically for that workflow.
+* Pick **CrossInk** if visual polish and a streamlined, refined UI/UX are your top priority.
+* Pick **CrossPoint** if you want highlights & clippings (`My Clippings.txt`), Readium LCP library loans, OPDS 2, on-device plugins, or boards Witch Reader does not support (such as M5Stack PaperMono or Metalio E-Ink 4).
+
+For the full feature-by-feature and measured speed comparison with CrossPoint, see [Feature Comparison](./docs/feature-comparison.md).
 
 ### Supported Languages
 

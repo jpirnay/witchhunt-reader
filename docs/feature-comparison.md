@@ -25,12 +25,15 @@ sees and does on the device.
 > release), checked against crosspoint-reader develop `66873570c`.
 > **Updated 2026-12-08**: the stem fitter also fits Arabic, Devanagari, Bengali and Burmese. The CrossPoint column was
 > not checked again.
+> **Updated 2026-12-10**: checked Indic, Arabic and Myanmar shaping against CrossPoint develop `485a00ca5` (PR #3787
+> merged: CrossPoint now shapes the 10 Indic scripts via `lib/OtShaper` / `ComplexShaper`, still without Arabic
+> OpenType shaping or Burmese).
 
 ## At a glance
 
 **Witch Reader is ahead on** complex scripts and book layout. It draws bidi text in the right order on
-99.9% of the test lines (CrossPoint 52.6%), joins Arabic exactly as HarfBuzz does, shapes ten Indic
-scripts and Burmese, hyphenates Indic text, and sets Chinese, Japanese and Korean books in vertical
+99.9% of the test lines (CrossPoint 52.6%), joins Arabic exactly as HarfBuzz does, shapes Burmese
+(both shape the ten Indic scripts on develop), hyphenates Indic text, and sets Chinese, Japanese and Korean books in vertical
 columns. It hyphenates 32 languages, uses TrueType fonts and a book's own fonts on every board, and picks
 a font of the book's script by itself. In layout it adds floating images, small images inside a line of
 text, grid tables of up to 8 columns with images in their cells, CSS line height, every CSS `white-space`
@@ -54,6 +57,8 @@ Classic, Seeed reTerminal Sticky and EEGO Reader A4).
 caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KOReader sign-up on the
 device, a system information screen and grouped settings. The June summary named right-to-left text as
 the one capability Witch Reader lacked; that no longer holds.
+
+For a broader reader's guide comparing **Witch Reader** with **CrossPoint**, **[CrossInk](https://github.com/uxjulia/CrossInk)**, and **[Matcha Reader](https://github.com/eszter007/matcha-reader)** — with X3 screenshots of complex-script shaping, Hebrew/Arabic RTL, CJK, and vertical Japanese formatting — see [Text Shaping, RTL, CJK & Vertical Formatting](../USER_GUIDE.md#text-shaping-rtl-cjk--vertical-formatting) in the User Guide.
 
 Legend: ✅ supported · ⚠️ partial or limited · ❌ not supported.
 
@@ -108,7 +113,7 @@ OpenType files on ESP32-S3 boards. On the X3 and X4, see [Memory](#memory).
 | Bidi order as drawn on a book page | ✅ 99.9% | ⚠️ 52.6% |
 | Arabic, Persian and Urdu letter joining | ✅ identical to HarfBuzz (100%) | ⚠️ presentation forms: 15% identical glyphs; about 88% of book words look the same, 28% of words with vowel marks |
 | Right-to-left page turning | ✅ buttons, taps, swipes and progress bars follow the book | ⚠️ taps and swipes only |
-| Indic scripts (Devanagari, Bengali, Tamil and 7 more) | ✅ 10 scripts shaped | ❌ not shaped (6–34% of book words right); open PR #3787 shapes them as ours does |
+| Indic scripts (Devanagari, Bengali, Tamil and 7 more) | ✅ 10 scripts shaped | ✅ 10 scripts shaped (`lib/OtShaper` / `ComplexShaper`, TTF and `.cpfont` shaping blobs; merged on develop) |
 | Indic hyphenation | ✅ 12 languages, between syllables | ❌ |
 | Indic text inside right-to-left text | ✅ | ❌ |
 | Burmese (Myanmar script) | ✅ shaped; lines break between syllables | ❌ not shaped |
@@ -231,7 +236,7 @@ Transfer over the serial cable.
 | TrueType and OpenType fonts | ✅ glyph store in flash | ✅ | ❌ `.cpfont` only | ✅ |
 | TrueType glyphs fitted to the pixel grid (hinting) | ✅ own stem fitter, 8 KB; Arabic, Devanagari, Bengali and Burmese by their own lines; not yet the other eight Indic scripts | ✅ | — | ✅ FreeType's auto-hinter |
 | Publisher Fonts (the book's own fonts) | ✅ | ✅ | ❌ | ❌ |
-| Shaping: Arabic script, 10 Indic scripts, Burmese | ✅ | ✅ | ⚠️ Arabic presentation forms only | ⚠️ Arabic presentation forms only |
+| Shaping: Arabic script, 10 Indic scripts, Burmese | ✅ | ✅ | ⚠️ 10 Indic scripts (`.cpfont` shaping blobs), Arabic presentation forms only, no Burmese | ⚠️ 10 Indic scripts, Arabic presentation forms only, no Burmese |
 | Bidi (Hebrew, Arabic, mixed lines) | ✅ | ✅ | ⚠️ as on S3 | ⚠️ 52.6% of book lines right |
 | Vertical CJK columns | ✅ | ✅ | ❌ | ❌ |
 | Ruby, emphasis dots, tate-chu-yoko in columns | ✅ | ✅ | ❌ | ❌ |
