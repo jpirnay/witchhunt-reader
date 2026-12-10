@@ -6927,13 +6927,11 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     // overloaded over the cover"). The displayed frame is gone from both host buffers after the
     // release, so the controller's retained RED RAM is the only correct baseline — leave it intact.
   }
+  // The decode drew into the framebuffer: cleared before the block goes back, which seeds the secondary from it. Unlike
+  // the release path this cannot fail, so there is no eviction and no restart branch. A page with no warm keeps the
+  // framebuffer as it is until the prewarm's lend is over: that lend keeps the frame on the glass (below).
+  if (imageProcessingActive_) renderer.clearScreen();
   imageProcessingActive_ = false;
-  renderer.clearScreen();
-  // Now that the framebuffer is clean, hand the block back. returnSecondaryBuffer() seeds the
-  // restored secondary from it and arms the one-shot RED baseline, exactly as
-  // reallocSecondaryBuffer() would have — so the release path's careful
-  // "do NOT syncRedRamFromFrameBuffer()" reasoning above applies unchanged here. Unlike that
-  // path this cannot fail, so there is no eviction and no restart branch.
   warmLend.reset();
   if (finishLadder(ladder)) {
     lock.unlock();  // renderNormalPass takes it again; the page is drawn once the chapter is laid out again
@@ -6968,8 +6966,8 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   const bool statusBarTick =
       section && DisplayedPage::redrawsStatusBarPage({lastStatusBarSpine_, lastStatusBarPage}, currentSpineIndex,
                                                      section->currentPage + 1);
-  // Resolve this page's refresh mode (consuming any force flags) before the prewarm: whether the page goes out composed
-  // one-pass decides whether the prewarm may borrow the secondary buffer (below). Fired after the BW render.
+  // Resolve this page's refresh mode (consuming any force flags) before the BW render: whether the page goes out
+  // composed one-pass (composedOnePassPlanned) is decided from it. Fired after the BW render.
   HalDisplay::RefreshMode pageRefreshMode;
   // A buffer lent for a build-through is not a degraded one: the X3 diffs against its own copy of
   // the frame on screen, the X4 against the RED its borrow seeded, so it keeps the normal cadence
@@ -7020,19 +7018,12 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   }
 
   // The composed one-pass turns the buffer holding the frame on screen into the page's old plane
-  // (displayComposedOnePass()). Lent to the prewarm, that buffer comes back seeded from the cleared write buffer and
-  // the SDK no longer counts it as the frame on screen (borrowSecondaryBuffer() and returnSecondaryBuffer() both clear
-  // it), so beginOnePassMask() refused and every freshly rendered page took the two passes; only a pre-rendered one,
-  // whose prewarm lends nothing, went one-pass. A page bound for it keeps the buffer, and its prewarm takes a TrueType
-  // miss's scratch and the built-in fonts' ring from the heap, freed again before the BW render (releaseTtfMissMemory()
-  // below). Not on a page that starved a glyph: its redraw needs the lent memory more than one refresh. The S3 lends a
-  // PSRAM arena, not the frame buffer, and keeps the frame either way. An armed override (a book open's HALF) makes the
-  // refresh something other than FAST, which the drivers show B/W without the gray, so that page is not bound for it.
+  // (displayComposedOnePass()), so it needs the display to know that buffer as the frame on the glass. The prewarm's
+  // lend below keeps it so. An armed override (a book open's HALF) makes the refresh something other than FAST, which
+  // the drivers show B/W without the gray, so that page is not bound for it.
   const bool composedOnePassPlanned = aaEnabledForThisRender && !singlePushAaThisRender &&
                                       pageRefreshMode == HalDisplay::FAST_REFRESH &&
                                       !renderer.hasRefreshOverridePending() && onePassComposedFor(*page);
-  const bool prewarmKeepsFrameOnScreen = composedOnePassPlanned && !HalCapabilities::keepsSecondaryBuffer() &&
-                                         !(section && glyphStarvedPage(currentSpineIndex, section->currentPage));
 
   logReaderMemSnapshot("prewarm_begin");
 
@@ -7050,13 +7041,18 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     // lent to both, as to a decode above: a miss and a ring each take their block from it and give it back before
     // they return (glyph_miss, FontDecompressor's ringArena()). The page slots stay on the heap: the BW render and the
     // AA pass read them after the lend. Not when Background-B holds the buffer.
+    //
+    // The page on the glass stays there, and the framebuffer is cleared for the BW render only once the lend is over:
+    // the lend then keeps that page as the framebuffer and lends the older frame, and its return seeds the secondary
+    // with the page and says so. The composed one-pass takes it as the old plane, and the next FAST diffs against it.
+    // Lent from a cleared framebuffer instead, the secondary came back unknown, beginOnePassMask() refused, and a page
+    // bound for one-pass had to take its misses from the heap to keep the frame (Witch Reader #1067).
     std::optional<ScratchLend> prewarmLend;
-    // cppcheck-suppress knownConditionTrueFalse ; compile-time true on the S3s, which keep the frame either way
-    if (renderer.hasSecondaryBuffer() && !prewarmKeepsFrameOnScreen)
-      prewarmLend.emplace(renderer, ScratchLend::Keeps::FrameBeingDrawn);
+    if (renderer.hasSecondaryBuffer()) prewarmLend.emplace(renderer, ScratchLend::Keeps::PageStaysOnGlass);
     const glyph_miss::Scope misses(prewarmLend ? prewarmLend->arena() : nullptr);
     prewarmPageFonts(*page, orientedMarginLeft, contentTop);
   }
+  renderer.clearScreen();
   // What a miss made on the heap anyway goes back now, not with RenderLock: the BW render draws from the store, and a
   // miss there makes it again (TtfFontSet::releaseMissMemory, which keeps the starved-glyph count).
   const uint32_t missMemoryFreed = sdFontSystem.releaseTtfMissMemory();
