@@ -1,6 +1,6 @@
 # Board Support
 
-The firmware builds for six boards, in five binaries, from one source tree. The SDK (`freeink-sdk`, a git
+The firmware builds for six supported boards (five binaries), plus three experimental boards (eight binaries in all), from one source tree. The SDK (`freeink-sdk`, a git
 submodule) describes each board in a `BoardProfile` in `BoardConfig.h`. The firmware reads the
 active profile through `BoardConfig::ACTIVE` and does not hardcode pins.
 
@@ -153,9 +153,7 @@ The C3 is single-core RISC-V and the S3 dual-core Xtensa. Code that only held be
 
 ## PSRAM
 
-Both S3 board sections set `-DBOARD_HAS_PSRAM` and select the PSRAM variant through
-`board_build.arduino.memory_type` (`dio_opi` on the X4 Pro; `qio_opi` with `flash_mode = qio` on
-the T5S3). The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
+All seven S3 board sections (`x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board`, `sticky_board`, `eego_a4_board`) set `-DBOARD_HAS_PSRAM`. Six override the PSRAM variant through `board_build.arduino.memory_type` (`dio_opi` on `x4pro_board`, `murphy_board`, `picco_board`, `x4c_board`, and `eego_a4_board`; `qio_opi` with `flash_mode = qio` on `lilygo_board`), while `sticky_board` leaves `memory_type` at the `esp32-s3-devkitc1-n16r8` board manifest default. The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
 RAM.
 
 No code asks for PSRAM explicitly. The prebuilt Arduino variants set `CONFIG_SPIRAM_USE_MALLOC`
@@ -377,10 +375,12 @@ What is known to be missing, and what graduating a board takes: [future work](..
 - On a new board, make serial logging work first. Without a log every other fault is guesswork.
   The earliest boot lines are printed before the USB serial port comes back after a reset, so a
   capture over the device's own USB misses them; use a UART adapter for those.
-- Deep-sleep wake is hardcoded active-low (`ESP_EXT1_WAKEUP_ANY_LOW` on the S3,
-  `ESP_GPIO_WAKEUP_GPIO_LOW` on the C3), while light sleep reads `input.powerActiveHigh`. Every
-  board we build has an active-low power key; a board with an active-high one needs the
-  deep-sleep path converted.
+- Deep-sleep wake polarity follows `HalGPIO::powerPinActiveHigh()` on both wake paths in
+  `HalPowerManager::enterDeepSleep()` (`ESP_EXT1_WAKEUP_ANY_HIGH` / `ESP_EXT1_WAKEUP_ANY_LOW` on
+  `SOC_PM_SUPPORT_EXT1_WAKEUP` targets, and `ESP_GPIO_WAKEUP_GPIO_HIGH` / `ESP_GPIO_WAKEUP_GPIO_LOW`
+  on `SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP` targets), matching light sleep's `input.powerActiveHigh`.
+  Every shipped board except the experimental EEGO A4 has an active-low power key; the EEGO A4's
+  power key idles low behind an external pull-down and wakes on high.
 - Keep a known-good upstream build at hand. Flashing `upstream/develop` on the same board as a
   control turns a guess into a comparison; it settled the X4 Pro's dual-core crash.
 - A panel smaller than a layout assumes gets wrong pixels, not corruption (checked by reading for the
@@ -417,9 +417,12 @@ pio run -e x4pro
 pio run -e lilygo_t5s3
 pio run -e murphy
 pio run -e picco
+pio run -e x4c           # experimental
+pio run -e sticky        # experimental
+pio run -e eego_a4       # experimental
 ```
 
-CI builds the same five envs (`.github/workflows/ci.yml`).
+CI builds all eight envs (`.github/workflows/ci.yml`).
 
 - A change meant for the S3 boards only, or a new capability predicate, should leave the
   `default` build byte-identical. Compare its `RAM:` and `Flash:` lines with and without the

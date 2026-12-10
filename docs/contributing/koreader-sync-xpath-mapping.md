@@ -220,15 +220,9 @@ standard XPath same-name sibling counting.
 
 ## Starred pages
 
-A starred page (`bookmarks.bin` version 3, `StarAnchoring`) finds its text again after a relayout by these same
-mappers. When a page is starred, its content offset names its first text the way a push does
-(`findXPathForVisibleOffset`), and the XPath is kept with the star beside the layout its page number was counted in
-(`Section::layoutFingerprint()`). A chapter shown in another layout resolves the XPath the way a pull does
-(`findProgressForXPath`, a text point or an exact match only) and the star moves to the page holding that offset. Both
-directions take an optional lent region, so the reader runs them in its secondary framebuffer instead of the heap. A
-chapter with no text has no XPath to name, and its bookmarks go by their offset. A bookmark from firmware before the
-anchors is anchored the first time its chapter is shown complete: its page is taken as counted in that layout, and its
-text is named from there.
+A starred page (`bookmarks.bin` version 4, `BookmarkStore::FILE_VERSION = 4`, `StarAnchoring`) finds its text again after a relayout using the same visible-text offsets and XPath mappers. Each bookmark carries a `StarAnchor` storing `layout` (`Section::layoutFingerprint()`), `pageCount`, `xpath`, and (since version 4) `offsetFormat` (`uint8_t`) plus `offset` (`uint32_t`, the page's visible-text offset). When a page is starred (`StarAnchoring::forPage()`), its visible-text offset and `Section::formatVersion()` are recorded immediately from the section LUT, and `StarAnchoring::parseNext()` names its first text as a KOReader XPath (`findXPathForVisibleOffset`) in idle time.
+
+When a chapter opens under another layout, `StarAnchoring::settleKnown()` relocates stars cheaply without re-parsing XHTML whenever `offsetFormat == Section::formatVersion()` (`StarAnchoring::knownOffset()`), mapping `offset` straight to the new page via `Section::getPageForVisibleTextOffset()`. XPath parsing via `StarAnchoring::parseNext()` (`findProgressForXPath`, text point or exact match only) is only used as a fallback when `offsetFormat` no longer matches `Section::formatVersion()` or for version-3 anchors that have no stored offset (and refreshes the stored offset once resolved). Both parse directions take an optional lent `BuildArena` scratch region, so the reader runs them in its secondary framebuffer instead of the heap. A chapter with no text has no XPath to name, and its bookmarks go by their offset. A bookmark from firmware before anchors existed is anchored by `settleKnown()` the first time its chapter is shown complete, with its XPath named on the next `parseNext()`.
 
 ## Known Limitations
 
