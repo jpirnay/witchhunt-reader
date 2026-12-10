@@ -901,6 +901,27 @@ bool HalDisplay::fastRefreshNeedsHostFrame() const { return einkDisplay.fastRefr
 
 bool HalDisplay::asyncRefreshHoldsFrameBuffer() const { return einkDisplay.asyncRefreshHoldsFrameBuffer(); }
 
+#if FREEINK_PLANE_DIAGNOSTICS
+bool HalDisplay::readControllerPlane(bool previousFrame, PlaneSink sink, void* ctx) {
+  HalSpiBus::Lock spiLock;  // the read takes the bus's clock and data pins as GPIOs
+  return einkDisplay.readControllerPlane(previousFrame, sink, ctx);
+}
+
+bool HalDisplay::setRamPingPong(bool on) {
+  HalSpiBus::Lock spiLock;
+  return einkDisplay.setRamPingPong(on);
+}
+
+bool HalDisplay::ramPingPongOn() const { return einkDisplay.ramPingPongOn(); }
+
+bool HalDisplay::setTrustRamPingPong(bool on) {
+  HalSpiBus::Lock spiLock;  // a refresh still owed its finish is finished first
+  return einkDisplay.setTrustRamPingPong(on);
+}
+
+bool HalDisplay::trustsRamPingPong() const { return einkDisplay.trustsRamPingPong(); }
+#endif
+
 bool HalDisplay::refreshLeavesBusToCard() const {
   return HalCapabilities::sdUsesSpi() &&
          BoardConfig::ACTIVE.displayController != BoardConfig::DisplayController::LgfxEpd &&
