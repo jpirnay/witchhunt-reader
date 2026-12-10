@@ -28,7 +28,7 @@ the commands do, how to use them, and how to add one.
   - [Motion sensor: `IMU`](#motion-sensor-imu)
   - [Bluetooth LE radio: `BLE`](#bluetooth-le-radio-ble)
   - [A standing lend: `LEND`](#a-standing-lend-lend)
-  - [The X4's controller planes: `EPD`](#the-x4s-controller-planes-epd)
+  - [The SSD1677's controller planes: `EPD`](#the-ssd1677s-controller-planes-epd)
   - [Heap ballast: `HEAP`](#heap-ballast-heap)
   - [TrueType fonts: `TTF`](#truetype-fonts-ttf)
   - [Files on the card: `FS`](#files-on-the-card-fs)
@@ -828,7 +828,7 @@ something that drew or allocated in a block it had not been lent; it should stay
 `hasSecondaryBuffer()`. Errors: `LEND_ERROR:held already`, `LEND_ERROR:none held`, `LEND_ERROR:refused` (a lend is out
 already, or the board keeps its secondary: the S3 boards). Development builds only.
 
-### The X4's controller planes: `EPD`
+### The SSD1677's controller planes: `EPD`
 
 ```
 CMD:EPD
@@ -837,10 +837,21 @@ CMD:EPD:PINGPONG:<ON|OFF>
 CMD:EPD:TRUST:<ON|OFF>
 ```
 
-For one question from #1067: does the X4's RAM ping-pong keep RED by itself as the frame on the glass? RED is the
-SSD1677's previous-frame plane, which a FAST diffs against. Only `-e default` has `EPD` (`-DFREEINK_PLANE_DIAGNOSTICS=1`,
-freeink-sdk's plane diagnostics), and only the X4's SSD1677 answers it. Other panels reply
+For one question from #1067: does the SSD1677's RAM ping-pong keep RED by itself as the frame on the glass, as the
+X3's controller keeps its old plane? RED is the SSD1677's previous-frame plane, which a FAST diffs against. The
+`default` and `picco` dev builds have `EPD` (`-DFREEINK_PLANE_DIAGNOSTICS=1`, freeink-sdk's plane diagnostics). An
+SSD1677 answers it where the board profile says the panel's SDA reads back (`DisplayPins::sdaReadable`): the X4 and
+the Picco. Other panels, the Picco's SE0400NQW47 (an SSD2677) among them, reply
 `EPD_ERROR:no plane read on this panel`.
+
+The two boards answer the question in different ways:
+
+- **X4:** the boot turns ping-pong on where the panel's OTP leaves it off. The driver writes RED from the host's
+  previous frame before each FAST, and the reader relies on RED in between.
+- **Picco:** the boot reads the bit and leaves it as the OTP has it. The driver writes RED from its own copy of the
+  previous frame before every FAST and never after one. RED read after a FAST holds the new frame only if the
+  controller copied it, and the frame before it if not. Its FAST waveforms are the Picco's own LUTs (the YRD0426's
+  and OPM040B3's book pages use the OTP one), so a Picco result does not stand for the X4's waveform.
 
 `EPD` (or `EPD:PLANES`) reads both RAM planes back over the panel's SPI pins. The read is bit-banged at 500 kHz and
 takes about a second a plane, with the render lock held, so nothing draws meanwhile. It compares each plane with the
@@ -879,8 +890,8 @@ it.
 `EPD:TRUST:ON|OFF` turns the experiment on or off. While `pp=1`:
 
 - The driver writes no RED before a FAST and does not resync RED after one.
-- `fastRefreshNeedsHostFrame()` turns false, so the reader treats the X4 as the X3: no RED seeds, and no FAST turned
-  into a HALF while the secondary is released or lent.
+- `fastRefreshNeedsHostFrame()` turns false, so the reader treats the panel as the X3's: no RED seeds, and no FAST
+  turned into a HALF while the secondary is released or lent.
 
 The reply is `EPD_TRUST:ok=0|1 trust=0|1 pp=0|1`. Trust lasts until a restart, or until ping-pong reads off. Never
 leave it on for reading: if the panel's ping-pong does not do what the bit says, pages stack on the glass. The

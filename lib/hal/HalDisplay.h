@@ -357,10 +357,11 @@ class HalDisplay {
   // completes -- for the whole waveform (the X3).
   bool asyncRefreshHoldsFrameBuffer() const;
 #if FREEINK_PLANE_DIAGNOSTICS
-  // Development diagnostics of the controller's RAM planes (freeink-sdk's FREEINK_PLANE_DIAGNOSTICS, the X4's SSD1677
-  // only; false elsewhere), for #1067's question: does the X4's RAM ping-pong keep RED, the previous-frame plane,
-  // current by itself? The serial test API's EPD command. The caller holds the render lock: nothing may draw or
-  // refresh meanwhile. See FreeInkDisplay::readControllerPlane and the calls after it.
+  // Development diagnostics of the controller's RAM planes (freeink-sdk's FREEINK_PLANE_DIAGNOSTICS: an SSD1677 whose
+  // board's SDA reads back, the X4's and the Picco's; false elsewhere), for #1067's question: does the SSD1677's RAM
+  // ping-pong keep RED, the previous-frame plane, current by itself? The serial test API's EPD command. The caller
+  // holds the render lock: nothing may draw or refresh meanwhile. See FreeInkDisplay::readControllerPlane and the
+  // calls after it.
   using PlaneSink = void (*)(void* ctx, const uint8_t* bytes, uint16_t len);
   // The B/W plane, or RED, in frame-buffer order and in the panel's polarity. About a second a plane.
   bool readControllerPlane(bool previousFrame, PlaneSink sink, void* ctx);
@@ -368,7 +369,7 @@ class HalDisplay {
   bool setRamPingPong(bool on);
   bool ramPingPongOn() const;
   // While ping-pong reads on: no RED writes around a FAST, and fastRefreshNeedsHostFrame() false, so the reader
-  // treats the X4 as the X3. Returns trustsRamPingPong().
+  // treats the panel as the X3's. Returns trustsRamPingPong().
   bool setTrustRamPingPong(bool on);
   bool trustsRamPingPong() const;
 #endif

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The X4's RAM ping-pong, read back (#1067): does the SSD1677 keep RED, the plane a FAST diffs against, as the frame
-on the glass by itself? Drives the reader over USB serial (tools/devctl.py) and reads both controller planes with
-CMD:EPD after each step (docs/serial-test-api.md). Needs the `default` env on an X4.
+"""The SSD1677's RAM ping-pong, read back (#1067): does the controller keep RED, the plane a FAST diffs against, as the
+frame on the glass by itself? Drives the reader over USB serial (tools/devctl.py) and reads both controller planes
+with CMD:EPD after each step (docs/serial-test-api.md). Needs a dev build on an X4 (`default`) or on a Picco with an
+SSD1677 panel (`picco`).
 
     tools/plane_check.py --port COM5 --book local.epub [--mode check|negative|trust] [--log FILE]
     tools/plane_check.py --port COM5 --once [--mode check|negative|trust]
@@ -23,16 +24,18 @@ Steps, each followed by CMD:EPD:
   wake      the sleep screen (CMD:SLEEP:SCREEN: an absolute gray frame, not tracked; read as `sleep`), then Home
 
 Modes:
-  check     ping-pong as the boot left it (on, on every X4 seen so far). Where the firmware knows the frame on the
-            glass, RED must hold it after every step.
+  check     ping-pong on: as the boot left it (on every X4 seen so far), or turned on first where it reads off (a
+            Picco whose OTP leaves it off). Where the firmware knows the frame on the glass, RED must hold it after
+            every step.
   negative  ping-pong cleared first (CMD:EPD:PINGPONG:OFF). The firmware still writes RED itself, so the glass stays
             clean, but a FAST given the host's previous frame leaves RED one frame behind: some step must show RED
             differing from the glass, or the read-back cannot see a stale RED and proves nothing.
-  trust     CMD:EPD:TRUST:ON first: the firmware stops writing RED and treats the X4 as the X3. The rule of check.
-            The read-back sees RAM, not ink: watch the glass as well.
+  trust     ping-pong on as for check, then CMD:EPD:TRUST:ON: the firmware stops writing RED and treats the panel as the
+            X3's. The rule of check. The read-back sees RAM, not ink: watch the glass as well.
 
-A run ends with CMD:EPD:TRUST:OFF and CMD:EPD:PINGPONG:ON, as the boot leaves them; restart the device if it breaks
-off before. It changes the settings it uses (Text Anti-Aliasing, Dark Mode) and puts them back.
+A run reads the planes once before it starts (`start`) and ends with trust off and ping-pong as that read found it;
+restart the device if it breaks off before. It changes the settings it uses (Text Anti-Aliasing, Dark Mode) and puts
+them back.
 """
 import argparse
 import sys
@@ -42,7 +45,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # tools/, for devctl
 import devctl  # noqa: E402
 
-FRAME_BYTES = 48000  # one plane of the X4's 800x480 panel
+FRAME_BYTES = 48000  # one plane of an 800x480 panel: the X4's, the Picco's
 SETTLE_MS = 60000  # CMD:IDLE's wait after a step: a chapter build included
 
 
@@ -174,21 +177,26 @@ def show(name, p, problem):
     print(f"{name:8} {same:7} {fields}  {verdict}")
 
 
-def prepare(s, mode):
-    """Sets the panel up for the mode; returns what went wrong, or None."""
+def prepare(s, mode, start):
+    """Sets the panel up for the mode, from the read-back taken first; returns what went wrong, or None."""
     if mode == "negative":
         reply = s.cmd("EPD:PINGPONG:OFF")
         return None if "ok=1" in reply and "pp=0" in reply else f"ping-pong not cleared: {reply}"
+    if start.get("pp") != "1":
+        reply = s.cmd("EPD:PINGPONG:ON")
+        print(f"ping-pong read off; turned on: {reply}")
+        if "ok=1" not in reply or "pp=1" not in reply:
+            return f"ping-pong not set: {reply}"
     if mode == "trust":
         reply = s.cmd("EPD:TRUST:ON")
-        return None if "trust=1" in reply else f"no trust (ping-pong reads off?): {reply}"
-    p = s.planes()
-    return None if p.get("pp") == "1" else "ping-pong reads off: nothing to check"
+        return None if "trust=1" in reply else f"no trust: {reply}"
+    return None
 
 
-def tidy(s, remote):
-    """Ping-pong and trust as the boot leaves them, Home, the book off the card; each tried whatever the last did."""
-    for text in ("EPD:TRUST:OFF", "EPD:PINGPONG:ON", "ACT:HOME", f"IDLE:{SETTLE_MS}", f"FS:RM:{remote}"):
+def tidy(s, remote, boot_pp):
+    """Trust off, ping-pong as the run found it, Home, the book off the card; each tried whatever the last did."""
+    pingpong = "EPD:PINGPONG:ON" if boot_pp else "EPD:PINGPONG:OFF"
+    for text in ("EPD:TRUST:OFF", pingpong, "ACT:HOME", f"IDLE:{SETTLE_MS}", f"FS:RM:{remote}"):
         try:
             print(s.cmd(text))
         except StepFailed as error:
@@ -239,8 +247,13 @@ def main():
         if error:
             print(f"upload failed: {error}")
             return 1
+        boot_pp = True
         try:
-            problem = prepare(s, args.mode)
+            start = s.planes()
+            boot_pp = start.get("pp") == "1"
+            print("before the mode is set:")
+            show("start", start, judge(args.mode, start) if args.mode == "check" else None)
+            problem = prepare(s, args.mode, start)
             if problem:
                 print(problem)
                 return 1
@@ -249,7 +262,7 @@ def main():
             print(f"STEP FAILED: {error}")
             return 1
         finally:
-            tidy(s, remote)
+            tidy(s, remote, boot_pp)
     except StepFailed as error:
         print(f"STEP FAILED: {error}")
         return 1
