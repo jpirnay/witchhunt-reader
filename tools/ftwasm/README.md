@@ -445,5 +445,7 @@ rebuilt with `build-sd-fonts.py`.
   would break parity, because the auto-hinter changed.
 - **Serving.** Serve `ftwasm.wasm` as `application/wasm`, or fetch the bytes yourself and pass
   `{wasmBinary}`. Load the modules in a module worker (`new Worker(url, {type: 'module'})`).
-  The device web server probably does not gzip, so plan for 608 KB of wasm plus 52 KB of JS
-  over WiFi.
+  `scripts/build_html.py` bundles `ftwasm.wasm` and `tools/ftwasm/js/*.mjs` gzipped into
+  `web-<hash>.bin`, and the device web server serves them with `Content-Encoding: gzip`
+  (`src/network/WebAssets.cpp:211`), so over-the-wire transfer is ~280 KB of wasm plus ~16.5 KB
+  of JS (608 KB / 52 KB uncompressed).

@@ -5,7 +5,7 @@ description: Layering and abstraction discipline for the firmware. Use when touc
 
 # HAL and Abstractions
 
-Five boards share this code (main guide, "Boards"). The layers below exist so that a feature is written
+Six supported boards (plus three experimental ones) share this code (main guide, "Boards"). The layers below exist so that a feature is written
 once and the board differences stay in one place. Bypassing them is a correctness problem, not a style
 issue: the HAL's locks are what keep the panel and the SD card from corrupting each other.
 

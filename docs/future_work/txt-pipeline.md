@@ -20,11 +20,13 @@ A Chinese novel is often a `.txt`, and that is where our CJK work stops. `TxtRea
 - no language, so `ReaderActivity` calls `clearReaderLanguage()`: Chinese text in a Latin font draws boxes;
 - UTF-8 only;
 - the whole file is still laid out to index it, though no longer whole on open: it builds in slices on the loop task
-  (`LineIndexBuild`, `LineReaderActivity::serviceIndexBuild`); and `parseAndWrapLines` measures a line backwards, one
-  character at a time, with a temporary `substr` each step.
+  (`LineIndexBuild`, `LineReaderActivity::serviceIndexBuild`). (Originally `parseAndWrapLines` measured a line
+  backwards one character at a time with a temporary `substr` each step; PRs #992 and #999 replaced that loop with
+  forward search via `LineBreakSearch::lineEnd()` in `src/util/LineBreakSearch.h` /
+  `src/activities/reader/TxtReaderActivity.cpp:54-59`.)
 
-**The wrap's cost,** from a simulation of that loop at 28 characters a line, on a 1M-character novel with no ASCII spaces.
-These are counts, not device times:
+**Historical wrap cost (before #992/#999),** from a simulation of that removed backwards loop at 28 characters a line,
+on a 1M-character novel with no ASCII spaces. These were counts, not device times:
 
 | Paragraph length | Glyph lookups | Temporary strings |
 |---|---|---|
@@ -32,7 +34,7 @@ These are counts, not device times:
 | 300 characters | 609 M | 4.9 M |
 | 600 characters | 2.3 G | 10.3 M |
 
-The same work repeats for the page on every turn. A line longer than the 8 KB chunk (about 2,700 CJK characters) is cut
+The page is still wrapped on every turn. A line longer than the 8 KB chunk (about 2,700 CJK characters) is cut
 there, possibly mid-character.
 
 ## Reference code

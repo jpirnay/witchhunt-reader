@@ -45,8 +45,9 @@ The options, grouped (`platformio.ini` has the reason for each):
 
 Kept on purpose: WPA3-SAE, H2E and OWE for joining networks; P-256 and ECDSA; `GCM_SUPPORT_NON_AES_CIPHER` (ARIA is
 on, and without it ARIA-GCM silently computes AES-GCM); the `network_provisioning` component (Arduino's WiFi library
-includes its headers). No BLE code links on the C3 yet: `[base]` keeps `lib_ignore = BLE` and no C3 env sets
-`FREEINK_CAP_BLE_HID_HOST`.
+includes its headers). `[base]` still keeps `lib_ignore = BLE` (excluding Arduino's Bluedroid wrapper), while
+`[ble_c3]` sets `-DFREEINK_CAP_BLE_HID_HOST=1` and links `BleKeyboardHost` and `NimBLE-Arduino` in `default`,
+`gh_release`, and `gh_release_rc` (only `slim` and `bench*` omit BLE).
 
 Every option was checked in the generated `framework-arduinoespressif32-libs/esp32c3/sdkconfig` against the prebuilt
 one: the values that differ are the options above, their dependents (`WPA_*`, `PPP_SUPPORT`, the removed components'

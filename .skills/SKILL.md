@@ -1,8 +1,8 @@
 # Witch Reader: agent guide
 
 E-reader firmware (product name "Witch Reader", repo `witchhunt-reader`), a fork of
-[CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). One source tree runs six
-boards. The SDK (`freeink-sdk/`, a git submodule) owns the panel drivers, input, board profiles and the UI
+[CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). One source tree runs six supported
+boards plus three experimental ones (eight build environments). The SDK (`freeink-sdk/`, a git submodule) owns the panel drivers, input, board profiles and the UI
 toolkit; this repo owns everything above that.
 
 This file is for agents that write, review, design or plan changes here. It states the rules that are
@@ -244,7 +244,7 @@ Never edit these by hand; edit the source. The i18n and web outputs are gitignor
 `pio` may not be on `PATH`; then use `~/.platformio/penv/bin/pio`.
 
 ```bash
-pio run -e default                    # also x4pro, lilygo_t5s3, murphy
+pio run -e default                    # also x4pro, lilygo_t5s3, murphy, picco (and experimental: x4c, sticky, eego_a4)
 cmake -S test -B build/test -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/test && ctest --test-dir build/test --output-on-failure -j4
 bin/clang-format-fix -g               # needs clang-format 21+; formats modified tracked files only
@@ -293,7 +293,8 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
 
 ## Scope
 
-A dedicated reader, not a Swiss Army knife. `SCOPE.md` is the test. It is inherited from CrossPoint,
-and this fork already ships things it calls unsupported (a clock on boards with an RTC) or does not
-list (weather, Dark Mode, SD-card plugins). For anything at the edge, ask the user rather than infer.
-The `scope-discipline` skill has the gate.
+A dedicated reader, not a Swiss Army knife. `SCOPE.md` is the test. It covers event-fetched
+prerendered-image plugins under `Content from Plugins`, while this fork also ships a few features
+`SCOPE.md` does not list (weather, Dark Mode, general web-UI SD-card plugins, and a clock on boards
+with an RTC). For anything at the edge, ask the user rather than infer. The `scope-discipline` skill
+has the gate.

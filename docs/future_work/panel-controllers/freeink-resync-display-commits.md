@@ -7,7 +7,9 @@ witchhunt `aa0074c6` against upstream `fe8d01fd`, 2026-12-03. A resync merges up
 rebases. The other hazards for the next resync (Free-Ink #196 and #80) are in
 [display-and-refresh.md](../display-and-refresh.md), "For the next SDK resync".
 
-**Open.** What the next resync keeps and drops. Only c27da30d below is already in witchhunt.
+**Done / Closed.** All 7 commits evaluated below were merged in `freeink-sdk` `2eab7151` and pinned in PR #1027 (all
+are ancestors of the pinned SDK `e04f5f6b`). The notes below are kept as the historical record of what that resync
+adopted and kept overridden.
 
 **Adopt.**
 
@@ -21,7 +23,7 @@ rebases. The other hazards for the next resync (Free-Ink #196 and #80) are in
   reverts ffbb9a24's UC8179 hold-gray. Not reached by our firmware; required before anyone enables upstream's one-pass
   text on the UC8279.
 - **fe8d01fd** (2026-11-30): removes the gray window refresh from the UC8179 and UC8279 X4 drivers, because grays
-  outside the rectangle faded on a device. Witchhunt's UC8279 still has it (`Uc8279X4Driver.cpp:719-722`); our
+  outside the rectangle faded on a device. Before the resync, witchhunt's UC8279 still had it (`Uc8279X4Driver.cpp:719-722`); our
   firmware makes no gray-window call.
 - **e06a010f + 52287edb** (2026-12-01): the SSD1677's text AA defers its RED restore. Not reached (it starts from the
   Overlay gray session, which our firmware never opens); adopt for parity.
@@ -43,6 +45,6 @@ text path is our own, so the plan's Task 6 ports the idea.
 conflict is resolved, the probe still reads seven `ver` bytes on an X4 Pro: the boot log with a host attached, or
 Boot Diagnostics in a build with `ENABLE_BOOT_DIAGNOSTICS_SCREEN=1` (it is compiled out by default).
 
-**Gate.** The resync PR carries these; 39ddb4db needs its BOE run. If no BOE unit is at hand, the PR says so.
+**Gate.** Carried in the PR #1027 resync; hardware verification of `39ddb4db` on an X4 Pro with BOE glass still awaits a BOE unit.
 
 **Expected gain.** No speed. BOE X4 Pros that paint, and parity with upstream.
