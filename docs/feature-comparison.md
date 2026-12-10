@@ -45,9 +45,10 @@ screen settles sooner on the X3, the X4 and the Picco ([measured](#measured-spee
 
 **CrossPoint is ahead on** highlights and clippings, library
 loans (LCP) and OPDS 2 catalogs, plugins on the device, indexed title and author search, word and
-character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on five
-boards Witch Reader does not support: the Xteink X4 Classic, Seeed reTerminal Sticky, M5Stack PaperMono,
-Metalio E-Ink 4 and EEGOREAD A4.
+character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on two
+boards Witch Reader does not support (M5Stack PaperMono and Metalio E-Ink 4), plus three boards where
+Witch Reader ships experimental release builds that maintainers have not tested on hardware (Xteink X4
+Classic, Seeed reTerminal Sticky and EEGO Reader A4).
 
 **Since June, CrossPoint has caught up on** small caps, strikethrough, CSS font sizes and headings, drop
 caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KOReader sign-up on the
@@ -79,7 +80,7 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Progressive JPEG | ✅ full resolution | ⚠️ 1/8 resolution |
 | GIF images | ✅ including interlaced | ⚠️ interlaced GIFs show a placeholder |
 | Large images | ✅ placeholder until Confirm; a tall image continues on the next page | ⚠️ shrunk to one page; a Placeholder mode for all images |
-| Anti-aliasing | ✅ off, Fast (one refresh, the default on most boards) or Two-Pass, 4 text darkness levels | ✅ on/off |
+| Anti-aliasing | ✅ off, Fast (one refresh, the default on most boards) or Two-Pass, 5 text darkness levels (`Normal`, `Dark`, `Extra Dark`, `Maximum`, `Lighter`) | ✅ on/off |
 | Guide dots between words | ✅ | ❌ |
 | Markdown (`.md`) | ✅ headings, lists, tables, code, rules, TOC | ❌ shown as plain text |
 
@@ -145,7 +146,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Finished-book screen | ✅ next in the series, mark read, move, more by the author | ✅ up to 3 books from the same folder |
 | Go to printed page | ✅ | ❌ |
 | Per-book settings while reading | ✅ font, images, hyphenation, bionic reading and more | ⚠️ global text settings from the reader menu |
-| Dictionary (StarDict) | ✅ installer page in the web interface; works in CJK and vertical text | ✅ looks up a selected phrase; ignores Hebrew and Arabic vowel marks |
+| Dictionary (StarDict) | ✅ installer page in the web interface; works in CJK and vertical text; strips Hebrew niqqud/cantillation and Arabic vowel marks on retry | ✅ looks up a selected phrase; ignores Hebrew and Arabic vowel marks |
 | KOReader progress sync | ✅ exact page, register on the device | ✅ exact text position, sign up on the device, own sync server, syncs clippings |
 | Automatic sync | ✅ on closing a book; also on wake, sleep and while reading on ESP32-S3 boards | ❌ manual (menu or long press) |
 | Auto-rotate | ✅ follows the way the device is held (X3, Picco) | ❌ |
@@ -182,7 +183,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | USB file manager plugin ([x4-filemanager-plugin](https://github.com/jpirnay/x4-filemanager-plugin)), X3 and X4 | ✅ | ❌ |
 
 **Both have:** web upload, WebDAV, Calibre wireless, an EPUB optimizer, settings in the web interface,
-OTA and SD-card firmware updates, USB drive mode on ESP32-S3 boards (on CrossPoint, all but the Sticky), reading-light control, a system
+OTA and SD-card firmware updates, USB drive mode on ESP32-S3 boards (both exclude the Sticky), reading-light control, a system
 information screen, settings grouped in categories.
 
 ## Memory
@@ -201,11 +202,11 @@ information screen, settings grouped in categories.
 | Xteink X4 Pro (ESP32-S3) | ✅ | ✅ |
 | LilyGo T5 S3 Pro (ESP32-S3) | ✅ | ⚠️ local build profile, no release |
 | Murphy M3 (ESP32-S3) | ✅ | ❌ no build profile |
-| Xteink X4 Classic (ESP32-S3) | ❌ | ✅ |
-| Seeed reTerminal Sticky (ESP32-S3) | ❌ | ✅ |
+| Xteink X4 Classic (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
+| Seeed reTerminal Sticky (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
 | M5Stack PaperMono (ESP32-S3) | ❌ | ✅ |
 | Metalio E-Ink 4 (ESP32-S3) | ❌ | ✅ |
-| EEGOREAD A4 (ESP32-S3) | ❌ | ✅ |
+| EEGO Reader A4 (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
 | Onyx BOOX Picco (ESP32-S3) | ✅ on Witch Reader's partition table or Onyx's | ✅ |
 | Touch screen | ✅ X4 Pro, T5 S3 Pro, Murphy M3, BOOX Picco | ✅ X4 Pro, Sticky, PaperMono and others |
 
@@ -245,10 +246,10 @@ Transfer over the serial cable.
 | Feature | Witch Reader C3 | Witch Reader S3 | CrossPoint C3 | CrossPoint S3 |
 | --- | :---: | :---: | :---: | :---: |
 | Touch screen | ❌ no digitiser | ✅ two fingers on the X4 Pro, T5 S3 and BOOX Picco | ❌ | ✅ X4 Pro, PaperMono and others |
-| Reading light | ❌ none fitted | ✅ warmth on the X4 Pro | ❌ | ✅ warmth on the X4 Pro |
-| USB Drive | ❌ the C3 has no USB OTG | ✅ | ❌ | ✅ all but the Sticky |
+| Reading light | ❌ none fitted | ✅ warmth on the X4 Pro and BOOX Picco (plus experimental EEGO A4) | ❌ | ✅ warmth on the X4 Pro |
+| USB Drive | ❌ the C3 has no USB OTG | ✅ all but the experimental Sticky | ❌ | ✅ all but the Sticky |
 | USB Transfer over the serial cable | ✅ | ❌ USB Drive instead | ❌ | ❌ |
-| Clock | ⚠️ X3 chip; X4 software clock, uses more battery | ✅ chip on all three | ⚠️ X3 only | ✅ boards with a clock chip |
+| Clock | ⚠️ X3 chip; X4 software clock, uses more battery | ✅ hardware clock chip on all supported and experimental S3 boards | ⚠️ X3 only | ✅ boards with a clock chip |
 | KOReader sync in the background | ⚠️ on closing a book only | ✅ also on wake, sleep, while reading | ❌ manual | ❌ manual |
 | Bluetooth page-turn remotes | ⚠️ in a book and on its settings screen; away while a new chapter is laid out and for a few seconds after (9 s from the turn on the X3), text without anti-aliasing while on, off while Wi-Fi is on | ✅ linked through background KOReader syncs, off on Wi-Fi screens | ⚠️ in a book only, paused while a chapter indexes | ✅ |
 | Highlights and clippings | ❌ | ❌ | ⚠️ 256 per book | ✅ 1,024 per book |
@@ -352,8 +353,7 @@ the build; not measured on the X4). At rest CrossPoint has more heap free, for t
 ⁵ CrossPoint went on laying out the chapter while the page was up; it had 23 pages laid out when the run left the
 reader 1.5 s after the screen had settled, so its log gives no time for the whole chapter.
 
-AA is each firmware's default on the board: two passes on the X3 for both; on the X4 Pro Witch Reader ships two
-passes (one pass is a setting) and CrossPoint always uses one pass. On the X4 Pro Witch Reader opens a chapter without
+AA was each firmware's default when measured: two passes on the X3 for both, and two passes on the X4 Pro for Witch Reader while CrossPoint always uses one pass. Since 2.56, Witch Reader defaults to **Fast** (one pass on UC8179 X4 Pro; **Two-Pass** is an option). On the X4 Pro Witch Reader opens a chapter without
 a cache faster in every mode, and turns AA pages faster; without AA the two turn pages alike. Without AA CrossPoint
 reopened a chapter slightly faster (2.6 s against 2.8 s, measured before the last of 2.53's changes to opening a
 book). Witch Reader's default binds "skip 10 pages" to a double press of the page keys, which then made every single
