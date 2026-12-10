@@ -429,19 +429,15 @@ TEST(BitmapRows, ImageOpsPackedTileAndRgb24MatchReference) {
     }
   }
 
-  // Test rgb24ToGraySpan and bgr24ToGraySpan across lengths 0..67.
+  // Test rgb24ToGraySpan across lengths 0..67.
   for (size_t n = 0; n <= 67; ++n) {
-    std::vector<uint8_t> src(n * 3), rgbOut(n), bgrOut(n);
+    std::vector<uint8_t> src(n * 3), rgbOut(n);
     for (uint8_t& b : src) b = static_cast<uint8_t>(rng());
     imageops::rgb24ToGraySpan(src.data(), rgbOut.data(), n);
-    imageops::bgr24ToGraySpan(src.data(), bgrOut.data(), n);
     for (size_t i = 0; i < n; ++i) {
       const uint8_t wantRgb =
           static_cast<uint8_t>((77u * src[i * 3] + 150u * src[i * 3 + 1] + 29u * src[i * 3 + 2]) >> 8);
-      const uint8_t wantBgr =
-          static_cast<uint8_t>((29u * src[i * 3] + 150u * src[i * 3 + 1] + 77u * src[i * 3 + 2]) >> 8);
       ASSERT_EQ(rgbOut[i], wantRgb) << n << ":" << i;
-      ASSERT_EQ(bgrOut[i], wantBgr) << n << ":" << i;
     }
   }
 }

@@ -1,7 +1,6 @@
 #include "Bitmap.h"
 
 #include <Crc32.h>
-#include <ImageOps.h>
 #include <Logging.h>
 #include <Memory.h>
 
@@ -435,10 +434,12 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer, uint8_t* g
   }
 
   // Note: rowBuffer should be pre-allocated by the caller to size 'rowBytes'.
-  // Batch raw row reads through rowWindow_ (~128 rows, capped at 8 KB, or rowBytes if wider).
+  // Batch raw row reads through rowWindow_ (up to 128 rows, capped at 8 KB, or 1 row if wider).
+  // Size the window as an exact multiple of rowBytes so refills never split a row or memmove leftovers.
   const size_t rowBytesSz = static_cast<size_t>(rowBytes);
-  const size_t window = rowBytesSz * 128 < 8192 ? rowBytesSz * 128 : 8192;
-  const size_t cap = rowBytesSz > window ? rowBytesSz : window;
+  const size_t maxRows = rowBytesSz < 8192 ? (8192 / rowBytesSz) : 1;
+  const size_t rows = maxRows < 128 ? maxRows : 128;
+  const size_t cap = rows * rowBytesSz;
   if (!rowWindowFailed && rowWindow_.capacity() < cap) {
     if (!rowWindow_.allocate(cap)) {
       LOG_ERR("BMP", "OOM: row window (%u bytes), falling back to per-row reads", static_cast<unsigned>(cap));
@@ -463,7 +464,7 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer, uint8_t* g
   int currentX = 0;
 
   // Helper lambda to pack 2bpp color into the output stream
-  auto packPixel = [&](const uint8_t rawLum) {
+  auto packPixel = [&](const uint8_t rawLum) __attribute__((always_inline)) {
     const uint8_t lum = applyAdaptiveTone(rawLum);
     // Capture the sample BEFORE any quantiser sees it. Deliberately computed
     // alongside rather than shared with the branches below: they each reach
@@ -523,24 +524,12 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer, uint8_t* g
       break;
     }
     case 24: {
-#if USE_SIMD_S3_PIE
-      // ESP32-S3 PIE SIMD BGR24 -> grayscale span (ported from crosspoint-reader PR #4575,
-      // gkaindl / Uri Tauber), processed in 128-pixel stack chunks.
-      constexpr int kChunkPixels = 128;
-      alignas(16) uint8_t grayChunk[kChunkPixels];
-      for (int first = 0; first < width; first += kChunkPixels) {
-        const int count = std::min(kChunkPixels, width - first);
-        imageops::bgr24ToGraySpan(rowBuffer + first * 3, grayChunk, static_cast<size_t>(count));
-        for (int i = 0; i < count; ++i) packPixel(grayChunk[i]);
-      }
-#else
       const uint8_t* p = rowBuffer;
       for (int x = 0; x < width; x++) {
         lum = (77u * p[2] + 150u * p[1] + 29u * p[0]) >> 8;
         packPixel(lum);
         p += 3;
       }
-#endif
       break;
     }
     case 8: {

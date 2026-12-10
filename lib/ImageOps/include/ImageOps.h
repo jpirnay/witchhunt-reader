@@ -19,7 +19,4 @@ void packed2BitTile8x8ToPlanes(const uint8_t* const rows[8], uint8_t* planes);
 // Input/output must not overlap; no alignment or padding required.
 void rgb24ToGraySpan(const uint8_t* input, uint8_t* output, size_t count);
 
-// Same contract as rgb24ToGraySpan, with input byte order B,G,R.
-void bgr24ToGraySpan(const uint8_t* input, uint8_t* output, size_t count);
-
 }  // namespace imageops
