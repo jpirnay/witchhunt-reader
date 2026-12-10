@@ -3057,7 +3057,10 @@ bool EpubReaderActivity::keepBuildPageOnScreen() {
     return false;
   }
   // What the render would have done first: the build is over, so its borrowed buffer goes back (the AA pass needs it).
-  recoverSecondaryBufferIfNeeded();
+  // As the page on the glass where it was the last push: the deferred pass's lend and cleanup keep it, and the next
+  // turn can go one-pass, where a return seeded from an unknown frame left that turn two passes.
+  recoverSecondaryBufferIfNeeded(shown.frame == renderer.framesShipped() ? HalDisplay::WriteBufferHolds::DisplayedFrame
+                                                                         : HalDisplay::WriteBufferHolds::Unknown);
   lastRenderedSpineIndex_ = currentSpineIndex;
   lastRenderedPageIndex_ = section->currentPage;
   lastRenderedPageCount_ = section->pageCount;
@@ -4848,7 +4851,7 @@ bool EpubReaderActivity::chapterCounterAwaits(const int spine) const {
   return spine <= chapterBounds_.last;
 }
 
-void EpubReaderActivity::recoverSecondaryBufferIfNeeded() {
+void EpubReaderActivity::recoverSecondaryBufferIfNeeded(const HalDisplay::WriteBufferHolds holds) {
   // Build-through (BG_BUILD_THROUGH_PAGES): B is building the next chapter and the reader is
   // finishing this one, so the build keeps the buffer and this page draws without it. Engaged by
   // the first render that finds the reader that close, when B did not already start in that mode.
@@ -4886,7 +4889,7 @@ void EpubReaderActivity::recoverSecondaryBufferIfNeeded() {
   if (secondaryBorrowed_ && !renderer.hasSecondaryBuffer()) {
     if (section) section->setExternalBuildScratch(nullptr);
     buildScratch_.reset();
-    renderer.returnSecondaryBuffer();
+    renderer.endScratchLend(holds);
     secondaryBorrowed_ = false;
     secondaryBufferDegraded_ = false;
     renderer.setSingleBufferFastDiff(false);
@@ -7512,6 +7515,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     } else {
       renderer.triggerDisplay(refreshMode);
     }
+    buildPageOnScreen_.frame = renderer.framesShipped();
     // Hand the font page slots back before the build resumes. This is THE allocation that makes a
     // mid-build draw expensive, and it is expensive because of where it lands, not what it costs:
     // prewarm takes ~8.9 KB of page buffer + glyph table (pageBuf 7635 + pageGlyphs 1264 measured,

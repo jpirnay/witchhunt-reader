@@ -537,6 +537,10 @@ class EpubReaderActivity final : public Activity {
     int marginLeft = 0;
     int contentTop = 0;
     BuildPageGray::Gray gray = BuildPageGray::Gray::None;
+    // framesShipped() right after its push. While unchanged, the panel and the framebuffer still hold the page: a gray
+    // pass or a popup ships a frame, a draw happens only in a pass that pushes, and the build's slices run under the
+    // render lock in the lent block.
+    uint32_t frame = 0;
   };
   BuildPageOnScreen buildPageOnScreen_;
   // The page a build-through sent out in black and white, its gray owed once the buffer is back
@@ -819,8 +823,10 @@ class EpubReaderActivity final : public Activity {
   std::optional<BookCache::Keep> clearCacheOnExit_;
 
   // --- render() pass dispatch (see RenderPass) ---
-  // Opportunistically restore the secondary display buffer if a prior OOM degraded it.
-  void recoverSecondaryBufferIfNeeded();
+  // Opportunistically restore the secondary display buffer if a prior OOM degraded it. A build's borrowed buffer goes
+  // back with `holds`: WriteBufferHolds::DisplayedFrame where the caller knows its last push is still the frame on the
+  // glass and nothing drew since (keepBuildPageOnScreen), so the display tracks that frame again.
+  void recoverSecondaryBufferIfNeeded(HalDisplay::WriteBufferHolds holds = HalDisplay::WriteBufferHolds::Unknown);
   // At most BG_BUILD_THROUGH_PAGES pages follow the one on screen in its chapter (the last four),
   // on a panel that can show pages while Background-B holds the secondary buffer (BuildThroughGate).
   bool nearChapterEndForBuildThrough() const;
