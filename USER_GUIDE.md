@@ -442,6 +442,10 @@ The Books tab is a full-featured browser for your books and the folders they are
 
 The first time a folder shows a book whose details have not been read yet, its row or card shows the filename for a moment while the book is read: every EPUB and XTC, and a TXT or Markdown book with an `.opf` file beside it. After a firmware update that changes what is kept, this happens once more for each book. The screen then redraws once with the details, and after that they come up at once. Sorting and **Search** still go by filename, and **Search all folders** lists its results by filename in every view.
 
+| Filenames | Details | Covers |
+| --- | --- | --- |
+| <img src="docs/images/library/view-filenames.png" width="220" alt="Library Books tab in Filenames view on an Xteink X3: tabs for Books, Recent, New and Authors above a folder [Illustrated] and three EPUB filenames."> | <img src="docs/images/library/view-details.png" width="220" alt="Library Books tab in Details view on an Xteink X3: the same folder showing each book's title with its author underneath, Pride and Prejudice by Jane Austen selected."> | <img src="docs/images/library/view-covers.png" width="220" alt="Library Books tab in Covers view on an Xteink X3: a 2 by 2 grid with a folder card for Illustrated showing 1 book, and covers for Pride and Prejudice, The Odyssey and Anne of Green Gables."> |
+
 #### Sorting
 
 Files and folders can be sorted by **name**, **date**, **size**, or **type**, in either ascending or descending order. The sort order is set from the options menu.
@@ -482,6 +486,8 @@ The options menu on these tabs has what you can do with the selected book: open 
 ### 3.5 Book Info Screen
 
 The Book Info screen shows full metadata for a book: cover image, title, author, description (paged if long), and reading statistics. Open it with **Info** in the Library's options menu, or from the reader menu while reading.
+
+<img src="docs/images/library/book-info.png" width="240" alt="The Book Info screen on an Xteink X3 for Pride and Prejudice by Jane Austen: the cover on the left beside the title, author, file size, reading progress, total time and last read date.">
 
 ### 3.6 File Transfer Screen
 
@@ -612,6 +618,8 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
   On the X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco a new **UI Theme** or **UI Font Size** shows at once, in
   Settings; on the X3 and X4 it shows when you leave Settings.
 - **Dark Mode**: White text on black, in the reader and every menu. Pictures, covers and QR codes keep their own colours; sleep screens and the image viewer show as usual. Text anti-aliasing and the gray shades of pictures are off while it is on (except anti-aliased text in the EPUB reader on the LilyGo T5 S3), and the screen clears its ghosting twice as often as **Refresh Frequency** says. "OFF" (default) / "ON". On a device with a reading light the choices are "Off" / "On" / "Scheduled": **Dark From** and **Dark Until** (in half-hour steps, shown under Scheduled) set the hours, which may run past midnight. The switch happens with the next page turn or screen change after the hour, never in the middle of one, and the device does not wake for it. On the BOOX Picco the slide switch can turn Dark Mode on and off instead of the light (**Slide Switch** under **[Controls](#373-controls)**). On any device a key or gesture bound to **Toggle Dark Mode** does it from any screen; under Scheduled that holds until the dark hours next start or end.
+
+  <img src="docs/images/reader/dark-mode.png" width="220" alt="A page of Pride and Prejudice in Dark Mode on an Xteink X3: white serif text and white status bar on a black background.">
 - **Home screen** (submenu): **Layout** picks Lyra Tiles' Home: "Reader" (default), "Dashboard", "Gallery" or "Custom". The other themes use the switches below it: which entries sit on the Home screen; the rest move behind **More**. The switches are hidden while the theme is Lyra Tiles, which does not use them. See **[Home Screen](#31-home-screen)**.
 - **Show Busy Indicator**: Shows a small hourglass in the middle of the screen when a button press starts a screen change that takes a second or more, such as opening or leaving a book, so you can tell the press was received. It only appears on devices whose screen refreshes fast enough for it to help, so never on the LilyGo T5 S3. "ON" (default) / "OFF".
 
@@ -669,8 +677,15 @@ A small image inside a paragraph, at most about two lines of its text tall (an i
 - **Reading Aids** (submenu):
   - **Bionic Reading**: Bold the first half of each word to guide the eye. "ON" / "OFF"
   - **Guide Dots**: Draw a small dot centered in the space between words to guide the eye along the line (idea borrowed from [CrossInk](https://github.com/uxjulia/CrossInk)). "ON" / "OFF"
+
+  | Normal | Bionic Reading | Guide Dots |
+  | --- | --- | --- |
+  | <img src="docs/images/reader/aids-normal.png" width="220" alt="A passage of Pride and Prejudice on an Xteink X3 with Reading Aids off."> | <img src="docs/images/reader/aids-bionic.png" width="220" alt="The same passage with Bionic Reading on: the opening letters of each word are set in bold."> | <img src="docs/images/reader/aids-guide-dots.png" width="220" alt="The same passage with Guide Dots on: a small dot sits centered in every space between words."> |
+
 - **Inline Footnote Previews**: Preview the start of each footnote in brackets inline right after its mark in the text. "OFF" (default) / "ON"
 - **Customise Status Bar**: Opens a submenu to configure every element of the reading status bar individually: status item position (Top / Bottom), chapter page count, **Printed Page Number** (default ON — shows the printed edition's page number in brackets when the book includes one), book progress percentage, title display (Book / Chapter / Hidden), battery, clock, **Clock Position** (Left / Right, shown when **Use Clock** is on), and upper and lower progress bars (Book / Chapter / Hidden, with thickness). The chapter page count and the Chapter progress bar cover the whole chapter as the table of contents lists it, even when the book splits that chapter into several files (many light novels start a new file at every illustration). A `~` before the total means part of it is still an estimate; it firms up as the rest of the chapter is laid out. The page a book or chapter opens on is shown before the chapter is laid out to its end; a page of text keeps its `~` until you turn the page. On/off items are switches; the others step to their next value with **Confirm**. The preview under the list shows the result.
+
+  <img src="docs/images/settings/status-bar.png" width="240" alt="The Customise Status Bar screen on an Xteink X3: toggles and selectors for Status Items Position, Chapter Page Count, Printed Page Number, Book Progress Percentage, Title, Battery, Clock, Clock Position, and Upper and Lower Progress Bars, with a live Preview box at the bottom showing battery, clock, chapter title, printed page, chapter page, percentage and progress bar.">
 
 #### 3.7.3 Controls
 
@@ -688,6 +703,8 @@ A small image inside a paragraph, at most about two lines of its text tall (an i
 - **Button Actions** (submenus — one per logical button: Back, Confirm, Left, Right, Up/Page Back, Down/Page Forward, Power): For each button, independently configure the **Short Press**, **Double Press**, and **Long Press** action. Available actions include: page forward/back, skip 10 pages, go home, sleep, force refresh, force fast refresh, open TOC, open bookmarks, toggle bookmark, footnotes, next/previous chapter, exit reader, open reader menu, open the reader bars (what a short **Confirm** opens in a book), toggle bionic reading, KOReader sync, cycle font size, larger/smaller text, cycle orientation (either direction), quick overrides, toggle touch navigation, toggle touch lock, back, confirm, toggle Dark Mode, toggle Bluetooth remote (on a device with Bluetooth; switching it on with no remote paired opens the pairing search), toggle auto page turn (an EPUB book turns its pages by itself every **Auto Turn (Seconds)**, set in the reader menu; the same action, **Confirm** or **Back** stops it), take screenshot, ignore, and — on devices with a light — toggle reading light, light brighter, light dimmer and open the light panel — plus light warmer and light cooler on a device with a warm/cool light. An action that switches on or off something the screen does not show (auto page turn, touch navigation, touch lock), from a key or a gesture, says what it did in a short message near the top of the screen, such as "Touch Lock: On", for two seconds, or until the screen's next change (a page turn, a move in a list) if that comes sooner. A key with a double press action waits a third of a second after its release, in case a second press follows, before it does its short press. A key whose double press skips 10 pages the way its short press turns one (Left and Right, by default) does not wait: it turns the page as soon as it is released, and a second press inside that third of a second skips the other nine pages.
 - **Page Turn Buttons**: "Follow Book" (default) or "Fixed". In a book whose pages turn right to left (a vertical book, or a Hebrew, Arabic, Persian or Urdu book), Follow Book makes the **Left** and **Right** buttons follow the page: Left shows the next page and Right the previous one. Every direction-bound action you gave to Left or Right (short, double and long press: page back or forward, 10 pages back or forward, previous or next chapter) swaps the same way, and so do the actions of the left and right swipe zones on a touch device. Other actions, and the Up and Down buttons, never change. "Fixed" keeps Left as back and Right as forward in every book. The setting does not touch the taps, page swipes and progress bars below, which follow the page.
 - **Button Actions Overview**: A read-only overview screen showing the current short/double/long press mapping for every button at a glance.
+
+  <img src="docs/images/settings/button-actions-overview.png" width="460" alt="The Button Actions Overview screen on an Xteink X3, held sideways: a table listing Power, Back, Left, Right, Up, Down and Confirm buttons with their Short, Double and Long press actions.">
 - **Touch Lock** *(touch devices only)*: Touch off everywhere, books included: page turns, the reader bars, gestures and the light panel. Read and navigate by the keys alone, with a hand resting on the glass. The keys keep working, the Home key of the X4 Pro and the LilyGo T5 S3 among them, and touching the glass does not keep the device awake. Switch it off here, with a key bound to **Toggle Touch Lock**, or on the BOOX Picco with the slide switch set to "Touch". The BOOX Picco reaches this row by the keys only through a key bound to **Confirm** (a press of Power, unless you change it), so there Touch Lock stays off while nothing but touch could switch it off again: no key bound to Confirm or to **Toggle Touch Lock**, and the slide switch not set to "Touch". Taking the last of these away switches it off. "OFF" (default) / "ON".
 - **Touch Navigation** *(touch devices only)*: Whether touch does anything outside the reader — list rows, covers, the home menu, the settings tabs, the on-screen button hints. The light panel pulled down over a book counts as the book and keeps touch. "ON" / "OFF". See **[Touch Controls](#5-touch-controls)**.
 - **Touch Page Turn** *(touch devices only)*: How the reading page turns pages by touch — "Off", "Tap Zones", "Swipe", "Tap Zones (Inverted)", "Tap Zones + Swipe". It governs page turns only; the reader menu and the reading light stay reachable either way.
@@ -990,6 +1007,10 @@ Chapter navigation is the default long-press action on **Left**, **Right**, **Up
 ### System Navigation
 * **Leave the book:** Press **Back** to close the book and return to where you opened it: the **[Home](#31-home-screen)** screen, or the **[Library](#33-library-screen)** at the tab, the folder or author, and the row you opened it from. Holding **Back** does the same, unless you give the long press an action of its own under **[Controls](#373-controls)**.
 * **Footnotes:** A tap on a note's mark (a number, `*`, `†`), the footnote button when the page has one link, or a note picked in **Footnotes** opens the note in a sheet over the page, in the book's font: along the bottom when the mark is in the upper half of the page, along the top when it is in the lower half, and never over the line that holds the mark, so the sentence that calls the note stays in view. The sheet's title names the note and, on a page with several, where it stands among them ("Note 2 · 2 of 3"). A note longer than half the screen has pages. The page keys (on a touch screen, a tap on either half of the note) turn them, go on past a note's last page to the page's next note and back past its first page to the previous one, and close the sheet past the page's last note or before its first. **Go to note** (**Confirm**) shows the note where it stands in the book; **Back**, or a tap on the page, closes the sheet. A long note is cut after about 4 KB, with "..." where it stops: **Go to note** shows the rest. A link that is not a note, such as a contents entry or a cross-reference, is followed as before, and so is a note whose text cannot be read.
+
+  | Mark in upper half (sheet at bottom) | Mark in lower half (sheet at top) |
+  | --- | --- |
+  | <img src="docs/images/footnote-popup/x3-note.png" width="240" alt="Footnote popup on an Xteink X3: the mark for Note 1 is in the upper half of the page, so the sheet opens along the bottom titled Note 1 · 1 of 3 with Back, Go to note and next-note hints."> | <img src="docs/images/footnote-popup/x3-top-sheet.png" width="240" alt="Footnote popup on an Xteink X3: the mark for Note * is in the lower half of the page, so the sheet opens along the top titled Note * · 3 of 3 while the sentence calling it stays in view below."> |
 * **Back after a link:** After you follow a link in the book, such as a footnote, **Back** first returns to the page you followed it from, step by step for the last three links. These steps are kept when the device sleeps or you close the book there.
 * **Reader bars:** Press **Confirm** (the default; can be amended individually under **Settings → Controls → Button Actions** — or on a touch screen, tap the middle of the page or the status bar, which can be amended under **Settings → Controls → Gesture actions**) for two bars over the page, which stays in view between them. The top one leaves the book (**<**), shows the book's details (a tap on its title) and adds or removes a **[bookmark](#bookmarks)** on the page (the star, filled while the page has one). On a device with a reading light (X4 Pro, LilyGo T5 S3, Murphy M3, BOOX Picco) a sun beside the star opens the light panel. The bottom one has five tabs, an icon each:
   - **Navigation** (a list): **Select Chapter** opens the **[Table of Contents](#6-chapter-selection-screen)**, **Bookmarks** the pages you bookmarked, **Go to printed page** a page of the book's print edition (where the book numbers them), **Search** searches the book (**[below](#searching-the-book)**), and **Go Home** closes the book.
@@ -1000,8 +1021,13 @@ Chapter navigation is the default long-press action on **Left**, **Right**, **Up
 
   With the keys, **Left / Right** move along a row, **Up / Down** between the rows as they lie on screen, **Confirm** chooses, and **Back** (or a tap on the page) closes the bars. Closing a tab (its icon again, or **Back**) closes the bars as well.
 
-  <img src="docs/images/motion/orientation-tab.png" width="280" alt="The reader bars on an Xteink X3, held upright, over a page of Pride and Prejudice. The top bar shows a back arrow, the book's title and a star. Above the bottom bar's five tab icons, the Orientation tab is open: Portrait (selected), Landscape CW, Inverted, Landscape CCW, and Auto-Rotate: On.">
+  | Navigation | Progress | Orientation |
+  | --- | --- | --- |
+  | <img src="docs/images/reader/bars-navigation.png" width="220" alt="The reader bars on an Xteink X3 over Pride and Prejudice with the Navigation tab open: Select Chapter, Bookmarks, Search and Go Home."> | <img src="docs/images/reader/bars-progress.png" width="220" alt="The reader bars on an Xteink X3 with the Progress tab open: Book 49%, Chapter 2 / 94, Total time, chapter jump buttons with Go to %, and KOReader Sync Pull and Push buttons."> | <img src="docs/images/motion/orientation-tab.png" width="220" alt="The reader bars on an Xteink X3, held upright, over a page of Pride and Prejudice. The top bar shows a back arrow, the book's title and a star. Above the bottom bar's five tab icons, the Orientation tab is open: Portrait (selected), Landscape CW, Inverted, Landscape CCW, and Auto-Rotate: On."> |
+
 * **Layout:** the font and how the page is laid out, with the page still in view above where the screen leaves room. **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Margin** (left and right) and **Darkness** step down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap. **This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which every book without its own follows, and the sheet shows those. Turning it off gives the book back to the global settings. The page is laid out again under the sheet at each change, in black and white while the bars are open (so **Darkness** shows once they close); a new size or spacing takes a few seconds the first time and is quicker when you step back to one you have used. On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on. On a small screen the sheet takes the whole screen; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](#373-controls)** still opens the menu directly.
+
+  <img src="docs/images/reader/bars-layout.png" width="260" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, This book only, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
 * **Reader Menu:** Reach it through **More** in the reader bars. It includes: **[Table of Contents](#6-chapter-selection-screen)**, bookmarks, sync progress, reading statistics, quick per-book overrides (font, images, hyphenation, bionic reading…), take screenshot, and more. Its entries are grouped into tabs. While the tab bar is selected, **Confirm** moves to the next tab, and its button hint names that tab. **Hold Up / Down** to switch tabs: each opens where you left it. **Hold Back** to close the book as **Go Home** does; changes made in the menu are kept.
 * **Your place is kept by paragraph as well as by page.** If a book is laid out differently the next time you open it, for example after you changed the font size from outside the book or after a firmware update re-indexed it, it opens at the paragraph you were reading rather than at a page number scaled to the new length.
 
@@ -1020,6 +1046,10 @@ Open **Search** from the **Navigation** tab of the reader bars or from the reade
 * **The list:** each match with the words around it, its chapter and how far into the book it lies. The first row searches again (for something else, or the same).
 * **A match on the page:** choosing one opens its page with the match outlined, as are any other matches on that page. The button hints step through the matches: **Left** and **Right** go to the previous and the next one, **Confirm** (shown as the match's number, such as **3/12**) returns to the list, and **Back** ends the search and leaves you on that page. The page shows in black and white while the hints are up and gets its gray again once the search ends.
 * **Back to where you were:** the page you started from is kept as after following a link, so **Back** once the search has ended returns to it.
+
+| Search results | Match on the page |
+| --- | --- |
+| <img src="docs/images/reader/search-results.png" width="240" alt="In-book search results for pride in Pride and Prejudice on an Xteink X3: header showing 59 matches, Search and Whole words rows, and excerpts with percentage and chapter title."> | <img src="docs/images/reader/search-match.png" width="240" alt="A search match on the reading page on an Xteink X3: the word pride outlined in a box with bottom hints for Back, 1/59, Left and Right."> |
 
 ### Protected books
 
@@ -1197,6 +1227,10 @@ Neither can strand you:
   Confirm) and **BOOX Picco** (Power / double-press Power), those physical buttons serve as
   Confirm and Back by default (and can be amended individually under **Settings → Controls → Button Actions**).
 
+| Controls (touch settings) | Gesture actions |
+| --- | --- |
+| <img src="docs/images/touch/touch-settings.png" width="220" alt="Settings → Controls on a BOOX Picco showing Touch Lock, Touch Navigation, Tap Action, Touch Page Turn, Slide Switch, Gesture actions, Tilt Page Turn, Button Actions Overview and Gesture overview."> | <img src="docs/images/touch/gesture-actions.png" width="220" alt="Settings → Controls → Gesture actions on a BOOX Picco listing Swipe, Tap and Long tap gestures with their assigned actions."> |
+
 ### 5.2 Menus, lists and everything outside a book
 
 Outside a book, **taps belong to whatever is on screen** — a row, a cover, a keyboard key,
@@ -1277,6 +1311,10 @@ A tap on the status bar, at the top or the bottom of the page wherever it is sho
 even in the two outer columns: the band from the screen edge to the text (at least about a fingertip tall)
 belongs to the status bar, and the columns turn pages everywhere else.
 
+| Tap / hold zones (`Gesture overview`, 1 / 3) | Reading page (tap the status bar) | Reader bars opened (with light icon) |
+| --- | --- | --- |
+| <img src="docs/images/touch/gesture-overview-taps.png" width="200" alt="Gesture overview page 1 of 3 on a BOOX Picco: Tap / hold zones showing the three columns, middle top/centre/bottom cells and four corner squares with bold tap labels and hold labels underneath."> | <img src="docs/images/touch/status-bar-page.png" width="200" alt="A reading page of Moby-Dick on a BOOX Picco with the status bar along the bottom edge showing battery, chapter title, page count and percentage."> | <img src="docs/images/touch/status-bar-bars.png" width="200" alt="The reader bars opened over Moby-Dick on a BOOX Picco after tapping the status bar: top bar with back arrow, book title, reading light sun icon and bookmark star; bottom bar with the five tab icons."> |
+
 The centre tap for the reader bars has no switch of its own. To turn it off, bind
 **Tap centre** to *Ignore (do nothing)* in *Gesture actions* — the bottom-edge swipe and
 the Confirm button still reach the bars.
@@ -1321,6 +1359,8 @@ The ten-page skips read as one rule with the taps beside them: the left column a
 column goes back ten (matching **Swipe sideways, left zone** and **Swipe sideways, right zone**).
 Every gesture above is the default and can be amended individually under **Settings → Controls → Gesture actions**.
 
+<img src="docs/images/touch/gesture-overview-swipes.png" width="220" alt="Gesture overview page 2 of 3 on a BOOX Picco: Swipe zones showing Reading Light along the top edge, Reader Bars along the bottom edge, Light Brighter/Dimmer and Skip 10 on the left edge, Light Warmer/Cooler and Skip 10 on the right edge, and Nothing in the centre.">
+
 ### 5.5 Corners, and two fingers
 
 **The four corners answer only to a hold, never a tap**, so adding them changed the meaning
@@ -1360,6 +1400,8 @@ the X4 Pro, the T5 S3 and the BOOX Picco.
 Turning two fingers back the way they came undoes the rotation rather than advancing three
 more steps.
 
+<img src="docs/images/touch/gesture-overview-two-fingers.png" width="220" alt="Gesture overview page 3 of 3 on a BOOX Picco: Two fingers showing Pinch in (Smaller Text), Pinch out (Larger Text), Rotate clockwise (Change Orientation) and Rotate counterclockwise (Change Orientation Back).">
+
 ### 5.6 Reading light
 
 *Devices with a frontlight or backlight only.*
@@ -1387,6 +1429,8 @@ The quickest routes to it without opening Settings:
   colours. Under **Scheduled** it holds until the dark hours next start or end
 - **Hold the top-left corner**, or **double-press Power** (on the BOOX Picco: the slide switch), to toggle it
 - **Swipe up / down at the left edge** to brighten and dim, and at the right edge for warmth
+
+<img src="docs/images/touch/light-panel.png" width="240" alt="The Reading light drawer pulled down from the top edge over Moby-Dick on a BOOX Picco: Brightness slider at 78% with minus, plus and sun on/off buttons; Warmth slider at 50% with minus, plus and crescent-moon Dark Mode toggle; drag handle above the book page.">
 
 Adjusting brightness while the light is off turns it on — a brightness gesture always means
 "I want light". These all work on the home screen and in menus as well as in the reader, so
@@ -1465,6 +1509,8 @@ title wraps onto a second line, keeping its indent; only a title too long for tw
     **Up / Down** and page with a short **Left / Right**.
 2.  Press **Confirm** to jump to that chapter or section.
 3.  *Alternatively, press **Back** to cancel and return to your current page.*
+
+<img src="docs/images/reader/toc.png" width="240" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints.">
 
 ---
 
