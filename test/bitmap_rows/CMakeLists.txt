@@ -6,6 +6,8 @@ add_executable(BitmapRowsTest
   ${REPO_ROOT}/lib/GfxRenderer/Bitmap.cpp
   ${REPO_ROOT}/lib/GfxRenderer/BitmapRowCache.cpp
   ${REPO_ROOT}/lib/GfxRenderer/BitmapHelpers.cpp
+  ${REPO_ROOT}/lib/ImageOps/src/TilePlanes.cpp
+  ${REPO_ROOT}/lib/ImageOps/src/Rgb24.cpp
   ${REPO_ROOT}/test/jpeg_decoder/Stubs.cpp
 )
 

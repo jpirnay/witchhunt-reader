@@ -91,6 +91,10 @@ set(BIDI_LAYOUT_INCLUDES
   ${REPO_ROOT}/lib/GfxRenderer
 )
 
+# Header-only config + SIMD/scalar declarations used by GfxRenderer and PngDecoder headers.
+# Placed AFTER target-local include dirs so test stubs continue to shadow real headers.
+include_directories(AFTER ${REPO_ROOT}/lib/ImageOps/include)
+
 add_library(crosspoint_test_common INTERFACE)
 target_include_directories(crosspoint_test_common INTERFACE
   ${REPO_ROOT}
