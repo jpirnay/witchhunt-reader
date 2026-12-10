@@ -97,6 +97,7 @@ target_include_directories(crosspoint_test_common INTERFACE
   ${REPO_ROOT}/lib
   # Header-only: lib/ZipFile takes its registry's lock from it.
   ${REPO_ROOT}/lib/BssMutex
+  ${REPO_ROOT}/lib/ImageOps/include
   # For <TextScale.h>, which the settings, CSS and layout headers include; no other header there shares a name with a
   # test's own or a shim.
   ${REPO_ROOT}/lib/EpdFont

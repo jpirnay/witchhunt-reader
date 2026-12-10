@@ -1,5 +1,7 @@
 #pragma once
 
+#include <ImageOps.h>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -105,6 +107,50 @@ void drawByteColumn(const uint8_t* const (&rows)[8], const int rowBytes, const i
   if (!valid) return;
 
   for (int column = first & ~7; column < end; column += 8) {
+#if USE_SIMD_S3_PIE
+    // ESP32-S3 PIE SIMD 8x8 tile-to-plane transpose (ported from crosspoint-reader PR #4575,
+    // gkaindl / Uri Tauber), deriving the exact plane bits per Op from (lo, hi).
+    static constexpr uint8_t kWhite2[2] = {0xFFu, 0xFFu};
+    const int b = column >> 2;
+    const uint8_t* tileRows[8];
+    uint8_t edge[8][2];
+    if (b + 1 < rowBytes) {
+      for (int lane = 0; lane < 8; lane++) {
+        tileRows[lane] = rows[lane] ? rows[lane] + b : kWhite2;
+      }
+    } else {
+      for (int lane = 0; lane < 8; lane++) {
+        if (rows[lane]) {
+          edge[lane][0] = rows[lane][b];
+          edge[lane][1] = 0xFFu;
+          tileRows[lane] = edge[lane];
+        } else {
+          tileRows[lane] = kWhite2;
+        }
+      }
+    }
+    alignas(16) uint8_t planes[16];
+    imageops::packed2BitTile8x8ToPlanes(tileRows, planes);
+    const int from = column < first ? first - column : 0;
+    const int to = end - column < 8 ? end - column : 8;
+    for (int k = from; k < to; k++) {
+      const uint8_t lo = planes[k];
+      const uint8_t hi = planes[8 + k];
+      uint8_t bits;
+      if constexpr (op == Op::SetDarkGray) {
+        bits = static_cast<uint8_t>(lo & ~hi);
+      } else if constexpr (op == Op::SetAnyGray) {
+        bits = static_cast<uint8_t>(lo ^ hi);
+      } else if constexpr (op == Op::WriteLowBit) {
+        bits = lo;
+      } else if constexpr (op == Op::WriteHighBit) {
+        bits = hi;
+      } else {
+        bits = static_cast<uint8_t>(lo & hi);
+      }
+      merge<op>(firstByte[(column + k - first) * columnStep], bits, valid);
+    }
+#else
     uint32_t words[8];
     for (int lane = 0; lane < 8; lane++) {
       words[lane] = rows[lane] ? tileWord(rows[lane], rowBytes, column) : 0xFFFFu;
@@ -121,6 +167,7 @@ void drawByteColumn(const uint8_t* const (&rows)[8], const int rowBytes, const i
     for (int k = from; k < to; k++) {
       merge<op>(firstByte[(column + k - first) * columnStep], bit_matrix::byteAt(hi, lo, k), valid);
     }
+#endif
   }
 }
 

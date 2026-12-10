@@ -6,6 +6,7 @@
 
 #include "AdaptiveTone.h"
 #include "BitmapHelpers.h"
+#include "RowWindow.h"
 
 class BitmapRowCache;
 
@@ -178,4 +179,12 @@ class Bitmap {
   mutable Atkinson1BitDitherer* atkinson1BitDitherer = nullptr;  // BitmapLevels::Monochrome
 
   BitmapRowCache* rowCache = nullptr;
+
+  // Read-ahead window over raw pixel rows (ported from crosspoint-reader PR #4654, Jesse Vincent):
+  // one file read serves many rows, amortizing per-row FATFS overhead on non-1bpp BMP draws.
+  // Any method that seeks or reads `file` directly (parseHeaders, readRawRows, renditionFingerprint,
+  // rewindToData) invalidates the window first. On OOM, rowWindowFailed latches until the next
+  // parseHeaders() and readNextRow() falls back to per-row reads.
+  mutable RowWindow rowWindow_;
+  mutable bool rowWindowFailed = false;
 };

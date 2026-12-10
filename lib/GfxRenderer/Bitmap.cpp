@@ -1,9 +1,11 @@
 #include "Bitmap.h"
 
 #include <Crc32.h>
+#include <ImageOps.h>
 #include <Logging.h>
 #include <Memory.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -94,6 +96,16 @@ const char* Bitmap::errorToString(BmpReaderError err) {
 }
 
 BmpReaderError Bitmap::parseHeaders() {
+  // Ported from crosspoint-reader PR #4653 & #4654 (Jesse Vincent): reset any ditherers and
+  // read-ahead window from a previous parse before seeking/re-parsing a reused Bitmap.
+  delete atkinsonDitherer;
+  atkinsonDitherer = nullptr;
+  delete fsDitherer;
+  fsDitherer = nullptr;
+  delete atkinson1BitDitherer;
+  atkinson1BitDitherer = nullptr;
+  rowWindow_.invalidate();
+  rowWindowFailed = false;
   if (!file) return BmpReaderError::FileInvalid;
   if (!file.seek(0)) return BmpReaderError::SeekStartFailed;
 
@@ -242,6 +254,7 @@ void Bitmap::oneBitExpansion(uint16_t table[256]) const {
 }
 
 BmpReaderError Bitmap::readRawRows(uint8_t* buffer, const int rows) const {
+  rowWindow_.invalidate();
   const size_t bytes = static_cast<size_t>(rows) * static_cast<size_t>(rowBytes);
   if (rows <= 0) return BmpReaderError::Ok;
   if (file.read(buffer, bytes) != static_cast<int>(bytes)) return BmpReaderError::ShortReadRow;
@@ -381,6 +394,7 @@ bool Bitmap::renditionFingerprint(uint32_t& out) const {
 
   // The headers with the palette, then a 512-byte sector from each 32nd of the pixels: about one row of a cover in
   // every 25, a sector read each.
+  rowWindow_.invalidate();
   constexpr size_t SAMPLE_BYTES = 512;
   constexpr uint64_t SAMPLES = 32;
   auto sample = makeUniqueNoThrow<uint8_t[]>(SAMPLE_BYTES);
@@ -420,8 +434,22 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer, uint8_t* g
     }
   }
 
-  // Note: rowBuffer should be pre-allocated by the caller to size 'rowBytes'
-  if (file.read(rowBuffer, rowBytes) != rowBytes) {
+  // Note: rowBuffer should be pre-allocated by the caller to size 'rowBytes'.
+  // Batch raw row reads through rowWindow_ (~128 rows, capped at 8 KB, or rowBytes if wider).
+  const size_t rowBytesSz = static_cast<size_t>(rowBytes);
+  const size_t window = rowBytesSz * 128 < 8192 ? rowBytesSz * 128 : 8192;
+  const size_t cap = rowBytesSz > window ? rowBytesSz : window;
+  if (!rowWindowFailed && rowWindow_.capacity() < cap) {
+    if (!rowWindow_.allocate(cap)) {
+      LOG_ERR("BMP", "OOM: row window (%u bytes), falling back to per-row reads", static_cast<unsigned>(cap));
+      rowWindowFailed = true;
+    }
+  }
+  const bool readOk = rowWindowFailed ? (file.read(rowBuffer, rowBytes) == rowBytes)
+                                      : rowWindow_.serveRow(rowBuffer, rowBytesSz, [this](uint8_t* dst, size_t want) {
+                                          return file.read(dst, static_cast<int>(want));
+                                        });
+  if (!readOk) {
     // A recording would go on from wherever the failed read left the file: drop it.
     if (rowCache && rowCache->recording()) rowCache->abandon();
     return BmpReaderError::ShortReadRow;
@@ -495,12 +523,24 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer, uint8_t* g
       break;
     }
     case 24: {
+#if USE_SIMD_S3_PIE
+      // ESP32-S3 PIE SIMD BGR24 -> grayscale span (ported from crosspoint-reader PR #4575,
+      // gkaindl / Uri Tauber), processed in 128-pixel stack chunks.
+      constexpr int kChunkPixels = 128;
+      alignas(16) uint8_t grayChunk[kChunkPixels];
+      for (int first = 0; first < width; first += kChunkPixels) {
+        const int count = std::min(kChunkPixels, width - first);
+        imageops::bgr24ToGraySpan(rowBuffer + first * 3, grayChunk, static_cast<size_t>(count));
+        for (int i = 0; i < count; ++i) packPixel(grayChunk[i]);
+      }
+#else
       const uint8_t* p = rowBuffer;
       for (int x = 0; x < width; x++) {
         lum = (77u * p[2] + 150u * p[1] + 29u * p[0]) >> 8;
         packPixel(lum);
         p += 3;
       }
+#endif
       break;
     }
     case 8: {
@@ -517,6 +557,22 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer, uint8_t* g
       break;
     }
     case 2: {
+      // Ported from crosspoint-reader PR #4575 (gkaindl / Uri Tauber): when a 2bpp BMP maps
+      // directly onto the 4 native levels with no ditherer or gray8 output, copy the packed row
+      // directly instead of unpacking and repacking every pixel.
+      if (data && !gray8Row && nativePalette && !atkinsonDitherer && !fsDitherer && !atkinson1BitDitherer &&
+          levels != BitmapLevels::Monochrome) {
+        bool identity = true;
+        for (int i = 0; i < 4; ++i) {
+          if ((adjustPixel(applyAdaptiveTone(paletteLum[i])) >> 6) != i) identity = false;
+        }
+        if (identity) {
+          const int bytes = (width + 3) / 4;
+          memcpy(data, rowBuffer, static_cast<size_t>(bytes));
+          if (width & 3) data[bytes - 1] &= static_cast<uint8_t>(0xFFu << (8 - (width & 3) * 2));
+          break;
+        }
+      }
       for (int x = 0; x < width; x++) {
         lum = paletteLum[(rowBuffer[x >> 2] >> (6 - ((x & 3) * 2))) & 0x03];
         packPixel(lum);
@@ -554,7 +610,9 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer, uint8_t* g
 
 BmpReaderError Bitmap::rewindToData() const {
   // A finished recording is published here, and the passes after it replay it.
+  // Complete any unread rows through rowWindow_ BEFORE invalidating the window and seeking!
   if (rowCache) rowCache->rewind();
+  rowWindow_.invalidate();
   if (!file.seek(bfOffBits)) {
     return BmpReaderError::SeekPixelDataFailed;
   }

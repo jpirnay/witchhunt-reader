@@ -1,5 +1,6 @@
 #include "PngStreamDecoder.h"
 
+#include <ImageOps.h>
 #include <Logging.h>
 
 #include <cstddef>
@@ -624,6 +625,13 @@ bool PngStreamDecoder::nextRow(uint8_t* grayOut, uint8_t* alphaOut) {
     }
 
     case PNG_COLOR_RGB: {
+#if USE_SIMD_S3_PIE
+      if (bitDepth_ == 8 && !hasColorKey_) {
+        imageops::rgb24ToGraySpan(src, grayOut, w);
+        if (wantAlpha) memset(alphaOut, 255, w);
+        break;
+      }
+#endif
       const int stride = (bitDepth_ == 16) ? 6 : 3;
       for (uint32_t x = 0; x < w; x++) {
         const uint8_t* p = src + x * stride;
