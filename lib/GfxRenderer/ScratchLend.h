@@ -16,8 +16,10 @@
 //  - Keeps::PageStaysOnGlass: the frame on the glass stays there, and nothing draws into the framebuffer while the
 //    block is out. Where the secondary holds that frame, the display lends the older one and keeps the frame on the
 //    glass as the framebuffer: no copy, and getFrameBuffer() moves. The return then seeds the secondary with the frame
-//    on the glass, so an overlay drawn over it, or the gray pass's cleanup, starts from that frame. Where the secondary
-//    no longer holds it (a lend has come back since), the lend is FrameBeingDrawn's.
+//    on the glass and says so (WriteBufferHolds::DisplayedFrame), so the display knows it again: the next FAST diffs
+//    against it, the gray pass's cleanup restores it, the one-pass mask takes it, and an overlay drawn over it starts
+//    from it. Where the secondary no longer holds it (a lend has come back since), the lend is FrameBeingDrawn's and
+//    the word changes nothing.
 //  - Keeps::FrameBeingDrawn: the framebuffer holds a frame being drawn or staged (a pre-rendered page), and keeps it.
 // Either way the display writes the frame on the glass into the controller's previous-frame plane first where a FAST
 // reads that plane and it does not hold the frame (never with RAM ping-pong on): callers seed nothing. On the PSRAM
@@ -28,7 +30,7 @@ class ScratchLend {
 
   // With a `holder`, a build that has the buffer already: the arena is what it leaves free, and nothing is given back.
   ScratchLend(GfxRenderer& renderer, const Keeps keeps, BuildArena* holder = nullptr)
-      : renderer_(renderer), holder_(holder) {
+      : renderer_(renderer), holder_(holder), keeps_(keeps) {
     size_t size = 0;
     uint8_t* const block =
         holder_ ? holder_->freeTail(&size)
@@ -45,11 +47,15 @@ class ScratchLend {
   void giveBack() {
     if (!arena_) return;
     arena_.reset();
-    if (!holder_) renderer_.endScratchLend(HalDisplay::WriteBufferHolds::Unknown);
+    if (!holder_) {
+      renderer_.endScratchLend(keeps_ == Keeps::PageStaysOnGlass ? HalDisplay::WriteBufferHolds::DisplayedFrame
+                                                                 : HalDisplay::WriteBufferHolds::Unknown);
+    }
   }
 
  private:
   GfxRenderer& renderer_;
   BuildArena* holder_;
+  Keeps keeps_;
   std::optional<BuildArena> arena_;
 };
