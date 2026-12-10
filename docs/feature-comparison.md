@@ -110,20 +110,22 @@ OpenType files on ESP32-S3 boards. On the X3 and X4, see [Memory](#memory).
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Bidi algorithm (Unicode BidiCharacterTest, 91,707 lines) | ✅ 99.8% | ⚠️ 97.2% |
-| Bidi order as drawn on a book page | ✅ 99.9% | ⚠️ 52.6% |
-| Arabic, Persian and Urdu letter joining | ✅ identical to HarfBuzz (100%) | ⚠️ presentation forms: 15% identical glyphs; about 88% of book words look the same, 28% of words with vowel marks |
-| Right-to-left page turning | ✅ buttons, taps, swipes and progress bars follow the book | ⚠️ taps and swipes only |
+| Bidi order as drawn on a book page | ✅ 99.9% (honors `dir`, `<bdi>`, `<bdo>`, CSS `unicode-bidi`, Unicode 17 Hebrew/Arabic classes) | ⚠️ 52.6% (no `<bdi>`/`<bdo>`/`unicode-bidi`) |
+| Hebrew divine name (`יהוה`) | ✅ `ה׳` with Hebrew geresh (`U+05F3`), matched in logical order across niqqud/cantillation and span boundaries | ⚠️ `'ה` with ASCII apostrophe, matched in visual order |
+| Arabic, Persian and Urdu letter joining | ✅ HarfBuzz 14.5 GSUB/GPOS across all 3 Arabic blocks (100% match), language-system tags, tajweed diacritic spans, end-of-ayah & number signs | ⚠️ presentation forms: 15% identical glyphs; about 88% of book words look the same, 28% of words with vowel marks |
+| Right-to-left page turning | ✅ buttons, taps, swipes, progress bars and Go to % follow the book | ⚠️ taps and swipes only |
 | Indic scripts (Devanagari, Bengali, Tamil and 7 more) | ✅ 10 scripts shaped | ✅ 10 scripts shaped (`lib/OtShaper` / `ComplexShaper`, TTF and `.cpfont` shaping blobs; merged on develop) |
 | Indic hyphenation | ✅ 12 languages, between syllables | ❌ |
 | Indic text inside right-to-left text | ✅ | ❌ |
-| Burmese (Myanmar script) | ✅ shaped; lines break between syllables | ❌ not shaped |
+| Burmese (Myanmar script) | ✅ shaped (18 languages); lines break between syllables | ❌ not shaped |
+| Regional CJK punctuation (CLREQ / JLREQ / KLREQ) & CJK–Latin spacing | ✅ distinct Simplified, Traditional, Japanese and Korean rules | ❌ |
 | Vertical Chinese, Japanese and Korean | ✅ columns right to left, with ruby, emphasis dots and tate-chu-yoko | ❌ |
-| CJK emphasis dots (`text-emphasis`) | ✅ | ❌ |
+| CJK emphasis dots (`text-emphasis`) | ✅ all 10 filled/open styles | ❌ |
 | Hyphenation languages | ✅ 32: English built in, 31 as downloadable packs | ✅ 11, built in |
-| Interface languages | ✅ 30, including Chinese, Japanese, Korean, Hebrew, Arabic and Persian | ✅ 34, including Arabic, Hebrew and Persian |
+| Interface languages | ✅ 30, including Chinese, Japanese, Korean, Hebrew, Arabic and Persian (plus Saturday week start) | ✅ 34, including Arabic, Hebrew and Persian |
 | CJK book titles in menus | ✅ interface packs (1.5–3.3 MB downloads) | ⚠️ only when the reader font covers CJK |
 | Indic and Burmese book titles in menus | ⚠️ shaped in the last book's font, when it has the script | ❌ not shaped |
-| On-screen keyboard layouts | ✅ 11, including Hebrew, Arabic and Greek | ✅ 10, including Hebrew and Arabic |
+| On-screen keyboard layouts & RTL typing | ✅ 11 layouts (incl. Greek, Hebrew, Arabic), live-joined Arabic typing + visual-to-logical RTL caret | ✅ 10 layouts (no Greek; unjoined Arabic entry) |
 
 **Both have:** a Hebrew, Arabic and Persian interface (text right to left, menus laid out left to right
 in both), CJK line breaking and ruby in horizontal text (in vertical text, only Witch Reader sets CJK at
@@ -151,7 +153,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Finished-book screen | ✅ next in the series, mark read, move, more by the author | ✅ up to 3 books from the same folder |
 | Go to printed page | ✅ | ❌ |
 | Per-book settings while reading | ✅ font, images, hyphenation, bionic reading and more | ⚠️ global text settings from the reader menu |
-| Dictionary (StarDict) | ✅ installer page in the web interface; works in CJK and vertical text; strips Hebrew niqqud/cantillation and Arabic vowel marks on retry | ✅ looks up a selected phrase; ignores Hebrew and Arabic vowel marks |
+| Dictionary (StarDict) | ✅ web installer; auto script font switch + IPA merged in all 26 Noto script families; shapes HTML & plain-text Arabic/Indic/Myanmar definitions; CJK longest-prefix & vertical text; strips Hebrew niqqud/cantillation/varika, Arabic harakat, French elisions; "Did you mean?" suggestions | ✅ looks up a selected phrase; ignores Hebrew and Arabic vowel marks; reader font only (no plain-text shaping or IPA script families) |
 | KOReader progress sync | ✅ exact page, register on the device | ✅ exact text position, sign up on the device, own sync server, syncs clippings |
 | Automatic sync | ✅ on closing a book; also on wake, sleep and while reading on ESP32-S3 boards | ❌ manual (menu or long press) |
 | Auto-rotate | ✅ follows the way the device is held (X3, Picco) | ❌ |
