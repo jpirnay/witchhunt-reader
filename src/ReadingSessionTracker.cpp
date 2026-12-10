@@ -15,8 +15,9 @@ void ReadingSessionTracker::flushIdleSinceLastActivity() {
   if (!active) return;
   const uint32_t now = millis();
   const uint32_t delta = now - lastActivityMs;  // unsigned wrap is fine
-  // Cap idle gaps. A user idle for an hour shouldn't get credited for it.
-  const uint32_t capped = delta > MAX_IDLE_MS ? MAX_IDLE_MS : delta;
+  // Cap idle gaps at the Idle Time Threshold. A user idle for an hour shouldn't get credited for it.
+  const uint32_t thresholdMs = limits().idleTimeThresholdSeconds * 1000;
+  const uint32_t capped = delta > thresholdMs ? thresholdMs : delta;
   accumulatedMs += capped;
   lastActivityMs = now;
 }
@@ -56,6 +57,12 @@ void ReadingSessionTracker::cutAtMidnight() {
   if (walltimeStartEpoch == 0 || !HalClock::isSynced()) return;
   const auto now = static_cast<time_t>(HalClock::now());
   if (localDayIndexFromEpoch(now) <= localDayIndexFromEpoch(static_cast<time_t>(walltimeStartEpoch))) return;
+  // Not yet a session: then it read nothing the day before. The sitting moves to the new day whole, and counts there
+  // once it reaches the minimum.
+  if (getLiveSeconds() < limits().minSessionSeconds) {
+    walltimeStartEpoch = static_cast<int64_t>(now);
+    return;
+  }
 
   const std::string book = docId;
   const std::string bookTitle = title;
@@ -89,7 +96,7 @@ void ReadingSessionTracker::markFinished() {
 void ReadingSessionTracker::end() {
   if (!active) return;
   // Final idle flush so we credit the time between the last page turn and now,
-  // capped at MAX_IDLE_MS just like all the other gaps.
+  // capped at the Idle Time Threshold just like all the other gaps.
   flushIdleSinceLastActivity();
 
   const uint32_t seconds = static_cast<uint32_t>(accumulatedMs / 1000);
@@ -103,7 +110,11 @@ void ReadingSessionTracker::end() {
   LOG_DBG("RST", "Session end doc=%s secs=%u pages=%u prog=%u wall=%lld", docId.c_str(), seconds,
           pagesTurnedThisSession, lastKnownProgress, (long long)walltime);
 
-  if (!docId.empty()) {
+  // The whole sitting is held to the minimum: after a cut at midnight, the part before it reached it already.
+  const uint32_t minSeconds = limits().minSessionSeconds;
+  if (carriedSeconds + seconds < minSeconds) {
+    LOG_DBG("RST", "Under the minimum session time (%u s): not recorded", minSeconds);
+  } else if (!docId.empty()) {
     // One book and the global figures, written in place copy-on-write: ~10 KB of heap whatever the history holds.
     const auto result = READING_STATS.recordSession(docId, title, author, seconds, pagesTurnedThisSession,
                                                     lastKnownProgress, static_cast<time_t>(walltime));

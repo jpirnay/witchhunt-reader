@@ -3,6 +3,9 @@
 // The store files a session under the day it began, so an hour read from 23:30 went to the day before, and the streak
 // lost the day it was read on. CrossInk e7760b58 (Julia Nguyen) keeps dated arrays for this; here the session is cut in
 // two at the first page turn of the new day.
+//
+// A sitting shorter than the Minimum Session Time is no session (#1084): the book the device reopens at boot and is
+// left a few seconds later leaves no trace. One page counts at most the Idle Time Threshold (#84).
 #include <gtest/gtest.h>
 
 #include <string>
@@ -12,6 +15,7 @@
 #include "HalClock.h"
 #include "ReadingSessionTracker.h"
 #include "ReadingStats.h"
+#include "ReadingStatsLimits.h"
 
 namespace {
 
@@ -26,10 +30,12 @@ std::vector<Session> g_sessions;
 
 time_t g_now = 0;
 bool g_synced = true;
+ReadingSessionTracker::Limits g_limits{};
 
 constexpr time_t kDay = 86400;
 constexpr time_t kDayStart = 20463 * kDay;  // any day: the stub store's days are UTC
 constexpr time_t kBeforeMidnight = kDayStart + kDay - 120;
+constexpr time_t kNoon = kDayStart + kDay / 2;
 
 }  // namespace
 
@@ -53,6 +59,9 @@ ReadingStatsStore::WriteResult ReadingStatsStore::markFinished(const std::string
   return WriteResult::Done;
 }
 
+// The firmware reads the settings (ReadingStatsLimits.cpp); the test sets them.
+ReadingSessionTracker::Limits ReadingSessionTracker::limits() { return g_limits; }
+
 namespace {
 
 class Tracker : public ::testing::Test {
@@ -62,6 +71,8 @@ class Tracker : public ::testing::Test {
     host_clock::valueRef() = 1000;
     g_now = kBeforeMidnight;
     g_synced = true;
+    g_limits = {ReadingStatsLimits::minSessionSeconds(ReadingStatsLimits::MIN_SESSION_DEFAULT),
+                ReadingStatsLimits::idleTimeThresholdSeconds(ReadingStatsLimits::IDLE_TIME_THRESHOLD_DEFAULT)};
   }
 
   // Reading on for `seconds`, then a page turn.
@@ -151,4 +162,126 @@ TEST_F(Tracker, AClockSetBackIsNoCut) {
   readFor(60);
   tracker.end();
   EXPECT_EQ(g_sessions.size(), 1u);
+}
+
+// The minimum session time.
+
+TEST_F(Tracker, ASittingShorterThanTheMinimumIsNoSession) {
+  tracker.begin("doc", "T", "A");
+  tracker.updateProgress(42);
+  readFor(10);
+  readFor(10);
+  tracker.end();
+  EXPECT_TRUE(g_sessions.empty()) << "time, pages, progress and day all stay out";
+  EXPECT_FALSE(tracker.isActive());
+}
+
+TEST_F(Tracker, ASittingThatReachesTheMinimumIsASession) {
+  tracker.begin("doc", "T", "A");
+  readFor(10);
+  readFor(10);
+  readFor(10);
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 1u);
+  EXPECT_EQ(g_sessions[0].seconds, 30u);
+  EXPECT_EQ(g_sessions[0].pages, 3u);
+}
+
+// The time after the last page turn is reading too: a sitting that reaches the minimum on its last page counts.
+TEST_F(Tracker, TheTimeOnTheLastPageCountsTowardTheMinimum) {
+  tracker.begin("doc", "T", "A");
+  readFor(20);
+  host_clock::valueRef() += 15 * 1000UL;
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 1u);
+  EXPECT_EQ(g_sessions[0].seconds, 35u);
+}
+
+TEST_F(Tracker, WithTheMinimumOffEverySittingIsASession) {
+  g_limits.minSessionSeconds = 0;
+  tracker.begin("doc", "T", "A");
+  readFor(5);
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 1u);
+  EXPECT_EQ(g_sessions[0].seconds, 5u);
+}
+
+// The next sitting starts from nothing: what a short one read is not carried into it.
+TEST_F(Tracker, AShortSittingLeavesNothingForTheNext) {
+  tracker.begin("doc", "T", "A");
+  readFor(20);
+  tracker.end();
+  tracker.begin("doc", "T", "A");
+  readFor(20);
+  tracker.end();
+  EXPECT_TRUE(g_sessions.empty());
+}
+
+// A sitting still under the minimum at midnight is no reading of the day before: it moves to the new day whole.
+TEST_F(Tracker, AShortStretchBeforeMidnightJoinsTheNewDay) {
+  g_now = kDayStart + kDay - 10;  // 23:59:50
+  tracker.begin("doc", "T", "A");
+  readFor(15);  // 00:00:05, 15 s read: under the minimum, no cut
+  readFor(30);
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 1u);
+  EXPECT_EQ(dayOf(g_sessions[0]), localDayIndexFromEpoch(kDayStart) + 1);
+  EXPECT_EQ(g_sessions[0].seconds, 45u);
+  EXPECT_EQ(g_sessions[0].pages, 2u);
+}
+
+TEST_F(Tracker, AShortStretchBeforeMidnightThatGoesNoFurtherIsNoSession) {
+  g_now = kDayStart + kDay - 10;
+  tracker.begin("doc", "T", "A");
+  readFor(15);
+  tracker.end();
+  EXPECT_TRUE(g_sessions.empty());
+}
+
+// Past the minimum before midnight, the sitting is a session: what it reads after midnight counts however short.
+TEST_F(Tracker, AfterTheCutTheNewDaysPartCountsHoweverShort) {
+  tracker.begin("doc", "T", "A");
+  readFor(60);  // 23:59:00
+  readFor(80);  // 00:00:20: the cut
+  readFor(5);
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 2u);
+  EXPECT_EQ(g_sessions[0].seconds, 140u);
+  EXPECT_EQ(g_sessions[1].seconds, 5u);
+  EXPECT_EQ(dayOf(g_sessions[1]), localDayIndexFromEpoch(kBeforeMidnight) + 1);
+}
+
+// The idle time threshold: the most one page counts. Past it the book is lying open, not being read.
+
+TEST_F(Tracker, APageCountsAtMostTheIdleTimeThreshold) {
+  g_now = kNoon;
+  tracker.begin("doc", "T", "A");
+  readFor(60);
+  readFor(240);  // four minutes on one page: the default counts 90 s of it
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 1u);
+  EXPECT_EQ(g_sessions[0].seconds, 150u);
+  EXPECT_EQ(g_sessions[0].pages, 2u) << "the page still turned";
+}
+
+TEST_F(Tracker, TheIdleTimeThresholdFollowsTheSetting) {
+  g_limits.idleTimeThresholdSeconds = 300;
+  g_now = kNoon;
+  tracker.begin("doc", "T", "A");
+  readFor(240);
+  readFor(400);
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 1u);
+  EXPECT_EQ(g_sessions[0].seconds, 540u) << "240 s whole, then 300 of the 400";
+}
+
+// The book left open until it goes to sleep: the last page is held to the threshold too.
+TEST_F(Tracker, TheLastPageIsHeldToTheIdleTimeThreshold) {
+  g_limits.idleTimeThresholdSeconds = 60;
+  tracker.begin("doc", "T", "A");
+  readFor(30);
+  host_clock::valueRef() += 600 * 1000UL;
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 1u);
+  EXPECT_EQ(g_sessions[0].seconds, 90u);
 }

@@ -96,6 +96,8 @@ void SettingsActivity::buildRows() {
   bool insertedFontDownload = false;
   bool sawIncludeBetaUpdates = false;
   SettingInfo includeBetaUpdatesSetting{};
+  // What the reading statistics count, held back to go under the Reading Stats row.
+  std::vector<SettingInfo> readingStatsRows;
 
   auto insertFontDownloadBelowFontSection = [&]() {
     auto fontDownload = SettingInfo::Action(StrId::STR_FONT_MANAGER, SettingAction::DownloadFonts);
@@ -133,6 +135,10 @@ void SettingsActivity::buildRows() {
     if (enriched.nameId == StrId::STR_INCLUDE_BETA_UPDATES) {
       includeBetaUpdatesSetting = enriched;
       sawIncludeBetaUpdates = true;
+      return;
+    }
+    if (enriched.nameId == StrId::STR_MIN_SESSION_TIME || enriched.nameId == StrId::STR_IDLE_TIME_THRESHOLD) {
+      readingStatsRows.push_back(enriched);
       return;
     }
     const bool isReaderFontEntry =
@@ -230,6 +236,9 @@ void SettingsActivity::buildRows() {
   }
   addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_READING_STATS, SettingAction::ReadingStats)
                                            .withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
+  for (SettingInfo& row : readingStatsRows) {
+    addToMoved(systemSettings, std::move(row.withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
+  }
   if (canSelfUpdate) {
     addToMoved(systemSettings,
                std::move(SettingInfo::Action(StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate)
