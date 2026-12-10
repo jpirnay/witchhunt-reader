@@ -8,6 +8,11 @@ others. It reads EPUB, TXT, Markdown and XTC books, lays out their CSS properly,
 Greek, Hebrew, Arabic, ten Indic scripts, Burmese, Chinese, Japanese and Korean, right to left and top to bottom
 included.
 
+Witch Reader started as an opinionated fork of crosspoint-reader and has since grown into an independent firmware of its
+own. Both are built on the shared [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk): we watch development on both
+CrossPoint and the SDK, adopt what makes sense for this project, and offer our own developments back as upstream pull
+requests (where they may or may not be used).
+
 ![Book pages on an Xteink X3 in English, Hebrew, Arabic, Hindi, Bengali, Tamil, Burmese, vertical Japanese, Chinese and Korean](docs/images/languages/gallery.png)
 
 *Screenshots from an Xteink X3. Every script but Latin is set in a Noto font from the Font Manager.*

@@ -551,14 +551,16 @@ Manifest fields the page shows: `title`, `version`, `description`, `mount`,
 
 ## Bundled plugins
 
-`plugins/` in this repository, offered by the Plugins page's catalog. They are
-never compiled, so they cost no flash.
+`plugins/` in this repository holds three plugins; they are never compiled, so
+they cost no flash. Two (`find-duplicates` and `organize-by-author`) are offered
+by the Plugins page's catalog (`plugins/catalog.json`), while `hello-plugin`
+lives in the repository as a minimal example only (`"catalog": false`).
 
-| Plugin | Mount | What it does |
-|---|---|---|
-| `hello-plugin` | settings | Minimal reference and smoke test - renders a card and lists `/` |
-| `find-duplicates` | files | Reports files sharing an exact size. Report only: never writes, and never downloads a book |
-| `organize-by-author` | files | Sorts loose EPUBs into `<Author>/` folders. Preview first, moves only on Apply, carries sidecars along |
+| Plugin | Mount | Catalog | What it does |
+|---|---|---|---|
+| `find-duplicates` | files | Yes | Reports files sharing an exact size. Report only: never writes, and never downloads a book |
+| `organize-by-author` | files | Yes | Sorts loose EPUBs into `<Author>/` folders. Preview first, moves only on Apply, carries sidecars along |
+| `hello-plugin` | settings | No (repo example only) | Minimal reference and smoke test — renders a card and lists `/` |
 
 The metadata editor that used to be a plugin here is now part of the web
 interface: the File Manager's **Details** button on a book

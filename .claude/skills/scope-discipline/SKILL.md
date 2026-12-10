@@ -9,10 +9,11 @@ The mission: do one thing exceptionally well, focused reading on constrained
 hardware. Read `SCOPE.md` before adding surface. This is the gate to run before
 writing a new feature.
 
-`SCOPE.md` is inherited from upstream CrossPoint and is not a complete record of
-this fork's decisions. The fork already ships things it calls out of reach or
-does not list: a clock on boards with an RTC, weather, Dark Mode, and SD-card
-web plugins. Treat `SCOPE.md` as the default test. When a request sits at its
+`SCOPE.md` is adapted from upstream CrossPoint and is not a complete record of
+every decision in this fork. It explicitly covers event-fetched prerendered-image
+plugins under `Content from Plugins`, while this fork also ships features it does
+not list: a clock on boards with an RTC, weather, Dark Mode, and general web-UI
+SD-card plugins. Treat `SCOPE.md` as the default test. When a request sits at its
 edge, ask the user instead of deciding from the text alone. Earlier decisions
 live in `docs/design/` and `docs/future_work/`; check there first.
 

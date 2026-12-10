@@ -135,8 +135,9 @@ contrast stretch showed the inverted picture, which the uncalibrated film had re
 A standalone firmware and host script for finding out whether the Murphy M3 panel can show usable
 gray. It replaces the reader on the device while a test runs and shares no code with it.
 
-The Murphy firmware reports no gray today (`HalCapabilities::panelShowsGray()`). That rests on there
-being no OEM gray table, not on a test of the panel. This lab is the test.
+Originally, before Test 5 below and `FREEINK_MURPHY_GRAY=1` (`platformio.ini:853`), the Murphy
+firmware reported no gray (`HalCapabilities::panelShowsGray()`). That rested on there being no OEM
+gray table, not on a test of the panel. This lab was the test.
 
 ### Why it does not simply run the bench recipe
 

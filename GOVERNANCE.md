@@ -1,8 +1,8 @@
 # Project Governance & Community Principles
 
-CrossPoint Reader is a community-driven, open-source project. Our goal is to provide a high-quality, open-source
-firmware alternative for the Xteink X4 hardware. To keep this project productive and welcoming as we grow, we ask all
-contributors to follow these principles.
+Witch Reader (a fork of CrossPoint Reader) is a community-driven, open-source project. Our goal is to provide a
+high-quality, open-source firmware for supported ESP32-C3 and ESP32-S3 e-reader hardware. To keep this project
+productive and welcoming as we grow, we ask all contributors to follow these principles.
 
 ### 1. The "Human First" Rule
 Technical discussions can get heated, but they should never be personal.
@@ -14,13 +14,14 @@ Technical discussions can get heated, but they should never be personal.
   etc.) are not welcome here and will be moderated.
 
 ### 2. A "Do-ocracy" with Guidance
-CrossPoint thrives because people step up to build what they want to see.
-- If you want a feature, the best way to get it is to start an
-  [Idea Discussion](https://github.com/crosspoint-reader/crosspoint-reader/discussions/categories/ideas) or open a PR.
+Witch Reader thrives because people step up to build what they want to see.
+- If you want a feature, the best way to get it is to start a
+  [Discussion](https://github.com/jpirnay/witchhunt-reader/discussions) or open a PR.
 - If you want to report a bug, check for duplicates and create an
-  [Issue](https://github.com/crosspoint-reader/crosspoint-reader/issues).
+  [Issue](https://github.com/jpirnay/witchhunt-reader/issues).
 - While we encourage experimentation, the maintainers reserve the right to guide the project’s technical direction to
-  ensure stability on the ESP32-C3’s constrained hardware.
+  ensure stability across supported ESP32-C3 and ESP32-S3 e-reader hardware, with the ESP32-C3’s constrained hardware
+  as the baseline constraint.
 - For more guidance on the scope of the project, see the [SCOPE.md](SCOPE.md) document.
 
 ### 3. Transparent Communication
@@ -35,4 +36,4 @@ The maintainers are responsible for keeping the community a safe place to contri
 - We reserve the right to hide comments, lock threads, or block users who repeatedly violate these principles or engage
   in harassment.
 - **Reporting:** If you feel you are being harassed or see behavior that is damaging the community, please reach out
-  privately to @daveallie.
+  privately to @jpirnay.

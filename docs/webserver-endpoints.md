@@ -150,7 +150,8 @@ curl -F "file=@web-996781e9ef9c.bin" "http://crosspoint.local/upload?path=/"
 curl -X POST "http://crosspoint.local/api/web/install?source=card"
 ```
 
-Answers `{"ok":true}`, or `500` with `{"ok":false,"error":"..."}` when the
+Answers `{"ok":true}`, `400` with `{"ok":false,"error":"unknown source"}` when `source` is
+neither `release` nor `card`, or `500` with `{"ok":false,"error":"..."}` when the
 download fails or the file is not this firmware's bundle. `source=release` in
 hotspot mode answers `409`.
 
@@ -414,6 +415,8 @@ File uploaded successfully: mybook.epub
 | 400    | `Failed to write final data to SD card`         | Error flushing final buffer |
 | 400    | `Upload aborted`                                | Client aborted the upload   |
 | 400    | `Unknown error during upload`                   | Unspecified error           |
+| 415    | `{"error":"send the file as multipart/form-data"}` | Request is not `multipart/form-data` or has no file |
+| 503    | `<reason>` (with `Retry-After: 5`)              | Low memory; retry after the indicated delay |
 
 **Notes:**
 - Existing files with the same name are replaced
@@ -464,7 +467,9 @@ Folder created: NewFolder
 
 Renames an item in place. Books keep their reading position, bookmarks, place in
 the recent list and reading history: everything the reader keeps under a book's
-path moves with it (`BookRelocation`). Sidecar files are not renamed with the book.
+path moves with it (`BookRelocation::bookMoved()`). Protection sidecars (`.epub.key`,
+`.epub.rights`) are renamed with the book (`SidecarFiles::moveProtection()`); cover
+and `.opf` metadata sidecars stay behind.
 
 **Request:**
 ```bash
@@ -494,7 +499,7 @@ curl -X POST -d "path=/Books/old.epub&name=new.epub" http://crosspoint.local/ren
 | 409    | `Target already exists`             | Something already has the new name            |
 | 500    | `Failed to open file`, `Failed to rename` | SD card error                           |
 
-Sidecar files are not renamed with the book (see [sidecar-files.md](sidecar-files.md)).
+Protection sidecars (`.epub.key`, `.epub.rights`) are renamed with the book (`SidecarFiles::moveProtection()`); cover and `.opf` metadata sidecars are not (see [sidecar-files.md](sidecar-files.md)).
 
 ---
 
@@ -530,7 +535,7 @@ curl -X POST -d "path=/Books/mybook.epub&dest=/Books/SciFi" http://crosspoint.lo
 | 409    | `Target already exists`           | Name already used in `dest`           |
 | 500    | `Failed to open file`, `Failed to move` | SD card error                   |
 
-Sidecar files are not moved with the book (see [sidecar-files.md](sidecar-files.md)).
+Protection sidecars (`.epub.key`, `.epub.rights`) are moved with the book (`BookRelocation::bookMoved()` / `SidecarFiles::moveProtection()`); cover and `.opf` metadata sidecars are not (see [sidecar-files.md](sidecar-files.md)).
 
 ---
 
@@ -868,10 +873,12 @@ Notes:
 | 400    | `{"error":"Invalid request"}`                           | `delete` body has no `family`              |
 | 404    | `{"ok":false,"error":"Pack not found in manifest"}`     | `delete` with `pack` of no pack the manifest lists |
 | 404    | `{"ok":false,"error":"Family not found in manifest"}`   | `download` of an unknown family            |
+| 415    | `{"error":"send the file as multipart/form-data"}`      | `upload` request is not `multipart/form-data` or has no file |
 | 500    | `{"ok":false,"error":"<message>"}`                      | Manifest fetch or install failed; install failures also carry `family` and `installedCount` |
 | 500    | `{"ok":false,"error":"Out of memory"}`                  | `download` could not build its list        |
 | 500    | `{"ok":false,"error":"Not enough space on the SD card: 8.0 MB needed, 2.1 MB free","family","installedCount"}` | `download` of a family the card cannot hold (sizes in MB, the total plus 1 MB) |
 | 500    | `{"error":"Delete failed"}`                             | `delete` failed                            |
+| 503    | `{"error":"low memory"}` (with `Retry-After: 5`)        | `upload` refused due to low memory; retry after the indicated delay |
 
 ---
 
@@ -879,7 +886,9 @@ Notes:
 
 Both stores follow the same pattern. A saved entry is addressed by its `index` in the
 list. Passwords are never returned: the list only says whether one is set. In a POST,
-leaving `password` out keeps the stored one; sending `""` sets an empty one.
+leaving `password` out keeps the stored one only when the target stays the same —
+changing a Wi-Fi entry's `ssid` or moving an OPDS server to a different origin drops
+the stored password instead of carrying it over; sending `""` explicitly sets an empty password.
 The delete routes are POSTs because the device's HTTP server cannot take a body on `DELETE`.
 
 ### Wi-Fi networks
@@ -1209,7 +1218,7 @@ in `/upload`. `path` passes the same check as `dest` above.
 | ------ | --------------------------------------- |
 | 400    | Missing `plugin`/`path`, or a refused path; or the upload was cut off |
 | 413    | Body over 64KB — use `/upload`          |
-| 415    | A `multipart/form-data` body            |
+| 415    | Request is not `multipart/form-data` or has no file (`{"error":"send the file as multipart/form-data"}`) |
 | 500    | Could not create the file, short write, or could not replace the existing file |
 
 ### GET `/plugin` - Serve a Plugin File

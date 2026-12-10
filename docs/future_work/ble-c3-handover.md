@@ -7,10 +7,10 @@ logs or session notes. Line numbers are on master `a7581c28a` (SDK pin `2dcb3f95
 ## Where it stands
 
 - Merged: the S3 steps 1-4 (#953, #955, #956, #957), learned keys (#961), the C3 core build (#960), the standing lend
-  (#962), the radio on the C3 (#963) and its restart once the page is up (#964, step 7.4), all merged 2026-11-30.
-  Step 7.5 merged (#965); the release envs (7.7) are in review.
-- The radio is in every dev and release env once 7.7 merges (`[ble_c3]` for `default`, `gh_release` and
-  `gh_release_rc`; `[ble_s3]` for the S3 envs). `slim`, a measurement build, has none.
+  (#962), the radio on the C3 (#963), its restart once the page is up (#964, step 7.4), the radio off for Wi-Fi
+  (#965, step 7.5), and all S3 + C3 release envs (#1036, steps 5 and 7.7).
+- The radio is in every dev and release env (`[ble_c3]` for `default`, `gh_release` and `gh_release_rc`; `[ble_s3]` for
+  all S3 dev and release envs). `slim`, a measurement build, has none.
 - Tested on a device: the X3 with the Free2, 2026-11-29 and 2026-11-30 (steps 7.3-7.5 of the plan), and the owner's X4,
   2026-11-30 (step 7.6: passed).
 - Both boards keep #964's CI build, as the owner asked: in app1, otadata on app1, the owner's earlier firmware still in
@@ -43,11 +43,12 @@ In the plan's order. Each one is a PR against master, tested on the X3, with the
      relinked (13.9 s for 214 pages), with the first page readable after 0.64 s and no sign on screen. The owner
      leans to a sign that the chapter is still being indexed rather than one that the remote is paused; the plan's
      "Open from the X4 run" says what such a sign has to settle.
-4. **7.7: the release envs: in review.** The owner's decision of 2026-11-30 ("every test we ran seems to be okay"):
-   every release env links the radio its dev env links. `default` with the radio is 6,420,227 B on CI: 98.0 % of
-   the 6,553,600 B app slot; the C3's map pages went from 92 to 98 with it, so the font cache has six fewer.
-   Link-time optimisation (`docs/design/lto.md`) gave four back: `default` 6,156,737 B (93.9 %), 94 map pages. CI
-   builds no release env on a pull request: the release candidate build is the first to build them all.
+4. **7.7: the release envs: merged (#1036).** Following the owner's decision of 2026-11-30 ("every test we ran seems
+   to be okay"), every release env links the radio its dev env links (`[ble_c3]` in `gh_release`/`gh_release_rc` and
+   `[ble_s3]` in all S3 release envs). `default` with the radio was 6,420,227 B on CI: 98.0 % of the 6,553,600 B app
+   slot; the C3's map pages went from 92 to 98 with it, so the font cache had six fewer. Link-time optimisation
+   (`docs/design/lto.md`) gave four back: `default` 6,156,737 B (93.9 %), 94 map pages. CI builds no release env on a
+   pull request: the release candidate build is the first to build them all.
 5. **Not tested yet:** the IDF warns that the flash-only controller may misbehave during a flash erase. No one has
    tested a linked remote during a flash-area write (the font cache, the language slot) or an OTA.
 

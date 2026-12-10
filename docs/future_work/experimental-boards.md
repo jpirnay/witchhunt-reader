@@ -20,11 +20,11 @@ boards. Ask a user with the board for the run, or for a unit.
 The three fixes the board needs most are in (the active-high Power key, the panel powered down when idle, the Wi-Fi
 TX cap). Upstream has about fifty more A4-specific lines in its reader code:
 
-- **The SDK's A4 display work.** Upstream's SDK pin (`de19f154e`) is 51 commits ahead of ours (`758755bd7`), not
-  counting merges; 18 of them change the A4's UC8279C driver: a three-level gray mode in one pass, idle in light sleep rather than deep sleep,
-  the driver timing its own power-off 500 ms after a refresh, a refresh idle hook for text page turns, gray buffers
-  from PSRAM. It comes with the next SDK resync ([For the next SDK resync](display-and-refresh.md#for-the-next-sdk-resync));
-  after it, check whether `HalDisplay::powerOffPanelBetweenFrames()` should still call `controllerIdle()` itself.
+- **The SDK's A4 display work (SDK resynced).** Upstream's SDK commit `de19f154e` (including 18 changes to the A4's
+  UC8279C driver: a three-level gray mode in one pass, idle in light sleep rather than deep sleep, the driver timing
+  its own power-off 500 ms after a refresh, a refresh idle hook for text page turns, gray buffers from PSRAM) was
+  merged into `witchhunt` in `2eab7151` and pinned in PR #1027 (now in pinned SDK `e04f5f6b`). Still to check on the
+  firmware side: whether `HalDisplay::powerOffPanelBetweenFrames()` should still call `controllerIdle()` itself.
 - **Gray reader pages.** Upstream's `EpubReaderActivity` combines the base for image pages on the A4, draws clipping
   highlights and the status bar into the gray planes, and asks for a full refresh after a menu closes over the page;
   `ActivityManager` gives Home a clean first refresh after the reader. These depend on the driver above.

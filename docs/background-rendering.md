@@ -81,15 +81,18 @@ The line readers (`LineReaderActivity`) have no lanes, but their page index buil
 ## Priority — `serviceBackgroundWork()`
 
 ```
-runDeferredGrayscalePass();                 // 1. AA of the page just shown (visible quality)
-if (pendingGrayscale_.active) return;        //    AA still owed → nothing else runs
-if (section && section->hasActiveBuild()) {  // 2. the page on screen's gray (S3) and images, then Background C
-  if (!askBuildPageGray() && !stepImageLaneDuringBuild()) stepCurrentSectionBuild();
+runDeferredGrayscalePass();                   // 1. AA of the page just shown (visible quality)
+if (pendingGrayscale_.active) return;         //    AA still owed → nothing else runs
+if (serviceBuildThroughGray()) return;        //    gray for a page left BW by a build-through
+if (section && section->hasActiveBuild()) {   // 2. the page on screen's gray and images, then Background C
+  if (!InputFirst::mayRunSlice(chapterWork(askedPageDrawn), press)) return;
+  if (!askBuildPageGray() && !stepImageLaneDuringBuild()) stepCurrentSectionBuild(work, press);
   return;
 }
-if (stepGlyphStoreRoom()) return;            // 3. room in the TrueType glyph store
-if (stepStarredPages()) return;              // 4. starred pages' upkeep (below)
-stepBackgroundSectionBuild();                // 5. Background A re-arm, the image lane, then Background B
+if (!InputFirst::mayRunSlice(LookAhead, press)) return;
+if (stepGlyphStoreRoom()) return;             // 3. room in the TrueType glyph store
+if (stepStarredPages()) return;               // 4. starred pages' upkeep (below)
+stepBackgroundSectionBuild();                 // 5. Background A re-arm, the image lane, then Background B
 ```
 
 Rationale: deferred AA finishes the current page's quality; **C** unblocks reading (you can't
@@ -440,8 +443,8 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
 - **Its gray** (`BuildPageGray.h`): a page of text with nothing over it gets its AA while the build goes on, by one
   of two passes. Where the build leaves the frame buffers alone (`HalCapabilities::buildsInPsram()`, the S3s: the
   build lays out in PSRAM, in its own region or in the arena lent in place of the secondary buffer, and the frame on
-  screen stays in that buffer) it is `Restore`: on a panel that puts a page and its gray up in one push (One-Pass
-  Anti-Aliasing, the T5S3) it goes up with the page's own push, its planes captured by the draw as `renderContents()`
+  screen stays in that buffer) it is `Restore`: on a panel that puts a page and its gray up in one push (Text
+  Anti-Aliasing set to `Fast` — vs `Two-Pass` or `Off` — or the T5S3) it goes up with the page's own push, its planes captured by the draw as `renderContents()`
   captures a turn's; elsewhere `askBuildPageGray()` arms the deferred gray pass once the page's refresh is over, and
   `runDeferredGrayscalePass()` runs it ahead of the next slice. Where the build holds the secondary buffer as its
   arena (the X3, the X4's borrowed builds) it is `Redraw` (`runBuildPageGrayRedraw()`), between two slices once the
@@ -497,7 +500,7 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
 | Mode | When | Buffer |
 |---|---|---|
 | `IncrementalReleased` | **X3** (always), another board that misses the in-place floors, a spine whose resident build already aborted on low heap, or the buffer is already lent | **borrowed** as the build arena; *released* only when there is none to lend. Restored via `recoverSecondaryBufferIfNeeded()` |
-| `IncrementalResident` | a non-X3 board that fits the in-place floors of `heapAllowsInPlaceBuild()` (`IN_PLACE_BUILD_MIN_FREE_HEAP_BYTES` 60 KB / `IN_PLACE_BUILD_MIN_CONTIG_HEAP_BYTES` 28 KB; a CSS book uses the `IN_PLACE_BUILD_CSS_*` pair, 56 KB / 32 KB; both raised for a large spine's inflate ring; never a CJK book in a TrueType set, whose glyph misses would take their memory from the heap, `InPlaceBuildGate.h`) | kept resident |
+| `IncrementalResident` | a non-X3 board that fits the in-place floors of `heapAllowsInPlaceBuild()` (`IN_PLACE_BUILD_MIN_FREE_HEAP_BYTES` 60 KB / `IN_PLACE_BUILD_MIN_CONTIG_HEAP_BYTES` 28 KB; a CSS book uses the `IN_PLACE_BUILD_CSS_*` pair, 56 KB / 32 KB; both raised for a large spine's inflate ring; never a CJK or shaped-script — Indic, Arabic, Myanmar — book in a TrueType set, whose glyph misses or shaping allocations would take their memory from the heap, `InPlaceBuildGate.h`) | kept resident |
 | `Blocking` | `forceBlockingBuildSpine_` latch, no secondary buffer, or a CSS-fallback rebuild | resident if the in-place floors fit (non-X3), else borrowed; released only for the C-failure latch (to gain the ~52 KB a failed borrowed build lacked) or when nothing can be lent; realloc'd at the end |
 
 The mode name is historical: `IncrementalReleased` *borrows* first and only releases as a fallback,

@@ -1,8 +1,9 @@
 # Translators
 
-Below is a list of the people who have contributed translations. The languages
-the firmware ships are the files in `lib/I18n/translations/`; see [i18n.md](i18n.md)
-for how they are built.
+Below is a list of the people who have contributed translations. The 30 UI
+languages the firmware ships are the files in `lib/I18n/translations/`
+(English is the built-in source language); see [i18n.md](i18n.md) for how they
+are built.
 
 Most of these translations were written for
 [crosspoint-reader](https://github.com/crosspoint-reader/crosspoint-reader), which this firmware
@@ -24,6 +25,9 @@ translations that most need one. A change to them may need their UI fonts regene
 
 If you'd like to add your name to this list, please open a PR adding yourself and your Github link. Thank you!
 
+## Arabic
+- Husam Younis (base strings from CrossPoint; Witch Reader-only strings translated in this firmware)
+
 ## Belarusian
 - [Dexif](https://github.com/dexif)
 
@@ -39,6 +43,9 @@ If you'd like to add your name to this list, please open a PR adding yourself an
 ## Danish
 - [hajisan](https://github.com/hajisan)
 
+## Dutch
+- Bas van der Ploeg (CrossPoint #1204, partially AI-assisted; Witch Reader-only strings machine-translated)
+
 ## Finnish
 - [plahteenlahti](https://github.com/plahteenlahti)
 
@@ -51,6 +58,9 @@ If you'd like to add your name to this list, please open a PR adding yourself an
 - [BlueDragon333](https://github.com/BlueDragon333)
 - [dasrecht](https://github.com/dasrecht)
 - [wlhlm](https://github.com/wlhlm) (Wilhelm Schuster)
+
+## Hebrew
+- [Uri-Tauber](https://github.com/Uri-Tauber) (Uri Tauber — base strings from CrossPoint; Witch Reader-only strings translated in this firmware)
 
 ## Hungarian
 - [Poc031205](https://github.com/Poc031205)
@@ -67,6 +77,9 @@ If you'd like to add your name to this list, please open a PR adding yourself an
 ## Lithuanian
 - [nieko-nera](https://github.com/nieko-nera)
 - [aurimasrim](https://github.com/aurimasrim)
+
+## Persian
+- Amin Alaee (base strings from CrossPoint; Witch Reader-only strings translated in this firmware)
 
 ## Polish
 - [th0m4sek](https://github.com/th0m4sek)

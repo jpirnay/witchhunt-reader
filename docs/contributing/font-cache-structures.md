@@ -11,7 +11,8 @@ Each `SdCardFont` holds up to `MAX_STYLES` (currently 4) `PerStyle` entries, one
 | Field | Type | Source |
 |---|---|---|
 | `header` | `CpFontHeader` | Read from TOC entry |
-| `fullIntervals` | `EpdUnicodeInterval*` | Heap (always) |
+| `fullIntervals` | `EpdUnicodeInterval*` | Heap (always; shared across styles with identical coverage) |
+| `intervalsOwner` | `int8_t` | Index of an earlier style whose `fullIntervals` this style borrows, or `-1` when owned; survives `unloadMetadata()` so `reloadMetadata()` re-points borrowers |
 | `kernLeftClasses` | `EpdKernClassEntry*` | Heap (SD) or flash alias (mmap) |
 | `kernRightClasses` | `EpdKernClassEntry*` | Heap (SD) or flash alias (mmap) |
 | `ligaturePairs` | `EpdLigaturePair*` | Heap (always) |
@@ -24,6 +25,9 @@ Each `SdCardFont` holds up to `MAX_STYLES` (currently 4) `PerStyle` entries, one
 | `miniIntervals` | `EpdUnicodeInterval*` | Subset of `fullIntervals` for this chapter's codepoints |
 | `miniGlyphs` | `EpdGlyph*` | Metric-only glyph records for layout |
 | `miniBitmap` | `uint8_t*` | Glyph bitmaps for render passes |
+| `miniBitmapBytes` | `uint32_t` | Heap bytes held by `miniBitmap` (`0` when served from flash mmap or a caller's arena) |
+| `measuredBytesPerGlyph` | `uint32_t` | Rounded-up bitmap bytes per glyph of the last requested set, used to size the bitmap-arena retry |
+| `miniInkOnly` | `bool` | Whether `miniBitmap` holds 1-bit ink masks (set under `SdCardFont::inkOnlyPrewarm_` via `setInkOnlyPrewarm()` for BW-only draws such as pre-renders, halving 2-bit bitmap memory; misses pack to 1-bit while active) |
 | `miniMode` | `MiniMode` | NONE → METADATA → FULL |
 
 **3. Page-scoped mini kern matrix** — rebuilt per page render, freed after each page:
@@ -58,16 +62,16 @@ Flash on the ESP32-C3 is byte-addressable via the instruction/data cache, but on
 freeAll()
   └─ freeStyleAll(s)  ×MAX_STYLES
        ├─ freeStyleMiniData(s)
-       │    ├─ delete[] miniIntervals, miniGlyphs, miniBitmap
+       │    ├─ freeArray(miniIntervals), freeArray(miniGlyphs), freeArray(miniBitmap)
        │    └─ freeStyleMiniKern(s)
-       │         └─ delete[] miniKernMatrix, miniKernLeftClasses, miniKernRightClasses
-       ├─ if metadataOwned_: delete[] fullIntervals
+       │         └─ freeArray(miniKernMatrix), freeArray(miniKernLeftClasses), freeArray(miniKernRightClasses)
+       ├─ if metadataOwned_ && s.intervalsOwner < 0: freeArray(fullIntervals)
        └─ freeStyleKernLigatureData(s)
-            ├─ if metadataOwned_ && !mmapDataBase_: delete[] kernLeftClasses, kernRightClasses
-            └─ if metadataOwned_: delete[] ligaturePairs
+            ├─ if metadataOwned_ && !mmapDataBase_: freeArray(kernLeftClasses), freeArray(kernRightClasses)
+            └─ if metadataOwned_: freeArray(ligaturePairs)
 ```
 
-`freeStyleMiniData` deliberately does **not** reset `reportedMissCount` — that counter accumulates across all paragraphs of a section and is only cleared by `freeStyleAll` at section boundary. This lets the renderer log a single summary of SD misses at the end of a chapter.
+`freeStyleMiniData` deliberately does **not** reset `reportedMissCount` — that counter accumulates across all paragraphs of a section and is cleared by `clearAccumulation()` at section boundary and by `freeStyleAll()` at font teardown. This lets the renderer log a single summary of SD misses per chapter without re-spamming on every paragraph swap.
 
 Every `delete[]` above goes through `freeArray`, which does nothing in arena mode (next section).
 
@@ -81,15 +85,15 @@ Only the font selector's previews use it: `FontSelectionActivity::loadPreviewFon
 
 ## Metadata unload/reload
 
-Font metadata (interval tables, kern/lig tables) can be temporarily released between chapters to make room for `createSectionFile`. This is controlled by `SdCardFontManager` calling `unloadMetadata()` / `reloadMetadata()` around each section build.
+Font metadata (interval tables, kern/lig tables) can be temporarily released between chapters to make room for `createSectionFile`. This is owned by `GfxRenderer`: `GfxRenderer::dropFontMetadata()` and `GfxRenderer::restoreFontMetadata()` iterate `sdCardFonts_` and call `unloadMetadata()` / `reloadMetadata()` around each blocking build, invoked from `EpubReaderActivity::compileSectionCache()`.
 
 **`unloadMetadata()`**:
 - No-op for mmap fonts — the data is in flash address space and always accessible.
-- For SD fonts: `delete[] fullIntervals`; calls `freeStyleKernLigatureData`. File offsets (`intervalsFileOffset` etc.) are preserved so reload can re-read from the right position.
+- For SD fonts: frees `fullIntervals` only on owning styles (`s.intervalsOwner < 0`, preserving `intervalsOwner` on borrowers); calls `freeStyleKernLigatureData`. File offsets (`intervalsFileOffset` etc.) are preserved so reload can re-read from the right position.
 
 **`reloadMetadata()`**:
 - No-op for mmap fonts.
-- For SD fonts: reopens `filePath_`, seeks to `intervalsFileOffset`, re-reads `fullIntervals`. Kern/lig tables are **not** reloaded eagerly — they lazy-load on the next prewarm call via `loadStyleKernLigatureData`, which checks `kernClassesLoaded` and `ligLoaded` flags.
+- For SD fonts: reopens `filePath_`, re-points borrowing styles (`s.intervalsOwner >= 0`) at their owner's newly reloaded `fullIntervals`, and seeks to `intervalsFileOffset` to re-read owned `fullIntervals`. Kern/lig tables are **not** reloaded eagerly — they lazy-load on the next prewarm call via `loadStyleKernLigatureData`, which checks `kernClassesLoaded` and `ligLoaded` flags.
 
 ## Mini prewarm lifecycle
 
@@ -104,7 +108,7 @@ Each call to `renderer.ensureFontReady(fontId, text)` (formerly `ensureSdCardFon
 `prewarm(utf8Text, styleMask=0x0F)` replaces the METADATA-mode mini cache with a complete mini cache including bitmaps for all codepoints on the page. Because glyph indices change when new codepoints are added, FULL mode cannot be extended incrementally; it is rebuilt wholesale for each page. The mini kern matrix is also built at this point (see below).
 
 **Clearing**:
-- `clearAccumulation()` — discards METADATA-mode data between sections (called by `SdCardFontManager::dropFontMetadata`).
+- `clearAccumulation()` — discards METADATA-mode data and resets `reportedMissCount` between sections (called via `GfxRenderer::clearFontAccumulation()` from `EpubReaderActivity::compileSectionCache()` and around background section builds).
 - `freeStyleMiniData` — called by `freeStyleAll` at font unload.
 
 ## Mini kern matrix construction
@@ -122,7 +126,11 @@ A `.cpfont` is a user-supplied file, so the build guards against two malformed c
 
 ## SdCardFontManager: selecting the load path
 
-`SdCardFontManager::loadFamily` loads one file of a family, the one closest to the requested size (`SdCardFontFamilyInfo::pickClosestSize`, ties to the smaller), and decides whether to read it from flash or SD:
+`SdCardFontManager` manages both pre-rendered `.cpfont` families (`SdCardFont`) and TrueType/OpenType families (`TtfFont` / `TtfFontSet`).
+
+### `.cpfont` families
+
+`SdCardFontManager::loadFamily` loads one file of a `.cpfont` family, the one closest to the requested size (`SdCardFontFamilyInfo::pickClosestSize`, ties to the smaller), and decides whether to read it from flash or SD:
 
 1. Unmap any previous mapping, then check `FlashFontPartition::hasEntry(family, size)`.
 2. On a miss with `FlashCachePolicy::ReadWrite` (the reader), write the family into the partition first (`writeFamily`). With `FlashCachePolicy::ReadOnly` (the font preview), skip the write.
@@ -131,17 +139,28 @@ A `.cpfont` is a user-supplied file, so the build guards against two malformed c
 
 After either path, the font is in the same usable state from the caller's perspective. A mapped font reads through the mapping for as long as it is loaded, so the mapping stays active until the next `loadFamily` or `unloadAll` (see [Flash Font Partition](./flash-font-partition.md#lifetime-and-mmap-validity)).
 
+### TrueType / OpenType (TTF/OTF) families
+
+TrueType/OpenType families rasterize glyphs on demand into `FlashGlyphStore` inside the same flash font area (accessed through `FlashAreaRegion`, mutually exclusive with `FlashFontPartition`) and are managed together as a `TtfFontSet` of up to `kMaxTtfFamilies = 4` families (the body family first, plus book accent families):
+
+- `loadFamily()` delegates a single TTF family to the TTF path at `targetPtSize` itself (never scaled); `FlashCachePolicy::ReadOnly` (preview loads) is refused for TTF families.
+- `loadTtfFamilies()` loads up to `kMaxTtfFamilies` families together into one `TtfFontSet`, dropping trailing accent families if the set does not fit the font area or store style blocks (never dropping the first/body family).
+- `openTtfFamiliesReadOnly()` opens the exact set only if `FlashGlyphStore` already holds it, without installing, wiping, or dropping families (used outside the reader to draw book text).
+- `setTtfBodySize()` switches the loaded set's body size natively, and `ttfNativeSizes()` exposes the per-family native pixel-size window used by the renderer's on-demand resolver for headings, CSS sizes, and drop caps.
+- `suspendTtf()` / `resumeTtf()` temporarily tear down the `TtfFontSet`, its open files, and its registered font IDs to reclaim memory for heavy image decodes, then reopen the existing store (`Install::Never`) with the exact same font IDs so nothing has to be re-laid out.
+
 ## Reader sizes and size aliases
 
 Reader sizes are stored as point sizes: `CrossPointSettings::fontPointSize`, `txtFontPointSize` and a book's `fontSizeOverride` (the JSON keys are still `fontSize`, `txtFontSize` and `fontSizeOverride`). Files stamped before `FIRST_POINT_SIZE_VERSION` stored a `FONT_SIZE` enum value instead; `fontPointSizeFromStored` converts those on load. That is why the `FONT_SIZE` values are frozen: a new rung goes on top of `FONT_SIZE_RUNGS`, never in the middle.
 
 `ReaderSizeList` (`src/ReaderFontSizes.h`) holds the sizes one family offers:
 
-- a built-in family: the ladder, `FONT_SIZE_RUNGS` (10–26 pt);
-- an SD family: every size it ships a file for, then the ladder sizes above its largest file. A ladder size below the largest file is never offered, because it would be drawn by shrinking a bigger face.
+- a built-in family (`ReaderSizeList::builtin()`): the ladder, `FONT_SIZE_RUNGS` (10–26 pt);
+- a TrueType/OpenType family (`ReaderSizeList::native()`): the built-in ladder plus sizes below it in 2 pt steps down to `kNativeSmallestPoints = 8` pt, all drawn natively from outlines (no scaled aliases);
+- an SD `.cpfont` family (`ReaderSizeList::forFamily()`): every size it ships a file for, then the ladder sizes above its largest file. A ladder size below the largest file is never offered, because it would be drawn by shrinking a bigger face.
 
 A stored size need not be one the active family offers, so everything that shows, steps or draws it goes through `ReaderSizeList::snap` (the nearest offered size, ties to the smaller). The stored value is never rewritten, so switching back to the family it was chosen under brings it back. The settings rows read the list when asked (`SettingInfo::withDynamicOptions`), so it follows a family chosen in the same submenu.
 
-An SD size that has a file loads that file unscaled. A ladder size above the largest file is an alias (`SdCardFontManager::ensureSizeAlias`): a second font ID bound to the loaded face with a base scale of target / loaded (`GfxRenderer::insertScaledFont`). One alias exists at a time. `SdCardFontManager::getFontId` returns the face, the alias or 0, never a nearby size.
+An SD `.cpfont` size that has a file loads that file unscaled. A ladder size above the largest file is an alias (`SdCardFontManager::ensureSizeAlias`): a second font ID bound to the loaded face with a base scale of target / loaded (`GfxRenderer::insertScaledFont`). One alias exists at a time. `SdCardFontManager::getFontId` returns the face, the alias or 0, never a nearby size.
 
 The font selector caches each rendered preview strip on the SD card (`FontPreviewCache`), keyed by the point size drawn, not by the file it was drawn from.

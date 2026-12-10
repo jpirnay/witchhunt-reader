@@ -16,8 +16,13 @@ The rules behind these choices, and the measured numbers, are in [Memory Allocat
 
 There are two ways to take the secondary buffer away (see [Memory Allocation Strategy §3](../memory-allocation-strategy.md#3-the-two-regions-borrow-versus-release)):
 
-- **Borrow** (`borrowSecondaryBuffer` / `returnSecondaryBuffer`): the display lends the block and keeps owning it. The caller wraps it in a `BuildArena` and allocates inside it. The block never enters the heap, so returning it cannot fail.
+- **Borrow** (`borrowSecondaryBuffer` / `returnSecondaryBuffer`): the display lends the block and keeps owning it. The caller wraps it in a `BuildArena` and allocates inside it. The block never enters the heap, so returning it cannot fail. On non-PSRAM boards (`lendsDuringRefresh()`), `borrowSecondaryBufferDuringRefresh()` can also lend the secondary framebuffer while an async refresh is still in flight; on PSRAM boards it delegates straight to `borrowSecondaryBuffer()`.
 - **Release** (`releaseSecondaryBuffer` / `reallocSecondaryBuffer`): the block is freed to the heap. Getting it back is a framebuffer-sized `malloc` that can fail on a fragmented heap.
+
+Two board/subsystem paths sit alongside plain borrow and release in `HalDisplay` (`lib/hal/HalDisplay.cpp`):
+
+- **PSRAM / S3 boards (`HalCapabilities::keepsSecondaryBuffer()`):** `releaseSecondaryBuffer()` always returns `false` — the display keeps its secondary framebuffer resident at all times. Instead, `borrowSecondaryBuffer()` allocates (once, on first use) and lends a dedicated **256 KB PSRAM arena** (`PSRAM_ARENA_BYTES = 256 * 1024`), guarded by an atomic `psramArenaLent` flag for one borrower at a time and returned without taking `HalSpiBus::Lock` or touching the display. It falls back to lending the real framebuffer only if the PSRAM allocation fails.
+- **Standing lend (`StandingLend.h`, `HalBlePool`):** on C3 builds with Bluetooth LE (`[ble_c3]`, `CP_BLE_FRAMEBUFFER_POOL=1`), the BLE radio holds the secondary framebuffer as a standing lend (`lendSecondaryBufferStanding()`) to host its private `multi_heap` pool (`HalBlePool`) while idle in the reader. `returnSecondaryBuffer()` refuses to touch a standing lend. Before a caller takes the block for a section build or heap release (`compileSectionCache()`, Background-C mode selection, `releaseSecondaryBuffer()`, and `reallocSecondaryBuffer()`), it calls `reclaimSecondaryBuffer()`, which invokes the holder's reclaim callback to stop the BLE radio and call `endStandingLend()`.
 
 The reader borrows wherever it can: Background-B and Background-C builds, the blocking build, the per-page image warm, the image lane and the image-header walk ([Memory Allocation Strategy §9.1](../memory-allocation-strategy.md#91-who-borrows-and-who-still-releases)).
 
@@ -26,13 +31,15 @@ The reader borrows wherever it can: Background-B and Background-C builds, the bl
 `EpubReaderActivity::compileSectionCache` runs a section build to completion while an indexing popup is shown:
 
 ```
+renderer.reclaimSecondaryBuffer()    // stop any standing lend (e.g. C3 BLE pool) before deciding
 GUI.drawPopup(STR_INDEXING)          // before any buffer change: drawing needs a resident buffer
+renderer.clearFontAccumulation()     // reset cumulative SD font metadata cache
 renderer.dropFontMetadata()          // drop SD font kern/interval tables
 resolvePendingImageHeadersFromFramebuffer()   // deferred image headers, walked in the lent buffer
 choose one:
   in place (X4 only, heapAllowsInPlaceBuild)   // buffer kept resident
   borrow   (borrowSecondaryBuffer → buildScratch_, setExternalBuildScratch)
-  release  (releaseSecondaryBuffer)            // Background-C failure latch, or nothing to lend
+  release  (releaseSecondaryBuffer)            // Background-C failure latch, or nothing to lend (never on PSRAM boards)
 section->createSectionFile(...)      // phase (a) inflate to html_<spine>.bin, phase (b) parse
 hand back:
   borrow  → returnSecondaryBuffer()  // cannot fail
@@ -51,7 +58,7 @@ The thresholds are compile-time constants, most of them overridable with a `-D` 
 | Constant | Where | What it gates |
 |---|---|---|
 | `SCT_EMBEDDED_STYLE_MIN_FREE_HEAP_BYTES`, `SCT_EMBEDDED_STYLE_MIN_CONTIG_HEAP_BYTES` | `Section.cpp` | a heap-backed build with book CSS; the contig floor adds 8 B per CSS rule plus 8 KB (`Section::heapAllowsEmbeddedStyle`). A build in the borrowed buffer is exempt. |
-| `IN_PLACE_BUILD_*` | `EpubReaderActivity.cpp` | building with the secondary buffer kept resident (X4 only) |
+| `IN_PLACE_BUILD_*` | `src/activities/reader/InPlaceBuildGate.h` | building with the secondary buffer kept resident (X4 only) |
 | `RESIDENT_BUILD_ABORT_*` | `EpubReaderActivity.cpp` | abandoning a resident Background-C build that is running out of heap |
 | `BG_BUILD_BORROW_MIN_FREE_HEAP_BYTES`, `BG_BUILD_BORROW_MIN_CONTIG_HEAP_BYTES` | `EpubReaderActivity.cpp` | starting a Background-B build in the borrowed buffer |
 | `PreRenderGate::kTroughBytes`, `kUnmeasuredAllowanceBytes` | `PreRenderGate.h` | pre-rendering the next page, with the costs the passes measured |

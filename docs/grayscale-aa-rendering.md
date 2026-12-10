@@ -191,9 +191,11 @@ is never flipped in place.
 
 ## One-pass text AA, board by board
 
-How each board composes a one-pass page, its waveform, and what was measured. The setting is One-Pass
-Anti-Aliasing, off by default: #646 for the X4 Pro with UC8179 and the Murphy M3, #648 for the X3, #650 for the X4.
-Open work is in [future_work/display-and-refresh.md](future_work/display-and-refresh.md), "One-pass text AA".
+How each board composes a one-pass page, its waveform, and what was measured. The unified setting is **Text
+Anti-Aliasing** (`Off` / `Fast` / `Two-Pass`), which defaults to **`Fast`** (one-pass ON by default since 2.56,
+except non-gray Murphy builds which default to `Off`; `CrossPointSettings.h`): #646 for the X4 Pro with UC8179 and the
+Murphy M3, #648 for the X3, #650 for the X4. Open work is in
+[future_work/display-and-refresh.md](future_work/display-and-refresh.md), "One-pass text AA".
 
 **Why it is an option.** Text passes by eye and, more to the point, the screen no longer flickers slightly when the AA
 pass finishes. It is not faster.

@@ -27,21 +27,19 @@ file, and a follow-up it finds goes into a new file. Neither touches this page o
 - Done in PR 1, carrying on where the heap allows: KOReader sync and the account check, Sync Time, Detect
   Timezone, Weather, the Settings actions (Wi-Fi Networks, Weather city search), the OPDS browser, and the File
   Transfer mode picker after a backed-out join.
-- Still restarting on every board: the downloads (PR 2) and the web server (PR 3).
+- Also merged and closed (their item files deleted): PR 2 (downloads), PR 3 (the web server), and the four small
+  leftovers (`clock-screens-turn-the-radio-off-under-a-busy-worker`, `a-global-action-leaves-the-radio-up`,
+  `sntp-is-stopped-only-when-the-radio-was-up`, and `c3-session-end-log-reads-high`).
 
-## Order of work
+## Remaining open items
 
-1. [PR 2, downloads](wifi-session-end/pr-2-downloads.md) and [PR 3, the web server](wifi-session-end/pr-3-web-server.md).
-   They touch different files and can run in parallel. Each follows PR 1's pattern: where the site restarts today,
-   call `wifi_session::end(tag)`. On `Reboot`, keep today's restart and its target. On `CarryOn`, navigate the way the
-   site does when it does not restart, and restore whatever the restart used to restore (each item lists that).
-2. The two leftovers PR 1 found but did not cause, both small:
-   [clock screens under a busy worker](wifi-session-end/clock-screens-turn-the-radio-off-under-a-busy-worker.md),
-   [radio left up by a global action](wifi-session-end/a-global-action-leaves-the-radio-up.md).
-3. [Device runs not yet done](wifi-session-end/device-runs-left.md), then the small items:
-   [SNTP stop](wifi-session-end/sntp-is-stopped-only-when-the-radio-was-up.md),
-   [the C3 log line](wifi-session-end/c3-session-end-log-reads-high.md),
-   [the 28-byte block](wifi-session-end/the-28-byte-block-each-session-keeps.md).
+1. Device checks still to run:
+   - [a book's pack offer not run on a device](wifi-session-end/a-book-s-pack-offer-not-run-on-a-device.md)
+   - [device runs not yet done](wifi-session-end/device-runs-left.md)
+2. Open investigations and decisions:
+   - [Detect Timezone keeps about 545 bytes a session](wifi-session-end/detect-timezone-keeps-about-545-bytes-a-session.md)
+   - [the 28-byte block each session keeps](wifi-session-end/the-28-byte-block-each-session-keeps.md)
+   - [the C3s: network tasks before the framebuffers](wifi-session-end/c3-network-tasks-before-the-framebuffers.md)
 
 ## Checking a site on a device
 

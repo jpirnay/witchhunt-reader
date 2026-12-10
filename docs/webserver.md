@@ -575,8 +575,7 @@ and MAC address and holds no passwords.
 
 ## 14. Leaving File Transfer
 
-Press **Back** on the reader (or tap **Exit** on a touch screen). The web server stops, Wi-Fi is
-switched off to save battery, and the reader restarts quietly into the Home screen. Books you uploaded
+Press **Back** on the reader (the default; can be amended individually under **Settings → Controls → Button Actions** — or tap **Exit** on a touch screen). The web server stops and Wi-Fi is switched off to save battery. On the **X3** and **X4**, the reader restarts quietly into the Home screen to reclaim Wi-Fi memory; on the ESP32-S3 boards (**X4 Pro**, **LilyGo T5 S3**, **Murphy M3**, **BOOX Picco**), it returns straight to the Home screen without restarting unless internal heap is below minimums. Books you uploaded
 are in the Library's **Books** tab straight away; **New** and **Authors** pick them up the next time
 you open those tabs.
 
