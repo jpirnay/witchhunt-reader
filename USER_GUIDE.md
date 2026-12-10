@@ -46,6 +46,7 @@ Welcome to **Witch Reader** firmware. This guide outlines the hardware controls,
     - [System Navigation](#system-navigation)
     - [Bookmarks](#bookmarks)
     - [Searching the book](#searching-the-book)
+    - [Finished Book Screen](#finished-book-screen)
     - [Protected books](#protected-books)
     - [Supported Languages](#supported-languages)
     - [Language packs](#language-packs)
@@ -458,12 +459,19 @@ Files and folders can be sorted by **name**, **date**, **size**, or **type**, in
 * A book's cover image and `.opf` file go with it when you move or remove the book here, since this screen does not list them. In **All Files** each file is moved or removed on its own.
 * **Remove** on a folder deletes it and everything in it. It sits last in the menu because it cannot be undone.
 
-#### Searching
+#### Searching for books
 
-* **Search** narrows the folder you are in to the names that contain what you type (upper and lower case are treated the same). The search text is shown in the header.
-* **Search all folders** searches this folder and every folder below it, and lists the matches with their path, so two books with the same name can be told apart. Opening a result opens it where it lives. **Go to folder** opens the folder a result is in, with the file selected.
-* **Back** ends a search; so does changing folder. **Clear search** in the folder's menu does the same.
-* The card is searched when you ask rather than indexed in advance, so results always reflect what is on the card, including anything copied over USB. **Show Hidden Files** applies to search as it does to browsing.
+Open the options menu on the **Books** tab (hold **Right**, or long-press a row on a touch screen) and choose **Search** or **Search all folders**, type part of the filename, and press **OK**:
+
+* **Search** narrows the folder you are currently in to filenames that contain what you typed (case-insensitive across Latin, Greek and Cyrillic). The search text is shown in the header.
+* **Search all folders** searches the current folder and every subfolder below it, listing each match with its relative path (for example `Wonderland/alice-illustrated`) so books in different folders can be told apart. Selecting a match opens it where it lives, and **Go to folder** in its options menu opens the folder that holds it with the book selected.
+* **Back** ends a search; so does changing folder. **Clear search** in the folder's options menu does the same.
+* The card is searched on demand rather than indexed in advance, so results always reflect what is on the card, including files copied over USB. **Show Hidden Files** applies to search as it does to browsing.
+* Looking for words *inside* an open EPUB instead? See **[Searching the book](#searching-the-book)**.
+
+| Options menu (`Search` / `Search all folders`) | `Search all folders` results |
+| --- | --- |
+| <img src="docs/images/library/options-search.png" width="240" alt="The Library options menu on an Xteink X3 showing File Visibility toggles and Utilities actions including Mark as read, Info, Move to folder, New Folder, Search and Search all folders."> | <img src="docs/images/library/search-all-folders.png" width="240" alt="Search all folders results in Classics on an Xteink X3 showing Wonderland/alice-illustrated with its subfolder path alongside Austen, Jane - Pride and Prejudice."> |
 
 #### Large folders
 
@@ -689,7 +697,9 @@ A small image inside a paragraph, at most about two lines of its text tall (an i
 
 #### 3.7.3 Controls
 
-- **Remap Front Buttons**: Reassign the physical function of each bottom-edge button.
+- **Remap Front Buttons**: Reassign the physical function of each bottom-edge button. The screen prompts for the four roles in turn (**Back**, **Confirm**, **Left**, **Right**): press the physical front button you want for each role (a button already assigned to an earlier role cannot be picked twice). Once all four are assigned, the new layout saves and exits. Press side **Up** at any point to reset immediately to the default layout, or side **Down** to cancel without saving.
+
+  <img src="docs/images/settings/remap-buttons.png" width="240" alt="The Remap Front Buttons screen on an Xteink X3 prompting to press a front button for Back, Confirm, Left and Right, with notes that Side button Up resets to default and Side button Down cancels.">
 - **Bluetooth Remote**: A Bluetooth LE page turner (a remote that works in a keyboard mode: arrows, Page Up/Down, Space, Enter, or the volume keys) turns pages as **Page Forward** and **Page Back** do, so your button actions apply to it, its long press included. The screen has:
   - **Bluetooth Remote**: on or off; underneath, what the remote is doing ("Searching...", "Connecting...", its name once linked, "Paused while Wi-Fi is on"). Switching it on with no remote paired yet opens **Pair a Remote**.
   - **Pair a Remote**: a search of 15 seconds. Wake your remote (press one of its keys, or put it in pairing mode) and choose it from the list.
@@ -794,6 +804,9 @@ Witch Reader supports saving multiple OPDS servers and switching between them wh
    - **OPDS Server URL**: Full catalog root URL (for Calibre Content Server, usually ends with `/opds`).
    - **Username / Password**: Optional credentials for authenticated servers.
 4. Use **Delete Server** inside a server entry to remove it.
+5. Below the server list, two download settings apply to all OPDS servers:
+   - **Download folder**: Where downloaded books are saved on the SD card (defaults to the SD card root).
+   - **Filename format**: How downloaded books are named — **Author - Title** (default), **Title - Author**, or **Title**.
 
 Behavior notes:
 
@@ -894,6 +907,13 @@ the first two of these. All three are in the reader menu's **Sync** tab (**Confi
 On the X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco the **Sync** tab is there before an account is set up: its one row, **KOReader Sync**, opens the KOReader settings over the book, and with an account entered the tab offers the three rows above.
 
 A synced position lands on the exact page, in both directions, when the page starts in text, and which side is further is decided by chapter and paragraph rather than by percentage. To fetch your progress before a book opens, hold **Confirm** on it in the Library, or choose **Fetch Progress & Open** in its options menu.
+
+##### Sync options
+
+Under **Settings → System → KOReader Sync**, two behavior settings control how books are matched and how conflicts are resolved:
+
+- **Document Matching**: How a book is identified on the sync server — **Filename** (matches by file name) or **Binary** (matches by a partial MD5 hash of the file contents, matching KOReader's default so renamed copies still sync).
+- **Sync Conflict**: What happens when the server and the device are at different places — **Ask every time** (shows both positions and lets you choose) or **Use furthest** (automatically keeps whichever position is further on in the book).
 
 ##### Automatic sync
 
@@ -1028,7 +1048,19 @@ Chapter navigation is the default long-press action on **Left**, **Right**, **Up
 * **Layout:** the font and how the page is laid out, with the page still in view above where the screen leaves room. **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Margin** (left and right) and **Darkness** step down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap. **This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which every book without its own follows, and the sheet shows those. Turning it off gives the book back to the global settings. The page is laid out again under the sheet at each change, in black and white while the bars are open (so **Darkness** shows once they close); a new size or spacing takes a few seconds the first time and is quicker when you step back to one you have used. On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on. On a small screen the sheet takes the whole screen; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](#373-controls)** still opens the menu directly.
 
   <img src="docs/images/reader/bars-layout.png" width="260" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, This book only, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
-* **Reader Menu:** Reach it through **More** in the reader bars. It includes: **[Table of Contents](#6-chapter-selection-screen)**, bookmarks, sync progress, reading statistics, quick per-book overrides (font, images, hyphenation, bionic reading…), take screenshot, and more. Its entries are grouped into tabs. While the tab bar is selected, **Confirm** moves to the next tab, and its button hint names that tab. **Hold Up / Down** to switch tabs: each opens where you left it. **Hold Back** to close the book as **Go Home** does; changes made in the menu are kept.
+* **Reader Menu:** Reach it through **More** in the reader bars (or bind **Open reader menu** to a button/gesture under **[Controls](#373-controls)**). Its entries are grouped into four tabs. While the tab bar is selected, **Confirm** moves to the next tab, and its button hint names that tab. **Hold Up / Down** to switch tabs: each opens where you left it. **Hold Back** to close the book as **Go Home** does; changes made in the menu are kept.
+  - **Navigation**: **Select Chapter** ([Table of Contents](#6-chapter-selection-screen)), **Go to %** (percentage slider: **Left / Right** step 1%, **Up / Down** step 10%), **Go to printed page** (shown when the EPUB includes print page numbers: a digit-by-digit picker displaying the valid range — **Left / Right** move the digit cursor, **Up / Down** step ±1, double-press **Up / Down** step ±10), **Search** ([Searching the book](#searching-the-book)), **Auto Turn (Seconds)** (slider from 5 to 120 seconds that starts automatic page turning; press **Confirm**, **Back**, or a key bound to **Toggle Auto Page Turn** to stop), **Bookmark Page**, **Bookmarks** (once the book has one), **Footnotes** (when the page has links), and **Dictionary**.
+  - **Settings**: Per-book overrides for this book only (Orientation, Embedded Style, Images, Font Family, Font Size, Publisher Fonts, Text Darkness, Bionic Reading, Guide Dots, Paragraph Alignment, Line Spacing, Vertical Text when applicable, Text Anti-Aliasing, Hyphenation, Normalize Font Size, and Inline Footnote Previews). Leaving an item on **Default** follows your global setting. Binding **Quick Overrides** to a button or gesture opens these same per-book overrides as a single compact overlay list without entering the full reader menu.
+  - **Sync**: **Pull**, **Push**, and **Compare** progress with KOReader Sync (see [Using sync while reading](#using-sync-while-reading)); on touch boards without an account set up yet, offers **KOReader Sync** to configure one directly.
+  - **Tools**: **Book info** ([Book Info Screen](#35-book-info-screen)), **Reading stats** (reading time, pages and pace for this book), **Mark as read** (opens the [Finished Book Screen](#finished-book-screen)), **Delete Book Cache**, **Take screenshot**, **Show page as QR** (encodes the text of the current page into a QR code so you can scan it onto a phone to copy, share, or translate — shows `...` below the code if the page had to be truncated to fit; press **Back** or **Confirm** to close), and **Go Home**.
+
+  | Reader Menu — Navigation | Reader Menu — Tools |
+  | --- | --- |
+  | <img src="docs/images/reader/menu-navigation.png" width="220" alt="The Reader Menu Navigation tab on an Xteink X3 for Pride and Prejudice: Select Chapter, Go to %, Search, Auto Turn (Seconds), Bookmark Page and Dictionary."> | <img src="docs/images/reader/menu-tools.png" width="220" alt="The Reader Menu Tools tab on an Xteink X3: Book info, Reading stats, Mark as read, Delete Book Cache, Take screenshot, Show page as QR and Go Home."> |
+
+  | Go to % | Go to printed page | Show page as QR |
+  | --- | --- | --- |
+  | <img src="docs/images/reader/go-to-percent.png" width="200" alt="The Go to % slider screen on an Xteink X3 at 49%, with instructions Left/Right: 1% Up/Down: 10%."> | <img src="docs/images/reader/go-to-printed-page.png" width="200" alt="The Go to printed page screen on an Xteink X3 showing 342 with the cursor underline beneath the tens digit, Range: 1 - 342, and Up/Down: ±1 (x2: ±10) Left/Right: digit."> | <img src="docs/images/reader/page-qr.png" width="200" alt="The Show page as QR screen on an Xteink X3 displaying a full-screen QR code encoding the current page's text."> |
 * **Your place is kept by paragraph as well as by page.** If a book is laid out differently the next time you open it, for example after you changed the font size from outside the book or after a firmware update re-indexed it, it opens at the paragraph you were reading rather than at a page number scaled to the new length.
 
 ### Bookmarks
@@ -1050,6 +1082,20 @@ Open **Search** from the **Navigation** tab of the reader bars or from the reade
 | Search results | Match on the page |
 | --- | --- |
 | <img src="docs/images/reader/search-results.png" width="240" alt="In-book search results for pride in Pride and Prejudice on an Xteink X3: header showing 59 matches, Search and Whole words rows, and excerpts with percentage and chapter title."> | <img src="docs/images/reader/search-match.png" width="240" alt="A search match on the reading page on an Xteink X3: the word pride outlined in a box with bottom hints for Back, 1/59, Left and Right."> |
+
+### Finished Book Screen
+
+Turning past the last page of a book — or choosing **Mark as read** in the reader menu's **Tools** tab or in the Library's options menu — opens the **Book finished!** screen:
+
+* **Next book to read:** When another book follows in the same series (or next in the folder), its cover, title and author are shown at the top, with an **Open** row to start it straight away.
+* **Go back to Home:** Closes the book and returns to the Home screen (**Back** does the same).
+* **Find more by this author:** When an OPDS server is configured and the book names an author, opens your OPDS catalog searching for that author.
+* **Remembered toggles** (applied when you choose one of the actions above, and saved for the next book you finish):
+  * **Move finished book to /COMPLETED:** Moves the finished book (along with its sidecar cover and `.opf` file) into `/COMPLETED` on the SD card.
+  * **Forget book:** Removes the book from **Recent** on Home and in the Library (the file stays on the card).
+  * **Sync progress to KOReader:** Pushes 100% completion to your KOReader sync server before leaving (shown when KOReader Sync is configured).
+
+<img src="docs/images/reader/finished-book.png" width="240" alt="The Book finished! screen on an Xteink X3 showing Next book to read (The Odyssey by Homer with cover), Go back to Home, Open next book, Find more by this author (OPDS Search), and toggles for Move finished book to /COMPLETED, Forget book, and Sync progress to KOReader.">
 
 ### Protected books
 
