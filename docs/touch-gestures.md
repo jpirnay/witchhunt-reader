@@ -58,6 +58,10 @@ the same physical size whichever way you hold the device.
 > turning it **off** needs its own gesture, and a corner hold is deliberate enough not
 > to fire while you shift your grip.
 
+| Tap / hold zones (`Gesture overview`, 1 / 3) | Reader bars (opened by tapping the status bar or centre) |
+| --- | --- |
+| <img src="images/touch/gesture-overview-taps.png" width="220" alt="Gesture overview page 1 of 3 on a BOOX Picco showing Tap / hold zones and the four corner squares."> | <img src="images/touch/status-bar-bars.png" width="220" alt="Reader bars opened over Moby-Dick on a BOOX Picco after tapping the status bar, with the reading light sun icon beside the bookmark star in the top bar."> |
+
 ### Swipe zones
 
 Vertical swipes are decided by **where your finger starts**, not where it ends. Put
@@ -97,6 +101,10 @@ means *back*, so a tap there goes back one page and a sideways flick in either d
 that column goes back ten (matching **Swipe sideways, left zone** and **Swipe sideways, right zone**).
 Every gesture above is the default and can be amended individually under **Settings → Controls → Gesture actions**.
 
+| Swipe zones (`Gesture overview`, 2 / 3) | Reading light drawer (swipe down from top edge) |
+| --- | --- |
+| <img src="images/touch/gesture-overview-swipes.png" width="220" alt="Gesture overview page 2 of 3 on a BOOX Picco showing Swipe zones."> | <img src="images/touch/light-panel.png" width="220" alt="The Reading light drawer pulled down over Moby-Dick on a BOOX Picco showing Brightness, Warmth, light toggle and Dark Mode switch."> |
+
 ### Two fingers
 
 Only on devices whose touch controller reports more than one finger: the X4 Pro and the T5S3
@@ -107,6 +115,8 @@ boot; `HalGPIO::supportsMultiTouch()`). The Murphy M3's CHSC6x reports one finge
 | --- | --- |
 | Pinch in / out | Smaller / Larger text |
 | Rotate clockwise / anticlockwise | Change orientation forward / back |
+
+<img src="images/touch/gesture-overview-two-fingers.png" width="220" alt="Gesture overview page 3 of 3 on a BOOX Picco showing two-finger pinch and rotate actions.">
 
 ---
 

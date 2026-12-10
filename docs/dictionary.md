@@ -61,6 +61,8 @@ One word on the page becomes highlighted:
    instead (see [Searching the book](../USER_GUIDE.md#searching-the-book)).
 3. Press **Back** to return to the reader.
 
+<img src="images/dictionary/word-select.png" width="240" alt="Dictionary word selection on an Xteink X3 over a page of Pride and Prejudice: the word affectionate highlighted in black with bottom hints for Back, Look Up, Left and Right.">
+
 On the very first lookup with a dictionary (and again whenever the `.idx` or `.syn` source file changes), the reader shows *"Indexing dictionary…"* while it builds small sidecar files next to them — a `.qidx` for the word index, and a `.sidx` when a `.syn` synonym file is present. Each sidecar is rebuilt independently, only when its own source changes. This takes a few seconds for large dictionaries and makes all subsequent lookups fast. The sidecars can be deleted safely at any time — they will simply be rebuilt.
 
 ### How Lookup Works
@@ -141,6 +143,8 @@ follow-ups are in [future_work/cjk.md](future_work/cjk.md#dictionary-on-cjk-page
 ## The Definition Screen
 
 When a word is found, the definition screen shows the matched headword at the top and the definition text below, with a page counter for long definitions. A lookup on Chinese, Japanese or Korean text puts each entry's word in the body instead, above its text; the header keeps the dictionary name and the page counter.
+
+<img src="images/dictionary/definition.png" width="240" alt="The Dictionary Definition screen on an Xteink X3: headword affectionate at the top left, dictionary name webster and page 1/3 at the top right, phonetic pronunciation and numbered definitions below, and Back, Dictionary and next-page hints at the bottom.">
 
 HTML dictionaries that declare `sametypesequence=h` use the EPUB text-layout engine for semantic formatting such as headings, bold, italics, lists, and line breaks. Images and CSS styling are ignored. Definitions that are too large or cannot be laid out within the available memory fall back to plain text.
 
