@@ -443,7 +443,7 @@ bool packOnCard(const char* code) {
 
 namespace {
 
-// Each pack language's name for the offer. The interface fonts draw Latin and Cyrillic, not the Indic scripts.
+// Each pack language's name for the offer. The interface fonts draw Latin, Cyrillic and Greek, not the Indic scripts.
 struct Name {
   const char* code;
   const char* name;
@@ -455,7 +455,7 @@ constexpr Name kNames[] = {{"de", "Deutsch"},     {"fr", "Français"},   {"es", 
                            {"fi", "Suomi"},       {"tr", "Türkçe"},     {"as", "Assamese"}, {"bn", "Bengali"},
                            {"gu", "Gujarati"},    {"hi", "Hindi"},      {"kn", "Kannada"},  {"ml", "Malayalam"},
                            {"mr", "Marathi"},     {"or", "Odia"},       {"pa", "Punjabi"},  {"sa", "Sanskrit"},
-                           {"ta", "Tamil"},       {"te", "Telugu"},     {"hu", "Magyar"}};
+                           {"ta", "Tamil"},       {"te", "Telugu"},     {"hu", "Magyar"},   {"el", "Ελληνικά"}};
 
 }  // namespace
 

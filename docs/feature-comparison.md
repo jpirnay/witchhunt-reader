@@ -27,14 +27,14 @@ sees and does on the device.
 > not checked again.
 > **Updated 2026-12-10**: checked Indic, Arabic and Myanmar shaping against CrossPoint develop `485a00ca5` (PR #3787
 > merged: CrossPoint now shapes the 10 Indic scripts via `lib/OtShaper` / `ComplexShaper`, still without Arabic
-> OpenType shaping or Burmese).
+> OpenType shaping or Burmese). Greek hyphenation, on the Witch Reader side.
 
 ## At a glance
 
 **Witch Reader is ahead on** complex scripts and book layout. It draws bidi text in the right order on
 99.9% of the test lines (CrossPoint 52.6%), joins Arabic exactly as HarfBuzz does, shapes Burmese
 (both shape the ten Indic scripts on develop), hyphenates Indic text, and sets Chinese, Japanese and Korean books in vertical
-columns. It hyphenates 32 languages, uses TrueType fonts and a book's own fonts on every board, and picks
+columns. It hyphenates 33 languages, uses TrueType fonts and a book's own fonts on every board, and picks
 a font of the book's script by itself. In layout it adds floating images, small images inside a line of
 text, grid tables of up to 8 columns with images in their cells, CSS line height, every CSS `white-space`
 value, background pictures, full-resolution progressive JPEG and Markdown. While you read it prepares the
@@ -121,7 +121,7 @@ OpenType files on ESP32-S3 boards. On the X3 and X4, see [Memory](#memory).
 | Regional CJK punctuation (CLREQ / JLREQ / KLREQ) & CJK–Latin spacing | ✅ distinct Simplified, Traditional, Japanese and Korean rules | ❌ |
 | Vertical Chinese, Japanese and Korean | ✅ columns right to left, with ruby, emphasis dots and tate-chu-yoko | ❌ |
 | CJK emphasis dots (`text-emphasis`) | ✅ all 10 filled/open styles | ❌ |
-| Hyphenation languages | ✅ 32: English built in, 31 as downloadable packs | ✅ 11, built in |
+| Hyphenation languages | ✅ 33: English built in, 32 as downloadable packs | ✅ 11, built in |
 | Interface languages | ✅ 30, including Chinese, Japanese, Korean, Hebrew, Arabic and Persian (plus Saturday week start) | ✅ 34, including Arabic, Hebrew and Persian |
 | CJK book titles in menus | ✅ interface packs (1.5–3.3 MB downloads) | ⚠️ only when the reader font covers CJK |
 | Indic and Burmese book titles in menus | ⚠️ shaped in the last book's font, when it has the script | ❌ not shaped |
@@ -223,7 +223,7 @@ Want your device supported? Consider donating one: support for a board needs the
 
 The Xteink X3 and X4 run on an ESP32-C3 with about 380 KB of RAM and no PSRAM; the X4 Pro, T5 S3 Pro, Murphy M3 and
 BOOX Picco have an ESP32-S3 with PSRAM. In Witch Reader the reading features are the same code on both chips: TrueType fonts,
-Publisher Fonts, every script with its shaping and bidi, vertical CJK and all 32 hyphenation languages work on the X3
+Publisher Fonts, every script with its shaping and bidi, vertical CJK and all 33 hyphenation languages work on the X3
 and X4, and the screenshots in the README come from an X3. What the C3 boards miss is mostly hardware: no touch
 screen, no reading light, no USB drive (the C3 has no USB OTG) and, on the X4, no clock chip. One feature is left out
 for memory: KOReader sync in the background. CrossPoint keeps TrueType fonts, its Cover Grid home theme and part of
@@ -245,7 +245,7 @@ Transfer over the serial cable.
 | Dictionary in vertical text | ✅ | ✅ | ❌ | ❌ |
 | CJK reading fonts | ✅ TrueType Noto CJK | ✅ | ⚠️ `.cpfont` only | ✅ TTF, OTF, TTC or `.cpfont` |
 | CJK book titles in menus | ✅ interface packs | ✅ | ⚠️ only with a CJK reader font | ⚠️ only with a CJK reader font |
-| Hyphenation | ✅ 32 languages, a pack copied to flash once | ✅ 32 languages, read at book open | ✅ 11 built in | ✅ 11 built in |
+| Hyphenation | ✅ 33 languages, a pack copied to flash once | ✅ 33 languages, read at book open | ✅ 11 built in | ✅ 11 built in |
 | Next chapter laid out in reading pauses | ✅ up to about 50 pages ahead | ✅ | ❌ | ❌ |
 
 ### What the X3 and X4 do not get

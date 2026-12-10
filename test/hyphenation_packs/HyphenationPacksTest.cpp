@@ -139,7 +139,7 @@ TEST_F(HyphenationPacksTest, TheNextBookOpenTriesTheStoreAgain) {
 }
 
 // A pack taken off the card stops hyphenating its books, though the flash store still holds its trie: for every
-// language of the table.
+// language of the table, the ones past the 32nd too.
 TEST_F(HyphenationPacksTest, APackTakenOffTheCardStopsHyphenatingWhateverTheLanguage) {
   size_t checked = 0;
   for (const LanguageEntry& entry : getLanguageEntries()) {
@@ -155,7 +155,7 @@ TEST_F(HyphenationPacksTest, APackTakenOffTheCardStopsHyphenatingWhateverTheLang
     EXPECT_EQ(Hyphenator::layoutKey(code, true), kNoPatternsLayoutKey);
     ++checked;
   }
-  EXPECT_GT(checked, 30u);
+  EXPECT_GT(checked, 31u);
 }
 
 }  // namespace

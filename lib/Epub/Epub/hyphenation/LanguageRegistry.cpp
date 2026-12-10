@@ -21,6 +21,7 @@ namespace {
 // Each language's rules: how its letters are told and lowered, its minima, and whether its breaks show a hyphen.
 #define LATIN isLatinLetter, toLowerLatin
 #define CYRILLIC isCyrillicLetter, toLowerCyrillic
+#define GREEK isGreekLetter, toLowerGreek
 #define INDIC isIndicLetter, toLowerIndic
 
 #ifdef HYPHENATION_ALL_BUILTIN
@@ -42,8 +43,9 @@ LanguageHyphenator portugueseHyphenator(pt_patterns, LATIN);
 LanguageHyphenator englishHyphenator(en_patterns, LATIN, 3, 3);
 
 // The CRCs are scripts/build_hyphenation_packs.py's of the generated headers: the packs it builds carry them. The
-// languages after Portuguese never had a trie in the image. Their minima are hypher's (Lang::bounds); Hungarian's, from
-// patterns hypher does not carry, are hyph-utf8's for the language.
+// languages after Portuguese never had a trie in the image. Their minima are hypher's (Lang::bounds), but for two:
+// Hungarian's, from patterns hypher does not carry, are hyph-utf8's for the language, and Greek's are 2/2 where hypher
+// has 1/1, so that no vowel stands alone at a line's end or start.
 const LanguageEntry kEntries[] = {
     {"english", "en", LATIN, 3, 3, true, &englishHyphenator, 0},
     {"french", "fr", LATIN, 2, 2, true, BUILT_IN_OR_PACK(frenchHyphenator), 0x00caa580u},
@@ -65,6 +67,7 @@ const LanguageEntry kEntries[] = {
     {"finnish", "fi", LATIN, 2, 2, true, nullptr, 0},
     {"turkish", "tr", LATIN, 2, 2, true, nullptr, 0},
     {"hungarian", "hu", LATIN, 2, 2, true, nullptr, 0},
+    {"greek", "el", GREEK, 2, 2, true, nullptr, 0},
     {"assamese", "as", INDIC, 2, 2, false, nullptr, 0},
     {"bengali", "bn", INDIC, 2, 2, false, nullptr, 0},
     {"gujarati", "gu", INDIC, 2, 2, false, nullptr, 0},
@@ -82,6 +85,7 @@ constexpr size_t kEntryCount = sizeof(kEntries) / sizeof(kEntries[0]);
 
 #undef LATIN
 #undef CYRILLIC
+#undef GREEK
 #undef INDIC
 #undef BUILT_IN_OR_PACK
 

@@ -966,6 +966,11 @@ families:
     format: hyphenation
     inDownloadAll: false
 
+  - name: Hyphenation-Greek
+    description: "Hyphenation for books in Greek"
+    format: hyphenation
+    inDownloadAll: false
+
   - name: Hyphenation-Gujarati
     description: "Hyphenation for books in Gujarati: lines break between syllables, without a hyphen"
     format: hyphenation

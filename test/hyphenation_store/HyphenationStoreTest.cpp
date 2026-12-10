@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -540,7 +541,7 @@ TEST(HyphenationStore, LayoutKeyWithHyphenationOffLeavesThePatternsOutUnasked) {
 // the hypher trie, the CPHY pack and the firmware's walk all agree with the patterns. The Indic languages break without
 // a hyphen.
 TEST(HyphenationStore, AddedLanguagesHyphenateAsTheirPatterns) {
-  const char* const kAdded[] = {"nl", "cs", "da", "sl", "lt", "ca", "be", "fi", "tr", "hu", "as",
+  const char* const kAdded[] = {"nl", "cs", "da", "sl", "lt", "ca", "be", "fi", "tr", "hu", "el", "as",
                                 "bn", "gu", "hi", "kn", "ml", "mr", "or", "pa", "sa", "ta", "te"};
   SimNorFlash flash(kRegionBytes);
   HyphenationStore store(flash);
@@ -585,6 +586,89 @@ TEST(HyphenationStore, AddedLanguagesHyphenateAsTheirPatterns) {
     checked += breaks;
   }
   EXPECT_GT(checked, 20000u);
+}
+
+namespace {
+
+// `word` with its breaks shown: '-' where the line's end gets a hyphen, '|' where it does not.
+std::string broken(const std::string& word) {
+  std::string out;
+  size_t from = 0;
+  for (const auto& b : Hyphenator::breakOffsets(word, false)) {
+    out += word.substr(from, b.byteOffset - from) + (b.requiresInsertedHyphen ? "-" : "|");
+    from = b.byteOffset;
+  }
+  return out + word.substr(from);
+}
+
+}  // namespace
+
+// What Greek needs besides its patterns: both spellings, its capitals, its punctuation and its soft hyphens.
+TEST(HyphenationStore, GreekWordsBreakAsTheBookWritesThem) {
+  SimNorFlash flash(kRegionBytes);
+  HyphenationStore store(flash);
+  ASSERT_TRUE(store.mount());
+  ASSERT_EQ(fillFrom(store, hostedPack("el")), HyphenationStore::Fill::Stored);
+  ProviderScope scope(store);
+  for (const char* tag : {"el", "el-GR", "ell", "gre"}) EXPECT_NE(Hyphenator::forLanguage(tag), nullptr) << tag;
+  EXPECT_EQ(Hyphenator::forLanguage("grc"), nullptr) << "Ancient Greek has rules of its own";
+  Hyphenator::setLanguageHyphenator(Hyphenator::forLanguage("el"));
+
+  EXPECT_EQ(broken("δημοκρατία"), "δη-μο-κρα-τία");
+  EXPECT_EQ(broken("ΔΗΜΟΚΡΑΤΊΑ"), "ΔΗ-ΜΟ-ΚΡΑ-ΤΊΑ");
+  EXPECT_EQ(broken("όμως"), "όμως") << "no vowel alone at a line's end";
+  EXPECT_EQ(broken("ιδέα"), "ιδέα") << "nor at its start";
+
+  // Polytonic: breathings, the grave and the circumflex, the iota subscript.
+  EXPECT_EQ(broken("ἄνθρωπος"), "ἄν-θρω-πος");
+  EXPECT_EQ(broken("αὐτοκρατορία"), "αὐ-το-κρα-το-ρία") << "a breathing on a diphthong's second vowel";
+  EXPECT_EQ(broken("Ῥωμαϊκὴ"), "Ῥω-μαϊ-κὴ");
+  EXPECT_EQ(broken("τιμῇς"), "τι-μῇς");
+
+  // The ano teleia as itself and as the middle dot it normalises to, the Greek question mark, guillemets, and an
+  // elision's koronis and psili.
+  EXPECT_EQ(broken("λόγος\u0387"), "λό-γος\u0387");
+  EXPECT_EQ(broken("λόγος\u00B7"), "λό-γος\u00B7");
+  EXPECT_EQ(broken("πρόβλημα\u037E"), "πρό-βλη-μα\u037E");
+  EXPECT_EQ(broken("«θάλασσα»,"), "«θά-λασ-σα»,");
+  EXPECT_EQ(broken("ἀπέναντ\u1FBD"), "ἀπέ-ναντ\u1FBD");
+  EXPECT_EQ(broken("ἀπέναντ\u1FBF"), "ἀπέ-ναντ\u1FBF");
+  EXPECT_EQ(broken("ἀπέναντ\u2019"), "ἀπέ-ναντ\u2019");
+
+  // A soft hyphen breaks, and the patterns still break its parts; so does an apostrophe between two words.
+  EXPECT_EQ(broken("δημο\u00ADκρατία"), "δη-μο\u00AD-κρα-τία");
+  EXPECT_EQ(broken("παρ\u2019όλο"), "παρ\u2019|όλο");
+
+  // Without its pack a soft hyphen still breaks.
+  Hyphenator::setLanguageHyphenator(nullptr);
+  EXPECT_EQ(broken("δημοκρατία"), "δημοκρατία");
+  EXPECT_EQ(broken("δημο\u00ADκρατία"), "δημο\u00AD-κρατία");
+}
+
+// A polytonic letter stands for the monotonic one the patterns hold, as Unicode decomposes it
+// (resources/generate_pack_reference.py); nothing else in its block is a letter.
+TEST(HyphenationStore, PolytonicGreekLettersFoldToMonotonicOnes) {
+  std::ifstream in(std::string(HYPHENATION_PACK_REFERENCE_DIR) + "/greek_extended.txt");
+  ASSERT_TRUE(in.good());
+  std::map<uint32_t, uint32_t> folds;
+  for (std::string line; std::getline(in, line);) {
+    if (line.empty() || line[0] == '#') continue;
+    const size_t bar = line.find('|');
+    ASSERT_NE(bar, std::string::npos) << line;
+    folds[std::stoul(line.substr(0, bar), nullptr, 16)] = std::stoul(line.substr(bar + 1), nullptr, 16);
+  }
+  EXPECT_EQ(folds.size(), 218u);
+  for (uint32_t cp = 0x1F00; cp <= 0x1FFF; ++cp) {
+    const auto fold = folds.find(cp);
+    EXPECT_EQ(isGreekLetter(cp), fold != folds.end()) << std::hex << cp;
+    if (fold != folds.end()) EXPECT_EQ(toLowerGreek(cp), fold->second) << std::hex << cp;
+  }
+  // The modern alphabet's own capitals, and what is no letter beside it: the ano teleia, the kai sign, the block's
+  // neighbours.
+  EXPECT_EQ(toLowerGreek(0x0386), 0x03ACu);  // Ά -> ά
+  EXPECT_EQ(toLowerGreek(0x03A3), 0x03C3u);  // Σ -> σ
+  EXPECT_EQ(toLowerGreek(0x03CB), 0x03CBu);  // ϋ stays
+  for (const uint32_t cp : {0x0387u, 0x03CFu, 0x1EFFu, 0x2000u}) EXPECT_FALSE(isGreekLetter(cp)) << std::hex << cp;
 }
 
 // The sets of languages the registry and the packs keep hold each language of the table in a bit of its own.
