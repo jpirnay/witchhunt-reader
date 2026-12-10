@@ -103,19 +103,25 @@ CrossPoint, feature by feature: **[Feature comparison](docs/feature-comparison.m
 
 | Script | Languages (examples) | Layout | Fonts (Font Manager) | Hyphenation |
 | --- | --- | --- | --- | --- |
-| Latin, Cyrillic | English, German, French, Spanish, Vietnamese, Russian, Ukrainian, ... | full CSS layout | built in (Serif, Noto Sans), or any TrueType, OpenType or `.cpfont` | 20 languages; English built in, the others as downloadable packs |
-| Greek | Greek | full CSS layout | any TrueType or OpenType font with Greek letters; the built-in reading fonts have none | none yet |
-| Hebrew | Hebrew, Yiddish, Ladino | right to left, niqqud, right-to-left page turns | Noto Sans and Serif Hebrew | none |
-| Arabic script | Arabic, Persian, Urdu, Pashto, Sindhi, Kurdish | right to left, OpenType joining and marks, the end-of-ayah sign around its number | Noto Naskh Arabic, Noto Sans Arabic | none |
-| Indic, ten scripts | Hindi, Marathi, Nepali, Sanskrit, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Sinhala | OpenType shaping: conjuncts, reph, vowel signs | Noto Sans and Serif per script | 12 languages, between syllables |
-| Myanmar | Burmese, Mon, Shan, S'gaw Karen | OpenType shaping, line breaks between syllables | Noto Sans and Serif Myanmar | syllable breaks |
-| Chinese, Japanese, Korean | | CJK line breaking and punctuation, ruby, emphasis dots, vertical text with tate-chu-yoko | Noto Sans and Serif CJK, per region | not needed |
+| Latin, Cyrillic | English, German, French, Spanish, Vietnamese, Russian, Ukrainian, ... | full CSS layout, Vietnamese NFD recomposition | built in (Serif, Noto Sans), or any TrueType, OpenType or `.cpfont` | 20 languages; English built in, the others as downloadable packs |
+| Greek | Greek | full CSS layout, tonos-insensitive search | any TrueType or OpenType font with Greek letters; the built-in reading fonts have none | none yet |
+| Hebrew | Hebrew, Yiddish, Ladino, Judeo-Arabic | right to left, niqqud & cantillation, logical `יהוה` → `ה׳` (`U+05F3`), right-to-left page turns & progress bars | Noto Sans and Serif Hebrew (with IPA) | none |
+| Arabic script | Arabic, Persian, Urdu, Pashto, Sindhi, Kurdish (18+ languages) | right to left, HarfBuzz OpenType joining, language tags, tajweed spans, end-of-ayah & number signs, Arabic stem fitting | Noto Naskh Arabic, Noto Sans Arabic (with IPA) | none |
+| Indic, ten scripts | Hindi, Marathi, Nepali, Sanskrit, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Sinhala | OpenType shaping (conjuncts, reph, vowel signs), Indic inside RTL, Devanagari/Bengali headline stem fitting | Noto Sans and Serif per script (with IPA) | 12 languages, between syllables |
+| Myanmar | Burmese, Mon, Shan, S'gaw Karen (18 languages) | OpenType shaping, syllable line breaks, Myanmar stem fitting | Noto Sans and Serif Myanmar (with IPA) | syllable breaks |
+| Chinese, Japanese, Korean | Simplified/Traditional/Classical Chinese, Japanese, Korean | CLREQ/JLREQ/KLREQ punctuation, CJK–Latin spacing, ruby, emphasis dots, vertical text with tate-chu-yoko | Noto Sans and Serif CJK, per region | not needed |
 
 Shaping is OpenType, done once when a chapter is laid out and identical to HarfBuzz on the shipped fonts; bidi follows
-the Unicode algorithm, with the book's `dir`, `<bdi>`, `<bdo>`, `unicode-bidi` and page direction honoured. A book that
-needs a font or a hyphenation pack it does not have offers to download it when it opens. The interface is translated
-into 30 languages, among them Hebrew, Arabic and Persian, and the keyboard has English, French, German, Spanish, Russian, Ukrainian, Belarusian, Kazakh,
-Hebrew, Arabic and Greek layouts. StarDict dictionaries look words up in horizontal and vertical text.
+the Unicode 17 algorithm, with the book's `dir`, `<bdi>`, `<bdo>`, `unicode-bidi` and right-to-left page progression honoured.
+A book that needs a font or a hyphenation pack it does not have offers to download it when it opens. The interface is
+translated into 30 languages (among them Hebrew, Arabic and Persian, with a Saturday week-start option for calendars and
+reading stats), and the on-screen keyboard offers 11 layouts — English, French, German, Spanish, Russian, Ukrainian,
+Belarusian, Kazakh, Hebrew, **live-joined Arabic** (with visual-to-logical RTL caret) and **Greek**. StarDict
+dictionaries work in horizontal and vertical text, automatically switch to the reading font for non-Latin/bilingual
+definitions (with the **IPA phonetic alphabet** merged into all 26 Noto script families), shape both HTML and plain-text
+Arabic/Indic/Myanmar entries, strip Hebrew niqqud/cantillation and Arabic harakat on retry, and offer "Did you mean?"
+suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossInk and Matcha Reader, see
+**[Text Shaping, RTL, CJK & Vertical Formatting](USER_GUIDE.md#text-shaping-rtl-cjk--vertical-formatting)**.
 
 ## What this reader does differently
 
