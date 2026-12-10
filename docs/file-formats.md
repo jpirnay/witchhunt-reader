@@ -16,6 +16,7 @@ truncates the file in place.
 | File | Written by | Version | Contents |
 |---|---|---|---|
 | `settings.json` | `JsonSettingsIO::saveSettings` | `fontSizeOrderV`: `CrossPointSettings::FONT_SIZE_ORDER_VERSION` (2); `gestureDefaultsV`: `GESTURE_DEFAULTS_VERSION` (3); `buttonActionsV`: `BUTTON_ACTIONS_VERSION` (6) | The settings. From `fontSizeOrderV` 2, `fontSize` and `txtFontSize` are point sizes; an older file is converted as it loads and saved again. From `buttonActionsV` 6 the button and gesture actions (`btnShort*`, `btnDouble*`, `btnLong*`, `gest*`) are names (`src/ButtonActionNames.h`, such as `"pageForward"`), not numbers; an older file's numbers are read in its version's numbering and saved again as names. Older firmware reads a name as the row's default |
+| `home.json` | `CrossPointWebServer` (`POST /api/home-layout`) | none | Custom Home screen widget layout, validated by the device's layout parser before saving whole |
 | `state.json` | `JsonSettingsIO::saveState` | none | The open book, the sleep image, a pending KOReader sync or bookmark jump, the pack offers declined (`hyphenationOffersDeclined`, two-letter keys back to back: a hyphenation pack's language in lower case, `de`; a CJK interface pack's UI language in upper case, `ZH`; a UI language pack's capitalised, `De`), the Library tab last left (`libraryTab`) and the views of its lists (`recentBooksView`, `addedBooksView`, `authorsView`; an old `recentBooksGridView` is read to migrate) |
 | `state-copy.json` | `JsonSettingsIO::saveState` | as `state.json` | A copy of `state.json`, written before it at every save but a wake's (those come before the book opens); read only when `state.json` is there but empty or not JSON (a save cut short) |
 | `recent-books.bin` | `RecentBooksStore` (`RecentBooksFile`) | header version 1 | The books lately opened, at most 100 (not the `recent.bin` of CrossPoint's binary settings, long gone, which a card may still carry and nothing reads): a 512 B header (`RCNT`, version, slot count, slot size), a table of 100 x 8 B entries (FNV-1a hash of the book's path, 0 when free; the sequence it was last opened in, the highest the newest) and a 1 KB slot per book (record version, metadata stamp, the lengths and bytes of path, title, author, series and cover path, CRC-32), entry i describing slot i. Written in place: a reopened book its entry, a removal its entry, a new book its slot and then its entry. A row counts when its slot's CRC holds; a path that no longer hashes to its entry puts the entry right. Grows a slot at a time |
@@ -30,11 +31,17 @@ truncates the file in place.
 | `bootdiag.bin` | `BootDiagnostics` | `kRingVersion` (2) in `src/BootDiagRing.h` | A ring of the last 16 sleep and wake events, magic `WBD1` |
 | `sleep_frame.bin` | `saveSleepFrameBuffer`, `saveWakePage` (`src/main.cpp`) | none | The page the wake paints while the book opens: Quick Resume's frame, or the reader page under another sleep screen, which carries one byte more, the `GfxRenderer::Orientation` it was drawn in; deleted once read |
 | `content-changed` | `HalStorage` | none | Empty marker: [below](#content-changed) |
+| `plugin-hosts.json` | `PluginReach::saveApprovals` | none | Per-plugin user-approved external hosts (`{"<plugin>": ["host", ...]}`), kept outside plugin folders so updates preserve approvals; protected from web file endpoints (`lib/FsHelpers/ProtectedPaths.h`) |
+| `plugins/` | Web UI (`POST /api/plugin-fs`) or copied by hand | none | Canonical folder for installed plugins (`/plugins` and `/.plugins` are also scanned, `src/util/PluginLocations.h`), plus each plugin's `wanted-hosts` file |
+| `web/` | `WebAssets` (`POST /api/web/install`, staged via `web.new/` and `web-download.bin`) | `web_bundle::PAGES_ID` / `WEB_API_VERSION` | Unpacked gzip-compressed web interface assets verified against the build's SHA-256 bundle hash |
+| `flash-area.img` | `FlashArea` (`CardImageFile`) | mirrors `spiffs` partition | Card-backed PSRAM flash-area image on PSRAM boards without a usable `spiffs` partition, synced on planned restart and before deep sleep |
 | `library/library.bin` | `LibraryPublish` | `library::VERSION` (3) | The Library's book index: [below](#librarybin) |
 | `fileindex/<hash>.idx` | `FileIndex` | `INDEX_VERSION` (2) | A large folder's sorted listing, magic `CPFI`; `<hash>` is FNV-1a 64 of the folder's path |
+| `fileindex/ties.a`, `fileindex/ties.b` | `FileIndex` | none (scratch) | Temporary external-sort tie-breaking run files written while building a folder's `.idx` |
 | `fonts/<Family>/<Family>_<size>.cpfont` | Font Manager, web upload | `CPFONT_VERSION` (4) in `lib/EpdFont/SdCardFont.cpp` | SD fonts; one of another version is refused. Downloads are staged in `<Family>__staging/` and swapped in. See [contributing/font-cache-structures.md](contributing/font-cache-structures.md) |
 | `hyphenation/hyph-<code>.cphyph` | Font Manager | `hyphpack::kVersion` (1) | One language's hyphenation pack, magic `CPHY`: [below](#hyphenation-packs-cphy-and-the-store-whhs). The same file in CrossInk's `/.crossink/hyphenation/` is read when this folder lacks it |
 | `lang/<code>.cplang` | Font Manager, web font page, copied by hand, or the conversion of a 2.40 or 2.41RC slot | `langpack::FORMAT_VERSION` (1) | One UI language's strings, magic `CPLG`, `<code>` the language's code in lower case (`de`). Strings by the FNV-1a of their key's name, so one file serves every firmware from 2.41 on. See [i18n.md](i18n.md#how-the-strings-reach-the-screen) |
+| `lang/strings.bin` | `langcard::CardStrings` (`CardStringsFile`) | `langcard::FORMAT_VERSION` (1) | Unpacked active UI language strings for card mode (when flash has no room for the language slot), magic `CPLS`, read on demand into a 1 KB-chunk arena |
 | `fontprev/*.fpv` | `FontPreviewCache::store` | `FORMAT_VERSION` (2) | Rendered font previews, magic `CPFP` |
 | `opds_<hash>_disc.json` | `saveOpdsDiscovery` | `"v"` (`OPDS_DISCOVERY_VERSION`, 2) | An OPDS server's navigation entries and search template; `<hash>` is FNV-1a of the server's URL. Version 2: a template from an OpenSearch description is its Atom one |
 | `epub_<hash>/`, `xtc_<hash>/`, `txt_<hash>/` | | | One per book: next table |
@@ -170,7 +177,7 @@ import std.string;
 import std.core;
 
 // === Configuration ===
-#define EXPECTED_VERSION 19
+#define EXPECTED_VERSION 20
 #define MAX_STRING_LENGTH 65535
 
 // === String Structure ===
@@ -277,7 +284,14 @@ One file per spine item and per set of render settings: `spines/<spine / 32>/<sp
 
 A spine item that holds only its chapter's heading (or nothing), which a converter cut off from the chapter's text (calibre's `<stem>_split_000`), is *carried* (`HeadingCarry`, `Epub::isCarriedSpine`): it has no section file and no page, and the next item's file lays its body out at the top of its first page. That file's `<hash>` is the property hash mixed with `HEADING_CARRY_LAYOUT_VERSION` (`carryingHash` in `Section.cpp`), so it never shares a name with the layout without the heading, which older firmware writes and reads; the format is the same. The carried blocks count no visible text, paragraph or list item, and record no anchor (`ChapterHtmlSlimParser::beginCarried`): the paragraph LUT below counts the item's own document. The rules for "carried" are in `lib/Epub/Epub/HeadingCarry.h`. None under a vertical request. `SECTION_FILE_VERSION` at the top of that file is bumped on every layout change, so read it there; a number quoted here would go stale within weeks. A file with another version is rejected and rebuilt.
 
-The property hash (`Section::calculatePropertyHash`) covers the header's render settings, font-size normalisation, the inline-footnote-preview setting and, when previews are on, `INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION` (3): a change in how previews expand rebuilds only the sections that show them. It also covers the vertical-text request (`VerticalText`: 0 Automatic, 1 On) when the request is not Off. Off adds nothing, and it is the request of every book in a language that is never set vertically, so those books keep the hash they had. The reader's Paragraph Indent (`ParagraphIndent`: 0 None, 1 to 4 half an em to two ems) is covered when it is not Book's Style (5); Book's Style adds nothing, so every section laid out before the setting keeps its hash.
+The property hash (`Section::calculatePropertyHash` in `lib/Epub/Epub/Section.cpp`) covers the header's render settings (`fontId`, `lineCompression`, `extraParagraphSpacing`, `paragraphAlignment`, `viewportWidth`, `viewportHeight`, `hyphenationEnabled`, `embeddedStyle`, `bionicReadingEnabled`, `imageRendering`), `fontSizeNormalization`, and `inlineFootnotePreviews` (plus `INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION` (3) when previews are on, so a change in how previews expand rebuilds only sections that show them). Several newer fields are hashed conditionally so unchanged defaults keep their existing keys:
+- `widowOrphanControl`, only when off (the default, on, adds nothing);
+- `bookLineHeightFloor` and `lineHeightEmPx`, when `bookLineHeightFloor > 0`;
+- `fontFamilies` (`body` plus each family's `key`, `bodyFontId`, and `ladder.nativeBase`), when `embeddedStyle && count != 0`;
+- `verticalText` (`0` Automatic, `1` On), when not Off (every book never set vertically requests Off and adds nothing);
+- `hyphenationLayoutKey`, when `!= 0` (built-in pre-pack patterns use 0 and keep their key);
+- `bodySizePct`, when `fontSizeNormalization && embeddedStyle && bodySizePct != 100`;
+- `paragraphIndent` (`0` None, `1`–`4` half an em to two ems), when not Book's Style (`5`).
 
 The file is, in order:
 
@@ -779,9 +793,9 @@ as little-endian `u64`s so the device can copy them into memory as they are. A t
 subtable bytes. A face uses it only when every count and first-subtable index matches its own lookups.
 
 - **Which fonts carry one.** Only a font that can shape: one whose GSUB or GPOS `ScriptList` names a script the
-  shaper handles, an Indic tag of `lib/OtShaper`'s own list (`ot::isShapedScriptTag`: the old, new and v3 tags of
-  Devanagari to Malayalam, such as `deva`, `dev2` and `dev3`, and Sinhala's `sinh`), or `arab` for the Arabic shaper
-  to come. Every other font (Latin,
+  shaper handles (`ot::isShapedScriptTag` in `lib/OtShaper/OtPlan.cpp`): any of the 10 Indic scripts (the old, new and
+  v3 tags of Devanagari through Malayalam, such as `deva`, `dev2` and `dev3`, plus Sinhala's `sinh`), Arabic (`arab`),
+  or Myanmar (`mym2`, `mymr`) — all three shapers are implemented. Every other font (Latin,
   CJK, Hebrew) reserves no room and has no `CPac`: its flash-mode block is the file alone, its SD-mode block has no
   `CPac` record. The probe reads each layout table's first 128 bytes, its header and (as fonts lay it out) its
   `ScriptList` with it, and at most 8 more reads of a longer or a distant list; one past them names no script.

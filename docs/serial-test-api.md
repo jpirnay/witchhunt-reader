@@ -25,6 +25,7 @@ the commands do, how to use them, and how to add one.
   - [CrossPoint's bench commands: `KEY`, `TAP` and `LIGHT`](#crosspoints-bench-commands-key-tap-and-light)
   - [Logging: `LOG`](#logging-log)
   - [Power: `SLEEP` and `REBOOT`](#power-sleep-and-reboot)
+  - [Panel waveform lab: `LAB`](#panel-waveform-lab-lab)
   - [Motion sensor: `IMU`](#motion-sensor-imu)
   - [Bluetooth LE radio: `BLE`](#bluetooth-le-radio-ble)
   - [A standing lend: `LEND`](#a-standing-lend-lend)
@@ -62,8 +63,8 @@ web settings page. A test therefore exercises the real code paths, not a back do
 ## Which builds have it
 
 The development builds (`pio run -e default`, `-e x4pro`, `-e lilygo_t5s3`, `-e murphy`, `-e picco`,
-`-e picco_stock`) are compiled with `-DSERIAL_TEST_API=1` and have everything on this page. The release builds
-(`gh_release`, `gh_release_rc` and their X4 Pro, LilyGo, Murphy and Picco twins) and `slim` leave the flag off and
+`-e picco_stock`, plus the experimental S3 envs `-e x4c`, `-e sticky`, `-e eego_a4`) are compiled with `-DSERIAL_TEST_API=1` and have everything on this page. The release builds
+(`gh_release`, `gh_release_rc` and their X4 Pro, LilyGo, Murphy, Picco, and experimental S3 twins) and `slim` leave the flag off and
 keep only these:
 
 | Command | In a release build |
@@ -88,9 +89,12 @@ figure a development build reports.
 
 ## Connecting
 
-Every supported board has a USB serial port on the chip itself (see [debugging.md](debugging.md)):
+Most supported boards have a native USB serial port on the chip itself (see [debugging.md](debugging.md)):
 `/dev/ttyACM0` on Linux, `/dev/tty.usbmodem*` on macOS, `COMx` on Windows. Use 115200 baud (the
 link is USB, so the number is not critical) and leave DTR/RTS as the serial library opens them.
+The exception is the experimental Seeed reTerminal Sticky (`sticky_board`), whose USB-C port routes
+through a WCH UART bridge on UART0 rather than the S3's native USB — the native-USB Serial Test API
+does not apply there and hears nothing on that board.
 
 Things to know about the port:
 
@@ -414,10 +418,11 @@ dump, as on the USB Transfer screen.
 
 `tools/devctl.py page:<out.txt>` writes the dump to a file and prints a one-line summary.
 
-**Reserved fields.** A TextBlock holds one form of each word today. When the right-to-left work
-gives it a display form and a logical position, `PAGE_W` gains `disp="..."` (the word as drawn,
-escaped the same way) and `lidx=<n>` (its logical index); both are written by one function
-(`sendPageWord` in `src/SerialTestApi.cpp`). A host should ignore fields it does not know.
+**Reserved fields.** `TextBlock` already stores display/glyph forms and logical word order
+(`lib/Epub/Epub/blocks/TextBlock.h`), though `sendPageWord` in `src/SerialTestApi.cpp` currently
+omits them. If `PAGE_W` later exposes `disp="..."` (the drawn form, escaped the same way) and
+`lidx=<n>` (its logical index), both will be emitted from `sendPageWord`. A host should ignore
+fields it does not know.
 
 ### Waiting: `IDLE`
 
@@ -451,9 +456,10 @@ With `:SCREEN` it waits only until the screen has settled (everything above but 
 That is what you want before a screenshot after a page turn or after opening a book. In the reader
 it is the complete page (`PageComplete.h`): the page asked for is on the panel, with its gray when
 anti-aliasing is on. A chapter still being laid out behind that page is `background`, so a press
-can be sent while it goes on. Where the page a build shows gets its gray only at the build's end
-(the X3 and the X4 with anti-aliasing on) the page is complete only then; so is a page with
-pictures, which the build's end draws again with them. A full
+can be sent while it goes on. Borrowed builds on the X3 and X4 draw gray *during* the build between
+slices (`BuildPageGray.h`, `Pass::Redraw`), so the page completes before the chapter finishes; only
+the X4's *resident* build (`Pass::AtBuildEnd`) waits until the build's end for gray, as does a page
+with pictures, which the build's end draws again with them. A full
 `CMD:IDLE` in the reader also waits for the look-ahead builds of the next chapters, which start
 1.5 s after a page appears and can take tens of seconds on a long book, and for a TrueType glyph store that still
 needs room made (a reclaim or an index rebuild, `CMD:TTF`) or still has its use counts to take (their block is
@@ -743,6 +749,40 @@ Replies: `SLEEP_OK`, `SLEEP_OK:screen T=<a>,<b>,<c> F=<a>,<b>,<c>,<d>`, `REBOOT_
   arrives on it), so nothing has to be reopened; a command sent right behind `REBOOT` is lost with
   the restart and gets no reply.
 
+### Panel waveform lab: `LAB`
+
+```
+CMD:LAB:LUT:<hex>
+CMD:LAB:REG:<hex>
+CMD:LAB:CANVAS:<gray>
+CMD:LAB:G16:<b1>,<b2>,<b3>:<w1>,<w2>,<w3>:<erase>:<paths>
+CMD:LAB:DRAW:<FULL|LUT>:<bg>:<x>,<y>,<w>,<h>,<c>;...
+```
+
+Development builds only (`#if SERIAL_TEST_API`). Drives raw panel frames and waveform parameters for
+the camera lab (`tools/camera-lab/`):
+
+- `LAB:LUT:<hex>` — loads an external LUT (up to 540 bytes, hex-encoded, in the panel driver's layout)
+  for subsequent `LAB:DRAW:LUT` frames. Allocates the LUT buffer on first use. Replies `LAB_OK:lut <bytes>`.
+- `LAB:REG:<hex>` — configures raw register writes (up to 64 bytes of `command, length, data...` records,
+  such as frame rate, source voltages, or VCOM) sent with every `LAB:DRAW:LUT` frame until the next
+  `LAB:REG` (an empty `<hex>` clears them). Replies `LAB_OK:reg <bytes>`, or `LAB_ERROR:registers not taken`
+  if the driver does not support `PanelDriver::setLabRegisters()`.
+- `LAB:CANVAS:<gray>` — fills the whole borrowed 8-bit canvas (`borrowGray8Canvas()`) with one uniform
+  level (`0..255`) and pushes it with `HALF_REFRESH` (`displayGray8Canvas()`). Replies `LAB_OK:<ms>`, or
+  `LAB_ERROR:...` if the panel has no 8-bit canvas or refuses the push.
+- `LAB:G16:<b1>,<b2>,<b3>:<w1>,<w2>,<w3>:<erase>:<paths>` — overrides a 16-level panel's black doses
+  (`b1..b3`, each `1..63`), white doses (`w1..w3`, each `1..63`), fast-turn erase (`0..63`), and level
+  paths until the next `LAB:G16` or reboot (`setGray16Calibration()`). `<paths>` is either 16 groups of
+  three digits (`0..3`: black dose, white dose, deep `0/1`, level 0 first) or a single 3-digit group
+  applied to all 16 levels. Replies `LAB_OK:g16`.
+- `LAB:DRAW:<FULL|LUT>:<bg>:<x>,<y>,<w>,<h>,<c>;...` — clears to `<bg>` (`0..3`) and draws semicolon-separated
+  rectangles in panel RAM coordinates where each code `<c>` is `RED * 2 + BW`. `FULL` writes the BW plane
+  and triggers `FULL_REFRESH`; `LUT` borrows the secondary buffer for the RED plane and calls
+  `displayLabFrame()` with the loaded LUT. Replies `LAB_OK:<ms>`.
+
+Malformed arguments or unsupported panel paths reply `LAB_ERROR:<reason>`.
+
 ### Motion sensor: `IMU`
 
 ```
@@ -767,8 +807,10 @@ CMD:BLE:YIELD
 CMD:BLE:KEYS
 ```
 
-Only in builds that link a Bluetooth LE host (`HalCapabilities::hasBleRadio()`: the S3 dev envs, `[ble_s3]` in
-`platformio.ini`, and the X3/X4 dev env `default`, `[ble_c3]`); elsewhere the command does not exist. `ON` asks the
+Available in development builds (`#if SERIAL_TEST_API`) that link a Bluetooth LE host
+(`#if FREEINK_CAP_BLE_HID_HOST`, `HalCapabilities::hasBleRadio()` — `[ble_s3]` and `[ble_c3]` in
+`platformio.ini`; release and RC builds also link the BLE host for user remotes, but exclude `CMD:BLE`
+because `SERIAL_TEST_API` is off). Elsewhere the command does not exist. `ON` asks the
 radio's owner (`src/BleRadio.h`) to start it and keep it up whatever the Bluetooth Remote setting says; `OFF` stops it, and a radio the setting wants (on, with a
 remote saved) starts again on the next pass. `YIELD` steps it aside as the reader's KOReader sync does when the heap has
 no room for both (`BleRadio::yieldForWifi`): it stays off until a Wi-Fi session has come and gone, or for 20 s if none
@@ -1172,11 +1214,11 @@ The commands act on a real device with a real user's books and settings:
 - **A book under `/test/` is a test book** in builds with the full API (in any case: `/TEST/` is
   the same folder on FAT, and the file browser opens it so): opening it records it neither in the
   recent books (Home, the library's Recent tab) nor in the reading stats. Both keep a fixed number
-  of books (10 and 100), and a test run that opened its books used to push the user's own out of
-  them. The rest is as for any book: its position is saved in its cache, `state.json` names it as
-  the book last open, and a per-book setting changed on it holds while it stays open, but is not
-  kept, since per-book settings live in the recent-books entry it does not get
-  (`SerialTestApi::isTestBook`).
+  of books (100 each: `RecentBooksFile::kSlotCount = 100`), and a test run that opened its books
+  used to push the user's own out of them. The rest is as for any book: its position is saved in its
+  cache, `state.json` names it as the book last open, and any per-book setting changed on it persists
+  in `overrides.bin` inside the book's cache directory (which is written for `/test/` books too;
+  `SerialTestApi::isTestBook`).
 - **Presses do what the user configured.** A double press of Power may be bound to sleep, a long
   Confirm to a sync. Check the binding with `GET` first, or bind it to something harmless for the
   test and restore it.
