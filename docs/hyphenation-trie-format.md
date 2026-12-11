@@ -82,6 +82,6 @@ byte (`python3 scripts/hyphenation_trie.py --check <hypher checkout>`). Hungaria
 A new language needs its entry in `LanguageRegistry.cpp` (letters, case, minima, whether its breaks show a hyphen),
 its code in `build_hyphenation_packs.py` and in `sd-fonts.yaml`, and its expected breaks for
 `test/hyphenation_store`: `test/hyphenation_store/resources/generate_pack_reference.py` runs Liang's algorithm over
-the language's patterns themselves. The language table holds 32 languages now, as many as `packMissing` has bits:
-the next one widens it.
+the language's patterns themselves. The sets of languages the firmware keeps are 64-bit (`LanguageBits`, a bit per
+table entry), so the table can hold 64; the build fails past that.
 

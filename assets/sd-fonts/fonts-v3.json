@@ -2267,6 +2267,20 @@
       ]
     },
     {
+      "name": "Hyphenation-Greek",
+      "description": "Hyphenation for books in Greek",
+      "format": "hyphenation",
+      "inDownloadAll": false,
+      "styles": [],
+      "files": [
+        {
+          "name": "Hyphenation-Greek/hyph-el.cphyph",
+          "size": 2052,
+          "crc32": 1927478515
+        }
+      ]
+    },
+    {
       "name": "Hyphenation-Gujarati",
       "description": "Hyphenation for books in Gujarati: lines break between syllables, without a hyphen",
       "format": "hyphenation",

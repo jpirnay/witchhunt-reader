@@ -104,7 +104,7 @@ CrossPoint, feature by feature: **[Feature comparison](docs/feature-comparison.m
 | Script | Languages (examples) | Layout | Fonts (Font Manager) | Hyphenation |
 | --- | --- | --- | --- | --- |
 | Latin, Cyrillic | English, German, French, Spanish, Vietnamese, Russian, Ukrainian, ... | full CSS layout, Vietnamese NFD recomposition | built in (Serif, Noto Sans), or any TrueType, OpenType or `.cpfont` | 20 languages; English built in, the others as downloadable packs |
-| Greek | Greek | full CSS layout, tonos-insensitive search | any TrueType or OpenType font with Greek letters; the built-in reading fonts have none | none yet |
+| Greek | Greek | full CSS layout, tonos-insensitive search | any TrueType or OpenType font with Greek letters; the built-in reading fonts have none | a downloadable pack, for monotonic and polytonic spelling |
 | Hebrew | Hebrew, Yiddish, Ladino, Judeo-Arabic | right to left, niqqud & cantillation, logical `יהוה` → `ה׳` (`U+05F3`), right-to-left page turns & progress bars | Noto Sans and Serif Hebrew (with IPA) | none |
 | Arabic script | Arabic, Persian, Urdu, Pashto, Sindhi, Kurdish (18+ languages) | right to left, HarfBuzz OpenType joining, language tags, tajweed spans, end-of-ayah & number signs, Arabic stem fitting | Noto Naskh Arabic, Noto Sans Arabic (with IPA) | none |
 | Indic, ten scripts | Hindi, Marathi, Nepali, Sanskrit, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Sinhala | OpenType shaping (conjuncts, reph, vowel signs), Indic inside RTL, Devanagari/Bengali headline stem fitting | Noto Sans and Serif per script (with IPA) | 12 languages, between syllables |
@@ -154,7 +154,7 @@ suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossIn
 * The most memory efficient reader might still be [MicroReader](https://github.com/CidVonHighwind/microreader) by CidVonHighwind
 * PDF and MOBI books; Thai, Lao, Khmer and Tibetan; Nastaliq for Urdu and kashida justification for Arabic.
 * Indic and Burmese book titles outside the reader draw in the font of the last book read, and are left out when it lacks
-  their script; hyphenation for Greek, Romanian and Kazakh. The full list: **[Current Limitations](USER_GUIDE.md#7-current-limitations--roadmap)**.
+  their script; hyphenation for Romanian and Kazakh. The full list: **[Current Limitations](USER_GUIDE.md#7-current-limitations--roadmap)**.
 
 All of them have their strengths and constraints (as has Witch reader), so they deserve a testrun before you decide which one is right for you
 

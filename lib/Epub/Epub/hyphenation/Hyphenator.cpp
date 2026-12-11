@@ -18,12 +18,12 @@ struct Iso639Mapping {
   const char* iso639_1;
 };
 static constexpr Iso639Mapping kIso639Mappings[] = {
-    {"eng", "en"}, {"fra", "fr"}, {"fre", "fr"}, {"deu", "de"}, {"ger", "de"}, {"rus", "ru"},
-    {"spa", "es"}, {"ita", "it"}, {"ukr", "uk"}, {"swe", "sv"}, {"pol", "pl"}, {"por", "pt"},
-    {"nld", "nl"}, {"dut", "nl"}, {"ces", "cs"}, {"cze", "cs"}, {"dan", "da"}, {"slv", "sl"},
-    {"lit", "lt"}, {"cat", "ca"}, {"bel", "be"}, {"fin", "fi"}, {"tur", "tr"}, {"asm", "as"},
-    {"ben", "bn"}, {"guj", "gu"}, {"hin", "hi"}, {"kan", "kn"}, {"mal", "ml"}, {"mar", "mr"},
-    {"ori", "or"}, {"ory", "or"}, {"pan", "pa"}, {"san", "sa"}, {"tam", "ta"}, {"tel", "te"}};
+    {"eng", "en"}, {"fra", "fr"}, {"fre", "fr"}, {"deu", "de"}, {"ger", "de"}, {"rus", "ru"}, {"spa", "es"},
+    {"ita", "it"}, {"ukr", "uk"}, {"swe", "sv"}, {"pol", "pl"}, {"por", "pt"}, {"nld", "nl"}, {"dut", "nl"},
+    {"ces", "cs"}, {"cze", "cs"}, {"dan", "da"}, {"slv", "sl"}, {"lit", "lt"}, {"cat", "ca"}, {"bel", "be"},
+    {"fin", "fi"}, {"tur", "tr"}, {"ell", "el"}, {"gre", "el"}, {"asm", "as"}, {"ben", "bn"}, {"guj", "gu"},
+    {"hin", "hi"}, {"kan", "kn"}, {"mal", "ml"}, {"mar", "mr"}, {"ori", "or"}, {"ory", "or"}, {"pan", "pa"},
+    {"san", "sa"}, {"tam", "ta"}, {"tel", "te"}};
 
 const LanguageHyphenator* Hyphenator::cachedHyphenator_ = nullptr;
 
