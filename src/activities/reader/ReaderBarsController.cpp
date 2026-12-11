@@ -503,7 +503,7 @@ void ReaderBarsController::activateFocus() {
   }
 }
 
-// Left/Right: along the row the cursor is on, stopping at its ends.
+// Left/Right: along the row the cursor is on, round its ends.
 void ReaderBarsController::moveAlongRow(const int step) {
   ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
   const uint8_t count = focus == Focus::Layout ? layoutTargets(all) : 0;
@@ -514,50 +514,26 @@ void ReaderBarsController::moveAlongRow(const int step) {
     case Focus::None:
       focus = Focus::Tabs;
       return;
-    // The top row runs back, title, light (where there is one), star.
-    case Focus::Exit:
-      if (step > 0) focus = Focus::Title;
-      return;
-    case Focus::Title:
-      if (step != 0) focus = step < 0 ? Focus::Exit : (info.hasLight ? Focus::Light : Focus::Star);
-      return;
-    case Focus::Light:
-      if (step != 0) focus = step < 0 ? Focus::Title : Focus::Star;
-      return;
-    case Focus::Star:
-      if (step < 0) focus = info.hasLight ? Focus::Light : Focus::Title;
-      return;
-    case Focus::Tabs: {
-      const int next = static_cast<int>(focusedTab) + step;
-      if (next >= 0 && next < kTabCount) focusedTab = static_cast<Tab>(next);
-      return;
-    }
-    case Focus::PrevChapter:
-      if (step > 0) focus = Focus::GoTo;
-      return;
-    case Focus::GoTo:
-      if (step != 0) focus = step < 0 ? Focus::PrevChapter : Focus::NextChapter;
-      return;
-    case Focus::NextChapter:
-      if (step < 0) focus = Focus::GoTo;
+    case Focus::Tabs:
+      focusedTab = static_cast<Tab>(ReaderLayoutSheet::alongRow(static_cast<int>(focusedTab), kTabCount, step));
       return;
     case Focus::Layout:
       if (step != 0) layoutFocus = ReaderLayoutSheet::targetAlong(all, count, layoutFocus, step);
       return;
+    case Focus::List:
+      listFocus = ReaderBarsLayout::listAlong(listFocus, now.listCount, columns, step);
+      return;
+    case Focus::Exit:
+    case Focus::Title:
+    case Focus::Light:
+    case Focus::Star:
+    case Focus::PrevChapter:
+    case Focus::GoTo:
+    case Focus::NextChapter:
     case Focus::SyncPull:
-      if (step > 0) focus = Focus::SyncPush;
-      return;
     case Focus::SyncPush:
-      if (step < 0) focus = Focus::SyncPull;
+      focus = ReaderBarsLayout::focusAlong(focus, info.hasLight, step);
       return;
-    case Focus::List: {
-      // Along a row of a two-column list; a one-column list has nothing beside a row.
-      const int next = listFocus + step;
-      if (columns > 1 && step != 0 && next >= 0 && next < now.listCount && next / columns == listFocus / columns) {
-        listFocus = static_cast<uint8_t>(next);
-      }
-      return;
-    }
   }
 }
 
