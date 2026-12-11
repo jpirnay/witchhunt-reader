@@ -168,7 +168,7 @@ with tempfile.TemporaryDirectory() as tmp:
     with open(os.path.join(out, "releases.json"), encoding="utf-8") as f:
         index = json.load(f)
     by_id = {p["id"]: p for p in index["packs"]}
-    check(len(packs) >= 40 and "German" in by_id and "Arabic" in by_id and "Greek" in by_id,
+    check(len(packs) >= 40 and "German" in by_id and "Arabic" in by_id and "Hindi" in by_id,
           "packs: stages UI, hyphenation and paired language packs")
     de = by_id["German"]
     check(de["ui"] and de["ui"]["dest"] == "/.crosspoint/lang/de.cplang"
@@ -184,7 +184,7 @@ with tempfile.TemporaryDirectory() as tmp:
           and "Portuguese" not in by_id,
           "packs: PortugueseBR and PortuguesePT both share hyph-pt.cphyph without an orphan Portuguese entry")
     check(by_id["Arabic"]["ui"] is not None and by_id["Arabic"]["hyph"] is None
-          and by_id["Greek"]["ui"] is None and by_id["Greek"]["hyph"] is not None,
+          and by_id["Hindi"]["ui"] is None and by_id["Hindi"]["hyph"] is not None,
           "packs: UI-only and hyphenation-only languages keep the missing side null")
     pack_files = [p[k]["file"] for p in index["packs"] for k in ("ui", "hyph") if p[k]]
     check(all(os.path.isfile(os.path.join(out, f)) for f in pack_files),

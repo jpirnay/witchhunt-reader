@@ -340,9 +340,9 @@ const fakePacks = [
     hyph: { name: 'hyph-de.cphyph', file: 'packs/hyphenation/hyph-de.cphyph', dest: '/.crosspoint/hyphenation/hyph-de.cphyph', size: 206000, sha256: 'c' },
   },
   {
-    id: 'Greek', label: 'Greek', locales: ['el'],
+    id: 'Hindi', label: 'Hindi', locales: ['hi'],
     ui: null,
-    hyph: { name: 'hyph-el.cphyph', file: 'packs/hyphenation/hyph-el.cphyph', dest: '/.crosspoint/hyphenation/hyph-el.cphyph', size: 2052, sha256: 'd' },
+    hyph: { name: 'hyph-hi.cphyph', file: 'packs/hyphenation/hyph-hi.cphyph', dest: '/.crosspoint/hyphenation/hyph-hi.cphyph', size: 222, sha256: 'd' },
   },
   {
     id: 'PortugueseBR', label: 'Portuguese (Brazil)', locales: ['pt-br'],
@@ -366,7 +366,7 @@ check(lib.defaultPackId(fakePacks, ['en-US']) === 'Arabic' && lib.defaultPackId(
   'packs: unmatched browser language falls back to first pack; empty list returns null');
 check(lib.packOptionText(fakePacks[1]) === 'German (UI + hyphenation)'
   && lib.packOptionText(fakePacks[0]) === 'Arabic (UI only)'
-  && lib.packOptionText(fakePacks[2]) === 'Greek (hyphenation only)',
+  && lib.packOptionText(fakePacks[2]) === 'Hindi (hyphenation only)',
   'packs: option labels tell which parts each language carries');
 check(lib.selectedPackEntries(fakePacks[1], { ui: true, hyph: true }).map((e) => e.name).join(',') === 'de.cplang,hyph-de.cphyph'
   && lib.selectedPackEntries(fakePacks[1], { ui: false, hyph: true }).map((e) => e.name).join(',') === 'hyph-de.cphyph'

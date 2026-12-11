@@ -1,6 +1,6 @@
 # Translators
 
-Below is a list of the people who have contributed translations. The 30 UI
+Below is a list of the people who have contributed translations. The 31 UI
 languages the firmware ships are the files in `lib/I18n/translations/`
 (English is the built-in source language); see [i18n.md](i18n.md) for how they
 are built.
@@ -16,10 +16,10 @@ Strings that exist only in this firmware (the Library, Diagnostics, plugins and 
 machine-translated in 2.40 and have not been reviewed by native speakers yet. Corrections are
 welcome.
 
-Chinese (Simplified), Japanese and Korean are machine translations of the whole UI, with no
+Chinese (Simplified), Japanese, Korean and Greek are machine translations of the whole UI, with no
 crosspoint-reader translation to start from. No native speaker has reviewed them yet; they are the
-translations that most need one. A change to them may need their UI fonts regenerated
-(see [i18n.md](i18n.md#chinese-japanese-and-korean)).
+translations that most need one. A change to the Chinese, Japanese or Korean one may need its UI
+fonts regenerated (see [i18n.md](i18n.md#chinese-japanese-and-korean)).
 
 ## Contributing
 

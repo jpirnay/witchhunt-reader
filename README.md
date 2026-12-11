@@ -113,7 +113,7 @@ CrossPoint, feature by feature: **[Feature comparison](docs/feature-comparison.m
 Shaping is OpenType, done once when a chapter is laid out and identical to HarfBuzz on the shipped fonts; bidi follows
 the Unicode 17 algorithm, with the book's `dir`, `<bdi>`, `<bdo>`, `unicode-bidi` and right-to-left page progression honoured.
 A book that needs a font or a hyphenation pack it does not have offers to download it when it opens. The interface is
-translated into 30 languages (among them Hebrew, Arabic and Persian, with a Saturday week-start option for calendars and
+translated into 31 languages (among them Greek, Hebrew, Arabic and Persian, with a Saturday week-start option for calendars and
 reading stats), and the on-screen keyboard offers 11 layouts — English, French, German, Spanish, Russian, Ukrainian,
 Belarusian, Kazakh, Hebrew, **live-joined Arabic** (with visual-to-logical RTL caret) and **Greek**. StarDict
 dictionaries work in horizontal and vertical text, automatically switch to the reading font for non-Latin/bilingual
