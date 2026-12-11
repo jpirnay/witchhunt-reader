@@ -366,6 +366,22 @@ class HalDisplay {
   // An async refresh keeps the live frame buffer in use, and the refresh pending, until it
   // completes -- for the whole waveform (the X3).
   bool asyncRefreshHoldsFrameBuffer() const;
+#if FREEINK_PLANE_DIAGNOSTICS
+  // Development diagnostics of the controller's RAM planes (freeink-sdk's FREEINK_PLANE_DIAGNOSTICS, the X4's SSD1677
+  // only; false elsewhere), for #1067's question: does the X4's RAM ping-pong keep RED, the previous-frame plane,
+  // current by itself? The serial test API's EPD command. The caller holds the render lock: nothing may draw or
+  // refresh meanwhile. See FreeInkDisplay::readControllerPlane and the calls after it.
+  using PlaneSink = void (*)(void* ctx, const uint8_t* bytes, uint16_t len);
+  // The B/W plane, or RED, in frame-buffer order and in the panel's polarity. About a second a plane.
+  bool readControllerPlane(bool previousFrame, PlaneSink sink, void* ctx);
+  // Writes the ping-pong bit and reads it back; true when it reads as asked. A restart sets it again.
+  bool setRamPingPong(bool on);
+  bool ramPingPongOn() const;
+  // While ping-pong reads on: no RED writes around a FAST, and fastRefreshNeedsHostFrame() false, so the reader
+  // treats the X4 as the X3. Returns trustsRamPingPong().
+  bool setTrustRamPingPong(bool on);
+  bool trustsRamPingPong() const;
+#endif
   // The card is on the panel's SPI bus, and a pending refresh needs that bus only to start and to finish: between the
   // two the controller runs the waveform from its own RAM, with its chip select released. Card work can then use the
   // waveform, if whoever waits for it does so without the bus lock (waitRefreshOffBus). The X4, on any of its three
