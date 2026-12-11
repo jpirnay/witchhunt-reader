@@ -4145,6 +4145,15 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     } else if (!cssStyle.hasMarginLeft()) {
       userAlignmentBlockStyle.marginLeft = listPadding;
     }
+  } else if (strcmp(name, "blockquote") == 0) {
+    // A margin on both sides in a browser, its default too; the book's own replaces it, side by side. 1 em, less where
+    // the text would be left under half the page (nested quotes, a small page).
+    // Ported from CrossInk 43b3a78a (Julia Nguyen / @uxjulia).
+    int insets = userAlignmentBlockStyle.totalHorizontalInset();
+    for (const auto& entry : self->blockInsetStack_) insets += entry.left + entry.right;
+    const auto margin = static_cast<int16_t>(std::clamp((self->viewportWidth / 2 - insets) / 2, 0, emSize));
+    if (!cssStyle.hasMarginLeft()) userAlignmentBlockStyle.marginLeft = margin;
+    if (!cssStyle.hasMarginRight()) userAlignmentBlockStyle.marginRight = margin;
   }
 
   // An element drawn as a box (borders, a background shade): its border joins its padding, which its content is laid
