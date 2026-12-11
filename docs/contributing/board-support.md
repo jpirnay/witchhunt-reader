@@ -341,7 +341,7 @@ What ran on 2026-12-11, over USB with the serial test API unless it says otherwi
 | Hardware clock | reads; wrong until the first time sync | yes |
 | Motion sensor | sane values | none fitted |
 | Front light, Wi-Fi scan | no light; scan not run | both |
-| Touch | none fitted | yes, by hand; the Home key not tried |
+| Touch | none fitted | yes, by hand; Home key too: tap Confirm, hold Back |
 | Four orientations | the reader page | the reader page and its bars |
 | Key hints | at the keys, as measured on the case | at the keys, as measured on the case |
 | USB Drive on Linux: 6 MB written and read back, 25 s mounted and idle, ejected, back on the serial port | yes | yes |
@@ -349,7 +349,7 @@ What ran on 2026-12-11, over USB with the serial test API unless it says otherwi
 | On battery: sleep and wake by Power, touch after the wake | not run | yes, by hand |
 | OTA, battery life | not run | not run |
 
-What is marked "not run" or "not tried" is still owed. What else is known to be missing:
+What is marked "not run" is still owed. What else is known to be missing:
 [future work](../future_work/newer-boards.md).
 
 ## Experimental boards

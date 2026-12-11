@@ -21,15 +21,6 @@ BOARDS" line in `platformio.ini` without `-DCROSSPOINT_EXPERIMENTAL_BOARD=1`, an
 `.github/workflows/release*.yml` and `flasher/lib.js`. The README table, the user guide and
 [Board Support](../contributing/board-support.md) move it to the supported boards.
 
-## EEGO A4: to check on the unit
-
-- **The round touch key below the screen.** The unit here has it; nobody has pressed it on our firmware yet. A tap
-  should be Confirm and a hold Back, each logged as `[BTN] HOMEKEY`. The driver knows the key by one raw position of
-  the touch controller (`pollGslx680()`: 0x3a0, 0x20, the one the stock firmware tests for), and drops everything
-  else past the glass. It matters more than a shortcut would: with the profile's `hasHomeKey` set, Power does not
-  stand in for Confirm and Back, and Touch Lock counts on the key to be switched off again
-  (`CrossPointSettings::touchLockCanBeLifted()`).
-
 ## X4 Classic: with the next SDK resync
 
 FreeInk has reworked the UC8179's and UC8279's text path on the X4 Pro and the X4 Classic to follow stock 26120701:
