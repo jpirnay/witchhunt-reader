@@ -410,7 +410,7 @@ void WebDAVHandler::handlePut(WebServer& s) {
     return;
   }
 
-  clearBookCacheIfNeeded(path);
+  clearBookCacheIfNeeded(path, BookCache::Keep::ReadingState);
   s.send(_putExisted ? 204 : 201);
   LOG_DBG("DAV", "PUT complete: %s", path.c_str());
 }
@@ -460,7 +460,7 @@ void WebDAVHandler::handleDelete(WebServer& s) {
   } else {
     file.close();
     if (Storage.remove(path.c_str())) {
-      clearBookCacheIfNeeded(path);  // where the book was left goes only with the book
+      clearBookCacheIfNeeded(path, BookCache::Keep::Nothing);  // where the book was left goes only with the book
       s.send(204);
     } else {
       s.send(500, "text/plain", "Failed to delete file");
@@ -564,9 +564,10 @@ void WebDAVHandler::handleMove(WebServer& s) {
   const bool success = FileReplace::replace(srcPath.c_str(), dstPath.c_str());
 
   if (success) {
-    // The book replaced takes its reading state with it, once it really is gone.
-    if (dstExists) clearBookCacheIfNeeded(dstPath);
-    // Like a move in the File Manager: the book keeps its position, bookmarks and stats.
+    // The reading state of the book replaced stays for the one that takes its place...
+    if (dstExists) clearBookCacheIfNeeded(dstPath, BookCache::Keep::ReadingState);
+    // ...unless that one was opened here under its old path. Like a move in the File Manager: a book keeps its
+    // position, bookmarks and stats.
     BookRelocation::moved(srcPath.c_str(), dstPath.c_str());
     s.send(dstExists ? 204 : 201);
   } else {
@@ -672,10 +673,10 @@ void WebDAVHandler::handleCopy(WebServer& s) {
   if (!dstFile.close()) copyOk = false;
 
   if (copyOk && FileReplace::replace(tempPath.c_str(), dstPath.c_str())) {
-    // As after a PUT: what the reader kept for a book at this path (position, bookmarks, laid-out
-    // chapters) is not about these bytes. A book copied over another used to keep the other's.
+    // As after a PUT: the laid-out chapters and the covers kept for a book at this path are not
+    // about these bytes. A book copied over another used to keep the other's.
     // Ported from crosspoint-reader PR #4472 by Justin Mitchell (@itsthisjustin).
-    clearBookCacheIfNeeded(dstPath);
+    clearBookCacheIfNeeded(dstPath, BookCache::Keep::ReadingState);
     s.send(dstExists ? 204 : 201);
   } else {
     Storage.remove(tempPath.c_str());

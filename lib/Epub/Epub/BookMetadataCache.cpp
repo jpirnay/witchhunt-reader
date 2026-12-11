@@ -108,12 +108,12 @@ bool BookMetadataCache::beginContentOpfPass() {
 }
 
 bool BookMetadataCache::endContentOpfPass() {
+  bool written = true;
   if (spineWriter_.has_value()) {
-    spineWriter_->flush();
+    written = spineWriter_->flush();
     spineWriter_.reset();
   }
-  spineFile.close();
-  return true;
+  return spineFile.close() && written;
 }
 
 bool BookMetadataCache::beginTocPass(BuildArena* scratch) {
@@ -300,20 +300,21 @@ void BookMetadataCache::resolvePendingTocEntries() {
 
 bool BookMetadataCache::endTocPass() {
   resolvePendingTocEntries();
+  bool written = true;
   if (tocWriter_.has_value()) {
-    tocWriter_->flush();
+    written = tocWriter_->flush();
     tocWriter_.reset();
   }
   if (tocSpineWriter_.has_value()) {
-    tocSpineWriter_->flush();
+    if (!tocSpineWriter_->flush()) written = false;
     tocSpineWriter_.reset();
   }
   spineScanReader_.reset();  // views spineFile, so dropped before it closes
-  tocFile.close();
-  if (tocSpineFile_) tocSpineFile_.close();
+  if (!tocFile.close()) written = false;
+  if (tocSpineFile_ && !tocSpineFile_.close()) written = false;
   spineFile.close();
   tocScratch_ = nullptr;
-  return true;
+  return written;
 }
 
 bool BookMetadataCache::endWrite() {
@@ -331,18 +332,19 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   LOG_DBG("BMC", "buildBookBin start: free=%lu contig=%lu", static_cast<unsigned long>(esp_get_free_heap_size()),
           static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
   // Open all three files, writing to meta, reading from spine and toc
-  if (!Storage.openFileForWrite("BMC", cachePath + bookBinFile, bookFile)) {
-    return false;
-  }
-
+  const std::string bookBinPath = cachePath + bookBinFile;
   if (!Storage.openFileForRead("BMC", cachePath + tmpSpineBinFile, spineFile)) {
-    bookFile.close();
     return false;
   }
 
   if (!Storage.openFileForRead("BMC", cachePath + tmpTocBinFile, tocFile)) {
-    bookFile.close();
     spineFile.close();
+    return false;
+  }
+
+  if (!Storage.openFileForWrite("BMC", bookBinPath, bookFile)) {
+    spineFile.close();
+    tocFile.close();
     return false;
   }
 
@@ -462,9 +464,11 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   // (https://github.com/crosspoint-reader/crosspoint-reader/issues/134).
   if (!zip.open()) {
     LOG_ERR("BMC", "Could not open EPUB zip for size calculations");
+    bookWriter.discard();
     bookFile.close();
     spineFile.close();
     tocFile.close();
+    Storage.remove(bookBinPath.c_str());
     return false;
   }
 
@@ -566,15 +570,23 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
 
   // Patch tocReliable placeholder in header A. Everything buffered must be on disk before the
   // out-of-band seek writes through the raw file handle.
-  bookWriter.flush();
-  bookFile.seek(tocReliableHeaderPos);
-  serialization::writePod(bookFile, static_cast<uint8_t>(tocReliable ? 1 : 0));
+  const uint8_t reliable = tocReliable ? 1 : 0;
+  bool written = bookWriter.flush() && bookFile.seek(tocReliableHeaderPos) &&
+                 bookFile.write(&reliable, sizeof(reliable)) == sizeof(reliable);
 
-  bookFile.close();
+  written = bookFile.close() && written;
   spineFile.close();
   tocFile.close();
   tocSpineReader.reset();
   if (haveTocSpines) tocSpineIn.close();
+
+  if (!written) {
+    // A card with no room left, mostly. What is there starts with the current version, so it would be taken for the
+    // book's index on every later open.
+    LOG_ERR("BMC", "Could not write all of book.bin");
+    Storage.remove(bookBinPath.c_str());
+    return false;
+  }
 
   LOG_DBG("BMC", "Successfully built book.bin");
   LOG_DBG("BMC", "buildBookBin end: free=%lu contig=%lu", static_cast<unsigned long>(esp_get_free_heap_size()),
@@ -782,12 +794,34 @@ bool BookMetadataCache::readLanguage(const std::string& cachePath, std::string& 
   return ok;
 }
 
+bool BookMetadataCache::endsWithItsLastRecord() {
+  const uint32_t size = static_cast<uint32_t>(bookFile.size());
+  const uint32_t entries = static_cast<uint32_t>(spineCount) + tocCount;
+  const uint32_t lutEnd = lutOffset + static_cast<uint32_t>(sizeof(uint32_t)) * entries;
+  if (bookFile.position() != lutOffset || lutEnd > size) return false;
+  if (entries == 0) return lutEnd == size;
+  if (!bookFile.seek(lutEnd - sizeof(uint32_t))) return false;
+  uint8_t window[128];
+  serialization::BufferedFileReader in(bookFile, window, sizeof(window));
+  uint32_t record = 0;
+  if (!in.readPod(record) || record < lutEnd || record >= size) return false;
+  in.seek(record);
+  // A TOC entry's title, href and anchor, or a spine item's href; then the fields of fixed size.
+  const bool isToc = tocCount > 0;
+  for (int i = 0; i < (isToc ? 3 : 1); i++) {
+    uint32_t length = 0;
+    if (!in.readPod(length) || length > size) return false;
+    in.seek(in.position() + length);
+  }
+  return in.position() + (isToc ? TOC_FIXED_BYTES : BOOK_SPINE_FIXED_BYTES) == size;
+}
+
 bool BookMetadataCache::load() {
   if (!Storage.openFileForRead("BMC", cachePath + bookBinFile, bookFile)) {
     return false;
   }
 
-  uint8_t version;
+  uint8_t version = 0;
   serialization::readPod(bookFile, version);
   if (version != BOOK_CACHE_VERSION) {
     LOG_DBG("BMC", "Cache version mismatch: expected %d, got %d", BOOK_CACHE_VERSION, version);
@@ -798,7 +832,7 @@ bool BookMetadataCache::load() {
   serialization::readPod(bookFile, lutOffset);
   serialization::readPod(bookFile, spineCount);
   serialization::readPod(bookFile, tocCount);
-  uint8_t tocReliableByte;
+  uint8_t tocReliableByte = 0;
   serialization::readPod(bookFile, tocReliableByte);
   tocReliable = (tocReliableByte != 0);
 
@@ -815,6 +849,12 @@ bool BookMetadataCache::load() {
   coreMetadata.pageProgression = pageProgression <= static_cast<uint8_t>(PageProgression::Rtl)
                                      ? static_cast<PageProgression>(pageProgression)
                                      : PageProgression::Default;
+
+  if (!endsWithItsLastRecord()) {
+    LOG_ERR("BMC", "book.bin is not whole (%u B): built again", static_cast<unsigned>(bookFile.size()));
+    bookFile.close();
+    return false;
+  }
 
   loaded = true;
   LOG_DBG("BMC", "Loaded cache data: %d spine, %d TOC entries", spineCount, tocCount);

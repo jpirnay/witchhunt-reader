@@ -168,7 +168,7 @@ When a file of the same name is already in the folder, you are asked what to do:
 
 ![Replace, Keep both or Skip](images/web/upload-clash.png)
 
-- **Replace** overwrites the file on the card;
+- **Replace** overwrites the file on the card. A book replaced keeps its reading position and bookmarks;
 - **Keep both** saves the upload as "name (2)";
 - **Skip** leaves this file out.
 
