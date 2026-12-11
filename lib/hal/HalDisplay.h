@@ -115,6 +115,13 @@ class HalDisplay {
   // after any refresh still going onto the panel. RAM and the previous frame stay. Loop task, with
   // the render lock held and no render pass in flight.
   void powerOffPanelBetweenFrames();
+  // Powers the panel down once its last refresh is old enough (HalCapabilities::panelRestsPoweredOff); the driver
+  // counts, and does nothing until then. Same caller as powerOffPanelBetweenFrames().
+  void restPanel();
+  // The panel measures its own VCOM voltage (the EEGO A4): true until enough readings are stored, and one reading,
+  // which takes about 9 s and lightens what is on screen, so call it just before the screen is redrawn.
+  bool wantsVcomReading() const;
+  void refreshVcom();
   void deepSleep();
   // A page turn's refresh is coming: start the panel's power-on now, so it runs while the page is drawn (the sunlight
   // fading fix powers the panel down after every refresh). Nothing when the rails are up.
@@ -264,6 +271,9 @@ class HalDisplay {
   // True while a book page is rendered and shown: panels with a reading waveform (the Picco's) use it. It does
   // not switch one-pass text on. See ReaderUtils::ReaderRefreshScope.
   void setReaderRefresh(bool reading);
+  // Every gray level in the gray passes drawn over a black and white frame. The EEGO A4's panel otherwise draws the
+  // dark one black, which suits text and costs a picture a tone. No-op elsewhere. Held by OverlayFullToneScope.
+  void setOverlayFullTone(bool fullTone);
   // One-pass text on a board without the memory to stage planes (the X3, the X4): see
   // FreeInkDisplay::beginOnePassMask(). The mask is the buffer that held the frame on screen; null sends the
   // caller down its two-pass path.
@@ -396,3 +406,12 @@ class HalDisplay {
 };
 
 extern HalDisplay display;
+
+// Holds every gray level of the panel for a picture's gray pass, or not when `on` is false (a page of text).
+// From CrossPoint Reader's FullToneScope (EpubReaderActivity, Justin Mitchell).
+struct OverlayFullToneScope {
+  explicit OverlayFullToneScope(const bool on) { display.setOverlayFullTone(on); }
+  ~OverlayFullToneScope() { display.setOverlayFullTone(false); }
+  OverlayFullToneScope(const OverlayFullToneScope&) = delete;
+  OverlayFullToneScope& operator=(const OverlayFullToneScope&) = delete;
+};

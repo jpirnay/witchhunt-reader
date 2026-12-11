@@ -25,18 +25,17 @@ requests (where they may or may not be used).
 | LilyGo T5S3 Pro | ESP32-S3 | yes | PSRAM, clock chip, reading light |
 | Murphy M3 | ESP32-S3 | yes | PSRAM, clock chip, reading light |
 | BOOX Picco | ESP32-S3 | yes | PSRAM, clock chip, reading light, slide switch, motion sensor (tilt page turns, auto-rotate) |
+| Xteink X4 Classic | ESP32-S3 | no | PSRAM, clock chip, motion sensor |
+| EEGO Reader A4 | ESP32-S3 | yes | PSRAM, clock chip, reading light on some units |
 
-**Experimental:** every release also has builds for three boards nobody on this project has run Witch Reader on. They
-come from the board descriptions in the shared SDK, are compiled with every change, and are offered because people
-asked for them. Expect rough edges: a build may not start, sleep or wake properly. Back up the whole flash before the
-first install, and [tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works and what does not.
-What is known to be missing: [Experimental boards](docs/contributing/board-support.md#experimental-boards).
+The X4 Classic and the EEGO A4 are new here: what has been tried on them, and what has not, is in
+[Board Support](docs/contributing/board-support.md#xteink-x4-classic-and-eego-reader-a4).
 
-| Device | Chip | Touch | Release files |
-| --- | --- | --- | --- |
-| Xteink X4 Classic | ESP32-S3 | no | `firmware-x4c.bin`, `full-install-x4c.bin` |
-| Seeed reTerminal Sticky | ESP32-S3 | yes | `firmware-sticky.bin`, `full-install-sticky.bin` |
-| EEGO Reader A4 | ESP32-S3 | yes | `firmware-eego_a4.bin`, `full-install-eego_a4.bin` |
+**Experimental:** every release also has a build for the **Seeed reTerminal Sticky** (ESP32-S3, touch), which has not
+been run here: `firmware-sticky.bin` and `full-install-sticky.bin`. It comes from the board description in the shared
+SDK, is compiled with every change, and is offered because people asked for it. Expect rough edges: it may not start,
+sleep or wake properly. Back up the whole flash before the first install, and
+[tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works and what does not.
 
 **Everything runs on the X3 and X4 as well.** The two ESP32-C3 boards have no PSRAM, and still get the whole reader:
 TrueType and OpenType fonts, every script below with OpenType shaping and bidi, vertical Chinese, Japanese and Korean,

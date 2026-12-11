@@ -364,6 +364,9 @@ class HalGPIO {
   int8_t touchPulseWakePin() const;
   bool armTouchPulseWake() const;
   void touchPulseWakeDone(bool gpioWake) const;
+  // Deep sleep's last word to the touch controller: the EEGO A4's is halted and held in reset, or it goes on drawing
+  // current through the sleep. Ends the I2C bus, so nothing may use it afterwards; the input sampler is stopped.
+  void parkTouchForSleep();
   // True only on a controller that reports more than one contact (GT911). Gates
   // the two-finger gestures out of the settings screen on single-contact panels,
   // where they could never fire.

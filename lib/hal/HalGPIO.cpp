@@ -900,6 +900,12 @@ bool HalGPIO::armTouchPulseWake() const { return inputMgr.armTouchPulseWake(); }
 
 void HalGPIO::touchPulseWakeDone(const bool gpioWake) const { inputMgr.touchPulseWakeDone(gpioWake); }
 
+void HalGPIO::parkTouchForSleep() {
+  // Only the A4's controller: the SDK also has a sleep for the Picco's, which has not been tried on one here.
+  if (BoardConfig::ACTIVE.touch.controller != BoardConfig::TouchController::Gslx680) return;
+  if (!inputMgr.prepareForDeepSleep()) LOG_ERR("GPIO", "The touch controller did not take its halt command");
+}
+
 bool HalGPIO::supportsMultiTouch() const { return inputMgr.supportsMultiTouch(); }
 
 bool HalGPIO::hasHomeKey() const { return BoardConfig::hasHomeKey(); }

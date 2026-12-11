@@ -3,6 +3,7 @@
 #include <cstddef>
 
 #include "components/themes/ButtonGeometry.h"
+#include "components/themes/HintLayout.h"
 // Where the strip LANDED, for touch. Kept separate (and Arduino-free) from where the boxes
 // GO, which is what this header decides; included here so themes get both from one include.
 #include "components/themes/ButtonHintStrip.h"
@@ -44,7 +45,12 @@ inline void positions(int screenWidth, int buttonWidth, const int (&tunedX4)[4],
   // board, so ask ButtonGeometry rather than inferring it from the panel width.
   // Width still selects WHICH tuned set, because the two strip boards differ only
   // in how wide their panel is.
-  if (ButtonGeometry::forActiveBoard().legacyStrip) {
+  const ButtonGeometry::Layout keys = ButtonGeometry::forActiveBoard();
+  if (keys.bottomKeysMeasured()) {
+    HintLayout::bottomAtKeys(screenWidth, buttonWidth, keys.bottomKeys, out);
+    return;
+  }
+  if (keys.legacyStrip) {
     const int* tuned = screenWidth == TUNED_WIDTH_X3 ? tunedX3 : tunedX4;
     for (int i = 0; i < 4; ++i) out[i] = tuned[i];
     return;
@@ -58,6 +64,23 @@ inline void positions(int screenWidth, int buttonWidth, const int (&tunedX4)[4],
   for (int i = 0; i < 4; ++i) {
     out[i] = gap + i * (buttonWidth + gap);
   }
+}
+
+// The side hint boxes of a board whose keys stand apart: on the two side edges, or on one at measured heights. (The
+// rest get the X4's stacked pair.) In the panel's portrait frame, `panelHeight` tall.
+inline HintLayout::Stack sideBoxes(const int panelHeight, const int base, const int needed,
+                                   const HintLayout::Span span) {
+  constexpr int tunedY = 155;  // the X3's, read off the device; the X4 Pro's keys are as high up
+  constexpr int gap = 5;
+  const ButtonGeometry::Layout keys = ButtonGeometry::forActiveBoard();
+  if (!keys.sideKeysMeasured) {
+    const HintLayout::Box box = HintLayout::sideCentred(tunedY + base / 2, base, needed, span);
+    return {box, box};
+  }
+  const int up = keys.up.fromTop(panelHeight);
+  const int down = keys.down.fromTop(panelHeight);
+  if (keys.up.edge == keys.down.edge) return HintLayout::sideAtKeys(up, down, gap, base, needed, span);
+  return {HintLayout::sideAtKey(up, base, needed, span), HintLayout::sideAtKey(down, base, needed, span)};
 }
 
 }  // namespace ButtonHintLayout

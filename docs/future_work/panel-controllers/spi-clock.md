@@ -18,7 +18,8 @@ Part of [Panel controllers](../panel-controllers.md).
 - **X4 Pro and X4 Classic SSD1677 units at 10 MHz**, half the sheet's 20 MHz. The clock is shared with the UC8179
   and UC8279 batches of the same boards. Upstream moved every Xteink profile to 10 MHz in 39606d5 (2026-09-09); the
   commit gives no reason. Before it, the X4 Pro profile ran 20 MHz and noted that the OEM firmware clocks the panel
-  at 5 MHz. Ask upstream why before changing it.
+  at 5 MHz. Ask upstream why before changing it. Upstream went to 16 MHz for all of them in `a09064e9` (2026-12-10),
+  again without a reason; the next SDK resync brings it.
 - **UltraChip parts on a C3 X4** (UC8179 or UC8279 units that the boot probe promotes) inherited the profile's
   40 MHz until the cap below. No such unit has run here at either clock.
 

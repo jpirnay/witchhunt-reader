@@ -639,7 +639,8 @@ What every merge of upstream's display code must carry, from the review of its c
   keep the overrides.
 - `Uc8179Driver` stayed ours: upstream reworked its charge-map text path, which `witchhunt` replaced with
   `RestTextAa`. Upstream's deferred DTM1 restore (`c0d0c5d5`) is not taken; the datasheet plan's Task 6 ports the idea
-  ([panel-controllers.md](panel-controllers.md)).
+  ([panel-controllers.md](panel-controllers.md)). Its rework of December 2026 is under
+  [X4 Classic](newer-boards.md#x4-classic-with-the-next-sdk-resync).
 - Upstream's text-AA changes for the SSD1677 and the UC8279 (`e06a010f`, `52287edb`, `ffbb9a24`, `5cc4da3c`) are
   merged and unreached: they run only from `beginGrayscale(Overlay)` and the gray window. The review rated `ffbb9a24`
   (gray held across page turns; the first FAST after a text page made a HALF) as not to adopt, so read it again before

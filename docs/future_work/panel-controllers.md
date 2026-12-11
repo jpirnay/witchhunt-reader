@@ -35,7 +35,8 @@ under `freeink-sdk/`.
   - Task 9 (the Picco powers on early and does not wait for its power-off; freeink-sdk #15) and Task 10 (the Murphy's
     reset settle; freeink-sdk #13) are merged and in the pinned SDK.
   - Task 8 (idle power-off on the X4, X4 Pro and X4 Classic) has its SDK half (freeink-sdk #16). The firmware does
-    not switch it on: `HalCapabilities::powersPanelOffWhenIdle()` names the Murphy, the X3 and the EEGO A4.
+    not switch it on: `HalCapabilities::powersPanelOffWhenIdle()` names the Murphy and the X3 (the EEGO A4 has a rule of its own,
+    `panelRestsPoweredOff()`).
   - Task 6 (the UC8179 without its repeated DTM1 uploads), Task 7 (the X3 without the uploads its chip already holds)
     and Task 11 (the X3's fixed waits) are not in the pinned SDK.
 - The sheets, and why the X3's chip is a UC8179c: [vendor/README.md](../vendor/README.md). Which board carries which

@@ -66,7 +66,7 @@ Ask in order; stop at the first yes.
 
 ## The S3 boards
 
-The X4 Pro, T5S3, Murphy, and BOOX Picco — plus the three experimental S3 boards (`x4c`, `sticky`, `eego_a4`) — have 8 MB of PSRAM. Logic must still fit the X3, but do not hold the S3s to
+The X4 Pro, T5S3, Murphy, BOOX Picco, X4 Classic and EEGO A4 — plus the experimental Sticky — have 8 MB of PSRAM. Logic must still fit the X3, but do not hold the S3s to
 the X3's budget when PSRAM makes something faster or more robust. Gate the choice on a capability in
 `HalCapabilities` (`keepsSecondaryBuffer()` and `decodesThroughRefresh()` are the existing examples),
 never on a board name. S3 boards never release the secondary framebuffer.

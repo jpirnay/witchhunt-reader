@@ -84,7 +84,7 @@ callback behaviour, not just the logging.
 - **A Range request bounds the record.** The server cannot send more than the range asked for, so
   an https download comes in HTTP Range chunks (`lib/SecureNet`: `HttpRange`, `RangeDownload`)
   whenever the largest free block is under `http_range::STREAM_MIN_LARGEST_BLOCK` (40 KB), which in
-  practice means the C3 boards. PSRAM S3 boards (X4 Pro, T5S3, Murphy M3, BOOX Picco, and the experimental S3 targets) stream whole responses.
+  practice means the C3 boards. The S3 boards, which have PSRAM, stream whole responses.
   - Chunks come from `CHUNK_LADDER` (6, 4, 3, 2, 1 KB), sized from the largest free block before
     each request, over one kept-alive connection. 6 KB is the start because the first 8 KB request
     of every download failed on the X3.
