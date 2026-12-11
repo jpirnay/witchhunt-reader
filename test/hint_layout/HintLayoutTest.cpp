@@ -88,6 +88,50 @@ TEST(HintLayoutSide, CentredBoxGrowsBothWaysWithinTheStretch) {
   EXPECT_EQ(2 * (centre - span.top), capped.height);
 }
 
+// The EEGO A4, 768 px tall: Up 9 mm and Down 26 mm down its right edge, 87 and 250 px.
+TEST(HintLayoutSide, KeysOnOneEdgeEachHaveTheBoxAtTheirHeight) {
+  // Nothing in the way (landscape): both centred on their keys.
+  const HintLayout::Span free = HintLayout::sideFreeSpan(768, kStrip, kHeader, HintLayout::HeaderEdge::None);
+  const auto landscape = HintLayout::sideAtKeys(87, 250, kSideGap, kSideBase, /*needed=*/40, free);
+  EXPECT_EQ(87 - kSideBase / 2, landscape.up.y);
+  EXPECT_EQ(250 - kSideBase / 2, landscape.down.y);
+  EXPECT_EQ(kSideBase, landscape.up.height);
+  EXPECT_EQ(kSideBase, landscape.down.height);
+
+  // Portrait: Up's key is beside the header, so its box starts right under it. Down's does not move.
+  const HintLayout::Span portrait = HintLayout::sideFreeSpan(768, kStrip, kHeader, HintLayout::HeaderEdge::PanelTop);
+  const auto upright = HintLayout::sideAtKeys(87, 250, kSideGap, kSideBase, /*needed=*/40, portrait);
+  EXPECT_EQ(kHeader, upright.up.y);
+  EXPECT_EQ(250 - kSideBase / 2, upright.down.y);
+}
+
+// Long labels: the boxes stay apart and inside the stretch, whatever their keys' heights are.
+TEST(HintLayoutSide, LongLabelsOnOneEdgeNeverOverlap) {
+  const HintLayout::Span span = HintLayout::sideFreeSpan(768, kStrip, kHeader, HintLayout::HeaderEdge::PanelTop);
+  for (const int needed : {40, 120, 200, 1000}) {
+    for (const int upCentre : {0, 87, 400, 700}) {
+      for (const int downCentre : {100, 250, 760}) {
+        const auto boxes = HintLayout::sideAtKeys(upCentre, downCentre, kSideGap, kSideBase, needed, span);
+        EXPECT_GE(boxes.up.y, span.top);
+        EXPECT_GE(boxes.down.y, boxes.up.y + boxes.up.height + kSideGap);
+        EXPECT_LE(boxes.down.y + boxes.down.height, span.bottom);
+        EXPECT_EQ(boxes.up.height, boxes.down.height);
+      }
+    }
+  }
+}
+
+// A panel 800 px tall with a key on each edge (the X4 Classic's are at 238).
+TEST(HintLayoutSide, AKeyAloneOnItsEdgeHasTheBoxAtItsHeight) {
+  const HintLayout::Span span = HintLayout::sideFreeSpan(kPanel, kStrip, kHeader, HintLayout::HeaderEdge::PanelTop);
+  EXPECT_EQ(238 - kSideBase / 2, HintLayout::sideAtKey(238, kSideBase, /*needed=*/40, span).y);
+  EXPECT_EQ(563 - 60, HintLayout::sideAtKey(563, kSideBase, /*needed=*/120, span).y);
+  // Never out of the stretch.
+  EXPECT_EQ(span.top, HintLayout::sideAtKey(10, kSideBase, /*needed=*/40, span).y);
+  const auto low = HintLayout::sideAtKey(790, kSideBase, /*needed=*/40, span);
+  EXPECT_EQ(span.bottom, low.y + low.height);
+}
+
 // The one sizing rule both strips share: as far as the label needs, never below the tuned box,
 // never past the room -- and when even the tuned box does not fit the room, the tuned box wins.
 TEST(HintLayout, GrowStaysWithinTheTunedSizeAndTheRoom) {
@@ -127,6 +171,24 @@ TEST(HintLayoutBottom, FittingLabelsKeepTheTunedLayout) {
   expectTunedLayoutKept(528, 80, kLyraX3);
   expectTunedLayoutKept(480, 106, kBaseX4);
   expectTunedLayoutKept(540, 80, kEvenT5S3);
+}
+
+// The X4 Classic's two rockers below its 480 px panel: Back, Select, Left, Right at 10, 20, 35 and 45 of its 54 mm.
+TEST(HintLayoutBottom, MeasuredKeysHaveTheirBoxesOverThem) {
+  constexpr int keys[HintLayout::BOTTOM_COUNT] = {185, 370, 648, 833};
+  int out[HintLayout::BOTTOM_COUNT];
+  // Lyra's boxes are narrower than the keys lie apart: each is centred over its own.
+  HintLayout::bottomAtKeys(480, 80, keys, out);
+  for (int i = 0; i < HintLayout::BOTTOM_COUNT; ++i) EXPECT_NEAR(480 * keys[i] / 1000, out[i] + 40, 1) << "box " << i;
+  expectTunedLayoutKept(480, 80, out);
+  // Classic's are wider: a pair shares its border, over the middle of its rocker.
+  HintLayout::bottomAtKeys(480, 106, keys, out);
+  EXPECT_EQ(out[0] + 105, out[1]);
+  EXPECT_EQ(out[2] + 105, out[3]);
+  EXPECT_NEAR(480 * 15 / 54, out[1], 1);
+  EXPECT_NEAR(480 * 40 / 54, out[3], 1);
+  EXPECT_LE(out[3] + 106, 480);
+  expectTunedLayoutKept(480, 106, out);
 }
 
 // A fair quarter: what is left once the gaps and margins are out, split four ways.

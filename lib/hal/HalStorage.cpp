@@ -1117,6 +1117,11 @@ size_t HalFile::write(const void* buf, size_t count) {
 }
 size_t HalFile::write(const uint8_t* buf, size_t count) { return write(static_cast<const void*>(buf), count); }
 size_t HalFile::write(uint8_t b) { return write(static_cast<const void*>(&b), 1); }
+bool HalFile::truncate(const uint64_t length) {
+  HalStorage::StorageLock lock;
+  assert(impl != nullptr);
+  return impl->file.truncate(impl->cipher ? length + kCipherHeader : length);
+}
 bool HalFile::rename(const char* newPath) {
   Storage.noteContentChange(nullptr);  // the old path is not known here
   HalStorage::StorageLock lock;

@@ -56,9 +56,9 @@ Notes on single files:
 | LilyGo T5S3 | none on glass: ED047TC2 panel, TPS65185 PMIC | `ED047TC1.pdf` (sibling panel), `TPS65185.pdf` |
 | Murphy M3 | UC8253 | `UC8253.pdf` |
 | Onyx BOOX Picco | SSD2677 (SE0400NQW47 panel), SSD1677 (others) | `SSD2677.pdf`, `ssd1677.pdf` |
-| Xteink X4 Classic (experimental) | SSD1677, UC8179 or UC8279 | as X4 |
+| Xteink X4 Classic | SSD1677, UC8179 or UC8279 | as X4 |
 | Seeed reTerminal Sticky (experimental) | SSD1677, SSD2677 on newer units | `ssd1677.pdf`, `SSD2677.pdf` |
-| EEGO Reader A4 (experimental) | UC8279C | none |
+| EEGO Reader A4 | UC8279C | none |
 
 ## Xteink X3: use the UC8179c sheet
 

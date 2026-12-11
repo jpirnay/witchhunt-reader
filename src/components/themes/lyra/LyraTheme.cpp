@@ -175,17 +175,18 @@ void LyraTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
 
   const bool showBatteryPercentage =
       SETTINGS.hideBatteryPercentage != CrossPointSettings::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  // Position icon at right edge, drawBatteryRight will place text to the left
-  const int batteryX = rect.x + rect.width - 12 - LyraMetrics::values.batteryWidth;
+  // The icon at the right end; drawBatteryRight places the text to its left
+  const HeaderStatusLine status = headerStatusLine(renderer, rect, LyraMetrics::values.contentSidePadding);
   drawBatteryRight(renderer,
-                   Rect{batteryX, rect.y + 5, LyraMetrics::values.batteryWidth, LyraMetrics::values.batteryHeight},
+                   Rect{status.right - LyraMetrics::values.batteryWidth, status.y, LyraMetrics::values.batteryWidth,
+                        LyraMetrics::values.batteryHeight},
                    showBatteryPercentage);
 
   // Draw clock in header
   if (SETTINGS.useClock) {
     char clockStr[16];
     HalClock::formatTime(clockStr, sizeof(clockStr), !SETTINGS.clockFormat12h);
-    renderer.drawText(SMALL_FONT_ID, rect.x + LyraMetrics::values.contentSidePadding, rect.y + 5, clockStr);
+    renderer.drawText(SMALL_FONT_ID, status.left, status.y, clockStr);
   }
 
   int maxTitleWidth = title != nullptr ? renderer.getTextWidth(UI_12_FONT_ID, title, EpdFontFamily::BOLD) : 0;
@@ -533,36 +534,41 @@ void LyraTheme::drawSideButtonHints(GfxRenderer& renderer, const char* upBtn, co
                                  inverted ? screenHeight - 1 - textY + textWidth : textY, fitted.text.c_str());
   };
 
-  if (ButtonGeometry::sideKeysOnOppositeEdges()) {
-    // X3 / X4 Pro layout: Up on left side, Down on right side, positioned higher
-    constexpr int x3ButtonY = 155;
+  if (ButtonGeometry::sideKeysStandApart()) {
+    // One box at each key: on both edges (the X3, the X4 Pro), or on the right one with a gap between them (the A4)
+    const ButtonGeometry::Layout keys = ButtonGeometry::forActiveBoard();
+    const bool upLeft = keys.up.edge == ButtonGeometry::Edge::Left;
+    const bool downLeft = keys.down.edge == ButtonGeometry::Edge::Left;
     const int rightX = screenWidth - buttonWidth;
-    const HintLayout::Box box = HintLayout::sideCentred(x3ButtonY + buttonHeight / 2, buttonHeight, needed, span);
+    const int upX = upLeft ? buttonMargin : rightX;
+    const int downX = downLeft ? buttonMargin : rightX;
+    const auto [up, down] = ButtonHintLayout::sideBoxes(screenHeight, buttonHeight, needed, span);
 
     // Publish geometry for touch, in the same un-mirrored logical coordinates roundedRect()
     // mirrors from -- see LyraTheme::drawButtonHints for why the strip is recorded un-inverted
     // even when the draw itself flips for PortraitInverted.
     ButtonHintStrip::SideStrip strip;
-    strip.x[0] = buttonMargin;
-    strip.y[0] = box.y;
+    strip.x[0] = upX;
+    strip.y[0] = up.y;
     strip.width[0] = buttonWidth;
-    strip.height[0] = box.height;
+    strip.height[0] = up.height;
     strip.active[0] = hasUp;
-    strip.x[1] = rightX;
-    strip.y[1] = box.y;
+    strip.x[1] = downX;
+    strip.y[1] = down.y;
     strip.width[1] = buttonWidth;
-    strip.height[1] = box.height;
+    strip.height[1] = down.height;
     strip.active[1] = hasDown;
     ButtonHintStrip::Side::record(strip);
 
+    // The corners away from the panel edge are the rounded ones.
     if (hasUp) {
-      roundedRect(buttonMargin, box.y, buttonWidth, box.height, false, true, false, true);
-      label(buttonMargin, box.y, box.height, upBtn);
+      roundedRect(upX, up.y, buttonWidth, up.height, !upLeft, upLeft, !upLeft, upLeft);
+      label(upX, up.y, up.height, upBtn);
     }
 
     if (hasDown) {
-      roundedRect(rightX, box.y, buttonWidth, box.height, true, false, true, false);
-      label(rightX, box.y, box.height, downBtn);
+      roundedRect(downX, down.y, buttonWidth, down.height, !downLeft, downLeft, !downLeft, downLeft);
+      label(downX, down.y, down.height, downBtn);
     }
   } else {
     // X4 layout: Both buttons stacked on right side

@@ -63,8 +63,8 @@ web settings page. A test therefore exercises the real code paths, not a back do
 ## Which builds have it
 
 The development builds (`pio run -e default`, `-e x4pro`, `-e lilygo_t5s3`, `-e murphy`, `-e picco`,
-`-e picco_stock`, plus the experimental S3 envs `-e x4c`, `-e sticky`, `-e eego_a4`) are compiled with `-DSERIAL_TEST_API=1` and have everything on this page. The release builds
-(`gh_release`, `gh_release_rc` and their X4 Pro, LilyGo, Murphy, Picco, and experimental S3 twins) and `slim` leave the flag off and
+`-e picco_stock`, `-e x4c`, `-e eego_a4`, and the experimental `-e sticky`) are compiled with `-DSERIAL_TEST_API=1` and have everything on this page. The release builds
+(`gh_release`, `gh_release_rc` and the other boards' twins) and `slim` leave the flag off and
 keep only these:
 
 | Command | In a release build |

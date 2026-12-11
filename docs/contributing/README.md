@@ -5,8 +5,8 @@ It is written for software developers who may be new to embedded development.
 
 - [Getting Started](./getting-started.md)
 - [Architecture Overview](./architecture.md)
-- [Board Support](./board-support.md): the six supported boards (plus three experimental boards) and what differs between them
-- [Touch Architecture](./touch-architecture.md): touch input on the touch-capable boards (X4 Pro, LilyGo T5S3, Murphy M3, BOOX Picco, and the experimental Sticky and EEGO A4)
+- [Board Support](./board-support.md): the eight supported boards (plus an experimental one) and what differs between them
+- [Touch Architecture](./touch-architecture.md): touch input on the touch-capable boards (X4 Pro, LilyGo T5S3, Murphy M3, BOOX Picco, EEGO A4, and the experimental Sticky)
 - [Development Workflow](./development-workflow.md)
 - [Testing and Debugging](./testing-debugging.md)
 - [Serial Test API](../serial-test-api.md): drive and observe a device over USB serial for automated tests

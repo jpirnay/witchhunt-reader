@@ -28,8 +28,8 @@ export const BOARDS = [
   { id: "lilygo", label: "LilyGo T5 S3", chip: "ESP32-S3", reset: "watchdog" },
   { id: "murphy", label: "Murphy M3", chip: "ESP32-S3", reset: "watchdog" },
   { id: "picco", label: "BOOX Picco", chip: "ESP32-S3", reset: "watchdog" },
-  { id: "x4c", label: "Xteink X4 Classic", chip: "ESP32-S3", reset: "watchdog", experimental: true },
-  { id: "eego_a4", label: "EEGO Reader A4", chip: "ESP32-S3", reset: "watchdog", experimental: true },
+  { id: "x4c", label: "Xteink X4 Classic", chip: "ESP32-S3", reset: "watchdog" },
+  { id: "eego_a4", label: "EEGO Reader A4", chip: "ESP32-S3", reset: "watchdog" },
 ];
 
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);

@@ -99,11 +99,11 @@ All three need text anti-aliasing on and a resident, non-degraded secondary
 
 | Path | Where | What happens |
 |---|---|---|
-| Single push | `supportsGrayFrame()`: the T5S3, and the X4 Pro, the Murphy and the Picco on text pages with Text Anti-Aliasing on Fast | `beginGrayCapture()` makes the B/W render write both planes as it goes; page and greys go out as one waveform (`triggerGrayscaleFrame()`). |
+| Single push | `supportsGrayFrame()`: the T5S3, and the X4 Pro, the X4 Classic, the Murphy, the Picco and the EEGO A4 on text pages with Text Anti-Aliasing on Fast | `beginGrayCapture()` makes the B/W render write both planes as it goes; page and greys go out as one waveform (`triggerGrayscaleFrame()`). |
 | Inline | `!usesDeferredAa()`: an async-capable panel that is not an X3 and does not keep its deferred pass (X4, X4 Pro) | B/W page via `triggerDisplayAsync()`, then `renderGrayscalePlanesInterleaved()`. While the reader is flipping it waits after the B/W waveform before committing, and a press in that time cancels it, so a reader flipping through pages is not held by a pass they will never see (`AaSettle.h`). Flipping: the page was reached by a page turn less than `BG_BUILD_BORROW_QUIET_MS` (1.5 s) after the turn before it. The wait is the shorter of 400 ms and the time the pass before ran past its last abort point (its gray refresh and the restore: 0.42 s on the X4 Pro, 0.16 s on the X4). A page the reader stays on (a book open, a jump, a chapter's first page at a reading pace, a redraw) gets its gray with no wait. A turn parked on the render lock counts as a press (`pageTurnWaitingForLock_`): by then it has been drained and released, and nothing else shows it. Skipped when a page turn is already on its way. |
 | Deferred | the X3, any panel that cannot overlap, and the panels named in `HalDisplay::keepsDeferredGrayPass()` (the Picco's SE0400 and the Murphy's UC8253, whose drivers can overlap since 2026-11-17 and which were checked with this pass only) | The B/W page is shown; `runDeferredGrayscalePass()` runs `renderGrayscalePlanesSequential()` from idle time, and a page turn aborts it. |
 
-### One-pass text (X4 Pro with UC8179, Murphy M3, BOOX Picco, X3, X4)
+### One-pass text (X4 Pro and X4 Classic with UC8179, Murphy M3, BOOX Picco, EEGO A4, X3, X4)
 
 Text Anti-Aliasing's Fast puts this panel on the single push for text pages. Each pixel gets
 one of four waveforms in one refresh: rest, to white, to black, or one gray. A pixel the glass already
@@ -512,7 +512,8 @@ holds its measurements.
 
 **Sixteen levels on a canvas (#869, #871).** The two 4-level grays sit far below a third and two thirds of white: 11
 and 20 % on the X3, 6 and 63 % on the Picco, 8 and 29 % on the X4 Pro (camera, `CMD:SLEEP:SCREEN`). The cure is more
-levels from calibrated waveforms. The X4 Pro with UC8179 (`Uc8179Driver`) and the Picco's SE0400 (`Ssd2677Driver`)
+levels from calibrated waveforms. The X4 Pro with UC8179 (`Uc8179Driver`; the X4 Classic with one has the same
+waveforms, not measured there) and the Picco's SE0400 (`Ssd2677Driver`)
 report 16 levels (`grayLevels()`) and lend an 8-bit canvas in PSRAM (`borrowGray8Canvas()`). `SleepActivity` paints a
 greyscale sleep BMP there at full depth wherever the panel reports more than four levels. The driver dithers the canvas
 onto its 16 measured levels with the SDK's shared integer dither (`Gray16Canvas.h`: sRGB to L* through a table,

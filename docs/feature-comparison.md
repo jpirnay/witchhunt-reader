@@ -49,9 +49,8 @@ screen settles sooner on the X3, the X4 and the Picco ([measured](#measured-spee
 **CrossPoint is ahead on** highlights and clippings, library
 loans (LCP) and OPDS 2 catalogs, plugins on the device, indexed title and author search, word and
 character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on two
-boards Witch Reader does not support (M5Stack PaperMono and Metalio E-Ink 4), plus three boards where
-Witch Reader ships experimental release builds that maintainers have not tested on hardware (Xteink X4
-Classic, Seeed reTerminal Sticky and EEGO Reader A4).
+boards Witch Reader does not support (M5Stack PaperMono and Metalio E-Ink 4), plus the Seeed reTerminal
+Sticky, for which Witch Reader ships an experimental, untested release build.
 
 **Since June, CrossPoint has caught up on** small caps, strikethrough, CSS font sizes and headings, drop
 caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KOReader sign-up on the
@@ -209,26 +208,26 @@ information screen, settings grouped in categories.
 | Xteink X4 Pro (ESP32-S3) | ✅ | ✅ |
 | LilyGo T5 S3 Pro (ESP32-S3) | ✅ | ⚠️ local build profile, no release |
 | Murphy M3 (ESP32-S3) | ✅ | ❌ no build profile |
-| Xteink X4 Classic (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
+| Xteink X4 Classic (ESP32-S3) | ✅ | ✅ |
 | Seeed reTerminal Sticky (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
 | M5Stack PaperMono (ESP32-S3) | ❌ | ✅ |
 | Metalio E-Ink 4 (ESP32-S3) | ❌ | ✅ |
-| EEGO Reader A4 (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
+| EEGO Reader A4 (ESP32-S3) | ✅ | ✅ |
 | Onyx BOOX Picco (ESP32-S3) | ✅ on Witch Reader's partition table or Onyx's | ✅ |
-| Touch screen | ✅ X4 Pro, T5 S3 Pro, Murphy M3, BOOX Picco | ✅ X4 Pro, Sticky, PaperMono and others |
+| Touch screen | ✅ X4 Pro, T5 S3 Pro, Murphy M3, BOOX Picco, EEGO A4 | ✅ X4 Pro, Sticky, PaperMono and others |
 
 Want your device supported? Consider donating one: support for a board needs the board on the desk. [Open an issue](https://github.com/jpirnay/witchhunt-reader/issues) to arrange it.
 
 ## ESP32-C3 boards (X3, X4)
 
-The Xteink X3 and X4 run on an ESP32-C3 with about 380 KB of RAM and no PSRAM; the X4 Pro, T5 S3 Pro, Murphy M3 and
-BOOX Picco have an ESP32-S3 with PSRAM. In Witch Reader the reading features are the same code on both chips: TrueType fonts,
+The Xteink X3 and X4 run on an ESP32-C3 with about 380 KB of RAM and no PSRAM; the other boards
+have an ESP32-S3 with PSRAM. In Witch Reader the reading features are the same code on both chips: TrueType fonts,
 Publisher Fonts, every script with its shaping and bidi, vertical CJK and all 33 hyphenation languages work on the X3
 and X4, and the screenshots in the README come from an X3. What the C3 boards miss is mostly hardware: no touch
 screen, no reading light, no USB drive (the C3 has no USB OTG) and, on the X4, no clock chip. One feature is left out
 for memory: KOReader sync in the background. CrossPoint keeps TrueType fonts, its Cover Grid home theme and part of
 its clippings and Bluetooth support for boards with PSRAM. The X3 and X4 also have things most S3 boards lack: tilt
-page turns and auto-rotate (X3; of the S3 boards only the Picco has the motion sensor), the Sunlight Fading Fix, and USB
+page turns and auto-rotate (X3; of the S3 boards only the Picco and the X4 Classic have the motion sensor), the Sunlight Fading Fix, and USB
 Transfer over the serial cable.
 
 ### The same on the X3 and X4
@@ -252,11 +251,11 @@ Transfer over the serial cable.
 
 | Feature | Witch Reader C3 | Witch Reader S3 | CrossPoint C3 | CrossPoint S3 |
 | --- | :---: | :---: | :---: | :---: |
-| Touch screen | ❌ no digitiser | ✅ two fingers on the X4 Pro, T5 S3 and BOOX Picco | ❌ | ✅ X4 Pro, PaperMono and others |
-| Reading light | ❌ none fitted | ✅ warmth on the X4 Pro and BOOX Picco (plus experimental EEGO A4) | ❌ | ✅ warmth on the X4 Pro |
+| Touch screen | ❌ no digitiser | ✅ all but the X4 Classic; two fingers on the X4 Pro, T5 S3, BOOX Picco and EEGO A4 | ❌ | ✅ X4 Pro, PaperMono and others |
+| Reading light | ❌ none fitted | ✅ all but the X4 Classic and some EEGO A4 units; warmth on the X4 Pro, BOOX Picco and EEGO A4 | ❌ | ✅ warmth on the X4 Pro |
 | USB Drive | ❌ the C3 has no USB OTG | ✅ all but the experimental Sticky | ❌ | ✅ all but the Sticky |
 | USB Transfer over the serial cable | ✅ | ❌ USB Drive instead | ❌ | ❌ |
-| Clock | ⚠️ X3 chip; X4 software clock, uses more battery | ✅ hardware clock chip on all supported and experimental S3 boards | ⚠️ X3 only | ✅ boards with a clock chip |
+| Clock | ⚠️ X3 chip; X4 software clock, uses more battery | ✅ hardware clock chip on every S3 board | ⚠️ X3 only | ✅ boards with a clock chip |
 | KOReader sync in the background | ⚠️ on closing a book only | ✅ also on wake, sleep, while reading | ❌ manual | ❌ manual |
 | Bluetooth page-turn remotes | ⚠️ in a book and on its settings screen; away while a new chapter is laid out and for a few seconds after (9 s from the turn on the X3), text without anti-aliasing while on, off while Wi-Fi is on | ✅ linked through background KOReader syncs, off on Wi-Fi screens | ⚠️ in a book only, paused while a chapter indexes | ✅ |
 | Highlights and clippings | ❌ | ❌ | ⚠️ 256 per book | ✅ 1,024 per book |

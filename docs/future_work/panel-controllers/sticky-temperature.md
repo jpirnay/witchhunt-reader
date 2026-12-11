@@ -6,7 +6,7 @@ Part of [Panel controllers](../panel-controllers.md).
 and the BUSY wait after a reset since Free-Ink b53dc345, which touches S2677-05
 ([upstream-commits review](../../superpowers/specs/2026-12-03-display-datasheet-review-upstream-commits.md)). Board:
 the Sticky with an SSD2677 (newer units). It is experimental and none has run here
-([experimental-boards.md](../experimental-boards.md)).
+([newer-boards.md](../newer-boards.md)).
 
 Paths are in `libs/display/FreeInkDisplay/src/driver/` at SDK `aa0074c6`.
 
