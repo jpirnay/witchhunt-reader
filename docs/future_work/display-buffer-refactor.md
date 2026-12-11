@@ -1,0 +1,413 @@
+# Display-buffer refactor after #1067
+
+The refactor of how the display keeps track of the frame on the glass, step by step: what each step is, what is
+merged, what is left, in which order, and what each one buys. The plan and its audit were written on 2026-12-09 in a
+review that never entered the repository; this file is now the record.
+
+State on 2026-12-11: app master `dd6c16bdd` (SDK pin `da900055`), SDK `witchhunt` tip `d4fac965`. Code is named by
+function; line numbers drift, and where one is given it is from the tree named beside it.
+
+## Why
+
+#1067: on the X4 the page a chapter build left on the screen stayed under the next page. #1077 closed that path and
+the reporter confirmed it on 2026-12-10. The review behind the fix found the cause in the protocol, not in one site:
+
+- **Three places can hold the frame on the glass:** the secondary framebuffer (S), the write buffer (W) and the
+  controller's old-data plane (O: RED on the SSD1677, DTM1 on the UltraChip parts, a driver shadow on the Picco, the
+  SSD2677 and LovyanGFX). Callers had to keep the three in step by call order. No call checked the fact it relied on.
+- **The facade knew, and five entry points did not ask.** `FreeInkDisplay` tracks whether S holds the frame on the
+  glass (`_activeHoldsDisplayed`). The gray cleanup handed S to the driver as the baseline anyway (F16, the #1067
+  line), as did the FAST's previous frame after a return (F6), the RED seed (F11), the window refresh (F12) and the
+  overlay sync (F3).
+- **Nobody tracked O.** The facade assumed it was current (a one-shot armed by every return) or took the caller's word
+  (`setSingleBufferFastDiff()`). The app made up for it with RED seeds at many call sites, seven copies of a four-call
+  lend preamble, per-feature gates (`BuildThroughGate`, `IndexingPopupGate`) and forced HALF refreshes.
+- **The lend took the wrong block.** `borrowSecondaryBuffer()` lends the block that holds the frame on the glass and
+  rebuilds it on return from whatever W holds. After a push W is two frames old and read by nothing; lending that
+  block instead, as `borrowSecondaryBufferDuringRefresh()` already did, makes most of the protocol unnecessary.
+
+The refactor moves the knowledge into the SDK facade (what S holds, what O holds, one baseline decision per refresh)
+and lets the app say what it means ("lend me scratch; the page stays on the glass") instead of how to get there.
+
+**Who is exposed.** The C3 boards (X4, X3): their lends take the secondary framebuffer. The S3 boards lend a PSRAM
+arena and never touch the display's buffers (`HalCapabilities::keepsSecondaryBuffer()`), unless the arena cannot be
+allocated.
+
+## Invariants
+
+The target state, stated so that a host test or a development-build check can test it. Master before the refactor
+broke I1, I3, I4 and I5.
+
+- **I1, baseline.** At the start of every differential refresh the controller's old-data plane equals the glass.
+- **I2, a record always exists.** The frame on the glass is held by S (tracked) or by O (tracked), or the facade knows
+  that neither holds it, and then the next full-frame refresh is not differential.
+- **I3, no unverified statement to a driver.** A host buffer reaches a driver as "the frame on the glass" (`prev`, the
+  cleanup's baseline, a seed) only when the facade tracks it as such or the caller states it at that call. A statement
+  can be checked against a digest taken when the buffer last was the frame on the glass.
+- **I4, overlay base.** A draw "over what is shown" starts from a buffer that is the frame on the glass, or is told
+  there is none and redraws.
+- **I5, lends keep the books.** After any lend, return, release or realloc, `displayedFrame()` is the true frame or
+  null, never an older one.
+- **I6, pending refresh.** `displayFinish()` gets the frame the pending refresh is painting.
+- **I7, one holder.** A lent block has one holder.
+
+## The ghosting cases L1 to L4
+
+| Case | Boards | What goes wrong | State |
+|---|---|---|---|
+| L1 (#1067) | C3 X4, SSD1677 with ping-pong on or off; UltraChip C3 X4 in the simulator | the build page's text stays under the next page | fixed by A0 (#1077); reporter confirmed 2026-12-10; A2 replaced the fix with `PageStaysOnGlass` |
+| L2 | C3 X4 and X3 | an overlay over Book Search's list composes over the list one update back, for up to a second | fixed at its site by A1 (#1078); the class (I4) stays open until S6 and A7 |
+| L3 | C3 X4, SSD1677 | Book Search's glyph lend seeds RED from a stale secondary; the next FAST diffs against the wrong frame | fixed at its site by A1; S5 makes the seed refuse a secondary that came back from a lend |
+| L4 (latent) | C3 X4, SSD1677 with ping-pong off or unreadable | after a lend, the FAST trusts a RED one frame behind | closed in the SDK by S5; the app gets it with A3a's pin. Every X4 read so far reports ping-pong on |
+
+**L1.** A resident chapter build pushes its popup and its first page dual-buffered and ends with the page kept.
+`armBuildPageGray` lends S for the deferred gray pass; the return copies the stale W over S (F9); the pass's cleanup
+writes that into RED (F16); the next FAST diffs against it (F6). The simulator found it in 10 of 12 Back variants and
+the forward case. Not on the X3, whose builds run released, so W is the page at the return. Not on the S3 boards,
+whose lend is the arena.
+
+**L2.** List frame F1 on the glass, S = F1, W = the older F0. Book Search's chapter parse borrowed without a sync and
+returned: S := F0. Until the list redrew, every "draw over what is shown" (forced refresh, toggle notice, screenshot,
+light drawer, popup) composed over F0. Low severity.
+
+**L3.** After L2's lend, the list redraws with the glyph lend allowed. A glyph miss with the heap under the floor runs
+`syncRedRamFromFrameBuffer()` from S: RED := F0, and the one-shot is cancelled. The return arms it again; the next
+FAST diffs the new list against F0 while the glass shows F1. The trigger (a miss in a Book Search render with less
+than the glyph's bytes plus 24 KB free) is from reading the code; it was simulated, not produced on a device.
+
+**L4.** Any return followed by a FAST, when the push before the lend was a dual-buffer FAST and nothing has rewritten
+RED since. The common shape is the reader's page prewarm lend after a pre-rendered page with AA off. With ping-pong
+on, the controller copies the new frame into RED after each FAST and the case cannot happen. The X4 driver turns
+ping-pong on at `begin()` where the OTP leaves it off (#1075); L4 is live where the register is unreadable or the
+write does not take. The simulator's shrunk sequences: `PageFast > RenderedPage`, `PageFastAsync > RenderedPage`,
+`Overlay > RenderedPage`.
+
+## Order and dependencies
+
+```
+A0, A1                    fixes, merged
+S1 -> S2 -> S3 -> A2      merged; the app pins S3
+S3 -> S4 -> S5            merged in the SDK; the app pins neither before A3a
+A2 + S5 -> A3a -> A3, A4, A5, A6
+S3 -> S6 -> A7            S6 can start now
+S5 + PP's X4 result -> S7
+A3..A6 + S7 -> A8         last
+PP                        beside the queue; decides part of S7
+```
+
+**The pin rule.** The app may not pin S4 or later without A3a in the same PR. S4 makes a gray cleanup after an
+untracked return pass no baseline, which costs the X4 a HALF on the next turn; A3a is the step that ends the reader's
+lends tracked. With S5 pinned, a hand-rolled lend site (Home and the others in A5) that returns untracked and then
+releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `ScratchLend`.
+
+| Step | Repo | Change | PR | State |
+|---|---|---|---|---|
+| A0 | app | keep the frame on the glass through the build page's gray lend | #1077 | merged 2026-12-09 |
+| A1 | app | Book Search's lend keeps the list on the glass | #1078 | merged 2026-12-09 |
+| S1 | SDK | replay the SSD1677 planes, check the baseline before every differential refresh | #25 | merged 2026-12-09, `9e9fe62d` |
+| S2 | SDK | track whether the old-data plane is the frame on the glass | #26 | merged 2026-12-09, `33553768` |
+| S3 | SDK | a scratch lend that keeps the displayed frame | #27 | merged 2026-12-09, `72caccaa` |
+| A2 | app | pin S3; `ScratchLend` | #1083 | merged 2026-12-11, `dd6c16bdd` |
+| S4 | SDK | the gray cleanup takes S as baseline only while tracked | #28 | merged 2026-12-10, `becaf004`; not pinned |
+| S5 | SDK | one baseline decision per full-frame refresh | #30 | merged 2026-12-10, `7f47996f`; not pinned |
+| PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; app branch pushed |
+| A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | none | built on a branch, not opened |
+| A3-A6 | app | each area lends through `ScratchLend` | none | not started |
+| S6 | SDK | `restoreDisplayedFrame()` | none | not started |
+| A7 | app | overlays ask for the displayed frame | none | not started |
+| S7 | SDK | the baseline model comes from the driver | none | not started |
+| A8 | app | drop the gates' RED terms; docs | none | not started |
+
+## The steps
+
+### A0: the build page's gray lend (#1077, merged)
+
+`armBuildPageGray`'s lend: before the borrow, where S holds the frame on the glass, seed RED and copy S into W. Fixes
+L1. Cost: one 48 KB copy and one RED write (9.6 ms of SPI at 40 MHz) per chapter build that ends with its page kept,
+not per page turn. A2 replaced it at the site.
+
+### A1: Book Search's lend (#1078, merged)
+
+The chapter-parse lend in `BookSearchActivity` gets A0's guarded preamble. Fixes L2 and L3 at that site.
+
+### S1: replay the SSD1677 planes (SDK #25, merged)
+
+`test_pro.cpp` replays the driver's bus traffic into a model of BW, RED and the glass and checks I1 before every
+differential refresh. L1, L3 and L4 are cases, with L2's stale overlay base and the single-buffer async case. Benefit:
+every later SDK step is tested against the planes, not against call order. Missing: only the SSD1677 is modelled in
+the SDK; the all-panel simulator (see "Verification") is not in any repository.
+
+### S2: track the old-data plane (SDK #26, merged)
+
+`oldPlaneCurrent()`: whether O holds the frame on the glass, kept by every refresh, seed and cleanup;
+`isRedRamSynced()` reports it. The SSD1677 driver keeps what `enableRamPingPong()` read back as
+`oldPlaneFollowsRefresh()`. Nothing decided on it yet. C3 cost: flash +200 B, RAM unchanged.
+
+### S3: the scratch lend (SDK #27, merged)
+
+`lendScratch(LendKeeps)` and `endScratchLend(WriteBufferHolds)`, beside the old calls.
+
+- `LendKeeps::DisplayedFrame` lends W's block (two frames old) and makes the frame on the glass the single
+  framebuffer: no copy, no bus traffic. `LendKeeps::WriteBuffer` lends S, as `borrowSecondaryBuffer()` does.
+- `endScratchLend(DisplayedFrame)` says "nothing was drawn since the last push". The facade accepts it only if it
+  knows itself that nothing shipped since (`_lentFrameShown`) and, where `FREEINK_CHECK_LEND_STATEMENTS` is defined,
+  a digest of the framebuffer matches. An accepted word makes S the tracked frame again. `Unknown` is the safe default.
+- The lend seeds RED by rule: only where `oldPlaneCurrent()` is false and S holds the frame.
+
+### A2: `ScratchLend` (#1083, merged)
+
+- The app pins `da900055`: master's previous pin (`00a61260`) plus S1 to S3, without S4 and S5. On the SDK that commit
+  is branch `pin/scratch-lend-a4`, merged into `witchhunt` as `d4fac965`.
+- `HalDisplay::lendScratch()`/`endScratchLend()` follow `borrowSecondaryBuffer()`'s rules (the PSRAM arena on S3, the
+  SPI bus lock, refused during a standing lend); `GfxRenderer` passes them through and follows the framebuffer pointer.
+- `ScratchLend` (`lib/GfxRenderer/ScratchLend.h`) replaces the reader's `LentSecondary`, constructed with what the
+  host keeps: `Keeps::PageStaysOnGlass` (A0's and A1's sites) or `Keeps::FrameBeingDrawn` (every other former
+  `LentSecondary` site). Every lend still ends as `Unknown`.
+- Device runs (2026-12-11, `8f3bf2dbe`) on the X4, X3, EEGO A4 and X4 Classic: a jump into a chapter not laid out
+  yet, reading on into a chapter while it builds, Book Search over 31 chapters, Dark Mode, quick turns and pictures
+  all passed. The X4's panel was photographed clean; on the other three the screenshots were compared. The Picco ran
+  an earlier head, without Book Search. Murphy, X4 Pro, T5S3 and Sticky did not run it.
+- C3 cost, including S1 to S3: RAM +16 B, flash +884 B.
+- Benefit: no 48 KB copy at the two sites, and a RED seed only where RED is behind.
+
+### S4: the gray cleanup's baseline (SDK #28, merged, not pinned)
+
+Narrowed by the audit to two changes. `cleanupGrayscaleWithPreviousBuffer()` passes S to the driver as the baseline
+only while S is tracked as the frame on the glass, and nullptr otherwise (W still gets S's bytes, so the screens that
+draw over W keep working). The facade forgets the displayed frame only where a call changes a buffer; before, ten
+entry points forgot it ahead of their no-op guard. Behaviour: after an untracked return, a gray cleanup gives the
+driver no baseline, so the X4 takes a HALF on the next turn. Hence the pin rule.
+
+### S5: one baseline decision per refresh (SDK #30, merged, not pinned)
+
+- `PanelDriver::fastBaseline()`: `OldPlane` (the SSD1677, every config but the Picco's waveforms), `HostFrame` (the
+  Murphy's UC8253, whose FAST writes `prev` into its old plane every time), `Unstated` (the default; every other
+  driver keeps the facade's old rules until S7).
+- `resolveBaseline()` at the seven full-frame push sites: for a stated driver, a FAST gets S while S is the tracked
+  frame; failing that, an `OldPlane` driver diffs against O while `oldPlaneCurrent()`; otherwise the FAST runs as a
+  HALF. The one-shot after a return and `setSingleBufferFastDiff()` no longer decide anything for these drivers; both
+  stay for CrossPoint parity.
+- A borrow or release first seeds O from S where S holds the glass and O is behind (`OldPlane` only).
+- `syncRedRamFromFrameBuffer()` (`OldPlane`) writes nothing where O is current or S came back from a lend (audit F11).
+- Closes L4. Verified on the host only: eight suites, every L1 to L4 case keeps the baseline with ping-pong on and off,
+  17 mutations of the resolver and the seeds all caught. C3 cost: RAM +0, flash +276 B.
+- Left open: F12, and every `Unstated` driver (S7).
+
+### PP: plane diagnostics for the X4's ping-pong (beside the queue)
+
+Answers whether the SSD1677 keeps RED current by itself, as the X3's UC8179c does with N2OCP. If it does, S7 can stop
+the X4 uploading RED before every FAST.
+
+- **SDK #29 (merged):** `readControllerPlane()`, `setRamPingPong()`, `setTrustRamPingPong()`, compiled only under
+  `FREEINK_PLANE_DIAGNOSTICS` and only for the X4.
+- **SDK `refactor/sda-readable` (`dd517cb4`, pushed, no PR):** `BoardConfig::DisplayPins::sdaReadable`, set only on
+  the X4, replaces the driver's X4 board check for the read-back. No host suite builds that path; only a C3 firmware
+  build compiles it. Its PR goes with the app's PP PR. Merge `witchhunt` into it first.
+- **App `feat/plane-diagnostics` (`eff122305`, pushed, no PR):** serial `CMD:EPD`, `EPD:PINGPONG:ON|OFF`,
+  `EPD:TRUST:ON|OFF` in the `default` env, and `tools/plane_check.py` with three modes: `check` (ping-pong on: RED
+  equals the new frame after each FAST), `negative` (off: RED lags one frame) and `trust` (the driver skips its RED
+  write; watch the glass). It sits on #1083's head from before its master merge and pins the #29 branch before its
+  merge (`00a23225`): rebase onto master and re-pin onto `witchhunt`.
+- **Evidence so far, all on the owner's X4:** 2026-12-08, register `0x2D` reads ping-pong on in OTP, and page turns
+  that wrote no RED were clean with it on and left the page before with it off. 2026-12-11, a diagnostics build of
+  #1083: with ping-pong off, RED read back 19,653 bytes behind after a FAST, and level with the glass after Book
+  Search's lends.
+- **Missing:** `check` with ping-pong on, including after a gray pass and a one-pass text frame; then `trust`; and
+  the boot log line `SSD1677 display options ... RAM ping-pong ...`, which shows `sdaReadable` lets the read through.
+- **Not answerable on the owner's Picco:** it carries the SE0400NQW47 panel with an SSD2677, which takes old and new
+  in one write and has no controller-kept old plane. The Picco plane reads are parked: SDK
+  `feat/picco-plane-diagnostics` (`4e6180ca`), app `parked/picco-plane-check` (`acc4d7b15`). Only the X4 can answer.
+- See also [panel-controllers/ssd1677-ram-ping-pong.md](panel-controllers/ssd1677-ram-ping-pong.md).
+
+### A3a: one-pass AA through the reader's lends, and the S5 pin (built, no PR)
+
+Branch `perf/reader-keep-lend` (`9985f2cf3`, pushed). It sits on #1083's head from before its master merge
+(`53975e874`) and pins `7f47996f` (S5).
+
+1. Pin `witchhunt` `7f47996f`.
+2. HAL: a refused "displayed frame" word is logged as an error only where the lend kept the page and nothing shipped
+   since (the caller drew while lent). A gray cleanup with no baseline logs a line.
+3. `ScratchLend` ends `PageStaysOnGlass` with `WriteBufferHolds::DisplayedFrame` (`armBuildPageGray`, Book Search).
+4. The eight development envs define `FREEINK_CHECK_LEND_STATEMENTS=1`; release envs trust the word.
+5. The chapter build's lend comes back with the word when the build page was the last frame shipped, so
+   `armBuildPageGray`'s lend starts tracked.
+6. The page prewarm in `renderContents` lends `PageStaysOnGlass` on every page; the write buffer is cleared after the
+   lend. `prewarmKeepsFrameOnScreen()` and its heap path go.
+
+**Benefit.** On the X4 with Fast AA, the first turn after a kept build page goes one-pass; today
+`beginOnePassMask()` refuses there because the return cleared the tracking, and the turn goes two-pass. The prewarm
+stops taking glyph scratch from the heap. The app gets S4 and S5, which closes L4.
+
+**Checked.** The all-panel simulator, on the merged SDK: the one-pass mask is accepted after the keep-lend and the
+gray pass, on all four X4 ping-pong states and the X3's UC8253, with no hard violation and no stray gray.
+
+**Missing, in order.**
+1. Rebase onto master `dd6c16bdd`; re-pin onto the `witchhunt` tip (`d4fac965` holds both `da900055` and S5).
+2. Recheck the audit item on lends during the one-pass mask (under "Open audit findings"): A3a now lends on every
+   page.
+3. The full host suite; the size against master.
+4. X4 acceptance: Fast AA, cross into a chapter that is not laid out so its build page is kept, turn once. The turn
+   logs `One-pass AA (composed)` and the error from item 2 never appears. An X3 smoke run.
+5. Open the PR. CI builds every env.
+
+A combined X4 test image (A3a, the PP app commits, SDK `dd517cb4`) was built on 2026-12-10 for one flash covering
+A3a's acceptance and PP. It sits on A3a's old base; the PR's own build still has to run.
+
+### A3 to A6: every lend through `ScratchLend` (not started)
+
+One PR per area. Each picks `Keeps` per site, deletes the site's RED seeds, flags and comments, and ends lends
+tracked where the page stayed. Depends on A3a (the pin and the statement check). Benefit: with S5 pinned and
+ping-pong off, an untracked return followed by a release costs a HALF; these steps make the returns tracked again.
+The tracking readers (`saveWakePage`, Background-B's `seedsRed`, `applyHygiene`, `beginOnePassMask`) see "untracked"
+after every `FrameBeingDrawn` return today.
+
+- **A3, the reader's lends** (`EpubReaderActivity`): `onExit`'s star parse (`FrameBeingDrawn` on master, but nothing
+  draws after it and the return seeds S from a stale W when no pre-render is restored: make it `PageStaysOnGlass`);
+  `stepStarredPages` and `warmPageForImageLane` (choose `Keeps` from `preRenderedPage.ready`); `starJumpTarget`;
+  `renderContents`' warm lend; `openFootnoteSheet`; `beginBackgroundBorrow`/`endBackgroundBorrow`.
+- **A4, the reader's builds:** `recoverSecondaryBufferIfNeeded` (three branches on hand-kept flags),
+  `compileSectionCache`'s lend, release and realloc, `resolvePendingImageHeadersFromFramebuffer` (both lend with no
+  RED seed: right with ping-pong only), the incremental build's start, and the build popup's seed after an async
+  popup.
+- **A5, the other screens:** Home's cover loads, the file browser, font selection, dictionary word select, the
+  finished-book screen, first-open indexing in `ReaderActivity` (both lend kinds), the sleep screen's gray-plane
+  borrow, Serial Transfer.
+- **A6, network and Bluetooth:** `NetworkMemoryTrim` (returns a lend it does not own, then seeds from S) and
+  `BleRadio`'s standing lend.
+
+### S6: `restoreDisplayedFrame()` (not started)
+
+`bool restoreDisplayedFrame()`: "the next draw is an overlay on what is shown". It copies the tracked frame into W and
+returns true, or returns false so the caller redraws. `syncWriteBufferFromActive()` stays as a wrapper for CrossPoint
+parity. Depends on nothing open; can start now. Benefit: the facade can say when an overlay's base is stale (I4).
+
+### A7: overlays ask for the displayed frame (not started)
+
+Every "draw over what is shown" calls `restoreDisplayedFrame()` and redraws when it says no: the light-panel gesture
+in `ActivityManager`, `ScreenshotUtil`, `ToggleNotice`, the popups and busy indicator in `BaseTheme` and `LyraTheme`,
+the frontlight panel, the forced refresh in `main.cpp`, the reader's `paintLiveOverlay`. The reader's
+`prepareFramebufferForCapture()` hook is its redraw. Depends on S6. Benefit: closes the L2 class for every overlay.
+It is the "Framebuffer contract" and "D5" items of [display-and-refresh.md](display-and-refresh.md), whose agreed
+design (one routine, a redraw hook) it implements.
+
+### S7: the baseline model comes from the driver (not started)
+
+- Every driver states its FAST baseline; S5 started with the SSD1677 and the Murphy. The others keep their own
+  baseline (the X3 drivers, UC8179, UC8279 X4, SSD2677, the Picco config, the A4, LovyanGFX) and need an answer that
+  says so.
+- `fastRefreshNeedsHostFrame()` and `asyncRefreshHoldsFrameBuffer()` are answered from it instead of `PanelSel`.
+- The audit items that need the driver's answer: `_oldPlaneCurrent` is set by seeds that the driver ignores (only the
+  SSD1677 and PaperMono implement `seedPreviousFrame()`); a Picco FAST with no host frame is noted current while RED
+  keeps `_piccoOld`; a FULL with `fullFromPrevious` (no profile) leaves RED holding `prev`.
+- If PP's `trust` holds: an SSD1677 with ping-pong on stops uploading RED before a FAST.
+
+Depends on S5 (merged), PP's X4 result for the trust part, and a device check on each board whose answer changes.
+Benefit: the UltraChip X4s, the Picco, the A4 and the T5S3 lose a needless HALF when single-buffered. With the trust,
+one plane write less per FAST on the X4 (48,000 bytes, 9.6 ms at 40 MHz), and the C3's secondary framebuffer no longer
+carries the panel's baseline, so lending or releasing it costs nothing on the glass. It is the "Split PanelSel from the
+baseline model" item of [display-and-refresh.md](display-and-refresh.md); write the driver conformance test of that
+file's "no-baseline contract" item with it.
+
+### A8: drop the gates' RED terms, and the docs (not started)
+
+`BuildThroughGate::seedsRed`, `mayBegin`'s RED terms, `IndexingPopupGate`'s seed order, and
+`forceHalfRefreshAfterPopup_` where it only covers a missing baseline. The HALFs that clean a popup's ghost for quality
+stay. Docs: [secondary-buffer-management.md](../secondary-buffer-management.md), the framebuffer section of
+`.skills/SKILL.md` (name the two `Keeps`, and that `PageStaysOnGlass` must never run with a pre-render pending: it lends
+the write buffer's block). Depends on A3 to A6 and S7.
+
+## Open audit findings
+
+The audit of 2026-12-09 read S1 to S4 and every app path into the SDK. What it found and what is still open:
+
+**Left for S7 (SDK).**
+- For `Unstated` drivers, `consumePrevFrameFor()` still hands the driver an untracked S: a window refresh, then a full
+  FAST, leaves ink.
+- `_oldPlaneCurrent` set by seeds the driver ignores; the Picco and `fullFromPrevious` cases (above).
+
+**SDK, pre-existing, a PR each.**
+- F12: `displayWindow()` hands the driver S as the previous frame without asking whether S is tracked. No app caller
+  (`GfxRenderer::displayWindow` is unused). The fix keeps S in step through a window by copying the painted rectangle,
+  which needs the driver to report what it painted. The simulator also found the Murphy's window refresh leaves the
+  facade's previous frame stale. Do it before anything calls a window refresh.
+- Lends and releases are granted while the one-pass mask is out, and `displayOnePassFrame()` then swaps in a null
+  page. No app path was found that does it (the composed one-pass draws under `RenderLock`, and the reader skips the
+  glyph lend). Refuse the lend while `_onePassMask` is set. Recheck before A3a's PR, which lends on every page.
+- An async FAST while lent or released re-reads the live framebuffer at its finish (`_pendingFrameSync`) after
+  `noteFullFramePush()` already marked O current. A redraw before the finish leaves the wrong frame on the glass (a
+  host test shows it). S4 and S5 did not touch it.
+- An overlay `displayGrayBuffer()` (factory mode or a custom LUT) keeps `_activeHoldsDisplayed` set while the glass
+  shows an absolute picture. Harmless on the SSD1677, whose `_needsGrayClear` covers it.
+- Single-buffer build (no env of ours) on an SSD1677 without ping-pong: a shadowed async push leaves RED one frame
+  behind (simulator; `PageFastAsync > PageFastAsync > PageFast`). Fix: seed at the finish of such a push.
+- Test gaps the audit's mutations left: the plane clears in `abortPostRefresh`, `runMaintenance` and
+  `displayOnePassFrame`; `keepDisplayedCopy()` while lent; no X3 or UC8179 lend rig;
+  `FREEINK_CHECK_LEND_STATEMENTS=0` never built; the lend and plane tests are dual-buffer only.
+
+**For A3a: all four are on the A3a branch.** `ScratchLend`'s return always said `Unknown` (step 3); the chapter
+build's legacy return left `armBuildPageGray`'s lend untracked, so the facade would refuse A3a's word (step 5); the
+HAL logged an error for a correct word on a lend that began untracked, and no app env defined the statement check
+(steps 2 and 4); the cleanup without a baseline was silent (step 2).
+
+**For A3 to A6.** The four notes listed under A3 and A4: the `onExit` star parse's `Keeps`, `Keeps` from
+`preRenderedPage.ready`, the two build lends without a RED seed, and the tracking readers.
+
+**Docs and comments already stale** (fix in A8 or sooner; the audit named lines in master `e27b64576`, recheck them):
+`docs/secondary-buffer-management.md`, `docs/grayscale-aa-rendering.md`, `docs/future_work/display-and-refresh.md`,
+`docs/future_work/reader-priority-scheme.md`, `docs/contributing/eink-controllers.md`, `GfxRenderer.h`,
+`GfxRenderer.cpp`, `ScratchLend.h`, `HalDisplay.h`, `EpubReaderActivity.cpp` (the "whitened" realloc notes), and
+`.skills/SKILL.md`'s framebuffer section.
+
+## Verification so far
+
+**The all-panel simulator.** A host program that compiles the real facade and every panel driver our boards reach,
+replays the app's display calls into a model of each controller family (planes and glass, from the datasheets and the
+drivers' byte streams), and checks the glass, the baseline (I1), the overlay base (I4) and the displayed-frame record
+(I5) after every call. Hand cases for L1 to L4 and controls, 200 random walks of 14 operations per board, shrunk
+failures. Results of the run of record (2026-12-09, pre-refactor tree):
+
+- Master: L1 on every C3 X4 panel (SSD1677 in every ping-pong state, both UltraChip controllers); L2 on every C3 board;
+  L3 on the SSD1677; L4 with ping-pong off.
+- A0 and A1: no hard violation on any board but L4 on an X4 SSD1677 with ping-pong off or unreadable (14 of 200 walks).
+- The prototype of the full design, with the app using the new lend: no hard violation on any board, 0 of 200 walks.
+- S3 boards: clean, because every lend is the PSRAM arena. If the arena cannot be allocated, the SSD1677 Piccos and
+  the UC8279 X4 Pro and X4 Classic ghost in the per-family smoke runs.
+
+It lives only on the owner's machine (`C:\tmp\issue1067\simulator`, with the review in `C:\tmp\issue1067\review`).
+Its README describes moving it into the SDK as `test/host/run_sim.py` beside `run_pro.py`, with the hand cases and a
+short walk as the CI job. Worth doing with S7, where every driver's model counts.
+
+**Device assumptions the verdicts rest on.**
+
+| Assumption | If wrong | Check | State |
+|---|---|---|---|
+| SSD1677 OTP mode 2 drives only pixels whose RED and BW bits differ | every X4 SSD1677 verdict | lab frame with RED = BW = a page not on the glass, `0x22 = 0xFC`: nothing moves | open |
+| ping-pong copies BW to RED after every mode-2 activation, OTP or custom LUT | the ping-pong-on rows of L4 and A3a | PP's `check`, then `trust` | partly answered: page turns 2026-12-08, the negative read 2026-12-11 |
+| which ping-pong state a given X4 is in | whether L4 is live on it | the boot log line | the owner's X4 and the #1067 reporter's: on in OTP |
+| the X3's N2OCP copies NEW to OLD after every refresh, also partial and with a LUT-register refresh | the X3's clean rows | FAST page A, B, A: no residue of B | open |
+| an UltraChip X4 at the forced 90 C bank is differential, at 30 C clean | L1 on the UltraChip X4s | lab frame at TSSET `0x5A` | open; needs an UltraChip X4 |
+| ping-pong state on the X4 Pro, X4 Classic and Sticky SSD1677 | only the arena-failure case | read `0x2D` byte 6 | open; none at hand |
+
+## Branches and builds
+
+| Branch | Repo | Head | What |
+|---|---|---|---|
+| `perf/reader-keep-lend` | app | `9985f2cf3` | A3a, pushed, no PR |
+| `feat/plane-diagnostics` | app | `eff122305` | PP's app side, pushed, no PR |
+| `refactor/sda-readable` | SDK | `dd517cb4` | PP's capability gate, pushed, no PR |
+| `feat/picco-plane-diagnostics` | SDK | `4e6180ca` | parked: the Picco plane reads |
+| `parked/picco-plane-check` | app | `acc4d7b15` | parked: the Picco side of `plane_check.py` |
+
+## Next, in order
+
+1. **A3a:** the five steps under "Missing".
+2. **PP on the X4:** `check` and `trust`, and the boot log line. Then the SDK PR for `refactor/sda-readable` with the
+   app PR for `feat/plane-diagnostics`.
+3. **S6, then A7.** Independent of 1 and 2.
+4. **A3 to A6**, after A3a.
+5. **S7**, after PP's result.
+6. **A8.**
+
+For every app PR that moves the pin, CI builds the supported envs. A3 to A6 change behaviour only on the C3, but the
+S3 envs compile the same code. Device checks the simulator cannot replace: X4 and X3, AA on and off, a chapter
+crossing with a kept build page, Book Search with an SD font, Home's cover loads.
