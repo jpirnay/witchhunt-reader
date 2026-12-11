@@ -159,6 +159,12 @@ class BookMetadataCache {
   // and the ZIP stat, read in one call. The spine temp file's records stop after tocIndex.
   static constexpr uint32_t BOOK_SPINE_STAT_BYTES = 14;
   static constexpr uint32_t BOOK_SPINE_FIXED_BYTES = 6 + BOOK_SPINE_STAT_BYTES;
+  // A TOC entry's level and spine index, after its strings.
+  static constexpr uint32_t TOC_FIXED_BYTES = sizeof(TocEntry::level) + sizeof(TocEntry::spineIndex);
+  // Whether the open book.bin, read up to the end of its metadata, is whole: its lookup tables follow, and the last
+  // record they name ends where the file does, as buildBookBin() leaves it. The checks of book.bin's writes and of what
+  // is read back follow CrossInk's (uxjulia/CrossInk 40b63041, 7bdd128e, by Julia Nguyen).
+  bool endsWithItsLastRecord();
   // findSpineIndexByHref's read window.
   static constexpr size_t SPINE_SCAN_WINDOW_BYTES = 2048;
 

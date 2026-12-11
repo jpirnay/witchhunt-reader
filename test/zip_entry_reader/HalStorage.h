@@ -190,6 +190,9 @@ class HalFile : public Print {
   // Every seek to this offset or past it fails. stdio seeks past the end of a file; SdFat's seekSet
   // fails there. Set to a file's size, it models the card. -1 turns it off.
   static inline long failSeeksFrom = -1;
+  // A card with no room left: a write stores what fits below this offset of its file and reports only that, as SdFat's
+  // write does when it finds no free cluster. -1 turns it off.
+  static inline long failWritesFrom = -1;
   // Test instrumentation: when set, every seek within a file appends its target offset, so a test
   // can fail each offset a pass seeks to in turn.
   static inline std::vector<size_t>* seekLog = nullptr;
@@ -322,6 +325,10 @@ class HalFile : public Print {
       // The device enciphers a large write in place when the buffer is in RAM (HalStorage.cpp): so does the host, where
       // every buffer a write is given is.
       return cache_cipher::write(raw, *cipher_, data, size, true);
+    }
+    if (failWritesFrom >= 0) {
+      const long at = ftell(fp_);
+      size = at >= failWritesFrom ? 0 : std::min(size, static_cast<size_t>(failWritesFrom - at));
     }
     return fwrite(data, 1, size, fp_);
   }

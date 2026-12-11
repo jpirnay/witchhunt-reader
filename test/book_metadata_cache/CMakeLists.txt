@@ -1,5 +1,6 @@
 add_executable(BookMetadataCacheTest
   BookMetadataCacheTest.cpp
+  BookBinIntegrityTest.cpp
   BookBinSizeLookupTest.cpp
   BookLanguageTest.cpp
   TocTitleTest.cpp
