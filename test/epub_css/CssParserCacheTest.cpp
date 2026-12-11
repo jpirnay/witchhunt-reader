@@ -499,8 +499,8 @@ bool stylesEqual(const CssStyle& a, const CssStyle& b) {
          a.visibilityHidden == b.visibilityHidden && a.writingMode == b.writingMode &&
          a.textOrientation == b.textOrientation && a.textCombine == b.textCombine && a.direction == b.direction &&
          a.unicodeBidi == b.unicodeBidi && a.textEmphasis == b.textEmphasis && a.whiteSpace == b.whiteSpace &&
-         a.initialLetter == b.initialLetter && definedEqual(a.defined, b.defined) &&
-         std::memcmp(a.box.bytes(), b.box.bytes(), CssBox::kBytes) == 0;
+         a.initialLetter == b.initialLetter && a.textTransform == b.textTransform &&
+         definedEqual(a.defined, b.defined) && std::memcmp(a.box.bytes(), b.box.bytes(), CssBox::kBytes) == 0;
 }
 }  // namespace
 
@@ -728,8 +728,10 @@ TEST(CssParserArena, ResidentPreservesAllStyleFields) {
       ".p { vertical-align: text-bottom; }\n"            // vertical-align's third bit, in the flow word
       ".q { vertical-align: bottom; direction: rtl; }\n"
       ".r { vertical-align: middle; }\n"
-      ".s { vertical-align: -0.35em; }\n"                           // a length: its byte after the flow word
-      ".t { vertical-align: -20%; writing-mode: vertical-rl; }\n";  // a percentage beside a flow property
+      ".s { vertical-align: -0.35em; }\n"                          // a length: its byte after the flow word
+      ".t { vertical-align: -20%; writing-mode: vertical-rl; }\n"  // a percentage beside a flow property
+      ".u { text-transform: capitalize; }\n"                       // a rule with nothing else is kept
+      ".v { text-transform: none; vertical-align: -0.35em; }\n";   // in one byte with the length's bits
   const std::string cacheDir = makeTempDir();
   ASSERT_FALSE(cacheDir.empty());
   std::string cssPath;
@@ -742,7 +744,7 @@ TEST(CssParserArena, ResidentPreservesAllStyleFields) {
       {"p", "a"},    {"p", "b"},    {"div", "c"},  {"span", "a"}, {"p", "none"}, {"span", "d"},
       {"span", "e"}, {"div", "f"},  {"html", "g"}, {"span", "h"}, {"span", "i"}, {"pre", "j"},
       {"p", "k"},    {"span", "l"}, {"span", "m"}, {"div", "n"},  {"hr", "o"},   {"img", "p"},
-      {"img", "q"},  {"img", "r"},  {"img", "s"},  {"img", "t"}};
+      {"img", "q"},  {"img", "r"},  {"img", "s"},  {"img", "t"},  {"p", "u"},    {"p", "v"}};
   auto resolveAll = [&](CssParser& p) {
     std::vector<CssStyle> out;
     for (const auto& pr : probes) out.push_back(p.resolveStyle(pr.first, pr.second));
@@ -801,6 +803,10 @@ TEST(CssParserArena, ResidentPreservesAllStyleFields) {
   EXPECT_EQ(-20, heapStyles[21].verticalAlignShift);
   EXPECT_TRUE(heapStyles[21].verticalAlignPercent);
   EXPECT_EQ(CssWritingMode::VerticalRl, heapStyles[21].writingMode);
+  EXPECT_EQ(CssTextTransform::Capitalize, heapStyles[22].textTransform)
+      << "a rule with only text-transform was dropped";
+  EXPECT_EQ(CssTextTransform::None, heapStyles[23].textTransform);
+  EXPECT_EQ(-6, heapStyles[23].verticalAlignShift);
 
   BuildArena arena(64 * 1024);
   ASSERT_TRUE(arena.valid());

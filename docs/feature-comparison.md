@@ -89,8 +89,8 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Guide dots between words | ✅ | ❌ |
 | Markdown (`.md`) | ✅ headings, lists, tables, code, rules, TOC | ❌ shown as plain text |
 
-**Both have:** small caps, strikethrough, underline, superscript and subscript, CSS font sizes and
-heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and orphans, bionic reading
+**Both have:** small caps, CSS `text-transform`, strikethrough, underline, superscript and subscript, CSS font sizes
+and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and orphans, bionic reading
 (CrossPoint calls it Focus Reading), JPEG and PNG images, a black-and-white image mode, kerning.
 
 ## Fonts
