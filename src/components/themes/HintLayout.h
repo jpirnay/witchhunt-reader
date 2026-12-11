@@ -102,6 +102,20 @@ inline void placeBottom(const int screenWidth, const int base, const int (&tuned
   }
 }
 
+// The tuned positions of a strip whose keys are measured on the case: each box centred over its key, `keyPermille` of
+// the way across. The keys are two pairs; a pair whose boxes are wider than its keys lie apart shares the border
+// between them, over the middle of the pair.
+inline void bottomAtKeys(const int screenWidth, const int boxWidth, const int (&keyPermille)[BOTTOM_COUNT],
+                         int (&out)[BOTTOM_COUNT]) {
+  for (int pair = 0; pair < BOTTOM_COUNT; pair += 2) {
+    const int first = screenWidth * keyPermille[pair] / 1000;
+    const int second = screenWidth * keyPermille[pair + 1] / 1000;
+    const int apart = std::max(second - first, boxWidth - 1);
+    out[pair] = (first + second - apart - boxWidth) / 2;
+    out[pair + 1] = out[pair] + apart;
+  }
+}
+
 // ---- Side (Up/Down) boxes ----------------------------------------------------------------------
 //
 // The column they stand in is reserved along the panel's whole edge -- getContentRect() takes
@@ -157,6 +171,24 @@ constexpr Box sideCentred(const int centre, const int base, const int needed, co
   const int room = 2 * std::min(centre - span.top, span.bottom - centre);
   const int length = grow(base, needed, room);
   return {centre - length / 2, length};
+}
+
+// Keys whose heights are measured on the case (ButtonGeometry::Layout::sideKeysMeasured): each box centred on its
+// own key, moved along the column where that would take it out of the free stretch -- a key beside the header gets
+// its box right under the header.
+
+// A box alone on its edge.
+constexpr Box sideAtKey(const int centre, const int base, const int needed, const Span span) {
+  const int length = grow(base, needed, span.bottom - span.top);
+  return {std::max(span.top, std::min(centre - length / 2, span.bottom - length)), length};
+}
+
+// Up and Down on the same edge, Up the higher one: of one length, so they read as a pair, and `gap` apart at the least.
+constexpr Stack sideAtKeys(const int upCentre, const int downCentre, const int gap, const int base, const int needed,
+                           const Span span) {
+  const int length = grow(base, needed, (span.bottom - span.top - gap) / 2);
+  const Box up = sideAtKey(upCentre, length, length, Span{span.top, span.bottom - length - gap});
+  return {up, sideAtKey(downCentre, length, length, Span{up.y + length + gap, span.bottom})};
 }
 
 }  // namespace HintLayout
