@@ -6638,7 +6638,16 @@
     // per-file destination so a dropped tree keeps its shape on the card.
     function uploadFileWebSocket(file, onProgress, onComplete, onError, destPath) {
       return new Promise((resolve, reject) => {
-        const ws = new WebSocket(getWsUrl());
+        let ws;
+        try {
+          ws = new WebSocket(getWsUrl());
+        } catch (error) {
+          // On an HTTPS page (the reader behind a proxy) the browser throws for a ws:// address. The
+          // caller goes over to HTTP for this message. From crosspoint-reader PR #4684 (kanavnet).
+          console.error('[WS] Could not open:', error);
+          reject(new Error('WebSocket connection failed'));
+          return;
+        }
         currentUploadWs = ws;
         let uploadStarted = false;
         let sendingChunks = false;
