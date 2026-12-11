@@ -12,8 +12,9 @@
 //  - For a book (EPUB, XTC, TXT, Markdown) it clears the book's cache folder as `keep` says. A file
 //    written at the path keeps the reading state: it is a newer copy of the book far more often than
 //    another book under its name, and a position or a bookmark past the new one's end is refused
-//    where it is read. (User decision 2026-12-11; matcha #825 by Eszter Schuffert does the same.) A
-//    file removed takes the reading state with it, so nothing is left for another book to find.
+//    where it is read. (User decision 2026-12-11, prompted by matcha-reader #825 by Eszter Schuffert,
+//    itself inspired by cappuccino8080's matcha-reader fork.) A file removed takes the reading state
+//    with it, so nothing is left for another book to find.
 //  - For a cover sidecar ("book.jpg" beside "book.epub") it drops only that book's cached covers
 //    and thumbnails, which were drawn from the old cover; the book's reading state and layout stay.
 // Anything else is left alone.
