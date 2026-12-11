@@ -230,8 +230,8 @@ A model never looks at what the host meant: it applies its rule to the controlle
 
 The assumptions that a C1 or C2 verdict rests on, with the shortest device check for each, are in the handover's
 "Verification so far". The rest (gray tones, cases outside the walks) are in the notes. The headline ones: the
-SSD1677's OTP mode 2 drives only pixels whose RED and BW bits differ (A-SSD-1); ping-pong copies BW to RED after every
-mode-2 activation (A-SSD-2); the X3's N2OCP copies new to old after every refresh (A-X3-3); an UltraChip X4 at the
+SSD1677's OTP mode 2 drives only pixels whose RED and BW bits differ (A-SSD-1); ping-pong swaps BW and RED after every
+mode-2 activation (A-SSD-2, read back on an X4 on 2026-12-11); the X3's N2OCP copies new to old after every refresh (A-X3-3); an UltraChip X4 at the
 forced 90 C bank is differential (A-UCX4-1).
 
 ## Findings beyond the refactor
