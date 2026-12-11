@@ -231,6 +231,9 @@ Confirm key: tap what you want, or a box at the edge of the screen.
 
 To reach the Home screen, hold the **Back** box on the screen.
 
+The first three times it goes to sleep while plugged in, "Going to sleep" stays up for about ten seconds: the screen
+measures the voltage it needs to hold a still picture. A sleep that keeps the page on screen does not measure.
+
 ### Experimental boards
 
 Witch Reader is also built for the **Seeed reTerminal Sticky**, which its developers have not run it on. Its build
@@ -669,7 +672,7 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
 - **Font Family**: Font used for EPUB reading. Includes built-in fonts (Serif, made from Adobe's Source Serif 4, and Noto Sans) plus any TrueType (`.ttf`) or OpenType (`.otf`) fonts and `.cpfont` fonts installed on the SD card. To add a TrueType or OpenType font of your own, use **Upload a font** in the web interface's Font Manager (see the [Web Interface Guide](./docs/webserver.md#8-font-manager)): the reader draws it at every size. A TrueType or OpenType font without a bold file draws bold text emboldened, and without an italic file draws italic text slanted.
 - **Font Size**: For Serif and Noto Sans, 10pt to 26pt: 10pt to 18pt are typefaces designed at that size; 20, 22, 24 and 26pt are the 18pt face enlarged. For a font on the SD card, the sizes its files were built at (the number in each file name: `MyFont_8.cpfont` is 8pt), then the standard sizes above its largest file, drawn from that file enlarged. A size the selected font does not offer, such as 8pt after switching from an SD font to Serif, is shown and drawn as the nearest size it does offer, and comes back when you switch back.
 - **Normalize Font Size**: Shows text the book sets only slightly larger or smaller than its body text (within 10%) at your font size. It also treats the size of the book's running text as your font size, so a book that shrinks or enlarges all its text reads at your size, with headings and small print in proportion. That size is measured from the first chapter laid out with enough text; a book whose size differs is laid out once more at that moment, keeping your place. It needs **Embedded Style** on. "ON" (default) / "OFF"
-- **Text Anti-Aliasing**: Smooth grey edges on text. "Fast" (default) / "Two-Pass" / "OFF" on the X3, an X4 with an SSD1677 panel, an X4 Pro with a UC8179 panel, the Murphy M3, the BOOX Picco and the EEGO A4; "ON" (default) / "OFF" on the other boards, whose screens draw both alike. The reader menu's settings and the quick overrides set it for one book.
+- **Text Anti-Aliasing**: Smooth grey edges on text. "Fast" (default) / "Two-Pass" / "OFF" on the X3, an X4 with an SSD1677 panel, an X4 Pro or X4 Classic with a UC8179 panel, the Murphy M3, the BOOX Picco and the EEGO A4; "ON" (default) / "OFF" on the other boards, whose screens draw both alike. The reader menu's settings and the quick overrides set it for one book.
   - **Fast** draws a text page and its grey edges in one refresh, so there is no second flicker when the grey arrives, and the edges stay on while you flip through pages quickly. The edges use one grey level instead of two. A page with images takes the two steps, unless **Images** is "Black & White".
   - **Two-Pass** shows the page first and adds its grey edges, in two grey levels, with a second refresh just after. The edges are skipped while you flip through pages quickly.
   - TXT and Markdown books take the two steps either way. Fast and Two-Pass replace the former **One-Pass Anti-Aliasing** switch: an update turns anti-aliasing that was on into Fast, whatever One-Pass Anti-Aliasing said, and a book set to "ON" in the reader menu into Fast too. Choose Two-Pass to keep the two steps.

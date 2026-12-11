@@ -316,16 +316,21 @@ other on a unit.
 What each needed in the firmware, beyond its envs:
 
 - **X4 Classic:** `-DCP_TOUCH_UI=0`. It is the first S3 board without a digitiser, and `MappedInputManager.cpp`'s
-  static assert holds that flag to `FREEINK_CAP_TOUCH`. Up is GPIO0, a boot strap; `upKeyIsBootStrap()` already moves
+  static assert holds that flag to `FREEINK_CAP_TOUCH`. On a UC8179 panel it has the X4 Pro's one-pass text and 16-level
+  sleep pictures: from a page turn to a still screen 1.15 s on the unit here, 1.69 s with the gray as a second pass
+  (2026-12-11). Up is GPIO0, a boot strap; `upKeyIsBootStrap()` already moves
   the recovery combo to Down.
 - **EEGO A4:** the Power key is active-high behind an external pull-down, so the raw reads, the pull and the deep-sleep
   wake level follow the profile (`HalGPIO::powerPinPressed()`, `configurePowerPin()`, `powerPinActiveHigh()`); every
-  other board is active-low, and reads exactly as before. The panel powers down when idle through `controllerIdle()`
-  (`HalCapabilities::panelIdlesThroughControllerSleep()`), because upstream found the glass fuzzes while powered. The
-  profile's Wi-Fi TX cap (15 dBm) is applied on every STA and AP start, ported from upstream #3993. Its case rounds
+  other board is active-low, and reads exactly as before. The panel powers down about 600 ms after every refresh
+  (`HalCapabilities::panelRestsPoweredOff()`), because upstream found the glass fuzzes while powered. It also runs at
+  the VCOM voltage it measures itself: 0x42 on the unit here, where stock sends 0x32 to every panel. The first three
+  sleeps on USB power take a reading each, about 10 s longer (`SleepActivity::readPanelVcom()`). In deep sleep the
+  touch controller is halted and held in reset (`HalGPIO::parkTouchForSleep()`). The profile's Wi-Fi TX cap (15 dBm) is applied on every STA and AP start, ported from upstream #3993. Its case rounds
   the panel's corners: chrome that sits in one asks `GfxRenderer::getCornerClearance()` (`PanelCorners.h`), which
   answers 0 on every other board. Text pages go out in one refresh (`supportsOnePassText()`): 0.69 s from the key to
-  the finished page on the unit here, against 2.2 s as a B/W page with the gray after it.
+  the finished page on the unit here, against 2.2 s as a B/W page with the gray after it. Pictures ask for every gray
+  (`OverlayFullToneScope`): the panel's gray pass otherwise draws the dark one black.
 
 What ran on 2026-12-11, over USB with the serial test API unless it says otherwise:
 
