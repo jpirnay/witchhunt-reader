@@ -27,12 +27,12 @@ struct LanguagePack {
   const char* interfaceFamily;
 };
 constexpr LanguagePack kPacks[] = {
-    {"DE", "de", nullptr},        {"FR", "fr", nullptr},         {"ES", "es", nullptr},      {"IT", "it", nullptr},
-    {"PT", "pt", nullptr},        {"PO", "pt", nullptr},         {"PL", "pl", nullptr},      {"RU", "ru", nullptr},
-    {"UK", "uk", nullptr},        {"SV", "sv", nullptr},         {"NL", "nl", nullptr},      {"CS", "cs", nullptr},
-    {"DA", "da", nullptr},        {"SI", "sl", nullptr},         {"LT", "lt", nullptr},      {"CA", "ca", nullptr},
-    {"BE", "be", nullptr},        {"FI", "fi", nullptr},         {"TR", "tr", nullptr},      {"HU", "hu", nullptr},
-    {"ZH", nullptr, "ChineseUI"}, {"JA", nullptr, "JapaneseUI"}, {"KO", nullptr, "KoreanUI"}};
+    {"DE", "de", nullptr},        {"FR", "fr", nullptr},         {"ES", "es", nullptr},       {"IT", "it", nullptr},
+    {"PT", "pt", nullptr},        {"PO", "pt", nullptr},         {"PL", "pl", nullptr},       {"RU", "ru", nullptr},
+    {"UK", "uk", nullptr},        {"SV", "sv", nullptr},         {"NL", "nl", nullptr},       {"CS", "cs", nullptr},
+    {"DA", "da", nullptr},        {"SI", "sl", nullptr},         {"LT", "lt", nullptr},       {"CA", "ca", nullptr},
+    {"BE", "be", nullptr},        {"FI", "fi", nullptr},         {"TR", "tr", nullptr},       {"HU", "hu", nullptr},
+    {"ZH", nullptr, "ChineseUI"}, {"JA", nullptr, "JapaneseUI"}, {"KO", nullptr, "KoreanUI"}, {"EL", "el", nullptr}};
 
 const char* uiCode() { return I18N.getLanguageCode(I18N.getLanguage()); }
 

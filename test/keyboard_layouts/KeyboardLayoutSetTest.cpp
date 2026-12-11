@@ -58,7 +58,7 @@ TEST_F(KeyboardLayoutSetTest, EachLanguageWithALayoutOpensOnItAndReachesEnglish)
       {Language::ES, KeyboardLayoutId::SpanishEs},  {Language::RU, KeyboardLayoutId::CyrillicRu},
       {Language::UK, KeyboardLayoutId::CyrillicUk}, {Language::BE, KeyboardLayoutId::CyrillicBe},
       {Language::KK, KeyboardLayoutId::CyrillicKk}, {Language::HE, KeyboardLayoutId::HebrewIl},
-      {Language::AR, KeyboardLayoutId::ArabicAr},
+      {Language::AR, KeyboardLayoutId::ArabicAr},   {Language::EL, KeyboardLayoutId::GreekEl},
   };
   for (const auto& c : cases) {
     I18N.setLanguage(c.language);
@@ -100,7 +100,7 @@ TEST_F(KeyboardLayoutSetTest, EveryLayoutKeepsItsBit) {
   EXPECT_EQ(keyboard_layouts::LATIN_BITS, 0x000F);
 }
 
-// ---------------------------------------------------------------- right-to-left UI languages, and Greek
+// ---------------------------------------------------------------- the scripts beyond Latin and Cyrillic
 
 TEST_F(KeyboardLayoutSetTest, EveryLayoutIsNamedInItsOwnLanguage) {
   const struct {
@@ -117,10 +117,10 @@ TEST_F(KeyboardLayoutSetTest, EveryLayoutIsNamedInItsOwnLanguage) {
     ASSERT_LT(i, keyboard_layouts::COUNT);
     EXPECT_STREQ(keyboard_layouts::name(i), script.name);
   }
-  // Hebrew and Arabic are UI languages and go by its name; Greek has none and names itself.
+  // Hebrew, Arabic and Greek are UI languages and go by its name.
   EXPECT_EQ(keyboard_layouts::ALL[8].language, Language::HE);
   EXPECT_EQ(keyboard_layouts::ALL[9].language, Language::AR);
-  EXPECT_EQ(keyboard_layouts::ALL[10].language, keyboard_layouts::NO_UI_LANGUAGE);
+  EXPECT_EQ(keyboard_layouts::ALL[10].language, Language::EL);
   EXPECT_STREQ(keyboard_layouts::name(4), LANGUAGE_NAMES[static_cast<size_t>(Language::RU)]);
   for (uint8_t i = 0; i < keyboard_layouts::COUNT; ++i) {
     const auto& info = keyboard_layouts::ALL[i];
@@ -129,9 +129,10 @@ TEST_F(KeyboardLayoutSetTest, EveryLayoutIsNamedInItsOwnLanguage) {
   }
 }
 
-TEST_F(KeyboardLayoutSetTest, GreekIsNeverOnUntilSwitchedOn) {
-  // Unconfigured, whatever the UI language: Greek is not enabled and not opened on.
+TEST_F(KeyboardLayoutSetTest, GreekIsOffUnderAnyOtherInterfaceUntilSwitchedOn) {
+  // Unconfigured, under any UI language but Greek: Greek is not enabled and not opened on.
   for (int l = 0; l < static_cast<int>(Language::_COUNT); ++l) {
+    if (static_cast<Language>(l) == Language::EL) continue;
     I18N.setLanguage(static_cast<Language>(l));
     EXPECT_FALSE(keyboard_layouts::enabled() & bitOf(KeyboardLayoutId::GreekEl)) << l;
     EXPECT_NE(keyboard_layouts::startingLayout(), KeyboardLayoutId::GreekEl) << l;
