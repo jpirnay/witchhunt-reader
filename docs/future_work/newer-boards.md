@@ -1,20 +1,25 @@
-# Experimental boards
+# Newer boards: EEGO A4, X4 Classic, Sticky
 
 Status: open items as of 2026-12-11, after a first device run of the Xteink X4 Classic and the EEGO Reader A4
-([what ran](../contributing/board-support.md#experimental-boards)). The Seeed reTerminal Sticky has not been run here.
-The gaps below come from that run, from comparing our reader code with upstream CrossPoint's (`upstream/develop`,
-2026-11-27), from reading the SDK profiles, and for the A4 from its stock firmware V1.1.7.
+([what ran](../contributing/board-support.md#xteink-x4-classic-and-eego-reader-a4)), which are supported boards since
+then. The Seeed reTerminal Sticky has not been run here and is still
+[experimental](../contributing/board-support.md#experimental-boards). The gaps below come from that run, from comparing
+our reader code with upstream CrossPoint's (`upstream/develop`, 2026-11-27), from reading the SDK profiles, and for the
+A4 from its stock firmware V1.1.7.
 
-Background: [Experimental boards](../contributing/board-support.md#experimental-boards).
+## Still to run on the X4 Classic and the A4
+
+Sleep and wake by the Power key, an OTA and an SD update, battery life, and Wi-Fi beyond the A4's scan. On the A4,
+touch in the three rotated orientations. On the X4 Classic, its motion sensor: the five poses of
+[Ask what the board can do](../contributing/board-support.md#ask-what-the-board-can-do), then Tilt Page Turn.
 
 ## Graduating a board
 
-A board stops being experimental after a device run: boot to Home, a book opens and turns pages, sleep and wake by
-the Power key, the battery reading, Wi-Fi, an OTA or SD update, and touch in all four orientations where the board
-has touch. Then its `[<board>_board]` block moves above the "EXPERIMENTAL BOARDS" line in `platformio.ini` without
-`-DCROSSPOINT_EXPERIMENTAL_BOARD=1`, and its `experimental` marks go from `.github/workflows/release*.yml` and
-`flasher/lib.js`. The README table and [Board Support](../contributing/board-support.md) move it to the supported
-boards. Ask a user with the board for the run, or for a unit.
+A board stops being experimental once a unit is here and the basics have run on it: boot to Home, a book opens and
+turns pages, the keys, and touch where it has touch. Then its `[<board>_board]` block moves above the "EXPERIMENTAL
+BOARDS" line in `platformio.ini` without `-DCROSSPOINT_EXPERIMENTAL_BOARD=1`, and its `experimental` marks go from
+`.github/workflows/release*.yml` and `flasher/lib.js`. The README table, the user guide and
+[Board Support](../contributing/board-support.md) move it to the supported boards.
 
 ## EEGO A4: the rest of upstream's board code
 
@@ -46,7 +51,10 @@ TX cap). Upstream has about fifty more A4-specific lines in its reader code:
   (`PanelCorners.h`). The profile's `statusBarOffsetY` and tab-bar fields are still unread, the reader toolbar's
   outline loses a few pixels at the corners.
 - **The touch key off the glass.** The profile says the touch panel reports one (`hasHomeKey`), so a tap of it is
-  Confirm and a hold Back. Whether the case marks such a key, and that it works, has not been checked.
+  Confirm and a hold Back. Whether the unit here has such a key has not been checked, and it
+  matters: with the flag set, Power does not stand in for Confirm and Back, and Touch Lock counts on the key to be
+  switched off again (`CrossPointSettings::touchLockCanBeLifted()`). Without the key, Touch Lock would leave no way to
+  confirm.
 - **Idle light sleep and touch.** Stock's reader light-sleeps while idle and wakes on the touch interrupt (GPIO9,
   active high) as well as the keys; we poll the touch panel and stay awake. The panel's supply is off when idle either
   way. What it costs in battery is not measured.
