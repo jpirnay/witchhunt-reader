@@ -202,7 +202,7 @@ function renderBoards() {
   const box = $("boards");
   for (const b of lib.BOARDS) {
     const label = document.createElement("label");
-    label.className = "choice";
+    label.className = "board-card";
     const input = document.createElement("input");
     input.type = "radio";
     input.name = "board";
@@ -214,10 +214,13 @@ function renderBoards() {
       if (state.manifest) renderReleases();
       refresh();
     });
-    label.append(input, " ", b.label);
-    const small = document.createElement("small");
-    small.textContent = b.experimental ? `${b.chip}, experimental` : b.chip;
-    label.append(small);
+    const name = document.createElement("span");
+    name.className = "board-name";
+    name.textContent = b.label;
+    const meta = document.createElement("small");
+    meta.className = "board-meta";
+    meta.textContent = b.experimental ? `${b.chip} · experimental` : b.chip;
+    label.append(input, name, meta);
     box.append(label);
   }
   renderBoardNote();
