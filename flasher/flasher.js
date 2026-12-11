@@ -227,8 +227,8 @@ function renderBoardNote() {
   const box = $("board-note");
   box.replaceChildren();
   if (!state.board.experimental) return;
-  note(box, "warn", `Experimental: Witch Reader is built for the ${state.board.label}, but has not been run on ` +
-    "one by its developers. It may not start, sleep or wake properly. Back up the whole flash first (step 2), " +
+  note(box, "warn", `Experimental: Witch Reader is built for the ${state.board.label}, but has had little testing on ` +
+    "one. It may not start, sleep or wake properly. Back up the whole flash first (step 2), " +
     "so you can go back, and ", link("https://github.com/jpirnay/witchhunt-reader/issues", "report"),
     " what works and what does not.");
 }
