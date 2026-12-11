@@ -29,7 +29,8 @@ void putLE32(std::vector<uint8_t>& out, const uint32_t v) {
   for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
 }
 
-// A bottom-up BMP of `bpp` bits with a gray palette of `paletteLums`, each pixel's index from `indexAt`.
+// A bottom-up BMP of `bpp` bits with a gray palette of `paletteLums`, each pixel's index (its gray at 24 bits) from
+// `indexAt`.
 void writeBmp(const std::string& path, const uint16_t bpp, const std::vector<uint8_t>& paletteLums,
               const std::function<uint8_t(int x, int y)>& indexAt) {
   const int rowBytes = ((kSide * bpp + 31) / 32) * 4;
@@ -59,6 +60,10 @@ void writeBmp(const std::string& path, const uint16_t bpp, const std::vector<uin
   for (int y = 0; y < kSide; ++y) {
     std::vector<uint8_t> row(static_cast<size_t>(rowBytes), 0);
     for (int x = 0; x < kSide; ++x) {
+      if (bpp == 24) {
+        for (int c = 0; c < 3; ++c) row[static_cast<size_t>(x * 3 + c)] = indexAt(x, y);
+        continue;
+      }
       const int bit = x * bpp;
       row[static_cast<size_t>(bit / 8)] |= static_cast<uint8_t>(indexAt(x, y) << (8 - bpp - bit % 8));
     }
@@ -144,6 +149,22 @@ TEST_F(BitmapMonochromeTest, FourLevelsKeepTheirGrays) {
   writeBmp(path_, 8, grayRamp(), [](int, int) { return uint8_t{128}; });
   const Counts counts = read(BitmapLevels::Gray4);
   EXPECT_GT(counts.value[1] + counts.value[2], counts.total() / 2);
+}
+
+// A 24-bit picture's pixels carry their own colours, and a palette in front of them is only a hint for displays with
+// one. Black and white in it made the picture a native one, drawn without a dither: its grays in four flat bands.
+TEST_F(BitmapMonochromeTest, ATrueColourPictureIsNoNativeOneForItsPalette) {
+  writeBmp(path_, 24, {0, 255}, [](int, int) { return uint8_t{128}; });
+  const Counts counts = read(BitmapLevels::Gray4);
+  EXPECT_GT(counts.value[1], 0);
+  EXPECT_GT(counts.value[2], 0);
+}
+
+// The hint may be longer than any palette a picture could be drawn from.
+TEST_F(BitmapMonochromeTest, ATrueColourPictureOpensWhateverThePaletteCount) {
+  writeBmp(path_, 24, std::vector<uint8_t>(300, 0), [](int, int) { return uint8_t{255}; });
+  const Counts counts = read(BitmapLevels::Gray4);
+  EXPECT_EQ(counts.value[3], counts.total());
 }
 
 }  // namespace

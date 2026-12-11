@@ -123,6 +123,10 @@ if original_sdkconfig.is_file():
         original_sdkconfig.replace(target_sdkconfig)
     # With no custom request, retain .orig so upstream reinstalls prebuilt archives.
 
+# For the pre: scripts after this one: this run compiles the ESP-IDF, and a nested `pio run` then builds the firmware.
+# pioarduino itself says so (ARDUINO_LIB_COMPILE_FLAG=Build) only once the pre: scripts are through.
+env.Replace(CP_REBUILDS_CORE=rebuild)
+
 if rebuild and not board.get("build.esp-idf.sdkconfig_path", ""):
     # Resolved Kconfig values override sdkconfig.defaults, even across SDK upgrades.
     # Only reset the generated file for this environment; explicit paths are user-owned.

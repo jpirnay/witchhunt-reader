@@ -1,8 +1,21 @@
 # Flash Font Partition (FlashFontPartition)
 
-The device's `spiffs` partition (`0x360000` = 3,538,944 bytes at flash address `0xc90000`, see `partitions.csv`) is repurposed as raw storage. It is not a SPIFFS filesystem — nothing mounts it. `FlashFontPartition` (`lib/hal/FlashFontPartition.h`) copies `.cpfont` files into it and memory-maps them, so an SD-card font's tables are read from flash instead of being loaded into SRAM.
+The firmware's raw flash area (`FlashArea`, `lib/hal/FlashArea.h`; see [Flash Area](../design/flash-area.md)) is accessed through the `NorFlash` abstraction rather than direct `esp_partition_*` calls. Depending on the board and partition table, `FlashArea::backend()` selects one of three backends:
 
-**The tail of the partition is not the font cache's.** The last `LANG_RESERVED_BYTES` (64 KB) belong to `FlashLangPartition`, which keeps the decompressed UI language there. `FlashFontPartition::fontUsableSize()` returns the part below that slot, and every write is budgeted against it. 64 KB is the `esp_partition_mmap` alignment, so the language slot starts on a mappable boundary.
+- `Backend::Partition`: the `spiffs` partition (`0x360000` = 3,538,944 bytes at flash address `0xc90000` in `partitions.csv`), repurposed as raw storage — nothing mounts SPIFFS on it.
+- `Backend::PsramImage`: a 3.47 MB PSRAM-backed image persisted to `/.crosspoint/flash-area.img` on the SD card, used on PSRAM boards whose partition table lacks a usable `spiffs` partition (for example a stock-table BOOX Picco or X4 Pro). `FlashArea::sync()` flushes changed sectors to the card before sleep, restarts, USB Drive handoff, and book close.
+- `Backend::None`: no flash area is available; UI strings and `.cpfont` fonts are read from the SD card and TrueType/OpenType families cannot load.
+
+`FlashFontPartition` (`lib/hal/FlashFontPartition.h`) copies `.cpfont` files into the font portion of this area and memory-maps them via `NorFlash::map()`, so an SD-card font's tables are read from flash (or the PSRAM image) instead of being loaded into SRAM.
+
+**The tail of the area is not the font cache's.** Two regions sit at the end of the flash area and are subtracted from `FlashFontPartition::fontUsableSize()`:
+
+- **Language slot (`LANG_RESERVED_BYTES` = 128 KB):** the last 128 KB belong to `FlashLangPartition`, which stores the active UI language strings plus the optional extension for CJK UI faces (`src/CjkUiFonts.cpp`). 128 KB is a multiple of the 64 KB `esp_partition_mmap` alignment; non-CJK languages stay under 64 KB (mapping 1 MMU page), while CJK languages (up to ~88 KB for Chinese) map 2 pages.
+- **Hyphenation trie region (`HYPH_RESERVED_BYTES` = 384 KB on non-PSRAM/C3 boards, `0` on PSRAM boards):** sits directly below the 128 KB language slot (`FlashFontPartition::hyphRegionOffset()`), holding downloaded hyphenation tries mapped in place via `FlashAreaRegion::beginRegion()` (PSRAM boards load hyphenation tries directly into PSRAM and keep that 384 KB for fonts).
+
+Every font write is budgeted against `fontUsableSize()` (`area->size() - LANG_RESERVED_BYTES - HYPH_RESERVED_BYTES`).
+
+**Mutual exclusion with the TTF/OTF glyph store.** The usable font area below those reservations is shared between `FlashFontPartition` (`.cpfont` families) and `FlashGlyphStore` / `TtfFontSet` (TrueType/OpenType families), which opens the same range through `FlashAreaRegion::begin()` (`lib/hal/FlashAreaRegion.h`). The two exclude each other: `FlashFontPartition::beginWrite()` and `mmap()` refuse while `FlashAreaRegion::liveFontAreaMappings() > 0`, and `FlashAreaRegion::program()` / `erase()` on the font area refuse while a `.cpfont` is mapped or being written. Hyphenation mappings opened via `FlashAreaRegion::beginRegion()` do not overlap the font area and are not counted in `liveFontAreaMappings()`.
 
 ## Why flash storage for fonts
 
@@ -23,9 +36,11 @@ The copy happens on demand. `SdCardFontManager::loadFamily` writes a family into
 [16 × 48 B = 768 B]  Index entries (unused entries left erased)
 --- HEADER_BYTES = 776 bytes total ---
 
-[variable, 4-byte aligned]  Font data blobs
+[variable, 4-byte aligned]  Font data blobs (shared exclusively with FlashGlyphStore / TtfFontSet via FlashAreaRegion::begin())
 ...
-[last 64 KB]  FlashLangPartition's language slot
+--- fontUsableSize() / hyphRegionOffset() ---
+[384 KB on C3/non-PSRAM; 0 B on PSRAM]  Hyphenation trie store (mapped via FlashAreaRegion::beginRegion())
+[last 128 KB]  FlashLangPartition's language slot (UI strings + CJK UI faces extension)
 ```
 
 Each 48-byte index entry:
@@ -53,15 +68,15 @@ for (uint8_t ptSize : {10, 12, 14, 16, 18}) {
 FlashFontPartition::finaliseWrite();
 ```
 
-**`beginWrite(familyName)`** erases everything below the language slot (`esp_partition_erase_range` up to `fontUsableSize()`), then starts the write session. It never erases the language slot: erasing the whole partition would wipe the UI language every time a font family was cached. Erase is sector-granular (4 KB sectors); erasing the font region once is cheaper than per-sector erase management.
+**`beginWrite(familyName)`** checks that no `.cpfont` mapping is active and that `FlashAreaRegion::liveFontAreaMappings() == 0` (the TTF glyph store is closed), erases everything below the reserved regions (`area->erase(0, fontUsableSize())`), and starts the write session. It never erases the hyphenation region or the language slot: erasing the whole area would wipe them every time a font family was cached. Erase is sector-granular (4 KB sectors); erasing the font region once is cheaper than per-sector erase management.
 
-**`appendFile(sdPath, familyName, pointSize)`** reads the `.cpfont` file from SD in 4 KB chunks and writes it to flash via `esp_partition_write`. Data offsets are 4-byte aligned. A file that would run past the usable size is refused. The function records the entry in the write session but does not write the index yet.
+**`appendFile(sdPath, familyName, pointSize)`** reads the `.cpfont` file from SD in 4 KB chunks and writes it through `area->program()`. Data offsets are 4-byte aligned. A file that would run past `fontUsableSize()` is refused. The function records the entry in the write session but does not write the index yet.
 
-**`finaliseWrite()`** writes the 8-byte header (magic + count) and the packed entry table to the start of the partition. Index entries are written in order of insertion.
+**`finaliseWrite()`** writes the 8-byte header (magic + count) and the packed entry table to the start of the area via `area->program()`, then calls `area->sync()` so a `Backend::PsramImage` flushes the new cache to `/.crosspoint/flash-area.img` (a no-op on `Backend::Partition`). Index entries are written in order of insertion.
 
-Every `beginWrite` erases all font data, so the partition holds one family at a time. `writeFamily` writes every size of the family when they all fit (and fit in `MAX_ENTRIES`), and only the requested size otherwise.
+Every `beginWrite` erases all font data, so the font area holds one `.cpfont` family at a time (or a TTF glyph store set when a TrueType family is active). `writeFamily` writes every size of the family when they all fit (and fit in `MAX_ENTRIES`), and only the requested size otherwise.
 
-`readIndex()` rejects an index whose data runs past the usable size. That is the migration case: a partition written before the language reservation existed may hold font data where the language now lives, and treating it as invalid makes the next load re-cache the family from the SD card.
+`readIndex()` rejects an index whose data runs past `fontUsableSize()`. That is the migration case: an area written before the 128 KB language slot or the 384 KB hyphenation reservation existed may hold font data inside those regions, and treating it as invalid makes the next load re-cache the family from the SD card.
 
 ## Mmap read API
 
@@ -75,13 +90,13 @@ if (FlashFontPartition::mmap("Literata", 16, &ptr, &sz)) {
 }
 ```
 
-**`mmap(familyName, pointSize, outPtr, outSize)`** reads the index from flash, finds the matching entry, and calls `esp_partition_mmap`. The mapped region covers only the entry: from `dataOffset` rounded down to a 64 KB page (the MMU granularity; `esp_partition_mmap` does the rounding and adjusts the returned pointer) to `dataOffset + dataSize` rounded up. `outPtr` points to the start of the font data; `outSize` is the raw `.cpfont` file size.
+**`mmap(familyName, pointSize, outPtr, outSize)`** verifies that no `.cpfont` mapping or write session is active and that `FlashAreaRegion::liveFontAreaMappings() == 0`, reads the index via `area->read()`, finds the matching entry, and calls `area->map(dataOffset, dataSize)`. On `Backend::Partition` the mapped region covers only the entry: from `dataOffset` rounded down to a 64 KB page (the MMU granularity; `EspPartitionFlash` handles rounding and advances the returned pointer) to `dataOffset + dataSize` rounded up. On `Backend::PsramImage`, `map()` returns a direct pointer into the PSRAM buffer with no MMU pages consumed. `outPtr` points to the start of the font data; `outSize` is the raw `.cpfont` file size.
 
-Map only what the entry needs. On the ESP32-C3 the app's code, its rodata and every runtime mapping share one 8 MB window of 128 pages, and the app itself takes about 96 of them, so roughly 31 are left for the font with a language pack mapped. Mapping from the partition start, as this once did, needed the whole family below the entry too, and a family's largest sizes (Bitter 18 pt: 41 pages) could not be mapped at all. A single file larger than the free window, such as a CJK face, still cannot be mapped and loads from SD. Every 64 KB the app image grows takes one page away from this window.
+Map only what the entry needs. On the ESP32-C3 the app's code, its rodata and every runtime mapping share one 8 MB window of 128 64 KB pages, and the app itself takes about 96 of them. Out of the remaining ~32 pages, `FlashLangPartition` takes 1 page for non-CJK languages or 2 pages (128 KB) for CJK language packs with UI faces, and the hyphenation store maps active tries through `FlashAreaRegion::beginRegion()` while a book is open. Mapping from the area start, as this once did, needed the whole family below the entry too, and a family's largest sizes (Bitter 18 pt: 41 pages) could not be mapped at all. A single file larger than the free window, such as a CJK face, still cannot be mapped and loads from SD. Every 64 KB the app image grows takes one page away from this window.
 
-Only one mmap handle is active at a time.
+Only one `.cpfont` mmap handle is active at a time.
 
-**`unmap()`** releases the mmap handle. After this call the pointer returned by `mmap` is invalid.
+**`unmap()`** releases the mapping through `FlashArea::get()->unmap()`. After this call the pointer returned by `mmap` is invalid.
 
 ## How `loadFromMmap` differs from `load`
 
@@ -121,11 +136,14 @@ Falls back to per-row reads if the chunk buffer cannot be allocated.
 ## Query API
 
 ```cpp
-FlashFontPartition::hasValidIndex()          // partition has been written at least once
+FlashFontPartition::hasValidIndex()          // area has been written at least once and fits below reservations
 FlashFontPartition::hasEntry("Literata", 16) // specific entry present
 FlashFontPartition::hasFamilyComplete("Literata", sizes, count) // all sizes present
-FlashFontPartition::isMapped()               // mmap currently active
-FlashFontPartition::fontUsableSize()         // bytes below the language slot
+FlashFontPartition::cachedBytes()            // bytes held by the current .cpfont cache (0 if invalid)
+FlashFontPartition::isMapped()               // .cpfont mmap currently active
+FlashFontPartition::isWriting()              // write session currently open
+FlashFontPartition::fontUsableSize()         // bytes below the hyphenation region and language slot
+FlashFontPartition::hyphRegionOffset()       // offset of the hyphenation region (0 on PSRAM boards)
 ```
 
 These are read-only and do not require a write session or active mmap.

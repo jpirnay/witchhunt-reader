@@ -68,9 +68,3 @@ candidates. Each needs the AA numbers checked again.
 
 v1 is always on. Decide after the device look whether an off switch is wanted. A row in `src/SettingsList.h`
 would hash its value in place of `kStemFitVersion` in `setIdentity()`, so a toggle rebuilds the glyph stores.
-
-## Ink boxes cached in sections
-
-An italic drop cap's width and a narrowed CJK mark's place come from ink boxes cached in the section file. They keep
-the unfitted box, off by up to a pixel, until the section is rebuilt. This was accepted for v1. Bump
-`SECTION_FILE_VERSION` with the next layout change if it shows.

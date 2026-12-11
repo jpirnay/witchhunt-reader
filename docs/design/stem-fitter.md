@@ -304,7 +304,9 @@ A change to the fitter rebuilds the glyph stores once, and font IDs, sections an
 
 Two values a section caches from ink boxes, an italic drop cap's width and a narrowed CJK mark's place
 (`cjk-ttf-fonts.md`), keep the unfitted box until the section is rebuilt for another reason. They are off by at
-most a pixel. `SECTION_FILE_VERSION` was not bumped for that.
+most a pixel. `SECTION_FILE_VERSION` was not bumped for that. Version 136 (#1082, an unrelated layout change) came
+after the fitter and after `kStemFitVersion` 2, so every section cached before them has been rebuilt; a later change
+to the fitter leaves the same gap until the next section version.
 
 ## 4. Evaluation
 

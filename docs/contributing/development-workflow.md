@@ -24,7 +24,7 @@ pio check --fail-on-defect low --fail-on-defect medium --fail-on-defect high
 pio run
 ```
 
-CI enforces formatting, static analysis, a build for each board (`default`, `x4pro`, `lilygo_t5s3`) and the host tests.
+CI (`.github/workflows/ci.yml`) enforces formatting (`clang-format`), plugin catalog consistency (`scripts/build_plugin_catalog.py --check`), static analysis (`pio check` / `cppcheck`), a build for all eight board environments (`default`, `x4pro`, `lilygo_t5s3`, `murphy`, `picco`, `x4c`, `sticky`, `eego_a4`), the host C++ tests (`ctest`) and Python unit tests (`test/tinyusb`, `test/lto`), `web-tests` (JS tests, web bundle identity and release-tag checks, and web flasher site check), and `sdk-pin` (`scripts/check_sdk_pin.sh`).
 If your change touches code the host tests cover, run them locally too; see [Testing and Debugging](./testing-debugging.md#host-tests).
 Use clang-format 21+ locally to match CI.
 If `clang-format` is missing or too old locally, see [Getting Started](./getting-started.md).

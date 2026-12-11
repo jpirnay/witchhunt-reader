@@ -39,7 +39,7 @@ SPINE 2 href=OEBPS/chapter3.xhtml pages=1 truncated=0 cssFallback=0
    W x=88 s=0 z=100 t=upright.
 SPINE 3 href=OEBPS/chapter4.xhtml pages=1 truncated=0 cssFallback=0
  PAGE 0 elements=3 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=2
+  LINE y=0 x=18 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=2 z=100 t=QUOTED
    W x=60 s=2 z=100 t=slanted.
   LINE y=24 x=0 align=1 mult=1.000 hfid=0 words=3

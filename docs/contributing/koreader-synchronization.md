@@ -121,7 +121,7 @@ The synchronization strategy therefore combines:
   - Shared stack model and generic SAX callback adapters (`parserStartCb` and friends).
   - Common parser code pattern used by both forward/reverse engines.
 
-- [lib/KOReaderSync/SaxFeedSink.h](../../lib/KOReaderSync/SaxFeedSink.h)
+- [lib/SaxParser/SaxParser/SaxFeedSink.h](../../lib/SaxParser/SaxParser/SaxFeedSink.h)
   - Feeds the spine item's inflate output straight into `SaxParser`, and stops the inflate once
     the parser stops.
 

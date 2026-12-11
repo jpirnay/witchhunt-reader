@@ -160,7 +160,8 @@ class CssParser {
   // v37: a length is 16.16 fixed point (CssLength), the font-size multiplier and the line-height TextScale (u32);
   //      floats before. The payload's size is unchanged.
   // v38: vw, vh, vmin and vmax (and their s/l/d forms) keep their unit, CssUnit 6-9; a v37 cache holds them as pixels.
-  static constexpr uint8_t CSS_CACHE_VERSION = 38;
+  // v39: `text-transform` is persisted, in bits 4-6 of the font-size flags byte; a v38 cache never recorded it.
+  static constexpr uint8_t CSS_CACHE_VERSION = 39;
   // Bytes before the complex-rule table and the sorted offset index: version(1) + ruleCount(2) +
   // totalSelectorCandidates(4) + unsupportedSelectorSkips(4) + flags(1) + complexTableBytes(2).
   static constexpr uint32_t CSS_CACHE_HEADER_BYTES = 14;
@@ -697,6 +698,7 @@ class CssParser {
   static bool interpretDirection(std::string_view val, CssDirection& out);
   static bool interpretUnicodeBidi(std::string_view val, CssUnicodeBidi& out);
   static bool interpretWhiteSpace(std::string_view val, CssWhiteSpace& out);
+  static bool interpretTextTransform(std::string_view val, CssTextTransform& out);
   // initial-letter: normal | <size> [<sink> | drop | raise], into a CssInitialLetter byte. False for inherit, unset and
   // what it does not read. Not inherited: unset is `normal`.
   static bool interpretInitialLetter(std::string_view val, uint8_t& out);

@@ -2,8 +2,7 @@
 
 Ported from CrossPoint Reader #3488 (Sung-jin Brian Hong).
 
-The S3 boards with USB Drive (`FREEINK_CAP_USB_MSC`: X4 Pro, LilyGo T5S3, Murphy M3, BOOX Picco, and the experimental
-X4 Classic and EEGO A4) keep pioarduino's prebuilt ESP32-S3 core, including its PSRAM configuration, and replace only
+The S3 boards with USB Drive (`FREEINK_CAP_USB_MSC`: X4 Pro, LilyGo T5S3, Murphy M3, BOOX Picco, X4 Classic and EEGO A4) keep pioarduino's prebuilt ESP32-S3 core, including its PSRAM configuration, and replace only
 `libarduino_tinyusb.a` with a build of their own. Their board sections in `platformio.ini` interpolate the `[usb_msc]`
 fragments. The C3 envs (no USB-OTG) and the Sticky (no USB Drive) are unchanged.
 

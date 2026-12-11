@@ -2,7 +2,7 @@
 
 > **Status.** Implemented. `src/network/WebAssets.h` installs and serves the bundle,
 > `scripts/build_html.py` builds it, `src/network/html/WebSetupPage.html` is the page that stays in
-> flash. Not yet validated on a device.
+> flash. Shipping in releases (through v2.56).
 
 ## Problem
 
@@ -103,8 +103,10 @@ the installer writes the installed pages.
 
 `WebAssets::serve()` streams a file with `Content-Encoding: gzip` through
 `HttpFileStreamer::streamFileToClient`, as plugin files are served. It returns false before sending
-anything when the bundle is not installed, and marks it Missing when a file is gone or has the
-wrong size, so a damaged set heals itself through the setup page.
+anything when the bundle is not installed, and marks it Missing when a file is absent or empty
+(`size == 0`, `src/network/WebAssets.cpp:201-209`) — deliberately skipping any comparison against
+`entry.size`, because different builds of the same `PAGES_ID` compress to different sizes — so a
+damaged set heals itself through the setup page.
 
 - A page that is not installed redirects to `/setup`.
 - `/` is the Welcome page when installed and the setup page otherwise, served `no-cache`, and the
@@ -142,7 +144,6 @@ download holds one copy, and the publish step's `release-assets/*.bin` attaches 
 
 ## Validation
 
-Build-verified on `env:default`; the bundle rebuilt from scratch has the same hash. Still to do on
-a device: first install from the release (needs a published release carrying the asset), install
-by upload in hotspot mode, install from a file copied to the card, a deleted page file healing
-through the setup page, and the book upload from the setup page.
+Build-verified on `env:default` (a bundle rebuilt from scratch has the same hash) and shipping in
+releases through v2.56, with release downloads, card/upload installs, and setup-page fallback in
+production use.

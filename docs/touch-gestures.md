@@ -4,8 +4,8 @@ title: Touch Gestures
 
 # Touch Gestures
 
-For readers with a touchscreen — the **Xteink X4 Pro**, the **LilyGo T5S3**, the **Murphy M3** and the
-**BOOX Picco**. The X3 and X4 have no digitiser and none of this applies to them.
+For readers with a touchscreen — the **Xteink X4 Pro**, the **LilyGo T5S3**, the **Murphy M3**, the
+**BOOX Picco** and the **EEGO A4**. The X3, X4 and X4 Classic have no digitiser and none of this applies to them.
 
 Everything here can be changed. The zones are fixed, but what each one *does* is a
 setting: **Settings → Controls → Gesture actions**. To see the zones and your own
@@ -58,6 +58,10 @@ the same physical size whichever way you hold the device.
 > turning it **off** needs its own gesture, and a corner hold is deliberate enough not
 > to fire while you shift your grip.
 
+| Tap / hold zones (`Gesture overview`, 1 / 3) | Reader bars (opened by tapping the status bar or centre) |
+| --- | --- |
+| <img src="images/touch/gesture-overview-taps.png" width="220" alt="Gesture overview page 1 of 3 on a BOOX Picco showing Tap / hold zones and the four corner squares."> | <img src="images/touch/status-bar-bars.png" width="220" alt="Reader bars opened over Moby-Dick on a BOOX Picco after tapping the status bar, with the reading light sun icon beside the bookmark star in the top bar."> |
+
 ### Swipe zones
 
 Vertical swipes are decided by **where your finger starts**, not where it ends. Put
@@ -82,8 +86,8 @@ your finger on the control you want, then move — you never have to judge dista
 | Swipe **up** from the bottom edge | Reader bars |
 | Swipe up / down in the **left edge** column | Light brighter / dimmer |
 | Swipe up / down in the **right edge** column | Light warmer / cooler |
-| Swipe **left** inside the left (back) column | Skip 10 pages back |
-| Swipe **right** inside the right (forward) column | Skip 10 pages forward |
+| Swipe **sideways** inside the left (back) column | Skip 10 pages back |
+| Swipe **sideways** inside the right (forward) column | Skip 10 pages forward |
 | Swipe left / right elsewhere | Next / Previous page *(in Swipe reading mode)* |
 
 The left and right columns stop short of the top and bottom bands, so a swipe starting
@@ -93,18 +97,26 @@ A vertical swipe down the **middle** of the page does nothing on purpose — it 
 thumb resting mid-page from dimming the screen.
 
 The ten-page skips read as one rule with the taps beside them: the left column already
-means *back*, so a tap there goes back one page and a flick the same way goes back ten.
+means *back*, so a tap there goes back one page and a sideways flick in either direction inside
+that column goes back ten (matching **Swipe sideways, left zone** and **Swipe sideways, right zone**).
+Every gesture above is the default and can be amended individually under **Settings → Controls → Gesture actions**.
+
+| Swipe zones (`Gesture overview`, 2 / 3) | Reading light drawer (swipe down from top edge) |
+| --- | --- |
+| <img src="images/touch/gesture-overview-swipes.png" width="220" alt="Gesture overview page 2 of 3 on a BOOX Picco showing Swipe zones."> | <img src="images/touch/light-panel.png" width="220" alt="The Reading light drawer pulled down over Moby-Dick on a BOOX Picco showing Brightness, Warmth, light toggle and Dark Mode switch."> |
 
 ### Two fingers
 
 Only on devices whose touch controller reports more than one finger: the X4 Pro and the T5S3
-(GT911) and the BOOX Picco (TMA525C, whose finger limit the firmware reads from the controller at
+(GT911), the EEGO A4 (GSLX680) and the BOOX Picco (TMA525C, whose finger limit the firmware reads from the controller at
 boot; `HalGPIO::supportsMultiTouch()`). The Murphy M3's CHSC6x reports one finger.
 
 | Gesture | Default |
 | --- | --- |
 | Pinch in / out | Smaller / Larger text |
 | Rotate clockwise / anticlockwise | Change orientation forward / back |
+
+<img src="images/touch/gesture-overview-two-fingers.png" width="220" alt="Gesture overview page 3 of 3 on a BOOX Picco showing two-finger pinch and rotate actions.">
 
 ---
 
@@ -118,14 +130,18 @@ on a hold except the button hint strip along the bottom.
 So the top-left corner hold turns the reading light on and off **on every screen**, not
 just while reading. One gesture, one meaning, wherever you are.
 
-**Double-press the Power button** for the same thing without touching the screen at all.
-A single press still puts the device to sleep, so nothing about the button's usual job
-changes. This is the route to reach for in the dark: no overlay can cover a physical
-button, and it works on every screen.
+**Double-press the Power button** for the same thing without touching the screen at all
+(the default on the X4 Pro, T5S3 and EEGO A4). Sleeping requires **holding** Power: by default, a
+single short press is ignored on the X4 Pro, T5S3 and EEGO A4, and acts as Confirm on the BOOX Picco
+(where double-press Power is Back and the slide switch toggles the light). The Murphy M3 has
+no separate Power button and holds Confirm to sleep by default. All Power and Confirm button
+actions are defaults and can be amended individually under **Settings → Controls → Button Actions**.
+This is the route to reach for in the dark: no overlay can cover a physical button, and it
+works on every screen.
 
 | Gesture | What it does |
 | --- | --- |
-| Tap a row, cover, folder or button hint | Select it; tap again to activate |
+| Tap a row, cover, folder or button hint | Open / activate it (or select first, then tap again, when **Tap Action** is set to *Select, then activate*) |
 | Hold a button hint | The same as holding that button |
 | **Hold the top-left corner** | **Toggle reading light** — the same as in a book |
 | Swipe up / down over a list | Page the list |
@@ -140,14 +156,14 @@ button, and it works on every screen.
 
 ## 3. Per-board differences
 
-| | X4 Pro | T5S3 | Murphy M3 | BOOX Picco |
-| --- | --- | --- | --- | --- |
-| Top edge, swipe down | Reading light | Reading light | Reading light | Reading light |
-| Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars |
-| Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler |
-| Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch |
-| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press |
-| Two fingers | Yes | Yes | No | Yes |
+| | X4 Pro | T5S3 | Murphy M3 | BOOX Picco | EEGO A4 |
+| --- | --- | --- | --- | --- | --- |
+| Top edge, swipe down | Reading light | Reading light | Reading light | Reading light | Reading light, on units that have one |
+| Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars | Reader bars |
+| Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler | Light warmer / cooler |
+| Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch | Up, Down, Power |
+| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press | Home key: hold / tap |
+| Two fingers | Yes | Yes | No | Yes | Yes |
 
 On a touchscreen board **without** a reading light the two vertical edges swap roles:
 the top edge becomes the reader bars (there being no light panel to put there) and the

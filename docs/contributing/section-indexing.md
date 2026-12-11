@@ -27,6 +27,13 @@ The others go in only when they differ from their default, so a layout made befo
 
 Any change to a parameter produces a different hash and a new cache file. Old variants are kept up to `MAX_VARIANTS = 5` per chapter (see Variant eviction below).
 
+### HeadingCarry
+
+Under horizontal layout (`VerticalText::Off`), some EPUBs split a chapter's heading into its own tiny spine item immediately before the body spine item. `Section` detects and folds these via `HeadingCarry` (`Section::carriedAwayOf()`, `Section::carriesPreviousOf()`):
+
+- **Carried spine item (`carriedAwayOf`):** holds only its chapter's heading. Both `loadSectionFile()` and `stepSectionBuild()` call `becomeCarried()`, producing no section cache file and zero pages of its own (recording the spine as carried in `SpinePageIndex`).
+- **Carrying spine item (`carriesPreviousOf`):** before parsing, `prepareCarry()` banks the preceding heading file's XHTML (4 KB max), finds its `<body>` content range, and merges its linked stylesheets into `scopeStylesheets()`. The parser splices the heading's body content ahead of the chapter's body, and the resulting cache file (and `layoutFingerprint()`) is keyed under `carryingHash(propertyHash)` rather than `propertyHash`, so layouts with a carried heading never collide with caches built without HeadingCarry.
+
 ## Cache load path
 
 `Section::loadSectionFile` opens the candidate file and validates the version byte (`SECTION_FILE_VERSION`, defined at the top of `lib/Epub/Epub/Section.cpp` — it is bumped on every layout change, so read it there rather than trusting a number quoted here) and the eleven render parameters the header stores (the vertical-text request among them). `fontSizeNormalization` and `inlineFootnotePreviews` are not in the header; the hash in the filename is what keys them. Then it:
@@ -47,9 +54,11 @@ Who builds:
 
 | Caller | When | Memory |
 |---|---|---|
-| Background-B | look-ahead: the next section, while the reader is idle | only in the borrowed secondary buffer |
-| Background-C | the current section, in slices, while mid-build pages are drawn | borrows the buffer; on the X4 may keep it resident |
-| `EpubReaderActivity::compileSectionCache` | blocking: CSS-fallback rebuild, Background-C failure escalation, no buffer for C | borrows the buffer unless escalated or nothing to lend |
+| Background-B | look-ahead: the next section, while the reader is idle | borrows the secondary buffer (on PSRAM boards, the dedicated 256 KB PSRAM arena) |
+| Background-C | the current section, in slices, while mid-build pages are drawn | borrows the buffer (on PSRAM boards, the 256 KB PSRAM arena or an owned PSRAM build region via `setOwnedBuildRegionBytes()`, keeping the secondary framebuffer untouched); on the X4 may keep it resident in place |
+| `EpubReaderActivity::compileSectionCache` | blocking: CSS-fallback rebuild, Background-C failure escalation, no buffer for C | borrows the buffer unless escalated or nothing to lend (on PSRAM boards, `HalCapabilities::buildsInPsram()` uses the 256 KB PSRAM arena or owned PSRAM region and never releases the secondary framebuffer) |
+
+On PSRAM boards (`HalCapabilities::buildsInPsram()` / `HalCapabilities::keepsSecondaryBuffer()`), `main.cpp` calls `Section::setOwnedBuildRegionBytes(WordShapeCache::kLargeArenaBytes)` so even a build given no external scratch allocates a large PSRAM build region rather than falling back to the 10 KB parse arena, and `borrowSecondaryBuffer()` supplies a dedicated 256 KB PSRAM arena without disturbing the display's secondary framebuffer.
 
 [Background rendering](../background-rendering.md) describes the scheduling, and [Temporary Memory Increase Logic](./temporary-memory-increase.md) the buffer handling.
 

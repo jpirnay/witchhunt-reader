@@ -15,9 +15,10 @@ class LanguageHyphenator;
 // Shared by the dictionary's definition viewer and the reader's footnote sheet.
 //
 // Two layouts. HTML goes through the EPUB chapter parser into styled, reader-identical Pages (buildDictionaryHtmlPages)
-// when it is small enough and the heap allows. Anything else -- plain text, or HTML too damaged, too large or laid out
-// on too tight a heap -- is converted to plain text in place and word-wrapped once into byte spans of that same
-// string, so no per-line copies are held.
+// when it is small enough and the heap allows, and so does plain text in an Indic, Myanmar or Arabic script, which only
+// that layout shapes. Anything else -- other plain text, or text too damaged, too large or laid out on too tight a heap
+// -- is converted to plain text in place and word-wrapped once into byte spans of that same string, so no per-line
+// copies are held.
 //
 // Moved out of DictionaryDefinitionActivity (ported from crosspoint-reader PR #2583 and the HTML layout of #2836, by
 // Uri Tauber) when the footnote sheet needed the same body.

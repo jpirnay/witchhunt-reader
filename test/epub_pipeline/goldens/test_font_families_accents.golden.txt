@@ -143,15 +143,15 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    W x=401 s=0 z=100 t=span's
   LINE y=384 x=0 align=0 mult=1.000 hfid=1911 words=1
    W x=0 s=0 z=100 t=family.
-  LINE y=408 x=0 align=0 mult=1.000 hfid=1911 words=7
+  LINE y=408 x=18 align=0 mult=1.000 hfid=1911 words=7
    W x=18 s=0 z=100 t=A
-   W x=43 s=0 z=100 t=quotation,
-   W x=159 s=0 z=100 t=its
-   W x=201 s=0 z=100 t=family
-   W x=273 s=0 z=100 t=inherited
-   W x=369 s=0 z=100 t=from
-   W x=426 s=0 z=100 t=the
-  LINE y=432 x=0 align=0 mult=1.000 hfid=1911 words=1
+   W x=37 s=0 z=100 t=quotation,
+   W x=147 s=0 z=100 t=its
+   W x=183 s=0 z=100 t=family
+   W x=249 s=0 z=100 t=inherited
+   W x=339 s=0 z=100 t=from
+   W x=390 s=0 z=100 t=the
+  LINE y=432 x=18 align=0 mult=1.000 hfid=1911 words=1
    W x=0 s=0 z=100 t=blockquote.
   LINE y=456 x=0 align=1 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=monospace

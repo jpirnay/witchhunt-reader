@@ -1,16 +1,18 @@
-# Text shaping: Indic scripts and Arabic on the page
+# Text shaping: Indic scripts, Arabic and Myanmar on the page
 
-How a word of an Indic script or of the Arabic script is shaped at section build, stored in the section and drawn. This
+How a word of an Indic script, the Arabic script or the Myanmar script is shaped at section build, stored in the section and drawn. This
 is the **current-state reference**. Code is in `lib/TextShaping`, `lib/OtShaper` and `lib/Epub/Epub` unless named
 otherwise.
 
 The shaped scripts are the ten Indic ones of U+0900-0DFF: Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil,
-Telugu, Kannada, Malayalam and Sinhala (`lib/Utf8/IndicScripts.h`), and the Arabic script (Arabic, Persian, Urdu and
-the other languages of `language_tag::isArabicScript`; its code points are in `lib/Utf8/ArabicScripts.h`). A word is
+Telugu, Kannada, Malayalam and Sinhala (`lib/Utf8/IndicScripts.h`), the Arabic script (Arabic, Persian, Urdu and
+the other languages of `language_tag::isArabicScript`; its code points are in `lib/Utf8/ArabicScripts.h`), and the
+Myanmar script (Burmese, Mon, Shan, Karen and the other languages of `language_tag::isMyanmarScript`; U+1000-109F,
+U+A9E0-A9FF and U+AA60-AA7F in `lib/Utf8/MyanmarScript.h`). A word is
 shaped once, when its section is built; a page turn draws what the build stored and shapes nothing. Only a TrueType
 family (`.ttf` or `.otf`) that maps the script shapes it. Where the families come from, and which one a book takes, is
-under "The families" below. Every other font gets the Indic vowel signs reordered, without conjuncts, and Arabic
-letters drawn unjoined; what is not shaped yet is listed at the end.
+under "The families" below. Every other font gets the Indic vowel signs reordered, without conjuncts, and Arabic and
+Myanmar letters drawn unshaped; what is not shaped yet is listed at the end.
 
 Related pages:
 - the design, its deviations and the decisions behind them:
@@ -25,9 +27,9 @@ Related pages:
 
 | Layer | Where | What it does |
 |---|---|---|
-| The parser | `ChapterHtmlSlimParser` (`characterData`, `consumeText`) | keeps a lone ZWJ or ZWNJ after an Indic code point or an Arabic letter or mark (`keepsJoinerAfter`); captures no drop cap from an Indic code point or an Arabic run member |
-| The shaping layer | `TextShaping`, `HebrewShaper`, `IndicShaper`, `lib/Utf8/ArabicScripts.h` | which glued tokens merge; a token's runs (Indic and Arabic); a token turned into pieces over a face |
-| The engine | `lib/OtShaper` (`ot::Face`, `ot::Plan`, `ot::shape`); `lib/Utf8/IndicReorder` | HarfBuzz 14.5's Indic, USE and Arabic shapers with its GSUB and GPOS, as crosspoint-reader #3787 ported the first two; the vowel reordering for a font that cannot shape |
+| The parser | `ChapterHtmlSlimParser` (`characterData`, `consumeText`) | keeps a lone ZWJ or ZWNJ after an Indic code point, an Arabic letter or mark, or a Myanmar run member (`keepsJoinerAfter`); captures no drop cap from an Indic code point or an Arabic or Myanmar run member |
+| The shaping layer | `TextShaping`, `HebrewShaper`, `IndicShaper`, `lib/Utf8/ArabicScripts.h`, `lib/Utf8/MyanmarScript.h` | which glued tokens merge; a token's runs (Indic, Arabic, ArabicNumber, Myanmar); a token turned into pieces over a face |
+| The engine | `lib/OtShaper` (`ot::Face`, `ot::Plan`, `ot::shape`, `OtMyanmar.cpp`); `lib/Utf8/IndicReorder` | HarfBuzz 14.5's Indic, USE, Arabic and Myanmar shapers with its GSUB and GPOS, as crosspoint-reader #3787 ported the first two; the vowel reordering for a font that cannot shape |
 | The face and its plans | `ShapingFace` (`lib/EpdFont`), `TtfFont::shapingFace`, `GfxRenderer::shapingFace` | one `ot::Face` per style over the tables where the glyph store maps them; the plans built on it |
 | Layout | `ParsedText`, `ShapedStore`, `WordShapeCache`, `BidiLine` | shapes each token once a paragraph, breaks the lines on the shaped widths, cuts tokens into pieces; in a bidi paragraph the line pass places the pieces |
 | Storage and draw | `TextBlock` (bit 2 of the bidi region), `lib/GfxRenderer/GlyphRun.h`, `GfxRenderer::drawGlyphRun` | the glyph form a shaped word is stored and drawn as |
@@ -37,8 +39,9 @@ Related pages:
 
 **Joiners** (deviation 8). The parser drops every Default_Ignorable code point, but a shaper needs ZWJ (U+200D) and
 ZWNJ (U+200C): Hindi steers half forms with them, and a Malayalam chillu ends in ZWJ.
-- `consumeText` keeps a lone joiner when the code point before it is in U+0900-0DFF, or is an Arabic letter or mark
-  (`arabic::takesJoiner`: a run member that is no AL punctuation), whatever follows (`keepsJoinerAfter`). It is held
+- `consumeText` keeps a lone joiner when the code point before it is in U+0900-0DFF, is an Arabic letter or mark
+  (`arabic::takesJoiner`: a run member that is no AL punctuation), or is a Myanmar run member (`myanmar::isRunMember`:
+  steering a stack or medial), whatever follows (`keepsJoinerAfter`). It is held
   (`heldJoiner_`) until the next code point says it is alone, then put into the word ahead of that code point
   (`releaseHeldJoiner`). At a word's end (whitespace, a no-break space, a block's or a cell's end) `settleHeldJoiner`
   puts it last in the word, or onto the last token when an inline end sent that word out already; a word that leaves
@@ -53,9 +56,9 @@ ZWNJ (U+200C): Hindi steers half forms with them, and a Malayalam chillu ends in
 - A kept joiner counts in no visible offset inside a word: the offsets KOSync and the paragraph LUT read stay what
   they are without it.
 
-**Drop caps.** `consumeText` abandons a drop-cap capture at its first Indic code point or Arabic run member and gives
+**Drop caps.** `consumeText` abandons a drop-cap capture at its first Indic code point or Arabic or Myanmar run member and gives
 the text back to the word flow, to be shaped whole: a drop cap draws code points one by one, which would split a
-cluster or draw an Arabic letter isolated.
+cluster or draw an Arabic or Myanmar letter unshaped.
 
 ## A paragraph, step by step
 
@@ -66,22 +69,25 @@ cluster or draw an Arabic letter isolated.
    token holds an Arabic run member (`arabic::holdsRunMember`: a byte sequence of the Arabic blocks that is a letter, a
    mark or AL punctuation, not a digit or a number sign alone; #667) or a number sign with a digit after it
    (`arabic::holdsNumberSignWithDigit`), and that token has a shaping face that
-   maps beh (`IndicShaper::drawsArabic`, the coverage test `shapeToken` makes of each Arabic run; the first such token
-   decides, and a face not mapped at that moment counts as one). The book's language does not decide it; its text
+   maps beh (`IndicShaper::draws(*face, arabic::kProbe)`); or when, in any paragraph, a token holds a Myanmar member
+   (`myanmar::holdsMyanmar`) and has a shaping face that maps ka (`IndicShaper::draws(*face, myanmar::kProbe)`,
+   `myanmar::kProbe = 0x1000`). In the Arabic and Myanmar checks, the first matching token whose face maps the probe
+   decides, and a face not mapped at that moment counts as one. The book's language does not decide it; its text
    does. An Arabic run starts at an AL letter, which makes the paragraph need bidi, so a Latin paragraph with
    Arabic-Indic digits or an Arabic comma shapes nowhere, and a Hebrew paragraph with Arabic-Indic digits is laid out
    as without a face (before #667 a ten-paragraph Hebrew test chapter made 240 shaping lookups for its digits on the
-   host, and merged its glued groups). An Arabic paragraph in a bitmap or built-in font, or in a
-   TrueType face without Arabic (a Latin reader font with no Arabic family installed), makes no `ShapingState` and
-   merges nothing: its lines are those of the line pass alone. A pass that does not shape takes the path it took
+   host, and merged its glued groups). An Arabic or Myanmar paragraph in a bitmap or built-in font, or in a
+   TrueType face without that script (a Latin reader font with no script family installed), makes no `ShapingState` and
+   merges nothing: its lines are those of the unshaped pass alone. A pass that does not shape takes the path it took
    before shaping existed, and its lines keep their bytes.
 2. **Glued groups** (deviation 7, `mergeGluedGroups`). Tokens with no space between them are one word that the
    parser split where a span started or ended. `TextShaping::mergesWithPrevious` joins two of them before anything is
    measured:
-   - in a pass that shapes, in a group that holds Indic text or Arabic text of a paragraph that needs bidi
+   - in a pass that shapes, in a group that holds Indic text, Myanmar text, or Arabic text of a paragraph that needs bidi
      (`shapedText`), when they share a style (font, style, size and
      emphasis mark: a converter's span split), or when the glue falls inside a syllable
-     (`indic::syllableBreakAllowed` false across it, as in `क<b>ि</b>`). The merged token is drawn in its first
+     (`indic::syllableBreakAllowed` or `myanmar::cutAllowed` — looking past `myanmar::DOT_BELOW` — false across it, as
+     in `क<b>ि</b>`). The merged token is drawn in its first
      part's style, and the inner style is lost;
    - in a pass that shapes, a token of marks only glued after a token that ends with an Arabic letter
      (`arabic::endsWithLetter`: the last code point that is no mark is a run letter, not AL punctuation), whatever the
@@ -116,9 +122,12 @@ cluster or draw an Arabic letter isolated.
    The token's width is their sum.
 6. **Line breaking** with the breakers as they are, on those widths.
    - A forced split of a word wider than the line goes through the Hyphenator's fallback breaks, which never fall
-     inside a syllable (`appendFallbackIndexes`). `hyphenateWordAtIndex` measures each candidate prefix, its hyphen
-     included, by shaping it in the store's scratch entry (`shapedPrefixWidth`); the parts are then shaped again on
-     their own.
+     inside a syllable (`appendFallbackIndexes`). For Myanmar runs (which have no spaces between words),
+     `myanmar::breakAllowed` / `myanmar::cutAllowed` supplies clean syllable-boundary break points (never after
+     `STACKER` or `ZWJ`, never before a consonant followed by `ASAT` or `STACKER`, never between digits) that split
+     without adding a hyphen (`chooseMyanmarBreak` in `ParsedText.cpp`). `hyphenateWordAtIndex` measures each candidate
+     prefix, its hyphen included when applicable, by shaping it in the store's scratch entry (`shapedPrefixWidth`); the
+     parts are then shaped again on their own.
    - Focus reading never splits a word that holds Indic text (`applyBionicReadingTransform`).
    - A glued gap next to a Glyphs piece takes no kerning (`kernBefore`, `glyphEdge`): the engine's kerning is keyed by
      code point, and the shaper kerned inside the run.
@@ -138,20 +147,24 @@ cluster or draw an Arabic letter isolated.
 - **`TextShaping`**: `mergesWithPrevious`; `decodeAt`, a UTF-8 decode bounded by its view; `shape`, step 1's
   per-token units (the Hebrew module); and the build's heap block for shaping calls (`buildHeapBlock`,
   `returnBuildHeapBlock`, `releaseBuildMemory`).
-- **`IndicShaper::scanRuns`** (upstream's `scanRun` for Indic text): a token's runs, each one Indic script's letters
-  with the shared code points around them (dandas, Vedic signs, joiners, the dotted circle), or an Arabic run (see
+- **`IndicShaper::scanRuns`** (upstream's `scanRun` for Indic text): a token's runs (`RunKind::Indic`,
+  `RunKind::Arabic`, `RunKind::ArabicNumber`, `RunKind::Myanmar`), each one Indic script's letters
+  with the shared code points around them (dandas, Vedic signs, joiners, the dotted circle), an Arabic or Arabic-number
+  run, or a Myanmar run (`myanmar::isRunMember` with joiners and dotted circles around/among them; see
   "The run scan" below).
 - **`IndicShaper::shapeToken`** writes a token's pieces into a `PieceSink` (the paragraph's `ShapedStore`) and answers
   an `Outcome`:
   - with no face, a Reordered piece where `IndicReorder` changes the text between the Arabic runs (over the whole token
-    when it holds no Arabic run); an Arabic run is left as Text, unjoined;
+    when it holds no Arabic run); Arabic and Myanmar runs are left as Text, unshaped;
   - with a face, per run: shared code points alone are Text; a script whose probe letter the face's cmap does not map
     (`ScriptInfo::probe`, upstream's coverage test) is Reordered when `IndicReorder` changes it, else Text; an Arabic
-    run in a face that does not map beh (U+0628, `arabic::kProbe`) is Text, never reordered; any other run is Glyphs.
+    run in a face that does not map beh (U+0628, `arabic::kProbe`) or a Myanmar run in a face that does not map ka
+    (U+1000, `myanmar::kProbe`) is Text, never reordered; any other run is Glyphs.
     Text between runs is Text;
   - `Plain` when nothing needs a form, `Formed` when the pieces are written, `Degraded` when a run could not be shaped.
 - **A Glyphs run** (`shapeGlyphs`, `shapeRun`): its code points with context from the glued neighbours, shaped whole.
-  - An Indic run takes each neighbour's syllable next to it (`lastSyllable`, `firstSyllable`): at most
+  - An Indic or Myanmar run takes each neighbour's syllable next to it (`lastSyllable`, `firstSyllable`; Myanmar
+    syllables follow `myanmar::breakAllowed`): at most
     `kContextCodepoints` (8) code points each, the nearest ones of a longer syllable, marked partial.
   - An Arabic run takes the joiners just before it in its token, and each neighbour's whole clusters next to it (a
     letter with the marks and joiners after it: `lastArabicClusters`, `firstArabicClusters`), as many as fit in
@@ -176,14 +189,15 @@ and the layout memo (deviation 2).
 
 ## The families
 
-The Font Manager offers 22 TrueType families: Noto Sans and Noto Serif of each of the ten Indic scripts
-(NotoSansDevanagari ... NotoSerifSinhala; Oriya's are NotoSansOriya and NotoSerifOriya), and NotoNaskhArabic and
-NotoSansArabic for the Arabic script (Noto's Arabic serif is Naskh; there is no NotoSerifArabic). Each is a Regular and
+The Font Manager offers 26 TrueType families: 20 for the ten Indic scripts (Noto Sans and Noto Serif for each:
+NotoSansDevanagari ... NotoSerifSinhala; Oriya's are NotoSansOriya and NotoSerifOriya), 2 for the Arabic script
+(`NotoNaskhArabic` and `NotoSansArabic`; Noto's Arabic serif is Naskh, there is no `NotoSerifArabic`), 2 for Hebrew
+(`NotoSansHebrew` and `NotoSerifHebrew`), and 2 for Myanmar (`NotoSansMyanmar` and `NotoSerifMyanmar`). Each is a Regular and
 a Bold file in
 `assets/sd-fonts/<Family>/` and listed in `lib/EpdFont/scripts/sd-fonts.yaml` (`format: ttf`, `inDownloadAll: false`,
-so "Download All" leaves all 22 out). `lib/EpdFont/scripts/merge_noto_latin.py` builds each file from Noto's script
-font and Noto Sans or Noto Serif, so the Latin in a book is drawn in the same face (NotoNaskhArabic takes Noto Serif's,
-NotoSansArabic Noto Sans's);
+so "Download All" leaves all 26 out). `lib/EpdFont/scripts/merge_noto_latin.py` builds each file from Noto's script
+font and Noto Sans or Noto Serif, so the Latin in a book is drawn in the same face (`NotoNaskhArabic` takes Noto Serif's,
+`NotoSansArabic` Noto Sans's);
 `build-sd-fonts.py` checks the merge with HarfBuzz and fails on any difference. `test/ot_shaper/oracle_shipped_fonts.py`
 shapes all 40 Indic files through the font's `CPac` and HarfBuzz and diffs them (measurements, "PR 3b");
 `oracle_arabic.py` does the same for the four Arabic files, 6,338 corpus lines at two sizes in ten languages
@@ -193,15 +207,21 @@ shapes all 40 Indic files through the font's `CPac` and HarfBuzz and diffs them 
 tag to its script, and the tag's script subtag may veto it ("sa-Latn" is not Indic). `language_tag::isArabicScript`
 does the same for the Arabic script: ar, fa, prs, ur, ps, sd, ug, ckb, ks, pnb, azb, bal, skr, glk, mzn, lrc, bqi and
 ota, and any language whose first script subtag is Arab ("ku-Arab"); bare "ku" is Latin in most books, and any other
-first script subtag vetoes ("ur-Deva", "sd-Latn"). When the reader font has no letter of that script (for Arabic: no beh, `arabic::kProbe`),
-`SdCardFontSystem::selectLanguageFamily` takes an installed `NotoSans<Script>` or `NotoSerif<Script>`; for an Arabic
-book, `NotoSansArabic` or `NotoNaskhArabic`. Sans first when the reader font's name contains "Sans", else Serif (Naskh)
+first script subtag vetoes ("ur-Deva", "sd-Latn"). `language_tag::isMyanmarScript` covers Burmese (`my`, `mya`, `bur`),
+Mon (`mnw`), Shan (`shn`), the Karen languages (`ksw`, `kjp`, `pwo`, `blk`), Palaung/Rakhine/Tavoyan/Intha and any
+`*-Mymr` tag (vetoed by another script subtag such as `"shn-Latn"`). Hebrew books (`he`, `iw`, `yi`, etc.) use the
+same lookup with alef (`U+05D0`) as the probe. When the reader font has no letter of that script (for Arabic: no beh,
+`arabic::kProbe`; for Myanmar: no ka, `myanmar::kProbe = 0x1000`; for Hebrew: no alef, `U+05D0`),
+`SdCardFontSystem::selectLanguageFamily` takes an installed `NotoSans<Script>` or `NotoSerif<Script>` (for Arabic,
+`NotoSansArabic` or `NotoNaskhArabic`; for Hebrew, `NotoSansHebrew` or `NotoSerifHebrew`; for Myanmar,
+`NotoSansMyanmar` or `NotoSerifMyanmar`). Sans first when the reader font's name contains "Sans", else Serif (Naskh)
 first, the other as the fallback, as for a CJK book. A reader font that has the script is kept. While the book's language is not yet known,
-and any Noto CJK, Indic or Arabic family is installed, the book's font waits for it
+and any Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed (`isIndicFamily`, `isArabicFamily`,
+`isHebrewFamily`, `isMyanmarFamily`), the book's font waits for it
 (`SdCardFontSystem::waitsForReaderLanguage`), so a book opened from a cold cache goes straight to the family rather than
 installing the reader font first. With no family of the script installed the reader font stays, and the script draws as
-replacement glyphs. The same predicate sets an Arabic-script book right to left (`TypographyProfile`) and makes it a
-shaped-script book for the X4's in-place gate.
+replacement glyphs. `TypographyProfile` sets an Arabic-script or Hebrew book right to left, and marks Indic, Arabic,
+and Myanmar books as shaped-script (`shapedScript`) for the X4's in-place gate.
 
 ## The face and its plans
 
@@ -362,7 +382,8 @@ in place in a TrueType set (`InPlaceBuildGate::admitsResident`, `Request::shaped
 `TypographyProfile::shapedScript`, logged as `shapedTtf=1`). The gate reads the book's language, not its text: the
 primary subtags of `isIndicLanguage` (`TypographyProfile.cpp`), Hindi, Marathi, Nepali, Sanskrit, Konkani, Maithili,
 Bhojpuri, Awadhi, Magahi and Rajasthani, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada,
-Malayalam and Sinhala, and every language of `language_tag::isArabicScript`. Such a book in a bitmap or built-in font does build in place, and its calls only reorder: the
+Malayalam and Sinhala, every language of `language_tag::isArabicScript`, and every language of
+`language_tag::isMyanmarScript`. Such a book in a bitmap or built-in font does build in place, and its calls only reorder: the
 heap block they take is the longest token's form, in 512 B steps.
 
 ## What fails how
@@ -417,7 +438,7 @@ font is not rebuilt at every open.
 | Limit | Value | Past it |
 |---|---|---|
 | `IndicShaper::kMaxRunCodepoints` | 32 code points a call (the buffer's `ot::maxRunLength`) | the run is shaped in pieces between syllables |
-| `IndicShaper::kContextCodepoints` | 8 code points of a glued Indic neighbour's syllable | the nearest 8, marked partial |
+| `IndicShaper::kContextCodepoints` | 8 code points of a glued Indic or Myanmar neighbour's syllable | the nearest 8, marked partial |
 | `IndicShaper::kArabicContextCodepoints` | 16 code points of a glued Arabic neighbour, whole clusters nearest the token, up to the neighbour's run edge | the clusters that fit; one that does not, and all farther, are left out |
 | An Arabic token split by a style span, with its context | the buffer's 32 code points: context, run and context together | the piecewise loop reaches only 2 clusters: a ligature across the cut can be lost or doubled (see "Not shaped yet") |
 | A merged token (`kMaxMergedBytes`, `kMaxSyllableMergeBytes`, `Boundary::merged`) | 512 B; 1,024 B for glue inside a syllable; 255 parts | the tokens stay apart, shaped with each other as context |
@@ -457,9 +478,30 @@ without the features, the mark placement and legacy `kern` that HarfBuzz's `fall
 GPOS, and Syriac. The pauses of the unported features stay, so the stages are HarfBuzz's. Mongolian, N'Ko and Phags-pa are shaped by USE in
 HarfBuzz 14.5, not by this shaper.
 
+## The engine's Myanmar shaper
+
+`lib/OtShaper/OtMyanmar.cpp` implements HarfBuzz 14.5's Myanmar shaper (deviation 14, ported from
+`hb-ot-shaper-myanmar.cc` and `hb-ot-shaper-myanmar-machine.rl`):
+
+- **Script tags and plan**: `Script::Myanmar` (`ShaperKind::Myanmar`, pauses `Pause::MyanmarSetupSyllables` and
+  `Pause::MyanmarReorder`) tries OpenType script tags `mym2` then `mymr` (there is no `mym3`; `OtPlan.cpp`), followed by
+  `DFLT` / `dflt` / `latn`, and runs Myanmar's basic-shaping GSUB and GPOS stages.
+- **Syllables and reordering**: segments consonant syllables and broken clusters via the shared syllable scanner
+  (`findSyllables`), inserts dotted circles where needed, moves leading kinzi (`Ra + Asat + virama`) after the base
+  consonant, places pre-base medial ra (`MedialRa`) and left matras (`VPre`, preserving logical order of multiple left
+  matras and their variation selectors), and sorts below-base vowels and marks before GSUB features run.
+- **Not ported**: the legacy Zawgyi shaper (selected only by private script `Qaag`) and `unsafe_to_break`.
+
 ## The run scan
 
-`IndicShaper::scanRuns` finds an Arabic run with `lib/Utf8/ArabicScripts.h`.
+`IndicShaper::scanRuns` finds Indic (`lib/Utf8/IndicScripts.h`), Arabic (`lib/Utf8/ArabicScripts.h`), and Myanmar
+(`lib/Utf8/MyanmarScript.h`) runs.
+- **Myanmar runs** (`RunKind::Myanmar`): covers Myanmar (`U+1000-109F`), Myanmar Extended-B (`U+A9E0-A9FF`), and
+  Myanmar Extended-A (`U+AA60-AA7F`) via `myanmar::isRunMember` (Extended-C is omitted as no Noto font maps it). A run
+  starts at a member — or at joiners (`ZWJ`/`ZWNJ`) and dotted circles (`U+25CC`) immediately preceding one — and ends
+  at the first non-member, non-shared code point. A Myanmar member terminates an adjacent Indic or Arabic run. A face
+  must map ka (`myanmar::kProbe = 0x1000`) to shape the run; otherwise it is emitted as plain Text. Line breaking splits
+  Myanmar runs between syllables via `myanmar::breakAllowed` / `myanmar::cutAllowed`.
 - **Members** (`arabic::isRunMember`): the code points of U+0600-06FF, 0750-077F and 0870-08FF whose bidi class is AL or
   NSM, less U+061C (ALM, a bidi control). A run starts at a member that is no mark and ends at the first code point that
   is no member; a ZWJ or ZWNJ after a member stays inside the run (and an Indic code point, shared ones included, ends
@@ -485,7 +527,8 @@ HarfBuzz 14.5, not by this shaper.
   every glyph where HarfBuzz's left-to-right run of the same text draws it, and records the runs
   (`ArabicNumberExpected.h`, over a subset of the shipped Naskh font). Section file version 119.
 - **Cheap tests**: `arabic::holdsArabic` is a byte pre-test over the UTF-8 (digit-only text passes it and its scan
-  finds no run); `holdsShaped` is Indic or Arabic. `maxRuns` is `bytes / 2 + 1`, since an Arabic run takes 2 bytes.
+  finds no run); `myanmar::holdsMyanmar` scans for a 3-byte Myanmar member; `holdsShaped` checks Indic, Arabic, or
+  Myanmar. `maxRuns` is `bytes / 2 + 1`, since an Arabic run takes 2 bytes.
 - **Context**: an Arabic run is shaped with its glued neighbours' whole clusters nearest the token (a letter with the
   marks and joiners after it), as many as fit in `kArabicContextCodepoints` (16), up to the neighbour's run edge, and its
   own joiners just before it. A glued neighbour kept apart is the case: a word cut by a `<span>` shapes on each side as
@@ -569,8 +612,8 @@ a line's tokens by the bidi levels. PR 4b teaches it to carry shaped pieces.
   as in a bitmap font. A line with a right-to-left character keeps its visual order unshaped, Arabic titles their
   presentation forms, and a string past 255 bytes is shaped only once it is cut to fit.
 - **Bitmap fonts** (`.cpfont`, built-in) and a TrueType family that does not map the script: Indic text is reordered
-  only (the vowel signs are placed; conjuncts are not formed, and the virama stays visible), and Arabic letters are
-  drawn unjoined, each in its isolated form, as before shaping.
+  only (the vowel signs are placed; conjuncts are not formed, and the virama stays visible), Arabic letters are
+  drawn unjoined in their isolated forms, and Myanmar text is drawn unshaped as plain code points.
 - **Vertical sections**: no build sets a shaped run down a column (a load refuses one), so their Indic words are
   reordered, as in a bitmap font.
 - **A book whose script has no installed family**: it opens in the reader's font and the script's letters draw

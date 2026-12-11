@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
 
 #include "ReaderLayoutSheet.h"
 #include "components/icons/readerBarIcons.h"
@@ -195,6 +196,52 @@ inline uint8_t listColumns(const Model& model, const Metrics& metrics, const int
   const int oneColumn =
       metrics.topBar + metrics.rule + metrics.tabBar + listHeight(metrics, model.listCount) + metrics.minPage;
   return oneColumn > screenHeight ? uint8_t{2} : uint8_t{1};
+}
+
+// The control `step` (-1 left, +1 right) from `focus` along the top bar, the Progress buttons or the sync row, round
+// the row's ends. The tabs, a list and the Layout sheet each keep their place in the row beside the focus: for them it
+// stays as it is.
+inline Focus focusAlong(const Focus focus, const bool hasLight, const int step) {
+  const auto along = [&](const auto& row) {
+    for (size_t i = 0; i < std::size(row); ++i) {
+      if (row[i] == focus) {
+        return row[ReaderLayoutSheet::alongRow(static_cast<int>(i), static_cast<int>(std::size(row)), step)];
+      }
+    }
+    return focus;
+  };
+  static constexpr Focus kTopRow[] = {Focus::Exit, Focus::Title, Focus::Star};
+  static constexpr Focus kTopRowLit[] = {Focus::Exit, Focus::Title, Focus::Light, Focus::Star};
+  static constexpr Focus kChapterRow[] = {Focus::PrevChapter, Focus::GoTo, Focus::NextChapter};
+  static constexpr Focus kSyncRow[] = {Focus::SyncPull, Focus::SyncPush};
+  switch (focus) {
+    case Focus::Exit:
+    case Focus::Title:
+    case Focus::Light:
+    case Focus::Star:
+      return hasLight ? along(kTopRowLit) : along(kTopRow);
+    case Focus::PrevChapter:
+    case Focus::GoTo:
+    case Focus::NextChapter:
+      return along(kChapterRow);
+    case Focus::SyncPull:
+    case Focus::SyncPush:
+      return along(kSyncRow);
+    case Focus::None:
+    case Focus::Tabs:
+    case Focus::Layout:
+    case Focus::List:
+      break;
+  }
+  return focus;
+}
+
+// The same along a row of a list's `count` entries laid out in `columns`. A row of one entry has nothing beside it.
+inline uint8_t listAlong(const uint8_t index, const uint8_t count, const uint8_t columns, const int step) {
+  if (index >= count) return index;
+  const int first = index / columns * columns;
+  const int size = std::min<int>(columns, count - first);
+  return static_cast<uint8_t>(first + ReaderLayoutSheet::alongRow(index - first, size, step));
 }
 
 // The open panel's height above the tab bar.

@@ -168,7 +168,7 @@ When a file of the same name is already in the folder, you are asked what to do:
 
 ![Replace, Keep both or Skip](images/web/upload-clash.png)
 
-- **Replace** overwrites the file on the card;
+- **Replace** overwrites the file on the card. A book replaced keeps its reading position and bookmarks;
 - **Keep both** saves the upload as "name (2)";
 - **Skip** leaves this file out.
 
@@ -575,8 +575,7 @@ and MAC address and holds no passwords.
 
 ## 14. Leaving File Transfer
 
-Press **Back** on the reader (or tap **Exit** on a touch screen). The web server stops, Wi-Fi is
-switched off to save battery, and the reader restarts quietly into the Home screen. Books you uploaded
+Press **Back** on the reader (the default; can be amended individually under **Settings → Controls → Button Actions** — or tap **Exit** on a touch screen). The web server stops and Wi-Fi is switched off to save battery. On the **X3** and **X4**, the reader restarts quietly into the Home screen to reclaim Wi-Fi memory; on the ESP32-S3 boards (**X4 Pro**, **LilyGo T5 S3**, **Murphy M3**, **BOOX Picco**), it returns straight to the Home screen without restarting unless internal heap is below minimums. Books you uploaded
 are in the Library's **Books** tab straight away; **New** and **Authors** pick them up the next time
 you open those tabs.
 
@@ -614,8 +613,11 @@ job (an upload, a font install) to finish before starting the next.
 
 ## 16. Security
 
-- The web interface has **no password**: anyone on the same network can use it while File Transfer
-  runs. Use it on networks you trust, or in hotspot mode.
+- The web interface has **no password**: anyone on the same network can read, add and delete files and
+  change settings while File Transfer runs. Use it on networks you trust.
+- **The reader's hotspot has no password either.** Anyone within Wi-Fi range can join it and do the
+  same, so it is not the safer choice. Use it where nobody else is around, and leave File Transfer as
+  soon as you are done.
 - It runs only while File Transfer is open on the reader, and stops when you leave.
 - Pages are served over plain HTTP (port 80); fast uploads use port 81.
 - The files that hold your saved Wi-Fi, OPDS and KOReader passwords can't be downloaded or overwritten

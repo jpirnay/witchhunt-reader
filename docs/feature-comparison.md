@@ -25,13 +25,16 @@ sees and does on the device.
 > release), checked against crosspoint-reader develop `66873570c`.
 > **Updated 2026-12-08**: the stem fitter also fits Arabic, Devanagari, Bengali and Burmese. The CrossPoint column was
 > not checked again.
+> **Updated 2026-12-10**: checked Indic, Arabic and Myanmar shaping against CrossPoint develop `485a00ca5` (PR #3787
+> merged: CrossPoint now shapes the 10 Indic scripts via `lib/OtShaper` / `ComplexShaper`, still without Arabic
+> OpenType shaping or Burmese). Greek hyphenation, on the Witch Reader side.
 
 ## At a glance
 
 **Witch Reader is ahead on** complex scripts and book layout. It draws bidi text in the right order on
-99.9% of the test lines (CrossPoint 52.6%), joins Arabic exactly as HarfBuzz does, shapes ten Indic
-scripts and Burmese, hyphenates Indic text, and sets Chinese, Japanese and Korean books in vertical
-columns. It hyphenates 32 languages, uses TrueType fonts and a book's own fonts on every board, and picks
+99.9% of the test lines (CrossPoint 52.6%), joins Arabic exactly as HarfBuzz does, shapes Burmese
+(both shape the ten Indic scripts on develop), hyphenates Indic text, and sets Chinese, Japanese and Korean books in vertical
+columns. It hyphenates 33 languages, uses TrueType fonts and a book's own fonts on every board, and picks
 a font of the book's script by itself. In layout it adds floating images, small images inside a line of
 text, grid tables of up to 8 columns with images in their cells, CSS line height, every CSS `white-space`
 value, background pictures, full-resolution progressive JPEG and Markdown. While you read it prepares the
@@ -45,14 +48,16 @@ screen settles sooner on the X3, the X4 and the Picco ([measured](#measured-spee
 
 **CrossPoint is ahead on** highlights and clippings, library
 loans (LCP) and OPDS 2 catalogs, plugins on the device, indexed title and author search, word and
-character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on five
-boards Witch Reader does not support: the Xteink X4 Classic, Seeed reTerminal Sticky, M5Stack PaperMono,
-Metalio E-Ink 4 and EEGOREAD A4.
+character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on two
+boards Witch Reader does not support (M5Stack PaperMono and Metalio E-Ink 4), plus the Seeed reTerminal
+Sticky, for which Witch Reader ships an experimental, untested release build.
 
 **Since June, CrossPoint has caught up on** small caps, strikethrough, CSS font sizes and headings, drop
 caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KOReader sign-up on the
 device, a system information screen and grouped settings. The June summary named right-to-left text as
 the one capability Witch Reader lacked; that no longer holds.
+
+For a broader reader's guide comparing **Witch Reader** with **CrossPoint**, **[CrossInk](https://github.com/uxjulia/CrossInk)**, and **[Matcha Reader](https://github.com/eszter007/matcha-reader)** — with X3 screenshots of complex-script shaping, Hebrew/Arabic RTL, CJK, and vertical Japanese formatting — see [Text Shaping, RTL, CJK & Vertical Formatting](../USER_GUIDE.md#text-shaping-rtl-cjk--vertical-formatting) in the User Guide.
 
 Legend: ✅ supported · ⚠️ partial or limited · ❌ not supported.
 
@@ -79,12 +84,12 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Progressive JPEG | ✅ full resolution | ⚠️ 1/8 resolution |
 | GIF images | ✅ including interlaced | ⚠️ interlaced GIFs show a placeholder |
 | Large images | ✅ placeholder until Confirm; a tall image continues on the next page | ⚠️ shrunk to one page; a Placeholder mode for all images |
-| Anti-aliasing | ✅ off, Fast (one refresh, the default on most boards) or Two-Pass, 4 text darkness levels | ✅ on/off |
+| Anti-aliasing | ✅ off, Fast (one refresh, the default on most boards) or Two-Pass, 5 text darkness levels (`Normal`, `Dark`, `Extra Dark`, `Maximum`, `Lighter`) | ✅ on/off |
 | Guide dots between words | ✅ | ❌ |
 | Markdown (`.md`) | ✅ headings, lists, tables, code, rules, TOC | ❌ shown as plain text |
 
-**Both have:** small caps, strikethrough, underline, superscript and subscript, CSS font sizes and
-heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and orphans, bionic reading
+**Both have:** small caps, CSS `text-transform`, strikethrough, underline, superscript and subscript, CSS font sizes
+and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and orphans, bionic reading
 (CrossPoint calls it Focus Reading), JPEG and PNG images, a black-and-white image mode, kerning.
 
 ## Fonts
@@ -104,20 +109,22 @@ OpenType files on ESP32-S3 boards. On the X3 and X4, see [Memory](#memory).
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Bidi algorithm (Unicode BidiCharacterTest, 91,707 lines) | ✅ 99.8% | ⚠️ 97.2% |
-| Bidi order as drawn on a book page | ✅ 99.9% | ⚠️ 52.6% |
-| Arabic, Persian and Urdu letter joining | ✅ identical to HarfBuzz (100%) | ⚠️ presentation forms: 15% identical glyphs; about 88% of book words look the same, 28% of words with vowel marks |
-| Right-to-left page turning | ✅ buttons, taps, swipes and progress bars follow the book | ⚠️ taps and swipes only |
-| Indic scripts (Devanagari, Bengali, Tamil and 7 more) | ✅ 10 scripts shaped | ❌ not shaped (6–34% of book words right); open PR #3787 shapes them as ours does |
+| Bidi order as drawn on a book page | ✅ 99.9% (honors `dir`, `<bdi>`, `<bdo>`, CSS `unicode-bidi`, Unicode 17 Hebrew/Arabic classes) | ⚠️ 52.6% (no `<bdi>`/`<bdo>`/`unicode-bidi`) |
+| Hebrew divine name (`יהוה`) | ✅ `ה׳` with Hebrew geresh (`U+05F3`), matched in logical order across niqqud/cantillation and span boundaries | ⚠️ `'ה` with ASCII apostrophe, matched in visual order |
+| Arabic, Persian and Urdu letter joining | ✅ HarfBuzz 14.5 GSUB/GPOS across all 3 Arabic blocks (100% match), language-system tags, tajweed diacritic spans, end-of-ayah & number signs | ⚠️ presentation forms: 15% identical glyphs; about 88% of book words look the same, 28% of words with vowel marks |
+| Right-to-left page turning | ✅ buttons, taps, swipes, progress bars and Go to % follow the book | ⚠️ taps and swipes only |
+| Indic scripts (Devanagari, Bengali, Tamil and 7 more) | ✅ 10 scripts shaped | ✅ 10 scripts shaped (`lib/OtShaper` / `ComplexShaper`, TTF and `.cpfont` shaping blobs; merged on develop) |
 | Indic hyphenation | ✅ 12 languages, between syllables | ❌ |
 | Indic text inside right-to-left text | ✅ | ❌ |
-| Burmese (Myanmar script) | ✅ shaped; lines break between syllables | ❌ not shaped |
+| Burmese (Myanmar script) | ✅ shaped (18 languages); lines break between syllables | ❌ not shaped |
+| Regional CJK punctuation (CLREQ / JLREQ / KLREQ) & CJK–Latin spacing | ✅ distinct Simplified, Traditional, Japanese and Korean rules | ❌ |
 | Vertical Chinese, Japanese and Korean | ✅ columns right to left, with ruby, emphasis dots and tate-chu-yoko | ❌ |
-| CJK emphasis dots (`text-emphasis`) | ✅ | ❌ |
-| Hyphenation languages | ✅ 32: English built in, 31 as downloadable packs | ✅ 11, built in |
-| Interface languages | ✅ 30, including Chinese, Japanese, Korean, Hebrew, Arabic and Persian | ✅ 34, including Arabic, Hebrew and Persian |
+| CJK emphasis dots (`text-emphasis`) | ✅ all 10 filled/open styles | ❌ |
+| Hyphenation languages | ✅ 33: English built in, 32 as downloadable packs | ✅ 11, built in |
+| Interface languages | ✅ 30, including Chinese, Japanese, Korean, Hebrew, Arabic and Persian (plus Saturday week start) | ✅ 34, including Arabic, Hebrew and Persian |
 | CJK book titles in menus | ✅ interface packs (1.5–3.3 MB downloads) | ⚠️ only when the reader font covers CJK |
 | Indic and Burmese book titles in menus | ⚠️ shaped in the last book's font, when it has the script | ❌ not shaped |
-| On-screen keyboard layouts | ✅ 11, including Hebrew, Arabic and Greek | ✅ 10, including Hebrew and Arabic |
+| On-screen keyboard layouts & RTL typing | ✅ 11 layouts (incl. Greek, Hebrew, Arabic), live-joined Arabic typing + visual-to-logical RTL caret | ✅ 10 layouts (no Greek; unjoined Arabic entry) |
 
 **Both have:** a Hebrew, Arabic and Persian interface (text right to left, menus laid out left to right
 in both), CJK line breaking and ruby in horizontal text (in vertical text, only Witch Reader sets CJK at
@@ -145,7 +152,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Finished-book screen | ✅ next in the series, mark read, move, more by the author | ✅ up to 3 books from the same folder |
 | Go to printed page | ✅ | ❌ |
 | Per-book settings while reading | ✅ font, images, hyphenation, bionic reading and more | ⚠️ global text settings from the reader menu |
-| Dictionary (StarDict) | ✅ installer page in the web interface; works in CJK and vertical text | ✅ looks up a selected phrase; ignores Hebrew and Arabic vowel marks |
+| Dictionary (StarDict) | ✅ web installer; auto script font switch + IPA merged in all 26 Noto script families; shapes HTML & plain-text Arabic/Indic/Myanmar definitions; CJK longest-prefix & vertical text; strips Hebrew niqqud/cantillation/varika, Arabic harakat, French elisions; "Did you mean?" suggestions | ✅ looks up a selected phrase; ignores Hebrew and Arabic vowel marks; reader font only (no plain-text shaping or IPA script families) |
 | KOReader progress sync | ✅ exact page, register on the device | ✅ exact text position, sign up on the device, own sync server, syncs clippings |
 | Automatic sync | ✅ on closing a book; also on wake, sleep and while reading on ESP32-S3 boards | ❌ manual (menu or long press) |
 | Auto-rotate | ✅ follows the way the device is held (X3, Picco) | ❌ |
@@ -182,7 +189,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | USB file manager plugin ([x4-filemanager-plugin](https://github.com/jpirnay/x4-filemanager-plugin)), X3 and X4 | ✅ | ❌ |
 
 **Both have:** web upload, WebDAV, Calibre wireless, an EPUB optimizer, settings in the web interface,
-OTA and SD-card firmware updates, USB drive mode on ESP32-S3 boards (on CrossPoint, all but the Sticky), reading-light control, a system
+OTA and SD-card firmware updates, USB drive mode on ESP32-S3 boards (both exclude the Sticky), reading-light control, a system
 information screen, settings grouped in categories.
 
 ## Memory
@@ -201,26 +208,26 @@ information screen, settings grouped in categories.
 | Xteink X4 Pro (ESP32-S3) | ✅ | ✅ |
 | LilyGo T5 S3 Pro (ESP32-S3) | ✅ | ⚠️ local build profile, no release |
 | Murphy M3 (ESP32-S3) | ✅ | ❌ no build profile |
-| Xteink X4 Classic (ESP32-S3) | ❌ | ✅ |
-| Seeed reTerminal Sticky (ESP32-S3) | ❌ | ✅ |
+| Xteink X4 Classic (ESP32-S3) | ✅ | ✅ |
+| Seeed reTerminal Sticky (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
 | M5Stack PaperMono (ESP32-S3) | ❌ | ✅ |
 | Metalio E-Ink 4 (ESP32-S3) | ❌ | ✅ |
-| EEGOREAD A4 (ESP32-S3) | ❌ | ✅ |
+| EEGO Reader A4 (ESP32-S3) | ✅ | ✅ |
 | Onyx BOOX Picco (ESP32-S3) | ✅ on Witch Reader's partition table or Onyx's | ✅ |
-| Touch screen | ✅ X4 Pro, T5 S3 Pro, Murphy M3, BOOX Picco | ✅ X4 Pro, Sticky, PaperMono and others |
+| Touch screen | ✅ X4 Pro, T5 S3 Pro, Murphy M3, BOOX Picco, EEGO A4 | ✅ X4 Pro, Sticky, PaperMono and others |
 
 Want your device supported? Consider donating one: support for a board needs the board on the desk. [Open an issue](https://github.com/jpirnay/witchhunt-reader/issues) to arrange it.
 
 ## ESP32-C3 boards (X3, X4)
 
-The Xteink X3 and X4 run on an ESP32-C3 with about 380 KB of RAM and no PSRAM; the X4 Pro, T5 S3 Pro, Murphy M3 and
-BOOX Picco have an ESP32-S3 with PSRAM. In Witch Reader the reading features are the same code on both chips: TrueType fonts,
-Publisher Fonts, every script with its shaping and bidi, vertical CJK and all 32 hyphenation languages work on the X3
+The Xteink X3 and X4 run on an ESP32-C3 with about 380 KB of RAM and no PSRAM; the other boards
+have an ESP32-S3 with PSRAM. In Witch Reader the reading features are the same code on both chips: TrueType fonts,
+Publisher Fonts, every script with its shaping and bidi, vertical CJK and all 33 hyphenation languages work on the X3
 and X4, and the screenshots in the README come from an X3. What the C3 boards miss is mostly hardware: no touch
 screen, no reading light, no USB drive (the C3 has no USB OTG) and, on the X4, no clock chip. One feature is left out
 for memory: KOReader sync in the background. CrossPoint keeps TrueType fonts, its Cover Grid home theme and part of
 its clippings and Bluetooth support for boards with PSRAM. The X3 and X4 also have things most S3 boards lack: tilt
-page turns and auto-rotate (X3; of the S3 boards only the Picco has the motion sensor), the Sunlight Fading Fix, and USB
+page turns and auto-rotate (X3; of the S3 boards only the Picco and the X4 Classic have the motion sensor), the Sunlight Fading Fix, and USB
 Transfer over the serial cable.
 
 ### The same on the X3 and X4
@@ -230,25 +237,25 @@ Transfer over the serial cable.
 | TrueType and OpenType fonts | ✅ glyph store in flash | ✅ | ❌ `.cpfont` only | ✅ |
 | TrueType glyphs fitted to the pixel grid (hinting) | ✅ own stem fitter, 8 KB; Arabic, Devanagari, Bengali and Burmese by their own lines; not yet the other eight Indic scripts | ✅ | — | ✅ FreeType's auto-hinter |
 | Publisher Fonts (the book's own fonts) | ✅ | ✅ | ❌ | ❌ |
-| Shaping: Arabic script, 10 Indic scripts, Burmese | ✅ | ✅ | ⚠️ Arabic presentation forms only | ⚠️ Arabic presentation forms only |
+| Shaping: Arabic script, 10 Indic scripts, Burmese | ✅ | ✅ | ⚠️ 10 Indic scripts (`.cpfont` shaping blobs), Arabic presentation forms only, no Burmese | ⚠️ 10 Indic scripts, Arabic presentation forms only, no Burmese |
 | Bidi (Hebrew, Arabic, mixed lines) | ✅ | ✅ | ⚠️ as on S3 | ⚠️ 52.6% of book lines right |
 | Vertical CJK columns | ✅ | ✅ | ❌ | ❌ |
 | Ruby, emphasis dots, tate-chu-yoko in columns | ✅ | ✅ | ❌ | ❌ |
 | Dictionary in vertical text | ✅ | ✅ | ❌ | ❌ |
 | CJK reading fonts | ✅ TrueType Noto CJK | ✅ | ⚠️ `.cpfont` only | ✅ TTF, OTF, TTC or `.cpfont` |
 | CJK book titles in menus | ✅ interface packs | ✅ | ⚠️ only with a CJK reader font | ⚠️ only with a CJK reader font |
-| Hyphenation | ✅ 32 languages, a pack copied to flash once | ✅ 32 languages, read at book open | ✅ 11 built in | ✅ 11 built in |
+| Hyphenation | ✅ 33 languages, a pack copied to flash once | ✅ 33 languages, read at book open | ✅ 11 built in | ✅ 11 built in |
 | Next chapter laid out in reading pauses | ✅ up to about 50 pages ahead | ✅ | ❌ | ❌ |
 
 ### What the X3 and X4 do not get
 
 | Feature | Witch Reader C3 | Witch Reader S3 | CrossPoint C3 | CrossPoint S3 |
 | --- | :---: | :---: | :---: | :---: |
-| Touch screen | ❌ no digitiser | ✅ two fingers on the X4 Pro, T5 S3 and BOOX Picco | ❌ | ✅ X4 Pro, PaperMono and others |
-| Reading light | ❌ none fitted | ✅ warmth on the X4 Pro | ❌ | ✅ warmth on the X4 Pro |
-| USB Drive | ❌ the C3 has no USB OTG | ✅ | ❌ | ✅ all but the Sticky |
+| Touch screen | ❌ no digitiser | ✅ all but the X4 Classic; two fingers on the X4 Pro, T5 S3, BOOX Picco and EEGO A4 | ❌ | ✅ X4 Pro, PaperMono and others |
+| Reading light | ❌ none fitted | ✅ all but the X4 Classic and some EEGO A4 units; warmth on the X4 Pro, BOOX Picco and EEGO A4 | ❌ | ✅ warmth on the X4 Pro |
+| USB Drive | ❌ the C3 has no USB OTG | ✅ all but the experimental Sticky | ❌ | ✅ all but the Sticky |
 | USB Transfer over the serial cable | ✅ | ❌ USB Drive instead | ❌ | ❌ |
-| Clock | ⚠️ X3 chip; X4 software clock, uses more battery | ✅ chip on all three | ⚠️ X3 only | ✅ boards with a clock chip |
+| Clock | ⚠️ X3 chip; X4 software clock, uses more battery | ✅ hardware clock chip on every S3 board | ⚠️ X3 only | ✅ boards with a clock chip |
 | KOReader sync in the background | ⚠️ on closing a book only | ✅ also on wake, sleep, while reading | ❌ manual | ❌ manual |
 | Bluetooth page-turn remotes | ⚠️ in a book and on its settings screen; away while a new chapter is laid out and for a few seconds after (9 s from the turn on the X3), text without anti-aliasing while on, off while Wi-Fi is on | ✅ linked through background KOReader syncs, off on Wi-Fi screens | ⚠️ in a book only, paused while a chapter indexes | ✅ |
 | Highlights and clippings | ❌ | ❌ | ⚠️ 256 per book | ✅ 1,024 per book |
@@ -352,8 +359,7 @@ the build; not measured on the X4). At rest CrossPoint has more heap free, for t
 ⁵ CrossPoint went on laying out the chapter while the page was up; it had 23 pages laid out when the run left the
 reader 1.5 s after the screen had settled, so its log gives no time for the whole chapter.
 
-AA is each firmware's default on the board: two passes on the X3 for both; on the X4 Pro Witch Reader ships two
-passes (one pass is a setting) and CrossPoint always uses one pass. On the X4 Pro Witch Reader opens a chapter without
+AA was each firmware's default when measured: two passes on the X3 for both, and two passes on the X4 Pro for Witch Reader while CrossPoint always uses one pass. Since 2.56, Witch Reader defaults to **Fast** (one pass on UC8179 X4 Pro; **Two-Pass** is an option). On the X4 Pro Witch Reader opens a chapter without
 a cache faster in every mode, and turns AA pages faster; without AA the two turn pages alike. Without AA CrossPoint
 reopened a chapter slightly faster (2.6 s against 2.8 s, measured before the last of 2.53's changes to opening a
 book). Witch Reader's default binds "skip 10 pages" to a double press of the page keys, which then made every single

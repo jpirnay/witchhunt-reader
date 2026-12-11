@@ -802,7 +802,8 @@ bool Epub::adoptRecordedFingerprint() const {
 bool Epub::clearCacheIfContentChanged() const {
   // The cache key is derived from the file path only, so identical path + different content would silently serve
   // a stale cache. fingerprint.bin pins the ZIP content fingerprint the cache was built from; a mismatch invalidates
-  // the entire cache dir (sections, CSS, thumbs, the book's fonts -- all derived from the old bytes).
+  // what the cache dir holds of it (sections, CSS, thumbs, the book's fonts -- all derived from the old bytes). Where
+  // the reader left the book, its bookmarks and its own settings stay, for the newer copy this most often is.
   uint64_t zipFp = 0;
   if (!computeZipFingerprint(&zipFp) || !BookMetadataCache::cacheExists(cachePath)) return false;
   RecordedArchive rec;
@@ -819,7 +820,7 @@ bool Epub::clearCacheIfContentChanged() const {
     return false;
   }
   LOG_INF("EBP", "Book content changed at same path, rebuilding cache");
-  clearCache();
+  clearCache(BookCache::Keep::ReadingState);
   return true;
 }
 

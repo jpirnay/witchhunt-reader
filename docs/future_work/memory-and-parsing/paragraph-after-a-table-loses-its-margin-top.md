@@ -13,10 +13,11 @@ values of the golden's `LINE` and `TABLE` records, page positions in pixels.
 **Why it matters.** A table runs into the text that follows it, against the book's CSS. Nothing is lost; it is spacing.
 
 **Where.** `ChapterHtmlSlimParser::applyBlockTopSpacing` takes `collapse = min(lastBlockMarginBottom, marginTop)`, and
-only `makePages`, `applyBlockTopSpacing` itself, `emitPage` and the box code (`openBox`, `closeBox`) write
-`lastBlockMarginBottom`. A table writes nothing there: a grid fragment is placed by `flushTableFragment`, and a
-degraded cell by `emitCellAsParagraph`, which hands the cell's lines to `addLineToPage` without `makePages`. So the
-paragraph laid out before the table still holds `lastBlockMarginBottom` when the one after it opens.
+only `makePages`, `applyBlockTopSpacing` itself, `emitPage`, the box code (`openBox`, `closeBox`) and, since #1082,
+`placeUndrawnRuleSpace` (an `<hr>` that draws nothing) write `lastBlockMarginBottom`. A table writes nothing there: a
+grid fragment is placed by `flushTableFragment`, and a degraded cell by `emitCellAsParagraph`, which hands the cell's
+lines to `addLineToPage` without `makePages`. So the paragraph laid out before the table still holds
+`lastBlockMarginBottom` when the one after it opens.
 
 **Next step.** Reset `lastBlockMarginBottom` once a table fragment or a degraded cell is placed, and regenerate the
 goldens that hold a paragraph after a table (`test_table_streaming`, `test_nested_tables`, `test_tables`,

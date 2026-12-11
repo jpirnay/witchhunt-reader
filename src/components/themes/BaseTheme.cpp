@@ -403,37 +403,39 @@ void BaseTheme::drawSideButtonHints(GfxRenderer& renderer, const char* upBtn, co
                                  inverted ? screenHeight - 1 - textY + textWidth : textY, fitted.text.c_str());
   };
 
-  if (ButtonGeometry::sideKeysOnOppositeEdges()) {
-    // X3 / X4 Pro layout: Up on left side, Down on right side, positioned higher
-    constexpr int x3ButtonY = 155;
+  if (ButtonGeometry::sideKeysStandApart()) {
+    // One box at each key: on both edges (the X3, the X4 Pro), or on the right one with a gap between them (the A4)
+    const ButtonGeometry::Layout keys = ButtonGeometry::forActiveBoard();
     const int leftX = buttonMargin;
     const int rightX = screenWidth - buttonMargin - buttonWidth;
-    const HintLayout::Box box = HintLayout::sideCentred(x3ButtonY + buttonHeight / 2, buttonHeight, needed, span);
+    const int upX = keys.up.edge == ButtonGeometry::Edge::Left ? leftX : rightX;
+    const int downX = keys.down.edge == ButtonGeometry::Edge::Left ? leftX : rightX;
+    const auto [up, down] = ButtonHintLayout::sideBoxes(screenHeight, buttonHeight, needed, span);
 
     // Publish geometry for touch, in the same un-mirrored logical coordinates rect() mirrors
     // from -- see BaseTheme::drawButtonHints for why the strip is recorded un-inverted even
     // when the draw itself flips for PortraitInverted.
     ButtonHintStrip::SideStrip strip;
-    strip.x[0] = leftX;
-    strip.y[0] = box.y;
+    strip.x[0] = upX;
+    strip.y[0] = up.y;
     strip.width[0] = buttonWidth;
-    strip.height[0] = box.height;
+    strip.height[0] = up.height;
     strip.active[0] = hasUp;
-    strip.x[1] = rightX;
-    strip.y[1] = box.y;
+    strip.x[1] = downX;
+    strip.y[1] = down.y;
     strip.width[1] = buttonWidth;
-    strip.height[1] = box.height;
+    strip.height[1] = down.height;
     strip.active[1] = hasDown;
     ButtonHintStrip::Side::record(strip);
 
     if (hasUp) {
-      rect(leftX, box.y, buttonWidth, box.height);
-      label(leftX, box.y, box.height, upBtn);
+      rect(upX, up.y, buttonWidth, up.height);
+      label(upX, up.y, up.height, upBtn);
     }
 
     if (hasDown) {
-      rect(rightX, box.y, buttonWidth, box.height);
-      label(rightX, box.y, box.height, downBtn);
+      rect(downX, down.y, buttonWidth, down.height);
+      label(downX, down.y, down.height, downBtn);
     }
   } else {
     // X4 layout: Both buttons stacked on right side, sharing the line between them
@@ -608,25 +610,39 @@ void BaseTheme::drawListSeparator(const GfxRenderer& renderer, Rect rowRect, int
   renderer.drawText(SMALL_FONT_ID, textX, rowRect.y + 7, item.c_str(), true, EpdFontFamily::BOLD);
 }
 
+BaseTheme::HeaderStatusLine BaseTheme::headerStatusLine(const GfxRenderer& renderer, const Rect& header,
+                                                        const int sidePadding) {
+  constexpr int topPadding = 5;
+  constexpr int batteryPadding = 12;
+  const int y = header.y + topPadding + BoardConfig::ACTIVE.headerOffsetY;
+  const PanelCorners::Sides corners = renderer.getCornerClearance(y, renderer.getLineHeight(SMALL_FONT_ID));
+  return HeaderStatusLine{
+      y, std::max(header.x + sidePadding, corners.left),
+      std::min(header.x + header.width - batteryPadding, renderer.getScreenWidth() - corners.right)};
+}
+
 void BaseTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle) const {
+  const HeaderStatusLine status = headerStatusLine(renderer, rect, BaseMetrics::values.contentSidePadding);
+  const int batteryX = status.right - BaseMetrics::values.batteryWidth;
+
   // Hide last battery draw
   constexpr int maxBatteryWidth = 80;
-  renderer.fillRect(rect.x + rect.width - maxBatteryWidth, rect.y + 5, maxBatteryWidth,
-                    BaseMetrics::values.batteryHeight + 10, false);
+  const int batteryAreaX = status.right + 12 - maxBatteryWidth;
+  renderer.fillRect(batteryAreaX, status.y, rect.x + rect.width - batteryAreaX, BaseMetrics::values.batteryHeight + 10,
+                    false);
 
   const bool showBatteryPercentage =
       SETTINGS.hideBatteryPercentage != CrossPointSettings::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  // Position icon at right edge, drawBatteryRight will place text to the left
-  const int batteryX = rect.x + rect.width - 12 - BaseMetrics::values.batteryWidth;
+  // The icon at the right end; drawBatteryRight places the text to its left
   drawBatteryRight(renderer,
-                   Rect{batteryX, rect.y + 5, BaseMetrics::values.batteryWidth, BaseMetrics::values.batteryHeight},
+                   Rect{batteryX, status.y, BaseMetrics::values.batteryWidth, BaseMetrics::values.batteryHeight},
                    showBatteryPercentage);
 
   // Draw clock in header
   if (SETTINGS.useClock) {
     char clockStr[16];
     HalClock::formatTime(clockStr, sizeof(clockStr), !SETTINGS.clockFormat12h);
-    renderer.drawText(SMALL_FONT_ID, rect.x + BaseMetrics::values.contentSidePadding, rect.y + 5, clockStr);
+    renderer.drawText(SMALL_FONT_ID, status.left, status.y, clockStr);
   }
 
   if (title) {
@@ -639,10 +655,10 @@ void BaseTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
       const int titleWidth = renderer.getTextWidth(UI_12_FONT_ID, truncatedTitle.c_str(), EpdFontFamily::BOLD);
       const int centredX = rect.x + (rect.width - titleWidth) / 2;
       const int clearOfBattery = rect.x + rect.width - maxBatteryWidth - titleWidth;
-      renderer.drawText(UI_12_FONT_ID, std::max(rect.x, std::min(centredX, clearOfBattery)), rect.y + 5,
+      renderer.drawText(UI_12_FONT_ID, std::max(rect.x, std::min(centredX, clearOfBattery)), status.y,
                         truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
     } else {
-      renderer.drawCenteredText(UI_12_FONT_ID, rect.y + 5, truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
+      renderer.drawCenteredText(UI_12_FONT_ID, status.y, truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
     }
   }
 
@@ -1258,6 +1274,11 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
                                      : screenHeight - orientedMarginBottom - paddingBottom - adjacentProgressHeight -
                                            statusItemsHeight + 4;
 
+  // The line's ends: the theme's margin inside the bezel, or a rounded corner's clearance where that is more.
+  const PanelCorners::Sides corners = renderer.getCornerClearance(textY, statusItemsHeight);
+  const int leftEdge = std::max(metrics.statusBarHorizontalMargin + orientedMarginLeft, corners.left);
+  const int rightEdge = screenWidth - std::max(metrics.statusBarHorizontalMargin + orientedMarginRight, corners.right);
+
   constexpr int statusItemGap = 8;  // gap between adjacent items within one cluster
   constexpr int starGap = 6;        // the star sits tighter against the progress text
 
@@ -1296,14 +1317,14 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
     const int progressStrWidth = renderer.getTextWidth(SMALL_FONT_ID, progressStr);
     progressTextWidth = progressStrWidth + printedLabelGap + printedLabelWidth;
 
-    const int textX = screenWidth - metrics.statusBarHorizontalMargin - orientedMarginRight - progressStrWidth;
+    const int textX = rightEdge - progressStrWidth;
     renderer.drawText(SMALL_FONT_ID, textX, textY, progressStr);
     if (printedLabelWidth > 0) {
       renderer.drawText(SMALL_FONT_ID, textX - printedLabelGap - printedLabelWidth, textY, printedPageLabel.c_str());
     }
   } else if (printedLabelWidth > 0) {
     progressTextWidth = printedLabelWidth;
-    const int textX = screenWidth - metrics.statusBarHorizontalMargin - orientedMarginRight - printedLabelWidth;
+    const int textX = rightEdge - printedLabelWidth;
     renderer.drawText(SMALL_FONT_ID, textX, textY, printedPageLabel.c_str());
   }
 
@@ -1312,9 +1333,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
       SETTINGS.hideBatteryPercentage == CrossPointSettings::HIDE_BATTERY_PERCENTAGE::HIDE_NEVER;
   int batterySize = 0;
   if (SETTINGS.statusBarBattery) {
-    GUI.drawBatteryLeft(renderer,
-                        Rect{metrics.statusBarHorizontalMargin + orientedMarginLeft + 1, textY, metrics.batteryWidth,
-                             metrics.batteryHeight},
+    GUI.drawBatteryLeft(renderer, Rect{leftEdge + 1, textY, metrics.batteryWidth, metrics.batteryHeight},
                         showBatteryPercentage);
     // Measure the drawn footprint instead of estimating it: a three digit percentage ("100%")
     // is wider than a fixed guess, and the clock/title placed to the right would overlap it.
@@ -1324,7 +1343,6 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
 
   // Right cluster, laid out from the right edge inwards: progress text (already drawn), then the
   // star, then the sync indicator, then the low-memory one, then the clock when it is right-positioned.
-  const int rightEdge = screenWidth - metrics.statusBarHorizontalMargin - orientedMarginRight;
   const int starWidth = isStarred ? renderer.getTextWidth(SMALL_FONT_ID, "*") : 0;
   const int starReserve = isStarred ? starWidth + (progressTextWidth > 0 ? starGap : 0) : 0;
   const int syncReserve = syncIndicator != SyncIndicator::None
@@ -1343,7 +1361,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
       rightClusterWidth += (rightClusterWidth > 0 ? statusItemGap : 0) + clockTextWidth;
       clockX = rightEdge - rightClusterWidth;
     } else {
-      clockX = metrics.statusBarHorizontalMargin + orientedMarginLeft + leftClusterWidth + statusItemGap;
+      clockX = leftEdge + leftClusterWidth + statusItemGap;
       leftClusterWidth += statusItemGap + clockTextWidth;
     }
     renderer.drawText(SMALL_FONT_ID, clockX, textY, clockStr);
@@ -1351,8 +1369,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
 
   // Draw Title
   if (SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE && !title.empty()) {
-    const int rendererableScreenWidth =
-        screenWidth - (metrics.statusBarHorizontalMargin * 2) - orientedMarginLeft - orientedMarginRight;
+    const int rendererableScreenWidth = rightEdge - leftEdge;
 
     const int titleMarginLeft = leftClusterWidth + 30;
     const int titleMarginRight = rightClusterWidth + 30;
@@ -1373,10 +1390,8 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
       titleWidth = renderer.getTextWidth(SMALL_FONT_ID, title.c_str());
     }
 
-    renderer.drawText(SMALL_FONT_ID,
-                      titleMarginLeftAdjusted + metrics.statusBarHorizontalMargin + orientedMarginLeft +
-                          (availableTitleSpace - titleWidth) / 2,
-                      textY, title.c_str());
+    renderer.drawText(SMALL_FONT_ID, titleMarginLeftAdjusted + leftEdge + (availableTitleSpace - titleWidth) / 2, textY,
+                      title.c_str());
   }
 
   // Draw star indicator between title and progress text

@@ -32,8 +32,9 @@ class MappedInputManager;
 // to bring a covered part of the page back closes them instead, and the reader draws the page afresh: Back, a tap on
 // the page, and a panel closing (its tab again, or Back while it is open).
 //
-// Keys work on every board, so the X3 and X4 reach all of it: Left/Right along a row, Up/Down between the rows as they
-// lie on screen, Confirm to act, Back to close. On a touch board the keys' cursor stays hidden until a key is pressed.
+// Keys work on every board, so the X3 and X4 reach all of it: Left/Right along a row and round its ends, Up/Down
+// between the rows as they lie on screen, Confirm to act, Back to close. On a touch board the keys' cursor stays hidden
+// until a key is pressed.
 //
 // The state, input and drawing, run by the reader itself (EpubReaderActivity::liveBars_).
 class ReaderBarsController final : private UiAppHost {

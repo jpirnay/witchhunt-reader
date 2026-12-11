@@ -143,7 +143,7 @@ finish();
 ```
 
 - `startActivityForResult()` moves the parent onto the stack and makes the child current.
-- `finish()` queues a pop. On the next loop iteration the manager deletes the child, makes the parent current again, calls the parent's result handler with the child's result, and requests a re-render of the parent.
+- `finish()` queues a pop. Once `currentActivity->loop()` returns, in the same `ActivityManager::loop()` iteration, the manager deletes the child, makes the parent current again, calls the parent's result handler with the child's result, and requests a re-render of the parent (unless the handler queued another transition).
 - Result types are the structs in `ActivityResult.h`, held in the `ResultVariant`. A new result type goes into that variant. A child that calls `finish()` without `setResult()` delivers an empty result (`std::monostate`) with `isCancelled` false, so check the variant before `std::get`.
 - The handler is moved out before it runs, so it may start another child with `startActivityForResult()`.
 - Capturing `this` in the handler is safe: the parent stays alive on the stack while the child runs.
@@ -354,44 +354,50 @@ kind=<frame> pic=<picture leaving> -> HALF|FAST`, weights and debt in 1/256 page
 Replace:
 
 ```text
-activityManager.replaceActivity(make_unique<MyActivity>(...))
+activityManager.replaceActivity(make_unique<MyActivity>(...))  // inside currentActivity->loop()
   → pendingAction = Replace, pendingActivity = MyActivity
-  (next loop iteration, ActivityManager::loop())
-  ├── currentActivity->loop()        // old activity's last loop
-  ├── RenderLock (exclusive)
-  ├── oldActivity->onExit(); delete oldActivity; clear stack
-  ├── currentActivity = MyActivity
-  ├── unlock
-  └── MyActivity->onEnter()
+  (after currentActivity->loop() returns, same ActivityManager::loop() iteration)
+  ├── showBusyIndicator()            // unless suppressesBusyIndicator()
+  └── while (pendingAction != PendingAction::None)
+        ├── RenderLock (exclusive)
+        ├── oldActivity->onExit(); delete oldActivity; clear stack
+        ├── currentActivity = MyActivity
+        ├── unlock
+        ├── MyActivity->onEnter()    // any action queued here runs in this same while loop
+        └── arm input drain
 ```
 
 Push and pop:
 
 ```text
-Parent: startActivityForResult(make_unique<Child>(...), handler)
+Parent: startActivityForResult(make_unique<Child>(...), handler)  // inside Parent->loop()
   → handler stored on parent, pendingAction = Push
-  (next iteration)
+  (after Parent->loop() returns, same ActivityManager::loop() iteration)
   ├── parent moved to stackActivities
   ├── currentActivity = Child
-  └── Child->onEnter()
+  ├── Child->onEnter()               // any action queued here runs in this same while loop
+  └── arm input drain
 
         ... child runs ...
 
-Child: setResult(MyResult{...}); finish();
+Child: setResult(MyResult{...}); finish();  // inside Child->loop()
   → pendingAction = Pop
-  (next iteration)
+  (after Child->loop() returns, same ActivityManager::loop() iteration)
   ├── take child->result
   ├── Child->onExit(); delete Child
   ├── currentActivity = parent (popped from stack)
-  ├── parent's handler(result)
-  └── requestUpdate()                // automatic re-render for the parent
+  ├── parent's handler(result)       // any action queued here runs in this same while loop
+  ├── arm input drain
+  └── requestUpdate()                // automatic re-render if no further action was queued
 ```
+
+`currentActivity->loop()` is never called a second time before a queued transition destroys or buries the activity, and chained actions queued inside `onEnter()` or a result handler execute immediately in the same `while (pendingAction != PendingAction::None)` loop.
 
 Every transition also arms an input drain: button events are discarded until all buttons are released, so the press that left one screen cannot act on the next. Queued transitions also paint a busy indicator first, unless the activity returns true from `suppressesBusyIndicator()`.
 
 ## Common pitfalls
 
-**Continuing after `finish()`.** `finish()` only queues a pop. The activity is destroyed on the next `ActivityManager::loop()` iteration. Touching members later in the same function is safe, but do not rely on the activity surviving past the current `loop()`.
+**Continuing after `finish()`.** `finish()` only queues a pop; the manager destroys the activity immediately after `currentActivity->loop()` returns, in the same `ActivityManager::loop()` iteration (without calling `loop()` again). Touching members later in the same function is safe, but do not rely on the activity surviving past the return from `loop()`.
 
 **Shared state without `RenderLock`.** If `render()` reads a value and `loop()` writes it, the write needs a `RenderLock`. Otherwise `render()` can see a half-written string or struct.
 

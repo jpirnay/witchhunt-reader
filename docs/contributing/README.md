@@ -1,12 +1,12 @@
 # Contributing Docs
 
-This section is a lightweight contributor guide for CrossPoint Reader.
+This section is a lightweight contributor guide for Witch Reader.
 It is written for software developers who may be new to embedded development.
 
 - [Getting Started](./getting-started.md)
 - [Architecture Overview](./architecture.md)
-- [Board Support](./board-support.md): the four boards and what differs between them
-- [Touch Architecture](./touch-architecture.md): touch input on the X4 Pro and the LilyGo T5S3
+- [Board Support](./board-support.md): the eight supported boards (plus an experimental one) and what differs between them
+- [Touch Architecture](./touch-architecture.md): touch input on the touch-capable boards (X4 Pro, LilyGo T5S3, Murphy M3, BOOX Picco, EEGO A4, and the experimental Sticky)
 - [Development Workflow](./development-workflow.md)
 - [Testing and Debugging](./testing-debugging.md)
 - [Serial Test API](../serial-test-api.md): drive and observe a device over USB serial for automated tests

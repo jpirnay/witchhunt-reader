@@ -190,6 +190,8 @@ enum class CssUnicodeBidi : uint8_t { Unset = 0, Normal, Embed, Isolate, BidiOve
 // What the element's text keeps of its white space (CSS Text 3 white-space); inherited. Like the flow properties it has
 // no defined bit: 0 is Unset.
 enum class CssWhiteSpace : uint8_t { Unset = 0, Normal, Nowrap, Pre, PreWrap, PreLine, BreakSpaces };
+// text-transform; inherited, and like the flow properties it has no defined bit: 0 is Unset.
+enum class CssTextTransform : uint8_t { Unset = 0, None, Uppercase, Lowercase, Capitalize };
 
 namespace CssWhiteSpaces {
 // Runs of spaces and tabs stay as they are written: pre, pre-wrap and break-spaces.
@@ -495,10 +497,12 @@ struct CssStyle {
   // (px and pt at CSS's 16 px medium, ex half an em), or with verticalAlignPercent in percent of the line height; set
   // with verticalAlign.
   int8_t verticalAlignShift = 0;
-  bool verticalAlignPercent = false;
+  bool verticalAlignPercent : 1 = false;
+  // In the bits beside it: the word is full (the size check below the struct).
+  CssTextTransform textTransform : 3 = CssTextTransform::Unset;
 
   // Number of properties applyOver() merges: the size of its `ranks` array. The box's longhands are the last ones.
-  static constexpr int kFirstBoxProperty = 36;
+  static constexpr int kFirstBoxProperty = 37;
   static constexpr int kCascadeProperties = kFirstBoxProperty + CssBox::kCascadeLonghands;
 
   // Apply properties from another style, only overwriting if the other style
@@ -646,6 +650,7 @@ struct CssStyle {
     }
     if (base.hasWhiteSpace() && take(hasWhiteSpace(), 34)) whiteSpace = base.whiteSpace;
     if (base.hasInitialLetter() && take(hasInitialLetter(), 35)) initialLetter = base.initialLetter;
+    if (base.hasTextTransform() && take(hasTextTransform(), 36)) textTransform = base.textTransform;
     if (base.box.any()) box.cascadeFrom(base.box, rank, ranks ? ranks + kFirstBoxProperty : nullptr);
   }
 
@@ -708,6 +713,7 @@ struct CssStyle {
   [[nodiscard]] bool hasUnicodeBidi() const { return unicodeBidi != CssUnicodeBidi::Unset; }
   [[nodiscard]] bool hasWhiteSpace() const { return whiteSpace != CssWhiteSpace::Unset; }
   [[nodiscard]] bool hasInitialLetter() const { return initialLetter != 0; }
+  [[nodiscard]] bool hasTextTransform() const { return textTransform != CssTextTransform::Unset; }
   // The lines an initial-letter drop cap spans: 2 and up, else 0 (unset, or `normal`).
   [[nodiscard]] uint8_t initialLetterLines() const {
     const uint8_t n = CssInitialLetter::lines(initialLetter);
@@ -716,7 +722,7 @@ struct CssStyle {
   // Whether the style says anything at all: a defined bit, or one of the properties that have none.
   [[nodiscard]] bool anyDefined() const {
     return defined.anySet() || box.any() || hasWritingMode() || hasTextOrientation() || hasTextCombine() ||
-           hasDirection() || hasUnicodeBidi() || hasWhiteSpace() || hasInitialLetter();
+           hasDirection() || hasUnicodeBidi() || hasWhiteSpace() || hasInitialLetter() || hasTextTransform();
   }
   [[nodiscard]] bool hasFontSizeMultiplier() const { return defined.fontSizeMultiplier; }
 
@@ -811,14 +817,16 @@ struct CssStyle {
     textEmphasis = 0;
     whiteSpace = CssWhiteSpace::Unset;
     initialLetter = 0;
+    textTransform = CssTextTransform::Unset;
     defined.clearAll();
   }
 };
 
 // The flow properties sit in padding (after pageBreakAfter and after visibilityHidden), so they cost a style nothing;
 // textEmphasis and the box fill the word after fontFamily. whiteSpace, initialLetter and the vertical-align length
-// take the word after the flag word, the one CssStyle grew by when they and the box no longer fitted its padding.
+// take the word after the flag word, the one CssStyle grew by when they and the box no longer fitted its padding;
+// text-transform has bits of its last byte.
 // Every member is 4-byte aligned or smaller, so the C3 lays it out as the host does.
 static_assert(sizeof(CssStyle) == 132,
-              "CssStyle grew: the flow properties, textEmphasis, the box, white-space, initial-letter or the "
-              "vertical-align length no longer fit its padding");
+              "CssStyle grew: the flow properties, textEmphasis, the box, white-space, initial-letter, the "
+              "vertical-align length or text-transform no longer fit its padding");

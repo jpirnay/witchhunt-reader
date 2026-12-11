@@ -3,6 +3,7 @@
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <Logging.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include "components/TapZones.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/DefinitionFont.h"
 
 namespace {
 
@@ -34,12 +36,18 @@ void DictionaryDefinitionActivity::onEnter() {
   // font APIs below both see the whole definition.
   std::replace(definition.begin(), definition.end(), '\0', '\n');
   {
-    // Both layouts measure in bodyFontId. For a CJK lookup that is the reader's font, and a
-    // TrueType or CFF face may be measured only under the render lock, which onEnter() runs without.
+    // Both layouts measure in the body's font. For a CJK lookup, or a definition in a script only the reader's font
+    // has, that is the reader's font, and a TrueType or CFF face may be read only under the render lock, which
+    // onEnter() runs without: the choice below asks it for glyphs too.
     RenderLock lock(*this);
+    const int fontId = definition_font::choose(
+        definition.c_str(), bodyFontId, bookFontId,
+        [this](const int font, const uint32_t cp) { return renderer.hasGlyph(font, cp, EpdFontFamily::REGULAR); });
+    if (fontId != bodyFontId)
+      LOG_INF("DICT", "Definition drawn in the reader's font: the dictionary font lacks its script");
     const BodyArea area = bodyArea();
     // Say so (layoutFailed) rather than show part of the definition as if it were all of it.
-    layoutFailed = !body.layOut(renderer, std::move(definition), htmlDefinition, MAX_STYLED_HTML_BYTES, bodyFontId,
+    layoutFailed = !body.layOut(renderer, std::move(definition), htmlDefinition, MAX_STYLED_HTML_BYTES, fontId,
                                 area.width, area.height, hyphenator);
     currentPage = 0;
   }

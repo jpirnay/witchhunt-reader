@@ -45,8 +45,8 @@ Then choose the dictionary on the device as usual (**Settings → Reader → Dic
 
 Two ways to start a lookup while reading:
 
-- Open the reader menu (**Confirm**) and choose **Dictionary**.
-- Or map any button press to the **Dictionary** action under **Settings → Controls**.
+- Press **Confirm** (the default; can be amended individually under **Settings → Controls → Button Actions**) to open the reader bars, then choose **More → Dictionary**.
+- Or bind **Dictionary** to any button under **Settings → Controls → Button Actions** — or on a touch screen, tap and hold the centre of the page (the default gesture, which can be amended individually under **Settings → Controls → Gesture actions**).
 
 Choosing it with no dictionary selected opens the picker rather than reporting the problem, so the setup above can be done from the book.
 
@@ -60,6 +60,8 @@ One word on the page becomes highlighted:
 2. Press **Confirm** to look up the highlighted word, or hold it for half a second to search the book for the word
    instead (see [Searching the book](../USER_GUIDE.md#searching-the-book)).
 3. Press **Back** to return to the reader.
+
+<img src="images/dictionary/word-select.png" width="240" alt="Dictionary word selection on an Xteink X3 over a page of Pride and Prejudice: the word affectionate highlighted in black with bottom hints for Back, Look Up, Left and Right.">
 
 On the very first lookup with a dictionary (and again whenever the `.idx` or `.syn` source file changes), the reader shows *"Indexing dictionary…"* while it builds small sidecar files next to them — a `.qidx` for the word index, and a `.sidx` when a `.syn` synonym file is present. Each sidecar is rebuilt independently, only when its own source changes. This takes a few seconds for large dictionaries and makes all subsequent lookups fast. The sidecars can be deleted safely at any time — they will simply be rebuilt.
 
@@ -142,6 +144,8 @@ follow-ups are in [future_work/cjk.md](future_work/cjk.md#dictionary-on-cjk-page
 
 When a word is found, the definition screen shows the matched headword at the top and the definition text below, with a page counter for long definitions. A lookup on Chinese, Japanese or Korean text puts each entry's word in the body instead, above its text; the header keeps the dictionary name and the page counter.
 
+<img src="images/dictionary/definition.png" width="240" alt="The Dictionary Definition screen on an Xteink X3: headword affectionate at the top left, dictionary name webster and page 1/3 at the top right, phonetic pronunciation and numbered definitions below, and Back, Dictionary and next-page hints at the bottom.">
+
 HTML dictionaries that declare `sametypesequence=h` use the EPUB text-layout engine for semantic formatting such as headings, bold, italics, lists, and line breaks. Images and CSS styling are ignored. Definitions that are too large or cannot be laid out within the available memory fall back to plain text.
 
 A dictionary whose `.ifo` has no `sametypesequence` names each entry's types itself. Each text field then takes a line of its own, and sound and picture fields are left out. An entry that is HTML and nothing else is laid out as above; any other mix, and several entries shown together, read as plain text.
@@ -151,9 +155,11 @@ A dictionary whose `.ifo` has no `sametypesequence` names each entry's types its
 - **Confirm** — look the same word up in the next installed dictionary, cycling through them. Only offered when more than one dictionary is installed; the current one is named to the right of the headword. The choice is remembered, so later lookups use it too.
 - **Back** — return to word selection
 
-Definitions of Latin-script words render in Noto Sans at a fixed size rather than in your reading font. That is the one font carrying the phonetic alphabet — a dictionary's pronunciation notation needs about 100 codepoints that no reading font here ships, and putting them in every font and size would cost roughly five times the flash. Any character still missing falls back to the closest available shape (schwa as `e`, the primary-stress mark as an apostrophe) rather than an empty box.
+Definitions of Latin-script words render in Noto Sans at a fixed size rather than in your reading font. That is the one font carrying the phonetic alphabet — a dictionary's pronunciation notation needs about 100 codepoints that no reading font here ships, and putting them in every font and size would cost roughly five times the flash. Any character still missing falls back to the closest available shape (schwa as `e`, the primary-stress mark as an apostrophe, StarDict dingbat bullets `U+274D`/`U+274F`–`U+2751` as `•`, and Oxford/PocketBookDic curved angle brackets `U+29FC`/`U+29FD` as `‹`/`›`) rather than an empty box.
 
 A lookup that started on Chinese, Japanese or Korean text renders its definition in your reading font instead: Noto Sans has no Han, kana or Hangul, and the CJK font the book is read in has them (pinyin's tone marks too, in a TrueType family; see "Characters your reading font lacks" above).
+
+So does a definition written in a script Noto Sans lacks, when your reading font has it: an English–Burmese dictionary's definitions draw in Burmese once the book is read in Noto Sans Myanmar from the Font Manager. The Font Manager's Indic, Arabic, Hebrew and Myanmar families carry the phonetic alphabet too, so the pronunciation line stays whole. Plain-text definitions in an Indic, Myanmar or Arabic script go through the text-layout engine as HTML ones do, because only it joins, stacks and reorders their letters (the footnote popup shares this same shaped layout engine). Symbols and punctuation Noto Sans lacks (an arrow, a star) do not change the font.
 
 ## What the reader does not do
 

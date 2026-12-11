@@ -175,6 +175,59 @@ class TtfFamilies(unittest.TestCase):
             self.assertEqual(out.read_bytes(), first)
 
 
+class IpaInTheLatinSubset(unittest.TestCase):
+    def test_the_set_is_the_one_built_in_noto_sans_14_carries(self):
+        # A definition drawn in one of these fonts loses no pronunciation the dictionary font would have drawn.
+        import merge_noto_latin
+        script = (SCRIPTS / "convert-builtin-fonts.sh").read_text(encoding="utf-8")
+        block = re.search(r"NOTOSANS_IPA_INTERVALS=\((.*?)\)", script, re.S).group(1)
+        builtin = set()
+        for first, last in re.findall(r'"(0x[0-9A-Fa-f]+),(0x[0-9A-Fa-f]+)"', block):
+            builtin.update(range(int(first, 16), int(last, 16) + 1))
+        self.assertEqual(set(merge_noto_latin.IPA), builtin)
+
+    @unittest.skipUnless(fontTools.version == "4.63.0", "the merge is pinned to fontTools 4.63.0")
+    def test_the_merge_takes_ipa_from_the_latin_font_unless_the_script_font_maps_it(self):
+        import merge_noto_latin
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            script, latin, out = tmp / "script.ttf", tmp / "latin.ttf", tmp / "out.ttf"
+            # The stress mark is the script font's own, as a space or a digit is.
+            tiny_font(script, {0x1000: "ka", 0x02C8: "stress"}, 500)
+            tiny_font(latin, {0x41: "A", 0x0259: "schwa", 0x028A: "upsilon", 0x02C8: "stress", 0x03B8: "theta"}, 700)
+            merge_noto_latin.merge(script, latin, out)
+            merged = TTFont(str(out))
+            cmap = merged.getBestCmap()
+            for cp in (0x0259, 0x028A, 0x03B8):
+                self.assertEqual(merged["hmtx"][cmap[cp]][0], 700, f"U+{cp:04X}")
+            self.assertEqual(merged["hmtx"][cmap[0x02C8]][0], 500)
+
+
+def tiny_font(path, cmap, advance):
+    """A TrueType font of square glyphs, each `advance` wide, named and mapped by `cmap`."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+    names = [".notdef"] + list(cmap.values())
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder(names)
+    fb.setupCharacterMap(cmap)
+    pen = TTGlyphPen(None)
+    pen.moveTo((0, 0))
+    pen.lineTo((0, 100))
+    pen.lineTo((100, 100))
+    pen.closePath()
+    glyph = pen.glyph()
+    fb.setupGlyf({n: glyph for n in names})
+    fb.setupHorizontalMetrics({n: (advance, 0) for n in names})
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupNameTable({"familyName": "T", "styleName": "Regular"})
+    fb.setupOS2()
+    fb.setupPost()
+    fb.save(str(path))
+
+
 class ArabicMergeCheck(unittest.TestCase):
     def test_the_arabic_families_are_checked_as_arabic_right_to_left(self):
         import merge_noto_latin

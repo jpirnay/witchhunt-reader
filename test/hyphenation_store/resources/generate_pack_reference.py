@@ -16,6 +16,11 @@ text of them), then 150 seeded random strings of the letters its patterns use. A
 
 with the code point indexes a break goes before, inside the language's minima. Only words of the letters the
 firmware's language table accepts are listed: it does not hyphenate any other.
+
+Greek lists up to 400 words of each of the declaration's two spellings. The patterns are monotonic Greek's, so a
+polytonic word's breaks are those of its letters in monotonic spelling, as Unicode's decompositions give it: breathings
+and iota subscript dropped, any accent the tonos. greek_extended.txt holds that spelling of every letter of the Greek
+Extended block, which the test checks the firmware's own table (toLowerGreek()) against.
 """
 
 import argparse
@@ -23,8 +28,9 @@ import pathlib
 import random
 import re
 import sys
+import unicodedata
 
-# code: (hypher pattern file, UDHR file or None, script, (lefthyphenmin, righthyphenmin)), as LanguageRegistry.cpp
+# code: (hypher pattern file, UDHR file, files or None, script, (lefthyphenmin, righthyphenmin)), as LanguageRegistry.cpp
 LANGUAGES = {
     "nl": ("hyph-nl.tex", "nld", "latin", (2, 2)),
     "cs": ("hyph-cs-sojka.tex", "ces", "latin", (2, 2)),
@@ -35,6 +41,7 @@ LANGUAGES = {
     "be": ("hyph-be.tex", "bel", "cyrillic", (2, 2)),
     "fi": ("hyph-fi-x-school.tex", "fin", "latin", (2, 2)),
     "tr": ("hyph-tr.tex", "tur", "latin", (2, 2)),
+    "el": ("hyph-el-monoton.tex", ("ell_monotonic", "ell_polytonic"), "greek", (2, 2)),
     "as": ("hyph-as.tex", None, "indic", (2, 2)),
     "bn": ("hyph-bn.tex", "ben", "indic", (2, 2)),
     "gu": ("hyph-gu.tex", "guj", "indic", (2, 2)),
@@ -80,7 +87,34 @@ def is_indic(c):
     return not 0x66 <= (cp & 0x7F) <= 0x6F
 
 
-LETTER = {"latin": is_latin, "cyrillic": is_cyrillic, "indic": is_indic}
+def is_greek(c):
+    cp = ord(c)
+    return (cp == 0x386 or 0x388 <= cp <= 0x3CE or cp == 0x3F2
+            or (0x1F00 <= cp <= 0x1FFF and unicodedata.category(c)[0] == "L"))
+
+
+LETTER = {"latin": is_latin, "cyrillic": is_cyrillic, "indic": is_indic, "greek": is_greek}
+
+
+def monotonic(word):
+    """A lowercase Greek word's letters in monotonic spelling, one for one."""
+    out = []
+    for c in word:
+        base, *marks = unicodedata.normalize("NFD", c)
+        dialytika = "\u0308" if "\u0308" in marks else ""
+        tonos = "\u0301" if set(marks) & {"\u0300", "\u0301", "\u0342"} else ""  # grave, acute, circumflex
+        out.append(unicodedata.normalize("NFC", base + dialytika + tonos))
+    return "".join(out)
+
+
+def greek_extended():
+    """Each letter of the Greek Extended block and its lowercase monotonic letter, in hex."""
+    lines = ["# letter of U+1F00-1FFF|its lowercase monotonic letter"]
+    for cp in range(0x1F00, 0x2000):
+        c = chr(cp)
+        if is_greek(c):
+            lines.append(f"{cp:04X}|{ord(monotonic(c.lower())):04X}")
+    return "\n".join(lines) + "\n"
 
 
 def lower(word):
@@ -149,7 +183,8 @@ def main(argv=None):
             pats = patterns((args.hypher / "patterns" / tex).read_text(encoding="utf-8"))
             source = "hypher"
         letter = LETTER[script]
-        words = udhr_words(args.udhr2 / f"{udhr}.txt", letter) if udhr else []
+        files = (udhr,) if isinstance(udhr, str) else udhr or ()
+        words = list(dict.fromkeys(w for f in files for w in udhr_words(args.udhr2 / f"{f}.txt", letter)))
         alphabet = sorted({c for p in pats for c in p if c != "." and letter(c)})
         rng = random.Random(f"{code}-cphyph")
         seen = set(words)
@@ -163,11 +198,12 @@ def main(argv=None):
         lines = [f"# {code}: {tex} from {source}; minima {minima[0]}/{minima[1]}; word|code point indexes of its breaks"]
         total = 0
         for w in words:
-            b = breaks(w, pats, minima)
+            b = breaks(monotonic(w) if script == "greek" else w, pats, minima)
             total += len(b)
             lines.append(f"{w}|{','.join(map(str, b))}")
         (args.out / f"{code}_reference.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"{code}: {len(words)} words, {total} breaks")
+    (args.out / "greek_extended.txt").write_text(greek_extended(), encoding="utf-8")
     return 0
 
 

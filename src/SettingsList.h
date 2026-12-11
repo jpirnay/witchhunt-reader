@@ -26,6 +26,7 @@
 #include "TouchUi.h"
 #include "activities/reader/KOReaderAutoSync.h"
 #include "activities/settings/DarkModeOption.h"
+#include "activities/settings/ReadingStatsLimitOption.h"
 #include "activities/settings/SettingInfo.h"
 #include "activities/settings/TextAntiAliasingOption.h"
 #include "activities/settings/TimezoneOptions.h"
@@ -634,6 +635,9 @@ inline void buildSettings(const RowSink& emit) {
                            StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_SKIP_HTTPS_VALIDATION, &CrossPointSettings::skipHttpsValidation,
                            "skipHttpsValidation", StrId::STR_CAT_SYSTEM));
+  // On the device under the Reading Stats row (SettingsActivity), whose figures they decide.
+  emit(ReadingStatsLimitOption::minSessionRow());
+  emit(ReadingStatsLimitOption::idleTimeThresholdRow());
   // Set from the reader menu's picker, so it stays out of the settings screen.
   emit(SettingInfo::Value(StrId::STR_AUTO_TURN_SECONDS, &CrossPointSettings::autoTurnSeconds, {5, 120, 1},
                           "autoTurnSeconds"));

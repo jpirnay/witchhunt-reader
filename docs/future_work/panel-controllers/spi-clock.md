@@ -18,7 +18,8 @@ Part of [Panel controllers](../panel-controllers.md).
 - **X4 Pro and X4 Classic SSD1677 units at 10 MHz**, half the sheet's 20 MHz. The clock is shared with the UC8179
   and UC8279 batches of the same boards. Upstream moved every Xteink profile to 10 MHz in 39606d5 (2026-09-09); the
   commit gives no reason. Before it, the X4 Pro profile ran 20 MHz and noted that the OEM firmware clocks the panel
-  at 5 MHz. Ask upstream why before changing it.
+  at 5 MHz. Ask upstream why before changing it. Upstream went to 16 MHz for all of them in `a09064e9` (2026-12-10),
+  again without a reason; the next SDK resync brings it.
 - **UltraChip parts on a C3 X4** (UC8179 or UC8279 units that the boot probe promotes) inherited the profile's
   40 MHz until the cap below. No such unit has run here at either clock.
 
@@ -48,11 +49,14 @@ profile's clock.
   `FREEINK_X4_DISPLAY_SPI_HZ`, 40 or 10 MHz (`:1199-1205`); the X4 Pro and X4 Classic at 10 MHz (`:2287`, `:2437`).
 - Firmware `platformio.ini`: the `[c3]` section sets `-DFREEINK_X4_OVERCLOCK_SPI` (`:420` at `c4ab1c65a`), which every
   C3 env inherits.
-- `spiHz()` returns the profile's value when it is not 0: `Ssd1677Driver.cpp:439-441`, `Uc8179Driver.cpp:139-142`,
-  `Uc8279X4Driver.cpp:249-252` (in `libs/display/FreeInkDisplay/src/driver/`). S1677-03 suggests that
+- `spiHz()`, in `libs/display/FreeInkDisplay/src/driver/` at SDK `e04f5f6b`: the SSD1677 returns the profile's value
+  when it is not 0 (`Ssd1677Driver.cpp:445-447`); since the cap the UC8179 and the UC8279 X4 return it through
+  `ultraChipSpiHz()` (`Uc8179Driver.cpp:140-143`, `Uc8279X4Driver.cpp:252-255`). S1677-03 suggests that
   `Ssd1677Driver::spiHz()` return its own clock, so that SSD1677 batches need not share the UltraChip batches' value.
-- `epdReadId3Wire()` (`Ssd1677Driver.cpp:185-237`) is the pattern for a bit-banged read. It is compiled for the Picco
-  and the Sticky only.
+- Bit-banged reads: `epdReadId3Wire()` (`Ssd1677Driver.cpp:185-237` at `aa0074c6`), compiled for the Picco and the
+  Sticky only, and since SDK `11be0333` the X4's `Ssd1677Driver::readRegister()`, which reads registers and no RAM.
+  A plane read-back (`readPlane()`, `0x27`) is in freeink-sdk #29, merged into `witchhunt` on 2026-12-10 behind
+  `FREEINK_PLANE_DIAGNOSTICS` and not pinned yet; it is what the 40 MHz check above needs.
 
 ## Measured on the X3
 

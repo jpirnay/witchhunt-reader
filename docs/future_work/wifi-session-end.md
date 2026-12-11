@@ -18,34 +18,33 @@ file, and a follow-up it finds goes into a new file. Neither touches this page o
 
 ## Where things are
 
-- The design, binding for PR 2 and PR 3:
-  [spec](../superpowers/specs/2026-11-26-wifi-exit-without-reboot-design.md), "Site changes, by PR". The PR 1 plan,
-  as a pattern for the next two: [plan](../superpowers/plans/2026-11-26-wifi-exit-pr1.md).
+- The design, which PR 1 (#941), PR 2 (#942), PR 3 (#943) and the leftovers (#944) carried out:
+  [spec](../superpowers/specs/2026-11-26-wifi-exit-without-reboot-design.md), "Site changes, by PR". The PR 1 plan:
+  [plan](../superpowers/plans/2026-11-26-wifi-exit-pr1.md).
 - What was measured, and where the heap goes: [network-stack-findings.md](../network-stack-findings.md), "Wi-Fi
   session end on an ESP32-S3". In short, the first session costs about 18.8 KB once (three network tasks that
   ESP-IDF cannot stop, plus about 3.5 KB of small blocks); each later session keeps 32 B.
 - Done in PR 1, carrying on where the heap allows: KOReader sync and the account check, Sync Time, Detect
   Timezone, Weather, the Settings actions (Wi-Fi Networks, Weather city search), the OPDS browser, and the File
   Transfer mode picker after a backed-out join.
-- Still restarting on every board: the downloads (PR 2) and the web server (PR 3).
+- Also merged and closed (their item files deleted): PR 2 (downloads), PR 3 (the web server), and the four small
+  leftovers (`clock-screens-turn-the-radio-off-under-a-busy-worker`, `a-global-action-leaves-the-radio-up`,
+  `sntp-is-stopped-only-when-the-radio-was-up`, and `c3-session-end-log-reads-high`).
 
-## Order of work
+## Remaining open items
 
-1. [PR 2, downloads](wifi-session-end/pr-2-downloads.md) and [PR 3, the web server](wifi-session-end/pr-3-web-server.md).
-   They touch different files and can run in parallel. Each follows PR 1's pattern: where the site restarts today,
-   call `wifi_session::end(tag)`. On `Reboot`, keep today's restart and its target. On `CarryOn`, navigate the way the
-   site does when it does not restart, and restore whatever the restart used to restore (each item lists that).
-2. The two leftovers PR 1 found but did not cause, both small:
-   [clock screens under a busy worker](wifi-session-end/clock-screens-turn-the-radio-off-under-a-busy-worker.md),
-   [radio left up by a global action](wifi-session-end/a-global-action-leaves-the-radio-up.md).
-3. [Device runs not yet done](wifi-session-end/device-runs-left.md), then the small items:
-   [SNTP stop](wifi-session-end/sntp-is-stopped-only-when-the-radio-was-up.md),
-   [the C3 log line](wifi-session-end/c3-session-end-log-reads-high.md),
-   [the 28-byte block](wifi-session-end/the-28-byte-block-each-session-keeps.md).
+1. Device checks still to run:
+   - [a book's pack offer not run on a device](wifi-session-end/a-book-s-pack-offer-not-run-on-a-device.md)
+   - [device runs not yet done](wifi-session-end/device-runs-left.md)
+2. Open investigations and decisions:
+   - [Detect Timezone keeps about 545 bytes a session](wifi-session-end/detect-timezone-keeps-about-545-bytes-a-session.md)
+   - [the 28-byte block each session keeps](wifi-session-end/the-28-byte-block-each-session-keeps.md)
+   - [the C3s: network tasks before the framebuffers](wifi-session-end/c3-network-tasks-before-the-framebuffers.md)
 
 ## Checking a site on a device
 
-PR 1 ran on the Picco; any PSRAM board does. What each check looks for:
+PR 1 ran on the Picco, then on the X4 Pro and the Murphy (2026-11-27,
+[network-stack-findings.md](../network-stack-findings.md)); any PSRAM board does. What each check looks for:
 
 - **The log line.** Every session end logs `[WIFI] Session end [<tag>]: internal free=... largest=... (boot .../...,
   min 67584/24576, 2nd buffer held) -> carry on` (or `-> restart`; `not held` on the C3s, whose free figure then
@@ -62,9 +61,9 @@ PR 1 ran on the Picco; any PSRAM board does. What each check looks for:
   `WifiSessionVerdict.h`. Expect `[ERR] ... under the minimums 500000/24576; restarting`, then today's target.
 - **The C3s** must still restart at every site, with the radio fully torn down before.
 
-Flashing the Picco: it runs Onyx's stock partition table, so write only `boot_app0.bin` at 0x15000 and
-`firmware.bin` at 0xE0000 with esptool. Never `pio run -e picco -t upload`, which overwrites Onyx's bootloader and
-recovery partition.
+Flashing a Picco that runs Onyx's stock partition table: `pio run -e picco_stock -t upload` writes only the app at
+0xE0000 and otadata at 0x15000 ([board-support.md](../contributing/board-support.md), "Onyx BOOX Picco"). Never
+`pio run -e picco -t upload` on such a unit: it overwrites Onyx's bootloader and recovery partition.
 
 ## Traps
 

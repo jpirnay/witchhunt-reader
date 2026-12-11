@@ -270,7 +270,8 @@ this document.**
 
 ```cpp
 bool EpubReaderActivity::usesDeferredAa() const {
-  return !(renderer.supportsAsyncRefresh() && !renderer.asyncRefreshHoldsFrameBuffer());
+  return !(renderer.supportsAsyncRefresh() && !renderer.asyncRefreshHoldsFrameBuffer()) ||
+         renderer.keepsDeferredGrayPass();
 }
 ```
 
@@ -312,8 +313,7 @@ the code. A capability is an API contract *and* a behaviour switch.
    `3 x L[15]`. Measured in the generator: the vendor's from-white column after a forced rail
    excursion lands every level exactly and runs 70 frames at range 11, so it is a correctness fix,
    not a speed-up (3-8% faster when cold, slower at ranges 9-10).
-2. **`usesDeferredAa()` needs a real predicate.** X3 is excluded by name, and T5S3 now needs the
-   same treatment for a different reason. Neither exclusion is principled; both are empirical.
+2. **Resolved — `usesDeferredAa()` capability predicates.** Both exclusions are now driven by capability predicates rather than board names: `renderer.asyncRefreshHoldsFrameBuffer()` excludes X3 (whose async refresh holds the framebuffer for the whole waveform), and `renderer.keepsDeferredGrayPass()` (`HalDisplay::keepsDeferredGrayPass()`) keeps deferred AA on panels checked with that pass (`SSD2677`, `UC8253`).
 3. **The waveform is chosen once at boot, with no temperature tracking.** `buildConfig()` samples the
    PMIC thermistor once (`readPanelTemperature()`) and LovyanGFX expands the LUTs at panel init, so the
    waveform matches the temperature at boot, not the temperature now. Ranges are ~3 °C wide and the

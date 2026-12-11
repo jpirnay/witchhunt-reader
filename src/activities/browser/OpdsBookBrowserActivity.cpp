@@ -1058,10 +1058,9 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
         }
       }
     }
-    // A redownload replaces a book that may have been opened: its position, bookmarks and layout were about the old
-    // bytes. The shared helper clears every format's cache folder; clearing Epub's and Xtc's here left a TXT or
-    // Markdown book opening at the old file's position.
-    clearBookCacheIfNeeded(filename);
+    // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. The
+    // shared helper clears every format's cache folder.
+    clearBookCacheIfNeeded(filename, BookCache::Keep::ReadingState);
     selectedBookIndex = -1;
     formatSelectionLabels.clear();
     state = BrowserState::BROWSING;

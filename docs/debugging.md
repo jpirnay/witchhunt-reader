@@ -4,20 +4,22 @@ When submitting an issue or asking for debugging help, capturing and attaching t
 
 ## Which port you get
 
-Every supported board logs over the chip's own USB port, not through a separate USB-to-serial chip (the firmware sets `ARDUINO_USB_CDC_ON_BOOT=1` in `platformio.ini`).
+Most supported boards log over the chip's own USB port, not through a separate USB-to-serial chip (the firmware sets `ARDUINO_USB_CDC_ON_BOOT=1` in `platformio.ini`). The one exception is the experimental Seeed reTerminal Sticky (`sticky_board`), which routes its USB-C port through a WCH UART bridge on UART0.
 
-| Board                        | Chip     | USB serial                                             |
-| ---------------------------- | -------- | ------------------------------------------------------ |
-| Xteink X3, X4                | ESP32-C3 | Built-in USB Serial/JTAG                               |
-| Xteink X4 Pro, LilyGo T5 S3  | ESP32-S3 | Built-in USB Serial/JTAG (native USB CDC on pins 19/20) |
-| Murphy M3, BOOX Picco        | ESP32-S3 | Built-in USB Serial/JTAG                               |
+| Board                                  | Chip     | USB serial                                                                 |
+| -------------------------------------- | -------- | -------------------------------------------------------------------------- |
+| Xteink X3, X4                          | ESP32-C3 | Built-in USB Serial/JTAG                                                   |
+| Xteink X4 Pro, LilyGo T5 S3            | ESP32-S3 | Built-in USB Serial/JTAG (native USB CDC on pins 19/20)                    |
+| Murphy M3, BOOX Picco                  | ESP32-S3 | Built-in USB Serial/JTAG                                                   |
+| Xteink X4 Classic, EEGO A4             | ESP32-S3 | Built-in USB Serial/JTAG (native USB CDC; USB Drive supported) |
+| Seeed reTerminal Sticky (`sticky`) *(experimental)* | ESP32-S3 | WCH UART bridge on UART0 (ROM console via `FREEINK_LOG_TRANSPORT`; not native USB CDC, no USB Drive) |
 
 What that means in practice:
 
-* **The baud rate is ignored.** The data travels as USB packets. `115200` is the conventional value to type in; any value works.
-* **No CH340 or CP210x driver is involved.** Windows lists the device as `USB Serial Device` or `USB JTAG/serial debug unit`; Linux as `/dev/ttyACM*`; macOS as `/dev/tty.usbmodem*`. If a port named `CH340` or `CP210x` shows up, it is not this device.
-* **The port disappears and returns when the chip resets.** Re-select it in your terminal after a reboot if the session drops. To catch the boot log, open the port first, then press Reset.
-* **The USB transfer screens keep the log off the port.** On the X3 and X4, **USB Transfer** holds log lines back from the port for the whole session so they cannot corrupt the transfer. The X4 Pro, T5 S3, Murphy M3 and BOOX Picco hand the USB port to **USB Drive** while it runs. Either way, leaving the screen restarts the reader; reopen the port to pick the log up again.
+* **The baud rate is ignored on native-USB boards.** The data travels as USB packets; `115200` is the conventional value to type in, and any value works. On the experimental Seeed reTerminal Sticky (`sticky_board`), set `115200` to match UART0.
+* **No CH340 or CP210x driver is involved on native-USB boards.** Windows lists those devices as `USB Serial Device` or `USB JTAG/serial debug unit`; Linux as `/dev/ttyACM*`; macOS as `/dev/tty.usbmodem*`. The experimental Seeed reTerminal Sticky (`sticky_board`) is the exception: it enumerates behind its WCH UART bridge (requiring the WCH driver on Windows, `/dev/ttyUSB*` or `/dev/ttyACM*` on Linux).
+* **The port disappears and returns when the chip resets** (on native-USB boards). Re-select it in your terminal after a reboot if the session drops. To catch the boot log, open the port first, then press Reset.
+* **The USB transfer screens keep the log off the port.** On the X3 and X4, **USB Transfer** holds log lines back from the port for the whole session so they cannot corrupt the transfer. The X4 Pro, T5 S3, Murphy M3, BOOX Picco, X4 Classic and EEGO A4 hand the USB port to **USB Drive** while it runs (`sticky` has no USB Drive because its USB-C port is wired to the UART0 bridge). Either way, leaving the screen restarts the reader; reopen the port to pick the log up again.
 * **Only builds with serial logging print anything.** The release and development builds do; the `slim` build does not.
 
 Below are step-by-step instructions for Windows, macOS, Linux, and Web Browsers. Choose the method that best matches your setup.
@@ -135,7 +137,7 @@ If you use **Google Chrome** or **Microsoft Edge**, you do not need to install a
 
 * **No Device Found:** Ensure your USB cable supports **data transmission** and isn't a power-only charging cable.
 
-* **Unknown device (Windows):** If Device Manager shows an unknown USB device with a yellow icon, try another cable or port, then reinstall the Espressif USB JTAG/serial driver. No CH340 or CP210x driver is needed.
+* **Unknown device (Windows):** If Device Manager shows an unknown USB device with a yellow icon, try another cable or port, then reinstall the Espressif USB JTAG/serial driver. No CH340 or CP210x driver is needed on native-USB boards; only the experimental Seeed reTerminal Sticky (`sticky_board`) uses a WCH UART bridge on UART0 and needs the WCH driver.
 
 ## For developers: timing and profiling a chapter build
 
