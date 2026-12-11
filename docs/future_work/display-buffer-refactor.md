@@ -135,7 +135,8 @@ The chapter-parse lend in `BookSearchActivity` gets A0's guarded preamble. Fixes
 `test_pro.cpp` replays the driver's bus traffic into a model of BW, RED and the glass and checks I1 before every
 differential refresh. L1, L3 and L4 are cases, with L2's stale overlay base and the single-buffer async case. Benefit:
 every later SDK step is tested against the planes, not against call order. Missing: only the SSD1677 is modelled in
-the SDK; the all-panel simulator (see "Verification") is not in any repository.
+the SDK's own suite; every other panel is modelled in the app's display simulator (`tools/display-sim/`, below).
+Moving that into the SDK as a host test, beside `run_pro.py`, is open; it fits S7, where every driver's model counts.
 
 ### S2: track the old-data plane (SDK #26, merged)
 
@@ -238,8 +239,9 @@ Branch `perf/reader-keep-lend` (`9985f2cf3`, pushed). It sits on #1083's head fr
 `beginOnePassMask()` refuses there because the return cleared the tracking, and the turn goes two-pass. The prewarm
 stops taking glyph scratch from the heap. The app gets S4 and S5, which closes L4.
 
-**Checked.** The all-panel simulator, on the merged SDK: the one-pass mask is accepted after the keep-lend and the
-gray pass, on all four X4 ping-pong states and the X3's UC8253, with no hard violation and no stray gray.
+**Checked.** The display simulator (`tools/display-sim/`, variant `A3a`), on master's pin and on the `witchhunt`
+tip: the one-pass mask is accepted after the keep-lend and the gray pass, on the four X4 ping-pong states and the X3's
+UC8253 (the boards that compose one-pass text), with no hard violation; its walks are clean on all 26 boards.
 
 **Missing, in order.**
 1. Rebase onto master `dd6c16bdd`; re-pin onto the `witchhunt` tip (`d4fac965` holds both `da900055` and S5).
@@ -333,13 +335,19 @@ The audit of 2026-12-09 read S1 to S4 and every app path into the SDK. What it f
 - Lends and releases are granted while the one-pass mask is out, and `displayOnePassFrame()` then swaps in a null
   page. No app path was found that does it (the composed one-pass draws under `RenderLock`, and the reader skips the
   glyph lend). Refuse the lend while `_onePassMask` is set. Recheck before A3a's PR, which lends on every page.
+- A lend that keeps the displayed frame (`lendScratch(DisplayedFrame)`), taken while a deferred async FAST is pending
+  and followed by pushes while lent: the first push diffs against the wrong plane (simulator, `target` variant on the
+  `witchhunt` tip: 71,177 px on the X4 SSD1677, 1 walk of 200 in each ping-pong state, 2 on the X3 UC8279; shrunk
+  `PageFastDeferred > LendScreen`). No shipped path and not A3a: their lends that push do not keep the frame. A5
+  needs it settled: finish the pending FAST at such a lend, or refuse the lend.
 - An async FAST while lent or released re-reads the live framebuffer at its finish (`_pendingFrameSync`) after
   `noteFullFramePush()` already marked O current. A redraw before the finish leaves the wrong frame on the glass (a
   host test shows it). S4 and S5 did not touch it.
 - An overlay `displayGrayBuffer()` (factory mode or a custom LUT) keeps `_activeHoldsDisplayed` set while the glass
   shows an absolute picture. Harmless on the SSD1677, whose `_needsGrayClear` covers it.
-- Single-buffer build (no env of ours) on an SSD1677 without ping-pong: a shadowed async push leaves RED one frame
-  behind (simulator; `PageFastAsync > PageFastAsync > PageFast`). Fix: seed at the finish of such a push.
+- Single-buffer build (no env of ours) on an SSD1677 without ping-pong: a shadowed async push left RED one frame
+  behind (simulator; `PageFastAsync > PageFastAsync > PageFast`). Clean in the simulator since S5; no device builds
+  this mode.
 - Test gaps the audit's mutations left: the plane clears in `abortPostRefresh`, `runMaintenance` and
   `displayOnePassFrame`; `keepDisplayedCopy()` while lent; no X3 or UC8179 lend rig;
   `FREEINK_CHECK_LEND_STATEMENTS=0` never built; the lend and plane tests are dual-buffer only.
@@ -358,24 +366,55 @@ HAL logged an error for a correct word on a lend that began untracked, and no ap
 `GfxRenderer.cpp`, `ScratchLend.h`, `HalDisplay.h`, `EpubReaderActivity.cpp` (the "whitened" realloc notes), and
 `.skills/SKILL.md`'s framebuffer section.
 
+## The display simulator
+
+[tools/display-sim/](../../tools/display-sim/) (its README has the commands, the operations and the models).
+
+**What it is for.** A ghost from a wrong refresh baseline needs a particular board, ping-pong state and order of lends
+and gray passes before it shows, and then a camera to see it; #1067 took a field report, three test builds and photos.
+The simulator answers the same question on the host in minutes, for every panel our boards reach. It compiles the real
+SDK facade and every panel driver, replays the app's display calls through a model of each controller family (its RAM
+planes and the glass, from the datasheets and the drivers' byte streams), and after every call checks the glass, the
+baseline (I1), the overlay base (I4) and the displayed-frame record (I5). It runs hand cases for L1 to L4 and controls,
+the A3a acceptance rows, and 200 random walks of 14 operations per board, and shrinks each failure to the shortest
+sequence that still fails.
+
+**How it serves this refactor.**
+- Every step has an app variant (`pre-A0`, `A0+A1`, `A2`, `A3a`, `target`), so a step can be checked before it is
+  written: give its variant the new calls, run it against the SDK it needs.
+- An SDK step is checked by running the matrix against the SDK branch and against the app's pin, and comparing.
+- `--replay` turns a shrunk sequence (or a field report reduced to one) into a trace of every refresh as the
+  controller saw it.
+- It shows what the device runs must confirm: the controller-model assumptions in the table below.
+
+It cannot judge waveform quality, gray levels, temperature or timing. Its operations restate the app's call sites by
+hand: when a site changes, its operation has to change with it.
+
 ## Verification so far
 
-**The all-panel simulator.** A host program that compiles the real facade and every panel driver our boards reach,
-replays the app's display calls into a model of each controller family (planes and glass, from the datasheets and the
-drivers' byte streams), and checks the glass, the baseline (I1), the overlay base (I4) and the displayed-frame record
-(I5) after every call. Hand cases for L1 to L4 and controls, 200 random walks of 14 operations per board, shrunk
-failures. Results of the run of record (2026-12-09, pre-refactor tree):
+**The simulator, 2026-12-09** (the pre-refactor tree, app `e27b64576`, SDK `e04f5f6b`, with the review's prototype):
 
 - Master: L1 on every C3 X4 panel (SSD1677 in every ping-pong state, both UltraChip controllers); L2 on every C3 board;
   L3 on the SSD1677; L4 with ping-pong off.
 - A0 and A1: no hard violation on any board but L4 on an X4 SSD1677 with ping-pong off or unreadable (14 of 200 walks).
 - The prototype of the full design, with the app using the new lend: no hard violation on any board, 0 of 200 walks.
 - S3 boards: clean, because every lend is the PSRAM arena. If the arena cannot be allocated, the SSD1677 Piccos and
-  the UC8279 X4 Pro and X4 Classic ghost in the per-family smoke runs.
+  the UC8279 X4 Pro and X4 Classic ghost in the per-family smoke runs. The run of 2026-12-11 shows that the SSD1677
+  X4 Pro, X4 Classic and Sticky do too (C2 46,623 px on the FAST after).
 
-It lives only on the owner's machine (`C:\tmp\issue1067\simulator`, with the review in `C:\tmp\issue1067\review`).
-Its README describes moving it into the SDK as `test/host/run_sim.py` beside `run_pro.py`, with the hand cases and a
-short walk as the CI job. Worth doing with S7, where every driver's model counts.
+**The simulator, 2026-12-11** (`tools/display-sim/`, all 26 boards, dual- and single-buffer, over three SDK trees:
+`e04f5f6b` before the refactor, `da900055` master's pin with S1 to S3, `d4fac965` the `witchhunt` tip with S4 and S5;
+full tables in its README):
+
+- The old tree reproduces the 2026-12-09 record exactly. Master's pin changes nothing the old app's sequences can see.
+- A2, the app on master: no hard violation on any board, 0 of 200 walks, on the pin and on the tip.
+- A3a: the same, and the one-pass turn after a kept build page (above).
+- S4 and S5 alone close L1, L3 and L4: on the tip even the pre-A0 app keeps only L2 (the overlay base, which A1 fixes
+  at its site) on the eight C3 boards. A0 and A1 are clean there.
+- The arena-failure ghosting on the S3 boards (above) and the facade's own lend in the #1067 shape on the C3 UltraChip
+  X4s are clean on the tip. What remains there is F12, `displayWindow` with ping-pong off (no caller).
+- The `target` variant (the full design, with A5's lends on Home and the other screens) fails 1 to 2 walks of 200 on
+  the X4 SSD1677 and the X3 UC8279: a new open finding, above.
 
 **Device assumptions the verdicts rest on.**
 
@@ -408,6 +447,7 @@ short walk as the CI job. Worth doing with S7, where every driver's model counts
 5. **S7**, after PP's result.
 6. **A8.**
 
-For every app PR that moves the pin, CI builds the supported envs. A3 to A6 change behaviour only on the C3, but the
-S3 envs compile the same code. Device checks the simulator cannot replace: X4 and X3, AA on and off, a chapter
-crossing with a kept build page, Book Search with an SD font, Home's cover loads.
+Before every step, run the display simulator: an SDK step against its branch and the app's pin, an app step with
+its variant (add one where the step is new). For every app PR that moves the pin, CI builds the supported envs. A3 to
+A6 change behaviour only on the C3, but the S3 envs compile the same code. Device checks the simulator cannot replace:
+X4 and X3, AA on and off, a chapter crossing with a kept build page, Book Search with an SD font, Home's cover loads.
