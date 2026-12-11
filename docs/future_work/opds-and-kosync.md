@@ -34,6 +34,6 @@ a cut acquisition or navigation link breaks a download or a page.
   lent region, so the chapter parse takes its parser state, read buffer and 32 KB inflate ring from the
   heap. On the X3 a chapter over 32 KB may not get its ring (read in the code, not seen on a device).
   The bookmark mapping already parses in the lent secondary framebuffer (`EpubReaderActivity::stepStarredPages()`,
-  `LentSecondary`, `StarAnchoring`); the mappers take that region as their `scratch` argument
+  `ScratchLend`, `StarAnchoring`); the mappers take that region as their `scratch` argument
   (`ChapterXPathIndexer.h`). Next step: lend it for the push's mapping too. The sync screen's own push
   (`KOReaderSyncActivity::computeLocalProgressAndChapter`) maps on the heap as well.

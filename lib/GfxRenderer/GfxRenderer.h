@@ -570,6 +570,14 @@ class GfxRenderer {
   // FreeInkDisplay::borrowSecondaryBuffer.
   uint8_t* borrowSecondaryBuffer(size_t* size) const { return display.borrowSecondaryBuffer(size); }
   bool returnSecondaryBuffer() const { return display.returnSecondaryBuffer(); }
+  // HalDisplay::lendScratch, through ScratchLend.h. Keeping the displayed frame moves the framebuffer, so the cached
+  // pointer follows.
+  uint8_t* lendScratch(const HalDisplay::LendKeeps keeps, size_t* size) const {
+    uint8_t* lent = display.lendScratch(keeps, size);
+    frameBuffer = display.getFrameBuffer();
+    return lent;
+  }
+  bool endScratchLend(const HalDisplay::WriteBufferHolds holds) const { return display.endScratchLend(holds); }
   // HalDisplay::borrowSecondaryBufferDuringRefresh. The lend can move the framebuffer, so the cached pointer follows.
   uint8_t* borrowSecondaryBufferDuringRefresh(size_t* size) const {
     uint8_t* lent = display.borrowSecondaryBufferDuringRefresh(size);

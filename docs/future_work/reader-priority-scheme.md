@@ -57,7 +57,7 @@ two slow turns sent the next turn down the two-pass path once in 10 turns.
 **Where.** SDK: `FreeInkDisplay::borrowSecondaryBuffer()` lends `frameBufferActive`;
 `borrowSecondaryBufferDuringRefresh()` lends the other block only while a refresh is pending;
 `returnSecondaryBuffer()` clears `_activeHoldsDisplayed`. Reader: `beginBackgroundBorrow()`, `warmPageForImageLane()`,
-`stepStarredPages()` (`LentSecondary`).
+`stepStarredPages()` (`ScratchLend`).
 
 **Next step (option (d) of the design record).** On the fork's `witchhunt`: a lend of the write buffer with no refresh
 pending, and a return that keeps `_activeHoldsDisplayed` when nothing drew meanwhile. Then B, the lane and the bookmark
@@ -67,10 +67,10 @@ write buffer is lent; ghosting if "nothing drew" is wrong. Host test (R3): an SD
 `beginOnePassMask()` working, and a lend that was drawn into does not. Check on the X3 and X4: one-pass on every FAST
 turn at 2.5 s and at 15 s a page; no stale frame by screenshot and by eye.
 
-**State on 2026-12-11.** The SDK's part exists past the pin: freeink-sdk #27 (`lendScratch(LendKeeps::DisplayedFrame)`
-and `endScratchLend()`), merged into `witchhunt` on 2026-12-09. Draft #1083 wraps it as `ScratchLend`; by its own
-text no lend yet ends with "the write buffer is the frame on the glass", so moving B, the lane and the bookmark parse
-is still to do, as are the host test and the device check.
+**State on 2026-12-11.** The SDK's part is in the pin: freeink-sdk #27 (`lendScratch(LendKeeps::DisplayedFrame)` and
+`endScratchLend()`). #1083 wraps it as `ScratchLend` (`lib/GfxRenderer/ScratchLend.h`). No lend yet ends with "the
+write buffer is the frame on the glass", so moving B, the lane and the bookmark parse is still to do, as are the host
+test and the device check.
 
 ## A page turn on an S3 board discards Background-B's live build
 
