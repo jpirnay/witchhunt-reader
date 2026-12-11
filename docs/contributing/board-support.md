@@ -359,7 +359,9 @@ What ran on 2026-12-11, over USB with the serial test API unless it says otherwi
 | Front light, Wi-Fi scan | no light; scan not run | both |
 | Touch | none fitted | injected taps and a finger on one screen |
 | Four orientations | the reader page | the reader page and its bars |
-| Sleep and wake, USB Drive, OTA, battery life | not run | not run |
+| Key hints | at the keys, as measured on the case | at the keys, as measured on the case |
+| USB Drive on Linux: 6 MB written and read back, 25 s mounted and idle, ejected, back on the serial port | yes | yes |
+| Sleep and wake, OTA, battery life | not run | not run |
 
 What is known to be missing, and what graduating a board takes: [future work](../future_work/experimental-boards.md).
 

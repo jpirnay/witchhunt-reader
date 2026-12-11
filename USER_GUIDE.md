@@ -202,20 +202,38 @@ Single and double Power can be changed under **Settings → Controls → Button 
 
 ### Experimental boards
 
-Witch Reader is also built for three boards its developers have not run it on: the **Xteink X4 Classic**, the
-**Seeed reTerminal Sticky** and the **EEGO Reader A4**. Their builds come with every release, marked experimental,
-because people asked for them. Expect rough edges: a build may not start, sleep or wake properly, so back up the
-whole flash before the first install (the [README](README.md) says how) and
-[tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works. **Settings → System → System Information**
-shows **Board support: Experimental** on them.
+Witch Reader is also built for three boards that have had little testing: the **Xteink X4 Classic** and the **EEGO
+Reader A4**, which its developers have tried the basics on, and the **Seeed reTerminal Sticky**, which they have not.
+Their builds come with every release, marked experimental, because people asked for them. Expect rough edges: a build
+may not start, sleep or wake properly, so back up the whole flash before the first install (the
+[README](README.md) says how) and [tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works.
+**Settings → System → System Information** shows **Board support: Experimental** on them.
 
-The keys, as the boards' descriptions give them (not checked on a unit):
+<img src="docs/images/devices/xteink-x4-classic.svg" width="320" alt="Xteink X4 Classic. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Right edge: Power near the top, with Down below it, level with Up on the left edge."> <img src="docs/images/devices/eego-a4.svg" width="320" alt="EEGO Reader A4. Top edge, right of the middle: Power. Right edge, top to bottom: Up, near the top, and Down, a longer key.">
 
-- **X4 Classic:** no touch screen and no reading light. Four keys below the screen (Back, Confirm, Left, Right), as
-  on the X4, two side keys for Up and Down, as on the X4 Pro, and Power.
-- **Sticky:** one key is both Confirm (a press) and Power (hold it to sleep); **Up** and **Down**; the touch screen
-  does the rest. It has no USB Drive.
-- **EEGO A4:** **Up**, **Down** and **Power**; the touch screen does the rest. Some units have a reading light.
+*The X4 Classic (left) and the EEGO A4 (right).*
+
+**Xteink X4 Classic.** The X4's four keys below the screen, the X4 Pro's side keys, and no touch screen or reading
+light:
+
+| Key | Press | Hold |
+| --- | --- | --- |
+| **Power** | | Turn on, or sleep |
+| **Back** | Go back, leave a book | Go to the Home screen |
+| **Confirm** | Open the selected row. In a book: open the reader bars | |
+| **Left** / **Right** | In a book: previous / next page. In a list: what the label says | In a book: previous / next chapter. In a list: page back / forward |
+| **Up** / **Down** | In a book: previous / next page. In a list: move up / down | In a book: previous / next chapter. In a list: jump to the first / last row |
+
+**EEGO Reader A4.** Three keys and a touch screen. There is no Back or Confirm key: tap a box at the edge of the
+screen, or the thing itself. To reach the Home screen, hold the **Back** box.
+
+| Key | Press | Hold |
+| --- | --- | --- |
+| **Power** | Twice quickly: reading light on or off, on a unit that has one | Turn on, or sleep |
+| **Up** / **Down** | In a book: previous / next page. In a list: move up / down | In a book: previous / next chapter. In a list: jump to the first / last row |
+
+**Seeed reTerminal Sticky** (from the board's description, not checked on a unit). One key is both Confirm (a press)
+and Power (hold it to sleep); **Up** and **Down**; the touch screen does the rest. It has no USB Drive.
 
 ### On a touch screen
 
@@ -553,7 +571,7 @@ Choose **File Transfer → USB Drive**, then connect the cable. The screen says 
 
 While the drive is connected the reader is a disk and nothing else — buttons, sleep and the page you were reading are all suspended until you eject.
 
-> These four boards can do this because their USB-C port is wired straight to the processor's own USB hardware. The X3 and X4 cannot: their ESP32-C3 has no USB device controller for it.
+> These boards can do this because their USB-C port is wired straight to the processor's own USB hardware. The X3 and X4 cannot: their ESP32-C3 has no USB device controller for it.
 
 ### 3.6.4 OPDS Catalogs
 

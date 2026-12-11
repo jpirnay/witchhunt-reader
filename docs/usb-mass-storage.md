@@ -275,6 +275,12 @@ published by those callbacks, so it cannot deadlock against them.
 transfers work over the SPI raw-block-device path, and pulling the cable now
 ends the session and returns the reader to Home.
 
+**Validated on the EEGO A4 and the X4 Classic** (2026-12-11, Linux): the disk is there 2 to 3 s after the
+choice, a 6 MB file written from the PC reads back the same, the card stays mounted through 25 s without traffic,
+and ejecting it restarts the reader, with the serial console back within 2 s. That covers the SPI path (A4)
+and the SDMMC one (X4 Classic). Copying to the card, flushed, ran at 540 KB/s on the A4 and 510 KB/s on the X4
+Classic; reading at about 610 KB/s on the X4 Classic. Pulling the cable without ejecting was not tried.
+
 Still open:
 
 - **X4 Pro — untested.** Nothing about it has run on hardware: neither the

@@ -38,8 +38,9 @@ TX cap). Upstream has about fifty more A4-specific lines in its reader code:
   frontlight.
 - **Panel shape.** The header, the reader's status bar and the sleep and wake icons keep clear of the rounded corners
   (`PanelCorners.h`). The profile's `statusBarOffsetY` and tab-bar fields are still unread, the reader toolbar's
-  outline loses a few pixels at the corners, and the side-key hints sit where the fallback puts them: where the keys
-  are on the case has not been measured.
+  outline loses a few pixels at the corners.
+- **The touch key off the glass.** The profile says the touch panel reports one (`hasHomeKey`), so a tap of it is
+  Confirm and a hold Back. Whether the case marks such a key, and that it works, has not been checked.
 - **Idle light sleep and touch.** Stock's reader light-sleeps while idle and wakes on the touch interrupt (GPIO9,
   active high) as well as the keys; we poll the touch panel and stay awake. The panel's supply is off when idle either
   way. What it costs in battery is not measured.
@@ -49,8 +50,6 @@ TX cap). Upstream has about fifty more A4-specific lines in its reader code:
 
 ## X4 Classic
 
-- **Button hints.** `ButtonGeometry::forActiveBoard()` places the side keys' hints at the X4 Pro's height; where the
-  keys are on this case has not been measured.
 - **Overlay refreshes.** Upstream treats it as an X4-family panel in the reader (`xteinkClassPanel()`): chrome drawn
   over a fresh page gets the HALF ghost clean-up, and closing re-renders the page.
 
