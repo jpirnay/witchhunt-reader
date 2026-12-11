@@ -332,6 +332,13 @@ void HalDisplay::restPanel() {
   einkDisplay.controllerIdle();
 }
 
+bool HalDisplay::wantsVcomReading() const { return einkDisplay.wantsVcomReading(); }
+
+void HalDisplay::refreshVcom() {
+  HalSpiBus::Lock spiLock;
+  einkDisplay.refreshVcom();
+}
+
 void HalDisplay::setOverlayFullTone(const bool fullTone) { einkDisplay.setOverlayFullTone(fullTone); }
 
 void HalDisplay::deepSleep() {

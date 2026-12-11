@@ -10,6 +10,7 @@
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalDisplay.h>
+#include <HalGPIO.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <ImageScale.h>
@@ -678,6 +679,17 @@ bool SleepActivity::showsCustomImageOnly() {
   return false;
 }
 
+// The EEGO A4's panel measures the voltage its static screens need, which differs from panel to panel; the first three
+// sleeps on USB power take a reading each, and the panel's median replaces the stock value from then on. About 9 s,
+// and it lightens the dark areas of what is on screen, so it goes before the sleep screen, under a popup. Quick Resume
+// and Overlay keep the page on screen and never measure.
+// From CrossPoint Reader (SleepActivity.cpp, Justin Mitchell), which measures at every sleep on USB power.
+void SleepActivity::readPanelVcom() const {
+  if (!display.wantsVcomReading() || !gpio.isUsbConnected()) return;
+  GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
+  display.refreshVcom();
+}
+
 void SleepActivity::renderSleepScreen() {
   RenderLock lock(*this);
 
@@ -700,6 +712,7 @@ void SleepActivity::renderSleepScreen() {
   // untouched here.
   if (SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::OVERLAY) {
     renderer.setOrientation(GfxRenderer::Portrait);
+    readPanelVcom();
   }
   const OverlayFullToneScope fullTone(true);  // the pictures' grays
   switch (SETTINGS.sleepScreen) {

@@ -118,6 +118,10 @@ class HalDisplay {
   // Powers the panel down once its last refresh is old enough (HalCapabilities::panelRestsPoweredOff); the driver
   // counts, and does nothing until then. Same caller as powerOffPanelBetweenFrames().
   void restPanel();
+  // The panel measures its own VCOM voltage (the EEGO A4): true until enough readings are stored, and one reading,
+  // which takes about 9 s and lightens what is on screen, so call it just before the screen is redrawn.
+  bool wantsVcomReading() const;
+  void refreshVcom();
   void deepSleep();
   // A page turn's refresh is coming: start the panel's power-on now, so it runs while the page is drawn (the sunlight
   // fading fix powers the panel down after every refresh). Nothing when the rails are up.
