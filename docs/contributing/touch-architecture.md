@@ -1,9 +1,9 @@
 # Touch Architecture
 
-Six boards have a touch panel — four supported: the Xteink X4 Pro and the LilyGo T5S3 (GT911, with a
-capacitive Home key), the Murphy M3 (CHSC6x, one finger) and the BOOX Picco (TMA525C, as many fingers
-as its GET_SYSINFO reports at boot); plus two experimental boards built in CI and releases: the Seeed
-reTerminal Sticky (GT911) and the EEGO Reader A4 (GSLX680). This page is for contributors changing
+Six boards have a touch panel — five supported: the Xteink X4 Pro and the LilyGo T5S3 (GT911, with a
+capacitive Home key), the Murphy M3 (CHSC6x, one finger), the BOOX Picco (TMA525C, as many fingers
+as its GET_SYSINFO reports at boot) and the EEGO Reader A4 (GSLX680, with a capacitive Home key);
+plus the experimental Seeed reTerminal Sticky (GT911), built in CI and releases. This page is for contributors changing
 touch code. What each gesture does by default for the user is in [Touch Gestures](../touch-gestures.md);
 board hardware is in [Board Support](./board-support.md).
 
@@ -344,9 +344,9 @@ Button Actions** for physical keys). Why the defaults are what they are:
   swipe as Back on every non-reader screen where `Activity::backsOutOnEdgeSwipe()` is true. Only the
   reader suppresses it (`takesReaderControls()`), so the reader's left edge keeps its default
   brightness column and ten-page jump. Hardware Back keys also vary across touch boards: only the X4
-  Pro and LilyGo T5S3 have a capacitive Home key (defaulting to tap = Confirm, hold = Back), while
-  the Murphy M3 defaults to double-press Confirm for Back, and the BOOX Picco and EEGO A4 default to
-  short-press Power for Confirm and double-press Power for Back. All default button and gesture
+  Pro, LilyGo T5S3 and EEGO A4 have a capacitive Home key (defaulting to tap = Confirm, hold = Back),
+  while the Murphy M3 defaults to double-press Confirm for Back, and the BOOX Picco defaults to short-press Power for Confirm and
+  double-press Power for Back. All default button and gesture
   actions can be amended individually under **Settings → Controls → Button Actions** or
   **Settings → Controls → Gesture actions**.
 - Light actions step by 5 %: the SDK's perceptual curve puts most of the usable range in the

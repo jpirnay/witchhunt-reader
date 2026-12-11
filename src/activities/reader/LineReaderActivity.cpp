@@ -4,6 +4,7 @@
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <RecordFile.h>
 
 #include <algorithm>
 
@@ -597,24 +598,21 @@ void LineReaderActivity::saveProgress(const int page) const {
             showsIndexPopup(indexWait) ? "waiting for the position" : "not laid out");
     return;
   }
-  FsFile f;
-  if (Storage.openFileForWrite(logTag, txt->getCachePath() + "/progress.bin", f)) {
-    const size_t offset = pageOffsets[page];
-    // Until the index is complete, the percent and the plugins' figures are of the estimated total, and never 100.
-    const int pageCount = shownPageCount();
-    const LineIndexBuild::Status index = indexStatus();
-    const uint8_t percent =
-        static_cast<uint8_t>(recordedPercent(ReaderUtils::pageProgressPercentByte(page, pageCount), index));
-    uint8_t data[7];
-    data[0] = page & 0xFF;
-    data[1] = (page >> 8) & 0xFF;
-    data[2] = offset & 0xFF;
-    data[3] = (offset >> 8) & 0xFF;
-    data[4] = (offset >> 16) & 0xFF;
-    data[5] = (offset >> 24) & 0xFF;
-    data[6] = percent;
-    f.write(data, 7);
-    f.close();
+  const size_t offset = pageOffsets[page];
+  // Until the index is complete, the percent and the plugins' figures are of the estimated total, and never 100.
+  const int pageCount = shownPageCount();
+  const LineIndexBuild::Status index = indexStatus();
+  const uint8_t percent =
+      static_cast<uint8_t>(recordedPercent(ReaderUtils::pageProgressPercentByte(page, pageCount), index));
+  uint8_t data[7];
+  data[0] = page & 0xFF;
+  data[1] = (page >> 8) & 0xFF;
+  data[2] = offset & 0xFF;
+  data[3] = (offset >> 8) & 0xFF;
+  data[4] = (offset >> 16) & 0xFF;
+  data[5] = (offset >> 24) & 0xFF;
+  data[6] = percent;
+  if (RecordFile::write(logTag, txt->getCachePath() + "/progress.bin", data, sizeof(data))) {
     globalReadingSessionTracker().updateProgress(percent);
     if (pageCount > 0) {
       plugin_events::reader::shown(static_cast<uint32_t>(page), page * 10000 / pageCount,

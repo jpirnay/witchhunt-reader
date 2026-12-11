@@ -324,12 +324,22 @@ void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen
 
 void HalDisplay::powerOffPanelBetweenFrames() {
   HalSpiBus::Lock spiLock;
-  if (HalCapabilities::panelIdlesThroughControllerSleep()) {
-    einkDisplay.controllerIdle();  // waits for a refresh in flight; skips a pending gray base
-    return;
-  }
   einkDisplay.powerOffBetweenFrames();
 }
+
+void HalDisplay::restPanel() {
+  HalSpiBus::Lock spiLock;
+  einkDisplay.controllerIdle();
+}
+
+bool HalDisplay::wantsVcomReading() const { return einkDisplay.wantsVcomReading(); }
+
+void HalDisplay::refreshVcom() {
+  HalSpiBus::Lock spiLock;
+  einkDisplay.refreshVcom();
+}
+
+void HalDisplay::setOverlayFullTone(const bool fullTone) { einkDisplay.setOverlayFullTone(fullTone); }
 
 void HalDisplay::deepSleep() {
   HalSpiBus::Lock spiLock;

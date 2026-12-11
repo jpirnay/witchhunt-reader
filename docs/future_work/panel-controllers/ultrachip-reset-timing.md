@@ -14,7 +14,7 @@ plan's Task 11 and the Murphy's per-refresh settle its Task 10; neither is filed
   (p. 43). It is called in `begin()` (`Uc8179Driver.cpp:254`), on entry to and exit from direct gray (`:203`,
   `:233`), and after each table frame with registers (`:998`), which is twice per 16-level image. The firmware never
   reaches direct gray (F8).
-- **EEGO A4 (UC8279C, experimental).** Its reset costs 130 ms (`Uc8279cA4Driver.cpp:57-62`) and runs on every return
+- **EEGO A4 (UC8279C).** Its reset costs 130 ms (`Uc8279cA4Driver.cpp:57-62`) and runs on every return
   from gray to B/W (`:247-250`). It does not use the bus's reset because, its comment says (`:55`), the generic 2 ms
   low pulse is too short; `EpdBus::reset()` now holds 10 ms low (`EpdBus.cpp:224-225`). There is no UC8279C sheet,
   so this is sibling-sheet inference.
@@ -27,10 +27,10 @@ three 10 ms phases are fixed in `EpdBus.cpp`, so a 1 ms low pulse needs a bus ch
 
 **Device test** (F7). Use a 1 ms low pulse and a 2 ms settle over 100 wake cycles, and check the first paint each
 time. The review gives no test for the A4. The same 100-wake check plus 20 returns from gray to B/W would be the
-equivalent; no A4 has run here ([experimental-boards.md](../experimental-boards.md)).
+equivalent.
 
 **Gate.** 100 clean first paints in a row on a UC8179 unit (an X4 Pro, or a C3 X4 whose boot log says
-`promoted SSD1677 -> UC8179`). For the A4, first a unit to run it on.
+`promoted SSD1677 -> UC8179`).
 
 **Expected gain** (F7, computed): about 75 ms per wake from deep sleep and about 150 ms per 16-level image on the
 UC8179. On the A4, up to the 130 ms of each return from gray.

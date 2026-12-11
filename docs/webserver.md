@@ -613,8 +613,11 @@ job (an upload, a font install) to finish before starting the next.
 
 ## 16. Security
 
-- The web interface has **no password**: anyone on the same network can use it while File Transfer
-  runs. Use it on networks you trust, or in hotspot mode.
+- The web interface has **no password**: anyone on the same network can read, add and delete files and
+  change settings while File Transfer runs. Use it on networks you trust.
+- **The reader's hotspot has no password either.** Anyone within Wi-Fi range can join it and do the
+  same, so it is not the safer choice. Use it where nobody else is around, and leave File Transfer as
+  soon as you are done.
 - It runs only while File Transfer is open on the reader, and stops when you leave.
 - Pages are served over plain HTTP (port 80); fast uploads use port 81.
 - The files that hold your saved Wi-Fi, OPDS and KOReader passwords can't be downloaded or overwritten

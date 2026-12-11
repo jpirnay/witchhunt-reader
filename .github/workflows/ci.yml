@@ -182,21 +182,21 @@ jobs:
             mcu: s3
             label: BOOX Picco
             asset: firmware-picco.bin
-          # Experimental boards (platformio.ini, "EXPERIMENTAL BOARDS"): built
-          # on every PR like the others, so a change that breaks them fails
-          # here rather than in a release, where their legs may fail.
           - env: x4c
             mcu: s3
-            label: X4 Classic (experimental)
+            label: X4 Classic
             asset: firmware-x4c.bin
+          - env: eego_a4
+            mcu: s3
+            label: EEGO A4
+            asset: firmware-eego_a4.bin
+          # Experimental board (platformio.ini, "EXPERIMENTAL BOARDS"): built
+          # on every PR like the others, so a change that breaks it fails
+          # here rather than in a release, where its leg may fail.
           - env: sticky
             mcu: s3
             label: Sticky (experimental)
             asset: firmware-sticky.bin
-          - env: eego_a4
-            mcu: s3
-            label: EEGO A4 (experimental)
-            asset: firmware-eego_a4.bin
     steps:
       - uses: actions/checkout@v6
         with:

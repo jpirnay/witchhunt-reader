@@ -447,7 +447,10 @@ void WeatherActivity::drawForecast(const int left) {
     formatClockTime(timeBuf, sizeof(timeBuf), weatherData.fetchedAt, weatherData.utcOffsetSeconds);
     char footer[48];
     snprintf(footer, sizeof(footer), "%s %s", tr(STR_WEATHER_UPDATED), timeBuf);
-    renderer.drawText(FOOTNOTE_FONT_ID, right - renderer.getTextWidth(FOOTNOTE_FONT_ID, footer), footerTop, footer);
+    const int corner = renderer.getCornerClearance(footerTop, renderer.getLineHeight(FOOTNOTE_FONT_ID)).right;
+    const int footerRight = std::min(right, renderer.getScreenWidth() - corner);
+    renderer.drawText(FOOTNOTE_FONT_ID, footerRight - renderer.getTextWidth(FOOTNOTE_FONT_ID, footer), footerTop,
+                      footer);
   }
 }
 

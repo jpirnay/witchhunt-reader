@@ -1,15 +1,17 @@
 # Architecture Overview
 
-This is firmware for six supported e-ink readers plus three experimental boards, built in eight binaries with PlatformIO:
+This is firmware for eight supported e-ink readers plus an experimental board, built in eight binaries with PlatformIO:
 
 - Xteink X3 and X4 (ESP32-C3, RISC-V). Both share one binary; the board is detected at runtime.
 - Xteink X4 Pro (ESP32-S3, touch panel).
 - LilyGo T5S3 Pro (ESP32-S3, touch panel).
 - Murphy M3 (ESP32-S3, touch panel).
 - Onyx BOOX Picco (ESP32-S3, touch panel).
-- Experimental boards (ESP32-S3): Xteink X4 Classic (keys only), Seeed reTerminal Sticky (touch panel), and EEGO Reader A4 (touch panel).
+- Xteink X4 Classic (ESP32-S3, keys only).
+- EEGO Reader A4 (ESP32-S3, touch panel).
+- Experimental: Seeed reTerminal Sticky (ESP32-S3, touch panel).
 
-Six of the nine boards carry touch panels (X4 Pro, LilyGo T5S3 Pro, Murphy M3, Onyx BOOX Picco, Seeed reTerminal Sticky, and EEGO Reader A4).
+Six of the nine boards carry touch panels (X4 Pro, LilyGo T5S3 Pro, Murphy M3, Onyx BOOX Picco, EEGO Reader A4, and Seeed reTerminal Sticky).
 
 The ESP32-C3 boards are the tightest on RAM and flash, so most memory rules in these docs are written for them. See [Board Support](./board-support.md) for what differs per board. This project is unaffiliated with Xteink.
 

@@ -6,9 +6,11 @@ Welcome to **Witch Reader** firmware. This guide outlines the hardware controls,
   - [Quick Start](#quick-start)
     - [Xteink X3 and X4](#xteink-x3-and-x4)
     - [Xteink X4 Pro](#xteink-x4-pro)
+    - [Xteink X4 Classic](#xteink-x4-classic)
     - [LilyGo T5 S3 Pro](#lilygo-t5-s3-pro)
     - [Murphy M3](#murphy-m3)
     - [BOOX Picco](#boox-picco)
+    - [EEGO Reader A4](#eego-reader-a4)
     - [Experimental boards](#experimental-boards)
     - [On a touch screen](#on-a-touch-screen)
   - [1. Hardware Overview](#1-hardware-overview)
@@ -26,7 +28,7 @@ Welcome to **Witch Reader** firmware. This guide outlines the hardware controls,
     - [3.6 File Transfer Screen](#36-file-transfer-screen)
       - [3.6.1 Calibre Wireless Transfers](#361-calibre-wireless-transfers)
       - [3.6.2 USB Transfer (over the cable)](#362-usb-transfer-over-the-cable)
-      - [3.6.3 USB Drive (X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco)](#363-usb-drive-x4-pro-lilygo-t5-s3-murphy-m3-and-boox-picco)
+      - [3.6.3 USB Drive](#363-usb-drive)
       - [3.6.4 OPDS Catalogs](#364-opds-catalogs)
       - [3.6.5 Leaving a Wi-Fi screen](#365-leaving-a-wi-fi-screen)
     - [3.7 Settings](#37-settings)
@@ -126,6 +128,21 @@ Confirm, which have no keys of their own.
 
 To reach the Home screen, hold the **Back** box on the screen.
 
+### Xteink X4 Classic
+
+The X4's four keys below the screen and the X4 Pro's side keys: **Up** on the left edge, **Down** on the right, and
+**Power** above it. There is no touch screen and no reading light.
+
+<img src="docs/images/devices/xteink-x4-classic.svg" width="320" alt="Xteink X4 Classic. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Right edge: Power near the top, with Down below it, level with Up on the left edge.">
+
+| Key | Press | Hold |
+| --- | --- | --- |
+| **Power** | | Turn on, or sleep |
+| **Back** | Go back, leave a book | Go to the Home screen |
+| **Confirm** | Open the selected row. In a book: open the reader bars | |
+| **Left** / **Right** | In a book: previous / next page. In a list: what the label says | In a book: previous / next chapter. In a list: page back / forward |
+| **Up** / **Down** | In a book: previous / next page. In a list: move up / down | In a book: previous / next chapter. In a list: jump to the first / last row |
+
 ### LilyGo T5 S3 Pro
 
 The reader uses two keys on the left edge and a touch-sensitive **Home key** below the screen. There
@@ -200,27 +217,39 @@ and Touch Lock can still be changed on the screen.
 A press of Power takes effect after a short pause, because the device waits to see if a second press follows.
 Single and double Power can be changed under **Settings → Controls → Button Actions**.
 
+### EEGO Reader A4
+
+Three keys and a touch screen: **Power** on the top edge, **Up** and **Down** on the right one. The round,
+touch-sensitive **Home key** below the screen does the work of Back and Confirm, which have no keys of their own.
+
+<img src="docs/images/devices/eego-a4.svg" width="320" alt="EEGO Reader A4. Top edge, right of the middle: Power. Right edge, top to bottom: Up, near the top, and Down, a longer key. Small round Home key below the screen.">
+
+| Key | Press | Hold |
+| --- | --- | --- |
+| **Power** | Twice quickly: reading light on or off, on a unit that has one | Turn on, or sleep |
+| **Home key** | Works as **Confirm**: open the selected row. In a book: open the reader bars | Works as **Back**: go back, leave a book |
+| **Up** / **Down** | In a book: previous / next page. In a list: move up / down | In a book: previous / next chapter. In a list: jump to the first / last row |
+
+To reach the Home screen, hold the **Back** box on the screen.
+
+The first three times it goes to sleep while plugged in, "Going to sleep" stays up for about ten seconds: the screen
+measures the voltage it needs to hold a still picture. A sleep that keeps the page on screen does not measure.
+
 ### Experimental boards
 
-Witch Reader is also built for three boards its developers have not run it on: the **Xteink X4 Classic**, the
-**Seeed reTerminal Sticky** and the **EEGO Reader A4**. Their builds come with every release, marked experimental,
-because people asked for them. Expect rough edges: a build may not start, sleep or wake properly, so back up the
-whole flash before the first install (the [README](README.md) says how) and
+Witch Reader is also built for the **Seeed reTerminal Sticky**, which its developers have not run it on. Its build
+comes with every release, marked experimental, because people asked for it. Expect rough edges: it may not start,
+sleep or wake properly, so back up the whole flash before the first install (the [README](README.md) says how) and
 [tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works. **Settings → System → System Information**
-shows **Board support: Experimental** on them.
+shows **Board support: Experimental** on it.
 
-The keys, as the boards' descriptions give them (not checked on a unit):
-
-- **X4 Classic:** no touch screen and no reading light. Four keys below the screen (Back, Confirm, Left, Right), as
-  on the X4, two side keys for Up and Down, as on the X4 Pro, and Power.
-- **Sticky:** one key is both Confirm (a press) and Power (hold it to sleep); **Up** and **Down**; the touch screen
-  does the rest. It has no USB Drive.
-- **EEGO A4:** **Up**, **Down** and **Power**; the touch screen does the rest. Some units have a reading light.
+From the board's description, not checked on a unit: one key is both Confirm (a press) and Power (hold it to sleep),
+there are **Up** and **Down**, and the touch screen does the rest. It has no USB Drive.
 
 ### On a touch screen
 
-On the **X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco** (and the experimental Sticky and
-EEGO A4), a finger does most of what the keys do.
+On the **X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3**, the **BOOX Picco** and the **EEGO A4** (and the
+experimental Sticky), a finger does most of what the keys do.
 
 | Where | Touch | What it does |
 | --- | --- | --- |
@@ -239,22 +268,23 @@ There is much more in **[Touch Controls](#5-touch-controls)**.
 
 ## 1. Hardware Overview
 
-Six devices are supported: the **Xteink X3** and **Xteink X4** (buttons only), and the
-**Xteink X4 Pro**, **LilyGo T5 S3 Pro**, **Murphy M3** and **BOOX Picco** (buttons and a touchscreen).
+Eight devices are supported: the **Xteink X3**, **Xteink X4** and **Xteink X4 Classic** (buttons only), and the
+**Xteink X4 Pro**, **LilyGo T5 S3 Pro**, **Murphy M3**, **BOOX Picco** and **EEGO Reader A4** (buttons and a
+touchscreen).
 
 ### Button Layout
 
-On the **X3 and X4**, the firmware uses the manufacturer's own button layout by default.
+On the **X3, X4 and X4 Classic**, the firmware uses the manufacturer's own button layout by default.
 **[Quick Start](#quick-start)** has a drawing of each device:
 
-| Location | X4 | X3 |
-| --- | --- | --- |
-| **Bottom Edge** | **Back**, **Confirm**, **Left**, **Right** | **Back**, **Confirm**, **Left**, **Right** |
-| **Right Side** | **Power**, **Up**, **Down**, **Reset** | **Down** |
-| **Left Side** | | **Up** |
-| **Top Edge** | | **Power**, **Reset** |
+| Location | X4 | X3 | X4 Classic |
+| --- | --- | --- | --- |
+| **Bottom Edge** | **Back**, **Confirm**, **Left**, **Right** | **Back**, **Confirm**, **Left**, **Right** | **Back**, **Confirm**, **Left**, **Right** |
+| **Right Side** | **Power**, **Up**, **Down**, **Reset** | **Down** | **Power**, **Down** |
+| **Left Side** | | **Up** | **Up** |
+| **Top Edge** | | **Power**, **Reset** | |
 
-The **X4 Pro**, **LilyGo T5 S3**, **Murphy M3** and **BOOX Picco** have far fewer keys, and make up the difference
+The **X4 Pro**, **LilyGo T5 S3**, **Murphy M3**, **BOOX Picco** and **EEGO A4** have far fewer keys, and make up the difference
 with the touchscreen:
 
 | Device | Physical keys | Back / Confirm |
@@ -263,6 +293,7 @@ with the touchscreen:
 | **LilyGo T5 S3** | Down, Power | Capacitive Home key — **tap** for Confirm, **hold** for Back |
 | **Murphy M3** | Confirm, Up, Down | **Confirm** key, and **press twice** for Back. **Hold** Confirm to sleep: there is no Power key |
 | **BOOX Picco** | Up, Down, Power, slide switch | **Power** for Confirm, and **press twice** for Back |
+| **EEGO A4** | Up, Down, Power | Capacitive Home key — **tap** for Confirm, **hold** for Back |
 
 The T5 S3 has no **Up** key at all. On lists that follow **[Moving through lists](#moving-through-lists)**
 the side **Up** box stands in for it, and any list pages backward with a swipe — see
@@ -310,8 +341,7 @@ A button action you set yourself under **Settings → Controls** comes first: gi
 Right press an action of its own and holding it no longer pages, and a short-press action on the
 page-turn keys (Up/Down) runs as well as the move.
 
-On the **X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco**, tap a hint box to press that button
-and hold the box to hold it. A held **«** or **»** box pages once rather than over and over, so swipe to move through
+On a device with a touch screen, tap a hint box to press that button and hold the box to hold it. A held **«** or **»** box pages once rather than over and over, so swipe to move through
 a long list quickly. Lists that work this way always show the side boxes **Up** and **Down**, so the
 T5 S3, which has no Up key, can always move up.
 
@@ -321,7 +351,8 @@ When the reader asks before doing something (removing a book, clearing the cache
 update, saving a Wi-Fi password), the question has two buttons: the answer that leaves things as
 they are (**Cancel** or **No**) first, and the one that goes ahead (**Update**, **Start**, **Yes**...)
 second. Press the front button whose hint names your answer, or tap the answer on a touch screen.
-**Back** always answers **Cancel**; on the X4 Pro and the T5 S3, so does holding the Home key.
+**Back** always answers **Cancel**; on the X4 Pro, the T5 S3 and the EEGO A4, so does holding the
+Home key.
 
 A few questions have a third answer between the two, such as **Reset info** in a saved Wi-Fi
 network's options (**Cancel**, **Reset info**, **Forget**), or **Reset** when you clear a book's
@@ -543,9 +574,9 @@ Full credit to CidVonHighwind for the original protocol and tooling. While a tra
 
 **Open this screen first, then connect.** Opening the USB port from a computer briefly resets the device (a hardware quirk of the ESP32-C3's USB port). As long as you've opened the **USB Transfer** screen first, the device automatically returns to this screen after that reset, so the transfer just works — press **Back** when you're done. (If you connect while on another screen, the device will simply reboot to Home; open USB Transfer and reconnect.)
 
-### 3.6.3 USB Drive (X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco)
+### 3.6.3 USB Drive
 
-On the **Xteink X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco** (and the experimental X4 Classic and EEGO A4), *File Transfer* offers **USB Drive** in place of USB Transfer. The reader appears on your computer as an ordinary USB stick, so you can copy books on and off — and reorganise folders, or clear caches — with your normal file manager. No plugin, no protocol, no WiFi.
+On every supported device but the **X3** and **X4**, *File Transfer* offers **USB Drive** in place of USB Transfer. The reader appears on your computer as an ordinary USB stick, so you can copy books on and off — and reorganise folders, or clear caches — with your normal file manager. No plugin, no protocol, no WiFi.
 
 Choose **File Transfer → USB Drive**, then connect the cable. The screen says *USB Drive Connected* once your computer has it mounted; give it up to half a minute the first time.
 
@@ -553,7 +584,7 @@ Choose **File Transfer → USB Drive**, then connect the cable. The screen says 
 
 While the drive is connected the reader is a disk and nothing else — buttons, sleep and the page you were reading are all suspended until you eject.
 
-> These four boards can do this because their USB-C port is wired straight to the processor's own USB hardware. The X3 and X4 cannot: their ESP32-C3 has no USB device controller for it.
+> These boards can do this because their USB-C port is wired straight to the processor's own USB hardware. The X3 and X4 cannot: their ESP32-C3 has no USB device controller for it.
 
 ### 3.6.4 OPDS Catalogs
 
@@ -567,8 +598,8 @@ Once at least one OPDS server is set up (see [OPDS Servers](#375-opds-servers-mu
 
 WiFi takes memory the reader needs back. On the **X3** and **X4**, leaving a screen that used WiFi (File Transfer,
 Calibre Wireless, the OPDS Browser, the Font Manager, Check for Updates, KOReader sync, Weather, Sync Time and the
-other WiFi settings) restarts the device quickly, and it comes back where you were going. The **X4 Pro**, the
-**LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco** turn WiFi off and go straight on while enough memory is
+other WiFi settings) restarts the device quickly, and it comes back where you were going. All the
+others turn WiFi off and go straight on while enough memory is
 free, and restart the same way only when it is not. Either way, a language pack, theme, font size or time zone that
 arrived during the session (from the web page, for example) is in use afterwards.
 
@@ -625,8 +656,8 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
   - "Lyra Tiles" (default) - Lyra with a large card for the book you are reading and big labelled tiles for the screens you open most
 - **UI Font Size**: Text size for menus, headers and lists: "Normal" (default) / "Large". The reader's own status bar is not affected.
 
-  On the X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco a new **UI Theme** or **UI Font Size** shows at once, in
-  Settings; on the X3 and X4 it shows when you leave Settings.
+  On the X3 and X4 a new **UI Theme** or **UI Font Size** shows when you leave Settings; on every other device at
+  once, in Settings.
 - **Dark Mode**: White text on black, in the reader and every menu. Pictures, covers and QR codes keep their own colours; sleep screens and the image viewer show as usual. Text anti-aliasing and the gray shades of pictures are off while it is on (except anti-aliased text in the EPUB reader on the LilyGo T5 S3), and the screen clears its ghosting twice as often as **Refresh Frequency** says. "OFF" (default) / "ON". On a device with a reading light the choices are "Off" / "On" / "Scheduled": **Dark From** and **Dark Until** (in half-hour steps, shown under Scheduled) set the hours, which may run past midnight. The switch happens with the next page turn or screen change after the hour, never in the middle of one, and the device does not wake for it. On the BOOX Picco the slide switch can turn Dark Mode on and off instead of the light (**Slide Switch** under **[Controls](#373-controls)**). On any device a key or gesture bound to **Toggle Dark Mode** does it from any screen; under Scheduled that holds until the dark hours next start or end.
 
   <img src="docs/images/reader/dark-mode.png" width="220" alt="A page of Pride and Prejudice in Dark Mode on an Xteink X3: white serif text and white status bar on a black background.">
@@ -637,13 +668,13 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
 
 - **Reading Orientation**: Screen orientation for reading:
   - "Portrait" (default), "Landscape CW", "Inverted", "Landscape CCW"
-- **Auto-Rotate** *(X3 and BOOX Picco)*: The reader turns to the way you hold the device. Turn it a quarter round, or upside down, and hold it there for a moment: the page follows. Lying flat or held near a diagonal, it keeps its orientation, and the quick flick of **Tilt Page Turn** does not turn it. An orientation you choose by hand stays until you hold the device a new way. Turning between upright and sideways lays the chapter out again; a layout the book has had before comes back at once. EPUB, TXT and Markdown books turn; XTC books are made for one orientation and do not. Also on the reader bars' **Orientation** tab. "OFF" (default) / "ON"
+- **Auto-Rotate** *(X3, X4 Classic and BOOX Picco)*: The reader turns to the way you hold the device. Turn it a quarter round, or upside down, and hold it there for a moment: the page follows. Lying flat or held near a diagonal, it keeps its orientation, and the quick flick of **Tilt Page Turn** does not turn it. An orientation you choose by hand stays until you hold the device a new way. Turning between upright and sideways lays the chapter out again; a layout the book has had before comes back at once. EPUB, TXT and Markdown books turn; XTC books are made for one orientation and do not. Also on the reader bars' **Orientation** tab. "OFF" (default) / "ON"
 
 **Reader Font** (submenu):
 - **Font Family**: Font used for EPUB reading. Includes built-in fonts (Serif, made from Adobe's Source Serif 4, and Noto Sans) plus any TrueType (`.ttf`) or OpenType (`.otf`) fonts and `.cpfont` fonts installed on the SD card. To add a TrueType or OpenType font of your own, use **Upload a font** in the web interface's Font Manager (see the [Web Interface Guide](./docs/webserver.md#8-font-manager)): the reader draws it at every size. A TrueType or OpenType font without a bold file draws bold text emboldened, and without an italic file draws italic text slanted.
 - **Font Size**: For Serif and Noto Sans, 10pt to 26pt: 10pt to 18pt are typefaces designed at that size; 20, 22, 24 and 26pt are the 18pt face enlarged. For a font on the SD card, the sizes its files were built at (the number in each file name: `MyFont_8.cpfont` is 8pt), then the standard sizes above its largest file, drawn from that file enlarged. A size the selected font does not offer, such as 8pt after switching from an SD font to Serif, is shown and drawn as the nearest size it does offer, and comes back when you switch back.
 - **Normalize Font Size**: Shows text the book sets only slightly larger or smaller than its body text (within 10%) at your font size. It also treats the size of the book's running text as your font size, so a book that shrinks or enlarges all its text reads at your size, with headings and small print in proportion. That size is measured from the first chapter laid out with enough text; a book whose size differs is laid out once more at that moment, keeping your place. It needs **Embedded Style** on. "ON" (default) / "OFF"
-- **Text Anti-Aliasing**: Smooth grey edges on text. "Fast" (default) / "Two-Pass" / "OFF" on the X3, an X4 with an SSD1677 panel, an X4 Pro with a UC8179 panel, the Murphy M3 and the BOOX Picco; "ON" (default) / "OFF" on the other boards, whose screens draw both alike. The reader menu's settings and the quick overrides set it for one book.
+- **Text Anti-Aliasing**: Smooth grey edges on text. "Fast" (default) / "Two-Pass" / "OFF" on the X3, an X4 with an SSD1677 panel, an X4 Pro or X4 Classic with a UC8179 panel, the Murphy M3, the BOOX Picco and the EEGO A4; "ON" (default) / "OFF" on the other boards, whose screens draw both alike. The reader menu's settings and the quick overrides set it for one book.
   - **Fast** draws a text page and its grey edges in one refresh, so there is no second flicker when the grey arrives, and the edges stay on while you flip through pages quickly. The edges use one grey level instead of two. A page with images takes the two steps, unless **Images** is "Black & White".
   - **Two-Pass** shows the page first and adds its grey edges, in two grey levels, with a second refresh just after. The edges are skipped while you flip through pages quickly.
   - TXT and Markdown books take the two steps either way. Fast and Two-Pass replace the former **One-Pass Anti-Aliasing** switch: an update turns anti-aliasing that was on into Fast, whatever One-Pass Anti-Aliasing said, and a book set to "ON" in the reader menu into Fast too. Choose Two-Pass to keep the two steps.
@@ -717,14 +748,14 @@ A small image inside a paragraph, at most about two lines of its text tall (an i
 - **Button Actions Overview**: A read-only overview screen showing the current short/double/long press mapping for every button at a glance.
 
   <img src="docs/images/settings/button-actions-overview.png" width="460" alt="The Button Actions Overview screen on an Xteink X3, held sideways: a table listing Power, Back, Left, Right, Up, Down and Confirm buttons with their Short, Double and Long press actions.">
-- **Touch Lock** *(touch devices only)*: Touch off everywhere, books included: page turns, the reader bars, gestures and the light panel. Read and navigate by the keys alone, with a hand resting on the glass. The keys keep working, the Home key of the X4 Pro and the LilyGo T5 S3 among them, and touching the glass does not keep the device awake. Switch it off here, with a key bound to **Toggle Touch Lock**, or on the BOOX Picco with the slide switch set to "Touch". The BOOX Picco reaches this row by the keys only through a key bound to **Confirm** (a press of Power, unless you change it), so there Touch Lock stays off while nothing but touch could switch it off again: no key bound to Confirm or to **Toggle Touch Lock**, and the slide switch not set to "Touch". Taking the last of these away switches it off. "OFF" (default) / "ON".
+- **Touch Lock** *(touch devices only)*: Touch off everywhere, books included: page turns, the reader bars, gestures and the light panel. Read and navigate by the keys alone, with a hand resting on the glass. The keys keep working, the Home key of the X4 Pro, the LilyGo T5 S3 and the EEGO A4 among them, and touching the glass does not keep the device awake. Switch it off here, with a key bound to **Toggle Touch Lock**, or on the BOOX Picco with the slide switch set to "Touch". The BOOX Picco reaches this row by the keys only through a key bound to **Confirm** (a press of Power, unless you change it), so there Touch Lock stays off while nothing but touch could switch it off again: no key bound to Confirm or to **Toggle Touch Lock**, and the slide switch not set to "Touch". Taking the last of these away switches it off. "OFF" (default) / "ON".
 - **Touch Navigation** *(touch devices only)*: Whether touch does anything outside the reader — list rows, covers, the home menu, the settings tabs, the on-screen button hints. The light panel pulled down over a book counts as the book and keeps touch. "ON" / "OFF". See **[Touch Controls](#5-touch-controls)**.
 - **Touch Page Turn** *(touch devices only)*: How the reading page turns pages by touch — "Off", "Tap Zones", "Swipe", "Tap Zones (Inverted)", "Tap Zones + Swipe". It governs page turns only; the reader menu and the reading light stay reachable either way.
 - **Tap Action** *(touch devices only)*: Whether tapping a list row opens it straight away — "Activate immediately" (default) — or first selects it, "Select, then activate". A reader set up before 2.55 keeps the choice it had saved.
 - **Gesture actions** *(touch devices only)*: One entry per gesture — the sideways swipes, the four edge swipes (left and right edge columns, up and down), the two ten-page zone swipes, the five tap zones, the same five as long taps, the four corner holds, pinch and rotation — each assigned an action from the same list the buttons offer. See **[Touch Controls](#5-touch-controls)**.
 - **Gesture overview** *(touch devices only)*: A read-only screen drawing the tap, hold and swipe zones with your current assignments in them. Generated from live settings, so it is the authority if the documentation disagrees.
 - **Slide Switch** *(BOOX Picco only)*: What the slide switch turns on and off: "Reading Light" (default), "Dark Mode", "Nothing" or "Touch" (off is **Touch Lock**). Its position counts at start-up and each time it moves; in between, the light, Dark Mode and Touch Lock can still be changed on the screen.
-- **Tilt Page Turn** *(X3 and BOOX Picco)*: Turn pages with a quick flick of the device: tilt it and bring it back. Sub-settings:
+- **Tilt Page Turn** *(X3, X4 Classic and BOOX Picco)*: Turn pages with a quick flick of the device: tilt it and bring it back. Sub-settings:
   - **Tilt Page Turn**: "ON" / "OFF"
   - **Tilt Direction**: "Left / Right" (default), a twist that moves the right or the left edge away from you; or "Forward / Back", the top edge tipped away from you (forward) or toward you (back). Both follow the reading orientation.
   - **Tilt Right / Forward**: what a flick to the right, or forward, does: "None", "Next Page" (default), "Prev Page"
@@ -906,7 +937,7 @@ the first two of these. All three are in the reader menu's **Sync** tab (**Confi
 - **Push progress from this device** — send the current position to the server.
 - **Compare progress with other devices** — show which side is further on and let you choose. A long **Confirm** while reading does the same.
 
-On the X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco the **Sync** tab is there before an account is set up: its one row, **KOReader Sync**, opens the KOReader settings over the book, and with an account entered the tab offers the three rows above.
+On every device but the X3 and X4 the **Sync** tab is there before an account is set up: its one row, **KOReader Sync**, opens the KOReader settings over the book, and with an account entered the tab offers the three rows above.
 
 A synced position lands on the exact page, in both directions, when the page starts in text, and which side is further is decided by chapter and paragraph rather than by percentage. To fetch your progress before a book opens, hold **Confirm** on it in the Library, or choose **Fetch Progress & Open** in its options menu.
 
@@ -921,7 +952,7 @@ Under **Settings → System → KOReader Sync**, two behavior settings control h
 
 **On Closing a Book** sends your position to the server when you close a book: "Always", only after a session of at least a set number of pages, or "Never".
 
-On the **X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco**, sync can also run in the background. That is useful if you read on more than one device and rarely close a book. These options sit in the **Automatic Sync** submenu of the KOReader Sync settings, and all of them are off by default:
+On every device but the **X3** and **X4**, sync can also run in the background. That is useful if you read on more than one device and rarely close a book. These options sit in the **Automatic Sync** submenu of the KOReader Sync settings, and all of them are off by default:
 
 - **Receive → On Wake**: Fetch the position from the server when the device wakes.
 - **Send → While Reading**: Send your position every set number of pages, or "Never".
@@ -977,7 +1008,7 @@ If the picked image cannot be shown, for example a damaged PNG, the next one in 
 > [!TIP]
 > For best results:
 > - Use PNG (with alpha channel for Page Overlay mode) or uncompressed BMP files with 24-bit color depth.
-> - Use your device's screen resolution, held upright: 480×800 on the X4, X4 Pro and BOOX Picco, 528×792 on the X3, 540×960 on the LilyGo T5 S3, 240×416 on the Murphy M3.
+> - Use your device's screen resolution, held upright: 480×800 on the X4, X4 Pro, X4 Classic and BOOX Picco, 528×792 on the X3, 540×960 on the LilyGo T5 S3, 240×416 on the Murphy M3, 552×768 on the EEGO A4.
 
 ### 3.9 Weather Screen
 
@@ -1270,8 +1301,8 @@ the firmware keeps its room for everything else. A pack you do not install costs
 * **On the X3 and X4** a pack is copied into the reader's flash memory: when the Font Manager installs it, or at the first
   book that needs it ("Preparing hyphenation...", about a second for German, once). When the
   partition table leaves no room for it ([emergency mode](#8-troubleshooting-issues--escaping-bootloop)), it is read from
-  the card while the book is laid out, which makes a chapter slower to prepare. The X4 Pro, T5 S3, Murphy M3 and BOOX Picco read
-  it into memory when the book opens.
+  the card while the book is laid out, which makes a chapter slower to prepare. The other devices read it
+  into memory when the book opens.
 * **Indic languages** break a line between two syllables of a word, without a hyphen.
 * **Removing a pack** in the Font Manager, or with **Delete** under Language packs in the web interface's Font Manager, stops hyphenating that language's books.
 * **Updating from 2.40 or earlier**, which had German, French, Spanish, Italian, Portuguese, Polish, Swedish, Russian and
@@ -1309,8 +1340,8 @@ and are left out of **Download All**.
 
 ## 5. Touch Controls
 
-*Applies to the touch devices only — the **LilyGo T5 S3 Pro**, the **Xteink X4 Pro**, the **Murphy M3** and the **BOOX Picco**.
-The X3 and X4 have no digitiser, nothing in this section appears in their Settings, and
+*Applies to the touch devices only — the **LilyGo T5 S3 Pro**, the **Xteink X4 Pro**, the **Murphy M3**, the **BOOX Picco** and the **EEGO A4**.
+The X3, X4 and X4 Classic have no digitiser, nothing in this section appears in their Settings, and
 the code behind it is not even built into their firmware.*
 
 Touch is an addition to the buttons, never a replacement: every button still does exactly
@@ -1343,8 +1374,8 @@ Neither can strand you:
 - With **Touch Page Turn** off, the reader bars (and through them the reader menu) are still
   reachable — by the swipe up from the bottom edge, by the centre tap, by a tap on the status
   bar, and by the Confirm button.
-- With **Touch Navigation** off, the menus are button-only. On the **X4 Pro** and **LilyGo T5 S3**,
-  Back and Confirm come from the capacitive Home key, which the firmware feeds in as *button*
+- With **Touch Navigation** off, the menus are button-only. On the **X4 Pro**, **LilyGo T5 S3** and
+  **EEGO A4**, Back and Confirm come from the capacitive Home key, which the firmware feeds in as *button*
   presses below the level this setting acts on. On the **Murphy M3** (Confirm / double-press
   Confirm) and **BOOX Picco** (Power / double-press Power), those physical buttons serve as
   Confirm and Back by default (and can be amended individually under **Settings → Controls → Button Actions**).
@@ -1504,15 +1535,15 @@ the light off.
 > your grip.
 
 **Double-press the Power button** for the same thing without touching the screen at all
-(the default on the X4 Pro and LilyGo T5 S3). Sleeping requires **holding** Power: by default,
-a single short press is ignored on the X4 Pro and LilyGo T5 S3, and acts as Confirm on the
+(the default on the X4 Pro, LilyGo T5 S3 and EEGO A4). Sleeping requires **holding** Power: by default,
+a single short press is ignored on the X4 Pro, LilyGo T5 S3 and EEGO A4, and acts as Confirm on the
 BOOX Picco (where double-press Power is Back and the slide switch toggles the light). On the
 Murphy M3 there is no separate Power key and holding Confirm sleeps by default. All Power and
 Confirm actions are defaults and can be amended individually under **Settings → Controls → Button Actions**.
 This is the route to reach for in the dark: no overlay can cover a physical button.
 
 Two-finger gestures work on the devices whose touch controller reports more than one finger:
-the X4 Pro, the T5 S3 and the BOOX Picco.
+the X4 Pro, the T5 S3, the BOOX Picco and the EEGO A4.
 
 | Gesture | Default |
 | --- | --- |
@@ -1566,14 +1597,14 @@ going). The LilyGo T5 S3 has no Up key, so there the keys only dim it. Warmth is
 
 ### 5.7 Per-device differences
 
-| | X4 Pro | LilyGo T5 S3 | Murphy M3 | BOOX Picco |
-| --- | --- | --- | --- | --- |
-| Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch |
-| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press |
-| Top edge, swipe down | Reading light | Reading light | Reading light | Reading light |
-| Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars |
-| Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler |
-| Two-finger gestures | Yes | Yes | No | Yes |
+| | X4 Pro | LilyGo T5 S3 | Murphy M3 | BOOX Picco | EEGO A4 |
+| --- | --- | --- | --- | --- | --- |
+| Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch | Up, Down, Power |
+| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press | Home key: hold / tap |
+| Top edge, swipe down | Reading light | Reading light | Reading light | Reading light | Reading light, on units that have one |
+| Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars | Reader bars |
+| Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler | Light warmer / cooler |
+| Two-finger gestures | Yes | Yes | No | Yes | Yes |
 
 On a touch device **without** a reading light the two vertical edges swap roles: the top edge
 becomes the reader bars, there being no light panel to put there, and the bottom edge returns

@@ -3715,6 +3715,18 @@ void GfxRenderer::cleanupGrayscaleWithFrameBuffer() const {
   }
 }
 
+PanelCorners::Radii GfxRenderer::getPanelCorners() const {
+  static_assert(Portrait == 0 && LandscapeClockwise == 1 && PortraitInverted == 2 && LandscapeCounterClockwise == 3,
+                "PanelCorners::turned() counts the orientations in this order");
+  return PanelCorners::turned(
+      PanelCorners::portrait(BoardConfig::ACTIVE.cornerRadius, BoardConfig::ACTIVE.bottomCornerRadius),
+      static_cast<int>(getOrientation()));
+}
+
+PanelCorners::Sides GfxRenderer::getCornerClearance(const int y, const int height) const {
+  return PanelCorners::rowClearance(getPanelCorners(), getScreenHeight(), y, height);
+}
+
 void GfxRenderer::getOrientedViewableTRBL(int* outTop, int* outRight, int* outBottom, int* outLeft) const {
   getOrientedViewableTRBL(getOrientation(), outTop, outRight, outBottom, outLeft);
 }

@@ -35,8 +35,8 @@ device. The second requirement is the one that catches people out.
 | LilyGo T5 S3 | ESP32-S3 | native OTG (GPIO19/20 → connector) | SPI | ✓ |
 | Murphy M3 | ESP32-S3 | native OTG | SDMMC 4-bit | ✓ |
 | BOOX Picco | ESP32-S3 | native OTG (USB Serial/JTAG until USB Drive switches the PHY to TinyUSB) | SDMMC 4-bit | ✓ |
-| Xteink X4 Classic *(experimental, `x4c`)* | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SDMMC 1-bit | ✓ |
-| EEGO Reader A4 *(experimental, `eego_a4`)* | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SPI | ✓ |
+| Xteink X4 Classic | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SDMMC 1-bit | ✓ |
+| EEGO Reader A4 | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SPI | ✓ |
 | Seeed reTerminal Sticky *(experimental, `sticky`)* | ESP32-S3 | **CH343P USB-UART bridge** | SPI | ✗ |
 
 The C3 is a hard no: `SOC_USB_OTG_SUPPORTED` is 0, so `USBMSC` does not even
@@ -274,6 +274,12 @@ published by those callbacks, so it cannot deadlock against them.
 **Validated on the LilyGo T5 S3** (2026-09-03): the host mounts the card,
 transfers work over the SPI raw-block-device path, and pulling the cable now
 ends the session and returns the reader to Home.
+
+**Validated on the EEGO A4 and the X4 Classic** (2026-12-11, Linux): the disk is there 2 to 3 s after the
+choice, a 6 MB file written from the PC reads back the same, the card stays mounted through 25 s without traffic,
+and ejecting it restarts the reader, with the serial console back within 2 s. That covers the SPI path (A4)
+and the SDMMC one (X4 Classic). Copying to the card, flushed, ran at 540 KB/s on the A4 and 510 KB/s on the X4
+Classic; reading at about 610 KB/s on the X4 Classic. Pulling the cable without ejecting was not tried.
 
 Still open:
 

@@ -34,9 +34,9 @@ The T5S3 panel has its own reference: [lilygo-t5s3-display-stack.md](../lilygo-t
 | LilyGo T5S3 | `lilygo_t5s3` (ESP32-S3) | ED047TC2, 960×540, 16 grey levels | none: LovyanGFX's `Panel_EPD` drives the parallel panel through the S3 LCD peripheral | `LgfxEpdDriver` |
 | Murphy M3 | `murphy` (ESP32-S3) | 416×240 | UC8253 | `Uc8253MurphyDriver` |
 | BOOX Picco | `picco` (ESP32-S3) | 800×480 | SSD2677 with the SE0400NQW47 panel, SSD1677 with the others (the driver probes the panel ID) | `Ssd2677Driver`, `Ssd1677Driver` |
-| X4 Classic (experimental) | `x4c` (ESP32-S3) | 800×480 | SSD1677, UC8179 or UC8279 | `Ssd1677Driver`, `Uc8179Driver`, `Uc8279X4Driver` |
+| X4 Classic | `x4c` (ESP32-S3) | 800×480 | SSD1677, UC8179 or UC8279 | `Ssd1677Driver`, `Uc8179Driver`, `Uc8279X4Driver` |
 | Seeed reTerminal Sticky (experimental) | `sticky` (ESP32-S3) | 800×480 | SSD1677 | `Ssd1677Driver` |
-| EEGO Reader A4 (experimental) | `eego_a4` (ESP32-S3) | 768×552 | UC8279C | `Uc8279cA4Driver` |
+| EEGO Reader A4 | `eego_a4` (ESP32-S3) | 768×552 | UC8279C | `Uc8279cA4Driver` |
 
 The `default` binary serves both the X3 and the X4. At boot `HalGPIO::begin()` tells the two apart,
 then `freeink::applyXteinkDisplayController()` probes the display bus (a register readback the

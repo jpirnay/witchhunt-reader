@@ -72,7 +72,8 @@ function response(status, body) {
 
 // Loads a page with fakes in place of the network, installed before its scripts run, which then run
 // as in a browser (external scripts are not fetched). `card` maps a folder to its /api/files listing;
-// `answer(url, init)` may answer any other request (undefined: 404). `ws` is 'ok' or 'refused'.
+// `answer(url, init)` may answer any other request (undefined: 404). `ws` is 'ok', 'refused' (by the server) or
+// 'blocked' (by the browser, which throws for a ws:// address on an HTTPS page).
 function loadPage(file, { url = 'http://reader.test/', card = {}, answer = () => undefined, ws = 'ok' } = {}) {
   const html = resolveIncludes(fs.readFileSync(path.join(HTML_DIR, file), 'utf8'));
   const sent = { requests: [], sockets: [], xhrs: [] };
@@ -86,6 +87,7 @@ function loadPage(file, { url = 'http://reader.test/', card = {}, answer = () =>
     w.WebSocket = class {
       static OPEN = 1;
       constructor() {
+        if (ws === 'blocked') throw new w.DOMException('An insecure WebSocket connection may not be initiated', 'SecurityError');
         this.readyState = 1;
         this.bufferedAmount = 0;
         sent.sockets.push(this);
@@ -196,6 +198,13 @@ console.log('- File Manager uploads');
   const xhr = page.sent.xhrs.find((x) => x.url.startsWith('/upload'));
   check(page.done && !!xhr, 'with the WebSocket refused, the upload went over HTTP');
   same(xhr && xhr.body.get('file').name, NFC + '.epub', 'the multipart filename is NFC');
+  page.dom.window.close();
+}
+{
+  const page = await uploadThroughFilesPage('book.epub', { url: 'https://reader.test/files', ws: 'blocked' });
+  const xhrs = page.sent.xhrs.filter((x) => x.url.startsWith('/upload'));
+  check(page.done && xhrs.length === 1, 'on an HTTPS page, where the browser blocks the WebSocket, it went over HTTP too');
+  same(page.w.document.getElementById('progress-text').textContent, 'All uploads complete!', 'and was reported as done');
   page.dom.window.close();
 }
 {
