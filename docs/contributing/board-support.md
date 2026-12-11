@@ -345,9 +345,11 @@ What ran on 2026-12-11, over USB with the serial test API unless it says otherwi
 | Four orientations | the reader page | the reader page and its bars |
 | Key hints | at the keys, as measured on the case | at the keys, as measured on the case |
 | USB Drive on Linux: 6 MB written and read back, 25 s mounted and idle, ejected, back on the serial port | yes | yes |
-| Sleep and wake, OTA, battery life | not run | not run |
+| On battery: 20 quick taps after a few idle seconds | no touch | all registered, by hand |
+| On battery: sleep and wake by Power, touch after the wake | not run | yes, by hand |
+| OTA, battery life | not run | not run |
 
-The last row is what is still owed. What else is known to be missing:
+What is marked "not run" or "not tried" is still owed. What else is known to be missing:
 [future work](../future_work/newer-boards.md).
 
 ## Experimental boards

@@ -9,8 +9,8 @@ the A4's stock firmware V1.1.7, and from upstream CrossPoint's and FreeInk's cod
 
 ## Still to run on the X4 Classic and the A4
 
-Sleep and wake by the Power key, an OTA and an SD update, battery life, and Wi-Fi beyond the A4's scan. On the A4,
-touch in the three rotated orientations. On the X4 Classic, its motion sensor: the five poses of
+An OTA and an SD update, battery life, and Wi-Fi beyond the A4's scan. On the A4, touch in the three rotated
+orientations. On the X4 Classic, sleep and wake by the Power key, and its motion sensor: the five poses of
 [Ask what the board can do](../contributing/board-support.md#ask-what-the-board-can-do), then Tilt Page Turn.
 
 ## Graduating a board
@@ -29,11 +29,6 @@ BOARDS" line in `platformio.ini` without `-DCROSSPOINT_EXPERIMENTAL_BOARD=1`, an
   else past the glass. It matters more than a shortcut would: with the profile's `hasHomeKey` set, Power does not
   stand in for Confirm and Back, and Touch Lock counts on the key to be switched off again
   (`CrossPointSettings::touchLockCanBeLifted()`).
-- **Taps while the reader idles on battery.** Off USB the A4 light-sleeps between 50 ms polls, and only Power is armed
-  as a wake. The boards whose touch cannot wake the chip stay awake instead, but that test sits under
-  `BoardConfig::hasPwmFrontlight()` (`HalPowerManager::lightSleep()`), which the A4's I2C light does not meet. To
-  check on battery: leave a page for a few seconds, then 20 short taps and 10 swipes. If any is lost, take the touch
-  test out from under the light's, or wake on the touch interrupt as the stock firmware does (GPIO9, active high).
 
 ## X4 Classic: with the next SDK resync
 
