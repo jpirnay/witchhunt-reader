@@ -6,9 +6,9 @@ Status: open as of 2026-11-23. The UI language packs moved to the card in 2.41; 
 The strings of Chinese, Japanese and Korean are card packs like every other language's, but their six CJK UI faces
 (`lib/EpdFont/builtinFonts/cjk_ui_{zh,ja,ko}_{10,12}.h`, included by `src/CjkUiFonts.cpp`) are still in the image. By
 the headers' array sizes:
-- compressed bitmaps 95,234 B, and 99 group records of 20 B (1,980 B);
-- glyph tables 18,504 B (3,084 glyphs of 6 B);
-- interval tables 15,648 B (one per language, shared by its two sizes).
+- compressed bitmaps 95,085 B, and 99 group records of 20 B (1,980 B);
+- glyph tables 18,480 B (3,080 glyphs of 6 B);
+- interval tables 15,624 B (one per language, shared by its two sizes).
 
 With a language pack slot, the active language's two faces are inflated into it as its extension, after its strings.
 Without one (card mode, #774: no usable `spiffs` partition and no PSRAM image) there is no extension, and the active

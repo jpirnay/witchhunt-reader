@@ -38,8 +38,8 @@ reasons it declines.
 ## SD clock on the T5S3
 
 Open: `HalStorage::begin()` holds SD-over-SPI at 20 MHz on S3 boards whose card is on SPI and whose profile leaves
-`sd.spiHz` at 0, instead of the SDK's 40 MHz default. Today that is only the T5S3; the X4 Pro, the Murphy M3 and the
-BOOX Picco mount over SDMMC.
+`sd.spiHz` at 0, instead of the SDK's 40 MHz default. Of the supported boards that is only the T5S3; the X4 Pro, the
+Murphy M3 and the BOOX Picco mount over SDMMC. The experimental Sticky, an S3 with its card on SPI, is clamped too.
 
 Why it matters: if the clamp is not needed it halves SD throughput on the T5S3.
 
@@ -88,10 +88,10 @@ Open: parts of the touch layer, the X4 Pro and the power code have no recorded d
   T5S3 (2026-09-11). It found four faults, all fixed since. Whether the either-direction ten-page
   swipe is now reliable, and whether the gesture overview's labels fit legibly, were not checked
   again.
-- The X4 Pro has run this firmware since the pre-flight fixes (PR #246), and display work has been tested on it
-  since. There is still no recorded pass for its gesture set (the warm/cool right edge column exists only there),
-  two-finger gestures on its GT911, or the input sampler's stack high-water with its GT911 (the 4096-byte stack was
-  measured only on the T5S3).
+- The X4 Pro has run this firmware since the pre-flight fixes (PR #246), and display work has been tested on it since.
+  There is still no recorded pass for its gesture set (the warm/cool right edge column, which only it and the Picco
+  have), two-finger gestures on its GT911, or the input sampler's stack high-water with its GT911 (the 4096-byte stack
+  was measured only on the T5S3).
 
 Why it matters: host tests cover geometry, not what a thumb can reach or what a screen shows. The
 first T5S3 session found four faults that 880 host tests and two board builds had passed.
@@ -115,7 +115,10 @@ book indexed while its popup paints (#792). The X4, the Murphy M3 and the Picco 
 
 The X4's clock drift model (#866): the X3 and the Picco take their time from a hardware RTC, so only a plain X4 (no
 RTC) runs the LP-timer drift model (`lib/hal/ClockDrift.h`), now in integers, and no device has run that version.
-Needs an X4: the clock over sleep, NTP drift learning, and the first boot after the update.
+Needs an X4: the clock over sleep, NTP drift learning, and the first boot after the update. Two more X4-only clock
+changes merged since without a device run: #882 (the periodic save seals the RTC snapshot; its check: sync, wait
+over 10 minutes, `CMD:REBOOT`, expect "Restored from RTC + LP timer" in the log) and the fraction kept across nudges
+and sleeps (`e1af54e69`, in #912).
 
 The Picco's touch in light sleep (inferred from the code, not seen on the device): the Picco light-sleeps in 50 ms
 slices on battery, because the touch-wake test in `HalPowerManager::lightSleep()` applies only to boards with a PWM
@@ -184,8 +187,9 @@ Merged as #769. Board notes, including what the first unit showed on Onyx's tabl
 
 - **Validate on the device**: touch in the other three orientations (the SDK profile sets `swapXY` and `flipY`),
   Power / Up / Down and the double-Power Back, the light's warmth and that it is off in deep sleep, the battery
-  reading, USB Drive, deep sleep and wake; then the full install on our table. Auto-rotate has been checked by hand in
-  all four orientations.
+  reading; then the full install on our table (built, not run: `docs/design/lto.md`). Auto-rotate has been checked by
+  hand in all four orientations. Recorded since: USB Drive (2026-11-28, `docs/tinyusb-build.md`), and a sleep by long
+  Power with a normal wake (2026-11-27, `docs/network-stack-findings.md`, the Picco's Wi-Fi session-end run).
 - **A boot-log error** on that unit, cause not looked at: `gpio_isr_handler_remove(): GPIO isr service is not
   installed`. A likely source, by reading the code only: `InputManager::begin()` in the SDK calls
   `detachInterrupt()` on the Picco's power pin at boot, and the IDF logs this error for a detach while no GPIO
@@ -220,11 +224,12 @@ Open, unproven here: upstream reports an X4 that freezes when USB is plugged in 
 reverted its light sleep; ours still sleeps in slices. `HalPowerManager::lightSleep()` declines while USB is already
 connected (`rejUsb`), so the case is a cable plugged in during a slice. It arms only the timer, the power button and,
 where there is one, the touch line (no `usbDetect` wake), and keeps the GPIO13 hold on while running, on purpose (the
-GPIO13 comment there: a release between slices can drop the pad).
+GPIO13 comment there: the hold latches the pad's level through the sleep-time pull, and each slice releases it only
+for the few instructions that drive the pad HIGH again and re-hold it).
 
 Next: a device test first: plug USB into an idle X4 at a reader page, ten times. If it ever freezes, take only the PR's
 second commit (arm `BoardConfig::ACTIVE.usbDetect` as a level wake, disarm after); its first commit, dropping the hold
-after wake, contradicts our documented reason. crosspoint-reader #3082 (open), Brian Pugh (@BrianPugh); its author had
+after wake, goes against that. crosspoint-reader #3082 (open), Brian Pugh (@BrianPugh); its author had
 no X4.
 
 ## Symbolized crash traces (CrossPoint #4477, closed)

@@ -1,7 +1,8 @@
 # The reader's priority scheme: what is left
 
-Status: open items as of 2026-11-23. The scheme (complete page, then the page's own pictures, then the rest, input
-above all), its rules R0-R8, what each panel controller needs from the framebuffers, and what shipped (#808, #811,
+Status: open items, checked against master `4a3deb8a0` on 2026-12-11. The scheme (complete page, then the page's own
+pictures, then the rest, input above all), its rules R0-R8, what each panel controller needs from the framebuffers, and
+what shipped (#808, #811,
 #813, #815-#819, #823) are in [../design/reader-priority-scheme.md](../design/reader-priority-scheme.md). The finding
 numbers (V) and decisions (D) below are that record's; PRs cite them.
 
@@ -55,16 +56,21 @@ two slow turns sent the next turn down the two-pass path once in 10 turns.
 
 **Where.** SDK: `FreeInkDisplay::borrowSecondaryBuffer()` lends `frameBufferActive`;
 `borrowSecondaryBufferDuringRefresh()` lends the other block only while a refresh is pending;
-`returnSecondaryBuffer()` clears `_activeMatchesGlass`. Reader: `beginBackgroundBorrow()`, `warmPageForImageLane()`,
+`returnSecondaryBuffer()` clears `_activeHoldsDisplayed`. Reader: `beginBackgroundBorrow()`, `warmPageForImageLane()`,
 `stepStarredPages()` (`LentSecondary`).
 
 **Next step (option (d) of the design record).** On the fork's `witchhunt`: a lend of the write buffer with no refresh
-pending, and a return that keeps `_activeMatchesGlass` when nothing drew meanwhile. Then B, the lane and the bookmark
+pending, and a return that keeps `_activeHoldsDisplayed` when nothing drew meanwhile. Then B, the lane and the bookmark
 parse use it, and the reader drops the pre-render at the borrow and re-arms it after (D5: option A, the write buffer,
 the pre-render redone in 60 ms; option B, today, the frame on screen). Risks: a draw outside `render()` while the
 write buffer is lent; ghosting if "nothing drew" is wrong. Host test (R3): an SDK host runner where a lend returned untouched leaves `secondaryHoldsFrameOnScreen()` and
 `beginOnePassMask()` working, and a lend that was drawn into does not. Check on the X3 and X4: one-pass on every FAST
 turn at 2.5 s and at 15 s a page; no stale frame by screenshot and by eye.
+
+**State on 2026-12-11.** The SDK's part exists past the pin: freeink-sdk #27 (`lendScratch(LendKeeps::DisplayedFrame)`
+and `endScratchLend()`), merged into `witchhunt` on 2026-12-09. Draft #1083 wraps it as `ScratchLend`; by its own
+text no lend yet ends with "the write buffer is the frame on the glass", so moving B, the lane and the bookmark parse
+is still to do, as are the host test and the device check.
 
 ## A page turn on an S3 board discards Background-B's live build
 
@@ -82,8 +88,10 @@ crossings on the X4 Pro and the Picco.
 **Open.** On the X4 the chapter build runs through the refresh of the page it drew (#813); on the Picco and the
 Murphy their drivers defer (#811). On the X3 the slice still waits: the next build line came 0.85 s after the trigger
 (20 of 20 in #813's logs). `HalDisplay::refreshLeavesBusToCard()` leaves the X3 out because its finish can read the
-painted frame (`asyncRefreshHoldsFrameBuffer()`), and the T5S3 because a host task clocks its waveform out and card
-traffic beside it has not been tried.
+painted frame (`asyncRefreshHoldsFrameBuffer()`), and the T5S3 because a host task clocks its waveform out. Card
+reads beside either waveform were measured clean on 2026-12-01 (`HalDisplay::cardReadableDuringRefresh()`: the X3's
+wake sync unchanged to the millisecond, the T5S3's HALF 46-70 ms longer). A build's card writes beside them have not
+been tried.
 
 Since #860 the UC8253's finish reads the frame only after a full sync; the UC8279d X3's finish still sends it to DTM1
 after every refresh (`Uc8279Driver::displayFinish()`). The X3 route would need that difference in the predicate
@@ -124,8 +132,9 @@ size threshold. Recommended: C, its threshold from a measurement of decode times
 **Open.** `loop()` writes the posted progress save (about 30 ms on the X3) and runs `serviceAutoSync()` (on a push
 interval a chapter parse for the XPath) before `serviceBackgroundWork()` reaches `runDeferredGrayscalePass()`.
 `stepGlyphStoreRoom()` and `stepStarredPages()` run before `stepBackgroundSectionBuild()`, so before the image lane
-(rule R4). The lane waits `IMAGE_LANE_SETTLE_MS` (300 ms) and for the pre-render (`lookAheadMayRun()`). Only the save
-was measured.
+(rule R4). The lane waits `IMAGE_LANE_SETTLE_MS` (300 ms) and for the pre-render (`lookAheadMayRun()`). Since #1003
+`loop()` also writes `state.json` and the recents once after a book's first page (`openBookkeeping_.writeOnceShown()`),
+ahead of that page's gray. Only the progress save was measured.
 
 **Next step.** Lift the order of `serviceBackgroundWork()` into a pure function and host-test it for every combination
 (gray owed, build live, picture on screen, look-ahead due: rules R1, R4); then move the steps that test shows out of
@@ -189,18 +198,21 @@ three boards.
 From the PRs' own open points; not verified here.
 
 - **#808:** not run on the X4 Pro, the T5S3 (single push in both AA modes) and the Murphy (no AA without
-  `FREEINK_MURPHY_GRAY`). A page left during the build costs the build a pass in two-pass mode (kept: One-Pass is to
-  become the default). Serial `CMD:BTN` cannot preempt a running pass; a real key at the plane gates was not tried.
+  `FREEINK_MURPHY_GRAY`). A page left during the build costs the build a pass in two-pass mode (kept: One-Pass has since
+  become the default, #1045). Serial `CMD:BTN` cannot preempt a running pass; a real key at the plane gates was not
+  tried.
 - **#811:** still blocking: the two-pass overlay, a pre-rendered page turn (150 ms of power-off under the lock per turn
   on the Picco), the reader's Indexing popup at a crossing; on the Murphy also 0.35 s at each refresh's start (reset,
-  init, planes). Not run: deep sleep with a refresh in flight, the gray sleep cover, the light-sleep guard on battery.
+  init, planes). Both figures predate the SDK changes of 2026-12-04 (freeink-sdk #15: the Picco's power-off no longer
+  waits; freeink-sdk #13: the Murphy's reset settle cut by 200 ms) and were not measured again. Not run: deep sleep with
+  a refresh in flight, the gray sleep cover, the light-sleep guard on battery.
 - **#817:** a reader settled at a pace between the one that beat the build and that plus 1.5 s gets no look-ahead
   before the chapter's last pages. Not run on the X4.
 - **#818:** with a double-press action on a page key a press stays in flight for the 300 ms window after its release,
   so a turn during a build pauses it about 0.4 s (by code; the bench has those actions off). A real key's wait was not
   measured. Touch is not counted as a press in flight.
-- **#819:** the X3's SectionBuilding popup still blocks (see the X3 and the T5S3 above). The T5S3's card traffic beside
-  the LGFX waveform.
+- **#819:** the X3's SectionBuilding popup still blocks (see the X3 and the T5S3 above). The T5S3's card writes beside
+  the LGFX waveform (reads were measured, see there).
 - **#823:** an eye check on the glass with the owner's settings: page 1 B/W, its gray about 0.7 s later while the
   chapter builds; no doubled or offset letters, a crisp status bar with no ghost digits, no residue on turns during and
   after the build. The abort path with a real key within the ~120 ms of planes. The X4's borrowed builds take the pass

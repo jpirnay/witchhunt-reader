@@ -95,7 +95,7 @@ I1 holds only while the secondary is resident and has not been reseeded since th
 refresh. The display can say whether it holds: `secondaryHoldsFrameOnScreen()` is true only while
 `frameBufferActive` holds the frame a display left on the glass, and false after a lend comes back, a
 realloc, a window update, a canvas push, a one-pass mask or an inversion (the facade's private
-`_activeMatchesGlass`). The X4's build-through asks it before seeding RED
+`_activeHoldsDisplayed`). The X4's build-through asks it before seeding RED
 (`BuildThroughGate::seedsRed()`), and `beginOnePassMask()` checks the same flag. The overlay paths
 below do not ask it yet.
 

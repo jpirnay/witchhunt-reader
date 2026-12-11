@@ -49,7 +49,8 @@ audit and left out of that PR.
   `src/activities/`). Some of them also carry an item above. The chapter lists could also use
   `overlayTitleY`.
 - OtaUpdate has hard-coded English strings (not `tr(STR_*)`): the failure reasons in
-  `OtaUpdateActivity::render`, except the two already translated.
+  `OtaUpdateActivity::render`, except the three already translated (`STR_RELEASE_METADATA_TOO_LARGE`,
+  `STR_FIRMWARE_WRONG_DEVICE`, `STR_FIRMWARE_NO_CHECKSUM`).
 - Wrong comment: `ActivityManager::begin()` says CPU 0 runs the Arduino loop task. On the S3 it runs
   on core 1 (`CONFIG_ARDUINO_RUNNING_CORE=1` in the framework's esp32s3 `sdkconfig`).
 - The SDK widget `freeink::ui::header()` overlaps title and subtitle (`subtitle` starts at

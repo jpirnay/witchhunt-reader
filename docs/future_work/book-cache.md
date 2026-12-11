@@ -3,8 +3,8 @@
 Status: open items from the cache-clear work (#538). `lib/FsHelpers/BookCache` decides what a clear keeps
 (`BookCache::Keep::ReadingState` keeps `progress.bin`, `bookmarks.bin`, `linkstack.bin`,
 `koreader_syncmethod.txt` and `overrides.bin`: `BookCache::isReadingState`); the paths below do not use
-it yet. The file browser, the web file manager and WebDAV clear a book's cache through one helper,
-`clearBookCacheIfNeeded()` (`src/BookCacheReset.h`, #781).
+it yet. The file browser, the web file manager, WebDAV and, since #883, the OPDS download clear a book's cache
+through one helper, `clearBookCacheIfNeeded()` (`src/BookCacheReset.h`, #781).
 
 ## Replacing a book still wipes its reading state
 

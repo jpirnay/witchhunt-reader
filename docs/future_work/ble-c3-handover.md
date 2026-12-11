@@ -1,6 +1,8 @@
 # Bluetooth remotes on the X3 and X4: handover (2026-11-30)
 
-For whoever continues step 7 of [ble-keyboards.md](ble-keyboards.md) (the C3) on another machine. That machine has the
+Written for whoever continued step 7 of [ble-keyboards.md](ble-keyboards.md) (the C3) on another machine. Every part
+of that step has merged since (#960, #962-#965, #1036), so this page now holds what the plan does not: the open items,
+the owner's decisions, the device-test rules for the X3 and X4, and the build setup. That machine has the
 repo, and may have the X3 and the owner's Free2. It does not have the first machine's device backups, test drivers,
 logs or session notes. Line numbers are on master `a7581c28a` (SDK pin `2dcb3f95`).
 
@@ -13,7 +15,9 @@ logs or session notes. Line numbers are on master `a7581c28a` (SDK pin `2dcb3f95
   all S3 dev and release envs). `slim`, a measurement build, has none.
 - Tested on a device: the X3 with the Free2, 2026-11-29 and 2026-11-30 (steps 7.3-7.5 of the plan), and the owner's X4,
   2026-11-30 (step 7.6: passed).
-- Both boards keep #964's CI build, as the owner asked: in app1, otadata on app1, the owner's earlier firmware still in
+- A snapshot of 2026-11-30; test builds have gone to both boards' idle slots since (2026-12-07,
+  `docs/design/lto.md`), so read otadata before trusting which slot is whose. Both boards kept #964's CI build, as the
+  owner asked: in app1, otadata on app1, the owner's earlier firmware still in
   app0 (the X3: a dev build; the X4: a release build), #964's web bundle on the card. On both the card files were put
   back and checked identical, `GET:*` too (on the X3 but for the two Bluetooth rows its old build lacked, both off).
   The NVS was not put back: the X3's saved copy holds a stale Free2 bond. The Free2 was paired with the X4 last, so
@@ -21,36 +25,25 @@ logs or session notes. Line numbers are on master `a7581c28a` (SDK pin `2dcb3f95
 - The X3 ghosting report of 2026-11-29 is a separate thread: branch `docs/x3-ghosting-handover`
   (`docs/future_work/x3-ghosting.md` there). The radio is not in the build the report is about.
 
-## Next steps
+## What is left
 
-In the plan's order. Each one is a PR against master, tested on the X3, with the X4 built.
+Steps 7.4 to 7.7 of the plan are merged, and the owner's X4 run (7.6) passed; their records are in
+[ble-keyboards.md](ble-keyboards.md), step 7. Open:
 
-1. **7.4: the radio back sooner after a build: #964.** The radio starts once the block is home and the screen has
-   settled (the page and its gray on the panel), with the 3 s as a fallback; a book's open restarts the wait. X3, a
-   press into an unbuilt chapter: radio on at +5.1-5.2 s (7.3 s before), linked by +8.6-9.0 s (10.5 s before). Left:
-   the 1.1 s the start waits for the page's redraw and gray (starting before the gray would leave that page without
-   it), and the Free2's own relink, 4-7.4 s.
-2. **7.5: the radio stopped for every Wi-Fi session on the C3: #965, merged.** What this list said before was wrong: the
-   background KOReader sync and its radio yield (`KOReaderAutoSync::heapAllowsBackgroundSession`) are compiled only
-   where `CROSSPOINT_KOREADER_AUTOSYNC` is, the S3s with PSRAM. Every Wi-Fi session on the C3 is a screen's, trims
-   first (the reclaim stops the radio) and restarts after. The step makes the stop the radio's own rule
-   (`BleRadioPolicy::runsBesideWifi`). Measured on the X3 with a KOReader sync from a book: the radio off 2.4 s before
-   Wi-Fi, back 4.7 s after the restart; the Free2 slept after ~70 s cut off and needed a key press, which still arrived.
-3. **7.6: the owner's X4 run: passed** (step 7.6 of the plan has the figures). No ghosting on turns, menus, a new
-   chapter, sleep or wake; pool peak 34,316 B of the 48,000 B block; the reader 58.7 KB free, 53.2 KB largest with the
-   radio up after a fresh boot.
-   - **Open from it (the owner):** after a chapter crossing the remote is deaf until the whole chapter is built and
-     relinked (13.9 s for 214 pages), with the first page readable after 0.64 s and no sign on screen. The owner
-     leans to a sign that the chapter is still being indexed rather than one that the remote is paused; the plan's
-     "Open from the X4 run" says what such a sign has to settle.
-4. **7.7: the release envs: merged (#1036).** Following the owner's decision of 2026-11-30 ("every test we ran seems
-   to be okay"), every release env links the radio its dev env links (`[ble_c3]` in `gh_release`/`gh_release_rc` and
-   `[ble_s3]` in all S3 release envs). `default` with the radio was 6,420,227 B on CI: 98.0 % of the 6,553,600 B app
-   slot; the C3's map pages went from 92 to 98 with it, so the font cache had six fewer. Link-time optimisation
-   (`docs/design/lto.md`) gave four back: `default` 6,156,737 B (93.9 %), 94 map pages. CI builds no release env on a
-   pull request: the release candidate build is the first to build them all.
-5. **Not tested yet:** the IDF warns that the flash-only controller may misbehave during a flash erase. No one has
+1. **The radio's return after a build (left by 7.4, #964).** The radio starts once the block is home and the screen
+   has settled (the page and its gray on the panel), with the 3 s as a fallback. X3, a press into an unbuilt chapter:
+   radio on at +5.1-5.2 s, linked by +8.6-9.0 s. Left: the 1.1 s the start waits for the page's redraw and gray
+   (starting before the gray would leave that page without it), and the Free2's own relink, 4-7.4 s.
+2. **A sign while the remote is deaf (from the X4 run, the owner to decide).** After a chapter crossing the remote is
+   deaf until the whole chapter is built and relinked (13.9 s for 214 pages), with the first page readable after
+   0.64 s and no sign on screen. The owner leans to a sign that the chapter is still being indexed rather than one
+   that the remote is paused; the plan's "Open from the X4 run" says what such a sign has to settle.
+3. **Not tested yet:** the IDF warns that the flash-only controller may misbehave during a flash erase. No one has
    tested a linked remote during a flash-area write (the font cache, the language slot) or an OTA.
+
+Size, from step 7.7 (#1036): `default` with the radio was 6,420,227 B on CI, 98.0 % of the 6,553,600 B app slot; the
+C3's map pages went from 92 to 98 with it, so the font cache had six fewer. Link-time optimisation
+(`docs/design/lto.md`) gave four back: `default` 6,156,737 B (93.9 %), 94 map pages.
 
 Owner decisions that bear on this:
 
