@@ -1,6 +1,6 @@
 # Board Support
 
-The firmware builds for six supported boards (five binaries), plus three experimental boards (eight binaries in all), from one source tree. The SDK (`freeink-sdk`, a git
+The firmware builds for eight supported boards (seven binaries), plus one experimental board (eight binaries in all), from one source tree. The SDK (`freeink-sdk`, a git
 submodule) describes each board in a `BoardProfile` in `BoardConfig.h`. The firmware reads the
 active profile through `BoardConfig::ACTIVE` and does not hardcode pins.
 
@@ -12,9 +12,10 @@ active profile through `BoardConfig::ACTIVE` and does not hardcode pins.
 | LilyGo T5S3 Pro | ESP32-S3, 8 MB PSRAM | 4.7" 960x540 parallel panel, driven through LovyanGFX | GT911 touch, capacitive Home key, one user key | `lilygo_t5s3` |
 | Murphy M3 | ESP32-S3, 8 MB PSRAM | UC8253, 416x240 | CHSC6x touch, Up, Down, Confirm | `murphy` |
 | Onyx BOOX Picco | ESP32-S3, 8 MB PSRAM | SSD1677 or SSD2677 (the driver probes), 800x480 | TMA525C touch, Power, Up, Down, slide switch, tilt sensor | `picco`, `picco_stock` |
+| Xteink X4 Classic | ESP32-S3, 8 MB PSRAM | SSD1677, UC8179 or UC8279 (probed at boot), 800x480 | seven keys, tilt sensor | `x4c` |
+| EEGO Reader A4 | ESP32-S3, 8 MB PSRAM | UC8279C, 768x552 | GSLX680 touch, Power, Up, Down | `eego_a4` |
 
-Three more boards are built as experimental: the Xteink X4 Classic, the Seeed reTerminal Sticky and the EEGO Reader
-A4 ([Experimental boards](#experimental-boards)).
+One more board is built as experimental: the Seeed reTerminal Sticky ([Experimental boards](#experimental-boards)).
 
 X3 and X4 share one binary and are told apart at boot (`HalGPIO::begin()`,
 `BoardConfig::selectDevice()`). The release env names are in
@@ -87,7 +88,7 @@ SDK, `FreeInkDisplay::PanelSel`, is in [future work](../future_work/display-and-
   assembler rejects); `[s3]` uses `WOLFSSL_SP_SMALL`. `BoardConfig.h` stops the build with
   `#error` if the selected devices span two MCU families, so an env takes exactly one of these.
 - `[x4pro_board]`, `[lilygo_board]` and the other `[<board>_board]` sections: the board, shared by its dev and
-  release envs. The envs add only the version string and log level. The experimental boards' sections sit in a block
+  release envs. The envs add only the version string and log level. The experimental board's sections sit in a block
   of their own at the end of the file.
 
 The S3 board sections extend `base` and never `firmware_tuned`; the comment on `[firmware_tuned]`
@@ -305,40 +306,18 @@ offers an SD-card install of `/update/firmware.bin` and a Restart that selects t
 only come from a dump of the unit itself: Onyx's firmware cannot be downloaded anywhere. Take one before the first
 install (`esptool --no-stub read-flash 0 ALL`, then `verify-flash` against it); restore with `write-flash 0x0`.
 
-## Experimental boards
+## Xteink X4 Classic and EEGO Reader A4
 
-Three boards are built and published before they have had the device run the supported ones get: users asked for
-binaries. Their profiles come from the SDK (vendor sources and stock-firmware dumps), and upstream CrossPoint ships
-all three. The X4 Classic and the EEGO A4 had a first run here on 2026-12-11; nobody here has run the Sticky.
+Built as experimental from 2026-11-27, without a unit; supported since 2026-12-11, when both came here. Their profiles
+come from the SDK, and upstream CrossPoint ships both: the X4 Classic since its #3279 (Justin Mitchell), the A4 since
+#3887 (Uri Tauber). The board tags (`x4c`, `eego_a4`) are upstream's, so an upstream image and ours can replace each
+other on a unit.
 
-| Board | Envs | Board tag, release files | Added upstream |
-|---|---|---|---|
-| Xteink X4 Classic: the X4 Pro's S3 board and panel stack without touch or light, seven keys | `x4c`, `x4c_gh_release[_rc]` | `x4c`: `firmware-x4c.bin`, `full-install-x4c.bin` | #3279 (Justin Mitchell) |
-| Seeed reTerminal Sticky: S3, SSD1677 800x480, GT911 touch, SD on the panel's SPI bus | `sticky`, `sticky_gh_release[_rc]` | `sticky`: `firmware-sticky.bin`, `full-install-sticky.bin` | #2481 (Justin Mitchell) |
-| EEGO Reader A4: S3, UC8279C 768x552, GSLX680 touch, Up, Down and Power keys | `eego_a4`, `eego_a4_gh_release[_rc]` | `eego_a4`: `firmware-eego_a4.bin`, `full-install-eego_a4.bin` | #3887 (Uri Tauber) |
-
-The board tags are upstream's, so an upstream image and ours can replace each other on a unit. What "experimental"
-means in practice:
-
-- CI builds the dev envs on every pull request, and a break there fails the PR like any other board.
-- `release.yml` and `release_candidate.yml` publish them with `continue-on-error`, so a failing leg leaves its images
-  out instead of stopping the release. Only a unit someone flashed with one of our builds asks this repository for
-  updates, so the OTA reaches only the people who chose to install one.
-- They are marked wherever a user picks a binary: the README, the release notes, the web flasher (`experimental` in
-  `flasher/lib.js` labels the board and shows a warning), and System Information on the device ("Board support:
-  Experimental", from `-DCROSSPOINT_EXPERIMENTAL_BOARD=1` in the board's section of `platformio.ini`).
-- The flasher does not list the Sticky: its USB port is a WCH serial bridge, and the port picker shows Espressif's
-  vendor ID only. The README gives the esptool commands.
-
-What each board needed in the firmware, beyond its envs:
+What each needed in the firmware, beyond its envs:
 
 - **X4 Classic:** `-DCP_TOUCH_UI=0`. It is the first S3 board without a digitiser, and `MappedInputManager.cpp`'s
   static assert holds that flag to `FREEINK_CAP_TOUCH`. Up is GPIO0, a boot strap; `upKeyIsBootStrap()` already moves
   the recovery combo to Down.
-- **Sticky:** nothing. Logs reach the bridge through the ROM console (`FREEINK_LOG_TRANSPORT` in the SDK); the latches
-  are held and the switched rails cut in sleep by the code every board runs. There is no USB Drive (`FREEINK_CAP_USB_MSC`
-  stays off), and the serial test API reads the native USB port, so it hears nothing. The flash size is not
-  documented; the env takes the 16 MB layout upstream ships.
 - **EEGO A4:** the Power key is active-high behind an external pull-down, so the raw reads, the pull and the deep-sleep
   wake level follow the profile (`HalGPIO::powerPinPressed()`, `configurePowerPin()`, `powerPinActiveHigh()`); every
   other board is active-low, and reads exactly as before. The panel powers down when idle through `controllerIdle()`
@@ -357,13 +336,39 @@ What ran on 2026-12-11, over USB with the serial test API unless it says otherwi
 | Hardware clock | reads; wrong until the first time sync | yes |
 | Motion sensor | sane values | none fitted |
 | Front light, Wi-Fi scan | no light; scan not run | both |
-| Touch | none fitted | injected taps and a finger on one screen |
+| Touch | none fitted | yes, by hand |
 | Four orientations | the reader page | the reader page and its bars |
 | Key hints | at the keys, as measured on the case | at the keys, as measured on the case |
 | USB Drive on Linux: 6 MB written and read back, 25 s mounted and idle, ejected, back on the serial port | yes | yes |
 | Sleep and wake, OTA, battery life | not run | not run |
 
-What is known to be missing, and what graduating a board takes: [future work](../future_work/experimental-boards.md).
+The last row is what is still owed. What else is known to be missing:
+[future work](../future_work/newer-boards.md).
+
+## Experimental boards
+
+One board is built and published before it has had the device run the supported ones get, because users asked for
+binaries: the **Seeed reTerminal Sticky** (S3, SSD1677 800x480, GT911 touch, SD on the panel's SPI bus; envs `sticky`,
+`sticky_gh_release[_rc]`; release files `firmware-sticky.bin`, `full-install-sticky.bin`). Its profile comes from the
+SDK (vendor sources), upstream ships it since #2481 (Justin Mitchell), and the board tag is upstream's. Nobody here
+has run it. What "experimental" means in practice:
+
+- CI builds the dev env on every pull request, and a break there fails the PR like any other board.
+- `release.yml` and `release_candidate.yml` publish it with `continue-on-error`, so a failing leg leaves its images
+  out instead of stopping the release. Only a unit someone flashed with one of our builds asks this repository for
+  updates, so the OTA reaches only the people who chose to install one.
+- It is marked wherever a user picks a binary: the README, the release notes, and System Information on the device
+  ("Board support: Experimental", from `-DCROSSPOINT_EXPERIMENTAL_BOARD=1` in the board's section of
+  `platformio.ini`). The web flasher has such a mark too (`experimental` in `flasher/lib.js` labels the board and
+  shows a warning), but does not list the Sticky: its USB port is a WCH serial bridge, and the port picker shows
+  Espressif's vendor ID only. The README gives the esptool commands.
+
+It needed nothing in the firmware beyond its envs. Logs reach the bridge through the ROM console
+(`FREEINK_LOG_TRANSPORT` in the SDK); the latches are held and the switched rails cut in sleep by the code every board
+runs. There is no USB Drive (`FREEINK_CAP_USB_MSC` stays off), and the serial test API reads the native USB port, so
+it hears nothing. The flash size is not documented; the env takes the 16 MB layout upstream ships.
+
+What is known to be missing, and what graduating a board takes: [future work](../future_work/newer-boards.md).
 
 ## Gotchas
 
@@ -397,7 +402,7 @@ What is known to be missing, and what graduating a board takes: [future work](..
   `HalPowerManager::enterDeepSleep()` (`ESP_EXT1_WAKEUP_ANY_HIGH` / `ESP_EXT1_WAKEUP_ANY_LOW` on
   `SOC_PM_SUPPORT_EXT1_WAKEUP` targets, and `ESP_GPIO_WAKEUP_GPIO_HIGH` / `ESP_GPIO_WAKEUP_GPIO_LOW`
   on `SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP` targets), matching light sleep's `input.powerActiveHigh`.
-  Every shipped board except the experimental EEGO A4 has an active-low power key; the EEGO A4's
+  Every shipped board except the EEGO A4 has an active-low power key; the EEGO A4's
   power key idles low behind an external pull-down and wakes on high.
 - Keep a known-good upstream build at hand. Flashing `upstream/develop` on the same board as a
   control turns a guess into a comparison; it settled the X4 Pro's dual-core crash.
@@ -435,9 +440,9 @@ pio run -e x4pro
 pio run -e lilygo_t5s3
 pio run -e murphy
 pio run -e picco
-pio run -e x4c           # experimental
+pio run -e x4c
+pio run -e eego_a4
 pio run -e sticky        # experimental
-pio run -e eego_a4       # experimental
 ```
 
 CI builds all eight envs (`.github/workflows/ci.yml`).

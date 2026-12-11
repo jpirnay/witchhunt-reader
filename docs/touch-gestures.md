@@ -4,8 +4,8 @@ title: Touch Gestures
 
 # Touch Gestures
 
-For readers with a touchscreen — the **Xteink X4 Pro**, the **LilyGo T5S3**, the **Murphy M3** and the
-**BOOX Picco**. The X3 and X4 have no digitiser and none of this applies to them.
+For readers with a touchscreen — the **Xteink X4 Pro**, the **LilyGo T5S3**, the **Murphy M3**, the
+**BOOX Picco** and the **EEGO A4**. The X3, X4 and X4 Classic have no digitiser and none of this applies to them.
 
 Everything here can be changed. The zones are fixed, but what each one *does* is a
 setting: **Settings → Controls → Gesture actions**. To see the zones and your own
@@ -108,7 +108,7 @@ Every gesture above is the default and can be amended individually under **Setti
 ### Two fingers
 
 Only on devices whose touch controller reports more than one finger: the X4 Pro and the T5S3
-(GT911) and the BOOX Picco (TMA525C, whose finger limit the firmware reads from the controller at
+(GT911), the EEGO A4 (GSLX680) and the BOOX Picco (TMA525C, whose finger limit the firmware reads from the controller at
 boot; `HalGPIO::supportsMultiTouch()`). The Murphy M3's CHSC6x reports one finger.
 
 | Gesture | Default |
@@ -131,8 +131,8 @@ So the top-left corner hold turns the reading light on and off **on every screen
 just while reading. One gesture, one meaning, wherever you are.
 
 **Double-press the Power button** for the same thing without touching the screen at all
-(the default on the X4 Pro and T5S3). Sleeping requires **holding** Power: by default, a
-single short press is ignored on the X4 Pro and T5S3, and acts as Confirm on the BOOX Picco
+(the default on the X4 Pro, T5S3 and EEGO A4). Sleeping requires **holding** Power: by default, a
+single short press is ignored on the X4 Pro, T5S3 and EEGO A4, and acts as Confirm on the BOOX Picco
 (where double-press Power is Back and the slide switch toggles the light). The Murphy M3 has
 no separate Power button and holds Confirm to sleep by default. All Power and Confirm button
 actions are defaults and can be amended individually under **Settings → Controls → Button Actions**.
@@ -156,14 +156,14 @@ works on every screen.
 
 ## 3. Per-board differences
 
-| | X4 Pro | T5S3 | Murphy M3 | BOOX Picco |
-| --- | --- | --- | --- | --- |
-| Top edge, swipe down | Reading light | Reading light | Reading light | Reading light |
-| Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars |
-| Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler |
-| Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch |
-| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press |
-| Two fingers | Yes | Yes | No | Yes |
+| | X4 Pro | T5S3 | Murphy M3 | BOOX Picco | EEGO A4 |
+| --- | --- | --- | --- | --- | --- |
+| Top edge, swipe down | Reading light | Reading light | Reading light | Reading light | Reading light, on units that have one |
+| Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars | Reader bars |
+| Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler | Light warmer / cooler |
+| Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch | Up, Down, Power |
+| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press | Boxes on the screen |
+| Two fingers | Yes | Yes | No | Yes | Yes |
 
 On a touchscreen board **without** a reading light the two vertical edges swap roles:
 the top edge becomes the reader bars (there being no light panel to put there) and the

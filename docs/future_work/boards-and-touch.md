@@ -38,8 +38,8 @@ reasons it declines.
 ## SD clock on the T5S3
 
 Open: `HalStorage::begin()` holds SD-over-SPI at 20 MHz on S3 boards whose card is on SPI and whose profile leaves
-`sd.spiHz` at 0, instead of the SDK's 40 MHz default. Of the supported boards that is only the T5S3; the X4 Pro, the
-Murphy M3 and the BOOX Picco mount over SDMMC. The experimental Sticky, an S3 with its card on SPI, is clamped too.
+`sd.spiHz` at 0, instead of the SDK's 40 MHz default. Of the supported boards that is only the T5S3; the EEGO A4's profile asks
+for 20 MHz itself, and the X4 Pro, the Murphy M3, the BOOX Picco and the X4 Classic mount over SDMMC. The experimental Sticky, an S3 with its card on SPI, is clamped too.
 
 Why it matters: if the clamp is not needed it halves SD throughput on the T5S3.
 

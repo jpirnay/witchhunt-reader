@@ -35,8 +35,8 @@ device. The second requirement is the one that catches people out.
 | LilyGo T5 S3 | ESP32-S3 | native OTG (GPIO19/20 → connector) | SPI | ✓ |
 | Murphy M3 | ESP32-S3 | native OTG | SDMMC 4-bit | ✓ |
 | BOOX Picco | ESP32-S3 | native OTG (USB Serial/JTAG until USB Drive switches the PHY to TinyUSB) | SDMMC 4-bit | ✓ |
-| Xteink X4 Classic *(experimental, `x4c`)* | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SDMMC 1-bit | ✓ |
-| EEGO Reader A4 *(experimental, `eego_a4`)* | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SPI | ✓ |
+| Xteink X4 Classic | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SDMMC 1-bit | ✓ |
+| EEGO Reader A4 | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SPI | ✓ |
 | Seeed reTerminal Sticky *(experimental, `sticky`)* | ESP32-S3 | **CH343P USB-UART bridge** | SPI | ✗ |
 
 The C3 is a hard no: `SOC_USB_OTG_SUPPORTED` is 0, so `USBMSC` does not even
