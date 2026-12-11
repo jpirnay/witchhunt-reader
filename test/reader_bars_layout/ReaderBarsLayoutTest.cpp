@@ -7,6 +7,7 @@
 // control does not. The touch boards are laid out with the light's button, which every lit board has.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -306,6 +307,72 @@ TEST(ReaderBarsLayout, TheLayoutSheetsKeysGoBackTheWayTheyCame) {
       const int16_t back = ReaderLayoutSheet::targetAcross(all, count, down, -1);
       ASSERT_GE(back, 0);
       EXPECT_EQ(all[back].row, all[i].row);
+    }
+  });
+}
+
+// Left and Right run along a row and round its ends, as in every menu: `row` in order, from its first entry back to it.
+TEST(ReaderBarsLayout, TheKeysRunRoundTheRowsOfControls) {
+  using rb::Focus;
+  const auto expectRing = [](const std::vector<Focus>& row, const bool hasLight) {
+    for (size_t i = 0; i < row.size(); ++i) {
+      const Focus next = row[(i + 1) % row.size()];
+      EXPECT_EQ(rb::focusAlong(row[i], hasLight, +1), next) << "right from " << i << " of " << row.size();
+      EXPECT_EQ(rb::focusAlong(next, hasLight, -1), row[i]) << "left to " << i << " of " << row.size();
+      EXPECT_EQ(rb::focusAlong(row[i], hasLight, 0), row[i]);
+    }
+  };
+  expectRing({Focus::Exit, Focus::Title, Focus::Star}, false);
+  expectRing({Focus::Exit, Focus::Title, Focus::Light, Focus::Star}, true);
+  expectRing({Focus::PrevChapter, Focus::GoTo, Focus::NextChapter}, false);
+  expectRing({Focus::SyncPull, Focus::SyncPush}, false);
+  // These keep their place in the row themselves.
+  for (const Focus focus : {Focus::None, Focus::Tabs, Focus::Layout, Focus::List}) {
+    EXPECT_EQ(rb::focusAlong(focus, false, +1), focus);
+    EXPECT_EQ(rb::focusAlong(focus, false, -1), focus);
+  }
+}
+
+TEST(ReaderBarsLayout, TheKeysRunRoundTheTabs) {
+  EXPECT_EQ(ReaderLayoutSheet::alongRow(0, rb::kTabCount, -1), rb::kTabCount - 1);
+  EXPECT_EQ(ReaderLayoutSheet::alongRow(rb::kTabCount - 1, rb::kTabCount, +1), 0);
+  EXPECT_EQ(ReaderLayoutSheet::alongRow(1, rb::kTabCount, +1), 2);
+  EXPECT_EQ(ReaderLayoutSheet::alongRow(1, rb::kTabCount, -1), 0);
+}
+
+TEST(ReaderBarsLayout, TheKeysRunRoundAListsRow) {
+  // One column: nothing beside a row.
+  for (uint8_t i = 0; i < 5; ++i) {
+    EXPECT_EQ(rb::listAlong(i, 5, 1, +1), i);
+    EXPECT_EQ(rb::listAlong(i, 5, 1, -1), i);
+  }
+  // Two columns, five entries: the last row holds one.
+  EXPECT_EQ(rb::listAlong(0, 5, 2, +1), 1);
+  EXPECT_EQ(rb::listAlong(1, 5, 2, +1), 0);
+  EXPECT_EQ(rb::listAlong(2, 5, 2, -1), 3);
+  EXPECT_EQ(rb::listAlong(4, 5, 2, +1), 4);
+  EXPECT_EQ(rb::listAlong(4, 5, 2, -1), 4);
+}
+
+TEST(ReaderBarsLayout, TheKeysRunRoundTheLayoutSheetsRows) {
+  forEveryLayout([](const Board&, const Laid& laid) {
+    if (laid.model.panel != rb::Panel::Layout) return;
+    ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
+    const uint8_t count =
+        ReaderLayoutSheet::targets(rb::sheetRect(laid.area, laid.model, laid.metrics), laid.metrics.sheet, all);
+    for (int16_t i = 0; i < count; ++i) {
+      // A full turn to the right visits each target of the row once and ends where it began.
+      const auto rowSize =
+          std::count_if(all, all + count, [&](const ReaderLayoutSheet::Target& t) { return t.row == all[i].row; });
+      int16_t at = i;
+      for (int n = 0; n < rowSize; ++n) {
+        EXPECT_TRUE(n == 0 || at != i);
+        const int16_t next = ReaderLayoutSheet::targetAlong(all, count, at, +1);
+        EXPECT_EQ(all[next].row, all[i].row);
+        EXPECT_EQ(ReaderLayoutSheet::targetAlong(all, count, next, -1), at);
+        at = next;
+      }
+      EXPECT_EQ(at, i);
     }
   });
 }
