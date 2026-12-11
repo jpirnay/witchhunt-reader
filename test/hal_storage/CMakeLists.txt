@@ -4,6 +4,7 @@
 add_executable(HalStorageTest
   HalStorageTest.cpp
   ${REPO_ROOT}/lib/hal/HalStorage.cpp
+  ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
 )
 set_source_files_properties(${REPO_ROOT}/lib/hal/HalStorage.cpp PROPERTIES COMPILE_OPTIONS "-fno-exceptions")
 
@@ -11,6 +12,7 @@ target_include_directories(HalStorageTest BEFORE PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs
 )
 target_include_directories(HalStorageTest PRIVATE
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/hal
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/test/shims

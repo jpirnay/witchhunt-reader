@@ -232,6 +232,9 @@ class HalFile : public Print {
   // Measured on the X3, 2026-11-13: 37,031 calls for 36 KB of CSS at a book's first open.
   size_t write(const uint8_t* buf, size_t count) override;
   size_t write(uint8_t b) override;
+  // Cuts the file, open for writing, to its first `length` bytes, and leaves the position there. False for a length
+  // past its end.
+  bool truncate(uint64_t length);
   bool rename(const char* newPath);
   bool getModifyDateTime(uint16_t* pdate, uint16_t* ptime);
   bool getCreateDateTime(uint16_t* pdate, uint16_t* ptime);

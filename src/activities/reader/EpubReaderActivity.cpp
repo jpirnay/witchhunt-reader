@@ -41,6 +41,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <RecordFile.h>
 #include <SdCardFont.h>
 #include <Utf8.h>
 #include <esp_heap_caps.h>
@@ -6763,12 +6764,6 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
                                                   const std::optional<uint16_t> paragraphIndex,
                                                   const std::optional<EpubProgressRecord::Shown>& shown,
                                                   const std::optional<uint32_t> visibleOffset) {
-  FsFile f;
-  if (!Storage.openFileForWrite("ERS", cachePath + "/progress.bin", f)) {
-    LOG_ERR("ERS", "Failed to open progress cache: %s", cachePath.c_str());
-    return false;
-  }
-
   EpubProgressRecord record;
   record.spineIndex = spineIndex;
   record.page = currentPage;
@@ -6779,9 +6774,7 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   record.visibleOffset = visibleOffset;
   uint8_t data[EpubProgressRecord::kMaxSize] = {};
   const size_t size = record.encode(data);
-  f.write(data, size);
-  f.close();
-  return true;
+  return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
 void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount,
