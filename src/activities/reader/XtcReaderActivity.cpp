@@ -329,6 +329,7 @@ void XtcReaderActivity::renderPage() {
     // restores the write buffer and the driver's baseline from the BW page on screen. Hand-rolled, a failed row
     // returned with the LSB plane uploaded and a plane in the write buffer, and the next FAST diffed against it.
     bool rowFailed = false;
+    const OverlayFullToneScope fullTone(true);
     const auto gt = renderer.renderGrayscalePlanesSequential(
         [&](const GfxRenderer::RenderMode mode) {
           const auto mask = mode == GfxRenderer::GRAYSCALE_LSB ? xtc::XtcPageRowStream::GrayMask::DarkOnly

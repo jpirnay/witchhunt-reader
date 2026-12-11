@@ -267,6 +267,9 @@ class HalDisplay {
   // True while a book page is rendered and shown: panels with a reading waveform (the Picco's) use it. It does
   // not switch one-pass text on. See ReaderUtils::ReaderRefreshScope.
   void setReaderRefresh(bool reading);
+  // Every gray level in the gray passes drawn over a black and white frame. The EEGO A4's panel otherwise draws the
+  // dark one black, which suits text and costs a picture a tone. No-op elsewhere. Held by OverlayFullToneScope.
+  void setOverlayFullTone(bool fullTone);
   // One-pass text on a board without the memory to stage planes (the X3, the X4): see
   // FreeInkDisplay::beginOnePassMask(). The mask is the buffer that held the frame on screen; null sends the
   // caller down its two-pass path.
@@ -399,3 +402,12 @@ class HalDisplay {
 };
 
 extern HalDisplay display;
+
+// Holds every gray level of the panel for a picture's gray pass, or not when `on` is false (a page of text).
+// From CrossPoint Reader's FullToneScope (EpubReaderActivity, Justin Mitchell).
+struct OverlayFullToneScope {
+  explicit OverlayFullToneScope(const bool on) { display.setOverlayFullTone(on); }
+  ~OverlayFullToneScope() { display.setOverlayFullTone(false); }
+  OverlayFullToneScope(const OverlayFullToneScope&) = delete;
+  OverlayFullToneScope& operator=(const OverlayFullToneScope&) = delete;
+};

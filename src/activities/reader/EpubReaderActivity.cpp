@@ -1626,6 +1626,7 @@ void EpubReaderActivity::runDeferredGrayscalePass() {
   // aborts per element, and a bailed plane forces the pass to abort regardless of what the
   // predicate says — never let a partially drawn plane reach the panel.
   bool planeAborted = false;
+  const OverlayFullToneScope fullTone(imagesGray);
   const auto gt = renderer.renderGrayscalePlanesSequential(
       [&](GfxRenderer::RenderMode) {
         if (!pagePtr->renderTextOnly(renderer, fontId, marginLeft, contentTop, /*abortable=*/true)) {
@@ -7337,6 +7338,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     bool planeAborted = false;
     // Only a reader who is flipping is waited for, and no longer than the pass can still be stopped (AaSettle).
     const uint32_t settleMs = AaSettle::waitMs(passTurnGapMs_, BG_BUILD_BORROW_QUIET_MS, inlineGrayTailMs_);
+    const OverlayFullToneScope fullTone(imagesGray);
     const auto gt = renderer.renderGrayscalePlanesInterleaved(
         [&](GfxRenderer::RenderMode) {
           if (!pagePtr->renderTextOnly(renderer, aaFontId, orientedMarginLeft, contentTop, /*abortable=*/true)) {
@@ -7827,6 +7829,7 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
     // per-element abort translates directly into saved wall-clock on both devices.
     bool planeAborted = false;
     const bool imagesGray = imagesTakeGrayPass(page);
+    const OverlayFullToneScope fullTone(imagesGray);
     const auto gt = renderer.renderGrayscalePlanesSequential(
         [&](GfxRenderer::RenderMode) {
           if (!page.renderTextOnly(renderer, fontId, orientedMarginLeft, contentTop, /*abortable=*/true)) {

@@ -332,6 +332,8 @@ void HalDisplay::restPanel() {
   einkDisplay.controllerIdle();
 }
 
+void HalDisplay::setOverlayFullTone(const bool fullTone) { einkDisplay.setOverlayFullTone(fullTone); }
+
 void HalDisplay::deepSleep() {
   HalSpiBus::Lock spiLock;
   einkDisplay.deepSleep();

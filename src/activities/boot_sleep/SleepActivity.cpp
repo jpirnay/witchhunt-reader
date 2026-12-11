@@ -9,6 +9,7 @@
 #include <Epub/converters/PngToFramebufferConverter.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
+#include <HalDisplay.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <ImageScale.h>
@@ -700,6 +701,7 @@ void SleepActivity::renderSleepScreen() {
   if (SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::OVERLAY) {
     renderer.setOrientation(GfxRenderer::Portrait);
   }
+  const OverlayFullToneScope fullTone(true);  // the pictures' grays
   switch (SETTINGS.sleepScreen) {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):
       return renderBlankSleepScreen();
