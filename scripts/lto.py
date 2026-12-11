@@ -72,12 +72,13 @@ try:
 except NameError:
     env = None
 
-# pioarduino's core rebuild (espidf.py, ARDUINO_LIB_COMPILE_FLAG=Build) runs the extra scripts too; it compiles the
-# ESP-IDF itself, which stays out of LTO.
+# pioarduino's core rebuild runs the extra scripts too; it compiles the ESP-IDF itself, which stays out of LTO: its link
+# has no LTO plugin. scripts/patch_pioarduino_cache.py says whether this run is one. ARDUINO_LIB_COMPILE_FLAG=Build,
+# which the post: scripts read, comes too late for a pre: script.
 if (
     env is not None
     and option_enabled(env.GetProjectOption("custom_lto", "no"))
-    and env.get("ARDUINO_LIB_COMPILE_FLAG") != "Build"
+    and not env.get("CP_REBUILDS_CORE")
 ):
     PROJECT_DIR = os.path.realpath(env.subst("$PROJECT_DIR"))
     EXCLUDED = option_names(env.GetProjectOption("custom_lto_exclude", ""))
