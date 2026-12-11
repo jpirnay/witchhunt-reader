@@ -2,6 +2,167 @@
 
 User-facing changes only. Full commit history is in git log.
 
+## 2.57 — 2026-12-11
+
+**The X4 Classic and the EEGO A4 are supported boards, TrueType text is fitted to the pixel grid, and an X4 no longer
+stacks pages while a chapter is laid out.** Books lay out line breaks, block quotes, `text-transform` and blank scene
+breaks as they ask, Greek books are hyphenated, the reading statistics can leave short sessions out, and the reading
+position survives a power cut on an exFAT card.
+
+Read the upgrade notes at the end of this section before you update.
+
+### Boards
+
+- **The Xteink X4 Classic and the EEGO Reader A4 are supported boards.** Units are here now, and both have run Home,
+  the Library, the settings, reading in all four orientations, pictures, tables and USB Drive. They lose the
+  experimental mark in System Information and the web flasher. Not tried yet: updates over Wi-Fi, battery life, and
+  sleep and wake on the X4 Classic. See
+  [Board Support](docs/contributing/board-support.md#xteink-x4-classic-and-eego-reader-a4).
+- **EEGO A4, faster pages:** a text page goes out in one refresh instead of a black-and-white one and a gray one:
+  0.69 s from the key press to the finished page instead of 2.2 s. A page with pictures still takes about 2.2 s.
+- **EEGO A4, the screen:** an even four-level gray waveform, so pictures get all four grays, and the panel's own VCOM
+  voltage instead of the one value the stock firmware sends every panel. The reader measures it on the first three
+  sleeps on USB power, which take about 10 s longer each. The panel powers down 0.6 s after every refresh, which
+  CrossPoint found keeps it from fuzzing.
+- **EEGO A4, the corners:** the case covers the panel's rounded corners, so the header's clock and battery, the
+  reader's status bar, the weather footer and the sleep and wake icons now keep clear of them.
+- **EEGO A4, deep sleep:** the touch controller is switched off instead of scanning on.
+- **X4 Classic:** Fast text anti-aliasing and 16-level sleep pictures on a unit with a UC8179 panel, as on the X4 Pro.
+  A page turn settles in 1.15 s instead of 1.69 s.
+- **Both:** the button hints are drawn at the keys, as measured on the case. They were drawn nowhere near them.
+
+### Screen
+
+- **X4: pages no longer stay under the next ones while a chapter is laid out** (#1067). On an X4 whose screen
+  controller leaves its "RAM ping-pong" off, the pages turned while the next chapter was built stacked on the glass. The
+  reader now turns it on at boot, and draws those pages against the page on the screen in any case. On every X4, the
+  page shown when a chapter build ended could stay faintly under the page after it, and Book Search could leave an
+  earlier list behind in the same way.
+- **X3 and X4: a page turned to while a chapter is laid out gets its gray** as soon as the build ends (about 0.4 s
+  after it on the X3). It stayed black and white until the next turn. This happens near the end of a chapter when the
+  next one is not laid out yet, for example right after you open a book there or jump to it.
+
+### Fonts and text
+
+- **TrueType and OpenType fonts are fitted to the pixel grid.** A stroke whose edges fell inside pixels drew as two
+  gray columns, and the same stroke took a different weight in each letter. Now each stem gets one width and a place
+  on the grid, and the baseline, x-height and cap height fall on whole pixels. Chinese, Japanese and Korean strokes
+  gain most. Devanagari and Bengali are fitted to their headline, Arabic to its baseline and Myanmar to its top line.
+  On the X4 Pro's panel the fitted text measures as FreeType's auto-hinter draws it, for 8 KB of flash where the
+  auto-hinter would take 62 KB. It is always on, up to 48 px per em. A letter takes about 1.3 to 1.5 times as long
+  to draw the first time on the X3, and nothing more once it is in the font's store.
+- **Greek books are hyphenated** with the new **Hyphenation-Greek** pack in the Font Manager (2 KB), for monotonic
+  and polytonic spelling. Ancient Greek (`grc`) is not hyphenated. Greek letters now count as the letters of a word,
+  so soft hyphens break Greek words and Bionic Reading works on them.
+- **German hyphenation with a TrueType font on the X3 and X4:** a book could be laid out without hyphenation, because
+  the font's glyph store left too little room to map the German patterns. The store now leaves room for the largest
+  hyphenation pack on the card. Should it still run short, the book reads the patterns from the card; its chapters
+  then lay out about five times slower.
+- **Dictionary definitions in a script the dictionary font lacks** (Burmese, for example) are drawn in your reading
+  font when it has the letters, and a plain-text definition in an Indic, Myanmar or Arabic script is shaped. The 26
+  script fonts in the Font Manager now carry the phonetic alphabet, so a pronunciation keeps all its letters. The
+  Font Manager offers them as updates, 16 to 22 KB larger each.
+- **Dictionary markers:** ❍ ❏ ❐ ❑ draw as • and ⧼ ⧽ as ‹ ›, in any font that lacks them, instead of a box. An
+  English–Burmese dictionary marks its examples with them, and the Oxford Dictionary of English heads its sections
+  ⧼PHRASES⧽ and ⧼DERIVATIVES⧽.
+
+### Reading
+
+- **A line break (`<br>`) takes no paragraph spacing.** With Extra Paragraph Spacing on, which is the default, each
+  line of verse or of an address got the gap meant for the end of a paragraph.
+- **A block quote is indented** by one em on each side, less on a narrow column, when the book gives it no margin of
+  its own.
+- **CSS `text-transform` works:** uppercase, lowercase and capitalize. Turkish and Azerbaijani keep their dotted and
+  dotless i, and Greek capitals drop their accents. ß stays ß in capitals.
+- **A scene break drawn as an invisible `<hr>`** keeps the space the book gives it: its height, padding and margins.
+  The paragraphs around it sat directly on top of each other (#1081).
+- **In the reader bars, Left and Right go round the ends of a row**, as in every other menu: Left on Navigation goes
+  to More.
+
+### Reading statistics
+
+- **Minimum Session Time** (Settings → System, under Reading Stats: Off, 10 s, **30 s**, 1 min, 2 min). A session
+  shorter than this is not recorded: no time, pages, progress, streak day or "last read". It covers the book the
+  reader reopens at start-up that you leave a few seconds later.
+- **Idle Time Threshold** (30 s, 1 min, **90 s**, 2 min, 5 min, 10 min): the most time one page counts. It was a fixed
+  90 s, which stays the default.
+- Both are on the web settings page too.
+
+### Keeping your place
+
+- **The reading position survives a power cut during a save.** On an exFAT card, a reset or power cut at the wrong
+  moment left the position file empty, and the book reopened at its start. Each save now writes over the old record.
+- **A newer copy of a book keeps its place.** A book replaced at the same path, from a computer, the web page,
+  WebDAV, Calibre or OPDS, opened at page one with no bookmarks. It now keeps its position, bookmarks and per-book
+  settings. Deleting a book on the reader or over the web still clears them, and so does the web page's Optimize when
+  it splits chapters. A different book saved under an old one's name opens at the old one's position, or at its start
+  if that lies past its end; **Delete Book Cache** resets it.
+- **A book index cut short by a full card is no longer used.** A first open on a card that filled up left a
+  `book.bin` with records missing, and every later open used it. Such a file already on the card is built again, and
+  a book whose index does not fit on the card now does not open, where it opened with chapters missing.
+
+### Pictures
+
+- **A true-colour BMP's palette is ignored:** it is a hint for screens with a palette. A BMP with black and white in
+  it drew banded instead of dithered, and one with more than 256 entries did not open.
+- BMPs are read from the card up to 8 KB at a time instead of a row at a time.
+
+### Web page
+
+- **Uploads work behind an HTTPS proxy.** The browser refused the page's `ws://` connection there, and the File
+  Manager did not fall back to uploading over HTTP.
+- The user guide no longer names hotspot mode as the safe choice on an untrusted network: the hotspot has no password.
+
+### System Information
+
+- **Battery capacity:** on the boards with a BQ27220 battery gauge (X3, LilyGo T5 S3, Sticky), the Battery section
+  shows the remaining, full-charge and design capacity in mAh (**Left / full / design**).
+
+### Languages
+
+- **Board support** and **Experimental** are translated in all 29 languages. Russian now shows the overall
+  percentage in KOReader sync's page line, Turkish and Vietnamese say "Last finished" where English does, and the
+  Reading Stats row that counts finished books reads "Finished". Seven Ukrainian strings are reworded.
+
+### Upgrade notes
+
+- **Check for updates on 2.51 to 2.56 installs 2.57.** On 2.38 to 2.50, install once by hand, as under 2.51.
+- **Books are laid out again.** Each EPUB reads its CSS and lays out its chapters again the first time you open it,
+  for the line breaks, block quotes, `text-transform`, scene breaks and Greek. TXT and Markdown indexes are kept.
+- **TrueType and OpenType reading fonts install again once**, at their first load after the update, for the stem
+  fitter. On the X3 and X4 with a large hyphenation pack on the card (German, for example), the font's store now
+  leaves room for the patterns and holds fewer letters: about 2,600 fewer beside German on the X4.
+- **Minimum Session Time starts at 30 s**, so a session shorter than that is no longer counted. Choose **Off** to
+  count every session.
+- **Greek hyphenation:** 2.56 already lists the Greek pack in the Font Manager and can install it, but only 2.57 uses
+  it.
+- **Languages:** the battery capacity row, Minimum Session Time and Idle Time Threshold exist in every language and
+  arrive with the language-pack update **Check for updates** offers; until then they show in English. They are
+  machine-translated, and corrections are welcome.
+- **Which file:** `firmware.bin` (X3, X4) or `firmware-<device>.bin` for the card (`x4pro`, `lilygo`, `murphy`,
+  `picco`, `x4c`, `eego_a4`, and the experimental `sticky`), `full-install-<device>.bin` at 0x0.
+
+### With thanks to
+
+- **Justin Mitchell**, whose Free-Ink changes give the EEGO A4 its even grays and its own VCOM voltage, and whose
+  CrossPoint work its corners follow (crosspoint-reader #3986); with **Uri Tauber**, `text-transform`
+  (crosspoint-reader #4712).
+- **Julia Nguyen** (CrossInk): the session minimum and Idle Time Threshold of the reading statistics, the line break
+  and block quote fixes, and the checks that keep a cut-short `book.bin` or a cut save from losing your place.
+- **Eszter Schuffert** (matcha-reader #925 and #825, the latter inspired by **cappuccino8080**'s fork): a reading
+  position that survives a cut save, and a replaced book that keeps its place.
+- **Uri Tauber** (crosspoint-reader #4580, true-colour BMPs), **Jesse Vincent** (crosspoint-reader #4653, #4654) and
+  **gkaindl** with Uri Tauber (crosspoint-reader #4575): the BMP and picture work.
+- **kanavnet** (crosspoint-reader #4684, uploads behind HTTPS) and **KymAndriy** (crosspoint-reader #4624, Ukrainian).
+- **Dimitrios Filippou**, whose Greek hyphenation patterns (hyph-utf8) the Greek pack is made from, by way of Typst's
+  hypher.
+- **anoniemuz-beep**, who reported the X4's stacked pages (#1067) and tested the fix builds on their X4; **YiN189**
+  (#1080, the Burmese dictionary), **jose-centeno** (#1081, scene breaks), **apizzio** (#1084) and **WaRoarr** (#84),
+  who asked for the reading statistics settings, and **IliaYusov** (#1064), whose battery report led to the gauge's
+  capacity row.
+
+Source-level credits remain in the relevant files.
+
 ## 2.56 — 2026-12-07
 
 **A Bluetooth page-turn remote on every board, pictures that draw right, and a quicker reader.** A Bluetooth LE remote
