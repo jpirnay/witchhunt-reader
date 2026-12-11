@@ -13,7 +13,7 @@ active profile through `BoardConfig::ACTIVE` and does not hardcode pins.
 | Murphy M3 | ESP32-S3, 8 MB PSRAM | UC8253, 416x240 | CHSC6x touch, Up, Down, Confirm | `murphy` |
 | Onyx BOOX Picco | ESP32-S3, 8 MB PSRAM | SSD1677 or SSD2677 (the driver probes), 800x480 | TMA525C touch, Power, Up, Down, slide switch, tilt sensor | `picco`, `picco_stock` |
 | Xteink X4 Classic | ESP32-S3, 8 MB PSRAM | SSD1677, UC8179 or UC8279 (probed at boot), 800x480 | seven keys, tilt sensor | `x4c` |
-| EEGO Reader A4 | ESP32-S3, 8 MB PSRAM | UC8279C, 768x552 | GSLX680 touch, Power, Up, Down | `eego_a4` |
+| EEGO Reader A4 | ESP32-S3, 8 MB PSRAM | UC8279C, 768x552 | GSLX680 touch, capacitive Home key, Power, Up, Down | `eego_a4` |
 
 One more board is built as experimental: the Seeed reTerminal Sticky ([Experimental boards](#experimental-boards)).
 
@@ -341,7 +341,7 @@ What ran on 2026-12-11, over USB with the serial test API unless it says otherwi
 | Hardware clock | reads; wrong until the first time sync | yes |
 | Motion sensor | sane values | none fitted |
 | Front light, Wi-Fi scan | no light; scan not run | both |
-| Touch | none fitted | yes, by hand |
+| Touch | none fitted | yes, by hand; the Home key not tried |
 | Four orientations | the reader page | the reader page and its bars |
 | Key hints | at the keys, as measured on the case | at the keys, as measured on the case |
 | USB Drive on Linux: 6 MB written and read back, 25 s mounted and idle, ejected, back on the serial port | yes | yes |

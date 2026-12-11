@@ -23,11 +23,12 @@ BOARDS" line in `platformio.ini` without `-DCROSSPOINT_EXPERIMENTAL_BOARD=1`, an
 
 ## EEGO A4: to check on the unit
 
-- **The touch key off the glass.** The profile says the touch panel reports one (`hasHomeKey`), so a tap of it is
-  Confirm and a hold Back. Whether the unit here has such a key has not been checked, and it matters: with the flag
-  set, Power does not stand in for Confirm and Back, and Touch Lock counts on the key to be switched off again
-  (`CrossPointSettings::touchLockCanBeLifted()`). Without the key, Touch Lock would leave no way to confirm. A tap on
-  it logs `[BTN] HOMEKEY`; if nothing does, the A4 takes the Picco's way, where Power stands in.
+- **The round touch key below the screen.** The unit here has it; nobody has pressed it on our firmware yet. A tap
+  should be Confirm and a hold Back, each logged as `[BTN] HOMEKEY`. The driver knows the key by one raw position of
+  the touch controller (`pollGslx680()`: 0x3a0, 0x20, the one the stock firmware tests for), and drops everything
+  else past the glass. It matters more than a shortcut would: with the profile's `hasHomeKey` set, Power does not
+  stand in for Confirm and Back, and Touch Lock counts on the key to be switched off again
+  (`CrossPointSettings::touchLockCanBeLifted()`).
 - **Taps while the reader idles on battery.** Off USB the A4 light-sleeps between 50 ms polls, and only Power is armed
   as a wake. The boards whose touch cannot wake the chip stay awake instead, but that test sits under
   `BoardConfig::hasPwmFrontlight()` (`HalPowerManager::lightSleep()`), which the A4's I2C light does not meet. To

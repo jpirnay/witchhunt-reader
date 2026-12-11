@@ -219,14 +219,15 @@ Single and double Power can be changed under **Settings → Controls → Button 
 
 ### EEGO Reader A4
 
-Three keys and a touch screen: **Power** on the top edge, **Up** and **Down** on the right one. There is no Back or
-Confirm key: tap what you want, or a box at the edge of the screen.
+Three keys and a touch screen: **Power** on the top edge, **Up** and **Down** on the right one. The round,
+touch-sensitive **Home key** below the screen does the work of Back and Confirm, which have no keys of their own.
 
-<img src="docs/images/devices/eego-a4.svg" width="320" alt="EEGO Reader A4. Top edge, right of the middle: Power. Right edge, top to bottom: Up, near the top, and Down, a longer key.">
+<img src="docs/images/devices/eego-a4.svg" width="320" alt="EEGO Reader A4. Top edge, right of the middle: Power. Right edge, top to bottom: Up, near the top, and Down, a longer key. Small round Home key below the screen.">
 
 | Key | Press | Hold |
 | --- | --- | --- |
 | **Power** | Twice quickly: reading light on or off, on a unit that has one | Turn on, or sleep |
+| **Home key** | Works as **Confirm**: open the selected row. In a book: open the reader bars | Works as **Back**: go back, leave a book |
 | **Up** / **Down** | In a book: previous / next page. In a list: move up / down | In a book: previous / next chapter. In a list: jump to the first / last row |
 
 To reach the Home screen, hold the **Back** box on the screen.
@@ -292,7 +293,7 @@ with the touchscreen:
 | **LilyGo T5 S3** | Down, Power | Capacitive Home key — **tap** for Confirm, **hold** for Back |
 | **Murphy M3** | Confirm, Up, Down | **Confirm** key, and **press twice** for Back. **Hold** Confirm to sleep: there is no Power key |
 | **BOOX Picco** | Up, Down, Power, slide switch | **Power** for Confirm, and **press twice** for Back |
-| **EEGO A4** | Up, Down, Power | The boxes on the screen |
+| **EEGO A4** | Up, Down, Power | Capacitive Home key — **tap** for Confirm, **hold** for Back |
 
 The T5 S3 has no **Up** key at all. On lists that follow **[Moving through lists](#moving-through-lists)**
 the side **Up** box stands in for it, and any list pages backward with a swipe — see
@@ -350,7 +351,8 @@ When the reader asks before doing something (removing a book, clearing the cache
 update, saving a Wi-Fi password), the question has two buttons: the answer that leaves things as
 they are (**Cancel** or **No**) first, and the one that goes ahead (**Update**, **Start**, **Yes**...)
 second. Press the front button whose hint names your answer, or tap the answer on a touch screen.
-**Back** always answers **Cancel**; on the X4 Pro and the T5 S3, so does holding the Home key.
+**Back** always answers **Cancel**; on the X4 Pro, the T5 S3 and the EEGO A4, so does holding the
+Home key.
 
 A few questions have a third answer between the two, such as **Reset info** in a saved Wi-Fi
 network's options (**Cancel**, **Reset info**, **Forget**), or **Reset** when you clear a book's
@@ -746,7 +748,7 @@ A small image inside a paragraph, at most about two lines of its text tall (an i
 - **Button Actions Overview**: A read-only overview screen showing the current short/double/long press mapping for every button at a glance.
 
   <img src="docs/images/settings/button-actions-overview.png" width="460" alt="The Button Actions Overview screen on an Xteink X3, held sideways: a table listing Power, Back, Left, Right, Up, Down and Confirm buttons with their Short, Double and Long press actions.">
-- **Touch Lock** *(touch devices only)*: Touch off everywhere, books included: page turns, the reader bars, gestures and the light panel. Read and navigate by the keys alone, with a hand resting on the glass. The keys keep working, the Home key of the X4 Pro and the LilyGo T5 S3 among them, and touching the glass does not keep the device awake. Switch it off here, with a key bound to **Toggle Touch Lock**, or on the BOOX Picco with the slide switch set to "Touch". The BOOX Picco reaches this row by the keys only through a key bound to **Confirm** (a press of Power, unless you change it), so there Touch Lock stays off while nothing but touch could switch it off again: no key bound to Confirm or to **Toggle Touch Lock**, and the slide switch not set to "Touch". Taking the last of these away switches it off. "OFF" (default) / "ON".
+- **Touch Lock** *(touch devices only)*: Touch off everywhere, books included: page turns, the reader bars, gestures and the light panel. Read and navigate by the keys alone, with a hand resting on the glass. The keys keep working, the Home key of the X4 Pro, the LilyGo T5 S3 and the EEGO A4 among them, and touching the glass does not keep the device awake. Switch it off here, with a key bound to **Toggle Touch Lock**, or on the BOOX Picco with the slide switch set to "Touch". The BOOX Picco reaches this row by the keys only through a key bound to **Confirm** (a press of Power, unless you change it), so there Touch Lock stays off while nothing but touch could switch it off again: no key bound to Confirm or to **Toggle Touch Lock**, and the slide switch not set to "Touch". Taking the last of these away switches it off. "OFF" (default) / "ON".
 - **Touch Navigation** *(touch devices only)*: Whether touch does anything outside the reader — list rows, covers, the home menu, the settings tabs, the on-screen button hints. The light panel pulled down over a book counts as the book and keeps touch. "ON" / "OFF". See **[Touch Controls](#5-touch-controls)**.
 - **Touch Page Turn** *(touch devices only)*: How the reading page turns pages by touch — "Off", "Tap Zones", "Swipe", "Tap Zones (Inverted)", "Tap Zones + Swipe". It governs page turns only; the reader menu and the reading light stay reachable either way.
 - **Tap Action** *(touch devices only)*: Whether tapping a list row opens it straight away — "Activate immediately" (default) — or first selects it, "Select, then activate". A reader set up before 2.55 keeps the choice it had saved.
@@ -1372,12 +1374,11 @@ Neither can strand you:
 - With **Touch Page Turn** off, the reader bars (and through them the reader menu) are still
   reachable — by the swipe up from the bottom edge, by the centre tap, by a tap on the status
   bar, and by the Confirm button.
-- With **Touch Navigation** off, the menus are button-only. On the **X4 Pro** and **LilyGo T5 S3**,
-  Back and Confirm come from the capacitive Home key, which the firmware feeds in as *button*
+- With **Touch Navigation** off, the menus are button-only. On the **X4 Pro**, **LilyGo T5 S3** and
+  **EEGO A4**, Back and Confirm come from the capacitive Home key, which the firmware feeds in as *button*
   presses below the level this setting acts on. On the **Murphy M3** (Confirm / double-press
   Confirm) and **BOOX Picco** (Power / double-press Power), those physical buttons serve as
-  Confirm and Back by default (and can be amended individually under **Settings → Controls → Button Actions**). On
-  the **EEGO A4**, bind one to Confirm or Back there first.
+  Confirm and Back by default (and can be amended individually under **Settings → Controls → Button Actions**).
 
 | Controls (touch settings) | Gesture actions |
 | --- | --- |
@@ -1599,7 +1600,7 @@ going). The LilyGo T5 S3 has no Up key, so there the keys only dim it. Warmth is
 | | X4 Pro | LilyGo T5 S3 | Murphy M3 | BOOX Picco | EEGO A4 |
 | --- | --- | --- | --- | --- | --- |
 | Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch | Up, Down, Power |
-| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press | Boxes on the screen |
+| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press | Home key: hold / tap |
 | Top edge, swipe down | Reading light | Reading light | Reading light | Reading light | Reading light, on units that have one |
 | Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars | Reader bars |
 | Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler | Light warmer / cooler |

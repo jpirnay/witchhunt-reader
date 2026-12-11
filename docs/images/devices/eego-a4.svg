@@ -15,4 +15,8 @@
 <rect x="339" y="203.9" width="8" height="34.8" rx="2" fill="#333333"/>
 <line x1="347" y1="221.3" x2="364" y2="221.3" stroke="#333333" stroke-width="1"/>
 <text x="368" y="225.3" text-anchor="start" fill="#222222" font-size="15" font-weight="700">Down</text>
+<circle cx="240" cy="403.5" r="9" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<line x1="240" y1="412.5" x2="240" y2="447" stroke="#333333" stroke-width="1"/>
+<text x="240" y="463" text-anchor="middle" fill="#222222" font-size="15" font-weight="700">Home key</text>
+<text x="240" y="480" text-anchor="middle" fill="#222222" font-size="13">tap: Confirm, hold: Back</text>
 </svg>

@@ -162,7 +162,7 @@ works on every screen.
 | Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars | Reader bars |
 | Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler | Light warmer / cooler |
 | Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch | Up, Down, Power |
-| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press | Boxes on the screen |
+| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press | Home key: hold / tap |
 | Two fingers | Yes | Yes | No | Yes | Yes |
 
 On a touchscreen board **without** a reading light the two vertical edges swap roles:
