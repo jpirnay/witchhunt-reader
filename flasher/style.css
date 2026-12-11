@@ -200,6 +200,21 @@ label.inline {
   cursor: pointer;
 }
 
+label.inline:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.subbox {
+  margin: 0.25rem 0 0.6rem 1.4rem;
+  padding: 0.45rem 0.75rem;
+  border-left: 3px solid var(--line);
+}
+
+.subbox .row:first-child {
+  margin-top: 0;
+}
+
 select {
   font: inherit;
   flex: 1 1 14rem;

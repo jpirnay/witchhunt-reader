@@ -26,10 +26,11 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const lib = await import(path.join(ROOT, 'flasher', 'lib.js'));
+const lib = await import(pathToFileURL(path.join(ROOT, 'flasher', 'lib.js')).href);
+const serialLink = await import(pathToFileURL(path.join(ROOT, 'flasher', 'serial-link.js')).href);
 
 let failures = 0;
 function check(ok, what) {
@@ -324,6 +325,116 @@ const text = (tag) => picco.find((o) => o.tag === tag).text;
 check(text('2.53') === '2.53 - Latest (latest)' && text('2.54RC') === '2.54 RC (pre-release)' &&
   text('2.51') === '2.51 (nothing for this device)' && text('2.50') === '2.50 (nothing for this device)',
   'releases: entries carry their name (the tag when it has none) and what sets them apart');
+
+// ---- Language and hyphenation packs -------------------------------------------------------------
+
+const fakePacks = [
+  {
+    id: 'Arabic', label: 'Arabic', locales: ['ar'],
+    ui: { name: 'ar.cplang', file: 'packs/lang/ar.cplang', dest: '/.crosspoint/lang/ar.cplang', size: 14000, sha256: 'a' },
+    hyph: null,
+  },
+  {
+    id: 'German', label: 'German', locales: ['de'],
+    ui: { name: 'de.cplang', file: 'packs/lang/de.cplang', dest: '/.crosspoint/lang/de.cplang', size: 13000, sha256: 'b' },
+    hyph: { name: 'hyph-de.cphyph', file: 'packs/hyphenation/hyph-de.cphyph', dest: '/.crosspoint/hyphenation/hyph-de.cphyph', size: 206000, sha256: 'c' },
+  },
+  {
+    id: 'Greek', label: 'Greek', locales: ['el'],
+    ui: null,
+    hyph: { name: 'hyph-el.cphyph', file: 'packs/hyphenation/hyph-el.cphyph', dest: '/.crosspoint/hyphenation/hyph-el.cphyph', size: 2052, sha256: 'd' },
+  },
+  {
+    id: 'PortugueseBR', label: 'Portuguese (Brazil)', locales: ['pt-br'],
+    ui: { name: 'po.cplang', file: 'packs/lang/po.cplang', dest: '/.crosspoint/lang/po.cplang', size: 13000, sha256: 'e' },
+    hyph: { name: 'hyph-pt.cphyph', file: 'packs/hyphenation/hyph-pt.cphyph', dest: '/.crosspoint/hyphenation/hyph-pt.cphyph', size: 1085, sha256: 'f' },
+  },
+  {
+    id: 'PortuguesePT', label: 'Portuguese (Portugal)', locales: ['pt-pt', 'pt'],
+    ui: { name: 'pt.cplang', file: 'packs/lang/pt.cplang', dest: '/.crosspoint/lang/pt.cplang', size: 13000, sha256: 'g' },
+    hyph: { name: 'hyph-pt.cphyph', file: 'packs/hyphenation/hyph-pt.cphyph', dest: '/.crosspoint/hyphenation/hyph-pt.cphyph', size: 1085, sha256: 'f' },
+  },
+];
+
+check(lib.defaultPackId(fakePacks, ['de-AT', 'en-US']) === 'German',
+  'packs: base-language prefix picks German for de-AT');
+check(lib.defaultPackId(fakePacks, ['pt-BR']) === 'PortugueseBR'
+  && lib.defaultPackId(fakePacks, ['pt-PT']) === 'PortuguesePT'
+  && lib.defaultPackId(fakePacks, ['pt']) === 'PortuguesePT',
+  'packs: exact BCP-47 match distinguishes pt-BR from pt-PT/pt');
+check(lib.defaultPackId(fakePacks, ['en-US']) === 'Arabic' && lib.defaultPackId([], ['de']) === null,
+  'packs: unmatched browser language falls back to first pack; empty list returns null');
+check(lib.packOptionText(fakePacks[1]) === 'German (UI + hyphenation)'
+  && lib.packOptionText(fakePacks[0]) === 'Arabic (UI only)'
+  && lib.packOptionText(fakePacks[2]) === 'Greek (hyphenation only)',
+  'packs: option labels tell which parts each language carries');
+check(lib.selectedPackEntries(fakePacks[1], { ui: true, hyph: true }).map((e) => e.name).join(',') === 'de.cplang,hyph-de.cphyph'
+  && lib.selectedPackEntries(fakePacks[1], { ui: false, hyph: true }).map((e) => e.name).join(',') === 'hyph-de.cphyph'
+  && lib.selectedPackEntries(fakePacks[0], { ui: true, hyph: true }).map((e) => e.name).join(',') === 'ar.cplang'
+  && lib.selectedPackEntries(fakePacks[1], { ui: false, hyph: false }).length === 0,
+  'packs: selectedPackEntries returns only selected and available files');
+
+// ---- Post-flash USB transfer (serial-link.js) ---------------------------------------------------
+
+function fakeLink({ webState = 'missing', webAsset = 'web-aaaaaaaaaaaa.bin', webInstall = 'WEB_OK' } = {}) {
+  const dirs = [];
+  const written = [];
+  const cmds = [];
+  let closedHome = false;
+  return {
+    dirs, written, cmds, get closedHome() { return closedHome; },
+    async command(text) {
+      cmds.push(text.trim());
+      if (text.includes('CMD:HELP')) return 'HELP: BTN ACT STATE WEB HELP';
+      if (text === 'CMD:WEB') return `WEB:state=${webState} asset=${webAsset}`;
+      if (text === 'CMD:ACT:USB_TRANSFER') return 'ACT_OK';
+      if (text === 'CMD:STATE') return 'STATE:activity=SerialTransfer';
+      if (text === 'CMD:WEB:INSTALL') return webInstall;
+      return null;
+    },
+    async makeDir(p) { dirs.push(p); return true; },
+    async writeFile(p, data) { written.push({ path: p, len: data.length }); },
+    async write(text) { if (text === 'CMD:ACT:HOME\n') closedHome = true; },
+  };
+}
+
+const sampleBundle = { name: 'web-aaaaaaaaaaaa.bin', data: new Uint8Array([1, 2, 3]) };
+const sampleFiles = [
+  { kind: 'ui', name: 'de.cplang', dest: '/.crosspoint/lang/de.cplang', data: new Uint8Array(10) },
+  { kind: 'hyph', name: 'hyph-de.cphyph', dest: '/.crosspoint/hyphenation/hyph-de.cphyph', data: new Uint8Array(20) },
+];
+
+{
+  const link = fakeLink();
+  const res = await serialLink.installPostFlash(link, { bundle: sampleBundle, files: sampleFiles }, () => {});
+  check(res.web === 'installed' && !res.webError && res.files.length === 2 && !res.failedFiles.length
+    && res.restarted && link.closedHome
+    && link.dirs.join(',') === '/.crosspoint/lang,/.crosspoint/hyphenation'
+    && link.written.map((w) => w.path).join(',') === '/web-aaaaaaaaaaaa.bin,/.crosspoint/lang/de.cplang,/.crosspoint/hyphenation/hyph-de.cphyph',
+    'post-flash: installs web bundle and copies UI + hyphenation packs in one USB Transfer session');
+}
+{
+  const link = fakeLink({ webState: 'installed' });
+  const res = await serialLink.installPostFlash(link, { bundle: sampleBundle, files: sampleFiles }, () => {});
+  check(res.web === 'already installed' && res.files.length === 2 && res.restarted && link.closedHome
+    && link.written.map((w) => w.path).join(',') === '/.crosspoint/lang/de.cplang,/.crosspoint/hyphenation/hyph-de.cphyph',
+    'post-flash: skips already-installed web bundle and still copies language packs');
+}
+{
+  const link = fakeLink();
+  const res = await serialLink.installPostFlash(link, { bundle: null, files: [sampleFiles[1]] }, () => {});
+  check(res.web === null && res.files.length === 1 && res.restarted && link.closedHome
+    && !link.cmds.includes('CMD:WEB')
+    && link.written.map((w) => w.path).join(',') === '/.crosspoint/hyphenation/hyph-de.cphyph',
+    'post-flash: copies language packs on their own when web interface is unchecked');
+}
+{
+  const link = fakeLink({ webState: 'installed' });
+  const res = await serialLink.installPostFlash(link, { bundle: sampleBundle, files: [] }, () => {});
+  check(res.web === 'already installed' && !res.restarted && !link.closedHome
+    && !link.cmds.includes('CMD:ACT:USB_TRANSFER'),
+    'post-flash: skips USB Transfer when web is already installed and no packs are selected');
+}
 
 if (failures) {
   console.error(`${failures} check(s) failed`);

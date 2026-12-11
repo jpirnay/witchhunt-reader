@@ -145,6 +145,16 @@ export class DeviceLink {
     }
   }
 
+  // The USB Transfer screen's 'K' message: create `path` (and its parents). Returns true on OK;
+  // an existing folder returns ERR:mkdir_failed on SdFat, so callers let the subsequent writeFile
+  // decide whether the folder is usable.
+  async makeDir(path) {
+    const name = encoder.encode(path);
+    await this.write(concat(encoder.encode("CMNDK"), u16le(name.length), name));
+    const reply = await this.expectLine(["OK", "ERR"], 10000);
+    return reply === "OK";
+  }
+
   // The USB Transfer screen's 'W' message: `data` to `path` on the card, CRC-checked by the device.
   async writeFile(path, data, onProgress) {
     const name = encoder.encode(path);
@@ -201,10 +211,10 @@ export function parseFields(text) {
   return out;
 }
 
-// After a flash: wait for the firmware to answer, then write the web bundle on the USB Transfer
-// screen and install it with CMD:WEB:INSTALL. `bundle` is { name, data }, already checked against
-// its name's hash. Returns a short result text; throws with the reason when it fails.
-export async function installWebBundle(link, bundle, say) {
+// After a flash: wait for the firmware to answer, then open the USB Transfer screen once to
+// install the web bundle (when requested and not already installed) and/or copy language and
+// hyphenation packs to the SD card. Leaving the transfer screen restarts the device to Home.
+export async function installPostFlash(link, { bundle = null, files = [] }, say) {
   // The C3 boards hold their output back until the host writes (docs/serial-test-api.md); a fresh
   // install's first start can take a while, so ask again until it answers.
   let help = null;
@@ -213,17 +223,38 @@ export async function installWebBundle(link, bundle, say) {
     help = await link.command("\r\nCMD:HELP", ["HELP:"], 3000);
   }
   if (!help) throw new Error("the firmware did not answer over USB");
-  if (!help.split(" ").includes("WEB")) {
-    return "skipped: this firmware cannot install the web interface over USB (it has no CMD:WEB)";
+  const commands = help.split(" ");
+
+  let webStatus = null;
+  let webError = null;
+  let needWebWrite = false;
+  if (bundle) {
+    if (!commands.includes("WEB")) {
+      webStatus = "skipped: this firmware cannot install the web interface over USB (it has no CMD:WEB)";
+    } else {
+      const web = await link.command("CMD:WEB", ["WEB:", "WEB_ERROR"], 8000);
+      if (!web || !web.startsWith("WEB:")) {
+        webError = "no answer to CMD:WEB";
+      } else {
+        const state = parseFields(web.slice(4));
+        say(`The firmware expects ${state.asset}; its web interface is ${state.state}.`);
+        if (state.state === "installed") {
+          webStatus = "already installed";
+        } else if (state.asset !== bundle.name) {
+          webStatus = `skipped: the firmware expects ${state.asset}, this page has ${bundle.name}`;
+        } else {
+          needWebWrite = true;
+        }
+      }
+    }
   }
-  const web = await link.command("CMD:WEB", ["WEB:", "WEB_ERROR"], 8000);
-  if (!web || !web.startsWith("WEB:")) throw new Error("no answer to CMD:WEB");
-  const state = parseFields(web.slice(4));
-  say(`The firmware expects ${state.asset}; its web interface is ${state.state}.`);
-  if (state.state === "installed") return "already installed";
-  if (state.asset !== bundle.name) {
-    return `skipped: the firmware expects ${state.asset}, this page has ${bundle.name}`;
+
+  const copied = [];
+  const failedFiles = [];
+  if (!needWebWrite && !files.length) {
+    return { web: webStatus, webError, files: copied, failedFiles, restarted: false };
   }
+
   const act = await link.command("CMD:ACT:USB_TRANSFER", ["ACT_OK", "ACT_ERROR", "CMD_ERROR"], 8000);
   if (act !== "ACT_OK") throw new Error("the USB Transfer screen did not open: " + (act || "no answer"));
   // The screen takes over the port's input once it is up; until then CMD:STATE names another.
@@ -234,12 +265,52 @@ export async function installWebBundle(link, bundle, say) {
     onScreen = !!st && parseFields(st.slice(6)).activity === "SerialTransfer";
   }
   if (!onScreen) throw new Error("the USB Transfer screen did not come up");
-  say(`Writing ${bundle.name} to the card...`);
-  await link.writeFile("/" + bundle.name, bundle.data, (n, total) => say(`Writing ${bundle.name}: ${Math.floor((100 * n) / total)}%`, true));
-  say("Installing the web interface on the device...");
-  const result = await link.command("CMD:WEB:INSTALL", ["WEB_OK", "WEB_ERROR", "CMD_ERROR"], 60000);
-  // Leaving the transfer screen restarts the device to Home, whatever the result.
-  await link.write("CMD:ACT:HOME\n");
-  if (result !== "WEB_OK") throw new Error("the device did not install it: " + (result || "no answer"));
-  return "installed";
+
+  try {
+    if (needWebWrite) {
+      try {
+        say(`Writing ${bundle.name} to the card...`);
+        await link.writeFile("/" + bundle.name, bundle.data, (n, total) =>
+          say(`Writing ${bundle.name}: ${Math.floor((100 * n) / total)}%`, true));
+        say("Installing the web interface on the device...");
+        const result = await link.command("CMD:WEB:INSTALL", ["WEB_OK", "WEB_ERROR", "CMD_ERROR"], 60000);
+        if (result === "WEB_OK") webStatus = "installed";
+        else webError = "the device did not install it: " + (result || "no answer");
+      } catch (e) {
+        webError = e && e.message ? e.message : String(e);
+      }
+    }
+
+    if (files.length) {
+      const dirs = new Set();
+      for (const f of files) {
+        const slash = f.dest.lastIndexOf("/");
+        if (slash > 0) dirs.add(f.dest.slice(0, slash));
+      }
+      for (const dir of dirs) await link.makeDir(dir);
+
+      for (const f of files) {
+        try {
+          say(`Writing ${f.name} to the card...`);
+          await link.writeFile(f.dest, f.data, (n, total) =>
+            say(`Writing ${f.name}: ${Math.floor((100 * n) / total)}%`, true));
+          copied.push(f);
+        } catch (e) {
+          failedFiles.push({ file: f, error: e && e.message ? e.message : String(e) });
+        }
+      }
+    }
+  } finally {
+    // Leaving the transfer screen restarts the device to Home, whatever the result.
+    await link.write("CMD:ACT:HOME\n");
+  }
+
+  return { web: webStatus, webError, files: copied, failedFiles, restarted: true };
+}
+
+// Backwards-compatible wrapper for callers that install the web bundle on its own.
+export async function installWebBundle(link, bundle, say) {
+  const res = await installPostFlash(link, { bundle }, say);
+  if (res.webError) throw new Error(res.webError);
+  return res.web;
 }
