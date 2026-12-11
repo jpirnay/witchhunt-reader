@@ -90,9 +90,9 @@ S1 -> S2 -> S3 -> A2      merged; the app pins S3
 S3 -> S4 -> S5            merged in the SDK; the app pins neither before A3a
 A2 + S5 -> A3a -> A3, A4, A5, A6
 S3 -> S6 -> A7            S6 can start now
-S5 + PP's X4 result -> S7
+S5 + PP's X4 result -> S7  PP answered; S7's trust part built, after A3a
 A3..A6 + S7 -> A8         last
-PP                        beside the queue; decides part of S7
+PP                        answered on the X4 2026-12-11
 ```
 
 **The pin rule.** The app may not pin S4 or later without A3a in the same PR. S4 makes a gray cleanup after an
@@ -110,12 +110,12 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | A2 | app | pin S3; `ScratchLend` | #1083 | merged 2026-12-11, `dd6c16bdd` |
 | S4 | SDK | the gray cleanup takes S as baseline only while tracked | #28 | merged 2026-12-10, `becaf004`; not pinned |
 | S5 | SDK | one baseline decision per full-frame refresh | #30 | merged 2026-12-10, `7f47996f`; not pinned |
-| PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; app branch pushed |
+| PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; answered on the X4 2026-12-11 (camera suite) |
 | A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | none | built on a branch, master merged 2026-12-12; not opened |
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
 | S6 | SDK | `restoreDisplayedFrame()` | none | not started |
 | A7 | app | overlays ask for the displayed frame | none | not started |
-| S7 | SDK | the baseline model comes from the driver | none | not started |
+| S7 | SDK + app | the baseline model comes from the driver | none | the SSD1677 trust part built on branches (after A3a); the rest not started |
 | A8 | app | drop the gates' RED terms; docs | none | not started |
 
 ## The steps
@@ -213,12 +213,17 @@ the X4 uploading RED before every FAST.
   that wrote no RED were clean with it on and left the page before with it off. 2026-12-11, a diagnostics build of
   #1083: with ping-pong off, RED read back 19,653 bytes behind after a FAST, and level with the glass after Book
   Search's lends.
-- **Missing:** `check` with ping-pong on, including after a gray pass and a one-pass text frame; then `trust`; and
-  the boot log line `SSD1677 display options ... RAM ping-pong ...`, which shows `sdaReadable` lets the read through.
+- **Answered** (2026-12-11, the owner's X4, the camera suite on `test/x4-pingpong-suite`, app and SDK, pushed, no
+  PR): with ping-pong on the controller **swaps** B/W and RED after every mode-2 update, the custom-LUT refresh
+  included, so RED is the frame just shown. With the host's RED writes off, RED matched after 16 of 16 fast
+  refreshes and after the text walks (AA off, one-pass, two-pass, Dark Mode), the bars, a build-through crossing, an
+  idle turn and a restart; the glass matched the shipped path's; the controls failed. The boot log line shows
+  `sdaReadable` lets the read through. Record: [docs/design/x4-ram-ping-pong.md](../design/x4-ram-ping-pong.md).
+- **Left:** the diagnostics code itself (`readControllerPlane()` behind `sdaReadable`, the serial `CMD:EPD`) is not on
+  master; it lives on the suite branches and on `feat/plane-diagnostics` / `refactor/sda-readable`.
 - **Not answerable on the owner's Picco:** it carries the SE0400NQW47 panel with an SSD2677, which takes old and new
   in one write and has no controller-kept old plane. The Picco plane reads are parked: SDK
   `feat/picco-plane-diagnostics` (`4e6180ca`), app `parked/picco-plane-check` (`acc4d7b15`). Only the X4 can answer.
-- See also [panel-controllers/ssd1677-ram-ping-pong.md](panel-controllers/ssd1677-ram-ping-pong.md).
 
 ### A3a: one-pass AA through the reader's lends, and the S5 pin (built, no PR)
 
@@ -296,7 +301,7 @@ the frontlight panel, the forced refresh in `main.cpp`, the reader's `paintLiveO
 It is the "Framebuffer contract" and "D5" items of [display-and-refresh.md](display-and-refresh.md), whose agreed
 design (one routine, a redraw hook) it implements.
 
-### S7: the baseline model comes from the driver (not started)
+### S7: the baseline model comes from the driver (trust part built)
 
 - Every driver states its FAST baseline; S5 started with the SSD1677 and the Murphy. The others keep their own
   baseline (the X3 drivers, UC8179, UC8279 X4, SSD2677, the Picco config, the A4, LovyanGFX) and need an answer that
@@ -305,7 +310,14 @@ design (one routine, a redraw hook) it implements.
 - The audit items that need the driver's answer: `_oldPlaneCurrent` is set by seeds that the driver ignores (only the
   SSD1677 and PaperMono implement `seedPreviousFrame()`); a Picco FAST with no host frame is noted current while RED
   keeps `_piccoOld`; a FULL with `fullFromPrevious` (no profile) leaves RED holding `prev`.
-- If PP's `trust` holds: an SSD1677 with ping-pong on stops uploading RED before a FAST.
+- **Built, the trust part** (SDK `perf/ssd1677-ping-pong-baseline`, `7af9c184`; app `perf/x4-ping-pong-baseline`,
+  on A3a; pushed, no PR): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
+  facade hands it no host frame while `oldPlaneCurrent()`, loads RED from S once where it is not, and
+  `fastRefreshNeedsHostFrame()` is false on such an X4, so the reader takes the X3's paths there. The window refresh
+  sends the whole frame on a kept plane. The display simulator: 181 of 182 rows unchanged against the tip, the X4
+  SSD1677 with ping-pong on in OTP one walk better. Its PR goes after A3a's; device runs owed: the camera suite
+  against the production build, and an X3 smoke run. Record:
+  [docs/design/x4-ram-ping-pong.md](../design/x4-ram-ping-pong.md).
 
 Depends on S5 (merged), PP's X4 result for the trust part, and a device check on each board whose answer changes.
 Benefit: the UltraChip X4s, the Picco, the A4 and the T5S3 lose a needless HALF when single-buffered. With the trust,
@@ -424,8 +436,8 @@ full tables in its README):
 
 | Assumption | If wrong | Check | State |
 |---|---|---|---|
-| SSD1677 OTP mode 2 drives only pixels whose RED and BW bits differ | every X4 SSD1677 verdict | lab frame with RED = BW = a page not on the glass, `0x22 = 0xFC`: nothing moves | open |
-| ping-pong copies BW to RED after every mode-2 activation, OTP or custom LUT | the ping-pong-on rows of L4 and A3a | PP's `check`, then `trust` | partly answered: page turns 2026-12-08, the negative read 2026-12-11 |
+| SSD1677 OTP mode 2 drives only pixels whose RED and BW bits differ | every X4 SSD1677 verdict | lab frame with RED = BW = a page not on the glass, `0x22 = 0xFC`: nothing moves | in part: white over white is not driven (0.89 of a block left, 2026-12-11); black over black partly is (trail 0.01 to 0.23); the simulator keeps the stricter rule |
+| ping-pong swaps BW and RED after every mode-2 activation, OTP or custom LUT | the ping-pong-on rows of L4 and A3a, and the trust | PP's camera suite | answered 2026-12-11: swaps, also after `0xCC`; the SDK replay and the simulator model the swap |
 | which ping-pong state a given X4 is in | whether L4 is live on it | the boot log line | the owner's X4 and the #1067 reporter's: on in OTP |
 | the X3's N2OCP copies NEW to OLD after every refresh, also partial and with a LUT-register refresh | the X3's clean rows | FAST page A, B, A: no residue of B | open |
 | an UltraChip X4 at the forced 90 C bank is differential, at 30 C clean | L1 on the UltraChip X4s | lab frame at TSSET `0x5A` | open; needs an UltraChip X4 |
@@ -435,7 +447,10 @@ full tables in its README):
 
 | Branch | Repo | Head | What |
 |---|---|---|---|
-| `perf/reader-keep-lend` | app | `4148fe32d` | A3a, pushed, no PR |
+| `perf/reader-keep-lend` | app | `bd54221b4` | A3a, pushed, no PR |
+| `perf/x4-ping-pong-baseline` | app | | S7's trust part, on A3a, pushed, no PR |
+| `perf/ssd1677-ping-pong-baseline` | SDK | `7af9c184` | S7's trust part, pushed, no PR |
+| `test/x4-pingpong-suite` | app and SDK | | PP's camera suite (`tools/camera-lab/x4_pingpong.py`), pushed, no PR |
 | `feat/plane-diagnostics` | app | `eff122305` | PP's app side, pushed, no PR |
 | `refactor/sda-readable` | SDK | `dd517cb4` | PP's capability gate, pushed, no PR |
 | `feat/picco-plane-diagnostics` | SDK | `4e6180ca` | parked: the Picco plane reads |
@@ -444,11 +459,12 @@ full tables in its README):
 ## Next, in order
 
 1. **A3a:** the two steps under "Missing".
-2. **PP on the X4:** `check` and `trust`, and the boot log line. Then the SDK PR for `refactor/sda-readable` with the
-   app PR for `feat/plane-diagnostics`.
+2. **S7's trust part:** its PR after A3a merges (the SDK branch onto `witchhunt` first), and the camera suite against
+   the production build on the X4. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
+   `feat/plane-diagnostics`) are optional.
 3. **S6, then A7.** Independent of 1 and 2.
 4. **A3 to A6**, after A3a.
-5. **S7**, after PP's result.
+5. **The rest of S7**: the other drivers state their baseline.
 6. **A8.**
 
 Before every step, run the display simulator: an SDK step against its branch and the app's pin, an app step with
