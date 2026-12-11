@@ -757,7 +757,7 @@ CMD:LAB:LUT:<hex>
 CMD:LAB:REG:<hex>
 CMD:LAB:CANVAS:<gray>
 CMD:LAB:G16:<b1>,<b2>,<b3>:<w1>,<w2>,<w3>:<erase>:<paths>
-CMD:LAB:DRAW:<FULL|LUT>:<bg>:<x>,<y>,<w>,<h>,<c>;...
+CMD:LAB:DRAW:<FULL|HALF|FAST|LUT>:<bg>:<x>,<y>,<w>,<h>,<c>;...
 ```
 
 Development builds only (`#if SERIAL_TEST_API`). Drives raw panel frames and waveform parameters for
@@ -777,9 +777,9 @@ the camera lab (`tools/camera-lab/`):
   paths until the next `LAB:G16` or reboot (`setGray16Calibration()`). `<paths>` is either 16 groups of
   three digits (`0..3`: black dose, white dose, deep `0/1`, level 0 first) or a single 3-digit group
   applied to all 16 levels. Replies `LAB_OK:g16`.
-- `LAB:DRAW:<FULL|LUT>:<bg>:<x>,<y>,<w>,<h>,<c>;...` — clears to `<bg>` (`0..3`) and draws semicolon-separated
-  rectangles in panel RAM coordinates where each code `<c>` is `RED * 2 + BW`. `FULL` writes the BW plane
-  and triggers `FULL_REFRESH`; `LUT` borrows the secondary buffer for the RED plane and calls
+- `LAB:DRAW:<FULL|HALF|FAST|LUT>:<bg>:<x>,<y>,<w>,<h>,<c>;...` — clears to `<bg>` (`0..3`) and draws
+  semicolon-separated rectangles in panel RAM coordinates where each code `<c>` is `RED * 2 + BW`. `FULL`, `HALF`
+  and `FAST` draw the BW plane into the frame buffer and ship it as any screen's frame, with that refresh; `LUT` borrows the secondary buffer for the RED plane and calls
   `displayLabFrame()` with the loaded LUT. Replies `LAB_OK:<ms>`.
 
 Malformed arguments or unsupported panel paths reply `LAB_ERROR:<reason>`.
@@ -876,7 +876,9 @@ already, or the board keeps its secondary: the S3 boards). Development builds on
 CMD:EPD
 CMD:EPD:PLANES
 CMD:EPD:PINGPONG:<ON|OFF>
-CMD:EPD:TRUST:<ON|OFF>
+CMD:EPD:TRUST:<ON|OFF|FORCE>
+CMD:EPD:CLEAN
+CMD:EPD:BUFFER:<FREE|BACK>
 ```
 
 For one question from #1067: does the X4's RAM ping-pong keep RED by itself as the frame on the glass? RED is the
@@ -928,7 +930,19 @@ The reply is `EPD_TRUST:ok=0|1 trust=0|1 pp=0|1`. Trust lasts until a restart, o
 leave it on for reading: if the panel's ping-pong does not do what the bit says, pages stack on the glass. The
 read-back sees RAM, not ink, so look at the glass as well.
 
-`tools/plane_check.py` drives the reader through the paths that write the panel and reads the planes after each step.
+`EPD:TRUST:FORCE` is trust that also holds while ping-pong reads off. Nothing keeps RED then, so the pages stack on
+the glass: the fault a test of the glass must be able to see (`tools/camera-lab/x4_pingpong.py`'s `fault` arm).
+
+`EPD:CLEAN` puts the frame on the glass through a HALF refresh, the reader's pre-rendered next page given up as for a
+screenshot. Replies `EPD_CLEAN:ok`.
+
+`EPD:BUFFER:FREE` gives the secondary framebuffer back to the heap (`releaseSecondaryBuffer()`), `EPD:BUFFER:BACK`
+allocates it again. The reader leaves a buffer freed this way alone until a chapter build or a book open takes the
+released path. Reply: `EPD_BUFFER:ok=0|1 secondary=0|1 free=<bytes> largest=<bytes>`.
+
+`tools/camera-lab/x4_pingpong.py` puts the question to the X4 on the camera stand: the read-back against frames it
+computes itself, and photographs of the glass, with trust on, with today's driver, and with the fault forced
+(its docstring). `tools/plane_check.py` drives the reader through the paths that write the panel and reads the planes after each step.
 Its docstring lists the steps and the modes. `EPD` is in development builds only.
 
 ### Heap ballast: `HEAP`

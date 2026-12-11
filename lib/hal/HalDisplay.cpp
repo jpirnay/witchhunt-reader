@@ -886,9 +886,9 @@ bool HalDisplay::setRamPingPong(bool on) {
 
 bool HalDisplay::ramPingPongOn() const { return einkDisplay.ramPingPongOn(); }
 
-bool HalDisplay::setTrustRamPingPong(bool on) {
+bool HalDisplay::setTrustRamPingPong(bool on, bool evenIfOff) {
   HalSpiBus::Lock spiLock;  // a refresh still owed its finish is finished first
-  return einkDisplay.setTrustRamPingPong(on);
+  return einkDisplay.setTrustRamPingPong(on, evenIfOff);
 }
 
 bool HalDisplay::trustsRamPingPong() const { return einkDisplay.trustsRamPingPong(); }

@@ -2255,8 +2255,14 @@ void cmdLab(std::string_view arg) {
   }
   if (arg.substr(0, 5) != "DRAW:") return static_cast<void>(reply("LAB_ERROR:LUT, REG, CANVAS, G16 or DRAW"));
   arg.remove_prefix(5);
-  const bool full = arg.substr(0, 5) == "FULL:";
-  if (!full && arg.substr(0, 4) != "LUT:") return static_cast<void>(reply("LAB_ERROR:FULL or LUT"));
+  // FULL, HALF and FAST go through the display as any screen's frame does; LUT through the lab's waveform.
+  auto mode = HalDisplay::FULL_REFRESH;
+  const bool fast = arg.substr(0, 5) == "FAST:";
+  const bool half = arg.substr(0, 5) == "HALF:";
+  if (fast) mode = HalDisplay::FAST_REFRESH;
+  if (half) mode = HalDisplay::HALF_REFRESH;
+  const bool full = fast || half || arg.substr(0, 5) == "FULL:";
+  if (!full && arg.substr(0, 4) != "LUT:") return static_cast<void>(reply("LAB_ERROR:FULL, HALF, FAST or LUT"));
   arg.remove_prefix(full ? 5 : 4);
   if (!full && lab::lutLength == 0) return static_cast<void>(reply("LAB_ERROR:no lut"));
   long background = 0;
@@ -2291,7 +2297,7 @@ void cmdLab(std::string_view arg) {
   const unsigned long start = millis();
   bool shown = true;
   if (full) {
-    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+    renderer.displayBuffer(mode);
   } else {
     shown = display.displayLabFrame(bw, red, lab::lut.get());
   }
@@ -2434,24 +2440,57 @@ void replyPlanes() {
 }
 }  // namespace planecheck
 
-// EPD[:PLANES], EPD:PINGPONG:ON|OFF, EPD:TRUST:ON|OFF (docs/serial-test-api.md).
+// The frame on the glass in the write buffer, with the reader's pre-rendered next page given up (CMD:LEND:STANDING).
+void bringShownFrameToWriteBuffer() {
+  renderer.syncWriteBufferFromDisplayed();
+  activityManager.prepareFramebufferForCapture();
+}
+
+// EPD[:PLANES], EPD:PINGPONG:ON|OFF, EPD:TRUST:ON|OFF|FORCE, EPD:CLEAN, EPD:BUFFER:FREE|BACK
+// (docs/serial-test-api.md).
 void cmdEpd(const std::string_view arg) {
   std::string_view head;
   std::string_view rest;
   splitHead(arg, head, rest);
   if (head.empty() || head == "PLANES") return planecheck::replyPlanes();
-  if (head != "PINGPONG" && head != "TRUST") {
-    return static_cast<void>(reply("EPD_ERROR:expected PLANES, PINGPONG:ON|OFF or TRUST:ON|OFF, got ", head));
+  if (head == "CLEAN") {
+    RenderLock lock;
+    bringShownFrameToWriteBuffer();
+    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    return static_cast<void>(reply("EPD_CLEAN:ok"));
   }
-  if (rest != "ON" && rest != "OFF") return static_cast<void>(reply("EPD_ERROR:expected ON or OFF, got ", rest));
-  const bool on = rest == "ON";
+  if (head == "BUFFER") {
+    if (rest != "FREE" && rest != "BACK")
+      return static_cast<void>(reply("EPD_ERROR:expected FREE or BACK, got ", rest));
+    RenderLock lock;
+    bool ok;
+    if (rest == "FREE") {
+      bringShownFrameToWriteBuffer();
+      ok = renderer.releaseSecondaryBuffer();
+    } else {
+      ok = renderer.reallocSecondaryBuffer();
+    }
+    replyf("EPD_BUFFER:ok=%d secondary=%d free=%lu largest=%lu", ok ? 1 : 0, renderer.hasSecondaryBuffer() ? 1 : 0,
+           static_cast<unsigned long>(esp_get_free_heap_size()),
+           static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
+    return;
+  }
+  if (head != "PINGPONG" && head != "TRUST") {
+    return static_cast<void>(
+        reply("EPD_ERROR:expected PLANES, PINGPONG, TRUST, CLEAN or BUFFER:FREE|BACK, got ", head));
+  }
+  const bool force = head == "TRUST" && rest == "FORCE";
+  if (rest != "ON" && rest != "OFF" && !force) {
+    return static_cast<void>(reply("EPD_ERROR:expected ON or OFF, got ", rest));
+  }
+  const bool on = force || rest == "ON";
   RenderLock lock;  // between refreshes
   if (head == "PINGPONG") {
     const bool ok = display.setRamPingPong(on);
     replyf("EPD_PINGPONG:ok=%d pp=%d trust=%d", ok ? 1 : 0, display.ramPingPongOn() ? 1 : 0,
            display.trustsRamPingPong() ? 1 : 0);
   } else {
-    const bool trust = display.setTrustRamPingPong(on);
+    const bool trust = display.setTrustRamPingPong(on, force);
     replyf("EPD_TRUST:ok=%d trust=%d pp=%d", trust == on ? 1 : 0, trust ? 1 : 0, display.ramPingPongOn() ? 1 : 0);
   }
 }
