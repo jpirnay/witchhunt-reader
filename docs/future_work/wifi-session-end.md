@@ -18,9 +18,9 @@ file, and a follow-up it finds goes into a new file. Neither touches this page o
 
 ## Where things are
 
-- The design, binding for PR 2 and PR 3:
-  [spec](../superpowers/specs/2026-11-26-wifi-exit-without-reboot-design.md), "Site changes, by PR". The PR 1 plan,
-  as a pattern for the next two: [plan](../superpowers/plans/2026-11-26-wifi-exit-pr1.md).
+- The design, which PR 1 (#941), PR 2 (#942), PR 3 (#943) and the leftovers (#944) carried out:
+  [spec](../superpowers/specs/2026-11-26-wifi-exit-without-reboot-design.md), "Site changes, by PR". The PR 1 plan:
+  [plan](../superpowers/plans/2026-11-26-wifi-exit-pr1.md).
 - What was measured, and where the heap goes: [network-stack-findings.md](../network-stack-findings.md), "Wi-Fi
   session end on an ESP32-S3". In short, the first session costs about 18.8 KB once (three network tasks that
   ESP-IDF cannot stop, plus about 3.5 KB of small blocks); each later session keeps 32 B.
@@ -43,7 +43,8 @@ file, and a follow-up it finds goes into a new file. Neither touches this page o
 
 ## Checking a site on a device
 
-PR 1 ran on the Picco; any PSRAM board does. What each check looks for:
+PR 1 ran on the Picco, then on the X4 Pro and the Murphy (2026-11-27,
+[network-stack-findings.md](../network-stack-findings.md)); any PSRAM board does. What each check looks for:
 
 - **The log line.** Every session end logs `[WIFI] Session end [<tag>]: internal free=... largest=... (boot .../...,
   min 67584/24576, 2nd buffer held) -> carry on` (or `-> restart`; `not held` on the C3s, whose free figure then
@@ -60,9 +61,9 @@ PR 1 ran on the Picco; any PSRAM board does. What each check looks for:
   `WifiSessionVerdict.h`. Expect `[ERR] ... under the minimums 500000/24576; restarting`, then today's target.
 - **The C3s** must still restart at every site, with the radio fully torn down before.
 
-Flashing the Picco: it runs Onyx's stock partition table, so write only `boot_app0.bin` at 0x15000 and
-`firmware.bin` at 0xE0000 with esptool. Never `pio run -e picco -t upload`, which overwrites Onyx's bootloader and
-recovery partition.
+Flashing a Picco that runs Onyx's stock partition table: `pio run -e picco_stock -t upload` writes only the app at
+0xE0000 and otadata at 0x15000 ([board-support.md](../contributing/board-support.md), "Onyx BOOX Picco"). Never
+`pio run -e picco -t upload` on such a unit: it overwrites Onyx's bootloader and recovery partition.
 
 ## Traps
 

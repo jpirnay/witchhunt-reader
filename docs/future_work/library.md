@@ -2,8 +2,8 @@
 
 Status: open items from the Library work (#426; design in `docs/design/library-index.md`). The screen and
 the index ship without these. Each change must end flash-negative or name what it buys. Re-measure the
-`default` build (X3, X4) before relying on a budget: #868's body gives 6,178,901 B of the 6,553,600 B app
-slot on 2026-11-21.
+`default` build (X3, X4) before relying on a budget: [design/lto.md](../design/lto.md) gives 6,156,289 B of the
+6,553,600 B app slot on 2026-12-07, the build that brought link-time optimisation.
 
 ## Measure a large card
 

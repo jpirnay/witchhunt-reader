@@ -50,11 +50,12 @@ Measured with the X4 Pro probe (`spike/ble-s3-probe`, `CMD:BLE:SCAN/CONNECT/RECO
   radio, so the user guide has to say so.
 - Bonding (Just Works) 3.9-4.0 s, reconnect after a host restart 3.7 s. Keys arrive as an 8-byte keyboard report on
   report 1: Left Arrow (0x50) and Right Arrow (0x4F) in its left/right mode, release 60-90 ms after the press.
-- **The SDK drops the link on idle.** The Free2 asks for an interval of 20-30 ms, peripheral latency 10 and a 6 s
-  supervision timeout; `BleKeyboardHost` rejects every peripheral request (`onConnParamsUpdateRequest`) and keeps its own
-  12-24 / 0 / 8 s. The remote naps anyway, and the link dies by supervision timeout (HCI 0x08) about 8 s into every idle;
-  presses during the 3.7 s reconnect are lost. With the request accepted the link held 22 minutes and presses after
-  2.5 minutes idle arrived about 1 s later. The fix (PR 2, and for Free-Ink): accept the interval and latency, keep the
+- **The SDK dropped the link on idle; fixed in step 2 (#955) and upstream (Free-Ink #236, merged 2026-12-01).** The
+  Free2 asks for an interval of 20-30 ms, peripheral latency 10 and a 6 s supervision timeout; `BleKeyboardHost`
+  rejected every peripheral request (`onConnParamsUpdateRequest`) and kept its own 12-24 / 0 / 8 s. The remote napped
+  anyway, and the link died by supervision timeout (HCI 0x08) about 8 s into every idle; presses during the 3.7 s
+  reconnect were lost. With the request accepted the link held 22 minutes and presses after 2.5 minutes idle arrived
+  about 1 s later. The fix: accept the interval and latency, keep the
   supervision timeout at 8 s or more (the SDK chose 8 s for long blocking renders, ea75c718). This is likely CrossPoint
   issue #4313 ("never reconnected inside a book").
 
@@ -181,8 +182,8 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
    hold from the remote's own press and release times at the hardware buttons' 1 s; `BleRadio` injects each through
    `MappedInputManager::injectRawPress()` with the physical index the user's mapping gives the button, so remapping,
    press types, button actions, the reading statistics and the sleep timer all apply (CrossPoint's separate path is
-   #4416's bug). With it the SDK's connection-parameter fix above (`acceptPeerConnParams`, Free-Ink branch
-   `fix/ble-accept-peer-conn-params`). Swapping the two directions (the Free2's right key sends Left Arrow) is step 3's,
+   #4416's bug). With it the SDK's connection-parameter fix above (`acceptPeerConnParams`; upstream as
+   Free-Ink #236). Swapping the two directions (the Free2's right key sends Left Arrow) is step 3's,
    for all remotes; for one remote it comes with the learned keys, step 6.
 3. **Settings row and pairing screen** (merged, #956): Settings > Controls > Bluetooth Remote
    (`src/activities/settings/BleRemoteActivity`): on/off (`bleRemote`), a search that lists HID remotes first, pair,
@@ -228,7 +229,8 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       between; a reopened book reclaims too (87-186 ms), relinked 8-14 s after the open; sleep reclaims (177-186 ms).
       Text AA is skipped while the block is lent (turns 1.09 s, against 1.23 s with AA). The lend first drops the
       reader's pre-rendered page (`prepareFramebufferForCapture()`), or the next turn showed the page on screen. Flash
-      +401 KB (98 % of the slot, six map pages), static RAM +9.1 KB. (The X4 was still untested at #963; it was
+      +401 KB (98 % of the slot, six map pages; link-time optimisation has since given four pages back,
+      `docs/design/lto.md`), static RAM +9.1 KB. (The X4 was still untested at #963; it was
       validated in step 7.6 below.)
    4. The radio back after a build, once the page is on the glass (merged, #964): the block is taken again as soon as it
       is home and the screen has settled (`ActivityManager::busyReason(false)`: no frame queued or painting, and the
@@ -276,3 +278,9 @@ single-buffer session above shows what that cost).
 
 Credit for what is ported: Tuan Q. Nguyen (@martinqnguyen) and Justin Mitchell (@itsthisjustin), CrossPoint #3785 and
 #4074.
+
+Not tested: the IDF warns that the flash-only controller may misbehave during a flash erase. No one has tested a
+linked remote on the C3 during a flash-area write (the font cache, the language slot) or an OTA.
+
+Not measured, from step 4: the Picco, a wake pull and a sleep push beside a linked remote. Reconnect time is open as
+well: the Free2's own relink takes 4-7.4 s (step 7.4).

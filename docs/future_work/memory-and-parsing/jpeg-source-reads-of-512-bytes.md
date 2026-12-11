@@ -14,8 +14,8 @@ matcha-reader #245, Eszter Schuffert (eszter007).
 
 - **X4:** 0.47 ms per 512 B refill, from the dictionary's reads ([cjk.md](../cjk.md)). That is a quarter of
   matcha-reader's figure.
-- **X3, 2026-11-30:** probe build draft #969, cold decodes of six pictures, cycle counter inside `tjpgInput`. The
-  reads took 2-12 % of the decode loop, for example:
+- **X3, 2026-11-30:** probe build #969 (a draft, closed unmerged; its patch is `refs/pull/969/head`), cold decodes of
+  six pictures, cycle counter inside `tjpgInput`. The reads took 2-12 % of the decode loop, for example:
   - a 1200x1813 grey picture: 246 ms of 3,635 ms;
   - a 900x602 4:2:0 picture: 135 ms of 1,147 ms.
 
