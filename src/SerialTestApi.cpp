@@ -2418,15 +2418,19 @@ void replyPlanes() {
     snprintf(bwShown, sizeof(bwShown), "%lu", static_cast<unsigned long>(bw.vsShown));
     snprintf(redShown, sizeof(redShown), "%lu", static_cast<unsigned long>(red.vsShown));
   }
-  replyf(
-      "EPD_PLANES:bw=%08lx red=%08lx shown=%s write=%08lx bwShown=%s redShown=%s bwWrite=%lu redWrite=%lu "
-      "bytes=%lu pp=%d trust=%d current=%d secondary=%d inverted=%d frames=%lu ms=%lu",
-      static_cast<unsigned long>(bw.hash), static_cast<unsigned long>(red.hash), shown,
-      static_cast<unsigned long>(hashOf(bw.write, bw.size, bw.flip)), bwShown, redShown,
-      static_cast<unsigned long>(bw.vsWrite), static_cast<unsigned long>(red.vsWrite),
-      static_cast<unsigned long>(bw.at), display.ramPingPongOn() ? 1 : 0, display.trustsRamPingPong() ? 1 : 0,
-      display.isRedRamSynced() ? 1 : 0, display.hasSecondaryBuffer() ? 1 : 0, bw.flip ? 1 : 0,
-      static_cast<unsigned long>(display.framesShipped()), static_cast<unsigned long>(millis() - start));
+  // Longer than replyf()'s line.
+  char line[320];
+  const int n =
+      snprintf(line, sizeof(line),
+               "EPD_PLANES:bw=%08lx red=%08lx shown=%s write=%08lx bwShown=%s redShown=%s bwWrite=%lu redWrite=%lu "
+               "bytes=%lu pp=%d trust=%d current=%d secondary=%d inverted=%d frames=%lu ms=%lu",
+               static_cast<unsigned long>(bw.hash), static_cast<unsigned long>(red.hash), shown,
+               static_cast<unsigned long>(hashOf(bw.write, bw.size, bw.flip)), bwShown, redShown,
+               static_cast<unsigned long>(bw.vsWrite), static_cast<unsigned long>(red.vsWrite),
+               static_cast<unsigned long>(bw.at), display.ramPingPongOn() ? 1 : 0, display.trustsRamPingPong() ? 1 : 0,
+               display.isRedRamSynced() ? 1 : 0, display.hasSecondaryBuffer() ? 1 : 0, bw.flip ? 1 : 0,
+               static_cast<unsigned long>(display.framesShipped()), static_cast<unsigned long>(millis() - start));
+  if (n > 0) reply(std::string_view(line, std::min(static_cast<size_t>(n), sizeof(line) - 1)));
 }
 }  // namespace planecheck
 
