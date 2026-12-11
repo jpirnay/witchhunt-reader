@@ -453,3 +453,38 @@ export function bundleNameMatches(name, sha256Hex) {
   const m = /^web-([0-9a-f]{12})\.bin$/.exec(name);
   return !!m && sha256Hex.startsWith(m[1]);
 }
+
+// ---- Language and hyphenation packs -------------------------------------------------------------
+
+// Best matching pack id for the browser's preferred languages (`navigator.languages`), checking
+// exact BCP-47 tags (e.g. "pt-br") before base-language prefixes (e.g. "de-AT" -> "de"). Falls
+// back to the first offered pack when none match (English is built in and has no pack).
+export function defaultPackId(packs, browserLanguages) {
+  if (!packs || !packs.length) return null;
+  const tags = (browserLanguages || [])
+    .filter(Boolean)
+    .map((l) => String(l).toLowerCase().replace(/_/g, "-"));
+  for (const tag of tags) {
+    const exact = packs.find((p) => (p.locales || []).includes(tag));
+    if (exact) return exact.id;
+    const base = tag.split("-")[0];
+    const prefix = packs.find((p) => (p.locales || []).includes(base));
+    if (prefix) return prefix.id;
+  }
+  return packs[0].id;
+}
+
+export function packOptionText(pack) {
+  if (pack.ui && pack.hyph) return `${pack.label} (UI + hyphenation)`;
+  if (pack.ui) return `${pack.label} (UI only)`;
+  if (pack.hyph) return `${pack.label} (hyphenation only)`;
+  return pack.label;
+}
+
+export function selectedPackEntries(pack, { ui, hyph }) {
+  if (!pack) return [];
+  const out = [];
+  if (ui && pack.ui) out.push({ kind: "ui", label: `${pack.label} UI`, ...pack.ui });
+  if (hyph && pack.hyph) out.push({ kind: "hyph", label: `${pack.label} hyphenation`, ...pack.hyph });
+  return out;
+}
