@@ -4342,7 +4342,11 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
             static_cast<int16_t>(self->lineCompression.apply(self->renderer.getLineHeight(self->fontId)));
       }
       brStyle.fromBrElement = true;
+      const bool afterParagraph = !lineHasContent && !self->currentTextBlock->isEmpty();
       self->startNewTextBlockWithinElements(brStyle);
+      // The line above ended with its own element: the extra paragraph spacing under it is between two paragraphs, and
+      // stays (applyBlockTopSpacing).
+      if (afterParagraph) self->extraGapEnd_ = -1;
     } else {
       self->pushBlockStyleEntry(cssStyle);
       self->currentBlockSizeFromRoot_ = cssStyle.hasFontSizeMultiplier() && cssStyle.fontSizeRootRelative;
@@ -6355,6 +6359,14 @@ bool ChapterHtmlSlimParser::applyBlockTopSpacing() {
   // page break in addLineToPage(), which starts the new page at y = 0.
   const BlockStyle& blockStyle = currentTextBlock->getBlockStyle();
   if (!currentTextBlock->isContinuation()) {
+    // The line before a <br> was laid out as a paragraph, the extra paragraph spacing under it: the next line of the
+    // same paragraph takes it back. Here, and not left out at the <br>, for a paragraph may end in one: what follows
+    // that (a <p>, whose merge clears fromBrElement, a table, a rule) keeps the spacing. The bug and the rule are
+    // CrossInk's (30773b89, Julia Nguyen / @uxjulia), which leaves the spacing out at the <br>.
+    if (blockStyle.fromBrElement && extraGapEnd_ == currentPageNextY) {
+      currentPageNextY = static_cast<int16_t>(currentPageNextY - extraGap_);
+      extraGapEnd_ = -1;
+    }
     if (blockStyle.marginTop > 0) {
       // CSS margin collapsing: gap between adjacent blocks = max(prevMarginBottom, thisMarginTop).
       // lastBlockMarginBottom was already added after the previous block; subtract the overlap.
