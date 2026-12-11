@@ -136,8 +136,15 @@ BmpReaderError Bitmap::parseHeaders() {
 
   file.seekCur(12);  // biSizeImage, biXPelsPerMeter, biYPelsPerMeter
   colorsUsed = readLE32(file);
-  // BMP spec: colorsUsed==0 means default (2^bpp for paletted formats)
-  if (colorsUsed == 0 && bpp <= 8) colorsUsed = 1u << bpp;
+  // BMP spec: colorsUsed==0 means default (2^bpp for paletted formats). The pixels of the other formats carry their own
+  // colours, and a palette there is a hint for displays that have one: taken for the picture's, it could pass a photo
+  // for one in the panel's four grays, drawn without a dither, or refuse it for a count past 256.
+  // From crosspoint-reader PR #4580 by Uri Tauber.
+  if (bpp > 8) {
+    colorsUsed = 0;
+  } else if (colorsUsed == 0) {
+    colorsUsed = 1u << bpp;
+  }
   if (colorsUsed > 256u) return BmpReaderError::PaletteTooLarge;
   file.seekCur(4);  // biClrImportant
 
