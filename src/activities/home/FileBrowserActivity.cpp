@@ -603,7 +603,7 @@ bool FileBrowserActivity::removeDirRecursive(const std::string& fullPath) {
   if (!file.isDirectory()) {
     file.close();
     if (!Storage.remove(fullPath.c_str())) return false;
-    clearBookCacheIfNeeded(fullPath);
+    clearBookCacheIfNeeded(fullPath, BookCache::Keep::Nothing);
     return true;
   }
   file.close();
@@ -657,7 +657,7 @@ bool FileBrowserActivity::removeDirRecursive(const std::string& fullPath) {
           dir.close();
           return false;
         }
-        clearBookCacheIfNeeded(entryPath);
+        clearBookCacheIfNeeded(entryPath, BookCache::Keep::Nothing);
       }
     }
     dir.close();
@@ -1809,7 +1809,7 @@ void FileBrowserActivity::doRemove(const std::string& fullPath, const std::strin
                                // only once the book has.
                                deleted = Storage.remove(fullPath.c_str());
                                if (deleted) {
-                                 clearBookCacheIfNeeded(fullPath);
+                                 clearBookCacheIfNeeded(fullPath, BookCache::Keep::Nothing);
                                  if (withSidecars && !SidecarFiles::removeAll(fullPath)) {
                                    LOG_ERR("FBR", "Deleted %s but not all of its sidecars", fullPath.c_str());
                                  }

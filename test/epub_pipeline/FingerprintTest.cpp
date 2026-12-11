@@ -72,6 +72,24 @@ TEST_F(FingerprintFixture, ContentSwapAtSamePathRebuildsCache) {
   EXPECT_FALSE(canaryAlive()) << "cache dir was not wiped on content change";
 }
 
+// A newer copy of the book at its path, put there by a computer: it opens where the old one was left, with its
+// bookmarks. Both went with the cache.
+TEST_F(FingerprintFixture, ContentSwapKeepsTheReadingState) {
+  fs::copy_file(kBookA, bookPath);
+  ASSERT_EQ(loadTitle(), "Heading Font Size Test");
+  plantCanary();
+  for (const char* name : {"progress.bin", "bookmarks.bin"}) std::ofstream(epubCacheRoot() / name) << "kept " << name;
+
+  fs::remove(bookPath);
+  fs::copy_file(kBookB, bookPath);
+  EXPECT_EQ(loadTitle(), "Inline Font Size Test");
+  EXPECT_FALSE(canaryAlive());
+  for (const char* name : {"progress.bin", "bookmarks.bin"}) {
+    std::ifstream in(epubCacheRoot() / name);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(in), {}), std::string("kept ") + name);
+  }
+}
+
 TEST_F(FingerprintFixture, MtimeTouchKeepsCache) {
   fs::copy_file(kBookA, bookPath);
   ASSERT_EQ(loadTitle(), "Heading Font Size Test");

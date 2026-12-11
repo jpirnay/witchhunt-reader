@@ -63,12 +63,18 @@ class WebDAVHandlerTest : public ::testing::Test {
     return server;
   }
 
-  // Puts what the reader keeps for the book at `path` on the card: a cache folder with a position in it.
+  // Puts what the reader keeps for the book at `path` on the card: a cache folder with a position and the book's index.
   static std::string makeCache(const std::string& path) {
     const std::string dir = BookRelocation::cacheDirFor(path);
     Storage.putFolder(dir);
     Storage.put(dir + "/progress.bin", "where " + path + " was left");
+    Storage.put(dir + "/book.bin", "the index of " + path);
     return dir;
+  }
+  // Only the position of the book at `path` is left in its folder: a newer copy of the book was written there.
+  static bool onlyThePositionStays(const std::string& path) {
+    const std::string dir = BookRelocation::cacheDirFor(path);
+    return Storage.exists((dir + "/progress.bin").c_str()) && !Storage.exists((dir + "/book.bin").c_str());
   }
   static bool hasCache(const std::string& path) { return Storage.exists(BookRelocation::cacheDirFor(path).c_str()); }
 
@@ -217,23 +223,38 @@ TEST_F(WebDAVHandlerTest, CopyFailingOverAFileKeepsIt) {
   EXPECT_TRUE(hasCache("/Books/old.epub"));  // the book that stays keeps its cache
 }
 
-// A book copied over another kept the other's cache: its position, bookmarks and laid-out chapters, for different
-// bytes. A PUT clears what was kept for the path it writes, and so does a COPY now.
-TEST_F(WebDAVHandlerTest, CopyOverABookClearsItsCache) {
+// A book copied over another kept the other's cache, its laid-out chapters for different bytes. A PUT clears what was
+// made from the book at the path it writes, and so does a COPY now. Where the book was left stays, for the new copy.
+TEST_F(WebDAVHandlerTest, CopyOverABookClearsItsCacheAndKeepsThePosition) {
   Storage.put("/Books/old.epub", "old book");
   makeCache("/Books/old.epub");
   makeCache("/Books/novel.epub");
   EXPECT_EQ(request(HTTP_COPY, "/Books/novel.epub", nullptr, "http://reader.local/Books/old.epub").code, 204);
   EXPECT_EQ(Storage.content("/Books/old.epub"), "novel bytes");
-  EXPECT_FALSE(hasCache("/Books/old.epub"));
+  EXPECT_TRUE(onlyThePositionStays("/Books/old.epub"));
   EXPECT_TRUE(hasCache("/Books/novel.epub"));  // the source keeps its own
+  EXPECT_FALSE(onlyThePositionStays("/Books/novel.epub"));
 }
 
-// What was kept for a book deleted from that path outside the reader.
-TEST_F(WebDAVHandlerTest, CopyClearsWhatWasKeptForANewPath) {
+// What was kept for a book deleted from that path outside the reader: the same, as for one replaced outside it.
+TEST_F(WebDAVHandlerTest, CopyToANewPathClearsWhatWasMadeFromAnOlderBook) {
   makeCache("/Books/copy.epub");
   EXPECT_EQ(request(HTTP_COPY, "/Books/novel.epub", nullptr, "http://reader.local/Books/copy.epub").code, 201);
-  EXPECT_FALSE(hasCache("/Books/copy.epub"));
+  EXPECT_TRUE(onlyThePositionStays("/Books/copy.epub"));
+}
+
+TEST_F(WebDAVHandlerTest, MoveOverABookKeepsThePosition) {
+  Storage.put("/Books/old.epub", "old book");
+  makeCache("/Books/old.epub");
+  EXPECT_EQ(request(HTTP_MOVE, "/Books/novel.epub", nullptr, "http://reader.local/Books/old.epub").code, 204);
+  EXPECT_EQ(Storage.content("/Books/old.epub"), "novel bytes");
+  EXPECT_TRUE(onlyThePositionStays("/Books/old.epub"));
+}
+
+TEST_F(WebDAVHandlerTest, DeleteTakesThePositionWithTheBook) {
+  makeCache("/Books/novel.epub");
+  EXPECT_EQ(request(HTTP_DELETE, "/Books/novel.epub").code, 204);
+  EXPECT_FALSE(hasCache("/Books/novel.epub"));
 }
 
 // A cover written next to a book (novel.jpg beside novel.epub) makes that book's cached covers and thumbnails
@@ -274,12 +295,12 @@ TEST_F(WebDAVCoverTest, PutOfANewCoverDropsTheBooksThumbnails) {
 }
 
 // What COPY now matches.
-TEST_F(WebDAVHandlerTest, PutClearsTheBookCache) {
+TEST_F(WebDAVHandlerTest, PutClearsTheBookCacheAndKeepsThePosition) {
   for (const char* uri : {"/Books/novel.epub", "/Books/new.epub"}) {
     makeCache(uri);
     EXPECT_EQ(put(uri, "new").code / 100, 2) << uri;
     EXPECT_EQ(Storage.content(uri), "new") << uri;
-    EXPECT_FALSE(hasCache(uri)) << uri;
+    EXPECT_TRUE(onlyThePositionStays(uri)) << uri;
   }
 }
 

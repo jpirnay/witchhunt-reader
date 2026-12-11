@@ -217,7 +217,7 @@ void clearBookCachesInDirectory(const String& dirPath) {
       clearBookCachesInDirectory(childPath);
     } else {
       entry.close();
-      clearBookCacheIfNeeded(childPath);
+      clearBookCacheIfNeeded(childPath, BookCache::Keep::Nothing);
     }
     entry = dir.openNextFile();
   }
@@ -1826,7 +1826,7 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
                 percentOf(totalWriteTime, elapsed).text);
 
         // Clear epub cache to prevent stale metadata issues when overwriting files
-        clearBookCacheIfNeeded(filePath);
+        clearBookCacheIfNeeded(filePath, BookCache::Keep::ReadingState);
       }
     }
     state.buffer.release();
@@ -2219,7 +2219,8 @@ void CrossPointWebServer::handleDelete() const {
       // It's a file (or couldn't open as dir) — remove file
       if (f) f.close();
       success = Storage.remove(itemPath.c_str());
-      if (success) clearBookCacheIfNeeded(itemPath);  // where the book was left goes only with the book
+      if (success)
+        clearBookCacheIfNeeded(itemPath, BookCache::Keep::Nothing);  // where the book was left goes only with the book
     }
 
     if (!success) {
@@ -4223,7 +4224,7 @@ void CrossPointWebServer::fetchToSd(const String& plugin, const std::string& url
     return;
   }
   // A downloaded book replaces whatever was cached for that path.
-  clearBookCacheIfNeeded(dest);
+  clearBookCacheIfNeeded(dest, BookCache::Keep::ReadingState);
   sendJson(server.get(), 200, doc);
 }
 
@@ -4383,7 +4384,7 @@ void CrossPointWebServer::handlePluginFs() {
   if (stagedUpload.answerFailure(*server)) return;
   LOG_DBG("WEB", "plugin-fs wrote %u bytes to %s", static_cast<unsigned>(stagedUpload.written),
           stagedUpload.path.c_str());
-  clearBookCacheIfNeeded(stagedUpload.path);
+  clearBookCacheIfNeeded(stagedUpload.path, BookCache::Keep::ReadingState);
   JsonDocument doc;
   doc["ok"] = true;
   doc["path"] = stagedUpload.path.c_str();
@@ -4460,7 +4461,7 @@ void CrossPointWebServer::handleBookOpf() const {
 // original stays as <book>.bak - unless a .bak is already there, which then holds the older
 // original and is kept. keep=1 means the optimizer left the chapter list as it was: the reading
 // position and the bookmarks stay, and only what the new content makes wrong (laid-out chapters,
-// indexes, thumbnails) goes. Without it the book starts afresh, as after any re-upload.
+// indexes, thumbnails) goes. Without it the book starts afresh: its position names a chapter that moved.
 
 namespace {
 
@@ -4515,7 +4516,7 @@ void CrossPointWebServer::handleBookReplace() {
   if (keep) {
     dropLayoutCache(path);
   } else {
-    clearBookCacheIfNeeded(path);
+    clearBookCacheIfNeeded(path, BookCache::Keep::Nothing);
     GLOBAL_BOOKMARKS.removeBySourcePath(path.c_str());
   }
   LOG_DBG("WEB", "Replaced %s (%u B, %s)", path.c_str(), static_cast<unsigned>(stagedUpload.written),
@@ -4779,7 +4780,7 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
             wsLastCompleteSize = 0;
             wsLastCompleteAt = millis();
             LOG_DBG("WS", "Zero-byte upload complete: %s", filePath.c_str());
-            clearBookCacheIfNeeded(filePath);
+            clearBookCacheIfNeeded(filePath, BookCache::Keep::ReadingState);
             wsServer->sendTXT(num, "DONE");
             wsLastProgressSent = 0;
             break;
@@ -4849,7 +4850,7 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
                 elapsed, kbPerSecond(wsUploadSize, elapsed).text);
 
         // Clear epub cache to prevent stale metadata issues when overwriting files
-        clearBookCacheIfNeeded(filePath);
+        clearBookCacheIfNeeded(filePath, BookCache::Keep::ReadingState);
 
         wsServer->sendTXT(num, "DONE");
         wsLastProgressSent = 0;

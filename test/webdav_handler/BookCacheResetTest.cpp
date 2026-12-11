@@ -46,12 +46,13 @@ TEST_F(BookCacheReset, ADeletedTextBookLosesItsCache) {
   for (const char* path : {"/Books/notes.txt", "/Books/README.md", "/Books/novel.epub", "/Books/comic.xtc"}) {
     const std::string dir = book(path);
     Storage.remove(path);
-    clearBookCacheIfNeeded(std::string(path));
+    clearBookCacheIfNeeded(std::string(path), BookCache::Keep::Nothing);
     EXPECT_FALSE(Storage.exists(dir.c_str())) << path;
   }
 }
 
-// The browser's Delete cache that keeps the reading state, for every kind of book.
+// A file written in a book's place, and the browser's Delete cache that keeps the reading state: for every kind of
+// book.
 TEST_F(BookCacheReset, KeepingTheReadingStateKeepsPositionAndBookmarks) {
   for (const char* path : {"/Books/notes.txt", "/Books/novel.epub"}) {
     const std::string dir = book(path);
@@ -67,7 +68,7 @@ TEST_F(BookCacheReset, KeepingTheReadingStateKeepsPositionAndBookmarks) {
 TEST_F(BookCacheReset, ACoverSidecarDropsOnlyTheThumbnails) {
   const std::string dir = book("/Books/novel.epub");
   Storage.put("/Books/novel.JPG", "cover");
-  clearBookCacheIfNeeded(std::string("/Books/novel.JPG"));
+  clearBookCacheIfNeeded(std::string("/Books/novel.JPG"), BookCache::Keep::ReadingState);
   EXPECT_FALSE(has(dir, "cover.bmp"));
   EXPECT_FALSE(has(dir, "thumb_240.bmp"));
   EXPECT_TRUE(has(dir, "progress.bin"));
@@ -79,7 +80,7 @@ TEST_F(BookCacheReset, ACoverSidecarDropsOnlyTheThumbnails) {
 // first; this clear, which the web file manager, WebDAV and the OPDS download go through, did not.
 TEST_F(BookCacheReset, ABookIsClosedBeforeItsCacheGoes) {
   const std::string dir = book("/Books/loan.epub");
-  clearBookCacheIfNeeded(std::string("/Books/loan.epub"));
+  clearBookCacheIfNeeded(std::string("/Books/loan.epub"), BookCache::Keep::Nothing);
   ASSERT_EQ(book_protection_stub::closed.size(), 1u);
   EXPECT_EQ(book_protection_stub::closed[0].first, "/Books/loan.epub");
   EXPECT_TRUE(book_protection_stub::closed[0].second) << "closed after its cache folder was removed";
@@ -89,7 +90,7 @@ TEST_F(BookCacheReset, ABookIsClosedBeforeItsCacheGoes) {
 TEST_F(BookCacheReset, OtherFilesTouchNothing) {
   const std::string dir = book("/Books/novel.epub");
   Storage.put("/Books/novel.pdf", "not a book here");
-  clearBookCacheIfNeeded(String("/Books/novel.pdf"));
+  clearBookCacheIfNeeded(String("/Books/novel.pdf"), BookCache::Keep::ReadingState);
   EXPECT_TRUE(book_protection_stub::closed.empty());
   for (const char* name : {"progress.bin", "bookmarks.bin", "index.bin", "cover.bmp", "thumb_240.bmp"}) {
     EXPECT_TRUE(has(dir, name)) << name;

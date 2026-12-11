@@ -421,7 +421,8 @@ File uploaded successfully: mybook.epub
 **Notes:**
 - Existing files with the same name are replaced
 - Uses a 4KB buffer for efficient SD card writes
-- The book's layout cache is cleared on success, so an overwritten book is re-indexed
+- The book's layout cache is cleared on success, so an overwritten book is re-indexed. Its reading position,
+  bookmarks and per-book settings stay
 - Pressing **Back** on the device cancels the upload. The server checks for it on every
   received chunk (`CrossPointWebServer::setUploadCancelCheck()`), closes the connection,
   deletes the partial file and leaves File Transfer. The client sees the connection drop,
@@ -984,7 +985,7 @@ curl -X POST -F "file=@optimized.epub" \
 | Parameter | Description |
 | --------- | ----------- |
 | `path`    | An existing EPUB the file endpoints may write (the same check as `/upload`'s target) |
-| `keep`    | `1` when the new copy has the same chapter list: the reading position, the link Back stack, the bookmarks and the learned KOReader sync method stay, and only the laid-out chapters, indexes and thumbnails are dropped. Without it the book starts afresh, as after any re-upload, and its entries leave the bookmark index. |
+| `keep`    | `1` when the new copy has the same chapter list: the reading position, the link Back stack, the bookmarks and the learned KOReader sync method stay, and only the laid-out chapters, indexes and thumbnails are dropped. Without it the book starts afresh, and its entries leave the bookmark index. |
 
 The body is written to `<path>.new` and swapped in only once complete. The original is kept as
 `<path>.bak`; if a `.bak` already exists, it holds the older original and stays, and the current
@@ -1265,10 +1266,10 @@ curl -X PROPFIND -H "Depth: 1" http://crosspoint.local/Books/
 | `PROPFIND`       | Lists a file or folder. `Depth` 0 or 1 (anything else counts as 1). Children whose names start with `.`, and the system folders, are left out. `207` multistatus; `403` on a protected path; `404` if absent |
 | `GET`, `HEAD`    | Streams a file. A folder answers `405`                                                     |
 | `PUT`            | Writes `<name>.davtmp`, then renames it over the target, so a failed upload keeps the old file. The parent folder must exist. `201` new, `204` replaced |
-| `DELETE`         | Removes a file or an **empty** folder (`409` otherwise). `204`. A deleted book's layout cache is cleared; sidecars are not removed |
+| `DELETE`         | Removes a file or an **empty** folder (`409` otherwise). `204`. A deleted book's cache goes with it, position and bookmarks included; sidecars are not removed |
 | `MKCOL`          | Creates a folder. `201`; `405` if it exists; `409` if the parent is missing; `415` if the request has a body |
 | `MOVE`           | Needs a `Destination` header; `Overwrite: F` is honoured (`412`). `201` or `204`           |
-| `COPY`           | As `MOVE`, but files only: copying a folder answers `403`. The copy takes the destination's place only once complete: one that fails part-way, a read error included, answers `500` and leaves the destination as it was. Once in place, the destination's book cache (position, bookmarks, layout) is cleared, as after a `PUT` |
+| `COPY`           | As `MOVE`, but files only: copying a folder answers `403`. The copy takes the destination's place only once complete: one that fails part-way, a read error included, answers `500` and leaves the destination as it was. Once in place, the destination's book cache (layout, index, thumbnails) is cleared, as after a `PUT`; the position and bookmarks stay |
 | `LOCK`, `UNLOCK` | Dummy: returns a fixed token so clients that insist on locking keep working. Nothing is locked |
 
 For `PROPFIND`, `GET`, `HEAD`, `PUT`, `DELETE` and `MKCOL`, and for both ends of `MOVE` and

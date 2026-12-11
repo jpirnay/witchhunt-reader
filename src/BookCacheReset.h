@@ -9,7 +9,11 @@
 // thumbnails) is about the bytes that were there. Whatever writes, replaces or removes a file calls
 // this once the change is made: the device's file browser (delete, Delete cache), the web file
 // manager (upload, fetch, delete) and WebDAV (PUT, COPY, MOVE onto a file, DELETE).
-//  - For a book (EPUB, XTC, TXT, Markdown) it clears the book's cache folder as `keep` says.
+//  - For a book (EPUB, XTC, TXT, Markdown) it clears the book's cache folder as `keep` says. A file
+//    written at the path keeps the reading state: it is a newer copy of the book far more often than
+//    another book under its name, and a position or a bookmark past the new one's end is refused
+//    where it is read. (User decision 2026-12-11; matcha #825 by Eszter Schuffert does the same.) A
+//    file removed takes the reading state with it, so nothing is left for another book to find.
 //  - For a cover sidecar ("book.jpg" beside "book.epub") it drops only that book's cached covers
 //    and thumbnails, which were drawn from the old cover; the book's reading state and layout stay.
 // Anything else is left alone.
@@ -17,8 +21,8 @@
 // One helper for every caller: the file browser and WebDAV each kept a narrower copy. The browser's
 // left TXT and Markdown caches behind, so a new file at the path of a deleted one opened at the old
 // position with the old bookmarks; WebDAV's left a replaced cover's thumbnails.
-void clearBookCacheIfNeeded(const std::string& path, BookCache::Keep keep = BookCache::Keep::Nothing);
+void clearBookCacheIfNeeded(const std::string& path, BookCache::Keep keep);
 
-inline void clearBookCacheIfNeeded(const String& path, const BookCache::Keep keep = BookCache::Keep::Nothing) {
+inline void clearBookCacheIfNeeded(const String& path, const BookCache::Keep keep) {
   clearBookCacheIfNeeded(std::string(path.c_str(), path.length()), keep);
 }
