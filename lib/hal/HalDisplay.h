@@ -381,7 +381,8 @@ class HalDisplay {
   bool ramPingPongOn() const;
   // While ping-pong reads on: no RED writes around a FAST, and fastRefreshNeedsHostFrame() false, so the reader
   // treats the X4 as the X3. Returns trustsRamPingPong().
-  bool setTrustRamPingPong(bool on);
+  // `evenIfOff`: also while ping-pong reads off (the fault the camera suite forces).
+  bool setTrustRamPingPong(bool on, bool evenIfOff = false);
   bool trustsRamPingPong() const;
 #endif
   // The card is on the panel's SPI bus, and a pending refresh needs that bus only to start and to finish: between the
