@@ -228,9 +228,19 @@ class Suite:
     def shot(self, name):
         path = self.out / f"{name}.png"
         for _ in range(3):
-            r = self.d.screenshot(str(path), 0)
+            try:
+                r = self.d.screenshot(str(path), 0)
+            except devctl.LinkUnsynced as e:
+                # Seen once in 60-odd frames (2026-12-11): SCREENSHOT_START, then none of the 48,000 bytes, the device
+                # answering everything after. The frame's bytes that did come are dropped and the link checked.
+                r = str(e)
+                self.pump(5)
+                self.d.buf = b""
+                self.d.drain()
+                self.need(self.state().get("activity"))
             if r is None:
                 return ~np.asarray(Image.open(path).convert("1"))
+            self.say("screenshot", name, r)
             time.sleep(0.5)
         raise Stop(f"screenshot {name}: {r}")
 
