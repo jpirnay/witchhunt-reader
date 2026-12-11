@@ -436,6 +436,9 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool keepClockAlive) const {
   LOG_DBG("PWR", "startDeepSleep: isPressed=%d, rawPin=%d, keepClock=%d", gpio.isPressed(HalGPIO::BTN_POWER),
           HalGPIO::powerPinPressed(), keepClockAlive);
 
+  // The last use of the I2C bus: it ends here on a board whose touch controller is parked.
+  gpio.parkTouchForSleep();
+
 #ifdef ENABLE_SERIAL_LOG
   // Tear down HWCDC so the host sees a clean disconnect and the peripheral
   // doesn't hold power domains that interfere with USB-powered GPIO wake.
