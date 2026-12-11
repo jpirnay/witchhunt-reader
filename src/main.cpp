@@ -634,6 +634,22 @@ static void powerOffPanelWhenIdle(const unsigned long lastActivityMs) {
   off = true;
 }
 
+// The EEGO A4's panel goes down after every refresh, not only once the device idles (HalCapabilities::
+// panelRestsPoweredOff): a screen that holds the loop awake, such as a web server or the USB drive, leaves it powered
+// for as long as it is up. Called on every pass of the loop, whatever it is doing; the driver keeps the time, so
+// the calls only have to come often enough. As above, a frame on its way out waits for a later pass. Loop task only.
+static void restPanelAfterRefresh() {
+  if (!HalCapabilities::panelRestsPoweredOff()) return;
+  constexpr unsigned long CHECK_EVERY_MS = 100;
+  static unsigned long lastCheckMs = 0;
+  if (millis() - lastCheckMs < CHECK_EVERY_MS) return;
+  lastCheckMs = millis();
+  if (activityManager.busyReason(false) != nullptr) return;
+  RenderLock lock(RenderLock::Mode::Try);
+  if (!lock.ownsLock()) return;
+  display.restPanel();
+}
+
 // Poll the raw power pin and keep the boot press away from the event system until it has
 // been released for RELEASE_STABLE_MS. See the latch's declaration for why boot no longer
 // blocks on this. Call once per loop tick, after ButtonEventManager has drained the sampler
@@ -2305,6 +2321,7 @@ void loop() {
     bleScene.exclusiveStorage = true;
     BleRadio::service(bleScene);
     activityManager.loop();
+    restPanelAfterRefresh();
     if (activityManager.preventAutoSleep()) {
       // A host is attached: keep the clock up so MSC callbacks stay responsive.
       powerManager.setPowerSaving(false);
@@ -2883,6 +2900,8 @@ void loop() {
       LOG_DBG("LOOP", "New max loop duration: %lu ms (activity: %lu ms)", maxLoopDuration, activityDuration);
     }
   }
+
+  restPanelAfterRefresh();
 
   // Add delay at the end of the loop to prevent tight spinning
   // When an activity requests skip loop delay (e.g., webserver running), use yield() for faster response

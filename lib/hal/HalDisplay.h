@@ -115,6 +115,9 @@ class HalDisplay {
   // after any refresh still going onto the panel. RAM and the previous frame stay. Loop task, with
   // the render lock held and no render pass in flight.
   void powerOffPanelBetweenFrames();
+  // Powers the panel down once its last refresh is old enough (HalCapabilities::panelRestsPoweredOff); the driver
+  // counts, and does nothing until then. Same caller as powerOffPanelBetweenFrames().
+  void restPanel();
   void deepSleep();
   // A page turn's refresh is coming: start the panel's power-on now, so it runs while the page is drawn (the sunlight
   // fading fix powers the panel down after every refresh). Nothing when the rails are up.
