@@ -1,7 +1,7 @@
 # TXT on the EPUB pipeline
 
-Status: decided 2026-11-06, not started, and parked by the maintainer the same day. Checked against master on 2026-11-23
-(1a9f93b08); code references are by symbol.
+Status: decided 2026-11-06, not started, and parked by the maintainer the same day. Checked against master on 2026-12-11
+(`4a3deb8a0`); code references are by symbol.
 
 ## Decisions
 
@@ -236,9 +236,9 @@ Runs in the browser, so firmware pays nothing. `TextDecoder` holds every legacy 
 | EUC-KR (cp949) | 47,880 B | 13,190 B |
 | All four | 157,884 B | 57,913 B |
 
-#868 reports the `default` build at 6,178,901 B of the 6,553,600 B app slot. Compressed means delta plus zlib over a
-whole table; random access would need chunks and cost more. If a device-only path is ever wanted, the tables can be an
-optional download to the card, still no flash.
+[design/lto.md](../design/lto.md) gives the `default` build at 6,156,289 B of the 6,553,600 B app slot on 2026-12-07.
+Compressed means delta plus zlib over a whole table; random access would need chunks and cost more. If a device-only
+path is ever wanted, the tables can be an optional download to the card, still no flash.
 
 ### Where it sits
 

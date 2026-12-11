@@ -316,7 +316,7 @@ where rest stays clean (`tools/camera-lab/README.md`).
 The X3 has no PSRAM, so its planes are composed in the two frame buffers it already has.
 `FreeInkDisplay::beginOnePassMask()` turns the buffer that holds the frame on screen into the old plane
 (white before and after), the reader draws the page's gray into it with one MSB pass, and
-`displayOnePassFrame()` sends both planes and makes the page the frame on screen. `_activeMatchesGlass`
+`displayOnePassFrame()` sends both planes and makes the page the frame on screen. `_activeHoldsDisplayed`
 guards it: only a frame a display just put there counts, and after a lend or a window update the page
 takes the two-pass path. `Uc8253X3Driver` runs one 24-frame bank: rest, FAST's 18 frames to white and
 to black, and gray VSL 9, VSH 12, VSL 3 (lab Test 9 on an X3, see `tools/camera-lab/README.md`).

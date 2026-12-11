@@ -16,4 +16,4 @@ and it does not touch the ~3.5 KB of small blocks or the TLS headroom.
 
 **Next step, if wanted:** a spike that creates them first in `setup()`, then the same X3 runs: does the buffer come
 back, and what is left for the next TLS session and for the reader? Weigh the boot-time cost against a restart that
-costs about 1.2 s and the screens below.
+costs about 1.2 s.

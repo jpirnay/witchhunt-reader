@@ -39,4 +39,5 @@ change the decoders only for a clear compatibility problem or a real performance
 - `lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp`.
 
 **Next step.** Take one only with an X3 measurement that shows it matters for a real book. Use the cycle-counter split
-of draft #969: around `jd_decomp_rows`, inside the output callback, inside the input callback.
+of #969 (a draft, closed unmerged; its patch is `refs/pull/969/head`): around `jd_decomp_rows`, inside the output
+callback, inside the input callback.

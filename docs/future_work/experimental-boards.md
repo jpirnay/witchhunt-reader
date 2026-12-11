@@ -20,11 +20,17 @@ boards. Ask a user with the board for the run, or for a unit.
 The three fixes the board needs most are in (the active-high Power key, the panel powered down when idle, the Wi-Fi
 TX cap). Upstream has about fifty more A4-specific lines in its reader code:
 
-- **The SDK's A4 display work (SDK resynced).** Upstream's SDK commit `de19f154e` (including 18 changes to the A4's
-  UC8279C driver: a three-level gray mode in one pass, idle in light sleep rather than deep sleep, the driver timing
-  its own power-off 500 ms after a refresh, a refresh idle hook for text page turns, gray buffers from PSRAM) was
-  merged into `witchhunt` in `2eab7151` and pinned in PR #1027 (now in pinned SDK `e04f5f6b`). Still to check on the
-  firmware side: whether `HalDisplay::powerOffPanelBetweenFrames()` should still call `controllerIdle()` itself.
+- **The SDK's A4 display work is in the pinned SDK; the firmware's idle call is unchecked.** Upstream's SDK commit
+  `de19f154e` (including 18 changes to the A4's UC8279C driver: a three-level gray mode in one pass, idle in light
+  sleep rather than deep sleep, the driver timing its own power-off 500 ms after a refresh, a refresh idle hook for
+  text page turns, gray buffers from PSRAM) came with the resync of 2026-11-27 (#946, SDK `3550cbf2`).
+  `HalDisplay::powerOffPanelBetweenFrames()` still calls `controllerIdle()`, written against the older driver, where
+  it meant power-off and controller deep sleep. In the pinned driver it only powers the panel off, and does nothing
+  until 500 ms after the last refresh (`Uc8279cA4Driver::controllerIdle()`). `powerOffPanelWhenIdle()` in `main.cpp`
+  records the panel as off after one call, whether or not the driver acted, and calls again only after new input or
+  a new render pass. The comment on `HalCapabilities::panelIdlesThroughControllerSleep()` still describes the old
+  driver. Read in the code, not seen on a device. To check: whether a call that comes less than 500 ms after a
+  refresh leaves the panel powered until the next input; then correct the comment.
 - **Gray reader pages.** Upstream's `EpubReaderActivity` combines the base for image pages on the A4, draws clipping
   highlights and the status bar into the gray planes, and asks for a full refresh after a menu closes over the page;
   `ActivityManager` gives Home a clean first refresh after the reader. These depend on the driver above.

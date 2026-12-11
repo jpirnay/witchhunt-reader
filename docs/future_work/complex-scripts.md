@@ -36,8 +36,8 @@ first.
   `scripts/gen_ot_shaper_tables.py`, still 14.5.0).
 - With any port of HarfBuzz's coverage caches, not only the digests: their fixes 2994c4d0a (HarfBuzz #6321),
   b98ffb1fb (#6419) and c3fd6a885 (#6453).
-- HarfBuzz #6558 (open then) makes the 64-glyph syllable cut the same in every pass. Our `forEachSyllable` has no cut,
-  and a call holds at most 32 code points (`kMaxRunCodepoints`).
+- HarfBuzz #6558 (merged 2026-11-11) makes the 64-glyph syllable cut the same in every pass. Our `forEachSyllable` has
+  no cut, and a call holds at most 32 code points (`kMaxRunCodepoints`).
 - The oracle scripts pin uharfbuzz 0.56.2 (HarfBuzz 14.5.0); uharfbuzz 0.56.4 bundles HarfBuzz 15.0.0.
 
 ## The right-to-left path
@@ -108,8 +108,8 @@ Arabic runs only), Mon and Shan text under their own language systems.
 
 ## Flash (low priority)
 
-#868 reports the `default` build at 6,178,901 B of the 6,553,600 B app slot. Candidates from the shaping reviews, each
-small:
+[design/lto.md](../design/lto.md) gives the `default` build at 6,156,289 B of the 6,553,600 B app slot on 2026-12-07,
+the build that brought link-time optimisation. Candidates from the shaping reviews, each small:
 - one shared controls and joiners filter (150-300 B);
 - `ParsedText::viewWithoutControls` folded into `viewShapedPieces(..., true)` (300-400 B);
 - one helper for the soft-hyphen handling around `copyWithoutSoftHyphens` in `formBidiPieces` and `viewShapedPieces`;

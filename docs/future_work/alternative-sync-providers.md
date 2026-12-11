@@ -67,7 +67,9 @@ decision above.
 ## Open
 
 - **BookOrbit with today's KOReader sync.** Enter a BookOrbit server as the KOReader sync server and try one push and
-  one pull. If it lands, document "works with BookOrbit" with the server URL form. Needs an account.
+  one pull. If it lands, document "works with BookOrbit" with the server URL form. Needs an account. Watch the account
+  check first: our client sends `GET /users/auth` (`KOReaderSyncClient::authenticate()`), while the notes above give
+  BookOrbit's route as `POST /users/auth`. Which of the two BookOrbit serves was not checked.
 - **An OPDS progression push plugin**, once events step 2 brings `{meta.*}` ([plugins.md](plugins.md)). First check
   whether Kavita and Audiobookshelf take a record without an ISO 8601 `modified`, a `title` and a `reference`.
 - Which test servers exist: Kavita, Audiobookshelf, a BookOrbit account.
