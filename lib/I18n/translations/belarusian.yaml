@@ -429,6 +429,8 @@ STR_CLOCK_SETTINGS_WARNING_DRIFT: "Гадзіннік можа адхіліцц�
 STR_COULD_NOT_RENDER_IMAGE: "Немагчыма адлюстраваць выяву"
 STR_DELETE_SERVER: "Выдаліць сервер"
 STR_DEVICE: "Прылада"
+STR_BOARD_SUPPORT: "Падтрымка платы"
+STR_BOARD_EXPERIMENTAL: "Эксперыментальная"
 STR_DOWNLOAD_ALL: "Спампаваць усе"
 STR_EXTRA_DARK: "Вельмі цёмны"
 STR_FAILED_TO_SET_SLEEP_SCREEN: "Збой усталявання экрана сну"
