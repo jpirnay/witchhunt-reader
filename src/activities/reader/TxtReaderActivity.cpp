@@ -4,6 +4,7 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <RecordFile.h>
 #include <Serialization.h>
 #include <Utf8.h>
 
@@ -285,21 +286,11 @@ void TxtReaderActivity::applyPendingBookmarkJump() {
   }
   LOG_DBG("TRS", "Applying pending bookmark jump: page=%u", jump.pageNumber);
 
-  bool persisted = false;
-  FsFile f;
-  if (Storage.openFileForWrite("TRS", txt->getCachePath() + "/progress.bin", f)) {
-    uint8_t data[6] = {0};
-    data[0] = jump.pageNumber & 0xFF;
-    data[1] = (jump.pageNumber >> 8) & 0xFF;
-    // Offset bytes stay 0: a record of 6 bytes reads as a page, only the 7-byte one carries an offset.
-    if (f.write(data, 6) == 6) {
-      persisted = f.close();
-    } else {
-      f.close();
-    }
-  }
-
-  if (persisted) {
+  uint8_t data[6] = {0};
+  data[0] = jump.pageNumber & 0xFF;
+  data[1] = (jump.pageNumber >> 8) & 0xFF;
+  // Offset bytes stay 0: a record of 6 bytes reads as a page, only the 7-byte one carries an offset.
+  if (RecordFile::write("TRS", txt->getCachePath() + "/progress.bin", data, sizeof(data))) {
     jump.clear();
     APP_STATE.saveToFile();
   }

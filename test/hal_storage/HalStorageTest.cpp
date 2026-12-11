@@ -10,6 +10,7 @@
 #include <HalClock.h>
 #include <HalSpiBus.h>
 #include <HalStorage.h>
+#include <RecordFile.h>
 #include <SDCardManager.h>
 #include <SdFat.h>
 #include <gtest/gtest.h>
@@ -20,6 +21,8 @@
 #include <new>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 // --- What HalStorage.cpp links against ---------------------------------------------------------
 
@@ -87,10 +90,16 @@ class RamCard final : public FsBlockDeviceInterface {
   }
   Sector_t sectorCount() override { return sectors_; }
   size_t reads() const { return reads_; }  // sectors read from the card so far
+
+  using Sector = std::array<uint8_t, 512>;
+  bool logWrites = false;  // keep every sector written from here on, in order
+  std::vector<std::pair<Sector_t, Sector>> writeLog;
+
   bool syncDevice() override { return true; }
   bool writeSector(const Sector_t sector, const uint8_t* src) override {
     if (sector >= sectors_) return false;
     memcpy(data_[sector].data(), src, 512);
+    if (logWrites) writeLog.emplace_back(sector, data_[sector]);
     return true;
   }
   bool writeSectors(const Sector_t sector, const uint8_t* src, const size_t count) override {
@@ -784,5 +793,103 @@ INSTANTIATE_TEST_SUITE_P(Formats, HeldFolderTest, testing::Values(CardFormat::Fa
                          [](const testing::TestParamInfo<CardFormat>& info) {
                            return info.param == CardFormat::Fat ? std::string("Fat") : std::string("ExFat");
                          });
+
+// --- A small file rewritten in place (RecordFile) --------------------------------------------------------------------
+
+std::string record(const char fill, const size_t size) { return std::string(size, fill); }
+bool writeRecord(const char* path, const std::string& bytes) {
+  return RecordFile::write("TEST", path, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
+}
+
+class RecordFileTest : public HeldFolderTest {
+ protected:
+  // The file at kPath on `card`, mounted anew as after a reset; "<none>" when there is none.
+  static std::string afterReset(RamCard card) {
+    FsVolume vol;
+    if (!vol.begin(&card)) return "<no volume>";
+    FsFile file = vol.open(kPath, O_RDONLY);
+    if (!file) return "<none>";
+    std::string text(static_cast<size_t>(file.fileSize()), '\0');
+    EXPECT_EQ(file.read(text.data(), text.size()), static_cast<int>(text.size()));
+    file.close();
+    return text;
+  }
+
+  // Saves `before`, then `after`, and cuts the power after each sector the second save writes: what the card holds
+  // is always one of the two, whole or cut to the length of the other.
+  void saveSurvivesACut(const std::string& before, const std::string& after) {
+    ASSERT_TRUE(writeRecord(kPath, before));
+    RamCard card = card_;
+    card_.writeLog.clear();
+    card_.logWrites = true;
+    const size_t readsBefore = card_.reads();
+    ASSERT_TRUE(writeRecord(kPath, after));
+    card_.logWrites = false;
+    printf("save of %zu bytes over %zu: %zu sectors written, %zu read\n", after.size(), before.size(),
+           card_.writeLog.size(), card_.reads() - readsBefore);
+    EXPECT_EQ(read(kPath), after);
+
+    const size_t least = std::min(before.size(), after.size());
+    for (size_t cut = 0; cut <= card_.writeLog.size(); ++cut) {
+      if (cut > 0) card.writeSector(card_.writeLog[cut - 1].first, card_.writeLog[cut - 1].second.data());
+      const std::string held = afterReset(card);
+      EXPECT_TRUE(held.size() >= least &&
+                  (held == before.substr(0, held.size()) || held == after.substr(0, held.size())))
+          << "cut after " << cut << " of " << card_.writeLog.size() << " sectors: " << held.size() << " bytes, \""
+          << held << '"';
+    }
+    EXPECT_EQ(afterReset(card), after);
+  }
+
+  static constexpr const char* kPath = "/.crosspoint/epub_1000000000/progress.bin";
+};
+
+// What the reader saves at each page: progress.bin's 7 bytes, and its longer record as a book is closed.
+TEST_P(RecordFileTest, ASaveOfTheSameSizeSurvivesACut) {
+  makeBookFolders(1);
+  saveSurvivesACut(record('a', 7), record('b', 7));
+}
+
+TEST_P(RecordFileTest, ALongerSaveSurvivesACut) {
+  makeBookFolders(1);
+  saveSurvivesACut(record('a', 7), record('b', 33));
+}
+
+TEST_P(RecordFileTest, AShorterSaveSurvivesACutAndLeavesNoTail) {
+  makeBookFolders(1);
+  saveSurvivesACut(record('a', 33), record('b', 7));
+}
+
+TEST_P(RecordFileTest, TheFirstSaveMakesTheFile) {
+  makeBookFolders(1);
+  ASSERT_TRUE(writeRecord(kPath, record('a', 7)));
+  EXPECT_EQ(read(kPath), record('a', 7));
+}
+
+TEST_P(RecordFileTest, ASaveThatCannotOpenItsFileFailsAndKeepsTheOld) {
+  makeBookFolders(1);
+  EXPECT_FALSE(writeRecord("/.crosspoint/epub_9/progress.bin", record('a', 7))) << "its folder is not there";
+  ASSERT_TRUE(writeRecord(kPath, record('a', 7)));
+  refuseNothrowNew = true;
+  EXPECT_FALSE(writeRecord(kPath, record('b', 7)));
+  refuseNothrowNew = false;
+  EXPECT_EQ(read(kPath), record('a', 7));
+}
+
+INSTANTIATE_TEST_SUITE_P(Formats, RecordFileTest, testing::Values(CardFormat::Fat, CardFormat::ExFat),
+                         [](const auto& info) { return info.param == CardFormat::Fat ? "Fat" : "ExFat"; });
+
+// The same in a protected book's folder: the cipher's header stays out of the lengths.
+TEST_F(CacheCipherStorageTest, ARecordRewrittenInPlaceIsStillEnciphered) {
+  constexpr const char* path = "/.crosspoint/epub_7/progress.bin";
+  for (const size_t size : {33u, 7u, 21u}) {
+    const std::string bytes = record(static_cast<char>('a' + size % 26), size);
+    ASSERT_TRUE(writeRecord(path, bytes));
+    EXPECT_EQ(read(path), bytes);
+    const std::string onCard = contents(path);
+    ASSERT_EQ(onCard.size(), size + cache_cipher::kHeaderBytes);
+    EXPECT_NE(onCard.substr(cache_cipher::kHeaderBytes), bytes);
+  }
+}
 
 }  // namespace

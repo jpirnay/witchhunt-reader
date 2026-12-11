@@ -12,6 +12,7 @@
 #include <ImageScale.h>
 #include <LibraryBuilder.h>
 #include <Memory.h>
+#include <RecordFile.h>
 #include <SidecarFiles.h>
 #include <Txt.h>
 #include <Utf8.h>
@@ -1695,13 +1696,10 @@ void FileBrowserActivity::doMarkAsRead(const std::string& fullPath) {
     return;
   }
 
-  FsFile f;
-  if (!Storage.openFileForWrite("FBR", cachePath + "/progress.bin", f)) {
+  if (!RecordFile::write("FBR", cachePath + "/progress.bin", data, dataLen)) {
     LOG_ERR("FBR", "Failed to write progress for mark-as-read: %s", fullPath.c_str());
     return;
   }
-  f.write(data, dataLen);
-  f.close();
   LOG_INF("FBR", "Marked as read: %s", fullPath.c_str());
 
   // Series/index/author unknown without loading — findNextBook falls back to alphabetical order.
