@@ -6,7 +6,7 @@ keyboard offers is `src/activities/util/KeyboardLayoutSet.h`; the layouts themse
 
 ## Estonian as an interface language (CrossInk 8ba743e6): decide
 
-**Open.** The interface has 30 languages, English included (`lib/I18n/translations/`), Estonian not among them.
+**Open.** The interface has 31 languages, English included (`lib/I18n/translations/`), Estonian not among them.
 CrossInk added one. Its keys differ from ours and must be mapped onto `english.yaml`; keys left out fall back to
 English. Latin script, so no font work; it would ship as a card pack like the others (`gen_i18n.py --packs`).
 Hyphenation patterns exist: typst/hypher, the source `scripts/update_hyphenation.sh` downloads tries from, has

@@ -162,6 +162,34 @@ with tempfile.TemporaryDirectory() as tmp:
     files = [img["file"] for r in index["releases"] for b in r["boards"].values() for img in b.values() if img]
     check(all(os.path.isfile(os.path.join(out, p)) for p in files), "index: every listed image is on the site")
 
+    # Language and hyphenation packs staged from assets/sd-fonts/.
+    packs = site.stage_packs(out)
+    site.write_index(out, [entry, entry_old], packs)
+    with open(os.path.join(out, "releases.json"), encoding="utf-8") as f:
+        index = json.load(f)
+    by_id = {p["id"]: p for p in index["packs"]}
+    check(len(packs) >= 40 and "German" in by_id and "Arabic" in by_id and "Hindi" in by_id,
+          "packs: stages UI, hyphenation and paired language packs")
+    de = by_id["German"]
+    check(de["ui"] and de["ui"]["dest"] == "/.crosspoint/lang/de.cplang"
+          and de["hyph"] and de["hyph"]["dest"] == "/.crosspoint/hyphenation/hyph-de.cphyph",
+          "packs: German carries both UI and hyphenation with SD destinations")
+    sl = by_id["Slovenian"]
+    check(sl["ui"]["name"] == "si.cplang" and sl["hyph"]["name"] == "hyph-sl.cphyph" and "sl" in sl["locales"],
+          "packs: Slovenian pairs si.cplang with hyph-sl.cphyph under locale sl")
+    pt_br = by_id["PortugueseBR"]
+    pt_pt = by_id["PortuguesePT"]
+    check(pt_br["ui"]["name"] == "po.cplang" and pt_br["hyph"]["name"] == "hyph-pt.cphyph"
+          and pt_pt["ui"]["name"] == "pt.cplang" and pt_pt["hyph"]["name"] == "hyph-pt.cphyph"
+          and "Portuguese" not in by_id,
+          "packs: PortugueseBR and PortuguesePT both share hyph-pt.cphyph without an orphan Portuguese entry")
+    check(by_id["Arabic"]["ui"] is not None and by_id["Arabic"]["hyph"] is None
+          and by_id["Hindi"]["ui"] is None and by_id["Hindi"]["hyph"] is not None,
+          "packs: UI-only and hyphenation-only languages keep the missing side null")
+    pack_files = [p[k]["file"] for p in index["packs"] for k in ("ui", "hyph") if p[k]]
+    check(all(os.path.isfile(os.path.join(out, f)) for f in pack_files),
+          "packs: every listed pack file is staged on the site")
+
     # Two full images with different tables: the release is not staged.
     mixed = os.path.join(tmp, "mixed")
     os.makedirs(mixed)

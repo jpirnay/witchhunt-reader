@@ -1861,6 +1861,20 @@
       ]
     },
     {
+      "name": "Language-Greek",
+      "description": "Menus and messages in Greek",
+      "format": "language",
+      "inDownloadAll": false,
+      "styles": [],
+      "files": [
+        {
+          "name": "Language-Greek/el.cplang",
+          "size": 15452,
+          "crc32": 2179378318
+        }
+      ]
+    },
+    {
       "name": "Language-Hebrew",
       "description": "Menus and messages in Hebrew",
       "format": "language",
