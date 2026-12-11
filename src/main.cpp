@@ -2075,7 +2075,9 @@ void setup() {
         const GfxRenderer::Orientation bootOrientation = renderer.getOrientation();
         renderer.setDrawOrientation(pageDrawnIn);
         const auto pageHeight = renderer.getScreenHeight();
-        renderer.drawImage(LoadingIcon, 0, pageHeight - LOADINGICON_HEIGHT, LOADINGICON_WIDTH, LOADINGICON_HEIGHT);
+        const int inset = PanelCorners::pictureInset(renderer.getPanelCorners().bottomLeft);
+        renderer.drawImage(LoadingIcon, inset, pageHeight - LOADINGICON_HEIGHT - inset, LOADINGICON_WIDTH,
+                           LOADINGICON_HEIGHT);
         renderer.setDrawOrientation(bootOrientation);
         // Started, not waited for, where the card can be read meanwhile: the book opens during the
         // waveform, and the reader's first refresh, a FAST over this page, finishes it first (every

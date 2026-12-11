@@ -1343,7 +1343,8 @@ void SleepActivity::renderLastScreenSleepScreen() const {
   // icon to signal sleep. main.cpp persists the framebuffer to SD so the next wake can restore
   // it before the boot screen would otherwise paint.
   const auto pageHeight = renderer.getScreenHeight();
-  renderer.drawImage(MoonIcon, 0, pageHeight - MOONICON_HEIGHT, MOONICON_WIDTH, MOONICON_HEIGHT);
+  const int inset = PanelCorners::pictureInset(renderer.getPanelCorners().bottomLeft);
+  renderer.drawImage(MoonIcon, inset, pageHeight - MOONICON_HEIGHT - inset, MOONICON_WIDTH, MOONICON_HEIGHT);
   const bool moonFast = DarkMode::moonGoesOutFast(renderer.isOutputInverted());
   if (!moonFast) renderer.requestPanelSync();
   // The moon is drawn over the page like a popup, and in Dark Mode it must go out FAST: a clean owed by the refresh
