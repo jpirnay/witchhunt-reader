@@ -112,6 +112,42 @@ TEST_F(BlockElementsFixture, TheBooksOwnMarginReplacesTheDefinitionIndent) {
   EXPECT_EQ(lines[1].x, lines[0].x);
 }
 
+// A quote sits in from both sides in every browser, with or without a stylesheet.
+TEST_F(BlockElementsFixture, AQuoteIsIndentedOnBothSides) {
+  const std::string body = "<p>Before</p><blockquote><p>One</p><p>Two</p></blockquote><p>After</p>";
+  const auto left = layout("", body);
+  ASSERT_EQ(texts(left), (Strings{"Before", "One", "Two", "After"}));
+  const int em = left[1].x - left[0].x;
+  EXPECT_GT(em, 0);
+  EXPECT_EQ(left[2].x, left[1].x);
+  EXPECT_EQ(left[3].x, left[0].x);
+  const auto right = layout("", "<p>One</p><blockquote><p>One</p></blockquote>", CssTextAlign::Right);
+  ASSERT_EQ(right.size(), 2u);
+  EXPECT_EQ(right[0].x - right[1].x, em) << "as far in from the right edge";
+}
+
+TEST_F(BlockElementsFixture, TheBooksOwnMarginReplacesTheQuotesOnItsSide) {
+  const std::string body = "<p>Out</p><blockquote><p>Out</p></blockquote>";
+  const std::string css = "blockquote { margin-left: 0; }\n";
+  const auto left = layout(css, body);
+  ASSERT_EQ(left.size(), 2u);
+  EXPECT_EQ(left[1].x, left[0].x);
+  const auto right = layout(css, body, CssTextAlign::Right);
+  ASSERT_EQ(right.size(), 2u);
+  EXPECT_LT(right[1].x, right[0].x);
+  const auto neither = layout("blockquote { margin: 0; }\n", body, CssTextAlign::Right);
+  ASSERT_EQ(neither.size(), 2u);
+  EXPECT_EQ(neither[1].x, neither[0].x);
+}
+
+TEST_F(BlockElementsFixture, NestedQuotesLeaveTheTextHalfThePage) {
+  std::string body = "<p>Deep</p>";
+  for (int i = 0; i < 12; ++i) body = "<blockquote>" + body + "</blockquote>";
+  const auto lines = layout("", body);
+  ASSERT_EQ(lines.size(), 1u);
+  EXPECT_LE(lines[0].x, 480 / 4);
+}
+
 TEST_F(BlockElementsFixture, AFigureCaptionIsABlockOfItsOwn) {
   const auto lines = layout("", "<p>Before</p><figure><figcaption>Caption</figcaption></figure><p>After</p>");
   EXPECT_EQ(texts(lines), (Strings{"Before", "Caption", "After"}));

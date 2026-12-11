@@ -206,4 +206,37 @@ TEST_F(LineSpacingLayout, BookStyleHasAKeyPerEm) {
   EXPECT_NE(onA, onB);
 }
 
+// Extra Paragraph Spacing (half a line, 12) goes between paragraphs: a <br> starts the next line of the same one.
+TEST_F(LineSpacingLayout, ExtraParagraphSpacingIsNotBetweenTheLinesABrParts) {
+  pipeline_harness::Profile spaced;
+  spaced.extraParagraphSpacing = true;
+  const struct {
+    const char* what;
+    const char* body;
+    int pitch;  // from Alpha's line to the next
+  } cases[] = {
+      {"lines of one paragraph", "<p>Alpha<br/>Bravo</p>", 24},
+      {"an id and a span between", "<p>Alpha<br/><span id=\"x\">Bravo</span></p>", 24},
+      {"a heading's lines", "<h1>Alpha<br/>Bravo</h1>", 24},
+      {"two paragraphs", "<p>Alpha</p><p>Bravo</p>", 24 + 12},
+      {"a paragraph ending in a <br>", "<p>Alpha<br/></p><p>Bravo</p>", 24 + 12},
+      {"a blank line inside a paragraph", "<p>Alpha<br/><br/>Bravo</p>", 24 + 24},
+      {"a blank line between paragraphs", "<p>Alpha</p><br/><p>Bravo</p>", 24 + 12 + 24},
+      {"loose text after a paragraph's blank line", "<p>Alpha</p><br/>Bravo", 24 + 12 + 24},
+      {"a paragraph after a line of another", "<p>Zulu<br/>Alpha</p><p>Bravo</p>", 24 + 12},
+  };
+  for (const auto& c : cases) {
+    EXPECT_EQ(pitchAfter(lines("h1 { font-size: 1em; margin: 0 }", c.body, spaced), "Alpha"), c.pitch) << c.what;
+  }
+}
+
+// A line over the split threshold is laid out in parts, the first by the split: it takes the spacing back there too.
+TEST_F(LineSpacingLayout, ALongLineAfterABrTakesNoParagraphSpacing) {
+  pipeline_harness::Profile spaced;
+  spaced.extraParagraphSpacing = true;
+  std::string words;
+  for (int i = 0; i < 150; ++i) words += " w" + std::to_string(i);
+  EXPECT_EQ(pitchAfter(lines("", "<p>Alpha<br/>" + words + "</p>", spaced), "Alpha"), 24);
+}
+
 }  // namespace

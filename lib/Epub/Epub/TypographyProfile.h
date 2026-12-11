@@ -39,6 +39,8 @@ struct TypographyProfile {
   // spaces). Not a layout rule: the reader asks it what a chapter's glyphs cost a font drawn on demand
   // (InPlaceBuildGate.h).
   bool cjkRepertoire = false;
+  // The language writes i and ı as two letters, whose capitals are İ and I (Turkish, Azerbaijani).
+  bool dottedI = false;
   // The language is written in a script the shaper shapes (the ten Indic scripts, Arabic and Myanmar). Not a layout
   // rule: the reader asks it whether a chapter's build shapes on the heap (InPlaceBuildGate.h).
   bool shapedScript = false;

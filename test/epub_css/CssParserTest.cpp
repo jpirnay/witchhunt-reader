@@ -493,6 +493,27 @@ TEST(CssParserDeclarations, WhiteSpaceValues) {
   EXPECT_EQ(CssWhiteSpace::Pre, ws("white-space: normal; white-space: pre"));
 }
 
+TEST(CssParserDeclarations, TextTransformValuesAndCascade) {
+  const auto tt = [](const char* decl) { return CssParser::parseInlineStyle(decl).textTransform; };
+  EXPECT_EQ(CssTextTransform::Uppercase, tt("text-transform: uppercase"));
+  EXPECT_EQ(CssTextTransform::Lowercase, tt("TEXT-TRANSFORM : LOWERCASE !important"));
+  EXPECT_EQ(CssTextTransform::Capitalize, tt("text-transform: capitalize"));
+  EXPECT_EQ(CssTextTransform::None, tt("text-transform: none"));
+  EXPECT_EQ(CssTextTransform::None, tt("text-transform: initial"));
+  EXPECT_EQ(CssTextTransform::Unset, tt("text-transform: inherit"));
+  EXPECT_EQ(CssTextTransform::Uppercase, tt("text-transform: uppercase; text-transform: full-width"));
+  EXPECT_TRUE(CssParser::parseInlineStyle("text-transform: none").anyDefined());
+  CssStyle merged;
+  uint32_t ranks[CssStyle::kCascadeProperties] = {};
+  merged.applyOver(CssParser::parseInlineStyle("text-transform: uppercase"), 2, ranks);
+  merged.applyOver(CssParser::parseInlineStyle("text-transform: none"), 1, ranks);
+  EXPECT_EQ(CssTextTransform::Uppercase, merged.textTransform);
+  merged.applyOver(CssParser::parseInlineStyle("text-transform: none"), 3, ranks);
+  EXPECT_EQ(CssTextTransform::None, merged.textTransform);
+  merged.reset();
+  EXPECT_FALSE(merged.hasTextTransform());
+}
+
 TEST(CssParserDeclarations, WhiteSpaceKeepsWhatItSays) {
   using CssWhiteSpaces::keepsLineFeeds;
   using CssWhiteSpaces::keepsSpaces;

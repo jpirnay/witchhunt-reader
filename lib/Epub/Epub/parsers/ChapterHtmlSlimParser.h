@@ -34,6 +34,7 @@
 // pull Page.h in anyway.
 #include "../Page.h"
 #include "../ParsedText.h"
+#include "../TextTransform.h"
 #include "../WordShapeCache.h"
 #include "../blocks/ImageBlock.h"
 #include "../blocks/TextBlock.h"
@@ -290,6 +291,7 @@ class ChapterHtmlSlimParser final : public Print {
   // The extra paragraph spacing (setting) the last laid-out block added, and where it ended: a box closing right there
   // keeps it out of its frame, which its top does not have either. Only a block laid out inside the box marks it:
   // openBox clears what the block above it left.
+  // The line after a <br> takes it back (applyBlockTopSpacing).
   int16_t extraGap_ = 0;
   int16_t extraGapEnd_ = -1;
   // Whether `name`, with this style, is drawn as a box, and its plan: the pads, and `style`'s padding with the border
@@ -314,9 +316,10 @@ class ChapterHtmlSlimParser final : public Print {
   int underlineUntilDepth = INT_MAX;
   int strikethroughUntilDepth = INT_MAX;
   int svgDepth = 0;  // nesting counter for <svg> elements; text inside SVG is skipped (path data etc.)
-  // The computed CSS white-space of the text being read: the innermost flow entry's (FlowEntry) at the current depth,
-  // set where an element opens and again where one closes (endElement).
+  // The computed CSS white-space and text-transform of the text being read: the innermost flow entry's (FlowEntry) at
+  // the current depth, set where an element opens and again where one closes (endElement).
   CssWhiteSpace whiteSpace_ = CssWhiteSpace::Unset;
+  CssTextTransform textTransform_ = CssTextTransform::Unset;
   // Where text that keeps its spaces stands in its line, in code points since the line began (the block's start, or a
   // kept line feed): a tab runs to the next multiple of kTabColumns. Counted as the words are flushed.
   uint16_t lineColumn_ = 0;
@@ -362,6 +365,18 @@ class ChapterHtmlSlimParser final : public Print {
     partWordBuffer[partWordBufferIndex++] = byte;
     partWordTextEnd_ = partWordBufferIndex;
   }
+  // `cp`, the next character of the text, under textTransform_.
+  uint32_t transformed(uint32_t cp) const {
+    return TextTransform::changesCase(textTransform_)
+               ? TextTransform::apply(cp, textTransform_, typography_.dottedI,
+                                      textTransform_ == CssTextTransform::Capitalize && atWordStart())
+               : cp;
+  }
+  // Whether a letter coming next is its word's first: nothing before it, or a hyphen, a quote, a no-break space.
+  bool atWordStart() const;
+  // appendPartWordText for the whole of `cp`, a word too long for the buffer cut before it (consumeText). False when
+  // the stream failed.
+  bool appendPartWordCodepoint(uint32_t cp, uint32_t offset);
   // Puts the bidi control in the `length` bytes at `bytes` in partWordBuffer (consumeText). False when the stream
   // failed.
   bool keepBidiControl(const char* bytes, int length);
@@ -598,7 +613,8 @@ class ChapterHtmlSlimParser final : public Print {
     TextScale multiplier;  // composed font-size multiplier relative to the body font
     EpdFontFamily::Style style = EpdFontFamily::REGULAR;
     uint32_t family = 0;  // CssStyle::fontFamily of the cap, while the book has other families (fontFamilies_)
-    char text[16] = {};   // drop caps are 1 glyph, occasionally with a leading quote
+    CssTextTransform textTransform = CssTextTransform::Unset;
+    char text[16] = {};  // drop caps are 1 glyph, occasionally with a leading quote
     int textLen = 0;
     uint32_t visibleOffset = 0;  // offset of the first captured byte
   };
@@ -1169,16 +1185,17 @@ class ChapterHtmlSlimParser final : public Print {
   CssParser::Ancestry cssAncestry(const std::string& tagName, const std::string& classAttr,
                                   const std::string& idAttr) const;
 
-  // The inherited values layout reads (writing mode, direction, line-height, white-space), where an open element
-  // changes one: an element takes the innermost entry above it. Trimmed by depth at every start tag, so an element
-  // closed through a skip path leaves nothing behind. A book nests a change a few levels deep; an entry past the eighth
-  // is dropped.
+  // The inherited values layout reads (writing mode, direction, line-height, white-space, text-transform), where an
+  // open element changes one: an element takes the innermost entry above it. Trimmed by depth at every start tag, so an
+  // element closed through a skip path leaves nothing behind. A book nests a change a few levels deep; an entry past
+  // the eighth is dropped.
   struct FlowEntry {
     int16_t depth = 0;
     CssWritingMode writingMode = CssWritingMode::Unset;
     CssDirection direction = CssDirection::Unset;
     TextScale lineHeightEm = TextScale::fromRaw(0);  // 0: no line-height set
     CssWhiteSpace whiteSpace = CssWhiteSpace::Unset;
+    CssTextTransform textTransform = CssTextTransform::Unset;  // None is stored as Unset, which it equals
   };
   static constexpr uint8_t kMaxFlowEntries = 8;
   FlowEntry flows_[kMaxFlowEntries] = {};
@@ -1186,13 +1203,13 @@ class ChapterHtmlSlimParser final : public Print {
   FlowEntry elementFlow_;  // the element startElement is resolving, its values computed
   bool flowLogged_ = false;
   bool flowOverflowLogged_ = false;
-  // Trims the stack to the element's ancestors, pushes the element when it sets a writing mode, direction, line-height
-  // or white-space other than its parent's, and returns its computed values. `depth` is the element's own (startElement
-  // increments it last).
+  // Trims the stack to the element's ancestors, pushes the element when it sets a writing mode, direction, line-height,
+  // white-space or text-transform other than its parent's, and returns its computed values. `depth` is the element's
+  // own (startElement increments it last).
   FlowEntry enterFlow(const CssStyle& style);
-  // The white-space of text at the current depth: the innermost entry of an element still open. The stack is trimmed
-  // only at start tags, so an element that has just closed may still be on it.
-  CssWhiteSpace openWhiteSpace() const;
+  // The values of text at the current depth: the innermost entry of an element still open. The stack is trimmed only at
+  // start tags, so an element that has just closed may still be on it.
+  FlowEntry openFlow() const;
 
   // The open elements whose bidi markup put controls in the text (design deviation 5), innermost last: what each puts
   // in at its end tag. An element nested past the eighth, or whose opener a run of held controls has no room for
