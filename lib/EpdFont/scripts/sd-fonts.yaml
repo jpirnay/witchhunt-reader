@@ -820,6 +820,11 @@ families:
     format: language
     inDownloadAll: false
 
+  - name: Language-Greek
+    description: "Menus and messages in Greek"
+    format: language
+    inDownloadAll: false
+
   - name: Language-Hebrew
     description: "Menus and messages in Hebrew"
     format: language
@@ -963,6 +968,11 @@ families:
 
   - name: Hyphenation-German
     description: "Hyphenation for books in German"
+    format: hyphenation
+    inDownloadAll: false
+
+  - name: Hyphenation-Greek
+    description: "Hyphenation for books in Greek"
     format: hyphenation
     inDownloadAll: false
 

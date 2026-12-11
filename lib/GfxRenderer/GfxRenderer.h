@@ -22,6 +22,7 @@ class Shaped;
 #include "Bitmap.h"
 #include "FontLookup.h"
 #include "GrayLevelQuantizer.h"
+#include "PanelCorners.h"
 #include "RefreshPolicy.h"
 #include "ScaledGlyphResample.h"
 #include "TextWrap.h"
@@ -664,6 +665,11 @@ class GfxRenderer {
   // The same in an EXPLICIT orientation, for geometry that must not follow the live frame (the held one while a
   // vertical page draws in the turned frame).
   void getOrientedViewableTRBL(Orientation o, int* outTop, int* outRight, int* outBottom, int* outLeft) const;
+
+  // The panel's rounded corners in the current orientation: all 0 on a board with square ones.
+  PanelCorners::Radii getPanelCorners() const;
+  // What a row of chrome from `y`, `height` tall, keeps clear of the left and right edges because of them.
+  PanelCorners::Sides getCornerClearance(int y, int height) const;
 
   // Extra bezel inset the reader has asked for, on top of whatever the board profile declares.
   //

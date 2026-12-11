@@ -1073,7 +1073,7 @@ SPINE 6 href=OEBPS/chapter7.xhtml pages=1 truncated=0 cssFallback=0
    W x=318 s=1 z=100 t=equiva
    W x=381 s=0 z=100 t=lence
    W x=426 s=0 z=100 t=.
-  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=12
+  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=18 s=0 z=100 t=The
    W x=51 s=1 z=100 t=ar
    W x=73 s=0 z=100 t=ea
@@ -1082,8 +1082,7 @@ SPINE 6 href=OEBPS/chapter7.xhtml pages=1 truncated=0 cssFallback=0
    W x=146 s=1 z=100 t=cir
    W x=170 s=0 z=100 t=cle
    W x=201 s=0 z=100 t=is
-   W x=222 s=0 z=100 t=π
-   W x=229 s=0 z=100 t=r
+   W x=222 s=0 z=100 t=πr
    W x=237 s=16 z=50 t=2
    W x=241 s=0 z=100 t=.
   LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=6

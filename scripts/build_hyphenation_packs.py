@@ -34,7 +34,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 GENERATED = ROOT / "lib/Epub/Epub/hyphenation/generated"
 DEFAULT_OUT = ROOT / "assets/sd-fonts"
 # code: (folder language, source, (lefthyphenmin, righthyphenmin)). The minima are LanguageRegistry.cpp's: a pack whose
-# minima disagree is refused by the firmware. English stays in the image.
+# minima disagree is refused by the firmware. They are hypher's but for Greek, where hypher has 1/1. English stays in
+# the image.
 LANGUAGES = {
     "de": ("German", "header", (2, 2)),
     "es": ("Spanish", "header", (2, 2)),
@@ -54,6 +55,7 @@ LANGUAGES = {
     "be": ("Belarusian", "hypher", (2, 2)),
     "fi": ("Finnish", "hypher", (2, 2)),
     "tr": ("Turkish", "hypher", (2, 2)),
+    "el": ("Greek", "hypher", (2, 2)),
     "as": ("Assamese", "hypher", (2, 2)),
     "bn": ("Bengali", "hypher", (2, 2)),
     "gu": ("Gujarati", "hypher", (2, 2)),

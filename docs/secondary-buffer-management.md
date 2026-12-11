@@ -54,8 +54,10 @@ below; like every S3 board they keep their secondary (section 5). Controller ove
 
 ## 3. The host buffers
 
-`FreeInkDisplay::begin()` allocates two framebuffer-sized heap blocks (`frameBuffer0`, `frameBuffer1`)
-with plain `malloc` (`FREEINK_FB_PSRAM` is off on every board). The firmware is always
+`FreeInkDisplay::begin()` allocates two framebuffer-sized heap blocks (`frameBuffer0`, `frameBuffer1`).
+`BoardConfig.h` enables `FREEINK_FB_PSRAM = 1` whenever `BOARD_HAS_PSRAM` (or `FREEINK_DEVICE_PICCO`) is set,
+so all ESP32-S3 boards allocate the framebuffers in PSRAM (`MALLOC_CAP_SPIRAM`, with fallback to internal DRAM),
+while ESP32-C3 boards allocate them in internal RAM with `malloc`. The firmware is always
 dual-buffer: it never defines `EINK_DISPLAY_SINGLE_BUFFER_MODE`.
 
 | Pointer | Meaning |
@@ -75,8 +77,10 @@ frameBuffer       = the frame pushed before it (one generation stale)
 These do **not** swap:
 - `displayGrayBuffer()`: the two-push AA flow relies on `frameBufferActive` still holding the base it
   pushed.
-- `displayGrayscaleFrame()`, `triggerGrayscaleFrame()`, `displayGray8Canvas()`: the only driver that
-  supports them (LGFX) diffs against its own buffer.
+- `displayGrayscaleFrame()`, `triggerGrayscaleFrame()`, `displayGray8Canvas()`: each supporting driver tracks its own
+  panel/gray state rather than swapping the host 1-bit buffers (`supportsGrayFrame()` is implemented by 4 drivers —
+  `LgfxEpdDriver`, `Uc8179Driver`, `Ssd2677Driver`, `Uc8253MurphyDriver` — and `borrowGray8Canvas()` /
+  `displayGray8Canvas()` by 3 drivers — `LgfxEpdDriver`, `Uc8179Driver`, `Ssd2677Driver`).
 - `displayWindow()`: see "Common mistakes".
 
 `swapBuffers()` does nothing while the secondary is away, so the write buffer then also holds what
@@ -91,7 +95,7 @@ I1 holds only while the secondary is resident and has not been reseeded since th
 refresh. The display can say whether it holds: `secondaryHoldsFrameOnScreen()` is true only while
 `frameBufferActive` holds the frame a display left on the glass, and false after a lend comes back, a
 realloc, a window update, a canvas push, a one-pass mask or an inversion (the facade's private
-`_activeMatchesGlass`). The X4's build-through asks it before seeding RED
+`_activeHoldsDisplayed`). The X4's build-through asks it before seeding RED
 (`BuildThroughGate::seedsRed()`), and `beginOnePassMask()` checks the same flag. The overlay paths
 below do not ask it yet.
 

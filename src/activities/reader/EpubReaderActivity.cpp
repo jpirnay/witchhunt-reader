@@ -41,6 +41,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <RecordFile.h>
 #include <ScratchLend.h>
 #include <SdCardFont.h>
 #include <Utf8.h>
@@ -1583,6 +1584,7 @@ void EpubReaderActivity::runDeferredGrayscalePass() {
   // aborts per element, and a bailed plane forces the pass to abort regardless of what the
   // predicate says — never let a partially drawn plane reach the panel.
   bool planeAborted = false;
+  const OverlayFullToneScope fullTone(imagesGray);
   const auto gt = renderer.renderGrayscalePlanesSequential(
       [&](GfxRenderer::RenderMode) {
         if (!pagePtr->renderTextOnly(renderer, fontId, marginLeft, contentTop, /*abortable=*/true)) {
@@ -6720,12 +6722,6 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
                                                   const std::optional<uint16_t> paragraphIndex,
                                                   const std::optional<EpubProgressRecord::Shown>& shown,
                                                   const std::optional<uint32_t> visibleOffset) {
-  FsFile f;
-  if (!Storage.openFileForWrite("ERS", cachePath + "/progress.bin", f)) {
-    LOG_ERR("ERS", "Failed to open progress cache: %s", cachePath.c_str());
-    return false;
-  }
-
   EpubProgressRecord record;
   record.spineIndex = spineIndex;
   record.page = currentPage;
@@ -6736,9 +6732,7 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   record.visibleOffset = visibleOffset;
   uint8_t data[EpubProgressRecord::kMaxSize] = {};
   const size_t size = record.encode(data);
-  f.write(data, size);
-  f.close();
-  return true;
+  return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
 void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount,
@@ -7291,6 +7285,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     bool planeAborted = false;
     // Only a reader who is flipping is waited for, and no longer than the pass can still be stopped (AaSettle).
     const uint32_t settleMs = AaSettle::waitMs(passTurnGapMs_, BG_BUILD_BORROW_QUIET_MS, inlineGrayTailMs_);
+    const OverlayFullToneScope fullTone(imagesGray);
     const auto gt = renderer.renderGrayscalePlanesInterleaved(
         [&](GfxRenderer::RenderMode) {
           if (!pagePtr->renderTextOnly(renderer, aaFontId, orientedMarginLeft, contentTop, /*abortable=*/true)) {
@@ -7782,6 +7777,7 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
     // per-element abort translates directly into saved wall-clock on both devices.
     bool planeAborted = false;
     const bool imagesGray = imagesTakeGrayPass(page);
+    const OverlayFullToneScope fullTone(imagesGray);
     const auto gt = renderer.renderGrayscalePlanesSequential(
         [&](GfxRenderer::RenderMode) {
           if (!page.renderTextOnly(renderer, fontId, orientedMarginLeft, contentTop, /*abortable=*/true)) {

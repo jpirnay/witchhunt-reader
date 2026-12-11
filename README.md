@@ -8,6 +8,11 @@ others. It reads EPUB, TXT, Markdown and XTC books, lays out their CSS properly,
 Greek, Hebrew, Arabic, ten Indic scripts, Burmese, Chinese, Japanese and Korean, right to left and top to bottom
 included.
 
+Witch Reader started as an opinionated fork of crosspoint-reader and has since grown into an independent firmware of its
+own. Both are built on the shared [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk): we watch development on both
+CrossPoint and the SDK, adopt what makes sense for this project, and offer our own developments back as upstream pull
+requests (where they may or may not be used).
+
 ![Book pages on an Xteink X3 in English, Hebrew, Arabic, Hindi, Bengali, Tamil, Burmese, vertical Japanese, Chinese and Korean](docs/images/languages/gallery.png)
 
 *Screenshots from an Xteink X3. Every script but Latin is set in a Noto font from the Font Manager.*
@@ -20,18 +25,17 @@ included.
 | LilyGo T5S3 Pro | ESP32-S3 | yes | PSRAM, clock chip, reading light |
 | Murphy M3 | ESP32-S3 | yes | PSRAM, clock chip, reading light |
 | BOOX Picco | ESP32-S3 | yes | PSRAM, clock chip, reading light, slide switch, motion sensor (tilt page turns, auto-rotate) |
+| Xteink X4 Classic | ESP32-S3 | no | PSRAM, clock chip, motion sensor |
+| EEGO Reader A4 | ESP32-S3 | yes | PSRAM, clock chip, reading light on some units |
 
-**Experimental:** every release also has builds for three boards nobody on this project has run Witch Reader on. They
-come from the board descriptions in the shared SDK, are compiled with every change, and are offered because people
-asked for them. Expect rough edges: a build may not start, sleep or wake properly. Back up the whole flash before the
-first install, and [tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works and what does not.
-What is known to be missing: [Experimental boards](docs/contributing/board-support.md#experimental-boards).
+The X4 Classic and the EEGO A4 are new here: what has been tried on them, and what has not, is in
+[Board Support](docs/contributing/board-support.md#xteink-x4-classic-and-eego-reader-a4).
 
-| Device | Chip | Touch | Release files |
-| --- | --- | --- | --- |
-| Xteink X4 Classic | ESP32-S3 | no | `firmware-x4c.bin`, `full-install-x4c.bin` |
-| Seeed reTerminal Sticky | ESP32-S3 | yes | `firmware-sticky.bin`, `full-install-sticky.bin` |
-| EEGO Reader A4 | ESP32-S3 | yes | `firmware-eego_a4.bin`, `full-install-eego_a4.bin` |
+**Experimental:** every release also has a build for the **Seeed reTerminal Sticky** (ESP32-S3, touch), which has not
+been run here: `firmware-sticky.bin` and `full-install-sticky.bin`. It comes from the board description in the shared
+SDK, is compiled with every change, and is offered because people asked for it. Expect rough edges: it may not start,
+sleep or wake properly. Back up the whole flash before the first install, and
+[tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works and what does not.
 
 **Everything runs on the X3 and X4 as well.** The two ESP32-C3 boards have no PSRAM, and still get the whole reader:
 TrueType and OpenType fonts, every script below with OpenType shaping and bidi, vertical Chinese, Japanese and Korean,
@@ -98,19 +102,25 @@ CrossPoint, feature by feature: **[Feature comparison](docs/feature-comparison.m
 
 | Script | Languages (examples) | Layout | Fonts (Font Manager) | Hyphenation |
 | --- | --- | --- | --- | --- |
-| Latin, Cyrillic | English, German, French, Spanish, Vietnamese, Russian, Ukrainian, ... | full CSS layout | built in (Serif, Noto Sans), or any TrueType, OpenType or `.cpfont` | 20 languages; English built in, the others as downloadable packs |
-| Greek | Greek | full CSS layout | any TrueType or OpenType font with Greek letters; the built-in reading fonts have none | none yet |
-| Hebrew | Hebrew, Yiddish, Ladino | right to left, niqqud, right-to-left page turns | Noto Sans and Serif Hebrew | none |
-| Arabic script | Arabic, Persian, Urdu, Pashto, Sindhi, Kurdish | right to left, OpenType joining and marks, the end-of-ayah sign around its number | Noto Naskh Arabic, Noto Sans Arabic | none |
-| Indic, ten scripts | Hindi, Marathi, Nepali, Sanskrit, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Sinhala | OpenType shaping: conjuncts, reph, vowel signs | Noto Sans and Serif per script | 12 languages, between syllables |
-| Myanmar | Burmese, Mon, Shan, S'gaw Karen | OpenType shaping, line breaks between syllables | Noto Sans and Serif Myanmar | syllable breaks |
-| Chinese, Japanese, Korean | | CJK line breaking and punctuation, ruby, emphasis dots, vertical text with tate-chu-yoko | Noto Sans and Serif CJK, per region | not needed |
+| Latin, Cyrillic | English, German, French, Spanish, Vietnamese, Russian, Ukrainian, ... | full CSS layout, Vietnamese NFD recomposition | built in (Serif, Noto Sans), or any TrueType, OpenType or `.cpfont` | 20 languages; English built in, the others as downloadable packs |
+| Greek | Greek | full CSS layout, tonos-insensitive search | any TrueType or OpenType font with Greek letters; the built-in reading fonts have none | a downloadable pack, for monotonic and polytonic spelling |
+| Hebrew | Hebrew, Yiddish, Ladino, Judeo-Arabic | right to left, niqqud & cantillation, logical `יהוה` → `ה׳` (`U+05F3`), right-to-left page turns & progress bars | Noto Sans and Serif Hebrew (with IPA) | none |
+| Arabic script | Arabic, Persian, Urdu, Pashto, Sindhi, Kurdish (18+ languages) | right to left, HarfBuzz OpenType joining, language tags, tajweed spans, end-of-ayah & number signs, Arabic stem fitting | Noto Naskh Arabic, Noto Sans Arabic (with IPA) | none |
+| Indic, ten scripts | Hindi, Marathi, Nepali, Sanskrit, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Sinhala | OpenType shaping (conjuncts, reph, vowel signs), Indic inside RTL, Devanagari/Bengali headline stem fitting | Noto Sans and Serif per script (with IPA) | 12 languages, between syllables |
+| Myanmar | Burmese, Mon, Shan, S'gaw Karen (18 languages) | OpenType shaping, syllable line breaks, Myanmar stem fitting | Noto Sans and Serif Myanmar (with IPA) | syllable breaks |
+| Chinese, Japanese, Korean | Simplified/Traditional/Classical Chinese, Japanese, Korean | CLREQ/JLREQ/KLREQ punctuation, CJK–Latin spacing, ruby, emphasis dots, vertical text with tate-chu-yoko | Noto Sans and Serif CJK, per region | not needed |
 
 Shaping is OpenType, done once when a chapter is laid out and identical to HarfBuzz on the shipped fonts; bidi follows
-the Unicode algorithm, with the book's `dir`, `<bdi>`, `<bdo>`, `unicode-bidi` and page direction honoured. A book that
-needs a font or a hyphenation pack it does not have offers to download it when it opens. The interface is translated
-into 30 languages, among them Hebrew, Arabic and Persian, and the keyboard has English, French, German, Spanish, Russian, Ukrainian, Belarusian, Kazakh,
-Hebrew, Arabic and Greek layouts. StarDict dictionaries look words up in horizontal and vertical text.
+the Unicode 17 algorithm, with the book's `dir`, `<bdi>`, `<bdo>`, `unicode-bidi` and right-to-left page progression honoured.
+A book that needs a font or a hyphenation pack it does not have offers to download it when it opens. The interface is
+translated into 31 languages (among them Greek, Hebrew, Arabic and Persian, with a Saturday week-start option for calendars and
+reading stats), and the on-screen keyboard offers 11 layouts — English, French, German, Spanish, Russian, Ukrainian,
+Belarusian, Kazakh, Hebrew, **live-joined Arabic** (with visual-to-logical RTL caret) and **Greek**. StarDict
+dictionaries work in horizontal and vertical text, automatically switch to the reading font for non-Latin/bilingual
+definitions (with the **IPA phonetic alphabet** merged into all 26 Noto script families), shape both HTML and plain-text
+Arabic/Indic/Myanmar entries, strip Hebrew niqqud/cantillation and Arabic harakat on retry, and offer "Did you mean?"
+suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossInk and Matcha Reader, see
+**[Text Shaping, RTL, CJK & Vertical Formatting](USER_GUIDE.md#text-shaping-rtl-cjk--vertical-formatting)**.
 
 ## What this reader does differently
 
@@ -143,7 +153,7 @@ Hebrew, Arabic and Greek layouts. StarDict dictionaries look words up in horizon
 * The most memory efficient reader might still be [MicroReader](https://github.com/CidVonHighwind/microreader) by CidVonHighwind
 * PDF and MOBI books; Thai, Lao, Khmer and Tibetan; Nastaliq for Urdu and kashida justification for Arabic.
 * Indic and Burmese book titles outside the reader draw in the font of the last book read, and are left out when it lacks
-  their script; hyphenation for Greek, Romanian and Kazakh. The full list: **[Current Limitations](USER_GUIDE.md#7-current-limitations--roadmap)**.
+  their script; hyphenation for Romanian and Kazakh. The full list: **[Current Limitations](USER_GUIDE.md#7-current-limitations--roadmap)**.
 
 All of them have their strengths and constraints (as has Witch reader), so they deserve a testrun before you decide which one is right for you
 

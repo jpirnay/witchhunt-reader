@@ -57,11 +57,14 @@ callback behaviour, not just the logging.
   the undef must target `WOLFSSL_LOW_MEMORY` and sit at the *end* of `user_settings.h`.
   Measured cost of enabling: **+100,254 bytes of flash** (93.8% → 95.3%), essentially all in
   `sp_c32.c.o` (37,752 → 138,490 B). The tables stay off.
-- **`WOLFSSL_RSA_PUBLIC_ONLY` links only together with `WOLFSSL_NO_CLIENT_AUTH`.** The client
-  verifies RSA and RSA-PSS signatures but never signs with an RSA key; the one RSA signer left in a
-  client build is client-certificate authentication. With both defines (`scripts/patch_wolfssl.py`)
-  the RSA private paths compile out, about 21 KB of flash. A server that asks for a client
-  certificate still gets the empty Certificate message.
+- **`CROSSPOINT_SP_RSA_PUBLIC_ONLY` replaces `WOLFSSL_RSA_PUBLIC_ONLY` (alongside `WOLFSSL_NO_CLIENT_AUTH`).**
+  `WOLFSSL_RSA_PUBLIC_ONLY` was removed because `POST /api/crypto` requires RSA private-key operations
+  (`rsadec`, `sign` for Adobe loans, which use 1024-bit keys). TLS still never signs with an RSA key, so
+  `WOLFSSL_NO_CLIENT_AUTH` remains enabled (a server requesting a client certificate still gets an empty
+  Certificate message). Instead, `CROSSPOINT_SP_RSA_PUBLIC_ONLY` (`scripts/patch_wolfssl.py`) guards only
+  SP-math's size-specific 2048/3072/4096-bit private-key paths in `RsaFunction_SP` and `sp_exptmod_ex`,
+  saving ~9.2 KB of flash on C3 and ~8.3 KB on X4 Pro while leaving 1024-bit and generic `sp_int` private-key
+  operations intact and keeping SP public-key verification for TLS.
 - **GitHub's chain needs `WOLFSSL_SP_4096`.** raw, objects and release-assets.githubusercontent.com
   send Let's Encrypt YR1 ← ISRG Root YR, cross-signed by ISRG Root X1, which is RSA-4096. Without
   `WOLFSSL_SP_4096` a 4096-bit key goes through the generic `sp_int` path, and on an X3
@@ -81,7 +84,7 @@ callback behaviour, not just the logging.
 - **A Range request bounds the record.** The server cannot send more than the range asked for, so
   an https download comes in HTTP Range chunks (`lib/SecureNet`: `HttpRange`, `RangeDownload`)
   whenever the largest free block is under `http_range::STREAM_MIN_LARGEST_BLOCK` (40 KB), which in
-  practice means the C3 boards. The X4 Pro and T5S3 stream whole responses.
+  practice means the C3 boards. The S3 boards, which have PSRAM, stream whole responses.
   - Chunks come from `CHUNK_LADDER` (6, 4, 3, 2, 1 KB), sized from the largest free block before
     each request, over one kept-alive connection. 6 KB is the start because the first 8 KB request
     of every download failed on the X3.

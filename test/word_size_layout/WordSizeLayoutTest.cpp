@@ -290,6 +290,27 @@ TEST(WordContinuation, BionicHalvesAreMarkedAsOneWord) {
   EXPECT_EQ(line.wordStyle(1), EpdFontFamily::REGULAR);
 }
 
+// A Greek word is split as a Latin one is, in either spelling.
+TEST(WordContinuation, BionicReadingSplitsGreekWords) {
+  GfxRenderer renderer;
+  ParsedText text(false, false, noIndentStyle(), /*bionicReadingEnabled=*/true);
+  text.addWord("διαβάζω", EpdFontFamily::REGULAR);
+  text.addWord("ἀνάγνωση", EpdFontFamily::REGULAR);
+
+  const auto result = layout(text, renderer, 400);
+  ASSERT_EQ(result.lines.size(), 1u);
+  const TextBlock& line = *result.lines[0];
+  ASSERT_EQ(line.wordCount(), 4);
+  EXPECT_STREQ(line.wordText(0), "διαβ");
+  EXPECT_STREQ(line.wordText(1), "άζω");
+  EXPECT_STREQ(line.wordText(2), "ἀνάγ");
+  EXPECT_STREQ(line.wordText(3), "νωση");
+  EXPECT_TRUE(line.wordContinues(1));
+  EXPECT_TRUE(line.wordContinues(3));
+  EXPECT_EQ(line.wordStyle(0), EpdFontFamily::BOLD);
+  EXPECT_EQ(line.wordStyle(1), EpdFontFamily::REGULAR);
+}
+
 // Punctuation the parser attaches to a word arrives as its own token with the same flag, so it
 // travels with the word instead of becoming a selectable "word" of its own.
 TEST(WordContinuation, AttachedPunctuationIsMarkedAsContinuation) {

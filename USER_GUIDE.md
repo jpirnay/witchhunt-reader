@@ -6,9 +6,11 @@ Welcome to **Witch Reader** firmware. This guide outlines the hardware controls,
   - [Quick Start](#quick-start)
     - [Xteink X3 and X4](#xteink-x3-and-x4)
     - [Xteink X4 Pro](#xteink-x4-pro)
+    - [Xteink X4 Classic](#xteink-x4-classic)
     - [LilyGo T5 S3 Pro](#lilygo-t5-s3-pro)
     - [Murphy M3](#murphy-m3)
     - [BOOX Picco](#boox-picco)
+    - [EEGO Reader A4](#eego-reader-a4)
     - [Experimental boards](#experimental-boards)
     - [On a touch screen](#on-a-touch-screen)
   - [1. Hardware Overview](#1-hardware-overview)
@@ -26,7 +28,7 @@ Welcome to **Witch Reader** firmware. This guide outlines the hardware controls,
     - [3.6 File Transfer Screen](#36-file-transfer-screen)
       - [3.6.1 Calibre Wireless Transfers](#361-calibre-wireless-transfers)
       - [3.6.2 USB Transfer (over the cable)](#362-usb-transfer-over-the-cable)
-      - [3.6.3 USB Drive (X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco)](#363-usb-drive-x4-pro-lilygo-t5-s3-murphy-m3-and-boox-picco)
+      - [3.6.3 USB Drive](#363-usb-drive)
       - [3.6.4 OPDS Catalogs](#364-opds-catalogs)
       - [3.6.5 Leaving a Wi-Fi screen](#365-leaving-a-wi-fi-screen)
     - [3.7 Settings](#37-settings)
@@ -46,7 +48,10 @@ Welcome to **Witch Reader** firmware. This guide outlines the hardware controls,
     - [System Navigation](#system-navigation)
     - [Bookmarks](#bookmarks)
     - [Searching the book](#searching-the-book)
+    - [Finished Book Screen](#finished-book-screen)
     - [Protected books](#protected-books)
+    - [Text Shaping, RTL, CJK & Vertical Formatting](#text-shaping-rtl-cjk--vertical-formatting)
+      - [How Witch Reader compares with CrossPoint, CrossInk and Matcha Reader](#how-witch-reader-compares-with-crosspoint-crossink-and-matcha-reader)
     - [Supported Languages](#supported-languages)
     - [Language packs](#language-packs)
       - [Interface languages](#interface-languages)
@@ -123,6 +128,21 @@ Confirm, which have no keys of their own.
 
 To reach the Home screen, hold the **Back** box on the screen.
 
+### Xteink X4 Classic
+
+The X4's four keys below the screen and the X4 Pro's side keys: **Up** on the left edge, **Down** on the right, and
+**Power** above it. There is no touch screen and no reading light.
+
+<img src="docs/images/devices/xteink-x4-classic.svg" width="320" alt="Xteink X4 Classic. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Right edge: Power near the top, with Down below it, level with Up on the left edge.">
+
+| Key | Press | Hold |
+| --- | --- | --- |
+| **Power** | | Turn on, or sleep |
+| **Back** | Go back, leave a book | Go to the Home screen |
+| **Confirm** | Open the selected row. In a book: open the reader bars | |
+| **Left** / **Right** | In a book: previous / next page. In a list: what the label says | In a book: previous / next chapter. In a list: page back / forward |
+| **Up** / **Down** | In a book: previous / next page. In a list: move up / down | In a book: previous / next chapter. In a list: jump to the first / last row |
+
 ### LilyGo T5 S3 Pro
 
 The reader uses two keys on the left edge and a touch-sensitive **Home key** below the screen. There
@@ -197,27 +217,39 @@ and Touch Lock can still be changed on the screen.
 A press of Power takes effect after a short pause, because the device waits to see if a second press follows.
 Single and double Power can be changed under **Settings → Controls → Button Actions**.
 
+### EEGO Reader A4
+
+Three keys and a touch screen: **Power** on the top edge, **Up** and **Down** on the right one. The round,
+touch-sensitive **Home key** below the screen does the work of Back and Confirm, which have no keys of their own.
+
+<img src="docs/images/devices/eego-a4.svg" width="320" alt="EEGO Reader A4. Top edge, right of the middle: Power. Right edge, top to bottom: Up, near the top, and Down, a longer key. Small round Home key below the screen.">
+
+| Key | Press | Hold |
+| --- | --- | --- |
+| **Power** | Twice quickly: reading light on or off, on a unit that has one | Turn on, or sleep |
+| **Home key** | Works as **Confirm**: open the selected row. In a book: open the reader bars | Works as **Back**: go back, leave a book |
+| **Up** / **Down** | In a book: previous / next page. In a list: move up / down | In a book: previous / next chapter. In a list: jump to the first / last row |
+
+To reach the Home screen, hold the **Back** box on the screen.
+
+The first three times it goes to sleep while plugged in, "Going to sleep" stays up for about ten seconds: the screen
+measures the voltage it needs to hold a still picture. A sleep that keeps the page on screen does not measure.
+
 ### Experimental boards
 
-Witch Reader is also built for three boards its developers have not run it on: the **Xteink X4 Classic**, the
-**Seeed reTerminal Sticky** and the **EEGO Reader A4**. Their builds come with every release, marked experimental,
-because people asked for them. Expect rough edges: a build may not start, sleep or wake properly, so back up the
-whole flash before the first install (the [README](README.md) says how) and
+Witch Reader is also built for the **Seeed reTerminal Sticky**, which its developers have not run it on. Its build
+comes with every release, marked experimental, because people asked for it. Expect rough edges: it may not start,
+sleep or wake properly, so back up the whole flash before the first install (the [README](README.md) says how) and
 [tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works. **Settings → System → System Information**
-shows **Board support: Experimental** on them.
+shows **Board support: Experimental** on it.
 
-The keys, as the boards' descriptions give them (not checked on a unit):
-
-- **X4 Classic:** no touch screen and no reading light. Four keys below the screen (Back, Confirm, Left, Right), as
-  on the X4, two side keys for Up and Down, as on the X4 Pro, and Power.
-- **Sticky:** one key is both Confirm (a press) and Power (hold it to sleep); **Up** and **Down**; the touch screen
-  does the rest. It has no USB Drive.
-- **EEGO A4:** **Up**, **Down** and **Power**; the touch screen does the rest. Some units have a reading light.
+From the board's description, not checked on a unit: one key is both Confirm (a press) and Power (hold it to sleep),
+there are **Up** and **Down**, and the touch screen does the rest. It has no USB Drive.
 
 ### On a touch screen
 
-On the **X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco** (and the experimental Sticky and
-EEGO A4), a finger does most of what the keys do.
+On the **X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3**, the **BOOX Picco** and the **EEGO A4** (and the
+experimental Sticky), a finger does most of what the keys do.
 
 | Where | Touch | What it does |
 | --- | --- | --- |
@@ -236,22 +268,23 @@ There is much more in **[Touch Controls](#5-touch-controls)**.
 
 ## 1. Hardware Overview
 
-Six devices are supported: the **Xteink X3** and **Xteink X4** (buttons only), and the
-**Xteink X4 Pro**, **LilyGo T5 S3 Pro**, **Murphy M3** and **BOOX Picco** (buttons and a touchscreen).
+Eight devices are supported: the **Xteink X3**, **Xteink X4** and **Xteink X4 Classic** (buttons only), and the
+**Xteink X4 Pro**, **LilyGo T5 S3 Pro**, **Murphy M3**, **BOOX Picco** and **EEGO Reader A4** (buttons and a
+touchscreen).
 
 ### Button Layout
 
-On the **X3 and X4**, the firmware uses the manufacturer's own button layout by default.
+On the **X3, X4 and X4 Classic**, the firmware uses the manufacturer's own button layout by default.
 **[Quick Start](#quick-start)** has a drawing of each device:
 
-| Location | X4 | X3 |
-| --- | --- | --- |
-| **Bottom Edge** | **Back**, **Confirm**, **Left**, **Right** | **Back**, **Confirm**, **Left**, **Right** |
-| **Right Side** | **Power**, **Up**, **Down**, **Reset** | **Down** |
-| **Left Side** | | **Up** |
-| **Top Edge** | | **Power**, **Reset** |
+| Location | X4 | X3 | X4 Classic |
+| --- | --- | --- | --- |
+| **Bottom Edge** | **Back**, **Confirm**, **Left**, **Right** | **Back**, **Confirm**, **Left**, **Right** | **Back**, **Confirm**, **Left**, **Right** |
+| **Right Side** | **Power**, **Up**, **Down**, **Reset** | **Down** | **Power**, **Down** |
+| **Left Side** | | **Up** | **Up** |
+| **Top Edge** | | **Power**, **Reset** | |
 
-The **X4 Pro**, **LilyGo T5 S3**, **Murphy M3** and **BOOX Picco** have far fewer keys, and make up the difference
+The **X4 Pro**, **LilyGo T5 S3**, **Murphy M3**, **BOOX Picco** and **EEGO A4** have far fewer keys, and make up the difference
 with the touchscreen:
 
 | Device | Physical keys | Back / Confirm |
@@ -260,6 +293,7 @@ with the touchscreen:
 | **LilyGo T5 S3** | Down, Power | Capacitive Home key — **tap** for Confirm, **hold** for Back |
 | **Murphy M3** | Confirm, Up, Down | **Confirm** key, and **press twice** for Back. **Hold** Confirm to sleep: there is no Power key |
 | **BOOX Picco** | Up, Down, Power, slide switch | **Power** for Confirm, and **press twice** for Back |
+| **EEGO A4** | Up, Down, Power | Capacitive Home key — **tap** for Confirm, **hold** for Back |
 
 The T5 S3 has no **Up** key at all. On lists that follow **[Moving through lists](#moving-through-lists)**
 the side **Up** box stands in for it, and any list pages backward with a swipe — see
@@ -307,8 +341,7 @@ A button action you set yourself under **Settings → Controls** comes first: gi
 Right press an action of its own and holding it no longer pages, and a short-press action on the
 page-turn keys (Up/Down) runs as well as the move.
 
-On the **X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco**, tap a hint box to press that button
-and hold the box to hold it. A held **«** or **»** box pages once rather than over and over, so swipe to move through
+On a device with a touch screen, tap a hint box to press that button and hold the box to hold it. A held **«** or **»** box pages once rather than over and over, so swipe to move through
 a long list quickly. Lists that work this way always show the side boxes **Up** and **Down**, so the
 T5 S3, which has no Up key, can always move up.
 
@@ -318,7 +351,8 @@ When the reader asks before doing something (removing a book, clearing the cache
 update, saving a Wi-Fi password), the question has two buttons: the answer that leaves things as
 they are (**Cancel** or **No**) first, and the one that goes ahead (**Update**, **Start**, **Yes**...)
 second. Press the front button whose hint names your answer, or tap the answer on a touch screen.
-**Back** always answers **Cancel**; on the X4 Pro and the T5 S3, so does holding the Home key.
+**Back** always answers **Cancel**; on the X4 Pro, the T5 S3 and the EEGO A4, so does holding the
+Home key.
 
 A few questions have a third answer between the two, such as **Reset info** in a saved Wi-Fi
 network's options (**Cancel**, **Reset info**, **Forget**), or **Reset** when you clear a book's
@@ -329,7 +363,7 @@ two.
 ### Taking a Screenshot
 When the Power Button and Down button are pressed at the same time, it will take a screenshot and save it in the folder `screenshots/`. A screenshot taken in a book goes into a folder named after the book, and its name says where in the book it was taken: `screenshots/<title>/<title>_ch5_p42_4pct_<number>.bmp` (an EPUB's chapter, page and progress; TXT, Markdown and XTC books have no chapter part). Screenshots of every other screen are `screenshots/screenshot-<number>.bmp`. The picture is upright in the orientation you are holding the reader in, landscape included.
 
-Alternatively, while reading a book, press **Confirm**, then **More**, to open the reader menu and select **Take screenshot**. Or bind **Take screenshot** to a key or gesture under **[Controls](#373-controls)**: it works on every screen, and is the way on the BOOX Picco, which has no Down key.
+Alternatively, while reading a book, press **Confirm** (the default to open the reader bars; can be amended individually under **Settings → Controls → Button Actions**), then **More**, to open the reader menu and select **Take screenshot**. Or bind **Take screenshot** to a key or gesture under **Settings → Controls → Button Actions** (or **Gesture actions** on a touch screen): it works on every screen on any device, and is the way on the **Murphy M3**, which has no separate Power key (its Confirm key doubles as Power). The BOOX Picco has both a hardware Power key and a Down key, so **Power + Down** works there too.
 
 ---
 
@@ -337,10 +371,10 @@ Alternatively, while reading a book, press **Confirm**, then **More**, to open t
 
 ### Power On / Off
 
-To turn the device on or off, **press and hold the Power button for approximately half a second**.
-In the **[Controls Settings](#373-controls)** you can configure the power button to turn the device off with a short press instead of a long one.
+To turn the device on or off, **press and hold the Power button for approximately half a second** (the default behaviour).
+Power's short and double press — for example, setting Short Press to **Sleep** so a brief press puts the device to sleep — as well as every other button's actions, can be amended individually under **Settings → Controls → Button Actions**.
 
-The **Murphy M3** has no Power key: hold **Confirm** for about a second to sleep, and hold it briefly to wake.
+The **Murphy M3** has no separate Power key: by default, hold **Confirm** for about a second to sleep and hold it briefly to wake (Confirm's actions can likewise be amended individually under **Settings → Controls → Button Actions**).
 
 To reboot the device (for example after a firmware update or if it's frozen), press and release the Reset button, and then quickly press and hold the Power button for a few seconds.
 
@@ -442,6 +476,10 @@ The Books tab is a full-featured browser for your books and the folders they are
 
 The first time a folder shows a book whose details have not been read yet, its row or card shows the filename for a moment while the book is read: every EPUB and XTC, and a TXT or Markdown book with an `.opf` file beside it. After a firmware update that changes what is kept, this happens once more for each book. The screen then redraws once with the details, and after that they come up at once. Sorting and **Search** still go by filename, and **Search all folders** lists its results by filename in every view.
 
+| Filenames | Details | Covers |
+| --- | --- | --- |
+| <img src="docs/images/library/view-filenames.png" width="220" alt="Library Books tab in Filenames view on an Xteink X3: tabs for Books, Recent, New and Authors above a folder [Illustrated] and three EPUB filenames."> | <img src="docs/images/library/view-details.png" width="220" alt="Library Books tab in Details view on an Xteink X3: the same folder showing each book's title with its author underneath, Pride and Prejudice by Jane Austen selected."> | <img src="docs/images/library/view-covers.png" width="220" alt="Library Books tab in Covers view on an Xteink X3: a 2 by 2 grid with a folder card for Illustrated showing 1 book, and covers for Pride and Prejudice, The Odyssey and Anne of Green Gables."> |
+
 #### Sorting
 
 Files and folders can be sorted by **name**, **date**, **size**, or **type**, in either ascending or descending order. The sort order is set from the options menu.
@@ -454,12 +492,19 @@ Files and folders can be sorted by **name**, **date**, **size**, or **type**, in
 * A book's cover image and `.opf` file go with it when you move or remove the book here, since this screen does not list them. In **All Files** each file is moved or removed on its own.
 * **Remove** on a folder deletes it and everything in it. It sits last in the menu because it cannot be undone.
 
-#### Searching
+#### Searching for books
 
-* **Search** narrows the folder you are in to the names that contain what you type (upper and lower case are treated the same). The search text is shown in the header.
-* **Search all folders** searches this folder and every folder below it, and lists the matches with their path, so two books with the same name can be told apart. Opening a result opens it where it lives. **Go to folder** opens the folder a result is in, with the file selected.
-* **Back** ends a search; so does changing folder. **Clear search** in the folder's menu does the same.
-* The card is searched when you ask rather than indexed in advance, so results always reflect what is on the card, including anything copied over USB. **Show Hidden Files** applies to search as it does to browsing.
+Open the options menu on the **Books** tab (hold **Right**, or long-press a row on a touch screen) and choose **Search** or **Search all folders**, type part of the filename, and press **OK**:
+
+* **Search** narrows the folder you are currently in to filenames that contain what you typed (case-insensitive across Latin, Greek and Cyrillic). The search text is shown in the header.
+* **Search all folders** searches the current folder and every subfolder below it, listing each match with its relative path (for example `Wonderland/alice-illustrated`) so books in different folders can be told apart. Selecting a match opens it where it lives, and **Go to folder** in its options menu opens the folder that holds it with the book selected.
+* **Back** ends a search; so does changing folder. **Clear search** in the folder's options menu does the same.
+* The card is searched on demand rather than indexed in advance, so results always reflect what is on the card, including files copied over USB. **Show Hidden Files** applies to search as it does to browsing.
+* Looking for words *inside* an open EPUB instead? See **[Searching the book](#searching-the-book)**.
+
+| Options menu (`Search` / `Search all folders`) | `Search all folders` results |
+| --- | --- |
+| <img src="docs/images/library/options-search.png" width="240" alt="The Library options menu on an Xteink X3 showing File Visibility toggles and Utilities actions including Mark as read, Info, Move to folder, New Folder, Search and Search all folders."> | <img src="docs/images/library/search-all-folders.png" width="240" alt="Search all folders results in Classics on an Xteink X3 showing Wonderland/alice-illustrated with its subfolder path alongside Austen, Jane - Pride and Prejudice."> |
 
 #### Large folders
 
@@ -482,6 +527,8 @@ The options menu on these tabs has what you can do with the selected book: open 
 ### 3.5 Book Info Screen
 
 The Book Info screen shows full metadata for a book: cover image, title, author, description (paged if long), and reading statistics. Open it with **Info** in the Library's options menu, or from the reader menu while reading.
+
+<img src="docs/images/library/book-info.png" width="240" alt="The Book Info screen on an Xteink X3 for Pride and Prejudice by Jane Austen: the cover on the left beside the title, author, file size, reading progress, total time and last read date.">
 
 ### 3.6 File Transfer Screen
 
@@ -527,9 +574,9 @@ Full credit to CidVonHighwind for the original protocol and tooling. While a tra
 
 **Open this screen first, then connect.** Opening the USB port from a computer briefly resets the device (a hardware quirk of the ESP32-C3's USB port). As long as you've opened the **USB Transfer** screen first, the device automatically returns to this screen after that reset, so the transfer just works — press **Back** when you're done. (If you connect while on another screen, the device will simply reboot to Home; open USB Transfer and reconnect.)
 
-### 3.6.3 USB Drive (X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco)
+### 3.6.3 USB Drive
 
-On the **Xteink X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco** (and the experimental X4 Classic and EEGO A4), *File Transfer* offers **USB Drive** in place of USB Transfer. The reader appears on your computer as an ordinary USB stick, so you can copy books on and off — and reorganise folders, or clear caches — with your normal file manager. No plugin, no protocol, no WiFi.
+On every supported device but the **X3** and **X4**, *File Transfer* offers **USB Drive** in place of USB Transfer. The reader appears on your computer as an ordinary USB stick, so you can copy books on and off — and reorganise folders, or clear caches — with your normal file manager. No plugin, no protocol, no WiFi.
 
 Choose **File Transfer → USB Drive**, then connect the cable. The screen says *USB Drive Connected* once your computer has it mounted; give it up to half a minute the first time.
 
@@ -537,7 +584,7 @@ Choose **File Transfer → USB Drive**, then connect the cable. The screen says 
 
 While the drive is connected the reader is a disk and nothing else — buttons, sleep and the page you were reading are all suspended until you eject.
 
-> These four boards can do this because their USB-C port is wired straight to the processor's own USB hardware. The X3 and X4 cannot: their ESP32-C3 has no USB device controller for it.
+> These boards can do this because their USB-C port is wired straight to the processor's own USB hardware. The X3 and X4 cannot: their ESP32-C3 has no USB device controller for it.
 
 ### 3.6.4 OPDS Catalogs
 
@@ -551,8 +598,8 @@ Once at least one OPDS server is set up (see [OPDS Servers](#375-opds-servers-mu
 
 WiFi takes memory the reader needs back. On the **X3** and **X4**, leaving a screen that used WiFi (File Transfer,
 Calibre Wireless, the OPDS Browser, the Font Manager, Check for Updates, KOReader sync, Weather, Sync Time and the
-other WiFi settings) restarts the device quickly, and it comes back where you were going. The **X4 Pro**, the
-**LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco** turn WiFi off and go straight on while enough memory is
+other WiFi settings) restarts the device quickly, and it comes back where you were going. All the
+others turn WiFi off and go straight on while enough memory is
 free, and restart the same way only when it is not. Either way, a language pack, theme, font size or time zone that
 arrived during the session (from the web page, for example) is in use afterwards.
 
@@ -590,13 +637,13 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
   - "Equalize" - Spreads the tones by how much of the picture carries them; stronger than Adaptive, and the better choice for a mostly dark cover with a small bright title
 - **Sleep Screen Info Overlay**: When the device sleeps from a book, a band along the bottom of the sleep image with the book's title, author and progress (chapter, page and percentage, counted as the status bar counted them when you closed the book):
   - "Off" (default), or the band's colour: "White", "Gray", "Black"
-- **Sleep Image Pick Mode**: How to cycle through images in the Custom sleep screen:
+- **Sleep Image Selection**: How to cycle through images in the Custom sleep screen:
   - "Random" (default) - Pick a random image each time
   - "Sequential" - Cycle through images in order
-- **Quick Resume Timeout**: Whether the Quick Resume sleep screen auto-clears on next wake.
+- **Quick Resume on Timeout**: Whether an inactivity auto-sleep enters Quick Resume (leaving the current page on screen and resuming straight into it on wake) even when **Sleep Screen** is set to another mode. "OFF" (default) / "ON".
 - **Hide Battery %**: Where to suppress the battery percentage in the status bar:
   - "Never" (default), "In Reader", "Always"
-- **Refresh Frequency** (submenu): Settings for screen refresh behaviour while reading:
+- **Screen refresh** (submenu): Settings for screen refresh behaviour while reading:
   - **Refresh Frequency** - Slider (0 = Never, up to 60): how many pages' worth of change the screen collects before a full refresh clears its ghosting. Menus count too, by how much of the screen they change: their full refresh comes when you open another screen or change tab, never while you move through a list
   - **Refresh After Image Pages** - Whether to do an extra refresh after pages containing images. Not after images shown in Black & White (see **Images**). It also covers menus: when you leave a screen with covers or pictures for one that does not show them in the same place (Home to Settings, for example), that change gets a full refresh, so no trace of the covers is left. Moving through Home or a list of covers stays quick. Off by default on the BOOX Picco, where that refresh takes the whole page through black, so an illustrated book would flash on every turn; the Picco clears a picture's gray on the next page without it
 - **Sunlight Fading Fix**: Software fix for white X4 models that may fade in direct sunlight. "OFF" (default) / "ON".
@@ -609,9 +656,11 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
   - "Lyra Tiles" (default) - Lyra with a large card for the book you are reading and big labelled tiles for the screens you open most
 - **UI Font Size**: Text size for menus, headers and lists: "Normal" (default) / "Large". The reader's own status bar is not affected.
 
-  On the X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco a new **UI Theme** or **UI Font Size** shows at once, in
-  Settings; on the X3 and X4 it shows when you leave Settings.
+  On the X3 and X4 a new **UI Theme** or **UI Font Size** shows when you leave Settings; on every other device at
+  once, in Settings.
 - **Dark Mode**: White text on black, in the reader and every menu. Pictures, covers and QR codes keep their own colours; sleep screens and the image viewer show as usual. Text anti-aliasing and the gray shades of pictures are off while it is on (except anti-aliased text in the EPUB reader on the LilyGo T5 S3), and the screen clears its ghosting twice as often as **Refresh Frequency** says. "OFF" (default) / "ON". On a device with a reading light the choices are "Off" / "On" / "Scheduled": **Dark From** and **Dark Until** (in half-hour steps, shown under Scheduled) set the hours, which may run past midnight. The switch happens with the next page turn or screen change after the hour, never in the middle of one, and the device does not wake for it. On the BOOX Picco the slide switch can turn Dark Mode on and off instead of the light (**Slide Switch** under **[Controls](#373-controls)**). On any device a key or gesture bound to **Toggle Dark Mode** does it from any screen; under Scheduled that holds until the dark hours next start or end.
+
+  <img src="docs/images/reader/dark-mode.png" width="220" alt="A page of Pride and Prejudice in Dark Mode on an Xteink X3: white serif text and white status bar on a black background.">
 - **Home screen** (submenu): **Layout** picks Lyra Tiles' Home: "Reader" (default), "Dashboard", "Gallery" or "Custom". The other themes use the switches below it: which entries sit on the Home screen; the rest move behind **More**. The switches are hidden while the theme is Lyra Tiles, which does not use them. See **[Home Screen](#31-home-screen)**.
 - **Show Busy Indicator**: Shows a small hourglass in the middle of the screen when a button press starts a screen change that takes a second or more, such as opening or leaving a book, so you can tell the press was received. It only appears on devices whose screen refreshes fast enough for it to help, so never on the LilyGo T5 S3. "ON" (default) / "OFF".
 
@@ -619,22 +668,23 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
 
 - **Reading Orientation**: Screen orientation for reading:
   - "Portrait" (default), "Landscape CW", "Inverted", "Landscape CCW"
-- **Auto-Rotate** *(X3 and BOOX Picco)*: The reader turns to the way you hold the device. Turn it a quarter round, or upside down, and hold it there for a moment: the page follows. Lying flat or held near a diagonal, it keeps its orientation, and the quick flick of **Tilt Page Turn** does not turn it. An orientation you choose by hand stays until you hold the device a new way. Turning between upright and sideways lays the chapter out again; a layout the book has had before comes back at once. EPUB, TXT and Markdown books turn; XTC books are made for one orientation and do not. Also on the reader bars' **Orientation** tab. "OFF" (default) / "ON"
+- **Auto-Rotate** *(X3, X4 Classic and BOOX Picco)*: The reader turns to the way you hold the device. Turn it a quarter round, or upside down, and hold it there for a moment: the page follows. Lying flat or held near a diagonal, it keeps its orientation, and the quick flick of **Tilt Page Turn** does not turn it. An orientation you choose by hand stays until you hold the device a new way. Turning between upright and sideways lays the chapter out again; a layout the book has had before comes back at once. EPUB, TXT and Markdown books turn; XTC books are made for one orientation and do not. Also on the reader bars' **Orientation** tab. "OFF" (default) / "ON"
 
 **Reader Font** (submenu):
 - **Font Family**: Font used for EPUB reading. Includes built-in fonts (Serif, made from Adobe's Source Serif 4, and Noto Sans) plus any TrueType (`.ttf`) or OpenType (`.otf`) fonts and `.cpfont` fonts installed on the SD card. To add a TrueType or OpenType font of your own, use **Upload a font** in the web interface's Font Manager (see the [Web Interface Guide](./docs/webserver.md#8-font-manager)): the reader draws it at every size. A TrueType or OpenType font without a bold file draws bold text emboldened, and without an italic file draws italic text slanted.
 - **Font Size**: For Serif and Noto Sans, 10pt to 26pt: 10pt to 18pt are typefaces designed at that size; 20, 22, 24 and 26pt are the 18pt face enlarged. For a font on the SD card, the sizes its files were built at (the number in each file name: `MyFont_8.cpfont` is 8pt), then the standard sizes above its largest file, drawn from that file enlarged. A size the selected font does not offer, such as 8pt after switching from an SD font to Serif, is shown and drawn as the nearest size it does offer, and comes back when you switch back.
 - **Normalize Font Size**: Shows text the book sets only slightly larger or smaller than its body text (within 10%) at your font size. It also treats the size of the book's running text as your font size, so a book that shrinks or enlarges all its text reads at your size, with headings and small print in proportion. That size is measured from the first chapter laid out with enough text; a book whose size differs is laid out once more at that moment, keeping your place. It needs **Embedded Style** on. "ON" (default) / "OFF"
-- **Font Manager**: downloads font families over Wi-Fi and deletes the ones you no longer use. Each row shows the family, what it is for, and, until it is installed, its download size. **Download All** installs every missing family but the eight CJK ones (Japanese, Simplified Chinese, Traditional Chinese and Korean, each sans serif and serif, 1.6–7.0 MB), the twenty Indic ones (Noto Sans and Noto Serif for each of the ten scripts below), the two Arabic ones (NotoNaskhArabic and NotoSansArabic), the two Hebrew ones (NotoSansHebrew and NotoSerifHebrew) and the two Myanmar ones (NotoSansMyanmar and NotoSerifMyanmar), 34 families in all: install your language's from its own row. Download All leaves out the **[language packs](#language-packs)** too: the interface packs (ChineseUI, ChineseTradUI, JapaneseUI, KoreanUI), which draw book titles in those scripts outside a book, the **Language-** rows after the fonts, one per interface language (10–15 KB), and the **Hyphenation-** rows at the end of the list, one per language (0.2–206 KB): install your interface language's and the ones for your books from their rows. Deleting a hyphenation pack stops hyphenating that language's books. A CJK family is one file (Regular only) and an Indic, Arabic, Hebrew or Myanmar family a Regular and a Bold file, each drawn at every size. Leaving the Font Manager ends its WiFi as described under [Leaving a Wi-Fi screen](#365-leaving-a-wi-fi-screen).
-- **Text Anti-Aliasing**: Smooth grey edges on text. "Fast" (default) / "Two-Pass" / "OFF" on the X3, an X4 with an SSD1677 panel, an X4 Pro with a UC8179 panel, the Murphy M3 and the BOOX Picco; "ON" (default) / "OFF" on the other boards, whose screens draw both alike. The reader menu's settings and the quick overrides set it for one book.
+- **Text Anti-Aliasing**: Smooth grey edges on text. "Fast" (default) / "Two-Pass" / "OFF" on the X3, an X4 with an SSD1677 panel, an X4 Pro or X4 Classic with a UC8179 panel, the Murphy M3, the BOOX Picco and the EEGO A4; "ON" (default) / "OFF" on the other boards, whose screens draw both alike. The reader menu's settings and the quick overrides set it for one book.
   - **Fast** draws a text page and its grey edges in one refresh, so there is no second flicker when the grey arrives, and the edges stay on while you flip through pages quickly. The edges use one grey level instead of two. A page with images takes the two steps, unless **Images** is "Black & White".
   - **Two-Pass** shows the page first and adds its grey edges, in two grey levels, with a second refresh just after. The edges are skipped while you flip through pages quickly.
   - TXT and Markdown books take the two steps either way. Fast and Two-Pass replace the former **One-Pass Anti-Aliasing** switch: an update turns anti-aliasing that was on into Fast, whatever One-Pass Anti-Aliasing said, and a book set to "ON" in the reader menu into Fast too. Choose Two-Pass to keep the two steps.
-- **Text Darkness**: Ink density for rendered text: "Normal" (default), "Dark", "Extra Dark", "Max Dark"
+- **Text Darkness**: Ink density for rendered text: "Normal", "Dark" (default), "Extra Dark", "Maximum", "Lighter".
 
 **TXT/Markdown Font** (submenu):
 - **Font Family**: Font used when reading `.txt` and `.md` files (independent of the EPUB font).
 - **Font Size**: As for EPUB: the sizes the selected font offers.
+
+- **Font Manager**: downloads font families over Wi-Fi and deletes the ones you no longer use. Each row shows the family, what it is for, and, until it is installed, its download size. **Download All** installs every missing family but the eight CJK ones (Japanese, Simplified Chinese, Traditional Chinese and Korean, each sans serif and serif, 1.6–7.0 MB), the twenty Indic ones (Noto Sans and Noto Serif for each of the ten scripts below), the two Arabic ones (NotoNaskhArabic and NotoSansArabic), the two Hebrew ones (NotoSansHebrew and NotoSerifHebrew) and the two Myanmar ones (NotoSansMyanmar and NotoSerifMyanmar), 34 families in all: install your language's from its own row. Download All leaves out the **[language packs](#language-packs)** too: the interface packs (ChineseUI, ChineseTradUI, JapaneseUI, KoreanUI), which draw book titles in those scripts outside a book, the **Language-** rows after the fonts, one per interface language (10–15 KB), and the **Hyphenation-** rows at the end of the list, one per language (0.2–206 KB): install your interface language's and the ones for your books from their rows. Deleting a hyphenation pack stops hyphenating that language's books. A CJK family is one file (Regular only) and an Indic, Arabic, Hebrew or Myanmar family a Regular and a Bold file, each drawn at every size. Leaving the Font Manager ends its WiFi as described under [Leaving a Wi-Fi screen](#365-leaving-a-wi-fi-screen).
 
 - **Publisher Fonts**: what of a book's own fonts the reader uses. Needs **Embedded Style** on; a book you give a font of its own in the reader menu's Font Family keeps it. The fonts are copied out of the book on its first open (the "Indexing" popup); fonts that are WOFF or WOFF2, font collections, or encrypted, are not used. A book font without a bold face draws bold text emboldened, and without an italic face draws italic text slanted. The reader menu's settings and the quick overrides set it for one book: Off keeps that book in your font, and the other choices give it its own fonts while the setting here is Off. A book whose fonts have not been copied out yet is opened again to copy them, on the page you were reading. With a `.cpfont` family as your reader font, a book drawn in its own body font and the next book drawn in your font take turns in the same font cache: each such switch rewrites it, so the book opens a few seconds later (on the X3 about 7 s for one font size, 13 s for a whole family).
   - **Off** (default): your font for everything.
@@ -644,33 +694,45 @@ Moving within a tab follows **[Moving through lists](#moving-through-lists)**.
 
   The TrueType and OpenType fonts the reader draws at once (yours or the book's body font, and the book's other fonts) are installed together, so moving between two books in fonts of their own, or between such a book and one without, installs them again (a few seconds; a font that stays first, such as yours, is not copied again). Together they must fit the font area; when they do not, the book's least-used other fonts are left out, one at a time.
 
-**Layout** (submenu):
+**Layout Settings**:
 - **Paragraph Alignment**: "Justified" (default), "Left", "Center", "Right", "Book Style". Sets how running text is laid out: what the book centres, or sets to the far side of the page, stays where it put it.
 - **Vertical Text**: Whether a Chinese, Japanese or Korean book is set in vertical columns, read from top to bottom with the columns running from right to left. "Automatic" (default) sets a book vertically when it asks for it: its style declares vertical writing, or it declares no writing mode and turns its pages right to left. A book that declares left-to-right columns (`vertical-lr`) stays horizontal. "ON" sets every Chinese, Japanese or Korean book vertically and "OFF" none. Books in other languages are always set horizontally. The reader menu's settings and the quick overrides set it for one book. A vertical book turns its pages right to left (see **[Reading Mode](#4-reading-mode)**). A short run the book marks to be set across the column (CSS `text-combine-upright`, such as a two-digit chapter number) stands upright as one block in the space of one character. Limits for now: punctuation does not use the font's vertical forms (、 。 and small kana are moved to their place in the cell, but a wave dash 〜 is turned rather than mirrored); other Latin letters and digits run sideways (a book's `text-orientation` is not read), and so does a marked run too long to combine (more than four characters, more digits than the book allows, or wider than two characters); drop caps are not used in vertical text.
 
 **Spacing** (submenu):
 - **Top & Bottom Margin** and **Left & Right Margin**: The space above and below the text, and beside it, in Reading Mode (EPUB, TXT and Markdown): 5–40 px each, in 5 px steps, 5 by default. The top and bottom margins are never smaller than the status bar on their side. They replace the single Screen Margin, which applied to all four sides: an update gives both its value, so your pages stay as they were.
 - **Line Spacing**: "80%", "85%", "90%", "95%", "100%" (default), "110%", "120%", "130%", "145%", "160%", "175%", "Book's Style". Each step is a percentage of normal spacing (100%): for most books a factor on the font's own line spacing (the built-in Noto Sans, whose own spacing is taller, takes slightly lower factors). For a Chinese, Japanese or Korean book the steps are a fixed distance between lines, whatever the font: 1.2, 1.3, 1.4, 1.5, 1.7, 1.85, 2, 2.2, 2.45, 2.7 and 3 times the text size; the CJK layout guides recommend 1.5 to 2. "Book's Style" uses the book's own line spacing where it sets one, never tighter than 95%, and 100% elsewhere. 95% to 130% are the former "Tight", "Normal", "Wide", "Extra Wide" and "Widest": an update keeps your choice, and your pages. The reader menu's settings and the quick overrides set it for one book.
-- **Extra Paragraph Spacing**: "ON" (default) adds vertical space between paragraphs; "OFF" indents the first line of each paragraph instead (with **Paragraph Indent** on "Book's Style", where the book sets no indent of its own).
+- **Extra Paragraph Spacing**: "ON" (default) adds vertical space between paragraphs, not between the lines of one (a line break in a poem or an address); "OFF" indents the first line of each paragraph instead (with **Paragraph Indent** on "Book's Style", where the book sets no indent of its own).
 - **Paragraph Indent**: The first-line indent of running text: "None", "0.5 em", "1 em", "1.5 em", "2 em", "Book's Style" (default). An em is the size of the text. "Book's Style" keeps the book's indent, and indents by one em where the book sets none while **Extra Paragraph Spacing** is off. The other choices replace the book's indent, a zero one included, on justified paragraphs and those aligned to the start of the line, with **Extra Paragraph Spacing** on or off; "None" removes it. Only a paragraph's first line is indented, not the line after a line break; in right-to-left text the indent is on the right. Headings, table cells, centred text and text aligned to the end of the line, a paragraph beside a picture or a drop cap, and hanging indents (a first line that starts left of the others) keep the book's. A list item keeps an indent the book sets; the one em "Book's Style" puts before its marker goes under every other choice, so the marker starts at the list's edge. Preformatted text (a code block, a poem set line by line) is never indented under any choice, "Book's Style" included, unless the book sets the indent itself. Chinese and Japanese text stays on its grid of whole characters: "0.5 em" to "1.5 em" indent by one character, "2 em" by two. TXT and Markdown files have no paragraph indent, and this setting does not change them.
 
 **Images** (submenu):
 - **Images**: "Display" (default), "Placeholder" (show a box where the image would be), "Suppress" (skip images entirely), "Black & White". Black & White lays images out as Display does and draws them as black and white dots, which the reader dithers from the image at the size it is drawn. They get no grey step, so a page with images turns like a text page: no extra refresh after it (**Refresh After Image Pages**), and with **Text Anti-Aliasing** on Fast it goes out in one refresh. Text keeps its anti-aliasing. Switching between Display and Black & White does not lay the book out again. The reader menu's settings and the quick overrides set it for one book. On the **LilyGo T5 S3**, "Display" shows a page's JPEG and PNG pictures in shades of gray instead of black and white dots, and such a page comes up with a full refresh of the screen, so it flashes once; "Black & White" keeps the dots and no flash. Text pages are not affected. A GIF, and a picture that cannot be decoded again for the gray, keeps its dots. Each picture's gray version is kept in the book's cache on the card, made ahead of the pages that show it, so a page comes up sooner from its second showing on; **Clear Reading Cache** removes these files too.
-- **Large Image Placeholder**: Whether to substitute an explicit placeholder for images that are too large to display inline. "ON" / "OFF"
+- **Placeholder for large images**: Whether to substitute an explicit placeholder for images that are too large to display inline. "ON" (default) / "OFF"
 
 A small image inside a paragraph, at most about two lines of its text tall (an icon, an image standing in for a letter the font lacks, a small formula, an emoji), is set in its line like a word: it wraps and is justified with the text, and sits on the baseline unless the book's `vertical-align` places it otherwise (middle, text-top, text-bottom, top, bottom, or a length such as `-0.2em` that raises or lowers it). A line holding one taller than the text is taller itself. In vertical text such an image (a gaiji, a rare kanji drawn as an image) is an upright character in its column, one character wide at most and centred across it. Larger images, images the book floats or sets as a block, and an image alone in its paragraph stay on a line of their own, centred, as do the images of a ruby. A page holds at most 16 images set in lines: a line that would bring it past that starts the next page. An image inside a link to a place in the book is listed in **Footnotes** with the link (as "[link]" when the link has no text of its own) and, on a touch screen, tapping the image follows the link, unless the image covers more than half the page, which leaves the page turns to the taps. An image linked to an image file, as Project Gutenberg links each picture to its full-size file, is not listed.
 
-- **Embedded Style**: Use the EPUB's own HTML/CSS styling. "ON" (default) / "OFF". Text the book sets to keep its spacing (program code in a `<pre>` block, or CSS `white-space: pre`, `pre-wrap` or `break-spaces`) keeps its runs of spaces, its indentation and its line breaks, a tab running to the next stop of four spaces. It is neither justified nor hyphenated, and the reader's paragraph indent leaves it alone. A line too long for the screen wraps after one of its spaces, and a word wider than the screen is cut at the edge, without a hyphen. `white-space: pre-line` keeps the line breaks only; `nowrap` wraps like any text, since a line the screen cannot hold would be lost past its edge. A `<pre>` block keeps its spacing with Embedded Style off too. A drop cap the book sets, a large first letter it floats left or one it asks for with CSS `initial-letter` (on the paragraph's first element or its `::first-letter`, also inside `@supports (initial-letter: ...)`), stands beside the first lines of its paragraph. With `initial-letter` it spans as many lines as the book says, whatever size the book gives the letter: at most six, and fewer where it would take more than half the column. A raised or sunken cap stands above the first line or sits lower, as the book asks. There is no drop cap in right-to-left or vertical text, in a list item or a table, or in a paragraph straight after one with a drop cap. With it on, a block the book draws with a border or a background colour (a sidebar, a note, a letter, a code box) is framed on the page: its borders solid, double, dotted or dashed, in black and up to 3 px wide, and its background as a light gray shade, a dark one too, since the text stays black. A box that runs over a page break is left open at the break. Borders and backgrounds inside table cells and on words within a line are not drawn.
-- **Hyphenation**: Automatic hyphenation while reading. "ON" / "OFF". Headings are never hyphenated. English is hyphenated out of the box; every other language needs its hyphenation pack from the **Font Manager**: German, French, Spanish, Italian, Portuguese, Polish, Swedish, Russian, Ukrainian, Dutch, Czech, Danish, Slovenian, Lithuanian, Catalan, Belarusian, Finnish, Turkish, Hungarian, Hindi, Marathi, Sanskrit, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada and Malayalam. A book in a language without its pack is laid out without hyphenation. The reader picks the pack by the book's language, as its metadata names it. In the Indic languages a line breaks between syllables, without a hyphen. On the X3 and X4 the first book in a language copies its pack into the reader's flash once ("Preparing hyphenation...", about a second for German); a pack installed from the Font Manager is copied there and then. Packs that CrossInk put in `/.crossink/hyphenation/` are used too. With **Hyphenation** on, the reader offers a missing pack itself: when you open a book whose language has a pack that is not on the card, it asks before the first page whether to download it, and so do the **Language** setting, when you pick a language whose pack is missing, and the Home screen, once after a start, for the interface language's pack (a reader updated from a firmware that had it built in). For Chinese, Japanese and Korean, which have no hyphenation, the same question offers the language's interface pack instead (ChineseUI, JapaneseUI, KoreanUI, a few MB), which draws book titles in its script outside a book. **Download** connects to Wi-Fi and installs it in the Font Manager; from a book, leaving the Font Manager brings you back to it. **No** is remembered for that language, for every book; the Font Manager still offers the pack.
+- **Embedded Style**: Use the EPUB's own HTML/CSS styling. "ON" (default) / "OFF". Text the book sets to keep its spacing (program code in a `<pre>` block, or CSS `white-space: pre`, `pre-wrap` or `break-spaces`) keeps its runs of spaces, its indentation and its line breaks, a tab running to the next stop of four spaces. It is neither justified nor hyphenated, and the reader's paragraph indent leaves it alone. A line too long for the screen wraps after one of its spaces, and a word wider than the screen is cut at the edge, without a hyphen. `white-space: pre-line` keeps the line breaks only; `nowrap` wraps like any text, since a line the screen cannot hold would be lost past its edge. A `<pre>` block keeps its spacing with Embedded Style off too. Text the book asks to have in capitals, in small letters or with a capital to each word (CSS `text-transform`) is set that way. A drop cap the book sets, a large first letter it floats left or one it asks for with CSS `initial-letter` (on the paragraph's first element or its `::first-letter`, also inside `@supports (initial-letter: ...)`), stands beside the first lines of its paragraph. With `initial-letter` it spans as many lines as the book says, whatever size the book gives the letter: at most six, and fewer where it would take more than half the column. A raised or sunken cap stands above the first line or sits lower, as the book asks. There is no drop cap in right-to-left or vertical text, in a list item or a table, or in a paragraph straight after one with a drop cap. With it on, a block the book draws with a border or a background colour (a sidebar, a note, a letter, a code box) is framed on the page: its borders solid, double, dotted or dashed, in black and up to 3 px wide, and its background as a light gray shade, a dark one too, since the text stays black. A box that runs over a page break is left open at the break. Borders and backgrounds inside table cells and on words within a line are not drawn.
+- **Hyphenation**: Automatic hyphenation while reading. "ON" / "OFF". Headings are never hyphenated. English is hyphenated out of the box; every other language needs its hyphenation pack from the **Font Manager**: German, French, Spanish, Italian, Portuguese, Polish, Swedish, Russian, Ukrainian, Dutch, Czech, Danish, Slovenian, Lithuanian, Catalan, Belarusian, Finnish, Turkish, Hungarian, Greek, Hindi, Marathi, Sanskrit, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada and Malayalam. A book in a language without its pack is laid out without hyphenation. The reader picks the pack by the book's language, as its metadata names it. In the Indic languages a line breaks between syllables, without a hyphen. On the X3 and X4 the first book in a language copies its pack into the reader's flash once ("Preparing hyphenation...", about a second for German); a pack installed from the Font Manager is copied there and then. Packs that CrossInk put in `/.crossink/hyphenation/` are used too. With **Hyphenation** on, the reader offers a missing pack itself: when you open a book whose language has a pack that is not on the card, it asks before the first page whether to download it, and so do the **Language** setting, when you pick a language whose pack is missing, and the Home screen, once after a start, for the interface language's pack (a reader updated from a firmware that had it built in). For Chinese, Japanese and Korean, which have no hyphenation, the same question offers the language's interface pack instead (ChineseUI, JapaneseUI, KoreanUI, a few MB), which draws book titles in its script outside a book. **Download** connects to Wi-Fi and installs it in the Font Manager; from a book, leaving the Font Manager brings you back to it. **No** is remembered for that language, for every book; the Font Manager still offers the pack.
 - **Avoid Widows & Orphans**: End a page early rather than leave a paragraph's first line alone at its foot, or its last line alone at the top of the next page. "ON" (default) / "OFF". With a large font few lines fit on a page, and a page can end up to two lines short; turn it off to fill every page. Vertical text always fills its pages; the setting applies to horizontal pages. Headings keep with the text that follows them either way.
-- **Bionic Reading**: Bold the first half of each word to guide the eye. "ON" / "OFF"
-- **Guide Dots**: Draw a small dot centered in the space between words to guide the eye along the line (idea borrowed from [CrossInk](https://github.com/uxjulia/CrossInk)). "ON" / "OFF"
-- **Synthetic TOC Fallback**: Generate a table of contents from headings when the EPUB has an invalid or missing TOC. "ON" / "OFF"
-- **Customise Status Bar**: Opens a submenu to configure every element of the reading status bar individually: upper and lower progress bars (Book / Chapter / Hidden, with thickness), status item position (Top / Bottom), chapter page count, book progress percentage, title display (Book / Chapter / Hidden), battery, and clock. The chapter page count and the Chapter progress bar cover the whole chapter as the table of contents lists it, even when the book splits that chapter into several files (many light novels start a new file at every illustration). A `~` before the total means part of it is still an estimate; it firms up as the rest of the chapter is laid out. The page a book or chapter opens on is shown before the chapter is laid out to its end; a page of text keeps its `~` until you turn the page. On/off items are switches; the others step to their next value with **Confirm**. The preview under the list shows the result.
+- **Dictionary**: Select an installed StarDict dictionary from `/dictionaries` (or **None** to disable lookups). See [Dictionary](./docs/dictionary.md).
+- **Create fallback for invalid TOC**: Generate a table of contents from headings when the EPUB has an invalid or missing TOC. "ON" (default) / "OFF"
+- **Reading Aids** (submenu):
+  - **Bionic Reading**: Bold the first half of each word to guide the eye. "ON" / "OFF"
+  - **Guide Dots**: Draw a small dot centered in the space between words to guide the eye along the line (idea borrowed from [CrossInk](https://github.com/uxjulia/CrossInk)). "ON" / "OFF"
+
+  | Normal | Bionic Reading | Guide Dots |
+  | --- | --- | --- |
+  | <img src="docs/images/reader/aids-normal.png" width="220" alt="A passage of Pride and Prejudice on an Xteink X3 with Reading Aids off."> | <img src="docs/images/reader/aids-bionic.png" width="220" alt="The same passage with Bionic Reading on: the opening letters of each word are set in bold."> | <img src="docs/images/reader/aids-guide-dots.png" width="220" alt="The same passage with Guide Dots on: a small dot sits centered in every space between words."> |
+
+- **Inline Footnote Previews**: Preview the start of each footnote in brackets inline right after its mark in the text. "OFF" (default) / "ON"
+- **Customise Status Bar**: Opens a submenu to configure every element of the reading status bar individually: status item position (Top / Bottom), chapter page count, **Printed Page Number** (default ON — shows the printed edition's page number in brackets when the book includes one), book progress percentage, title display (Book / Chapter / Hidden), battery, clock, **Clock Position** (Left / Right, shown when **Use Clock** is on), and upper and lower progress bars (Book / Chapter / Hidden, with thickness). The chapter page count and the Chapter progress bar cover the whole chapter as the table of contents lists it, even when the book splits that chapter into several files (many light novels start a new file at every illustration). A `~` before the total means part of it is still an estimate; it firms up as the rest of the chapter is laid out. The page a book or chapter opens on is shown before the chapter is laid out to its end; a page of text keeps its `~` until you turn the page. On/off items are switches; the others step to their next value with **Confirm**. The preview under the list shows the result.
+
+  <img src="docs/images/settings/status-bar.png" width="240" alt="The Customise Status Bar screen on an Xteink X3: toggles and selectors for Status Items Position, Chapter Page Count, Printed Page Number, Book Progress Percentage, Title, Battery, Clock, Clock Position, and Upper and Lower Progress Bars, with a live Preview box at the bottom showing battery, clock, chapter title, printed page, chapter page, percentage and progress bar.">
 
 #### 3.7.3 Controls
 
-- **Remap Front Buttons**: Reassign the physical function of each bottom-edge button.
+- **Remap Front Buttons**: Reassign the physical function of each bottom-edge button. The screen prompts for the four roles in turn (**Back**, **Confirm**, **Left**, **Right**): press the physical front button you want for each role (a button already assigned to an earlier role cannot be picked twice). Once all four are assigned, the new layout saves and exits. Press side **Up** at any point to reset immediately to the default layout, or side **Down** to cancel without saving.
+
+  <img src="docs/images/settings/remap-buttons.png" width="240" alt="The Remap Front Buttons screen on an Xteink X3 prompting to press a front button for Back, Confirm, Left and Right, with notes that Side button Up resets to default and Side button Down cancels.">
 - **Bluetooth Remote**: A Bluetooth LE page turner (a remote that works in a keyboard mode: arrows, Page Up/Down, Space, Enter, or the volume keys) turns pages as **Page Forward** and **Page Back** do, so your button actions apply to it, its long press included. The screen has:
   - **Bluetooth Remote**: on or off; underneath, what the remote is doing ("Searching...", "Connecting...", its name once linked, "Paused while Wi-Fi is on"). Switching it on with no remote paired yet opens **Pair a Remote**.
   - **Pair a Remote**: a search of 15 seconds. Wake your remote (press one of its keys, or put it in pairing mode) and choose it from the list.
@@ -684,14 +746,16 @@ A small image inside a paragraph, at most about two lines of its text tall (an i
 - **Button Actions** (submenus — one per logical button: Back, Confirm, Left, Right, Up/Page Back, Down/Page Forward, Power): For each button, independently configure the **Short Press**, **Double Press**, and **Long Press** action. Available actions include: page forward/back, skip 10 pages, go home, sleep, force refresh, force fast refresh, open TOC, open bookmarks, toggle bookmark, footnotes, next/previous chapter, exit reader, open reader menu, open the reader bars (what a short **Confirm** opens in a book), toggle bionic reading, KOReader sync, cycle font size, larger/smaller text, cycle orientation (either direction), quick overrides, toggle touch navigation, toggle touch lock, back, confirm, toggle Dark Mode, toggle Bluetooth remote (on a device with Bluetooth; switching it on with no remote paired opens the pairing search), toggle auto page turn (an EPUB book turns its pages by itself every **Auto Turn (Seconds)**, set in the reader menu; the same action, **Confirm** or **Back** stops it), take screenshot, ignore, and — on devices with a light — toggle reading light, light brighter, light dimmer and open the light panel — plus light warmer and light cooler on a device with a warm/cool light. An action that switches on or off something the screen does not show (auto page turn, touch navigation, touch lock), from a key or a gesture, says what it did in a short message near the top of the screen, such as "Touch Lock: On", for two seconds, or until the screen's next change (a page turn, a move in a list) if that comes sooner. A key with a double press action waits a third of a second after its release, in case a second press follows, before it does its short press. A key whose double press skips 10 pages the way its short press turns one (Left and Right, by default) does not wait: it turns the page as soon as it is released, and a second press inside that third of a second skips the other nine pages.
 - **Page Turn Buttons**: "Follow Book" (default) or "Fixed". In a book whose pages turn right to left (a vertical book, or a Hebrew, Arabic, Persian or Urdu book), Follow Book makes the **Left** and **Right** buttons follow the page: Left shows the next page and Right the previous one. Every direction-bound action you gave to Left or Right (short, double and long press: page back or forward, 10 pages back or forward, previous or next chapter) swaps the same way, and so do the actions of the left and right swipe zones on a touch device. Other actions, and the Up and Down buttons, never change. "Fixed" keeps Left as back and Right as forward in every book. The setting does not touch the taps, page swipes and progress bars below, which follow the page.
 - **Button Actions Overview**: A read-only overview screen showing the current short/double/long press mapping for every button at a glance.
-- **Touch Lock** *(touch devices only)*: Touch off everywhere, books included: page turns, the reader bars, gestures and the light panel. Read and navigate by the keys alone, with a hand resting on the glass. The keys keep working, the Home key of the X4 Pro and the LilyGo T5 S3 among them, and touching the glass does not keep the device awake. Switch it off here, with a key bound to **Toggle Touch Lock**, or on the BOOX Picco with the slide switch set to "Touch". The BOOX Picco reaches this row by the keys only through a key bound to **Confirm** (a press of Power, unless you change it), so there Touch Lock stays off while nothing but touch could switch it off again: no key bound to Confirm or to **Toggle Touch Lock**, and the slide switch not set to "Touch". Taking the last of these away switches it off. "OFF" (default) / "ON".
+
+  <img src="docs/images/settings/button-actions-overview.png" width="460" alt="The Button Actions Overview screen on an Xteink X3, held sideways: a table listing Power, Back, Left, Right, Up, Down and Confirm buttons with their Short, Double and Long press actions.">
+- **Touch Lock** *(touch devices only)*: Touch off everywhere, books included: page turns, the reader bars, gestures and the light panel. Read and navigate by the keys alone, with a hand resting on the glass. The keys keep working, the Home key of the X4 Pro, the LilyGo T5 S3 and the EEGO A4 among them, and touching the glass does not keep the device awake. Switch it off here, with a key bound to **Toggle Touch Lock**, or on the BOOX Picco with the slide switch set to "Touch". The BOOX Picco reaches this row by the keys only through a key bound to **Confirm** (a press of Power, unless you change it), so there Touch Lock stays off while nothing but touch could switch it off again: no key bound to Confirm or to **Toggle Touch Lock**, and the slide switch not set to "Touch". Taking the last of these away switches it off. "OFF" (default) / "ON".
 - **Touch Navigation** *(touch devices only)*: Whether touch does anything outside the reader — list rows, covers, the home menu, the settings tabs, the on-screen button hints. The light panel pulled down over a book counts as the book and keeps touch. "ON" / "OFF". See **[Touch Controls](#5-touch-controls)**.
 - **Touch Page Turn** *(touch devices only)*: How the reading page turns pages by touch — "Off", "Tap Zones", "Swipe", "Tap Zones (Inverted)", "Tap Zones + Swipe". It governs page turns only; the reader menu and the reading light stay reachable either way.
 - **Tap Action** *(touch devices only)*: Whether tapping a list row opens it straight away — "Activate immediately" (default) — or first selects it, "Select, then activate". A reader set up before 2.55 keeps the choice it had saved.
 - **Gesture actions** *(touch devices only)*: One entry per gesture — the sideways swipes, the four edge swipes (left and right edge columns, up and down), the two ten-page zone swipes, the five tap zones, the same five as long taps, the four corner holds, pinch and rotation — each assigned an action from the same list the buttons offer. See **[Touch Controls](#5-touch-controls)**.
 - **Gesture overview** *(touch devices only)*: A read-only screen drawing the tap, hold and swipe zones with your current assignments in them. Generated from live settings, so it is the authority if the documentation disagrees.
 - **Slide Switch** *(BOOX Picco only)*: What the slide switch turns on and off: "Reading Light" (default), "Dark Mode", "Nothing" or "Touch" (off is **Touch Lock**). Its position counts at start-up and each time it moves; in between, the light, Dark Mode and Touch Lock can still be changed on the screen.
-- **Tilt Page Turn** *(X3 and BOOX Picco)*: Turn pages with a quick flick of the device: tilt it and bring it back. Sub-settings:
+- **Tilt Page Turn** *(X3, X4 Classic and BOOX Picco)*: Turn pages with a quick flick of the device: tilt it and bring it back. Sub-settings:
   - **Tilt Page Turn**: "ON" / "OFF"
   - **Tilt Direction**: "Left / Right" (default), a twist that moves the right or the left edge away from you; or "Forward / Back", the top edge tipped away from you (forward) or toward you (back). Both follow the reading orientation.
   - **Tilt Right / Forward**: what a flick to the right, or forward, does: "None", "Next Page" (default), "Prev Page"
@@ -701,8 +765,8 @@ A small image inside a paragraph, at most about two lines of its text tall (an i
 
 #### 3.7.4 System
 
-- **Language**: Set the system language. The interface is translated into 30 languages, among them Hebrew, Arabic and Persian: their text reads right to left, while the menus keep their left-to-right layout and the arrows point the way the buttons sit. Every language but English reads its pack from the card: picking one whose pack is missing offers to download it (see **[Interface languages](#interface-languages)**), and until it is there the interface stays in English.
-- **Keyboard Layouts**: Which layouts the on-screen keyboard offers, each named in its own language: English (QWERTY), Français (AZERTY), Deutsch (QWERTZ, with ä, ö, ü and ß), Español (with ñ), ЙЦУКЕН for Русский, Українська, Беларуская and Қазақша, and עברית (Hebrew), العربية (Arabic) and Ελληνικά (Greek). Press **Confirm** on a row to switch it on or off. Until you change anything here, the keyboard offers your system language's layout plus English (a Hebrew or Arabic interface opens on its own layout; Persian, which has no layout of its own, on English); Greek, which is not a system language, is offered once switched on here.
+- **Language**: Set the system language. The interface is translated into 31 languages, among them Greek, Hebrew, Arabic and Persian. Hebrew, Arabic and Persian text reads right to left, while the menus keep their left-to-right layout and the arrows point the way the buttons sit. Every language but English reads its pack from the card: picking one whose pack is missing offers to download it (see **[Interface languages](#interface-languages)**), and until it is there the interface stays in English.
+- **Keyboard Layouts**: Which layouts the on-screen keyboard offers, each named in its own language: English (QWERTY), Français (AZERTY), Deutsch (QWERTZ, with ä, ö, ü and ß), Español (with ñ), ЙЦУКЕН for Русский, Українська, Беларуская and Қазақша, and עברית (Hebrew), العربية (Arabic) and Ελληνικά (Greek). Press **Confirm** on a row to switch it on or off. Until you change anything here, the keyboard offers your system language's layout plus English (a Greek, Hebrew or Arabic interface opens on its own layout; Persian, which has no layout of its own, on English). Any other layout is offered once switched on here.
   - Once two or more layouts are on, the keyboard shows a globe key that switches to the next one.
   - One Latin layout always stays on, because web addresses and passwords need one; its row then reads "Default" and cannot be switched off.
   - On the keyboard, hold **Confirm** on a key (or long-press it on a touch screen) for its alternate letter, such as an accented one, Ukrainian ґ, the extra Kazakh letters or a Greek vowel with its accent (ά έ ή ί ό ύ ώ; ΐ and ΰ on the ϊ and ϋ keys), or for the other case. Holding **Confirm** on Delete clears the whole text. Shift applies to the next letter only, and `-`, `=`, `.` and `,` are on the symbols page (**?123**).
@@ -725,21 +789,25 @@ A small image inside a paragraph, at most about two lines of its text tall (an i
   - **Clock Format**: "24h" / "12h"
   - **First Day of Week**: The day the calendar and the week's reading on the Home screen start on. "Monday" (default) / "Sunday" / "Saturday"
   - **Timezone**: Pick your timezone from a full-screen list of 86: named places and regions that follow their own daylight-saving rules, fixed UTC offsets for anywhere the list misses, and plain UTC.
+  - **NTP Server**: Custom NTP time server asked first when syncing the clock over Wi-Fi; leave empty to use the built-in servers.
   - **Detect Timezone**: Auto-detect timezone via IP geolocation (requires WiFi).
   - **Sync Time**: Sync the clock via NTP (requires WiFi). Afterwards it returns to Clock Settings, after a quick restart on the X3 and X4, like every other screen that uses WiFi.
 - **Weather Settings**: Configure the Open-Meteo weather panel shown on the Home Screen and the [Weather screen](#39-weather-screen). **Location** searches for a city: pick one of the matches with **Confirm**, or press **Back** to keep the current location. A search with no matches says so instead of returning silently.
 - **All Files**: Browse every file on the SD card, not just books: images, cover and `.opf` files, firmware images and anything else. It works like the Library's [Books](#33-library-screen) tab: **Confirm** opens a book or image, and on any other file it opens the menu, where you can **Move to folder** or **Remove** it. Images offer **Set Sleep**, which makes the image your sleep screen. Moving or removing a book here moves or removes that file only, not the cover and `.opf` beside it. **Back** at the top folder returns to Settings.
 
 **System**:
+- **Skip HTTPS validation (risky)**: Skip TLS certificate verification on HTTPS servers (useful for self-hosted OPDS or KOReader sync servers with self-signed certificates; less safe). Firmware update downloads from GitHub always verify certificates regardless. "OFF" (default) / "ON"
 - **Clear Reading Cache**: Clear every book's cache on the SD card: its index, laid-out chapters, images and covers, which the reader builds again the next time the book is opened. It asks **Keep bookmarks and reading progress?** **Keep** leaves each book's reading position, bookmarks, link **Back** history and its own settings (those set with **This book only** or in the reader menu), so a book opens again where you left it, as you left it. **Reset** deletes those too, and the books' entries leave **Bookmarks**. **Cancel** (or **Back**) clears nothing. **Delete Book Cache**, in the Library's options and in the reader menu, does the same for one book and asks the same question.
 - **Repair Screen**: Clears ghosting left behind by fast page refreshes, by driving every pixel hard between black and white several times. Takes about 20 seconds and deletes nothing. A maintenance action, not a fix for ghosting while you read.
-- **System Information**: Display device info (firmware version, hardware, memory, SD card; on an [experimental board](#experimental-boards), **Board support: Experimental**). When it runs to more than one page, the header shows the page ("1 / 2") and the page buttons move between pages, wrapping round at the ends. How many pages there are depends on the orientation.
+- **System Information**: Display device info (firmware version, hardware, memory, SD card; on an [experimental board](#experimental-boards), **Board support: Experimental**). Boards with a battery fuel gauge also show remaining / full / design capacity (mAh) in the Battery section (labelled **Left / full / design**). SD card space is refreshed on demand by pressing **Confirm** (the default; can be amended individually under **Settings → Controls → Button Actions**). When it runs to more than one page, the header shows the page ("1 / 2") and the page buttons move between pages, wrapping round at the ends. How many pages there are depends on the orientation.
 - **Reading Statistics**: View reading stats (streaks, time read, pages/min, per-book ETA, sparkline history). Also on the Home screen as **Reading Stats**. To forget one book, open it under **All books** and press **Confirm** (**Remove**); its reading time comes out of the totals and the book file itself is untouched. Not offered for the book you currently have open. The web dashboard's **Stats** page has the same **Remove from stats** button in each book's expanded row.
+- **Minimum Session Time**: A reading session shorter than this is not counted: not its time, pages, progress, day toward your streak or "last read". A book the reader opens again at start-up and that you leave a few seconds later leaves no trace. A session that runs past midnight is measured as a whole. "Off" / "10 s" / "30 s" (default) / "1 min" / "2 min"
+- **Idle Time Threshold**: The most time one page counts toward your reading. A page you stay on longer, or a book left open until the reader goes to sleep, counts only this much: the rest is idle time. "30 s" / "1 min" / "90 s" (default) / "2 min" / "5 min" / "10 min"
 
-**Firmware Update**:
+**System Update** (submenu):
 - **Check for Updates**: Check for and download Witch Reader firmware updates over WiFi. When a newer release is found, the question to update shows the release's title and the first few lines of its release notes, so you can see what it brings before you install it. The download is always checked against the certificate of GitHub's servers (**Skip HTTPS validation** does not apply), and the firmware against the SHA-256 checksum the release lists, before the reader switches to it. When the firmware is up to date, or you decline its update, the same screen goes on to the [language and hyphenation packs](#language-packs) on the card: a line under the versions says they are up to date, or how many have an update, and then asks whether to update them now. **Update** installs them in the Font Manager, which returns to Settings when you leave it. A pack has an update when its size or its checksum differs from the Font Manager's list, so the interface language pack the reader wrote to the card on its first start after 2.40 or 2.41RC is offered as an update too. Leaving this screen ends its WiFi as described under [Leaving a Wi-Fi screen](#365-leaving-a-wi-fi-screen); after a firmware update the reader restarts into it.
 - **Include Beta Updates**: Whether to include release-candidate builds in update checks. "ON" / "OFF"
-- **SD Firmware Update**: Flash a firmware `.bin` file from the SD card. Press **Confirm** on a file to flash it. The **Options** button hint in the file picker opens a smaller menu than the Library's: the sort and visibility options, **Search**, **Search all folders**, and **Remove** to delete a `.bin` you no longer need. Use the release's `firmware*.bin` here, not a `full-install-*.bin`.
+- **SD Card Firmware Update**: Flash a firmware `.bin` file from the SD card. Press **Confirm** on a file to flash it. The **Options** button hint in the file picker opens a smaller menu than the Library's: the sort and visibility options, **Search**, **Search all folders**, and **Remove** to delete a `.bin` you no longer need. Use the release's `firmware*.bin` here, not a `full-install-*.bin`.
 
 These updates replace the firmware only. The device's boot loader and partition table stay as they are. If the
 interface stays in English although your language's pack is on the card (an X4 Pro updated from its original
@@ -750,7 +818,7 @@ page lists what it resets in the device's own memory.
 
 A **BOOX Picco** installed with the flasher's **Update only** keeps Onyx's partition table, which has room for one
 firmware only: there is nowhere to put an update while the running one is in use, so **Check for Updates**, **Include
-Beta Updates** and **SD Firmware Update** are not offered, and each update comes from the flasher's **Update only**
+Beta Updates** and **SD Card Firmware Update** are not offered, and each update comes from the flasher's **Update only**
 again. A Picco given Witch Reader's partition table with the **Full install** updates itself like the other devices.
 See the [README](README.md#installation) for the choice between the two.
 
@@ -769,6 +837,9 @@ Witch Reader supports saving multiple OPDS servers and switching between them wh
    - **OPDS Server URL**: Full catalog root URL (for Calibre Content Server, usually ends with `/opds`).
    - **Username / Password**: Optional credentials for authenticated servers.
 4. Use **Delete Server** inside a server entry to remove it.
+5. Below the server list, two download settings apply to all OPDS servers:
+   - **Download folder**: Where downloaded books are saved on the SD card (defaults to the SD card root).
+   - **Filename format**: How downloaded books are named — **Author - Title** (default), **Title - Author**, or **Title**.
 
 Behavior notes:
 
@@ -866,15 +937,22 @@ the first two of these. All three are in the reader menu's **Sync** tab (**Confi
 - **Push progress from this device** — send the current position to the server.
 - **Compare progress with other devices** — show which side is further on and let you choose. A long **Confirm** while reading does the same.
 
-On the X4 Pro, LilyGo T5 S3, Murphy M3 and BOOX Picco the **Sync** tab is there before an account is set up: its one row, **KOReader Sync**, opens the KOReader settings over the book, and with an account entered the tab offers the three rows above.
+On every device but the X3 and X4 the **Sync** tab is there before an account is set up: its one row, **KOReader Sync**, opens the KOReader settings over the book, and with an account entered the tab offers the three rows above.
 
 A synced position lands on the exact page, in both directions, when the page starts in text, and which side is further is decided by chapter and paragraph rather than by percentage. To fetch your progress before a book opens, hold **Confirm** on it in the Library, or choose **Fetch Progress & Open** in its options menu.
+
+##### Sync options
+
+Under **Settings → System → KOReader Sync**, two behavior settings control how books are matched and how conflicts are resolved:
+
+- **Document Matching**: How a book is identified on the sync server — **Filename** (matches by file name) or **Binary** (matches by a partial MD5 hash of the file contents, matching KOReader's default so renamed copies still sync).
+- **Sync Conflict**: What happens when the server and the device are at different places — **Ask every time** (shows both positions and lets you choose) or **Use furthest** (automatically keeps whichever position is further on in the book).
 
 ##### Automatic sync
 
 **On Closing a Book** sends your position to the server when you close a book: "Always", only after a session of at least a set number of pages, or "Never".
 
-On the **X4 Pro**, the **LilyGo T5 S3**, the **Murphy M3** and the **BOOX Picco**, sync can also run in the background. That is useful if you read on more than one device and rarely close a book. These options sit in the **Automatic Sync** submenu of the KOReader Sync settings, and all of them are off by default:
+On every device but the **X3** and **X4**, sync can also run in the background. That is useful if you read on more than one device and rarely close a book. These options sit in the **Automatic Sync** submenu of the KOReader Sync settings, and all of them are off by default:
 
 - **Receive → On Wake**: Fetch the position from the server when the device wakes.
 - **Send → While Reading**: Send your position every set number of pages, or "Never".
@@ -903,7 +981,7 @@ The **Sleep Screen** setting controls what is displayed when the device goes to 
 | **Quick Resume** | A minimal screen; waking the device returns to reading immediately. |
 | **None** | A blank screen. |
 
-The **Sleep Image Pick Mode** setting controls whether custom images are chosen **randomly** or **sequentially**.
+The **Sleep Image Selection** setting controls whether custom images are chosen **randomly** or **sequentially**.
 
 When the device goes to sleep from a book, **Sleep Screen Info Overlay** can add a band along the bottom of the sleep image with the book's title, author and progress, in white, grey or black.
 
@@ -930,7 +1008,7 @@ If the picked image cannot be shown, for example a damaged PNG, the next one in 
 > [!TIP]
 > For best results:
 > - Use PNG (with alpha channel for Page Overlay mode) or uncompressed BMP files with 24-bit color depth.
-> - Use your device's screen resolution, held upright: 480×800 on the X4, X4 Pro and BOOX Picco, 528×792 on the X3, 540×960 on the LilyGo T5 S3, 240×416 on the Murphy M3.
+> - Use your device's screen resolution, held upright: 480×800 on the X4, X4 Pro, X4 Classic and BOOX Picco, 528×792 on the X3, 540×960 on the LilyGo T5 S3, 240×416 on the Murphy M3, 552×768 on the EEGO A4.
 
 ### 3.9 Weather Screen
 
@@ -957,14 +1035,14 @@ Each fetch also saves the screen as a [custom sleep image](#custom-images), `sle
 Once you have opened a book, the button layout changes to facilitate reading.
 
 ### Page Turning
-| Action            | Buttons                              |
+| Action            | Default Buttons                      |
 | ----------------- | ------------------------------------ |
 | **Previous Page** | Press **Left** _or_ **Up**    |
 | **Next Page**     | Press **Right** _or_ **Down** |
 
-The role of the side buttons (**Up** and **Down**) can be swapped in the **[Controls Settings](#373-controls)**.
+These are the default bindings. Side buttons (**Up** and **Down**) and front buttons can be remapped or have their short, double and long-press actions amended individually under **Settings → Controls → Button Actions** (there is no dedicated swap toggle).
 
-If the **Short Power Button Click** setting is set to "Page Turn", you can also turn to the next page by briefly pressing the Power button.
+By default, a short press of the **Power** button is ignored (or acts as **Confirm** on the BOOX Picco). You can amend it individually under **Settings → Controls → Button Actions → Power Button → Short Press** — for example, set it to **Next Page** or **Sleep**.
 
 ### Books that turn right to left
 A book set vertically (**Vertical Text** in the **[Reader settings](#372-reader)**) is read the way a Japanese book is: its pages turn right to left. So are the pages of a book in a right-to-left language (Hebrew, Yiddish, Arabic, Persian, Urdu and the other Arabic-script languages), unless the book itself says its pages turn left to right, and of a book in another language whose publisher says they turn right to left. With **Page Turn Buttons** on "Follow Book" the Left button shows the next page and the Right button the previous one, and the chapter skips on a long press swap with them. Taps and swipes on a touch device follow the same direction (see **[5.3](#53-the-reading-page-taps-and-holds)** and **[5.4](#54-the-reading-page-swipes)**), the progress bars fill from the right, and the jump-to-percent screen moves from the right as well. The dictionary's word screen follows the columns: **Up** and **Down** move along the column, word by word and on into the next column, **Left** moves to the next column (the one to its left) and **Right** to the previous one (see [Dictionary](./docs/dictionary.md#looking-up-a-word)).
@@ -973,17 +1051,21 @@ A book set vertically (**Vertical Text** in the **[Reader settings](#372-reader)
 Some books (often ones converted with calibre) keep a chapter's heading, its number say, in a file of its own and the chapter's text in the next one. Every file of a book starts a new page, so such a heading used to stand alone on a page. The reader now shows it at the top of the chapter's first page, as the book's other chapters are, and counts the chapter's pages exactly from its first page. A bookmark you set on such a heading page is on the chapter's first page now. Books laid out vertically are left as they are.
 
 ### Chapter Navigation
-* **Next Chapter:** Press and **hold** the **Right** (or **Down**) button briefly, then release.
-* **Previous Chapter:** Press and **hold** the **Left** (or **Up**) button briefly, then release.
+* **Next Chapter:** Press and **hold** the **Right** (or **Down**) button briefly, then release (default).
+* **Previous Chapter:** Press and **hold** the **Left** (or **Up**) button briefly, then release (default).
 
-This feature can be disabled in the **[Controls Settings](#373-controls)** to help avoid changing chapters by mistake.
+Chapter navigation is the default long-press action on **Left**, **Right**, **Up** and **Down**, and can be disabled or changed individually under **Settings → Controls → Button Actions** (for example, set Long Press to **Ignore**) to help avoid changing chapters by mistake.
 
 
 ### System Navigation
 * **Leave the book:** Press **Back** to close the book and return to where you opened it: the **[Home](#31-home-screen)** screen, or the **[Library](#33-library-screen)** at the tab, the folder or author, and the row you opened it from. Holding **Back** does the same, unless you give the long press an action of its own under **[Controls](#373-controls)**.
 * **Footnotes:** A tap on a note's mark (a number, `*`, `†`), the footnote button when the page has one link, or a note picked in **Footnotes** opens the note in a sheet over the page, in the book's font: along the bottom when the mark is in the upper half of the page, along the top when it is in the lower half, and never over the line that holds the mark, so the sentence that calls the note stays in view. The sheet's title names the note and, on a page with several, where it stands among them ("Note 2 · 2 of 3"). A note longer than half the screen has pages. The page keys (on a touch screen, a tap on either half of the note) turn them, go on past a note's last page to the page's next note and back past its first page to the previous one, and close the sheet past the page's last note or before its first. **Go to note** (**Confirm**) shows the note where it stands in the book; **Back**, or a tap on the page, closes the sheet. A long note is cut after about 4 KB, with "..." where it stops: **Go to note** shows the rest. A link that is not a note, such as a contents entry or a cross-reference, is followed as before, and so is a note whose text cannot be read.
+
+  | Mark in upper half (sheet at bottom) | Mark in lower half (sheet at top) |
+  | --- | --- |
+  | <img src="docs/images/footnote-popup/x3-note.png" width="240" alt="Footnote popup on an Xteink X3: the mark for Note 1 is in the upper half of the page, so the sheet opens along the bottom titled Note 1 · 1 of 3 with Back, Go to note and next-note hints."> | <img src="docs/images/footnote-popup/x3-top-sheet.png" width="240" alt="Footnote popup on an Xteink X3: the mark for Note * is in the lower half of the page, so the sheet opens along the top titled Note * · 3 of 3 while the sentence calling it stays in view below."> |
 * **Back after a link:** After you follow a link in the book, such as a footnote, **Back** first returns to the page you followed it from, step by step for the last three links. These steps are kept when the device sleeps or you close the book there.
-* **Reader bars:** Press **Confirm** (on a touch screen: tap the middle of the page or the status bar) for two bars over the page, which stays in view between them. The top one leaves the book (**<**), shows the book's details (a tap on its title) and adds or removes a **[bookmark](#bookmarks)** on the page (the star, filled while the page has one). On a device with a reading light (X4 Pro, LilyGo T5 S3, BOOX Picco) a sun beside the star opens the light panel. The bottom one has five tabs, an icon each:
+* **Reader bars:** Press **Confirm** (the default; can be amended individually under **Settings → Controls → Button Actions** — or on a touch screen, tap the middle of the page or the status bar, which can be amended under **Settings → Controls → Gesture actions**) for two bars over the page, which stays in view between them. The top one leaves the book (**<**), shows the book's details (a tap on its title) and adds or removes a **[bookmark](#bookmarks)** on the page (the star, filled while the page has one). On a device with a reading light (X4 Pro, LilyGo T5 S3, Murphy M3, BOOX Picco) a sun beside the star opens the light panel. The bottom one has five tabs, an icon each:
   - **Navigation** (a list): **Select Chapter** opens the **[Table of Contents](#6-chapter-selection-screen)**, **Bookmarks** the pages you bookmarked, **Go to printed page** a page of the book's print edition (where the book numbers them), **Search** searches the book (**[below](#searching-the-book)**), and **Go Home** closes the book.
   - **Progress** (a dial): how far you are in the book and in the chapter and the time you have spent in the book, with buttons for the previous chapter, **Go to %** and the next chapter. With **[KOReader Sync](#377-koreader-sync-quick-setup)** set up, **Pull** fetches your position from the server and **Push** sends it there. On the Murphy held sideways there is no room for them; the reader menu's **Sync** tab has both.
   - **Layout** (**Aa**): below.
@@ -992,9 +1074,26 @@ This feature can be disabled in the **[Controls Settings](#373-controls)** to he
 
   With the keys, **Left / Right** move along a row, **Up / Down** between the rows as they lie on screen, **Confirm** chooses, and **Back** (or a tap on the page) closes the bars. Closing a tab (its icon again, or **Back**) closes the bars as well.
 
-  <img src="docs/images/motion/orientation-tab.png" width="280" alt="The reader bars on an Xteink X3, held upright, over a page of Pride and Prejudice. The top bar shows a back arrow, the book's title and a star. Above the bottom bar's five tab icons, the Orientation tab is open: Portrait (selected), Landscape CW, Inverted, Landscape CCW, and Auto-Rotate: On.">
+  | Navigation | Progress | Orientation |
+  | --- | --- | --- |
+  | <img src="docs/images/reader/bars-navigation.png" width="220" alt="The reader bars on an Xteink X3 over Pride and Prejudice with the Navigation tab open: Select Chapter, Bookmarks, Search and Go Home."> | <img src="docs/images/reader/bars-progress.png" width="220" alt="The reader bars on an Xteink X3 with the Progress tab open: Book 49%, Chapter 2 / 94, Total time, chapter jump buttons with Go to %, and KOReader Sync Pull and Push buttons."> | <img src="docs/images/motion/orientation-tab.png" width="220" alt="The reader bars on an Xteink X3, held upright, over a page of Pride and Prejudice. The top bar shows a back arrow, the book's title and a star. Above the bottom bar's five tab icons, the Orientation tab is open: Portrait (selected), Landscape CW, Inverted, Landscape CCW, and Auto-Rotate: On."> |
+
 * **Layout:** the font and how the page is laid out, with the page still in view above where the screen leaves room. **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Margin** (left and right) and **Darkness** step down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap. **This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which every book without its own follows, and the sheet shows those. Turning it off gives the book back to the global settings. The page is laid out again under the sheet at each change, in black and white while the bars are open (so **Darkness** shows once they close); a new size or spacing takes a few seconds the first time and is quicker when you step back to one you have used. On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on. On a small screen the sheet takes the whole screen; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](#373-controls)** still opens the menu directly.
-* **Reader Menu:** Reach it through **More** in the reader bars. It includes: **[Table of Contents](#6-chapter-selection-screen)**, bookmarks, sync progress, reading statistics, quick per-book overrides (font, images, hyphenation, bionic reading…), take screenshot, and more. Its entries are grouped into tabs. While the tab bar is selected, **Confirm** moves to the next tab, and its button hint names that tab. **Hold Up / Down** to switch tabs: each opens where you left it. **Hold Back** to close the book as **Go Home** does; changes made in the menu are kept.
+
+  <img src="docs/images/reader/bars-layout.png" width="260" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, This book only, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
+* **Reader Menu:** Reach it through **More** in the reader bars (or bind **Open reader menu** to a button/gesture under **[Controls](#373-controls)**). Its entries are grouped into four tabs. While the tab bar is selected, **Confirm** moves to the next tab, and its button hint names that tab. **Hold Up / Down** to switch tabs: each opens where you left it. **Hold Back** to close the book as **Go Home** does; changes made in the menu are kept.
+  - **Navigation**: **Select Chapter** ([Table of Contents](#6-chapter-selection-screen)), **Go to %** (percentage slider: **Left / Right** step 1%, **Up / Down** step 10%), **Go to printed page** (shown when the EPUB includes print page numbers: a digit-by-digit picker displaying the valid range — **Left / Right** move the digit cursor, **Up / Down** step ±1, double-press **Up / Down** step ±10), **Search** ([Searching the book](#searching-the-book)), **Auto Turn (Seconds)** (slider from 5 to 120 seconds that starts automatic page turning; press **Confirm**, **Back**, or a key bound to **Toggle Auto Page Turn** to stop), **Bookmark Page**, **Bookmarks** (once the book has one), **Footnotes** (when the page has links), and **Dictionary**.
+  - **Settings**: Per-book overrides for this book only (Orientation, Embedded Style, Images, Font Family, Font Size, Publisher Fonts, Text Darkness, Bionic Reading, Guide Dots, Paragraph Alignment, Line Spacing, Vertical Text when applicable, Text Anti-Aliasing, Hyphenation, Normalize Font Size, and Inline Footnote Previews). Leaving an item on **Default** follows your global setting. Binding **Quick Overrides** to a button or gesture opens these same per-book overrides as a single compact overlay list without entering the full reader menu.
+  - **Sync**: **Pull**, **Push**, and **Compare** progress with KOReader Sync (see [Using sync while reading](#using-sync-while-reading)); on touch boards without an account set up yet, offers **KOReader Sync** to configure one directly.
+  - **Tools**: **Book info** ([Book Info Screen](#35-book-info-screen)), **Reading stats** (reading time, pages and pace for this book), **Mark as read** (opens the [Finished Book Screen](#finished-book-screen)), **Delete Book Cache**, **Take screenshot**, **Show page as QR** (encodes the text of the current page into a QR code so you can scan it onto a phone to copy, share, or translate — shows `...` below the code if the page had to be truncated to fit; press **Back** or **Confirm** to close), and **Go Home**.
+
+  | Reader Menu — Navigation | Reader Menu — Tools |
+  | --- | --- |
+  | <img src="docs/images/reader/menu-navigation.png" width="220" alt="The Reader Menu Navigation tab on an Xteink X3 for Pride and Prejudice: Select Chapter, Go to %, Search, Auto Turn (Seconds), Bookmark Page and Dictionary."> | <img src="docs/images/reader/menu-tools.png" width="220" alt="The Reader Menu Tools tab on an Xteink X3: Book info, Reading stats, Mark as read, Delete Book Cache, Take screenshot, Show page as QR and Go Home."> |
+
+  | Go to % | Go to printed page | Show page as QR |
+  | --- | --- | --- |
+  | <img src="docs/images/reader/go-to-percent.png" width="200" alt="The Go to % slider screen on an Xteink X3 at 49%, with instructions Left/Right: 1% Up/Down: 10%."> | <img src="docs/images/reader/go-to-printed-page.png" width="200" alt="The Go to printed page screen on an Xteink X3 showing 342 with the cursor underline beneath the tens digit, Range: 1 - 342, and Up/Down: ±1 (x2: ±10) Left/Right: digit."> | <img src="docs/images/reader/page-qr.png" width="200" alt="The Show page as QR screen on an Xteink X3 displaying a full-screen QR code encoding the current page's text."> |
 * **Your place is kept by paragraph as well as by page.** If a book is laid out differently the next time you open it, for example after you changed the font size from outside the book or after a firmware update re-indexed it, it opens at the paragraph you were reading rather than at a page number scaled to the new length.
 
 ### Bookmarks
@@ -1012,6 +1111,24 @@ Open **Search** from the **Navigation** tab of the reader bars or from the reade
 * **The list:** each match with the words around it, its chapter and how far into the book it lies. The first row searches again (for something else, or the same).
 * **A match on the page:** choosing one opens its page with the match outlined, as are any other matches on that page. The button hints step through the matches: **Left** and **Right** go to the previous and the next one, **Confirm** (shown as the match's number, such as **3/12**) returns to the list, and **Back** ends the search and leaves you on that page. The page shows in black and white while the hints are up and gets its gray again once the search ends.
 * **Back to where you were:** the page you started from is kept as after following a link, so **Back** once the search has ended returns to it.
+
+| Search results | Match on the page |
+| --- | --- |
+| <img src="docs/images/reader/search-results.png" width="240" alt="In-book search results for pride in Pride and Prejudice on an Xteink X3: header showing 59 matches, Search and Whole words rows, and excerpts with percentage and chapter title."> | <img src="docs/images/reader/search-match.png" width="240" alt="A search match on the reading page on an Xteink X3: the word pride outlined in a box with bottom hints for Back, 1/59, Left and Right."> |
+
+### Finished Book Screen
+
+Turning past the last page of a book — or choosing **Mark as read** in the reader menu's **Tools** tab or in the Library's options menu — opens the **Book finished!** screen:
+
+* **Next book to read:** When another book follows in the same series (or next in the folder), its cover, title and author are shown at the top, with an **Open** row to start it straight away.
+* **Go back to Home:** Closes the book and returns to the Home screen (**Back** does the same).
+* **Find more by this author:** When an OPDS server is configured and the book names an author, opens your OPDS catalog searching for that author.
+* **Remembered toggles** (applied when you choose one of the actions above, and saved for the next book you finish):
+  * **Move finished book to /COMPLETED:** Moves the finished book (along with its sidecar cover and `.opf` file) into `/COMPLETED` on the SD card.
+  * **Forget book:** Removes the book from **Recent** on Home and in the Library (the file stays on the card).
+  * **Sync progress to KOReader:** Pushes 100% completion to your KOReader sync server before leaving (shown when KOReader Sync is configured).
+
+<img src="docs/images/reader/finished-book.png" width="240" alt="The Book finished! screen on an Xteink X3 showing Next book to read (The Odyssey by Homer with cover), Go back to Home, Open next book, Find more by this author (OPDS Search), and toggles for Move finished book to /COMPLETED, Forget book, and Sync progress to KOReader.">
 
 ### Protected books
 
@@ -1040,6 +1157,80 @@ EPUB.
   firmware has that cache made again the next time you open it or see it on Home; where you were, your bookmarks and
   the book's own settings stay.
 
+### Text Shaping, RTL, CJK & Vertical Formatting
+
+Small ESP32 e-readers often treat text as a flat sequence of pre-rendered bitmaps, which breaks as soon as a book uses joining letters, stacked vowel marks, mixed left-to-right and right-to-left lines, or vertical columns. Witch Reader runs its full layout, bidirectional, and OpenType shaping pipeline on **every supported board** — including the no-PSRAM ESP32-C3 Xteink X3 and X4 (all screenshots below come straight from an X3).
+
+#### Complex Script Shaping (Arabic, Indic, Burmese)
+
+When a chapter is prepared for the first time, Witch Reader runs an OpenType GSUB/GPOS shaper (ported from HarfBuzz 14.5) over the book's TrueType font and stores the shaped glyph runs in the chapter cache on the SD card, so subsequent page turns draw straight from the cache with no shaping delay:
+
+* **Arabic, Persian & Urdu (18+ Arabic-script languages):** Covers all three Unicode Arabic blocks (`U+0600–06FF`, Arabic Supplement `U+0750–077F`, and Arabic Extended-A/B `U+0870–08FF`) with full contextual joining, cursive attachment (`curs`), UTR #53 modifier mark reordering, and GPOS mark-to-base/mark-to-mark placement matching HarfBuzz across the shipped Noto fonts. Selects OpenType language-system tags (`ARA`, `FAR`, `DRI`, `URD`, `PAS`, `SND`, `UYG`, `KUR`, `KSH`) from the book's language metadata; shapes **all** Unicode Arabic number signs (`۝` end-of-ayah, year, footnote, page, samvat, pound/piastre) around European, Arabic-Indic, and Extended Arabic-Indic digits; merges styled/colored standalone diacritic spans back onto their base letter (important for tajweed-colored Qurans); keeps up to 16 code points of cluster context across inline `<span>` cuts so ligatures (`الله`, `لا`) stay whole; and preserves meaningful Persian/Urdu `ZWNJ` half-spaces and `ZWJ` joiners while still stripping watermark runs.
+* **Indic scripts (10 scripts) & Burmese (18 Myanmar-script languages):** Forms consonant conjuncts, half-forms, reph, stacked consonants and kinzi, keeps meaningful `ZWJ`/`ZWNJ` joiners intact, places vowel signs around their base, shapes Indic text embedded inside right-to-left paragraphs, and breaks lines cleanly at syllable boundaries (without inserting hyphens) when an Indic hyphenation pack is installed (12 languages) or in Myanmar-script text (Burmese, Mon, Shan, Karen, Rakhine, `pi-Mymr`, and others). Indic and Burmese book titles, chapter names, and TOC entries are also shaped in the UI when the book's font maps their script.
+* **Automatic script fonts & script-aware e-ink stem fitting:** Opening a book in a script your current reading font lacks automatically switches to an installed Noto family for that script (or offers to download it from the **Font Manager**). TrueType outlines are fitted to the e-ink pixel grid using script-specific references — locking **Arabic** baseline joins (`ـ` tatweel) and verticals (`ل`, `ح`), **Devanagari** and **Bengali** shirorekha headlines (shifting marks above in lockstep), and **Myanmar** top lines onto crisp pixel rows.
+
+#### Right-to-Left (Hebrew, Jewish Languages & Arabic) and Mixed Bidi
+
+* **Full Unicode 17 Bidirectional layout & HTML/CSS isolation:** Honors HTML `dir="ltr|rtl|auto"`, `<bdi>`, `<bdo>`, and CSS `unicode-bidi` (`isolate`, `isolate-override`, `plaintext`) — even when publisher CSS is disabled — along with complete Unicode 17 bidi classes for Hebrew points, cantillation (`te'amim`), and Yiddish/Hebrew presentation ligatures (`U+FB1D–FB4F`, including Ladino varika `U+FB1E`), plus UAX #9 bracket-pair and mirroring fixes. Embedded English titles, numbers, percentages, and punctuation stay in the right reading order on **99.9%** of tested book lines.
+* **Hebrew & Jewish language support:** Automatically detects **Hebrew** (`he` and legacy `iw`), **Yiddish** (`yi`), **Ladino / Judeo-Spanish** (`lad`), **Judeo-Arabic** (`jrb`), and any `*-Hebr` tag (while respecting script-subtag vetoes so `lad-Latn` stays Latin) for RTL layout, RTL page turns, and automatic `NotoSansHebrew` / `NotoSerifHebrew` font selection.
+* **Reverent Hebrew Divine Name (`יהוה` → `ה׳`):** Automatically substitutes the Tetragrammaton with **`ה׳`** using the proper Hebrew **geresh** (`U+05F3`), matched in logical order before bidi reversal while transparently ignoring interleaved or trailing niqqud and cantillation marks — even when trailing marks cross an inline `<span>` boundary.
+* **Complete right-to-left reading flow & calendar:** With **Page Turn Buttons** on *Follow Book* (the default), physical buttons, touch tap/swipe zones, 10-page skips, chapter progress bars (filling right-to-left), and **Go to %** all follow RTL book progression. **First Day of Week** under Clock Settings supports **Saturday** alongside Monday and Sunday for Arabic and Persian calendars and weekly reading stats.
+* **Live-joined Arabic & RTL keyboard entry:** The on-screen keyboard entry field (search, bookmarks, Wi-Fi) joins Arabic letters live as you type (including `lam-alef` ligatures and isolated Hamza) and maps the caret, block cursor, and touch taps accurately between visual joined glyphs and logical text for both Arabic and Hebrew.
+
+| Devanagari shaping (Hindi) | Hebrew RTL + mixed bidi, niqqud & `ה׳` | Arabic RTL OpenType shaping |
+| --- | --- | --- |
+| <img src="docs/images/languages/shaping-hindi.png" width="220" alt="A page of Premchand's Gaban in Hindi on an Xteink X3 set in Noto Serif Devanagari, showing shaped conjuncts, reph, vowel signs and connected headlines."> | <img src="docs/images/languages/rtl-hebrew-bidi.png" width="220" alt="A Hebrew bidirectional test page on an Xteink X3 set in Noto Sans Hebrew, showing mixed Hebrew with embedded English (The Book of Ruth), numbers (25, 3.50, 14%), pointed biblical Hebrew with niqqud and reverent ה׳ rendering."> | <img src="docs/images/languages/rtl-arabic.png" width="220" alt="A page of Jurji Zaydan's Rihla ila Urubba in Arabic on an Xteink X3 set in Noto Naskh Arabic, showing contextual OpenType letter joining, lam-alef ligatures, vowel marks and justified right-to-left lines."> |
+
+#### CJK Support (Chinese, Japanese & Korean)
+
+* **Region-accurate line breaking & typography:** Applies distinct punctuation compression rules for **Mainland Simplified Chinese (CLREQ)**, **Taiwan/Hong Kong Traditional Chinese & Classical Chinese (CLREQ)**, **Japanese (JLREQ)**, and **Korean (KLREQ)**, plus automatic CJK–Latin quarter-em spacing, kinsoku rules, a dedicated CJK line-spacing grid (1.2× to 3.0× text size), whole-character paragraph indents, `<ruby>` furigana/pinyin annotations, all 10 CSS `text-emphasis` styles (filled and open dot, circle, double-circle, triangle, sesame), Hangul Jamo NFC composition, and Vietnamese NFD canonical-order recomposition.
+* **Interface & titles outside a book:** Downloadable CJK interface packs (**ChineseUI**, **ChineseTradUI**, **JapaneseUI**, **KoreanUI**) render CJK titles, authors, and chapters cleanly in the Library, Home, and Table of Contents.
+* **CJK StarDict dictionaries:** Automatically extends the highlight across the longest matching dictionary headword starting at the cursor (up to 12 characters, skipping ruby readings) and displays both the longest match and up to two shorter prefix matches (see [Dictionary](./docs/dictionary.md#chinese-japanese-and-korean)).
+
+#### Top-Down / Vertical Formatting (`vertical-rl`)
+
+* **Automatic or manual vertical columns:** **Settings → Reader → Vertical Text** (*Automatic* by default; also toggleable per book in the reader menu) lays Chinese, Japanese, and Korean books out in vertical columns reading top-to-bottom, advancing right-to-left across the screen whenever the book's CSS or right-to-left page progression asks for it.
+* **Vertical typesetting details:** Places furigana/ruby and emphasis dots alongside their columns, rotates brackets, quotes, ellipses, and dashes, shifts small kana (`っ`, `ゃ`, `ッ`, `ァ`) and punctuation (`、`, `。`) into their vertical cell positions, and sets CSS `text-combine-upright` (*tate-chu-yoko*, such as upright `13` in `第13章`) horizontally across a single character cell while turning longer Latin words and years sideways.
+* **RTL navigation & vertical dictionary:** Pages turn right-to-left automatically, and in dictionary word selection **Up / Down** step down a column while **Left / Right** jump between columns.
+
+| Horizontal CJK (Traditional Chinese) | Vertical Japanese: ruby & sideways Latin | Vertical Japanese: `tate-chu-yoko` & small kana |
+| --- | --- | --- |
+| <img src="docs/images/languages/cjk-chinese.png" width="220" alt="A page of Dream of the Red Chamber in Traditional Chinese on an Xteink X3 set in Noto Serif TC, showing CJK kinsoku line breaking and punctuation spacing."> | <img src="docs/images/languages/vertical-ruby.png" width="220" alt="Vertical Japanese (vertical-rl) on an Xteink X3 set in Noto Serif JP showing right-to-left columns, furigana ruby beside kanji, vertical quotation brackets, vertical link underline and sideways Latin text (Winterfell, 1998)."> | <img src="docs/images/languages/vertical-tatechuyoko.png" width="220" alt="Vertical Japanese on an Xteink X3 showing upright combined digits 13 in 第13章 (tate-chu-yoko), vertically positioned small kana, and rotated ellipses, dashes and brackets."> |
+
+#### Multi-Script Dictionary Page, Keyboards & Search
+
+* **Script-aware dictionary page with merged IPA:** Latin lookups draw in Noto Sans with ~100 IPA phonetic symbols; CJK lookups and bilingual definitions containing letters the dictionary font lacks automatically switch to the book's reading font (ignoring arrows, punctuation, and symbols so English entries keep their pronunciation font). All 26 Font Manager Noto script families (10 Indic scripts, Arabic, Hebrew, Myanmar — Sans and Serif/Naskh) carry the full **IPA phonetic alphabet** alongside Noto Latin, so bilingual dictionaries (e.g. English–Arabic, English–Hebrew, English–Hindi, English–Burmese) render both the target script and phonetic pronunciations cleanly in one font. Missing IPA symbols, StarDict dingbat bullets, and Oxford/PocketBookDic curved angle brackets fall back cleanly instead of drawing boxes.
+* **Shaped HTML & plain-text definitions:** Both HTML (`sametypesequence=h`, up to 16 KB) and **plain-text** definitions containing Arabic, Indic, or Myanmar text run through the full EPUB shaping and bidi layout engine (and the footnote popup shares this path).
+* **Cross-language lookup intelligence:** Word selection keeps shaped glyph runs whole and moves in reading order on RTL and vertical CJK pages. Lookups strip guillemets/CJK/fullwidth/Spanish punctuation, retry non-ASCII lowercase across Latin, Greek (including final `ς`), and Cyrillic, strip French elisions (`l’histoire` → `histoire`), retry without Hebrew niqqud/cantillation/Ladino varika or Arabic harakat (preserving shaddah, maddah, and hamza), try hyphenated compound parts, and offer **"Did you mean?"** fuzzy suggestions on a miss. *(Note: bilingual script switching checks the active book's reading font, so an English book using an English–Burmese or English–Arabic dictionary needs a reading font that covers that script.)*
+* **11 on-screen keyboard layouts & folded book search:** Includes **Greek (`Ελληνικά`)**, **Hebrew**, **Arabic** (with live letter joining and visual-to-logical RTL caret), 4 Cyrillic layouts (Russian, Ukrainian, Belarusian, Kazakh), and 4 Latin layouts. In-book search automatically folds Latin accents (`café` ↔ `cafe`), ligatures and special letters (`ß` ↔ `ss`, `æ` ↔ `ae`, `œ` ↔ `oe`, `ø`/`ł`/`đ`/`ı`), Greek tonos/dialytika/final `ς`, curly quotes and dashes, and strips soft hyphens, `ZWJ`/`ZWNJ`, and bidi marks.
+
+*(See also the 10-script gallery on the [README](README.md) showing English, Hebrew, Arabic, Hindi, Bengali, Tamil, Burmese, vertical Japanese, Chinese and Korean on an X3, [Dictionary](./docs/dictionary.md), and [Text Shaping](./docs/text-shaping.md) for the technical architecture.)*
+
+#### How Witch Reader compares with CrossPoint, CrossInk and Matcha Reader
+
+All four firmwares share the [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) lineage for compact ESP32 e-readers, but each focuses on different strengths. Verified directly against source on **2026-12-10** (`witchhunt-reader` `master` `d1c2205ed`, [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) `develop` `485a00ca5`, [CrossInk](https://github.com/uxjulia/CrossInk) `development` `8d46f4617` / `main` `d53849e1c`, and [Matcha Reader](https://github.com/eszter007/matcha-reader) `develop` `055f5f38a`; all four evolve quickly):
+
+| Capability | Witch Reader | CrossPoint (`develop`) | CrossInk (`development`) | Matcha Reader (`develop`) |
+| --- | --- | --- | --- | --- |
+| **Primary focus** | Full CSS layout, complex-script shaping, vertical CJK, C3+S3 parity | Broad board support, highlights/clippings, Readium LCP, plugins | Polished UI/UX, modular packs, refined everyday reading | Japanese & Chinese reading and language learning |
+| **TrueType (`.ttf`/`.otf`) on C3 (X3 / X4)** | ✅ Flash glyph store + script-aware stem fitter (Latin, CJK, Arabic, Devanagari, Bengali, Myanmar) | ❌ `.cpfont` only (TTF + FreeType auto-hint on S3/PSRAM) | ❌ `.cpfont` only (TTF on S3/PSRAM) | ❌ `.cpfont` only (TTF on S3/PSRAM) |
+| **Indic (10 scripts)** | ✅ OpenType `OtShaper`, 12 Indic syllable hyphenation packs, Indic inside RTL, shaped UI titles | ✅ OpenType `OtShaper` (`ComplexShaper` on TTF & `.cpfont` blobs); no Indic hyphenation | ✅ OpenType `OtShaper` (on `development`, not yet `main`) | ✅ OpenType `OtShaper` (inherited from CrossPoint) |
+| **Burmese (Myanmar script)** | ✅ OpenType shaping (`OtMyanmar`, 18 languages) + syllable line breaks + stem fitter | ❌ Not shaped | ❌ Not shaped | ❌ Not shaped |
+| **Arabic / Persian / Urdu** | ✅ HarfBuzz 14.5 GSUB/GPOS (all 3 Unicode blocks, language tags, tajweed spans, end-of-ayah/number signs, Arabic stem fitter, live-joined Arabic keyboard, Saturday week start) | ⚠️ Presentation forms only; unjoined keyboard entry | ⚠️ Presentation forms only (RTL + RTL clippings); no Arabic keyboard | ⚠️ Presentation forms only (CJK-focused) |
+| **Hebrew, Jewish languages & mixed Bidi** | ✅ 99.9% book-line bidi, `<bdi>`/`<bdo>`/`unicode-bidi`, logical `ה׳` (`U+05F3`) across cantillation/spans, `he`/`iw`/`yi`/`lad`/`jrb`, RTL buttons/taps/bars | ⚠️ 52.6% book-line bidi; visual `'ה` (ASCII apostrophe); taps/swipes RTL only | ⚠️ CrossPoint bidi base + RTL clipping selection & gesture reversal | ⚠️ CrossPoint bidi base |
+| **Vertical CJK (`vertical-rl`) & regional CJK** | ✅ Automatic & per-book, CLREQ/JLREQ/KLREQ punctuation, ruby, emphasis dots, `tate-chu-yoko`, vertical dict | ❌ Horizontal only | ❌ Horizontal only | ✅ Native tategaki, vertical punctuation/small kana, furigana scaling (40–70%) |
+| **Multi-script dictionary page** | ✅ Auto script font switch, IPA merged into all 26 Noto script families, shaped HTML & plain-text definitions, niqqud/harakat/elision stripping, "Did you mean?", CJK longest-prefix | ⚠️ Reader font only; strips Hebrew/Arabic vowel marks; no plain-text shaping or IPA script families | ⚠️ Reader font only; strips Hebrew/Arabic vowel marks & French elisions; suggestions | ✅ Custom JP/ZH engine: word segmentation, Japanese deinflection, Yomitan/pitch accent, Anki mining |
+| **Keyboards & folded search** | ✅ 11 layouts (incl. Greek, Hebrew, live-joined Arabic + RTL caret); accent/ligature/Greek-tonos-folded book search | ⚠️ 10 layouts (no Greek, no live-joined Arabic caret); no folded in-book search | ⚠️ 9 layouts (no Arabic or Greek) | ⚠️ 10 layouts (no Greek) |
+| **CSS layout & extras** | ✅ Floating images, 8-col tables, Markdown, Publisher Fonts, Weather | ✅ Highlights/clippings, LCP loans, OPDS 2, on-device plugins | ✅ Polished UI, guide dots, inline images/tables, modular SD packs, `inky` web tool | ✅ Manga reader mode, embedded book fonts, separate Latin/CJK profiles, language-split stats |
+
+**Which one should you pick?**
+* Pick **Witch Reader** if you read Arabic/Persian/Urdu, Hebrew/Yiddish/Ladino, Indic languages, or Burmese, want **TrueType + OpenType shaping + vertical CJK + Publisher Fonts** working identically on an **X3/X4** (no PSRAM) as well as S3 boards, use bilingual multi-script StarDict dictionaries, or want floating images, 8-column tables, and Markdown.
+* Pick **Matcha Reader** if your main goal is studying Japanese or Chinese — its Japanese deinflection, Yomitan/pitch-accent dictionaries, furigana sizing, Anki sentence mining, and manga mode are built specifically for that workflow.
+* Pick **CrossInk** if visual polish and a streamlined, refined UI/UX are your top priority.
+* Pick **CrossPoint** if you want highlights & clippings (`My Clippings.txt`), Readium LCP library loans, OPDS 2, on-device plugins, or boards Witch Reader does not support (such as M5Stack PaperMono or Metalio E-Ink 4).
+
+For the full feature-by-feature and measured speed comparison with CrossPoint, see [Feature Comparison](./docs/feature-comparison.md).
+
 ### Supported Languages
 
 Witch Reader renders text using the following Unicode character blocks, enabling support for a wide range of languages:
@@ -1053,7 +1244,7 @@ Witch Reader renders text using the following Unicode character blocks, enabling
 *   **Myanmar (Burmese, Mon, Shan, S'gaw Karen and the other languages of the script):** shaped with a TrueType family that has the Myanmar letters: the vowel sign ေ and the medial ြ are drawn before their consonant, stacked consonants and kinzi take the font's forms, and the marks sit where the font puts them. The Font Manager offers **NotoSansMyanmar** and **NotoSerifMyanmar**, each with a Regular and a Bold file; their lines are taller than a Latin font's, for the stacks and the marks below, so a page holds fewer of them. A book in a Myanmar-script language uses an installed one by itself when the reader font you chose has no Myanmar letters: Noto Sans Myanmar if your reader font's name contains "Sans", otherwise Noto Serif Myanmar, and the other one when only that is installed. You can also choose the family as the reader font. A bitmap or built-in font does not shape Myanmar. Burmese puts spaces between phrases, not words, so a line may also end inside a phrase, between two syllables, without a hyphen and whatever the **Hyphenation** setting: never inside a syllable, a stacked consonant or kinzi, never inside a number, and never before ၊ or ။. A justified line stretches only the spaces between phrases. Latin words in such a paragraph are hyphenated only with **Hyphenation** on. The text must be Unicode: a book in the older Zawgyi encoding shows its letters in the wrong order and with dotted circles, and the reader neither detects nor converts it, so convert such a book to Unicode on a computer before you transfer it.
 
 *   **Vietnamese:** the built-in reading fonts have its precomposed letters with their tone marks.
-*   **Greek:** needs a TrueType or OpenType reading font that has the Greek letters; the built-in reading fonts have none. The menu fonts and the keyboard have Greek. There is no Greek hyphenation pack yet.
+*   **Greek:** needs a TrueType or OpenType reading font that has the Greek letters; the built-in reading fonts have none. The menu fonts and the keyboard have Greek. With the **[hyphenation pack](#hyphenation-packs)** for Greek, books in modern spelling and in the old one with breathings and several accents (polytonic) are hyphenated; a book marked as Ancient Greek (`grc`) is not.
 
 ### Language packs
 
@@ -1092,8 +1283,8 @@ the firmware keeps its room for everything else. A pack you do not install costs
 #### Hyphenation packs
 
 * **English** is hyphenated out of the box. **German, French, Spanish, Italian, Portuguese, Polish, Swedish, Russian,
-  Ukrainian, Dutch, Czech, Danish, Slovenian, Lithuanian, Catalan, Belarusian, Finnish, Turkish, Hungarian, Hindi,
-  Marathi, Sanskrit, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada and Malayalam** each hyphenate
+  Ukrainian, Dutch, Czech, Danish, Slovenian, Lithuanian, Catalan, Belarusian, Finnish, Turkish, Hungarian, Greek,
+  Hindi, Marathi, Sanskrit, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada and Malayalam** each hyphenate
   with their pack (0.2–206 KB). A book in a language without its pack is laid out without hyphenation, as is a language not
   listed here.
 * The reader picks the pack by the book's language, as the book's metadata names it.
@@ -1110,8 +1301,8 @@ the firmware keeps its room for everything else. A pack you do not install costs
 * **On the X3 and X4** a pack is copied into the reader's flash memory: when the Font Manager installs it, or at the first
   book that needs it ("Preparing hyphenation...", about a second for German, once). When the
   partition table leaves no room for it ([emergency mode](#8-troubleshooting-issues--escaping-bootloop)), it is read from
-  the card while the book is laid out, which makes a chapter slower to prepare. The X4 Pro, T5 S3, Murphy M3 and BOOX Picco read
-  it into memory when the book opens.
+  the card while the book is laid out, which makes a chapter slower to prepare. The other devices read it
+  into memory when the book opens.
 * **Indic languages** break a line between two syllables of a word, without a hyphen.
 * **Removing a pack** in the Font Manager, or with **Delete** under Language packs in the web interface's Font Manager, stops hyphenating that language's books.
 * **Updating from 2.40 or earlier**, which had German, French, Spanish, Italian, Portuguese, Polish, Swedish, Russian and
@@ -1149,8 +1340,8 @@ and are left out of **Download All**.
 
 ## 5. Touch Controls
 
-*Applies to the touch devices only — the **LilyGo T5 S3 Pro**, the **Xteink X4 Pro**, the **Murphy M3** and the **BOOX Picco**.
-The X3 and X4 have no digitiser, nothing in this section appears in their Settings, and
+*Applies to the touch devices only — the **LilyGo T5 S3 Pro**, the **Xteink X4 Pro**, the **Murphy M3**, the **BOOX Picco** and the **EEGO A4**.
+The X3, X4 and X4 Classic have no digitiser, nothing in this section appears in their Settings, and
 the code behind it is not even built into their firmware.*
 
 Touch is an addition to the buttons, never a replacement: every button still does exactly
@@ -1183,9 +1374,15 @@ Neither can strand you:
 - With **Touch Page Turn** off, the reader bars (and through them the reader menu) are still
   reachable — by the swipe up from the bottom edge, by the centre tap, by a tap on the status
   bar, and by the Confirm button.
-- With **Touch Navigation** off, the menus are button-only. On these devices Back and
-  Confirm come from the capacitive Home key, and the firmware feeds those in as *button*
-  presses, below the level this setting acts on.
+- With **Touch Navigation** off, the menus are button-only. On the **X4 Pro**, **LilyGo T5 S3** and
+  **EEGO A4**, Back and Confirm come from the capacitive Home key, which the firmware feeds in as *button*
+  presses below the level this setting acts on. On the **Murphy M3** (Confirm / double-press
+  Confirm) and **BOOX Picco** (Power / double-press Power), those physical buttons serve as
+  Confirm and Back by default (and can be amended individually under **Settings → Controls → Button Actions**).
+
+| Controls (touch settings) | Gesture actions |
+| --- | --- |
+| <img src="docs/images/touch/touch-settings.png" width="220" alt="Settings → Controls on a BOOX Picco showing Touch Lock, Touch Navigation, Tap Action, Touch Page Turn, Slide Switch, Gesture actions, Tilt Page Turn, Button Actions Overview and Gesture overview."> | <img src="docs/images/touch/gesture-actions.png" width="220" alt="Settings → Controls → Gesture actions on a BOOX Picco listing Swipe, Tap and Long tap gestures with their assigned actions."> |
 
 ### 5.2 Menus, lists and everything outside a book
 
@@ -1267,6 +1464,10 @@ A tap on the status bar, at the top or the bottom of the page wherever it is sho
 even in the two outer columns: the band from the screen edge to the text (at least about a fingertip tall)
 belongs to the status bar, and the columns turn pages everywhere else.
 
+| Tap / hold zones (`Gesture overview`, 1 / 3) | Reading page (tap the status bar) | Reader bars opened (with light icon) |
+| --- | --- | --- |
+| <img src="docs/images/touch/gesture-overview-taps.png" width="200" alt="Gesture overview page 1 of 3 on a BOOX Picco: Tap / hold zones showing the three columns, middle top/centre/bottom cells and four corner squares with bold tap labels and hold labels underneath."> | <img src="docs/images/touch/status-bar-page.png" width="200" alt="A reading page of Moby-Dick on a BOOX Picco with the status bar along the bottom edge showing battery, chapter title, page count and percentage."> | <img src="docs/images/touch/status-bar-bars.png" width="200" alt="The reader bars opened over Moby-Dick on a BOOX Picco after tapping the status bar: top bar with back arrow, book title, reading light sun icon and bookmark star; bottom bar with the five tab icons."> |
+
 The centre tap for the reader bars has no switch of its own. To turn it off, bind
 **Tap centre** to *Ignore (do nothing)* in *Gesture actions* — the bottom-edge swipe and
 the Confirm button still reach the bars.
@@ -1296,8 +1497,8 @@ about 60 px of travel to count as a swipe rather than a tap.
 | Swipe **up** from the bottom edge | Reader bars |
 | Swipe up / down in the **left edge** column | Light brighter / dimmer |
 | Swipe up / down in the **right edge** column | Light warmer / cooler |
-| Swipe **left** inside the left (back) column | Skip 10 pages back |
-| Swipe **right** inside the right (forward) column | Skip 10 pages forward |
+| Swipe **sideways** inside the left (back) column | Skip 10 pages back |
+| Swipe **sideways** inside the right (forward) column | Skip 10 pages forward |
 | Swipe left / right elsewhere | Next / Previous page *(in the Swipe and Tap Zones + Swipe modes)* |
 
 In a book whose pages turn right to left, the page swipes mirror (a swipe towards the right shows the next page) and, with **Page Turn Buttons** on "Follow Book", so do the two ten-page swipes: the swipe inside the left column skips 10 pages forward. The other gestures, including the holds that skip a chapter, are not mirrored.
@@ -1307,7 +1508,11 @@ in a corner cannot mean two things at once. A vertical swipe down the **middle**
 does nothing on purpose — it stops a thumb resting mid-page from dimming the screen.
 
 The ten-page skips read as one rule with the taps beside them: the left column already means
-*back*, so a tap there goes back one page and a flick the same way goes back ten.
+*back*, so a tap there goes back one page and a sideways flick in either direction inside that
+column goes back ten (matching **Swipe sideways, left zone** and **Swipe sideways, right zone**).
+Every gesture above is the default and can be amended individually under **Settings → Controls → Gesture actions**.
+
+<img src="docs/images/touch/gesture-overview-swipes.png" width="220" alt="Gesture overview page 2 of 3 on a BOOX Picco: Swipe zones showing Reading Light along the top edge, Reader Bars along the bottom edge, Light Brighter/Dimmer and Skip 10 on the left edge, Light Warmer/Cooler and Skip 10 on the right edge, and Nothing in the centre.">
 
 ### 5.5 Corners, and two fingers
 
@@ -1329,14 +1534,16 @@ the light off.
 > needs its own gesture, and a corner hold is deliberate enough not to fire while you shift
 > your grip.
 
-**Double-press the Power button** for the same thing without touching the screen at all. A
-single press still puts the device to sleep, so nothing about the button's usual job changes.
-(On the BOOX Picco, Power is Confirm and a double press is Back; its slide switch turns the light
-on and off.)
+**Double-press the Power button** for the same thing without touching the screen at all
+(the default on the X4 Pro, LilyGo T5 S3 and EEGO A4). Sleeping requires **holding** Power: by default,
+a single short press is ignored on the X4 Pro, LilyGo T5 S3 and EEGO A4, and acts as Confirm on the
+BOOX Picco (where double-press Power is Back and the slide switch toggles the light). On the
+Murphy M3 there is no separate Power key and holding Confirm sleeps by default. All Power and
+Confirm actions are defaults and can be amended individually under **Settings → Controls → Button Actions**.
 This is the route to reach for in the dark: no overlay can cover a physical button.
 
 Two-finger gestures work on the devices whose touch controller reports more than one finger:
-the X4 Pro, the T5 S3 and the BOOX Picco.
+the X4 Pro, the T5 S3, the BOOX Picco and the EEGO A4.
 
 | Gesture | Default |
 | --- | --- |
@@ -1345,6 +1552,8 @@ the X4 Pro, the T5 S3 and the BOOX Picco.
 
 Turning two fingers back the way they came undoes the rotation rather than advancing three
 more steps.
+
+<img src="docs/images/touch/gesture-overview-two-fingers.png" width="220" alt="Gesture overview page 3 of 3 on a BOOX Picco: Two fingers showing Pinch in (Smaller Text), Pinch out (Larger Text), Rotate clockwise (Change Orientation) and Rotate counterclockwise (Change Orientation Back).">
 
 ### 5.6 Reading light
 
@@ -1374,6 +1583,8 @@ The quickest routes to it without opening Settings:
 - **Hold the top-left corner**, or **double-press Power** (on the BOOX Picco: the slide switch), to toggle it
 - **Swipe up / down at the left edge** to brighten and dim, and at the right edge for warmth
 
+<img src="docs/images/touch/light-panel.png" width="240" alt="The Reading light drawer pulled down from the top edge over Moby-Dick on a BOOX Picco: Brightness slider at 78% with minus, plus and sun on/off buttons; Warmth slider at 50% with minus, plus and crescent-moon Dark Mode toggle; drag handle above the book page.">
+
 Adjusting brightness while the light is off turns it on — a brightness gesture always means
 "I want light". These all work on the home screen and in menus as well as in the reader, so
 you can find a book in the dark.
@@ -1386,14 +1597,14 @@ going). The LilyGo T5 S3 has no Up key, so there the keys only dim it. Warmth is
 
 ### 5.7 Per-device differences
 
-| | X4 Pro | LilyGo T5 S3 | Murphy M3 | BOOX Picco |
-| --- | --- | --- | --- | --- |
-| Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch |
-| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press |
-| Top edge, swipe down | Reading light | Reading light | Reading light | Reading light |
-| Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars |
-| Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler |
-| Two-finger gestures | Yes | Yes | No | Yes |
+| | X4 Pro | LilyGo T5 S3 | Murphy M3 | BOOX Picco | EEGO A4 |
+| --- | --- | --- | --- | --- | --- |
+| Physical keys | Up, Down, Power | Down, Power | Confirm, Up, Down | Up, Down, Power, slide switch | Up, Down, Power |
+| Back / Confirm | Home key: hold / tap | Home key: hold / tap | Confirm key: press twice / press | Power: press twice / press | Home key: hold / tap |
+| Top edge, swipe down | Reading light | Reading light | Reading light | Reading light | Reading light, on units that have one |
+| Bottom edge, swipe up | Reader bars | Reader bars | Reader bars | Reader bars | Reader bars |
+| Right edge, swipe up/down | Light warmer / cooler | *(free — single-channel light)* | *(free — single-channel light)* | Light warmer / cooler | Light warmer / cooler |
+| Two-finger gestures | Yes | Yes | No | Yes | Yes |
 
 On a touch device **without** a reading light the two vertical edges swap roles: the top edge
 becomes the reader bars, there being no light panel to put there, and the bottom edge returns
@@ -1452,6 +1663,8 @@ title wraps onto a second line, keeping its indent; only a title too long for tw
 2.  Press **Confirm** to jump to that chapter or section.
 3.  *Alternatively, press **Back** to cancel and return to your current page.*
 
+<img src="docs/images/reader/toc.png" width="240" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints.">
+
 ---
 
 ## 7. Current Limitations & Roadmap
@@ -1460,10 +1673,10 @@ Please note that this firmware is currently in active development. The following
 
 * **Cover Images:** Large cover images embedded into EPUB require several seconds (~10s for ~2000 pixel tall image) to convert for the sleep screen and home screen thumbnail. Uploading the book with **Optimize EPUB** in the web interface's File Manager, or optimizing it there afterwards, resizes them and speeds this up (see [Optimizing EPUBs](./docs/webserver.md#optimizing-epubs)).
 * **Right-to-left scripts (Hebrew, Arabic, Farsi, Urdu):** lines run right to left, and so do a book's pages (see **[Books that turn right to left](#books-that-turn-right-to-left)**). In a book, Arabic-script letters are joined only in a TrueType family that has them (see **[Supported Languages](#supported-languages)**). Outside a book, titles are joined by the menu fonts' Arabic: lam-alef is their only ligature, and vowel marks are centred over their letter.
-* **CJK (Chinese, Japanese, Korean):** books break lines and space punctuation by CJK rules; install your language's font from the **Font Manager**. Book titles, authors and chapter names outside the page still show a box for characters the menu fonts lack, and there is no CJK keyboard. Vertical text has the limits listed under **Vertical Text** in the **[Reader settings](#372-reader)**.
-* **Indic scripts (Hindi, Bengali, Tamil, Malayalam and the others under [Supported Languages](#supported-languages)) and Burmese:** the menu fonts have no Indic or Burmese letters. Book titles, chapter names and the TOC in an Indic script or Burmese are drawn in the reader's font (in the reader, the book's own; on the Library, Home and the other screens that list books, the font of the last book you opened) and shaped there, conjuncts and all, when that font has the script; a title in a script that font lacks is left out, so a Tamil title shows after you read a Tamil book, not after a Hindi one. A font that cannot be shaped (a bitmap font) places the vowel signs but draws a conjunct with a visible virama. A Hebrew or Arabic title reads right to left. In an Arabic book, the end-of-ayah sign and the other number signs are drawn as the font draws them, without enclosing the digits.
+* **CJK (Chinese, Japanese, Korean):** books break lines and space punctuation by CJK rules; install your language's font from the **Font Manager**. Installing the **ChineseUI**, **ChineseTradUI**, **JapaneseUI** or **KoreanUI** interface pack from the Font Manager draws CJK book titles, authors and chapter names outside a book (without them, characters the menu fonts lack show as boxes). There is still no CJK keyboard. Vertical text has the limits listed under **Vertical Text** in the **[Reader settings](#372-reader)**.
+* **Indic scripts (Hindi, Bengali, Tamil, Malayalam and the others under [Supported Languages](#supported-languages)) and Burmese:** the menu fonts have no Indic or Burmese letters. Book titles, chapter names and the TOC in an Indic script or Burmese are drawn in the reader's font (in the reader, the book's own; on the Library, Home and the other screens that list books, the font of the last book you opened) and shaped there, conjuncts and all, when that font has the script; a title in a script that font lacks is left out, so a Tamil title shows after you read a Tamil book, not after a Hindi one. A font that cannot be shaped (a bitmap font) places the vowel signs but draws a conjunct with a visible virama. A Hebrew or Arabic title reads right to left.
 * **Maths and arrows in the built-in fonts:** Serif and Noto Sans have no maths operators or arrows (∀ ∃ ∈ ∩ ∪ ⇒ ↔ and the like) and draw a box for them. A book that needs them reads well in any full TrueType or OpenType font from the **Font Manager** or the card.
-* **Hyphenation:** Greek has no **[hyphenation pack](#hyphenation-packs)** yet; Romanian and Kazakh have no hyphenation patterns to make one from. Hungarian's pack is built from an older, smaller set of patterns (2003): about 4 words in 100 break differently than with the current set.
+* **Hyphenation:** Romanian and Kazakh have no hyphenation patterns to make a **[hyphenation pack](#hyphenation-packs)** from. Books marked as Ancient Greek (`grc`) are not hyphenated. Hungarian's pack is built from an older, smaller set of patterns (2003): about 4 words in 100 break differently than with the current set.
 
 ---
 
@@ -1476,6 +1689,8 @@ pio device monitor
 ```
 
 If the device is stuck in a bootloop, press and release the Reset button. Then, press and hold on to the configured Back button and the Power Button to boot to the Home Screen.
+
+**Recovery Firmware Mode:** Hold **Up + Power** while booting (or **Down + Power** on boards where **Up** is a boot strap pin) to boot straight into **SD Card Firmware Update** and flash a firmware `.bin` file from the SD card. (Requires a dual-slot partition table; not available on a BOOX Picco still running Onyx's single-slot stock partition table.)
 
 **After a crash** the reader writes `/crash_report.txt` at the top of the SD card when it starts again: the firmware version, what went wrong, the last lines of the log and the stack. Attach it to the issue. A restart by the watchdog writes one only when the reader caught the crash first, so a report is not replaced by an empty one. The file is a `.txt`, so the Library's Books tab and **All Files** list it, but it does not appear in Recent, New or Authors (see **[Recent, New and Authors](#34-recent-new-and-authors)**).
 

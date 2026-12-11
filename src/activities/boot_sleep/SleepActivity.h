@@ -39,6 +39,7 @@ class SleepActivity final : public Activity {
   // Quick Resume: the page on screen stays, with a moon icon over it.
   bool keepsLastScreen() const;
   void renderSleepScreen();
+  void readPanelVcom() const;
   void renderDefaultSleepScreen() const;
   void renderCustomSleepScreen() const;
   void renderCoverSleepScreen() const;

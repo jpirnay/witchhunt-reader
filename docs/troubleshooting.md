@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This document show most common issues and possible solutions while using the device features.
+This document shows most common issues and possible solutions while using the device features.
 
 - [Troubleshooting](#troubleshooting)
     - [Cannot See the Device on the Network](#cannot-see-the-device-on-the-network)
@@ -17,7 +17,7 @@ This document show most common issues and possible solutions while using the dev
 
 1. Verify both devices are on the **same WiFi network**
    - Check your computer/phone WiFi settings
-   - Confirm the CrossPoint Reader shows "Connected" status
+   - Confirm Witch Reader shows its web address and QR code (or hotspot status)
 2. Double-check the IP address
    - Make sure you typed it correctly
    - Include `http://` at the beginning
@@ -42,7 +42,7 @@ This document show most common issues and possible solutions while using the dev
 **Solutions:**
 
 1. "Cannot write to a protected location" means the file name starts with `.`, or the target folder is a system folder or a hidden one (hidden folders are writable only while **Show Hidden Files** is on). Rename the file or pick another folder
-2. Ensure the file is a valid `.epub` file
+2. Ensure the file is valid and not corrupt (uploads support EPUB, XTC/XTCH, TXT, Markdown (`.md`), images, fonts, and other SD card files)
 3. Check that the SD card has enough free space
 4. Try uploading a smaller file first to test
 5. Refresh the browser page and try again

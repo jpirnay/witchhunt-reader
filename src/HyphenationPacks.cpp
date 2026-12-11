@@ -69,23 +69,18 @@ bool findPack(const char* code, char (&out)[48]) {
   return false;
 }
 
-// The languages whose pack the card was last seen without (a bit per registry entry): the provider hands out none of
-// their patterns, so a deleted pack stops hyphenating its books even while the flash store still holds the trie.
-uint32_t missingOnCard = 0;
-static_assert(sizeof(missingOnCard) * 8 >= 32, "a bit per language");
+// The languages whose pack the card was last seen without: the provider hands out none of their patterns, so a deleted
+// pack stops hyphenating its books even while the flash store still holds the trie.
+LanguageBits missingOnCard = 0;
 
-uint32_t bitOf(const LanguageEntry* entry) {
-  const LanguageEntryView all = getLanguageEntries();
-  const auto index = static_cast<size_t>(entry - all.data);
-  return index < all.size && index < 32 ? (1u << index) : 0;
-}
+LanguageBits bitOf(const char* code) { return languageBit(findLanguageEntry(code)); }
 
 void markOnCard(const char* code, const bool onCard) {
-  const uint32_t bit = bitOf(findLanguageEntry(code));
+  const LanguageBits bit = bitOf(code);
   missingOnCard = onCard ? (missingOnCard & ~bit) : (missingOnCard | bit);
 }
 
-[[maybe_unused]] bool knownMissing(const char* code) { return (missingOnCard & bitOf(findLanguageEntry(code))) != 0; }
+[[maybe_unused]] bool knownMissing(const char* code) { return (missingOnCard & bitOf(code)) != 0; }
 
 // Opens the card's pack of `code` and reads its header. False, quietly, when the card has none. Opened where it is
 // looked for, our folder first: an exists() before the open walked /.crosspoint to the pack's folder twice at every
@@ -226,19 +221,17 @@ struct CardTrie {
 std::unique_ptr<CardTrie> cardTries[HyphenationStore::kMaxMapped];
 
 // The languages read from the card although the store is mounted: their copy into it failed with NoSpace or
-// FlashFailed (a bit per registry entry). Cleared when a copy succeeds.
-uint32_t copyFailed = 0;
+// FlashFailed. Cleared when a copy succeeds.
+LanguageBits copyFailed = 0;
 
-// The languages whose stored trie could not be handed out since the last unmapAll() (a bit per registry entry): no MMU
-// pages free for it, both slots taken, or the stored bytes fail their CRC. They are read from the card until the next
-// book open or close, which tries the store again. On the X4 a German trie (206 KB, 4 pages) once found 3 pages free
-// beside a TTF family's glyph store, and the book's chapters were laid out without hyphenation. The card holds the same
-// trie under the same CRC, so the layout key and the breaks are the store's (host test HyphenationPacksTest).
-uint32_t notMapped = 0;
+// The languages whose stored trie could not be handed out since the last unmapAll(): no MMU pages free for it, both
+// slots taken, or the stored bytes fail their CRC. They are read from the card until the next book open or close, which
+// tries the store again. On the X4 a German trie (206 KB, 4 pages) once found 3 pages free beside a TTF family's glyph
+// store, and the book's chapters were laid out without hyphenation. The card holds the same trie under the same CRC, so
+// the layout key and the breaks are the store's (host test HyphenationPacksTest).
+LanguageBits notMapped = 0;
 
-bool readsCard(const char* code) {
-  return !mounted || ((copyFailed | notMapped) & bitOf(findLanguageEntry(code))) != 0;
-}
+bool readsCard(const char* code) { return !mounted || ((copyFailed | notMapped) & bitOf(code)) != 0; }
 
 void releaseCardTries() {
   for (auto& trie : cardTries) trie.reset();
@@ -280,7 +273,7 @@ bool provide(const char* code, SerializedHyphenationPatterns& out, uint32_t& crc
     // The store logged why. A language it does not hold (left for its first book: WouldDrop) reads the card as well.
     LOG_INF("HYP", "%s: the flash store could not hand out its trie, read from the card until the next book open",
             code);
-    notMapped |= bitOf(findLanguageEntry(code));
+    notMapped |= bitOf(code);
   }
   CardTrie* trie = cardTrie(code);
   if (!trie) return false;
@@ -326,7 +319,7 @@ void ensureStored(const char* code, const bool mayDrop, const std::function<void
     LOG_INF("HYP", "%s: no hyphenation pack on the card", code);
     return;
   }
-  const uint32_t bit = bitOf(findLanguageEntry(code));
+  const LanguageBits bit = bitOf(code);
   HyphenationStore::Entry stored;
   if (store.find(code, stored) && stored.crc32 == header.crc32 && stored.size == header.payloadSize &&
       stored.rootOffset == header.rootOffset) {
@@ -450,7 +443,7 @@ bool packOnCard(const char* code) {
 
 namespace {
 
-// Each pack language's name for the offer. The interface fonts draw Latin and Cyrillic, not the Indic scripts.
+// Each pack language's name for the offer. The interface fonts draw Latin, Cyrillic and Greek, not the Indic scripts.
 struct Name {
   const char* code;
   const char* name;
@@ -462,7 +455,7 @@ constexpr Name kNames[] = {{"de", "Deutsch"},     {"fr", "Français"},   {"es", 
                            {"fi", "Suomi"},       {"tr", "Türkçe"},     {"as", "Assamese"}, {"bn", "Bengali"},
                            {"gu", "Gujarati"},    {"hi", "Hindi"},      {"kn", "Kannada"},  {"ml", "Malayalam"},
                            {"mr", "Marathi"},     {"or", "Odia"},       {"pa", "Punjabi"},  {"sa", "Sanskrit"},
-                           {"ta", "Tamil"},       {"te", "Telugu"},     {"hu", "Magyar"}};
+                           {"ta", "Tamil"},       {"te", "Telugu"},     {"hu", "Magyar"},   {"el", "Ελληνικά"}};
 
 }  // namespace
 

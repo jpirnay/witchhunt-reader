@@ -27,7 +27,7 @@ ws-export of the *Gaban* index does not follow its chapters, so fetch each subpa
 
 ## Building
 
-Both scripts import the repo's `test/epubs/make_test_shaped_indic.py`. The word limit cuts the text at the first
+All three scripts import the repo's `test/epubs/make_test_shaped_indic.py`. The word limit cuts the text at the first
 paragraph past it.
 
 ```
@@ -36,9 +36,10 @@ GABAN_WORDS=2500 python -I make_gaban_books.py <repo> <dl> <out> gaban1.epub gab
 HE_WORDS=2500 python -I make_bialik_books.py <repo> <dl> <out> bialik.epub
 ```
 
-The Hebrew book is drawn by NotoSansHebrew only when that family is the body font (`CMD:SET:fontFamily=NotoSansHebrew`):
-the reader picks a family by script for Indic and Arabic books, not yet for Hebrew (handover item 4), so with another
-body font the fallback face draws it, and the measure costs more.
+The reader automatically picks an installed Hebrew family (`NotoSansHebrew` / `NotoSerifHebrew`) by script via
+`selectLanguageFamily` (`src/SdCardFontSystem.cpp:615-617`, shipped in #665), just as it does for Indic and Arabic
+books. The older 2026-11-08 measurements in the table above predate that change and therefore include both a
+`NotoSansHebrew` run (`CMD:SET:fontFamily=NotoSansHebrew`) and a fallback-face run from `BookerlyTTF`.
 
 ## Measuring on a device
 

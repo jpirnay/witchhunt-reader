@@ -3,7 +3,7 @@
 The e-paper controllers held against their datasheets: the UltraChip UC8179c (the UC8179 units of the X4 family, and
 the X3's chip), the UC8253c (Murphy M3), the Solomon SSD1677 (X4 family, Picco, Sticky) and SSD2677 (Picco SE0400,
 newer Sticky units), and the UC8279 parts, which have no public sheet. Filed here are the device experiments left
-open by the review of 2026-12-03, the Free-Ink display commits for the next SDK resync, and what not to do. The
+open by the review of 2026-12-03, a device check left by the SDK resync of 2026-12-05, and what not to do. The
 drivers live in the SDK (`freeink-sdk/libs/display/FreeInkDisplay/src/driver/`). The firmware decides only the idle
 power-off (`lib/hal/HalCapabilities.h`) and the C3 X4's SPI flag (`platformio.ini`).
 
@@ -27,10 +27,18 @@ under `freeink-sdk/`.
   - [Upstream commits](../superpowers/specs/2026-12-03-display-datasheet-review-upstream-commits.md): Free-Ink's
     recent driver commits against the sheets, and CrossPoint #4608. It corrects F2 and adds the static-page drift
     check to every idle power-off test.
-- The [plan](../superpowers/plans/2026-12-03-display-datasheet-followups.md) acts on them. Tasks 1-4 corrected
-  comments and docs and read seven revision bytes. Tasks 6-11 are the gains the sheets support, each gated by a
-  device run; they are not filed here. A task whose run fails records its result in a new file here. Its Global
-  Constraints say how to handle the devices (the X3's app1, the Picco's stock partition table).
+- The [plan](../superpowers/plans/2026-12-03-display-datasheet-followups.md) acts on them. Tasks 1-4 capped the
+  UltraChip SPI clock at 20 MHz, corrected comments and docs and read seven revision bytes. Tasks 6-11 are the gains
+  the sheets support, each gated by a device run; they are not filed here. A task whose run fails records its result
+  in a new file here. Its Global Constraints say how to handle the devices (the X3's app1, the Picco's stock partition
+  table). Where Tasks 6-11 stand on 2026-12-11 (the plan's own checkboxes were never ticked):
+  - Task 9 (the Picco powers on early and does not wait for its power-off; freeink-sdk #15) and Task 10 (the Murphy's
+    reset settle; freeink-sdk #13) are merged and in the pinned SDK.
+  - Task 8 (idle power-off on the X4, X4 Pro and X4 Classic) has its SDK half (freeink-sdk #16). The firmware does
+    not switch it on: `HalCapabilities::powersPanelOffWhenIdle()` names the Murphy and the X3 (the EEGO A4 has a rule of its own,
+    `panelRestsPoweredOff()`).
+  - Task 6 (the UC8179 without its repeated DTM1 uploads), Task 7 (the X3 without the uploads its chip already holds)
+    and Task 11 (the X3's fixed waits) are not in the pinned SDK.
 - The sheets, and why the X3's chip is a UC8179c: [vendor/README.md](../vendor/README.md). Which board carries which
   controller: [eink-controllers.md](../contributing/eink-controllers.md).
 - Page numbers: UC8179c and UC8253c pages are the PDF's. SSD1677 and SSD2677 pages are the printed labels

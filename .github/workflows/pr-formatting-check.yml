@@ -2,7 +2,6 @@ name: "PR Formatting"
 
 on:
   pull_request:
-  pull_request_target:
     types:
       - opened
       - reopened
@@ -10,7 +9,7 @@ on:
       - synchronize
 
 permissions:
-  statuses: write
+  pull-requests: read
 
 jobs:
   title-check:

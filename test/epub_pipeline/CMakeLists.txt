@@ -168,6 +168,7 @@ add_executable(EpubPipelineTest
   BlockElementsTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
+  TextTransformLayoutTest.cpp
   InitialLetterLayoutTest.cpp
   LayoutGapsInteractionTest.cpp
   FontFamilyLayoutTest.cpp

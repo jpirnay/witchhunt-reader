@@ -67,7 +67,7 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
   }
 
   if (Storage.exists(oldCache.c_str())) {
-    // Whatever sits under the new path's key belonged to a book deleted from that path.
+    // Whatever sits under the new path's key belonged to a book deleted from that path, or replaced there by this one.
     if (Storage.exists(newCache.c_str())) Storage.removeDir(newCache.c_str());
     if (!Storage.rename(oldCache.c_str(), newCache.c_str())) {
       LOG_ERR("BKR", "Could not move %s to %s; %s starts afresh", oldCache.c_str(), newCache.c_str(), newPath.c_str());

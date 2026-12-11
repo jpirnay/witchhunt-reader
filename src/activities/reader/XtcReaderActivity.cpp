@@ -11,6 +11,7 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <RecordFile.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -329,6 +330,7 @@ void XtcReaderActivity::renderPage() {
     // restores the write buffer and the driver's baseline from the BW page on screen. Hand-rolled, a failed row
     // returned with the LSB plane uploaded and a plane in the write buffer, and the next FAST diffed against it.
     bool rowFailed = false;
+    const OverlayFullToneScope fullTone(true);
     const auto gt = renderer.renderGrayscalePlanesSequential(
         [&](const GfxRenderer::RenderMode mode) {
           const auto mask = mode == GfxRenderer::GRAYSCALE_LSB ? xtc::XtcPageRowStream::GrayMask::DarkOnly
@@ -386,18 +388,15 @@ ScreenshotInfo XtcReaderActivity::screenshotInfo() const {
 }
 
 void XtcReaderActivity::saveProgress(const uint32_t page) const {
-  FsFile f;
-  if (Storage.openFileForWrite("XTR", xtc->getCachePath() + "/progress.bin", f)) {
-    const uint8_t percent =
-        ReaderUtils::pageProgressPercentByte(static_cast<int>(page), static_cast<int>(xtc->getPageCount()));
-    uint8_t data[5];
-    data[0] = page & 0xFF;
-    data[1] = (page >> 8) & 0xFF;
-    data[2] = (page >> 16) & 0xFF;
-    data[3] = (page >> 24) & 0xFF;
-    data[4] = percent;
-    f.write(data, 5);
-    f.close();
+  const uint8_t percent =
+      ReaderUtils::pageProgressPercentByte(static_cast<int>(page), static_cast<int>(xtc->getPageCount()));
+  uint8_t data[5];
+  data[0] = page & 0xFF;
+  data[1] = (page >> 8) & 0xFF;
+  data[2] = (page >> 16) & 0xFF;
+  data[3] = (page >> 24) & 0xFF;
+  data[4] = percent;
+  if (RecordFile::write("XTR", xtc->getCachePath() + "/progress.bin", data, sizeof(data))) {
     globalReadingSessionTracker().updateProgress(percent);
     if (const uint32_t pages = xtc->getPageCount(); pages > 0 && page < pages) {
       plugin_events::reader::shown(page, static_cast<int>(static_cast<uint64_t>(page) * 10000 / pages),

@@ -93,14 +93,14 @@ One file, `/.crosspoint/reading-stats.bin`, created at its full size and never r
 - *Directory* (100 × 36 B), one entry per book, holding what everything but the book screens
   needs:
   - docId (16 bytes);
-  - slot number (`0xFF` = entry free);
+  - slot number stored on disk as `slot + 1` (`0` = entry free; the decoded `0xFF` / `kNoSlot` sentinel is in-memory only, `src/ReadingStatsSlotFile.cpp:38, 183, 198`);
   - dated-day count;
   - progress;
   - finishedCount;
   - totalSeconds;
   - lastReadEpoch.
 - *Global days* (400 × 6 B): day index and seconds, ascending.
-- *CRC32* over everything before it (`uzlib_crc32`, already in `lib/uzlib`).
+- *CRC32* over everything before it (`FsHelpers::crc32` in `lib/FsHelpers/Crc32.h`, used via `src/ReadingStatsSlotFile.h:54`).
 
 **Book slot** (904 of 1 024 bytes used):
 

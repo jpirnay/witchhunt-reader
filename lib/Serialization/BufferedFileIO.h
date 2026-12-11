@@ -178,6 +178,7 @@ class BufferedFileWriter {
       if (!flush()) return false;
       const size_t wrote = file_.write(in, n);
       base_ += static_cast<uint32_t>(wrote);
+      if (wrote != n) refused_ = true;
       return wrote == n;
     }
     if (fill_ + n > cap_) {
@@ -199,13 +200,16 @@ class BufferedFileWriter {
     return writePod(len) && write(s.data(), len);
   }
 
+  // False once the file has refused any of what this writer was given, at this flush or before it: a pass that writes
+  // thousands of small fields asks once, here, when it is done.
   bool flush() {
-    if (fill_ == 0) return true;
-    const size_t wrote = file_.write(bufferBase(), fill_);
-    base_ += static_cast<uint32_t>(wrote);
-    const bool ok = wrote == fill_;
-    fill_ = 0;
-    return ok;
+    if (fill_ > 0) {
+      const size_t wrote = file_.write(bufferBase(), fill_);
+      base_ += static_cast<uint32_t>(wrote);
+      if (wrote != fill_) refused_ = true;
+      fill_ = 0;
+    }
+    return !refused_;
   }
 
   // Drops what is buffered, for a file about to be removed: the destructor's flush would write it
@@ -230,6 +234,7 @@ class BufferedFileWriter {
     base_ += static_cast<uint32_t>(wrote);
     if (wrote != whole) {
       fill_ = 0;  // as flush(): what the file refused is gone either way
+      refused_ = true;
       return false;
     }
     memmove(bufferBase(), bufferBase() + whole, pastBoundary);
@@ -245,6 +250,7 @@ class BufferedFileWriter {
   size_t cap_ = 0;
   size_t fill_ = 0;
   uint32_t base_ = 0;  // file offset the buffer starts at
+  bool refused_ = false;
 };
 
 }  // namespace serialization

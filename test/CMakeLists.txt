@@ -91,6 +91,10 @@ set(BIDI_LAYOUT_INCLUDES
   ${REPO_ROOT}/lib/GfxRenderer
 )
 
+# Header-only config + SIMD/scalar declarations used by GfxRenderer and PngDecoder headers.
+# Placed AFTER target-local include dirs so test stubs continue to shadow real headers.
+include_directories(AFTER ${REPO_ROOT}/lib/ImageOps/include)
+
 add_library(crosspoint_test_common INTERFACE)
 target_include_directories(crosspoint_test_common INTERFACE
   ${REPO_ROOT}
@@ -306,6 +310,7 @@ add_subdirectory(sd_font_arena)
 add_subdirectory(sd_font_kern)
 add_subdirectory(touch_transform)
 add_subdirectory(frame_region)
+add_subdirectory(panel_corners)
 add_subdirectory(button_hint_strip)
 add_subdirectory(hint_layout)
 add_subdirectory(header_layout)
@@ -371,6 +376,7 @@ add_subdirectory(bayer_dither)
 add_subdirectory(gray_level_plan)
 add_subdirectory(image_polarity)
 add_subdirectory(dark_mode)
+add_subdirectory(reading_stats_limits)
 add_subdirectory(text_anti_aliasing)
 add_subdirectory(reader_gray_canvas)
 add_subdirectory(glyph_fallback)

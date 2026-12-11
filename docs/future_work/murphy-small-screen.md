@@ -62,8 +62,11 @@ Content rects come from `UITheme::getContentRect` with the compact metrics.
 
 ## Root cause left: Home (R6)
 
-Home is laid out as a fixed tile plus a fixed menu, with floors that exceed the panel: `HomeActivity.cpp`
-(`CLASSIC_MIN_RECENT_TILE_HEIGHT` and the other tile floors, `computeHomeScreenLayout`),
+Since #890 the default theme is Lyra Tiles, which is sized for the compact panel and was checked on the Murphy
+(`lyra/HomeTilesLayout.h`); what follows concerns Lyra and Classic when a reader picks them. There Home is laid out as
+a fixed tile plus a fixed menu, with floors that exceed the panel: the theme's `homeLayout()` and
+`stackedHomeRules()` (`BaseTheme.h`; before the move, `CLASSIC_MIN_RECENT_TILE_HEIGHT` and `computeHomeScreenLayout`
+in `HomeActivity.cpp`),
 `LyraTheme::drawRecentBookCover` and `LyraTheme::drawButtonMenu`, `BaseTheme::drawRecentBookCover` and
 `BaseTheme::drawButtonMenu`. The compact metrics
 fix most of the menu (`forPanel()` caps `menuRowHeight` at 36); the card still needs a narrow-column path (the Home
@@ -74,13 +77,14 @@ rows below).
 | Sev | Where | Constant / expression | What happens at 240x416 / 416x240 | Fix |
 |---|---|---|---|---|
 | S2 | `BaseTheme::drawList` | `- (rowValue != nullptr ? 60 : 0)`, value drawn untruncated | Classic: row text 97 px at width 202, and a value over 60 px overprints the title. | Local: truncate the value |
-| S3 | `maxListValueWidth` in `LyraTheme.cpp` (`LyraTheme::drawList`), `maxValWidth` in `LyraCarouselTheme::drawList` | `= 200` | Larger than the whole row text area (183 at 240). A value over about 170 px drives `rowTextWidth` <= 0, `truncatedText` returns "", and the title disappears. Only `ButtonRemapActivity` and Wi-Fi pass values, and remap's are short, so low exposure today. | Local: `min(200, rect.width/2)` |
+| S3 | `maxListValueWidth` in `LyraTheme.cpp` (`LyraTheme::drawList`, which Carousel uses too since #891) | `= 200` | Larger than the whole row text area (183 at 240). A value over about 170 px drives `rowTextWidth` <= 0, `truncatedText` returns "", and the title disappears. Only `ButtonRemapActivity` and Wi-Fi pass values, and remap's are short, so low exposure today. | Local: `min(200, rect.width/2)` |
 
 ## Home
 
-Default menu on Murphy is 5 rows (Library, Stats, File Transfer, Weather, Settings), 6 with bookmarks: `useWeather`
-and every `show*OnHome` default to 1 (`CrossPointSettings.h`). Simulated from `computeHomeScreenLayout` +
-`drawButtonMenu`, before the compact metrics:
+With Lyra or Classic picked, the menu on Murphy is 5 rows (Library, Stats, File Transfer, Weather, Settings), 6 with
+bookmarks: `useWeather` and every `show*OnHome` default to 1 (`CrossPointSettings.h`). Simulated from
+`computeHomeScreenLayout` + `drawButtonMenu`, before the compact metrics and before the layout moved into the themes
+(`BaseTheme::homeLayout()`), so the Classic row needs one look on the panel before anyone acts on it:
 
 | Theme | Entries | Tile | Menu height | Row height |
 |---|---|---|---|---|
@@ -90,7 +94,7 @@ and every `show*OnHome` default to 1 (`CrossPointSettings.h`). Simulated from `c
 | Sev | Where | Constant / expression | What happens at 240x416 | Fix |
 |---|---|---|---|---|
 | S2 | `LyraTheme::drawRecentBookCover` | `coverWidth = coverHeight * 3 / 5` = 92, `textWidth = 200-16-16-92` = 76 | Text column is x=136..212, 76 px: about 7 title chars a line. The status line is truncated since 7db7d086d. | Below a column minimum put the status and history under the cover or shrink the cover. R6 |
-| S1 | `CLASSIC_MIN_RECENT_TILE_HEIGHT` in `HomeActivity.cpp`, `BaseTheme::drawRecentBookCover` | `= 280` | Menu gets 54 px, rows 9-13 px with 20 px text: labels overprint each other and are unreadable. | Lower floor. R6 |
+| S1 | Classic's tile floor (`BaseTheme::stackedHomeRules()`, once `CLASSIC_MIN_RECENT_TILE_HEIGHT`), `BaseTheme::drawRecentBookCover` | `= 280` | Menu gets 54 px, rows 9-13 px with 20 px text: labels overprint each other and are unreadable. | Lower floor. R6 |
 
 ## FreeInkUI widgets as the firmware calls them
 

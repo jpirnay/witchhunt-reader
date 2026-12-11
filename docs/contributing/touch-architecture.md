@@ -1,15 +1,16 @@
 # Touch Architecture
 
-Four boards have a touch panel: the Xteink X4 Pro and the LilyGo T5S3 (GT911, with a capacitive
-Home key), the Murphy M3 (CHSC6x, one finger) and the BOOX Picco (TMA525C, as many fingers as its
-GET_SYSINFO reports at boot). This page is for contributors changing touch code. What
-each gesture does for the user is in [Touch Gestures](../touch-gestures.md); board hardware is in
-[Board Support](./board-support.md).
+Six boards have a touch panel — five supported: the Xteink X4 Pro and the LilyGo T5S3 (GT911, with a
+capacitive Home key), the Murphy M3 (CHSC6x, one finger), the BOOX Picco (TMA525C, as many fingers
+as its GET_SYSINFO reports at boot) and the EEGO Reader A4 (GSLX680, with a capacitive Home key);
+plus the experimental Seeed reTerminal Sticky (GT911), built in CI and releases. This page is for contributors changing
+touch code. What each gesture does by default for the user is in [Touch Gestures](../touch-gestures.md);
+board hardware is in [Board Support](./board-support.md).
 
 ## Layers
 
 ```
-InputManager (SDK)     GT911, CHSC6x or TMA525C over I2C; classifies tap, swipe, long press, multi-touch
+InputManager (SDK)     GT911, CHSC6x, TMA525C or GSLX680 over I2C; classifies tap, swipe, long press, multi-touch
      | normalized 0..1 coordinates, panel-native frame
 HalGPIO                passthrough; latches events across ticks; Home key -> button presses
      | still normalized, still panel-native
@@ -321,7 +322,9 @@ highlight, and page-back undoes the jump.
 ## Gesture defaults
 
 What each gesture does by default is in [Touch Gestures](../touch-gestures.md); the source is the
-initialisers in `CrossPointSettings.h`. Why they are what they are:
+initialisers in `CrossPointSettings.h`. All of these are defaults only and can be amended
+individually by the user under **Settings → Controls → Gesture actions** (and **Settings → Controls →
+Button Actions** for physical keys). Why the defaults are what they are:
 
 - Vertical swipes belong to the edge column they start in (`TapZones::edgeColumnFor()`), as in
   KOReader and Kobo, not to a screen half. Half the screen is most of the page, so a resting thumb
@@ -329,15 +332,23 @@ initialisers in `CrossPointSettings.h`. Why they are what they are:
   point decides, not the end: e-paper cannot animate a drag, so there is nothing to aim at while
   the finger moves. The edge columns stop short of the top and bottom bands so a corner swipe
   cannot mean two things.
-- Left edge brightness and right edge warmth follow KOReader; the top-edge pull for the light
-  panel follows Kindle and CrossInk; the bottom-edge swipe for the reader menu follows CrossInk on
-  the X4 Pro. A flick inside an outer third jumps ten pages (KOReader's page jump) and works in
-  either direction; requiring an outward flick left too little room toward the bezel on the T5S3
-  (2026-09-11). Holding the top-left corner toggles the light (KOReader). Pinch sets the font size
-  and rotate the orientation, and the two rotations are a pair (`BTN_CYCLE_ORIENTATION_BACK`), so
-  turning back undoes.
-- There is no left-edge back swipe. The left edge already carries the brightness column and the
-  ten-page jump, and Back is the Home key hold on both touch boards.
+- By default, left-edge brightness and right-edge warmth follow KOReader; the top-edge pull for the
+  light panel follows Kindle and CrossInk; the bottom-edge swipe for the reader menu follows
+  CrossInk on the X4 Pro. A flick inside an outer third defaults to jumping ten pages (KOReader's
+  page jump) and works in either direction; requiring an outward flick left too little room toward
+  the bezel on the T5S3 (2026-09-11). Holding the top-left corner defaults to toggling the light
+  (KOReader). Pinch defaults to changing font size and rotate to changing orientation, and the two
+  rotations are a pair (`BTN_CYCLE_ORIENTATION_BACK`), so turning back undoes. Each of these can be
+  rebound under **Settings → Controls → Gesture actions**.
+- **Left-edge back swipe:** `ActivityManager::dispatchEdgeSwipeBack()` handles a left-edge inward
+  swipe as Back on every non-reader screen where `Activity::backsOutOnEdgeSwipe()` is true. Only the
+  reader suppresses it (`takesReaderControls()`), so the reader's left edge keeps its default
+  brightness column and ten-page jump. Hardware Back keys also vary across touch boards: only the X4
+  Pro, LilyGo T5S3 and EEGO A4 have a capacitive Home key (defaulting to tap = Confirm, hold = Back),
+  while the Murphy M3 defaults to double-press Confirm for Back, and the BOOX Picco defaults to short-press Power for Confirm and
+  double-press Power for Back. All default button and gesture
+  actions can be amended individually under **Settings → Controls → Button Actions** or
+  **Settings → Controls → Gesture actions**.
 - Light actions step by 5 %: the SDK's perceptual curve puts most of the usable range in the
   bottom third, where a 10 % step is a large jump.
 

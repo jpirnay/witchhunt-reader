@@ -2,7 +2,7 @@
 
 Status: open items from the second test-suite audit (#547). The audit removed about 270 redundant test
 cases; the items below are coverage it found missing, tests to strengthen, rename or move, and small code
-cleanups it noticed. None of the suites added since closes one.
+cleanups it noticed. Of the suites added since, `ImageFileFaultTest` covers part of the GIF item; none closes one.
 
 ## Firmware paths with no host test
 
@@ -13,10 +13,11 @@ cleanups it noticed. None of the suites added since closes one.
 - `recordCarouselCoverTargets()` (`LyraCarouselTheme.cpp`): centre-first record order, clamp, and
   skipping absent slots, via `TapTargets::homeCovers()`. The layout tests only cover `compute()` and
   `clampToScreen()`. Next step: make it callable without the theme or renderer, then test it.
-- `GifToFramebufferConverter::decodeToFramebuffer`: row mapping, scaling and the cache (f9885e4a3
-  fixed a real bug here). The GIF decode tests (`GifDecode`, `GifDecodeStress`) use the test-only
-  `decodeFirstFrameToGrayscale`.
-  Next step: drive the real entry point through the renderer stub.
+- `GifToFramebufferConverter::decodeToFramebuffer`: row mapping, scaling (the interlaced branch too) and the
+  cache's contents (f9885e4a3 fixed a real bug here). `ImageFileFaultTest` now drives the real entry point through a
+  renderer stub, for malformed files, a failed card read and a one-pixel decode that writes its cache. The GIF decode
+  tests (`GifDecode`, `GifDecodeStress`) use the test-only `decodeFirstFrameToGrayscale`.
+  Next step: the same stub with a picture whose rows and scale can be checked.
 - `ListRowTap::apply(..., std::atomic<int>&)`: the overload is untested, though `UiListActivity`,
   `TabbedUiListActivity` and `FileBrowserActivity` call it. Next step: a test beside the existing
   `ListRowTap` cases.
@@ -41,9 +42,6 @@ cleanups it noticed. None of the suites added since closes one.
   (`font_cache_manager`, `fallback_face_provider`, `flash_lang_partition`, `ui_font_compression`).
   Next step: `target_compile_definitions(... UZLIB_CONF_USE_MEMCPY=1)` on them. The ring path does
   not use the memcpy copy, so the font targets gain nothing; the pipeline targets do.
-- `test/ui_font_compression`: the bitmap is checked against the header's own CRC and size, not
-  against independent bytes. If an independent ground truth is wanted, `compress_ui_face.py` should
-  verify the round trip at generation time.
 
 ## Goldens and fixtures to extend so that unit tests can go
 
@@ -62,8 +60,8 @@ cleanups it noticed. None of the suites added since closes one.
 
 ## Renames, moves and folds
 
-- `test/epub_pipeline/SidecarFilesTest.cpp` (14 cases) compiles no EPUB code, only
-  `lib/FsHelpers/SidecarFiles`. Move it to `test/sidecar_files`, beside that directory's 7 cases.
+- `test/epub_pipeline/SidecarFilesTest.cpp` (15 cases) compiles no EPUB code, only
+  `lib/FsHelpers/SidecarFiles`. Move it to `test/sidecar_files`, beside that directory's 11 cases.
 - `BookMetadataCacheTest.AnInOrderTocReadsTheSpineAboutOnceWithoutTheIndex` is named after a
   per-spine index that no longer exists. Rename it, e.g. `AnInOrderTocReadsTheSpineAboutOnce`.
 - `test/epub_benchmark`'s suite name `ExpatBaseline` (its four cases in `EpubParserBenchmark.cpp`) and
@@ -76,11 +74,12 @@ cleanups it noticed. None of the suites added since closes one.
 - `naturalLess` in `FinishedBookActivity.cpp` (a file-local function) is an untested copy of
   `FsHelpers::naturalCompare`. Use the tested one and delete the copy.
 - CRC-32 is written twice, the same bit-by-bit loop: `FsHelpers::crc32` (`lib/FsHelpers/Crc32.h`, which
-  the slot files `ReadingStatsSlotFile` and `RecentBooksFile` share) and `serialtransfer::crc32Update`
-  (`SerialTransferProtocol.cpp`, which `CjkUiFonts.cpp` and `SerialTestApi.cpp` borrow). Each has its
-  own check-value test (`SlotFileCrc`, `SerialTransferCrc`). Next step: keep `FsHelpers::crc32`, point
-  the serial callers at it, and keep one check-value test. `FlashLangPartition.cpp`, `LangPack.cpp` and
-  `HyphenationStore.cpp` wrap the ROM's `esp_rom_crc32_le`, which costs no flash; they stay.
+  the slot files `ReadingStatsSlotFile` and `RecentBooksFile` share and `Bitmap.cpp` uses) and
+  `serialtransfer::crc32Update` (`SerialTransferProtocol.cpp`, which `CjkUiFonts.cpp` and
+  `SerialTestApi.cpp` borrow). Each has its own check-value test (`SlotFileCrc`, `SerialTransferCrc`).
+  Next step: keep `FsHelpers::crc32`, point the serial callers at it, and keep one check-value test.
+  `FlashLangPartition.cpp`, `LangPack.cpp` and `HyphenationStore.cpp` wrap the ROM's `esp_rom_crc32_le`,
+  which costs no flash; they stay.
 - `FirmwareBoardTag.MagicFirstCharIsUnique` checks the test's own copy of the magic. Make it a
   `static_assert` next to `MAGIC_LEN` in `FirmwareBoardTag.cpp` and drop the test.
 - Four tests replace the global `operator new`/`operator delete` with `malloc`/`free` to count allocations, and

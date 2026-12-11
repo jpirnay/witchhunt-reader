@@ -1,7 +1,7 @@
 # TXT on the EPUB pipeline
 
-Status: decided 2026-11-06, not started, and parked by the maintainer the same day. Checked against master on 2026-11-23
-(1a9f93b08); code references are by symbol.
+Status: decided 2026-11-06, not started, and parked by the maintainer the same day. Checked against master on 2026-12-11
+(`4a3deb8a0`); code references are by symbol.
 
 ## Decisions
 
@@ -20,11 +20,13 @@ A Chinese novel is often a `.txt`, and that is where our CJK work stops. `TxtRea
 - no language, so `ReaderActivity` calls `clearReaderLanguage()`: Chinese text in a Latin font draws boxes;
 - UTF-8 only;
 - the whole file is still laid out to index it, though no longer whole on open: it builds in slices on the loop task
-  (`LineIndexBuild`, `LineReaderActivity::serviceIndexBuild`); and `parseAndWrapLines` measures a line backwards, one
-  character at a time, with a temporary `substr` each step.
+  (`LineIndexBuild`, `LineReaderActivity::serviceIndexBuild`). (Originally `parseAndWrapLines` measured a line
+  backwards one character at a time with a temporary `substr` each step; PRs #992 and #999 replaced that loop with
+  forward search via `LineBreakSearch::lineEnd()` in `src/util/LineBreakSearch.h` /
+  `src/activities/reader/TxtReaderActivity.cpp:54-59`.)
 
-**The wrap's cost,** from a simulation of that loop at 28 characters a line, on a 1M-character novel with no ASCII spaces.
-These are counts, not device times:
+**Historical wrap cost (before #992/#999),** from a simulation of that removed backwards loop at 28 characters a line,
+on a 1M-character novel with no ASCII spaces. These were counts, not device times:
 
 | Paragraph length | Glyph lookups | Temporary strings |
 |---|---|---|
@@ -32,7 +34,7 @@ These are counts, not device times:
 | 300 characters | 609 M | 4.9 M |
 | 600 characters | 2.3 G | 10.3 M |
 
-The same work repeats for the page on every turn. A line longer than the 8 KB chunk (about 2,700 CJK characters) is cut
+The page is still wrapped on every turn. A line longer than the 8 KB chunk (about 2,700 CJK characters) is cut
 there, possibly mid-character.
 
 ## Reference code
@@ -234,9 +236,9 @@ Runs in the browser, so firmware pays nothing. `TextDecoder` holds every legacy 
 | EUC-KR (cp949) | 47,880 B | 13,190 B |
 | All four | 157,884 B | 57,913 B |
 
-#868 reports the `default` build at 6,178,901 B of the 6,553,600 B app slot. Compressed means delta plus zlib over a
-whole table; random access would need chunks and cost more. If a device-only path is ever wanted, the tables can be an
-optional download to the card, still no flash.
+[design/lto.md](../design/lto.md) gives the `default` build at 6,156,289 B of the 6,553,600 B app slot on 2026-12-07.
+Compressed means delta plus zlib over a whole table; random access would need chunks and cost more. If a device-only
+path is ever wanted, the tables can be an optional download to the card, still no flash.
 
 ### Where it sits
 

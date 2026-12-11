@@ -156,7 +156,7 @@ about every five reclaims; a reclaim itself takes about 150 ms.
 - **Bold UI text draws CJK in the regular weight.** A synthetic bold would be a 1 px double strike.
 - **The large UI step draws 12 pt CJK under 14 pt Latin headings** (decide). A 14 pt CJK size costs ~125 KB flat,
   ~60 KB compressed, and its active-language faces would need about another 64 KB page of the language pack slot.
-- **The interval tables are nearly one interval per glyph:** 1,304 intervals for 1,542 glyphs a size, 15,648 B for the
+- **The interval tables are nearly one interval per glyph:** 1,302 intervals for 1,540 glyphs a size, 15,624 B for the
   three languages (a language's two sizes share one table). A sorted codepoint list would save ~12 KB.
 - **Han characters the Chinese and Japanese faces share** (decide). 67 Han characters at 10 pt and 92 at 12 pt are
   byte-identical in the two faces (3,080 B and 5,910 B flat). Dropping them from the Japanese faces would draw the

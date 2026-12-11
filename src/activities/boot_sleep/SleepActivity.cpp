@@ -9,6 +9,8 @@
 #include <Epub/converters/PngToFramebufferConverter.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
+#include <HalDisplay.h>
+#include <HalGPIO.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <ImageScale.h>
@@ -677,6 +679,17 @@ bool SleepActivity::showsCustomImageOnly() {
   return false;
 }
 
+// The EEGO A4's panel measures the voltage its static screens need, which differs from panel to panel; the first three
+// sleeps on USB power take a reading each, and the panel's median replaces the stock value from then on. About 9 s,
+// and it lightens the dark areas of what is on screen, so it goes before the sleep screen, under a popup. Quick Resume
+// and Overlay keep the page on screen and never measure.
+// From CrossPoint Reader (SleepActivity.cpp, Justin Mitchell), which measures at every sleep on USB power.
+void SleepActivity::readPanelVcom() const {
+  if (!display.wantsVcomReading() || !gpio.isUsbConnected()) return;
+  GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
+  display.refreshVcom();
+}
+
 void SleepActivity::renderSleepScreen() {
   RenderLock lock(*this);
 
@@ -699,7 +712,9 @@ void SleepActivity::renderSleepScreen() {
   // untouched here.
   if (SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::OVERLAY) {
     renderer.setOrientation(GfxRenderer::Portrait);
+    readPanelVcom();
   }
+  const OverlayFullToneScope fullTone(true);  // the pictures' grays
   switch (SETTINGS.sleepScreen) {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):
       return renderBlankSleepScreen();
@@ -1343,7 +1358,8 @@ void SleepActivity::renderLastScreenSleepScreen() const {
   // icon to signal sleep. main.cpp persists the framebuffer to SD so the next wake can restore
   // it before the boot screen would otherwise paint.
   const auto pageHeight = renderer.getScreenHeight();
-  renderer.drawImage(MoonIcon, 0, pageHeight - MOONICON_HEIGHT, MOONICON_WIDTH, MOONICON_HEIGHT);
+  const int inset = PanelCorners::pictureInset(renderer.getPanelCorners().bottomLeft);
+  renderer.drawImage(MoonIcon, inset, pageHeight - MOONICON_HEIGHT - inset, MOONICON_WIDTH, MOONICON_HEIGHT);
   const bool moonFast = DarkMode::moonGoesOutFast(renderer.isOutputInverted());
   if (!moonFast) renderer.requestPanelSync();
   // The moon is drawn over the page like a popup, and in Dark Mode it must go out FAST: a clean owed by the refresh

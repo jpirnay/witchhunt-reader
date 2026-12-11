@@ -172,6 +172,7 @@ bool BmpViewerActivity::renderBmpImage(const bool showControls) {
   // across a dithered image. The pass pushes its own B/W base, so ask for it
   // here rather than displaying first; a panel that declines leaves us on the
   // ordinary push and the differential planes below.
+  const OverlayFullToneScope fullTone(renderGrayscale);
   const bool panelHasAbsolute = renderGrayscale && renderer.supportsAbsoluteGrayPlanes();
   const bool absolutePass = panelHasAbsolute && renderer.beginAbsoluteGrayPass();
   if (!absolutePass) {
@@ -291,6 +292,7 @@ bool BmpViewerActivity::renderDecodedImage(const bool showControls) {
   // Mirrors SleepActivity::renderCustomSleepScreen so the BW plane carries the same
   // 4-level quantization as the gray planes layered on top.
   config.monochromeOutput = false;
+  const OverlayFullToneScope fullTone(true);
 
   renderer.setRenderMode(GfxRenderer::BW);
   renderer.clearScreen();

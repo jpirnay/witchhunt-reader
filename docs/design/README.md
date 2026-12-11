@@ -64,3 +64,24 @@ check, renamed and inlined symbols, stack depth and `-fconserve-stack`, the map 
 fit in place of FreeType's auto-hinter: why, the algorithm step by step (code cites it as "design 2.N"), where it sits
 among synthetic bold and italic, how the glyph stores are keyed to it, the AA measurements behind its rules, its tests
 against the reference in `tools/stem-fitter/`, and its cost on the C3.
+
+[library-index.md](library-index.md) is the record of the Library screen and its background book index
+(`lib/LibraryIndex`, `library.bin`): its four tabs (**Books**, **Recent**, **New**, **Authors**), storing paths rather
+than row text so `BookRowResolver` and every view work unchanged, identity reconciliation across moves, write-then-rename
+publishing, and why upstream CrossPoint's 128-byte-record index was not ported as is.
+
+[list-input-harmonization.md](list-input-harmonization.md) is the record of the unified default button scheme for list
+screens (issue #374, PRs #383–#387, #392): the normative rules R1–R9 (cited from code by rule number) for
+`MenuListActivity`, `UiListActivity`, `TabbedUiListActivity`, and the OPDS screens — default button behavior that users
+can amend individually under **Settings → Controls → Button Actions** — and moving list rendering onto FreeInkUI's
+`list()`.
+
+[reading-stats-slot-file.md](reading-stats-slot-file.md) is the record of the fixed-slot binary reading-stats store
+(PR #353, `src/ReadingStatsSlotFile.h`, `src/ReadingStats.h`): the `/.crosspoint/reading-stats.bin` layout with two
+alternating 6 KB meta copies and 101 1 KB book slots, copy-on-write atomic updates, stateless reads with no resident
+history, one-time migration from `reading-stats.json`, and streamed JSON export.
+
+[web-assets-on-sd.md](web-assets-on-sd.md) is the record of moving the web interface off flash onto the SD card
+(`src/network/WebAssets.h`, `scripts/build_html.py`, `src/network/html/WebSetupPage.html`): the hash-pinned
+`web-<hash>.bin` bundle, `DIGEST` vs. `PAGES_ID` and `WEB_API_VERSION`, automatic download or card/upload installation
+from `/setup`, and gzipped serving from `/.crosspoint/web/`.

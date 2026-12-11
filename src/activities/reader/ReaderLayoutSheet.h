@@ -206,12 +206,17 @@ inline int16_t targetAcross(const Target (&all)[kMaxTargets], const uint8_t coun
   return best;
 }
 
-// The target along the row from `from`, `step` -1 or +1, stopping at the row's ends.
+// The place `step` (-1 left, +1 right) along a row of `size` from `place`, round the row's ends as in every menu.
+constexpr int alongRow(const int place, const int size, const int step) { return (place + step + size) % size; }
+
+// The target along the row from `from`, `step` -1 or +1.
 inline int16_t targetAlong(const Target (&all)[kMaxTargets], const uint8_t count, const int16_t from, const int step) {
   if (from < 0 || from >= count) return -1;
-  const int next = from + step;
-  if (next < 0 || next >= count || all[next].row != all[from].row) return from;
-  return static_cast<int16_t>(next);
+  int first = from;
+  while (first > 0 && all[first - 1].row == all[from].row) --first;
+  int end = from + 1;
+  while (end < count && all[end].row == all[from].row) ++end;
+  return static_cast<int16_t>(first + alongRow(from - first, end - first, step));
 }
 
 namespace detail {

@@ -1,7 +1,7 @@
 # Display and refresh
 
-Status: open items as of 2026-11-23. The 2026-09 display, framebuffer and sleep-ghosting audits these items came from
-were removed in the 2026-10-07 docs cleanup; they are in git history.
+Status: open items, checked against master `4a3deb8a0` on 2026-12-11. The 2026-09 display, framebuffer and
+sleep-ghosting audits these items came from were removed in the 2026-10-07 docs cleanup; they are in git history.
 
 Background for every item: [secondary-buffer-management.md](../secondary-buffer-management.md) (what each
 framebuffer holds, and where each controller keeps its previous frame).
@@ -90,7 +90,10 @@ or for a sleep in the ~0.5 s before the deferred AA pass runs.
 
 **Tried.** `goToSleep()` running the pair under a `RenderLock` before the pump. Reverted.
 
-**Next.** Repeat the test with AA off. Re-land only if it shows the previous page.
+**Next.** Repeat the test with AA off. Re-land only if it shows the previous page. Since #991 a sleep that will resume
+into a book first runs `saveWakePage()` (`main.cpp`), which syncs the write buffer from the displayed frame where the
+card can be read during a refresh and the secondary holds the frame on screen (read in the code, not run). So run the
+test where that does not apply: after a lend came back, under Dark Mode, or with Quick Resume.
 
 ## D5: a resident secondary can hold a frame that was never displayed
 
@@ -104,9 +107,12 @@ the next full-frame refresh composites onto that frame.
 
 **What exists now.** The query D5 wanted, as `secondaryHoldsFrameOnScreen()` (SDK, passed through `HalDisplay` and
 `GfxRenderer`, #805): true only while the secondary holds the frame a display left on the glass; false after a lend
-comes back, a realloc, a window update, a canvas push, a one-pass mask or an inversion (`_activeMatchesGlass`). The
-X4's build-through reads it before seeding RED (`BuildThroughGate::seedsRed()`), and `beginOnePassMask()` checks the
-same flag. The overlay consumers do not ask it: `syncWriteBufferFromDisplayed()` still returns nothing, and
+comes back, a realloc, a window update, a canvas push, a one-pass mask or an inversion (the SDK's
+`_activeHoldsDisplayed`; under an inversion the answer is always false). The X4's build-through reads it before
+seeding RED (`BuildThroughGate::seedsRed()`), `beginOnePassMask()` checks the same flag, and `saveWakePage()` asks it
+before it saves the wake's page (#991). Its sibling `secondaryHoldsDisplayedFrame()` (SDK `displayedFrame()`), which
+stays true under an inversion, is what the reader and Book Search ask before they sync and lend (#1077, #1078). The
+overlay consumers do not ask either: `syncWriteBufferFromDisplayed()` still returns nothing, and
 `BaseTheme::drawPopup()`, `drawBusyIndicator()` and `LyraTheme::drawPopup()` composite onto whatever the secondary
 holds. The reverted attempt (`_displayedFrameValid` as `hasDisplayedFrame()`, SDK `08222e1`) wanted much the same,
 and also made `syncWriteBufferFromActive()` return whether it copied.
@@ -128,6 +134,10 @@ shows" lives at each call site, and each does it differently:
   `syncWriteBufferFromDisplayed()` themselves (Home, the file browser, book info, the sleep cover,
   the font selector, the frontlight panel, dictionary word select, the reader shell, and the forced
   refresh in `main.cpp`).
+- Added since, each with its own copy: the toggle notice (`ToggleNotice.cpp`, `paintOverPanel()`), the Bluetooth
+  radio when it takes its pool from the screen's buffer (`BleRadio.cpp`) and a serial test command
+  (`SerialTestApi.cpp`) run sync then prepare; Book Search and the Finished Book screen run only the sync. The toggle
+  notice and the screenshot sync only where `keepsPreviousFrame()`.
 
 **Agreed design, not scheduled.**
 1. `Activity::ensureWriteBufferShowsPanel()` plus an `ActivityManager` delegate: run the two steps in
@@ -188,7 +198,9 @@ must be answered by each driver, so keep it separate from the other two.
 **Open.** `FreeInkDisplay::PanelSel` (`X4`, `X3`, `M5`; default `X4`) picks the driver and also stands
 for "this controller keeps a host-managed previous frame", which is true of the SSD1677 (and the Murphy's UC8253,
 which takes `prev` for FAST) only. Every board that is not an X3 reads as `X4`: X4 and X4 Pro units on UC8179 or
-UC8279, the T5S3, the Murphy M3 and the BOOX Picco.
+UC8279, the T5S3, the Murphy M3 and the BOOX Picco. Since #1075 the X4's SSD1677 runs with RAM ping-pong on and
+keeps its own baseline after a FAST, so even there the host's frame may not be needed
+([panel-controllers/ssd1677-ram-ping-pong.md](panel-controllers/ssd1677-ram-ping-pong.md)).
 - `resolveReleasedMode()` turns FAST into HALF while the secondary is away (unless
   `setSingleBufferFastDiff(true)`), also on drivers that ignore `prev` and keep their own baseline.
 - `isRedRamSynced()` reports a RED plane that UC8179, UC8279 X4 and LGFX do not have.
@@ -366,9 +378,9 @@ the Murphy. Reordering needs a C3 heap check and a device test, not an inference
 ## Pre-render across a chapter boundary
 
 **Open.** Background A never crosses a section. `EpubReaderActivity::renderPreRenderPass()` skips when
-`nextPage >= availablePages`. All five arming sites need a next page in the current section:
-`renderContents()`, `renderBufferDisplayPass()`, `keepBuildPageOnScreen()` and the re-arm in
-`stepBackgroundSectionBuild()` test `currentPage + 1 < pageCount`, and the image lane's re-arm in
+`nextPage >= availablePages`. All six arming sites need a next page in the current section:
+`renderContents()`, `renderBufferDisplayPass()`, `keepBuildPageOnScreen()`, `serviceBuildThroughGray()` (#1071) and
+the re-arm in `stepBackgroundSectionBuild()` test `currentPage + 1 < pageCount`, and the image lane's re-arm in
 `warmPageForImageLane()` (#406) arms only for page `currentPage + 1` of the current spine. None arms while
 Background-B builds through page turns (`backgroundBuildThrough_`, #805). So the first page of every chapter renders
 fresh, including a chapter-opening illustration.
@@ -392,7 +404,7 @@ pages.
 **Deferred** 2026-10-08: the gain is small for the change it needs.
 
 **Design, if picked up.**
-1. Arm on a section's last page when a next spine exists, at all five sites above.
+1. Arm on a section's last page when a next spine exists, at all six sites above.
 2. Pre-render (spine + 1, page 0). Use Background-B's `backgroundSection_` when it holds that spine
    complete; otherwise load the section the way the image lane's spill into the next section does.
    Skip the pass unless `buildSection()` would use that cache as it is.
@@ -428,8 +440,9 @@ so a sleep requested during the pass reboots into sleep.
 
 ## One-pass text AA
 
-**Open.** One-pass text AA shipped as an opt-in setting on the X4 Pro with UC8179, the Murphy M3, the X3 and the X4
-(#646, #648, #650), and on the BOOX Picco's SE0400. How each board does it, and what was measured:
+**Open.** One-pass text AA shipped on the X4 Pro with UC8179, the Murphy M3, the X3 and the X4 (#646, #648, #650),
+and on the BOOX Picco's SE0400. Since #1045 it is the default (**Text Anti-Aliasing**: Fast; Off on a Murphy built
+without gray). How each board does it, and what was measured:
 [grayscale-aa-rendering.md](../grayscale-aa-rendering.md#one-pass-text-aa-board-by-board). Two-pass pages that come
 from the reader's own scheduling (a Background-B borrow, the page a chapter build draws) are in
 [reader-priority-scheme.md](reader-priority-scheme.md).
@@ -453,7 +466,9 @@ gray lab.
 **Other controllers.** On the X4 Pro the option shows on UC8179 units only, the one we have tested. Free-Ink's
 `fix-display-updates` branch, the source of the X4 Pro's port, has tables for SSD1677 and UC8279, and its UC8279 path
 also writes `0x01` and `0x82` without restoring them, which may affect later B/W refreshes. Effect unproven: our unit
-is a UC8179. Next: port a table only together with a unit of that controller to test it on.
+is a UC8179. Next: port a table only together with a unit of that controller to test it on. Since the 2026-12-05
+resync the pinned SDK also carries upstream's own text path for the SSD1677 and the UC8279 X4. It runs only from
+`beginGrayscale(Overlay)` and the gray window, which our firmware never calls (SDK `2eab7151`'s message).
 
 **The X4 Pro's waveform does not follow temperature.** The one-pass table is fixed (`kRestTextUc8179` in
 `Uc8179Driver.cpp`).
@@ -533,8 +548,13 @@ gray-level plan) is in [grayscale-aa-rendering.md](../grayscale-aa-rendering.md#
 `Uc8253X3Driver::begin()` arms (`_initialFullSyncsRemaining = 1`). Measured on master `d2a5a8fd7`, both resume paths:
 panel power-on 128 ms, `_full` 934 ms, `delay(200)`, the `_normal` settle pass 459 ms, the no-op `_fast` settle
 433 ms: `displayBuffer mode=HALF took 2302 ms`. The page is on the glass after `_full`; the last two passes change
-nothing visible, but they hold the panel, so the first turn waits for them. On a plain reader resume the refresh is
-half of the 4.5 s from app start to page.
+nothing visible, but they hold the panel, so the first turn waits for them. On a plain reader resume the refresh was
+half of the 4.5 s from app start to page; since #991 the wake paints the saved page while the book opens, and the
+total has not been measured again for this item.
+
+The refresh-policy design of 2026-12-02
+([spec](../superpowers/specs/2026-12-02-refresh-policy-design.md)) treats the wake's refresh as a rebase, never dropped
+or demoted, and names dropping the `_normal` pass if a photograph shows it changes nothing.
 
 **Options.**
 - YACP wakes from a cover sleep screen with a plain `_half` and no forced sync: "After seamless begin(), UC8253 Half
@@ -584,17 +604,18 @@ not go through the 16-level canvas: `HalDisplay::kMayLendGray8Canvas` is set onl
 **Next.**
 - Photograph the area against the paper, or measure it with the reference card, after the jump above and after a FAST
   turn off the photo page.
-- Refresh after image pages is on by default but off on this Picco. It adds a HALF on the turn after a picture page
-  (`pendingHalfRefreshAfterImagePage` in `src/activities/reader/EpubReaderActivity.cpp`). The jumps already ran a
-  HALF and still showed the area, so the setting is not expected to hide it. Check that on a FAST turn with the
-  setting on.
+- Refresh after image pages is off by default on the Picco (#919) and was off in these runs. It adds a HALF on the turn
+  after a picture page (`pendingHalfRefreshAfterImagePage` in `src/activities/reader/EpubReaderActivity.cpp`). The jumps
+  already ran a HALF and still showed the area, so the setting is not expected to hide it. Check that on a FAST turn
+  with the setting on.
 - If the black-to-white row from gray is the cause, try a gentler drive for flagged gray pixels that end white.
 
 ## For the next SDK resync
 
 Two open Free-Ink PRs would break this firmware silently if they land as they are. Both were still open at the
 2026-11-27 resync, which brought neither: the reTerminal E1001 came in through another commit (5a38a50), without
-#80's `PanelDriver` change.
+#80's `PanelDriver` change. The 2026-12-05 resync (#1027, upstream `fe8d01fd`) brought neither as well, and both were
+still open on 2026-12-11.
 
 A third case of the same kind came in with that resync: `Ssd1677Config::initialHalfRefresh` sits before
 `readerFastLut`, `textAaLut` and the Picco flags. No positional initialiser reaches that far today (the Metalio's,
@@ -609,3 +630,18 @@ The two PRs:
   gates every gray entry point on it, and `displayGray()`'s default loses its black-and-white fallback.
 
 Check both against our board configs and drivers when a resync brings them.
+
+What every merge of upstream's display code must carry, from the review of its commits
+([spec](../superpowers/specs/2026-12-03-display-datasheet-review-upstream-commits.md)) and the 2026-12-05 merge (SDK
+`2eab7151`, whose message lists each conflict and the call made):
+
+- Upstream `c27da30d` is a "diagnostic rollback" of our X3 driver. `witchhunt` overrides it in `Uc8253X3Driver.cpp`;
+  keep the overrides.
+- `Uc8179Driver` stayed ours: upstream reworked its charge-map text path, which `witchhunt` replaced with
+  `RestTextAa`. Upstream's deferred DTM1 restore (`c0d0c5d5`) is not taken; the datasheet plan's Task 6 ports the idea
+  ([panel-controllers.md](panel-controllers.md)). Its rework of December 2026 is under
+  [X4 Classic](newer-boards.md#x4-classic-with-the-next-sdk-resync).
+- Upstream's text-AA changes for the SSD1677 and the UC8279 (`e06a010f`, `52287edb`, `ffbb9a24`, `5cc4da3c`) are
+  merged and unreached: they run only from `beginGrayscale(Overlay)` and the gray window. The review rated `ffbb9a24`
+  (gray held across page turns; the first FAST after a text page made a HALF) as not to adopt, so read it again before
+  anything opens that session.

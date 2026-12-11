@@ -17,13 +17,14 @@
 
 import { ESPLoader, Transport } from "esptool-js";
 import * as lib from "./lib.js";
-import { DeviceLink, installWebBundle, sleep } from "./serial-link.js";
+import { DeviceLink, installPostFlash, sleep } from "./serial-link.js";
 
 const ESPRESSIF_VID = 0x303a;
 const $ = (id) => document.getElementById(id);
 
 const state = {
   releases: [], // releases.json's, newest first
+  packs: [], // language and hyphenation packs staged on this site
   manifest: null, // the selected one of them
   showPre: false,
   releaseNotice: null, // why the page did not open with the release its address named
@@ -41,6 +42,7 @@ const state = {
   tableKind: null,
   custom: null, // { bytes, info } of the chosen local .bin
   customWeb: null, // { name, data } of the chosen local web bundle
+  pendingAfter: null, // { bundle, files } waiting for "Pick the device again"
   busy: false,
 };
 
@@ -102,9 +104,12 @@ async function loadReleases() {
     if (!res.ok) throw new Error(res.status);
     const index = await res.json();
     state.releases = Array.isArray(index.releases) ? index.releases : [];
+    state.packs = Array.isArray(index.packs) ? index.packs : [];
   } catch (e) {
     state.releases = [];
+    state.packs = [];
   }
+  renderPacks();
   const rel = $("release");
   const latest = lib.defaultRelease(state.releases);
   if (!latest) {
@@ -196,13 +201,46 @@ async function fetchImage(entry) {
   return data;
 }
 
+const packSizeText = (bytes) => (bytes < 1024 ? `${bytes} B` : lib.sizeText(bytes));
+
+function renderPacks() {
+  const box = $("packs-box");
+  const select = $("pack-lang");
+  select.replaceChildren();
+  if (!state.packs.length) {
+    box.hidden = true;
+    return;
+  }
+  for (const p of state.packs) {
+    const option = document.createElement("option");
+    option.value = p.id;
+    option.textContent = lib.packOptionText(p);
+    select.append(option);
+  }
+  const preferred = lib.defaultPackId(state.packs, navigator.languages || [navigator.language]);
+  if (preferred) select.value = preferred;
+  syncPackChecks();
+  box.hidden = false;
+}
+
+function selectedPack() {
+  const id = $("pack-lang").value;
+  return state.packs.find((p) => p.id === id) || null;
+}
+
+function syncPackChecks() {
+  const pack = selectedPack();
+  $("pack-ui").checked = !!(pack && pack.ui);
+  $("pack-hyph").checked = !!(pack && pack.hyph);
+}
+
 // ---- Board picker -------------------------------------------------------------------------------
 
 function renderBoards() {
   const box = $("boards");
   for (const b of lib.BOARDS) {
     const label = document.createElement("label");
-    label.className = "choice";
+    label.className = "board-card";
     const input = document.createElement("input");
     input.type = "radio";
     input.name = "board";
@@ -214,10 +252,13 @@ function renderBoards() {
       if (state.manifest) renderReleases();
       refresh();
     });
-    label.append(input, " ", b.label);
-    const small = document.createElement("small");
-    small.textContent = b.experimental ? `${b.chip}, experimental` : b.chip;
-    label.append(small);
+    const name = document.createElement("span");
+    name.className = "board-name";
+    name.textContent = b.label;
+    const meta = document.createElement("small");
+    meta.className = "board-meta";
+    meta.textContent = b.experimental ? `${b.chip} · experimental` : b.chip;
+    label.append(input, name, meta);
     box.append(label);
   }
   renderBoardNote();
@@ -423,6 +464,7 @@ function refresh() {
 
   for (const input of document.querySelectorAll("input")) input.disabled = false;
   $("release-select").disabled = false;
+  $("pack-lang").disabled = false;
   $("connect").disabled = !("serial" in navigator);
   $("disconnect").disabled = false;
   $("reconnect").disabled = false;
@@ -456,6 +498,25 @@ function refresh() {
   if ($("erase").disabled) $("erase").checked = false;
   $("web").disabled = !webBundleFor(mode) || restore;
   if ($("web").disabled) $("web").checked = false;
+  $("install-packs").disabled = !state.packs.length || restore;
+  if ($("install-packs").disabled) $("install-packs").checked = false;
+  const showPacks = $("install-packs").checked && !!state.packs.length;
+  $("packs-picker").hidden = !showPacks;
+  if (showPacks) {
+    const pack = selectedPack();
+    $("pack-ui").disabled = !(pack && pack.ui);
+    if ($("pack-ui").disabled) $("pack-ui").checked = false;
+    $("pack-hyph").disabled = !(pack && pack.hyph);
+    if ($("pack-hyph").disabled) $("pack-hyph").checked = false;
+    const chosen = lib.selectedPackEntries(pack, { ui: $("pack-ui").checked, hyph: $("pack-hyph").checked });
+    if (chosen.length) {
+      const totalBytes = chosen.reduce((n, f) => n + f.size, 0);
+      const names = chosen.map((f) => `${f.name} (${packSizeText(f.size)})`).join(" and ");
+      $("pack-info").textContent = `Copies ${names} (${packSizeText(totalBytes)} total) to the SD card.`;
+    } else {
+      $("pack-info").textContent = "Pick Interface language, Hyphenation, or both to copy.";
+    }
+  }
 
   $("backup-box").hidden = !state.loader;
   const backupBlocked = state.sdm
@@ -534,8 +595,8 @@ async function chooseCustom(file) {
       info.textContent = `${file.name}: a copy of a whole ${lib.sizeText(bytes.length)} flash for the ` +
         `${detected.chip}` + (from ? `, saved from the ${boardLabel(from.board)} ${from.mac} on ${from.date}` : "") +
         ". It is not an install: written, it puts back everything the copy holds, boot loader, partition table, " +
-        "firmware and the device's own data, over everything on the device. The web interface is not installed " +
-        "afterwards.";
+        "firmware and the device's own data, over everything on the device. The web interface and language packs " +
+        "are not installed afterwards.";
     } else if (detected.kind === "full") {
       info.textContent = `${file.name}: a full image for the ${detected.chip}, ${bytes.length} bytes, written from 0x0.`;
     } else if (detected.kind === "app") {
@@ -759,8 +820,9 @@ async function write() {
   refresh();
 
   const bundle = $("web").checked ? await webBundle(mode) : null;
-  if (bundle) {
-    await installBundle(bundle);
+  const packFiles = $("install-packs").checked ? await fetchPackFiles() : [];
+  if (bundle || packFiles.length) {
+    await installAfter({ bundle, files: packFiles });
   } else {
     note(after, "ok", mode === "custom" && state.custom && state.custom.whole
       ? "Done. The device starts what the copy holds now."
@@ -854,32 +916,79 @@ async function findPort(timeoutMs) {
   return null;
 }
 
-async function installBundle(bundle, link = null) {
+async function fetchPackFiles() {
+  const pack = selectedPack();
+  const entries = lib.selectedPackEntries(pack, { ui: $("pack-ui").checked, hyph: $("pack-hyph").checked });
+  const files = [];
+  for (const entry of entries) {
+    try {
+      files.push({ ...entry, data: await fetchImage(entry) });
+    } catch (e) {
+      note($("after"), "warn", `Could not load ${entry.label} (${entry.name}: ${e.message || e}). ` +
+        "You can install it later in the device's Font Manager.");
+    }
+  }
+  return files;
+}
+
+async function installAfter(job, link = null) {
   const after = $("after");
+  const { bundle, files } = job;
+  const what = bundle && files.length
+    ? "the web interface and language packs"
+    : bundle
+      ? "the web interface"
+      : "the language packs";
   status("Waiting for the device to start...");
   link = link || (await findPort(30000));
   if (!link) {
-    note(after, "warn", "The device did not come back on USB by itself. Wake it (see \"If something goes " +
-      "wrong\"), then press \"Pick the device again\" to install the web interface, or leave it: the pages " +
-      "install themselves the first time you open them.");
+    note(after, "warn", `The device did not come back on USB by itself. Wake it (see "If something goes wrong"), ` +
+      `then press "Pick the device again" to install ${what}, or leave it: the firmware is installed.`);
     $("reconnect").hidden = false;
-    state.pendingBundle = bundle;
+    state.pendingAfter = job;
     status("");
     return;
   }
   try {
-    const result = await installWebBundle(link, bundle, (text) => status(text));
-    log("web interface: " + result);
-    if (result === "installed" || result === "already installed") {
-      note(after, "ok", `Done. The web interface is ${result}; the device restarts to Home.`);
-    } else {
-      note(after, "warn", `The web interface was not installed over USB (${result}). The firmware is installed; ` +
-        "the pages install themselves the first time you open them.");
+    const res = await installPostFlash(link, job, (text) => status(text));
+    const okParts = [];
+    if (bundle) {
+      log("web interface: " + (res.webError || res.web));
+      if (res.web === "installed" || res.web === "already installed") {
+        okParts.push(`web interface ${res.web}`);
+      } else if (res.webError) {
+        note(after, "warn", "The firmware is installed, but the web interface could not be installed over USB (" +
+          res.webError + "). The pages install themselves the first time you open them.");
+      } else if (res.web) {
+        note(after, "warn", `The web interface was not installed over USB (${res.web}). The firmware is installed; ` +
+          "the pages install themselves the first time you open them.");
+      }
+    }
+    if (files.length) {
+      if (res.files.length) {
+        const names = res.files.map((f) => f.name).join(", ");
+        log("language packs copied: " + names);
+        okParts.push(`copied ${names}`);
+      }
+      for (const fail of res.failedFiles) {
+        log(`language pack ${fail.file.name}: ${fail.error}`);
+        note(after, "warn", `Could not copy ${fail.file.name} over USB (${fail.error}). ` +
+          "You can install it later in the device's Font Manager.");
+      }
+    }
+    if (okParts.length) {
+      const uiCopied = res.files.some((f) => f.kind === "ui");
+      const tail = uiCopied
+        ? " The device restarts to Home — pick the language under Settings > System > Language if not already active."
+        : res.restarted
+          ? " The device restarts to Home."
+          : "";
+      note(after, "ok", `Done: ${okParts.join("; ")}.${tail}`);
     }
   } catch (e) {
-    log("web interface: " + (e && e.message ? e.message : e));
-    note(after, "warn", "The firmware is installed, but the web interface could not be installed over USB (" +
-      (e && e.message ? e.message : e) + "). The pages install themselves the first time you open them.");
+    log("post-flash USB: " + (e && e.message ? e.message : e));
+    note(after, "warn", `The firmware is installed, but ${what} could not be installed over USB (` +
+      (e && e.message ? e.message : e) + "). You can install them later over Wi-Fi.");
   } finally {
     await link.close();
     status("");
@@ -902,8 +1011,8 @@ async function reconnect() {
     return;
   }
   setBusy(true);
-  await installBundle(state.pendingBundle, link);
-  state.pendingBundle = null;
+  await installAfter(state.pendingAfter, link);
+  state.pendingAfter = null;
   setBusy(false);
 }
 
@@ -951,6 +1060,13 @@ async function start() {
   $("reconnect").addEventListener("click", reconnect);
   $("custom-file").addEventListener("change", (e) => chooseCustom(e.target.files[0]));
   $("custom-web").addEventListener("change", (e) => chooseCustomWeb(e.target.files[0]));
+  $("install-packs").addEventListener("change", refresh);
+  $("pack-lang").addEventListener("change", () => {
+    syncPackChecks();
+    refresh();
+  });
+  $("pack-ui").addEventListener("change", refresh);
+  $("pack-hyph").addEventListener("change", refresh);
   for (const input of document.querySelectorAll('input[name="mode"]')) input.addEventListener("change", refresh);
   navigator.serial?.addEventListener("disconnect", (e) => {
     if (state.port && e.target === state.port && !state.busy) {

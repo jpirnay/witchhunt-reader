@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <HeapFit.h>
+#include <IndicShaper.h>
 #include <Logging.h>
 
 #include <algorithm>
@@ -29,18 +30,26 @@ bool PagedTextBody::layOut(GfxRenderer& renderer, std::string source, const bool
   totalPages = 1;
   linesPerPage = 1;
 
-  // Styled path: lay the HTML out through the EPUB chapter parser into reader-identical Pages. Frees `text` on success
-  // (the page arenas own the words); any failure leaves it for the plain-text path.
-  if (html && text.size() <= maxStyledBytes && width > 0 && height > 0 &&
-      buildDictionaryHtmlPages(renderer, text, fontId, static_cast<uint16_t>(width), static_cast<uint16_t>(height),
-                               hyphenator, pages)) {
+  // Styled path: lay the text out through the EPUB chapter parser into reader-identical Pages. Frees `text` on success
+  // (the page arenas own the words); any failure leaves it for the next path.
+  const auto layOutStyled = [&](const DefinitionMarkup markup) {
+    if (text.size() > maxStyledBytes || width <= 0 || height <= 0 ||
+        !buildDictionaryHtmlPages(renderer, text, markup, fontId, static_cast<uint16_t>(width),
+                                  static_cast<uint16_t>(height), hyphenator, pages)) {
+      return false;
+    }
     text.clear();
     text.shrink_to_fit();
     totalPages = static_cast<int>(pages.size());
     return true;
-  }
+  };
+  if (html && layOutStyled(DefinitionMarkup::Html)) return true;
 
   htmlToPlainTextInPlace(text);
+  // Plain text in a script the line-by-line draw cannot form -- Indic, Myanmar or Arabic, whose letters only a shaped
+  // layout joins, stacks and reorders -- is laid out styled too, as the XHTML an HTML entry of it would be (#1080). So
+  // is such an HTML text the styled layout refused, in its plain form.
+  if (IndicShaper::holdsShaped(text) && layOutStyled(DefinitionMarkup::PlainText)) return true;
   if (wrapText(renderer, width, height)) return true;
   // Say so rather than show part of the text as if it were all of it. Nothing draws either buffer now, so both go back
   // to the heap.

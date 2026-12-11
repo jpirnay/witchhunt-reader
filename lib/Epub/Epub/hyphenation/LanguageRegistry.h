@@ -44,6 +44,11 @@ struct LanguageEntryView {
 // not one the firmware hyphenates, its pack is not available, or both pack slots hold other languages.
 const LanguageHyphenator* getLanguageHyphenatorForPrimaryTag(const std::string& primaryTag);
 
+// A set of the table's languages, a bit per entry.
+using LanguageBits = uint64_t;
+// The bit of an entry of the table, 0 for null.
+LanguageBits languageBit(const LanguageEntry* entry);
+
 // The table entry for a primary tag ("de"), null when the firmware does not hyphenate the language.
 const LanguageEntry* findLanguageEntry(const char* primaryTag);
 

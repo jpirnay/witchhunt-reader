@@ -35,7 +35,9 @@ device. The second requirement is the one that catches people out.
 | LilyGo T5 S3 | ESP32-S3 | native OTG (GPIO19/20 → connector) | SPI | ✓ |
 | Murphy M3 | ESP32-S3 | native OTG | SDMMC 4-bit | ✓ |
 | BOOX Picco | ESP32-S3 | native OTG (USB Serial/JTAG until USB Drive switches the PHY to TinyUSB) | SDMMC 4-bit | ✓ |
-| Seeed reTerminal Sticky | ESP32-S3 | **CH343P USB-UART bridge** | SPI | ✗ |
+| Xteink X4 Classic | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SDMMC 1-bit | ✓ |
+| EEGO Reader A4 | ESP32-S3 | native OTG (`FREEINK_CAP_USB_MSC=1`) | SPI | ✓ |
+| Seeed reTerminal Sticky *(experimental, `sticky`)* | ESP32-S3 | **CH343P USB-UART bridge** | SPI | ✗ |
 
 The C3 is a hard no: `SOC_USB_OTG_SUPPORTED` is 0, so `USBMSC` does not even
 compile there. (This repo carries a separate, currently commented-out answer for
@@ -54,9 +56,10 @@ ESP32 is never a USB device at all. No firmware change can reach around that.
 The SDK already knew the half of this that mattered to it: *"Sticky's on-board
 WCH bridge is wired to UART0 instead of native USB CDC"* (`BoardConfig.h`).
 
-This fork builds no Sticky env in any case, so nothing here is gated on it —
-but `FREEINK_CAP_USB_MSC` carries the rule now, so enabling it there would be a
-mistake someone could otherwise make. Rule of thumb: **if the board needs a
+This fork builds experimental Sticky environments (`[env:sticky]`,
+`[env:sticky_gh_release]`, and `[env:sticky_gh_release_rc]`), deliberately
+without `FREEINK_CAP_USB_MSC` — enabling it there would fail because the
+connector cannot reach the S3's USB peripheral. Rule of thumb: **if the board needs a
 driver on the host to show up as a COM port, it cannot be a USB drive.** For
 such a board the USB Transfer (serial protocol) row remains the right answer,
 which is exactly what it still gets.
@@ -225,7 +228,7 @@ signal the board can offer:
 
 | Signal | Source | Boards | Ambiguous? | Hold before acting |
 | --- | --- | --- | --- | --- |
-| VBUS present | BQ25896 `REG0B` — `VBUS_STAT[7:5]` + `PG_STAT[2]` | LilyGo T5 S3 | No — a physical reading of the input rail | 750 ms (debounce only) |
+| VBUS present | BQ25896 `REG0B` (`VBUS_STAT[7:5]` + `PG_STAT[2]`), or SGM41562 / AW32001 `REG08` input-present bit | LilyGo T5 S3, BOOX Picco | No — a physical reading of the input rail (`known = true`) | 750 ms (debounce only) |
 | Bus suspend | `tud_suspended()` — core-detected bus idle, unaffected by the forced B-valid | any | **Yes** — a host suspending an idle bus is identical | 8 s |
 
 Notes on the choices:
@@ -271,6 +274,12 @@ published by those callbacks, so it cannot deadlock against them.
 **Validated on the LilyGo T5 S3** (2026-09-03): the host mounts the card,
 transfers work over the SPI raw-block-device path, and pulling the cable now
 ends the session and returns the reader to Home.
+
+**Validated on the EEGO A4 and the X4 Classic** (2026-12-11, Linux): the disk is there 2 to 3 s after the
+choice, a 6 MB file written from the PC reads back the same, the card stays mounted through 25 s without traffic,
+and ejecting it restarts the reader, with the serial console back within 2 s. That covers the SPI path (A4)
+and the SDMMC one (X4 Classic). Copying to the card, flushed, ran at 540 KB/s on the A4 and 510 KB/s on the X4
+Classic; reading at about 610 KB/s on the X4 Classic. Pulling the cable without ejecting was not tried.
 
 Still open:
 

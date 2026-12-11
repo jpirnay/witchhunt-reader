@@ -1,8 +1,8 @@
 # Witch Reader: agent guide
 
 E-reader firmware (product name "Witch Reader", repo `witchhunt-reader`), a fork of
-[CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). One source tree runs six
-boards. The SDK (`freeink-sdk/`, a git submodule) owns the panel drivers, input, board profiles and the UI
+[CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). One source tree runs eight supported
+boards plus one experimental one (eight build environments). The SDK (`freeink-sdk/`, a git submodule) owns the panel drivers, input, board profiles and the UI
 toolkit; this repo owns everything above that.
 
 This file is for agents that write, review, design or plan changes here. It states the rules that are
@@ -22,14 +22,14 @@ figure or device behaviour in a comment, doc or PR text is taken as fact by the 
 | LilyGo T5S3 | `lilygo_t5s3` | `lilygo_gh_release`, `lilygo_gh_release_rc` | ESP32-S3 | 8 MB | 960×540, LovyanGFX | yes | SPI |
 | Murphy M3 | `murphy` | `murphy_gh_release`, `murphy_gh_release_rc` | ESP32-S3 | 8 MB | 416×240 UC8253 | CHSC6x | SDMMC |
 | Onyx BOOX Picco | `picco` (`picco_stock` uploads onto Onyx's partition table) | `picco_gh_release`, `picco_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677/SSD2677 | TMA525C | SDMMC |
-| Xteink X4 Classic (experimental) | `x4c` | `x4c_gh_release`, `x4c_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677/UC8179/UC8279 | no | SDMMC |
+| Xteink X4 Classic | `x4c` | `x4c_gh_release`, `x4c_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677/UC8179/UC8279 | no | SDMMC |
+| EEGO Reader A4 | `eego_a4` | `eego_a4_gh_release`, `eego_a4_gh_release_rc` | ESP32-S3 | 8 MB | 768×552 UC8279C | GSLX680 | SPI |
 | Seeed reTerminal Sticky (experimental) | `sticky` | `sticky_gh_release`, `sticky_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677 | GT911 | SPI, shares the bus with the panel |
-| EEGO Reader A4 (experimental) | `eego_a4` | `eego_a4_gh_release`, `eego_a4_gh_release_rc` | ESP32-S3 | 8 MB | 768×552 UC8279C | GSLX680 | SPI |
 
-CI builds `default`, `x4pro`, `lilygo_t5s3`, `murphy` and `picco`, and the experimental `x4c`, `sticky` and
-`eego_a4`. Build the five supported ones for any change that is not plainly board-neutral, and the experimental
-three when it touches board, input or power code. Experimental boards are built and published but have never run
-here: `docs/contributing/board-support.md`, "Experimental boards". The Picco runs under our `partitions.csv` or Onyx's stock table (one app slot, no
+CI builds `default`, `x4pro`, `lilygo_t5s3`, `murphy`, `picco`, `x4c` and `eego_a4`, and the experimental `sticky`.
+Build the seven supported ones for any change that is not plainly board-neutral, and the Sticky when it touches
+board, input or power code: nobody here has run it. What has run on the X4 Classic and the EEGO A4:
+`docs/contributing/board-support.md`, "Xteink X4 Classic and EEGO Reader A4". The Picco runs under our `partitions.csv` or Onyx's stock table (one app slot, no
 self-update): `docs/contributing/board-support.md`, "Onyx BOOX Picco". Board notes: `docs/contributing/board-support.md`.
 
 **Design for the X3's heap, then use the S3s' PSRAM.** The C3 boards are the binding constraint: about
@@ -153,7 +153,8 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
   the X3. Inside `HalStorage.cpp`, anything that removes or moves such a folder, or makes something in it from the
   root, drops the held one first; a new card call there goes through the `card*` helpers.
 - To replace a file, use `FileReplace::replace()` (`lib/FsHelpers/FileReplace.h`). It never leaves the
-  card with neither copy. When firmware code moves or renames a book, call `BookRelocation`
+  card with neither copy. A small record saved over and over (`progress.bin`) goes through
+  `RecordFile::write()`: `openFileForWrite()` empties the file first, and a cut then loses it. When firmware code moves or renames a book, call `BookRelocation`
   (`src/BookRelocation.h`), or the book loses its cache, position and bookmarks.
 - Board differences: ask `HalCapabilities` (`lib/hal/HalCapabilities.h`), the `GfxRenderer`/`HalDisplay`
   panel predicates, or `BoardConfig`. Never add a `deviceIsX3()` call or a board-name `#ifdef` in feature
@@ -244,7 +245,7 @@ Never edit these by hand; edit the source. The i18n and web outputs are gitignor
 `pio` may not be on `PATH`; then use `~/.platformio/penv/bin/pio`.
 
 ```bash
-pio run -e default                    # also x4pro, lilygo_t5s3, murphy
+pio run -e default                    # also x4pro, lilygo_t5s3, murphy, picco, x4c, eego_a4 (and experimental: sticky)
 cmake -S test -B build/test -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/test && ctest --test-dir build/test --output-on-failure -j4
 bin/clang-format-fix -g               # needs clang-format 21+; formats modified tracked files only
@@ -270,6 +271,10 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
 - **Device checks**: dev envs build the serial test API (`docs/serial-test-api.md`, driver
   `tools/devctl.py`), which drives buttons and screens and reads `STATE` and heap over USB. Release envs
   keep only the basic commands. Say plainly what ran on which device and what did not.
+- **Display simulator**: a change to the SDK facade, a panel driver, or an app site that lends, releases or seeds the
+  display's buffers runs `python tools/display-sim/run_all.py` (against the changed SDK and the app's pin; see its
+  README). It models each controller's planes and the glass on every panel our boards reach, and catches a wrong
+  refresh baseline before a device shows it as ghosting. It does not judge waveform quality.
 
 ## Git and pull requests
 
@@ -293,7 +298,8 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
 
 ## Scope
 
-A dedicated reader, not a Swiss Army knife. `SCOPE.md` is the test. It is inherited from CrossPoint,
-and this fork already ships things it calls unsupported (a clock on boards with an RTC) or does not
-list (weather, Dark Mode, SD-card plugins). For anything at the edge, ask the user rather than infer.
-The `scope-discipline` skill has the gate.
+A dedicated reader, not a Swiss Army knife. `SCOPE.md` is the test. It covers event-fetched
+prerendered-image plugins under `Content from Plugins`, while this fork also ships a few features
+`SCOPE.md` does not list (weather, Dark Mode, general web-UI SD-card plugins, and a clock on boards
+with an RTC). For anything at the edge, ask the user rather than infer. The `scope-discipline` skill
+has the gate.

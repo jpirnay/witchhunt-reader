@@ -26,8 +26,8 @@ arrangement, the idea only; none of its code.
   with an IMU), More (the reader menu, so every feature stays one step away).
 - **Opened** by Confirm, a centre tap and, on touch boards, a tap on the status bar (`TapZones::statusBandFor`); any
   key or gesture can be bound to them (`BTN_READER_BARS`). A key bound to the reader menu still opens the menu.
-- **Keys reach everything on every board,** the X3 and X4 included. On touch boards the cursor stays hidden until a key
-  is pressed.
+- **Keys reach everything on every board,** the X3 and X4 included: Left and Right along a row and round its ends, Up and
+  Down between the rows. On touch boards the cursor stays hidden until a key is pressed.
 - **Plain text, not `fui::header` / `settingRow`:** their battery chrome alone cost 2.5 KB of flash on the C3.
 - **Three actions** for the bars and their panels, each value naming its target: FreeInkApp keeps 8 action handlers a
   screen and drops the rest without a sign. `test/reader_bars_layout` holds them to three and lays the bars out at

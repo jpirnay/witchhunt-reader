@@ -391,6 +391,17 @@ class BaseTheme {
   // how the clock ended up drawn on top of the battery percentage (issue #214).
   static int statusBarBatteryWidth(const GfxRenderer& renderer, const ThemeMetrics& metrics, bool showPercentage);
 
+  // ---- A header's status line ----
+  // The clock starts at `left`, the battery ends at `right`, both at `y`. `sidePadding` is the theme's, before the
+  // clock. On a panel with rounded corners (GfxRenderer::getCornerClearance) the ends move in and the board's
+  // headerOffsetY moves the line down; on every other board they are the header's own.
+  struct HeaderStatusLine {
+    int y;
+    int left;
+    int right;
+  };
+  static HeaderStatusLine headerStatusLine(const GfxRenderer& renderer, const Rect& header, int sidePadding);
+
   // ---- A book's cover thumbnail, as every Home theme draws it ----
   // What became of it: drawn, not on the card yet (the Home cover pass has not written it), or
   // nothing to draw (no cover recorded, an unreadable file, or the no-cover marker).

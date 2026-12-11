@@ -41,8 +41,10 @@ repeats the compile's code-generation flags: every `-O`, `-f`, `-m` and `-g` fla
 the diagnostics options. The link-time compile is the one that writes the firmware's code, so it needs `-Os`,
 `-ffunction-sections`, `-fno-jump-tables`, the target's `-m` flags and `-g` (trap 5) just as the compile did.
 
-Both scripts stand aside in pioarduino's hybrid compile of the C3 core (`ARDUINO_LIB_COMPILE_FLAG == "Build"`): that
-run compiles the ESP-IDF itself and links nothing of ours.
+Both scripts stand aside in pioarduino's hybrid compile of the C3 core: that run compiles the ESP-IDF itself and links
+nothing of ours. `lto_link.py` sees it by `ARDUINO_LIB_COMPILE_FLAG == "Build"`, which pioarduino sets too late for a
+`pre:` script; `lto.py` asks `scripts/patch_pioarduino_cache.py`, which decides it (`CP_REBUILDS_CORE`). With LTO left
+on there, every cold C3 build fails at that run's link with "plugin needed to handle lto object".
 
 To turn it off for one env, give that env `custom_lto = no`: a size investigation that reads `firmware.map` needs that
 (trap 10). To keep one more library out, add its folder name to `custom_lto_exclude` in `[base]`.

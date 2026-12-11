@@ -1,10 +1,17 @@
 # Architecture Overview
 
-This is firmware for four e-ink readers, built with PlatformIO:
+This is firmware for eight supported e-ink readers plus an experimental board, built in eight binaries with PlatformIO:
 
-- Xteink X3 and X4 (ESP32-C3, RISC-V). Both are in one binary; the board is detected at runtime.
-- Xteink X4 Pro (ESP32-S3).
-- LilyGo T5S3 (ESP32-S3, touch panel).
+- Xteink X3 and X4 (ESP32-C3, RISC-V). Both share one binary; the board is detected at runtime.
+- Xteink X4 Pro (ESP32-S3, touch panel).
+- LilyGo T5S3 Pro (ESP32-S3, touch panel).
+- Murphy M3 (ESP32-S3, touch panel).
+- Onyx BOOX Picco (ESP32-S3, touch panel).
+- Xteink X4 Classic (ESP32-S3, keys only).
+- EEGO Reader A4 (ESP32-S3, touch panel).
+- Experimental: Seeed reTerminal Sticky (ESP32-S3, touch panel).
+
+Six of the nine boards carry touch panels (X4 Pro, LilyGo T5S3 Pro, Murphy M3, Onyx BOOX Picco, EEGO Reader A4, and Seeed reTerminal Sticky).
 
 The ESP32-C3 boards are the tightest on RAM and flash, so most memory rules in these docs are written for them. See [Board Support](./board-support.md) for what differs per board. This project is unaffiliated with Xteink.
 
@@ -87,12 +94,18 @@ flowchart LR
     B --> C{Format}
     C -->|EPUB| D[lib/Epub/Epub]
     C -->|XTC| E[lib/Xtc reader]
-    C -->|TXT| F[lib/Txt reader]
+    C -->|TXT| F[lib/Txt + TxtReaderActivity]
+    C -->|Markdown| M[lib/Md + MdReaderActivity]
     D --> G[Parse OPF/TOC/CSS]
     G --> H[Layout pages/sections]
     H --> I[Write section and metadata caches]
     I --> J[Render current page via GfxRenderer]
+    F --> L[LineReaderActivity / LineIndexBuild]
+    M --> L
+    L --> J
 ```
+
+TXT (`TxtReaderActivity`) and Markdown (`MdReaderActivity`) share the resumable sliced line-index pipeline (`LineReaderActivity` / `LineIndexBuild`).
 
 Why caching matters:
 
@@ -107,7 +120,7 @@ This diagram zooms into the EPUB path to show the main control and data flow fro
 flowchart TD
     A[ReaderActivity onEnter] --> B{File type}
     B -->|EPUB| C[Create Epub object]
-    B -->|XTC/TXT| Z[Use format-specific reader]
+    B -->|XTC/TXT/Markdown| Z[Use format-specific reader]
 
     C --> D[Epub load]
     D --> E[Locate container and OPF]
@@ -172,8 +185,16 @@ Typical persisted areas on SD:
     book.bin
     progress.bin
     cover.bmp
+    bookmarks.bin
+    linkstack.bin
+    overrides.bin
+    kosync_push.bin
     spines/<spine / 32>/*.bin   (per-spine caches, 32 spine items per bucket)
   library/library.bin           (the Library's book index, for the New and Authors tabs)
+  recent-books.bin
+  global_bookmarks.bin
+  flash-area.img                (PSRAM-backed FlashArea image on stock-table S3 boards)
+  autosync.json
   settings.json
   state.json
 ```

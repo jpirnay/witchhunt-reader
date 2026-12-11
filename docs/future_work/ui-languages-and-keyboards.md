@@ -6,18 +6,18 @@ keyboard offers is `src/activities/util/KeyboardLayoutSet.h`; the layouts themse
 
 ## Estonian as an interface language (CrossInk 8ba743e6): decide
 
-**Open.** The interface has 30 languages, English included (`lib/I18n/translations/`), Estonian not among them.
+**Open.** The interface has 31 languages, English included (`lib/I18n/translations/`), Estonian not among them.
 CrossInk added one. Its keys differ from ours and must be mapped onto `english.yaml`; keys left out fall back to
 English. Latin script, so no font work; it would ship as a card pack like the others (`gen_i18n.py --packs`).
 Hyphenation patterns exist: typst/hypher, the source `scripts/update_hyphenation.sh` downloads tries from, has
 `tries/et.bin`, so an Estonian hyphenation pack can be built as the others are (`scripts/build_hyphenation_packs.py`).
 Size M. Translation by Paavo Pihelgas (paavoph), with Julia Nguyen (@uxjulia).
 
-## A Vietnamese keyboard (Free-Ink #90, draft): decide
+## A Vietnamese keyboard (Free-Ink #90, a closed draft): decide
 
 **Open.** We ship a Vietnamese interface (`lib/I18n/translations/vietnamese.yaml`) but no Vietnamese layout: the
-pin's `KeyboardLayoutId` ends at `GreekEl`. Free-Ink #90 is still an open draft. Choice: take a layout from this draft
-now, or wait for an upstream input method.
+pin's `KeyboardLayoutId` ends at `GreekEl`. Free-Ink #90 was closed unmerged on 2026-11-25. Choice: take a layout from
+the closed draft, or wait for an upstream input method.
 
 Taking it is a port, not a merge:
 - **The SDK.** The draft adds to `builtinKeyboardLayout()`, which the firmware must not call: it brings back ~15 KB of

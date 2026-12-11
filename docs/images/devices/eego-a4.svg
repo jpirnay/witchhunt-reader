@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 560" width="480" height="560" font-family="Helvetica, Arial, sans-serif" role="img" aria-label="EEGO Reader A4: keys">
+<title>EEGO Reader A4: keys</title>
+<rect width="480" height="560" rx="10" fill="#ffffff"/>
+<rect x="140" y="130" width="200" height="300" rx="20" fill="#eeeeee" stroke="#222222" stroke-width="2"/>
+<rect x="156" y="146" width="168" height="231.7" rx="10" fill="#ffffff" stroke="#999999"/>
+<text x="240" y="261.9" text-anchor="middle" fill="#999999" font-size="15">Screen</text>
+<rect x="263.2" y="123" width="37.7" height="8" rx="2" fill="#333333"/>
+<line x1="282" y1="123" x2="282" y2="116" stroke="#333333" stroke-width="1"/>
+<text x="282" y="78" text-anchor="middle" fill="#222222" font-size="15" font-weight="700">Power</text>
+<text x="282" y="95" text-anchor="middle" fill="#222222" font-size="13">hold: on / sleep</text>
+<text x="282" y="112" text-anchor="middle" fill="#222222" font-size="13">twice: light on / off</text>
+<rect x="339" y="163.4" width="8" height="17.4" rx="2" fill="#333333"/>
+<line x1="347" y1="172.1" x2="364" y2="172.1" stroke="#333333" stroke-width="1"/>
+<text x="368" y="176.1" text-anchor="start" fill="#222222" font-size="15" font-weight="700">Up</text>
+<rect x="339" y="203.9" width="8" height="34.8" rx="2" fill="#333333"/>
+<line x1="347" y1="221.3" x2="364" y2="221.3" stroke="#333333" stroke-width="1"/>
+<text x="368" y="225.3" text-anchor="start" fill="#222222" font-size="15" font-weight="700">Down</text>
+<circle cx="240" cy="403.5" r="9" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<line x1="240" y1="412.5" x2="240" y2="447" stroke="#333333" stroke-width="1"/>
+<text x="240" y="463" text-anchor="middle" fill="#222222" font-size="15" font-weight="700">Home key</text>
+<text x="240" y="480" text-anchor="middle" fill="#222222" font-size="13">tap: Confirm, hold: Back</text>
+</svg>

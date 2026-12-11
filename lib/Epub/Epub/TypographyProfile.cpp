@@ -13,6 +13,7 @@ TypographyProfile TypographyProfile::forLanguage(const std::string& tag) {
   TypographyProfile p;
   p.hyphenator = Hyphenator::forLanguage(tag);
   p.shapingLanguage = ot::languageTagsFor(tag.c_str());
+  p.dottedI = hasPrimary(t, "tr") || hasPrimary(t, "az");
   const bool arabicScript = language_tag::isArabicScript(tag);
   p.shapedScript = language_tag::indicScriptOf(tag) != nullptr || arabicScript || language_tag::isMyanmarScript(tag);
 

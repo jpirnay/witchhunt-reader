@@ -107,7 +107,8 @@ constexpr size_t CSS_LENGTH_BYTES = sizeof(int32_t) + sizeof(uint8_t);
 //         fontSize flags byte + block flags byte (listStyleNone / pageBreakBefore / pageBreakAfter value+defined pairs)
 //         + visibility flags byte (colorTransparent / opacityZero / visibilityHidden value+defined pairs; v19)
 //         + fontFamily hash (uint32; defined is bit 2 of the font-size flags byte; v28)
-//         + line-height in ems (u32; defined is bit 3 of the font-size flags byte; v30)
+//         + line-height in ems (u32; defined is bit 3 of the font-size flags byte; v30; text-transform is bits 4-6
+//           of that byte, v39)
 //         Lengths are 16.16 (CssLength), the multiplier and the line-height TextScale (v37; floats before)
 //         + the flow word (uint16: writing-mode, direction, text-combine-upright, text-orientation,
 //           unicode-bidi; packFlow; v30; white-space, v35)
@@ -920,6 +921,21 @@ bool CssParser::interpretWhiteSpace(std::string_view v, CssWhiteSpace& out) {
   return true;
 }
 
+bool CssParser::interpretTextTransform(const std::string_view v, CssTextTransform& out) {
+  if (v == "none" || v == "initial") {
+    out = CssTextTransform::None;
+  } else if (v == "uppercase") {
+    out = CssTextTransform::Uppercase;
+  } else if (v == "lowercase") {
+    out = CssTextTransform::Lowercase;
+  } else if (v == "capitalize") {
+    out = CssTextTransform::Capitalize;
+  } else {
+    return false;
+  }
+  return true;
+}
+
 bool CssParser::interpretInitialLetter(const std::string_view v, uint8_t& out) {
   if (v == "normal" || v == "initial") {
     out = CssInitialLetter::kNormal;
@@ -1387,6 +1403,9 @@ void CssParser::parseDeclarationIntoStyle(const std::string_view decl, CssStyle&
     interpretUnicodeBidi(propValueBuf, style.unicodeBidi);
   } else if (propNameBuf == "white-space") {
     interpretWhiteSpace(propValueBuf, style.whiteSpace);
+  } else if (propNameBuf == "text-transform") {
+    CssTextTransform transform;
+    if (interpretTextTransform(propValueBuf, transform)) style.textTransform = transform;
   } else if (propNameBuf == "initial-letter" || propNameBuf == "-webkit-initial-letter") {
     interpretInitialLetter(propValueBuf, style.initialLetter);
   } else if (propNameBuf == "text-align") {
@@ -2493,11 +2512,13 @@ uint16_t packFlow(const CssStyle& s) {
 }
 
 // The rule pool's vertical-align byte (compressStyle, extra bit 7): vertical-align's third bit, whether its length is
-// a percentage, and whether the length's byte follows. The flow word is full (packFlow, and bit 15 for initial-letter).
-// The rule cache's payload stores vertical-align in bytes of its own.
+// a percentage, whether the length's byte follows, and text-transform. The flow word is full (packFlow, and bit 15 for
+// initial-letter). The rule cache's payload stores vertical-align in bytes of its own.
 constexpr uint8_t kPoolVerticalAlignBit = 0x01;
 constexpr uint8_t kPoolVerticalAlignPercent = 0x02;
 constexpr uint8_t kPoolVerticalAlignShift = 0x04;
+// And text-transform, three bits from this one up.
+constexpr unsigned kPoolTextTransformShift = 3;
 
 void unpackFlow(const uint16_t flow, CssStyle& s) {
   s.writingMode = static_cast<CssWritingMode>(flow & 3u);
@@ -2641,6 +2662,7 @@ bool CssParser::decodeCssStylePayload(const uint8_t* const bytes, CssStyle& styl
   }
   style.defined.fontFamily = (fontSizeFlags & 0x4) != 0 ? 1 : 0;
   const bool lineHeightDefined = (fontSizeFlags & 0x8) != 0;
+  style.textTransform = static_cast<CssTextTransform>((fontSizeFlags >> 4) & 7u);
   uint8_t blockFlags = 0;
   if (!get(&blockFlags, 1)) {
     return false;
@@ -2744,12 +2766,13 @@ size_t CssParser::encodeCssStylePayload(const CssStyle& style, uint8_t* const pa
   if (style.defined.textEmphasis) smallCapsVal |= static_cast<uint8_t>(0x4 | ((style.textEmphasis & 0xF) << 3));
   put8(smallCapsVal);
   // font-size multiplier: TextScale's u32 (v37; a float before) + flags byte (bit 0 = defined, bit 1 = relative to
-  // the body, v27; bit 2 = font-family defined, v28; bit 3 = line-height defined, v30)
+  // the body, v27; bit 2 = font-family defined, v28; bit 3 = line-height defined, v30; bits 4-6 = text-transform, v39)
   const uint32_t fontSizeMul = style.fontSizeMultiplier.raw();
   put(&fontSizeMul, sizeof(fontSizeMul));
   const uint8_t fontSizeFlags = (style.defined.fontSizeMultiplier ? 0x1 : 0x0) |
                                 (style.fontSizeRootRelative ? 0x2 : 0x0) | (style.defined.fontFamily ? 0x4 : 0x0) |
-                                (style.defined.lineHeight ? 0x8 : 0x0);
+                                (style.defined.lineHeight ? 0x8 : 0x0) |
+                                static_cast<uint8_t>(static_cast<unsigned>(style.textTransform) << 4);
   put8(fontSizeFlags);
   // Block flags byte: value/defined pairs, same convention as smallCaps above.
   const uint8_t blockFlags = (style.listStyleNone ? 0x01 : 0x00) | (style.defined.listStyleNone ? 0x02 : 0x00) |
@@ -3199,6 +3222,7 @@ static size_t compressStyle(const CssStyle& s, uint8_t* out) {
     if (s.verticalAlignPercent) verticalAlignByte |= kPoolVerticalAlignPercent;
     if (s.verticalAlignShift != 0) verticalAlignByte |= kPoolVerticalAlignShift;
   }
+  verticalAlignByte |= static_cast<uint8_t>(static_cast<unsigned>(s.textTransform) << kPoolTextTransformShift);
   if (flow != 0) extra |= 0x10;
   if (s.defined.textEmphasis) extra |= 0x20;
   if (s.box.any()) extra |= 0x40;
@@ -3296,6 +3320,7 @@ static void decompressStyle(const uint8_t* in, CssStyle& out) {
   if ((extra & 0x80) != 0) {
     verticalAlignByte = *p++;
     if ((verticalAlignByte & kPoolVerticalAlignShift) != 0) verticalAlignShift = static_cast<int8_t>(*p++);
+    out.textTransform = static_cast<CssTextTransform>((verticalAlignByte >> kPoolTextTransformShift) & 7u);
   }
   const auto isDefined = [&](int index) { return (mask >> index) & 1u; };
   CssPropertyFlags& d = out.defined;
