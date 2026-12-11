@@ -13,8 +13,8 @@ active profile through `BoardConfig::ACTIVE` and does not hardcode pins.
 | Murphy M3 | ESP32-S3, 8 MB PSRAM | UC8253, 416x240 | CHSC6x touch, Up, Down, Confirm | `murphy` |
 | Onyx BOOX Picco | ESP32-S3, 8 MB PSRAM | SSD1677 or SSD2677 (the driver probes), 800x480 | TMA525C touch, Power, Up, Down, slide switch, tilt sensor | `picco`, `picco_stock` |
 
-Three more boards are built as experimental, never run on by this project: the Xteink X4 Classic, the Seeed
-reTerminal Sticky and the EEGO Reader A4 ([Experimental boards](#experimental-boards)).
+Three more boards are built as experimental: the Xteink X4 Classic, the Seeed reTerminal Sticky and the EEGO Reader
+A4 ([Experimental boards](#experimental-boards)).
 
 X3 and X4 share one binary and are told apart at boot (`HalGPIO::begin()`,
 `BoardConfig::selectDevice()`). The release env names are in
@@ -307,9 +307,9 @@ install (`esptool --no-stub read-flash 0 ALL`, then `verify-flash` against it); 
 
 ## Experimental boards
 
-Three boards are built and published although nobody on this project has run Witch Reader on one: users asked for
+Three boards are built and published before they have had the device run the supported ones get: users asked for
 binaries. Their profiles come from the SDK (vendor sources and stock-firmware dumps), and upstream CrossPoint ships
-all three. Everything above the SDK is ours and untested on them.
+all three. The X4 Classic and the EEGO A4 had a first run here on 2026-12-11; nobody here has run the Sticky.
 
 | Board | Envs | Board tag, release files | Added upstream |
 |---|---|---|---|
@@ -343,7 +343,23 @@ What each board needed in the firmware, beyond its envs:
   wake level follow the profile (`HalGPIO::powerPinPressed()`, `configurePowerPin()`, `powerPinActiveHigh()`); every
   other board is active-low, and reads exactly as before. The panel powers down when idle through `controllerIdle()`
   (`HalCapabilities::panelIdlesThroughControllerSleep()`), because upstream found the glass fuzzes while powered. The
-  profile's Wi-Fi TX cap (15 dBm) is applied on every STA and AP start, ported from upstream #3993.
+  profile's Wi-Fi TX cap (15 dBm) is applied on every STA and AP start, ported from upstream #3993. Its case rounds
+  the panel's corners: chrome that sits in one asks `GfxRenderer::getCornerClearance()` (`PanelCorners.h`), which
+  answers 0 on every other board. Text pages go out in one refresh (`supportsOnePassText()`): 0.69 s from the key to
+  the finished page on the unit here, against 2.2 s as a B/W page with the gray after it.
+
+What ran on 2026-12-11, over USB with the serial test API unless it says otherwise:
+
+| | X4 Classic (UC8179 panel) | EEGO A4 |
+|---|---|---|
+| Boot to Home, card, settings, Library, File Transfer screen | yes | yes |
+| A book opens, pages turn, pictures and tables | yes | yes |
+| Hardware clock | reads; wrong until the first time sync | yes |
+| Motion sensor | sane values | none fitted |
+| Front light, Wi-Fi scan | no light; scan not run | both |
+| Touch | none fitted | injected taps and a finger on one screen |
+| Four orientations | the reader page | the reader page and its bars |
+| Sleep and wake, USB Drive, OTA, battery life | not run | not run |
 
 What is known to be missing, and what graduating a board takes: [future work](../future_work/experimental-boards.md).
 

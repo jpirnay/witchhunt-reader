@@ -28,8 +28,8 @@ figure or device behaviour in a comment, doc or PR text is taken as fact by the 
 
 CI builds `default`, `x4pro`, `lilygo_t5s3`, `murphy` and `picco`, and the experimental `x4c`, `sticky` and
 `eego_a4`. Build the five supported ones for any change that is not plainly board-neutral, and the experimental
-three when it touches board, input or power code. Experimental boards are built and published but have never run
-here: `docs/contributing/board-support.md`, "Experimental boards". The Picco runs under our `partitions.csv` or Onyx's stock table (one app slot, no
+three when it touches board, input or power code. What has run on an experimental board:
+`docs/contributing/board-support.md`, "Experimental boards". The Picco runs under our `partitions.csv` or Onyx's stock table (one app slot, no
 self-update): `docs/contributing/board-support.md`, "Onyx BOOX Picco". Board notes: `docs/contributing/board-support.md`.
 
 **Design for the X3's heap, then use the S3s' PSRAM.** The C3 boards are the binding constraint: about

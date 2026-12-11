@@ -50,8 +50,8 @@ screen settles sooner on the X3, the X4 and the Picco ([measured](#measured-spee
 loans (LCP) and OPDS 2 catalogs, plugins on the device, indexed title and author search, word and
 character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on two
 boards Witch Reader does not support (M5Stack PaperMono and Metalio E-Ink 4), plus three boards where
-Witch Reader ships experimental release builds that maintainers have not tested on hardware (Xteink X4
-Classic, Seeed reTerminal Sticky and EEGO Reader A4).
+Witch Reader ships experimental release builds (Xteink X4 Classic and EEGO Reader A4, with the basics
+tested on hardware, and Seeed reTerminal Sticky, untested).
 
 **Since June, CrossPoint has caught up on** small caps, strikethrough, CSS font sizes and headings, drop
 caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KOReader sign-up on the
@@ -209,11 +209,11 @@ information screen, settings grouped in categories.
 | Xteink X4 Pro (ESP32-S3) | ✅ | ✅ |
 | LilyGo T5 S3 Pro (ESP32-S3) | ✅ | ⚠️ local build profile, no release |
 | Murphy M3 (ESP32-S3) | ✅ | ❌ no build profile |
-| Xteink X4 Classic (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
+| Xteink X4 Classic (ESP32-S3) | ⚠️ experimental (built and published with every release, basics tested on hardware) | ✅ |
 | Seeed reTerminal Sticky (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
 | M5Stack PaperMono (ESP32-S3) | ❌ | ✅ |
 | Metalio E-Ink 4 (ESP32-S3) | ❌ | ✅ |
-| EEGO Reader A4 (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
+| EEGO Reader A4 (ESP32-S3) | ⚠️ experimental (built and published with every release, basics tested on hardware) | ✅ |
 | Onyx BOOX Picco (ESP32-S3) | ✅ on Witch Reader's partition table or Onyx's | ✅ |
 | Touch screen | ✅ X4 Pro, T5 S3 Pro, Murphy M3, BOOX Picco | ✅ X4 Pro, Sticky, PaperMono and others |
 

@@ -26,9 +26,10 @@ requests (where they may or may not be used).
 | Murphy M3 | ESP32-S3 | yes | PSRAM, clock chip, reading light |
 | BOOX Picco | ESP32-S3 | yes | PSRAM, clock chip, reading light, slide switch, motion sensor (tilt page turns, auto-rotate) |
 
-**Experimental:** every release also has builds for three boards nobody on this project has run Witch Reader on. They
-come from the board descriptions in the shared SDK, are compiled with every change, and are offered because people
-asked for them. Expect rough edges: a build may not start, sleep or wake properly. Back up the whole flash before the
+**Experimental:** every release also has builds for three boards that have had little testing here: the X4 Classic and
+the EEGO A4 a first run of the basics, the Sticky none. They come from the board descriptions in the shared SDK, are
+compiled with every change, and are offered because people asked for them. Expect rough edges: a build may not start,
+sleep or wake properly. Back up the whole flash before the
 first install, and [tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works and what does not.
 What is known to be missing: [Experimental boards](docs/contributing/board-support.md#experimental-boards).
 

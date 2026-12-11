@@ -1,8 +1,9 @@
 # Experimental boards
 
-Status: open items as of 2026-11-27, when the Xteink X4 Classic, the Seeed reTerminal Sticky and the EEGO Reader A4
-were added as experimental boards. None has been run here. The gaps below come from comparing our reader code with
-upstream CrossPoint's (`upstream/develop`, 2026-11-27) and from reading the SDK profiles; none was seen on a device.
+Status: open items as of 2026-12-11, after a first device run of the Xteink X4 Classic and the EEGO Reader A4
+([what ran](../contributing/board-support.md#experimental-boards)). The Seeed reTerminal Sticky has not been run here.
+The gaps below come from that run, from comparing our reader code with upstream CrossPoint's (`upstream/develop`,
+2026-11-27), from reading the SDK profiles, and for the A4 from its stock firmware V1.1.7.
 
 Background: [Experimental boards](../contributing/board-support.md#experimental-boards).
 
@@ -25,7 +26,8 @@ TX cap). Upstream has about fifty more A4-specific lines in its reader code:
   its own power-off 500 ms after a refresh, a refresh idle hook for text page turns, gray buffers from PSRAM) was
   merged into `witchhunt` in `2eab7151` and pinned in PR #1027 (now in pinned SDK `e04f5f6b`). Still to check on the
   firmware side: whether `HalDisplay::powerOffPanelBetweenFrames()` should still call `controllerIdle()` itself.
-- **Gray reader pages.** Upstream's `EpubReaderActivity` combines the base for image pages on the A4, draws clipping
+- **Gray reader pages.** Text pages are one refresh; a page with pictures is still a B/W page and a gray pass (about
+  2.2 s). Upstream's `EpubReaderActivity` combines the base for image pages on the A4, draws clipping
   highlights and the status bar into the gray planes, and asks for a full refresh after a menu closes over the page;
   `ActivityManager` gives Home a clean first refresh after the reader. These depend on the driver above.
 - **A foreground build keeps the panel powered.** The idle power-off skips a busy render lock. Upstream calls
@@ -34,16 +36,21 @@ TX cap). Upstream has about fifty more A4-specific lines in its reader code:
 - **Power key timing.** Upstream wants a wake press held 400 ms past boot and a long press 400 ms longer on the A4
   (`CrossPointSettings::getPowerButtonDuration()`, its `main.cpp` wake gate), and defaults double Power to the
   frontlight.
-- **Panel shape.** The profile carries `cornerRadius`, `bottomCornerRadius`, `headerOffsetY`, `statusBarOffsetY` and
-  the tab-bar fields; we read only `viewableInsets`. Upstream also draws a slimmer reader progress bar and keeps the
-  keyboard's and Home's tap targets off the rounded corners.
+- **Panel shape.** The header, the reader's status bar and the sleep and wake icons keep clear of the rounded corners
+  (`PanelCorners.h`). The profile's `statusBarOffsetY` and tab-bar fields are still unread, the reader toolbar's
+  outline loses a few pixels at the corners, and the side-key hints sit where the fallback puts them: where the keys
+  are on the case has not been measured.
+- **Idle light sleep and touch.** Stock's reader light-sleeps while idle and wakes on the touch interrupt (GPIO9,
+  active high) as well as the keys; we poll the touch panel and stay awake. The panel's supply is off when idle either
+  way. What it costs in battery is not measured.
+- **Closing the reader's bars** takes 1.9 s: the first page after a B/W screen is a full B/W refresh and a gray one,
+  which is how the driver clears what was there.
 - **Factory UID** in About (`HalSystem`, upstream #4520), which EEGO's own service uses.
 
 ## X4 Classic
 
-- **Button hints.** `ButtonGeometry::forActiveBoard()` has no layout for it, so the hints fall back to an even strip.
-  Its keys are the X4 Pro's two side keys plus the X4's four bottom keys (the SDK profile); upstream draws side hints
-  as on the X4 Pro (`hasEdgeSideButtons()`).
+- **Button hints.** `ButtonGeometry::forActiveBoard()` places the side keys' hints at the X4 Pro's height; where the
+  keys are on this case has not been measured.
 - **Overlay refreshes.** Upstream treats it as an X4-family panel in the reader (`xteinkClassPanel()`): chrome drawn
   over a fresh page gets the HALF ghost clean-up, and closing re-renders the page.
 
