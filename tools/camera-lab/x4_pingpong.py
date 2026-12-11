@@ -251,6 +251,9 @@ class Suite:
         want_trust = "1" if name in ("trust", "fault") else "0"
         if p.get("pp") != want_pp or p.get("trust") != want_trust:
             raise Stop(f"arm {name}: {replies} -> pp={p.get('pp')} trust={p.get('trust')}")
+        # A Dark Mode change reaches the panel with the next screen drawn: an inverted Home turns every lab frame over.
+        if p.get("inverted") != "0":
+            raise Stop("the panel is inverted (Dark Mode left on a screen): go to a screen drawn with it off first")
         self.say("arm", name, replies)
 
     def lab(self, mode, background, rects):
@@ -667,6 +670,7 @@ class Suite:
                 elif step == "reboot":
                     results["reboot"] = self.step_reboot(arm, book)
                 self.save()
+            self.set("darkMode", 0)
             self.cmd("ACT:HOME")
             self.idle()
             self.arm("today")
@@ -678,14 +682,15 @@ class Suite:
         (self.out / "report.json").write_text(json.dumps(self.report, indent=1, default=str))
 
     def tidy(self):
-        for text in ("EPD:TRUST:OFF", "EPD:PINGPONG:ON", "EPD:BUFFER:BACK", "ACT:HOME"):
+        # Settings first: Dark Mode reaches the panel with the next screen drawn, which is Home's below.
+        for key, value in self.settings_before.items():
+            if value is not None:
+                self.say("restore", key, self.d.command(f"SET:{key}={value}"))
+        for text in ("EPD:TRUST:OFF", "EPD:PINGPONG:ON", "EPD:BUFFER:BACK", "ACT:HOME", "IDLE:60000"):
             try:
                 self.say(text, self.d.command(text))
             except Exception as e:  # noqa: BLE001 - every step is tried
                 self.say("TIDY FAILED", text, e)
-        for key, value in self.settings_before.items():
-            if value is not None:
-                self.say("restore", key, self.d.command(f"SET:{key}={value}"))
         for book in self.books:
             self.say("remove", book, self.d.command(f"FS:RM:{book}"))
             self.say("remove cache", self.d.command(f"FS:RM:/.crosspoint/epub_{cache_hash(book)}"))
