@@ -9,10 +9,37 @@ Board: the X4 first.
 = `0x40`, so the OTP turns ping-pong on. With it on, three deferred FASTs that wrote no RED (the frame buffer lent)
 were clean; with `0x37` written back with F = `00`, the same turns left the page before on the glass; with RED
 written white before each one, the pages stacked even with ping-pong on. So the controller diffs against RED as it
-stands and, with ping-pong on, copies the new frame into it after the update. Since then the X4 driver sets the bit at
+stands and, with ping-pong on, swaps the planes after the update, so RED holds the new frame (the 2026-12-11 read-back). Since then the X4 driver sets the bit at
 `begin()` where the OTP leaves it off (`Ssd1677Driver::enableRamPingPong()`). On the same X4, one `0x37` write with
 F = `00` held through UI FASTs, HALFs, a gray pass and seven one-pass text turns (no FULL ran); with the bit cleared
 that way, `enableRamPingPong()` set it again and the lent turns were clean. Still open: using it (next section).
+
+**Answered on the owner's X4** (2026-12-11, `tools/camera-lab/x4_pingpong.py`, run of record
+`~/.local/state/witchhunt-work/scratch-lend-2026-12-11/pingpong/run4`). Both planes read back against frames computed on
+the host, and the glass photographed, in four arms: today's driver, trust (`EPD:TRUST:ON`: no RED write before or after
+a FAST, the reader treating the X4 as the X3), the fault forced (ping-pong off and no RED writes), and ping-pong off
+with the host writing RED.
+- With trust, RED was the frame just shown after 16 of 16 full-frame FASTs and after every reader step (7-turn walks
+  with Text Anti-Aliasing off, Fast and Two pass, Dark Mode, the reader bars, a build-through chapter crossing, a
+  standing lend, the sleep screen and Home, 40 s idle at 10 MHz, three turns after a restart).
+- The glass with trust is today's: a block's trail 5.1 % of its darkness against 4.9 %; the page before on a text page
+  1.9 % against 2.0 % (Two pass 2.4 % both, a crossing 2.4 % both). The repeat runs agree to about 0.1 %.
+- The forced fault failed as it must: RED matched after 0 of 16, the block trail 96 %, the page before 46 % with the
+  older pages stacked under it. With ping-pong off and the host writing RED, the glass was clean and RED read one frame
+  behind after 16 of 16.
+- Ping-pong **swaps** the planes, it does not copy: after a FAST, BW holds the frame before (16 of 16), RED the new one.
+  The same after a refresh through a custom LUT (0xCC, the one-pass text sequence). After HALF and FULL (mode 1, both
+  planes written) the next FASTs were tracked as well.
+- With the secondary buffer freed (`EPD:BUFFER:FREE`, +40 KB free): today every turn became a HALF (about 1,860 ms);
+  with trust the turns stayed FAST (about 610 ms) and the glass as clean as with the buffer.
+- Mode 2 drives white-to-white pixels not at all: a FAST to the frame RED holds left 89 % of a block on the glass
+  (fault arm). Black-to-black is driven: a white trail on black faded to 1-23 %.
+- The boot line on this unit: `SSD1677 display options 00 00 40 00 00 00 40 00 00 00 00: RAM ping-pong on in OTP`.
+
+Not covered: other X4 units (each must read ping-pong on: the trust is a per-unit decision), a real deep-sleep wake
+(a restart was run), temperature, and FULL refreshes in the reader. The one-pass text frame still needs the host's
+secondary buffer (its mask is the frame shown ANDed with the new one), so AA keeps the second buffer: what trust buys is
+the X3's freedom to lend or release it during builds without a HALF, and one 48 KB RED upload less per FAST.
 
 **Next: rely on it, as the X3 relies on N2OCP.** With ping-pong on, the SSD1677 keeps its own baseline, as the X3's
 UC8179c does with N2OCP (`docs/contributing/eink-controllers.md`), whose driver ignores `prev` and whose
