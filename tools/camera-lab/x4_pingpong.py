@@ -280,7 +280,10 @@ class Suite:
         return glass.darkness(p.flat(photo), p.flat(self.white_photo), p.flat(self.black_photo))
 
     def settle_on(self, photo, ink, inverted=False):
-        left = self.panel.settle(photo, ink, rounds=2 if self.panel.dx.any() else 4, inverted=inverted)
+        try:
+            left = self.panel.settle(photo, ink, rounds=2 if self.panel.dx.any() else 4, inverted=inverted)
+        except ValueError as e:
+            raise Stop(str(e)) from e
         if left[1] > 0.6:
             raise Stop(f"the photograph does not lie on the page: {left} panel px left")
         return left
@@ -391,10 +394,12 @@ class Suite:
         fast = self.photo(f"{arm}-{label}-turned")
         last = self.shot(f"{arm}-{label}-turned-shot")
         same = int((last != inks[-1]).sum())
+        inverted = label == "dark"
+        if inverted:  # the screenshot is the inverted frame, as the glass shows it: the text is its light pixels
+            inks = [~ink for ink in inks]
         self.cmd("EPD:CLEAN", ok="EPD_CLEAN:ok")
         clean = self.photo(f"{arm}-{label}-clean")
-        inverted = label == "dark"
-        page = inks[-1]  # in Dark Mode the screenshot is the frame before inversion: its ink is light on the glass
+        page = inks[-1]
         skip = np.zeros((H, W), bool)
         skip[-STATUS_ROWS:] = True
         settle = self.settle_on(clean, page, inverted)
