@@ -82,6 +82,14 @@ inline Layout forActiveBoard() {
       l.legacyStrip = true;
       break;
 
+    case BoardConfig::Board::XteinkX4Classic:
+      // The X4 Pro's two side keys and the X4's four keys below the panel, as freeink-sdk/docs/xteink-x4c-support.md
+      // has them. The height is the X4 Pro's, not measured on this board.
+      l.up = {Edge::Left, 0.75f};
+      l.down = {Edge::Right, 0.75f};
+      l.legacyStrip = true;
+      break;
+
     default:
       // Unmeasured board: no anchors, so the theme falls back to an evenly
       // spread strip rather than inventing placements.
