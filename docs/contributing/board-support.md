@@ -333,7 +333,12 @@ What each needed in the firmware, beyond its envs:
   the finished page on the unit here, against 2.2 s as a B/W page with the gray after it. Pictures ask for every gray
   (`OverlayFullToneScope`): the panel's gray pass otherwise draws the dark one black. B/W frames return while their
   waveform runs (`Uc8279cA4Driver::displayStart`, 2026-12-12): the busy indicator came back in 36 to 86 ms on the unit
-  here, where it held the next screen up by 1.03 s before. Gray pages, pictures and one-pass text still block.
+  here, where it held the next screen up by 1.03 s before. A one-pass page that was not pre-rendered goes out the same
+  way (`displayGrayFrameStart`): its push returned after 95 ms instead of 645 ms. A pre-rendered page still blocks
+  (`displayGrayscaleFrame`), and a page with pictures has not run this way on the unit. Page turns were no faster for
+  it, and the loop task stayed blocked through the waveform. The likely cause, from the code: every card read takes
+  the panel's bus lock (`HalStorage::sdSharesDisplaySpiBus()`), and the render task holds that lock while it waits out
+  the refresh, though the A4's card has its own SPI host.
 
 What ran on 2026-12-11, over USB with the serial test API unless it says otherwise:
 
