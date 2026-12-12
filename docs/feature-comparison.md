@@ -28,6 +28,8 @@ sees and does on the device.
 > **Updated 2026-12-10**: checked Indic, Arabic and Myanmar shaping against CrossPoint develop `485a00ca5` (PR #3787
 > merged: CrossPoint now shapes the 10 Indic scripts via `lib/OtShaper` / `ComplexShaper`, still without Arabic
 > OpenType shaping or Burmese). Greek hyphenation, on the Witch Reader side.
+> **Updated 2026-12-12**: holding a link or a word on the reading page, checked against CrossPoint develop
+> `5937ec3ab` (a hold there still starts a text selection).
 
 ## At a glance
 
@@ -167,7 +169,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Button actions | ✅ short, double and long press on every button, from one list of actions | ⚠️ front-button remap, a few long-press and Power choices |
-| Touch on the reading page | ✅ every zone and gesture assignable; pinch, rotate, corner holds | ✅ tap or swipe page turns, tap links, hold to select text |
+| Touch on the reading page | ✅ every zone and gesture assignable; pinch, rotate, corner holds; hold a link to follow it, hold a word to look it up (assignable) | ✅ tap or swipe page turns, tap links, hold to select text |
 | Bluetooth page-turn remotes | ✅ every board; on the X3/X4 in a book and on its settings screen | ✅ on the X3/X4 only inside a book |
 | Bluetooth: what a remote's keys do | ✅ they press Page Forward and Page Back, so button actions, holds and reading statistics apply; a key swap for a remote that turns the wrong way; keys taught per remote press Page Forward or Back (short or long), Confirm or Back | ⚠️ their own path: up to 8 learned buttons per remote (pages, chapters, menu, clipping); its turns are not in the reading statistics (#4348) |
 | Bluetooth: switching it on | ✅ Settings, or any button or gesture bound to Toggle Bluetooth Remote (which opens the pairing search when no remote is paired) | ✅ Settings, the reader menu, the quick-settings panel |
