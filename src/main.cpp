@@ -2840,8 +2840,12 @@ void loop() {
     // a finger, and a drag along one read as the swipe bound to an action (from PR #855, trungtypo).
     if (!activityManager.currentKeepsTouchContacts()) {
       BA gestureAction = BA::BTN_DEFAULT;
-      if (gestureEventManager.consumeAction(gestureAction, activityManager.currentIsReaderActivity(),
-                                            mirrorLeftRight) &&
+      // A long press on a link or a word is the reader's (Activity::takesLongPressAt()), not its zone's.
+      const auto screenTakesLongPress = [](const int x, const int y) {
+        return activityManager.currentTakesLongPressAt(x, y);
+      };
+      if (gestureEventManager.consumeAction(gestureAction, activityManager.currentIsReaderActivity(), mirrorLeftRight,
+                                            screenTakesLongPress) &&
           !runAction(gestureAction, 0)) {
         return;
       }

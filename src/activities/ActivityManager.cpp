@@ -866,6 +866,10 @@ bool ActivityManager::currentMirrorsLeftRight() const { return currentActivity &
 bool ActivityManager::currentKeepsTouchContacts() const {
   return currentActivity && currentActivity->keepsTouchContacts();
 }
+
+bool ActivityManager::currentTakesLongPressAt(const int x, const int y) const {
+  return currentActivity && currentActivity->takesLongPressAt(x, y);
+}
 #endif
 
 bool ActivityManager::skipLoopDelay() const { return currentActivity && currentActivity->skipLoopDelay(); }

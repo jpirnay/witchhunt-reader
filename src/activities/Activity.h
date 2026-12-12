@@ -245,6 +245,11 @@ class Activity {
   // a gesture is bound to, and a hold on a control in a corner the corner's action. Compiled out with the touch layer,
   // as overlaysScreenBelow() is.
   virtual bool keepsTouchContacts() const { return false; }
+  // A long press at (x, y), logical pixels in the held orientation, lands on something this screen acts on itself (the
+  // reader's links and words): the bound long-tap ZONES leave it alone and the screen's loop() takes it. The CORNERS
+  // still go first, being places a reader has to mean. Asked only in the reader, where the zones would otherwise claim
+  // every long press on the page.
+  virtual bool takesLongPressAt(int /*x*/, int /*y*/) { return false; }
 #endif
 
   // A manual force refresh (a button or gesture bound to Force Refresh) while this activity is on

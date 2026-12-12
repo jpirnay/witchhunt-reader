@@ -34,7 +34,8 @@ bool GestureEventManager::boundAction(const Gesture gesture, BA& action, const b
   return true;
 }
 
-bool GestureEventManager::consumeAction(BA& action, const bool inReader, const bool mirrorLeftRight) {
+bool GestureEventManager::consumeAction(BA& action, const bool inReader, const bool mirrorLeftRight,
+                                        bool (*const screenTakesLongPress)(int x, int y)) {
   if (!input.hasTouch()) return false;
   // Nothing bound: do not so much as look at the contact. This is the guarantee
   // that an unconfigured device behaves exactly as it did before gestures
@@ -94,6 +95,13 @@ bool GestureEventManager::consumeAction(BA& action, const bool inReader, const b
     // Corner before zone — a corner sits inside Left or Right, so the other order would
     // never reach one.
     const TapZones::Corner corner = TapZones::cornerFor(x, y, width, height);
+
+    // A long press on a link or a word of the page is the page's: the link it lands on, or the word under the finger,
+    // is the more specific target than the third of the glass it sits in -- as a tap on a link beats the page-turn zone
+    // it stands in (EpubReaderActivity::handleLinkTouch). Left unclaimed for the reader's loop(), which takes it.
+    if (corner == TapZones::Corner::None && inReader && screenTakesLongPress != nullptr && screenTakesLongPress(x, y)) {
+      return false;
+    }
 
     // The CORNERS are live on every screen; the five ZONES stay reader-only. The line is
     // drawn on size, not on taste: a zone is a third of the glass and would sit on top of
@@ -219,10 +227,12 @@ bool GestureEventManager::consumeAction(BA& action, const bool inReader, const b
 // gesture". boundAction() is not defined at all, and that is what makes
 // TouchGestures::BINDINGS (400 B of .rodata) and builtinLabelFor() unreachable --
 // SettingsList's gesture loop being the only other user of either.
-bool GestureEventManager::consumeAction(BA& action, const bool inReader, const bool mirrorLeftRight) {
+bool GestureEventManager::consumeAction(BA& action, const bool inReader, const bool mirrorLeftRight,
+                                        bool (*const screenTakesLongPress)(int x, int y)) {
   (void)action;
   (void)inReader;
   (void)mirrorLeftRight;
+  (void)screenTakesLongPress;
   return false;
 }
 

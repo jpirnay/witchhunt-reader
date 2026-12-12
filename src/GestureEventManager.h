@@ -55,7 +55,10 @@ class GestureEventManager {
   // Outside the reader a gesture bound to a reader-scoped action is left
   // unclaimed rather than swallowed, exactly as the button path does.
   // mirrorLeftRight: the page reverses Left and Right, so the left/right swipe zones' directional actions swap.
-  bool consumeAction(CrossPointSettings::BUTTON_ACTION& action, bool inReader, bool mirrorLeftRight = false);
+  // screenTakesLongPress: in the reader, a long press off the corners that it answers true for (in the held
+  // orientation's logical pixels) is left to the screen, unclaimed (Activity::takesLongPressAt()).
+  bool consumeAction(CrossPointSettings::BUTTON_ACTION& action, bool inReader, bool mirrorLeftRight = false,
+                     bool (*screenTakesLongPress)(int x, int y) = nullptr);
 
  private:
   MappedInputManager& input;

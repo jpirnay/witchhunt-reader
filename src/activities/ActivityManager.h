@@ -295,8 +295,11 @@ class ActivityManager {
   // sees only the declaration and checks both sides of main.cpp's condition (as HalCapabilities' predicates do).
 #if CP_TOUCH_UI || defined(CPPCHECK_ANALYSIS)
   bool currentKeepsTouchContacts() const;
+  // The activity on top acts on a long press at (x, y) itself (Activity::takesLongPressAt()).
+  bool currentTakesLongPressAt(int x, int y) const;
 #else
   bool currentKeepsTouchContacts() const { return false; }
+  bool currentTakesLongPressAt(int, int) const { return false; }
 #endif
   bool skipLoopDelay() const;
 
