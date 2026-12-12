@@ -2643,12 +2643,13 @@ void loop() {
           // page. This used to ask isReaderActivity(), which is also true under the reader's menu
           // and TOC -- the refresh went to the reader, which was not drawing, and did nothing.
           //
-          // Everything else re-flushes the frame on the panel. Synced first: displayBuffer() ends
-          // in a buffer swap, so the write buffer holds the frame from TWO refreshes ago, and
-          // flushing it as it stood briefly showed the previous screen.
+          // Everything else re-flushes the frame on the panel, put in the write buffer first:
+          // displayBuffer() ends in a buffer swap, so it holds the frame from TWO refreshes ago, and
+          // flushing it as it stood briefly showed the previous screen. Where the frame is not known
+          // the write buffer goes out as it stands, as before, and the log says so.
           if (!activityManager.handleForcedRefresh(mode)) {
             RenderLock lock;
-            renderer.syncWriteBufferFromDisplayed();
+            activityManager.ensureWriteBufferShowsPanel("Forced refresh");
             renderer.displayBuffer(mode);
           }
           break;

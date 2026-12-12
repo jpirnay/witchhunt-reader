@@ -872,10 +872,15 @@ bool ActivityManager::skipLoopDelay() const { return currentActivity && currentA
 
 bool ActivityManager::currentOwnsSerialInput() const { return currentActivity && currentActivity->ownsSerialInput(); }
 
-void ActivityManager::prepareFramebufferForCapture() {
-  if (currentActivity) {
-    currentActivity->prepareFramebufferForCapture();
-  }
+bool ActivityManager::ensureWriteBufferShowsPanel(const char* what) {
+  if (currentActivity && currentActivity->redrawVisibleFrame()) return true;
+  if (renderer.restoreDisplayedFrame()) return true;
+  // Lent, released, or back from a lend nobody vouched for, until the next full push. The old sync copied the
+  // secondary all the same, which after such a return was the write buffer's frame at that moment, not the panel's.
+  // Debug level: the radio's give-back asks while its block is still lent, on every stop.
+  LOG_DBG("ACT", "%s: the frame on the panel is not known (%s)", what,
+          currentActivity ? currentActivity->getName().c_str() : "no screen");
+  return false;
 }
 
 ScreenshotInfo ActivityManager::screenshotInfo() const {
@@ -997,30 +1002,18 @@ void ActivityManager::dispatchLightPanelGesture() {
   //
   // The empty handler is deliberate: the pop path already requests a repaint of the revealed
   // activity, and the drawer has no result to report.
-  // Put the DISPLAYED frame in the write framebuffer before the drawer composites onto it. Two
-  // steps, because two different things can leave it wrong and neither covers the other:
-  //
-  //  1. syncWriteBufferFromDisplayed() -- displayBuffer() ends in a swap, so on an ordinary screen
-  //     the write buffer holds the frame from two refreshes ago while the secondary holds what is
-  //     on the panel.
-  //  2. prepareFramebufferForCapture() -- step 1 can silently do nothing: its memcpy is gated on
-  //     frameBufferActive, which is null while the reader has the secondary lent to a section
-  //     build or released for a decode. And in the reader the WRITE buffer may hold the
-  //     pre-rendered NEXT page (Background-A draws it there -- renderPageContentOnly, not the
-  //     secondary), which step 1 overwrites only when it actually runs. This is the reader's own
-  //     hook for exactly that ("redraw the visible page here so the capture matches the
-  //     display"), and it re-renders the current page over whatever step 1 left. A no-op on every
-  //     activity that has no pre-render.
-  //
-  // Under a RenderLock and in this order: the screenshot path in main.cpp does the same thing for
-  // the same reason, and step 2 must be able to overwrite what step 1 produced.
+  // Put the DISPLAYED frame in the write framebuffer before the drawer composites onto it. displayBuffer() ends in a
+  // swap, so on an ordinary screen the write buffer holds the frame from two refreshes ago; in the reader it may hold
+  // the pre-rendered NEXT page (Background-A draws it there), which only the reader knows to give up or redraw. The
+  // routine asks the screen first, then the display's copy. Where neither knows the frame (the secondary lent to a
+  // build, or back without a word) the drawer opens over the write buffer as it stands, as it did when the old sync
+  // silently did nothing there.
   {
     RenderLock lock;
-    renderer.syncWriteBufferFromDisplayed();
-    currentActivity->prepareFramebufferForCapture();
+    ensureWriteBufferShowsPanel("Light drawer");
   }
-  // The write buffer now holds the DISPLAYED frame. Anything later in this tick that syncs
-  // again would undo prepareFramebufferForCapture() above and hand the drawer the wrong page.
+  // The write buffer now holds the DISPLAYED frame. Anything later in this tick that copies the display's frame again
+  // would undo the screen's redraw above and hand the drawer the wrong page.
   framebufferPreparedThisTick = true;
 
   if (swiped) mappedInput.suppressTouchContact();
@@ -1306,19 +1299,17 @@ void ActivityManager::showBusyIndicator() {
 
   RenderLock lock;
 
-  // drawBusyIndicator() overlays the frame on screen, which needs syncWriteBufferFromDisplayed()
-  // to be able to find one. Two cases where that is not true, and neither covers the other:
+  // drawBusyIndicator() overlays the frame on screen, so the write buffer must hold it. Two cases:
   //
-  //  - Something earlier in this tick may have prepared the write buffer already
-  //    (dispatchLightPanelGesture does). Syncing again would undo its
-  //    prepareFramebufferForCapture() -- see the pitfall in docs/activity-manager.md -- so tell
-  //    the theme not to.
-  //  - While the secondary is LENT OUT the sync is gated on frameBufferActive and silently does
-  //    nothing, leaving no way to get a correct frame. Skip rather than ship a stale panel.
-  //    hasSecondaryBuffer() cannot tell a borrow from a release (a release seeds the write buffer
-  //    first and would be safe), so this is deliberately conservative.
+  //  - Something earlier in this tick may have put it there already (dispatchLightPanelGesture does). Doing it again
+  //    would undo that screen's redraw -- see the pitfall in docs/activity-manager.md -- so the theme is told not to.
+  //  - Otherwise only the display's copy, where it knows the frame: no screen redraw first, which would cost more than
+  //    the indicator gains (the reader would draw its page again whenever a pre-render was staged). Its write buffer
+  //    is given up to the transition this announces: the reader drops a pre-render when another screen covers it, and
+  //    leaving it drops it too. Where the display does not know the frame (lent, or back from a lend without a word)
+  //    the indicator is skipped rather than drawn over a stale panel.
   const bool alreadyPrepared = framebufferPreparedThisTick;
-  if (!alreadyPrepared && !renderer.hasSecondaryBuffer()) return;
+  if (!alreadyPrepared && !renderer.restoreDisplayedFrame()) return;
 
   const unsigned long start = millis();
   // Through the theme rather than drawn here: GUI owns every other piece of chrome, and
@@ -1328,7 +1319,7 @@ void ActivityManager::showBusyIndicator() {
   // Under a hold, as every popup: the next screen's first frame pays an owed clean, not the indicator.
   {
     const GfxRenderer::CheckpointHold hold(renderer);
-    GUI.drawBusyIndicator(renderer, /*overlayDisplayedFrame=*/!alreadyPrepared, PopupShip::Async);
+    GUI.drawBusyIndicator(renderer, /*overlayDisplayedFrame=*/false, PopupShip::Async);
   }
 
   // The number this feature lives or dies on: what the acknowledgement ADDS to the transition it

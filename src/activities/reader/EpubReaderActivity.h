@@ -1127,7 +1127,8 @@ class EpubReaderActivity final : public Activity {
   // If the frame buffer currently holds a pre-rendered next page, redraw the current page
   // into it (no status bar, no flush). Restores the invariant other activities — notably
   // SleepActivity's OVERLAY mode — rely on when transitioning out of the reader.
-  void restoreCurrentPageToBufferIfPreRendered();
+  // True when a pre-render was staged in the write buffer and the page on the panel is drawn there again.
+  bool restoreCurrentPageToBufferIfPreRendered();
   void renderStatusBar() const;
   // The book percentage and the chapter title the status bar shows; section must be loaded.
   ProgressPpb statusBarBookProgress() const;
@@ -1630,7 +1631,7 @@ class EpubReaderActivity final : public Activity {
   bool skipLoopDelay() override;
   // A pending pre-render leaves the *next* page in the frame buffer; redraw the current page
   // so a screenshot (or any raw frame-buffer capture) matches what the user sees.
-  void prepareFramebufferForCapture() override { restoreCurrentPageToBufferIfPreRendered(); }
+  bool redrawVisibleFrame() override;
   ScreenshotInfo screenshotInfo() const override;
   // " book=<path> spine=<i>/<count> page=<n>/<count> font=<family> font_pt=<size>", then with a
   // section loaded " chapter=<toc title> chapter_page=<n>/<total>[~] percent=<book %>" (1-based;
