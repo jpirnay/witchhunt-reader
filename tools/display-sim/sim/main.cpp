@@ -2,7 +2,7 @@
 // build: the hand-written cases (L1-L4 of docs/future_work/display-buffer-refactor.md, and controls), the A3a
 // acceptance rows, and seeded random walks with a shrunk sequence per distinct failure.
 //
-// usage: sim [--board SUBSTR] [--app pre-A0|A0+A1|A2|A3a|target] [--walks N] [--len L] [--seed S] [--no-cases]
+// usage: sim [--board SUBSTR] [--app pre-A0|A0+A1|A2|A3a|A7|target] [--walks N] [--len L] [--seed S] [--no-cases]
 //            [--trace CASE] [--replay Op[:arg],Op,...]
 // Output: one line per result, "CASE|A3A|WALK|SHRUNK|BOARD ...", made to be grepped and tabulated (run_all.py).
 #include <cstdlib>
