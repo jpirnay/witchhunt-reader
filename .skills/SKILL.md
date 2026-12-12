@@ -23,7 +23,7 @@ figure or device behaviour in a comment, doc or PR text is taken as fact by the 
 | Murphy M3 | `murphy` | `murphy_gh_release`, `murphy_gh_release_rc` | ESP32-S3 | 8 MB | 416×240 UC8253 | CHSC6x | SDMMC |
 | Onyx BOOX Picco | `picco` (`picco_stock` uploads onto Onyx's partition table) | `picco_gh_release`, `picco_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677/SSD2677 | TMA525C | SDMMC |
 | Xteink X4 Classic | `x4c` | `x4c_gh_release`, `x4c_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677/UC8179/UC8279 | no | SDMMC |
-| EEGO Reader A4 | `eego_a4` | `eego_a4_gh_release`, `eego_a4_gh_release_rc` | ESP32-S3 | 8 MB | 768×552 UC8279C | GSLX680 | SPI |
+| EEGO Reader A4 | `eego_a4` | `eego_a4_gh_release`, `eego_a4_gh_release_rc` | ESP32-S3 | 8 MB | 768×552 UC8279C | GSLX680 | SPI, a host of its own |
 | Seeed reTerminal Sticky (experimental) | `sticky` | `sticky_gh_release`, `sticky_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677 | GT911 | SPI, shares the bus with the panel |
 
 CI builds `default`, `x4pro`, `lilygo_t5s3`, `murphy`, `picco`, `x4c` and `eego_a4`, and the experimental `sticky`.
@@ -139,8 +139,10 @@ Reference: `docs/secondary-buffer-management.md`, `docs/grayscale-aa-rendering.m
 - S3 boards never release the secondary buffer. This is enforced centrally through
   `HalCapabilities::keepsSecondaryBuffer()`. After a release call, ask `hasSecondaryBuffer()`; do not
   rely on the return value.
-- On SPI-SD boards the panel and the SD card share one bus. Display entry points take
-  `HalSpiBus::Lock`. Storage takes its own lock, with the SPI lock outermost.
+- Where the SD card is over SPI without a host of its own (`HalCapabilities::cardSharesPanelBus()`: the X3, X4 and
+  Sticky, whose card is on the panel's bus, and the T5S3), card and panel take turns. Display entry points take
+  `HalSpiBus::Lock`. Storage takes its own lock, with the SPI lock outermost. The EEGO A4's card has an SPI host of
+  its own and skips the SPI lock, as the SDMMC boards do.
 - Never assume 800×480 or a fixed orientation. Use `renderer.getScreenWidth()`/`getScreenHeight()` and
   `getOrientedViewableTRBL()`. Four orientations exist.
 

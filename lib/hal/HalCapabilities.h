@@ -199,12 +199,18 @@ inline bool frontStripIsVirtual() { return inputStyle() == BoardConfig::InputSty
 // True when the SD card is reached over SPI, false when the board drives the
 // slot through the native SDMMC peripheral (X4 Pro, X4 Classic).
 //
-// Everything in the SdPins struct -- spiHz, cs, the shared-bus locking -- is
+// Everything in the SdPins struct -- spiHz, cs, separateSpi -- is
 // dead configuration on an SDMMC board, which mounts through SdmmcBlockDevice
 // and never touches those pins. Code that tunes or reports the SPI path must
 // ask this first, or it ends up announcing an SPI clock on a board that has no
-// SD SPI bus.
+// SD SPI bus. Whether the card has to wait for the panel is cardSharesPanelBus().
 inline bool sdUsesSpi() { return BoardConfig::ACTIVE.sdmmc.busWidth == 0; }
+
+// True when card traffic and panel traffic take turns (HalSpiBus::Lock): a card over SPI that the board does not give
+// an SPI host of its own. The X3, the X4 and the Sticky, whose card is on the panel's bus, and the T5S3, whose profile
+// declares no host of its own. False on an SDMMC board, and where the profile does (sd.separateSpi): the EEGO A4's card
+// is on HSPI, its panel on FSPI.
+inline bool cardSharesPanelBus() { return sdUsesSpi() && !BoardConfig::ACTIVE.sd.separateSpi; }
 
 // The MCU pin the ROM samples at reset to choose boot vs. download mode. Holding
 // it LOW while the chip comes out of reset enters ROM download mode, so firmware
@@ -380,12 +386,13 @@ inline bool buildsInPsram() { return keepsSecondaryBuffer(); }
 #endif
 
 // True when an image decode can run through a refresh: nothing it needs is on the bus the waveform holds. The card is
-// not (native SDMMC), and neither is the arena it is lent (PSRAM). Seen on the X4 Pro, and on the Picco since its
-// SE0400 driver defers a refresh: a chapter build laid out its pages 2 to 50 while the first page's single push ran
-// (1.1 s, two waveforms and their power cycles; 2026-11-17). The same on the Murphy since its UC8253 driver defers:
-// a build went from page 1 to page 50 of its chapter's 94 between the trigger of the first page's single push and its
-// end (1.65 s: 0.35 s of reset, init and planes, the HALF waveform, the nudge; 2026-11-17).
-inline bool decodesThroughRefresh() { return !sdUsesSpi() && keepsSecondaryBuffer(); }
+// not (cardSharesPanelBus: native SDMMC, or the A4's SPI host of its own), and neither is the arena it is lent (PSRAM).
+// Seen on the X4 Pro, and on the Picco since its SE0400 driver defers a refresh: a chapter build laid out its pages 2
+// to 50 while the first page's single push ran (1.1 s, two waveforms and their power cycles; 2026-11-17). The same on
+// the Murphy since its UC8253 driver defers: a build went from page 1 to page 50 of its chapter's 94 between the
+// trigger of the first page's single push and its end (1.65 s: 0.35 s of reset, init and planes, the HALF waveform, the
+// nudge; 2026-11-17).
+inline bool decodesThroughRefresh() { return !cardSharesPanelBus() && keepsSecondaryBuffer(); }
 
 // A new font on the reader bars' Layout tab waits for them to close; every other value there is laid out under them at
 // once (EpubReaderActivity's live bars). The C3s: a new family is copied into the flash font area before the chapter

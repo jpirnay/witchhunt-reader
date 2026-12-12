@@ -7,6 +7,7 @@ struct SdmmcPins {
   uint8_t busWidth = 0;  // 0: the card is on the SPI bus, as on the C3 boards
 };
 struct SdPins {
+  bool separateSpi = false;  // true: the card has an SPI host of its own (the EEGO A4)
   uint32_t spiHz = 0;
 };
 struct Profile {

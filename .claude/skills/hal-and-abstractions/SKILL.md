@@ -13,9 +13,9 @@ issue: the HAL's locks are what keep the panel and the SD card from corrupting e
 
 - **SD card:** `Storage` (`HalStorage`) and `HalFile`. Outside `lib/hal`, `FsFile` is an alias of
   `HalFile`. Never use `SdFat`, `SdSpiCard`, `FsBaseFile` or `SDCardManager` directly. Every SD access
-  runs under the storage lock. On SPI-SD boards (`HalCapabilities::sdUsesSpi()`) that lock also takes
-  `HalSpiBus::Lock`, because the panel shares the bus. An unlocked SD transfer during a refresh corrupts SdFat's SPI state
-  and looks like heap corruption.
+  runs under the storage lock. Where the card shares the panel's SPI bus (`HalCapabilities::cardSharesPanelBus()`)
+  that lock also takes `HalSpiBus::Lock`. An unlocked SD transfer during a refresh there corrupts SdFat's SPI state
+  and looks like heap corruption. A card on an SPI host of its own (`sd.separateSpi`: the EEGO A4) or on SDMMC skips it.
 - **Files:** a `HalFile` closes in its destructor. Call `close()` only to release early or to check the
   result, and never on a handle that was never opened (it asserts). Size reads by a cap
   (`readFileToString(module, path, cap, out)`), not with `readFile()`, when the file comes from the user.

@@ -908,7 +908,7 @@ bool HalDisplay::fastRefreshNeedsHostFrame() const { return einkDisplay.fastRefr
 bool HalDisplay::asyncRefreshHoldsFrameBuffer() const { return einkDisplay.asyncRefreshHoldsFrameBuffer(); }
 
 bool HalDisplay::refreshLeavesBusToCard() const {
-  return HalCapabilities::sdUsesSpi() &&
+  return HalCapabilities::cardSharesPanelBus() &&
          BoardConfig::ACTIVE.displayController != BoardConfig::DisplayController::LgfxEpd &&
          !einkDisplay.asyncRefreshHoldsFrameBuffer();
 }

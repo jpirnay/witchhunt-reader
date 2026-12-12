@@ -4,9 +4,10 @@
 // any other instead of aborting the device, an open for writing before it touches the card. A
 // handle never opened keeps its assert. A remove deletes a file the card marks read-only. A path inside a
 // book's cache folder is found from the folder's held handle, which is let go before the folder is removed,
-// moved or grown behind it, on FAT and on exFAT.
+// moved or grown behind it, on FAT and on exFAT. A card takes the panel's bus lock only where it is on the panel's bus.
 // As in HalStorage.cpp: FsFile is SdFat's here, which the test mounts and writes through.
 #define HAL_STORAGE_IMPL
+#include <BoardConfig.h>
 #include <HalClock.h>
 #include <HalSpiBus.h>
 #include <HalStorage.h>
@@ -26,7 +27,11 @@
 
 // --- What HalStorage.cpp links against ---------------------------------------------------------
 
-HalSpiBus::Lock::Lock() {}
+namespace {
+int panelBusLocks = 0;  // HalSpiBus::Lock taken: the turns the card waited for on the panel's bus
+}  // namespace
+
+HalSpiBus::Lock::Lock() { ++panelBusLocks; }
 HalSpiBus::Lock::~Lock() {}
 
 namespace HalClock {
@@ -369,6 +374,39 @@ TEST_F(HalStorageTest, ARemoveLeavesAFolderAsItWas) {
   EXPECT_FALSE(Storage.remove("/Kept"));
   EXPECT_TRUE(vol_.exists("/Kept"));
   EXPECT_EQ(attributes("/Kept") & FS_ATTRIB_READ_ONLY, FS_ATTRIB_READ_ONLY);
+}
+
+// --- Whose turn on the panel's bus (HalCapabilities::cardSharesPanelBus) ---------------------------------------------
+
+// A card on the panel's SPI bus takes turns with it: every card operation takes the bus lock every display call takes
+// (the X3, the X4). A card on a bus of its own does not, so a refresh, whose wait holds that lock, no longer holds the
+// card back (the EEGO A4's card on an SPI host of its own; the SDMMC boards).
+class CardBusTest : public HalStorageTest {
+ protected:
+  void TearDown() override {
+    BoardConfig::ACTIVE.sd.separateSpi = false;
+    BoardConfig::ACTIVE.sdmmc.busWidth = 0;
+    HalStorageTest::TearDown();
+  }
+  // The bus locks a write and a read of one file through Storage take.
+  int locksForAWriteAndARead() {
+    panelBusLocks = 0;
+    write("/book.txt", "page");
+    EXPECT_EQ(read("/book.txt"), "page");
+    return panelBusLocks;
+  }
+};
+
+TEST_F(CardBusTest, ACardOnThePanelsBusTakesItsLock) { EXPECT_GT(locksForAWriteAndARead(), 0); }
+
+TEST_F(CardBusTest, ACardOnAnSpiHostOfItsOwnLeavesThePanelsBusAlone) {
+  BoardConfig::ACTIVE.sd.separateSpi = true;
+  EXPECT_EQ(locksForAWriteAndARead(), 0);
+}
+
+TEST_F(CardBusTest, AnSdmmcCardLeavesThePanelsBusAlone) {
+  BoardConfig::ACTIVE.sdmmc.busWidth = 1;
+  EXPECT_EQ(locksForAWriteAndARead(), 0);
 }
 
 // --- The at-rest cipher of a book cache folder (lib/CacheCipher/CacheCipherFile.h, D2) -------------------------------

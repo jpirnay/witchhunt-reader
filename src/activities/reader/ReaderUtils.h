@@ -332,7 +332,7 @@ class BookOpenRefreshHold {
 inline IndexingPopupGate::Panel indexingPopupPanel(const GfxRenderer& renderer) {
   IndexingPopupGate::Panel p;
   p.asyncRefresh = renderer.supportsAsyncRefresh();
-  p.cardOffPanelBus = !HalCapabilities::sdUsesSpi();
+  p.cardOffPanelBus = !HalCapabilities::cardSharesPanelBus();
   // cppcheck-suppress knownConditionTrueFalse ; a constant of each board: false on a C3 build, true on the X4 Pro
   p.decodesThroughRefresh = HalCapabilities::decodesThroughRefresh();
   p.refreshLeavesBusToCard = renderer.refreshLeavesBusToCard();

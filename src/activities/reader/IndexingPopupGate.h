@@ -25,7 +25,7 @@ struct Panel {
   // GfxRenderer::supportsAsyncRefresh(): the driver returns while the waveform runs, and the output is not inverted
   // (Dark Mode takes the blocking path in the SDK).
   bool asyncRefresh = false;
-  // !HalCapabilities::sdUsesSpi(): the card has a bus of its own (X4 Pro, Picco, Murphy).
+  // !HalCapabilities::cardSharesPanelBus(): the card has a bus of its own (X4 Pro, Picco, Murphy, EEGO A4).
   bool cardOffPanelBus = false;
   // HalCapabilities::decodesThroughRefresh(): the loop task's chapter build runs through any pending refresh.
   bool decodesThroughRefresh = false;
