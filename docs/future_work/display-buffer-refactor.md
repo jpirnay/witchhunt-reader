@@ -111,7 +111,7 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | S4 | SDK | the gray cleanup takes S as baseline only while tracked | #28 | merged 2026-12-10, `becaf004`; not pinned |
 | S5 | SDK | one baseline decision per full-frame refresh | #30 | merged 2026-12-10, `7f47996f`; not pinned |
 | PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; app branch pushed |
-| A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | none | built on a branch, not opened |
+| A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | #1110 | open; X4 acceptance passed 2026-12-12 |
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
 | S6 | SDK | `restoreDisplayedFrame()` | none | not started |
 | A7 | app | overlays ask for the displayed frame | none | not started |
@@ -222,10 +222,10 @@ the X4 uploading RED before every FAST.
 
 ### A3a: one-pass AA through the reader's lends, and the S5 pin (built, no PR)
 
-Branch `perf/reader-keep-lend` (`9985f2cf3`, pushed). It sits on #1083's head from before its master merge
-(`53975e874`) and pins `7f47996f` (S5).
+Branch `perf/reader-keep-lend` (pushed). Master merged into it on 2026-12-12 (`4148fe32d`); it pins the `witchhunt`
+tip `d4fac965`, which holds master's `da900055` and S5's `7f47996f`.
 
-1. Pin `witchhunt` `7f47996f`.
+1. Pin `witchhunt` `d4fac965` (S4 and S5 on top of master's pin).
 2. HAL: a refused "displayed frame" word is logged as an error only where the lend kept the page and nothing shipped
    since (the caller drew while lent). A gray cleanup with no baseline logs a line.
 3. `ScratchLend` ends `PageStaysOnGlass` with `WriteBufferHolds::DisplayedFrame` (`armBuildPageGray`, Book Search).
@@ -243,14 +243,20 @@ stops taking glyph scratch from the heap. The app gets S4 and S5, which closes L
 tip: the one-pass mask is accepted after the keep-lend and the gray pass, on the four X4 ping-pong states and the X3's
 UC8253 (the boards that compose one-pass text), with no hard violation; its walks are clean on all 26 boards.
 
-**Missing, in order.**
-1. Rebase onto master `dd6c16bdd`; re-pin onto the `witchhunt` tip (`d4fac965` holds both `da900055` and S5).
-2. Recheck the audit item on lends during the one-pass mask (under "Open audit findings"): A3a now lends on every
-   page.
-3. The full host suite; the size against master.
-4. X4 acceptance: Fast AA, cross into a chapter that is not laid out so its build page is kept, turn once. The turn
-   logs `One-pass AA (composed)` and the error from item 2 never appears. An X3 smoke run.
-5. Open the PR. CI builds every env.
+**Done since** (2026-12-12):
+- Master merged in and re-pinned onto `d4fac965` (a merge, not a rebase: the branch was pushed).
+- The audit item on lends during the one-pass mask (under "Open audit findings"): no lend is out while the mask is.
+  The prewarm's lend closes in its own block before the page's BW render, and `displayComposedOnePass()` takes no
+  lend between `beginOnePassMask()` and `displayOnePassFrame()`.
+- Host suite: 100 % of 7,983. Size against master in the same worktree (`default`): RAM +8 B, flash +742 B, S4 and S5
+  included.
+
+- X4 acceptance (2026-12-12, `bd54221b4`, Text AA on Fast): two jumps into chapters not laid out yet each kept the
+  build page (`AA owed`); the first turn after it, and every one of the ten turns, logged `One-pass AA (composed)`;
+  every lend's word was taken (`endScratchLend` 3 of 3), no display error. The glass was clean in the stand photos.
+- PR #1110 opened; CI passes on every env.
+
+**Missing.** An X3 smoke run.
 
 A combined X4 test image (A3a, the PP app commits, SDK `dd517cb4`) was built on 2026-12-10 for one flash covering
 A3a's acceptance and PP. It sits on A3a's old base; the PR's own build still has to run.
@@ -431,7 +437,7 @@ full tables in its README):
 
 | Branch | Repo | Head | What |
 |---|---|---|---|
-| `perf/reader-keep-lend` | app | `9985f2cf3` | A3a, pushed, no PR |
+| `perf/reader-keep-lend` | app | `4148fe32d` | A3a, pushed, no PR |
 | `feat/plane-diagnostics` | app | `eff122305` | PP's app side, pushed, no PR |
 | `refactor/sda-readable` | SDK | `dd517cb4` | PP's capability gate, pushed, no PR |
 | `feat/picco-plane-diagnostics` | SDK | `4e6180ca` | parked: the Picco plane reads |
@@ -439,7 +445,7 @@ full tables in its README):
 
 ## Next, in order
 
-1. **A3a:** the five steps under "Missing".
+1. **A3a (#1110):** the X3 smoke run, then the merge.
 2. **PP on the X4:** `check` and `trust`, and the boot log line. Then the SDK PR for `refactor/sda-readable` with the
    app PR for `feat/plane-diagnostics`.
 3. **S6, then A7.** Independent of 1 and 2.

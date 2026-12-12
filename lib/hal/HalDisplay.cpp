@@ -379,6 +379,11 @@ static const char* redSyncedLabel(const bool hasRed, const bool synced) {
 namespace {
 // The holder of a standing lend, if one is out (lendSecondaryBufferStanding).
 StandingLend standingLend;
+// The framebuffer lend out (lendScratch) kept the frame on the glass, and framesShipped() when it began. A refused
+// displayed-frame word is the caller's mistake only for such a lend with nothing shipped since: the framebuffer was
+// then that frame, and drawn into while lent. Any other refusal has nothing to vouch for the word.
+bool scratchLendKeptFrame = false;
+uint32_t scratchLendFrames = 0;
 }  // namespace
 
 bool HalDisplay::releaseSecondaryBuffer() {
@@ -505,7 +510,10 @@ uint8_t* HalDisplay::borrowSecondaryBuffer(size_t* size) {
 uint8_t* HalDisplay::lendScratch(const LendKeeps keeps, size_t* size) {
   if (lendsPsramArena()) return borrowSecondaryBuffer(size);  // moves no frame, whatever the host keeps
   HalSpiBus::Lock spiLock;  // may seed the previous-frame plane, and moves the buffers, as borrowSecondaryBuffer()
+  const bool frameKnown = einkDisplay.displayedFrame() != nullptr;
   uint8_t* buf = einkDisplay.lendScratch(keeps, size);
+  scratchLendKeptFrame = buf && keeps == LendKeeps::DisplayedFrame && frameKnown;
+  scratchLendFrames = framesShipped();
   LOG_INF("FBUF", "lendScratch(%s) -> %d (size=%lu redSynced=%s)",
           keeps == LendKeeps::DisplayedFrame ? "displayed" : "write", buf ? 1 : 0,
           static_cast<unsigned long>(buf && size ? *size : 0),
@@ -523,10 +531,17 @@ bool HalDisplay::endScratchLend(const WriteBufferHolds holds) {
   const bool ok = einkDisplay.endScratchLend(holds);
   const bool tracked = einkDisplay.displayedFrame() != nullptr;
   if (ok && holds == WriteBufferHolds::DisplayedFrame && !tracked) {
-    // The caller said nothing was drawn, and the facade knew otherwise: a draw it cannot see, or a refresh while lent
-    // that left the glass beside the framebuffer. The next FAST takes the plane; the caller's word is the bug.
-    LOG_ERR("FBUF", "endScratchLend: the write buffer is not the frame on the glass; returned as unknown");
+    if (scratchLendKeptFrame && framesShipped() == scratchLendFrames) {
+      // The lend kept the frame on the glass as the framebuffer and nothing went out since, yet the facade refused the
+      // word: drawn into while lent (the digest of FREEINK_CHECK_LEND_STATEMENTS). The caller's word is the bug.
+      LOG_ERR("FBUF", "endScratchLend: the framebuffer was drawn into while lent; returned as unknown");
+    } else {
+      // A lend that began without the frame on the glass, or a gray pass since: nothing vouches for the word, and the
+      // next FAST takes the plane or runs as a HALF. Expected, not a fault.
+      LOG_INF("FBUF", "endScratchLend: nothing vouches for the frame on the glass; returned as unknown");
+    }
   }
+  scratchLendKeptFrame = false;
   LOG_INF("FBUF", "endScratchLend -> %d (tracked=%d)", ok ? 1 : 0, tracked ? 1 : 0);
   return ok;
 }
@@ -696,6 +711,13 @@ void HalDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) {
 
 void HalDisplay::cleanupGrayscaleWithPreviousBuffer() {
   HalSpiBus::Lock spiLock;
+  // The cleanup restores the frame on the glass where the display knows it, and otherwise leaves the driver to resync
+  // on its next push: a HALF on the X4's next turn. The one sign on a device that a lend lost the frame before a gray
+  // pass.
+  if (einkDisplay.displayedFrame() == nullptr) {
+    LOG_INF("FBUF", "gray cleanup without the frame on the glass (hasSecondary=%d): the next push resyncs",
+            einkDisplay.hasSecondaryBuffer() ? 1 : 0);
+  }
   einkDisplay.cleanupGrayscaleWithPreviousBuffer();
 }
 
