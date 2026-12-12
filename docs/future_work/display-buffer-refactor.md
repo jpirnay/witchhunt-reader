@@ -311,9 +311,11 @@ after every `FrameBeingDrawn` return today.
   comes back tracked and the turn into the next chapter goes one-pass on both (two-pass on master); a turn into the
   chapter B is still building hands the build to C. The image lane's lend and the page-turn warm (reached on the X3 by
   turning past the lane's window) come back tracked. No display error and no wrong lend statement in any run.
-  Seen on master too, so not A3's: an X4 one-pass turn from a full text page onto a sparse one leaves a light ghost of
-  the text (A3 adds one such turn, the one after B's last-page build), and a picture page shows the page before it
-  faintly in its dark areas.
+  Ghosts on the X4, the same before #1075 (795088671), at #1075 and on master under the same turns, so older than the
+  refactor: a two-pass turn after a two-pass page leaves the whole previous page dark (the simulator's C5 "gray left":
+  the gray cleanup restores the shown B/W frame as the baseline, where AA pixels count as white, so the next FAST never
+  drives them); a one-pass turn after a page drawn HALF + gray (a jump) leaves a light ghost of its text; a picture page
+  shows the page before faintly in its dark areas. A3 adds one one-pass turn (the one after B's last-page build).
 
 ### S6: `restoreDisplayedFrame()` (SDK #32, merged)
 
