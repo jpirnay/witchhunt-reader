@@ -336,9 +336,11 @@ What each needed in the firmware, beyond its envs:
   here, where it held the next screen up by 1.03 s before. A one-pass page that was not pre-rendered goes out the same
   way (`displayGrayFrameStart`): its push returned after 95 ms instead of 645 ms. A pre-rendered page still blocks
   (`displayGrayscaleFrame`), and a page with pictures has not run this way on the unit. Page turns were no faster for
-  it, and the loop task stayed blocked through the waveform. The likely cause, from the code: every card read takes
-  the panel's bus lock (`HalStorage::sdSharesDisplaySpiBus()`), and the render task holds that lock while it waits out
-  the refresh, though the A4's card has its own SPI host.
+  it, and the loop task stayed blocked through the waveform. It waits in the turn's early power-on
+  (`ReaderUtils::powerPanelForTurn()`), whose `HalDisplay::beginPanelPowerOn()` takes the bus lock that the render task
+  holds while it waits out the refresh: 550 ms a rapid turn, found with a build that logged every lock wait
+  (2026-12-12). The card does not take that lock on the A4 (`HalCapabilities::cardSharesPanelBus()`: it has an SPI
+  host of its own), which on its own changed neither the page turns nor a cold chapter's build.
 
 What ran on 2026-12-11, over USB with the serial test API unless it says otherwise:
 

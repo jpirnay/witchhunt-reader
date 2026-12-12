@@ -280,7 +280,7 @@ HalStorage::HalStorage() {}
 // SDMMC boards (X4 Pro: 1-bit slot 1, CLK41/CMD42/DAT0 40) share nothing with
 // the panel, and neither does the EEGO A4's card on its own SPI host, so
 // serializing their card against panel refreshes is pure contention for no
-// safety benefit: the A4's loop task sat out every page's waveform behind it.
+// safety benefit.
 static bool sdSharesDisplaySpiBus() { return HalCapabilities::cardSharesPanelBus(); }
 
 // begin() and ready() are only called from setup, no need to acquire mutex for them
