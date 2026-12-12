@@ -587,19 +587,19 @@ void DictionaryWordSelectActivity::extractWords() {
 
   if (!words.empty()) {
     if (!rebuild) {
-      int initial = -1;
+      // Start on the middle row's word nearest mid-screen instead of top-left: any word on the
+      // page is then at most half a page of moves away.
+      int initial = closestInRow(rowCount / 2, rowMiddle(renderer, page->isVertical()));
 #if CP_TOUCH_UI
       if (startX_ >= 0) {
         // Opened by a long press: the word under the finger, looked up as soon as loop() sees the words.
         const int readerWidth = renderer.getScreenWidth(renderer.getHeldOrientation());
         const turnedframe::Point at = contentPoint(page->isVertical(), readerWidth, startX_, startY_);
-        initial = wordNear(at.x, at.y);
-        lookUpOnOpen_ = initial >= 0;
+        const int touched = wordNear(at.x, at.y);
+        lookUpOnOpen_ = touched >= 0;
+        if (lookUpOnOpen_) initial = touched;
       }
 #endif
-      // Otherwise start on the middle row's word nearest mid-screen instead of top-left: any
-      // word on the page is then at most half a page of moves away.
-      if (initial < 0) initial = closestInRow(rowCount / 2, rowMiddle(renderer, page->isVertical()));
       if (initial >= 0) selected = initial;
     } else if (selected >= static_cast<int>(words.size())) {
       // Same page, same metrics: the rebuild gives the same words, so this only guards a drift.
