@@ -1077,7 +1077,11 @@ void EpubReaderActivity::loop() {
   // page under it and keeps it up to the reboot; without it, an older post written beside that save or after it (in
   // the restart's delay(50) or image warm pass) would reopen the book on the older page. Try, never wait: a busy lock
   // leaves the post for the next pass, or for writeOwedPageSave() at exit, rather than hold input behind a pass.
-  if (pendingProgressSave.pending.load(std::memory_order_acquire)) {
+  // Nor through a refresh where the card is on SPI: its writes take the bus lock, which the render task holds while it
+  // waits a refresh out, and the loop task would wait there with it: 540 ms a turn pressed during the waveform on the
+  // EEGO A4 (2026-12-12).
+  if (pendingProgressSave.pending.load(std::memory_order_acquire) &&
+      !(HalCapabilities::sdUsesSpi() && renderer.isRefreshPending())) {
     RenderLock lock(RenderLock::Mode::Try);
     if (lock.ownsLock() && pendingProgressSave.pending.exchange(false, std::memory_order_acquire)) {
       saveProgress(pendingProgressSave.spineIndex, pendingProgressSave.page, pendingProgressSave.pageCount);

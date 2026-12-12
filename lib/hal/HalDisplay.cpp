@@ -354,6 +354,11 @@ void HalDisplay::deepSleep() {
 }
 
 void HalDisplay::beginPanelPowerOn() {
+  // The SDK skips the power-on while a refresh is pending, but it decides that under the bus lock, which the render
+  // task holds while it waits that refresh out (completeDisplay). Asked first, so a turn pressed during a waveform does
+  // not park the loop task there: 550 ms a rapid turn on the EEGO A4 (2026-12-12). A stale answer costs no more than
+  // the wait it saves, or a power-on the turn's own refresh does anyway.
+  if (einkDisplay.isRefreshPending()) return;
   HalSpiBus::Lock spiLock;
   einkDisplay.beginPowerOn();
 }
