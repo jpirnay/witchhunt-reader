@@ -111,7 +111,7 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | S4 | SDK | the gray cleanup takes S as baseline only while tracked | #28 | merged 2026-12-10, `becaf004`; not pinned |
 | S5 | SDK | one baseline decision per full-frame refresh | #30 | merged 2026-12-10, `7f47996f`; not pinned |
 | PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; answered on the X4 2026-12-11 (camera suite) |
-| A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | none | built on a branch, master merged 2026-12-12; not opened |
+| A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | #1110 | open; X4 acceptance passed 2026-12-12 |
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
 | S6 | SDK | `restoreDisplayedFrame()` | none | not started |
 | A7 | app | overlays ask for the displayed frame | none | not started |
@@ -256,10 +256,12 @@ UC8253 (the boards that compose one-pass text), with no hard violation; its walk
 - Host suite: 100 % of 7,983. Size against master in the same worktree (`default`): RAM +8 B, flash +742 B, S4 and S5
   included.
 
-**Missing, in order.**
-1. X4 acceptance: Fast AA, cross into a chapter that is not laid out so its build page is kept, turn once. The turn
-   logs `One-pass AA (composed)` and no refused-word error appears. An X3 smoke run.
-2. Open the PR. CI builds every env.
+- X4 acceptance (2026-12-12, `bd54221b4`, Text AA on Fast): two jumps into chapters not laid out yet each kept the
+  build page (`AA owed`); the first turn after it, and every one of the ten turns, logged `One-pass AA (composed)`;
+  every lend's word was taken (`endScratchLend` 3 of 3), no display error. The glass was clean in the stand photos.
+- PR #1110 opened; CI passes on every env.
+
+**Missing.** An X3 smoke run.
 
 A combined X4 test image (A3a, the PP app commits, SDK `dd517cb4`) was built on 2026-12-10 for one flash covering
 A3a's acceptance and PP. It sits on A3a's old base; the PR's own build still has to run.
@@ -458,7 +460,7 @@ full tables in its README):
 
 ## Next, in order
 
-1. **A3a:** the two steps under "Missing".
+1. **A3a (#1110):** the X3 smoke run, then the merge.
 2. **S7's trust part:** its PR after A3a merges (the SDK branch onto `witchhunt` first), and the camera suite against
    the production build on the X4. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
    `feat/plane-diagnostics`) are optional.
