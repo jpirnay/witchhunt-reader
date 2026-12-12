@@ -11,6 +11,7 @@
 #include "../ListController.h"
 #include "OpdsBackTo.h"
 #include "OpdsServerStore.h"
+#include "network/HttpDownloader.h"
 
 /**
  * Activity for browsing and downloading books from an OPDS server, OPDS 1.x (Atom) or 2.0 (JSON).
@@ -95,6 +96,10 @@ class OpdsBookBrowserActivity final : public Activity {
   // Back from the top of the catalog: to backTo.
   void leave();
   void downloadBook(const OpdsEntry& book, const OpdsAcquisitionLink& acquisition);
+  // A download's progress callback: zeroes the bar, redraws it every 3 s, and stops the download when Back is
+  // pressed.
+  HttpDownloader::ProgressCallback downloadProgressCallback();
+  void downloadCoverSidecar(const OpdsEntry& book, const std::string& bookPath);
   void chooseBookFormat(const OpdsEntry& book);
   void fetchOsdTemplate(const std::string& osdUrl);
   void launchSearch();

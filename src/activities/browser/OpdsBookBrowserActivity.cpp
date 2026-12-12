@@ -990,22 +990,9 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
                                acquisition.fileExtension);
   LOG_DBG("OPDS", "Downloading: %s -> %s", downloadUrl.c_str(), filename.c_str());
 
-  uint32_t lastProgressUpdateMs = 0;
   const CatalogLogin login = loginFor(downloadUrl);
-  const auto result = HttpDownloader::downloadToFile(
-      downloadUrl, filename,
-      [this, &lastProgressUpdateMs](const unsigned int downloaded, const unsigned int total) {
-        mappedInput.update();
-        downloadProgress = downloaded;
-        downloadTotal = total;
-        const uint32_t now = millis();
-        if (now - lastProgressUpdateMs >= 3000) {
-          lastProgressUpdateMs = now;
-          requestUpdate(true);
-        }
-        return !mappedInput.wasPressed(MappedInputManager::Button::Back);
-      },
-      login.username, login.password, catalogTlsPolicy());
+  const auto result = HttpDownloader::downloadToFile(downloadUrl, filename, downloadProgressCallback(), login.username,
+                                                     login.password, catalogTlsPolicy());
   // The download read Back by level to abort. Drop the events it left behind, or that same press
   // would reach the catalog afterwards as an event and leave the feed.
   buttonEvents.drain();
@@ -1027,56 +1014,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
 
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
-    if (acquisition.mimeType == "application/epub+zip") {
-      if (!book.imageHref.empty()) {
-        const std::string coverUrl =
-            (book.imageHref.rfind("http", 0) == 0) ? book.imageHref : UrlUtils::buildUrl(server.url, book.imageHref);
-
-        std::string baseFilename = filename;
-        size_t dotPos = baseFilename.find_last_of('.');
-        if (dotPos != std::string::npos) {
-          baseFilename.resize(dotPos);
-        }
-
-        std::string ext = ".jpg";
-        if (book.imageHref.length() >= 4) {
-          std::string lowerHref = book.imageHref.substr(book.imageHref.length() - 4);
-          std::transform(lowerHref.begin(), lowerHref.end(), lowerHref.begin(), ::tolower);
-          if (lowerHref == ".png") {
-            ext = ".png";
-          }
-        }
-        std::string sidecarPath = baseFilename + ext;
-
-        // Reset progress so the bar tracks the cover, not the just-finished book
-        // (otherwise it shows the book's total frozen at 100%).
-        downloadProgress = 0;
-        downloadTotal = 0;
-        requestUpdate(true);
-
-        uint32_t lastCoverProgressMs = 0;
-        const CatalogLogin coverLogin = loginFor(coverUrl);
-        const auto coverDlResult = HttpDownloader::downloadToFile(
-            coverUrl, sidecarPath,
-            [this, &lastCoverProgressMs](const unsigned int downloaded, const unsigned int total) {
-              mappedInput.update();
-              downloadProgress = downloaded;
-              downloadTotal = total;
-              const uint32_t now = millis();
-              if (now - lastCoverProgressMs >= 3000) {  // throttle redraws like the book download
-                lastCoverProgressMs = now;
-                requestUpdate(true);
-              }
-              return !mappedInput.wasPressed(MappedInputManager::Button::Back);
-            },
-            coverLogin.username, coverLogin.password, catalogTlsPolicy());
-        buttonEvents.drain();
-        if (coverDlResult != HttpDownloader::OK) {
-          LOG_ERR("OPDS", "Failed to download cover from %s (err %d)", coverUrl.c_str(), (int)coverDlResult);
-          Storage.remove(sidecarPath.c_str());
-        }
-      }
-    }
+    if (acquisition.mimeType == "application/epub+zip") downloadCoverSidecar(book, filename);
     // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. The
     // shared helper clears every format's cache folder.
     clearBookCacheIfNeeded(filename, BookCache::Keep::ReadingState);
@@ -1095,6 +1033,58 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
     state = BrowserState::ERROR;
     errorMessage = result == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_DOWNLOAD_FAILED);
     requestUpdate();
+  }
+}
+
+HttpDownloader::ProgressCallback OpdsBookBrowserActivity::downloadProgressCallback() {
+  downloadProgress = 0;
+  downloadTotal = 0;
+  return [this, lastUpdateMs = uint32_t{0}](const unsigned int downloaded, const unsigned int total) mutable {
+    mappedInput.update();
+    downloadProgress = downloaded;
+    downloadTotal = total;
+    const uint32_t now = millis();
+    if (now - lastUpdateMs >= 3000) {
+      lastUpdateMs = now;
+      requestUpdate(true);
+    }
+    return !mappedInput.wasPressed(MappedInputManager::Button::Back);
+  };
+}
+
+// The cover an EPUB's entry shows, saved beside the book (docs/sidecar-files.md). A failure loses only the cover.
+void OpdsBookBrowserActivity::downloadCoverSidecar(const OpdsEntry& book, const std::string& bookPath) {
+  if (book.imageHref.empty()) return;
+  const std::string coverUrl =
+      (book.imageHref.rfind("http", 0) == 0) ? book.imageHref : UrlUtils::buildUrl(server.url, book.imageHref);
+
+  std::string baseFilename = bookPath;
+  size_t dotPos = baseFilename.find_last_of('.');
+  if (dotPos != std::string::npos) {
+    baseFilename.resize(dotPos);
+  }
+
+  std::string ext = ".jpg";
+  if (book.imageHref.length() >= 4) {
+    std::string lowerHref = book.imageHref.substr(book.imageHref.length() - 4);
+    std::transform(lowerHref.begin(), lowerHref.end(), lowerHref.begin(), ::tolower);
+    if (lowerHref == ".png") {
+      ext = ".png";
+    }
+  }
+  std::string sidecarPath = baseFilename + ext;
+
+  // The bar starts again for the cover; it would otherwise stand at the book's 100%.
+  auto progress = downloadProgressCallback();
+  requestUpdate(true);
+
+  const CatalogLogin coverLogin = loginFor(coverUrl);
+  const auto coverDlResult = HttpDownloader::downloadToFile(
+      coverUrl, sidecarPath, std::move(progress), coverLogin.username, coverLogin.password, catalogTlsPolicy());
+  buttonEvents.drain();
+  if (coverDlResult != HttpDownloader::OK) {
+    LOG_ERR("OPDS", "Failed to download cover from %s (err %d)", coverUrl.c_str(), (int)coverDlResult);
+    Storage.remove(sidecarPath.c_str());
   }
 }
 
