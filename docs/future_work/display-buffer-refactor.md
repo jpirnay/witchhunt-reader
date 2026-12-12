@@ -339,7 +339,16 @@ one with no trace of the page before. One popup heard "not known": the Indexing 
 after first-open indexing's lend came back without a word (`ReaderActivity`, A5). That return seeds the secondary from
 W, which was synced from the panel just before the lend, so the old copy and W as it stands are the same bytes there.
 The busy indicator left early on Back to Home on both boards, before any of A7's code, so it is still not exercised.
-Not run on a touch board (the light drawer).
+
+On the EEGO A4 (2026-12-12, the PR head `47ebea5d1`; 20 of 20 checks): the light drawer, pulled down from the top edge
+with the next page pre-rendered in W, twice. The reader gave the pre-render up, and the drawer's frame differed from
+the page on the panel only in the drawer's band (rows 22 to 369 of 768); below it, the next page differs from the
+page by over 32,000 pixels, so a drawer composed over the pre-render would have shown. A brightness step (a later
+pass, over the display's copy) redrew only inside the band; Back showed the same page to the pixel, and the next turn
+went on to the next page. The reader bars' Light action gave the same band over the same page. The same 20 checks
+pass on a local merge of #1113 with #1114 on the SDK's `fd1f71b2` (the A4's B/W refresh made asynchronous, SDK #33).
+No caller heard "not known". The standing lend does not apply there: an S3 board keeps its secondary, and the serial
+lend refuses.
 
 ### S7: the baseline model comes from the driver (trust part merged)
 
@@ -350,8 +359,9 @@ Not run on a touch board (the light drawer).
 - The audit items that need the driver's answer: `_oldPlaneCurrent` is set by seeds that the driver ignores (only the
   SSD1677 and PaperMono implement `seedPreviousFrame()`); a Picco FAST with no host frame is noted current while RED
   keeps `_piccoOld`; a FULL with `fullFromPrevious` (no profile) leaves RED holding `prev`.
-- **Merged, the trust part** (SDK #31, `4ab27025`; app #1111, `5fce5c3e4`): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
-  facade hands it no host frame while `oldPlaneCurrent()`, loads RED from S once where it is not, and
+- **Merged, the trust part** (SDK #31, `4ab27025`; app #1111, `5fce5c3e4`): `FastBaseline::OldPlaneKept`, stated by
+  the SSD1677 while ping-pong reads back on. The facade hands it no host frame while `oldPlaneCurrent()`, loads RED
+  from S once where it is not, and
   `fastRefreshNeedsHostFrame()` is false on such an X4, so the reader takes the X3's paths there. The window refresh
   sends the whole frame on a kept plane. The display simulator: 180 of 182 rows unchanged against the tip; the X4
   SSD1677 with ping-pong on, in OTP and set by the driver, one walk better each.
@@ -501,8 +511,9 @@ full tables in its README):
 
 ## Next, in order
 
-1. **A7 (#1113):** its review, then a run on a touch board (the light drawer), which the X3 and X4 runs could not
-   cover.
+1. **A7 (#1113):** its review. The X3, X4 and EEGO A4 runs passed; the busy indicator is still not exercised on a
+   device. #1114 (the A4's asynchronous B/W refresh) touches the same busy-indicator function and pins the SDK past
+   #1113's pin: the text merges by itself, and the second of the two to merge takes `fd1f71b2` for the SDK pointer.
 2. **A3 to A6.**
 3. **The rest of S7**: the other drivers state their baseline.
 4. **A8.**
