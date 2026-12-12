@@ -130,7 +130,8 @@ class HalDisplay {
   void refreshVcom();
   void deepSleep();
   // A page turn's refresh is coming: start the panel's power-on now, so it runs while the page is drawn (the sunlight
-  // fading fix powers the panel down after every refresh). Nothing when the rails are up.
+  // fading fix powers the panel down after every refresh). Nothing when the rails are up, nor while a refresh is still
+  // pending: the call returns without waiting for it.
   void beginPanelPowerOn();
 
   // Access to frame buffer
