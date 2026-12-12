@@ -62,6 +62,10 @@ class HalDisplay {
   // the reader's inline AA -- must ask this rather than infer it from the board,
   // or they pay the plane/gray/restore cost with no overlap to hide it in.
   bool supportsAsyncRefresh() const;
+  // Whether this panel's driver can return while its waveform runs at all: supportsAsyncRefresh() less Dark Mode's
+  // inversion, which turns that off for as long as it lasts. For what a screen offers on this panel (a setting that
+  // pays only with an overlapping refresh), which must not come and go with Dark Mode. False before begin().
+  bool panelRefreshesAsync() const;
   // The gray pass of a two-pass page stays the deferred one on this panel although its refresh can overlap work.
   // A driver that starts to defer moves its panel to the inline pass by that alone (usesDeferredAa() asks
   // supportsAsyncRefresh()), which waits AA_SETTLE_MS for a press before its gray and holds the render lock to its
@@ -72,6 +76,8 @@ class HalDisplay {
   //  - the Murphy's UC8253, whose driver defers as well (Uc8253MurphyDriver::displayStart). With that driver its
   //    two-pass pages took the deferred pass on the device, none the inline one (2026-11-17); it has not been run
   //    inline.
+  //  - the EEGO A4's UC8279C, whose driver defers a B/W refresh (Uc8279cA4Driver::displayStart) since 2026-12-12. Its
+  //    text pages go out in one refresh, and a two-pass page has only ever run the deferred pass.
   // By the SDK's controller identity, so a Picco with an SSD1677 panel keeps the inline pass it has. The X3's UC8253
   // answers true as well, which changes nothing there: it defers for asyncRefreshHoldsFrameBuffer().
   bool keepsDeferredGrayPass() const;
