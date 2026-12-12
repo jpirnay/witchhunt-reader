@@ -59,16 +59,21 @@ The SDK has more drivers (`Ed2208M5Driver`, `EpdiyDriver`, `It8951Driver`, `M5Of
 
 - Two RAM planes, BW (`0x24`) and RED (`0x26`), 48,000 bytes each.
 - A differential (FAST) refresh compares BW, the new frame, against RED, the previous frame. **The
-  host keeps RED current:** each FAST writes the new frame to BW and the facade's previous frame
-  (`prev`, the secondary framebuffer) to RED. That is why this is the one controller where releasing
-  the secondary buffer affects fast refresh.
+  host keeps RED current** unless RAM ping-pong is on (below): each FAST writes the new frame to BW and the
+  facade's previous frame (`prev`, the secondary framebuffer) to RED. That is why this is the one controller
+  where releasing the secondary buffer affects fast refresh.
 - **RAM ping-pong** (`0x37` byte F bit 6, read back with `0x2D`; P 30/47, P 32/47) makes the controller
-  copy the new frame into RED after a mode-2 update, the FAST. It is the counterpart of the UC81xx
+  leave the new frame in RED after a mode-2 update, the FAST. It is the counterpart of the UC81xx
   N2OCP below, and the panel's OTP sets it or not. On the X4 we tested it is on. Cleared by hand, FASTs
   that left RED to the controller put the page before back on the glass (#1067). On the X4,
   `Ssd1677Driver::enableRamPingPong()` reads `0x2D` at `begin()` and, when the OTP leaves the bit off,
   writes `0x37` back with the bytes as read and only that bit set; the boot log's
-  `SSD1677 display options` line gives the bytes and the outcome. The driver still writes RED itself.
+  `SSD1677 display options` line gives the bytes and the outcome. The X4's camera test (2026-12-11) showed that
+  ping-pong **swaps** the planes after each mode-2 update, the custom-LUT refresh included, so RED is the frame
+  just shown. Where the bit reads back on, the driver leaves RED to the controller (`FastBaseline::OldPlaneKept`)
+  and writes it from `prev` only where the facade does not know it current; `fastRefreshNeedsHostFrame()` is
+  then false and the boot log says `FAST baseline: the controller's own`. Record:
+  `docs/design/x4-ram-ping-pong.md`.
 - HALF and FULL set `CTRL1_BYPASS_RED` (`0x21` = `0x40`), so RED is ignored, and write both planes.
 - Refreshes run the built-in OTP waveforms, chosen by the update-sequence byte (`0x22`); the X4
   profile uses `0xFC` for FAST, `0xD7` for HALF and `0xF7` for FULL. A custom 105-byte LUT (`0x32`)
