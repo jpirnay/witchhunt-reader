@@ -290,8 +290,18 @@ allowed.
 - The simulator first showed the driver-set board on the host's path: it fed the model the driver's writes only after
   each call, so the check after the `0x37` write in `begin()` read the bit clear. Register reads now see every write
   sent before them; the tip's rows did not change with that fix.
-- Device runs still owed: the camera suite against this build (today, kept plane, fault), the A3a acceptance on the X4
-  (a kept build page, then one turn logs `One-pass AA (composed)`), and an X3 smoke run.
+- The production build on the owner's X4, on the camera stand (2026-12-12, `bf98a2a9a`, Text AA on Fast), against
+  A3a's build (`bd54221b4`) on the same steps:
+  - boot: `RAM ping-pong on in OTP`, `FAST baseline: the controller's own`;
+  - two jumps into chapters not laid out yet: both builds lent the block (`INCR_RELEASED`, a 48,000-byte arena) with
+    no RED seed. On A3a the first build ran resident (a 10,240-byte arena from the heap) and both seeded RED. The
+    largest free block after the first build: 63,476 bytes, against 40,948 on A3a;
+  - each build page stayed on screen and the next ten turns all went one-pass, as on A3a; no display error line;
+  - reading across a chapter end while the next chapter built: crossed with no RED seed, the page matched after the bars
+    and after six turns back and six on, and the landing page was clean in the stand photo.
+- Device runs still owed: the camera suite against this build (today, kept plane, fault; it needs the suite's
+  diagnostics rebased onto this SDK, with `setTrustEvenIfOff()` for the fault arm), a measured turn with the buffer
+  released on the production path, and an X3 smoke run.
 
 ## Open
 
