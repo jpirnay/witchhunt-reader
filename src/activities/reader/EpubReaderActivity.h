@@ -463,10 +463,12 @@ class EpubReaderActivity final : public Activity {
   // when the buffer comes back gets its gray then (buildThroughGray_). Cleared when the buffer
   // goes back or the build passes to the foreground.
   bool backgroundBuildThrough_ = false;
-  // B's borrow seeded the panel's previous-frame plane (RED) from the frame on screen
-  // (beginBackgroundBorrow), at framesShipped() == backgroundSeedFrame_. Only on a panel whose FAST
-  // refresh diffs against the host's previous frame (the X4); what lets its pages draw FAST while B
-  // holds the buffer.
+  // B's lend kept the page on the glass (quietLendKeeps): with no build-through since, nothing was drawn while it was
+  // out, and the buffer goes back as the frame on the glass (endBackgroundBorrow).
+  bool backgroundLendKeptPage_ = false;
+  // B's lend left the panel's previous-frame plane (RED) holding the frame on screen (beginBackgroundBorrow), at
+  // framesShipped() == backgroundSeedFrame_. Only on a panel whose FAST refresh diffs against the host's previous frame
+  // (the X4); what lets its pages draw FAST while B holds the buffer.
   bool backgroundRedSeeded_ = false;
   uint32_t backgroundSeedFrame_ = 0;
   // A build-through on such a panel turned single-buffer fast differential on for its pages; turned

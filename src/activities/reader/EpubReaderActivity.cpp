@@ -1862,27 +1862,26 @@ bool EpubReaderActivity::beginBackgroundBorrow() {
   if (backgroundBorrowActive_ || secondaryBorrowed_ || !backgroundSection_) {
     return false;  // already lent (to B or to C) — never two arenas over one region
   }
-  // The X4 (a FAST refresh diffs against the host's previous frame) keeps that frame in RED while
-  // the buffer is out, and its return arms the SDK's one-shot that makes the next FAST diff against
-  // RED (FreeInkDisplay::returnSecondaryBuffer). But a FAST refresh given its previous frame writes
-  // RED from it at its start and leaves it there (Ssd1677Driver::displayImpl), so after one -- every
-  // pre-rendered page with AA off -- RED holds the frame BEFORE the one on screen, and the page after
-  // a preempted borrow diffed against that. The secondary holds the frame on screen until something
-  // lends it (a pre-render draws into the write buffer and lends nothing): RED is seeded from it
-  // here, which is also what lets a build-through keep its pages FAST (beginBuildThrough). Where an
-  // image decode has lent and returned it since the page went out, it holds the write buffer's
-  // contents instead, and nothing is seeded, as before. Not the PSRAM arena, which takes no frame.
+  // Lent as ScratchLend's are, but held across ticks. Nothing draws while a quiet borrow is out (every render gives it
+  // back before it draws, an overlay suspends the work first), so it keeps the page on the glass unless a pre-render
+  // waits in the framebuffer (quietLendKeeps). Where a FAST reads the controller's previous-frame plane (the X4's RED),
+  // the lend writes the frame on the glass there first if the plane does not hold it; what lets a build-through keep
+  // its pages FAST (beginBuildThrough). The gate still asks whether that held at the lend: on such a panel, with the
+  // secondary holding the frame on the glass. Not the PSRAM arena, which takes no frame.
   const bool seedRed = BuildThroughGate::seedsRed(buildThroughPanel(), renderer.secondaryHoldsFrameOnScreen());
-  if (seedRed) renderer.syncRedRamFromFrameBuffer();
+  const bool keepsPage = quietLendKeeps() == ScratchLend::Keeps::PageStaysOnGlass;
   size_t borrowedSize = 0;
-  uint8_t* borrowed = renderer.borrowSecondaryBuffer(&borrowedSize);
+  uint8_t* borrowed = renderer.lendScratch(
+      keepsPage ? HalDisplay::LendKeeps::DisplayedFrame : HalDisplay::LendKeeps::WriteBuffer, &borrowedSize);
   if (!borrowed) {
     return false;  // no secondary buffer to lend (X3 baseline, or already released for a C build)
   }
   buildScratch_ = makeUniqueNoThrow<BuildArena>(borrowed, borrowedSize);
   if (!buildScratch_ || !buildScratch_->valid()) {
     buildScratch_.reset();
-    renderer.returnSecondaryBuffer();  // cannot fail: the region never entered the heap
+    // Cannot fail: the region never entered the heap. Nothing was drawn.
+    renderer.endScratchLend(keepsPage ? HalDisplay::WriteBufferHolds::DisplayedFrame
+                                      : HalDisplay::WriteBufferHolds::Unknown);
     return false;
   }
   backgroundSection_->setExternalBuildScratch(buildScratch_.get());
@@ -1890,6 +1889,7 @@ bool EpubReaderActivity::beginBackgroundBorrow() {
   backgroundBorrowActive_ = true;
   backgroundRedSeeded_ = seedRed;
   backgroundSeedFrame_ = renderer.framesShipped();
+  backgroundLendKeptPage_ = keepsPage;
   // Mark AA unavailable while the block is away (renderContents gates on this as well as on
   // hasSecondaryBuffer). Unlike the Background-C borrow this does NOT opt in to single-buffer fast
   // differential: no refresh runs during a quiet borrow, since every render calls
@@ -1928,7 +1928,11 @@ void EpubReaderActivity::endBackgroundBorrow(const bool preemption) {
     }
   }
   buildScratch_.reset();
-  renderer.returnSecondaryBuffer();  // cannot fail: the region never entered the heap
+  // Cannot fail: the region never entered the heap. A borrow that kept the page comes back as the frame on the glass
+  // unless a build-through drew pages while it was out.
+  const bool pageStayed = backgroundLendKeptPage_ && !backgroundBuildThrough_;
+  renderer.endScratchLend(pageStayed ? HalDisplay::WriteBufferHolds::DisplayedFrame
+                                     : HalDisplay::WriteBufferHolds::Unknown);
   if (backgroundBuildThroughFastDiff_) {
     renderer.setSingleBufferFastDiff(false);
     backgroundBuildThroughFastDiff_ = false;
@@ -1936,6 +1940,7 @@ void EpubReaderActivity::endBackgroundBorrow(const bool preemption) {
   backgroundBorrowActive_ = false;
   backgroundBuildThrough_ = false;
   backgroundRedSeeded_ = false;
+  backgroundLendKeptPage_ = false;
   secondaryBorrowed_ = false;
   secondaryBufferDegraded_ = false;
   backgroundBuildPercent_ = -1;
@@ -5735,6 +5740,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       // off when it gives the buffer back (recoverSecondaryBufferIfNeeded).
       backgroundBuildThroughFastDiff_ = false;
       backgroundRedSeeded_ = false;
+      backgroundLendKeptPage_ = false;
       // B's part of the build ends here: read its heap low now, or the monitor stays on for good
       // (endBackgroundBorrow() never runs for a transferred borrow).
       uint32_t lowWhileLent = 0;
