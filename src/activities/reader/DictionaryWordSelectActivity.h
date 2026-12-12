@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "TouchUi.h"  // CP_TOUCH_UI
 #include "activities/Activity.h"
 #include "util/CjkLookupRun.h"
 #include "util/Dictionary.h"
@@ -43,6 +44,21 @@ class DictionaryWordSelectActivity final : public Activity {
         hyphenator(hyphenator) {
     opensAsOverlay_ = true;
   }
+
+  // How far outside a word's box a point still names it (wordNear): about the gap between words and between lines, so a
+  // finger anywhere on a line of text lands on a word. The reader's long-press test uses the same margin
+  // (EpubReaderActivity::pageHasWordAt), so a press it hands over always finds its word here.
+  static constexpr int kPointSlop = 8;
+
+#if CP_TOUCH_UI
+  // Opened by a long press at (x, y), logical pixels in the reader's frame: the cursor starts on the word under it and
+  // that word is looked up at once; closing its definition goes back to the page. With no word there it opens as the
+  // overlay always did. Before the first render.
+  void lookUpWordAt(const int x, const int y) {
+    startX_ = x;
+    startY_ = y;
+  }
+#endif
 
   void onEnter() override;
   void loop() override;
@@ -201,6 +217,10 @@ class DictionaryWordSelectActivity final : public Activity {
   // is grown by 2px for air. Tapping is therefore very slightly tighter than what lights up,
   // and neighbouring words can never claim each other's pixels.
   int wordAt(int px, int py) const;
+#if CP_TOUCH_UI
+  // wordAt, or failing that the word whose box comes nearest the point within kPointSlop; -1 for none.
+  int wordNear(int px, int py) const;
+#endif
 
   // What a tap did to the selection this pass, so loop() can keep its one copy of the
   // move-then-speculate bookkeeping instead of the touch path growing a second one.
@@ -214,7 +234,8 @@ class DictionaryWordSelectActivity final : public Activity {
   // Looks up the selected word and shows its definition. A miss opens "Did you mean"
   // (DictionarySuggestionsActivity) when the dictionary has headwords near it, else the Not found popup.
   // `chosenHeadword`: one picked there, looked up as it is and never offered suggestions again.
-  void performLookup(const char* chosenHeadword = nullptr);
+  // `announce` false: no "Looking up" popup unless the dictionary needs indexing first (a long press's lookup).
+  void performLookup(const char* chosenHeadword = nullptr, bool announce = true);
   // Gives the three arrays and the highlight snapshot back to the heap while a definition is
   // shown; extractWords() builds them again, identically, when the page is drawn on return.
   // `selected` and the speculation fields stay, so the cursor comes back where it was.
@@ -246,6 +267,10 @@ class DictionaryWordSelectActivity final : public Activity {
   // Set by the first successful extractWords(): a later one is a rebuild, which keeps `selected`.
   bool wordsBuiltOnce = false;
   int selected = 0;
+  // lookUpWordAt()'s point, -1 when not opened by a long press; and whether the word under it is still to be looked up.
+  int startX_ = -1;
+  int startY_ = -1;
+  bool lookUpOnOpen_ = false;
   uint16_t rowCount = 0;
 
   Dictionary dict;

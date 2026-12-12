@@ -46,7 +46,7 @@ Then choose the dictionary on the device as usual (**Settings → Reader → Dic
 Two ways to start a lookup while reading:
 
 - Press **Confirm** (the default; can be amended individually under **Settings → Controls → Button Actions**) to open the reader bars, then choose **More → Dictionary**.
-- Or bind **Dictionary** to any button under **Settings → Controls → Button Actions** — or on a touch screen, tap and hold the centre of the page (the default gesture, which can be amended individually under **Settings → Controls → Gesture actions**).
+- Or bind **Dictionary** to any button under **Settings → Controls → Button Actions** — or on a touch screen, hold a finger on a word to look that word up (**Long tap on text**), or on the centre of the page to pick a word (**Long tap centre**). Both are default gestures and can be amended individually under **Settings → Controls → Gesture actions**. A hold on a word looks it up only once a dictionary is chosen; until then it does what its zone does.
 
 Choosing it with no dictionary selected opens the picker rather than reporting the problem, so the setup above can be done from the book.
 

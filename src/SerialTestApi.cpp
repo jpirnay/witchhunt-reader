@@ -2333,10 +2333,9 @@ void cmdLend(std::string_view arg) {
   if (arg == "STANDING") {
     if (lendtest::block.load() != nullptr) return static_cast<void>(reply("LEND_ERROR:held already"));
     RenderLock lock;  // the frame buffers are the render task's
-    // The frame on the panel, then the reader's correction: its pre-rendered next page lives in the write buffer,
-    // which the sync overwrites, and a ready pre-render left behind is shown by the next forward turn as that page.
-    renderer.syncWriteBufferFromDisplayed();
-    activityManager.prepareFramebufferForCapture();
+    // The frame on the panel, as the radio's lend takes it: the reader's pre-rendered next page lives in the write
+    // buffer, and a ready pre-render left behind a copy over it is shown by the next forward turn as that page.
+    activityManager.ensureWriteBufferShowsPanel("LEND STANDING");
     size_t size = 0;
     uint8_t* const lent = renderer.lendSecondaryBufferStanding(&size, &lendtest::onReclaim);
     if (lent == nullptr) return static_cast<void>(reply("LEND_ERROR:refused"));

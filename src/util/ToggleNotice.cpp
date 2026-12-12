@@ -47,11 +47,10 @@ std::string shownText;
 uint32_t presses = 0;
 
 // Over the frame on the panel, as a screenshot takes it (ScreenshotUtil::service): displayBuffer() ends in a swap, so
-// the write buffer is two frames behind, and the reader may have its next page there (prepareFramebufferForCapture()).
-// The caller holds the RenderLock.
+// the write buffer is two frames behind, and the reader may have its next page there. Where the frame is not known the
+// notice still shows, over the write buffer as it stands: it answers a press. The caller holds the RenderLock.
 void paintOverPanel(GfxRenderer& renderer, const char* text) {
-  if (renderer.keepsPreviousFrame()) renderer.syncWriteBufferFromDisplayed();
-  activityManager.prepareFramebufferForCapture();
+  activityManager.ensureWriteBufferShowsPanel("Toggle notice");
   GUI.drawPopup(renderer, text, /*overlayDisplayedFrame=*/false);
 }
 

@@ -62,6 +62,11 @@ enum class Gesture : uint8_t {
   TapCentre,
   TapTop,
   TapBottom,
+  // A long press on a word of the page, wherever it lies: the word is a more specific target than the zone around it.
+  // Off a word (a margin, a blank line, an image) the zone answers. Only the reader resolves words, so it is a
+  // reader-only gesture (Activity::longPressSpotAt()). First of the long taps, so the settings list it above the zones
+  // it takes precedence over.
+  LongTapText,
   LongTapLeft,
   LongTapRight,
   LongTapCentre,
@@ -129,6 +134,8 @@ inline constexpr Binding BINDINGS[] = {
      false},
     {Gesture::TapBottom, &CrossPointSettings::gestTapBottom, StrId::STR_GEST_TAP_BOTTOM, StrId::STR_GEST_TAP_GROUP,
      "gestTapBottom", false},
+    {Gesture::LongTapText, &CrossPointSettings::gestLongTapText, StrId::STR_GEST_LONG_TAP_TEXT,
+     StrId::STR_GEST_LONG_TAP_GROUP, "gestLongTapText", false},
     {Gesture::LongTapLeft, &CrossPointSettings::gestLongTapLeft, StrId::STR_GEST_LONG_TAP_LEFT,
      StrId::STR_GEST_LONG_TAP_GROUP, "gestLongTapLeft", false},
     {Gesture::LongTapRight, &CrossPointSettings::gestLongTapRight, StrId::STR_GEST_LONG_TAP_RIGHT,
@@ -165,32 +172,13 @@ static_assert(sizeof(BINDINGS) / sizeof(BINDINGS[0]) == static_cast<size_t>(Gest
 // enum automatically.
 inline const char* nameOf(const Gesture gesture) {
   static constexpr const char* kNames[] = {
-      "swipe-left",
-      "swipe-right",
-      "swipe-up-left",
-      "swipe-up-right",
-      "swipe-down-left",
-      "swipe-down-right",
-      "swipe-in-left-zone",
-      "swipe-in-right-zone",
-      "tap-left",
-      "tap-right",
-      "tap-centre",
-      "tap-top",
-      "tap-bottom",
-      "longtap-left",
-      "longtap-right",
-      "longtap-centre",
-      "longtap-top",
-      "longtap-bottom",
-      "longtap-top-left",
-      "longtap-top-right",
-      "longtap-bottom-left",
-      "longtap-bottom-right",
-      "pinch-in",
-      "pinch-out",
-      "rotate-cw",
-      "rotate-ccw",
+      "swipe-left",        "swipe-right",         "swipe-up-left",        "swipe-up-right",
+      "swipe-down-left",   "swipe-down-right",    "swipe-in-left-zone",   "swipe-in-right-zone",
+      "tap-left",          "tap-right",           "tap-centre",           "tap-top",
+      "tap-bottom",        "longtap-text",        "longtap-left",         "longtap-right",
+      "longtap-centre",    "longtap-top",         "longtap-bottom",       "longtap-top-left",
+      "longtap-top-right", "longtap-bottom-left", "longtap-bottom-right", "pinch-in",
+      "pinch-out",         "rotate-cw",           "rotate-ccw",
   };
   static_assert(sizeof(kNames) / sizeof(kNames[0]) == static_cast<size_t>(Gesture::Count),
                 "every Gesture needs a trace name");
@@ -251,6 +239,9 @@ inline StrId builtinLabelFor(const Gesture gesture) {
       return invertedTaps ? StrId::STR_BTN_DEF_PREV_PAGE : StrId::STR_BTN_DEF_NEXT_PAGE;
     case Gesture::TapCentre:
       return readerTouchOn ? StrId::STR_BTN_DEF_READER_BARS : StrId::STR_BTN_DEF_NOTHING;
+    case Gesture::LongTapText:
+      // Left alone, a long press on a word is the long press of the zone it lies in.
+      return StrId::STR_BTN_DEF_ZONE_ACTION;
     default:
       // Everything else was dead before gestures existed, so leaving it alone
       // genuinely does nothing.

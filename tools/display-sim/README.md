@@ -49,7 +49,7 @@ results of the tags it runs.
 | Flag | Meaning |
 |---|---|
 | `--board SUBSTR` | only boards whose id contains it |
-| `--app NAME` | one app variant (`pre-A0`, `A0+A1`, `A2`, `A3a`, `target`) |
+| `--app NAME` | one app variant (`pre-A0`, `A0+A1`, `A2`, `A3a`, `A7`, `target`) |
 | `--walks N`, `--len L`, `--seed S` | random walks (`--walks 0`: none) |
 | `--no-cases` | skip the hand cases and the A3a rows |
 | `--trace CASE` | print every refresh of one hand case (`L1-gray`, ...) or A3a row (`a3a-a`, `a3a-b`, `a3a-a-ref`) |
@@ -74,6 +74,7 @@ written yet.
 | `A0+A1` | #1077 and #1078: seed RED and sync the write buffer before those two lends | any SDK |
 | `A2` | #1083: the two lends keep the page (`ScratchLend(PageStaysOnGlass)`) and end `Unknown`; the page prewarm lends `FrameBeingDrawn` after the clear | `lendScratch()` |
 | `A3a` | branch `perf/reader-keep-lend`: the two lends end `DisplayedFrame`; the prewarm keeps the page and clears after | `lendScratch()` |
+| `A7` | branch `feat/overlays-ask-displayed-frame`: A3a's lends; an overlay takes `restoreDisplayedFrame()`, and where it says no draws over the write buffer as it stands, flagged where that is not the frame on the glass | `lendScratch()`, `restoreDisplayedFrame()` |
 | `target` | the end state (A3 to A7): every lend states what it keeps, no seed, sync or fast-diff call from the app; overlays ask `restoreDisplayedFrame()` where the SDK has it | `lendScratch()` |
 
 A new step of the refactor gets a variant: add it to `App` in `sim/Sim.h` and give each operation in `sim/Ops.h` the

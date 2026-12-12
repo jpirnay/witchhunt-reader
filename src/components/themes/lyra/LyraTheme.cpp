@@ -906,7 +906,7 @@ Rect LyraTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   SerialTestApi::notePopup(message);
   // See BaseTheme::drawPopup: overlay the box on the displayed frame unless the caller composed its
   // own full frame into the write buffer.
-  if (overlayDisplayedFrame) renderer.syncWriteBufferFromDisplayed();
+  if (overlayDisplayedFrame) overlayOnDisplayedFrame(renderer, "Popup");
   constexpr int y = 132;
   constexpr int outline = 2;
   int textWidth = 0;

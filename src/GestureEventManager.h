@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CrossPointSettings.h"
+#include "LongPressSpot.h"
 #include "MappedInputManager.h"
 #include "TouchGestures.h"
 
@@ -55,7 +56,15 @@ class GestureEventManager {
   // Outside the reader a gesture bound to a reader-scoped action is left
   // unclaimed rather than swallowed, exactly as the button path does.
   // mirrorLeftRight: the page reverses Left and Right, so the left/right swipe zones' directional actions swap.
-  bool consumeAction(CrossPointSettings::BUTTON_ACTION& action, bool inReader, bool mirrorLeftRight = false);
+  // spotAt: in the reader, what a long press off the corners lands on (Activity::longPressSpotAt()), in the held
+  // orientation's logical pixels. A link stays the screen's, unclaimed; a word goes to "Long tap on text".
+  // `at`: where that gesture landed, for an action that acts on what lies there; x < 0 for every other gesture.
+  struct Point {
+    int x = -1;
+    int y = -1;
+  };
+  bool consumeAction(CrossPointSettings::BUTTON_ACTION& action, Point& at, bool inReader, bool mirrorLeftRight = false,
+                     LongPressSpot (*spotAt)(int x, int y) = nullptr);
 
  private:
   MappedInputManager& input;
@@ -65,4 +74,6 @@ class GestureEventManager {
   // for a reader-scoped action outside the reader — both mean "not ours, leave
   // the contact alone".
   static bool boundAction(TouchGestures::Gesture gesture, CrossPointSettings::BUTTON_ACTION& action, bool inReader);
+  // The "Long tap on text" binding, when it can act on a word: bound, and not to Dictionary with none chosen.
+  static bool textActionApplies(CrossPointSettings::BUTTON_ACTION& action);
 };

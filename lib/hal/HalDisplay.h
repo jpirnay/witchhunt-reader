@@ -141,6 +141,11 @@ class HalDisplay {
   // from two refreshes ago — partial repaints that patch a few regions and
   // re-display must call this first. No-op in single-buffer mode.
   void syncWriteBufferFromActive() const;
+  // The next draw is an overlay on what the panel shows: put that frame in the write buffer and return true, where the
+  // display knows it. Where it does not (the secondary lent or released, or back from a lend or a realloc nobody
+  // vouched for, until the next full push) it changes nothing and returns false: the caller redraws its frame, or draws
+  // over the write buffer as it stands knowing that. Touches no panel RAM. See FreeInkDisplay::restoreDisplayedFrame.
+  bool restoreDisplayedFrame() const;
 
   // Release both frame buffers back to the heap (~52KB on X3, ~48KB on X4 each,
   // so ~104KB / ~96KB total). Call only after the final displayBuffer(); the

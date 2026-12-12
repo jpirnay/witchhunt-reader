@@ -1127,7 +1127,8 @@ class EpubReaderActivity final : public Activity {
   // If the frame buffer currently holds a pre-rendered next page, redraw the current page
   // into it (no status bar, no flush). Restores the invariant other activities — notably
   // SleepActivity's OVERLAY mode — rely on when transitioning out of the reader.
-  void restoreCurrentPageToBufferIfPreRendered();
+  // True when a pre-render was staged in the write buffer and the page on the panel is drawn there again.
+  bool restoreCurrentPageToBufferIfPreRendered();
   void renderStatusBar() const;
   // The book percentage and the chapter title the status bar shows; section must be loaded.
   ProgressPpb statusBarBookProgress() const;
@@ -1217,7 +1218,8 @@ class EpubReaderActivity final : public Activity {
 
   // Open word selection over the current page, or the dictionary picker when no
   // dictionary is configured. Both suspend background work for their duration.
-  void openDictionary();
+  // From a long press, (touchX, touchY) is the point in the reader's frame: the word under it is looked up at once.
+  void openDictionary(int touchX = -1, int touchY = -1);
 
   // Quiesce background work and hold it quiesced until resumeBackgroundWork(),
   // so a lookup does not compete with the look-ahead for a heap that is already
@@ -1566,6 +1568,20 @@ class EpubReaderActivity final : public Activity {
   // including inside one.
   bool handleLinkTouch();
 
+#if CP_TOUCH_UI
+  // The page link under (x, y), logical pixels in the reader's frame: its index in currentPageFootnotes, or -1, also
+  // while the bars, the footnote sheet or the search strip are over the page or the page is still on its way.
+  // longPressSpotAt() and handleLinkLongPress() ask the same question, so the gesture layer leaves exactly the presses
+  // the reader then takes.
+  int pageLinkAt(int x, int y);
+  // A long press on a link, which the gesture layer left to the reader: followed as a tap on it is (a note opens its
+  // sheet). True when it claimed the press.
+  bool handleLinkLongPress();
+  // A word of the page on screen lies under (x, y), within DictionaryWordSelectActivity::kPointSlop of its box: the
+  // overlay then finds the same word (wordNear). Loads the page, as the reader keeps none between draws.
+  bool pageHasWordAt(int x, int y);
+#endif  // CP_TOUCH_UI
+
  public:
   // Both out of line: liveBars_ holds a type this header only declares.
   explicit EpubReaderActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Epub> epub);
@@ -1608,6 +1624,13 @@ class EpubReaderActivity final : public Activity {
   // With the footnote sheet open, the page turns a key is set to (FootnoteSheet::takesAction): they turn the note's
   // pages as they turn the book's (#1007).
   bool takesButtonAction(CrossPointSettings::BUTTON_ACTION action, MappedInputManager::Button button) const override;
+#if CP_TOUCH_UI
+  // A link (Screen: followed in loop(), handleLinkLongPress) or a word of the page (Text: "Long tap on text", which
+  // comes back through onButtonActionAt()).
+  LongPressSpot longPressSpotAt(int x, int y) override;
+  // Dictionary from "Long tap on text" looks up the word at the point; every other action is the button's.
+  void onButtonActionAt(CrossPointSettings::BUTTON_ACTION action, int x, int y) override;
+#endif
   bool mirrorsLeftRight() const override {
     return pageProgressionRtl_.load() && SETTINGS.pageTurnButtons == CrossPointSettings::PAGE_TURN_FOLLOW_BOOK;
   }
@@ -1630,7 +1653,7 @@ class EpubReaderActivity final : public Activity {
   bool skipLoopDelay() override;
   // A pending pre-render leaves the *next* page in the frame buffer; redraw the current page
   // so a screenshot (or any raw frame-buffer capture) matches what the user sees.
-  void prepareFramebufferForCapture() override { restoreCurrentPageToBufferIfPreRendered(); }
+  bool redrawVisibleFrame() override;
   ScreenshotInfo screenshotInfo() const override;
   // " book=<path> spine=<i>/<count> page=<n>/<count> font=<family> font_pt=<size>", then with a
   // section loaded " chapter=<toc title> chapter_page=<n>/<total>[~] percent=<book %>" (1-based;

@@ -1244,6 +1244,14 @@ void EpubReaderActivity::loop() {
   }
 #endif  // CP_TOUCH_UI
 
+#if CP_TOUCH_UI
+  // A long press on a link, which the gesture layer left to the reader (longPressSpotAt): before the tap below, which
+  // the press's lift would otherwise also be.
+  if (handleLinkLongPress()) {
+    return;
+  }
+#endif  // CP_TOUCH_UI
+
   // A tap on a footnote marker or cross-reference follows the link. Tested before the page-turn
   // zones and the menu tap: a marker can sit anywhere on the page, including inside one of them,
   // and it is the more specific target.
@@ -3362,7 +3370,7 @@ bool EpubReaderActivity::resolvePercent(int percent, int& targetSpineIndex, Prog
   return true;
 }
 
-void EpubReaderActivity::openDictionary() {
+void EpubReaderActivity::openDictionary(const int touchX, const int touchY) {
   {
     RenderLock lock(*this);
     if (!section) return;
@@ -3399,21 +3407,26 @@ void EpubReaderActivity::openDictionary() {
   // Before startActivityForResult, which only hands back the borrowed buffer:
   // the overlay wants the heap a completed look-ahead section is sitting on.
   suspendBackgroundWork();
-  startActivityForResult(
-      // The book's patterns, as its section build installs them: a styled definition hyphenates by them.
-      std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInput, std::move(page), effectiveFontId,
-                                                     layout.marginLeft, layout.marginTop,
-                                                     TypographyProfile::forLanguage(epub->getLanguage()).hyphenator),
-      [this](const ActivityResult& result) {
-        resumeBackgroundWork();
-        // A long Confirm on a word searches the book for it.
-        const auto* word = result.isCancelled ? nullptr : std::get_if<WordSearchResult>(&result.data);
-        if (word != nullptr && !word->word.empty()) {
-          openBookSearch(word->word);
-          return;
-        }
-        requestUpdate();
-      });
+  // The book's patterns, as its section build installs them: a styled definition hyphenates by them.
+  auto overlay = std::make_unique<DictionaryWordSelectActivity>(
+      renderer, mappedInput, std::move(page), effectiveFontId, layout.marginLeft, layout.marginTop,
+      TypographyProfile::forLanguage(epub->getLanguage()).hyphenator);
+#if CP_TOUCH_UI
+  if (touchX >= 0) overlay->lookUpWordAt(touchX, touchY);
+#else
+  (void)touchX;
+  (void)touchY;
+#endif
+  startActivityForResult(std::move(overlay), [this](const ActivityResult& result) {
+    resumeBackgroundWork();
+    // A long Confirm on a word searches the book for it.
+    const auto* word = result.isCancelled ? nullptr : std::get_if<WordSearchResult>(&result.data);
+    if (word != nullptr && !word->word.empty()) {
+      openBookSearch(word->word);
+      return;
+    }
+    requestUpdate();
+  });
 }
 
 void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction action) {
@@ -7927,9 +7940,28 @@ const char* EpubReaderActivity::sendPageOnScreen() {
 }
 #endif  // SERIAL_TEST_API
 
-void EpubReaderActivity::restoreCurrentPageToBufferIfPreRendered() {
+bool EpubReaderActivity::redrawVisibleFrame() {
+  // The display's own copy, where it knows the frame on the panel: no page to lay out and no picture to decode. It
+  // overwrote a pre-render staged in the write buffer, which is given up: left ready, the next forward turn showed the
+  // page already on the panel. The forward turn then draws its page afresh.
+  if (renderer.restoreDisplayedFrame()) {
+    if (preRenderedPage.ready || usePreRenderedBuffer) LOG_DBG("ERS", "Displayed frame restored over the pre-render");
+    preRenderedPage.ready = false;
+    preRenderedPlanesStaged_ = false;
+    pendingPreRender = false;
+    usePreRenderedBuffer = false;
+    return true;
+  }
+  // Where the display does not know it (the secondary lent to a build or the radio), the write buffer still holds the
+  // page on the panel, as every borrow syncs before it lends, unless the next page was pre-rendered there: then the
+  // page is drawn again. Not otherwise: during a build of the current section the panel shows the build's page or the
+  // Indexing popup, which a page drawn from the section is not, so the caller hears that the frame is not known.
+  return restoreCurrentPageToBufferIfPreRendered();
+}
+
+bool EpubReaderActivity::restoreCurrentPageToBufferIfPreRendered() {
   if (!preRenderedPage.ready || !section || !epub) {
-    return;
+    return false;
   }
 
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
@@ -7942,7 +7974,7 @@ void EpubReaderActivity::restoreCurrentPageToBufferIfPreRendered() {
 
   auto p = section->loadPageFromSectionFile();
   if (!p) {
-    return;
+    return false;
   }
   renderPageContentOnly(*p, orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft);
   // The page on the panel has its status bar; without it a screenshot, the sleep overlay and the
@@ -7952,6 +7984,7 @@ void EpubReaderActivity::restoreCurrentPageToBufferIfPreRendered() {
   preRenderedPlanesStaged_ = false;
   pendingPreRender = false;
   usePreRenderedBuffer = false;
+  return true;
 }
 
 ScreenshotInfo EpubReaderActivity::screenshotInfo() const {
@@ -8503,6 +8536,90 @@ bool EpubReaderActivity::handleLinkTouch() {
   return true;
 #endif  // CP_TOUCH_UI
 }
+
+#if CP_TOUCH_UI
+LongPressSpot EpubReaderActivity::longPressSpotAt(const int x, const int y) {
+  // The bars, the footnote sheet and the search strip take their own input; a page still on its way has no words yet.
+  if (!mappedInput.hasTouch() || uiOverPage() || readerPhase_ != ReaderPhase::READING) return LongPressSpot::Zone;
+  if (pageLinkAt(x, y) >= 0) return LongPressSpot::Screen;
+  return pageHasWordAt(x, y) ? LongPressSpot::Text : LongPressSpot::Zone;
+}
+
+void EpubReaderActivity::onButtonActionAt(const CrossPointSettings::BUTTON_ACTION action, const int x, const int y) {
+  // The sheet open takes its page turns only (onButtonAction); no long press reaches the page under it anyway.
+  if (action == CrossPointSettings::BTN_DICTIONARY && !liveNote_) {
+    LOG_DBG("ERS", "Word long press at (%d,%d)", x, y);
+    openDictionary(x, y);
+    return;
+  }
+  onButtonAction(action, 0);
+}
+
+int EpubReaderActivity::pageLinkAt(const int x, const int y) {
+  // The bars, the footnote sheet and the search strip take their own input; a page still on its way has no links yet.
+  if (!mappedInput.hasTouch() || uiOverPage() || readerPhase_ != ReaderPhase::READING) return -1;
+  // Bounds-checked against the current list, as handleLinkTouch does: the targets are published on the render task.
+  const int hit = TapTargets::readerLinks().hitTest(x, y);
+  return hit >= 0 && hit < static_cast<int>(currentPageFootnotes.size()) ? hit : -1;
+}
+
+bool EpubReaderActivity::handleLinkLongPress() {
+  int x = 0;
+  int y = 0;
+  // The held orientation, as the gesture layer reads the press it left to us.
+  const auto held = static_cast<touchtransform::Orientation>(renderer.getHeldOrientation());
+  if (!mappedInput.peekScreenLongPressIn(held, x, y)) return false;
+  const int link = pageLinkAt(x, y);
+  if (link < 0) return false;
+  // The lift that ends the contact would otherwise come back as a tap on the page.
+  mappedInput.suppressTouchContact();
+  LOG_DBG("ERS", "Link long press at (%d,%d) -> %s", x, y, currentPageFootnotes[link].href);
+  followLink(static_cast<size_t>(link));
+  return true;
+}
+
+bool EpubReaderActivity::pageHasWordAt(const int x, const int y) {
+  // Under the render lock throughout: the section is the render task's too, and measuring a word reads its font, which
+  // may be a TrueType face the render task is drawing with.
+  RenderLock lock(*this);
+  if (!section) return false;
+  // During a build the on-disk page table is not written yet: the page comes from the in-memory one, as openDictionary
+  // takes it.
+  const std::unique_ptr<Page> page = section->hasActiveBuild()
+                                         ? section->loadPageFromActiveBuild(static_cast<uint16_t>(section->currentPage))
+                                         : section->loadPageFromSectionFile();
+  if (!page) return false;
+  // Where the page is drawn, as sendPageOnScreen and the overlay place it.
+  const RenderLayout layout = computeRenderLayout();
+  const int contentTop = layout.marginTop + ReaderPageLayout::imageOnlyPageYOffset(*page, layout.viewportHeight);
+  const int fontId = getEffectiveReaderFontId();
+  const int screenW = renderer.getScreenWidth(renderer.getHeldOrientation());
+  const bool vertical = page->isVertical();
+  const turnedframe::Offsets origin =
+      vertical ? turnedframe::contentOffsets(screenW, layout.marginLeft, contentTop, page->verticalBlockExtent)
+               : turnedframe::Offsets{layout.marginLeft, contentTop};
+  constexpr int slop = DictionaryWordSelectActivity::kPointSlop;
+  const auto near = [&](const turnedframe::Rect& r) {
+    return x >= r.x - slop && x < r.x + r.width + slop && y >= r.y - slop && y < r.y + r.height + slop;
+  };
+  for (const auto& element : page->elements) {
+    if (element->getTag() != TAG_PageLine) continue;
+    const auto* line = static_cast<const PageLine*>(element.get());
+    const auto& block = line->getBlock();
+    if (!block || !block->valid()) continue;
+    for (uint16_t i = 0; i < block->wordCount(); i++) {
+      const TextBlock::WordBox box = block->wordBox(renderer, i, fontId, line->xPos + origin.x, line->yPos + origin.y);
+      if (box.width <= 0 || box.height <= 0) continue;
+      turnedframe::Rect r{box.x, box.y, box.width, box.height};
+      if (vertical) r = turnedframe::toReader(screenW, r);
+      // Every word is measured: a raised marker or a larger inline size gives a word a band of its own, so no one word
+      // speaks for its line.
+      if (near(r)) return true;
+    }
+  }
+  return false;
+}
+#endif  // CP_TOUCH_UI
 
 void EpubReaderActivity::followLink(const size_t link, const bool pageOnPanel) {
   if (!openFootnoteSheet(link, /*atLastPage=*/false, pageOnPanel)) followLinkDirectly(link);
@@ -9375,7 +9492,9 @@ void EpubReaderActivity::paintLiveOverlay(RenderLock& lock) {
   liveOverlayStale_ = false;
   // The frame on the panel under them: displayBuffer() ends in a swap, so the write buffer is two frames behind. The
   // bars only grow over the page while they are open (a panel closing closes them), so the rest of it is the page.
-  renderer.syncWriteBufferFromDisplayed();
+  // Where the display does not know that frame (its secondary lent to a build or the radio) the last push left it in
+  // the write buffer, with no swap: a pre-render waits for the bars to close (closeLiveBars drops it).
+  renderer.restoreDisplayedFrame();
   drawLiveOverlay();
   // Started, then waited for without the lock, as a page is (renderContents): the loop task takes the bars' input and
   // applies the change they show (serviceLiveBars), and the build slices on where it can run through a refresh
@@ -9466,8 +9585,8 @@ void EpubReaderActivity::onReaderBarsClosed(const ActivityResult& result) {
     case ReaderBarsResult::Action::Light:
 #if CP_TOUCH_UI
       // The page first: the drawer composites over the frame on the panel
-      // (ActivityManager::dispatchLightPanelGesture()), which still holds the bars, and prepareFramebufferForCapture()
-      // only brings back a pre-rendered page. Without this the tab bar stayed under the drawer (T5S3).
+      // (ActivityManager::dispatchLightPanelGesture()), which still holds the bars, and redrawVisibleFrame() gives
+      // back that frame, bars and all. Without this the tab bar stayed under the drawer (T5S3).
       requestUpdateAndWait();
       activityManager.requestLightPanel();
 #else

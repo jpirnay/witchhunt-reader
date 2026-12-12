@@ -222,6 +222,7 @@ void CrossPointSettings::dropUnsupportedActions(CrossPointSettings& settings, co
       &CrossPointSettings::gestTapCentre,
       &CrossPointSettings::gestTapTop,
       &CrossPointSettings::gestTapBottom,
+      &CrossPointSettings::gestLongTapText,
       &CrossPointSettings::gestLongTapLeft,
       &CrossPointSettings::gestLongTapRight,
       &CrossPointSettings::gestLongTapCentre,
