@@ -218,15 +218,18 @@ class Runner {
     if (!lent) return;
     std::memset(lent, 0x55, size);
     const bool fastDiff = through && needsHost && s.app != App::Target;
+    // A build-through draws the pages turned to while it runs: none when it finishes before the next turn, as it often
+    // does on a chapter's last page (backgroundDrewWhileLent_).
+    const int pages = through ? (arg / 3) % 3 : 0;
     if (through) {
       if (fastDiff) s.d.setSingleBufferFastDiff(true);
-      for (int i = 0; i < 1 + arg % 2; ++i) {
+      for (int i = 0; i < pages; ++i) {
         s.draw(fresh(arg));
         s.displayBuffer(Mode::Fast, "build-through page");
       }
     }
 #if SIM_HAS_SCRATCH_LEND
-    if (a3) s.halEndScratchLend(!through);
+    if (a3) s.halEndScratchLend(pages == 0);
 #endif
     if (!a3) s.halReturn();
     if (fastDiff) s.d.setSingleBufferFastDiff(false);

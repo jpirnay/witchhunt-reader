@@ -130,6 +130,8 @@ std::string firstText(const Outcome& o) {
 //       lend    a reader lend that draws nothing (a star parse, an image-lane decode), then a one-pass turn (A3)
 //       bb      Background-B's quiet borrow, then a one-pass turn (A3)
 //       img     row b with the page's picture warm before the prewarm (A3)
+//       bbt     Background-B's borrow with a build-through that finished before a page was turned, then a one-pass
+//               turn (A3)
 // For pre-A0 the "a" row is the bare lend, for A0+A1 the #1077 sequence, for A2 the keep-lend that ends Unknown.
 struct A3aResult {
   bool applicable = false, tracked = false, accepted = false;
@@ -148,7 +150,7 @@ A3aResult a3a(const BoardFactory& make, App app, char row, bool trace) {
   s.draw(s.page(1));
   s.displayBuffer(Mode::Half);
   Bytes popupFrame;
-  if (row == 'b' || row == 'c' || row == 'd' || row == 'e') {
+  if (row == 'b' || row == 'c' || row == 'd' || row == 'e' || row == 'f') {
     // A reader page shown the composed way, then the lend the row is about.
     s.clear();
     if (!s.onePassPage(s.page(2), Mode::Fast)) {
@@ -160,6 +162,8 @@ A3aResult a3a(const BoardFactory& make, App app, char row, bool trace) {
       r.readerLend(2);  // even: no pre-render waits
     } else if (row == 'd') {
       r.backgroundBorrow(1);  // 1 % 3 != 0: quiet
+    } else if (row == 'f') {
+      r.backgroundBorrow(0);  // 0 % 3 == 0: a build-through, (0 / 3) % 3 == 0: no page turned while it runs
     } else {
       if (row == 'e') r.imageWarmLend();
       r.prewarmLend();
@@ -321,11 +325,12 @@ int main(int argc, char** argv) {
               o.stats.planeWrites);
         }
 #if SIM_DUAL
-        for (char row : {'r', 'a', 'b', 'c', 'd', 'e'}) {
+        for (char row : {'r', 'a', 'b', 'c', 'd', 'e', 'f'}) {
           const std::string rid = row == 'r'   ? "a-ref"
                                   : row == 'c' ? "lend"
                                   : row == 'd' ? "bb"
                                   : row == 'e' ? "img"
+                                  : row == 'f' ? "bbt"
                                                : std::string(1, row);
           const A3aResult res = a3a(make, app, row, traceCase == "a3a-" + rid);
           if (!res.applicable) {

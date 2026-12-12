@@ -52,7 +52,7 @@ results of the tags it runs.
 | `--app NAME` | one app variant (`pre-A0`, `A0+A1`, `A2`, `A3a`, `A7`, `A3`, `target`) |
 | `--walks N`, `--len L`, `--seed S` | random walks (`--walks 0`: none) |
 | `--no-cases` | skip the hand cases and the A3a rows |
-| `--trace CASE` | print every refresh of one hand case (`L1-gray`, ...) or A3a row (`a3a-a`, `a3a-b`, `a3a-a-ref`, `a3a-lend`, `a3a-bb`, `a3a-img`) |
+| `--trace CASE` | print every refresh of one hand case (`L1-gray`, ...) or A3a row (`a3a-a`, `a3a-b`, `a3a-a-ref`, `a3a-lend`, `a3a-bb`, `a3a-img`, `a3a-bbt`) |
 | `--replay Op[:arg],Op,...` | run one sequence and trace it; a shrunk sequence from the summary pastes in with ` > ` replaced by `,` |
 
 Per-process choices: `SIM_STICKY=ssd2677` (the Sticky's driver caches its probe; `run_all.py` runs both),
@@ -166,13 +166,14 @@ supports; a board without a feature skips its operation in the hand cases.
 | `StandingLend` | Bluetooth's standing lend (`BleRadio`) |
 | `SeedRed`, `InvertToggle` | `syncRedRamFromFrameBuffer`; Dark Mode on or off and the redraw |
 | `ReaderLend` | a reader lend that draws nothing (star parse, image lane, note capture); an odd argument stages a pre-render first and shows it after |
-| `BackgroundBorrow` | Background-B's borrow, quiet or with build-through pages where `BuildThroughGate::mayBegin` lets it |
+| `BackgroundBorrow` | Background-B's borrow, quiet or with a build-through where `BuildThroughGate::mayBegin` lets it; a build-through draws none, one or two pages |
 | `ImagePage` | `RenderedPage` with the picture warm's lend before the prewarm (`EpubReaderActivity::renderContents`) |
 
 The hand cases are L1 to L4 of the handover, in their variants, and seven controls (17 in all). The A3a rows are
 `a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
 whose prewarm lends), and for A3 `lend` (a reader lend that draws nothing), `bb` (Background-B's quiet borrow) and
-`img` (row `b` with the picture warm first), each followed by a one-pass turn. Each row reports whether the facade
+`img` (row `b` with the picture warm first) and `bbt` (Background-B's borrow with a build-through that ends before
+any page is turned), each followed by a one-pass turn. Each row reports whether the facade
 still tracks the displayed frame, whether `beginOnePassMask()` accepted, the hard violations, gray left outside the
 new page, and popup ink left on the glass.
 
@@ -207,10 +208,10 @@ states, the X3 UC8253); the other 21 print `n/a`. On pin and tip, `A3a` and `tar
 `beginOnePassMask()` accepts in rows `a` and `b`; `pre-A0`, `A0+A1` and `A2` lose it and go two-pass, as today. No
 variant leaves a hard violation in the rows except `pre-A0`'s row `a` on pin: the L1 shape, on all five.
 
-**A3 rows and walks** (master's pin `87a63380`). In rows `lend`, `bb` and `img` the `A3` variant keeps the displayed
-frame and `beginOnePassMask()` accepts on all five; `A7` loses it and goes two-pass, leaving 1,077 gray pixels on the
-X4 and 1,074 on the X3. `A3`'s walks fail on no board; `A7`'s fail 10 to 11 of 200 on each of the eight C3 boards, an
-overlay drawn over a write buffer the display does not know.
+**A3 rows and walks** (master's pin `0761be1d`). In rows `lend`, `bb`, `img` and `bbt` the `A3` variant keeps the
+displayed frame and `beginOnePassMask()` accepts on all five; `A7` loses it and goes two-pass, leaving 1,077 gray
+pixels on the X4 and 1,074 on the X3. `A3`'s walks fail on no board; `A7`'s fail 11 to 14 of 200 on each of the eight
+C3 boards, an overlay drawn over a write buffer the display does not know.
 
 **The `target` walks** fail through a lend that keeps the displayed frame (`lendScratch(DisplayedFrame)`) taken while
 a deferred async FAST is pending, followed by pushes while lent: the first such push diffs against the wrong plane
