@@ -295,14 +295,25 @@ after every `FrameBeingDrawn` return today.
 - The picture warm in `renderContents` writes the image caches alone (`ScopedCacheOnlyImageWrites`, as the lane does)
   and its lend keeps the page; the clear before its return goes.
 - Background-B lends through `lendScratch()` instead of seeding RED and borrowing. Its return says `DisplayedFrame`
-  where it kept the page and no build-through drew pages while it was out: a quiet borrow draws nothing (every render
-  gives the block back first, an overlay suspends the work), and B starts only with no refresh pending. The gate still
-  reads `backgroundRedSeeded_`, computed as before; its RED terms are A8's.
+  where it kept the page and no page was drawn while it was out (`backgroundDrewWhileLent_`, set where
+  `recoverSecondaryBufferIfNeeded` lets a build-through page draw). A quiet borrow draws nothing (every render gives
+  the block back first, an overlay suspends the work), and B starts only with no refresh pending. A build-through
+  alone does not make the return unknown: armed on a chapter's last pages, it often finishes with no page turned (X4:
+  the first device run returned it unknown, and the turn into the next chapter went two-pass). The gate still reads
+  `backgroundRedSeeded_`, computed as before; its RED terms are A8's.
 - The display simulator's variant `A3` (three operations: `ReaderLend`, `BackgroundBorrow`, `ImagePage`, and rows
-  `lend`, `bb`, `img`): on the X4 SSD1677 in its four ping-pong states and the X3 UC8253 the frame stays tracked
-  through each and the next turn goes one-pass, where `A7` loses it, goes two-pass and leaves 1,077 gray pixels on
-  the X4 and 1,074 on the X3. Its walks fail on no board; `A7`'s fail 10 to 11 of 200 on each C3 board (an overlay
-  over a write buffer the display does not know).
+  `lend`, `bb`, `img`, `bbt`, the last a build-through that draws no page), on SDK `0761be1d`: on the X4 SSD1677 in its
+  four ping-pong states and the X3 UC8253 the frame stays tracked through each and the next turn goes one-pass, where
+  `A7` loses it, goes two-pass and leaves 1,077 gray pixels on the X4 and 1,074 on the X3. Its walks fail on no board;
+  `A7`'s fail 11 to 14 of 200 on each C3 board (an overlay over a write buffer the display does not know).
+- Device runs, X4 (camera) and X3 (log): a bookmark's parse lends the displayed frame and gets it back tracked; the
+  starred page drawn again after four turns on and four back differs by no pixel. B's build on a chapter's last page
+  comes back tracked and the turn into the next chapter goes one-pass on both (two-pass on master); a turn into the
+  chapter B is still building hands the build to C. The image lane's lend and the page-turn warm (reached on the X3 by
+  turning past the lane's window) come back tracked. No display error and no wrong lend statement in any run.
+  Seen on master too, so not A3's: an X4 one-pass turn from a full text page onto a sparse one leaves a light ghost of
+  the text (A3 adds one such turn, the one after B's last-page build), and a picture page shows the page before it
+  faintly in its dark areas.
 
 ### S6: `restoreDisplayedFrame()` (SDK #32, merged)
 
