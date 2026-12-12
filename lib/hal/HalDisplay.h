@@ -76,6 +76,8 @@ class HalDisplay {
   //  - the Murphy's UC8253, whose driver defers as well (Uc8253MurphyDriver::displayStart). With that driver its
   //    two-pass pages took the deferred pass on the device, none the inline one (2026-11-17); it has not been run
   //    inline.
+  //  - the EEGO A4's UC8279C, whose driver defers a B/W refresh (Uc8279cA4Driver::displayStart) since 2026-12-12. Its
+  //    text pages go out in one refresh, and a two-pass page has only ever run the deferred pass.
   // By the SDK's controller identity, so a Picco with an SSD1677 panel keeps the inline pass it has. The X3's UC8253
   // answers true as well, which changes nothing there: it defers for asyncRefreshHoldsFrameBuffer().
   bool keepsDeferredGrayPass() const;

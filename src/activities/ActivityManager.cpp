@@ -1259,9 +1259,9 @@ void ActivityManager::dispatchHintStripTap() {
 void ActivityManager::showBusyIndicator() {
   if (!SETTINGS.showBusyIndicator) return;
   // Only where the refresh can return while its waveform runs. A blocking one holds the transition up by the whole
-  // waveform before its work even starts: on the EEGO A4, whose driver has no async split, 0.8-1.0 s on every screen
-  // that opened (2026-12-12). The settings row is gone on such a panel (SettingRequires::AsyncRefreshPanel); this
-  // also covers Dark Mode, whose inversion makes every panel's refresh blocking (HalDisplay::supportsAsyncRefresh).
+  // waveform before its work even starts: 1.03 s before a pushed screen started on the EEGO A4 while its driver still
+  // blocked (2026-12-12). The settings row is gone on such a panel (SettingRequires::AsyncRefreshPanel); this also
+  // covers Dark Mode, whose inversion makes every panel's refresh blocking (HalDisplay::supportsAsyncRefresh).
   if (!renderer.supportsAsyncRefresh()) return;
   // The Pop branch above logs and clears pendingAction when currentActivity is null WITHOUT
   // requesting a render, so an indicator painted for it would sit on the panel with nothing

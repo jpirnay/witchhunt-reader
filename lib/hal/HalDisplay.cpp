@@ -665,7 +665,8 @@ bool HalDisplay::panelRefreshesAsync() const { return einkDisplay.panelSupportsA
 
 bool HalDisplay::keepsDeferredGrayPass() const {
   const char* const controller = einkDisplay.getControllerName();
-  return controller != nullptr && (strcmp(controller, "SSD2677") == 0 || strcmp(controller, "UC8253") == 0);
+  return controller != nullptr && (strcmp(controller, "SSD2677") == 0 || strcmp(controller, "UC8253") == 0 ||
+                                   strcmp(controller, "UC8279C") == 0);
 }
 
 void HalDisplay::finishDisplayAsync() {
