@@ -33,14 +33,21 @@ enum class OpKind : uint8_t {
   StandingLend,       // BLE's standing lend with pushes while it is out (BleRadio.cpp:186-203, :234-241)
   SeedRed,            // HalDisplay::syncRedRamFromFrameBuffer alone
   InvertToggle,       // Dark Mode on or off (ActivityManager::applyOutputPolarity), then the screen's redraw, HALF
+  ReaderLend,         // a reader lend that draws nothing: a star parse, an image-lane decode, a note's capture
+               // (EpubReaderActivity::quietLendKeeps); with an odd arg a pre-render waits in the write buffer and
+               // the turn shows it after the lend
+  BackgroundBorrow,  // Background-B's borrow (beginBackgroundBorrow, endBackgroundBorrow): quiet, or with build-through
+                     // pages pushed while it is out (arg % 3 == 0, where BuildThroughGate::mayBegin lets it)
+  ImagePage,         // a rendered page with a picture to warm (renderContents): the warm's lend, then RenderedPage
   Count
 };
 inline const char* name(OpKind k) {
   static const char* const names[] = {
-      "PageFast",          "PageHalf",          "PageFull",       "PageFastAsync", "PageFastDeferred", "RenderedPage",
-      "GrayPass",          "GrayAbortLsb",      "GrayAbortMsb",   "GrayOverFrame", "OnePassPage",      "GrayFramePage",
-      "Overlay",           "LendBuildPageGray", "LendSearchStep", "LendScreen",    "GlyphLendPage",    "ReleaseSession",
-      "LendDuringRefresh", "StandingLend",      "SeedRed",        "InvertToggle"};
+      "PageFast",     "PageHalf",      "PageFull",       "PageFastAsync",     "PageFastDeferred",
+      "RenderedPage", "GrayPass",      "GrayAbortLsb",   "GrayAbortMsb",      "GrayOverFrame",
+      "OnePassPage",  "GrayFramePage", "Overlay",        "LendBuildPageGray", "LendSearchStep",
+      "LendScreen",   "GlyphLendPage", "ReleaseSession", "LendDuringRefresh", "StandingLend",
+      "SeedRed",      "InvertToggle",  "ReaderLend",     "BackgroundBorrow",  "ImagePage"};
   return names[int(k)];
 }
 struct Op {
@@ -70,7 +77,7 @@ class Runner {
   void lendPageStays(bool fixedSite, uint8_t scribble) {
 #if SIM_DUAL
 #if SIM_HAS_SCRATCH_LEND
-    if (fixedSite && (s.app == App::A2 || s.app == App::A3a || s.app == App::A7 || s.app == App::Target)) {
+    if (fixedSite && s.app != App::PreA0 && s.app != App::A0A1) {
       size_t size = 0;
       uint8_t* lent = s.halLendScratch(true, &size);
       if (!lent) return;
@@ -96,7 +103,7 @@ class Runner {
   void prewarmLend() {
 #if SIM_DUAL
 #if SIM_HAS_SCRATCH_LEND
-    if (s.app == App::A2 || s.app == App::A3a || s.app == App::A7 || s.app == App::Target) {
+    if (s.app != App::PreA0 && s.app != App::A0A1) {
       const bool keeps = s.app != App::A2;
       if (!keeps) s.clear();
       size_t size = 0;
@@ -121,6 +128,114 @@ class Runner {
 #endif
   }
 
+  // The reader's lends that draw nothing: from A3 on they keep the page unless a pre-render waits in the write buffer
+  // (quietLendKeeps), and come back saying so; before, the frame being drawn and Unknown (LentSecondary before A2).
+  bool keepsQuietLends() const { return s.app == App::A3 || s.app == App::Target; }
+  void readerLend(uint8_t arg) {
+#if SIM_DUAL
+    const bool staged = (arg & 1) != 0;
+    Bytes pre;
+    if (staged) {
+      pre = fresh(arg);
+      s.draw(pre);  // the pre-render: drawn, not shown
+    }
+    quietLend(!staged, 0x66);
+    if (staged) {
+      const int lost = countDiff(s.writeBuffer(), pre);
+      if (lost) s.flag(Violation::Kind::Overlay, lost, "pre-render under a lend");
+      s.displayBuffer(Mode::Fast, "pre-rendered turn");
+    }
+#endif
+  }
+  void quietLend(bool mayKeepPage, uint8_t scribble) {
+#if SIM_DUAL
+    size_t size = 0;
+#if SIM_HAS_SCRATCH_LEND
+    if (s.app != App::PreA0 && s.app != App::A0A1) {
+      const bool keeps = keepsQuietLends() && mayKeepPage;
+      uint8_t* lent = s.halLendScratch(keeps, &size);
+      if (!lent) return;
+      std::memset(lent, scribble, size);
+      s.halEndScratchLend(keeps);
+      return;
+    }
+#endif
+    uint8_t* lent = s.halBorrow(&size);
+    if (!lent) return;
+    std::memset(lent, scribble, size);
+    s.halReturn();
+#endif
+  }
+  // renderContents' picture warm, before the prewarm. Before A3 the decode drew into the framebuffer, which was cleared
+  // before the lend went back; from A3 it writes the caches alone and the lend keeps the page.
+  void imageWarmLend() {
+#if SIM_DUAL
+    if (keepsQuietLends()) {
+      quietLend(true, 0x99);
+      return;
+    }
+    size_t size = 0;
+#if SIM_HAS_SCRATCH_LEND
+    const bool scratch = s.app != App::PreA0 && s.app != App::A0A1;
+    uint8_t* lent = scratch ? s.halLendScratch(false, &size) : s.halBorrow(&size);
+#else
+    uint8_t* lent = s.halBorrow(&size);
+#endif
+    if (!lent) return;
+    std::memset(lent, 0x99, size);
+    s.drawBox(0x99);  // the decode's pixels
+    s.clear();
+#if SIM_HAS_SCRATCH_LEND
+    if (scratch) {
+      s.halEndScratchLend(false);
+      return;
+    }
+#endif
+    s.halReturn();
+#endif
+  }
+  // EpubReaderActivity::beginBackgroundBorrow / beginBuildThrough / endBackgroundBorrow. Before A3: seed RED where the
+  // gate says (BuildThroughGate::seedsRed), borrow, return. From A3: lendScratch keeping the page, and back as the
+  // frame on the glass unless a build-through drew pages. The target makes no fast-diff call of its own.
+  void backgroundBorrow(uint8_t arg) {
+#if SIM_DUAL
+    // B starts only under the render lock with no refresh pending (lookAheadMayRun, stepBackgroundSectionBuild): it
+    // waits for the one in flight to finish.
+    s.finishAsync();
+    const bool needsHost = s.d.fastRefreshNeedsHostFrame();
+    const bool seedRed = needsHost && !s.lendsPsramArena() && s.d.secondaryHoldsFrameOnScreen();
+    const bool through = arg % 3 == 0 && (!needsHost || (!s.lendsPsramArena() && seedRed));
+    const bool a3 = keepsQuietLends();
+    size_t size = 0;
+    uint8_t* lent = nullptr;
+#if SIM_HAS_SCRATCH_LEND
+    if (a3) lent = s.halLendScratch(true, &size);
+#endif
+    if (!a3) {
+      if (seedRed) s.halSyncRed();
+      lent = s.halBorrow(&size);
+    }
+    if (!lent) return;
+    std::memset(lent, 0x55, size);
+    const bool fastDiff = through && needsHost && s.app != App::Target;
+    // A build-through draws the pages turned to while it runs: none when it finishes before the next turn, as it often
+    // does on a chapter's last page (backgroundDrewWhileLent_).
+    const int pages = through ? (arg / 3) % 3 : 0;
+    if (through) {
+      if (fastDiff) s.d.setSingleBufferFastDiff(true);
+      for (int i = 0; i < pages; ++i) {
+        s.draw(fresh(arg));
+        s.displayBuffer(Mode::Fast, "build-through page");
+      }
+    }
+#if SIM_HAS_SCRATCH_LEND
+    if (a3) s.halEndScratchLend(pages == 0);
+#endif
+    if (!a3) s.halReturn();
+    if (fastDiff) s.d.setSingleBufferFastDiff(false);
+#endif
+  }
+
   bool supported(OpKind k) {
     switch (k) {
       case OpKind::GrayPass:
@@ -140,6 +255,8 @@ class Runner {
       case OpKind::ReleaseSession:
       case OpKind::LendDuringRefresh:
       case OpKind::StandingLend:
+      case OpKind::ReaderLend:
+      case OpKind::BackgroundBorrow:
         return false;
 #endif
       default:
@@ -238,6 +355,19 @@ class Runner {
         s.draw(fresh(op.arg));
         s.displayBuffer(Mode::Half);
         break;
+      case OpKind::ReaderLend:
+        readerLend(op.arg);
+        break;
+      case OpKind::BackgroundBorrow:
+        backgroundBorrow(op.arg);
+        break;
+      case OpKind::ImagePage:
+        imageWarmLend();
+        prewarmLend();
+        s.draw(fresh(op.arg));
+        s.triggerAsync(Mode::Fast);
+        s.finishAsync();
+        break;
       case OpKind::Count:
         break;
     }
@@ -250,7 +380,7 @@ class Runner {
   // not the frame on the glass. The target: "if (!restoreDisplayedFrame()) redraw", where the SDK has it.
   void overlayBase(const char* where) {
 #if SIM_HAS_RESTORE_DISPLAYED_FRAME && SIM_DUAL
-    if (s.app == App::A7) {
+    if (s.app == App::A7 || s.app == App::A3) {
       s.d.restoreDisplayedFrame();
       const int wrong = countDiff(s.writeBuffer(), s.shown);
       if (wrong) s.flag(Violation::Kind::Overlay, wrong, where);

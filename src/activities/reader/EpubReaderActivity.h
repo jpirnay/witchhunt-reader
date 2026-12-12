@@ -7,6 +7,7 @@
 #include <Epub/LineSpacing.h>
 #include <Epub/Section.h>
 #include <Epub/blocks/DecodeFailures.h>
+#include <ScratchLend.h>
 
 #include <array>
 #include <atomic>
@@ -462,10 +463,17 @@ class EpubReaderActivity final : public Activity {
   // when the buffer comes back gets its gray then (buildThroughGray_). Cleared when the buffer
   // goes back or the build passes to the foreground.
   bool backgroundBuildThrough_ = false;
-  // B's borrow seeded the panel's previous-frame plane (RED) from the frame on screen
-  // (beginBackgroundBorrow), at framesShipped() == backgroundSeedFrame_. Only on a panel whose FAST
-  // refresh diffs against the host's previous frame (the X4); what lets its pages draw FAST while B
-  // holds the buffer.
+  // B's lend kept the page on the glass (quietLendKeeps): unless a page was drawn while it was out, the buffer goes
+  // back as the frame on the glass (endBackgroundBorrow).
+  bool backgroundLendKeptPage_ = false;
+  // A render drew while B held the lend: a build-through page (recoverSecondaryBufferIfNeeded keeps the lend for it).
+  // Every other render takes the buffer back before it draws. Not the build-through itself: armed on a chapter's last
+  // pages, it often finishes with no page turned, and the page on the glass is still the one the lend kept (X4,
+  // 2026-12-12: the turn after such a build went two-pass).
+  bool backgroundDrewWhileLent_ = false;
+  // B's lend left the panel's previous-frame plane (RED) holding the frame on screen (beginBackgroundBorrow), at
+  // framesShipped() == backgroundSeedFrame_. Only on a panel whose FAST refresh diffs against the host's previous frame
+  // (the X4); what lets its pages draw FAST while B holds the buffer.
   bool backgroundRedSeeded_ = false;
   uint32_t backgroundSeedFrame_ = 0;
   // A build-through on such a panel turned single-buffer fast differential on for its pages; turned
@@ -986,6 +994,9 @@ class EpubReaderActivity final : public Activity {
   bool stepImageLaneDuringBuild();
   // Background-C's arena where its build holds the buffer, or nullptr: a decode beside it works above its cursor.
   BuildArena* arenaOfBuildHoldingBuffer() const;
+  // What a lend that draws nothing keeps (a star parse, a decode into the image caches, a note's capture, B's quiet
+  // borrow): the page on the glass, unless the framebuffer holds a page staged for the next turn, which has to stay.
+  ScratchLend::Keeps quietLendKeeps() const;
   // A decode would be cut short or hold up a press: a gesture is in flight, or a page has only just moved.
   bool imageLaneMustWait() const;
   // Whether a decode here also writes the page's grey caches.

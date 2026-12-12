@@ -942,10 +942,11 @@ void EpubReaderActivity::onExit() {
 
   // A star made since the reader was last idle has no XPath yet: name its text now, or a relayout before the next open
   // would leave it on its page number (StarAnchoring). One chapter parse a star, and there is rarely more than one.
-  // In the secondary framebuffer when it can be lent (the page is back in the framebuffer, which seeds it on return),
-  // else on the heap: the last chance before the book closes.
+  // In the secondary framebuffer when it can be lent, else on the heap: the last chance before the book closes. The
+  // lend keeps the page on the glass, so the secondary comes back as that frame; lent as the frame being drawn, it came
+  // back seeded from a write buffer two frames behind wherever no pre-render was put back above.
   if (epub && StarAnchoring::parseOwed(bookmarkStore, nullptr, -1)) {
-    ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn);
+    ScratchLend lend(renderer, quietLendKeeps());
     while (StarAnchoring::parseNext(bookmarkStore, epub, nullptr, -1, lend.arena()) == StarAnchoring::Work::Parsed) {
     }
   }
@@ -1491,7 +1492,7 @@ bool EpubReaderActivity::stepStarredPages() {
     // X3 has been measured with less contiguous heap than the inflate ring's 32 KB. Out with Background-B, or
     // released, the buffer is waited for. Lent only for a parse: a lend is not free (the buffer comes back seeded from
     // the framebuffer).
-    ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn);
+    ScratchLend lend(renderer, quietLendKeeps());
     if (!lend.arena()) return false;
     HalPowerManager::Lock powerLock;  // full clock, as for the image lane's decodes
     StarAnchoring::parseNext(bookmarkStore, epub, section.get(), currentSpineIndex, lend.arena());
@@ -1861,27 +1862,26 @@ bool EpubReaderActivity::beginBackgroundBorrow() {
   if (backgroundBorrowActive_ || secondaryBorrowed_ || !backgroundSection_) {
     return false;  // already lent (to B or to C) — never two arenas over one region
   }
-  // The X4 (a FAST refresh diffs against the host's previous frame) keeps that frame in RED while
-  // the buffer is out, and its return arms the SDK's one-shot that makes the next FAST diff against
-  // RED (FreeInkDisplay::returnSecondaryBuffer). But a FAST refresh given its previous frame writes
-  // RED from it at its start and leaves it there (Ssd1677Driver::displayImpl), so after one -- every
-  // pre-rendered page with AA off -- RED holds the frame BEFORE the one on screen, and the page after
-  // a preempted borrow diffed against that. The secondary holds the frame on screen until something
-  // lends it (a pre-render draws into the write buffer and lends nothing): RED is seeded from it
-  // here, which is also what lets a build-through keep its pages FAST (beginBuildThrough). Where an
-  // image decode has lent and returned it since the page went out, it holds the write buffer's
-  // contents instead, and nothing is seeded, as before. Not the PSRAM arena, which takes no frame.
+  // Lent as ScratchLend's are, but held across ticks. Nothing draws while a quiet borrow is out (every render gives it
+  // back before it draws, an overlay suspends the work first), so it keeps the page on the glass unless a pre-render
+  // waits in the framebuffer (quietLendKeeps). Where a FAST reads the controller's previous-frame plane (the X4's RED),
+  // the lend writes the frame on the glass there first if the plane does not hold it; what lets a build-through keep
+  // its pages FAST (beginBuildThrough). The gate still asks whether that held at the lend: on such a panel, with the
+  // secondary holding the frame on the glass. Not the PSRAM arena, which takes no frame.
   const bool seedRed = BuildThroughGate::seedsRed(buildThroughPanel(), renderer.secondaryHoldsFrameOnScreen());
-  if (seedRed) renderer.syncRedRamFromFrameBuffer();
+  const bool keepsPage = quietLendKeeps() == ScratchLend::Keeps::PageStaysOnGlass;
   size_t borrowedSize = 0;
-  uint8_t* borrowed = renderer.borrowSecondaryBuffer(&borrowedSize);
+  uint8_t* borrowed = renderer.lendScratch(
+      keepsPage ? HalDisplay::LendKeeps::DisplayedFrame : HalDisplay::LendKeeps::WriteBuffer, &borrowedSize);
   if (!borrowed) {
     return false;  // no secondary buffer to lend (X3 baseline, or already released for a C build)
   }
   buildScratch_ = makeUniqueNoThrow<BuildArena>(borrowed, borrowedSize);
   if (!buildScratch_ || !buildScratch_->valid()) {
     buildScratch_.reset();
-    renderer.returnSecondaryBuffer();  // cannot fail: the region never entered the heap
+    // Cannot fail: the region never entered the heap. Nothing was drawn.
+    renderer.endScratchLend(keepsPage ? HalDisplay::WriteBufferHolds::DisplayedFrame
+                                      : HalDisplay::WriteBufferHolds::Unknown);
     return false;
   }
   backgroundSection_->setExternalBuildScratch(buildScratch_.get());
@@ -1889,6 +1889,8 @@ bool EpubReaderActivity::beginBackgroundBorrow() {
   backgroundBorrowActive_ = true;
   backgroundRedSeeded_ = seedRed;
   backgroundSeedFrame_ = renderer.framesShipped();
+  backgroundLendKeptPage_ = keepsPage;
+  backgroundDrewWhileLent_ = false;
   // Mark AA unavailable while the block is away (renderContents gates on this as well as on
   // hasSecondaryBuffer). Unlike the Background-C borrow this does NOT opt in to single-buffer fast
   // differential: no refresh runs during a quiet borrow, since every render calls
@@ -1927,7 +1929,11 @@ void EpubReaderActivity::endBackgroundBorrow(const bool preemption) {
     }
   }
   buildScratch_.reset();
-  renderer.returnSecondaryBuffer();  // cannot fail: the region never entered the heap
+  // Cannot fail: the region never entered the heap. A borrow that kept the page comes back as the frame on the glass
+  // unless a build-through page was drawn while it was out.
+  const bool pageStayed = backgroundLendKeptPage_ && !backgroundDrewWhileLent_;
+  renderer.endScratchLend(pageStayed ? HalDisplay::WriteBufferHolds::DisplayedFrame
+                                     : HalDisplay::WriteBufferHolds::Unknown);
   if (backgroundBuildThroughFastDiff_) {
     renderer.setSingleBufferFastDiff(false);
     backgroundBuildThroughFastDiff_ = false;
@@ -1935,6 +1941,8 @@ void EpubReaderActivity::endBackgroundBorrow(const bool preemption) {
   backgroundBorrowActive_ = false;
   backgroundBuildThrough_ = false;
   backgroundRedSeeded_ = false;
+  backgroundLendKeptPage_ = false;
+  backgroundDrewWhileLent_ = false;
   secondaryBorrowed_ = false;
   secondaryBufferDegraded_ = false;
   backgroundBuildPercent_ = -1;
@@ -2411,6 +2419,13 @@ BuildArena* EpubReaderActivity::arenaOfBuildHoldingBuffer() const {
   return held && buildScratch_ && buildScratch_->valid() ? buildScratch_.get() : nullptr;
 }
 
+ScratchLend::Keeps EpubReaderActivity::quietLendKeeps() const {
+  // Keeping the page lends the framebuffer's block, which holds an older frame, and makes the page the framebuffer
+  // (ScratchLend): a page pre-rendered there would be gone, and its turn would show the page on the glass again.
+  return (preRenderedPage.ready || usePreRenderedBuffer) ? ScratchLend::Keeps::FrameBeingDrawn
+                                                         : ScratchLend::Keeps::PageStaysOnGlass;
+}
+
 bool EpubReaderActivity::stepImageLaneDuringBuild() {
   if (RenderLock::peek()) return false;
   RenderLock lock;
@@ -2562,7 +2577,7 @@ bool EpubReaderActivity::warmPageForImageLane(const Page& page, const int spine,
   const int contentTop = layout.marginTop + ReaderPageLayout::imageOnlyPageYOffset(page, viewportHeight);
 
   const bool building = section && section->hasActiveBuild();
-  ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn, arenaOfBuildHoldingBuffer());
+  ScratchLend lend(renderer, quietLendKeeps(), arenaOfBuildHoldingBuffer());
   BuildArena* const arena = lend.arena();
   if (!arena) return false;
   // Full clock: a waveform wait downclocks unless someone holds it up.
@@ -3787,7 +3802,7 @@ EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const ui
     if (anchor.xpath.empty() || anchor.mappingFailed) return target;
     // Else its XPath, in the secondary framebuffer, as stepStarredPages() parses. The page drawn next is the one
     // jumped to, not one patched over the page on screen.
-    ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn);
+    ScratchLend lend(renderer, quietLendKeeps());
     offset = StarAnchoring::textOffset(bookmarkStore, *index, epub, lend.arena());
     if (!offset) return target;
   }
@@ -4879,6 +4894,7 @@ void EpubReaderActivity::recoverSecondaryBufferIfNeeded(const HalDisplay::WriteB
               section->currentPage + 1, section->pageCount, backgroundBuildSpineIndex_);
     }
     if (backgroundBuildThrough_ && (nextChapter || backgroundBuildSpineIndex_ == currentSpineIndex)) {
+      backgroundDrewWhileLent_ = true;  // this render draws into the framebuffer the lend left in place
       return;
     }
   }
@@ -5727,6 +5743,8 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       // off when it gives the buffer back (recoverSecondaryBufferIfNeeded).
       backgroundBuildThroughFastDiff_ = false;
       backgroundRedSeeded_ = false;
+      backgroundLendKeptPage_ = false;
+      backgroundDrewWhileLent_ = false;
       // B's part of the build ends here: read its heap low now, or the monitor stays on for good
       // (endBackgroundBorrow() never runs for a transferred borrow).
       uint32_t lowWhileLent = 0;
@@ -6883,9 +6901,14 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // Release stays as the fallback for when there is nothing to lend (already released for a C
   // build, or no secondary buffer at all), so the previous behaviour is intact on those paths.
   // See docs/memory-allocation-strategy.md §9.3.
+  //
+  // The decode writes the image caches alone (ScopedCacheOnlyImageWrites, as the image lane's), and the page is drawn
+  // from them below: the lend keeps the page on the glass, as the prewarm's does, and the secondary comes back as that
+  // frame. A decode that drew into the framebuffer too had it cleared before the block went back, and the secondary
+  // came back unknown on every page with a picture to decode.
   std::optional<ScratchLend> warmLend;
   if (imageProcessingActive_ && renderer.hasSecondaryBuffer()) {
-    warmLend.emplace(renderer, ScratchLend::Keeps::FrameBeingDrawn);
+    warmLend.emplace(renderer, quietLendKeeps());
     if (!warmLend->arena()) {
       warmLend.reset();
       releasedSecondaryForWarm = renderer.releaseSecondaryBuffer();
@@ -6898,13 +6921,10 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     // Scoped so the arena is uninstalled before the borrow is returned below — a stale
     // image_scratch pointer into a region the display owns again would be a use-after-free.
     image_scratch::ScopedArena warmScratchScope(warmScratch);
+    GfxRenderer::ScopedCacheOnlyImageWrites cacheOnly(renderer);
     ladder = warmImagesClimbingLadder(*page, orientedMarginLeft, contentTop, warmForceLoad, warmGrayscaleImageCache,
                                       warmScratch, /*drawsPage=*/true);
   }
-  // The borrow is returned after clearScreen() below, not here: returnSecondaryBuffer() seeds the
-  // restored buffer from the live framebuffer, and right now that still holds the decode's
-  // side-effect pixels. Returning after the clear seeds it clean instead.
-  //
   // Image decode (JPEG/PNG) is the deepest, most heap-hungry work in a render pass
   // and the prime suspect for the lazy multi_heap poisoning assert. Check here, right
   // after the warm/decode pass, so corruption is attributed to the decode rather than
@@ -6933,10 +6953,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     // overloaded over the cover"). The displayed frame is gone from both host buffers after the
     // release, so the controller's retained RED RAM is the only correct baseline — leave it intact.
   }
-  // The decode drew into the framebuffer: cleared before the block goes back, which seeds the secondary from it. Unlike
-  // the release path this cannot fail, so there is no eviction and no restart branch. A page with no warm keeps the
-  // framebuffer as it is until the prewarm's lend is over: that lend keeps the frame on the glass (below).
-  if (imageProcessingActive_) renderer.clearScreen();
+  // Unlike the release path the return cannot fail: no eviction, no restart branch.
   imageProcessingActive_ = false;
   warmLend.reset();
   if (finishLadder(ladder)) {
@@ -8687,11 +8704,13 @@ bool EpubReaderActivity::openFootnoteSheet(const size_t link, const bool atLastP
     if (section) {
       // A note in a chapter not yet opened comes out of the archive, through a 32 KB inflate ring: more than a C3's
       // reading heap has in one block (X3, The Anarchy's 163 KB notes chapter: OOM, and the link was followed instead).
-      // So the secondary framebuffer is lent for it, as for a build. The staged page work goes first and the displayed
-      // frame is put in the write buffer, which seeds the buffer when it comes back: the sheet is painted over it.
+      // So the secondary framebuffer is lent for it, as for a build. The staged page work goes first, and the lend
+      // keeps the page on the glass: the buffer comes back as that frame, which the sheet is painted over
+      // (paintLiveOverlay). Where the display no longer knows the frame the secondary is lent instead, and the write
+      // buffer keeps the copy the sync put there.
       prepareForOverlay("FootnoteSheet");
       renderer.syncWriteBufferFromDisplayed();
-      ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn, arenaOfBuildHoldingBuffer());
+      ScratchLend lend(renderer, quietLendKeeps(), arenaOfBuildHoldingBuffer());
       captured = FootnotePreviews::captureNote(*epub, currentSpineIndex, entry.href, markup, lend.arena());
       lend.giveBack();
       // The page under the sheet, for where its marker stands and which of its lines an edge would cut. During an
