@@ -916,7 +916,10 @@ bool HalDisplay::ramPingPongOn() const { return einkDisplay.ramPingPongOn(); }
 
 bool HalDisplay::setTrustRamPingPong(bool on, bool evenIfOff) {
   HalSpiBus::Lock spiLock;  // a refresh still owed its finish is finished first
-  return einkDisplay.setTrustRamPingPong(on, evenIfOff);
+  // The SDK trusts a plane that reads on by default; leaving it to the controller while ping-pong reads off is the
+  // camera suite's forced fault, a diagnostics call of its own.
+  einkDisplay.setTrustEvenIfOff(on && evenIfOff);
+  return einkDisplay.setTrustRamPingPong(on);
 }
 
 bool HalDisplay::trustsRamPingPong() const { return einkDisplay.trustsRamPingPong(); }

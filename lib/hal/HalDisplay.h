@@ -379,8 +379,9 @@ class HalDisplay {
   // Writes the ping-pong bit and reads it back; true when it reads as asked. A restart sets it again.
   bool setRamPingPong(bool on);
   bool ramPingPongOn() const;
-  // While ping-pong reads on: no RED writes around a FAST, and fastRefreshNeedsHostFrame() false, so the reader
-  // treats the X4 as the X3. Returns trustsRamPingPong().
+  // While ping-pong reads on the SDK leaves RED to the controller (on by default since the kept-plane baseline), and
+  // fastRefreshNeedsHostFrame() is false, so the reader treats the X4 as the X3. Off: the host writes RED around every
+  // FAST, as before. Returns trustsRamPingPong().
   // `evenIfOff`: also while ping-pong reads off (the fault the camera suite forces).
   bool setTrustRamPingPong(bool on, bool evenIfOff = false);
   bool trustsRamPingPong() const;

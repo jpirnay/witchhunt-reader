@@ -7,9 +7,10 @@ answer no as well as yes: the X4 on the camera stand, a `default` build with the
 
 Each arm sets the panel up one way and runs the same steps:
 
-  today       ping-pong as the boot leaves it (on), the driver writing RED from the host's frame as it ships
-  trust       ping-pong on, the driver writing no RED before or after a FAST, the reader treating the X4 as the X3
-              (EPD:TRUST:ON): the claim under test
+  today       ping-pong on, the trust off (EPD:TRUST:OFF): the driver writes RED from the host's frame around every
+              FAST and the reader plans as for an X4 whose RED the host loads, as before the kept-plane baseline
+  trust       ping-pong on, the trust on (EPD:TRUST:ON, what a kept-plane build boots with): RED is left to the
+              controller where the facade knows it current, and the reader treats the X4 as the X3
   fault       ping-pong off and still no RED writes (EPD:TRUST:FORCE): nothing keeps RED, so the glass has to go
               wrong. If it does not, the suite cannot see what it is looking for and its pass means nothing.
   hostwrites  ping-pong off, the driver writing RED (today's code on a panel whose bit is off): clean glass, RED
@@ -33,7 +34,7 @@ The steps:
   freed       the second framebuffer given back to the heap (EPD:BUFFER:FREE) and 10 turns without it: heap, refresh
               modes, read-back, a photograph.
   idle        a page left for 40 s (the CPU at 10 MHz, the panel's rails down), then a turn.
-  reboot      a restart: ping-pong is on again and trust off; trust on, three turns, read-back.
+  reboot      a restart: ping-pong and the trust as the boot leaves them; trust on, three turns, read-back.
   session     (today and trust) three chapter crossings on a fresh copy with the owner's Text Anti-Aliasing: how
               the builds took the buffer, how many FASTs became HALFs, page times, the lowest heap.
 
