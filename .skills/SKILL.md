@@ -117,7 +117,7 @@ Reference: `docs/activity-manager.md`, `docs/background-rendering.md`.
 - A buried activity keeps its resources but gets no `loop()`. An activity that has lent out a shared
   resource (the secondary framebuffer) hands it back in `startActivityForResult()`.
 - `Activity.h` documents the hooks (`preventAutoSleep`, `keepAwake`, `handleForcedRefresh`,
-  `prepareFramebufferForCapture`, `outputPolarity`, ...). Override only what the screen needs.
+  `redrawVisibleFrame`, `outputPolarity`, ...). Override only what the screen needs.
 
 ### Framebuffers and the panel
 
@@ -126,9 +126,12 @@ Reference: `docs/secondary-buffer-management.md`, `docs/grayscale-aa-rendering.m
 
 - There are two buffers: the write buffer and the secondary (previously displayed) buffer.
   `displayBuffer()` ends with a swap, so afterwards the write buffer holds the frame from two refreshes
-  ago. A partial repaint that patches regions and displays again must call
-  `renderer.syncWriteBufferFromDisplayed()` first. Sync before reading pixels back as well. Correct
-  examples: `BookInfoActivity.cpp`, `FileBrowserActivity.cpp`, `BaseTheme::drawPopup`.
+  ago. A repaint that draws over what is shown and displays again must first put that frame in the write
+  buffer: `renderer.restoreDisplayedFrame()`, which returns false and copies nothing where the display does
+  not know which frame is on the panel (lent, released, back from a lend without a word): redraw then. From
+  outside a screen's render (an overlay, a capture, a lend) call
+  `activityManager.ensureWriteBufferShowsPanel()`, which asks the screen's `redrawVisibleFrame()` first.
+  The same before reading pixels back. Correct examples: `BaseTheme::drawPopup`, `ScreenshotUtil::service`.
 - The secondary buffer is lent to background work (section builds, the next-page pre-render, first-open
   indexing, cover decodes). Before a borrow whose next draw may be an overlay, sync at the call site. Do
   not sync inside `borrowSecondaryBuffer()`, because the reader's pre-rendered page lives there. Prefer

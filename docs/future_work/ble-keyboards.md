@@ -228,8 +228,8 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       on a turn: reclaim 27 ms, build 3.7 s, radio on 7.3 s and linked by 10.5 s after the press, two presses lost in
       between; a reopened book reclaims too (87-186 ms), relinked 8-14 s after the open; sleep reclaims (177-186 ms).
       Text AA is skipped while the block is lent (turns 1.09 s, against 1.23 s with AA). The lend first drops the
-      reader's pre-rendered page (`prepareFramebufferForCapture()`), or the next turn showed the page on screen. Flash
-      +401 KB (98 % of the slot, six map pages; link-time optimisation has since given four pages back,
+      reader's pre-rendered page (its capture hook, now `redrawVisibleFrame()`), or the next turn showed the page on
+      screen. Flash +401 KB (98 % of the slot, six map pages; link-time optimisation has since given four pages back,
       `docs/design/lto.md`), static RAM +9.1 KB. (The X4 was still untested at #963; it was
       validated in step 7.6 below.)
    4. The radio back after a build, once the page is on the glass (merged, #964): the block is taken again as soon as it

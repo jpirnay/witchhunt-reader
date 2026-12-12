@@ -151,11 +151,14 @@ class Activity {
   // steal bytes from the activity's byte stream. Default: false.
   virtual bool ownsSerialInput() const { return false; }
 
-  // Called before something captures the raw frame buffer (e.g. a screenshot) outside the
-  // normal render flow. An activity that may leave content other than what is on screen in
-  // the frame buffer (e.g. the reader's pre-rendered next page) must redraw the visible page
-  // here so the capture matches the display. Default is a no-op.
-  virtual void prepareFramebufferForCapture() {}
+  // Something is about to draw over the frame on the panel, or take it, outside the render flow: the light drawer, the
+  // busy indicator, a toggle notice, a screenshot, a lend that seeds the secondary from the write buffer. Put that
+  // frame in the write buffer and return true, or return false and leave it to the display's own copy, which
+  // ActivityManager::ensureWriteBufferShowsPanel() takes next where the display knows it. Override where the write
+  // buffer can hold something of the screen's own that the copy would overwrite unseen (the EPUB reader's pre-rendered
+  // next page). Called by the manager on the loop task under the render lock, never from the screen's own code, so it
+  // never runs in the middle of a change the screen is making. Default: false.
+  virtual bool redrawVisibleFrame() { return false; }
 
   // What a card screenshot of this screen is named after: the readers give the open book's title, chapter, page and
   // progress (screenshot_name::build); every other screen keeps the plain screenshot-<millis>.bmp. Called on the loop

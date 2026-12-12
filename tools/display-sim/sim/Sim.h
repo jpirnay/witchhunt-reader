@@ -45,11 +45,13 @@ inline freeink::FreeInkDisplay::RefreshMode toSdk(Mode m) {
 
 // Which app the call sequences are taken from: the steps of docs/future_work/display-buffer-refactor.md.
 enum class App {
-  PreA0,   // master before #1077 (e27b64576): bare lends at armBuildPageGray and Book Search
-  A0A1,    // #1077 + #1078: the guarded preamble (seed RED, sync the write buffer) at those two lends
-  A2,      // #1083 (dd6c16bdd): ScratchLend. The two lends keep the page (lendScratch(DisplayedFrame)) and end Unknown;
-           // the prewarm lends FrameBeingDrawn (lendScratch(WriteBuffer)) after the clear
-  A3a,     // perf/reader-keep-lend: the two lends end DisplayedFrame; the prewarm keeps the page and clears after
+  PreA0,  // master before #1077 (e27b64576): bare lends at armBuildPageGray and Book Search
+  A0A1,   // #1077 + #1078: the guarded preamble (seed RED, sync the write buffer) at those two lends
+  A2,     // #1083 (dd6c16bdd): ScratchLend. The two lends keep the page (lendScratch(DisplayedFrame)) and end Unknown;
+          // the prewarm lends FrameBeingDrawn (lendScratch(WriteBuffer)) after the clear
+  A3a,    // perf/reader-keep-lend: the two lends end DisplayedFrame; the prewarm keeps the page and clears after
+  A7,     // A3a's lends; overlays ask restoreDisplayedFrame() (S6) and, where it says no, draw over the write buffer as
+          // it stands (ActivityManager::ensureWriteBufferShowsPanel, BaseTheme::overlayOnDisplayedFrame)
   Target,  // the end state (A3-A7): every lend states what it keeps, overlays ask restoreDisplayedFrame() where the SDK
            // has it (S6), and the app makes no seed, sync or fast-diff call of its own
 };
@@ -63,6 +65,8 @@ inline const char* name(App a) {
       return "A2";
     case App::A3a:
       return "A3a";
+    case App::A7:
+      return "A7";
     case App::Target:
       return "target";
   }
@@ -70,7 +74,9 @@ inline const char* name(App a) {
 }
 // The variants this build can run: A2 and later call lendScratch(), which the SDK has from freeink-sdk #27 on.
 inline std::vector<App> appsOfThisBuild() {
-#if SIM_HAS_SCRATCH_LEND && SIM_DUAL
+#if SIM_HAS_SCRATCH_LEND && SIM_DUAL && SIM_HAS_RESTORE_DISPLAYED_FRAME
+  return {App::PreA0, App::A0A1, App::A2, App::A3a, App::A7, App::Target};
+#elif SIM_HAS_SCRATCH_LEND && SIM_DUAL
   return {App::PreA0, App::A0A1, App::A2, App::A3a, App::Target};
 #else
   return {App::PreA0, App::A0A1};

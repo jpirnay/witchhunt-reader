@@ -433,6 +433,12 @@ class BaseTheme {
   // caller (PopupShip::Caller). One place so the two popup looks cannot drift on the part that
   // isn't a look at all.
   static void shipPopup(const GfxRenderer& renderer, PopupShip ship);
+  // The frame on the panel into the write buffer for a popup over it, where the display knows it
+  // (GfxRenderer::restoreDisplayedFrame). Where it does not, the popup draws over the write buffer as it stands, and a
+  // debug line names it: the old sync copied the secondary all the same, which after a lend came back without a word
+  // was the write buffer's frame of that moment, not the panel's. Not the screen's own redraw, as the manager's
+  // routine asks for: a popup is drawn from the middle of the screen's own work.
+  static void overlayOnDisplayedFrame(const GfxRenderer& renderer, const char* what);
 
   // A popup message too wide for one line wraps to this many lines (each theme's drawPopup()), the last one cut short
   // when more is left. The box has to stay on the panel, or it loses its frame and both ends of the message.

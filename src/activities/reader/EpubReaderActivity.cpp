@@ -7940,9 +7940,28 @@ const char* EpubReaderActivity::sendPageOnScreen() {
 }
 #endif  // SERIAL_TEST_API
 
-void EpubReaderActivity::restoreCurrentPageToBufferIfPreRendered() {
+bool EpubReaderActivity::redrawVisibleFrame() {
+  // The display's own copy, where it knows the frame on the panel: no page to lay out and no picture to decode. It
+  // overwrote a pre-render staged in the write buffer, which is given up: left ready, the next forward turn showed the
+  // page already on the panel. The forward turn then draws its page afresh.
+  if (renderer.restoreDisplayedFrame()) {
+    if (preRenderedPage.ready || usePreRenderedBuffer) LOG_DBG("ERS", "Displayed frame restored over the pre-render");
+    preRenderedPage.ready = false;
+    preRenderedPlanesStaged_ = false;
+    pendingPreRender = false;
+    usePreRenderedBuffer = false;
+    return true;
+  }
+  // Where the display does not know it (the secondary lent to a build or the radio), the write buffer still holds the
+  // page on the panel, as every borrow syncs before it lends, unless the next page was pre-rendered there: then the
+  // page is drawn again. Not otherwise: during a build of the current section the panel shows the build's page or the
+  // Indexing popup, which a page drawn from the section is not, so the caller hears that the frame is not known.
+  return restoreCurrentPageToBufferIfPreRendered();
+}
+
+bool EpubReaderActivity::restoreCurrentPageToBufferIfPreRendered() {
   if (!preRenderedPage.ready || !section || !epub) {
-    return;
+    return false;
   }
 
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
@@ -7955,7 +7974,7 @@ void EpubReaderActivity::restoreCurrentPageToBufferIfPreRendered() {
 
   auto p = section->loadPageFromSectionFile();
   if (!p) {
-    return;
+    return false;
   }
   renderPageContentOnly(*p, orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft);
   // The page on the panel has its status bar; without it a screenshot, the sleep overlay and the
@@ -7965,6 +7984,7 @@ void EpubReaderActivity::restoreCurrentPageToBufferIfPreRendered() {
   preRenderedPlanesStaged_ = false;
   pendingPreRender = false;
   usePreRenderedBuffer = false;
+  return true;
 }
 
 ScreenshotInfo EpubReaderActivity::screenshotInfo() const {
@@ -9472,7 +9492,9 @@ void EpubReaderActivity::paintLiveOverlay(RenderLock& lock) {
   liveOverlayStale_ = false;
   // The frame on the panel under them: displayBuffer() ends in a swap, so the write buffer is two frames behind. The
   // bars only grow over the page while they are open (a panel closing closes them), so the rest of it is the page.
-  renderer.syncWriteBufferFromDisplayed();
+  // Where the display does not know that frame (its secondary lent to a build or the radio) the last push left it in
+  // the write buffer, with no swap: a pre-render waits for the bars to close (closeLiveBars drops it).
+  renderer.restoreDisplayedFrame();
   drawLiveOverlay();
   // Started, then waited for without the lock, as a page is (renderContents): the loop task takes the bars' input and
   // applies the change they show (serviceLiveBars), and the build slices on where it can run through a refresh
@@ -9563,8 +9585,8 @@ void EpubReaderActivity::onReaderBarsClosed(const ActivityResult& result) {
     case ReaderBarsResult::Action::Light:
 #if CP_TOUCH_UI
       // The page first: the drawer composites over the frame on the panel
-      // (ActivityManager::dispatchLightPanelGesture()), which still holds the bars, and prepareFramebufferForCapture()
-      // only brings back a pre-rendered page. Without this the tab bar stayed under the drawer (T5S3).
+      // (ActivityManager::dispatchLightPanelGesture()), which still holds the bars, and redrawVisibleFrame() gives
+      // back that frame, bars and all. Without this the tab bar stayed under the drawer (T5S3).
       requestUpdateAndWait();
       activityManager.requestLightPanel();
 #else

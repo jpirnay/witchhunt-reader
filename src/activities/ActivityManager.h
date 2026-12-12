@@ -309,9 +309,12 @@ class ActivityManager {
   // line-based `CMD:` serial reader so it doesn't steal protocol bytes.
   bool currentOwnsSerialInput() const;
 
-  // Forward to the current activity so it can redraw the visible screen into the frame
-  // buffer before a raw capture (e.g. a screenshot). See Activity::prepareFramebufferForCapture().
-  void prepareFramebufferForCapture();
+  // Before a draw over the frame on the panel, or a capture of it, from outside the screen's render: puts that frame in
+  // the write buffer. The current screen first (Activity::redrawVisibleFrame), then the display's copy where it knows
+  // which frame is on the panel (GfxRenderer::restoreDisplayedFrame). False when neither could: the write buffer is
+  // left as it is, and the caller draws over it knowing that, or not at all. `what` names the caller in the log. Under
+  // the render lock.
+  bool ensureWriteBufferShowsPanel(const char* what);
 
   // The current activity's ScreenshotInfo (Activity::screenshotInfo); empty with no activity.
   ScreenshotInfo screenshotInfo() const;

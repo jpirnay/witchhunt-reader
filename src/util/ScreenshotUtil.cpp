@@ -59,15 +59,13 @@ void ScreenshotUtil::service(GfxRenderer& renderer, void (*sendToHost)(const uin
   // until it goes stale (2 s), holding every capture back for nothing.
   if (renderer.isRefreshPending()) return;
   requests.clear();
-  // The write buffer is not the frame on the panel: after a two-buffer refresh it holds an older
-  // frame, and the reader pre-renders its next page into it. So first the panel's frame as the
-  // display keeps it, then the activity's correction on top, in the order the light drawer uses
-  // (ActivityManager::dispatchLightPanelGesture). The other way round, the copy undid the reader's
-  // redraw -- and that copy cannot be trusted while a pre-render is pending: a buffer handed back
-  // after a Background-B borrow is seeded from the write buffer, pre-rendered page and all, which
-  // is how a capture came out as the next page without its status bar.
-  if (renderer.keepsPreviousFrame()) renderer.syncWriteBufferFromDisplayed();
-  activityManager.prepareFramebufferForCapture();
+  // The write buffer is not the frame on the panel: after a two-buffer refresh it holds an older frame, and the reader
+  // pre-renders its next page into it. The screen first, then the display's copy where it knows the frame
+  // (ActivityManager::ensureWriteBufferShowsPanel, as the light drawer). Copied unasked, a buffer handed back after a
+  // Background-B borrow was seeded from the write buffer, pre-rendered page and all: a capture came out as the next
+  // page without its status bar. Where neither knows the frame the capture takes the write buffer as it stands, as
+  // before, and the log says so.
+  activityManager.ensureWriteBufferShowsPanel("Screenshot");
   if (target == Target::Host) {
     // In Dark Mode the panel shows the frame inverted (HalDisplay::setInverted): the capture shows what it shows.
     const bool inverted = renderer.isOutputInverted();

@@ -70,7 +70,7 @@ class Runner {
   void lendPageStays(bool fixedSite, uint8_t scribble) {
 #if SIM_DUAL
 #if SIM_HAS_SCRATCH_LEND
-    if (fixedSite && (s.app == App::A2 || s.app == App::A3a || s.app == App::Target)) {
+    if (fixedSite && (s.app == App::A2 || s.app == App::A3a || s.app == App::A7 || s.app == App::Target)) {
       size_t size = 0;
       uint8_t* lent = s.halLendScratch(true, &size);
       if (!lent) return;
@@ -96,7 +96,7 @@ class Runner {
   void prewarmLend() {
 #if SIM_DUAL
 #if SIM_HAS_SCRATCH_LEND
-    if (s.app == App::A2 || s.app == App::A3a || s.app == App::Target) {
+    if (s.app == App::A2 || s.app == App::A3a || s.app == App::A7 || s.app == App::Target) {
       const bool keeps = s.app != App::A2;
       if (!keeps) s.clear();
       size_t size = 0;
@@ -244,11 +244,18 @@ class Runner {
   }
 
  private:
-  // The base of a draw over what is shown. Today: syncWriteBufferFromDisplayed(), and where there is no secondary
-  // the caller's redraw (ActivityManager::prepareFramebufferForCapture). The target: "if (!restoreDisplayedFrame())
-  // redraw" (steps S6 and A7), where the SDK has it.
+  // The base of a draw over what is shown. Before A7: syncWriteBufferFromDisplayed(), and where there is no secondary
+  // the caller's redraw (the old prepareFramebufferForCapture hook, idealised: the reader's redrew only a pre-render).
+  // A7: restoreDisplayedFrame(), and where it says no the write buffer as it stands, which is wrong only where it is
+  // not the frame on the glass. The target: "if (!restoreDisplayedFrame()) redraw", where the SDK has it.
   void overlayBase(const char* where) {
 #if SIM_HAS_RESTORE_DISPLAYED_FRAME && SIM_DUAL
+    if (s.app == App::A7) {
+      s.d.restoreDisplayedFrame();
+      const int wrong = countDiff(s.writeBuffer(), s.shown);
+      if (wrong) s.flag(Violation::Kind::Overlay, wrong, where);
+      return;
+    }
     if (s.app == App::Target) {
       if (s.d.restoreDisplayedFrame()) {
         const int wrong = countDiff(s.writeBuffer(), s.shown);

@@ -362,6 +362,8 @@ uint8_t* HalDisplay::getFrameBuffer() const { return einkDisplay.getFrameBuffer(
 
 void HalDisplay::syncWriteBufferFromActive() const { einkDisplay.syncWriteBufferFromActive(); }
 
+bool HalDisplay::restoreDisplayedFrame() const { return einkDisplay.restoreDisplayedFrame(); }
+
 void HalDisplay::releaseBuffers() {
   // GfxRenderer drops its own pointer either way, so nothing paints until the reboot.
   if (HalCapabilities::keepsSecondaryBuffer()) return;

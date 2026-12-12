@@ -56,7 +56,7 @@ broke I1, I3, I4 and I5.
 | Case | Boards | What goes wrong | State |
 |---|---|---|---|
 | L1 (#1067) | C3 X4, SSD1677 with ping-pong on or off; UltraChip C3 X4 in the simulator | the build page's text stays under the next page | fixed by A0 (#1077); reporter confirmed 2026-12-10; A2 replaced the fix with `PageStaysOnGlass` |
-| L2 | C3 X4 and X3 | an overlay over Book Search's list composes over the list one update back, for up to a second | fixed at its site by A1 (#1078); the class (I4) stays open until S6 and A7 |
+| L2 | C3 X4 and X3 | an overlay over Book Search's list composes over the list one update back, for up to a second | fixed at its site by A1 (#1078); A7 makes every overlay ask instead of copying a seed (I4); a redraw under it waits for A5 |
 | L3 | C3 X4, SSD1677 | Book Search's glyph lend seeds RED from a stale secondary; the next FAST diffs against the wrong frame | fixed at its site by A1; S5 makes the seed refuse a secondary that came back from a lend |
 | L4 (latent) | C3 X4, SSD1677 with ping-pong off or unreadable | after a lend, the FAST trusts a RED one frame behind | closed in the SDK by S5; the app gets it with A3a's pin. Every X4 read so far reports ping-pong on |
 
@@ -89,8 +89,8 @@ A0, A1                    fixes, merged
 S1 -> S2 -> S3 -> A2      merged; the app pins S3
 S3 -> S4 -> S5            merged in the SDK; the app pins them since A3a
 A2 + S5 -> A3a -> A3, A4, A5, A6  A3a merged (#1110)
-S3 -> S6 -> A7            S6 can start now
-S5 + PP's X4 result -> S7  PP answered; S7's trust part built, its PR next
+S3 -> S6 -> A7            S6 merged (SDK #32); A7's PR open
+S5 + PP's X4 result -> S7  PP answered; S7's trust part merged (SDK #31, #1111)
 A3..A6 + S7 -> A8         last
 PP                        answered on the X4 2026-12-11
 ```
@@ -113,9 +113,9 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; answered on the X4 2026-12-11 (camera suite) |
 | A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | #1110 | merged 2026-12-12; X4 acceptance and X3 smoke passed |
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
-| S6 | SDK | `restoreDisplayedFrame()` | none | not started |
-| A7 | app | overlays ask for the displayed frame | none | not started |
-| S7 | SDK + app | the baseline model comes from the driver | SDK #31, #1111 | the SSD1677 trust part open, camera suite passed on the X4; the rest not started |
+| S6 | SDK | `restoreDisplayedFrame()` | #32 | merged 2026-12-12, `87a63380` |
+| A7 | app | overlays ask for the displayed frame | #1113 | open; X3 run passed |
+| S7 | SDK + app | the baseline model comes from the driver | SDK #31, #1111 | the SSD1677 trust part merged 2026-12-12 (`4ab27025`, `5fce5c3e4`); the rest not started |
 | A8 | app | drop the gates' RED terms; docs | none | not started |
 
 ## The steps
@@ -287,22 +287,70 @@ after every `FrameBeingDrawn` return today.
 - **A6, network and Bluetooth:** `NetworkMemoryTrim` (returns a lend it does not own, then seeds from S) and
   `BleRadio`'s standing lend.
 
-### S6: `restoreDisplayedFrame()` (not started)
+### S6: `restoreDisplayedFrame()` (SDK #32, merged)
 
-`bool restoreDisplayedFrame()`: "the next draw is an overlay on what is shown". It copies the tracked frame into W and
-returns true, or returns false so the caller redraws. `syncWriteBufferFromActive()` stays as a wrapper for CrossPoint
-parity. Depends on nothing open; can start now. Benefit: the facade can say when an overlay's base is stale (I4).
+`bool restoreDisplayedFrame()`: "the next draw is an overlay on what is shown". It copies the tracked frame
+(`displayedFrame()`) into W and returns true, or changes nothing and returns false: while lent or released, after an
+untracked return or a realloc, after an inversion until the next push, and always in single-buffer mode. It touches no
+panel RAM. `syncWriteBufferFromActive()` stays as it is for CrossPoint parity. The SDK host test walks each of those
+states, L2's sequence included; a mutant that copies like the old call fails it. The display simulator gives the same
+182 rows as `witchhunt`.
 
-### A7: overlays ask for the displayed frame (not started)
+### A7: overlays ask for the displayed frame (#1113, open)
 
-Every "draw over what is shown" calls `restoreDisplayedFrame()` and redraws when it says no: the light-panel gesture
-in `ActivityManager`, `ScreenshotUtil`, `ToggleNotice`, the popups and busy indicator in `BaseTheme` and `LyraTheme`,
-the frontlight panel, the forced refresh in `main.cpp`, the reader's `paintLiveOverlay`. The reader's
-`prepareFramebufferForCapture()` hook is its redraw. Depends on S6. Benefit: closes the L2 class for every overlay.
-It is the "Framebuffer contract" and "D5" items of [display-and-refresh.md](display-and-refresh.md), whose agreed
-design (one routine, a redraw hook) it implements.
+Branch `feat/overlays-ask-displayed-frame`, pinning S6 (`87a63380`). It builds the design agreed in the "Framebuffer
+contract" item of [display-and-refresh.md](display-and-refresh.md), which it removes: one routine and a redraw hook
+instead of a sync and a hook at every caller; an RAII guard, new `drawPopup()` signatures and an SDK type for "the
+displayed frame" were rejected there. It departs from that design where the list below says why.
 
-### S7: the baseline model comes from the driver (trust part built)
+- `Activity::redrawVisibleFrame()` replaces `prepareFramebufferForCapture()`; default false.
+  `ActivityManager::ensureWriteBufferShowsPanel(what)` asks it, then `restoreDisplayedFrame()`, and logs (debug) when
+  neither knows the frame. The light-drawer gesture, a toggle notice, a screenshot, the forced refresh, the radio's
+  lend and its give-back, and the serial `LEND STANDING` call it.
+- The reader's hook takes the display's copy first and gives up the pre-render it overwrote. Where the display does
+  not know the frame it draws the page again only if a pre-render was staged, as the old hook did, not always: during
+  a build of the current section the panel shows the build's page or the Indexing popup, which a page drawn from the
+  section is not. The Txt, Md and Xtc readers do not override it: nothing of theirs is staged in W, and the sleep
+  screen's statics read the position from the card and draw Markdown as plain text.
+- The popups and busy indicator in `BaseTheme` and `LyraTheme` take only the display's copy
+  (`BaseTheme::overlayOnDisplayedFrame`): they are drawn from the middle of a screen's own work, where its redraw must
+  not run. So do the light drawer's later passes and the reader's live bars.
+- `showBusyIndicator()` takes only the copy too, without the screen's redraw, which would cost the reader a page draw
+  before every slow transition; it skips where the display does not know the frame, which replaces its
+  `hasSecondaryBuffer()` test.
+- Where the frame is not known, every other caller draws over W as it stands instead of copying an untracked
+  secondary. That secondary was seeded from W at its return, so the two differ only where something was drawn into W
+  since. A redraw of non-reader screens under an overlay is not built: once A3 to A6 end every lend tracked, only a
+  release, a realloc and an inversion are left before their next push (D5 in display-and-refresh.md).
+
+Checks: host tests 100%, all eight envs build, X3/X4 RAM unchanged. The display simulator's `A7` variant (A3a's
+lends, overlays as built here, flagged wherever their base is not the frame on the glass) is clean on all 26 boards,
+row for row as A3a. No host harness compiles `GfxRenderer` or the manager; the migration is reviewed by eye.
+
+On the X3 (2026-12-12, `4f2fe49fd`, 16 of 16 checks): three times, a capture taken with the next page pre-rendered in
+W was the page on the panel, the hook gave the pre-render up, the next turn showed the next page, and the page drawn
+again matched the capture to the pixel. The serial standing lend taken over a pre-render gave it up the same way; a
+turn while lent went on, and a capture while lent (the reader drew its page again over a new pre-render) matched the
+page. Not exercised: the busy indicator, and a caller that hears "not known".
+
+On the X4 (2026-12-12, the PR head `31551975d` with master merged in, so with S7's trust part; 16 of 16 checks, the
+same steps with the camera on the glass): the same results, and the glass showed the captured page and then the next
+one with no trace of the page before. One popup heard "not known": the Indexing popup on a book's first open, right
+after first-open indexing's lend came back without a word (`ReaderActivity`, A5). That return seeds the secondary from
+W, which was synced from the panel just before the lend, so the old copy and W as it stands are the same bytes there.
+The busy indicator left early on Back to Home on both boards, before any of A7's code, so it is still not exercised.
+
+On the EEGO A4 (2026-12-12, the PR head `47ebea5d1`; 20 of 20 checks): the light drawer, pulled down from the top edge
+with the next page pre-rendered in W, twice. The reader gave the pre-render up, and the drawer's frame differed from
+the page on the panel only in the drawer's band (rows 22 to 369 of 768); below it, the next page differs from the
+page by over 32,000 pixels, so a drawer composed over the pre-render would have shown. A brightness step (a later
+pass, over the display's copy) redrew only inside the band; Back showed the same page to the pixel, and the next turn
+went on to the next page. The reader bars' Light action gave the same band over the same page. The same 20 checks
+pass on a local merge of #1113 with #1114 on the SDK's `fd1f71b2` (the A4's B/W refresh made asynchronous, SDK #33).
+No caller heard "not known". The standing lend does not apply there: an S3 board keeps its secondary, and the serial
+lend refuses.
+
+### S7: the baseline model comes from the driver (trust part merged)
 
 - Every driver states its FAST baseline; S5 started with the SSD1677 and the Murphy. The others keep their own
   baseline (the X3 drivers, UC8179, UC8279 X4, SSD2677, the Picco config, the A4, LovyanGFX) and need an answer that
@@ -311,12 +359,12 @@ design (one routine, a redraw hook) it implements.
 - The audit items that need the driver's answer: `_oldPlaneCurrent` is set by seeds that the driver ignores (only the
   SSD1677 and PaperMono implement `seedPreviousFrame()`); a Picco FAST with no host frame is noted current while RED
   keeps `_piccoOld`; a FULL with `fullFromPrevious` (no profile) leaves RED holding `prev`.
-- **Built, the trust part** (SDK `perf/ssd1677-ping-pong-baseline`, `7af9c184`, #31; app `perf/x4-ping-pong-baseline`,
-  #1111): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
-  facade hands it no host frame while `oldPlaneCurrent()`, loads RED from S once where it is not, and
+- **Merged, the trust part** (SDK #31, `4ab27025`; app #1111, `5fce5c3e4`): `FastBaseline::OldPlaneKept`, stated by
+  the SSD1677 while ping-pong reads back on. The facade hands it no host frame while `oldPlaneCurrent()`, loads RED
+  from S once where it is not, and
   `fastRefreshNeedsHostFrame()` is false on such an X4, so the reader takes the X3's paths there. The window refresh
   sends the whole frame on a kept plane. The display simulator: 180 of 182 rows unchanged against the tip; the X4
-  SSD1677 with ping-pong on, in OTP and set by the driver, one walk better each. Its PR is next.
+  SSD1677 with ping-pong on, in OTP and set by the driver, one walk better each.
 - On the X4 (2026-12-12) the production build logged the controller's baseline at boot, lent the block to both chapter
   builds with no RED seed (A3a: one resident build, two seeds), kept one-pass AA on every turn and read through a
   chapter end while it built. The camera suite against it confirmed the trust in all four arms, with the glass level
@@ -453,9 +501,8 @@ full tables in its README):
 
 | Branch | Repo | Head | What |
 |---|---|---|---|
-| `perf/x4-ping-pong-baseline` | app | | S7's trust part, #1111 |
+| `feat/overlays-ask-displayed-frame` | app | | A7, #1113 |
 | `test/x4-pingpong-production` | app | `d9423b574` | the camera suite against S7's trust part, pushed, no PR |
-| `perf/ssd1677-ping-pong-baseline` | SDK | `7af9c184` | S7's trust part, SDK #31 |
 | `test/x4-pingpong-suite` | app and SDK | | PP's camera suite (`tools/camera-lab/x4_pingpong.py`), pushed, no PR |
 | `feat/plane-diagnostics` | app | `eff122305` | PP's app side, pushed, no PR |
 | `refactor/sda-readable` | SDK | `dd517cb4` | PP's capability gate, pushed, no PR |
@@ -464,13 +511,14 @@ full tables in its README):
 
 ## Next, in order
 
-1. **S7's trust part:** SDK #31 onto `witchhunt` first, then #1111, which pins it. The camera suite against the
-   production build passed on the X4 2026-12-12. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
-   `feat/plane-diagnostics`) are optional.
-2. **S6, then A7.** Independent of 1.
-3. **A3 to A6.**
-4. **The rest of S7**: the other drivers state their baseline.
-5. **A8.**
+1. **A7 (#1113):** its review. The X3, X4 and EEGO A4 runs passed; the busy indicator is still not exercised on a
+   device. #1114 (the A4's asynchronous B/W refresh) touches the same busy-indicator function and pins the SDK past
+   #1113's pin: the text merges by itself, and the second of the two to merge takes `fd1f71b2` for the SDK pointer.
+2. **A3 to A6.**
+3. **The rest of S7**: the other drivers state their baseline.
+4. **A8.**
+
+PP itself is answered; the diagnostics PRs (`refactor/sda-readable`, `feat/plane-diagnostics`) are optional.
 
 Before every step, run the display simulator: an SDK step against its branch and the app's pin, an app step with
 its variant (add one where the step is new). For every app PR that moves the pin, CI builds the supported envs. A3 to

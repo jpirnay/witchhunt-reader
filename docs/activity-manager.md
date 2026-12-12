@@ -84,7 +84,7 @@ void MyActivity::onExit() {
 - draw through `renderer` (and `GUI`) and finish with `renderer.displayBuffer()`,
 - not call `requestUpdateAndWait()` (it asserts).
 
-Other virtual hooks (`skipLoopDelay`, `preventAutoSleep`, `keepAwake`, `usesWifi`, `prepareFramebufferForCapture`, `handleForcedRefresh`, `selectListRow`, `pageList` and so on) are documented in `Activity.h`. Override only what the screen needs.
+Other virtual hooks (`skipLoopDelay`, `preventAutoSleep`, `keepAwake`, `usesWifi`, `redrawVisibleFrame`, `handleForcedRefresh`, `selectListRow`, `pageList` and so on) are documented in `Activity.h`. Override only what the screen needs.
 
 ## Navigation
 
@@ -409,4 +409,6 @@ Every transition also arms an input drain: button events are discarded until all
 
 **Holding `RenderLock` across blocking calls.** See the example in the render mutex section.
 
-**Re-syncing the write buffer on a path that already prepared it.** `dispatchLightPanelGesture()` calls `syncWriteBufferFromDisplayed()` and then `prepareFramebufferForCapture()`, in that order. In the reader the secondary buffer holds Background-A's pre-rendered next page, so the sync alone restores the wrong page and only `prepareFramebufferForCapture()` puts the visible one back. Any later code in the same `loop()` tick that syncs again undoes the second step and composites the drawer onto the wrong page. A step added between the gesture dispatchers and the pending-action loop must not sync unconditionally. `ActivityManager::framebufferPreparedThisTick` records that the frame is already prepared.
+**Drawing over the panel from outside a screen's render.** The light drawer, the busy indicator, a toggle notice, a screenshot and the radio's lend each need the frame on the panel in the write buffer first. They call `activityManager.ensureWriteBufferShowsPanel(what)` under the render lock: the current screen's `redrawVisibleFrame()` first, then `renderer.restoreDisplayedFrame()`, the display's copy where it knows which frame is on the panel. It returns false when neither could (the secondary lent or released, or back from a lend nobody vouched for, until the next full push): the write buffer is left as it is, and the caller draws over it knowing that, or not at all (the busy indicator skips). The reader's `redrawVisibleFrame()` takes the display's copy where it can and gives up a pre-rendered next page that the copy overwrote; where the display does not know the frame it draws its page again only if a pre-render was staged. Popups drawn from a screen's own code take only the display's copy (`BaseTheme::overlayOnDisplayedFrame`): the screen's redraw must not run in the middle of a change it is making.
+
+**Restoring the frame again on a path that already prepared it.** `dispatchLightPanelGesture()` runs the routine, and in the reader that may have drawn the page again over a pre-render. Any later code in the same `loop()` tick that copies the display's frame again can undo it and composite the drawer onto the wrong page. A step added between the gesture dispatchers and the pending-action loop must not copy unconditionally. `ActivityManager::framebufferPreparedThisTick` records that the frame is already prepared.
