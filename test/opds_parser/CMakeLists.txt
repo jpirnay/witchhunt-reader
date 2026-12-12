@@ -2,11 +2,13 @@ add_executable(OpdsParserTest
   OpdsParserTest.cpp
   Opds2ParserTest.cpp
   OpdsFeedParserTest.cpp
+  OpdsSearchTemplateTest.cpp
   OpenSearchDescriptionTest.cpp
   ${REPO_ROOT}/lib/OpdsParser/OpdsParser.cpp
   ${REPO_ROOT}/lib/OpdsParser/Opds2Parser.cpp
   ${REPO_ROOT}/lib/OpdsParser/OpdsAcquisition.cpp
   ${REPO_ROOT}/lib/OpdsParser/OpdsFeedParser.cpp
+  ${REPO_ROOT}/lib/OpdsParser/OpdsSearchTemplate.cpp
   ${REPO_ROOT}/lib/OpdsParser/OpenSearchDescription.cpp
   ${REPO_ROOT}/lib/JsonParser/StreamingJsonParser.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp

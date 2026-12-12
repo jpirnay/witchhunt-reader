@@ -9,6 +9,7 @@
 #include <JsonText.h>
 #include <Logging.h>
 #include <OpdsFeedParser.h>
+#include <OpdsSearchTemplate.h>
 #include <OpdsStream.h>
 #include <OpenSearchDescription.h>
 #include <WiFi.h>
@@ -1173,28 +1174,9 @@ void OpdsBookBrowserActivity::performSearch(const std::string& query) {
     return;
   }
 
-  auto urlEncode = [](const std::string& s) {
-    std::string out;
-    out.reserve(s.size() * 3);
-    for (unsigned char c : s) {
-      if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~')
-        out += static_cast<char>(c);
-      else {
-        char buf[4];
-        snprintf(buf, sizeof(buf), "%%%02X", c);
-        out += buf;
-      }
-    }
-    return out;
-  };
-
-  std::string url = searchTemplate;
-  const std::string placeholder = "{searchTerms}";
-  const size_t pos = url.find(placeholder);
-  if (pos != std::string::npos) url.replace(pos, placeholder.length(), urlEncode(query));
-
+  // An OpenSearch template from an Atom feed or its description, or an OPDS 2.0 URI template.
   navigationHistory.push_back(currentPath);
-  currentPath = url;
+  currentPath = OpdsSearchTemplate::expand(searchTemplate, OpdsSearchTemplate::percentEncode(query));
   checkAndConnectWifi();
 }
 
