@@ -171,8 +171,8 @@ The first run's fragmentation after the realloc (38,900 bytes) did not come back
 resident, 4 lends to Background-B, 3 build-throughs, no HALF for want of a baseline, 19 one-pass turns, median turn 645
 and 644 ms, largest block during the session 59 to 65 KB.
 
-**Restart.** Ping-pong and the trust read on after the restart, the boot line said `FAST baseline: the controller's own
-(RAM ping-pong on)`, and RED was the frame shown after 3 of 3 turns.
+**Restart.** Ping-pong and the trust read on after the restart, the boot line said `FAST baseline: the controller's own`
+(that build still added `(RAM ping-pong on)`), and RED was the frame shown after 3 of 3 turns.
 
 **The device log** held no crash and no display error; its one reset is the restart step. The heap's low-water mark was
 30,244 bytes in today's session and 30,212 in trust's.
@@ -289,8 +289,8 @@ The crossing step covers it: the page before showed at 0.024 in both arms. The h
 not filmed.
 
 Also in the app:
-- One boot log line, `FAST baseline: the host's frame | the controller's own (RAM ping-pong on|off)`, so a field log
-  says which path a unit ran.
+- One boot log line, `FAST baseline: the host's frame | the controller's own`, so a field log says which path a unit
+  ran. On an X4 the SSD1677's own line before it says why (`RAM ping-pong on in OTP`, set, or unreadable).
 - The display simulator's SSD1677 model swaps the planes (assumption A-SSD-2).
 - Comments that said "X3 versus X4" now say "a controller that keeps its own baseline versus one whose RED the host
   loads".
