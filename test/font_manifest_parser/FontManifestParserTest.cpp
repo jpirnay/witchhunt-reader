@@ -190,15 +190,14 @@ TEST(FontManifestParserTest, ChunkingDoesNotChangeTheResult) {
   }
 }
 
-// 6. Escapes are what StreamingJsonParser makes of them: the simple ones decoded, \uXXXX passed
-// through as its six characters (it does not decode to UTF-8).
+// 6. Escapes are what StreamingJsonParser makes of them: the simple ones decoded, \uXXXX to UTF-8.
 TEST(FontManifestParserTest, EscapesInADescriptionArriveAsTheTokenParserDecodesThem) {
   const Parsed run =
       parse(R"({"version":2,"families":[{"name":"E","description":"say \"hi\" back\\slash sl\/ash tab\there caf)"
             "\\u00e9"
             R"("}]})");
   EXPECT_EQ(run.events,
-            (Events{"family{", "name=E", "desc=say \"hi\" back\\slash sl/ash tab\there caf\\u00e9", "}family"}));
+            (Events{"family{", "name=E", "desc=say \"hi\" back\\slash sl/ash tab\there caf\xC3\xA9", "}family"}));
 
   // UTF-8 written as itself passes through untouched.
   EXPECT_EQ(parse("{\"families\":[{\"description\":\"caf\xC3\xA9\"}]}").events,
