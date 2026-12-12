@@ -942,10 +942,11 @@ void EpubReaderActivity::onExit() {
 
   // A star made since the reader was last idle has no XPath yet: name its text now, or a relayout before the next open
   // would leave it on its page number (StarAnchoring). One chapter parse a star, and there is rarely more than one.
-  // In the secondary framebuffer when it can be lent (the page is back in the framebuffer, which seeds it on return),
-  // else on the heap: the last chance before the book closes.
+  // In the secondary framebuffer when it can be lent, else on the heap: the last chance before the book closes. The
+  // lend keeps the page on the glass, so the secondary comes back as that frame; lent as the frame being drawn, it came
+  // back seeded from a write buffer two frames behind wherever no pre-render was put back above.
   if (epub && StarAnchoring::parseOwed(bookmarkStore, nullptr, -1)) {
-    ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn);
+    ScratchLend lend(renderer, quietLendKeeps());
     while (StarAnchoring::parseNext(bookmarkStore, epub, nullptr, -1, lend.arena()) == StarAnchoring::Work::Parsed) {
     }
   }
@@ -1491,7 +1492,7 @@ bool EpubReaderActivity::stepStarredPages() {
     // X3 has been measured with less contiguous heap than the inflate ring's 32 KB. Out with Background-B, or
     // released, the buffer is waited for. Lent only for a parse: a lend is not free (the buffer comes back seeded from
     // the framebuffer).
-    ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn);
+    ScratchLend lend(renderer, quietLendKeeps());
     if (!lend.arena()) return false;
     HalPowerManager::Lock powerLock;  // full clock, as for the image lane's decodes
     StarAnchoring::parseNext(bookmarkStore, epub, section.get(), currentSpineIndex, lend.arena());
@@ -2411,6 +2412,13 @@ BuildArena* EpubReaderActivity::arenaOfBuildHoldingBuffer() const {
   return held && buildScratch_ && buildScratch_->valid() ? buildScratch_.get() : nullptr;
 }
 
+ScratchLend::Keeps EpubReaderActivity::quietLendKeeps() const {
+  // Keeping the page lends the framebuffer's block, which holds an older frame, and makes the page the framebuffer
+  // (ScratchLend): a page pre-rendered there would be gone, and its turn would show the page on the glass again.
+  return (preRenderedPage.ready || usePreRenderedBuffer) ? ScratchLend::Keeps::FrameBeingDrawn
+                                                         : ScratchLend::Keeps::PageStaysOnGlass;
+}
+
 bool EpubReaderActivity::stepImageLaneDuringBuild() {
   if (RenderLock::peek()) return false;
   RenderLock lock;
@@ -2562,7 +2570,7 @@ bool EpubReaderActivity::warmPageForImageLane(const Page& page, const int spine,
   const int contentTop = layout.marginTop + ReaderPageLayout::imageOnlyPageYOffset(page, viewportHeight);
 
   const bool building = section && section->hasActiveBuild();
-  ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn, arenaOfBuildHoldingBuffer());
+  ScratchLend lend(renderer, quietLendKeeps(), arenaOfBuildHoldingBuffer());
   BuildArena* const arena = lend.arena();
   if (!arena) return false;
   // Full clock: a waveform wait downclocks unless someone holds it up.
@@ -3787,7 +3795,7 @@ EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const ui
     if (anchor.xpath.empty() || anchor.mappingFailed) return target;
     // Else its XPath, in the secondary framebuffer, as stepStarredPages() parses. The page drawn next is the one
     // jumped to, not one patched over the page on screen.
-    ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn);
+    ScratchLend lend(renderer, quietLendKeeps());
     offset = StarAnchoring::textOffset(bookmarkStore, *index, epub, lend.arena());
     if (!offset) return target;
   }
@@ -8687,11 +8695,13 @@ bool EpubReaderActivity::openFootnoteSheet(const size_t link, const bool atLastP
     if (section) {
       // A note in a chapter not yet opened comes out of the archive, through a 32 KB inflate ring: more than a C3's
       // reading heap has in one block (X3, The Anarchy's 163 KB notes chapter: OOM, and the link was followed instead).
-      // So the secondary framebuffer is lent for it, as for a build. The staged page work goes first and the displayed
-      // frame is put in the write buffer, which seeds the buffer when it comes back: the sheet is painted over it.
+      // So the secondary framebuffer is lent for it, as for a build. The staged page work goes first, and the lend
+      // keeps the page on the glass: the buffer comes back as that frame, which the sheet is painted over
+      // (paintLiveOverlay). Where the display no longer knows the frame the secondary is lent instead, and the write
+      // buffer keeps the copy the sync put there.
       prepareForOverlay("FootnoteSheet");
       renderer.syncWriteBufferFromDisplayed();
-      ScratchLend lend(renderer, ScratchLend::Keeps::FrameBeingDrawn, arenaOfBuildHoldingBuffer());
+      ScratchLend lend(renderer, quietLendKeeps(), arenaOfBuildHoldingBuffer());
       captured = FootnotePreviews::captureNote(*epub, currentSpineIndex, entry.href, markup, lend.arena());
       lend.giveBack();
       // The page under the sheet, for where its marker stands and which of its lines an edge would cut. During an

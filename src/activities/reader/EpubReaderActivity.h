@@ -7,6 +7,7 @@
 #include <Epub/LineSpacing.h>
 #include <Epub/Section.h>
 #include <Epub/blocks/DecodeFailures.h>
+#include <ScratchLend.h>
 
 #include <array>
 #include <atomic>
@@ -986,6 +987,9 @@ class EpubReaderActivity final : public Activity {
   bool stepImageLaneDuringBuild();
   // Background-C's arena where its build holds the buffer, or nullptr: a decode beside it works above its cursor.
   BuildArena* arenaOfBuildHoldingBuffer() const;
+  // What a lend that draws nothing keeps (a star parse, a decode into the image caches, a note's capture, B's quiet
+  // borrow): the page on the glass, unless the framebuffer holds a page staged for the next turn, which has to stay.
+  ScratchLend::Keeps quietLendKeeps() const;
   // A decode would be cut short or hold up a press: a gesture is in flight, or a page has only just moved.
   bool imageLaneMustWait() const;
   // Whether a decode here also writes the page's grey caches.
