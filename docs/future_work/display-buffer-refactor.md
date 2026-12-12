@@ -87,10 +87,10 @@ write does not take. The simulator's shrunk sequences: `PageFast > RenderedPage`
 ```
 A0, A1                    fixes, merged
 S1 -> S2 -> S3 -> A2      merged; the app pins S3
-S3 -> S4 -> S5            merged in the SDK; the app pins neither before A3a
-A2 + S5 -> A3a -> A3, A4, A5, A6
+S3 -> S4 -> S5            merged in the SDK; the app pins them since A3a
+A2 + S5 -> A3a -> A3, A4, A5, A6  A3a merged (#1110)
 S3 -> S6 -> A7            S6 can start now
-S5 + PP's X4 result -> S7  PP answered; S7's trust part built, after A3a
+S5 + PP's X4 result -> S7  PP answered; S7's trust part built, its PR next
 A3..A6 + S7 -> A8         last
 PP                        answered on the X4 2026-12-11
 ```
@@ -111,11 +111,11 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | S4 | SDK | the gray cleanup takes S as baseline only while tracked | #28 | merged 2026-12-10, `becaf004`; not pinned |
 | S5 | SDK | one baseline decision per full-frame refresh | #30 | merged 2026-12-10, `7f47996f`; not pinned |
 | PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; answered on the X4 2026-12-11 (camera suite) |
-| A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | #1110 | open; X4 acceptance passed 2026-12-12 |
+| A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | #1110 | merged 2026-12-12; X4 acceptance and X3 smoke passed |
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
 | S6 | SDK | `restoreDisplayedFrame()` | none | not started |
 | A7 | app | overlays ask for the displayed frame | none | not started |
-| S7 | SDK + app | the baseline model comes from the driver | none | the SSD1677 trust part built on branches (after A3a), camera suite passed on the X4; the rest not started |
+| S7 | SDK + app | the baseline model comes from the driver | none | the SSD1677 trust part built on branches, camera suite passed on the X4, PR next; the rest not started |
 | A8 | app | drop the gates' RED terms; docs | none | not started |
 
 ## The steps
@@ -225,7 +225,7 @@ the X4 uploading RED before every FAST.
   in one write and has no controller-kept old plane. The Picco plane reads are parked: SDK
   `feat/picco-plane-diagnostics` (`4e6180ca`), app `parked/picco-plane-check` (`acc4d7b15`). Only the X4 can answer.
 
-### A3a: one-pass AA through the reader's lends, and the S5 pin (built, no PR)
+### A3a: one-pass AA through the reader's lends, and the S5 pin (merged, #1110)
 
 Branch `perf/reader-keep-lend` (pushed). Master merged into it on 2026-12-12 (`4148fe32d`); it pins the `witchhunt`
 tip `d4fac965`, which holds master's `da900055` and S5's `7f47996f`.
@@ -259,12 +259,11 @@ UC8253 (the boards that compose one-pass text), with no hard violation; its walk
 - X4 acceptance (2026-12-12, `bd54221b4`, Text AA on Fast): two jumps into chapters not laid out yet each kept the
   build page (`AA owed`); the first turn after it, and every one of the ten turns, logged `One-pass AA (composed)`;
   every lend's word was taken (`endScratchLend` 3 of 3), no display error. The glass was clean in the stand photos.
-- PR #1110 opened; CI passes on every env.
-
-**Missing.** An X3 smoke run.
-
-A combined X4 test image (A3a, the PP app commits, SDK `dd517cb4`) was built on 2026-12-10 for one flash covering
-A3a's acceptance and PP. It sits on A3a's old base; the PR's own build still has to run.
+- X3 smoke run (2026-12-12, the same build and steps): both build pages stayed on screen with their AA, the page
+  drawn again after five turns on and five back matched to the pixel, every lend's word was taken (`endScratchLend`
+  14 of 14), no display error. Nine of the ten turns after the builds went one-pass; the first turn into spine 12 took
+  the pre-rendered page and replayed its AA in two passes. Not compared with master on the X3.
+- PR #1110: CI passed on every env; merged 2026-12-12.
 
 ### A3 to A6: every lend through `ScratchLend` (not started)
 
@@ -313,11 +312,11 @@ design (one routine, a redraw hook) it implements.
   SSD1677 and PaperMono implement `seedPreviousFrame()`); a Picco FAST with no host frame is noted current while RED
   keeps `_piccoOld`; a FULL with `fullFromPrevious` (no profile) leaves RED holding `prev`.
 - **Built, the trust part** (SDK `perf/ssd1677-ping-pong-baseline`, `7af9c184`; app `perf/x4-ping-pong-baseline`,
-  on A3a; pushed, no PR): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
+  on master; pushed, no PR): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
   facade hands it no host frame while `oldPlaneCurrent()`, loads RED from S once where it is not, and
   `fastRefreshNeedsHostFrame()` is false on such an X4, so the reader takes the X3's paths there. The window refresh
   sends the whole frame on a kept plane. The display simulator: 180 of 182 rows unchanged against the tip; the X4
-  SSD1677 with ping-pong on, in OTP and set by the driver, one walk better each. Its PR goes after A3a's.
+  SSD1677 with ping-pong on, in OTP and set by the driver, one walk better each. Its PR is next.
 - On the X4 (2026-12-12) the production build logged the controller's baseline at boot, lent the block to both chapter
   builds with no RED seed (A3a: one resident build, two seeds), kept one-pass AA on every turn and read through a
   chapter end while it built. The camera suite against it confirmed the trust in all four arms, with the glass level
@@ -453,8 +452,8 @@ full tables in its README):
 
 | Branch | Repo | Head | What |
 |---|---|---|---|
-| `perf/reader-keep-lend` | app | `bd54221b4` | A3a, pushed, no PR |
-| `perf/x4-ping-pong-baseline` | app | | S7's trust part, on A3a, pushed, no PR |
+| `perf/x4-ping-pong-baseline` | app | | S7's trust part, on master, pushed, no PR |
+| `test/x4-pingpong-production` | app | `d9423b574` | the camera suite against S7's trust part, pushed, no PR |
 | `perf/ssd1677-ping-pong-baseline` | SDK | `7af9c184` | S7's trust part, pushed, no PR |
 | `test/x4-pingpong-suite` | app and SDK | | PP's camera suite (`tools/camera-lab/x4_pingpong.py`), pushed, no PR |
 | `feat/plane-diagnostics` | app | `eff122305` | PP's app side, pushed, no PR |
@@ -464,14 +463,13 @@ full tables in its README):
 
 ## Next, in order
 
-1. **A3a (#1110):** the merge; the X4 acceptance and the X3 smoke run passed 2026-12-12.
-2. **S7's trust part:** its PR after A3a merges (the SDK branch onto `witchhunt` first). The camera suite against the
-   production build passed on the X4 2026-12-12. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
+1. **S7's trust part:** its PR (the SDK branch onto `witchhunt` first). The camera suite against the production build
+   passed on the X4 2026-12-12. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
    `feat/plane-diagnostics`) are optional.
-3. **S6, then A7.** Independent of 1 and 2.
-4. **A3 to A6**, after A3a.
-5. **The rest of S7**: the other drivers state their baseline.
-6. **A8.**
+2. **S6, then A7.** Independent of 1.
+3. **A3 to A6.**
+4. **The rest of S7**: the other drivers state their baseline.
+5. **A8.**
 
 Before every step, run the display simulator: an SDK step against its branch and the app's pin, an app step with
 its variant (add one where the step is new). For every app PR that moves the pin, CI builds the supported envs. A3 to
