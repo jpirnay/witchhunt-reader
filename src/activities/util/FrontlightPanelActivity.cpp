@@ -246,9 +246,10 @@ void FrontlightPanelActivity::render(RenderLock&&) {
   //
   // Every LATER pass does need it: our own displayBuffer() below ends in a swap, so by the next
   // slider step the write buffer is two frames behind and the secondary holds the sheet frame we
-  // just shipped -- which is exactly what a sync recovers. No pre-render can interfere, because
-  // the reader is suspended while this is the current activity.
-  if (!firstRender) renderer.syncWriteBufferFromDisplayed();
+  // just shipped -- which is exactly what the restore recovers. No pre-render can interfere, because
+  // the reader is suspended while this is the current activity. Where the display does not know the
+  // frame (its secondary lent to the radio), our own last push left it in the write buffer: no swap.
+  if (!firstRender) renderer.restoreDisplayedFrame();
 
   // Before renderUi(): the sheet is sized at the top of the screen build. The header band is left
   // for GUI.drawHeader below: FUI has its own header component, but the firmware's header language
