@@ -331,7 +331,15 @@ On the X3 (2026-12-12, `4f2fe49fd`, 16 of 16 checks): three times, a capture tak
 W was the page on the panel, the hook gave the pre-render up, the next turn showed the next page, and the page drawn
 again matched the capture to the pixel. The serial standing lend taken over a pre-render gave it up the same way; a
 turn while lent went on, and a capture while lent (the reader drew its page again over a new pre-render) matched the
-page. Not exercised: the busy indicator, and a caller that hears "not known". Not run on the X4 or a touch board.
+page. Not exercised: the busy indicator, and a caller that hears "not known".
+
+On the X4 (2026-12-12, the PR head `31551975d` with master merged in, so with S7's trust part; 16 of 16 checks, the
+same steps with the camera on the glass): the same results, and the glass showed the captured page and then the next
+one with no trace of the page before. One popup heard "not known": the Indexing popup on a book's first open, right
+after first-open indexing's lend came back without a word (`ReaderActivity`, A5). That return seeds the secondary from
+W, which was synced from the panel just before the lend, so the old copy and W as it stands are the same bytes there.
+The busy indicator left early on Back to Home on both boards, before any of A7's code, so it is still not exercised.
+Not run on a touch board (the light drawer).
 
 ### S7: the baseline model comes from the driver (trust part merged)
 
@@ -493,7 +501,7 @@ full tables in its README):
 
 ## Next, in order
 
-1. **A7 (#1113):** its review, then a run on the X4 and a touch board (the light drawer), which the X3 run could not
+1. **A7 (#1113):** its review, then a run on a touch board (the light drawer), which the X3 and X4 runs could not
    cover.
 2. **A3 to A6.**
 3. **The rest of S7**: the other drivers state their baseline.
