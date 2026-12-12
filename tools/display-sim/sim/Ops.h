@@ -199,6 +199,9 @@ class Runner {
   // frame on the glass unless a build-through drew pages. The target makes no fast-diff call of its own.
   void backgroundBorrow(uint8_t arg) {
 #if SIM_DUAL
+    // B starts only under the render lock with no refresh pending (lookAheadMayRun, stepBackgroundSectionBuild): it
+    // waits for the one in flight to finish.
+    s.finishAsync();
     const bool needsHost = s.d.fastRefreshNeedsHostFrame();
     const bool seedRed = needsHost && !s.lendsPsramArena() && s.d.secondaryHoldsFrameOnScreen();
     const bool through = arg % 3 == 0 && (!needsHost || (!s.lendsPsramArena() && seedRed));
