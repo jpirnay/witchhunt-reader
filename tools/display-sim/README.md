@@ -113,6 +113,13 @@ The four X4 SSD1677 boards are the four answers the option register can give `Ss
 the bit set in OTP; clear and the write takes; clear and the write does not take; the register unreadable. Where a
 driver never reads the register (X4 Pro, X4 Classic, Sticky), both states are boards.
 
+A register read first feeds the model every write the driver has sent (`Sim::feedPending()`), as on the device. Until
+2026-12-12 the model got the writes only at the end of each facade call, so `enableRamPingPong()`'s check after its
+`0x37` write, inside `begin()`, read the bit still clear: on `pp-set` the driver ran as if the write had failed while
+the model swapped its planes. On the `witchhunt` tip `d4fac965` no row changed with the fix; the older trees under
+"Results of record" were not run again. A driver that acts on the read-back (the kept plane,
+`FastBaseline::OldPlaneKept`) does see it.
+
 The models read `BoardConfig::ACTIVE` through `stubs/BoardConfig.h`, not the real header, because the real one fixes
 the board at compile time. That stub is the one file that has to follow the SDK's `BoardConfig.h` by hand.
 
@@ -230,8 +237,8 @@ A model never looks at what the host meant: it applies its rule to the controlle
 
 The assumptions that a C1 or C2 verdict rests on, with the shortest device check for each, are in the handover's
 "Verification so far". The rest (gray tones, cases outside the walks) are in the notes. The headline ones: the
-SSD1677's OTP mode 2 drives only pixels whose RED and BW bits differ (A-SSD-1); ping-pong copies BW to RED after every
-mode-2 activation (A-SSD-2); the X3's N2OCP copies new to old after every refresh (A-X3-3); an UltraChip X4 at the
+SSD1677's OTP mode 2 drives only pixels whose RED and BW bits differ (A-SSD-1); ping-pong swaps BW and RED after every
+mode-2 activation (A-SSD-2, read back on an X4 on 2026-12-11); the X3's N2OCP copies new to old after every refresh (A-X3-3); an UltraChip X4 at the
 forced 90 C bank is differential (A-UCX4-1).
 
 ## Findings beyond the refactor

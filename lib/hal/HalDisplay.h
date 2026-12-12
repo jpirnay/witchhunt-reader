@@ -361,7 +361,9 @@ class HalDisplay {
   //
   // A FAST refresh diffs against the previous frame the host keeps (the secondary buffer, or
   // RED seeded from it), so lending or releasing the secondary costs FAST refreshes unless RED
-  // is seeded first. False on the X3, whose controller keeps its own baseline (DTM1).
+  // is seeded first. False where the controller keeps its own baseline: the X3 (DTM1), and an X4
+  // whose RAM ping-pong reads on, which keeps RED at the frame on the glass itself (shown on the
+  // camera stand, docs/design/x4-ram-ping-pong.md). There a release costs no FAST refresh.
   bool fastRefreshNeedsHostFrame() const;
   // An async refresh keeps the live frame buffer in use, and the refresh pending, until it
   // completes -- for the whole waveform (the X3).

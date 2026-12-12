@@ -146,11 +146,22 @@ class Sim {
     unsigned fastAsked = 0, differential = 0, clean = 0, gray = 0, promoted = 0, planeWrites = 0;
   } stats;
   bool trace = false;
+  std::function<uint8_t(uint8_t, int)> boardRead_;  // the board's register answer, wrapped while this Sim lives
 
   Sim(Board& b, App a) : board(b), m(b.model()), app(a) {
     for (int i = 0; i < 64; ++i) fakeLevels[i] = 1, fakeModes[i] = 0;
     fakePanelCommand = -1;
     fakeMillis = 0;
+    // A register read answers from the panel as it stands after every write the driver has sent, as the device does.
+    // settle() feeds the model only after a whole call, so a read inside one (enableRamPingPong()'s check after its
+    // 0x37 write, in begin()) would see the panel from before that call: the driver logged "setting it failed" while
+    // the model swapped its planes.
+    boardRead_ = simRegisterRead;
+    if (boardRead_)
+      simRegisterRead = [this](uint8_t command, int index) {
+        feedPending();
+        return boardRead_(command, index);
+      };
     board.select(d);
     d.begin();
     W = d.displayWidth;
@@ -166,6 +177,7 @@ class Sim {
     violations.clear();  // nothing is on the glass yet
   }
   ~Sim() {
+    simRegisterRead = boardRead_;
 #if SIM_DUAL
     if (arenaLent_) arenaLent_ = false;
 #endif
@@ -503,10 +515,13 @@ class Sim {
     return false;
   }
   // Feeds the model what the driver sent since the last call, judges the refreshes it ran, then the glass.
-  void settle(const char* where, bool pushedBw) {
+  void feedPending() {
     auto& bus = d._bus;
     for (const auto& w : bus.writes) m.feed(w);
     bus.writes.clear();
+  }
+  void settle(const char* where, bool pushedBw) {
+    feedPending();
     const unsigned before = stats.clean;
     bool anyDiff = false;
     for (const auto& e : m.events) {

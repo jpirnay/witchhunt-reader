@@ -198,9 +198,9 @@ must be answered by each driver, so keep it separate from the other two.
 **Open.** `FreeInkDisplay::PanelSel` (`X4`, `X3`, `M5`; default `X4`) picks the driver and also stands
 for "this controller keeps a host-managed previous frame", which is true of the SSD1677 (and the Murphy's UC8253,
 which takes `prev` for FAST) only. Every board that is not an X3 reads as `X4`: X4 and X4 Pro units on UC8179 or
-UC8279, the T5S3, the Murphy M3 and the BOOX Picco. Since #1075 the X4's SSD1677 runs with RAM ping-pong on and
-keeps its own baseline after a FAST, so even there the host's frame may not be needed
-([panel-controllers/ssd1677-ram-ping-pong.md](panel-controllers/ssd1677-ram-ping-pong.md)).
+UC8279, the T5S3, the Murphy M3 and the BOOX Picco. The X4's SSD1677 with RAM ping-pong on keeps its own baseline
+after a FAST, and it now says so (`FastBaseline::OldPlaneKept`, branch `perf/ssd1677-ping-pong-baseline`,
+[docs/design/x4-ram-ping-pong.md](../design/x4-ram-ping-pong.md)); the other drivers do not yet.
 - `resolveReleasedMode()` turns FAST into HALF while the secondary is away (unless
   `setSingleBufferFastDiff(true)`), also on drivers that ignore `prev` and keep their own baseline.
 - `isRedRamSynced()` reports a RED plane that UC8179, UC8279 X4 and LGFX do not have.
