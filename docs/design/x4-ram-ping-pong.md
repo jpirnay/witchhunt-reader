@@ -19,11 +19,15 @@ is named by function; where a line is given it is from those trees.
   ping-pong reads back on, the facade stops handing it a host frame where it knows the plane is current, and
   `fastRefreshNeedsHostFrame()` answers false on such an X4. The reader already plans around that answer, so it now
   takes the X3's paths on the X4: builds lend the buffer instead of keeping it, no RED seeds, no forced HALF after a
-  popup, and a fast refresh with the buffer gone stays fast.
-- **What it buys.** With the buffer released, a page turn stays a fast refresh: about 610 ms against about 1,860 ms
-  for the HALF it was turned into, with the same glass as any fast refresh. Every chapter build gets the 48 KB block
-  as its arena. One 48,000-byte plane write less per fast refresh with the buffer, two less after one without it. A
-  whole class of ghosts (a fast refresh diffed against a stale RED, #1067) cannot happen while the plane is current.
+  popup, and the controller's plane is the baseline whether the buffer is at hand, lent or released.
+- **What it buys.** Every chapter build gets the 48 KB block as its arena. One 48,000-byte plane write less per fast
+  refresh with the buffer, two less after one without it: with the buffer released a turn took 614 ms against 633.5 ms
+  with the host's writes (medians of ten, the production build on the camera stand). A whole class of ghosts (a fast
+  refresh diffed against a stale RED, #1067) cannot happen while the plane is current.
+- **What it does not buy.** A released buffer's turns were already fast refreshes before this change. The step from a
+  HALF of about 1,860 ms to a fast refresh of about 630 ms came with the baseline resolver (refactor step S5, SDK #30),
+  which A3a (#1110) pins; release 2.57 does not have it. The first camera run measured that step because its SDK
+  predated the resolver; the production run below separates the two.
 - **What it does not.** It does not free the second buffer for good: text anti-aliasing, the pre-rendered next page and
   every overlay still use it. It changes nothing on the X3, the S3 boards, the UltraChip X4s, the Picco, or an X4 whose
   read-back fails or reads ping-pong off.
@@ -38,10 +42,11 @@ framebuffer, which holds the frame on the glass after `displayBuffer()`'s swap.
 
 That made the secondary buffer part of the panel's state on the X4:
 
-- **Released** (a build, a cover decode, the sleep screen, a failed realloc), a fast refresh had no `prev`. The facade
-  turned it into a HALF unless the host had seeded RED from the secondary first and opted in
-  (`syncRedRamFromFrameBuffer()`, `setSingleBufferFastDiff()`), and after such a fast refresh the driver rewrote both
-  planes, 96 KB, to keep them matched.
+- **Released** (a build, a cover decode, the sleep screen, a failed realloc), a fast refresh had no `prev`. Release
+  2.57 turned it into a HALF unless the host had seeded RED from the secondary first and opted in
+  (`syncRedRamFromFrameBuffer()`, `setSingleBufferFastDiff()`). Since the baseline resolver (refactor step S5, in A3a's
+  SDK pin) it diffs against RED while the facade knows RED current, and is a HALF only where it does not. Either way,
+  after such a fast refresh the driver rewrote both planes, 96 KB, to keep them matched.
 - **Lent** (Background-B's build arena, the glyph and image scratch), the same, plus a RED seed at every lend site that
   wanted fast refreshes meanwhile (`BuildThroughGate`, `IndexingPopupGate`), a forced HALF after each popup, and the
   #1067 class of bug where a seed or a returned buffer was not the frame on the glass.
@@ -63,9 +68,15 @@ step PP) asked for the full answer before the driver could stop writing RED (its
 
 ## The camera test
 
-Branch `test/x4-pingpong-suite` (app; pushed, no PR) with SDK `test/x4-pingpong-suite` (`52116209`). The script is
-`tools/camera-lab/x4_pingpong.py`, the photo measure `tools/camera-lab/glass.py`. The X4 lay under the 20 MP lab camera
-(`tools/camera-lab/`), driven over USB by the serial test API.
+Two runs, on the same X4:
+
+- **First run (2026-12-11), the diagnostics experiment:** branch `test/x4-pingpong-suite` (app; pushed, no PR) with SDK
+  `test/x4-pingpong-suite` (`52116209`), which sits on release 2.57's SDK pin and so has no baseline resolver.
+- **Production run (2026-12-12):** branch `test/x4-pingpong-production` (app; pushed, no PR, `d9423b574`), the
+  production change below with the suite's serial commands on top, on its SDK `7af9c184` (A3a's pin plus the trust).
+
+The script is `tools/camera-lab/x4_pingpong.py`, the photo measure `tools/camera-lab/glass.py`. The X4 lay under the
+20 MP lab camera (`tools/camera-lab/`), driven over USB by the serial test API.
 
 ### Arms
 
@@ -78,9 +89,12 @@ The same steps ran four times, each with one setting of the driver:
 | fault | off (`0x37` cleared) | no | pages stack: proves the measures can see the failure |
 | hostwrites | off | yes | clean: the host's writes alone keep the glass |
 
-The trust arm ran the diagnostics experiment, which skipped every RED write. The production change below writes RED
-from the secondary once where the facade does not know the plane current, so it writes at least what the experiment
-wrote, never less.
+In the first run the trust arm ran the diagnostics experiment, which skipped every RED write. The production change
+below writes RED from the secondary once where the facade does not know the plane current, so it writes at least what
+the experiment wrote, never less. In the production run the arms are the shipped code with the trust switched at run
+time (`EPD:TRUST:OFF|ON`): today is A3a's path (the resolver, the host's RED writes, `fastRefreshNeedsHostFrame()`
+true), trust is what a kept-plane build boots with, and the fault arm leaves the plane to the controller with ping-pong
+off through the diagnostics call `setTrustEvenIfOff()`.
 
 ### Measures
 
@@ -104,11 +118,66 @@ wrote, never less.
 - **session:** a reading session with three chapter crossings with Text AA on Fast.
 - **reboot** (trust only): restart, then three turns.
 
-Run 4 (2026-12-11 20:18) is the run of record; its report is not in git. Run 2 ran with the panel left
-inverted by run 1's cleanup and is void; runs 1 and 3 stopped on script faults fixed since; where their steps ran,
-they agree with run 4.
+First run: run 4 (2026-12-11 20:18) is the run of record. Run 2 ran with the panel left inverted by run 1's cleanup
+and is void; runs 1 and 3 stopped on script faults fixed since; where their steps ran, they agree with run 4.
+Production run: one run, 2026-12-12 10:33 to 11:01, all four arms. Neither report is in git.
 
 ## Results
+
+### Production build (2026-12-12)
+
+**Verdict: confirmed.** Every check held and both controls failed as they must.
+
+**The planes.** Trust: RED was the frame just shown after 16 of 16 block refreshes, after the text walks in all four
+modes, the bars, the crossing, the idle turn, and three turns after the restart. Fault: after 0 of 16. Hostwrites: RED
+held the frame before after 16 of 16. The planes swapped after the custom-LUT refresh in both today and trust.
+
+**The glass, today against trust** (the page before, or the block's trail, as a fraction of black):
+
+| Step | today | trust |
+|---|---|---|
+| block trail, black over white | 0.038 | 0.040 |
+| block trail, white over black | 0.002 | 0.002 |
+| a fast refresh back to the white frame | 0.022 | 0.024 |
+| text, anti-aliasing off | 0.017 | 0.017 |
+| text, Fast (one-pass) | -0.011 | -0.014 |
+| text, Two pass | 0.020 | 0.021 |
+| text, Dark Mode | -0.004 | -0.002 |
+| chapter crossing during a build | 0.019 | 0.020 |
+| reader bars | 0.015 | 0.015 |
+| standing lend | -0.002 | -0.002 |
+| sleep screen under Home | -0.004 | -0.006 |
+| idle, then a turn | (not run) | -0.007 |
+
+**The controls.** Fault: the block's trail reached 0.95 of the block, the page before showed at 0.460 with the older
+pages under it (0.249, 0.266, 0.135, 0.102, 0.065), and a fast refresh back to white left 0.89 of the block.
+Hostwrites: trail 0.041, page before 0.019, a fast refresh back to white 0.042. That last step read about twice the
+first run's in every arm (0.01, 0.01, 0.02 then), with the same order between arms.
+
+**Freed buffer** (the secondary released, ten turns): every turn a fast refresh in both arms.
+
+| | today (A3a's path) | trust |
+|---|---|---|
+| turn, ms | 632 to 668, median 633.5 | 602 to 643, median 614 |
+| free heap / largest block, released | 120,088 / 114,676 | 119,936 / 114,676 |
+| largest block after the realloc | 65,524 | 65,524 |
+| the page before after the turns | 0.016 | 0.017 |
+
+The 20 ms between the arms matches the 96 KB the driver rewrites after each such turn with the host's writes (19.2 ms
+at 40 MHz).
+The first run's fragmentation after the realloc (38,900 bytes) did not come back.
+
+**Session** (three crossings, Fast anti-aliasing): identical in both arms. 3 builds with the buffer lent, none
+resident, 4 lends to Background-B, 3 build-throughs, no HALF for want of a baseline, 19 one-pass turns, median turn 645
+and 644 ms, largest block during the session 59 to 65 KB.
+
+**Restart.** Ping-pong and the trust read on after the restart, the boot line said `FAST baseline: the controller's own
+(RAM ping-pong on)`, and RED was the frame shown after 3 of 3 turns.
+
+**The device log** held no crash and no display error; its one reset is the restart step. The heap's low-water mark was
+30,244 bytes in today's session and 30,212 in trust's.
+
+### First run (2026-12-11, diagnostics)
 
 **Verdict: confirmed, on one unit.** Every check held and both controls failed as they must.
 
@@ -143,11 +212,12 @@ block. Hostwrites: trail 0.051, page before 0.021.
 
 **Freed buffer** (the secondary released, ten turns):
 - Today: free heap 77,704 to 118,164 bytes, largest block 65,524 to 110,580. Every turn took 1,844 to 1,883 ms: the
-  facade ran each fast refresh as a HALF (the log still says FAST), with the HALF's clean glass.
+  facade ran each fast refresh as a HALF (the log still says FAST), with the HALF's clean glass. That SDK had no
+  baseline resolver; with it (A3a's pin) these turns are fast refreshes, as the production run shows.
 - Trust: the turns took 598 to 636 ms, as fast refreshes, and left what any fast refresh leaves (0.022, 0.019).
 - After the realloc in the trust arm the largest block was 38,900 bytes: one release and realloc fragmented the heap.
   The trust arm's session ran after it, which is why its largest blocks (35 to 45 KB) sit below today's (59 to 65 KB).
-  Lending, which the reader's builds do, cannot do this.
+  Lending, which the reader's builds do, cannot do this. The production run's realloc left 65,524 bytes in both arms.
 
 **Session** (three crossings, Fast anti-aliasing): identical in both arms. 3 builds with the buffer lent, none
 resident, 4 lends to Background-B, 3 build-throughs, no HALF for want of a baseline, 18 one-pass turns, median turn
@@ -160,8 +230,8 @@ resident, 4 lends to Background-B, 3 build-throughs, no HALF for want of a basel
   simulator keeps the stricter rule (assumption A-SSD-1), which can only call more ghosts.
 - The boot log line reads `SSD1677 display options 00 00 40 00 00 00 40 00 00 00 00: RAM ping-pong on in OTP`, so
   `sdaReadable` lets the read through on the X4.
-- `SET:darkMode` over serial reaches the panel only with the next screen drawn: a script that goes Home before setting it back
-  leaves Home inverted.
+- `SET:darkMode` over serial reaches the panel only with the next screen drawn: a script that goes Home before setting
+  it back leaves Home inverted.
 
 ## What changed
 
@@ -212,7 +282,7 @@ branches protects the X4's baseline, not the look of a refresh. So the pin flips
 | the indexing popup shipped async | RED seeded after it | nothing |
 | `HalDisplay::syncRedRamFromFrameBuffer()` | seeds RED | returns at once |
 | a fast refresh with the secondary | 96 KB (B/W and RED) | 48 KB (B/W) |
-| a fast refresh without it | a HALF, or 48 KB plus 96 KB of resync with a seed | 48 KB, fast |
+| a fast refresh without it, RED known current | 48 KB plus 96 KB of resync (a HALF on 2.57, without the resolver) | 48 KB |
 
 The HALF after the indexing popup was the one branch that could have been about ghosting rather than the baseline.
 The crossing step covers it: the page before showed at 0.024 in both arms. The hyphenation and font-room popups were
@@ -230,12 +300,15 @@ Also in the app:
 **Memory.** During a chapter build the X4 no longer keeps its 48 KB block out of the build's reach: every build gets
 it as its arena, as on the X3, instead of running in the general heap beside a resident buffer. Where the buffer really
 is released (a build escalated after a failure, the sleep screen, network trim, Serial Transfer, a realloc that failed)
-the X4 keeps fast refreshes. In that session (Text AA on Fast) the builds lent already (the floors for a resident
-build were not met), so that session changes only in the work around them.
+the X4's fast refreshes stay fast, as they already do with A3a's resolver, and skip the resync after each. In the
+camera session (Text AA on Fast) the builds lent already (the floors for a resident build were not met), so that
+session changes only in the work around them.
 
-**Refresh.** No HALF downgrades after a release (1,860 ms became 610 ms per turn in the freed step), no forced HALF
-after popups, no seed before a lend. SPI per fast refresh: 9.6 ms less with the secondary (48,000 bytes at 40 MHz),
-19.2 ms less without it. With one-pass text the turn writes RED from the mask anyway.
+**Refresh.** No forced HALF after popups, no seed before a lend. SPI per fast refresh: 9.6 ms less with the secondary
+(48,000 bytes at 40 MHz), 19.2 ms less without it; measured with the buffer released, 614 ms against 633.5 ms per turn.
+With one-pass text the turn writes RED from the mask anyway. A released buffer's turns are fast refreshes on A3a
+already (about 630 ms, against a HALF of about 1,860 ms with release 2.57's SDK); that gain is the resolver's, not this
+change's.
 
 **Robustness.** While the plane is current the glass owes nothing to the secondary buffer: a stale secondary, a lend
 returned without a word, a seed from the wrong frame can no longer reach RED through a fast refresh. Of the refactor's
@@ -298,14 +371,12 @@ allowed.
   - each build page stayed on screen and the next ten turns all went one-pass, as on A3a; no display error line;
   - reading across a chapter end while the next chapter built: crossed with no RED seed, the page matched after the bars
     and after six turns back and six on, and the landing page was clean in the stand photo.
-- Device runs still owed: the camera suite against this build (today, kept plane, fault; it needs the suite's
-  diagnostics rebased onto this SDK, with `setTrustEvenIfOff()` for the fault arm), a measured turn with the buffer
-  released on the production path, and an X3 smoke run.
+- The camera suite against the production build (2026-12-12, `test/x4-pingpong-production`): confirmed, all four arms;
+  results above, with the measured turn with the buffer released.
+- Not run: this build on an X3. There it changes one boot log line, and the simulator's X3 rows are unchanged.
 
 ## Open
 
-- **The camera suite on the production build**, to replace the diagnostics experiment's numbers above with the shipped
-  path's.
 - **A user-facing switch** for the trust, if a unit ever ghosts with it on. Not built: no such unit is known.
 - **The rest of S7:** the other drivers state their baseline (the X3's, the UltraChip X4s', the Picco's, the A4's,
   LovyanGFX's), and `fastRefreshNeedsHostFrame()` and `asyncRefreshHoldsFrameBuffer()` are answered from the driver

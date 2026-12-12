@@ -115,7 +115,7 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
 | S6 | SDK | `restoreDisplayedFrame()` | none | not started |
 | A7 | app | overlays ask for the displayed frame | none | not started |
-| S7 | SDK + app | the baseline model comes from the driver | none | the SSD1677 trust part built on branches (after A3a); the rest not started |
+| S7 | SDK + app | the baseline model comes from the driver | none | the SSD1677 trust part built on branches (after A3a), camera suite passed on the X4; the rest not started |
 | A8 | app | drop the gates' RED terms; docs | none | not started |
 
 ## The steps
@@ -317,11 +317,13 @@ design (one routine, a redraw hook) it implements.
   facade hands it no host frame while `oldPlaneCurrent()`, loads RED from S once where it is not, and
   `fastRefreshNeedsHostFrame()` is false on such an X4, so the reader takes the X3's paths there. The window refresh
   sends the whole frame on a kept plane. The display simulator: 180 of 182 rows unchanged against the tip; the X4
-  SSD1677 with ping-pong on, in OTP and set by the driver, one walk better each. Its PR goes after A3a's. On the X4 (2026-12-12) the production build
-  logged the controller's baseline at boot, lent the block to both chapter builds with no RED seed (A3a: one resident
-  build, two seeds), kept one-pass AA on every turn and read through a chapter end while it built. Owed: the camera suite
-  against the production build, and an X3 smoke run. Record:
-  [docs/design/x4-ram-ping-pong.md](../design/x4-ram-ping-pong.md).
+  SSD1677 with ping-pong on, in OTP and set by the driver, one walk better each. Its PR goes after A3a's.
+- On the X4 (2026-12-12) the production build logged the controller's baseline at boot, lent the block to both chapter
+  builds with no RED seed (A3a: one resident build, two seeds), kept one-pass AA on every turn and read through a
+  chapter end while it built. The camera suite against it confirmed the trust in all four arms, with the glass level
+  with A3a's path. With the buffer released a turn took 614 ms against 633.5 ms on A3a's path (medians of ten). The
+  larger step, a HALF of about 1,860 ms turned into a fast refresh, is S5's and ships with A3a. Not run: this build on
+  an X3, where it changes one boot log line. Record: [docs/design/x4-ram-ping-pong.md](../design/x4-ram-ping-pong.md).
 
 Depends on S5 (merged), PP's X4 result for the trust part, and a device check on each board whose answer changes.
 Benefit: the UltraChip X4s, the Picco, the A4 and the T5S3 lose a needless HALF when single-buffered. With the trust,
@@ -462,9 +464,9 @@ full tables in its README):
 
 ## Next, in order
 
-1. **A3a (#1110):** the X3 smoke run, then the merge.
-2. **S7's trust part:** its PR after A3a merges (the SDK branch onto `witchhunt` first), and the camera suite against
-   the production build on the X4. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
+1. **A3a (#1110):** the merge; the X4 acceptance and the X3 smoke run passed 2026-12-12.
+2. **S7's trust part:** its PR after A3a merges (the SDK branch onto `witchhunt` first). The camera suite against the
+   production build passed on the X4 2026-12-12. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
    `feat/plane-diagnostics`) are optional.
 3. **S6, then A7.** Independent of 1 and 2.
 4. **A3 to A6**, after A3a.
