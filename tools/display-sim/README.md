@@ -172,8 +172,9 @@ supports; a board without a feature skips its operation in the hand cases.
 The hand cases are L1 to L4 of the handover, in their variants, and seven controls (17 in all). The A3a rows are
 `a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
 whose prewarm lends), and for A3 `lend` (a reader lend that draws nothing), `bb` (Background-B's quiet borrow) and
-`img` (row `b` with the picture warm first), each followed by a one-pass turn. Each row reports whether the facade still tracks the displayed frame, whether
-`beginOnePassMask()` accepted, the hard violations, gray left outside the new page, and popup ink left on the glass.
+`img` (row `b` with the picture warm first), each followed by a one-pass turn. Each row reports whether the facade
+still tracks the displayed frame, whether `beginOnePassMask()` accepted, the hard violations, gray left outside the
+new page, and popup ink left on the glass.
 
 A failing walk is shrunk greedily (drop operations while the first violation keeps its kind) and reported once per
 distinct result with its count.
@@ -206,10 +207,16 @@ states, the X3 UC8253); the other 21 print `n/a`. On pin and tip, `A3a` and `tar
 `beginOnePassMask()` accepts in rows `a` and `b`; `pre-A0`, `A0+A1` and `A2` lose it and go two-pass, as today. No
 variant leaves a hard violation in the rows except `pre-A0`'s row `a` on pin: the L1 shape, on all five.
 
+**A3 rows and walks** (master's pin `87a63380`). In rows `lend`, `bb` and `img` the `A3` variant keeps the displayed
+frame and `beginOnePassMask()` accepts on all five; `A7` loses it and goes two-pass, leaving 1,077 gray pixels on the
+X4 and 1,074 on the X3. `A3`'s walks fail on no board; `A7`'s fail 10 to 11 of 200 on each of the eight C3 boards, an
+overlay drawn over a write buffer the display does not know.
+
 **The `target` walks** fail through a lend that keeps the displayed frame (`lendScratch(DisplayedFrame)`) taken while
 a deferred async FAST is pending, followed by pushes while lent: the first such push diffs against the wrong plane
-(71,177 px on the X4). Shrunk: `ReleaseSession > PageFastDeferred > LendScreen` (X4) and
-`PageFastDeferred > LendScreen` (X3 UC8279). In `A2` and `A3a` the lends that push while out do not keep the
+(61,922 px on the X4 in the run with A3's operations; 2 walks of 200 with ping-pong off or unread, 6 on the X3
+UC8279). Shrunk: `ReleaseSession > PageFastDeferred > LendScreen` and `StandingLend > PageFastDeferred > LendScreen`
+(X4), `PageFastDeferred > LendScreen` (X3 UC8279). In `A2` and `A3a` the lends that push while out do not keep the
 displayed frame, and their walks are clean; the target design's do, and the SDK has to settle this before A5. Replay:
 
 ```

@@ -88,8 +88,8 @@ write does not take. The simulator's shrunk sequences: `PageFast > RenderedPage`
 A0, A1                    fixes, merged
 S1 -> S2 -> S3 -> A2      merged; the app pins S3
 S3 -> S4 -> S5            merged in the SDK; the app pins them since A3a
-A2 + S5 -> A3a -> A3, A4, A5, A6  A3a merged (#1110)
-S3 -> S6 -> A7            S6 merged (SDK #32); A7's PR open
+A2 + S5 -> A3a -> A3, A4, A5, A6  A3a merged (#1110); A3 on its branch
+S3 -> S6 -> A7            merged (SDK #32, #1113)
 S5 + PP's X4 result -> S7  PP answered; S7's trust part merged (SDK #31, #1111)
 A3..A6 + S7 -> A8         last
 PP                        answered on the X4 2026-12-11
@@ -112,9 +112,10 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | S5 | SDK | one baseline decision per full-frame refresh | #30 | merged 2026-12-10, `7f47996f`; pinned by A3a |
 | PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; answered on the X4 2026-12-11 (camera suite) |
 | A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | #1110 | merged 2026-12-12; X4 acceptance and X3 smoke passed |
-| A3-A6 | app | each area lends through `ScratchLend` | none | not started |
+| A3 | app | the reader's lends that draw nothing keep the page; B through `lendScratch()` | branch `refactor/reader-lends-scratchlend` | open |
+| A4-A6 | app | each area lends through `ScratchLend` | none | not started |
 | S6 | SDK | `restoreDisplayedFrame()` | #32 | merged 2026-12-12, `87a63380` |
-| A7 | app | overlays ask for the displayed frame | #1113 | open; X3 run passed |
+| A7 | app | overlays ask for the displayed frame | #1113 | merged 2026-12-12; X3, X4 and EEGO A4 runs passed |
 | S7 | SDK + app | the baseline model comes from the driver | SDK #31, #1111 | the SSD1677 trust part merged 2026-12-12 (`4ab27025`, `5fce5c3e4`); the rest not started |
 | A8 | app | drop the gates' RED terms; docs | none | not started |
 
@@ -265,7 +266,7 @@ UC8253 (the boards that compose one-pass text), with no hard violation; its walk
   the pre-rendered page and replayed its AA in two passes. Not compared with master on the X3.
 - PR #1110: CI passed on every env; merged 2026-12-12.
 
-### A3 to A6: every lend through `ScratchLend` (not started)
+### A3 to A6: every lend through `ScratchLend` (A3 on its branch)
 
 One PR per area. Each picks `Keeps` per site, deletes the site's RED seeds, flags and comments, and ends lends
 tracked where the page stayed. Depends on A3a (the pin and the statement check). Benefit: with S5 pinned and
@@ -287,6 +288,22 @@ after every `FrameBeingDrawn` return today.
 - **A6, network and Bluetooth:** `NetworkMemoryTrim` (returns a lend it does not own, then seeds from S) and
   `BleRadio`'s standing lend.
 
+**A3, on branch `refactor/reader-lends-scratchlend`.**
+- `EpubReaderActivity::quietLendKeeps()`: a lend that draws nothing keeps the page on the glass unless a pre-render
+  waits in the write buffer (`preRenderedPage.ready` or `usePreRenderedBuffer`), whose block that lend would hand out.
+  The star parses (`onExit`, `stepStarredPages`, `starJumpTarget`), the image lane and the footnote capture take it.
+- The picture warm in `renderContents` writes the image caches alone (`ScopedCacheOnlyImageWrites`, as the lane does)
+  and its lend keeps the page; the clear before its return goes.
+- Background-B lends through `lendScratch()` instead of seeding RED and borrowing. Its return says `DisplayedFrame`
+  where it kept the page and no build-through drew pages while it was out: a quiet borrow draws nothing (every render
+  gives the block back first, an overlay suspends the work), and B starts only with no refresh pending. The gate still
+  reads `backgroundRedSeeded_`, computed as before; its RED terms are A8's.
+- The display simulator's variant `A3` (three operations: `ReaderLend`, `BackgroundBorrow`, `ImagePage`, and rows
+  `lend`, `bb`, `img`): on the X4 SSD1677 in its four ping-pong states and the X3 UC8253 the frame stays tracked
+  through each and the next turn goes one-pass, where `A7` loses it, goes two-pass and leaves 1,077 gray pixels on
+  the X4 and 1,074 on the X3. Its walks fail on no board; `A7`'s fail 10 to 11 of 200 on each C3 board (an overlay
+  over a write buffer the display does not know).
+
 ### S6: `restoreDisplayedFrame()` (SDK #32, merged)
 
 `bool restoreDisplayedFrame()`: "the next draw is an overlay on what is shown". It copies the tracked frame
@@ -296,7 +313,7 @@ panel RAM. `syncWriteBufferFromActive()` stays as it is for CrossPoint parity. T
 states, L2's sequence included; a mutant that copies like the old call fails it. The display simulator gives the same
 182 rows as `witchhunt`.
 
-### A7: overlays ask for the displayed frame (#1113, open)
+### A7: overlays ask for the displayed frame (#1113, merged)
 
 Branch `feat/overlays-ask-displayed-frame`, pinning S6 (`87a63380`). It builds the design agreed in the "Framebuffer
 contract" item of [display-and-refresh.md](display-and-refresh.md), which it removes: one routine and a redraw hook
@@ -408,8 +425,10 @@ The audit of 2026-12-09 read S1 to S4 and every app path into the SDK. What it f
 - A lend that keeps the displayed frame (`lendScratch(DisplayedFrame)`), taken while a deferred async FAST is pending
   and followed by pushes while lent: the first push diffs against the wrong plane (simulator, `target` variant on the
   `witchhunt` tip: 71,177 px on the X4 SSD1677, 1 walk of 200 in each ping-pong state, 2 on the X3 UC8279; shrunk
-  `PageFastDeferred > LendScreen`). No shipped path and not A3a: their lends that push do not keep the frame. A5
-  needs it settled: finish the pending FAST at such a lend, or refuse the lend.
+  `PageFastDeferred > LendScreen`). No shipped path and not A3a: their lends that push do not keep the frame. A3's
+  Background-B borrow keeps it and pushes while lent in a build-through, but starts only with no refresh pending
+  (`lookAheadMayRun`, under the render lock). A5 needs it settled: finish the pending FAST at such a lend, or refuse
+  the lend.
 - An async FAST while lent or released re-reads the live framebuffer at its finish (`_pendingFrameSync`) after
   `noteFullFramePush()` already marked O current. A redraw before the finish leaves the wrong frame on the glass (a
   host test shows it). S4 and S5 did not touch it.
@@ -427,8 +446,8 @@ build's legacy return left `armBuildPageGray`'s lend untracked, so the facade wo
 HAL logged an error for a correct word on a lend that began untracked, and no app env defined the statement check
 (steps 2 and 4); the cleanup without a baseline was silent (step 2).
 
-**For A3 to A6.** The four notes listed under A3 and A4: the `onExit` star parse's `Keeps`, `Keeps` from
-`preRenderedPage.ready`, the two build lends without a RED seed, and the tracking readers.
+**For A3 to A6.** The four notes listed under A3 and A4: the `onExit` star parse's `Keeps` and `Keeps` from
+`preRenderedPage.ready` (both done in A3), the two build lends without a RED seed, and the tracking readers.
 
 **Docs and comments already stale** (fix in A8 or sooner; the audit named lines in master `e27b64576`, recheck them):
 `docs/secondary-buffer-management.md`, `docs/grayscale-aa-rendering.md`, `docs/future_work/display-and-refresh.md`,
@@ -501,7 +520,7 @@ full tables in its README):
 
 | Branch | Repo | Head | What |
 |---|---|---|---|
-| `feat/overlays-ask-displayed-frame` | app | | A7, #1113 |
+| `refactor/reader-lends-scratchlend` | app | | A3 |
 | `test/x4-pingpong-production` | app | `d9423b574` | the camera suite against S7's trust part, pushed, no PR |
 | `test/x4-pingpong-suite` | app and SDK | | PP's camera suite (`tools/camera-lab/x4_pingpong.py`), pushed, no PR |
 | `feat/plane-diagnostics` | app | `eff122305` | PP's app side, pushed, no PR |
@@ -511,10 +530,10 @@ full tables in its README):
 
 ## Next, in order
 
-1. **A7 (#1113):** its review. The X3, X4 and EEGO A4 runs passed; the busy indicator is still not exercised on a
-   device. #1114 (the A4's asynchronous B/W refresh) touches the same busy-indicator function and pins the SDK past
-   #1113's pin: the text merges by itself, and the second of the two to merge takes `fd1f71b2` for the SDK pointer.
-2. **A3 to A6.**
+1. **A3:** its PR and device checks on the X4 and the X3 (a star parse, a picture page, B's quiet borrow and a
+   build-through, each followed by turns; every `endScratchLend` word taken, no display error).
+2. **A4 to A6.** The busy indicator, A7's one path no device ran, shows only where the refresh is asynchronous once
+   #1114 is in: the EEGO A4 is the board for it.
 3. **The rest of S7**: the other drivers state their baseline.
 4. **A8.**
 
