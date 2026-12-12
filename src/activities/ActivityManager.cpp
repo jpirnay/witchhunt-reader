@@ -1253,14 +1253,16 @@ void ActivityManager::dispatchHintStripTap() {
 // activity down, writing progress, building the next screen. Nothing reaches the panel while
 // that happens, so a press -- button or touch alike -- looks ignored, and people press again.
 //
-// The refresh is fired ASYNCHRONOUSLY wherever the driver supports it, which is every board we
-// ship except the T5S3 (LgfxEpdDriver is the only one of ours with supportsAsyncDisplay() ==
-// false). The waveform then runs WHILE the transition does its work instead of before it, and
-// nothing has to join it explicitly: the next screen's displayBuffer() opens with
-// syncPendingAsync(). On T5S3 this is a blocking FAST refresh and the cost is real -- which is
-// what the timing line at the end is for.
+// The refresh is fired ASYNCHRONOUSLY: the waveform runs WHILE the transition does its work instead
+// of before it, and nothing has to join it explicitly: the next screen's displayBuffer() opens with
+// syncPendingAsync(). The timing line at the end shows what it adds.
 void ActivityManager::showBusyIndicator() {
   if (!SETTINGS.showBusyIndicator) return;
+  // Only where the refresh can return while its waveform runs. A blocking one holds the transition up by the whole
+  // waveform before its work even starts: on the EEGO A4, whose driver has no async split, 0.8-1.0 s on every screen
+  // that opened (2026-12-12). The settings row is gone on such a panel (SettingRequires::AsyncRefreshPanel); this
+  // also covers Dark Mode, whose inversion makes every panel's refresh blocking (HalDisplay::supportsAsyncRefresh).
+  if (!renderer.supportsAsyncRefresh()) return;
   // The Pop branch above logs and clears pendingAction when currentActivity is null WITHOUT
   // requesting a render, so an indicator painted for it would sit on the panel with nothing
   // scheduled to cover it.
@@ -1333,8 +1335,7 @@ void ActivityManager::showBusyIndicator() {
 
   // The number this feature lives or dies on: what the acknowledgement ADDS to the transition it
   // is acknowledging.
-  LOG_DBG("ACT", "busy indicator (%s) returned in %lu ms", renderer.supportsAsyncRefresh() ? "async" : "blocking",
-          static_cast<unsigned long>(millis() - start));
+  LOG_DBG("ACT", "busy indicator returned in %lu ms", static_cast<unsigned long>(millis() - start));
 }
 
 void ActivityManager::requestUpdate(bool immediate) {

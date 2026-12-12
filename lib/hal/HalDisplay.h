@@ -62,6 +62,10 @@ class HalDisplay {
   // the reader's inline AA -- must ask this rather than infer it from the board,
   // or they pay the plane/gray/restore cost with no overlap to hide it in.
   bool supportsAsyncRefresh() const;
+  // Whether this panel's driver can return while its waveform runs at all: supportsAsyncRefresh() less Dark Mode's
+  // inversion, which turns that off for as long as it lasts. For what a screen offers on this panel (a setting that
+  // pays only with an overlapping refresh), which must not come and go with Dark Mode. False before begin().
+  bool panelRefreshesAsync() const;
   // The gray pass of a two-pass page stays the deferred one on this panel although its refresh can overlap work.
   // A driver that starts to defer moves its panel to the inline pass by that alone (usesDeferredAa() asks
   // supportsAsyncRefresh()), which waits AA_SETTLE_MS for a press before its gray and holds the render lock to its

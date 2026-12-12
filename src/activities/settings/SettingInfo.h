@@ -58,6 +58,9 @@ enum class SettingRequires : uint8_t {
   SlideSwitch,
   // A Bluetooth LE radio this build drives (HalCapabilities::hasBleRadio): a build property, so shown and kept alike.
   BleRadio,
+  // A panel whose driver returns while its waveform runs (HalDisplay::panelRefreshesAsync), so a frame can be shown
+  // without holding up the work that follows it. Asked of the driver, which is chosen at boot.
+  AsyncRefreshPanel,
 };
 
 enum class SettingAction : uint8_t {

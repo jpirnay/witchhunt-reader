@@ -661,6 +661,8 @@ void HalDisplay::triggerDisplayAsync(RefreshMode mode, bool turnOffScreen) {
 
 bool HalDisplay::supportsAsyncRefresh() const { return einkDisplay.supportsAsyncRefresh(); }
 
+bool HalDisplay::panelRefreshesAsync() const { return einkDisplay.panelSupportsAsyncRefresh(); }
+
 bool HalDisplay::keepsDeferredGrayPass() const {
   const char* const controller = einkDisplay.getControllerName();
   return controller != nullptr && (strcmp(controller, "SSD2677") == 0 || strcmp(controller, "UC8253") == 0);
