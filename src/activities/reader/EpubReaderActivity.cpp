@@ -5318,19 +5318,18 @@ EpubReaderActivity::SectionBuildMode EpubReaderActivity::chooseSectionBuildMode(
   // headroom exists anyway and the blocking path handles the realloc at the end.
   if (forceReleasedBuildSpine_ == currentSpineIndex) return SectionBuildMode::IncrementalReleased;
 
-  // X3 → always build released. Its differential baseline lives in the controller's DTM1, so
-  // keeping the ~52 KB RAM buffer resident buys no display benefit (fast refresh works without it)
-  // and only starves the build — exactly the foreground policy (inPlace is X4-only). Releasing
-  // also keeps CSS parses above the runtime resolve floor (the resident build css-degraded
-  // on-device, then had to be rebuilt blocking). Mid-build BW draws still work off DTM1.
+  // A controller that keeps its own baseline → always build released: the X3 (DTM1), and an X4 whose RAM ping-pong
+  // reads on (RED). Keeping the ~48-52 KB RAM buffer resident buys no display benefit there (fast refresh works
+  // without it) and only starves the build — exactly the foreground policy (inPlace is for the other X4s). Releasing
+  // also keeps CSS parses above the runtime resolve floor (the resident build css-degraded on-device, then had to be
+  // rebuilt blocking). Mid-build BW draws still work off the controller's plane.
   if (!renderer.fastRefreshNeedsHostFrame()) return SectionBuildMode::IncrementalReleased;
 
-  // X4 → keep the secondary buffer resident when the in-place floors fit (fast-refresh baseline
-  // re-seeds from it, AA stays live during the build); otherwise release for headroom. This now
-  // applies to CSS books too: every build is two-phase, so the inflate ring is released BEFORE the
-  // CSS-resolving parse, keeping the resolve clear of the ~40 KB floor when the (higher) CSS
-  // in-place floor is met. A resident CSS build that still degrades is caught by
-  // isCssLowHeapDegraded() and rebuilt with the buffer released — so this gates "try in place"
+  // An X4 whose RED the host loads → keep the secondary buffer resident when the in-place floors fit (fast-refresh
+  // baseline re-seeds from it, AA stays live during the build); otherwise release for headroom. This now applies to CSS
+  // books too: every build is two-phase, so the inflate ring is released BEFORE the CSS-resolving parse, keeping the
+  // resolve clear of the ~40 KB floor when the (higher) CSS in-place floor is met. A resident CSS build that still
+  // degrades is caught by isCssLowHeapDegraded() and rebuilt with the buffer released — so this gates "try in place"
   // rather than guaranteeing it. (Historically CSS books always released, from before the build
   // was two-phase, when the ring + parser + resolver were all live at once.)
   return heapAllowsInPlaceBuild(embeddedStyle, inflatedSize) ? SectionBuildMode::IncrementalResident
@@ -5379,8 +5378,8 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   // Prefer to build WITHOUT releasing the secondary buffer when heap is ample, so the chapter's
   // first page keeps a valid fast-refresh baseline. The in-place attempt defers image decode to
   // the lazy per-page path, so a failure here is a graceful parser abort (not a corruption-prone
-  // decode under pressure). In-place is X4-only: the X3's baseline lives in the controller, so
-  // keeping the RAM buffer resident buys no display benefit, only less headroom.
+  // decode under pressure). In-place is only for an X4 whose RED the host loads: where the controller keeps its own
+  // baseline (the X3, an X4 with RAM ping-pong on) the RAM buffer resident buys no display benefit, only less headroom.
   //
   // Otherwise the buffer is LENT to the build as its arena, not released (memory audit 2026-09,
   // R1). The lent block never enters the heap, so nothing can pin the hole it would have left

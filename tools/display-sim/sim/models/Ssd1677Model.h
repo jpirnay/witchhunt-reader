@@ -10,15 +10,19 @@
 //  - 0x32 LUT register (P 29/47, Figure 6-5 P 15/47): 5 rows of 10 voltage-select bytes (4 phases of 2 bits), then 10
 //    groups of 4 frame counts and a repeat. The row a pixel takes is RED * 2 + B/W (Table 6-5, P 15/47).
 //    Level 1 is VSH1, which darkens; level 2 is VSL, which whitens (as Ssd1677Driver.cpp:66-69 reads its own table).
-//  - 0x37 byte F bit 6, RAM ping-pong for display mode 2 (P 32/47): after a mode-2 update the controller copies the
-//    B/W plane into RED.
+//  - 0x37 byte F bit 6, RAM ping-pong for display mode 2 (P 32/47): after a mode-2 update the controller swaps the two
+//    planes, so RED holds the frame just shown and B/W the one before.
 //
 // Assumptions (README "Model assumptions" lists each with its device check):
 //  A-SSD-1  The OTP waveform of display mode 1 drives every pixel to its B/W-plane value; that of mode 2 drives only
 //           the pixels whose RED and B/W bits differ. The sheet does not print OTP contents. Evidence: the driver's
-//           record of the X4 test (Ssd1677Driver.cpp:1498-1503) and #1067's photos.
-//  A-SSD-2  Ping-pong copies B/W to RED after every activation whose 0x22 has bit 3 set, custom LUT or OTP. The
-//           sheet says "for Display Mode 2" and no more.
+//           record of the X4 test (Ssd1677Driver.cpp:1498-1503) and #1067's photos. The camera stand (2026-12-11)
+//           showed it for white over white (a mode-2 refresh with RED = B/W left a block 89 % on the glass) but not
+//           for black over black: those pixels are driven, so white left in a black area fades. The model keeps the
+//           stricter rule, which can only call more ghosts.
+//  A-SSD-2  Ping-pong swaps B/W and RED after every activation whose 0x22 has bit 3 set, custom LUT or OTP. The
+//           sheet says "for Display Mode 2" and no more. Read back on the owner's X4 (2026-12-11, the camera suite):
+//           RED was the new frame and B/W the frame before after 16 of 16 OTP FASTs and after a 0xCC custom LUT.
 //  A-SSD-3  A LUT row's result is read from its frames: a last run of one polarity of kFullTail frames or more takes
 //           the pixel to black or white; a shorter one leaves a tone. A row that only ever pushes one way holds a
 //           pixel that already rests at that end. The threshold is a guess that separates the tables in src/lut
@@ -28,6 +32,7 @@
 #pragma once
 #include <array>
 #include <cstdio>
+#include <utility>
 
 #include "Model.h"
 
@@ -179,7 +184,7 @@ class Ssd1677Model : public PanelModel {
         applyRows(act, old, next, note);
       }
     }
-    if (_pingPong && (_ctrl2 & 0x08)) _ram[1] = _ram[0];  // A-SSD-2
+    if (_pingPong && (_ctrl2 & 0x08)) std::swap(_ram[0], _ram[1]);  // A-SSD-2
   }
 
   void applyRows(const std::array<Act, 4>& act, const Bytes& old, const Bytes& next, const char* note) {
