@@ -115,7 +115,7 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
 | S6 | SDK | `restoreDisplayedFrame()` | none | not started |
 | A7 | app | overlays ask for the displayed frame | none | not started |
-| S7 | SDK + app | the baseline model comes from the driver | SDK #31 | the SSD1677 trust part open, camera suite passed on the X4; the rest not started |
+| S7 | SDK + app | the baseline model comes from the driver | SDK #31, #1111 | the SSD1677 trust part open, camera suite passed on the X4; the rest not started |
 | A8 | app | drop the gates' RED terms; docs | none | not started |
 
 ## The steps
@@ -312,7 +312,7 @@ design (one routine, a redraw hook) it implements.
   SSD1677 and PaperMono implement `seedPreviousFrame()`); a Picco FAST with no host frame is noted current while RED
   keeps `_piccoOld`; a FULL with `fullFromPrevious` (no profile) leaves RED holding `prev`.
 - **Built, the trust part** (SDK `perf/ssd1677-ping-pong-baseline`, `7af9c184`, #31; app `perf/x4-ping-pong-baseline`,
-  on master): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
+  #1111): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
   facade hands it no host frame while `oldPlaneCurrent()`, loads RED from S once where it is not, and
   `fastRefreshNeedsHostFrame()` is false on such an X4, so the reader takes the X3's paths there. The window refresh
   sends the whole frame on a kept plane. The display simulator: 180 of 182 rows unchanged against the tip; the X4
@@ -453,7 +453,7 @@ full tables in its README):
 
 | Branch | Repo | Head | What |
 |---|---|---|---|
-| `perf/x4-ping-pong-baseline` | app | | S7's trust part, on master, pushed, no PR |
+| `perf/x4-ping-pong-baseline` | app | | S7's trust part, #1111 |
 | `test/x4-pingpong-production` | app | `d9423b574` | the camera suite against S7's trust part, pushed, no PR |
 | `perf/ssd1677-ping-pong-baseline` | SDK | `7af9c184` | S7's trust part, SDK #31 |
 | `test/x4-pingpong-suite` | app and SDK | | PP's camera suite (`tools/camera-lab/x4_pingpong.py`), pushed, no PR |
@@ -464,7 +464,7 @@ full tables in its README):
 
 ## Next, in order
 
-1. **S7's trust part:** SDK #31 onto `witchhunt` first, then the app PR that pins it. The camera suite against the
+1. **S7's trust part:** SDK #31 onto `witchhunt` first, then #1111, which pins it. The camera suite against the
    production build passed on the X4 2026-12-12. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
    `feat/plane-diagnostics`) are optional.
 2. **S6, then A7.** Independent of 1.
