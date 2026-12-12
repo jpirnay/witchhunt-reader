@@ -43,6 +43,8 @@ the grid and answer only to a **hold**, never a tap — so no tap changes meanin
 | Tap centre | Reader bars (More opens the reader menu) |
 | Tap the status bar | Reader bars, before the column test (TapZones::statusBandFor) |
 | Tap top / bottom | *(nothing — reserved for vertical gestures)* |
+| Hold a link | The same as tapping it: a note opens in the footnote sheet, any other link is followed |
+| Hold a word | Dictionary: looks that word up (Long tap on text) |
 | Hold left / right column | Previous / Next chapter |
 | Hold centre | Dictionary |
 | Hold bottom | Toggle bookmark |
@@ -52,6 +54,12 @@ the grid and answer only to a **hold**, never a tap — so no tap changes meanin
 
 The corner squares are one eighth of the screen's shorter side, so they are square and
 the same physical size whichever way you hold the device.
+
+A hold on a link or a word goes to the link or the word, not to the zone around it; the
+corners still go first. A hold on a margin, a blank line or a picture is the zone's.
+**Long tap on text** is its own row under **Gesture actions**: set it to *Zone's action*
+and a hold on a word does what its zone does. With no dictionary chosen, a hold on a word
+is the zone's as well.
 
 > The reading light is the one control the brightness swipes cannot reach. Swiping down
 > only dims to a minimum, and swiping up on an unlit screen turns the light *on* — so

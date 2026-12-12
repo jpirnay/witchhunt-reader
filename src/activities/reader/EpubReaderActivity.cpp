@@ -1245,9 +1245,9 @@ void EpubReaderActivity::loop() {
 #endif  // CP_TOUCH_UI
 
 #if CP_TOUCH_UI
-  // A long press on a link or a word, which the gesture layer left to the reader (takesLongPressAt): before the tap
-  // below, which the press's lift would otherwise also be.
-  if (handlePageLongPress()) {
+  // A long press on a link, which the gesture layer left to the reader (longPressSpotAt): before the tap below, which
+  // the press's lift would otherwise also be.
+  if (handleLinkLongPress()) {
     return;
   }
 #endif  // CP_TOUCH_UI
@@ -8519,50 +8519,44 @@ bool EpubReaderActivity::handleLinkTouch() {
 }
 
 #if CP_TOUCH_UI
-bool EpubReaderActivity::takesLongPressAt(const int x, const int y) {
-  int link = -1;
-  return longPressTargetAt(x, y, link) != LongPressTarget::None;
+LongPressSpot EpubReaderActivity::longPressSpotAt(const int x, const int y) {
+  // The bars, the footnote sheet and the search strip take their own input; a page still on its way has no words yet.
+  if (!mappedInput.hasTouch() || uiOverPage() || readerPhase_ != ReaderPhase::READING) return LongPressSpot::Zone;
+  if (pageLinkAt(x, y) >= 0) return LongPressSpot::Screen;
+  return pageHasWordAt(x, y) ? LongPressSpot::Text : LongPressSpot::Zone;
 }
 
-EpubReaderActivity::LongPressTarget EpubReaderActivity::longPressTargetAt(const int x, const int y, int& link) {
-  link = -1;
-  // The bars, the footnote sheet and the search strip take their own input; a page still on its way has no words yet.
-  if (!mappedInput.hasTouch() || uiOverPage() || readerPhase_ != ReaderPhase::READING) return LongPressTarget::None;
+void EpubReaderActivity::onButtonActionAt(const CrossPointSettings::BUTTON_ACTION action, const int x, const int y) {
+  // The sheet open takes its page turns only (onButtonAction); no long press reaches the page under it anyway.
+  if (action == CrossPointSettings::BTN_DICTIONARY && !liveNote_) {
+    LOG_DBG("ERS", "Word long press at (%d,%d)", x, y);
+    openDictionary(x, y);
+    return;
+  }
+  onButtonAction(action, 0);
+}
+
+int EpubReaderActivity::pageLinkAt(const int x, const int y) {
+  // The bars, the footnote sheet and the search strip take their own input; a page still on its way has no links yet.
+  if (!mappedInput.hasTouch() || uiOverPage() || readerPhase_ != ReaderPhase::READING) return -1;
   // Bounds-checked against the current list, as handleLinkTouch does: the targets are published on the render task.
   const int hit = TapTargets::readerLinks().hitTest(x, y);
-  if (hit >= 0 && hit < static_cast<int>(currentPageFootnotes.size())) {
-    link = hit;
-    return LongPressTarget::Link;
-  }
-  // Only with a dictionary set: without one, a press on text would open the dictionary picker every time and the
-  // zones' actions (chapter skip, bookmark) would be gone from the page for nothing.
-  if (SETTINGS.dictionaryName[0] != '\0' && pageHasWordAt(x, y)) return LongPressTarget::Word;
-  return LongPressTarget::None;
+  return hit >= 0 && hit < static_cast<int>(currentPageFootnotes.size()) ? hit : -1;
 }
 
-bool EpubReaderActivity::handlePageLongPress() {
+bool EpubReaderActivity::handleLinkLongPress() {
   int x = 0;
   int y = 0;
   // The held orientation, as the gesture layer reads the press it left to us.
   const auto held = static_cast<touchtransform::Orientation>(renderer.getHeldOrientation());
   if (!mappedInput.peekScreenLongPressIn(held, x, y)) return false;
-  int link = -1;
-  switch (longPressTargetAt(x, y, link)) {
-    case LongPressTarget::None:
-      return false;
-    case LongPressTarget::Link:
-      // The lift that ends the contact would otherwise come back as a tap on the page.
-      mappedInput.suppressTouchContact();
-      LOG_DBG("ERS", "Link long press at (%d,%d) -> %s", x, y, currentPageFootnotes[link].href);
-      followLink(static_cast<size_t>(link));
-      return true;
-    case LongPressTarget::Word:
-      mappedInput.suppressTouchContact();
-      LOG_DBG("ERS", "Word long press at (%d,%d)", x, y);
-      openDictionary(x, y);
-      return true;
-  }
-  return false;
+  const int link = pageLinkAt(x, y);
+  if (link < 0) return false;
+  // The lift that ends the contact would otherwise come back as a tap on the page.
+  mappedInput.suppressTouchContact();
+  LOG_DBG("ERS", "Link long press at (%d,%d) -> %s", x, y, currentPageFootnotes[link].href);
+  followLink(static_cast<size_t>(link));
+  return true;
 }
 
 bool EpubReaderActivity::pageHasWordAt(const int x, const int y) {

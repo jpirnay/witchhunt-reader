@@ -2613,11 +2613,21 @@ void loop() {
     // ladder would not stay that way. Returns false only when the device is on
     // its way into deep sleep and the caller must stop. `pagesTurnedAhead`: a Double
     // whose Short already turned a page (ButtonEvent::shortWentAhead).
-    auto runAction = [&](const BA action, const uint8_t pagesTurnedAhead) -> bool {
+    //
+    // `at`: the point of the page a gesture bound to one landed on ("Long tap on text"), so Dictionary looks up the
+    // word there; x < 0 for every button and every other gesture.
+    auto runAction = [&](const BA action, const uint8_t pagesTurnedAhead,
+                         const GestureEventManager::Point at = GestureEventManager::Point{}) -> bool {
       // A reader action is the screen's to carry out (Activity::onButtonAction()). Whether it reaches the screen at
       // all is decided before this is called: the button loop below lets it fall through outside the reader, and
       // the gesture path does not claim the contact.
       if (isReaderScopedAction(action)) {
+#if CP_TOUCH_UI
+        if (at.x >= 0) {
+          activityManager.dispatchButtonActionAt(action, at.x, at.y);
+          return true;
+        }
+#endif
         activityManager.dispatchButtonAction(action, pagesTurnedAhead);
         return true;
       }
@@ -2840,13 +2850,14 @@ void loop() {
     // a finger, and a drag along one read as the swipe bound to an action (from PR #855, trungtypo).
     if (!activityManager.currentKeepsTouchContacts()) {
       BA gestureAction = BA::BTN_DEFAULT;
-      // A long press on a link or a word is the reader's (Activity::takesLongPressAt()), not its zone's.
-      const auto screenTakesLongPress = [](const int x, const int y) {
-        return activityManager.currentTakesLongPressAt(x, y);
+      GestureEventManager::Point gestureAt;
+      // What a long press lands on, a link or a word, is the screen's to say (Activity::longPressSpotAt()).
+      const auto longPressSpotAt = [](const int x, const int y) {
+        return activityManager.currentLongPressSpotAt(x, y);
       };
-      if (gestureEventManager.consumeAction(gestureAction, activityManager.currentIsReaderActivity(), mirrorLeftRight,
-                                            screenTakesLongPress) &&
-          !runAction(gestureAction, 0)) {
+      if (gestureEventManager.consumeAction(gestureAction, gestureAt, activityManager.currentIsReaderActivity(),
+                                            mirrorLeftRight, longPressSpotAt) &&
+          !runAction(gestureAction, 0, gestureAt)) {
         return;
       }
     }

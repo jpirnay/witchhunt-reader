@@ -14,6 +14,7 @@
 #include "ButtonEventManager.h"
 #include "CrossPointSettings.h"
 #include "GfxRenderer.h"
+#include "LongPressSpot.h"
 #include "MappedInputManager.h"
 #include "SerialTestApi.h"  // SERIAL_TEST_API
 #include "TouchUi.h"
@@ -295,11 +296,11 @@ class ActivityManager {
   // sees only the declaration and checks both sides of main.cpp's condition (as HalCapabilities' predicates do).
 #if CP_TOUCH_UI || defined(CPPCHECK_ANALYSIS)
   bool currentKeepsTouchContacts() const;
-  // The activity on top acts on a long press at (x, y) itself (Activity::takesLongPressAt()).
-  bool currentTakesLongPressAt(int x, int y) const;
+  // What a long press at (x, y) lands on, for the activity on top (Activity::longPressSpotAt()).
+  LongPressSpot currentLongPressSpotAt(int x, int y) const;
 #else
   bool currentKeepsTouchContacts() const { return false; }
-  bool currentTakesLongPressAt(int, int) const { return false; }
+  LongPressSpot currentLongPressSpotAt(int, int) const { return LongPressSpot::Zone; }
 #endif
   bool skipLoopDelay() const;
 
@@ -352,6 +353,10 @@ class ActivityManager {
   // to the reader on top, and to another screen only for what it opted into through
   // currentTakesButtonAction(); others are no-ops in other contexts.
   void dispatchButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead);
+#if CP_TOUCH_UI
+  // The same, for a gesture bound to a point of the page, with that point (Activity::onButtonActionAt()).
+  void dispatchButtonActionAt(CrossPointSettings::BUTTON_ACTION action, int x, int y);
+#endif
 
   // Offer a manual force refresh to the activity on top. False when it leaves the refresh to the
   // caller -- see Activity::handleForcedRefresh().

@@ -807,6 +807,10 @@ class CrossPointSettings {
   uint8_t gestTapCentre = BTN_DEFAULT;
   uint8_t gestTapTop = BTN_DEFAULT;
   uint8_t gestTapBottom = BTN_DEFAULT;
+  // A long press on a word of the page, ahead of the zone it lies in (TouchGestures::Gesture::LongTapText). Looking a
+  // word up is what a long press on text means in most readers. Dictionary with no dictionary chosen leaves the press
+  // to the zone (GestureEventManager::textActionApplies()).
+  uint8_t gestLongTapText = BTN_DICTIONARY;
   // Long taps were dead before gestures existed, so these take nothing away.
   // Chapter skip on a long press and lookup-on-hold follow CrossInk.
   uint8_t gestLongTapLeft = BTN_PREV_SECTION;

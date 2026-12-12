@@ -121,6 +121,7 @@ const SETTINGS_HELP = {
     "gestTapCentre": "Action for a tap in the centre of the page; by default it opens the reader menu.",
     "gestTapTop": "Action for a tap in the top zone of the middle column; it does nothing by default.",
     "gestTapBottom": "Action for a tap in the bottom zone of the middle column; it does nothing by default.",
+    "gestLongTapText": "Action for holding a finger on a word of the page, wherever it lies; by default it looks the word up in the dictionary. Off a word, or with no dictionary chosen, the long-tap zone answers.",
     "gestLongTapLeft": "Action for holding a finger on the left column; by default the previous chapter.",
     "gestLongTapRight": "Action for holding a finger on the right column; by default the next chapter.",
     "gestLongTapCentre": "Action for holding a finger on the centre; by default it looks the word up in the dictionary.",

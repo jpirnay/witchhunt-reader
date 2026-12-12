@@ -247,6 +247,11 @@ cannot drift apart.
   claims it. The light-panel edge swipe goes before both, so a full-screen list does not read it
   as a page-down. `GestureEventManager` takes multi-touch first, then long press before tap, and
   corners before zones, because a corner sits inside a zone.
+- Off the corners, the reader says what a long press lands on (`Activity::longPressSpotAt()`,
+  `LongPressSpot`) before any zone is asked. A link stays the reader's, unclaimed, and its `loop()`
+  follows it as a tap would. A word goes to **Long tap on text** (`gestLongTapText`), which carries
+  the point through `ActivityManager::dispatchButtonActionAt()` so Dictionary looks up that word.
+  Left at *Zone's action*, or bound to Dictionary with no dictionary chosen, the zone answers.
 
 ### Orientation is sampled once
 

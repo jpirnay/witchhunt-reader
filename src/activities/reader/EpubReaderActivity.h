@@ -1562,15 +1562,14 @@ class EpubReaderActivity final : public Activity {
   bool handleLinkTouch();
 
 #if CP_TOUCH_UI
-  // What a long press at (x, y), logical pixels in the reader's frame, lands on: one of the page's links (`link`, its
-  // index in currentPageFootnotes), a word of the page while a dictionary is set, or nothing of the reader's, which
-  // leaves the press to the long-tap zone it is in. takesLongPressAt() and handlePageLongPress() ask the same question,
-  // so the gesture layer leaves exactly the presses the reader then takes.
-  enum class LongPressTarget : uint8_t { None, Link, Word };
-  LongPressTarget longPressTargetAt(int x, int y, int& link);
-  // A long press the gesture layer left to the reader: a link is followed as a tap on it is (a note opens its sheet),
-  // a word is looked up (openDictionary at the point). True when it claimed the press.
-  bool handlePageLongPress();
+  // The page link under (x, y), logical pixels in the reader's frame: its index in currentPageFootnotes, or -1, also
+  // while the bars, the footnote sheet or the search strip are over the page or the page is still on its way.
+  // longPressSpotAt() and handleLinkLongPress() ask the same question, so the gesture layer leaves exactly the presses
+  // the reader then takes.
+  int pageLinkAt(int x, int y);
+  // A long press on a link, which the gesture layer left to the reader: followed as a tap on it is (a note opens its
+  // sheet). True when it claimed the press.
+  bool handleLinkLongPress();
   // A word of the page on screen lies under (x, y), within DictionaryWordSelectActivity::kPointSlop of its box: the
   // overlay then finds the same word (wordNear). Loads the page, as the reader keeps none between draws.
   bool pageHasWordAt(int x, int y);
@@ -1619,9 +1618,11 @@ class EpubReaderActivity final : public Activity {
   // pages as they turn the book's (#1007).
   bool takesButtonAction(CrossPointSettings::BUTTON_ACTION action, MappedInputManager::Button button) const override;
 #if CP_TOUCH_UI
-  // A long press on a link, or on a word of the page while a dictionary is set (longPressTargetAt): the reader's, taken
-  // in loop() (handlePageLongPress).
-  bool takesLongPressAt(int x, int y) override;
+  // A link (Screen: followed in loop(), handleLinkLongPress) or a word of the page (Text: "Long tap on text", which
+  // comes back through onButtonActionAt()).
+  LongPressSpot longPressSpotAt(int x, int y) override;
+  // Dictionary from "Long tap on text" looks up the word at the point; every other action is the button's.
+  void onButtonActionAt(CrossPointSettings::BUTTON_ACTION action, int x, int y) override;
 #endif
   bool mirrorsLeftRight() const override {
     return pageProgressionRtl_.load() && SETTINGS.pageTurnButtons == CrossPointSettings::PAGE_TURN_FOLLOW_BOOK;

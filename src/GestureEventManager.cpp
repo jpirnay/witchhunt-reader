@@ -34,8 +34,17 @@ bool GestureEventManager::boundAction(const Gesture gesture, BA& action, const b
   return true;
 }
 
-bool GestureEventManager::consumeAction(BA& action, const bool inReader, const bool mirrorLeftRight,
-                                        bool (*const screenTakesLongPress)(int x, int y)) {
+bool GestureEventManager::textActionApplies(BA& action) {
+  if (!boundAction(Gesture::LongTapText, action, /*inReader=*/true)) return false;
+  // With no dictionary chosen, Dictionary would open the dictionary picker on every word, and the long-tap zones under
+  // the text (chapter skip, bookmark) could not be reached on a page of text. The zone answers instead.
+  if (action == BA::BTN_DICTIONARY && SETTINGS.dictionaryName[0] == '\0') return false;
+  return true;
+}
+
+bool GestureEventManager::consumeAction(BA& action, Point& at, const bool inReader, const bool mirrorLeftRight,
+                                        LongPressSpot (*const spotAt)(int x, int y)) {
+  at = Point{};
   if (!input.hasTouch()) return false;
   // Nothing bound: do not so much as look at the contact. This is the guarantee
   // that an unconfigured device behaves exactly as it did before gestures
@@ -96,11 +105,23 @@ bool GestureEventManager::consumeAction(BA& action, const bool inReader, const b
     // never reach one.
     const TapZones::Corner corner = TapZones::cornerFor(x, y, width, height);
 
-    // A long press on a link or a word of the page is the page's: the link it lands on, or the word under the finger,
-    // is the more specific target than the third of the glass it sits in -- as a tap on a link beats the page-turn zone
-    // it stands in (EpubReaderActivity::handleLinkTouch). Left unclaimed for the reader's loop(), which takes it.
-    if (corner == TapZones::Corner::None && inReader && screenTakesLongPress != nullptr && screenTakesLongPress(x, y)) {
-      return false;
+    // A link or a word under the finger is a more specific target than the third of the glass it sits in, as a tap
+    // on a link beats the page-turn zone it stands in (EpubReaderActivity::handleLinkTouch).
+    if (corner == TapZones::Corner::None && inReader && spotAt != nullptr) {
+      switch (spotAt(x, y)) {
+        case LongPressSpot::Screen:
+          // A link: left unclaimed, and the reader's loop() follows it as it would a tap.
+          return false;
+        case LongPressSpot::Text:
+          if (textActionApplies(action)) {
+            input.suppressTouchContact();
+            at = Point{x, y};
+            return true;
+          }
+          break;
+        case LongPressSpot::Zone:
+          break;
+      }
     }
 
     // The CORNERS are live on every screen; the five ZONES stay reader-only. The line is
@@ -227,12 +248,13 @@ bool GestureEventManager::consumeAction(BA& action, const bool inReader, const b
 // gesture". boundAction() is not defined at all, and that is what makes
 // TouchGestures::BINDINGS (400 B of .rodata) and builtinLabelFor() unreachable --
 // SettingsList's gesture loop being the only other user of either.
-bool GestureEventManager::consumeAction(BA& action, const bool inReader, const bool mirrorLeftRight,
-                                        bool (*const screenTakesLongPress)(int x, int y)) {
+bool GestureEventManager::consumeAction(BA& action, Point& at, const bool inReader, const bool mirrorLeftRight,
+                                        LongPressSpot (*const spotAt)(int x, int y)) {
   (void)action;
   (void)inReader;
   (void)mirrorLeftRight;
-  (void)screenTakesLongPress;
+  (void)spotAt;
+  at = Point{};
   return false;
 }
 

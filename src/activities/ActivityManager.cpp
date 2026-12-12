@@ -867,8 +867,8 @@ bool ActivityManager::currentKeepsTouchContacts() const {
   return currentActivity && currentActivity->keepsTouchContacts();
 }
 
-bool ActivityManager::currentTakesLongPressAt(const int x, const int y) const {
-  return currentActivity && currentActivity->takesLongPressAt(x, y);
+LongPressSpot ActivityManager::currentLongPressSpotAt(const int x, const int y) const {
+  return currentActivity ? currentActivity->longPressSpotAt(x, y) : LongPressSpot::Zone;
 }
 #endif
 
@@ -957,6 +957,14 @@ void ActivityManager::dispatchButtonAction(const CrossPointSettings::BUTTON_ACTI
     currentActivity->onButtonAction(action, pagesTurnedAhead);
   }
 }
+
+#if CP_TOUCH_UI
+void ActivityManager::dispatchButtonActionAt(const CrossPointSettings::BUTTON_ACTION action, const int x, const int y) {
+  if (currentActivity) {
+    currentActivity->onButtonActionAt(action, x, y);
+  }
+}
+#endif
 
 bool ActivityManager::handleForcedRefresh(const HalDisplay::RefreshMode mode) {
   return currentActivity && currentActivity->handleForcedRefresh(mode);
