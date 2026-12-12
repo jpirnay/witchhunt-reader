@@ -9,8 +9,10 @@
 namespace BuildThroughGate {
 
 struct Panel {
-  bool fastRefreshNeedsHostFrame = false;  // GfxRenderer::fastRefreshNeedsHostFrame(): the X4's RED, not the X3's DTM1
-  bool lendsPsramArena = false;            // GfxRenderer::lendsPsramArena(): B's lend is PSRAM, not the framebuffer
+  // GfxRenderer::fastRefreshNeedsHostFrame(): an X4 whose RED the host loads; not the X3's DTM1, nor an X4's RED kept
+  // by RAM ping-pong
+  bool fastRefreshNeedsHostFrame = false;
+  bool lendsPsramArena = false;  // GfxRenderer::lendsPsramArena(): B's lend is PSRAM, not the framebuffer
 };
 
 // The X3 diffs its FAST refresh against its controller's copy of the frame on screen. The X4 diffs against RED, which

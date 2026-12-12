@@ -175,11 +175,15 @@ reading every turn is `_fast`, every periodic scrub is `_half`, and `_full` does
 
 ### SSD1677 (X4, X4 Pro)
 
-- **Baseline:** RED RAM, managed by the host. FAST writes BW ← `fb` and RED ← `prev`, or keeps RED
-  when `prev` is null. HALF and FULL bypass RED (`CTRL1_BYPASS_RED`) and write both planes: absolute.
-- **After a blocking refresh with `prev == nullptr`** the driver rewrites BW and RED from `fb`. The
-  async path (`displayStart()`) skips that resync: with `prev == nullptr`, RED keeps what it held until
-  something rewrites it.
+- **Baseline:** RED RAM. FAST writes BW ← `fb` and RED ← `prev`, or keeps RED when `prev` is null. HALF and
+  FULL bypass RED (`CTRL1_BYPASS_RED`) and write both planes: absolute.
+- **With RAM ping-pong on** (read back at `begin()`, the X4 only) the controller swaps the planes after every
+  FAST, so RED holds the frame on the glass without the host: the driver states `OldPlaneKept`, the facade hands
+  it no `prev` while `oldPlaneCurrent()`, and `fastRefreshNeedsHostFrame()` is false, as on the X3. Record:
+  `docs/design/x4-ram-ping-pong.md`.
+- **After a blocking refresh with `prev == nullptr`** the driver rewrites BW and RED from `fb`, except on a
+  kept plane, where the controller already holds the frame. The async path (`displayStart()`) skips that resync:
+  with `prev == nullptr`, RED keeps what it held until something rewrites it.
 - **`seedPreviousFrame()`** writes RED with no refresh. It is what `syncRedRamFromFrameBuffer()` reaches.
 - **Grayscale overlay:** LSB → BW RAM, MSB → RED RAM, custom LUT. `_inGrayscaleMode` then turns the
   next FAST into HALF unless the cleanup ran.
@@ -448,6 +452,7 @@ renderer.releaseFrameBuffers();  // no display call until the reboot
 |---|---|
 | Secondary resident | FAST |
 | Away, opt-in off, X3 | FAST (the baseline is in DTM1) |
+| Away, X4 SSD1677 with RAM ping-pong on, RED current | FAST (the controller keeps RED) |
 | Away, opt-in off, any other board | **HALF** |
 | Away, `setSingleBufferFastDiff(true)` | FAST, diffing against what the controller kept |
 

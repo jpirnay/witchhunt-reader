@@ -85,3 +85,9 @@ history, one-time migration from `reading-stats.json`, and streamed JSON export.
 (`src/network/WebAssets.h`, `scripts/build_html.py`, `src/network/html/WebSetupPage.html`): the hash-pinned
 `web-<hash>.bin` bundle, `DIGEST` vs. `PAGES_ID` and `WEB_API_VERSION`, automatic download or card/upload installation
 from `/setup`, and gzipped serving from `/.crosspoint/web/`.
+
+[x4-ram-ping-pong.md](x4-ram-ping-pong.md) is the record of the X4's SSD1677 keeping its own previous frame with RAM
+ping-pong on (`FastBaseline::OldPlaneKept`): the camera test that showed the controller swaps its planes after every
+fast refresh, how the SDK leaves RED to the controller and when it still loads it, why `fastRefreshNeedsHostFrame()`
+answers false on such an X4 so the reader takes the X3's paths, what that buys in memory and refresh time, what still
+needs the second framebuffer, and the risks and runs left open.

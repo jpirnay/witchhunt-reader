@@ -164,6 +164,13 @@ void HalDisplay::begin(bool seamless) {
           static_cast<unsigned long>(einkDisplay.getBufferSize()));
   LOG_DBG("DISP", "Controller after init=%s variant=0x%02X", displayControllerName(profile.displayController),
           profile.displayControllerVariant);
+  // Which frame a FAST diffs against decides how the reader builds and refreshes (fastRefreshNeedsHostFrame()): one the
+  // host keeps (an X4's RED, loaded from the secondary) or one the controller keeps (the X3's DTM1, an X4's RED with
+  // RAM ping-pong on). A field log has to say which one this unit ran. Why, on an X4, is the SSD1677's own line just
+  // before (`display options ...: RAM ping-pong on in OTP`, or unreadable, or set); other controllers have no such bit,
+  // and naming its state there read as if it mattered (an X3 logged "the controller's own (RAM ping-pong off)").
+  LOG_INF("DISP", "FAST baseline: %s",
+          einkDisplay.fastRefreshNeedsHostFrame() ? "the host's frame" : "the controller's own");
 
   panelSeqAtBegin = panelSeq.load(std::memory_order_relaxed);
 
