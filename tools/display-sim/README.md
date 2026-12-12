@@ -49,10 +49,10 @@ results of the tags it runs.
 | Flag | Meaning |
 |---|---|
 | `--board SUBSTR` | only boards whose id contains it |
-| `--app NAME` | one app variant (`pre-A0`, `A0+A1`, `A2`, `A3a`, `A7`, `target`) |
+| `--app NAME` | one app variant (`pre-A0`, `A0+A1`, `A2`, `A3a`, `A7`, `A3`, `target`) |
 | `--walks N`, `--len L`, `--seed S` | random walks (`--walks 0`: none) |
 | `--no-cases` | skip the hand cases and the A3a rows |
-| `--trace CASE` | print every refresh of one hand case (`L1-gray`, ...) or A3a row (`a3a-a`, `a3a-b`, `a3a-a-ref`) |
+| `--trace CASE` | print every refresh of one hand case (`L1-gray`, ...) or A3a row (`a3a-a`, `a3a-b`, `a3a-a-ref`, `a3a-lend`, `a3a-bb`, `a3a-img`) |
 | `--replay Op[:arg],Op,...` | run one sequence and trace it; a shrunk sequence from the summary pastes in with ` > ` replaced by `,` |
 
 Per-process choices: `SIM_STICKY=ssd2677` (the Sticky's driver caches its probe; `run_all.py` runs both),
@@ -65,8 +65,8 @@ change.
 ## The app variants
 
 The app's call sequences, one variant per step of the refactor. A variant that needs an SDK call the tree lacks is
-left out of that build: `lendScratch()` came with freeink-sdk #27, `restoreDisplayedFrame()` is step S6 and not
-written yet.
+left out of that build: `lendScratch()` came with freeink-sdk #27, `restoreDisplayedFrame()` with S6 (freeink-sdk
+#32).
 
 | Variant | App | Needs |
 |---|---|---|
@@ -74,7 +74,8 @@ written yet.
 | `A0+A1` | #1077 and #1078: seed RED and sync the write buffer before those two lends | any SDK |
 | `A2` | #1083: the two lends keep the page (`ScratchLend(PageStaysOnGlass)`) and end `Unknown`; the page prewarm lends `FrameBeingDrawn` after the clear | `lendScratch()` |
 | `A3a` | branch `perf/reader-keep-lend`: the two lends end `DisplayedFrame`; the prewarm keeps the page and clears after | `lendScratch()` |
-| `A7` | branch `feat/overlays-ask-displayed-frame`: A3a's lends; an overlay takes `restoreDisplayedFrame()`, and where it says no draws over the write buffer as it stands, flagged where that is not the frame on the glass | `lendScratch()`, `restoreDisplayedFrame()` |
+| `A7` | #1113: A3a's lends; an overlay takes `restoreDisplayedFrame()`, and where it says no draws over the write buffer as it stands, flagged where that is not the frame on the glass | `lendScratch()`, `restoreDisplayedFrame()` |
+| `A3` | branch `refactor/reader-lends-scratchlend`: A7, and the reader's lends that draw nothing keep the page unless a pre-render waits in the write buffer (`quietLendKeeps`); the picture warm writes the caches alone and keeps the page; Background-B lends through `lendScratch()` and comes back as the frame on the glass unless a build-through drew pages | `lendScratch()`, `restoreDisplayedFrame()` |
 | `target` | the end state (A3 to A7): every lend states what it keeps, no seed, sync or fast-diff call from the app; overlays ask `restoreDisplayedFrame()` where the SDK has it | `lendScratch()` |
 
 A new step of the refactor gets a variant: add it to `App` in `sim/Sim.h` and give each operation in `sim/Ops.h` the
@@ -164,10 +165,14 @@ supports; a board without a feature skips its operation in the hand cases.
 | `LendDuringRefresh` | first-open indexing while the popup paints (`ReaderActivity`) |
 | `StandingLend` | Bluetooth's standing lend (`BleRadio`) |
 | `SeedRed`, `InvertToggle` | `syncRedRamFromFrameBuffer`; Dark Mode on or off and the redraw |
+| `ReaderLend` | a reader lend that draws nothing (star parse, image lane, note capture); an odd argument stages a pre-render first and shows it after |
+| `BackgroundBorrow` | Background-B's borrow, quiet or with build-through pages where `BuildThroughGate::mayBegin` lets it |
+| `ImagePage` | `RenderedPage` with the picture warm's lend before the prewarm (`EpubReaderActivity::renderContents`) |
 
 The hand cases are L1 to L4 of the handover, in their variants, and seven controls (17 in all). The A3a rows are
-`a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn) and `b` (a one-pass turn
-whose prewarm lends). Each row reports whether the facade still tracks the displayed frame, whether
+`a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
+whose prewarm lends), and for A3 `lend` (a reader lend that draws nothing), `bb` (Background-B's quiet borrow) and
+`img` (row `b` with the picture warm first), each followed by a one-pass turn. Each row reports whether the facade still tracks the displayed frame, whether
 `beginOnePassMask()` accepted, the hard violations, gray left outside the new page, and popup ink left on the glass.
 
 A failing walk is shrunk greedily (drop operations while the first violation keeps its kind) and reported once per

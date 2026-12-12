@@ -2,7 +2,7 @@
 // build: the hand-written cases (L1-L4 of docs/future_work/display-buffer-refactor.md, and controls), the A3a
 // acceptance rows, and seeded random walks with a shrunk sequence per distinct failure.
 //
-// usage: sim [--board SUBSTR] [--app pre-A0|A0+A1|A2|A3a|A7|target] [--walks N] [--len L] [--seed S] [--no-cases]
+// usage: sim [--board SUBSTR] [--app pre-A0|A0+A1|A2|A3a|A7|A3|target] [--walks N] [--len L] [--seed S] [--no-cases]
 //            [--trace CASE] [--replay Op[:arg],Op,...]
 // Output: one line per result, "CASE|A3A|WALK|SHRUNK|BOARD ...", made to be grepped and tabulated (run_all.py).
 #include <cstdlib>
@@ -127,6 +127,9 @@ std::string firstText(const Outcome& o) {
 //       a       the armBuildPageGray lend as this app variant writes it, the deferred gray pass, a one-pass turn
 //       b       a page turn bound for one-pass whose prewarm lends, as this variant lends it (before A3a a page bound
 //               for one-pass took its glyph scratch from the heap instead; the row is then a glyph-starved page)
+//       lend    a reader lend that draws nothing (a star parse, an image-lane decode), then a one-pass turn (A3)
+//       bb      Background-B's quiet borrow, then a one-pass turn (A3)
+//       img     row b with the page's picture warm before the prewarm (A3)
 // For pre-A0 the "a" row is the bare lend, for A0+A1 the #1077 sequence, for A2 the keep-lend that ends Unknown.
 struct A3aResult {
   bool applicable = false, tracked = false, accepted = false;
@@ -145,15 +148,22 @@ A3aResult a3a(const BoardFactory& make, App app, char row, bool trace) {
   s.draw(s.page(1));
   s.displayBuffer(Mode::Half);
   Bytes popupFrame;
-  if (row == 'b') {
-    // A reader page shown the composed way, then the next turn's prewarm lend.
+  if (row == 'b' || row == 'c' || row == 'd' || row == 'e') {
+    // A reader page shown the composed way, then the lend the row is about.
     s.clear();
     if (!s.onePassPage(s.page(2), Mode::Fast)) {
       s.draw(s.page(2));
       s.displayBuffer(Mode::Fast);
     }
     ++s.step;
-    r.prewarmLend();
+    if (row == 'c') {
+      r.readerLend(2);  // even: no pre-render waits
+    } else if (row == 'd') {
+      r.backgroundBorrow(1);  // 1 % 3 != 0: quiet
+    } else {
+      if (row == 'e') r.imageWarmLend();
+      r.prewarmLend();
+    }
   } else {
     // The indexing popup over the page, then the build page: both dual-buffered FASTs (the resident build).
     s.syncWriteFromDisplayed("popup base");
@@ -311,8 +321,12 @@ int main(int argc, char** argv) {
               o.stats.planeWrites);
         }
 #if SIM_DUAL
-        for (char row : {'r', 'a', 'b'}) {
-          const std::string rid = row == 'r' ? "a-ref" : std::string(1, row);
+        for (char row : {'r', 'a', 'b', 'c', 'd', 'e'}) {
+          const std::string rid = row == 'r'   ? "a-ref"
+                                  : row == 'c' ? "lend"
+                                  : row == 'd' ? "bb"
+                                  : row == 'e' ? "img"
+                                               : std::string(1, row);
           const A3aResult res = a3a(make, app, row, traceCase == "a3a-" + rid);
           if (!res.applicable) {
             std::printf("A3A %s | %s | %s | n/a (the driver does not compose one-pass text)\n", id.c_str(), an.c_str(),

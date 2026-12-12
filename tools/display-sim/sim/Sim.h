@@ -52,6 +52,9 @@ enum class App {
   A3a,    // perf/reader-keep-lend: the two lends end DisplayedFrame; the prewarm keeps the page and clears after
   A7,     // A3a's lends; overlays ask restoreDisplayedFrame() (S6) and, where it says no, draw over the write buffer as
           // it stands (ActivityManager::ensureWriteBufferShowsPanel, BaseTheme::overlayOnDisplayedFrame)
+  A3,  // A7, and the reader's quiet lends keep the page unless a pre-render waits (EpubReaderActivity::quietLendKeeps):
+       // the star parses, the image lane, the footnote capture, the page's picture warm (now into the caches alone)
+       // and Background-B's borrow, which comes back as the frame on the glass unless a build-through drew pages
   Target,  // the end state (A3-A7): every lend states what it keeps, overlays ask restoreDisplayedFrame() where the SDK
            // has it (S6), and the app makes no seed, sync or fast-diff call of its own
 };
@@ -67,6 +70,8 @@ inline const char* name(App a) {
       return "A3a";
     case App::A7:
       return "A7";
+    case App::A3:
+      return "A3";
     case App::Target:
       return "target";
   }
@@ -75,7 +80,7 @@ inline const char* name(App a) {
 // The variants this build can run: A2 and later call lendScratch(), which the SDK has from freeink-sdk #27 on.
 inline std::vector<App> appsOfThisBuild() {
 #if SIM_HAS_SCRATCH_LEND && SIM_DUAL && SIM_HAS_RESTORE_DISPLAYED_FRAME
-  return {App::PreA0, App::A0A1, App::A2, App::A3a, App::A7, App::Target};
+  return {App::PreA0, App::A0A1, App::A2, App::A3a, App::A7, App::A3, App::Target};
 #elif SIM_HAS_SCRATCH_LEND && SIM_DUAL
   return {App::PreA0, App::A0A1, App::A2, App::A3a, App::Target};
 #else
