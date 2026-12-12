@@ -114,7 +114,7 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | #1110 | merged 2026-12-12; X4 acceptance and X3 smoke passed |
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
 | S6 | SDK | `restoreDisplayedFrame()` | #32 | merged 2026-12-12, `87a63380` |
-| A7 | app | overlays ask for the displayed frame | A7_PR | open; X3 run passed |
+| A7 | app | overlays ask for the displayed frame | #1113 | open; X3 run passed |
 | S7 | SDK + app | the baseline model comes from the driver | SDK #31, #1111 | the SSD1677 trust part merged 2026-12-12 (`4ab27025`, `5fce5c3e4`); the rest not started |
 | A8 | app | drop the gates' RED terms; docs | none | not started |
 
@@ -296,7 +296,7 @@ panel RAM. `syncWriteBufferFromActive()` stays as it is for CrossPoint parity. T
 states, L2's sequence included; a mutant that copies like the old call fails it. The display simulator gives the same
 182 rows as `witchhunt`.
 
-### A7: overlays ask for the displayed frame (A7_PR, open)
+### A7: overlays ask for the displayed frame (#1113, open)
 
 Branch `feat/overlays-ask-displayed-frame`, pinning S6 (`87a63380`). It builds the design agreed in the "Framebuffer
 contract" item of [display-and-refresh.md](display-and-refresh.md), which it removes: one routine and a redraw hook
@@ -483,7 +483,7 @@ full tables in its README):
 
 | Branch | Repo | Head | What |
 |---|---|---|---|
-| `feat/overlays-ask-displayed-frame` | app | | A7, A7_PR |
+| `feat/overlays-ask-displayed-frame` | app | | A7, #1113 |
 | `test/x4-pingpong-production` | app | `d9423b574` | the camera suite against S7's trust part, pushed, no PR |
 | `test/x4-pingpong-suite` | app and SDK | | PP's camera suite (`tools/camera-lab/x4_pingpong.py`), pushed, no PR |
 | `feat/plane-diagnostics` | app | `eff122305` | PP's app side, pushed, no PR |
@@ -493,7 +493,7 @@ full tables in its README):
 
 ## Next, in order
 
-1. **A7 (A7_PR):** its review, then a run on the X4 and a touch board (the light drawer), which the X3 run could not
+1. **A7 (#1113):** its review, then a run on the X4 and a touch board (the light drawer), which the X3 run could not
    cover.
 2. **A3 to A6.**
 3. **The rest of S7**: the other drivers state their baseline.
