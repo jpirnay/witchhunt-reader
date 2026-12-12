@@ -1361,6 +1361,10 @@ class EpubReaderActivity final : public Activity {
   void closeLiveNote();
   // The sheet down, the reader leaving or another screen opening over it. Under RenderLock.
   void dismissLiveNote();
+  // A live overlay came down over a chapter still being built: the build's pass draws its page once, and its popup once
+  // (renderSectionBuildingPass), so both are owed again, or the overlay stayed on the panel until the build was done
+  // and keepBuildPageOnScreen() then kept it. Under RenderLock.
+  void oweBuildPageAfterOverlay();
   // A page is owed under the live bars: a forced refresh asked for one, or a Dark Mode change. Cleared by the pass that
   // draws a page (drawLiveOverlayOverPage). Under RenderLock.
   bool liveOverlayPageOwed_ = false;

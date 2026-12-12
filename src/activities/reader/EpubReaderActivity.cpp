@@ -8832,11 +8832,18 @@ void EpubReaderActivity::closeLiveNote() {
     dismissLiveNote();
     // Anything staged under the sheet: the pass that takes it off is a Normal one, and draws the page again.
     dropStagedPageWork("Footnote sheet closing");
+    oweBuildPageAfterOverlay();
   }
   // The key or the tap that closed it is not the page's, and its hint strip is gone with it.
   buttonEvents.drain();
   ButtonHintStrip::invalidate();
   requestUpdate();
+}
+
+void EpubReaderActivity::oweBuildPageAfterOverlay() {
+  buildDisplayedPage_ = -1;
+  buildPageAskedFor_ = -1;
+  buildingPopupShown_ = false;
 }
 
 void EpubReaderActivity::dismissLiveNote() {
@@ -9548,12 +9555,8 @@ void EpubReaderActivity::drawLiveOverlayOverPage(const bool redrawWhenBuilt) {
 void EpubReaderActivity::onReaderBarsClosed(const ActivityResult& result) {
   using MenuAction = EpubReaderMenuActivity::MenuAction;
   {
-    // Over a chapter still being built, the build's pass draws its page once, and its popup once: both again now, or
-    // the bars stayed on the panel until the build was done.
     RenderLock lock(*this);
-    buildDisplayedPage_ = -1;
-    buildPageAskedFor_ = -1;
-    buildingPopupShown_ = false;
+    oweBuildPageAfterOverlay();
   }
   const auto* bars = std::get_if<ReaderBarsResult>(&result.data);
   if (bars && bars->starToggled) onReaderMenuConfirm(MenuAction::STAR_PAGE);
