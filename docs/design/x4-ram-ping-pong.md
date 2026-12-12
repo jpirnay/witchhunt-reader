@@ -12,7 +12,7 @@ is named by function; where a line is given it is from those trees.
 
 - **Question.** With RAM ping-pong on, does the X4's SSD1677 keep its previous-frame plane (RED) at the frame on the
   glass by itself, so the host can stop writing it and treat the X4's second framebuffer as the X3 treats its own?
-- **Answer, on the owner's X4 (2026-12-11):** yes. With the host's RED writes off, RED read back as the frame just shown
+- **Answer, on one X4 (2026-12-11):** yes. With the host's RED writes off, RED read back as the frame just shown
   after 16 of 16 full-frame fast refreshes and after every reader path tried, and the photographed glass was as clean
   as with the writes. A control that disabled ping-pong and the writes failed, as it had to.
 - **What changed.** The SSD1677 driver says so in every build (`PanelDriver::FastBaseline::OldPlaneKept`) while
@@ -53,7 +53,7 @@ The X3 has none of this. Its UC8179c keeps the old frame in its own DTM1 (N2OCP)
 and it takes no HALF after a popup.
 
 RAM ping-pong is bit 6 of byte F of `0x37` ("RAM Ping-Pong for Display Mode 2", SSD1677 sheet P 32/47; the sheet
-names it and says nothing of what it does). The owner's X4 reads `0x2D` as `00 00 40 00 00 00 40 00 00 00 00`: on in
+names it and says nothing of what it does). The X4 we tested reads `0x2D` as `00 00 40 00 00 00 40 00 00 00 00`: on in
 OTP. Since #1075 `Ssd1677Driver::enableRamPingPong()` sets it at `begin()` where the OTP leaves it off, and the driver
 keeps the read-back (`oldPlaneFollowsRefresh()`).
 
@@ -101,11 +101,10 @@ wrote, never less.
   the sleep screen, then Home.
 - **freed:** the secondary buffer released, ten turns, then reallocated.
 - **idle** (trust only): 40 s without input, then a turn.
-- **session:** a reading session with three chapter crossings at the owner's settings (Fast anti-aliasing).
+- **session:** a reading session with three chapter crossings with Text AA on Fast.
 - **reboot** (trust only): restart, then three turns.
 
-Run 4 (2026-12-11 20:18) is the run of record; its `report.md` and `report.json` are in the work folder
-(`~/.local/state/witchhunt-work/scratch-lend-2026-12-11/pingpong/run4`, not in git). Run 2 ran with the panel left
+Run 4 (2026-12-11 20:18) is the run of record; its report is not in git. Run 2 ran with the panel left
 inverted by run 1's cleanup and is void; runs 1 and 3 stopped on script faults fixed since; where their steps ran,
 they agree with run 4.
 
@@ -161,8 +160,8 @@ resident, 4 lends to Background-B, 3 build-throughs, no HALF for want of a basel
   simulator keeps the stricter rule (assumption A-SSD-1), which can only call more ghosts.
 - The boot log line reads `SSD1677 display options 00 00 40 00 00 00 40 00 00 00 00: RAM ping-pong on in OTP`, so
   `sdaReadable` lets the read through on the X4.
-- `SET:darkMode` over serial reaches the panel only with the next screen drawn: a script that goes Home before
-  restoring the setting leaves Home inverted.
+- `SET:darkMode` over serial reaches the panel only with the next screen drawn: a script that goes Home before setting it back
+  leaves Home inverted.
 
 ## What changed
 
@@ -231,7 +230,7 @@ Also in the app:
 **Memory.** During a chapter build the X4 no longer keeps its 48 KB block out of the build's reach: every build gets
 it as its arena, as on the X3, instead of running in the general heap beside a resident buffer. Where the buffer really
 is released (a build escalated after a failure, the sleep screen, network trim, Serial Transfer, a realloc that failed)
-the X4 keeps fast refreshes. In the session at the owner's settings the builds lent already (the floors for a resident
+the X4 keeps fast refreshes. In that session (Text AA on Fast) the builds lent already (the floors for a resident
 build were not met), so that session changes only in the work around them.
 
 **Refresh.** No HALF downgrades after a release (1,860 ms became 610 ms per turn in the freed step), no forced HALF
@@ -261,7 +260,7 @@ allowed.
 
 ## Risks and how they are met
 
-- **One unit.** Only the owner's X4 was filmed; the #1067 reporter's X4 also reads ping-pong on in OTP. Each unit
+- **One unit.** Only one X4 was filmed; the #1067 reporter's X4 also reads ping-pong on in OTP. Each unit
   decides at boot: the trust applies only where `0x2D` reads back with the bit on (from the OTP, or set by
   `enableRamPingPong()` and read back). An unreadable register or a write that does not hold keeps the old path.
 - **A panel that reads on and does not swap** would ghost like the fault arm. No such unit is known; the boot line tells
@@ -290,7 +289,7 @@ allowed.
 - The simulator first showed the driver-set board on the host's path: it fed the model the driver's writes only after
   each call, so the check after the `0x37` write in `begin()` read the bit clear. Register reads now see every write
   sent before them; the tip's rows did not change with that fix.
-- The production build on the owner's X4, on the camera stand (2026-12-12, `bf98a2a9a`, Text AA on Fast), against
+- The production build on the same X4, on the camera stand (2026-12-12, `bf98a2a9a`, Text AA on Fast), against
   A3a's build (`bd54221b4`) on the same steps:
   - boot: `RAM ping-pong on in OTP`, `FAST baseline: the controller's own`;
   - two jumps into chapters not laid out yet: both builds lent the block (`INCR_RELEASED`, a 48,000-byte arena) with

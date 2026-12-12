@@ -213,7 +213,7 @@ the X4 uploading RED before every FAST.
   that wrote no RED were clean with it on and left the page before with it off. 2026-12-11, a diagnostics build of
   #1083: with ping-pong off, RED read back 19,653 bytes behind after a FAST, and level with the glass after Book
   Search's lends.
-- **Answered** (2026-12-11, the owner's X4, the camera suite on `test/x4-pingpong-suite`, app and SDK, pushed, no
+- **Answered** (2026-12-11, one X4, the camera suite on `test/x4-pingpong-suite`, app and SDK, pushed, no
   PR): with ping-pong on the controller **swaps** B/W and RED after every mode-2 update, the custom-LUT refresh
   included, so RED is the frame just shown. With the host's RED writes off, RED matched after 16 of 16 fast
   refreshes and after the text walks (AA off, one-pass, two-pass, Dark Mode), the bars, a build-through crossing, an
