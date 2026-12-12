@@ -108,14 +108,14 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | S2 | SDK | track whether the old-data plane is the frame on the glass | #26 | merged 2026-12-09, `33553768` |
 | S3 | SDK | a scratch lend that keeps the displayed frame | #27 | merged 2026-12-09, `72caccaa` |
 | A2 | app | pin S3; `ScratchLend` | #1083 | merged 2026-12-11, `dd6c16bdd` |
-| S4 | SDK | the gray cleanup takes S as baseline only while tracked | #28 | merged 2026-12-10, `becaf004`; not pinned |
-| S5 | SDK | one baseline decision per full-frame refresh | #30 | merged 2026-12-10, `7f47996f`; not pinned |
+| S4 | SDK | the gray cleanup takes S as baseline only while tracked | #28 | merged 2026-12-10, `becaf004`; pinned by A3a |
+| S5 | SDK | one baseline decision per full-frame refresh | #30 | merged 2026-12-10, `7f47996f`; pinned by A3a |
 | PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; answered on the X4 2026-12-11 (camera suite) |
 | A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | #1110 | merged 2026-12-12; X4 acceptance and X3 smoke passed |
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
 | S6 | SDK | `restoreDisplayedFrame()` | none | not started |
 | A7 | app | overlays ask for the displayed frame | none | not started |
-| S7 | SDK + app | the baseline model comes from the driver | none | the SSD1677 trust part built on branches, camera suite passed on the X4, PR next; the rest not started |
+| S7 | SDK + app | the baseline model comes from the driver | SDK #31 | the SSD1677 trust part open, camera suite passed on the X4; the rest not started |
 | A8 | app | drop the gates' RED terms; docs | none | not started |
 
 ## The steps
@@ -171,7 +171,7 @@ Moving that into the SDK as a host test, beside `run_pro.py`, is open; it fits S
 - C3 cost, including S1 to S3: RAM +16 B, flash +884 B.
 - Benefit: no 48 KB copy at the two sites, and a RED seed only where RED is behind.
 
-### S4: the gray cleanup's baseline (SDK #28, merged, not pinned)
+### S4: the gray cleanup's baseline (SDK #28, merged, pinned by A3a)
 
 Narrowed by the audit to two changes. `cleanupGrayscaleWithPreviousBuffer()` passes S to the driver as the baseline
 only while S is tracked as the frame on the glass, and nullptr otherwise (W still gets S's bytes, so the screens that
@@ -179,7 +179,7 @@ draw over W keep working). The facade forgets the displayed frame only where a c
 entry points forgot it ahead of their no-op guard. Behaviour: after an untracked return, a gray cleanup gives the
 driver no baseline, so the X4 takes a HALF on the next turn. Hence the pin rule.
 
-### S5: one baseline decision per refresh (SDK #30, merged, not pinned)
+### S5: one baseline decision per refresh (SDK #30, merged, pinned by A3a)
 
 - `PanelDriver::fastBaseline()`: `OldPlane` (the SSD1677, every config but the Picco's waveforms), `HostFrame` (the
   Murphy's UC8253, whose FAST writes `prev` into its old plane every time), `Unstated` (the default; every other
@@ -311,8 +311,8 @@ design (one routine, a redraw hook) it implements.
 - The audit items that need the driver's answer: `_oldPlaneCurrent` is set by seeds that the driver ignores (only the
   SSD1677 and PaperMono implement `seedPreviousFrame()`); a Picco FAST with no host frame is noted current while RED
   keeps `_piccoOld`; a FULL with `fullFromPrevious` (no profile) leaves RED holding `prev`.
-- **Built, the trust part** (SDK `perf/ssd1677-ping-pong-baseline`, `7af9c184`; app `perf/x4-ping-pong-baseline`,
-  on master; pushed, no PR): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
+- **Built, the trust part** (SDK `perf/ssd1677-ping-pong-baseline`, `7af9c184`, #31; app `perf/x4-ping-pong-baseline`,
+  on master): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
   facade hands it no host frame while `oldPlaneCurrent()`, loads RED from S once where it is not, and
   `fastRefreshNeedsHostFrame()` is false on such an X4, so the reader takes the X3's paths there. The window refresh
   sends the whole frame on a kept plane. The display simulator: 180 of 182 rows unchanged against the tip; the X4
@@ -455,7 +455,7 @@ full tables in its README):
 |---|---|---|---|
 | `perf/x4-ping-pong-baseline` | app | | S7's trust part, on master, pushed, no PR |
 | `test/x4-pingpong-production` | app | `d9423b574` | the camera suite against S7's trust part, pushed, no PR |
-| `perf/ssd1677-ping-pong-baseline` | SDK | `7af9c184` | S7's trust part, pushed, no PR |
+| `perf/ssd1677-ping-pong-baseline` | SDK | `7af9c184` | S7's trust part, SDK #31 |
 | `test/x4-pingpong-suite` | app and SDK | | PP's camera suite (`tools/camera-lab/x4_pingpong.py`), pushed, no PR |
 | `feat/plane-diagnostics` | app | `eff122305` | PP's app side, pushed, no PR |
 | `refactor/sda-readable` | SDK | `dd517cb4` | PP's capability gate, pushed, no PR |
@@ -464,8 +464,8 @@ full tables in its README):
 
 ## Next, in order
 
-1. **S7's trust part:** its PR (the SDK branch onto `witchhunt` first). The camera suite against the production build
-   passed on the X4 2026-12-12. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
+1. **S7's trust part:** SDK #31 onto `witchhunt` first, then the app PR that pins it. The camera suite against the
+   production build passed on the X4 2026-12-12. PP itself is answered; the diagnostics PRs (`refactor/sda-readable`,
    `feat/plane-diagnostics`) are optional.
 2. **S6, then A7.** Independent of 1.
 3. **A3 to A6.**
