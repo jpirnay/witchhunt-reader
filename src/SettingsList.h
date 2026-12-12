@@ -226,8 +226,11 @@ inline void buildSettings(const RowSink& emit) {
                            StrId::STR_CAT_DISPLAY)
            .withSubmenu(StrId::STR_MENU_DISP_HOME)
            .shownOnlyWhen(&homeSwitchesApply));
+  // Only where the panel's refresh can run under the screen change it announces: a blocking one holds that change up by
+  // a whole waveform (ActivityManager::showBusyIndicator()).
   emit(SettingInfo::Toggle(StrId::STR_SHOW_BUSY_INDICATOR, &CrossPointSettings::showBusyIndicator, "showBusyIndicator",
-                           StrId::STR_CAT_DISPLAY));
+                           StrId::STR_CAT_DISPLAY)
+           .requiring(SettingRequires::AsyncRefreshPanel));
   emit(SettingInfo::Action(StrId::STR_REFRESH_FREQ, SettingAction::RefreshFrequencyPicker)
            .persisting(&CrossPointSettings::refreshFrequencyPages, "refreshFrequencyPages", 60)
            .withDisplayGetter(getRefreshFrequencyDisplay)
@@ -831,6 +834,8 @@ inline bool boardHas(const SettingRequires capability) {
       return gpio.hasToggleSwitch();
     case SettingRequires::BleRadio:
       return HalCapabilities::hasBleRadio();
+    case SettingRequires::AsyncRefreshPanel:
+      return display.panelRefreshesAsync();
   }
   return true;
 }
@@ -864,6 +869,10 @@ inline bool boardKeeps(const SettingRequires capability) {
     case SettingRequires::SlideSwitch:
     case SettingRequires::BleRadio:
       return boardHas(capability);
+    case SettingRequires::AsyncRefreshPanel:
+      // Kept everywhere: the driver is only chosen when the display starts, and a stored choice costs nothing on a
+      // panel that never shows the row.
+      return true;
   }
   return true;
 }

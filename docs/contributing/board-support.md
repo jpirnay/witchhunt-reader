@@ -181,8 +181,9 @@ The reader picks its anti-aliasing strategy from what the display path can do, n
   rendered while the B/W waveform runs (X4);
 - deferred: everything else, including the X3, any panel that cannot overlap a refresh, and a panel
   whose driver learned to overlap after its deferred pass was checked on the device
-  (`HalDisplay::keepsDeferredGrayPass()`: the Picco's SE0400, the Murphy's UC8253). A driver that starts to return true from
-  `supportsAsyncDisplay()` would otherwise move its panel to the inline pass by that alone.
+  (`HalDisplay::keepsDeferredGrayPass()`: the Picco's SE0400, the Murphy's UC8253, the EEGO A4's UC8279C). A driver
+  that starts to return true from `supportsAsyncDisplay()` would otherwise move its panel to the inline pass by that
+  alone.
 
 `EpubReaderActivity::usesDeferredAa()` holds the inline/deferred split. It used to be
 `!renderer.isX3()`, which sent the T5S3 down the inline path on a driver that cannot overlap, so it
@@ -330,7 +331,14 @@ What each needed in the firmware, beyond its envs:
   the panel's corners: chrome that sits in one asks `GfxRenderer::getCornerClearance()` (`PanelCorners.h`), which
   answers 0 on every other board. Text pages go out in one refresh (`supportsOnePassText()`): 0.69 s from the key to
   the finished page on the unit here, against 2.2 s as a B/W page with the gray after it. Pictures ask for every gray
-  (`OverlayFullToneScope`): the panel's gray pass otherwise draws the dark one black.
+  (`OverlayFullToneScope`): the panel's gray pass otherwise draws the dark one black. B/W frames return while their
+  waveform runs (`Uc8279cA4Driver::displayStart`, 2026-12-12): the busy indicator came back in 36 to 86 ms on the unit
+  here, where it held the next screen up by 1.03 s before. A one-pass page that was not pre-rendered goes out the same
+  way (`displayGrayFrameStart`): its push returned after 95 ms instead of 645 ms. A pre-rendered page still blocks
+  (`displayGrayscaleFrame`), and a page with pictures has not run this way on the unit. Page turns were no faster for
+  it, and the loop task stayed blocked through the waveform. The likely cause, from the code: every card read takes
+  the panel's bus lock (`HalStorage::sdSharesDisplaySpiBus()`), and the render task holds that lock while it waits out
+  the refresh, though the A4's card has its own SPI host.
 
 What ran on 2026-12-11, over USB with the serial test API unless it says otherwise:
 
