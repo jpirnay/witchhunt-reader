@@ -1372,6 +1372,13 @@ class EpubReaderActivity final : public Activity {
   // The bars on the panel are not the ones the controller would draw now: they opened, or their input changed them.
   // Without it a pass with no page to draw draws nothing. Under RenderLock.
   bool liveOverlayStale_ = false;
+  // A live overlay came down and the panel still shows it over the page: set by dismissLiveBars/dismissLiveNote,
+  // cleared where a pass pins the page it puts on the panel (lastRendered*). Until then the page drawn last is not the
+  // frame on the panel, and the pre-render must not be armed for it: the pass the close asked for would be classified
+  // as that pre-render, draw the next page off-screen and ship nothing (#1117: a key set to Page Forward closed the
+  // sheet from main.cpp, the same tick's loop() re-armed the pre-render, and the sheet stayed until the next press
+  // turned the page). Under RenderLock.
+  bool overlayLeftOnPanel_ = false;
   // A change on the Layout tab waits for the bars showing it to be painted (serviceLiveBars). Loop task only.
   bool liveLayoutOwed_ = false;
   // Layouts of this chapter the live bars have seen complete on the card (noteLiveLayoutBuilt): the one they opened

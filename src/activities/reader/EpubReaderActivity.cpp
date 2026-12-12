@@ -2025,7 +2025,9 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
   // moves the position and requests its render on this same tick, before the render task has run;
   // arming here then made that render a PreRender pass, which draws the page after the new one
   // off-screen and never flushes — the panel stayed on the old page (issue #351). The render that
-  // draws the new page arms its own pre-render.
+  // draws the new page arms its own pre-render. The same holds for a live overlay closed on this
+  // tick (overlayLeftOnPanel_): the page is the current one, but the panel still shows the overlay
+  // over it until the pass the close asked for has drawn it (#1117).
   const uint32_t preRenderFree = esp_get_free_heap_size();
   // Everything except the heap floor, so the floor can be reported on its own. Pre-render is a
   // nice-to-have (page-turn latency), not correctness — but a floor that rejects it constantly is
@@ -2033,6 +2035,7 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
   const bool preRenderWanted =
       !preRenderedPage.ready && !backgroundBuildThrough_ && section->currentPage + 1 < section->pageCount &&
       lastRenderedSpineIndex_ == currentSpineIndex && lastRenderedPageIndex_ == section->currentPage &&
+      !overlayLeftOnPanel_ &&
       (preRenderRearmSpine_ != currentSpineIndex || preRenderRearmPage_ != section->currentPage);
   const uint32_t preRenderFloor = preRenderWanted ? preRenderMinFreeHeap(inkOnlyPrerenderAvailable()) : 0;
   if (preRenderWanted && preRenderFree < preRenderFloor) {
@@ -2622,10 +2625,11 @@ bool EpubReaderActivity::warmPageForImageLane(const Page& page, const int spine,
   // page was drawn and skipped it for its uncached images (as did the one re-arm, if it has run
   // since), so nothing would try again before the turn. Keyed on the page actually on screen,
   // not on currentPage: a navigation dispatched from main.cpp moves the position before its
-  // render runs, and arming then would shelve that render as a PreRender pass (#351).
+  // render runs, and arming then would shelve that render as a PreRender pass (#351). Nor while a
+  // closed overlay is still on the panel over it (overlayLeftOnPanel_, #1117).
   const bool nextPageNowPreRenderable =
       complete && !inputWaiting && spine == currentSpineIndex && lastRenderedSpineIndex_ == currentSpineIndex &&
-      lastRenderedPageIndex_ == section->currentPage && pageIndex == section->currentPage + 1 &&
+      lastRenderedPageIndex_ == section->currentPage && !overlayLeftOnPanel_ && pageIndex == section->currentPage + 1 &&
       !preRenderedPage.ready && !pendingPreRender && !backgroundBuildThrough_;
   if (nextPageNowPreRenderable) {
     pendingPreRender = true;
@@ -3093,6 +3097,7 @@ bool EpubReaderActivity::keepBuildPageOnScreen() {
   lastRenderedSpineIndex_ = currentSpineIndex;
   lastRenderedPageIndex_ = section->currentPage;
   lastRenderedPageCount_ = section->pageCount;
+  overlayLeftOnPanel_ = false;
   // The build drew it in black and white: its AA comes as the pass a turn defers it to, over the page as it is. Unless
   // it came while the build went on (BuildPageGray).
   const bool grayOnScreen = !BuildPageGray::owedAtBuildEnd(shown.gray);
@@ -5118,6 +5123,7 @@ bool EpubReaderActivity::renderBufferDisplayPass(const RenderLayout& layout) {
   lastRenderedSpineIndex_ = currentSpineIndex;
   lastRenderedPageIndex_ = section->currentPage;
   lastRenderedPageCount_ = section->pageCount;
+  overlayLeftOnPanel_ = false;
   currentPageFootnotes = std::move(p->footnotes);
   displayPreRenderedPage(*p, layout.marginTop, layout.marginRight, layout.marginBottom, layout.marginLeft);
 
@@ -6815,6 +6821,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     lastRenderedSpineIndex_ = currentSpineIndex;
     lastRenderedPageIndex_ = section->currentPage;
     lastRenderedPageCount_ = section->pageCount;
+    overlayLeftOnPanel_ = false;
   }
   pinPageProgression();
   auto* fcm = renderer.getFontCacheManager();
@@ -8838,6 +8845,7 @@ void EpubReaderActivity::dismissLiveNote() {
   liveOverlayPageOwed_ = false;
   liveOverlayRedrawWhenBuilt_ = false;
   liveOverlayStale_ = false;
+  overlayLeftOnPanel_ = true;
 }
 
 void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool savePosition) {
@@ -9439,6 +9447,7 @@ void EpubReaderActivity::dismissLiveBars() {
   liveBars_->end();
   liveBars_.reset();
   liveOverlayPageOwed_ = false;
+  overlayLeftOnPanel_ = true;
   liveOverlayRedrawWhenBuilt_ = false;
   liveOverlayStale_ = false;
   liveLayoutOwed_ = false;
