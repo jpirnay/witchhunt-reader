@@ -298,8 +298,10 @@ states, L2's sequence included; a mutant that copies like the old call fails it.
 
 ### A7: overlays ask for the displayed frame (A7_PR, open)
 
-Branch `feat/overlays-ask-displayed-frame`, pinning S6 (`87a63380`). It implements the "Framebuffer contract" design of
-[display-and-refresh.md](display-and-refresh.md), with the differences below.
+Branch `feat/overlays-ask-displayed-frame`, pinning S6 (`87a63380`). It builds the design agreed in the "Framebuffer
+contract" item of [display-and-refresh.md](display-and-refresh.md), which it removes: one routine and a redraw hook
+instead of a sync and a hook at every caller; an RAII guard, new `drawPopup()` signatures and an SDK type for "the
+displayed frame" were rejected there. It departs from that design where the list below says why.
 
 - `Activity::redrawVisibleFrame()` replaces `prepareFramebufferForCapture()`; default false.
   `ActivityManager::ensureWriteBufferShowsPanel(what)` asks it, then `restoreDisplayedFrame()`, and logs (debug) when
