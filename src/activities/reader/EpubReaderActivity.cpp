@@ -1890,6 +1890,7 @@ bool EpubReaderActivity::beginBackgroundBorrow() {
   backgroundRedSeeded_ = seedRed;
   backgroundSeedFrame_ = renderer.framesShipped();
   backgroundLendKeptPage_ = keepsPage;
+  backgroundDrewWhileLent_ = false;
   // Mark AA unavailable while the block is away (renderContents gates on this as well as on
   // hasSecondaryBuffer). Unlike the Background-C borrow this does NOT opt in to single-buffer fast
   // differential: no refresh runs during a quiet borrow, since every render calls
@@ -1929,8 +1930,8 @@ void EpubReaderActivity::endBackgroundBorrow(const bool preemption) {
   }
   buildScratch_.reset();
   // Cannot fail: the region never entered the heap. A borrow that kept the page comes back as the frame on the glass
-  // unless a build-through drew pages while it was out.
-  const bool pageStayed = backgroundLendKeptPage_ && !backgroundBuildThrough_;
+  // unless a build-through page was drawn while it was out.
+  const bool pageStayed = backgroundLendKeptPage_ && !backgroundDrewWhileLent_;
   renderer.endScratchLend(pageStayed ? HalDisplay::WriteBufferHolds::DisplayedFrame
                                      : HalDisplay::WriteBufferHolds::Unknown);
   if (backgroundBuildThroughFastDiff_) {
@@ -1941,6 +1942,7 @@ void EpubReaderActivity::endBackgroundBorrow(const bool preemption) {
   backgroundBuildThrough_ = false;
   backgroundRedSeeded_ = false;
   backgroundLendKeptPage_ = false;
+  backgroundDrewWhileLent_ = false;
   secondaryBorrowed_ = false;
   secondaryBufferDegraded_ = false;
   backgroundBuildPercent_ = -1;
@@ -4892,6 +4894,7 @@ void EpubReaderActivity::recoverSecondaryBufferIfNeeded(const HalDisplay::WriteB
               section->currentPage + 1, section->pageCount, backgroundBuildSpineIndex_);
     }
     if (backgroundBuildThrough_ && (nextChapter || backgroundBuildSpineIndex_ == currentSpineIndex)) {
+      backgroundDrewWhileLent_ = true;  // this render draws into the framebuffer the lend left in place
       return;
     }
   }
@@ -5741,6 +5744,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       backgroundBuildThroughFastDiff_ = false;
       backgroundRedSeeded_ = false;
       backgroundLendKeptPage_ = false;
+      backgroundDrewWhileLent_ = false;
       // B's part of the build ends here: read its heap low now, or the monitor stays on for good
       // (endBackgroundBorrow() never runs for a transferred borrow).
       uint32_t lowWhileLent = 0;

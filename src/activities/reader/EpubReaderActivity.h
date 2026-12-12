@@ -463,9 +463,14 @@ class EpubReaderActivity final : public Activity {
   // when the buffer comes back gets its gray then (buildThroughGray_). Cleared when the buffer
   // goes back or the build passes to the foreground.
   bool backgroundBuildThrough_ = false;
-  // B's lend kept the page on the glass (quietLendKeeps): with no build-through since, nothing was drawn while it was
-  // out, and the buffer goes back as the frame on the glass (endBackgroundBorrow).
+  // B's lend kept the page on the glass (quietLendKeeps): unless a page was drawn while it was out, the buffer goes
+  // back as the frame on the glass (endBackgroundBorrow).
   bool backgroundLendKeptPage_ = false;
+  // A render drew while B held the lend: a build-through page (recoverSecondaryBufferIfNeeded keeps the lend for it).
+  // Every other render takes the buffer back before it draws. Not the build-through itself: armed on a chapter's last
+  // pages, it often finishes with no page turned, and the page on the glass is still the one the lend kept (X4,
+  // 2026-12-12: the turn after such a build went two-pass).
+  bool backgroundDrewWhileLent_ = false;
   // B's lend left the panel's previous-frame plane (RED) holding the frame on screen (beginBackgroundBorrow), at
   // framesShipped() == backgroundSeedFrame_. Only on a panel whose FAST refresh diffs against the host's previous frame
   // (the X4); what lets its pages draw FAST while B holds the buffer.
