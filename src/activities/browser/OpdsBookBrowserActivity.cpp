@@ -170,6 +170,18 @@ OpdsEntry readEntryFromCache(HalFile& f) {
   return entry;
 }
 
+// A feed's relative links are relative to the feed (RFC 3986 5.2), not to the catalog's first URL:
+// a feed in another folder names its siblings as "next.json". Made absolute before the entry is
+// cached, so every later use (open, download, cover) has the right one.
+void resolveEntryLinks(OpdsEntry& entry, const std::string& feedUrl) {
+  const auto resolve = [&feedUrl](std::string& href) {
+    if (!href.empty()) href = UrlUtils::buildUrl(feedUrl, href);
+  };
+  resolve(entry.href);
+  resolve(entry.imageHref);
+  for (auto& link : entry.acquisitionLinks) resolve(link.href);
+}
+
 // Per-server discovery cache (/.crosspoint/opds_XXXXXXXX_disc.json):
 // Stores the root feed's nav entries and search template so the browser can
 // open instantly without a network round-trip. The filename is derived from a
@@ -809,7 +821,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     return;
   }
 
-  parser.onEntryParsed = [&](const OpdsEntry& entry) {
+  parser.onEntryParsed = [&](OpdsEntry entry) {
     if (entryOffsets.size() >= MAX_FEED_ENTRIES) {
       if (!feedCapped) {
         feedCapped = true;
@@ -817,6 +829,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
       }
       return;  // drop the excess rather than grow the offset index unbounded
     }
+    resolveEntryLinks(entry, url);
     uint32_t offset = cacheFile.position();
     entryOffsets.push_back(offset);
     writeEntryToCache(cacheFile, entry);
