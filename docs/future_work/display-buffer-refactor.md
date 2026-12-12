@@ -321,8 +321,9 @@ design (one routine, a redraw hook) it implements.
   builds with no RED seed (A3a: one resident build, two seeds), kept one-pass AA on every turn and read through a
   chapter end while it built. The camera suite against it confirmed the trust in all four arms, with the glass level
   with A3a's path. With the buffer released a turn took 614 ms against 633.5 ms on A3a's path (medians of ten). The
-  larger step, a HALF of about 1,860 ms turned into a fast refresh, is S5's and ships with A3a. Not run: this build on
-  an X3, where it changes one boot log line. Record: [docs/design/x4-ram-ping-pong.md](../design/x4-ram-ping-pong.md).
+  larger step, a HALF of about 1,860 ms turned into a fast refresh, is S5's and ships with A3a. On the X3 the
+  same smoke steps as A3a's gave the same counts. Record:
+  [docs/design/x4-ram-ping-pong.md](../design/x4-ram-ping-pong.md).
 
 Depends on S5 (merged), PP's X4 result for the trust part, and a device check on each board whose answer changes.
 Benefit: the UltraChip X4s, the Picco, the A4 and the T5S3 lose a needless HALF when single-buffered. With the trust,

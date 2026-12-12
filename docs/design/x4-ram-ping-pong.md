@@ -373,7 +373,11 @@ allowed.
     and after six turns back and six on, and the landing page was clean in the stand photo.
 - The camera suite against the production build (2026-12-12, `test/x4-pingpong-production`): confirmed, all four arms;
   results above, with the measured turn with the buffer released.
-- Not run: this build on an X3. There it changes one boot log line, and the simulator's X3 rows are unchanged.
+- The X3 (2026-12-12, `6f709a290`, the same steps as A3a's X3 smoke run): boot line `FAST baseline: the controller's
+  own`; 9 of 9 checks, every count equal to A3a's (both build pages kept with their AA, `endScratchLend` 14 of 14, no
+  lend refused, the page drawn again after five turns on and five back matched to the pixel, no display error). The
+  same nine of ten turns went one-pass; the tenth, the first into spine 12, took the pre-rendered page in two passes,
+  as on A3a.
 
 ## Open
 
