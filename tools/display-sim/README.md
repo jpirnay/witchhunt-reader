@@ -113,6 +113,13 @@ The four X4 SSD1677 boards are the four answers the option register can give `Ss
 the bit set in OTP; clear and the write takes; clear and the write does not take; the register unreadable. Where a
 driver never reads the register (X4 Pro, X4 Classic, Sticky), both states are boards.
 
+A register read first feeds the model every write the driver has sent (`Sim::feedPending()`), as on the device. Until
+2026-12-12 the model got the writes only at the end of each facade call, so `enableRamPingPong()`'s check after its
+`0x37` write, inside `begin()`, read the bit still clear: on `pp-set` the driver ran as if the write had failed while
+the model swapped its planes. On the `witchhunt` tip `d4fac965` no row changed with the fix; the older trees under
+"Results of record" were not run again. A driver that acts on the read-back (the kept plane,
+`FastBaseline::OldPlaneKept`) does see it.
+
 The models read `BoardConfig::ACTIVE` through `stubs/BoardConfig.h`, not the real header, because the real one fixes
 the board at compile time. That stub is the one file that has to follow the SDK's `BoardConfig.h` by hand.
 
