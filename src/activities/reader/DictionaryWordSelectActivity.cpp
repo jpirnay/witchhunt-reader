@@ -587,9 +587,19 @@ void DictionaryWordSelectActivity::extractWords() {
 
   if (!words.empty()) {
     if (!rebuild) {
-      // Start on the middle row's word nearest mid-screen instead of top-left: any
+      int initial = -1;
+#if CP_TOUCH_UI
+      if (startX_ >= 0) {
+        // Opened by a long press: the word under the finger, looked up as soon as loop() sees the words.
+        const int readerWidth = renderer.getScreenWidth(renderer.getHeldOrientation());
+        const turnedframe::Point at = contentPoint(page->isVertical(), readerWidth, startX_, startY_);
+        initial = wordNear(at.x, at.y);
+        lookUpOnOpen_ = initial >= 0;
+      }
+#endif
+      // Otherwise start on the middle row's word nearest mid-screen instead of top-left: any
       // word on the page is then at most half a page of moves away.
-      const int initial = closestInRow(rowCount / 2, rowMiddle(renderer, page->isVertical()));
+      if (initial < 0) initial = closestInRow(rowCount / 2, rowMiddle(renderer, page->isVertical()));
       if (initial >= 0) selected = initial;
     } else if (selected >= static_cast<int>(words.size())) {
       // Same page, same metrics: the rebuild gives the same words, so this only guards a drift.
@@ -697,6 +707,31 @@ int DictionaryWordSelectActivity::wordAt(const int px, const int py) const {
   }
   return -1;
 }
+
+#if CP_TOUCH_UI
+int DictionaryWordSelectActivity::wordNear(const int px, const int py) const {
+  const int exact = wordAt(px, py);
+  if (exact >= 0) return exact;
+  int best = -1;
+  int bestDistance = INT_MAX;
+  for (int index = 0; index < static_cast<int>(words.size()); index++) {
+    const Word& word = words[index];
+    for (uint8_t f = 0; f < word.fragmentCount; f++) {
+      const Fragment& piece = fragments[word.firstFragment + f];
+      const int bottom = piece.y + drawStyleOf(piece).height;
+      const int dx = px < piece.x ? piece.x - px : (px >= piece.x + piece.width ? px - (piece.x + piece.width - 1) : 0);
+      const int dy = py < piece.y ? piece.y - py : (py >= bottom ? py - (bottom - 1) : 0);
+      if (dx > kPointSlop || dy > kPointSlop) continue;
+      const int distance = dx * dx + dy * dy;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = index;
+      }
+    }
+  }
+  return best;
+}
+#endif  // CP_TOUCH_UI
 
 DictionaryWordSelectActivity::WordTouch DictionaryWordSelectActivity::consumeWordTouch() {
   if (!mappedInput.hasTouch() || words.empty()) return WordTouch::None;
@@ -933,7 +968,7 @@ void DictionaryWordSelectActivity::switchDictionary(const int direction) {
   performLookup();
 }
 
-void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadword) {
+void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadword, const bool announce) {
   if (SETTINGS.dictionaryName[0] == '\0') {
     popup = Popup::Error;
     popupMsg = StrId::STR_DICT_NO_DICT_SET;
@@ -942,10 +977,15 @@ void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadwor
     return;
   }
 
-  popup = Popup::Busy;
   ensureDictionaryOpen();
-  popupMsg = dictNeedsIndex ? StrId::STR_DICT_INDEXING : StrId::STR_DICT_LOOKING_UP;
-  requestUpdateAndWait();  // paint the page + busy popup before blocking on SD
+  // An index build takes seconds and always says so. A plain lookup takes a few SD reads: the long press that asked
+  // for it has just been answered by the word's highlight, and a popup would cost a whole refresh more before the
+  // definition replaces it.
+  if (announce || dictNeedsIndex) {
+    popup = Popup::Busy;
+    popupMsg = dictNeedsIndex ? StrId::STR_DICT_INDEXING : StrId::STR_DICT_LOOKING_UP;
+    requestUpdateAndWait();  // paint the page + busy popup before blocking on SD
+  }
 
   // The dictionary switch arrives here with the arrays released: the repaint above rebuilt them.
   // A refused rebuild left the popup extractWords() set and nothing to look up.
@@ -1081,9 +1121,16 @@ void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadwor
         [this](const ActivityResult& result) {
           // The child overdrew the page; the snapshot no longer matches.
           snapshotIdx = -1;
-          if (const auto* switchRequest = std::get_if<DictionarySwitchResult>(&result.data)) {
-            pendingDictionarySwitch = switchRequest->direction;
+          const auto* switchRequest = std::get_if<DictionarySwitchResult>(&result.data);
+          if (switchRequest != nullptr) pendingDictionarySwitch = switchRequest->direction;
+#if CP_TOUCH_UI
+          if (switchRequest == nullptr && startX_ >= 0) {
+            // A word looked up from a long press on the page: its definition closed, the page is what the reader was
+            // reading. The pop runs on the manager's next pass, which then draws the reader and not this overlay.
+            finish();
+            return;
           }
+#endif
           requestUpdate();
         });
     return;
@@ -1164,6 +1211,13 @@ void DictionaryWordSelectActivity::loop() {
   }
   // Until the rebuild after a definition has been drawn there is nothing to move over or look up.
   if (!wordsExtracted || words.empty()) return;
+#if CP_TOUCH_UI
+  if (lookUpOnOpen_) {
+    lookUpOnOpen_ = false;
+    performLookup(nullptr, /*announce=*/false);
+    return;
+  }
+#endif
   // A long Confirm searches the book for the word (BookSearchActivity); a short one looks it up.
   if (!confirmLongHandled_ && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
       mappedInput.getHeldTime() >= SEARCH_HOLD_MS) {

@@ -1244,6 +1244,14 @@ void EpubReaderActivity::loop() {
   }
 #endif  // CP_TOUCH_UI
 
+#if CP_TOUCH_UI
+  // A long press on a link or a word, which the gesture layer left to the reader (takesLongPressAt): before the tap
+  // below, which the press's lift would otherwise also be.
+  if (handlePageLongPress()) {
+    return;
+  }
+#endif  // CP_TOUCH_UI
+
   // A tap on a footnote marker or cross-reference follows the link. Tested before the page-turn
   // zones and the menu tap: a marker can sit anywhere on the page, including inside one of them,
   // and it is the more specific target.
@@ -3359,7 +3367,7 @@ bool EpubReaderActivity::resolvePercent(int percent, int& targetSpineIndex, Prog
   return true;
 }
 
-void EpubReaderActivity::openDictionary() {
+void EpubReaderActivity::openDictionary(const int touchX, const int touchY) {
   {
     RenderLock lock(*this);
     if (!section) return;
@@ -3396,21 +3404,26 @@ void EpubReaderActivity::openDictionary() {
   // Before startActivityForResult, which only hands back the borrowed buffer:
   // the overlay wants the heap a completed look-ahead section is sitting on.
   suspendBackgroundWork();
-  startActivityForResult(
-      // The book's patterns, as its section build installs them: a styled definition hyphenates by them.
-      std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInput, std::move(page), effectiveFontId,
-                                                     layout.marginLeft, layout.marginTop,
-                                                     TypographyProfile::forLanguage(epub->getLanguage()).hyphenator),
-      [this](const ActivityResult& result) {
-        resumeBackgroundWork();
-        // A long Confirm on a word searches the book for it.
-        const auto* word = result.isCancelled ? nullptr : std::get_if<WordSearchResult>(&result.data);
-        if (word != nullptr && !word->word.empty()) {
-          openBookSearch(word->word);
-          return;
-        }
-        requestUpdate();
-      });
+  // The book's patterns, as its section build installs them: a styled definition hyphenates by them.
+  auto overlay = std::make_unique<DictionaryWordSelectActivity>(
+      renderer, mappedInput, std::move(page), effectiveFontId, layout.marginLeft, layout.marginTop,
+      TypographyProfile::forLanguage(epub->getLanguage()).hyphenator);
+#if CP_TOUCH_UI
+  if (touchX >= 0) overlay->lookUpWordAt(touchX, touchY);
+#else
+  (void)touchX;
+  (void)touchY;
+#endif
+  startActivityForResult(std::move(overlay), [this](const ActivityResult& result) {
+    resumeBackgroundWork();
+    // A long Confirm on a word searches the book for it.
+    const auto* word = result.isCancelled ? nullptr : std::get_if<WordSearchResult>(&result.data);
+    if (word != nullptr && !word->word.empty()) {
+      openBookSearch(word->word);
+      return;
+    }
+    requestUpdate();
+  });
 }
 
 void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction action) {
@@ -8504,6 +8517,96 @@ bool EpubReaderActivity::handleLinkTouch() {
   return true;
 #endif  // CP_TOUCH_UI
 }
+
+#if CP_TOUCH_UI
+bool EpubReaderActivity::takesLongPressAt(const int x, const int y) {
+  int link = -1;
+  return longPressTargetAt(x, y, link) != LongPressTarget::None;
+}
+
+EpubReaderActivity::LongPressTarget EpubReaderActivity::longPressTargetAt(const int x, const int y, int& link) {
+  link = -1;
+  // The bars, the footnote sheet and the search strip take their own input; a page still on its way has no words yet.
+  if (!mappedInput.hasTouch() || uiOverPage() || readerPhase_ != ReaderPhase::READING) return LongPressTarget::None;
+  // Bounds-checked against the current list, as handleLinkTouch does: the targets are published on the render task.
+  const int hit = TapTargets::readerLinks().hitTest(x, y);
+  if (hit >= 0 && hit < static_cast<int>(currentPageFootnotes.size())) {
+    link = hit;
+    return LongPressTarget::Link;
+  }
+  // Only with a dictionary set: without one, a press on text would open the dictionary picker every time and the
+  // zones' actions (chapter skip, bookmark) would be gone from the page for nothing.
+  if (SETTINGS.dictionaryName[0] != '\0' && pageHasWordAt(x, y)) return LongPressTarget::Word;
+  return LongPressTarget::None;
+}
+
+bool EpubReaderActivity::handlePageLongPress() {
+  int x = 0;
+  int y = 0;
+  // The held orientation, as the gesture layer reads the press it left to us.
+  const auto held = static_cast<touchtransform::Orientation>(renderer.getHeldOrientation());
+  if (!mappedInput.peekScreenLongPressIn(held, x, y)) return false;
+  int link = -1;
+  switch (longPressTargetAt(x, y, link)) {
+    case LongPressTarget::None:
+      return false;
+    case LongPressTarget::Link:
+      // The lift that ends the contact would otherwise come back as a tap on the page.
+      mappedInput.suppressTouchContact();
+      LOG_DBG("ERS", "Link long press at (%d,%d) -> %s", x, y, currentPageFootnotes[link].href);
+      followLink(static_cast<size_t>(link));
+      return true;
+    case LongPressTarget::Word:
+      mappedInput.suppressTouchContact();
+      LOG_DBG("ERS", "Word long press at (%d,%d)", x, y);
+      openDictionary(x, y);
+      return true;
+  }
+  return false;
+}
+
+bool EpubReaderActivity::pageHasWordAt(const int x, const int y) {
+  // Under the render lock throughout: the section is the render task's too, and measuring a word reads its font, which
+  // may be a TrueType face the render task is drawing with.
+  RenderLock lock(*this);
+  if (!section) return false;
+  // During a build the on-disk page table is not written yet: the page comes from the in-memory one, as openDictionary
+  // takes it.
+  const std::unique_ptr<Page> page = section->hasActiveBuild()
+                                         ? section->loadPageFromActiveBuild(static_cast<uint16_t>(section->currentPage))
+                                         : section->loadPageFromSectionFile();
+  if (!page) return false;
+  // Where the page is drawn, as sendPageOnScreen and the overlay place it.
+  const RenderLayout layout = computeRenderLayout();
+  const int contentTop = layout.marginTop + ReaderPageLayout::imageOnlyPageYOffset(*page, layout.viewportHeight);
+  const int fontId = getEffectiveReaderFontId();
+  const int screenW = renderer.getScreenWidth(renderer.getHeldOrientation());
+  const bool vertical = page->isVertical();
+  const turnedframe::Offsets origin =
+      vertical ? turnedframe::contentOffsets(screenW, layout.marginLeft, contentTop, page->verticalBlockExtent)
+               : turnedframe::Offsets{layout.marginLeft, contentTop};
+  constexpr int slop = DictionaryWordSelectActivity::kPointSlop;
+  const auto near = [&](const turnedframe::Rect& r) {
+    return x >= r.x - slop && x < r.x + r.width + slop && y >= r.y - slop && y < r.y + r.height + slop;
+  };
+  for (const auto& element : page->elements) {
+    if (element->getTag() != TAG_PageLine) continue;
+    const auto* line = static_cast<const PageLine*>(element.get());
+    const auto& block = line->getBlock();
+    if (!block || !block->valid()) continue;
+    for (uint16_t i = 0; i < block->wordCount(); i++) {
+      const TextBlock::WordBox box = block->wordBox(renderer, i, fontId, line->xPos + origin.x, line->yPos + origin.y);
+      if (box.width <= 0 || box.height <= 0) continue;
+      turnedframe::Rect r{box.x, box.y, box.width, box.height};
+      if (vertical) r = turnedframe::toReader(screenW, r);
+      // Every word is measured: a raised marker or a larger inline size gives a word a band of its own, so no one word
+      // speaks for its line.
+      if (near(r)) return true;
+    }
+  }
+  return false;
+}
+#endif  // CP_TOUCH_UI
 
 void EpubReaderActivity::followLink(const size_t link, const bool pageOnPanel) {
   if (!openFootnoteSheet(link, /*atLastPage=*/false, pageOnPanel)) followLinkDirectly(link);

@@ -1211,7 +1211,8 @@ class EpubReaderActivity final : public Activity {
 
   // Open word selection over the current page, or the dictionary picker when no
   // dictionary is configured. Both suspend background work for their duration.
-  void openDictionary();
+  // From a long press, (touchX, touchY) is the point in the reader's frame: the word under it is looked up at once.
+  void openDictionary(int touchX = -1, int touchY = -1);
 
   // Quiesce background work and hold it quiesced until resumeBackgroundWork(),
   // so a lookup does not compete with the look-ahead for a heap that is already
@@ -1560,6 +1561,21 @@ class EpubReaderActivity final : public Activity {
   // including inside one.
   bool handleLinkTouch();
 
+#if CP_TOUCH_UI
+  // What a long press at (x, y), logical pixels in the reader's frame, lands on: one of the page's links (`link`, its
+  // index in currentPageFootnotes), a word of the page while a dictionary is set, or nothing of the reader's, which
+  // leaves the press to the long-tap zone it is in. takesLongPressAt() and handlePageLongPress() ask the same question,
+  // so the gesture layer leaves exactly the presses the reader then takes.
+  enum class LongPressTarget : uint8_t { None, Link, Word };
+  LongPressTarget longPressTargetAt(int x, int y, int& link);
+  // A long press the gesture layer left to the reader: a link is followed as a tap on it is (a note opens its sheet),
+  // a word is looked up (openDictionary at the point). True when it claimed the press.
+  bool handlePageLongPress();
+  // A word of the page on screen lies under (x, y), within DictionaryWordSelectActivity::kPointSlop of its box: the
+  // overlay then finds the same word (wordNear). Loads the page, as the reader keeps none between draws.
+  bool pageHasWordAt(int x, int y);
+#endif  // CP_TOUCH_UI
+
  public:
   // Both out of line: liveBars_ holds a type this header only declares.
   explicit EpubReaderActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Epub> epub);
@@ -1602,6 +1618,11 @@ class EpubReaderActivity final : public Activity {
   // With the footnote sheet open, the page turns a key is set to (FootnoteSheet::takesAction): they turn the note's
   // pages as they turn the book's (#1007).
   bool takesButtonAction(CrossPointSettings::BUTTON_ACTION action, MappedInputManager::Button button) const override;
+#if CP_TOUCH_UI
+  // A long press on a link, or on a word of the page while a dictionary is set (longPressTargetAt): the reader's, taken
+  // in loop() (handlePageLongPress).
+  bool takesLongPressAt(int x, int y) override;
+#endif
   bool mirrorsLeftRight() const override {
     return pageProgressionRtl_.load() && SETTINGS.pageTurnButtons == CrossPointSettings::PAGE_TURN_FOLLOW_BOOK;
   }
