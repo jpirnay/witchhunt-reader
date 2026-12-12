@@ -6891,9 +6891,14 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // Release stays as the fallback for when there is nothing to lend (already released for a C
   // build, or no secondary buffer at all), so the previous behaviour is intact on those paths.
   // See docs/memory-allocation-strategy.md §9.3.
+  //
+  // The decode writes the image caches alone (ScopedCacheOnlyImageWrites, as the image lane's), and the page is drawn
+  // from them below: the lend keeps the page on the glass, as the prewarm's does, and the secondary comes back as that
+  // frame. A decode that drew into the framebuffer too had it cleared before the block went back, and the secondary
+  // came back unknown on every page with a picture to decode.
   std::optional<ScratchLend> warmLend;
   if (imageProcessingActive_ && renderer.hasSecondaryBuffer()) {
-    warmLend.emplace(renderer, ScratchLend::Keeps::FrameBeingDrawn);
+    warmLend.emplace(renderer, quietLendKeeps());
     if (!warmLend->arena()) {
       warmLend.reset();
       releasedSecondaryForWarm = renderer.releaseSecondaryBuffer();
@@ -6906,13 +6911,10 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     // Scoped so the arena is uninstalled before the borrow is returned below — a stale
     // image_scratch pointer into a region the display owns again would be a use-after-free.
     image_scratch::ScopedArena warmScratchScope(warmScratch);
+    GfxRenderer::ScopedCacheOnlyImageWrites cacheOnly(renderer);
     ladder = warmImagesClimbingLadder(*page, orientedMarginLeft, contentTop, warmForceLoad, warmGrayscaleImageCache,
                                       warmScratch, /*drawsPage=*/true);
   }
-  // The borrow is returned after clearScreen() below, not here: returnSecondaryBuffer() seeds the
-  // restored buffer from the live framebuffer, and right now that still holds the decode's
-  // side-effect pixels. Returning after the clear seeds it clean instead.
-  //
   // Image decode (JPEG/PNG) is the deepest, most heap-hungry work in a render pass
   // and the prime suspect for the lazy multi_heap poisoning assert. Check here, right
   // after the warm/decode pass, so corruption is attributed to the decode rather than
@@ -6941,10 +6943,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     // overloaded over the cover"). The displayed frame is gone from both host buffers after the
     // release, so the controller's retained RED RAM is the only correct baseline — leave it intact.
   }
-  // The decode drew into the framebuffer: cleared before the block goes back, which seeds the secondary from it. Unlike
-  // the release path this cannot fail, so there is no eviction and no restart branch. A page with no warm keeps the
-  // framebuffer as it is until the prewarm's lend is over: that lend keeps the frame on the glass (below).
-  if (imageProcessingActive_) renderer.clearScreen();
+  // Unlike the release path the return cannot fail: no eviction, no restart branch.
   imageProcessingActive_ = false;
   warmLend.reset();
   if (finishLadder(ladder)) {
