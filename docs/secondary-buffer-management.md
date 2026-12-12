@@ -112,12 +112,15 @@ below do not ask it yet.
 
 ### Who relies on I1
 
-- Every `syncWriteBufferFromDisplayed()` caller, including `BaseTheme::drawPopup()` and
-  `drawBusyIndicator()` with `overlayDisplayedFrame=true`. `syncWriteBufferFromActive()` underneath is
-  gated on `frameBufferActive` and silently does nothing while the secondary is away.
-- `ActivityManager::dispatchLightPanelGesture()` and the screenshot path in `main.cpp`: sync, then
-  `prepareFramebufferForCapture()`, which lets the reader re-render the current page when the write
-  buffer holds a pre-render.
+- Every draw over the panel. `BaseTheme::drawPopup()` and `drawBusyIndicator()` with `overlayDisplayedFrame=true`,
+  the light drawer's later passes and the reader's live bars take the display's copy through
+  `restoreDisplayedFrame()`, which copies only a frame the display tracks as the one on the panel and otherwise
+  changes nothing and says so. `syncWriteBufferFromDisplayed()` copies the secondary whether or not it is that
+  frame, and silently does nothing while the secondary is away; the screens' own borrow preambles still use it.
+- `ActivityManager::ensureWriteBufferShowsPanel()`, for the light-drawer gesture, the busy indicator's skip, a toggle
+  notice, a screenshot, the forced refresh and the radio's lend: the screen's `redrawVisibleFrame()` first (the
+  reader gives up a pre-render the copy overwrote, or draws its page again where the display does not know the frame
+  and a pre-render was staged), then the display's copy. False when neither could.
 - `SleepActivity::renderOverlaySleepScreen()` and `renderLastScreenSleepScreen()`: they draw onto
   whatever the write buffer holds.
 - `saveSleepFrameBuffer()` in `main.cpp`: saves `getFrameBuffer()` after the sleep screen's refresh.
@@ -323,12 +326,12 @@ book or the Bluetooth Remote screen is open (`src/BleRadio.cpp`, step 7 of
 - **The callback runs on the task that needs the block,** the render task or the loop task, outside the display's bus
   lock. It must not wait for that task, and it calls `endStandingLend()` before it returns. When it keeps the block (its
   stop failed), `reclaimSecondaryBuffer()` returns false, a release or realloc fails, and the block is not touched.
-- **The holder treats the lend as a borrow** around it: sync the write buffer first, then
-  `activityManager.prepareFramebufferForCapture()` (in that order, under the render lock, as the screenshot does), and
-  see to RED and single-buffer FAST as in Scenario 1 below. The second step is for the reader: its next page is
-  pre-rendered into the write buffer, the sync overwrites it, and a pre-render still marked ready is what the next
-  forward turn would show, the page already on screen. A lend taken from outside the reader (the radio, `CMD:LEND`)
-  cannot clear that mark itself; the reader's hook redraws its page and drops the pre-render.
+- **The holder treats the lend as a borrow** around it: put the frame on the panel in the write buffer with
+  `activityManager.ensureWriteBufferShowsPanel()` (under the render lock, as the screenshot does), and see to RED and
+  single-buffer FAST as in Scenario 1 below. The routine asks the reader first: its next page is pre-rendered into
+  the write buffer, the display's copy overwrites it, and a pre-render still marked ready is what the next forward
+  turn would show, the page already on screen. A lend taken from outside the reader (the radio, `CMD:LEND`)
+  cannot clear that mark itself; the reader's hook drops it, and draws its page again where the copy is not there.
 - **And when it ends the lend for its own reasons,** the hook again first. The display seeds the returned block from
   the write buffer, and the reader pre-renders its next page there while the block is away, so the block would come
   home holding that page as the frame on the panel: with the radio on, Quick Resume saved the next page as the wake's
@@ -472,7 +475,8 @@ On `FreeInkDisplay`, forwarded by `HalDisplay` and `GfxRenderer` unless noted.
 | `hasSecondaryBuffer()` | `frameBufferActive != nullptr`. False both when lent and when released, and on an S3 while its PSRAM block is lent. |
 | `keepsPreviousFrame()` (`HalDisplay`, `GfxRenderer`) | The display still holds its previous frame: true during an S3 PSRAM-block lend, where `hasSecondaryBuffer()` is false. |
 | `secondaryHoldsFrameOnScreen()` | The secondary holds the frame on the glass (I1 above). False after a return, a realloc, a window, a canvas push, a mask or an inversion. |
-| `syncWriteBufferFromDisplayed()` (`GfxRenderer`) | Copy the secondary into the write buffer (`syncWriteBufferFromActive()`). No-op while the secondary is away. |
+| `syncWriteBufferFromDisplayed()` (`GfxRenderer`) | Copy the secondary into the write buffer (`syncWriteBufferFromActive()`), whether or not it holds the frame on the panel. No-op while the secondary is away. |
+| `restoreDisplayedFrame()` (`HalDisplay`, `GfxRenderer`) | Copy the frame on the panel into the write buffer and return true, only where the display tracks which frame that is (`displayedFrame()`). Otherwise nothing, and false. For draws over the panel; screens go through `ActivityManager::ensureWriteBufferShowsPanel()`. |
 | `syncRedRamFromFrameBuffer()` | Seed the SSD1677's RED from the displayed frame. No-op on the X3 and on drivers without `seedPreviousFrame()`. |
 | `setSingleBufferFastDiff(bool)` | Keep FAST while the secondary is away. |
 | `cleanupGrayscaleWithPreviousBuffer()` | Tail of every plane pass: hands the driver `frameBufferActive` as the baseline and copies it back into the write buffer. With the secondary away the driver is told there is no baseline. |

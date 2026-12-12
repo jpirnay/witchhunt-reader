@@ -55,13 +55,17 @@ commit; the fixes were its ancestors `a6276195f` D2, `1989118a6` D5, `195bcd5d4`
 
 **Next.** Rewrite each fix from its description below, after the re-audit.
 
-## D2: the reader's exit hook repairs only the pre-render case
+## D2: the reader's hook cannot repair a plane left in the write buffer (narrowed)
 
-**Open.** `EpubReaderActivity::prepareFramebufferForCapture()` calls
-`restoreCurrentPageToBufferIfPreRendered()`, which returns unless `preRenderedPage.ready`. It does not
-repair the ordinary post-swap state (the write buffer holds the previous page), nor a plane left behind
-when a grayscale pass ran with the secondary away (`cleanupGrayscaleWithPreviousBuffer()` then restores
-nothing). `LineReaderActivity` and `XtcReaderActivity` do not override the hook at all.
+**Open, narrowed.** `EpubReaderActivity::redrawVisibleFrame()` (which replaced `prepareFramebufferForCapture()`)
+takes the display's copy first (`restoreDisplayedFrame()`), so the ordinary post-swap state is repaired, and gives up
+a pre-render that the copy overwrote. Where the display does not know the frame it draws the page again only if a
+pre-render was staged, as before: during a build of the current section the panel shows the build's page or the
+Indexing popup, which a page drawn from the section is not. Still open: a plane left behind when a grayscale pass ran
+with the secondary away (`cleanupGrayscaleWithPreviousBuffer()` then restores nothing). The hook answers false
+there, and the caller draws over the plane. `LineReaderActivity` and `XtcReaderActivity` do not override the hook:
+nothing of theirs is staged in the write buffer, and the statics the sleep screen uses read the position from the
+card and draw Markdown as plain text, so they are not the frame on the panel.
 
 **Why it matters.** The Overlay and Quick Resume sleep screens, the frontlight drawer and screenshots
 all draw on top of the write buffer.
@@ -69,12 +73,13 @@ all draw on top of the write buffer.
 **Tried.** `restoreCurrentPageToBufferIfStale()`, which also fires when no displayed frame is
 available. Reverted with the rest.
 
-**Next.** Decide together with "Framebuffer contract" below, which is the structural version.
+**Next.** A gray pass with the secondary away says which plane it left, and the reader's hook draws the page again
+then. Needs the state of "Make the display state queryable" below.
 
 ## D3: goToSleep() prepares nothing (narrowed)
 
 **Open.** `ActivityManager::goToSleep()` replaces the activity and pumps `loop()` without the
-`syncWriteBufferFromDisplayed()` + `prepareFramebufferForCapture()` pair that
+`ActivityManager::ensureWriteBufferShowsPanel()` routine that
 `dispatchLightPanelGesture()` runs. `SleepActivity::renderOverlaySleepScreen()` and
 `renderLastScreenSleepScreen()` then draw onto whatever the write buffer holds. From an EPUB, the
 replace runs `EpubReaderActivity::onExit()`, which calls `restoreCurrentPageToBufferIfPreRendered()`,
@@ -88,70 +93,37 @@ displayed before the sleep screen, not the moon frame drawn here.
 2026-09-24: Overlay sleep after two quick turns showed the current page). Still possible with AA off,
 or for a sleep in the ~0.5 s before the deferred AA pass runs.
 
-**Tried.** `goToSleep()` running the pair under a `RenderLock` before the pump. Reverted.
+**Tried.** `goToSleep()` running the old sync-and-hook pair under a `RenderLock` before the pump. Reverted.
 
 **Next.** Repeat the test with AA off. Re-land only if it shows the previous page. Since #991 a sleep that will resume
 into a book first runs `saveWakePage()` (`main.cpp`), which syncs the write buffer from the displayed frame where the
 card can be read during a refresh and the secondary holds the frame on screen (read in the code, not run). So run the
 test where that does not apply: after a lend came back, under Dark Mode, or with Quick Resume.
 
-## D5: a resident secondary can hold a frame that was never displayed
+## D5: a resident secondary can hold a frame that was never displayed (narrowed)
 
-**Open, now answerable.** `FreeInkDisplay::returnSecondaryBuffer()` and `reallocSecondaryBuffer()` seed the restored
+**Open, narrowed.** `FreeInkDisplay::returnSecondaryBuffer()` and `reallocSecondaryBuffer()` seed the restored
 secondary from the write buffer, which may hold a pre-rendered page, a plane or scratch. `hasSecondaryBuffer()` then
 reports true, and `syncWriteBufferFromActive()` copies the block without saying whether it is the panel content. The
 `_redBaselineAuthoritative` one-shot protects the SSD1677's RED plane, not the host copy.
 
-**Why it matters.** A popup or overlay drawn with `overlayDisplayedFrame=true` between the return and
-the next full-frame refresh composites onto that frame.
+**What A7 changed.** Every draw over the panel now asks: the popups and the busy indicator in the themes, the light
+drawer, the reader's live bars, a toggle notice, a screenshot, the forced refresh and the radio's lend go through the
+SDK's `restoreDisplayedFrame()` (S6), directly or through `ActivityManager::ensureWriteBufferShowsPanel()`, which asks
+the screen's `redrawVisibleFrame()` first. Where the display does not know the frame they no longer copy such a seed:
+they draw over the write buffer as it stands, which is the frame that seeded it unless something was drawn since, and
+a debug line names them. The busy indicator is skipped there instead.
 
-**What exists now.** The query D5 wanted, as `secondaryHoldsFrameOnScreen()` (SDK, passed through `HalDisplay` and
-`GfxRenderer`, #805): true only while the secondary holds the frame a display left on the glass; false after a lend
-comes back, a realloc, a window update, a canvas push, a one-pass mask or an inversion (the SDK's
-`_activeHoldsDisplayed`; under an inversion the answer is always false). The X4's build-through reads it before
-seeding RED (`BuildThroughGate::seedsRed()`), `beginOnePassMask()` checks the same flag, and `saveWakePage()` asks it
-before it saves the wake's page (#991). Its sibling `secondaryHoldsDisplayedFrame()` (SDK `displayedFrame()`), which
-stays true under an inversion, is what the reader and Book Search ask before they sync and lend (#1077, #1078). The
-overlay consumers do not ask either: `syncWriteBufferFromDisplayed()` still returns nothing, and
-`BaseTheme::drawPopup()`, `drawBusyIndicator()` and `LyraTheme::drawPopup()` composite onto whatever the secondary
-holds. The reverted attempt (`_displayedFrameValid` as `hasDisplayedFrame()`, SDK `08222e1`) wanted much the same,
-and also made `syncWriteBufferFromActive()` return whether it copied.
+**Still open.**
+- The screens' own preambles to a borrow still call `syncWriteBufferFromDisplayed()` (Home, the file browser, book
+  info, the sleep cover, the font selector, dictionary word select, the Finished Book screen, first-open indexing in
+  `ReaderActivity`, and the reader's Indexing popup paths). They sync before they lend, where the secondary still holds
+  the frame; A3 to A5 move them onto the tracked lend, whose return keeps the frame known.
+- Where an overlay hears "not known" outside the reader, nothing redraws the screen under it. Once every lend's return
+  is tracked (A3 to A6) that leaves only a release, a realloc and an inversion before their next push.
 
-**Next.** List the consumers that can run between a return or realloc and the next full-frame refresh. Where one
-exists, have it ask `secondaryHoldsFrameOnScreen()` and repaint when it is false: that is mechanism 1 of "Framebuffer
-contract" below.
-
-## Framebuffer contract: one routine and one hook
-
-**Open.** The rule "before drawing on top of the panel, the write buffer must hold what the panel
-shows" lives at each call site, and each does it differently:
-- `ActivityManager::dispatchLightPanelGesture()` runs `syncWriteBufferFromDisplayed()` and then
-  `prepareFramebufferForCapture()`.
-- The POWER+DOWN screenshot and the serial `CMD:SCREENSHOT` both go through `ScreenshotUtil::service()`,
-  which does the same, sync then prepare (`d36e0f382`, #479, refined in `ba4fefaa7`).
-- The `overlayDisplayedFrame` popups (`BaseTheme::drawPopup()`, `drawBusyIndicator()`,
-  `LyraTheme::drawPopup()`) run only the sync, as do the screens that call
-  `syncWriteBufferFromDisplayed()` themselves (Home, the file browser, book info, the sleep cover,
-  the font selector, the frontlight panel, dictionary word select, the reader shell, and the forced
-  refresh in `main.cpp`).
-- Added since, each with its own copy: the toggle notice (`ToggleNotice.cpp`, `paintOverPanel()`), the Bluetooth
-  radio when it takes its pool from the screen's buffer (`BleRadio.cpp`) and a serial test command
-  (`SerialTestApi.cpp`) run sync then prepare; Book Search and the Finished Book screen run only the sync. The toggle
-  notice and the screenshot sync only where `keepsPreviousFrame()`.
-
-**Agreed design, not scheduled.**
-1. `Activity::ensureWriteBufferShowsPanel()` plus an `ActivityManager` delegate: run the two steps in
-   one place and return false when the frame cannot be established, so the caller repaints instead of
-   compositing. `secondaryHoldsFrameOnScreen()` (D5) now gives it the answer.
-2. Replace `Activity::prepareFramebufferForCapture()` with `virtual bool redrawVisibleFrame()`, default
-   false. `EpubReaderActivity` answers it unconditionally; Txt and Md through
-   `TxtReaderActivity::drawCurrentPageToBuffer()`; Xtc through its own static.
-
-Neither exists in the tree. Rejected on purpose: an RAII guard (nothing to undo), new `drawPopup()`
-signatures, and an SDK type for "the displayed frame".
-
-**Next.** Mechanism 2 first, then 1 with the call-site migration. No host harness compiles
-`GfxRenderer`, so the migration is reviewed by eye.
+**Next.** After A5 and A6, list what can still answer "not known" and decide per caller between a redraw and drawing
+over the write buffer.
 
 ## Driver conformance test for the no-baseline contract
 
@@ -182,16 +154,15 @@ Murphy, first write down what "no baseline" should mean for a driver that keeps 
    (`_grayOnGlass`, `_redriveAfterGray`, SSD1677's `_needsGrayClear` after an absolute pass only),
    absent on UC8279d.
 
-**Why it matters.** `ActivityManager::showBusyIndicator()` skips whenever `hasSecondaryBuffer()` is false (unless
-something earlier in the tick already prepared the write buffer), because it cannot tell a borrow from a release. By
-the code that includes an S3 PSRAM-block lend, where the display keeps its buffer. A consumer about to push a
-differential after a grey page (sleep cover, Home after the reader, a T5S3 FAST) cannot ask about state 3.
+**Why it matters.** A consumer about to push a differential after a grey page (sleep cover, Home after the reader,
+a T5S3 FAST) cannot ask about state 3. For state 2 the overlays now ask the SDK's `restoreDisplayedFrame()` (A7), so
+`ActivityManager::showBusyIndicator()` no longer skips on `hasSecondaryBuffer()`: it skips where the display does not
+know the frame, which an S3 PSRAM-block lend leaves known.
 
 **Not a design yet.** States 1 and 2 are host-side and cheap. State 3 decides the refresh mode and
 must be answered by each driver, so keep it separate from the other two.
 
-**Next.** Add `FreeInkDisplay::isSecondaryLent()` with `HalDisplay` and `GfxRenderer` passthroughs, and use it, with
-`keepsPreviousFrame()`, in `showBusyIndicator()`. Design state 3 when a second consumer needs it.
+**Next.** Design state 3 when a second consumer needs it. State 1's plane is D2's open part.
 
 ## Split PanelSel from the baseline model
 

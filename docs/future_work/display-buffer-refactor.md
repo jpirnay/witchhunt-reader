@@ -56,7 +56,7 @@ broke I1, I3, I4 and I5.
 | Case | Boards | What goes wrong | State |
 |---|---|---|---|
 | L1 (#1067) | C3 X4, SSD1677 with ping-pong on or off; UltraChip C3 X4 in the simulator | the build page's text stays under the next page | fixed by A0 (#1077); reporter confirmed 2026-12-10; A2 replaced the fix with `PageStaysOnGlass` |
-| L2 | C3 X4 and X3 | an overlay over Book Search's list composes over the list one update back, for up to a second | fixed at its site by A1 (#1078); the class (I4) stays open until S6 and A7 |
+| L2 | C3 X4 and X3 | an overlay over Book Search's list composes over the list one update back, for up to a second | fixed at its site by A1 (#1078); A7 makes every overlay ask instead of copying a seed (I4); a redraw under it waits for A5 |
 | L3 | C3 X4, SSD1677 | Book Search's glyph lend seeds RED from a stale secondary; the next FAST diffs against the wrong frame | fixed at its site by A1; S5 makes the seed refuse a secondary that came back from a lend |
 | L4 (latent) | C3 X4, SSD1677 with ping-pong off or unreadable | after a lend, the FAST trusts a RED one frame behind | closed in the SDK by S5; the app gets it with A3a's pin. Every X4 read so far reports ping-pong on |
 
@@ -89,7 +89,7 @@ A0, A1                    fixes, merged
 S1 -> S2 -> S3 -> A2      merged; the app pins S3
 S3 -> S4 -> S5            merged in the SDK; the app pins neither before A3a
 A2 + S5 -> A3a -> A3, A4, A5, A6
-S3 -> S6 -> A7            S6 can start now
+S3 -> S6 -> A7            built: SDK #32, then A7's PR
 S5 + PP's X4 result -> S7
 A3..A6 + S7 -> A8         last
 PP                        beside the queue; decides part of S7
@@ -113,8 +113,8 @@ releases costs a HALF on an X4 with ping-pong off, until A3 to A6 move it to `Sc
 | PP | SDK + app | plane diagnostics for the X4's RAM ping-pong | SDK #29; app none | SDK merged `399b85f6`; app branch pushed |
 | A3a | app | keep the composed one-pass AA through the reader's scratch lends; pin S5 | #1110 | open; X4 acceptance passed 2026-12-12 |
 | A3-A6 | app | each area lends through `ScratchLend` | none | not started |
-| S6 | SDK | `restoreDisplayedFrame()` | none | not started |
-| A7 | app | overlays ask for the displayed frame | none | not started |
+| S6 | SDK | `restoreDisplayedFrame()` | #32 | open |
+| A7 | app | overlays ask for the displayed frame | none | built on `feat/overlays-ask-displayed-frame`, no PR |
 | S7 | SDK | the baseline model comes from the driver | none | not started |
 | A8 | app | drop the gates' RED terms; docs | none | not started |
 
@@ -283,20 +283,43 @@ after every `FrameBeingDrawn` return today.
 - **A6, network and Bluetooth:** `NetworkMemoryTrim` (returns a lend it does not own, then seeds from S) and
   `BleRadio`'s standing lend.
 
-### S6: `restoreDisplayedFrame()` (not started)
+### S6: `restoreDisplayedFrame()` (SDK #32, open)
 
-`bool restoreDisplayedFrame()`: "the next draw is an overlay on what is shown". It copies the tracked frame into W and
-returns true, or returns false so the caller redraws. `syncWriteBufferFromActive()` stays as a wrapper for CrossPoint
-parity. Depends on nothing open; can start now. Benefit: the facade can say when an overlay's base is stale (I4).
+`bool restoreDisplayedFrame()`: "the next draw is an overlay on what is shown". It copies the tracked frame
+(`displayedFrame()`) into W and returns true, or changes nothing and returns false: while lent or released, after an
+untracked return or a realloc, after an inversion until the next push, and always in single-buffer mode. It touches no
+panel RAM. `syncWriteBufferFromActive()` stays as it is for CrossPoint parity. The SDK host test walks each of those
+states, L2's sequence included; a mutant that copies like the old call fails it. The display simulator gives the same
+182 rows as `witchhunt`.
 
-### A7: overlays ask for the displayed frame (not started)
+### A7: overlays ask for the displayed frame (built, no PR)
 
-Every "draw over what is shown" calls `restoreDisplayedFrame()` and redraws when it says no: the light-panel gesture
-in `ActivityManager`, `ScreenshotUtil`, `ToggleNotice`, the popups and busy indicator in `BaseTheme` and `LyraTheme`,
-the frontlight panel, the forced refresh in `main.cpp`, the reader's `paintLiveOverlay`. The reader's
-`prepareFramebufferForCapture()` hook is its redraw. Depends on S6. Benefit: closes the L2 class for every overlay.
-It is the "Framebuffer contract" and "D5" items of [display-and-refresh.md](display-and-refresh.md), whose agreed
-design (one routine, a redraw hook) it implements.
+Built on `feat/overlays-ask-displayed-frame`, pinning S6's branch. It implements the "Framebuffer contract" design of
+[display-and-refresh.md](display-and-refresh.md), with the differences below.
+
+- `Activity::redrawVisibleFrame()` replaces `prepareFramebufferForCapture()`; default false.
+  `ActivityManager::ensureWriteBufferShowsPanel(what)` asks it, then `restoreDisplayedFrame()`, and logs (debug) when
+  neither knows the frame. The light-drawer gesture, a toggle notice, a screenshot, the forced refresh, the radio's
+  lend and its give-back, and the serial `LEND STANDING` call it.
+- The reader's hook takes the display's copy first and gives up the pre-render it overwrote. Where the display does
+  not know the frame it draws the page again only if a pre-render was staged, as the old hook did, not always: during
+  a build of the current section the panel shows the build's page or the Indexing popup, which a page drawn from the
+  section is not. The Txt, Md and Xtc readers do not override it: nothing of theirs is staged in W, and the sleep
+  screen's statics read the position from the card and draw Markdown as plain text.
+- The popups and busy indicator in `BaseTheme` and `LyraTheme` take only the display's copy
+  (`BaseTheme::overlayOnDisplayedFrame`): they are drawn from the middle of a screen's own work, where its redraw must
+  not run. So do the light drawer's later passes and the reader's live bars.
+- `showBusyIndicator()` takes only the copy too, without the screen's redraw, which would cost the reader a page draw
+  before every slow transition; it skips where the display does not know the frame, which replaces its
+  `hasSecondaryBuffer()` test.
+- Where the frame is not known, every other caller draws over W as it stands instead of copying an untracked
+  secondary. That secondary was seeded from W at its return, so the two differ only where something was drawn into W
+  since. A redraw of non-reader screens under an overlay is not built: once A3 to A6 end every lend tracked, only a
+  release, a realloc and an inversion are left before their next push (D5 in display-and-refresh.md).
+
+Checks: host tests 100%, all eight envs build, X3/X4 RAM unchanged. The display simulator's `A7` variant (A3a's
+lends, overlays as built here, flagged wherever their base is not the frame on the glass) is clean on all 26 boards,
+row for row as A3a. No host harness compiles `GfxRenderer` or the manager; the migration is reviewed by eye.
 
 ### S7: the baseline model comes from the driver (not started)
 
