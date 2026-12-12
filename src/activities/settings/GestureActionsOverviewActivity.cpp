@@ -171,6 +171,17 @@ void GestureActionsOverviewActivity::render(RenderLock&&) {
     renderer.drawText(fontId, contentRect.x + (contentRect.width - keyW) / 2, top, key);
     top += renderer.getLineHeight(fontId) + metrics.verticalSpacing / 2;
   }
+  const GestureTexts texts = gestureTexts();
+  // A hold on a word has no region of its own on the map: it goes ahead of whichever zone the word lies in. Stated in
+  // one line under the key instead.
+  if (page == 0 && !actionText(texts, Gesture::LongTapText).empty()) {
+    const std::string line =
+        std::string(I18N.get(StrId::STR_GEST_LONG_TAP_TEXT)) + ": " + actionText(texts, Gesture::LongTapText);
+    const std::string clipped = renderer.truncatedText(fontId, line.c_str(), contentRect.width);
+    const int lineW = renderer.getTextWidth(fontId, clipped.c_str());
+    renderer.drawText(fontId, contentRect.x + (contentRect.width - lineW) / 2, top, clipped.c_str());
+    top += renderer.getLineHeight(fontId) + metrics.verticalSpacing / 2;
+  }
   const int available = body.y + body.height - top;
   // A SCALE MODEL of the panel: the frame carries the screen's own aspect ratio, so a zone
   // drawn in the top-left of the frame is the top-left of the real screen and the thirds and
@@ -187,8 +198,6 @@ void GestureActionsOverviewActivity::render(RenderLock&&) {
     frameH = (screenW > 0) ? frameW * screenH / screenW : frameH;
   }
   const Rect frame{contentRect.x + (contentRect.width - frameW) / 2, top, frameW, frameH};
-
-  const GestureTexts texts = gestureTexts();
 
   if (page == 2) {
     // No zones to draw: pinch and rotate happen wherever the fingers are. A plain two-column
