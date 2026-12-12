@@ -321,6 +321,12 @@ Checks: host tests 100%, all eight envs build, X3/X4 RAM unchanged. The display 
 lends, overlays as built here, flagged wherever their base is not the frame on the glass) is clean on all 26 boards,
 row for row as A3a. No host harness compiles `GfxRenderer` or the manager; the migration is reviewed by eye.
 
+On the X3 (2026-12-12, `4f2fe49fd`, 16 of 16 checks): three times, a capture taken with the next page pre-rendered in
+W was the page on the panel, the hook gave the pre-render up, the next turn showed the next page, and the page drawn
+again matched the capture to the pixel. The serial standing lend taken over a pre-render gave it up the same way; a
+turn while lent went on, and a capture while lent (the reader drew its page again over a new pre-render) matched the
+page. Not exercised: the busy indicator, and a caller that hears "not known". Not run on the X4 or a touch board.
+
 ### S7: the baseline model comes from the driver (not started)
 
 - Every driver states its FAST baseline; S5 started with the SSD1677 and the Murphy. The others keep their own
