@@ -314,8 +314,8 @@ design (one routine, a redraw hook) it implements.
   on A3a; pushed, no PR): `FastBaseline::OldPlaneKept`, stated by the SSD1677 while ping-pong reads back on. The
   facade hands it no host frame while `oldPlaneCurrent()`, loads RED from S once where it is not, and
   `fastRefreshNeedsHostFrame()` is false on such an X4, so the reader takes the X3's paths there. The window refresh
-  sends the whole frame on a kept plane. The display simulator: 181 of 182 rows unchanged against the tip, the X4
-  SSD1677 with ping-pong on in OTP one walk better. Its PR goes after A3a's; device runs owed: the camera suite
+  sends the whole frame on a kept plane. The display simulator: 180 of 182 rows unchanged against the tip; the X4
+  SSD1677 with ping-pong on, in OTP and set by the driver, one walk better each. Its PR goes after A3a's; device runs owed: the camera suite
   against the production build, and an X3 smoke run. Record:
   [docs/design/x4-ram-ping-pong.md](../design/x4-ram-ping-pong.md).
 

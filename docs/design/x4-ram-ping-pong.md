@@ -282,11 +282,14 @@ allowed.
   without diagnostics). Two mutations (the window rule, the resolver's kept branch) each fail a case.
 - App host suite: `ctest`, 100 % of 7,983 on the A3a base.
 - Display simulator (`tools/display-sim/run_all.py`, 2026-12-12), all 26 boards, dual and single buffer, every app
-  variant, against this SDK and against the `witchhunt` tip `d4fac965`, both with the swapping model: 182 rows, 181
-  identical. The one that differs is the X4 SSD1677 with ping-pong on in OTP, `target` variant: 1 of 200 walks failed
-  on the tip, 0 of 200 on this SDK. A2 and A3a stay clean on every board. The `target` walks that still fail (1 of 200
-  on the X4 SSD1677 with ping-pong set, off or unread, 2 of 200 on the X3) fail the same way on the tip: the open
-  finding of a lend that keeps the displayed frame while a deferred async fast refresh is pending.
+  variant, against this SDK and against the `witchhunt` tip `d4fac965`, both with the swapping model: 182 rows, 180
+  identical. The two that differ are the X4 SSD1677 with ping-pong on, in OTP and set by the driver, `target` variant:
+  1 of 200 walks failed on the tip, 0 of 200 on this SDK. A2 and A3a stay clean on every board. The `target` walks that
+  still fail (1 of 200 on the X4 SSD1677 with ping-pong off or unread, 2 of 200 on the X3) fail the same way on the
+  tip: the open finding of a lend that keeps the displayed frame while a deferred async fast refresh is pending.
+- The simulator first showed the driver-set board on the host's path: it fed the model the driver's writes only after
+  each call, so the check after the `0x37` write in `begin()` read the bit clear. Register reads now see every write
+  sent before them; the tip's rows did not change with that fix.
 - Device runs still owed: the camera suite against this build (today, kept plane, fault), the A3a acceptance on the X4
   (a kept build page, then one turn logs `One-pass AA (composed)`), and an X3 smoke run.
 
