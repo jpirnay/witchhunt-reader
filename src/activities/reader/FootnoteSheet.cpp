@@ -30,7 +30,7 @@ constexpr int kRule = 2;
 
 bool FootnoteSheet::takesAction(const uint8_t action) {
   using BA = CrossPointSettings::BUTTON_ACTION;
-  return action == BA::BTN_PAGE_FORWARD || action == BA::BTN_PAGE_BACK;
+  return action == BA::BTN_PAGE_FORWARD || action == BA::BTN_PAGE_BACK || action == BA::BTN_FOOTNOTES;
 }
 
 FootnoteSheet::Event FootnoteSheet::takeAction(const uint8_t action) {
@@ -40,6 +40,10 @@ FootnoteSheet::Event FootnoteSheet::takeAction(const uint8_t action) {
       return nextPage();
     case BA::BTN_PAGE_BACK:
       return previousPage();
+    // The key that opened the note closes it, wherever in the note it is (#1118): one hand opens and closes a note
+    // with the one key, and does not page to its end first.
+    case BA::BTN_FOOTNOTES:
+      return Event::Close;
     default:
       return Event::None;
   }
@@ -176,9 +180,9 @@ FootnoteSheet::Event FootnoteSheet::loop(ButtonEventManager& events) {
     using D = MappedInputManager::Direction;
     if (ev.button == B::Back) return Event::Close;
     if (ev.button == B::Confirm) return Event::Follow;
-    // A side key comes in under both its names for one press (ButtonEventManager.h, aliased buttons). Set to turn
-    // pages, its page-turn name has turned the note already, through the reader (takesAction): its list name, the one
-    // matched below, must not turn it again.
+    // A side key comes in under both its names for one press (ButtonEventManager.h, aliased buttons). Set to an action
+    // the sheet takes (a page turn, Footnotes), its page-key name has carried it out already, through the reader
+    // (takesAction): its list name, the one matched below, must not page the note as well.
     if ((ev.button == B::Up || ev.button == B::Down) && takesAction(ButtonEventManager::keyShortAction(ev.button))) {
       continue;
     }
