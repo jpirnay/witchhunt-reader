@@ -64,7 +64,8 @@ destructive – we should try to intelligently deal with them"*.
 **Non-goals**
 
 - Changing waveform bytes. Lengthening the X3's FAST black-to-white from 18 to 24 frames is a separate lab item worth
-  1.5 points.
+  1.5 points. Done since (jpirnay/freeink-sdk#37, 2026-12-13): 20 frames to white and no push on white that stays
+  white took a list's bar trail from -3.5 to -1.0 points, at 26 ms per FAST; one-pass text's white went to 24 frames.
 - Per-pixel residue tracking and re-drive, the Murphy's gray-aware old plane extended to FAST residue. Dropped: it
   needs a 48 KB map the X3 cannot hold, and the lab measured it recovers about 2 points.
 - Temperature compensation.

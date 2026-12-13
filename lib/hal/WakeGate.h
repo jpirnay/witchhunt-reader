@@ -33,14 +33,18 @@ class WakeGate {
   };
 
   static constexpr unsigned long POLL_INTERVAL_MS = 10;
-  // How long the pin must stay released before we conclude the press really ENDED. Long, because concluding it wrongly
-  // refuses the wake: a contact bounce mid-hold would return ReleasedEarly and drop the device back into sleep with the
-  // user's finger still on the button.
+  // How long the pin must stay released, with no press after it, before we conclude the press really ENDED. Long,
+  // because concluding it wrongly refuses the wake: a release that is only the contact settling would return
+  // ReleasedEarly and drop the device back into sleep with the user's finger still on the button.
   static constexpr unsigned long BOUNCE_TOLERANCE_MS = 100;
-  // How long the pin must stay released before a following press counts as the SECOND CLICK of a double rather than
-  // the same press bouncing. Much shorter than the tolerance above, and deliberately so: the two thresholds guard
-  // opposite errors. Concluding "second click" wrongly only accepts a wake the user was asking for anyway, so this side
-  // can afford to be generous, while the reject side cannot.
+  // How long the pin must stay released before a following press is a NEW press rather than the same one bouncing:
+  // the second click of a double where that gesture is armed, and otherwise a press after one that ended early, so
+  // refused. Much shorter than the tolerance above: a press that follows is the user pressing again, not the contact.
+  //
+  // Where no double-click was armed, a press after a release shorter than BOUNCE_TOLERANCE_MS used to be the first
+  // press still going, and the hold ran on across the gap: a tap, a short gap and a press still down at the threshold
+  // woke the device as a long hold. The same two presses read as a double-click where that is the gesture, and the
+  // awake FSM, which put the device to sleep, reads them as two presses (5 ms InputManager debounce) either way.
   //
   // It has to be short. At 100 ms (when this decision shared BOUNCE_TOLERANCE_MS) a second press landing inside the
   // tolerance window never reached the release branch at all: it just refreshed the last pressed sample, so the gate
@@ -74,10 +78,12 @@ class WakeGate {
     }
     if (pressed) {
       if (releasing_) {
-        // The pin was released and is pressed again: either the second click of a double, or the first press
-        // bouncing. The gap decides.
-        if (gestures_.doubleClick && nowMs - releaseSeenAtMs_ >= RELEASE_DEBOUNCE_MS) {
-          return decide(Verdict::DoubleClick, nowMs, lastSeenPressedMs_ - firstSampleMs_);
+        // The pin was released and is pressed again: either a second press, or the first press bouncing. The gap
+        // decides. A second press ends the first before the hold (a hold is decided while still down): the second
+        // click of a double where that is the gesture, refused otherwise.
+        if (nowMs - releaseSeenAtMs_ >= RELEASE_DEBOUNCE_MS) {
+          return decide(gestures_.doubleClick ? Verdict::DoubleClick : Verdict::ReleasedEarly, nowMs,
+                        lastSeenPressedMs_ - firstSampleMs_);
         }
         releasing_ = false;  // bounce: still the same press
       }
