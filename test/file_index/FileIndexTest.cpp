@@ -66,6 +66,24 @@ class FileIndexTest : public ::testing::Test {
     }
   }
 
+  // Several series whose names agree past the sort key within a series and not across them: tied
+  // groups no larger than the build's chunk, each ordered on its own.
+  void populateSeries(const size_t series, const size_t volumes) {
+    static const char* const kSeries[] = {"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"};
+    for (size_t s = 0; s < series; ++s) {
+      for (size_t v = 0; v < volumes; ++v) {
+        items_.push_back({std::string("Series ") + kSeries[s] + " Whose Name Is Long Enough - Volume " +
+                              std::to_string(v + 1) + ".epub",
+                          false, 1 + (s * 31 + v * 7) % 53});
+      }
+    }
+    std::vector<Item> order = items_;
+    std::shuffle(order.begin(), order.end(), std::mt19937(99));
+    for (const Item& item : order) {
+      std::ofstream(work_ / "books" / item.name, std::ios::binary) << std::string(item.size, 'x');
+    }
+  }
+
   // What the index should show: folders first, each section by `less`.
   template <typename Less>
   std::vector<std::string> expected(Less less) const {
@@ -137,6 +155,16 @@ TEST_F(FileIndexTest, AFolderSortedInChunksListsInTheSameOrder) {
 TEST_F(FileIndexTest, AHeapNearItsFloorGetsTheSameOrderFromChunks) {
   populate(240, 12);
   const HostFreeHeap free(25 * 1024);  // the smallest buffer tried, 83 keys, is 2.6 KB
+  EXPECT_EQ(rows(FileIndex::SortMode::Name), expected(&byName));
+}
+
+// Groups of 2 to 64 tied names are ordered in the chunk, by their full names, between two runs of
+// other entries' offsets.
+TEST_F(FileIndexTest, SmallGroupsOfTiedNamesListInNaturalOrder) {
+  populateSeries(5, 30);
+  EXPECT_EQ(rows(FileIndex::SortMode::Name), expected(&byName));
+  EXPECT_EQ(rows(FileIndex::SortMode::Size), expected(&bySize));
+  const HostLargestFreeBlock block(1024);
   EXPECT_EQ(rows(FileIndex::SortMode::Name), expected(&byName));
 }
 

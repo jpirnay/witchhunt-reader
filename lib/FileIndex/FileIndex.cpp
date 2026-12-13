@@ -28,6 +28,8 @@ constexpr size_t CHUNK_BYTES = CHUNK_ENTRIES * 32;
 // keys: what the browser's in-RAM listing leaves the rest of the screen
 // (RAM_LISTING_HEAP_FLOOR, FileBrowserModel.cpp).
 constexpr size_t RUN_HEAP_FLOOR = 24 * 1024;
+// Offsets the table gathers before it writes them: a sector's worth.
+constexpr size_t OFFSETS_OUT = 128;
 constexpr const char* TIES_PATH_A = FILE_INDEX_DIR "/ties.a";
 constexpr const char* TIES_PATH_B = FILE_INDEX_DIR "/ties.b";
 constexpr uint8_t SECTION_DIR = 1;
@@ -198,6 +200,12 @@ struct FileIndex::BuildState {
   uint32_t blobLen = 0;
   std::unique_ptr<char[]> nameA;  // full-name comparison buffers
   std::unique_ptr<char[]> nameB;
+  // The offsets table on its way to the card, OFFSETS_OUT at a time. Written one by one, each was a
+  // card call, and the final run's reads in between took the sector from the cache each time: 0.5 s
+  // of a 1.6 s build of 300 books on an X3, with no tied names at all.
+  std::unique_ptr<uint32_t[]> offsetsOut;
+  size_t offsetsUsed = 0;
+  uint32_t offsetsPos = 0;  // where in the file offsetsOut[0] goes
   uint32_t yieldCounter = 0;
 };
 
@@ -414,7 +422,8 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
   RunRecord* chunkPtr = new (std::nothrow) RunRecord[CHUNK_ENTRIES];
   char* nameAPtr = new (std::nothrow) char[NAME_BUF_SIZE];
   char* nameBPtr = new (std::nothrow) char[NAME_BUF_SIZE];
-  if (!chunkPtr || !nameAPtr || !nameBPtr) {
+  bs.offsetsOut = makeUniqueNoThrow<uint32_t[]>(OFFSETS_OUT);
+  if (!chunkPtr || !nameAPtr || !nameBPtr || !bs.offsetsOut) {
     delete[] chunkPtr;
     delete[] nameAPtr;
     delete[] nameBPtr;
@@ -686,7 +695,7 @@ bool FileIndex::readNameAt(HalFile& file, uint32_t recordOffset, char* out, size
   return true;
 }
 
-bool FileIndex::sortSmallTieGroup(BuildState& bs, size_t count, uint32_t& appendPos) {
+bool FileIndex::sortSmallTieGroup(BuildState& bs, size_t count) {
   if (count > 1) {
     bs.idxTmp.flush();
     for (size_t i = 1; i < count; i++) {
@@ -710,17 +719,11 @@ bool FileIndex::sortSmallTieGroup(BuildState& bs, size_t count, uint32_t& append
       std::move_backward(bs.chunk.get() + first, bs.chunk.get() + i, bs.chunk.get() + i + 1);
       bs.chunk[first] = candidate;
     }
-
-    if (!bs.idxTmp.seek(appendPos)) {
-      LOG_ERR("FIDX", "offset append seek failed");
-      return false;
-    }
   }
 
   for (size_t i = 0; i < count; i++) {
-    if (!writeExact(bs.idxTmp, &bs.chunk[i].blobOffset, sizeof(uint32_t), "offset")) return false;
+    if (!appendOffset(bs, bs.chunk[i].blobOffset)) return false;
   }
-  appendPos += count * sizeof(uint32_t);
   return true;
 }
 
@@ -877,7 +880,7 @@ bool FileIndex::mergeTieRuns(BuildState& bs, uint32_t runCount, const char*& fin
   return true;
 }
 
-bool FileIndex::appendTieOffsets(BuildState& bs, const char* path, uint32_t recordCount, uint32_t& appendPos) {
+bool FileIndex::appendTieOffsets(BuildState& bs, const char* path, uint32_t recordCount) {
   auto input = Storage.open(path);
   if (!input) {
     LOG_ERR("FIDX", "cannot open final tie run");
@@ -893,42 +896,21 @@ bool FileIndex::appendTieOffsets(BuildState& bs, const char* path, uint32_t reco
     input.close();
     return false;
   }
-  if (!bs.idxTmp.seek(appendPos)) {
-    LOG_ERR("FIDX", "tie offset append seek failed");
-    input.close();
-    return false;
-  }
-
   TieCursor cursor{&input, bs.nameA.get(), {}, header.count, header.bodyBytes};
-  uint8_t* offsets = reinterpret_cast<uint8_t*>(bs.chunk.get());
-  size_t used = 0;
   bool ok = true;
   while (ok && cursor.remaining > 0) {
-    ok = loadTieRecord(cursor);
-    if (!ok) break;
-    if (used + sizeof(uint32_t) > CHUNK_BYTES) {
-      ok = writeExact(bs.idxTmp, offsets, used, "tie offsets");
-      used = 0;
-    }
-    if (ok) {
-      memcpy(offsets + used, &cursor.record.blobOffset, sizeof(uint32_t));
-      used += sizeof(uint32_t);
-      consumeTieRecord(cursor);
-    }
+    ok = loadTieRecord(cursor) && appendOffset(bs, cursor.record.blobOffset);
+    if (ok) consumeTieRecord(cursor);
     maybeYield(bs.yieldCounter);
   }
-  if (ok && used > 0) ok = writeExact(bs.idxTmp, offsets, used, "tie offsets");
   ok = ok && cursor.bodyBytesRemaining == 0;
   input.close();
-  if (!ok) return false;
-
-  appendPos += recordCount * sizeof(uint32_t);
-  return true;
+  return ok;
 }
 
 bool FileIndex::finishTieGroup(BuildState& bs, HalFile& tieOut, bool usesScratch, uint32_t groupCount,
-                               uint32_t initialRunCount, bool hasPending, uint32_t pendingOffset, uint32_t& appendPos) {
-  if (!usesScratch) return sortSmallTieGroup(bs, groupCount, appendPos);
+                               uint32_t initialRunCount, bool hasPending, uint32_t pendingOffset) {
+  if (!usesScratch) return sortSmallTieGroup(bs, groupCount);
 
   bool ok = true;
   if (hasPending) {
@@ -944,12 +926,32 @@ bool FileIndex::finishTieGroup(BuildState& bs, HalFile& tieOut, bool usesScratch
   if (!ok) return false;
 
   const char* finalPath = nullptr;
-  ok = mergeTieRuns(bs, initialRunCount, finalPath) && appendTieOffsets(bs, finalPath, groupCount, appendPos);
+  ok = mergeTieRuns(bs, initialRunCount, finalPath) && appendTieOffsets(bs, finalPath, groupCount);
   if (ok) {
     Storage.remove(TIES_PATH_A);
     Storage.remove(TIES_PATH_B);
   }
   return ok;
+}
+
+bool FileIndex::appendOffset(BuildState& bs, const uint32_t recordOffset) {
+  if (bs.offsetsUsed == OFFSETS_OUT && !flushOffsets(bs)) return false;
+  bs.offsetsOut[bs.offsetsUsed++] = recordOffset;
+  return true;
+}
+
+// Positioned: the names of tied entries are read from the same file between two batches.
+bool FileIndex::flushOffsets(BuildState& bs) {
+  if (bs.offsetsUsed == 0) return true;
+  const size_t bytes = bs.offsetsUsed * sizeof(uint32_t);
+  if (!bs.idxTmp.seek(bs.offsetsPos)) {
+    LOG_ERR("FIDX", "offsets seek failed");
+    return false;
+  }
+  if (!writeExact(bs.idxTmp, bs.offsetsOut.get(), bytes, "offsets")) return false;
+  bs.offsetsPos += bytes;
+  bs.offsetsUsed = 0;
+  return true;
 }
 
 bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
@@ -959,7 +961,8 @@ bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
     return false;
   }
 
-  uint32_t appendPos = bs.idxTmp.position();
+  bs.offsetsPos = bs.idxTmp.position();
+  bs.offsetsUsed = 0;
   RunRecord groupKey{};
   uint32_t groupCount = 0;
   bool usesScratch = false;
@@ -979,7 +982,7 @@ bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
 
     const bool sameKey = groupCount > 0 && memcmp(groupKey.key, current.key, sizeof(current.key)) == 0;
     if (!sameKey && groupCount > 0) {
-      ok = finishTieGroup(bs, tieOut, usesScratch, groupCount, initialRunCount, hasPending, pendingOffset, appendPos);
+      ok = finishTieGroup(bs, tieOut, usesScratch, groupCount, initialRunCount, hasPending, pendingOffset);
       groupCount = 0;
       usesScratch = false;
       initialRunCount = 0;
@@ -1027,8 +1030,9 @@ bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
   }
 
   if (ok && groupCount > 0) {
-    ok = finishTieGroup(bs, tieOut, usesScratch, groupCount, initialRunCount, hasPending, pendingOffset, appendPos);
+    ok = finishTieGroup(bs, tieOut, usesScratch, groupCount, initialRunCount, hasPending, pendingOffset);
   }
+  ok = ok && flushOffsets(bs);
   if (tieOut) tieOut.close();
   if (run) run.close();
   return ok;
