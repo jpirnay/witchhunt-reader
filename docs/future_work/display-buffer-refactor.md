@@ -326,8 +326,9 @@ after every `FrameBeingDrawn` return today.
   - Release 2.51 has the same ghosts. Its extra measured 0.4, 2.54 to 2.56 1.1 to 1.3; their pages differ (the
     chapter lays out to 105 to 130 pages), so that is no clean step, and none falls at 2.55's early power-on.
   It is not the simulator's C5: C5 counts old gray left inside the new page's letters, and the gray cleanup does give
-  the next FAST the shown B/W frame, AA pixels black, so the old letters are driven. Open: the X4 gray pass at the
-  panel's own VCOM, which changes a table taken verbatim from the stock firmware.
+  the next FAST the shown B/W frame, AA pixels black, so the old letters are driven. The X4's AA gray pass now keeps
+  the panel's VCOM (SDK `Ssd1677Driver::grayKeepsPanelVcom()`, a board check), so the table taken verbatim from the
+  stock firmware loses only its VCOM byte there; the X4 Pro and the X4 Classic's SSD1677 still write it, unmeasured.
 
 ### S6: `restoreDisplayedFrame()` (SDK #32, merged)
 
