@@ -499,6 +499,34 @@ TEST_F(FileBrowserModelTest, EachViewOfAFolderKeepsItsOwnIndex) {
   EXPECT_EQ(books.entryCount(), 10u);
 }
 
+// The Library's busy indicator (#1123): a load says so once, and only when a folder's index is about to be built.
+TEST_F(FileBrowserModelTest, ALoadThatBuildsAnIndexSaysSoOnce) {
+  books(80);
+  FileBrowserModel model;
+  model.setPath(root);
+  int notices = 0;
+  model.setSlowLoadNotice([](void* count) { ++*static_cast<int*>(count); }, &notices);
+
+  model.load();
+  EXPECT_EQ(notices, 1);
+
+  model.load();  // the index is there now
+  EXPECT_EQ(notices, 1);
+}
+
+TEST_F(FileBrowserModelTest, ASmallFolderLoadsWithoutANotice) {
+  books(10);
+  FileBrowserModel model;
+  model.setPath(root);
+  int notices = 0;
+  model.setSlowLoadNotice([](void* count) { ++*static_cast<int*>(count); }, &notices);
+
+  model.load();
+
+  EXPECT_FALSE(model.usesIndex());
+  EXPECT_EQ(notices, 0);
+}
+
 // Eight folders down, as far as the folder counts and the book index look.
 TEST_F(FileBrowserModelTest, SearchingEverywhereLooksEightFoldersDown) {
   file("1/2/3/4/5/6/7/8/match eight.epub");

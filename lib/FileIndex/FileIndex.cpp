@@ -207,7 +207,8 @@ bool FileIndex::existsFor(const char* dirPath, const uint8_t filterId) {
   return Storage.exists(path);
 }
 
-bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept, const uint8_t filterId) {
+bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept, const uint8_t filterId,
+                     const BuildNotice notice) {
   close();
   indexPathFor(idxPath, sizeof(idxPath), dirPath, filterId);
 
@@ -231,6 +232,7 @@ bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept, co
   }
 
   LOG_INF("FIDX", "building index for %s (%u dirs, %u files)", dirPath, dirs, files);
+  if (notice.fn != nullptr) notice.fn(notice.user);
   return build(dirPath, sortMode, accept, signature, dirs, files);
 }
 

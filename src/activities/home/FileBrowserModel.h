@@ -86,6 +86,15 @@ class FileBrowserModel {
     clearDeepSearch();
   }
 
+  // Called at most once a load(), as soon as it turns out slow: a folder's SD index is about to be built, seconds for a
+  // few hundred entries on a C3 with nothing new on screen. The Library shows its busy indicator from it. A load that
+  // lists a small folder, or one whose index is current, calls nothing.
+  using SlowLoadNotice = void (*)(void* user);
+  void setSlowLoadNotice(const SlowLoadNotice notice, void* user) {
+    slowLoadNotice = notice;
+    slowLoadNoticeUser = user;
+  }
+
   // Re-read the directory: filter, then either build the SD index or sort in RAM. In Recents,
   // re-read the recent-books list instead.
   void load();
@@ -290,6 +299,12 @@ class FileBrowserModel {
 
   // SD backend: null for small folders, active for INDEX_THRESHOLD+ entries.
   std::unique_ptr<FileIndex> fileIndex;
+
+  SlowLoadNotice slowLoadNotice = nullptr;
+  void* slowLoadNoticeUser = nullptr;
+  bool slowLoadNoticed = false;  // this load() has called it
+  void noteSlowLoad();
+  static void noteSlowLoadFrom(void* model) { static_cast<FileBrowserModel*>(model)->noteSlowLoad(); }
 
   // Per-session, not persisted. Visibility toggles (showHiddenFiles / showFileExtensions)
   // live in SETTINGS.

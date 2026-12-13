@@ -134,6 +134,7 @@ void FileBrowserModel::load() {
     fileDateTimes.clear();
   }
   fileIndex = nullptr;
+  slowLoadNoticed = false;
   if (mode == Mode::Recents) {
     loadRecents();
     return;
@@ -168,6 +169,8 @@ void FileBrowserModel::load() {
   const size_t entries = readDirectory(INDEX_THRESHOLD, 0);
   if (entries >= INDEX_THRESHOLD) {
     releaseRamListing();
+    // No index on the card: one is about to be built.
+    if (!hadIndex) noteSlowLoad();
     if (!hadIndex && openIndex()) return;
     // No index (an SD write error): the folder is listed from RAM, as far as the heap has room.
     readDirectory(ramListingRoom(entries), RAM_LISTING_HEAP_FLOOR);
@@ -435,6 +438,12 @@ bool FileBrowserModel::acceptEntry(const char* name, const bool isDir, HalFile& 
   return acceptForBooks(name, isDir, entry);
 }
 
+void FileBrowserModel::noteSlowLoad() {
+  if (slowLoadNoticed || slowLoadNotice == nullptr) return;
+  slowLoadNoticed = true;
+  slowLoadNotice(slowLoadNoticeUser);
+}
+
 // A changed id costs each folder's index of that kind one rebuild. Books keeps 0, the name every
 // index had before the modes kept their own.
 FileBrowserModel::IndexFilter FileBrowserModel::indexFilter() const {
@@ -462,7 +471,7 @@ bool FileBrowserModel::openIndex() {
   }
   const FileIndex::SortMode indexSortMode = static_cast<FileIndex::SortMode>(sortMode);
   const IndexFilter modeFilter = indexFilter();
-  if (!fileIndex->open(basepath.c_str(), indexSortMode, modeFilter.accept, modeFilter.id)) {
+  if (!fileIndex->open(basepath.c_str(), indexSortMode, modeFilter.accept, modeFilter.id, {&noteSlowLoadFrom, this})) {
     LOG_ERR("FBR", "FileIndex build failed for %s, falling back to in-RAM sort", basepath.c_str());
     fileIndex = nullptr;
     return false;

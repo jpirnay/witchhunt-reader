@@ -148,8 +148,6 @@ class ActivityManager {
   bool lightPanelRequested = false;
 #endif
 
-  // Paints the "working on it" banner before a queued transition runs. See the .cpp.
-  void showBusyIndicator();
   // The clean first page a book the user opens starts on. See openBook().
   void armBookOpenRefresh(const std::string& path) const;
 
@@ -388,6 +386,11 @@ class ActivityManager {
   // (Activity::backsOutOnEdgeSwipe).
   void dispatchEdgeSwipeBack();
 #endif  // CP_TOUCH_UI
+
+  // Paints the "working on it" banner before a queued transition runs, or before slow work a screen does in place:
+  // the Library reading a large folder on a tab switch. On the loop task, with or without the render lock held.
+  // See the .cpp.
+  void showBusyIndicator();
 
   // If immediate is true, the update will be triggered immediately.
   // Otherwise, it will be deferred until the end of the current loop iteration.

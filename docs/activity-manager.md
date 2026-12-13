@@ -393,7 +393,7 @@ Child: setResult(MyResult{...}); finish();  // inside Child->loop()
 
 `currentActivity->loop()` is never called a second time before a queued transition destroys or buries the activity, and chained actions queued inside `onEnter()` or a result handler execute immediately in the same `while (pendingAction != PendingAction::None)` loop.
 
-Every transition also arms an input drain: button events are discarded until all buttons are released, so the press that left one screen cannot act on the next. Queued transitions also paint a busy indicator first, unless the activity returns true from `suppressesBusyIndicator()`.
+Every transition also arms an input drain: button events are discarded until all buttons are released, so the press that left one screen cannot act on the next. Queued transitions also paint a busy indicator first, unless the activity returns true from `suppressesBusyIndicator()`. A screen that does slow work in place, with nothing new on screen until it ends, calls `activityManager.showBusyIndicator()` itself, with or without the render lock held: the Library does when a tab switch or a folder it opens has to build the folder's index (`FileBrowserModel::setSlowLoadNotice`).
 
 ## Common pitfalls
 

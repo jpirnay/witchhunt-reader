@@ -122,6 +122,10 @@ std::string getFileName(std::string filename);
 void FileBrowserActivity::onEnter() {
   lendForAuthorOrder(model.getMode() == Mode::Authors);
   loadRows();
+  // A tab switch or a folder opened inside the Library reads in place, with nothing new on screen until the rows are
+  // there: a large folder whose index has to be built shows the busy indicator meanwhile (#1123). Not for the load
+  // above: entering the Library is a screen change, which the ActivityManager announces itself.
+  model.setSlowLoadNotice([](void*) { activityManager.showBusyIndicator(); }, nullptr);
   if (authorToOpen) {
     model.openAuthorByHash(authorToOpenHash);
     authorToOpen = false;

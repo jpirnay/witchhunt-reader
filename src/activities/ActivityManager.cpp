@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
 
 #include "CrossPointState.h"
 #include "DarkMode.h"
@@ -1311,7 +1312,10 @@ void ActivityManager::showBusyIndicator() {
   // so this costs no extra write.
   if (fastRefreshMs != 0) SETTINGS.measuredFastRefreshMs = fastRefreshMs;
 
-  RenderLock lock;
+  // A screen announcing its own slow work may hold the lock already, for the state that work changes: the mutex is
+  // not recursive.
+  std::optional<RenderLock> lock;
+  if (!RenderLock::heldByCurrentTask()) lock.emplace();
 
   // drawBusyIndicator() overlays the frame on screen, so the write buffer must hold it. Two cases:
   //

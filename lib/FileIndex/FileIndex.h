@@ -53,12 +53,21 @@ class FileIndex {
   FileIndex(const FileIndex&) = delete;
   FileIndex& operator=(const FileIndex&) = delete;
 
+  // Called right before an index is built (none on the card, or the folder
+  // changed since): the slow case, seconds for a few hundred entries on a C3.
+  // The Library shows its busy indicator from it.
+  struct BuildNotice {
+    void (*fn)(void* user);
+    void* user;
+  };
+
   // Validate-or-rebuild the index for dirPath. Returns false on IO failure
   // (caller should fall back to a capped in-RAM listing). `filterId` names the
   // index file along with the folder: each filter keeps its own, so two views of
   // one folder (the Library's Books and All files) do not rebuild each other's.
   // Id 0 keeps the name the files had before filters were told apart.
-  bool open(const char* dirPath, SortMode sortMode, AcceptFn accept, uint8_t filterId);
+  bool open(const char* dirPath, SortMode sortMode, AcceptFn accept, uint8_t filterId,
+            BuildNotice notice = {nullptr, nullptr});
   // Whether an index file for this folder and filter is on the card, current or
   // not: the folder was listed through an index before.
   static bool existsFor(const char* dirPath, uint8_t filterId);

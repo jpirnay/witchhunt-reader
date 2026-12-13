@@ -42,10 +42,17 @@ class FileIndex {
   static inline std::set<std::pair<std::string, uint8_t>> written;
   static bool existsFor(const char* dirPath, const uint8_t filterId) { return written.count({dirPath, filterId}) > 0; }
 
-  bool open(const char* dirPath, SortMode, AcceptFn acceptFn, const uint8_t filterId) {
+  struct BuildNotice {
+    void (*fn)(void* user);
+    void* user;
+  };
+
+  // A folder and filter with no index yet is built, and announced; one opened before is taken as current.
+  bool open(const char* dirPath, SortMode, AcceptFn acceptFn, const uint8_t filterId,
+            const BuildNotice notice = {nullptr, nullptr}) {
     close();
     if (failOpen) return false;
-    written.insert({dirPath, filterId});
+    if (written.insert({dirPath, filterId}).second && notice.fn != nullptr) notice.fn(notice.user);
     path = dirPath;
     accept = acceptFn;
     count = 0;
