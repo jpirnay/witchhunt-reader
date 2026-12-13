@@ -32,7 +32,10 @@ arrangement, the idea only; none of its code.
 - **Three actions** for the bars and their panels, each value naming its target: FreeInkApp keeps 8 action handlers a
   screen and drops the rest without a sign. `test/reader_bars_layout` holds them to three and lays the bars out at
   every board's size, upright and sideways.
-- **No copy of the page:** a C3 cannot spare 48 KB. The bars draw over the frame the reader prepares.
+- **No copy of the page:** a C3 cannot spare 48 KB. The bars draw over the frame the reader prepares. Another tab
+  switches in place (#1123): over the frame on the panel where the new bars cover the old
+  (`ReaderBarsLayout::covers()`), otherwise with the page drawn again under them in the same refresh
+  (`Event::RedrawPage`). A panel's own tab again closes the bars.
 
 ## The Layout tab (#748)
 

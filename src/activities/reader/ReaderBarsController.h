@@ -28,9 +28,10 @@ class MappedInputManager;
 // under the bars, lays the page out again at each change; on the C3s a new font waits for them to close (`fontWaits`,
 // below).
 //
-// The bars draw over the page and keep no copy of it: a C3 has no 48 KB to spare for one. So anything that would have
-// to bring a covered part of the page back closes them instead, and the reader draws the page afresh: Back, a tap on
-// the page, and a panel closing (its tab again, or Back while it is open).
+// The bars draw over the page and keep no copy of it: a C3 has no 48 KB to spare for one. Back, a tap on the page, and
+// a panel closing (its tab again, or Back while it is open) close them, and the reader draws the page afresh. Another
+// panel's tab switches to it in place; where the new bars leave part of the old panel showing, the reader draws the
+// page again under them (Event::RedrawPage).
 //
 // Keys work on every board, so the X3 and X4 reach all of it: Left/Right along a row and round its ends, Up/Down
 // between the rows as they lie on screen, Confirm to act, Back to close. On a touch board the keys' cursor stays hidden
@@ -64,9 +65,9 @@ class ReaderBarsController final : private UiAppHost {
     bool hasLight = false;
   };
 
-  // What one input pass asks of the host: nothing, a redraw, the Layout tab's values applied, or the bars gone,
-  // result() saying what the reader does next.
-  enum class Event : uint8_t { None, Redraw, LayoutChanged, Closed };
+  // What one input pass asks of the host: nothing, a redraw, a redraw with the page under the bars drawn again (they
+  // shrank), the Layout tab's values applied, or the bars gone, result() saying what the reader does next.
+  enum class Event : uint8_t { None, Redraw, RedrawPage, LayoutChanged, Closed };
 
   ReaderBarsController(GfxRenderer& renderer, Info info);
 
@@ -144,6 +145,8 @@ class ReaderBarsController final : private UiAppHost {
   bool fontPending() const { return fontWaits_ && layout.font != info.bookValues.font; }
   // What the last input pass did, for loop() to report; and the result once the bars closed.
   bool redraw_ = false;
+  // A switch of panel uncovered part of the page: the reader draws it again under the bars.
+  bool pageOwed_ = false;
   bool layoutChanged_ = false;
   bool closed_ = false;
   ReaderBarsResult result_{};

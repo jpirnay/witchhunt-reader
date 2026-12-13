@@ -281,19 +281,20 @@ void ReaderBarsController::openTab(const Tab tab) {
                            : tab == Tab::Progress    ? Panel::Progress
                            : tab == Tab::Orientation ? Panel::Orientation
                                                      : Panel::Layout;
-      // A screen too short for the panel even without the top bar has the chapter list or the reader menu instead.
-      if (panel == Panel::None && !fits(wanted)) {
-        close(wanted == Panel::Navigation ? ReaderBarsResult::Action::Contents : ReaderBarsResult::Action::More);
+      // A panel closing would have to bring back the page it covered: its own tab again closes the bars, and the reader
+      // draws the page afresh.
+      if (panel == wanted) {
+        close(ReaderBarsResult::Action::None);
         return;
       }
-      // A panel closing, or giving way to the other, would have to bring back the page it covered: the reader draws
-      // it instead. The other panel's tab closes the bars too: the next open shows it.
-      if (panel != Panel::None) {
-        close(ReaderBarsResult::Action::None);
+      // A screen too short for the panel even without the top bar has the chapter list or the reader menu instead.
+      if (!fits(wanted)) {
+        close(wanted == Panel::Navigation ? ReaderBarsResult::Action::Contents : ReaderBarsResult::Action::More);
         return;
       }
       {
         RenderLock lock;
+        const ReaderBarsLayout::Model before = model();
         panel = wanted;
         layoutFocus = 0;
         // On the current orientation, or the list's first row.
@@ -301,6 +302,9 @@ void ReaderBarsController::openTab(const Tab tab) {
         if (focus != Focus::None) {
           focus = wanted == Panel::Progress ? Focus::GoTo : wanted == Panel::Layout ? Focus::Layout : Focus::List;
         }
+        // Another panel's tab switches to it (#1123). One that leaves part of the old panel showing (Layout to
+        // Progress) has the reader draw the page again under the new bars, in the same refresh.
+        if (!ReaderBarsLayout::covers(model(), before, metrics, area.height)) pageOwed_ = true;
       }
       redraw_ = true;
       return;
@@ -700,9 +704,14 @@ void ReaderBarsController::handleInput(MappedInputManager& mappedInput) {
 ReaderBarsController::Event ReaderBarsController::loop(MappedInputManager& mappedInput) {
   handleInput(mappedInput);
   if (closed_) return Event::Closed;
-  const Event event = layoutChanged_ ? Event::LayoutChanged : redraw_ ? Event::Redraw : Event::None;
+  const Event event = layoutChanged_ ? Event::LayoutChanged
+                      : pageOwed_    ? Event::RedrawPage
+                      : redraw_      ? Event::Redraw
+                                     : Event::None;
   layoutChanged_ = false;
   redraw_ = false;
+  // Kept past a pass that reported a Layout change: the next one reports it.
+  if (event == Event::RedrawPage) pageOwed_ = false;
   return event;
 }
 
