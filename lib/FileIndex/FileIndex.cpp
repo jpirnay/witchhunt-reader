@@ -1,7 +1,9 @@
 #include "FileIndex.h"
 
 #include <Arduino.h>
+#include <HeapFit.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <NaturalSort.h>
 
 #include <algorithm>
@@ -9,16 +11,25 @@
 #include <memory>
 
 namespace {
-constexpr const char* INDEX_DIR = "/.crosspoint/fileindex";
+// A host test builds the index in a folder of its own.
+#ifndef FILE_INDEX_DIR
+#define FILE_INDEX_DIR "/.crosspoint/fileindex"
+#endif
+constexpr const char* INDEX_DIR = FILE_INDEX_DIR;
 constexpr char MAGIC[4] = {'C', 'P', 'F', 'I'};
 constexpr uint8_t INDEX_VERSION = 2;
 // Run chunk: entries sorted in RAM before being flushed as one sorted run.
-// 64 x 32 B = 2 KB, allocated once per build.
+// 64 x 32 B = 2 KB, allocated once per build. Also the build's scratch buffer
+// for everything after pass A.
 constexpr size_t CHUNK_ENTRIES = 64;
 constexpr size_t NAME_BUF_SIZE = FileIndex::MAX_NAME + 1;
 constexpr size_t CHUNK_BYTES = CHUNK_ENTRIES * 32;
-constexpr const char* TIES_PATH_A = "/.crosspoint/fileindex/ties.a";
-constexpr const char* TIES_PATH_B = "/.crosspoint/fileindex/ties.b";
+// Free heap a build leaves when it takes a buffer for a whole folder's sort
+// keys: what the browser's in-RAM listing leaves the rest of the screen
+// (RAM_LISTING_HEAP_FLOOR, FileBrowserModel.cpp).
+constexpr size_t RUN_HEAP_FLOOR = 24 * 1024;
+constexpr const char* TIES_PATH_A = FILE_INDEX_DIR "/ties.a";
+constexpr const char* TIES_PATH_B = FILE_INDEX_DIR "/ties.b";
 constexpr uint8_t SECTION_DIR = 1;
 constexpr uint8_t SECTION_FILE = 2;
 constexpr uint32_t FNV32_BASIS = 2166136261u;
@@ -177,7 +188,12 @@ struct FileIndex::BuildState {
   char runsPathB[48] = {0};
   const char* finalRunsPath = nullptr;  // scratch file holding the single sorted run
   std::unique_ptr<RunRecord[]> chunk;
-  size_t chunkUsed = 0;
+  // Where pass A gathers a run: `wholeRun` when the heap had room for more than
+  // a chunk, else `chunk`. `runCap` records make a run; the merge starts from it.
+  std::unique_ptr<RunRecord[]> wholeRun;
+  RunRecord* run = nullptr;
+  size_t runCap = CHUNK_ENTRIES;
+  size_t runUsed = 0;
   uint32_t runCount = 0;
   uint32_t blobLen = 0;
   std::unique_ptr<char[]> nameA;  // full-name comparison buffers
@@ -345,20 +361,27 @@ void FileIndex::makeKey(RunRecord& rec, SortMode sortMode, bool isDir, uint32_t 
 }
 
 bool FileIndex::flushChunk(BuildState& bs) {
-  if (bs.chunkUsed == 0) return true;
+  if (bs.runUsed == 0) return true;
 
-  std::sort(bs.chunk.get(), bs.chunk.get() + bs.chunkUsed, [](const RunRecord& a, const RunRecord& b) {
+  std::sort(bs.run, bs.run + bs.runUsed, [](const RunRecord& a, const RunRecord& b) {
     const int cmp = memcmp(a.key, b.key, sizeof(a.key));
     if (cmp != 0) return cmp < 0;
     return a.blobOffset < b.blobOffset;
   });
 
-  const size_t bytes = bs.chunkUsed * sizeof(RunRecord);
-  if (bs.runsOut.write(bs.chunk.get(), bytes) != bytes) {
-    LOG_ERR("FIDX", "run write failed");
-    return false;
+  // Written through the chunk, a piece at a time: on the S3s a whole run's
+  // buffer is in PSRAM, and the card is written from internal RAM.
+  for (size_t done = 0; done < bs.runUsed;) {
+    const size_t count = std::min(bs.runUsed - done, CHUNK_ENTRIES);
+    if (bs.run != bs.chunk.get()) memcpy(bs.chunk.get(), bs.run + done, count * sizeof(RunRecord));
+    const size_t bytes = count * sizeof(RunRecord);
+    if (bs.runsOut.write(bs.chunk.get(), bytes) != bytes) {
+      LOG_ERR("FIDX", "run write failed");
+      return false;
+    }
+    done += count;
   }
-  bs.chunkUsed = 0;
+  bs.runUsed = 0;
   bs.runCount++;
   return true;
 }
@@ -366,8 +389,6 @@ bool FileIndex::flushChunk(BuildState& bs) {
 bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, uint32_t signature, uint32_t dirs,
                       uint32_t files) {
   (void)signature;
-  (void)dirs;
-  (void)files;
 
   if (!Storage.ensureDirectoryExists(INDEX_DIR)) {
     LOG_ERR("FIDX", "cannot create %s", INDEX_DIR);
@@ -401,6 +422,22 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
   bs.chunk = std::unique_ptr<RunRecord[]>(chunkPtr);
   bs.nameA = std::unique_ptr<char[]>(nameAPtr);
   bs.nameB = std::unique_ptr<char[]>(nameBPtr);
+
+  // The whole folder in one run where the heap has room for its keys, so
+  // nothing is merged on the card: the merge took 1.4 s of a 2.9 s build of 300
+  // entries on an X3 (five runs, three passes, a record at a time). Short of
+  // room, the largest halving that fits; the chunk below that. 32 bytes an
+  // entry: 9.6 KB for 300. The S3s' malloc gives a block this size from PSRAM.
+  for (size_t cap = dirs + files; cap > CHUNK_ENTRIES; cap = (cap + 1) / 2) {
+    const size_t bytes = cap * sizeof(RunRecord);
+    if (!heapHasBlockFor(bytes) || !heapHasFree(bytes + RUN_HEAP_FLOOR)) continue;
+    bs.wholeRun = makeUniqueNoThrow<RunRecord[]>(cap);
+    if (bs.wholeRun) {
+      bs.runCap = cap;
+      break;
+    }
+  }
+  bs.run = bs.wholeRun ? bs.wholeRun.get() : bs.chunk.get();
 
   auto cleanupScratch = [&bs]() {
     Storage.remove(bs.tmpPath);
@@ -467,8 +504,8 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
         ok = bs.idxTmp.write(&rec, sizeof(rec)) == sizeof(rec) && bs.idxTmp.write(nameBuf.get(), nameLen) == nameLen;
         bs.blobLen += sizeof(rec) + nameLen;
 
-        bs.chunk[bs.chunkUsed++] = run;
-        if (bs.chunkUsed == CHUNK_ENTRIES) ok = ok && flushChunk(bs);
+        bs.run[bs.runUsed++] = run;
+        if (bs.runUsed == bs.runCap) ok = ok && flushChunk(bs);
         maybeYield(bs.yieldCounter);
       }
       root.close();
@@ -477,6 +514,8 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
   ok = ok && flushChunk(bs);
   bs.runsOut.flush();
   bs.runsOut.close();
+  bs.wholeRun.reset();  // the merge and the offsets work in the chunk
+  bs.run = nullptr;
 
   const uint32_t recordCount = dirCount + fileCount;
   ok = ok && mergeRuns(bs, recordCount);
@@ -534,7 +573,7 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
 bool FileIndex::mergeRuns(BuildState& bs, uint32_t recordCount) {
   const char* inPath = bs.runsPathA;
   const char* outPath = bs.runsPathB;
-  uint32_t runLen = CHUNK_ENTRIES;
+  uint32_t runLen = bs.runCap;
   uint32_t runCount = bs.runCount;
 
   while (runCount > 1) {

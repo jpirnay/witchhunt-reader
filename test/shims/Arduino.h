@@ -56,6 +56,9 @@ inline unsigned long millis() {
   return now;
 }
 
+// A wait (the watchdog feeds in long SD loops) passes no time: the clock above moves only when read.
+inline void delay(unsigned long /*ms*/) {}
+
 namespace host_clock {
 class Ticking {
  public:

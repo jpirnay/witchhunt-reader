@@ -1,0 +1,156 @@
+// The SD folder index, built for real over the stdio storage shim: the order it lists a folder in,
+// whichever way the build sorted it -- the whole folder as one run in RAM, or runs merged on the card.
+#include <FileIndex.h>
+#include <HalStorage.h>
+#include <NaturalSort.h>
+#include <esp_heap_caps.h>
+#include <gtest/gtest.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+bool notHidden(const char* name, bool /*isDir*/, HalFile& /*entry*/) { return name[0] != '.'; }
+
+struct Item {
+  std::string name;
+  bool isDir;
+  size_t size;
+};
+
+class FileIndexTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+    work_ = fs::temp_directory_path() / ("file_index_" + std::to_string(getpid()) + "_" + info->name());
+    fs::remove_all(work_);
+    fs::create_directories(work_ / "books");
+    saved_ = fs::current_path();
+    fs::current_path(work_);  // the index and its scratch files go to ./fileindex (FILE_INDEX_DIR)
+    folder_ = (work_ / "books").generic_string();
+  }
+  void TearDown() override {
+    fs::current_path(saved_);
+    fs::remove_all(work_);
+  }
+
+  // The folder's entries, written in a shuffled order. Names cross the sort key's 27 bytes on a
+  // shared prefix, so their order there is settled by the full names; numbers make natural order
+  // differ from byte order.
+  void populate(const size_t books, const size_t folders) {
+    for (size_t i = 0; i < books; ++i) {
+      items_.push_back({"A Series Whose Name Runs Past The Sort Key - Volume " + std::to_string(i + 1) + ".epub", false,
+                        1 + (i * 7919) % 97});
+    }
+    for (size_t i = 0; i < books / 3; ++i) {
+      items_.push_back({"Author " + std::to_string(i * 13 % 101) + " - Title " + std::to_string(i) + ".epub", false,
+                        1 + (i * 31) % 97});
+    }
+    for (size_t i = 0; i < folders; ++i) items_.push_back({"Folder " + std::to_string(i + 1), true, 0});
+    std::vector<Item> order = items_;
+    std::shuffle(order.begin(), order.end(), std::mt19937(1234));
+    for (const Item& item : order) {
+      if (item.isDir) {
+        fs::create_directories(work_ / "books" / item.name);
+      } else {
+        std::ofstream(work_ / "books" / item.name, std::ios::binary) << std::string(item.size, 'x');
+      }
+    }
+  }
+
+  // What the index should show: folders first, each section by `less`.
+  template <typename Less>
+  std::vector<std::string> expected(Less less) const {
+    std::vector<Item> sorted = items_;
+    std::stable_sort(sorted.begin(), sorted.end(), [&less](const Item& a, const Item& b) {
+      if (a.isDir != b.isDir) return a.isDir;
+      return less(a, b);
+    });
+    std::vector<std::string> out;
+    for (const Item& item : sorted) out.push_back(item.name + (item.isDir ? "/" : ""));
+    return out;
+  }
+
+  static bool byName(const Item& a, const Item& b) {
+    return FsHelpers::naturalCompare(a.name.c_str(), b.name.c_str()) < 0;
+  }
+  static bool bySize(const Item& a, const Item& b) {
+    if (a.size != b.size) return a.size < b.size;
+    return byName(a, b);
+  }
+
+  // Every row of a freshly built index, in the order it shows them.
+  std::vector<std::string> rows(const FileIndex::SortMode mode) {
+    fs::remove_all(work_ / "fileindex");
+    FileIndex index;
+    EXPECT_TRUE(index.open(folder_.c_str(), mode, &notHidden, 0));
+    std::vector<std::string> out;
+    FileIndex::Entry entry{};
+    for (size_t row = 0; row < index.totalCount(); ++row) {
+      EXPECT_TRUE(index.entryAt(row, false, entry)) << row;
+      out.push_back(std::string(entry.name) + (entry.isDir ? "/" : ""));
+    }
+    return out;
+  }
+
+  fs::path work_;
+  fs::path saved_;
+  std::string folder_;
+  std::vector<Item> items_;
+};
+
+}  // namespace
+
+// Room for every key: the folder is sorted as one run, and nothing is merged on the card.
+TEST_F(FileIndexTest, AFolderSortedInOneRunListsInNaturalOrder) {
+  populate(240, 12);
+  EXPECT_EQ(rows(FileIndex::SortMode::Name), expected(&byName));
+  EXPECT_EQ(rows(FileIndex::SortMode::Size), expected(&bySize));
+}
+
+// Room for half the keys: two runs, one merge pass.
+TEST_F(FileIndexTest, AFolderSortedInHalvesListsInTheSameOrder) {
+  populate(240, 12);  // 332 entries: 10.6 KB of keys, 5.3 KB a half
+  const HostLargestFreeBlock block(6 * 1024);
+  EXPECT_EQ(rows(FileIndex::SortMode::Name), expected(&byName));
+  EXPECT_EQ(rows(FileIndex::SortMode::Size), expected(&bySize));
+}
+
+// No room beyond the build's own 2 KB chunk: runs of 64, merged pass by pass on the card.
+TEST_F(FileIndexTest, AFolderSortedInChunksListsInTheSameOrder) {
+  populate(240, 12);
+  const HostLargestFreeBlock block(1024);
+  EXPECT_EQ(rows(FileIndex::SortMode::Name), expected(&byName));
+  EXPECT_EQ(rows(FileIndex::SortMode::Size), expected(&bySize));
+}
+
+// Any buffer beyond the chunk would leave the rest of the screen less than the 24 KB floor: the
+// build does without, though the largest block would hold the whole folder's keys.
+TEST_F(FileIndexTest, AHeapNearItsFloorGetsTheSameOrderFromChunks) {
+  populate(240, 12);
+  const HostFreeHeap free(25 * 1024);  // the smallest buffer tried, 83 keys, is 2.6 KB
+  EXPECT_EQ(rows(FileIndex::SortMode::Name), expected(&byName));
+}
+
+TEST_F(FileIndexTest, EachFilterKeepsItsOwnIndexFile) {
+  populate(10, 2);
+  EXPECT_FALSE(FileIndex::existsFor(folder_.c_str(), 0));
+
+  FileIndex books;
+  ASSERT_TRUE(books.open(folder_.c_str(), FileIndex::SortMode::Name, &notHidden, 0));
+  EXPECT_TRUE(FileIndex::existsFor(folder_.c_str(), 0));
+  EXPECT_FALSE(FileIndex::existsFor(folder_.c_str(), 1));
+
+  FileIndex allFiles;
+  ASSERT_TRUE(allFiles.open(folder_.c_str(), FileIndex::SortMode::Name, &notHidden, 1));
+  EXPECT_TRUE(FileIndex::existsFor(folder_.c_str(), 0));
+  EXPECT_TRUE(FileIndex::existsFor(folder_.c_str(), 1));
+}

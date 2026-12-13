@@ -573,7 +573,9 @@ class HalStorage {
     return !ec;
   }
   using oflag_t = int;
-  HalFile open(const char* path, oflag_t = O_RDONLY) {
+  // Opens as SdFat does with `flags`: created or emptied for O_CREAT | O_TRUNC, read-write for
+  // O_RDWR, read-only otherwise.
+  HalFile open(const char* path, const oflag_t flags = O_RDONLY) {
     HalFile f;
     std::error_code ec;
     if (std::filesystem::is_directory(path, ec) && !ec) {
@@ -581,10 +583,18 @@ class HalStorage {
       f.openDir(path);
     } else if (refuses(path)) {
       refuse(f);
+    } else if ((flags & O_CREAT) != 0 && ((flags & O_TRUNC) != 0 || !std::filesystem::exists(path, ec))) {
+      if (f.openForWrite(path)) attach(f, path, true);
+    } else if ((flags & O_ACCMODE) != O_RDONLY) {
+      if (f.openForUpdate(path)) attach(f, path, true);
     } else if (f.openForRead(path)) {
       attach(f, path, false);
     }
     return f;
+  }
+  bool ensureDirectoryExists(const char* path) {
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec) || mkdir(path);
   }
   // Sorted for determinism: std::filesystem iteration order is unspecified and
   // the pipeline harness requires byte-identical behavior across runs.
