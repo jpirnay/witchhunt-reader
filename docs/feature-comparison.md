@@ -30,8 +30,9 @@ sees and does on the device.
 > OpenType shaping or Burmese). Greek hyphenation, on the Witch Reader side.
 > **Updated 2026-12-12**: holding a link or a word on the reading page, checked against CrossPoint develop
 > `5937ec3ab` (a hold there still starts a text selection).
-> **Updated 2026-12-13**: OPDS 2 catalogs (Witch Reader development builds), checked against CrossPoint develop
-> `e204e6860`. Library loans (LCP) remain CrossPoint's.
+> **Updated 2026-12-13**: OPDS 2 catalogs (Witch Reader development builds), library loans (LCP) and what each keeps
+> of a protected book on the card, checked against CrossPoint develop `e204e6860`. Neither reader borrows LCP loans
+> yet: both go through the Free-Ink LCP service, which is not certified yet.
 
 ## At a glance
 
@@ -50,8 +51,7 @@ X3, the X4 and the X4 Pro and as fast on the BOOX Picco, and on all four shows t
 out before sooner; CrossPoint reopens chapters a little sooner on the X4 and the Picco, and after such an open its
 screen settles sooner on the X3, the X4 and the Picco ([measured](#measured-speed-and-memory)).
 
-**CrossPoint is ahead on** highlights and clippings, library
-loans (LCP) from OPDS catalogs, plugins on the device, indexed title and author search, word and
+**CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
 character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on two
 boards Witch Reader does not support (M5Stack PaperMono and Metalio E-Ink 4), plus the Seeed reTerminal
 Sticky, for which Witch Reader ships an experimental, untested release build.
@@ -185,8 +185,9 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Sleep screen: book info band (title, chapter, progress) | ✅ | ❌ |
 | Sleep screen: image order | ✅ random or sequential | ⚠️ random only |
 | Wi-Fi with a login page (hotel, train) | ✅ detects it, shows a QR code to log in | ❌ |
-| OPDS catalogs | ✅ OPDS 1 and 2, search, up to 8 servers | ✅ OPDS 1 and 2, search, up to 8 servers |
-| Library loans (Readium LCP) from OPDS | ❌ | ✅ official builds |
+| OPDS catalogs | ✅ OPDS 1 and 2 (2 in development builds), search, up to 8 servers | ✅ OPDS 1 and 2, search, up to 8 servers |
+| Library loans (Readium LCP) from OPDS | ❌ not yet: built in, comes on once the Free-Ink LCP service it uses is certified | ❌ not yet: its loans go through the same Free-Ink service |
+| Protected books: what the reader keeps of one on the card | ✅ enciphered, readable on this reader only | ⚠️ the chapters, laid-out pages and pictures, in the clear |
 | Edit a book's title, author and cover in the web interface | ✅ | ❌ |
 | Plugins | ⚠️ in the web interface only | ✅ on the device and in the web interface |
 | USB transfer over the serial cable (X3, X4) | ✅ MicroReader-compatible, with its Calibre plugin | ❌ |

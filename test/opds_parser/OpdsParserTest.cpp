@@ -408,6 +408,62 @@ TEST(OpdsParser, UntypedBuyLinkIsNotADownload) {
   EXPECT_TRUE(entries.empty());
 }
 
+// A loan's license, under a borrow rel, is the loan: the LCP service makes the EPUB of it.
+TEST(OpdsParser, ALoansLicenseIsADownload) {
+  const char* xml = R"(<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>On Loan</title>
+    <id>b9</id>
+    <link rel="http://opds-spec.org/acquisition/borrow" type="application/vnd.readium.lcp.license.v1.0+json"
+          href="https://library.example/loan/9.lcpl"/>
+  </entry>
+</feed>)";
+  OpdsParser parser;
+  parser.offerLoans = true;
+  const auto entries = parseFeed(xml, parser);
+  ASSERT_EQ(entries.size(), 1u);
+  ASSERT_EQ(entries[0].acquisitionLinks.size(), 1u);
+  EXPECT_EQ(entries[0].acquisitionLinks[0].formatKey, "lcp");
+  EXPECT_EQ(entries[0].acquisitionLinks[0].fileExtension, ".epub");
+  EXPECT_EQ(entries[0].href, "https://library.example/loan/9.lcpl");
+}
+
+// A build without the LCP release key offers no loan: the license reads as any type the reader does
+// not open, under a borrow rel and under the acquisition rel alike.
+TEST(OpdsParser, WithoutLoansALicenseIsATypeTheReaderDoesNotOpen) {
+  for (const char* rel : {"http://opds-spec.org/acquisition/borrow", "http://opds-spec.org/acquisition"}) {
+    const auto feedOf = [rel](const char* type) {
+      return std::string(R"(<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>On Loan</title>
+    <id>b9</id>
+    <link rel=")") +
+             rel + R"(" type=")" + type + R"(" href="https://library.example/loan/9.lcpl"/>
+  </entry>
+</feed>)";
+    };
+    const std::string license = feedOf("application/vnd.readium.lcp.license.v1.0+json");
+    OpdsParser withLoans;
+    withLoans.offerLoans = true;
+    const auto offered = parseFeed(license.c_str(), withLoans);
+    ASSERT_EQ(offered.size(), 1u) << rel;
+    ASSERT_EQ(offered[0].acquisitionLinks.size(), 1u) << rel;
+
+    OpdsParser withoutLoans;
+    const auto hidden = parseFeed(license.c_str(), withoutLoans);
+    OpdsParser forUnknown;
+    const auto unknown = parseFeed(feedOf("application/x-unknown").c_str(), forUnknown);
+    ASSERT_EQ(hidden.size(), unknown.size()) << rel;
+    for (size_t i = 0; i < hidden.size(); ++i) {
+      EXPECT_TRUE(hidden[i].acquisitionLinks.empty()) << rel;
+      EXPECT_EQ(hidden[i].type, unknown[i].type) << rel;
+      EXPECT_EQ(hidden[i].href, unknown[i].href) << rel;
+    }
+  }
+}
+
 // A file name that is not a format the reader opens says nothing without a type: the reader cannot
 // tell what it would download, so the book is one it cannot open.
 TEST(OpdsParser, UntypedLinkWithAnUnknownNameIsNotSupported) {

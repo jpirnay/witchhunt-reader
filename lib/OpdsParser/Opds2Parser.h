@@ -51,6 +51,10 @@ class Opds2Parser final : public Print {
 
   // Set before the first write.
   std::function<void(OpdsEntry)> onEntryParsed;
+  // Set before the first write. Whether a loan's LCP license is a download (format "lcp"). Off (the
+  // default), it is a type the reader does not open: a build without the LCP release key, whose
+  // loans the service refuses, leaves it off (src/network/LcpClient.h).
+  bool offerLoans = false;
 
   // The feed's search link as a URI template ("/search{?query}"), "" when it has none.
   const std::string& getSearchTemplate() const { return searchTemplate; }

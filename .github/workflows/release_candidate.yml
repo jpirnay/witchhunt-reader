@@ -187,7 +187,13 @@ jobs:
       - name: Build Witch(hunt) Reader Release Candidate
         env:
           CROSSPOINT_RC_VERSION: ${{ needs.prepare.outputs.rc_tag }}
-        run: pio run -e ${{ matrix.env }}
+          # The LCP release key, as in release.yml: release candidates borrow library loans too.
+          FREEINK_LCP_RELEASE_KEY: ${{ secrets.FREEINK_LCP_RELEASE_KEY }}
+        run: |
+          if [ -n "$FREEINK_LCP_RELEASE_KEY" ]; then
+            export PLATFORMIO_BUILD_FLAGS="-DFREEINK_LCP_RELEASE_KEY=\\\"$FREEINK_LCP_RELEASE_KEY\\\""
+          fi
+          pio run -e ${{ matrix.env }}
 
       - name: Patch min_chip_rev_full to 0
         run: python3 scripts/patch_min_chip_rev.py .pio/build/${{ matrix.env }}/firmware.bin

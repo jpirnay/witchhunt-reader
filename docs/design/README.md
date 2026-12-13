@@ -91,3 +91,6 @@ ping-pong on (`FastBaseline::OldPlaneKept`): the camera test that showed the con
 fast refresh, how the SDK leaves RED to the controller and when it still loads it, why `fastRefreshNeedsHostFrame()`
 answers false on such an X4 so the reader takes the X3's paths, what that buys in memory and refresh time, what still
 needs the second framebuffer, and the risks and runs left open.
+
+`lcp-loans.md` is the record of library loans (Readium LCP) through the Free-Ink LCP service: the flow from a catalog's
+license link to an opened book, the reader's keys, what the service sees, what it costs and what it does not do.

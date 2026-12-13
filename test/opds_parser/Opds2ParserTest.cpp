@@ -17,9 +17,10 @@ struct Parsed {
 };
 
 // Feeds json in pieces of `chunk` bytes (all of it at once for 0), as a download hands it over.
-Parsed parse(const std::string& json, const size_t chunk = 0) {
+Parsed parse(const std::string& json, const size_t chunk = 0, const bool offerLoans = false) {
   Parsed out;
   Opds2Parser parser;
+  parser.offerLoans = offerLoans;
   parser.onEntryParsed = [&](OpdsEntry e) { out.entries.push_back(std::move(e)); };
   const auto* data = reinterpret_cast<const uint8_t*>(json.data());
   const size_t step = chunk == 0 ? json.size() : chunk;
@@ -167,6 +168,46 @@ TEST(Opds2Parser, ShopLoanAndSampleLinksAreNeverTheBook) {
   ASSERT_EQ(withTheBook.entries.size(), 1u);
   ASSERT_EQ(withTheBook.entries[0].acquisitionLinks.size(), 1u);
   EXPECT_EQ(withTheBook.entries[0].acquisitionLinks[0].href, "/b/1.epub");
+}
+
+TEST(Opds2Parser, ALoansLicenseIsTheBookUnderABorrowRel) {
+  // A library's borrow link typed as the license is the loan itself; the EPUB it unlocks is saved.
+  const Parsed p = parse(publicationFeed(
+                             R"({"rel":"http://opds-spec.org/acquisition/borrow","href":"/loan/1.lcpl",
+          "type":"application/vnd.readium.lcp.license.v1.0+json"},
+         {"rel":"http://opds-spec.org/acquisition/borrow","href":"/borrow","type":"application/epub+zip"})"),
+                         0, true);
+  ASSERT_FALSE(p.error);
+  ASSERT_EQ(p.entries.size(), 1u);
+  const auto& links = p.entries[0].acquisitionLinks;
+  ASSERT_EQ(links.size(), 1u);
+  EXPECT_EQ(links[0].href, "/loan/1.lcpl");
+  EXPECT_EQ(links[0].formatKey, "lcp");
+  EXPECT_EQ(links[0].fileExtension, ".epub");
+}
+
+// A build without the LCP release key offers no loan: the license reads as any type the reader does
+// not open, under a borrow rel and under the acquisition rel alike.
+TEST(Opds2Parser, WithoutLoansALicenseIsATypeTheReaderDoesNotOpen) {
+  for (const char* rel : {"http://opds-spec.org/acquisition/borrow", "http://opds-spec.org/acquisition"}) {
+    const auto feedOf = [rel](const char* type) {
+      return publicationFeed(std::string(R"({"rel":")") + rel + R"(","href":"/loan/1.lcpl","type":")" + type + R"("})");
+    };
+    const std::string license = feedOf("application/vnd.readium.lcp.license.v1.0+json");
+    const Parsed offered = parse(license, 0, true);
+    ASSERT_EQ(offered.entries.size(), 1u) << rel;
+    ASSERT_EQ(offered.entries[0].acquisitionLinks.size(), 1u) << rel;
+
+    const Parsed hidden = parse(license);
+    const Parsed unknown = parse(feedOf("application/x-unknown"));
+    ASSERT_FALSE(hidden.error) << rel;
+    ASSERT_EQ(hidden.entries.size(), unknown.entries.size()) << rel;
+    for (size_t i = 0; i < hidden.entries.size(); ++i) {
+      EXPECT_TRUE(hidden.entries[i].acquisitionLinks.empty()) << rel;
+      EXPECT_EQ(hidden.entries[i].type, unknown.entries[i].type) << rel;
+      EXPECT_EQ(hidden.entries[i].href, unknown.entries[i].href) << rel;
+    }
+  }
 }
 
 TEST(Opds2Parser, ShortAcquisitionRelsCount) {

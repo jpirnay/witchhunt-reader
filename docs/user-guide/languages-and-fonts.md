@@ -138,7 +138,7 @@ All four firmwares share the [CrossPoint Reader](https://github.com/crosspoint-r
 
 | Capability | Witch Reader | CrossPoint (`develop`) | CrossInk (`development`) | Matcha Reader (`develop`) |
 | --- | --- | --- | --- | --- |
-| **Primary focus** | Full CSS layout, complex-script shaping, vertical CJK, C3+S3 parity | Broad board support, highlights/clippings, Readium LCP, plugins | Polished UI/UX, modular packs, refined everyday reading | Japanese & Chinese reading and language learning |
+| **Primary focus** | Full CSS layout, complex-script shaping, vertical CJK, C3+S3 parity | Broad board support, highlights/clippings, plugins | Polished UI/UX, modular packs, refined everyday reading | Japanese & Chinese reading and language learning |
 | **TrueType (`.ttf`/`.otf`) on C3 (X3 / X4)** | ✅ Flash glyph store + script-aware stem fitter (Latin, CJK, Arabic, Devanagari, Bengali, Myanmar) | ❌ `.cpfont` only (TTF + FreeType auto-hint on S3/PSRAM) | ❌ `.cpfont` only (TTF on S3/PSRAM) | ❌ `.cpfont` only (TTF on S3/PSRAM) |
 | **Indic (10 scripts)** | ✅ OpenType `OtShaper`, 12 Indic syllable hyphenation packs, Indic inside RTL, shaped UI titles | ✅ OpenType `OtShaper` (`ComplexShaper` on TTF & `.cpfont` blobs); no Indic hyphenation | ✅ OpenType `OtShaper` (on `development`, not yet `main`) | ✅ OpenType `OtShaper` (inherited from CrossPoint) |
 | **Burmese (Myanmar script)** | ✅ OpenType shaping (`OtMyanmar`, 18 languages) + syllable line breaks + stem fitter | ❌ Not shaped | ❌ Not shaped | ❌ Not shaped |
@@ -147,14 +147,16 @@ All four firmwares share the [CrossPoint Reader](https://github.com/crosspoint-r
 | **Vertical CJK (`vertical-rl`) & regional CJK** | ✅ Automatic & per-book, CLREQ/JLREQ/KLREQ punctuation, ruby, emphasis dots, `tate-chu-yoko`, vertical dict | ❌ Horizontal only | ❌ Horizontal only | ✅ Native tategaki, vertical punctuation/small kana, furigana scaling (40–70%) |
 | **Multi-script dictionary page** | ✅ Auto script font switch, IPA merged into all 26 Noto script families, shaped HTML & plain-text definitions, niqqud/harakat/elision stripping, "Did you mean?", CJK longest-prefix | ⚠️ Reader font only; strips Hebrew/Arabic vowel marks; no plain-text shaping or IPA script families | ⚠️ Reader font only; strips Hebrew/Arabic vowel marks & French elisions; suggestions | ✅ Custom JP/ZH engine: word segmentation, Japanese deinflection, Yomitan/pitch accent, Anki mining |
 | **Keyboards & folded search** | ✅ 11 layouts (incl. Greek, Hebrew, live-joined Arabic + RTL caret); accent/ligature/Greek-tonos-folded book search | ⚠️ 10 layouts (no Greek, no live-joined Arabic caret); no folded in-book search | ⚠️ 9 layouts (no Arabic or Greek) | ⚠️ 10 layouts (no Greek) |
-| **CSS layout & extras** | ✅ Floating images, 8-col tables, Markdown, Publisher Fonts, Weather | ✅ Highlights/clippings, LCP loans, OPDS 2, on-device plugins | ✅ Polished UI, guide dots, inline images/tables, modular SD packs, `inky` web tool | ✅ Manga reader mode, embedded book fonts, separate Latin/CJK profiles, language-split stats |
+| **CSS layout & extras** | ✅ Floating images, 8-col tables, Markdown, Publisher Fonts, Weather | ✅ Highlights/clippings, on-device plugins | ✅ Polished UI, guide dots, inline images/tables, modular SD packs, `inky` web tool | ✅ Manga reader mode, embedded book fonts, separate Latin/CJK profiles, language-split stats |
+
+OPDS 2 and library loans were checked again on **2026-12-13** against CrossPoint `develop` `e204e6860`: both read OPDS 2 catalogs, and neither borrows Readium LCP library loans yet, since both go through the Free-Ink LCP service, which is not certified yet.
 
 **Which one should you pick?**
 
 - Pick **Witch Reader** if you read Arabic/Persian/Urdu, Hebrew/Yiddish/Ladino, Indic languages, or Burmese, want **TrueType + OpenType shaping + vertical CJK + Publisher Fonts** working identically on an **X3/X4** (no PSRAM) as well as S3 boards, use bilingual multi-script StarDict dictionaries, or want floating images, 8-column tables, and Markdown.
 - Pick **Matcha Reader** if your main goal is studying Japanese or Chinese — its Japanese deinflection, Yomitan/pitch-accent dictionaries, furigana sizing, Anki sentence mining, and manga mode are built specifically for that workflow.
 - Pick **CrossInk** if visual polish and a streamlined, refined UI/UX are your top priority.
-- Pick **CrossPoint** if you want highlights & clippings (`My Clippings.txt`), Readium LCP library loans, OPDS 2, on-device plugins, or boards Witch Reader does not support (such as M5Stack PaperMono or Metalio E-Ink 4).
+- Pick **CrossPoint** if you want highlights & clippings (`My Clippings.txt`), on-device plugins, or boards Witch Reader does not support (such as M5Stack PaperMono or Metalio E-Ink 4).
 
 For the full feature-by-feature and measured speed comparison with CrossPoint, see [Feature Comparison](../feature-comparison.md).
 

@@ -4,7 +4,7 @@ Status: D1 (the reader opens protected books, #821), the listing the Adobe plugi
 the Adobe plugin, #857) and D2 (a protected book's cache enciphered at rest, #880;
 [design/cache-cipher.md](../design/cache-cipher.md)) are merged and have run on devices. Open: a real Adobe account end
 to end, three changes that are decided and not built (books from Adobe Digital Editions, the plugin's licence key
-enciphered at rest, a protected book's covers kept plain), D2's device leads, and LCP (asked of Free-Ink).
+enciphered at rest, a protected book's covers kept plain), D2's device leads, and LCP: the client is in, the release key is not.
 
 Owner decisions:
 - Adobe ADEPT is supported. It is what Libby, Onleihe and the other loan services mostly use, and what shops such as
@@ -106,11 +106,16 @@ leftovers. Fetching the book again works.
 
 ## LCP
 
-Upstream fulfils LCP loans through Free-Ink's service (`lcp.freeink.org`: `/enroll`, `/fulfill`, `/unlock`), and
-enrolment needs a release key that only CrossPoint's official builds carry (upstream's `src/network/LcpDevice.cpp`;
-not in this tree). The SDK keeps the production LCP profile off the device (`LcpLicense.h`). Asked of Free-Ink on
-2026-11-17: may another firmware's release builds use the service. No answer recorded yet. The reader already opens
-LCP-shaped books given the key (D1).
+The client for Free-Ink's service (`lcp.freeink.org`) is in: loans from OPDS catalogs fulfilled, unlocked and opened
+as protected books ([design/lcp-loans.md](../design/lcp-loans.md)). Open:
+
+- The release key: enrolment needs one, and only builds that carry it borrow. Asked of Free-Ink whether this
+  firmware's release builds may use the service; the key goes into the repository secret `FREEINK_LCP_RELEASE_KEY`.
+- A loan end to end against the live service, on a C3 and an S3 board: nothing has run against it yet. The
+  request bodies are JSON sent as `application/json`; upstream sends the same bodies as form-encoded.
+- `/fulfill` on the C3: the answer comes without Range chunks, and a large EPUB's TLS records may not fit the heap
+  with Wi-Fi up.
+- Return and renewal (the license status document), OPDS authentication documents, indirect acquisition.
 
 ## What is kept elsewhere
 

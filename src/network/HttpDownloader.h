@@ -167,6 +167,19 @@ class HttpDownloader {
                      const HeaderCallback& onHeader, const ResponseCallback& onData, TlsPolicy tls);
 
   /**
+   * POST body (of type contentType) to url and write the answer's body to destPath, as downloadToFile()
+   * writes a GET's: into "<destPath>.part" first, moved into place only once it is all there. For a
+   * service that answers a request with a file (an LCP fulfilment). Over request(), so no redirect
+   * and no Range chunks: a large answer on the C3's tight heap may not fit a TLS record. The
+   * progress callback's total is the answer's Content-Length, 0 when it names none. A status other
+   * than 200 is HTTP_ERROR (AUTH_ERROR for 401 and 403), the answer's body not kept; httpStatus,
+   * when given, receives it.
+   */
+  static DownloadError postToFile(const std::string& url, const char* contentType, std::string_view body,
+                                  const std::string& destPath, ProgressCallback progress, TlsPolicy tls,
+                                  int* httpStatus = nullptr);
+
+  /**
    * Session-based variant. The first call on a fresh session opens the
    * connection (TLS handshake, cert verification, etc.); subsequent calls to
    * URLs on the same host reuse the open client and skip the handshake.

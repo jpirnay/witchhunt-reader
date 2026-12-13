@@ -15,11 +15,15 @@ bool OpdsFeedParser::selectParser(const uint8_t firstByte) {
     json = makeUniqueNoThrow<Opds2Parser>();
     if (json) {
       json->onEntryParsed = std::move(onEntryParsed);
+      json->offerLoans = offerLoans;
       LOG_DBG("OPDS", "Feed is OPDS 2.0 (JSON)");
     }
   } else {
     atom = makeUniqueNoThrow<OpdsParser>();
-    if (atom) atom->onEntryParsed = std::move(onEntryParsed);
+    if (atom) {
+      atom->onEntryParsed = std::move(onEntryParsed);
+      atom->offerLoans = offerLoans;
+    }
   }
   if (!json && !atom) {
     LOG_ERR("OPDS", "OOM: feed parser");

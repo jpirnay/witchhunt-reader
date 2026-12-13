@@ -46,10 +46,10 @@ inline constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTC
 
 // The stores whose secrets are obfuscated with a device key: those files must never
 // leave the device. Prefix-matched, so a sibling written next to one (a temp or backup
-// copy) is covered too. Mirrors WifiCredentialStore, OpdsServerStore and
-// KOReaderCredentialStore.
+// copy) is covered too. Mirrors WifiCredentialStore, OpdsServerStore,
+// KOReaderCredentialStore and LcpStore (library passphrases, as the keys they make).
 inline constexpr const char* CREDENTIAL_FILES[] = {"/.crosspoint/wifi.json", "/.crosspoint/opds.json",
-                                                   "/.crosspoint/koreader.json"};
+                                                   "/.crosspoint/koreader.json", "/.crosspoint/lcp.json"};
 
 // What fences the plugins in: the hosts the user approved for each (PluginReach::kApprovalsPath). A
 // plugin may keep a token or config file at any path its device.json names, but not this one: reading

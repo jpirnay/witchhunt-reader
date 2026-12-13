@@ -81,7 +81,7 @@ void OpdsParser::startElement(void* userData, const char* name, const char** att
       if (self->inEntry) {
         if (rel && strstr(rel, "opds-spec.org/acquisition") != nullptr) {
           const bool directDownload = OpdsAcquisition::isDirectRel(rel);
-          auto acquisition = OpdsAcquisition::supportedLink(type, href, directDownload);
+          auto acquisition = OpdsAcquisition::supportedLink(type, href, directDownload, self->offerLoans);
           if (!acquisition.formatKey.empty()) {
             if (OpdsAcquisition::addLink(self->currentEntry, std::move(acquisition))) {
               self->hrefIsUnsupportedDownload = false;
