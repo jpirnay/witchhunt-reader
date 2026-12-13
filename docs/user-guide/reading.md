@@ -1,0 +1,218 @@
+[← User Guide](../../USER_GUIDE.md) · [Getting Started](getting-started.md) | [Home & Library](home-and-library.md) | **Reading** | [Controls & Touch](controls-and-touch.md) | [Transfer & Sync](transfer-and-sync.md) | [Languages & Fonts](languages-and-fonts.md) | [Settings](settings.md) | [Troubleshooting](troubleshooting-and-limitations.md)
+
+# Reading Books
+
+Once you open a book (EPUB, TXT, Markdown or XTC), the controls shift to reading. This page covers turning pages, navigating chapters, the reader bars and live layout sheet, the reader menu, footnotes, bookmarks, in-book search, finishing a book, and Adobe DRM protected books.
+
+## On this page
+
+- [Page Turning & Chapter Navigation](#page-turning--chapter-navigation)
+  - [Page Turning](#page-turning)
+  - [Books That Turn Right to Left](#books-that-turn-right-to-left)
+  - [Chapter Navigation](#chapter-navigation)
+  - [Chapters Cut After Their Heading](#chapters-cut-after-their-heading)
+  - [Leaving a Book & Keeping Your Place](#leaving-a-book--keeping-your-place)
+- [Reader Bars & Live Layout](#reader-bars--live-layout)
+  - [Reader Bars](#reader-bars)
+  - [Layout Sheet (Aa)](#layout-sheet-aa)
+- [Reader Menu](#reader-menu)
+- [Table of Contents (Chapter Selection)](#table-of-contents-chapter-selection)
+- [Footnotes & Link History](#footnotes--link-history)
+- [Bookmarks](#bookmarks)
+- [Searching the Book](#searching-the-book)
+- [Dictionary Lookups](#dictionary-lookups)
+- [Finished Book Screen](#finished-book-screen)
+- [Protected Books](#protected-books)
+
+---
+
+## Page Turning & Chapter Navigation
+
+### Page Turning
+
+| Action | Default Buttons |
+| --- | --- |
+| **Previous Page** | Press **Left** *or* **Up** |
+| **Next Page** | Press **Right** *or* **Down** |
+
+These are the default bindings. Side buttons (**Up** and **Down**) and front buttons can be remapped or have their short, double and long-press actions amended individually under **Settings → Controls → Button Actions** (there is no dedicated swap toggle). See **[Buttons, Touch, Remotes & Reading Light](controls-and-touch.md)**.
+
+By default, a short press of the **Power** button is ignored (or acts as **Confirm** on the BOOX Picco). You can amend it individually under **Settings → Controls → Button Actions → Power Button → Short Press** — for example, set it to **Next Page** or **Sleep**.
+
+### Books That Turn Right to Left
+
+A book set vertically (**Vertical Text** in **[Reader Settings](settings.md#reader)**) is read the way a Japanese book is: its pages turn right to left. So are the pages of a book in a right-to-left language (Hebrew, Yiddish, Arabic, Persian, Urdu and the other Arabic-script languages), unless the book itself says its pages turn left to right, and of a book in another language whose publisher says they turn right to left.
+
+With **Page Turn Buttons** on "Follow Book" the Left button shows the next page and the Right button the previous one, and the chapter skips on a long press swap with them. Taps and swipes on a touch device follow the same direction (see **[Reading Page Taps & Holds](controls-and-touch.md#the-reading-page-taps-and-holds)** and **[Reading Page Swipes](controls-and-touch.md#the-reading-page-swipes)**), the progress bars fill from the right, and the jump-to-percent screen moves from the right as well. The dictionary's word screen follows the columns: **Up** and **Down** move along the column, word by word and on into the next column, **Left** moves to the next column (the one to its left) and **Right** to the previous one (see [Dictionary](../dictionary.md#looking-up-a-word)).
+
+### Chapter Navigation
+
+- **Next Chapter:** Press and **hold** the **Right** (or **Down**) button briefly, then release (default).
+- **Previous Chapter:** Press and **hold** the **Left** (or **Up**) button briefly, then release (default).
+
+Chapter navigation is the default long-press action on **Left**, **Right**, **Up** and **Down**, and can be disabled or changed individually under **Settings → Controls → Button Actions** (for example, set Long Press to **Ignore**) to help avoid changing chapters by mistake.
+
+### Chapters Cut After Their Heading
+
+Some books (often ones converted with Calibre) keep a chapter's heading, its number say, in a file of its own and the chapter's text in the next one. Every file of a book starts a new page, so such a heading used to stand alone on a page. The reader now shows it at the top of the chapter's first page, as the book's other chapters are, and counts the chapter's pages exactly from its first page. A bookmark you set on such a heading page is on the chapter's first page now. Books laid out vertically are left as they are.
+
+### Leaving a Book & Keeping Your Place
+
+- **Leave the book:** Press **Back** to close the book and return to where you opened it: the **[Home](home-and-library.md#home-screen)** screen, or the **[Library](home-and-library.md#library-screen)** at the tab, the folder or author, and the row you opened it from. Holding **Back** does the same, unless you give the long press an action of its own under **[Controls](controls-and-touch.md#button-actions)**.
+- **Your place is kept by paragraph as well as by page.** If a book is laid out differently the next time you open it — for example after you changed the font size from outside the book or after a firmware update re-indexed it — it opens at the paragraph you were reading rather than at a page number scaled to the new length.
+
+---
+
+## Reader Bars & Live Layout
+
+### Reader Bars
+
+Press **Confirm** (the default; can be amended individually under **Settings → Controls → Button Actions** — or on a touch screen, tap the middle of the page or the status bar, which can be amended under **Settings → Controls → Gesture actions**) for two bars over the page, which stays in view between them.
+
+The **top bar** leaves the book (**<**), shows the book's details (a tap on its title) and adds or removes a **[bookmark](#bookmarks)** on the page (the star, filled while the page has one). On a device with a reading light (X4 Pro, LilyGo T5 S3, Murphy M3, BOOX Picco) a sun beside the star opens the light panel.
+
+The **bottom bar** has five tabs, an icon each:
+
+- **Navigation** (a list): **Select Chapter** opens the **[Table of Contents](#table-of-contents-chapter-selection)**, **Bookmarks** the pages you bookmarked, **Go to printed page** a page of the book's print edition (where the book numbers them), **Search** searches the book (**[below](#searching-the-book)**), and **Go Home** closes the book.
+- **Progress** (a dial): how far you are in the book and in the chapter and the time you have spent in the book, with buttons for the previous chapter, **Go to %** and the next chapter. With **[KOReader Sync](transfer-and-sync.md#koreader-sync)** set up, **Pull** fetches your position from the server and **Push** sends it there. On the Murphy held sideways there is no room for them; the reader menu's **Sync** tab has both.
+- **Layout** (**Aa**): see [Layout Sheet (Aa)](#layout-sheet-aa) below.
+- **Orientation** (a turning page): **Portrait**, **Landscape CW**, **Inverted** and **Landscape CCW**, the one you read in marked. On the X3 and BOOX Picco also **Auto-Rotate: On/Off**, which switches in place and takes effect when the bars close.
+- **More** (three dots): opens the **[Reader Menu](#reader-menu)**.
+
+With the keys, **Left / Right** move along a row, **Up / Down** between the rows as they lie on screen, **Confirm** chooses, and **Back** (or a tap on the page) closes the bars. Closing a tab (its icon again, or **Back**) closes the bars as well.
+
+| Navigation | Progress | Orientation |
+| --- | --- | --- |
+| <img src="../images/reader/bars-navigation.png" width="220" alt="The reader bars on an Xteink X3 over Pride and Prejudice with the Navigation tab open: Select Chapter, Bookmarks, Search and Go Home."> | <img src="../images/reader/bars-progress.png" width="220" alt="The reader bars on an Xteink X3 with the Progress tab open: Book 49%, Chapter 2 / 94, Total time, chapter jump buttons with Go to %, and KOReader Sync Pull and Push buttons."> | <img src="../images/motion/orientation-tab.png" width="220" alt="The reader bars on an Xteink X3, held upright, over a page of Pride and Prejudice. The top bar shows a back arrow, the book's title and a star. Above the bottom bar's five tab icons, the Orientation tab is open: Portrait (selected), Landscape CW, Inverted, Landscape CCW, and Auto-Rotate: On."> |
+
+### Layout Sheet (Aa)
+
+The **Layout** sheet adjusts the font and how the page is laid out, with the page still in view above where the screen leaves room. **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Margin** (left and right) and **Darkness** step down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap.
+
+**This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which every book without its own follows, and the sheet shows those. Turning it off gives the book back to the global settings.
+
+The page is laid out again under the sheet at each change, in black and white while the bars are open (so **Darkness** shows once they close); a new size or spacing takes a few seconds the first time and is quicker when you step back to one you have used. On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on.
+
+On a small screen the sheet takes the whole screen; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](controls-and-touch.md#button-actions)** still opens the menu directly.
+
+<img src="../images/reader/bars-layout.png" width="260" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, This book only, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
+
+---
+
+## Reader Menu
+
+Reach the Reader Menu through **More** in the reader bars (or bind **Open reader menu** to a button/gesture under **[Controls](controls-and-touch.md#button-actions)**). Its entries are grouped into four tabs. While the tab bar is selected, **Confirm** moves to the next tab, and its button hint names that tab. **Hold Up / Down** to switch tabs: each opens where you left it. **Hold Back** to close the book as **Go Home** does; changes made in the menu are kept.
+
+- **Navigation**:
+  - **Select Chapter** ([Table of Contents](#table-of-contents-chapter-selection))
+  - **Go to %** (percentage slider: **Left / Right** step 1%, **Up / Down** step 10%)
+  - **Go to printed page** (shown when the EPUB includes print page numbers: a digit-by-digit picker displaying the valid range — **Left / Right** move the digit cursor, **Up / Down** step ±1, double-press **Up / Down** step ±10)
+  - **Search** ([Searching the Book](#searching-the-book))
+  - **Auto Turn (Seconds)** (slider from 5 to 120 seconds that starts automatic page turning; press **Confirm**, **Back**, or a key bound to **Toggle Auto Page Turn** to stop)
+  - **Bookmark Page** and **Bookmarks** (once the book has one)
+  - **Footnotes** (when the page has links)
+  - **Dictionary**
+- **Settings**: Per-book overrides for this book only (Orientation, Embedded Style, Images, Font Family, Font Size, Publisher Fonts, Text Darkness, Bionic Reading, Guide Dots, Paragraph Alignment, Line Spacing, Vertical Text when applicable, Text Anti-Aliasing, Hyphenation, Normalize Font Size, and Inline Footnote Previews). Leaving an item on **Default** follows your global setting. Binding **Quick Overrides** to a button or gesture opens these same per-book overrides as a single compact overlay list without entering the full reader menu.
+- **Sync**: **Pull**, **Push**, and **Compare** progress with KOReader Sync (see [Using sync while reading](transfer-and-sync.md#using-sync-while-reading)); on touch boards without an account set up yet, offers **KOReader Sync** to configure one directly.
+- **Tools**: **Book info** ([Book Info Screen](home-and-library.md#book-info-screen)), **Reading stats** (reading time, pages and pace for this book), **Mark as read** (opens the [Finished Book Screen](#finished-book-screen)), **Delete Book Cache**, **Take screenshot**, **Show page as QR** (encodes the text of the current page into a QR code so you can scan it onto a phone to copy, share, or translate — shows `...` below the code if the page had to be truncated to fit; press **Back** or **Confirm** to close), and **Go Home**.
+
+| Reader Menu — Navigation | Reader Menu — Tools |
+| --- | --- |
+| <img src="../images/reader/menu-navigation.png" width="220" alt="The Reader Menu Navigation tab on an Xteink X3 for Pride and Prejudice: Select Chapter, Go to %, Search, Auto Turn (Seconds), Bookmark Page and Dictionary."> | <img src="../images/reader/menu-tools.png" width="220" alt="The Reader Menu Tools tab on an Xteink X3: Book info, Reading stats, Mark as read, Delete Book Cache, Take screenshot, Show page as QR and Go Home."> |
+
+| Go to % | Go to printed page | Show page as QR |
+| --- | --- | --- |
+| <img src="../images/reader/go-to-percent.png" width="200" alt="The Go to % slider screen on an Xteink X3 at 49%, with instructions Left/Right: 1% Up/Down: 10%."> | <img src="../images/reader/go-to-printed-page.png" width="200" alt="The Go to printed page screen on an Xteink X3 showing 342 with the cursor underline beneath the tens digit, Range: 1 - 342, and Up/Down: ±1 (x2: ±10) Left/Right: digit."> | <img src="../images/reader/page-qr.png" width="200" alt="The Show page as QR screen on an Xteink X3 displaying a full-screen QR code encoding the current page's text."> |
+
+---
+
+## Table of Contents (Chapter Selection)
+
+Accessible by pressing **Confirm** while inside a book and selecting **Select Chapter** (from the reader bars' **Navigation** tab or the reader menu).
+
+The list opens on the chapter you are reading. Sections are indented under their chapter, and a long title wraps onto a second line, keeping its indent; only a title too long for two lines ends in "…".
+
+1. In an EPUB, move through the list as **[Moving Through Lists](getting-started.md#moving-through-lists)** describes: **Up / Down** step one entry, hold **Left / Right** to page. XTC and Markdown books still step with **Up / Down** and page with a short **Left / Right**.
+2. Press **Confirm** to jump to that chapter or section.
+3. *Alternatively, press **Back** to cancel and return to your current page.*
+
+<img src="../images/reader/toc.png" width="240" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints.">
+
+---
+
+## Footnotes & Link History
+
+- **Footnotes:** A tap on a note's mark (a number, `*`, `†`), the footnote button when the page has one link, or a note picked in **Footnotes** opens the note in a sheet over the page, in the book's font: along the bottom when the mark is in the upper half of the page, along the top when it is in the lower half, and never over the line that holds the mark, so the sentence that calls the note stays in view. The sheet's title names the note and, on a page with several, where it stands among them ("Note 2 · 2 of 3"). A note longer than half the screen has pages. The page keys (on a touch screen, a tap on either half of the note) turn them, go on past a note's last page to the page's next note and back past its first page to the previous one, and close the sheet past the page's last note or before its first. **Go to note** (**Confirm**) shows the note where it stands in the book; **Back**, or a tap on the page, closes the sheet. A long note is cut after about 4 KB, with "..." where it stops: **Go to note** shows the rest. A link that is not a note, such as a contents entry or a cross-reference, is followed as before, and so is a note whose text cannot be read.
+- **Back after a link:** After you follow a link in the book, such as a footnote, **Back** first returns to the page you followed it from, step by step for the last three links. These steps are kept when the device sleeps or you close the book there.
+
+| Mark in upper half (sheet at bottom) | Mark in lower half (sheet at top) |
+| --- | --- |
+| <img src="../images/footnote-popup/x3-note.png" width="240" alt="Footnote popup on an Xteink X3: the mark for Note 1 is in the upper half of the page, so the sheet opens along the bottom titled Note 1 · 1 of 3 with Back, Go to note and next-note hints."> | <img src="../images/footnote-popup/x3-top-sheet.png" width="240" alt="Footnote popup on an Xteink X3: the mark for Note * is in the lower half of the page, so the sheet opens along the top titled Note * · 3 of 3 while the sentence calling it stays in view below."> |
+
+---
+
+## Bookmarks
+
+- **Bookmark a page** with the star in the reader bars' top bar, with **Bookmark Page** in the reader menu (its value reads **On** while the page has a bookmark), with a key or gesture bound to **Toggle Bookmark** under **[Controls](controls-and-touch.md#button-actions)**, or, on a touch screen, by holding the bottom of the page. The same again removes it. A bookmarked page shows a star (**\***) in its status bar. A TXT book has no reader bars: bookmark its pages with a key or gesture bound to **Toggle Bookmark**, and list them with **Open Bookmarks**. Markdown and XTC books have no bookmarks.
+- **This book's bookmarks:** **Bookmarks** in the reader bars' **Navigation** tab, or in the reader menu once the book has one. Each is listed by its chapter and page, or by the name you give it. **Confirm** goes to the page, **Left** renames the bookmark and **Right** deletes it.
+- **Every book's bookmarks:** **Bookmarks** on the Home screen lists them all, under each book's title. **Confirm** opens the book at the page; renaming and deleting work as in the book.
+- **A bookmark stays with its text.** In an EPUB, a bookmark remembers the text the page starts with. After you change the font, the size, the margins or the spacing, it moves to the page that now holds that text, a moment after the chapter is shown, and the jump from either list lands there too. A page number the Home screen's list shows is updated once you have read in that chapter. Bookmarks in TXT books keep their page number.
+- **Clearing a book's cache** keeps its bookmarks when you answer **Keep** (see **Clear Reading Cache** under **[System Settings](settings.md#maintenance--reading-stats)**).
+
+---
+
+## Searching the Book
+
+Open **Search** from the **Navigation** tab of the reader bars or from the reader menu, type what you are looking for and press **OK**. In the dictionary's word selection, holding **Confirm** on a word searches the book for that word.
+
+- **What it matches:** upper and lower case are the same, and so are letters with and without accents (*cafe* finds *café*, *strasse* finds *Straße*), straight and curly quotes, and the kinds of dash. A line break, inline formatting or a hyphenation point inside the text do not get in the way; the end of a paragraph does. **Whole words** (the list's second row) leaves out a match inside a longer word: *the* then no longer finds *theory*.
+- **Where it looks:** from the page you are on to the end of the book, then from the start back to that page. It reads the book chapter by chapter, with the progress in the list's title; **Back** stops it and keeps what it has found. It stops by itself after 1,000 matches, shown as **1000+**; the matches are kept on the card while the search is open, so even a single letter costs the reader no memory.
+- **The list:** each match with the words around it, its chapter and how far into the book it lies. The first row searches again (for something else, or the same).
+- **A match on the page:** choosing one opens its page with the match outlined, as are any other matches on that page. The button hints step through the matches: **Left** and **Right** go to the previous and the next one, **Confirm** (shown as the match's number, such as **3/12**) returns to the list, and **Back** ends the search and leaves you on that page. The page shows in black and white while the hints are up and gets its gray again once the search ends.
+- **Back to where you were:** the page you started from is kept as after following a link, so **Back** once the search has ended returns to it.
+
+| Search results | Match on the page |
+| --- | --- |
+| <img src="../images/reader/search-results.png" width="240" alt="In-book search results for pride in Pride and Prejudice on an Xteink X3: header showing 59 matches, Search and Whole words rows, and excerpts with percentage and chapter title."> | <img src="../images/reader/search-match.png" width="240" alt="A search match on the reading page on an Xteink X3: the word pride outlined in a box with bottom hints for Back, 1/59, Left and Right."> |
+
+---
+
+## Dictionary Lookups
+
+Witch Reader supports offline **StarDict** dictionaries stored in `/dictionaries` on the SD card, selected under **Settings → Reader → Dictionary** (and installable directly from the web interface's **Dictionaries** page). On a touch screen, hold the centre of the reading page to look up a word; on any device, open **Dictionary** from the reader menu's **Navigation** tab.
+
+For installation, word selection (including RTL, vertical CJK and multi-script definitions), and troubleshooting, see the dedicated **[Dictionary Guide](../dictionary.md)** and **[Multi-Script Dictionary Page, Keyboards & Search](languages-and-fonts.md#multi-script-dictionary-page-keyboards--search)**.
+
+---
+
+## Finished Book Screen
+
+Turning past the last page of a book — or choosing **Mark as read** in the reader menu's **Tools** tab or in the Library's options menu — opens the **Book finished!** screen:
+
+- **Next book to read:** When another book follows in the same series (or next in the folder), its cover, title and author are shown at the top, with an **Open** row to start it straight away.
+- **Go back to Home:** Closes the book and returns to the Home screen (**Back** does the same).
+- **Find more by this author:** When an OPDS server is configured and the book names an author, opens your OPDS catalog searching for that author.
+- **Remembered toggles** (applied when you choose one of the actions above, and saved for the next book you finish):
+  - **Move finished book to /COMPLETED:** Moves the finished book (along with its sidecar cover and `.opf` file) into `/COMPLETED` on the SD card.
+  - **Forget book:** Removes the book from **Recent** on Home and in the Library (the file stays on the card).
+  - **Sync progress to KOReader:** Pushes 100% completion to your KOReader sync server before leaving (shown when KOReader Sync is configured).
+
+<img src="../images/reader/finished-book.png" width="240" alt="The Book finished! screen on an Xteink X3 showing Next book to read (The Odyssey by Homer with cover), Go back to Home, Open next book, Find more by this author (OPDS Search), and toggles for Move finished book to /COMPLETED, Forget book, and Sync progress to KOReader.">
+
+---
+
+## Protected Books
+
+Books borrowed or bought with **Adobe DRM** (most library loans, such as Onleihe or Libby, and shops' "Adobe DRM" titles) open once their key is on the reader. Books with only a watermark need nothing: copy them on like any EPUB.
+
+- The key comes from the community plugin **Protected Content** in the web interface (see [Plugins](../webserver.md#11-plugins)). Sign in with your Adobe ID, upload the `.acsm` file the library or shop gives you, and fetch the book. The plugin puts the book beside its key (`Book.epub.key`) and its licence (`Book.epub.rights`). The plugin has been tried against a test Adobe service, not yet with a real account.
+- The key belongs to this reader: the same card does not open the book in another reader.
+- A loan stops opening when it ends. A reader that has not had the date since it was reset asks for one Wi-Fi connection before it opens a loan.
+- Setting the clock back does not reopen an ended loan: the reader remembers the latest date it had from the internet or its clock chip. A date a browser gives it in hotspot mode is used only while it is set and is not remembered, so a computer with the wrong year cannot end your loans for good; if one did on an older firmware, the next Wi-Fi connection puts it right.
+- When a protected book does not open, the reader says why (no key, another reader's key, the loan has ended, no date, a book it cannot read) and goes back.
+- Moving or deleting the book on the reader moves or deletes its key and licence with it. Moving or renaming it in the web File Manager, over WebDAV or with the serial transfer takes them along too; a move over USB does not, so move `Book.epub.key` and `Book.epub.rights` with the book there.
+- What the reader keeps of a protected book on the card (its laid-out pages, pictures and fonts) is enciphered with a key that belongs to this reader: copied off the card, it cannot be read. A protected book first opened by an older firmware has that cache made again the next time you open it or see it on Home; where you were, your bookmarks and the book's own settings stay.
+
+---
+
+[← Previous: Home Screen, Library, Sleep & Weather](home-and-library.md) · [User Guide](../../USER_GUIDE.md) · [Next: Buttons, Touch, Remotes & Reading Light →](controls-and-touch.md)

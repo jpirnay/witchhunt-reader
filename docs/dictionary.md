@@ -58,7 +58,7 @@ One word on the page becomes highlighted:
 
 1. Use **Left/Right** to move between words in reading order, and the side **Up/Down** buttons to jump between lines. Moving the highlight repaints only the two word boxes that changed, so stepping through a line does not re-render the page. On a page set vertically (**Vertical Text**) the keys follow the columns: **Up/Down** move between words in reading order, down the column and on into the next one, **Left** moves to the next column (the one to the left) and **Right** to the previous one. The button hints name the direction each button moves the highlight on screen.
 2. Press **Confirm** to look up the highlighted word, or hold it for half a second to search the book for the word
-   instead (see [Searching the book](../USER_GUIDE.md#searching-the-book)).
+   instead (see [Searching the book](user-guide/reading.md#searching-the-book)).
 3. Press **Back** to return to the reader.
 
 <img src="images/dictionary/word-select.png" width="240" alt="Dictionary word selection on an Xteink X3 over a page of Pride and Prejudice: the word affectionate highlighted in black with bottom hints for Back, Look Up, Left and Right.">

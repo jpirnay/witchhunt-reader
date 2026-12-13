@@ -178,7 +178,7 @@ Read the upgrade notes at the end of this section before you update.
   Page Up and Down, Space, Enter or the volume keys) turns pages as **Page Forward** and **Page Back** do, so your
   button remapping and button actions apply to it, its long press included. **Pair a Remote** searches for 15 s,
   **Paired Remotes** forgets one, and **Swap Remote Keys** is for a remote that turns the wrong way. See
-  [Controls](USER_GUIDE.md#373-controls).
+  [Controls](docs/user-guide/controls-and-touch.md).
 - **Remote Keys** teaches the linked remote which of its keys presses Next Page, Previous Page, either of them held,
   Confirm or Back: for a remote whose keys the reader does not know. The keys are kept per remote.
 - **Toggle Bluetooth Remote**, a new button and gesture action. Switched on with no remote paired, it opens the search.
@@ -368,7 +368,7 @@ Read the upgrade notes at the end of this section before you update.
   are built from the board descriptions Witch Reader shares with CrossPoint, and **the developers have not run them on
   the hardware**: a build may not start, sleep or wake properly. Back up the whole flash before the first install, and
   [tell us](https://github.com/jpirnay/witchhunt-reader/issues) what works. See
-  [Experimental boards](USER_GUIDE.md#experimental-boards).
+  [Experimental boards](docs/user-guide/getting-started.md#experimental-boards).
 - **The web flasher lists the X4 Classic and the EEGO A4**, with a warning when you pick one. The Sticky's USB port is
   a serial bridge the flasher cannot see: the README gives the esptool commands.
 - **System Information** says **Board support: Experimental** on these boards, and their update check offers the next
@@ -410,7 +410,7 @@ Read the upgrade notes at the end of this section before you update.
   Wireless, the OPDS Browser, the Font Manager, Check for Updates, KOReader sync, Weather, Sync Time or the other
   Wi-Fi settings turns Wi-Fi off and goes straight on while enough memory is free, and restarts as before only when it
   is not. A language pack, theme or time zone sent from the web page is in use as soon as you leave. The X3 and X4
-  restart as before. See [Leaving a Wi-Fi screen](USER_GUIDE.md#365-leaving-a-wi-fi-screen).
+  restart as before. See [Leaving a Wi-Fi screen](docs/user-guide/transfer-and-sync.md#leaving-a-wi-fi-screen).
 - **A new UI Theme or UI Font Size shows at once** on those four boards, while you are still in Settings.
 - **A message such as "Touch Lock: On" goes away after 2 s**, and the reading light, Dark Mode and Bionic Reading show
   none: you see the change itself.
@@ -544,7 +544,7 @@ Read the upgrade notes at the end of this section before you update.
   community plugin **Protected Content** has stored their key on the reader. A loan stops opening when it ends. When a
   book does not open, the reader says why. What the reader keeps of such a book on the card is enciphered with a key
   of this reader's own. The book's key and licence go with it however you move it: on the reader, over USB, WebDAV
-  or the web File Manager. See [Protected books](USER_GUIDE.md#protected-books).
+  or the web File Manager. See [Protected books](docs/user-guide/reading.md#protected-books).
 - **The Plugins page** lists CrossPoint's community plugins, each marked by how much of it runs here, and opens a
   plugin's own catalog to browse, search, sign in to, and download to the card from.
 - **The reader asks before a plugin reaches a new site.** The sites you allowed are listed with each plugin, and
@@ -1726,7 +1726,7 @@ Much of this release is ported from, or built on, other people's work. Where the
 - **Any gesture assignments you had customised are reset to the new defaults.** The vertical swipes changed meaning during this cycle — they are anchored to the left and right edge columns now rather than to halves of the screen — so a stored choice named a gesture that no longer exists. Button assignments are untouched.
 - The reading light's on/off state is restored on wake only if **Restore Light on Wake** is set; brightness and warmth are always remembered.
 - The new touch, gesture, reading-light and diagnostics labels are translated in German, French, Spanish, Italian, Dutch, Portuguese (PT and BR), Polish, Russian, Ukrainian, Belarusian, Slovenian and Swedish. Turkish and Vietnamese show the English text for those rows until a native speaker fills them in; the eight partly-translated languages are unchanged.
-- See **[Touch Controls](USER_GUIDE.md#5-touch-controls)** in the user guide for the full gesture reference, or **Settings → Controls → Gesture overview** on the device.
+- See **[Touch Controls](docs/user-guide/controls-and-touch.md#touch-controls)** in the user guide for the full gesture reference, or **Settings → Controls → Gesture overview** on the device.
 
 ## 2.26 — 2026-08-28
 

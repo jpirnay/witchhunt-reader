@@ -296,5 +296,5 @@ After a local `act` pass, a real GitHub Actions run is still required to verify:
 
 ## Common troubleshooting references
 
-- [User Guide troubleshooting section](../../USER_GUIDE.md#8-troubleshooting-issues--escaping-bootloop)
+- [User Guide troubleshooting section](../user-guide/troubleshooting-and-limitations.md#troubleshooting--recovery)
 - [Webserver troubleshooting](../troubleshooting.md)
