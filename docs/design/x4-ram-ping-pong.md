@@ -344,6 +344,13 @@ allowed.
   that FAST 604 ms), then Home's fast refreshes took 520 to 523 ms. A lab build that clears ping-pong in the controller
   and tells the driver it is on: the check failed at the same FAST (577 ms), and Home's fast refreshes took 533 to
   547 ms, the host writing RED. Cost: 16 B RAM, 1,320 B flash on the C3.
+- **On the glass** (camera on the same X4, right after a flash and boot: six Home moves, Settings, four tab changes and
+  four list moves; counted are pixels the frame keeps white, with every neighbour, that the glass shows darker than
+  half way to black): master with the lab patch reproduces #1115. From the second fast refresh on, Home's tiles stay
+  black (up to 33,041 such pixels a frame) and Settings shows the rows of earlier tabs and earlier selections (up to
+  29,822). The check with the same patch: at most 197 on Home and 9 in Settings. The check on the panel as it is, two
+  runs: no residue; the pixels flagged there come in dark and light pairs on opposite edges of the same glyphs, the
+  camera's frames one pixel apart.
 
 ## Risks and how they are met
 
