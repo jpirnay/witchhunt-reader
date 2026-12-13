@@ -16,6 +16,7 @@
 #include "util/CjkLookupRun.h"
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
+#include "util/PagedTextBody.h"
 
 class FontCacheManager;
 class LanguageHyphenator;
@@ -30,6 +31,11 @@ class LanguageHyphenator;
 //
 // Owns the Page it draws, so the reader can hand over the page it already has
 // laid out instead of the overlay reloading it.
+//
+// Also owns the definitions it opens (#1122): the viewer only draws one and says what was pressed. Look up from a
+// definition and its words are selected here the way the book page's are, and the definition that word finds opens
+// over it. The chain of them is kept as what it takes to read each again from the card (DefinitionStop); only the
+// one in view is laid out.
 class DictionaryWordSelectActivity final : public Activity {
  public:
   // `hyphenator`: the open book's language's patterns (null for none), handed to the definition it opens.
@@ -41,8 +47,12 @@ class DictionaryWordSelectActivity final : public Activity {
         fontId(fontId),
         marginLeft(marginLeft),
         marginTop(marginTop),
-        hyphenator(hyphenator) {
+        hyphenator(hyphenator),
+        activeFontId_(fontId),
+        activeLeft_(marginLeft),
+        activeTop_(marginTop) {
     opensAsOverlay_ = true;
+    activePage_ = this->page.get();
   }
 
   // How far outside a word's box a point still names it (wordNear): about the gap between words and between lines, so a
@@ -55,8 +65,9 @@ class DictionaryWordSelectActivity final : public Activity {
   // that word is looked up at once; closing its definition goes back to the page. With no word there it opens as the
   // overlay always did. Before the first render.
   void lookUpWordAt(const int x, const int y) {
-    startX_ = x;
-    startY_ = y;
+    pointX_ = x;
+    pointY_ = y;
+    closeWithDefinition_ = true;
   }
 #endif
 
@@ -65,7 +76,7 @@ class DictionaryWordSelectActivity final : public Activity {
   void render(RenderLock&&) override;
 #if SERIAL_TEST_API
   // " sel=<selected> label=<the selected word's text> spec=<unknown|found|missing> span=<words>
-  // match=<headword>"; nothing until the words are built.
+  // match=<headword>"; nothing until the words are built. Selecting in a definition adds " in_def=<its depth>" first.
   void appendDebugState(std::string& out) const override;
 #endif
 
@@ -171,9 +182,9 @@ class DictionaryWordSelectActivity final : public Activity {
   static const char* fragmentText(const Fragment& fragment, char* buf, size_t capacity);
   const DrawStyle& drawStyleOf(const Fragment& fragment) const { return drawStyles[fragment.drawStyle]; }
   bool isHyphenJoined(const int index) const { return words[index].hyphenFragment != NO_HYPHEN; }
-  // Open the dictionary on first use. Idempotent; false when there is none
-  // configured or it will not open.
-  bool ensureDictionaryOpen();
+  // Open the dictionary named `name` (the dictionary setting when null) on first use, or when another is open.
+  // Idempotent; false when there is none configured or it will not open.
+  bool ensureDictionaryOpen(const char* name = nullptr);
   // Resolve the highlighted word's LOCATION once the cursor has been still for
   // SPECULATIVE_DEBOUNCE_MS. Index search only -- no inflate, no definition
   // buffer -- so it costs a handful of SD reads and no large allocation.
@@ -192,7 +203,12 @@ class DictionaryWordSelectActivity final : public Activity {
   // has it, then every entry of its matches read into `definition`. Logs the lookup. `ok` is false
   // when the dictionary could not be opened or indexed. `retryable`: a read refused for low memory
   // is made once more after the font caches go (dropFontCachesToRetry in the .cpp).
-  bool lookUpRun(bool ok, bool& retryable, std::string& definition, Dictionary::LookupResult& result);
+  // `released`: the definition the run was selected in went back to the heap for this read
+  // (releaseDefinitionForRead).
+  bool lookUpRun(bool ok, bool& retryable, std::string& definition, Dictionary::LookupResult& result, bool& released);
+  // Lets the heap have the definition words are being selected in, before the one found in it is read: the two would
+  // otherwise be held at once. Its stop stays in the chain to read again. No-op on the book page. True when it let go.
+  bool releaseDefinitionForRead();
   // Noto Sans for a Latin lookup, the reader's own font (`fontId`) for one that started on CJK text
   // (spec 5.3). The one place that chooses; roadmap step 6 replaces it.
   int definitionFontId(CjkLookupRun::Script script) const;
@@ -251,11 +267,74 @@ class DictionaryWordSelectActivity final : public Activity {
   void prewarmHighlight(FontCacheManager& fcm) const;
   void drawHints() const;
 
+  // One definition in the chain of lookups: what it takes to read it again from the card, and where it was left. A
+  // Latin lookup's entries, or a CJK one's matches -- about 30 bytes, or 150 more for CJK -- not the definition's
+  // text, which only the one in view has laid out (definitionBody). Back reads the one before again.
+  struct DefinitionStop {
+    std::string dictionary;  // the dictionary's folder, which the setting may have moved on from since
+    std::string headword;    // the viewer's title; empty for CJK, whose body carries its headwords
+    DictEntries entries;
+    std::unique_ptr<DictPrefixMatch> match;  // a CJK lookup's matches; null for a Latin one
+    int bodyFontId = 0;
+    bool html = false;
+    int16_t page = 0;           // the page the viewer last showed
+    int16_t selected = -1;      // the word last selected on it, to come back to; -1 for none
+    int16_t selectedPage = -1;  // the page `selected` is a word of
+  };
+
+  // Lays `definition` out, adds `stop` to the chain and opens the viewer on it. False, with nothing opened, when the
+  // chain has no room for it.
+  bool openDefinition(DefinitionStop stop, std::string definition);
+  // Opens the viewer on the chain's last definition, laid out in definitionBody, at the page it was left on.
+  void showDefinitionViewer();
+  // Reads `stop`'s definition from the card again and lays it out in definitionBody: Found, or why it could not be
+  // read (never NotFound). What definitionBody held goes first.
+  Dictionary::LookupResult readDefinitionAgain(const DefinitionStop& stop);
+  // Before a lookup reads: lets the font caches go when the heap lacks the block the read still needs of it, with or
+  // without the lent framebuffer (`lent`). True when a read refused for low memory may still drop them and try once
+  // more (dropFontCachesToRetry in the .cpp).
+  bool makeRoomForRead(bool lent);
+  // Selects words in the chain's last definition, on the page it was left on: the word at (x, y), logical pixels, a
+  // long press's, looked up at once; else the word last selected there; else the middle one.
+  void selectInDefinition(int x, int y);
+  // Back to the book page's words, every definition dropped.
+  void closeDefinitions();
+  // Carries out what the viewer closed for (DictionaryDefinitionResult). From loop(), never from the result handler.
+  void handleDefinitionResult(const DictionaryDefinitionResult& result);
+  // Drops the words and the page they are on, for the viewer's stay or another page. Under RenderLock.
+  void releaseSelectionPage();
+  // The dictionary's name for the header and the viewer: only when another is installed, which is also when a long
+  // Confirm can switch. Reads the list performLookup() discovered, so it is safe on the render task.
+  std::string dictionaryLabel(const DefinitionStop& stop) const;
+
   std::unique_ptr<Page> page;
   const int fontId;
   const int marginLeft;
   const int marginTop;
   const LanguageHyphenator* const hyphenator;
+
+  // The page whose words are selected, and how it is drawn: the book page in the reader's font and margins, or a page
+  // of the last definition in its font and box (selectingInDefinition_). Null while the viewer is open, and for a
+  // definition page that found no memory. Changed under RenderLock.
+  const Page* activePage_ = nullptr;
+  int activeFontId_;
+  int activeLeft_;
+  int activeTop_;
+  bool selectingInDefinition_ = false;
+  // A page of a plain definition built for selection (PagedTextBody::buildPlainPage); a styled one is the body's own.
+  std::unique_ptr<Page> plainDefinitionPage_;
+  // Nothing here is drawn: the viewer is open over this, or has just closed and its result waits for loop(), or the
+  // definition words were selected in has gone back to the heap for a read. Under RenderLock.
+  bool pageWithdrawn_ = false;
+  bool definitionResultPending_ = false;
+  DictionaryDefinitionResult definitionResult_;
+  std::vector<DefinitionStop> chain;
+  PagedTextBody definitionBody;
+  bool definitionLayoutFailed = false;
+  // The book page's selection while a definition's words are selected, for coming back to it.
+  int bookSelected_ = 0;
+  // The word a new definition page starts on, -1 for its middle.
+  int initialWord_ = -1;
 
   std::vector<DrawStyle> drawStyles;
   std::vector<Fragment> fragments;
@@ -267,19 +346,24 @@ class DictionaryWordSelectActivity final : public Activity {
   // Set by the first successful extractWords(): a later one is a rebuild, which keeps `selected`.
   bool wordsBuiltOnce = false;
   int selected = 0;
-  // lookUpWordAt()'s point, -1 when not opened by a long press; and whether the word under it is still to be looked up.
-  int startX_ = -1;
-  int startY_ = -1;
+  // A long press's point, -1 for none: the book page's (lookUpWordAt()) or a definition's. Used by the next word build,
+  // which selects the word under it and sets lookUpOnOpen_ when there is one.
+  int pointX_ = -1;
+  int pointY_ = -1;
   bool lookUpOnOpen_ = false;
+  // Opened by a long press on the book page: closing its definition goes back to reading.
+  bool closeWithDefinition_ = false;
   uint16_t rowCount = 0;
 
   Dictionary dict;
+  // The folder `dict` was opened from, valid while dictOpenAttempted.
+  std::string openDictionary_;
   std::vector<DictionaryEntry> dictionaries;
   bool dictionariesDiscovered = false;
   // Set from the definition viewer's result and acted on in loop(), not in the
   // handler itself: the handler runs while the activity stack is being popped,
   // and starting another activity from inside that is asking for trouble.
-  int8_t pendingDictionarySwitch = 0;
+  bool pendingDictionarySwitch = false;
   // A headword picked in "Did you mean", looked up from loop() for the same reason.
   std::string pendingSuggestion;
   bool dictOpenAttempted = false;
