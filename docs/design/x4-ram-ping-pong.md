@@ -331,14 +331,34 @@ Reading the frame back from the controller instead would take about a second ove
 returned its block, as on the X3; before, a resident build kept anti-aliasing live on those pages when the heap
 allowed.
 
+## The check after every reset (2026-12-13, #1115)
+
+- **Host suites:** the X4 rig stands in for a passed check (a host cannot read the controller); the baseline test now
+  asserts that a driver whose ping-pong reads on keeps the host's plane until the check passes, and after a failed one.
+- **Display simulator:** the SSD1677 model answers RAM reads, and a fifth X4 board, `pp-noswap`, reads on and never
+  swaps. On the pinned SDK it failed 15 of 17 hand cases and 199 of 200 walks (C2 baseline, the boot screen under every
+  page); with the check, 0 of 17 and the walks of `pp-off` in every app variant, dual and single buffer. Of 243 rows,
+  the others are unchanged but `pre-A0` on `pp-otp` and `pp-set` (27 to 28 walks, C3 overlay base, the variant before
+  the refactor).
+- **On the X4** (ping-pong on in OTP), the production build: the check passed at the first FAST after boot (four rows,
+  that FAST 604 ms), then Home's fast refreshes took 520 to 523 ms. A lab build that clears ping-pong in the controller
+  and tells the driver it is on: the check failed at the same FAST (577 ms), and Home's fast refreshes took 533 to
+  547 ms, the host writing RED. Cost: 16 B RAM, 1,320 B flash on the C3.
+
 ## Risks and how they are met
 
 - **One unit.** Only one X4 was filmed; the #1067 reporter's X4 also reads ping-pong on in OTP. Each unit
   decides at boot: the trust applies only where `0x2D` reads back with the bit on (from the OTP, or set by
   `enableRamPingPong()` and read back). An unreadable register or a write that does not hold keeps the old path.
-- **A panel that reads on and does not swap** would ghost like the fault arm. No such unit is known; the boot line tells
-  which path a unit ran, and `setTrustRamPingPong(false)` restores the host's writes in one call (no setting exposes it
-  yet).
+- **A panel that reads on and does not swap** ghosts like the fault arm. #1115's X4, on the first kept-plane build
+  (`2.57-dev+560fd5e`), showed it: after the boot screen every fast refresh diffed against it, so selected Home tiles
+  went black with the boot screen's text in them and Settings tabs piled up. Since then the driver checks each unit
+  after every reset (`Ssd1677Driver::armPingPongCheck()`, `finishPingPongCheck()`): on the first FAST that changes one
+  of eight probed rows it reads up to four RED rows before the waveform and again after it, before the host writes
+  either plane, and keeps the plane to the controller only when RED holds the new frame. Until then, and for the rest
+  of the boot after a failed check, the host writes RED as on an X4 without ping-pong; the facade's tracking after a
+  FAST given `prev` (`oldPlaneFollowsRefresh()`, since #1075) waits for the same check. The boot line says "the host's
+  frame"; the driver logs the check's verdict at the first FAST.
 - **Partial writes of B/W.** Any refresh that writes part of B/W must write all of it on a kept plane. The window
   refresh does now; the gray window updates (`displayGrayscaleWindow`, `displayRetainedGrayscaleOverlay`) run only
   after a gray pass, which rewrites both planes, and have no app caller.
@@ -381,7 +401,9 @@ allowed.
 
 ## Open
 
-- **A user-facing switch** for the trust, if a unit ever ghosts with it on. Not built: no such unit is known.
+- **A user-facing switch** for the trust. Not needed while the check catches a unit that does not swap.
+- **What #1115's unit reads.** Its boot log would say whether its OTP has ping-pong on or the driver set it; the check
+  does not depend on which.
 - **The rest of S7:** the other drivers state their baseline (the X3's, the UltraChip X4s', the Picco's, the A4's,
   LovyanGFX's), and `fastRefreshNeedsHostFrame()` and `asyncRefreshHoldsFrameBuffer()` are answered from the driver
   instead of `PanelSel`.
