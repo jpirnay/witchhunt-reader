@@ -84,7 +84,7 @@ began, never named the chip. The evidence rules out the UC8253c and fits a UC817
 3. **Measured on the X3.** The gray lab found the LUT plane mapping of the UC8179c's DDX table on our X3
    (`tools/camera-lab/README.md`, "The Xteink X3", 2026-11-07). PLL `0x09` is 80 Hz in the
    UC8179c table (p. 24), and the X3's FAST time fits 80 Hz frames: 383 ms predicted, 382 ms measured
-   (2026-12-01).
+   (2026-12-01). The FAST bank of 2026-12-13 runs two frames more: 408 ms.
 4. **Revision read.** On `0x70` the UC8253c returns a reserved byte and then its chip revision, fixed at
    `0x09` (`UC8253.pdf` p. 33). The UC8179c returns three bytes of product revision and three of LUT
    revision, all from OTP and `FF` when unprogrammed, then its chip revision `0x0C` (`UC8179.pdf` p. 32).
