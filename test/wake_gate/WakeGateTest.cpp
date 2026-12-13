@@ -60,13 +60,27 @@ TEST(WakeGate, ReleasedBeforeTheHoldIsRefusedAfterTheBounceTolerance) {
   EXPECT_EQ(g.heldMs(), 130u);
 }
 
-TEST(WakeGate, ABounceShorterThanTheToleranceIsTheSamePress) {
+TEST(WakeGate, ABounceShorterThanTheDebounceIsTheSamePress) {
   WakeGate g(kLongOnly, 300);
   EXPECT_FALSE(feed(g, true, 20, 100));
-  EXPECT_FALSE(feed(g, false, 110, 150));
-  EXPECT_FALSE(feed(g, true, 160, 290));
+  EXPECT_FALSE(g.sample(false, 110));
+  EXPECT_FALSE(feed(g, true, 130, 290));
   EXPECT_TRUE(g.sample(true, 300));
   EXPECT_EQ(g.verdict(), V::LongHold);
+}
+
+// Two taps where only a long hold wakes: the first seen from the gate's first sample, a short gap, the second still
+// down at the threshold. Taken for one press, they woke the device as a long hold.
+TEST(WakeGate, ASecondPressAfterTheDebounceIsRefusedWhereNoDoubleIsArmed) {
+  WakeGate g(kLongOnly, 300);
+  EXPECT_FALSE(feed(g, true, 60, 220));
+  EXPECT_FALSE(feed(g, false, 230, 280));
+  EXPECT_TRUE(g.sample(true, 290));
+  EXPECT_EQ(g.verdict(), V::ReleasedEarly);
+  EXPECT_EQ(g.decidedAtMs(), 290u);
+  EXPECT_EQ(g.heldMs(), 160u);
+  EXPECT_TRUE(g.sample(true, 300));  // decided: the second press reaching the threshold changes nothing
+  EXPECT_EQ(g.verdict(), V::ReleasedEarly);
 }
 
 TEST(WakeGate, ASecondPressAfterTheDebounceIsADoubleClick) {
@@ -275,6 +289,16 @@ TEST(WakeWatch, AHoldRightAfterARefusalIsNotNewUntilAReleaseBetween) {
   EXPECT_EQ(w.refusals(), 1u);
   EXPECT_FALSE(feed(w, true, 270, 1500));
   EXPECT_FALSE(w.accepted());
+}
+
+TEST(WakeWatch, ADoubleTapIsRefusedWhereOnlyAHoldWakes) {
+  WakeWatch w(kLongOnly, 300, true);
+  EXPECT_FALSE(feed(w, true, 100, 150));
+  EXPECT_FALSE(feed(w, false, 160, 200));
+  EXPECT_FALSE(feed(w, true, 210, 1500));  // the second tap, held on: refused at 210, then not new until let go
+  EXPECT_FALSE(w.accepted());
+  EXPECT_EQ(w.refusals(), 1u);
+  EXPECT_EQ(w.lastRefusal(), V::ReleasedEarly);
 }
 
 TEST(WakeWatch, ADoubleClickWakesWhereItIsTheGesture) {
