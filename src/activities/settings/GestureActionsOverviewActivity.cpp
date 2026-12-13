@@ -219,16 +219,16 @@ void GestureActionsOverviewActivity::render(RenderLock&&) {
   } else {
     renderer.drawRect(frame.x, frame.y, frame.width, frame.height, true);
 
-    const int colW = frame.width / 3;
-    const int rowH = frame.height / 3;
-    // The grid the reader actually meets: TapZones splits the horizontal thirds first, so the
-    // outer columns run the full height and only the centre one is divided.
-    renderer.drawLine(frame.x + colW, frame.y, frame.x + colW, frame.y + frame.height, true);
-    renderer.drawLine(frame.x + colW * 2, frame.y, frame.x + colW * 2, frame.y + frame.height, true);
-    renderer.drawLine(frame.x + colW, frame.y + rowH, frame.x + colW * 2, frame.y + rowH, true);
-    renderer.drawLine(frame.x + colW, frame.y + rowH * 2, frame.x + colW * 2, frame.y + rowH * 2, true);
-
     if (page == 0) {
+      const int colW = frame.width / 3;
+      const int rowH = frame.height / 3;
+      // The grid the reader actually meets: TapZones splits the horizontal thirds first, so the
+      // outer columns run the full height and only the centre one is divided.
+      renderer.drawLine(frame.x + colW, frame.y, frame.x + colW, frame.y + frame.height, true);
+      renderer.drawLine(frame.x + colW * 2, frame.y, frame.x + colW * 2, frame.y + frame.height, true);
+      renderer.drawLine(frame.x + colW, frame.y + rowH, frame.x + colW * 2, frame.y + rowH, true);
+      renderer.drawLine(frame.x + colW, frame.y + rowH * 2, frame.x + colW * 2, frame.y + rowH * 2, true);
+
       // Corner squares, drawn to the same 1/8-of-the-shorter-edge rule cornerFor() uses, so
       // the picture is the geometry rather than a sketch of it.
       const int side = std::min(frame.width, frame.height) / TapZones::kCornerDivisor;
@@ -276,28 +276,15 @@ void GestureActionsOverviewActivity::render(RenderLock&&) {
         renderer.drawText(fontId, rightSide ? corner.x - w : corner.x, corner.y, clipped.c_str());
       }
     } else {
-      // Swipes. The edge COLUMNS and the top/bottom BANDS are what the reader has to be able
-      // to see, because those are the anchors the gestures are resolved against and nothing
-      // else on the page reveals them.
-      const int column = frame.width * TapZones::kEdgeColumnPercent / 100;
+      // Swipes: full-width top and bottom edge bands (14%), with the middle area split cleanly
+      // into three columns (33% each) matching the three labelled swipe regions. Keeping the
+      // tap-zone grid out of this page and drawing a single column divider per side avoids
+      // double vertical lines cutting through the labels and bands.
       const int band = frame.height * TapZones::kEdgeBandPercent / 100;
-      renderer.drawLine(frame.x + column, frame.y, frame.x + column, frame.y + frame.height, true);
-      renderer.drawLine(frame.x + frame.width - column, frame.y, frame.x + frame.width - column, frame.y + frame.height,
-                        true);
+      const int third = frame.width / 3;
       renderer.drawLine(frame.x, frame.y + band, frame.x + frame.width, frame.y + band, true);
       renderer.drawLine(frame.x, frame.y + frame.height - band, frame.x + frame.width, frame.y + frame.height - band,
                         true);
-
-      // Each outer THIRD carries three actions, not two: a vertical swipe in its edge column
-      // adjusts the light, and a sideways swipe anywhere in the third jumps ten pages. The
-      // sideways action used to be labelled in the CENTRE of the frame, which is the one place
-      // it does not apply -- the centre third is the plain page turn. Labelled in the zone it
-      // belongs to now, stacked up / down / sideways, with the key line naming the axes.
-      //
-      // The third and the column are drawn as separate divisions because they really are
-      // different widths (33% vs 25%): the vertical action needs the column, the sideways one
-      // takes the whole third.
-      const int third = frame.width / 3;
       renderer.drawLine(frame.x + third, frame.y + band, frame.x + third, frame.y + frame.height - band, true);
       renderer.drawLine(frame.x + frame.width - third, frame.y + band, frame.x + frame.width - third,
                         frame.y + frame.height - band, true);

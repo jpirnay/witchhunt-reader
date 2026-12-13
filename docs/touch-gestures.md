@@ -78,12 +78,12 @@ your finger on the control you want, then move — you never have to judge dista
 ```
  +---------------------------------+
  |    top edge: reading light      |
- +-----+---------------------+-----+
- |     |                     |     |
- |Bright|   < 10 pages >     |Warmth|
- | ness |                    |      |
- |     |                     |     |
- +-----+---------------------+-----+
+ +---------+-------------+---------+
+ | Bright- |  (vertical  | Warmth  |
+ |  ness   |   nothing)  |  ↑ / ↓  |
+ |  ↑ / ↓  |             |         |
+ | < 10p > |  < page >   | < 10p > |
+ +---------+-------------+---------+
  |   bottom edge: reader bars      |
  +---------------------------------+
 ```
@@ -109,9 +109,9 @@ means *back*, so a tap there goes back one page and a sideways flick in either d
 that column goes back ten (matching **Swipe sideways, left zone** and **Swipe sideways, right zone**).
 Every gesture above is the default and can be amended individually under **Settings → Controls → Gesture actions**.
 
-| Swipe zones (`Gesture overview`, 2 / 3) | Reading light drawer (swipe down from top edge) |
+| Swipe zones | Reading light drawer (swipe down from top edge) |
 | --- | --- |
-| <img src="images/touch/gesture-overview-swipes.png" width="220" alt="Gesture overview page 2 of 3 on a BOOX Picco showing Swipe zones."> | <img src="images/touch/light-panel.png" width="220" alt="The Reading light drawer pulled down over Moby-Dick on a BOOX Picco showing Brightness, Warmth, light toggle and Dark Mode switch."> |
+| <img src="images/touch/swipe-zones.svg" width="300" height="329" alt="Reading page swipe zones diagram."> | <img src="images/touch/light-panel.png" width="220" height="366" alt="The Reading light drawer pulled down over Moby-Dick on a BOOX Picco showing Brightness, Warmth, light toggle and Dark Mode switch."> |
 
 ### Two fingers
 
