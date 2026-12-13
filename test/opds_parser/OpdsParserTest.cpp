@@ -408,6 +408,26 @@ TEST(OpdsParser, UntypedBuyLinkIsNotADownload) {
   EXPECT_TRUE(entries.empty());
 }
 
+// A loan's license, under a borrow rel, is the loan: the LCP service makes the EPUB of it.
+TEST(OpdsParser, ALoansLicenseIsADownload) {
+  const char* xml = R"(<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>On Loan</title>
+    <id>b9</id>
+    <link rel="http://opds-spec.org/acquisition/borrow" type="application/vnd.readium.lcp.license.v1.0+json"
+          href="https://library.example/loan/9.lcpl"/>
+  </entry>
+</feed>)";
+  OpdsParser parser;
+  const auto entries = parseFeed(xml, parser);
+  ASSERT_EQ(entries.size(), 1u);
+  ASSERT_EQ(entries[0].acquisitionLinks.size(), 1u);
+  EXPECT_EQ(entries[0].acquisitionLinks[0].formatKey, "lcp");
+  EXPECT_EQ(entries[0].acquisitionLinks[0].fileExtension, ".epub");
+  EXPECT_EQ(entries[0].href, "https://library.example/loan/9.lcpl");
+}
+
 // A file name that is not a format the reader opens says nothing without a type: the reader cannot
 // tell what it would download, so the book is one it cannot open.
 TEST(OpdsParser, UntypedLinkWithAnUnknownNameIsNotSupported) {

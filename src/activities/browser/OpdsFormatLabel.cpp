@@ -81,6 +81,9 @@ const char* opdsBaseFormatLabel(const OpdsAcquisitionLink& acquisition) {
   if (acquisition.formatKey == "epub") {
     return "EPUB";
   }
+  if (acquisition.formatKey == "lcp") {
+    return "EPUB (LCP)";
+  }
   if (acquisition.formatKey == "txt") {
     return "TXT";
   }

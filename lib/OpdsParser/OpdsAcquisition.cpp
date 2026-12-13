@@ -79,6 +79,10 @@ OpdsAcquisitionLink supportedLink(const char* type, const char* href, const bool
   // `/opds/book/123/kepub/`. Trim it so suffix checks work on the final segment.
   const std::string_view trimmedHref = trimmedHrefView(href);
 
+  if (strcmp(type, LCP_LICENSE_TYPE) == 0) {
+    return {href, type, "lcp", ".epub"};
+  }
+
   if (strcmp(type, "application/epub+zip") == 0) {
     if (FsHelpers::checkFileExtension(trimmedHref, ".kepub.epub")) {
       return {href, type, "kepub", ".kepub.epub"};

@@ -304,7 +304,10 @@ void Opds2Parser::commitNavLink() {
 }
 
 void Opds2Parser::commitPubLink() {
-  if (link.href.empty() || link.acquisition != Acquisition::DIRECT) return;
+  if (link.href.empty() || link.acquisition == Acquisition::NONE) return;
+  // A buy, borrow or sample link mostly leads to a shop or a loan page, not the book. A loan's
+  // license is the exception, under whichever rel: the license is the loan.
+  if (link.acquisition != Acquisition::DIRECT && link.type != OpdsAcquisition::LCP_LICENSE_TYPE) return;
   auto acquisition = OpdsAcquisition::supportedLink(link.type.c_str(), link.href.c_str(), true);
   if (!acquisition.formatKey.empty()) {
     if (OpdsAcquisition::addLink(currentEntry, std::move(acquisition))) hrefIsUnsupportedDownload = false;

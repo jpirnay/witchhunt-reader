@@ -1,13 +1,19 @@
 #include "OpdsBookBrowserActivity.h"
 
 #include <ArduinoJson.h>
+#include <BookKey.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <HeapFit.h>
 #include <I18n.h>
 #include <JpegToBmpConverter.h>
 #include <JsonFile.h>
 #include <JsonText.h>
+#include <LcpLicense.h>
+#include <LcpService.h>
 #include <Logging.h>
+#include <Memory.h>
+#include <OpdsAcquisition.h>
 #include <OpdsFeedParser.h>
 #include <OpdsSearchTemplate.h>
 #include <OpdsStream.h>
@@ -17,10 +23,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 
 #include "BookCacheReset.h"
 #include "CrossPointSettings.h"
+#include "LcpStore.h"
 #include "MappedInputManager.h"
 #include "OpdsFormatLabel.h"
 #include "SilentRestart.h"
@@ -32,6 +40,7 @@
 #include "components/themes/ListTouchBand.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
+#include "network/LcpClient.h"
 #include "network/WifiSessionEnd.h"
 #include "util/OpdsFilename.h"
 #include "util/OpdsLoginScope.h"
@@ -961,6 +970,15 @@ void OpdsBookBrowserActivity::chooseBookFormat(const OpdsEntry& book) {
 
 // Downloads the selected book's acquisition link and saves it to the SD card.
 void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcquisitionLink& acquisition) {
+  const bool loan = acquisition.formatKey == "lcp";
+  if (loan && !LcpClient::officialBuild()) {
+    // Said before anything is fetched: the LCP service enrols no reader whose build carries no release key.
+    state = BrowserState::ERROR;
+    errorMessage = tr(STR_LCP_OFFICIAL_BUILD);
+    requestUpdate();
+    return;
+  }
+
   state = BrowserState::DOWNLOADING;
   statusMessage = book.title;
   downloadProgress = 0;
@@ -990,9 +1008,14 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
                                acquisition.fileExtension);
   LOG_DBG("OPDS", "Downloading: %s -> %s", downloadUrl.c_str(), filename.c_str());
 
-  const CatalogLogin login = loginFor(downloadUrl);
-  const auto result = HttpDownloader::downloadToFile(downloadUrl, filename, downloadProgressCallback(), login.username,
-                                                     login.password, catalogTlsPolicy());
+  HttpDownloader::DownloadError result;
+  if (loan) {
+    result = fulfilLoan(downloadUrl, filename);
+  } else {
+    const CatalogLogin login = loginFor(downloadUrl);
+    result = HttpDownloader::downloadToFile(downloadUrl, filename, downloadProgressCallback(), login.username,
+                                            login.password, catalogTlsPolicy());
+  }
   // The download read Back by level to abort. Drop the events it left behind, or that same press
   // would reach the catalog afterwards as an event and leave the feed.
   buttonEvents.drain();
@@ -1014,10 +1037,19 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
 
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
-    if (acquisition.mimeType == "application/epub+zip") downloadCoverSidecar(book, filename);
+    if (loan) {
+      // Its cover once it is unlocked: a loan the service cannot open is deleted again.
+      pendingLoan.imageHref = book.imageHref;
+    } else if (acquisition.mimeType == "application/epub+zip") {
+      downloadCoverSidecar(book.imageHref, filename);
+    }
     // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. The
     // shared helper clears every format's cache folder.
     clearBookCacheIfNeeded(filename, BookCache::Keep::ReadingState);
+    if (loan) {
+      unlockLoan();
+      return;
+    }
     selectedBookIndex = -1;
     formatSelectionLabels.clear();
     state = BrowserState::BROWSING;
@@ -1053,10 +1085,10 @@ HttpDownloader::ProgressCallback OpdsBookBrowserActivity::downloadProgressCallba
 }
 
 // The cover an EPUB's entry shows, saved beside the book (docs/sidecar-files.md). A failure loses only the cover.
-void OpdsBookBrowserActivity::downloadCoverSidecar(const OpdsEntry& book, const std::string& bookPath) {
-  if (book.imageHref.empty()) return;
+void OpdsBookBrowserActivity::downloadCoverSidecar(const std::string& imageHref, const std::string& bookPath) {
+  if (imageHref.empty()) return;
   const std::string coverUrl =
-      (book.imageHref.rfind("http", 0) == 0) ? book.imageHref : UrlUtils::buildUrl(server.url, book.imageHref);
+      (imageHref.rfind("http", 0) == 0) ? imageHref : UrlUtils::buildUrl(server.url, imageHref);
 
   std::string baseFilename = bookPath;
   size_t dotPos = baseFilename.find_last_of('.');
@@ -1065,8 +1097,8 @@ void OpdsBookBrowserActivity::downloadCoverSidecar(const OpdsEntry& book, const 
   }
 
   std::string ext = ".jpg";
-  if (book.imageHref.length() >= 4) {
-    std::string lowerHref = book.imageHref.substr(book.imageHref.length() - 4);
+  if (imageHref.length() >= 4) {
+    std::string lowerHref = imageHref.substr(imageHref.length() - 4);
     std::transform(lowerHref.begin(), lowerHref.end(), lowerHref.begin(), ::tolower);
     if (lowerHref == ".png") {
       ext = ".png";
@@ -1086,6 +1118,154 @@ void OpdsBookBrowserActivity::downloadCoverSidecar(const OpdsEntry& book, const 
     LOG_ERR("OPDS", "Failed to download cover from %s (err %d)", coverUrl.c_str(), (int)coverDlResult);
     Storage.remove(sidecarPath.c_str());
   }
+}
+
+namespace {
+
+// The license document at path, whole. False when it is empty, larger than any license, or the heap
+// holds no block for it.
+bool readLicense(const char* path, std::string& out) {
+  constexpr size_t MAX_LICENSE_BYTES = 32 * 1024;  // a license is a few KB: its links, its signature
+  FsFile file;
+  if (!Storage.openFileForRead("OPDS", path, file)) return false;
+  const size_t size = file.size();
+  if (size == 0 || size > MAX_LICENSE_BYTES || !heapHasBlockFor(size + 1)) {
+    LOG_ERR("OPDS", "License of %u bytes not read", static_cast<unsigned>(size));
+    return false;
+  }
+  out.resize(size);
+  return file.read(out.data(), size) == static_cast<int>(size);
+}
+
+bool isZip(const std::string& path) {
+  FsFile file;
+  uint8_t magic[4] = {};
+  return Storage.openFileForRead("OPDS", path, file) && file.read(magic, sizeof(magic)) == sizeof(magic) &&
+         memcmp(magic, "PK\x03\x04", sizeof(magic)) == 0;
+}
+
+}  // namespace
+
+HttpDownloader::DownloadError OpdsBookBrowserActivity::fulfilLoan(const std::string& licenseUrl,
+                                                                  const std::string& bookPath) {
+  // The license, with the catalog's login, through a file: a download comes in chunks on a tight heap,
+  // and a file's size is known before it is read in.
+  static constexpr char LICENSE_PATH[] = "/.crosspoint/loan.lcpl";
+  const CatalogLogin login = loginFor(licenseUrl);
+  auto result = HttpDownloader::downloadToFile(licenseUrl, LICENSE_PATH, downloadProgressCallback(), login.username,
+                                               login.password, catalogTlsPolicy());
+  std::string license;
+  if (result == HttpDownloader::OK && !readLicense(LICENSE_PATH, license)) result = HttpDownloader::HTTP_ERROR;
+  Storage.remove(LICENSE_PATH);
+  if (result != HttpDownloader::OK) return result;
+
+  lcp::License parsed;
+  if (!lcp::parseLicense(license.data(), license.size(), &parsed)) {
+    LOG_ERR("OPDS", "Not an LCP license: %s", licenseUrl.c_str());
+    return HttpDownloader::HTTP_ERROR;
+  }
+
+  // The LCP service answers the license with the encrypted EPUB, the license inside it. It sees the
+  // license, never the catalog's login.
+  result = HttpDownloader::postToFile(lcp::FULFILL_URL, OpdsAcquisition::LCP_LICENSE_TYPE, license, bookPath,
+                                      downloadProgressCallback(), crosspoint::TlsPolicy::Strict);
+  if (result != HttpDownloader::OK) return result;
+  if (!isZip(bookPath)) {
+    LOG_ERR("OPDS", "The LCP service's answer is no EPUB");
+    Storage.remove(bookPath.c_str());
+    return HttpDownloader::HTTP_ERROR;
+  }
+  // The key of an earlier loan of this book opens nothing of the new file.
+  const std::string oldKey = bookkey::keyPath(bookPath);
+  if (Storage.exists(oldKey.c_str())) Storage.remove(oldKey.c_str());
+
+  pendingLoan.license = std::move(license);
+  pendingLoan.provider = std::move(parsed.provider);
+  pendingLoan.hint = std::move(parsed.hint);
+  pendingLoan.bookPath = bookPath;
+  return HttpDownloader::OK;
+}
+
+// With the user key that last opened a loan from this library, if the reader has one, else with the
+// passphrase asked for.
+void OpdsBookBrowserActivity::unlockLoan() {
+  const std::string saved = LcpStore::userKeyFor(pendingLoan.provider);
+  if (!saved.empty()) {
+    const LcpClient::Unlock result = requestUnlock(saved);
+    if (result != LcpClient::Unlock::WRONG_PASSPHRASE) {
+      finishLoan(result);
+      return;
+    }
+    LOG_INF("OPDS", "The saved passphrase of %s no longer opens its loans", pendingLoan.provider.c_str());
+  }
+  promptLoanPassphrase(false);
+}
+
+LcpClient::Unlock OpdsBookBrowserActivity::requestUnlock(const std::string& userKeyHex) {
+  statusMessage = tr(STR_LCP_UNLOCKING);
+  downloadProgress = 0;
+  downloadTotal = 0;
+  requestUpdate(true);
+  return LcpClient::unlock(pendingLoan.license, userKeyHex, pendingLoan.bookPath);
+}
+
+void OpdsBookBrowserActivity::promptLoanPassphrase(const bool retry) {
+  // A license's hint is its library's own prompt for the passphrase.
+  std::string title = retry                       ? tr(STR_LCP_WRONG_PASSPHRASE)
+                      : !pendingLoan.hint.empty() ? pendingLoan.hint
+                                                  : tr(STR_LCP_PASSPHRASE);
+  auto keyboard =
+      makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, std::move(title), "", 0, InputType::Password);
+  if (!keyboard) {
+    LOG_ERR("OPDS", "No memory for the passphrase keyboard");
+    finishLoan(LcpClient::Unlock::FAILED);
+    return;
+  }
+  startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
+    if (result.isCancelled) {
+      // The book stays, locked: downloading it again asks again.
+      pendingLoan = {};
+      selectedBookIndex = -1;
+      formatSelectionLabels.clear();
+      state = BrowserState::BROWSING;
+      requestUpdate();
+      return;
+    }
+    const std::string userKeyHex = LcpClient::userKeyHex(std::get<KeyboardResult>(result.data).text);
+    const LcpClient::Unlock unlock = requestUnlock(userKeyHex);
+    if (unlock == LcpClient::Unlock::WRONG_PASSPHRASE) {
+      promptLoanPassphrase(true);
+      return;
+    }
+    // The next loan from this library opens without asking.
+    if (unlock == LcpClient::Unlock::OK) LcpStore::rememberUserKey(pendingLoan.provider, userKeyHex);
+    finishLoan(unlock);
+  });
+}
+
+void OpdsBookBrowserActivity::finishLoan(const LcpClient::Unlock result) {
+  switch (result) {
+    case LcpClient::Unlock::OK:
+      downloadCoverSidecar(pendingLoan.imageHref, pendingLoan.bookPath);
+      break;
+    case LcpClient::Unlock::UNSUPPORTED_PROFILE:
+      // No passphrase opens it: the book goes.
+      Storage.remove(pendingLoan.bookPath.c_str());
+      errorMessage = tr(STR_LCP_UNSUPPORTED);
+      break;
+    case LcpClient::Unlock::NOT_OFFICIAL_BUILD:
+      errorMessage = tr(STR_LCP_OFFICIAL_BUILD);
+      break;
+    case LcpClient::Unlock::WRONG_PASSPHRASE:  // asked again before it gets here
+    case LcpClient::Unlock::FAILED:
+      errorMessage = tr(STR_LCP_NOT_UNLOCKED);
+      break;
+  }
+  pendingLoan = {};
+  selectedBookIndex = -1;
+  formatSelectionLabels.clear();
+  state = result == LcpClient::Unlock::OK ? BrowserState::BROWSING : BrowserState::ERROR;
+  requestUpdate();
 }
 
 void OpdsBookBrowserActivity::fetchOsdTemplate(const std::string& osdUrl) {

@@ -169,6 +169,21 @@ TEST(Opds2Parser, ShopLoanAndSampleLinksAreNeverTheBook) {
   EXPECT_EQ(withTheBook.entries[0].acquisitionLinks[0].href, "/b/1.epub");
 }
 
+TEST(Opds2Parser, ALoansLicenseIsTheBookUnderABorrowRel) {
+  // A library's borrow link typed as the license is the loan itself; the EPUB it unlocks is saved.
+  const Parsed p = parse(publicationFeed(
+      R"({"rel":"http://opds-spec.org/acquisition/borrow","href":"/loan/1.lcpl",
+          "type":"application/vnd.readium.lcp.license.v1.0+json"},
+         {"rel":"http://opds-spec.org/acquisition/borrow","href":"/borrow","type":"application/epub+zip"})"));
+  ASSERT_FALSE(p.error);
+  ASSERT_EQ(p.entries.size(), 1u);
+  const auto& links = p.entries[0].acquisitionLinks;
+  ASSERT_EQ(links.size(), 1u);
+  EXPECT_EQ(links[0].href, "/loan/1.lcpl");
+  EXPECT_EQ(links[0].formatKey, "lcp");
+  EXPECT_EQ(links[0].fileExtension, ".epub");
+}
+
 TEST(Opds2Parser, ShortAcquisitionRelsCount) {
   const Parsed p = parse(publicationFeed(R"({"rel":"open-access","href":"/b/1.epub","type":"application/epub+zip"})"));
   ASSERT_EQ(p.entries.size(), 1u);

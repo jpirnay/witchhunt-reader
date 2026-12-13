@@ -74,3 +74,12 @@ TEST(OpdsFormatLabel, UniqueFormatBesideDuplicatesKeepsBaseLabel) {
   ASSERT_EQ(buildOpdsFormatSelectionLabels(links, "https://catalog.example.com/opds"),
             (Labels{"EPUB - mirror.example.com (1)", "EPUB - mirror.example.com (2)", "TXT"}));
 }
+
+TEST(OpdsFormatLabel, ALoanIsAnEpubBehindLcp) {
+  const std::vector<OpdsAcquisitionLink> links{
+      makeLink("/books/example.epub", "epub"),
+      OpdsAcquisitionLink{"/loans/example.lcpl", "application/vnd.readium.lcp.license.v1.0+json", "lcp", ".epub"},
+  };
+
+  ASSERT_EQ(buildOpdsFormatSelectionLabels(links, "catalog.example.com"), (Labels{"EPUB", "EPUB (LCP)"}));
+}
