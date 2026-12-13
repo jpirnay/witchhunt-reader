@@ -13,7 +13,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <set>
 #include <string>
+#include <utility>
 
 class FileIndex {
  public:
@@ -27,7 +29,7 @@ class FileIndex {
     char name[MAX_NAME + 1];
   };
 
-  using AcceptFn = bool (*)(const char* name, bool isDir);
+  using AcceptFn = bool (*)(const char* name, bool isDir, HalFile& entry);
 
   static inline bool failOpen = false;
 
@@ -36,9 +38,30 @@ class FileIndex {
   FileIndex(const FileIndex&) = delete;
   FileIndex& operator=(const FileIndex&) = delete;
 
-  bool open(const char* dirPath, SortMode, AcceptFn acceptFn) {
+  // Folders and filters an index was opened for: the files the real one leaves on the card.
+  static inline std::set<std::pair<std::string, uint8_t>> written;
+  static bool existsFor(const char* dirPath, const uint8_t filterId) { return written.count({dirPath, filterId}) > 0; }
+
+  struct BuildNotice {
+    void (*fn)(void* user);
+    void* user;
+  };
+
+  struct SessionStamp {
+    bool known;
+    uint32_t value;
+  };
+
+  // The stamp the last open() was given.
+  static inline SessionStamp lastStamp{false, 0};
+
+  // A folder and filter with no index yet is built, and announced; one opened before is taken as current.
+  bool open(const char* dirPath, SortMode, AcceptFn acceptFn, const uint8_t filterId,
+            const BuildNotice notice = {nullptr, nullptr}, const SessionStamp stamp = {false, 0}) {
     close();
+    lastStamp = stamp;
     if (failOpen) return false;
+    if (written.insert({dirPath, filterId}).second && notice.fn != nullptr) notice.fn(notice.user);
     path = dirPath;
     accept = acceptFn;
     count = 0;
@@ -47,7 +70,7 @@ class FileIndex {
     char name[MAX_NAME + 1];
     for (auto file = dir.openNextFile(); file; file = dir.openNextFile()) {
       file.getName(name, sizeof(name));
-      if (accept(name, file.isDirectory())) ++count;
+      if (accept(name, file.isDirectory(), file)) ++count;
     }
     opened = true;
     return true;
@@ -75,7 +98,7 @@ class FileIndex {
     for (auto file = dir.openNextFile(); file; file = dir.openNextFile()) {
       file.getName(out.name, sizeof(out.name));
       out.isDir = file.isDirectory();
-      if (!accept(out.name, out.isDir)) continue;
+      if (!accept(out.name, out.isDir, file)) continue;
       if (seen++ < row) continue;
       out.size = out.isDir ? 0 : static_cast<uint32_t>(file.fileSize());
       out.dateTime = 0;

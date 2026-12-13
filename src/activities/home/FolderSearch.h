@@ -2,6 +2,8 @@
 
 #include <string>
 
+class HalFile;
+
 // Whether a folder, or any folder below it, holds a file of the kind asked for: a search that stops
 // at the first one. The Library's Books tab leaves out the folders that hold no book.
 //
@@ -30,5 +32,9 @@ struct Rules {
 
 // True when `dirPath` or a folder below it holds a file `wanted` accepts, or the search gave up.
 bool anyBelow(const std::string& dirPath, const Rules& rules);
+// The same, for a folder whose handle the caller already has open: the entry a listing's openNextFile() returned. It
+// is rewound and walked, and left open. Opening the folder by path instead searches its parent from the first entry:
+// a listing that checks each of 300 author folders that way spent 4.3 s of 4.8 s opening them on an X3.
+bool anyBelow(HalFile& dir, const std::string& dirPath, const Rules& rules);
 
 }  // namespace FolderSearch

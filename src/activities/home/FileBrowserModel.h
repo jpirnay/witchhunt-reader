@@ -3,6 +3,7 @@
 #include <FileIndex.h>
 #include <LibraryIndexReader.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -84,6 +85,15 @@ class FileBrowserModel {
     filterQuery.clear();
     matches.clear();
     clearDeepSearch();
+  }
+
+  // Called at most once a load(), as soon as it turns out slow: a folder's SD index is about to be built, seconds for a
+  // few hundred entries on a C3 with nothing new on screen. The Library shows its busy indicator from it. A load that
+  // lists a small folder, or one whose index is current, calls nothing.
+  using SlowLoadNotice = void (*)(void* user);
+  void setSlowLoadNotice(const SlowLoadNotice notice, void* user) {
+    slowLoadNotice = notice;
+    slowLoadNoticeUser = user;
   }
 
   // Re-read the directory: filter, then either build the SD index or sort in RAM. In Recents,
@@ -240,20 +250,25 @@ class FileBrowserModel {
   // what the folder contains.
   //
   // One function per mode rather than one taking a Mode, because FileIndex::AcceptFn is a bare
-  // function pointer with no user data: indexFilter() hands over the one that matches.
-  static bool acceptForBooks(const char* name, bool isDir);
-  static bool acceptForAllFiles(const char* name, bool isDir);
-  static bool acceptForFirmware(const char* name, bool isDir);
-  static bool acceptForFolders(const char* name, bool isDir);
-  [[nodiscard]] bool acceptEntry(const char* name, bool isDir) const;
-  [[nodiscard]] FileIndex::AcceptFn indexFilter() const;
+  // function pointer with no user data: indexFilter() hands over the one that matches, with the
+  // id that keeps its index file apart from the other modes'.
+  static bool acceptForBooks(const char* name, bool isDir, HalFile& entry);
+  static bool acceptForAllFiles(const char* name, bool isDir, HalFile& entry);
+  static bool acceptForFirmware(const char* name, bool isDir, HalFile& entry);
+  static bool acceptForFolders(const char* name, bool isDir, HalFile& entry);
+  [[nodiscard]] bool acceptEntry(const char* name, bool isDir, HalFile& entry) const;
+  struct IndexFilter {
+    FileIndex::AcceptFn accept;
+    uint8_t id;
+  };
+  [[nodiscard]] IndexFilter indexFilter() const;
 
   // Reads the directory into the in-RAM backend: keeps the first `keep` entries it accepts and
   // only counts the rest, and with a `heapFloor` keeps none once free heap falls below it.
-  // Returns how many entries it accepted in all.
-  size_t readDirectory(size_t keep, uint32_t heapFloor);
+  // Returns how many entries it accepted in all, or stops at `stopAt` of them.
+  size_t readDirectory(size_t keep, uint32_t heapFloor, size_t stopAt = SIZE_MAX);
   // How many of a folder's `entries` the in-RAM backend has room for on the heap as it is now:
-  // the listing for a folder whose index could not be built.
+  // the listing for a folder whose index could not be built. SIZE_MAX: as many as there is room for.
   static size_t ramListingRoom(size_t entries);
   // Lets go of the in-RAM backend's names and metadata, capacity included.
   void releaseRamListing();
@@ -285,6 +300,12 @@ class FileBrowserModel {
 
   // SD backend: null for small folders, active for INDEX_THRESHOLD+ entries.
   std::unique_ptr<FileIndex> fileIndex;
+
+  SlowLoadNotice slowLoadNotice = nullptr;
+  void* slowLoadNoticeUser = nullptr;
+  bool slowLoadNoticed = false;  // this load() has called it
+  void noteSlowLoad();
+  static void noteSlowLoadFrom(void* model) { static_cast<FileBrowserModel*>(model)->noteSlowLoad(); }
 
   // Per-session, not persisted. Visibility toggles (showHiddenFiles / showFileExtensions)
   // live in SETTINGS.

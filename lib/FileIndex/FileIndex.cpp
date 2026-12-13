@@ -1,7 +1,9 @@
 #include "FileIndex.h"
 
 #include <Arduino.h>
+#include <HeapFit.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <NaturalSort.h>
 
 #include <algorithm>
@@ -9,16 +11,31 @@
 #include <memory>
 
 namespace {
-constexpr const char* INDEX_DIR = "/.crosspoint/fileindex";
+// A host test builds the index in a folder of its own.
+#ifndef FILE_INDEX_DIR
+#define FILE_INDEX_DIR "/.crosspoint/fileindex"
+#endif
+constexpr const char* INDEX_DIR = FILE_INDEX_DIR;
 constexpr char MAGIC[4] = {'C', 'P', 'F', 'I'};
 constexpr uint8_t INDEX_VERSION = 2;
 // Run chunk: entries sorted in RAM before being flushed as one sorted run.
-// 64 x 32 B = 2 KB, allocated once per build.
+// 64 x 32 B = 2 KB, allocated once per build. Also the build's scratch buffer
+// for everything after pass A.
 constexpr size_t CHUNK_ENTRIES = 64;
 constexpr size_t NAME_BUF_SIZE = FileIndex::MAX_NAME + 1;
 constexpr size_t CHUNK_BYTES = CHUNK_ENTRIES * 32;
-constexpr const char* TIES_PATH_A = "/.crosspoint/fileindex/ties.a";
-constexpr const char* TIES_PATH_B = "/.crosspoint/fileindex/ties.b";
+// Free heap a build leaves when it takes a buffer for a whole folder's sort
+// keys: what the browser's in-RAM listing leaves the rest of the screen
+// (RAM_LISTING_HEAP_FLOOR, FileBrowserModel.cpp).
+constexpr size_t RUN_HEAP_FLOOR = 24 * 1024;
+// Offsets the table gathers before it writes them: a sector's worth.
+constexpr size_t OFFSETS_OUT = 128;
+constexpr size_t SECTOR_BYTES = 512;
+// Pass A's write-behind window where the whole blob has no room: four sectors, and after a flush,
+// which keeps less than a sector, room for the longest record.
+constexpr size_t BLOB_WINDOW_BYTES = 2048;
+constexpr const char* TIES_PATH_A = FILE_INDEX_DIR "/ties.a";
+constexpr const char* TIES_PATH_B = FILE_INDEX_DIR "/ties.b";
 constexpr uint8_t SECTION_DIR = 1;
 constexpr uint8_t SECTION_FILE = 2;
 constexpr uint32_t FNV32_BASIS = 2166136261u;
@@ -72,6 +89,16 @@ uint64_t fnv1a64(const char* s) {
   return hash;
 }
 
+// The index file of a folder and filter. Filter 0 hashes the path alone, as every index did before.
+void indexPathFor(char* out, const size_t cap, const char* dirPath, const uint8_t filterId) {
+  uint64_t hash = fnv1a64(dirPath);
+  if (filterId != 0) {
+    hash ^= filterId;
+    hash *= 1099511628211ULL;
+  }
+  snprintf(out, cap, "%s/%016llx.idx", INDEX_DIR, static_cast<unsigned long long>(hash));
+}
+
 // FAT timestamp, max(mtime, ctime): files copied onto the card keep their
 // original mtime but get a fresh ctime, so the max reflects when the file
 // was added to the device. Must match FileBrowserActivity::loadFiles.
@@ -85,6 +112,42 @@ uint32_t packDateTime(HalFile& file) {
 }
 
 // Feed the task watchdog during long SD loops without meaningfully slowing them
+// Indexes this session found current or built, so a revisit opens one without reading its folder
+// again: that read was all a revisit cost, 0.25 s for 300 books and 0.4 s for 300 author folders on
+// an X3. Each is known by its file's name (folder and filter) and sort mode, and holds for one stamp
+// (FileIndex::SessionStamp); what the scan found is kept for the header to be checked against. The
+// folders large enough for an index that a session moves between: eight, the oldest giving way.
+// Only open() touches it, on the loop task.
+struct CheckedIndex {
+  uint32_t idxHash;
+  uint32_t stamp;
+  uint32_t signature;
+  uint32_t dirs;
+  uint32_t files;
+  uint8_t sortMode;
+  bool used;
+};
+constexpr size_t CHECKED_SLOTS = 8;
+CheckedIndex checkedIndexes[CHECKED_SLOTS] = {};
+size_t checkedNext = 0;
+
+CheckedIndex* findChecked(const uint32_t idxHash, const uint8_t sortMode) {
+  for (CheckedIndex& known : checkedIndexes) {
+    if (known.used && known.idxHash == idxHash && known.sortMode == sortMode) return &known;
+  }
+  return nullptr;
+}
+
+void rememberChecked(const uint32_t idxHash, const uint8_t sortMode, const uint32_t stamp, const uint32_t signature,
+                     const uint32_t dirs, const uint32_t files) {
+  CheckedIndex* slot = findChecked(idxHash, sortMode);
+  if (slot == nullptr) {
+    slot = &checkedIndexes[checkedNext];
+    checkedNext = (checkedNext + 1) % CHECKED_SLOTS;
+  }
+  *slot = {idxHash, stamp, signature, dirs, files, sortMode, true};
+}
+
 void maybeYield(uint32_t& counter) {
   if ((++counter & 0xFF) == 0) delay(1);
 }
@@ -166,17 +229,50 @@ struct FileIndex::BuildState {
   char runsPathA[48] = {0};
   char runsPathB[48] = {0};
   const char* finalRunsPath = nullptr;  // scratch file holding the single sorted run
+  // The run files this build made, the only ones it removes: each remove is a search of the index
+  // folder, some 15 ms on an X3.
+  bool madeRunsA = false;
+  bool madeRunsB = false;
   std::unique_ptr<RunRecord[]> chunk;
-  size_t chunkUsed = 0;
+  // Where pass A gathers a run: `wholeRun` when the heap had room for more than
+  // a chunk, else `chunk`. `runCap` records make a run; the merge starts from it.
+  std::unique_ptr<RunRecord[]> wholeRun;
+  RunRecord* run = nullptr;
+  size_t runCap = CHUNK_ENTRIES;
+  size_t runUsed = 0;
   uint32_t runCount = 0;
+  uint32_t blobStart = 0;  // file position of the first record, after the header and the path
   uint32_t blobLen = 0;
+  // The records pass A writes after the header and the path. All of them where the run is whole
+  // and the heap has room for what the scan counted (`blobWhole`): then nothing reaches the card
+  // until the folder is sorted, and tied names are compared where they are. Else a window, written
+  // out a sector boundary at a time. Written one by one, between the folder's directory reads,
+  // they took 0.55 s of a 1.6 s build of 300 books on an X3: each write fetched its sector back.
+  std::unique_ptr<uint8_t[]> blob;
+  size_t blobCap = 0;
+  size_t blobHeld = 0;  // the blob's last bytes, not on the card yet
+  bool blobWhole = false;
   std::unique_ptr<char[]> nameA;  // full-name comparison buffers
   std::unique_ptr<char[]> nameB;
+  // The offsets table on its way to the card, OFFSETS_OUT at a time. Written one by one, each was a
+  // card call, and the final run's reads in between took the sector from the cache each time: 0.5 s
+  // of a 1.6 s build of 300 books on an X3, with no tied names at all.
+  std::unique_ptr<uint32_t[]> offsetsOut;
+  size_t offsetsUsed = 0;
+  uint32_t offsetsPos = 0;  // where in the file offsetsOut[0] goes
   uint32_t yieldCounter = 0;
 };
 
-bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept) {
+bool FileIndex::existsFor(const char* dirPath, const uint8_t filterId) {
+  char path[64];
+  indexPathFor(path, sizeof(path), dirPath, filterId);
+  return Storage.exists(path);
+}
+
+bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept, const uint8_t filterId,
+                     const BuildNotice notice, const SessionStamp stamp) {
   close();
+  indexPathFor(idxPath, sizeof(idxPath), dirPath, filterId);
 
   if (!nameBuf) {
     char* ptr = new (std::nothrow) char[NAME_BUF_SIZE];
@@ -187,18 +283,32 @@ bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept) {
     nameBuf = std::unique_ptr<char[]>(ptr);
   }
 
-  uint32_t signature = 0, dirs = 0, files = 0;
-  if (!scanDirectory(dirPath, accept, signature, dirs, files)) {
+  const uint32_t idxHash = fnv1a32(idxPath, strlen(idxPath), FNV32_BASIS);
+  const auto mode = static_cast<uint8_t>(sortMode);
+  if (stamp.known) {
+    const CheckedIndex* known = findChecked(idxHash, mode);
+    if (known != nullptr && known->stamp == stamp.value &&
+        loadExisting(dirPath, sortMode, known->signature, known->dirs, known->files)) {
+      LOG_DBG("FIDX", "index for %s checked before (%u dirs, %u files)", dirPath, hdr.dirCount, hdr.fileCount);
+      return true;
+    }
+  }
+
+  uint32_t signature = 0, dirs = 0, files = 0, nameBytes = 0;
+  if (!scanDirectory(dirPath, accept, signature, dirs, files, nameBytes)) {
     return false;
   }
 
   if (loadExisting(dirPath, sortMode, signature, dirs, files)) {
     LOG_DBG("FIDX", "index valid for %s (%u dirs, %u files)", dirPath, hdr.dirCount, hdr.fileCount);
-    return true;
+  } else {
+    LOG_INF("FIDX", "building index for %s (%u dirs, %u files)", dirPath, dirs, files);
+    if (notice.fn != nullptr) notice.fn(notice.user);
+    if (!build(dirPath, sortMode, accept, signature, dirs, files, nameBytes)) return false;
   }
-
-  LOG_INF("FIDX", "building index for %s (%u dirs, %u files)", dirPath, dirs, files);
-  return build(dirPath, sortMode, accept, signature, dirs, files);
+  // From the header, which a build writes from its own read of the folder.
+  if (stamp.known) rememberChecked(idxHash, mode, stamp.value, hdr.dirSignature, hdr.dirCount, hdr.fileCount);
+  return true;
 }
 
 void FileIndex::close() {
@@ -209,7 +319,7 @@ void FileIndex::close() {
 }
 
 bool FileIndex::scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& signature, uint32_t& dirs,
-                              uint32_t& files) {
+                              uint32_t& files, uint32_t& nameBytes) {
   auto root = Storage.open(dirPath);
   if (!root || !root.isDirectory()) {
     return false;
@@ -219,18 +329,21 @@ bool FileIndex::scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& si
   uint32_t sig = FNV32_BASIS;
   dirs = 0;
   files = 0;
+  nameBytes = 0;
   uint32_t yieldCounter = 0;
 
   for (auto file = root.openNextFile(); file; file = root.openNextFile()) {
     file.getName(nameBuf.get(), NAME_BUF_SIZE);
     const bool isDir = file.isDirectory();
-    if (!accept(nameBuf.get(), isDir)) continue;
+    if (!accept(nameBuf.get(), isDir, file)) continue;
 
     const uint32_t size = isDir ? 0 : static_cast<uint32_t>(file.fileSize());
     const uint32_t dateTime = packDateTime(file);
     const uint8_t dirByte = isDir ? 1 : 0;
 
-    sig = fnv1a32(nameBuf.get(), strlen(nameBuf.get()), sig);
+    const size_t nameLen = strlen(nameBuf.get());
+    nameBytes += nameLen;
+    sig = fnv1a32(nameBuf.get(), nameLen, sig);
     sig = fnv1a32(&size, sizeof(size), sig);
     sig = fnv1a32(&dateTime, sizeof(dateTime), sig);
     sig = fnv1a32(&dirByte, sizeof(dirByte), sig);
@@ -250,9 +363,8 @@ bool FileIndex::scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& si
 
 bool FileIndex::loadExisting(const char* dirPath, SortMode sortMode, uint32_t signature, uint32_t dirs,
                              uint32_t files) {
-  snprintf(idxPath, sizeof(idxPath), "%s/%016llx.idx", INDEX_DIR, static_cast<unsigned long long>(fnv1a64(dirPath)));
-
   auto file = Storage.open(idxPath);
+  idxOnCard = static_cast<bool>(file);
   if (!file) return false;
 
   IndexHeader h{};
@@ -330,29 +442,93 @@ void FileIndex::makeKey(RunRecord& rec, SortMode sortMode, bool isDir, uint32_t 
 }
 
 bool FileIndex::flushChunk(BuildState& bs) {
-  if (bs.chunkUsed == 0) return true;
-
-  std::sort(bs.chunk.get(), bs.chunk.get() + bs.chunkUsed, [](const RunRecord& a, const RunRecord& b) {
-    const int cmp = memcmp(a.key, b.key, sizeof(a.key));
-    if (cmp != 0) return cmp < 0;
-    return a.blobOffset < b.blobOffset;
-  });
-
-  const size_t bytes = bs.chunkUsed * sizeof(RunRecord);
-  if (bs.runsOut.write(bs.chunk.get(), bytes) != bytes) {
-    LOG_ERR("FIDX", "run write failed");
-    return false;
+  if (bs.runUsed == 0) return true;
+  // Made on the first run that goes to the card: a folder sorted in RAM never makes it.
+  if (!bs.runsOut) {
+    bs.runsOut = Storage.open(bs.runsPathA, O_RDWR | O_CREAT | O_TRUNC);
+    if (!bs.runsOut) {
+      LOG_ERR("FIDX", "cannot open %s", bs.runsPathA);
+      return false;
+    }
+    bs.madeRunsA = true;
   }
-  bs.chunkUsed = 0;
+
+  sortRun(bs, false);
+
+  // From where it is, PSRAM on the S3s too: both card drivers copy what they send (the SDMMC DMA
+  // bounce buffer, the SPI driver's send buffer).
+  if (!writeExact(bs.runsOut, bs.run, bs.runUsed * sizeof(RunRecord), "run")) return false;
+  bs.runUsed = 0;
   bs.runCount++;
   return true;
 }
 
+bool FileIndex::holdRecord(BuildState& bs, const RecordHeader& rec, const char* name) {
+  const size_t bytes = sizeof(rec) + rec.nameLen;
+  if (bs.blobHeld + bytes > bs.blobCap) {
+    // The window is full, or the folder has grown since its scan counted it.
+    bs.blobWhole = false;
+    if (!flushBlob(bs, false)) return false;
+    if (bs.blobHeld + bytes > bs.blobCap) {
+      // No window at all: the record goes out as it comes, after anything held.
+      return flushBlob(bs, true) && writeExact(bs.idxTmp, &rec, sizeof(rec), "record") &&
+             writeExact(bs.idxTmp, name, rec.nameLen, "name");
+    }
+  }
+  memcpy(bs.blob.get() + bs.blobHeld, &rec, sizeof(rec));
+  memcpy(bs.blob.get() + bs.blobHeld + sizeof(rec), name, rec.nameLen);
+  bs.blobHeld += bytes;
+  return true;
+}
+
+// What pass A holds goes to the card: all of it, or up to the last sector boundary it reaches,
+// keeping the rest at the front. A card write that ends inside a sector leaves that sector to be
+// read back for the next one; whole sectors are written without a read.
+bool FileIndex::flushBlob(BuildState& bs, const bool all) {
+  size_t bytes = bs.blobHeld;
+  if (!all) {
+    const size_t tail = (bs.blobStart + bs.blobLen) % SECTOR_BYTES;  // where the held bytes end
+    if (tail < bytes) bytes -= tail;
+  }
+  if (bytes == 0) return true;
+  if (!writeExact(bs.idxTmp, bs.blob.get(), bytes, "blob")) return false;
+  bs.blobHeld -= bytes;
+  if (bs.blobHeld > 0) memmove(bs.blob.get(), bs.blob.get() + bytes, bs.blobHeld);
+  return true;
+}
+
+// The run by key, then by place in the folder. With `byHeldNames`, tied keys by their full names
+// before that, from the blob held in RAM: the order the offsets table lists, as writeOffsets()
+// works it out from the card. One sort for both, so one copy of it in flash.
+void FileIndex::sortRun(BuildState& bs, const bool byHeldNames) {
+  const uint8_t* const blob = bs.blob.get();
+  const uint32_t blobStart = bs.blobStart;
+  char* const nameA = bs.nameA.get();
+  char* const nameB = bs.nameB.get();
+  // Records sit back to back, unaligned: their headers are copied out (the C3 faults on an
+  // unaligned load).
+  const auto heldName = [blob, blobStart](const uint32_t recordOffset, char* out) {
+    RecordHeader rec{};
+    memcpy(&rec, blob + (recordOffset - blobStart), sizeof(rec));
+    memcpy(out, blob + (recordOffset - blobStart) + sizeof(rec), rec.nameLen);
+    out[rec.nameLen] = '\0';
+  };
+  std::sort(bs.run, bs.run + bs.runUsed, [&](const RunRecord& a, const RunRecord& b) {
+    const int cmp = memcmp(a.key, b.key, sizeof(a.key));
+    if (cmp != 0) return cmp < 0;
+    if (byHeldNames) {
+      heldName(a.blobOffset, nameA);
+      heldName(b.blobOffset, nameB);
+      const int nameCmp = FsHelpers::naturalCompare(nameA, nameB);
+      if (nameCmp != 0) return nameCmp < 0;
+    }
+    return a.blobOffset < b.blobOffset;
+  });
+}
+
 bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, uint32_t signature, uint32_t dirs,
-                      uint32_t files) {
+                      uint32_t files, uint32_t nameBytes) {
   (void)signature;
-  (void)dirs;
-  (void)files;
 
   if (!Storage.ensureDirectoryExists(INDEX_DIR)) {
     LOG_ERR("FIDX", "cannot create %s", INDEX_DIR);
@@ -370,13 +546,12 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
   snprintf(bs.tmpPath, sizeof(bs.tmpPath), "%s.tmp", idxPath);
   snprintf(bs.runsPathA, sizeof(bs.runsPathA), "%s/runs.a", INDEX_DIR);
   snprintf(bs.runsPathB, sizeof(bs.runsPathB), "%s/runs.b", INDEX_DIR);
-  Storage.remove(TIES_PATH_A);
-  Storage.remove(TIES_PATH_B);
 
   RunRecord* chunkPtr = new (std::nothrow) RunRecord[CHUNK_ENTRIES];
   char* nameAPtr = new (std::nothrow) char[NAME_BUF_SIZE];
   char* nameBPtr = new (std::nothrow) char[NAME_BUF_SIZE];
-  if (!chunkPtr || !nameAPtr || !nameBPtr) {
+  bs.offsetsOut = makeUniqueNoThrow<uint32_t[]>(OFFSETS_OUT);
+  if (!chunkPtr || !nameAPtr || !nameBPtr || !bs.offsetsOut) {
     delete[] chunkPtr;
     delete[] nameAPtr;
     delete[] nameBPtr;
@@ -387,6 +562,36 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
   bs.nameA = std::unique_ptr<char[]>(nameAPtr);
   bs.nameB = std::unique_ptr<char[]>(nameBPtr);
 
+  // The whole folder in one run where the heap has room for its keys, so
+  // nothing is merged on the card: the merge took 1.4 s of a 2.9 s build of 300
+  // entries on an X3 (five runs, three passes, a record at a time). Short of
+  // room, the largest halving that fits; the chunk below that. 32 bytes an
+  // entry: 9.6 KB for 300. The S3s' malloc gives a block this size from PSRAM.
+  for (size_t cap = dirs + files; cap > CHUNK_ENTRIES; cap = (cap + 1) / 2) {
+    const size_t bytes = cap * sizeof(RunRecord);
+    if (!heapHasBlockFor(bytes) || !heapHasFree(bytes + RUN_HEAP_FLOOR)) continue;
+    bs.wholeRun = makeUniqueNoThrow<RunRecord[]>(cap);
+    if (bs.wholeRun) {
+      bs.runCap = cap;
+      break;
+    }
+  }
+  bs.run = bs.wholeRun ? bs.wholeRun.get() : bs.chunk.get();
+
+  const size_t records = static_cast<size_t>(dirs) + files;
+  const size_t blobBytes = records * sizeof(RecordHeader) + nameBytes;
+  if (bs.runCap >= records && blobBytes > 0 && heapHasBlockFor(blobBytes) && heapHasFree(blobBytes + RUN_HEAP_FLOOR)) {
+    bs.blob = makeUniqueNoThrow<uint8_t[]>(blobBytes);
+    if (bs.blob) {
+      bs.blobCap = blobBytes;
+      bs.blobWhole = true;
+    }
+  }
+  if (!bs.blob) {
+    bs.blob = makeUniqueNoThrow<uint8_t[]>(BLOB_WINDOW_BYTES);
+    if (bs.blob) bs.blobCap = BLOB_WINDOW_BYTES;  // else each record is written as it comes
+  }
+
   auto cleanupScratch = [&bs]() {
     Storage.remove(bs.tmpPath);
     Storage.remove(bs.runsPathA);
@@ -396,9 +601,8 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
   };
 
   bs.idxTmp = Storage.open(bs.tmpPath, O_RDWR | O_CREAT | O_TRUNC);
-  bs.runsOut = Storage.open(bs.runsPathA, O_RDWR | O_CREAT | O_TRUNC);
-  if (!bs.idxTmp || !bs.runsOut) {
-    LOG_ERR("FIDX", "cannot open scratch files");
+  if (!bs.idxTmp) {
+    LOG_ERR("FIDX", "cannot open %s", bs.tmpPath);
     cleanupScratch();
     return false;
   }
@@ -406,6 +610,7 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
   // --- Pass A: enumerate directory, write blob records, emit sorted runs ---
   const uint16_t pathLen = static_cast<uint16_t>(strlen(dirPath));
   const uint32_t blobStart = sizeof(IndexHeader) + pathLen;
+  bs.blobStart = blobStart;
 
   IndexHeader newHdr{};  // zero placeholder; real header written on success
   bool ok = bs.idxTmp.write(&newHdr, sizeof(newHdr)) == sizeof(newHdr) && bs.idxTmp.write(dirPath, pathLen) == pathLen;
@@ -422,7 +627,7 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
       for (auto file = root.openNextFile(); ok && file; file = root.openNextFile()) {
         file.getName(nameBuf.get(), NAME_BUF_SIZE);
         const bool isDir = file.isDirectory();
-        if (!accept(nameBuf.get(), isDir)) continue;
+        if (!accept(nameBuf.get(), isDir, file)) continue;
 
         const uint32_t size = isDir ? 0 : static_cast<uint32_t>(file.fileSize());
         const uint32_t dateTime = packDateTime(file);
@@ -449,27 +654,45 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
         run.blobOffset = blobStart + bs.blobLen;
         makeKey(run, sortMode, isDir, size, dateTime, nameBuf.get());
 
-        ok = bs.idxTmp.write(&rec, sizeof(rec)) == sizeof(rec) && bs.idxTmp.write(nameBuf.get(), nameLen) == nameLen;
+        ok = holdRecord(bs, rec, nameBuf.get());
         bs.blobLen += sizeof(rec) + nameLen;
 
-        bs.chunk[bs.chunkUsed++] = run;
-        if (bs.chunkUsed == CHUNK_ENTRIES) ok = ok && flushChunk(bs);
+        // Flushed when the next record finds it full, not when it fills: a run sized to the folder
+        // stays in RAM to the end.
+        if (bs.runUsed == bs.runCap) ok = ok && flushChunk(bs);
+        bs.run[bs.runUsed++] = run;
         maybeYield(bs.yieldCounter);
       }
       root.close();
     }
   }
-  ok = ok && flushChunk(bs);
-  bs.runsOut.flush();
-  bs.runsOut.close();
-
   const uint32_t recordCount = dirCount + fileCount;
-  ok = ok && mergeRuns(bs, recordCount);
-  if (ok && !bs.idxTmp.seek(blobStart + bs.blobLen)) {
-    LOG_ERR("FIDX", "offsets seek failed");
-    ok = false;
+  if (ok && bs.blobWhole && bs.runCount == 0) {
+    // All of it in RAM: sorted there, and the blob and the table written in a few calls, the blob
+    // from where it is (see flushChunk).
+    sortRun(bs, true);
+    ok = writeExact(bs.idxTmp, bs.blob.get(), bs.blobHeld, "blob");
+    bs.offsetsPos = blobStart + bs.blobLen;
+    bs.offsetsUsed = 0;
+    for (size_t i = 0; ok && i < bs.runUsed; i++) ok = appendOffset(bs, bs.run[i].blobOffset);
+    ok = ok && flushOffsets(bs);
+  } else {
+    ok = ok && flushBlob(bs, true) && flushChunk(bs);
+    if (bs.runsOut) {
+      bs.runsOut.flush();
+      bs.runsOut.close();
+    }
+    bs.wholeRun.reset();  // the merge and the offsets work in the chunk
+    bs.run = nullptr;
+    bs.blob.reset();
+
+    ok = ok && mergeRuns(bs, recordCount);
+    if (ok && !bs.idxTmp.seek(blobStart + bs.blobLen)) {
+      LOG_ERR("FIDX", "offsets seek failed");
+      ok = false;
+    }
+    ok = ok && writeOffsets(bs, recordCount);
   }
-  ok = ok && writeOffsets(bs, recordCount);
 
   if (ok) {
     memcpy(newHdr.magic, MAGIC, sizeof(MAGIC));
@@ -493,17 +716,23 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
     return false;
   }
 
-  // Atomic swap-in; a power loss before the rename just leaves stale scratch
-  Storage.remove(idxPath);
-  if (!Storage.rename(bs.tmpPath, idxPath)) {
+  // Atomic swap-in; a power loss before the rename just leaves stale scratch, which the next build
+  // that needs those files empties. A first build has no index to replace: a remove would only
+  // search the folder for it.
+  if (idxOnCard) Storage.remove(idxPath);
+  bool renamed = Storage.rename(bs.tmpPath, idxPath);
+  if (!renamed && !idxOnCard) {
+    Storage.remove(idxPath);  // there after all, though the check could not open it
+    renamed = Storage.rename(bs.tmpPath, idxPath);
+  }
+  if (!renamed) {
     LOG_ERR("FIDX", "rename to %s failed", idxPath);
     cleanupScratch();
     return false;
   }
-  Storage.remove(bs.runsPathA);
-  Storage.remove(bs.runsPathB);
-  Storage.remove(TIES_PATH_A);
-  Storage.remove(TIES_PATH_B);
+  // The tie files went when their group was done (finishTieGroup).
+  if (bs.madeRunsA) Storage.remove(bs.runsPathA);
+  if (bs.madeRunsB) Storage.remove(bs.runsPathB);
 
   idxFile = Storage.open(idxPath);
   if (!idxFile) {
@@ -519,9 +748,10 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
 bool FileIndex::mergeRuns(BuildState& bs, uint32_t recordCount) {
   const char* inPath = bs.runsPathA;
   const char* outPath = bs.runsPathB;
-  uint32_t runLen = CHUNK_ENTRIES;
+  uint32_t runLen = bs.runCap;
   uint32_t runCount = bs.runCount;
 
+  bs.madeRunsB = runCount > 1;
   while (runCount > 1) {
     // Two read cursors on the input (read-only, independent positions) and one
     // sequential writer on the other scratch file
@@ -630,7 +860,7 @@ bool FileIndex::readNameAt(HalFile& file, uint32_t recordOffset, char* out, size
   return true;
 }
 
-bool FileIndex::sortSmallTieGroup(BuildState& bs, size_t count, uint32_t& appendPos) {
+bool FileIndex::sortSmallTieGroup(BuildState& bs, size_t count) {
   if (count > 1) {
     bs.idxTmp.flush();
     for (size_t i = 1; i < count; i++) {
@@ -654,17 +884,11 @@ bool FileIndex::sortSmallTieGroup(BuildState& bs, size_t count, uint32_t& append
       std::move_backward(bs.chunk.get() + first, bs.chunk.get() + i, bs.chunk.get() + i + 1);
       bs.chunk[first] = candidate;
     }
-
-    if (!bs.idxTmp.seek(appendPos)) {
-      LOG_ERR("FIDX", "offset append seek failed");
-      return false;
-    }
   }
 
   for (size_t i = 0; i < count; i++) {
-    if (!writeExact(bs.idxTmp, &bs.chunk[i].blobOffset, sizeof(uint32_t), "offset")) return false;
+    if (!appendOffset(bs, bs.chunk[i].blobOffset)) return false;
   }
-  appendPos += count * sizeof(uint32_t);
   return true;
 }
 
@@ -821,7 +1045,7 @@ bool FileIndex::mergeTieRuns(BuildState& bs, uint32_t runCount, const char*& fin
   return true;
 }
 
-bool FileIndex::appendTieOffsets(BuildState& bs, const char* path, uint32_t recordCount, uint32_t& appendPos) {
+bool FileIndex::appendTieOffsets(BuildState& bs, const char* path, uint32_t recordCount) {
   auto input = Storage.open(path);
   if (!input) {
     LOG_ERR("FIDX", "cannot open final tie run");
@@ -837,42 +1061,21 @@ bool FileIndex::appendTieOffsets(BuildState& bs, const char* path, uint32_t reco
     input.close();
     return false;
   }
-  if (!bs.idxTmp.seek(appendPos)) {
-    LOG_ERR("FIDX", "tie offset append seek failed");
-    input.close();
-    return false;
-  }
-
   TieCursor cursor{&input, bs.nameA.get(), {}, header.count, header.bodyBytes};
-  uint8_t* offsets = reinterpret_cast<uint8_t*>(bs.chunk.get());
-  size_t used = 0;
   bool ok = true;
   while (ok && cursor.remaining > 0) {
-    ok = loadTieRecord(cursor);
-    if (!ok) break;
-    if (used + sizeof(uint32_t) > CHUNK_BYTES) {
-      ok = writeExact(bs.idxTmp, offsets, used, "tie offsets");
-      used = 0;
-    }
-    if (ok) {
-      memcpy(offsets + used, &cursor.record.blobOffset, sizeof(uint32_t));
-      used += sizeof(uint32_t);
-      consumeTieRecord(cursor);
-    }
+    ok = loadTieRecord(cursor) && appendOffset(bs, cursor.record.blobOffset);
+    if (ok) consumeTieRecord(cursor);
     maybeYield(bs.yieldCounter);
   }
-  if (ok && used > 0) ok = writeExact(bs.idxTmp, offsets, used, "tie offsets");
   ok = ok && cursor.bodyBytesRemaining == 0;
   input.close();
-  if (!ok) return false;
-
-  appendPos += recordCount * sizeof(uint32_t);
-  return true;
+  return ok;
 }
 
 bool FileIndex::finishTieGroup(BuildState& bs, HalFile& tieOut, bool usesScratch, uint32_t groupCount,
-                               uint32_t initialRunCount, bool hasPending, uint32_t pendingOffset, uint32_t& appendPos) {
-  if (!usesScratch) return sortSmallTieGroup(bs, groupCount, appendPos);
+                               uint32_t initialRunCount, bool hasPending, uint32_t pendingOffset) {
+  if (!usesScratch) return sortSmallTieGroup(bs, groupCount);
 
   bool ok = true;
   if (hasPending) {
@@ -888,12 +1091,32 @@ bool FileIndex::finishTieGroup(BuildState& bs, HalFile& tieOut, bool usesScratch
   if (!ok) return false;
 
   const char* finalPath = nullptr;
-  ok = mergeTieRuns(bs, initialRunCount, finalPath) && appendTieOffsets(bs, finalPath, groupCount, appendPos);
+  ok = mergeTieRuns(bs, initialRunCount, finalPath) && appendTieOffsets(bs, finalPath, groupCount);
   if (ok) {
     Storage.remove(TIES_PATH_A);
     Storage.remove(TIES_PATH_B);
   }
   return ok;
+}
+
+bool FileIndex::appendOffset(BuildState& bs, const uint32_t recordOffset) {
+  if (bs.offsetsUsed == OFFSETS_OUT && !flushOffsets(bs)) return false;
+  bs.offsetsOut[bs.offsetsUsed++] = recordOffset;
+  return true;
+}
+
+// Positioned: the names of tied entries are read from the same file between two batches.
+bool FileIndex::flushOffsets(BuildState& bs) {
+  if (bs.offsetsUsed == 0) return true;
+  const size_t bytes = bs.offsetsUsed * sizeof(uint32_t);
+  if (!bs.idxTmp.seek(bs.offsetsPos)) {
+    LOG_ERR("FIDX", "offsets seek failed");
+    return false;
+  }
+  if (!writeExact(bs.idxTmp, bs.offsetsOut.get(), bytes, "offsets")) return false;
+  bs.offsetsPos += bytes;
+  bs.offsetsUsed = 0;
+  return true;
 }
 
 bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
@@ -903,7 +1126,8 @@ bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
     return false;
   }
 
-  uint32_t appendPos = bs.idxTmp.position();
+  bs.offsetsPos = bs.idxTmp.position();
+  bs.offsetsUsed = 0;
   RunRecord groupKey{};
   uint32_t groupCount = 0;
   bool usesScratch = false;
@@ -923,7 +1147,7 @@ bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
 
     const bool sameKey = groupCount > 0 && memcmp(groupKey.key, current.key, sizeof(current.key)) == 0;
     if (!sameKey && groupCount > 0) {
-      ok = finishTieGroup(bs, tieOut, usesScratch, groupCount, initialRunCount, hasPending, pendingOffset, appendPos);
+      ok = finishTieGroup(bs, tieOut, usesScratch, groupCount, initialRunCount, hasPending, pendingOffset);
       groupCount = 0;
       usesScratch = false;
       initialRunCount = 0;
@@ -938,8 +1162,7 @@ bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
     } else if (!usesScratch && groupCount < CHUNK_ENTRIES) {
       bs.chunk[groupCount++] = current;
     } else if (!usesScratch) {
-      Storage.remove(TIES_PATH_A);
-      Storage.remove(TIES_PATH_B);
+      // Emptied as opened, as ties.b is by each merge pass: a stale one from a cut build needs no remove.
       tieOut = Storage.open(TIES_PATH_A, O_RDWR | O_CREAT | O_TRUNC);
       if (!tieOut) {
         LOG_ERR("FIDX", "cannot open tie scratch");
@@ -971,8 +1194,9 @@ bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
   }
 
   if (ok && groupCount > 0) {
-    ok = finishTieGroup(bs, tieOut, usesScratch, groupCount, initialRunCount, hasPending, pendingOffset, appendPos);
+    ok = finishTieGroup(bs, tieOut, usesScratch, groupCount, initialRunCount, hasPending, pendingOffset);
   }
+  ok = ok && flushOffsets(bs);
   if (tieOut) tieOut.close();
   if (run) run.close();
   return ok;

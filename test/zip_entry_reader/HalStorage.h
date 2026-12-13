@@ -203,6 +203,8 @@ class HalFile : public Print {
   // is one call into SdFat under the storage lock, whatever its size. And file opens, each one a
   // directory walk there.
   static inline size_t calls = 0;
+  // Of those, the writes.
+  static inline size_t writes = 0;
   // Paths removed through HalStorage::remove while a handle still held them open. On SdFat a handle that flushes into a
   // removed file writes through a freed cluster chain (cluster 0 for a tail crossing a cluster boundary), so a
   // remove-then-close order is a card-corruption bug; the host cannot see it (POSIX unlinks an open file; Windows
@@ -319,6 +321,7 @@ class HalFile : public Print {
   // Device SdFat accepts void*; Page.cpp writes char arrays through this.
   size_t write(const void* data, size_t size) {
     ++calls;
+    ++writes;
     if (!fp_) return 0;
     if (cipher_) {
       RawStdio raw{fp_};
@@ -552,7 +555,10 @@ class HalStorage {
     std::error_code ec;
     return recursive ? std::filesystem::create_directories(path, ec) : std::filesystem::create_directory(path, ec);
   }
+  // Removes asked for, there or not: on the device each searches its folder.
+  static inline size_t removes = 0;
   bool remove(const char* path) {
+    ++removes;
     folders_.forget(path);
     if (HalFile::isOpenPath(path)) HalFile::removedWhileOpen.emplace_back(path);
     // error_code form: Windows refuses to unlink an open file and the throwing form would terminate the test.
@@ -573,7 +579,9 @@ class HalStorage {
     return !ec;
   }
   using oflag_t = int;
-  HalFile open(const char* path, oflag_t = O_RDONLY) {
+  // Opens as SdFat does with `flags`: created or emptied for O_CREAT | O_TRUNC, read-write for
+  // O_RDWR, read-only otherwise.
+  HalFile open(const char* path, const oflag_t flags = O_RDONLY) {
     HalFile f;
     std::error_code ec;
     if (std::filesystem::is_directory(path, ec) && !ec) {
@@ -581,10 +589,18 @@ class HalStorage {
       f.openDir(path);
     } else if (refuses(path)) {
       refuse(f);
+    } else if ((flags & O_CREAT) != 0 && ((flags & O_TRUNC) != 0 || !std::filesystem::exists(path, ec))) {
+      if (f.openForWrite(path)) attach(f, path, true);
+    } else if ((flags & O_ACCMODE) != O_RDONLY) {
+      if (f.openForUpdate(path)) attach(f, path, true);
     } else if (f.openForRead(path)) {
       attach(f, path, false);
     }
     return f;
+  }
+  bool ensureDirectoryExists(const char* path) {
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec) || mkdir(path);
   }
   // Sorted for determinism: std::filesystem iteration order is unspecified and
   // the pipeline harness requires byte-identical behavior across runs.
