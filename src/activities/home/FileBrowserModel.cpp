@@ -166,23 +166,27 @@ void FileBrowserModel::load() {
   //
   // Based on crosspoint-reader PR #2385 (Adrian Ratiu, @10ne1), reworked for the SD index: there
   // the listing is always in RAM and is cut off at a heap floor; here only the fallback is.
-  const size_t entries = readDirectory(INDEX_THRESHOLD, 0);
+  //
+  // Read no further than it takes to know the folder is large: its index reads it whole next, and
+  // in Books each entry here costs a walk into each folder. Reading on, a first visit to 300 author
+  // folders on an X3 read them all once more, 0.4 s.
+  const size_t entries = readDirectory(INDEX_THRESHOLD, 0, INDEX_THRESHOLD);
   if (entries >= INDEX_THRESHOLD) {
     releaseRamListing();
     // No index on the card: one is about to be built.
     if (!hadIndex) noteSlowLoad();
     if (!hadIndex && openIndex()) return;
     // No index (an SD write error): the folder is listed from RAM, as far as the heap has room.
-    readDirectory(ramListingRoom(entries), RAM_LISTING_HEAP_FLOOR);
-    if (files.size() < entries) {
+    const size_t listed = readDirectory(ramListingRoom(SIZE_MAX), RAM_LISTING_HEAP_FLOOR);
+    if (files.size() < listed) {
       LOG_ERR("FBR", "Low heap: listing %u of %u entries in %s", static_cast<unsigned>(files.size()),
-              static_cast<unsigned>(entries), basepath.c_str());
+              static_cast<unsigned>(listed), basepath.c_str());
     }
   }
   resort();
 }
 
-size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFloor) {
+size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFloor, const size_t stopAt) {
   auto root = Storage.open(basepath.c_str());
   if (!root || !root.isDirectory()) {
     if (root) root.close();
@@ -213,7 +217,10 @@ size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFlo
       file.close();
       continue;
     }
-    ++accepted;
+    if (++accepted == stopAt) {
+      file.close();
+      break;
+    }
     // Below the floor nothing more is kept, even should the heap recover: the list stays a prefix.
     if (files.size() < room && heapFloor > 0 && ESP.getFreeHeap() < heapFloor) room = files.size();
     if (files.size() >= room) {

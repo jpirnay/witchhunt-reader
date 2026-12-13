@@ -481,6 +481,19 @@ TEST_F(FileBrowserModelTest, AnIndexedFolderIsNotCountedAgain) {
   EXPECT_EQ(listedEntryChecks, 80u);
 }
 
+// A folder with no index is read only until it turns out large; the index's build reads it whole.
+TEST_F(FileBrowserModelTest, AFolderWithoutAnIndexIsReadOnlyToTheThreshold) {
+  books(300);
+  FileBrowserModel model;
+  model.setPath(root);
+  listedEntryChecks = 0;
+  model.load();
+
+  ASSERT_TRUE(model.usesIndex());
+  EXPECT_EQ(model.entryCount(), 300u);
+  EXPECT_EQ(listedEntryChecks, 64u + 300u);  // INDEX_THRESHOLD, then the index's own read
+}
+
 // A folder of covers and a few books has an index in All files and none in Books: each view keeps
 // its own, so neither visit makes the other rebuild, and Books still lists it from RAM.
 TEST_F(FileBrowserModelTest, EachViewOfAFolderKeepsItsOwnIndex) {

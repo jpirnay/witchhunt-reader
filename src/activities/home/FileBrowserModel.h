@@ -3,6 +3,7 @@
 #include <FileIndex.h>
 #include <LibraryIndexReader.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -264,10 +265,10 @@ class FileBrowserModel {
 
   // Reads the directory into the in-RAM backend: keeps the first `keep` entries it accepts and
   // only counts the rest, and with a `heapFloor` keeps none once free heap falls below it.
-  // Returns how many entries it accepted in all.
-  size_t readDirectory(size_t keep, uint32_t heapFloor);
+  // Returns how many entries it accepted in all, or stops at `stopAt` of them.
+  size_t readDirectory(size_t keep, uint32_t heapFloor, size_t stopAt = SIZE_MAX);
   // How many of a folder's `entries` the in-RAM backend has room for on the heap as it is now:
-  // the listing for a folder whose index could not be built.
+  // the listing for a folder whose index could not be built. SIZE_MAX: as many as there is room for.
   static size_t ramListingRoom(size_t entries);
   // Lets go of the in-RAM backend's names and metadata, capacity included.
   void releaseRamListing();
