@@ -158,7 +158,15 @@ jobs:
       - name: Build CrossPoint
         env:
           CROSSPOINT_RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: pio run -e ${{ matrix.env }}
+          # What lets a release build enrol with the Free-Ink LCP service, for library loans
+          # (src/network/LcpClient.h). Without the secret the build carries no key and borrows nothing,
+          # as every self-built firmware. Rotated by updating the secret; the service retires old keys.
+          FREEINK_LCP_RELEASE_KEY: ${{ secrets.FREEINK_LCP_RELEASE_KEY }}
+        run: |
+          if [ -n "$FREEINK_LCP_RELEASE_KEY" ]; then
+            export PLATFORMIO_BUILD_FLAGS="-DFREEINK_LCP_RELEASE_KEY=\\\"$FREEINK_LCP_RELEASE_KEY\\\""
+          fi
+          pio run -e ${{ matrix.env }}
 
       - name: Patch min_chip_rev_full to 0
         run: python3 scripts/patch_min_chip_rev.py .pio/build/${{ matrix.env }}/firmware.bin
