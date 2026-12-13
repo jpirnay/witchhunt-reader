@@ -212,12 +212,12 @@ The centre tap for the reader bars has no switch of its own. To turn it off, bin
 ```
  +---------------------------------+
  |    top edge: reading light      |
- +-----+---------------------+-----+
- |     |                     |     |
- |Bright|   < 10 pages >     |Warmth|
- | ness |                    |      |
- |     |                     |     |
- +-----+---------------------+-----+
+ +---------+-------------+---------+
+ | Bright- |  (vertical  | Warmth  |
+ |  ness   |   nothing)  |  ↑ / ↓  |
+ |  ↑ / ↓  |             |         |
+ | < 10p > |  < page >   | < 10p > |
+ +---------+-------------+---------+
  |   bottom edge: reader bars      |
  +---------------------------------+
 ```
@@ -238,7 +238,7 @@ The left and right edge columns stop short of the top and bottom bands, so a swi
 
 The ten-page skips read as one rule with the taps beside them: the left column already means *back*, so a tap there goes back one page and a sideways flick in either direction inside that column goes back ten (matching **Swipe sideways, left zone** and **Swipe sideways, right zone**). Every gesture above is the default and can be amended individually under **Settings → Controls → Gesture actions**.
 
-<img src="../images/touch/gesture-overview-swipes.png" width="220" height="366" alt="Gesture overview page 2 of 3 on a BOOX Picco: Swipe zones showing Reading Light along the top edge, Reader Bars along the bottom edge, Light Brighter/Dimmer and Skip 10 on the left edge, Light Warmer/Cooler and Skip 10 on the right edge, and Nothing in the centre.">
+<img src="../images/touch/swipe-zones.svg" width="380" height="417" alt="Reading page swipe zones: swipe down from top edge (14%) for the reading light panel, up from bottom edge (14%) for the reader bars; in the left third, swipe up/down in the outer 25% edge for brightness and sideways to skip 10 pages back; in the right third, swipe up/down in the outer 25% edge for warmth and sideways to skip 10 pages forward; in the centre third, swipe sideways to turn pages in Swipe modes while vertical swipes do nothing.">
 
 ### Corners, and Two Fingers
 
