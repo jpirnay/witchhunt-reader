@@ -100,7 +100,7 @@ A flavour is one firmware env's compile of the library:
 
 | Flavour (env) | Boards | Driver | Lends take |
 |---|---|---|---|
-| `c3` (`default`) | `x4-ssd1677-pp-otp`, `-pp-set`, `-pp-off`, `-pp-unread` | Ssd1677 | the secondary framebuffer |
+| `c3` (`default`) | `x4-ssd1677-pp-otp`, `-pp-set`, `-pp-off`, `-pp-unread`, `-pp-noswap` | Ssd1677 | the secondary framebuffer |
 | | `x4-uc8179`, `x4-uc8279` | Uc8179, Uc8279X4 | the secondary framebuffer |
 | | `x3-uc8253`, `x3-uc8279` | Uc8253X3, Uc8279 | the secondary framebuffer |
 | `x4pro` | `x4pro-ssd1677-pp-on/-off`, `x4pro-uc8179`, `x4pro-uc8279` | as the X4 | the PSRAM arena |
@@ -111,9 +111,11 @@ A flavour is one firmware env's compile of the library:
 | `eego_a4` | `eego-a4-uc8279c` | Uc8279cA4 | the PSRAM arena |
 | `lilygo` | `t5s3-lgfx` | LgfxEpd over Panel_EPD | the PSRAM arena |
 
-The four X4 SSD1677 boards are the four answers the option register can give `Ssd1677Driver::enableRamPingPong()`:
-the bit set in OTP; clear and the write takes; clear and the write does not take; the register unreadable. Where a
-driver never reads the register (X4 Pro, X4 Classic, Sticky), both states are boards.
+Four X4 SSD1677 boards are the four answers the option register can give `Ssd1677Driver::enableRamPingPong()`:
+the bit set in OTP; clear and the write takes; clear and the write does not take; the register unreadable. The fifth,
+`pp-noswap`, reads on and never swaps the planes, the unit #1115's photos point at: it exercises the driver's check
+after its first FAST, which reads RED rows (`0x41`, `0x27`) before and after the waveform. Where a driver never reads
+the register (X4 Pro, X4 Classic, Sticky), both states are boards.
 
 A register read first feeds the model every write the driver has sent (`Sim::feedPending()`), as on the device. Until
 2026-12-12 the model got the writes only at the end of each facade call, so `enableRamPingPong()`'s check after its
@@ -239,7 +241,7 @@ UC8279 sheet. Full notes, with every command a model interprets, per file:
 
 | Model | Boards | From the sheet | From the driver or a device record | Notes |
 |---|---|---|---|---|
-| `Ssd1677Model.h` | X4, X4 Pro, X4 Classic, Sticky | RAM window, `0x21`, `0x22`, LUT format and row = RED*2 + BW, the ping-pong bit | what the OTP modes do; the LUT's optical result | file header; `SsdS3.md` |
+| `Ssd1677Model.h` | X4, X4 Pro, X4 Classic, Sticky | RAM window, `0x21`, `0x22`, LUT format and row = RED*2 + BW, the ping-pong bit, RAM reads (`0x41`, `0x27`) | what the OTP modes do; the LUT's optical result | file header; `SsdS3.md` |
 | `PiccoModel.h` | Picco, four panels | as SSD1677 and SSD2677 | OTP modes, stock tables, the `0x83` window | `Picco.md` |
 | `Ssd2677Model.h` | Sticky (newer) | command set | OTP waveforms, table decode, row order | `SsdS3.md` |
 | `X3Model.h` | X3, both drivers | PSR, CDI with N2OCP and DDX, DTM1/2, LUT registers | UC8279d layout (no sheet); LUT optical result | `X3.md` |

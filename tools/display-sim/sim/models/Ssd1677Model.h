@@ -12,6 +12,8 @@
 //    Level 1 is VSH1, which darkens; level 2 is VSL, which whitens (as Ssd1677Driver.cpp:66-69 reads its own table).
 //  - 0x37 byte F bit 6, RAM ping-pong for display mode 2 (P 32/47): after a mode-2 update the controller swaps the two
 //    planes, so RED holds the frame just shown and B/W the one before.
+//  - 0x41 Read RAM Option and 0x27 Read RAM (P 31/47): the plane 0x41 picked, through the window of 0x44/0x45 as a
+//    write decodes it, after one dummy byte (Ssd1677Driver's readRedRow() and the diagnostics' plane read).
 //
 // Assumptions (README "Model assumptions" lists each with its device check):
 //  A-SSD-1  The OTP waveform of display mode 1 drives every pixel to its B/W-plane value; that of mode 2 drives only
@@ -40,9 +42,11 @@ namespace sim {
 
 class Ssd1677Model : public PanelModel {
  public:
-  enum class PingPong { OnInOtp, OffSettable, OffStuck, Unreadable };
+  // OnNoSwap: the register reads on and the planes never swap, the unit #1115's photos point at (no such unit is
+  // known first-hand; the driver's check after the first FAST is what the board exercises).
+  enum class PingPong { OnInOtp, OffSettable, OffStuck, Unreadable, OnNoSwap };
 
-  Ssd1677Model(int w, int h, PingPong pp) : _pp(pp), _pingPong(pp == PingPong::OnInOtp) {
+  Ssd1677Model(int w, int h, PingPong pp) : _pp(pp), _pingPong(pp == PingPong::OnInOtp || pp == PingPong::OnNoSwap) {
     init(w, h);
     _ram[0].assign(planeBytes(), 0xFF);
     _ram[1].assign(planeBytes(), 0xFF);
@@ -53,9 +57,10 @@ class Ssd1677Model : public PanelModel {
   const Bytes& bwRam() const { return _ram[0]; }
   const Bytes& redRam() const { return _ram[1]; }
 
-  // What 0x2D (read display option, P 30/47) answers: 11 bytes, byte 6 is 0x37's F.
+  // What 0x2D (read display option, P 30/47) answers: 11 bytes, byte 6 is 0x37's F. 0x27: a dummy, then the plane.
   uint8_t readRegister(uint8_t command, int index) const {
     if (_pp == PingPong::Unreadable) return 0xFF;  // an SDA nobody drives
+    if (command == 0x27) return index == 0 ? 0x00 : readRam(index - 1);
     if (command != 0x2D) return 0x00;
     if (index % 11 == 6) return _pingPong ? 0x40 : 0x00;
     return uint8_t(0x10 + index % 11);  // any stable bytes that are not all 0xFF
@@ -89,6 +94,9 @@ class Ssd1677Model : public PanelModel {
         _lut = b;
         _lutFromRegister = true;
         break;
+      case 0x41:
+        if (!b.empty()) _readPlane = b[0] & 0x01;
+        break;
       case 0x37:
         // 10 bytes A..J; F is the sixth. Only a panel whose option register takes the write changes.
         if (b.size() >= 6 && _pp == PingPong::OffSettable) _pingPong = (b[5] & 0x40) != 0;
@@ -121,6 +129,16 @@ class Ssd1677Model : public PanelModel {
       for (int c = 0; c < wBytes && i < b.size(); ++c)
         _ram[plane][size_t(hostTop + r) * widthBytes + xLo / 8 + c] = b[i++];
     if (i < b.size()) warn("RAM write longer than its window");
+  }
+
+  // Byte k of the window, in the order writeRam() fills it.
+  uint8_t readRam(int k) const {
+    const int xLo = _x0 < _x1 ? _x0 : _x1, xHi = _x0 < _x1 ? _x1 : _x0;
+    const int yHi = _y0 > _y1 ? _y0 : _y1, yLo = _y0 > _y1 ? _y1 : _y0;
+    const int wBytes = (xHi - xLo + 1) / 8, rows = yHi - yLo + 1;
+    const int hostTop = height - 1 - yHi;
+    if (wBytes <= 0 || rows <= 0 || hostTop < 0 || xLo / 8 + wBytes > widthBytes || k >= wBytes * rows) return 0xFF;
+    return _ram[_readPlane][size_t(hostTop + k / wBytes) * widthBytes + xLo / 8 + k % wBytes];
   }
 
   static Bytes option(const Bytes& ram, uint8_t opt) {
@@ -184,7 +202,7 @@ class Ssd1677Model : public PanelModel {
         applyRows(act, old, next, note);
       }
     }
-    if (_pingPong && (_ctrl2 & 0x08)) std::swap(_ram[0], _ram[1]);  // A-SSD-2
+    if (_pingPong && _pp != PingPong::OnNoSwap && (_ctrl2 & 0x08)) std::swap(_ram[0], _ram[1]);  // A-SSD-2
   }
 
   void applyRows(const std::array<Act, 4>& act, const Bytes& old, const Bytes& next, const char* note) {
@@ -222,6 +240,7 @@ class Ssd1677Model : public PanelModel {
   PingPong _pp;
   bool _pingPong;
   Bytes _ram[2];
+  int _readPlane = 0;
   int _x0 = 0, _x1 = 0, _y0 = 0, _y1 = 0;
   uint8_t _ctrl1 = 0x00, _ctrl2 = 0xFF;
   Bytes _lut;

@@ -1,6 +1,6 @@
 // Xteink X4 units with the SSD1677 (env default, flavour c3): Board::XteinkX4, DisplayController::SSD1677,
-// 800x480, the default driver config (Ssd1677Driver.cpp:1621-1655). Four boards, one per answer the display option
-// register can give Ssd1677Driver::enableRamPingPong (Ssd1677Driver.cpp:1504-1544).
+// 800x480, the default driver config. One board per answer the display option register can give
+// Ssd1677Driver::enableRamPingPong(), and one whose register reads on while the planes never swap.
 #pragma once
 #include "Sim.h"
 #include "models/Ssd1677Model.h"
@@ -48,6 +48,9 @@ inline const RegisterBoard kX4PpOff([] {
 });
 inline const RegisterBoard kX4PpUnreadable([] {
   return std::make_unique<X4Ssd1677Board>(Ssd1677Model::PingPong::Unreadable, "pp-unread", "off, register unreadable");
+});
+inline const RegisterBoard kX4PpNoSwap([] {
+  return std::make_unique<X4Ssd1677Board>(Ssd1677Model::PingPong::OnNoSwap, "pp-noswap", "reads on, never swaps");
 });
 #endif
 
