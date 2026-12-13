@@ -11,8 +11,10 @@
 #include <base64.h>
 #include <esp_heap_caps.h>
 #include <esp_wifi.h>
+#include <strings.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -443,6 +445,57 @@ int HttpDownloader::request(const char* method, const std::string& url, const He
   LOG_DBG("HTTP", "%s %s -> %d (insecure=%d)", method, url.c_str(), rc,
           static_cast<int>(http.lastConnectionWasInsecure()));
   return rc;
+}
+
+HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url, const char* contentType,
+                                                         const std::string_view body, const std::string& destPath,
+                                                         ProgressCallback progress, const TlsPolicy tls,
+                                                         int* httpStatus) {
+  const std::string partPath = partPathFor(destPath);
+  FsFile file;
+  if (!Storage.openFileForWrite("HTTP", partPath.c_str(), file)) {
+    LOG_ERR("HTTP", "Failed to open file for writing: %s", partPath.c_str());
+    return FILE_ERROR;
+  }
+
+  size_t total = 0;
+  size_t written = 0;
+  bool writeFailed = false;
+  bool aborted = false;
+  const auto onHeader = [&total](const std::string& name, const std::string& value) {
+    if (name.size() == 14 && strncasecmp(name.c_str(), "Content-Length", 14) == 0) {
+      total = static_cast<size_t>(strtoul(value.c_str(), nullptr, 10));
+    }
+  };
+  const auto onData = [&](const int status, const uint8_t* data, const size_t len) {
+    if (status != 200) return true;  // an error page: read past, never kept
+    if (file.write(data, len) != len) {
+      writeFailed = true;
+      return false;
+    }
+    written += len;
+    if (progress && !progress(static_cast<unsigned int>(written), static_cast<unsigned int>(total))) {
+      aborted = true;
+      return false;
+    }
+    return true;
+  };
+  const int status = request("POST", url, {{"Content-Type", contentType}}, body, onHeader, onData, tls);
+  if (httpStatus) *httpStatus = status > 0 ? status : 0;
+
+  DownloadError result = OK;
+  if (aborted) {
+    result = ABORTED;
+  } else if (writeFailed) {
+    LOG_ERR("HTTP", "Failed to write %s", partPath.c_str());
+    result = FILE_ERROR;
+  } else if (status == 401 || status == 403) {
+    result = AUTH_ERROR;
+  } else if (status != 200) {
+    LOG_ERR("HTTP", "POST %s -> %d", url.c_str(), status);
+    result = HTTP_ERROR;
+  }
+  return finishFileDownload(result, destPath, file, written);
 }
 
 HttpDownloader::DownloadError HttpDownloader::downloadToFile(Session& session, const std::string& url,
