@@ -1,5 +1,5 @@
 #pragma once
-#include <OpdsParser.h>
+#include <OpdsEntry.h>
 #include <TlsPolicy.h>
 
 #include <atomic>
@@ -13,7 +13,7 @@
 #include "OpdsServerStore.h"
 
 /**
- * Activity for browsing and downloading books from an OPDS server.
+ * Activity for browsing and downloading books from an OPDS server, OPDS 1.x (Atom) or 2.0 (JSON).
  * Supports navigation through catalog hierarchy and downloading EPUBs.
  */
 class OpdsBookBrowserActivity final : public Activity {

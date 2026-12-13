@@ -1,12 +1,13 @@
 #pragma once
 
+#include <Print.h>
 #include <Stream.h>
 
-#include "OpdsParser.h"
-
+// A feed parser (OpdsFeedParser, or either of its two) as the Stream a download writes into. The
+// parser is flushed, the end of its document, when this goes.
 class OpdsParserStream : public Stream {
  public:
-  explicit OpdsParserStream(OpdsParser& parser);
+  explicit OpdsParserStream(Print& parser);
 
   // These functions are not implemented for this stream
   int available() override;
@@ -19,5 +20,5 @@ class OpdsParserStream : public Stream {
   ~OpdsParserStream() override;
 
  private:
-  OpdsParser& parser;
+  Print& parser;
 };

@@ -4,7 +4,8 @@
 #include <cstdint>
 
 // Ported from crosspoint-reader/crosspoint-reader (MIT),
-// initially authored in PR #1810 by znelson and contributors.
+// initially authored in PR #1810 by znelson and contributors. \uXXXX decoding ported from the
+// Free-Ink SDK's JsonSax (libs/network/JsonSax, Justin Mitchell, CrossPoint PR #3629).
 struct JsonCallbacks {
   void* ctx;
   void (*onKey)(void* ctx, const char* key, size_t len);
@@ -59,6 +60,9 @@ class StreamingJsonParser {
 
   void appendToken(char c);
   void emitToken();
+  void appendUtf8(uint32_t codepoint);
+  void finishUnicodeEscape();
+  void flushPendingSurrogate();
 
   bool inArray() const { return nestingDepth > 0 && nestingStack[nestingDepth - 1] == Container::ARRAY; }
 
@@ -77,4 +81,10 @@ class StreamingJsonParser {
   char literalExpected[6];
   uint8_t literalLen;
   uint8_t literalPos;
+
+  // A \uXXXX escape is decoded to UTF-8 (RFC 8259 7), a UTF-16 surrogate pair to one code point. A
+  // lone surrogate becomes U+FFFD.
+  uint8_t unicodeDigitsLeft;
+  uint16_t unicodeValue;
+  uint16_t pendingHighSurrogate;
 };

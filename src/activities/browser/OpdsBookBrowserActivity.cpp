@@ -8,6 +8,8 @@
 #include <JsonFile.h>
 #include <JsonText.h>
 #include <Logging.h>
+#include <OpdsFeedParser.h>
+#include <OpdsSearchTemplate.h>
 #include <OpdsStream.h>
 #include <OpenSearchDescription.h>
 #include <WiFi.h>
@@ -166,6 +168,18 @@ OpdsEntry readEntryFromCache(HalFile& f) {
     entry.acquisitionLinks.push_back(std::move(link));
   }
   return entry;
+}
+
+// A feed's relative links are relative to the feed (RFC 3986 5.2), not to the catalog's first URL:
+// a feed in another folder names its siblings as "next.json". Made absolute before the entry is
+// cached, so every later use (open, download, cover) has the right one.
+void resolveEntryLinks(OpdsEntry& entry, const std::string& feedUrl) {
+  const auto resolve = [&feedUrl](std::string& href) {
+    if (!href.empty()) href = UrlUtils::buildUrl(feedUrl, href);
+  };
+  resolve(entry.href);
+  resolve(entry.imageHref);
+  for (auto& link : entry.acquisitionLinks) resolve(link.href);
 }
 
 // Per-server discovery cache (/.crosspoint/opds_XXXXXXXX_disc.json):
@@ -796,7 +810,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   std::string url = (path.find("http") == 0) ? path : UrlUtils::buildUrl(server.url, path);
   LOG_DBG("OPDS", "Fetching: %s", url.c_str());
 
-  OpdsParser parser;
+  OpdsFeedParser parser;
   HalFile cacheFile;
 
   if (!Storage.openFileForWrite("OPDS", "/.tmp_opds_cache.dat", cacheFile)) {
@@ -807,7 +821,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     return;
   }
 
-  parser.onEntryParsed = [&](const OpdsEntry& entry) {
+  parser.onEntryParsed = [&](OpdsEntry entry) {
     if (entryOffsets.size() >= MAX_FEED_ENTRIES) {
       if (!feedCapped) {
         feedCapped = true;
@@ -815,6 +829,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
       }
       return;  // drop the excess rather than grow the offset index unbounded
     }
+    resolveEntryLinks(entry, url);
     uint32_t offset = cacheFile.position();
     entryOffsets.push_back(offset);
     writeEntryToCache(cacheFile, entry);
@@ -836,7 +851,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     }
   }
 
-  if (!parser) {
+  if (parser.error()) {
     state = BrowserState::ERROR;
     errorMessage = tr(STR_PARSE_FEED_FAILED);
     requestUpdate();
@@ -848,6 +863,10 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   // truncated. Log it so field cases that exceed the bounds are diagnosable.
   if (const uint32_t trunc = parser.truncationFlags()) {
     LOG_ERR("OPDS", "Feed parse truncated some fields (flags=0x%lx)", static_cast<unsigned long>(trunc));
+  }
+  // The JSON tokenizer's counterpart: a value longer than its buffer (a link, a title) is dropped.
+  if (const uint32_t dropped = parser.droppedValues()) {
+    LOG_ERR("OPDS", "OPDS 2.0 feed: %lu values too long to read", static_cast<unsigned long>(dropped));
   }
 
   searchTemplate = parser.getSearchTemplate();
@@ -1168,28 +1187,9 @@ void OpdsBookBrowserActivity::performSearch(const std::string& query) {
     return;
   }
 
-  auto urlEncode = [](const std::string& s) {
-    std::string out;
-    out.reserve(s.size() * 3);
-    for (unsigned char c : s) {
-      if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~')
-        out += static_cast<char>(c);
-      else {
-        char buf[4];
-        snprintf(buf, sizeof(buf), "%%%02X", c);
-        out += buf;
-      }
-    }
-    return out;
-  };
-
-  std::string url = searchTemplate;
-  const std::string placeholder = "{searchTerms}";
-  const size_t pos = url.find(placeholder);
-  if (pos != std::string::npos) url.replace(pos, placeholder.length(), urlEncode(query));
-
+  // An OpenSearch template from an Atom feed or its description, or an OPDS 2.0 URI template.
   navigationHistory.push_back(currentPath);
-  currentPath = url;
+  currentPath = OpdsSearchTemplate::expand(searchTemplate, OpdsSearchTemplate::percentEncode(query));
   checkAndConnectWifi();
 }
 
