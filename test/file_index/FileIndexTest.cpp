@@ -255,6 +255,45 @@ TEST_F(FileIndexTest, AnEntryArrivingDuringTheBuildIsListedToo) {
   EXPECT_EQ(listed, expected(&byName));
 }
 
+// A build removes only what it made or replaces: each remove searches the index folder on the card.
+TEST_F(FileIndexTest, AFirstBuildInRamRemovesNothing) {
+  populate(240, 12);
+  fs::remove_all(work_ / "fileindex");
+  FileIndex index;
+  const size_t before = HalStorage::removes;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &notHidden, 0));
+  EXPECT_EQ(HalStorage::removes - before, 0u);
+}
+
+TEST_F(FileIndexTest, ARebuildRemovesTheIndexItReplaces) {
+  populate(240, 12);
+  fs::remove_all(work_ / "fileindex");
+  {
+    FileIndex index;
+    ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &notHidden, 0));
+  }
+  std::ofstream(work_ / "books" / "Late.epub", std::ios::binary) << "x";
+  FileIndex index;
+  const size_t before = HalStorage::removes;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &notHidden, 0));
+  EXPECT_EQ(HalStorage::removes - before, 1u);
+  EXPECT_EQ(index.totalCount(), 333u);
+}
+
+TEST_F(FileIndexTest, ABuildOnTheCardRemovesItsRunFiles) {
+  populate(240, 12);
+  const HostLargestFreeBlock block(1024);
+  fs::remove_all(work_ / "fileindex");
+  FileIndex index;
+  const size_t before = HalStorage::removes;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &notHidden, 0));
+  // runs.a and runs.b, and the large tied group's two files once it is ordered.
+  EXPECT_EQ(HalStorage::removes - before, 4u);
+  size_t files = 0;
+  for (const auto& entry : fs::directory_iterator(work_ / "fileindex")) files += entry.is_regular_file() ? 1 : 0;
+  EXPECT_EQ(files, 1u);
+}
+
 TEST_F(FileIndexTest, EachFilterKeepsItsOwnIndexFile) {
   populate(10, 2);
   EXPECT_FALSE(FileIndex::existsFor(folder_.c_str(), 0));

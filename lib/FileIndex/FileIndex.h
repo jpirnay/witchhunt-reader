@@ -156,6 +156,7 @@ class FileIndex {
   HalFile idxFile;  // kept open read-only while browsing
   IndexHeader hdr{};
   bool opened = false;
+  bool idxOnCard = false;  // the last check found an index file for idxPath, current or not
   char idxPath[64] = {0};
   std::unique_ptr<char[]> nameBuf;  // shared 512B name buffer for scans/lookups
 

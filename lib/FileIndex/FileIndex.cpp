@@ -193,6 +193,10 @@ struct FileIndex::BuildState {
   char runsPathA[48] = {0};
   char runsPathB[48] = {0};
   const char* finalRunsPath = nullptr;  // scratch file holding the single sorted run
+  // The run files this build made, the only ones it removes: each remove is a search of the index
+  // folder, some 15 ms on an X3.
+  bool madeRunsA = false;
+  bool madeRunsB = false;
   std::unique_ptr<RunRecord[]> chunk;
   // Where pass A gathers a run: `wholeRun` when the heap had room for more than
   // a chunk, else `chunk`. `runCap` records make a run; the merge starts from it.
@@ -311,6 +315,7 @@ bool FileIndex::scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& si
 bool FileIndex::loadExisting(const char* dirPath, SortMode sortMode, uint32_t signature, uint32_t dirs,
                              uint32_t files) {
   auto file = Storage.open(idxPath);
+  idxOnCard = static_cast<bool>(file);
   if (!file) return false;
 
   IndexHeader h{};
@@ -396,6 +401,7 @@ bool FileIndex::flushChunk(BuildState& bs) {
       LOG_ERR("FIDX", "cannot open %s", bs.runsPathA);
       return false;
     }
+    bs.madeRunsA = true;
   }
 
   sortRun(bs, false);
@@ -491,8 +497,6 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
   snprintf(bs.tmpPath, sizeof(bs.tmpPath), "%s.tmp", idxPath);
   snprintf(bs.runsPathA, sizeof(bs.runsPathA), "%s/runs.a", INDEX_DIR);
   snprintf(bs.runsPathB, sizeof(bs.runsPathB), "%s/runs.b", INDEX_DIR);
-  Storage.remove(TIES_PATH_A);
-  Storage.remove(TIES_PATH_B);
 
   RunRecord* chunkPtr = new (std::nothrow) RunRecord[CHUNK_ENTRIES];
   char* nameAPtr = new (std::nothrow) char[NAME_BUF_SIZE];
@@ -663,17 +667,23 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
     return false;
   }
 
-  // Atomic swap-in; a power loss before the rename just leaves stale scratch
-  Storage.remove(idxPath);
-  if (!Storage.rename(bs.tmpPath, idxPath)) {
+  // Atomic swap-in; a power loss before the rename just leaves stale scratch, which the next build
+  // that needs those files empties. A first build has no index to replace: a remove would only
+  // search the folder for it.
+  if (idxOnCard) Storage.remove(idxPath);
+  bool renamed = Storage.rename(bs.tmpPath, idxPath);
+  if (!renamed && !idxOnCard) {
+    Storage.remove(idxPath);  // there after all, though the check could not open it
+    renamed = Storage.rename(bs.tmpPath, idxPath);
+  }
+  if (!renamed) {
     LOG_ERR("FIDX", "rename to %s failed", idxPath);
     cleanupScratch();
     return false;
   }
-  Storage.remove(bs.runsPathA);
-  Storage.remove(bs.runsPathB);
-  Storage.remove(TIES_PATH_A);
-  Storage.remove(TIES_PATH_B);
+  // The tie files went when their group was done (finishTieGroup).
+  if (bs.madeRunsA) Storage.remove(bs.runsPathA);
+  if (bs.madeRunsB) Storage.remove(bs.runsPathB);
 
   idxFile = Storage.open(idxPath);
   if (!idxFile) {
@@ -692,6 +702,7 @@ bool FileIndex::mergeRuns(BuildState& bs, uint32_t recordCount) {
   uint32_t runLen = bs.runCap;
   uint32_t runCount = bs.runCount;
 
+  bs.madeRunsB = runCount > 1;
   while (runCount > 1) {
     // Two read cursors on the input (read-only, independent positions) and one
     // sequential writer on the other scratch file
@@ -1102,8 +1113,7 @@ bool FileIndex::writeOffsets(BuildState& bs, uint32_t recordCount) {
     } else if (!usesScratch && groupCount < CHUNK_ENTRIES) {
       bs.chunk[groupCount++] = current;
     } else if (!usesScratch) {
-      Storage.remove(TIES_PATH_A);
-      Storage.remove(TIES_PATH_B);
+      // Emptied as opened, as ties.b is by each merge pass: a stale one from a cut build needs no remove.
       tieOut = Storage.open(TIES_PATH_A, O_RDWR | O_CREAT | O_TRUNC);
       if (!tieOut) {
         LOG_ERR("FIDX", "cannot open tie scratch");

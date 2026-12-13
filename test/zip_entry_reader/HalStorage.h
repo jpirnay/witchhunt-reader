@@ -555,7 +555,10 @@ class HalStorage {
     std::error_code ec;
     return recursive ? std::filesystem::create_directories(path, ec) : std::filesystem::create_directory(path, ec);
   }
+  // Removes asked for, there or not: on the device each searches its folder.
+  static inline size_t removes = 0;
   bool remove(const char* path) {
+    ++removes;
     folders_.forget(path);
     if (HalFile::isOpenPath(path)) HalFile::removedWhileOpen.emplace_back(path);
     // error_code form: Windows refuses to unlink an open file and the throwing form would terminate the test.
