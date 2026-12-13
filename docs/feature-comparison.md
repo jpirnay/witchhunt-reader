@@ -186,7 +186,6 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Sleep screen: image order | ✅ random or sequential | ⚠️ random only |
 | Wi-Fi with a login page (hotel, train) | ✅ detects it, shows a QR code to log in | ❌ |
 | OPDS catalogs | ✅ OPDS 1 and 2 (2 in development builds), search, up to 8 servers | ✅ OPDS 1 and 2, search, up to 8 servers |
-| Library loans (Readium LCP) from OPDS | ❌ not yet: built in, comes on once the Free-Ink LCP service it uses is certified | ❌ not yet: its loans go through the same Free-Ink service |
 | Protected books: what the reader keeps of one on the card | ✅ enciphered, readable on this reader only | ⚠️ the chapters, laid-out pages and pictures, in the clear |
 | Edit a book's title, author and cover in the web interface | ✅ | ❌ |
 | Plugins | ⚠️ in the web interface only | ✅ on the device and in the web interface |
