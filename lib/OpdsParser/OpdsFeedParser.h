@@ -26,6 +26,8 @@ class OpdsFeedParser final : public Print {
 
   // Set before the first write; handed to whichever parser the body picks.
   std::function<void(OpdsEntry)> onEntryParsed;
+  // Set before the first write; handed on as onEntryParsed is (OpdsParser::offerLoans).
+  bool offerLoans = false;
 
   size_t write(uint8_t c) override;
   size_t write(const uint8_t* data, size_t length) override;

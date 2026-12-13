@@ -14,9 +14,10 @@ struct Parsed {
   std::string searchTemplate;
 };
 
-Parsed parse(const std::vector<std::string>& chunks) {
+Parsed parse(const std::vector<std::string>& chunks, const bool offerLoans = false) {
   Parsed out;
   OpdsFeedParser parser;
+  parser.offerLoans = offerLoans;
   parser.onEntryParsed = [&](OpdsEntry e) { out.entries.push_back(std::move(e)); };
   for (const auto& chunk : chunks) parser.write(reinterpret_cast<const uint8_t*>(chunk.data()), chunk.size());
   parser.flush();
@@ -91,4 +92,30 @@ TEST(OpdsFeedParser, AnEmptyBodyIsAnError) {
 TEST(OpdsFeedParser, NeitherKindIsAnError) {
   EXPECT_TRUE(parse({"<html><body>Login</body>"}).error);
   EXPECT_TRUE(parse({"{\"navigation\": ["}).error);
+}
+
+// The switch reaches whichever parser the body picks.
+TEST(OpdsFeedParser, LoansAreOfferedToEitherParserOnlyWhenAsked) {
+  const std::string atom = R"(<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>Atom Loan</title>
+    <link rel="http://opds-spec.org/acquisition/borrow" type="application/vnd.readium.lcp.license.v1.0+json"
+          href="/a.lcpl"/>
+  </entry>
+</feed>)";
+  const std::string json = R"({"metadata":{"title":"Loans"},"publications":[{"metadata":{"title":"JSON Loan"},
+  "links":[{"rel":"http://opds-spec.org/acquisition/borrow","href":"/j.lcpl",
+            "type":"application/vnd.readium.lcp.license.v1.0+json"}]}]})";
+  for (const std::string& feed : {atom, json}) {
+    const Parsed offered = parse({feed}, true);
+    ASSERT_FALSE(offered.error);
+    ASSERT_EQ(offered.entries.size(), 1u);
+    ASSERT_EQ(offered.entries[0].acquisitionLinks.size(), 1u);
+    EXPECT_EQ(offered.entries[0].acquisitionLinks[0].formatKey, "lcp");
+
+    const Parsed hidden = parse({feed});
+    ASSERT_FALSE(hidden.error);
+    for (const auto& entry : hidden.entries) EXPECT_TRUE(entry.acquisitionLinks.empty());
+  }
 }

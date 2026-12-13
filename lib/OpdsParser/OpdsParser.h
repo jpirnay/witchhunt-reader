@@ -63,6 +63,10 @@ class OpdsParser final : public Print {
   void clear();
 
   std::function<void(OpdsEntry)> onEntryParsed;
+  // Set before the first write. Whether a loan's LCP license is a download (format "lcp"). Off (the
+  // default), it is a type the reader does not open: a build without the LCP release key, whose
+  // loans the service refuses, leaves it off (src/network/LcpClient.h).
+  bool offerLoans = false;
 
  private:
   static void startElement(void* userData, const char* name, const char** atts);

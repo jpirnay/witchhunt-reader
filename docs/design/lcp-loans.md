@@ -12,8 +12,10 @@ reader's own key. From there the book opens as every protected book does (D1, `l
    (`OpdsAcquisition::LCP_LICENSE_TYPE`) as format `lcp`, saved as `.epub`, under any acquisition rel: a library's
    borrow link is the loan itself. The OPDS 2.0 parser otherwise takes direct rels only. The format picker labels it
    "EPUB (LCP)".
-2. **The gate.** A build without a release key cannot enrol, so the browser says so before fetching anything
-   (`LcpClient::officialBuild()`).
+2. **The gate.** A build without a release key cannot enrol, so it offers no loan: the browser leaves the parsers'
+   `offerLoans` off (`LcpClient::officialBuild()`), and a license reads as a type the reader does not open, as before
+   loans existed. `downloadBook()` checks the key again before fetching anything; in a build without one that check is
+   what lets the compiler drop the whole flow.
 3. **The license.** Fetched with the catalog's login and TLS policy through a file under `/.crosspoint/`: a download
    comes in Range chunks on the C3's tight heap, and a file's size is known before it is read in (at most 32 KB, and
    only if the heap holds the block). `lcp::parseLicense()` takes the id, provider, profile and passphrase hint, and

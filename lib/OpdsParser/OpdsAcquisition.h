@@ -17,8 +17,13 @@ bool isDirectRel(const char* rel);
 // An OpdsAcquisitionLink if type and href name a format the reader opens, otherwise an empty one
 // (formatKey ""). A direct download whose type names no format (none, empty, or the generic
 // application/octet-stream) is judged by the file name its href ends in instead. An LCP license is
-// format "lcp", saved as the EPUB it unlocks.
-OpdsAcquisitionLink supportedLink(const char* type, const char* href, bool directDownload);
+// format "lcp", saved as the EPUB it unlocks, when offerLoans; otherwise it is a type the reader
+// does not open.
+OpdsAcquisitionLink supportedLink(const char* type, const char* href, bool directDownload, bool offerLoans);
+
+// A link the feed parsers take under any acquisition rel: a loan's license, when loans are offered.
+// The license is the loan, so a borrow rel leads to the book here, not to a loan page.
+bool isOfferedLoan(const char* type, bool offerLoans);
 
 // True when entry already lists a download of candidate's href (trailing slashes aside).
 bool hasEquivalentLink(const OpdsEntry& entry, const OpdsAcquisitionLink& candidate);

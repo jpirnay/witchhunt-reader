@@ -820,6 +820,8 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   LOG_DBG("OPDS", "Fetching: %s", url.c_str());
 
   OpdsFeedParser parser;
+  // Without the release key the LCP service enrols no reader, so a loan is not offered at all.
+  parser.offerLoans = LcpClient::officialBuild();
   HalFile cacheFile;
 
   if (!Storage.openFileForWrite("OPDS", "/.tmp_opds_cache.dat", cacheFile)) {

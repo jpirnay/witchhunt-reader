@@ -62,7 +62,12 @@ bool isDirectRel(const char* rel) {
   return tail[0] == '\0' || strcmp(tail, "/open-access") == 0;
 }
 
-OpdsAcquisitionLink supportedLink(const char* type, const char* href, const bool directDownload) {
+bool isOfferedLoan(const char* type, const bool offerLoans) {
+  return offerLoans && type && strcmp(type, LCP_LICENSE_TYPE) == 0;
+}
+
+OpdsAcquisitionLink supportedLink(const char* type, const char* href, const bool directDownload,
+                                  const bool offerLoans) {
   if (!href || href[0] == '\0') {
     return {};
   }
@@ -79,7 +84,7 @@ OpdsAcquisitionLink supportedLink(const char* type, const char* href, const bool
   // `/opds/book/123/kepub/`. Trim it so suffix checks work on the final segment.
   const std::string_view trimmedHref = trimmedHrefView(href);
 
-  if (strcmp(type, LCP_LICENSE_TYPE) == 0) {
+  if (isOfferedLoan(type, offerLoans)) {
     return {href, type, "lcp", ".epub"};
   }
 
