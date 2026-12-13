@@ -77,6 +77,7 @@
 #include "activities/boot_sleep/SleepActivity.h"
 #include "activities/reader/KOReaderAutoSync.h"
 #include "activities/reader/KOReaderSyncWorker.h"
+#include "activities/reader/ReaderUtils.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -2633,6 +2634,10 @@ void loop() {
       }
       switch (action) {
         case BA::BTN_GO_HOME:
+          // From a book's page (its bars, note or drawer over it or not), Home comes up with the clean refresh Back
+          // gives it: the reader's onExit() arms one only after an anti-aliased page, and a FAST over a B/W page left
+          // the X4 a ghost of it (#1115).
+          if (activityManager.readerOrItsOverlayOnTop()) ReaderUtils::enforceExitFullRefresh(renderer);
           activityManager.goHome();
           break;
         case BA::BTN_BACK:
