@@ -61,7 +61,7 @@ caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KORe
 device, a system information screen and grouped settings. The June summary named right-to-left text as
 the one capability Witch Reader lacked; that no longer holds.
 
-For a broader reader's guide comparing **Witch Reader** with **CrossPoint**, **[CrossInk](https://github.com/uxjulia/CrossInk)**, and **[Matcha Reader](https://github.com/eszter007/matcha-reader)** — with X3 screenshots of complex-script shaping, Hebrew/Arabic RTL, CJK, and vertical Japanese formatting — see [Text Shaping, RTL, CJK & Vertical Formatting](../USER_GUIDE.md#text-shaping-rtl-cjk--vertical-formatting) in the User Guide.
+For a broader reader's guide comparing **Witch Reader** with **CrossPoint**, **[CrossInk](https://github.com/uxjulia/CrossInk)**, and **[Matcha Reader](https://github.com/eszter007/matcha-reader)** — with X3 screenshots of complex-script shaping, Hebrew/Arabic RTL, CJK, and vertical Japanese formatting — see [Text Shaping, RTL, CJK & Vertical Formatting](user-guide/languages-and-fonts.md#text-shaping-rtl-cjk--vertical-formatting) in the User Guide.
 
 Legend: ✅ supported · ⚠️ partial or limited · ❌ not supported.
 

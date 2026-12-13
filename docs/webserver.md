@@ -51,10 +51,10 @@ Open **File Transfer** from the Home screen (if your Home screen does not show i
 | Entry | What it does |
 | ----- | ------------ |
 | **Join a Network** | The reader joins your Wi-Fi. Your computer or phone must be on the same network. Use this whenever you can: the reader can then download things it needs, such as the web interface itself and fonts. |
-| **Calibre Wireless** | Receive books from Calibre's "Connect to device" (see the [User Guide](../USER_GUIDE.md#361-calibre-wireless-transfers)). |
+| **Calibre Wireless** | Receive books from Calibre's "Connect to device" (see the [User Guide](user-guide/transfer-and-sync.md#calibre-wireless-transfers)). |
 | **OPDS Browser** | Browse and download from an online catalog on the reader itself. |
 | **Create Hotspot** | The reader makes its own Wi-Fi network, **CrossPoint-Reader** (open, no password), for when there is no Wi-Fi around. Join it from your phone or computer. The reader has no internet connection in this mode. |
-| **USB Drive** / **USB Transfer** | Copy files over the cable instead (depends on the model; see the [User Guide](../USER_GUIDE.md#36-file-transfer-screen)). |
+| **USB Drive** / **USB Transfer** | Copy files over the cable instead (depends on the model; see the [User Guide](user-guide/transfer-and-sync.md#transfer-methods-at-a-glance)). |
 
 ### Joining a network
 
@@ -292,7 +292,7 @@ The **Home Screen** page arranges the Home screen of the **Lyra Tiles** theme: w
 what each row shows. What you build here is Lyra Tiles' **Custom** layout. Saving it also switches the
 reader to Lyra Tiles with that layout, so you do not have to change anything on the reader. The three
 ready-made layouts (Reader, Dashboard, Gallery) need no web page: choose them under **Settings →
-Display → Home screen → Layout** on the reader (see [Home Screen](../USER_GUIDE.md#31-home-screen) in
+Display → Home screen → Layout** on the reader (see [Home Screen](user-guide/home-and-library.md#home-screen) in
 the User Guide).
 
 A line at the top says what the reader shows now: another theme or another layout (saving switches it
@@ -465,13 +465,13 @@ a font of its script, in three groups. English needs none of them.
 ![Language packs](images/web/fonts-packs.png)
 
 - **Interface languages**: the menus and messages in one language, one pack each (see
-  [Language packs](../USER_GUIDE.md#language-packs)). Install the language you set in Settings; the
+  [Language packs](user-guide/languages-and-fonts.md#language-hyphenation-font--interface-packs)). Install the language you set in Settings; the
   reader uses it from its next start.
 - **Book titles in Chinese, Japanese and Korean**: the interface packs (ChineseUI, ChineseTradUI,
   JapaneseUI, KoreanUI) that draw such titles in the menus. They are not reading fonts: for a book,
   download a font of its script under **Download fonts**.
 - **Hyphenation**: one pack per language; every language but English hyphenates with its pack (see
-  [Hyphenation packs](../USER_GUIDE.md#hyphenation-packs)). **Download** installs one into the reader's
+  [Hyphenation packs](user-guide/languages-and-fonts.md#hyphenation-packs)). **Download** installs one into the reader's
   `/.crosspoint/hyphenation/` folder, and on the X3 and X4 copies it into the reader's flash as well.
 
 **Download** installs a pack, and the number beside **Language packs** in the menu counts the packs with
@@ -545,7 +545,7 @@ account) are made on its card in the web interface. See [Events](./sd-plugins.md
 plugin **Protected Content**: it adds itself to the File Manager, signs in with your Adobe ID, turns the
 `.acsm` file the library or shop gives you into the book, and stores the book's key on the reader. The
 reader does the plugin's cryptography for it, since the browser cannot on this page. See
-[Protected books](../USER_GUIDE.md#protected-books) for what the reader then does.
+[Protected books](user-guide/reading.md#protected-books) for what the reader then does.
 
 ## 12. System Info and Diagnostics
 

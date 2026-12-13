@@ -21,7 +21,7 @@ Related pages:
 - where the shaping memory lands, and the word cache's free tail:
   [memory-allocation-strategy.md](memory-allocation-strategy.md) (§4, Class C; §6, invariants 6 and 10; §8.2);
 - the bytes of a glyph form in the section file: [file-formats.md](file-formats.md) (a line's bidi region);
-- what the reader sees: "Supported Languages" and "Current Limitations" in the [user guide](../USER_GUIDE.md).
+- what the reader sees: [Supported Languages](user-guide/languages-and-fonts.md#supported-languages) and [Current Limitations](user-guide/troubleshooting-and-limitations.md#current-limitations--roadmap) in the [user guide](../USER_GUIDE.md).
 
 ## The layers
 

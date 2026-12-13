@@ -120,7 +120,7 @@ dictionaries work in horizontal and vertical text, automatically switch to the r
 definitions (with the **IPA phonetic alphabet** merged into all 26 Noto script families), shape both HTML and plain-text
 Arabic/Indic/Myanmar entries, strip Hebrew niqqud/cantillation and Arabic harakat on retry, and offer "Did you mean?"
 suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossInk and Matcha Reader, see
-**[Text Shaping, RTL, CJK & Vertical Formatting](USER_GUIDE.md#text-shaping-rtl-cjk--vertical-formatting)**.
+**[Text Shaping, RTL, CJK & Vertical Formatting](docs/user-guide/languages-and-fonts.md#text-shaping-rtl-cjk--vertical-formatting)**.
 
 ## What this reader does differently
 
@@ -153,7 +153,7 @@ suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossIn
 * The most memory efficient reader might still be [MicroReader](https://github.com/CidVonHighwind/microreader) by CidVonHighwind
 * PDF and MOBI books; Thai, Lao, Khmer and Tibetan; Nastaliq for Urdu and kashida justification for Arabic.
 * Indic and Burmese book titles outside the reader draw in the font of the last book read, and are left out when it lacks
-  their script; hyphenation for Romanian and Kazakh. The full list: **[Current Limitations](USER_GUIDE.md#7-current-limitations--roadmap)**.
+  their script; hyphenation for Romanian and Kazakh. The full list: **[Current Limitations](docs/user-guide/troubleshooting-and-limitations.md#current-limitations--roadmap)**.
 
 All of them have their strengths and constraints (as has Witch reader), so they deserve a testrun before you decide which one is right for you
 
