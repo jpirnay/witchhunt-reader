@@ -21,6 +21,13 @@ namespace {
 
 bool notHidden(const char* name, bool /*isDir*/, HalFile& /*entry*/) { return name[0] != '.'; }
 
+// Counts what it is asked: a folder read through it shows here.
+int countedAsks = 0;
+bool countedNotHidden(const char* name, bool isDir, HalFile& entry) {
+  ++countedAsks;
+  return notHidden(name, isDir, entry);
+}
+
 // Leaves "Late.epub" out the first time it is asked, as if the book arrived between the index's scan
 // and its build.
 int lateAsked = 0;
@@ -292,6 +299,72 @@ TEST_F(FileIndexTest, ABuildOnTheCardRemovesItsRunFiles) {
   size_t files = 0;
   for (const auto& entry : fs::directory_iterator(work_ / "fileindex")) files += entry.is_regular_file() ? 1 : 0;
   EXPECT_EQ(files, 1u);
+}
+
+// An index this session built or found current is opened again, at the same stamp, without its
+// folder being read: the stamp says nothing on the card changed since.
+TEST_F(FileIndexTest, AnIndexCheckedAtTheSameStampIsOpenedWithoutReadingTheFolder) {
+  populate(90, 3);
+  const FileIndex::SessionStamp stamp{true, 7};
+  {
+    FileIndex index;
+    ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0, {}, stamp));
+  }
+  countedAsks = 0;
+  FileIndex index;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0, {}, stamp));
+  EXPECT_EQ(countedAsks, 0);
+  EXPECT_EQ(index.totalCount(), 123u);
+}
+
+// Another stamp (the card changed, or the rules did): the folder is read, and what changed is listed.
+TEST_F(FileIndexTest, AnotherStampReadsTheFolderAgain) {
+  populate(90, 3);
+  {
+    FileIndex index;
+    ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0, {}, {true, 7}));
+  }
+  std::ofstream(work_ / "books" / "Late.epub", std::ios::binary) << "x";
+  countedAsks = 0;
+  FileIndex index;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0, {}, {true, 8}));
+  EXPECT_EQ(countedAsks, 2 * 124);  // the scan and the rebuild
+  EXPECT_EQ(index.totalCount(), 124u);
+}
+
+TEST_F(FileIndexTest, WithoutAStampTheFolderIsReadEachTime) {
+  populate(90, 3);
+  {
+    FileIndex index;
+    ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0, {}, {true, 7}));
+  }
+  countedAsks = 0;
+  FileIndex index;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0));
+  EXPECT_EQ(countedAsks, 123);
+}
+
+// The memory is of an index file, not of a folder: one gone since is built again, and another sort
+// mode is not taken for the one checked.
+TEST_F(FileIndexTest, AnIndexGoneSinceItsCheckIsBuiltAgain) {
+  populate(90, 3);
+  const FileIndex::SessionStamp stamp{true, 7};
+  {
+    FileIndex index;
+    ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0, {}, stamp));
+  }
+  fs::remove_all(work_ / "fileindex");
+  countedAsks = 0;
+  {
+    FileIndex index;
+    ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0, {}, stamp));
+    EXPECT_EQ(countedAsks, 2 * 123);
+    EXPECT_EQ(index.totalCount(), 123u);
+  }
+  countedAsks = 0;
+  FileIndex bySize;
+  ASSERT_TRUE(bySize.open(folder_.c_str(), FileIndex::SortMode::Size, &countedNotHidden, 0, {}, stamp));
+  EXPECT_EQ(countedAsks, 2 * 123);
 }
 
 TEST_F(FileIndexTest, EachFilterKeepsItsOwnIndexFile) {

@@ -47,10 +47,19 @@ class FileIndex {
     void* user;
   };
 
+  struct SessionStamp {
+    bool known;
+    uint32_t value;
+  };
+
+  // The stamp the last open() was given.
+  static inline SessionStamp lastStamp{false, 0};
+
   // A folder and filter with no index yet is built, and announced; one opened before is taken as current.
   bool open(const char* dirPath, SortMode, AcceptFn acceptFn, const uint8_t filterId,
-            const BuildNotice notice = {nullptr, nullptr}) {
+            const BuildNotice notice = {nullptr, nullptr}, const SessionStamp stamp = {false, 0}) {
     close();
+    lastStamp = stamp;
     if (failOpen) return false;
     if (written.insert({dirPath, filterId}).second && notice.fn != nullptr) notice.fn(notice.user);
     path = dirPath;

@@ -112,6 +112,42 @@ uint32_t packDateTime(HalFile& file) {
 }
 
 // Feed the task watchdog during long SD loops without meaningfully slowing them
+// Indexes this session found current or built, so a revisit opens one without reading its folder
+// again: that read was all a revisit cost, 0.25 s for 300 books and 0.4 s for 300 author folders on
+// an X3. Each is known by its file's name (folder and filter) and sort mode, and holds for one stamp
+// (FileIndex::SessionStamp); what the scan found is kept for the header to be checked against. The
+// folders large enough for an index that a session moves between: eight, the oldest giving way.
+// Only open() touches it, on the loop task.
+struct CheckedIndex {
+  uint32_t idxHash;
+  uint32_t stamp;
+  uint32_t signature;
+  uint32_t dirs;
+  uint32_t files;
+  uint8_t sortMode;
+  bool used;
+};
+constexpr size_t CHECKED_SLOTS = 8;
+CheckedIndex checkedIndexes[CHECKED_SLOTS] = {};
+size_t checkedNext = 0;
+
+CheckedIndex* findChecked(const uint32_t idxHash, const uint8_t sortMode) {
+  for (CheckedIndex& known : checkedIndexes) {
+    if (known.used && known.idxHash == idxHash && known.sortMode == sortMode) return &known;
+  }
+  return nullptr;
+}
+
+void rememberChecked(const uint32_t idxHash, const uint8_t sortMode, const uint32_t stamp, const uint32_t signature,
+                     const uint32_t dirs, const uint32_t files) {
+  CheckedIndex* slot = findChecked(idxHash, sortMode);
+  if (slot == nullptr) {
+    slot = &checkedIndexes[checkedNext];
+    checkedNext = (checkedNext + 1) % CHECKED_SLOTS;
+  }
+  *slot = {idxHash, stamp, signature, dirs, files, sortMode, true};
+}
+
 void maybeYield(uint32_t& counter) {
   if ((++counter & 0xFF) == 0) delay(1);
 }
@@ -234,7 +270,7 @@ bool FileIndex::existsFor(const char* dirPath, const uint8_t filterId) {
 }
 
 bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept, const uint8_t filterId,
-                     const BuildNotice notice) {
+                     const BuildNotice notice, const SessionStamp stamp) {
   close();
   indexPathFor(idxPath, sizeof(idxPath), dirPath, filterId);
 
@@ -247,6 +283,17 @@ bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept, co
     nameBuf = std::unique_ptr<char[]>(ptr);
   }
 
+  const uint32_t idxHash = fnv1a32(idxPath, strlen(idxPath), FNV32_BASIS);
+  const auto mode = static_cast<uint8_t>(sortMode);
+  if (stamp.known) {
+    const CheckedIndex* known = findChecked(idxHash, mode);
+    if (known != nullptr && known->stamp == stamp.value &&
+        loadExisting(dirPath, sortMode, known->signature, known->dirs, known->files)) {
+      LOG_DBG("FIDX", "index for %s checked before (%u dirs, %u files)", dirPath, hdr.dirCount, hdr.fileCount);
+      return true;
+    }
+  }
+
   uint32_t signature = 0, dirs = 0, files = 0, nameBytes = 0;
   if (!scanDirectory(dirPath, accept, signature, dirs, files, nameBytes)) {
     return false;
@@ -254,12 +301,14 @@ bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept, co
 
   if (loadExisting(dirPath, sortMode, signature, dirs, files)) {
     LOG_DBG("FIDX", "index valid for %s (%u dirs, %u files)", dirPath, hdr.dirCount, hdr.fileCount);
-    return true;
+  } else {
+    LOG_INF("FIDX", "building index for %s (%u dirs, %u files)", dirPath, dirs, files);
+    if (notice.fn != nullptr) notice.fn(notice.user);
+    if (!build(dirPath, sortMode, accept, signature, dirs, files, nameBytes)) return false;
   }
-
-  LOG_INF("FIDX", "building index for %s (%u dirs, %u files)", dirPath, dirs, files);
-  if (notice.fn != nullptr) notice.fn(notice.user);
-  return build(dirPath, sortMode, accept, signature, dirs, files, nameBytes);
+  // From the header, which a build writes from its own read of the folder.
+  if (stamp.known) rememberChecked(idxHash, mode, stamp.value, hdr.dirSignature, hdr.dirCount, hdr.fileCount);
+  return true;
 }
 
 void FileIndex::close() {

@@ -494,6 +494,25 @@ TEST_F(FileBrowserModelTest, AFolderWithoutAnIndexIsReadOnlyToTheThreshold) {
   EXPECT_EQ(listedEntryChecks, 64u + 300u);  // INDEX_THRESHOLD, then the index's own read
 }
 
+// The index may take a folder it checked this session on trust only under the same stamp: the
+// card's contents and whether hidden entries are listed, which the filters' answers depend on.
+TEST_F(FileBrowserModelTest, TheIndexIsTrustedOnlyUnderTheFilterRulesItWasCheckedBy) {
+  books(80);
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  ASSERT_TRUE(FileIndex::lastStamp.known);
+  const uint32_t shown = FileIndex::lastStamp.value;
+
+  SETTINGS.showHiddenFiles = !SETTINGS.showHiddenFiles;
+  model.load();
+  SETTINGS.showHiddenFiles = !SETTINGS.showHiddenFiles;
+  EXPECT_NE(FileIndex::lastStamp.value, shown);
+
+  model.load();
+  EXPECT_EQ(FileIndex::lastStamp.value, shown);
+}
+
 // A folder of covers and a few books has an index in All files and none in Books: each view keeps
 // its own, so neither visit makes the other rebuild, and Books still lists it from RAM.
 TEST_F(FileBrowserModelTest, EachViewOfAFolderKeepsItsOwnIndex) {

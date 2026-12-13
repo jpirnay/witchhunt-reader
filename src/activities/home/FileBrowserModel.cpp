@@ -478,7 +478,10 @@ bool FileBrowserModel::openIndex() {
   }
   const FileIndex::SortMode indexSortMode = static_cast<FileIndex::SortMode>(sortMode);
   const IndexFilter modeFilter = indexFilter();
-  if (!fileIndex->open(basepath.c_str(), indexSortMode, modeFilter.accept, modeFilter.id, {&noteSlowLoadFrom, this})) {
+  // The folder counts' stamp: what the filters' answers depend on besides the folder is the card's
+  // contents and whether hidden entries are listed.
+  if (!fileIndex->open(basepath.c_str(), indexSortMode, modeFilter.accept, modeFilter.id, {&noteSlowLoadFrom, this},
+                       {true, countStamp()})) {
     LOG_ERR("FBR", "FileIndex build failed for %s, falling back to in-RAM sort", basepath.c_str());
     fileIndex = nullptr;
     return false;

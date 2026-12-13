@@ -19,8 +19,9 @@
  * Staleness is detected by re-enumerating the directory on open() and hashing
  * (name, size, timestamp, isDir) of every accepted entry into a signature; a
  * mismatch with the stored header (or a different sort mode / filter result)
- * triggers a rebuild. Rebuilds write to a temp file and atomically rename, so
- * a power loss never leaves a corrupt index in place.
+ * triggers a rebuild. An index this session already checked is opened without
+ * the enumeration while the caller's SessionStamp says nothing changed since. Rebuilds write to a temp file and
+ * atomically rename, so a power loss never leaves a corrupt index in place.
  *
  * Layout: [IndexHeader][dir path][records in enumeration order][sorted offsets]
  * The offsets table stores directories first, then files, each section sorted
@@ -62,13 +63,23 @@ class FileIndex {
     void* user;
   };
 
+  // What open() may take on trust. `value` stands for everything the accept function's answers
+  // depend on besides the folder's own entries: what is on the card (HalStorage::contentGeneration)
+  // and the caller's own rules. An index this session found current, or built, under the same
+  // value is opened without its folder being read again. Since boot only, as the generation is: a
+  // card changed while the device was off or asleep is read at the first visit after.
+  struct SessionStamp {
+    bool known;  // false: the folder is read each time
+    uint32_t value;
+  };
+
   // Validate-or-rebuild the index for dirPath. Returns false on IO failure
   // (caller should fall back to a capped in-RAM listing). `filterId` names the
   // index file along with the folder: each filter keeps its own, so two views of
   // one folder (the Library's Books and All files) do not rebuild each other's.
   // Id 0 keeps the name the files had before filters were told apart.
   bool open(const char* dirPath, SortMode sortMode, AcceptFn accept, uint8_t filterId,
-            BuildNotice notice = {nullptr, nullptr});
+            BuildNotice notice = {nullptr, nullptr}, SessionStamp stamp = {false, 0});
   // Whether an index file for this folder and filter is on the card, current or
   // not: the folder was listed through an index before.
   static bool existsFor(const char* dirPath, uint8_t filterId);
