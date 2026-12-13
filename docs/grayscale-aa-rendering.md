@@ -162,7 +162,7 @@ differential.
 |---|---|
 | Page turn (`X3_DRF_fast`) | ~382 ms |
 | AA gray waveform (`X3_DRF`) | ~228 ms |
-| Periodic scrub (`X3_DRF_half`) | ~460 ms |
+| Periodic scrub (`X3_DRF_half`) | ~460 ms; 128 ms more since 2026-12-13 (`_half_diff`) |
 
 ### Invariant that makes this safe
 

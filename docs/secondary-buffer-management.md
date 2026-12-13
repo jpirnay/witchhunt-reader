@@ -134,8 +134,11 @@ below do not ask it yet.
 - **Baseline:** DTM1. After a FAST, HALF or one-pass refresh the controller has already put the frame
   there; `displayFinish()` rewrites it from `fb` only after a full sync (#860). `prev` is ignored.
 - **FAST:** `_fast` bank, differential against DTM1.
-- **HALF:** `_half` bank, WW==BW and WB==BB: every pixel is driven toward its target regardless of
-  DTM1. One short pass, not an inverting clear.
+- **HALF:** `_half_diff` bank: the `_half` drive (WW==BW and WB==BB: every pixel is driven toward its target
+  regardless of DTM1), then 10 more frames for the pixels DTM1 says change. One short pass, not an inverting clear.
+  The extra frames took the Library's dark covers, left on Home after Back as outlines, from -3 of 255 to 0, at
+  128 ms per HALF (685 to 813 ms; jpirnay/freeink-sdk#39, 2026-12-13). The recovery target after a direct gray
+  pass and `scrubToWhite()` keep `_half`: DTM1 does not hold the glass's frame there.
 - **FULL:** DTM1 ← white, `_full` bank, long timing. FULL also runs for any request while
   `_redRamSynced` is false, a resync is pending or boot full-syncs remain.
 - **Full sync (resync):** `_full`, then `_normal` passes and a `_fast` settle: 2177-2198 ms for a `displayBuffer()`
@@ -146,7 +149,7 @@ below do not ask it yet.
     (`GfxRenderer::requestPanelSync()`: sleep screens, Screen Repair) and for a HALF through `displayBuffer()` /
     `refreshDisplay()` that is the first refresh since `begin()` (the boot splash, a Dark Mode wake), keeping its pass.
     `setInverted()` arms one for the first frame in the new polarity.
-  - Every other HALF is the plain `_half`, whichever entry point ships it.
+  - Every other HALF is `_half_diff`, whichever entry point ships it.
 - **Grayscale overlay** (reader AA): LSB → DTM1, MSB → DTM2, `gc` nudge bank.
 - **Grayscale absolute** (sleep cover, BMP viewer): `beginGrayscale(Absolute)` first pushes a real B/W
   base through `displayGrayscaleBase()`; the planes then go out under a bank that leaves WW and BB
@@ -155,14 +158,14 @@ below do not ask it yet.
   `_aa_pre_bw_mid` settle) when `cleanBaseNeeded`; otherwise the gentle `_aa_pre_bw_mid` differential
   against DTM1. Before that differential it scrubs to white (`X3_GRAYBASE_scrub`) when `_grayOnGlass` is set,
   and always for an absolute pass (the sleep cover, the BMP viewer), whatever screen it follows.
-- **`_grayOnGlass`:** set by every gray waveform; cleared only by `_full`, `_half` or
+- **`_grayOnGlass`:** set by every gray waveform; cleared only by `_full`, `_half`, `_half_diff` or
   `grayscaleRevert()`, never by a RAM restore; part of `cleanBaseNeeded`. It keeps a sleep cover after
   AA pages from diffing against greys that are still on the glass.
 - **`cleanupGrayscaleBuffers(bw)`:** DTM1 = DTM2 = `bw`, `_redRamSynced = true`. With `nullptr`:
   `_redRamSynced = false`, so the next push is FULL.
 
 `_redRamSynced` is false only between `displayGray()` and the cleanup that follows it. In normal
-reading every turn is `_fast`, every periodic scrub is `_half`, and `_full` does not run.
+reading every turn is `_fast`, every periodic scrub is `_half_diff`, and `_full` does not run.
 
 ### UC8279d (X3, newer units)
 
