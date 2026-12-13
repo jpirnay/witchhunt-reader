@@ -125,6 +125,25 @@ target_link_libraries(DefinitionFontTest PRIVATE
 
 gtest_discover_tests(DefinitionFontTest)
 
+# The words of a line of a plain definition, as word selection in it takes them: blanks, and a word per Han or kana
+# character.
+add_executable(PlainWordsTest
+  PlainWordsTest.cpp
+  ${REPO_ROOT}/lib/Utf8/Utf8.cpp
+)
+
+target_include_directories(PlainWordsTest PRIVATE
+  ${REPO_ROOT}/src/util
+  ${REPO_ROOT}/lib/Utf8
+)
+
+target_link_libraries(PlainWordsTest PRIVATE
+  crosspoint_test_common
+  GTest::gtest_main
+)
+
+gtest_discover_tests(PlainWordsTest)
+
 # A seeded random oracle for the CJK prefix search: 40 generated dictionaries, checked against tables
 # built from their source data. It owns its own SD root, so it needs no lock against DictionaryTest.
 set(DICT_ORACLE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/sdroot_oracle")

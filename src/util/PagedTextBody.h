@@ -39,6 +39,18 @@ class PagedTextBody {
   // first inside the scan.
   void draw(GfxRenderer& renderer, int page, int x, int y) const;
 
+  // The font the text was laid out in, which draw() draws in.
+  int drawFontId() const { return fontId; }
+  // Page `page` of the styled layout, for word selection to measure and draw in place of draw(): the body's own, valid
+  // until the next layOut() or release(). Null for the plain layout (buildPlainPage()) or a page out of range.
+  const Page* styledPage(int page) const;
+  // Page `page` of the plain layout as a Page, with each word where draw() puts it, so word selection finds the words
+  // of the page the reader was looking at. A CJK character is a word of its own, as on a book page. Null for the styled
+  // layout, a page out of range or no memory. Under RenderLock, as layOut() is: it measures.
+  std::unique_ptr<Page> buildPlainPage(const GfxRenderer& renderer, int page) const;
+  // Gives back everything the layout holds; nothing draws until the next layOut().
+  void release();
+
  private:
   // One wrapped display line: a byte span of `text`. Wrapping keeps lines under the screen width, so uint16_t length is
   // ample.

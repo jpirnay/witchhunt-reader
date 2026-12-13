@@ -4,12 +4,14 @@
 #include <HeapFit.h>
 #include <IndicShaper.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstring>
 
 #include "util/DictHtmlPages.h"
 #include "util/HtmlToPlainText.h"
+#include "util/PlainWords.h"
 
 namespace {
 
@@ -211,6 +213,72 @@ int PagedTextBody::usedHeight(const GfxRenderer& renderer, const int page) const
   const int firstLine = page * linesPerPage;
   const int shown = std::min(linesPerPage, static_cast<int>(lines.size()) - firstLine);
   return std::max(0, shown) * lineHeight;
+}
+
+const Page* PagedTextBody::styledPage(const int page) const {
+  if (pages.empty() || page < 0 || page >= totalPages) return nullptr;
+  return pages[page].get();
+}
+
+std::unique_ptr<Page> PagedTextBody::buildPlainPage(const GfxRenderer& renderer, const int page) const {
+  if (!pages.empty() || page < 0 || page >= totalPages) return nullptr;
+  auto built = makeUniqueNoThrow<Page>();
+  if (!built) {
+    LOG_ERR("PTB", "OOM: a page of words for selection");
+    return nullptr;
+  }
+  const int lineHeight = renderer.getLineHeight(fontId);
+  const int firstLine = page * linesPerPage;
+  const int lastLine = std::min(firstLine + linesPerPage, static_cast<int>(lines.size()));
+  if (lastLine > firstLine) built->elements.reserve(static_cast<size_t>(lastLine - firstLine));
+  for (int i = firstLine; i < lastLine; i++) {
+    const char* const span = text.c_str() + lines[i].start;
+    const size_t length = std::min(static_cast<size_t>(lines[i].len), MAX_LINE_BYTES);
+    size_t count = 0;
+    plain_words::forEach(span, length, [&count](size_t, size_t) { count++; });
+    if (count == 0) continue;
+    // Counted first, so each vector is one block of its final size: a line of CJK runs to some thirty words.
+    if (!heapHasBlockFor(count * sizeof(std::string))) {
+      LOG_ERR("PTB", "No block for the %u words of line %d of a page for selection", static_cast<unsigned>(count),
+              i - firstLine);
+      return nullptr;
+    }
+    std::vector<std::string> words;
+    std::vector<int16_t> xs;
+    words.reserve(count);
+    xs.reserve(count);
+    plain_words::forEach(span, length, [&](const size_t start, const size_t end) {
+      // Where the line's draw puts it: the pen's advance over everything before it on the line. The advance, not
+      // measureSpan's ink width, which leaves out the blank that ends that prefix.
+      char prefix[MAX_LINE_BYTES + 1];
+      memcpy(prefix, span, start);
+      prefix[start] = '\0';
+      xs.push_back(static_cast<int16_t>(renderer.getTextAdvanceX(fontId, prefix, EpdFontFamily::REGULAR)));
+      words.emplace_back(span + start, end - start);
+    });
+    std::vector<EpdFontFamily::Style> styles(count, EpdFontFamily::REGULAR);
+    auto block = makeUniqueNoThrow<TextBlock>(std::move(words), std::move(xs), std::move(styles));
+    if (!block || !block->valid()) {
+      LOG_ERR("PTB", "OOM: line %d of a page of words for selection", i - firstLine);
+      return nullptr;
+    }
+    auto line =
+        PageLine::make(std::move(block), 0, static_cast<int16_t>((i - firstLine) * lineHeight), nullptr, nullptr);
+    if (!line) {
+      LOG_ERR("PTB", "OOM: line %d of a page of words for selection", i - firstLine);
+      return nullptr;
+    }
+    built->elements.push_back(std::move(line));
+  }
+  return built;
+}
+
+void PagedTextBody::release() {
+  std::vector<std::unique_ptr<Page>>().swap(pages);
+  std::vector<Line>().swap(lines);
+  std::string().swap(text);
+  totalPages = 1;
+  linesPerPage = 1;
 }
 
 // Draws page `page`: a styled Page when the HTML layout succeeded, otherwise the
