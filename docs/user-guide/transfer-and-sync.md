@@ -105,6 +105,8 @@ Full credit to CidVonHighwind for the original protocol and tooling. While a tra
 
 Once at least one OPDS server is set up, **File Transfer** lists **OPDS Browser**. It connects to Wi-Fi by itself and opens the catalog; with more than one server, you pick the server first. Books you download are saved to the **Download folder** chosen under **Settings → System → OPDS Servers** (the card's root unless you change it).
 
+The browser reads both kinds of catalog: OPDS 1 (Atom feeds, such as Calibre's) and OPDS 2 (JSON feeds). It tells them apart by itself, so whichever address a server gives works.
+
 ### Setting Up OPDS Servers
 
 Witch Reader supports saving up to 8 OPDS servers and switching between them when browsing catalogs.
@@ -138,6 +140,8 @@ Open a catalog from **File Transfer → OPDS Browser**. The catalog follows **[M
 - A short **Left** opens **Search** when the catalog offers one, and a short **Right** opens **Info** for the selected book. Where either does not apply, that button does nothing on a short press, and its hint shows only the arrow.
 - Hold **Left** / **Right**, or swipe on a touch screen, to page through a long catalog; **Up** / **Down** move one row.
 - **Confirm** opens a folder or downloads a book. When a book comes in several formats, you choose one from a short list that works the same way. A book the catalog offers only in formats the reader cannot open (PDF or MOBI, say) is still listed, with **Format not supported** in place of its author; **Confirm** on it says so in a box, which the next press, tap or swipe takes down.
+- In an OPDS 2 catalog, a group (such as *New* or *Popular*) that has a page of its own is listed as one folder, which opens that page; a group without one has its books listed in place.
+- Library loans protected with **Readium LCP** are not offered yet: such a book is not listed, or is listed with **Format not supported**. The reader is ready for them, and they come on once the Free-Ink LCP service they go through is certified.
 - **Back** from the server list or the top of the catalog returns to File Transfer, with **OPDS Browser** selected; hold **Back** to go Home instead. If the browser had connected to Wi-Fi, it lets go of it on the way, as every Wi-Fi screen does (see **[Leaving a Wi-Fi Screen](#leaving-a-wi-fi-screen)**). A catalog opened from a finished book's author search returns to Home.
 
 ---
