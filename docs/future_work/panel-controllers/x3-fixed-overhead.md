@@ -7,7 +7,7 @@ X-4's other part, calendula-os #215's CDI change, is on the topic page's "Not to
 
 **Open.** The X3 has a fixed overhead of about 120-140 ms per refresh that the UC8179c sheet does not explain: its
 two tail frames are 25 ms. The Murphy has no such residue. The review's frame figures: a slope of 12.6 ms per frame,
-which means 80 Hz (FAST: 19 frames, 382 ms; one-pass: 24 frames, 445 ms).
+which means 80 Hz (FAST: 19 frames, 382 ms, 21 frames and 408 ms since 2026-12-13; one-pass: 24 frames, 445 ms).
 
 **Why it matters.** It is paid on every refresh, page turns included. Nobody knows what it is, or whether the host
 controls any of it.
