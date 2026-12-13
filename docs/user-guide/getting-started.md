@@ -104,7 +104,7 @@ Button layouts can be customised under **[Settings → Controls](settings.md#con
 
 Every button is a real key. On both, the four front buttons are two double keys: **Back** and **Confirm**, then **Left** and **Right**. The X4 has all its side keys on the right edge. The X3 has **Up** on the left, **Down** on the right, and **Power** and **Reset** on the top edge.
 
-<img src="../images/devices/xteink-x4.svg" width="320" alt="Xteink X4. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Right edge, top to bottom: Power, a double key for Up and Down, Reset."> <img src="../images/devices/xteink-x3.svg" width="320" alt="Xteink X3. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Up on the left edge and Down on the right edge, near the top. Reset and Power on the top edge, with Reset to the left.">
+<img src="../images/devices/xteink-x4.svg" width="320" height="373" alt="Xteink X4. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Right edge, top to bottom: Power, a double key for Up and Down, Reset."> <img src="../images/devices/xteink-x3.svg" width="320" height="373" alt="Xteink X3. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Up on the left edge and Down on the right edge, near the top. Reset and Power on the top edge, with Reset to the left.">
 
 *The X4 (left) and the X3 (right). Like the other drawings here, these show where the keys are, not the device's exact shape.*
 
@@ -121,7 +121,7 @@ Every button is a real key. On both, the four front buttons are two double keys:
 
 **Up** is on the left edge, **Down** and the small **Power** key on the right, and a small **Reset** key on the top edge. The touch-sensitive **Home key** below the screen does the work of Back and Confirm, which have no keys of their own.
 
-<img src="../images/devices/xteink-x4pro.svg" width="320" alt="Xteink X4 Pro. Left edge: Up. Right edge: Power near the top, with Down below it, level with Up. Top edge, at the right: Reset. Round Home key below the screen.">
+<img src="../images/devices/xteink-x4pro.svg" width="320" height="373" alt="Xteink X4 Pro. Left edge: Up. Right edge: Power near the top, with Down below it, level with Up. Top edge, at the right: Reset. Round Home key below the screen.">
 
 | Key | Press | Hold |
 | --- | --- | --- |
@@ -136,7 +136,7 @@ To reach the Home screen, hold the **Back** box on the screen.
 
 The X4's four keys below the screen and the X4 Pro's side keys: **Up** on the left edge, **Down** on the right, and **Power** above it. There is no touch screen and no reading light.
 
-<img src="../images/devices/xteink-x4-classic.svg" width="320" alt="Xteink X4 Classic. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Right edge: Power near the top, with Down below it, level with Up on the left edge.">
+<img src="../images/devices/xteink-x4-classic.svg" width="320" height="373" alt="Xteink X4 Classic. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Right edge: Power near the top, with Down below it, level with Up on the left edge.">
 
 | Key | Press | Hold |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ The X4's four keys below the screen and the X4 Pro's side keys: **Up** on the le
 
 The reader uses two keys on the left edge and a touch-sensitive **Home key** below the screen. There is no Up, Back or Confirm key.
 
-<img src="../images/devices/lilygo-t5s3.svg" width="320" alt="LilyGo T5 S3 Pro. Left edge: Power, marked BOOT, with Down, marked IO48, below it. Home key below the screen. Right edge, level with those two: the RST button with the PWR button below it, both marked do not press.">
+<img src="../images/devices/lilygo-t5s3.svg" width="320" height="373" alt="LilyGo T5 S3 Pro. Left edge: Power, marked BOOT, with Down, marked IO48, below it. Home key below the screen. Right edge, level with those two: the RST button with the PWR button below it, both marked do not press.">
 
 | Key | Press | Hold |
 | --- | --- | --- |
@@ -167,7 +167,7 @@ To turn back a page, tap the left side of the screen. To move up a list, tap the
 
 There are only three keys that the reader can use, and none of them is Power or Back. **Confirm** does those jobs too. All three are on the right edge: **Up**, **Down**, then **Confirm**.
 
-<img src="../images/devices/murphy-m3.svg" width="320" alt="Murphy M3. Right edge, top to bottom: Up, Down, Confirm. Left edge, near the bottom: the Reset button, marked do not press.">
+<img src="../images/devices/murphy-m3.svg" width="320" height="373" alt="Murphy M3. Right edge, top to bottom: Up, Down, Confirm. Left edge, near the bottom: the Reset button, marked do not press.">
 
 | Key | Press | Press twice quickly | Hold |
 | --- | --- | --- | --- |
@@ -188,7 +188,7 @@ Double and long Confirm can be changed under **Settings → Controls → Button 
 
 The Picco has three keys, **Power**, **Up** and **Down**, a slide switch, and a touchscreen. There is no Back or Confirm key: **Power** does both jobs, and the boxes at the edge of the screen do the rest. **Power** sits near the top of the right edge, with **Up** and **Down**, a double key, further down; the microSD slot is low on the same edge, the slide switch in the lower part of the left edge, and the USB-C port in the bottom edge.
 
-<img src="../images/devices/boox-picco.svg" width="320" alt="BOOX Picco. Right edge, top to bottom: Power, a double key for Up and Down, and lower down the microSD card slot. Left edge, in its lower part: the slide switch. Bottom edge, in the middle: the USB-C port.">
+<img src="../images/devices/boox-picco.svg" width="320" height="373" alt="BOOX Picco. Right edge, top to bottom: Power, a double key for Up and Down, and lower down the microSD card slot. Left edge, in its lower part: the slide switch. Bottom edge, in the middle: the USB-C port.">
 
 | Key | Press | Press twice quickly | Hold |
 | --- | --- | --- | --- |
@@ -203,7 +203,7 @@ A press of Power takes effect after a short pause, because the device waits to s
 
 Three keys and a touch screen: **Power** on the top edge, **Up** and **Down** on the right one. The round, touch-sensitive **Home key** below the screen does the work of Back and Confirm, which have no keys of their own.
 
-<img src="../images/devices/eego-a4.svg" width="320" alt="EEGO Reader A4. Top edge, right of the middle: Power. Right edge, top to bottom: Up, near the top, and Down, a longer key. Small round Home key below the screen.">
+<img src="../images/devices/eego-a4.svg" width="320" height="373" alt="EEGO Reader A4. Top edge, right of the middle: Power. Right edge, top to bottom: Up, near the top, and Down, a longer key. Small round Home key below the screen.">
 
 | Key | Press | Hold |
 | --- | --- | --- |

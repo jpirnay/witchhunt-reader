@@ -83,7 +83,7 @@ With the keys, **Left / Right** move along a row, **Up / Down** between the rows
 
 | Navigation | Progress | Orientation |
 | --- | --- | --- |
-| <img src="../images/reader/bars-navigation.png" width="220" alt="The reader bars on an Xteink X3 over Pride and Prejudice with the Navigation tab open: Select Chapter, Bookmarks, Search and Go Home."> | <img src="../images/reader/bars-progress.png" width="220" alt="The reader bars on an Xteink X3 with the Progress tab open: Book 49%, Chapter 2 / 94, Total time, chapter jump buttons with Go to %, and KOReader Sync Pull and Push buttons."> | <img src="../images/motion/orientation-tab.png" width="220" alt="The reader bars on an Xteink X3, held upright, over a page of Pride and Prejudice. The top bar shows a back arrow, the book's title and a star. Above the bottom bar's five tab icons, the Orientation tab is open: Portrait (selected), Landscape CW, Inverted, Landscape CCW, and Auto-Rotate: On."> |
+| <img src="../images/reader/bars-navigation.png" width="220" height="330" alt="The reader bars on an Xteink X3 over Pride and Prejudice with the Navigation tab open: Select Chapter, Bookmarks, Search and Go Home."> | <img src="../images/reader/bars-progress.png" width="220" height="330" alt="The reader bars on an Xteink X3 with the Progress tab open: Book 49%, Chapter 2 / 94, Total time, chapter jump buttons with Go to %, and KOReader Sync Pull and Push buttons."> | <img src="../images/motion/orientation-tab.png" width="220" height="330" alt="The reader bars on an Xteink X3, held upright, over a page of Pride and Prejudice. The top bar shows a back arrow, the book's title and a star. Above the bottom bar's five tab icons, the Orientation tab is open: Portrait (selected), Landscape CW, Inverted, Landscape CCW, and Auto-Rotate: On."> |
 
 ### Layout Sheet (Aa)
 
@@ -95,7 +95,7 @@ The page is laid out again under the sheet at each change, in black and white wh
 
 On a small screen the sheet takes the whole screen; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](controls-and-touch.md#button-actions)** still opens the menu directly.
 
-<img src="../images/reader/bars-layout.png" width="260" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, This book only, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
+<img src="../images/reader/bars-layout.png" width="260" height="390" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, This book only, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
 
 ---
 
@@ -118,11 +118,11 @@ Reach the Reader Menu through **More** in the reader bars (or bind **Open reader
 
 | Reader Menu — Navigation | Reader Menu — Tools |
 | --- | --- |
-| <img src="../images/reader/menu-navigation.png" width="220" alt="The Reader Menu Navigation tab on an Xteink X3 for Pride and Prejudice: Select Chapter, Go to %, Search, Auto Turn (Seconds), Bookmark Page and Dictionary."> | <img src="../images/reader/menu-tools.png" width="220" alt="The Reader Menu Tools tab on an Xteink X3: Book info, Reading stats, Mark as read, Delete Book Cache, Take screenshot, Show page as QR and Go Home."> |
+| <img src="../images/reader/menu-navigation.png" width="220" height="330" alt="The Reader Menu Navigation tab on an Xteink X3 for Pride and Prejudice: Select Chapter, Go to %, Search, Auto Turn (Seconds), Bookmark Page and Dictionary."> | <img src="../images/reader/menu-tools.png" width="220" height="330" alt="The Reader Menu Tools tab on an Xteink X3: Book info, Reading stats, Mark as read, Delete Book Cache, Take screenshot, Show page as QR and Go Home."> |
 
 | Go to % | Go to printed page | Show page as QR |
 | --- | --- | --- |
-| <img src="../images/reader/go-to-percent.png" width="200" alt="The Go to % slider screen on an Xteink X3 at 49%, with instructions Left/Right: 1% Up/Down: 10%."> | <img src="../images/reader/go-to-printed-page.png" width="200" alt="The Go to printed page screen on an Xteink X3 showing 342 with the cursor underline beneath the tens digit, Range: 1 - 342, and Up/Down: ±1 (x2: ±10) Left/Right: digit."> | <img src="../images/reader/page-qr.png" width="200" alt="The Show page as QR screen on an Xteink X3 displaying a full-screen QR code encoding the current page's text."> |
+| <img src="../images/reader/go-to-percent.png" width="200" height="300" alt="The Go to % slider screen on an Xteink X3 at 49%, with instructions Left/Right: 1% Up/Down: 10%."> | <img src="../images/reader/go-to-printed-page.png" width="200" height="300" alt="The Go to printed page screen on an Xteink X3 showing 342 with the cursor underline beneath the tens digit, Range: 1 - 342, and Up/Down: ±1 (x2: ±10) Left/Right: digit."> | <img src="../images/reader/page-qr.png" width="200" height="300" alt="The Show page as QR screen on an Xteink X3 displaying a full-screen QR code encoding the current page's text."> |
 
 ---
 
@@ -136,7 +136,7 @@ The list opens on the chapter you are reading. Sections are indented under their
 2. Press **Confirm** to jump to that chapter or section.
 3. *Alternatively, press **Back** to cancel and return to your current page.*
 
-<img src="../images/reader/toc.png" width="240" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints.">
+<img src="../images/reader/toc.png" width="240" height="360" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints.">
 
 ---
 
@@ -147,7 +147,7 @@ The list opens on the chapter you are reading. Sections are indented under their
 
 | Mark in upper half (sheet at bottom) | Mark in lower half (sheet at top) |
 | --- | --- |
-| <img src="../images/footnote-popup/x3-note.png" width="240" alt="Footnote popup on an Xteink X3: the mark for Note 1 is in the upper half of the page, so the sheet opens along the bottom titled Note 1 · 1 of 3 with Back, Go to note and next-note hints."> | <img src="../images/footnote-popup/x3-top-sheet.png" width="240" alt="Footnote popup on an Xteink X3: the mark for Note * is in the lower half of the page, so the sheet opens along the top titled Note * · 3 of 3 while the sentence calling it stays in view below."> |
+| <img src="../images/footnote-popup/x3-note.png" width="240" height="360" alt="Footnote popup on an Xteink X3: the mark for Note 1 is in the upper half of the page, so the sheet opens along the bottom titled Note 1 · 1 of 3 with Back, Go to note and next-note hints."> | <img src="../images/footnote-popup/x3-top-sheet.png" width="240" height="360" alt="Footnote popup on an Xteink X3: the mark for Note * is in the lower half of the page, so the sheet opens along the top titled Note * · 3 of 3 while the sentence calling it stays in view below."> |
 
 ---
 
@@ -173,7 +173,7 @@ Open **Search** from the **Navigation** tab of the reader bars or from the reade
 
 | Search results | Match on the page |
 | --- | --- |
-| <img src="../images/reader/search-results.png" width="240" alt="In-book search results for pride in Pride and Prejudice on an Xteink X3: header showing 59 matches, Search and Whole words rows, and excerpts with percentage and chapter title."> | <img src="../images/reader/search-match.png" width="240" alt="A search match on the reading page on an Xteink X3: the word pride outlined in a box with bottom hints for Back, 1/59, Left and Right."> |
+| <img src="../images/reader/search-results.png" width="240" height="360" alt="In-book search results for pride in Pride and Prejudice on an Xteink X3: header showing 59 matches, Search and Whole words rows, and excerpts with percentage and chapter title."> | <img src="../images/reader/search-match.png" width="240" height="360" alt="A search match on the reading page on an Xteink X3: the word pride outlined in a box with bottom hints for Back, 1/59, Left and Right."> |
 
 ---
 
@@ -197,7 +197,7 @@ Turning past the last page of a book — or choosing **Mark as read** in the rea
   - **Forget book:** Removes the book from **Recent** on Home and in the Library (the file stays on the card).
   - **Sync progress to KOReader:** Pushes 100% completion to your KOReader sync server before leaving (shown when KOReader Sync is configured).
 
-<img src="../images/reader/finished-book.png" width="240" alt="The Book finished! screen on an Xteink X3 showing Next book to read (The Odyssey by Homer with cover), Go back to Home, Open next book, Find more by this author (OPDS Search), and toggles for Move finished book to /COMPLETED, Forget book, and Sync progress to KOReader.">
+<img src="../images/reader/finished-book.png" width="240" height="360" alt="The Book finished! screen on an Xteink X3 showing Next book to read (The Odyssey by Homer with cover), Go back to Home, Open next book, Find more by this author (OPDS Search), and toggles for Move finished book to /COMPLETED, Forget book, and Sync progress to KOReader.">
 
 ---
 

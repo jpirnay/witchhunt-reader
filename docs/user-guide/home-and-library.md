@@ -37,7 +37,7 @@ What Home looks like is up to the **UI Theme** (**Settings → Display**). Here 
 
 | Lyra Tiles | Lyra Carousel | Lyra | Classic |
 | --- | --- | --- | --- |
-| <img src="../images/home/tiles-reader.png" width="180" alt="Lyra Tiles: a card at the top with the cover of Frankenstein, its title, author, series, reading history and progress bar; under it big tiles for Library, Reading Stats and File Transfer, then More and Settings."> | <img src="../images/home/lyra-carousel.png" width="180" alt="Lyra Carousel: the cover of Frankenstein large in the middle with the covers of the next books at its sides, the author, title and reading history under it, and a row of icons for Library, Reading Stats, File Transfer, Weather and Settings."> | <img src="../images/home/lyra.png" width="180" alt="Lyra: a highlighted card with the cover, title, author, series and progress of Frankenstein, and under it a list with icons: Library, Reading Stats, File Transfer, Weather, Settings."> | <img src="../images/home/classic.png" width="180" alt="Classic: the cover of Frankenstein with its title, author and Continue Reading over it, and under it framed buttons for Library, Reading Stats, File Transfer, Weather and Settings."> |
+| <img src="../images/home/tiles-reader.png" width="180" height="300" alt="Lyra Tiles: a card at the top with the cover of Frankenstein, its title, author, series, reading history and progress bar; under it big tiles for Library, Reading Stats and File Transfer, then More and Settings."> | <img src="../images/home/lyra-carousel.png" width="180" height="300" alt="Lyra Carousel: the cover of Frankenstein large in the middle with the covers of the next books at its sides, the author, title and reading history under it, and a row of icons for Library, Reading Stats, File Transfer, Weather and Settings."> | <img src="../images/home/lyra.png" width="180" height="300" alt="Lyra: a highlighted card with the cover, title, author, series and progress of Frankenstein, and under it a list with icons: Library, Reading Stats, File Transfer, Weather, Settings."> | <img src="../images/home/classic.png" width="180" height="300" alt="Classic: the cover of Frankenstein with its title, author and Continue Reading over it, and under it framed buttons for Library, Reading Stats, File Transfer, Weather and Settings."> |
 
 Under each book's cover is a line of its reading history, such as *Read 3h 18m over 5 days - last 6m ago*. It counts the days you opened the book on, not the number of times you opened it. Each theme shows as much of it as it has room for: where the full line would not fit, as on the X3's Lyra Carousel or at the Large UI font size, a short form such as *3h 18m · 5d* sits in the cover's badge instead. The day count is left out until the device's clock has been set.
 
@@ -49,7 +49,7 @@ Under each book's cover is a line of its reading history, such as *Read 3h 18m o
 
 | Reader | Dashboard | Gallery |
 | --- | --- | --- |
-| <img src="../images/home/tiles-reader.png" width="180" alt="Lyra Tiles, Reader layout: the book card at the top, then tiles for Library, Reading Stats and File Transfer, then More and Settings."> | <img src="../images/home/tiles-dashboard.png" width="180" alt="Lyra Tiles, Dashboard layout: the book card, then a clock showing 22:51 and Sat 5 Dec beside a mountain photograph from the /home folder, then this week's reading time and streak beside a Library tile, then More and Settings."> | <img src="../images/home/tiles-gallery.png" width="180" alt="Lyra Tiles, Gallery layout: a mountain photograph across the top, under it a smaller book card, then Library and File Transfer tiles, then More and Settings."> |
+| <img src="../images/home/tiles-reader.png" width="180" height="300" alt="Lyra Tiles, Reader layout: the book card at the top, then tiles for Library, Reading Stats and File Transfer, then More and Settings."> | <img src="../images/home/tiles-dashboard.png" width="180" height="300" alt="Lyra Tiles, Dashboard layout: the book card, then a clock showing 22:51 and Sat 5 Dec beside a mountain photograph from the /home folder, then this week's reading time and streak beside a Library tile, then More and Settings."> | <img src="../images/home/tiles-gallery.png" width="180" height="300" alt="Lyra Tiles, Gallery layout: a mountain photograph across the top, under it a smaller book card, then Library and File Transfer tiles, then More and Settings."> |
 
 ### Building a Custom Layout
 
@@ -60,7 +60,7 @@ The web interface's **Home Screen** page builds the **Custom** layout, with a pr
 3. For a picture, take one from **/home**, **Upload a picture…** from your computer, or choose **From the web…**: a random photo, a month calendar with your country's public holidays, the Sun or the Earth now, a note, a QR code, or an address of your own. A picture that changes is fetched again each time the reader goes to sleep, so going to sleep then takes a few seconds longer. A note or a QR code is made once, when you save; what you type for one goes to the service that draws it, so never put a password in one.
 4. **Save and use on the reader** saves the layout and switches Home to Lyra Tiles with Layout **Custom**. Home shows it when you leave File Transfer.
 
-<img src="../images/home/tiles-custom-web.png" width="180" align="right" alt="A Custom layout: a compact book card for Frankenstein; under it a month calendar for December 2026 with the 5th circled and the holidays marked; under that a clock beside a picture of the Earth seen from space; then More and Settings.">
+<img src="../images/home/tiles-custom-web.png" width="180" height="300" align="right" alt="A Custom layout: a compact book card for Frankenstein; under it a month calendar for December 2026 with the 5th circled and the holidays marked; under that a clock beside a picture of the Earth seen from space; then More and Settings.">
 
 For example, this layout has a compact book card, then two pictures from the web: a month calendar with the United Kingdom's public holidays (**From the web… → Month calendar**), and the Earth as a weather satellite sees it now (**The Earth now (NOAA GOES-19)**), beside the clock. Each picture that changes gets a small plugin, which the page installs as it saves: **Home screen picture 1**, **Home screen picture 2** and so on. You will find them on the web interface's **Plugins** page. They fetch the picture again each time the reader goes to sleep (or, if you choose so for the picture, after you close a book), so the calendar turns to the new day and the Earth shows the latest image. The page also fetches each picture once as it saves, so Home shows them at once. Away from your Wi-Fi network, a sleep gives up on it after a few seconds, and the picture is fetched the next time the reader is online. After 3 such sleeps in a row the reader tells you once, naming the network, and sleeps try less often until the reader is online again.
 <br clear="right">
@@ -114,7 +114,7 @@ The first time a folder shows a book whose details have not been read yet, its r
 
 | Filenames | Details | Covers |
 | --- | --- | --- |
-| <img src="../images/library/view-filenames.png" width="220" alt="Library Books tab in Filenames view on an Xteink X3: tabs for Books, Recent, New and Authors above a folder [Illustrated] and three EPUB filenames."> | <img src="../images/library/view-details.png" width="220" alt="Library Books tab in Details view on an Xteink X3: the same folder showing each book's title with its author underneath, Pride and Prejudice by Jane Austen selected."> | <img src="../images/library/view-covers.png" width="220" alt="Library Books tab in Covers view on an Xteink X3: a 2 by 2 grid with a folder card for Illustrated showing 1 book, and covers for Pride and Prejudice, The Odyssey and Anne of Green Gables."> |
+| <img src="../images/library/view-filenames.png" width="220" height="330" alt="Library Books tab in Filenames view on an Xteink X3: tabs for Books, Recent, New and Authors above a folder [Illustrated] and three EPUB filenames."> | <img src="../images/library/view-details.png" width="220" height="330" alt="Library Books tab in Details view on an Xteink X3: the same folder showing each book's title with its author underneath, Pride and Prejudice by Jane Austen selected."> | <img src="../images/library/view-covers.png" width="220" height="330" alt="Library Books tab in Covers view on an Xteink X3: a 2 by 2 grid with a folder card for Illustrated showing 1 book, and covers for Pride and Prejudice, The Odyssey and Anne of Green Gables."> |
 
 ### Sorting
 
@@ -140,7 +140,7 @@ Open the options menu on the **Books** tab (hold **Right**, or long-press a row 
 
 | Options menu (`Search` / `Search all folders`) | `Search all folders` results |
 | --- | --- |
-| <img src="../images/library/options-search.png" width="240" alt="The Library options menu on an Xteink X3 showing File Visibility toggles and Utilities actions including Mark as read, Info, Move to folder, New Folder, Search and Search all folders."> | <img src="../images/library/search-all-folders.png" width="240" alt="Search all folders results in Classics on an Xteink X3 showing Wonderland/alice-illustrated with its subfolder path alongside Austen, Jane - Pride and Prejudice."> |
+| <img src="../images/library/options-search.png" width="240" height="360" alt="The Library options menu on an Xteink X3 showing File Visibility toggles and Utilities actions including Mark as read, Info, Move to folder, New Folder, Search and Search all folders."> | <img src="../images/library/search-all-folders.png" width="240" height="360" alt="Search all folders results in Classics on an Xteink X3 showing Wonderland/alice-illustrated with its subfolder path alongside Austen, Jane - Pride and Prejudice."> |
 
 ### Large Folders
 
@@ -166,7 +166,7 @@ The options menu on these tabs has what you can do with the selected book: open 
 
 The Book Info screen shows full metadata for a book: cover image, title, author, description (paged if long), and reading statistics. Open it with **Info** in the Library's options menu, or from the reader menu while reading.
 
-<img src="../images/library/book-info.png" width="240" alt="The Book Info screen on an Xteink X3 for Pride and Prejudice by Jane Austen: the cover on the left beside the title, author, file size, reading progress, total time and last read date.">
+<img src="../images/library/book-info.png" width="240" height="360" alt="The Book Info screen on an Xteink X3 for Pride and Prejudice by Jane Austen: the cover on the left beside the title, author, file size, reading progress, total time and last read date.">
 
 ---
 
@@ -225,7 +225,7 @@ If the picked image cannot be shown, for example a damaged PNG, the next one in 
 
 ## Weather Screen
 
-<img src="../images/weather/weather-screen.png" width="560" alt="The Weather screen on an Xteink X3, held sideways. Top left: a cloud icon, 18 °C in large digits and Feels like 18°. Top right: Lisbon, Portugal, the date, and five days, each with a rain icon and its high and low. Bottom left: sunrise 07:18, sunset 17:23, wind 12 km/h SW, humidity 84 %, UV index 1 and precipitation 1.8 mm. Bottom right: a graph of the next 24 hours, the temperature as a line over bars for the chance of rain, with Monday marked at midnight. Updated 10:51 in the bottom corner, and the button hints down the left edge.">
+<img src="../images/weather/weather-screen.png" width="560" height="373" alt="The Weather screen on an Xteink X3, held sideways. Top left: a cloud icon, 18 °C in large digits and Feels like 18°. Top right: Lisbon, Portugal, the date, and five days, each with a rain icon and its high and low. Bottom left: sunrise 07:18, sunset 17:23, wind 12 km/h SW, humidity 84 %, UV index 1 and precipitation 1.8 mm. Bottom right: a graph of the next 24 hours, the temperature as a line over bars for the chance of rain, with Monday marked at midnight. Updated 10:51 in the bottom corner, and the button hints down the left edge.">
 
 **Weather** on the Home screen (or under **More**, if you moved it there) shows the forecast from [Open-Meteo](https://open-meteo.com) for the place set in **Settings → System → [Weather Settings](settings.md#tools)**. The screen is held sideways:
 

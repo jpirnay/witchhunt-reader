@@ -37,7 +37,7 @@ All button, remote, tilt and touch settings live under **Settings → Controls**
 
 Under **Settings → Controls → Remap Front Buttons**, you can reassign the physical function of each bottom-edge button. The screen prompts for the four roles in turn (**Back**, **Confirm**, **Left**, **Right**): press the physical front button you want for each role (a button already assigned to an earlier role cannot be picked twice). Once all four are assigned, the new layout saves and exits. Press side **Up** at any point to reset immediately to the default layout, or side **Down** to cancel without saving.
 
-<img src="../images/settings/remap-buttons.png" width="240" alt="The Remap Front Buttons screen on an Xteink X3 prompting to press a front button for Back, Confirm, Left and Right, with notes that Side button Up resets to default and Side button Down cancels.">
+<img src="../images/settings/remap-buttons.png" width="240" height="360" alt="The Remap Front Buttons screen on an Xteink X3 prompting to press a front button for Back, Confirm, Left and Right, with notes that Side button Up resets to default and Side button Down cancels.">
 
 ### Button Actions
 
@@ -64,7 +64,7 @@ In a book whose pages turn right to left (a vertical book, or a Hebrew, Arabic, 
 
 **Settings → Controls → Button Actions Overview** opens a read-only overview screen showing the current short/double/long press mapping for every button at a glance.
 
-<img src="../images/settings/button-actions-overview.png" width="460" alt="The Button Actions Overview screen on an Xteink X3, held sideways: a table listing Power, Back, Left, Right, Up, Down and Confirm buttons with their Short, Double and Long press actions.">
+<img src="../images/settings/button-actions-overview.png" width="460" height="307" alt="The Button Actions Overview screen on an Xteink X3, held sideways: a table listing Power, Back, Left, Right, Up, Down and Confirm buttons with their Short, Double and Long press actions.">
 
 ### Slide Switch (BOOX Picco)
 
@@ -79,7 +79,7 @@ Under **Settings → Controls → Tilt Page Turn** *(X3, X4 Classic and BOOX Pic
 - **Tilt Right / Forward**: what a flick to the right, or forward, does: "None", "Next Page" (default), "Prev Page"
 - **Tilt Left / Back**: what a flick to the left, or back, does: "None", "Next Page", "Prev Page" (default)
 
-<img src="../images/motion/tilt-page-turn.png" width="360" alt="The Tilt Page Turn settings on an Xteink X3: Tilt Page Turn switched on, Tilt Direction Forward / Back, Tilt Right / Forward Next Page, Tilt Left / Back Previous Page.">
+<img src="../images/motion/tilt-page-turn.png" width="360" height="205" alt="The Tilt Page Turn settings on an Xteink X3: Tilt Page Turn switched on, Tilt Direction Forward / Back, Tilt Right / Forward Next Page, Tilt Left / Back Previous Page.">
 
 ---
 
@@ -95,7 +95,7 @@ The screen has:
 - **Remote Keys** (while a remote is linked): teach the linked remote which of its keys does what, for a remote whose keys the reader does not know, or turns the wrong way. Choose **Next Page**, **Previous Page**, either of them with **(Long Press)**, **Confirm** or **Back**, then press the remote's key within 15 seconds. A taught key presses that button, so your button actions apply to it as well; the remote's other keys that pressed the same button stop doing so, and the list shows **Default** where nothing is taught. **Use the Default** on a key's screen, or **Use the Default Keys** for all of them, undoes it. The keys are kept per remote, in `/.crosspoint/ble-remotes.bin` on the card.
 - **Swap Remote Keys**: for a remote whose keys turn the wrong way. It turns round only the keys the reader knows by itself, not taught ones.
 
-<img src="../images/ble/bluetooth-remote.png" width="180" alt="The Bluetooth Remote screen on a BOOX Picco: the Bluetooth Remote switch, off, then Pair a Remote, Paired Remotes with 0, Remote Keys (Teach the reader your remote's keys) and the Swap Remote Keys switch (For a remote that turns the wrong way).">
+<img src="../images/ble/bluetooth-remote.png" width="180" height="300" alt="The Bluetooth Remote screen on a BOOX Picco: the Bluetooth Remote switch, off, then Pair a Remote, Paired Remotes with 0, Remote Keys (Teach the reader your remote's keys) and the Swap Remote Keys switch (For a remote that turns the wrong way).">
 
 **How it behaves while reading:**
 
@@ -135,7 +135,7 @@ Neither can strand you:
 
 | Controls (touch settings) | Gesture actions |
 | --- | --- |
-| <img src="../images/touch/touch-settings.png" width="220" alt="Settings → Controls on a BOOX Picco showing Touch Lock, Touch Navigation, Tap Action, Touch Page Turn, Slide Switch, Gesture actions, Tilt Page Turn, Button Actions Overview and Gesture overview."> | <img src="../images/touch/gesture-actions.png" width="220" alt="Settings → Controls → Gesture actions on a BOOX Picco listing Swipe, Tap and Long tap gestures with their assigned actions."> |
+| <img src="../images/touch/touch-settings.png" width="220" height="366" alt="Settings → Controls on a BOOX Picco showing Touch Lock, Touch Navigation, Tap Action, Touch Page Turn, Slide Switch, Gesture actions, Tilt Page Turn, Button Actions Overview and Gesture overview."> | <img src="../images/touch/gesture-actions.png" width="220" height="366" alt="Settings → Controls → Gesture actions on a BOOX Picco listing Swipe, Tap and Long tap gestures with their assigned actions."> |
 
 ### Menus, Lists and Everything Outside a Book
 
@@ -201,7 +201,7 @@ A tap on the status bar, at the top or the bottom of the page wherever it is sho
 
 | Tap / hold zones (`Gesture overview`, 1 / 3) | Reading page (tap the status bar) | Reader bars opened (with light icon) |
 | --- | --- | --- |
-| <img src="../images/touch/gesture-overview-taps.png" width="200" alt="Gesture overview page 1 of 3 on a BOOX Picco: Tap / hold zones showing the three columns, middle top/centre/bottom cells and four corner squares with bold tap labels and hold labels underneath."> | <img src="../images/touch/status-bar-page.png" width="200" alt="A reading page of Moby-Dick on a BOOX Picco with the status bar along the bottom edge showing battery, chapter title, page count and percentage."> | <img src="../images/touch/status-bar-bars.png" width="200" alt="The reader bars opened over Moby-Dick on a BOOX Picco after tapping the status bar: top bar with back arrow, book title, reading light sun icon and bookmark star; bottom bar with the five tab icons."> |
+| <img src="../images/touch/gesture-overview-taps.png" width="200" height="333" alt="Gesture overview page 1 of 3 on a BOOX Picco: Tap / hold zones showing the three columns, middle top/centre/bottom cells and four corner squares with bold tap labels and hold labels underneath."> | <img src="../images/touch/status-bar-page.png" width="200" height="333" alt="A reading page of Moby-Dick on a BOOX Picco with the status bar along the bottom edge showing battery, chapter title, page count and percentage."> | <img src="../images/touch/status-bar-bars.png" width="200" height="333" alt="The reader bars opened over Moby-Dick on a BOOX Picco after tapping the status bar: top bar with back arrow, book title, reading light sun icon and bookmark star; bottom bar with the five tab icons."> |
 
 The centre tap for the reader bars has no switch of its own. To turn it off, bind **Tap centre** to *Ignore (do nothing)* in *Gesture actions* — the bottom-edge swipe and the Confirm button still reach the bars.
 
@@ -238,7 +238,7 @@ The left and right edge columns stop short of the top and bottom bands, so a swi
 
 The ten-page skips read as one rule with the taps beside them: the left column already means *back*, so a tap there goes back one page and a sideways flick in either direction inside that column goes back ten (matching **Swipe sideways, left zone** and **Swipe sideways, right zone**). Every gesture above is the default and can be amended individually under **Settings → Controls → Gesture actions**.
 
-<img src="../images/touch/gesture-overview-swipes.png" width="220" alt="Gesture overview page 2 of 3 on a BOOX Picco: Swipe zones showing Reading Light along the top edge, Reader Bars along the bottom edge, Light Brighter/Dimmer and Skip 10 on the left edge, Light Warmer/Cooler and Skip 10 on the right edge, and Nothing in the centre.">
+<img src="../images/touch/gesture-overview-swipes.png" width="220" height="366" alt="Gesture overview page 2 of 3 on a BOOX Picco: Swipe zones showing Reading Light along the top edge, Reader Bars along the bottom edge, Light Brighter/Dimmer and Skip 10 on the left edge, Light Warmer/Cooler and Skip 10 on the right edge, and Nothing in the centre.">
 
 ### Corners, and Two Fingers
 
@@ -264,7 +264,7 @@ Two-finger gestures work on the devices whose touch controller reports more than
 
 Turning two fingers back the way they came undoes the rotation rather than advancing three more steps.
 
-<img src="../images/touch/gesture-overview-two-fingers.png" width="220" alt="Gesture overview page 3 of 3 on a BOOX Picco: Two fingers showing Pinch in (Smaller Text), Pinch out (Larger Text), Rotate clockwise (Change Orientation) and Rotate counterclockwise (Change Orientation Back).">
+<img src="../images/touch/gesture-overview-two-fingers.png" width="220" height="366" alt="Gesture overview page 3 of 3 on a BOOX Picco: Two fingers showing Pinch in (Smaller Text), Pinch out (Larger Text), Rotate clockwise (Change Orientation) and Rotate counterclockwise (Change Orientation Back).">
 
 ### Per-Device Differences
 
@@ -319,7 +319,7 @@ The quickest routes to it without opening Settings:
 - **Hold the top-left corner**, or **double-press Power** (on the BOOX Picco: the slide switch), to toggle it
 - **Swipe up / down at the left edge** to brighten and dim, and at the right edge for warmth
 
-<img src="../images/touch/light-panel.png" width="240" alt="The Reading light drawer pulled down from the top edge over Moby-Dick on a BOOX Picco: Brightness slider at 78% with minus, plus and sun on/off buttons; Warmth slider at 50% with minus, plus and crescent-moon Dark Mode toggle; drag handle above the book page.">
+<img src="../images/touch/light-panel.png" width="240" height="399" alt="The Reading light drawer pulled down from the top edge over Moby-Dick on a BOOX Picco: Brightness slider at 78% with minus, plus and sun on/off buttons; Warmth slider at 50% with minus, plus and crescent-moon Dark Mode toggle; drag handle above the book page.">
 
 Adjusting brightness while the light is off turns it on — a brightness gesture always means "I want light". These all work on the home screen and in menus as well as in the reader, so you can find a book in the dark.
 
