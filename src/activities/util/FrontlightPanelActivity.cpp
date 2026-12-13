@@ -178,6 +178,14 @@ void FrontlightPanelActivity::loop() {
     if (touch) return;
   }
 
+  // Up, the way it came down (#1123): an upward swipe closes the drawer, from the sheet or from the page below it. A
+  // contact held on a slider is that slider's drag (grab semantics, above) and has already returned, so a thumb that
+  // drifts upward while dragging a capsule cannot shut the drawer under it.
+  if (mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Up) {
+    close();
+    return;
+  }
+
   // Upstream reaches this through an Activity::handleHomeGesture() override; this fork has no
   // such hook, so the gesture is polled here instead. Same meaning either way: the global Back
   // swipe closes the drawer.

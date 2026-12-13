@@ -315,7 +315,7 @@ Both sliders **preview as you move them**, so you can judge the level by looking
 
 The quickest routes to it without opening Settings:
 
-- **Swipe down from the top edge** for the light panel, on any screen. Its **Dark Mode** switch turns Dark Mode on or off in one tap; the panel closes and the screen comes back in the other colours. Under **Scheduled** it holds until the dark hours next start or end
+- **Swipe down from the top edge** for the light panel, on any screen, and **swipe up** or tap below it to close it. Its **Dark Mode** switch turns Dark Mode on or off in one tap; the panel closes and the screen comes back in the other colours. Under **Scheduled** it holds until the dark hours next start or end
 - **Hold the top-left corner**, or **double-press Power** (on the BOOX Picco: the slide switch), to toggle it
 - **Swipe up / down at the left edge** to brighten and dim, and at the right edge for warmth
 
