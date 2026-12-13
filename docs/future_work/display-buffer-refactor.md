@@ -312,10 +312,22 @@ after every `FrameBeingDrawn` return today.
   chapter B is still building hands the build to C. The image lane's lend and the page-turn warm (reached on the X3 by
   turning past the lane's window) come back tracked. No display error and no wrong lend statement in any run.
   Ghosts on the X4, the same before #1075 (795088671), at #1075 and on master under the same turns, so older than the
-  refactor: a two-pass turn after a two-pass page leaves the whole previous page dark (the simulator's C5 "gray left":
-  the gray cleanup restores the shown B/W frame as the baseline, where AA pixels count as white, so the next FAST never
-  drives them); a one-pass turn after a page drawn HALF + gray (a jump) leaves a light ghost of its text; a picture page
-  shows the page before faintly in its dark areas. A3 adds one one-pass turn (the one after B's last-page build).
+  refactor: a two-pass turn leaves the previous page dark, a one-pass turn after a page drawn HALF + gray (a jump) a
+  light ghost of its text, and a picture page shows the page before faintly in its dark areas. A3 adds one one-pass turn
+  (the one after B's last-page build). The two-pass ghost, measured with the camera (the darkening at the previous
+  page's ink after the turn, in camera grey levels, paper about 114, five to twelve turns a case):
+  - Any FAST turn leaves about 1.8 (sd 0.5, 28 turns), AA off as well: the panel's OTP partial waveform.
+  - A two-pass turn adds 1.6 to that, whatever drew the page before (one-pass, two-pass or AA off). Its own gray
+    refresh makes it: with that refresh skipped (planes, LUT and RED cleanup as usual) the turn equals a FAST turn.
+    The ghost does not grow over the next 15 s on the page.
+  - The gray LUT writes VCOM 0x30, the value the OTP's 90 C waveform loads (the X4's HALF, 1A=5A); the
+    room-temperature FAST loads 0x10 (0x2D's second byte read back before each push). With the gray pass left at 0x10
+    the extra is 0.6 (t = 2.1), and the AA tones show no change at the camera's resolution.
+  - Release 2.51 has the same ghosts. Its extra measured 0.4, 2.54 to 2.56 1.1 to 1.3; their pages differ (the
+    chapter lays out to 105 to 130 pages), so that is no clean step, and none falls at 2.55's early power-on.
+  It is not the simulator's C5: C5 counts old gray left inside the new page's letters, and the gray cleanup does give
+  the next FAST the shown B/W frame, AA pixels black, so the old letters are driven. Open: the X4 gray pass at the
+  panel's own VCOM, which changes a table taken verbatim from the stock firmware.
 
 ### S6: `restoreDisplayedFrame()` (SDK #32, merged)
 
