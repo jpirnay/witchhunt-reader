@@ -8,31 +8,6 @@ sees and does on the device.
 > crosspoint-reader develop `7f04359f6`. Each row was checked against the source code of both projects.
 > The CrossPoint column describes its develop branch, which can be ahead of its latest release. Both
 > projects change quickly, so treat this as a picture of one day, not a guarantee.
-> **Updated 2026-11-11** for line and word spacing, character spacing, paragraph indent, margins, CSS
-> `white-space` and `initial-letter`, boxed text, images inside a line and the image modes, checked against
-> crosspoint-reader develop `fd4dbe41b`.
-> **Updated 2026-11-15** on the Witch Reader side for release 2.52: Dark Mode and the Onyx BOOX Picco. The CrossPoint
-> column was not checked again.
-> **Updated 2026-11-16** with [speed and memory measured on the X3, the X4, the X4 Pro and the BOOX
-> Picco](#measured-speed-and-memory) (Witch Reader 2.53).
-> **Updated 2026-11-28** for Bluetooth page-turn remotes on the S3 boards (Witch Reader development builds; the
-> release builds follow after a soak), checked against crosspoint-reader develop `dd86a5ec1`.
-> **Updated 2026-11-29** for keys taught to a Bluetooth remote and Bluetooth remotes on the X3 and X4 (Witch Reader
-> development builds), checked against crosspoint-reader develop `22ac5b74e`.
-> **Updated 2026-11-30**: Bluetooth page-turn remotes are in Witch Reader's release builds on every board, after the runs
-> on the X3 and the X4. The CrossPoint column was not checked again.
-> **Updated 2026-12-07** for TrueType glyphs fitted to the pixel grid (Witch Reader's stem fitter, not yet in a
-> release), checked against crosspoint-reader develop `66873570c`.
-> **Updated 2026-12-08**: the stem fitter also fits Arabic, Devanagari, Bengali and Burmese. The CrossPoint column was
-> not checked again.
-> **Updated 2026-12-10**: checked Indic, Arabic and Myanmar shaping against CrossPoint develop `485a00ca5` (PR #3787
-> merged: CrossPoint now shapes the 10 Indic scripts via `lib/OtShaper` / `ComplexShaper`, still without Arabic
-> OpenType shaping or Burmese). Greek hyphenation, on the Witch Reader side.
-> **Updated 2026-12-12**: holding a link or a word on the reading page, checked against CrossPoint develop
-> `5937ec3ab` (a hold there still starts a text selection).
-> **Updated 2026-12-13**: OPDS 2 catalogs (Witch Reader development builds), library loans (LCP) and what each keeps
-> of a protected book on the card, checked against CrossPoint develop `e204e6860`. Neither reader borrows LCP loans
-> yet: both go through the Free-Ink LCP service, which is not certified yet.
 
 ## At a glance
 
