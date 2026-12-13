@@ -164,4 +164,37 @@ TEST_F(FolderSearchTest, OnlyTheFolderAskedAboutIsOpenedByPath) {
   EXPECT_EQ(HalFile::folderOpens, 1u);
 }
 
+// A listing that checks each folder it lists hands over the entry it holds: nothing is opened by path,
+// not even the folder asked about (4.3 s of a 4.8 s Books listing of 300 author folders on an X3).
+TEST_F(FolderSearchTest, AListedEntryIsWalkedWithoutOpeningAnythingByPath) {
+  file("Pratchett/Discworld/Mort.epub");
+  file("Leftover/cover.jpg");
+  folder("Leftover/Series");
+  auto listing = Storage.open(root_.c_str());
+  ASSERT_TRUE(listing);
+  HalFile::folderOpens = 0;
+
+  std::map<std::string, bool> found;
+  char name[256];
+  for (auto entry = listing.openNextFile(); entry; entry = listing.openNextFile()) {
+    entry.getName(name, sizeof(name));
+    if (!entry.isDirectory()) continue;
+    found[name] = FolderSearch::anyBelow(entry, at(name), rules());
+    // Rewound and left open, so the caller can still use it: asked twice, the same answer.
+    EXPECT_EQ(FolderSearch::anyBelow(entry, at(name), rules()), found[name]) << name;
+  }
+
+  EXPECT_EQ(found, (std::map<std::string, bool>{{"Leftover", false}, {"Pratchett", true}}));
+  EXPECT_EQ(HalFile::folderOpens, 0u);
+}
+
+TEST_F(FolderSearchTest, AListedEntryThatIsKnownIsNotWalked) {
+  file("Known/Mort.epub");
+  auto known = Storage.open(at("Known").c_str());
+  ASSERT_TRUE(known);
+  Memo memo;
+  memo.known[at("Known")] = 0;  // trusted, though a book is there
+  EXPECT_FALSE(FolderSearch::anyBelow(known, at("Known"), rules(&memo)));
+}
+
 TEST_F(FolderSearchTest, AFolderThatIsNotThereHasNone) { EXPECT_FALSE(FolderSearch::anyBelow(at("Missing"), rules())); }

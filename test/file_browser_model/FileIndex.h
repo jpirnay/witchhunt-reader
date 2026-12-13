@@ -27,7 +27,7 @@ class FileIndex {
     char name[MAX_NAME + 1];
   };
 
-  using AcceptFn = bool (*)(const char* name, bool isDir);
+  using AcceptFn = bool (*)(const char* name, bool isDir, HalFile& entry);
 
   static inline bool failOpen = false;
 
@@ -47,7 +47,7 @@ class FileIndex {
     char name[MAX_NAME + 1];
     for (auto file = dir.openNextFile(); file; file = dir.openNextFile()) {
       file.getName(name, sizeof(name));
-      if (accept(name, file.isDirectory())) ++count;
+      if (accept(name, file.isDirectory(), file)) ++count;
     }
     opened = true;
     return true;
@@ -75,7 +75,7 @@ class FileIndex {
     for (auto file = dir.openNextFile(); file; file = dir.openNextFile()) {
       file.getName(out.name, sizeof(out.name));
       out.isDir = file.isDirectory();
-      if (!accept(out.name, out.isDir)) continue;
+      if (!accept(out.name, out.isDir, file)) continue;
       if (seen++ < row) continue;
       out.size = out.isDir ? 0 : static_cast<uint32_t>(file.fileSize());
       out.dateTime = 0;

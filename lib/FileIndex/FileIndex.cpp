@@ -224,7 +224,7 @@ bool FileIndex::scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& si
   for (auto file = root.openNextFile(); file; file = root.openNextFile()) {
     file.getName(nameBuf.get(), NAME_BUF_SIZE);
     const bool isDir = file.isDirectory();
-    if (!accept(nameBuf.get(), isDir)) continue;
+    if (!accept(nameBuf.get(), isDir, file)) continue;
 
     const uint32_t size = isDir ? 0 : static_cast<uint32_t>(file.fileSize());
     const uint32_t dateTime = packDateTime(file);
@@ -422,7 +422,7 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
       for (auto file = root.openNextFile(); ok && file; file = root.openNextFile()) {
         file.getName(nameBuf.get(), NAME_BUF_SIZE);
         const bool isDir = file.isDirectory();
-        if (!accept(nameBuf.get(), isDir)) continue;
+        if (!accept(nameBuf.get(), isDir, file)) continue;
 
         const uint32_t size = isDir ? 0 : static_cast<uint32_t>(file.fileSize());
         const uint32_t dateTime = packDateTime(file);

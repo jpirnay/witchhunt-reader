@@ -43,8 +43,10 @@ class FileIndex {
 
   // Filter applied identically to the staleness scan and the build, so filter
   // changes (e.g. show-hidden toggled) naturally change the signature and
-  // trigger a rebuild. Must be a stateless function.
-  using AcceptFn = bool (*)(const char* name, bool isDir);
+  // trigger a rebuild. Must be a stateless function. `entry` is the entry
+  // itself, open: a filter that looks inside a folder walks it through that
+  // handle rather than open it by path, which searches the parent again.
+  using AcceptFn = bool (*)(const char* name, bool isDir, HalFile& entry);
 
   FileIndex() = default;
   ~FileIndex() { close(); }
