@@ -41,11 +41,16 @@ void EpubReaderFootnotesActivity::loop() {
   ButtonEventManager::ButtonEvent ev;
   while (buttonEvents.consumeEvent(ev)) {
     if (ev.button == MappedInputManager::Button::Back && ev.type == ButtonEventManager::PressType::Short) {
-      ActivityResult result;
-      result.isCancelled = true;
-      setResult(std::move(result));
-      finish();
+      cancel();
       return;
+    }
+
+    // A side key comes in under both its names for one press (ButtonEventManager.h, aliased buttons). Set to show
+    // footnotes, its page-key name has closed the list already (onButtonAction): its list name, matched below, must
+    // not move the selection as well.
+    if ((ev.button == MappedInputManager::Button::Up || ev.button == MappedInputManager::Button::Down) &&
+        ButtonEventManager::keyShortAction(ev.button) == CrossPointSettings::BTN_FOOTNOTES) {
+      continue;
     }
 
     // Power short-press also selects the footnote, mirroring upstream's quick-access
@@ -79,6 +84,23 @@ void EpubReaderFootnotesActivity::loop() {
       continue;
     }
   }
+}
+
+bool EpubReaderFootnotesActivity::takesButtonAction(const CrossPointSettings::BUTTON_ACTION action,
+                                                    MappedInputManager::Button /*button*/) const {
+  return action == CrossPointSettings::BTN_FOOTNOTES;
+}
+
+void EpubReaderFootnotesActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,
+                                                 uint8_t /*pagesTurnedAhead*/) {
+  if (action == CrossPointSettings::BTN_FOOTNOTES) cancel();
+}
+
+void EpubReaderFootnotesActivity::cancel() {
+  ActivityResult result;
+  result.isCancelled = true;
+  setResult(std::move(result));
+  finish();
 }
 
 void EpubReaderFootnotesActivity::advanceSelection(int delta) {

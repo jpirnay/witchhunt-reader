@@ -28,10 +28,10 @@ class Page;
 // sheet opened over another screen, moved, or shrank), and its input taken in the reader's loop. No screen of its own,
 // so the page is neither loaded again nor drawn twice to show a note.
 //
-// Back, or a tap on the page, closes it. Confirm ("Go to note") follows the note's link as the reader always did, with
-// a way back. Page keys page through a long note, and past its last page go on to the page's next note (back past its
-// first, to the previous note's last page); past the page's last note, or before its first, they close the sheet, so a
-// key that turns pages carries on reading.
+// Back, a tap on the page, or the key set to show footnotes closes it. Confirm ("Go to note") follows the note's link
+// as the reader always did, with a way back. Page keys page through a long note, and past its last page go on to the
+// page's next note (back past its first, to the previous note's last page); past the page's last note, or before its
+// first, they close the sheet, so a key that turns pages carries on reading.
 class FootnoteSheet {
  public:
   // Where this note stands among the page's notes, and where its sheet goes.
@@ -59,9 +59,10 @@ class FootnoteSheet {
   // still down, and its release must not land here as a Confirm), and on a touch board a tap. Loop task.
   Event loop(ButtonEventManager& events);
 
-  // The button actions the sheet carries out: a key set to turn the book's pages turns the note's the same way (#1007).
-  // The reader takes them for it (EpubReaderActivity::takesButtonAction) and hands them to takeAction(); without that
-  // the key came here as a plain press and paged by where it points, whichever way it was set to turn.
+  // The button actions the sheet carries out: a key set to turn the book's pages turns the note's the same way (#1007),
+  // and the key set to show footnotes closes it (#1118). The reader takes them for it
+  // (EpubReaderActivity::takesButtonAction) and hands them to takeAction(); without that the key came here as a plain
+  // press and paged by where it points, whichever way it was set to turn.
   static bool takesAction(uint8_t action);
   // Carries out `action`, as a page key in loop() would; None for one takesAction() refuses. Loop task.
   Event takeAction(uint8_t action);
