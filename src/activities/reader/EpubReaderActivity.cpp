@@ -3642,6 +3642,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       break;
     }
     case EpubReaderMenuActivity::MenuAction::GO_HOME: {
+      // The bars' Exit and the menu's Home: the clean refresh a long Back arms, which onExit() arms only after an
+      // anti-aliased page (#1115).
+      ReaderUtils::enforceExitFullRefresh(renderer);
       if (tryAutoPushOnClose()) return;
       onGoHome();
       return;
