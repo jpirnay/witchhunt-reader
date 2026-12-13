@@ -321,6 +321,22 @@ bool dropFontCachesToRetry(GfxRenderer& renderer, bool& retryable, const bool fo
   return true;
 }
 
+// The popup for a definition that was found and could not be read: decompression, a low-memory allocation and a
+// generic read error told apart.
+StrId readFailureMessage(const Dictionary::LookupResult result) {
+  switch (result) {
+    case Dictionary::LookupResult::Decompress:
+      return StrId::STR_DICT_DECOMPRESS_ERROR;
+    case Dictionary::LookupResult::LowMemory:
+      return StrId::STR_DICT_LOW_MEMORY;
+    case Dictionary::LookupResult::ReadError:
+    case Dictionary::LookupResult::Found:
+    case Dictionary::LookupResult::NotFound:
+      break;
+  }
+  return StrId::STR_DICT_READ_FAILED;
+}
+
 }  // namespace
 
 void DictionaryWordSelectActivity::onEnter() {
@@ -362,7 +378,7 @@ uint8_t DictionaryWordSelectActivity::internDrawStyle(const TextBlock::WordBox& 
 size_t DictionaryWordSelectActivity::countPageTokens(size_t& wordEstimate) const {
   size_t tokens = 0;
   wordEstimate = 0;
-  for (const auto& element : page->elements) {
+  for (const auto& element : activePage_->elements) {
     if (element->getTag() != TAG_PageLine) continue;
     const auto& block = static_cast<const PageLine*>(element.get())->getBlock();
     if (!block || !block->valid()) continue;
@@ -378,6 +394,12 @@ size_t DictionaryWordSelectActivity::countPageTokens(size_t& wordEstimate) const
 }
 
 void DictionaryWordSelectActivity::extractWords() {
+  if (activePage_ == nullptr) {
+    // A definition page that found no memory to be built (selectInDefinition): nothing to select, and its popup says
+    // so.
+    wordsExtracted = true;
+    return;
+  }
   const unsigned long startMs = millis();
   const bool rebuild = wordsBuiltOnce;
   // Reserve once, up front, from a real count. A dense page runs to ~280 tokens and bionic
@@ -427,8 +449,8 @@ void DictionaryWordSelectActivity::extractWords() {
   }
 
   // The boxes are in the frame the page draws in, so a vertical page's are the turned frame's.
-  const turnedframe::Offsets origin = pageOrigin(renderer, *page, marginLeft, marginTop);
-  for (const auto& element : page->elements) {
+  const turnedframe::Offsets origin = pageOrigin(renderer, *activePage_, activeLeft_, activeTop_);
+  for (const auto& element : activePage_->elements) {
     if (element->getTag() != TAG_PageLine) continue;
     const auto* line = static_cast<const PageLine*>(element.get());
     const auto& block = line->getBlock();
@@ -502,7 +524,7 @@ void DictionaryWordSelectActivity::extractWords() {
       const char* text = block->wordText(i);
       const size_t textLength = block->wordTextLen(i);
       const TextBlock::WordBox geometry =
-          block->wordBox(renderer, i, fontId, line->xPos + origin.x, line->yPos + origin.y);
+          block->wordBox(renderer, i, activeFontId_, line->xPos + origin.x, line->yPos + origin.y);
       // A token with no ink of its own -- the visible space that holds a no-break group
       // together -- is not part of any word, and it separates the words on either side of it.
       if (geometry.width <= 0 || geometry.height <= 0) {
@@ -588,16 +610,19 @@ void DictionaryWordSelectActivity::extractWords() {
   if (!words.empty()) {
     if (!rebuild) {
       // Start on the middle row's word nearest mid-screen instead of top-left: any word on the
-      // page is then at most half a page of moves away.
-      int initial = closestInRow(rowCount / 2, rowMiddle(renderer, page->isVertical()));
+      // page is then at most half a page of moves away. A definition page comes back to the word last looked up on it.
+      int initial = closestInRow(rowCount / 2, rowMiddle(renderer, activePage_->isVertical()));
+      if (initialWord_ >= 0 && initialWord_ < static_cast<int>(words.size())) initial = initialWord_;
 #if CP_TOUCH_UI
-      if (startX_ >= 0) {
+      if (pointX_ >= 0) {
         // Opened by a long press: the word under the finger, looked up as soon as loop() sees the words.
         const int readerWidth = renderer.getScreenWidth(renderer.getHeldOrientation());
-        const turnedframe::Point at = contentPoint(page->isVertical(), readerWidth, startX_, startY_);
+        const turnedframe::Point at = contentPoint(activePage_->isVertical(), readerWidth, pointX_, pointY_);
         const int touched = wordNear(at.x, at.y);
         lookUpOnOpen_ = touched >= 0;
         if (lookUpOnOpen_) initial = touched;
+        pointX_ = -1;
+        pointY_ = -1;
       }
 #endif
       if (initial >= 0) selected = initial;
@@ -740,7 +765,7 @@ DictionaryWordSelectActivity::WordTouch DictionaryWordSelectActivity::consumeWor
   int y = 0;
   int index = -1;
   // A touch is in the reader's frame; the boxes are in the page's.
-  const bool vertical = page->isVertical();
+  const bool vertical = activePage_->isVertical();
   const int readerWidth = renderer.getScreenWidth(renderer.getHeldOrientation());
   const auto hit = [&](const int px, const int py) {
     const turnedframe::Point at = contentPoint(vertical, readerWidth, px, py);
@@ -784,11 +809,22 @@ void DictionaryWordSelectActivity::moveVertical(const int direction) {
   }
 }
 
-bool DictionaryWordSelectActivity::ensureDictionaryOpen() {
-  if (dictOpenAttempted) return dictOpenOk;
+bool DictionaryWordSelectActivity::ensureDictionaryOpen(const char* name) {
+  if (name == nullptr) name = SETTINGS.dictionaryName;
+  if (dictOpenAttempted && openDictionary_ == name) return dictOpenOk;
+  if (dictOpenAttempted) {
+    // An earlier definition in the chain came from another dictionary than the setting's, after a switch. What was
+    // found in the open one says nothing about this one.
+    dict.releaseCaches();
+    setSpeculation(-1, Speculation::Unknown, 1);
+    speculationDisabled = false;
+  }
   dictOpenAttempted = true;
-  if (SETTINGS.dictionaryName[0] == '\0') return false;
-  dictOpenOk = dict.open(SETTINGS.dictionaryName);
+  openDictionary_ = name;
+  dictOpenOk = false;
+  dictNeedsIndex = false;
+  if (name[0] == '\0') return false;
+  dictOpenOk = dict.open(name);
   // needsIndex() opens and validates the .qidx sidecar, so ask it once per open
   // rather than once per word: the answer only changes when we build the
   // sidecar ourselves, which only performLookup() does.
@@ -901,7 +937,7 @@ bool DictionaryWordSelectActivity::resolveRun(const CjkLookupRun& run, const Dic
 }
 
 bool DictionaryWordSelectActivity::lookUpRun(const bool ok, bool& retryable, std::string& definition,
-                                             Dictionary::LookupResult& result) {
+                                             Dictionary::LookupResult& result, bool& released) {
   CjkLookupRun run;
   buildRun(selected, run);
   result = Dictionary::LookupResult::NotFound;
@@ -912,6 +948,7 @@ bool DictionaryWordSelectActivity::lookUpRun(const bool ok, bool& retryable, std
     if (speculationIdx != selected || speculation == Speculation::Unknown) resolveRun(run, nullptr, result);
     // A known miss needs no SD access at all.
     if (speculation == Speculation::Found) {
+      released = releaseDefinitionForRead();
       found = dict.readPrefixDefinitions(speculationMatch, definition, &result);
       if (dropFontCachesToRetry(renderer, retryable, found, result)) {
         found = dict.readPrefixDefinitions(speculationMatch, definition, &result);
@@ -968,6 +1005,23 @@ void DictionaryWordSelectActivity::switchDictionary(const int direction) {
   performLookup();
 }
 
+bool DictionaryWordSelectActivity::makeRoomForRead(const bool lent) {
+  // A found word in a .dict.dz inflates through dictzip's 32 KB window (DictZip::Scratch), one
+  // contiguous block: from the lent framebuffer when it could be lent, else from the heap. On a CJK
+  // page the font cache holds most of the heap; the page and the busy popup are drawn, so when the
+  // heap lacks the block this read still asks of it, let the cache go -- glyphs load on demand
+  // after. With the lend that is only the definition text.
+  const size_t heapBlockBytes = lent ? LENT_LOOKUP_DEFINITION_BYTES : LOOKUP_CONTIGUOUS_BYTES;
+  if (heapHasBlockFor(heapBlockBytes)) {
+    // A lent read that kept the caches may still need them gone for a long definition: see dropFontCachesToRetry().
+    return lent;
+  }
+  renderer.releaseFontCaches();
+  LOG_INF("DICT", "Released the font caches for the lookup: no %u byte block for the %s",
+          static_cast<unsigned>(heapBlockBytes), lent ? "definition" : "inflate window");
+  return false;
+}
+
 void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadword, const bool announce) {
   if (SETTINGS.dictionaryName[0] == '\0') {
     popup = Popup::Error;
@@ -998,22 +1052,7 @@ void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadwor
   // The secondary framebuffer for the window, its state and the chunk table, from here until the
   // outcome is known: the page and the busy popup are on screen, and nothing draws until then.
   LentLookupScratch lent(*this, renderer, dict);
-
-  // A found word in a .dict.dz inflates through dictzip's 32 KB window (DictZip::Scratch), one
-  // contiguous block: from the lent framebuffer when it could be lent, else from the heap. On a CJK
-  // page the font cache holds most of the heap; the page and the busy popup are drawn, so when the
-  // heap lacks the block this lookup still asks of it, let the cache go -- glyphs load on demand
-  // after. With the lend that is only the definition text.
-  const size_t heapBlockBytes = lent.active() ? LENT_LOOKUP_DEFINITION_BYTES : LOOKUP_CONTIGUOUS_BYTES;
-  // A lent lookup that kept the caches may still need them gone for a long definition: see
-  // dropFontCachesToRetry().
-  bool retryable = lent.active();
-  if (!heapHasBlockFor(heapBlockBytes)) {
-    renderer.releaseFontCaches();
-    retryable = false;
-    LOG_INF("DICT", "Released the font caches for the lookup: no %u byte block for the %s",
-            static_cast<unsigned>(heapBlockBytes), lent.active() ? "definition" : "inflate window");
-  }
+  bool retryable = makeRoomForRead(lent.active());
 
   bool ok = dictOpenOk;
   Dictionary::IndexResult indexResult = Dictionary::IndexResult::Ok;
@@ -1028,8 +1067,11 @@ void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadwor
   std::string definition;
   // Stays empty for a CJK lookup, whose definition opens on its headword lines instead.
   std::string headword;
+  DictEntries entries;
   Dictionary::LookupResult result = Dictionary::LookupResult::NotFound;
   bool found = false;
+  // The definition the word was selected in went back to the heap for this one's read (releaseDefinitionForRead).
+  bool released = false;
   // Filled on a miss: "Did you mean", and the word it is for.
   DictSuggestions suggestions;
   std::string suggestedFor;
@@ -1037,7 +1079,7 @@ void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadwor
   // came from the suggestions for a word of the Latin path.
   const CjkLookupRun::Script script = chosenHeadword ? CjkLookupRun::Script::Other : scriptAt(selected);
   if (script != CjkLookupRun::Script::Other) {
-    found = lookUpRun(ok, retryable, definition, result);
+    found = lookUpRun(ok, retryable, definition, result, released);
   } else {
     char text[WORD_TEXT_CAPACITY];
     if (chosenHeadword) {
@@ -1045,34 +1087,38 @@ void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadwor
     } else {
       buildWordText(selected, text, sizeof(text), true);
     }
+    // Where the word's entries are: from the index search that already ran while the cursor sat here, else from one
+    // now. A known miss needs no SD access at all. Found or not is settled before anything is read, so a definition
+    // the word was selected in is let go only for one that is there.
+    bool resolved = false;
     if (!chosenHeadword && ok && speculationIdx == selected && speculation != Speculation::Unknown) {
-      // The index search already ran while the cursor sat here. A hit only has to
-      // read the definition; a known miss needs no SD access at all.
       if (speculation == Speculation::Found) {
         headword = speculationHeadword;
-        found = dict.readResolved(speculationEntries, definition, &result);
-        if (dropFontCachesToRetry(renderer, retryable, found, result)) {
-          found = dict.readResolved(speculationEntries, definition, &result);
-        }
+        entries = speculationEntries;
+        resolved = true;
       } else {
         result = Dictionary::LookupResult::NotFound;
       }
     } else if (ok) {
-      found = dict.lookup(text, definition, headword, &result);
-      if (!chosenHeadword && !found && result == Dictionary::LookupResult::NotFound && isHyphenJoined(selected)) {
+      resolved = dict.resolve(text, entries, headword, &result);
+      if (!chosenHeadword && !resolved && result == Dictionary::LookupResult::NotFound && isHyphenJoined(selected)) {
         buildWordText(selected, text, sizeof(text), false);
-        found = dict.lookup(text, definition, headword, &result);
-      }
-      // `text` holds the spelling the last search used.
-      if (dropFontCachesToRetry(renderer, retryable, found, result)) {
-        found = dict.lookup(text, definition, headword, &result);
+        resolved = dict.resolve(text, entries, headword, &result);
       }
     }
+    if (resolved) {
+      released = releaseDefinitionForRead();
+      found = dict.readResolved(entries, definition, &result);
+      if (dropFontCachesToRetry(renderer, retryable, found, result)) {
+        found = dict.readResolved(entries, definition, &result);
+      }
+    }
+    // `text` holds the spelling the last search used.
     Dictionary::logLookup(SETTINGS.dictionaryName, text, ok ? Dictionary::resultName(result) : "open_or_index_failed",
                           found ? headword.c_str() : nullptr);
     // A genuine miss: the headwords near the word, for "Did you mean". Not for a headword picked there, which the
     // index has; and on the word as the page shows it, not the hyphenated retry.
-    if (ok && !found && !chosenHeadword && result == Dictionary::LookupResult::NotFound) {
+    if (ok && !resolved && !chosenHeadword && result == Dictionary::LookupResult::NotFound) {
       buildWordText(selected, text, sizeof(text), true);
       if (dict.suggest(text, suggestions)) suggestedFor = Dictionary::cleanWord(text);
     }
@@ -1099,41 +1145,33 @@ void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadwor
 
   if (found) {
     popup = Popup::None;
-    const bool html = dict.definitionsAreHtml();
-    // The definition viewer lays the text out and may take the styled path
-    // through the chapter parser, which wants every contiguous byte it can get.
-    // The session buffers are no use while it is on top, so hand them back.
+    DefinitionStop stop;
+    stop.dictionary = SETTINGS.dictionaryName;
+    stop.headword = std::move(headword);
+    stop.entries = entries;
+    // A CJK definition is read again from its matches; without them it could not be come back to, and is not opened.
+    if (script != CjkLookupRun::Script::Other) stop.match = makeUniqueNoThrow<DictPrefixMatch>(speculationMatch);
+    stop.bodyFontId = definitionFontId(script);
+    stop.html = dict.definitionsAreHtml();
+    // The viewer's layout may take the styled path through the chapter parser, which wants every contiguous byte it
+    // can get. The session buffers are no use while the viewer is on top, so hand them back.
     dict.releaseCaches();
-    // Name the dictionary for the viewer only when there is another to switch
-    // to; that is what turns its Confirm button on.
-    const bool multiple = installedDictionaries().size() > 1;
-    // The word arrays are the other big block held. The render task reads them, hence the lock,
-    // and the release is the last step before the push: a render queued for this activity would
-    // otherwise find them gone and rebuild them just before the definition opens. The push only
-    // records a pending activity (ActivityManager::pushActivity), so it is safe under the lock.
-    // The page is rebuilt from the same Page when the definition returns.
-    RenderLock lock(*this);
-    releaseWordArrays();
-    startActivityForResult(
-        std::make_unique<DictionaryDefinitionActivity>(
-            renderer, mappedInput, std::move(headword), std::move(definition), hyphenator, html,
-            multiple ? std::string(SETTINGS.dictionaryName) : std::string(), definitionFontId(script), fontId),
-        [this](const ActivityResult& result) {
-          // The child overdrew the page; the snapshot no longer matches.
-          snapshotIdx = -1;
-          const auto* switchRequest = std::get_if<DictionarySwitchResult>(&result.data);
-          if (switchRequest != nullptr) pendingDictionarySwitch = switchRequest->direction;
-#if CP_TOUCH_UI
-          if (switchRequest == nullptr && startX_ >= 0) {
-            // A word looked up from a long press on the page: its definition closed, the page is what the reader was
-            // reading. The pop runs on the manager's next pass, which then draws the reader and not this overlay.
-            finish();
-            return;
-          }
-#endif
-          requestUpdate();
-        });
-    return;
+    if ((script == CjkLookupRun::Script::Other || stop.match) &&
+        openDefinition(std::move(stop), std::move(definition))) {
+      return;
+    }
+    found = false;
+    result = Dictionary::LookupResult::LowMemory;
+  }
+
+  if (released) {
+    // The definition the word was selected in gave its heap to the one found in it, which did not come: read it again
+    // and select in it as before, under the popup below. Failing that, back to the book page.
+    if (readDefinitionAgain(chain.back()) == Dictionary::LookupResult::Found) {
+      selectInDefinition(-1, -1);
+    } else {
+      closeDefinitions();
+    }
   }
 
   // Name the failure: a genuine miss is "Not found"; a word that WAS found but
@@ -1155,39 +1193,281 @@ void DictionaryWordSelectActivity::performLookup(const char* const chosenHeadwor
         popupMsg = StrId::STR_DICT_ERROR;  // dict.open() failed, not the index
         break;
     }
+  } else if (result == Dictionary::LookupResult::NotFound) {
+    popup = Popup::NotFound;
+    popupMsg = StrId::STR_DICT_NOT_FOUND;
   } else {
-    switch (result) {
-      case Dictionary::LookupResult::Decompress:
-        popup = Popup::Error;
-        popupMsg = StrId::STR_DICT_DECOMPRESS_ERROR;
-        break;
-      case Dictionary::LookupResult::LowMemory:
-        popup = Popup::Error;
-        popupMsg = StrId::STR_DICT_LOW_MEMORY;
-        break;
-      case Dictionary::LookupResult::ReadError:
-        popup = Popup::Error;
-        popupMsg = StrId::STR_DICT_READ_FAILED;
-        break;
-      case Dictionary::LookupResult::NotFound:
-      default:
-        popup = Popup::NotFound;
-        popupMsg = StrId::STR_DICT_NOT_FOUND;
-        break;
-    }
+    popup = Popup::Error;
+    popupMsg = readFailureMessage(result);
   }
   popupTime = millis();
   requestUpdate();
 }
 
+bool DictionaryWordSelectActivity::openDefinition(DefinitionStop stop, std::string definition) {
+  constexpr size_t MAX_DEPTH = DictionaryDefinitionActivity::MAX_DEPTH;
+  // The viewer refuses a lookup past its depth, so this does not happen.
+  if (chain.size() >= MAX_DEPTH) return false;
+  // Discovered here, on the loop task and once, for the name the viewer and the header show (dictionaryLabel), which
+  // is also what turns the viewer's switch on.
+  installedDictionaries();
+  {
+    // The word arrays are the other big block held. The render task reads them, hence the lock: a render queued for
+    // this activity draws nothing from here (pageWithdrawn_).
+    RenderLock lock(*this);
+    pageWithdrawn_ = true;
+    releaseSelectionPage();
+    definitionLayoutFailed = !DictionaryDefinitionActivity::layOutBody(renderer, definitionBody, std::move(definition),
+                                                                       stop.html, stop.bodyFontId, fontId, hyphenator);
+  }
+  // A lookup from the book page holds one; the first one inside a definition makes room for every definition the
+  // chain can hold (some 1.4 KB), so it never grows past that, and a growth is always checked first: unchecked, a
+  // failed one aborts. After the layout, which wants the largest block there is: the 1.4 KB taken before it cost the
+  // X3's largest block 1 KB there.
+  if (chain.size() == chain.capacity()) {
+    const size_t capacity = chain.empty() ? 1 : MAX_DEPTH;
+    if (!heapHasBlockFor(capacity * sizeof(DefinitionStop))) {
+      LOG_ERR("DICT", "No block for the chain of definitions: the definition is not opened");
+      RenderLock lock(*this);
+      definitionBody.release();
+      pageWithdrawn_ = false;
+      return false;
+    }
+    RenderLock lock(*this);
+    chain.reserve(capacity);
+  }
+  {
+    // The render task draws from the chain's last definition.
+    RenderLock lock(*this);
+    chain.push_back(std::move(stop));
+  }
+  showDefinitionViewer();
+  return true;
+}
+
+void DictionaryWordSelectActivity::showDefinitionViewer() {
+  const DefinitionStop& stop = chain.back();
+  startActivityForResult(std::make_unique<DictionaryDefinitionActivity>(
+                             renderer, mappedInput, definitionBody, definitionLayoutFailed, stop.headword,
+                             dictionaryLabel(stop), stop.page, static_cast<uint8_t>(chain.size())),
+                         [this](const ActivityResult& result) {
+                           // The viewer overdrew the page; the snapshot no longer matches.
+                           snapshotIdx = -1;
+                           if (const auto* closed = std::get_if<DictionaryDefinitionResult>(&result.data)) {
+                             definitionResult_ = *closed;
+                           } else {
+                             definitionResult_ = DictionaryDefinitionResult{};
+                             definitionResult_.page = chain.back().page;
+                           }
+                           definitionResultPending_ = true;
+                         });
+}
+
+std::string DictionaryWordSelectActivity::dictionaryLabel(const DefinitionStop& stop) const {
+  return dictionaries.size() > 1 ? stop.dictionary : std::string();
+}
+
+bool DictionaryWordSelectActivity::releaseDefinitionForRead() {
+  if (!selectingInDefinition_ || chain.empty()) return false;
+  DefinitionStop& stop = chain.back();
+  // To come back to this word if the read fails, or when Back returns to this definition.
+  stop.selected = static_cast<int16_t>(selected);
+  stop.selectedPage = stop.page;
+  RenderLock lock(*this);
+  pageWithdrawn_ = true;
+  releaseSelectionPage();
+  definitionBody.release();
+  return true;
+}
+
+Dictionary::LookupResult DictionaryWordSelectActivity::readDefinitionAgain(const DefinitionStop& stop) {
+  if (!ensureDictionaryOpen(stop.dictionary.c_str())) {
+    LOG_ERR("DICT", "Could not open %s again for an earlier definition", stop.dictionary.c_str());
+    return Dictionary::LookupResult::ReadError;
+  }
+  {
+    RenderLock lock(*this);
+    pageWithdrawn_ = true;
+    releaseSelectionPage();
+    definitionBody.release();
+  }
+  // As the lookup read it: in the lent framebuffer, with the font caches let go when the heap asks it.
+  LentLookupScratch lent(*this, renderer, dict);
+  bool retryable = makeRoomForRead(lent.active());
+  std::string definition;
+  Dictionary::LookupResult result = Dictionary::LookupResult::NotFound;
+  const auto read = [&] {
+    return stop.match ? dict.readPrefixDefinitions(*stop.match, definition, &result)
+                      : dict.readResolved(stop.entries, definition, &result);
+  };
+  bool found = read();
+  if (dropFontCachesToRetry(renderer, retryable, found, result)) found = read();
+  lent.giveBack();
+  dict.releaseCaches();
+  if (!found) {
+    LOG_ERR("DICT", "Could not read an earlier definition again from %s: %s", stop.dictionary.c_str(),
+            Dictionary::resultName(result));
+    return result == Dictionary::LookupResult::NotFound ? Dictionary::LookupResult::ReadError : result;
+  }
+  RenderLock lock(*this);
+  definitionLayoutFailed = !DictionaryDefinitionActivity::layOutBody(renderer, definitionBody, std::move(definition),
+                                                                     stop.html, stop.bodyFontId, fontId, hyphenator);
+  return Dictionary::LookupResult::Found;
+}
+
+void DictionaryWordSelectActivity::releaseSelectionPage() {
+  releaseWordArrays();
+  // A definition page is the body's, or built here; the book page stays, to come back to.
+  if (selectingInDefinition_) activePage_ = nullptr;
+  plainDefinitionPage_.reset();
+}
+
+void DictionaryWordSelectActivity::selectInDefinition(const int x, const int y) {
+  const DefinitionStop& stop = chain.back();
+  {
+    RenderLock lock(*this);
+    if (!selectingInDefinition_) bookSelected_ = selected;
+    releaseSelectionPage();
+    // The styled layout's page is the body's own; a plain one is built, its words where the viewer drew them.
+    const Page* source = definitionBody.styledPage(stop.page);
+    if (source == nullptr && !definitionLayoutFailed) {
+      plainDefinitionPage_ = definitionBody.buildPlainPage(renderer, stop.page);
+      source = plainDefinitionPage_.get();
+    }
+    const DictionaryDefinitionActivity::BodyArea area = DictionaryDefinitionActivity::bodyArea(renderer);
+    activePage_ = source;
+    activeFontId_ = definitionBody.drawFontId();
+    activeLeft_ = area.x;
+    activeTop_ = area.y;
+    selectingInDefinition_ = true;
+    pageWithdrawn_ = false;
+    // A first build on this page: it picks the word to start on.
+    wordsBuiltOnce = false;
+    selected = 0;
+    initialWord_ = stop.selectedPage == stop.page ? stop.selected : -1;
+    pointX_ = x;
+    pointY_ = y;
+    lookUpOnOpen_ = false;
+    // The verdicts were about the words of another page.
+    speculationIdx = -1;
+    speculation = Speculation::Unknown;
+    speculationSpan = 1;
+    speculationRepaintPending = false;
+    if (source == nullptr) {
+      LOG_ERR("DICT", "No memory for the words of the definition's page %d", stop.page);
+      popup = Popup::Error;
+      popupMsg = StrId::STR_DICT_LOW_MEMORY;
+      popupTime = millis();
+    }
+  }
+  lastMoveMs = millis();
+  requestUpdate();
+}
+
+void DictionaryWordSelectActivity::closeDefinitions() {
+  {
+    RenderLock lock(*this);
+    if (selectingInDefinition_) {
+      releaseSelectionPage();
+      selectingInDefinition_ = false;
+      selected = bookSelected_;
+      // The verdicts were about a definition's words.
+      speculationIdx = -1;
+      speculation = Speculation::Unknown;
+      speculationSpan = 1;
+    }
+    activePage_ = page.get();
+    activeFontId_ = fontId;
+    activeLeft_ = marginLeft;
+    activeTop_ = marginTop;
+    // The book page's words come back as they were: a rebuild keeps `selected`.
+    wordsBuiltOnce = true;
+    pageWithdrawn_ = false;
+    definitionBody.release();
+    std::vector<DefinitionStop>().swap(chain);
+  }
+  requestUpdate();
+}
+
+void DictionaryWordSelectActivity::handleDefinitionResult(const DictionaryDefinitionResult& result) {
+  using Action = DictionaryDefinitionResult::Action;
+  if (!chain.empty()) chain.back().page = result.page;
+  // An earlier definition that will not read again ends the chain, with the popup saying why.
+  const auto backToPreviousFailed = [this](const Dictionary::LookupResult failure) {
+    closeDefinitions();
+    popup = Popup::Error;
+    popupMsg = readFailureMessage(failure);
+    popupTime = millis();
+  };
+  switch (result.action) {
+    case Action::Close:
+      closeDefinitions();
+      // A word looked up from a long press on the page: its definition closed, the page is what the reader was
+      // reading. The pop runs on the manager's next pass, which then draws the reader and not this overlay.
+      if (closeWithDefinition_) finish();
+      return;
+    case Action::CloseAll:
+      closeDefinitions();
+      finish();
+      return;
+    case Action::Previous: {
+      // The viewer asks for this only above the first definition.
+      if (chain.size() < 2) {
+        closeDefinitions();
+        return;
+      }
+      {
+        RenderLock lock(*this);
+        chain.pop_back();
+      }
+      const Dictionary::LookupResult read = readDefinitionAgain(chain.back());
+      if (read != Dictionary::LookupResult::Found) {
+        backToPreviousFailed(read);
+        return;
+      }
+      showDefinitionViewer();
+      return;
+    }
+    case Action::Select:
+      selectInDefinition(result.x, result.y);
+      return;
+    case Action::SwitchDictionary:
+      // The same word in the next dictionary. Its definition opens where this one did: over the book page, or over the
+      // definition it was selected in, whose word is selected again for the switch to look up.
+      if (chain.size() > 1) {
+        {
+          RenderLock lock(*this);
+          chain.pop_back();
+        }
+        const Dictionary::LookupResult read = readDefinitionAgain(chain.back());
+        if (read != Dictionary::LookupResult::Found) {
+          backToPreviousFailed(read);
+          return;
+        }
+        selectInDefinition(-1, -1);
+      } else {
+        closeDefinitions();
+      }
+      pendingDictionarySwitch = true;
+      return;
+  }
+}
+
 void DictionaryWordSelectActivity::loop() {
-  // Acted on here rather than in the result handler that set it: that handler
+  // Acted on here rather than in the result handlers that set them: a handler
   // runs while the activity stack is being popped, and starting another
   // activity from inside it would re-enter the manager mid-transition.
-  if (pendingDictionarySwitch != 0) {
-    const int direction = pendingDictionarySwitch;
-    pendingDictionarySwitch = 0;
-    switchDictionary(direction);
+  if (definitionResultPending_) {
+    definitionResultPending_ = false;
+    // A long Confirm fires while still held, and the viewer took it: the hold is not this screen's to search the book
+    // with, nor its release a lookup.
+    if (mappedInput.isPressed(MappedInputManager::Button::Confirm)) confirmLongHandled_ = true;
+    handleDefinitionResult(definitionResult_);
+    return;
+  }
+  if (pendingDictionarySwitch) {
+    pendingDictionarySwitch = false;
+    switchDictionary(1);
     return;
   }
   if (!pendingSuggestion.empty()) {
@@ -1206,6 +1486,19 @@ void DictionaryWordSelectActivity::loop() {
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    if (selectingInDefinition_) {
+      // Back to the definition the words are in, as it was left, coming back to this word if Confirm returns here.
+      DefinitionStop& stop = chain.back();
+      stop.selected = static_cast<int16_t>(selected);
+      stop.selectedPage = stop.page;
+      {
+        RenderLock lock(*this);
+        pageWithdrawn_ = true;
+        releaseSelectionPage();
+      }
+      showDefinitionViewer();
+      return;
+    }
     finish();
     return;
   }
@@ -1218,6 +1511,11 @@ void DictionaryWordSelectActivity::loop() {
     return;
   }
 #endif
+  // A hold the viewer acted on may end while another screen is on top, which then takes its release.
+  if (confirmLongHandled_ && !mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
+      !mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    confirmLongHandled_ = false;
+  }
   // A long Confirm searches the book for the word (BookSearchActivity); a short one looks it up.
   if (!confirmLongHandled_ && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
       mappedInput.getHeldTime() >= SEARCH_HOLD_MS) {
@@ -1266,7 +1564,7 @@ void DictionaryWordSelectActivity::loop() {
     // directions: whichever button pair lies along the line picks the neighbouring word, and
     // whichever runs across it changes line -- across the screen and up and down it, or on a
     // vertical page the other way round.
-    const CursorKeys keys = cursorKeys(page->isVertical());
+    const CursorKeys keys = cursorKeys(activePage_->isVertical());
     if (mappedInput.wasLogicalPressed(keys.previousWord) && selected > 0) {
       selected--;
       requestUpdate();
@@ -1308,7 +1606,7 @@ bool DictionaryWordSelectActivity::drawHighlightWithSnapshot() {
   const bool knownMissing = speculationIdx == first && speculation == Speculation::Missing;
 
   // The boxes are saved, drawn and restored in the reader's frame; a vertical page's fragments are in the turned one.
-  const bool vertical = page->isVertical();
+  const bool vertical = activePage_->isVertical();
   const int readerWidth = renderer.getScreenWidth(renderer.getHeldOrientation());
 
   snapshotRunCount = 0;
@@ -1378,15 +1676,15 @@ bool DictionaryWordSelectActivity::drawHighlightWithSnapshot() {
     }
     // The text in the page's frame, the turned one on a vertical page: the scope switches to it and back. Its offsets
     // go unused; the fragments already hold where the page drew them.
-    int frameX = marginLeft;
-    int frameY = marginTop;
-    const PageFrameScope frame(renderer, *page, frameX, frameY);
+    int frameX = activeLeft_;
+    int frameY = activeTop_;
+    const PageFrameScope frame(renderer, *activePage_, frameX, frameY);
     for (uint16_t f = begin; f < end; f++) {
       const Fragment& piece = fragments[f];
       const DrawStyle& drawStyle = drawStyleOf(piece);
       char scratch[WORD_TEXT_CAPACITY];
       const char* text = fragmentText(piece, scratch, sizeof(scratch));
-      const GlyphRun glyphs = (drawStyle.flags & DRAW_GLYPHS) != 0 ? glyphFormOf(*page, piece.text) : GlyphRun{};
+      const GlyphRun glyphs = (drawStyle.flags & DRAW_GLYPHS) != 0 ? glyphFormOf(*activePage_, piece.text) : GlyphRun{};
       drawPiece(renderer, drawStyle.fontId, piece.x, piece.y, text, glyphs, piece.style, drawStyle.scale,
                 drawStyle.flags, knownMissing);
     }
@@ -1491,6 +1789,9 @@ void DictionaryWordSelectActivity::drawHints() const {
 }
 
 void DictionaryWordSelectActivity::render(RenderLock&&) {
+  // The viewer is open over this, or the page the words were on has gone back to the heap: nothing here to draw.
+  if (pageWithdrawn_) return;
+
   // Differential fast path: only the highlight moved and the framebuffer still
   // holds a clean page (no popup or sub-activity since the last full repaint).
   // Restore the pixels under the old highlight, draw the new one, and push --
@@ -1543,10 +1844,21 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   // hit the in-RAM cache during the real draw -- and, on the first render, so
   // extractWords() measures against a warm cache instead of the card.
   auto* fcm = renderer.getFontCacheManager();
-  auto scope = fcm->createPrewarmScope();
-  page->renderTextOnly(renderer, fontId, marginLeft, marginTop);
-  scope.endScanAndPrewarm();
-  page->render(renderer, fontId, marginLeft, marginTop);
+  if (selectingInDefinition_) {
+    // The viewer's screen as it was left, its header and its page, with the cursor over the words.
+    const DefinitionStop& stop = chain.back();
+    DictionaryDefinitionActivity::drawHeader(renderer, stop.headword, dictionaryLabel(stop), stop.page,
+                                             definitionBody.pageCount());
+    auto scope = fcm->createPrewarmScope();
+    definitionBody.draw(renderer, stop.page, activeLeft_, activeTop_);
+    scope.endScanAndPrewarm();
+    definitionBody.draw(renderer, stop.page, activeLeft_, activeTop_);
+  } else {
+    auto scope = fcm->createPrewarmScope();
+    page->renderTextOnly(renderer, fontId, marginLeft, marginTop);
+    scope.endScanAndPrewarm();
+    page->render(renderer, fontId, marginLeft, marginTop);
+  }
   // After the draw: extraction may release the font caches to make room for its arrays.
   if (!wordsExtracted) extractWords();
 
@@ -1569,6 +1881,7 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
 #if SERIAL_TEST_API
 void DictionaryWordSelectActivity::appendDebugState(std::string& out) const {
   using SerialCommandGrammar::appendField;
+  if (selectingInDefinition_) appendField(out, "in_def", static_cast<long>(chain.size()));
   if (!wordsExtracted || words.empty()) return;
   appendField(out, "sel", static_cast<long>(selected));
   char text[WORD_TEXT_CAPACITY];

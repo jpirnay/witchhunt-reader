@@ -15,6 +15,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/DefinitionFont.h"
+#include "util/SerialCommandGrammar.h"
 
 namespace {
 
@@ -28,29 +29,32 @@ constexpr int SIDE_PADDING = 20;
 // the span-based plain-text path, which holds no per-page copies.
 constexpr size_t MAX_STYLED_HTML_BYTES = 16 * 1024;
 
+// How long a message (no deeper definitions) stands over the definition; the word-select overlay's popups last as long.
+constexpr unsigned long MESSAGE_DURATION_MS = 1500;
+
 }  // namespace
 
-void DictionaryDefinitionActivity::onEnter() {
-  Activity::onEnter();
+bool DictionaryDefinitionActivity::layOutBody(GfxRenderer& renderer, PagedTextBody& body, std::string definition,
+                                              const bool html, const int bodyFontId, const int bookFontId,
+                                              const LanguageHyphenator* hyphenator) {
   // Normalize StarDict multi-type separators so the wrap loop and the C-string
   // font APIs below both see the whole definition.
   std::replace(definition.begin(), definition.end(), '\0', '\n');
-  {
-    // Both layouts measure in the body's font. For a CJK lookup, or a definition in a script only the reader's font
-    // has, that is the reader's font, and a TrueType or CFF face may be read only under the render lock, which
-    // onEnter() runs without: the choice below asks it for glyphs too.
-    RenderLock lock(*this);
-    const int fontId = definition_font::choose(
-        definition.c_str(), bodyFontId, bookFontId,
-        [this](const int font, const uint32_t cp) { return renderer.hasGlyph(font, cp, EpdFontFamily::REGULAR); });
-    if (fontId != bodyFontId)
-      LOG_INF("DICT", "Definition drawn in the reader's font: the dictionary font lacks its script");
-    const BodyArea area = bodyArea();
-    // Say so (layoutFailed) rather than show part of the definition as if it were all of it.
-    layoutFailed = !body.layOut(renderer, std::move(definition), htmlDefinition, MAX_STYLED_HTML_BYTES, fontId,
-                                area.width, area.height, hyphenator);
-    currentPage = 0;
-  }
+  // For a CJK lookup, or a definition in a script only the reader's font has, the body is measured in the reader's
+  // font, and the choice asks it for glyphs too: the caller holds the render lock a TrueType or CFF face needs.
+  const int fontId = definition_font::choose(
+      definition.c_str(), bodyFontId, bookFontId,
+      [&renderer](const int font, const uint32_t cp) { return renderer.hasGlyph(font, cp, EpdFontFamily::REGULAR); });
+  if (fontId != bodyFontId)
+    LOG_INF("DICT", "Definition drawn in the reader's font: the dictionary font lacks its script");
+  const BodyArea area = bodyArea(renderer);
+  return body.layOut(renderer, std::move(definition), html, MAX_STYLED_HTML_BYTES, fontId, area.width, area.height,
+                     hyphenator);
+}
+
+void DictionaryDefinitionActivity::onEnter() {
+  Activity::onEnter();
+  currentPage = std::clamp(currentPage, 0, std::max(0, body.pageCount() - 1));
   requestUpdate();
 }
 
@@ -68,7 +72,7 @@ void DictionaryDefinitionActivity::onExit() {
   }
 }
 
-DictionaryDefinitionActivity::BodyArea DictionaryDefinitionActivity::bodyArea() const {
+DictionaryDefinitionActivity::BodyArea DictionaryDefinitionActivity::bodyArea(const GfxRenderer& renderer) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   // Opened over the reader, so in the book's orientation: measured, like the header in render(),
   // from the content area's top, which the hint strip holds in PortraitInverted.
@@ -76,22 +80,74 @@ DictionaryDefinitionActivity::BodyArea DictionaryDefinitionActivity::bodyArea() 
   return {rect.x + SIDE_PADDING, rect.y, rect.width - 2 * SIDE_PADDING, rect.height - metrics.verticalSpacing};
 }
 
-void DictionaryDefinitionActivity::loop() {
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    finish();
+void DictionaryDefinitionActivity::close(const DictionaryDefinitionResult::Action action, const int x, const int y) {
+  DictionaryDefinitionResult result;
+  result.action = action;
+  result.page = static_cast<int16_t>(currentPage);
+  result.x = static_cast<int16_t>(x);
+  result.y = static_cast<int16_t>(y);
+  setResult(std::move(result));
+  finish();
+}
+
+void DictionaryDefinitionActivity::lookUpInDefinition(const int x, const int y) {
+  if (layoutFailed) return;
+  // The overlay keeps where each definition before this one was left, to come back to it; past the depth it has no
+  // room for another, and this one stays open.
+  if (depth >= MAX_DEPTH) {
+    showMessage(StrId::STR_DICT_HISTORY_FULL);
     return;
   }
+  close(DictionaryDefinitionResult::Action::Select, x, y);
+}
 
-  // Confirm is the only button page navigation does not already own (next and
-  // previous each take two), so it cycles forward through the installed
-  // dictionaries. Forward only: with two installed that is both directions
-  // anyway, and with more it still reaches every one.
-  //
-  // The switch itself belongs to the overlay above, which owns the open
-  // Dictionary and knows the word -- this just asks, and closes.
-  if (canSwitchDictionary() && mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    setResult(DictionarySwitchResult{1});
-    finish();
+void DictionaryDefinitionActivity::showMessage(const StrId id) {
+  message = id;
+  messageTime = millis();
+  messageShown = true;
+  requestUpdate();
+}
+
+void DictionaryDefinitionActivity::loop() {
+  if (messageShown && millis() - messageTime >= MESSAGE_DURATION_MS) {
+    messageShown = false;
+    requestUpdate();
+  }
+
+  // Back and Confirm as press events, so a long press is told from a short one: a long Back leaves every definition
+  // for the book, as a long Back leaves the library for Home, and a long Confirm switches dictionaries, which a short
+  // one did before looking words up here took it. A press the settings give a global action never arrives here.
+  using Action = DictionaryDefinitionResult::Action;
+  using PressType = ButtonEventManager::PressType;
+  ButtonEventManager::ButtonEvent event;
+  while (buttonEvents.consumeEvent(event)) {
+    if (event.button == MappedInputManager::Button::Back) {
+      close(event.type == PressType::Long ? Action::CloseAll : (depth > 1 ? Action::Previous : Action::Close));
+      return;
+    }
+    if (event.button != MappedInputManager::Button::Confirm) continue;
+    if (event.type != PressType::Long) {
+      lookUpInDefinition();
+      return;
+    }
+    // The switch itself belongs to the overlay, which owns the open Dictionary and knows the word -- this just asks,
+    // and closes. Forward only: with two installed that is both directions anyway, and with more it still reaches every
+    // one.
+    if (canSwitchDictionary()) {
+      close(Action::SwitchDictionary);
+      return;
+    }
+  }
+
+  int tapX = 0;
+  int tapY = 0;
+  const BodyArea area = bodyArea(renderer);
+  // A long press on a word looks it up, as on a book page: the overlay selects it and looks it up at once.
+  if (mappedInput.hasTouch() && mappedInput.peekScreenLongPress(tapX, tapY) && tapX >= area.x &&
+      tapX < area.x + area.width && tapY >= area.y && tapY < area.y + area.height) {
+    // The lift that ends the contact would otherwise come back as a tap that turns the page.
+    mappedInput.suppressTouchContact();
+    lookUpInDefinition(tapX, tapY);
     return;
   }
 
@@ -100,10 +156,7 @@ void DictionaryDefinitionActivity::loop() {
   // screen draws a hint strip, and full-height zones would claim the taps meant for it.
   //
   // Only while there is somewhere to go, so a one-page entry leaves every tap to the strip.
-  int tapX = 0;
-  int tapY = 0;
   if (body.pageCount() > 1 && mappedInput.hasTouch() && mappedInput.wasScreenTapped(tapX, tapY)) {
-    const BodyArea area = bodyArea();
     switch (TapZones::halfOfBand(tapX, tapY, area.x, area.y, area.width, area.height)) {
       case TapZones::Half::Previous:
         previousPage();
@@ -187,9 +240,8 @@ void DictionaryDefinitionActivity::onButtonAction(const CrossPointSettings::BUTT
   }
 }
 
-void DictionaryDefinitionActivity::render(RenderLock&&) {
-  renderer.clearScreen();
-
+void DictionaryDefinitionActivity::drawHeader(GfxRenderer& renderer, const std::string& headword,
+                                              const std::string& dictionaryName, const int page, const int pageCount) {
   const Rect contentRect = UITheme::getContentRect(renderer, true, false);
 
   // Header: matched headword left, page counter right. A CJK lookup has no headword here: its
@@ -200,14 +252,13 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   // Right of the header: which dictionary this came from, and which page of it.
   // The name only appears when there is more than one installed -- otherwise it
   // is noise, since it can neither change nor be chosen between.
-  const int totalPages = body.pageCount();
   char status[64];
-  if (canSwitchDictionary() && totalPages > 1) {
-    snprintf(status, sizeof(status), "%s  %d/%d", dictionaryName.c_str(), currentPage + 1, totalPages);
-  } else if (canSwitchDictionary()) {
+  if (!dictionaryName.empty() && pageCount > 1) {
+    snprintf(status, sizeof(status), "%s  %d/%d", dictionaryName.c_str(), page + 1, pageCount);
+  } else if (!dictionaryName.empty()) {
     snprintf(status, sizeof(status), "%s", dictionaryName.c_str());
-  } else if (totalPages > 1) {
-    snprintf(status, sizeof(status), "%d/%d", currentPage + 1, totalPages);
+  } else if (pageCount > 1) {
+    snprintf(status, sizeof(status), "%d/%d", page + 1, pageCount);
   } else {
     status[0] = '\0';
   }
@@ -221,10 +272,17 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
     renderer.drawText(UI_10_FONT_ID, contentRect.x + contentRect.width - SIDE_PADDING - statusWidth,
                       header.y + header.height / 2, shown);
   }
+}
+
+void DictionaryDefinitionActivity::render(RenderLock&&) {
+  renderer.clearScreen();
+
+  const int totalPages = body.pageCount();
+  drawHeader(renderer, headword, dictionaryName, currentPage, totalPages);
 
   if (layoutFailed) {
     // No body to page through: the header stays above the message, and Back
-    // (or Confirm, to try another dictionary) still answers below it.
+    // (or a long Confirm, to try another dictionary) still answers below it.
     GUI.drawPopup(renderer, tr(STR_DICT_LOW_MEMORY), /*overlayDisplayedFrame=*/false, PopupShip::Caller);
   } else {
     // Body: two-pass draw inside a prewarm scope (the same pattern the reader's
@@ -232,16 +290,29 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
     // instead of one on-demand read per character on every page turn.
     // The same rectangle the tap-to-page split is resolved against, so what is drawn and what
     // answers a finger cannot drift apart.
-    const BodyArea area = bodyArea();
+    const BodyArea area = bodyArea(renderer);
     auto* fcm = renderer.getFontCacheManager();
     auto scope = fcm->createPrewarmScope();
     body.draw(renderer, currentPage, area.x, area.y);  // scan pass: records codepoints only
     scope.endScanAndPrewarm();
     body.draw(renderer, currentPage, area.x, area.y);
+    // I18N.get directly: tr() only accepts literal key names.
+    if (messageShown) GUI.drawPopup(renderer, I18N.get(message), /*overlayDisplayedFrame=*/false, PopupShip::Caller);
   }
 
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), canSwitchDictionary() ? tr(STR_DICTIONARY) : "",
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), layoutFailed ? "" : tr(STR_LOOKUP),
                                             (currentPage > 0 ? "<" : ""), (currentPage + 1 < totalPages ? ">" : ""));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
 }
+
+#if SERIAL_TEST_API
+void DictionaryDefinitionActivity::appendDebugState(std::string& out) const {
+  using SerialCommandGrammar::appendField;
+  appendField(out, "def_depth", static_cast<long>(depth));
+  char page[16];
+  snprintf(page, sizeof(page), "%d/%d", currentPage + 1, body.pageCount());
+  appendField(out, "def_page", page);
+  appendField(out, "headword", headword);
+}
+#endif  // SERIAL_TEST_API

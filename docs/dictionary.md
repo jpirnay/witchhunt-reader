@@ -152,8 +152,10 @@ A dictionary whose `.ifo` has no `sametypesequence` names each entry's types its
 
 - **Left/Right** or side **Up/Down** — previous / next page
 - **Power** — next or previous page too, when its Short Press is set to page forward or back (Settings → Controls → Button Actions → Power), as in the book
-- **Confirm** — look the same word up in the next installed dictionary, cycling through them. Only offered when more than one dictionary is installed; the current one is named to the right of the headword. The choice is remembered, so later lookups use it too.
-- **Back** — return to word selection
+- **Confirm** — select a word in the definition to look it up (see [Looking up a word in a definition](#looking-up-a-word-in-a-definition)). On a touch board, a long press on a word looks it up at once.
+- Hold **Confirm** — look the same word up in the next installed dictionary, cycling through them. Only when more than one dictionary is installed; the current one is named to the right of the headword. The choice is remembered, so later lookups use it too.
+- **Back** — return to the definition this one was looked up in, on the page you left it; from the first definition, return to word selection (or to the reader, after a long press on the page)
+- Hold **Back** — close every definition and return to reading
 
 Definitions of Latin-script words render in Noto Sans at a fixed size rather than in your reading font. That is the one font carrying the phonetic alphabet — a dictionary's pronunciation notation needs about 100 codepoints that no reading font here ships, and putting them in every font and size would cost roughly five times the flash. Any character still missing falls back to the closest available shape (schwa as `e`, the primary-stress mark as an apostrophe, StarDict dingbat bullets `U+274D`/`U+274F`–`U+2751` as `•`, and Oxford/PocketBookDic curved angle brackets `U+29FC`/`U+29FD` as `‹`/`›`) rather than an empty box.
 
@@ -161,11 +163,19 @@ A lookup that started on Chinese, Japanese or Korean text renders its definition
 
 So does a definition written in a script Noto Sans lacks, when your reading font has it: an English–Burmese dictionary's definitions draw in Burmese once the book is read in Noto Sans Myanmar from the Font Manager. The Font Manager's Indic, Arabic, Hebrew and Myanmar families carry the phonetic alphabet too, so the pronunciation line stays whole. Plain-text definitions in an Indic, Myanmar or Arabic script go through the text-layout engine as HTML ones do, because only it joins, stacks and reorders their letters (the footnote popup shares this same shaped layout engine). Symbols and punctuation Noto Sans lacks (an arrow, a star) do not change the font.
 
+### Looking up a word in a definition
+
+**Confirm** on the definition screen highlights a word on the page you are reading, and the buttons work as on a book page: **Left/Right** and **Up/Down** move the highlight, **Confirm** looks the word up, and **Back** returns to the definition. The word's definition opens over the one it came from. Up to 16 definitions can be open one inside another; past that, the screen says there is no room for more.
+
+**Back** walks back through them, each on the page you left it, and selecting again there starts on the word you looked up. Only the definition on screen is kept in memory: going back reads the one before it again from the card. Holding **Confirm** on a definition reached this way looks its word up in the next dictionary, and the result opens over the definition the word is in.
+
+Following crosspoint-reader PR #4063 (Uri Tauber), which added these nested lookups there.
+
 ## What the reader does not do
 
 Decided on 2026-10-28, after a comparison with matcha-reader's dictionary support:
 
-- **No dictionary chosen by the book's language, and no falling through to the next dictionary on a miss.** Switching dictionaries by hand (Confirm on the definition screen) is already convenient.
+- **No dictionary chosen by the book's language, and no falling through to the next dictionary on a miss.** Switching dictionaries by hand (holding Confirm on the definition screen) is already convenient.
 - **No dictionary format but StarDict.** matcha's own format (a RAM-tier index, Japanese deinflection checked against parts of speech, Chinese segmentation by frequency) is one language's worth of engine and a custom format, against StarDict only and the flash budget.
 - **No sentence mining to an Anki CSV:** a scope call, left out.
 
