@@ -203,6 +203,8 @@ class HalFile : public Print {
   // is one call into SdFat under the storage lock, whatever its size. And file opens, each one a
   // directory walk there.
   static inline size_t calls = 0;
+  // Of those, the writes.
+  static inline size_t writes = 0;
   // Paths removed through HalStorage::remove while a handle still held them open. On SdFat a handle that flushes into a
   // removed file writes through a freed cluster chain (cluster 0 for a tail crossing a cluster boundary), so a
   // remove-then-close order is a card-corruption bug; the host cannot see it (POSIX unlinks an open file; Windows
@@ -319,6 +321,7 @@ class HalFile : public Print {
   // Device SdFat accepts void*; Page.cpp writes char arrays through this.
   size_t write(const void* data, size_t size) {
     ++calls;
+    ++writes;
     if (!fp_) return 0;
     if (cipher_) {
       RawStdio raw{fp_};

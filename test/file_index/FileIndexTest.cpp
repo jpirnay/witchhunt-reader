@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -19,6 +20,14 @@ namespace fs = std::filesystem;
 namespace {
 
 bool notHidden(const char* name, bool /*isDir*/, HalFile& /*entry*/) { return name[0] != '.'; }
+
+// Leaves "Late.epub" out the first time it is asked, as if the book arrived between the index's scan
+// and its build.
+int lateAsked = 0;
+bool lateArrival(const char* name, bool isDir, HalFile& entry) {
+  if (strcmp(name, "Late.epub") == 0 && lateAsked++ == 0) return false;
+  return notHidden(name, isDir, entry);
+}
 
 struct Item {
   std::string name;
@@ -119,6 +128,21 @@ class FileIndexTest : public ::testing::Test {
     return out;
   }
 
+  // The bytes of the folder's Books index, built afresh.
+  std::string builtIndexBytes(const FileIndex::SortMode mode) {
+    fs::remove_all(work_ / "fileindex");
+    {
+      FileIndex index;
+      EXPECT_TRUE(index.open(folder_.c_str(), mode, &notHidden, 0));
+    }
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::directory_iterator(work_ / "fileindex")) files.push_back(entry.path());
+    EXPECT_EQ(files.size(), 1u) << "the index alone, no scratch file left";
+    if (files.empty()) return {};
+    std::ifstream in(files[0], std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  }
+
   fs::path work_;
   fs::path saved_;
   std::string folder_;
@@ -166,6 +190,69 @@ TEST_F(FileIndexTest, SmallGroupsOfTiedNamesListInNaturalOrder) {
   EXPECT_EQ(rows(FileIndex::SortMode::Size), expected(&bySize));
   const HostLargestFreeBlock block(1024);
   EXPECT_EQ(rows(FileIndex::SortMode::Name), expected(&byName));
+}
+
+// Held in RAM, sorted in runs on the card, or in chunks with tied names ordered from the card: one
+// and the same file.
+TEST_F(FileIndexTest, EveryWayOfBuildingWritesTheSameIndex) {
+  populate(240, 12);
+  for (const FileIndex::SortMode mode : {FileIndex::SortMode::Name, FileIndex::SortMode::Size}) {
+    const std::string held = builtIndexBytes(mode);
+    ASSERT_FALSE(held.empty());
+    {
+      const HostLargestFreeBlock block(6 * 1024);
+      EXPECT_EQ(builtIndexBytes(mode), held);
+    }
+    {
+      const HostLargestFreeBlock block(1024);
+      EXPECT_EQ(builtIndexBytes(mode), held);
+    }
+  }
+}
+
+// Held in RAM, a folder's records and its table reach the card in a few calls, however many entries
+// it has: they went out two calls an entry, and the offsets one call each.
+TEST_F(FileIndexTest, AFolderHeldInRamIsWrittenInAFewCalls) {
+  populate(240, 12);
+  fs::remove_all(work_ / "fileindex");
+  FileIndex index;
+  const size_t before = HalFile::writes;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &notHidden, 0));
+  EXPECT_LT(HalFile::writes - before, 10u);
+  EXPECT_EQ(index.totalCount(), 332u);
+}
+
+// Room for the keys, not for the records: those go out through a window a few sectors at a time, and
+// the table in batches. Two writes an entry for the records and one for its offset would be 450.
+TEST_F(FileIndexTest, RecordsWithNoRoomInRamGoOutAFewSectorsAtATime) {
+  populateSeries(5, 30);  // 150 entries: 4.8 KB of keys, some 10 KB of records
+  const HostFreeHeap free(30 * 1024);
+  fs::remove_all(work_ / "fileindex");
+  FileIndex index;
+  const size_t before = HalFile::writes;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &notHidden, 0));
+  EXPECT_LT(HalFile::writes - before, 30u);
+  EXPECT_EQ(index.totalCount(), 150u);
+}
+
+// Held in RAM at the size the scan counted, the build meets one entry more: what it held goes to
+// the card, and the folder is sorted there instead.
+TEST_F(FileIndexTest, AnEntryArrivingDuringTheBuildIsListedToo) {
+  populate(240, 12);
+  items_.push_back({"Late.epub", false, 5});
+  std::ofstream(work_ / "books" / "Late.epub", std::ios::binary) << std::string(5, 'x');
+  fs::remove_all(work_ / "fileindex");
+  lateAsked = 0;
+  FileIndex index;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &lateArrival, 0));
+  EXPECT_EQ(lateAsked, 2);
+  std::vector<std::string> listed;
+  FileIndex::Entry entry{};
+  for (size_t row = 0; row < index.totalCount(); ++row) {
+    ASSERT_TRUE(index.entryAt(row, false, entry)) << row;
+    listed.push_back(std::string(entry.name) + (entry.isDir ? "/" : ""));
+  }
+  EXPECT_EQ(listed, expected(&byName));
 }
 
 TEST_F(FileIndexTest, EachFilterKeepsItsOwnIndexFile) {

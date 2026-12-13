@@ -11,7 +11,8 @@
  * On-SD directory index for browsing folders with bounded RAM.
  *
  * One index file per directory (under /.crosspoint/fileindex/), holding every
- * accepted entry's metadata plus a sort-order table built with an external
+ * accepted entry's metadata plus a sort-order table. The build sorts the folder
+ * in RAM where the heap has room for it, and otherwise with an external
  * (bounded-RAM) merge sort. Browsing reads only the visible rows back from SD,
  * so RAM use is independent of how many files the folder holds.
  *
@@ -128,10 +129,14 @@ class FileIndex {
 
   struct BuildState;  // scratch handles + chunk buffer, heap-allocated per build
 
-  bool scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& signature, uint32_t& dirs, uint32_t& files);
+  bool scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& signature, uint32_t& dirs, uint32_t& files,
+                     uint32_t& nameBytes);
   bool loadExisting(const char* dirPath, SortMode sortMode, uint32_t signature, uint32_t dirs, uint32_t files);
-  bool build(const char* dirPath, SortMode sortMode, AcceptFn accept, uint32_t signature, uint32_t dirs,
-             uint32_t files);
+  bool build(const char* dirPath, SortMode sortMode, AcceptFn accept, uint32_t signature, uint32_t dirs, uint32_t files,
+             uint32_t nameBytes);
+  bool holdRecord(BuildState& bs, const RecordHeader& rec, const char* name);
+  bool flushBlob(BuildState& bs, bool all);
+  void sortRun(BuildState& bs, bool byHeldNames);
   bool flushChunk(BuildState& bs);
   bool mergeRuns(BuildState& bs, uint32_t recordCount);
   bool writeOffsets(BuildState& bs, uint32_t recordCount);
