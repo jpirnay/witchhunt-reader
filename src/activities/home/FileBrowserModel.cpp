@@ -34,6 +34,8 @@ namespace {
 // Books load() is listing lives here while that load runs -- on the loop task, one at a time. Empty
 // when folders are not being checked.
 std::string emptyFolderParent;
+// And whether that load compares what it lists with the book index (LibraryFreshness::checkListedEntry).
+bool checkUnseenEntries = false;
 bool folderHasBooks(const char* name, HalFile& folder);
 
 // The later of an entry's modified and created dates, packed as FAT (date << 16) | time: the date the
@@ -59,15 +61,19 @@ int depthOf(const std::string& path) {
   return depth;
 }
 
-// Turns the check on for one load() of a Books folder.
-struct EmptyFolderCheck {
-  explicit EmptyFolderCheck(const std::string& folder) {
+// Turns the Books filter's checks on for one load() of a Books folder.
+struct BooksLoad {
+  explicit BooksLoad(const std::string& folder) {
     emptyFolderParent = folder;
     if (emptyFolderParent.empty() || emptyFolderParent.back() != '/') emptyFolderParent += '/';
+    checkUnseenEntries = depthOf(folder) <= INDEXED_DEPTH;
   }
-  ~EmptyFolderCheck() { emptyFolderParent.clear(); }
-  EmptyFolderCheck(const EmptyFolderCheck&) = delete;
-  EmptyFolderCheck& operator=(const EmptyFolderCheck&) = delete;
+  ~BooksLoad() {
+    emptyFolderParent.clear();
+    checkUnseenEntries = false;
+  }
+  BooksLoad(const BooksLoad&) = delete;
+  BooksLoad& operator=(const BooksLoad&) = delete;
 };
 
 // The part of the filter that does not depend on what the browser is picking: a hidden entry and
@@ -142,8 +148,14 @@ void FileBrowserModel::load() {
   }
 
   // The enumeration below and the SD index's own scan both go through acceptForBooks.
-  std::optional<EmptyFolderCheck> emptyFolders;
-  if (mode == Mode::Books) emptyFolders.emplace(basepath);
+  std::optional<BooksLoad> booksLoad;
+  if (mode == Mode::Books) booksLoad.emplace(basepath);
+
+  // A folder with an index was large when it was last listed: the index reads it, and it is not
+  // counted first. Counting read every entry once more -- 0.2 s for 300 books on an X3 -- and, in
+  // Books, looked inside every folder once more.
+  const bool hadIndex = FileIndex::existsFor(basepath.c_str(), indexFilter().id);
+  if (hadIndex && openIndex()) return;
 
   // Names are kept only while the folder may still turn out small. A large one is counted, and the
   // SD index then reads it for itself. Reading it into RAM first held every name, size and date as
@@ -156,7 +168,7 @@ void FileBrowserModel::load() {
   const size_t entries = readDirectory(INDEX_THRESHOLD, 0);
   if (entries >= INDEX_THRESHOLD) {
     releaseRamListing();
-    if (openIndex()) return;
+    if (!hadIndex && openIndex()) return;
     // No index (an SD write error): the folder is listed from RAM, as far as the heap has room.
     readDirectory(ramListingRoom(entries), RAM_LISTING_HEAP_FLOOR);
     if (files.size() < entries) {
@@ -183,9 +195,6 @@ size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFlo
   fileDateTimes.reserve(keep);
   size_t room = keep;
 
-  // A book or folder listed here that is newer than everything the book index knows was put on the
-  // card where the firmware did not see it (LibraryFreshness::checkListedEntry).
-  const bool checkForUnseen = mode == Mode::Books && depthOf(basepath) <= INDEXED_DEPTH;
   size_t accepted = 0;
   const auto nameBuffer = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
   if (!nameBuffer) {
@@ -200,11 +209,6 @@ size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFlo
     if (!acceptEntry(name, isDir, file)) {
       file.close();
       continue;
-    }
-    // The index leaves the firmware's own files out, so their dates say nothing about it: a crash
-    // report newer than every book would otherwise ask for a rebuild each time the root is listed.
-    if (checkForUnseen && !FirmwareFiles::isEntry(basepath, name, isDir)) {
-      LibraryFreshness::checkListedEntry(latestDate(file));
     }
     ++accepted;
     // Below the floor nothing more is kept, even should the heap recover: the list stays a prefix.
@@ -255,8 +259,17 @@ bool FileBrowserModel::acceptForBooks(const char* name, const bool isDir, HalFil
   // Every folder is worth descending into -- but a Books folder being listed leaves out the ones with
   // no book below them. The SD index applies this to its staleness scan too, so a folder that gains
   // a book changes the index's signature and comes back.
-  if (isDir) return emptyFolderParent.empty() || folderHasBooks(name, entry);
-  return isReadableBook(std::string_view{name});
+  const bool listed =
+      isDir ? emptyFolderParent.empty() || folderHasBooks(name, entry) : isReadableBook(std::string_view{name});
+  // A book or folder listed here that is newer than everything the book index knows was put on the
+  // card where the firmware did not see it. Here, not in the listing, because a folder with an SD
+  // index is read by the index's own scan alone. The index leaves the firmware's own files out, so
+  // their dates say nothing about it: a crash report newer than every book would otherwise ask for a
+  // rebuild each time the root is listed.
+  if (listed && checkUnseenEntries && !FirmwareFiles::isEntry(emptyFolderParent, name, isDir)) {
+    LibraryFreshness::checkListedEntry(latestDate(entry));
+  }
+  return listed;
 }
 
 bool FileBrowserModel::isOpenable(const std::string_view filename) {
@@ -422,19 +435,21 @@ bool FileBrowserModel::acceptEntry(const char* name, const bool isDir, HalFile& 
   return acceptForBooks(name, isDir, entry);
 }
 
-FileIndex::AcceptFn FileBrowserModel::indexFilter() const {
+// A changed id costs each folder's index of that kind one rebuild. Books keeps 0, the name every
+// index had before the modes kept their own.
+FileBrowserModel::IndexFilter FileBrowserModel::indexFilter() const {
   switch (mode) {
     case Mode::PickFirmware:
-      return &acceptForFirmware;
+      return {&acceptForFirmware, 2};
     case Mode::PickFolder:
-      return &acceptForFolders;
+      return {&acceptForFolders, 3};
     case Mode::AllFiles:
-      return &acceptForAllFiles;
+      return {&acceptForAllFiles, 1};
     case Mode::Books:
     case Mode::Recents:
       break;
   }
-  return &acceptForBooks;
+  return {&acceptForBooks, 0};
 }
 
 // The SD index for a folder of INDEX_THRESHOLD entries or more. False when it could not be had,
@@ -446,7 +461,8 @@ bool FileBrowserModel::openIndex() {
     return false;
   }
   const FileIndex::SortMode indexSortMode = static_cast<FileIndex::SortMode>(sortMode);
-  if (!fileIndex->open(basepath.c_str(), indexSortMode, indexFilter())) {
+  const IndexFilter modeFilter = indexFilter();
+  if (!fileIndex->open(basepath.c_str(), indexSortMode, modeFilter.accept, modeFilter.id)) {
     LOG_ERR("FBR", "FileIndex build failed for %s, falling back to in-RAM sort", basepath.c_str());
     fileIndex = nullptr;
     return false;

@@ -72,6 +72,16 @@ uint64_t fnv1a64(const char* s) {
   return hash;
 }
 
+// The index file of a folder and filter. Filter 0 hashes the path alone, as every index did before.
+void indexPathFor(char* out, const size_t cap, const char* dirPath, const uint8_t filterId) {
+  uint64_t hash = fnv1a64(dirPath);
+  if (filterId != 0) {
+    hash ^= filterId;
+    hash *= 1099511628211ULL;
+  }
+  snprintf(out, cap, "%s/%016llx.idx", INDEX_DIR, static_cast<unsigned long long>(hash));
+}
+
 // FAT timestamp, max(mtime, ctime): files copied onto the card keep their
 // original mtime but get a fresh ctime, so the max reflects when the file
 // was added to the device. Must match FileBrowserActivity::loadFiles.
@@ -175,8 +185,15 @@ struct FileIndex::BuildState {
   uint32_t yieldCounter = 0;
 };
 
-bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept) {
+bool FileIndex::existsFor(const char* dirPath, const uint8_t filterId) {
+  char path[64];
+  indexPathFor(path, sizeof(path), dirPath, filterId);
+  return Storage.exists(path);
+}
+
+bool FileIndex::open(const char* dirPath, SortMode sortMode, AcceptFn accept, const uint8_t filterId) {
   close();
+  indexPathFor(idxPath, sizeof(idxPath), dirPath, filterId);
 
   if (!nameBuf) {
     char* ptr = new (std::nothrow) char[NAME_BUF_SIZE];
@@ -250,8 +267,6 @@ bool FileIndex::scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& si
 
 bool FileIndex::loadExisting(const char* dirPath, SortMode sortMode, uint32_t signature, uint32_t dirs,
                              uint32_t files) {
-  snprintf(idxPath, sizeof(idxPath), "%s/%016llx.idx", INDEX_DIR, static_cast<unsigned long long>(fnv1a64(dirPath)));
-
   auto file = Storage.open(idxPath);
   if (!file) return false;
 

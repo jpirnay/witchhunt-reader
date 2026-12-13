@@ -13,7 +13,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <set>
 #include <string>
+#include <utility>
 
 class FileIndex {
  public:
@@ -36,9 +38,14 @@ class FileIndex {
   FileIndex(const FileIndex&) = delete;
   FileIndex& operator=(const FileIndex&) = delete;
 
-  bool open(const char* dirPath, SortMode, AcceptFn acceptFn) {
+  // Folders and filters an index was opened for: the files the real one leaves on the card.
+  static inline std::set<std::pair<std::string, uint8_t>> written;
+  static bool existsFor(const char* dirPath, const uint8_t filterId) { return written.count({dirPath, filterId}) > 0; }
+
+  bool open(const char* dirPath, SortMode, AcceptFn acceptFn, const uint8_t filterId) {
     close();
     if (failOpen) return false;
+    written.insert({dirPath, filterId});
     path = dirPath;
     accept = acceptFn;
     count = 0;

@@ -240,13 +240,18 @@ class FileBrowserModel {
   // what the folder contains.
   //
   // One function per mode rather than one taking a Mode, because FileIndex::AcceptFn is a bare
-  // function pointer with no user data: indexFilter() hands over the one that matches.
+  // function pointer with no user data: indexFilter() hands over the one that matches, with the
+  // id that keeps its index file apart from the other modes'.
   static bool acceptForBooks(const char* name, bool isDir, HalFile& entry);
   static bool acceptForAllFiles(const char* name, bool isDir, HalFile& entry);
   static bool acceptForFirmware(const char* name, bool isDir, HalFile& entry);
   static bool acceptForFolders(const char* name, bool isDir, HalFile& entry);
   [[nodiscard]] bool acceptEntry(const char* name, bool isDir, HalFile& entry) const;
-  [[nodiscard]] FileIndex::AcceptFn indexFilter() const;
+  struct IndexFilter {
+    FileIndex::AcceptFn accept;
+    uint8_t id;
+  };
+  [[nodiscard]] IndexFilter indexFilter() const;
 
   // Reads the directory into the in-RAM backend: keeps the first `keep` entries it accepts and
   // only counts the rest, and with a `heapFloor` keeps none once free heap falls below it.

@@ -54,8 +54,14 @@ class FileIndex {
   FileIndex& operator=(const FileIndex&) = delete;
 
   // Validate-or-rebuild the index for dirPath. Returns false on IO failure
-  // (caller should fall back to a capped in-RAM listing).
-  bool open(const char* dirPath, SortMode sortMode, AcceptFn accept);
+  // (caller should fall back to a capped in-RAM listing). `filterId` names the
+  // index file along with the folder: each filter keeps its own, so two views of
+  // one folder (the Library's Books and All files) do not rebuild each other's.
+  // Id 0 keeps the name the files had before filters were told apart.
+  bool open(const char* dirPath, SortMode sortMode, AcceptFn accept, uint8_t filterId);
+  // Whether an index file for this folder and filter is on the card, current or
+  // not: the folder was listed through an index before.
+  static bool existsFor(const char* dirPath, uint8_t filterId);
   void close();
   bool isOpen() const { return opened; }
 

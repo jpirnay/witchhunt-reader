@@ -97,8 +97,13 @@ void RecentBooksStore::rowsBefore(const uint32_t before, const size_t max, std::
 }
 size_t RecentBooksStore::count() { return g_recents.size(); }
 
+namespace {
+// Entries a Books listing compared with the book index.
+size_t listedEntryChecks = 0;
+}  // namespace
+
 namespace LibraryFreshness {
-void checkListedEntry(uint32_t) {}
+void checkListedEntry(uint32_t) { ++listedEntryChecks; }
 }  // namespace LibraryFreshness
 
 namespace BookDetailsLookup {
@@ -125,6 +130,8 @@ class FileBrowserModelTest : public ::testing::Test {
     fs::remove_all(root);
     fs::create_directories(root);
     FileIndex::failOpen = false;
+    FileIndex::written.clear();
+    listedEntryChecks = 0;
   }
   void TearDown() override {
     fs::remove_all(root);
@@ -451,6 +458,45 @@ TEST_F(FileBrowserModelTest, SearchingEverywhereOpensOnlyTheFolderAskedAboutByPa
 
   EXPECT_EQ(model.entryCount(), 3u);
   EXPECT_EQ(HalFile::folderOpens, 1u);
+}
+
+// A folder listed through an index once is read by the index alone the next time: counting it first
+// read every entry again, and looked inside every subfolder again (0.2 s and 4.7 s for 300 books and
+// 300 author folders on an X3).
+TEST_F(FileBrowserModelTest, AnIndexedFolderIsNotCountedAgain) {
+  books(80);
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  ASSERT_TRUE(model.usesIndex());
+
+  HalFile::folderOpens = 0;
+  listedEntryChecks = 0;
+  model.load();
+
+  ASSERT_TRUE(model.usesIndex());
+  EXPECT_EQ(model.entryCount(), 80u);
+  EXPECT_EQ(HalFile::folderOpens, 1u);  // the index's own scan, not a count before it
+  // What the count used to compare with the book index, the index's scan compares now.
+  EXPECT_EQ(listedEntryChecks, 80u);
+}
+
+// A folder of covers and a few books has an index in All files and none in Books: each view keeps
+// its own, so neither visit makes the other rebuild, and Books still lists it from RAM.
+TEST_F(FileBrowserModelTest, EachViewOfAFolderKeepsItsOwnIndex) {
+  books(10);
+  for (int i = 0; i < 70; ++i) file("cover " + std::to_string(i) + ".jpg");
+  FileBrowserModel allFiles(FileBrowserModel::Mode::AllFiles);
+  allFiles.setPath(root);
+  allFiles.load();
+  ASSERT_TRUE(allFiles.usesIndex());
+
+  FileBrowserModel books(FileBrowserModel::Mode::Books);
+  books.setPath(root);
+  books.load();
+
+  EXPECT_FALSE(books.usesIndex());
+  EXPECT_EQ(books.entryCount(), 10u);
 }
 
 // Eight folders down, as far as the folder counts and the book index look.
