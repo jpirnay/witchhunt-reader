@@ -40,7 +40,7 @@ namespace BootDiag {
 // Boot phase trace
 // ---------------------------------------------------------------------------
 
-/// millis() stamp per boot phase.  The wake gesture is only a 300-400 ms gate
+/// millis() stamp per boot phase.  The wake gesture is only a 400 ms gate
 /// (CrossPointSettings::wakeHoldFor), but the splash lands seconds later because the SD
 /// mount, the config loads, the panel bring-up and the first (non-differential)
 /// waveform all sit between the two.  Without per-phase stamps that gap is invisible

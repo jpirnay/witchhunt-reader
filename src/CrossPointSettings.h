@@ -1075,27 +1075,30 @@ class CrossPointSettings {
   // press edge in loop(). Device-measured at 401-410 ms of real hold on X3 and X4.
   static constexpr uint16_t getPowerButtonDuration() { return 400; }
 
-  // The same gesture in the other direction, but the wake gate compares against millis()
-  // — time since app start, not since the press (see HalGPIO::verifyPowerButtonWakeup).
-  // The press that caused the wake began before the app did, so the ROM and second-stage
-  // bootloader are already part of the user's hold and nothing charges for them: the real
-  // hold is prelude + this value. Shortened from the sleep threshold to claw some of that
-  // asymmetry back, and deliberately not shortened further — the gate's job is to reject a
-  // stray pocket press, and the prelude is the only margin left doing that.
+  // The press that wakes the device from the sleep-events boot (PowerWatch, main.cpp), timed from
+  // its first reading. Once the boot gate's deep-sleep threshold too, set below the sleep hold
+  // because the ROM and bootloader before the app went uncounted; see wakeHoldFor() for why that
+  // no longer holds there.
   static constexpr uint16_t getPowerWakeHoldDuration() { return 300; }
 
-  // What the wake gate holds a press to. After a power-on reset the prelude is known (`preAppMs`,
-  // BootDiag::setPreAppMs): the press is timed from the moment it powered the device, against the
-  // sleep gesture's own duration. A power-on is every wake of the X3, and of the X4 with its latch
-  // cut, and there the prelude is the bootloader checking the whole app image -- about a second,
-  // which used to come on top of the 300 ms instead of counting toward it. Any other wake is timed
-  // in app time as above.
+  // What the wake gate holds a press to: the sleep gesture's own duration, wherever the wake came
+  // from. After a power-on reset the prelude is known (`preAppMs`, BootDiag::setPreAppMs) and the
+  // press is timed from the moment it powered the device. A power-on is every wake of the X3, and
+  // of the X4 with its latch cut, and there the prelude is the bootloader checking the whole app
+  // image -- about a second, which used to come on top of the threshold instead of counting toward it.
+  //
+  // A deep-sleep wake (the S3 boards, the X4 with its latch kept) is timed in app time from
+  // millis() 0 (HalGPIO::verifyPowerButtonWakeup), the short prelude uncounted on top: a bootloader
+  // waking from deep sleep skips the image check. It was asked for 300 ms of app time, and an
+  // X4 Pro woke on a double tap, one press of which the gate saw down from its first sample past
+  // 300 ms: about 0.4 s in the hand, as long as the hold that puts it to sleep (#1123). The full
+  // sleep hold in app time keeps a firm tap apart from a wake: about 0.5 s in the hand.
   struct WakeHold {
     uint16_t requiredMs;
     uint16_t heldBeforeAppMs;  // what the press had lasted when the app started
   };
   static constexpr WakeHold wakeHoldFor(const uint16_t preAppMs) {
-    return preAppMs > 0 ? WakeHold{getPowerButtonDuration(), preAppMs} : WakeHold{getPowerWakeHoldDuration(), 0};
+    return WakeHold{getPowerButtonDuration(), preAppMs};
   }
   int getReaderFontId() const;
   int getTxtReaderFontId() const;

@@ -922,7 +922,8 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
   HalGPIO::WakeVerdict wakeVerdict = BootDiag::wakeCheck().verdict;
   bool downloaded = false;
   if (!woken) {
-    PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::wakeHoldFor(0).requiredMs, powerReleasedAtRestart);
+    PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::getPowerWakeHoldDuration(),
+                      powerReleasedAtRestart);
     loadDeferredStores();
     const WifiCredential* cred = sleepEventsNetwork(/*backOff=*/false);
     if (cred != nullptr) {
