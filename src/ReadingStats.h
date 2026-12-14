@@ -64,9 +64,14 @@ class ReadingStatsStore {
   // and starts a fresh history.
   enum class ReadResult : uint8_t { Ok, NoMemory, IoError, Corrupt, Stale };
 
-  // A book in the time order.
+  // The order querySummary() puts its index in.
+  enum class IndexOrder : uint8_t { ByTime, ByLastRead };
+
+  // A book in the index.
   struct IndexEntry {
     uint32_t totalSeconds = 0;
+    // Only an ordering key: lastReadEpoch clamped into 32 bits, 0 for a book never read with the clock set.
+    uint32_t lastRead = 0;
     ReadingStatsSlotFile::DocKey key{};
   };
 
@@ -79,8 +84,8 @@ class ReadingStatsStore {
     // The history's generation when read (0: no history). Every update raises it; queryBooksAt()
     // compares it to tell that the index went stale.
     uint32_t seq = 0;
-    // withIndex only: descending by time; equal times in directory order.
-    std::vector<IndexEntry> byTime;
+    // withIndex only: in the order asked for.
+    std::vector<IndexEntry> index;
   };
 
   // Seconds spent reading per 1% of book progress, kept as the two sums it comes from: an estimate from it rounds
@@ -107,7 +112,9 @@ class ReadingStatsStore {
     uint8_t progress = 0;
   };
 
-  ReadResult querySummary(Summary& out, bool withIndex = false);
+  // ByTime: most time first. ByLastRead: most recently read first, a book without a date last, the same date by
+  // time. Either way equals keep directory order.
+  ReadResult querySummary(Summary& out, bool withIndex = false, IndexOrder order = IndexOrder::ByTime);
   ReadResult queryBook(const std::string& docId, BookQuery& out);
   // The books index[first, first + count) names, read with one load of the meta. Stale when the
   // history changed since the index was taken (`seq`, from its Summary): take the index again.

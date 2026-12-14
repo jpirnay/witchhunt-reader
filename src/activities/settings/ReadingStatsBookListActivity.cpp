@@ -48,11 +48,11 @@ const char* ReadingStatsBookListActivity::footerConfirmLabel() const {
 void ReadingStatsBookListActivity::rebuildIndex() {
   ReadingStatsStore::Summary summary;
   if (READING_STATS.querySummary(summary, /*withIndex=*/true) != ReadingStatsStore::ReadResult::Ok) {
-    summary.byTime.clear();
+    summary.index.clear();
   }
   {
     RenderLock lock(*this);
-    index_ = std::move(summary.byTime);
+    index_ = std::move(summary.index);
     indexSeq_ = summary.seq;
     rows_.clear();
     rowsFirst_ = 0;
