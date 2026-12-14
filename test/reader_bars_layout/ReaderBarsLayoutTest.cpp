@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "activities/reader/ReaderBarsLayout.h"
@@ -460,4 +461,39 @@ TEST(ReaderBarsLayout, OnBarsAnswersForTheBarsAndNotThePage) {
     const int pageMiddle = (top.bottom() + bottom.y) / 2;
     EXPECT_FALSE(rb::onBars(laid.area, laid.model, laid.metrics, laid.area.width / 2, pageMiddle));
   });
+}
+
+// A switch of tab paints the new bars over the old ones only where they hide all of them (covers()), and has the page
+// drawn again under them otherwise. Row by row, since the bars span the screen's width: covers() says yes exactly when
+// every row the old bars took the new ones take too. And on every board some switch does owe the page, so the check
+// would catch a covers() that always said yes.
+TEST(ReaderBarsLayout, CoversAnswersForEveryRowOfTheOldBars) {
+  constexpr rb::Panel kPanels[] = {rb::Panel::None, rb::Panel::Progress, rb::Panel::Layout, rb::Panel::Navigation,
+                                   rb::Panel::Orientation};
+  const auto onRow = [](const Laid& laid, const int y) {
+    return rb::onBars(laid.area, laid.model, laid.metrics, laid.area.x, y);
+  };
+  for (const Board& board : BOARDS) {
+    for (const bool sideways : {false, true}) {
+      bool pageOwed = false;
+      for (const rb::Panel under : kPanels) {
+        const Laid before = layOut(board, sideways, under);
+        if (!rb::panelFits(before.model, before.metrics, before.area.height)) continue;
+        for (const rb::Panel over : kPanels) {
+          const Laid after = layOut(board, sideways, over);
+          if (!rb::panelFits(after.model, after.metrics, after.area.height)) continue;
+          SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways, panel " : " upright, panel ") +
+                       std::to_string(static_cast<int>(under)) + " to " + std::to_string(static_cast<int>(over)));
+          bool hidden = true;
+          for (int y = before.area.y; y < before.area.bottom(); ++y) {
+            if (onRow(before, y) && !onRow(after, y)) hidden = false;
+          }
+          EXPECT_EQ(rb::covers(after.model, before.model, after.metrics, after.area.height), hidden);
+          if (!hidden) pageOwed = true;
+        }
+      }
+      SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways" : " upright"));
+      EXPECT_TRUE(pageOwed);
+    }
+  }
 }

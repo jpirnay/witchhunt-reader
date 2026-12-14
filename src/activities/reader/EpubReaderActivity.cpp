@@ -9414,6 +9414,23 @@ void EpubReaderActivity::serviceLiveBars() {
       if (event == ReaderBarsController::Event::LayoutChanged) liveLayoutOwed_ = true;
       requestUpdate();
       return;
+    case ReaderBarsController::Event::RedrawPage: {
+      // Another panel took the place of a taller one: the page under the part it left comes back with the bars, in one
+      // refresh (liveOverlayPageDue).
+      {
+        RenderLock lock(*this);
+        liveOverlayStale_ = true;
+        liveOverlayPageOwed_ = true;
+        // A chapter being built has its pass draw the page once (renderSectionBuildingPass): the one under the bars is
+        // drawn again from the build, or the old panel stayed above the new one until the build was done.
+        if (section && section->hasActiveBuild()) {
+          buildDisplayedPage_ = -1;
+          buildPageAskedFor_ = -1;
+        }
+      }
+      requestUpdate();
+      return;
+    }
     case ReaderBarsController::Event::Closed:
       closeLiveBars();
       return;
@@ -9533,7 +9550,8 @@ void EpubReaderActivity::paintLiveOverlay(RenderLock& lock) {
   if (!liveOverlayStale_) return;
   liveOverlayStale_ = false;
   // The frame on the panel under them: displayBuffer() ends in a swap, so the write buffer is two frames behind. The
-  // bars only grow over the page while they are open (a panel closing closes them), so the rest of it is the page.
+  // bars only grow over the page in a pass that paints them alone (a panel closing closes them, a switch to a shorter
+  // one owes the page), so the rest of it is the page.
   // Where the display does not know that frame (its secondary lent to a build or the radio) the last push left it in
   // the write buffer, with no swap: a pre-render waits for the bars to close (closeLiveBars drops it).
   renderer.restoreDisplayedFrame();

@@ -287,6 +287,13 @@ inline int16_t bottomHeight(const Model& model, const Metrics& metrics, const in
   return static_cast<int16_t>(metrics.rule + metrics.tabBar + panelHeight(model, metrics, screenHeight));
 }
 
+// The bars as `over` lies hide all of them as `under` lay: the top bar is there in both or `over` takes the whole
+// height, and `over`'s bottom band reaches as high as `under`'s. A switch from `under` to `over` paints over the frame
+// on the panel; one that does not cover it leaves part of the old panel there, and the page under it is drawn again.
+inline bool covers(const Model& over, const Model& under, const Metrics& metrics, const int16_t screenHeight) {
+  return bottomHeight(over, metrics, screenHeight) >= bottomHeight(under, metrics, screenHeight);
+}
+
 // The top bar, or nothing while the Layout sheet covers the page.
 inline fui::Rect topRect(const fui::Rect& area, const Model& model, const Metrics& metrics) {
   if (coversPage(model, metrics, area.height)) return fui::Rect{area.x, area.y, area.width, 0};

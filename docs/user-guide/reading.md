@@ -79,7 +79,7 @@ The **bottom bar** has five tabs, an icon each:
 - **Orientation** (a turning page): **Portrait**, **Landscape CW**, **Inverted** and **Landscape CCW**, the one you read in marked. On the X3 and BOOX Picco also **Auto-Rotate: On/Off**, which switches in place and takes effect when the bars close.
 - **More** (three dots): opens the **[Reader Menu](#reader-menu)**.
 
-With the keys, **Left / Right** move along a row, **Up / Down** between the rows as they lie on screen, **Confirm** chooses, and **Back** (or a tap on the page) closes the bars. Closing a tab (its icon again, or **Back**) closes the bars as well.
+With the keys, **Left / Right** move along a row, **Up / Down** between the rows as they lie on screen, **Confirm** chooses, and **Back** (or a tap on the page) closes the bars. Another tab's icon switches to that tab; closing a tab (its icon again, or **Back**) closes the bars as well.
 
 | Navigation | Progress | Orientation |
 | --- | --- | --- |
