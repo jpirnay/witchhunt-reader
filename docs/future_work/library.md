@@ -9,15 +9,28 @@ the index ship without these. Each change must end flash-negative or name what i
 
 A 25-book card was measured first (X4: first build 2.5 s, free heap at least 22.4 KB during the build).
 The design was budgeted for 2,000 books. On a 3,692-book card an X4 Pro's index walk reached that limit
-in 32 s, in the background (#606). The rest of that first build is not measured: its total time on a
-card of a few hundred never-opened EPUBs (~300 ms of OPF parse each), the author lookups, publish at
-2,000 and the heap.
+in 32 s, in the background (#606).
+
+Measured 2026-12-13 on an X4 Pro, 2,000 books (the cap), before the join and publish were buffered:
+a first build with 1,900 books never looked up took 24.4 min -- walk 32 s, a lookup 0.45 s rising to
+0.82 s (OPF parse ~0.2 s of it), 19 publishes of 2.6 to 29 s. A rebuild after a change that added no
+book took 62 and 98 s: walk 30 to 38 s, join about 14 s and each publish as one step, which the keys
+waited for (a press 47 s). Switching to Authors took 1.1 s.
+
+Measured 2026-12-15 on the same card and X4 Pro, with the join and publish buffered: a first build (no
+index, every book's `details.bin` cached) took 366 s -- walk 71 s, join 3.9 s, the first publish 4.7 s,
+the next 20 publishes 0.4 to 0.7 s, and a lookup 65 ms at the start, 120 ms at the end: opening the book
+about 23 ms throughout, reading its `details.bin` 32 ms rising steadily to 88 ms (on 2026-12-13 the
+lookups rose the same way; the cause is not known). A key press every 4 s was answered in 0.9 s (median),
+1.8 s (90th percentile), 5.5 s at worst (during that join and first publish). Updating from an index of
+author-key revision 0 took 41.5 s, of which the walk 38 s and the join and publish 1.1 s. In one earlier
+run that day, on the code before the publish's larger buffers and with a key pressed every 1.2 s, the
+device answered nothing for over 50 s near the 1,900th lookup; its log was lost, and four later runs did
+not repeat it.
 
 - Where: the `[LIB]` log lines from `FileBrowserActivity::stepLibraryBuild` (start, walk, each publish,
   done with heap); `scripts/script_profile_mem.sh` for the heap.
-- Measure: the first build; a rebuild after a change that adds no book (walk, join and publish, nothing
-  to parse); Refresh library, which looks up every author again (from `details.bin` where it is
-  cached); and publish time at 2,000 authors.
+- Still to measure: Refresh library, the heap during a build, and an X3 or X4.
 - Also check: the screen has no `skipLoopDelay()`, so once input has been idle a second the main loop
   light-sleeps about 50 ms between build steps. If the first build is slow, hold the loop awake while
   New or Authors builds.
@@ -50,6 +63,28 @@ reader; it runs again on a later New or Authors visit while a reason to build ho
 
 - Where: `FileBrowserActivity::stepLibraryBuild`.
 - Next step: show a message once per boot when a build fails.
+
+## The walk writes a record per card call
+
+The walk stages each book with two small writes, to `stage.bin` and `paths.bin`, between directory reads,
+one card call each. For 2,000 books on an X4 Pro it took 30 to 38 s in most runs, but 65 and 71 s in two
+runs on 2026-12-15 between runs of 33 and 38 s, with the same walk code: now most of a rebuild. The join
+and publish read and write through buffers (`library::StreamBuffer`); the walk has no lent framebuffer,
+so its buffers would come from the heap for the whole walk.
+
+- Where: `LibraryBuilder::walkStep`, `stageBook`.
+- Next step: two 2 KB `BufferedFileWriter`s held by the builder through the walk, if the X3's heap
+  allows; measure the walk before and after.
+
+## A book whose lookup fails is tried at every build
+
+A book whose author cannot be read (a damaged zip: "EOCD signature not found") stays pending, and every
+build looks it up again and publishes once more for it: 9 to 29 s of a rebuild on a 2,000-book card,
+before publishes were buffered.
+
+- Where: `LibraryBuilder::resolveStep` (a failed resolve leaves the record pending), `resolveAuthor`.
+- Next step: record a lookup that failed for good (not for want of memory) as Unknown author, so it is
+  not asked again until its signature changes.
 
 ## An interrupted build resumes only after a card change
 
