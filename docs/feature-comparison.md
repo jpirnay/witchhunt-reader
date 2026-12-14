@@ -338,7 +338,7 @@ the build; not measured on the X4). At rest CrossPoint has more heap free, for t
 ⁵ CrossPoint went on laying out the chapter while the page was up; it had 23 pages laid out when the run left the
 reader 1.5 s after the screen had settled, so its log gives no time for the whole chapter.
 
-AA was each firmware's default when measured: two passes on the X3 for both, and two passes on the X4 Pro for Witch Reader while CrossPoint always uses one pass. Since 2.56, Witch Reader defaults to **Fast** (one pass on UC8179 X4 Pro; **Two-Pass** is an option). On the X4 Pro Witch Reader opens a chapter without
+AA was each firmware's default when measured: two passes on the X3 for both, and two passes on the X4 Pro for Witch Reader while CrossPoint always uses one pass. Since 2.56, Witch Reader defaults to **Fast** (one pass on an X4 Pro with a UC8179 or UC8279 panel; **Two-Pass** is an option). On the X4 Pro Witch Reader opens a chapter without
 a cache faster in every mode, and turns AA pages faster; without AA the two turn pages alike. Without AA CrossPoint
 reopened a chapter slightly faster (2.6 s against 2.8 s, measured before the last of 2.53's changes to opening a
 book). Witch Reader's default binds "skip 10 pages" to a double press of the page keys, which then made every single
