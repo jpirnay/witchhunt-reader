@@ -9,6 +9,7 @@ LibraryStaleness::Facts current() {
   LibraryStaleness::Facts facts;
   facts.indexValid = true;
   facts.sameHiddenRule = true;
+  facts.sameAuthorKeys = true;
   facts.cardChanged = false;
   return facts;
 }
@@ -29,6 +30,14 @@ TEST(LibraryStaleness, AMissingOrInvalidIndexIsBuilt) {
 TEST(LibraryStaleness, TheOtherHiddenFilesSettingListsOtherBooks) {
   auto facts = current();
   facts.sameHiddenRule = false;
+  EXPECT_TRUE(LibraryStaleness::rebuildNeeded(facts));
+}
+
+// An index from a firmware that made author hashes another way: its authors cannot be carried, so the
+// next visit looks them all up again rather than mixing two kinds of hash.
+TEST(LibraryStaleness, AnIndexWhoseAuthorHashesAreMadeAnotherWayIsRebuilt) {
+  auto facts = current();
+  facts.sameAuthorKeys = false;
   EXPECT_TRUE(LibraryStaleness::rebuildNeeded(facts));
 }
 

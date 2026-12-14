@@ -86,6 +86,24 @@ std::string tidySpaces(const std::string& text) {
   return out;
 }
 
+// The surname and the given names of a name holding exactly one comma, both there: how a catalogue
+// writes a name ("Abel,Barbara", "Adams, Douglas"), and many books do. False for any other name.
+bool splitAtComma(const std::string& name, std::string& surname, std::string& given) {
+  const size_t comma = name.find(',');
+  if (comma == std::string::npos || name.find(',', comma + 1) != std::string::npos) return false;
+  surname = tidySpaces(name.substr(0, comma));
+  given = tidySpaces(name.substr(comma + 1));
+  return !surname.empty() && !given.empty();
+}
+
+// Tidied spacing, and one space after a single comma.
+std::string tidyFiling(const std::string& text) {
+  std::string surname;
+  std::string given;
+  if (splitAtComma(text, surname, given)) return surname + ", " + given;
+  return tidySpaces(text);
+}
+
 }  // namespace
 
 namespace LibraryKeys {
@@ -119,9 +137,9 @@ std::string fold(const std::string& text) {
 }
 
 std::string authorFilingName(const std::string& name, const std::string& fileAs) {
-  std::string filing = tidySpaces(fileAs);
+  std::string filing = tidyFiling(fileAs);
   if (!filing.empty()) return filing;
-  filing = tidySpaces(name);
+  filing = tidyFiling(name);
   const size_t lastSpace = filing.rfind(' ');
   if (filing.find(',') != std::string::npos || lastSpace == std::string::npos) return filing;
   return filing.substr(lastSpace + 1) + ", " + filing.substr(0, lastSpace);
@@ -141,9 +159,17 @@ std::string filingKey(const std::string& filing) {
 }
 
 uint32_t authorHash(const std::string& name) {
-  const std::string folded = fold(name);
-  if (folded.empty()) return library::AUTHOR_UNKNOWN;
-  uint32_t hash = fnv1a(FNV_BASIS, folded.data(), folded.size());
+  std::string surname;
+  std::string given;
+  const std::string folded = fold(splitAtComma(name, surname, given) ? given + " " + surname : name);
+  std::string key;
+  key.reserve(folded.size());
+  for (const char c : folded) {
+    const auto byte = static_cast<unsigned char>(c);
+    if (byte >= 0x80 || std::isalnum(byte) != 0) key += c;  // other scripts pass whole
+  }
+  if (key.empty()) return library::AUTHOR_UNKNOWN;
+  uint32_t hash = fnv1a(FNV_BASIS, key.data(), key.size());
   if (hash == library::AUTHOR_UNKNOWN) hash = 1;
   if (hash == library::AUTHOR_PENDING) hash = library::AUTHOR_PENDING - 1;
   return hash;

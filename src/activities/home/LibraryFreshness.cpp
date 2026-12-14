@@ -18,6 +18,7 @@ bool stale(const LibraryIndexReader& index) {
   facts.indexValid = index.isOpen();
   facts.sameHiddenRule =
       facts.indexValid && index.header().acceptRules == library::acceptRules(SETTINGS.showHiddenFiles);
+  facts.sameAuthorKeys = facts.indexValid && index.header().authorKeys == library::AUTHOR_KEYS_REVISION;
   facts.cardChanged = Storage.contentChangedSinceMark();
   return LibraryStaleness::rebuildNeeded(facts);
 }

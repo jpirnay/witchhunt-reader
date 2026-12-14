@@ -10,6 +10,7 @@ namespace LibraryStaleness {
 struct Facts {
   bool indexValid = false;      // there, with the right magic and version, its sections in the file
   bool sameHiddenRule = false;  // built under the Show Hidden Files setting now in force
+  bool sameAuthorKeys = false;  // its author hashes made as this firmware makes them (AUTHOR_KEYS_REVISION)
   // The firmware changed the card since the last finished build, in this boot or an earlier one
   // (HalStorage::contentChangedSinceMark): an upload, a download, a move or removal on the device,
   // a USB Drive session -- or the Books tab found a change it did not make (unseenChange).
@@ -17,7 +18,7 @@ struct Facts {
 };
 
 constexpr bool rebuildNeeded(const Facts& facts) {
-  return !facts.indexValid || !facts.sameHiddenRule || facts.cardChanged;
+  return !facts.indexValid || !facts.sameHiddenRule || !facts.sameAuthorKeys || facts.cardChanged;
 }
 
 // The Books tab listed a book or folder dated `entryDate` (FAT, the later of modified and created)

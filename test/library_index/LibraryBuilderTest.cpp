@@ -161,6 +161,19 @@ TEST_F(LibraryBuilderTest, PendingBooksAmongManyKnownOnesAreEachResolved) {
   EXPECT_EQ(std::find(names.begin(), names.end(), "<pending> x1"), names.end());
 }
 
+TEST_F(LibraryBuilderTest, AnAuthorWrittenSurnameFirstInOneBookIsOneAuthor) {
+  file("Books/Je t'aime.epub");
+  file("Books/Duelle.epub");
+  file("Books/Je sais pas.epub");
+  catalog_.authors["Je t'aime.epub"] = {"Barbara Abel", ""};
+  catalog_.authors["Duelle.epub"] = {"Abel,Barbara", ""};
+  catalog_.authors["Je sais pas.epub"] = {"Abel,Barbara", ""};
+  ASSERT_EQ(build(config()), LibraryBuilder::Phase::Done);
+  const std::vector<std::string> names = authorNames();
+  ASSERT_EQ(names.size(), 1u);
+  EXPECT_EQ(names[0].substr(names[0].size() - 3), " x3");
+}
+
 TEST_F(LibraryBuilderTest, AnEditedSidecarResolvesItsBookAgain) {
   file("Books/Mort.epub");
   file("Books/Mort.opf", 50);

@@ -308,6 +308,7 @@ bool writeIndex(const LibraryPublish::Input& in, const std::string& tmpPath, con
   header.version = library::VERSION;
   header.flags = in.partial ? library::FLAG_PARTIAL : 0;
   header.acceptRules = in.acceptRules;
+  header.authorKeys = library::AUTHOR_KEYS_REVISION;
   header.buildGen = in.buildGen;
   header.bookCount = in.bookCount;
   header.authorCount = t.authors;

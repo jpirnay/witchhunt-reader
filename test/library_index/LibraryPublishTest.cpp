@@ -22,6 +22,7 @@ TEST_F(LibraryPublishTest, APublishedIndexReadsBackWhatWasWritten) {
   EXPECT_EQ(index.header().bookCount, 1);
   EXPECT_EQ(index.header().buildGen, 3u);
   EXPECT_EQ(index.header().acceptRules, 1);
+  EXPECT_EQ(index.header().authorKeys, library::AUTHOR_KEYS_REVISION);
   EXPECT_FALSE(index.partial());
   library::BookRecord record{};
   ASSERT_TRUE(index.book(0, record));

@@ -4,6 +4,7 @@
 #include <Logging.h>
 
 #include <algorithm>
+#include <optional>
 #include <string>
 
 #include "LibraryBlob.h"
@@ -24,13 +25,42 @@ bool readStage(const std::string& path, library::StagedBook* staged, const uint1
 // their names, which lie in author order, through the read window.
 constexpr uint16_t AUTHOR_BATCH = 64;
 
+// How the previous index's authors reach this build. Its keys are kept when they are made as ours
+// are, and made again from the names it stores when they were made another way (an index from
+// before library::AUTHOR_KEYS_REVISION), so an update does not look every book up again. Refresh
+// library carries none: a carried key would outrank the file-as the refresh is there to pick up.
+enum class Carry : uint8_t { None, Keys, Remade };
+
+// One previous author's key and the key its stored name makes now.
+struct KeyChange {
+  uint32_t from;
+  uint32_t to;
+};
+
+// What a carried book's key becomes.
+uint32_t carriedKey(const Carry carry, const uint32_t key, const KeyChange* changes, const uint16_t count) {
+  switch (carry) {
+    case Carry::None:
+      return library::AUTHOR_PENDING;
+    case Carry::Keys:
+      return key;
+    case Carry::Remade: {
+      const KeyChange* found = std::lower_bound(changes, changes + count, key,
+                                                [](const KeyChange& c, const uint32_t k) { return c.from < k; });
+      return found != changes + count && found->from == key ? found->to : library::AUTHOR_PENDING;
+    }
+  }
+  return library::AUTHOR_PENDING;
+}
+
 // The previous index's named authors, in the names-file format, so publish finds their names without
-// resolving any of their books again. None at all for Refresh library, which carries no author: a
-// carried key would outrank the file-as the refresh is there to pick up.
-bool carryNames(LibraryIndexReader& previous, const bool carry, const std::string& namesPath, BuildArena& arena) {
+// resolving any of their books again; with Carry::Remade, under the keys their names make now, each
+// author's change of key noted in `changes` (one per previous author, in its table order).
+bool carryNames(LibraryIndexReader& previous, const Carry carry, KeyChange* changes, const std::string& namesPath,
+                BuildArena& arena) {
   HalFile names;
   if (!Storage.openFileForWrite("LIB", namesPath, names)) return false;
-  if (!carry) return true;
+  if (carry == Carry::None) return true;
   library::StreamBuffer batchBuffer(arena, AUTHOR_BATCH * sizeof(library::AuthorRecord));
   library::StreamBuffer namesBuffer(arena);
   library::AuthorRecord one{};  // the batch when no memory could be had for one
@@ -47,13 +77,21 @@ bool carryNames(LibraryIndexReader& previous, const bool carry, const std::strin
     for (uint16_t i = 0; i < n; ++i) {
       const library::AuthorRecord& author = batch[i];
       if (!previous.authorName(author, name, &filing)) return false;
-      if (author.hash == library::AUTHOR_UNKNOWN || author.hash == library::AUTHOR_PENDING) continue;
+      uint32_t key = author.hash;
+      const bool reserved = key == library::AUTHOR_UNKNOWN || key == library::AUTHOR_PENDING;
+      if (carry == Carry::Remade && !reserved) {
+        // A nameless author's books are looked up again; a filing name made by older rules is tidied.
+        key = name.empty() ? library::AUTHOR_PENDING : LibraryKeys::authorHash(name);
+        if (!name.empty()) filing = LibraryKeys::authorFilingName(name, filing);
+      }
+      if (changes != nullptr) changes[first + i] = {author.hash, key};
+      if (reserved || key == library::AUTHOR_UNKNOWN || key == library::AUTHOR_PENDING) continue;
       // A resolved author whose name never reached the names file: carrying the blank entry would make
       // it outrank the real name when that arrives.
       if (name.empty()) continue;
       // The index keeps no flag: a filing name that is not what the name alone gives came from a file-as.
       const bool fromFileAs = filing != LibraryKeys::authorFilingName(name, "");
-      if (!library::appendNameEntry(out, author.hash, fromFileAs, name, filing)) return false;
+      if (!library::appendNameEntry(out, key, fromFileAs, name, filing)) return false;
     }
   }
   return out.flush();
@@ -78,12 +116,33 @@ bool join(const Input& in, BuildArena& arena, Result& out) {
     return a.identity != b.identity ? a.identity < b.identity : a.pathOff < b.pathOff;
   });
 
-  // Declared before the reader that reads through it, so it outlives it.
-  library::StreamBuffer windowBuffer(arena);
+  // Declared before the reader that reads through it, so it outlives it; made after the key changes,
+  // which have the first claim on the room the staged books leave (at the cap, 2,000 authors fill it).
+  std::optional<library::StreamBuffer> windowBuffer;
   LibraryIndexReader previous;
   const bool hasPrevious = previous.open(in.previousPath);
-  previous.setReadWindow(windowBuffer.data(), windowBuffer.size());
   const uint32_t previousGen = hasPrevious ? previous.header().buildGen : 0;
+  Carry carry = Carry::None;
+  if (hasPrevious && !in.resolveAll) {
+    carry = previous.header().authorKeys == library::AUTHOR_KEYS_REVISION ? Carry::Keys : Carry::Remade;
+  }
+  KeyChange* changes = nullptr;
+  const uint16_t changeCount = carry == Carry::Remade ? previous.header().authorCount : 0;
+  if (carry == Carry::Remade) {
+    changes = arena.allocArray<KeyChange>(changeCount);
+    if (changes == nullptr) {
+      // Every book is looked up again instead, as a Refresh library would.
+      LOG_INF("LIB", "join: no room to remake %u author keys", static_cast<unsigned>(changeCount));
+      carry = Carry::None;
+    }
+  }
+  windowBuffer.emplace(arena);
+  previous.setReadWindow(windowBuffer->data(), windowBuffer->size());
+  // Each book keeps its firstSeen whatever reaches it of its author.
+  if (!carryNames(previous, carry, changes, in.namesPath, arena)) return false;
+  if (changes != nullptr) {
+    std::sort(changes, changes + changeCount, [](const KeyChange& a, const KeyChange& b) { return a.from < b.from; });
+  }
 
   HalFile recordsFile;
   if (!Storage.openFileForWrite("LIB", in.recordsPath, recordsFile)) return false;
@@ -112,7 +171,7 @@ bool join(const Input& in, BuildArena& arena, Result& out) {
       if (haveKnown && known.identity == book.identity) {
         record.firstSeen = known.firstSeen;
         const bool sameSidecar = known.sidecarSig == book.sidecarSig && book.sidecarSig != library::SIDECAR_UNKNOWN;
-        if (!in.resolveAll && sameSidecar) record.authorHash = known.authorHash;
+        if (sameSidecar) record.authorHash = carriedKey(carry, known.authorHash, changes, changeCount);
       } else {
         anyNew = true;
       }
@@ -122,7 +181,7 @@ bool join(const Input& in, BuildArena& arena, Result& out) {
     out.buildGen = (anyNew || !hasPrevious) ? newGen : previousGen;
     written = records.flush();
   }
-  return written && carryNames(previous, hasPrevious && !in.resolveAll, in.namesPath, arena);
+  return written;
 }
 
 }  // namespace LibraryJoin

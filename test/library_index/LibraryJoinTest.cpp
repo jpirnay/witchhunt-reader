@@ -3,6 +3,8 @@
 
 #include <LibraryJoin.h>
 
+#include <cstddef>
+#include <filesystem>
 #include <fstream>
 
 #include "LibraryIndexFixture.h"
@@ -38,6 +40,39 @@ class LibraryJoinTest : public LibraryIndexFixture {
     library::BookRecord record{};
     while (in.read(reinterpret_cast<char*>(&record), sizeof(record))) records.push_back(record);
     return records;
+  }
+
+  // A names entry and a book under a key of the test's choosing: an index whose keys were made another
+  // way than authorHash makes them now.
+  void keyedName(const uint32_t key, const std::string& name, const std::string& filing) const {
+    const uint8_t flags = 0;
+    {
+      std::ofstream out(at("names.bin"), std::ios::binary | std::ios::app);
+      out.write(reinterpret_cast<const char*>(&key), sizeof(key));
+      out.write(reinterpret_cast<const char*>(&flags), sizeof(flags));
+    }
+    appendString(at("names.bin"), name);
+    appendString(at("names.bin"), filing);
+  }
+  library::BookRecord keyedBook(const std::string& path, const uint32_t key, const uint32_t firstSeen = 1) const {
+    library::BookRecord record = book(path, "", 0, firstSeen);
+    record.authorHash = key;
+    return record;
+  }
+  // Marks the published index as one whose keys were made by the revision before ours.
+  void olderKeys() const {
+    std::fstream f(at("library.bin"), std::ios::in | std::ios::out | std::ios::binary);
+    f.seekp(offsetof(library::Header, authorKeys));
+    f.put(static_cast<char>(library::AUTHOR_KEYS_REVISION - 1));
+  }
+  uint32_t keyOf(const std::string& path) const {
+    const std::string file = path.substr(path.rfind('/') + 1);
+    const uint32_t identity = LibraryKeys::bookIdentity(file.c_str(), 100);
+    for (const auto& record : joined()) {
+      if (record.identity == identity) return record.authorHash;
+    }
+    ADD_FAILURE() << path << " not joined";
+    return 0;
   }
 
   // Publishes what the join left, as the builder does before resolving anything.
@@ -120,6 +155,60 @@ TEST_F(LibraryJoinTest, ResolveAllCarriesNoAuthorButKeepsFirstSeen) {
   const auto result = join({staged("/Mort.epub")}, true);
   EXPECT_EQ(result.pending, 1);
   EXPECT_EQ(joined()[0].firstSeen, 2u);
+}
+
+// An index whose author hashes were made another way (an older firmware's) carries no author or name:
+// its hashes would not meet the ones the lookups now make. Each book keeps when it was first seen.
+// An update that changes how author keys are made looks no book up again: each author's key is made
+// again from the name the index stores, and two authors that are one under the new keys become one.
+TEST_F(LibraryJoinTest, AnIndexWithKeysMadeAnotherWayHasThemMadeAgainFromItsNames) {
+  keyedName(0x1111, "Barbara Abel", "Abel, Barbara");
+  keyedName(0x2222, "Abel,Barbara", "Abel,Barbara");  // a filing name as the older rules left it
+  keyedName(0x3333, "Terry Pratchett", "Pratchett, Terry");
+  ASSERT_TRUE(publish(
+      {keyedBook("/A.epub", 0x1111, 2), keyedBook("/B.epub", 0x2222, 3), keyedBook("/Mort.epub", 0x3333, 4)}, 4));
+  olderKeys();
+  std::filesystem::remove(at("names.bin"));  // the join must write it afresh from the index
+  const auto result = join({staged("/A.epub"), staged("/B.epub"), staged("/Mort.epub")});
+  EXPECT_EQ(result.pending, 0);
+  EXPECT_EQ(keyOf("/A.epub"), LibraryKeys::authorHash("Barbara Abel"));
+  EXPECT_EQ(keyOf("/B.epub"), LibraryKeys::authorHash("Barbara Abel"));
+  EXPECT_EQ(keyOf("/Mort.epub"), LibraryKeys::authorHash("Terry Pratchett"));
+  for (const auto& record : joined()) EXPECT_GE(record.firstSeen, 2u);  // kept, not this build's
+  ASSERT_TRUE(publishJoined(result));
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(at("library.bin")));
+  EXPECT_EQ(index.header().authorKeys, library::AUTHOR_KEYS_REVISION);
+  ASSERT_EQ(authorNames(index), (std::vector<std::string>{"Barbara Abel", "Terry Pratchett"}));
+  EXPECT_EQ(booksOf(index, 0), (std::vector<std::string>{"/A.epub", "/B.epub"}));
+  library::AuthorRecord author{};
+  std::string name;
+  std::string filing;
+  ASSERT_TRUE(index.author(0, author));
+  ASSERT_TRUE(index.authorName(author, name, &filing));
+  EXPECT_EQ(filing, "Abel, Barbara");
+}
+
+// A book is looked up again when its author's name is not in the index, and one with no author keeps
+// having none.
+TEST_F(LibraryJoinTest, AcrossAKeyChangeANamelessAuthorIsLookedUpAgainAndNoAuthorStaysNone) {
+  ASSERT_TRUE(publish({keyedBook("/Ghost.epub", 0x4444), keyedBook("/Anon.epub", library::AUTHOR_UNKNOWN)}));
+  olderKeys();
+  const auto result = join({staged("/Ghost.epub"), staged("/Anon.epub")});
+  EXPECT_EQ(result.pending, 1);
+  EXPECT_EQ(keyOf("/Ghost.epub"), library::AUTHOR_PENDING);
+  EXPECT_EQ(keyOf("/Anon.epub"), library::AUTHOR_UNKNOWN);
+  EXPECT_EQ(std::filesystem::file_size(at("names.bin")), 0u);
+}
+
+TEST_F(LibraryJoinTest, ResolveAllRemakesNoKeyAcrossAKeyChange) {
+  addName("Terry Pratchett");
+  ASSERT_TRUE(publish({book("/Mort.epub", "Terry Pratchett", 0, 2)}, 2));
+  olderKeys();
+  const auto result = join({staged("/Mort.epub")}, true);
+  EXPECT_EQ(result.pending, 1);
+  EXPECT_EQ(joined()[0].firstSeen, 2u);
+  EXPECT_EQ(std::filesystem::file_size(at("names.bin")), 0u);
 }
 
 TEST_F(LibraryJoinTest, ThePreviousAuthorsNamesAreCarried) {
@@ -221,6 +310,35 @@ TEST_F(LibraryJoinTest, AJoinAtTheCapFitsTheFramebuffer) {
   EXPECT_EQ(result.pending, library::MAX_BOOKS);
   BuildArena framebuffer(48000);
   ASSERT_TRUE(LibraryJoin::join(in, framebuffer, result));
+  EXPECT_EQ(result.pending, library::MAX_BOOKS);
+}
+
+// A full card whose every book has its own author, its keys made another way: the key changes take the
+// rest of the X4's framebuffer, and the join remakes them all.
+TEST_F(LibraryJoinTest, RemakingTheKeysOfAFullCardFitsTheFramebuffer) {
+  std::vector<library::BookRecord> records;
+  std::vector<library::StagedBook> books;
+  for (uint32_t i = 0; i < library::MAX_BOOKS; ++i) {
+    const std::string path = "/b" + std::to_string(i) + ".epub";
+    keyedName(0x10000 + i, "Author " + std::to_string(i), "");
+    records.push_back(keyedBook(path, 0x10000 + i));
+    books.push_back(staged(path));
+  }
+  BuildArena roomy(1 << 20);  // only sets the old index up
+  ASSERT_TRUE(publish(records, 1, &roomy));
+  olderKeys();
+  EXPECT_EQ(join(books).pending, 0);
+  // One byte short of that, the books are looked up again rather than the join failing.
+  writeAll(at("stage.bin"), books);
+  LibraryJoin::Input in;
+  in.stagePath = at("stage.bin");
+  in.stageCount = library::MAX_BOOKS;
+  in.previousPath = at("library.bin");
+  in.recordsPath = at("records.bin");
+  in.namesPath = at("names.bin");
+  BuildArena short1(48000 - 1);
+  LibraryJoin::Result result;
+  ASSERT_TRUE(LibraryJoin::join(in, short1, result));
   EXPECT_EQ(result.pending, library::MAX_BOOKS);
 }
 
