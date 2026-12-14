@@ -213,11 +213,15 @@ TEST_F(LibraryJoinTest, AJoinAtTheCapFitsTheFramebuffer) {
   in.previousPath = at("library.bin");
   in.recordsPath = at("records.bin");
   in.namesPath = at("names.bin");
-  BuildArena framebuffer(48000);
+  // The staged books alone take 32,000 bytes; the stream buffers come from the heap when nothing is
+  // left, and from the framebuffer's free room when it has some.
+  BuildArena stagedOnly(library::MAX_BOOKS * sizeof(library::StagedBook));
   LibraryJoin::Result result;
+  ASSERT_TRUE(LibraryJoin::join(in, stagedOnly, result));
+  EXPECT_EQ(result.pending, library::MAX_BOOKS);
+  BuildArena framebuffer(48000);
   ASSERT_TRUE(LibraryJoin::join(in, framebuffer, result));
   EXPECT_EQ(result.pending, library::MAX_BOOKS);
-  EXPECT_LE(framebuffer.highWater(), 32000u);
 }
 
 }  // namespace

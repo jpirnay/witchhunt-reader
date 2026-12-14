@@ -29,6 +29,8 @@ class LibraryIndexReader {
   // The record index of the rank-th newest book, 0 being the newest.
   bool newBook(uint16_t rank, uint16_t& recordIndex);
   bool author(uint16_t index, library::AuthorRecord& out);
+  // `count` authors from `first` in one read, which leaves the read window alone.
+  bool authors(uint16_t first, uint16_t count, library::AuthorRecord* out);
   // The record index at one slot of the author-books table.
   bool authorBook(uint32_t slot, uint16_t& recordIndex);
   bool blobString(uint32_t offset, std::string& out);
@@ -36,11 +38,22 @@ class LibraryIndexReader {
   // given.
   bool authorName(const library::AuthorRecord& author, std::string& name, std::string* filing = nullptr);
 
+  // Reads go through `buffer` (not owned; null for none) until the window is set again: one inside
+  // what it last read costs no card call, one outside reads a buffer's worth from there. For a pass
+  // that reads the index in order (a build's join), not for the screen's scattered reads.
+  void setReadWindow(uint8_t* buffer, size_t size);
+
  private:
   bool readAt(uint32_t offset, void* out, size_t len);
+  bool readDirect(uint32_t offset, void* out, size_t len);
 
   HalFile file;
   library::Header hdr{};
+  uint32_t fileSize = 0;
+  uint8_t* window = nullptr;
+  size_t windowCap = 0;
+  uint32_t windowStart = 0;
+  size_t windowFill = 0;
   bool attempted = false;  // an open was tried on `file`, so close() is legal on it
   bool opened = false;
 };
