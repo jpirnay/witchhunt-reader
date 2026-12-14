@@ -339,6 +339,15 @@ allowed.
 - **A panel that reads on and does not swap** would ghost like the fault arm. No such unit is known; the boot line tells
   which path a unit ran, and `setTrustRamPingPong(false)` restores the host's writes in one call (no setting exposes it
   yet).
+- **A power-down after a FAST.** The Sunlight Fading Fix powers the panel down after every refresh. The X4's FAST
+  (`0xFC`) keeps the rails up, so the driver sends the power-off (`0x22=0x03`) after the waveform, when the swap has
+  left B/W holding an older frame than RED. On the X4 of #1115's reporter, with the setting on, the FASTs that left RED
+  to the controller compared against an old screen: on release 2.57 when leaving a book or a footnote, and from
+  `560fd5e` on, in every screen change (Home and the start screen under Settings). With the setting off the same unit
+  was clean on both builds. The camera runs never had it on. FASTs after a HALF (`0xD7`, which powers down with both
+  planes alike) are clean on our X4, so the power-down most likely undoes the swap rather than losing RAM; the sheet
+  says nothing about it. Since SDK `fix/x4-power-down-red`, a FAST that ping-pong swapped and nobody synced writes the
+  frame on the glass into both planes before that power-off. Cost: two plane writes a FAST, with the setting on only.
 - **Partial writes of B/W.** Any refresh that writes part of B/W must write all of it on a kept plane. The window
   refresh does now; the gray window updates (`displayGrayscaleWindow`, `displayRetainedGrayscaleOverlay`) run only
   after a gray pass, which rewrites both planes, and have no app caller.
@@ -381,6 +390,8 @@ allowed.
 
 ## Open
 
+- **The power-down fix on a device.** Host-tested against a panel model that undoes the swap at a power-down; not yet
+  run with the Sunlight Fading Fix on, on our X4 or the reporter's.
 - **A user-facing switch** for the trust, if a unit ever ghosts with it on. Not built: no such unit is known.
 - **The rest of S7:** the other drivers state their baseline (the X3's, the UltraChip X4s', the Picco's, the A4's,
   LovyanGFX's), and `fastRefreshNeedsHostFrame()` and `asyncRefreshHoldsFrameBuffer()` are answered from the driver
