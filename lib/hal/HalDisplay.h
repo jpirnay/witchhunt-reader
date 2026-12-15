@@ -296,7 +296,7 @@ class HalDisplay {
   // Every gray level in the gray passes drawn over a black and white frame. The EEGO A4's panel otherwise draws the
   // dark one black, which suits text and costs a picture a tone. No-op elsewhere. Held by OverlayFullToneScope.
   void setOverlayFullTone(bool fullTone);
-  // One-pass text on a board without the memory to stage planes (the X3, the X4): see
+  // One-pass text with no memory beyond the two frame buffers (the X3, and the X4 family with an SSD1677): see
   // FreeInkDisplay::beginOnePassMask(). The mask is the buffer that held the frame on screen; null sends the
   // caller down its two-pass path.
   bool composesOnePassText() const;

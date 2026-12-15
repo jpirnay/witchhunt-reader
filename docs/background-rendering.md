@@ -445,7 +445,7 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   build lays out in PSRAM, in its own region or in the arena lent in place of the secondary buffer, and the frame on
   screen stays in that buffer) it is `Restore`: on a panel that puts a page and its gray up in one push (Text
   Anti-Aliasing set to `Fast` — vs `Two-Pass` or `Off` — or the T5S3) it goes up with the page's own push, its planes captured by the draw as `renderContents()`
-  captures a turn's; elsewhere `askBuildPageGray()` arms the deferred gray pass once the page's refresh is over, and
+  captures a turn's, or composed in the frame buffers after it (an SSD1677 X4 Pro or X4 Classic); elsewhere `askBuildPageGray()` arms the deferred gray pass once the page's refresh is over, and
   `runDeferredGrayscalePass()` runs it ahead of the next slice. Where the build holds the secondary buffer as its
   arena (the X3, the X4's borrowed builds) it is `Redraw` (`runBuildPageGrayRedraw()`), between two slices once the
   page's refresh is over: the page, its glyph slots and the status bar's pixels go into a block of the build's arena,

@@ -14,8 +14,8 @@
 //    build lays out in PSRAM, in a region of its own or in the arena lent in place of the secondary buffer, so the
 //    frame on screen stays in the secondary buffer for the pass's restore, the write buffer is free for its planes,
 //    and its glyphs take nothing from the heap the build runs on. On a panel that puts a page and its gray up in one
-//    push (one-pass text, the T5S3) the gray goes up with the page's own push; elsewhere it comes from the deferred
-//    pass, once the page's refresh is over and ahead of the build's next slice.
+//    push (one-pass text, staged or composed, the T5S3) the gray goes up with the page's own push; elsewhere it comes
+//    from the deferred pass, once the page's refresh is over and ahead of the build's next slice.
 //  - Redraw: the build holds the secondary buffer as its arena (the C3s' borrowed build). The gray needs neither that
 //    buffer nor the heap (docs/design/reader-priority-scheme.md, section 4): the pass renders its planes over the
 //    write buffer, which holds the page on screen, draws the page there again and hands that to the cleanup. The
