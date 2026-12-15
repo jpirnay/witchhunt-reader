@@ -4170,7 +4170,8 @@ uint8_t EpubReaderActivity::getEffectiveTextDarkness() const {
   return bookTextDarknessOverride >= 0 ? static_cast<uint8_t>(bookTextDarknessOverride) : SETTINGS.textDarkness;
 }
 
-// The same choice where the planes are composed in the frame buffers (the X3, the X4).
+// The same choice where the planes are composed in the frame buffers (the X3, and the X4, X4 Pro and X4 Classic with an
+// SSD1677).
 bool EpubReaderActivity::onePassComposedFor(const Page& page) const {
   return getEffectiveFastTextAntiAliasing() && renderer.composesOnePassText() && !imagesTakeGrayPass(page);
 }
@@ -7237,7 +7238,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   if (aaPreempted) {
     LOG_DBG("ERS", "Inline AA skipped: page preempted by navigation");
   }
-  // One-pass where the planes are composed in the frame buffers (the X3, the X4). Not while the reader is
+  // One-pass where the planes are composed in the frame buffers (onePassComposedFor()). Not while the reader is
   // flipping: the gray render comes before the refresh, so it would hold the turn back.
   const bool composedOnePassThisRender = composedOnePassPlanned && !aaPreempted &&
                                          displayComposedOnePass(*page, orientedMarginLeft, contentTop, pageRefreshMode);
@@ -7481,9 +7482,10 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
   // A page of text gets its gray while the build goes on (BuildPageGray). Where the build leaves the frame buffers
   // alone (Restore) and the panel puts a page and its gray up in one push (one-pass text, the T5S3), it goes up with
   // this push, its planes captured by the render below as a turn's page has them (renderContents()); the planes live
-  // until the push is collected. Elsewhere it comes from a pass once this refresh is over (askBuildPageGray()): the
-  // deferred one, or the Redraw pass where the build holds the secondary buffer (the C3s), whose page goes out in black
-  // and white.
+  // until the push is collected. Where the planes are composed in the frame buffers it goes up with this push too, its
+  // gray drawn after the page (displayComposedOnePass()). Elsewhere it comes from a pass once this refresh is over
+  // (askBuildPageGray()): the deferred one, or the Redraw pass where the build holds the secondary buffer (the C3s),
+  // whose page goes out in black and white.
   const BuildPageGray::Pass grayPass = buildPageGrayPass();
   const bool grayWhileBuilding =
       BuildPageGray::whileBuilding(grayPass, getEffectiveTextAntiAliasing(), page.hasImages(), uiOverPage());
@@ -7529,8 +7531,6 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     drawLiveOverlayOverPage(/*redrawWhenBuilt=*/page.hasImages());
     if (capLsb) renderer.endGrayCapture();
     buildPageOnScreen_ = {currentSpineIndex, section->currentPage, page.hasImages(), layout.marginLeft, contentTop};
-    if (capLsb) buildPageOnScreen_.gray = BuildPageGray::Gray::Shown;
-    if (grayWhileBuilding && !capLsb) buildPageGrayDue_.store(true, std::memory_order_release);
     HalDisplay::RefreshMode refreshMode;
     if (forceHalfRefreshAfterPopup_) {
       // First real page after the indexing popup: establish a clean baseline (see
@@ -7541,13 +7541,24 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     } else {
       refreshMode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
     }
+    // The composed one-pass, under renderContents()'s conditions: the gray is drawn into the buffer that holds the
+    // frame on screen, which such a build leaves alone, with the glyphs prewarmed above.
+    const bool composedOnePass = grayWithPush && !capLsb && refreshMode == HalDisplay::FAST_REFRESH &&
+                                 !renderer.hasRefreshOverridePending() && onePassComposedFor(page) &&
+                                 !aaPreemptedByNavigation() &&
+                                 displayComposedOnePass(page, layout.marginLeft, contentTop, refreshMode);
     if (capLsb) {
       renderer.copyGrayscaleLsbBuffers(capLsb.get());
       renderer.copyGrayscaleMsbBuffers(capMsb.get());
       renderer.triggerGrayscaleFrame(refreshMode);
       LOG_DBG("ERS", "Single-push AA (build page)");
-    } else {
+    } else if (!composedOnePass) {
       renderer.triggerDisplay(refreshMode);
+    }
+    if (capLsb || composedOnePass) {
+      buildPageOnScreen_.gray = BuildPageGray::Gray::Shown;
+    } else if (grayWhileBuilding) {
+      buildPageGrayDue_.store(true, std::memory_order_release);
     }
     buildPageOnScreen_.frame = renderer.framesShipped();
     // Hand the font page slots back before the build resumes. This is THE allocation that makes a
@@ -7757,7 +7768,7 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
     pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
   } else {
-    // The composed one-pass (the X3, the X4), as in renderContents(): the pre-render drew the page, its gray is
+    // The composed one-pass, as in renderContents(): the pre-render drew the page, its gray is
     // drawn here. Not in a fast-forward burst, which this path mostly serves.
     const HalDisplay::RefreshMode mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
     if (mode == HalDisplay::FAST_REFRESH && getEffectiveTextAntiAliasing() && renderer.hasSecondaryBuffer() &&

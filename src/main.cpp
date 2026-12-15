@@ -1964,7 +1964,9 @@ void setup() {
   HyphenationPacks::begin();
   UITheme::getInstance().reload();
   ButtonNavigator::setMappedInputManager(mappedInputManager);
-  buttonEventManager.setReaderOnTopQuery([] { return activityManager.currentIsReaderActivity(); });
+  buttonEventManager.setReaderActionQuery([](const uint8_t action, const MappedInputManager::Button button) {
+    return activityManager.currentTakesButtonAction(static_cast<CrossPointSettings::BUTTON_ACTION>(action), button);
+  });
 
   // Brightness and warmth are always restored. A normal wake starts with the
   // light off unless Restore Light on Wake is enabled; silent maintenance

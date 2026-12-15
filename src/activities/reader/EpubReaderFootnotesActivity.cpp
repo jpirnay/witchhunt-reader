@@ -46,7 +46,7 @@ void EpubReaderFootnotesActivity::loop() {
     }
 
     // A side key comes in under both its names for one press (ButtonEventManager.h, aliased buttons). Set to show
-    // footnotes, its page-key name has closed the list already (onButtonAction): its list name, matched below, must
+    // footnotes, its page-key name has opened the entry already (onButtonAction): its list name, matched below, must
     // not move the selection as well.
     if ((ev.button == MappedInputManager::Button::Up || ev.button == MappedInputManager::Button::Down) &&
         ButtonEventManager::keyShortAction(ev.button) == CrossPointSettings::BTN_FOOTNOTES) {
@@ -58,10 +58,7 @@ void EpubReaderFootnotesActivity::loop() {
     // open, alongside the navigation bindings below.
     if ((ev.button == MappedInputManager::Button::Confirm || ev.button == MappedInputManager::Button::Power) &&
         ev.type == ButtonEventManager::PressType::Short) {
-      if (selectedIndex >= 0 && selectedIndex < static_cast<int>(order.size())) {
-        setResult(FootnoteResult{footnotes[order[selectedIndex]].href, static_cast<int16_t>(order[selectedIndex])});
-        finish();
-      }
+      openSelected();
       return;
     }
 
@@ -93,7 +90,14 @@ bool EpubReaderFootnotesActivity::takesButtonAction(const CrossPointSettings::BU
 
 void EpubReaderFootnotesActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,
                                                  uint8_t /*pagesTurnedAhead*/) {
-  if (action == CrossPointSettings::BTN_FOOTNOTES) cancel();
+  if (action == CrossPointSettings::BTN_FOOTNOTES) openSelected();
+}
+
+void EpubReaderFootnotesActivity::openSelected() {
+  if (selectedIndex < 0 || selectedIndex >= static_cast<int>(order.size())) return;
+  const uint16_t link = order[selectedIndex];
+  setResult(FootnoteResult{footnotes[link].href, static_cast<int16_t>(link)});
+  finish();
 }
 
 void EpubReaderFootnotesActivity::cancel() {

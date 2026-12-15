@@ -212,6 +212,10 @@ states, the X3 UC8253); the other 21 print `n/a`. On pin and tip, `A3a` and `tar
 `beginOnePassMask()` accepts in rows `a` and `b`; `pre-A0`, `A0+A1` and `A2` lose it and go two-pass, as today. No
 variant leaves a hard violation in the rows except `pre-A0`'s row `a` on pin: the L1 shape, on all five.
 
+Since 2026-12-15 the SSD1677 X4 Pro and X4 Classic compose too, in both ping-pong states: nine boards, and 17 print
+`n/a`. Their builds never lend the second buffer, so every row in every variant keeps the displayed frame and goes
+one-pass, with no hard violation; their 17 cases and 200 walks are clean with and without it.
+
 **A3 rows and walks** (master's pin `0761be1d`). In rows `lend`, `bb`, `img` and `bbt` the `A3` variant keeps the
 displayed frame and `beginOnePassMask()` accepts on all five; `A7` loses it and goes two-pass, leaving 1,077 gray
 pixels on the X4 and 1,074 on the X3. `A3`'s walks fail on no board; `A7`'s fail 11 to 14 of 200 on each of the eight

@@ -434,12 +434,12 @@ overlay's level on this panel was not measured. If it does, the choices are one 
 step), the rest pass back on a clean refresh (0.18-0.19 s a HALF page), or a short gray-from-black table tuned in the
 gray lab.
 
-**Other controllers.** On the X4 Pro the option shows on UC8179 units only, the one we have tested. Free-Ink's
-`fix-display-updates` branch, the source of the X4 Pro's port, has tables for SSD1677 and UC8279, and its UC8279 path
-also writes `0x01` and `0x82` without restoring them, which may affect later B/W refreshes. Effect unproven: our unit
-is a UC8179. Next: port a table only together with a unit of that controller to test it on. Since the 2026-12-05
-resync the pinned SDK also carries upstream's own text path for the SSD1677 and the UC8279 X4. It runs only from
-`beginGrayscale(Overlay)` and the gray window, which our firmware never calls (SDK `2eab7151`'s message).
+**X4 Pro and X4 Classic panels we have not seen.** Both boards offer Fast on all three controllers since 2026-12-15.
+It has been looked at on UC8179 units only. The UC8279 runs upstream's own waveform as a single push (#1145), the
+SSD1677 the X4's composed path, whose table is upstream's for the X4 Pro. Next, with a unit of either: a long read by
+eye, the first page after a menu and after a sleep, and Test 11 of the camera lab (black held for hundreds of pages).
+Upstream's own path for both (`beginGrayscale(Overlay)` and the gray window) stays in the SDK; our firmware never
+calls it (SDK `2eab7151`'s message).
 
 **The X4 Pro's waveform does not follow temperature.** The one-pass table is fixed (`kRestTextUc8179` in
 `Uc8179Driver.cpp`).

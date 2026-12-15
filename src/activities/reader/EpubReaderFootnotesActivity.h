@@ -28,14 +28,18 @@ class EpubReaderFootnotesActivity final : public Activity {
   ListRowTap::Result selectListRow(int index) override;
   void loop() override;
   void render(RenderLock&&) override;
-  // The key set to show footnotes closes the list again, as it closes the footnote sheet (#1118). This is not the
-  // reader, so main.cpp hands the action here only because takesButtonAction() asks for it.
+  // The key set to show footnotes opens the selected entry, as Confirm does; the sheet that opens takes the same key
+  // to close. So one key goes from the page to the list, to the note and back to the page (#1118). Closing the list
+  // with it instead left a page with several notes without a way to a note on that key. This is not the reader, so
+  // main.cpp hands the action here only because takesButtonAction() asks for it.
   bool takesButtonAction(CrossPointSettings::BUTTON_ACTION action, MappedInputManager::Button button) const override;
   void onButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead) override;
 
  private:
   // Back to the page with nothing picked.
   void cancel();
+  // Back to the page with the selected entry, for the reader to open. Nothing on an empty list.
+  void openSelected();
   void advanceSelection(int delta);
   // True when entry `i` is a footnote rather than navigation. Absent kinds read as notes.
   bool entryIsNote(size_t i) const { return i >= isNote.size() || isNote[i] != 0; }

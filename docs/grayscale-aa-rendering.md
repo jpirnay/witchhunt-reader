@@ -103,7 +103,7 @@ All three need text anti-aliasing on and a resident, non-degraded secondary
 | Inline | `!usesDeferredAa()`: an async-capable panel that is not an X3 and does not keep its deferred pass (X4, X4 Pro) | B/W page via `triggerDisplayAsync()`, then `renderGrayscalePlanesInterleaved()`. While the reader is flipping it waits after the B/W waveform before committing, and a press in that time cancels it, so a reader flipping through pages is not held by a pass they will never see (`AaSettle.h`). Flipping: the page was reached by a page turn less than `BG_BUILD_BORROW_QUIET_MS` (1.5 s) after the turn before it. The wait is the shorter of 400 ms and the time the pass before ran past its last abort point (its gray refresh and the restore: 0.42 s on the X4 Pro, 0.16 s on the X4). A page the reader stays on (a book open, a jump, a chapter's first page at a reading pace, a redraw) gets its gray with no wait. A turn parked on the render lock counts as a press (`pageTurnWaitingForLock_`): by then it has been drained and released, and nothing else shows it. Skipped when a page turn is already on its way. |
 | Deferred | the X3, any panel that cannot overlap, and the panels named in `HalDisplay::keepsDeferredGrayPass()` (the Picco's SE0400 and the Murphy's UC8253, whose drivers can overlap since 2026-11-17 and which were checked with this pass only) | The B/W page is shown; `runDeferredGrayscalePass()` runs `renderGrayscalePlanesSequential()` from idle time, and a page turn aborts it. |
 
-### One-pass text (X4 Pro and X4 Classic with UC8179, Murphy M3, BOOX Picco, EEGO A4, X3, X4)
+### One-pass text (X4 Pro, X4 Classic, Murphy M3, BOOX Picco, EEGO A4, X3, X4)
 
 Text Anti-Aliasing's Fast puts this panel on the single push for text pages. Each pixel gets
 one of four waveforms in one refresh: rest, to white, to black, or one gray. A pixel the glass already
@@ -123,7 +123,7 @@ allocated at the first one-pass page. The Murphy M3 does the same with its own w
 12.5 KB, and gives gray the gray drive on every page, as its text bank was tuned.
 
 The X3 and the X4 have no memory for either, so the planes are composed in the two frame buffers
-(`renderer.composesOnePassText()`). `beginOnePassMask()` turns the buffer holding the frame on screen into
+(`renderer.composesOnePassText()`). An X4 Pro or X4 Classic with an SSD1677 takes the X4's path. `beginOnePassMask()` turns the buffer holding the frame on screen into
 the old plane, white where a pixel was white and stays white, and points the renderer at it; the page's
 gray is drawn into it, and `displayOnePassFrame()` sends both in one refresh. When the frame on screen is
 not known, after a Background-B borrow say, `beginOnePassMask()` returns null and that page takes the two
@@ -335,13 +335,19 @@ as far as one held for a page, and further than the full refresh's flash (1.8 po
 nothing creeps back over the hour after. Its black is 2-4 points deeper while held. The same test on the Murphy M3
 (2026-11-08) does show the re-drive (above), so the X3's result is the X3 panel's, not a rule.
 
-### Xteink X4 (SSD1677): composed, no extra memory
+### Xteink X4, X4 Pro and X4 Classic with SSD1677: composed, no extra memory
 
 The X3's composed path, with the work in `Ssd1677Driver::displayOnePassStart()`: BW RAM takes the page,
 RED RAM the old plane, one `0xCC` external-LUT activation, then `displayFinish()` puts the page in both
 planes. The waveform is Free-Ink's `kX4ProTextSsd1677` with rows 1 and 3 exchanged: the row is
 RED * 2 + BW, so ours runs black (VSH1 17), to white (VSL 24), gray (VSL 6, VSH1 4) and white that stays
-white (the X4 Pro's VSL 2 hold nudge). Offered on the X4 board only, the SSD1677 it has run on.
+white (the X4 Pro's VSL 2 hold nudge).
+
+The X4 Pro and the X4 Classic with this controller take the same path since 2026-12-15: same driver config, same
+panel class, and the waveform is the X4 Pro's to begin with. Upstream reaches the same table on them through its
+combined base, with a page's planes in PSRAM. **It has run on an X4 only:** no X4 Pro or X4 Classic with an SSD1677
+was at hand, and for those two there are the SDK's host tests and the display simulator. Their chapter builds leave the
+frame buffers alone, so the page a build draws goes up in one refresh there too (`displayBuildPage()`).
 
 **Measured on an X4 (2026-11-07):** 13 text pages one-pass, each one refresh of 596-600 ms, against FAST at
 507 ms plus a 144 ms gray pass today; gray render 35-42 ms; heap flat; no fault. The camera showed a clean
@@ -385,7 +391,7 @@ What upstream's branch holds beyond the slice we took, and where each piece coul
 |---|---|
 | One-pass as written | X4 Pro only: PSRAM and stock LUTs for its three controllers |
 | One-pass on Murphy M3 | Done, its own waveform (above) |
-| One-pass on C3 (X4, X3) | Done as the composed path, in the two frame buffers a C3 already has (above) |
+| One-pass on C3 (X4, X3) | Done as the composed path, in the two frame buffers a C3 already has (above); the SSD1677 X4 Pro and X4 Classic use it too |
 | One-pass on T5S3 | No: no LUTs, already single push |
 | Drive gray pixels to the new target on the next B/W frame | Only SSD1677 lacks this. Its 48 KB mask fits SSD1677 X4 Pro units, not a C3 |
 | Separate reader and UI waveforms, ">1/8 of bytes changed" test | Only where we own two fast waveforms: X3, Murphy |
