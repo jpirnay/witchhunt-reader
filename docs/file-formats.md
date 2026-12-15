@@ -52,12 +52,23 @@ The JSON files above but `state.json` (`settings.json`, the three credential sto
 files, `opds_<hash>_disc.json`) go through `JsonFile::save()` (`lib/Serialization/JsonFile.h`): written whole or not
 at all. A document that ran out of memory as it was built, or a text shorter than `measureJson()` says (ArduinoJson's
 String writer stops appending, without an error, when the String cannot grow), is refused and logged, and the file on
-the card stays as it was. `state.json` is streamed to its file and checked against `measureJson()` the same way.
+the card stays as it was. The old file waits as `<file>.bak` while the new one moves in, so a save cut short between
+the two leaves that alone. At a boot that follows neither a sleep nor a planned restart (the sleep log in
+`bootdiag.bin` tells), `JsonFile::recoverCutSaves()` puts every such `.json.bak` of `/.crosspoint` back before anything
+is loaded, and removes one whose file is there. `state.json` is streamed to its file and checked against
+`measureJson()` the same way.
 It is rewritten in place, as `FileReplace` would have to create names in a `/.crosspoint` that holds a folder per
 book (each a scan of the whole folder), so a save writes `state-copy.json` first: a save cut short leaves one of the
 two whole, and a `state.json` that is there but cannot be read is loaded from the copy. A wake's saves skip the copy
 (they come before the book opens); one of them cut short loads the copy of the last sleep, which resumes into the
 book once more.
+
+The firmware's other files that are replaced whole (`overrides.bin`, both bookmark files, `ble-remotes.bin`,
+`plugin-hosts.json`, `home.json`, `wanted-hosts`, a plugin's outbox, `lang/strings.bin`, a book's `.key`,
+`/sleep/weather.bmp`) go through `FileReplace::replaceOwn()`: the old file waits as `<file>.old`, and one a cut save left
+goes back, or goes away beside its file, before the next save. `FileReplace::replace()`, for the files the user names,
+refuses over a `.old` instead, which may be theirs. The loaders of settings (`overrides.bin`, the bookmarks,
+`ble-remotes.bin`, `plugin-hosts.json`, `home.json`) also look for it when the file is missing.
 
 ### Per book
 
