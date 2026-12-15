@@ -547,6 +547,23 @@ TEST(OpdsParser, NavigationEntryWithBuyLinkStaysNavigation) {
   EXPECT_EQ(entries[0].href, "/opds/series/x");
 }
 
+TEST(OpdsParser, AnEntrysSearchLinkIsNotWhereItLeads) {
+  const char* xml = R"(<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>Authors</title>
+    <id>n1</id>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog" href="/opds/authors"/>
+    <link rel="search" type="application/atom+xml" href="/opds/authors/search?q={searchTerms}"/>
+  </entry>
+</feed>)";
+  OpdsParser parser;
+  const auto entries = parseFeed(xml, parser);
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries[0].type, OpdsEntryType::NAVIGATION);
+  EXPECT_EQ(entries[0].href, "/opds/authors");
+}
+
 // A navigation link wins over a download the reader cannot open, in either order.
 TEST(OpdsParser, NavigationLinkBeatsAnUnsupportedDownload) {
   const char* xml = R"(<?xml version="1.0" encoding="utf-8"?>
