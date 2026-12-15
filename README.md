@@ -65,7 +65,9 @@ Flashing is done from the browser — no toolchain or driver install needed. Use
      it back.
    - **Update only**: just the firmware, on a device that already has Witch Reader's partition table, or on a BOOX
      Picco that keeps Onyx's (see below).
-4. Leave **Install the web interface over USB afterwards** on, so the web pages work without Wi-Fi setup.
+4. Leave **Install the web interface over USB afterwards** on, so the web pages work without Wi-Fi setup. Tick
+   **Install language packs over USB afterwards** to put your interface language and its hyphenation on the card in
+   the same go, without Wi-Fi either.
 
 Everything on the SD card stays: books, progress, settings, Wi-Fi networks, fonts. The page says what a full install
 resets in the device's own memory (the clock's last time, for one).

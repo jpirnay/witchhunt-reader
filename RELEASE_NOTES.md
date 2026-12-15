@@ -2,6 +2,149 @@
 
 User-facing changes only. Full commit history is in git log.
 
+## 2.58 — 2026-12-15
+
+**Old screens no longer show through on an X4 with Sunlight Fading Fix on, the X4's clock is right again after every
+Wi-Fi connection, and the X3 and X4 ghost less.** A word inside a dictionary definition can be looked up, large
+libraries open in a fraction of the time, OPDS 2 catalogs work, and the interface speaks Greek.
+
+Read the upgrade notes at the end of this section before you update.
+
+### Screen
+
+- **X4, old screens showing through with Sunlight Fading Fix on** (#1115). The setting switches the screen off after
+  every refresh, and that made the X4's screen controller compare each new screen with the wrong earlier one, often the
+  start screen: menus drew over each other. With the fix, an X4 filmed with the setting on is as clean as with it off.
+- **X4, Text Anti-Aliasing on Two-Pass:** a page turn leaves about a quarter less of the previous page behind. The gray
+  step ran at a voltage meant for a hot screen.
+- **X3, gray bands where a list's selection bar has been:** gone in the Settings, and page turns with Fast anti-aliasing
+  leave about a third less of the last page. A quick refresh takes 26 ms longer for it.
+- **X3, gray outlines of the covers on Home** after you leave the Library's dark covers: gone. The full refresh takes
+  0.81 s instead of 0.69.
+- **Leaving a book with Exit in the reader bars, or with a button or gesture set to Go Home**, brings Home up with the
+  full refresh Back always gave. With anti-aliasing off, the page's text stayed faintly on Home.
+- **X4 Pro and X4 Classic: Fast text anti-aliasing on every panel** (#1144). A text page and its gray edges go out in
+  one refresh on units with a UC8279 or an SSD1677 panel too, where they took two. We have neither kind of unit:
+  [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if a page looks wrong, and choose **Two-Pass** until
+  then. **Settings → System → System Information** names your panel.
+- **X3 and X4: more pages keep Fast anti-aliasing.** The first turn after a chapter was laid out, or after a bookmark was
+  set, fell back to two refreshes.
+- **EEGO A4:** the next screen is drawn while the current one still refreshes. Holding a word to look it up opens the
+  dictionary at once instead of after a second.
+- **The busy indicator** no longer shows in Dark Mode, where it held up the screen it announced.
+
+### Faster
+
+- **A page turn pressed while the screen refreshes is taken at once** instead of waiting up to 0.3 s. Eight quick turns
+  on the EEGO A4 end on the last page after 4.4 s instead of 5.9, on the X4 after 4.3 s instead of 4.9.
+- **The Library's Books tab on large folders** (#1123). On an X3, a card with 300 author folders opens in 1.0 s the
+  first time instead of 17.4, and at once when you come back to it instead of after 9.4 s; a folder of 300 books in
+  0.7 s instead of 3.4. The busy indicator shows while a folder is read for the first time.
+- **The Library's New and Authors tabs answer the keys while they index the card.** On a card with 2,000 books a press
+  could wait 47 s; it now takes about a second, at most 5.5.
+- **The first page after Dark Mode is switched off** prepares the next page again, so the turn after it is as quick as
+  any other.
+
+### X4 clock
+
+- **The X4 sets its clock at every Wi-Fi connection again:** File Transfer, Calibre, OPDS, Font Manager, Weather and the
+  update check. It had stopped doing that in 1.44, so the dates of files and reading statistics fell further behind with
+  every sleep. It adds 0.04 s to a connection, 1 s at most where no time server answers.
+- **Sync Time after a sleep that lost the time** no longer teaches the clock a wrong correction.
+
+### Dictionary
+
+- **Look up a word inside a definition** (#1122): **Confirm** selects a word of the definition, with the same keys as on
+  a book page, and Confirm again looks it up. **Back** returns to the definition before, up to 16 deep; holding **Back**
+  closes them all. Switching to the next dictionary moves from Confirm to **holding Confirm**. On a touch screen, hold a
+  word. See the [Dictionary Guide](docs/dictionary.md#looking-up-a-word-in-a-definition).
+- **On touch boards, hold a word on the page to look it up, or a link to follow it.** Holding text ran whatever action
+  its part of the screen had, such as the previous chapter. **Settings → Controls →
+  Gesture actions → Long tap on text** gives it another action, or the old one with **Zone's action**. Without a
+  dictionary nothing changes.
+- **Word forms find the right word:** "hated" found "hat", "hoping" found "hop" and "notes" found "not" where the
+  dictionary has both.
+
+### Footnotes
+
+- **The button set to Footnotes goes all the way round** (#1118): it opens the note, or the list on a page with several
+  and then the highlighted note, and closes it again. A double press set to Footnotes works there too.
+- **A long note closed with a button set to Next Page** (#1117) stayed on the screen, and the press after it turned the
+  page as well.
+- **The footnote list labels the keys** that move its selection (#1116).
+- **On touch boards, a link that is partly bold or italic, or longer than 31 characters, can be tapped**, and so can the
+  links after it on the page. The footnote list shows its text in full words again.
+
+### Reading and menus
+
+- **The reader bars switch tabs in place** (#1123). Another tab closed the bars, and you had to open them again.
+- **A swipe up closes the light panel** (#1123), wherever it starts.
+- **All books in Reading Statistics has two tabs** (#1143): **Most read**, and **Recent** with the book read last first.
+- **One author, one row:** the Library's Authors tab listed "Terry Pratchett" and "Pratchett, Terry" apart.
+- **Cards from CrossPoint 1.5 to 2.0:** a book opens on the page it was left at. It could open at the end of the chapter,
+  and Home showed a random percentage.
+
+### Power button
+
+- **X4 Pro, X4 Classic, LilyGo T5 S3, Murphy M3, BOOX Picco and EEGO A4: a tap no longer wakes a sleeping reader**
+  (#1123), unless you set the tap to **Sleep**. Every press woke it, whatever the settings said. Hold Power for about
+  half a second, as long as for sleep.
+
+### OPDS
+
+- **OPDS 2 catalogs**, with their groups, covers, descriptions and search, beside OPDS 1.
+- **Relative links in a catalog** are followed from the catalog's own address, not from the server's root.
+- **A folder with a search of its own** opens as the folder, not as its search.
+- **Passwords of up to 255 characters**, for API tokens; 63 were too few.
+
+### Wi-Fi
+
+- **A restart while connecting**, which CrossPoint users reported after a time server did not answer, is ruled out.
+
+### Languages
+
+- **Greek** is the 31st interface language, with its own keyboard and hyphenation. It is a machine translation:
+  corrections are welcome.
+- **Better translations in 26 languages**, taken from CrossPoint's native speakers where theirs read better, and every
+  new text of this release in all of them.
+
+### Web flasher and user guide
+
+- **The [flasher](https://jpirnay.github.io/witchhunt-reader/) puts language packs on the card**: tick **Install
+  language packs over USB afterwards**, and the interface language and its hyphenation need no Wi-Fi.
+- **The [User Guide](USER_GUIDE.md) is split into chapters**, with a page that finds a topic or your device at once.
+
+### Upgrade notes
+
+- **Check for updates on 2.51 to 2.57 installs 2.58.** On 2.38 to 2.50, install once by hand, as under 2.51.
+- **Your books are not laid out again**, and fonts are kept. A chapter you opened before keeps its old link texts until it
+  is laid out again, for example after a change of font size.
+- **The Library's author index is made again once**, the first time you open New or Authors: 42 s for a full index of
+  2,000 books on the X4 Pro, with the old list on screen meanwhile. No book is read again for it.
+- **Confirm in a dictionary definition** now selects a word. Hold it to switch to the next dictionary.
+- **On a touch board, holding a word opens the dictionary** where it ran the zone's action. Set **Long tap on text** to
+  **Zone's action** to get that back.
+- **If you turned Sunlight Fading Fix off because of the ghosting**, you can turn it on again.
+- **Languages:** the new texts arrive with the language-pack update **Check for updates** offers; until then they show in
+  English.
+- **Which file:** `firmware.bin` (X3, X4) or `firmware-<device>.bin` for the card (`x4pro`, `lilygo`, `murphy`,
+  `picco`, `x4c`, `eego_a4`, and the experimental `sticky`), `full-install-<device>.bin` at 0x0.
+
+### With thanks to
+
+- **Uri Tauber** (crosspoint-reader #4063): looking up words inside a definition.
+- **Justin Mitchell** (crosspoint-reader #3629, #4562 and the Free-Ink SDK): OPDS 2, the Wi-Fi restart, and the
+  one-refresh text of the UC8279 panels.
+- **Eszter Schuffert** (matcha-reader): the dictionary's word forms and the links with bold or italic text.
+- **minicx** (Free-Ink SDK #275): OPDS folders with a search of their own.
+- **CrossPoint's translators**, whose wording 26 of our languages now share.
+- **hqamen**, who reported the ghosting (#1115), tested build after build until Sunlight Fading Fix turned out to be the
+  cause, and asked for the footnote fixes (#1116, #1117, #1118).
+- **apizzio** (#1122, #1123, #1143, #1144): the nested lookup, the Library's speed, the tap that woke the X4 Pro, the
+  statistics' tabs and Fast anti-aliasing on the UC8279.
+
+Source-level credits remain in the relevant files.
+
 ## 2.57 — 2026-12-11
 
 **The X4 Classic and the EEGO A4 are supported boards, TrueType text is fitted to the pixel grid, and an X4 no longer

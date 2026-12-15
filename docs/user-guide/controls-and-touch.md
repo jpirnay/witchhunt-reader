@@ -182,10 +182,14 @@ The page is divided into three columns. The outer columns turn pages over their 
 | Tap centre | Reader bars |
 | Tap the status bar | Reader bars |
 | Tap top / bottom | *(nothing — reserved for vertical gestures)* |
+| Hold a word | Look that word up in the dictionary |
+| Hold a link | The same as tapping it: opens the note, or follows the link |
 | Hold left / right column | Previous / Next chapter |
-| Hold centre | Look the word up in the dictionary |
+| Hold centre | Pick a word for the dictionary |
 | Hold bottom | Bookmark this page, or remove its bookmark |
 | Hold top | *(nothing)* |
+
+A hold on a word or a link goes to the word or the link, whichever column it stands in; on a margin, a blank line or a picture it goes to the column. To give a held word another action, change **Long tap on text** under **Settings → Controls → Gesture actions**; *Zone's action* there makes a word do what its column does. With no dictionary chosen, a word does that anyway.
 
 **Touch Page Turn** decides what the two outer columns do (in a book whose pages turn right to left, the outer columns swap: the left one shows the next page and the right one the previous):
 

@@ -65,7 +65,7 @@ The Settings screen opens on the tab bar: **Confirm** moves to the next tab, **D
   <img src="../images/reader/dark-mode.png" width="220" height="330" alt="A page of Pride and Prejudice in Dark Mode on an Xteink X3: white serif text and white status bar on a black background.">
 
 - **Home screen** (submenu): **Layout** picks Lyra Tiles' Home: "Reader" (default), "Dashboard", "Gallery" or "Custom". The other themes use the switches below it: which entries sit on the Home screen; the rest move behind **More**. The switches are hidden while the theme is Lyra Tiles, which does not use them. See **[Home Screen](home-and-library.md#home-screen)**.
-- **Show Busy Indicator**: Shows a small hourglass in the middle of the screen when a button press starts a screen change that takes a second or more, such as opening or leaving a book, so you can tell the press was received. It only appears on devices whose screen refreshes fast enough for it to help, so never on the LilyGo T5 S3. "ON" (default) / "OFF".
+- **Show Busy Indicator**: Shows a small hourglass in the middle of the screen when a button press starts a screen change that takes a second or more, such as opening or leaving a book, so you can tell the press was received. It is left out in Dark Mode. The row is missing on a Seeed reTerminal Sticky whose screen cannot refresh in the background: there the hourglass would only hold the change up. "ON" (default) / "OFF".
 
 ---
 
