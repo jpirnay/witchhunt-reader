@@ -106,11 +106,11 @@ SPINE 1 href=OEBPS/toc.xhtml pages=1 truncated=0 cssFallback=0
    W x=149 s=4 z=100 t=Combining
    W x=238 s=4 z=100 t=Marks
   FN n=Chapter 1 – The Typographer� href=chapter1.xhtml
-  FN n=Chapter 2 – Ligatures in the  href=chapter2.xhtml
-  FN n=Chapter 3 – The Proof of the  href=chapter3.xhtml
+  FN n=Chapter 2 – Ligatures in the href=chapter2.xhtml
+  FN n=Chapter 3 – The Proof of the href=chapter3.xhtml
   FN n=Chapter 4 – Punctuation and N href=chapter4.xhtml
   FN n=Chapter 5 – A Glossary of Tro href=chapter5.xhtml
-  FN n=Chapter 6 – Western European  href=chapter6.xhtml
+  FN n=Chapter 6 – Western European href=chapter6.xhtml
   FN n=Chapter 7 – Beyond the Wester href=chapter7.xhtml
   FN n=Chapter 8 – The Cyrillic Chal href=chapter8.xhtml
   FN n=Chapter 9 – Latin Extended-B href=chapter9.xhtml

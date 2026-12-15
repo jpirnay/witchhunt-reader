@@ -8473,18 +8473,19 @@ void EpubReaderActivity::visitPageLinkBoxes(const Page& page, const int marginLe
 
       const char* marker = currentPageFootnotes[nextLink].number;
       const size_t markerLen = strlen(marker);
+      const bool markerCut = markerLen + 1 == sizeof(FootnoteEntry::number);
       const char* text = block->wordText(i);
       const size_t textLen = block->wordTextLen(i);
       // The next word glued to this one (no space): a link's text may then continue inside it.
       const bool nextGlued = i + 1 < block->wordCount() && block->wordContinues(i + 1);
 
-      bool matched = LinkMarkerMatch::consumeToken(marker, markerLen, markerPos, text, textLen, nextGlued);
+      bool matched = LinkMarkerMatch::consumeToken(marker, markerLen, markerPos, text, textLen, nextGlued, markerCut);
       if (!matched && markerPos != 0) {
         // A multi-word run that started earlier and then diverged. Drop it and give this word a
         // fresh chance at being the first token, rather than losing the link to a false start.
         markerPos = 0;
         runOpen = false;
-        matched = LinkMarkerMatch::consumeToken(marker, markerLen, markerPos, text, textLen, nextGlued);
+        matched = LinkMarkerMatch::consumeToken(marker, markerLen, markerPos, text, textLen, nextGlued, markerCut);
       }
       if (!matched) continue;
 

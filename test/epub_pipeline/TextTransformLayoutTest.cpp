@@ -142,6 +142,28 @@ TEST_F(TextTransformFixture, ALinksTextIsThePages) {
   EXPECT_EQ(layout("", body).links, std::vector<std::string>{"Über uns, l'été 'x'"});
 }
 
+// The parser hands a link's text over in pieces, a nested tag ending one: each lost the spaces at its ends,
+// "ChapterII", and the reader then found the link nowhere on the page.
+TEST_F(TextTransformFixture, ALinksTextKeepsItsSpacesAcrossPieces) {
+  const struct {
+    const char* link;
+    const char* expected;
+  } cases[] = {
+      {"Chapter <b>II</b>", "Chapter II"},
+      {"<b>Chapter</b> <i>II</i>", "Chapter II"},
+      {"Chap<b>ter</b>", "Chapter"},
+      {"Tom &amp; Jerry", "Tom & Jerry"},
+      {"turn\n    to  256", "turn to 256"},
+      {" [ <sup>12</sup> ] ", "12"},
+      {"page&#xA0;12", "page 12"},
+      {"<b>The Adventure of</b> the Speckled Band", "The Adventure of the Speckled B"},
+  };
+  for (const auto& c : cases) {
+    const std::string body = std::string("<p><a href=\"#x\">") + c.link + "</a></p><p id=\"x\">end</p>";
+    EXPECT_EQ(layout("", body).links, std::vector<std::string>{c.expected}) << c.link;
+  }
+}
+
 // A word over the buffer is cut where a character ends, also where the transform makes one longer (Turkish i).
 TEST_F(TextTransformFixture, AWordOverTheBufferKeepsEveryLetter) {
   std::string word, capitals;
