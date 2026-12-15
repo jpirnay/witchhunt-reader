@@ -138,14 +138,16 @@ the file is corrupt (section 4). Nothing stays resident between calls.
 | Web dashboard, export | meta + every used slot | ~0.3 s at 100 books |
 
 The meta alone answers every aggregate: book count, finished count (entries with finishedCount
-> 0), the global pace sums (`countsTowardPace` needs only progress and seconds), the time order,
-and the eviction victim (`evictsBefore` needs only lastReadEpoch and seconds).
+> 0), the global pace sums (`countsTowardPace` needs only progress and seconds), the list's orders
+(by time and by lastReadEpoch), and the eviction victim (`evictsBefore` needs only lastReadEpoch and
+seconds).
 
 - **Home.** `prefetchRecent()` reads the meta on every Home entry and fills its ≤ 10 snapshots (one per recent book) and
   the global pace. The write-through cache logic goes: a 15 ms read on entry cannot be stale.
-- **The list.** It sorts the directory by time and keeps each book's docId, plus the meta's seq it
-  was read at. A page of rows loads the meta once. A different seq means the file changed under
-  the list, and the list rebuilds its order; otherwise each row is read through the directory.
+- **The list.** It sorts the directory in its tab's order (by time, or by last read) and keeps each
+  book's docId, plus the meta's seq it was read at. A page of rows loads the meta once. A different
+  seq means the file changed under the list, and the list rebuilds its order; otherwise each row is
+  read through the directory.
   Checking a row's docId would not be enough: after an update, the book's old slot still holds a
   valid copy of the same book.
 - **A slot is trusted only if** its CRC holds and its docId matches the directory entry. Otherwise

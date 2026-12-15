@@ -4,20 +4,21 @@
 #include <vector>
 
 #include "ReadingStats.h"
-#include "activities/UiListActivity.h"
+#include "activities/TabbedUiListActivity.h"
 
-// Phase-2 sub-screen: scrollable list of all books with recorded reading time.
-// Sorted by total time descending so the most-read books are easiest to reach.
-// Selecting a row pushes ReadingStatsBookDetailActivity.
+// Phase-2 sub-screen: scrollable list of all books with recorded reading time, in two tabs: Most
+// read (by total time) and Recent (by when last read, a book never read with the clock set at the
+// end). The tab last shown is kept for the session. Selecting a row pushes
+// ReadingStatsBookDetailActivity.
 //
-// The history is never loaded: one scan of the stats file gives the order by time (8 bytes a
-// book), and only the rows around the window on screen are decoded, each read at its offset
-// (util/ListRowCache.h decides which).
-class ReadingStatsBookListActivity final : public UiListActivity {
+// The history is never loaded: one scan of the stats file gives the tab's order (one IndexEntry a
+// book, at most kMaxBooks), and only the rows around the window on screen are decoded, each read at
+// its offset (util/ListRowCache.h decides which).
+class ReadingStatsBookListActivity final : public TabbedUiListActivity {
  public:
   bool drawsBookText() const override { return true; }
   explicit ReadingStatsBookListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-      : UiListActivity("ReadingStatsBookList", renderer, mappedInput) {}
+      : TabbedUiListActivity("ReadingStatsBookList", renderer, mappedInput) {}
 
   void onEnter() override;
 
@@ -32,10 +33,14 @@ class ReadingStatsBookListActivity final : public UiListActivity {
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   [[nodiscard]] const char* footerConfirmLabel() const override;
+  [[nodiscard]] int tabCount() const override;
+  [[nodiscard]] const char* tabLabel(int slot) const override;
+  // Reads the new tab's order and decodes the rows it opens on.
+  void onTabSelected(int slot) override;
   // The per-tick coverage check: a render can draw a window the rows were not decoded for.
   bool handleCustomInput() override;
   void onSelectionChanged(int index) override;
-  // A page turn knows the top the next render starts from; it hands it to onSelectionChanged().
+  // A page turn knows the row the next render starts from; it hands it to onSelectionChanged().
   void showPositionPage(int position, int topPosition) override;
 
   static void provideRow(void* ctx, uint16_t index, freeink::ui::ListItem& item);
@@ -45,15 +50,17 @@ class ReadingStatsBookListActivity final : public UiListActivity {
   uint32_t indexSeq_ = 0;  // the history's generation index_ was taken at
   std::vector<BookReadingStats> rows_;
   int rowsFirst_ = 0;
-  // The top a page turn in progress has set, for the onSelectionChanged() it calls; -1 otherwise.
+  // The top row a page turn in progress has set, for the onSelectionChanged() it calls; -1 otherwise.
   int pageTop_ = -1;
   // Render task only: the row the provider is filling. The list reads a row's strings before it
   // asks for the next row, so one buffer of each serves every row.
   char labelBuf_[128] = {};
   char valueBuf_[24] = {};
 
+  // Reads the selected tab's order afresh and drops the decoded rows.
   void rebuildIndex();
   // Decodes the rows the next render draws, and a window either side, unless they are held.
+  // `selected` is a row, or -1 while the tab bar holds focus; `windowTop` is a row.
   void ensureRowsFor(int selected, int windowTop);
   // The rows the last render drew, or kOpeningRows before any render has published.
   int windowRows() const;

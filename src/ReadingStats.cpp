@@ -315,10 +315,17 @@ ReadingStatsStore::SecondsPerPercent pooledPaceOf(const Meta& meta) {
   return ReadingStatsStore::pooledSecondsPerPercent(meta.totalSeconds(), seconds, percents);
 }
 
-void summarize(const Meta& meta, ReadingStatsStore::Summary& out, const bool withIndex) {
+uint32_t lastReadKey(const int64_t epoch) {
+  if (epoch <= 0) return 0;
+  return epoch > static_cast<int64_t>(UINT32_MAX) ? UINT32_MAX : static_cast<uint32_t>(epoch);
+}
+
+void summarize(const Meta& meta, ReadingStatsStore::Summary& out, const bool withIndex,
+               const ReadingStatsStore::IndexOrder order = ReadingStatsStore::IndexOrder::ByTime) {
+  using IndexEntry = ReadingStatsStore::IndexEntry;
   meta.readTotals(out);
   out.seq = meta.seq();
-  if (withIndex) out.byTime.reserve(meta.bookCount());
+  if (withIndex) out.index.reserve(meta.bookCount());
   for (size_t i = 0; i < kEntryCount; ++i) {
     const Entry entry = meta.entry(i);
     if (!entry.used()) continue;
@@ -328,12 +335,14 @@ void summarize(const Meta& meta, ReadingStatsStore::Summary& out, const bool wit
       out.paceSeconds += entry.totalSeconds;
       out.pacePercents += entry.progress;
     }
-    if (withIndex) out.byTime.push_back({entry.totalSeconds, entry.key});
+    if (withIndex) out.index.push_back({entry.totalSeconds, lastReadKey(entry.lastReadEpoch), entry.key});
   }
-  std::stable_sort(out.byTime.begin(), out.byTime.end(),
-                   [](const ReadingStatsStore::IndexEntry& a, const ReadingStatsStore::IndexEntry& b) {
-                     return a.totalSeconds > b.totalSeconds;
-                   });
+  // One sort for both orders: each std::stable_sort instantiation costs the C3 flash.
+  const bool byLastRead = order == ReadingStatsStore::IndexOrder::ByLastRead;
+  std::stable_sort(out.index.begin(), out.index.end(), [byLastRead](const IndexEntry& a, const IndexEntry& b) {
+    if (byLastRead && a.lastRead != b.lastRead) return a.lastRead > b.lastRead;
+    return a.totalSeconds > b.totalSeconds;
+  });
 }
 
 // The entry the book cap evicts: the least recently read, ties to less time; the first of equals.
@@ -665,7 +674,8 @@ ReadingStatsStore::ReadResult ReadingStatsStore::importLegacy() {
 
 // ---- Queries ----------------------------------------------------------------------------------
 
-ReadingStatsStore::ReadResult ReadingStatsStore::querySummary(Summary& out, const bool withIndex) {
+ReadingStatsStore::ReadResult ReadingStatsStore::querySummary(Summary& out, const bool withIndex,
+                                                              const IndexOrder order) {
   out = Summary{};
   const ReadResult prepared = prepare();
   if (prepared != ReadResult::Ok) return prepared;
@@ -674,7 +684,7 @@ ReadingStatsStore::ReadResult ReadingStatsStore::querySummary(Summary& out, cons
   FsFile file;
   bool exists = false;
   const ReadResult result = open(file, *meta, exists);
-  if (result == ReadResult::Ok && exists) summarize(*meta, out, withIndex);
+  if (result == ReadResult::Ok && exists) summarize(*meta, out, withIndex, order);
   return result;
 }
 

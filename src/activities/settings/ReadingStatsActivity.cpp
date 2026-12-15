@@ -35,12 +35,12 @@ void ReadingStatsActivity::loadSummary() {
   std::vector<BookReadingStats> top;
   const bool ok = READING_STATS.querySummary(summary, /*withIndex=*/true) == ReadingStatsStore::ReadResult::Ok;
   if (ok) {
-    const size_t shown = std::min<size_t>(summary.byTime.size(), 3);
-    if (READING_STATS.queryBooksAt(summary.byTime, 0, shown, summary.seq, top) != ReadingStatsStore::ReadResult::Ok) {
+    const size_t shown = std::min<size_t>(summary.index.size(), 3);
+    if (READING_STATS.queryBooksAt(summary.index, 0, shown, summary.seq, top) != ReadingStatsStore::ReadResult::Ok) {
       top.clear();
     }
     for (BookReadingStats& book : top) book.days.clear();  // the card shows title and time only
-    std::vector<ReadingStatsStore::IndexEntry>().swap(summary.byTime);
+    std::vector<ReadingStatsStore::IndexEntry>().swap(summary.index);
   }
   RenderLock lock(*this);
   summary_ = std::move(summary);
