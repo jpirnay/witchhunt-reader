@@ -74,7 +74,9 @@ void SyncTimeActivity::onEnter() {
     return;
   }
 
-  startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
+  // performSync() sets the clock, and shows how far off it was.
+  startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput, /*autoConnect=*/true,
+                                                                 WifiSelectionActivity::ClockSync::ByCaller),
                          [this](const ActivityResult& result) {
                            if (result.isCancelled) {
                              onWifiSelectionCancelled();
@@ -135,7 +137,7 @@ void SyncTimeActivity::performSync() {
     driftSeconds = (int32_t)(time(nullptr) - preSyncTime);
   }
 
-  HalClock::wifiOff(true);
+  HalClock::wifiOff();
 
   state = ok ? SUCCESS : FAILED;
   requestUpdate();

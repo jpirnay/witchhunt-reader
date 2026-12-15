@@ -1451,6 +1451,12 @@ void WifiSelectionActivity::onComplete(const bool connected) {
   result.isCancelled = !connected;
   if (connected) {
     result.data = WifiResult{true, selectedSSID, connectedIP};
+    // A clock without a chip (the X4's) loses time in every sleep with Use Clock off, and drifts in the others: each
+    // join sets it. Here and not at the session's end, so the files the session writes get the right date. On a
+    // network without NTP this holds the screen for a second.
+    if (clockSync == ClockSync::AtJoin) {
+      HalClock::syncNtpIfSoftwareClock(SETTINGS.ntpServer, HalClock::NtpWait::Brief);
+    }
     // Online: the plugins' queued events go out (util/PluginEvents.h), a few at most, with their popups. Every join
     // ends here, File Transfer's too.
     plugin_events::drain(&renderer);

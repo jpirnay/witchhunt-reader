@@ -849,7 +849,7 @@ bool quickSntpQuery(const IPAddress* targets, size_t targetCount, int64_t& outEp
 
 }  // namespace
 
-bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer) {
+bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer, const NtpWait wait) {
   if (errorBuf && errorBufSize > 0) {
     errorBuf[0] = '\0';
   }
@@ -905,6 +905,9 @@ bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer) {
       setSystemClockUs(quickEpochUs);
       LOG_INF("CLK", "Quick SNTP: %s answered in %lu ms", quickSource.toString().c_str(), millis() - syncStartMs);
       synced = true;
+    } else if (wait == NtpWait::Brief && quickCount > 0) {
+      LOG_INF("CLK", "Quick SNTP: no usable answer after %lu ms", millis() - syncStartMs);
+      return false;
     } else {
       LOG_DBG("CLK", "Quick SNTP: no usable answer after %lu ms; falling back to the SNTP client",
               millis() - syncStartMs);
@@ -1301,14 +1304,14 @@ bool waiveCertificateDates(const char* peer) {
 
 bool ntpFailedWithin(const uint32_t withinMs) { return ntpFailureSeen && millis() - lastNtpFailureMs < withinMs; }
 
-bool syncNtpIfSoftwareClock(const char* preferredServer) {
+bool syncNtpIfSoftwareClock(const char* preferredServer, const NtpWait wait) {
   if (!clock_authority::softwareClockNtpDue(clockSource, time(nullptr),
                                             ntpFailedWithin(clock_authority::kRetryAfterFailureMs))) {
     return datesAuthoritativeForTls();
   }
-  LOG_INF("CLK", "The clock is %s (epoch %lld): running SNTP before the first TLS connect",
-          clock_authority::describe(clockSource), static_cast<long long>(time(nullptr)));
-  syncNtp(preferredServer);
+  LOG_INF("CLK", "The clock is %s (epoch %lld): running SNTP", clock_authority::describe(clockSource),
+          static_cast<long long>(time(nullptr)));
+  syncNtp(nullptr, 0, preferredServer, wait);
   return datesAuthoritativeForTls();
 }
 
@@ -1383,10 +1386,7 @@ void formatLogTime(char* buf, size_t bufSize) {
   snprintf(buf, bufSize, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
 }
 
-void wifiOff(bool skipNtpSync) {
-  if (!skipNtpSync && isApproximate() && WiFi.getMode() == WIFI_STA && WiFi.status() == WL_CONNECTED) {
-    syncNtp();
-  }
+void wifiOff() {
   if (esp_sntp_enabled()) {
     esp_sntp_stop();
   }
@@ -1415,7 +1415,7 @@ bool applyClientTime(time_t timestamp) {
   }
 
   // If we're in STA mode (connected to WiFi as a regular station), don't apply
-  // client time — NTP sync is preferred and should happen soon.
+  // client time: the join asked NTP (WifiSelectionActivity::onComplete()).
   if (WiFi.getMode() == WIFI_STA) {
     LOG_INF("CLK", "In STA mode; not applying client time");
     return false;

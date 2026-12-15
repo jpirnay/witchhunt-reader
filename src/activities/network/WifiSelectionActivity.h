@@ -48,6 +48,11 @@ enum class WifiSelectionState {
  * The onComplete callback receives true if connected successfully, false if cancelled.
  */
 class WifiSelectionActivity final : public Activity {
+ public:
+  // Who sets a clock that kept no time of its own (the X4's) once the reader is online: see onComplete().
+  enum class ClockSync : uint8_t { AtJoin, ByCaller };
+
+ private:
   ButtonNavigator buttonNavigator;
 
   WifiSelectionState state = WifiSelectionState::SCANNING;
@@ -75,6 +80,7 @@ class WifiSelectionActivity final : public Activity {
 
   // Whether to attempt auto-connect on entry
   const bool allowAutoConnect;
+  const ClockSync clockSync;
 
   // Whether we are attempting to auto-connect
   bool autoConnecting = false;
@@ -165,8 +171,9 @@ class WifiSelectionActivity final : public Activity {
   void onComplete(bool connected);
 
  public:
-  explicit WifiSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool autoConnect = true)
-      : Activity("WifiSelection", renderer, mappedInput), allowAutoConnect(autoConnect) {}
+  explicit WifiSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool autoConnect = true,
+                                 ClockSync clockSync = ClockSync::AtJoin)
+      : Activity("WifiSelection", renderer, mappedInput), allowAutoConnect(autoConnect), clockSync(clockSync) {}
   void onEnter() override;
   bool usesWifi() const override { return true; }
   void onExit() override;
