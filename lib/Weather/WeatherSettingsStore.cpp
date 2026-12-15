@@ -44,7 +44,7 @@ bool WeatherSettingsStore::saveToFile() const {
 }
 
 bool WeatherSettingsStore::loadFromFile() {
-  if (!Storage.exists(WEATHER_SETTINGS_FILE)) {
+  if (!Storage.savedFileExists(WEATHER_SETTINGS_FILE)) {
     LOG_DBG("WEA", "No weather settings file found");
     return false;
   }

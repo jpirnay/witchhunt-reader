@@ -16,7 +16,7 @@ bool WifiCredentialStore::saveToFile() const {
 }
 
 bool WifiCredentialStore::loadFromFile() {
-  if (Storage.exists(FILE_PATH)) {
+  if (Storage.savedFileExists(FILE_PATH)) {
     String json = Storage.readFile(FILE_PATH);
     if (!json.isEmpty()) {
       bool resave = false;

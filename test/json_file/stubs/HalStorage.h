@@ -21,6 +21,16 @@ inline State state;
 class HalStorage {
  public:
   bool exists(const char* path) const { return json_file_fixture::state.files.count(path) != 0; }
+  // As HalStorage's: a missing file whose .bak is there gets the .bak back.
+  bool savedFileExists(const char* path) {
+    auto& files = json_file_fixture::state.files;
+    if (files.count(path) != 0) return true;
+    const auto backup = files.find(std::string(path) + ".bak");
+    if (backup == files.end()) return false;
+    files[path] = backup->second;
+    files.erase(backup);
+    return true;
+  }
   String readFile(const char* path) const {
     const auto it = json_file_fixture::state.files.find(path);
     return it == json_file_fixture::state.files.end() ? String() : String(it->second.c_str());

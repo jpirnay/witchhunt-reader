@@ -218,7 +218,7 @@ std::string opdsDiscoveryPath(const std::string& serverUrl) {
 bool loadOpdsDiscovery(const std::string& serverUrl, std::string& searchTemplateOut, HalFile& cacheFile,
                        std::vector<uint32_t>& entryOffsets) {
   const std::string path = opdsDiscoveryPath(serverUrl);
-  if (!Storage.exists(path.c_str())) return false;
+  if (!Storage.savedFileExists(path.c_str())) return false;
   const String json = Storage.readFile(path.c_str());
   if (json.isEmpty()) return false;
 

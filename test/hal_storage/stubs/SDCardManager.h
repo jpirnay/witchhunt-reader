@@ -29,6 +29,13 @@ class SDCardManager {
   bool remove(const char* path) { return vol->remove(path); }
   bool rmdir(const char* path) { return vol->rmdir(path); }
   bool rename(const char* path, const char* newPath) { return vol->rename(path, newPath); }
+  // As the SDK's since Free-Ink #271: a file beside its .bak is the published save and the .bak goes; a .bak alone
+  // goes back. True when nothing was left to finish.
+  bool recoverWrittenFile(const char* path) {
+    const std::string backup = std::string(path) + ".bak";
+    if (!vol->exists(backup.c_str())) return true;
+    return vol->exists(path) ? vol->remove(backup.c_str()) : vol->rename(backup.c_str(), path);
+  }
   // As the SDK's: a failed open answers false and leaves `file` closed.
   bool openFileForRead(const char*, const char* path, FsFile& file) {
     file = vol->open(path, O_RDONLY);

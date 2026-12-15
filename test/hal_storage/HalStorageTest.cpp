@@ -208,6 +208,34 @@ TEST_F(HalStorageTest, AFileThatOpensHoldsAnImplOfItsOwn) {
   EXPECT_TRUE(file.close());
 }
 
+// writeFile() moves the old copy to <path>.bak, then the new one in. A power cut between the two left only the
+// .bak, and the load that asked exists() took defaults, which the next save wrote over the .bak.
+TEST_F(HalStorageTest, ASaveCutBetweenItsRenamesIsPutBackForTheLoad) {
+  ASSERT_TRUE(vol_.mkdir("/.crosspoint"));
+  put("/.crosspoint/settings.json.bak", "previous");
+
+  EXPECT_TRUE(Storage.savedFileExists("/.crosspoint/settings.json"));
+  EXPECT_EQ(contents("/.crosspoint/settings.json"), "previous");
+  EXPECT_EQ(contents("/.crosspoint/settings.json.bak"), "<none>");
+}
+
+// A file beside its .bak is the published save; the next writeFile() clears the .bak, not the load.
+TEST_F(HalStorageTest, ASavedFileThatIsThereIsLeftAsItIs) {
+  ASSERT_TRUE(vol_.mkdir("/.crosspoint"));
+  put("/.crosspoint/settings.json", "replacement");
+  put("/.crosspoint/settings.json.bak", "previous");
+
+  EXPECT_TRUE(Storage.savedFileExists("/.crosspoint/settings.json"));
+  EXPECT_EQ(contents("/.crosspoint/settings.json"), "replacement");
+  EXPECT_EQ(contents("/.crosspoint/settings.json.bak"), "previous");
+}
+
+TEST_F(HalStorageTest, ASavedFileNeverWrittenIsMissing) {
+  ASSERT_TRUE(vol_.mkdir("/.crosspoint"));
+  EXPECT_FALSE(Storage.savedFileExists("/.crosspoint/settings.json"));
+  EXPECT_EQ(contents("/.crosspoint/settings.json"), "<none>");
+}
+
 TEST_F(HalStorageTest, AFailedOpenTakesNoHeapAndMayBeClosed) {
   HalFile opened = Storage.open("/missing.txt");
   HalFile read;
