@@ -247,13 +247,28 @@ void LibraryBuilder::closeResolveFiles() {
 
 void LibraryBuilder::resolveStep(BuildArena& arena) {
   if (!resolveOpen_ && !openResolveFiles()) return fail("cannot open the working files");
+  // The next pending book, looked for a batch of records a read rather than a card call a record: after
+  // a change, nearly every record is a known book to pass. The arena is reset again for the lookup.
+  arena.reset();
+  library::BookRecord one{};
+  auto* batch = arena.allocArray<library::BookRecord>(RESOLVE_SCAN_BATCH);
+  const uint16_t perRead = batch != nullptr ? RESOLVE_SCAN_BATCH : 1;
+  if (batch == nullptr) batch = &one;
   library::BookRecord record{};
-  while (cursor_ < found_) {
-    if (!records_.seek(uint32_t{cursor_} * sizeof(record)) || !library::readExact(records_, &record, sizeof(record))) {
+  bool pendingFound = false;
+  while (cursor_ < found_ && !pendingFound) {
+    const auto n = static_cast<uint16_t>(std::min<uint16_t>(perRead, found_ - cursor_));
+    if (!records_.seek(uint32_t{cursor_} * sizeof(record)) ||
+        !library::readExact(records_, batch, n * sizeof(record))) {
       return fail("cannot read a record");
     }
-    if (record.authorHash == library::AUTHOR_PENDING) break;
-    ++cursor_;
+    uint16_t i = 0;
+    while (i < n && batch[i].authorHash != library::AUTHOR_PENDING) ++i;
+    cursor_ = static_cast<uint16_t>(cursor_ + i);
+    if (i < n) {
+      record = batch[i];
+      pendingFound = true;
+    }
   }
   if (cursor_ >= found_) {  // every pending book has had its turn
     closeResolveFiles();

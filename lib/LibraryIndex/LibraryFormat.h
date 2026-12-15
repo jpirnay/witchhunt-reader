@@ -40,6 +40,12 @@ constexpr uint8_t acceptRules(const bool showHidden) {
 static_assert(acceptRules(false) != acceptRules(true) && acceptRules(false) != 0 && acceptRules(true) != 1,
               "acceptRules must tell the setting and the rule revision apart");
 
+// The header's authorKeys: how the index's author hashes were made (LibraryKeys::authorHash). An
+// index whose hashes were made another way is rebuilt, and its join makes each author's hash again
+// from the name the index stores: the old ones would not meet the new. Revision 0 hashed the folded
+// name as written, so "Abel,Barbara" and "Barbara Abel" were two authors; 1 reads a name with one
+// comma surname first and keeps only its letters and digits.
+constexpr uint8_t AUTHOR_KEYS_REVISION = 1;
 // Where the index and a build's working files live on the card.
 constexpr const char* DIR = "/.crosspoint/library";
 constexpr const char* INDEX_PATH = "/.crosspoint/library/library.bin";
@@ -50,7 +56,7 @@ struct Header {
   uint8_t version;
   uint8_t flags;
   uint8_t acceptRules;  // acceptRules() of the walk: another value lists other books
-  uint8_t reserved;
+  uint8_t authorKeys;   // AUTHOR_KEYS_REVISION of its author hashes; 0 in an index from before the field
   uint32_t buildGen;
   uint16_t bookCount;
   uint16_t authorCount;

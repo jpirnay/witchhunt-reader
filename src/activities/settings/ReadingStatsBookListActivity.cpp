@@ -6,13 +6,24 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
 
 #include "ReadingStatsBookDetailActivity.h"
+#include "components/UITheme.h"
 #include "util/ListRowCache.h"
 
 namespace fui = freeink::ui;
 
 namespace {
+
+// Tab slot i lists the books in kTabOrders[i] under kTabLabels[i].
+constexpr StrId kTabLabels[] = {StrId::STR_READING_STATS_MOST_READ, StrId::STR_TAB_RECENT};
+constexpr ReadingStatsStore::IndexOrder kTabOrders[] = {ReadingStatsStore::IndexOrder::ByTime,
+                                                        ReadingStatsStore::IndexOrder::ByLastRead};
+static_assert(std::size(kTabLabels) == std::size(kTabOrders), "a label and an order per tab");
+
+// The tab the list was last left on: reopening the list in the same session returns to it.
+int lastTab = 0;
 
 // Same compact format as the main stats screen ("1h 05m", "3m 07s", "42s") — kept inline rather
 // than shared via a header to keep this slice's footprint small. If a third caller appears we'll
@@ -33,34 +44,51 @@ void formatDuration(const uint32_t totalSeconds, char* out, const size_t outSize
 }  // namespace
 
 void ReadingStatsBookListActivity::onEnter() {
-  UiListActivity::onEnter();
-  rebuildIndex();
-  // The list opens on its first row, before any render has published a window.
-  ensureRowsFor(0, 0);
+  TabbedUiListActivity::onEnter();
+  // Opens on the bar, as every tabbed list does; onTabSelected() reads the tab's order.
+  selectTab(lastTab);
 }
 
 const char* ReadingStatsBookListActivity::headerTitle() const { return tr(STR_READING_STATS_BOOK_LIST); }
 
 const char* ReadingStatsBookListActivity::footerConfirmLabel() const {
-  return index_.empty() ? "" : UiListActivity::footerConfirmLabel();
+  // On the bar Confirm moves to the other tab: the hint names it, as in Settings and the reader menu.
+  return selectedPosition() == 0 ? tabLabel((selectedTab() + 1) % tabCount()) : UiListActivity::footerConfirmLabel();
+}
+
+int ReadingStatsBookListActivity::tabCount() const { return static_cast<int>(std::size(kTabLabels)); }
+
+const char* ReadingStatsBookListActivity::tabLabel(const int slot) const {
+  return I18n::getInstance().get(kTabLabels[static_cast<size_t>(slot)]);
+}
+
+void ReadingStatsBookListActivity::onTabSelected(const int slot) {
+  lastTab = slot;
+  rebuildIndex();
+  // Before the repaint the switch asks for, so the tab's first frame shows its rows rather than
+  // placeholders. A tab opens on its bar, the list from row 0, or after a long Up/Down on the row it
+  // was left on; decoded from top 0, the rows around that row cover any screen that showed it.
+  ensureRowsFor(activeNav().selected.load(), 0);
 }
 
 void ReadingStatsBookListActivity::rebuildIndex() {
   ReadingStatsStore::Summary summary;
-  if (READING_STATS.querySummary(summary, /*withIndex=*/true) != ReadingStatsStore::ReadResult::Ok) {
-    summary.byTime.clear();
+  const auto order = kTabOrders[static_cast<size_t>(selectedTab())];
+  if (READING_STATS.querySummary(summary, /*withIndex=*/true, order) != ReadingStatsStore::ReadResult::Ok) {
+    summary.index.clear();
   }
   {
     RenderLock lock(*this);
-    index_ = std::move(summary.byTime);
+    index_ = std::move(summary.index);
     indexSeq_ = summary.seq;
     rows_.clear();
     rowsFirst_ = 0;
   }
   // Keep the selection on a row that still exists: the detail screen may have removed the last
-  // book. The selection is atomic, and the next build follows it.
+  // book. With no book left the bar takes it (-1). The selection is atomic, and the next build
+  // follows it.
   auto& current = activeNav();
-  const int last = std::max(0, static_cast<int>(index_.size()) - 1);
+  const int last = static_cast<int>(index_.size()) - 1;
   if (current.selected.load() > last) current.requestSelection(last);
   requestUpdate();
 }
@@ -83,20 +111,24 @@ bool ReadingStatsBookListActivity::readRows(const int first, const int page,
 }
 
 // Loop task only. `windowTop` is where the next render starts as far as the loop task knows: the
-// top the last render published, or the top a page turn has just set.
+// top the last render published, or the top a page turn has just set. While the bar holds focus
+// (`selected` -1) the list shows from its first row (ListNav::syncToProps snaps it there), so row 0
+// stands in for the selection.
 void ReadingStatsBookListActivity::ensureRowsFor(const int selected, const int windowTop) {
   if (index_.empty()) return;
   const int drawn = windowRows();
   const ListRowCache::Range held{rowsFirst_, rowsFirst_ + static_cast<int>(rows_.size())};
-  if (held.holds(ListRowCache::needed(static_cast<int>(index_.size()), selected, windowTop, drawn))) return;
+  int row = std::max(0, selected);
+  if (held.holds(ListRowCache::needed(static_cast<int>(index_.size()), row, windowTop, drawn))) return;
 
-  ListRowCache::Range range = ListRowCache::toDecode(static_cast<int>(index_.size()), selected, windowTop, drawn);
+  ListRowCache::Range range = ListRowCache::toDecode(static_cast<int>(index_.size()), row, windowTop, drawn);
   std::vector<BookReadingStats> rows;
   if (!readRows(range.first, range.last - range.first, rows)) {
     // The history changed under the list. Take the order again, once.
     rebuildIndex();
     if (index_.empty()) return;
-    range = ListRowCache::toDecode(static_cast<int>(index_.size()), activeNav().selected.load(), windowTop, drawn);
+    row = std::max(0, activeNav().selected.load());
+    range = ListRowCache::toDecode(static_cast<int>(index_.size()), row, windowTop, drawn);
     if (!readRows(range.first, range.last - range.first, rows)) {
       // Still changing. Hold blank rows rather than read again on every tick; the next window
       // that leaves them reads afresh.
@@ -132,8 +164,9 @@ void ReadingStatsBookListActivity::onSelectionChanged(const int index) {
 void ReadingStatsBookListActivity::showPositionPage(const int position, const int topPosition) {
   // The published window is the last render's. A page turn moves the screen by a whole window, so
   // checking the rows against the old one would miss the new screen's far end on every other page.
-  pageTop_ = topPosition;
-  UiListActivity::showPositionPage(position, topPosition);
+  // Positions count the bar as 0: the row top is the one the tabbed base turns topPosition into.
+  pageTop_ = topPosition > 0 ? topPosition - 1 : 0;
+  TabbedUiListActivity::showPositionPage(position, topPosition);
   pageTop_ = -1;
 }
 
@@ -179,7 +212,10 @@ void ReadingStatsBookListActivity::provideRow(void* ctx, const uint16_t index, f
 }
 
 void ReadingStatsBookListActivity::buildScreen(UiScreen& screen) {
-  layoutListArea(screen);
+  // The tab bar sits directly under the header, as in Settings; an empty history keeps it.
+  layoutListArea(screen, 0, 0, /*spacer=*/false);
+  buildTabBar(screen);
+  screen.spacer(static_cast<int16_t>(UITheme::getInstance().getMetrics().verticalSpacing));
 
   if (index_.empty()) {
     screen.centeredText(tr(STR_READING_STATS_NO_DATA), screen.theme().bodyText);

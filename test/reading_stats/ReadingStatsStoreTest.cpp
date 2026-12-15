@@ -200,15 +200,70 @@ TEST_F(StoreTest, QueryBooksAtReadsTheIndexedEntries) {
   ReadingStatsStore store(path_, legacy_);
   ASSERT_NO_FATAL_FAILURE(twoBooks(store));
   const auto summary = summaryOf(store, /*withIndex=*/true);
-  ASSERT_EQ(summary.byTime.size(), 2u);
+  ASSERT_EQ(summary.index.size(), 2u);
   std::vector<BookReadingStats> books;
 
-  ASSERT_EQ(store.queryBooksAt(summary.byTime, 0, 2, summary.seq, books), ReadResult::Ok);
+  ASSERT_EQ(store.queryBooksAt(summary.index, 0, 2, summary.seq, books), ReadResult::Ok);
 
   ASSERT_EQ(books.size(), 2u);
   EXPECT_EQ(books[0].docId, id(1));  // 1000 s: first by time
   EXPECT_EQ(books[0].title, "Book A");
   EXPECT_EQ(books[1].docId, id(2));
+}
+
+TEST_F(StoreTest, IndexByTimeKeepsDirectoryOrderForEqualTimes) {
+  ReadingStatsStore store(path_, legacy_);
+  ASSERT_EQ(store.recordSession(id(1), "A", "", 60, 1, 5, kNoon), WriteResult::Done);
+  ASSERT_EQ(store.recordSession(id(2), "B", "", 300, 1, 5, kNoon - kDay), WriteResult::Done);
+  ASSERT_EQ(store.recordSession(id(3), "C", "", 60, 1, 5, kNoon + kDay), WriteResult::Done);
+
+  const auto summary = summaryOf(store, /*withIndex=*/true);
+
+  ASSERT_EQ(summary.index.size(), 3u);
+  EXPECT_EQ(ReadingStatsSlotFile::formatDocId(summary.index[0].key), id(2));
+  EXPECT_EQ(ReadingStatsSlotFile::formatDocId(summary.index[1].key), id(1));
+  EXPECT_EQ(ReadingStatsSlotFile::formatDocId(summary.index[2].key), id(3));
+}
+
+TEST_F(StoreTest, IndexByLastReadPutsTheNewestFirstAndUndatedLast) {
+  ReadingStatsStore store(path_, legacy_);
+  // id(1) has no date (read before the clock was set) and the most time: it still goes last.
+  ASSERT_EQ(store.recordSession(id(1), "Undated", "", 5000, 1, 5, 0), WriteResult::Done);
+  ASSERT_EQ(store.recordSession(id(2), "Old", "", 60, 1, 5, kNoon - kDay), WriteResult::Done);
+  // id(3) and id(4) share a date: more time first. id(5) ties id(4) on both: directory order.
+  ASSERT_EQ(store.recordSession(id(3), "Same date, less", "", 60, 1, 5, kNoon), WriteResult::Done);
+  ASSERT_EQ(store.recordSession(id(4), "Same date, more", "", 300, 1, 5, kNoon), WriteResult::Done);
+  ASSERT_EQ(store.recordSession(id(5), "Same date, more too", "", 300, 1, 5, kNoon), WriteResult::Done);
+  ASSERT_EQ(store.recordSession(id(6), "Newest", "", 30, 1, 5, kNoon + kDay), WriteResult::Done);
+
+  ReadingStatsStore::Summary summary;
+  ASSERT_EQ(store.querySummary(summary, /*withIndex=*/true, ReadingStatsStore::IndexOrder::ByLastRead), ReadResult::Ok);
+
+  const std::vector<std::string> expected = {id(6), id(4), id(5), id(3), id(2), id(1)};
+  ASSERT_EQ(summary.index.size(), expected.size());
+  for (size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_EQ(ReadingStatsSlotFile::formatDocId(summary.index[i].key), expected[i]) << "at " << i;
+  }
+  EXPECT_EQ(summary.index.back().lastRead, 0u);
+  EXPECT_EQ(summary.index.front().lastRead, static_cast<uint32_t>(kNoon + kDay));
+  std::vector<BookReadingStats> books;
+  ASSERT_EQ(store.queryBooksAt(summary.index, 0, 1, summary.seq, books), ReadResult::Ok);
+  ASSERT_EQ(books.size(), 1u);
+  EXPECT_EQ(books[0].title, "Newest");
+}
+
+TEST_F(StoreTest, IndexByLastReadClampsADateBeyond32Bits) {
+  ReadingStatsStore store(path_, legacy_);
+  constexpr time_t kFar = 5000000000;  // 2128: past what the 32-bit key holds
+  ASSERT_EQ(store.recordSession(id(1), "Now", "", 60, 1, 5, kNoon), WriteResult::Done);
+  ASSERT_EQ(store.recordSession(id(2), "Far", "", 60, 1, 5, kFar), WriteResult::Done);
+
+  ReadingStatsStore::Summary summary;
+  ASSERT_EQ(store.querySummary(summary, /*withIndex=*/true, ReadingStatsStore::IndexOrder::ByLastRead), ReadResult::Ok);
+
+  ASSERT_EQ(summary.index.size(), 2u);
+  EXPECT_EQ(ReadingStatsSlotFile::formatDocId(summary.index[0].key), id(2));
+  EXPECT_EQ(summary.index[0].lastRead, UINT32_MAX);
 }
 
 TEST_F(StoreTest, QueryBooksAtNoticesAChangedHistory) {
@@ -219,7 +274,7 @@ TEST_F(StoreTest, QueryBooksAtNoticesAChangedHistory) {
   ASSERT_EQ(store.recordSession(id(1), "Book A", "X", 60, 1, 26, kNoon), WriteResult::Done);
   std::vector<BookReadingStats> books;
 
-  EXPECT_EQ(store.queryBooksAt(summary.byTime, 0, 2, summary.seq, books), ReadResult::Stale);
+  EXPECT_EQ(store.queryBooksAt(summary.index, 0, 2, summary.seq, books), ReadResult::Stale);
 }
 
 TEST_F(StoreTest, PrefetchReportsKnownAndUnknownBooks) {
@@ -286,7 +341,7 @@ TEST_F(StoreTest, ManyUpdatesOnAFullHistoryLeakNoSlot) {
   EXPECT_EQ(summary.bookCount, ReadingStatsStore::kMaxBooks);
   EXPECT_EQ(summary.totalSeconds, seconds);
   std::vector<BookReadingStats> books;
-  ASSERT_EQ(store.queryBooksAt(summary.byTime, 0, summary.byTime.size(), summary.seq, books), ReadResult::Ok);
+  ASSERT_EQ(store.queryBooksAt(summary.index, 0, summary.index.size(), summary.seq, books), ReadResult::Ok);
   ASSERT_EQ(books.size(), ReadingStatsStore::kMaxBooks);
   for (const auto& book : books) EXPECT_EQ(book.title, "T");
   FsFile file;

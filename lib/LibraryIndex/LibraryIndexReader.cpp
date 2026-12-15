@@ -1,5 +1,6 @@
 #include "LibraryIndexReader.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "LibraryBlob.h"
@@ -27,12 +28,14 @@ bool LibraryIndexReader::open(const std::string& path) {
   if (!Storage.openFileForRead("LIB", path, file)) return false;
   library::Header h{};
   const auto size = static_cast<uint32_t>(file.fileSize());
-  if (!readAt(0, &h, sizeof(h)) || std::memcmp(h.magic, library::MAGIC, sizeof(h.magic)) != 0 ||
+  if (!readDirect(0, &h, sizeof(h)) || std::memcmp(h.magic, library::MAGIC, sizeof(h.magic)) != 0 ||
       h.version != library::VERSION || !sectionsFit(h, size)) {
     close();
     return false;
   }
   hdr = h;
+  fileSize = size;
+  windowFill = 0;
   opened = true;
   return true;
 }
@@ -42,10 +45,33 @@ void LibraryIndexReader::close() {
   attempted = false;
   opened = false;
   hdr = {};
+  fileSize = 0;
+  windowFill = 0;
+}
+
+void LibraryIndexReader::setReadWindow(uint8_t* buffer, const size_t size) {
+  window = buffer;
+  windowCap = buffer != nullptr ? size : 0;
+  windowFill = 0;
+}
+
+bool LibraryIndexReader::readDirect(const uint32_t offset, void* out, const size_t len) {
+  return file.seek(offset) && library::readExact(file, out, len);
 }
 
 bool LibraryIndexReader::readAt(const uint32_t offset, void* out, const size_t len) {
-  return file.seek(offset) && library::readExact(file, out, len);
+  if (len == 0) return true;
+  if (len > windowCap) return readDirect(offset, out, len);
+  if (offset < windowStart || uint64_t{offset} + len > uint64_t{windowStart} + windowFill) {
+    if (offset >= fileSize) return false;
+    const size_t want = std::min<size_t>(windowCap, fileSize - offset);
+    windowFill = 0;
+    if (want < len || !readDirect(offset, window, want)) return false;
+    windowStart = offset;
+    windowFill = want;
+  }
+  std::memcpy(out, window + (offset - windowStart), len);
+  return true;
 }
 
 bool LibraryIndexReader::book(const uint16_t index, library::BookRecord& out) {
@@ -64,6 +90,12 @@ bool LibraryIndexReader::author(const uint16_t index, library::AuthorRecord& out
   return readAt(hdr.authorsOff + uint32_t{index} * sizeof(library::AuthorRecord), &out, sizeof(out));
 }
 
+bool LibraryIndexReader::authors(const uint16_t first, const uint16_t count, library::AuthorRecord* out) {
+  if (!opened || uint32_t{first} + count > hdr.authorCount) return false;
+  return readDirect(hdr.authorsOff + uint32_t{first} * sizeof(library::AuthorRecord), out,
+                    count * sizeof(library::AuthorRecord));
+}
+
 bool LibraryIndexReader::authorBook(const uint32_t slot, uint16_t& recordIndex) {
   if (!opened || slot >= hdr.bookCount) return false;
   return readAt(hdr.authorBooksOff + slot * sizeof(uint16_t), &recordIndex, sizeof(recordIndex)) &&
@@ -76,7 +108,7 @@ bool LibraryIndexReader::blobString(const uint32_t offset, std::string& out) {
   if (!readAt(hdr.blobOff + offset, &len, sizeof(len))) return false;
   if (len > library::MAX_STRING || uint64_t{offset} + sizeof(len) + len > hdr.blobLen) return false;
   out.resize(len);
-  return library::readExact(file, len > 0 ? &out[0] : nullptr, len);
+  return readAt(hdr.blobOff + offset + sizeof(len), len > 0 ? &out[0] : nullptr, len);
 }
 
 bool LibraryIndexReader::authorName(const library::AuthorRecord& author, std::string& name, std::string* filing) {

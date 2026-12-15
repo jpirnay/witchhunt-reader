@@ -79,6 +79,34 @@ TEST(LibraryKeys, TheAuthorHashIgnoresCaseAccentsAndSpacing) {
   EXPECT_NE(LibraryKeys::authorHash("Terry Pratchett"), library::AUTHOR_PENDING);
 }
 
+// One book may write its author surname first ("Abel,Barbara") where another writes "Barbara Abel"
+// (seen on a library of 2,000 books, as two rows): one author either way, however the name is spaced
+// or punctuated. Without a comma the order is the book's.
+TEST(LibraryKeys, TheAuthorHashReadsANameWithOneCommaSurnameFirst) {
+  EXPECT_EQ(LibraryKeys::authorHash("Abel,Barbara"), LibraryKeys::authorHash("Barbara Abel"));
+  EXPECT_EQ(LibraryKeys::authorHash("Adams, Douglas"), LibraryKeys::authorHash("Douglas Adams"));
+  EXPECT_EQ(LibraryKeys::authorHash("Tolkien, J. R. R."), LibraryKeys::authorHash("J.R.R. Tolkien"));
+  EXPECT_EQ(LibraryKeys::authorHash("Adler-Olsen, Jussi"), LibraryKeys::authorHash("Jussi Adler Olsen"));
+  EXPECT_NE(LibraryKeys::authorHash("Barbara Abel"), LibraryKeys::authorHash("Abel Barbara"));
+  EXPECT_NE(LibraryKeys::authorHash("Terry Pratchett"), LibraryKeys::authorHash("Anne Pratchett"));
+  EXPECT_EQ(LibraryKeys::authorHash(", "), library::AUTHOR_UNKNOWN);
+  EXPECT_EQ(LibraryKeys::authorHash("..."), library::AUTHOR_UNKNOWN);
+}
+
+// Other scripts carry no case or punctuation to drop: their characters are the key.
+TEST(LibraryKeys, TheAuthorHashKeepsOtherScripts) {
+  EXPECT_EQ(LibraryKeys::authorHash("æä¸ æ¥æ¨¹"), LibraryKeys::authorHash("æä¸æ¥æ¨¹"));
+  EXPECT_NE(LibraryKeys::authorHash("æä¸"), LibraryKeys::authorHash("æ¥æ¨¹"));
+}
+
+// An author written both ways shows one way, whichever entry the list keeps.
+TEST(LibraryKeys, AFilingNameWithOneCommaHasOneSpaceAfterIt) {
+  EXPECT_EQ(LibraryKeys::authorFilingName("Abel,Barbara", ""), "Abel, Barbara");
+  EXPECT_EQ(LibraryKeys::authorFilingName("Barbara Abel", ""), "Abel, Barbara");
+  EXPECT_EQ(LibraryKeys::authorFilingName("Terry Pratchett", "Pratchett ,Terry"), "Pratchett, Terry");
+  EXPECT_EQ(LibraryKeys::authorFilingName("Smith, John, Jr.", ""), "Smith, John, Jr.");
+}
+
 TEST(LibraryKeys, ABooksIdentityIgnoresCaseButNotSizeOrName) {
   EXPECT_EQ(LibraryKeys::bookIdentity("Mort.epub", 1000), LibraryKeys::bookIdentity("MORT.EPUB", 1000));
   EXPECT_NE(LibraryKeys::bookIdentity("Mort.epub", 1000), LibraryKeys::bookIdentity("Mort.epub", 1001));

@@ -137,6 +137,43 @@ TEST_F(LibraryBuilderTest, ASecondBuildResolvesNothingAgain) {
   EXPECT_EQ(authorNames(), (std::vector<std::string>{"Terry Pratchett x1"}));
 }
 
+// The resolve step looks for the next pending book a batch of records at a time: new books spread
+// among 400 known ones, across batches, are each found and each looked up once.
+TEST_F(LibraryBuilderTest, PendingBooksAmongManyKnownOnesAreEachResolved) {
+  for (int i = 0; i < 400; ++i) {
+    const std::string name = "b" + std::to_string(i) + ".epub";
+    file("Books/" + name);
+    catalog_.authors[name] = {"Author " + std::to_string(i % 50), ""};
+  }
+  ASSERT_EQ(build(config()), LibraryBuilder::Phase::Done);
+  catalog_.calls = 0;
+  for (int i = 0; i < 6; ++i) {
+    const std::string name = "new" + std::to_string(i) + ".epub";
+    file("Books/" + name);
+    catalog_.authors[name] = {"Newcomer " + std::to_string(i), ""};
+  }
+  ASSERT_EQ(build(config()), LibraryBuilder::Phase::Done);
+  EXPECT_EQ(catalog_.calls, 6);
+  const std::vector<std::string> names = authorNames();
+  for (int i = 0; i < 6; ++i) {
+    EXPECT_NE(std::find(names.begin(), names.end(), "Newcomer " + std::to_string(i) + " x1"), names.end()) << i;
+  }
+  EXPECT_EQ(std::find(names.begin(), names.end(), "<pending> x1"), names.end());
+}
+
+TEST_F(LibraryBuilderTest, AnAuthorWrittenSurnameFirstInOneBookIsOneAuthor) {
+  file("Books/Je t'aime.epub");
+  file("Books/Duelle.epub");
+  file("Books/Je sais pas.epub");
+  catalog_.authors["Je t'aime.epub"] = {"Barbara Abel", ""};
+  catalog_.authors["Duelle.epub"] = {"Abel,Barbara", ""};
+  catalog_.authors["Je sais pas.epub"] = {"Abel,Barbara", ""};
+  ASSERT_EQ(build(config()), LibraryBuilder::Phase::Done);
+  const std::vector<std::string> names = authorNames();
+  ASSERT_EQ(names.size(), 1u);
+  EXPECT_EQ(names[0].substr(names[0].size() - 3), " x3");
+}
+
 TEST_F(LibraryBuilderTest, AnEditedSidecarResolvesItsBookAgain) {
   file("Books/Mort.epub");
   file("Books/Mort.opf", 50);

@@ -25,7 +25,9 @@ struct Result {
 // The staged books are sorted by identity in `arena` (16 bytes each) and merged with the previous
 // index's records, which are already in identity order, in one sequential pass. A book the index
 // knows keeps when it was first seen, and its author too unless its metadata sidecar changed; a new
-// book is first seen in this build. False when the arena is too small or a file fails.
+// book is first seen in this build. An index whose author keys were made another way has them made
+// again from the names it stores (8 more bytes in `arena` per author; without them every book is
+// looked up again). False when the arena is too small for the books or a file fails.
 bool join(const Input& in, BuildArena& arena, Result& out);
 
 }  // namespace LibraryJoin

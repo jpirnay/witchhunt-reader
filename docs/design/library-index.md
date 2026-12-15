@@ -46,12 +46,17 @@ ideas are kept: identity reconciliation, write-then-rename, and "first seen" as 
   the book's primary author -- the first `dc:creator` with role `aut` or no role -- and its
   `opf:file-as`, with a `.opf` sidecar overriding both for every book format. A TXT or Markdown book
   without a sidecar has no author.
-- **One author across books:** `LibraryKeys::authorHash`, FNV-1a of the folded name, so case, accents
-  and spacing do not split an author. Hash 0 is "Unknown author", `0xFFFFFFFF` "Not yet indexed";
+- **One author across books:** `LibraryKeys::authorHash`, FNV-1a of the folded name with only its
+  letters and digits kept (other scripts whole), a name holding one comma read surname first. So case,
+  accents, spacing and punctuation ("J.R.R." / "J. R. R.") do not split an author, and neither does
+  a book writing "Abel,Barbara" where another writes "Barbara Abel" (two rows for her on a library of
+  2,000 books, before). The header's `authorKeys` records how the hashes were made
+  (`library::AUTHOR_KEYS_REVISION`). Hash 0 is "Unknown author", `0xFFFFFFFF` "Not yet indexed";
   both file after every named author.
-- **Filing name, shown and sorted:** `LibraryKeys::authorFilingName` -- the file-as as written when
-  any of the author's books gives one; a name already holding a comma as written; otherwise the last
-  word first ("Terry Pratchett" -> "Pratchett, Terry"). The Authors list shows it, so the list reads
+- **Filing name, shown and sorted:** `LibraryKeys::authorFilingName` -- the file-as when any of the
+  author's books gives one; a name already holding a comma as it is; otherwise the last word first
+  ("Terry Pratchett" -> "Pratchett, Terry"). A single comma gets one space after it ("Abel,Barbara" ->
+  "Abel, Barbara"), so an author written both ways shows one way. The Authors list shows it, so the list reads
   in the order it is sorted; an opened author's header shows the name as the books spell it. The sort
   key is the filing name folded (`LibraryKeys::filingKey`): ASCII lowercase, Latin-1 and Latin
   Extended-A letters to their base letter, combining marks dropped (so NFD names from macOS sort with
@@ -80,7 +85,9 @@ the walk needs the lent secondary framebuffer, one phase at a time. Working file
    merged in one pass with the previous index, which is in identity order: same identity and
    signature carry the author and `firstSeen`; same identity, new signature keep `firstSeen` and wait
    for their author; anything else is new. The previous index's named authors are carried into the
-   names file, so publish finds their names without resolving their books again.
+   names file, so publish finds their names without resolving their books again. From an index whose
+   author hashes were made another way, each author's hash is made again from its stored name first
+   (8 B an author, ahead of the stream buffers: 2,000 authors fill the rest of the X4's 48 KB).
 3. **Publish** (`LibraryPublish`). Builds the author table, sorted on an 8-byte key prefix with runs
    of equal prefixes put in full-key order, places every book in its author's slot, picks New, and
    writes the file under a temporary name then renames it -- in the framebuffer, at most ~22 B per
@@ -100,6 +107,10 @@ brings its own -- and built again only for a reason (`LibraryStaleness::rebuildN
 - **No valid index**: missing, another format version, or sections that do not fit the file.
 - **The other *Show Hidden Files* setting, or other walk rules**: either lists other books
   (`acceptRules` in the header: the setting plus a revision of what the walk always leaves out).
+- **Author hashes made another way** (`authorKeys` in the header, from an older firmware): the join
+  makes each author's hash again from the name the index stores, so its books keep their author and
+  none is looked up again; an author stored without a name has its books looked up again. Each book
+  keeps its `firstSeen`, so New keeps its order.
 - **The card changed since the last finished build**, in this boot or an earlier one. Every change the
   firmware makes outside its cache folder goes through `HalStorage::noteContentChange`: web and WebDAV
   uploads, deletes and renames, Calibre wireless, OPDS downloads, the metadata editor's sidecars,
@@ -131,7 +142,7 @@ waits, and it goes on when one of them is shown again.
 | The index while browsing | One open file and its header; rows read as drawn | < 200 B |
 | An opened author | Record indices in display order | 2 B a book |
 | Walk | The folders on the path (≤ 8), each with its sidecars: 8 B each, ≤ 128 | ≤ 1 KB heap a level, usually far less |
-| Join, publish, ordering an author | Lent framebuffer, one at a time | ≤ 44 KB at 2,000 books |
+| Join, publish, ordering an author | Lent framebuffer, one at a time | ≤ 44 KB at 2,000 books; 48 KB for the join that remakes 2,000 authors' hashes |
 | A book's metadata parse | Lent framebuffer (as for titles and covers) | ≤ 32 KB |
 | Working files | SD | 40 B a book (staged and joined records), plus paths and author names |
 
