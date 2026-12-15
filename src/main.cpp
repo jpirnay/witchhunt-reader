@@ -30,6 +30,7 @@
 #include <BoardT5S3.h>
 #endif
 #include <I18n.h>
+#include <JsonFile.h>
 #include <Logging.h>
 #include <PowerWatch.h>
 #include <SPI.h>
@@ -1926,7 +1927,11 @@ void setup() {
   // First point at which the card is writable. Files this boot's record and amends the
   // previous sleep's, so the pair "how the last sleep ended" / "how this boot started"
   // is on the card before anything later in setup() can hang or panic.
-  BootDiag::persistBoot();
+  const bool previousSessionSlept = BootDiag::persistBoot();
+  // A settings or password file that a save cut short left under its .bak name goes back before anything loads it.
+  // The search reads all of /.crosspoint, so it runs only where a save can have been cut: not after a sleep, nor
+  // after a planned restart.
+  if (!previousSessionSlept && !isSilentReboot) JsonFile::recoverCutSaves("/.crosspoint");
   logStartupMemory("after_storage_begin");
 
   SETTINGS.loadFromFile();

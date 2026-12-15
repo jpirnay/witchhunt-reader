@@ -128,7 +128,12 @@ void noteReleaseWait(unsigned long waitedMs, bool timedOut);
 /// Call once after Storage.begin().  Amends the previous sleep record from the RTC
 /// breadcrumb (when it survived), appends this boot's record, and clears the
 /// breadcrumb.  Cheap: one 272-byte read and one 272-byte write.
-void persistBoot();
+///
+/// Returns whether the previous session ended in a sleep, with everything it was saving on
+/// the card.  False after a reset, a crash or a power cut while awake, and when the ring cannot
+/// be read; also after a planned restart, which leaves no sleep record either and which the
+/// caller knows about.
+bool persistBoot();
 
 /// Record that this boot decided not to come up: the wake gate refused the press, or USB
 /// power caused a cold boot.  Both paths return from setup() before Storage.begin(), so
