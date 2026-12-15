@@ -319,7 +319,8 @@ What each needed in the firmware, beyond its envs:
 - **X4 Classic:** `-DCP_TOUCH_UI=0`. It is the first S3 board without a digitiser, and `MappedInputManager.cpp`'s
   static assert holds that flag to `FREEINK_CAP_TOUCH`. On a UC8179 panel it has the X4 Pro's one-pass text and 16-level
   sleep pictures: from a page turn to a still screen 1.15 s on the unit here, 1.69 s with the gray as a second pass
-  (2026-12-11). Up is GPIO0, a boot strap; `upKeyIsBootStrap()` already moves
+  (2026-12-11). A UC8279 panel takes the X4 Pro's one-pass text as well and an SSD1677 panel the X4's; neither has run
+  here. Up is GPIO0, a boot strap; `upKeyIsBootStrap()` already moves
   the recovery combo to Down.
 - **EEGO A4:** the Power key is active-high behind an external pull-down, so the raw reads, the pull and the deep-sleep
   wake level follow the profile (`HalGPIO::powerPinPressed()`, `configurePowerPin()`, `powerPinActiveHigh()`); every
