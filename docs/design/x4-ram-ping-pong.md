@@ -339,6 +339,13 @@ allowed.
 - **A panel that reads on and does not swap** would ghost like the fault arm. No such unit is known; the boot line tells
   which path a unit ran, and `setTrustRamPingPong(false)` restores the host's writes in one call (no setting exposes it
   yet).
+- **A power-down after a FAST.** A power-off on its own (`0x22=0x03`) puts the two planes back in their first order.
+  Sunlight Fading Fix powers the panel down after every refresh; the X4's FAST (`0xFC`) keeps the rails up, so the
+  driver sends that power-off after the waveform, and RED was the last HALF's frame again. Every later FAST diffed
+  against it (#1115): on release 2.57 when a book or a footnote was left, from `560fd5e` on at every screen change, and
+  with the setting off not at all. The earlier camera runs never had it on. Since SDK `fix/x4-power-down-red` such a
+  FAST writes the new frame into B/W before the power-off, so both planes hold it in either order. See "The power-off,
+  read back" under Verification.
 - **Partial writes of B/W.** Any refresh that writes part of B/W must write all of it on a kept plane. The window
   refresh does now; the gray window updates (`displayGrayscaleWindow`, `displayRetainedGrayscaleOverlay`) run only
   after a gray pass, which rewrites both planes, and have no app caller.
@@ -371,6 +378,27 @@ allowed.
   - each build page stayed on screen and the next ten turns all went one-pass, as on A3a; no display error line;
   - reading across a chapter end while the next chapter built: crossed with no RED seed, the page matched after the bars
     and after six turns back and six on, and the landing page was clean in the stand photo.
+- The power-off, read back on our X4 (2026-12-15), a lab build of the fix's branch, both planes after each step:
+  - HALF, FAST, power-off alone: B/W and RED had changed places in 3 of 3 rounds. A power-on, a second power-off and a
+    second power-on changed nothing more. After 1, 3 and 5 FASTs the planes changed places, after 2 and 4 they did not;
+    a HALF, which powers down in its own sequence, restarts the count. `0x2D` read the same before and after.
+  - Sunlight Fading Fix on, five moves in Settings. Without the fix RED differed from the glass after each (about
+    3,250 of 48,000 bytes) and B/W held it. With B/W written before the power-off RED matched after each, for 13 ms a
+    FAST; writing RED too (the fix's first form) also matched, for 26 ms. A FAST that powers down in its own sequence
+    (`0xFF`) kept the swap with no write, but stayed BUSY about 140 ms longer.
+  - In the reader, with the fix, RED matched the page after every turn: AA off, two-pass, and Fast (one-pass). Without
+    it, it did not with AA off; the AA paths write the planes themselves.
+- The fix on the glass (2026-12-15), the same X4 on the camera stand, one session, each shot lined up with its own
+  frame: Settings, Home, six Home moves, Settings, eight moves, Home. Counted are pixels that differ from the frame in
+  areas of one colour.
+  - Setting on, master `e93b1de4f`: 2,895 to 31,483 wrong pixels from the second FAST after each HALF, legible as the
+    menus and highlights shown before.
+  - Setting on, the fix `401d3853a`, two runs: at most 7 in Settings and 404 on Home (the cover's fine detail).
+  - Setting off: at most 6 and 298 on master, 7 and 361 with the fix. So the setting no longer shows on the glass.
+- The display simulator (2026-12-15) models that rule and can ask for the power-down after every refresh
+  (`--power-down`, and the hand cases `fade-menu` and `fade-lend`). On the X4 with ping-pong on, the SDK before the fix
+  fails 197 of 200 such walks (variant `A3`), the fixed one none. All other rows are the same on both, and without the
+  power-down every walk is.
 - The camera suite against the production build (2026-12-12, `test/x4-pingpong-production`): confirmed, all four arms;
   results above, with the measured turn with the buffer released.
 - The X3 (2026-12-12, `6f709a290`, the same steps as A3a's X3 smoke run): boot line `FAST baseline: the controller's

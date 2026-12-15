@@ -36,7 +36,8 @@ def job(tag: str, sdk: Path, flavour: str, single: bool, variant: str, args) -> 
     env = dict(os.environ)
     if variant:
         env["SIM_STICKY"] = variant
-    run = subprocess.run([str(exe), "--walks", str(args.walks), "--len", str(args.len), "--seed", str(args.seed)],
+    run = subprocess.run([str(exe), "--walks", str(args.walks), "--len", str(args.len), "--seed", str(args.seed)]
+                         + (["--power-down"] if args.power_down else []),
                          capture_output=True, text=True, env=env)
     out.write_text(run.stdout + (f"\nEXIT {run.returncode}\n{run.stderr}" if run.returncode else ""))
     return f"{name}: exit {run.returncode}"
@@ -105,6 +106,7 @@ def main() -> int:
     parser.add_argument("--walks", type=int, default=200)
     parser.add_argument("--len", type=int, default=14)
     parser.add_argument("--seed", type=int, default=1067)
+    parser.add_argument("--power-down", action="store_true", help="the walks with Sunlight Fading Fix on")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--no-single", action="store_true")
     parser.add_argument("--summary-only", action="store_true")

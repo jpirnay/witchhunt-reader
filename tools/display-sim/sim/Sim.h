@@ -157,6 +157,7 @@ class Sim {
     unsigned fastAsked = 0, differential = 0, clean = 0, gray = 0, promoted = 0, planeWrites = 0;
   } stats;
   bool trace = false;
+  bool turnOff = false;  // every refresh asks for the panel's power-down (GfxRenderer's fadingFix)
   std::function<uint8_t(uint8_t, int)> boardRead_;  // the board's register answer, wrapped while this Sim lives
 
   Sim(Board& b, App a) : board(b), m(b.model()), app(a) {
@@ -367,7 +368,7 @@ class Sim {
     if (!fb()) return;  // "displayBuffer with released framebuffer ignored"
     noteShown(mode);
     armSettleFor(mode);
-    d.displayBuffer(toSdk(mode), false);
+    d.displayBuffer(toSdk(mode), turnOff);
     ++framesShipped_;
     settle(where, true);
   }
@@ -375,14 +376,14 @@ class Sim {
   void triggerAsync(Mode mode, const char* where = "triggerDisplayAsync") {
     if (!fb()) return;
     noteShown(mode);
-    d.triggerDisplayAsync(toSdk(mode), false);
+    d.triggerDisplayAsync(toSdk(mode), turnOff);
     ++framesShipped_;
     settle(where, true);
   }
   void triggerBlockingStart(Mode mode, const char* where = "triggerDisplay") {
     if (!fb()) return;
     noteShown(mode);
-    d.triggerDisplay(toSdk(mode), false);
+    d.triggerDisplay(toSdk(mode), turnOff);
     ++framesShipped_;
     settle(where, true);
   }
@@ -430,7 +431,7 @@ class Sim {
     if (abortAt == 2) return abandonGray();
     d.copyGrayscaleMsbBuffers(fb());
     settle("copyGrayscaleMsbBuffers", false);
-    d.displayGrayBuffer(false);
+    d.displayGrayBuffer(turnOff);
     settle("displayGrayBuffer", false);
     cleanupWithPrevious();
     checkGlass("gray pass", false);
@@ -462,7 +463,7 @@ class Sim {
       clear(0x00);
       draw(msb);
       d.copyGrayscaleMsbBuffers(fb());
-      d.displayGrayBuffer(false);
+      d.displayGrayBuffer(turnOff);
       settle("displayGrayBuffer", false);
     }
     draw(shown);  // redrawFn(): the page again, true
@@ -484,7 +485,7 @@ class Sim {
     shownInverted = d.isInverted();
     shownKnown = true;
     if (mode == Mode::Fast) ++stats.fastAsked;
-    d.displayOnePassFrame(toSdk(mode), false);
+    d.displayOnePassFrame(toSdk(mode), turnOff);
     ++framesShipped_;
     settle("displayOnePassFrame", false);
     checkGlass("displayOnePassFrame", false);
