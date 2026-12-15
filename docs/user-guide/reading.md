@@ -179,7 +179,7 @@ Open **Search** from the **Navigation** tab of the reader bars or from the reade
 
 ## Dictionary Lookups
 
-Witch Reader supports offline **StarDict** dictionaries stored in `/dictionaries` on the SD card, selected under **Settings → Reader → Dictionary** (and installable directly from the web interface's **Dictionaries** page). On a touch screen, hold the centre of the reading page to look up a word; on any device, open **Dictionary** from the reader menu's **Navigation** tab.
+Witch Reader supports offline **StarDict** dictionaries stored in `/dictionaries` on the SD card, selected under **Settings → Reader → Dictionary** (and installable directly from the web interface's **Dictionaries** page). On a touch screen, hold a word to look it up; on any device, open **Dictionary** from the reader menu's **Navigation** tab.
 
 A word inside a definition can be looked up the same way: press **Confirm** on the definition to select it, up to 16 definitions deep. **Back** returns to the previous definition, and holding **Back** closes them all ([Looking up a word in a definition](../dictionary.md#looking-up-a-word-in-a-definition)).
 

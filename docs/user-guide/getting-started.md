@@ -48,9 +48,9 @@ In the tables below, **hold** means about a second, and a little less for Power 
 
 ### Power On / Off
 
-To turn the device on or off, **press and hold the Power button for approximately half a second** (the default behaviour). Power's short and double press — for example, setting Short Press to **Sleep** so a brief press puts the device to sleep — as well as every other button's actions, can be amended individually under **Settings → Controls → Button Actions** (see **[Button Actions](controls-and-touch.md#button-actions)**).
+To turn the device on or off, **press and hold the Power button for approximately half a second** (the default behaviour). It wakes the way it is put to sleep, so with the defaults a tap leaves it asleep. Power's short and double press — for example, setting Short Press to **Sleep** so a brief press puts the device to sleep — as well as every other button's actions, can be amended individually under **Settings → Controls → Button Actions** (see **[Button Actions](controls-and-touch.md#button-actions)**).
 
-The **Murphy M3** has no separate Power key: by default, hold **Confirm** for about a second to sleep and hold it briefly to wake (Confirm's actions can likewise be amended individually under **Settings → Controls → Button Actions**).
+The **Murphy M3** has no separate Power key: by default, hold **Confirm** for about a second to sleep and for about half a second to wake (Confirm's actions can likewise be amended individually under **Settings → Controls → Button Actions**).
 
 To reboot the device (for example after a firmware update or if it's frozen), press and release the Reset button, and then quickly press and hold the Power button for a few seconds.
 
@@ -171,7 +171,7 @@ There are only three keys that the reader can use, and none of them is Power or 
 
 | Key | Press | Press twice quickly | Hold |
 | --- | --- | --- | --- |
-| **Confirm** (the lowest key) | Open the selected row. In a book: open the reader bars | **Back**: go back, leave a book | **Sleep**. While asleep, hold it briefly to wake |
+| **Confirm** (the lowest key) | Open the selected row. In a book: open the reader bars | **Back**: go back, leave a book | **Sleep**. While asleep, hold it for about half a second to wake |
 | **Up** / **Down** | In a book: previous / next page. In a list: move up / down | | In a book: previous / next chapter. In a list: jump to the first / last row |
 
 > [!WARNING]

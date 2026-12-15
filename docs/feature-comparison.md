@@ -7,7 +7,8 @@ sees and does on the device.
 > **Snapshot of 2026-11-10;** verified against witchhunt-reader `2462c6cdd` (master) and
 > crosspoint-reader develop `7f04359f6`. Each row was checked against the source code of both projects.
 > The CrossPoint column describes its develop branch, which can be ahead of its latest release. Both
-> projects change quickly, so treat this as a picture of one day, not a guarantee.
+> projects change quickly, so treat this as a picture of one day, not a guarantee. The boards, interface languages and
+> OPDS rows were checked again on 2026-12-15, for Witch Reader 2.58 and CrossPoint 2.1.0 (`67cd59b8e`).
 
 ## At a glance
 
@@ -27,9 +28,9 @@ out before sooner; CrossPoint reopens chapters a little sooner on the X4 and the
 screen settles sooner on the X3, the X4 and the Picco ([measured](#measured-speed-and-memory)).
 
 **CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
-character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on two
-boards Witch Reader does not support (M5Stack PaperMono and Metalio E-Ink 4), plus the Seeed reTerminal
-Sticky, for which Witch Reader ships an experimental, untested release build.
+character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on four
+boards Witch Reader does not support (M5Stack PaperMono, Metalio E-Ink 4, Waveshare ESP32-S3-ePaper-3.97 and OnePage
+Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
 
 **Since June, CrossPoint has caught up on** small caps, strikethrough, CSS font sizes and headings, drop
 caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KOReader sign-up on the
@@ -100,7 +101,7 @@ OpenType files on ESP32-S3 boards. On the X3 and X4, see [Memory](#memory).
 | Vertical Chinese, Japanese and Korean | ✅ columns right to left, with ruby, emphasis dots and tate-chu-yoko | ❌ |
 | CJK emphasis dots (`text-emphasis`) | ✅ all 10 filled/open styles | ❌ |
 | Hyphenation languages | ✅ 33: English built in, 32 as downloadable packs | ✅ 11, built in |
-| Interface languages | ✅ 30, including Chinese, Japanese, Korean, Hebrew, Arabic and Persian (plus Saturday week start) | ✅ 34, including Arabic, Hebrew and Persian |
+| Interface languages | ✅ 31, including Greek, Chinese, Japanese, Korean, Hebrew, Arabic and Persian (plus Saturday week start) | ✅ 34, including Arabic, Hebrew and Persian |
 | CJK book titles in menus | ✅ interface packs (1.5–3.3 MB downloads) | ⚠️ only when the reader font covers CJK |
 | Indic and Burmese book titles in menus | ⚠️ shaped in the last book's font, when it has the script | ❌ not shaped |
 | On-screen keyboard layouts & RTL typing | ✅ 11 layouts (incl. Greek, Hebrew, Arabic), live-joined Arabic typing + visual-to-logical RTL caret | ✅ 10 layouts (no Greek; unjoined Arabic entry) |
@@ -160,7 +161,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Sleep screen: book info band (title, chapter, progress) | ✅ | ❌ |
 | Sleep screen: image order | ✅ random or sequential | ⚠️ random only |
 | Wi-Fi with a login page (hotel, train) | ✅ detects it, shows a QR code to log in | ❌ |
-| OPDS catalogs | ✅ OPDS 1 and 2 (2 in development builds), search, up to 8 servers | ✅ OPDS 1 and 2, search, up to 8 servers |
+| OPDS catalogs | ✅ OPDS 1 and 2, search, up to 8 servers | ✅ OPDS 1 and 2, search, up to 8 servers |
 | Protected books: what the reader keeps of one on the card | ✅ enciphered, readable on this reader only | ⚠️ the chapters, laid-out pages and pictures, in the clear |
 | Edit a book's title, author and cover in the web interface | ✅ | ❌ |
 | Plugins | ⚠️ in the web interface only | ✅ on the device and in the web interface |
@@ -192,6 +193,8 @@ information screen, settings grouped in categories.
 | M5Stack PaperMono (ESP32-S3) | ❌ | ✅ |
 | Metalio E-Ink 4 (ESP32-S3) | ❌ | ✅ |
 | EEGO Reader A4 (ESP32-S3) | ✅ | ✅ |
+| Waveshare ESP32-S3-ePaper-3.97 (ESP32-S3) | ❌ | ✅ |
+| OnePage Reader (ESP32-C61) | ❌ | ✅ |
 | Onyx BOOX Picco (ESP32-S3) | ✅ on Witch Reader's partition table or Onyx's | ✅ |
 | Touch screen | ✅ X4 Pro, T5 S3 Pro, Murphy M3, BOOX Picco, EEGO A4 | ✅ X4 Pro, Sticky, PaperMono and others |
 
