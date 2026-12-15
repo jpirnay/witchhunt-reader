@@ -217,7 +217,8 @@ static void nvsWriteLastSyncTemp(const int32_t tempCenti) {
   }
 }
 
-// 0 when none was ever stored, which callers also read as "unknown" (see restore()).
+// clock_drift::kTempUnknown when none is stored: never was, stored as 0 (a failed read), or dropped by a sleep that
+// lost the time (saveBeforeSleep()).
 static int32_t nvsReadLastSyncTemp() {
   Preferences prefs;
   int32_t result = 0;
@@ -225,7 +226,7 @@ static int32_t nvsReadLastSyncTemp() {
     result = nvsReadFixed(prefs, NVS_TEMP_KEY, NVS_TEMP_FLOAT_KEY, 100, 0, clock_drift::kTempUnknown);
     prefs.end();
   }
-  return result;
+  return result != 0 ? result : clock_drift::kTempUnknown;
 }
 
 static void nvsWriteSyncTime(time_t syncEpoch) {
@@ -1031,7 +1032,14 @@ void saveBeforeSleep(bool keepLpAlive) {
   // Persist learned drift scale and last temperature to NVS so they survive
   // cold boot. We only write here (not periodically) to minimise flash wear.
   nvsWriteDriftScale(rtcDriftScaleMicro);
-  nvsWriteLastSyncTemp(rtcTempCenti);
+  // Without the LP timer the time asleep is lost, and the next NTP sync finds the clock that far behind: hours that the
+  // learner would take for temperature drift, pinning the scale to a limit. No temperature leaves it nothing to learn,
+  // and none is stored again before that sync has set the clock right and stored its own.
+  if (!keepLpAlive) {
+    nvsWriteLastSyncTemp(clock_drift::kTempUnknown);
+  } else if (nvsReadLastSyncTemp() != clock_drift::kTempUnknown) {
+    nvsWriteLastSyncTemp(rtcTempCenti);
+  }
   LOG_DBG("CLK", "Saved epoch %lld before sleep (driftScale=%ld/1000000)", (long long)rtcEpoch,
           static_cast<long>(rtcDriftScaleMicro));
 }
@@ -1152,7 +1160,7 @@ void restore() {
     rtcLpTimeUs = esp_clk_rtc_time();
     rtcSlowCal = esp_clk_slowclk_cal_get();
     rtcTempCenti = nvsReadLastSyncTemp();
-    if (rtcTempCenti == 0) {
+    if (rtcTempCenti == clock_drift::kTempUnknown) {
       rtcTempCenti = readChipTemperatureCenti();
     }
     rtcClockMagic = CLOCK_RTC_MAGIC;
