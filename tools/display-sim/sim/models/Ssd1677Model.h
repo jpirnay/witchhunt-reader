@@ -23,6 +23,9 @@
 //  A-SSD-2  Ping-pong swaps B/W and RED after every activation whose 0x22 has bit 3 set, custom LUT or OTP. The
 //           sheet says "for Display Mode 2" and no more. Read back on the owner's X4 (2026-12-11, the camera suite):
 //           RED was the new frame and B/W the frame before after 16 of 16 OTP FASTs and after a 0xCC custom LUT.
+//           A power-down on its own (0x22=0x03) puts the planes back in their first order (2026-12-15, #1115): they had
+//           changed places after 1, 3 and 5 FASTs and not after 2 or 4. A HALF, which powers down in its own sequence,
+//           restarts the count; a mode-2 sequence that does (0xFF) keeps its swap. The sheet says nothing of it.
 //  A-SSD-3  A LUT row's result is read from its frames: a last run of one polarity of kFullTail frames or more takes
 //           the pixel to black or white; a shorter one leaves a tone. A row that only ever pushes one way holds a
 //           pixel that already rests at that end. The threshold is a guess that separates the tables in src/lut
@@ -155,7 +158,10 @@ class Ssd1677Model : public PanelModel {
   }
 
   void activate() {
-    if (!(_ctrl2 & 0x04)) return;  // a power or load-only sequence
+    if (!(_ctrl2 & 0x04)) {  // a power or load-only sequence
+      if (_ctrl2 & 0x03) firstOrder();
+      return;
+    }
     if (_ctrl2 & 0x10) {
       _lutFromRegister = false;
       _otpMode2 = (_ctrl2 & 0x08) != 0;
@@ -184,7 +190,16 @@ class Ssd1677Model : public PanelModel {
         applyRows(act, old, next, note);
       }
     }
-    if (_pingPong && (_ctrl2 & 0x08)) std::swap(_ram[0], _ram[1]);  // A-SSD-2
+    if (_ctrl2 & 0x08) {
+      if (_pingPong) std::swap(_ram[0], _ram[1]), _swapped = !_swapped;  // A-SSD-2
+    } else if (_ctrl2 & 0x03) {
+      firstOrder();
+    }
+  }
+  // A-SSD-2: what a power-down leaves of the swaps since the last one.
+  void firstOrder() {
+    if (_swapped) std::swap(_ram[0], _ram[1]);
+    _swapped = false;
   }
 
   void applyRows(const std::array<Act, 4>& act, const Bytes& old, const Bytes& next, const char* note) {
@@ -221,6 +236,7 @@ class Ssd1677Model : public PanelModel {
 
   PingPong _pp;
   bool _pingPong;
+  bool _swapped = false;  // an odd number of swaps since the last power-down
   Bytes _ram[2];
   int _x0 = 0, _x1 = 0, _y0 = 0, _y1 = 0;
   uint8_t _ctrl1 = 0x00, _ctrl2 = 0xFF;

@@ -31,6 +31,7 @@ must be checked out (`git submodule update --init freeink-sdk`), or named with `
 python tools/display-sim/run_all.py                         # the matrix against the submodule: results/summary.txt
 python tools/display-sim/run_all.py --sdk pin=freeink-sdk --sdk mine=../freeink-sdk-branch   # compare two SDKs
 python tools/display-sim/run_all.py --walks 0 --no-single   # hand cases and A3a rows only: 80 s from a fresh build
+python tools/display-sim/run_all.py --power-down            # the walks with Sunlight Fading Fix on
 python tools/display-sim/run_all.py --summary-only          # tabulate results/ again
 
 python tools/display-sim/run_sim.py --flavour c3 -- --board pp-off --app A2 --walks 0
@@ -52,6 +53,7 @@ results of the tags it runs.
 | `--app NAME` | one app variant (`pre-A0`, `A0+A1`, `A2`, `A3a`, `A7`, `A3`, `target`) |
 | `--walks N`, `--len L`, `--seed S` | random walks (`--walks 0`: none) |
 | `--no-cases` | skip the hand cases and the A3a rows |
+| `--power-down` | every walk starts with `PowerDownOn`: Sunlight Fading Fix's power-down after every refresh |
 | `--trace CASE` | print every refresh of one hand case (`L1-gray`, ...) or A3a row (`a3a-a`, `a3a-b`, `a3a-a-ref`, `a3a-lend`, `a3a-bb`, `a3a-img`, `a3a-bbt`) |
 | `--replay Op[:arg],Op,...` | run one sequence and trace it; a shrunk sequence from the summary pastes in with ` > ` replaced by `,` |
 
@@ -168,8 +170,10 @@ supports; a board without a feature skips its operation in the hand cases.
 | `ReaderLend` | a reader lend that draws nothing (star parse, image lane, note capture); an odd argument stages a pre-render first and shows it after |
 | `BackgroundBorrow` | Background-B's borrow, quiet or with a build-through where `BuildThroughGate::mayBegin` lets it; a build-through draws none, one or two pages |
 | `ImagePage` | `RenderedPage` with the picture warm's lend before the prewarm (`EpubReaderActivity::renderContents`) |
+| `PowerDownOn` | Sunlight Fading Fix on: every later refresh asks for `turnOff`. Not drawn by the walks, so the walks of record stay as they are; `--power-down` starts every walk with it |
 
-The hand cases are L1 to L4 of the handover, in their variants, and seven controls (17 in all). The A3a rows are
+The hand cases are L1 to L4 of the handover, in their variants, seven controls, and `fade-menu` and `fade-lend`
+(#1115: a power-down after every refresh), 19 in all; the results of record before 2026-12-15 have 17. The A3a rows are
 `a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
 whose prewarm lends), and for A3 `lend` (a reader lend that draws nothing), `bb` (Background-B's quiet borrow) and
 `img` (row `b` with the picture warm first) and `bbt` (Background-B's borrow with a build-through that ends before
@@ -252,7 +256,7 @@ A model never looks at what the host meant: it applies its rule to the controlle
 The assumptions that a C1 or C2 verdict rests on, with the shortest device check for each, are in the handover's
 "Verification so far". The rest (gray tones, cases outside the walks) are in the notes. The headline ones: the
 SSD1677's OTP mode 2 drives only pixels whose RED and BW bits differ (A-SSD-1); ping-pong swaps BW and RED after every
-mode-2 activation (A-SSD-2, read back on an X4 on 2026-12-11); the X3's N2OCP copies new to old after every refresh (A-X3-3); an UltraChip X4 at the
+mode-2 activation, and a power-down on its own undoes it (A-SSD-2, read back on an X4 on 2026-12-11 and 2026-12-15); the X3's N2OCP copies new to old after every refresh (A-X3-3); an UltraChip X4 at the
 forced 90 C bank is differential (A-UCX4-1).
 
 ## Findings beyond the refactor

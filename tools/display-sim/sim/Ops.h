@@ -39,15 +39,18 @@ enum class OpKind : uint8_t {
   BackgroundBorrow,  // Background-B's borrow (beginBackgroundBorrow, endBackgroundBorrow): quiet, or with build-through
                      // pages pushed while it is out (arg % 3 == 0, where BuildThroughGate::mayBegin lets it)
   ImagePage,         // a rendered page with a picture to warm (renderContents): the warm's lend, then RenderedPage
+  PowerDownOn,  // Sunlight Fading Fix on: every later refresh asks for turnOff (GfxRenderer.cpp:2956). Only in hand
+                // cases and under --power-down, so the walks of record stay as they are
   Count
 };
 inline const char* name(OpKind k) {
-  static const char* const names[] = {
-      "PageFast",     "PageHalf",      "PageFull",       "PageFastAsync",     "PageFastDeferred",
-      "RenderedPage", "GrayPass",      "GrayAbortLsb",   "GrayAbortMsb",      "GrayOverFrame",
-      "OnePassPage",  "GrayFramePage", "Overlay",        "LendBuildPageGray", "LendSearchStep",
-      "LendScreen",   "GlyphLendPage", "ReleaseSession", "LendDuringRefresh", "StandingLend",
-      "SeedRed",      "InvertToggle",  "ReaderLend",     "BackgroundBorrow",  "ImagePage"};
+  static const char* const names[] = {"PageFast",         "PageHalf",          "PageFull",          "PageFastAsync",
+                                      "PageFastDeferred", "RenderedPage",      "GrayPass",          "GrayAbortLsb",
+                                      "GrayAbortMsb",     "GrayOverFrame",     "OnePassPage",       "GrayFramePage",
+                                      "Overlay",          "LendBuildPageGray", "LendSearchStep",    "LendScreen",
+                                      "GlyphLendPage",    "ReleaseSession",    "LendDuringRefresh", "StandingLend",
+                                      "SeedRed",          "InvertToggle",      "ReaderLend",        "BackgroundBorrow",
+                                      "ImagePage",        "PowerDownOn"};
   return names[int(k)];
 }
 struct Op {
@@ -269,6 +272,9 @@ class Runner {
     if (s.trace) std::printf("    [%d] %s\n", s.step, name(op.kind));
     if (!supported(op.kind)) return;
     switch (op.kind) {
+      case OpKind::PowerDownOn:
+        s.turnOff = true;
+        break;
       case OpKind::PageFast:
         s.draw(fresh(op.arg));
         s.displayBuffer(Mode::Fast);
@@ -580,7 +586,7 @@ inline Outcome runSeq(const BoardFactory& make, App app, const Seq& seq, bool tr
 inline Seq randomSeq(Runner& probe, std::mt19937& rng, int length) {
   std::vector<OpKind> kinds;
   for (int k = 0; k < int(OpKind::Count); ++k)
-    if (probe.supported(OpKind(k))) kinds.push_back(OpKind(k));
+    if (OpKind(k) != OpKind::PowerDownOn && probe.supported(OpKind(k))) kinds.push_back(OpKind(k));
   Seq seq;
   for (int i = 0; i < length; ++i) seq.push_back({kinds[rng() % kinds.size()], uint8_t(rng() % 251)});
   return seq;
