@@ -21,13 +21,14 @@ namespace {
 // match. Mirrors what the reader's scan does.
 // `glued[i]`, when given, says page word i + 1 is glued to word i with no space (TextBlock::wordContinues).
 int runLength(const std::string& marker, const std::vector<std::string>& words, bool& done,
-              const std::vector<bool>& glued = {}) {
+              const std::vector<bool>& glued = {}, const bool markerCut = false) {
   size_t pos = 0;
   int used = 0;
   for (size_t i = 0; i < words.size(); ++i) {
     const std::string& word = words[i];
     const bool nextGlued = i < glued.size() && glued[i];
-    if (!LinkMarkerMatch::consumeToken(marker.c_str(), marker.size(), pos, word.c_str(), word.size(), nextGlued)) {
+    if (!LinkMarkerMatch::consumeToken(marker.c_str(), marker.size(), pos, word.c_str(), word.size(), nextGlued,
+                                       markerCut)) {
       break;
     }
     ++used;
@@ -226,4 +227,30 @@ TEST(LinkMarkerMatch, APrefixMatchesOnlyWhereTheParserCouldHaveSplitTheToken) {
   // Never inside a code point: two bytes of 第 are not a prefix of "第一".
   EXPECT_EQ(runLength("第一", {"\xE7\xAC"}, done), 0);
   EXPECT_FALSE(done);
+}
+
+// The parser keeps 31 bytes of a link's text. Cut inside a word, the last token is the front of the page's word; a
+// link that could match no word held up every link after it on the page.
+TEST(LinkMarkerMatch, ATextCutInsideAWordIsCompleteAtThatWord) {
+  const std::string cut = "The Adventure of the Speckled B";
+  const std::vector<std::string> words = {"The", "Adventure", "of", "the", "Speckled", "Band", "next"};
+  bool done = false;
+  EXPECT_EQ(runLength(cut, words, done, {}, /*markerCut=*/true), 6);
+  EXPECT_TRUE(done);
+  EXPECT_EQ(runLength(cut, words, done), 5);
+  EXPECT_FALSE(done) << "a whole text never matches the front of a word";
+}
+
+TEST(LinkMarkerMatch, OnlyTheLastTokenOfACutTextMayBeTheFrontOfAWord) {
+  bool done = false;
+  EXPECT_EQ(runLength("Chap one", {"Chapter", "one"}, done, {}, /*markerCut=*/true), 0);
+  EXPECT_FALSE(done);
+  // Cut inside a character: the bytes it has are the word's.
+  EXPECT_EQ(runLength("Kapitel \xC3",
+                      {"Kapitel",
+                       "\xC3\x9C"
+                       "ber"},
+                      done, {}, /*markerCut=*/true),
+            2);
+  EXPECT_TRUE(done);
 }

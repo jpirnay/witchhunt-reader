@@ -123,8 +123,12 @@ inline bool cjkSplit(const uint32_t before, const uint32_t after) {
 // spaces. That is allowed only where the parser could have split the token: at a CJK break (cjkSplit), or where the
 // caller says the next page word is glued to this one with no space (`nextGlued`: a styled run that changes
 // mid-word). So a "1" and a separate "2" never make a link "12".
+//
+// `markerCut`: the marker may be the front of a longer link text (the parser keeps FOOTNOTE_NUMBER_LEN - 1 bytes), and
+// its last token then the front of the word: "The Adventure of the Speckled B" for "... Speckled Band". Such a link is
+// complete at the word the text was cut in.
 inline bool consumeToken(const char* marker, const size_t markerLen, size_t& markerPos, const char* word,
-                         const size_t wordLen, const bool nextGlued = false) {
+                         const size_t wordLen, const bool nextGlued = false, const bool markerCut = false) {
   if (marker == nullptr) return false;
 
   size_t wordStart = 0;
@@ -149,11 +153,13 @@ inline bool consumeToken(const char* marker, const size_t markerLen, size_t& mar
 
   const size_t tokenLen = tokenCoreEnd - tokenCoreStart;
   const size_t coreLen = wordEnd - wordStart;
-  if (coreLen > tokenLen) return false;
-  for (size_t i = 0; i < coreLen; ++i) {
+  const bool cutHere = coreLen > tokenLen && markerCut && pos == markerLen;
+  if (coreLen > tokenLen && !cutHere) return false;
+  const size_t compared = cutHere ? tokenLen : coreLen;
+  for (size_t i = 0; i < compared; ++i) {
     if (marker[tokenCoreStart + i] != word[wordStart + i]) return false;
   }
-  if (coreLen == tokenLen) {
+  if (cutHere || coreLen == tokenLen) {
     markerPos = pos;
     return true;
   }

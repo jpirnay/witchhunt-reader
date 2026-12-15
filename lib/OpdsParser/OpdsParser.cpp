@@ -98,7 +98,9 @@ void OpdsParser::startElement(void* userData, const char* name, const char** att
           // Some servers leave type= off their cover links; only a type that is not an image rules
           // one out. From witchling-reader commit 111f6ecc (syfq91).
           self->currentEntry.imageHref = href;
-        } else if (type && strstr(type, "application/atom+xml") != nullptr) {
+        } else if (type && strstr(type, "application/atom+xml") != nullptr && (!rel || strcmp(rel, "search") != 0)) {
+          // Not an entry's own search link: it took the place of the folder the entry opens.
+          // From Free-Ink SDK PR #275 by minicx (@loss-and-quick).
           if (self->currentEntry.type != OpdsEntryType::BOOK) {
             self->currentEntry.type = OpdsEntryType::NAVIGATION;
             self->currentEntry.href = href;

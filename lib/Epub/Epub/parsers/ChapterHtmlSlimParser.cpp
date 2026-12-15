@@ -4800,48 +4800,7 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
     return;
   }
 
-  // Collect footnote link display text (for the number label)
-  // Remove leading/trailing whitespace and square brackets from the
-  // footnote link text to normalize noterefs like "[1]" → "1"
-  if (self->insideFootnoteLink) {
-    int start = 0;
-    int end = len - 1;
-
-    // Example input and output texts:
-    // "     [  12  ]   " => "12"
-    // "   turn to 256  " => "turn to 256"
-
-    // Ignore leading whitespaces and left square brackets
-    while (start < len && (isWhitespace(s[start]) || (s[start] == '['))) {
-      ++start;
-    }
-
-    // Ignore trailing whitespaces and right square brackets
-    while (end >= start && (isWhitespace(s[end]) || (s[end] == ']'))) {
-      --end;
-    }
-
-    // Extract footnote link text: as the page sets it (text-transform), for the reader looks for it among the page's
-    // words (LinkMarkerMatch).
-    char (&number)[FOOTNOTE_NUMBER_LEN] = self->currentFootnote.number;
-    const bool changesCase = TextTransform::changesCase(self->textTransform_);
-    for (int i = start; (self->currentFootnoteLinkTextLen < sizeof(number) - 1) && (i <= end); ++i) {
-      const uint32_t cp = changesCase ? codepointAt(s + i, end + 1 - i) : 0;
-      if (cp == 0) {
-        number[self->currentFootnoteLinkTextLen++] = s[i];
-        continue;
-      }
-      std::string bytes;  // four at most: no allocation
-      utf8AppendCodepoint(
-          bytes, TextTransform::apply(cp, self->textTransform_, self->typography_.dottedI,
-                                      TextTransform::startsWord(number, self->currentFootnoteLinkTextLen, true)));
-      for (const char byte : bytes) {
-        if (self->currentFootnoteLinkTextLen < sizeof(number) - 1) number[self->currentFootnoteLinkTextLen++] = byte;
-      }
-      i += utf8CodepointLen(static_cast<unsigned char>(s[i])) - 1;
-    }
-    number[self->currentFootnoteLinkTextLen] = '\0';
-  }
+  if (self->insideFootnoteLink) self->appendLinkText(s, len);
 
   // A block's ::first-letter drop cap starts at the block's first text, wherever it stands.
   if (self->firstLetterDepth_ >= 0 && !self->pendingDropCap_.active) {
@@ -5354,6 +5313,7 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
 
   // Closing a footnote link — create entry from collected text and href
   if (self->insideFootnoteLink && self->depth == self->footnoteLinkDepth) {
+    self->trimLinkText();
     // A link around an image alone has no text: it is kept all the same, for its image to be tapped and listed.
     if ((self->currentFootnote.number[0] != '\0' || self->currentFootnoteHoldsImage_) &&
         self->currentFootnote.href[0] != '\0') {
@@ -6968,6 +6928,44 @@ bool ChapterHtmlSlimParser::linkLeadsToDocument(const char* href) const {
   if (!is("xhtml") && !is("html") && !is("htm") && !is("xht")) return false;
   // A walk of the spine in book.bin, once a link (currentFootnoteLeadsToDocument_). Relative to this document's folder.
   return epub->resolveHrefToSpineIndex(href, contentBase) >= 0;
+}
+
+void ChapterHtmlSlimParser::appendLinkText(const char* s, const int len) {
+  char (&text)[FOOTNOTE_NUMBER_LEN] = currentFootnote.number;
+  size_t& textLen = currentFootnoteLinkTextLen;
+  const bool changesCase = TextTransform::changesCase(textTransform_);
+  for (int i = 0; i < len && textLen < sizeof(text) - 1; ++i) {
+    // The page sets a no-break space (U+00A0, U+202F) as a word of its own, between the two it holds together.
+    const int noBreakSpace = len - i >= 2 && memcmp(s + i, "\xC2\xA0", 2) == 0       ? 2
+                             : len - i >= 3 && memcmp(s + i, "\xE2\x80\xAF", 3) == 0 ? 3
+                                                                                     : 0;
+    if (isWhitespace(s[i]) || noBreakSpace != 0) {
+      if (textLen > 0 && text[textLen - 1] != ' ') text[textLen++] = ' ';
+      if (noBreakSpace != 0) i += noBreakSpace - 1;
+      continue;
+    }
+    if (s[i] == '[' && textLen == 0) continue;
+    const uint32_t cp = changesCase ? codepointAt(s + i, len - i) : 0;
+    if (cp == 0) {
+      text[textLen++] = s[i];
+      continue;
+    }
+    std::string bytes;  // four at most: no allocation
+    utf8AppendCodepoint(bytes, TextTransform::apply(cp, textTransform_, typography_.dottedI,
+                                                    TextTransform::startsWord(text, static_cast<int>(textLen), true)));
+    for (const char byte : bytes) {
+      if (textLen < sizeof(text) - 1) text[textLen++] = byte;
+    }
+    i += utf8CodepointLen(static_cast<unsigned char>(s[i])) - 1;
+  }
+  text[textLen] = '\0';
+}
+
+void ChapterHtmlSlimParser::trimLinkText() {
+  char (&text)[FOOTNOTE_NUMBER_LEN] = currentFootnote.number;
+  size_t& textLen = currentFootnoteLinkTextLen;
+  while (textLen > 0 && (text[textLen - 1] == ' ' || text[textLen - 1] == ']')) --textLen;
+  text[textLen] = '\0';
 }
 
 uint32_t ChapterHtmlSlimParser::imageLinkHash(const int width, const int height) {

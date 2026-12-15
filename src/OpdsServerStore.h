@@ -44,7 +44,7 @@ class OpdsServerStore {
   static constexpr size_t MAX_NAME_LENGTH = 63;
   static constexpr size_t MAX_URL_LENGTH = 127;
   static constexpr size_t MAX_USERNAME_LENGTH = 63;
-  static constexpr size_t MAX_PASSWORD_LENGTH = 63;
+  static constexpr size_t MAX_PASSWORD_LENGTH = 255;  // API tokens: LiseurSync's has 64 characters
 
   OpdsServerStore(const OpdsServerStore&) = delete;
   OpdsServerStore& operator=(const OpdsServerStore&) = delete;

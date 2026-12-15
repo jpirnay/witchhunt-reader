@@ -587,6 +587,38 @@ void expectHit(Dictionary& dict, const char* word, const char* headword, const c
   EXPECT_EQ(gotDefinition, definition) << word;
 }
 
+// The first form the dictionary has is the answer, so a short word that happens to be one must not come first.
+TEST_F(DictionaryTest, TheStemAnEndingPointsToComesBeforeAShorterWord) {
+  ASSERT_NO_FATAL_FAILURE(writeDictionary(
+      "StemOrder", {{"ax", "tool"},       {"axe", "tool, British"}, {"box", "case"},      {"bus", "coach"},
+                    {"glass", "pane"},    {"go", "move"},           {"hat", "headgear"},  {"hate", "loathe"},
+                    {"hero", "champion"}, {"hop", "jump"},          {"hope", "wish"},     {"not", "negation"},
+                    {"note", "memo"},     {"stop", "halt"},         {"to", "towards"},    {"toe", "digit"},
+                    {"us", "we"},         {"use", "employ"},        {"visit", "call on"}, {"walk", "go on foot"},
+                    {"watch", "look at"}}));
+  Dictionary dict;
+  ASSERT_NO_FATAL_FAILURE(openIndexed(dict, "StemOrder"));
+
+  expectHit(dict, "hated", "hate", "loathe");
+  expectHit(dict, "hating", "hate", "loathe");
+  expectHit(dict, "hatted", "hat", "headgear");
+  expectHit(dict, "hoping", "hope", "wish");
+  expectHit(dict, "hopping", "hop", "jump");
+  expectHit(dict, "stopped", "stop", "halt");
+  expectHit(dict, "visited", "visit", "call on");
+  expectHit(dict, "walking", "walk", "go on foot");
+  expectHit(dict, "notes", "note", "memo");
+  expectHit(dict, "toes", "toe", "digit");
+  expectHit(dict, "uses", "use", "employ");
+  expectHit(dict, "axes", "ax", "tool");
+  expectHit(dict, "boxes", "box", "case");
+  expectHit(dict, "buses", "bus", "coach");
+  expectHit(dict, "glasses", "glass", "pane");
+  expectHit(dict, "goes", "go", "move");
+  expectHit(dict, "heroes", "hero", "champion");
+  expectHit(dict, "watches", "watch", "look at");
+}
+
 TEST_F(DictionaryTest, CapitalisedNonAsciiWordsFindTheirLowercaseHeadword) {
   ASSERT_NO_FATAL_FAILURE(writeDictionary("Folded", {{"über", "over"},
                                                      {"straße", "street"},

@@ -46,6 +46,11 @@ struct EpubProgressRecord {
 
   static constexpr size_t kMaxSize = 14 + kMaxPrintedPage + 4;
 
+  // CrossPoint's record, since its 1.5: spine(2) page(2) pageCount(2) textOffset(4), in the same folder up to its 2.0.
+  // None of ours has that size. Its first 6 bytes read as ours; byte 6 is no percent, and its offset counts the text
+  // differently from visibleOffset.
+  static constexpr size_t kCrossPointSize = 10;
+
   // Returns the number of bytes written to `out`: 7 or 9 as before without `shown` or an offset,
   // otherwise the full tail, with the paragraph slot written as 0 (the LUT's "none") when there is
   // no paragraph, and an offset written behind an empty `shown` if there is none.
@@ -75,14 +80,16 @@ struct EpubProgressRecord {
 
   // Accepts every size the reader has ever written: 4 (spine, page), 6 (+ pageCount),
   // 7 (+ percent), 9 (+ paragraph), 14+ (+ shown) and 18+ (+ visibleOffset). A 5-byte file is a torn write and is
-  // rejected, as it always was. A record torn anywhere after the percent keeps what came before the
-  // tear: an 8-byte one its first 7, a cut inside `shown` everything but `shown`.
+  // rejected, as it always was, and of a CrossPoint record (kCrossPointSize) only the page is taken. A record torn
+  // anywhere after the percent keeps what came before the tear: an 8-byte one its first 7, a cut inside `shown`
+  // everything but `shown`.
   static std::optional<EpubProgressRecord> decode(const uint8_t* data, const size_t size) {
     if (size < 4 || size == 5) return std::nullopt;
     EpubProgressRecord r;
     r.spineIndex = get16(data);
     r.page = get16(data + 2);
     if (size >= 6) r.pageCount = get16(data + 4);
+    if (size == kCrossPointSize) return r;
     if (size >= 7) r.percent = data[6];
     // 0 is "no paragraph opened yet" in the LUT, never an anchor (Section::getParagraphIndexForPage).
     if (size >= 9 && get16(data + 7) != 0) r.paragraph = get16(data + 7);
