@@ -101,7 +101,7 @@ All three need text anti-aliasing on and a resident, non-degraded secondary
 |---|---|---|
 | Single push | `supportsGrayFrame()`: the T5S3, and the X4 Pro, the X4 Classic, the Murphy, the Picco and the EEGO A4 on text pages with Text Anti-Aliasing on Fast | `beginGrayCapture()` makes the B/W render write both planes as it goes; page and greys go out as one waveform (`triggerGrayscaleFrame()`). |
 | Inline | `!usesDeferredAa()`: an async-capable panel that is not an X3 and does not keep its deferred pass (X4, X4 Pro) | B/W page via `triggerDisplayAsync()`, then `renderGrayscalePlanesInterleaved()`. While the reader is flipping it waits after the B/W waveform before committing, and a press in that time cancels it, so a reader flipping through pages is not held by a pass they will never see (`AaSettle.h`). Flipping: the page was reached by a page turn less than `BG_BUILD_BORROW_QUIET_MS` (1.5 s) after the turn before it. The wait is the shorter of 400 ms and the time the pass before ran past its last abort point (its gray refresh and the restore: 0.42 s on the X4 Pro, 0.16 s on the X4). A page the reader stays on (a book open, a jump, a chapter's first page at a reading pace, a redraw) gets its gray with no wait. A turn parked on the render lock counts as a press (`pageTurnWaitingForLock_`): by then it has been drained and released, and nothing else shows it. Skipped when a page turn is already on its way. |
-| Deferred | the X3, any panel that cannot overlap, and the panels named in `HalDisplay::keepsDeferredGrayPass()` (the Picco's SE0400 and the Murphy's UC8253, whose drivers can overlap since 2026-11-17 and which were checked with this pass only) | The B/W page is shown; `runDeferredGrayscalePass()` runs `renderGrayscalePlanesSequential()` from idle time, and a page turn aborts it. |
+| Deferred | the X3, any panel that cannot overlap, and the panels named in `HalDisplay::keepsDeferredGrayPass()` (the Picco's SE0400 and the Murphy's UC8253, whose drivers can overlap since 2026-11-17 and which were checked with this pass only). On an inline panel too: the page a chapter build drew, and the first page after Dark Mode, while the polarity change is owed to the panel | The B/W page is shown; `runDeferredGrayscalePass()` runs `renderGrayscalePlanesSequential()` from idle time, and a page turn aborts it. |
 
 ### One-pass text (X4 Pro, X4 Classic, Murphy M3, BOOX Picco, EEGO A4, X3, X4)
 
@@ -617,7 +617,9 @@ but the reader does not use it.
 ## Scheduling: the deferred pass runs before the next-page pre-render
 
 On the deferred path the AA pass runs before Background A re-arms, because the planes and a
-pre-rendered page compete for the same heap. The cost (a quick turn inside the AA window pays a full
+pre-rendered page compete for the same heap. Whoever arms the pass leaves the pre-render to it: `render()` holds
+the pre-render off while the pass is owed, and `runDeferredGrayscalePass()` asks for it at its end. Both go by the pass
+that is owed, not by what the panel usually does. The cost (a quick turn inside the AA window pays a full
 render) and the candidate reordering are in
 [future_work/display-and-refresh.md](future_work/display-and-refresh.md) under "Pre-render before the
 deferred AA pass".

@@ -577,9 +577,6 @@ class EpubReaderActivity final : public Activity {
   };
   IndexingPopupOnScreen indexingPopupOnScreen_;
   bool indexingPopupStillShown() const;
-  // keepBuildPageOnScreen() or serviceBuildThroughGray() owes the page's AA pass on a panel that otherwise draws AA
-  // inline: the pass asks for the next page's pre-render once it is done, as it does on the deferred-AA panels.
-  bool preRenderAfterAa_ = false;
   bool keepBuildPageOnScreen();
   // The deferred gray pass of the page the build drew (`shown`, loaded as `page`), its glyphs warmed first.
   void armBuildPageGray(const BuildPageOnScreen& shown, std::unique_ptr<Page> page);

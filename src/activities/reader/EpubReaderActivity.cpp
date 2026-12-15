@@ -1621,16 +1621,13 @@ void EpubReaderActivity::runDeferredGrayscalePass() {
   // which prewarms them again. Freed before the pre-render below is requested, so it can start.
   releasePageGlyphArena("the AA pass");
   // The AA cleanup just reseeded frameBuffer from frameBufferActive (the current page),
-  // so the buffer state is now correct for a pre-render. On X3, render() holds off the
-  // PreRender pass while a deferred AA is owed (see the guard there); kick it now so a
-  // pre-render armed during that window actually runs against the freshly-settled buffer.
-  // A panel that runs AA inline never holds off the pre-render, so this re-request
-  // would just be a redundant trigger there — skip it to keep that refresh sequence
-  // unchanged.
-  if ((usesDeferredAa() || preRenderAfterAa_) && pendingPreRender) {
-    requestUpdate();
-  }
-  preRenderAfterAa_ = false;
+  // so the buffer state is now correct for a pre-render. Whoever armed this pass left the next
+  // page's pre-render to it: an update asked for before the pass would abort it, and render()
+  // holds a PreRender pass off while the gray is owed. Ask whenever one waits, whatever the panel
+  // does by now: usesDeferredAa() is true for the first page after Dark Mode, drawn while the
+  // polarity change is still owed to the panel, and false once that page is out. Asked here, the
+  // pre-render of that page never ran on an X4 Pro, and with it the look-ahead (lookAheadMayRun()).
+  if (pendingPreRender) requestUpdate();
 }
 
 uint32_t EpubReaderActivity::preRenderMinFreeHeap(const bool inkOnly) const {
@@ -3107,7 +3104,6 @@ bool EpubReaderActivity::keepBuildPageOnScreen() {
     if (page) {
       armBuildPageGray(shown, std::move(page));
       aaOwed = true;
-      preRenderAfterAa_ = !usesDeferredAa();
     }
   }
   // And the next page's pre-render, which the AA pass asks for once it is done (an update asked for now would read to
@@ -3202,7 +3198,6 @@ bool EpubReaderActivity::serviceBuildThroughGray() {
   // As keepBuildPageOnScreen(): the deferred pass over the page as it is, then the next page's pre-render, which the
   // pass asks for once it is done and which a build-through had held off.
   armBuildPageGray(owed.shown, std::move(page));
-  preRenderAfterAa_ = !usesDeferredAa();
   if (section->currentPage + 1 < section->pageCount) {
     pendingPreRender = true;
     markStagedForCurrentPage();
@@ -6566,26 +6561,22 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   // proceeds against the correct buffer state. Guard only the pre-render: a real
   // page turn (usePreRenderedBuffer / Normal) must still render immediately.
   //
-  // Deferred-AA panels only. On the X3 the hazard is that it keeps _refreshPending
-  // asserted for the whole multi-second waveform, which blocks
-  // runDeferredGrayscalePass() (it self-gates on !isRefreshPending()) and lets the
-  // pre-render slip in ahead of the AA. A panel running AA inline never needs this:
-  // it clears _refreshPending in triggerDisplay(), so the deferred AA — which
-  // serviceBackgroundWork() runs first — always completes before any pre-render, and
-  // reordering its differential refresh / RED-RAM baseline only reintroduces ghosting.
+  // On the X3 the hazard is that it keeps _refreshPending asserted for the whole multi-second
+  // waveform, which blocks runDeferredGrayscalePass() (it self-gates on !isRefreshPending()) and
+  // lets the pre-render slip in ahead of the AA. On the T5S3, while it deferred, the queued
+  // pre-render preempted the AA of EVERY page ("Deferred AA ABORTED: planes=35ms gray=0ms").
   //
-  // Generalised from `renderer.isX3()` after the T5S3 moved onto the deferred path:
-  // without this guard its AA was preempted by the queued pre-render on EVERY page
-  // ("Deferred AA ABORTED: planes=35ms gray=0ms"), so the anti-aliasing was computed
-  // and thrown away every time. The guard belongs to deferring, not to the X3.
+  // Keyed on the pass owed, not on the panel: one that draws AA inline owes a deferred pass too,
+  // for the page a chapter build drew and for the first page after Dark Mode.
+  //
   // A navigation that skipped pageTurn()'s hand-off leaves the AA and pre-render of the page it
   // left: drop them first, so the guard below cannot shelve this pass as that page's pre-render.
   dropStagedWorkIfPositionMoved("render");
-  if ((usesDeferredAa() || preRenderAfterAa_) && pendingGrayscale_.active && pendingPreRender &&
-      !usePreRenderedBuffer && classifyRenderPass() == RenderPass::PreRender) {
+  if (pendingGrayscale_.active && pendingPreRender && !usePreRenderedBuffer &&
+      classifyRenderPass() == RenderPass::PreRender) {
     // Logged so the pre-render chain has no silent link left: a deferred pass that is
     // held here and then never re-kicked is otherwise indistinguishable from one that was
-    // never armed. Fires at most once or twice per page, on deferred-AA panels only.
+    // never armed. Fires at most once or twice per page.
     LOG_DBG("ERS", "PreRender deferred: AA owed");
     return;
   }
