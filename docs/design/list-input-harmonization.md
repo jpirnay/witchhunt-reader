@@ -149,9 +149,10 @@ Rules:
   two steps on the default Left/Right pair.
 - **R6 — No needless double-press wait.** `ButtonEventManager::hasDoubleAction(btn)` returns
   false when the key's configured double action is reader-scoped
-  (`CrossPointSettings::isReaderScopedAction`) and no reader activity is on top. The lookup
-  of "is a reader on top" is injected (a function pointer set from `main.cpp`), so the button
-  manager does not depend on `ActivityManager`.
+  (`CrossPointSettings::isReaderScopedAction`) and the screen on top does not take it
+  (`ActivityManager::currentTakesButtonAction`: the reader, or a screen that opts in). That
+  lookup is injected (a function pointer set from `main.cpp`), so the button manager does not
+  depend on `ActivityManager`.
 - **R7 — Global bindings win.** An event consumed by a user-bound global action never reaches
   the list (existing behaviour of the dispatch in `main.cpp`). So a user who binds a global
   action to long Left loses hold-to-page on lists; documented, not worked around.
