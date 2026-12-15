@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,6 +34,33 @@ constexpr uint8_t ENTRY_FILE_AS = 0x01;
 struct KeyPrefix {
   char bytes[KEY_PREFIX];
 };
+
+// The most a copy takes at a time; the arena's room decides below that (the S3 boards lend 256 KB).
+constexpr size_t COPY_MOST = 32 * 1024;
+
+// The room the arena has left after `keep` bytes, in whole sectors, at least `least` (a request the
+// arena cannot meet goes to the heap) and at most `most`.
+size_t roomFor(const BuildArena& arena, const size_t least, const size_t most, const size_t keep = 0) {
+  constexpr size_t SLACK = 16;  // an allocation's alignment
+  const size_t used = arena.used() + keep + SLACK;
+  const size_t room = arena.capacity() > used ? (arena.capacity() - used) & ~size_t{511} : 0;
+  return std::max(least, std::min(room, most));
+}
+
+// Copies through as large a buffer as the arena has room for. Through a small one every chunk changes
+// files in SdFat's one sector cache: 211 KB of paths through 512 B took 1.0 to 4.5 s on the X4 Pro.
+bool copyThrough(HalFile& in, HalFile& out, uint32_t bytes, BuildArena& arena) {
+  library::StreamBuffer buffer(arena, roomFor(arena, library::StreamBuffer::BYTES, COPY_MOST));
+  if (buffer.size() == 0) return serialization::copyBytes(in, out, bytes);
+  while (bytes > 0) {
+    const auto want = static_cast<size_t>(std::min<uint32_t>(bytes, static_cast<uint32_t>(buffer.size())));
+    if (in.read(buffer.data(), want) != static_cast<int>(want) || out.write(buffer.data(), want) != want) {
+      return false;
+    }
+    bytes -= static_cast<uint32_t>(want);
+  }
+  return true;
+}
 
 void setPrefix(KeyPrefix& prefix, const std::string& key) {
   std::memset(prefix.bytes, 0, KEY_PREFIX);
@@ -81,9 +109,11 @@ struct Tables {
 };
 
 // Reads every record once: its author into `hashes`, and the newest books into `newest`.
-bool scanRecords(const std::string& path, const uint16_t books, uint32_t* hashes, Newest& newest) {
-  HalFile records;
-  if (!Storage.openFileForRead("LIB", path, records)) return false;
+bool scanRecords(const std::string& path, const uint16_t books, uint32_t* hashes, Newest& newest, BuildArena& arena) {
+  HalFile file;
+  if (!Storage.openFileForRead("LIB", path, file)) return false;
+  library::StreamBuffer buffer(arena);
+  serialization::BufferedFileReader records(file, buffer.data(), buffer.size());
   library::BookRecord record{};
   for (uint16_t i = 0; i < books; ++i) {
     if (!library::readExact(records, &record, sizeof(record))) return false;
@@ -109,10 +139,17 @@ uint16_t distinctAuthors(uint32_t* hashes, uint16_t* counts, const uint16_t book
   return authors;
 }
 
-bool readNameEntry(HalFile& names, const uint32_t at, std::string& name, std::string& filing) {
+bool seekTo(HalFile& file, const uint32_t at) { return file.seek(at); }
+bool seekTo(serialization::BufferedFileReader& file, const uint32_t at) {
+  file.seek(at);  // inside its window, no card call
+  return true;
+}
+
+template <typename File>
+bool readNameEntry(File& names, const uint32_t at, std::string& name, std::string& filing) {
   uint32_t hash = 0;
   uint8_t flags = 0;
-  return names.seek(at & ~FILE_AS_BIT) && library::readExact(names, &hash, sizeof(hash)) &&
+  return seekTo(names, at & ~FILE_AS_BIT) && library::readExact(names, &hash, sizeof(hash)) &&
          library::readExact(names, &flags, sizeof(flags)) && library::readBlobString(names, name) &&
          library::readBlobString(names, filing);
 }
@@ -121,13 +158,15 @@ bool readNameEntry(HalFile& names, const uint32_t at, std::string& name, std::st
 // that did not, otherwise the first wins. An author with none -- no author at all, not resolved yet,
 // or a name that never reached the file -- gets a key that files it last. A cut-short last entry
 // ends the scan; the entries before it count.
-void loadNames(const std::string& path, Tables& t, KeyPrefix* prefixes) {
+void loadNames(const std::string& path, Tables& t, KeyPrefix* prefixes, BuildArena& arena) {
   for (uint16_t i = 0; i < t.authors; ++i) {
     t.nameAt[i] = NO_NAME;
     setPrefix(prefixes[i], t.hashes[i] == library::AUTHOR_PENDING ? PENDING_KEY : UNKNOWN_KEY);
   }
-  HalFile names;
-  if (!Storage.openFileForRead("LIB", path, names)) return;
+  HalFile file;
+  if (!Storage.openFileForRead("LIB", path, file)) return;
+  library::StreamBuffer buffer(arena);
+  serialization::BufferedFileReader names(file, buffer.data(), buffer.size());
   std::string name;
   std::string filing;
   while (true) {
@@ -193,17 +232,36 @@ void orderTies(Tables& t, const KeyPrefix* prefixes, const std::string& namesPat
 // Writes the author table in key order, and each author's name and filing name into `section`. Leaves
 // `nameAt` holding every author's rank and `order` every rank's first slot, with `counts` zeroed for
 // placing the books.
-bool writeAuthors(HalFile& out, HalFile& section, const std::string& namesPath, const uint32_t blobBase, Tables& t,
-                  uint32_t& sectionBytes) {
-  HalFile names;
-  const bool haveNames = Storage.openFileForRead("LIB", namesPath, names);
+bool writeAuthors(HalFile& outFile, HalFile& sectionFile, const std::string& namesPath, const uint32_t blobBase,
+                  Tables& t, uint32_t& sectionBytes, BuildArena& arena) {
+  HalFile namesFile;
+  const bool haveNames = Storage.openFileForRead("LIB", namesPath, namesFile);
+  const size_t namesBytes = haveNames ? static_cast<size_t>(namesFile.fileSize()) : 0;
+  // The names are read in rank order. The carried ones lie in that order, but those resolved in this
+  // build lie in the order they were looked up, so the window holds the whole file where the arena has
+  // room beside the two writers' buffers (the S3 boards), else as much of it as there is room for:
+  // through 2 KB, writing 470 to 600 authors took 1.3 to 1.8 s of each publish on the X4 Pro.
+  // Before the streams that use them, so they outlive them, and released newest first.
+  library::StreamBuffer namesBuffer(
+      arena, roomFor(arena, library::StreamBuffer::BYTES, namesBytes + 511, 2 * library::StreamBuffer::BYTES));
+  library::StreamBuffer outBuffer(arena);
+  library::StreamBuffer sectionBuffer(arena);
+  std::optional<serialization::BufferedFileReader> names;
+  if (haveNames) {
+    names.emplace(namesFile, namesBuffer.data(), namesBuffer.size());
+    // Filled from the start, so a window that holds the whole file reads it once.
+    uint8_t first = 0;
+    names->read(&first, sizeof(first));
+  }
+  serialization::BufferedFileWriter out(outFile, outBuffer.data(), outBuffer.size());
+  serialization::BufferedFileWriter section(sectionFile, sectionBuffer.data(), sectionBuffer.size());
   std::string name;
   std::string filing;
   uint16_t firstBook = 0;
   sectionBytes = 0;
   for (uint16_t rank = 0; rank < t.authors; ++rank) {
     const uint16_t index = t.order[rank];
-    if (t.nameAt[index] == NO_NAME || !haveNames || !readNameEntry(names, t.nameAt[index], name, filing)) {
+    if (t.nameAt[index] == NO_NAME || !names || !readNameEntry(*names, t.nameAt[index], name, filing)) {
       name.clear();  // no author, or not known yet: the screen names those itself
       filing.clear();
     }
@@ -218,13 +276,15 @@ bool writeAuthors(HalFile& out, HalFile& section, const std::string& namesPath, 
     firstBook = static_cast<uint16_t>(firstBook + t.counts[index]);
     t.counts[index] = 0;
   }
-  return true;
+  return out.flush() && section.flush();
 }
 
 // Puts every book into its author's slots, in record order.
-bool placeBooks(const std::string& recordsPath, const uint16_t books, Tables& t) {
-  HalFile records;
-  if (!Storage.openFileForRead("LIB", recordsPath, records)) return false;
+bool placeBooks(const std::string& recordsPath, const uint16_t books, Tables& t, BuildArena& arena) {
+  HalFile file;
+  if (!Storage.openFileForRead("LIB", recordsPath, file)) return false;
+  library::StreamBuffer buffer(arena);
+  serialization::BufferedFileReader records(file, buffer.data(), buffer.size());
   library::BookRecord record{};
   for (uint16_t i = 0; i < books; ++i) {
     if (!library::readExact(records, &record, sizeof(record))) return false;
@@ -238,7 +298,7 @@ bool placeBooks(const std::string& recordsPath, const uint16_t books, Tables& t)
 }
 
 bool writeIndex(const LibraryPublish::Input& in, const std::string& tmpPath, const std::string& sectionPath, Tables& t,
-                const Newest& newest) {
+                const Newest& newest, BuildArena& arena) {
   HalFile paths;
   if (!Storage.openFileForRead("LIB", in.pathsPath, paths)) return false;
   const auto pathsBytes = static_cast<uint32_t>(paths.fileSize());
@@ -248,6 +308,7 @@ bool writeIndex(const LibraryPublish::Input& in, const std::string& tmpPath, con
   header.version = library::VERSION;
   header.flags = in.partial ? library::FLAG_PARTIAL : 0;
   header.acceptRules = in.acceptRules;
+  header.authorKeys = library::AUTHOR_KEYS_REVISION;
   header.buildGen = in.buildGen;
   header.bookCount = in.bookCount;
   header.authorCount = t.authors;
@@ -265,7 +326,7 @@ bool writeIndex(const LibraryPublish::Input& in, const std::string& tmpPath, con
   {
     HalFile records;
     ok = ok && Storage.openFileForRead("LIB", in.recordsPath, records) &&
-         serialization::copyBytes(records, out, in.bookCount * static_cast<uint32_t>(sizeof(library::BookRecord)));
+         copyThrough(records, out, in.bookCount * static_cast<uint32_t>(sizeof(library::BookRecord)), arena);
   }
   for (uint16_t i = 0; ok && i < newest.size; ++i) {
     ok = library::writeExact(out, &newest.entries[i].index, sizeof(uint16_t));
@@ -274,15 +335,13 @@ bool writeIndex(const LibraryPublish::Input& in, const std::string& tmpPath, con
   {
     HalFile section;
     ok = ok && Storage.openFileForWrite("LIB", sectionPath, section) &&
-         writeAuthors(out, section, in.namesPath, pathsBytes, t, sectionBytes);
+         writeAuthors(out, section, in.namesPath, pathsBytes, t, sectionBytes, arena);
   }
-  ok = ok && placeBooks(in.recordsPath, in.bookCount, t) &&
-       library::writeExact(out, t.slots, in.bookCount * sizeof(uint16_t)) &&
-       serialization::copyBytes(paths, out, pathsBytes);
+  ok = ok && placeBooks(in.recordsPath, in.bookCount, t, arena) &&
+       library::writeExact(out, t.slots, in.bookCount * sizeof(uint16_t)) && copyThrough(paths, out, pathsBytes, arena);
   {
     HalFile section;
-    ok = ok && Storage.openFileForRead("LIB", sectionPath, section) &&
-         serialization::copyBytes(section, out, sectionBytes);
+    ok = ok && Storage.openFileForRead("LIB", sectionPath, section) && copyThrough(section, out, sectionBytes, arena);
   }
   header.blobLen = pathsBytes + sectionBytes;
   ok = ok && out.seek(0) && library::writeExact(out, &header, sizeof(header));
@@ -307,7 +366,7 @@ bool publish(const Input& in, BuildArena& arena, const std::string& outPath) {
     return false;
   }
   Newest& newest = *new (newestAt) Newest();
-  if (!scanRecords(in.recordsPath, books, t.hashes, newest)) return false;
+  if (!scanRecords(in.recordsPath, books, t.hashes, newest, arena)) return false;
   t.authors = distinctAuthors(t.hashes, t.counts, books);
 
   t.nameAt = arena.allocArray<uint32_t>(t.authors);
@@ -318,13 +377,13 @@ bool publish(const Input& in, BuildArena& arena, const std::string& outPath) {
     LOG_ERR("LIB", "publish: arena too small for %u authors", static_cast<unsigned>(t.authors));
     return false;
   }
-  loadNames(in.namesPath, t, prefixes);
+  loadNames(in.namesPath, t, prefixes, arena);
   sortAuthors(t, prefixes);
   orderTies(t, prefixes, in.namesPath);
 
   const std::string tmpPath = outPath + ".tmp";
   const std::string sectionPath = outPath + ".names";
-  const bool written = writeIndex(in, tmpPath, sectionPath, t, newest);
+  const bool written = writeIndex(in, tmpPath, sectionPath, t, newest, arena);
   Storage.remove(sectionPath.c_str());
   if (!written) {
     LOG_ERR("LIB", "publish: writing %s failed", tmpPath.c_str());

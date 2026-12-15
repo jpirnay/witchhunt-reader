@@ -1881,7 +1881,10 @@ void FileBrowserActivity::startLibraryBuild(const bool resolveAll) {
 bool FileBrowserActivity::stepLibraryBuild() {
   // Only New and Authors build: the other tabs keep their rows, and the build waits for them.
   if (!libraryBuilder || (model.getMode() != Mode::Added && model.getMode() != Mode::Authors)) return false;
-  if (renderer.isComposingFrame() || mappedInput.hasPendingInput()) return true;
+  // A frame asked for and not drawn yet goes first: a request made in this loop() reaches the render
+  // task only when loop() returns, so a step taken now would hold back the frame a key press just
+  // asked for (a press during the join of 2,000 books was drawn after the publish that followed).
+  if (renderer.isComposingFrame() || mappedInput.hasPendingInput() || isUpdateSuperseded()) return true;
   if (libraryBuilder->needsArena()) {
     coverLoader->reset();
     if (!lendForBackgroundWork()) {

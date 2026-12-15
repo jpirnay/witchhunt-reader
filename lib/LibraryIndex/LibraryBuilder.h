@@ -63,6 +63,7 @@ class LibraryBuilder {
   static constexpr size_t MAX_DEPTH = 8;
   static constexpr size_t MAX_SIDECARS = 128;
   static constexpr int WALK_BUDGET = 32;
+  static constexpr uint16_t RESOLVE_SCAN_BATCH = 64;
 
   struct Sidecar {
     uint32_t stemHash;

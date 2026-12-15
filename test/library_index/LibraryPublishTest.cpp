@@ -1,8 +1,10 @@
 // Publish assembles the book index from a build's working files; the reader serves it to the
 // screens (docs/file-formats.md, `library.bin`).
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 
 #include "LibraryIndexFixture.h"
 
@@ -20,6 +22,7 @@ TEST_F(LibraryPublishTest, APublishedIndexReadsBackWhatWasWritten) {
   EXPECT_EQ(index.header().bookCount, 1);
   EXPECT_EQ(index.header().buildGen, 3u);
   EXPECT_EQ(index.header().acceptRules, 1);
+  EXPECT_EQ(index.header().authorKeys, library::AUTHOR_KEYS_REVISION);
   EXPECT_FALSE(index.partial());
   library::BookRecord record{};
   ASSERT_TRUE(index.book(0, record));
@@ -253,9 +256,53 @@ TEST_F(LibraryPublishTest, TheReaderRejectsATruncatedOrForeignFile) {
   EXPECT_FALSE(index.open(at("missing.bin")));
 }
 
+// The read window a build's join reads the previous index through gives what direct reads give: records
+// and names straddling its edge, names longer than it, and the batch read of author records beside it.
+TEST_F(LibraryPublishTest, ReadsThroughAWindowMatchDirectReads) {
+  std::vector<library::BookRecord> books;
+  for (int i = 0; i < 300; ++i) {
+    const std::string name = i % 7 == 0 ? "Author " + std::string(150, 'y') + std::to_string(i)
+                                        : "Author " + std::string(i % 40, 'x') + std::to_string(i);
+    addName(name);
+    books.push_back(book("/b" + std::to_string(i) + ".epub", name));
+  }
+  ASSERT_TRUE(publish(books));
+  LibraryIndexReader direct;
+  LibraryIndexReader windowed;
+  ASSERT_TRUE(direct.open(at("library.bin")));
+  ASSERT_TRUE(windowed.open(at("library.bin")));
+  uint8_t window[100];  // a multiple of no record's size, and shorter than the long names
+  windowed.setReadWindow(window, sizeof(window));
+  for (uint16_t i = 0; i < direct.header().bookCount; ++i) {
+    library::BookRecord a{};
+    library::BookRecord b{};
+    ASSERT_TRUE(direct.book(i, a));
+    ASSERT_TRUE(windowed.book(i, b));
+    EXPECT_EQ(std::memcmp(&a, &b, sizeof(a)), 0) << i;
+  }
+  const uint16_t authors = direct.header().authorCount;
+  std::vector<library::AuthorRecord> batch(authors);
+  ASSERT_TRUE(windowed.authors(0, authors, batch.data()));
+  for (uint16_t i = 0; i < authors; ++i) {
+    library::AuthorRecord a{};
+    ASSERT_TRUE(direct.author(i, a));
+    EXPECT_EQ(std::memcmp(&a, &batch[i], sizeof(a)), 0) << i;
+    std::string name1;
+    std::string filing1;
+    std::string name2;
+    std::string filing2;
+    ASSERT_TRUE(direct.authorName(a, name1, &filing1));
+    ASSERT_TRUE(windowed.authorName(batch[i], name2, &filing2));
+    EXPECT_EQ(name1, name2) << i;
+    EXPECT_EQ(filing1, filing2) << i;
+  }
+  EXPECT_FALSE(windowed.authors(authors, 1, batch.data()));
+}
+
 // The cap (user decision 2026-10-09) rests on publish fitting the X4's 48,000-byte framebuffer even
-// when every book has its own author. Measured at 44,164 bytes; a guard against that growing into
-// the margin unnoticed.
+// when every book has its own author. Its tables measured 44,164 bytes: it still publishes in 45,000,
+// its stream buffers then coming from the heap -- a guard against the tables growing into the margin
+// unnoticed. In the whole framebuffer the buffers take the room the tables leave.
 TEST_F(LibraryPublishTest, TwoThousandBooksByTwoThousandAuthorsFitTheFramebuffer) {
   std::vector<library::BookRecord> books;
   for (int i = 0; i < library::MAX_BOOKS; ++i) {
@@ -263,12 +310,44 @@ TEST_F(LibraryPublishTest, TwoThousandBooksByTwoThousandAuthorsFitTheFramebuffer
     addName(name);
     books.push_back(book("/b" + std::to_string(i) + ".epub", name));
   }
+  BuildArena tablesOnly(45000);
+  ASSERT_TRUE(publish(books, 1, &tablesOnly));
   BuildArena framebuffer(48000);
   ASSERT_TRUE(publish(books, 1, &framebuffer));
-  EXPECT_LE(framebuffer.highWater(), 45000u);
+  EXPECT_GT(framebuffer.highWater(), tablesOnly.highWater());  // a buffer found room
   LibraryIndexReader index;
   ASSERT_TRUE(index.open(at("library.bin")));
   EXPECT_EQ(index.header().authorCount, library::MAX_BOOKS);
+}
+
+// The names are read in rank order through a window: the whole names file where the arena has room,
+// else 2 KB from the heap. Names entered out of rank order, some longer than that window, give the same
+// index either way.
+TEST_F(LibraryPublishTest, TheIndexIsTheSameWhateverWindowItsNamesAreReadThrough) {
+  constexpr int AUTHORS = 300;
+  std::vector<library::BookRecord> books;
+  for (int k = 0; k < AUTHORS; ++k) {
+    const int i = (k * 7) % AUTHORS;  // entered in another order than they file in
+    const std::string tail = i % 50 == 0 ? std::string(2500, 'z') : std::string(i % 40, 'x');
+    const std::string name = "Given" + std::to_string(i) + " Surname" + tail + std::to_string(i);
+    addName(name);
+    books.push_back(book("/b" + std::to_string(i) + ".epub", name));
+  }
+  BuildArena roomy(1 << 20);
+  ASSERT_TRUE(publish(books, 1, &roomy));
+  std::ifstream wholeIn(at("library.bin"), std::ios::binary);
+  const std::string whole((std::istreambuf_iterator<char>(wholeIn)), std::istreambuf_iterator<char>());
+  // The smallest arena the tables fit leaves no room for the window.
+  bool published = false;
+  for (size_t capacity = 4096; !published && capacity < 48000; capacity += 256) {
+    BuildArena tight(capacity);
+    published = publish(books, 1, &tight);
+  }
+  ASSERT_TRUE(published);
+  std::ifstream tightIn(at("library.bin"), std::ios::binary);
+  const std::string tight((std::istreambuf_iterator<char>(tightIn)), std::istreambuf_iterator<char>());
+  EXPECT_EQ(whole.size(), tight.size());
+  EXPECT_TRUE(whole == tight);
 }
 
 TEST_F(LibraryPublishTest, MoreBooksThanTheCapAreRefused) {
