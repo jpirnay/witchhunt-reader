@@ -388,6 +388,13 @@ allowed.
     (`0xFF`) kept the swap with no write, but stayed BUSY about 140 ms longer.
   - In the reader, with the fix, RED matched the page after every turn: AA off, two-pass, and Fast (one-pass). Without
     it, it did not with AA off; the AA paths write the planes themselves.
+- The fix on the glass (2026-12-15), the same X4 on the camera stand, one session, each shot lined up with its own
+  frame: Settings, Home, six Home moves, Settings, eight moves, Home. Counted are pixels that differ from the frame in
+  areas of one colour.
+  - Setting on, master `e93b1de4f`: 2,895 to 31,483 wrong pixels from the second FAST after each HALF, legible as the
+    menus and highlights shown before.
+  - Setting on, the fix `401d3853a`, two runs: at most 7 in Settings and 404 on Home (the cover's fine detail).
+  - Setting off: at most 6 and 298 on master, 7 and 361 with the fix. So the setting no longer shows on the glass.
 - The display simulator (2026-12-15) models that rule and can ask for the power-down after every refresh
   (`--power-down`, and the hand cases `fade-menu` and `fade-lend`). On the X4 with ping-pong on, the SDK before the fix
   fails 197 of 200 such walks (variant `A3`), the fixed one none. All other rows are the same on both, and without the
@@ -402,7 +409,6 @@ allowed.
 
 ## Open
 
-- **The power-down fix on the glass.** Not filmed yet with Sunlight Fading Fix on.
 - **A user-facing switch** for the trust, if a unit ever ghosts with it on. Not built: no such unit is known.
 - **The rest of S7:** the other drivers state their baseline (the X3's, the UltraChip X4s', the Picco's, the A4's,
   LovyanGFX's), and `fastRefreshNeedsHostFrame()` and `asyncRefreshHoldsFrameBuffer()` are answered from the driver
