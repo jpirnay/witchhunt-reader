@@ -62,6 +62,8 @@ Read the upgrade notes at the end of this section before you update.
   its part of the screen had, such as the previous chapter. **Settings → Controls →
   Gesture actions → Long tap on text** gives it another action, or the old one with **Zone's action**. Without a
   dictionary nothing changes.
+- **Word forms find the right word:** "hated" found "hat", "hoping" found "hop" and "notes" found "not" where the
+  dictionary has both.
 
 ### Footnotes
 
@@ -70,6 +72,8 @@ Read the upgrade notes at the end of this section before you update.
 - **A long note closed with a button set to Next Page** (#1117) stayed on the screen, and the press after it turned the
   page as well.
 - **The footnote list labels the keys** that move its selection (#1116).
+- **On touch boards, a link that is partly bold or italic, or longer than 31 characters, can be tapped**, and so can the
+  links after it on the page. The footnote list shows its text in full words again.
 
 ### Reading and menus
 
@@ -77,6 +81,8 @@ Read the upgrade notes at the end of this section before you update.
 - **A swipe up closes the light panel** (#1123), wherever it starts.
 - **All books in Reading Statistics has two tabs** (#1143): **Most read**, and **Recent** with the book read last first.
 - **One author, one row:** the Library's Authors tab listed "Terry Pratchett" and "Pratchett, Terry" apart.
+- **Cards from CrossPoint 1.5 to 2.0:** a book opens on the page it was left at. It could open at the end of the chapter,
+  and Home showed a random percentage.
 
 ### Power button
 
@@ -88,6 +94,12 @@ Read the upgrade notes at the end of this section before you update.
 
 - **OPDS 2 catalogs**, with their groups, covers, descriptions and search, beside OPDS 1.
 - **Relative links in a catalog** are followed from the catalog's own address, not from the server's root.
+- **A folder with a search of its own** opens as the folder, not as its search.
+- **Passwords of up to 255 characters**, for API tokens; 63 were too few.
+
+### Wi-Fi
+
+- **A restart while connecting**, which CrossPoint users reported after a time server did not answer, is ruled out.
 
 ### Languages
 
@@ -105,7 +117,8 @@ Read the upgrade notes at the end of this section before you update.
 ### Upgrade notes
 
 - **Check for updates on 2.51 to 2.57 installs 2.58.** On 2.38 to 2.50, install once by hand, as under 2.51.
-- **Your books are not laid out again**, and fonts are kept.
+- **Your books are not laid out again**, and fonts are kept. A chapter you opened before keeps its old link texts until it
+  is laid out again, for example after a change of font size.
 - **The Library's author index is made again once**, the first time you open New or Authors: 42 s for a full index of
   2,000 books on the X4 Pro, with the old list on screen meanwhile. No book is read again for it.
 - **Confirm in a dictionary definition** now selects a word. Hold it to switch to the next dictionary.
@@ -120,8 +133,10 @@ Read the upgrade notes at the end of this section before you update.
 ### With thanks to
 
 - **Uri Tauber** (crosspoint-reader #4063): looking up words inside a definition.
-- **Justin Mitchell** (crosspoint-reader #3629 and the Free-Ink SDK): OPDS 2, and the one-refresh text of the UC8279
-  panels.
+- **Justin Mitchell** (crosspoint-reader #3629, #4562 and the Free-Ink SDK): OPDS 2, the Wi-Fi restart, and the
+  one-refresh text of the UC8279 panels.
+- **Eszter Schuffert** (matcha-reader): the dictionary's word forms and the links with bold or italic text.
+- **minicx** (Free-Ink SDK #275): OPDS folders with a search of their own.
 - **CrossPoint's translators**, whose wording 26 of our languages now share.
 - **hqamen**, who reported the ghosting (#1115), tested build after build until Sunlight Fading Fix turned out to be the
   cause, and asked for the footnote fixes (#1116, #1117, #1118).
