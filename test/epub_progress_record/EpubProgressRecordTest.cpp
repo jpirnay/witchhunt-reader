@@ -78,6 +78,21 @@ TEST(EpubProgressRecord, ReadsEveryOlderSize) {
   EXPECT_FALSE(eight->paragraph.has_value());
 }
 
+// A card that comes from CrossPoint: bytes 6-9 are its text offset, here 0x00020164. Read as ours they were a book at
+// 100 % whose place is paragraph 513.
+TEST(EpubProgressRecord, OfACrossPointRecordOnlyThePageIsTaken) {
+  const uint8_t data[10] = {5, 0, 12, 0, 40, 0, 0x64, 0x01, 0x02, 0x00};
+  const auto record = EpubProgressRecord::decode(data, sizeof(data));
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(5, record->spineIndex);
+  EXPECT_EQ(12, record->page);
+  EXPECT_EQ(40, record->pageCount);
+  EXPECT_EQ(0, record->percent);
+  EXPECT_FALSE(record->paragraph.has_value());
+  EXPECT_FALSE(record->shown.has_value());
+  EXPECT_FALSE(record->visibleOffset.has_value());
+}
+
 EpubProgressRecord::Shown sampleShown() {
   EpubProgressRecord::Shown shown;
   shown.chapterPage = 314;  // above 255, like the fields above

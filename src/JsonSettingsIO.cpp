@@ -41,9 +41,10 @@ bool isButtonActionKey(const char* key) {
 }
 
 // Upper bound on any stored credential we will decode from JSON. A WPA passphrase
-// tops out at 63 characters (or a 64-hex-char PSK); server passwords get the same
-// generous cap. Anything longer is corrupt or hand-edited, and decoding it would
-// cost contiguous heap we can't spare.
+// tops out at 63 characters (or a 64-hex-char PSK); KOReader's password gets the
+// same generous cap, an OPDS server's its own (OpdsServerStore::MAX_PASSWORD_LENGTH),
+// for it may be an API token. Anything longer is corrupt or hand-edited, and
+// decoding it would cost contiguous heap we can't spare.
 constexpr size_t MAX_PASSWORD_LENGTH = 64;
 
 // Passwords are XORed with the key of the reader that saves them. opds.json and koreader.json
@@ -985,8 +986,8 @@ bool JsonSettingsIO::loadOpds(OpdsServerStore& store, const char* json, bool* ne
     // files written before obfuscation was added (or hand-edited JSON).
     bool ok = false;
     bool tooLong = false;
-    server.password = obfuscation::deobfuscateFromBase64(obj["password_obf"] | "", MAX_PASSWORD_LENGTH, &ok, &tooLong,
-                                                         key.decodeKey());
+    server.password = obfuscation::deobfuscateFromBase64(obj["password_obf"] | "", OpdsServerStore::MAX_PASSWORD_LENGTH,
+                                                         &ok, &tooLong, key.decodeKey());
     if (ok && !server.password.empty()) {
       hasObfuscatedPassword = true;
       allPlausible = allPlausible && obfuscation::plausiblePassword(server.password);
@@ -998,7 +999,7 @@ bool JsonSettingsIO::loadOpds(OpdsServerStore& store, const char* json, bool* ne
     }
     if (!ok || server.password.empty()) {
       server.password = obj["password"] | std::string("");
-      if (server.password.size() > MAX_PASSWORD_LENGTH) {
+      if (server.password.size() > OpdsServerStore::MAX_PASSWORD_LENGTH) {
         LOG_ERR("OPS", "Discarding oversized legacy password for server: %s", server.name.c_str());
         server.password.clear();
         if (needsResave) *needsResave = true;

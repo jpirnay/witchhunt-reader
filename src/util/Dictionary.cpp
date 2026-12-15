@@ -1093,14 +1093,32 @@ void Dictionary::stemVariants(const std::string& word, std::vector<std::string>&
   if (endsWith("'s")) add(word.substr(0, n - 2));
   if (endsWith("\xE2\x80\x99s")) add(word.substr(0, n - 4));  // U+2019 apostrophe
   if (endsWith("ies")) add(word.substr(0, n - 3) + "y");      // stories -> story
-  if (endsWith("es")) add(word.substr(0, n - 2));             // boxes -> box
-  if (endsWith("s")) add(word.substr(0, n - 1));              // dogs -> dog
+  // The lookup takes the first form the dictionary has, and a form cut too short is often a word of its own ("hated"
+  // found hat, "notes" found not). So the form the ending points to goes first.
+  // -es adds its e after ss, x, zz, ch and sh; elsewhere the e is mostly the word's own (notes, uses, toes).
+  const bool esAdded =
+      endsWith("sses") || endsWith("xes") || endsWith("zzes") || endsWith("ches") || endsWith("shes") || word == "does";
+  if (endsWith("es") && esAdded) add(word.substr(0, n - 2));  // boxes -> box
+  if (endsWith("s")) add(word.substr(0, n - 1));              // dogs -> dog, notes -> note
+  if (endsWith("es")) add(word.substr(0, n - 2));             // buses -> bus, heroes -> hero
+  // A stem that ends consonant, vowel, consonant doubles its last letter before -ed and -ing (hatted, hopping), so
+  // "hated" and "hoping" come from hate and hope. "visited" still finds visit: visite is no word.
+  // From matcha-reader commit 446d7faf by Eszter Schuffert; the -es order above is ours.
+  const auto isVowel = [](const char c) { return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u'; };
+  const auto droppedE = [&word, &isVowel](const size_t stemLen) {
+    if (stemLen < 3) return false;
+    const char last = word[stemLen - 1];
+    return !isVowel(last) && last != 'w' && last != 'x' && last != 'y' && isVowel(word[stemLen - 2]) &&
+           !isVowel(word[stemLen - 3]);
+  };
   if (endsWith("ed")) {
+    if (droppedE(n - 2)) add(word.substr(0, n - 1));                       // hated -> hate
     add(word.substr(0, n - 2));                                            // walked -> walk
     add(word.substr(0, n - 1));                                            // loved -> love
     if (n >= 4 && word[n - 3] == word[n - 4]) add(word.substr(0, n - 3));  // stopped -> stop
   }
   if (endsWith("ing")) {
+    if (droppedE(n - 3)) add(word.substr(0, n - 3) + "e");                 // hoping -> hope
     add(word.substr(0, n - 3));                                            // walking -> walk
     add(word.substr(0, n - 3) + "e");                                      // making -> make
     if (n >= 5 && word[n - 4] == word[n - 5]) add(word.substr(0, n - 4));  // running -> run

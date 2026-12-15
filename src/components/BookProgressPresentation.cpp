@@ -16,6 +16,7 @@
 #include "FinishedCoverMark.h"
 #include "KOReaderDocumentId.h"
 #include "ReadingStats.h"
+#include "activities/reader/EpubProgressRecord.h"
 #include "fontIds.h"
 
 namespace BookProgressPresentation {
@@ -116,10 +117,12 @@ int readPercent(const std::string& bookPath) {
 
   uint8_t data[7];
   const int dataSize = progressFile.read(data, 7);
+  const bool fromCrossPoint =
+      FsHelpers::hasEpubExtension(bookPath) && progressFile.size() == EpubProgressRecord::kCrossPointSize;
   progressFile.close();
 
-  if (dataSize < percentByteOffset + 1) {
-    return -1;  // old format (or pre-render placeholder) without the percent byte
+  if (dataSize < percentByteOffset + 1 || fromCrossPoint) {
+    return -1;  // old format (or pre-render placeholder, or CrossPoint's) without the percent byte
   }
 
   int percent = static_cast<int>(data[percentByteOffset]);

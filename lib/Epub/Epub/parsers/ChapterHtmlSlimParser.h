@@ -1117,6 +1117,12 @@ class ChapterHtmlSlimParser final : public Print {
   int footnoteLinkDepth = -1;
   FootnoteEntry currentFootnote = {};
   size_t currentFootnoteLinkTextLen = 0;
+  // Adds a piece of the link's text to currentFootnote.number, as the page sets it (text-transform): the reader looks
+  // for it among the page's words (LinkMarkerMatch). A nested tag ends a piece, so a run of spaces folds to one here,
+  // whichever pieces it spans, and the ends are trimmed at the link's end: "  [ 12 ] " -> "12", "Chapter " + "II" ->
+  // "Chapter II". Folding across pieces: matcha-reader commit a2948697 by Eszter Schuffert.
+  void appendLinkText(const char* s, int len);
+  void trimLinkText();
   // The link holds an image and leads to a document of the book: it is kept without text of its own (listed with the
   // footnote list's link label, STR_LINK), and the image is what a reader taps.
   bool currentFootnoteHoldsImage_ = false;
