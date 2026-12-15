@@ -259,7 +259,7 @@ void WeatherActivity::saveSleepImage() {
     LOG_ERR("WEA", "Could not write %s", kTmpPath);
     return;
   }
-  if (!FileReplace::replace(kTmpPath, SLEEP_IMAGE_PATH)) {
+  if (!FileReplace::replaceOwn(kTmpPath, SLEEP_IMAGE_PATH)) {
     LOG_ERR("WEA", "Could not replace %s", SLEEP_IMAGE_PATH);
     Storage.remove(kTmpPath);
     return;

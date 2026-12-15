@@ -26,4 +26,15 @@ inline constexpr char kAsideSuffix[] = ".old";
 // file of the user's. The log says which.
 bool replace(const char* fromPath, const char* destPath);
 
+// For a file only the firmware writes, whose <path>.old can be nothing but a replace() that a reset or a
+// power cut stopped half way. Not for one the user names: theirs may have a .old of its own.
+//
+// Without the new file in place the old one is the only copy, and goes back; beside it, it only wants
+// removing. True when the file went back, so a loader that found none can read it now.
+bool recover(const char* path);
+
+// recover(), then replace(), for the same files. A left-over .old made replace() refuse every later
+// save of the file, for good.
+bool replaceOwn(const char* fromPath, const char* destPath);
+
 }  // namespace FileReplace

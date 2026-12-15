@@ -74,7 +74,7 @@ bool replaceQueuedSleepEnter(const Subscriber& s, const std::string& path, const
   written = written && file.write(raw.data(), raw.size()) == raw.size();
   written = written && file.write(line.data(), line.size()) == line.size();
   if (file) written = file.close() && written;
-  if (!written || !FileReplace::replace(tmp.c_str(), path.c_str())) {
+  if (!written || !FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
     Storage.remove(tmp.c_str());
     LOG_ERR("PEVT", "%s: outbox rewrite failed", s.name);
     return false;
@@ -568,7 +568,7 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
       // beats losing one).
       const std::string tmp = path + ".tmp";
       if (!Storage.writeFile(tmp.c_str(), String(raw.c_str() + pos)) ||
-          !FileReplace::replace(tmp.c_str(), path.c_str())) {
+          !FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
         Storage.remove(tmp.c_str());
         LOG_ERR("PEVT", "%s: outbox rewrite failed", s.name);
       }

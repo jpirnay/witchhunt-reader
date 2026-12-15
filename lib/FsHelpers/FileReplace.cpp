@@ -46,4 +46,24 @@ bool replace(const char* fromPath, const char* destPath) {
   return true;
 }
 
+bool recover(const char* path) {
+  const std::string aside = std::string(path) + kAsideSuffix;
+  if (!Storage.exists(aside.c_str())) return false;
+  if (Storage.exists(path)) {
+    Storage.remove(aside.c_str());
+    return false;
+  }
+  if (!Storage.rename(aside.c_str(), path)) {
+    LOG_ERR("FRP", "Could not put %s back", aside.c_str());
+    return false;
+  }
+  LOG_INF("FRP", "%s is back, from a replace that was cut short", path);
+  return true;
+}
+
+bool replaceOwn(const char* fromPath, const char* destPath) {
+  recover(destPath);
+  return replace(fromPath, destPath);
+}
+
 }  // namespace FileReplace

@@ -303,7 +303,7 @@ constexpr char kKeyFileTmp[] = "/.crosspoint/ble-remotes.bin.tmp";
 // write over the other remotes' keys; `len` 0 when there is none.
 bool readKeyFile(uint8_t* data, size_t& len) {
   len = 0;
-  if (!Storage.exists(BleRemoteKeyFile::kPath)) return true;
+  if (!Storage.exists(BleRemoteKeyFile::kPath) && !FileReplace::recover(BleRemoteKeyFile::kPath)) return true;
   HalFile file;
   if (!Storage.openFileForRead("BLE", BleRemoteKeyFile::kPath, file)) return false;
   const size_t size = file.size();
@@ -352,7 +352,7 @@ bool saveKeys(const char* addr, const BleRemoteKeys::KeyTable& keys) {
       written = file.close() && written;
     }
   }
-  if (!written || !FileReplace::replace(kKeyFileTmp, BleRemoteKeyFile::kPath)) {
+  if (!written || !FileReplace::replaceOwn(kKeyFileTmp, BleRemoteKeyFile::kPath)) {
     LOG_ERR("BLE", "could not save %s", BleRemoteKeyFile::kPath);
     if (Storage.exists(kKeyFileTmp)) Storage.remove(kKeyFileTmp);
     return false;
