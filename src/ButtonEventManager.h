@@ -131,10 +131,13 @@ class ButtonEventManager {
   // default, both or neither on one key, so the two still agree. Same answer for both names of a pair.
   static bool shortGoesAheadOfDouble(Button button);
 
-  // Whether a reader activity is on top. Set once from main.cpp; until it is, every configured
-  // double action is assumed to apply and its key waits out the double-click window.
-  using ReaderOnTopQuery = bool (*)();
-  void setReaderOnTopQuery(ReaderOnTopQuery query) { readerOnTopQuery = query; }
+  // Whether the screen on top takes this reader-scoped action from this button: the question main.cpp asks before it
+  // hands the action over (ActivityManager::currentTakesButtonAction()). Asking only whether the reader was on top
+  // split a double press set to Footnotes into two short ones on the footnote list and the note it had opened. Set
+  // once from main.cpp; until it is, every configured double action is assumed to apply and its key waits out the
+  // double-click window.
+  using ReaderActionQuery = bool (*)(uint8_t action, Button button);
+  void setReaderActionQuery(ReaderActionQuery query) { readerActionQuery = query; }
 
   // Raw record of a button's press-down edges, for code that classifies taps itself instead of
   // consuming Short/Double events — ButtonNavigator's list paging, which must keep firing on the
@@ -164,7 +167,7 @@ class ButtonEventManager {
     return (forcedDoubleMask & ((1u << static_cast<int>(button)) | (1u << static_cast<int>(pairedAlias(button))))) != 0;
   }
 
-  ReaderOnTopQuery readerOnTopQuery = nullptr;
+  ReaderActionQuery readerActionQuery = nullptr;
 
   // The double action configured for a key. Up/Down answer with the PageBack/PageForward settings,
   // so both names of a physical key share one wait policy.

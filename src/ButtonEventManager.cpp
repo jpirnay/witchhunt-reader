@@ -44,11 +44,13 @@ bool ButtonEventManager::hasDoubleAction(const Button button) const {
     return true;
   }
   const uint8_t action = configuredDoubleAction(button);
-  // Outside the reader a reader-only double action falls through to the screen, so there is
-  // nothing to wait for (the default PAGE_BACK_10 / PAGE_FORWARD_10 on Left/Right).
-  const bool readerOnTop = readerOnTopQuery == nullptr || readerOnTopQuery();
+  // On a screen that does not take it, a reader-only double action falls through as the press it is, so there is
+  // nothing to wait for (the default PAGE_BACK_10 / PAGE_FORWARD_10 on Left/Right). Asked under the name the action
+  // is set for, so both names of a pair get one answer.
+  const Button named = button == Button::Up || button == Button::Down ? pairedAlias(button) : button;
+  const bool screenTakes = readerActionQuery == nullptr || readerActionQuery(action, named);
   return doubleActionNeedsWait(action != CrossPointSettings::BTN_DEFAULT,
-                               CrossPointSettings::isReaderScopedAction(action), readerOnTop);
+                               CrossPointSettings::isReaderScopedAction(action), screenTakes);
 }
 
 uint8_t ButtonEventManager::configuredAction(const Button button, const PressType type) {
