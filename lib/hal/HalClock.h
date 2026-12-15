@@ -28,6 +28,13 @@
 /// `now()` returns the best-effort epoch (0 if never synced).
 namespace HalClock {
 
+/// How long an NTP sync may hold its caller where no server answers.
+enum class NtpWait : uint8_t {
+  Full,   // the direct query (1 s at most), then the SNTP client (5 s at most)
+  Brief,  // the direct query only. A server set by name gets the client all the same: the query asks addresses only.
+          // Counts as no failure, so a flow that needs the time still makes its full attempt
+};
+
 /// Perform an NTP sync (requires WiFi to be connected).  Starts SNTP,
 /// waits up to 5 seconds for completion, then captures the result.
 /// Returns true if the sync succeeded.  `preferredServer` behaves as in the
@@ -40,7 +47,7 @@ bool syncNtp(const char* preferredServer = nullptr);
 /// anycast IP and pool.ntp.org are always registered as fallbacks. Passing
 /// nullptr uses only the built-in servers. The HAL takes the address as an
 /// argument rather than reading app settings, mirroring applyTimezone().
-bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer = nullptr);
+bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer = nullptr, NtpWait wait = NtpWait::Full);
 
 /// Apply timezone/DST rules from a POSIX TZ string, e.g. "CET-1CEST,M3.5.0,M10.5.0/3".
 ///
@@ -145,12 +152,14 @@ bool datesAuthoritativeForTls();
 /// the clock came from, once per peer and clock source.
 bool waiveCertificateDates(const char* peer);
 
-/// One SNTP attempt before a network flow's first TLS connect when the clock is
-/// not authoritative, however plausible it looks; none while an attempt failed
-/// in the last 10 minutes. Call it once WiFi is up. TLS does not depend on it
-/// (waiveCertificateDates()); it corrects the clock everything else reads.
-/// Returns whether the clock is authoritative afterwards.
-bool syncNtpIfSoftwareClock(const char* preferredServer = nullptr);
+/// One SNTP attempt when the clock is not authoritative, however plausible it
+/// looks; none while an attempt failed in the last 10 minutes. Every join on the
+/// WiFi screen makes one (WifiSelectionActivity::onComplete()), and the network
+/// flows that join otherwise before their first TLS connect. Call it once WiFi
+/// is up. TLS does not depend on it (waiveCertificateDates()); it corrects the
+/// clock everything else reads. Returns whether the clock is authoritative
+/// afterwards.
+bool syncNtpIfSoftwareClock(const char* preferredServer = nullptr, NtpWait wait = NtpWait::Full);
 
 /// True when an NTP sync failed in the last `withinMs` milliseconds.
 bool ntpFailedWithin(uint32_t withinMs);
@@ -191,10 +200,8 @@ void formatTime(char* buf, size_t bufSize, bool use24h);
 /// synced, or an empty string if not.
 void formatLogTime(char* buf, size_t bufSize);
 
-/// Tear down WiFi cleanly.  When skipNtpSync is false (default) and the
-/// clock is approximate, performs an opportunistic NTP sync before
-/// disconnecting — essentially free since we already have a connection.
-void wifiOff(bool skipNtpSync = false);
+/// Tear down WiFi cleanly: the SNTP client, the connection, the radio.
+void wifiOff();
 
 /// Apply a Unix timestamp (e.g., from a hotspot client upload).
 /// Only updates system clock if SNTP is not active (clock not synced from network).

@@ -197,9 +197,10 @@ callback behaviour, not just the logging.
   not help, since it measured the time since the last sync against that same clock. So every
   verified request (KOReader sync and HttpDownloader alike) waives notBefore/notAfter, and nothing
   else, unless the clock came from NTP in this boot or a hardware RTC
-  (`clock_authority::datesAuthoritative()`, `HalClock::waiveCertificateDates()`), and the KOReader
-  paths run SNTP first for such a clock (`HalClock::syncNtpIfSoftwareClock()`; not again within
-  10 minutes of a failure). The release log says so once per server and clock source:
+  (`clock_authority::datesAuthoritative()`, `HalClock::waiveCertificateDates()`). Such a clock is
+  synced at every join on the Wi-Fi screen, with one direct query of a second at most, and the
+  KOReader paths run SNTP first where it did not answer (`HalClock::syncNtpIfSoftwareClock()`; not
+  again within 10 minutes of a failure). The release log says so once per server and clock source:
   `[CLK] TLS host:443: certificate dates not checked (chain and name are): the clock, epoch N, is
   restored from NVS`; `[TLS] Ignoring certificate date error -150 at epoch N` when it mattered.
 

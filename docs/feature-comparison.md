@@ -152,7 +152,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Bluetooth: switching it on | ✅ Settings, or any button or gesture bound to Toggle Bluetooth Remote (which opens the pairing search when no remote is paired) | ✅ Settings, the reader menu, the quick-settings panel |
 | Bluetooth: reconnecting | ✅ whichever paired remote wakes first | ⚠️ only the one chosen remote |
 | Night mode (white on black) | ✅ Dark Mode, in the reader and every menu; on a schedule, from the light panel or the Picco's slide switch on the boards with a reading light | ✅ |
-| Clock on boards without a clock chip (X4) | ✅ software clock | ❌ boards with a clock chip only |
+| Clock on boards without a clock chip (X4) | ✅ software clock, set by every Wi-Fi connection | ❌ boards with a clock chip only |
 | Time zone | ✅ list of 86, or detected from the IP address | ⚠️ list with automatic daylight saving, no detection |
 | Weather panel (Open-Meteo forecast) | ✅ | ❌ |
 | Sleep screen: transparent overlay | ✅ PNG over the reader page | ✅ PNG or BMP over the screen or the cover |

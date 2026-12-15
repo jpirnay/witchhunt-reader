@@ -32,7 +32,7 @@ void radioOff() {
   const wifi_mode_t mode = WiFi.getMode();
   if (mode == WIFI_MODE_NULL) return;
   if (mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA) WiFi.softAPdisconnect(true);
-  HalClock::wifiOff(/*skipNtpSync=*/true);  // SNTP stop, disconnect, WIFI_OFF (esp_wifi_deinit, netifs destroyed)
+  HalClock::wifiOff();  // SNTP stop, disconnect, WIFI_OFF (esp_wifi_deinit, netifs destroyed)
 }
 
 }  // namespace

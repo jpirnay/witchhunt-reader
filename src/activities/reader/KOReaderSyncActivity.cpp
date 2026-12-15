@@ -1120,10 +1120,10 @@ void KOReaderSyncActivity::dropRadioForRemoteMapping() {
     return;
   }
   // The same full teardown the settings' network screens use: SNTP off, disconnect, WIFI_OFF
-  // (esp_wifi_stop + deinit + netif). No NTP here: the clock was settled before the GET.
+  // (esp_wifi_stop + deinit + netif).
   // wifiActivated stays set, so onExit still ends the session as after any other.
   KOReaderSyncClient::endPersistentSession();
-  HalClock::wifiOff(/*skipNtpSync=*/true);
+  HalClock::wifiOff();
   radioDroppedForMapping = true;
   logSyncMemSnapshot("after_wifi_down_before_remote_mapping");
 }

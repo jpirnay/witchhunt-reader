@@ -217,7 +217,8 @@ static void nvsWriteLastSyncTemp(const int32_t tempCenti) {
   }
 }
 
-// 0 when none was ever stored, which callers also read as "unknown" (see restore()).
+// clock_drift::kTempUnknown when none is stored: never was, stored as 0 (a failed read), or dropped by a sleep that
+// lost the time (saveBeforeSleep()).
 static int32_t nvsReadLastSyncTemp() {
   Preferences prefs;
   int32_t result = 0;
@@ -225,7 +226,7 @@ static int32_t nvsReadLastSyncTemp() {
     result = nvsReadFixed(prefs, NVS_TEMP_KEY, NVS_TEMP_FLOAT_KEY, 100, 0, clock_drift::kTempUnknown);
     prefs.end();
   }
-  return result;
+  return result != 0 ? result : clock_drift::kTempUnknown;
 }
 
 static void nvsWriteSyncTime(time_t syncEpoch) {
@@ -848,7 +849,7 @@ bool quickSntpQuery(const IPAddress* targets, size_t targetCount, int64_t& outEp
 
 }  // namespace
 
-bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer) {
+bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer, const NtpWait wait) {
   if (errorBuf && errorBufSize > 0) {
     errorBuf[0] = '\0';
   }
@@ -904,6 +905,9 @@ bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer) {
       setSystemClockUs(quickEpochUs);
       LOG_INF("CLK", "Quick SNTP: %s answered in %lu ms", quickSource.toString().c_str(), millis() - syncStartMs);
       synced = true;
+    } else if (wait == NtpWait::Brief && quickCount > 0) {
+      LOG_INF("CLK", "Quick SNTP: no usable answer after %lu ms", millis() - syncStartMs);
+      return false;
     } else {
       LOG_DBG("CLK", "Quick SNTP: no usable answer after %lu ms; falling back to the SNTP client",
               millis() - syncStartMs);
@@ -1031,7 +1035,14 @@ void saveBeforeSleep(bool keepLpAlive) {
   // Persist learned drift scale and last temperature to NVS so they survive
   // cold boot. We only write here (not periodically) to minimise flash wear.
   nvsWriteDriftScale(rtcDriftScaleMicro);
-  nvsWriteLastSyncTemp(rtcTempCenti);
+  // Without the LP timer the time asleep is lost, and the next NTP sync finds the clock that far behind: hours that the
+  // learner would take for temperature drift, pinning the scale to a limit. No temperature leaves it nothing to learn,
+  // and none is stored again before that sync has set the clock right and stored its own.
+  if (!keepLpAlive) {
+    nvsWriteLastSyncTemp(clock_drift::kTempUnknown);
+  } else if (nvsReadLastSyncTemp() != clock_drift::kTempUnknown) {
+    nvsWriteLastSyncTemp(rtcTempCenti);
+  }
   LOG_DBG("CLK", "Saved epoch %lld before sleep (driftScale=%ld/1000000)", (long long)rtcEpoch,
           static_cast<long>(rtcDriftScaleMicro));
 }
@@ -1152,7 +1163,7 @@ void restore() {
     rtcLpTimeUs = esp_clk_rtc_time();
     rtcSlowCal = esp_clk_slowclk_cal_get();
     rtcTempCenti = nvsReadLastSyncTemp();
-    if (rtcTempCenti == 0) {
+    if (rtcTempCenti == clock_drift::kTempUnknown) {
       rtcTempCenti = readChipTemperatureCenti();
     }
     rtcClockMagic = CLOCK_RTC_MAGIC;
@@ -1293,14 +1304,14 @@ bool waiveCertificateDates(const char* peer) {
 
 bool ntpFailedWithin(const uint32_t withinMs) { return ntpFailureSeen && millis() - lastNtpFailureMs < withinMs; }
 
-bool syncNtpIfSoftwareClock(const char* preferredServer) {
+bool syncNtpIfSoftwareClock(const char* preferredServer, const NtpWait wait) {
   if (!clock_authority::softwareClockNtpDue(clockSource, time(nullptr),
                                             ntpFailedWithin(clock_authority::kRetryAfterFailureMs))) {
     return datesAuthoritativeForTls();
   }
-  LOG_INF("CLK", "The clock is %s (epoch %lld): running SNTP before the first TLS connect",
-          clock_authority::describe(clockSource), static_cast<long long>(time(nullptr)));
-  syncNtp(preferredServer);
+  LOG_INF("CLK", "The clock is %s (epoch %lld): running SNTP", clock_authority::describe(clockSource),
+          static_cast<long long>(time(nullptr)));
+  syncNtp(nullptr, 0, preferredServer, wait);
   return datesAuthoritativeForTls();
 }
 
@@ -1375,10 +1386,7 @@ void formatLogTime(char* buf, size_t bufSize) {
   snprintf(buf, bufSize, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
 }
 
-void wifiOff(bool skipNtpSync) {
-  if (!skipNtpSync && isApproximate() && WiFi.getMode() == WIFI_STA && WiFi.status() == WL_CONNECTED) {
-    syncNtp();
-  }
+void wifiOff() {
   if (esp_sntp_enabled()) {
     esp_sntp_stop();
   }
@@ -1407,7 +1415,7 @@ bool applyClientTime(time_t timestamp) {
   }
 
   // If we're in STA mode (connected to WiFi as a regular station), don't apply
-  // client time — NTP sync is preferred and should happen soon.
+  // client time: the join asked NTP (WifiSelectionActivity::onComplete()).
   if (WiFi.getMode() == WIFI_STA) {
     LOG_INF("CLK", "In STA mode; not applying client time");
     return false;
