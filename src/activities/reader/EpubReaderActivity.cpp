@@ -938,7 +938,7 @@ void EpubReaderActivity::onExit() {
     const auto page = static_cast<uint16_t>(section->currentPage);
     saveProgress(currentSpineIndex, section->currentPage, section->pageCount, section->getParagraphIndexForPage(page),
                  shownProgress(), readingOffset());
-  } else {
+  } else if (!savePlaceInText()) {
     writeOwedPageSave();
   }
 
@@ -6793,6 +6793,21 @@ void EpubReaderActivity::writeOwedPageSave() {
   saveProgress(pendingProgressSave.spineIndex, pendingProgressSave.page, pendingProgressSave.pageCount);
 }
 
+bool EpubReaderActivity::savePlaceInText() {
+  // A chapter being laid out anew: its pages so far are of the new layout, the record on the card names one of the
+  // layout given up, and a book opened on that number is pages off. EEGO A4, 2026-12-16: left at page 181 of 323 right
+  // after a change from 17 to 15 pt, opened at page 181 of 256, some 40 pages on. The text is the same in both.
+  if (!epub || currentSpineIndex >= epub->getSpineItemsCount() || (section && !section->hasActiveBuild())) return false;
+  std::optional<NavigationTarget::AwaitedText> text = navTarget.awaitedText(currentSpineIndex);
+  if (!text && section && landedText_.spine == currentSpineIndex && landedText_.page == section->currentPage) {
+    text = {landedText_.offset, section->currentPage, shownPageCount()};  // the build has come to it
+  }
+  if (!text) return false;
+  pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // a page drawn before
+  saveProgress(currentSpineIndex, text->page, text->pageCount, std::nullopt, std::nullopt, text->offset);
+  return true;
+}
+
 void EpubReaderActivity::saveStateForRestart() {
   // Persist the live position only when it is authoritative. During a section (re)build
   // (readerPhase_ != READING, or section already reset for one) the saved navTarget has not
@@ -6804,8 +6819,10 @@ void EpubReaderActivity::saveStateForRestart() {
     // so it goes. A refused restart lets the reader carry on, and loop() would write it over this save; up to the
     // reboot, the RenderLock held here keeps loop() from writing it at all.
     pendingProgressSave.pending.store(false, std::memory_order_relaxed);
-    saveProgress(currentSpineIndex, section->currentPage, section->pageCount);
-  } else {
+    // A page laid out alone is up over a section of the layout before: the reader comes back to the new one.
+    saveProgress(currentSpineIndex, section->currentPage, section->pageCount, std::nullopt, std::nullopt,
+                 sectionStale() ? readingOffset() : std::nullopt);
+  } else if (!savePlaceInText()) {
     // progress.bin holds the correct value only once loop() has written the save posted for the page drawn last. A
     // turn across a spine boundary taken while that page went out comes here without that: the pass that drew it
     // posts its save after the waveform, the pass for the turn starts at once with no section, and its

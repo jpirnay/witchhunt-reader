@@ -150,4 +150,18 @@ struct EpubNavigationTarget {
     t.cachedPageCount = cachedPageCount;
     return t;
   }
+
+  // The text a target waits for while its chapter is being laid out, with the page that text was on last: what
+  // progress.bin says of a book left meanwhile. The page is of the layout given up, and the next open would go by its
+  // number in the new one. nullopt for any other target, one that still awaitsItsText() included: it came from such a
+  // record. `pageCount` 0 = unknown.
+  struct AwaitedText {
+    uint32_t offset = 0;
+    int page = 0;
+    int pageCount = 0;
+  };
+  [[nodiscard]] std::optional<AwaitedText> awaitedText(const int spineIndex) const {
+    if (kind != Kind::VisibleOffset) return std::nullopt;
+    return AwaitedText{visibleOffset, fallbackPage, cachedSpineIdx == spineIndex ? cachedPageCount : 0};
+  }
 };

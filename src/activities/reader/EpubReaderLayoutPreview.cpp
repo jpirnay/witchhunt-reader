@@ -295,7 +295,8 @@ std::optional<bool> EpubReaderActivity::turnFromPreview(const bool isForwardTurn
   } else {
     // The chapter is not laid out that far yet: it lands on the text once it is.
     const bool stale = sectionStale();
-    navTarget = NavigationTarget::makeVisibleOffset(isForwardTurn ? place.end : place.offset - 1);
+    aimAtPreviewedPlace();  // with the page it was on, for a book left before that (savePlaceInText)
+    navTarget.visibleOffset = isForwardTurn ? place.end : place.offset - 1;
     if (stale) section.reset();
   }
   layoutPreview_.reset();
