@@ -2,7 +2,7 @@
 
 A change on the reader bars' Layout tab shows on the page the reader has open before the chapter is laid out again:
 that one page is laid out, from its first word, and the bars fold to the row that was pressed so that it can be seen.
-The chapter follows once the bars close. This is the record of how that works and where it is not exact. The bars
+The chapter follows behind it, in idle time. This is the record of how that works and where it is not exact. The bars
 themselves are in [reader-bars.md](reader-bars.md).
 
 Code: `lib/Epub/Epub/PagePreview.{h,cpp}` (the page's place), `Section::setPagePreview()` and
@@ -30,9 +30,12 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
   or the tab bar was, so the band is never outside what the whole sheet covered.
 - **No fold** for Darkness, which the black and white page under the bars does not show, for a stepper at its end, or
   for a font that waits for the bars to close (the C3 boards).
-- **Closed,** the page stays up, with its gray, and the chapter is laid out anew behind it with no Indexing popup. A
-  turn before that is done waits for the layout to reach the text it goes to.
-- **Back at the values the tab was opened with,** the chapter's own page is drawn. Nothing is laid out.
+- **The chapter is laid out anew behind the page,** with no Indexing popup, as soon as the page is up, whether the bars
+  are still open or not. The next change gives that up and it begins again. Once it is done nothing on the panel
+  changes. A turn before that waits for the layout to reach the text it goes to.
+- **Back at the values the tab was opened with,** the chapter's own page is drawn and nothing is laid out, unless the
+  chapter has been finished in another layout since: then the page is laid out alone, and the first layout read from
+  the card.
 
 ## How it works
 
@@ -52,8 +55,15 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    answers the preview's page or the section's, and every place in the reader that loads the page on screen asks it:
    the render passes, the gray passes, the dictionary, the footnotes, the picture lane. Look-ahead builds and the next
    page's pre-render are off while the section is stale: they would work on the old layout.
-4. **After the bars** (`startRelayoutBehindPreview()`). Once the page is up and idle, the section is dropped and the
-   chapter laid out anew, sliced as any build, with the page left on the glass.
+4. **The chapter** (`startRelayoutBehindPreview()`). Once the page is up and idle, the section is dropped and the
+   chapter laid out anew, sliced as any build, with the page, and the bars over it, left on the glass. Done under the
+   bars, it draws nothing (`keepBuildPageOnScreen()`); closing them draws the page with its gray and has the next one
+   pre-rendered. A change that comes before that goes back to the last whole layout, which the card still has
+   (`goBackToWholeSection()`): the page is then laid out and drawn as at any other change, before the chapter begins
+   again. Begun in the same pass, the chapter held the page up by 0.2 s. Three things wait for the bars to close, since
+   no press could stop them (`relayoutMayStart()`): a chapter only a blocking build lays out, one whose build just
+   failed under the bars, and a glyph store that has to make room first, 1.6 s behind a popup for a wipe. The store's
+   table holds 32 faces, and every size of every style takes one.
 5. **Landing** (`previewedPageInSection()`, `LayoutPreviewPages`). The new layout's pages start elsewhere, so the page
    on screen lies across two of them. It stands for the page *before* the one that holds the next word: a turn forward
    then shows the next word, at the cost of lines read twice, half a page of them on average. A turn back goes to the
@@ -82,7 +92,11 @@ Xteink X3, the same day, the same book in Bookerly (TrueType), page 132 of 257: 
 before (14 to 16) and takes 916 ms now (14 to 15), 0.14 s of it the page's layout. The other rows took 0.9 s each, and
 five presses 0.2 s apart all counted. The page's layout uses about 22 KB of the lent framebuffer, also in a book with
 36 KB of CSS, where the heap kept 50 KB free throughout; looking for the page's place holds 8 KB until it is found. A
-turn asked for right after the bars had closed took 6.1 s.
+turn right after the bars had closed took 6.1 s while the chapter waited for that. With the chapter laid out under the
+bars it takes 0.9 s once that is done, 10 s after the change here, and 4.1 s when they close 3 s after the change. A
+press in the middle of it shows its page as soon as any other (0.56 s to the start of the refresh, against 0.58 s).
+The layout's file is the same, byte for byte, as one built with the bars closed. The lowest free heap was 13.6 KB,
+against 11.8 KB for the chapter's first open.
 
 ## Where it is not exact
 

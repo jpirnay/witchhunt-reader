@@ -102,6 +102,8 @@ class SdCardFontManager {
   // An Idle step would do work in the glyph store: room to make, or its use counts to take (TtfFontSet::needsIdleRoom).
   // Only under RenderLock.
   bool ttfNeedsIdleRoom() const;
+  // makeTtfRoom(Budget::Open) has room to make (TtfFontSet::needsOpenRoom). Only under RenderLock.
+  bool ttfNeedsOpenRoom() const;
   bool ttfLoaded() const { return ttfSet_ != nullptr; }
   // The loaded set, for the serial test API (CMD:TTF): nullptr when none is loaded or it is suspended. Only under
   // RenderLock, as every use of the set.

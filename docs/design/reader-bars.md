@@ -55,8 +55,8 @@ On the same screen Progress puts its values on one line (`stacksRows()`) and KOR
 ## The book laid out live under the bars (#749, #764)
 
 The reader draws the bars itself (`EpubReaderActivity::liveBars_`) and keeps running under them. A Layout change lays
-out the page on screen alone and folds the bars to the row pressed; the chapter follows once they close
-([layout-preview.md](layout-preview.md)). Until then each change laid the whole chapter out again (Background-C), and
+out the page on screen alone and folds the bars to the row pressed; the chapter follows behind it
+([layout-preview.md](layout-preview.md)). Before that each change laid the whole chapter out again (Background-C), and
 the page landed under the sheet when the build reached its text. That is still the way where the page's place in the
 chapter is not known, such as while the chapter is being built, and the figures below are from it. Either way the page
 is in black and white: no AA, gray canvas, pre-render, look-ahead or Indexing popup while the bars are open. A pass with

@@ -93,7 +93,7 @@ The **Layout** sheet adjusts the font and how the page is laid out, with the pag
 
 At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. A tap on the page, or **Up** or **Down**, brings the sheet and the bars back, as the line under the row says, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
 
-The rest of the chapter is laid out when the bars close, behind the page, and you can read on meanwhile. A page turn in the first few seconds may have to wait for it, and the next page may repeat some lines of the one you were on.
+The rest of the chapter is laid out behind the page while you look at it, and begins again with each change. A page turn within a few seconds of the last change may have to wait for it, and the next page may repeat some lines of the one you were on.
 
 On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on.
 

@@ -442,6 +442,8 @@ bool SdCardFontManager::setTtfBodySize(GfxRenderer& renderer, const uint8_t poin
 
 bool SdCardFontManager::ttfNeedsIdleRoom() const { return ttfSet_ && ttfSet_->needsIdleRoom(); }
 
+bool SdCardFontManager::ttfNeedsOpenRoom() const { return ttfSet_ && ttfSet_->needsOpenRoom(); }
+
 bool SdCardFontManager::makeTtfRoom(FlashGlyphStore::Budget budget, const std::function<void()>& onBusy) {
   return ttfSet_ && ttfSet_->makeRoom(budget, onBusy);
 }

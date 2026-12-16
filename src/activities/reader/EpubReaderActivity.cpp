@@ -2900,6 +2900,11 @@ void EpubReaderActivity::runCurrentSectionSlice() {
               static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
     }
     section->clearCache();
+    if (!retryIncremental && liveBarsOpen() && previewShown() && goBackToWholeSection()) {
+      // Nobody waits for it under the bars, which hold some of the heap and could not be used during a blocking build.
+      layoutPreview_->waitsForBars = true;
+      return;
+    }
     if (previewShown()) {
       // The page laid out alone stays up through the second build too.
       layoutPreview_->onGlass = buildDisplayedPage_ >= 0;
@@ -3104,10 +3109,22 @@ bool EpubReaderActivity::keepBuildPageOnScreen() {
   // their placeholders and is drawn again.
   const BuildPageOnScreen shown = buildPageOnScreen_;
   buildPageOnScreen_ = {};
-  if (!section || shown.spine != currentSpineIndex || shown.page != section->currentPage || shown.hasImages ||
-      uiOverPage() || liveOverlayOpen()) {
+  if (!section || shown.spine != currentSpineIndex || shown.page != section->currentPage || shown.hasImages) {
     return false;
   }
+  if (previewShown()) noteWholeSection();
+  if (liveBarsOpen() && previewShown()) {
+    // The page laid out alone, with the bars over it: the pass that takes them off draws it with its gray and has the
+    // next page pre-rendered. Whatever they painted since went out of the write buffer, which still holds it.
+    recoverSecondaryBufferIfNeeded(HalDisplay::WriteBufferHolds::DisplayedFrame);
+    lastRenderedSpineIndex_ = currentSpineIndex;
+    lastRenderedPageIndex_ = section->currentPage;
+    lastRenderedPageCount_ = section->pageCount;
+    LOG_INF("ERS", "Spine %d laid out anew under the bars; the page stands for page %d of %u", currentSpineIndex,
+            section->currentPage + 1, section->pageCount);
+    return true;
+  }
+  if (uiOverPage() || liveOverlayOpen()) return false;
   // What the render would have done first: the build is over, so its borrowed buffer goes back (the AA pass needs it).
   // As the page on the glass where it was the last push: the deferred pass's lend and cleanup keep it, and the next
   // turn can go one-pass, where a return seeded from an unknown frame left that turn two passes.
@@ -8008,7 +8025,7 @@ bool EpubReaderActivity::hasPendingBackgroundWork() {
   if (section && section->hasActiveBuild()) return true;
   if (backgroundBuildState_ == BackgroundBuildState::Building) return true;
   if (layoutPreview_ && layoutPreview_->state == LayoutPreview::Place::Looking) return true;
-  if (sectionStale() && !liveOverlayOpen()) return true;  // the chapter is about to be laid out anew
+  if (sectionStale() && relayoutMayStart()) return true;  // the chapter is about to be laid out anew
   // The look-ahead and the glyph store's room wait while the live bars are open (lookAheadMayRun).
   if (!epub || !section || readerPhase_ != ReaderPhase::READING || backgroundWorkSuspended_ || liveOverlayOpen())
     return false;

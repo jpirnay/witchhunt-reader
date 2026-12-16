@@ -547,7 +547,9 @@ TEST_F(TtfFontTest, AStoreMarkedFullActsAsAFullOneAndIsCounted) {
   expectDrawnAs(reference(files[kRegular].bytes, 'B', TtfFont::kMaxPointSize), *font, kRegular,
                 font->glyph(kRegular, 'B'));
   EXPECT_TRUE(font->ringMode());  // drawn, not stored
+  EXPECT_TRUE(font.set->needsOpenRoom());
   ASSERT_TRUE(font.set->makeRoom(FlashGlyphStore::Budget::Open));
+  EXPECT_FALSE(font.set->needsOpenRoom());
   EXPECT_FALSE(font->ringMode());
   EXPECT_EQ(before.rooms + 1, TtfFontSet::storeEvents().rooms);
   EXPECT_EQ(before.wipes, TtfFontSet::storeEvents().wipes);
@@ -648,14 +650,18 @@ TEST_F(TtfFontTest, AnIdleStepLeavesAPendingWipeToTheNextOpen) {
   EXPECT_EQ(0, busy);
   EXPECT_TRUE(font->ringMode());
   EXPECT_TRUE(font.set->stats().wipePending);
+  EXPECT_FALSE(font.set->needsIdleRoom());
+  EXPECT_TRUE(font.set->needsOpenRoom());
   EXPECT_TRUE(font.set->makeRoom(FlashGlyphStore::Budget::Open, [this] { ++busy; }));
   EXPECT_EQ(1, busy);
   EXPECT_FALSE(font->ringMode());
   EXPECT_FALSE(font.set->stats().wipePending);
+  EXPECT_FALSE(font.set->needsOpenRoom());
 }
 
 TEST_F(TtfFontTest, MakingRoomWithoutAStoreDoesNothing) {
   TtfFontSet closed(flash);
+  EXPECT_FALSE(closed.needsOpenRoom());
   EXPECT_FALSE(closed.makeRoom(FlashGlyphStore::Budget::Open));
 }
 

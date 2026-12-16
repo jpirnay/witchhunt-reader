@@ -14,6 +14,8 @@
 #include "LayoutPreview.h"
 #include "LayoutPreviewPages.h"
 #include "ReaderBarsController.h"
+#include "SdCardFontGlobals.h"
+#include "SdCardFontSystem.h"
 #include "activities/RenderLock.h"
 
 namespace {
@@ -68,6 +70,42 @@ bool EpubReaderActivity::beginPreview(const ReaderLayoutValues& sectionValues) {
     }
   }
   layoutPreview_ = std::move(preview);
+  noteWholeSection();
+  return true;
+}
+
+void EpubReaderActivity::noteWholeSection() {
+  if (!layoutPreview_ || !section || section->hasActiveBuild() || sectionStale()) return;
+  layoutPreview_->whole.reset();
+  const Section::BuildParams params = makeSectionBuildParams();
+  // The settings have moved on where a press came before the tab's first idle step.
+  if (Section::layoutFingerprintFor(params) != section->layoutFingerprint()) return;
+  layoutPreview_->whole =
+      LayoutPreview::Whole{layoutPreview_->sectionValues, params, section->currentPage, layoutPreview_->pageIsSections};
+}
+
+bool EpubReaderActivity::goBackToWholeSection() {
+  if (!layoutPreview_ || !layoutPreview_->whole) return false;
+  const LayoutPreview::Whole whole = *layoutPreview_->whole;
+  auto loaded = makeUniqueNoThrow<Section>(epub, currentSpineIndex, renderer);
+  section.reset();  // the layout under way, out of the buffer lent to it
+  if (!loaded || !loaded->loadSectionFile(whole.params) || whole.page < 0 || whole.page >= loaded->pageCount) {
+    LOG_INF("ERS", "Layout preview: the layout before is not on the card any more");
+    layoutPreview_->whole.reset();
+    return false;
+  }
+  section = std::move(loaded);
+  section->currentPage = whole.page;
+  layoutPreview_->sectionValues = whole.values;
+  layoutPreview_->page = whole.page;
+  layoutPreview_->pageIsSections = whole.pageIsSections;
+  anchorNavTargetToCurrentPage();
+  readerPhase_ = ReaderPhase::READING;
+  backgroundBuildPercent_ = -1;
+  buildPageOnScreen_ = {};
+  oweBuildPageAfterOverlay();
+  // Nothing drew since the last push: the build has its own memory, and the bars push whatever they draw.
+  recoverSecondaryBufferIfNeeded(HalDisplay::WriteBufferHolds::DisplayedFrame);
   return true;
 }
 
@@ -116,9 +154,11 @@ bool EpubReaderActivity::previewLayoutChange(const ReaderLayoutValues& before) {
   if (!beginPreview(before) || !lookForPreviewPlace(0) || !atPreviewedPlace()) return false;
   layoutPreview_->wanted = effectiveLayoutValues();
   if (sectionStale() && section->hasActiveBuild()) {
-    // Still being laid out for the change before this one. The next pass lays the page out, then begins again.
-    aimAtPreviewedPlace();
-    section.reset();
+    // Still being laid out for the change before this one: given up, and begun again once this one's page is up.
+    if (!goBackToWholeSection()) {
+      aimAtPreviewedPlace();
+      section.reset();
+    }
   }
   if (liveBarsOpen()) liveOverlayPageOwed_ = true;
   oweBuildPageAfterOverlay();
@@ -214,14 +254,25 @@ void EpubReaderActivity::aimAtPreviewedPlace() {
   layoutPreview_->page = LayoutPreview::kNoPage;
 }
 
+bool EpubReaderActivity::relayoutMayStart() const {
+  if (!liveBarsOpen()) return !uiOverPage();
+  // Under the bars it is given up at the next change (previewLayoutChange). What could not be waits for them to close:
+  // a chapter that only a blocking build lays out (chooseSectionBuildMode), and the glyph store's room, made before any
+  // build, a wipe's seconds of it behind a popup. And what failed under them already.
+  return !bookSearchShown() && layoutPreview_ && !layoutPreview_->waitsForBars && renderer.hasSecondaryBuffer() &&
+         forceBlockingBuildSpine_ != currentSpineIndex && !sdFontSystem.ttfNeedsOpenRoom();
+}
+
 bool EpubReaderActivity::startRelayoutBehindPreview() {
-  if (!sectionStale() || !previewShown() || uiOverPage() || overlayLeftOnPanel_ || renderer.isRefreshPending() ||
-      isUpdateSuperseded() || lastRenderedSpineIndex_ != currentSpineIndex ||
-      lastRenderedPageIndex_ != section->currentPage) {
+  // The bars first, and the page under them, as their last input left them: the build then has them on the glass.
+  if (!sectionStale() || !previewShown() || !relayoutMayStart() || liveLayoutOwed_ || liveOverlayStale_ ||
+      liveOverlayPageOwed_ || overlayLeftOnPanel_ || renderer.isRefreshPending() || isUpdateSuperseded() ||
+      lastRenderedSpineIndex_ != currentSpineIndex || lastRenderedPageIndex_ != section->currentPage) {
     return false;
   }
   LOG_INF("ERS", "Laying spine %d out anew behind the page laid out alone", currentSpineIndex);
   layoutPreview_->onGlass = true;
+  layoutPreview_->waitsForBars = false;
   aimAtPreviewedPlace();
   section.reset();
   requestUpdate();

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 #include "ReaderLayoutControls.h"
 #include "ReaderLayoutValues.h"
@@ -13,9 +14,9 @@
 // (docs/design/layout-preview.md).
 //
 // A change shows on the page the reader has open: that one page is laid out from its place in the chapter, and the
-// chapter's own section stays as it is under the bars. Once they close and the page is on the glass, the chapter is
-// laid out anew behind it, and the page goes on standing for the one of the new layout it lies on (`page`) until the
-// reader turns it.
+// chapter's own section stays as it is. Once the page is on the glass, under the bars or not, the chapter is laid out
+// anew behind it, and the page goes on standing for the one of the new layout it lies on (`page`) until the reader
+// turns it.
 //
 // Owned by EpubReaderActivity (layoutPreview_), read and changed under the render lock.
 struct LayoutPreview {
@@ -35,6 +36,17 @@ struct LayoutPreview {
   std::unique_ptr<PagePreviewFinder> finder;  // while Looking
   PagePreview place;                          // once Found
 
+  // The last layout the chapter's section had whole, and the page in it. A change that comes while the chapter is laid
+  // out anew gives that up and has this one from the card again: its page goes up as at any change, and the chapter
+  // waits for idle time once more (EpubReaderActivity::goBackToWholeSection). None where its key is not known.
+  struct Whole {
+    ReaderLayoutValues values;
+    Section::BuildParams params;
+    int page = kNoPage;
+    bool pageIsSections = true;
+  };
+  std::optional<Whole> whole;
+
   // What the chapter's section is laid out with, and what the page is to be.
   ReaderLayoutValues sectionValues;
   ReaderLayoutValues wanted;
@@ -42,6 +54,8 @@ struct LayoutPreview {
   std::unique_ptr<Section> laidOut;
   ReaderLayoutValues laidOutValues;
   uint32_t laidOutKey = 0;  // Section::layoutFingerprintFor of the whole of its parameters
+  // Laying the chapter out anew failed under the bars: it is tried again once they close, with the heap they held.
+  bool waitsForBars = false;
   // Nothing is over it on the panel as the chapter is about to be laid out anew: the build leaves it there.
   bool onGlass = false;
 

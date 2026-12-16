@@ -17,11 +17,11 @@ Status: open items as of 2026-11-23.
 
 The reader bars and their live Layout tab shipped (#747-#764); what they do and why is in
 [../design/reader-bars.md](../design/reader-bars.md). A change shows on the page alone, laid out from its place in the
-chapter, and the chapter follows once the bars close: [../design/layout-preview.md](../design/layout-preview.md).
+chapter, and the chapter follows behind it: [../design/layout-preview.md](../design/layout-preview.md).
 
 **Open.**
-- **A page turn right after the bars close waits** for the chapter's new layout to reach the text it goes to, as long
-  as every change used to take. The next page could be laid out alone too, from where the first ends
+- **A page turn within seconds of the last change waits** for the chapter's new layout to reach the text it goes to:
+  up to as long as every change used to take. The next page could be laid out alone too, from where the first ends
   (`PagePreview::end`); not tried.
 - **The book's settings are saved at each change, before the font is looked up,** about 0.2 s: `applyReaderLayout()`
   saves the settings (`SETTINGS.saveToFile()`) or the book's overrides (`RECENT_BOOKS.setReaderOverrides()`) before

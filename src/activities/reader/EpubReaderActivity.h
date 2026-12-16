@@ -1472,8 +1472,15 @@ class EpubReaderActivity final : public Activity {
   void dropPreview();
   // The next section is the preview's chapter laid out anew, and its place there the target.
   void aimAtPreviewedPlace();
-  // In idle time, the bars closed and the page on the glass: the chapter is laid out anew. True when that has begun.
+  // In idle time, the page on the glass: the chapter is laid out anew, under the bars as well, so that the next page is
+  // there when they close; the next change gives it up (previewLayoutChange). True when that has begun.
   bool startRelayoutBehindPreview();
+  // What is over the page leaves room for it (hasPendingBackgroundWork asks too).
+  bool relayoutMayStart() const;
+  // The section, laid out whole, is what the next such change goes back to, and going back to it: the layout under way
+  // given up, the section before it from the card. False where that one is not to be had; the section is gone then.
+  void noteWholeSection();
+  bool goBackToWholeSection();
   // The page of the section, or of its running build, an offset of the chapter's visible text falls on.
   std::optional<int> sectionPageAt(uint32_t offset) const;
   // The page of the new layout that the preview's stands for (LayoutPreviewPages::pageAfter, less one), once the build
