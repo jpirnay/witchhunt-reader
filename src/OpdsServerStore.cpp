@@ -51,7 +51,7 @@ bool OpdsServerStore::saveToFile() const {
 }
 
 bool OpdsServerStore::loadFromFile() {
-  if (Storage.exists(OPDS_FILE_JSON)) {
+  if (Storage.savedFileExists(OPDS_FILE_JSON)) {
     String json = Storage.readFile(OPDS_FILE_JSON);
     if (json.isEmpty()) {
       LOG_ERR("OPS", "Failed to parse %s", OPDS_FILE_JSON);
