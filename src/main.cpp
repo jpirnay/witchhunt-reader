@@ -1871,6 +1871,13 @@ void setup() {
     return;
   }
 
+  // Past the last sleep that leaves the screen as it is, so the panel may start, beside the card and the settings
+  // where the board can do that; setupDisplayAndFonts() waits for the rest of it. Not in the sleep-events boot, which
+  // sends its events and goes to sleep again without the display.
+  const bool sleepEventsBoot = silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS ||
+                               silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT;
+  if (!sleepEventsBoot) display.startBesideCard();
+
   // Recovery firmware mode: hold left side button (BTN_UP) together with the power button at
   // boot to skip directly to the SD-card firmware update screen. Useful on devices where USB
   // flashing has been locked down (e.g. recent X3 firmware).
@@ -2024,8 +2031,7 @@ void setup() {
   // First serial output only here to avoid timing inconsistencies for power button press duration verification
   LOG_DBG("MAIN", "Starting CrossPoint version " CROSSPOINT_VERSION);
   logStartupMemory("before_display_fonts");
-  if (silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS ||
-      silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT) {
+  if (sleepEventsBoot) {
     sendSleepEventsThenSleep(silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT,
                              powerReleasedAtSleepEventsRestart);
   }
