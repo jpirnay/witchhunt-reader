@@ -1821,6 +1821,10 @@ void EpubReaderActivity::suspendBackgroundWork() {
     RenderLock lock(*this);
     if (backgroundWorkSuspended_) return;
     backgroundWorkSuspended_ = true;
+    // The page on the panel back in the write buffer, where the next one was pre-rendered. Before the borrow is given
+    // back: the secondary comes back as a copy of the write buffer, and what is painted over the page takes it from
+    // there (openFootnoteSheet). The footnote sheet stood on the next page while the next chapter was built (X3).
+    if (preRenderedPage.ready) redrawVisibleFrame();
     // endBackgroundBorrow(), NOT resetBackgroundBuild(). This releases what is
     // actually large — the lent 48 KB region and the build arena inside it —
     // and aborts only a build that is still live, which is resumable by design:
@@ -1837,10 +1841,7 @@ void EpubReaderActivity::suspendBackgroundWork() {
     endBackgroundBorrow(/*preemption=*/false);
     // Discard the pre-rendered next page: it lives in the WRITE framebuffer
     // (renderPageContentOnly draws there, not into the secondary), which is exactly
-    // what the overlay is about to draw over. The page on the panel goes back there: an overlay
-    // painted over it (the footnote sheet) finds no copy of it at the display after a build that
-    // borrowed the secondary, and stood on the next page.
-    if (preRenderedPage.ready) redrawVisibleFrame();
+    // what the overlay is about to draw over.
     preRenderedPage = {};
   }
   LOG_INF("ERS", "Background work suspended for an overlay (dictionary, search)");
