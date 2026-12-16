@@ -4,11 +4,13 @@
 // What it holds: every control lies on a bar and on the screen; a strip of the page stays in view between the bars;
 // each action is there once; the top bar's controls keep clear of each other; touch boards get finger-sized Progress
 // buttons; and onBars() answers for exactly the bars, so a tap on the page between them closes them and a tap on a
-// control does not. The touch boards are laid out with the light's button, which every lit board has.
+// control does not. The touch boards are laid out with the light's button, which every lit board has. Folded to a row
+// of the Layout sheet, the bars are that row where it was and nothing else.
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -66,7 +68,8 @@ struct Laid {
   bool overflowed = false;
 };
 
-Laid layOut(const Board& board, const bool sideways, const rb::Panel panel) {
+Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
+            const int8_t foldedRow = ReaderLayoutSheet::kAllRows) {
   LineTarget target(board.small, board.body, board.title);
   const fui::ThemeTokens tokens = fui::themeTokensForLineHeight(board.body);
   fui::DeviceContext device;
@@ -83,6 +86,7 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel) {
   laid.model.title = "A Rather Long Book Title That Will Not Fit";
   laid.model.showLight = board.touch;
   laid.model.panel = panel;
+  laid.model.foldedRow = foldedRow;
   laid.model.bookLabel = "Book";
   laid.model.bookValue = "47%";
   laid.model.chapterLabel = "Chapter";
@@ -496,4 +500,92 @@ TEST(ReaderBarsLayout, CoversAnswersForEveryRowOfTheOldBars) {
       EXPECT_TRUE(pageOwed);
     }
   }
+}
+
+namespace {
+
+// Every row of the Layout sheet on every board that has it: the bars whole, and folded to that row.
+template <typename Check>
+void forEveryFold(Check check) {
+  for (const Board& board : BOARDS) {
+    for (const bool sideways : {false, true}) {
+      const Laid whole = layOut(board, sideways, rb::Panel::Layout);
+      if (!rb::layoutFits(whole.metrics, whole.area.height)) continue;
+      const uint8_t rows = ReaderLayoutSheet::rowCount(whole.metrics.sheet);
+      for (uint8_t row = 0; row < rows; ++row) {
+        SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways, row " : " upright, row ") + std::to_string(row));
+        check(whole, layOut(board, sideways, rb::Panel::Layout, static_cast<int8_t>(row)), row);
+      }
+    }
+  }
+}
+
+}  // namespace
+
+// The finger that pressed a control finds it where it was, and nothing else of the bars takes a tap.
+TEST(ReaderBarsLayout, AFoldedSheetKeepsItsRowInPlace) {
+  forEveryFold([](const Laid& whole, const Laid& folded, const uint8_t row) {
+    ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
+    const fui::Rect sheet = rb::sheetRect(whole.area, whole.model, whole.metrics);
+    const uint8_t count = ReaderLayoutSheet::targets(sheet, whole.metrics.sheet, all);
+    std::vector<ReaderLayoutSheet::Target> wanted;
+    std::copy_if(all, all + count, std::back_inserter(wanted), [&](const auto& t) { return t.row == row; });
+    ASSERT_FALSE(wanted.empty());
+    ASSERT_EQ(folded.hits.size(), wanted.size());
+    for (size_t i = 0; i < wanted.size(); ++i) {
+      EXPECT_EQ(folded.hits[i].action, ReaderLayoutSheet::ACTION_SHEET);
+      EXPECT_EQ(folded.hits[i].value, wanted[i].value);
+      EXPECT_EQ(folded.hits[i].rect.x, wanted[i].rect.x);
+      EXPECT_EQ(folded.hits[i].rect.y, wanted[i].rect.y);
+      EXPECT_EQ(folded.hits[i].rect.width, wanted[i].rect.width);
+      EXPECT_EQ(folded.hits[i].rect.height, wanted[i].rect.height);
+    }
+  });
+}
+
+TEST(ReaderBarsLayout, AFoldedSheetLeavesThePageAroundItsRow) {
+  forEveryFold([](const Laid&, const Laid& folded, uint8_t) {
+    const fui::Rect band = rb::foldRect(folded.area, folded.model, folded.metrics);
+    EXPECT_GE(band.y, 0);
+    EXPECT_LE(band.bottom(), folded.area.bottom());
+    for (const auto& hit : folded.hits) {
+      EXPECT_GT(hit.rect.y, band.y + folded.metrics.rule);
+      EXPECT_LT(hit.rect.bottom(), band.bottom() - folded.metrics.rule);
+    }
+    // Two thirds of the screen at the least, also where the whole sheet leaves none (the Murphy, 240 px wide).
+    EXPECT_LE(band.height * 3, folded.area.height);
+    for (int y = 0; y < folded.area.height; ++y) {
+      EXPECT_EQ(rb::onBars(folded.area, folded.model, folded.metrics, folded.area.width / 2, y),
+                y >= band.y && y < band.bottom())
+          << y;
+    }
+  });
+}
+
+// Folding uncovers the page, which is then drawn again; unfolding paints over it.
+TEST(ReaderBarsLayout, TheWholeSheetCoversTheFoldedOne) {
+  forEveryFold([](const Laid& whole, const Laid& folded, const uint8_t row) {
+    const int16_t height = whole.area.height;
+    EXPECT_TRUE(rb::covers(whole.model, folded.model, whole.metrics, height));
+    EXPECT_FALSE(rb::covers(folded.model, whole.model, whole.metrics, height));
+    EXPECT_TRUE(rb::covers(folded.model, folded.model, whole.metrics, height));
+    rb::Model other = folded.model;
+    other.foldedRow = static_cast<int8_t>(row == 0 ? 1 : 0);
+    EXPECT_FALSE(rb::covers(folded.model, other, whole.metrics, height));
+    const fui::Rect band = rb::foldRect(folded.area, folded.model, folded.metrics);
+    const fui::Rect bottom = rb::bottomRect(whole.area, whole.model, whole.metrics);
+    EXPECT_GE(band.y, bottom.y);
+    EXPECT_LE(band.bottom(), bottom.bottom());
+  });
+}
+
+// The fold opens on the row of the press, found by what the press fired.
+TEST(ReaderBarsLayout, EveryPressOfTheSheetHasItsTarget) {
+  const Laid laid = layOut(BOARDS[0], false, rb::Panel::Layout);
+  ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
+  const uint8_t count =
+      ReaderLayoutSheet::targets(rb::sheetRect(laid.area, laid.model, laid.metrics), laid.metrics.sheet, all);
+  for (int16_t i = 0; i < count; ++i) EXPECT_EQ(ReaderLayoutSheet::targetOf(all, count, all[i].value), i);
+  EXPECT_EQ(ReaderLayoutSheet::targetOf(all, count, ReaderLayoutSheet::stepValue(ReaderLayout::Control::Count, true)),
+            -1);
 }

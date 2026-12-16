@@ -10,6 +10,7 @@
 
 class GfxRenderer;
 class MappedInputManager;
+class Page;
 
 // The reader bars: a top bar (back out of the book, its title, the page's star, the reading light where the board has
 // one) and a tab bar
@@ -31,7 +32,10 @@ class MappedInputManager;
 // The bars draw over the page and keep no copy of it: a C3 has no 48 KB to spare for one. Back, a tap on the page, and
 // a panel closing (its tab again, or Back while it is open) close them, and the reader draws the page afresh. Another
 // panel's tab switches to it in place; where the new bars leave part of the old panel showing, the reader draws the
-// page again under them (Event::RedrawPage).
+// page again under them (takePageOwed).
+//
+// A press on the Layout sheet that lays the page out differently folds the bars to the row pressed, which stays where
+// it is: the page shows the change. Its controls go on working. A tap on the page, or Up or Down, brings the rest back.
 //
 // Keys work on every board, so the X3 and X4 reach all of it: Left/Right along a row and round its ends, Up/Down
 // between the rows as they lie on screen, Confirm to act, Back to close. On a touch board the keys' cursor stays hidden
@@ -65,9 +69,9 @@ class ReaderBarsController final : private UiAppHost {
     bool hasLight = false;
   };
 
-  // What one input pass asks of the host: nothing, a redraw, a redraw with the page under the bars drawn again (they
-  // shrank), the Layout tab's values applied, or the bars gone, result() saying what the reader does next.
-  enum class Event : uint8_t { None, Redraw, RedrawPage, LayoutChanged, Closed };
+  // What one input pass asks of the host: nothing, a redraw, the Layout tab's values applied, or the bars gone,
+  // result() saying what the reader does next.
+  enum class Event : uint8_t { None, Redraw, LayoutChanged, Closed };
 
   ReaderBarsController(GfxRenderer& renderer, Info info);
 
@@ -77,6 +81,11 @@ class ReaderBarsController final : private UiAppHost {
   void begin(bool touch, bool fontWaits);
   void end();
   Event loop(MappedInputManager& mappedInput);
+  // With the event loop() just gave, the bars shrank: the page they uncovered is drawn again under them.
+  bool takePageOwed();
+  // The page the bars are about to be drawn over, its top at `pageY`, its lines `lineHeight` high: folded, they cover
+  // no line of it by half. Under the render lock.
+  void fitToPage(const Page& page, int pageY, int lineHeight);
   // Paints the bars into the frame being drawn. No refresh: the host's.
   void draw();
   const ReaderBarsResult& result() const { return result_; }
@@ -113,6 +122,11 @@ class ReaderBarsController final : private UiAppHost {
   ReaderLayoutValues layout{};
   bool thisBookOnly = false;
   int16_t layoutFocus = 0;
+  // The bars are folded to this row of the Layout sheet (ReaderBarsLayout::Model::foldedRow), and cover this much of
+  // the page beside it.
+  int8_t foldedRow = ReaderLayoutSheet::kAllRows;
+  int16_t foldAbove = 0;
+  int16_t foldBelow = 0;
   // Set once in begin(): the faces do not change while the bars are open, and the loop task's tap test reads them.
   ReaderBarsLayout::Metrics metrics{};
   freeink::ui::Rect area{};
@@ -136,8 +150,12 @@ class ReaderBarsController final : private UiAppHost {
 
   static void onAction(const freeink::ui::ActionEvent& event, void* user);
   void pressButton(ReaderBarsLayout::Button button);
-  // An ACTION_SHEET target's value (ReaderLayoutSheet): the font, "This book only", a control stepped.
+  // An ACTION_SHEET target's value (ReaderLayoutSheet): the font, "This book only", a control stepped. Folds the bars
+  // to its row where the page comes out differently.
   void pressSheet(int16_t value);
+  void fold(int16_t value);
+  // Back to the whole sheet and the bars. False when they were not folded.
+  bool unfold();
   void nextFont();
   static std::string fontOptionLabel(uint8_t font);
 
@@ -147,7 +165,7 @@ class ReaderBarsController final : private UiAppHost {
   bool fontPending() const { return fontWaits_ && layout.font != info.bookValues.font; }
   // What the last input pass did, for loop() to report; and the result once the bars closed.
   bool redraw_ = false;
-  // A switch of panel uncovered part of the page: the reader draws it again under the bars.
+  // Part of the page came out from under them (takePageOwed).
   bool pageOwed_ = false;
   bool layoutChanged_ = false;
   bool closed_ = false;

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "MappedInputManager.h"
+#include "PageLineCover.h"
 #include "ReaderLayoutControls.h"
 #include "SdCardFontGlobals.h"
 #include "SerialTestApi.h"
@@ -81,6 +82,9 @@ void ReaderBarsController::appendDebugState(std::string& out) const {
 #if SERIAL_TEST_API
   // The Layout tab's values: what a device test checks a press against. Release builds keep the short reply.
   if (panel != Panel::Layout) return;
+  if (foldedRow != ReaderLayoutSheet::kAllRows) {
+    SerialCommandGrammar::appendField(out, "folded", static_cast<long>(foldedRow));
+  }
   SerialCommandGrammar::appendField(out, "target", static_cast<long>(layoutFocus));
   SerialCommandGrammar::appendField(out, "own", thisBookOnly ? 1L : 0L);
   SerialCommandGrammar::appendField(out, "size", static_cast<long>(layout.fontSize));
@@ -102,6 +106,9 @@ ReaderBarsLayout::Model ReaderBarsController::model() const {
   model.starred = starred;
   model.showLight = info.hasLight;
   model.panel = panel;
+  model.foldedRow = foldedRow;
+  model.foldAbove = foldAbove;
+  model.foldBelow = foldBelow;
   model.focus = focus;
   model.focusedTab = focusedTab;
   model.bookLabel = tr(STR_BOOK);
@@ -230,6 +237,17 @@ void ReaderBarsController::buildBars(UiScreen& screen) {
   ReaderBarsLayout::build(screen, bars, metrics, props);
 }
 
+bool ReaderBarsController::takePageOwed() { return std::exchange(pageOwed_, false); }
+
+void ReaderBarsController::fitToPage(const Page& page, const int pageY, const int lineHeight) {
+  const ReaderBarsLayout::Model now = model();
+  if (!ReaderBarsLayout::folded(now)) return;
+  const fui::Rect band = ReaderBarsLayout::foldRect(area, now, metrics);
+  const PageLineCover cover = PageLineCover::of(page, pageY, lineHeight, band.y, band.bottom());
+  foldAbove = static_cast<int16_t>(band.y - cover.top);
+  foldBelow = static_cast<int16_t>(cover.bottom - band.bottom());
+}
+
 void ReaderBarsController::draw() { renderUi(); }
 
 void ReaderBarsController::close(const ReaderBarsResult::Action action) {
@@ -326,7 +344,7 @@ bool ReaderBarsController::fits(const Panel wanted) const {
 void ReaderBarsController::pressControl(const Control control, const int delta) {
   {
     RenderLock lock;
-    ReaderLayout::press(layout, control, delta, info.sizes);
+    if (!ReaderLayout::press(layout, control, delta, info.sizes)) return;  // a stepper at its end
   }
   redraw_ = true;
   layoutChanged_ = true;
@@ -419,17 +437,42 @@ void ReaderBarsController::pressButton(const Button button) {
 }
 
 void ReaderBarsController::pressSheet(const int16_t value) {
+  const ReaderLayoutValues before = liveLayoutValues();
   if (value == ReaderLayoutSheet::kFontValue) {
     nextFont();
-    return;
-  }
-  if (value == ReaderLayoutSheet::kThisBookValue) {
+  } else if (value == ReaderLayoutSheet::kThisBookValue) {
     flipThisBookOnly();
-    return;
+  } else {
+    const int16_t control = static_cast<int16_t>(value & ~ReaderLayoutSheet::kUpFlag);
+    if (control < 0 || control >= ReaderLayout::kControlCount) return;
+    pressControl(static_cast<Control>(control), (value & ReaderLayoutSheet::kUpFlag) != 0 ? +1 : -1);
   }
-  const int16_t control = static_cast<int16_t>(value & ~ReaderLayoutSheet::kUpFlag);
-  if (control < 0 || control >= ReaderLayout::kControlCount) return;
-  pressControl(static_cast<Control>(control), (value & ReaderLayoutSheet::kUpFlag) != 0 ? +1 : -1);
+  // Not for the darkness, which the page under the bars does not show, nor for a font that waits for them to close.
+  if (ReaderLayout::laysOutDifferently(before, liveLayoutValues())) fold(value);
+}
+
+void ReaderBarsController::fold(const int16_t value) {
+  ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
+  const uint8_t count = layoutTargets(all);
+  const int16_t pressed = ReaderLayoutSheet::targetOf(all, count, value);
+  // Folded to another row already: pressed on the frame before, which is still up.
+  if (pressed < 0 || foldedRow == static_cast<int8_t>(all[pressed].row)) return;
+  RenderLock lock;
+  foldedRow = static_cast<int8_t>(all[pressed].row);
+  foldAbove = foldBelow = 0;
+  // Nothing but the row is left for the cursor. Where none is on show, the first key shows it there.
+  layoutFocus = pressed;
+  if (focus != Focus::None) focus = Focus::Layout;
+  pageOwed_ = true;
+  redraw_ = true;
+}
+
+bool ReaderBarsController::unfold() {
+  if (foldedRow == ReaderLayoutSheet::kAllRows) return false;
+  RenderLock lock;
+  foldedRow = ReaderLayoutSheet::kAllRows;
+  redraw_ = true;
+  return true;
 }
 
 std::string ReaderBarsController::fontOptionLabel(const uint8_t font) {
@@ -516,7 +559,7 @@ void ReaderBarsController::moveAlongRow(const int step) {
   RenderLock lock;
   switch (focus) {
     case Focus::None:
-      focus = Focus::Tabs;
+      focus = ReaderBarsLayout::folded(now) ? Focus::Layout : Focus::Tabs;
       return;
     case Focus::Tabs:
       focusedTab = static_cast<Tab>(ReaderLayoutSheet::alongRow(static_cast<int>(focusedTab), kTabCount, step));
@@ -654,7 +697,8 @@ void ReaderBarsController::handleInput(MappedInputManager& mappedInput) {
     // A handled event may have closed the bars already.
     if (touch) return;
   }
-  // A tap on the page between the bars puts the reader back; one on a bar but off its controls does nothing.
+  // A tap on the page between the bars puts the reader back, or the whole of the bars where they are folded; one on a
+  // bar but off its controls does nothing.
   int x = 0;
   int y = 0;
   if (mappedInput.wasScreenTapped(x, y)) {
@@ -664,7 +708,7 @@ void ReaderBarsController::handleInput(MappedInputManager& mappedInput) {
       onBars = ReaderBarsLayout::onBars(area, model(), metrics, x, y);
     }
     if (!onBars) {
-      close(ReaderBarsResult::Action::None);
+      if (!unfold()) close(ReaderBarsResult::Action::None);
       return;
     }
   }
@@ -696,7 +740,9 @@ void ReaderBarsController::handleInput(MappedInputManager& mappedInput) {
   if (mappedInput.wasReleased(MappedInputManager::Button::Up)) between = -1;
   if (mappedInput.wasReleased(MappedInputManager::Button::Down)) between = 1;
   if (between != 0) {
-    moveBetweenRows(cursorHidden ? 0 : between);
+    if (cursorHidden) moveAlongRow(0);
+    unfold();  // with the row above or below, which the cursor goes to
+    if (!cursorHidden) moveBetweenRows(between);
     redraw_ = true;
   }
 }
@@ -704,14 +750,9 @@ void ReaderBarsController::handleInput(MappedInputManager& mappedInput) {
 ReaderBarsController::Event ReaderBarsController::loop(MappedInputManager& mappedInput) {
   handleInput(mappedInput);
   if (closed_) return Event::Closed;
-  const Event event = layoutChanged_ ? Event::LayoutChanged
-                      : pageOwed_    ? Event::RedrawPage
-                      : redraw_      ? Event::Redraw
-                                     : Event::None;
+  const Event event = layoutChanged_ ? Event::LayoutChanged : redraw_ ? Event::Redraw : Event::None;
   layoutChanged_ = false;
   redraw_ = false;
-  // Kept past a pass that reported a Layout change: the next one reports it.
-  if (event == Event::RedrawPage) pageOwed_ = false;
   return event;
 }
 

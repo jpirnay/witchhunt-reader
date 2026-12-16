@@ -122,6 +122,11 @@ inline int16_t height(const Metrics& m) {
   return static_cast<int16_t>(rows * m.row + (rows + 1) * m.gap);
 }
 
+// Where row `row` of cells starts, down from the top of `sheet`.
+inline int16_t rowTop(const fui::Rect& sheet, const Metrics& m, const uint8_t row) {
+  return static_cast<int16_t>(sheet.y + m.gap + row * (m.row + m.gap));
+}
+
 // The cells: 0 the font, 1 "This book only", then 2 + each Control.
 constexpr uint8_t kCellCount = 2 + kControlCount;
 
@@ -146,8 +151,8 @@ inline fui::Rect cellRect(const fui::Rect& sheet, const Metrics& m, const uint8_
   }
   const int room = sheet.width - 2 * m.inset;
   const int width = (room - (columns - 1) * m.gap) / columns;
-  return fui::Rect{static_cast<int16_t>(sheet.x + m.inset + column * (width + m.gap)),
-                   static_cast<int16_t>(sheet.y + m.gap + row * (m.row + m.gap)), static_cast<int16_t>(width), m.row};
+  return fui::Rect{static_cast<int16_t>(sheet.x + m.inset + column * (width + m.gap)), rowTop(sheet, m, row),
+                   static_cast<int16_t>(width), m.row};
 }
 
 // What a key press can land on, in reading order: what Confirm there fires, the row it sits in, and its centre across
@@ -185,6 +190,14 @@ inline uint8_t targets(const fui::Rect& sheet, const Metrics& m, Target (&out)[k
     }
   }
   return count;
+}
+
+// The target that fires `value`, -1 for none.
+inline int16_t targetOf(const Target (&all)[kMaxTargets], const uint8_t count, const int16_t value) {
+  for (uint8_t i = 0; i < count; ++i) {
+    if (all[i].value == value) return static_cast<int16_t>(i);
+  }
+  return -1;
 }
 
 // The target to go to from `from` on a press of Up (-1) or Down (+1): the one nearest across in the row above or
@@ -257,9 +270,14 @@ inline void drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& t
 
 }  // namespace detail
 
-// Draws the sheet into `sheet` (its background is the caller's) and registers its targets.
+// Every row of the sheet, for build().
+constexpr int8_t kAllRows = -1;
+
+// Draws the sheet into `sheet` (its background is the caller's) and registers its targets: all of its rows, or the one
+// `onlyRow` names, where it lies among them.
 template <typename ScreenT>
-void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Metrics& m) {
+void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Metrics& m,
+           const int8_t onlyRow = kAllRows) {
   const fui::ThemeTokens& theme = screen.theme();
   fui::DrawTarget& target = screen.target();
   const fui::Paint black = fui::Paint::solid(fui::Color::Black);
@@ -273,6 +291,10 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
     const fui::Rect rect = cellRect(sheet, m, cell);
     const Cell& content = cell == 0 ? model.font : cell == 1 ? model.thisBook : model.controls[cell - 2];
     const bool stepper = cell >= 2 && ReaderLayout::isStepper(static_cast<Control>(cell - 2));
+    if (onlyRow != kAllRows && all[index].row != onlyRow) {
+      index = static_cast<uint8_t>(index + (stepper ? 2 : 1));
+      continue;
+    }
     if (!stepper) {
       const bool inverted = focused(index);
       if (inverted) target.fill(rect, black, kRadius);

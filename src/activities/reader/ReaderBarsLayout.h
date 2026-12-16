@@ -28,6 +28,9 @@
 // (coversPage). A list too long for one column takes two (listColumns). A screen too short even for that has no such
 // panel (panelFits): its tab does what the reader menu does.
 //
+// A change on the Layout sheet folds it to the row it was made in (Model::foldedRow): that row stays where it is, and
+// the rest of the sheet and both bars go, for the page to be seen as it changes.
+//
 // The arrangement follows the reader bars of the stock XT Licorice firmware (the idea only; nothing of its code).
 namespace ReaderBarsLayout {
 namespace fui = freeink::ui;
@@ -118,6 +121,11 @@ struct Model {
   const char* syncPushLabel = nullptr;
   // The Layout sheet, while it is the panel. Its focus is the target the cursor is on when focus is Layout.
   const ReaderLayoutSheet::Model* layout = nullptr;
+  // The row of it the bars are folded to, or kAllRows for none: then nothing else of them is there. And what its band
+  // covers of the page beyond its rules, above and below: the rest of a line of text one of them would cut.
+  int8_t foldedRow = ReaderLayoutSheet::kAllRows;
+  int16_t foldAbove = 0;
+  int16_t foldBelow = 0;
   // The Navigation or Orientation list, while it is the panel, and the row under the cursor while focus is List.
   ListRow list[kMaxListRows]{};
   uint8_t listCount = 0;
@@ -287,10 +295,17 @@ inline int16_t bottomHeight(const Model& model, const Metrics& metrics, const in
   return static_cast<int16_t>(metrics.rule + metrics.tabBar + panelHeight(model, metrics, screenHeight));
 }
 
+// The Layout sheet is folded to one of its rows.
+inline bool folded(const Model& model) {
+  return model.panel == Panel::Layout && model.foldedRow != ReaderLayoutSheet::kAllRows;
+}
+
 // The bars as `over` lies hide all of them as `under` lay: the top bar is there in both or `over` takes the whole
-// height, and `over`'s bottom band reaches as high as `under`'s. A switch from `under` to `over` paints over the frame
-// on the panel; one that does not cover it leaves part of the old panel there, and the page under it is drawn again.
+// height, and `over`'s bottom band reaches as high as `under`'s. A folded sheet lies within the whole one. A switch
+// from `under` to `over` paints over the frame on the panel; one that does not cover it leaves part of the old panel
+// there, and the page under it is drawn again.
 inline bool covers(const Model& over, const Model& under, const Metrics& metrics, const int16_t screenHeight) {
+  if (folded(over)) return folded(under) && over.foldedRow == under.foldedRow;
   return bottomHeight(over, metrics, screenHeight) >= bottomHeight(under, metrics, screenHeight);
 }
 
@@ -312,6 +327,16 @@ inline fui::Rect sheetRect(const fui::Rect& area, const Model& model, const Metr
   return fui::Rect{bottom.x, static_cast<int16_t>(bottom.bottom() - metrics.tabBar - height), bottom.width, height};
 }
 
+// The band of a folded sheet: its row where the whole sheet has it, a gap and a rule above and below. The screen has
+// room for both rules: the one above the whole sheet, and the tab bar.
+inline fui::Rect foldRect(const fui::Rect& area, const Model& model, const Metrics& metrics) {
+  const int16_t row =
+      ReaderLayoutSheet::rowTop(sheetRect(area, model, metrics), metrics.sheet, static_cast<uint8_t>(model.foldedRow));
+  const int edge = metrics.sheet.gap + metrics.rule;
+  return fui::Rect{area.x, static_cast<int16_t>(row - edge), area.width,
+                   static_cast<int16_t>(metrics.sheet.row + 2 * edge)};
+}
+
 // The list's rect, as the sheet's: above the tab bar, its rows from the top down.
 inline fui::Rect listRect(const fui::Rect& area, const Model& model, const Metrics& metrics) {
   const fui::Rect bottom = bottomRect(area, model, metrics);
@@ -331,10 +356,11 @@ inline fui::Rect listCell(const fui::Rect& rect, const Metrics& metrics, const f
                    metrics.button};
 }
 
-// True when (x, y) falls on a bar. A tap anywhere else lands on the page, and closes the bars.
+// True when (x, y) falls on a bar. A tap anywhere else lands on the page: it closes the bars, or unfolds them.
 inline bool onBars(const fui::Rect& area, const Model& model, const Metrics& metrics, const int x, const int y) {
   const auto px = static_cast<int16_t>(x);
   const auto py = static_cast<int16_t>(y);
+  if (folded(model)) return foldRect(area, model, metrics).contains(px, py);
   return topRect(area, model, metrics).contains(px, py) || bottomRect(area, model, metrics).contains(px, py);
 }
 
@@ -384,6 +410,17 @@ void build(ScreenT& screen, const Model& model, const Metrics& metrics, const fu
   fui::DrawTarget& target = screen.target();
   const fui::Paint white = fui::Paint::solid(fui::Color::White);
   const fui::Paint black = fui::Paint::solid(fui::Color::Black);
+
+  if (folded(model) && model.layout) {
+    const fui::Rect band = foldRect(area, model, metrics);
+    target.fill(fui::Rect{band.x, static_cast<int16_t>(band.y - model.foldAbove), band.width,
+                          static_cast<int16_t>(band.height + model.foldAbove + model.foldBelow)},
+                white);
+    target.fill(fui::Rect{band.x, band.y, band.width, metrics.rule}, black);
+    target.fill(fui::Rect{band.x, static_cast<int16_t>(band.bottom() - metrics.rule), band.width, metrics.rule}, black);
+    ReaderLayoutSheet::build(screen, sheetRect(area, model, metrics), *model.layout, metrics.sheet, model.foldedRow);
+    return;
+  }
 
   // The top bar: the title, kept clear of the square buttons at its ends (the light's beside the star), and the rule
   // under it. Drawn as text and a fill rather than through fui::header, whose battery and clock chrome would come along

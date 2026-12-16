@@ -7239,7 +7239,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     renderer.drawText(UI_10_FONT_ID, hintX, hintY2, line2.c_str(), true);
   }
   drawBookSearchOverlay(*page, orientedMarginLeft, contentTop);
-  drawLiveOverlayOverPage(/*redrawWhenBuilt=*/false);
+  drawLiveOverlayOverPage(*page, contentTop, /*redrawWhenBuilt=*/false);
   // Everything the capture was meant to see is drawn. The status bar is inside
   // the window on purpose and costs nothing: UI chrome is 1-bit, so it produces
   // no anti-aliased pixels for the capture to record.
@@ -7580,7 +7580,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     renderStatusBar();
     drawBookSearchOverlay(page, layout.marginLeft, contentTop);
     // A page with pictures is drawn again once the build is done, with them; a page of text would come out the same.
-    drawLiveOverlayOverPage(/*redrawWhenBuilt=*/page.hasImages());
+    drawLiveOverlayOverPage(page, contentTop, /*redrawWhenBuilt=*/page.hasImages());
     if (capLsb) renderer.endGrayCapture();
     buildPageOnScreen_ = {currentSpineIndex, section->currentPage, page.hasImages(), layout.marginLeft, contentTop};
     HalDisplay::RefreshMode refreshMode;
@@ -9437,6 +9437,17 @@ void EpubReaderActivity::serviceLiveBars() {
   ButtonEventManager::ButtonEvent ev;
   while (buttonEvents.consumeEvent(ev)) {
   }
+  if (liveBars_->takePageOwed()) {
+    // The bars shrank: the page they uncovered comes back with them, in one refresh (liveOverlayPageDue).
+    RenderLock lock(*this);
+    liveOverlayPageOwed_ = true;
+    // A chapter being built has its pass draw the page once (renderSectionBuildingPass): the one under the bars is
+    // drawn again from the build, or what the bars left there stayed until the build was done.
+    if (section && section->hasActiveBuild()) {
+      buildDisplayedPage_ = -1;
+      buildPageAskedFor_ = -1;
+    }
+  }
   switch (event) {
     case ReaderBarsController::Event::None:
       // The change the bars show goes in once their repaint is on its way (below), during its refresh.
@@ -9477,23 +9488,6 @@ void EpubReaderActivity::serviceLiveBars() {
       if (event == ReaderBarsController::Event::LayoutChanged) liveLayoutOwed_ = true;
       requestUpdate();
       return;
-    case ReaderBarsController::Event::RedrawPage: {
-      // Another panel took the place of a taller one: the page under the part it left comes back with the bars, in one
-      // refresh (liveOverlayPageDue).
-      {
-        RenderLock lock(*this);
-        liveOverlayStale_ = true;
-        liveOverlayPageOwed_ = true;
-        // A chapter being built has its pass draw the page once (renderSectionBuildingPass): the one under the bars is
-        // drawn again from the build, or the old panel stayed above the new one until the build was done.
-        if (section && section->hasActiveBuild()) {
-          buildDisplayedPage_ = -1;
-          buildPageAskedFor_ = -1;
-        }
-      }
-      requestUpdate();
-      return;
-    }
     case ReaderBarsController::Event::Closed:
       closeLiveBars();
       return;
@@ -9629,8 +9623,9 @@ void EpubReaderActivity::paintLiveOverlay(RenderLock& lock) {
   renderer.completeDisplay();
 }
 
-void EpubReaderActivity::drawLiveOverlayOverPage(const bool redrawWhenBuilt) {
+void EpubReaderActivity::drawLiveOverlayOverPage(const Page& page, const int pageY, const bool redrawWhenBuilt) {
   if (!liveOverlayOpen()) return;
+  if (liveBarsOpen()) liveBars_->fitToPage(page, pageY, renderer.getLineHeight(getEffectiveReaderFontId()));
   drawLiveOverlay();
   liveOverlayStale_ = false;
   liveOverlayPageOwed_ = false;

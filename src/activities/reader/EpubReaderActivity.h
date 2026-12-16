@@ -1364,8 +1364,8 @@ class EpubReaderActivity final : public Activity {
   // and keepBuildPageOnScreen() then kept it. Under RenderLock.
   void oweBuildPageAfterOverlay();
   // A page is owed under the live overlay: a forced refresh asked for one, a Dark Mode change, a footnote sheet that
-  // does not cover the one before, or the bars switched to a shorter panel. Cleared by the pass that draws a page
-  // (drawLiveOverlayOverPage). Under RenderLock.
+  // does not cover the one before, or the bars shrank (a shorter panel, the Layout sheet folded). Cleared by the pass
+  // that draws a page (drawLiveOverlayOverPage). Under RenderLock.
   bool liveOverlayPageOwed_ = false;
   // The panel's polarity at the last render pass, to tell a Dark Mode change in the next one (render()). Render task.
   bool renderedInverted_ = false;
@@ -1417,9 +1417,9 @@ class EpubReaderActivity final : public Activity {
   // The bars over the frame on the panel, for a pass with no page to draw, when they changed. Releases `lock` for the
   // refresh.
   void paintLiveOverlay(RenderLock& lock);
-  // The bars into the frame being drawn, over the page and its status bar; the page is the one owed.
+  // The bars into the frame being drawn, over `page`, its top at `pageY`, and its status bar; the page is the one owed.
   // `redrawWhenBuilt`: liveOverlayRedrawWhenBuilt_. Under RenderLock.
-  void drawLiveOverlayOverPage(bool redrawWhenBuilt);
+  void drawLiveOverlayOverPage(const Page& page, int pageY, bool redrawWhenBuilt);
   // The sizes the reader's font offers, for the Layout tab.
   ReaderSizeList layoutSheetSizes() const;
   // The Layout tab's values (ReaderLayoutValues): as the book is read now, and as the global settings have them.
