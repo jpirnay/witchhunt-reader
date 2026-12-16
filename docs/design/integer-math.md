@@ -6,7 +6,7 @@
 > It reads each object's undefined symbols with objdump. With link-time optimisation those objects keep their machine
 > code next to the bytecode (`-ffat-lto-objects`), and an object with bytecode alone fails the check
 > (`docs/design/lto.md`, trap 4). Host tests: `test/image_scale`, `test/text_scale`, `test/progress_ppb`,
-> `test/byte_size`, `test/fixed_decimal`, `test/weather_units`, `test/clock_drift`, `test/imu_motion`, `CssNumberTest`
+> `test/byte_size`, `test/fixed_decimal`, `test/weather_units`, `test/clock_keep`, `test/imu_motion`, `CssNumberTest`
 > in `test/epub_css`.
 
 ## Why
@@ -61,7 +61,7 @@ whole files.
 | 2 Text scale | #867 | `TextScale` | `SECTION_FILE_VERSION` 129 -> 130 (TextBlock's multiplier) | -346 B |
 | 3 CSS lengths and layout | #868 | `CssNumber`, 16.16 `CssLength` | `CSS_CACHE_VERSION` 36 -> 37, `SECTION_FILE_VERSION` 130 -> 131, compiled content 1 -> 2 | -896 B |
 | 4 Progress and sync | #863 | `ProgressPpb`, `SeriesIndex.h` | none; KOSync's upload is byte-identical | -158 B |
-| 5 Clock and sensors | #866 | `ClockDrift.h`, `FloatBits.h`; SDK `Imu`, `BatteryMonitor` | NVS `driftmicro`/`lasttempcc` (the old float keys still read), a new RTC-memory magic (an old snapshot converted) | +298 B |
+| 5 Clock and sensors | #866 | `ClockDrift.h`, `FloatBits.h` (both since replaced by `ClockKeep.h`); SDK `Imu`, `BatteryMonitor` | NVS `driftmicro`/`lasttempcc` (the old float keys still read), a new RTC-memory magic (an old snapshot converted) | +298 B |
 | 6 UI screens | #864 | `ByteSize`, `FixedDecimal`, `WeatherUnits` | `weather_settings.json` adds `latitudeE6`/`longitudeE6` and keeps the old keys; `weather_cache.json` integers (`layout=2`) | -768 B |
 
 Each flash figure is the PR's own, against its base. Area 5 grew: integer code with 64-bit guards and the old-format

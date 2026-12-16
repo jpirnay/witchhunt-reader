@@ -16,6 +16,7 @@
 
 #include <cassert>
 
+#include "HalClock.h"
 #include "HalFrontlight.h"
 #include "HalGPIO.h"
 #include "HalI2cBus.h"
@@ -578,7 +579,8 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool keepClockAlive) const {
 #error "No deep-sleep wake source available for this target — add one before enabling this board."
 #endif
   if (sleepStepHook_) sleepStepHook_(SleepStep::WakeArmed, releaseWaitMs, releaseTimedOut, gpio13IsBatteryLatch);
-  // Enter Deep Sleep
+  // Last: the clock counts from here until the wake.
+  HalClock::sealForDeepSleep();
   esp_deep_sleep_start();
 }
 

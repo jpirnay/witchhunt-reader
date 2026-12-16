@@ -997,7 +997,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   APP_STATE.lastSleepFromReader = fromReader;
   const bool keepLpAlive = keepClockAliveForSleep();
-  HalClock::saveBeforeSleep(keepLpAlive);
+  HalClock::saveBeforeSleep();
   // If sleeping from a running reader the book loaded successfully, so the boot-loop
   // guard count is no longer needed. Reset here, before the state is saved below; the
   // reader's onExit() resets it again when goToSleep() replaces the activity (its
@@ -1553,6 +1553,8 @@ void setup() {
   // bring-up below because that one can spend up to 250 ms in delay(): on a
   // non-self-latching unit the rail must already be held before anything blocks for that long.
   BoardConfig::holdPowerRails();
+  // What the software clock needs of this moment, before anything below can block.
+  HalClock::noteWake();
 
   // On a power-on reset the RTC timer started with the rail, so it minus millis() is what ran before the app: the ROM
   // and the second-stage bootloader. Read before anything below can block. The raw counter, not esp_rtc_get_time_us():
@@ -1779,15 +1781,15 @@ void setup() {
     LOG_DBG("MAIN", "Wakeup reason: After USB Power => Deep sleep");
     halTiltSensor.deepSleep();
     // Same policy the device slept under, not startDeepSleep()'s default — see
-    // keepClockAliveForSleep(). saveBeforeSleep() no-ops when the clock was never
-    // restored (it returns early on !isSynced()), which is the case this early in boot.
+    // keepClockAliveForSleep(). restore() has not run this early: saveBeforeSleep() takes
+    // the clock up itself.
     const bool keepLpAlive = keepClockAliveForSleep();
     // This boot is being abandoned before Storage.begin(), so it writes no boot record,
     // and on an X4 sleeping with the latch cut the breadcrumb dies with the rail. Count it
     // in NVS instead — otherwise a run of these is invisible and the device just looks dead.
     BootDiag::noteAbortedBoot(BootDiag::SleepTrigger::UsbPowerBoot, BootDiag::wakeCheck().verdict);
     BootDiag::beginSleep(BootDiag::SleepTrigger::UsbPowerBoot, keepLpAlive, /*fromReader=*/false);
-    HalClock::saveBeforeSleep(keepLpAlive);
+    HalClock::saveBeforeSleep();
     powerManager.startDeepSleep(gpio, keepLpAlive);
     return;
 #endif  // FREEINK_CAP_USB_MSC
@@ -1865,7 +1867,7 @@ void setup() {
     // somewhere that survives the rail.
     BootDiag::noteAbortedBoot(BootDiag::SleepTrigger::WakeGateRejected, BootDiag::wakeCheck().verdict);
     BootDiag::beginSleep(BootDiag::SleepTrigger::WakeGateRejected, keepLpAlive, /*fromReader=*/false);
-    HalClock::saveBeforeSleep(keepLpAlive);
+    HalClock::saveBeforeSleep();
     powerManager.startDeepSleep(gpio, keepLpAlive);
     return;
   }

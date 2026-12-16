@@ -8,22 +8,19 @@
 
 /// Lightweight wall-clock facade.
 ///
-/// The ESP32-C3 has no battery-backed RTC, so wall-clock time is lost on every
-/// deep-sleep / power cycle.  HalClock bridges this gap using three layers:
+/// A board with a clock chip reads it on boot and every 10 minutes. A board without one (the X4)
+/// runs a software clock. While the chip runs, the IDF keeps it on the crystal; across a reset or a
+/// deep sleep it goes on from an anchor, the wall clock and the RTC tick counter read together:
 ///
-///  - **LP timer** (`esp_clk_rtc_time()`) — keeps running during deep sleep
-///    when `keepClockAlive` is enabled (GPIO13 stays HIGH).  Used to compute
-///    elapsed time and correct the stored epoch on wake.
-///  - **RTC memory** (`RTC_NOINIT_ATTR`) — survives deep sleep, lost on cold
-///    boot.  Stores the epoch + LP timer value captured before sleep.
-///  - **NVS** (flash key-value store) — survives power cycles.  Fallback when
-///    RTC memory is unavailable (cold boot).
+///  - **RTC memory** holds the anchor. It and the counter survive a reset, and a deep sleep that
+///    keeps the chip powered (Use Clock, or USB power); they are lost with the power.
+///  - **NVS** holds the epoch of the last sleep entry or sync: the fallback after a power loss, a
+///    lower bound and not a time of day.
 ///
 /// Usage:
-///  1. On boot, call `restore()` to seed the system clock from the best
-///     available source (RTC memory + LP correction > NVS).
-///  2. After a successful NTP sync, call `syncNtp()`.
-///  3. Before entering deep sleep, call `saveBeforeSleep()`.
+///  1. First thing in setup(), call `noteWake()`.
+///  2. On boot, call `restore()` to seed the system clock from the best available source.
+///  3. Before deep sleep, call `saveBeforeSleep()`; HalPowerManager calls `sealForDeepSleep()`.
 ///
 /// `now()` returns the best-effort epoch (0 if never synced).
 namespace HalClock {
@@ -60,16 +57,21 @@ bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer = 
 /// zone is also remembered in NVS, for restore() to apply on the next boot.
 void applyTimezone(const char* posixTz);
 
-/// Call just before deep sleep.  Snapshots the current system time to RTC
-/// memory and NVS so it can be restored on wake / cold boot.  Pass true when
-/// the LP timer is kept alive during sleep.
-void saveBeforeSleep(bool keepLpAlive);
+/// Reads what the software clock needs of the wake, at a fixed point of the boot: call it first in
+/// setup(), on every board. Logs nothing and needs no bus.
+void noteWake();
 
-/// Call on boot to seed the system clock from the best available stored
-/// value.  When RTC memory is valid (deep-sleep wake) and the LP timer was
-/// running, the restored time includes elapsed-time correction.  Falls back
-/// to NVS for cold boot (stale, but better than nothing).  Also applies the
-/// timezone rule the last boot ran under.
+/// Call on the way into deep sleep: stores the epoch in NVS for a wake that has lost the time. In a
+/// boot that goes back to sleep before restore(), takes the clock up first.
+void saveBeforeSleep();
+
+/// The last call before esp_deep_sleep_start() (HalPowerManager): anchors the software clock at this
+/// instant. Nothing where a clock chip keeps the time.
+void sealForDeepSleep();
+
+/// Call on boot to seed the system clock: from the clock chip, else from the software clock's anchor
+/// (a reset, or a sleep that kept the chip powered), else from the NVS epoch, which is stale but
+/// better than nothing. Also applies the timezone rule the last boot ran under.
 ///
 /// Call it before anything can write to the card: a file is dated by the clock
 /// at that moment, and FAT keeps no zone to correct it with afterwards.
@@ -92,12 +94,8 @@ bool isSynced();
 /// loan's date cannot be judged.
 int64_t loanNow();
 
-/// Periodic callback (called from main loop) to compensate temperature-induced
-/// RTC drift while the device is awake.  Runs at a 10-minute interval.
-/// Computes the drift delta since the last baseline using the temperature
-/// model and nudges the system clock by only that delta (the kernel clock
-/// already advanced the raw amount).  Drift state is persisted to NVS only
-/// in saveBeforeSleep() to minimise flash wear.
+/// Periodic callback (called from main loop), every 10 minutes: reads the clock chip again, or moves
+/// the software clock's anchor to now. It corrects nothing: awake, the crystal keeps the time.
 void updatePeriodic();
 
 /// True if the last restore was from a backup (not NTP) — i.e. the clock
@@ -185,9 +183,9 @@ time_t lastSyncTime();
 
 /// How long the deep sleep this boot woke from lasted, in seconds, or 0 when it
 /// cannot be established (cold boot, or a clock that was never synced so no
-/// sleep-entry epoch was captured). Only restore() paths whose wall clock comes
-/// from a source that ran through the sleep — the DS3231 or the LP timer — can
-/// produce a real figure; see the definition in HalClock.cpp.
+/// sleep-entry epoch was captured). Only a source that ran through the sleep — the
+/// clock chip or the tick counter — can produce a real figure; see the definition
+/// in HalClock.cpp.
 uint32_t lastSleepSeconds();
 
 /// Format the current time for display.  Returns "--:--" if the clock was
