@@ -147,6 +147,8 @@ class SdCardFontManager {
   // "24pt" and the page has to be 24pt; a quiet 18pt is indistinguishable from the feature not
   // working for exactly the reader it exists for.
   int getFontId(const std::string& familyName, uint8_t pointSize) const;
+  // The size getFontId() handed `fontId` out for; 0 for an ID that is no loaded family's.
+  uint8_t pointSizeOf(int fontId) const;
 
   // Get name of currently loaded family (empty if none); of TTF families, the first.
   const std::string& currentFamilyName() const { return loadedFamilyName_; };

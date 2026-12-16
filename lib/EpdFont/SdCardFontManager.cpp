@@ -682,3 +682,15 @@ int SdCardFontManager::getFontId(const std::string& familyName, const uint8_t po
   if (aliasFontId_ != 0 && pointSize == aliasPointSize_) return aliasFontId_;
   return 0;
 }
+
+uint8_t SdCardFontManager::pointSizeOf(const int fontId) const {
+  if (fontId == 0) return 0;
+  if (ttfSet_) {
+    for (uint8_t f = 0; f < ttfCount_; ++f) {
+      if (ttfFamilies_[f].fontId == fontId) return loadedPointSize_;
+    }
+    return 0;
+  }
+  if (!loaded_.empty() && loaded_.front().fontId == fontId) return loadedPointSize_;
+  return fontId == aliasFontId_ ? aliasPointSize_ : 0;
+}
