@@ -418,7 +418,7 @@ SPINE 2 href=OEBPS/text/chapter3.xhtml pages=1 truncated=0 cssFallback=0
    W x=34 s=0 z=100 t=ん
    W x=50 s=0 z=100 t=後
    W x=66 s=0 z=100 t=。
-SPINE 3 href=OEBPS/text/chapter4.xhtml pages=1 truncated=0 cssFallback=0 vertical=1
+SPINE 3 href=OEBPS/text/chapter4.xhtml pages=2 truncated=0 cssFallback=0 vertical=1
  PAGE 0 elements=8 footnotes=0 turned=460
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=13
    W x=0 s=0 z=100 t=CASE19
@@ -458,3 +458,33 @@ SPINE 3 href=OEBPS/text/chapter4.xhtml pages=1 truncated=0 cssFallback=0 vertica
   LINE y=321 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=後
    W x=34 s=0 z=100 t=。
+ PAGE 1 elements=6 footnotes=0 turned=460
+  LINE y=23 x=0 align=2 mult=1.400 hfid=0 words=5
+   W x=243 s=1 z=100 t=CASE23
+   W x=339 s=1 z=100 t=HEADING
+   W x=444 s=1 z=100 t=章
+   W x=468 s=1 z=100 t=の
+   W x=492 s=1 z=100 t=題
+  IMG y=0 x=223 w=20 h=80 src=<cache>/epub_<hash>/img_48bc4bba7c7abbcd.png turned=1 inline=1
+  IMG y=0 x=516 w=20 h=80 src=<cache>/epub_<hash>/img_48bc4bba7c7abbcd.png turned=1 inline=1
+  LINE y=80 x=0 align=0 mult=1.000 hfid=0 words=12
+   W x=0 s=0 z=100 t=CASE24
+   W x=64 s=0 z=100 t=ALONE
+   W x=117 s=0 z=100 t=次
+   W x=133 s=0 z=100 t=は
+   W x=149 s=0 z=100 t=画
+   W x=165 s=0 z=100 t=像
+   W x=181 s=0 z=100 t=だ
+   W x=197 s=0 z=100 t=け
+   W x=213 s=0 z=100 t=の
+   W x=229 s=0 z=100 t=段
+   W x=245 s=0 z=100 t=落
+   W x=261 s=0 z=100 t=。
+  IMG y=104 x=358 w=44 h=30 src=<cache>/epub_<hash>/img_077f2dab89ad506a.png turned=1
+  LINE y=134 x=0 align=0 mult=1.000 hfid=0 words=6
+   W x=0 s=0 z=100 t=本
+   W x=16 s=0 z=100 t=文
+   W x=32 s=0 z=100 t=が
+   W x=48 s=0 z=100 t=続
+   W x=64 s=0 z=100 t=く
+   W x=80 s=0 z=100 t=。

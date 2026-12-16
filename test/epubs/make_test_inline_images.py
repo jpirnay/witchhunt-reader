@@ -30,6 +30,8 @@ Chapter 3, Japanese: an icon among CJK characters, one beside a ruby, one inside
 Chapter 4, Japanese set vertical-rl (in the _vertical golden; the reader's default sets it horizontal): an icon in a
 column is an upright character (a gaiji), one em across at most and centred on the column; one beside a ruby; a
 taller one shrunk to the em; a picture keeps the block path.
+  23. HEADING    a wide, flat ornament above and below a heading's text (#1157): one column, as wide as the ornaments
+  24. ALONE      a small image alone in its paragraph: a block at its own size, not the em's
 
 Regenerate with:  python test/epubs/make_test_inline_images.py
 then refresh goldens: UPDATE_GOLDENS=1 ctest -R EpubPipeline
@@ -288,7 +290,11 @@ CHAPTER4 = xhtml(
     "Vertical",
     f"""<p>CASE19 VERTICAL 縦書きの文{img("dot.png")}の中の画像。</p>
 <p>CASE20 GAIJI <ruby>漢<rt>かん</rt></ruby>{img("ae.png", "gaiji", "gaiji")}字の後、{img("tall.png", "gaiji")}も一字。</p>
-<p>CASE21 PICTURE 前{img("picture.png")}後。</p>""",
+<p>CASE21 PICTURE 前{img("picture.png")}後。</p>
+<h2>{img("ornament.png")}CASE23 HEADING 章の題{img("ornament.png")}</h2>
+<p>CASE24 ALONE 次は画像だけの段落。</p>
+<p>{img("tall.png")}</p>
+<p>本文が続く。</p>""",
     lang="ja",
     body_attrs=' class="v"',
 )

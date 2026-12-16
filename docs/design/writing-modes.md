@@ -97,6 +97,10 @@ Vertical text is a horizontal layout in the turned frame (step 3, #577); step 4 
 - **Tate-chu-yoko** (step 4 PR 3): `text-combine-upright` is read, as a per-word flag.
 - **The page** (step 4 PR 1): widows and orphans are off and lone images are centred in a vertical section. The
   dictionary works on vertical pages (PR 4).
+- **Images in a column** (`takesLineImage`, `addLineImage` in `ChapterHtmlSlimParser.cpp`): images stay upright, so
+  an image's width lies across its column. One near the shape of a character and at most two lines wide is a gaiji and
+  shrinks to the em. A wider or flatter one, at most four lines high, is an ornament (above and below a heading's text,
+  #1157): it keeps its size and the column grows to it. Anything higher is a picture and takes columns of its own.
 - **Line spacing:** the column pitch is the line pitch in the turned frame, so the same steps set it.
 - **Limits** that shipped with it. None has a next step; each waits for a request.
   - `text-orientation` is parsed and cached (`CssStyle::textOrientation`, section 2) and never read: every character
