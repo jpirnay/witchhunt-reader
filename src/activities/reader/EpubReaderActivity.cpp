@@ -4108,6 +4108,9 @@ bool EpubReaderActivity::relayoutWithChangedSettings(const ReaderLayoutValues* c
   if (layoutTabBefore && previewLayoutChange(*layoutTabBefore)) return false;
   layoutPreview_.reset();
   resetSectionKeepingPosition();
+  // Owed until a pass draws it, whatever the build has come to by then: one that ended as it reached the page, at the
+  // end of a chapter, left the bars over the old page and its Indexing box for good (liveOverlayPageDue; X3).
+  if (liveBarsOpen()) liveOverlayPageOwed_ = true;
   return false;
 }
 
