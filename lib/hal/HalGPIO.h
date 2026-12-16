@@ -358,12 +358,20 @@ class HalGPIO {
   // each query reports none. The SDK's own calls are inert there too, but only at
   // run time, which is why the rings needed a guard of their own.
   bool hasTouch() const;
-  // The touch controller's pulsed data-ready line as a light-sleep wake (the SDK's
-  // InputManager::touchPulseWakePin, armTouchPulseWake, touchPulseWakeDone): -1 / false where
-  // there is none. After an arm that returned true, touchPulseWakeDone() once the sleep call returns.
-  int8_t touchPulseWakePin() const;
-  bool armTouchPulseWake() const;
-  void touchPulseWakeDone(bool gpioWake) const;
+  // The touch controller's data-ready line as a light-sleep wake. Two kinds: a line that pulses per report (the
+  // Murphy's CHSC6x; the SDK's InputManager::armTouchPulseWake()), and one held at its level until the report is read
+  // (a GT911 under FREEINK_GT911_INT_WAKE; touchWakeIrqPin()). False where there is neither, or while a GT911 does not
+  // answer on the bus. After an armTouchWake() that returned true, touchWakeDone() once the sleep call returns.
+  bool touchCanWakeChip() const;
+  // Every key is a digital pin and the touch line holds its level, so no input needs a poll to be seen: the chip may
+  // sleep in long slices. Not for a line that pulses: it would do too, but that was not tried.
+  bool everyInputWakesChip() const;
+  bool armTouchWake() const;
+  void touchWakeDone(bool gpioWake) const;
+  // A report is waiting on a held line, or a finger is on the panel. Halting the chip then gains nothing (the held line
+  // wakes it at once) and loses the end of the contact, whose times the sampler takes. Call with HalI2cBus::Lock held:
+  // it reads what the sampler's poll writes.
+  bool isTouchInProgress() const;
   // Deep sleep's last word to the touch controller: the EEGO A4's is halted and held in reset, or it goes on drawing
   // current through the sleep. Ends the I2C bus, so nothing may use it afterwards; the input sampler is stopped.
   void parkTouchForSleep();
