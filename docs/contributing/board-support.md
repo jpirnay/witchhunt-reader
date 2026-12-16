@@ -52,8 +52,11 @@ Rules:
   per-board by nature uses the one `BOARD_SUPPORT_OWNS_BUSES` macro.
 - Presence is not protocol. `hasHardwareRtc()` is true on the X3 (DS3231) and on the X4 Pro and
   T5S3 (PCF8563 family), which use different registers, so `HalClock` dispatches on `rtcType()`.
-  The fuel gauge is the same: BQ27220 on the X3 and T5S3, CW2017 on the X4 Pro, dispatched by the
-  SDK's `BatteryMonitor` on the profile's gauge type.
+  The fuel gauge is the same: BQ27220 on the X3 and T5S3, CW2017 on the X4 Pro and X4 Classic,
+  dispatched by the SDK's `BatteryMonitor` on the profile's gauge type.
+- The same chip is not the same battery. A CW2017 works out its percentage from an 80-byte profile of
+  the battery, which the SDK loads into it; the X4 Pro and the X4 Classic each have their own
+  (`Cw2017Cell`). With the wrong one the percentage looks plausible and is wrong.
 - A profile can carry data a chip forgets. The BQ27220 keeps Design Capacity in RAM, and a gauge
   that lost power comes back at TI's 3000 mAh default and learns a full-charge capacity against it.
   `HalPowerManager::serviceGaugeCapacityLoad()`, called once per loop pass from `main.cpp`, drives
@@ -328,7 +331,8 @@ What each needed in the firmware, beyond its envs:
   sleep pictures: from a page turn to a still screen 1.15 s on the unit here, 1.69 s with the gray as a second pass
   (2026-12-11). A UC8279 panel takes the X4 Pro's one-pass text as well and an SSD1677 panel the X4's; neither has run
   here. Up is GPIO0, a boot strap; `upKeyIsBootStrap()` already moves
-  the recovery combo to Down.
+  the recovery combo to Down. The battery gauge got the X4 Pro's profile until 2026-12-16, as the factory firmware
+  did; it now gets the one Xteink's firmware loads since 20261124. Not run on a unit yet.
 - **EEGO A4:** the Power key is active-high behind an external pull-down, so the raw reads, the pull and the deep-sleep
   wake level follow the profile (`HalGPIO::powerPinPressed()`, `configurePowerPin()`, `powerPinActiveHigh()`); every
   other board is active-low, and reads exactly as before. The panel powers down about 600 ms after every refresh
