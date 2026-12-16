@@ -754,6 +754,7 @@ Replies: `SLEEP_OK`, `SLEEP_OK:screen T=<a>,<b>,<c> F=<a>,<b>,<c>,<d>`, `REBOOT_
 ```
 CMD:LAB:LUT:<hex>
 CMD:LAB:REG:<hex>
+CMD:LAB:TEXT:<n>
 CMD:LAB:CANVAS:<gray>
 CMD:LAB:G16:<b1>,<b2>,<b3>:<w1>,<w2>,<w3>:<erase>:<paths>
 CMD:LAB:DRAW:<FULL|LUT>:<bg>:<x>,<y>,<w>,<h>,<c>;...
@@ -768,6 +769,10 @@ the camera lab (`tools/camera-lab/`):
   such as frame rate, source voltages, or VCOM) sent with every `LAB:DRAW:LUT` frame until the next
   `LAB:REG` (an empty `<hex>` clears them). Replies `LAB_OK:reg <bytes>`, or `LAB_ERROR:registers not taken`
   if the driver does not support `PanelDriver::setLabRegisters()`.
+- `LAB:TEXT:<n>` — picks the one-pass text waveform the next text pages take, until the next `LAB:TEXT` or a
+  restart; an empty `<n>` asks. X4 Pro and X4 Classic with a UC8179 (`selectTextWaveform()`): `0` the current table
+  (white 16 frames, black 12, gray nets 6 toward white), `1` black 16 as well, `2` black 16 and a gray that nets 10
+  toward black, which this test branch starts on. Replies `LAB_OK:text <n>`, or `LAB_ERROR:...` elsewhere.
 - `LAB:CANVAS:<gray>` — fills the whole borrowed 8-bit canvas (`borrowGray8Canvas()`) with one uniform
   level (`0..255`) and pushes it with `HALF_REFRESH` (`displayGray8Canvas()`). Replies `LAB_OK:<ms>`, or
   `LAB_ERROR:...` if the panel has no 8-bit canvas or refuses the push.

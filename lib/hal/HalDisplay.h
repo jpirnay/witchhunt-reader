@@ -304,6 +304,9 @@ class HalDisplay {
   void displayOnePassFrame(RefreshMode refreshMode, bool turnOffScreen);
   // Development builds only (the serial test API's LAB command): both planes and an external LUT as given.
   bool displayLabFrame(const uint8_t* bw, const uint8_t* red, const uint8_t* lut);
+  // Which one-pass text waveform the next text page takes (FreeInkDisplay::selectTextWaveform()): the one in force, or
+  // -1 where there is no choice; a negative index only asks. Development builds.
+  int selectTextWaveform(int index);
   // Register writes sent with every lab frame until cleared (FreeInkDisplay::setLabRegisters()); development builds.
   bool setLabRegisters(const uint8_t* records, size_t len);
   // A 16-level panel's calibration (FreeInkDisplay::setGray16Passes and setGray16Levels): three doses toward black and

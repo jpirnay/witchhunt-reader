@@ -2060,6 +2060,8 @@ void cmdFs(const std::string_view arg) {
 //   LAB:REG:<hex>   register writes sent with every LUT frame until the next LAB:REG (empty clears): records of
 //                   command, length and that many bytes (frame rate, source voltages, VCOM). LAB_OK:reg <bytes>,
 //                   or LAB_ERROR where the panel driver takes none (PanelDriver::setLabRegisters()).
+//   LAB:TEXT:<n>    the one-pass text waveform of the pages that follow, until the next LAB:TEXT or a restart; empty
+//                   asks. LAB_OK:text <n>, or LAB_ERROR where the panel has no such choice.
 //   LAB:G16:<b1>,<b2>,<b3>:<w1>,<w2>,<w3>:<erase>:<paths>  a 16-level panel's doses (frames toward black, toward
 //                   white, the fast-turn erase) and level paths, kept until the next LAB:G16 or a restart: <paths> is
 //                   16 groups of three digits, black dose 0..3, white dose 0..3, deep 0/1, level 0 first; one group
@@ -2211,6 +2213,16 @@ void cmdLab(std::string_view arg) {
     if (!display.setLabRegisters(hex.empty() ? nullptr : records, hex.size() / 2))
       return static_cast<void>(reply("LAB_ERROR:registers not taken"));
     return static_cast<void>(replyf("LAB_OK:reg %u", static_cast<unsigned>(hex.size() / 2)));
+  }
+  if (arg.substr(0, 5) == "TEXT:") {
+    arg.remove_prefix(5);
+    long index = -1;
+    if (!arg.empty() && (arg.size() > 2 || !lab::takeNumber(arg, ':', index)))
+      return static_cast<void>(reply("LAB_ERROR:bad text waveform"));
+    RenderLock lock;
+    const int active = display.selectTextWaveform(static_cast<int>(index));
+    if (active < 0) return static_cast<void>(reply("LAB_ERROR:text waveform not taken"));
+    return static_cast<void>(replyf("LAB_OK:text %d", active));
   }
   if (arg.substr(0, 7) == "CANVAS:") {
     // One gray over the whole 8-bit canvas, drawn as the panel draws 8-bit pictures (16 levels where it has them). A
