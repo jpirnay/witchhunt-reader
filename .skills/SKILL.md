@@ -280,7 +280,8 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
 - **Display simulator**: a change to the SDK facade, a panel driver, or an app site that lends, releases or seeds the
   display's buffers runs `python tools/display-sim/run_all.py` (against the changed SDK and the app's pin; see its
   README). It models each controller's planes and the glass on every panel our boards reach, and catches a wrong
-  refresh baseline before a device shows it as ghosting. It does not judge waveform quality.
+  refresh baseline before a device shows it as ghosting. It does not judge waveform quality. The models, boards and
+  stubs live in the SDK (its `FreeInkDisplay:sim` suite, which SDK CI runs on every change); a model change goes there.
 
 ## Git and pull requests
 

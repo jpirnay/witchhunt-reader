@@ -12,8 +12,13 @@ usage: run_sim.py [--sdk <freeink-sdk root>] [--tag NAME] [--flavour a,b,...] [-
 --test     the test source (default: sim/main.cpp; the per-family smoke runs are sim/smoke_*.cpp).
 
 Laid out after freeink-sdk's libs/display/FreeInkDisplay/test/host/run_pro.py: the library's sources are copied
-beside the stubs (stubs/ stands in for Arduino, BoardConfig, the SPI bus and, for the T5S3, LovyanGFX) and compiled for
+beside the stubs (they stand in for Arduino, BoardConfig, the SPI bus and, for the T5S3, LovyanGFX) and compiled for
 the host. The copy is made again whenever the SDK's files change.
+
+The panel models, the boards and the stubs are the SDK's simulator's (freeink-sdk's
+libs/display/FreeInkDisplay/test/host/sim), taken from this repository's freeink-sdk submodule whatever --sdk names, so
+two SDK trees are judged by the same models. sim/ here holds the app's harness: its Sim.h and Ops.h come first on the
+include path and stand in for the SDK's.
 
 The app variants a build offers depend on the SDK's API, read from its header: lendScratch() (freeink-sdk #27) gives
 A2, A3a and target; restoreDisplayedFrame() (step S6, not written yet) gives target its overlay call.
@@ -29,6 +34,8 @@ import sys
 HERE = Path(__file__).resolve().parent
 DEFAULT_SDK = HERE.parents[1] / "freeink-sdk"
 LIB = "libs/display/FreeInkDisplay"
+SDK_SIM = DEFAULT_SDK / LIB / "test/host/sim"  # Model.h, models/, boards/, KeptBuffers.h
+STUBS = SDK_SIM / "stubs"
 T5S3 = "libs/hardware/BoardT5S3"
 PSRAM = "-DBOARD_HAS_PSRAM=1"
 X4_FAMILY = ("Ssd1677", "Uc8179", "Uc8279X4")
@@ -114,6 +121,9 @@ def compile_object(cxx, flags, source: Path, obj: Path, headers: str) -> None:
 
 
 def build(sdk: Path, tag: str, flavour: str, single: bool, test: Path) -> Path:
+    if not (SDK_SIM / "Model.h").exists():
+        sys.exit(f"no display simulator models at {SDK_SIM}: check out the freeink-sdk submodule "
+                 "(git submodule update --init freeink-sdk) at a commit with them (freeink-sdk #47 or later)")
     defines, drivers = FLAVOURS[flavour]
     root = HERE / "build" / tag
     stage(sdk, root)
@@ -121,20 +131,21 @@ def build(sdk: Path, tag: str, flavour: str, single: bool, test: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     cxx = os.environ.get("CXX", "c++")
     flags = ["-std=c++17", "-O1", "-g", "-w", "-DARDUINO=1", f"-DSIM_FLAVOUR_{flavour.upper()}=1", *defines,
-             *features(root), "-I" + str(HERE / "stubs"), "-I" + str(root), "-I" + str(root / "include"),
-             "-I" + str(HERE / "sim"), "-I" + str(root / "src")]
+             *[f"-DSIM_DRIVER_{name.upper()}=1" for name in drivers], *features(root), "-I" + str(STUBS),
+             "-I" + str(root), "-I" + str(root / "include"), "-I" + str(HERE / "sim"), "-I" + str(SDK_SIM),
+             "-I" + str(root / "src")]
     if single:
         flags.append("-DEINK_DISPLAY_SINGLE_BUFFER_MODE=1")
     # The recording bus replaces the real one, as in run_pro.py.
-    stub, staged = HERE / "stubs/EpdBus.h", root / "src/bus/EpdBus.h"
+    stub, staged = STUBS / "EpdBus.h", root / "src/bus/EpdBus.h"
     if not staged.exists() or staged.read_bytes() != stub.read_bytes():
         shutil.copy2(stub, staged)
     sources = [root / "src/FreeInkDisplay.cpp"] + [root / f"src/driver/{name}Driver.cpp" for name in drivers]
-    extra = HERE / "stubs" / f"{flavour}_extra.cpp"
+    extra = STUBS / f"{flavour}_extra.cpp"
     if extra.exists():
         sources.append(extra)
     objects = []
-    headers = tree_digest(HERE / "stubs", root / "include", root / "src", root / "t5s3")
+    headers = tree_digest(STUBS, root / "include", root / "src", root / "t5s3")
     for source in sources:
         obj = out / (source.stem + ".o")
         compile_object(cxx, flags, source, obj, headers)

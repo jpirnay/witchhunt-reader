@@ -24,6 +24,7 @@
 #define private public
 #define protected public
 #include "FreeInkDisplay.h"
+#include "KeptBuffers.h"  // the SDK simulator's: what rebuildDriver() frees
 #include "src/driver/PanelDriver.h"
 #undef private
 #undef protected
