@@ -237,7 +237,8 @@ class EpubReaderActivity final : public Activity {
   // forced to HALF_REFRESH instead of the normal FAST cadence, establishing a clean baseline for the
   // popup -> content transition. Consumed by whichever path shows the first real page:
   // displayBuildPage() for a multi-slice build, or renderContents() directly when the build finishes
-  // in a single slice (e.g. a one-page cover) and never goes through displayBuildPage at all.
+  // in a single slice (e.g. a one-page cover) and never goes through displayBuildPage at all. Also the page after the
+  // live bars closed on a changed layout (dismissLiveBars).
   bool forceHalfRefreshAfterPopup_ = false;
   // What to offer before the book's first page (none: nothing): set at book open when the card lacks the hyphenation
   // pack of the book's language or a reading font of its script, asked from the first loop() (offerBookPacks()).
@@ -1387,6 +1388,9 @@ class EpubReaderActivity final : public Activity {
   bool overlayLeftOnPanel_ = false;
   // A change on the Layout tab waits for the bars showing it to be painted (serviceLiveBars). Loop task only.
   bool liveLayoutOwed_ = false;
+  // The live bars showed the page in another layout: the pass that takes them off cleans the panel where that is cheap
+  // (dismissLiveBars). Under RenderLock.
+  bool liveLayoutChanged_ = false;
   // Layouts of this chapter the live bars have seen complete on the card (noteLiveLayoutBuilt): the one they opened
   // on, every build that ended under them, every page drawn from a complete chapter. A change back to one goes in at
   // once and its page comes with the bars in one refresh, where a new one shows the bars first while it builds.
@@ -1475,6 +1479,8 @@ class EpubReaderActivity final : public Activity {
   void settlePreview();
   void layOutPreviewPage();
   Section::BuildParams previewBuildParams() const;
+  // layOutPreviewPage() laid the page out that the pass it runs in draws. Render task.
+  bool previewIsNew_ = false;
   // Without its page the section is all there is: one of another layout is laid out anew, as before.
   void dropPreview();
   // The next section is the preview's chapter laid out anew, and its place there the target.
