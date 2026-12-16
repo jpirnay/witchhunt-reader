@@ -166,22 +166,36 @@ TEST(FontPointSizeLabel, ReadsAsThePointSize) {
 
 }  // namespace
 
-TEST(ReaderSizeListNative, OffersEightPointBelowTheLadder) {
+// #1158: a TrueType family is drawn at any size, so it offers every point, not the ladder's 2 pt steps.
+TEST(ReaderSizeListNative, OffersEveryPointFromEightToTheLaddersLargest) {
   const ReaderSizeList sizes = ReaderSizeList::native();
-  ASSERT_EQ(CrossPointSettings::FONT_SIZE_RUNG_COUNT + 1, sizes.count);
-  EXPECT_EQ(8, sizes.points[0]);
-  for (int i = 0; i < CrossPointSettings::FONT_SIZE_RUNG_COUNT; ++i) {
-    EXPECT_EQ(CrossPointSettings::FONT_SIZE_RUNGS[i].points, sizes.points[i + 1]);
-  }
+  const int largest = CrossPointSettings::FONT_SIZE_RUNGS[CrossPointSettings::FONT_SIZE_RUNG_COUNT - 1].points;
+  ASSERT_EQ(largest - 8 + 1, int{sizes.count});
+  for (int i = 0; i < sizes.count; ++i) EXPECT_EQ(8 + i, int{sizes.points[i]});
 }
 
-TEST(ReaderSizeListNative, TheSmallSizesSnapAndStepToEight) {
+// A size stored before the steps were this fine is still offered, so an update changes nobody's page.
+TEST(ReaderSizeListNative, KeepsEverySizeOfTheLadder) {
   const ReaderSizeList sizes = ReaderSizeList::native();
-  EXPECT_EQ(8, sizes.snap(9));  // a tie goes to the smaller size
+  for (const auto& rung : CrossPointSettings::FONT_SIZE_RUNGS)
+    EXPECT_EQ(int{rung.points}, int{sizes.snap(rung.points)});
+}
+
+TEST(ReaderSizeListNative, StepsByOnePointAndStopsOrWrapsAtTheEnds) {
+  const ReaderSizeList sizes = ReaderSizeList::native();
+  EXPECT_EQ(11, sizes.snap(11));
+  EXPECT_EQ(11, sizes.step(10, 1));
+  EXPECT_EQ(9, sizes.step(10, -1));
+  EXPECT_EQ(8, sizes.step(8, -1));
   EXPECT_EQ(8, sizes.snap(1));
-  EXPECT_EQ(8, sizes.step(10, -1));
-  EXPECT_EQ(26, sizes.next(24));
-  EXPECT_EQ(8, sizes.next(26));  // the size button wraps to the new smallest
+  EXPECT_EQ(26, sizes.step(26, 1));
+  EXPECT_EQ(8, sizes.next(26));  // the size button wraps to the smallest
+}
+
+// An odd size picked under a TrueType family, read while a built-in one draws: the smaller neighbour.
+TEST(ReaderSizeListNative, AnOddSizeIsDrawnByTheBuiltInFamiliesAtTheSizeBelow) {
+  EXPECT_EQ(10, ReaderSizeList::builtin().snap(11));
+  EXPECT_EQ(12, ReaderSizeList::builtin().snap(13));
 }
 
 TEST(ReaderSizeListNative, BuiltInFamiliesStillStartAtTheLadder) { EXPECT_EQ(10, ReaderSizeList::builtin().snap(8)); }
