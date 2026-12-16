@@ -6857,7 +6857,11 @@ bool ChapterHtmlSlimParser::takesLineImage(const CssStyle& imgStyle, const int d
   if (displayWidth <= 0 || displayHeight <= 0) return false;
   // An icon, a glyph image, a formula, an emoji or an ornament is a line or two of the text it sits in; taller, it is a
   // picture. An em-sized image scales with the text, and so does this bound.
-  return displayHeight <= kLineImageMaxLines * effectiveLineHeight(currentTextBlock->getBlockStyle());
+  const int lineHeight = effectiveLineHeight(currentTextBlock->getBlockStyle());
+  if (displayHeight <= kLineImageMaxLines * lineHeight) return true;
+  // Down a column the width is what it takes of the text's run, the height how far it stands out beside the text: an
+  // ornament over or under a heading stands out far. As a block it would be a column of its own beside the heading.
+  return vertical_ && displayWidth <= kColumnImageMaxLines * lineHeight;
 }
 
 bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::string alt, int displayWidth,
@@ -6870,14 +6874,22 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   if (partWordHasText() && !flushPartWordGlued()) return false;
   if (!currentTextBlock) return false;  // a split the flush ran could not lay the block out
   const bool attachToPrevious = nextWordContinues;
+  const int blockWidth = displayWidth;
+  const int blockHeight = displayHeight;
   // Down a column the image is an upright character (a gaiji, a rare kanji drawn as an image): its size is the content
-  // frame's, turned, so its height runs along the column and its width across it, which is one em at most.
+  // frame's, turned, so its height runs along the column and its width across it, which is one em at most. One over
+  // kLineImageMaxLines wide, or over one and a half times as wide as it is high, is no character but an ornament: it
+  // keeps its size and widens the column, up to the page (a wider column would leave a blank page before it).
   if (vertical_) {
     const BlockStyle& bs = currentTextBlock->getBlockStyle();
-    const int em = columnEm(renderer, effectiveFontId(bs), EpdFontFamily::REGULAR, bs.fontSizeMultiplier);
-    if (em > 0 && displayHeight > em) {
-      displayWidth = std::max(1, static_cast<int>(static_cast<int64_t>(displayWidth) * em / displayHeight));
-      displayHeight = em;
+    const bool ornament =
+        displayHeight > kLineImageMaxLines * effectiveLineHeight(bs) || 2 * displayHeight > 3 * displayWidth;
+    const int across = ornament
+                           ? viewportHeight - std::max<int>(0, bs.marginTop) - std::max<int>(0, bs.paddingTop)
+                           : columnEm(renderer, effectiveFontId(bs), EpdFontFamily::REGULAR, bs.fontSizeMultiplier);
+    if (across > 0 && displayHeight > across) {
+      displayWidth = std::max(1, static_cast<int>(static_cast<int64_t>(displayWidth) * across / displayHeight));
+      displayHeight = across;
     }
   }
   // What stands before a block's first word stands before its image: the item's marker, a float waiting for its text.
@@ -6896,6 +6908,8 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   image.id = id;
   image.width = static_cast<int16_t>(displayWidth);
   image.height = static_cast<int16_t>(displayHeight);
+  image.blockWidth = static_cast<int16_t>(blockWidth);
+  image.blockHeight = static_cast<int16_t>(blockHeight);
   image.align = align;
   image.visibleOffset = visibleTextOffset_;
   image.linkHash = imageLinkHash(displayWidth, displayHeight);
@@ -7087,7 +7101,7 @@ bool ChapterHtmlSlimParser::placeImageOnlyParagraph() {
   currentTextBlock->reset(currentTextBlock->getBlockStyle());
   for (const PendingLineImage& image : pendingLineImages_) {
     if (!placeImageWithBlockSpacing(imageCachePathFor(imageBasePath, image.entryPath), image.entryPath, image.alt,
-                                    image.width, image.height, image.visibleOffset, image.linkHash)) {
+                                    image.blockWidth, image.blockHeight, image.visibleOffset, image.linkHash)) {
       break;
     }
   }

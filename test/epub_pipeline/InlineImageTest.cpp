@@ -13,12 +13,13 @@
 //   6. The line's text holds no U+FFFC: nothing to read, select or look up in place of the image.
 //   7. Many images in one paragraph are all placed (the parser lays them out a split at a time).
 //   8. In a right-to-left paragraph and in CJK text the image sits between its neighbours. Down a column it is an
-//      upright character (a gaiji), one em across at most and centred on the column; a picture there and an image in
-//      a ruby keep the block path.
+//      upright character (a gaiji), one em across at most and centred on the column, or an ornament (wide and flat),
+//      which keeps its size and widens the column; a picture there and an image in a ruby keep the block path.
 #include <gtest/gtest.h>
 
 #include <filesystem>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "Epub.h"
@@ -80,12 +81,18 @@ struct InlineImageFixture : testing::Test {
   void TearDown() override { fs::remove_all(work); }
 
   // The book's images: icon 16x16, tall 40x40 (under two lines of 24), big 120x120 (a picture), wide 300x20, full
-  // 480x600 (over half the 480x800 page).
+  // 480x600 (over half the 480x800 page). cap 176x54 and wedge 48x22 are #1157's heading ornaments at this font's size
+  // (240x74 and 66x30 beside 33 px lines); banner 460x60 is nearly as wide as the page.
   std::vector<SyntheticFile> images(const std::string& css) const {
     std::vector<SyntheticFile> files = {
-        {"icon.png", "image/png", syntheticPngHeader(16, 16)},   {"tall.png", "image/png", syntheticPngHeader(40, 40)},
-        {"big.png", "image/png", syntheticPngHeader(120, 120)},  {"wide.png", "image/png", syntheticPngHeader(300, 20)},
+        {"icon.png", "image/png", syntheticPngHeader(16, 16)},
+        {"tall.png", "image/png", syntheticPngHeader(40, 40)},
+        {"big.png", "image/png", syntheticPngHeader(120, 120)},
+        {"wide.png", "image/png", syntheticPngHeader(300, 20)},
         {"full.png", "image/png", syntheticPngHeader(480, 600)},
+        {"cap.png", "image/png", syntheticPngHeader(176, 54)},
+        {"wedge.png", "image/png", syntheticPngHeader(48, 22)},
+        {"banner.png", "image/png", syntheticPngHeader(460, 60)},
     };
     if (!css.empty()) files.push_back({"style.css", "text/css", css});
     return files;
@@ -380,6 +387,72 @@ TEST_F(InlineImageFixture, APictureInAColumnKeepsTheBlockPath) {
   ASSERT_EQ(1u, laid.images.size());
   EXPECT_FALSE(laid.images[0].inLine);
   EXPECT_GE(laid.lines.size(), 2u) << "the paragraph splits around the picture, as before";
+}
+
+TEST_F(InlineImageFixture, OrnamentsAtAHeadingsHeadAndFootStandInItsColumn) {
+  // #1157: a heading with a wide, flat ornament above and below its text is one column: ornament, text, ornament. Each
+  // ornament was a block beside the text, the second one on the next page.
+  const Laid laid =
+      build("<h2><img src=\"cap.png\" alt=\"\"/>早起きは手段<img src=\"cap.png\" alt=\"\"/></h2><p>本文。</p>",
+            "html { writing-mode: vertical-rl; } h2 { margin: 0; font-size: 1em }", 800, "ja", VerticalText::Automatic);
+  ASSERT_EQ(2u, laid.images.size());
+  ASSERT_EQ(2u, laid.lines.size()) << "the heading's column and the paragraph's";
+  EXPECT_EQ(1u, laid.pages);
+  const PlacedLine& heading = laid.lines[0];
+  const PlacedImage& head = laid.images[0];
+  const PlacedImage& foot = laid.images[1];
+  ASSERT_EQ(6u, heading.words.size());
+  for (const PlacedImage& image : laid.images) {
+    EXPECT_TRUE(image.inLine);
+    EXPECT_TRUE(image.turned);
+    EXPECT_EQ(54, image.width) << "its own size, not the em's: down the column";
+    EXPECT_EQ(176, image.height) << "and across it";
+    EXPECT_EQ(heading.y + kAscender - 6 - 88, image.y) << "centred on the column's axis";
+  }
+  EXPECT_EQ(head.x + 54, heading.x + heading.xpos[0]) << "the text right after the first";
+  const int pitch = heading.xpos[5] - heading.xpos[4];  // the heading's em, not the body's
+  EXPECT_EQ(heading.x + heading.xpos[5] + pitch, foot.x) << "the second right after the text";
+  EXPECT_GE(head.y, 0);
+  EXPECT_GE(laid.lines[1].y, head.y + 176) << "the next column clear of the ornaments";
+}
+
+TEST_F(InlineImageFixture, ASmallFlatOrnamentInAColumnKeepsItsSize) {
+  // Under two lines across, where a gaiji is shrunk to the em: over one and a half times as wide as it is high, it is
+  // no character.
+  const Laid laid = build("<p><img src=\"wedge.png\" alt=\"\"/>漢字</p>", "html { writing-mode: vertical-rl; }", 800,
+                          "ja", VerticalText::Automatic);
+  ASSERT_EQ(1u, laid.images.size());
+  EXPECT_TRUE(laid.images[0].inLine);
+  EXPECT_EQ(22, laid.images[0].width);
+  EXPECT_EQ(48, laid.images[0].height);
+}
+
+TEST_F(InlineImageFixture, AnImageAloneInAVerticalParagraphKeepsItsSize) {
+  // A paragraph without text places its image as a block, at the size a column would have taken from it: a small one is
+  // not shrunk to the em, a divider as wide as the page not to the room beside its margin.
+  for (const auto& [name, along, across] :
+       {std::tuple{"tall.png", 40, 40}, std::tuple{"wedge.png", 22, 48}, std::tuple{"banner.png", 60, 460}}) {
+    const Laid laid =
+        build(std::string("<p>前</p><p style=\"margin: 30px\"><img src=\"") + name + "\" alt=\"\"/></p><p>後</p>",
+              "html { writing-mode: vertical-rl; }", 800, "ja", VerticalText::Automatic);
+    ASSERT_EQ(1u, laid.images.size()) << name;
+    EXPECT_FALSE(laid.images[0].inLine) << name;
+    EXPECT_EQ(along, laid.images[0].width) << name;
+    EXPECT_EQ(across, laid.images[0].height) << name;
+  }
+}
+
+TEST_F(InlineImageFixture, AColumnIsNeverWiderThanThePage) {
+  // Beside a ruby's band the column needs more than the image: the image gives way, or the column would take a page
+  // of its own after a blank one.
+  const Laid laid = build("<p><img src=\"banner.png\" alt=\"\"/><ruby>漢<rt>かん</rt></ruby>字</p>",
+                          "html { writing-mode: vertical-rl; }", 800, "ja", VerticalText::Automatic);
+  ASSERT_EQ(1u, laid.images.size());
+  EXPECT_EQ(1u, laid.pages);
+  EXPECT_TRUE(laid.images[0].inLine);
+  EXPECT_GE(laid.images[0].y, 0);
+  EXPECT_LE(laid.images[0].y + laid.images[0].height, kViewportWidth);
+  EXPECT_NEAR(460.0 / 60, static_cast<double>(laid.images[0].height) / laid.images[0].width, 0.2) << "in proportion";
 }
 
 TEST_F(InlineImageFixture, AGaijiBesideARubyInAColumnKeepsTheRubyOverItsBase) {
