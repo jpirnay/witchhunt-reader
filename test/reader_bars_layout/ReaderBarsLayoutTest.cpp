@@ -87,6 +87,7 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
   laid.model.showLight = board.touch;
   laid.model.panel = panel;
   laid.model.foldedRow = foldedRow;
+  laid.model.unfoldHint = "Tap the page for all settings";
   laid.model.bookLabel = "Book";
   laid.model.bookValue = "47%";
   laid.model.chapterLabel = "Chapter";
@@ -559,6 +560,22 @@ TEST(ReaderBarsLayout, AFoldedSheetLeavesThePageAroundItsRow) {
                 y >= band.y && y < band.bottom())
           << y;
     }
+  });
+}
+
+// The line that says how to get the bars back: under the row, clear of it and of the rule, a line of text high.
+TEST(ReaderBarsLayout, AFoldedSheetSaysUnderItsRowHowToUnfold) {
+  forEveryFold([](const Laid& whole, const Laid& folded, const uint8_t row) {
+    const fui::Rect band = rb::foldRect(folded.area, folded.model, folded.metrics);
+    const fui::Rect hint = rb::hintRect(band, folded.metrics);
+    const fui::Rect sheet = rb::sheetRect(whole.area, whole.model, whole.metrics);
+    const int rowEnd = ReaderLayoutSheet::rowTop(sheet, whole.metrics.sheet, row) + whole.metrics.sheet.row;
+    EXPECT_GT(hint.y, rowEnd);
+    EXPECT_LT(hint.bottom(), band.bottom() - folded.metrics.rule);
+    EXPECT_EQ(hint.height, folded.metrics.hint);
+    EXPECT_GT(hint.height, 0);
+    EXPECT_GE(hint.x, band.x);
+    EXPECT_LE(hint.right(), band.right());
   });
 }
 

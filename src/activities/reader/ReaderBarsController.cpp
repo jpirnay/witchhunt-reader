@@ -54,6 +54,7 @@ void ReaderBarsController::begin(const bool touch, const bool fontWaits) {
   layout = thisBookOnly ? info.bookValues : info.globalValues;
   // Keys show their cursor from the start where they are the only way in; a touch board waits for a key.
   focus = touch ? Focus::None : Focus::Tabs;
+  unfoldHint = touch ? StrId::STR_LAYOUT_UNFOLD_TAP : StrId::STR_LAYOUT_UNFOLD_KEYS;
 
   resetUi();
   area = fui::Rect{0, 0, static_cast<int16_t>(renderer.getScreenWidth()),
@@ -109,6 +110,7 @@ ReaderBarsLayout::Model ReaderBarsController::model() const {
   model.foldedRow = foldedRow;
   model.foldAbove = foldAbove;
   model.foldBelow = foldBelow;
+  model.unfoldHint = text(unfoldHint);
   model.focus = focus;
   model.focusedTab = focusedTab;
   model.bookLabel = tr(STR_BOOK);

@@ -91,7 +91,7 @@ The **Layout** sheet adjusts the font and how the page is laid out, with the pag
 
 **This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which every book without its own follows, and the sheet shows those. Turning it off gives the book back to the global settings.
 
-At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. A tap on the page, or **Up** or **Down**, brings the sheet and the bars back, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
+At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. A tap on the page, or **Up** or **Down**, brings the sheet and the bars back, as the line under the row says, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
 
 The rest of the chapter is laid out when the bars close, behind the page, and you can read on meanwhile. A page turn in the first few seconds may have to wait for it, and the next page may repeat some lines of the one you were on.
 

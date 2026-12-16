@@ -25,7 +25,9 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
   the finger, between two rules; a line of text a rule would cut is covered whole (`PageLineCover`, shared with the
   footnote sheet). Its controls go on working. The rest of the screen is the page in the new layout, starting with the
   word it started with before.
-- **A tap on the page, or Up or Down,** brings the sheet and both bars back. Back closes the bars, as always.
+- **A tap on the page, or Up or Down,** brings the sheet and both bars back. Back closes the bars, as always. A line
+  under the row says so, in the board's terms (a tap, or the keys on a board without touch). It lies where the next row
+  or the tab bar was, so the band is never outside what the whole sheet covered.
 - **No fold** for Darkness, which the black and white page under the bars does not show, for a stepper at its end, or
   for a font that waits for the bars to close (the C3 boards).
 - **Closed,** the page stays up, with its gray, and the chapter is laid out anew behind it with no Indexing popup. A
@@ -54,8 +56,10 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    chapter laid out anew, sliced as any build, with the page left on the glass.
 5. **Landing** (`previewedPageInSection()`, `LayoutPreviewPages`). The new layout's pages start elsewhere, so the page
    on screen lies across two of them. It stands for the page *before* the one that holds the next word: a turn forward
-   then shows the next word, at the cost of lines read twice, half a page of them on average. A turn back goes to the page holding the
-   word before. No text is passed over in either direction (`test/layout_preview_pages`).
+   then shows the next word, at the cost of lines read twice, half a page of them on average. A turn back goes to the
+   page holding the word before. No text is passed over in either direction (`test/layout_preview_pages`).
+6. **Left before that** (`savePlaceInText()`). The book's record then names the text the new layout is built to land on,
+   beside the page number of the old one. This holds for any chapter being laid out anew, not only for this one's.
 
 Where there is no place, the chapter is laid out at each change as before: a chapter still being built when the tab
 opens, or one whose text no longer parses to the page's offset.

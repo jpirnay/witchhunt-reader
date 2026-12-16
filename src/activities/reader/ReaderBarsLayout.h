@@ -29,7 +29,8 @@
 // panel (panelFits): its tab does what the reader menu does.
 //
 // A change on the Layout sheet folds it to the row it was made in (Model::foldedRow): that row stays where it is, and
-// the rest of the sheet and both bars go, for the page to be seen as it changes.
+// the rest of the sheet and both bars go, for the page to be seen as it changes. A line under the row says how to get
+// them back.
 //
 // The arrangement follows the reader bars of the stock XT Licorice firmware (the idea only; nothing of its code).
 namespace ReaderBarsLayout {
@@ -126,6 +127,8 @@ struct Model {
   int8_t foldedRow = ReaderLayoutSheet::kAllRows;
   int16_t foldAbove = 0;
   int16_t foldBelow = 0;
+  // What brings the rest of the bars back, said under the folded row.
+  const char* unfoldHint = nullptr;
   // The Navigation or Orientation list, while it is the panel, and the row under the cursor while focus is List.
   ListRow list[kMaxListRows]{};
   uint8_t listCount = 0;
@@ -141,6 +144,7 @@ struct Metrics {
   int16_t gap = 0;        // above and below the Progress buttons
   int16_t rule = 2;       // the line that parts the bottom band from the page
   int16_t minPage = 44;   // the least strip of page worth leaving between the bars: a finger's width
+  int16_t hint = 0;       // the line under a folded sheet's row
   ReaderLayoutSheet::Metrics sheet{};
 };
 
@@ -161,6 +165,7 @@ inline Metrics metricsFor(const fui::DrawTarget& target, const fui::ThemeTokens&
                                               : body + theme.spaceMd * 2);
   metrics.sideInset = theme.spaceLg;
   metrics.gap = theme.spaceMd;
+  metrics.hint = target.lineHeight(theme.smallText.font);
   return metrics;
 }
 
@@ -327,14 +332,21 @@ inline fui::Rect sheetRect(const fui::Rect& area, const Model& model, const Metr
   return fui::Rect{bottom.x, static_cast<int16_t>(bottom.bottom() - metrics.tabBar - height), bottom.width, height};
 }
 
-// The band of a folded sheet: its row where the whole sheet has it, a gap and a rule above and below. The screen has
-// room for both rules: the one above the whole sheet, and the tab bar.
+// The band of a folded sheet: its row where the whole sheet has it, the line that says how to unfold it, and a gap and
+// a rule above and below. The whole sheet has room for both rules and the line: its own rule, and the tab bar.
 inline fui::Rect foldRect(const fui::Rect& area, const Model& model, const Metrics& metrics) {
   const int16_t row =
       ReaderLayoutSheet::rowTop(sheetRect(area, model, metrics), metrics.sheet, static_cast<uint8_t>(model.foldedRow));
   const int edge = metrics.sheet.gap + metrics.rule;
   return fui::Rect{area.x, static_cast<int16_t>(row - edge), area.width,
-                   static_cast<int16_t>(metrics.sheet.row + 2 * edge)};
+                   static_cast<int16_t>(metrics.sheet.row + metrics.hint + 2 * edge)};
+}
+
+// The line under the row in `band`, half the gap clear of the row and of the rule.
+inline fui::Rect hintRect(const fui::Rect& band, const Metrics& metrics) {
+  const int below = metrics.rule + metrics.sheet.gap / 2 + metrics.hint;
+  return fui::Rect{static_cast<int16_t>(band.x + metrics.sheet.inset), static_cast<int16_t>(band.bottom() - below),
+                   static_cast<int16_t>(band.width - 2 * metrics.sheet.inset), metrics.hint};
 }
 
 // The list's rect, as the sheet's: above the tab bar, its rows from the top down.
@@ -419,6 +431,12 @@ void build(ScreenT& screen, const Model& model, const Metrics& metrics, const fu
     target.fill(fui::Rect{band.x, band.y, band.width, metrics.rule}, black);
     target.fill(fui::Rect{band.x, static_cast<int16_t>(band.bottom() - metrics.rule), band.width, metrics.rule}, black);
     ReaderLayoutSheet::build(screen, sheetRect(area, model, metrics), *model.layout, metrics.sheet, model.foldedRow);
+    if (model.unfoldHint) {
+      fui::TextStyle style = theme.smallText;
+      style.align = fui::TextAlign::Center;
+      style.color = fui::Color::Black;
+      target.text(hintRect(band, metrics), model.unfoldHint, style);
+    }
     return;
   }
 

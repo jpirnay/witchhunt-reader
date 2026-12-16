@@ -1,5 +1,7 @@
 #pragma once
 
+#include <I18n.h>
+
 #include <string>
 
 #include "ReaderBarsLayout.h"
@@ -127,6 +129,8 @@ class ReaderBarsController final : private UiAppHost {
   int8_t foldedRow = ReaderLayoutSheet::kAllRows;
   int16_t foldAbove = 0;
   int16_t foldBelow = 0;
+  // What the folded bars say brings the rest of them back: a tap or a key, set once in begin().
+  StrId unfoldHint = StrId::STR_LAYOUT_UNFOLD_TAP;
   // Set once in begin(): the faces do not change while the bars are open, and the loop task's tap test reads them.
   ReaderBarsLayout::Metrics metrics{};
   freeink::ui::Rect area{};
