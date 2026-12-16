@@ -78,6 +78,12 @@ The rest is the panel's refresh. Margin, line spacing, paragraph gap, alignment,
 time waited for it, 4.8 s in one run. A new TrueType family is slower whatever the layout costs: installing a large
 Japanese one took 11.5 s of a 13 s press.
 
+Xteink X3, the same day, the same book in Bookerly (TrueType), page 132 of 257: one press on the size took 6,280 ms
+before (14 to 16) and takes 916 ms now (14 to 15), 0.14 s of it the page's layout. The other rows took 0.9 s each, and
+five presses 0.2 s apart all counted. The page's layout uses about 22 KB of the lent framebuffer, also in a book with
+36 KB of CSS, where the heap kept 50 KB free throughout; looking for the page's place holds 8 KB until it is found. A
+turn asked for right after the bars had closed took 6.1 s.
+
 ## Where it is not exact
 
 `test/epub_pipeline/PagePreviewTest.cpp` lays out every page of the test corpus alone, with the settings unchanged, and
