@@ -95,6 +95,9 @@ five presses 0.2 s apart all counted. The page's layout uses about 22 KB of the 
 turn right after the bars had closed took 6.1 s while the chapter waited for that. With the chapter laid out under the
 bars it takes 0.9 s once that is done, 10 s after the change here, and 4.1 s when they close 3 s after the change. A
 press in the middle of it shows its page as soon as any other (0.56 s to the start of the refresh, against 0.58 s).
+Those figures are with `settings.json` written before the page was laid out, 0.2 s a step. Written once the page is up
+(`saveSettingsOncePageIsUp()`), a step takes 0.7 to 0.8 s from the press to the end of the refresh, 0.43 s of it the
+refresh.
 The layout's file is the same, byte for byte, as one built with the bars closed. The lowest free heap was 13.6 KB,
 against 11.8 KB for the chapter's first open.
 

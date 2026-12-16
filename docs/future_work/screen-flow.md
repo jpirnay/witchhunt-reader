@@ -23,9 +23,6 @@ chapter, and the chapter follows behind it: [../design/layout-preview.md](../des
 - **A page turn within seconds of the last change waits** for the chapter's new layout to reach the text it goes to:
   up to as long as every change used to take. The next page could be laid out alone too, from where the first ends
   (`PagePreview::end`); not tried.
-- **The book's settings are saved at each change, before the font is looked up,** about 0.2 s: `applyReaderLayout()`
-  saves the settings (`SETTINGS.saveToFile()`) or the book's overrides (`RECENT_BOOKS.setReaderOverrides()`) before
-  `relayoutWithChangedSettings()` loads the font.
 - **A Font step on the X4 Pro takes 4 to 15 s, by family,** live under the bars (the PSRAM boards do not defer the font,
   `HalCapabilities::defersLiveFontChange()`). Where that time goes is not measured.
 - **The X4 has not run the live bars** on a device.
