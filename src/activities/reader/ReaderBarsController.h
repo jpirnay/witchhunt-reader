@@ -84,6 +84,8 @@ class ReaderBarsController final : private UiAppHost {
   // the book keeps the one it is laid out in.
   ReaderLayoutValues liveLayoutValues() const;
   bool layoutIsThisBooks() const { return thisBookOnly; }
+  // The Layout tab is the open panel. Loop task.
+  bool layoutOpen() const { return panel == Panel::Layout; }
   // The values as the reader lays the book out after a change, for "This book only" to go back to.
   void resync(const ReaderLayoutValues& book, const ReaderLayoutValues& global, const ReaderSizeList& sizes);
   // For the serial CMD:STATE: where the keys' cursor is, the open panel, the page's star, the Layout tab's values.

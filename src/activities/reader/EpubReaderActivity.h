@@ -42,6 +42,7 @@
 
 class ReaderBarsController;
 class FootnoteSheet;
+struct LayoutPreview;
 
 class EpubReaderActivity final : public Activity {
   // Reader can launch sync in several UX modes:
@@ -1432,8 +1433,60 @@ class EpubReaderActivity final : public Activity {
   // The book*Override members from `overrides`, the reverse of bookOverrides().
   void setBookOverrides(const BookReaderOverrides& overrides);
   // After a change of the book's own settings or the global ones: opens the book again where its Publisher Fonts now
-  // apply and were never examined (true), else lays it out again from the page on screen.
-  bool relayoutWithChangedSettings();
+  // apply and were never examined (true), else lays it out again from the page on screen. `layoutTabBefore`: only
+  // the Layout tab's values have changed, from these, and the page on screen shows it first (previewLayoutChange).
+  bool relayoutWithChangedSettings(const ReaderLayoutValues* layoutTabBefore = nullptr);
+
+  // --- The page on screen laid out alone, for a change on the Layout tab (LayoutPreview,
+  // docs/design/layout-preview.md) Made once the tab is open, gone with the page it is for. Under RenderLock, all of
+  // these too.
+  std::unique_ptr<LayoutPreview> layoutPreview_;
+  // Makes one for the page on screen where there is none. `sectionValues`: what the chapter is laid out with. False
+  // while its layout is not complete.
+  bool beginPreview(const ReaderLayoutValues& sectionValues);
+  // Looks for that page's place in the chapter's text for about `budgetMs` (0: until it is settled). True once it is
+  // known.
+  bool lookForPreviewPlace(uint32_t budgetMs);
+  // The same in the live bars' idle time, where nothing is drawn or refreshed meanwhile. Takes the lock itself.
+  void stepPreviewPlace();
+  // A change on the Layout tab can show on the page alone. True as well while its place is still being looked for.
+  bool previewTakesChanges() const;
+  // The Layout tab's values have changed from `before`, and the book is read with the new ones now: has the next pass
+  // lay the page out alone. False where it cannot: the chapter is laid out anew then.
+  bool previewLayoutChange(const ReaderLayoutValues& before);
+  // The reader is where the preview's page is: on its page of the section, or on the way to its text.
+  bool atPreviewedPlace() const;
+  // The page on screen is the preview's, not one of the section's.
+  bool previewShown() const;
+  // The section's pages are of the layout before the change, until the chapter is laid out anew.
+  bool sectionStale() const;
+  // render(): drops a preview the reader has left, or that no longer lays out as the book is read, and lays the page
+  // out where a change wants it.
+  void settlePreview();
+  void layOutPreviewPage();
+  Section::BuildParams previewBuildParams() const;
+  // Without its page the section is all there is: one of another layout is laid out anew, as before.
+  void dropPreview();
+  // The next section is the preview's chapter laid out anew, and its place there the target.
+  void aimAtPreviewedPlace();
+  // In idle time, the bars closed and the page on the glass: the chapter is laid out anew. True when that has begun.
+  bool startRelayoutBehindPreview();
+  // The page of the section, or of its running build, an offset of the chapter's visible text falls on.
+  std::optional<int> sectionPageAt(uint32_t offset) const;
+  // The page of the new layout that the preview's stands for (LayoutPreviewPages::pageAfter, less one), once the build
+  // has come past it; and the reader put there.
+  std::optional<int> previewedPageInSection() const;
+  void landOnPreviewedPage(int page);
+  // navTarget resolved in the section, complete now: the page it names, or the one the preview stands for.
+  void resolveTargetInSection();
+  // A turn from the preview's page: to the text after it or before it, which lies on no page of the section it can be
+  // counted from. nullopt: turned as any page.
+  std::optional<bool> turnFromPreview(bool isForwardTurn);
+  // The pages the status bar counts for the spine item on screen: an estimate while it is being laid out.
+  int shownPageCount() const;
+  // The page on screen, from wherever it is: the preview, the running build (its text in `arena`, where given), the
+  // section's file. Null without one.
+  std::unique_ptr<Page> loadShownPage(BuildArena* arena = nullptr) const;
 
   // A tap on the status bar band (TapZones::statusBandFor), touch boards only.
   bool statusBarTapped() const;

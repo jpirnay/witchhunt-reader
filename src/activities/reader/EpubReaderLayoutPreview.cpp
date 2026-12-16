@@ -1,0 +1,317 @@
+// EpubReaderActivity's page laid out alone for a change on the Layout tab (LayoutPreview,
+// docs/design/layout-preview.md): where it starts, when it is laid out, and how the chapter laid out anew behind it
+// takes over. The passes that draw it are the reader's own (EpubReaderActivity.cpp, loadShownPage).
+
+#include <Epub/Page.h>
+#include <GfxRenderer.h>
+#include <HalCapabilities.h>
+#include <HalPowerManager.h>
+#include <Logging.h>
+#include <Memory.h>
+#include <ScratchLend.h>
+
+#include "EpubReaderActivity.h"
+#include "LayoutPreview.h"
+#include "LayoutPreviewPages.h"
+#include "ReaderBarsController.h"
+#include "activities/RenderLock.h"
+
+namespace {
+// One idle step of the search for the page's place: short enough that a press never waits for it.
+constexpr uint32_t PLACE_BUDGET_MS = 15;
+
+PagePreviewFinder::Starts startOf(const Page& page) {
+  for (const auto& element : page.elements) {
+    switch (element->getTag()) {
+      case TAG_PageBox:  // drawn behind what it holds, which comes after it
+        continue;
+      case TAG_PageLine:
+        return PagePreviewFinder::Starts::Text;
+      case TAG_PageTable:
+        return PagePreviewFinder::Starts::Table;
+      case TAG_PageImage:
+      case TAG_PageHR:
+        return PagePreviewFinder::Starts::Other;
+    }
+  }
+  return PagePreviewFinder::Starts::Other;
+}
+}  // namespace
+
+bool EpubReaderActivity::beginPreview(const ReaderLayoutValues& sectionValues) {
+  using Place = LayoutPreview::Place;
+  if (layoutPreview_) return true;
+  if (!epub || !section || section->hasActiveBuild() || section->currentPage < 0 ||
+      section->currentPage >= section->pageCount) {
+    return false;
+  }
+  auto preview = makeUniqueNoThrow<LayoutPreview>();
+  if (!preview) return false;
+  preview->spine = currentSpineIndex;
+  preview->page = section->currentPage;
+  preview->sectionValues = preview->wanted = sectionValues;
+  if (section->currentPage == 0) {
+    preview->state = Place::Found;  // the chapter as it stands
+  } else {
+    const std::unique_ptr<Page> page = section->loadPageFromSectionFile();
+    const auto offset = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(section->currentPage));
+    const auto starts = page ? startOf(*page) : PagePreviewFinder::Starts::Other;
+    preview->startsWithPicture = starts == PagePreviewFinder::Starts::Other;
+    if (page && offset) preview->finder = makeUniqueNoThrow<PagePreviewFinder>();
+    if (!preview->finder ||
+        !preview->finder->begin(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), *offset,
+                                starts)) {
+      LOG_INF("ERS", "Layout preview: no place for page %d of spine %d; the chapter is laid out at each change",
+              section->currentPage + 1, currentSpineIndex);
+      preview->finder.reset();
+      preview->state = Place::None;
+    }
+  }
+  layoutPreview_ = std::move(preview);
+  return true;
+}
+
+bool EpubReaderActivity::lookForPreviewPlace(const uint32_t budgetMs) {
+  using Place = LayoutPreview::Place;
+  if (layoutPreview_->state == Place::Looking) {
+    switch (layoutPreview_->finder->step(budgetMs)) {
+      case PagePreviewFinder::Step::More:
+        break;
+      case PagePreviewFinder::Step::Found:
+        layoutPreview_->place = layoutPreview_->finder->found();
+        layoutPreview_->finder.reset();
+        layoutPreview_->state = Place::Found;
+        LOG_DBG("ERS", "Layout preview: page %d of spine %d starts at text %lu, byte %lu, in %u elements",
+                layoutPreview_->page + 1, layoutPreview_->spine,
+                static_cast<unsigned long>(layoutPreview_->place.offset),
+                static_cast<unsigned long>(layoutPreview_->place.begin), layoutPreview_->place.tagCount);
+        break;
+      case PagePreviewFinder::Step::Failed:
+        layoutPreview_->finder.reset();
+        layoutPreview_->state = Place::None;
+        break;
+    }
+  }
+  return layoutPreview_->state == Place::Found;
+}
+
+void EpubReaderActivity::stepPreviewPlace() {
+  if (!liveBars_->layoutOpen()) return;
+  RenderLock lock(RenderLock::Mode::Try);
+  if (!lock.ownsLock() || (layoutPreview_ && layoutPreview_->state != LayoutPreview::Place::Looking)) return;
+  // A card on the panel's bus is out of reach until the refresh is over, and the lock would be held for as long.
+  // cppcheck-suppress knownConditionTrueFalse ; a constant of each board
+  if (renderer.isRefreshPending() && !HalCapabilities::decodesThroughRefresh()) return;
+  HalPowerManager::Lock powerLock;
+  if (beginPreview(effectiveLayoutValues())) lookForPreviewPlace(PLACE_BUDGET_MS);
+}
+
+bool EpubReaderActivity::previewTakesChanges() const {
+  if (layoutPreview_) return layoutPreview_->state != LayoutPreview::Place::None;
+  return section && !section->hasActiveBuild() && section->pageCount > 0;
+}
+
+bool EpubReaderActivity::previewLayoutChange(const ReaderLayoutValues& before) {
+  // Begun here where the press came before the first idle step.
+  if (!beginPreview(before) || !lookForPreviewPlace(0) || !atPreviewedPlace()) return false;
+  layoutPreview_->wanted = effectiveLayoutValues();
+  if (sectionStale() && section->hasActiveBuild()) {
+    // Still being laid out for the change before this one. The next pass lays the page out, then begins again.
+    aimAtPreviewedPlace();
+    section.reset();
+  }
+  if (liveBarsOpen()) liveOverlayPageOwed_ = true;
+  oweBuildPageAfterOverlay();
+  return true;
+}
+
+bool EpubReaderActivity::atPreviewedPlace() const {
+  if (!layoutPreview_ || layoutPreview_->spine != currentSpineIndex) return false;
+  if (layoutPreview_->awaitsPage()) {
+    return navTarget.kind == NavigationTarget::Kind::VisibleOffset &&
+           navTarget.visibleOffset == layoutPreview_->place.offset;
+  }
+  return section && section->currentPage == layoutPreview_->page;
+}
+
+bool EpubReaderActivity::previewShown() const {
+  return layoutPreview_ && layoutPreview_->needed() && layoutPreview_->ready() && atPreviewedPlace();
+}
+
+bool EpubReaderActivity::sectionStale() const { return layoutPreview_ && section && layoutPreview_->sectionStale(); }
+
+void EpubReaderActivity::settlePreview() {
+  if (!layoutPreview_) return;
+  if (!atPreviewedPlace()) {
+    dropPreview();
+    return;
+  }
+  // Only the Layout tab changes the layout while the bars are open, and says so (previewLayoutChange).
+  if (liveBarsOpen()) return;
+  if (!layoutPreview_->needed() ||
+      (layoutPreview_->ready() && layoutPreview_->laidOutKey != Section::layoutFingerprintFor(previewBuildParams()))) {
+    dropPreview();
+  }
+}
+
+Section::BuildParams EpubReaderActivity::previewBuildParams() const {
+  Section::BuildParams params = makeSectionBuildParams();
+  params.measureBodySize = false;  // one page says nothing of the book's
+  return params;
+}
+
+void EpubReaderActivity::layOutPreviewPage() {
+  if (!layoutPreview_ || (section && section->hasActiveBuild() && layoutPreview_->ready())) return;
+  if (!layoutPreview_->needed()) {
+    layoutPreview_->laidOut.reset();
+    return;
+  }
+  if (layoutPreview_->ready()) return;
+  const unsigned long startMs = millis();
+  layoutPreview_->laidOut.reset();  // its file is the next one's too
+  resetBackgroundBuild();           // the next chapter in a layout that is not the book's any more
+  auto page = makeUniqueNoThrow<Section>(epub, currentSpineIndex, renderer);
+  bool built = false;
+  if (page) {
+    const Section::BuildParams params = previewBuildParams();
+    page->setPagePreview(&layoutPreview_->place);
+    renderer.clearFontAccumulation();
+    // Beside the chapter's section and the bars the heap of a board without PSRAM has no room for a build.
+    ScratchLend lend(renderer, ScratchLend::Keeps::PageStaysOnGlass);
+    HalPowerManager::Lock powerLock;
+    page->setExternalBuildScratch(lend.arena());
+    built = page->createSectionFile(params, nullptr, /*skipEviction=*/true) && page->pageCount > 0;
+    page->setExternalBuildScratch(nullptr);
+    layoutPreview_->laidOutKey = Section::layoutFingerprintFor(params);
+  }
+  if (!built) {
+    LOG_ERR("ERS", "Layout preview: the page could not be laid out; laying the chapter out");
+    page.reset();
+    dropPreview();
+    return;
+  }
+  page->currentPage = 0;
+  layoutPreview_->laidOut = std::move(page);
+  layoutPreview_->laidOutValues = layoutPreview_->wanted;
+  LOG_INF("ERS", "Layout preview: page laid out from text %lu to %lu of spine %d in %lu ms (free=%lu)",
+          static_cast<unsigned long>(layoutPreview_->place.offset),
+          static_cast<unsigned long>(layoutPreview_->place.end), currentSpineIndex, millis() - startMs,
+          static_cast<unsigned long>(esp_get_free_heap_size()));
+}
+
+void EpubReaderActivity::dropPreview() {
+  const bool stale = sectionStale();
+  layoutPreview_.reset();
+  if (stale) resetSectionKeepingPosition();
+}
+
+void EpubReaderActivity::aimAtPreviewedPlace() {
+  if (layoutPreview_->awaitsPage()) return;  // it is the target already
+  navTarget = NavigationTarget::makeVisibleOffset(layoutPreview_->place.offset, layoutPreview_->page);
+  navTarget.cachedPageCount = section && !section->hasActiveBuild() ? section->pageCount : 0;
+  navTarget.cachedSpineIdx = currentSpineIndex;
+  landedText_ = {};
+  layoutPreview_->page = LayoutPreview::kNoPage;
+}
+
+bool EpubReaderActivity::startRelayoutBehindPreview() {
+  if (!sectionStale() || !previewShown() || uiOverPage() || overlayLeftOnPanel_ || renderer.isRefreshPending() ||
+      isUpdateSuperseded() || lastRenderedSpineIndex_ != currentSpineIndex ||
+      lastRenderedPageIndex_ != section->currentPage) {
+    return false;
+  }
+  LOG_INF("ERS", "Laying spine %d out anew behind the page laid out alone", currentSpineIndex);
+  layoutPreview_->onGlass = true;
+  aimAtPreviewedPlace();
+  section.reset();
+  requestUpdate();
+  return true;
+}
+
+std::optional<int> EpubReaderActivity::sectionPageAt(const uint32_t offset) const {
+  const auto page = section->hasActiveBuild() ? section->activeBuildPageForVisibleOffset(offset)
+                                              : section->getPageForVisibleTextOffset(offset);
+  if (!page) return std::nullopt;
+  return static_cast<int>(*page);
+}
+
+std::optional<int> EpubReaderActivity::previewedPageInSection() const {
+  const PagePreview& place = layoutPreview_->place;
+  if (place.end == UINT32_MAX) {  // the chapter ends on it
+    if (section->hasActiveBuild() || section->pageCount == 0) return std::nullopt;
+    return section->pageCount - 1;
+  }
+  const auto next = sectionPageAt(place.end);
+  if (!next) return std::nullopt;
+  const bool picture = place.end <= place.offset;  // no text on it
+  const uint32_t lastEnd = picture ? place.offset : place.end;
+  int last = -1;
+  if (lastEnd > 0) {
+    const auto page = sectionPageAt(lastEnd - 1);
+    if (!page) return std::nullopt;
+    last = *page;
+  }
+  return LayoutPreviewPages::pageAfter(last, *next, picture) - 1;
+}
+
+void EpubReaderActivity::landOnPreviewedPage(const int page) {
+  LOG_INF("ERS", "The page laid out alone stands for page %d of spine %d", page + 1, currentSpineIndex);
+  section->currentPage = page;
+  navTarget = NavigationTarget::makePage(page);
+  layoutPreview_->page = page;
+  layoutPreview_->pageIsSections = false;
+  landedText_ = {currentSpineIndex, page, layoutPreview_->place.offset};
+  // Its number on the panel's record changes with it: it is up, or owed, as it was.
+  if (buildDisplayedPage_ >= 0) buildDisplayedPage_ = page;
+  if (buildPageOnScreen_.spine == currentSpineIndex) buildPageOnScreen_.page = page;
+}
+
+void EpubReaderActivity::resolveTargetInSection() {
+  const bool preview = previewShown() && layoutPreview_->awaitsPage();
+  navTarget.resolveInto(*section, currentSpineIndex);
+  noteLandedText(navTarget);
+  if (preview) landOnPreviewedPage(previewedPageInSection().value_or(section->currentPage));
+}
+
+std::optional<bool> EpubReaderActivity::turnFromPreview(const bool isForwardTurn) {
+  if (!previewShown()) return std::nullopt;
+  const PagePreview& place = layoutPreview_->place;
+  if (!sectionStale() && !layoutPreview_->awaitsPage()) {
+    // It stands for the page before the one a turn forward goes to. Back, the page with the text before it: the same
+    // one where that holds some of its own text too.
+    if (isForwardTurn || place.offset == 0) return std::nullopt;
+    const auto before = sectionPageAt(place.offset - 1);
+    const auto at = sectionPageAt(place.offset);
+    if (!before || !at) return std::nullopt;
+    section->currentPage = LayoutPreviewPages::pageBefore(*before, *at, layoutPreview_->startsWithPicture);
+    anchorNavTargetToCurrentPage();
+  } else if (isForwardTurn ? place.end == UINT32_MAX : place.offset == 0) {
+    // Out of the chapter, which then need not be laid out anew now.
+    if (!isForwardTurn && currentSpineIndex == 0) return false;
+    currentSpineIndex += isForwardTurn ? 1 : -1;
+    navTarget = isForwardTurn && currentSpineIndex < epub->getSpineItemsCount() ? NavigationTarget::makePage(0)
+                                                                                : NavigationTarget::makeLastPage();
+    section.reset();
+  } else {
+    // The chapter is not laid out that far yet: it lands on the text once it is.
+    const bool stale = sectionStale();
+    navTarget = NavigationTarget::makeVisibleOffset(isForwardTurn ? place.end : place.offset - 1);
+    if (stale) section.reset();
+  }
+  layoutPreview_.reset();
+  landedText_ = {};
+  oweBuildPageAfterOverlay();
+  lastPageTurnTime = millis();
+  forceLoadLargeImages = false;
+  pageHasPlaceholders = false;
+  return true;
+}
+
+std::unique_ptr<Page> EpubReaderActivity::loadShownPage(BuildArena* arena) const {
+  if (previewShown()) return layoutPreview_->laidOut->loadPageFromSectionFile();
+  if (!section) return nullptr;
+  // A build's page table is not on the card before its end.
+  return section->hasActiveBuild()
+             ? section->loadPageFromActiveBuild(static_cast<uint16_t>(section->currentPage), arena)
+             : section->loadPageFromSectionFile();
+}
