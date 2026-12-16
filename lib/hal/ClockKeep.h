@@ -87,7 +87,7 @@ struct Snapshot {
   uint32_t fastCal;      // the last good wake reading of RC_FAST/256: stands in when a wake's reading fails
   int32_t fastRatePpb;   // the rate in use, so a restore needs no NVS read
   int64_t syncWallUs;    // NTP time of the last sync in this unbroken run of the clock, 0 when none
-  uint64_t deepSleptUs;  // deep sleep counted since that sync
+  uint64_t deepSleptUs;  // deep sleep on RC_FAST/256 counted since that sync
   uint32_t sleeps;       // deep sleeps since that sync (for the log)
   uint32_t checksum;
 };
@@ -230,9 +230,11 @@ constexpr Restored takeUp(Snapshot& s, const Wake& w) {
   const Restored r = restoreFrom(s, w);
   if (r.kind == Restore::TimeLost) return r;
   if (r.kind == Restore::DeepSleep) {
-    s.deepSleptUs += r.asleepUs;
     s.sleeps += 1;
-    if ((s.flags & kOnRcFast) != 0 && calPlausible(w.fastCal)) s.fastCal = w.fastCal;
+    if ((s.flags & kOnRcFast) != 0) {
+      s.deepSleptUs += r.asleepUs;  // the learner's: its rate applies to no other sleep
+      if (calPlausible(w.fastCal)) s.fastCal = w.fastCal;
+    }
   }
   s.flags &= kLowerBound;
   s.anchorWallUs = r.wallUs;

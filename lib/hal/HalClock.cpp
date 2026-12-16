@@ -116,6 +116,9 @@ static constexpr int64_t STALE_THRESHOLD_S = 72 * 3600;  // 72 hours
 static constexpr char NVS_NAMESPACE[] = "halclock";
 static constexpr char NVS_KEY[] = "epoch";
 static constexpr char NVS_SYNC_KEY[] = "lastsync";
+// The rate of the sleeps on RC_FAST/256 (ppb, int32), as the NTP syncs trimmed it. A four-byte blob: Preferences'
+// putInt() would link its separate int path, about 400 bytes, for one value.
+static constexpr char NVS_FAST_RATE_KEY[] = "fastrate";
 // Left over from the temperature drift model ("driftmicro", "lasttempcc", before them "driftcoef", "lasttemp"): not
 // read or written any more.
 // Sleep-entry epoch, written by saveBeforeSleep() and CONSUMED (zeroed) by restore().
@@ -133,6 +136,30 @@ static void nvsWrite(time_t epoch) {
   Preferences prefs;
   if (prefs.begin(NVS_NAMESPACE, false)) {
     prefs.putLong64(NVS_KEY, (int64_t)epoch);
+    prefs.end();
+  }
+}
+
+// The learned sleep rate (ClockKeep.h), or the default while none is stored.
+static int32_t nvsReadFastRate() {
+  int32_t rate = clock_keep::kDefaultFastRatePpb;
+  Preferences prefs;
+  if (prefs.begin(NVS_NAMESPACE, true)) {
+    int32_t stored = 0;
+    if (prefs.isKey(NVS_FAST_RATE_KEY) &&
+        prefs.getBytes(NVS_FAST_RATE_KEY, &stored, sizeof(stored)) == sizeof(stored) &&
+        stored >= -clock_keep::kMaxRatePpb && stored <= clock_keep::kMaxRatePpb) {
+      rate = stored;
+    }
+    prefs.end();
+  }
+  return rate;
+}
+
+static void nvsWriteFastRate(const int32_t ratePpb) {
+  Preferences prefs;
+  if (prefs.begin(NVS_NAMESPACE, false)) {
+    prefs.putBytes(NVS_FAST_RATE_KEY, &ratePpb, sizeof(ratePpb));
     prefs.end();
   }
 }
@@ -381,8 +408,29 @@ static bool rtcDomainKept() {
 
 // Anchors the software clock where it stands now.
 static void anchorClock(const clock_keep::Known known) {
+  const int32_t ratePpb = clock_keep::snapshotValid(clockSnapshot) ? clockSnapshot.fastRatePpb : nvsReadFastRate();
   const int64_t wallUs = wallClockUs();
-  clockSnapshot = clock_keep::anchored(clockSnapshot, wallUs, rtc_time_get(), clock_keep::kDefaultFastRatePpb, known);
+  clockSnapshot = clock_keep::anchored(clockSnapshot, wallUs, rtc_time_get(), ratePpb, known);
+}
+
+// NTP has set the clock to `ntpUs` and found it `errorUs` ahead: trims the sleep rate by what the sleeps since the last
+// sync left over, and starts the next interval.
+static void anchorAfterNtp(const int64_t ntpUs, const int64_t errorUs) {
+  clock_keep::LearnResult learned;
+  if (clock_keep::snapshotValid(clockSnapshot) && clockSnapshot.syncWallUs > 0) {
+    const int64_t intervalUs = ntpUs - clockSnapshot.syncWallUs;
+    const auto deepSleptUs = static_cast<int64_t>(clockSnapshot.deepSleptUs);
+    learned = clock_keep::learnFastRate(clockSnapshot.fastRatePpb, errorUs, intervalUs, deepSleptUs);
+    LOG_INF("CLK", "%lld s since the last sync, %lld s of them in %lu deep sleeps: rate %ld -> %ld ppb",
+            static_cast<long long>(intervalUs / clock_keep::kUsPerSecond),
+            static_cast<long long>(deepSleptUs / clock_keep::kUsPerSecond),
+            static_cast<unsigned long>(clockSnapshot.sleeps), static_cast<long>(clockSnapshot.fastRatePpb),
+            static_cast<long>(learned.ratePpb));
+  }
+  anchorClock(clock_keep::Known::TimeOfDay);
+  const bool trimmed = learned.verdict == clock_keep::Learned::Updated;
+  clock_keep::markSynced(clockSnapshot, ntpUs, trimmed ? learned.ratePpb : clockSnapshot.fastRatePpb);
+  if (trimmed && clock_keep::rateWorthWriting(nvsReadFastRate(), learned.ratePpb)) nvsWriteFastRate(learned.ratePpb);
 }
 
 static void reanchorClock() {
@@ -775,8 +823,7 @@ bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer, c
   if (initExternalRTC()) {
     writeExternalRTC(ntpNow);
   } else {
-    anchorClock(clock_keep::Known::TimeOfDay);
-    clock_keep::markSynced(clockSnapshot, ntpUs, clockSnapshot.fastRatePpb);
+    anchorAfterNtp(ntpUs, errorUs);
   }
   nvsWrite(ntpNow);
   nvsWriteSyncTime(ntpNow);

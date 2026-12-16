@@ -266,6 +266,11 @@ TEST(ClockKeepRestore, ASleepOnRcSlowTakesTheBootCalibration) {
   EXPECT_EQ(r.kind, Restore::DeepSleep);
   EXPECT_EQ(r.elapsedUs, ticksToUs(ticks, kSlow));  // no rate, no split
   EXPECT_EQ(r.asleepUs, r.elapsedUs);
+  // And none of it for the learner, whose rate it did not use.
+  Snapshot taken = s;
+  EXPECT_EQ(takeUp(taken, wakeAt(s.anchorTicks + ticks, 29414, 0)).kind, Restore::DeepSleep);
+  EXPECT_EQ(taken.sleeps, 1u);
+  EXPECT_EQ(taken.deepSleptUs, 0u);
 }
 
 TEST(ClockKeepTakeUp, MovesTheAnchorAndCountsTheSleep) {
