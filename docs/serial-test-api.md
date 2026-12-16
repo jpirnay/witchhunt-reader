@@ -771,7 +771,7 @@ the camera lab (`tools/camera-lab/`):
   if the driver does not support `PanelDriver::setLabRegisters()`.
 - `LAB:TEXT:<n>` — picks the one-pass text waveform the next text pages take, until the next `LAB:TEXT` or a
   restart; an empty `<n>` asks. X4 Pro and X4 Classic with a UC8179 (`selectTextWaveform()`): `0` the current table
-  (white 16 frames, black 12, gray nets 6 toward white), `1` black 16 as well, `2` black 16 and a gray that nets 10
+  (white 16 frames, black 12, gray nets 6 toward white), `1` black 16 as well, `2` black 16 and a gray that nets 2
   toward black, which this test branch starts on. Replies `LAB_OK:text <n>`, or `LAB_ERROR:...` elsewhere.
 - `LAB:CANVAS:<gray>` — fills the whole borrowed 8-bit canvas (`borrowGray8Canvas()`) with one uniform
   level (`0..255`) and pushes it with `HALF_REFRESH` (`displayGray8Canvas()`). Replies `LAB_OK:<ms>`, or
