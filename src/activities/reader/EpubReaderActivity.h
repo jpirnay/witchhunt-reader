@@ -1433,6 +1433,13 @@ class EpubReaderActivity final : public Activity {
   // Lays the book out with the Layout tab's values, as the book's own (`thisBookOnly`) or as the global settings, the
   // book's own for them, its font among them, dropped then. True when the book is opened again instead.
   bool applyReaderLayout(const ReaderLayoutValues& values, bool thisBookOnly);
+  // settings.json for the Layout tab's last change, owed until that change's page is up: 0.2 s on the X3 that the page
+  // waited for at each step. Whatever ends the reader or opens a screen over it before that writes it first, and the
+  // chapter's layout, which leaves no heap for it, waits for it. Nothing reads the file meanwhile. Loop
+  // task, but for a restart out of a render pass (saveStateForRestart).
+  std::atomic<bool> settingsSaveOwed_{false};
+  void saveSettingsOncePageIsUp();
+  void saveOwedSettings();
   // The book*Override members from `overrides`, the reverse of bookOverrides().
   void setBookOverrides(const BookReaderOverrides& overrides);
   // After a change of the book's own settings or the global ones: opens the book again where its Publisher Fonts now

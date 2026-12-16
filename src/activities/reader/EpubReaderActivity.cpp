@@ -966,6 +966,7 @@ void EpubReaderActivity::onExit() {
 
   // A reader left before its first page was up (Back during the open, a sleep) still lists the book.
   openBookkeeping_.writeIfOwed();
+  saveOwedSettings();
   APP_STATE.readerActivityLoadCount = 0;
   const uint32_t readerExitSaveHeap = esp_get_free_heap_size();
   if (!APP_STATE.saveToFile()) {
@@ -1092,6 +1093,7 @@ void EpubReaderActivity::loop() {
   }
   // Outside the lock: the render task never waits for these writes.
   openBookkeeping_.writeOnceShown();
+  saveSettingsOncePageIsUp();
 
   // Deferred by the render task (renderFinishedBookPass) because it ends in pushActivity().
   // After the progress flush and before input handling: this is the reader's LAST loop() pass —
@@ -1737,6 +1739,7 @@ bool EpubReaderActivity::adoptBuiltBodySize(const Section& built) {
 
 void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& activity,
                                                 ActivityResultHandler resultHandler) {
+  saveOwedSettings();  // loop() does not run under the screen, which may end in a restart (a Wi-Fi session's)
   {
     RenderLock lock(*this);
     // Another screen opens over the live bars (a global action, the light drawer): they come down without their result,
@@ -4106,6 +4109,7 @@ bool EpubReaderActivity::relayoutWithChangedSettings(const ReaderLayoutValues* c
   // popup expects its caller to own.
   if (epub) ensureSdFontLoadedForPath(epub->getPath().c_str());
   if (layoutTabBefore && previewLayoutChange(*layoutTabBefore)) return false;
+  saveOwedSettings();  // the chapter is laid out at once, which leaves no heap for it
   layoutPreview_.reset();
   resetSectionKeepingPosition();
   // Owed until a pass draws it, whatever the build has come to by then: one that ended as it reached the page, at the
@@ -6859,6 +6863,7 @@ void EpubReaderActivity::saveStateForRestart() {
   saveLinkBackStack();
   // The reboot reopens the book state.json names: a restart before the first page is up has not written it yet.
   openBookkeeping_.writeIfOwed();
+  saveOwedSettings();
 }
 
 bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, const int spineIndex,
@@ -8029,6 +8034,7 @@ bool EpubReaderActivity::hasPendingBackgroundWork() {
   if (backgroundBuildState_ == BackgroundBuildState::Building) return true;
   if (layoutPreview_ && layoutPreview_->state == LayoutPreview::Place::Looking) return true;
   if (sectionStale() && relayoutMayStart()) return true;  // the chapter is about to be laid out anew
+  if (settingsSaveOwed_) return true;
   // The look-ahead and the glyph store's room wait while the live bars are open (lookAheadMayRun).
   if (!epub || !section || readerPhase_ != ReaderPhase::READING || backgroundWorkSuspended_ || liveOverlayOpen())
     return false;
@@ -10065,7 +10071,7 @@ bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, con
     SETTINGS.publisherFonts =
         values.font == 0 ? CrossPointSettings::PUBLISHER_FONTS_ALL : CrossPointSettings::PUBLISHER_FONTS_OFF;
     if (values.font > 0) fontFamilyDynamicSetter(nullptr, static_cast<uint8_t>(values.font - 1));
-    SETTINGS.saveToFile();
+    settingsSaveOwed_ = true;
   }
   LOG_INF("ERS", "Layout tab: %s, size %u, line step %u, margin %u", thisBookOnly ? "this book" : "global settings",
           static_cast<unsigned>(values.fontSize), static_cast<unsigned>(values.lineSpacing),
@@ -10074,9 +10080,31 @@ bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, con
   RECENT_BOOKS.setReaderOverrides(epub->getPath(), bookOverrides());
   const ReaderLayoutValues after = effectiveLayoutValues();
   if (after.textDarkness != before.textDarkness) renderer.setTextDarkness(after.textDarkness);
-  if (ReaderLayout::laysOutDifferently(before, after) && relayoutWithChangedSettings(&before)) return true;
+  const bool relaid = ReaderLayout::laysOutDifferently(before, after);
+  // Only a page laid out alone under the bars goes up before its settings are saved (relayoutWithChangedSettings).
+  if (!relaid || !liveBarsOpen()) saveOwedSettings();
+  if (relaid && relayoutWithChangedSettings(&before)) return true;
   requestUpdate();
   return false;
+}
+
+void EpubReaderActivity::saveSettingsOncePageIsUp() {
+  if (!settingsSaveOwed_) return;
+  {
+    // Try, never wait: a pass that holds the lock is drawing that page. Not through its refresh either, where the card
+    // shares the panel's bus (loop(), the page's own save).
+    RenderLock lock(RenderLock::Mode::Try);
+    if (!lock.ownsLock() || liveOverlayPageOwed_ || liveOverlayStale_ || isUpdateSuperseded() ||
+        renderer.isRefreshPending()) {
+      return;
+    }
+  }
+  saveOwedSettings();
+}
+
+void EpubReaderActivity::saveOwedSettings() {
+  if (!settingsSaveOwed_.exchange(false)) return;
+  if (!SETTINGS.saveToFile()) LOG_ERR("ERS", "Layout tab: the settings could not be saved");
 }
 
 void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,

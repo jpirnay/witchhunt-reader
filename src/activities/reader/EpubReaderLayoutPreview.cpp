@@ -265,9 +265,10 @@ bool EpubReaderActivity::relayoutMayStart() const {
 
 bool EpubReaderActivity::startRelayoutBehindPreview() {
   // The bars first, and the page under them, as their last input left them: the build then has them on the glass.
-  if (!sectionStale() || !previewShown() || !relayoutMayStart() || liveLayoutOwed_ || liveOverlayStale_ ||
-      liveOverlayPageOwed_ || overlayLeftOnPanel_ || renderer.isRefreshPending() || isUpdateSuperseded() ||
-      lastRenderedSpineIndex_ != currentSpineIndex || lastRenderedPageIndex_ != section->currentPage) {
+  if (!sectionStale() || !previewShown() || !relayoutMayStart() || settingsSaveOwed_ || liveLayoutOwed_ ||
+      liveOverlayStale_ || liveOverlayPageOwed_ || overlayLeftOnPanel_ || renderer.isRefreshPending() ||
+      isUpdateSuperseded() || lastRenderedSpineIndex_ != currentSpineIndex ||
+      lastRenderedPageIndex_ != section->currentPage) {
     return false;
   }
   LOG_INF("ERS", "Laying spine %d out anew behind the page laid out alone", currentSpineIndex);
