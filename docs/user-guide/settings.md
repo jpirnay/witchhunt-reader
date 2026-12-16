@@ -190,7 +190,7 @@ Every row under **Settings → Controls** is listed below, with full walkthrough
   - Text that starts with a Hebrew or Arabic letter runs right to left in the entry field, and in cursor mode **Left** and **Right** move the cursor the way the text runs.
 - **File Visibility** (submenu):
   - **Show Hidden Files**: Show files and folders whose names start with `.`, in the Library's Books tab, All Files and the web interface's file manager. The Library never lists the reader's own `.crosspoint` folder or the card's system folders. "ON" / "OFF".
-  - **Show File Extensions**: Show file extensions in the Library and All Files. "ON" / "OFF".
+  - **Show File Extensions**: Show file extensions in the Library, All Files and the web interface's File Manager. "ON" / "OFF".
   - **Book view**: How the Library's [Books](home-and-library.md#books-tab) tab shows books — "Filenames" / "Details" / "Covers".
 
 ### Network

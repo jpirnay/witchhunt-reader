@@ -22,7 +22,7 @@ be written by hand. A missing or unreadable file gives the **Reader** layout, an
 | `widget` | Shows | Options |
 |---|---|---|
 | `book` | The book read last: cover, title, author, history, progress. Takes the height the other rows leave. | `"size": "compact"`: a fixed, smaller card |
-| `also` | The three books after it. Only where the book card keeps 360 px beside it, never on the Murphy M3. | |
+| `also` | The three books after it. Shown only alongside a **Large** book card that keeps 360 px beside it (omitted with a Compact or missing book card, and never on the Murphy M3). | |
 | `shortcut` | A tile that opens one place. | `"to"`: `library`, `stats`, `bookmarks`, `transfer`, `weather`, `recent` (the Library's Recent tab) |
 | `clock` | The time and date. | |
 | `calendar` | The month, the days shaded by the time read on them. Opens Reading Stats. | |
@@ -32,8 +32,8 @@ be written by hand. A missing or unreadable file gives the **Reader** layout, an
 
 The rules Home lays the rows out by:
 
-- More and Settings always close Home in a row of their own. More holds every place the layout's
-  shortcuts do not open.
+- Settings always closes Home in a row of its own, paired with More whenever any place is not already
+  covered by the layout's shortcuts (otherwise Settings stands alone).
 - A shortcut to a place with nothing behind it (Bookmarks before the first bookmark, Weather while it
   is off) is left out; its neighbour then takes the row. The `weather` widget goes with Weather's
   shortcut.
