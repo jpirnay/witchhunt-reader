@@ -1079,8 +1079,10 @@ time_t lastSyncTime() { return nvsReadSyncTime(); }
 
 uint32_t lastSleepSeconds() { return lastSleepSec; }
 
+bool isTimeOfDayKnown() { return isSynced() && clock_authority::keptTimeThroughSleep(clockSource); }
+
 void formatTime(char* buf, size_t bufSize, bool use24h) {
-  if (!isSynced()) {
+  if (!isTimeOfDayKnown()) {
     snprintf(buf, bufSize, "--:--");
     return;
   }
@@ -1152,6 +1154,7 @@ bool applyClientTime(time_t timestamp) {
 
   setSystemClock(timestamp);
   clockApproximate = false;
+  clockStaleRestore = false;
   clockSource = clock_authority::Source::Client;
   LOG_INF("CLK", "Applied client time: %lld", (long long)timestamp);
   // Any machine on the hotspot sends this, with whatever year its own clock has: it reaches the RTC and the NVS epoch

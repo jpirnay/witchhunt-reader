@@ -188,8 +188,14 @@ time_t lastSyncTime();
 /// in HalClock.cpp.
 uint32_t lastSleepSeconds();
 
-/// Format the current time for display.  Returns "--:--" if the clock was
-/// never synced, prefixes with "~" if approximate.
+/// True when the clock may be shown as the time of day: set, and not merely seeded from the epoch
+/// stored before the board lost power. That one is as far behind as the board was off, and stays a
+/// lower bound until an NTP sync or a client sets the clock. isSynced() still answers yes for it
+/// within 72 hours of a sync, for what a lower bound serves: file dates, reading sessions.
+bool isTimeOfDayKnown();
+
+/// Format the current time for display.  Returns "--:--" unless
+/// isTimeOfDayKnown(), prefixes with "~" if approximate.
 /// When use24h is false, formats as "2:05pm" / "12:30am".
 /// Output is written to `buf` (must be at least 16 bytes).
 void formatTime(char* buf, size_t bufSize, bool use24h);

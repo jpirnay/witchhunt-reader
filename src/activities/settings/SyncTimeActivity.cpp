@@ -126,7 +126,7 @@ void SyncTimeActivity::onWifiSelectionCancelled() {
 
 void SyncTimeActivity::performSync() {
   wifiWasUsed_ = true;
-  hadTimeBeforeSync = HalClock::isSynced();
+  hadTimeBeforeSync = HalClock::isTimeOfDayKnown();  // a lower bound is off by the time without power, not by drift
   preSyncTime = hadTimeBeforeSync ? time(nullptr) : 0;
   prevSyncTime = HalClock::lastSyncTime();
   syncErrorMsg[0] = '\0';
