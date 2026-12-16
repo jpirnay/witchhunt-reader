@@ -132,6 +132,12 @@ gets there first. `HalStorage` takes the SPI bus lock only when the SD card real
 display's SPI bus (`sdSharesDisplaySpiBus()`); the X4 Pro's SD card is on SDMMC and shares
 nothing.
 
+Where the card has an SDMMC bus, `setup()` starts the panel on the other core while the card mounts and the settings
+load (`HalDisplay::startBesideCard()`), and `HalDisplay::begin()` waits for what is left. That needs more than two
+buses: no power switch or reset that the mount touches may reach the panel. On the EEGO A4 the mount decides whether
+GPIO6 powers the panel or the card, so it starts them one after the other. Check a new board's schematic for this
+before `HalCapabilities::panelStartsBesideCard()` takes it in.
+
 ## Dual-core S3
 
 The C3 is single-core RISC-V and the S3 dual-core Xtensa. Code that only held because of the C3:
