@@ -1875,21 +1875,17 @@ void setup() {
   // boot to skip directly to the SD-card firmware update screen. Useful on devices where USB
   // flashing has been locked down (e.g. recent X3 firmware).
   bool recoveryFirmwareMode = false;
+  unsigned long keysFirstSampledMs = 0;  // 0: not a key wake, nothing sampled
   if (wakeupReason == HalGPIO::WakeupReason::PowerButton) {
-    // This window sits between the wake gesture and the splash, so every millisecond here
-    // is dead time on a dark screen — it measured 501-508 ms across X3 and X4, roughly
-    // 15% of time-to-logo, spent to answer one yes/no question.
+    // Everything here sits between the wake gesture and the first paint, on a dark screen, so nothing here waits.
     //
-    // The combo itself is read from fresh ADC samples (isHeldNow), which need no warm-up.
-    // The loop remains only to prime the cache that isPressed() reads, because the "hold
-    // Back at boot to skip resuming the reader" check further down consumes that cache and
-    // nothing calls update() in between. The 5 ms debounce means a handful of passes is
-    // enough; the 500 ms this replaces was not backed by any documented HalGPIO contract.
-    const unsigned long primeStart = millis();
-    while (millis() - primeStart < 60) {
-      gpio.update();
-      delay(10);
-    }
+    // The combo is read from fresh ADC samples (isHeldNow), which need no warm-up. The "hold Back at boot to skip
+    // resuming the reader" check further down reads the debounced cache instead (isPressed), which takes a key once two
+    // samples more than the 5 ms debounce apart agree: the first here, the second after the card mount. A loop of
+    // samples stood here for that, 60 ms of every key wake (500 ms before that); since an S3 key wake counts as a
+    // power-button wake, those boards paid it too (#1157).
+    gpio.update();
+    keysFirstSampledMs = millis();
     // Up normally, Down on a board that wires Up to the MCU's boot-mode strap.
     // There, holding Up through the reset enters ROM download mode instead of
     // running this firmware at all, so the combo could never fire and the user
@@ -1919,6 +1915,15 @@ void setup() {
     BootDiag::markPhase(BootPhase::FirstPaint);
     BootDiag::logSummary();
     return;
+  }
+  if (keysFirstSampledMs != 0) {
+    // The second sample (see the first, above). Clock and mount have taken 10 ms or more on every board measured; the
+    // wait is for a boot where they do not.
+    constexpr unsigned long KEY_SAMPLE_GAP_MS = 10;
+    if (const unsigned long gapMs = millis() - keysFirstSampledMs; gapMs < KEY_SAMPLE_GAP_MS) {
+      delay(KEY_SAMPLE_GAP_MS - gapMs);
+    }
+    gpio.update();
   }
   BootDiag::markPhase(BootPhase::SdMount);
   // Before anything opens a book's cache: a protected book's folder is enciphered under a key from this device's
