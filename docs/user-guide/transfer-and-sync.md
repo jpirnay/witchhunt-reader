@@ -30,7 +30,7 @@ This guide covers every way to get books onto your device, browse OPDS catalogs,
 
 | Method | Connection | Supported Devices | Best For |
 | --- | --- | --- | --- |
-| **[Web Interface](#web-interface-file-transfer)** | Wi-Fi / Hotspot | All devices | Uploading books/folders, optimising EPUBs, editing metadata, fonts, dictionaries, settings & plugins |
+| **[Web Interface](#web-interface-file-transfer)** | Wi-Fi / Hotspot | All devices | Uploading books/folders, optimising EPUBs, editing metadata, Home Screen layouts, fonts, dictionaries, settings & plugins |
 | **[Calibre Wireless](#calibre-wireless-transfers)** | Wi-Fi | All devices | Sending books straight from Calibre ("Send to device") |
 | **[USB Drive](#usb-drive-esp32-s3-devices)** | USB cable | X4 Pro, X4 Classic, T5 S3, Murphy M3, BOOX Picco, EEGO A4 | Copying files like an ordinary USB stick with no extra software |
 | **[USB Transfer](#usb-transfer-over-the-cable-x3--x4)** | USB cable | X3, X4 | Copying files over USB via Calibre plugin, CLI, or Total/Double Commander |
@@ -44,12 +44,12 @@ You can also always remove the microSD card and copy books onto it in a computer
 
 The **File Transfer** screen lets you upload new e-books and manage the reader from any browser. When you enter the screen, you are prompted with a Wi-Fi selection dialog and then your device starts hosting a web server.
 
-The **[Web Interface Guide](../webserver.md)** walks through every page of the web interface with screenshots: connecting, the first-visit setup, uploading and organising books, the EPUB optimizer, book details, settings, fonts, dictionaries, reading stats, plugins and diagnostics.
+The **[Web Interface Guide](../webserver.md)** walks through every page of the web interface: connecting, the first-visit setup, uploading and organising books, the EPUB optimizer, book details, settings, Home Screen layouts, fonts, dictionaries, reading stats, plugins (including plugin catalogs), system info and diagnostics.
 
-- **Web pages on the SD card:** The web interface's pages are kept on the SD card, not in the firmware. The first time you open the device's address, and after a firmware update that changed them, a setup page installs them: on your Wi-Fi network it downloads them by itself; in hotspot mode, choose the `web-….bin` file from the release page, or copy it to the top folder of the SD card. The [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/) installs them over the USB cable right after it writes the firmware. The setup page can upload books on its own as well.
-- **Dictionaries:** The **Dictionaries** page installs dictionaries for looking up words while you read. Choose the StarDict dictionary you downloaded, as an archive (`.zip`, `.tar.gz`, `.tar.bz2`) or as its files; your browser unpacks the parts the reader cannot use compressed, checks them and puts each dictionary into its own folder under `/dictionaries`. Then choose it on the device under **Settings → Reader → Dictionary**. The page also shows whether each installed dictionary is usable, and removes one. See [Dictionary](../dictionary.md).
-- **Diagnostics:** The **Diagnostics** page shows, in plain words, how the device last slept and started, and the history of its last sleeps and starts. **Download report** saves it, with the firmware version and device status, as one file to attach to a bug report.
-- **Security & cancellation:** The web server has no password, so it keeps away from what it should not touch: the files holding your saved Wi-Fi, OPDS and KOReader passwords can never be downloaded or changed, and folders whose names start with a dot, such as the reader's own `/.crosspoint`, can be opened only when **Show Hidden Files** is on. **Back** leaves the screen even while the web page is uploading a book or a font; the upload is cancelled.
+- **Web pages on the SD card:** The web interface's pages are kept on the SD card, not in the firmware. The first time you open the device's address, and after a firmware update that changed them, a setup page installs them: on your Wi-Fi network it downloads them by itself; in hotspot mode, choose the `web-….bin` file from the release page, or copy it to the top folder of the SD card. The [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/) installs them over the USB cable right after it writes the firmware. While setup is needed, the setup page can also upload books on its own.
+- **Dictionaries:** The **Dictionaries** page installs dictionaries for looking up words while you read. Choose or drop the StarDict dictionary you downloaded, as an archive (`.zip`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`, `.tbz`, `.tar`) or as its files; your browser unpacks the parts the reader cannot use compressed, checks them and puts each dictionary into its own folder under `/dictionaries`. Then choose it on the device under **Settings → Reader → Dictionary**. The page also shows whether each installed dictionary is usable, and removes one. See [Dictionary](../dictionary.md).
+- **Diagnostics:** The **Diagnostics** page (also on the device under **Settings → System → Boot Diagnostics**) shows the board/panel status, how the device last slept and started, boot phases, and the history of its last sleeps and starts. **Download report** saves it — without IP, MAC address, or passwords — as one JSON file to attach to a bug report.
+- **Security & cancellation:** The web server has no password, so it keeps away from what it should not touch: the files holding your saved Wi-Fi, OPDS, KOReader and LCP credentials can never be downloaded or changed, and folders whose names start with a dot, such as the reader's own `/.crosspoint`, can be opened only when **Show Hidden Files** is on (and never over WebDAV). **Back** leaves the screen even while the web page is uploading a book or a font; the upload is cancelled.
 
 > [!TIP]
 > Advanced users can also manage files programmatically or via the command line using `curl`. See [Webserver Endpoints](../webserver-endpoints.md) for details.
@@ -64,7 +64,7 @@ Witch Reader supports sending books from Calibre using the CrossPoint Reader dev
    - Head to https://github.com/crosspoint-reader/calibre-plugins/releases to download the latest version of the `crosspoint_reader` plugin.
    - Download the zip file.
    - Open Calibre → Preferences → Plugins → Load plugin from file → Select the zip file.
-2. On the device: **File Transfer → Connect to Calibre → Join a network**.
+2. On the device: **File Transfer → Calibre Wireless** (select your Wi-Fi network if not already saved).
 3. Make sure your computer is on the same Wi-Fi network.
 4. In Calibre, click **Send to device** to transfer books.
 
@@ -151,9 +151,9 @@ Open a catalog from **File Transfer → OPDS Browser**. The catalog follows **[M
 While in **File Transfer** mode, the web settings page has **Wi-Fi networks** and **OPDS servers** in its menu, to manage both:
 
 1. On the device: open **File Transfer** and connect to Wi-Fi.
-2. In a browser, open `http://<device-ip>/settings` or `http://crosspoint.local`.
-3. In **Wi-Fi networks**, add, edit, or delete saved network entries (SSID + optional password).
-4. In **OPDS servers**, add, edit, or delete OPDS catalogs.
+2. In a browser, open `http://<device-ip>/settings` or `http://crosspoint.local/settings`.
+3. In **Wi-Fi networks**, add, edit, or forget saved network entries (up to 8; SSID + optional password; the most recent network shows a **Last connected** badge).
+4. In **OPDS servers**, add, edit, or remove OPDS catalogs (up to 8; schemeless URLs default to `https://`), and set the global **Download folder** and **Filename format** under **Downloads** (saved via the bottom **Save changes** bar).
 
 Behavior notes:
 

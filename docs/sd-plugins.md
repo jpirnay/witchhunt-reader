@@ -428,8 +428,8 @@ an hour, or every 10th sleep where the clock did not keep time through the sleep
 (an X4 with Clock off wakes on the time saved before it), until a join succeeds or
 the reader is online on any network (any drain), and the next wake shows one
 notice naming the network. At most 4 events go per drain. A `toast` shows as a popup after its
-request succeeded. The subscriptions are read at boot; plugins are installed
-over File Transfer, whose end restarts the reader.
+request succeeded. The subscriptions are read at boot and reloaded whenever a
+File Transfer session ends without a restart (as on ESP32-S3 boards).
 
 **X3 and X4.** With two framebuffers allocated, joining Wi-Fi leaves the C3 too
 little for TLS (`HalCapabilities::sendsSleepEventsFromCleanBoot`). There the
@@ -541,10 +541,12 @@ Installs go to `/.crosspoint/plugins/<name>`, through endpoints of their own
 runs. A folder copied by hand into `/plugins` or `/.plugins` still works and is
 listed and managed the same way.
 
-**Switch off** puts a `disabled` file in the plugin's folder: the pages skip the
-plugin, and the setting holds for every browser. It only stops the pages loading
-it: `/plugin`, `/api/relay` and `/api/fetch` still answer for it. That is no
-loss of protection, since any script in a page already has the same reach.
+**Switch off** puts a `disabled` file in the plugin's folder: pages skip
+loading the plugin, **Open catalog** is hidden on the Plugins page, the reader
+skips its device/sleep event subscriptions, and the setting holds for every
+browser. Direct HTTP calls to `/plugin`, `/api/relay` and `/api/fetch` still
+answer while File Transfer is open, which is no loss of protection since any
+script in a page already has the same reach.
 
 Manifest fields the page shows: `title`, `version`, `description`, `mount`,
 `allowedHosts` (see [Layout](#layout) for the rest).
@@ -638,6 +640,8 @@ browser.
   is why a plugins root should be a dedicated folder, not a general-purpose one.
 - `/api/plugins` and `/plugin` return 503 with `Retry-After` when the heap is
   too fragmented to serve them, like the other allocating endpoints.
+- Each uploaded plugin file is capped at 512 KB, and each plugin may store at
+  most 16 user-approved hosts.
 - Install, update and removal go through the Plugins page (above); copying a
   folder onto the card works too.
 

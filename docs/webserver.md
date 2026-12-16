@@ -6,13 +6,14 @@ tablet on the same network can open its pages in a browser. From there you can:
 - upload books (and whole folders of them), and organise, rename and delete files on the SD card;
 - prepare EPUBs for the reader: shrink their pictures and split overlong chapters;
 - correct a book's title, author, series and cover;
-- change every setting of the reader, and manage its saved Wi-Fi networks and OPDS catalogs;
+- change the reader's settings (Display, Reader, Controls, System, Clock, Weather, KOReader Sync and
+  Status Bar), and manage its saved Wi-Fi networks and OPDS catalogs;
 - arrange the Home screen: its rows, shortcuts, clock, calendar, weather and pictures, from the card or
   from the web;
 - install fonts from the catalog, upload or convert your own, and install language packs;
-- install dictionaries for looking words up;
+- install dictionaries for looking up words;
 - see your reading statistics;
-- add plugins, and download a report for a bug report.
+- add plugins, open plugin catalogs, and download a report for a bug report.
 
 All of this works without an internet connection, except the few things that fetch something from
 the internet (noted below).
@@ -52,7 +53,7 @@ Open **File Transfer** from the Home screen (if your Home screen does not show i
 | ----- | ------------ |
 | **Join a Network** | The reader joins your Wi-Fi. Your computer or phone must be on the same network. Use this whenever you can: the reader can then download things it needs, such as the web interface itself and fonts. |
 | **Calibre Wireless** | Receive books from Calibre's "Connect to device" (see the [User Guide](user-guide/transfer-and-sync.md#calibre-wireless-transfers)). |
-| **OPDS Browser** | Browse and download from an online catalog on the reader itself. |
+| **OPDS Browser** | Browse and download from an online catalog on the reader itself (shown once at least one OPDS server is configured). |
 | **Create Hotspot** | The reader makes its own Wi-Fi network, **CrossPoint-Reader** (open, no password), for when there is no Wi-Fi around. Join it from your phone or computer. The reader has no internet connection in this mode. |
 | **USB Drive** / **USB Transfer** | Copy files over the cable instead (depends on the model; see the [User Guide](user-guide/transfer-and-sync.md#transfer-methods-at-a-glance)). |
 
@@ -109,11 +110,14 @@ pages, you see the setup page instead:
 
   Download that file beforehand, on a device with internet, then either choose it under **Install
   from a file** and click **Install**, or copy it to the top folder of the SD card and reload the
-  page. Only the exact file for your firmware is accepted.
+  page (the reader removes the `web-….bin` file from the card root after installing it). Only the
+  exact file for your firmware is accepted. The [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/)
+  also installs the matching bundle over USB right after writing the firmware.
 
-The setup page can also **upload books** by itself (they go to the top folder of the card), so you
-can always add books, even before the web interface is installed. It stays available at
-`http://<reader address>/setup`.
+While setup is needed, the page can also **upload books** by itself (they go to the top folder of the
+card), warns if the Wi-Fi signal is weak, and reports stalled or cancelled uploads. Once the web
+interface is installed, visiting `http://<reader address>/setup` shows that it is installed with a
+button to open the web interface (hiding the manual install and upload forms).
 
 ## 4. Finding your way around
 
@@ -134,7 +138,10 @@ computer's or phone's light or dark setting), light and dark. Your browser remem
 
 The File Manager shows one folder of the SD card at a time. The line under the title shows where you
 are; click a part of it to go back up, or the house for the top of the card. Click a folder to open
-it. Click a column heading to sort by name, type or size, and click it again to reverse the order.
+it, click an image (`.png`, `.jpg`, `.jpeg`, `.bmp`, `.gif`, `.webp`) to open an in-browser preview
+with a **Download** button, or click any other file to download it. Click a column heading to sort by
+name, type or size, and click it again to reverse the order. Turning **Show File Extensions** off in
+Settings (**System**) hides extensions here as well as on the reader.
 
 Each book has a label with its format (EPUB, XTC, TXT, MD). At the right of each row:
 
@@ -145,24 +152,31 @@ Each book has a label with its format (EPUB, XTC, TXT, MD). At the right of each
 | ✏️ **Rename** | Rename it. A file's name opens selected up to its extension, so what you type keeps the `.epub` |
 | 🗑️ **Delete** | Delete it, after asking |
 
-Tick the boxes in front of several items (or the box in the header for all of them) to **Move**,
-**Delete** or **Optimize** them together with the buttons at the top.
+Tick the boxes in front of several items (or the box in the header for all of them) to act on them
+together with the buttons at the top: **Move** works on files only (disabled if any folder is
+selected — move folders one at a time via their row button; dot-prefixed folders have no checkbox),
+**Optimize** works on `.epub` files, and **Delete** deletes the selected files and empty folders.
 
-Moving or renaming a book here keeps its reading position, bookmarks and reading stats. A folder can
-only be deleted when it is empty, and deleting cannot be undone.
+Moving or renaming a book — or a folder containing books — keeps their reading position, bookmarks,
+reading stats, and (for protected EPUBs) `.key`/`.rights` files. A folder can only be deleted when it
+is empty, and deleting cannot be undone.
 
 Files and folders whose names start with a dot, such as the reader's own `.crosspoint` folder, are
-hidden unless **Show Hidden Files** is on in the reader's settings (**System**). Even then, the files
-holding your saved Wi-Fi, OPDS and KOReader passwords can't be downloaded or overwritten here. To change
-a saved password, use [Settings](#6-settings).
+hidden unless **Show Hidden Files** is on in the reader's settings (**System**). Even then, items
+whose own name starts with a dot cannot be downloaded, uploaded, renamed, moved or deleted (only
+ordinary-named files inside a dot-prefixed folder can), and the files holding your saved Wi-Fi, OPDS,
+KOReader and LCP credentials can't be downloaded or overwritten here. To change a saved password, use
+[Settings](#6-settings).
 
 ### Uploading
 
 Click **Upload**, choose one or more files, and click **Upload** in the dialog: the files go into the
 folder you are looking at. You can also **drag files or whole folders** from your computer onto the
-page; a dropped folder is created on the card with everything in it. A bar shows the progress; the
-list refreshes when the last file has arrived. If a file fails, a banner lists it with a **Retry**
-button.
+page; a dropped folder is created on the card with everything in it (up to 500 files per drop).
+Uploaded `.jpg`/`.jpeg` files (outside EPUB optimization) are re-encoded to baseline JPEG (92 %
+quality) so the reader's decoder can always open them. A bar shows the progress, and **Cancel** aborts
+an active upload or conversion; the list refreshes when the last file has arrived. If any file fails,
+a banner lists it with per-file **Retry** and **Retry All Failed Uploads** buttons.
 
 When a file of the same name is already in the folder, you are asked what to do:
 
@@ -183,18 +197,26 @@ the options:
 
 ![The optimizer's options](images/web/upload-optimize.png)
 
-- **Pictures** are converted to grayscale JPEGs at the size of the reader's screen (**Target Device**;
-  **Auto** uses the reader you are connected to), at the **JPEG Quality** you choose. Very tall
-  pictures are turned or split into parts; the panel on the right shows the book's pictures, and you
-  can set each one to Normal, split across or down, or rotate it. **Keep Cover in Color** leaves the
-  cover in colour and only resizes it.
+- **Pictures** are converted to grayscale JPEGs resized to fit the reader's screen (**Target Device**;
+  **Auto** uses the reader you are connected to), at the **JPEG Quality** you choose. By default every
+  picture uses **Normal** (resize only, no splitting or rotation). When uploading a **single EPUB**
+  with **Advanced Mode** expanded, the right-hand **Image Processing Options** panel lists the book's
+  pictures: click an image to cycle between **Normal**, **H-Split** (rotates 90° and slices if wider
+  than the screen), **V-Split** (slices wide/landscape pictures left to right), and **Rotate** (90°
+  only), or click a legend button to apply a mode to all eligible pictures at once (covers and tiny
+  ornaments/separators stay locked). Single-EPUB Advanced Mode also lets you choose **Rotation
+  Direction** (`CW`/`CCW`) and **Min Overlap** (`5%`, `10%`, `15%`) between slices. **Keep Cover in
+  Color** leaves the cover in colour and only resizes it.
 - **Split Long Chapters** (on by default) cuts a chapter of more than 8,000 words or 32 KB into
   several parts, at a heading or scene break where it can, and fixes every link and table-of-contents
   entry to match.
-- Empty chapter stubs, comments and invisible characters are removed. Books protected with DRM are
-  refused rather than broken.
-- **Remember These Options** keeps your choices in this browser for next time. **Auto-download Log**
-  saves a report of what was changed.
+- Empty chapter stubs, comments and invisible characters are removed. Books with content DRM cannot be
+  optimized: during **Upload**, optimization is skipped and the original EPUB is uploaded as-is; when
+  running **Optimize** on books already on the card, a DRM-protected book is refused rather than
+  replaced. Font-obfuscated EPUBs (without content DRM) are optimized normally.
+- **Remember These Options** keeps your choices in this browser for next time (open the Upload dialog
+  once in the session if you want remembered options applied to in-place **Optimize**). **Auto-download
+  Log** saves a report of what was changed.
 
 All the work happens in your browser, so a large book takes a moment on a slow phone.
 
@@ -212,10 +234,11 @@ Tick the EPUBs in the list and click **Optimize** at the top:
 
 ![Optimizing books on the card](images/web/optimize-selected.png)
 
-Each book is downloaded to your browser, optimized with the options from the upload dialog, and put
-back in its place. The original is kept beside it as `name.epub.bak` (if there already is one, that
-older copy stays). When no chapter had to be split or removed, the book keeps its reading position
-and bookmarks; otherwise it starts over, like a newly uploaded book. Reading stats always stay.
+Each book is downloaded to your browser, optimized with the options from the upload dialog (click
+**Stop** to abort mid-batch), and put back in its place. The original is kept beside it as
+`name.epub.bak` (if there already is one, that older copy stays). When no chapter had to be split or
+removed, the book keeps its reading position and bookmarks; otherwise it starts over, like a newly
+uploaded book. Reading stats always stay.
 
 ### Book details
 
@@ -224,18 +247,22 @@ Click ℹ️ beside a book to correct what the reader shows for it:
 ![The Details dialog](images/web/details.png)
 
 - **Title**, **Author**, **Sort author as** (how the author is filed in the Library's **Authors** tab,
-  for example "Le Guin, Ursula K."; left empty, the last word of the name is used), **Language**,
-  **Series** and its number, and **Description**.
-- **Cover:** choose a picture file, or click the box and paste a picture copied in your browser
-  (Ctrl+V, or Cmd+V on a Mac), or search **Open Library**, **Goodreads** or **Google Books** and
-  pick one of the covers found. Searching needs the reader to be online. **Remove cover** goes back to
-  the cover inside the book.
+  for example "Le Guin, Ursula K."; left empty, the last word of the name is used, and editing Author
+  clears it unless edited separately), **Language**, **Series** and its number, and **Description**.
+- **Cover:** choose a JPEG, PNG or BMP picture file, or click the box and paste a picture copied in
+  your browser (Ctrl+V, or Cmd+V on a Mac), or — once **Title** is filled in — search **Open Library**,
+  **Goodreads** or **Google Books** and pick one of the covers found. **Open Library** searches and
+  downloads straight from your browser (the reader needs no internet); **Google Books** searches in
+  your browser and downloads the chosen cover through the reader; **Goodreads** uses the reader for
+  both search and download. **Remove cover** goes back to the cover inside the book.
 - For an EPUB, **Convert its fonts** opens the Font Manager with the fonts the book embeds (see
   [Font Manager](#8-font-manager)).
 
-The book file itself is never changed: the details are saved in a `.opf` file beside the book (and
-the cover in a picture file beside it), which the reader prefers to the book's own. Clear a field to
-go back to the book's own value. This works for EPUB, XTC, TXT and Markdown books.
+The book file itself is never changed: the details are saved in a `.opf` file beside the book (up to
+16 KB, and the cover in a picture file beside it), which the reader prefers to the book's own. Clear a
+field to go back to the book's own value. This works for EPUB, XTC, TXT and Markdown books (if two
+books in different formats share the same filename stem, they share one `.opf` and cover sidecar, and
+the dialog warns you).
 
 ### Creating folders
 
@@ -250,25 +277,36 @@ Author**. See [Plugins](#11-plugins).
 
 ![The Settings page with two unsaved changes](images/web/settings-changed.png)
 
-The Settings page has the same settings as the reader's Settings screens, with a line explaining
-each. Pick a category on the left (on a phone: along the top): **Display**, **Reader**, **Controls**
-and **System**. Settings that only make sense on some models (the reading light, the touch screen)
-appear only for a reader that has them.
+The Settings page exposes the reader's configurable settings, with a line explaining each. Pick a
+category on the left (on a phone: along the top): **Display**, **Reader**, **Controls**, **System**,
+**Clock**, **Weather**, **KOReader Sync**, and **Customise Status Bar**. Settings that only apply to
+some models (the reading light, the touch screen, the tilt sensor, the slide switch) appear only for a
+reader that has them. On-device actions and live-scanned pickers — **Language**, **Keyboard Layouts**,
+**Dictionary**, **Remap Front Buttons**, **Reading Light** brightness and warmth, **Weather Location**,
+**Detect Timezone / Sync Time**, **KOReader Register / Authenticate**, **Bluetooth Remote** pairing,
+**Clear Reading Cache**, **Repair Screen**, and **Firmware Updates** — are used on the reader itself.
 
-Changes are not sent straight away. A bar at the bottom counts them, and changed settings and their
-categories are marked with a dot; click **Save changes** to send them to the reader, or **Discard**.
-The font size lists show the sizes the chosen font offers; after you change the font and save, the
-list follows.
+Changes are not sent straight away. A bar at the bottom counts them, changed settings and their
+categories are marked with a dot, and your browser asks before leaving with unsaved edits; click
+**Save changes** to send them to the reader, or **Discard**. The font size lists show the sizes the
+chosen font offers; after you change the font and save, the list follows.
 
-The **search box** finds a setting in any category:
+The **search box** finds a setting in any category — press `/` anywhere on the page to focus it and
+`Escape` to clear it. You can also link straight to a panel (`/settings#<category>`, e.g.
+`/settings#controls`) or a search (`/settings?q=dictionary`):
 
 ![Searching the settings](images/web/settings-search.png)
 
 ### Wi-Fi networks and OPDS servers
 
-Under **Connections**, **Wi-Fi networks** lists the networks the reader joins by itself, and **OPDS
-servers** the catalogs it knows. You can add one, change its name or address, or forget it; each
-entry is saved on its own.
+Under **Connections**, **Wi-Fi networks** lists the networks the reader joins by itself (up to 8, with
+a **Last connected** badge on the most recent one), and **OPDS servers** lists the catalogs it knows
+(up to 8; an address entered without a scheme defaults to `https://`). You can add one, change its
+name or address, or forget/remove it; each server or network card is saved on its own.
+
+Above the OPDS server list, a **Downloads** card sets the global **Download folder** and **Filename
+format** applied to every OPDS server; unlike individual server cards, changes there save via the
+bottom **Save changes** bar.
 
 ![Saved Wi-Fi networks](images/web/settings-wifi.png)
 
@@ -321,18 +359,19 @@ The widgets:
 | Widget | Shows | Choices |
 |---|---|---|
 | **Book card** | The book you read last: its cover, title, author, reading history and progress. Choose it on the reader to read on. Takes a row alone; a layout has one, so the page offers it only until a row holds it. | **Large** takes the height the other rows leave; **Compact** is a smaller card of a fixed height |
-| **Also reading** | The three books you read before it. Takes a row alone, one a layout, and is shown only where the book card keeps enough room beside it (never on the Murphy M3) | |
+| **Also reading** | The three books you read before it. Takes a row alone, one a layout, and is shown only alongside a **Large** book card that keeps enough room beside it (omitted with a Compact or missing book card, and never shown on the Murphy M3) | |
 | **Shortcut** | A tile that opens one place | **Library**, **Recent books**, **Reading Stats**, **Bookmarks**, **File Transfer** or **Weather**. Bookmarks is left out until you make a bookmark, Weather while Weather is off in the reader's settings |
 | **Clock** | The time and the date, once the reader knows the time | |
-| **Calendar** | This month, each day shaded by the time you read on it. Opens Reading Stats | |
-| **This week** | The time you read on each day of this week, the books you finished and are reading, and your streak. Opens Reading Stats | The week starts on the reader's **First Day of Week** (Settings → System → Clock Settings) |
+| **Calendar** | This month, each day shaded by the time you read on it. Opens Reading Stats | The week starts on **First Day of Week** (Settings → Clock in Web Settings; Settings → System → Clock Settings on the reader) |
+| **This week** | The time you read on each day of this week, the books you finished and are reading, and your streak. Opens Reading Stats | Uses **First Day of Week** (Settings → Clock in Web Settings; Settings → System → Clock Settings on the reader) |
 | **Weather** | The last forecast the reader's Weather screen fetched. Opens Weather. Left out while Weather is off in the reader's settings | |
 | **Picture** | A picture from the card or from the web (below) | |
 
-**More** and **Settings** always close the screen in a row of their own, and **More** holds every place
-your shortcuts leave out, so nothing is ever out of reach. Where the screen cannot hold every row with
-a readable book card, the reader leaves rows out from the bottom; the preview shows which. Held
-sideways, the rows with the book card take the left half of the screen and the others the right half.
+**Settings** always closes the screen in a row of its own, paired with **More** whenever any
+destination is left out of your shortcut tiles (if your shortcuts already cover every available place,
+**Settings** stands alone). Where the screen cannot hold every row with a readable book card, the
+reader leaves rows out from the bottom; the preview shows which. Held sideways, the rows with the book
+card take the left half of the screen and the others the right half.
 
 ### Pictures
 
@@ -449,18 +488,23 @@ files (`.ttf`, `.otf`, `.woff`), in your browser, without internet:
 1. Choose the family's files: up to four, for regular, bold, italic and bold italic. Each file's
    style is read from the font itself; a regular one is needed. Variable fonts (one file for every
    weight) cannot be converted; use the family's separate files.
-2. Check the **Family name** (letters, digits, `-` and `_`), the **Characters** to include, and the
-   **Sizes**.
-3. Click **Convert and install**. Then choose the font on the reader as your reading font.
+2. Check the **Family name** (letters, digits, `-` and `_`, up to 31 characters), the **Characters**
+   to include (**Latin, Cyrillic and Greek** or **Latin and Cyrillic** — for CJK, Arabic, Hebrew,
+   Indic, or Myanmar fonts, use **Upload a font** with `.ttf`/`.otf` instead), and the **Sizes**
+   (checkboxes from 8 to 20 pt; 10–18 pt checked by default).
+3. Click **Convert and install** (replaces matching `.cpfont` files in an existing `.cpfont` family of
+   the same name without prompting). Then choose the font on the reader as your reading font.
 
 The conversion is the same one the catalog's `.cpfont` fonts are made with, so a converted font looks
 just as good. **The fonts of an EPUB** takes the fonts a book embeds instead: choose the book from
-your computer (or use **Convert its fonts** in the File Manager's Details). Fonts protected with DRM
-can't be converted. A font that came with a book is licensed with that book: convert it for reading on
-your own reader only.
+your computer (or use **Convert its fonts** in the File Manager's Details), pick a family when the
+EPUB embeds several, and convert. IDPF and Adobe font obfuscation are decoded automatically; fonts
+protected with content DRM, variable fonts, and WOFF2 fonts are skipped. A font that came with a book
+is licensed with that book: convert it for reading on your own reader only.
 
 **Language packs**, under **Languages** in the menu, lists what the reader needs for a language besides
-a font of its script, in three groups. English needs none of them.
+a font of its script, in three groups. English needs none of them. Listing, downloading, updating, and
+deleting packs require the reader to be online (not hotspot mode).
 
 ![Language packs](images/web/fonts-packs.png)
 
@@ -483,50 +527,67 @@ title pack, CJK book titles outside a book show boxes for the characters the men
 
 ## 9. Dictionaries
 
-The reader looks words up in StarDict dictionaries in the card's `/dictionaries` folder. This page
-installs, checks and removes them:
+The reader looks words up in StarDict dictionaries in the card's `/dictionaries` folder (or hidden
+`/.dictionaries`, which appears on this page once **Show Hidden Files** is enabled in Settings →
+System). This page installs, checks and removes them:
 
 ![The Dictionaries page](images/web/dictionary.png)
 
-To install one, choose the archive you downloaded (`.zip`, `.tar.gz`, `.tgz`, `.tar.bz2` or `.tar`),
-or the dictionary's own files (`.ifo`, `.idx` or `.idx.gz`, `.dict` or `.dict.dz`, and optionally
-`.syn`), or drop them on the page. Your browser unpacks what the reader can't read compressed, checks
-the files, and uploads them into a folder of their own. An archive holding several dictionaries
-becomes one folder each.
+To install one, choose the archive you downloaded (`.zip`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`,
+`.tbz` or `.tar`), or the dictionary's own files (`.ifo`, `.idx`/`.idx.gz`, `.dict`/`.dict.dz`/`.dict.gz`,
+and optionally `.syn`/`.syn.gz`), or drop them on the page. Your browser unpacks what the reader can't
+read compressed, checks the files, and shows a review panel before uploading:
+
+- edit the destination folder name under `/dictionaries/` (normalized to ASCII, up to 127 bytes);
+- tick which dictionaries to install when an archive holds several (each goes into its own folder);
+- choose whether to **Unpack `.dict.dz` to `.dict`** (checked by default, showing compressed vs.
+  unpacked sizes);
+- confirm before replacing an existing folder of the same name.
 
 Each installed dictionary is marked **Ready**, **Works** (usable, with a note on what would make it
-better) or **Not usable** (with the reason). Choose the dictionary you want on the reader, under
-**Settings → Reader → Dictionary**. See [Dictionary](./dictionary.md) for where to find dictionaries.
+better) or **Not usable** (with the reason), and **Remove** deletes its folder (note: if a folder
+contains hidden files while **Show Hidden Files** is off, enable it or remove the folder on a computer).
+Choose the active dictionary on the reader under **Settings → Reader → Dictionary**. See
+[Dictionary](./dictionary.md) for full details and where to find dictionaries.
 
 ## 10. Reading Stats
 
 ![Reading Stats](images/web/stats.png)
 
 The same numbers as the Reading Stats screens on the reader: your total reading time, sessions,
-streaks and pages, a chart of the last 30 days, and a list of the books you have read, with time,
-progress and an estimate of the time left. Click a book for its details, where **Remove from stats**
-takes it out of the totals.
+streaks, finished books, pages/min and pages read, a chart of the last 30 days (when clock/daily data
+is present), and a sortable table of the books you have read — click **Title**, **Time**, **Progress**,
+**To finish**, or **Last read** to sort ascending or descending. Click any book row to expand its
+details (author, average session, pages/min, first/last read, finish count, estimated time left, and a
+per-book 30-day sparkline), where **Remove from stats** takes it out of the totals while leaving the
+book file itself untouched on the card.
 
 **Download backup** saves your whole history as `reading-stats.json`. Keep it before you go back to an
 older firmware.
 
 ## 11. Plugins
 
-Plugins add tools to the File Manager and Settings pages. They run in your browser, not on the reader; some also
-have the reader send their requests (see below).
+Plugins add tools to the File Manager and Settings pages, or **catalogs you open directly on the
+Plugins page**. They run in your browser, not on the reader; some also have the reader send their
+requests (see below).
 
 ![The Plugins page](images/web/plugins.png)
 
-- **Installed plugins** lists what is on the card. **Switch off** keeps a plugin but stops loading
-  it; **Remove** deletes it.
+- **Installed plugins** lists what is on the card. **Open catalog** (shown on enabled plugins with a
+  `device.json` catalog) opens an inline catalog view right on the Plugins page with search,
+  pagination, XML/WebDAV folder browsing, direct-to-SD downloads, and OAuth device-code sign-in.
+  **Switch off** keeps a plugin while stopping pages from loading it, hiding **Open catalog**, and
+  pausing its reader/sleep events; **Switch on** re-enables it; **Remove** deletes it.
 - **Available plugins** is the catalog of this project's plugins. Your browser reads it from GitHub,
-  so it needs internet (in hotspot mode, use a file instead). Click **Install** on one. **CrossPoint community**
-  shows the plugins written for CrossPoint instead, from its Plugin Hub, each marked **runs here**, **partly runs
-  here** (with what does not) or **does not run here**. Witch Reader has not checked them.
+  so it needs internet (in hotspot mode, use a file instead). Click **Install** (or **Update**) on one.
+  **CrossPoint community** shows the plugins written for CrossPoint instead, from its Plugin Hub, each
+  marked **runs here**, **partly runs here** (with what does not) or **does not run here**. Witch
+  Reader has not checked them.
 - **Install from a file** takes a plugin as a `.zip` file.
 
-Each plugin says which page it adds itself to and which internet sites it may reach through the reader
-(**Reaches**: those its manifest lists, and those written out in the addresses its reading and sleep events use).
+Each plugin says which page it adds itself to (or that it adds a catalog you open here) and which
+internet sites it may reach through the reader (**Reaches**: those its manifest lists, and those
+written out in the addresses its reading and sleep events use).
 When the reader refused a site such a plugin wanted to send to (one its settings name, say), the plugin shows
 "Wants to reach" that site: **Allow** lets it, and the site joins those **Approved by you**, where **Take back**
 withdraws it again; **Dismiss** drops the question, and the reader does not ask about that site again.
@@ -542,23 +603,28 @@ X3 and X4 it shows the sleep screen first and restarts twice while it sends. Suc
 account) are made on its card in the web interface. See [Events](./sd-plugins.md#events-the-reader-sends-a-plugins-requests).
 
 **Books with Adobe DRM** (library loans and shops' "Adobe DRM" titles) come in through the community
-plugin **Protected Content**: it adds itself to the File Manager, signs in with your Adobe ID, turns the
-`.acsm` file the library or shop gives you into the book, and stores the book's key on the reader. The
-reader does the plugin's cryptography for it, since the browser cannot on this page. See
-[Protected books](user-guide/reading.md#protected-books) for what the reader then does.
+plugin **Protected Content** (currently marked **partly runs here**): it adds itself to the File
+Manager, signs in with your Adobe ID, turns the `.acsm` file the library or shop gives you into the
+book, and stores the book's key on the reader. The reader does the plugin's cryptography for it, since
+the browser cannot on this page. Note that while the web page runs up to account sign-in, activating
+the reader and fetching loans have so far only been tested against a mock Adobe service, not yet with
+a real account. See [Protected books](user-guide/reading.md#protected-books) for what the reader then
+does.
 
 ## 12. System Info and Diagnostics
 
-**System Info** shows the firmware version, the model, the network and IP address, the battery, the
-memory, and (after **Load SD info**, which takes a moment on a large card) the card's size and free
-space.
+**System Info** shows the firmware version, the model, display resolution, chip/CPU, flash, MAC
+address, network and IP address, uptime, battery, memory, a link to **Diagnostics**, and (after **Load
+SD info**, which takes a moment on a large card) the card's **used / total** space.
 
 ![System Info](images/web/systeminfo.png)
 
-**Diagnostics** is for bug reports. It shows how the reader last went to sleep and started up, and the
-history of the last sleeps and starts, in plain words. **Download report** saves all of it, with the
-firmware version and device status, as one file to attach to an issue. The report leaves out the IP
-and MAC address and holds no passwords.
+**Diagnostics** is for bug reports (also viewable on the reader under **Settings → System → Boot
+Diagnostics**). It shows the board profile, panel controller and probe, Wi-Fi signal (RSSI), how the
+reader last went to sleep and started up, **Boot phases** and wake-gate timings, aborted boots, light
+sleep stats, and the **Sleep and boot history** in plain words. **Download report** saves all of it,
+with the firmware version and device status, as one JSON file (`diagnostics-<version>-<timestamp>.json`)
+to attach to an issue. The report leaves out the IP and MAC address and holds no passwords.
 
 ![Diagnostics](images/web/diagnostics.png)
 
@@ -567,7 +633,8 @@ and MAC address and holds no passwords.
 - **WebDAV.** While File Transfer runs, the card is also served over WebDAV at the same address, so
   you can connect to `http://<reader address>/` as a network drive in Windows Explorer, macOS Finder or
   a Linux file manager, and copy files without the web page. Folders must be empty to be deleted, and
-  nothing inside a folder whose name starts with a dot can be changed this way.
+  dot-prefixed files and folders are completely hidden and inaccessible over WebDAV (even when **Show
+  Hidden Files** is on).
 - **Calibre.** Calibre's "Connect to device" works through **Calibre Wireless** on the File Transfer
   screen.
 - **Scripts.** Every page uses a small HTTP API that `curl` or a script can use too; see
@@ -575,7 +642,7 @@ and MAC address and holds no passwords.
 
 ## 14. Leaving File Transfer
 
-Press **Back** on the reader (the default; can be amended individually under **Settings → Controls → Button Actions** — or tap **Exit** on a touch screen). The web server stops and Wi-Fi is switched off to save battery. On the **X3** and **X4**, the reader restarts quietly into the Home screen to reclaim Wi-Fi memory; on the ESP32-S3 boards (**X4 Pro**, **LilyGo T5 S3**, **Murphy M3**, **BOOX Picco**), it returns straight to the Home screen without restarting unless internal heap is below minimums. Books you uploaded
+Press **Back** on the reader (the default; can be amended individually under **Settings → Controls → Button Actions** — or tap **Exit** on a touch screen). The web server stops and Wi-Fi is switched off to save battery. On the **X3** and **X4**, the reader restarts quietly into the Home screen to reclaim Wi-Fi memory; on the ESP32-S3 boards (**X4 Pro**, **X4 Classic**, **LilyGo T5 S3**, **Murphy M3**, **BOOX Picco**, **EEGO Reader A4**), it returns straight to the Home screen without restarting unless internal heap is below minimums. Books you uploaded
 are in the Library's **Books** tab straight away; **New** and **Authors** pick them up the next time
 you open those tabs.
 
@@ -598,14 +665,20 @@ runs once more; this is normal. In hotspot mode it can't download: use the `web-
 release page (see [The first visit](#3-the-first-visit-setup)). If it fails on your Wi-Fi network,
 the download from GitHub did not work: **Try the download again**, or use the file.
 
-**An upload fails.** Check the free space on the card (**System Info → Load SD info**). Uploads are
+**An upload fails.** Check the card's used/total space (**System Info → Load SD info**). Uploads are
 faster and more reliable with a strong Wi-Fi signal; the reader's screen shows it. A failed file can
-be sent again with **Retry**.
+be sent again with **Retry** (or **Retry All Failed Uploads**).
 
-**Something that needs the internet does not work** (font downloads, cover search, the plugin
-catalog). The reader must be on a network with internet access for font downloads and cover search;
-for the plugin catalog, your browser must be. Neither works in hotspot mode. Font conversion and the
-EPUB optimizer work without internet.
+**Something that needs the internet does not work:**
+- **Reader must be online** (not hotspot mode): **Download fonts**, **Language packs** (listing,
+  downloading, updating, and deleting), **Home Screen** recurring web pictures, **`Open catalog` /
+  plugin relays**, **Goodreads** cover search and download, and **Google Books** cover download.
+- **Browser must be online:** **Available plugins** / **CrossPoint community** catalogs, **Open
+  Library** cover search and download, **Google Books** search, and **Home Screen** Note / QR code
+  generation.
+- **Works completely offline (including hotspot mode):** file uploads/downloads, EPUB optimization,
+  manual metadata editing, **Upload a font**, **Convert a font**, **Dictionaries**, **Reading Stats**,
+  **Settings**, and **Diagnostics**.
 
 **The reader seems slow or restarts while the web interface is open.** It has far less memory than a
 computer. Avoid having the web interface open in several browser tabs at once, and wait for one large
@@ -620,7 +693,7 @@ job (an upload, a font install) to finish before starting the next.
   soon as you are done.
 - It runs only while File Transfer is open on the reader, and stops when you leave.
 - Pages are served over plain HTTP (port 80); fast uploads use port 81.
-- The files that hold your saved Wi-Fi, OPDS and KOReader passwords can't be downloaded or overwritten
+- The files that hold your saved Wi-Fi, OPDS, KOReader and LCP credentials can't be downloaded or overwritten
   through the File Manager or WebDAV. The Settings page never shows a saved password: you can replace
   it with a new one or clear it, but you can't read it or correct it in place.
 - A saved password goes only where it was saved for. An OPDS catalog's login is sent to the catalog's
