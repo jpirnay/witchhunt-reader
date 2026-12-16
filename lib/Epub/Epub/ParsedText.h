@@ -37,10 +37,12 @@ class ParsedText {
   };
 
   // An object of the line most recently handed to beforeLine_ and processLine (lineObjects()): the id addInlineObject
-  // was given, and its x in the line's word positions (TextBlock::wordXpos's space).
+  // was given, its x in the line's word positions (TextBlock::wordXpos's space), and the width it was laid out at: the
+  // one it was given, or less where it yielded (yieldEdgeObjects).
   struct LineObject {
     uint16_t id = 0;
     int16_t x = 0;
+    uint16_t width = 0;
   };
 
   // Where the line being laid out sits in its paragraph (linePlace()): set before beforeLine_
@@ -220,14 +222,21 @@ class ParsedText {
 
   // The block's inline objects (addInlineObject), one per object token (TokenBoundary::isObject), in token order: the
   // n-th object token owns the n-th entry. Empty in a block without one, which is then laid out as before: every
-  // object test below is first a test of this vector. 4 B an object.
+  // object test below is first a test of this vector. 6 B an object.
   struct InlineObject {
     uint16_t id = 0;
     uint16_t width = 0;
+    bool yields = false;  // it may be narrowed at its paragraph's head or foot (yieldEdgeObjects)
   };
   std::vector<InlineObject> objects_;
   bool isObject(const size_t i) const { return !objects_.empty() && TokenBoundary::isObject(wordBoundaries[i]); }
   size_t objectsBefore(size_t tokenIndex) const;
+  // The block's tokens on one line, at their measured widths and natural gaps.
+  int oneLineWidth(const GfxRenderer& renderer, int fontId, const std::vector<uint16_t>& wordWidths) const;
+  // Narrows the yielding objects at the paragraph's two ends (its first and last token) by what it lacks to fit one
+  // line `available` wide, each in proportion to what it can give: down to one em of the block. Nothing changes when
+  // the paragraph fits as it is, or would not fit even so. For a whole paragraph, its widths measured.
+  void yieldEdgeObjects(const GfxRenderer& renderer, int fontId, int available, std::vector<uint16_t>& wordWidths);
   // A line with objects is handed over without them: its TextBlock holds its text alone, and the objects go to
   // lineObjects(). Boxed, and made by the first such line: a block without objects carries one null pointer.
   struct ObjectLine {
@@ -664,8 +673,9 @@ class ParsedText {
   // here, and its TextBlock holds the line's text alone. attachToPrevious: no whitespace before it in the source.
   // Ported from CrossInk (commit 9e7cf2f0 by Julia Nguyen): the image as a token of its line, taken out before the
   // line's TextBlock is made. Reworked here for bidi, CJK and shaped lines: the token is U+FFFC with a flag in its
-  // boundary and a side table, not an encoded string.
-  void addInlineObject(uint16_t id, uint16_t width, bool attachToPrevious, uint32_t visibleOffset);
+  // boundary and a side table, not an encoded string. yields: an ornament, narrowed when it opens or ends a paragraph
+  // that would otherwise just miss fitting on one line (yieldEdgeObjects); LineObject::width tells by how much.
+  void addInlineObject(uint16_t id, uint16_t width, bool attachToPrevious, uint32_t visibleOffset, bool yields = false);
   // The objects of the line most recently handed to the before-line hook and to processLine, valid until the next line
   // is laid out; empty for a line without any.
   std::span<const LineObject> lineObjects() const {

@@ -11,6 +11,7 @@
 //   - in a right-to-left paragraph it is ordered as a neutral; the line's reading order closes up over it
 //   - a ruby box on its line still names its base; bionic reading leaves it alone
 //   - a paragraph laid out in passes keeps each object's id
+//   - a yielding object at its paragraph's head or foot is narrowed when that keeps the paragraph to one line
 
 #include <Utf8.h>
 #include <gtest/gtest.h>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "Epub/ParsedText.h"
+#include "Epub/VerticalDraw.h"
 #include "Epub/blocks/TextBlock.h"
 #include "GfxRenderer.h"
 
@@ -379,4 +381,109 @@ TEST(InlineObjects, ABlockWithoutObjectsKeepsNoObjectLine) {
   const auto lines = layout(text, 400);
   ASSERT_EQ(1u, lines.size());
   EXPECT_TRUE(text.lineObjects().empty());
+}
+
+// An ornament, two words, an ornament: [60] aa bb [60], 190 px at its own size.
+ParsedText betweenOrnaments(const uint16_t head, const uint16_t foot, const bool yields = true) {
+  ParsedText text(false, false, aligned(CssTextAlign::Left));
+  text.addInlineObject(1, head, false, 0, yields);
+  text.addWord("aa", kRegular);
+  text.addWord("bb", kRegular);
+  text.addInlineObject(2, foot, false, 0, yields);
+  return text;
+}
+constexpr int kBetweenOrnaments = 4 * kGlyph + 3 * kSpace;
+
+TEST(InlineObjects, OrnamentsAtBothEndsShareWhatTheLineLacks) {
+  ParsedText text = betweenOrnaments(60, 60);
+  const auto lines = layout(text, kBetweenOrnaments + 120 - 31);  // 31 px short: 16 off each, rounded up
+  ASSERT_EQ(1u, lines.size());
+  ASSERT_EQ(2u, lines[0].objects.size());
+  EXPECT_EQ(44, lines[0].objects[0].width);
+  EXPECT_EQ(44, lines[0].objects[1].width);
+  EXPECT_EQ(44 + kSpace, lines[0].xpos[0]) << "the text follows the narrowed one";
+  EXPECT_EQ(44 + kBetweenOrnaments, lines[0].objects[1].x);
+}
+
+TEST(InlineObjects, OrnamentsKeepTheirSizeOnALineThatFits) {
+  ParsedText text = betweenOrnaments(60, 60);
+  const auto lines = layout(text, kBetweenOrnaments + 120);
+  ASSERT_EQ(1u, lines.size());
+  EXPECT_EQ(60, lines[0].objects[0].width);
+  EXPECT_EQ(60, lines[0].objects[1].width);
+}
+
+TEST(InlineObjects, OrnamentsYieldDownToOneEmAndNoFurther) {
+  GfxRenderer renderer;
+  const int em = columnEm(renderer, kFontId, kRegular, TextScale());
+  ASSERT_GT(em, 0);
+  ASSERT_LT(em, 60);
+  ParsedText least = betweenOrnaments(60, 60);
+  auto lines = layout(least, static_cast<uint16_t>(kBetweenOrnaments + 2 * em));
+  ASSERT_EQ(1u, lines.size());
+  EXPECT_EQ(em, lines[0].objects[0].width);
+  EXPECT_EQ(em, lines[0].objects[1].width);
+
+  // A pixel less and the paragraph breaks whatever they give: they give nothing.
+  ParsedText tooLong = betweenOrnaments(60, 60);
+  lines = layout(tooLong, static_cast<uint16_t>(kBetweenOrnaments + 2 * em - 1));
+  ASSERT_GT(lines.size(), 1u);
+  size_t ornaments = 0;
+  for (const Line& line : lines) {
+    for (const ParsedText::LineObject& object : line.objects) {
+      EXPECT_EQ(60, object.width);
+      ++ornaments;
+    }
+  }
+  EXPECT_EQ(2u, ornaments);
+}
+
+TEST(InlineObjects, AnOrnamentNarrowerThanTheEmGivesNothing) {
+  // The other one gives it all.
+  GfxRenderer renderer;
+  const auto small = static_cast<uint16_t>(columnEm(renderer, kFontId, kRegular, TextScale()) - 2);
+  ParsedText text = betweenOrnaments(small, 60);
+  const auto lines = layout(text, static_cast<uint16_t>(kBetweenOrnaments + small + 60 - 10));
+  ASSERT_EQ(1u, lines.size());
+  EXPECT_EQ(small, lines[0].objects[0].width);
+  EXPECT_EQ(50, lines[0].objects[1].width);
+}
+
+TEST(InlineObjects, OnlyAYieldingObjectAtAnEndIsNarrowed) {
+  ParsedText plain = betweenOrnaments(60, 60, /*yields=*/false);
+  auto lines = layout(plain, kBetweenOrnaments + 120 - 10);
+  EXPECT_EQ(2u, lines.size()) << "an icon or a gaiji keeps its size and wraps";
+  EXPECT_EQ(60, lines[0].objects[0].width);
+
+  ParsedText middle(false, false, aligned(CssTextAlign::Left));
+  middle.addWord("aa", kRegular);
+  middle.addInlineObject(1, 60, false, 0, /*yields=*/true);
+  middle.addWord("bb", kRegular);
+  lines = layout(middle, 4 * kGlyph + 2 * kSpace + 60 - 10);
+  ASSERT_EQ(2u, lines.size()) << "in the middle of its text it is no ornament of the paragraph";
+  EXPECT_EQ(60, lines[0].objects[0].width);
+}
+
+TEST(InlineObjects, TheHookSeesTheNarrowedWidth) {
+  // The page-fit test before a line reads the same width as the line.
+  ParsedText text = betweenOrnaments(60, 60);
+  std::vector<std::vector<ParsedText::LineObject>> seen;
+  const auto lines = layout(text, kBetweenOrnaments + 120 - 30, true, &seen);
+  ASSERT_EQ(1u, lines.size());
+  ASSERT_EQ(1u, seen.size());
+  ASSERT_EQ(2u, seen[0].size());
+  EXPECT_EQ(45, seen[0][0].width);
+  EXPECT_EQ(45, seen[0][1].width);
+}
+
+TEST(InlineObjects, AParagraphLaidOutInPassesKeepsItsOrnaments) {
+  // Not whole in one pass: what it lacks is not known, so nothing yields.
+  ParsedText text = betweenOrnaments(60, 60);
+  const auto first = layout(text, kBetweenOrnaments + 120 - 10, /*includeLastLine=*/false);
+  ASSERT_EQ(1u, first.size());
+  EXPECT_EQ(60, first[0].objects[0].width);
+  const auto rest = layout(text, kBetweenOrnaments + 120 - 10);
+  ASSERT_EQ(1u, rest.size());
+  ASSERT_EQ(1u, rest[0].objects.size());
+  EXPECT_EQ(60, rest[0].objects[0].width);
 }

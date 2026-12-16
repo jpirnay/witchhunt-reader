@@ -565,7 +565,7 @@ class ChapterHtmlSlimParser final : public Print {
   // currentTextBlock (ParsedText::addInlineObject) and a record here from its <img> until its line is placed
   // (addLineToPage), or, in a paragraph that holds nothing else, until the paragraph places it as a block image as
   // before (placeImageOnlyParagraph). The cache path is imageCachePathFor's, the book epub->getPath(): not kept. A
-  // record is two strings and 16 B; at most a split's worth wait at once (addLineImage).
+  // record is two strings and 24 B; at most a split's worth wait at once (addLineImage).
   // Where a line image sits against its text: a vertical-align keyword, or Baseline raised by a length.
   struct LineImageAlign {
     CssVerticalAlign align = CssVerticalAlign::Baseline;
@@ -576,6 +576,9 @@ class ChapterHtmlSlimParser final : public Print {
     uint16_t id = 0;
     int16_t width = 0;
     int16_t height = 0;
+    // The size it has on a line of its own: a column makes it smaller (addLineImage).
+    int16_t blockWidth = 0;
+    int16_t blockHeight = 0;
     LineImageAlign align;
     uint32_t visibleOffset = 0;
     uint32_t linkHash = 0;  // the internal link it is inside (linkHrefHash), 0: none
@@ -600,6 +603,9 @@ class ChapterHtmlSlimParser final : public Print {
   }
   // An image is set in its line when it is at most this many of the paragraph's lines tall.
   static constexpr int kLineImageMaxLines = 2;
+  // In a column also when it is at most this many lines high as drawn, however wide: images stay upright there, so an
+  // ornament above or below a heading's text lies across the column and is far wider than the text (#1158).
+  static constexpr int kColumnImageMaxLines = 4;
 
   // Drop cap: a left-floated span with a large font-size at the very start of a
   // paragraph (<p><span class="first-letter">A</span>ll ...). The letter is captured
@@ -1536,13 +1542,15 @@ class ChapterHtmlSlimParser final : public Print {
                                   uint32_t linkHash = 0);
   // Whether an <img> of this style and display size is set in its line (PendingLineImage): at most kLineImageMaxLines
   // of the paragraph's lines tall (across them: in a vertical section the size is the content frame's, the image
-  // turned), not floated or made a block by the book, and not in a float, a table cell or a ruby, which keep their own
-  // paths.
+  // turned), or at most kColumnImageMaxLines of them along a column; not floated or made a block by the book, and not
+  // in a float, a table cell or a ruby, which keep their own paths.
   bool takesLineImage(const CssStyle& imgStyle, int displayWidth, int displayHeight) const;
   // Sets an image in currentTextBlock's text: the word in progress ends at it, glued to it as the source has it, and
   // the text after it is glued to it unless whitespace comes first. In a vertical section it is an upright character:
-  // one cell of the column, as far down it as it is tall, shrunk to the column's em when it is wider. False, nothing
-  // added, when the heap holds no room for its record: the image is then placed as a block.
+  // one cell of the column, as far down it as it is tall, shrunk to the column's em when it is wider. An ornament there
+  // (wide and flat, or over kLineImageMaxLines wide) keeps its size, and the column is as wide as it is; at the head or
+  // foot of a paragraph it gives way when that keeps the paragraph to one column (ParsedText::yieldEdgeObjects). False,
+  // nothing added, when the heap holds no room for its record: the image is then placed as a block.
   bool addLineImage(const std::string& entryPath, std::string alt, int displayWidth, int displayHeight,
                     LineImageAlign align);
   const PendingLineImage* pendingLineImage(uint16_t id) const;
@@ -1568,6 +1576,9 @@ class ChapterHtmlSlimParser final : public Print {
     int textTop = 0;
   };
   LineImageBox lineImageBox(const LineText& text, std::span<const ParsedText::LineObject> images) const;
+  // Gives the line's images the size they were laid out at: an ornament that yielded (ParsedText::yieldEdgeObjects) is
+  // smaller, in proportion. Before anything reads their records; once done, doing it again changes nothing.
+  void takeLaidOutSizes(std::span<const ParsedText::LineObject> images);
   // Puts a placed line's images on the page, its text's top at textTop, and drops their records.
   void placeLineImages(std::span<const ParsedText::LineObject> images, const LineText& text, int16_t xOffset,
                        int textTop);
