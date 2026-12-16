@@ -39,8 +39,10 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 139;  // v139: in a vertical section a wide, flat image stands in its column
-                                               // at its own size (a heading's ornaments, #1157), and a small one alone
+constexpr uint8_t SECTION_FILE_VERSION = 140;  // v140: in a vertical section the ornaments at a paragraph's head and
+                                               // foot give way when that keeps it to one column (#1158)
+                                               // v139: in a vertical section a wide, flat image stands in its column
+                                               // at its own size (a heading's ornaments, #1158), and a small one alone
                                                // in its paragraph is not shrunk to the em
                                                // v138: the line after a <br> takes no extra paragraph spacing;
                                                // a <blockquote> with no margin of its own is inset; text-transform

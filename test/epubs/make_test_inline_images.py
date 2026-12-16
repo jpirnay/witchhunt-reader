@@ -30,7 +30,7 @@ Chapter 3, Japanese: an icon among CJK characters, one beside a ruby, one inside
 Chapter 4, Japanese set vertical-rl (in the _vertical golden; the reader's default sets it horizontal): an icon in a
 column is an upright character (a gaiji), one em across at most and centred on the column; one beside a ruby; a
 taller one shrunk to the em; a picture keeps the block path.
-  23. HEADING    a wide, flat ornament above and below a heading's text (#1157): one column, as wide as the ornaments
+  23. HEADING    a wide, flat ornament above and below a heading's text (#1158): one column, as wide as the ornaments
   24. ALONE      a small image alone in its paragraph: a block at its own size, not the em's
 
 Regenerate with:  python test/epubs/make_test_inline_images.py

@@ -2315,7 +2315,10 @@ void ChapterHtmlSlimParser::beforeLineHook(const uint8_t maxSizePct, const bool 
         annotated ? TextBlock::annotationBandFor(renderer, effectiveFontId(bs), bs.fontSizeMultiplier, maxSizePct) : 0;
     lineHeight += band;
     const std::span<const ParsedText::LineObject> images = currentTextBlock->lineObjects();
-    if (!images.empty()) lineHeight = lineImageBox(lineText(bs, lineHeight, maxSizePct, band), images).height;
+    if (!images.empty()) {
+      takeLaidOutSizes(images);
+      lineHeight = lineImageBox(lineText(bs, lineHeight, maxSizePct, band), images).height;
+    }
     bool breakHere = currentPageNextY + lineHeight > viewportHeight || keepTogetherBreak(lineHeight) ||
                      lineImagesFillPage(images.size());
 #ifdef PAGE_FAULT_INJECTION
@@ -6022,6 +6025,7 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
   // the same).
   const std::span<const ParsedText::LineObject> images =
       currentTextBlock ? currentTextBlock->lineObjects() : std::span<const ParsedText::LineObject>();
+  takeLaidOutSizes(images);
   const LineText text = lineText(lineStyle, lineHeight, maxPct, band);
   const LineImageBox box = images.empty() ? LineImageBox{lineHeight, 0} : lineImageBox(text, images);
   lineHeight = box.height;
@@ -6880,10 +6884,10 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   // frame's, turned, so its height runs along the column and its width across it, which is one em at most. One over
   // kLineImageMaxLines wide, or over one and a half times as wide as it is high, is no character but an ornament: it
   // keeps its size and widens the column, up to the page (a wider column would leave a blank page before it).
+  bool ornament = false;
   if (vertical_) {
     const BlockStyle& bs = currentTextBlock->getBlockStyle();
-    const bool ornament =
-        displayHeight > kLineImageMaxLines * effectiveLineHeight(bs) || 2 * displayHeight > 3 * displayWidth;
+    ornament = displayHeight > kLineImageMaxLines * effectiveLineHeight(bs) || 2 * displayHeight > 3 * displayWidth;
     const int across = ornament
                            ? viewportHeight - std::max<int>(0, bs.marginTop) - std::max<int>(0, bs.paddingTop)
                            : columnEm(renderer, effectiveFontId(bs), EpdFontFamily::REGULAR, bs.fontSizeMultiplier);
@@ -6900,7 +6904,8 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   const uint16_t id = nextLineImageId_;
   nextLineImageId_ = static_cast<uint16_t>(nextLineImageId_ == UINT16_MAX ? 1 : nextLineImageId_ + 1);
   const size_t tokens = currentTextBlock->size();
-  currentTextBlock->addInlineObject(id, static_cast<uint16_t>(displayWidth), attachToPrevious, visibleTextOffset_);
+  currentTextBlock->addInlineObject(id, static_cast<uint16_t>(displayWidth), attachToPrevious, visibleTextOffset_,
+                                    /*yields=*/ornament);
   // Refused (the word arrays could not grow): the parse aborts at its next layout gate, as for a refused word.
   if (currentTextBlock->size() == tokens) return true;
   ImageBlock::capAltText(alt);
@@ -7046,6 +7051,17 @@ int ChapterHtmlSlimParser::lineImageTop(const PendingLineImage& image, const Lin
       return text.baseline + text.ascent / 4 - h;
   }
   return text.baseline - h;
+}
+
+void ChapterHtmlSlimParser::takeLaidOutSizes(const std::span<const ParsedText::LineObject> images) {
+  for (const ParsedText::LineObject& object : images) {
+    const auto it = std::find_if(pendingLineImages_.begin(), pendingLineImages_.end(),
+                                 [&object](const PendingLineImage& image) { return image.id == object.id; });
+    if (it == pendingLineImages_.end() || object.width == 0 || object.width >= it->width) continue;
+    it->height = static_cast<int16_t>(std::max(1, roundedQuotient(int64_t{it->height} * object.width, it->width)));
+    it->width = static_cast<int16_t>(object.width);
+    LOG_TRC("EHP", "Line image %u yields: %dx%d", it->id, it->width, it->height);
+  }
 }
 
 ChapterHtmlSlimParser::LineImageBox ChapterHtmlSlimParser::lineImageBox(
