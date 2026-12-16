@@ -33,7 +33,8 @@ int PagePreviewFinder::listBelow(const int depth) const {
   return -1;
 }
 
-bool PagePreviewFinder::begin(const std::string& path, const uint32_t offset, const Starts starts) {
+bool PagePreviewFinder::begin(const std::string& path, const uint32_t offset, const Starts starts,
+                              const PagePreview* const from) {
   target_ = offset;
   starts_ = starts;
   if (!Storage.openFileForRead("PPV", path, file_)) return false;
@@ -42,6 +43,38 @@ bool PagePreviewFinder::begin(const std::string& path, const uint32_t offset, co
     LOG_ERR("PPV", "%s", parser_.errorString());
     return false;
   }
+  return from == nullptr || from->fromStart() || openAt(*from);
+}
+
+bool PagePreviewFinder::openAt(const PagePreview& from) {
+  uint32_t fed = 0;
+  opening_ = &from;
+  for (int tag = 0; tag < from.tagCount; ++tag) {
+    if (!file_.seek(from.tags[tag].begin)) return false;
+    StartTagEnd ends;
+    bool ended = false;
+    while (!ended) {
+      const int got = file_.read(window_, sizeof(window_));
+      if (got <= 0) return false;
+      int n = 0;
+      while (n < got && !ended) ended = ends(static_cast<char>(window_[n++]));
+      if (!parser_.feed(window_, static_cast<size_t>(n))) {
+        LOG_ERR("PPV", "Parse error at line %d: %s", parser_.errorLine(), parser_.errorString());
+        return false;
+      }
+      fed += static_cast<uint32_t>(n);
+    }
+  }
+  // A start tag is reported with what comes after it: a space, which is no visible text.
+  static constexpr uint8_t kSpace = ' ';
+  if (!parser_.feed(&kSpace, 1)) return false;
+  fed++;
+  parser_.flushText();
+  opening_ = nullptr;
+  if (depth_ != from.tagCount || bodyDepth_ != 0 || !file_.seek(from.begin)) return false;
+  visible_ = from.offset;
+  position_ = from.begin;
+  skipped_ = from.begin - fed;
   return true;
 }
 
@@ -136,11 +169,20 @@ void PagePreviewFinder::settle(int depth, uint32_t begin, uint32_t offset) {
 void PagePreviewFinder::onStart(void* self, const char* name, const char** /*atts*/) {
   auto* finder = static_cast<PagePreviewFinder*>(self);
   if (finder->done_) return;
+  if (finder->opening_ != nullptr) {
+    // Text came before each of these: they are not the page's own (settleAtText).
+    if (finder->depth_ < finder->opening_->tagCount) {
+      const PagePreview::Tag& tag = finder->opening_->tags[finder->depth_];
+      finder->open_[finder->depth_] = {tag.begin, finder->opening_->offset, tag.items, kindOf(name)};
+    }
+    if (finder->depth_++ == 0) finder->bodyDepth_ = strcasecmp(name, "body") == 0 ? 0 : -1;
+    return;
+  }
   if (VisibleText::isNonVisibleTag(name)) finder->nonVisible_++;
   const int depth = finder->depth_;
   // Deeper ones are not reported (SaxParser::kTruncMaxDepth, which step() refuses).
   if (depth < PagePreview::kMaxTags) {
-    finder->open_[depth] = {finder->parser_.elementStart(), finder->visible_, 0, kindOf(name)};
+    finder->open_[depth] = {finder->elementBegin(), finder->visible_, 0, kindOf(name)};
   }
   finder->depth_++;
   if (finder->bodyDepth_ < 0) {
@@ -149,7 +191,7 @@ void PagePreviewFinder::onStart(void* self, const char* name, const char** /*att
   }
   finder->textBegin_ = kNone;
   if (finder->visible_ >= finder->target_ && strcmp(name, "br") == 0) {
-    finder->break_ = finder->parser_.elementStart();
+    finder->break_ = finder->elementBegin();
     finder->breakDepth_ = depth;
   }
   if (finder->starts_ == Starts::Other && finder->nonVisible_ == 0 && finder->visible_ == finder->target_) {

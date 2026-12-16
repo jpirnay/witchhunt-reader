@@ -532,6 +532,14 @@ class ChapterHtmlSlimParser final : public Print {
   const PagePreview* resume_ = nullptr;
   uint8_t resumedTags_ = 0;
   bool resumeTop_ = false;
+  // Where a page laid out alone ends early (PagePreview::breakAt, ::shorter): the bottom its lines are fitted to, and
+  // whether it ends before the line that starts at `offset`. The page after it, the build's last, is like any other.
+  uint32_t previewBreakAt_ = UINT32_MAX;
+  uint16_t previewCut_ = 0;
+  bool pageStartsWithText_ = false;  // the page being laid out: with a line of text alone, or a drop cap
+  bool secondPageStartsWithText_ = false;
+  int textBottom() const;
+  bool previewEndsBefore(uint32_t offset) const;
   // A start tag while resume_: one of the open elements', or the first of the page's own.
   void resumeElement(const char* name);
   // The open elements are in, and the page's own content begins: what they brought that belongs above the page goes.
@@ -1860,8 +1868,8 @@ class ChapterHtmlSlimParser final : public Print {
   // space above or a drop cap; an item without its marker; a frame without its top edge; an ordered list counts on.
   // Offsets are the chapter's. `preview` must outlive the parse.
   void resumeAt(const PagePreview& preview);
-  // The offset the second page starts at, once something is on it.
-  bool secondPageStart(uint32_t& offset) const;
+  // Where the second page starts, and whether with text (PagePreview::end, ::endsAtText), once something is on it.
+  bool secondPageStart(PagePreview& preview) const;
   // Nothing after the pages laid out so far is wanted: the feed ends here, and finalize() completes the parse.
   void endAfterPages();
   // The size of the book's running text in percent of the reader's (BodySize::read), set before setup(). With

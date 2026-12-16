@@ -5202,7 +5202,9 @@ void EpubReaderActivity::renderPreRenderPass(const RenderLayout& layout) {
   // Pre-render pass: render next page content into the frame buffer (no status bar, no flush).
   // Not under UI drawn over the page (uiOverPage()): the page would be shown without it. Checked here, where every
   // arming of the pass ends, not at each of them.
-  if (!section || preRenderedPage.ready || backgroundWorkSuspended_ || backgroundBuildThrough_ || uiOverPage()) {
+  // Nor where the next page is not the section's (turnOnAlone).
+  if (!section || preRenderedPage.ready || backgroundWorkSuspended_ || backgroundBuildThrough_ || uiOverPage() ||
+      !turnsToNextPage()) {
     return;
   }
   const int nextPage = section->currentPage + 1;

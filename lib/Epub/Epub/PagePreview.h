@@ -26,11 +26,35 @@ struct PagePreview {
   Tag tags[kMaxTags]{};
   uint8_t tagCount = 0;
   bool splitsRow = false;  // inside a table's row that the page's layout set as paragraphs, not at its start
+
+  // How the page ends, set before its build, for a page that goes on from one laid out alone and is to bring the reader
+  // back to the chapter's own pages. `breakAt`: before the line that starts at this offset, where one of those begins.
+  // `shorter`: an eighth of the page early, its text alone; pictures and tables have the whole page.
+  uint32_t breakAt = UINT32_MAX;
+  bool shorter = false;
+
   // Set by the build: the offset the page after the preview's starts at; UINT32_MAX, the chapter ends on it.
   uint32_t end = UINT32_MAX;
+  bool endsAtText = false;  // and whether that page starts with a line of text, not with a picture, a rule or a table
 
   // The chapter's start: it is fed as it stands.
   bool fromStart() const { return tagCount == 0; }
+};
+
+// Reads a start tag: whether the byte ends it, the '>' outside a quoted value.
+class StartTagEnd {
+ public:
+  bool operator()(const char c) {
+    if (quote_ != 0) {
+      if (c == quote_) quote_ = 0;
+    } else if (c == '"' || c == '\'') {
+      quote_ = c;
+    }
+    return c == '>' && quote_ == 0;
+  }
+
+ private:
+  char quote_ = 0;
 };
 
 // Finds a page's PagePreview: reads the chapter's XHTML through the SAX parser, counting its visible text as the layout
@@ -48,8 +72,9 @@ class PagePreviewFinder {
 
   // `path`: the chapter's XHTML on the card (Section::sectionHtmlCachePath). `offset`: the page's
   // (Section::getVisibleTextOffsetForPage). False without the file or the memory for the parser's state (~5 KB, freed
-  // with this object).
-  bool begin(const std::string& path, uint32_t offset, Starts starts);
+  // with this object). `from`: the place of a page before it, which is read on from, not the chapter from its start;
+  // unused after the call.
+  bool begin(const std::string& path, uint32_t offset, Starts starts, const PagePreview* from = nullptr);
   // Reads for about `budgetMs` (0: to the end). Failed: the offset is past the chapter's text, or the chapter does not
   // parse.
   Step step(uint32_t budgetMs);
@@ -77,6 +102,10 @@ class PagePreviewFinder {
   void settle(int depth, uint32_t begin, uint32_t offset);
   // The page's first text is the character at `at`, just read.
   void settleAtText(uint32_t at);
+  // The elements open at `from` opened again, by their start tags, and the file at its text.
+  bool openAt(const PagePreview& from);
+  // Inside the start callback: where the element's '<' is in the file.
+  uint32_t elementBegin() const { return parser_.elementStart() + skipped_; }
 
   SaxParser parser_;
   HalFile file_;
@@ -95,6 +124,9 @@ class PagePreviewFinder {
   size_t filled_ = 0;
   size_t at_ = 0;
   uint32_t position_ = 0;  // in the file, of window_[at_]
+  // openAt(): the place whose elements are being opened, and what of the file the parser was not given.
+  const PagePreview* opening_ = nullptr;
+  uint32_t skipped_ = 0;
 
   static constexpr uint32_t kNone = UINT32_MAX;
   uint32_t ampersand_ = kNone;  // the open entity's '&', read byte by byte

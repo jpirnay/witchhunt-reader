@@ -1488,6 +1488,15 @@ class EpubReaderActivity final : public Activity {
   // given up, the section before it from the card. False where that one is not to be had; the section is gone then.
   void noteWholeSection();
   bool goBackToWholeSection();
+  // A turn from the page laid out alone to the next one, laid out alone too, from its first word; or back to the one
+  // before it, as it was. False where that cannot be done (a page that starts with a picture, the first of them), with
+  // nothing changed. Under RenderLock.
+  bool turnOnAlone();
+  bool turnBackAlone();
+  // The page on screen is to be the one at `next`, its number `step` from this one's until the new layout gives it one.
+  void showAlone(const PagePreview& next, int step);
+  // A turn forward goes to the section's next page, which is worth drawing ahead.
+  bool turnsToNextPage() const;
   // The page of the section, or of its running build, an offset of the chapter's visible text falls on.
   std::optional<int> sectionPageAt(uint32_t offset) const;
   // The page of the new layout that the preview's stands for (LayoutPreviewPages::pageAfter, less one), once the build

@@ -1413,7 +1413,7 @@ struct Section::BuildState {
   size_t tempBytesFed = 0;
   // Where readPreviewSource() is, and the quote open in the tag it is in.
   uint8_t previewStage = 0;
-  char previewQuote = 0;
+  StartTagEnd previewTagEnds;
   // Disk-backed book-level footnote preview lookup (footnotes.bin), opened at setup when
   // the build wants inline previews. Owned here so the visitor's non-owning pointer stays
   // valid across build slices.
@@ -1836,16 +1836,10 @@ int Section::readPreviewSource(BuildState& st) {
   // One tag, to its '>' outside a quoted value; a longer one than the buffer in pieces.
   const int got = st.tempFile.read(st.chunkBuf, PARSE_CHUNK_BYTES);
   for (int i = 0; i < got; ++i) {
-    const char c = static_cast<char>(st.chunkBuf[i]);
-    if (st.previewQuote != 0) {
-      if (c == st.previewQuote) st.previewQuote = 0;
-    } else if (c == '"' || c == '\'') {
-      st.previewQuote = c;
-    } else if (c == '>') {
-      const uint32_t next = st.previewStage == preview.tagCount ? preview.begin : preview.tags[st.previewStage].begin;
-      st.previewStage++;
-      return st.tempFile.seek(next) ? i + 1 : -1;
-    }
+    if (!st.previewTagEnds(static_cast<char>(st.chunkBuf[i]))) continue;
+    const uint32_t next = st.previewStage == preview.tagCount ? preview.begin : preview.tags[st.previewStage].begin;
+    st.previewStage++;
+    return st.tempFile.seek(next) ? i + 1 : -1;
   }
   return got;
 }
@@ -2216,7 +2210,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
           streamFailed = true;
           break;
         }
-        if (preview_ != nullptr && st.visitor->secondPageStart(preview_->end)) {
+        if (preview_ != nullptr && st.visitor->secondPageStart(*preview_)) {
           st.visitor->endAfterPages();
           break;
         }
@@ -2284,7 +2278,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 #endif
   st.finalizeOk = st.visitor->finalize();
   // A page begun by the chapter's last words, which only finalize() lays out.
-  if (preview_ != nullptr) st.visitor->secondPageStart(preview_->end);
+  if (preview_ != nullptr) st.visitor->secondPageStart(*preview_);
 #ifdef BENCH_EXTRACT_PROFILE
   LOG_INF("SCT", "spine=%d EXTRACTPROF finalize=%ums", spineIndex,
           static_cast<uint32_t>((esp_timer_get_time() - tFin) / 1000));

@@ -3,6 +3,7 @@
 #include <Epub/PagePreview.h>
 #include <Epub/Section.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -16,7 +17,8 @@
 // A change shows on the page the reader has open: that one page is laid out from its place in the chapter, and the
 // chapter's own section stays as it is. Once the page is on the glass, under the bars or not, the chapter is laid out
 // anew behind it, and the page goes on standing for the one of the new layout it lies on (`page`) until the reader
-// turns it.
+// turns it. Turned forward it is followed by pages laid out the same way, each from where the one before ended, until
+// one ends where a page of the chapter's own begins.
 //
 // Owned by EpubReaderActivity (layoutPreview_), read and changed under the render lock.
 struct LayoutPreview {
@@ -27,6 +29,15 @@ struct LayoutPreview {
   // The page of the chapter's section that this one stands for: the one it was on as the tab opened, then the one of
   // the new layout. kNoPage while that layout has not reached it.
   int page = kNoPage;
+  // The page of the new layout that begins exactly where this one ends, which a turn forward then goes to. kNoPage
+  // where none does, or while that layout has not reached it: the next page is laid out alone as well (turnOnAlone).
+  int leadsTo = kNoPage;
+  // The pages laid out alone before this one, for a turn back to them: where the first of them starts, and the offset
+  // each does, the last one last. The oldest go when there are more.
+  static constexpr uint8_t kMaxBehind = 16;
+  PagePreview first;
+  std::array<uint32_t, kMaxBehind> behind{};
+  uint8_t behindCount = 0;
   // The chapter's section has the page as it is: the layout the tab opened on, going back to which needs nothing laid
   // out.
   bool pageIsSections = true;

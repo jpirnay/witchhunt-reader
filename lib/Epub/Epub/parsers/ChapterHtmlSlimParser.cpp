@@ -1877,6 +1877,8 @@ void ChapterHtmlSlimParser::emitPage() {
   const bool awaitingElement = !currentPageVisibleOffsetSet_;
   const uint32_t start = awaitingElement ? visibleTextOffset_ : currentPageVisibleOffset_;
   currentPageVisibleOffsetSet_ = false;
+  if (completedPageCount == 1) secondPageStartsWithText_ = pageStartsWithText_;
+  pageStartsWithText_ = false;
   // Both of these borrow elements of the page being handed off, so they must be dropped
   // before it goes -- and the deferred yPos update is moot on a fresh page anyway (a drop
   // cap stays on the emitted page).
@@ -2323,8 +2325,8 @@ void ChapterHtmlSlimParser::beforeLineHook(const uint8_t maxSizePct, const bool 
       takeLaidOutSizes(images);
       lineHeight = lineImageBox(lineText(bs, lineHeight, maxSizePct, band), images).height;
     }
-    bool breakHere = currentPageNextY + lineHeight > viewportHeight || keepTogetherBreak(lineHeight) ||
-                     lineImagesFillPage(images.size());
+    bool breakHere = currentPageNextY + lineHeight > textBottom() || keepTogetherBreak(lineHeight) ||
+                     lineImagesFillPage(images.size()) || previewEndsBefore(currentTextBlock->lastLineVisibleOffset());
 #ifdef PAGE_FAULT_INJECTION
     if (breakHere && skipEarlyFitBreak()) breakHere = false;
 #endif
@@ -2358,7 +2360,7 @@ bool ChapterHtmlSlimParser::keepTogetherBreak(const int lineHeight, const bool n
     y += lineHeight;
     onPage++;
   }
-  const int room = viewportHeight - y;
+  const int room = textBottom() - y;
   if (style.keepWithNext) {
     // A heading goes over unless it fits with its bottom spacing and the first lines below it.
     if (!place.paragraphStart || place.linesLeft == 0) return false;
@@ -2793,6 +2795,7 @@ void ChapterHtmlSlimParser::finalizePendingDropCap() {
   deferredDropCapLine_ = capLine.get();
   // Placed at the span's close, after the captured letters were counted: the cap starts at its
   // first letter.
+  if (!currentPageVisibleOffsetSet_) pageStartsWithText_ = true;
   noteElementOnPage(pendingDropCap_.visibleOffset);
   if (!addPageElement(std::move(capLine))) {
     deferredDropCapLine_ = nullptr;  // the refused element is gone
@@ -5819,6 +5822,8 @@ bool ChapterHtmlSlimParser::setup(const size_t totalInflatedSize) {
 
 void ChapterHtmlSlimParser::resumeAt(const PagePreview& preview) {
   visibleTextOffset_ = preview.offset;
+  previewBreakAt_ = preview.breakAt;
+  previewCut_ = preview.shorter ? static_cast<uint16_t>(viewportHeight / 8) : 0;
   if (preview.fromStart()) return;
   resume_ = &preview;
   resumedTags_ = 0;
@@ -5852,18 +5857,28 @@ void ChapterHtmlSlimParser::settleResume() {
   if (currentTableCell && currentTableCell->text) currentTableCell->text->continueParagraph();
 }
 
+int ChapterHtmlSlimParser::textBottom() const {
+  return completedPageCount == 0 ? viewportHeight - previewCut_ : viewportHeight;
+}
+
+bool ChapterHtmlSlimParser::previewEndsBefore(const uint32_t offset) const {
+  return offset >= previewBreakAt_ && completedPageCount == 0 && currentPage && !currentPage->elements.empty();
+}
+
 bool ChapterHtmlSlimParser::takeResumedTop() {
   return std::exchange(resumeTop_, false) && (!currentPage || currentPage->elements.empty());
 }
 
-bool ChapterHtmlSlimParser::secondPageStart(uint32_t& offset) const {
+bool ChapterHtmlSlimParser::secondPageStart(PagePreview& preview) const {
   // Pages waiting for their first element hold a stand-in start, not a real one.
   if (paragraphLutPerPage.size() - pageStartsAwaitingElement_ > 1) {
-    offset = paragraphLutPerPage[1].visibleTextOffset;
+    preview.end = paragraphLutPerPage[1].visibleTextOffset;
+    preview.endsAtText = secondPageStartsWithText_;
     return true;
   }
   if (paragraphLutPerPage.size() != 1 || !currentPageVisibleOffsetSet_) return false;
-  offset = currentPageVisibleOffset_;
+  preview.end = currentPageVisibleOffset_;
+  preview.endsAtText = pageStartsWithText_;
   return true;
 }
 
@@ -6105,8 +6120,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
   // No page to put it on: the build has stopped (ensurePage, emitPage), and the line goes as a refused PageLine does.
   if (!ensurePage()) return ParsedText::LineProcessResult::Accepted;
 
-  if (currentPageNextY + lineHeight > viewportHeight || keepTogetherBreak(lineHeight) ||
-      lineImagesFillPage(images.size())) {
+  if (currentPageNextY + lineHeight > textBottom() || keepTogetherBreak(lineHeight) ||
+      lineImagesFillPage(images.size()) || previewEndsBefore(lineVisibleOffset)) {
     if (buildArena_ != nullptr) {
       // The line was made in this page's block, which emitPage() rewinds: beforeLineHook's test said it fits.
       line.reset();
@@ -6120,8 +6135,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
   // The page's last line must not end in a hyphenated word: also when the page ends early, before
   // the next line, to keep a widow or an orphan off it.
   const bool noRoomForAnotherLine =
-      currentPageNextY + lineHeight <= viewportHeight &&
-      (currentPageNextY + (lineHeight * 2) > viewportHeight || keepTogetherBreak(lineHeight, /*nextLine=*/true));
+      currentPageNextY + lineHeight <= textBottom() &&
+      (currentPageNextY + (lineHeight * 2) > textBottom() || keepTogetherBreak(lineHeight, /*nextLine=*/true));
   if (lineEndsWithHyphenatedWord && !suppressHyphenationRetry && noRoomForAnotherLine) {
     const std::string linePreview = buildTextBlockPreview(line.get());
     LOG_TRC("EHP", "Requesting line rerender without hyphenation to avoid page-break split word: %s",
@@ -6175,6 +6190,7 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
     }
     if (!addPageElement(std::move(pageLine))) return ParsedText::LineProcessResult::Accepted;
   }
+  if (!currentPageVisibleOffsetSet_) pageStartsWithText_ = images.empty();
   noteElementOnPage(lineVisibleOffset);
   if (!images.empty()) placeLineImages(images, text, xOffset, currentPageNextY + box.textTop);
   const bool paragraphStart = currentTextBlock && currentTextBlock->linePlace().paragraphStart;

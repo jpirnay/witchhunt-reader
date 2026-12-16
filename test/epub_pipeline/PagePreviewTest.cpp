@@ -19,6 +19,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "src/activities/reader/LayoutPreviewPages.h"
 
 namespace fs = std::filesystem;
 
@@ -151,6 +152,171 @@ void compare(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& re
   }
 }
 
+bool samePlace(const PagePreview& a, const PagePreview& b) {
+  if (a.offset != b.offset || a.begin != b.begin || a.tagCount != b.tagCount || a.splitsRow != b.splitsRow)
+    return false;
+  for (int i = 0; i < a.tagCount; ++i) {
+    if (a.tags[i].begin != b.tags[i].begin || a.tags[i].items != b.tags[i].items) return false;
+  }
+  return true;
+}
+
+// The words of `page` in reading order, a table's too, for a text put together from pages.
+void addWords(const Page& page, std::vector<std::string>& out) {
+  const auto add = [&out](const TextBlock& block) {
+    for (uint16_t w = 0; w < block.wordCount(); ++w) out.emplace_back(block.wordText(w));
+  };
+  for (const auto& el : page.elements) {
+    if (el->getTag() == TAG_PageLine) {
+      add(*static_cast<const PageLine&>(*el).getBlock());
+    } else if (el->getTag() == TAG_PageTable) {
+      for (const auto& row : static_cast<const PageTableFragment&>(*el).getRows()) {
+        for (const auto& cell : row.cells) {
+          for (const auto& line : cell.lines) add(*line);
+        }
+      }
+    }
+  }
+}
+
+std::string joined(const std::vector<std::string>& words) {
+  std::string text;
+  for (const std::string& word : words) text += word;
+  return text;
+}
+
+struct Chains {
+  int chains = 0;
+  int right = 0;   // the text of the pages is the chapter's, nothing twice and nothing left out
+  int met = 0;     // came to a page of the chapter's own
+  int ended = 0;   // or to its end first
+  int gaveUp = 0;  // a picture, which the reader turns from as before
+  int pages = 0;   // laid out alone after the first, over all that met
+  int longest = 0;
+  std::string differences;
+};
+
+// From every page of the chapter laid out as `before`, forward as the reader goes after a change of the layout to
+// `after`: the page laid out alone, then each next one from where it ended, until one ends where a page of the new
+// layout begins, and that layout's pages from there.
+void chain(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& renderer, Chains& out,
+           const std::string& name) {
+  const Section::BuildParams before = params(300, 240);
+  Section::BuildParams after = params(260, 240);
+  after.lineCompression = TextScale::percent(110);
+  Section old(epub, spine, renderer);
+  Section chapter(epub, spine, renderer);
+  ASSERT_TRUE(old.createSectionFile(before, {}, /*skipEviction=*/true) && old.loadSectionFile(before)) << name;
+  ASSERT_TRUE(chapter.createSectionFile(after, {}, /*skipEviction=*/true) && chapter.loadSectionFile(after)) << name;
+  const std::string html = Section::sectionHtmlCachePath(epub->getCachePath(), spine);
+  std::vector<std::vector<std::string>> own;  // the words of each page of the new layout
+  for (uint16_t n = 0; n < chapter.pageCount; ++n) {
+    chapter.currentPage = n;
+    const auto page = chapter.loadPageFromSectionFile();
+    ASSERT_TRUE(page) << name;
+    addWords(*page, own.emplace_back());
+  }
+  const auto ownFrom = [&own](size_t page) {
+    std::string text;
+    for (; page < own.size(); ++page) text += joined(own[page]);
+    return text;
+  };
+  const std::string whole = ownFrom(0);
+  std::vector<std::string> passed;  // the words before the page the chain starts from
+  for (uint16_t n = 0; n < old.pageCount; ++n) {
+    old.currentPage = n;
+    const auto first = old.loadPageFromSectionFile();
+    ASSERT_TRUE(first) << name;
+    const std::string where = name + " spine " + std::to_string(spine) + " page " + std::to_string(n);
+    const std::string head = joined(passed);
+    addWords(*first, passed);
+    PagePreview place;
+    if (n > 0) {
+      PagePreviewFinder finder;
+      ASSERT_TRUE(finder.begin(html, *old.getVisibleTextOffsetForPage(n), startsWith(*first))) << where;
+      ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0)) << where;
+      place = finder.found();
+      if (place.offset != *old.getVisibleTextOffsetForPage(n)) continue;  // a table's row taken whole
+    }
+    std::vector<std::string> read;
+    out.chains++;
+    int alone = 0;
+    std::string rest;
+    for (;; ++alone) {
+      ASSERT_LT(alone, 400) << where;
+      Section preview(epub, spine, renderer);
+      preview.setPagePreview(&place);
+      ASSERT_TRUE(preview.createSectionFile(after, {}, /*skipEviction=*/false)) << where;
+      const auto page = preview.loadPageFromSectionFile();
+      ASSERT_TRUE(page) << where;
+      addWords(*page, read);
+      if (place.end == UINT32_MAX) {
+        out.ended++;
+        break;
+      }
+      constexpr auto starts = PagePreviewFinder::Starts::Text;
+      if (!place.endsAtText) {
+        out.gaveUp++;
+        out.chains--;
+        break;
+      }
+      const uint16_t at = chapter.getPageForVisibleTextOffset(place.end).value_or(0);
+      const uint32_t pageStart = chapter.getVisibleTextOffsetForPage(at).value_or(0);
+      if (pageStart == place.end) {
+        out.met++;
+        out.pages += alone;
+        out.longest = std::max(out.longest, alone);
+        rest = ownFrom(at);
+        break;
+      }
+      PagePreviewFinder onward;
+      ASSERT_TRUE(onward.begin(html, place.end, starts, &place)) << where;
+      ASSERT_EQ(PagePreviewFinder::Step::Found, onward.step(0)) << where;
+      PagePreviewFinder fromStart;
+      ASSERT_TRUE(fromStart.begin(html, place.end, starts)) << where;
+      ASSERT_EQ(PagePreviewFinder::Step::Found, fromStart.step(0)) << where;
+      EXPECT_TRUE(samePlace(fromStart.found(), onward.found())) << where << " after " << alone;
+      if (onward.found().offset != place.end) {
+        out.gaveUp++;
+        out.chains--;
+        break;
+      }
+      place = onward.found();
+      const uint32_t nextStart = chapter.getVisibleTextOffsetAfterPage(at).value_or(0);
+      switch (LayoutPreviewPages::endingFrom(place.offset, pageStart, nextStart)) {
+        case LayoutPreviewPages::Ending::Full:
+          break;
+        case LayoutPreviewPages::Ending::AtNextPage:
+          place.breakAt = nextStart;
+          break;
+        case LayoutPreviewPages::Ending::Shorter:
+          place.shorter = true;
+          break;
+      }
+    }
+    if (!rest.empty() || place.end == UINT32_MAX) {
+      // A right-to-left line's words are stored as they are drawn, so in an order of its own, and a word wider than the
+      // line is cut with a hyphen wherever the line ends: the letters compare.
+      const auto letters = [](std::string text) {
+        std::erase(text, '-');
+        std::sort(text.begin(), text.end());
+        return text;
+      };
+      const std::string text = head + joined(read) + rest;
+      if (text == whole || letters(text) == letters(whole)) {
+        out.right++;
+      } else {
+        size_t at = 0;
+        while (at < std::min(text.size(), whole.size()) && text[at] == whole[at]) ++at;
+        out.differences += where + " after " + std::to_string(alone) + " at " + std::to_string(at) + " of " +
+                           std::to_string(head.size()) + "+" + std::to_string(joined(read).size()) + "+" +
+                           std::to_string(rest.size()) + "\n--- read\n" + text.substr(at > 30 ? at - 30 : 0, 90) +
+                           "\n--- chapter\n" + whole.substr(at > 30 ? at - 30 : 0, 90) + "\n";
+      }
+    }
+  }
+}
+
 // `html` as a chapter's file, with the page that starts at `offset` found in it: the text from its place on, and the
 // names of the elements open there.
 struct Place {
@@ -217,6 +383,42 @@ TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
   // are broken in parts of it that start elsewhere; a table's rows without the header row repeated above them; a
   // picture that shares its place with the one before.
   EXPECT_LE(all.pages - all.same, 85) << "PREVIEW_DIFFS=1 prints them";
+  fs::remove_all(work);
+}
+
+TEST(PagePreview, LeadsBackToTheChaptersOwnPages) {
+  const fs::path work = fs::temp_directory_path() / ("page_preview_chain_" + std::to_string(getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  std::vector<fs::path> books;
+  for (const auto& entry : fs::directory_iterator(CORPUS_DIR)) {
+    if (entry.path().extension() == ".epub") books.push_back(entry.path());
+  }
+  std::sort(books.begin(), books.end());
+  Chains all;
+  for (const fs::path& book : books) {
+    auto epub = std::make_shared<Epub>(book.string(), (work / book.stem()).string());
+    if (!epub->load(true)) continue;
+    epub->setupCacheDir();
+    GfxRenderer renderer;
+    for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
+      chain(epub, spine, renderer, all, book.stem().string());
+      if (HasFatalFailure()) return;
+    }
+  }
+  if (getenv("PREVIEW_DIFFS")) {
+    std::cerr << "\n@@ " << all.chains << " chains, " << all.right << " right, " << all.met << " met after "
+              << all.pages << " pages, at most " << all.longest << ", " << all.ended << " ended, " << all.gaveUp
+              << " gave up\n"
+              << all.differences;
+  }
+  EXPECT_GT(all.chains, 1800);
+  // Not the same: a table's header row repeated above its rows on the chapter's page, text of a <style> in the body,
+  // which is drawn and not counted, and the marker of an item that starts with a list.
+  EXPECT_LE(all.chains - all.right, 5) << "PREVIEW_DIFFS=1 prints them";
+  EXPECT_EQ(all.chains, all.met + all.ended);
+  EXPECT_LE(all.pages, 2 * all.met) << "pages laid out alone before the chapter's own";
+  EXPECT_LE(all.longest, 16);
   fs::remove_all(work);
 }
 
