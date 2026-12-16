@@ -420,9 +420,10 @@ What is known to be missing, and what graduating a board takes: [future work](..
     tap. With the light off it light-sleeps: 96 % of 27 minutes on Home, on battery (#812).
   - X4 Pro: `FREEINK_GT911_INT_WAKE` has the GT911 hold its INT line low from a report until it is read, so no tap
     falls between two polls. With every key a wake too, a slice is 250 ms instead of 50: 98.5 % of the time asleep,
-    against 96 %. The chip stays awake while a report waits or a finger is down. `FREEINK_FRONTLIGHT_LS` keeps the
-    light's PWM running from the crystal, because RC_FAST is too slow for 25 kHz at 10 bits. On camera at 60 % the
-    light's brightness varied by 0.03 % asleep and 0.02 % awake, at the same mean.
+    against 96 %. Unplugged, 20 taps and 5 key presses a few seconds apart turned 25 pages, with 39 of the 69 s
+    asleep. The chip stays awake while a report waits or a finger is down. `FREEINK_FRONTLIGHT_LS` keeps the light's
+    PWM running from the crystal, because RC_FAST is too slow for 25 kHz at 10 bits. On camera at 60 % the light's
+    brightness varied by 0.03 % asleep and 0.02 % awake, at the same mean.
   - T5S3: it polls a GT911 that keeps only its latest frame, so it still declines.
   - A sleeping chip answers nothing on USB, though its pull-up stays on. A host that holds the port open then resets
     the device and gives it up until it is plugged in again: close the port before a `CMD:LSLEEP` window.
