@@ -457,14 +457,15 @@ void ReaderBarsController::fold(const int16_t value) {
   ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
   const uint8_t count = layoutTargets(all);
   const int16_t pressed = ReaderLayoutSheet::targetOf(all, count, value);
-  // Folded to another row already: pressed on the frame before, which is still up.
-  if (pressed < 0 || foldedRow == static_cast<int8_t>(all[pressed].row)) return;
+  if (pressed < 0) return;
   RenderLock lock;
-  foldedRow = static_cast<int8_t>(all[pressed].row);
-  foldAbove = foldBelow = 0;
   // Nothing but the row is left for the cursor. Where none is on show, the first key shows it there.
   layoutFocus = pressed;
   if (focus != Focus::None) focus = Focus::Layout;
+  // Folded to another row, it was pressed on the frame before, which is still up.
+  if (foldedRow == static_cast<int8_t>(all[pressed].row)) return;
+  foldedRow = static_cast<int8_t>(all[pressed].row);
+  foldAbove = foldBelow = 0;
   pageOwed_ = true;
   redraw_ = true;
 }
