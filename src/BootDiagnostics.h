@@ -58,9 +58,9 @@ namespace BootDiag {
 enum class BootPhase : uint8_t {
   SetupEntry,      // first statement of setup()
   NvsSettings,     // startup settings read from NVS (precedes the wake gate)
-  WakeGate,        // power-button wake gesture decided
-  HwInit,          // USB wait (serial-log builds, to 250 ms from app start), then system / SPI / GPIO / power / tilt
-  SerialUp,        // USB-CDC opened (only when USB is connected; earlier phases log nothing)
+  WakeGate,        // power-button wake gesture decided; judged while the hardware starts, so usually after HwInit
+  HwInit,          // system / SPI / GPIO / power / tilt
+  SerialUp,        // USB-CDC opened (only when USB is connected); not before 250 ms, so it can come after SdMount
   RecoverySettle,  // UP+POWER recovery-combo sample window
   SdMount,         // Storage.begin()
   ConfigLoad,      // settings, app state, i18n, KOReader, OPDS, weather, theme
@@ -73,8 +73,10 @@ enum class BootPhase : uint8_t {
 };
 
 void markPhase(BootPhase phase);
-bool phaseReached(BootPhase phase);
 uint16_t phaseMs(BootPhase phase);
+/// The phases reached, in the order this boot reached them, which is not always the enum's (BootPhaseOrder.h). A
+/// phase's cost is its stamp less the one before it here. Returns how many.
+uint8_t phasesReached(BootPhase (&order)[static_cast<uint8_t>(BootPhase::Count)]);
 /// Short label ("entry", "gate", "sd", ...).  Points at a string literal.
 const char* phaseName(BootPhase phase);
 

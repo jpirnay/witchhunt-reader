@@ -1529,6 +1529,54 @@ static bool openSerialLogIfHostPresent() {
 }
 #endif
 
+#ifdef ENABLE_SERIAL_LOG
+// The first Serial.begin() of a boot, UNCONDITIONAL -- see the isUsbConnected() gate in openSerialLogIfHostPresent(),
+// which sizes the transfer buffers but must NOT gate this. A board with no usbDetect pin (T5S3: usbDetect =
+// PIN_UNASSIGNED) can never satisfy that gate from electrical detection, so Serial.begin() never ran there and no log
+// line could reach the host however the transport was set.
+//
+// Not before the 250 ms floor: it lets the USB Serial/JTAG peripheral finish power-on and the host complete enumeration
+// before we touch CDC state; without it a cold boot races and the board has to be physically replugged before logs flow
+// (a warm reboot hides this, because USB is already enumerated). Ported from upstream/feat-touch, which carries the
+// same reasoning. Counted from the app's start: that is where the delay ran when it was sized.
+//
+// The floor used to be waited out right after the wake gate, with nothing else going on: up to 230 ms of dark screen
+// on a wake by a tap, in every release build. Now the boot goes on and opens the wire at the first call that finds the
+// time passed; only the last one, ahead of the display, waits. Lines logged before that are in the RTC ring alone.
+// YACP 1.x (Sichroteph/YACP, src/main.cpp) waits only the remainder too.
+//
+// Returns whether the wire is open.
+static bool beginUsbWire(const bool wait) {
+  constexpr unsigned long kUsbEnumerationFloorMs = 250;
+  static bool begun = false;
+  if (begun) return true;
+  if (const unsigned long appMs = millis(); appMs < kUsbEnumerationFloorMs) {
+    if (!wait) return false;
+    delay(kUsbEnumerationFloorMs - appMs);
+  }
+  Serial.begin(115200);
+  begun = true;
+  return true;
+}
+
+// Whether someone is waiting for this boot: a wake, a power-on or a planned restart. After a crash, a watchdog or a
+// reset from the host the log from the first line is worth more than the time.
+static bool bootIsWaitedFor() {
+  const esp_reset_reason_t reason = esp_reset_reason();
+  return reason == ESP_RST_DEEPSLEEP || reason == ESP_RST_POWERON || reason == ESP_RST_SW;
+}
+#endif
+
+// Opens the USB log once its time has come (beginUsbWire()), and at the last call whatever the time.
+static void openSerialLogWhenDue([[maybe_unused]] const bool wait) {
+#ifdef ENABLE_SERIAL_LOG
+  static bool asked = false;
+  if (asked || !beginUsbWire(wait)) return;
+  asked = true;
+  if (openSerialLogIfHostPresent()) BootDiag::markPhase(BootPhase::SerialUp);
+#endif
+}
+
 void setup() {
   // FIRST statement, ahead of the NVS read and the wake gate: on the X4 the battery
   // MOSFET is gated by GPIO13 (BoardProfile power.latch0), and BoardConfig documents a
@@ -1551,7 +1599,7 @@ void setup() {
   // latch0 is GPIO13; the X3 profiles leave latch0 unassigned and carry GPIO13 as their
   // SD rail enable, which wants HIGH at boot anyway. selectDevice() in gpio.begin()
   // re-runs holdPowerRails() with the resolved profile. It stays ahead of the serial
-  // bring-up below because that one can spend up to 250 ms in delay(): on a
+  // bring-up below because that one can spend up to 250 ms in delay() after a reset: on a
   // non-self-latching unit the rail must already be held before anything blocks for that long.
   BoardConfig::holdPowerRails();
 
@@ -1578,36 +1626,12 @@ void setup() {
   // is all the TX timeout below has to come first for.
   {
     const auto hold = CrossPointSettings::wakeHoldFor(BootDiag::preAppMs());
-    BootDiag::setWakeCheck(
-        gpio.verifyPowerButtonWakeup(wakeGestureFromSettings(), hold.requiredMs, hold.heldBeforeAppMs));
+    gpio.startWakeGate(wakeGestureFromSettings(), hold.requiredMs, hold.heldBeforeAppMs);
   }
-  BootDiag::markPhase(BootPhase::WakeGate);
+  // The gate goes on judging the press while the hardware below starts; finishWakeGate() collects the verdict.
 
 #ifdef ENABLE_SERIAL_LOG
-  // Earliest possible Serial setup after the wake gate, and UNCONDITIONAL — see the isUsbConnected()
-  // gate further down, which sizes the transfer buffers but must NOT gate this.
-  // A board with no usbDetect pin (T5S3: usbDetect = PIN_UNASSIGNED) can never
-  // satisfy that gate from electrical detection, so Serial.begin() never ran
-  // there and no log line could reach the host however the transport was set.
-  //
-  // The 250 ms floor lets the USB Serial/JTAG peripheral finish power-on and the
-  // host complete enumeration before we touch CDC state; without it a cold boot
-  // races and the board has to be physically replugged before logs flow (a warm
-  // reboot hides this, because USB is already enumerated). Ported from
-  // upstream/feat-touch, which carries the same reasoning.
-  //
-  // Counted from the app's start, not from here: that is where the delay ran when
-  // it was sized, before the wake gate above was moved ahead of it. A boot on a USB
-  // plug-in reaches this line a few ms into the app and still waits nearly all of
-  // it. A Power-button wake has usually spent it already in the wake gate (a long
-  // press, or the hold counted from power-on on the X3), and every release build
-  // used to add the whole 250 ms of dark screen on top of that. YACP 1.x
-  // (Sichroteph/YACP, src/main.cpp) waits only this remainder too.
-  constexpr unsigned long kUsbEnumerationFloorMs = 250;
-  if (const unsigned long appMs = millis(); appMs < kUsbEnumerationFloorMs) {
-    delay(kUsbEnumerationFloorMs - appMs);
-  }
-  Serial.begin(115200);
+  beginUsbWire(/*wait=*/!bootIsWaitedFor());
 #endif
 #if defined(ENABLE_SERIAL_LOG) && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
   // AHEAD OF THE FIRST LOG LINE IN setup(), AND LOAD-BEARING. Do not move it later, put a
@@ -1625,7 +1649,7 @@ void setup() {
   // exactly how it looked like a hang rather than a logging problem. It is also
   // deliberately outside the isUsbConnected() gate further down: the T5S3 has no
   // usbDetect pin, so that gate can read false precisely when this matters.
-  // CDC_ON_BOOT means the core has already begun Serial, so this is valid here.
+  // It only sets the value, so it is valid before Serial.begin(), and begin() keeps it.
   logSerial.setTxTimeoutMs(1);
 #endif
 
@@ -1766,6 +1790,10 @@ void setup() {
   gpio_deep_sleep_hold_dis();  // Release deep sleep GPIO hold state from previous sleep cycle
   BootDiag::markPhase(BootPhase::HwInit);
 
+  // Both early sleeps below need the verdict, and nothing past them may run for a press that is refused.
+  BootDiag::setWakeCheck(gpio.finishWakeGate());
+  BootDiag::markPhase(BootPhase::WakeGate);
+
   const auto wakeupReason = gpio.getWakeupReason();
 
   if (wakeupReason == HalGPIO::WakeupReason::AfterUSBPower) {
@@ -1794,17 +1822,13 @@ void setup() {
 #endif  // FREEINK_CAP_USB_MSC
   }
 
-#ifdef ENABLE_SERIAL_LOG
-  if (openSerialLogIfHostPresent()) {
-    BootDiag::markPhase(BootPhase::SerialUp);
-  }
-#endif
+  openSerialLogWhenDue(/*wait=*/false);
 
   // Same fix as SystemStatus::collectFast(): the old deviceIsX3() ternary logged
   // "X4" on every S3 board, because deviceIsX3() is false there by construction.
   LOG_INF("MAIN", "Hardware detect: %s (%ux%u)", HalCapabilities::boardDisplayName(BoardConfig::ACTIVE.board),
           BoardConfig::ACTIVE.displayWidth, BoardConfig::ACTIVE.displayHeight);
-  // The gate ran before Serial was open, so this is the first chance to report it. INF
+  // The gate runs while the hardware starts, so this is the first chance to report it. INF
   // level: a rejected wake leaves no other trace, and release builds must be able to
   // answer "why did nothing happen when I pressed power".
   LOG_INF("BOOT", "Wake gate: %s (decided at %u ms, gate saw the press for %u ms, required %u ms)",
@@ -1908,6 +1932,7 @@ void setup() {
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter
   if (!Storage.begin()) {
+    openSerialLogWhenDue(/*wait=*/true);
     LOG_ERR("MAIN", "SD card initialization failed");
     setupDisplayAndFonts();
     BootDiag::markPhase(BootPhase::DisplayFonts);
@@ -1926,6 +1951,7 @@ void setup() {
     gpio.update();
   }
   BootDiag::markPhase(BootPhase::SdMount);
+  openSerialLogWhenDue(/*wait=*/false);
   // Before anything opens a book's cache: a protected book's folder is enciphered under a key from this device's
   // secret (lib/BookProtection/CacheAtRest.h), and opens nothing without it.
   Storage.setCacheKeySource(book_protection::cacheFolderKey);
@@ -2026,6 +2052,7 @@ void setup() {
   });
 
   BootDiag::markPhase(BootPhase::ConfigLoad);
+  openSerialLogWhenDue(/*wait=*/true);
   // First serial output only here to avoid timing inconsistencies for power button press duration verification
   LOG_DBG("MAIN", "Starting CrossPoint version " CROSSPOINT_VERSION);
   logStartupMemory("before_display_fonts");

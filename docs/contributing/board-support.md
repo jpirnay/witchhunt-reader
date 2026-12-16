@@ -304,8 +304,8 @@ One `firmware.bin` runs under either; an app image does not depend on the slot i
 
 Onyx's bootloader has no fast path for a deep-sleep wake. Ours skips the app image check there
 (`CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`); Onyx's checks the whole image on every boot (read from a flash dump).
-On a power-on that is 958 ms before the app starts; a wake was not timed by itself. A tap of Power is over by then, so
-the wake gate takes the wake source's word for the press (`HalGPIO::verifyPowerButtonWakeup()`, #1157). By the
+On a power-on that is 958 ms before the app starts, on a wake 982 ms. A tap of Power is over by then, so
+the wake gate takes the wake source's word for the press (`HalGPIO::startWakeGate()`, #1157). By the
 code, two things stay different from our bootloader (neither was tried): a wake by a hold counts its 400 ms after that
 check, and a double press that is over before the app starts does not wake.
 

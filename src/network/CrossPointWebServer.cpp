@@ -1303,12 +1303,12 @@ void fillThisBoot(JsonDocument& doc, const BootDiag::Record* records, const uint
   // Absolute stamps of the phases this boot reached; the page turns them into the per-phase
   // costs the device shows. Unreached phases are left out there too.
   const JsonArray phases = doc["phases"].to<JsonArray>();
-  for (uint8_t i = 0; i < static_cast<uint8_t>(BootDiag::BootPhase::Count); i++) {
-    const auto phase = static_cast<BootDiag::BootPhase>(i);
-    if (!BootDiag::phaseReached(phase)) continue;
+  BootDiag::BootPhase order[static_cast<uint8_t>(BootDiag::BootPhase::Count)];
+  const uint8_t reached = BootDiag::phasesReached(order);
+  for (uint8_t i = 0; i < reached; i++) {
     const JsonObject entry = phases.add<JsonObject>();
-    entry["name"] = BootDiag::phaseName(phase);
-    entry["ms"] = BootDiag::phaseMs(phase);
+    entry["name"] = BootDiag::phaseName(order[i]);
+    entry["ms"] = BootDiag::phaseMs(order[i]);
   }
 
   // The ring's count and the NVS lifetime count side by side, as on the device: a zero in the

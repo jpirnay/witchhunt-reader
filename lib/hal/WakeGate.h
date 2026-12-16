@@ -3,7 +3,7 @@
 #include <cstdint>
 
 // The power-button wake gate's press classification, as a pure stepper: no pin, no clock. The caller samples the pin
-// every POLL_INTERVAL_MS and passes each reading with its time; HalGPIO::verifyPowerButtonWakeup() runs it at boot, and
+// every POLL_INTERVAL_MS and passes each reading with its time; HalGPIO::startWakeGate() runs it at boot, and
 // the X3/X4 sleep-events boot runs one for each new press inside a WakeWatch (PowerWatch.h).
 //
 // It classifies the first press exactly like the awake FSM (ButtonEventManager): held past the required time is a long
@@ -60,12 +60,12 @@ class WakeGate {
 
   // The long hold is requiredMs, counted from originMs, plus heldBeforeMs the press had already lasted by then. Origin
   // 0 is the app's start: at boot the press began before setup() ran, so boot time counts toward the hold rather than
-  // being charged to the user twice (see HalGPIO::verifyPowerButtonWakeup()). A press first seen later passes the time
+  // being charged to the user twice (see HalGPIO::startWakeGate()). A press first seen later passes the time
   // it was first seen.
   //
   // wokeOnPress: the wake source itself saw the power key go down, so there was a press even where the pin reads
   // released at the first sample: behind a bootloader that checks the whole app image on every wake, a tap is over
-  // before the app runs (see HalGPIO::verifyPowerButtonWakeup()). It is then a tap (accepted where that is the
+  // before the app runs (see HalGPIO::startWakeGate()). It is then a tap (accepted where that is the
   // gesture), or the first click of a double, whose window starts at the first sample.
   WakeGate(const Gestures gestures, const uint16_t requiredMs, const uint16_t heldBeforeMs = 0,
            const unsigned long originMs = 0, const bool wokeOnPress = false)

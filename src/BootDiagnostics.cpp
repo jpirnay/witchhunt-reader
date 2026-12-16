@@ -13,6 +13,8 @@
 #include <iterator>
 #include <numeric>
 
+#include "BootPhaseOrder.h"
+
 namespace BootDiag {
 namespace {
 
@@ -279,9 +281,15 @@ void markPhase(BootPhase phase) {
   s_phaseReached |= static_cast<uint16_t>(1u << static_cast<uint8_t>(phase));
 }
 
-bool phaseReached(BootPhase phase) { return (s_phaseReached & (1u << static_cast<uint8_t>(phase))) != 0; }
-
 uint16_t phaseMs(BootPhase phase) { return s_phaseMs[static_cast<uint8_t>(phase)]; }
+
+uint8_t phasesReached(BootPhase (&order)[static_cast<uint8_t>(BootPhase::Count)]) {
+  constexpr auto kCount = static_cast<uint8_t>(BootPhase::Count);
+  uint8_t indices[kCount];
+  const uint8_t reached = orderPhases(s_phaseMs, s_phaseReached, kCount, indices);
+  for (uint8_t i = 0; i < reached; i++) order[i] = static_cast<BootPhase>(indices[i]);
+  return reached;
+}
 
 const char* phaseName(BootPhase phase) {
   const auto index = static_cast<uint8_t>(phase);
@@ -312,13 +320,15 @@ void logSummary() {
   char line[160];
   size_t used = 0;
   uint16_t previous = 0;
-  for (uint8_t i = 0; i < static_cast<uint8_t>(BootPhase::Count); i++) {
-    if ((s_phaseReached & (1u << i)) == 0) continue;
-    const int written = snprintf(line + used, sizeof(line) - used, "%s%s+%u", used ? " " : "", kPhaseNames[i],
-                                 static_cast<unsigned>(s_phaseMs[i] - previous));
+  BootPhase order[static_cast<uint8_t>(BootPhase::Count)];
+  const uint8_t reached = phasesReached(order);
+  for (uint8_t i = 0; i < reached; i++) {
+    const uint16_t ms = phaseMs(order[i]);
+    const int written = snprintf(line + used, sizeof(line) - used, "%s%s+%u", used ? " " : "", phaseName(order[i]),
+                                 static_cast<unsigned>(ms - previous));
     if (written < 0 || static_cast<size_t>(written) >= sizeof(line) - used) break;
     used += static_cast<size_t>(written);
-    previous = s_phaseMs[i];
+    previous = ms;
   }
   // millis() excludes the ROM/2nd-stage bootloader (~200-300 ms), so time-to-logo as the
   // user experiences it is that much longer than `logo` reports.
