@@ -1124,11 +1124,40 @@ const char* HalGPIO::wakeVerdictName(WakeVerdict verdict) {
   return "?";
 }
 
+namespace {
+// The pins that caused an EXT1 wake; 0 for any other boot. The C3 has no EXT1 wake source, and no such function to
+// link.
+uint64_t ext1WakePins() {
+#if SOC_PM_SUPPORT_EXT1_WAKEUP
+  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) return esp_sleep_get_ext1_wakeup_status();
+#endif
+  return 0;
+}
+
+// Whether this boot is a deep-sleep wake that the power key caused: the wake source saw the pin reach its pressed
+// level, so there was a press, whatever the pin reads by now.
+//
+// The C3 wakes through its deep-sleep GPIO source, the S3 boards through EXT1; HalPowerManager::startDeepSleep() arms
+// either on the power key alone. The key's bit in the EXT1 status is what makes that one a press.
+bool wokenByPowerKey() {
+  if (esp_reset_reason() != ESP_RST_DEEPSLEEP) return false;
+  constexpr uint64_t powerPinMask = 1ULL << InputManager::POWER_BUTTON_PIN;
+  return esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO || (ext1WakePins() & powerPinMask) != 0;
+}
+}  // namespace
+
 HalGPIO::WakeCheck HalGPIO::verifyPowerButtonWakeup(WakeGestures gestures, uint16_t requiredDurationMs,
                                                     const uint16_t heldBeforeAppMs, const unsigned long pressSeenAtMs) {
   // Must be called before any long-running init (it is the first statement of setup()) so a short press cannot be
   // hidden by boot work: a released button is decided at the first sample and returns at once, which is also why
   // running this on every boot costs nothing on non-button resets.
+  //
+  // A tap can be over before that all the same. Our bootloader skips the image check on a deep-sleep wake, and the taps
+  // recorded on an X4 Pro were all still down at the first sample. A Picco installed with the flasher's Update only
+  // keeps Onyx's bootloader, which has no such path: it spends 958 ms before the app on a power-on, and by its code as
+  // long on a wake (not measured). So where the press itself woke the chip from deep sleep, the wake source vouches for
+  // it. Otherwise such a Picco, set to sleep and wake on a tap, goes back to sleep unless the key is held for about a
+  // second (#1157).
   //
   // At boot (pressSeenAtMs 0) requiredDurationMs (longHold) is compared against millis() directly: time since app
   // start, NOT time since this call. That is deliberate: the press that caused the wake began before setup() ran, so
@@ -1141,7 +1170,8 @@ HalGPIO::WakeCheck HalGPIO::verifyPowerButtonWakeup(WakeGestures gestures, uint1
   const auto stamp = [](unsigned long ms) { return static_cast<uint16_t>(ms > UINT16_MAX ? UINT16_MAX : ms); };
 
   configurePowerPin();
-  WakeGate gate(gestures, requiredDurationMs, heldBeforeAppMs, pressSeenAtMs);
+  const bool wokeOnPress = pressSeenAtMs == 0 && wokenByPowerKey();
+  WakeGate gate(gestures, requiredDurationMs, heldBeforeAppMs, pressSeenAtMs, wokeOnPress);
   while (!gate.sample(powerPinPressed(), millis())) delay(WakeGate::POLL_INTERVAL_MS);
   return WakeCheck{gate.verdict(), stamp(gate.decidedAtMs()), stamp(gate.heldMs()), requiredDurationMs};
 }
@@ -1214,11 +1244,6 @@ bool HalGPIO::canDetectUsbElectrically() const {
 HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
   const auto wakeupCause = esp_sleep_get_wakeup_cause();
   const auto resetReason = esp_reset_reason();
-#if SOC_PM_SUPPORT_EXT1_WAKEUP
-  const uint64_t ext1WakeMask = wakeupCause == ESP_SLEEP_WAKEUP_EXT1 ? esp_sleep_get_ext1_wakeup_status() : 0ULL;
-#else
-  constexpr uint64_t ext1WakeMask = 0;  // no EXT1 wake source on the C3, and no such function to link
-#endif
 
   // X3: a POWERON reset can come from either a power-button press (battery-latch
   // MOSFET closes) OR from USB VBUS supplying power to the MCU through a path
@@ -1246,7 +1271,7 @@ HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
       "GPIO",
       "getWakeupReason: wakeupCause=%d, resetReason=%d, usbConnected=%d ext1WakeMask=0x%llX powerPin=%d rawPower=%d",
       static_cast<int>(wakeupCause), static_cast<int>(resetReason), usbConnected,
-      static_cast<unsigned long long>(ext1WakeMask), InputManager::POWER_BUTTON_PIN,
+      static_cast<unsigned long long>(ext1WakePins()), InputManager::POWER_BUTTON_PIN,
       InputManager::POWER_BUTTON_PIN >= 0 ? digitalRead(InputManager::POWER_BUTTON_PIN) : -1);
 
   // A GPIO deep-sleep wake means POWER_BUTTON_PIN reached its pressed level, which is a press by
@@ -1259,14 +1284,11 @@ HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
   // and any tap woke the device. Plugging USB does not pull this pin low, so the AfterUSBPower
   // case below (POWERON + USB) is unaffected.
   //
-  // The S3 boards reach the same press through EXT1 (HalPowerManager::startDeepSleep arms it on
-  // the power key alone), and the clause once named only the C3's GPIO source: an S3 wake fell
-  // through to Other the same way, and a tap woke an X4 Pro set to wake on a long press only
-  // (#1123; its boot log read "Wake gate: released-early ... 150 ms, required 300 ms" over a
-  // full boot). The key's bit in the EXT1 status is what makes it a press.
-  constexpr uint64_t powerPinMask = 1ULL << InputManager::POWER_BUTTON_PIN;
-  const bool powerKeyWake = wakeupCause == ESP_SLEEP_WAKEUP_GPIO ||
-                            (wakeupCause == ESP_SLEEP_WAKEUP_EXT1 && (ext1WakeMask & powerPinMask) != 0);
+  // The S3 boards reach the same press through EXT1, and the clause once named only the C3's GPIO
+  // source: an S3 wake fell through to Other the same way, and a tap woke an X4 Pro set to wake on
+  // a long press only (#1123; its boot log read "Wake gate: released-early ... 150 ms, required
+  // 300 ms" over a full boot). wokenByPowerKey() names both.
+  //
   // The POWERON arm below infers "the user pressed power" from "we booted with
   // no USB". That inference needs BOTH of the things it assumes:
   //
@@ -1289,7 +1311,7 @@ HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
   const bool canTrustUsbDetect = BoardConfig::ACTIVE.usbDetect != BoardConfig::PIN_UNASSIGNED;
   if ((wakeupCause == ESP_SLEEP_WAKEUP_UNDEFINED && resetReason == ESP_RST_POWERON && !usbConnected &&
        canTrustUsbDetect) ||
-      (powerKeyWake && resetReason == ESP_RST_DEEPSLEEP)) {
+      wokenByPowerKey()) {
     return WakeupReason::PowerButton;
   }
   if (wakeupCause == ESP_SLEEP_WAKEUP_UNDEFINED && resetReason == ESP_RST_UNKNOWN && usbConnected) {
