@@ -148,6 +148,7 @@ TrueType/OpenType families rasterize glyphs on demand into `FlashGlyphStore` ins
 - `openTtfFamiliesReadOnly()` opens the exact set only if `FlashGlyphStore` already holds it, without installing, wiping, or dropping families (used outside the reader to draw book text).
 - `setTtfBodySize()` switches the loaded set's body size natively, and `ttfNativeSizes()` exposes the per-family native pixel-size window used by the renderer's on-demand resolver for headings, CSS sizes, and drop caps.
 - `suspendTtf()` / `resumeTtf()` temporarily tear down the `TtfFontSet`, its open files, and its registered font IDs to reclaim memory for heavy image decodes, then reopen the existing store (`Install::Never`) with the exact same font IDs so nothing has to be re-laid out.
+- Outline rasterization passes through the stem fitter (`lib/EpdFont/ttf/TtfStemFit.{h,cpp}`, `kStemFitVersion = 2`; see [stem-fitter.md](../design/stem-fitter.md)) to sharpen vertical/horizontal stems on e-ink panels.
 
 ## Reader sizes and size aliases
 
@@ -156,7 +157,7 @@ Reader sizes are stored as point sizes: `CrossPointSettings::fontPointSize`, `tx
 `ReaderSizeList` (`src/ReaderFontSizes.h`) holds the sizes one family offers:
 
 - a built-in family (`ReaderSizeList::builtin()`): the ladder, `FONT_SIZE_RUNGS` (10–26 pt);
-- a TrueType/OpenType family (`ReaderSizeList::native()`): the built-in ladder plus sizes below it in 2 pt steps down to `kNativeSmallestPoints = 8` pt, all drawn natively from outlines (no scaled aliases);
+- a TrueType/OpenType family (`ReaderSizeList::native()`): every whole point in 1 pt steps from `kNativeSmallestPoints = 8` pt to 26 pt, all drawn natively from outlines (no scaled aliases);
 - an SD `.cpfont` family (`ReaderSizeList::forFamily()`): every size it ships a file for, then the ladder sizes above its largest file. A ladder size below the largest file is never offered, because it would be drawn by shrinking a bigger face.
 
 A stored size need not be one the active family offers, so everything that shows, steps or draws it goes through `ReaderSizeList::snap` (the nearest offered size, ties to the smaller). The stored value is never rewritten, so switching back to the family it was chosen under brings it back. The settings rows read the list when asked (`SettingInfo::withDynamicOptions`), so it follows a family chosen in the same submenu.

@@ -42,7 +42,7 @@ If the device is stuck in a bootloop, press and release the **Reset** button. Th
 
 ### Recovery Firmware Mode
 
-Hold **Up + Power** while booting (or **Down + Power** on boards where **Up** is a boot strap pin) to boot straight into **SD Card Firmware Update** and flash a firmware `.bin` file from the SD card. *(Requires a dual-slot partition table; not available on a BOOX Picco still running Onyx's single-slot stock partition table.)*
+Hold **Up + Power** while booting (or **Down + Power** on boards where **Up** is a boot strap pin — **X4 Pro** and **X4 Classic**) to boot straight into **SD Card Firmware Update** and flash a firmware `.bin` file from the SD card. *(Requires a dual-slot partition table; not available on a BOOX Picco still running Onyx's single-slot stock partition table.)*
 
 ### Crash Reports & Serial Logs
 
@@ -73,7 +73,7 @@ The device kept the partition table of the firmware it had before (an install ov
 
 It still works: where the area has no room for the interface language or the hyphenation patterns, they are read from the SD card instead (System Information's **Language** row then reads, for German, `DE: card`), and a chapter in a hyphenated language takes longer to prepare (about two to three times as long for German on an X3). TrueType fonts may not load.
 
-We strongly recommend a **Full install** with the [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/): it writes our partition table, and the SD card keeps everything. A device that cannot be flashed over USB keeps working as it is. The notice is shown once per layout; **System Information** shows "Emergency mode" in its Flash section until the table is ours. The X4 Pro, T5 S3, Murphy M3 and BOOX Picco keep the area in their PSRAM instead (see **[Interface Languages](languages-and-fonts.md#interface-languages)**) and never run in emergency mode.
+We strongly recommend a **Full install** with the [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/): it writes our partition table, and the SD card keeps everything. A device that cannot be flashed over USB keeps working as it is. The notice is shown once per layout; **System Information** shows "Emergency mode" in its Flash section until the table is ours. The X4 Pro, X4 Classic, T5 S3, Murphy M3, BOOX Picco and EEGO A4 keep the area in their PSRAM instead (see **[Interface Languages](languages-and-fonts.md#interface-languages)**) and never run in emergency mode.
 
 ### Books No Longer Hyphenated After an Update
 

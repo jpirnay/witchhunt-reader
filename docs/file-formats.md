@@ -48,7 +48,7 @@ truncates the file in place.
 | `opds_<hash>_disc.json` | `saveOpdsDiscovery` | `"v"` (`OPDS_DISCOVERY_VERSION`, 2) | An OPDS server's navigation entries and search template; `<hash>` is FNV-1a of the server's URL. Version 2: a template from an OpenSearch description is its Atom one |
 | `epub_<hash>/`, `xtc_<hash>/`, `txt_<hash>/` | | | One per book: next table |
 
-The JSON files above but `state.json` (`settings.json`, the three credential stores, `autosync.json`, both weather
+The JSON files above but `state.json` (`settings.json`, the four credential stores including `lcp.json`, `autosync.json`, both weather
 files, `opds_<hash>_disc.json`) go through `JsonFile::save()` (`lib/Serialization/JsonFile.h`): written whole or not
 at all. A document that ran out of memory as it was built, or a text shorter than `measureJson()` says (ArduinoJson's
 String writer stops appending, without an error, when the String cannot grow), is refused and logged, and the file on
@@ -437,7 +437,7 @@ count x {
 `css_fonts.bin` holds the book's `@font-face` rules (`CssParser::loadFontFaces`, read one at a time by `CssParser::nextFontFace`), in source order, for its embedded fonts: at most `MAX_FONT_FACES` (32). Absent when the book declares none.
 
 ```text
-u8  version             CSS_CACHE_VERSION (38)
+u8  version             CSS_CACHE_VERSION (39)
 then, to the end of the file, one record per face {
     u16 weight          font-weight, 100-900 (normal 400, bold 700)
     u8  italic          1 when font-style is not normal
@@ -771,7 +771,9 @@ produces; a power cut leaves at worst bytes nothing references.
   - *The epoch limits.* The epochs a slot can name must stay distinct in 12 bits. A rebuild is due 2,048 epochs after
     the last one's `base`, and waits for an open; the hard bound is 3,968 (4,096 less two rings of 64 segments): no
     segment gets an epoch that far past the base until the index is rebuilt, in idle time if need be.
-- **The identity** is FNV-1a over the families' identities in the set's order (`ttf::setIdentity`); a family's is
+- **The identity** is FNV-1a over the families' identities in the set's order followed by the stem-fitter version
+  (`ttf::kStemFitVersion`, 2; `ttf::setIdentity`), so stem-fitter updates rebuild the glyph store without invalidating
+  laid-out sections; a family's identity is
   FNV-1a over each style file's name, then its size, FAT date and time and table directory digest (`u32`, `u16`,
   `u16`, `u32`, little-endian), and the engine's render version (`ttf::kRenderVersion`, 4; `ttf::familyIdentity`).
   The digest is FNV-1a over the sfnt version and each directory record's tag, checksum, offset and length, all `u32`

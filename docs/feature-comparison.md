@@ -137,8 +137,8 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Dictionary (StarDict) | ✅ web installer; auto script font switch + IPA merged in all 26 Noto script families; shapes HTML & plain-text Arabic/Indic/Myanmar definitions; CJK longest-prefix & vertical text; strips Hebrew niqqud/cantillation/varika, Arabic harakat, French elisions; "Did you mean?" suggestions; look up words in a definition, 16 deep | ✅ looks up a selected phrase; look up words in a definition, 16 deep; ignores Hebrew and Arabic vowel marks; reader font only (no plain-text shaping or IPA script families) |
 | KOReader progress sync | ✅ exact page, register on the device | ✅ exact text position, sign up on the device, own sync server, syncs clippings |
 | Automatic sync | ✅ on closing a book; also on wake, sleep and while reading on ESP32-S3 boards | ❌ manual (menu or long press) |
-| Auto-rotate | ✅ follows the way the device is held (X3, Picco) | ❌ |
-| Tilt page turn by a forward/back flick | ✅ as well as left/right (X3, Picco) | ❌ left/right |
+| Auto-rotate | ✅ follows the way the device is held (X3, X4 Classic, Picco) | ❌ |
+| Tilt page turn by a forward/back flick | ✅ as well as left/right (X3, X4 Classic, Picco) | ❌ left/right |
 
 **Both have:** table of contents, footnotes and links with Back through the last three, go to percent,
 named bookmarks, automatic page turn, tilt page turn on the X3, screenshots, reading orientation, XTC

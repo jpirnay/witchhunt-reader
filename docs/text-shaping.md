@@ -279,7 +279,7 @@ and Myanmar books as shaped-script (`shapedScript`) for the X4's in-place gate.
   - IRAM is carved from the heap's SRAM on the C3: `OT_HOT` costs 9.2 KB of boot heap (X3: 68,624 -> 59,244 B). The
     regenerated `sections.ld` (docs/memory-allocation-strategy.md section 10) returns 11.1 KB, so it lands first: with
     both, 70,484 B, and ar 4,813, hi 4,201.
-  - The S3 (Murphy, X4 Pro, T5S3) fetches its code through a 16 KB instruction cache of its own (8 ways, 32 B lines,
+  - The ESP32-S3 boards (X4 Pro, X4 Classic, T5S3, Murphy, Picco, EEGO A4, Sticky) fetch code through a 16 KB instruction cache of their own (8 ways, 32 B lines,
     `CONFIG_ESP32S3_INSTRUCTION_CACHE_SIZE` in the prebuilt core), beside a 32 KB data cache for the font reads and
     PSRAM, from 80 MHz DIO flash on the Murphy and the X4 Pro, with the core at 240 MHz. Its IRAM comes out of internal
     RAM that allocations over 4 KB leave alone (they go to PSRAM). Not yet measured on an S3.

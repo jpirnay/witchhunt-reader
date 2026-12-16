@@ -2,7 +2,7 @@
 
 # Witch(hunt) Reader
 
-E-reader firmware for the Xteink X3, X4 and X4 Pro, the LilyGo T5S3 Pro, the Murphy M3 and the BOOX Picco, based on
+E-reader firmware for the Xteink X3, X4, X4 Classic and X4 Pro, the LilyGo T5S3 Pro, the Murphy M3, the BOOX Picco and the EEGO Reader A4, based on
 [crosspoint-reader](https://github.com/crosspoint-reader/crosspoint-reader), a great piece of software by Dave Allie and
 others. It reads EPUB, TXT, Markdown and XTC books, lays out their CSS properly, and sets text in Latin, Cyrillic,
 Greek, Hebrew, Arabic, ten Indic scripts, Burmese, Chinese, Japanese and Korean, right to left and top to bottom
@@ -25,7 +25,7 @@ requests (where they may or may not be used).
 | LilyGo T5S3 Pro | ESP32-S3 | yes | PSRAM, clock chip, reading light |
 | Murphy M3 | ESP32-S3 | yes | PSRAM, clock chip, reading light |
 | BOOX Picco | ESP32-S3 | yes | PSRAM, clock chip, reading light, slide switch, motion sensor (tilt page turns, auto-rotate) |
-| Xteink X4 Classic | ESP32-S3 | no | PSRAM, clock chip, motion sensor |
+| Xteink X4 Classic | ESP32-S3 | no | PSRAM, clock chip, motion sensor (tilt page turns, auto-rotate) |
 | EEGO Reader A4 | ESP32-S3 | yes | PSRAM, clock chip, reading light on some units |
 
 The X4 Classic and the EEGO A4 are new here: what has been tried on them, and what has not, is in
@@ -134,19 +134,19 @@ suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossIn
 - **Memory:** where others run out, Witch Reader still works: on the X3 and X4 a chapter is laid out in an arena lent
   from the second framebuffer (on the S3 boards, in PSRAM), and hyphenation patterns come from packs on the SD card instead of the firmware image.
 - **Fonts:** the Font Manager downloads TrueType, OpenType and `.cpfont` families over Wi-Fi; a book's own fonts can be
-  used (Publisher Fonts); large-print sizes up to 26 pt.
+  used (Publisher Fonts); sizes up to 26 pt (in 1 pt steps for TrueType/OpenType).
 - **Library:** Books, Recent, New and Authors tabs, as file names, details or a cover grid; a Home screen of widgets
   (the book you read, shortcuts, clock, calendar, your week, weather, pictures) that you arrange in the web interface,
   or a cover carousel;
   a book information screen; bookmarks you can name, per book and across all books, that stay with their text when the
   layout changes; reading statistics.
-- **Sync and network:** KOReader sync that lands on the exact page in both directions, OPDS catalogs, Calibre, a web
+- **Sync and network:** KOReader sync that lands on the exact page in both directions, OPDS 1 & 2 catalogs, Calibre, a web
   interface with file manager and settings, WebDAV, captive-portal login, weather.
 - **Reading:** reader bars over the page with a Layout sheet that lays the page out again as you change the font, size,
   spacing or margins; a search through the whole book that finds *café* when you type *cafe*.
 - **Device:** a clock on every board, Dark Mode (on a schedule on the boards with a reading light), sleep screens with an
   information overlay, a transparent picture over the page or the weather forecast, user-defined actions for each
-  button's single, double and long press, touch gestures on the X4 Pro, T5S3, Murphy and Picco, a Bluetooth LE
+  button's single, double and long press, touch gestures on the X4 Pro, T5S3, Murphy, Picco and EEGO A4, a Bluetooth LE
   page-turn remote on every board.
 
 ## What this reader doesn't

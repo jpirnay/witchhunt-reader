@@ -183,11 +183,13 @@ policy. Two consequences:
 
 The reader picks its anti-aliasing strategy from what the display path can do, not from the board:
 
-- single push, when `renderer.supportsGrayFrame()` (today only the T5S3's LovyanGFX path): the
-  gray planes are captured during the page render and the page goes out in one graded waveform;
+- single push, when `renderer.supportsGrayFrame()` (always on the T5S3's LovyanGFX path, and on
+  text pages with Fast anti-aliasing on X4 Pro / X4 Classic UC8179 & UC8279, Murphy M3, Picco
+  SE0400, and EEGO A4): the gray planes are captured during the page render and the page goes out in
+  one graded waveform;
 - inline, when `renderer.supportsAsyncRefresh()` and the async refresh frees the frame buffer
-  (`!asyncRefreshHoldsFrameBuffer()`): the LSB plane is
-  rendered while the B/W waveform runs (X4);
+  (`!asyncRefreshHoldsFrameBuffer()`): the LSB plane is rendered while the B/W waveform runs (X4, X4
+  Pro, X4 Classic, SSD1677 Picco, Sticky);
 - deferred: everything else, including the X3, any panel that cannot overlap a refresh, and a panel
   whose driver learned to overlap after its deferred pass was checked on the device
   (`HalDisplay::keepsDeferredGrayPass()`: the Picco's SE0400, the Murphy's UC8253, the EEGO A4's UC8279C). A driver
@@ -200,9 +202,10 @@ paid every AA write on top of a blocking refresh. The single-push design is desc
 [Touch Architecture](./touch-architecture.md#t5s3-single-push-grayscale) and
 [LilyGo T5 S3 display stack](../lilygo-t5s3-display-stack.md).
 
-The X4 Pro's panel controller varies by production batch. `HalDisplay::begin()` calls
-`freeink::applyXteinkDisplayController()` on non-C3 boards to resolve it before the driver is
-chosen; without it a UC81xx unit is sent SSD1677 command streams and shows no image.
+The X4 Pro's and X4 Classic's panel controllers vary by production batch. `HalDisplay::startPanel()`
+(invoked via `startBesideCard()` or `begin()`) calls `freeink::applyXteinkDisplayController()` on
+non-C3 boards to resolve the controller before the driver is chosen; without it a UC81xx unit is
+sent SSD1677 command streams and shows no image.
 
 ## Xteink X4 Pro
 
