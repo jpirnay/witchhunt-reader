@@ -34,7 +34,7 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
   are still open or not. The next change gives that up and it begins again. Once it is done nothing on the panel
   changes.
 - **A turn forward shows the next page from its first unread word,** laid out alone as well, whether the chapter is
-  done or not. These pages end a line or two early until one ends where a page of the chapter's own begins; from there
+  done or not. These pages end a few lines early until one ends where a page of the chapter's own begins; from there
   the chapter's pages go on. A turn back shows the same pages again.
 - **Back at the values the tab was opened with,** the chapter's own page is drawn and nothing is laid out, unless the
   chapter has been finished in another layout since: then the page is laid out alone, and the first layout read from
