@@ -604,9 +604,15 @@ void HalGPIO::sampleOnce() {
 
 void HalGPIO::samplerTask(void* arg) {
   HalGPIO* self = static_cast<HalGPIO*>(arg);
+  constexpr TickType_t PERIOD = pdMS_TO_TICKS(10);
   TickType_t last = xTaskGetTickCount();
   while (self->samplerRunning_.load(std::memory_order_acquire)) {
-    vTaskDelayUntil(&last, pdMS_TO_TICKS(10));
+    vTaskDelayUntil(&last, PERIOD);
+    // A light-sleep slice winds the tick on by its length (HalPowerManager::lightSleep()), and vTaskDelayUntil() would
+    // then make up every pass the chip slept through, back to back: five reads of one moment, each a bus transfer on a
+    // touch board, with the chip awake for them. One pass per wake sees as much.
+    const TickType_t now = xTaskGetTickCount();
+    if (now - last >= PERIOD) last = now;
     self->sampleOnce();
   }
   xSemaphoreGive(self->samplerStoppedSemaphore_);
