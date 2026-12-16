@@ -756,6 +756,10 @@ class ParsedText {
   }
   bool isEmpty() const { return words.empty(); }
   bool isContinuation() const { return isContinuation_; }
+  // The words to come go on in a paragraph that began elsewhere, or (startParagraph) begin one after all. For an empty
+  // block: a chapter laid out from the middle of a paragraph (ChapterHtmlSlimParser::resumeAt).
+  void continueParagraph() { isContinuation_ = true; }
+  void startParagraph() { isContinuation_ = false; }
   // Whether words[wordIdx] is set upright as one block, one em down its column (tate-chu-yoko). On a vertical line
   // only, for a token that asks to (addWord's textCombine) and is the whole of its flagged run (no flagged neighbour
   // without a space between), of at most 4 code points with none drawn upright, and no wider than the em at

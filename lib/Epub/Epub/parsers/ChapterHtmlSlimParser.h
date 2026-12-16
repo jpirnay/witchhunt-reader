@@ -33,6 +33,7 @@
 // by value. Only ChapterHtmlSlimParser.cpp and Section.cpp include this header, and both already
 // pull Page.h in anyway.
 #include "../Page.h"
+#include "../PagePreview.h"
 #include "../ParsedText.h"
 #include "../TextTransform.h"
 #include "../WordShapeCache.h"
@@ -526,6 +527,18 @@ class ChapterHtmlSlimParser final : public Print {
   // ended no page yet.
   bool carried_ = false;
   bool carriedTop_ = false;
+  // See resumeAt(). resume_: while the start tags of the elements open at the page's start come in; resumedTags_ of
+  // them have. resumeTop_: nothing is on the page yet.
+  const PagePreview* resume_ = nullptr;
+  uint8_t resumedTags_ = 0;
+  bool resumeTop_ = false;
+  // A start tag while resume_: one of the open elements', or the first of the page's own.
+  void resumeElement(const char* name);
+  // The open elements are in, and the page's own content begins: what they brought that belongs above the page goes.
+  void settleResume();
+  // Whether the block or frame about to be placed stands at a resumed page's top, where the space above it was lost to
+  // the page break. Once.
+  bool takeResumedTop();
 
   // Inline image beside paragraph text (CSS float context)
   // Fixed-size arrays — no heap allocation. Float nesting > 4 is pathological in practice.
@@ -1830,6 +1843,16 @@ class ChapterHtmlSlimParser final : public Print {
   // breaks are not taken, nor the first one this file asks for before any text of its own: the converter's cut.
   void beginCarried() { carried_ = true; }
   void endCarried();
+  // A page of the chapter laid out again without the pages before it (PagePreview), set after setup(): what is fed is
+  // the document up to its <body>, the start tags of the elements open at the page's start, and the text from there.
+  // The elements are open as they are on the page itself: a paragraph among them goes on, without its indent, its
+  // space above or a drop cap; an item without its marker; a frame without its top edge; an ordered list counts on.
+  // Offsets are the chapter's. `preview` must outlive the parse.
+  void resumeAt(const PagePreview& preview);
+  // The offset the second page starts at, once something is on it.
+  bool secondPageStart(uint32_t& offset) const;
+  // Nothing after the pages laid out so far is wanted: the feed ends here, and finalize() completes the parse.
+  void endAfterPages();
   // The size of the book's running text in percent of the reader's (BodySize::read), set before setup(). With
   // font-size normalization on, the book's sizes are taken relative to it, so that text reads at the reader's size;
   // off, or 100, nothing changes. Only the book's own CSS has sizes to take it out of.
