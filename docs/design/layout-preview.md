@@ -64,6 +64,20 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
 Where there is no place, the chapter is laid out at each change as before: a chapter still being built when the tab
 opens, or one whose text no longer parses to the page's offset.
 
+## Measured
+
+EEGO A4, 2026-12-16, *Pride and Prejudice* in Inter, page 132 of 281, from the press to the finished page:
+
+| | before | with the page alone |
+|---|---|---|
+| size 16 to 17 | 7,264 ms | 1,544 ms, 214 ms of it the page's layout |
+| back to 16, the size the tab opened on | not measured | 1,196 ms, nothing laid out |
+
+The rest is the panel's refresh. Margin, line spacing, paragraph gap, alignment, hyphens and the book's style took 1.1 to
+1.3 s each. Once the bars had closed, the chapter was laid out behind the page in about 10 s; a turn asked for in that
+time waited for it, 4.8 s in one run. A new TrueType family is slower whatever the layout costs: installing a large
+Japanese one took 11.5 s of a 13 s press.
+
 ## Where it is not exact
 
 `test/epub_pipeline/PagePreviewTest.cpp` lays out every page of the test corpus alone, with the settings unchanged, and
