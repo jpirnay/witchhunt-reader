@@ -795,6 +795,14 @@ void noteWake() {
   bootWake.sinceSwitchUs = static_cast<uint64_t>(bootWakeTimerUs) + clock_keep::kBootSlowGapUs;
   bootWake.slowCal = esp_clk_slowclk_cal_get();
   bootWake.rtcDomainKept = rtcDomainKept();
+#if CONFIG_IDF_TARGET_ESP32C3
+  constexpr uint32_t kSealedOnRcFast = clock_keep::kArmed | clock_keep::kOnRcFast;
+  if (bootWake.rtcDomainKept && clock_keep::snapshotValid(clockSnapshot) &&
+      (clockSnapshot.flags & kSealedOnRcFast) == kSealedOnRcFast) {
+    bootWake.fastCal = rtc_clk_cal(RTC_CAL_8MD256, clock_keep::kWakeCalCycles);
+    rtc_clk_8m_enable(true, false);  // the oscillator stays, its divider goes off again as after a power-on
+  }
+#endif
 }
 
 void saveBeforeSleep() {
@@ -812,11 +820,24 @@ void saveBeforeSleep() {
 
 void sealForDeepSleep() {
   if (!clock_keep::snapshotValid(clockSnapshot)) return;  // a clock chip keeps the time, or it was never set
+  // The X4 sleeps on RC_FAST/256: its reading at the wake tells what it did asleep, RC_SLOW's does not. Switched here
+  // and not in sdkconfig, which the X3 shares and which would move the awake and light-sleeping chip too. The next app
+  // to start, this one or an older one, puts the counter back on RC_SLOW (esp_clk_init()).
+#if CONFIG_IDF_TARGET_ESP32C3
+  const bool onRcFast = !HalCapabilities::hasHardwareRtc();
+  if (onRcFast) rtc_clk_8m_enable(true, true);
+#else
+  constexpr bool onRcFast = false;
+#endif
   const int64_t wallUs = wallClockUs();
-  clock_keep::seal(clockSnapshot, wallUs, rtc_time_get(), /*onRcFast=*/false);
+  clock_keep::seal(clockSnapshot, wallUs, rtc_time_get(), onRcFast);
   // The caller's next step never returns and reads no variable of this file, so link-time optimisation may take the
   // stores for dead.
   asm volatile("" ::: "memory");
+#if CONFIG_IDF_TARGET_ESP32C3
+  // Also keeps RC_FAST powered through the sleep.
+  if (onRcFast) rtc_clk_slow_src_set(SOC_RTC_SLOW_CLK_SRC_RC_FAST_D256);
+#endif
 }
 
 void restore() {
