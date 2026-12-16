@@ -1834,7 +1834,10 @@ void EpubReaderActivity::suspendBackgroundWork() {
     endBackgroundBorrow(/*preemption=*/false);
     // Discard the pre-rendered next page: it lives in the WRITE framebuffer
     // (renderPageContentOnly draws there, not into the secondary), which is exactly
-    // what the overlay is about to draw over.
+    // what the overlay is about to draw over. The page on the panel goes back there: an overlay
+    // painted over it (the footnote sheet) finds no copy of it at the display after a build that
+    // borrowed the secondary, and stood on the next page.
+    if (preRenderedPage.ready) redrawVisibleFrame();
     preRenderedPage = {};
   }
   LOG_INF("ERS", "Background work suspended for an overlay (dictionary, search)");
@@ -9441,6 +9444,10 @@ void EpubReaderActivity::openReaderBars() {
   bars->begin(mappedInput.hasTouch(), HalCapabilities::defersLiveFontChange());
   {
     RenderLock lock(*this);
+    // The page back in the write buffer, if the next one was pre-rendered there: after a build that borrowed the
+    // secondary the display has no copy of the frame on the panel (paintLiveOverlay), and the bars stood on the next
+    // page (X3, after a chapter's first open and after each change of its layout).
+    if (preRenderedPage.ready) redrawVisibleFrame();
     prepareForOverlay("ReaderBars");
     liveBars_ = std::move(bars);
     liveOverlayPageOwed_ = false;
@@ -9637,7 +9644,8 @@ void EpubReaderActivity::paintLiveOverlay(RenderLock& lock) {
   // bars only grow over the page in a pass that paints them alone (a panel closing closes them, a switch to a shorter
   // one owes the page), so the rest of it is the page.
   // Where the display does not know that frame (its secondary lent to a build or the radio) the last push left it in
-  // the write buffer, with no swap: a pre-render waits for the bars to close (closeLiveBars drops it).
+  // the write buffer, with no swap: a pre-render from before the overlay gave way to it there (openLiveBars,
+  // suspendBackgroundWork), and one armed since waits for the bars to close (closeLiveBars drops it).
   renderer.restoreDisplayedFrame();
   drawLiveOverlay();
   // Started, then waited for without the lock, as a page is (renderContents): the loop task takes the bars' input and
