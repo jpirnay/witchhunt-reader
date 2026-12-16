@@ -57,8 +57,8 @@ void ReaderBarsController::begin(const bool touch, const bool fontWaits) {
   unfoldHint = touch ? StrId::STR_LAYOUT_UNFOLD_TAP : StrId::STR_LAYOUT_UNFOLD_KEYS;
 
   resetUi();
-  area = fui::Rect{0, 0, static_cast<int16_t>(renderer.getScreenWidth()),
-                   static_cast<int16_t>(renderer.getScreenHeight())};
+  // What the bars are drawn in (Screen::contentRect): the screen less what a board's case covers of its edges.
+  area = uiTarget.deviceContext().safeRect();
   metrics = ReaderBarsLayout::metricsFor(uiTarget, uiThemeTokens(uiTarget), ListTabBar::HEIGHT, touch, area.width,
                                          area.height);
   fontLabel = fontOptionLabel(layout.font);

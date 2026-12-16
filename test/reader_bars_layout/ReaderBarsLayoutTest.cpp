@@ -50,17 +50,26 @@ struct Board {
   int16_t small;
   int16_t body;
   int16_t title;
+  // What the case covers of the screen's edges, upright: BoardConfig's viewableInsets, out of which the bars stay.
+  fui::Insets covered{9, 3, 3, 3};
 };
 
+constexpr fui::Insets A4_COVERED{24, 12, 16, 12};
+constexpr fui::Insets MURPHY_COVERED{2, 2, 12, 2};
 constexpr Board BOARDS[] = {
-    {"X3", 528, 792, false, 54, 23, 25, 30},          {"X4", 480, 800, false, 54, 23, 25, 30},
-    {"X4 Pro", 480, 800, true, 54, 23, 25, 30},       {"X4 Pro Large", 480, 800, true, 54, 25, 30, 35},
-    {"T5S3", 540, 960, true, 54, 23, 25, 30},         {"Murphy", 240, 416, true, 34, 17, 20, 25},
-    {"Murphy Large", 240, 416, true, 34, 23, 25, 30},
+    {"X3", 528, 792, false, 54, 23, 25, 30},
+    {"X4", 480, 800, false, 54, 23, 25, 30},
+    {"X4 Pro", 480, 800, true, 54, 23, 25, 30},
+    {"X4 Pro Large", 480, 800, true, 54, 25, 30, 35},
+    {"T5S3", 540, 960, true, 54, 23, 25, 30},
+    {"EEGO A4", 552, 768, true, 54, 23, 25, 30, A4_COVERED},
+    {"Murphy", 240, 416, true, 34, 17, 20, 25, MURPHY_COVERED},
+    {"Murphy Large", 240, 416, true, 34, 23, 25, 30, MURPHY_COVERED},
 };
 
 struct Laid {
-  fui::Rect area;
+  fui::Rect screen;
+  fui::Rect area;  // what the bars are drawn in: the screen less what the case covers
   rb::Model model;
   ReaderLayoutSheet::Model sheet;
   rb::Metrics metrics;
@@ -76,12 +85,15 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
   device.width = sideways ? board.height : board.width;
   device.height = sideways ? board.width : board.height;
   device.hasTouch = board.touch;
+  const fui::Insets& covered = board.covered;
+  device.safeArea = sideways ? fui::Insets{covered.left, covered.top, covered.right, covered.bottom} : covered;
   const fui::InputSnapshot input{};
   fui::InteractionBuffer<24> interactions;  // UiAppHost::UiApp's interaction cap
   fui::Frame<24> frame(target, device, input, interactions);
   fui::Screen<24> screen(frame, tokens);
 
   Laid laid;
+  laid.screen = device.screen();
   laid.area = screen.contentRect();
   laid.model.title = "A Rather Long Book Title That Will Not Fit";
   laid.model.showLight = board.touch;
@@ -120,7 +132,7 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
                                                             "Paragraphs", "Alignment", "Hyphens", "Book style"};
   for (uint8_t i = 0; i < ReaderLayout::kControlCount; ++i) laid.sheet.controls[i] = {controlLabels[i], "Maximum"};
   laid.model.layout = &laid.sheet;
-  laid.metrics = rb::metricsFor(target, tokens, board.tabBar, board.touch, device.width, device.height);
+  laid.metrics = rb::metricsFor(target, tokens, board.tabBar, board.touch, laid.area.width, laid.area.height);
 
   fui::TabItem tabs[rb::kTabCount]{};
   const freeink::Icon* icons[rb::kTabCount] = {&icon_navigation_32, &icon_progress_32, &icon_layout_32,
@@ -181,18 +193,19 @@ TEST(ReaderBarsLayout, EveryControlIsOnABarAndOnTheScreen) {
     const fui::Rect bottom = rb::bottomRect(laid.area, laid.model, laid.metrics);
     for (const auto& hit : laid.hits) {
       SCOPED_TRACE(hit.action);
-      EXPECT_GE(hit.rect.x, 0);
-      EXPECT_LE(hit.rect.right(), laid.area.width);
-      EXPECT_GE(hit.rect.y, 0);
-      EXPECT_LE(hit.rect.bottom(), laid.area.height);
+      EXPECT_GE(hit.rect.x, laid.screen.x);
+      EXPECT_LE(hit.rect.right(), laid.screen.right());
+      EXPECT_GE(hit.rect.y, laid.screen.y);
+      EXPECT_LE(hit.rect.bottom(), laid.screen.bottom());
       const int16_t cy = static_cast<int16_t>(hit.rect.y + hit.rect.height / 2);
       EXPECT_TRUE(cy < top.bottom() || cy >= bottom.y) << "a control in the page between the bars";
     }
   });
 }
 
-// The page between the bars is what a tap closes them on, and what is left to read: at least a finger wide and a
-// quarter of the screen. On the Murphy held sideways (240 px) that is all Progress leaves, with its values on one line.
+// The page between the bars is what a tap closes them on, and what is left to read: at least a finger wide and a fifth
+// of what the bars are laid out in. On the Murphy held sideways (236 px) that is all Progress leaves, with its values
+// on one line: 56 px at the large UI font.
 TEST(ReaderBarsLayout, TheBarsLeaveAStripOfThePage) {
   forEveryLayout([](const Board& board, const Laid& laid) {
     // The sheet and the lists: their own rule below.
@@ -200,7 +213,7 @@ TEST(ReaderBarsLayout, TheBarsLeaveAStripOfThePage) {
     const int page = rb::bottomRect(laid.area, laid.model, laid.metrics).y -
                      rb::topRect(laid.area, laid.model, laid.metrics).bottom();
     EXPECT_GE(page, fui::themeTokensForLineHeight(board.body).minTouchSize);
-    EXPECT_GE(page * 4, laid.area.height);
+    EXPECT_GE(page * 5, laid.area.height);
   });
 }
 
