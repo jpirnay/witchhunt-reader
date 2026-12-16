@@ -32,7 +32,10 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
   for a font that waits for the bars to close (the C3 boards).
 - **The chapter is laid out anew behind the page,** with no Indexing popup, as soon as the page is up, whether the bars
   are still open or not. The next change gives that up and it begins again. Once it is done nothing on the panel
-  changes. A turn before that waits for the layout to reach the text it goes to.
+  changes.
+- **A turn forward shows the next page from its first unread word,** laid out alone as well, whether the chapter is
+  done or not. These pages end a line or two early until one ends where a page of the chapter's own begins; from there
+  the chapter's pages go on. A turn back shows the same pages again.
 - **Back at the values the tab was opened with,** the chapter's own page is drawn and nothing is laid out, unless the
   chapter has been finished in another layout since: then the page is laid out alone, and the first layout read from
   the card.
@@ -65,10 +68,19 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    failed under the bars, and a glyph store that has to make room first, 1.6 s behind a popup for a wipe. The store's
    table holds 32 faces, and every size of every style takes one.
 5. **Landing** (`previewedPageInSection()`, `LayoutPreviewPages`). The new layout's pages start elsewhere, so the page
-   on screen lies across two of them. It stands for the page *before* the one that holds the next word: a turn forward
-   then shows the next word, at the cost of lines read twice, half a page of them on average. A turn back goes to the
-   page holding the word before. No text is passed over in either direction (`test/layout_preview_pages`).
-6. **Left before that** (`savePlaceInText()`). The book's record then names the text the new layout is built to land on,
+   on screen lies across two of them. It stands for the page *before* the one that holds the next word, for its number
+   and for a page that starts with a picture, a rule or a table: a turn to one goes to the chapter's page that holds
+   it, at the cost of lines read twice. A turn back from the first such page goes to the page holding the word before.
+   No text is passed over in either direction (`test/layout_preview_pages`).
+6. **Turning on** (`turnOnAlone()`). The place of the next page is read on from this one's (`PagePreviewFinder::begin()`
+   with `from`), a page of text and not the chapter from its start. Every such page holds one start of a chapter's page.
+   It ends there (`PagePreview::breakAt`) if that leaves it three quarters full, and the chapter's pages go on
+   (`LayoutPreview::leadsTo`). If not, its text ends an eighth of the page early (`PagePreview::shorter`), which brings
+   the next start that much nearer (`LayoutPreviewPages::endingFrom()`): at most six such pages before the last one,
+   where the pages are alike. While the chapter is still being laid out, that is given up for the page and begun again;
+   where its pages start is not known then, and the page is a full one. The offsets of the pages behind are kept for a
+   turn back (`turnBackAlone()`), 16 of them.
+7. **Left before that** (`savePlaceInText()`). The book's record then names the text the new layout is built to land on,
    beside the page number of the old one. This holds for any chapter being laid out anew, not only for this one's.
 
 Where there is no place, the chapter is laid out at each change as before: a chapter still being built when the tab
@@ -93,13 +105,12 @@ before (14 to 16) and takes 916 ms now (14 to 15), 0.14 s of it the page's layou
 five presses 0.2 s apart all counted. The page's layout uses about 22 KB of the lent framebuffer, also in a book with
 36 KB of CSS, where the heap kept 50 KB free throughout; looking for the page's place holds 8 KB until it is found. A
 turn right after the bars had closed took 6.1 s while the chapter waited for that. With the chapter laid out under the
-bars it takes 0.9 s once that is done, 10 s after the change here, and 4.1 s when they close 3 s after the change. A
-press in the middle of it shows its page as soon as any other (0.56 s to the start of the refresh, against 0.58 s).
-Those figures are with `settings.json` written before the page was laid out, 0.2 s a step. Written once the page is up
-(`saveSettingsOncePageIsUp()`), a step takes 0.7 to 0.8 s from the press to the end of the refresh, 0.43 s of it the
-refresh.
-The layout's file is the same, byte for byte, as one built with the bars closed. The lowest free heap was 13.6 KB,
-against 11.8 KB for the chapter's first open.
+bars it takes 0.9 s once that is done, 10 s after the change here, and 4.1 s when they close 3 s after the change. With
+the next page laid out alone it takes 0.8 s at any time. A press in the middle of it shows its page as soon as any
+other (0.56 s to the start of the refresh, against 0.58 s). Those figures are with `settings.json` written before the
+page was laid out, 0.2 s a step. Written once the page is up (`saveSettingsOncePageIsUp()`), a step takes 0.7 to 0.8 s
+from the press to the end of the refresh, 0.43 s of it the refresh. The layout's file is the same, byte for byte, as
+one built with the bars closed. The lowest free heap was 13.6 KB, against 11.8 KB for the chapter's first open.
 
 ## Where it is not exact
 
@@ -109,6 +120,12 @@ are the same. The others are of three kinds: a page inside a paragraph of hundre
 parts of it that start elsewhere; a table's rows without the header row repeated above them; a picture that shares its
 place in the text with the one before. The test allows 85 and fails above that. For the reader the difference lasts
 until the next turn.
+
+`PagePreview.LeadsBackToTheChaptersOwnPages` turns on from every page of the corpus after a change of the layout, and
+puts the pages' words together: 1,908 of 1,913 runs give the chapter's text, nothing twice and nothing left out. The
+others are a table's header row, which the chapter repeats above a page's rows, and markup the count of visible text does
+not follow. Of the runs that came to a page of the chapter's own, the chapter's end apart, it took 1.5 pages on average,
+14 at most, on pages of 9 lines.
 
 After the bars close, the page on screen starts with the word it always did and the chapter's pages do not. Laying the
 chapter out so that a page starts there would have made the two the same, but every page after it would then depend on

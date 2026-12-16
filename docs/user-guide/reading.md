@@ -95,7 +95,7 @@ At each change the page in front of you is laid out again, starting with the sam
 
 <img src="../images/reader/layout-tab.gif" width="266" height="430" alt="Animation on an Xteink X3 over Pride and Prejudice: Confirm opens the reader bars, Right twice goes to the Layout tab, Confirm opens its sheet. Each press on + at Size sets the page larger, from 14 to 17 pt, with only the Size and Line spacing row over it; then the line spacing goes to 130%. Up brings back all settings, and Back closes the bars.">
 
-The rest of the chapter is laid out behind the page while you look at it, and begins again with each change. A page turn within a few seconds of the last change may have to wait for it, and the next page may repeat some lines of the one you were on.
+The rest of the chapter is laid out behind the page while you look at it, and begins again with each change. You can read on at once: the next page starts where this one ends. For the first few pages after a change the text may stop a line or two above the bottom, until the pages fall in with the rest of the chapter.
 
 On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on.
 

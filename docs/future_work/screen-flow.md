@@ -20,9 +20,9 @@ The reader bars and their live Layout tab shipped (#747-#764); what they do and 
 chapter, and the chapter follows behind it: [../design/layout-preview.md](../design/layout-preview.md).
 
 **Open.**
-- **A page turn within seconds of the last change waits** for the chapter's new layout to reach the text it goes to:
-  up to as long as every change used to take. The next page could be laid out alone too, from where the first ends
-  (`PagePreview::end`); not tried.
+- **A turn to a page that starts with a picture, a rule or a table** within seconds of the last change waits for the
+  chapter's new layout to reach it, and may repeat some of the page before: only pages that start with text are laid out
+  alone after one another (`PagePreview::endsAtText`).
 - **A Font step on the X4 Pro takes 4 to 15 s, by family,** live under the bars (the PSRAM boards do not defer the font,
   `HalCapabilities::defersLiveFontChange()`). Where that time goes is not measured.
 - **The X4 has not run the live bars** on a device.
