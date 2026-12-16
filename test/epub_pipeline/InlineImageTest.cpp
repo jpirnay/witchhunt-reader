@@ -81,7 +81,7 @@ struct InlineImageFixture : testing::Test {
   void TearDown() override { fs::remove_all(work); }
 
   // The book's images: icon 16x16, tall 40x40 (under two lines of 24), big 120x120 (a picture), wide 300x20, full
-  // 480x600 (over half the 480x800 page). cap 176x54 and wedge 48x22 are #1157's heading ornaments at this font's size
+  // 480x600 (over half the 480x800 page). cap 176x54 and wedge 48x22 are #1158's heading ornaments at this font's size
   // (240x74 and 66x30 beside 33 px lines); banner 460x60 is nearly as wide as the page.
   std::vector<SyntheticFile> images(const std::string& css) const {
     std::vector<SyntheticFile> files = {
@@ -390,7 +390,7 @@ TEST_F(InlineImageFixture, APictureInAColumnKeepsTheBlockPath) {
 }
 
 TEST_F(InlineImageFixture, OrnamentsAtAHeadingsHeadAndFootStandInItsColumn) {
-  // #1157: a heading with a wide, flat ornament above and below its text is one column: ornament, text, ornament. Each
+  // #1158: a heading with a wide, flat ornament above and below its text is one column: ornament, text, ornament. Each
   // ornament was a block beside the text, the second one on the next page.
   const Laid laid =
       build("<h2><img src=\"cap.png\" alt=\"\"/>早起きは手段<img src=\"cap.png\" alt=\"\"/></h2><p>本文。</p>",
@@ -414,6 +414,49 @@ TEST_F(InlineImageFixture, OrnamentsAtAHeadingsHeadAndFootStandInItsColumn) {
   EXPECT_EQ(heading.x + heading.xpos[5] + pitch, foot.x) << "the second right after the text";
   EXPECT_GE(head.y, 0);
   EXPECT_GE(laid.lines[1].y, head.y + 176) << "the next column clear of the ornaments";
+}
+
+TEST_F(InlineImageFixture, OrnamentsGiveWayWhenTheirHeadingWouldNotFitTheColumn) {
+  // #1158: on the reporter's page the heading and its ornaments lacked some 60 of 725 px, and the lower one went to the
+  // next page. Here they take 54 + 6 characters + 54, and the column is shorter by about a third of that.
+  const std::string heading =
+      "<h2><img src=\"cap.png\" alt=\"\"/>早起きは手段<img src=\"cap.png\" alt=\"\"/></h2><p>本文。</p>";
+  const std::string css = "html { writing-mode: vertical-rl; } h2 { margin: 0; font-size: 1em }";
+  const Laid roomy = build(heading, css, 800, "ja", VerticalText::Automatic);
+  ASSERT_EQ(2u, roomy.images.size());
+  const int whole = roomy.images[1].x + roomy.images[1].width - roomy.images[0].x;
+  const int pitch = roomy.lines[0].xpos[5] - roomy.lines[0].xpos[4];
+
+  const uint16_t column = static_cast<uint16_t>(whole - 40);
+  const Laid laid = build(heading, css, column, "ja", VerticalText::Automatic);
+  ASSERT_EQ(2u, laid.images.size());
+  ASSERT_EQ(2u, laid.lines.size()) << "the heading's column and the paragraph's";
+  EXPECT_EQ(1u, laid.pages);
+  ASSERT_EQ(6u, laid.lines[0].words.size()) << "the heading unbroken";
+  const PlacedImage& head = laid.images[0];
+  const PlacedImage& foot = laid.images[1];
+  EXPECT_EQ(head.width, foot.width) << "alike, as they were";
+  for (const PlacedImage& image : laid.images) {
+    EXPECT_TRUE(image.inLine);
+    EXPECT_LT(image.width, 54);
+    EXPECT_GE(image.width, pitch) << "no shorter than a character of the heading";
+    EXPECT_NEAR(176.0 / 54, static_cast<double>(image.height) / image.width, 0.05) << "in proportion";
+  }
+  EXPECT_LE(foot.x + foot.width, column);
+  EXPECT_GE(laid.lines[1].y, head.y + head.height) << "the next column clear of them, as they are now";
+  EXPECT_LT(laid.lines[1].y, roomy.lines[1].y) << "and nearer, for they are narrower across too";
+}
+
+TEST_F(InlineImageFixture, OrnamentsOfAHeadingTooLongForTheColumnKeepTheirSize) {
+  // Two columns whatever they give.
+  const Laid laid =
+      build("<h2><img src=\"cap.png\" alt=\"\"/>早起きは手段<img src=\"cap.png\" alt=\"\"/></h2>",
+            "html { writing-mode: vertical-rl; } h2 { margin: 0; font-size: 1em }", 120, "ja", VerticalText::Automatic);
+  ASSERT_EQ(2u, laid.images.size());
+  for (const PlacedImage& image : laid.images) {
+    EXPECT_EQ(54, image.width);
+    EXPECT_EQ(176, image.height);
+  }
 }
 
 TEST_F(InlineImageFixture, ASmallFlatOrnamentInAColumnKeepsItsSize) {
