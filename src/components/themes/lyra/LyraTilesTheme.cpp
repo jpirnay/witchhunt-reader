@@ -1,6 +1,7 @@
 #include "LyraTilesTheme.h"
 
 #include <Bitmap.h>
+#include <FileReplace.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
@@ -234,7 +235,10 @@ int LyraTilesTheme::homePictureJobs(const GfxRenderer& /*renderer*/, const Rect 
 
 bool LyraTilesTheme::readCustomLayout(HomeTilesLayout::Config& layout) {
   std::string json;
-  if (!Storage.readFileToString("HOME", HomeLayoutFile::kPath, HomeLayoutFile::kMaxBytes, json)) {
+  const auto read = [&json] {
+    return Storage.readFileToString("HOME", HomeLayoutFile::kPath, HomeLayoutFile::kMaxBytes, json);
+  };
+  if (!read() && !(FileReplace::recover(HomeLayoutFile::kPath) && read())) {
     LOG_ERR("HOME", "Custom layout: %s missing, empty or too large; Reader instead", HomeLayoutFile::kPath);
     return false;
   }

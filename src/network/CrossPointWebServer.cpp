@@ -1070,7 +1070,7 @@ void CrossPointWebServer::handlePostHomeLayout() const {
     return;
   }
   const std::string temp = std::string(HomeLayoutFile::kPath) + ".tmp";
-  if (!Storage.writeFile(temp.c_str(), body) || !FileReplace::replace(temp.c_str(), HomeLayoutFile::kPath)) {
+  if (!Storage.writeFile(temp.c_str(), body) || !FileReplace::replaceOwn(temp.c_str(), HomeLayoutFile::kPath)) {
     LOG_ERR("WEB", "Home layout not saved");
     server->send(500, "text/plain", "The layout file could not be written");
     return;

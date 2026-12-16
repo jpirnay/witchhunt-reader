@@ -198,6 +198,8 @@ bool load(const std::string& cacheDir, BookReaderOverrides& out) {
 
 bool save(const std::string& cacheDir, const BookReaderOverrides& overrides) {
   const std::string path = pathIn(cacheDir);
+  // Also before the removal: load() reads the set-aside copy of a file that is not there.
+  FileReplace::recover(path.c_str());
   if (!overrides.any()) {
     if (!Storage.exists(path.c_str()) || Storage.remove(path.c_str())) return true;
     LOG_ERR("BKO", "Could not remove %s", path.c_str());

@@ -121,4 +121,56 @@ TEST_F(FileReplaceTest, TheSameFileNamedTwoWaysIsKept) {
   EXPECT_FALSE(Storage.exists(kAside));
 }
 
+// recover() and replaceOwn(), for the files only the firmware writes.
+
+TEST_F(FileReplaceTest, RecoverPutsTheOnlyCopyBack) {
+  Storage.put(kAside, "old");
+  EXPECT_TRUE(FileReplace::recover(kBook));
+  EXPECT_EQ(Storage.content(kBook), "old");
+  EXPECT_FALSE(Storage.exists(kAside));
+}
+
+TEST_F(FileReplaceTest, RecoverDropsACopyBesideItsFile) {
+  Storage.put(kBook, "new");
+  Storage.put(kAside, "old");
+  EXPECT_FALSE(FileReplace::recover(kBook));
+  EXPECT_EQ(Storage.content(kBook), "new");
+  EXPECT_FALSE(Storage.exists(kAside));
+}
+
+TEST_F(FileReplaceTest, RecoverWithNothingAsideChangesNothing) {
+  EXPECT_FALSE(FileReplace::recover(kBook));
+  Storage.put(kBook, "new");
+  EXPECT_FALSE(FileReplace::recover(kBook));
+  EXPECT_EQ(Storage.content(kBook), "new");
+}
+
+TEST_F(FileReplaceTest, RecoverKeepsACopyThatCannotBePutBack) {
+  Storage.put(kAside, "old");
+  failRename(kAside);
+  EXPECT_FALSE(FileReplace::recover(kBook));
+  EXPECT_EQ(Storage.content(kAside), "old");
+}
+
+// Cut before the old copy was removed: every later replace() refused over it.
+TEST_F(FileReplaceTest, AReplaceOfAnOwnFileIsNotRefusedOverALeftOver) {
+  Storage.put(kBook, "old");
+  Storage.put(kAside, "older");
+  Storage.put(kFresh, "new");
+  EXPECT_FALSE(FileReplace::replace(kFresh, kBook));
+  EXPECT_TRUE(FileReplace::replaceOwn(kFresh, kBook));
+  EXPECT_EQ(Storage.content(kBook), "new");
+  EXPECT_FALSE(Storage.exists(kAside));
+  EXPECT_FALSE(Storage.exists(kFresh));
+}
+
+// Cut between the renames, then a replace whose new file cannot move in: the recovered copy stays.
+TEST_F(FileReplaceTest, AFailedReplaceOfAnOwnFileKeepsTheRecoveredCopy) {
+  Storage.put(kAside, "old");
+  Storage.put(kFresh, "new");
+  failRename(kFresh);
+  EXPECT_FALSE(FileReplace::replaceOwn(kFresh, kBook));
+  EXPECT_EQ(Storage.content(kBook), "old");
+}
+
 }  // namespace

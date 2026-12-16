@@ -92,28 +92,15 @@ inline bool writeStarAnchor(FsFile& f, const StarAnchor& anchor) {
   return xpath && writePod(f, anchor.offsetFormat) && writePod(f, anchor.offset);
 }
 
-// A replace cut off by a power loss leaves the old file aside (FileReplace.h). Without the new one in place that is the
-// only copy, and it goes back; with it, the old one only wants removing. Either way the next replace is not refused.
-inline void recoverReplace(const std::string& path) {
-  const std::string aside = path + FileReplace::kAsideSuffix;
-  if (!Storage.exists(aside.c_str())) return;
-  if (Storage.exists(path.c_str())) {
-    Storage.remove(aside.c_str());
-  } else {
-    Storage.rename(aside.c_str(), path.c_str());
-  }
-}
-
 // Writes `path` by way of a new file, so a write that fails, or a card that fills, leaves the old one standing.
 template <typename Write>
 bool replaceFile(const char* module, const std::string& path, Write&& write) {
-  recoverReplace(path);
   const std::string part = path + ".part";
   FsFile f;
   if (!Storage.openFileForWrite(module, part.c_str(), f)) return false;
   const bool written = std::forward<Write>(write)(f);
   const bool closed = f.close();
-  if (written && closed && FileReplace::replace(part.c_str(), path.c_str())) return true;
+  if (written && closed && FileReplace::replaceOwn(part.c_str(), path.c_str())) return true;
   Storage.remove(part.c_str());
   return false;
 }

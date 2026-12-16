@@ -47,7 +47,8 @@ size_t entryBytes(const JsonArrayConst entries) {
 
 void loadApprovals(JsonDocument& doc) {
   std::string text;
-  if (Storage.exists(kApprovalsPath) && Storage.readFileToString("WEB", kApprovalsPath, kApprovalsMaxBytes, text) &&
+  if ((Storage.exists(kApprovalsPath) || FileReplace::recover(kApprovalsPath)) &&
+      Storage.readFileToString("WEB", kApprovalsPath, kApprovalsMaxBytes, text) &&
       JsonText::parse(doc, text) == DeserializationError::Ok && doc.is<JsonObject>()) {
     return;
   }
@@ -61,7 +62,7 @@ bool saveApprovals(const JsonDocument& doc) {
     return false;
   }
   const std::string temp = std::string(kApprovalsPath) + ".tmp";
-  return Storage.writeFile(temp.c_str(), text) && FileReplace::replace(temp.c_str(), kApprovalsPath);
+  return Storage.writeFile(temp.c_str(), text) && FileReplace::replaceOwn(temp.c_str(), kApprovalsPath);
 }
 
 namespace {
@@ -73,7 +74,7 @@ bool saveWanted(const std::string& dir, const std::string& list) {
   const std::string path = wantedPath(dir);
   if (list.empty()) return !Storage.exists(path.c_str()) || Storage.remove(path.c_str());
   const std::string temp = path + ".tmp";
-  if (Storage.writeFile(temp.c_str(), String(list.c_str())) && FileReplace::replace(temp.c_str(), path.c_str())) {
+  if (Storage.writeFile(temp.c_str(), String(list.c_str())) && FileReplace::replaceOwn(temp.c_str(), path.c_str())) {
     return true;
   }
   Storage.remove(temp.c_str());

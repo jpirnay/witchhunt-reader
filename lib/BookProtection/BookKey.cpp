@@ -90,7 +90,7 @@ bool write(const std::string& bookPath, const uint8_t* key, const size_t keyLen,
       return false;
     }
   }
-  if (!FileReplace::replace(tmp.c_str(), path.c_str())) {
+  if (!FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
     Storage.remove(tmp.c_str());
     return false;
   }

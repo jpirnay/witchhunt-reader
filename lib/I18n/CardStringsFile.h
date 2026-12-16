@@ -10,7 +10,7 @@
 /// folder per book, so one per string would cost a directory scan each on a large library. The handle is opened again
 /// whenever HalStorage::contentGeneration() moved since (a USB Drive session goes up it at its start, when the card is
 /// handed to the host), and none is opened while the card is not mounted. A new file is written beside the old one
-/// and put in its place by FileReplace::replace().
+/// and put in its place by FileReplace::replaceOwn().
 class CardStringsFile final : public langcard::StringsFile {
  public:
   explicit CardStringsFile(const char* path);

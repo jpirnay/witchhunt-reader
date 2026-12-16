@@ -558,7 +558,7 @@ void persistReleaseTimeout(bool storageLive) {
   });
 }
 
-void persistBoot() {
+bool persistBoot() {
   const bool hadCrumb = crumbValid();
   const uint8_t finalStage = hadCrumb ? crumbStage() : 0;
   const bool pending = hadCrumb && crumbPending();
@@ -570,7 +570,9 @@ void persistBoot() {
   const esp_sleep_wakeup_cause_t wakeupCause = esp_sleep_get_wakeup_cause();
   const AbortTally abortTally = readAbortTally();
 
+  bool previousSlept = false;
   const bool ringWritten = updateRing([&] {
+    previousSlept = ringEndsInSleep(s_image);
     if (hadCrumb && pending) {
       // The sleep never reached persistSleep() — one of the two early-boot paths, which
       // sleep before Storage.begin() and so could only leave a breadcrumb. Write it now,
@@ -632,6 +634,7 @@ void persistBoot() {
   s_crumbMagic = 0;
   s_crumbSleep = 0;
   s_crumbWait = 0;
+  return previousSlept;
 }
 
 AbortCounts abortCounts() {

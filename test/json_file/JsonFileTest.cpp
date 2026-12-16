@@ -130,4 +130,90 @@ TEST_F(JsonFileTest, WeatherSettingsAreNotCutShort) {
   EXPECT_EQ(json_file_fixture::state.files[kWeatherPath], saved);
 }
 
+void saveNumber(const int n) {
+  JsonDocument doc;
+  doc["n"] = n;
+  JsonFile::save("TEST", kPath, doc);
+}
+
+// What the stores read after the boot that follows a cut: the recovery, then the file if it exists.
+std::string afterRestart() {
+  json_file_fixture::state.cutAfter = -1;
+  JsonFile::recoverCutSaves("/.crosspoint");
+  return Storage.exists(kPath) ? Storage.readFile(kPath).c_str() : "";
+}
+
+TEST_F(JsonFileTest, RecoveryPutsBackAFileLeftAsItsBackup) {
+  auto& files = json_file_fixture::state.files;
+  files["/.crosspoint/wifi.json.bak"] = "{\"n\":1}";
+  files["/.crosspoint/opds.json.bak"] = "{\"n\":2}";
+  JsonFile::recoverCutSaves("/.crosspoint");
+  const std::map<std::string, std::string> expected = {{"/.crosspoint/wifi.json", "{\"n\":1}"},
+                                                       {"/.crosspoint/opds.json", "{\"n\":2}"}};
+  EXPECT_EQ(files, expected);
+}
+
+// The file is the later of the two, and the backup would outlive its removal.
+TEST_F(JsonFileTest, RecoveryKeepsTheFileAndDropsItsBackup) {
+  auto& files = json_file_fixture::state.files;
+  files[kPath] = "{\"n\":2}";
+  files[std::string(kPath) + ".bak"] = "{\"n\":1}";
+  JsonFile::recoverCutSaves("/.crosspoint");
+  const std::map<std::string, std::string> expected = {{kPath, "{\"n\":2}"}};
+  EXPECT_EQ(files, expected);
+}
+
+// Only what writeFile() leaves of a JSON file: settings.bin.bak is the settings of a firmware from before
+// settings.json, and the other folders are not searched.
+TEST_F(JsonFileTest, RecoveryLeavesOtherFilesAlone) {
+  auto& files = json_file_fixture::state.files;
+  files["/.crosspoint/settings.bin.bak"] = "old";
+  files["/.crosspoint/settings.json.old"] = "copy";
+  files["/.crosspoint/opds.json.tmp"] = "half";
+  files["/.crosspoint/epub_1/x.json.bak"] = "book";
+  files["/notes.json.bak"] = "mine";
+  const auto before = files;
+  JsonFile::recoverCutSaves("/.crosspoint");
+  EXPECT_EQ(files, before);
+}
+
+// A save cut after any of its steps is read at the next boot as the old text or the new one, and the next
+// save goes through and leaves neither sibling.
+TEST_F(JsonFileTest, ASaveCutAnywhereLosesNeitherTextNorTheNextSave) {
+  bool sawMissing = false;
+  for (int step = 0; step <= 4; ++step) {
+    SCOPED_TRACE(testing::Message() << "cut after " << step);
+    json_file_fixture::state = {};
+    saveNumber(1);
+    json_file_fixture::state.cutAfter = step;
+    saveNumber(2);
+    sawMissing |= json_file_fixture::state.files.count(kPath) == 0;
+    const std::string text = afterRestart();
+    EXPECT_TRUE(text == "{\"n\":1}" || text == "{\"n\":2}") << text;
+    EXPECT_EQ(json_file_fixture::state.files.count(std::string(kPath) + ".bak"), 0u);
+
+    saveNumber(3);
+    EXPECT_EQ(json_file_fixture::state.files[kPath], "{\"n\":3}");
+    EXPECT_EQ(json_file_fixture::state.files.size(), 1u);
+  }
+  EXPECT_TRUE(sawMissing);  // or no cut reached the state this is about
+}
+
+// A store over it: a save cut while its file is aside used to start the reader without a location, and the
+// next save made that permanent.
+TEST_F(JsonFileTest, WeatherSettingsOutliveACutSave) {
+  auto& store = WeatherSettingsStore::getInstance();
+  store.setLocation(52520000, 13405000, "Berlin");
+  ASSERT_TRUE(store.saveToFile());
+  store.setLocation(48137000, 11575000, "Munich");
+  json_file_fixture::state.cutAfter = 2;  // the new text written, the old file set aside
+  EXPECT_FALSE(store.saveToFile());
+  ASSERT_EQ(json_file_fixture::state.files.count(kWeatherPath), 0u);
+
+  afterRestart();
+  store.setLocation(0, 0, "");  // a fresh start
+  ASSERT_TRUE(store.loadFromFile());
+  EXPECT_EQ(store.getLocationName(), "Berlin");
+}
+
 }  // namespace
