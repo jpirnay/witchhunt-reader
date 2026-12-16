@@ -859,7 +859,11 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer, const char* const* wa
     return;
   }
   const SdCardFontFamilyInfo* family = families[0];
-  const uint8_t targetPt = sizeListFor(family->name.c_str()).snap(pointSize);
+  // No family for the body: a built-in font draws it, at the nearest size it has, and the book's accent families go by
+  // that size, not by the stored one (11 pt beside Serif's 10). The reader asks for them at it (buildBookFontFamilies).
+  const bool builtinBody = findFamily(wantedFamilies[0]) == nullptr;
+  const uint8_t bodyPt = builtinBody ? ReaderSizeList::builtin().snap(pointSize) : pointSize;
+  const uint8_t targetPt = sizeListFor(family->name.c_str()).snap(bodyPt);
 
   if (family->ttf() && manager_.ttfFamiliesLoaded(families, found)) {
     // The same families from the same files (a book's family of the same name as the last book's is another):

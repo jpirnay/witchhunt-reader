@@ -36,6 +36,48 @@ TEST(WakeGate, ShortPressAcceptsAnyPressAtOnce) {
   EXPECT_EQ(g.verdict(), V::ShortPress);
 }
 
+// A wake the power key caused (the gate's wokeOnPress): a quick tap is over before the first sample.
+TEST(WakeGate, ATapOverBeforeTheFirstSampleWakesWhereATapIsTheGesture) {
+  WakeGate g(kShort, 400, 0, 0, true);
+  EXPECT_TRUE(g.sample(false, 60));
+  EXPECT_EQ(g.verdict(), V::ShortPress);
+  EXPECT_EQ(g.decidedAtMs(), 60u);
+
+  // With no press behind the boot (a reset, a restart) a released pin stays "not pressed", whatever the gesture.
+  WakeGate reset(kShort, 400);
+  EXPECT_TRUE(reset.sample(false, 60));
+  EXPECT_EQ(reset.verdict(), V::NotPressed);
+}
+
+TEST(WakeGate, ATapOverBeforeTheFirstSampleIsRefusedAtOnceWhereOnlyAHoldWakes) {
+  WakeGate g(kLongOnly, 400, 0, 0, true);
+  EXPECT_TRUE(g.sample(false, 60));
+  EXPECT_EQ(g.verdict(), V::NotPressed);
+}
+
+TEST(WakeGate, ATapOverBeforeTheFirstSampleIsTheFirstClickOfADouble) {
+  WakeGate g(kDouble, 400, 0, 0, true);
+  EXPECT_FALSE(feed(g, false, 60, 150));
+  EXPECT_TRUE(g.sample(true, 160));
+  EXPECT_EQ(g.verdict(), V::DoubleClick);
+
+  WakeGate single(kDouble, 400, 0, 0, true);
+  EXPECT_FALSE(feed(single, false, 60, 350));
+  EXPECT_TRUE(single.sample(false, 360));
+  EXPECT_EQ(single.verdict(), V::NoSecondPress);
+
+  WakeGate reset(kDouble, 400);
+  EXPECT_TRUE(reset.sample(false, 60));
+  EXPECT_EQ(reset.verdict(), V::NotPressed);
+}
+
+TEST(WakeGate, AHoldThatWokeTheChipIsStillTimed) {
+  WakeGate g(kLongOnly, 400, 0, 0, true);
+  EXPECT_FALSE(feed(g, true, 60, 390));
+  EXPECT_TRUE(g.sample(true, 400));
+  EXPECT_EQ(g.verdict(), V::LongHold);
+}
+
 TEST(WakeGate, LongHoldCountsFromTheAppsStart) {
   WakeGate g(kLongOnly, 300);
   EXPECT_FALSE(feed(g, true, 20, 290));

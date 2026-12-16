@@ -4300,6 +4300,12 @@ uint8_t EpubReaderActivity::getEffectiveParagraphAlignment() const {
   return SETTINGS.paragraphAlignment;
 }
 
+// The size body font `fontId` is drawn at for a stored size, which need not be one its family offers (ReaderSizeList).
+static uint8_t drawnPointSize(const int fontId, const uint8_t storedPointSize) {
+  if (const uint8_t points = sdFontSystem.pointSizeOf(fontId)) return points;
+  return CrossPointSettings::fontSizePoints(CrossPointSettings::builtinRungForPoints(storedPointSize));
+}
+
 LineSpacing EpubReaderActivity::lineSpacingForBook(const uint8_t step, const Epub& epub, const int fontId,
                                                    const uint8_t pointSize, const GfxRenderer& renderer) {
   LineSpacingScale scale = LineSpacingScale::Font;
@@ -4308,7 +4314,8 @@ LineSpacing EpubReaderActivity::lineSpacingForBook(const uint8_t step, const Epu
   } else if (fontId == CrossPointSettings::getBuiltinReaderFontIdForPoints(CrossPointSettings::NOTOSANS, pointSize)) {
     scale = LineSpacingScale::BuiltinNotoSans;
   }
-  return lineSpacingFor(step, scale, pointSize, renderer.getLineHeight(fontId));
+  // An em of the text as drawn: the stored size's would set 10 pt text at an 11 pt pitch.
+  return lineSpacingFor(step, scale, drawnPointSize(fontId, pointSize), renderer.getLineHeight(fontId));
 }
 
 uint8_t EpubReaderActivity::getEffectiveLineSpacingStep() const {
@@ -4451,7 +4458,8 @@ static void buildBookFontFamilies(BlockFontFamilies& families, const std::string
   }
   for (uint8_t n = 0; n < BookFonts::kMaxAccents; ++n) {
     const char* accent = sdFontSystem.accentFamilyNameFor(cachePath, n);
-    const int accentId = accent[0] != '\0' ? resolveSdCardFontId(accent, pointSize) : 0;
+    // At the size the body is drawn at, which SdCardFontSystem::ensureLoaded() loaded them for.
+    const int accentId = accent[0] != '\0' ? resolveSdCardFontId(accent, bodyPt) : 0;
     if (const auto native = accentId != 0 ? sdFontSystem.ttfNativeSizes(accentId) : std::nullopt) {
       FontSizeLadder ladder;
       ladder.setNative(native->base, native->bodyPpem, native->minPx, native->maxPx);
