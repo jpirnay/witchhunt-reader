@@ -108,6 +108,11 @@ class HalPowerManager {
   LightSleepStats lightSleepStats_;
   SleepStepHook sleepStepHook_ = nullptr;
   unsigned long lastSliceEndMs_ = 0;
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  unsigned long usbIgnoredFromMs_ = 0;
+  uint32_t usbIgnoredForMs_ = 0;  // 0: USB keeps the chip awake, as always outside the bench
+  uint32_t sliceForTestMs_ = 0;
+#endif
 
  public:
   static constexpr int LOW_POWER_FREQ = 10;  // MHz
@@ -178,6 +183,14 @@ class HalPowerManager {
   // the main loop only — light sleep halts the whole chip, including the button
   // sampler task.
   bool lightSleep(const HalGPIO& gpio);
+
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  // CMD:LSLEEP (bench only): for `ms` from now a USB host does not keep the chip awake, so a board on its cable
+  // shows what it does on battery. The device answers the host in no slice.
+  void ignoreUsbForLightSleep(uint32_t ms);
+  bool ignoringUsbForLightSleep() const;
+  void setLightSleepSlice(uint32_t ms) { sliceForTestMs_ = ms; }  // 0: the board's own
+#endif
 
   // Idle light-sleep counters since boot, for the System Information screen. That
   // screen is the only practical way to read them: the CDC guard means light sleep

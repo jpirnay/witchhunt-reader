@@ -243,6 +243,15 @@ void HalPowerManager::exitWaveformWait() {
   xSemaphoreGive(modeMutex);
 }
 
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+void HalPowerManager::ignoreUsbForLightSleep(const uint32_t ms) {
+  usbIgnoredFromMs_ = millis();
+  usbIgnoredForMs_ = ms;
+}
+
+bool HalPowerManager::ignoringUsbForLightSleep() const { return millis() - usbIgnoredFromMs_ < usbIgnoredForMs_; }
+#endif
+
 namespace {
 // The digital keys beside the power key as level wakes, or no longer (the level type goes with the wake, see below).
 // All of them are active low on a pull-up; no interrupt is attached to one.
@@ -323,7 +332,11 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
     lightSleepStats_.rejRadio++;
     return false;
   }
-  if (gpio.isUsbConnectedCached()) {
+  bool usbHoldsChipAwake = gpio.isUsbConnectedCached();
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  if (ignoringUsbForLightSleep()) usbHoldsChipAwake = false;
+#endif
+  if (usbHoldsChipAwake) {
     lightSleepStats_.rejUsb++;
     return false;
   }
@@ -356,7 +369,10 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   //
   // Where the keys are digital and the touch line holds, all of them are armed and the slice is long.
   const bool everyInputWakes = gpio.everyInputWakesChip();
-  const uint32_t sliceMs = everyInputWakes ? LIGHT_SLEEP_LONG_SLICE_MS : LIGHT_SLEEP_SLICE_MS;
+  uint32_t sliceMs = everyInputWakes ? LIGHT_SLEEP_LONG_SLICE_MS : LIGHT_SLEEP_SLICE_MS;
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  if (sliceForTestMs_ != 0) sliceMs = sliceForTestMs_;
+#endif
   esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(sliceMs) * 1000ULL);
   if (everyInputWakes) {
     armKeyWakes(true);
