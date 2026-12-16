@@ -2993,12 +2993,13 @@ void loop() {
       // below only serves the pre-sleep 100 Hz polling phase. When lightSleep()
       // declines, the fallback delay() runs at the normal clock too — but that
       // only happens when USB (externally powered), WiFi, or a render Lock (full
-      // speed wanted anyway) is active, a button is mid-debounce, or the board
-      // has a PWM frontlight that is lit or whose touch cannot wake the chip.
+      // speed wanted anyway) is active, a button is mid-debounce, a finger is
+      // down, or the board's touch or lit frontlight would not survive it
+      // (LightSleepGate.h).
       powerManager.setPowerSaving(false);
       powerOffPanelWhenIdle(lastActivityTime);
       if (!powerManager.lightSleep(gpio)) {
-        delay(10);  // declined (render Lock, WiFi, USB, mid-debounce, frontlight): poll at 100 Hz
+        delay(10);  // declined (render Lock, WiFi, USB, mid-debounce, touch, frontlight): poll at 100 Hz
       }
     } else {
       // Response window after recent input: keep 100 Hz polling for snappy
