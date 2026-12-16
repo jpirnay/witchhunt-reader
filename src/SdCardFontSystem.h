@@ -143,6 +143,8 @@ class SdCardFontSystem {
   /// An Idle step of the loaded set's glyph store would do work: room to make, or its use counts to take. Only under
   /// RenderLock.
   bool ttfNeedsIdleRoom() const { return manager_.ttfNeedsIdleRoom(); }
+  /// A chapter's build would first make room in the glyph store (makeTtfRoom, Budget::Open). Only under RenderLock.
+  bool ttfNeedsOpenRoom() const { return manager_.ttfNeedsOpenRoom(); }
   uint8_t ttfFamilyCount() const { return manager_.ttfFamilyCount(); }
   const std::string& ttfFamilyName(const uint8_t family) const { return manager_.ttfFamilyName(family); }
   uint32_t releaseTtfMissMemory() { return manager_.releaseTtfMissMemory(); }

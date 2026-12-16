@@ -67,6 +67,15 @@ class SaxParser {
   // Valid inside any callback fired from feed().
   uint32_t byteOffset() const;
 
+  // Inside the start callback: where the reported element's '<' stands in the bytes given to feed(), counted from the
+  // first one. Unlike byteOffset() it does not drift from the source (a repaired void tag adds a byte to what yxml
+  // counts, a named entity takes its bytes out), so the tag can be read again from there (PagePreviewFinder).
+  uint32_t elementStart() const;
+
+  // Delivers the text gathered so far now, rather than at the next tag or a full buffer: what the bytes fed hold is
+  // then known. Not from inside a callback. An entity cut off by the end of the last feed() is still to come.
+  void flushText();
+
   // Diagnostic: bitmask of fixed-capacity limits that were hit (and therefore
   // silently truncated) during parsing, plus other silent repairs the parser
   // made to keep going. The yxml backend uses fixed buffers sized from

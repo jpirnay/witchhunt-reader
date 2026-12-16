@@ -459,6 +459,9 @@ class TextBlock final : public Block {
   // How far below the band the line's baseline sits: the ascender of its tallest word size, which render() draws every
   // word's baseline at. From what a layout knows before the line exists, as annotationBandFor is.
   static int lineAscenderFor(const GfxRenderer& renderer, int effFontId, TextScale blockScale, uint8_t maxSizePct);
+  // How far down from the line's top its text reaches: its tallest word's full line height, under the band. More than
+  // the line's advance under a tight spacing.
+  int textHeight(const GfxRenderer& renderer, int fontId) const;
   // No word draws scaled: block multiplier 1, no heading font, no word sizes, no SUP/SUB/SMALL_CAPS, no annotations,
   // not vertical.
   bool drawsUnscaled() const;

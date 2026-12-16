@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 
+#include "PageLineCover.h"
 #include "SerialTestApi.h"  // SERIAL_TEST_API
 #include "TouchUi.h"        // CP_TOUCH_UI
 #include "components/themes/BaseTheme.h"
@@ -14,7 +15,6 @@ class ButtonEventManager;
 class GfxRenderer;
 class LanguageHyphenator;
 class MappedInputManager;
-class Page;
 
 // A footnote opened over the page it is called from: a sheet across the screen in the half the note's marker is not in
 // (along the bottom for a marker in the upper half, along the top for one in the lower half, never over the marker's
@@ -74,7 +74,7 @@ class FootnoteSheet {
   bool atTop() const { return sheetAtTop; }
   // This sheet covers every pixel `other` covered: painted over the frame on the panel, it leaves nothing of `other`.
   bool covers(const FootnoteSheet& other) const {
-    return sheetAtTop == other.sheetAtTop && coverTop <= other.coverTop && coverBottom >= other.coverBottom;
+    return sheetAtTop == other.sheetAtTop && cover.top <= other.cover.top && cover.bottom >= other.cover.bottom;
   }
 #if SERIAL_TEST_API
   // For the serial CMD:STATE: which note, which page of it, where.
@@ -110,7 +110,6 @@ class FootnoteSheet {
   Rect bodyBox{};
   int ruleY = 0;
   int headerY = 0;
-  int coverTop = 0;
-  int coverBottom = 0;
+  PageLineCover cover;
   int currentPage = 0;
 };

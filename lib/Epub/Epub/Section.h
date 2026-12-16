@@ -21,6 +21,7 @@ class GfxRenderer;
 class ChapterHtmlSlimParser;
 class CssParser;
 class BuildArena;
+struct PagePreview;
 namespace serialization {
 class BufferedFileWriter;
 }
@@ -164,6 +165,8 @@ class Section {
   void forgetPagesWithoutPictures();
   // See setExternalBuildScratch. Not owned; must outlive any active build.
   BuildArena* externalScratch_ = nullptr;
+  // See setPagePreview. Not owned.
+  PagePreview* preview_ = nullptr;
   // Outcome of one phase method. Mostly maps to BuildStep: More means the phase yielded
   // mid-way after spending its time budget; RetryNoCss asks the entry function to tear the
   // state down and restart from setup with embeddedStyle=false.
@@ -186,6 +189,12 @@ class Section {
   // live state retained in BuildState for the next call.
   BuildPhaseResult runBuildParse(BuildState& st, uint32_t budgetMs);
   BuildPhaseResult runBuildFinalize(BuildState& st);
+  // The next piece of a page preview's source into chunkBuf (BuildState::previewStage): the document up to its <body>
+  // tag, the start tags of the elements open at the page's start, the text from there on. 0 at the end, < 0 on a read
+  // error.
+  int readPreviewSource(BuildState& st);
+  // About how much of the chapter a build lays out, for the tables it sizes by it.
+  size_t sourceBytes(const BuildState& st) const;
   // The carried heading file's XHTML banked beside its own spine's, as its build would leave it, and where its body's
   // content lies in that copy (BuildState::Carry). Between the extraction and the parse; the file is 4 KB at most.
   bool prepareCarry(BuildState& st);
@@ -210,6 +219,7 @@ class Section {
 
   // Computes the active file path for this section based on rendering properties
   std::string getSectionFilePath(uint32_t propertyHash) const;
+  std::string getPreviewFilePath() const;
   // Path of the book-keyed unzipped-HTML cache for this spine: the inflated XHTML keyed on the
   // spine alone (NOT on render properties), so it is reused across settings changes and rebuilds
   // to skip ZIP inflation. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin.
@@ -363,6 +373,11 @@ class Section {
   // external region arrives, it restarts the build so the region is actually used. See the
   // definition in Section.cpp.
   void setExternalBuildScratch(BuildArena* scratch);
+  // This section is one page of the chapter, laid out from `preview` on (PagePreview.h), for a look at a layout: its
+  // build stops once the page after it has begun, and says where that is (PagePreview::end); page 0 is the page. It
+  // goes into a scratch file of its own, removed with the section, and counts for nothing: no page count is recorded
+  // and no cached layout makes way for it. Set before the build; `preview` must outlive the section.
+  void setPagePreview(PagePreview* preview) { preview_ = preview; }
   // A build given no external scratch takes a region of this many bytes from the heap and uses it as it would a lent
   // one (the parser state, the CSS rules, the inflate ring and the word cache in it); 0, the default, keeps the 10 KB
   // parse arena. For the boards with PSRAM, where the heap puts the block (HalCapabilities::keepsSecondaryBuffer()):

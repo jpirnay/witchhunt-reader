@@ -91,9 +91,15 @@ The **Layout** sheet adjusts the font and how the page is laid out, with the pag
 
 **This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which every book without its own follows, and the sheet shows those. Turning it off gives the book back to the global settings.
 
-The page is laid out again under the sheet at each change, in black and white while the bars are open (so **Darkness** shows once they close); a new size or spacing takes a few seconds the first time and is quicker when you step back to one you have used. On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on.
+At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. A tap on the page, or **Up** or **Down**, brings the sheet and the bars back, as the line under the row says, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
 
-On a small screen the sheet takes the whole screen; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](controls-and-touch.md#button-actions)** still opens the menu directly.
+<img src="../images/reader/layout-tab.gif" width="266" height="430" alt="Animation on an Xteink X3 over Pride and Prejudice: Confirm opens the reader bars, Right twice goes to the Layout tab, Confirm opens its sheet. Each press on + at Size sets the page larger, from 14 to 17 pt, with only the Size and Line spacing row over it; then the line spacing goes to 130%. Up brings back all settings, and Back closes the bars.">
+
+The rest of the chapter is laid out behind the page while you look at it, and begins again with each change. You can read on at once: the next page starts where this one ends. For the first few pages after a change the text may stop a few lines above the bottom, until the pages fall in with the rest of the chapter.
+
+On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on.
+
+On a small screen the sheet takes the whole screen until you change something; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](controls-and-touch.md#button-actions)** still opens the menu directly.
 
 <img src="../images/reader/bars-layout.png" width="260" height="390" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, This book only, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
 

@@ -105,20 +105,7 @@ bool FootnoteSheet::layOut(std::string markup, const Page& page, const int pageY
   bodyBox = Rect{area.x + inset, headerY + renderer.getLineHeight(UI_10_FONT_ID) + gap / 2, bodyWidth, bodyHeight};
   currentPage = place.startAtLastPage ? body.pageCount() - 1 : 0;
 
-  // The fill grows over a page line either edge would cut, so the line goes whole: half a line of text beside the rule
-  // reads as a fault. A line's yPos is its top; a vertical page's lines run across the screen and stay.
-  coverTop = sheet.y;
-  coverBottom = sheet.y + sheet.height;
-  if (!page.isVertical()) {
-    for (const auto& element : page.elements) {
-      if (!element || element->getTag() != TAG_PageLine) continue;
-      const int top = pageY + element->yPos;
-      if (top < sheet.y && top + lineHeight > sheet.y) coverTop = std::min(coverTop, top);
-      if (top < sheet.y + sheet.height && top + lineHeight > sheet.y + sheet.height) {
-        coverBottom = std::max(coverBottom, top + lineHeight);
-      }
-    }
-  }
+  cover = PageLineCover::of(page, renderer, fontId, pageY, sheet.y, sheet.y + sheet.height);
   return true;
 }
 
@@ -204,7 +191,7 @@ void FootnoteSheet::draw() const {
   // nothing for an empty rectangle, as three of these four are.
   const int screenWidth = renderer.getScreenWidth();
   const int screenHeight = renderer.getScreenHeight();
-  renderer.fillRect(sheet.x, coverTop, sheet.width, coverBottom - coverTop, false);
+  renderer.fillRect(sheet.x, cover.top, sheet.width, cover.bottom - cover.top, false);
   renderer.fillRect(0, 0, screenWidth, area.y, false);
   renderer.fillRect(0, area.y + area.height, screenWidth, screenHeight - area.y - area.height, false);
   renderer.fillRect(0, 0, area.x, screenHeight, false);
