@@ -239,11 +239,11 @@ void ReaderBarsController::buildBars(UiScreen& screen) {
 
 bool ReaderBarsController::takePageOwed() { return std::exchange(pageOwed_, false); }
 
-void ReaderBarsController::fitToPage(const Page& page, const int pageY, const int lineHeight) {
+void ReaderBarsController::fitToPage(const Page& page, const int fontId, const int pageY) {
   const ReaderBarsLayout::Model now = model();
   if (!ReaderBarsLayout::folded(now)) return;
   const fui::Rect band = ReaderBarsLayout::foldRect(area, now, metrics);
-  const PageLineCover cover = PageLineCover::of(page, pageY, lineHeight, band.y, band.bottom());
+  const PageLineCover cover = PageLineCover::of(page, renderer, fontId, pageY, band.y, band.bottom());
   foldAbove = static_cast<int16_t>(band.y - cover.top);
   foldBelow = static_cast<int16_t>(cover.bottom - band.bottom());
 }

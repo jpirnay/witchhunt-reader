@@ -105,7 +105,7 @@ bool FootnoteSheet::layOut(std::string markup, const Page& page, const int pageY
   bodyBox = Rect{area.x + inset, headerY + renderer.getLineHeight(UI_10_FONT_ID) + gap / 2, bodyWidth, bodyHeight};
   currentPage = place.startAtLastPage ? body.pageCount() - 1 : 0;
 
-  cover = PageLineCover::of(page, pageY, lineHeight, sheet.y, sheet.y + sheet.height);
+  cover = PageLineCover::of(page, renderer, fontId, pageY, sheet.y, sheet.y + sheet.height);
   return true;
 }
 

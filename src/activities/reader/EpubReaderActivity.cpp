@@ -9633,7 +9633,7 @@ void EpubReaderActivity::paintLiveOverlay(RenderLock& lock) {
 
 void EpubReaderActivity::drawLiveOverlayOverPage(const Page& page, const int pageY, const bool redrawWhenBuilt) {
   if (!liveOverlayOpen()) return;
-  if (liveBarsOpen()) liveBars_->fitToPage(page, pageY, renderer.getLineHeight(getEffectiveReaderFontId()));
+  if (liveBarsOpen()) liveBars_->fitToPage(page, getEffectiveReaderFontId(), pageY);
   drawLiveOverlay();
   liveOverlayStale_ = false;
   liveOverlayPageOwed_ = false;

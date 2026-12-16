@@ -132,6 +132,7 @@ add_executable(EpubPipelineTest
   FootnoteNoteCaptureTest.cpp
   FootnotePageTest.cpp
   ParagraphAnchorTest.cpp
+  PageLineCoverTest.cpp
   PagePreviewTest.cpp
   SavedPositionRestoreTest.cpp
   KeptReadingStateTest.cpp

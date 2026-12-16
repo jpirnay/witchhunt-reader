@@ -83,9 +83,9 @@ class ReaderBarsController final : private UiAppHost {
   Event loop(MappedInputManager& mappedInput);
   // With the event loop() just gave, the bars shrank: the page they uncovered is drawn again under them.
   bool takePageOwed();
-  // The page the bars are about to be drawn over, its top at `pageY`, its lines `lineHeight` high: folded, they cover
-  // no line of it by half. Under the render lock.
-  void fitToPage(const Page& page, int pageY, int lineHeight);
+  // The page the bars are about to be drawn over, in `fontId`, its top at `pageY`: folded, they cover no line of it by
+  // half. Under the render lock.
+  void fitToPage(const Page& page, int fontId, int pageY);
   // Paints the bars into the frame being drawn. No refresh: the host's.
   void draw();
   const ReaderBarsResult& result() const { return result_; }
