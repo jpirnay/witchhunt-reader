@@ -189,7 +189,7 @@ callback behaviour, not just the logging.
 - **Certificate dates are checked only against an authoritative clock.** A clock inside the roots'
   window (2025-2037) loads the trust store, but that says nothing about a server's own certificate,
   which may be days old. The X4 has no RTC: after a cold boot its clock is the epoch saved in NVS,
-  after a wake or restart that epoch plus the LP timer's count, and either can be days behind.
+  after a wake or restart the saved clock plus the RTC counter's ticks, and the first can be days behind.
   KOReader sync, which never falls back unverified, then reads a freshly renewed certificate as not
   yet valid: `sync.crosspointreader.com`'s current one has notBefore 2026-11-12 01:09 UTC, and
   issue #766 (X4 only, "connect failed" with 55 KB contiguous heap, from 2026-11-13, cured by a full

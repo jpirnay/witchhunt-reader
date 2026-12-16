@@ -204,7 +204,7 @@ Every row under **Settings → Controls** is listed below, with full walkthrough
 ### Tools
 
 - **Clock Settings** (submenu):
-  - **Use Clock**: Enable the software clock. "ON" / "OFF".
+  - **Use Clock**: Show the clock. "ON" / "OFF". The X4 has no clock chip: with Use Clock on, it stays powered while it sleeps to keep the time, which uses more battery. With it off, the X4 does not know how long it slept. Whenever it has lost the time, the clock shows "--:--" until the next Wi-Fi connection.
   - **Clock Format**: "24h" / "12h".
   - **First Day of Week**: The day the calendar and the week's reading on the Home screen start on — "Monday" (default) / "Sunday" / "Saturday".
   - **Timezone**: Pick your timezone from a full-screen list of 86: named places and regions that follow their own daylight-saving rules, fixed UTC offsets for anywhere the list misses, and plain UTC.

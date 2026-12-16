@@ -113,12 +113,9 @@ Device checks still owed for the faster cold opens (#789, #792): the T5S3, for t
 book indexed while its popup paints (#792). The X4, the Murphy M3 and the Picco have run them since (#802, #811,
 #819).
 
-The X4's clock drift model (#866): the X3 and the Picco take their time from a hardware RTC, so only a plain X4 (no
-RTC) runs the LP-timer drift model (`lib/hal/ClockDrift.h`), now in integers, and no device has run that version.
-Needs an X4: the clock over sleep, NTP drift learning, and the first boot after the update. Two more X4-only clock
-changes merged since without a device run: #882 (the periodic save seals the RTC snapshot; its check: sync, wait
-over 10 minutes, `CMD:REBOOT`, expect "Restored from RTC + LP timer" in the log) and the fraction kept across nudges
-and sleeps (`e1af54e69`, in #912).
+The X4's clock asleep ([software-clock.md](../design/software-clock.md), "Not measured"): its error over a sleep in
+which the room cools or warms. If it is more than the reading at the wake can follow, short timer wakes during the
+sleep would read the oscillator on the way.
 
 The Picco's touch in light sleep (inferred from the code, not seen on the device): the Picco light-sleeps in 50 ms
 slices on battery, because the touch-wake test in `HalPowerManager::lightSleep()` applies only to boards with a PWM

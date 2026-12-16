@@ -27,6 +27,9 @@ The shaping itself is the reference page `docs/text-shaping.md`.
 it, the one `NorFlash` interface they go through, and its backends, the `spiffs` partition and an image in PSRAM kept as
 a file on the card for a board without that partition.
 
+`software-clock.md` is the record of the clock of a board without a clock chip, the X4: why it ran minutes a day fast
+asleep, how it goes on over sleeps and restarts now, and the measurements behind it.
+
 `c3-core-rebuild.md` is the record of the ESP32-C3 envs' Arduino core rebuild (`[firmware_tuned]`): the
 options it compiles out and why, what it measured on the X3 (flash and heap), what it leaves out, and how to work
 with it (the per-chip cache, regenerating the IRAM budget's linker script, the traps).
