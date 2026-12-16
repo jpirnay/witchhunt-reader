@@ -112,6 +112,16 @@ page was laid out, 0.2 s a step. Written once the page is up (`saveSettingsOnceP
 from the press to the end of the refresh, 0.43 s of it the refresh. The layout's file is the same, byte for byte, as
 one built with the bars closed. The lowest free heap was 13.6 KB, against 11.8 KB for the chapter's first open.
 
+## Keeping the panel clean
+
+Every change draws a whole page with a FAST refresh, over the bars' black tab and button, and FASTs at a stretch leave
+traces. The reader's own count of pages (Refresh Frequency) brings a cleaning refresh in time, but a page laid out alone
+keeps its number, and a page drawn again under its number was taken for a clock or battery update, which does not count.
+`previewIsNew_` tells the two apart. Where a HALF is quick and does not flash (`HalCapabilities::halfRefreshIsGentle()`,
+the X3), the page also gets one when the bars close on a changed layout: 0.4 s more, once, for a page that then stays up.
+Bars closed without a change close FAST as before. Read from the log of an X3 (2026-12-16), closed mid-layout too; the
+traces themselves were not measured.
+
 ## Where it is not exact
 
 `test/epub_pipeline/PagePreviewTest.cpp` lays out every page of the test corpus alone, with the settings unchanged, and

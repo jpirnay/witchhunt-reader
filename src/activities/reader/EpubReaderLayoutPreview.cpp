@@ -175,7 +175,7 @@ bool EpubReaderActivity::previewLayoutChange(const ReaderLayoutValues& before) {
       section.reset();
     }
   }
-  if (liveBarsOpen()) liveOverlayPageOwed_ = true;
+  if (liveBarsOpen()) liveOverlayPageOwed_ = liveLayoutChanged_ = true;
   oweBuildPageAfterOverlay();
   return true;
 }
@@ -253,6 +253,7 @@ void EpubReaderActivity::layOutPreviewPage() {
   page->currentPage = 0;
   layoutPreview_->laidOut = std::move(page);
   layoutPreview_->laidOutValues = layoutPreview_->wanted;
+  previewIsNew_ = true;
   LOG_INF("ERS", "Layout preview: page laid out from text %lu to %lu of spine %d in %lu ms (free=%lu)",
           static_cast<unsigned long>(layoutPreview_->place.offset),
           static_cast<unsigned long>(layoutPreview_->place.end), currentSpineIndex, millis() - startMs,

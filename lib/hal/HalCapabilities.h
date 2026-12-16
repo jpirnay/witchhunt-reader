@@ -242,6 +242,11 @@ inline float uiScale() { return BoardConfig::ACTIVE.uiScale; }
 // is clean without it. Per board: the Picco's profile names its controller SSD1677, and the driver is chosen by board.
 inline bool halfRefreshFlashesBlack() { return BoardConfig::ACTIVE.board == BoardConfig::Board::Picco; }
 
+// A HALF refresh is worth its time after a few full-page FASTs at a stretch, before the reader's own cadence brings
+// one: on the X3 it drives each pixel to its target without a flash (lut_x3_*_half_diff in the SDK), 0.81 s against
+// the FAST's 0.44 s. No other panel was judged for this, nor the X3 with the UC8279, which has a driver of its own.
+inline bool halfRefreshIsGentle() { return BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3; }
+
 // The EEGO A4's UC8279C glass fuzzes and shows earlier screens while its panel stays powered: upstream CrossPoint's
 // finding (idleDisplayWhileAwake() in its main.cpp), and the stock firmware powers it down 500 ms after each refresh.
 // The driver leaves it powered, so that quick page turns skip the power-on, and counts the 500 ms itself

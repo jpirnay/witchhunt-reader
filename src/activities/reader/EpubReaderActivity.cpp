@@ -4115,7 +4115,7 @@ bool EpubReaderActivity::relayoutWithChangedSettings(const ReaderLayoutValues* c
   resetSectionKeepingPosition();
   // Owed until a pass draws it, whatever the build has come to by then: one that ended as it reached the page, at the
   // end of a chapter, left the bars over the old page and its Indexing box for good (liveOverlayPageDue; X3).
-  if (liveBarsOpen()) liveOverlayPageOwed_ = true;
+  if (liveBarsOpen()) liveOverlayPageOwed_ = liveLayoutChanged_ = true;
   return false;
 }
 
@@ -7109,9 +7109,12 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // Read before renderStatusBar() overwrites it: the only way left to tell a page turn from a clock or battery tick
   // that redrew the page already on the panel, including one first shown mid-build (displayBuildPage(), which pins no
   // lastRendered* identity).
-  const bool statusBarTick =
-      section && DisplayedPage::redrawsStatusBarPage({lastStatusBarSpine_, lastStatusBarPage}, currentSpineIndex,
-                                                     section->currentPage + 1);
+  // Nor one laid out anew alone, which keeps its number while the chapter is not (layOutPreviewPage): it is as much of
+  // a change on the glass as a turn, and counts towards the next clean refresh as one.
+  const bool previewIsNew = std::exchange(previewIsNew_, false);
+  const bool statusBarTick = section && !previewIsNew &&
+                             DisplayedPage::redrawsStatusBarPage({lastStatusBarSpine_, lastStatusBarPage},
+                                                                 currentSpineIndex, section->currentPage + 1);
   // Resolve this page's refresh mode (consuming any force flags) before the BW render: whether the page goes out
   // composed one-pass (composedOnePassPlanned) is decided from it. Fired after the BW render.
   HalDisplay::RefreshMode pageRefreshMode;
@@ -7574,6 +7577,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
 void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page> ownedPage, const RenderLayout& layout,
                                           BuildArena::Block* drawBlock) {
   const Page& page = *ownedPage;  // freed below, before the lock is released: not read past that point
+  previewIsNew_ = false;          // a page drawn here counts as a turn anyway (renderContents)
   const ReaderUtils::ReaderRefreshScope readerRefresh;
   pinPageProgression();
   grayCanvasOnScreen_ = false;
@@ -9591,6 +9595,11 @@ void EpubReaderActivity::dismissLiveBars() {
   if (!liveBarsOpen()) return;
   liveBars_->end();
   liveBars_.reset();
+  // Each change on the Layout tab drew a whole page FAST, over the bars' black tab and button, and the page stays up
+  // now for as long as it is read (X3, 2026-12-16: the sizes tried before showed through).
+  if (std::exchange(liveLayoutChanged_, false) && HalCapabilities::halfRefreshIsGentle()) {
+    forceHalfRefreshAfterPopup_ = true;
+  }
   liveOverlayPageOwed_ = false;
   overlayLeftOnPanel_ = true;
   liveOverlayRedrawWhenBuilt_ = false;
