@@ -40,10 +40,10 @@ Primary entry point is `src/main.cpp`.
 
 ```mermaid
 flowchart TD
-    A[Boot] --> B[Init GPIO and optional serial]
-    B --> C[Init SD storage]
+    A[Boot] --> B[Init GPIO, wake gate and optional serial]
+    B --> C[Init SD storage and panel in parallel]
     C --> D[Load settings and app state]
-    D --> E[Init display and fonts]
+    D --> E[Finish panel/fonts and wake gate]
     E --> F{Resume reader?}
     F -->|No| G[Enter Home activity]
     F -->|Yes| H[Enter Reader activity]
@@ -69,7 +69,7 @@ Activities are screen-level controllers deriving from `src/activities/Activity.h
 Top-level activity groups:
 
 - `src/activities/home/`: home, the Library screen (`FileBrowserActivity` with its Books, Recent, New and Authors tabs, and the background build of its book index), book info and bookmarks
-- `src/activities/reader/`: EPUB/XTC/TXT/Markdown reading flows, reader menus, KOReader sync screens
+- `src/activities/reader/`: EPUB/XTC/TXT/Markdown reading flows, reader bars (`ReaderBarsController`) and live single-page layout preview (`EpubReaderLayoutPreview`), reader menus, KOReader sync screens
 - `src/activities/settings/`: settings menus and configuration
 - `src/activities/network/`: WiFi selection, AP/STA mode, file transfer server, USB drive and serial transfer
 - `src/activities/browser/`: OPDS catalog browser
@@ -151,6 +151,7 @@ Notes:
 
 - "section cache exists" depends on cache-busting parameters such as font and layout-related settings
 - rendering favors reusing precomputed layout data to keep page turns responsive on constrained hardware
+- live layout changes from the reader bars' **Layout (Aa)** sheet re-lay out only the open page via `lib/Epub/Epub/PagePreview.{h,cpp}` and `EpubReaderLayoutPreview.cpp` (`docs/design/layout-preview.md`) while rebuilding the chapter in the background
 - progress/session state is persisted so the reader can reopen at the last position after reboot/sleep
 
 ## KOReader sync position mapping
@@ -252,6 +253,7 @@ For deeper design documentation on the memory-critical subsystems:
 - [Section Indexing Workflow](./section-indexing.md) — property hash, cache file structure, the sliceable build and its callers
 - [Flash Font Partition](./flash-font-partition.md) — raw partition layout, write/mmap API, kern matrix fast path
 - [Font Cache Structures](./font-cache-structures.md) — PerStyle tiers, ownership flags, mini prewarm lifecycle
+- [Reader Bars](../design/reader-bars.md) & [Layout Preview](../design/layout-preview.md) — in-reader overlay bars, in-place tab switching, and single-page live layout preview
 
 ## Scope guardrails
 

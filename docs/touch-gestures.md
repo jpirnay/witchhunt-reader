@@ -96,7 +96,7 @@ your finger on the control you want, then move — you never have to judge dista
 | Swipe up / down in the **right edge** column | Light warmer / cooler |
 | Swipe **sideways** inside the left (back) column | Skip 10 pages back |
 | Swipe **sideways** inside the right (forward) column | Skip 10 pages forward |
-| Swipe left / right elsewhere | Next / Previous page *(in Swipe reading mode)* |
+| Swipe left / right elsewhere | Next / Previous page *(in Swipe or Tap Zones + Swipe reading mode)* |
 
 The left and right columns stop short of the top and bottom bands, so a swipe starting
 in a corner cannot mean two things at once.
@@ -153,12 +153,13 @@ works on every screen.
 | Hold a button hint | The same as holding that button |
 | **Hold the top-left corner** | **Toggle reading light** — the same as in a book |
 | Swipe up / down over a list | Page the list |
-| Swipe **down from the top edge** | Reading light panel |
+| Swipe **down from the top edge** | Reading light panel (swipe **up** anywhere on it, or tap below it, to close) |
 | Swipe **in from the left edge** | Back, as the Back key does (not on Home, a slider, the keyboard or the light panel) |
 
 > The T5S3 has a **Down** key but no **Up** key, so paging a list *backward* has no
-> physical button there. Swiping down over the list is how you do it, and it works on the
-> X4 Pro too, which does have both keys.
+> physical button there. Swiping down over the list is how you do it, and it works on every
+> touch board, including the **X4 Pro**, **BOOX Picco**, **Murphy M3** and **EEGO A4**,
+> which all have both **Up** and **Down** keys.
 
 ---
 

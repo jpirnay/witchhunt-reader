@@ -40,13 +40,15 @@ The T5S3 panel has its own reference: [lilygo-t5s3-display-stack.md](../lilygo-t
 
 The `default` binary serves both the X3 and the X4. At boot `HalGPIO::begin()` tells the two apart,
 then `freeink::applyXteinkDisplayController()` probes the display bus (a register readback the
-SSD1677 does not answer) to find which controller this unit carries; on the X4 Pro
-`HalDisplay::begin()` runs the probe. `FreeInkDisplay::selectDriver()` then picks the driver from
-`BoardConfig::ACTIVE.displayController` and the panel selection (`setDisplayX3()`).
+SSD1677 does not answer) to find which controller this unit carries; on the X4 Pro and X4 Classic
+`HalDisplay::startPanel()` (called via `startBesideCard()` or `begin()`) runs the probe.
+`FreeInkDisplay::selectDriver()` then picks the driver from `BoardConfig::ACTIVE.displayController`
+and the panel selection (`setDisplayX3()`).
 
 To find out which controller a unit has: Settings > System Information shows it, and the refresh
 waits in the serial log name it: `X3_DRF…` (the X3's UC8179c), `8279_…` (UC8279d), `refresh` (SSD1677),
-`8179_…` (UC8179), `8279x4_…` (UC8279 X4).
+`8179_…` (UC8179), `8279x4_…` (UC8279 X4), `M3_DRF` (Murphy UC8253), `A4 refresh` (EEGO A4 UC8279C),
+and `SSD2677 …` (Picco SE0400).
 
 The SDK has more drivers (`Ed2208M5Driver`, `EpdiyDriver`, `It8951Driver`, `M5OfficialDriver`,
 `PaperMonoDriver`, `Uc8179E1001Driver`) for boards this firmware does not build for.
@@ -73,7 +75,11 @@ The SDK has more drivers (`Ed2208M5Driver`, `EpdiyDriver`, `It8951Driver`, `M5Of
   just shown. Where the bit reads back on, the driver leaves RED to the controller (`FastBaseline::OldPlaneKept`)
   and writes it from `prev` only where the facade does not know it current; `fastRefreshNeedsHostFrame()` is
   then false and the boot log says `FAST baseline: the controller's own`. Record:
-  `docs/design/x4-ram-ping-pong.md`.
+  `docs/design/x4-ram-ping-pong.md`. When `powerOffAfterRefresh()` (Sunlight Fading Fix) runs while
+  `planesDiffer` is true (#1150), the driver writes the BW plane before powering off so the controller
+  keeps a clean ping-pong baseline across refreshes.
+- **SSD2677 (Picco SE0400):** `Ssd2677Driver` shares the Solomon Systech two-plane model (BW/RED)
+  with Picco-specific OTP/LUT handling and single-push `RestTextCodes.h` text AA (`lut_picco_se0400_text_rest`).
 - HALF and FULL set `CTRL1_BYPASS_RED` (`0x21` = `0x40`), so RED is ignored, and write both planes.
 - Refreshes run the built-in OTP waveforms, chosen by the update-sequence byte (`0x22`); the X4
   profile uses `0xFC` for FAST, `0xD7` for HALF and `0xF7` for FULL. A custom 105-byte LUT (`0x32`)
@@ -83,7 +89,7 @@ The SDK has more drivers (`Ed2208M5Driver`, `EpdiyDriver`, `It8951Driver`, `M5Of
   `0x5A` = 90 °C; SSD1677 P 18/47, P 26/47), which picks the OTP range and is not a measurement.
 - BUSY is high while busy.
 
-### UltraChip UC81xx (UC8253, UC8279d, UC8179, UC8279)
+### UltraChip UC81xx (UC8253, UC8279d, UC8179, UC8279, UC8279C)
 
 - Two RAM planes, DTM1 (`0x10`, "old") and DTM2 (`0x13`, "new"), one framebuffer each.
 - **The controller can keep its own baseline:** with CDI N2OCP set (bit 3, off by default; UC8179c
@@ -113,9 +119,10 @@ The SDK has more drivers (`Ed2208M5Driver`, `EpdiyDriver`, `It8951Driver`, `M5Of
   [future_work/display-and-refresh.md](../future_work/display-and-refresh.md#windowed-refresh-capability-query-alignment-baseline).
 - BUSY is low while busy.
 
-The four UltraChip drivers are separate because their bring-up and their banks differ, and so does
-the meaning of each refresh mode: HALF, for example, is a different waveform on every one of them.
-The per-driver table is in [secondary-buffer-management.md](../secondary-buffer-management.md).
+The six shipped UltraChip drivers (`Uc8253X3Driver`, `Uc8279Driver`, `Uc8179Driver`, `Uc8279X4Driver`,
+`Uc8253MurphyDriver`, `Uc8279cA4Driver`) are separate because their bring-up and their banks differ,
+and so does the meaning of each refresh mode: HALF, for example, is a different waveform on every one
+of them. The per-driver table is in [secondary-buffer-management.md](../secondary-buffer-management.md).
 
 ### Grayscale on both families
 

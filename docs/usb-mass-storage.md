@@ -238,12 +238,12 @@ Notes on the choices:
   `BatteryMonitor::isExternalPowerPresent()` reads the input rail instead and
   stays true at 100%. (Upstream's #3223 uses `isCharging()` for its own,
   less failure-sensitive purpose and documents the same caveat.)
-- **`known` is not optional.** A board with a gauge but no charger IC — the X4
-  Pro's CW2017 — genuinely cannot see the input rail, and there is deliberately
-  no gauge fallback, because the BQ27220 measures the battery rather than the
+- **`known` is not optional.** A board with a gauge or ADC but no charger IC — the X4
+  Pro and X4 Classic (CW2017), Murphy M3, and EEGO A4 — genuinely cannot see the input rail, and there is deliberately
+  no gauge fallback, because a fuel gauge measures the battery rather than the
   input. It reports `known = false` and the activity ignores the reading rather
-  than letting a permanent `false` masquerade as a permanent unplug. The X4 Pro
-  therefore leans on the suspend path.
+  than letting a permanent `false` masquerade as a permanent unplug. Those boards
+  therefore lean on the 8 s bus-suspend path.
 - **Why 8 s for suspend.** Acting on a false positive means rebooting out from
   under a mounted volume and losing whatever the host had cached — the exact
   thing "eject before unplugging" exists to prevent. An unplug is permanent, so
@@ -262,9 +262,10 @@ from the render task).
 While a session is live the MSC read/write callbacks run in the TinyUSB task and
 drive the card **without** `HalStorage::StorageLock`. That is safe because by then
 the filesystem is gone and nothing else in the firmware touches storage — the
-exclusive loop guarantees it. Bus contention is a non-issue on both boards: the
-X4 Pro's card is SDMMC, and the LilyGo's display is on the parallel LCD bus, not
-the SPI bus its card shares with the (unused) LoRa radio.
+exclusive loop guarantees it. Bus contention is a non-issue across the MSC boards:
+the X4 Pro, X4 Classic, Murphy M3, and BOOX Picco mount the card on SDMMC, the
+EEGO A4 puts the card on its own SPI host, and the LilyGo's display is on the
+parallel LCD bus, not the SPI bus its card shares with the (unused) LoRa radio.
 
 `HalStorage::usbDriveState()` is polled from the main loop and only reads atomics
 published by those callbacks, so it cannot deadlock against them.

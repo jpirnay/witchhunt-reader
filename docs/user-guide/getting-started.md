@@ -48,7 +48,7 @@ In the tables below, **hold** means about a second, and a little less for Power 
 
 ### Power On / Off
 
-To turn the device on or off, **press and hold the Power button for approximately half a second** (the default behaviour). It wakes the way it is put to sleep, so with the defaults a tap leaves it asleep. Power's short and double press — for example, setting Short Press to **Sleep** so a brief press puts the device to sleep — as well as every other button's actions, can be amended individually under **Settings → Controls → Button Actions** (see **[Button Actions](controls-and-touch.md#button-actions)**).
+To turn the device on or off, **press and hold the Power button for approximately half a second** (the default behaviour). It wakes the way it is put to sleep, so with the defaults a tap leaves it asleep. Power's short and double press — for example, setting Short Press to **Sleep** so a brief tap puts the device to sleep and wakes it on ESP32-S3 boards and on the X4 with **Use Clock** on (the X3 and an X4 with **Use Clock** off still need a slightly longer press on battery to latch power) — as well as every other button's actions, can be amended individually under **Settings → Controls → Button Actions** (see **[Button Actions](controls-and-touch.md#button-actions)**).
 
 The **Murphy M3** has no separate Power key: by default, hold **Confirm** for about a second to sleep and for about half a second to wake (Confirm's actions can likewise be amended individually under **Settings → Controls → Button Actions**).
 
@@ -134,7 +134,7 @@ To reach the Home screen, hold the **Back** box on the screen.
 
 ### Xteink X4 Classic
 
-The X4's four keys below the screen and the X4 Pro's side keys: **Up** on the left edge, **Down** on the right, and **Power** above it. There is no touch screen and no reading light.
+The X4's four keys below the screen and the X4 Pro's side keys: **Up** on the left edge, **Down** on the right, and **Power** above it, plus a built-in motion sensor (tilt page turns and auto-rotate). There is no touch screen and no reading light.
 
 <img src="../images/devices/xteink-x4-classic.svg" width="320" height="373" alt="Xteink X4 Classic. Below the screen, left to right: a double key for Back and Confirm, and a double key for Left and Right. Right edge: Power near the top, with Down below it, level with Up on the left edge.">
 
