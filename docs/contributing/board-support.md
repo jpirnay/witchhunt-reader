@@ -302,6 +302,13 @@ One `firmware.bin` runs under either; an app image does not depend on the slot i
 | Updates | OTA, SD Firmware Update, Up + Power recovery boot | none from the device: one app slot, so `ota_boot::idleAppPartition()` is null and the System Update rows and the recovery boot are not offered. Over USB, as installed |
 | Flash area | the `spiffs` partition | the PSRAM image on the card: the stock 512 KB `spiffs` holds the stock firmware's data and is left alone (`FlashArea.cpp`) |
 
+Onyx's bootloader has no fast path for a deep-sleep wake. Ours skips the app image check there
+(`CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`); Onyx's checks the whole image on every boot (read from a flash dump).
+On a power-on that is 958 ms before the app starts; a wake was not timed by itself. A tap of Power is over by then, so
+the wake gate takes the wake source's word for the press (`HalGPIO::verifyPowerButtonWakeup()`, #1157). By the
+code, two things stay different from our bootloader (neither was tried): a wake by a hold counts its 400 ms after that
+check, and a double press that is over before the app starts does not wake.
+
 The stock boot chain: the stock `app` (ota_0) normally runs. Blank otadata makes the bootloader start `safeboot`, which
 offers an SD-card install of `/update/firmware.bin` and a Restart that selects the app again. A full stock image can
 only come from a dump of the unit itself: Onyx's firmware cannot be downloaded anywhere. Take one before the first
