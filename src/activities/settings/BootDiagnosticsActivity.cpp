@@ -234,9 +234,10 @@ void BootDiagnosticsActivity::render(RenderLock&&) {
     size_t used = 0;
     uint16_t previous = 0;
     buf[0] = '\0';
-    for (uint8_t i = 0; i < static_cast<uint8_t>(BootDiag::BootPhase::Count) && room(1); i++) {
-      const auto phase = static_cast<BootDiag::BootPhase>(i);
-      if (!BootDiag::phaseReached(phase)) continue;
+    BootDiag::BootPhase order[static_cast<uint8_t>(BootDiag::BootPhase::Count)];
+    const uint8_t reached = BootDiag::phasesReached(order);
+    for (uint8_t i = 0; i < reached && room(1); i++) {
+      const auto phase = order[i];
       char token[24];
       const int len = snprintf(token, sizeof(token), "%s+%u", BootDiag::phaseName(phase),
                                static_cast<unsigned>(BootDiag::phaseMs(phase) - previous));

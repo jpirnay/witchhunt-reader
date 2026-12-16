@@ -73,8 +73,10 @@ enum class BootPhase : uint8_t {
 };
 
 void markPhase(BootPhase phase);
-bool phaseReached(BootPhase phase);
 uint16_t phaseMs(BootPhase phase);
+/// The phases reached, in the order this boot reached them, which is not always the enum's (BootPhaseOrder.h). A
+/// phase's cost is its stamp less the one before it here. Returns how many.
+uint8_t phasesReached(BootPhase (&order)[static_cast<uint8_t>(BootPhase::Count)]);
 /// Short label ("entry", "gate", "sd", ...).  Points at a string literal.
 const char* phaseName(BootPhase phase);
 
