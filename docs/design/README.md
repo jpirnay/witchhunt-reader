@@ -41,6 +41,10 @@ options and decisions behind #808-#823. `docs/background-rendering.md` describes
 the sheet does not fit (the Murphy held sideways), the book laid out live under the bars with the C3s' deferred font
 change and its heap figures, and the profiling that cut the wait for a layout change.
 
+`layout-preview.md` is the record of how a change on the Layout tab shows: the page on screen laid out alone from its
+place in the chapter's XHTML, the bars folded to the row pressed, the chapter laid out anew once they close, which of
+its pages the one on screen then stands for, and where a page laid out alone differs from the chapter's own.
+
 `stylesheet-scope.md` is the record of per-chapter stylesheet scope (#835, #843): the sheet table's order ranges and
 import edges, the head scan, when every sheet still applies, what the scan does not see, and what stays book-wide.
 

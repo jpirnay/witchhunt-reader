@@ -35,7 +35,7 @@ arrangement, the idea only; none of its code.
 - **No copy of the page:** a C3 cannot spare 48 KB. The bars draw over the frame the reader prepares. Another tab
   switches in place (#1123): over the frame on the panel where the new bars cover the old
   (`ReaderBarsLayout::covers()`), otherwise with the page drawn again under them in the same refresh
-  (`Event::RedrawPage`). A panel's own tab again closes the bars.
+  (`ReaderBarsController::takePageOwed()`). A panel's own tab again closes the bars.
 
 ## The Layout tab (#748)
 
@@ -54,10 +54,13 @@ On the same screen Progress puts its values on one line (`stacksRows()`) and KOR
 
 ## The book laid out live under the bars (#749, #764)
 
-The reader draws the bars itself (`EpubReaderActivity::liveBars_`) and keeps running under them. Each Layout change
-lays the chapter out again (Background-C), and the page lands under the sheet as soon as the build reaches its text, in
-black and white: no AA, gray canvas, pre-render, look-ahead or Indexing popup while the bars are open. A pass with no
-page to draw paints only the bars, and only when they changed. Reader actions on keys and gestures go to the bars
+The reader draws the bars itself (`EpubReaderActivity::liveBars_`) and keeps running under them. A Layout change lays
+out the page on screen alone and folds the bars to the row pressed; the chapter follows once they close
+([layout-preview.md](layout-preview.md)). Until then each change laid the whole chapter out again (Background-C), and
+the page landed under the sheet when the build reached its text. That is still the way where the page's place in the
+chapter is not known, such as while the chapter is being built, and the figures below are from it. Either way the page
+is in black and white: no AA, gray canvas, pre-render, look-ahead or Indexing popup while the bars are open. A pass with
+no page to draw paints only the bars, and only when they changed. Reader actions on keys and gestures go to the bars
 (`Activity::takesReaderControls()`). Darkness only picks the gray levels, so it shows once the bars close.
 
 The PSRAM boards did this first (#749). The C3s followed (#764) after a measurement on the X3, the binding board: a
@@ -74,6 +77,8 @@ the font the book is in (`ReaderBarsController::liveLayoutValues()`); and when t
 at once.
 
 ## Less waiting (#751, #753, #761)
+
+These are the chapter's builds under the bars, before the page was laid out alone.
 
 Profiled on the X4 Pro, a cold Size+ to 18 pt took 6.2 s to the end of the build, of which the build did 2.7 s of work.
 The rest was waiting on the panel:
