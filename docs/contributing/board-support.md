@@ -332,7 +332,8 @@ What each needed in the firmware, beyond its envs:
   (2026-12-11). A UC8279 panel takes the X4 Pro's one-pass text as well and an SSD1677 panel the X4's; neither has run
   here. Up is GPIO0, a boot strap; `upKeyIsBootStrap()` already moves
   the recovery combo to Down. The battery gauge got the X4 Pro's profile until 2026-12-16, as the factory firmware
-  did; it now gets the one Xteink's firmware loads since 20261124. Not run on a unit yet.
+  did; it now gets the one Xteink's firmware loads since 20261124 at the latest. The unit here starts with it and shows
+  a percentage (2026-12-16, at 100 %); how far the two profiles differ at half charge has not been measured.
 - **EEGO A4:** the Power key is active-high behind an external pull-down, so the raw reads, the pull and the deep-sleep
   wake level follow the profile (`HalGPIO::powerPinPressed()`, `configurePowerPin()`, `powerPinActiveHigh()`); every
   other board is active-low, and reads exactly as before. The panel powers down about 600 ms after every refresh
