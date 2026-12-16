@@ -1578,10 +1578,9 @@ void setup() {
   // is all the TX timeout below has to come first for.
   {
     const auto hold = CrossPointSettings::wakeHoldFor(BootDiag::preAppMs());
-    BootDiag::setWakeCheck(
-        gpio.verifyPowerButtonWakeup(wakeGestureFromSettings(), hold.requiredMs, hold.heldBeforeAppMs));
+    gpio.startWakeGate(wakeGestureFromSettings(), hold.requiredMs, hold.heldBeforeAppMs);
   }
-  BootDiag::markPhase(BootPhase::WakeGate);
+  // The gate goes on judging the press while the hardware below starts; finishWakeGate() collects the verdict.
 
 #ifdef ENABLE_SERIAL_LOG
   // Earliest possible Serial setup after the wake gate, and UNCONDITIONAL — see the isUsbConnected()
@@ -1766,6 +1765,10 @@ void setup() {
   gpio_deep_sleep_hold_dis();  // Release deep sleep GPIO hold state from previous sleep cycle
   BootDiag::markPhase(BootPhase::HwInit);
 
+  // Both early sleeps below need the verdict, and nothing past them may run for a press that is refused.
+  BootDiag::setWakeCheck(gpio.finishWakeGate());
+  BootDiag::markPhase(BootPhase::WakeGate);
+
   const auto wakeupReason = gpio.getWakeupReason();
 
   if (wakeupReason == HalGPIO::WakeupReason::AfterUSBPower) {
@@ -1804,7 +1807,7 @@ void setup() {
   // "X4" on every S3 board, because deviceIsX3() is false there by construction.
   LOG_INF("MAIN", "Hardware detect: %s (%ux%u)", HalCapabilities::boardDisplayName(BoardConfig::ACTIVE.board),
           BoardConfig::ACTIVE.displayWidth, BoardConfig::ACTIVE.displayHeight);
-  // The gate ran before Serial was open, so this is the first chance to report it. INF
+  // The gate runs while the hardware starts, so this is the first chance to report it. INF
   // level: a rejected wake leaves no other trace, and release builds must be able to
   // answer "why did nothing happen when I pressed power".
   LOG_INF("BOOT", "Wake gate: %s (decided at %u ms, gate saw the press for %u ms, required %u ms)",

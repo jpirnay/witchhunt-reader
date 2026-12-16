@@ -1088,7 +1088,7 @@ class CrossPointSettings {
   // image -- about a second, which used to come on top of the threshold instead of counting toward it.
   //
   // A deep-sleep wake (the S3 boards, the X4 with its latch kept) is timed in app time from
-  // millis() 0 (HalGPIO::verifyPowerButtonWakeup), the prelude uncounted on top. With our bootloader
+  // millis() 0 (HalGPIO::startWakeGate), the prelude uncounted on top. With our bootloader
   // it is short, because a wake from deep sleep skips the image check; Onyx's, which a Picco keeps
   // after Update only, checks the image on a wake too. It was asked for 300 ms of app time, and an
   // X4 Pro woke on a double tap, one press of which the gate saw down from its first sample past

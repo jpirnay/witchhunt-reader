@@ -9,11 +9,11 @@
 #include <XteinkDetect.h>
 #include <driver/usb_serial_jtag.h>
 #include <esp_sleep.h>
+#include <esp_timer.h>
 #include <soc/soc_caps.h>
 
-#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
 #include <atomic>
-#endif
+#include <optional>
 
 // Global HalGPIO instance
 HalGPIO gpio;
@@ -1146,34 +1146,75 @@ bool wokenByPowerKey() {
 }
 }  // namespace
 
-HalGPIO::WakeCheck HalGPIO::verifyPowerButtonWakeup(WakeGestures gestures, uint16_t requiredDurationMs,
-                                                    const uint16_t heldBeforeAppMs, const unsigned long pressSeenAtMs) {
+namespace {
+// The boot's wake gate, sampled by a timer while setup() starts the hardware.
+std::optional<WakeGate> wakeGate;
+std::atomic<bool> wakeGateDecided{false};  // once set, the gate is only read
+esp_timer_handle_t wakeGateTimer = nullptr;
+uint16_t wakeGateRequiredMs = 0;
+
+// gpio.begin() configures the pin once more meanwhile. The key holds its level through that, and the gate takes a
+// release only after RELEASE_DEBOUNCE_MS of them.
+void sampleWakeGate(void*) {
+  if (wakeGateDecided.load(std::memory_order_acquire)) return;
+  if (wakeGate->sample(HalGPIO::powerPinPressed(), millis())) wakeGateDecided.store(true, std::memory_order_release);
+}
+}  // namespace
+
+void HalGPIO::startWakeGate(WakeGestures gestures, const uint16_t requiredDurationMs, const uint16_t heldBeforeAppMs) {
   // Must be called before any long-running init (it is the first statement of setup()) so a short press cannot be
-  // hidden by boot work: a released button is decided at the first sample and returns at once, which is also why
-  // running this on every boot costs nothing on non-button resets.
+  // hidden by boot work: a released button is decided at the first sample, here, which is also why running this on
+  // every boot costs nothing on non-button resets.
   //
   // A tap can be over before that all the same. Our bootloader skips the image check on a deep-sleep wake, and the taps
   // recorded on an X4 Pro were all still down at the first sample. A Picco installed with the flasher's Update only
-  // keeps Onyx's bootloader, which has no such path: it spends 958 ms before the app on a power-on, and by its code as
-  // long on a wake (not measured). So where the press itself woke the chip from deep sleep, the wake source vouches for
-  // it. Otherwise such a Picco, set to sleep and wake on a tap, goes back to sleep unless the key is held for about a
-  // second (#1157).
+  // keeps Onyx's bootloader, which has no such path: it spends 958 ms before the app on a power-on, and 982 ms on a
+  // deep-sleep wake (measured 2026-12-16). So where the press itself woke the chip from deep sleep, the wake source
+  // vouches for it. Otherwise such a Picco, set to sleep and wake on a tap, goes back to sleep unless the key is held
+  // for about a second (#1157).
   //
-  // At boot (pressSeenAtMs 0) requiredDurationMs (longHold) is compared against millis() directly: time since app
-  // start, NOT time since this call. That is deliberate: the press that caused the wake began before setup() ran, so
-  // boot time counts toward the hold rather than being charged to the user twice. millis() starts at app init, though,
-  // and so excludes the ROM and the bootloader, which the press lasted through as well. Where that time is known -- a
-  // power-on the press itself caused, when the bootloader checks the whole app image for about a second -- the caller
-  // passes it as heldBeforeAppMs and it counts too, against a correspondingly longer requiredDurationMs
+  // requiredDurationMs (longHold) is compared against millis() directly: time since app start, NOT time since this
+  // call. That is deliberate: the press that caused the wake began before setup() ran, so boot time counts toward the
+  // hold rather than being charged to the user twice. millis() starts at app init, though, and so excludes the ROM and
+  // the bootloader, which the press lasted through as well. Where that time is known -- a power-on the press itself
+  // caused, when the bootloader checks the whole app image for about a second -- the caller passes it as
+  // heldBeforeAppMs and it counts too, against a correspondingly longer requiredDurationMs
   // (CrossPointSettings::wakeHoldFor()). Elsewhere the real hold stays longer than the configured value. Erring long is
   // the safe direction: the failure mode being guarded against is a stray tap waking the device.
-  const auto stamp = [](unsigned long ms) { return static_cast<uint16_t>(ms > UINT16_MAX ? UINT16_MAX : ms); };
-
   configurePowerPin();
-  const bool wokeOnPress = pressSeenAtMs == 0 && wokenByPowerKey();
-  WakeGate gate(gestures, requiredDurationMs, heldBeforeAppMs, pressSeenAtMs, wokeOnPress);
-  while (!gate.sample(powerPinPressed(), millis())) delay(WakeGate::POLL_INTERVAL_MS);
-  return WakeCheck{gate.verdict(), stamp(gate.decidedAtMs()), stamp(gate.heldMs()), requiredDurationMs};
+  wakeGateRequiredMs = requiredDurationMs;
+  wakeGate.emplace(gestures, requiredDurationMs, heldBeforeAppMs, 0UL, wokenByPowerKey());
+  sampleWakeGate(nullptr);
+  if (wakeGateDecided.load(std::memory_order_acquire)) return;
+
+  // The esp_timer task, ahead of setup() in priority: the hardware start can block or busy-wait for longer than a press
+  // lasts. Without a timer finishWakeGate() takes the samples.
+  esp_timer_create_args_t args{};
+  args.callback = &sampleWakeGate;
+  args.name = "wakegate";
+  args.skip_unhandled_events = true;
+  if (esp_timer_create(&args, &wakeGateTimer) != ESP_OK) {
+    wakeGateTimer = nullptr;
+    return;
+  }
+  if (esp_timer_start_periodic(wakeGateTimer, WakeGate::POLL_INTERVAL_MS * 1000) != ESP_OK) {
+    esp_timer_delete(wakeGateTimer);
+    wakeGateTimer = nullptr;
+  }
+}
+
+HalGPIO::WakeCheck HalGPIO::finishWakeGate() {
+  while (!wakeGateDecided.load(std::memory_order_acquire)) {
+    if (wakeGateTimer == nullptr) sampleWakeGate(nullptr);
+    delay(wakeGateTimer == nullptr ? WakeGate::POLL_INTERVAL_MS : 1);
+  }
+  if (wakeGateTimer != nullptr) {
+    esp_timer_stop(wakeGateTimer);
+    esp_timer_delete(wakeGateTimer);
+    wakeGateTimer = nullptr;
+  }
+  const auto stamp = [](unsigned long ms) { return static_cast<uint16_t>(ms > UINT16_MAX ? UINT16_MAX : ms); };
+  return WakeCheck{wakeGate->verdict(), stamp(wakeGate->decidedAtMs()), stamp(wakeGate->heldMs()), wakeGateRequiredMs};
 }
 
 bool HalGPIO::isUsbHostLinkActive() const { return usb_serial_jtag_is_connected(); }

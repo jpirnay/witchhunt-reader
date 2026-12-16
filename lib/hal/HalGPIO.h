@@ -496,7 +496,7 @@ class HalGPIO {
     // counted. Use decidedAtMs for "when the device committed to waking".
     uint16_t heldMs = 0;
     // The long hold it asked for, counted from where the press is known to have begun (see
-    // verifyPowerButtonWakeup): the app's start, or the power-on that a press itself caused.
+    // startWakeGate): the app's start, or the power-on that a press itself caused.
     uint16_t requiredMs = 0;
 
     bool accepted() const {
@@ -508,15 +508,16 @@ class HalGPIO {
   // Human-readable name of a verdict, for logging. Points at a string literal.
   static const char* wakeVerdictName(WakeVerdict verdict);
 
-  // Verify the raw power button was pressed in one of the patterns enabled by `gestures`,
+  // Judge whether the raw power button was pressed in one of the patterns enabled by `gestures`,
   // mirroring the press type(s) configured to put the device to sleep. requiredDurationMs
   // is only used by the longHold gesture, and counts `heldBeforeAppMs` as already held: what
   // the press lasted before the app started, when that is known (a power-on the press caused).
   // Call as early as possible so cold-boot initialization cannot hide a short press.
-  // pressSeenAtMs is where the hold is counted from: 0, the app's start, at boot; the millis() a press was first seen
-  // for one that began later (the sleep-events boot's watch).
-  WakeCheck verifyPowerButtonWakeup(WakeGestures gestures, uint16_t requiredDurationMs, uint16_t heldBeforeAppMs = 0,
-                                    unsigned long pressSeenAtMs = 0);
+  //
+  // startWakeGate() takes the first sample and returns; a timer takes the rest while setup() starts the hardware.
+  // finishWakeGate() waits for the verdict, so whatever only an accepted wake may do comes after it.
+  void startWakeGate(WakeGestures gestures, uint16_t requiredDurationMs, uint16_t heldBeforeAppMs);
+  WakeCheck finishWakeGate();
 
   // Check if USB is connected
   bool isUsbConnected() const;
