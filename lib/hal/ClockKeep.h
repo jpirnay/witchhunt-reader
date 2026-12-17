@@ -55,8 +55,9 @@ constexpr uint64_t applyRatePpb(const uint64_t us, int32_t ppb) {
 // The calibration's timeout field overflows at 8192 cycles of this source, and it then returns 0 at once.
 constexpr uint32_t kWakeCalCycles = 1024;
 
-// Sleep ticks x that reading counted 1,468 ppm too long (mean of ten sleeps, sd 130): the oscillator is slower in the
-// just-woken chip than it was asleep. 1 / 1.001468 - 1. The learner trims it per device.
+// Sleep ticks x that reading counted 1,468 ppm too long (mean of ten sleeps, sd 130; twenty later ones: 1,505, sd 157):
+// the oscillator is slower in the just-woken chip than it was asleep. 1 / 1.001468 - 1. The learner trims it per
+// device.
 constexpr int32_t kDefaultFastRatePpb = -1466000;
 
 // From the boot code switching the counter back to RC_SLOW to esp_timer's zero. The boot's own 576-cycle calibration
@@ -249,7 +250,7 @@ constexpr Restored takeUp(Snapshot& s, const Wake& w) {
 // It learns the RESIDUAL: the error NTP found on a clock that already had the current rate applied, over the deep
 // sleep in the interval, added to the rate at a quarter weight. An error of zero changes nothing. (The model this
 // replaces blended the residual in as if it were the absolute value, so a perfect clock pulled its scale to the
-// floor.) A quarter, because one sleep's own scatter (130 ppm on the bench) is as large as what there is to learn.
+// floor.) A quarter, because one sleep's own scatter (157 ppm on the bench) is as large as what there is to learn.
 enum class Learned : uint8_t {
   Updated,
   NoInterval,        // no earlier sync in this run of the clock, or the time was lost in between

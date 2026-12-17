@@ -40,15 +40,13 @@ whole files.
 - **Progress** is `ProgressPpb` (`lib/Epub/Epub/ProgressPpb.h`): parts per billion in a `uint32_t`, floored, with one
   rounding function per display rule. Billionths, not millionths: the sync screen shows hundredths of a percent with
   printf's ties-to-even, and flooring to millionths turned about one value in a hundred into a false exact half there.
-- **Clock and sensors** keep the drift model in integers (`lib/hal/ClockDrift.h`): temperatures in hundredths of a
-  degree, the learned drift scale in millionths, the correction in ppb. The IMU reports mg and mdps, the battery
-  divider is held in thousandths (both in the SDK).
+- **Clock and sensors**: the X4's software clock counts in ticks, microseconds and ppb (`lib/hal/ClockKeep.h`). The IMU
+  reports mg and mdps, the battery divider is held in thousandths (both in the SDK).
 - **UI and weather**: one byte-size formatter (`src/util/ByteSize.h`), fixed decimals
   (`lib/Serialization/FixedDecimal.h`), the weather in stated units (`lib/Weather/WeatherUnits.h`).
 - **A float from outside is turned into an integer once, where it enters**, mostly from its bits: KOReader's
-  `percentage` (`lib/KOReaderSync/KOReaderJsonNumber.h`), the weather API's numbers, the IDF temperature sensor and the
-  old stored floats (`lib/hal/FloatBits.h`), the SDK's touch taps (`lib/GfxRenderer/GfxRendererTouch.cpp`, compiled
-  out on the C3). ArduinoJson and newlib keep their own float code.
+  `percentage` (`lib/KOReaderSync/KOReaderJsonNumber.h`), the weather API's numbers, the SDK's touch taps
+  (`lib/GfxRenderer/GfxRendererTouch.cpp`, compiled out on the C3). ArduinoJson and newlib keep their own float code.
 - **A changed on-card format bumps its version constant**, and old files stay readable where a version cannot say it.
 - **The check reads objects**, not sources, so a header's inline code counts in the files that include it. A listed
   source that built nothing on a board is reported, so a renamed file does not drop out unnoticed.
