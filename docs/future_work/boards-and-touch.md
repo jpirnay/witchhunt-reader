@@ -105,9 +105,9 @@ Device checks still owed for the faster cold opens (#789, #792): the T5S3, for t
 book indexed while its popup paints (#792). The X4, the Murphy M3 and the Picco have run them since (#802, #811,
 #819).
 
-The X4's clock asleep ([software-clock.md](../design/software-clock.md), "Not measured"): its error over a sleep in
-which the room cools or warms. If it is more than the reading at the wake can follow, short timer wakes during the
-sleep would read the oscillator on the way.
+The X4's clock asleep ([software-clock.md](../design/software-clock.md), "Not measured"): its error over a whole night
+with Use Clock on, on battery, and the same on a second X4. The clock that the NTP sync finds is in the log
+(`[CLK]`, with the rate before and after).
 
 The Picco's touch in light sleep (inferred from the code, not seen on the device): the Picco light-sleeps in 50 ms
 slices on battery, because the touch-wake test in `HalPowerManager::lightSleep()` applies only to boards with a PWM
