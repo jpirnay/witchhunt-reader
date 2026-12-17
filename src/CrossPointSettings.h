@@ -1029,6 +1029,10 @@ class CrossPointSettings {
     // Bluetooth Remote on or off (bleRemote), on a board with a BLE radio. Global. Switching on with no remote saved
     // opens the Bluetooth Remote screen on its search (ActivityManager::openBleRemote).
     BTN_TOGGLE_BLE_REMOTE,
+    // Set the clock over Wi-Fi, as Settings' Sync Time does, then back to the open book or Home
+    // (ActivityManager::goToSyncTime). Global. For the X4, whose clock stops in sleep with Use Clock off: one press
+    // sets it, where otherwise only a trip to Clock Settings or a screen that joins Wi-Fi does (#1142).
+    BTN_SYNC_TIME,
     BUTTON_ACTION_COUNT
   };
 

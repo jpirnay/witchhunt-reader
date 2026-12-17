@@ -1,6 +1,7 @@
 #include "SyncTimeActivity.h"
 
 #include <GfxRenderer.h>
+#include <HalCapabilities.h>
 #include <HalClock.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -10,6 +11,7 @@
 #include <string>
 
 #include "CrossPointSettings.h"
+#include "CrossPointState.h"
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
@@ -93,10 +95,27 @@ void SyncTimeActivity::onExit() {
   // toward where it was going (ActivityManager, endWifiSessionLeftUp()).
   // Turning the radio off does not give the heap back: a torn-down session still
   // ends well below the pre-WiFi baseline. The C3s reboot, as DetectTimezoneActivity
-  // does; the PSRAM boards return to Clock settings in this boot while the heap allows.
-  if (wifiWasUsed_ && wifi_session::end("NTP") == wifi_session::Exit::Reboot) {
+  // does; the PSRAM boards go where leave() sent them in this boot while the heap allows.
+  if (!wifiWasUsed_ || wifi_session::end("NTP") == wifi_session::Exit::CarryOn) return;
+  if (returnsToBook()) {
+    silentRestartToReader();
+  } else if (returnTo_ == ReturnTo::ClockSettings) {
     silentRestartToClockSettings();
+  } else {
+    silentRestart();
   }
+}
+
+bool SyncTimeActivity::returnsToBook() const { return returnTo_ == ReturnTo::Book && !APP_STATE.openEpubPath.empty(); }
+
+void SyncTimeActivity::leave() {
+  // The C3s restart to returnTo_ from onExit(): no book is opened here for that restart to discard.
+  if (returnsToBook() && !HalCapabilities::restartsAfterWifiSession()) {
+    activityManager.openBook(APP_STATE.openEpubPath);
+    return;
+  }
+  // Back to Clock settings below; with nothing below, Home (ActivityManager::returnFromChild()).
+  finish();
 }
 
 void SyncTimeActivity::onWifiSelectionComplete(bool success) {
@@ -116,12 +135,12 @@ void SyncTimeActivity::onWifiSelectionComplete(bool success) {
 }
 
 // The join screen brought the radio up (station mode, a scan) before it was backed out of. That
-// is a WiFi session like any other, so onExit() ends it: on the C3s by restarting into Clock
-// settings, where Back leads; on the PSRAM boards by turning the radio off and carrying on while
-// the heap allows (wifi_session::end()).
+// is a WiFi session like any other, so onExit() ends it: on the C3s by restarting to where Back
+// leads (returnTo_); on the PSRAM boards by turning the radio off and carrying on while the heap
+// allows (wifi_session::end()).
 void SyncTimeActivity::onWifiSelectionCancelled() {
   wifiWasUsed_ = true;
-  finish();
+  leave();
 }
 
 void SyncTimeActivity::performSync() {
@@ -248,7 +267,7 @@ void SyncTimeActivity::render(RenderLock&&) {
 void SyncTimeActivity::loop() {
   if (state == SUCCESS || state == FAILED) {
     if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
-      finish();
+      leave();
       return;
     }
 

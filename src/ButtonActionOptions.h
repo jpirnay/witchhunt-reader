@@ -67,6 +67,7 @@ inline constexpr Option ALL[] = {
     {S::BTN_AUTO_PAGE_TURN, StrId::STR_BTN_ACT_AUTO_PAGE_TURN, Needs::Nothing},
     {S::BTN_SCREENSHOT, StrId::STR_SCREENSHOT_BUTTON, Needs::Nothing},
     {S::BTN_TOGGLE_TOUCH_LOCK, StrId::STR_BTN_ACT_TOGGLE_TOUCH_LOCK, Needs::Nothing},
+    {S::BTN_SYNC_TIME, StrId::STR_SYNC_TIME, Needs::Nothing},
     {S::BTN_TOGGLE_BLE_REMOTE, StrId::STR_BTN_ACT_TOGGLE_BLE_REMOTE, Needs::BleRadio},
     {S::BTN_LIGHT_TOGGLE, StrId::STR_BTN_ACT_LIGHT_TOGGLE, Needs::Light},
     {S::BTN_LIGHT_BRIGHTER, StrId::STR_BTN_ACT_LIGHT_BRIGHTER, Needs::Light},
