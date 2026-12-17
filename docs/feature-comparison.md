@@ -9,7 +9,8 @@ sees and does on the device.
 > The CrossPoint column describes its develop branch, which can be ahead of its latest release. Both
 > projects change quickly, so treat this as a picture of one day, not a guarantee. The boards, interface languages and
 > OPDS rows were checked again on 2026-12-15, for Witch Reader 2.58 and CrossPoint 2.1.0 (`67cd59b8e`). The row on
-> trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`.
+> trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`, and the one on the chip sleeping
+> between page turns the same day, against `57c17e41b`.
 
 ## At a glance
 
@@ -154,6 +155,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Bluetooth: what a remote's keys do | ✅ they press Page Forward and Page Back, so button actions, holds and reading statistics apply; a key swap for a remote that turns the wrong way; keys taught per remote press Page Forward or Back (short or long), Confirm or Back | ⚠️ their own path: up to 8 learned buttons per remote (pages, chapters, menu, clipping); its turns are not in the reading statistics (#4348) |
 | Bluetooth: switching it on | ✅ Settings, or any button or gesture bound to Toggle Bluetooth Remote (which opens the pairing search when no remote is paired) | ✅ Settings, the reader menu, the quick-settings panel |
 | Bluetooth: reconnecting | ✅ whichever paired remote wakes first | ⚠️ only the one chosen remote |
+| The chip sleeps between page turns, to save battery | ⚠️ every board but the LilyGo T5 S3; on the Murphy M3 only while its light is off | ❌ only the Picco, while on USB power |
 | Night mode (white on black) | ✅ Dark Mode, in the reader and every menu; on a schedule, from the light panel or the Picco's slide switch on the boards with a reading light | ✅ |
 | Clock on boards without a clock chip (X4) | ✅ software clock, set by every Wi-Fi connection | ❌ boards with a clock chip only |
 | Time zone | ✅ list of 86, or detected from the IP address | ⚠️ list with automatic daylight saving, no detection |

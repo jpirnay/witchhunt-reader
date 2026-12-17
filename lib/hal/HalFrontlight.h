@@ -44,6 +44,10 @@ class HalFrontlight {
   // No-op on boards without a light.
   void prepareForDeepSleep();
 
+  // A lit light goes on shining while the chip is in light sleep, so HalPowerManager::lightSleep() may halt it. Set per
+  // board by FREEINK_FRONTLIGHT_LS (platformio.ini); without it light sleep stops the PWM.
+  bool litThroughLightSleep() const { return manager.litThroughLightSleep(); }
+
   uint8_t brightness() const { return lastBrightness; }
   uint8_t warmth() const { return manager.colorTemperature(); }
   bool isOn() const { return lit; }

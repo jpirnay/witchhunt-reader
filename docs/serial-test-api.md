@@ -25,6 +25,7 @@ the commands do, how to use them, and how to add one.
   - [CrossPoint's bench commands: `KEY`, `TAP` and `LIGHT`](#crosspoints-bench-commands-key-tap-and-light)
   - [Logging: `LOG`](#logging-log)
   - [Power: `SLEEP` and `REBOOT`](#power-sleep-and-reboot)
+  - [Idle light sleep: `LSLEEP`](#idle-light-sleep-lsleep)
   - [Panel waveform lab: `LAB`](#panel-waveform-lab-lab)
   - [Motion sensor: `IMU`](#motion-sensor-imu)
   - [Bluetooth LE radio: `BLE`](#bluetooth-le-radio-ble)
@@ -748,6 +749,30 @@ Replies: `SLEEP_OK`, `SLEEP_OK:screen T=<a>,<b>,<c> F=<a>,<b>,<c>,<d>`, `REBOOT_
   is closed, no boot screen. On the ESP32-C3 boards the port stays up through it (the boot log
   arrives on it), so nothing has to be reopened; a command sent right behind `REBOOT` is lost with
   the restart and gets no reply.
+
+### Idle light sleep: `LSLEEP`
+
+```
+CMD:LSLEEP:<seconds>[:<slice ms>[:PLUG]]
+CMD:LSLEEP
+```
+
+With a host attached the idle loop never light-sleeps, because the device answers the host in no slice.
+`LSLEEP:<seconds>` (1 to 1800) lifts that for the time given, so a board on its cable does what it does on battery.
+Reply: `LSLEEP:started seconds=<n> slice_ms=<n>`. Close the port then: the first slice starts a second later, and a host
+that keeps reading may reset the port and give it up. After the last slice the device unplugs and plugs itself in again
+and stays awake for 5 s, so the port comes back. Any input in between works as usual and keeps the chip awake for its
+second.
+
+`<slice ms>` (up to 60000) replaces the board's own slice for that time, 0 or nothing keeps it. `:PLUG` leaves the device
+asleep when it plugs itself in, as when a cable is put into a sleeping reader; without a host 20 s later it plugs in once
+more, awake.
+
+`LSLEEP` alone then answers with what happened in that time, kept until a restart: `LSLEEP:window_ms=... slept_ms=...
+awake_ms=... attempts=... slept=... timer=... gpio=... rej_<reason>=... light=<percent, 0 off> taps=... host_after_ms=... slices_to_host=...`.
+`awake_ms` is the time between slices while idle, `gpio` the wakes by a key or a touch, the `rej_` fields the passes that
+stayed awake and why (`HalPowerManager::LightSleepStats`), `taps` the taps the panel reported, `host_after_ms` the time from a `:PLUG` to the
+host's link, -1 for none, and `slices_to_host` the slices slept in that time. `LSLEEP:running` before the end, `LSLEEP:none` if there was no run.
 
 ### Panel waveform lab: `LAB`
 

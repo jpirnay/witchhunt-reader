@@ -604,9 +604,15 @@ void HalGPIO::sampleOnce() {
 
 void HalGPIO::samplerTask(void* arg) {
   HalGPIO* self = static_cast<HalGPIO*>(arg);
+  constexpr TickType_t PERIOD = pdMS_TO_TICKS(10);
   TickType_t last = xTaskGetTickCount();
   while (self->samplerRunning_.load(std::memory_order_acquire)) {
-    vTaskDelayUntil(&last, pdMS_TO_TICKS(10));
+    vTaskDelayUntil(&last, PERIOD);
+    // A light-sleep slice winds the tick on by its length (HalPowerManager::lightSleep()), and vTaskDelayUntil() would
+    // then make up every pass the chip slept through, back to back: five reads of one moment, each a bus transfer on a
+    // touch board, with the chip awake for them. One pass per wake sees as much.
+    const TickType_t now = xTaskGetTickCount();
+    if (now - last >= PERIOD) last = now;
     self->sampleOnce();
   }
   xSemaphoreGive(self->samplerStoppedSemaphore_);
@@ -894,11 +900,53 @@ unsigned long HalGPIO::getHeldTime() const {
 
 bool HalGPIO::hasTouch() const { return inputMgr.hasTouch(); }
 
-int8_t HalGPIO::touchPulseWakePin() const { return inputMgr.touchPulseWakePin(); }
+bool HalGPIO::touchCanWakeChip() const { return inputMgr.touchPulseWakePin() >= 0 || inputMgr.touchWakeIrqPin() >= 0; }
 
-bool HalGPIO::armTouchPulseWake() const { return inputMgr.armTouchPulseWake(); }
+bool HalGPIO::everyInputWakesChip() const {
+  return BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::DigitalButtons && inputMgr.touchWakeIrqPin() >= 0;
+}
 
-void HalGPIO::touchPulseWakeDone(const bool gpioWake) const { inputMgr.touchPulseWakeDone(gpioWake); }
+namespace {
+// The held line armTouchWake() armed, so touchWakeDone() disarms exactly that one: a GT911 that stops answering in
+// between makes touchWakeIrqPin() answer -1.
+int8_t armedHeldLine = -1;
+}  // namespace
+
+bool HalGPIO::armTouchWake() const {
+  if (inputMgr.armTouchPulseWake()) return true;
+  const int8_t pin = inputMgr.touchWakeIrqPin();
+  if (pin < 0) return false;
+  // Nothing attaches an interrupt to this line, the controller being polled, so the level type below has no ISR to
+  // storm (the Murphy's line has one, and the SDK's pulse functions take care of it).
+  gpio_wakeup_enable(static_cast<gpio_num_t>(pin),
+                     inputMgr.touchWakeIrqActiveLow() ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
+  armedHeldLine = pin;
+  return true;
+}
+
+void HalGPIO::touchWakeDone(const bool gpioWake) const {
+  if (armedHeldLine < 0) {
+    inputMgr.touchPulseWakeDone(gpioWake);
+    return;
+  }
+  const auto pin = static_cast<gpio_num_t>(armedHeldLine);
+  armedHeldLine = -1;
+  gpio_wakeup_disable(pin);
+  gpio_set_intr_type(pin, GPIO_INTR_DISABLE);
+}
+
+bool HalGPIO::isTouchInProgress() const {
+#if FREEINK_CAP_TOUCH
+  const int8_t pin = inputMgr.touchWakeIrqPin();
+  if (pin >= 0 && digitalRead(pin) == (inputMgr.touchWakeIrqActiveLow() ? LOW : HIGH)) return true;
+  // The snapshot also covers what isTouchHeldAt() leaves out: a second finger, a contact already acted on.
+  float nx = 0.0f;
+  float ny = 0.0f;
+  return inputMgr.getTouchSnapshot().reportedCount > 0 || inputMgr.isTouchHeldAt(nx, ny);
+#else
+  return false;
+#endif
+}
 
 void HalGPIO::parkTouchForSleep() {
   // Only the A4's controller: the SDK also has a sleep for the Picco's, which has not been tried on one here.

@@ -54,6 +54,7 @@
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <hal/usb_serial_jtag_ll.h>
 #include <ttf/TtfFont.h>
 
 #include "ButtonEventManager.h"
@@ -1087,6 +1088,147 @@ void cmdLight(const std::string_view arg) {
   if (percent > 0) Frontlight.setBrightness(static_cast<uint8_t>(percent));
   Frontlight.setOn(percent > 0);
   replyBench("LIGHT");
+}
+
+// ---- LSLEEP ---------------------------------------------------------------------------------
+
+// CMD:LSLEEP:<seconds>[:<slice ms>[:PLUG]]: the idle loop may light-sleep although a USB host is attached, for that
+// long. The device answers the host in no slice, the first of them a second after the command, and plugs itself in anew
+// after the last; then CMD:LSLEEP reads what happened in that time, until a restart. <slice ms> replaces the board's
+// own slice (0 keeps it). PLUG leaves the device asleep when it plugs itself in: a cable put into a sleeping reader,
+// whose host has to be noticed. Without a host after kPlugWaitMs it plugs in once more, awake.
+namespace lightsleeptest {
+constexpr int kMaxSeconds = 1800;
+constexpr int kMaxSliceMs = 60000;
+constexpr uint32_t kUnpluggedMs = 3000;  // long enough for the last of the old link to be forgotten
+constexpr uint32_t kPlugWaitMs = 20000;
+constexpr uint32_t kReturnAwakeMs = 5000;  // a host enumerates the device well within this
+enum class Phase : uint8_t { None, Sleeping, Unplugged, Plugged, Returning, Done };
+Phase phase = Phase::None;
+bool plugAsleep = false;
+uint32_t startedMs = 0;
+uint32_t lengthMs = 0;
+uint32_t pluggedMs = 0;
+long hostAfterMs = -1;  // from the plug to the host's link; -1: none came while the device slept
+uint32_t slicesAtPlug = 0;
+uint32_t slicesToHost = 0;  // slept between the two
+uint32_t taps = 0;          // what the touch panel reported as taps in the window
+HalPowerManager::LightSleepStats before;
+HalPowerManager::LightSleepStats after;
+
+// A host whose requests went unanswered may have given the port up, and looks at it again only after a disconnect.
+// The pull-up on D+ is what tells the host of a device; switching the pads off leaves it on (X4 Pro, 2026-12-16).
+void unplug() {
+  const usb_serial_jtag_pull_override_vals_t none = {.dp_pu = false, .dm_pu = false, .dp_pd = true, .dm_pd = true};
+  usb_serial_jtag_ll_phy_enable_pull_override(&none);
+}
+
+void plugIn() {
+  // As the Arduino core leaves it: the peripheral's own pull-up, no override.
+  const usb_serial_jtag_pull_override_vals_t device = {.dp_pu = true, .dm_pu = false, .dp_pd = false, .dm_pd = false};
+  usb_serial_jtag_ll_phy_enable_pull_override(&device);
+  usb_serial_jtag_ll_phy_disable_pull_override();
+  pluggedMs = millis();
+}
+
+void plugInAwake() {
+  unplug();
+  delay(50);
+  plugIn();
+  phase = Phase::Returning;
+}
+
+void service() {
+  switch (phase) {
+    case Phase::Sleeping: {
+      float nx = 0.0f;
+      float ny = 0.0f;
+      if (gpio.wasTouchTap(nx, ny)) ++taps;
+      if (powerManager.ignoringUsbForLightSleep()) return;
+      after = powerManager.lightSleepStats();
+      lengthMs = millis() - startedMs;
+      powerManager.setLightSleepSlice(0);
+      if (!plugAsleep) return plugInAwake();
+      unplug();
+      powerManager.ignoreUsbForLightSleep(kUnpluggedMs);
+      phase = Phase::Unplugged;
+      return;
+    }
+    case Phase::Unplugged:
+      if (powerManager.ignoringUsbForLightSleep()) return;
+      plugIn();
+      slicesAtPlug = powerManager.lightSleepStats().slept;
+      phase = Phase::Plugged;
+      return;
+    case Phase::Plugged:
+      if (gpio.isUsbConnectedCached()) {
+        hostAfterMs = static_cast<long>(millis() - pluggedMs);
+        slicesToHost = powerManager.lightSleepStats().slept - slicesAtPlug;
+        phase = Phase::Done;
+      } else if (millis() - pluggedMs >= kPlugWaitMs) {
+        plugInAwake();
+      }
+      return;
+    case Phase::Returning:
+      if (millis() - pluggedMs >= kReturnAwakeMs) phase = Phase::Done;
+      return;
+    case Phase::None:
+    case Phase::Done:
+      return;
+  }
+}
+
+// commandPending(): the loop stays awake until the host has seen the device again.
+bool keepsAwake() { return phase == Phase::Returning; }
+}  // namespace lightsleeptest
+
+void cmdLightSleep(std::string_view arg) {
+  using namespace lightsleeptest;
+  if (!arg.empty()) {
+    const bool plug = arg.size() > 5 && arg.substr(arg.size() - 5) == ":PLUG";
+    if (plug) arg.remove_suffix(5);
+    const size_t colon = arg.find(':');
+    int seconds = 0;
+    int sliceMs = 0;
+    const bool parsed =
+        SerialCommandGrammar::parseInt(arg.substr(0, colon), seconds) &&
+        (colon == std::string_view::npos || SerialCommandGrammar::parseInt(arg.substr(colon + 1), sliceMs));
+    if (!parsed || seconds < 1 || seconds > kMaxSeconds || sliceMs < 0 || sliceMs > kMaxSliceMs) {
+      reply("LSLEEP_ERROR:<seconds 1..1800>[:<slice ms>[:PLUG]], or nothing");
+      return;
+    }
+    before = powerManager.lightSleepStats();
+    startedMs = millis();
+    phase = Phase::Sleeping;
+    plugAsleep = plug;
+    hostAfterMs = -1;
+    slicesToHost = 0;
+    taps = 0;
+    replyf("LSLEEP:started seconds=%d slice_ms=%d", seconds, sliceMs);
+    powerManager.setLightSleepSlice(static_cast<uint32_t>(sliceMs));
+    powerManager.ignoreUsbForLightSleep(static_cast<uint32_t>(seconds) * 1000UL);
+    return;
+  }
+  if (phase == Phase::None || phase == Phase::Sleeping) {
+    reply(phase == Phase::None ? "LSLEEP:none" : "LSLEEP:running");
+    return;
+  }
+  using Stats = HalPowerManager::LightSleepStats;
+  const auto delta = [](const uint32_t Stats::* field) {
+    return static_cast<unsigned long>(after.*field - before.*field);
+  };
+  char line[460];
+  snprintf(line, sizeof(line),
+           "LSLEEP:window_ms=%lu slept_ms=%lu awake_ms=%lu attempts=%lu slept=%lu timer=%lu gpio=%lu rej_lock=%lu "
+           "rej_wifi=%lu rej_usb=%lu rej_front=%lu rej_touch=%lu rej_debounce=%lu rej_radio=%lu rej_idf=%lu "
+           "rej_refresh=%lu light=%d taps=%lu host_after_ms=%ld slices_to_host=%lu",
+           static_cast<unsigned long>(lengthMs), delta(&Stats::sleptMs), delta(&Stats::awakeMs),
+           delta(&Stats::attempts), delta(&Stats::slept), delta(&Stats::wakeTimer), delta(&Stats::wakeGpio),
+           delta(&Stats::rejLock), delta(&Stats::rejWifi), delta(&Stats::rejUsb), delta(&Stats::rejFrontlight),
+           delta(&Stats::rejTouch), delta(&Stats::rejDebounce), delta(&Stats::rejRadio), delta(&Stats::rejIdf),
+           delta(&Stats::rejRefresh), Frontlight.isOn() ? Frontlight.brightness() : 0, static_cast<unsigned long>(taps),
+           hostAfterMs, static_cast<unsigned long>(slicesToHost));
+  reply(line);
 }
 
 // ---- HEAP -----------------------------------------------------------------------------------
@@ -2487,7 +2629,7 @@ constexpr Command kCommands[] = {
     {"LOG", &cmdLog},         {"TOUCH", &cmdTouch},   {"SWIPE", &cmdSwipe}, {"SLEEP", &cmdSleep},
     {"REBOOT", &cmdReboot},   {"HEAP", &cmdHeap},     {"TTF", &cmdTtf},     {"FS", &cmdFs},
     {"PAGE", &cmdPage},       {"LAB", &cmdLab},       {"IMU", &cmdImu},     {"LEND", &cmdLend},
-    {"KEY", &cmdKey},         {"TAP", &cmdTap},       {"LIGHT", &cmdLight},
+    {"KEY", &cmdKey},         {"TAP", &cmdTap},       {"LIGHT", &cmdLight}, {"LSLEEP", &cmdLightSleep},
 #if FREEINK_CAP_BLE_HID_HOST
     {"BLE", &cmdBle},
 #endif
@@ -2682,12 +2824,13 @@ void sendScreenshot(const uint8_t* frame, const uint32_t size, const int width, 
 void begin(GfxRenderer& renderer) { testRenderer = &renderer; }
 
 void service() {
+  lightsleeptest::service();
   serviceHeldPresses();
   serviceEvents();
   serviceIdle();
 }
 
-bool commandPending() { return idleGate.active(); }
+bool commandPending() { return idleGate.active() || lightsleeptest::keepsAwake(); }
 
 void notePopup(const char* text) { noteText(popupProbe, -1, text); }
 

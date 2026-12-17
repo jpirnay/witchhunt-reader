@@ -412,12 +412,21 @@ What is known to be missing, and what graduating a board takes: [future work](..
 
 ## Gotchas
 
-- Idle light sleep and touch. `HalPowerManager::lightSleep()` declines on a board with a PWM frontlight while the
-  light is lit, or while its touch cannot wake the chip (`rejFrontlight`). The Murphy's CHSC6x pulses its data-ready
-  line; it is armed as a low-level wake (`armTouchPulseWake()`), with the pin's edge interrupt off while the level
-  type is set. Without it a test build missed about every second tap. With the light off the Murphy light-sleeps:
-  96 % of 27 minutes on Home, on battery (#812). The X4 Pro and the T5S3 poll a GT911 that keeps only its latest
-  frame, so they still decline.
+- Idle light sleep, touch and the front light. `HalPowerManager::lightSleep()` declines on a board with a PWM
+  frontlight while the light is lit and would go dark, or while its touch cannot wake the chip
+  (`lib/hal/LightSleepGate.h`, counted in `rejFrontlight`).
+  - Murphy M3: its CHSC6x pulses its data-ready line; it is armed as a low-level wake (`HalGPIO::armTouchWake()`),
+    with the pin's edge interrupt off while the level type is set. Without it a test build missed about every second
+    tap. With the light off it light-sleeps: 96 % of 27 minutes on Home, on battery (#812).
+  - X4 Pro: `FREEINK_GT911_INT_WAKE` has the GT911 hold its INT line low from a report until it is read, so no tap
+    falls between two polls. With every key a wake too, a slice is 250 ms instead of 50: 98.5 % of the time asleep,
+    against 96 %. Unplugged, 20 taps and 5 key presses a few seconds apart turned 25 pages, with 39 of the 69 s
+    asleep. The chip stays awake while a report waits or a finger is down. `FREEINK_FRONTLIGHT_LS` keeps the light's
+    PWM running from the crystal, because RC_FAST is too slow for 25 kHz at 10 bits. On camera at 60 % the light's
+    brightness varied by 0.03 % asleep and 0.02 % awake, at the same mean.
+  - T5S3: it polls a GT911 that keeps only its latest frame, so it still declines.
+  - A sleeping chip answers nothing on USB, though its pull-up stays on. A host that holds the port open then resets
+    the device and gives it up until it is plugged in again: close the port before a `CMD:LSLEEP` window.
 
 - A `platformio.local.ini` (gitignored, loaded through `extra_configs`) whose env builds on
   `${base.build_flags}` selects no device. `BoardConfig.h` then reports "no device selected" and
