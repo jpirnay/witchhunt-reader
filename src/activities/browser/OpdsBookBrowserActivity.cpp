@@ -827,7 +827,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   if (!Storage.openFileForWrite("OPDS", "/.tmp_opds_cache.dat", cacheFile)) {
     LOG_ERR("OPDS", "Could not open cache file");
     state = BrowserState::ERROR;
-    errorMessage = "Cache Error";
+    errorMessage = tr(STR_SD_CARD_ERROR);
     requestUpdate();
     return;
   }

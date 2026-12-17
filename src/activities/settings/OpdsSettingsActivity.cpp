@@ -18,7 +18,6 @@ namespace {
 // Editable fields: Name, URL, Username, Password.
 // Existing servers also show a Delete option (BASE_ITEMS + 1).
 constexpr int BASE_ITEMS = 4;
-constexpr char INVALID_OPDS_URL_MESSAGE[] = "Enter a valid OPDS URL";
 }  // namespace
 
 OpdsSettingsActivity::OpdsSettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -237,7 +236,7 @@ const char* OpdsSettingsActivity::headerTitle() const {
 }
 
 const char* OpdsSettingsActivity::activePopup() const {
-  if (invalidUrlPopup) return INVALID_OPDS_URL_MESSAGE;
+  if (invalidUrlPopup) return tr(STR_INVALID_URL);
   if (showSaveError) return tr(STR_ERROR_GENERAL_FAILURE);
   return nullptr;
 }

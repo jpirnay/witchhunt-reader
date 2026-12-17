@@ -40,7 +40,7 @@ class FontDownloadActivity final : public UiListActivity {
   // (FontInstaller::hasUpdate), or with an interrupted download to resume. The Font Manager's list, and what Check for
   // updates counts the pack updates in (FontDownloadRules::packUpdates). Its one verified TLS session is closed before
   // the manifest is read. False, `out` empty, with `error` saying why.
-  static bool loadCatalog(const FontInstaller& installer, FontCatalog& out, std::string& baseUrl, const char*& error);
+  static bool loadCatalog(const FontInstaller& installer, FontCatalog& out, std::string& baseUrl, StrId& error);
 
   void onEnter() override;
   bool usesWifi() const override { return true; }
