@@ -51,6 +51,7 @@
 #include "settings/ReadingStatsActivity.h"
 #include "settings/SettingsActivity.h"
 #include "settings/SettingsSubmenuActivity.h"
+#include "settings/SyncTimeActivity.h"
 #include "util/FlashLayoutNoticeActivity.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
@@ -578,6 +579,24 @@ void ActivityManager::goToSettings(const int tab) {
 
 void ActivityManager::goToClockSettings() {
   replaceActivity(std::make_unique<ClockSettingsActivity>(renderer, mappedInput));
+}
+
+void ActivityManager::goToSyncTime() {
+  if (currentActivity == nullptr) return;
+  if (wifiActivityOnStack() || currentActivity->getName() == "KeyboardEntry") {
+    LOG_INF("ACT", "Sync Time not opened over %s", currentActivity->getName().c_str());
+    return;
+  }
+  // A book's menu, contents or note counts as the book: the reader is below it.
+  const auto returnTo = isReaderActivity() ? SyncTimeActivity::ReturnTo::Book : SyncTimeActivity::ReturnTo::Home;
+  auto screen = makeUniqueNoThrow<SyncTimeActivity>(renderer, mappedInput, returnTo);
+  if (!screen) {
+    LOG_ERR("ACT", "OOM: SyncTimeActivity");
+    return;
+  }
+  // From a book's page, the clean refresh Go Home gives the next screen there (main.cpp, BTN_GO_HOME; #1115).
+  if (readerOrItsOverlayOnTop()) renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
+  replaceActivity(std::move(screen));
 }
 
 void ActivityManager::openBleRemote(const bool search) {

@@ -2718,6 +2718,9 @@ void loop() {
         case BA::BTN_OPEN_BOOKMARKS:
           activityManager.goToGlobalBookmarks();
           break;
+        case BA::BTN_SYNC_TIME:
+          activityManager.goToSyncTime();
+          break;
         case BA::BTN_CONFIRM:
           mappedInputManager.injectLogicalPress(B::Confirm);
           buttonEventManager.pushEventFront(

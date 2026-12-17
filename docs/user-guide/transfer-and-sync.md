@@ -253,7 +253,7 @@ A background sync leaves Wi-Fi on if the screen you are using needs it. The X3 a
 
 Wi-Fi takes memory the reader needs back. On the **X3** and **X4**, leaving a screen that used Wi-Fi (File Transfer, Calibre Wireless, the OPDS Browser, the Font Manager, Check for Updates, KOReader sync, Weather, Sync Time and the other Wi-Fi settings) restarts the device quickly, and it comes back where you were going. All the other boards turn Wi-Fi off and go straight on while enough memory is free, and restart the same way only when it is not. Either way, a language pack, theme, font size or time zone that arrived during the session (from the web page, for example) is in use afterwards.
 
-**Backing out of a Wi-Fi join** (at the scan, while it connects, or at the network list) leaves Wi-Fi on; the reader lets go of it and comes back where you were going rather than at Home. Choose **OPDS Browser**, **USB Drive** or **USB Transfer** in File Transfer after such a join, and that choice opens. **Back** from Calibre Wireless returns to File Transfer on its row, **Check for Updates** and the Font Manager return to Settings, and **Sync Time** and **Detect Timezone** to Clock Settings.
+**Backing out of a Wi-Fi join** (at the scan, while it connects, or at the network list) leaves Wi-Fi on; the reader lets go of it and comes back where you were going rather than at Home. Choose **OPDS Browser**, **USB Drive** or **USB Transfer** in File Transfer after such a join, and that choice opens. **Back** from Calibre Wireless returns to File Transfer on its row, **Check for Updates** and the Font Manager return to Settings, and **Sync Time** and **Detect Timezone** to Clock Settings (**Sync Time** from a button or gesture: to the book you were in, or to Home).
 
 ---
 
