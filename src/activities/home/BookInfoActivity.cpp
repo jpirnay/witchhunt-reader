@@ -4,7 +4,6 @@
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <KOReaderDocumentId.h>
@@ -12,9 +11,9 @@
 #include <Xtc.h>
 
 #include <cstdio>
-#include <ctime>
 
 #include "ReadingStats.h"
+#include "components/BookProgressPresentation.h"
 #include "components/TapZones.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -31,40 +30,6 @@ std::string formatReadingDuration(uint32_t totalSeconds) {
   } else {
     snprintf(buf, sizeof(buf), "%um", m);
   }
-  return buf;
-}
-
-// "N days ago" / "Nh ago" style, or an absolute date past a month. Empty when
-// the epoch is unknown or the clock isn't synced (caller then skips the row).
-std::string formatLastRead(time_t epoch) {
-  if (epoch == 0 || !HalClock::isSynced()) {
-    return {};
-  }
-  const time_t now = HalClock::now();
-  char buf[24];
-  if (now <= epoch) {
-    return "just now";
-  }
-  const uint32_t delta = static_cast<uint32_t>(now - epoch);
-  if (delta < 60) {
-    return "just now";
-  }
-  if (delta < 3600) {
-    snprintf(buf, sizeof(buf), "%um ago", delta / 60);
-    return buf;
-  }
-  if (delta < 86400) {
-    snprintf(buf, sizeof(buf), "%uh ago", delta / 3600);
-    return buf;
-  }
-  const uint32_t days = delta / 86400;
-  if (days < 30) {
-    snprintf(buf, sizeof(buf), "%ud ago", days);
-    return buf;
-  }
-  struct tm t{};
-  localtime_r(&epoch, &t);
-  snprintf(buf, sizeof(buf), "%04d-%02d-%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
   return buf;
 }
 
@@ -400,17 +365,21 @@ void BookInfoActivity::render(RenderLock&&) {
   if (hasReadingStats) {
     metaY += metrics.verticalSpacing;
     const auto drawStatRow = [&](const char* label, const std::string& value) {
-      if (value.empty() || metaY + lineHeightSmall > contentBottom) return;
-      const std::string line = std::string(label) + ": " + value;
-      renderer.drawText(UI_10_FONT_ID, metaX, metaY, line.c_str());
-      metaY += lineHeightSmall;
+      if (value.empty()) return;
+      const std::string row = std::string(label) + ": " + value;
+      // Beside a cover the longer translations take a second line.
+      for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, row.c_str(), metaWidth, 2)) {
+        if (metaY + lineHeightSmall > contentBottom) return;
+        renderer.drawText(UI_10_FONT_ID, metaX, metaY, line.c_str());
+        metaY += lineHeightSmall;
+      }
     };
 
     char pctBuf[8];
     snprintf(pctBuf, sizeof(pctBuf), "%u%%", statProgress);
     drawStatRow(tr(STR_READING_STATS_PROGRESS), pctBuf);
     drawStatRow(tr(STR_READING_STATS_TOTAL_TIME), formatReadingDuration(statTotalSeconds));
-    drawStatRow(tr(STR_READING_STATS_LAST_READ), formatLastRead(statLastReadEpoch));
+    drawStatRow(tr(STR_READING_STATS_LAST_READ), BookProgressPresentation::formatLastRead(statLastReadEpoch));
   }
 
   topSectionBottom = std::max(topSectionBottom, metaY);
