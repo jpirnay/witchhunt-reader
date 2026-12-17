@@ -118,19 +118,19 @@ void OtaUpdateActivity::checkPacks() {
   // The Font Manager's manifest load and comparison. The catalog lives for the count only: it is freed before anything
   // is drawn or asked, and before the Font Manager loads its own.
   size_t updates = 0;
-  const char* error = nullptr;
   bool loaded = false;
   {
     FontCatalog catalog;
     std::string baseUrl;
     const FontInstaller installer(sdFontSystem.registry());
+    StrId error = StrId::STR_SERVER_ERROR;  // not shown; loadCatalog() logs the reason
     loaded = FontDownloadActivity::loadCatalog(installer, catalog, baseUrl, error);
     if (loaded) updates = FontDownloadRules::packUpdates(catalog);
   }
   if (loaded) {
     LOG_INF("OTA", "Language and hyphenation packs: %u with an update", static_cast<unsigned>(updates));
   } else {
-    LOG_ERR("OTA", "Pack check failed: %s", error);
+    LOG_ERR("OTA", "Pack check failed");
   }
 
   {
@@ -300,34 +300,34 @@ void OtaUpdateActivity::render(RenderLock&&) {
     const char* reason = "";
     switch (failureReason) {
       case OtaUpdater::HTTP_ERROR:
-        reason = "Network error (HTTP request failed)";
+        reason = tr(STR_CONNECTION_FAILED);
         break;
       case OtaUpdater::JSON_PARSE_ERROR:
-        reason = "Could not parse release info";
+        reason = tr(STR_SERVER_ERROR);
         break;
       case OtaUpdater::UPDATE_OLDER_ERROR:
-        reason = "Available version is not newer";
+        reason = tr(STR_NO_UPDATE);
         break;
       case OtaUpdater::OOM_ERROR:
-        reason = "Out of memory";
+        reason = tr(STR_DICT_LOW_MEMORY);
         break;
       case OtaUpdater::METADATA_TOO_LARGE_ERROR:
         reason = tr(STR_RELEASE_METADATA_TOO_LARGE);
         break;
       case OtaUpdater::INTERNAL_UPDATE_ERROR:
-        reason = "Internal update error";
+        reason = tr(STR_FIRMWARE_WRITE_FAILED);
         break;
       case OtaUpdater::NO_UPDATE:
-        reason = "No firmware asset found";
+        reason = tr(STR_NO_FIRMWARE_FOR_DEVICE);
         break;
       case OtaUpdater::VALIDATE_FAILED:
-        reason = "Bootloader incompatible - reflash via USB with PlatformIO";
+        reason = tr(STR_BOOTLOADER_INCOMPATIBLE);
         break;
       case OtaUpdater::WRONG_DEVICE_ERROR:
         reason = tr(STR_FIRMWARE_WRONG_DEVICE);
         break;
       case OtaUpdater::CHECKSUM_ERROR:
-        reason = "Download corrupted (checksum mismatch)";
+        reason = tr(STR_DOWNLOAD_DAMAGED);
         break;
       case OtaUpdater::NO_CHECKSUM_ERROR:
         reason = tr(STR_FIRMWARE_NO_CHECKSUM);
@@ -336,7 +336,13 @@ void OtaUpdateActivity::render(RenderLock&&) {
         break;
     }
     if (reason[0] != '\0') {
-      renderer.drawCenteredText(SMALL_FONT_ID, top + height + metrics.verticalSpacing, reason);
+      // Wrapped: the longer translations do not fit one line of a narrow panel.
+      const int reasonWidth = contentRect.width - 2 * metrics.contentSidePadding;
+      int y = top + height + metrics.verticalSpacing;
+      for (const auto& line : renderer.wrappedText(SMALL_FONT_ID, reason, reasonWidth, 3)) {
+        renderer.drawCenteredText(SMALL_FONT_ID, y, line.c_str());
+        y += renderer.getLineHeight(SMALL_FONT_ID);
+      }
     }
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

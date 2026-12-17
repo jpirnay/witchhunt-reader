@@ -58,6 +58,9 @@ std::string formatReadingDuration(uint32_t totalSeconds);
 // handful of seconds does not read as "120.0". Shared by the two reading-stats screens.
 std::string formatPagesPerMinute(uint32_t pages, uint32_t seconds);
 
+// "5m ago" in the interface language, from a span in the unit letters of formatReadingDuration() ("5m", "2d 3h").
+std::string formatTimeAgo(const char* span);
+
 // "just now" / "5m ago" / "3d ago", falling back to an absolute date past a month. Empty when
 // the epoch is unknown or the clock has never been wall-anchored, so the caller draws nothing
 // rather than claiming a book was last read at the epoch.

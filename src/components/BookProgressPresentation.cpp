@@ -236,32 +236,34 @@ std::string formatPagesPerMinute(const uint32_t pages, const uint32_t seconds) {
   return buf;
 }
 
+std::string formatTimeAgo(const char* span) {
+  char buf[64];
+  snprintf(buf, sizeof(buf), tr(STR_TIME_AGO), span);
+  return buf;
+}
+
 std::string formatLastRead(time_t epoch) {
   if (epoch == 0 || !HalClock::isSynced()) {
     return {};
   }
   const time_t now = HalClock::now();
-  if (now <= epoch) {
-    return "just now";
-  }
-  const uint32_t delta = static_cast<uint32_t>(now - epoch);
-  char buf[24];
+  const uint32_t delta = now > epoch ? static_cast<uint32_t>(now - epoch) : 0;
   if (delta < 60) {
-    return "just now";
-  }
-  if (delta < 3600) {
-    snprintf(buf, sizeof(buf), "%um ago", delta / 60);
-    return buf;
-  }
-  if (delta < 86400) {
-    snprintf(buf, sizeof(buf), "%uh ago", delta / 3600);
-    return buf;
+    return tr(STR_TIME_JUST_NOW);
   }
   const uint32_t days = delta / 86400;
   if (days < 30) {
-    snprintf(buf, sizeof(buf), "%ud ago", days);
-    return buf;
+    char span[12];
+    if (days > 0) {
+      snprintf(span, sizeof(span), "%ud", static_cast<unsigned>(days));
+    } else if (delta >= 3600) {
+      snprintf(span, sizeof(span), "%uh", static_cast<unsigned>(delta / 3600));
+    } else {
+      snprintf(span, sizeof(span), "%um", static_cast<unsigned>(delta / 60));
+    }
+    return formatTimeAgo(span);
   }
+  char buf[24];
   struct tm t{};
   localtime_r(&epoch, &t);
   snprintf(buf, sizeof(buf), "%04d-%02d-%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
@@ -274,7 +276,7 @@ std::string historyLine(const RecentBook& book) {
     return {};
   }
 
-  char buf[48];
+  char buf[64];  // a Cyrillic or Greek letter is two bytes
   snprintf(buf, sizeof(buf), tr(STR_STATS_READ_FORMAT), formatReadingDuration(stats->totalSeconds).c_str());
   std::string line = buf;
 

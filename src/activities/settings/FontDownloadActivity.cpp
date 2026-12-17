@@ -196,7 +196,7 @@ bool FontDownloadActivity::downloadRow(const size_t i) {
 // --- Manifest fetching ---
 
 bool FontDownloadActivity::loadCatalog(const FontInstaller& installer, FontCatalog& out, std::string& baseUrl,
-                                       const char*& error) {
+                                       StrId& error) {
   static constexpr const char* MANIFEST_TMP = "/fonts_manifest.tmp";
   out.clear();
 
@@ -209,7 +209,7 @@ bool FontDownloadActivity::loadCatalog(const FontInstaller& installer, FontCatal
                                                HttpDownloader::TlsPolicy::Verified);
   if (result != HttpDownloader::OK) {
     LOG_ERR("FONT", "Failed to fetch manifest from %s", FONT_MANIFEST_URL);
-    error = "Failed to fetch font list";
+    error = StrId::STR_DOWNLOAD_FAILED;
     Storage.remove(MANIFEST_TMP);
     return false;
   }
@@ -218,7 +218,7 @@ bool FontDownloadActivity::loadCatalog(const FontInstaller& installer, FontCatal
   if (!Storage.openFileForRead("FONT", MANIFEST_TMP, manifestFile)) {
     LOG_ERR("FONT", "Failed to open temp manifest");
     Storage.remove(MANIFEST_TMP);
-    error = "Failed to read font list";
+    error = StrId::STR_SD_CARD_ERROR;
     return false;
   }
 
@@ -233,17 +233,17 @@ bool FontDownloadActivity::loadCatalog(const FontInstaller& installer, FontCatal
 
   if (status == FontManifestStatus::Invalid) {
     LOG_ERR("FONT", "Manifest parse error: %s", reader.failure());
-    error = "Invalid font manifest";
+    error = StrId::STR_SERVER_ERROR;
     return false;
   }
   if (status == FontManifestStatus::UnsupportedVersion) {
     LOG_ERR("FONT", "Unsupported manifest version: %d", reader.version());
-    error = "Unsupported manifest version";
+    error = StrId::STR_SERVER_ERROR;
     return false;
   }
   if (status == FontManifestStatus::OutOfMemory) {
     LOG_ERR("FONT", "Manifest parse error: %s", reader.failure());
-    error = "Failed to read font list";
+    error = StrId::STR_DICT_LOW_MEMORY;
     return false;
   }
 
@@ -267,9 +267,9 @@ bool FontDownloadActivity::loadCatalog(const FontInstaller& installer, FontCatal
 bool FontDownloadActivity::fetchAndParseManifest() {
   // Read aside and swapped in under the lock below: the render task reads families_.
   FontCatalog parsed;
-  const char* error = nullptr;
+  StrId error = StrId::STR_SERVER_ERROR;
   if (!loadCatalog(fontInstaller_, parsed, baseUrl_, error)) {
-    errorMessage_ = error;
+    errorMessage_ = I18N.get(error);
     return false;
   }
 
@@ -491,7 +491,7 @@ void FontDownloadActivity::downloadFamily(int familyIdx) {
     state_ = ERROR;
     pendingErrorAction_ = PendingFontAction::Download;
     downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = "Failed to stash manifest";
+    errorMessage_ = tr(STR_DICT_LOW_MEMORY);
     return;
   }
 
@@ -532,7 +532,7 @@ void FontDownloadActivity::downloadFamily(int familyIdx) {
     RenderLock lock(*this);
     state_ = ERROR;
     pendingErrorAction_ = PendingFontAction::Download;
-    errorMessage_ = "Failed to stash manifest";
+    errorMessage_ = tr(STR_SD_CARD_ERROR);
     return;
   }
   // The list screens drew since the manifest loaded: give their glyph caches back too.
@@ -560,7 +560,7 @@ void FontDownloadActivity::downloadFamily(int familyIdx) {
   if (!restoredOk) {
     state_ = ERROR;
     pendingErrorAction_ = PendingFontAction::Download;
-    errorMessage_ = "Failed to restore manifest";
+    errorMessage_ = tr(STR_SD_CARD_ERROR);
     return;
   }
   families_.swap(restored);
@@ -600,7 +600,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
     state_ = ERROR;
     pendingErrorAction_ = PendingFontAction::Download;
     downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = "Failed to create staging area";
+    errorMessage_ = tr(STR_SD_CARD_ERROR);
     return;
   }
 
@@ -704,7 +704,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
       state_ = ERROR;
       pendingErrorAction_ = PendingFontAction::Download;
       downloadingFamilyIndex_ = familyIdx;
-      errorMessage_ = std::string("Download failed: ") + fileName;
+      errorMessage_ = std::string(tr(STR_DOWNLOAD_FAILED)) + ": " + fileName;
       return;
     }
 
@@ -719,7 +719,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
         state_ = ERROR;
         pendingErrorAction_ = PendingFontAction::Download;
         downloadingFamilyIndex_ = familyIdx;
-        errorMessage_ = std::string("Failed to verify: ") + fileName;
+        errorMessage_ = std::string(tr(STR_SD_CARD_ERROR)) + ": " + fileName;
         return;
       }
       if (actualCrc != expectedCrc32) {
@@ -730,7 +730,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
         state_ = ERROR;
         pendingErrorAction_ = PendingFontAction::Download;
         downloadingFamilyIndex_ = familyIdx;
-        errorMessage_ = std::string("Checksum mismatch: ") + fileName;
+        errorMessage_ = std::string(tr(STR_DOWNLOAD_DAMAGED)) + ": " + fileName;
         return;
       }
     }
@@ -743,7 +743,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
       state_ = ERROR;
       pendingErrorAction_ = PendingFontAction::Download;
       downloadingFamilyIndex_ = familyIdx;
-      errorMessage_ = std::string("Invalid font file: ") + fileName;
+      errorMessage_ = std::string(tr(STR_DOWNLOAD_DAMAGED)) + ": " + fileName;
       return;
     }
   }
@@ -757,7 +757,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
       state_ = ERROR;
       pendingErrorAction_ = PendingFontAction::Download;
       downloadingFamilyIndex_ = familyIdx;
-      errorMessage_ = "Failed to finalize the pack";
+      errorMessage_ = tr(STR_SD_CARD_ERROR);
       return;
     }
     family.setInstalled(0, true);
@@ -779,7 +779,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
     state_ = ERROR;
     pendingErrorAction_ = PendingFontAction::Download;
     downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = "Failed to prepare backup area";
+    errorMessage_ = tr(STR_SD_CARD_ERROR);
     return;
   }
 
@@ -790,7 +790,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
     state_ = ERROR;
     pendingErrorAction_ = PendingFontAction::Download;
     downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = "Failed to replace installed font";
+    errorMessage_ = tr(STR_SD_CARD_ERROR);
     return;
   }
 
@@ -804,7 +804,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
     state_ = ERROR;
     pendingErrorAction_ = PendingFontAction::Download;
     downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = "Failed to finalize font install";
+    errorMessage_ = tr(STR_SD_CARD_ERROR);
     return;
   }
 
@@ -878,16 +878,12 @@ void FontDownloadActivity::deleteFamilyAtIndex(int familyIndex) {
     return;
   }
 
-  std::string message = "Failed to delete font";
-  if (result == FontInstaller::Error::INVALID_FAMILY_NAME) {
-    message = "Invalid font family";
-  }
-
+  LOG_ERR("FONT", "Failed to delete %s (error %d)", families_.name(familyIndex), static_cast<int>(result));
   RenderLock lock(*this);
   state_ = ERROR;
   downloadingFamilyIndex_ = familyIndex;
   pendingErrorAction_ = PendingFontAction::Delete;
-  errorMessage_ = message;
+  errorMessage_ = tr(STR_DELETE_FAILED);
 }
 
 // --- The family list ---

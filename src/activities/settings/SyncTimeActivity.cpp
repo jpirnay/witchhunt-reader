@@ -15,6 +15,7 @@
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "components/BookProgressPresentation.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/BackgroundSyncWait.h"
@@ -47,11 +48,11 @@ static void formatElapsed(char* buf, size_t bufSize, int32_t totalSeconds) {
   int32_t mins = (totalSeconds % 3600) / 60;
 
   if (days > 0) {
-    snprintf(buf, bufSize, "%ldd %ldh ago", (long)days, (long)hours);
+    snprintf(buf, bufSize, "%ldd %ldh", (long)days, (long)hours);
   } else if (hours > 0) {
-    snprintf(buf, bufSize, "%ldh %ldm ago", (long)hours, (long)mins);
+    snprintf(buf, bufSize, "%ldh %ldm", (long)hours, (long)mins);
   } else {
-    snprintf(buf, bufSize, "%ldm ago", (long)mins);
+    snprintf(buf, bufSize, "%ldm", (long)mins);
   }
 }
 
@@ -226,7 +227,7 @@ void SyncTimeActivity::render(RenderLock&&) {
         snprintf(driftStr, sizeof(driftStr), tr(STR_CLOCK_DRIFT), driftFmt);
       }
     } else {
-      snprintf(driftStr, sizeof(driftStr), tr(STR_CLOCK_DRIFT), "N/A");
+      snprintf(driftStr, sizeof(driftStr), tr(STR_CLOCK_DRIFT), tr(STR_READING_STATS_UNKNOWN));
     }
     y += 30;
     renderer.drawCenteredText(UI_10_FONT_ID, y, driftStr);
@@ -234,8 +235,9 @@ void SyncTimeActivity::render(RenderLock&&) {
     if (elapsedSinceSync > 0) {
       char elapsedFmt[24];
       formatElapsed(elapsedFmt, sizeof(elapsedFmt), elapsedSinceSync);
-      char lastSyncStr[48];
-      snprintf(lastSyncStr, sizeof(lastSyncStr), tr(STR_LAST_NTP_SYNC), elapsedFmt);
+      char lastSyncStr[80];  // a Cyrillic or Greek letter is two bytes
+      snprintf(lastSyncStr, sizeof(lastSyncStr), tr(STR_LAST_NTP_SYNC),
+               BookProgressPresentation::formatTimeAgo(elapsedFmt).c_str());
       y += 25;
       renderer.drawCenteredText(UI_10_FONT_ID, y, lastSyncStr);
     }

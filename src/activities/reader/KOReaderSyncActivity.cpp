@@ -31,6 +31,7 @@
 #include "fontIds.h"
 #include "network/BackgroundSyncWait.h"
 #include "network/WifiSessionEnd.h"
+#include "util/KOReaderFailureText.h"
 #include "util/PrintfDouble.h"
 
 namespace {
@@ -296,12 +297,7 @@ bool KOReaderSyncActivity::handleAutoPushPreflight() {
     {
       RenderLock lock(*this);
       state = SYNC_FAILED;
-      statusMessage = KOReaderSyncClient::errorString(warmupResult);
-      const char* detail = KOReaderSyncClient::lastFailureDetail();
-      if (detail && detail[0]) {
-        statusMessage += " — ";
-        statusMessage += detail;
-      }
+      statusMessage = koreaderFailureText(warmupResult);
     }
     requestUpdate(true);
     return false;
@@ -404,12 +400,7 @@ void KOReaderSyncActivity::performFetchAndCompare() {
     {
       RenderLock lock(*this);
       state = SYNC_FAILED;
-      statusMessage = KOReaderSyncClient::errorString(result);
-      const char* detail = KOReaderSyncClient::lastFailureDetail();
-      if (detail && detail[0]) {
-        statusMessage += " — ";
-        statusMessage += detail;
-      }
+      statusMessage = koreaderFailureText(result);
     }
     requestUpdate(true);
     return;
@@ -634,12 +625,7 @@ void KOReaderSyncActivity::performUpload() {
       state = SYNC_FAILED;
       // Combine the short category label with the rich diagnostic so users (and bug
       // reports) can tell network/TLS/server/heap failures apart at a glance.
-      statusMessage = KOReaderSyncClient::errorString(result);
-      const char* detail = KOReaderSyncClient::lastFailureDetail();
-      if (detail && detail[0]) {
-        statusMessage += " — ";
-        statusMessage += detail;
-      }
+      statusMessage = koreaderFailureText(result);
     }
     requestUpdate();
     return;

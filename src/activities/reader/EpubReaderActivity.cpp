@@ -373,8 +373,6 @@ constexpr uint32_t AA_SETTLE_POLL_MS = 5;
 constexpr const char* LINK_STACK_FILE = "/linkstack.bin";
 
 constexpr uint8_t TRUNCATED_SECTION_HINT_RENDER_COUNT = 2;
-constexpr const char* TRUNCATED_SECTION_HINT_LINE_1 = "Chapter may be truncated (low memory).";
-constexpr const char* TRUNCATED_SECTION_HINT_LINE_2 = "Try: No embedded style | No images | AA Off";
 
 // --- Heap-gate instrumentation (temporary; heap/gate-rederivation branch) --------------------
 // The reader path has ~8 free/contig floors (PRE_RENDER_, BG_BUILD_*, IN_PLACE_BUILD_*,
@@ -7282,20 +7280,30 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   renderStatusBar();
   if (showTruncatedSectionHintThisRender) {
     const int hintX = orientedMarginLeft + 4;
-    const int hintY1 = contentTop + 4;
-    const int hintY2 = hintY1 + 20;
+    const int hintY = contentTop + 4;
     const int maxWidth = std::max(0, renderer.getScreenWidth() - orientedMarginLeft - orientedMarginRight - 8);
+    // The settings by the names their rows have, so they can be found.
+    char advice[192];
+    snprintf(advice, sizeof(advice), tr(STR_TURN_OFF_HINT), tr(STR_EMBEDDED_STYLE), tr(STR_IMAGES), tr(STR_TEXT_AA));
+    const auto what = renderer.wrappedText(UI_10_FONT_ID, tr(STR_CHAPTER_CUT_SHORT), maxWidth, 2, EpdFontFamily::BOLD);
+    const auto remedy = renderer.wrappedText(UI_10_FONT_ID, advice, maxWidth, 2);
+    const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
     // Clear a dedicated band so the hint stays readable over any page content.
     const int boxX = hintX - 2;
-    const int boxY = hintY1 - 2;
+    const int boxY = hintY - 2;
     const int boxW = maxWidth + 4;
-    const int boxH = 44;
+    const int boxH = static_cast<int>(what.size() + remedy.size()) * lineHeight + 4;
     renderer.fillRect(boxX, boxY, boxW, boxH, false);
     renderer.drawRect(boxX, boxY, boxW, boxH, true);
-    const std::string line1 = renderer.truncatedText(UI_10_FONT_ID, TRUNCATED_SECTION_HINT_LINE_1, maxWidth);
-    const std::string line2 = renderer.truncatedText(UI_10_FONT_ID, TRUNCATED_SECTION_HINT_LINE_2, maxWidth);
-    renderer.drawText(UI_10_FONT_ID, hintX, hintY1, line1.c_str(), true, EpdFontFamily::BOLD);
-    renderer.drawText(UI_10_FONT_ID, hintX, hintY2, line2.c_str(), true);
+    int y = hintY;
+    for (const auto& line : what) {
+      renderer.drawText(UI_10_FONT_ID, hintX, y, line.c_str(), true, EpdFontFamily::BOLD);
+      y += lineHeight;
+    }
+    for (const auto& line : remedy) {
+      renderer.drawText(UI_10_FONT_ID, hintX, y, line.c_str(), true);
+      y += lineHeight;
+    }
   }
   drawBookSearchOverlay(*page, orientedMarginLeft, contentTop);
   drawLiveOverlayOverPage(*page, contentTop, /*redrawWhenBuilt=*/false);
