@@ -38,6 +38,7 @@ CJK_UI_LANGUAGES = {
     "ZH": ("zh", "SimplifiedChinese/NotoSansCJKsc-Regular.otf"),
     "JA": ("ja", "Japanese/NotoSansCJKjp-Regular.otf"),
     "KO": ("ko", "Korean/NotoSansCJKkr-Regular.otf"),
+    "ZT": ("zt", "TraditionalChinese/NotoSansCJKtc-Regular.otf"),
 }
 
 
