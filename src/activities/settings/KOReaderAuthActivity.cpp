@@ -17,6 +17,7 @@
 #include "fontIds.h"
 #include "network/BackgroundSyncWait.h"
 #include "network/WifiSessionEnd.h"
+#include "util/KOReaderFailureText.h"
 
 void KOReaderAuthActivity::onWifiSelectionComplete(const bool success) {
   if (!success) {
@@ -76,12 +77,7 @@ void KOReaderAuthActivity::performAuthentication() {
       statusMessage = tr(STR_AUTH_SUCCESS);
     } else {
       state = FAILED;
-      errorMessage = KOReaderSyncClient::errorString(result);
-      const char* detail = KOReaderSyncClient::lastFailureDetail();
-      if (detail && detail[0]) {
-        errorMessage += " — ";
-        errorMessage += detail;
-      }
+      errorMessage = koreaderFailureText(result);
     }
   }
   requestUpdate();
@@ -97,15 +93,9 @@ void KOReaderAuthActivity::performRegistration() {
       statusMessage = tr(STR_REGISTER_SUCCESS);
     } else if (result == KOReaderSyncClient::USER_EXISTS) {
       state = USER_EXISTS;
-      errorMessage = KOReaderSyncClient::errorString(result);
     } else {
       state = FAILED;
-      errorMessage = KOReaderSyncClient::errorString(result);
-      const char* detail = KOReaderSyncClient::lastFailureDetail();
-      if (detail && detail[0]) {
-        errorMessage += " — ";
-        errorMessage += detail;
-      }
+      errorMessage = koreaderFailureText(result);
     }
   }
   requestUpdate();
@@ -173,7 +163,6 @@ void KOReaderAuthActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_10_FONT_ID, top + height + 10, tr(STR_SYNC_READY));
   } else if (state == USER_EXISTS) {
     renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_USERNAME_TAKEN), true, EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, top + height + 10, errorMessage.c_str());
   } else if (state == FAILED) {
     const char* failedMsg = (mode == Mode::REGISTER) ? tr(STR_REGISTER_FAILED) : tr(STR_AUTH_FAILED);
     renderer.drawCenteredText(UI_10_FONT_ID, top, failedMsg, true, EpdFontFamily::BOLD);
