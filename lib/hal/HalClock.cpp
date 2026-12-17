@@ -10,15 +10,18 @@
 #include <WiFiUdp.h>
 #include <Wire.h>  // Needed for I2C communication with the RTC
 #include <esp_private/esp_clk.h>
+#include <esp_rom_sys.h>
 #include <esp_sntp.h>
+#include <esp_system.h>
+#include <esp_timer.h>
+#include <soc/rtc.h>
 #include <sys/time.h>
 #include <time.h>
 
 #include <cstdlib>
 #include <cstring>
 
-#include "ClockDrift.h"
-#include "FloatBits.h"
+#include "ClockKeep.h"
 #include "HalI2cBus.h"
 
 // ---- RTC / I2C configuration ----------------------------------------------
@@ -58,33 +61,16 @@ static time_t timegm_compat(const struct tm* tm) {
   return days * 86400 + tm->tm_hour * 3600 + tm->tm_min * 60 + tm->tm_sec;
 }
 
-// ---- RTC-memory state (survives deep sleep, not cold boot) ----------------
+// ---- The software clock (a board without a clock chip: the X4) ------------
 
-// The snapshot's layout. The temperature is hundredths of a degree in an int32_t; the previous magic marks a snapshot
-// from firmware that kept it as a float, which rtcValid() still reads (an update's reboot keeps RTC memory).
-static constexpr uint32_t CLOCK_RTC_MAGIC = 0xC10C4B1E;
-static constexpr uint32_t CLOCK_RTC_MAGIC_FLOAT_TEMP = 0xC10C4B1D;
-// Set when the LP timer will KEEP RUNNING from this capture until the next restore(), so the
-// elapsed-time correction in restore() is usable. That is true for every reboot (a CPU reset
-// leaves the RTC domain running) and for a deep sleep that holds the clock rail up; it is false
-// only for a deep sleep that powers the rail down (X3, or useClock off).
-//
-// Previously named ..._LP_VALID and set only from saveBeforeSleep(), which made it mean "the LP
-// timer survives the upcoming SLEEP". restore() reads it as "the LP timer is usable NOW", and
-// those differ for a reboot -- which is how syncNtp()'s capture(false) came to strand the clock
-// on the uncorrected NVS path after every silent restart.
-static constexpr uint32_t CLOCK_RTC_FLAG_LP_CONTINUOUS = 0x00000001u;
+// While the chip runs, the IDF keeps the wall clock on the crystal and nothing here corrects it. Across a reset or a
+// deep sleep the clock is this anchor plus the RTC counter's ticks since (ClockKeep.h). RTC memory survives both and
+// is lost with the power. Never valid where the board's clock chip answers: the chip keeps the time there.
+RTC_NOINIT_ATTR static clock_keep::Snapshot clockSnapshot;
 
-// The temperature drift model (about 2 minutes a day per degree C off the captured temperature, first-order, over the
-// interval) is in ClockDrift.h, in integers: the C3 has no FPU.
-
-RTC_NOINIT_ATTR static uint32_t rtcClockMagic;
-RTC_NOINIT_ATTR static uint32_t rtcClockFlags;
-RTC_NOINIT_ATTR static time_t rtcEpoch;       // last-known unix epoch
-RTC_NOINIT_ATTR static uint64_t rtcLpTimeUs;  // esp_clk_rtc_time() at capture
-RTC_NOINIT_ATTR static uint32_t rtcSlowCal;   // esp_clk_slowclk_cal_get() at capture
-RTC_NOINIT_ATTR static int32_t rtcTempCenti;  // chip temperature at capture, 0.01 C (clock_drift::kTempUnknown)
-RTC_NOINIT_ATTR static uint32_t rtcStateChecksum;
+// What noteWake() read at the top of setup(), and esp_timer at that reading.
+static clock_keep::Wake bootWake = {};
+static int64_t bootWakeTimerUs = 0;
 
 static bool clockApproximate = true;
 
@@ -109,27 +95,14 @@ static void noteNtpFailure() {
 }
 
 // How long the deep sleep that this boot woke from lasted, in seconds; 0 when it
-// cannot be established. Set once by restore(), reported on the System Information
-// screen. Only the two authoritative restore paths can produce it: the DS3231 and
-// the LP-timer correction both give a wall clock derived independently of the
-// sleep-entry epoch, so the difference between them is real elapsed time. The
-// cold-boot NVS path sets the clock FROM that same epoch, so its difference is
-// zero by construction and tells us nothing.
+// cannot be established. Set once per boot, reported on the System Information
+// screen. Only what ran through the sleep can produce it: the hardware RTC, or
+// the tick counter of a sealed sleep. The cold-boot NVS path sets the clock FROM
+// the sleep-entry epoch, so it has nothing to measure.
 static uint32_t lastSleepSec = 0;
 // Sanity bound on the above, shared by both paths: a year. Anything larger means
-// a stale NVS epoch or a corrupt snapshot, not a real sleep.
+// a stale NVS epoch, not a real sleep.
 static constexpr int64_t MAX_PLAUSIBLE_SLEEP_S = 365LL * 24 * 3600;
-
-// Drift correction scale factor (learned from NTP sync results), in millionths.
-//
-// Raw temp drift model uses 2 min/day/°C -> factor = 120/86400. This is a
-// generic base model. The actual board may behave a bit differently. On each
-// NTP sync we estimate how the local clock error compares to the model and
-// update this scale factor slightly to converge toward real world behavior.
-//
-// clock_drift::kScaleOne means we trust 2 min/day/°C exactly. If the device is
-// slower/faster than that, NTP drift calibration adjusts this factor.
-static int32_t rtcDriftScaleMicro = clock_drift::kScaleOne;
 
 static unsigned long lastPeriodicUpdateMs = 0;
 static constexpr unsigned long PERIODIC_UPDATE_INTERVAL_MS = 10UL * 60UL * 1000UL;
@@ -143,15 +116,12 @@ static constexpr int64_t STALE_THRESHOLD_S = 72 * 3600;  // 72 hours
 static constexpr char NVS_NAMESPACE[] = "halclock";
 static constexpr char NVS_KEY[] = "epoch";
 static constexpr char NVS_SYNC_KEY[] = "lastsync";
-// The learned drift scale (millionths) and the temperature at the last NTP sync or sleep (hundredths of a degree), as
-// int32. Firmware before the integer clock wrote both as floats under the *_FLOAT_KEY names: read when the integer key
-// is missing, never written. Both are four-byte blobs, as the floats were: Preferences' putInt() would link its
-// separate int path, about 400 bytes, for two values.
-static constexpr char NVS_DRIFT_KEY[] = "driftmicro";
-static constexpr char NVS_TEMP_KEY[] = "lasttempcc";
-static constexpr char NVS_DRIFT_FLOAT_KEY[] = "driftcoef";
-static constexpr char NVS_TEMP_FLOAT_KEY[] = "lasttemp";
-// Sleep-entry epoch, written by capture() and CONSUMED (zeroed) by restore().
+// The rate of the deep sleeps (ppb, int32), as the NTP syncs trimmed it. A four-byte blob: Preferences'
+// putInt() would link its separate int path, about 400 bytes, for one value.
+static constexpr char NVS_SLEEP_RATE_KEY[] = "sleeprate";
+// Left over from the temperature drift model ("driftmicro", "lasttempcc", before them "driftcoef", "lasttemp"): not
+// read or written any more.
+// Sleep-entry epoch, written by saveBeforeSleep() and CONSUMED (zeroed) by restore().
 // Deliberately not NVS_KEY: that one is the clock's cold-boot fallback and must
 // survive, whereas this must not. Consuming it is what makes the reported
 // duration a sleep length rather than "time since the last sleep began" — the
@@ -170,63 +140,28 @@ static void nvsWrite(time_t epoch) {
   }
 }
 
-// One NVS value: the int32 under `key`, else the float older firmware stored under `floatKey` times `scale`, else
-// `fallback`. A stored float that is not a number (or not one int32 holds) reads as `notANumber`.
-static int32_t nvsReadFixed(Preferences& prefs, const char* key, const char* floatKey, const int32_t scale,
-                            const int32_t fallback, const int32_t notANumber) {
-  if (prefs.isKey(key)) {
+// The learned sleep rate (ClockKeep.h), or the default while none is stored.
+static int32_t nvsReadSleepRate() {
+  int32_t rate = clock_keep::kDefaultSleepRatePpb;
+  Preferences prefs;
+  if (prefs.begin(NVS_NAMESPACE, true)) {
     int32_t stored = 0;
-    return prefs.getBytes(key, &stored, sizeof(stored)) == sizeof(stored) ? stored : fallback;
+    if (prefs.isKey(NVS_SLEEP_RATE_KEY) &&
+        prefs.getBytes(NVS_SLEEP_RATE_KEY, &stored, sizeof(stored)) == sizeof(stored) &&
+        stored >= -clock_keep::kMaxRatePpb && stored <= clock_keep::kMaxRatePpb) {
+      rate = stored;
+    }
+    prefs.end();
   }
-  uint32_t bits = 0;
-  if (!prefs.isKey(floatKey) || prefs.getBytes(floatKey, &bits, sizeof(bits)) != sizeof(bits)) {
-    return fallback;
-  }
-  int32_t value = 0;
-  return fixedFromFloatBits(bits, scale, value) ? value : notANumber;
+  return rate;
 }
 
-static void nvsWriteDriftScale(const int32_t scaleMicro) {
+static void nvsWriteSleepRate(const int32_t ratePpb) {
   Preferences prefs;
   if (prefs.begin(NVS_NAMESPACE, false)) {
-    prefs.putBytes(NVS_DRIFT_KEY, &scaleMicro, sizeof(scaleMicro));
+    prefs.putBytes(NVS_SLEEP_RATE_KEY, &ratePpb, sizeof(ratePpb));
     prefs.end();
   }
-}
-
-static int32_t nvsReadDriftScale() {
-  Preferences prefs;
-  int32_t result = clock_drift::kScaleOne;
-  if (prefs.begin(NVS_NAMESPACE, true)) {
-    result = nvsReadFixed(prefs, NVS_DRIFT_KEY, NVS_DRIFT_FLOAT_KEY, clock_drift::kScaleOne, clock_drift::kScaleOne,
-                          clock_drift::kScaleOne);
-    prefs.end();
-  }
-  // Guard against out-of-range values from corrupted NVS.
-  if (result < clock_drift::kScaleMin || result > clock_drift::kScaleMax) {
-    result = clock_drift::kScaleOne;
-  }
-  return result;
-}
-
-static void nvsWriteLastSyncTemp(const int32_t tempCenti) {
-  Preferences prefs;
-  if (prefs.begin(NVS_NAMESPACE, false)) {
-    prefs.putBytes(NVS_TEMP_KEY, &tempCenti, sizeof(tempCenti));
-    prefs.end();
-  }
-}
-
-// clock_drift::kTempUnknown when none is stored: never was, stored as 0 (a failed read), or dropped by a sleep that
-// lost the time (saveBeforeSleep()).
-static int32_t nvsReadLastSyncTemp() {
-  Preferences prefs;
-  int32_t result = 0;
-  if (prefs.begin(NVS_NAMESPACE, true)) {
-    result = nvsReadFixed(prefs, NVS_TEMP_KEY, NVS_TEMP_FLOAT_KEY, 100, 0, clock_drift::kTempUnknown);
-    prefs.end();
-  }
-  return result != 0 ? result : clock_drift::kTempUnknown;
 }
 
 static void nvsWriteSyncTime(time_t syncEpoch) {
@@ -306,7 +241,6 @@ static void applyStoredTimezone() {
 // ---- internal helpers -----------------------------------------------------
 
 static bool initExternalRTC();
-static int32_t readExternalTempCenti();
 
 // The SDK RTC driver. Function-local so it is constructed on first use rather than
 // during static init, where the I2C bus is not up yet. Only reached when
@@ -318,31 +252,11 @@ static freeink::Rtc& externalRtc() {
 
 // Every RTC but the DS3231, which predates the driver and stays inline (the X3's
 // device-validated path). By exclusion on purpose: hasHardwareRtc() is true for any type a
-// profile declares and takes the LP-timer fallback away, so a type left out here would leave
+// profile declares and takes the software clock's sleep away, so a type left out here would leave
 // that board with no clock at all across a sleep.
 static bool rtcUsesSdkDriver() {
   const auto type = HalCapabilities::rtcType();
   return type != BoardConfig::RtcType::None && type != BoardConfig::RtcType::Ds3231;
-}
-
-// Hundredths of a degree C, or clock_drift::kTempUnknown.
-static int32_t readChipTemperatureCenti() {
-  // ESP32 and ESP32-C3 use the internal ADC temperature sensor.
-  //
-  // Specifically Ds3231, not merely "an external RTC is present": the DS3231
-  // carries a temperature register at 0x11 and the PCF8563 family carries no
-  // temperature sensor at all, so widening this with the RTC gate would read a
-  // nonexistent register and report noise as the device temperature.
-  if (HalCapabilities::rtcType() == BoardConfig::RtcType::Ds3231 && initExternalRTC()) {
-    return readExternalTempCenti();
-  }
-  // The IDF sensor reports a float (NaN when the read failed). Taken from its bits: the one conversion where it
-  // enters, with no soft-float call.
-  const float celsius = temperatureRead();
-  uint32_t bits = 0;
-  memcpy(&bits, &celsius, sizeof(bits));
-  int32_t centi = 0;
-  return fixedFromFloatBits(bits, 100, centi) ? centi : clock_drift::kTempUnknown;
 }
 
 // ---- New internal helpers for DS3231 ---------------------------------------
@@ -458,171 +372,103 @@ static time_t readExternalRTC() {
   return timegm_compat(&timeinfo);
 }
 
-// Read temperature (Register 0x11), in hundredths of a degree: a signed whole degree and quarters in the top two bits
-// of the second byte.
-static int32_t readExternalTempCenti() {
-  Wire.beginTransmission(ds3231Address());
-  Wire.write(0x11);
-  if (Wire.endTransmission() != 0) {
-    return 0;
-  }
-
-  int count = Wire.requestFrom(ds3231Address(), (uint8_t)2);
-  if (count < 2) {
-    return 0;
-  }
-
-  int8_t msb = Wire.read();
-  uint8_t lsb = Wire.read();
-  return msb * 100 + (lsb >> 6) * 25;
-}
-
-// ----
-
 static void setSystemClock(time_t epoch) {
   struct timeval tv = {};
   tv.tv_sec = epoch;
   settimeofday(&tv, nullptr);
 }
 
-// The wall clock in microseconds, and setting it so: the LP-timer paths below keep the fraction a whole-second
-// setSystemClock() drops (clock_drift, "The wall clock to the microsecond"). `epochUs` is 0 or more.
+// The wall clock in microseconds, and setting it so: setSystemClock() drops the fraction of a second. `epochUs` is 0 or
+// more.
 static int64_t wallClockUs() {
   struct timeval tv = {};
   gettimeofday(&tv, nullptr);
-  return static_cast<int64_t>(tv.tv_sec) * clock_drift::kUsPerSecond + tv.tv_usec;
+  return static_cast<int64_t>(tv.tv_sec) * clock_keep::kUsPerSecond + tv.tv_usec;
 }
 
 static void setSystemClockUs(const int64_t epochUs) {
   struct timeval tv = {};
-  tv.tv_sec = static_cast<time_t>(epochUs / clock_drift::kUsPerSecond);
-  tv.tv_usec = static_cast<suseconds_t>(epochUs % clock_drift::kUsPerSecond);
+  tv.tv_sec = static_cast<time_t>(epochUs / clock_keep::kUsPerSecond);
+  tv.tv_usec = static_cast<suseconds_t>(epochUs % clock_keep::kUsPerSecond);
   settimeofday(&tv, nullptr);
 }
 
-// The snapshot's epoch and LP time, as clock_drift::anchorAt() pairs them.
-static void anchorSnapshot(const int64_t epochUs, const uint64_t lpUs) {
-  const clock_drift::Anchor anchor = clock_drift::anchorAt(epochUs, lpUs);
-  rtcEpoch = static_cast<time_t>(anchor.epochSec);
-  rtcLpTimeUs = anchor.lpUs;
-}
-
-static uint32_t fnv1a32Append(uint32_t hash, const void* data, size_t len) {
-  const auto* bytes = static_cast<const uint8_t*>(data);
-  for (size_t i = 0; i < len; ++i) {
-    hash ^= bytes[i];
-    hash *= 16777619u;
-  }
-  return hash;
-}
-
-static uint32_t computeRtcStateChecksum() {
-  uint32_t hash = 2166136261u;
-  hash = fnv1a32Append(hash, &rtcClockFlags, sizeof(rtcClockFlags));
-  hash = fnv1a32Append(hash, &rtcEpoch, sizeof(rtcEpoch));
-  hash = fnv1a32Append(hash, &rtcLpTimeUs, sizeof(rtcLpTimeUs));
-  hash = fnv1a32Append(hash, &rtcSlowCal, sizeof(rtcSlowCal));
-  hash = fnv1a32Append(hash, &rtcTempCenti, sizeof(rtcTempCenti));
-  return hash;
-}
-
-static bool rtcStateLooksSane() {
-  // Broad sanity window: reject obviously invalid RTC values only.
-  static constexpr time_t MIN_EPOCH = 1577836800;  // 2020-01-01 UTC
-  static constexpr time_t MAX_EPOCH = 7258118400;  // 2200-01-01 UTC
-
-  if (rtcEpoch < MIN_EPOCH || rtcEpoch > MAX_EPOCH) {
-    return false;
-  }
-  if (rtcLpTimeUs == 0 || rtcSlowCal == 0) {
-    return false;
-  }
-  return clock_drift::temperatureSane(rtcTempCenti);
-}
-
-// Also converts, in place, a snapshot from firmware that kept the temperature as a float.
-static bool rtcValid() {
-  const bool floatTemp = rtcClockMagic == CLOCK_RTC_MAGIC_FLOAT_TEMP;
-  if (rtcClockMagic != CLOCK_RTC_MAGIC && !floatTemp) {
-    return false;
-  }
-
-  // Backward compatibility: older firmware snapshots had no checksum. The checksum covers the temperature's four
-  // bytes whatever they hold, so a float snapshot checks before its temperature is converted.
-  if (rtcStateChecksum != 0 && rtcStateChecksum != computeRtcStateChecksum()) {
-    return false;
-  }
-
-  if (floatTemp) {
-    uint32_t bits = 0;
-    memcpy(&bits, &rtcTempCenti, sizeof(bits));
-    int32_t centi = 0;
-    // NaN or infinity: the float check rejected those too.
-    if (!fixedFromFloatBits(bits, 100, centi)) {
+// Whether the reset left the RTC domain alone, and with it the tick counter.
+static bool rtcDomainKept() {
+  switch (esp_rom_get_reset_reason(0)) {
+    case RESET_REASON_CHIP_POWER_ON:
+    case RESET_REASON_SYS_RTC_WDT:
+    case RESET_REASON_SYS_SUPER_WDT:
+    case RESET_REASON_SYS_CLK_GLITCH:
       return false;
-    }
-    const bool hadChecksum = rtcStateChecksum != 0;
-    rtcTempCenti = centi;
-    rtcClockMagic = CLOCK_RTC_MAGIC;
-    if (hadChecksum) {
-      rtcStateChecksum = computeRtcStateChecksum();
-    }
+    default:
+      return true;
   }
-
-  return rtcStateLooksSane();
 }
 
-/// Compute temperature-corrected elapsed microseconds from LP timer delta.
-/// Uses the trapezoidal rule (average of start + end temperature) as a
-/// first-order approximation of the temperature integral over the interval
-/// (clock_drift::ratePpb()). False when either temperature is unknown: there is
-/// no correction to make, as the float model's NaN had none.
-static bool computeCorrectedElapsedUs(uint64_t lpNow, int32_t tempNowCenti, uint64_t& correctedUs) {
-  // A plain difference, deliberately not rescaled for a calibration change. esp_clk_rtc_time() is
-  // not ticks x current calibration: IDF converts each stretch of ticks with the calibration in
-  // force at the time and keeps the running total in RTC memory, and esp_clk_slowclk_cal_set()
-  // folds the old stretch in first, so the value stays monotonic across a boot's recalibration.
-  //
-  // This used to multiply the whole stored total by calNow / rtcSlowCal, re-weighting everything
-  // since power-on by one boot's calibration wobble. On a Murphy, one restart 8 s after an NTP sync
-  // overshot lpNow by 1071 s: the subtraction wrapped to raw=18446744072638.230s, restore() threw
-  // the correction away and the clock stepped back to the capture epoch. Where it did not wrap, the
-  // error went into the clock unnoticed, in either direction: that Murphy also ended up 7 min fast.
-  //
-  // Both callers have already established lpNow > rtcLpTimeUs, so this cannot wrap.
-  const uint64_t elapsedUs = lpNow - rtcLpTimeUs;
-
-  // ESP32 RC oscillator has a positive temperature coefficient: it runs faster
-  // when hotter, causing the LP timer to over-count. To recover true elapsed
-  // time we must REDUCE the raw LP-derived time when the device is warmer
-  // than at capture (and INCREASE it when cooler): the rate is positive when
-  // it cooled down.
-  if (rtcTempCenti == clock_drift::kTempUnknown || tempNowCenti == clock_drift::kTempUnknown) {
-    LOG_DBG("CLK", "Drift calc: temperature unknown (start %ld, now %ld), raw=%lluus", static_cast<long>(rtcTempCenti),
-            static_cast<long>(tempNowCenti), static_cast<unsigned long long>(elapsedUs));
-    return false;
-  }
-  const int32_t ppb = clock_drift::ratePpb(rtcTempCenti, tempNowCenti, rtcDriftScaleMicro);
-  correctedUs = clock_drift::correctedUs(elapsedUs, ppb);
-
-  LOG_DBG("CLK", "Drift calc: startT=%ld nowT=%ld (0.01C) rate=%ldppb raw=%lluus corr=%lluus",
-          static_cast<long>(rtcTempCenti), static_cast<long>(tempNowCenti), static_cast<long>(ppb),
-          static_cast<unsigned long long>(elapsedUs), static_cast<unsigned long long>(correctedUs));
-  return true;
+// Anchors the software clock where it stands now.
+static void anchorClock(const clock_keep::Known known) {
+  const int32_t ratePpb = clock_keep::snapshotValid(clockSnapshot) ? clockSnapshot.sleepRatePpb : nvsReadSleepRate();
+  const int64_t wallUs = wallClockUs();
+  clockSnapshot = clock_keep::anchored(clockSnapshot, wallUs, rtc_time_get(), ratePpb, known);
 }
 
-/// Capture current time + LP timer into RTC memory, and epoch into NVS.
-/// `lpContinuous`: will the LP timer keep running until the next restore()? See the flag.
-static void capture(bool lpContinuous) {
-  const int64_t nowUs = wallClockUs();
-  anchorSnapshot(nowUs, esp_clk_rtc_time());
-  rtcSlowCal = esp_clk_slowclk_cal_get();
-  rtcTempCenti = readChipTemperatureCenti();
-  rtcClockMagic = CLOCK_RTC_MAGIC;
-  rtcClockFlags = lpContinuous ? CLOCK_RTC_FLAG_LP_CONTINUOUS : 0;
-  rtcStateChecksum = computeRtcStateChecksum();
-  nvsWrite(rtcEpoch);
-  nvsWriteSleepMark(rtcEpoch);
+// NTP has set the clock to `ntpUs` and found it `errorUs` ahead: trims the sleep rate by what the sleeps since the last
+// sync left over, and starts the next interval.
+static void anchorAfterNtp(const int64_t ntpUs, const int64_t errorUs) {
+  clock_keep::LearnResult learned;
+  if (clock_keep::snapshotValid(clockSnapshot) && clockSnapshot.syncWallUs > 0) {
+    const int64_t intervalUs = ntpUs - clockSnapshot.syncWallUs;
+    const auto deepSleptUs = static_cast<int64_t>(clockSnapshot.deepSleptUs);
+    learned = clock_keep::learnSleepRate(clockSnapshot.sleepRatePpb, errorUs, intervalUs, deepSleptUs);
+    LOG_INF("CLK", "%lld s since the last sync, %lld s of them in %lu stretches of deep sleep: rate %ld -> %ld ppb",
+            static_cast<long long>(intervalUs / clock_keep::kUsPerSecond),
+            static_cast<long long>(deepSleptUs / clock_keep::kUsPerSecond),
+            static_cast<unsigned long>(clockSnapshot.stretches), static_cast<long>(clockSnapshot.sleepRatePpb),
+            static_cast<long>(learned.ratePpb));
+  }
+  anchorClock(clock_keep::Known::TimeOfDay);
+  const bool trimmed = learned.verdict == clock_keep::Learned::Updated;
+  clock_keep::markSynced(clockSnapshot, ntpUs, trimmed ? learned.ratePpb : clockSnapshot.sleepRatePpb);
+  if (trimmed && clock_keep::rateWorthWriting(nvsReadSleepRate(), learned.ratePpb)) nvsWriteSleepRate(learned.ratePpb);
+}
+
+static void reanchorClock() {
+  if (clock_keep::snapshotValid(clockSnapshot)) anchorClock(clock_keep::Known::AsBefore);
+}
+
+// Sets the clock from the snapshot, once per boot: from restore(), or from a boot that goes back to sleep before it
+// (saveBeforeSleep(), takeUpBetweenStretches()). A second call does nothing and returns TimeLost.
+static clock_keep::Restored continueFromSnapshot() {
+  static bool done = false;
+  if (done) return {};
+  done = true;
+  const clock_keep::Restored r = clock_keep::takeUp(clockSnapshot, bootWake);
+  if (r.kind == clock_keep::Restore::TimeLost) return r;
+  setSystemClockUs(r.wallUs + (esp_timer_get_time() - bootWakeTimerUs));
+  return r;
+}
+
+// The clock stands on an epoch seeded from NVS after the time was lost: what it may be used for. Too old to show counts
+// from the last NTP sync, so a restart of such a boot answers as the boot did.
+static void setLowerBoundAuthority(const time_t epoch) {
+  const time_t lastSync = nvsReadSyncTime();
+  clockStaleRestore = lastSync > 0 && (epoch - lastSync) > STALE_THRESHOLD_S;
+  clockSource = clockStaleRestore ? clock_authority::Source::NvsStaleRestore : clock_authority::Source::NvsRestore;
+  if (!clockStaleRestore) return;
+  // Previously this returned, leaving the clock at 1970. That protected the DISPLAY from
+  // showing a badly drifted time, which is right -- but it threw the value away for everyone
+  // else, and on these RTC-less boards the machine uses care more than the UI does. A stale
+  // epoch is still a sound lower bound: it cannot make a certificate's notBefore look
+  // unreached (which 1970 does, and which stops the whole TLS trust store from loading), and
+  // it keeps cache TTLs and session timestamps in the right century.
+  //
+  // So the clock is set and only the authority dropped: clockStaleRestore suppresses the time of
+  // day in the UI until an NTP sync replaces it.
+  LOG_ERR("CLK",
+          "NVS epoch %lld is stale (last NTP sync %lld, %lld h ago); using it as a lower bound, "
+          "not for display",
+          (long long)epoch, (long long)lastSync, (long long)((epoch - lastSync) / 3600));
 }
 
 // ---- public API -----------------------------------------------------------
@@ -837,7 +683,7 @@ bool quickSntpQuery(const IPAddress* targets, size_t targetCount, int64_t& outEp
     // And its fraction, bytes 44..47: setting the second alone put the clock up to a second behind.
     const uint32_t ntpFraction = (static_cast<uint32_t>(reply[44]) << 24) | (static_cast<uint32_t>(reply[45]) << 16) |
                                  (static_cast<uint32_t>(reply[46]) << 8) | static_cast<uint32_t>(reply[47]);
-    outEpochUs = static_cast<int64_t>(epoch) * clock_drift::kUsPerSecond + clock_drift::ntpFractionUs(ntpFraction);
+    outEpochUs = static_cast<int64_t>(epoch) * clock_keep::kUsPerSecond + clock_keep::ntpFractionUs(ntpFraction);
     outSource = udp.remoteIP();
     udp.stop();
     return true;
@@ -867,9 +713,9 @@ bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer, c
   LOG_DBG("CLK", "NTP sync start: dns=%s gw=%s rssi=%ld ip=%s", WiFi.dnsIP().toString().c_str(),
           WiFi.gatewayIP().toString().c_str(), static_cast<long>(WiFi.RSSI()), WiFi.localIP().toString().c_str());
 
-  time_t preSyncTime = time(nullptr);
-  time_t prevSyncTime = nvsReadSyncTime();
-  const int32_t prevSyncTempCenti = nvsReadLastSyncTemp();
+  // The clock before the sync. esp_timer carries it to the moment it was set, whichever way that happens below.
+  const int64_t localUs = wallClockUs();
+  const int64_t localTimerUs = esp_timer_get_time();
 
   const bool havePreferred = (preferredServer != nullptr) && (preferredServer[0] != '\0');
 
@@ -962,89 +808,63 @@ bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer, c
   clockStaleRestore = false;
   clockSource = clock_authority::Source::Ntp;
   ntpFailureSeen = false;
-  // true, not false: nothing is going to sleep here. What follows a sync is either a reboot --
-  // across which the RTC domain and the LP timer keep running, so restore() can and should apply
-  // the elapsed correction -- or a deep sleep, which re-captures through saveBeforeSleep() with
-  // the real rail state and supersedes this.
-  //
-  // With false, every silentRestart() after a sync (and there is one after every KOReader sync,
-  // web-server exit, font download, OTA and heap recovery) fell through to the uncorrected NVS
-  // path and set the clock back to this instant, discarding everything since. Device evidence:
-  // never once "Restored from RTC + LP timer" across dozens of boots, always "Restored from NVS
-  // ... (no elapsed correction)", with the clock visibly stepping backwards over the reboot
-  // (13:06:52 -> 13:05:21). The losses compound per reboot and surfaced as a 45%-slow clock
-  // (NTP drift: interval=2689s error=-1217.000s), which in turn drove the drift scale to its 0.1
-  // floor -- the drift learner was measuring reboot count, not temperature.
-  capture(true);
+  const int64_t ntpUs = wallClockUs();
+  const int64_t errorUs = localUs + (esp_timer_get_time() - localTimerUs) - ntpUs;  // local minus NTP
+  const auto ntpNow = static_cast<time_t>(ntpUs / clock_keep::kUsPerSecond);
   // The hardware RTC is written here and in applyClientTime(), where a new time arrives, and
-  // nowhere else. capture() used to write it at every sleep as well, but on those boards the system
+  // nowhere else. It used to be written at every sleep as well, but on those boards the system
   // clock came from the chip in the first place, so that only fed its own rounding back into it:
   // restore() floors the chip's reading to a second, time() floors again, and writing the seconds
   // register restarts the chip's sub-second count. It cost about a second per sleep (1.3 s on an
   // X3, 1.4 s on a Murphy; that X3 sat 57 s behind), where a DS3231 left alone loses about a minute
   // a year.
   if (initExternalRTC()) {
-    writeExternalRTC(rtcEpoch);
+    writeExternalRTC(ntpNow);
+  } else {
+    anchorAfterNtp(ntpUs, errorUs);
   }
-  nvsWriteSyncTime(rtcEpoch);
-  loanFloorFromNtp(rtcEpoch);
+  nvsWrite(ntpNow);
+  nvsWriteSyncTime(ntpNow);
+  loanFloorFromNtp(ntpNow);
 
-  const int32_t currentTempCenti = rtcTempCenti;
-  if (currentTempCenti != 0) {
-    nvsWriteLastSyncTemp(currentTempCenti);
-  }
-
-  if (prevSyncTime > 0 && preSyncTime > 0 && rtcEpoch > prevSyncTime) {
-    const int64_t interval = static_cast<int64_t>(rtcEpoch - prevSyncTime);
-    // error = how far the local clock was off before NTP corrected it.
-    // Negative means local clock was behind (NTP jumped us forward).
-    // Positive means local clock was ahead (NTP pulled us back).
-    const int64_t error = static_cast<int64_t>(preSyncTime - rtcEpoch);
-    if (interval >= 60) {
-      // Adaptive model calibration:
-      // - Observed drift is derived from the difference between local clock
-      //   reading just before NTP and the true time reported by NTP, scaled
-      //   to a per-day rate over the interval since the previous sync.
-      // - The baseline model expects 120 sec/day per °C.
-      // - Measure temp delta since last sync (from stored NVS temp).
-      // - If large enough, compute an empirical scale to apply to the model
-      //   so future drift corrections are better aligned with actual hardware.
-      // - The scale is persisted to NVS via saveBeforeSleep().
-      rtcDriftScaleMicro =
-          clock_drift::learnedScale(rtcDriftScaleMicro, interval, error, prevSyncTempCenti, currentTempCenti);
-
-      LOG_DBG("CLK", "NTP drift: interval=%llds error=%llds scale=%ld/1000000 T=%ld->%ld (0.01C)",
-              static_cast<long long>(interval), static_cast<long long>(error), static_cast<long>(rtcDriftScaleMicro),
-              static_cast<long>(prevSyncTempCenti), static_cast<long>(currentTempCenti));
-    }
-  }
-
-  clockApproximate = false;
-  LOG_INF("CLK", "NTP synced, epoch %lld", (long long)rtcEpoch);
+  LOG_INF("CLK", "NTP synced, epoch %lld; the clock was %lld ms off", static_cast<long long>(ntpNow),
+          static_cast<long long>(errorUs / 1000));
   return true;
 }
 
 bool syncNtp(const char* preferredServer) { return syncNtp(nullptr, 0, preferredServer); }
 
-void saveBeforeSleep(bool keepLpAlive) {
+void noteWake() {
+  bootWake.ticksNow = rtc_time_get();
+  bootWakeTimerUs = esp_timer_get_time();
+  bootWake.slowCal = esp_clk_slowclk_cal_get();
+  bootWake.rtcDomainKept = rtcDomainKept();
+}
+
+void takeUpBetweenStretches() { continueFromSnapshot(); }
+
+uint32_t sleepStretchSeconds() { return clock_keep::snapshotValid(clockSnapshot) ? clock_keep::kSleepStretchS : 0; }
+
+void saveBeforeSleep() {
+  // A boot that refuses the press and goes back to sleep never ran restore().
+  continueFromSnapshot();
   raiseLoanFloor();
   if (!isSynced()) {
     return;
   }
-  capture(keepLpAlive);
-  // Persist learned drift scale and last temperature to NVS so they survive
-  // cold boot. We only write here (not periodically) to minimise flash wear.
-  nvsWriteDriftScale(rtcDriftScaleMicro);
-  // Without the LP timer the time asleep is lost, and the next NTP sync finds the clock that far behind: hours that the
-  // learner would take for temperature drift, pinning the scale to a limit. No temperature leaves it nothing to learn,
-  // and none is stored again before that sync has set the clock right and stored its own.
-  if (!keepLpAlive) {
-    nvsWriteLastSyncTemp(clock_drift::kTempUnknown);
-  } else if (nvsReadLastSyncTemp() != clock_drift::kTempUnknown) {
-    nvsWriteLastSyncTemp(rtcTempCenti);
-  }
-  LOG_DBG("CLK", "Saved epoch %lld before sleep (driftScale=%ld/1000000)", (long long)rtcEpoch,
-          static_cast<long>(rtcDriftScaleMicro));
+  const time_t epoch = time(nullptr);
+  nvsWrite(epoch);
+  nvsWriteSleepMark(epoch);
+  LOG_DBG("CLK", "Saved epoch %lld before sleep", (long long)epoch);
+}
+
+void sealForDeepSleep() {
+  if (!clock_keep::snapshotValid(clockSnapshot)) return;  // a clock chip keeps the time, or it was never set
+  const int64_t wallUs = wallClockUs();
+  clock_keep::seal(clockSnapshot, wallUs, rtc_time_get());
+  // The caller's next step never returns and reads no variable of this file, so link-time optimisation may take the
+  // stores for dead.
+  asm volatile("" ::: "memory");
 }
 
 void restore() {
@@ -1056,12 +876,12 @@ void restore() {
   // cannot report a stale one.
   const time_t sleepEntryEpoch = nvsTakeSleepMark();
 
-  // PRIORITY 1: DS3231 (Hardware-RTC)
+  // PRIORITY 1: the hardware RTC
   if (initExternalRTC()) {
     time_t rtcTime = readExternalRTC();
     if (rtcTime > 1577836800) {  // Check if time is after 2020 (plausible timestamp)
       // The DS3231 ran through the sleep, so the difference against the marker
-      // capture() persisted on the way in is the sleep duration. The marker is
+      // saveBeforeSleep() persisted on the way in is the sleep duration. The marker is
       // zero on any boot that did not follow a sleep (a reflash, a reset), which
       // is what keeps this from reporting time-since-last-sleep instead.
       const int64_t slept = static_cast<int64_t>(rtcTime - sleepEntryEpoch);
@@ -1069,7 +889,7 @@ void restore() {
         lastSleepSec = static_cast<uint32_t>(slept);
       }
       setSystemClock(rtcTime);
-      rtcEpoch = rtcTime;
+      clockSnapshot.magic = 0;
       clockApproximate = false;
       clockSource = clock_authority::Source::HardwareRtc;
       LOG_INF("CLK", "Got time from hardware RTC. Last deep sleep %us", lastSleepSec);
@@ -1077,102 +897,45 @@ void restore() {
     }
   }
 
-  rtcDriftScaleMicro = nvsReadDriftScale();
-  const bool lpValid = (rtcClockFlags & CLOCK_RTC_FLAG_LP_CONTINUOUS) != 0;
-  if (rtcValid() && lpValid) {
-    // RTC memory survived — we woke from deep sleep.
-    //
-    // We restore the wall clock by computing elapsed real time from the
-    // LP timer delta and applying both frequency calibration and temperature
-    // drift correction.
-    //
-    // Steps:
-    // 1) Read current LP timer and slow-clock calibration.
-    // 2) Compute raw elapsed LP ticks, on the same calibration basis used
-    //    when capture() was called.
-    // 3) Keep it in microseconds.
-    // 4) Apply temperature drift correction based on measured RTC memory
-    //    capture temperature and current chip temp.
-    // 5) Set system time to rtcEpoch + corrected elapsed microseconds: the
-    //    snapshot's epoch is the second that began at its LP time
-    //    (anchorSnapshot()), so nothing is floored on the way.
-    //
-    // This is an approximation: we use the average of start/end measured
-    // temperature as a simple integral proxy. More advanced models could
-    // sample temperature continuously, but this is a good tradeoff for low
-    // cost and better accuracy vs no temperature compensation.
-    uint64_t lpNow = esp_clk_rtc_time();
-    int64_t estimatedUs = static_cast<int64_t>(rtcEpoch) * clock_drift::kUsPerSecond;
-    if (lpNow > rtcLpTimeUs) {
-      const int32_t tempNowCenti = readChipTemperatureCenti();
-      uint64_t correctedUs = 0;
-      // Reject obviously bad values from a corrupted RTC snapshot.
-      // 157680000 s = 5 years.
-      constexpr uint64_t MAX_CORRECTED_US = 157680000ULL * 1000000ULL;
-      if (computeCorrectedElapsedUs(lpNow, tempNowCenti, correctedUs) && correctedUs <= MAX_CORRECTED_US) {
-        estimatedUs += static_cast<int64_t>(correctedUs);
-        // The LP timer ran through the sleep, so this correction IS its duration.
-        if (correctedUs < static_cast<uint64_t>(MAX_PLAUSIBLE_SLEEP_S) * 1000000ULL) {
-          lastSleepSec = static_cast<uint32_t>(correctedUs / 1000000);
-        }
-      } else {
-        LOG_ERR("CLK", "Discarding implausible LP elapsed time: %lluus (temperature %ld/100 C)",
-                static_cast<unsigned long long>(correctedUs), static_cast<long>(tempNowCenti));
-      }
-    } else if (lpNow < rtcLpTimeUs) {
-      LOG_ERR("CLK", "LP timer regressed (now=%llu < saved=%llu), using baseline epoch",
-              static_cast<unsigned long long>(lpNow), static_cast<unsigned long long>(rtcLpTimeUs));
-    }
+  // A restart goes through here as well: anchored at the last moment, it costs microseconds. Without a free slot (the
+  // IDF has five) it falls back to the anchor updatePeriodic() keeps.
+  esp_register_shutdown_handler(reanchorClock);
 
-    // The estimate is the wall clock at lpNow; the temperature read since took a few milliseconds of its own.
-    setSystemClockUs(estimatedUs + static_cast<int64_t>(esp_clk_rtc_time() - lpNow));
-    // Re-baseline LP timer and temperature for next interval.
-    anchorSnapshot(estimatedUs, lpNow);
-    rtcSlowCal = esp_clk_slowclk_cal_get();
-    rtcTempCenti = readChipTemperatureCenti();
-    rtcStateChecksum = computeRtcStateChecksum();
-    clockApproximate = true;
-    clockSource = clock_authority::Source::SleepEstimate;
-    LOG_INF("CLK", "Restored from RTC + LP timer, epoch %lld", static_cast<long long>(rtcEpoch));
+  clockApproximate = true;
+  const clock_keep::Restored r = continueFromSnapshot();
+  if (r.kind != clock_keep::Restore::TimeLost) {
+    const uint64_t sleptUs = clock_keep::takeThisSleepUs(clockSnapshot);
+    const uint64_t sleptSec = sleptUs / clock_keep::kUsPerSecond;
+    if (sleptSec < static_cast<uint64_t>(MAX_PLAUSIBLE_SLEEP_S)) lastSleepSec = static_cast<uint32_t>(sleptSec);
+    const time_t epoch = time(nullptr);
+    if (clock_keep::timeOfDayKnown(clockSnapshot)) {
+      clockSource = clock_authority::Source::SleepEstimate;
+    } else {
+      setLowerBoundAuthority(epoch);
+    }
+    const bool slept = r.kind == clock_keep::Restore::DeepSleep;
+    LOG_INF("CLK", "Clock went on over a %s of %llu ms, epoch %lld", slept ? "deep sleep" : "reset",
+            static_cast<unsigned long long>((slept ? sleptUs : r.elapsedUs) / 1000), static_cast<long long>(epoch));
     return;
   }
 
-  // Cold boot — try NVS.  No elapsed correction possible.
-  time_t epoch = nvsRead();
-  if (epoch > 0) {
-    time_t lastSync = nvsReadSyncTime();
-    const bool stale = (lastSync > 0 && (epoch - lastSync) > STALE_THRESHOLD_S);
-    if (stale) {
-      // Previously this returned, leaving the clock at 1970. That protected the DISPLAY from
-      // showing a badly drifted time, which is right -- but it threw the value away for everyone
-      // else, and on these RTC-less boards the machine uses care more than the UI does. A stale
-      // epoch is still a sound lower bound: it cannot make a certificate's notBefore look
-      // unreached (which 1970 does, and which stops the whole TLS trust store from loading), and
-      // it keeps cache TTLs and session timestamps in the right century.
-      //
-      // So set the clock and drop only the authority: clockStaleRestore suppresses the time of
-      // day in the UI until an NTP sync replaces it.
-      clockStaleRestore = true;
-      LOG_ERR("CLK",
-              "NVS epoch %lld is stale (last NTP sync %lld, %lld h ago); using it as a lower bound, "
-              "not for display",
-              (long long)epoch, (long long)lastSync, (long long)((epoch - lastSync) / 3600));
-    }
-    setSystemClock(epoch);
-    rtcEpoch = epoch;
-    rtcLpTimeUs = esp_clk_rtc_time();
-    rtcSlowCal = esp_clk_slowclk_cal_get();
-    rtcTempCenti = nvsReadLastSyncTemp();
-    if (rtcTempCenti == clock_drift::kTempUnknown) {
-      rtcTempCenti = readChipTemperatureCenti();
-    }
-    rtcClockMagic = CLOCK_RTC_MAGIC;
-    rtcClockFlags = 0;
-    rtcStateChecksum = computeRtcStateChecksum();
-    clockApproximate = true;
-    clockSource = stale ? clock_authority::Source::NvsStaleRestore : clock_authority::Source::NvsRestore;
-    LOG_INF("CLK", "Restored from NVS, epoch %lld (no elapsed correction)", (long long)epoch);
+  const time_t epoch = nvsRead();
+  if (epoch <= 0) return;
+  // No snapshot but the counter ran on: the first boot after an update from a build that kept its own. The IDF carried
+  // its clock over that restart, so it stands, if it is one that can follow the stored epoch.
+  const time_t running = time(nullptr);
+  constexpr auto kMaxRunSec = static_cast<time_t>(clock_keep::kMaxRestoreUs / clock_keep::kUsPerSecond);
+  if (bootWake.rtcDomainKept && running >= epoch && running - epoch < kMaxRunSec) {
+    anchorClock(clock_keep::Known::TimeOfDay);
+    clockSource = clock_authority::Source::SleepEstimate;
+    LOG_INF("CLK", "No snapshot; the running clock stands, epoch %lld", static_cast<long long>(running));
+    return;
   }
+  // The time is lost: a power-on, or a sleep with the rail cut. The last epoch written is a lower bound.
+  setSystemClock(epoch);
+  anchorClock(clock_keep::Known::LowerBound);
+  setLowerBoundAuthority(epoch);
+  LOG_INF("CLK", "Restored from NVS, epoch %lld (no elapsed correction)", static_cast<long long>(epoch));
 }
 
 time_t now() {
@@ -1198,64 +961,13 @@ void updatePeriodic() {
     return;
   }
 
-  if (!isSynced()) {
-    return;
-  }
-  unsigned long nowMs = millis();
+  const unsigned long nowMs = millis();
   if (nowMs - lastPeriodicUpdateMs < PERIODIC_UPDATE_INTERVAL_MS) {
     return;
   }
   lastPeriodicUpdateMs = nowMs;
-
-  // Compute temperature-corrected elapsed time since last baseline and apply
-  // only the drift delta (correction - raw) to the system clock. The kernel
-  // clock already advanced by the raw amount, so we must not re-add it.
-  uint64_t lpNow = esp_clk_rtc_time();
-  if (lpNow <= rtcLpTimeUs) {
-    return;
-  }
-  // The wall clock at lpNow, read with it: the snapshot pairs the two.
-  int64_t wallAtLpUs = wallClockUs();
-
-  const int32_t tempNowCenti = readChipTemperatureCenti();
-  uint64_t correctedUs = 0;
-  const bool corrected = computeCorrectedElapsedUs(lpNow, tempNowCenti, correctedUs);
-
-  // Raw elapsed time (what the kernel clock already counted).
-  const uint64_t rawElapsedUs = lpNow - rtcLpTimeUs;
-
-  if (corrected) {
-    // The drift delta is the difference between what really elapsed
-    // (temperature-corrected) and what the kernel counted (raw). Both are under
-    // clock_drift::kMaxElapsedUs, so the difference fits.
-    const int64_t driftDeltaUs = static_cast<int64_t>(correctedUs) - static_cast<int64_t>(rawElapsedUs);
-
-    // All of it, to the microsecond: the baseline moves on below, so what is not applied now is lost. The clock used
-    // to be set in whole seconds, from the truncated seconds of the delta: one under a second applied nothing, and the
-    // set stepped the clock back by its fraction (half a second on average) and still dropped the drift.
-    if (driftDeltaUs != 0) {
-      // Onto the clock as it reads now: the temperature read since lpNow took milliseconds.
-      setSystemClockUs(wallClockUs() + driftDeltaUs);
-      wallAtLpUs += driftDeltaUs;
-      if (driftDeltaUs > 50000 || driftDeltaUs < -50000) {
-        LOG_DBG("CLK", "Periodic drift nudge: raw=%lluus corr=%lluus delta=%lldus scale=%ld/1000000",
-                static_cast<unsigned long long>(rawElapsedUs), static_cast<unsigned long long>(correctedUs),
-                static_cast<long long>(driftDeltaUs), static_cast<long>(rtcDriftScaleMicro));
-      }
-    }
-  }
-
-  // Re-baseline the snapshot for the next interval: the LP timer, its calibration and the temperature, and the wall
-  // clock they belong to. The epoch moves with them even when there is no nudge, or a restore() from this snapshot
-  // would add the time since now to the epoch of the previous baseline.
-  anchorSnapshot(wallAtLpUs, lpNow);
-  rtcSlowCal = esp_clk_slowclk_cal_get();
-  rtcTempCenti = tempNowCenti;
-
-  // Sealed as capture() seals it. A silent restart restores from this snapshot, and rtcValid() refuses one whose fields
-  // changed after their checksum: every restart more than one interval after a sync took the uncorrected NVS path and
-  // stepped the clock back to the last capture.
-  rtcStateChecksum = computeRtcStateChecksum();
+  // A crash restarts from here: no more than an interval goes through the RC oscillator.
+  reanchorClock();
 }
 
 int64_t loanNow() {
@@ -1267,7 +979,7 @@ bool isSynced() {
   // Deliberately false for a stale restore even though the clock IS set. Every caller of this is
   // asking "may I present or record this as the time?", and a lower bound is not that. Keeping
   // the answer no preserves the previous behaviour exactly at all of them -- status bars, reading
-  // stats timestamps, updatePeriodic()'s drift nudge -- while time() itself now returns something
+  // stats timestamps -- while time() itself now returns something
   // usable for the machine checks that read it directly (isPlausibleForTls, cache TTLs).
   return time(nullptr) > 1577836800 && !clockStaleRestore;  // > 2020-01-01
 }
@@ -1350,8 +1062,10 @@ time_t lastSyncTime() { return nvsReadSyncTime(); }
 
 uint32_t lastSleepSeconds() { return lastSleepSec; }
 
+bool isTimeOfDayKnown() { return isSynced() && clock_authority::keptTimeThroughSleep(clockSource); }
+
 void formatTime(char* buf, size_t bufSize, bool use24h) {
-  if (!isSynced()) {
+  if (!isTimeOfDayKnown()) {
     snprintf(buf, bufSize, "--:--");
     return;
   }
@@ -1423,8 +1137,8 @@ bool applyClientTime(time_t timestamp) {
 
   setSystemClock(timestamp);
   clockApproximate = false;
+  clockStaleRestore = false;
   clockSource = clock_authority::Source::Client;
-  rtcEpoch = timestamp;
   LOG_INF("CLK", "Applied client time: %lld", (long long)timestamp);
   // Any machine on the hotspot sends this, with whatever year its own clock has: it reaches the RTC and the NVS epoch
   // below, but never the loan floor.
@@ -1434,6 +1148,8 @@ bool applyClientTime(time_t timestamp) {
   if (initExternalRTC()) {
     writeExternalRTC(timestamp);
     LOG_DBG("CLK", "Persisted client time to the hardware RTC");
+  } else {
+    anchorClock(clock_keep::Known::TimeOfDay);
   }
 
   // Also persist to NVS

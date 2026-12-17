@@ -607,8 +607,6 @@ void drawCardFrame(const GfxRenderer& renderer, const Box& box, const bool selec
   renderer.drawRoundedRect(box.x, box.y, box.w, box.h, selected ? chosen : plain, radius, true);
 }
 
-bool clockSet() { return HalClock::isSynced() && !HalClock::isStaleRestore(); }
-
 // One, two and three times: worked out here, so no draw divides at run time for them.
 constexpr TextScale kTimes[] = {TextScale::ratio(1, 1), TextScale::ratio(2, 1), TextScale::ratio(3, 1)};
 
@@ -619,7 +617,7 @@ void LyraTilesTheme::drawClock(GfxRenderer& renderer, const Box& box) const {
   char time[16];
   HalClock::formatTime(time, sizeof(time), !SETTINGS.clockFormat12h);  // "--:--" while the time is unknown
   char date[48];
-  if (clockSet()) {
+  if (HalClock::isTimeOfDayKnown()) {
     const time_t epoch = HalClock::now();
     struct tm t{};
     localtime_r(&epoch, &t);

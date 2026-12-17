@@ -96,8 +96,8 @@ FLOAT_FREE = [
     "src/activities/weather/",
     "src/components/themes/BaseTheme.cpp",
     "src/util/ByteSize.cpp",
-    # Clock and sensors (area 5): drift in ppb and millionths, temperatures in hundredths of a degree
-    # (lib/hal/ClockDrift.h), IMU samples in mg and mdps, the battery divider in thousandths.
+    # Clock and sensors (area 5): tick periods in Q13.19 and rates in ppb (lib/hal/ClockKeep.h), IMU samples in mg
+    # and mdps, the battery divider in thousandths.
     "lib/hal/HalClock.cpp",
     "lib/hal/HalTiltSensor.cpp",
     "lib/hal/OrientationTracker.cpp",

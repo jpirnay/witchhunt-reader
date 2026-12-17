@@ -6,7 +6,7 @@
 > It reads each object's undefined symbols with objdump. With link-time optimisation those objects keep their machine
 > code next to the bytecode (`-ffat-lto-objects`), and an object with bytecode alone fails the check
 > (`docs/design/lto.md`, trap 4). Host tests: `test/image_scale`, `test/text_scale`, `test/progress_ppb`,
-> `test/byte_size`, `test/fixed_decimal`, `test/weather_units`, `test/clock_drift`, `test/imu_motion`, `CssNumberTest`
+> `test/byte_size`, `test/fixed_decimal`, `test/weather_units`, `test/clock_keep`, `test/imu_motion`, `CssNumberTest`
 > in `test/epub_css`.
 
 ## Why
@@ -40,15 +40,13 @@ whole files.
 - **Progress** is `ProgressPpb` (`lib/Epub/Epub/ProgressPpb.h`): parts per billion in a `uint32_t`, floored, with one
   rounding function per display rule. Billionths, not millionths: the sync screen shows hundredths of a percent with
   printf's ties-to-even, and flooring to millionths turned about one value in a hundred into a false exact half there.
-- **Clock and sensors** keep the drift model in integers (`lib/hal/ClockDrift.h`): temperatures in hundredths of a
-  degree, the learned drift scale in millionths, the correction in ppb. The IMU reports mg and mdps, the battery
-  divider is held in thousandths (both in the SDK).
+- **Clock and sensors**: the X4's software clock counts in ticks, microseconds and ppb (`lib/hal/ClockKeep.h`). The IMU
+  reports mg and mdps, the battery divider is held in thousandths (both in the SDK).
 - **UI and weather**: one byte-size formatter (`src/util/ByteSize.h`), fixed decimals
   (`lib/Serialization/FixedDecimal.h`), the weather in stated units (`lib/Weather/WeatherUnits.h`).
 - **A float from outside is turned into an integer once, where it enters**, mostly from its bits: KOReader's
-  `percentage` (`lib/KOReaderSync/KOReaderJsonNumber.h`), the weather API's numbers, the IDF temperature sensor and the
-  old stored floats (`lib/hal/FloatBits.h`), the SDK's touch taps (`lib/GfxRenderer/GfxRendererTouch.cpp`, compiled
-  out on the C3). ArduinoJson and newlib keep their own float code.
+  `percentage` (`lib/KOReaderSync/KOReaderJsonNumber.h`), the weather API's numbers, the SDK's touch taps
+  (`lib/GfxRenderer/GfxRendererTouch.cpp`, compiled out on the C3). ArduinoJson and newlib keep their own float code.
 - **A changed on-card format bumps its version constant**, and old files stay readable where a version cannot say it.
 - **The check reads objects**, not sources, so a header's inline code counts in the files that include it. A listed
   source that built nothing on a board is reported, so a renamed file does not drop out unnoticed.
@@ -61,7 +59,7 @@ whole files.
 | 2 Text scale | #867 | `TextScale` | `SECTION_FILE_VERSION` 129 -> 130 (TextBlock's multiplier) | -346 B |
 | 3 CSS lengths and layout | #868 | `CssNumber`, 16.16 `CssLength` | `CSS_CACHE_VERSION` 36 -> 37, `SECTION_FILE_VERSION` 130 -> 131, compiled content 1 -> 2 | -896 B |
 | 4 Progress and sync | #863 | `ProgressPpb`, `SeriesIndex.h` | none; KOSync's upload is byte-identical | -158 B |
-| 5 Clock and sensors | #866 | `ClockDrift.h`, `FloatBits.h`; SDK `Imu`, `BatteryMonitor` | NVS `driftmicro`/`lasttempcc` (the old float keys still read), a new RTC-memory magic (an old snapshot converted) | +298 B |
+| 5 Clock and sensors | #866 | `ClockDrift.h`, `FloatBits.h` (both since replaced by `ClockKeep.h`); SDK `Imu`, `BatteryMonitor` | NVS `driftmicro`/`lasttempcc` (the old float keys still read), a new RTC-memory magic (an old snapshot converted) | +298 B |
 | 6 UI screens | #864 | `ByteSize`, `FixedDecimal`, `WeatherUnits` | `weather_settings.json` adds `latitudeE6`/`longitudeE6` and keeps the old keys; `weather_cache.json` integers (`layout=2`) | -768 B |
 
 Each flash figure is the PR's own, against its base. Area 5 grew: integer code with 64-bit guards and the old-format

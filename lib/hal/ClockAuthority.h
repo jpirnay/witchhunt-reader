@@ -13,7 +13,7 @@ enum class Source : uint8_t {
   Unset,            // nothing set it: 1970
   NvsRestore,       // a cold boot, on the epoch saved before the last sleep or restart: the time off is lost
   NvsStaleRestore,  // the same, more than 72 h after the last NTP sync: a lower bound only, not shown
-  SleepEstimate,    // a wake or restart, on the saved epoch plus the LP timer's count since: off by its drift
+  SleepEstimate,    // a wake or restart, on the saved clock plus the RTC counter's ticks since: off by its drift
   HardwareRtc,      // read from the board's RTC chip
   Ntp,              // set by SNTP in this boot
   Client,           // set by a hotspot client's browser
