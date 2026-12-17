@@ -484,6 +484,53 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   return true;
 }
 
+namespace {
+// GPIO13 on the X4: HIGH keeps the chip powered through the sleep, LOW cuts it off.
+void holdBatteryLatchForSleep(const bool keepPowered) {
+  const auto latch = static_cast<gpio_num_t>(BoardConfig::ACTIVE.power.latch0);
+  // Release any GPIO hold from a previous sleep cycle (keepPowered leaves GPIO13 held after wake).
+  // Without this, gpio_set_level() below silently fails and GPIO13 is stuck in its prior state,
+  // causing the device to enter a sleep/wake loop that requires a hardware reset to escape.
+  gpio_hold_dis(latch);
+  gpio_deep_sleep_hold_dis();
+  gpio_set_direction(latch, GPIO_MODE_OUTPUT);
+  gpio_set_level(latch, keepPowered ? 1 : 0);
+  esp_sleep_config_gpio_isolate();
+  gpio_deep_sleep_hold_en();
+  gpio_hold_en(latch);
+}
+
+void armPowerKeyForDeepSleep() {
+  // The wake source itself is chip-family specific, so this branches on SoC
+  // capability rather than on a board or device name: the C3 has no RTC IO mux
+  // and uses the dedicated deep-sleep GPIO path, while the S3 wakes from EXT1
+  // over its RTC GPIOs (the X4 Pro power key is GPIO3, which is RTC-capable).
+  // The level follows the key's polarity: LOW on every board but the EEGO A4, whose key
+  // idles LOW behind a pull-down and drives HIGH when pressed. Armed on LOW there, it
+  // would wake the instant it slept.
+  constexpr uint64_t powerPinMask = 1ULL << InputManager::POWER_BUTTON_PIN;
+#if SOC_PM_SUPPORT_EXT1_WAKEUP
+  esp_sleep_enable_ext1_wakeup_io(powerPinMask,
+                                  HalGPIO::powerPinActiveHigh() ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
+#elif SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
+  esp_deep_sleep_enable_gpio_wakeup(
+      powerPinMask, HalGPIO::powerPinActiveHigh() ? ESP_GPIO_WAKEUP_GPIO_HIGH : ESP_GPIO_WAKEUP_GPIO_LOW);
+#else
+#error "No deep-sleep wake source available for this target — add one before enabling this board."
+#endif
+}
+
+// The last step into deep sleep. With `stretches` the software clock has its timer wake (sleepOnAfterClockTimer()); the
+// clock counts from the seal until the wake.
+void sleepWithClock(const bool stretches) {
+  if (const uint32_t seconds = stretches ? HalClock::sleepStretchSeconds() : 0; seconds != 0) {
+    esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(seconds) * 1000000ULL);
+  }
+  HalClock::sealForDeepSleep();
+  esp_deep_sleep_start();
+}
+}  // namespace
+
 void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool keepClockAlive) const {
   LOG_DBG("PWR", "startDeepSleep: isPressed=%d, rawPin=%d, keepClock=%d", gpio.isPressed(HalGPIO::BTN_POWER),
           HalGPIO::powerPinPressed(), keepClockAlive);
@@ -533,17 +580,7 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool keepClockAlive) const {
   // is held by the loop further down.
   const bool gpio13IsBatteryLatch = HalCapabilities::hasButtonGatedBatteryLatch();
   if (gpio13IsBatteryLatch) {
-    const auto GPIO_SPIWP = static_cast<gpio_num_t>(BoardConfig::ACTIVE.power.latch0);  // GPIO13 on the X4
-    // Release any GPIO hold from a previous sleep cycle (keepClockAlive=true leaves GPIO13 held after wake).
-    // Without this, gpio_set_level() below silently fails and GPIO13 is stuck in its prior state,
-    // causing the device to enter a sleep/wake loop that requires a hardware reset to escape.
-    gpio_hold_dis(GPIO_SPIWP);
-    gpio_deep_sleep_hold_dis();
-    gpio_set_direction(GPIO_SPIWP, GPIO_MODE_OUTPUT);
-    gpio_set_level(GPIO_SPIWP, keepClockAlive ? 1 : 0);
-    esp_sleep_config_gpio_isolate();
-    gpio_deep_sleep_hold_en();
-    gpio_hold_en(GPIO_SPIWP);
+    holdBatteryLatchForSleep(keepClockAlive);
   } else {
     // Same release, for the boards that reach GPIO13 through the SDK's rail teardown
     // instead of the latch branch above. It matters on X3: lightSleep() re-holds GPIO13
@@ -611,28 +648,20 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool keepClockAlive) const {
   // completely powered off, so the power button is hard-wired to briefly provide power to the MCU, waking it up
   // regardless of the wakeup source configuration.
   // When keepClockAlive is true, this is the actual wakeup mechanism since the MCU stays powered.
-  //
-  // The wake source itself is chip-family specific, so this branches on SoC
-  // capability rather than on a board or device name: the C3 has no RTC IO mux
-  // and uses the dedicated deep-sleep GPIO path, while the S3 wakes from EXT1
-  // over its RTC GPIOs (the X4 Pro power key is GPIO3, which is RTC-capable).
-  // The level follows the key's polarity: LOW on every board but the EEGO A4, whose key
-  // idles LOW behind a pull-down and drives HIGH when pressed. Armed on LOW there, it
-  // would wake the instant it slept.
-  constexpr uint64_t powerPinMask = 1ULL << InputManager::POWER_BUTTON_PIN;
-#if SOC_PM_SUPPORT_EXT1_WAKEUP
-  esp_sleep_enable_ext1_wakeup_io(powerPinMask,
-                                  HalGPIO::powerPinActiveHigh() ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
-#elif SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
-  esp_deep_sleep_enable_gpio_wakeup(
-      powerPinMask, HalGPIO::powerPinActiveHigh() ? ESP_GPIO_WAKEUP_GPIO_HIGH : ESP_GPIO_WAKEUP_GPIO_LOW);
-#else
-#error "No deep-sleep wake source available for this target — add one before enabling this board."
-#endif
+  armPowerKeyForDeepSleep();
   if (sleepStepHook_) sleepStepHook_(SleepStep::WakeArmed, releaseWaitMs, releaseTimedOut, gpio13IsBatteryLatch);
-  // Last: the clock counts from here until the wake.
-  HalClock::sealForDeepSleep();
-  esp_deep_sleep_start();
+  sleepWithClock(gpio13IsBatteryLatch && keepClockAlive);
+}
+
+void HalPowerManager::sleepOnAfterClockTimer() {
+  // Nothing else arms a timer for deep sleep.
+  if (esp_reset_reason() != ESP_RST_DEEPSLEEP || esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) return;
+  HalClock::takeUpBetweenStretches();
+  holdBatteryLatchForSleep(true);
+  HalGPIO::configurePowerPin();
+  // A key that is down by now wakes the chip again at once, with the key as the cause.
+  armPowerKeyForDeepSleep();
+  sleepWithClock(true);
 }
 
 namespace {

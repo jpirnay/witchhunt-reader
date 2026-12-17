@@ -1604,6 +1604,8 @@ void setup() {
   BoardConfig::holdPowerRails();
   // What the software clock needs of this moment, before anything below can block.
   HalClock::noteWake();
+  // Does not return from the timer wakes that the software clock puts into a long sleep (the X4).
+  HalPowerManager::sleepOnAfterClockTimer();
 
   // On a power-on reset the RTC timer started with the rail, so it minus millis() is what ran before the app: the ROM
   // and the second-stage bootloader. Read before anything below can block. The raw counter, not esp_rtc_get_time_us():

@@ -204,6 +204,10 @@ class HalPowerManager {
   // elapsed sleep time and restore the wall clock accurately on wake.
   void startDeepSleep(HalGPIO& gpio, bool keepClockAlive = false) const;
 
+  // Second thing in setup(), after HalClock::noteWake(): a boot made by the software clock's timer (startDeepSleep()
+  // arms it) takes the clock up and goes straight back to sleep, with the screen as it is. Returns on every other boot.
+  static void sleepOnAfterClockTimer();
+
   // Get battery percentage (range 0-100)
   uint16_t getBatteryPercentage() const;
 

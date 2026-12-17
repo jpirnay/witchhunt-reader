@@ -61,6 +61,13 @@ void applyTimezone(const char* posixTz);
 /// setup(), on every board. Logs nothing and needs no bus.
 void noteWake();
 
+/// How long the board may sleep before the software clock wants a timer wake (HalPowerManager), in
+/// seconds; 0 when no software clock runs.
+uint32_t sleepStretchSeconds();
+
+/// In a boot that such a timer wake made: takes the clock up. sealForDeepSleep() follows.
+void takeUpBetweenStretches();
+
 /// Call on the way into deep sleep: stores the epoch in NVS for a wake that has lost the time. In a
 /// boot that goes back to sleep before restore(), takes the clock up first.
 void saveBeforeSleep();

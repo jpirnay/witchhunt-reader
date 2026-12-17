@@ -116,9 +116,9 @@ static constexpr int64_t STALE_THRESHOLD_S = 72 * 3600;  // 72 hours
 static constexpr char NVS_NAMESPACE[] = "halclock";
 static constexpr char NVS_KEY[] = "epoch";
 static constexpr char NVS_SYNC_KEY[] = "lastsync";
-// The rate of the sleeps on RC_FAST/256 (ppb, int32), as the NTP syncs trimmed it. A four-byte blob: Preferences'
+// The rate of the deep sleeps (ppb, int32), as the NTP syncs trimmed it. A four-byte blob: Preferences'
 // putInt() would link its separate int path, about 400 bytes, for one value.
-static constexpr char NVS_FAST_RATE_KEY[] = "fastrate";
+static constexpr char NVS_SLEEP_RATE_KEY[] = "sleeprate";
 // Left over from the temperature drift model ("driftmicro", "lasttempcc", before them "driftcoef", "lasttemp"): not
 // read or written any more.
 // Sleep-entry epoch, written by saveBeforeSleep() and CONSUMED (zeroed) by restore().
@@ -141,13 +141,13 @@ static void nvsWrite(time_t epoch) {
 }
 
 // The learned sleep rate (ClockKeep.h), or the default while none is stored.
-static int32_t nvsReadFastRate() {
-  int32_t rate = clock_keep::kDefaultFastRatePpb;
+static int32_t nvsReadSleepRate() {
+  int32_t rate = clock_keep::kDefaultSleepRatePpb;
   Preferences prefs;
   if (prefs.begin(NVS_NAMESPACE, true)) {
     int32_t stored = 0;
-    if (prefs.isKey(NVS_FAST_RATE_KEY) &&
-        prefs.getBytes(NVS_FAST_RATE_KEY, &stored, sizeof(stored)) == sizeof(stored) &&
+    if (prefs.isKey(NVS_SLEEP_RATE_KEY) &&
+        prefs.getBytes(NVS_SLEEP_RATE_KEY, &stored, sizeof(stored)) == sizeof(stored) &&
         stored >= -clock_keep::kMaxRatePpb && stored <= clock_keep::kMaxRatePpb) {
       rate = stored;
     }
@@ -156,10 +156,10 @@ static int32_t nvsReadFastRate() {
   return rate;
 }
 
-static void nvsWriteFastRate(const int32_t ratePpb) {
+static void nvsWriteSleepRate(const int32_t ratePpb) {
   Preferences prefs;
   if (prefs.begin(NVS_NAMESPACE, false)) {
-    prefs.putBytes(NVS_FAST_RATE_KEY, &ratePpb, sizeof(ratePpb));
+    prefs.putBytes(NVS_SLEEP_RATE_KEY, &ratePpb, sizeof(ratePpb));
     prefs.end();
   }
 }
@@ -408,7 +408,7 @@ static bool rtcDomainKept() {
 
 // Anchors the software clock where it stands now.
 static void anchorClock(const clock_keep::Known known) {
-  const int32_t ratePpb = clock_keep::snapshotValid(clockSnapshot) ? clockSnapshot.fastRatePpb : nvsReadFastRate();
+  const int32_t ratePpb = clock_keep::snapshotValid(clockSnapshot) ? clockSnapshot.sleepRatePpb : nvsReadSleepRate();
   const int64_t wallUs = wallClockUs();
   clockSnapshot = clock_keep::anchored(clockSnapshot, wallUs, rtc_time_get(), ratePpb, known);
 }
@@ -420,25 +420,25 @@ static void anchorAfterNtp(const int64_t ntpUs, const int64_t errorUs) {
   if (clock_keep::snapshotValid(clockSnapshot) && clockSnapshot.syncWallUs > 0) {
     const int64_t intervalUs = ntpUs - clockSnapshot.syncWallUs;
     const auto deepSleptUs = static_cast<int64_t>(clockSnapshot.deepSleptUs);
-    learned = clock_keep::learnFastRate(clockSnapshot.fastRatePpb, errorUs, intervalUs, deepSleptUs);
-    LOG_INF("CLK", "%lld s since the last sync, %lld s of them in %lu deep sleeps: rate %ld -> %ld ppb",
+    learned = clock_keep::learnSleepRate(clockSnapshot.sleepRatePpb, errorUs, intervalUs, deepSleptUs);
+    LOG_INF("CLK", "%lld s since the last sync, %lld s of them in %lu stretches of deep sleep: rate %ld -> %ld ppb",
             static_cast<long long>(intervalUs / clock_keep::kUsPerSecond),
             static_cast<long long>(deepSleptUs / clock_keep::kUsPerSecond),
-            static_cast<unsigned long>(clockSnapshot.sleeps), static_cast<long>(clockSnapshot.fastRatePpb),
+            static_cast<unsigned long>(clockSnapshot.stretches), static_cast<long>(clockSnapshot.sleepRatePpb),
             static_cast<long>(learned.ratePpb));
   }
   anchorClock(clock_keep::Known::TimeOfDay);
   const bool trimmed = learned.verdict == clock_keep::Learned::Updated;
-  clock_keep::markSynced(clockSnapshot, ntpUs, trimmed ? learned.ratePpb : clockSnapshot.fastRatePpb);
-  if (trimmed && clock_keep::rateWorthWriting(nvsReadFastRate(), learned.ratePpb)) nvsWriteFastRate(learned.ratePpb);
+  clock_keep::markSynced(clockSnapshot, ntpUs, trimmed ? learned.ratePpb : clockSnapshot.sleepRatePpb);
+  if (trimmed && clock_keep::rateWorthWriting(nvsReadSleepRate(), learned.ratePpb)) nvsWriteSleepRate(learned.ratePpb);
 }
 
 static void reanchorClock() {
   if (clock_keep::snapshotValid(clockSnapshot)) anchorClock(clock_keep::Known::AsBefore);
 }
 
-// Sets the clock from the snapshot, once per boot: from restore(), or from saveBeforeSleep() in a boot that goes back
-// to sleep before it. A second call does nothing and returns TimeLost.
+// Sets the clock from the snapshot, once per boot: from restore(), or from a boot that goes back to sleep before it
+// (saveBeforeSleep(), takeUpBetweenStretches()). A second call does nothing and returns TimeLost.
 static clock_keep::Restored continueFromSnapshot() {
   static bool done = false;
   if (done) return {};
@@ -446,8 +446,6 @@ static clock_keep::Restored continueFromSnapshot() {
   const clock_keep::Restored r = clock_keep::takeUp(clockSnapshot, bootWake);
   if (r.kind == clock_keep::Restore::TimeLost) return r;
   setSystemClockUs(r.wallUs + (esp_timer_get_time() - bootWakeTimerUs));
-  const uint64_t sleptSec = r.asleepUs / clock_keep::kUsPerSecond;
-  if (sleptSec < static_cast<uint64_t>(MAX_PLAUSIBLE_SLEEP_S)) lastSleepSec = static_cast<uint32_t>(sleptSec);
   return r;
 }
 
@@ -839,18 +837,13 @@ bool syncNtp(const char* preferredServer) { return syncNtp(nullptr, 0, preferred
 void noteWake() {
   bootWake.ticksNow = rtc_time_get();
   bootWakeTimerUs = esp_timer_get_time();
-  bootWake.sinceSwitchUs = static_cast<uint64_t>(bootWakeTimerUs) + clock_keep::kBootSlowGapUs;
   bootWake.slowCal = esp_clk_slowclk_cal_get();
   bootWake.rtcDomainKept = rtcDomainKept();
-#if CONFIG_IDF_TARGET_ESP32C3
-  constexpr uint32_t kSealedOnRcFast = clock_keep::kArmed | clock_keep::kOnRcFast;
-  if (bootWake.rtcDomainKept && clock_keep::snapshotValid(clockSnapshot) &&
-      (clockSnapshot.flags & kSealedOnRcFast) == kSealedOnRcFast) {
-    bootWake.fastCal = rtc_clk_cal(RTC_CAL_8MD256, clock_keep::kWakeCalCycles);
-    rtc_clk_8m_enable(true, false);  // the oscillator stays, its divider goes off again as after a power-on
-  }
-#endif
 }
+
+void takeUpBetweenStretches() { continueFromSnapshot(); }
+
+uint32_t sleepStretchSeconds() { return clock_keep::snapshotValid(clockSnapshot) ? clock_keep::kSleepStretchS : 0; }
 
 void saveBeforeSleep() {
   // A boot that refuses the press and goes back to sleep never ran restore().
@@ -867,24 +860,11 @@ void saveBeforeSleep() {
 
 void sealForDeepSleep() {
   if (!clock_keep::snapshotValid(clockSnapshot)) return;  // a clock chip keeps the time, or it was never set
-  // The X4 sleeps on RC_FAST/256: its reading at the wake tells what it did asleep, RC_SLOW's does not. Switched here
-  // and not in sdkconfig, which the X3 shares and which would move the awake and light-sleeping chip too. The next app
-  // to start, this one or an older one, puts the counter back on RC_SLOW (esp_clk_init()).
-#if CONFIG_IDF_TARGET_ESP32C3
-  const bool onRcFast = !HalCapabilities::hasHardwareRtc();
-  if (onRcFast) rtc_clk_8m_enable(true, true);
-#else
-  constexpr bool onRcFast = false;
-#endif
   const int64_t wallUs = wallClockUs();
-  clock_keep::seal(clockSnapshot, wallUs, rtc_time_get(), onRcFast);
+  clock_keep::seal(clockSnapshot, wallUs, rtc_time_get());
   // The caller's next step never returns and reads no variable of this file, so link-time optimisation may take the
   // stores for dead.
   asm volatile("" ::: "memory");
-#if CONFIG_IDF_TARGET_ESP32C3
-  // Also keeps RC_FAST powered through the sleep.
-  if (onRcFast) rtc_clk_slow_src_set(SOC_RTC_SLOW_CLK_SRC_RC_FAST_D256);
-#endif
 }
 
 void restore() {
@@ -924,15 +904,18 @@ void restore() {
   clockApproximate = true;
   const clock_keep::Restored r = continueFromSnapshot();
   if (r.kind != clock_keep::Restore::TimeLost) {
+    const uint64_t sleptUs = clock_keep::takeThisSleepUs(clockSnapshot);
+    const uint64_t sleptSec = sleptUs / clock_keep::kUsPerSecond;
+    if (sleptSec < static_cast<uint64_t>(MAX_PLAUSIBLE_SLEEP_S)) lastSleepSec = static_cast<uint32_t>(sleptSec);
     const time_t epoch = time(nullptr);
     if (clock_keep::timeOfDayKnown(clockSnapshot)) {
       clockSource = clock_authority::Source::SleepEstimate;
     } else {
       setLowerBoundAuthority(epoch);
     }
-    LOG_INF("CLK", "Clock went on over a %s of %llu ms, epoch %lld",
-            r.kind == clock_keep::Restore::DeepSleep ? "deep sleep" : "reset",
-            static_cast<unsigned long long>(r.elapsedUs / 1000), static_cast<long long>(epoch));
+    const bool slept = r.kind == clock_keep::Restore::DeepSleep;
+    LOG_INF("CLK", "Clock went on over a %s of %llu ms, epoch %lld", slept ? "deep sleep" : "reset",
+            static_cast<unsigned long long>((slept ? sleptUs : r.elapsedUs) / 1000), static_cast<long long>(epoch));
     return;
   }
 
