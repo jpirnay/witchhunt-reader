@@ -192,6 +192,10 @@ class ActivityManager {
   void goToSettings(int tab = 0);  // tab: SettingsActivity's category slot (0 = Display)
   void goToClockSettings();
   void goToKOReaderSettings();
+  // Sync Time from a key or gesture bound to it (BTN_SYNC_TIME), in place of the screen in front, whose heap the join
+  // needs on the C3s. Leaving it leads to the open book when it was asked for in one, otherwise Home. Does nothing
+  // where a Wi-Fi screen is open, whose session it would end, or over the keyboard, whose text it would lose.
+  void goToSyncTime();
   // The Bluetooth Remote screen over the screen in front, which Back returns to: for the toggle action, which opens it
   // on its search (`search`) when switching on finds no remote saved. A no-op where no BLE host is linked.
   void openBleRemote(bool search);
