@@ -20,6 +20,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
+#include "src/activities/reader/EpubProgressRecord.h"
 
 namespace fs = std::filesystem;
 
@@ -155,6 +156,54 @@ TEST(SavedPositionRestore, AnOffsetLandsOnTheSameTextUnderANewLayout) {
   ASSERT_TRUE(offset.has_value());
   const auto target = EpubNavigationTarget::makeSavedPage(kSpine, page, before.section->pageCount, 0, *offset);
   expectOffsetOnPage(*after.section, resolve(target, *after.section), *offset);
+}
+
+// A book left while its chapter is being laid out anew (a change in the reader, then Home before the build is done):
+// the record takes the text the build was started for, and the page with the count of the layout given up.
+TEST(SavedPositionRestore, AChapterLeftBeforeItsNewLayoutIsDoneComesBackToItsText) {
+  auto before = build("left_before");
+  auto after = build("left_after", kSpine, /*viewportHeight=*/500);
+  const int pages = before.section->pageCount;
+  const int page = pages / 2;
+  const auto offset = before.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+  ASSERT_TRUE(offset.has_value());
+
+  auto target = EpubNavigationTarget::makeVisibleOffset(*offset, page);
+  target.cachedSpineIdx = kSpine;
+  target.cachedPageCount = pages;
+  const auto awaited = target.awaitedText(kSpine);
+  ASSERT_TRUE(awaited.has_value());
+
+  EpubProgressRecord record;
+  record.spineIndex = kSpine;
+  record.page = awaited->page;
+  record.pageCount = awaited->pageCount;
+  record.visibleOffset = awaited->offset;
+  uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
+  const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes));
+  ASSERT_TRUE(read.has_value());
+  EXPECT_EQ(read->page, page);
+  EXPECT_EQ(read->pageCount, pages);
+  ASSERT_TRUE(read->visibleOffset.has_value());
+
+  const auto reopened =
+      EpubNavigationTarget::makeSavedPage(kSpine, read->page, read->pageCount, 0, *read->visibleOffset);
+  const int landed = resolve(reopened, *after.section);
+  EXPECT_NE(landed, page) << "the page's number in the old layout says nothing in the new one";
+  expectOffsetOnPage(*after.section, landed, *offset);
+}
+
+TEST(SavedPositionRestore, OnlyATargetThatWaitsForItsTextNamesIt) {
+  EXPECT_FALSE(EpubNavigationTarget::makePage(4).awaitedText(kSpine).has_value());
+  EXPECT_FALSE(EpubNavigationTarget::makeParagraph(4, 2).awaitedText(kSpine).has_value());
+  // Read from the record as it stands.
+  EXPECT_FALSE(EpubNavigationTarget::makeSavedPage(kSpine, 4, 9, 0, 1200).awaitedText(kSpine).has_value());
+  // A page count of another spine item is none.
+  auto target = EpubNavigationTarget::makeVisibleOffset(1200, 4);
+  target.cachedSpineIdx = kSpine + 1;
+  target.cachedPageCount = 9;
+  EXPECT_EQ(target.awaitedText(kSpine)->pageCount, 0);
+  EXPECT_EQ(target.awaitedText(kSpine + 1)->pageCount, 9);
 }
 
 // What a Calibre book needs: no page has a paragraph, and the page number was all there was.

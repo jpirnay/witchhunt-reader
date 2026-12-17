@@ -20,7 +20,7 @@ constexpr size_t USER_KEY_HEX_LEN = 64;
 // The file as a document: empty when it is missing, unreadable or of another version.
 void load(JsonDocument& doc) {
   doc.clear();
-  if (!Storage.exists(FILE_PATH)) return;
+  if (!Storage.savedFileExists(FILE_PATH)) return;
   const String json = Storage.readFile(FILE_PATH);
   if (json.isEmpty() || JsonText::parse(doc, json.c_str(), json.length()) || doc["v"].as<int>() != VERSION) {
     doc.clear();

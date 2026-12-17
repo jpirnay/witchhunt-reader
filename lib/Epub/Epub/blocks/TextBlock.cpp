@@ -782,6 +782,14 @@ int TextBlock::annotationBand(const GfxRenderer& renderer, const int fontId) con
   return annotationBandFor(renderer, effFontId, renderStyle.fontSizeMultiplier, maxSizePct());
 }
 
+int TextBlock::textHeight(const GfxRenderer& renderer, const int fontId) const {
+  if (!isValid) return 0;
+  const int effFontId = renderStyle.headingFontId != 0 ? renderStyle.headingFontId : fontId;
+  const TextScale scale = renderStyle.fontSizeMultiplier * TextScale::percent(maxSizePct());
+  return annotationBand(renderer, fontId) +
+         (scale.isOne() ? renderer.getLineHeight(effFontId) : renderer.getLineHeightScaled(effFontId, scale));
+}
+
 // A vertical line is never unscaled: the ink-only fast path has not been exercised across a mid-line frame switch,
 // and a wrong fast-path page costs more than a missed pre-render.
 bool TextBlock::drawsUnscaled() const {

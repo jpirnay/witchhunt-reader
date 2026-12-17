@@ -155,6 +155,7 @@ class HalStorage {
   HalFile open(const char*, int = 0) { return HalFile::opened(); }
   bool mkdir(const char*, bool = true) { return false; }
   bool exists(const char*) { return false; }
+  bool savedFileExists(const char*) { return false; }
   bool remove(const char*) { return false; }
   bool rename(const char*, const char*) { return false; }
   bool rmdir(const char*) { return false; }

@@ -300,7 +300,7 @@ bool CrossPointSettings::loadFromFile() {
 #endif
 
   // Try JSON first
-  if (Storage.exists(SETTINGS_FILE_JSON)) {
+  if (Storage.savedFileExists(SETTINGS_FILE_JSON)) {
     String json = Storage.readFile(SETTINGS_FILE_JSON);
     if (!json.isEmpty()) {
       bool resave = false;

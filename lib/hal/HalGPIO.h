@@ -358,12 +358,20 @@ class HalGPIO {
   // each query reports none. The SDK's own calls are inert there too, but only at
   // run time, which is why the rings needed a guard of their own.
   bool hasTouch() const;
-  // The touch controller's pulsed data-ready line as a light-sleep wake (the SDK's
-  // InputManager::touchPulseWakePin, armTouchPulseWake, touchPulseWakeDone): -1 / false where
-  // there is none. After an arm that returned true, touchPulseWakeDone() once the sleep call returns.
-  int8_t touchPulseWakePin() const;
-  bool armTouchPulseWake() const;
-  void touchPulseWakeDone(bool gpioWake) const;
+  // The touch controller's data-ready line as a light-sleep wake. Two kinds: a line that pulses per report (the
+  // Murphy's CHSC6x; the SDK's InputManager::armTouchPulseWake()), and one held at its level until the report is read
+  // (a GT911 under FREEINK_GT911_INT_WAKE; touchWakeIrqPin()). False where there is neither, or while a GT911 does not
+  // answer on the bus. After an armTouchWake() that returned true, touchWakeDone() once the sleep call returns.
+  bool touchCanWakeChip() const;
+  // Every key is a digital pin and the touch line holds its level, so no input needs a poll to be seen: the chip may
+  // sleep in long slices. Not for a line that pulses: it would do too, but that was not tried.
+  bool everyInputWakesChip() const;
+  bool armTouchWake() const;
+  void touchWakeDone(bool gpioWake) const;
+  // A report is waiting on a held line, or a finger is on the panel. Halting the chip then gains nothing (the held line
+  // wakes it at once) and loses the end of the contact, whose times the sampler takes. Call with HalI2cBus::Lock held:
+  // it reads what the sampler's poll writes.
+  bool isTouchInProgress() const;
   // Deep sleep's last word to the touch controller: the EEGO A4's is halted and held in reset, or it goes on drawing
   // current through the sleep. Ends the I2C bus, so nothing may use it afterwards; the input sampler is stopped.
   void parkTouchForSleep();
@@ -496,7 +504,7 @@ class HalGPIO {
     // counted. Use decidedAtMs for "when the device committed to waking".
     uint16_t heldMs = 0;
     // The long hold it asked for, counted from where the press is known to have begun (see
-    // verifyPowerButtonWakeup): the app's start, or the power-on that a press itself caused.
+    // startWakeGate): the app's start, or the power-on that a press itself caused.
     uint16_t requiredMs = 0;
 
     bool accepted() const {
@@ -508,15 +516,16 @@ class HalGPIO {
   // Human-readable name of a verdict, for logging. Points at a string literal.
   static const char* wakeVerdictName(WakeVerdict verdict);
 
-  // Verify the raw power button was pressed in one of the patterns enabled by `gestures`,
+  // Judge whether the raw power button was pressed in one of the patterns enabled by `gestures`,
   // mirroring the press type(s) configured to put the device to sleep. requiredDurationMs
   // is only used by the longHold gesture, and counts `heldBeforeAppMs` as already held: what
   // the press lasted before the app started, when that is known (a power-on the press caused).
   // Call as early as possible so cold-boot initialization cannot hide a short press.
-  // pressSeenAtMs is where the hold is counted from: 0, the app's start, at boot; the millis() a press was first seen
-  // for one that began later (the sleep-events boot's watch).
-  WakeCheck verifyPowerButtonWakeup(WakeGestures gestures, uint16_t requiredDurationMs, uint16_t heldBeforeAppMs = 0,
-                                    unsigned long pressSeenAtMs = 0);
+  //
+  // startWakeGate() takes the first sample and returns; a timer takes the rest while setup() starts the hardware.
+  // finishWakeGate() waits for the verdict, so whatever only an accepted wake may do comes after it.
+  void startWakeGate(WakeGestures gestures, uint16_t requiredDurationMs, uint16_t heldBeforeAppMs);
+  WakeCheck finishWakeGate();
 
   // Check if USB is connected
   bool isUsbConnected() const;

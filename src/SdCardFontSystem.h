@@ -95,6 +95,7 @@ class SdCardFontSystem {
   /// The same for families drawn together, the body's first ("" or a name not on the card is left out): TrueType
   /// families share one glyph store (SdCardFontManager::loadTtfFamilies); a .cpfont family first is loaded alone.
   /// Kept as loaded only while they are the same families from the same files.
+  /// With no family for the body, a built-in font draws it and the others are loaded at the size that font is drawn at.
   void ensureLoaded(GfxRenderer& renderer, const char* const* familyNames, uint8_t count, uint8_t pointSize,
                     const std::function<void()>& onColdLoad = {}, FlashCachePolicy policy = FlashCachePolicy::ReadWrite,
                     BuildArena* arena = nullptr);
@@ -118,6 +119,8 @@ class SdCardFontSystem {
   /// alias. Returns 0 if the family is not loaded or that size was not prepared by
   /// ensureLoaded(). Used by CrossPointSettings::getReaderFontId().
   int resolveFontId(const char* familyName, uint8_t pointSize) const;
+  /// The size a font ID resolveFontId() gave is drawn at; 0 for any other ID.
+  uint8_t pointSizeOf(const int fontId) const { return manager_.pointSizeOf(fontId); }
 
   /// Unload any currently loaded SD font family, freeing its heap (intervals,
   /// kern/ligature tables, glyph cache — typically 24-60KB). The registry is
@@ -140,6 +143,8 @@ class SdCardFontSystem {
   /// An Idle step of the loaded set's glyph store would do work: room to make, or its use counts to take. Only under
   /// RenderLock.
   bool ttfNeedsIdleRoom() const { return manager_.ttfNeedsIdleRoom(); }
+  /// A chapter's build would first make room in the glyph store (makeTtfRoom, Budget::Open). Only under RenderLock.
+  bool ttfNeedsOpenRoom() const { return manager_.ttfNeedsOpenRoom(); }
   uint8_t ttfFamilyCount() const { return manager_.ttfFamilyCount(); }
   const std::string& ttfFamilyName(const uint8_t family) const { return manager_.ttfFamilyName(family); }
   uint32_t releaseTtfMissMemory() { return manager_.releaseTtfMissMemory(); }

@@ -296,7 +296,7 @@ bool WeatherClient::saveCache(const WeatherData& data) {
 }
 
 bool WeatherClient::loadCache(WeatherData& data) {
-  if (!Storage.exists(WEATHER_CACHE_FILE)) {
+  if (!Storage.savedFileExists(WEATHER_CACHE_FILE)) {
     return false;
   }
 

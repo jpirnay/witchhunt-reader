@@ -48,16 +48,27 @@ truncates the file in place.
 | `opds_<hash>_disc.json` | `saveOpdsDiscovery` | `"v"` (`OPDS_DISCOVERY_VERSION`, 2) | An OPDS server's navigation entries and search template; `<hash>` is FNV-1a of the server's URL. Version 2: a template from an OpenSearch description is its Atom one |
 | `epub_<hash>/`, `xtc_<hash>/`, `txt_<hash>/` | | | One per book: next table |
 
-The JSON files above but `state.json` (`settings.json`, the three credential stores, `autosync.json`, both weather
+The JSON files above but `state.json` (`settings.json`, the four credential stores including `lcp.json`, `autosync.json`, both weather
 files, `opds_<hash>_disc.json`) go through `JsonFile::save()` (`lib/Serialization/JsonFile.h`): written whole or not
 at all. A document that ran out of memory as it was built, or a text shorter than `measureJson()` says (ArduinoJson's
 String writer stops appending, without an error, when the String cannot grow), is refused and logged, and the file on
-the card stays as it was. `state.json` is streamed to its file and checked against `measureJson()` the same way.
+the card stays as it was. The old file waits as `<file>.bak` while the new one moves in, so a save cut short between
+the two leaves that alone. At a boot that follows neither a sleep nor a planned restart (the sleep log in
+`bootdiag.bin` tells), `JsonFile::recoverCutSaves()` puts every such `.json.bak` of `/.crosspoint` back before anything
+is loaded, and removes one whose file is there. `state.json` is streamed to its file and checked against
+`measureJson()` the same way.
 It is rewritten in place, as `FileReplace` would have to create names in a `/.crosspoint` that holds a folder per
 book (each a scan of the whole folder), so a save writes `state-copy.json` first: a save cut short leaves one of the
 two whole, and a `state.json` that is there but cannot be read is loaded from the copy. A wake's saves skip the copy
 (they come before the book opens); one of them cut short loads the copy of the last sleep, which resumes into the
 book once more.
+
+The firmware's other files that are replaced whole (`overrides.bin`, both bookmark files, `ble-remotes.bin`,
+`plugin-hosts.json`, `home.json`, `wanted-hosts`, a plugin's outbox, `lang/strings.bin`, a book's `.key`,
+`/sleep/weather.bmp`) go through `FileReplace::replaceOwn()`: the old file waits as `<file>.old`, and one a cut save left
+goes back, or goes away beside its file, before the next save. `FileReplace::replace()`, for the files the user names,
+refuses over a `.old` instead, which may be theirs. The loaders of settings (`overrides.bin`, the bookmarks,
+`ble-remotes.bin`, `plugin-hosts.json`, `home.json`) also look for it when the file is missing.
 
 ### Per book
 
@@ -104,8 +115,8 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 
 Builds also write scratch files that they remove when done: `spine.bin.tmp`, `toc.bin.tmp` and
 `toc.spine.tmp` (each TOC entry's spine item, `s16` in TOC order) (`BookMetadataCache`), `.items.bin` (`ContentOpfParser`), `.tmp.css` and `css_rules.compile.tmp` (the
-CSS pass), `spines/<n>/anchors_<spine>.tmp` (a section's anchor map), `footnotes.bin.idx`,
-`images.pending.tmp`, and an XTC's `*.t2bit` and `page_preview.*`.
+CSS pass), `spines/<n>/anchors_<spine>.tmp` (a section's anchor map), `spines/<n>/preview_<spine>.tmp` (a page laid out
+alone for a change on the Layout tab, `Section::setPagePreview()`), `footnotes.bin.idx`, `images.pending.tmp`, and an XTC's `*.t2bit` and `page_preview.*`.
 
 ### Elsewhere on the card
 
@@ -426,7 +437,7 @@ count x {
 `css_fonts.bin` holds the book's `@font-face` rules (`CssParser::loadFontFaces`, read one at a time by `CssParser::nextFontFace`), in source order, for its embedded fonts: at most `MAX_FONT_FACES` (32). Absent when the book declares none.
 
 ```text
-u8  version             CSS_CACHE_VERSION (38)
+u8  version             CSS_CACHE_VERSION (39)
 then, to the end of the file, one record per face {
     u16 weight          font-weight, 100-900 (normal 400, bold 700)
     u8  italic          1 when font-style is not normal
@@ -760,7 +771,9 @@ produces; a power cut leaves at worst bytes nothing references.
   - *The epoch limits.* The epochs a slot can name must stay distinct in 12 bits. A rebuild is due 2,048 epochs after
     the last one's `base`, and waits for an open; the hard bound is 3,968 (4,096 less two rings of 64 segments): no
     segment gets an epoch that far past the base until the index is rebuilt, in idle time if need be.
-- **The identity** is FNV-1a over the families' identities in the set's order (`ttf::setIdentity`); a family's is
+- **The identity** is FNV-1a over the families' identities in the set's order followed by the stem-fitter version
+  (`ttf::kStemFitVersion`, 2; `ttf::setIdentity`), so stem-fitter updates rebuild the glyph store without invalidating
+  laid-out sections; a family's identity is
   FNV-1a over each style file's name, then its size, FAT date and time and table directory digest (`u32`, `u16`,
   `u16`, `u32`, little-endian), and the engine's render version (`ttf::kRenderVersion`, 4; `ttf::familyIdentity`).
   The digest is FNV-1a over the sfnt version and each directory record's tag, checksum, offset and length, all `u32`

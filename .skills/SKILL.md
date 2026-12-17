@@ -155,8 +155,11 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
   (`HeldFolder`, `lib/hal/HalStorage.cpp`): finding a book folder among hundreds took up to 24 ms a lookup on
   the X3. Inside `HalStorage.cpp`, anything that removes or moves such a folder, or makes something in it from the
   root, drops the held one first; a new card call there goes through the `card*` helpers.
-- To replace a file, use `FileReplace::replace()` (`lib/FsHelpers/FileReplace.h`). It never leaves the
-  card with neither copy. A small record saved over and over (`progress.bin`) goes through
+- To replace a file, use `FileReplace::replace()` (`lib/FsHelpers/FileReplace.h`), or `replaceOwn()` for one only the
+  firmware writes. It never leaves the card with neither copy, but a cut can leave the old one set aside, alone: a
+  loader asks `FileReplace::recover()` when the file is missing. JSON goes through `JsonFile::save()`; what a cut save
+  of it left is put back at the next boot (`JsonFile::recoverCutSaves()`). A small record saved over and over
+  (`progress.bin`) goes through
   `RecordFile::write()`: `openFileForWrite()` empties the file first, and a cut then loses it. When firmware code moves or renames a book, call `BookRelocation`
   (`src/BookRelocation.h`), or the book loses its cache, position and bookmarks.
 - Board differences: ask `HalCapabilities` (`lib/hal/HalCapabilities.h`), the `GfxRenderer`/`HalDisplay`
@@ -277,7 +280,8 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
 - **Display simulator**: a change to the SDK facade, a panel driver, or an app site that lends, releases or seeds the
   display's buffers runs `python tools/display-sim/run_all.py` (against the changed SDK and the app's pin; see its
   README). It models each controller's planes and the glass on every panel our boards reach, and catches a wrong
-  refresh baseline before a device shows it as ghosting. It does not judge waveform quality.
+  refresh baseline before a device shows it as ghosting. It does not judge waveform quality. The models, boards and
+  stubs live in the SDK (its `FreeInkDisplay:sim` suite, which SDK CI runs on every change); a model change goes there.
 
 ## Git and pull requests
 

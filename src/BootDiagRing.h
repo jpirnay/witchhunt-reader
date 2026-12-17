@@ -188,6 +188,20 @@ inline uint8_t ringNewestSlot(const RingHeader& header) {
   return static_cast<uint8_t>((header.head + header.count - 1) % kCapacity);
 }
 
+/// Whether the session that left this ring ended on its way into a sleep.  Asked before this boot's own
+/// records go in: persistSleep() appends the sleep after the last card write of the session, so a ring
+/// that ends in anything else was left by a session that a reset, a crash or a power cut stopped, perhaps
+/// in the middle of a save.  An empty ring says nothing, and counts as that.
+inline bool ringEndsInSleep(const uint8_t* image) {
+  const uint8_t slot = ringNewestSlot(ringHeaderOf(image));
+  if (slot >= kCapacity) {
+    return false;
+  }
+  Record newest{};
+  ringGet(image, slot, newest);
+  return newest.kind == KindSleep;
+}
+
 /// Append `record`, stamping it with the next sequence number. Overwrites the oldest entry
 /// once full.
 inline void ringAppend(uint8_t* image, Record& record) {

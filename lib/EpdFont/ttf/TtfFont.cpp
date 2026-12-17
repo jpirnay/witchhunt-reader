@@ -622,6 +622,10 @@ bool TtfFontSet::needsIdleRoom() const {
   return store_.isOpen() && !store_.wipePending() && (store_.countsDue() || store_.idleWorkDue());
 }
 
+bool TtfFontSet::needsOpenRoom() const {
+  return store_.isOpen() && (store_.wipePending() || store_.needsRoom(FlashGlyphStore::Budget::Open));
+}
+
 TtfFontSet::Stats TtfFontSet::stats() const {
   Stats s;
   s.families = count_;

@@ -32,6 +32,7 @@
 #include "FootnotePreviews.h"
 #include "HeadingCarry.h"
 #include "Page.h"
+#include "PagePreview.h"
 #include "ShapingHeapCheck.h"
 #include "TypographyProfile.h"
 #include "blocks/ImageBlock.h"  // image_scratch: pass-wide decode arena
@@ -39,7 +40,12 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 138;  // v138: the line after a <br> takes no extra paragraph spacing;
+constexpr uint8_t SECTION_FILE_VERSION = 140;  // v140: in a vertical section the ornaments at a paragraph's head and
+                                               // foot give way when that keeps it to one column (#1158)
+                                               // v139: in a vertical section a wide, flat image stands in its column
+                                               // at its own size (a heading's ornaments, #1158), and a small one alone
+                                               // in its paragraph is not shrunk to the em
+                                               // v138: the line after a <br> takes no extra paragraph spacing;
                                                // a <blockquote> with no margin of its own is inset; text-transform
                                                // v137: Bionic Reading splits Greek words, and a Greek
                                                // word breaks at its soft hyphens; the ano teleia, the Greek
@@ -633,8 +639,15 @@ std::string Section::getSectionFilePath(uint32_t propertyHash) const {
   return Epub::spineCacheDir(epub->getCachePath(), spineIndex) + buf;
 }
 
+// Not named as a variant (evictOldVariants): no layout is ever looked up in it.
+std::string Section::getPreviewFilePath() const {
+  char buf[32];
+  snprintf(buf, sizeof(buf), "/preview_%d.tmp", spineIndex);
+  return Epub::spineCacheDir(epub->getCachePath(), spineIndex) + buf;
+}
+
 void Section::recordPageCount(const uint32_t requestedHash) const {
-  if (truncatedCache || pageCount == 0) return;
+  if (truncatedCache || pageCount == 0 || preview_ != nullptr) return;
   // Inflated size, from the same cumulative table the reader sums a chapter's bytes from.
   const size_t end = epub->getCumulativeSpineItemSize(spineIndex);
   const size_t start = spineIndex > 0 ? epub->getCumulativeSpineItemSize(spineIndex - 1) : 0;
@@ -1398,6 +1411,9 @@ struct Section::BuildState {
   FsFile tempFile;
   std::string tempPath;
   size_t tempBytesFed = 0;
+  // Where readPreviewSource() is, and the quote open in the tag it is in.
+  uint8_t previewStage = 0;
+  StartTagEnd previewTagEnds;
   // Disk-backed book-level footnote preview lookup (footnotes.bin), opened at setup when
   // the build wants inline previews. Owned here so the visitor's non-owning pointer stays
   // valid across build slices.
@@ -1443,7 +1459,13 @@ void Section::setOwnedBuildRegionBytes(const size_t bytes) { g_ownedBuildRegionB
 // flight (book close, activity exit) — its header was never patched with offsets.
 Section::Section(const std::shared_ptr<Epub>& epub, const int spineIndex, GfxRenderer& renderer)
     : epub(epub), spineIndex(spineIndex), renderer(renderer) {}
-Section::~Section() { abortSectionBuild(); }
+Section::~Section() {
+  abortSectionBuild();
+  if (preview_ != nullptr && !filePath.empty()) {
+    if (file) file.close();
+    Storage.remove(filePath.c_str());
+  }
+}
 
 // Starts this spine's note-preview resolve. False means it could not even begin (OOM) — the
 // caller treats that like a failed pass: the build goes on and the markers stay plain.
@@ -1526,9 +1548,12 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   forgetPagesWithoutPictures();
   const BuildParams& p = st.params;
   st.propertyHash = calculatePropertyHash(p);
-  std::string carriedHref;  // its printed-page list entries are read below
+  if (preview_ != nullptr) preview_->end = UINT32_MAX;  // laid out before, it has that layout's
+  std::string carriedHref;                              // its printed-page list entries are read below
   // Asked with the build's region: a heading file not banked yet is inflated there, not on the heap.
-  if (carriesPreviousOf(*epub, spineIndex, p.verticalText, st.region())) {
+  // A page further on in the chapter does not show it.
+  if ((preview_ == nullptr || preview_->fromStart()) &&
+      carriesPreviousOf(*epub, spineIndex, p.verticalText, st.region())) {
     const BookMetadataCache::SpineEntry heading = epub->getSpineItem(spineIndex - 1);
     st.carry.spine = spineIndex - 1;
     carriedHref = heading.href;
@@ -1539,7 +1564,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
                                   epub->getSpineItemsCount(), st.carry.spine);
   }
   const uint32_t fileHash = st.carry.spine >= 0 ? carryingHash(st.propertyHash) : st.propertyHash;
-  filePath = getSectionFilePath(fileHash);
+  filePath = preview_ != nullptr ? getPreviewFilePath() : getSectionFilePath(fileHash);
   layoutFingerprint_ = layoutFingerprintOf(fileHash);
   carriesHeading_ = st.carry.spine >= 0;
 
@@ -1592,7 +1617,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   // the same reason as the parser's paragraph LUT — see estimatePagesForSpine and
   // docs/memory-allocation-strategy.md §9.6. Best effort: without the block the first page
   // allocates a small chunk instead, and a chapter past the estimate grows in chunks either way.
-  st.lut.reserve(estimatePagesForSpine(st.inflatedSize));
+  st.lut.reserve(estimatePagesForSpine(sourceBytes(st)));
 
   // Derive the content base directory and image cache path prefix for the parser
   size_t lastSlash = st.localPath.find_last_of('/');
@@ -1793,6 +1818,30 @@ bool Section::scopeStylesheets(BuildState& st) {
   const unsigned inScope = css->scopeToSheets(links);
   LOG_INF("SCT", "spine=%d resolves against %u of %u stylesheets", spineIndex, inScope != 0 ? inScope : sheets, sheets);
   return true;
+}
+
+size_t Section::sourceBytes(const BuildState& st) const {
+  return preview_ != nullptr ? std::min<size_t>(st.inflatedSize, 4 * PARSE_CHUNK_BYTES) : st.inflatedSize;
+}
+
+int Section::readPreviewSource(BuildState& st) {
+  const PagePreview& preview = *preview_;
+  if (preview.fromStart()) return st.tempFile.read(st.chunkBuf, PARSE_CHUNK_BYTES);
+  // previewStage: 0 the document's head, 1..tagCount the open elements' start tags, then the page's text.
+  if (st.previewStage == 0 && st.tempBytesFed == preview.tags[0].begin) st.previewStage = 1;
+  if (st.previewStage == 0) {
+    return st.tempFile.read(st.chunkBuf, std::min<size_t>(PARSE_CHUNK_BYTES, preview.tags[0].begin - st.tempBytesFed));
+  }
+  if (st.previewStage > preview.tagCount) return st.tempFile.read(st.chunkBuf, PARSE_CHUNK_BYTES);
+  // One tag, to its '>' outside a quoted value; a longer one than the buffer in pieces.
+  const int got = st.tempFile.read(st.chunkBuf, PARSE_CHUNK_BYTES);
+  for (int i = 0; i < got; ++i) {
+    if (!st.previewTagEnds(static_cast<char>(st.chunkBuf[i]))) continue;
+    const uint32_t next = st.previewStage == preview.tagCount ? preview.begin : preview.tags[st.previewStage].begin;
+    st.previewStage++;
+    return st.tempFile.seek(next) ? i + 1 : -1;
+  }
+  return got;
 }
 
 Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t budgetMs) {
@@ -2054,7 +2103,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
         if (!st.bodySizeCensus) LOG_ERR("SCT", "spine=%d: no memory for the body size census", spineIndex);
       }
       st.visitor->setBuildCensus(st.bodySizeCensus.get());
-      if (!st.visitor->setup(st.inflatedSize)) {
+      if (!st.visitor->setup(sourceBytes(st))) {
         LOG_ERR("SCT", "Failed to set up chapter parser");
         file.close();
         Storage.remove(filePath.c_str());
@@ -2063,6 +2112,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
         }
         return BuildPhaseResult::Failed;
       }
+      if (preview_ != nullptr) st.visitor->resumeAt(*preview_);
       if (st.arena) {
         st.laneResident = static_cast<uint32_t>(st.arena->used());
         st.arena->beginLane();  // parse lane: page blocks, font slots, the mid-build draw block
@@ -2104,7 +2154,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 #ifdef BENCH_EXTRACT_PROFILE
         const int64_t tr = esp_timer_get_time();
 #endif
-        int n = st.tempFile.read(st.chunkBuf, PARSE_CHUNK_BYTES);
+        int n = preview_ != nullptr ? readPreviewSource(st) : st.tempFile.read(st.chunkBuf, PARSE_CHUNK_BYTES);
 #ifdef BENCH_EXTRACT_PROFILE
         sdReadUs += static_cast<uint32_t>(esp_timer_get_time() - tr);
 #endif
@@ -2160,6 +2210,10 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
           streamFailed = true;
           break;
         }
+        if (preview_ != nullptr && st.visitor->secondPageStart(*preview_)) {
+          st.visitor->endAfterPages();
+          break;
+        }
         if (overBudget()) {
           return yieldSlice();
         }
@@ -2167,7 +2221,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 #ifdef BENCH_EXTRACT_PROFILE
       LOG_INF("SCT", "spine=%d PARSEPROF sd_read=%ums visitor=%ums", spineIndex, sdReadUs / 1000, visitorUs / 1000);
 #endif
-      if (!streamFailed && st.tempBytesFed != st.inflatedSize) {
+      if (!streamFailed && preview_ == nullptr && st.tempBytesFed != st.inflatedSize) {
         LOG_ERR("SCT", "Extracted size mismatch (expected %u, fed %u)", static_cast<uint32_t>(st.inflatedSize),
                 static_cast<uint32_t>(st.tempBytesFed));
         streamFailed = true;
@@ -2223,6 +2277,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
   const int64_t tFin = esp_timer_get_time();
 #endif
   st.finalizeOk = st.visitor->finalize();
+  // A page begun by the chapter's last words, which only finalize() lays out.
+  if (preview_ != nullptr) st.visitor->secondPageStart(*preview_);
 #ifdef BENCH_EXTRACT_PROFILE
   LOG_INF("SCT", "spine=%d EXTRACTPROF finalize=%ums", spineIndex,
           static_cast<uint32_t>((esp_timer_get_time() - tFin) / 1000));
@@ -2687,7 +2743,7 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
       becomeCarried(params);
       return BuildStep::Done;
     }
-    if (!skipEviction) {
+    if (!skipEviction && preview_ == nullptr) {
       evictOldVariants();
     }
     if (!startBuild(params, progressFn, requestedHash)) {

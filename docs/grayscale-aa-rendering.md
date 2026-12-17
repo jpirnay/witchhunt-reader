@@ -100,17 +100,21 @@ All three need text anti-aliasing on and a resident, non-degraded secondary
 | Path | Where | What happens |
 |---|---|---|
 | Single push | `supportsGrayFrame()`: the T5S3, and the X4 Pro, the X4 Classic, the Murphy, the Picco and the EEGO A4 on text pages with Text Anti-Aliasing on Fast | `beginGrayCapture()` makes the B/W render write both planes as it goes; page and greys go out as one waveform (`triggerGrayscaleFrame()`). |
-| Inline | `!usesDeferredAa()`: an async-capable panel that is not an X3 and does not keep its deferred pass (X4, X4 Pro) | B/W page via `triggerDisplayAsync()`, then `renderGrayscalePlanesInterleaved()`. While the reader is flipping it waits after the B/W waveform before committing, and a press in that time cancels it, so a reader flipping through pages is not held by a pass they will never see (`AaSettle.h`). Flipping: the page was reached by a page turn less than `BG_BUILD_BORROW_QUIET_MS` (1.5 s) after the turn before it. The wait is the shorter of 400 ms and the time the pass before ran past its last abort point (its gray refresh and the restore: 0.42 s on the X4 Pro, 0.16 s on the X4). A page the reader stays on (a book open, a jump, a chapter's first page at a reading pace, a redraw) gets its gray with no wait. A turn parked on the render lock counts as a press (`pageTurnWaitingForLock_`): by then it has been drained and released, and nothing else shows it. Skipped when a page turn is already on its way. |
-| Deferred | the X3, any panel that cannot overlap, and the panels named in `HalDisplay::keepsDeferredGrayPass()` (the Picco's SE0400 and the Murphy's UC8253, whose drivers can overlap since 2026-11-17 and which were checked with this pass only). On an inline panel too: the page a chapter build drew, and the first page after Dark Mode, while the polarity change is owed to the panel | The B/W page is shown; `runDeferredGrayscalePass()` runs `renderGrayscalePlanesSequential()` from idle time, and a page turn aborts it. |
+| Inline | `!usesDeferredAa()`: an async-capable panel that is not an X3 and does not keep its deferred pass (X4, X4 Pro, X4 Classic, SSD1677 Picco, Sticky) | B/W page via `triggerDisplayAsync()`, then `renderGrayscalePlanesInterleaved()`. While the reader is flipping it waits after the B/W waveform before committing, and a press in that time cancels it, so a reader flipping through pages is not held by a pass they will never see (`AaSettle.h`). Flipping: the page was reached by a page turn less than `BG_BUILD_BORROW_QUIET_MS` (1.5 s) after the turn before it. The wait is the shorter of 400 ms and the time the pass before ran past its last abort point (its gray refresh and the restore: 0.42 s on the X4 Pro, 0.16 s on the X4). A page the reader stays on (a book open, a jump, a chapter's first page at a reading pace, a redraw) gets its gray with no wait. A turn parked on the render lock counts as a press (`pageTurnWaitingForLock_`): by then it has been drained and released, and nothing else shows it. Skipped when a page turn is already on its way. |
+| Deferred | the X3, any panel that cannot overlap, and the panels named in `HalDisplay::keepsDeferredGrayPass()` (the Picco's SE0400, the Murphy's UC8253 and the EEGO A4's UC8279C, whose drivers can overlap and which were checked with this pass only). On an inline panel too: the page a chapter build drew, and the first page after Dark Mode, while the polarity change is owed to the panel | The B/W page is shown; `runDeferredGrayscalePass()` runs `renderGrayscalePlanesSequential()` from idle time, and a page turn aborts it. |
 
 ### One-pass text (X4 Pro, X4 Classic, Murphy M3, BOOX Picco, EEGO A4, X3, X4)
 
 Text Anti-Aliasing's Fast puts this panel on the single push for text pages. Each pixel gets
 one of four waveforms in one refresh: rest, to white, to black, or one gray. A pixel the glass already
 shows at its target rests, so text that stays put is not driven again; the others are driven to the
-page. The rule is one SDK helper, `RestTextCodes.h`, shared by the X4 Pro, the Murphy M3 and the Picco;
-each driver maps the four drives onto its own controller's planes. The point is that nothing visibly
-changes once the page is up. It is no faster: the finished page lands about when today's B/W page does.
+page. On UC8179 X4 Pro/X4 Classic, Murphy M3 and Picco SE0400 the rule is one SDK helper,
+`RestTextCodes.h`, with each driver mapping the four drives onto its own controller's planes (288 KB of
+PSRAM on UC8179 X4 Pro/X4 Classic; three 12.5 KB planes on Murphy M3, where gray takes the gray drive on
+every page as tuned). UC8279 X4 Pro/X4 Classic instead uses `X4ProTextAa` (576 KB PSRAM charge map with
+`kX4ProTextUc8279` / `kX4ProTextUc8279Zhx`), and EEGO A4 uses `writeGray3Page()` with stock V1.0.3 Gray3
+codes and async `displayGrayFrameStart()`. The point is that nothing visibly changes once the page is up.
+It is no faster: the finished page lands about when today's B/W page does.
 
 `display.supportsOnePassText()` offers Fast beside Two-Pass (`TextAntiAliasingOption.h`; elsewhere the row is Off and
 On, and On stores Fast), and the reader takes it only where it answers yes
@@ -118,9 +122,7 @@ On, and On stores Fast), and the reader takes it only where it answers yes
 one page's render, pre-render or display, because while it is on `copyGrayscale*Buffers()` stage planes
 instead of uploading them. Everything outside those three calls, a menu, a sleep image, the BMP viewer,
 the TXT, MD and XTC readers, finds it off and runs as before. A page with images stays off too: the
-capture rides the glyph blit and records no image greys. The X4 Pro's block is 288 KB of PSRAM,
-allocated at the first one-pass page. The Murphy M3 does the same with its own waveform and three planes of
-12.5 KB, and gives gray the gray drive on every page, as its text bank was tuned.
+capture rides the glyph blit and records no image greys.
 
 The X3 and the X4 have no memory for either, so the planes are composed in the two frame buffers
 (`renderer.composesOnePassText()`). An X4 Pro or X4 Classic with an SSD1677 takes the X4's path. `beginOnePassMask()` turns the buffer holding the frame on screen into
@@ -160,7 +162,7 @@ differential.
 
 | Refresh | Duration |
 |---|---|
-| Page turn (`X3_DRF_fast`) | ~382 ms |
+| Page turn (`X3_DRF_fast`) | ~408 ms (retuned from ~382 ms in #1136: 20 frames B→W, WW all ground) |
 | AA gray waveform (`X3_DRF`) | ~228 ms |
 | Periodic scrub (`X3_DRF_half`) | ~460 ms; 128 ms more since 2026-12-13 (`_half_diff`) |
 
@@ -318,8 +320,9 @@ The X3 has no PSRAM, so its planes are composed in the two frame buffers it alre
 (white before and after), the reader draws the page's gray into it with one MSB pass, and
 `displayOnePassFrame()` sends both planes and makes the page the frame on screen. `_activeHoldsDisplayed`
 guards it: only a frame a display just put there counts, and after a lend or a window update the page
-takes the two-pass path. `Uc8253X3Driver` runs one 24-frame bank: rest, FAST's 18 frames to white and
-to black, and gray VSL 9, VSH 12, VSL 3 (lab Test 9 on an X3, see `tools/camera-lab/README.md`).
+takes the two-pass path. `Uc8253X3Driver` runs one 24-frame bank: rest, 24 frames to white (`kOnePassWhite`,
+raised from 18 in #1136 to cut fast-turn ghosting), FAST's 18 frames to black, and gray VSL 9, VSH 12, VSL 3
+(lab Test 9 on an X3, see `tools/camera-lab/README.md`).
 
 **Measured in the reader (X3, 2026-11-07):** 26 text pages one-pass, each one refresh of 445 ms (FAST
 alone is 382 ms) after a gray render of about 55 ms; heap flat; the setting holds over a reboot. Those were
@@ -383,13 +386,26 @@ What is left of the open's gap to two-pass is the plane capture before the first
 pre-render: the open's last refresh ends 1,253 ms after the command, two-pass's 1,267. The overlay's gray level on
 this panel was not measured.
 
+### Xteink X4 Pro and X4 Classic with UC8279: PSRAM charge map (`X4ProTextAa`)
+
+`Uc8279X4Driver` takes the single push on PSRAM boards since #1145 (`supportsOnePassText()`). Rather than the
+288 KB `RestTextCodes.h` planes used on UC8179, it uses `X4ProTextAa` (a 576 KB PSRAM charge map) paired with
+the stock `kX4ProTextUc8279` / `kX4ProTextUc8279Zhx` LUTs. **Like SSD1677 X4 Pro/X4 Classic, it has not yet
+run on a physical UC8279 X4 Pro or X4 Classic unit here** — verified via SDK host tests and the display
+simulator.
+
+### EEGO Reader A4 (UC8279C): stock Gray3 single push, async
+
+`Uc8279cA4Driver` takes the single push (`supportsOnePassText()`, #1097/#1114) using `writeGray3Page()` with
+the stock V1.0.3 Gray3 codes and overlaps the refresh asynchronously via `displayGrayFrameStart()`.
+
 ### What carries over to other drivers
 
 What upstream's branch holds beyond the slice we took, and where each piece could work:
 
 | Tweak | Where it could work |
 |---|---|
-| One-pass as written | X4 Pro only: PSRAM and stock LUTs for its three controllers |
+| One-pass as written | Done across all X4 Pro and X4 Classic controllers (UC8179 via `RestTextAa`, UC8279 via `X4ProTextAa`, SSD1677 via the composed path) |
 | One-pass on Murphy M3 | Done, its own waveform (above) |
 | One-pass on C3 (X4, X3) | Done as the composed path, in the two frame buffers a C3 already has (above); the SSD1677 X4 Pro and X4 Classic use it too |
 | One-pass on T5S3 | No: no LUTs, already single push |
@@ -401,11 +417,12 @@ What upstream's branch holds beyond the slice we took, and where each piece coul
 | Doses checked against the LUT (`testTextWaveforms`) | Copy for any external-LUT driver |
 | Rest-frame LUT, Picco init and power policy | Panel-specific, skip |
 
-### UC8279 image tones swapped upstream (#4344): not in our pin
+### UC8279 image tones swapped upstream (#4344): fixed in our pin
 
-Our pin has no `kX4ProImage`; our UC8279 X4 Pro path still uses `kQualityBank`. Upstream's bug is fixed by
-Free-Ink/freeink-sdk#182, merged into `fix-display-updates` and confirmed by the issue's reporter on a UC8279 X4 Pro on
-2026-11-07. It is kept here because it bites whoever takes `kX4ProImage`.
+`Uc8279X4Driver::selectImagePacket()` selects `kX4ProImage` for X4 Pro variants (`0x02`, `0x03`, `0x67..0x69`)
+and our SDK pin already carries the Free-Ink/freeink-sdk#182 fix (uploading via `kQualityLutReg` rather than
+`0x20 + i`), confirmed by the issue's reporter on a UC8279 X4 Pro on 2026-11-07. The diagnosis is kept here
+for reference when auditing UC8279 image tables.
 
 The report shows a sleep image on the Direct AA build where a near-black coat and rock come out lighter than the sky.
 That is not lost contrast: dark gray and light gray have traded places.
@@ -444,8 +461,8 @@ sleep images, covers, and book pages with images, since upstream's reader sends 
 **Not checked.** Stock's plane order: the rows match stock's, so stock must send dark gray as (1, 0). Our X4 Pro cannot
 run this path: the boot probe reads the controller and picks `Uc8179Driver`.
 
-**If we ever take `kX4ProImage`:** bytes verified against stock (26102901, at `0xe4ff3` and `0xe5560`) say nothing about
-the register order. Take the exchange with it.
+**Note on `kX4ProImage`:** bytes verified against stock (26102901, at `0xe4ff3` and `0xe5560`) say nothing about
+the register order; keep the `kQualityLutReg` mapping whenever updating UC8279 image packets.
 
 ---
 

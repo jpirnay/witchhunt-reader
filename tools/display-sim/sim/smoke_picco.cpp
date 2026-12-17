@@ -19,6 +19,8 @@ static void run(const BoardFactory& make, const char* what, bool expectClean, Bo
   int k[5] = {};
   for (const auto& v : s.violations) ++k[int(v.kind)];
   for (const auto& w : s.m.warnings) std::printf("   model warning: %s\n", w.c_str());
+  // The model's documented guesses (Picco.md's A-PICCO-1 and A-PICCO-3): named once, no longer counted as guessed.
+  for (const auto& a : s.m.assumed) std::printf("   model assumes: %s\n", a.c_str());
   std::printf(
       "-- %s | %s | C1 %d C2 %d C3 %d C4 %d C5(soft) %d | diff %u clean %u gray %u promoted %u of %u FAST | plane "
       "writes %u | guessed waveforms %u\n",

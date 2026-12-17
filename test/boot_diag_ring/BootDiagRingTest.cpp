@@ -115,6 +115,31 @@ TEST(BootDiagRing, WrapsAndDropsTheOldest) {
   }
 }
 
+// What decides whether setup() looks for a save that was cut (BootDiag::persistBoot()).
+TEST(BootDiagRing, EndsInSleepOnlyWhenTheLastSessionWroteOne) {
+  std::vector<uint8_t> image(kImageBytes);
+  ringInit(image.data());
+  EXPECT_FALSE(ringEndsInSleep(image.data())) << "an empty ring says nothing about the last session";
+
+  // More than the ring holds, so the newest record is also looked for after the wrap.
+  for (int session = 0; session < kCapacity; session++) {
+    SCOPED_TRACE(session);
+    Record boot = bootRecord();
+    ringAppend(image.data(), boot);
+    EXPECT_FALSE(ringEndsInSleep(image.data())) << "cut here, the session left only its boot";
+    Record sleep = sleepRecord(SleepStage::PanelAsleep, kFlagInProgress);
+    ringAppend(image.data(), sleep);
+    EXPECT_TRUE(ringEndsInSleep(image.data()));
+  }
+
+  // A boot that gave up early is written down with the next full one, which a cut can then follow.
+  Record aborted = abortRecord(SleepTrigger::WakeGateRejected, 1, 2);
+  ringAppend(image.data(), aborted);
+  Record boot = bootRecord();
+  ringAppend(image.data(), boot);
+  EXPECT_FALSE(ringEndsInSleep(image.data()));
+}
+
 TEST(BootDiagRing, LoadHonoursACallerCapSmallerThanTheRing) {
   std::vector<uint8_t> image(kImageBytes);
   ringInit(image.data());

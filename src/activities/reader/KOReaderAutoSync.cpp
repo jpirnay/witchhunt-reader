@@ -68,7 +68,7 @@ bool AutoSyncState::saveToFile() {
 }
 
 bool AutoSyncState::loadFromFile() {
-  if (!Storage.exists(AUTOSYNC_FILE_JSON)) {
+  if (!Storage.savedFileExists(AUTOSYNC_FILE_JSON)) {
     return false;
   }
   const String json = Storage.readFile(AUTOSYNC_FILE_JSON);

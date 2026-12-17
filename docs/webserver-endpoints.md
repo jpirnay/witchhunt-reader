@@ -5,6 +5,9 @@ This document describes all HTTP, WebDAV and WebSocket endpoints available on th
 - [Webserver Endpoints](#webserver-endpoints)
   - [Overview](#overview)
   - [Pages](#pages)
+  - [Web Interface Bundle](#web-interface-bundle)
+    - [GET `/api/web/status` - Bundle State](#get-apiwebstatus---bundle-state)
+    - [POST `/api/web/install` - Install the Bundle](#post-apiwebinstall---install-the-bundle)
   - [Status](#status)
     - [GET `/api/status` - Device Status](#get-apistatus---device-status)
     - [GET `/api/status/fast` - Device Status without SD stats](#get-apistatusfast---device-status-without-sd-stats)
@@ -87,11 +90,10 @@ compressed files in the browser, then works through
 one request at a time. The route is singular so it is never mistaken for the
 `/dictionaries` folder. See [docs/dictionary.md](dictionary.md#install-from-the-web-interface).
 
-`GET /js/<name>` serves a script from the bundle by its name, gzip-encoded
+`GET /js/<name>` serves a script or asset from the bundle by its name, gzip-encoded
 (`Content-Encoding: gzip`), or `404` when the bundle is not installed or has no such
-script: `/js/jszip.min.js`, the JSZip library the File Manager and the Dictionaries and
-Plugins pages load, and `/js/metadata-editor.js`, the File Manager's Details dialog,
-loaded on first use. Pages are not served under `/js/`. Any
+entry (for example `jszip.min.js`, `metadata-editor.js`, `home-layout.js`, `plugin-catalog.js`,
+`epub-fonts.js`, `font-converter.js`, and the FreeType/cpfont WASM helpers). Pages are not served under `/js/`. Any
 other path that WebDAV does not claim answers `404` with a plain-text body.
 
 Pages and scripts from the bundle carry `Cache-Control: no-cache` and the bundle's name as
@@ -217,7 +219,7 @@ hardware ID; the Adobe plugin activates with it. As upstream answers it.
 | Field              | Type   | Description                                                                |
 | ------------------ | ------ | -------------------------------------------------------------------------- |
 | `version`          | string | CrossPoint firmware version                                                |
-| `deviceType`       | string | Board name: `"X3"`, `"X4"`, `"X4 Pro"` or `"T5 S3 Pro"`; other boards report their own name |
+| `deviceType`       | string | Board name: `"X3"`, `"X4"`, `"X4 Pro"`, `"X4 Classic"`, `"T5 S3 Pro"`, `"Murphy M3"`, `"Picco"`, `"EEGO A4"`, or `"Sticky"` |
 | `device`           | string | Same value as `deviceType`, kept for the Calibre plugin's model detection  |
 | `displayWidth`, `displayHeight` | number | Panel size in pixels                                  |
 | `chipVersion`      | string | SoC model and revision                                                     |
@@ -287,7 +289,7 @@ curl http://crosspoint.local/api/diagnostics/boot
 | ----- | ------- |
 | `hardware.panelProbe` | The display-bus probe's raw bytes, or `null` when no probe ran |
 | `thisBoot.previousSessionSlept` | `false` when this boot directly followed another boot, so the session between them never reached the sleep path (a reset or a crash); `null` while the history holds fewer than two records |
-| `thisBoot.phases` | The `millis()` stamp of each boot phase this boot reached (`BootDiag::BootPhase`); the page shows the differences |
+| `thisBoot.phases` | The `millis()` stamp of each boot phase this boot reached (`BootDiag::BootPhase`), in the order it reached them; the page shows the differences |
 | `thisBoot.abortedBoots` | Wakes refused since the last completed boot (`thisRun`, from the card), ever (`lifetime`, NVS), and counted but not yet written to the card (`undrained`) |
 | `history` | Newest first. `kind` is `sleep`, `boot` or `aborted` (a run of wakes that went straight back to sleep, `count` times; `capped` once the count stopped at its limit) |
 | `outcome` | `slept`, `release-timeout`, `powered-off` (the rail was cut, as the sleep asked), `powered-off-unasked`, `did-not-sleep` or `unfinished` (no boot after it yet) |
@@ -589,7 +591,7 @@ endpoints and WebDAV. The rules are in
 `ProtectedPaths` (`lib/FsHelpers/ProtectedPaths.h`); `isProtectedWebPath()`
 (`src/network/WebPathGuard.cpp`) applies them with the on-card alias lookup described below.
 
-- The credential stores (`/.crosspoint/wifi.json`, `opds.json`, `koreader.json`)
+- The credential stores (`/.crosspoint/wifi.json`, `opds.json`, `koreader.json`, `lcp.json`)
   are never reachable, and neither is a file whose path starts with one of them, such as
   a temporary or backup copy beside it. Their passwords are obfuscated with a key derived
   from the device's MAC address, which any client on the network can see. With **Show

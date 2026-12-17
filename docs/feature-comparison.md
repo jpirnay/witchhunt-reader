@@ -8,7 +8,9 @@ sees and does on the device.
 > crosspoint-reader develop `7f04359f6`. Each row was checked against the source code of both projects.
 > The CrossPoint column describes its develop branch, which can be ahead of its latest release. Both
 > projects change quickly, so treat this as a picture of one day, not a guarantee. The boards, interface languages and
-> OPDS rows were checked again on 2026-12-15, for Witch Reader 2.58 and CrossPoint 2.1.0 (`67cd59b8e`).
+> OPDS rows were checked again on 2026-12-15, for Witch Reader 2.58 and CrossPoint 2.1.0 (`67cd59b8e`). The row on
+> trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`, and the one on the chip sleeping
+> between page turns the same day, against `57c17e41b`.
 
 ## At a glance
 
@@ -132,11 +134,12 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Finished-book screen | ✅ next in the series, mark read, move, more by the author | ✅ up to 3 books from the same folder |
 | Go to printed page | ✅ | ❌ |
 | Per-book settings while reading | ✅ font, images, hyphenation, bionic reading and more | ⚠️ global text settings from the reader menu |
+| Trying text settings on the page | ✅ the open page alone is laid out again, with only the row you press over it; the chapter follows behind it | ✅ with the Toolbar menu style: the page changes behind the Text panel, with the chapter laid out again |
 | Dictionary (StarDict) | ✅ web installer; auto script font switch + IPA merged in all 26 Noto script families; shapes HTML & plain-text Arabic/Indic/Myanmar definitions; CJK longest-prefix & vertical text; strips Hebrew niqqud/cantillation/varika, Arabic harakat, French elisions; "Did you mean?" suggestions; look up words in a definition, 16 deep | ✅ looks up a selected phrase; look up words in a definition, 16 deep; ignores Hebrew and Arabic vowel marks; reader font only (no plain-text shaping or IPA script families) |
 | KOReader progress sync | ✅ exact page, register on the device | ✅ exact text position, sign up on the device, own sync server, syncs clippings |
 | Automatic sync | ✅ on closing a book; also on wake, sleep and while reading on ESP32-S3 boards | ❌ manual (menu or long press) |
-| Auto-rotate | ✅ follows the way the device is held (X3, Picco) | ❌ |
-| Tilt page turn by a forward/back flick | ✅ as well as left/right (X3, Picco) | ❌ left/right |
+| Auto-rotate | ✅ follows the way the device is held (X3, X4 Classic, Picco) | ❌ |
+| Tilt page turn by a forward/back flick | ✅ as well as left/right (X3, X4 Classic, Picco) | ❌ left/right |
 
 **Both have:** table of contents, footnotes and links with Back through the last three, go to percent,
 named bookmarks, automatic page turn, tilt page turn on the X3, screenshots, reading orientation, XTC
@@ -152,6 +155,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Bluetooth: what a remote's keys do | ✅ they press Page Forward and Page Back, so button actions, holds and reading statistics apply; a key swap for a remote that turns the wrong way; keys taught per remote press Page Forward or Back (short or long), Confirm or Back | ⚠️ their own path: up to 8 learned buttons per remote (pages, chapters, menu, clipping); its turns are not in the reading statistics (#4348) |
 | Bluetooth: switching it on | ✅ Settings, or any button or gesture bound to Toggle Bluetooth Remote (which opens the pairing search when no remote is paired) | ✅ Settings, the reader menu, the quick-settings panel |
 | Bluetooth: reconnecting | ✅ whichever paired remote wakes first | ⚠️ only the one chosen remote |
+| The chip sleeps between page turns, to save battery | ⚠️ every board but the LilyGo T5 S3; on the Murphy M3 only while its light is off | ❌ only the Picco, while on USB power |
 | Night mode (white on black) | ✅ Dark Mode, in the reader and every menu; on a schedule, from the light panel or the Picco's slide switch on the boards with a reading light | ✅ |
 | Clock on boards without a clock chip (X4) | ✅ software clock, set by every Wi-Fi connection | ❌ boards with a clock chip only |
 | Time zone | ✅ list of 86, or detected from the IP address | ⚠️ list with automatic daylight saving, no detection |

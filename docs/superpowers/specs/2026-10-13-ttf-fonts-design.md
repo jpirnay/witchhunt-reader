@@ -662,7 +662,8 @@ See section 11 for the full deferred list.
 - **Too large for flash mode:** such a family is not listed at all until SD mode (2c-4); the check is
   `glyphstore::planLayout` against the font area and the mapping budget at discovery. (2c-4: listed when SD mode
   takes it, 8.2.)
-- **Sizes:** a TTF family offers 8 pt and the 10-26 pt ladder (`ReaderSizeList::native()`), drawn natively; a
+- **Sizes:** a TTF family offers every point from 8 to 26 (`ReaderSizeList::native()`; 8 pt and the 10-26 pt
+  ladder until #1158), drawn natively; a
   size change registers a new font ID without a reload.
 - **The wipe** runs at family load and at book open (the explicit-family `ensureLoaded`), behind the "Loading
   font" popup; not before a section build.

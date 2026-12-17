@@ -361,6 +361,9 @@ class TtfFontSet {
   /// next Open), and its use counts are due or it has room to make in idle time. The serial test API's CMD:IDLE reads
   /// it. Only under RenderLock.
   bool needsIdleRoom() const;
+  /// Whether makeRoom(Budget::Open) would have work to do, seconds of it for a wipe: a caller that is not to be held up
+  /// leaves the build that begins with it for later. Only under RenderLock.
+  bool needsOpenRoom() const;
 
   /// What the set and its store hold now, for the serial test API's CMD:TTF.
   struct Stats {

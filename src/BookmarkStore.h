@@ -35,7 +35,7 @@ class BookmarkStore {
     writable = true;
 
     const std::string path = getFilePath();
-    bookmark_file::recoverReplace(path);
+    FileReplace::recover(path.c_str());
     FsFile f;
     if (!Storage.openFileForRead("BKM", path, f)) {
       return;

@@ -2,9 +2,26 @@
 
 #include <cstdint>
 
-// What on the panel's side keeps the idle loop from halting the chip (HalPowerManager::lightSleep()): the decision
-// alone, apart from the HAL, so the host can test it.
+// What keeps the idle loop from halting the chip (HalPowerManager::lightSleep()): the decisions alone, apart from the
+// HAL, so the host can test them.
 namespace LightSleepGate {
+
+// A board with a PWM front light, at the moment the loop wants to sleep.
+struct FrontLight {
+  bool pwm;              // the chip drives the light itself (an LED driver on the I2C bus shines on by itself)
+  bool lit;              // it is on now
+  bool litThroughSleep;  // its clock and pads survive light sleep (HalFrontlight::litThroughLightSleep())
+  bool hasTouch;         // a touch panel is the board's input
+  bool touchWakes;       // and its data-ready line can wake the chip (HalGPIO::touchCanWakeChip())
+};
+
+// Light sleep stops a PWM whose clock it stops, so a lit light would flicker slice by slice; and a controller that is
+// polled for its latest frame loses a tap shorter than a slice unless the tap itself wakes the chip.
+constexpr bool frontLightAllows(const FrontLight& light) {
+  if (!light.pwm) return true;
+  if (light.lit && !light.litThroughSleep) return false;
+  return !light.hasTouch || light.touchWakes;
+}
 
 enum class PanelHold : uint8_t {
   None,

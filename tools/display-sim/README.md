@@ -27,6 +27,12 @@ their assumptions (below); the device checks that would confirm them are listed 
 Needs Python 3 and a C++17 compiler (`c++`, or `CXX=...`; the runs of record used MSYS2 g++ 16 on Windows). The SDK
 must be checked out (`git submodule update --init freeink-sdk`), or named with `--sdk`.
 
+The panel models, the boards and the stubs are the SDK's display simulator's ([freeink-sdk/libs/display/FreeInkDisplay/test/host/sim](../../freeink-sdk/libs/display/FreeInkDisplay/test/host/sim), from
+freeink-sdk #47), read from the submodule whatever `--sdk` names, so every tree is judged by the same models. This folder
+holds what is the app's: the harness that restates `HalDisplay`'s and `GfxRenderer`'s calls, the app variants, the A3a
+rows and the smoke runs. A model change goes to the SDK; to run one before it lands, check its branch out in the
+submodule.
+
 ```
 python tools/display-sim/run_all.py                         # the matrix against the submodule: results/summary.txt
 python tools/display-sim/run_all.py --sdk pin=freeink-sdk --sdk mine=../freeink-sdk-branch   # compare two SDKs
@@ -87,16 +93,22 @@ calls that step makes.
 
 | Path | What |
 |---|---|
-| `run_sim.py` | builds one executable per flavour: the SDK's `FreeInkDisplay.cpp` and that env's drivers, copied beside `stubs/`, compiled with the env's `-D` set |
+| `run_sim.py` | builds one executable per flavour: the SDK's `FreeInkDisplay.cpp` and that env's drivers, copied beside the SDK simulator's `stubs/`, compiled with the env's `-D` set |
 | `run_all.py` | the matrix and the summary |
-| `stubs/` | Arduino, SPI, FreeRTOS, BoardConfig, the recording `EpdBus`, and for the T5S3 a LovyanGFX stand-in |
-| `sim/Model.h` | `PanelModel` (the glass, refresh events), `Board`, the registry |
-| `sim/Sim.h` | the harness: `HalDisplay`'s and `GfxRenderer`'s calls restated, the app variants, and the checker |
+| `sim/Sim.h` | the harness: `HalDisplay`'s and `GfxRenderer`'s calls restated, the app variants, and the checker. First on the include path, so the SDK's boards take it in place of the SDK's own `Sim.h` |
 | `sim/Ops.h` | the operations, the walk executor, the shrinker |
 | `sim/main.cpp` | hand cases, A3a rows, walks, replay |
-| `sim/models/*.h`, `sim/models/*.md` | one model per controller family and its evidence notes |
-| `sim/boards/*.h` | one board per panel constellation: profile, driver singleton, model |
 | `sim/smoke*.cpp` | per-family smoke runs the models were validated with (`--test`) |
+
+From the SDK's simulator ([freeink-sdk/libs/display/FreeInkDisplay/test/host/sim](../../freeink-sdk/libs/display/FreeInkDisplay/test/host/sim)):
+
+| Path there | What |
+|---|---|
+| `stubs/` | Arduino, SPI, FreeRTOS, BoardConfig, the recording `EpdBus`, and for the T5S3 a LovyanGFX stand-in |
+| `Model.h` | `PanelModel` (the glass, refresh events, named assumptions), `Board`, the registry |
+| `models/*.h`, `models/*.md` | one model per controller family and its evidence notes |
+| `boards/*.h` | one board per panel constellation: profile, driver singleton, model |
+| `KeptBuffers.h` | the buffers each driver keeps for life, freed before a board rebuilds its driver |
 
 A flavour is one firmware env's compile of the library:
 
@@ -124,8 +136,9 @@ the model swapped its planes. On the `witchhunt` tip `d4fac965` no row changed w
 "Results of record" were not run again. A driver that acts on the read-back (the kept plane,
 `FastBaseline::OldPlaneKept`) does see it.
 
-The models read `BoardConfig::ACTIVE` through `stubs/BoardConfig.h`, not the real header, because the real one fixes
-the board at compile time. That stub is the one file that has to follow the SDK's `BoardConfig.h` by hand.
+The models read `BoardConfig::ACTIVE` through the SDK simulator's `stubs/BoardConfig.h`, not the real header, because
+the real one fixes the board at compile time. That stub is the one file that has to follow the SDK's `BoardConfig.h`
+by hand.
 
 ## The checker
 
@@ -243,7 +256,8 @@ FAST; the three SSD1677 Picco panels the same in `smoke_picco`), and the same sh
 ## Models and their evidence
 
 Datasheets: [docs/vendor/](../../docs/vendor/) (`ssd1677.pdf`, `SSD2677.pdf`, `UC8179.pdf`, `UC8253.pdf`). There is no
-UC8279 sheet. Full notes, with every command a model interprets, per file:
+UC8279 sheet. Full notes, with every command a model interprets, per file, beside the models in the SDK
+([freeink-sdk/libs/display/FreeInkDisplay/test/host/sim/models](../../freeink-sdk/libs/display/FreeInkDisplay/test/host/sim/models)):
 
 | Model | Boards | From the sheet | From the driver or a device record | Notes |
 |---|---|---|---|---|

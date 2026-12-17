@@ -33,6 +33,7 @@
 // by value. Only ChapterHtmlSlimParser.cpp and Section.cpp include this header, and both already
 // pull Page.h in anyway.
 #include "../Page.h"
+#include "../PagePreview.h"
 #include "../ParsedText.h"
 #include "../TextTransform.h"
 #include "../WordShapeCache.h"
@@ -526,6 +527,26 @@ class ChapterHtmlSlimParser final : public Print {
   // ended no page yet.
   bool carried_ = false;
   bool carriedTop_ = false;
+  // See resumeAt(). resume_: while the start tags of the elements open at the page's start come in; resumedTags_ of
+  // them have. resumeTop_: nothing is on the page yet.
+  const PagePreview* resume_ = nullptr;
+  uint8_t resumedTags_ = 0;
+  bool resumeTop_ = false;
+  // Where a page laid out alone ends early (PagePreview::breakAt, ::shorter): the bottom its lines are fitted to, and
+  // whether it ends before the line that starts at `offset`. The page after it, the build's last, is like any other.
+  uint32_t previewBreakAt_ = UINT32_MAX;
+  uint16_t previewCut_ = 0;
+  bool pageStartsWithText_ = false;  // the page being laid out: with a line of text alone, or a drop cap
+  bool secondPageStartsWithText_ = false;
+  int textBottom() const;
+  bool previewEndsBefore(uint32_t offset) const;
+  // A start tag while resume_: one of the open elements', or the first of the page's own.
+  void resumeElement(const char* name);
+  // The open elements are in, and the page's own content begins: what they brought that belongs above the page goes.
+  void settleResume();
+  // Whether the block or frame about to be placed stands at a resumed page's top, where the space above it was lost to
+  // the page break. Once.
+  bool takeResumedTop();
 
   // Inline image beside paragraph text (CSS float context)
   // Fixed-size arrays — no heap allocation. Float nesting > 4 is pathological in practice.
@@ -552,7 +573,7 @@ class ChapterHtmlSlimParser final : public Print {
   // currentTextBlock (ParsedText::addInlineObject) and a record here from its <img> until its line is placed
   // (addLineToPage), or, in a paragraph that holds nothing else, until the paragraph places it as a block image as
   // before (placeImageOnlyParagraph). The cache path is imageCachePathFor's, the book epub->getPath(): not kept. A
-  // record is two strings and 16 B; at most a split's worth wait at once (addLineImage).
+  // record is two strings and 24 B; at most a split's worth wait at once (addLineImage).
   // Where a line image sits against its text: a vertical-align keyword, or Baseline raised by a length.
   struct LineImageAlign {
     CssVerticalAlign align = CssVerticalAlign::Baseline;
@@ -563,6 +584,9 @@ class ChapterHtmlSlimParser final : public Print {
     uint16_t id = 0;
     int16_t width = 0;
     int16_t height = 0;
+    // The size it has on a line of its own: a column makes it smaller (addLineImage).
+    int16_t blockWidth = 0;
+    int16_t blockHeight = 0;
     LineImageAlign align;
     uint32_t visibleOffset = 0;
     uint32_t linkHash = 0;  // the internal link it is inside (linkHrefHash), 0: none
@@ -587,6 +611,9 @@ class ChapterHtmlSlimParser final : public Print {
   }
   // An image is set in its line when it is at most this many of the paragraph's lines tall.
   static constexpr int kLineImageMaxLines = 2;
+  // In a column also when it is at most this many lines high as drawn, however wide: images stay upright there, so an
+  // ornament above or below a heading's text lies across the column and is far wider than the text (#1158).
+  static constexpr int kColumnImageMaxLines = 4;
 
   // Drop cap: a left-floated span with a large font-size at the very start of a
   // paragraph (<p><span class="first-letter">A</span>ll ...). The letter is captured
@@ -1523,13 +1550,15 @@ class ChapterHtmlSlimParser final : public Print {
                                   uint32_t linkHash = 0);
   // Whether an <img> of this style and display size is set in its line (PendingLineImage): at most kLineImageMaxLines
   // of the paragraph's lines tall (across them: in a vertical section the size is the content frame's, the image
-  // turned), not floated or made a block by the book, and not in a float, a table cell or a ruby, which keep their own
-  // paths.
+  // turned), or at most kColumnImageMaxLines of them along a column; not floated or made a block by the book, and not
+  // in a float, a table cell or a ruby, which keep their own paths.
   bool takesLineImage(const CssStyle& imgStyle, int displayWidth, int displayHeight) const;
   // Sets an image in currentTextBlock's text: the word in progress ends at it, glued to it as the source has it, and
   // the text after it is glued to it unless whitespace comes first. In a vertical section it is an upright character:
-  // one cell of the column, as far down it as it is tall, shrunk to the column's em when it is wider. False, nothing
-  // added, when the heap holds no room for its record: the image is then placed as a block.
+  // one cell of the column, as far down it as it is tall, shrunk to the column's em when it is wider. An ornament there
+  // (wide and flat, or over kLineImageMaxLines wide) keeps its size, and the column is as wide as it is; at the head or
+  // foot of a paragraph it gives way when that keeps the paragraph to one column (ParsedText::yieldEdgeObjects). False,
+  // nothing added, when the heap holds no room for its record: the image is then placed as a block.
   bool addLineImage(const std::string& entryPath, std::string alt, int displayWidth, int displayHeight,
                     LineImageAlign align);
   const PendingLineImage* pendingLineImage(uint16_t id) const;
@@ -1555,6 +1584,9 @@ class ChapterHtmlSlimParser final : public Print {
     int textTop = 0;
   };
   LineImageBox lineImageBox(const LineText& text, std::span<const ParsedText::LineObject> images) const;
+  // Gives the line's images the size they were laid out at: an ornament that yielded (ParsedText::yieldEdgeObjects) is
+  // smaller, in proportion. Before anything reads their records; once done, doing it again changes nothing.
+  void takeLaidOutSizes(std::span<const ParsedText::LineObject> images);
   // Puts a placed line's images on the page, its text's top at textTop, and drops their records.
   void placeLineImages(std::span<const ParsedText::LineObject> images, const LineText& text, int16_t xOffset,
                        int textTop);
@@ -1830,6 +1862,16 @@ class ChapterHtmlSlimParser final : public Print {
   // breaks are not taken, nor the first one this file asks for before any text of its own: the converter's cut.
   void beginCarried() { carried_ = true; }
   void endCarried();
+  // A page of the chapter laid out again without the pages before it (PagePreview), set after setup(): what is fed is
+  // the document up to its <body>, the start tags of the elements open at the page's start, and the text from there.
+  // The elements are open as they are on the page itself: a paragraph among them goes on, without its indent, its
+  // space above or a drop cap; an item without its marker; a frame without its top edge; an ordered list counts on.
+  // Offsets are the chapter's. `preview` must outlive the parse.
+  void resumeAt(const PagePreview& preview);
+  // Where the second page starts, and whether with text (PagePreview::end, ::endsAtText), once something is on it.
+  bool secondPageStart(PagePreview& preview) const;
+  // Nothing after the pages laid out so far is wanted: the feed ends here, and finalize() completes the parse.
+  void endAfterPages();
   // The size of the book's running text in percent of the reader's (BodySize::read), set before setup(). With
   // font-size normalization on, the book's sizes are taken relative to it, so that text reads at the reader's size;
   // off, or 100, nothing changes. Only the book's own CSS has sizes to take it out of.

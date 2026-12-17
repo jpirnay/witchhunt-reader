@@ -52,8 +52,11 @@ Rules:
   per-board by nature uses the one `BOARD_SUPPORT_OWNS_BUSES` macro.
 - Presence is not protocol. `hasHardwareRtc()` is true on the X3 (DS3231) and on the X4 Pro and
   T5S3 (PCF8563 family), which use different registers, so `HalClock` dispatches on `rtcType()`.
-  The fuel gauge is the same: BQ27220 on the X3 and T5S3, CW2017 on the X4 Pro, dispatched by the
-  SDK's `BatteryMonitor` on the profile's gauge type.
+  The fuel gauge is the same: BQ27220 on the X3 and T5S3, CW2017 on the X4 Pro and X4 Classic,
+  dispatched by the SDK's `BatteryMonitor` on the profile's gauge type.
+- The same chip is not the same battery. A CW2017 works out its percentage from an 80-byte profile of
+  the battery, which the SDK loads into it; the X4 Pro and the X4 Classic each have their own
+  (`Cw2017Cell`). With the wrong one the percentage looks plausible and is wrong.
 - A profile can carry data a chip forgets. The BQ27220 keeps Design Capacity in RAM, and a gauge
   that lost power comes back at TI's 3000 mAh default and learns a full-charge capacity against it.
   `HalPowerManager::serviceGaugeCapacityLoad()`, called once per loop pass from `main.cpp`, drives
@@ -132,6 +135,12 @@ gets there first. `HalStorage` takes the SPI bus lock only when the SD card real
 display's SPI bus (`sdSharesDisplaySpiBus()`); the X4 Pro's SD card is on SDMMC and shares
 nothing.
 
+Where the card has an SDMMC bus, `setup()` starts the panel on the other core while the card mounts and the settings
+load (`HalDisplay::startBesideCard()`), and `HalDisplay::begin()` waits for what is left. That needs more than two
+buses: no power switch or reset that the mount touches may reach the panel. On the EEGO A4 the mount decides whether
+GPIO6 powers the panel or the card, so it starts them one after the other. Check a new board's schematic for this
+before `HalCapabilities::panelStartsBesideCard()` takes it in.
+
 ## Dual-core S3
 
 The C3 is single-core RISC-V and the S3 dual-core Xtensa. Code that only held because of the C3:
@@ -174,11 +183,13 @@ policy. Two consequences:
 
 The reader picks its anti-aliasing strategy from what the display path can do, not from the board:
 
-- single push, when `renderer.supportsGrayFrame()` (today only the T5S3's LovyanGFX path): the
-  gray planes are captured during the page render and the page goes out in one graded waveform;
+- single push, when `renderer.supportsGrayFrame()` (always on the T5S3's LovyanGFX path, and on
+  text pages with Fast anti-aliasing on X4 Pro / X4 Classic UC8179 & UC8279, Murphy M3, Picco
+  SE0400, and EEGO A4): the gray planes are captured during the page render and the page goes out in
+  one graded waveform;
 - inline, when `renderer.supportsAsyncRefresh()` and the async refresh frees the frame buffer
-  (`!asyncRefreshHoldsFrameBuffer()`): the LSB plane is
-  rendered while the B/W waveform runs (X4);
+  (`!asyncRefreshHoldsFrameBuffer()`): the LSB plane is rendered while the B/W waveform runs (X4, X4
+  Pro, X4 Classic, SSD1677 Picco, Sticky);
 - deferred: everything else, including the X3, any panel that cannot overlap a refresh, and a panel
   whose driver learned to overlap after its deferred pass was checked on the device
   (`HalDisplay::keepsDeferredGrayPass()`: the Picco's SE0400, the Murphy's UC8253, the EEGO A4's UC8279C). A driver
@@ -191,9 +202,10 @@ paid every AA write on top of a blocking refresh. The single-push design is desc
 [Touch Architecture](./touch-architecture.md#t5s3-single-push-grayscale) and
 [LilyGo T5 S3 display stack](../lilygo-t5s3-display-stack.md).
 
-The X4 Pro's panel controller varies by production batch. `HalDisplay::begin()` calls
-`freeink::applyXteinkDisplayController()` on non-C3 boards to resolve it before the driver is
-chosen; without it a UC81xx unit is sent SSD1677 command streams and shows no image.
+The X4 Pro's and X4 Classic's panel controllers vary by production batch. `HalDisplay::startPanel()`
+(invoked via `startBesideCard()` or `begin()`) calls `freeink::applyXteinkDisplayController()` on
+non-C3 boards to resolve the controller before the driver is chosen; without it a UC81xx unit is
+sent SSD1677 command streams and shows no image.
 
 ## Xteink X4 Pro
 
@@ -302,6 +314,13 @@ One `firmware.bin` runs under either; an app image does not depend on the slot i
 | Updates | OTA, SD Firmware Update, Up + Power recovery boot | none from the device: one app slot, so `ota_boot::idleAppPartition()` is null and the System Update rows and the recovery boot are not offered. Over USB, as installed |
 | Flash area | the `spiffs` partition | the PSRAM image on the card: the stock 512 KB `spiffs` holds the stock firmware's data and is left alone (`FlashArea.cpp`) |
 
+Onyx's bootloader has no fast path for a deep-sleep wake. Ours skips the app image check there
+(`CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`); Onyx's checks the whole image on every boot (read from a flash dump).
+On a power-on that is 958 ms before the app starts, on a wake 982 ms. A tap of Power is over by then, so
+the wake gate takes the wake source's word for the press (`HalGPIO::startWakeGate()`, #1157). By the
+code, two things stay different from our bootloader (neither was tried): a wake by a hold counts its 400 ms after that
+check, and a double press that is over before the app starts does not wake.
+
 The stock boot chain: the stock `app` (ota_0) normally runs. Blank otadata makes the bootloader start `safeboot`, which
 offers an SD-card install of `/update/firmware.bin` and a Restart that selects the app again. A full stock image can
 only come from a dump of the unit itself: Onyx's firmware cannot be downloaded anywhere. Take one before the first
@@ -321,7 +340,9 @@ What each needed in the firmware, beyond its envs:
   sleep pictures: from a page turn to a still screen 1.15 s on the unit here, 1.69 s with the gray as a second pass
   (2026-12-11). A UC8279 panel takes the X4 Pro's one-pass text as well and an SSD1677 panel the X4's; neither has run
   here. Up is GPIO0, a boot strap; `upKeyIsBootStrap()` already moves
-  the recovery combo to Down.
+  the recovery combo to Down. The battery gauge got the X4 Pro's profile until 2026-12-16, as the factory firmware
+  did; it now gets the one Xteink's firmware loads since 20261124 at the latest. The unit here starts with it and shows
+  a percentage (2026-12-16, at 100 %); how far the two profiles differ at half charge has not been measured.
 - **EEGO A4:** the Power key is active-high behind an external pull-down, so the raw reads, the pull and the deep-sleep
   wake level follow the profile (`HalGPIO::powerPinPressed()`, `configurePowerPin()`, `powerPinActiveHigh()`); every
   other board is active-low, and reads exactly as before. The panel powers down about 600 ms after every refresh
@@ -391,12 +412,21 @@ What is known to be missing, and what graduating a board takes: [future work](..
 
 ## Gotchas
 
-- Idle light sleep and touch. `HalPowerManager::lightSleep()` declines on a board with a PWM frontlight while the
-  light is lit, or while its touch cannot wake the chip (`rejFrontlight`). The Murphy's CHSC6x pulses its data-ready
-  line; it is armed as a low-level wake (`armTouchPulseWake()`), with the pin's edge interrupt off while the level
-  type is set. Without it a test build missed about every second tap. With the light off the Murphy light-sleeps:
-  96 % of 27 minutes on Home, on battery (#812). The X4 Pro and the T5S3 poll a GT911 that keeps only its latest
-  frame, so they still decline.
+- Idle light sleep, touch and the front light. `HalPowerManager::lightSleep()` declines on a board with a PWM
+  frontlight while the light is lit and would go dark, or while its touch cannot wake the chip
+  (`lib/hal/LightSleepGate.h`, counted in `rejFrontlight`).
+  - Murphy M3: its CHSC6x pulses its data-ready line; it is armed as a low-level wake (`HalGPIO::armTouchWake()`),
+    with the pin's edge interrupt off while the level type is set. Without it a test build missed about every second
+    tap. With the light off it light-sleeps: 96 % of 27 minutes on Home, on battery (#812).
+  - X4 Pro: `FREEINK_GT911_INT_WAKE` has the GT911 hold its INT line low from a report until it is read, so no tap
+    falls between two polls. With every key a wake too, a slice is 250 ms instead of 50: 98.5 % of the time asleep,
+    against 96 %. Unplugged, 20 taps and 5 key presses a few seconds apart turned 25 pages, with 39 of the 69 s
+    asleep. The chip stays awake while a report waits or a finger is down. `FREEINK_FRONTLIGHT_LS` keeps the light's
+    PWM running from the crystal, because RC_FAST is too slow for 25 kHz at 10 bits. On camera at 60 % the light's
+    brightness varied by 0.03 % asleep and 0.02 % awake, at the same mean.
+  - T5S3: it polls a GT911 that keeps only its latest frame, so it still declines.
+  - A sleeping chip answers nothing on USB, though its pull-up stays on. A host that holds the port open then resets
+    the device and gives it up until it is plugged in again: close the port before a `CMD:LSLEEP` window.
 
 - A `platformio.local.ini` (gitignored, loaded through `extra_configs`) whose env builds on
   `${base.build_flags}` selects no device. `BoardConfig.h` then reports "no device selected" and

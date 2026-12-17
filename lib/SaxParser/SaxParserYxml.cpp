@@ -87,6 +87,12 @@ struct SaxParserImpl {
   size_t attrCount = 0;
   bool inOpeningTag = false;
 
+  // Source positions for elementStart(), in the bytes feed() was given: those of the calls before this one, the last
+  // '<' read, and the '<' of the element waiting in pendingElem.
+  uint32_t sourceBase = 0;
+  uint32_t lastTagOpen = 0;
+  uint32_t pendingElemStart = 0;
+
   // Element-name stack for end-tag callbacks (yxml's x.elem points to the
   // parent at ELEMEND time, not the element just closed).
   char elemStack[kMaxDepth][kElemNameLen];
@@ -367,6 +373,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
         if (strlen(impl->x.elem) > kElemNameLen - 1) impl->truncFlags |= SaxParser::kTruncElemName;
         strncpy(impl->pendingElem, impl->x.elem, kElemNameLen - 1);
         impl->pendingElem[kElemNameLen - 1] = '\0';
+        impl->pendingElemStart = impl->lastTagOpen;
         impl->attrCount = 0;
         impl->inOpeningTag = true;
         break;
@@ -515,6 +522,9 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     if (stopped_) break;
 
     const uint8_t c = buf[i];
+    // Where it stands in the source, whatever is withheld, replayed or added below. A '<' that opens no element (a
+    // comment's, one inside CDATA) is overtaken by the next one's.
+    if (c == '<') impl->lastTagOpen = impl->sourceBase + static_cast<uint32_t>(i);
 
     // ---------------------------------------------------------------------------
     // Explicit end tag after a synthesized self-close
@@ -679,6 +689,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     if (!dispatchToken(r)) return false;
   }
 
+  impl->sourceBase += static_cast<uint32_t>(len);
   return true;
 }
 
@@ -707,6 +718,16 @@ void SaxParser::stop() {
 uint32_t SaxParser::byteOffset() const {
   if (!impl_) return 0;
   return static_cast<SaxParserImpl*>(impl_)->byteOffset;
+}
+
+uint32_t SaxParser::elementStart() const {
+  if (!impl_) return 0;
+  return static_cast<SaxParserImpl*>(impl_)->pendingElemStart;
+}
+
+void SaxParser::flushText() {
+  if (!impl_ || stopped_) return;
+  flushChar(static_cast<SaxParserImpl*>(impl_));
 }
 
 uint32_t SaxParser::truncationFlags() const {

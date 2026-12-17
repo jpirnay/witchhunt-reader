@@ -442,6 +442,8 @@ bool SdCardFontManager::setTtfBodySize(GfxRenderer& renderer, const uint8_t poin
 
 bool SdCardFontManager::ttfNeedsIdleRoom() const { return ttfSet_ && ttfSet_->needsIdleRoom(); }
 
+bool SdCardFontManager::ttfNeedsOpenRoom() const { return ttfSet_ && ttfSet_->needsOpenRoom(); }
+
 bool SdCardFontManager::makeTtfRoom(FlashGlyphStore::Budget budget, const std::function<void()>& onBusy) {
   return ttfSet_ && ttfSet_->makeRoom(budget, onBusy);
 }
@@ -681,4 +683,16 @@ int SdCardFontManager::getFontId(const std::string& familyName, const uint8_t po
   if (pointSize == loadedPointSize_) return loaded_.front().fontId;
   if (aliasFontId_ != 0 && pointSize == aliasPointSize_) return aliasFontId_;
   return 0;
+}
+
+uint8_t SdCardFontManager::pointSizeOf(const int fontId) const {
+  if (fontId == 0) return 0;
+  if (ttfSet_) {
+    for (uint8_t f = 0; f < ttfCount_; ++f) {
+      if (ttfFamilies_[f].fontId == fontId) return loadedPointSize_;
+    }
+    return 0;
+  }
+  if (!loaded_.empty() && loaded_.front().fontId == fontId) return loadedPointSize_;
+  return fontId == aliasFontId_ ? aliasPointSize_ : 0;
 }

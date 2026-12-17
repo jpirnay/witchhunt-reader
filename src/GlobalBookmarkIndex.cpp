@@ -96,7 +96,7 @@ bookmark_file::ReadResult GlobalBookmarkIndex::readEntries(FsFile& f) {
 void GlobalBookmarkIndex::load() {
   std::vector<Entry>().swap(entries);
   loaded = false;
-  bookmark_file::recoverReplace(FILE_PATH);
+  FileReplace::recover(FILE_PATH);
 
   FsFile f;
   if (!Storage.openFileForRead("GBI", FILE_PATH, f)) {
@@ -167,7 +167,7 @@ bool GlobalBookmarkIndex::hasAny() const {
     case FileState::Unknown:
       break;
   }
-  bookmark_file::recoverReplace(FILE_PATH);
+  FileReplace::recover(FILE_PATH);
   FsFile f;
   if (!Storage.openFileForRead("GBI", FILE_PATH, f)) {
     noteFileHolds(false);

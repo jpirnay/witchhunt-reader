@@ -102,6 +102,8 @@ class SdCardFontManager {
   // An Idle step would do work in the glyph store: room to make, or its use counts to take (TtfFontSet::needsIdleRoom).
   // Only under RenderLock.
   bool ttfNeedsIdleRoom() const;
+  // makeTtfRoom(Budget::Open) has room to make (TtfFontSet::needsOpenRoom). Only under RenderLock.
+  bool ttfNeedsOpenRoom() const;
   bool ttfLoaded() const { return ttfSet_ != nullptr; }
   // The loaded set, for the serial test API (CMD:TTF): nullptr when none is loaded or it is suspended. Only under
   // RenderLock, as every use of the set.
@@ -147,6 +149,8 @@ class SdCardFontManager {
   // "24pt" and the page has to be 24pt; a quiet 18pt is indistinguishable from the feature not
   // working for exactly the reader it exists for.
   int getFontId(const std::string& familyName, uint8_t pointSize) const;
+  // The size getFontId() handed `fontId` out for; 0 for an ID that is no loaded family's.
+  uint8_t pointSizeOf(int fontId) const;
 
   // Get name of currently loaded family (empty if none); of TTF families, the first.
   const std::string& currentFamilyName() const { return loadedFamilyName_; };

@@ -115,7 +115,7 @@ One loop tick handles touch in this order:
 1. `main.cpp`: `GestureEventManager::consumeAction()`. A bound gesture runs through the same
    `runAction()` as buttons and suppresses the contact.
 2. The activity's own `loop()`: reader page turns, FreeInkUI routing, screen-specific hit tests.
-3. `ActivityManager::loop()`, on touch builds only: `dispatchLightPanelGesture()`,
+3. `ActivityManager::loop()`, on touch builds only: `dispatchLightPanelGesture()` (top-edge swipe down opens `FrontlightPanelActivity`; inside it, an upward swipe outside a slider drag dismisses the panel),
    `dispatchEdgeSwipeBack()` (a left-edge inward swipe is Back, where `Activity::backsOutOnEdgeSwipe()`
    allows it), `dispatchListSwipe()`, `dispatchListTap()`, `dispatchHintStripTap()`.
 
@@ -173,7 +173,9 @@ The other host suites for this layer are `test/touch_transform`, `test/tap_zones
 The reading page has no widgets, so readers read touch directly through the helpers in
 `ReaderUtils.h`: `detectTouchPageTurn()` (outer-third taps, or horizontal swipes, per
 `touchReaderControls`) and `isTouchMenuGesture()` (a centre tap or the menu edge swipe), which
-opens the reader's menu or, in the readers without one, their own navigation. The menu edge is
+opens the **Reader Bars** (`ReaderBarsController` in `EpubReaderActivity::openReaderBars()`, where
+tapping another tab switches tabs in place and tapping the page while the **Layout** sheet is folded
+restores the full bars) or, in readers without reader bars, their own navigation. The menu edge is
 the bottom edge on a board with a light and the top edge otherwise (`wasMenuGesture()`). In the EPUB
 reader a tap on a link (footnote marker or cross-reference) is tested first, because a marker can
 sit inside a page-turn zone; a note's marker opens the footnote sheet, which the reader draws over its page as it does the reader bars, and any other link is followed

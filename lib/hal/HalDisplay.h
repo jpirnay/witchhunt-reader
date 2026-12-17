@@ -25,6 +25,14 @@ class HalDisplay {
   // (used by Quick Resume to bring back the last reader page without a boot screen).
   void begin(bool seamless = false);
 
+  // Starts the panel on the other core and returns; begin() then waits for what is left of it. For setup(), ahead of
+  // the card's mount and the settings: 200-350 ms of resets and busy waits that need neither. Does nothing where the
+  // panel cannot start beside the card (HalCapabilities::panelStartsBesideCard()).
+  //
+  // Only once the boot is sure to go on to begin(): one of the Picco's panels paints itself white as it starts, and
+  // others raise their supplies, so a press that the wake gate refuses must not get here.
+  void startBesideCard();
+
   // Display dimensions
   static constexpr uint16_t DISPLAY_WIDTH = EInkDisplay::DISPLAY_WIDTH;
   static constexpr uint16_t DISPLAY_HEIGHT = EInkDisplay::DISPLAY_HEIGHT;
@@ -411,6 +419,10 @@ class HalDisplay {
 
  private:
   EInkDisplay einkDisplay;
+  // The panel's own part of begin(): which controller it has, then its reset and registers.
+  void startPanel();
+  // Given when the start that startBesideCard() began is through; null when begin() starts the panel itself.
+  SemaphoreHandle_t startedBesideCard = nullptr;
   uint8_t pendingX3SettlePasses = 0;
   // The refresh count when begin() ran: a refresh that finds it unchanged is the first since begin().
   uint32_t panelSeqAtBegin = 0;

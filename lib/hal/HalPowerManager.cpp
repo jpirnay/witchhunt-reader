@@ -244,6 +244,33 @@ void HalPowerManager::exitWaveformWait() {
   xSemaphoreGive(modeMutex);
 }
 
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+void HalPowerManager::ignoreUsbForLightSleep(const uint32_t ms) {
+  usbIgnoredFromMs_ = millis();
+  usbIgnoredForMs_ = ms;
+}
+
+bool HalPowerManager::ignoringUsbForLightSleep() const { return millis() - usbIgnoredFromMs_ < usbIgnoredForMs_; }
+#endif
+
+namespace {
+// The digital keys beside the power key as level wakes, or no longer (the level type goes with the wake, see below).
+// All of them are active low on a pull-up; no interrupt is attached to one.
+void armKeyWakes(const bool on) {
+  const auto& keys = BoardConfig::ACTIVE.input;
+  for (const int8_t key : {keys.back, keys.confirm, keys.left, keys.right, keys.up, keys.down}) {
+    if (key < 0) continue;
+    const auto pin = static_cast<gpio_num_t>(key);
+    if (on) {
+      gpio_wakeup_enable(pin, GPIO_INTR_LOW_LEVEL);
+    } else {
+      gpio_wakeup_disable(pin);
+      gpio_set_intr_type(pin, GPIO_INTR_DISABLE);
+    }
+  }
+}
+}  // namespace
+
 // Ported from crosspoint-reader PR #2525 (Brian Pugh / @BrianPugh); the Xteink C3
 // guard on the GPIO13 hold follows PR #2998 (Justin Mitchell / @itsthisjustin).
 // The xTaskCatchUpTicks() correction at the end is this fork's own addition — see
@@ -261,17 +288,17 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   // visibly flickers as the idle loop enters slice after slice. Justin Mitchell
   // (@itsthisjustin) reported this against crosspoint PR #2983 ("feat: Add
   // support for x4pro & papermono devices"), where the guard reads
-  // `Frontlight.present() && Frontlight.isOn()`. A dark light needs no guard.
-  // The SDK's FREEINK_FRONTLIGHT_LS would keep a lit one running through light
-  // sleep; no board here sets it yet, and the Murphy's 25 kHz at 10 bits is more
-  // than the RC_FAST clock it switches to can drive.
+  // `Frontlight.present() && Frontlight.isOn()`. A dark light needs no guard, and
+  // a board built with the SDK's FREEINK_FRONTLIGHT_LS (the X4 Pro; tried first
+  // in crosspoint PR #3032 by hooligan333) keeps a lit one running.
   //
-  // A frontlight board whose touch cannot wake the chip keeps declining: the X4
-  // Pro and the T5S3 poll a GT911 that keeps only its latest frame, so a tap
-  // shorter than a slice would be lost. The Murphy's CHSC6x can wake it
-  // (armTouchPulseWake() below).
-  if (BoardConfig::hasPwmFrontlight() &&
-      (HalFrontlight::getInstance().isOn() || (gpio.hasTouch() && gpio.touchPulseWakePin() < 0))) {
+  // A frontlight board whose touch cannot wake the chip declines: the T5S3 polls
+  // a GT911 that keeps only its latest frame, so a tap shorter than a slice would
+  // be lost. The Murphy's CHSC6x and the X4 Pro's GT911 can wake it
+  // (armTouchWake() below).
+  const HalFrontlight& light = HalFrontlight::getInstance();
+  if (!LightSleepGate::frontLightAllows({BoardConfig::hasPwmFrontlight(), light.isOn(), light.litThroughLightSleep(),
+                                         gpio.hasTouch(), gpio.touchCanWakeChip()})) {
     lightSleepStats_.rejFrontlight++;
     return false;
   }
@@ -306,7 +333,11 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
     lightSleepStats_.rejRadio++;
     return false;
   }
-  if (gpio.isUsbConnectedCached()) {
+  bool usbHoldsChipAwake = gpio.isUsbConnectedCached();
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  if (ignoringUsbForLightSleep()) usbHoldsChipAwake = false;
+#endif
+  if (usbHoldsChipAwake) {
     lightSleepStats_.rejUsb++;
     return false;
   }
@@ -319,6 +350,14 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
     return false;
   }
 
+  // The sampler polls the touch controller from its own task: with the bus held the chip does not halt in the middle of
+  // a transfer, and what the last poll found is whole.
+  const HalI2cBus::Lock busLock;
+  if (gpio.isTouchInProgress()) {
+    lightSleepStats_.rejTouch++;
+    return false;
+  }
+
   // Timer wake keeps the poll cadence bounded: the front/side buttons are ADC
   // resistor-ladder inputs whose pressed levels sit mid-rail, invisible to a
   // digital GPIO wake, so they can only be sampled awake. The power button (a
@@ -328,17 +367,28 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   // real press happened, so a misread around the sleep transition costs one
   // extra wake, never a phantom press. Idle cost is zero: the pin only holds its
   // pressed level while a finger is on it.
-  esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(LIGHT_SLEEP_SLICE_MS) * 1000ULL);
+  //
+  // Where the keys are digital and the touch line holds, all of them are armed and the slice is long.
+  const bool everyInputWakes = gpio.everyInputWakesChip();
+  uint32_t sliceMs = everyInputWakes ? LIGHT_SLEEP_LONG_SLICE_MS : LIGHT_SLEEP_SLICE_MS;
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  if (sliceForTestMs_ != 0) sliceMs = sliceForTestMs_;
+#endif
+  esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(sliceMs) * 1000ULL);
+  if (everyInputWakes) {
+    armKeyWakes(true);
+    esp_sleep_enable_gpio_wakeup();
+  }
   const int8_t powerPin = BoardConfig::ACTIVE.input.power;
   if (powerPin >= 0) {
     gpio_wakeup_enable(static_cast<gpio_num_t>(powerPin),
                        BoardConfig::ACTIVE.input.powerActiveHigh ? GPIO_INTR_HIGH_LEVEL : GPIO_INTR_LOW_LEVEL);
     esp_sleep_enable_gpio_wakeup();
   }
-  // A touch's pulsed data-ready line: the first pulse of a tap wakes the chip. Its edge interrupt only
-  // fires while the chip is awake, so without this wake a Murphy test build (2026-11-17) missed about
-  // every second tap.
-  const bool touchArmed = gpio.armTouchPulseWake();
+  // A touch's data-ready line: the first report of a tap wakes the chip. The Murphy's edge interrupt only
+  // fires while the chip is awake, so without this wake a test build (2026-11-17) missed about
+  // every second tap. The X4 Pro's line stays at its level until the sampler has read the report.
+  const bool touchArmed = gpio.armTouchWake();
   if (touchArmed) {
     esp_sleep_enable_gpio_wakeup();
   }
@@ -384,12 +434,13 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   // any later-installed GPIO ISR service (an asserted level with no per-pin
   // handler re-enters the shared ISR forever). Clear the type explicitly.
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  if (everyInputWakes) armKeyWakes(false);
   if (powerPin >= 0) {
     gpio_wakeup_disable(static_cast<gpio_num_t>(powerPin));
     gpio_set_intr_type(static_cast<gpio_num_t>(powerPin), GPIO_INTR_DISABLE);
   }
   if (touchArmed) {
-    gpio.touchPulseWakeDone(err == ESP_OK && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO);
+    gpio.touchWakeDone(err == ESP_OK && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO);
   }
 
   if (err != ESP_OK) {
@@ -402,7 +453,7 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   lightSleepStats_.slept++;
   lightSleepStats_.sleptMs += sleptMs;
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
-    lightSleepStats_.wakeGpio++;  // power button pressed mid-slice
+    lightSleepStats_.wakeGpio++;  // a key pressed or the panel touched mid-slice
   } else {
     lightSleepStats_.wakeTimer++;
   }
@@ -420,7 +471,7 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   // wall-clock time. Tasks whose deadline passed are released here, which is why
   // this is xTaskCatchUpTicks() and not vTaskStepTick().
 #if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
-  // Wound on core 0, a slice's worth (~50 ticks) at a time; see catchUpTicksOnCore0().
+  // Wound on core 0, a slice's worth (~50 to 250 ticks) at a time; see catchUpTicksOnCore0().
   TickType_t sleptTicks = pdMS_TO_TICKS(sleptMs);
   if (xPortGetCoreID() == 0) {
     xTaskCatchUpTicks(sleptTicks);

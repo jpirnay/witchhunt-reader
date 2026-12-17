@@ -37,11 +37,15 @@ struct ReaderSizeList {
   /// every board, so 8 pt is about 17 px per em on all of them; the denser the panel, the smaller it looks.
   static constexpr uint8_t kNativeSmallestPoints = 8;
 
-  /// What a TrueType family offers: its glyphs are drawn from the outlines at any size, so the ladder plus the
-  /// sizes below it, in the ladder's 2 pt steps, down to kNativeSmallestPoints.
+  /// What a TrueType family offers: every whole point from kNativeSmallestPoints to the ladder's largest. Its glyphs
+  /// are drawn from the outlines at any size, so a step costs no file and no scaling, and on a small panel 2 pt is too
+  /// coarse (#1158).
   static ReaderSizeList native() {
-    ReaderSizeList list = builtin();
-    for (uint8_t pt = kNativeSmallestPoints; pt < list.points[0]; pt += 2) list.insert(pt);
+    constexpr uint8_t kLargest =
+        CrossPointSettings::FONT_SIZE_RUNGS[CrossPointSettings::FONT_SIZE_RUNG_COUNT - 1].points;
+    static_assert(kLargest - kNativeSmallestPoints + 1 <= kCapacity, "every native size must fit the list");
+    ReaderSizeList list;
+    for (uint8_t pt = kNativeSmallestPoints; pt <= kLargest; ++pt) list.points[list.count++] = pt;
     return list;
   }
 

@@ -156,3 +156,27 @@ TEST_F(BookReaderOverridesFileTest, TheSetAsideCopyIsReadWhenAReplaceWasCutShort
   ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
   EXPECT_EQ(read, someSettings());
 }
+
+// The save after a cut went through, and left the set-aside copy: every save after that was refused over it.
+TEST_F(BookReaderOverridesFileTest, SavingGoesOnAfterAReplaceWasCutShort) {
+  ASSERT_TRUE(BookReaderOverridesFile::save(dir_, someSettings()));
+  fs::rename(path(), path(".old"));
+  BookReaderOverrides changed = someSettings();
+  for (const int8_t hyphenation : {1, 0, 1}) {
+    changed.setFromStored(Field::Hyphenation, hyphenation, BookReaderOverrides::current());
+    ASSERT_TRUE(BookReaderOverridesFile::save(dir_, changed));
+    BookReaderOverrides read;
+    ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+    EXPECT_EQ(read, changed);
+  }
+  EXPECT_FALSE(fs::exists(path(".old")));
+}
+
+// Settings the reader dropped after a cut came back from the set-aside copy.
+TEST_F(BookReaderOverridesFileTest, DroppedSettingsDoNotComeBackFromTheSetAsideCopy) {
+  ASSERT_TRUE(BookReaderOverridesFile::save(dir_, someSettings()));
+  fs::rename(path(), path(".old"));
+  ASSERT_TRUE(BookReaderOverridesFile::save(dir_, BookReaderOverrides{}));
+  BookReaderOverrides read;
+  EXPECT_FALSE(BookReaderOverridesFile::load(dir_, read));
+}

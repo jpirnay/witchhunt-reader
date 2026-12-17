@@ -45,7 +45,7 @@ Under **Settings → Controls → Button Actions** (one submenu per logical butt
 
 Available actions include:
 
-- **Navigation & reading:** page forward/back, skip 10 pages, next/previous chapter, open TOC, open bookmarks, toggle bookmark, footnotes, open reader bars (what a short **Confirm** opens in a book), open reader menu, quick overrides, exit reader, go home, back, confirm.
+- **Navigation & reading:** page forward/back, skip 10 pages, next/previous chapter, open TOC, open bookmarks, toggle bookmark, footnotes, dictionary, open reader bars (what a short **Confirm** opens in a book), open reader menu, quick overrides, exit reader, go home, back, confirm.
 - **Display & typography:** force refresh, force fast refresh, toggle bionic reading, cycle font size, larger/smaller text, cycle orientation (either direction), toggle Dark Mode.
 - **Sync, hardware & tools:** KOReader sync, toggle touch navigation, toggle touch lock, toggle Bluetooth remote (on a device with Bluetooth; switching it on with no remote paired opens the pairing search), toggle auto page turn (an EPUB book turns its pages by itself every **Auto Turn (Seconds)**, set in the reader menu; the same action, **Confirm** or **Back** stops it), take screenshot, sleep, ignore.
 - **Reading light** *(devices with a light)*: toggle reading light, light brighter, light dimmer, open the light panel — plus light warmer and light cooler on a device with a warm/cool light.
@@ -158,7 +158,7 @@ Outside a book, **taps belong to whatever is on screen** — a row, a cover, a k
 | Swipe **down from the top edge** | Reading light panel |
 | **Hold the top-left corner** | Toggle the reading light — the same as in a book |
 
-> The LilyGo T5 S3 has a **Down** key but no **Up** key, so paging a list *backward* has no physical button there — a swipe is how you do it, or, on the lists that follow [Moving Through Lists](getting-started.md#moving-through-lists), holding the **«** hint box. Swipes work on the X4 Pro as well, which has both keys.
+> The LilyGo T5 S3 has a **Down** key but no **Up** key, so paging a list *backward* has no physical button there — a swipe is how you do it, or, on the lists that follow [Moving Through Lists](getting-started.md#moving-through-lists), holding the **«** hint box. Swipes work on every touch board, including the **X4 Pro**, **BOOX Picco**, **Murphy M3** and **EEGO A4**, which all have both **Up** and **Down** keys.
 
 ### The Reading Page: Taps and Holds
 

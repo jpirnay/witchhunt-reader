@@ -3,7 +3,7 @@
 #include <cstdint>
 
 // The power-button wake gate's press classification, as a pure stepper: no pin, no clock. The caller samples the pin
-// every POLL_INTERVAL_MS and passes each reading with its time; HalGPIO::verifyPowerButtonWakeup() runs it at boot, and
+// every POLL_INTERVAL_MS and passes each reading with its time; HalGPIO::startWakeGate() runs it at boot, and
 // the X3/X4 sleep-events boot runs one for each new press inside a WakeWatch (PowerWatch.h).
 //
 // It classifies the first press exactly like the awake FSM (ButtonEventManager): held past the required time is a long
@@ -24,7 +24,7 @@ class WakeGate {
   // slow boot: the rejecting verdicts each name a different user error (let go too soon, second click missed).
   // Stored in /.crosspoint/bootdiag.bin (BootDiagRing.h, kWakeVerdictCount): keep the values, append only.
   enum class Verdict : uint8_t {
-    NotPressed,     // pin already released when the gate first sampled it
+    NotPressed,     // pin already released when the gate first sampled it, and no gesture could take that press
     ShortPress,     // accepted: short-press-to-sleep is configured, any press wakes
     LongHold,       // accepted: held past the required time
     DoubleClick,    // accepted: released early, second press inside the window
@@ -60,11 +60,20 @@ class WakeGate {
 
   // The long hold is requiredMs, counted from originMs, plus heldBeforeMs the press had already lasted by then. Origin
   // 0 is the app's start: at boot the press began before setup() ran, so boot time counts toward the hold rather than
-  // being charged to the user twice (see HalGPIO::verifyPowerButtonWakeup()). A press first seen later passes the time
+  // being charged to the user twice (see HalGPIO::startWakeGate()). A press first seen later passes the time
   // it was first seen.
+  //
+  // wokeOnPress: the wake source itself saw the power key go down, so there was a press even where the pin reads
+  // released at the first sample: behind a bootloader that checks the whole app image on every wake, a tap is over
+  // before the app runs (see HalGPIO::startWakeGate()). It is then a tap (accepted where that is the
+  // gesture), or the first click of a double, whose window starts at the first sample.
   WakeGate(const Gestures gestures, const uint16_t requiredMs, const uint16_t heldBeforeMs = 0,
-           const unsigned long originMs = 0)
-      : gestures_(gestures), requiredMs_(requiredMs), heldBeforeMs_(heldBeforeMs), originMs_(originMs) {}
+           const unsigned long originMs = 0, const bool wokeOnPress = false)
+      : gestures_(gestures),
+        requiredMs_(requiredMs),
+        heldBeforeMs_(heldBeforeMs),
+        originMs_(originMs),
+        wokeOnPress_(wokeOnPress) {}
 
   // One reading of the pin. True once the verdict is reached; later samples change nothing.
   bool sample(const bool pressed, const unsigned long nowMs) {
@@ -73,8 +82,10 @@ class WakeGate {
       started_ = true;
       firstSampleMs_ = nowMs;
       lastSeenPressedMs_ = nowMs;
-      if (!pressed) return decide(Verdict::NotPressed, nowMs, 0);
+      if (!pressed && !wokeOnPress_) return decide(Verdict::NotPressed, nowMs, 0);
       if (gestures_.shortAllowed) return decide(Verdict::ShortPress, nowMs, 0);
+      // Over before the gate could time it, so not a hold. Only a double click can still come of it.
+      if (!pressed && !gestures_.doubleClick) return decide(Verdict::NotPressed, nowMs, 0);
     }
     if (pressed) {
       if (releasing_) {
@@ -130,6 +141,7 @@ class WakeGate {
   uint16_t requiredMs_ = 0;
   uint16_t heldBeforeMs_ = 0;
   unsigned long originMs_ = 0;
+  bool wokeOnPress_ = false;
 
   bool started_ = false;
   bool decided_ = false;

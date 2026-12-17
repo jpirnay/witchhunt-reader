@@ -8,6 +8,7 @@
 #include <XteinkDetect.h>  // applyXteinkDisplayController() — see begin()
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 
 #include <atomic>
@@ -91,26 +92,7 @@ HalDisplay::HalDisplay()
 
 HalDisplay::~HalDisplay() {}
 
-void HalDisplay::begin(bool seamless) {
-  const BoardConfig::BoardProfile& profile = BoardConfig::ACTIVE;
-  const BoardConfig::DisplayPins& pins = profile.display;
-  LOG_DBG("DISP",
-          "Profile=%s controller=%s framebuffer=%ux%u SPI=%luHz (0=driver default) pins SCLK=%d MOSI=%d CS=%d DC=%d "
-          "RST=%d BUSY=%d mirror=%d/%d",
-          profile.name, displayControllerName(profile.displayController), profile.displayWidth, profile.displayHeight,
-          static_cast<unsigned long>(profile.displaySpiHz), pins.sclk, pins.mosi, pins.cs, pins.dc, pins.rst, pins.busy,
-          profile.orientation.mirrorX, profile.orientation.mirrorY);
-  LOG_DBG("DISP",
-          "Touch profile: controller=%u SDA=%d SCL=%d addr=0x%02X IRQ=%d reset/power=%d; env capability=%d bus=%u "
-          "SDA=%d SCL=%d addr=0x%02X",
-          static_cast<unsigned>(profile.touch.controller), profile.touch.sda, profile.touch.scl,
-          profile.touch.i2cAddress, profile.touch.irq, profile.touch.reset, FREEINK_CAP_TEMP_HUMIDITY,
-          profile.sensors.i2cBus, profile.sensors.i2cSda, profile.sensors.i2cScl, profile.sensors.tempHumidityAddr);
-  if (profile.board == BoardConfig::Board::MurphyM3) {
-    LOG_DBG("DISP", "Murphy M3 geometry map: framebuffer=%ux%u, UC8253 controller RAM=240x416, 90-degree rotation",
-            profile.displayWidth, profile.displayHeight);
-  }
-
+void HalDisplay::startPanel() {
 #if !FREEINK_MCU_C3
   // Resolve which panel controller this unit actually carries, before
   // einkDisplay.begin() picks a driver from it.
@@ -148,17 +130,64 @@ void HalDisplay::begin(bool seamless) {
     einkDisplay.setDisplayX3();
   }
 
+  HalSpiBus::Lock spiLock;
+  einkDisplay.begin();
+}
+
+void HalDisplay::startBesideCard() {
+  if constexpr (HalCapabilities::panelStartsBesideCard()) {
+    static StaticSemaphore_t storage;
+    startedBesideCard = xSemaphoreCreateBinaryStatic(&storage);
+    const auto start = [](void* self) {
+      auto* const display = static_cast<HalDisplay*>(self);
+      display->startPanel();
+      LOG_DBG("DISP", "Panel started beside the card, %u bytes of stack left",
+              static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+      xSemaphoreGive(display->startedBesideCard);
+      vTaskDelete(nullptr);
+    };
+    // Core 0: setup() runs on core 1, and nothing else is up yet.
+    if (xTaskCreatePinnedToCore(start, "panelstart", 8192, this, 1, nullptr, 0) != pdPASS) {
+      LOG_ERR("DISP", "No task to start the panel beside the card");
+      startedBesideCard = nullptr;
+    }
+  }
+}
+
+void HalDisplay::begin(bool seamless) {
+  const bool started = startedBesideCard != nullptr;
+  if (started) {
+    xSemaphoreTake(startedBesideCard, portMAX_DELAY);
+    startedBesideCard = nullptr;
+  }
+  const BoardConfig::BoardProfile& profile = BoardConfig::ACTIVE;
+  const BoardConfig::DisplayPins& pins = profile.display;
+  LOG_DBG("DISP",
+          "Profile=%s controller=%s framebuffer=%ux%u SPI=%luHz (0=driver default) pins SCLK=%d MOSI=%d CS=%d DC=%d "
+          "RST=%d BUSY=%d mirror=%d/%d",
+          profile.name, displayControllerName(profile.displayController), profile.displayWidth, profile.displayHeight,
+          static_cast<unsigned long>(profile.displaySpiHz), pins.sclk, pins.mosi, pins.cs, pins.dc, pins.rst, pins.busy,
+          profile.orientation.mirrorX, profile.orientation.mirrorY);
+  LOG_DBG("DISP",
+          "Touch profile: controller=%u SDA=%d SCL=%d addr=0x%02X IRQ=%d reset/power=%d; env capability=%d bus=%u "
+          "SDA=%d SCL=%d addr=0x%02X",
+          static_cast<unsigned>(profile.touch.controller), profile.touch.sda, profile.touch.scl,
+          profile.touch.i2cAddress, profile.touch.irq, profile.touch.reset, FREEINK_CAP_TEMP_HUMIDITY,
+          profile.sensors.i2cBus, profile.sensors.i2cSda, profile.sensors.i2cScl, profile.sensors.tempHumidityAddr);
+  if (profile.board == BoardConfig::Board::MurphyM3) {
+    LOG_DBG("DISP", "Murphy M3 geometry map: framebuffer=%ux%u, UC8253 controller RAM=240x416, 90-degree rotation",
+            profile.displayWidth, profile.displayHeight);
+  }
+
   // Drop the CPU clock while the render task sleeps out a waveform (any BUSY
   // wait that proves long — the SDK's bus fires the hooks around the ISR sleep
   // or the poll loop) and restore it before the post-waveform SPI work. Policy
   // (WiFi / lock / idle low-power guards) lives in HalPowerManager; the driver
   // just brackets the wait.
+  // A start beside the card runs without them: setup() is at work on the other core.
   einkDisplay.setBusyWaitHooks([] { powerManager.enterWaveformWait(); }, [] { powerManager.exitWaveformWait(); });
 
-  {
-    HalSpiBus::Lock spiLock;
-    einkDisplay.begin();
-  }
+  if (!started) startPanel();
   LOG_DBG("DISP", "Runtime framebuffer=%ux%u stride=%u bytes buffer=%lu bytes", einkDisplay.getDisplayWidth(),
           einkDisplay.getDisplayHeight(), einkDisplay.getDisplayWidthBytes(),
           static_cast<unsigned long>(einkDisplay.getBufferSize()));

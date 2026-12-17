@@ -49,7 +49,7 @@ bool CardStringsFile::commit() {
   out_.flush();
   out_ = HalFile();
   in_ = HalFile();
-  return FileReplace::replace(tmp_, path_);
+  return FileReplace::replaceOwn(tmp_, path_);
 }
 
 void CardStringsFile::discard() {

@@ -206,6 +206,19 @@ inline bool frontStripIsVirtual() { return inputStyle() == BoardConfig::InputSty
 // SD SPI bus.
 inline bool sdUsesSpi() { return BoardConfig::ACTIVE.sdmmc.busWidth == 0; }
 
+// Whether the panel can start while the card mounts (HalDisplay::startBesideCard()): the card has its own SDMMC bus,
+// and the boards that have one (X4 Pro, X4 Classic, Murphy, Picco) have two cores. Not the EEGO A4, although its two
+// SPI buses are separate too: its GPIO6 powers the panel on some units and the card on others, and the card's mount is
+// what finds out which (SDCardManager::begin()).
+// By the build's own board, so the code is gone where the answer is no.
+constexpr bool panelStartsBesideCard(const BoardConfig::BoardProfile& p = BoardConfig::DEFAULT_DEVICE) {
+  return p.sdmmc.busWidth != 0;
+}
+static_assert(!panelStartsBesideCard(BoardConfig::EEGO_A4) && !panelStartsBesideCard(BoardConfig::LILYGO_T5S3) &&
+                  !panelStartsBesideCard(BoardConfig::STICKY) && !panelStartsBesideCard(BoardConfig::XTEINK_X4) &&
+                  !panelStartsBesideCard(BoardConfig::XTEINK_X3),
+              "these boards share a bus or a power switch between panel and card");
+
 // The MCU pin the ROM samples at reset to choose boot vs. download mode. Holding
 // it LOW while the chip comes out of reset enters ROM download mode, so firmware
 // never runs and no boot-time key combo on that pin can ever be observed.
@@ -241,6 +254,11 @@ inline float uiScale() { return BoardConfig::ACTIVE.uiScale; }
 // FAST re-drives the pixels a gray pass left (Ssd2677Driver::displayStart, _grayPending), so a page after a picture
 // is clean without it. Per board: the Picco's profile names its controller SSD1677, and the driver is chosen by board.
 inline bool halfRefreshFlashesBlack() { return BoardConfig::ACTIVE.board == BoardConfig::Board::Picco; }
+
+// A HALF refresh is worth its time after a few full-page FASTs at a stretch, before the reader's own cadence brings
+// one: on the X3 it drives each pixel to its target without a flash (lut_x3_*_half_diff in the SDK), 0.81 s against
+// the FAST's 0.44 s. No other panel was judged for this, nor the X3 with the UC8279, which has a driver of its own.
+inline bool halfRefreshIsGentle() { return BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3; }
 
 // The EEGO A4's UC8279C glass fuzzes and shows earlier screens while its panel stays powered: upstream CrossPoint's
 // finding (idleDisplayWhileAwake() in its main.cpp), and the stock firmware powers it down 500 ms after each refresh.

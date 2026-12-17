@@ -14,6 +14,7 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/SpinePageIndex.cpp
   ${REPO_ROOT}/lib/Epub/Epub/HeadingCarry.cpp
   ${REPO_ROOT}/lib/Epub/Epub/Page.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/PagePreview.cpp
   ${REPO_ROOT}/lib/Epub/Epub/CjkLineBreak.cpp
   ${REPO_ROOT}/lib/Epub/Epub/CjkPunctuation.cpp
   ${REPO_ROOT}/lib/Epub/Epub/ParsedText.cpp
@@ -131,6 +132,8 @@ add_executable(EpubPipelineTest
   FootnoteNoteCaptureTest.cpp
   FootnotePageTest.cpp
   ParagraphAnchorTest.cpp
+  PageLineCoverTest.cpp
+  PagePreviewTest.cpp
   SavedPositionRestoreTest.cpp
   KeptReadingStateTest.cpp
   LayoutFingerprintTest.cpp
