@@ -93,6 +93,9 @@ void CjkUiPack::setLanguage(const Language language) {
     case Language::KO:
       uiRegion = static_cast<size_t>(Region::Korean);
       break;
+    case Language::ZT:
+      uiRegion = static_cast<size_t>(Region::TraditionalChinese);
+      break;
     default:
       uiRegion = REGIONS;
       break;

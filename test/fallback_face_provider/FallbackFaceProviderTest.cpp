@@ -21,6 +21,7 @@
 #include "builtinFonts/cjk_ui_ja_10.h"
 #include "builtinFonts/cjk_ui_ko_10.h"
 #include "builtinFonts/cjk_ui_zh_10.h"
+#include "builtinFonts/cjk_ui_zt_10.h"
 #include "builtinFonts/inter_ui_10_regular.h"
 
 namespace {
@@ -28,6 +29,8 @@ namespace {
 constexpr uint32_t ZH_ONLY = 0x8BBE;       // 设: in the Chinese set, not the Japanese
 constexpr uint32_t ZH_AND_JA = 0x5B9A;     // 定: in both, with each region's glyph form
 constexpr uint32_t JA_ONLY = 0x66F8;       // 書
+constexpr uint32_t ZT_ONLY = 0x500B;       // 個: in the Traditional set, in no other CJK face
+constexpr uint32_t ZH_AND_ZT = 0x4EE4;     // 令: in both, with each region's glyph form
 constexpr uint32_t HANGUL = 0xC124;        // 설
 constexpr uint32_t IN_NO_FACE = 0x9F98;    // 龘
 constexpr uint32_t ARMENIAN_AYB = 0x0531;  // in no face, and no CJK face's to answer for
@@ -150,6 +153,22 @@ TEST_F(FallbackFaceProviderTest, TheFirstFaceWinsACharacterTwoFacesShare) {
   EXPECT_EQ(drawn(ui, EpdFont(&ui).getGlyph(ZH_AND_JA)), faceBytes(cjk_ui_ja_10, ZH_AND_JA));
   // The two regions' forms really differ, or the line above proves nothing.
   EXPECT_NE(faceBytes(cjk_ui_ja_10, ZH_AND_JA), faceBytes(cjk_ui_zh_10, ZH_AND_JA));
+}
+
+TEST_F(FallbackFaceProviderTest, TheFourCjkUiLanguagesFitAndTraditionalFirstDrawsItsOwnForms) {
+  // CjkUiFonts orders the UI language's face first: a Traditional Chinese UI.
+  const EpdFontData* traditionalFirst[] = {&cjk_ui_zt_10, &cjk_ui_zh_10, &cjk_ui_ja_10, &cjk_ui_ko_10};
+  ASSERT_TRUE(provider.setFaces(traditionalFirst, 4));
+  EXPECT_EQ(drawn(ui, EpdFont(&ui).getGlyph(ZT_ONLY)), faceBytes(cjk_ui_zt_10, ZT_ONLY));
+  EXPECT_EQ(drawn(ui, EpdFont(&ui).getGlyph(ZH_AND_ZT)), faceBytes(cjk_ui_zt_10, ZH_AND_ZT));
+
+  // Any other UI language: Simplified first, the Traditional face last.
+  const EpdFontData* traditionalLast[] = {&cjk_ui_zh_10, &cjk_ui_ja_10, &cjk_ui_ko_10, &cjk_ui_zt_10};
+  ASSERT_TRUE(provider.setFaces(traditionalLast, 4));
+  EXPECT_EQ(drawn(ui, EpdFont(&ui).getGlyph(ZH_AND_ZT)), faceBytes(cjk_ui_zh_10, ZH_AND_ZT));
+  EXPECT_EQ(drawn(ui, EpdFont(&ui).getGlyph(ZT_ONLY)), faceBytes(cjk_ui_zt_10, ZT_ONLY));
+  // The two regions' forms really differ, or the order above proves nothing.
+  EXPECT_NE(faceBytes(cjk_ui_zt_10, ZH_AND_ZT), faceBytes(cjk_ui_zh_10, ZH_AND_ZT));
 }
 
 TEST_F(FallbackFaceProviderTest, ACharacterNoFaceHasStaysMissingWithoutAStandIn) {

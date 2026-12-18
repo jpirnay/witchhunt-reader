@@ -1777,6 +1777,20 @@
       ]
     },
     {
+      "name": "Language-ChineseTraditional",
+      "description": "Menus and messages in Traditional Chinese",
+      "format": "language",
+      "inDownloadAll": false,
+      "styles": [],
+      "files": [
+        {
+          "name": "Language-ChineseTraditional/zt.cplang",
+          "size": 12671,
+          "crc32": 304438850
+        }
+      ]
+    },
+    {
       "name": "Language-Czech",
       "description": "Menus and messages in Czech",
       "format": "language",

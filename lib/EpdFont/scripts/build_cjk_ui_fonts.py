@@ -13,14 +13,14 @@ attaches them behind the UI faces as fallback glyphs.
 which transforms the header fontconvert.py wrote and never re-renders a glyph. UI screens do not
 prewarm a glyph cache, so a compressed face would decode a group per glyph on every repaint; the
 active UI language's faces are therefore inflated once into the language pack slot and read from
-flash like an uncompressed face (CjkUiFonts, FlashLangPartition), and only the other two languages'
+flash like an uncompressed face (CjkUiFonts, FlashLangPartition), and only the other languages'
 glyphs -- the language picker's names, CJK book titles -- decode on demand.
 
 Run it whenever a CJK translation changes. scripts/gen_i18n.py fails the build when a
 translation uses a character no UI face has, and names this script.
 
 Usage:  python build_cjk_ui_fonts.py
-Needs:  the fontconvert.py requirements; downloads the three Noto Sans CJK OTFs (~16 MB each)
+Needs:  the fontconvert.py requirements; downloads the four Noto Sans CJK OTFs (~16 MB each)
         into downloaded_fonts/ on first use.
 """
 

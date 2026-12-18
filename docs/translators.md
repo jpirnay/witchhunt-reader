@@ -1,6 +1,6 @@
 # Translators
 
-Below is a list of the people who have contributed translations. The 31 UI
+Below is a list of the people who have contributed translations. The 32 UI
 languages the firmware ships are the files in `lib/I18n/translations/`
 (English is the built-in source language); see [i18n.md](i18n.md) for how they
 are built.
@@ -34,6 +34,9 @@ If you'd like to add your name to this list, please open a PR adding yourself an
 ## Catalan
 - [angeldenom](https://github.com/angeldenom)
 - [lpla](https://github.com/lpla) (Leopoldo Pla)
+
+## Chinese (Traditional)
+- [notoriouslab](https://github.com/notoriouslab) (native speaker review of an OpenCC draft)
 
 ## Czech
 - [brbla](https://github.com/brbla)

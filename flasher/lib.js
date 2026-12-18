@@ -457,19 +457,22 @@ export function bundleNameMatches(name, sha256Hex) {
 // ---- Language and hyphenation packs -------------------------------------------------------------
 
 // Best matching pack id for the browser's preferred languages (`navigator.languages`), checking
-// exact BCP-47 tags (e.g. "pt-br") before base-language prefixes (e.g. "de-AT" -> "de"). Falls
-// back to the first offered pack when none match (English is built in and has no pack).
+// each BCP-47 tag whole and then shorter by one subtag at a time (e.g. "pt-br" exact,
+// "de-AT" -> "de"). The middle step matters for Chinese: "zh-Hant-TW" has to stop at "zh-hant"
+// (Traditional) before the bare "zh" that Simplified claims. Falls back to the first offered pack
+// when none match (English is built in and has no pack).
 export function defaultPackId(packs, browserLanguages) {
   if (!packs || !packs.length) return null;
   const tags = (browserLanguages || [])
     .filter(Boolean)
     .map((l) => String(l).toLowerCase().replace(/_/g, "-"));
   for (const tag of tags) {
-    const exact = packs.find((p) => (p.locales || []).includes(tag));
-    if (exact) return exact.id;
-    const base = tag.split("-")[0];
-    const prefix = packs.find((p) => (p.locales || []).includes(base));
-    if (prefix) return prefix.id;
+    const subtags = tag.split("-");
+    for (let n = subtags.length; n > 0; n--) {
+      const prefix = subtags.slice(0, n).join("-");
+      const match = packs.find((p) => (p.locales || []).includes(prefix));
+      if (match) return match.id;
+    }
   }
   return packs[0].id;
 }
