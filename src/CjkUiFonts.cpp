@@ -13,6 +13,8 @@
 #include <builtinFonts/cjk_ui_ko_12.h>
 #include <builtinFonts/cjk_ui_zh_10.h>
 #include <builtinFonts/cjk_ui_zh_12.h>
+#include <builtinFonts/cjk_ui_zt_10.h>
+#include <builtinFonts/cjk_ui_zt_12.h>
 #include <ttf/TtfFont.h>
 
 #include <cstddef>
@@ -51,13 +53,17 @@ const LanguageFaces LANGUAGES[] = {
     {Language::KO,
      {{&cjk_ui_ko_10, cjk_ui_ko_10PackedBytes, cjk_ui_ko_10PackedCrc32},
       {&cjk_ui_ko_12, cjk_ui_ko_12PackedBytes, cjk_ui_ko_12PackedCrc32}}},
+    {Language::ZT,
+     {{&cjk_ui_zt_10, cjk_ui_zt_10PackedBytes, cjk_ui_zt_10PackedCrc32},
+      {&cjk_ui_zt_12, cjk_ui_zt_12PackedBytes, cjk_ui_zt_12PackedCrc32}}},
 };
 constexpr size_t LANGUAGE_COUNT = sizeof(LANGUAGES) / sizeof(LANGUAGES[0]);
 static_assert(LANGUAGE_COUNT <= FallbackFaceProvider::MAX_FACES, "one provider face per CJK language");
 // The faces in the slot index their bitmaps with uint16_t offsets, as an uncompressed face does.
 static_assert(cjk_ui_zh_10PackedBytes <= 0xFFFF && cjk_ui_zh_12PackedBytes <= 0xFFFF &&
                   cjk_ui_ja_10PackedBytes <= 0xFFFF && cjk_ui_ja_12PackedBytes <= 0xFFFF &&
-                  cjk_ui_ko_10PackedBytes <= 0xFFFF && cjk_ui_ko_12PackedBytes <= 0xFFFF,
+                  cjk_ui_ko_10PackedBytes <= 0xFFFF && cjk_ui_ko_12PackedBytes <= 0xFFFF &&
+                  cjk_ui_zt_10PackedBytes <= 0xFFFF && cjk_ui_zt_12PackedBytes <= 0xFFFF,
               "a CJK UI face past 64 KB of bitmap needs uint32_t offsets in the language pack slot");
 
 FallbackFaceProvider providers[SIZE_COUNT];

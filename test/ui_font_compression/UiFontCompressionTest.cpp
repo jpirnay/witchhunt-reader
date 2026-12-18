@@ -24,6 +24,8 @@
 #include "builtinFonts/cjk_ui_ko_12.h"
 #include "builtinFonts/cjk_ui_zh_10.h"
 #include "builtinFonts/cjk_ui_zh_12.h"
+#include "builtinFonts/cjk_ui_zt_10.h"
+#include "builtinFonts/cjk_ui_zt_12.h"
 
 namespace {
 
@@ -58,6 +60,8 @@ const Face FACES[] = {
     {"cjk_ui_ja_12", &cjk_ui_ja_12, GLYPHS(cjk_ui_ja_12), cjk_ui_ja_12PackedBytes, cjk_ui_ja_12PackedCrc32},
     {"cjk_ui_ko_10", &cjk_ui_ko_10, GLYPHS(cjk_ui_ko_10), cjk_ui_ko_10PackedBytes, cjk_ui_ko_10PackedCrc32},
     {"cjk_ui_ko_12", &cjk_ui_ko_12, GLYPHS(cjk_ui_ko_12), cjk_ui_ko_12PackedBytes, cjk_ui_ko_12PackedCrc32},
+    {"cjk_ui_zt_10", &cjk_ui_zt_10, GLYPHS(cjk_ui_zt_10), cjk_ui_zt_10PackedBytes, cjk_ui_zt_10PackedCrc32},
+    {"cjk_ui_zt_12", &cjk_ui_zt_12, GLYPHS(cjk_ui_zt_12), cjk_ui_zt_12PackedBytes, cjk_ui_zt_12PackedCrc32},
 };
 
 bool appendTo(void* ctx, const uint8_t* bytes, const uint32_t len) {
