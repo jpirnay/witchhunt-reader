@@ -47,6 +47,9 @@ class ListHost {
   virtual void onListHome() = 0;
   virtual void onListAction(ListGrammar::Side /*side*/, int /*row*/) {}
   virtual void onListTab(int /*direction*/) {}
+  // The name of the tab `direction` tabs away (-1 the previous, +1 the next), for the front hint of a
+  // Left/Right that switches tabs. Null shows the page glyph alone.
+  virtual const char* listTabLabel(int /*direction*/) const { return nullptr; }
   // A button the scheme does not use on a list (Power).
   virtual void onListOtherEvent(const ButtonEventManager::ButtonEvent& /*event*/) {}
 
@@ -61,12 +64,14 @@ struct ListAction {
 };
 
 // What a list screen states once: its Left/Right pair, whether long Confirm has an action of its
-// own, whether long Up/Down switch tabs.
+// own, whether long Up/Down switch tabs, and whether short Left/Right do as well
+// (ListGrammar::Shape::leftRightSwitchTabs).
 struct ListDeclaration {
   ListAction left;
   ListAction right;
   bool confirmLong = false;
   bool tabbed = false;
+  bool leftRightSwitchTabs = false;
 };
 
 // Runs one list's buttons, hint strips and touch through ListGrammar, so every list answers the

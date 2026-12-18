@@ -1,5 +1,7 @@
 #include "TabbedUiListActivity.h"
 
+#include <HalCapabilities.h>
+
 #include <algorithm>
 
 #include "CrossPointSettings.h"
@@ -8,10 +10,14 @@
 namespace fui = freeink::ui;
 
 namespace {
-// A tabbed list switches tabs on a long Up/Down instead of jumping to its ends (spec R4).
+// A tabbed list switches tabs on a long Up/Down instead of jumping to its ends (spec R4). Where the
+// board has Left/Right keys beside Up/Down, a short Left/Right switches tabs too: stepping with them
+// only repeated Up/Down (#1174). On the other boards Left/Right are hint boxes on a touch screen,
+// where a tab is one tap away, and keep stepping.
 ListDeclaration tabbedDeclaration() {
   ListDeclaration declaration;
   declaration.tabbed = true;
+  declaration.leftRightSwitchTabs = HalCapabilities::hasFourDirectionKeys();
   return declaration;
 }
 }  // namespace
@@ -140,6 +146,12 @@ void TabbedUiListActivity::switchTab(const int direction) {
   const int count = tabCount();
   if (count <= 0) return;
   enterTab(((selectedTabSlot + direction) % count + count) % count, /*barFocus=*/false);
+}
+
+const char* TabbedUiListActivity::neighbourTabLabel(const int direction) const {
+  const int count = tabCount();
+  if (count <= 0) return nullptr;
+  return tabLabel(((selectedTabSlot + direction) % count + count) % count);
 }
 
 ListRowTap::Result TabbedUiListActivity::selectListRow(const int index) {

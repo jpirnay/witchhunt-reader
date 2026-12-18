@@ -10,7 +10,9 @@
 //   * The tab bar is a focus position ABOVE row 0. The list button scheme sees it as position 0 and
 //     row i as position i + 1; activeNav().selected == -1 means the bar holds focus.
 //   * Up/Down step through bar and rows as one range; a long Up/Down switches to the previous / next
-//     tab (spec R4). Left/Right step too, and a long Left/Right pages.
+//     tab (spec R4). Left/Right step too, and a long Left/Right pages. Where Left, Right, Up and Down
+//     are keys of their own (HalCapabilities::hasFourDirectionKeys()), a short Left/Right switches
+//     tabs as a long Up/Down does, and its hint names the tab (#1174).
 //   * Confirm on the bar advances to the next tab; on a row it activates the row.
 //   * Back on a row returns focus to the bar; on the bar it leaves (onBackFromTabs()).
 //   * A tap on a tab selects it; a tap on a row follows the usual ListRowTap rule.
@@ -70,6 +72,7 @@ class TabbedUiListActivity : public UiListActivity {
   void activatePosition(int position, bool longPress) override;
   void backFromPosition(int position) override;
   void switchTab(int direction) override;
+  [[nodiscard]] const char* neighbourTabLabel(int direction) const override;
 
  private:
   static void tabActionTrampoline(const freeink::ui::ActionEvent& event, void* user);

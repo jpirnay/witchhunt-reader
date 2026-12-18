@@ -84,6 +84,8 @@ class UiListActivity : public Activity, protected UiAppHost {
   // more than leave overrides it.
   virtual void homeFromList();
   virtual void switchTab(int /*direction*/) {}
+  // The tab switchTab(direction) would go to, by name, for the Left/Right hints; null where there are no tabs.
+  [[nodiscard]] virtual const char* neighbourTabLabel(int /*direction*/) const { return nullptr; }
 
   // The content area a list lays out in: room for the bottom hints AND the side Up/Down boxes.
   [[nodiscard]] Rect listContentRect() const;
@@ -146,6 +148,7 @@ class UiListActivity : public Activity, protected UiAppHost {
     void onListBack() override { list.backFromPosition(list.selectedPosition()); }
     void onListHome() override { list.homeFromList(); }
     void onListTab(const int direction) override { list.switchTab(direction); }
+    const char* listTabLabel(const int direction) const override { return list.neighbourTabLabel(direction); }
     UiListActivity& list;
   };
 
