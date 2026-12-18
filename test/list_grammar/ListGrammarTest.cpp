@@ -17,12 +17,13 @@ using ListGrammar::Press;
 using ListGrammar::Rows;
 using ListGrammar::Shape;
 
-Shape shape(bool left, bool right, bool confirmLong = false, bool tabbed = false) {
+Shape shape(bool left, bool right, bool confirmLong = false, bool tabbed = false, bool leftRightSwitchTabs = false) {
   Shape s;
   s.leftDeclared = left;
   s.rightDeclared = right;
   s.confirmLong = confirmLong;
   s.tabbed = tabbed;
+  s.leftRightSwitchTabs = leftRightSwitchTabs;
   return s;
 }
 
@@ -35,6 +36,8 @@ Availability available(bool left, bool right) {
 
 const Shape kDefault = shape(false, false);
 const Shape kBoth = shape(true, true);
+// A tabbed list on a board with Left, Right, Up and Down keys of their own (#1174).
+const Shape kTabsOnSides = shape(false, false, false, true, true);
 const Availability kNone = available(false, false);
 const Availability kAll = available(true, true);
 
@@ -128,6 +131,33 @@ TEST(ListGrammarCommand, DoubleStepsTwiceButRunsActionsOnce) {
   expectCommand(Key::Back, Press::Double, kDefault, kNone, Command::Back, 1);
 }
 
+TEST(ListGrammarCommand, LeftRightSwitchTabsWithFourKeys) {
+  expectCommand(Key::Left, Press::Short, kTabsOnSides, kNone, Command::TabPrev, 1);
+  expectCommand(Key::Right, Press::Short, kTabsOnSides, kNone, Command::TabNext, 1);
+  // Two presses, two tabs: as a double press makes two steps on the default pair.
+  expectCommand(Key::Left, Press::Double, kTabsOnSides, kNone, Command::TabPrev, 2);
+  expectCommand(Key::Right, Press::Double, kTabsOnSides, kNone, Command::TabNext, 2);
+}
+
+TEST(ListGrammarCommand, LeftRightLongStillPagesWithFourKeys) {
+  expectCommand(Key::Left, Press::Long, kTabsOnSides, kNone, Command::PagePrev, 1);
+  expectCommand(Key::Right, Press::Long, kTabsOnSides, kNone, Command::PageNext, 1);
+  expectCommand(Key::Up, Press::Long, kTabsOnSides, kNone, Command::TabPrev, 1);
+  expectCommand(Key::Down, Press::Long, kTabsOnSides, kNone, Command::TabNext, 1);
+}
+
+TEST(ListGrammarCommand, TabSwitchNeedsATabbedList) {
+  const Shape untabbed = shape(false, false, false, false, true);
+  expectCommand(Key::Left, Press::Short, untabbed, kNone, Command::StepPrev, 1);
+  expectCommand(Key::Right, Press::Short, untabbed, kNone, Command::StepNext, 1);
+}
+
+TEST(ListGrammarCommand, DeclaredPairWinsOverTabSwitch) {
+  const Shape declaredRight = shape(false, true, false, true, true);
+  expectCommand(Key::Right, Press::Short, declaredRight, kAll, Command::RightAction, 1);
+  expectCommand(Key::Left, Press::Short, declaredRight, kAll, Command::None, 0);
+}
+
 TEST(ListGrammarCommand, ConfirmLongActivatesUnlessDeclared) {
   expectCommand(Key::Confirm, Press::Short, kDefault, kNone, Command::Activate, 1);
   expectCommand(Key::Confirm, Press::Long, kDefault, kNone, Command::Activate, 1);
@@ -162,9 +192,19 @@ TEST(ListGrammarLabels, DeclaredSideThatDoesNotApplyShowsTheGlyphAlone) {
   EXPECT_EQ(labels.right, FrontLabel::Action);
 }
 
+TEST(ListGrammarLabels, TabSwitchShowsTheTab) {
+  auto labels = ListGrammar::labelsFor(kTabsOnSides, kNone);
+  EXPECT_EQ(labels.left, FrontLabel::Tab);
+  EXPECT_EQ(labels.right, FrontLabel::Tab);
+  labels = ListGrammar::labelsFor(shape(false, false, false, false, true), kNone);
+  EXPECT_EQ(labels.left, FrontLabel::Step);
+  EXPECT_EQ(labels.right, FrontLabel::Step);
+}
+
 TEST(ListGrammarLabels, LabelsAgreeWithCommands) {
-  // A side labelled Step steps, Action acts, PageOnly does nothing on a short press.
-  const Shape shapes[] = {kDefault, kBoth, shape(true, false), shape(false, true)};
+  // A side labelled Step steps, Action acts, Tab switches tabs, PageOnly does nothing on a short press.
+  const Shape shapes[] = {kDefault,           kBoth,        shape(true, false),
+                          shape(false, true), kTabsOnSides, shape(false, true, false, true, true)};
   const Availability avails[] = {kNone, kAll, available(true, false), available(false, true)};
   for (const Shape& s : shapes) {
     for (const Availability& a : avails) {
@@ -173,9 +213,11 @@ TEST(ListGrammarLabels, LabelsAgreeWithCommands) {
       const auto right = ListGrammar::commandFor(Key::Right, Press::Short, s, a).command;
       EXPECT_EQ(labels.left == FrontLabel::Step, left == Command::StepPrev);
       EXPECT_EQ(labels.left == FrontLabel::Action, left == Command::LeftAction);
+      EXPECT_EQ(labels.left == FrontLabel::Tab, left == Command::TabPrev);
       EXPECT_EQ(labels.left == FrontLabel::PageOnly, left == Command::None);
       EXPECT_EQ(labels.right == FrontLabel::Step, right == Command::StepNext);
       EXPECT_EQ(labels.right == FrontLabel::Action, right == Command::RightAction);
+      EXPECT_EQ(labels.right == FrontLabel::Tab, right == Command::TabNext);
       EXPECT_EQ(labels.right == FrontLabel::PageOnly, right == Command::None);
     }
   }

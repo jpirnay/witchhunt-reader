@@ -24,12 +24,19 @@ bool shiftedSelectable(const void* ctx, const int row) {
 
 Result once(const Command command) { return {command, 1}; }
 
-// Short Left/Right: the default step, or, once the screen has overloaded the pair, the declared
-// action — none when it does not apply. Overloading either side takes the step off both.
+// Whether the undeclared pair switches tabs rather than stepping.
+bool sidesSwitchTabs(const Shape& shape) {
+  return shape.tabbed && shape.leftRightSwitchTabs && !shape.leftDeclared && !shape.rightDeclared;
+}
+
+// Short Left/Right: the default step (on a tabbed list that asks for it, the previous / next tab),
+// or, once the screen has overloaded the pair, the declared action — none when it does not apply.
+// Overloading either side takes the step off both. A double press is two steps, or two tabs.
 Result shortSide(const Side side, const Press press, const Shape& shape, const Availability& available) {
   if (!shape.leftDeclared && !shape.rightDeclared) {
-    const Command stepCommand = side == Side::Left ? Command::StepPrev : Command::StepNext;
-    return {stepCommand, static_cast<uint8_t>(press == Press::Double ? 2 : 1)};
+    const auto times = static_cast<uint8_t>(press == Press::Double ? 2 : 1);
+    if (sidesSwitchTabs(shape)) return {side == Side::Left ? Command::TabPrev : Command::TabNext, times};
+    return {side == Side::Left ? Command::StepPrev : Command::StepNext, times};
   }
   const bool declared = side == Side::Left ? shape.leftDeclared : shape.rightDeclared;
   const bool applies = side == Side::Left ? available.left : available.right;
@@ -62,6 +69,7 @@ Result commandFor(const Key key, const Press press, const Shape& shape, const Av
 }
 
 Labels labelsFor(const Shape& shape, const Availability& available) {
+  if (sidesSwitchTabs(shape)) return {FrontLabel::Tab, FrontLabel::Tab};
   if (!shape.leftDeclared && !shape.rightDeclared) return {};
   const auto label = [](const bool declared, const bool applies) {
     return declared && applies ? FrontLabel::Action : FrontLabel::PageOnly;
