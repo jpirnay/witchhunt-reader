@@ -38,6 +38,10 @@ struct Shape {
   bool rightDeclared = false;  // short Right runs a screen action instead of stepping
   bool confirmLong = false;    // long Confirm has an action of its own
   bool tabbed = false;         // long Up/Down switch tabs instead of jumping to the ends
+  // On a tabbed list, short Left/Right switch tabs as well, unless the screen declared a pair. Set where
+  // Left, Right, Up and Down are keys of their own: there Left/Right stepping only repeated Up/Down, and
+  // reaching another tab meant climbing back to the bar first (#1174).
+  bool leftRightSwitchTabs = false;
 };
 
 // Whether each declared action applies to the selected row right now.
@@ -55,8 +59,9 @@ struct Result {
 Result commandFor(Key key, Press press, const Shape& shape, const Availability& available);
 
 // What a front Left/Right box shows after its page glyph: the default step, the declared action,
-// or nothing (the glyph alone: the pair is overloaded but this side does not apply right now).
-enum class FrontLabel : uint8_t { Step, Action, PageOnly };
+// the tab a short press goes to, or nothing (the glyph alone: the pair is overloaded but this side
+// does not apply right now).
+enum class FrontLabel : uint8_t { Step, Action, PageOnly, Tab };
 struct Labels {
   FrontLabel left = FrontLabel::Step;
   FrontLabel right = FrontLabel::Step;

@@ -107,7 +107,7 @@ On a small screen the sheet takes the whole screen until you change something; o
 
 ## Reader Menu
 
-Reach the Reader Menu through **More** in the reader bars (or bind **Open reader menu** to a button/gesture under **[Controls](controls-and-touch.md#button-actions)**). Its entries are grouped into four tabs. While the tab bar is selected, **Confirm** moves to the next tab, and its button hint names that tab. **Hold Up / Down** to switch tabs: each opens where you left it. **Hold Back** to close the book as **Go Home** does; changes made in the menu are kept.
+Reach the Reader Menu through **More** in the reader bars (or bind **Open reader menu** to a button/gesture under **[Controls](controls-and-touch.md#button-actions)**). Its entries are grouped into four tabs. While the tab bar is selected, **Confirm** moves to the next tab, and its button hint names that tab. **Hold Up / Down** to switch tabs: each opens where you left it. On the X3, X4 and X4 Classic, a press of **Left / Right** switches tabs too. **Hold Back** to close the book as **Go Home** does; changes made in the menu are kept.
 
 - **Navigation**:
   - **Select Chapter** ([Table of Contents](#table-of-contents-chapter-selection))

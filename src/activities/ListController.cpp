@@ -34,20 +34,29 @@ ListGrammar::Press pressFor(const ButtonEventManager::PressType type) {
   return ListGrammar::Press::Short;
 }
 
-// "« Search", "» Down", or the glyph alone for a declared side that does not apply. The glyph goes
-// first because hint boxes cut long labels off at the end.
-void composeFront(char* out, const size_t size, const char* glyph, const ListGrammar::FrontLabel label,
-                  const StrId action, const StrId stepLabel) {
+// The word a front Left/Right box shows after its glyph; null for the glyph alone.
+const char* frontText(const ListGrammar::FrontLabel label, const StrId action, const StrId stepLabel,
+                      const char* tabLabel) {
   switch (label) {
     case ListGrammar::FrontLabel::PageOnly:
-      snprintf(out, size, "%s", glyph);
-      return;
+      return nullptr;
     case ListGrammar::FrontLabel::Action:
-      snprintf(out, size, "%s %s", glyph, I18n::getInstance().get(action));
-      return;
+      return I18n::getInstance().get(action);
     case ListGrammar::FrontLabel::Step:
-      snprintf(out, size, "%s %s", glyph, I18n::getInstance().get(stepLabel));
-      return;
+      return I18n::getInstance().get(stepLabel);
+    case ListGrammar::FrontLabel::Tab:
+      return tabLabel;
+  }
+  return nullptr;
+}
+
+// "« Search", "» Down", "» Controls", or the glyph alone for a declared side that does not apply.
+// The glyph goes first because hint boxes cut long labels off at the end.
+void composeFront(char* out, const size_t size, const char* glyph, const char* text) {
+  if (text != nullptr && text[0] != '\0') {
+    snprintf(out, size, "%s %s", glyph, text);
+  } else {
+    snprintf(out, size, "%s", glyph);
   }
 }
 
@@ -63,6 +72,7 @@ ListGrammar::Shape ListController::shape() const {
   s.rightDeclared = declaration.right.declared;
   s.confirmLong = declaration.confirmLong;
   s.tabbed = declaration.tabbed;
+  s.leftRightSwitchTabs = declaration.leftRightSwitchTabs;
   return s;
 }
 
@@ -178,11 +188,12 @@ bool ListController::apply(const ListGrammar::Result result) {
   repeating = false;
   const int selected = host.listSelected();
   switch (result.command) {
+    // `times` is 2 for a double press of a Left/Right that switches tabs: two tabs.
     case Command::TabPrev:
-      host.onListTab(-1);
+      host.onListTab(-result.times);
       break;
     case Command::TabNext:
-      host.onListTab(1);
+      host.onListTab(result.times);
       break;
     case Command::Activate:
       host.onListActivate(selected, false);
@@ -292,8 +303,10 @@ void ListController::drawHints(GfxRenderer& renderer, const char* backLabel, con
   const auto labels = ListGrammar::labelsFor(shape(), availability());
   char left[48];
   char right[48];
-  composeFront(left, sizeof(left), kPrevGlyph, labels.left, declaration.left.label, StrId::STR_DIR_UP);
-  composeFront(right, sizeof(right), kNextGlyph, labels.right, declaration.right.label, StrId::STR_DIR_DOWN);
+  composeFront(left, sizeof(left), kPrevGlyph,
+               frontText(labels.left, declaration.left.label, StrId::STR_DIR_UP, host.listTabLabel(-1)));
+  composeFront(right, sizeof(right), kNextGlyph,
+               frontText(labels.right, declaration.right.label, StrId::STR_DIR_DOWN, host.listTabLabel(1)));
   const auto hints = input.mapHints(backLabel, confirmLabel, left, right, tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, hints.front.btn1, hints.front.btn2, hints.front.btn3, hints.front.btn4);
   GUI.drawSideButtonHints(renderer, hints.side.up, hints.side.down);
