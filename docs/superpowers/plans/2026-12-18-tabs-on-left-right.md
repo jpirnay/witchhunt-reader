@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++20 firmware, host GoogleTest (`test/list_grammar`).
 
-**Spec:** `docs/superpowers/specs/2026-12-18-tabs-on-left-right-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-18-tabs-on-left-right-design.md` (folded into `docs/design/list-input-harmonization.md`, R4 and R8, by Task 3; in git history)
 
 ## Global Constraints
 

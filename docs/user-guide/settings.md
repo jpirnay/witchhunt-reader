@@ -4,7 +4,7 @@
 
 This page mirrors the four tabs of the device's **Settings** screen — **Display**, **Reader**, **Controls**, and **System** — so you can quickly find any setting and what each option does. Most settings can also be changed from a browser via the web interface's **[Settings page](../webserver.md#6-settings)**.
 
-The Settings screen opens on the tab bar: **Confirm** moves to the next tab, **Down** enters its list, and **Back** on a row returns to the bar (on the bar it saves and returns Home). **Hold Up / Down** to switch to the previous / next tab: it opens where you left it. Moving within a tab follows **[Moving Through Lists](getting-started.md#moving-through-lists)**.
+The Settings screen opens on the tab bar: **Confirm** moves to the next tab, **Down** enters its list, and **Back** on a row returns to the bar (on the bar it saves and returns Home). **Hold Up / Down** to switch to the previous / next tab: it opens where you left it. On the X3, X4 and X4 Classic, a press of **Left / Right** does the same, from the bar or from any row. Moving within a tab follows **[Moving Through Lists](getting-started.md#moving-through-lists)**.
 
 ## On this page
 

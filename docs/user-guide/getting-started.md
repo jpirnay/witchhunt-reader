@@ -246,14 +246,14 @@ The firmware's lists are moving to one set of buttons, a screen at a time. So fa
 
 | Button | Press | Hold |
 | --- | --- | --- |
-| **Up / Down** | Move one row; tap twice quickly to jump a page | Jump to the first / last row (in Settings and the reader menu: switch to the previous / next tab) |
-| **Left / Right** | Move one row, or the action the screen shows | Page back / forward; keep holding to keep paging |
+| **Up / Down** | Move one row; tap twice quickly to jump a page | Jump to the first / last row (in Settings, the reader menu and Reading Stats' book list: switch to the previous / next tab) |
+| **Left / Right** | Move one row, or the action the screen shows (in Settings, the reader menu and Reading Stats' book list on the X3, X4 and X4 Classic: switch to the previous / next tab) | Page back / forward; keep holding to keep paging |
 | **Confirm** | Open the selected row | The same as a press |
 | **Back** | Go back | Return to the Home screen (see below) |
 
 A page jump moves the list by a screenful and keeps the selection on the same line of the screen. On the last screen it goes to the last row, and on the first screen to the first row.
 
-The hints show which is which. **«** on the Left box and **»** on the Right box mean *hold to page*. The word after the arrow is what a short press does: **« Up** / **» Down** where Left and Right move the selection, or the screen's own action, such as **« Search** / **» Info**. A box showing only **«** or **»** has no action for the selected row right now. A short press does nothing there, and holding it still pages.
+The hints show which is which. **«** on the Left box and **»** on the Right box mean *hold to page*. The word after the arrow is what a short press does: **« Up** / **» Down** where Left and Right move the selection, the tab they switch to, such as **« Display** / **» Controls**, or the screen's own action, such as **« Search** / **» Info**. A box showing only **«** or **»** has no action for the selected row right now. A short press does nothing there, and holding it still pages.
 
 Holding **Back** never throws away a change. Settings saves before going Home, and the reader menu closes the book as its **Go Home** item does, keeping the menu's changes. Inside a book, the lists opened over it (quick overrides, the pickers in the reader menu) and a file's options menu treat a held Back as a press.
 

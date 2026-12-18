@@ -131,8 +131,14 @@ Rules:
   live key level, so on the X4 Pro and the T5S3 a long tap pages once.
   (Revised after X4 testing: the selection used to land on the new screen's top row.)
 - **R4 — Long Up / Down** jumps to the first / last selectable row. On a tabbed list (Settings,
-  reader menu) it switches to the previous / next tab instead, wrapping; tabbed lists use the
-  default Left/Right pair.
+  reader menu, Reading Stats' book list) it switches to the previous / next tab instead, wrapping;
+  tabbed lists use the default Left/Right pair. Where Left, Right, Up and Down are keys of their own
+  (`HalCapabilities::hasFourDirectionKeys()`: the X3, X4 and X4 Classic), the default pair of a
+  tabbed list switches tabs too: a short Left / Right is the previous / next tab, opening where it
+  was left as a long Up/Down does, and a double press moves two tabs. Stepping with Left/Right there
+  only repeated Up/Down, and another tab meant climbing back to the bar first (#1174). Long
+  Left/Right still page. On the other boards Left/Right are hint boxes on a touch screen, a tab is
+  one tap away, and the pair keeps stepping.
 - **R5 — Events, not levels.** All six buttons act on `ButtonEventManager` events: Short at
   release, Long while held at `LONG_PRESS_MS` (1 s). Each event carries the time its key went
   down on the sampler's clock (`ButtonEvent::pressMs`). This is lossless (events are classified
@@ -159,8 +165,9 @@ Rules:
 - **R8 — Labels.** Resolved through `MappedInputManager::mapHints`, so they follow the
   orientation:
   - Front Left / Right: the page glyph first, then the short-press label —
-    `« Up` / `» Down` (default pair), `« Search` / `» Info` (declared), `«` / `»` alone for a
-    side that is none at the moment. Hint boxes truncate at the end ("Downlo…"), so the glyph
+    `« Up` / `» Down` (default pair), `« Display` / `» Controls` (the tabs a tab-switching pair
+    goes to, R4), `« Search` / `» Info` (declared), `«` / `»` alone for a side that is none at the
+    moment. Hint boxes truncate at the end ("Downlo…"), so the glyph
     goes first to survive long and translated labels. «/» consistently means "hold to page".
   - Side Up / Down: `Up` / `Down`, **drawn and active on every list**, so a none front box
     never leaves the T5S3 without a way to step. List content rects reserve the side gutter.
@@ -190,10 +197,11 @@ action applies to the selected row), which the controller derives from the decla
 - `Result commandFor(Key, Press, const Shape&, const Availability&)` returns a `Command` —
   `StepPrev`, `StepNext`, `PagePrev`, `PageNext`, `First`, `Last`, `TabPrev`, `TabNext`,
   `Activate`, `ActivateLong`, `Back`, `Home`, `LeftAction`, `RightAction` or `None` — and how many
-  times to apply it (a `Double` on the default pair is two steps).
+  times to apply it (a `Double` on the default pair is two steps, or two tabs).
 - `Labels labelsFor(const Shape&, const Availability&)` says what each front Left/Right box shows
-  after its page glyph (`FrontLabel`: the step label, the declared action, or the glyph alone). The
-  controller composes the six labels from it.
+  after its page glyph (`FrontLabel`: the step label, the declared action, the tab it goes to, or the
+  glyph alone). The controller composes the six labels from it, taking a tab's name from
+  `ListHost::listTabLabel()`.
 - Row arithmetic over `Rows` (row count, the drawn window, lead positions such as a tab bar, an
   optional selectable predicate): `step`, `page` (the row to select and the new top, R3), `first`,
   `last`, `fitsOnePage`, and `completesDoubleTap` (R5a). Replaces the list half of
@@ -212,6 +220,7 @@ struct ListDeclaration {
   ListAction right;
   bool confirmLong;                              // long Confirm has an action of its own
   bool tabbed;                                   // long Up/Down switch tabs
+  bool leftRightSwitchTabs;                      // ...and, on a tabbed list, short Left/Right (R4)
 };
 ```
 
@@ -322,8 +331,8 @@ render-published atomic, never a loop-task measurement — see `listWindow()` in
 |---|---|---|---|
 | `MenuListActivity` family: file context menu, Home "More", settings submenus, clock, quick overrides, KOReader settings, weather menu | default | — | |
 | Pickers: Enum, Font, Dictionary, Keyboard layouts, Language | default | — | |
-| Settings, reader menu | default | — | `tabbed` |
-| OPDS server list, OPDS settings, network mode, status bar, reading-stats book list, font download, finished book, weather city results | default | — | |
+| Settings, reader menu, reading-stats book list | default; on the X3, X4 and X4 Classic previous / next tab | — | `tabbed`; `leftRightSwitchTabs` from `hasFourDirectionKeys()` |
+| OPDS server list, OPDS settings, network mode, status bar, font download, finished book, weather city results | default | — | |
 | Chapter / TOC lists (EPUB, Markdown, XTC), footnotes, KOReader sync result | default | — | footnotes: Power via `onListOtherEvent` |
 | OPDS format picker | default | — | |
 | **OPDS catalog** | Search (feed has a search link) / Info (book selected) | — | closes #374; gains paging |
