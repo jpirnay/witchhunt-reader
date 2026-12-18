@@ -69,6 +69,7 @@ SITE_LIMIT = 1_000_000_000
 # Hyphenation-Slovenian -> hyph-sl.cphyph).
 PACK_LABELS = {
     "ChineseSimplified": "Chinese (Simplified)",
+    "ChineseTraditional": "Chinese (Traditional)",
     "PortugueseBR": "Portuguese (Brazil)",
     "PortuguesePT": "Portuguese (Portugal)",
 }
@@ -78,6 +79,7 @@ PACK_HYPH_ALIAS = {
 }
 PACK_LOCALES = {
     "ChineseSimplified": ["zh-cn", "zh-hans", "zh"],
+    "ChineseTraditional": ["zh-tw", "zh-hk", "zh-mo", "zh-hant"],
     "PortugueseBR": ["pt-br"],
     "PortuguesePT": ["pt-pt", "pt"],
     "Slovenian": ["sl"],

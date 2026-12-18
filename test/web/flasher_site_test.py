@@ -183,6 +183,11 @@ with tempfile.TemporaryDirectory() as tmp:
           and pt_pt["ui"]["name"] == "pt.cplang" and pt_pt["hyph"]["name"] == "hyph-pt.cphyph"
           and "Portuguese" not in by_id,
           "packs: PortugueseBR and PortuguesePT both share hyph-pt.cphyph without an orphan Portuguese entry")
+    zt = by_id["ChineseTraditional"]
+    check(zt["label"] == "Chinese (Traditional)" and zt["ui"]["name"] == "zt.cplang"
+          and "zh-tw" in zt["locales"] and "zh-hant" in zt["locales"]
+          and "zh-tw" not in by_id["ChineseSimplified"]["locales"],
+          "packs: Traditional Chinese is labelled and claims zh-TW and zh-Hant")
     check(by_id["Arabic"]["ui"] is not None and by_id["Arabic"]["hyph"] is None
           and by_id["Hindi"]["ui"] is None and by_id["Hindi"]["hyph"] is not None,
           "packs: UI-only and hyphenation-only languages keep the missing side null")

@@ -362,6 +362,20 @@ check(lib.defaultPackId(fakePacks, ['pt-BR']) === 'PortugueseBR'
   && lib.defaultPackId(fakePacks, ['pt-PT']) === 'PortuguesePT'
   && lib.defaultPackId(fakePacks, ['pt']) === 'PortuguesePT',
   'packs: exact BCP-47 match distinguishes pt-BR from pt-PT/pt');
+// Chinese: a script subtag decides, so zh-Hant-TW must not stop at the bare zh of Simplified.
+const chinesePacks = [
+  { id: 'ChineseSimplified', label: 'Chinese (Simplified)', locales: ['zh-cn', 'zh-hans', 'zh'], ui: null, hyph: null },
+  { id: 'ChineseTraditional', label: 'Chinese (Traditional)', locales: ['zh-tw', 'zh-hk', 'zh-mo', 'zh-hant'], ui: null, hyph: null },
+];
+check(lib.defaultPackId(chinesePacks, ['zh-TW']) === 'ChineseTraditional'
+  && lib.defaultPackId(chinesePacks, ['zh-Hant-TW']) === 'ChineseTraditional'
+  && lib.defaultPackId(chinesePacks, ['zh-Hant']) === 'ChineseTraditional',
+  'packs: zh-TW and zh-Hant-TW pick Traditional Chinese');
+check(lib.defaultPackId(chinesePacks, ['zh-CN']) === 'ChineseSimplified'
+  && lib.defaultPackId(chinesePacks, ['zh-Hans-CN']) === 'ChineseSimplified'
+  && lib.defaultPackId(chinesePacks, ['zh-SG']) === 'ChineseSimplified'
+  && lib.defaultPackId(chinesePacks, ['zh']) === 'ChineseSimplified',
+  'packs: zh-CN, zh-Hans-CN, zh-SG and zh pick Simplified Chinese');
 check(lib.defaultPackId(fakePacks, ['en-US']) === 'Arabic' && lib.defaultPackId([], ['de']) === null,
   'packs: unmatched browser language falls back to first pack; empty list returns null');
 check(lib.packOptionText(fakePacks[1]) === 'German (UI + hyphenation)'
