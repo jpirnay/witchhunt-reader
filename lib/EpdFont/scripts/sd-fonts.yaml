@@ -790,6 +790,11 @@ families:
     format: language
     inDownloadAll: false
 
+  - name: Language-ChineseTraditional
+    description: "Menus and messages in Traditional Chinese"
+    format: language
+    inDownloadAll: false
+
   - name: Language-Czech
     description: "Menus and messages in Czech"
     format: language
