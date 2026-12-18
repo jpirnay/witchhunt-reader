@@ -17,9 +17,9 @@ Paths are in `libs/display/FreeInkDisplay/src/driver/` at SDK `aa0074c6`.
   UC8279d X3 sends the same two CDI values (`kUc8279X3_CdiFirst`, `kUc8279X3_CdiLater` in `lut/Uc8279X3Luts.h`) and
   re-uploads DTM1 after each refresh (`Uc8279Driver.cpp:218`), 21 ms each.
 - **Idle power-off.** `Uc8279X4Driver` has `beginPowerOn()` (`:402-406`) but no `powerOffBetweenFrames()`. The
-  firmware powers the panel off when idle only on the Murphy, the X3 and the A4 (`powersPanelOffWhenIdle()` in
-  `lib/hal/HalCapabilities.h`). The plan's Task 8 adds the X4 family for the SSD1677 and UC8179 drivers and leaves
-  `Uc8279X4Driver` as it is.
+  firmware asks for the idle power-off on the whole X4 family too (`powersPanelOffWhenIdle()` in
+  `lib/hal/HalCapabilities.h`, the plan's Task 8): the SSD1677 and UC8179 drivers act on it, and on a UC8279 X4 the
+  call does nothing.
 
 For the UC8179, the plan's Task 6 relies on N2OCP for the B/W and base-transition uploads. For the one-pass text
 path it ports upstream's deferred DTM1 restore instead, because there the DTM1 and DTM2 writes are not duplicates
