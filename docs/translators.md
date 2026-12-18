@@ -18,9 +18,7 @@ welcome.
 
 Chinese (Simplified), Japanese, Korean and Greek are machine translations of the whole UI, with no
 crosspoint-reader translation to start from. No native speaker has reviewed them yet; they are the
-translations that most need one. Chinese (Traditional) is a stand-in made from the Simplified one
-with OpenCC (Taiwan wording) and a machine review of the terms; a translation by a native speaker
-is on its way to replace it. A change to the Chinese, Japanese or Korean one may need its UI
+translations that most need one. A change to the Chinese, Japanese or Korean one may need its UI
 fonts regenerated (see [i18n.md](i18n.md#chinese-japanese-and-korean)).
 
 ## Contributing
@@ -36,6 +34,9 @@ If you'd like to add your name to this list, please open a PR adding yourself an
 ## Catalan
 - [angeldenom](https://github.com/angeldenom)
 - [lpla](https://github.com/lpla) (Leopoldo Pla)
+
+## Chinese (Traditional)
+- [notoriouslab](https://github.com/notoriouslab) (native speaker review of an OpenCC draft)
 
 ## Czech
 - [brbla](https://github.com/brbla)
