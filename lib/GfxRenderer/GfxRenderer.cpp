@@ -3449,6 +3449,15 @@ void GfxRenderer::stampBwOntoGray8Canvas(uint8_t* canvas, const uint16_t stride)
   gray8compose::stampBlack(canvas, stride, frameBuffer, getDisplayWidthBytes(), getDisplayWidth(), getDisplayHeight());
 }
 
+void GfxRenderer::compositeGrayTextOntoGray8Canvas(uint8_t* canvas, const uint16_t stride, const uint8_t* lsbPlane,
+                                                   const uint8_t* msbPlane) const {
+  if (!canvas || !frameBuffer || !lsbPlane || !msbPlane) return;
+  const int widthBytes = getDisplayWidthBytes();
+  gray8compose::stampBlack(canvas, stride, frameBuffer, widthBytes, getDisplayWidth(), getDisplayHeight());
+  gray8compose::overlayAntiAliasing(canvas, stride, lsbPlane, msbPlane, widthBytes, getDisplayWidth(),
+                                    getDisplayHeight(), 0x55, 0xAA);
+}
+
 void GfxRenderer::compositeBwRectOntoGray8Canvas(const Gray8Target& gray8, const int x, const int y, const int width,
                                                  const int height) const {
   if (!gray8.canvas || !frameBuffer || width <= 0 || height <= 0) return;
@@ -3713,18 +3722,6 @@ void GfxRenderer::cleanupGrayscaleWithFrameBuffer() const {
   if (frameBuffer) {
     display.cleanupGrayscaleBuffers(frameBuffer);
   }
-}
-
-PanelCorners::Radii GfxRenderer::getPanelCorners() const {
-  static_assert(Portrait == 0 && LandscapeClockwise == 1 && PortraitInverted == 2 && LandscapeCounterClockwise == 3,
-                "PanelCorners::turned() counts the orientations in this order");
-  return PanelCorners::turned(
-      PanelCorners::portrait(BoardConfig::ACTIVE.cornerRadius, BoardConfig::ACTIVE.bottomCornerRadius),
-      static_cast<int>(getOrientation()));
-}
-
-PanelCorners::Sides GfxRenderer::getCornerClearance(const int y, const int height) const {
-  return PanelCorners::rowClearance(getPanelCorners(), getScreenHeight(), y, height);
 }
 
 void GfxRenderer::getOrientedViewableTRBL(int* outTop, int* outRight, int* outBottom, int* outLeft) const {

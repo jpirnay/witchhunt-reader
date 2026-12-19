@@ -108,6 +108,10 @@ void enforceFixedShortActions(CrossPointSettings& settings) {
 }  // namespace
 
 void CrossPointSettings::normalizeDependentSettings(CrossPointSettings& settings) {
+  if constexpr (HalCapabilities::powerAndTouchOnly()) {
+    settings.touchLock = 0;
+    settings.touchUiControls = TOUCH_UI_ON;
+  }
   if (settings.sleepScreen == SLEEP_SCREEN_MODE::QUICK_RESUME) {
     settings.quickResumeSleepScreen = QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_AFTER_TIMEOUT;
   }
@@ -177,7 +181,7 @@ bool CrossPointSettings::isReaderScopedAction(const uint8_t action) {
     default:
       // BTN_GO_HOME / BTN_SLEEP / BTN_FORCE_*_REFRESH / BTN_OPEN_BOOKMARKS /
       // BTN_LIGHT_* / BTN_TOGGLE_TOUCH_UI / BTN_TOGGLE_DARK_MODE / BTN_SCREENSHOT /
-      // BTN_TOGGLE_TOUCH_LOCK / BTN_TOGGLE_BLE_REMOTE / BTN_SYNC_TIME / BTN_IGNORE are global.
+      // BTN_TOGGLE_TOUCH_LOCK / BTN_IGNORE are global.
       return false;
   }
 }
@@ -222,7 +226,6 @@ void CrossPointSettings::dropUnsupportedActions(CrossPointSettings& settings, co
       &CrossPointSettings::gestTapCentre,
       &CrossPointSettings::gestTapTop,
       &CrossPointSettings::gestTapBottom,
-      &CrossPointSettings::gestLongTapText,
       &CrossPointSettings::gestLongTapLeft,
       &CrossPointSettings::gestLongTapRight,
       &CrossPointSettings::gestLongTapCentre,
@@ -300,7 +303,7 @@ bool CrossPointSettings::loadFromFile() {
 #endif
 
   // Try JSON first
-  if (Storage.savedFileExists(SETTINGS_FILE_JSON)) {
+  if (Storage.exists(SETTINGS_FILE_JSON)) {
     String json = Storage.readFile(SETTINGS_FILE_JSON);
     if (!json.isEmpty()) {
       bool resave = false;
@@ -337,11 +340,10 @@ static_assert(CrossPointSettings::LINE_SPACING_80 == static_cast<uint8_t>(LineSp
                   CrossPointSettings::FROM_BOOK == static_cast<uint8_t>(LineSpacingStep::FromBook),
               "the stored line-spacing steps are LineSpacingStep's");
 static_assert(CrossPointSettings::PARAGRAPH_INDENT_NONE == static_cast<uint8_t>(ParagraphIndent::None) &&
-                  CrossPointSettings::PARAGRAPH_INDENT_HALF_EM == static_cast<uint8_t>(ParagraphIndent::HalfEm) &&
-                  CrossPointSettings::PARAGRAPH_INDENT_ONE_EM == static_cast<uint8_t>(ParagraphIndent::OneEm) &&
-                  CrossPointSettings::PARAGRAPH_INDENT_ONE_AND_HALF_EM ==
-                      static_cast<uint8_t>(ParagraphIndent::OneAndHalfEm) &&
-                  CrossPointSettings::PARAGRAPH_INDENT_TWO_EM == static_cast<uint8_t>(ParagraphIndent::TwoEm) &&
+                  CrossPointSettings::PARAGRAPH_INDENT_ONE_CHAR == static_cast<uint8_t>(ParagraphIndent::OneChar) &&
+                  CrossPointSettings::PARAGRAPH_INDENT_TWO_CHARS == static_cast<uint8_t>(ParagraphIndent::TwoChars) &&
+                  CrossPointSettings::PARAGRAPH_INDENT_THREE_CHARS == static_cast<uint8_t>(ParagraphIndent::ThreeChars) &&
+                  CrossPointSettings::PARAGRAPH_INDENT_FOUR_CHARS == static_cast<uint8_t>(ParagraphIndent::FourChars) &&
                   CrossPointSettings::PARAGRAPH_INDENT_FROM_BOOK == static_cast<uint8_t>(ParagraphIndent::FromBook),
               "the stored paragraph indents are ParagraphIndent's");
 
@@ -370,22 +372,38 @@ int CrossPointSettings::getBuiltinReaderFontId(uint8_t family, FONT_SIZE size) {
       switch (size) {
         case PT_10:
           return SERIF_10_FONT_ID;
+        case PT_11:
+          return SERIF_11_FONT_ID;
         case PT_12:
           return SERIF_12_FONT_ID;
+        case PT_13:
+          return SERIF_13_FONT_ID;
         case PT_14:
         default:
           return SERIF_14_FONT_ID;
+        case PT_15:
+          return SERIF_15_FONT_ID;
         case PT_16:
           return SERIF_16_FONT_ID;
+        case PT_17:
+          return SERIF_17_FONT_ID;
         case PT_18:
           return SERIF_18_FONT_ID;
+        case PT_19:
+          return SERIF_19_FONT_ID;
         // Synthesised from the 18 pt master; the scale lives on the ID (see main.cpp).
         case PT_20:
           return SERIF_20_FONT_ID;
+        case PT_21:
+          return SERIF_21_FONT_ID;
         case PT_22:
           return SERIF_22_FONT_ID;
+        case PT_23:
+          return SERIF_23_FONT_ID;
         case PT_24:
           return SERIF_24_FONT_ID;
+        case PT_25:
+          return SERIF_25_FONT_ID;
         case PT_26:
           return SERIF_26_FONT_ID;
       }
@@ -393,21 +411,37 @@ int CrossPointSettings::getBuiltinReaderFontId(uint8_t family, FONT_SIZE size) {
       switch (size) {
         case PT_10:
           return NOTOSANS_10_FONT_ID;
+        case PT_11:
+          return NOTOSANS_11_FONT_ID;
         case PT_12:
           return NOTOSANS_12_FONT_ID;
+        case PT_13:
+          return NOTOSANS_13_FONT_ID;
         case PT_14:
         default:
           return NOTOSANS_14_FONT_ID;
+        case PT_15:
+          return NOTOSANS_15_FONT_ID;
         case PT_16:
           return NOTOSANS_16_FONT_ID;
+        case PT_17:
+          return NOTOSANS_17_FONT_ID;
         case PT_18:
           return NOTOSANS_18_FONT_ID;
+        case PT_19:
+          return NOTOSANS_19_FONT_ID;
         case PT_20:
           return NOTOSANS_20_FONT_ID;
+        case PT_21:
+          return NOTOSANS_21_FONT_ID;
         case PT_22:
           return NOTOSANS_22_FONT_ID;
+        case PT_23:
+          return NOTOSANS_23_FONT_ID;
         case PT_24:
           return NOTOSANS_24_FONT_ID;
+        case PT_25:
+          return NOTOSANS_25_FONT_ID;
         case PT_26:
           return NOTOSANS_26_FONT_ID;
       }

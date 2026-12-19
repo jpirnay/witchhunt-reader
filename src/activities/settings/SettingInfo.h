@@ -58,9 +58,6 @@ enum class SettingRequires : uint8_t {
   SlideSwitch,
   // A Bluetooth LE radio this build drives (HalCapabilities::hasBleRadio): a build property, so shown and kept alike.
   BleRadio,
-  // A panel whose driver returns while its waveform runs (HalDisplay::panelRefreshesAsync), so a frame can be shown
-  // without holding up the work that follows it. Asked of the driver, which is chosen at boot.
-  AsyncRefreshPanel,
 };
 
 enum class SettingAction : uint8_t {
@@ -295,6 +292,16 @@ struct SettingInfo {
     s.key = key;
     s.category = category;
     return s;
+  }
+
+  static SettingInfo readingLineOffsetSetting() {
+    return Enum(StrId::STR_READING_LINE_OFFSET, &CrossPointSettings::readingLineOffset, {},
+                "readingLineOffset", StrId::STR_CAT_READER)
+        .withLiteralOptions([](uint8_t index) -> const char* {
+          static constexpr const char* labels[] = {"-4 px", "-3 px", "-2 px", "-1 px", "0 px",
+                                                   "+1 px", "+2 px", "+3 px", "+4 px"};
+          return labels[index];
+        }, 9);
   }
 
   static SettingInfo Action(StrId nameId, SettingAction action) {

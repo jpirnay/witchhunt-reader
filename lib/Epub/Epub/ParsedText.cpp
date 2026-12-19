@@ -900,7 +900,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
 }
 
 void ParsedText::addInlineObject(const uint16_t id, const uint16_t width, const bool attachToPrevious,
-                                 const uint32_t visibleOffset, const bool yields) {
+                                 const uint32_t visibleOffset, const bool /*yields*/) {
   if (wordGrowthRefused_) return;
   // Grown as the word vectors are, behind the same kind of check: a refused growth drops the object, as addWord drops
   // a word, and the parser aborts the parse at its next layout gate.
@@ -930,7 +930,7 @@ void ParsedText::addInlineObject(const uint16_t id, const uint16_t width, const 
       }
     }
   }
-  objects_.push_back({id, width, yields});
+  objects_.push_back({id, width});
   pushToken(kObjectText, EpdFontFamily::REGULAR, TokenBoundary::withObject(boundary), DEFAULT_WORD_SIZE_PCT,
             visibleOffset, 0);
 }
@@ -942,42 +942,6 @@ size_t ParsedText::objectsBefore(const size_t tokenIndex) const {
     if (TokenBoundary::isObject(wordBoundaries[i])) ++objects;
   }
   return objects;
-}
-
-int ParsedText::oneLineWidth(const GfxRenderer& renderer, const int fontId,
-                             const std::vector<uint16_t>& wordWidths) const {
-  int width = 0;
-  for (size_t j = 0; j < words.size(); ++j) {
-    width += wordWidths[j] + (j > 0 ? naturalGapBefore(renderer, fontId, j) : 0);
-  }
-  return width;
-}
-
-void ParsedText::yieldEdgeObjects(const GfxRenderer& renderer, const int fontId, const int available,
-                                  std::vector<uint16_t>& wordWidths) {
-  if (objects_.empty() || words.empty() || wordWidths.size() != words.size()) return;
-  const size_t last = words.size() - 1;
-  const bool head = isObject(0) && objects_.front().yields;
-  const bool foot = last > 0 && isObject(last) && objects_.back().yields;
-  if (!head && !foot) return;
-
-  const int over = withEdgeTrims(oneLineWidth(renderer, fontId, wordWidths), 0, last) - available;
-  if (over <= 0) return;
-
-  // No narrower than a character of the text it adorns.
-  const int em = columnEm(renderer, fontId, EpdFontFamily::REGULAR, blockStyle.fontSizeMultiplier);
-  const int headGives = head ? std::max(0, objects_.front().width - em) : 0;
-  const int footGives = foot ? std::max(0, objects_.back().width - em) : 0;
-  const int gives = headGives + footGives;
-  if (over > gives) return;  // two lines either way: at their own size
-
-  // Rounded up, each at most all it can give, so the paragraph fits.
-  const auto narrow = [&](InlineObject& object, const size_t token, const int canGive) {
-    object.width = static_cast<uint16_t>(object.width - (over * canGive + gives - 1) / gives);
-    wordWidths[token] = object.width;
-  };
-  if (headGives > 0) narrow(objects_.front(), 0, headGives);
-  if (footGives > 0) narrow(objects_.back(), last, footGives);
 }
 
 bool ParsedText::holdsObjectsOnly() const {
@@ -1770,17 +1734,14 @@ void ParsedText::runLayoutPass(
   // span-indent channel: a paragraph's own text-indent is typography, not shape, and wraps as
   // before.
   if (blockStyle.textIndentYields && cssTextIndent > 0 && includeLastLine && !words.empty()) {
-    const int natural = oneLineWidth(renderer, fontId, wordWidths);
+    int natural = wordWidths[0];
+    for (size_t j = 1; j < words.size(); ++j) {
+      natural += wordWidths[j] + naturalGapBefore(renderer, fontId, j);
+    }
     const int available = widthForLine(0, lineHeight, blockStartY, pageWidth);
     if (natural <= available && natural + firstLineIndent > available) {
       firstLineIndent = std::max(0, available - natural);
     }
-  }
-  // An ornament above or below a heading gives way before the heading breaks: short by a few pixels, the one below it
-  // would go to a line, or a page, of its own.
-  if (includeLastLine && !isContinuation_) {
-    yieldEdgeObjects(renderer, fontId, widthForLine(0, lineHeight, blockStartY, pageWidth) - firstLineIndent,
-                     wordWidths);
   }
 
   std::vector<size_t>& lineBreakIndices = scratch_->lineBreakIndices_;
@@ -2768,7 +2729,12 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
   // One em in pixels: the font's ascender at the block's size, the typographic convention for a
   // paragraph indent. A pixel indent rather than an injected U+2003 (em space), which caused
   // glyph-miss overhead on every page when the active font doesn't contain that codepoint.
-  const int oneEm = blockStyle.fontSizeMultiplier.apply(renderer.getFontAscenderSize(fontId));
+  // For CJK text, the selected value counts full-width character cells, not Latin ascenders.
+  int oneEm = blockStyle.fontSizeMultiplier.apply(renderer.getFontAscenderSize(fontId));
+  if (typography_.wholeEmGrid) {
+    const int cjkCell = cjkEm(renderer, fontId, EpdFontFamily::REGULAR, blockStyle.fontSizeMultiplier);
+    if (cjkCell > 0) oneEm = cjkCell;
+  }
   const ResolvedIndent indent = resolveParagraphIndent(paragraphIndent_, in, oneEm);
   blockStyle.textIndent = indent.px;
   blockStyle.textIndentDefined = indent.defined;
@@ -4470,7 +4436,7 @@ bool ParsedText::takeObjectsOut(const TextBlock::WordRange& range, const std::ve
         ordinal = firstObject;
         for (size_t t = first; t < first + pieces[k].token; ++t) ordinal += isObject(t) ? 1 : 0;
       }
-      if (ordinal < objects_.size()) line.objects.push_back({objects_[ordinal].id, xs[k], objects_[ordinal].width});
+      if (ordinal < objects_.size()) line.objects.push_back({objects_[ordinal].id, xs[k]});
       if (range.logicalOrder != nullptr) dropped[range.logicalOrder[k] >> 5] |= 1u << (range.logicalOrder[k] & 31);
       gluedThrough = gluedThrough && boundary.continues;
       continue;

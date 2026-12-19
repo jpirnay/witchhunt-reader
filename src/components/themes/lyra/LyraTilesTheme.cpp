@@ -1,7 +1,6 @@
 #include "LyraTilesTheme.h"
 
 #include <Bitmap.h>
-#include <FileReplace.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
@@ -11,6 +10,8 @@
 #include <Logging.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <string>
 #include <utility>
@@ -235,10 +236,7 @@ int LyraTilesTheme::homePictureJobs(const GfxRenderer& /*renderer*/, const Rect 
 
 bool LyraTilesTheme::readCustomLayout(HomeTilesLayout::Config& layout) {
   std::string json;
-  const auto read = [&json] {
-    return Storage.readFileToString("HOME", HomeLayoutFile::kPath, HomeLayoutFile::kMaxBytes, json);
-  };
-  if (!read() && !(FileReplace::recover(HomeLayoutFile::kPath) && read())) {
+  if (!Storage.readFileToString("HOME", HomeLayoutFile::kPath, HomeLayoutFile::kMaxBytes, json)) {
     LOG_ERR("HOME", "Custom layout: %s missing, empty or too large; Reader instead", HomeLayoutFile::kPath);
     return false;
   }
@@ -607,6 +605,8 @@ void drawCardFrame(const GfxRenderer& renderer, const Box& box, const bool selec
   renderer.drawRoundedRect(box.x, box.y, box.w, box.h, selected ? chosen : plain, radius, true);
 }
 
+bool clockSet() { return HalClock::isSynced() && !HalClock::isStaleRestore(); }
+
 // One, two and three times: worked out here, so no draw divides at run time for them.
 constexpr TextScale kTimes[] = {TextScale::ratio(1, 1), TextScale::ratio(2, 1), TextScale::ratio(3, 1)};
 
@@ -617,12 +617,17 @@ void LyraTilesTheme::drawClock(GfxRenderer& renderer, const Box& box) const {
   char time[16];
   HalClock::formatTime(time, sizeof(time), !SETTINGS.clockFormat12h);  // "--:--" while the time is unknown
   char date[48];
-  if (HalClock::isTimeOfDayKnown()) {
+  if (clockSet()) {
     const time_t epoch = HalClock::now();
     struct tm t{};
     localtime_r(&epoch, &t);
-    snprintf(date, sizeof(date), "%s %d %s", I18N.get(DateNames::kShortDays[t.tm_wday]), t.tm_mday,
-             I18N.get(DateNames::kShortMonths[t.tm_mon]));
+    if (strncmp(I18N.getLanguageCode(I18N.getLanguage()), "zh", 2) == 0) {
+      snprintf(date, sizeof(date), "%d月%d日 %s", t.tm_mon + 1, t.tm_mday,
+               I18N.get(DateNames::kShortDays[t.tm_wday]));
+    } else {
+      snprintf(date, sizeof(date), "%s %d %s", I18N.get(DateNames::kShortDays[t.tm_wday]), t.tm_mday,
+               I18N.get(DateNames::kShortMonths[t.tm_mon]));
+    }
   } else {
     snprintf(date, sizeof(date), "%s", tr(STR_CLOCK_NOT_SET));
   }
@@ -817,6 +822,22 @@ void LyraTilesTheme::drawWeatherCard(GfxRenderer& renderer, const Box& box, cons
   const Box inner{box.x + kWidgetPadding, box.y + kWidgetPadding, box.w - 2 * kWidgetPadding,
                   box.h - 2 * kWidgetPadding};
   const int small = renderer.getLineHeight(SMALL_FONT_ID);
+  if (data_.localEnvironmentKnown) {
+    char temperature[24];
+    snprintf(temperature, sizeof(temperature), "%d.%d%s", data_.localTemperatureTenths / 10,
+             abs(data_.localTemperatureTenths % 10), WeatherDraw::kDegree);
+    const TextScale ts = kTimes[PanelMetrics::COMPACT ? 0 : 1];
+    const int temperatureHeight = renderer.getLineHeightScaled(NOTOSANS_18_FONT_ID, ts);
+    const int groupHeight = temperatureHeight + small;
+    const int top = inner.y + (inner.h - groupHeight) / 2;
+    const int temperatureWidth = renderer.getTextWidthScaled(NOTOSANS_18_FONT_ID, temperature, EpdFontFamily::BOLD, ts);
+    renderer.drawTextScaled(NOTOSANS_18_FONT_ID, inner.x + (inner.w - temperatureWidth) / 2, top, temperature, true,
+                            EpdFontFamily::BOLD, ts);
+    char humidity[24];
+    snprintf(humidity, sizeof(humidity), "%d%%", data_.localHumidity);
+    drawCentered(renderer, SMALL_FONT_ID, inner, top + temperatureHeight, humidity, true);
+    return;
+  }
   if (!data_.weatherKnown) {
     drawCentered(renderer, SMALL_FONT_ID, inner, box.y + (box.h - small) / 2, tr(STR_NO_FORECAST), true);
     return;

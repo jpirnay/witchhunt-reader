@@ -20,9 +20,6 @@ TEST(FontSizeLadder, LadderIsAscending) {
 // A file from before point sizes holds FONT_SIZE values, and each must come back as the point size
 // it meant -- under both older numberings.
 TEST(FontSizeLadder, StoredEnumValuesConvertToThePointSizeTheyMeant) {
-  for (const auto& rung : S::FONT_SIZE_RUNGS) {
-    EXPECT_EQ(int{rung.points}, int{S::fontPointSizeFromStored(rung.size, 1)}) << "v1 value " << +rung.size;
-  }
   const struct {
     uint8_t stored;
     uint8_t points;
@@ -73,6 +70,14 @@ TEST(FontSizeLadder, VersionOneValuesMeanTheseSizes) {
   } v1[] = {{0, 10}, {1, 12}, {2, 14}, {3, 16}, {4, 18}, {5, 20}, {6, 22}, {7, 24}, {8, 26}};
   for (const auto& e : v1) {
     EXPECT_EQ(int{e.points}, int{S::fontPointSizeFromStored(e.stored, 1)}) << "v1 value " << +e.stored;
+  }
+}
+
+TEST(FontSizeLadder, EveryBuiltinPointSizeHasAnOption) {
+  ASSERT_EQ(17, S::FONT_SIZE_RUNG_COUNT);
+  for (int pt = 10; pt <= 26; ++pt) {
+    EXPECT_EQ(pt - 10, int{S::builtinRungForPoints(static_cast<uint8_t>(pt))});
+    EXPECT_EQ(pt, int{S::fontSizePoints(static_cast<uint8_t>(pt - 10))});
   }
 }
 

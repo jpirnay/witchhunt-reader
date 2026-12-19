@@ -14,7 +14,6 @@
 #include "ButtonEventManager.h"
 #include "CrossPointSettings.h"
 #include "GfxRenderer.h"
-#include "LongPressSpot.h"
 #include "MappedInputManager.h"
 #include "SerialTestApi.h"  // SERIAL_TEST_API
 #include "TouchUi.h"
@@ -148,6 +147,8 @@ class ActivityManager {
   bool lightPanelRequested = false;
 #endif
 
+  // Paints the "working on it" banner before a queued transition runs. See the .cpp.
+  void showBusyIndicator();
   // The clean first page a book the user opens starts on. See openBook().
   void armBookOpenRefresh(const std::string& path) const;
 
@@ -167,6 +168,7 @@ class ActivityManager {
   bool hasReturnHint = false;
 
  public:
+  void ensureWriteBufferShowsPanel(const char* /*reason*/) {}
   // Dark Mode: sets the panel's polarity for the screen on top (DarkMode::invertsOutput). Every activity change and
   // every render pass does, so a change of the setting lands on the next frame; boot does before its first paint.
   // Under RenderLock, or before anything renders: a refresh in flight is drained first.
@@ -192,10 +194,6 @@ class ActivityManager {
   void goToSettings(int tab = 0);  // tab: SettingsActivity's category slot (0 = Display)
   void goToClockSettings();
   void goToKOReaderSettings();
-  // Sync Time from a key or gesture bound to it (BTN_SYNC_TIME), in place of the screen in front, whose heap the join
-  // needs on the C3s. Leaving it leads to the open book when it was asked for in one, otherwise Home. Does nothing
-  // where a Wi-Fi screen is open, whose session it would end, or over the keyboard, whose text it would lose.
-  void goToSyncTime();
   // The Bluetooth Remote screen over the screen in front, which Back returns to: for the toggle action, which opens it
   // on its search (`search`) when switching on finds no remote saved. A no-op where no BLE host is linked.
   void openBleRemote(bool search);
@@ -203,6 +201,7 @@ class ActivityManager {
   // `author` (a hash) open.
   void goToLibrary(LibraryTab tab, std::string path = {}, std::string focusName = {},
                    std::optional<uint32_t> author = std::nullopt);
+  void goToInxLibrary(std::string path = "/");
   void goToGlobalBookmarks();
   void goToGlobalBookmarks(ReturnHint hint);
   // The OPDS catalog, or the server picker first when more than one server is configured. Opened
@@ -298,11 +297,8 @@ class ActivityManager {
   // sees only the declaration and checks both sides of main.cpp's condition (as HalCapabilities' predicates do).
 #if CP_TOUCH_UI || defined(CPPCHECK_ANALYSIS)
   bool currentKeepsTouchContacts() const;
-  // What a long press at (x, y) lands on, for the activity on top (Activity::longPressSpotAt()).
-  LongPressSpot currentLongPressSpotAt(int x, int y) const;
 #else
   bool currentKeepsTouchContacts() const { return false; }
-  LongPressSpot currentLongPressSpotAt(int, int) const { return LongPressSpot::Zone; }
 #endif
   bool skipLoopDelay() const;
 
@@ -311,12 +307,9 @@ class ActivityManager {
   // line-based `CMD:` serial reader so it doesn't steal protocol bytes.
   bool currentOwnsSerialInput() const;
 
-  // Before a draw over the frame on the panel, or a capture of it, from outside the screen's render: puts that frame in
-  // the write buffer. The current screen first (Activity::redrawVisibleFrame), then the display's copy where it knows
-  // which frame is on the panel (GfxRenderer::restoreDisplayedFrame). False when neither could: the write buffer is
-  // left as it is, and the caller draws over it knowing that, or not at all. `what` names the caller in the log. Under
-  // the render lock.
-  bool ensureWriteBufferShowsPanel(const char* what);
+  // Forward to the current activity so it can redraw the visible screen into the frame
+  // buffer before a raw capture (e.g. a screenshot). See Activity::prepareFramebufferForCapture().
+  void prepareFramebufferForCapture();
 
   // The current activity's ScreenshotInfo (Activity::screenshotInfo); empty with no activity.
   ScreenshotInfo screenshotInfo() const;
@@ -334,6 +327,8 @@ class ActivityManager {
   void noteUserActivity(const unsigned long ms) { lastUserActivityMs_ = ms; }
   unsigned long lastUserActivityMs() const { return lastUserActivityMs_; }
   // The name of the activity on top, or "none". Loop task only.
+  bool hasInxNavigation() const;
+  bool dispatchInxTab();
   const char* currentActivityName() const;
   // What keeps the device from being idle, or nullptr when nothing does: "transition" (an
   // activity change is queued), "input" (a press or gesture not yet handled), "render" (a frame
@@ -358,10 +353,6 @@ class ActivityManager {
   // to the reader on top, and to another screen only for what it opted into through
   // currentTakesButtonAction(); others are no-ops in other contexts.
   void dispatchButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead);
-#if CP_TOUCH_UI
-  // The same, for a gesture bound to a point of the page, with that point (Activity::onButtonActionAt()).
-  void dispatchButtonActionAt(CrossPointSettings::BUTTON_ACTION action, int x, int y);
-#endif
 
   // Offer a manual force refresh to the activity on top. False when it leaves the refresh to the
   // caller -- see Activity::handleForcedRefresh().
@@ -390,11 +381,6 @@ class ActivityManager {
   // (Activity::backsOutOnEdgeSwipe).
   void dispatchEdgeSwipeBack();
 #endif  // CP_TOUCH_UI
-
-  // Paints the "working on it" banner before a queued transition runs, or before slow work a screen does in place:
-  // the Library reading a large folder on a tab switch. On the loop task, with or without the render lock held.
-  // See the .cpp.
-  void showBusyIndicator();
 
   // If immediate is true, the update will be triggered immediately.
   // Otherwise, it will be deferred until the end of the current loop iteration.

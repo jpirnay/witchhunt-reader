@@ -9,6 +9,7 @@ class Txt {
   std::string filepath;
   std::string cacheBasePath;
   std::string cachePath;
+  bool gbk = false;
   bool loaded = false;
   size_t fileSize = 0;
 
@@ -16,6 +17,7 @@ class Txt {
   explicit Txt(std::string path, std::string cacheBasePath);
 
   bool load();
+  bool usesGbk() const { return gbk; }
   [[nodiscard]] const std::string& getPath() const { return filepath; }
   [[nodiscard]] const std::string& getCachePath() const { return cachePath; }
   [[nodiscard]] std::string getTitle() const;

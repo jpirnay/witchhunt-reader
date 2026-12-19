@@ -253,7 +253,7 @@ std::string runOnce(const Case& c, const std::string& cacheDir) {
   if (c.variant == Variant::Wide) profile.viewportWidth = 1600;
   if (c.variant == Variant::ParagraphSpacing) {
     profile.extraParagraphSpacing = true;
-    profile.paragraphIndent = static_cast<uint8_t>(ParagraphIndent::TwoEm);
+    profile.paragraphIndent = static_cast<uint8_t>(ParagraphIndent::TwoChars);
   }
   if (c.variant != Variant::Unshaped) profile.shapingFontFile = shapingFontOf(stem(c.epub));
   profile.lentArenaBytes = c.lentArenaBytes;

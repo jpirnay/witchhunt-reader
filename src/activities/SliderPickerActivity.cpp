@@ -1,6 +1,7 @@
 #include "SliderPickerActivity.h"
 
 #include <GfxRenderer.h>
+#include <HalCapabilities.h>
 #include <I18n.h>
 
 #include <algorithm>
@@ -52,6 +53,11 @@ int bodyTop(const GfxRenderer& renderer) {
 }
 
 int barTop(const GfxRenderer& renderer) { return bodyTop(renderer) + kBarOffset; }
+Rect actionButton(const GfxRenderer& renderer, bool confirm) {
+  constexpr int gap = 12;
+  const int width = (barWidth(renderer) - gap) / 2;
+  return Rect(barLeft(renderer) + (confirm ? width + gap : 0), barTop(renderer) + 48, width, 52);
+}
 }  // namespace
 
 void SliderPickerActivity::onEnter() {
@@ -125,11 +131,32 @@ bool SliderPickerActivity::handleSliderTouch() {
     return true;
   }
   // Then the release edge, which catches a tap too brief to have been seen as held.
-  if (mappedInput.wasScreenTapped(x, y) && inBand(x, y)) {
+  if (!mappedInput.wasScreenTapped(x, y)) return false;
+  if (inBand(x, y)) {
     setValue(SliderGeometry::valueForX(touchX(x, barX), barX, barW, cfg.minValue, cfg.maxValue));
     return true;
   }
+  if constexpr (HalCapabilities::powerAndTouchOnly()) {
+    for (bool confirm : {false, true}) {
+      const Rect r = actionButton(renderer, confirm);
+      if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) {
+        finishSelection(confirm);
+        return true;
+      }
+    }
+  }
   return false;
+}
+
+void SliderPickerActivity::finishSelection(bool confirm) {
+  if (confirm) {
+    setResult(PercentResult{value});
+  } else {
+    ActivityResult result;
+    result.isCancelled = true;
+    setResult(std::move(result));
+  }
+  finish();
 }
 
 void SliderPickerActivity::loop() {
@@ -140,16 +167,12 @@ void SliderPickerActivity::loop() {
   ButtonEventManager::ButtonEvent ev;
   while (buttonEvents.consumeEvent(ev)) {
     if (ev.button == MappedInputManager::Button::Back && ev.type == ButtonEventManager::PressType::Short) {
-      ActivityResult result;
-      result.isCancelled = true;
-      setResult(std::move(result));
-      finish();
+      finishSelection(false);
       return;
     }
 
     if (ev.button == MappedInputManager::Button::Confirm && ev.type == ButtonEventManager::PressType::Short) {
-      setResult(PercentResult{value});
-      finish();
+      finishSelection(true);
       return;
     }
 
@@ -208,14 +231,24 @@ void SliderPickerActivity::render(RenderLock&&) {
   const int knobX = (cfg.reversed ? fillX : fillX + fillWidth) - 2;
   renderer.fillRect(knobX, barY - 4, 4, kBarHeight + 8, true);
 
-  renderer.drawCenteredText(SMALL_FONT_ID, barY + 30, I18N.get(cfg.hintId), true);
+  if constexpr (HalCapabilities::powerAndTouchOnly()) {
+    for (bool confirm : {false, true}) {
+      const Rect r = actionButton(renderer, confirm);
+      const char* label = confirm ? tr(STR_CONFIRM) : tr(STR_CANCEL);
+      renderer.drawRect(r.x, r.y, r.width, r.height);
+      renderer.drawText(UI_12_FONT_ID, r.x + (r.width - renderer.getTextWidth(UI_12_FONT_ID, label)) / 2,
+                        r.y + (r.height - renderer.getLineHeight(UI_12_FONT_ID)) / 2, label);
+    }
+  } else {
+    renderer.drawCenteredText(SMALL_FONT_ID, barY + 30, I18N.get(cfg.hintId), true);
 
-  // The slider runs across the screen, so - / + ride logical Left/Right and move to whichever
-  // button pair lies on that axis; the coarse step rides logical Up/Down and is unlabelled.
-  const auto hints =
-      mappedInput.mapHints(tr(STR_BACK), tr(STR_SELECT), cfg.reversed ? "+" : "-", cfg.reversed ? "-" : "+", "", "");
-  GUI.drawButtonHints(renderer, hints.front.btn1, hints.front.btn2, hints.front.btn3, hints.front.btn4);
-  GUI.drawSideButtonHints(renderer, hints.side.up, hints.side.down);
+    // The slider runs across the screen, so - / + ride logical Left/Right and move to whichever
+    // button pair lies on that axis; the coarse step rides logical Up/Down and is unlabelled.
+    const auto hints =
+        mappedInput.mapHints(tr(STR_BACK), tr(STR_SELECT), cfg.reversed ? "+" : "-", cfg.reversed ? "-" : "+", "", "");
+    GUI.drawButtonHints(renderer, hints.front.btn1, hints.front.btn2, hints.front.btn3, hints.front.btn4);
+    GUI.drawSideButtonHints(renderer, hints.side.up, hints.side.down);
+  }
 
   renderer.displayBuffer();
 }

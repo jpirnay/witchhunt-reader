@@ -13,11 +13,11 @@ namespace {
 constexpr int kEm = 18;
 constexpr uint8_t kFromBook = static_cast<uint8_t>(ParagraphIndent::FromBook);
 constexpr uint8_t kFixed[] = {
-    static_cast<uint8_t>(ParagraphIndent::None), static_cast<uint8_t>(ParagraphIndent::HalfEm),
-    static_cast<uint8_t>(ParagraphIndent::OneEm), static_cast<uint8_t>(ParagraphIndent::OneAndHalfEm),
-    static_cast<uint8_t>(ParagraphIndent::TwoEm)};
-// The fixed steps at one em of 18 px: 0, 0.5, 1, 1.5 and 2 em.
-constexpr int kFixedPx[] = {0, 9, 18, 27, 36};
+    static_cast<uint8_t>(ParagraphIndent::None), static_cast<uint8_t>(ParagraphIndent::OneChar),
+    static_cast<uint8_t>(ParagraphIndent::TwoChars), static_cast<uint8_t>(ParagraphIndent::ThreeChars),
+    static_cast<uint8_t>(ParagraphIndent::FourChars)};
+// The fixed steps at a character cell of 18 px: 0, 1, 2, 3 and 4 characters.
+constexpr int kFixedPx[] = {0, 18, 36, 54, 72};
 
 // The book's text-indent as the block carries it: none, 0, one and a half em, and hanging (-1 em, under a margin).
 struct Book {
@@ -38,12 +38,12 @@ IndentInputs bodyParagraph(const Book& book) {
 }
 
 // What the layout did before the setting existed (ParsedText::applyParagraphIndent): the book's indent when it sets
-// one, else one em on a start-aligned block that is not a <br> continuation, with extra spacing off and no float. Only
+// one, else two ems on a start-aligned block that is not a <br> continuation, with extra spacing off and no float. Only
 // <pre> has changed: it no longer takes that em.
 ResolvedIndent booksStyle(const IndentInputs& in) {
   if (in.bookDefined) return {in.bookPx, true};
   if (!in.brContinuation && !in.extraParagraphSpacing && !in.besideFloat && in.startAligned && !in.preformatted) {
-    return {static_cast<int16_t>(kEm), true};
+    return {static_cast<int16_t>(2 * kEm), true};
   }
   return {0, false};
 }
@@ -152,7 +152,7 @@ TEST(ParagraphIndent, PreformattedTextTakesOnlyTheBooksIndent) {
   }
 }
 
-// A list item: Book's Style gives it one em where its book sets none; every fixed step drops that em, None to 2 em,
+// A list item: Book's Style gives it two ems where its book sets none; every fixed step drops that indent, None to 2 em,
 // with Extra Paragraph Spacing on or off. An indent the book sets, zero, positive or hanging, stands under every step.
 TEST(ParagraphIndent, AFixedStepDropsAListItemsEmAndKeepsTheBooksIndent) {
   for (const Book& book : kBooks) {
@@ -180,15 +180,17 @@ TEST(ParagraphIndent, ASpanIndentIsKept) {
   }
 }
 
-// Tenths of an em, rounded half up: at 29 px, half an em is 14.5 and one and a half 43.5.
+// Character cells scale directly with the CJK font's full-width advance.
 TEST(ParagraphIndent, SizesFollowTheEm) {
-  const int want[] = {0, 15, 29, 44, 58};
+  const int want[] = {0, 29, 58, 87, 116};
   for (size_t i = 0; i < std::size(kFixed); ++i) {
     EXPECT_EQ(resolveParagraphIndent(kFixed[i], bodyParagraph(kBooks[0]), 29).px, want[i]) << i;
   }
-  // One em is exactly the one em Book's Style gives a paragraph with no indent of its own.
-  EXPECT_EQ(resolveParagraphIndent(static_cast<uint8_t>(ParagraphIndent::OneEm), bodyParagraph(kBooks[0]), 29).px,
-            resolveParagraphIndent(kFromBook, bodyParagraph(kBooks[0]), 29).px);
+  EXPECT_EQ(resolveParagraphIndent(static_cast<uint8_t>(ParagraphIndent::OneChar), bodyParagraph(kBooks[0]), 29).px,
+            29);
+  EXPECT_EQ(resolveParagraphIndent(static_cast<uint8_t>(ParagraphIndent::TwoChars), bodyParagraph(kBooks[0]), 29).px,
+            58);
+  EXPECT_EQ(resolveParagraphIndent(kFromBook, bodyParagraph(kBooks[0]), 29).px, 58);
 }
 
 TEST(ParagraphIndent, AnUnknownSettingIsBooksStyle) {
@@ -196,14 +198,6 @@ TEST(ParagraphIndent, AnUnknownSettingIsBooksStyle) {
     const IndentInputs in = bodyParagraph(book);
     expectIndent(resolveParagraphIndent(9, in, kEm), booksStyle(in), book.name);
   }
-}
-
-TEST(ParagraphIndent, LabelsAreTheSizesInEms) {
-  EXPECT_STREQ(paragraphIndentSizeLabel(0), "0.5 em");
-  EXPECT_STREQ(paragraphIndentSizeLabel(1), "1 em");
-  EXPECT_STREQ(paragraphIndentSizeLabel(2), "1.5 em");
-  EXPECT_STREQ(paragraphIndentSizeLabel(3), "2 em");
-  EXPECT_EQ(paragraphIndentSizeLabel(4), nullptr);
 }
 
 }  // namespace

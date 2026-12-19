@@ -28,7 +28,7 @@ static constexpr bool kExperimentalBoard = false;
 // either way in HalPowerManager::LightSleepStats, at ~44 bytes of .bss. Worth
 // keeping switchable: this row is what identified the BQ27220 FC false positive
 // that was silently disabling light sleep on X3 (see HalGPIO::isUsbElectricalConnected).
-#define SHOW_SLEEP_DIAGNOSTICS 0
+#define SHOW_SLEEP_DIAGNOSTICS FREEINK_DEVICE_XUEGAO
 
 // The unit for values up to `maxBytes`, and its size as a shift (byte_size::KB, MB, GB; 0 for bytes).
 static const char* pickUnit(uint64_t maxBytes, unsigned& outShift) {
@@ -166,9 +166,13 @@ void SystemInformationActivity::loop() {
   }
 
   if (pageCount_ > 1) {
-    const bool next = mappedInput.wasPressed(MappedInputManager::frontStripNext()) ||
+    const auto swipe = mappedInput.wasSwipe();
+    const bool swipeNext = swipe == MappedInputManager::SwipeDir::Up;
+    const bool swipePrev = swipe == MappedInputManager::SwipeDir::Down;
+    if (swipeNext || swipePrev) mappedInput.suppressTouchContact();
+    const bool next = swipeNext || mappedInput.wasPressed(MappedInputManager::frontStripNext()) ||
                       mappedInput.wasPressed(MappedInputManager::Button::PageForward);
-    const bool prev = mappedInput.wasPressed(MappedInputManager::frontStripPrevious()) ||
+    const bool prev = swipePrev || mappedInput.wasPressed(MappedInputManager::frontStripPrevious()) ||
                       mappedInput.wasPressed(MappedInputManager::Button::PageBack);
     if (next || prev) {
       page_ = (page_ + (next ? 1 : pageCount_ - 1)) % pageCount_;
@@ -349,8 +353,8 @@ void SystemInformationActivity::render(RenderLock&&) {
       const char* name;
       uint32_t count;
     } reasons[] = {{"lock", raw.rejLock},        {"wifi", raw.rejWifi},     {"usb", raw.rejUsb},
-                   {"front", raw.rejFrontlight}, {"dbnc", raw.rejDebounce}, {"idf", raw.rejIdf},
-                   {"rfsh", raw.rejRefresh},     {"ble", raw.rejRadio},     {"tch", raw.rejTouch}};
+                   {"front", raw.rejFrontlight}, {"touch", raw.rejTouchWake}, {"dbnc", raw.rejDebounce}, {"idf", raw.rejIdf},
+                   {"rfsh", raw.rejRefresh},     {"ble", raw.rejRadio}};
     int n = 0;
     buf[0] = '\0';
     for (const auto& r : reasons) {

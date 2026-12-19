@@ -26,6 +26,7 @@
 #include "components/UITheme.h"
 #include "components/WeatherDraw.h"
 #include "components/themes/PanelMetrics.h"
+#include "components/themes/inx/InxNavigation.h"
 #include "fontIds.h"
 #include "network/WifiSessionEnd.h"
 #include "util/ScreenshotUtil.h"
@@ -259,7 +260,7 @@ void WeatherActivity::saveSleepImage() {
     LOG_ERR("WEA", "Could not write %s", kTmpPath);
     return;
   }
-  if (!FileReplace::replaceOwn(kTmpPath, SLEEP_IMAGE_PATH)) {
+  if (!FileReplace::replace(kTmpPath, SLEEP_IMAGE_PATH)) {
     LOG_ERR("WEA", "Could not replace %s", SLEEP_IMAGE_PATH);
     Storage.remove(kTmpPath);
     return;
@@ -373,6 +374,7 @@ void WeatherActivity::render(RenderLock&&) {
     renderer.drawCenteredText(FIT_BODY_FONT_ID, pageHeight / 2 + 10, tr(STR_WEATHER_NO_LOCATION));
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_WEATHER_SETTINGS_SHORT), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    drawInxNavigation();
     renderer.displayBuffer();
     return;
   }
@@ -384,6 +386,7 @@ void WeatherActivity::render(RenderLock&&) {
     renderer.drawCenteredText(FIT_TITLE_FONT_ID, pageHeight / 2, tr(STR_LOADING));
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    drawInxNavigation();
     renderer.displayBuffer();
     return;
   }
@@ -394,15 +397,20 @@ void WeatherActivity::render(RenderLock&&) {
     const auto labels =
         mappedInput.mapLabels(tr(STR_BACK), tr(STR_WEATHER_SETTINGS_SHORT), tr(STR_WEATHER_REFRESH), "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    drawInxNavigation();
     renderer.displayBuffer();
     return;
   }
 
   // In LandscapeClockwise the physical bottom buttons, and so their hints, are at the logical left edge.
-  drawForecast(UITheme::getInstance().getMetrics().buttonHintsHeight + EDGE);
+  const int navInset = SETTINGS.uiTheme == CrossPointSettings::INX ? InxNavigation::height : 0;
+  const int topInset = navInset && SETTINGS.inxTabsAtTop ? navInset : 0;
+  const int bottomInset = navInset && !SETTINGS.inxTabsAtTop ? navInset : 0;
+  drawForecast(UITheme::getInstance().getMetrics().buttonHintsHeight + EDGE, topInset, bottomInset);
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_WEATHER_SETTINGS_SHORT), tr(STR_WEATHER_REFRESH), "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  drawInxNavigation();
 
   if (state == State::FETCHING && showRefreshPopup) {
     // Full weather frame already composed into the write buffer above; overlay the popup on it.
@@ -425,15 +433,15 @@ void WeatherActivity::render(RenderLock&&) {
 //                                   Updated 10:27
 //
 // A compact panel held sideways (Murphy) keeps the top and the days, across the whole width.
-void WeatherActivity::drawForecast(const int left) {
+void WeatherActivity::drawForecast(const int left, const int topInset, const int bottomInset) {
   const int right = renderer.getScreenWidth() - EDGE;
-  const int screenHeight = renderer.getScreenHeight();
+  const int screenHeight = renderer.getScreenHeight() - bottomInset;
   const int footerTop = screenHeight - renderer.getLineHeight(FOOTNOTE_FONT_ID) - 2;
   const bool compact = PanelMetrics::isShort(screenHeight);
   const int splitX = left + (right - left) * (compact ? 50 : 46) / 100;
 
-  const int currentBottom = drawCurrentConditions(left, splitX);
-  const int placeBottom = drawPlaceAndDate(splitX, right, compact ? HEADING_FONT_ID : VALUE_FONT_ID);
+  const int currentBottom = drawCurrentConditions(left, splitX, topInset);
+  const int placeBottom = drawPlaceAndDate(splitX, right, compact ? HEADING_FONT_ID : VALUE_FONT_ID, topInset);
   if (compact) {
     drawDays(left, right, std::max(currentBottom, placeBottom) + 4);
   } else {
@@ -447,17 +455,14 @@ void WeatherActivity::drawForecast(const int left) {
     formatClockTime(timeBuf, sizeof(timeBuf), weatherData.fetchedAt, weatherData.utcOffsetSeconds);
     char footer[48];
     snprintf(footer, sizeof(footer), "%s %s", tr(STR_WEATHER_UPDATED), timeBuf);
-    const int corner = renderer.getCornerClearance(footerTop, renderer.getLineHeight(FOOTNOTE_FONT_ID)).right;
-    const int footerRight = std::min(right, renderer.getScreenWidth() - corner);
-    renderer.drawText(FOOTNOTE_FONT_ID, footerRight - renderer.getTextWidth(FOOTNOTE_FONT_ID, footer), footerTop,
-                      footer);
+    renderer.drawText(FOOTNOTE_FONT_ID, right - renderer.getTextWidth(FOOTNOTE_FONT_ID, footer), footerTop, footer);
   }
 }
 
 // The icon, the temperature as large as the panel takes it, and what it feels like. Returns the bottom.
-int WeatherActivity::drawCurrentConditions(const int left, const int right) {
+int WeatherActivity::drawCurrentConditions(const int left, const int right, const int topInset) {
   const auto& cur = weatherData.current;
-  const int top = EDGE;
+  const int top = EDGE + topInset;
   const int iconScale = heroIconScale();
   const int iconSize = WEATHER_ICON_SIZE * iconScale;
   drawWeatherIcon(renderer, getWeatherIconLarge(getWeatherIconType(cur.weatherCode, cur.isDay)), left, top, iconScale);
@@ -491,8 +496,8 @@ int WeatherActivity::drawCurrentConditions(const int left, const int right) {
 }
 
 // The place and the day the forecast was fetched, right-aligned. Returns the bottom.
-int WeatherActivity::drawPlaceAndDate(const int left, const int right, const int placeFontId) {
-  int y = EDGE / 2;
+int WeatherActivity::drawPlaceAndDate(const int left, const int right, const int placeFontId, const int topInset) {
+  int y = EDGE / 2 + topInset;
   const std::string place = WEATHER_SETTINGS.getLocationName();
   if (!place.empty()) {
     const auto shown = renderer.truncatedText(placeFontId, place.c_str(), right - left, EpdFontFamily::BOLD);

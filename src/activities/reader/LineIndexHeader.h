@@ -12,7 +12,7 @@
 namespace LineIndexHeader {
 
 constexpr uint32_t TXT_MAGIC = 0x54585449;  // "TXTI"
-constexpr uint8_t TXT_VERSION = 2;
+constexpr uint8_t TXT_VERSION = 3;
 
 struct Fields {
   uint32_t fileSize = 0;

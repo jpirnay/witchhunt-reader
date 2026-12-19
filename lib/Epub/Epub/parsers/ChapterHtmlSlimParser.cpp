@@ -1046,20 +1046,14 @@ ChapterHtmlSlimParser::FlowEntry ChapterHtmlSlimParser::enterFlow(const CssStyle
   if (style.hasDirection()) element.direction = style.direction;
   if (style.hasLineHeight()) element.lineHeightEm = style.lineHeightEm;
   if (style.hasWhiteSpace()) element.whiteSpace = style.whiteSpace;
-  if (style.hasTextTransform()) {
-    element.textTransform =
-        style.textTransform == CssTextTransform::None ? CssTextTransform::Unset : style.textTransform;
-  }
   const bool flowChanges = element.writingMode != inherited.writingMode || element.direction != inherited.direction;
-  if (!flowChanges && element.lineHeightEm == inherited.lineHeightEm && element.whiteSpace == inherited.whiteSpace &&
-      element.textTransform == inherited.textTransform) {
+  if (!flowChanges && element.lineHeightEm == inherited.lineHeightEm && element.whiteSpace == inherited.whiteSpace) {
     return element;
   }
   if (flowCount_ == kMaxFlowEntries) {
     if (!flowOverflowLogged_)
       LOG_ERR("EHP",
-              "More than %u nested changes of writing-mode, direction, line-height, white-space or text-transform; "
-              "deeper ones dropped",
+              "More than %u nested writing-mode, direction, line-height or white-space changes; deeper ones dropped",
               kMaxFlowEntries);
     flowOverflowLogged_ = true;
     return inherited;
@@ -1079,11 +1073,11 @@ ChapterHtmlSlimParser::FlowEntry ChapterHtmlSlimParser::enterFlow(const CssStyle
   return element;
 }
 
-ChapterHtmlSlimParser::FlowEntry ChapterHtmlSlimParser::openFlow() const {
+CssWhiteSpace ChapterHtmlSlimParser::openWhiteSpace() const {
   for (int i = flowCount_ - 1; i >= 0; --i) {
-    if (flows_[i].depth < depth) return flows_[i];
+    if (flows_[i].depth < depth) return flows_[i].whiteSpace;
   }
-  return FlowEntry{};
+  return CssWhiteSpace::Unset;
 }
 
 void ChapterHtmlSlimParser::decideFrame(const CssWritingMode rootMode) {
@@ -1279,25 +1273,6 @@ bool ChapterHtmlSlimParser::recoverHeapForImageHeader() {
 ParsedText* ChapterHtmlSlimParser::wordTarget() {
   if (currentTableCell && currentTableCell->text) return currentTableCell->text.get();
   return currentTextBlock.get();
-}
-
-bool ChapterHtmlSlimParser::atWordStart() const {
-  // After an inline element's edge the word goes on from the one flushed there.
-  const bool goesOn = nextWordContinues && (TextTransform::isWordCharacter(lastTextCodepoint_) ||
-                                            TextTransform::isWordNeutral(lastTextCodepoint_));
-  const int length = partWordHasText() ? partWordTextEnd() - partWordTextBegin_ : 0;
-  return TextTransform::startsWord(partWordBuffer + partWordTextBegin_, length, !goesOn);
-}
-
-bool ChapterHtmlSlimParser::appendPartWordCodepoint(const uint32_t cp, const uint32_t offset) {
-  std::string bytes;  // four at most: no allocation
-  utf8AppendCodepoint(bytes, cp);
-  if (partWordBufferIndex + static_cast<int>(bytes.size()) > MAX_WORD_SIZE) {
-    if (!flushPartWordBuffer()) return false;
-    nextWordContinues = true;
-  }
-  for (const char byte : bytes) appendPartWordText(byte, offset);
-  return true;
 }
 
 void ChapterHtmlSlimParser::closeRt() {
@@ -1877,8 +1852,6 @@ void ChapterHtmlSlimParser::emitPage() {
   const bool awaitingElement = !currentPageVisibleOffsetSet_;
   const uint32_t start = awaitingElement ? visibleTextOffset_ : currentPageVisibleOffset_;
   currentPageVisibleOffsetSet_ = false;
-  if (completedPageCount == 1) secondPageStartsWithText_ = pageStartsWithText_;
-  pageStartsWithText_ = false;
   // Both of these borrow elements of the page being handed off, so they must be dropped
   // before it goes -- and the deferred yPos update is moot on a fresh page anyway (a drop
   // cap stays on the emitted page).
@@ -1996,12 +1969,8 @@ void ChapterHtmlSlimParser::openBox(BoxScope box) {
   // frame: placed now, as applyBlockTopSpacing would, so a child's margin stays inside the frame instead of collapsing
   // through the border with it.
   BlockStyle& pending = currentTextBlock->getBlockStyle();
-  if (!takeResumedTop()) {
-    if (pending.marginTop > 0) {
-      currentPageNextY += pending.marginTop - std::min(lastBlockMarginBottom, pending.marginTop);
-    }
-    if (pending.paddingTop > 0) currentPageNextY += pending.paddingTop;
-  }
+  if (pending.marginTop > 0) currentPageNextY += pending.marginTop - std::min(lastBlockMarginBottom, pending.marginTop);
+  if (pending.paddingTop > 0) currentPageNextY += pending.paddingTop;
   pending.marginTop = 0;
   pending.paddingTop = 0;
   lastBlockMarginBottom = 0;
@@ -2156,35 +2125,6 @@ bool ChapterHtmlSlimParser::ensurePage() {
   return true;
 }
 
-bool ChapterHtmlSlimParser::placeUndrawnRuleSpace(const CssStyle& cssStyle, const BlockStyle& rule, const int emSize) {
-  // A percentage height is of a container whose height the content decides: it computes to auto, as in CSS. Each part
-  // is held to a page, which is all the room a blank can take, and keeps the y below in int16_t.
-  const int page = viewportHeight;
-  const int height = cssStyle.hasImageHeight() && cssStyle.imageHeight.unit != CssUnit::Percent
-                         ? std::clamp(cssStyle.imageHeight.toPixels(emSize, viewportWidth, cssViewport()), 0, page)
-                         : 0;
-  const int body =
-      std::min(height + std::clamp<int>(rule.paddingTop, 0, page) + std::clamp<int>(rule.paddingBottom, 0, page), page);
-  const int marginTop = std::clamp<int>(rule.marginTop, 0, page);
-  const int marginBottom = std::clamp<int>(rule.marginBottom, 0, page);
-  if (body == 0 && marginTop == 0 && marginBottom == 0) return true;
-  if (!ensurePage()) return false;
-  // lastBlockMarginBottom is the margin under the block above, already on the page: a margin that meets it adds only
-  // what it has more. The next block's margin-top meets this rule's margin-bottom the same way (applyBlockTopSpacing).
-  const int above = lastBlockMarginBottom;
-  if (body == 0) {
-    const int margin = std::max(marginTop, marginBottom);
-    currentPageNextY = static_cast<int16_t>(currentPageNextY + margin - std::min(above, margin));
-    lastBlockMarginBottom = static_cast<int16_t>(std::max(above, margin));
-    return true;
-  }
-  currentPageNextY = static_cast<int16_t>(currentPageNextY + marginTop - std::min(above, marginTop) + body);
-  noteBoxContent(currentPageNextY);  // a box around the rule holds its blank
-  currentPageNextY = static_cast<int16_t>(currentPageNextY + marginBottom);
-  lastBlockMarginBottom = static_cast<int16_t>(marginBottom);
-  return true;
-}
-
 bool ChapterHtmlSlimParser::addPageElement(std::unique_ptr<PageElement> element) {
   // A build the heap refused is over: stopForHeap stops only the SAX parser, and the paragraph being laid out goes on
   // through its lines, which a page the break in flight emitted would otherwise follow with a hole in it.
@@ -2321,12 +2261,9 @@ void ChapterHtmlSlimParser::beforeLineHook(const uint8_t maxSizePct, const bool 
         annotated ? TextBlock::annotationBandFor(renderer, effectiveFontId(bs), bs.fontSizeMultiplier, maxSizePct) : 0;
     lineHeight += band;
     const std::span<const ParsedText::LineObject> images = currentTextBlock->lineObjects();
-    if (!images.empty()) {
-      takeLaidOutSizes(images);
-      lineHeight = lineImageBox(lineText(bs, lineHeight, maxSizePct, band), images).height;
-    }
-    bool breakHere = currentPageNextY + lineHeight > textBottom() || keepTogetherBreak(lineHeight) ||
-                     lineImagesFillPage(images.size()) || previewEndsBefore(currentTextBlock->lastLineVisibleOffset());
+    if (!images.empty()) lineHeight = lineImageBox(lineText(bs, lineHeight, maxSizePct, band), images).height;
+    bool breakHere = currentPageNextY + lineHeight > viewportHeight || keepTogetherBreak(lineHeight) ||
+                     lineImagesFillPage(images.size());
 #ifdef PAGE_FAULT_INJECTION
     if (breakHere && skipEarlyFitBreak()) breakHere = false;
 #endif
@@ -2360,7 +2297,7 @@ bool ChapterHtmlSlimParser::keepTogetherBreak(const int lineHeight, const bool n
     y += lineHeight;
     onPage++;
   }
-  const int room = textBottom() - y;
+  const int room = viewportHeight - y;
   if (style.keepWithNext) {
     // A heading goes over unless it fits with its bottom spacing and the first lines below it.
     if (!place.paragraphStart || place.linesLeft == 0) return false;
@@ -2626,7 +2563,6 @@ void ChapterHtmlSlimParser::startDropCap(const CssStyle& cssStyle, const bool fi
   pendingDropCap_.family = !fontFamilies_                ? 0
                            : cssStyle.defined.fontFamily ? cssStyle.fontFamily
                                                          : effectiveFontFamily_;
-  pendingDropCap_.textTransform = cssStyle.hasTextTransform() ? cssStyle.textTransform : textTransform_;
   pendingDropCap_.textLen = 0;
 }
 
@@ -2636,17 +2572,6 @@ void ChapterHtmlSlimParser::finalizePendingDropCap() {
   pendingDropCap_.textLen = 0;
   if (textLen == 0 || !currentTextBlock) return;
   pendingDropCap_.text[textLen] = '\0';
-  if (TextTransform::changesCase(pendingDropCap_.textTransform)) {
-    // The cap is its word's first letter. It goes back where it was found: it fits, or stays as the book wrote it.
-    std::string cap;
-    bool wordStart = true;
-    const auto* p = reinterpret_cast<const unsigned char*>(pendingDropCap_.text);
-    while (const uint32_t cp = utf8NextCodepoint(&p)) {
-      utf8AppendCodepoint(cap, TextTransform::apply(cp, pendingDropCap_.textTransform, typography_.dottedI, wordStart));
-      if (TextTransform::isWordCharacter(cp)) wordStart = false;
-    }
-    if (cap.size() < sizeof(pendingDropCap_.text)) memcpy(pendingDropCap_.text, cap.c_str(), cap.size() + 1);
-  }
 
   // First-line ink leading of the paragraph: same string measured in the body font,
   // scaled by the paragraph's own multiplier. The cap's ink top is aligned to this.
@@ -2795,7 +2720,6 @@ void ChapterHtmlSlimParser::finalizePendingDropCap() {
   deferredDropCapLine_ = capLine.get();
   // Placed at the span's close, after the captured letters were counted: the cap starts at its
   // first letter.
-  if (!currentPageVisibleOffsetSet_) pageStartsWithText_ = true;
   noteElementOnPage(pendingDropCap_.visibleOffset);
   if (!addPageElement(std::move(capLine))) {
     deferredDropCapLine_ = nullptr;  // the refused element is gone
@@ -2947,9 +2871,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
       // div's margin should be preserved, even though it has no direct text content.
       // A blank line a <br> left here is in the empty block's padding-top (the <br> branch of startElement), which
       // the merge adds up.
-      // A resumed page's first block is not its parent's first (resumeAt): it merges with nothing, as it did there.
-      const bool resumedTop = resumeTop_ && currentTextBlock->isContinuation();
-      BlockStyle merged = resumedTop ? blockStyle : currentTextBlock->getBlockStyle().getCombinedBlockStyle(blockStyle);
+      BlockStyle merged = currentTextBlock->getBlockStyle().getCombinedBlockStyle(blockStyle);
       // The block is a <br>'s only while a <br> merges into it: a paragraph that does takes its own first-line indent
       // (ParsedText::applyParagraphIndent), and the mark does not leak to it.
       merged.fromBrElement = blockStyle.fromBrElement;
@@ -2964,12 +2886,6 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
       currentTextBlock->setBlockStyle(merged);
       // The empty block may have been opened on the other side of a heading's start or end tag.
       currentTextBlock->setHyphenationEnabled(blockHyphenates());
-      if (resumeTop_) {
-        // A block of the page's own starts, with its indent. Its space above was lost to the page break before it,
-        // unless the break is its own.
-        currentTextBlock->startParagraph();
-        if (pageBreakPending_ || (!pendingAnchorId.empty() && isTocAnchor(pendingAnchorId))) resumeTop_ = false;
-      }
 
       // Whatever came before is laid out already: the block is empty.
       applyPendingPageBreak();
@@ -3054,7 +2970,6 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   if (self->streamFailed) {
     return;
   }
-  if (self->resume_) self->resumeElement(name);
 
   // An element that is not inline formatting is a word boundary (INLINE_FORMATTING_TAGS).
   if (!matches(name, INLINE_FORMATTING_TAGS, NUM_INLINE_FORMATTING_TAGS)) self->endCjkSegment();
@@ -3277,7 +3192,6 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   if (strcmp(name, "pre") == 0 && !cssStyle.hasWhiteSpace()) cssStyle.whiteSpace = CssWhiteSpace::Pre;
   self->elementFlow_ = self->enterFlow(cssStyle);
   self->whiteSpace_ = self->elementFlow_.whiteSpace;
-  self->textTransform_ = self->elementFlow_.textTransform;
   cssStyle.resolveLogical(self->elementFlow_.writingMode, self->elementFlow_.direction);
   // The section's mode, at its first element outside <html>'s tag and any <head>, before anything is laid out. A
   // lower-case head's children never get here (the skip above takes them); an upper-case one's do, deeper than it.
@@ -4172,8 +4086,6 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         int v = atoi(startAttr);
         if (v > 0) startCounter = v - 1;  // counter is pre-incremented on each <li>
       }
-      // Open at a resumed page's start: its items before the page count on.
-      if (self->resume_ && self->resumedTags_ > 0) startCounter += self->resume_->tags[self->resumedTags_ - 1].items;
     }
     if (!self->pushOrStop(self->listStack, ListEntry{self->depth, name[0] == 'o', startCounter, cssStyle.listStyleNone},
                           "the list stack")) {
@@ -4204,15 +4116,6 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     } else if (!cssStyle.hasMarginLeft()) {
       userAlignmentBlockStyle.marginLeft = listPadding;
     }
-  } else if (strcmp(name, "blockquote") == 0) {
-    // A margin on both sides in a browser, its default too; the book's own replaces it, side by side. 1 em, less where
-    // the text would be left under half the page (nested quotes, a small page).
-    // Ported from CrossInk 43b3a78a (Julia Nguyen / @uxjulia).
-    int insets = userAlignmentBlockStyle.totalHorizontalInset();
-    for (const auto& entry : self->blockInsetStack_) insets += entry.left + entry.right;
-    const auto margin = static_cast<int16_t>(std::clamp((self->viewportWidth / 2 - insets) / 2, 0, emSize));
-    if (!cssStyle.hasMarginLeft()) userAlignmentBlockStyle.marginLeft = margin;
-    if (!cssStyle.hasMarginRight()) userAlignmentBlockStyle.marginRight = margin;
   }
 
   // An element drawn as a box (borders, a background shade): its border joins its padding, which its content is laid
@@ -4410,11 +4313,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
             static_cast<int16_t>(self->lineCompression.apply(self->renderer.getLineHeight(self->fontId)));
       }
       brStyle.fromBrElement = true;
-      const bool afterParagraph = !lineHasContent && !self->currentTextBlock->isEmpty();
       self->startNewTextBlockWithinElements(brStyle);
-      // The line above ended with its own element: the extra paragraph spacing under it is between two paragraphs, and
-      // stays (applyBlockTopSpacing).
-      if (afterParagraph) self->extraGapEnd_ = -1;
     } else {
       self->pushBlockStyleEntry(cssStyle);
       self->currentBlockSizeFromRoot_ = cssStyle.hasFontSizeMultiplier() && cssStyle.fontSizeRootRelative;
@@ -4484,11 +4383,9 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     }
     self->clearSpentBlockDirection(self->depth);
     self->applyPendingPageBreak();
-    // A rule the book leaves nothing to draw of has no line: a section break that is a centred dash, with the <hr> kept
-    // for the structure, or a blank the <hr>'s height makes (#1081), which keeps its room.
-    if (self->embeddedStyle && cssStyle.hidesRule()) {
-      if (!self->placeUndrawnRuleSpace(cssStyle, userAlignmentBlockStyle, emSize)) return;
-    } else {
+    // A rule the book leaves nothing to draw of only ends the block: a section break that is a centred dash, with the
+    // <hr> kept for the structure, has no line and takes no room.
+    if (!self->embeddedStyle || !cssStyle.hidesRule()) {
       if (!self->ensurePage()) return;
       const int lineHeight = self->lineCompression.apply(self->renderer.getLineHeight(self->fontId));
       const int16_t marginV = static_cast<int16_t>(lineHeight / 2);
@@ -4723,7 +4620,6 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
 
 void ChapterHtmlSlimParser::characterData(void* userData, const char* s, int len) {
   auto* self = static_cast<ChapterHtmlSlimParser*>(userData);
-  if (self->resume_ && self->resumedTags_ == self->resume_->tagCount) self->settleResume();
   const bool source = self->xpathBodyDepth >= 0 && self->nonVisibleTextDepth_ == 0 && !self->carried_;
   uint32_t base = self->visibleTextOffset_;
   if (source) {
@@ -4822,7 +4718,34 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
     return;
   }
 
-  if (self->insideFootnoteLink) self->appendLinkText(s, len);
+  // Collect footnote link display text (for the number label)
+  // Remove leading/trailing whitespace and square brackets from the
+  // footnote link text to normalize noterefs like "[1]" → "1"
+  if (self->insideFootnoteLink) {
+    int start = 0;
+    int end = len - 1;
+
+    // Example input and output texts:
+    // "     [  12  ]   " => "12"
+    // "   turn to 256  " => "turn to 256"
+
+    // Ignore leading whitespaces and left square brackets
+    while (start < len && (isWhitespace(s[start]) || (s[start] == '['))) {
+      ++start;
+    }
+
+    // Ignore trailing whitespaces and right square brackets
+    while (end >= start && (isWhitespace(s[end]) || (s[end] == ']'))) {
+      --end;
+    }
+
+    // Extract footnote link text
+    for (int i = start; (self->currentFootnoteLinkTextLen < sizeof(self->currentFootnote.number) - 1) && (i <= end);
+         ++i) {
+      self->currentFootnote.number[self->currentFootnoteLinkTextLen++] = s[i];
+    }
+    self->currentFootnote.number[self->currentFootnoteLinkTextLen] = '\0';
+  }
 
   // A block's ::first-letter drop cap starts at the block's first text, wherever it stands.
   if (self->firstLetterDepth_ >= 0 && !self->pendingDropCap_.active) {
@@ -4916,11 +4839,7 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
         ++self->partWordCjkCodepoints_;
         self->partWordLastWasCjk_ = false;
       }
-      if (const uint32_t mapped = self->transformed(c); mapped != c) {
-        if (!self->appendPartWordCodepoint(mapped, byteOff)) return;
-      } else {
-        self->appendPartWordText(s[i], byteOff);
-      }
+      self->appendPartWordText(s[i], byteOff);
       continue;
     }
 
@@ -5016,6 +4935,21 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
       continue;
     }
 
+    // CJK prose often spells its paragraph indent with full-width spaces in the text itself.
+    // A fixed reader indent replaces that prefix. Keep the source offsets used by bookmarks.
+    if (i + 2 < len && memcmp(s + i, "\xE3\x80\x80", 3) == 0 &&
+        self->paragraphIndent_ < kParagraphIndentFixedSteps && !self->currentTable && self->currentTextBlock &&
+        !self->partWordHasText() && self->currentTextBlock->isEmpty() && self->wordsExtractedInBlock == 0) {
+      const auto& style = self->currentTextBlock->getBlockStyle();
+      if (!style.keepsBookIndent && !style.keepsSpaces && !style.fromBrElement && !style.fromLineFeed &&
+          !style.textIndentYields && style.floatZoneCount == 0 && style.textIndent >= 0 &&
+          (style.alignment == CssTextAlign::Justify || style.alignment == CssTextAlign::Left)) {
+        i += 2;
+        if (source) off += 2;
+        continue;
+      }
+    }
+
     // Detect U+00A0 (non-breaking space, UTF-8: 0xC2 0xA0) or
     //        U+202F (narrow no-break space, UTF-8: 0xE2 0x80 0xAF).
     //
@@ -5087,13 +5021,6 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
         ++self->partWordCjkCodepoints_;  // a run of non-CJK characters is one more token
         self->partWordLastWasCjk_ = false;
       }
-      if (const uint32_t mapped = cp != 0 ? self->transformed(cp) : 0; mapped != cp) {
-        if (!self->appendPartWordCodepoint(mapped, byteOff)) return;
-        const int rest = utf8CodepointLen(c) - 1;
-        i += rest;
-        if (source) off += rest;
-        continue;
-      }
     }
 
     // If we're about to run out of space, then cut the word off and start a new one.
@@ -5153,9 +5080,7 @@ void ChapterHtmlSlimParser::endElement(void* userData, const char* name) {
   self->deliverSplitTail();
   const bool endsLine = self->closeEndsLine(name);
   endElementBody(self, name);
-  const FlowEntry openFlow = self->openFlow();
-  self->whiteSpace_ = openFlow.whiteSpace;
-  self->textTransform_ = openFlow.textTransform;
+  self->whiteSpace_ = self->openWhiteSpace();
   // A background picture goes in once its element has closed: after the element's own text and,
   // for a table, after the grid </table> has just emitted. Out here because the body returns from
   // a dozen places.
@@ -5335,7 +5260,6 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
 
   // Closing a footnote link — create entry from collected text and href
   if (self->insideFootnoteLink && self->depth == self->footnoteLinkDepth) {
-    self->trimLinkText();
     // A link around an image alone has no text: it is kept all the same, for its image to be tapped and listed.
     if ((self->currentFootnote.number[0] != '\0' || self->currentFootnoteHoldsImage_) &&
         self->currentFootnote.href[0] != '\0') {
@@ -5820,74 +5744,6 @@ bool ChapterHtmlSlimParser::setup(const size_t totalInflatedSize) {
   return true;
 }
 
-void ChapterHtmlSlimParser::resumeAt(const PagePreview& preview) {
-  visibleTextOffset_ = preview.offset;
-  previewBreakAt_ = preview.breakAt;
-  previewCut_ = preview.shorter ? static_cast<uint16_t>(viewportHeight / 8) : 0;
-  if (preview.fromStart()) return;
-  resume_ = &preview;
-  resumedTags_ = 0;
-}
-
-void ChapterHtmlSlimParser::resumeElement(const char* name) {
-  pendingListMarker_[0] = '\0';  // an open item's: its first line is on an earlier page
-  if (resumedTags_ == resume_->tagCount) {
-    settleResume();
-  } else if (resumedTags_ > 0 || strcasecmp(name, "body") == 0) {
-    resumedTags_++;
-  }
-}
-
-void ChapterHtmlSlimParser::settleResume() {
-  const bool splitsRow = resume_->splitsRow;
-  resume_ = nullptr;
-  pendingListMarker_[0] = '\0';
-  firstLetterDepth_ = -1;
-  // Their breaks and ids were taken where they opened.
-  pageBreakPending_ = false;
-  pendingAnchorId.clear();
-  for (BoxScope& box : boxScopes_) box.continued = true;
-  seatBoxesOnNewPage();
-  lastBlockMarginBottom = 0;
-  if (currentTextBlock) currentTextBlock->continueParagraph();
-  resumeTop_ = true;
-  if (!splitsRow || !currentTable) return;
-  // The rest of a row that was set as paragraphs: its cells before this are not here to make a grid with.
-  currentTable->rowDegraded = true;
-  if (currentTableCell && currentTableCell->text) currentTableCell->text->continueParagraph();
-}
-
-int ChapterHtmlSlimParser::textBottom() const {
-  return completedPageCount == 0 ? viewportHeight - previewCut_ : viewportHeight;
-}
-
-bool ChapterHtmlSlimParser::previewEndsBefore(const uint32_t offset) const {
-  return offset >= previewBreakAt_ && completedPageCount == 0 && currentPage && !currentPage->elements.empty();
-}
-
-bool ChapterHtmlSlimParser::takeResumedTop() {
-  return std::exchange(resumeTop_, false) && (!currentPage || currentPage->elements.empty());
-}
-
-bool ChapterHtmlSlimParser::secondPageStart(PagePreview& preview) const {
-  // Pages waiting for their first element hold a stand-in start, not a real one.
-  if (paragraphLutPerPage.size() - pageStartsAwaitingElement_ > 1) {
-    preview.end = paragraphLutPerPage[1].visibleTextOffset;
-    preview.endsAtText = secondPageStartsWithText_;
-    return true;
-  }
-  if (paragraphLutPerPage.size() != 1 || !currentPageVisibleOffsetSet_) return false;
-  preview.end = currentPageVisibleOffset_;
-  preview.endsAtText = pageStartsWithText_;
-  return true;
-}
-
-void ChapterHtmlSlimParser::endAfterPages() {
-  saxParser_.stop();
-  // finalize() lays the open block out and emits the page it is on: neither is wanted.
-  currentTextBlock.reset();
-}
-
 void ChapterHtmlSlimParser::endCarried() {
   // A word still waiting for its block's end is placed now, while it counts as carried.
   if (partWordBufferIndex > 0) flushPartWordBuffer();
@@ -6112,7 +5968,6 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
   // the same).
   const std::span<const ParsedText::LineObject> images =
       currentTextBlock ? currentTextBlock->lineObjects() : std::span<const ParsedText::LineObject>();
-  takeLaidOutSizes(images);
   const LineText text = lineText(lineStyle, lineHeight, maxPct, band);
   const LineImageBox box = images.empty() ? LineImageBox{lineHeight, 0} : lineImageBox(text, images);
   lineHeight = box.height;
@@ -6120,8 +5975,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
   // No page to put it on: the build has stopped (ensurePage, emitPage), and the line goes as a refused PageLine does.
   if (!ensurePage()) return ParsedText::LineProcessResult::Accepted;
 
-  if (currentPageNextY + lineHeight > textBottom() || keepTogetherBreak(lineHeight) ||
-      lineImagesFillPage(images.size()) || previewEndsBefore(lineVisibleOffset)) {
+  if (currentPageNextY + lineHeight > viewportHeight || keepTogetherBreak(lineHeight) ||
+      lineImagesFillPage(images.size())) {
     if (buildArena_ != nullptr) {
       // The line was made in this page's block, which emitPage() rewinds: beforeLineHook's test said it fits.
       line.reset();
@@ -6135,8 +5990,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
   // The page's last line must not end in a hyphenated word: also when the page ends early, before
   // the next line, to keep a widow or an orphan off it.
   const bool noRoomForAnotherLine =
-      currentPageNextY + lineHeight <= textBottom() &&
-      (currentPageNextY + (lineHeight * 2) > textBottom() || keepTogetherBreak(lineHeight, /*nextLine=*/true));
+      currentPageNextY + lineHeight <= viewportHeight &&
+      (currentPageNextY + (lineHeight * 2) > viewportHeight || keepTogetherBreak(lineHeight, /*nextLine=*/true));
   if (lineEndsWithHyphenatedWord && !suppressHyphenationRetry && noRoomForAnotherLine) {
     const std::string linePreview = buildTextBlockPreview(line.get());
     LOG_TRC("EHP", "Requesting line rerender without hyphenation to avoid page-break split word: %s",
@@ -6190,7 +6045,6 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
     }
     if (!addPageElement(std::move(pageLine))) return ParsedText::LineProcessResult::Accepted;
   }
-  if (!currentPageVisibleOffsetSet_) pageStartsWithText_ = images.empty();
   noteElementOnPage(lineVisibleOffset);
   if (!images.empty()) placeLineImages(images, text, xOffset, currentPageNextY + box.textTop);
   const bool paragraphStart = currentTextBlock && currentTextBlock->linePlace().paragraphStart;
@@ -6356,8 +6210,7 @@ void ChapterHtmlSlimParser::makePages() {
   // per-word sizes (a span wrapping the whole paragraph) fold into the block multiplier
   // first so they benefit too; continuations skip the fold — their first chunk already
   // laid out with the resolved style, and resolveBlockFont is a no-op on them anyway.
-  // One a resumed page starts in (resumeAt) has had no chunk before it.
-  if (!currentTextBlock->isContinuation() || !currentTextBlock->getBlockStyle().fontResolved) {
+  if (!currentTextBlock->isContinuation()) {
     currentTextBlock->foldUniformWordSizes();
   }
   resolveBlockFont(currentTextBlock->getBlockStyle());
@@ -6484,17 +6337,8 @@ bool ChapterHtmlSlimParser::applyBlockTopSpacing() {
   //
   // Not clamped to the page: spacing that runs past the bottom is dropped by the first line's
   // page break in addLineToPage(), which starts the new page at y = 0.
-  const bool atResumedTop = takeResumedTop();
   const BlockStyle& blockStyle = currentTextBlock->getBlockStyle();
-  if (!currentTextBlock->isContinuation() && !atResumedTop) {
-    // The line before a <br> was laid out as a paragraph, the extra paragraph spacing under it: the next line of the
-    // same paragraph takes it back. Here, and not left out at the <br>, for a paragraph may end in one: what follows
-    // that (a <p>, whose merge clears fromBrElement, a table, a rule) keeps the spacing. The bug and the rule are
-    // CrossInk's (30773b89, Julia Nguyen / @uxjulia), which leaves the spacing out at the <br>.
-    if (blockStyle.fromBrElement && extraGapEnd_ == currentPageNextY) {
-      currentPageNextY = static_cast<int16_t>(currentPageNextY - extraGap_);
-      extraGapEnd_ = -1;
-    }
+  if (!currentTextBlock->isContinuation()) {
     if (blockStyle.marginTop > 0) {
       // CSS margin collapsing: gap between adjacent blocks = max(prevMarginBottom, thisMarginTop).
       // lastBlockMarginBottom was already added after the previous block; subtract the overlap.
@@ -6936,7 +6780,6 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
                            : static_cast<CssTextAlign>(paragraphAlignment);
     resetStyle.alignment = align;
     currentTextBlock->setBlockStyle(resetStyle);
-    currentTextBlock->startParagraph();  // also where the paragraph it stands in goes on from a page before (resumeAt)
     LOG_TRC("EHP", "Image spacing consumed; pending empty block style reset for following text");
   }
   return true;
@@ -6952,11 +6795,7 @@ bool ChapterHtmlSlimParser::takesLineImage(const CssStyle& imgStyle, const int d
   if (displayWidth <= 0 || displayHeight <= 0) return false;
   // An icon, a glyph image, a formula, an emoji or an ornament is a line or two of the text it sits in; taller, it is a
   // picture. An em-sized image scales with the text, and so does this bound.
-  const int lineHeight = effectiveLineHeight(currentTextBlock->getBlockStyle());
-  if (displayHeight <= kLineImageMaxLines * lineHeight) return true;
-  // Down a column the width is what it takes of the text's run, the height how far it stands out beside the text: an
-  // ornament over or under a heading stands out far. As a block it would be a column of its own beside the heading.
-  return vertical_ && displayWidth <= kColumnImageMaxLines * lineHeight;
+  return displayHeight <= kLineImageMaxLines * effectiveLineHeight(currentTextBlock->getBlockStyle());
 }
 
 bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::string alt, int displayWidth,
@@ -6969,22 +6808,14 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   if (partWordHasText() && !flushPartWordGlued()) return false;
   if (!currentTextBlock) return false;  // a split the flush ran could not lay the block out
   const bool attachToPrevious = nextWordContinues;
-  const int blockWidth = displayWidth;
-  const int blockHeight = displayHeight;
   // Down a column the image is an upright character (a gaiji, a rare kanji drawn as an image): its size is the content
-  // frame's, turned, so its height runs along the column and its width across it, which is one em at most. One over
-  // kLineImageMaxLines wide, or over one and a half times as wide as it is high, is no character but an ornament: it
-  // keeps its size and widens the column, up to the page (a wider column would leave a blank page before it).
-  bool ornament = false;
+  // frame's, turned, so its height runs along the column and its width across it, which is one em at most.
   if (vertical_) {
     const BlockStyle& bs = currentTextBlock->getBlockStyle();
-    ornament = displayHeight > kLineImageMaxLines * effectiveLineHeight(bs) || 2 * displayHeight > 3 * displayWidth;
-    const int across = ornament
-                           ? viewportHeight - std::max<int>(0, bs.marginTop) - std::max<int>(0, bs.paddingTop)
-                           : columnEm(renderer, effectiveFontId(bs), EpdFontFamily::REGULAR, bs.fontSizeMultiplier);
-    if (across > 0 && displayHeight > across) {
-      displayWidth = std::max(1, static_cast<int>(static_cast<int64_t>(displayWidth) * across / displayHeight));
-      displayHeight = across;
+    const int em = columnEm(renderer, effectiveFontId(bs), EpdFontFamily::REGULAR, bs.fontSizeMultiplier);
+    if (em > 0 && displayHeight > em) {
+      displayWidth = std::max(1, static_cast<int>(static_cast<int64_t>(displayWidth) * em / displayHeight));
+      displayHeight = em;
     }
   }
   // What stands before a block's first word stands before its image: the item's marker, a float waiting for its text.
@@ -6995,8 +6826,7 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   const uint16_t id = nextLineImageId_;
   nextLineImageId_ = static_cast<uint16_t>(nextLineImageId_ == UINT16_MAX ? 1 : nextLineImageId_ + 1);
   const size_t tokens = currentTextBlock->size();
-  currentTextBlock->addInlineObject(id, static_cast<uint16_t>(displayWidth), attachToPrevious, visibleTextOffset_,
-                                    /*yields=*/ornament);
+  currentTextBlock->addInlineObject(id, static_cast<uint16_t>(displayWidth), attachToPrevious, visibleTextOffset_);
   // Refused (the word arrays could not grow): the parse aborts at its next layout gate, as for a refused word.
   if (currentTextBlock->size() == tokens) return true;
   ImageBlock::capAltText(alt);
@@ -7004,8 +6834,6 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   image.id = id;
   image.width = static_cast<int16_t>(displayWidth);
   image.height = static_cast<int16_t>(displayHeight);
-  image.blockWidth = static_cast<int16_t>(blockWidth);
-  image.blockHeight = static_cast<int16_t>(blockHeight);
   image.align = align;
   image.visibleOffset = visibleTextOffset_;
   image.linkHash = imageLinkHash(displayWidth, displayHeight);
@@ -7038,44 +6866,6 @@ bool ChapterHtmlSlimParser::linkLeadsToDocument(const char* href) const {
   if (!is("xhtml") && !is("html") && !is("htm") && !is("xht")) return false;
   // A walk of the spine in book.bin, once a link (currentFootnoteLeadsToDocument_). Relative to this document's folder.
   return epub->resolveHrefToSpineIndex(href, contentBase) >= 0;
-}
-
-void ChapterHtmlSlimParser::appendLinkText(const char* s, const int len) {
-  char (&text)[FOOTNOTE_NUMBER_LEN] = currentFootnote.number;
-  size_t& textLen = currentFootnoteLinkTextLen;
-  const bool changesCase = TextTransform::changesCase(textTransform_);
-  for (int i = 0; i < len && textLen < sizeof(text) - 1; ++i) {
-    // The page sets a no-break space (U+00A0, U+202F) as a word of its own, between the two it holds together.
-    const int noBreakSpace = len - i >= 2 && memcmp(s + i, "\xC2\xA0", 2) == 0       ? 2
-                             : len - i >= 3 && memcmp(s + i, "\xE2\x80\xAF", 3) == 0 ? 3
-                                                                                     : 0;
-    if (isWhitespace(s[i]) || noBreakSpace != 0) {
-      if (textLen > 0 && text[textLen - 1] != ' ') text[textLen++] = ' ';
-      if (noBreakSpace != 0) i += noBreakSpace - 1;
-      continue;
-    }
-    if (s[i] == '[' && textLen == 0) continue;
-    const uint32_t cp = changesCase ? codepointAt(s + i, len - i) : 0;
-    if (cp == 0) {
-      text[textLen++] = s[i];
-      continue;
-    }
-    std::string bytes;  // four at most: no allocation
-    utf8AppendCodepoint(bytes, TextTransform::apply(cp, textTransform_, typography_.dottedI,
-                                                    TextTransform::startsWord(text, static_cast<int>(textLen), true)));
-    for (const char byte : bytes) {
-      if (textLen < sizeof(text) - 1) text[textLen++] = byte;
-    }
-    i += utf8CodepointLen(static_cast<unsigned char>(s[i])) - 1;
-  }
-  text[textLen] = '\0';
-}
-
-void ChapterHtmlSlimParser::trimLinkText() {
-  char (&text)[FOOTNOTE_NUMBER_LEN] = currentFootnote.number;
-  size_t& textLen = currentFootnoteLinkTextLen;
-  while (textLen > 0 && (text[textLen - 1] == ' ' || text[textLen - 1] == ']')) --textLen;
-  text[textLen] = '\0';
 }
 
 uint32_t ChapterHtmlSlimParser::imageLinkHash(const int width, const int height) {
@@ -7144,17 +6934,6 @@ int ChapterHtmlSlimParser::lineImageTop(const PendingLineImage& image, const Lin
   return text.baseline - h;
 }
 
-void ChapterHtmlSlimParser::takeLaidOutSizes(const std::span<const ParsedText::LineObject> images) {
-  for (const ParsedText::LineObject& object : images) {
-    const auto it = std::find_if(pendingLineImages_.begin(), pendingLineImages_.end(),
-                                 [&object](const PendingLineImage& image) { return image.id == object.id; });
-    if (it == pendingLineImages_.end() || object.width == 0 || object.width >= it->width) continue;
-    it->height = static_cast<int16_t>(std::max(1, roundedQuotient(int64_t{it->height} * object.width, it->width)));
-    it->width = static_cast<int16_t>(object.width);
-    LOG_TRC("EHP", "Line image %u yields: %dx%d", it->id, it->width, it->height);
-  }
-}
-
 ChapterHtmlSlimParser::LineImageBox ChapterHtmlSlimParser::lineImageBox(
     const LineText& text, const std::span<const ParsedText::LineObject> images) const {
   int above = 0;  // how far the images rise above the text's top
@@ -7208,7 +6987,7 @@ bool ChapterHtmlSlimParser::placeImageOnlyParagraph() {
   currentTextBlock->reset(currentTextBlock->getBlockStyle());
   for (const PendingLineImage& image : pendingLineImages_) {
     if (!placeImageWithBlockSpacing(imageCachePathFor(imageBasePath, image.entryPath), image.entryPath, image.alt,
-                                    image.blockWidth, image.blockHeight, image.visibleOffset, image.linkHash)) {
+                                    image.width, image.height, image.visibleOffset, image.linkHash)) {
       break;
     }
   }

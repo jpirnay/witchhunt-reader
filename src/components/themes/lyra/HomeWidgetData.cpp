@@ -6,6 +6,7 @@
 #include <Logging.h>
 #include <WeatherClient.h>
 #include <WeatherSettingsStore.h>
+#include <EnvironmentSensor.h>
 #include <esp_system.h>
 
 #include <cstring>
@@ -209,6 +210,16 @@ void HomeWidgetData::load(const HomeTilesLayout::Config& config, const std::stri
 
   weatherKnown = false;
   if (uses(config, Widget::Weather)) {
+    EnvironmentSensor sensor;
+    float tempC = 0;
+    float humidity = 0;
+    if (sensor.begin() && sensor.read(tempC, humidity)) {
+      localTemperatureTenths = static_cast<int>(tempC * 10.0f + (tempC >= 0 ? 0.5f : -0.5f));
+      localHumidity = static_cast<int>(humidity + 0.5f);
+      localEnvironmentKnown = true;
+    } else {
+      localEnvironmentKnown = false;
+    }
     // From the cache only: Home never goes online for a widget (getWeather does not fetch unless forced).
     const WeatherData data = WeatherClient::getWeather(WEATHER_SETTINGS, false);
     if (data.valid) {

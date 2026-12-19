@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <optional>
 
 #include "CrossPointState.h"
 #include "DarkMode.h"
@@ -51,7 +50,6 @@
 #include "settings/ReadingStatsActivity.h"
 #include "settings/SettingsActivity.h"
 #include "settings/SettingsSubmenuActivity.h"
-#include "settings/SyncTimeActivity.h"
 #include "util/FlashLayoutNoticeActivity.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
@@ -312,7 +310,7 @@ void ActivityManager::loop() {
     }
   }
 
-  if (!drainInput && currentActivity) {
+  if (!drainInput && currentActivity && !dispatchInxTab()) {
     if (mappedInput.wasAnyPressed() || mappedInput.wasAnyReleased()) {
       currentActivity->listTapActivation.reset();
     }
@@ -581,24 +579,6 @@ void ActivityManager::goToClockSettings() {
   replaceActivity(std::make_unique<ClockSettingsActivity>(renderer, mappedInput));
 }
 
-void ActivityManager::goToSyncTime() {
-  if (currentActivity == nullptr) return;
-  if (wifiActivityOnStack() || currentActivity->getName() == "KeyboardEntry") {
-    LOG_INF("ACT", "Sync Time not opened over %s", currentActivity->getName().c_str());
-    return;
-  }
-  // A book's menu, contents or note counts as the book: the reader is below it.
-  const auto returnTo = isReaderActivity() ? SyncTimeActivity::ReturnTo::Book : SyncTimeActivity::ReturnTo::Home;
-  auto screen = makeUniqueNoThrow<SyncTimeActivity>(renderer, mappedInput, returnTo);
-  if (!screen) {
-    LOG_ERR("ACT", "OOM: SyncTimeActivity");
-    return;
-  }
-  // From a book's page, the clean refresh Go Home gives the next screen there (main.cpp, BTN_GO_HOME; #1115).
-  if (readerOrItsOverlayOnTop()) renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-  replaceActivity(std::move(screen));
-}
-
 void ActivityManager::openBleRemote(const bool search) {
   // Compiled out where no BLE host is linked, so the screen's code is dropped there with it.
   if constexpr (!HalCapabilities::hasBleRadio()) return;
@@ -629,6 +609,11 @@ void ActivityManager::goToLibrary(const LibraryTab tab, std::string path, std::s
                                                        FileBrowserActivity::modeFor(tab));
   if (author) library->openAuthorOnEnter(*author);
   replaceActivity(std::move(library));
+}
+
+void ActivityManager::goToInxLibrary(std::string path) {
+  replaceActivity(std::make_unique<FileBrowserActivity>(renderer, mappedInput, std::move(path), std::string{},
+                                                        FileBrowserActivity::Mode::AllFiles));
 }
 
 void ActivityManager::goToGlobalBookmarks() { goToGlobalBookmarks({}); }
@@ -779,7 +764,11 @@ void ActivityManager::goToHomeMore() { replaceActivity(std::make_unique<HomeMore
 void ActivityManager::goToHomeMenuAction(const HomeMenuAction action) {
   switch (action) {
     case HomeMenuAction::Library:
-      goToLibrary(libraryTabFrom(APP_STATE.libraryTab));
+      if (SETTINGS.uiTheme == CrossPointSettings::INX) {
+        goToInxLibrary();
+      } else {
+        goToLibrary(libraryTabFrom(APP_STATE.libraryTab));
+      }
       break;
     case HomeMenuAction::ReadingStats:
       goToReadingStats();
@@ -810,6 +799,10 @@ void ActivityManager::goHome(std::string focusBookPath, int focusSelectorIndex) 
   // A board left with another firmware's partition table runs in emergency mode: said once, on the way Home.
   if (FlashLayoutNotice::due()) {
     goToFlashLayoutNotice();
+    return;
+  }
+  if (SETTINGS.uiTheme == CrossPointSettings::INX) {
+    goToLibrary(LibraryTab::Recent, {}, std::move(focusBookPath));
     return;
   }
   replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInput, std::move(focusBookPath), focusSelectorIndex));
@@ -886,25 +879,16 @@ bool ActivityManager::currentMirrorsLeftRight() const { return currentActivity &
 bool ActivityManager::currentKeepsTouchContacts() const {
   return currentActivity && currentActivity->keepsTouchContacts();
 }
-
-LongPressSpot ActivityManager::currentLongPressSpotAt(const int x, const int y) const {
-  return currentActivity ? currentActivity->longPressSpotAt(x, y) : LongPressSpot::Zone;
-}
 #endif
 
 bool ActivityManager::skipLoopDelay() const { return currentActivity && currentActivity->skipLoopDelay(); }
 
 bool ActivityManager::currentOwnsSerialInput() const { return currentActivity && currentActivity->ownsSerialInput(); }
 
-bool ActivityManager::ensureWriteBufferShowsPanel(const char* what) {
-  if (currentActivity && currentActivity->redrawVisibleFrame()) return true;
-  if (renderer.restoreDisplayedFrame()) return true;
-  // Lent, released, or back from a lend nobody vouched for, until the next full push. The old sync copied the
-  // secondary all the same, which after such a return was the write buffer's frame at that moment, not the panel's.
-  // Debug level: the radio's give-back asks while its block is still lent, on every stop.
-  LOG_DBG("ACT", "%s: the frame on the panel is not known (%s)", what,
-          currentActivity ? currentActivity->getName().c_str() : "no screen");
-  return false;
+void ActivityManager::prepareFramebufferForCapture() {
+  if (currentActivity) {
+    currentActivity->prepareFramebufferForCapture();
+  }
 }
 
 ScreenshotInfo ActivityManager::screenshotInfo() const {
@@ -983,14 +967,6 @@ void ActivityManager::dispatchButtonAction(const CrossPointSettings::BUTTON_ACTI
   }
 }
 
-#if CP_TOUCH_UI
-void ActivityManager::dispatchButtonActionAt(const CrossPointSettings::BUTTON_ACTION action, const int x, const int y) {
-  if (currentActivity) {
-    currentActivity->onButtonActionAt(action, x, y);
-  }
-}
-#endif
-
 bool ActivityManager::handleForcedRefresh(const HalDisplay::RefreshMode mode) {
   return currentActivity && currentActivity->handleForcedRefresh(mode);
 }
@@ -1034,18 +1010,30 @@ void ActivityManager::dispatchLightPanelGesture() {
   //
   // The empty handler is deliberate: the pop path already requests a repaint of the revealed
   // activity, and the drawer has no result to report.
-  // Put the DISPLAYED frame in the write framebuffer before the drawer composites onto it. displayBuffer() ends in a
-  // swap, so on an ordinary screen the write buffer holds the frame from two refreshes ago; in the reader it may hold
-  // the pre-rendered NEXT page (Background-A draws it there), which only the reader knows to give up or redraw. The
-  // routine asks the screen first, then the display's copy. Where neither knows the frame (the secondary lent to a
-  // build, or back without a word) the drawer opens over the write buffer as it stands, as it did when the old sync
-  // silently did nothing there.
+  // Put the DISPLAYED frame in the write framebuffer before the drawer composites onto it. Two
+  // steps, because two different things can leave it wrong and neither covers the other:
+  //
+  //  1. syncWriteBufferFromDisplayed() -- displayBuffer() ends in a swap, so on an ordinary screen
+  //     the write buffer holds the frame from two refreshes ago while the secondary holds what is
+  //     on the panel.
+  //  2. prepareFramebufferForCapture() -- step 1 can silently do nothing: its memcpy is gated on
+  //     frameBufferActive, which is null while the reader has the secondary lent to a section
+  //     build or released for a decode. And in the reader the WRITE buffer may hold the
+  //     pre-rendered NEXT page (Background-A draws it there -- renderPageContentOnly, not the
+  //     secondary), which step 1 overwrites only when it actually runs. This is the reader's own
+  //     hook for exactly that ("redraw the visible page here so the capture matches the
+  //     display"), and it re-renders the current page over whatever step 1 left. A no-op on every
+  //     activity that has no pre-render.
+  //
+  // Under a RenderLock and in this order: the screenshot path in main.cpp does the same thing for
+  // the same reason, and step 2 must be able to overwrite what step 1 produced.
   {
     RenderLock lock;
-    ensureWriteBufferShowsPanel("Light drawer");
+    renderer.syncWriteBufferFromDisplayed();
+    currentActivity->prepareFramebufferForCapture();
   }
-  // The write buffer now holds the DISPLAYED frame. Anything later in this tick that copies the display's frame again
-  // would undo the screen's redraw above and hand the drawer the wrong page.
+  // The write buffer now holds the DISPLAYED frame. Anything later in this tick that syncs
+  // again would undo prepareFramebufferForCapture() above and hand the drawer the wrong page.
   framebufferPreparedThisTick = true;
 
   if (swiped) mappedInput.suppressTouchContact();
@@ -1278,16 +1266,14 @@ void ActivityManager::dispatchHintStripTap() {
 // activity down, writing progress, building the next screen. Nothing reaches the panel while
 // that happens, so a press -- button or touch alike -- looks ignored, and people press again.
 //
-// The refresh is fired ASYNCHRONOUSLY: the waveform runs WHILE the transition does its work instead
-// of before it, and nothing has to join it explicitly: the next screen's displayBuffer() opens with
-// syncPendingAsync(). The timing line at the end shows what it adds.
+// The refresh is fired ASYNCHRONOUSLY wherever the driver supports it, which is every board we
+// ship except the T5S3 (LgfxEpdDriver is the only one of ours with supportsAsyncDisplay() ==
+// false). The waveform then runs WHILE the transition does its work instead of before it, and
+// nothing has to join it explicitly: the next screen's displayBuffer() opens with
+// syncPendingAsync(). On T5S3 this is a blocking FAST refresh and the cost is real -- which is
+// what the timing line at the end is for.
 void ActivityManager::showBusyIndicator() {
   if (!SETTINGS.showBusyIndicator) return;
-  // Only where the refresh can return while its waveform runs. A blocking one holds the transition up by the whole
-  // waveform before its work even starts: 1.03 s before a pushed screen started on the EEGO A4 while its driver still
-  // blocked (2026-12-12). The settings row is gone on such a panel (SettingRequires::AsyncRefreshPanel); this also
-  // covers Dark Mode, whose inversion makes every panel's refresh blocking (HalDisplay::supportsAsyncRefresh).
-  if (!renderer.supportsAsyncRefresh()) return;
   // The Pop branch above logs and clears pendingAction when currentActivity is null WITHOUT
   // requesting a render, so an indicator painted for it would sit on the panel with nothing
   // scheduled to cover it.
@@ -1331,22 +1317,21 @@ void ActivityManager::showBusyIndicator() {
   // so this costs no extra write.
   if (fastRefreshMs != 0) SETTINGS.measuredFastRefreshMs = fastRefreshMs;
 
-  // A screen announcing its own slow work may hold the lock already, for the state that work changes: the mutex is
-  // not recursive.
-  std::optional<RenderLock> lock;
-  if (!RenderLock::heldByCurrentTask()) lock.emplace();
+  RenderLock lock;
 
-  // drawBusyIndicator() overlays the frame on screen, so the write buffer must hold it. Two cases:
+  // drawBusyIndicator() overlays the frame on screen, which needs syncWriteBufferFromDisplayed()
+  // to be able to find one. Two cases where that is not true, and neither covers the other:
   //
-  //  - Something earlier in this tick may have put it there already (dispatchLightPanelGesture does). Doing it again
-  //    would undo that screen's redraw -- see the pitfall in docs/activity-manager.md -- so the theme is told not to.
-  //  - Otherwise only the display's copy, where it knows the frame: no screen redraw first, which would cost more than
-  //    the indicator gains (the reader would draw its page again whenever a pre-render was staged). Its write buffer
-  //    is given up to the transition this announces: the reader drops a pre-render when another screen covers it, and
-  //    leaving it drops it too. Where the display does not know the frame (lent, or back from a lend without a word)
-  //    the indicator is skipped rather than drawn over a stale panel.
+  //  - Something earlier in this tick may have prepared the write buffer already
+  //    (dispatchLightPanelGesture does). Syncing again would undo its
+  //    prepareFramebufferForCapture() -- see the pitfall in docs/activity-manager.md -- so tell
+  //    the theme not to.
+  //  - While the secondary is LENT OUT the sync is gated on frameBufferActive and silently does
+  //    nothing, leaving no way to get a correct frame. Skip rather than ship a stale panel.
+  //    hasSecondaryBuffer() cannot tell a borrow from a release (a release seeds the write buffer
+  //    first and would be safe), so this is deliberately conservative.
   const bool alreadyPrepared = framebufferPreparedThisTick;
-  if (!alreadyPrepared && !renderer.restoreDisplayedFrame()) return;
+  if (!alreadyPrepared && !renderer.hasSecondaryBuffer()) return;
 
   const unsigned long start = millis();
   // Through the theme rather than drawn here: GUI owns every other piece of chrome, and
@@ -1356,12 +1341,13 @@ void ActivityManager::showBusyIndicator() {
   // Under a hold, as every popup: the next screen's first frame pays an owed clean, not the indicator.
   {
     const GfxRenderer::CheckpointHold hold(renderer);
-    GUI.drawBusyIndicator(renderer, /*overlayDisplayedFrame=*/false, PopupShip::Async);
+    GUI.drawBusyIndicator(renderer, /*overlayDisplayedFrame=*/!alreadyPrepared, PopupShip::Async);
   }
 
   // The number this feature lives or dies on: what the acknowledgement ADDS to the transition it
   // is acknowledging.
-  LOG_DBG("ACT", "busy indicator returned in %lu ms", static_cast<unsigned long>(millis() - start));
+  LOG_DBG("ACT", "busy indicator (%s) returned in %lu ms", renderer.supportsAsyncRefresh() ? "async" : "blocking",
+          static_cast<unsigned long>(millis() - start));
 }
 
 void ActivityManager::requestUpdate(bool immediate) {
@@ -1518,4 +1504,30 @@ bool RenderLock::peek() { return xSemaphoreGetMutexHolder(activityManager.render
 
 bool RenderLock::heldByCurrentTask() {
   return xSemaphoreGetMutexHolder(activityManager.renderingMutex) == xTaskGetCurrentTaskHandle();
+}
+
+bool ActivityManager::hasInxNavigation() const {
+  return currentActivity && currentActivity->inxTab() != InxNavigation::Tab::None;
+}
+
+bool ActivityManager::dispatchInxTab() {
+  using InxNavigation::Tab;
+  if (SETTINGS.uiTheme != CrossPointSettings::INX || !hasInxNavigation()) return false;
+  int x, y;
+  const Rect bar = InxNavigation::bar(renderer);
+  const auto orientation = static_cast<touchtransform::Orientation>(renderer.getOrientation());
+  if (!mappedInput.peekScreenTapIn(orientation, x, y) || y < bar.y || y >= bar.y + bar.height) return false;
+  if (!mappedInput.wasScreenTappedIn(orientation, x, y)) return false;
+  const auto tab = InxNavigation::hit(bar, x, y);
+  if (tab == Tab::None || tab == currentActivity->inxTab()) return true;
+  hasReturnHint = false;
+  switch (tab) {
+    case Tab::Recent: goToLibrary(LibraryTab::Recent); break;
+    case Tab::Library: goToInxLibrary(); break;
+    case Tab::Apps: goToHomeMore(); break;
+    case Tab::Settings: goToSettings(); break;
+    case Tab::Statistics: goToReadingStats(); break;
+    default: break;
+  }
+  return true;
 }

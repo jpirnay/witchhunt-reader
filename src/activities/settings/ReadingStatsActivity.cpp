@@ -134,7 +134,7 @@ void ReadingStatsActivity::render(RenderLock&&) {
     // Only show the finished row once the user has actually finished a book —
     // otherwise it's just clutter saying "0".
     if (summary_.finishedBookCount > 0) {
-      b.rowLR(tr(STR_BOOK_FINISHED), std::to_string(summary_.finishedBookCount));
+      b.rowLR(tr(STR_READING_STATS_FINISHED), std::to_string(summary_.finishedBookCount));
     }
   });
 
@@ -210,5 +210,6 @@ void ReadingStatsActivity::render(RenderLock&&) {
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), btn2, "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
+  drawInxNavigation();
   renderer.displayBuffer();
 }

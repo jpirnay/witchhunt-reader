@@ -138,6 +138,8 @@ class ButtonEventManager {
   // double-click window.
   using ReaderActionQuery = bool (*)(uint8_t action, Button button);
   void setReaderActionQuery(ReaderActionQuery query) { readerActionQuery = query; }
+  void setReaderOnTopQuery(ReaderActionQuery query) { readerActionQuery = query; }
+  void setReaderOnTopQuery(bool (*query)()) { readerOnTopQuery = query; }
 
   // Raw record of a button's press-down edges, for code that classifies taps itself instead of
   // consuming Short/Double events — ButtonNavigator's list paging, which must keep firing on the
@@ -168,6 +170,7 @@ class ButtonEventManager {
   }
 
   ReaderActionQuery readerActionQuery = nullptr;
+  bool (*readerOnTopQuery)() = nullptr;
 
   // The double action configured for a key. Up/Down answer with the PageBack/PageForward settings,
   // so both names of a physical key share one wait policy.

@@ -62,7 +62,6 @@ inline constexpr const char* const NAMES[] = {
     "lightWarmer",           // BTN_LIGHT_WARMER
     "lightCooler",           // BTN_LIGHT_COOLER
     "toggleBleRemote",       // BTN_TOGGLE_BLE_REMOTE
-    "syncTime",              // BTN_SYNC_TIME
 };
 static_assert(std::size(NAMES) == S::BUTTON_ACTION_COUNT, "every BUTTON_ACTION needs a stored name, at its value");
 

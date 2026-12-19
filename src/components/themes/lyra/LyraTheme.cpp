@@ -5,6 +5,7 @@
 #include <HalGPIO.h>
 #include <HalPowerManager.h>
 #include <I18n.h>
+#include <BoardConfig.h>
 
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,7 @@
 #include "UiFontScale.h"
 #include "components/BookProgressPresentation.h"
 #include "components/UITheme.h"
+#include "components/themes/ButtonHintStrip.h"
 #include "components/icons/book.h"
 #include "components/icons/book24.h"
 #include "components/icons/cover.h"
@@ -175,18 +177,17 @@ void LyraTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
 
   const bool showBatteryPercentage =
       SETTINGS.hideBatteryPercentage != CrossPointSettings::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  // The icon at the right end; drawBatteryRight places the text to its left
-  const HeaderStatusLine status = headerStatusLine(renderer, rect, LyraMetrics::values.contentSidePadding);
+  // Position icon at right edge, drawBatteryRight will place text to the left
+  const int batteryX = rect.x + rect.width - 12 - LyraMetrics::values.batteryWidth;
   drawBatteryRight(renderer,
-                   Rect{status.right - LyraMetrics::values.batteryWidth, status.y, LyraMetrics::values.batteryWidth,
-                        LyraMetrics::values.batteryHeight},
+                   Rect{batteryX, rect.y + 5, LyraMetrics::values.batteryWidth, LyraMetrics::values.batteryHeight},
                    showBatteryPercentage);
 
   // Draw clock in header
   if (SETTINGS.useClock) {
     char clockStr[16];
     HalClock::formatTime(clockStr, sizeof(clockStr), !SETTINGS.clockFormat12h);
-    renderer.drawText(SMALL_FONT_ID, status.left, status.y, clockStr);
+    renderer.drawText(SMALL_FONT_ID, rect.x + LyraMetrics::values.contentSidePadding, rect.y + 5, clockStr);
   }
 
   int maxTitleWidth = title != nullptr ? renderer.getTextWidth(UI_12_FONT_ID, title, EpdFontFamily::BOLD) : 0;
@@ -410,6 +411,10 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
 
 void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
                                 const char* btn4) const {
+  if (UITheme::getInstance().getMetrics().buttonHintsHeight == 0) {
+    ButtonHintStrip::invalidate();
+    return;
+  }
   const GfxRenderer::Orientation orig_orientation = renderer.getOrientation();
   // Inverted draws the strip inverted too, so the labels are the right way up for the reader —
   // see BaseTheme::drawButtonHints for why that works and why landscape is a separate problem.
@@ -497,6 +502,10 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
 }
 
 void LyraTheme::drawSideButtonHints(GfxRenderer& renderer, const char* upBtn, const char* downBtn) const {
+  if (UITheme::getInstance().getMetrics().sideButtonHintsWidth == 0) {
+    ButtonHintStrip::Side::invalidate();
+    return;
+  }
   if (LyraMetrics::values.sideButtonHintsWidth == 0) return;  // no side column on this panel
   // Panel coordinates and the inverted mirroring, for the reasons spelled out in
   // BaseTheme::drawSideButtonHints — including why LandscapeCounterClockwise draws inverted too.
@@ -534,41 +543,36 @@ void LyraTheme::drawSideButtonHints(GfxRenderer& renderer, const char* upBtn, co
                                  inverted ? screenHeight - 1 - textY + textWidth : textY, fitted.text.c_str());
   };
 
-  if (ButtonGeometry::sideKeysStandApart()) {
-    // One box at each key: on both edges (the X3, the X4 Pro), or on the right one with a gap between them (the A4)
-    const ButtonGeometry::Layout keys = ButtonGeometry::forActiveBoard();
-    const bool upLeft = keys.up.edge == ButtonGeometry::Edge::Left;
-    const bool downLeft = keys.down.edge == ButtonGeometry::Edge::Left;
+  if (ButtonGeometry::sideKeysOnOppositeEdges()) {
+    // X3 / X4 Pro layout: Up on left side, Down on right side, positioned higher
+    constexpr int x3ButtonY = 155;
     const int rightX = screenWidth - buttonWidth;
-    const int upX = upLeft ? buttonMargin : rightX;
-    const int downX = downLeft ? buttonMargin : rightX;
-    const auto [up, down] = ButtonHintLayout::sideBoxes(screenHeight, buttonHeight, needed, span);
+    const HintLayout::Box box = HintLayout::sideCentred(x3ButtonY + buttonHeight / 2, buttonHeight, needed, span);
 
     // Publish geometry for touch, in the same un-mirrored logical coordinates roundedRect()
     // mirrors from -- see LyraTheme::drawButtonHints for why the strip is recorded un-inverted
     // even when the draw itself flips for PortraitInverted.
     ButtonHintStrip::SideStrip strip;
-    strip.x[0] = upX;
-    strip.y[0] = up.y;
+    strip.x[0] = buttonMargin;
+    strip.y[0] = box.y;
     strip.width[0] = buttonWidth;
-    strip.height[0] = up.height;
+    strip.height[0] = box.height;
     strip.active[0] = hasUp;
-    strip.x[1] = downX;
-    strip.y[1] = down.y;
+    strip.x[1] = rightX;
+    strip.y[1] = box.y;
     strip.width[1] = buttonWidth;
-    strip.height[1] = down.height;
+    strip.height[1] = box.height;
     strip.active[1] = hasDown;
     ButtonHintStrip::Side::record(strip);
 
-    // The corners away from the panel edge are the rounded ones.
     if (hasUp) {
-      roundedRect(upX, up.y, buttonWidth, up.height, !upLeft, upLeft, !upLeft, upLeft);
-      label(upX, up.y, up.height, upBtn);
+      roundedRect(buttonMargin, box.y, buttonWidth, box.height, false, true, false, true);
+      label(buttonMargin, box.y, box.height, upBtn);
     }
 
     if (hasDown) {
-      roundedRect(downX, down.y, buttonWidth, down.height, !downLeft, downLeft, !downLeft, downLeft);
-      label(downX, down.y, down.height, downBtn);
+      roundedRect(rightX, box.y, buttonWidth, box.height, true, false, true, false);
+      label(rightX, box.y, box.height, downBtn);
     }
   } else {
     // X4 layout: Both buttons stacked on right side
@@ -906,7 +910,7 @@ Rect LyraTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   SerialTestApi::notePopup(message);
   // See BaseTheme::drawPopup: overlay the box on the displayed frame unless the caller composed its
   // own full frame into the write buffer.
-  if (overlayDisplayedFrame) overlayOnDisplayedFrame(renderer, "Popup");
+  if (overlayDisplayedFrame) renderer.syncWriteBufferFromDisplayed();
   constexpr int y = 132;
   constexpr int outline = 2;
   int textWidth = 0;

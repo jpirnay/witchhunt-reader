@@ -11,7 +11,8 @@
 namespace ButtonActionOptions {
 
 inline Caps boardCaps() {
-  return Caps{HalCapabilities::hasFrontlight(), HalCapabilities::hasColorTemperature(), HalCapabilities::hasBleRadio()};
+  return Caps{HalCapabilities::hasFrontlight(), HalCapabilities::hasColorTemperature(), HalCapabilities::hasBleRadio(),
+              !HalCapabilities::powerAndTouchOnly()};
 }
 
 }  // namespace ButtonActionOptions

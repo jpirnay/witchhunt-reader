@@ -10,6 +10,13 @@
 
 class SettingsActivity final : public TabbedUiListActivity {
   int settingsCount = 0;
+  uint8_t expandedCategories = 0;
+  struct CategoryRow { int category; int index; };
+  std::vector<CategoryRow> accordion;
+  bool usesAccordion() const;
+  void rebuildAccordion();
+  const std::vector<SettingInfo>& categoryRows(int category) const;
+  const SettingInfo& settingAt(int index) const;
 
   // Per-category settings derived from shared list + device-only actions
   std::vector<SettingInfo> displaySettings;
@@ -38,7 +45,7 @@ class SettingsActivity final : public TabbedUiListActivity {
     SettingInfo::ShownWhenFn fn;
     bool shown;
   };
-  static constexpr size_t MAX_SHOWN_ANSWERS = 4;
+  static constexpr size_t MAX_SHOWN_ANSWERS = 5;
   std::array<ShownAnswer, MAX_SHOWN_ANSWERS> shownAnswers{};
   size_t shownAnswerCount = 0;
   void rebuildRowsIfShownChanged();
@@ -64,6 +71,16 @@ class SettingsActivity final : public TabbedUiListActivity {
   [[nodiscard]] int16_t tabBarHeight() const override;
   void onTabSelected(int slot) override { enterCategory(slot); }
   void onBackFromTabs() override;
+  [[nodiscard]] int positionCount() const override;
+  [[nodiscard]] int selectedPosition() const override;
+  void selectPosition(int position) override;
+  void showPositionPage(int position, int topPosition) override;
+  [[nodiscard]] ListWindow positionWindow() const override;
+  [[nodiscard]] int leadPositions() const override;
+  [[nodiscard]] bool isPositionSelectable(int position) const override;
+  void activatePosition(int position, bool longPress) override;
+  void backFromPosition(int position) override;
+  void switchTab(int direction) override;
   void homeFromList() override { onBackFromTabs(); }
   [[nodiscard]] bool isRowSelectable(int index) const override;
   void drawChrome() override;
@@ -72,6 +89,7 @@ class SettingsActivity final : public TabbedUiListActivity {
   void render(RenderLock&&) override;
 
  public:
+  InxNavigation::Tab inxTab() const override { return InxNavigation::Tab::Settings; }
   explicit SettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const int tab = 0)
       : TabbedUiListActivity("Settings", renderer, mappedInput), initialTab(tab) {}
   void onEnter() override;
