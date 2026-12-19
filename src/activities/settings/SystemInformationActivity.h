@@ -23,4 +23,6 @@ class SystemInformationActivity final : public Activity {
   // the current orientation needs and records the count here for loop() to page with.
   int page_ = 0;
   int pageCount_ = 1;
+  // TEST BUILD for #1180, not for merge: true while the X3 panel's VCOM diagnostic runs (see loop()).
+  bool vcomMeasuring_ = false;
 };
