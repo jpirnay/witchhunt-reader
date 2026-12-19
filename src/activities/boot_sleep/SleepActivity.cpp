@@ -1716,7 +1716,9 @@ void SleepActivity::renderOverlaySleepScreen() const {
       };
       const bool staged = stagePlane(GfxRenderer::GRAYSCALE_LSB) && stagePlane(GfxRenderer::GRAYSCALE_MSB);
       renderer.setRenderMode(GfxRenderer::BW);
-      memcpy(renderer.getFrameBuffer(), backup, renderer.getBufferSize());
+      // Keep the final ticket frame in the write buffer as well as on the panel.
+      // Restoring the pre-ticket reader page here left later sleep maintenance refreshes
+      // with stale content and could redraw the ticket text through an unavailable font map.
       if (staged) renderer.displayGrayBuffer();
       LOG_INF("SLP", "Ticket grayscale planes staged=%d", staged);
       renderer.returnSecondaryBuffer();
