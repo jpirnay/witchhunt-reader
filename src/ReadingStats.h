@@ -12,6 +12,9 @@
 // Helpers — both return 0 when HalClock is unsynced (caller should skip).
 uint16_t localDayIndexFromEpoch(time_t epoch);
 uint16_t currentLocalDayIndex();
+// The calendar date a day index names, the inverse of localDayIndexFromEpoch(): tm_year, tm_mon,
+// tm_mday and tm_wday as localtime_r() sets them, every other field 0. False for day 0 (unknown).
+bool localDateOfDayIndex(uint16_t dayIndex, struct tm& out);
 
 // The reading history: /.crosspoint/reading-stats.bin (ReadingStatsSlotFile), one file with a fixed
 // place for every book. An update writes that book and the global figures, copy-on-write, never

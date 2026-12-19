@@ -125,6 +125,49 @@ TEST(ReadingStatsApply, FinishCountsAndMovesTheDates) {
   EXPECT_EQ(book.title, "Book A");
 }
 
+// --- A day index back to its date ------------------------------------------------------------------
+
+TEST(ReadingStatsDayDate, NamesTheDateLocaltimeGivesForEveryDayOfTheIndex) {
+  // Noon of every day from 1970-01-02 (index 1) through 2149-06-06 (the last uint16_t index): the
+  // date, weekday and year localtime_r() gives for that noon, which is the day it is counted under.
+  constexpr time_t kEpochNoon = 12 * 3600;
+  int checked = 0;
+  for (uint32_t day = 1; day <= 65535; ++day) {
+    const time_t noon = kEpochNoon + static_cast<time_t>(day) * kDay;
+    struct tm expected{};
+    localtime_r(&noon, &expected);
+    if (localDayIndexFromEpoch(noon) != day) continue;  // a host timezone far enough out moves noon
+    struct tm date{};
+    ASSERT_TRUE(localDateOfDayIndex(static_cast<uint16_t>(day), date)) << day;
+    ASSERT_EQ(date.tm_year, expected.tm_year) << day;
+    ASSERT_EQ(date.tm_mon, expected.tm_mon) << day;
+    ASSERT_EQ(date.tm_mday, expected.tm_mday) << day;
+    ASSERT_EQ(date.tm_wday, expected.tm_wday) << day;
+    ++checked;
+  }
+  EXPECT_GT(checked, 65000);
+}
+
+TEST(ReadingStatsDayDate, KnowsNoDateForDayZero) {
+  struct tm date{};
+  date.tm_mday = 5;
+  EXPECT_FALSE(localDateOfDayIndex(0, date));
+  EXPECT_EQ(date.tm_mday, 0);
+}
+
+TEST(ReadingStatsDayDate, SpotChecks) {
+  struct tm date{};
+  ASSERT_TRUE(localDateOfDayIndex(20805, date));  // 2026-12-18, a Friday
+  EXPECT_EQ(date.tm_year, 126);
+  EXPECT_EQ(date.tm_mon, 11);
+  EXPECT_EQ(date.tm_mday, 18);
+  EXPECT_EQ(date.tm_wday, 5);
+  ASSERT_TRUE(localDateOfDayIndex(11016, date));  // 2000-02-29
+  EXPECT_EQ(date.tm_year, 100);
+  EXPECT_EQ(date.tm_mon, 1);
+  EXPECT_EQ(date.tm_mday, 29);
+}
+
 TEST(ReadingStatsTakeOut, NeverWrapsBelowZero) {
   BookReadingStats book;
   book.totalSeconds = 500;
