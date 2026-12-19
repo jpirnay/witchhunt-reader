@@ -1,5 +1,7 @@
 #include "ListTabBar.h"
 
+#include "CrossPointSettings.h"
+
 namespace fui = freeink::ui;
 
 namespace ListTabBar {
@@ -34,6 +36,14 @@ fui::TabBarProps props(UiAppHost::UiScreen& screen, const fui::TabItem* tabs, co
   tabStyles.selected.foreground = fui::Paint::solid(barFocused ? fui::Color::White : fui::Color::Black);
   tabStyles.selected.border = fui::Paint::solid(fui::Color::Black);
   tabStyles.selected.borderWidth = 1;
+  if (SETTINGS.uiTheme == CrossPointSettings::INX) {
+    props.divider = true;
+    props.minTouchSize = 0;  // Keep the hit inside the visible tab on compact screens.
+    tabStyles.normal.borderWidth = 0;
+    tabStyles.selected.borderWidth = 0;
+    tabStyles.selected.background = fui::Paint::solid(fui::Color::Black);
+    tabStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
+  }
   tabStyles.focused = tabStyles.selected;
   tabStyles.active = tabStyles.selected;
   props.tabStyles = tabStyles;

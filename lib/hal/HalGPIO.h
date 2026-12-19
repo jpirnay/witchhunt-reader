@@ -368,6 +368,9 @@ class HalGPIO {
   bool everyInputWakesChip() const;
   bool armTouchWake() const;
   void touchWakeDone(bool gpioWake) const;
+  int8_t touchPulseWakePin() const;
+  bool armTouchPulseWake() const;
+  void touchPulseWakeDone(bool gpioWake) const;
   // A report is waiting on a held line, or a finger is on the panel. Halting the chip then gains nothing (the held line
   // wakes it at once) and loses the end of the contact, whose times the sampler takes. Call with HalI2cBus::Lock held:
   // it reads what the sampler's poll writes.
@@ -512,6 +515,8 @@ class HalGPIO {
              verdict == WakeVerdict::DoubleClick;
     }
   };
+  WakeCheck verifyPowerButtonWakeup(WakeGestures gestures, uint16_t requiredDurationMs,
+                                    uint16_t heldBeforeAppMs = 0, unsigned long nowMs = 0);
 
   // Human-readable name of a verdict, for logging. Points at a string literal.
   static const char* wakeVerdictName(WakeVerdict verdict);

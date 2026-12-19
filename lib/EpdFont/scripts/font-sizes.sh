@@ -21,7 +21,7 @@ NOTOSANS_FONT_SIZES=(10 12 14 16 18)
 # mirrors it, and main.cpp registers every rung above it as that size's faces scaled. 20 pt had
 # faces of its own until they were dropped for flash (eight faces, 505,656 B of the image); 18 pt
 # is the master since, at x1.11 for 20 pt up to x1.44 for 26 pt.
-SYNTH_FONT_SIZES=(20 22 24 26)
+SYNTH_FONT_SIZES=(11 13 15 17 19 20 21 22 23 24 25 26)
 SYNTH_FONT_MASTER=18
 
 UI_FONT_STYLES=("Regular" "Bold")

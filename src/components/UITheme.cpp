@@ -1,6 +1,9 @@
 #include "UITheme.h"
+#include "activities/Activity.h"
+#include "components/themes/inx/InxNavigation.h"
 
 #include <FsHelpers.h>
+#include <HalCapabilities.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -18,6 +21,8 @@
 #include "components/themes/lyra/LyraCarouselTheme.h"
 #include "components/themes/lyra/LyraTheme.h"
 #include "components/themes/lyra/LyraTilesTheme.h"
+#include "components/themes/roundedraff/RoundedRaffTheme.h"
+#include "components/themes/inx/InxTheme.h"
 
 namespace {
 constexpr int SKIP_PAGE_MS = 700;
@@ -89,6 +94,16 @@ void UITheme::setTheme(CrossPointSettings::UI_THEME type) {
       currentTheme = std::make_unique<LyraTilesTheme>();
       currentMetrics = LyraTilesMetrics::values;
       break;
+    case CrossPointSettings::UI_THEME::ROUNDEDRAFF:
+      LOG_DBG("UI", "Using RoundedRaff theme");
+      currentTheme = std::make_unique<RoundedRaffTheme>();
+      currentMetrics = RoundedRaffMetrics::values;
+      break;
+    case CrossPointSettings::UI_THEME::INX:
+      LOG_DBG("UI", "Using INX theme");
+      currentTheme = std::make_unique<InxTheme>();
+      currentMetrics = InxMetrics::values;
+      break;
     default:
       LOG_ERR("UI", "Unknown theme %d, falling back to Classic", static_cast<int>(type));
       currentTheme = std::make_unique<BaseTheme>();
@@ -96,6 +111,11 @@ void UITheme::setTheme(CrossPointSettings::UI_THEME type) {
       break;
   }
   UiFontLadder::applyTo(currentMetrics, fontGrowth());
+#if FREEINK_DEVICE_XUEGAO || FREEINK_DEVICE_MURPHY_M4
+  // Both boards omit the physical button hint strips at every UI font size.
+  currentMetrics.buttonHintsHeight = 0;
+  currentMetrics.sideButtonHintsWidth = 0;
+#endif
 }
 
 Rect UITheme::getHeaderRect(const GfxRenderer& renderer, const bool hasBottomHints, const bool hasSideHints) {
@@ -137,7 +157,17 @@ int UITheme::getNumberOfItemsPerPage(const GfxRenderer& renderer, bool hasHeader
 }
 
 Rect UITheme::getContentRect(const GfxRenderer& renderer, bool hasBottomHints, bool hasSideHints) {
-  return getContentRect(renderer, UITheme::getInstance().getMetrics(), hasBottomHints, hasSideHints);
+  if (SETTINGS.uiTheme == CrossPointSettings::INX && activityManager.hasInxNavigation() &&
+      HalCapabilities::powerAndTouchOnly()) {
+    hasBottomHints = false;
+    hasSideHints = false;
+  }
+  Rect area = getContentRect(renderer, UITheme::getInstance().getMetrics(), hasBottomHints, hasSideHints);
+  if (SETTINGS.uiTheme == CrossPointSettings::INX && activityManager.hasInxNavigation()) {
+    area.height -= InxNavigation::height;
+    if (SETTINGS.inxTabsAtTop) area.y += InxNavigation::height;
+  }
+  return area;
 }
 
 Rect UITheme::getContentRect(const GfxRenderer& renderer, const ThemeMetrics& metrics, const bool hasBottomHints,

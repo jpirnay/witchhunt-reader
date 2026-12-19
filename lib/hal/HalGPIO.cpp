@@ -9,11 +9,11 @@
 #include <XteinkDetect.h>
 #include <driver/usb_serial_jtag.h>
 #include <esp_sleep.h>
-#include <esp_timer.h>
 #include <soc/soc_caps.h>
 
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
 #include <atomic>
-#include <optional>
+#endif
 
 // Global HalGPIO instance
 HalGPIO gpio;
@@ -169,6 +169,11 @@ void HalGPIO::begin() {
   //   EPD_SCLK 8 = display.sclk, EPD_MOSI 10 = display.mosi, EPD_CS 21 =
   //   display.cs, SPI_MISO 7 = sd.miso, BAT_GPIO0 0 = batteryAdc,
   //   UART0_RXD 20 = usbDetect.
+#if FREEINK_DEVICE_XUEGAO
+  // Route the shared GPIO17 through the configurable Power click/double-click handler.
+  InputManager::setSharedConfirmPowerShortPressEmitsPower(true);
+  pinMode(BoardConfig::ACTIVE.touch.irq, INPUT_PULLUP);
+#endif
   inputMgr.begin();
 
 #if defined(SERIAL_TEST_API) && SERIAL_TEST_API
@@ -604,15 +609,9 @@ void HalGPIO::sampleOnce() {
 
 void HalGPIO::samplerTask(void* arg) {
   HalGPIO* self = static_cast<HalGPIO*>(arg);
-  constexpr TickType_t PERIOD = pdMS_TO_TICKS(10);
   TickType_t last = xTaskGetTickCount();
   while (self->samplerRunning_.load(std::memory_order_acquire)) {
-    vTaskDelayUntil(&last, PERIOD);
-    // A light-sleep slice winds the tick on by its length (HalPowerManager::lightSleep()), and vTaskDelayUntil() would
-    // then make up every pass the chip slept through, back to back: five reads of one moment, each a bus transfer on a
-    // touch board, with the chip awake for them. One pass per wake sees as much.
-    const TickType_t now = xTaskGetTickCount();
-    if (now - last >= PERIOD) last = now;
+    vTaskDelayUntil(&last, pdMS_TO_TICKS(10));
     self->sampleOnce();
   }
   xSemaphoreGive(self->samplerStoppedSemaphore_);
@@ -900,59 +899,32 @@ unsigned long HalGPIO::getHeldTime() const {
 
 bool HalGPIO::hasTouch() const { return inputMgr.hasTouch(); }
 
-bool HalGPIO::touchCanWakeChip() const { return inputMgr.touchPulseWakePin() >= 0 || inputMgr.touchWakeIrqPin() >= 0; }
-
-bool HalGPIO::everyInputWakesChip() const {
-  return BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::DigitalButtons && inputMgr.touchWakeIrqPin() >= 0;
+#if FREEINK_DEVICE_XUEGAO
+// The FT6336U is polled while awake. Its active-low INT can wake the idle CPU;
+// when already asserted, keep polling instead of repeatedly waking immediately.
+int8_t HalGPIO::touchPulseWakePin() const {
+  const int8_t irq = BoardConfig::ACTIVE.touch.irq;
+  return hasTouch() && irq >= 0 && digitalRead(irq) == HIGH ? irq : -1;
 }
 
-namespace {
-// The held line armTouchWake() armed, so touchWakeDone() disarms exactly that one: a GT911 that stops answering in
-// between makes touchWakeIrqPin() answer -1.
-int8_t armedHeldLine = -1;
-}  // namespace
-
-bool HalGPIO::armTouchWake() const {
-  if (inputMgr.armTouchPulseWake()) return true;
-  const int8_t pin = inputMgr.touchWakeIrqPin();
-  if (pin < 0) return false;
-  // Nothing attaches an interrupt to this line, the controller being polled, so the level type below has no ISR to
-  // storm (the Murphy's line has one, and the SDK's pulse functions take care of it).
-  gpio_wakeup_enable(static_cast<gpio_num_t>(pin),
-                     inputMgr.touchWakeIrqActiveLow() ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
-  armedHeldLine = pin;
-  return true;
+bool HalGPIO::armTouchPulseWake() const {
+  const auto pin = touchPulseWakePin();
+  return pin >= 0 && gpio_wakeup_enable(static_cast<gpio_num_t>(pin), GPIO_INTR_LOW_LEVEL) == ESP_OK;
 }
 
-void HalGPIO::touchWakeDone(const bool gpioWake) const {
-  if (armedHeldLine < 0) {
-    inputMgr.touchPulseWakeDone(gpioWake);
-    return;
-  }
-  const auto pin = static_cast<gpio_num_t>(armedHeldLine);
-  armedHeldLine = -1;
+void HalGPIO::touchPulseWakeDone(bool) const {
+  const auto pin = static_cast<gpio_num_t>(BoardConfig::ACTIVE.touch.irq);
   gpio_wakeup_disable(pin);
   gpio_set_intr_type(pin, GPIO_INTR_DISABLE);
 }
-
-bool HalGPIO::isTouchInProgress() const {
-#if FREEINK_CAP_TOUCH
-  const int8_t pin = inputMgr.touchWakeIrqPin();
-  if (pin >= 0 && digitalRead(pin) == (inputMgr.touchWakeIrqActiveLow() ? LOW : HIGH)) return true;
-  // The snapshot also covers what isTouchHeldAt() leaves out: a second finger, a contact already acted on.
-  float nx = 0.0f;
-  float ny = 0.0f;
-  return inputMgr.getTouchSnapshot().reportedCount > 0 || inputMgr.isTouchHeldAt(nx, ny);
 #else
-  return false;
-#endif
-}
+int8_t HalGPIO::touchPulseWakePin() const { return inputMgr.touchPulseWakePin(); }
 
-void HalGPIO::parkTouchForSleep() {
-  // Only the A4's controller: the SDK also has a sleep for the Picco's, which has not been tried on one here.
-  if (BoardConfig::ACTIVE.touch.controller != BoardConfig::TouchController::Gslx680) return;
-  if (!inputMgr.prepareForDeepSleep()) LOG_ERR("GPIO", "The touch controller did not take its halt command");
-}
+bool HalGPIO::armTouchPulseWake() const { return inputMgr.armTouchPulseWake(); }
+
+void HalGPIO::touchPulseWakeDone(const bool gpioWake) const { inputMgr.touchPulseWakeDone(gpioWake); }
+
+#endif
 
 bool HalGPIO::supportsMultiTouch() const { return inputMgr.supportsMultiTouch(); }
 
@@ -1172,97 +1144,26 @@ const char* HalGPIO::wakeVerdictName(WakeVerdict verdict) {
   return "?";
 }
 
-namespace {
-// The pins that caused an EXT1 wake; 0 for any other boot. The C3 has no EXT1 wake source, and no such function to
-// link.
-uint64_t ext1WakePins() {
-#if SOC_PM_SUPPORT_EXT1_WAKEUP
-  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) return esp_sleep_get_ext1_wakeup_status();
-#endif
-  return 0;
-}
-
-// Whether this boot is a deep-sleep wake that the power key caused: the wake source saw the pin reach its pressed
-// level, so there was a press, whatever the pin reads by now.
-//
-// The C3 wakes through its deep-sleep GPIO source, the S3 boards through EXT1; HalPowerManager::startDeepSleep() arms
-// either on the power key alone. The key's bit in the EXT1 status is what makes that one a press.
-bool wokenByPowerKey() {
-  if (esp_reset_reason() != ESP_RST_DEEPSLEEP) return false;
-  constexpr uint64_t powerPinMask = 1ULL << InputManager::POWER_BUTTON_PIN;
-  return esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO || (ext1WakePins() & powerPinMask) != 0;
-}
-}  // namespace
-
-namespace {
-// The boot's wake gate, sampled by a timer while setup() starts the hardware.
-std::optional<WakeGate> wakeGate;
-std::atomic<bool> wakeGateDecided{false};  // once set, the gate is only read
-esp_timer_handle_t wakeGateTimer = nullptr;
-uint16_t wakeGateRequiredMs = 0;
-
-// gpio.begin() configures the pin once more meanwhile. The key holds its level through that, and the gate takes a
-// release only after RELEASE_DEBOUNCE_MS of them.
-void sampleWakeGate(void*) {
-  if (wakeGateDecided.load(std::memory_order_acquire)) return;
-  if (wakeGate->sample(HalGPIO::powerPinPressed(), millis())) wakeGateDecided.store(true, std::memory_order_release);
-}
-}  // namespace
-
-void HalGPIO::startWakeGate(WakeGestures gestures, const uint16_t requiredDurationMs, const uint16_t heldBeforeAppMs) {
+HalGPIO::WakeCheck HalGPIO::verifyPowerButtonWakeup(WakeGestures gestures, uint16_t requiredDurationMs,
+                                                    const uint16_t heldBeforeAppMs, const unsigned long pressSeenAtMs) {
   // Must be called before any long-running init (it is the first statement of setup()) so a short press cannot be
-  // hidden by boot work: a released button is decided at the first sample, here, which is also why running this on
-  // every boot costs nothing on non-button resets.
+  // hidden by boot work: a released button is decided at the first sample and returns at once, which is also why
+  // running this on every boot costs nothing on non-button resets.
   //
-  // A tap can be over before that all the same. Our bootloader skips the image check on a deep-sleep wake, and the taps
-  // recorded on an X4 Pro were all still down at the first sample. A Picco installed with the flasher's Update only
-  // keeps Onyx's bootloader, which has no such path: it spends 958 ms before the app on a power-on, and 982 ms on a
-  // deep-sleep wake (measured 2026-12-16). So where the press itself woke the chip from deep sleep, the wake source
-  // vouches for it. Otherwise such a Picco, set to sleep and wake on a tap, goes back to sleep unless the key is held
-  // for about a second (#1157).
-  //
-  // requiredDurationMs (longHold) is compared against millis() directly: time since app start, NOT time since this
-  // call. That is deliberate: the press that caused the wake began before setup() ran, so boot time counts toward the
-  // hold rather than being charged to the user twice. millis() starts at app init, though, and so excludes the ROM and
-  // the bootloader, which the press lasted through as well. Where that time is known -- a power-on the press itself
-  // caused, when the bootloader checks the whole app image for about a second -- the caller passes it as
-  // heldBeforeAppMs and it counts too, against a correspondingly longer requiredDurationMs
+  // At boot (pressSeenAtMs 0) requiredDurationMs (longHold) is compared against millis() directly: time since app
+  // start, NOT time since this call. That is deliberate: the press that caused the wake began before setup() ran, so
+  // boot time counts toward the hold rather than being charged to the user twice. millis() starts at app init, though,
+  // and so excludes the ROM and the bootloader, which the press lasted through as well. Where that time is known -- a
+  // power-on the press itself caused, when the bootloader checks the whole app image for about a second -- the caller
+  // passes it as heldBeforeAppMs and it counts too, against a correspondingly longer requiredDurationMs
   // (CrossPointSettings::wakeHoldFor()). Elsewhere the real hold stays longer than the configured value. Erring long is
   // the safe direction: the failure mode being guarded against is a stray tap waking the device.
-  configurePowerPin();
-  wakeGateRequiredMs = requiredDurationMs;
-  wakeGate.emplace(gestures, requiredDurationMs, heldBeforeAppMs, 0UL, wokenByPowerKey());
-  sampleWakeGate(nullptr);
-  if (wakeGateDecided.load(std::memory_order_acquire)) return;
-
-  // The esp_timer task, ahead of setup() in priority: the hardware start can block or busy-wait for longer than a press
-  // lasts. Without a timer finishWakeGate() takes the samples.
-  esp_timer_create_args_t args{};
-  args.callback = &sampleWakeGate;
-  args.name = "wakegate";
-  args.skip_unhandled_events = true;
-  if (esp_timer_create(&args, &wakeGateTimer) != ESP_OK) {
-    wakeGateTimer = nullptr;
-    return;
-  }
-  if (esp_timer_start_periodic(wakeGateTimer, WakeGate::POLL_INTERVAL_MS * 1000) != ESP_OK) {
-    esp_timer_delete(wakeGateTimer);
-    wakeGateTimer = nullptr;
-  }
-}
-
-HalGPIO::WakeCheck HalGPIO::finishWakeGate() {
-  while (!wakeGateDecided.load(std::memory_order_acquire)) {
-    if (wakeGateTimer == nullptr) sampleWakeGate(nullptr);
-    delay(wakeGateTimer == nullptr ? WakeGate::POLL_INTERVAL_MS : 1);
-  }
-  if (wakeGateTimer != nullptr) {
-    esp_timer_stop(wakeGateTimer);
-    esp_timer_delete(wakeGateTimer);
-    wakeGateTimer = nullptr;
-  }
   const auto stamp = [](unsigned long ms) { return static_cast<uint16_t>(ms > UINT16_MAX ? UINT16_MAX : ms); };
-  return WakeCheck{wakeGate->verdict(), stamp(wakeGate->decidedAtMs()), stamp(wakeGate->heldMs()), wakeGateRequiredMs};
+
+  configurePowerPin();
+  WakeGate gate(gestures, requiredDurationMs, heldBeforeAppMs, pressSeenAtMs);
+  while (!gate.sample(powerPinPressed(), millis())) delay(WakeGate::POLL_INTERVAL_MS);
+  return WakeCheck{gate.verdict(), stamp(gate.decidedAtMs()), stamp(gate.heldMs()), requiredDurationMs};
 }
 
 bool HalGPIO::isUsbHostLinkActive() const { return usb_serial_jtag_is_connected(); }
@@ -1333,6 +1234,11 @@ bool HalGPIO::canDetectUsbElectrically() const {
 HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
   const auto wakeupCause = esp_sleep_get_wakeup_cause();
   const auto resetReason = esp_reset_reason();
+#if SOC_PM_SUPPORT_EXT1_WAKEUP
+  const uint64_t ext1WakeMask = wakeupCause == ESP_SLEEP_WAKEUP_EXT1 ? esp_sleep_get_ext1_wakeup_status() : 0ULL;
+#else
+  constexpr uint64_t ext1WakeMask = 0;  // no EXT1 wake source on the C3, and no such function to link
+#endif
 
   // X3: a POWERON reset can come from either a power-button press (battery-latch
   // MOSFET closes) OR from USB VBUS supplying power to the MCU through a path
@@ -1360,7 +1266,7 @@ HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
       "GPIO",
       "getWakeupReason: wakeupCause=%d, resetReason=%d, usbConnected=%d ext1WakeMask=0x%llX powerPin=%d rawPower=%d",
       static_cast<int>(wakeupCause), static_cast<int>(resetReason), usbConnected,
-      static_cast<unsigned long long>(ext1WakePins()), InputManager::POWER_BUTTON_PIN,
+      static_cast<unsigned long long>(ext1WakeMask), InputManager::POWER_BUTTON_PIN,
       InputManager::POWER_BUTTON_PIN >= 0 ? digitalRead(InputManager::POWER_BUTTON_PIN) : -1);
 
   // A GPIO deep-sleep wake means POWER_BUTTON_PIN reached its pressed level, which is a press by
@@ -1372,12 +1278,6 @@ HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
   // matched nothing and fell through to Other, so setup() skipped the hold verification entirely
   // and any tap woke the device. Plugging USB does not pull this pin low, so the AfterUSBPower
   // case below (POWERON + USB) is unaffected.
-  //
-  // The S3 boards reach the same press through EXT1, and the clause once named only the C3's GPIO
-  // source: an S3 wake fell through to Other the same way, and a tap woke an X4 Pro set to wake on
-  // a long press only (#1123; its boot log read "Wake gate: released-early ... 150 ms, required
-  // 300 ms" over a full boot). wokenByPowerKey() names both.
-  //
   // The POWERON arm below infers "the user pressed power" from "we booted with
   // no USB". That inference needs BOTH of the things it assumes:
   //
@@ -1400,7 +1300,7 @@ HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
   const bool canTrustUsbDetect = BoardConfig::ACTIVE.usbDetect != BoardConfig::PIN_UNASSIGNED;
   if ((wakeupCause == ESP_SLEEP_WAKEUP_UNDEFINED && resetReason == ESP_RST_POWERON && !usbConnected &&
        canTrustUsbDetect) ||
-      wokenByPowerKey()) {
+      (wakeupCause == ESP_SLEEP_WAKEUP_GPIO && resetReason == ESP_RST_DEEPSLEEP)) {
     return WakeupReason::PowerButton;
   }
   if (wakeupCause == ESP_SLEEP_WAKEUP_UNDEFINED && resetReason == ESP_RST_UNKNOWN && usbConnected) {

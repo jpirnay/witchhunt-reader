@@ -21,7 +21,7 @@
 struct ReaderSizeList {
   // A family realistically ships at most 16 sizes -- the flash font partition caches no more than
   // that (FlashFontPartition::MAX_ENTRIES) -- plus the ladder sizes above its largest file.
-  static constexpr uint8_t kCapacity = 24;
+  static constexpr uint8_t kCapacity = 32;
   uint8_t points[kCapacity] = {};
   uint8_t count = 0;
 
@@ -37,15 +37,11 @@ struct ReaderSizeList {
   /// every board, so 8 pt is about 17 px per em on all of them; the denser the panel, the smaller it looks.
   static constexpr uint8_t kNativeSmallestPoints = 8;
 
-  /// What a TrueType family offers: every whole point from kNativeSmallestPoints to the ladder's largest. Its glyphs
-  /// are drawn from the outlines at any size, so a step costs no file and no scaling, and on a small panel 2 pt is too
-  /// coarse (#1158).
+  /// What a TrueType family offers: its glyphs are drawn from the outlines at any size, so the ladder plus the
+  /// sizes below it in 1 pt steps, down to kNativeSmallestPoints.
   static ReaderSizeList native() {
-    constexpr uint8_t kLargest =
-        CrossPointSettings::FONT_SIZE_RUNGS[CrossPointSettings::FONT_SIZE_RUNG_COUNT - 1].points;
-    static_assert(kLargest - kNativeSmallestPoints + 1 <= kCapacity, "every native size must fit the list");
-    ReaderSizeList list;
-    for (uint8_t pt = kNativeSmallestPoints; pt <= kLargest; ++pt) list.points[list.count++] = pt;
+    ReaderSizeList list = builtin();
+    for (uint8_t pt = kNativeSmallestPoints; pt < CrossPointSettings::FONT_SIZE_RUNGS[0].points; ++pt) list.insert(pt);
     return list;
   }
 

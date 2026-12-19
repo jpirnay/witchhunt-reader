@@ -30,6 +30,7 @@
 #include "SdCardFontGlobals.h"
 #include "SerialTestApi.h"
 #include "Txt.h"
+#include "TxtEpub.h"
 #include "TxtReaderActivity.h"
 #include "Xtc.h"
 #include "XtcReaderActivity.h"
@@ -800,7 +801,7 @@ void ReaderActivity::goToLibrary(const std::string& fromBookPath) {
 
 void ReaderActivity::onGoToEpubReader(std::unique_ptr<Epub> epub, const std::optional<ShownIndexingPopup> popup) {
   const auto epubPath = epub->getPath();
-  currentBookPath = epubPath;
+  currentBookPath = epub->getSourcePath();
 
   // Long-press Confirm on RecentBooks/FileBrowser sets autoPullEpubPath so the user can
   // ask for KOReader sync at open time. Route into the sync activity instead of creating the
@@ -888,6 +889,17 @@ void ReaderActivity::onEnter() {
   //
   // The probe is the instance loaded below: its fingerprint is a walk of the whole ZIP central
   // directory, which a second instance walked again (with the package documents' entries it notes).
+  std::string txtSource;
+  if (isTxtFile(initialBookPath)) {
+    auto archive = prepareTxtEpub(initialBookPath, [this]() {
+      RenderLock lock;
+      GUI.drawPopup(renderer, tr(STR_INDEXING), true, PopupShip::Blocking);
+    });
+    if (!archive.empty()) {
+      txtSource = initialBookPath;
+      initialBookPath = std::move(archive);
+    }
+  }
   bool firstOpenIndexing = false;
   std::unique_ptr<Epub> probedEpub;
   if (FsHelpers::hasEpubExtension(initialBookPath)) {
@@ -1085,9 +1097,14 @@ void ReaderActivity::onEnter() {
               static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
     }
     if (!epub) {
+      if (!txtSource.empty()) {
+        Storage.remove(initialBookPath.c_str());
+        if (auto txt = loadTxt(txtSource)) { onGoToTxtReader(std::move(txt)); return; }
+      }
       if (!showProtectionNotice(protection)) onGoBack();
       return;
     }
+    if (!txtSource.empty()) epub->setSourcePath(txtSource);
     // load() also applies the book's metadata sidecar, whose language book.bin does not keep.
     const bool languageLearned = languagePending || epub->getLanguage() != cachedLanguage;
     if (languageLearned) sdFontSystem.setReaderLanguage(epub->getLanguage());

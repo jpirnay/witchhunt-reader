@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "activities/SliderPickerActivity.h"
+
 namespace fui = freeink::ui;
 
 namespace {
@@ -38,6 +40,7 @@ void EpubReaderChapterSelectionActivity::buildScreen(UiScreen& screen) {
   }
 
   fui::ListProps props = listProps(screen);
+  props.inputMask |= fui::InputLongPress;
   props.rowProvider = &EpubReaderChapterSelectionActivity::provideRow;
   props.rowProviderCtx = this;
   props.count = static_cast<uint16_t>(listCount());
@@ -68,6 +71,31 @@ void EpubReaderChapterSelectionActivity::activateIndex(const int index) {
   }
   setResult(ChapterResult{spineIndex, index});
   finish();
+}
+
+void EpubReaderChapterSelectionActivity::activatePosition(const int position, const bool longPress) {
+  if (!longPress || !epub || listCount() <= 0) {
+    activateIndex(position);
+    return;
+  }
+
+  const int chapterCount = listCount();
+  const int initialChapter = std::clamp(position + 1, 1, chapterCount);
+  SliderPickerActivity::Config config{
+      .titleId = StrId::STR_SELECT_CHAPTER,
+      .hintId = StrId::STR_SELECT_CHAPTER,
+      .minValue = 1,
+      .maxValue = chapterCount,
+      .initialValue = initialChapter,
+      .suffix = "/" + std::to_string(chapterCount),
+  };
+  startActivityForResult(
+      std::make_unique<SliderPickerActivity>(renderer, mappedInput, std::move(config)),
+      [this](const ActivityResult& result) {
+        const auto* selection = result.isCancelled ? nullptr : std::get_if<PercentResult>(&result.data);
+        if (selection == nullptr || !epub) return;
+        activateIndex(selection->percent - 1);
+      });
 }
 
 void EpubReaderChapterSelectionActivity::onBackButton() {

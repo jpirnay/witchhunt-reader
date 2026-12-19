@@ -21,6 +21,7 @@ using S = CrossPointSettings;
 
 enum class Needs : uint8_t {
   Nothing,
+  CanDisableTouch,
   Light,      // a reading light (HalCapabilities::hasFrontlight)
   WarmLight,  // a second, warm light channel (HalCapabilities::hasColorTemperature)
   BleRadio,   // a Bluetooth LE radio this build drives (HalCapabilities::hasBleRadio)
@@ -58,7 +59,7 @@ inline constexpr Option ALL[] = {
     {S::BTN_DICTIONARY, StrId::STR_DICTIONARY, Needs::Nothing},
     {S::BTN_FONT_SIZE_SMALLER, StrId::STR_BTN_ACT_FONT_SIZE_SMALLER, Needs::Nothing},
     {S::BTN_FONT_SIZE_LARGER, StrId::STR_BTN_ACT_FONT_SIZE_LARGER, Needs::Nothing},
-    {S::BTN_TOGGLE_TOUCH_UI, StrId::STR_BTN_ACT_TOGGLE_TOUCH_UI, Needs::Nothing},
+    {S::BTN_TOGGLE_TOUCH_UI, StrId::STR_BTN_ACT_TOGGLE_TOUCH_UI, Needs::CanDisableTouch},
     {S::BTN_CYCLE_ORIENTATION_BACK, StrId::STR_BTN_ACT_CYCLE_ORIENTATION_BACK, Needs::Nothing},
     {S::BTN_BACK, StrId::STR_BACK, Needs::Nothing},
     {S::BTN_READER_BARS, StrId::STR_BTN_ACT_READER_BARS, Needs::Nothing},
@@ -66,8 +67,7 @@ inline constexpr Option ALL[] = {
     {S::BTN_TOGGLE_DARK_MODE, StrId::STR_BTN_ACT_TOGGLE_DARK_MODE, Needs::Nothing},
     {S::BTN_AUTO_PAGE_TURN, StrId::STR_BTN_ACT_AUTO_PAGE_TURN, Needs::Nothing},
     {S::BTN_SCREENSHOT, StrId::STR_SCREENSHOT_BUTTON, Needs::Nothing},
-    {S::BTN_TOGGLE_TOUCH_LOCK, StrId::STR_BTN_ACT_TOGGLE_TOUCH_LOCK, Needs::Nothing},
-    {S::BTN_SYNC_TIME, StrId::STR_SYNC_TIME, Needs::Nothing},
+    {S::BTN_TOGGLE_TOUCH_LOCK, StrId::STR_BTN_ACT_TOGGLE_TOUCH_LOCK, Needs::CanDisableTouch},
     {S::BTN_TOGGLE_BLE_REMOTE, StrId::STR_BTN_ACT_TOGGLE_BLE_REMOTE, Needs::BleRadio},
     {S::BTN_LIGHT_TOGGLE, StrId::STR_BTN_ACT_LIGHT_TOGGLE, Needs::Light},
     {S::BTN_LIGHT_BRIGHTER, StrId::STR_BTN_ACT_LIGHT_BRIGHTER, Needs::Light},
@@ -95,12 +95,15 @@ struct Caps {
   bool light = false;
   bool warmLight = false;
   bool bleRadio = false;
+  bool canDisableTouch = true;
 };
 
 constexpr bool offered(const Needs needs, const Caps caps) {
   switch (needs) {
     case Needs::Nothing:
       return true;
+    case Needs::CanDisableTouch:
+      return caps.canDisableTouch;
     case Needs::Light:
       return caps.light;
     case Needs::WarmLight:

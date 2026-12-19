@@ -1,0 +1,4 @@
+add_executable(TxtChapterRulesTest TxtChapterRulesTest.cpp)
+target_link_libraries(TxtChapterRulesTest PRIVATE crosspoint_test_common GTest::gtest_main)
+target_include_directories(TxtChapterRulesTest PRIVATE ${REPO_ROOT}/lib/Txt)
+gtest_discover_tests(TxtChapterRulesTest)

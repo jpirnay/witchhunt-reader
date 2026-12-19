@@ -50,6 +50,8 @@ BOARDS = {
     "x4pro": ("firmware-x4pro.bin", "full-install-x4pro.bin"),
     "lilygo": ("firmware-lilygo.bin", "full-install-lilygo.bin"),
     "murphy": ("firmware-murphy.bin", "full-install-murphy.bin"),
+    "murphy_m4": ("firmware-murphy_m4.bin", "full-install-murphy_m4.bin"),
+    "xuegao": ("firmware-xuegao.bin", "full-install-xuegao.bin"),
     "picco": ("firmware-picco.bin", "full-install-picco.bin"),
     "x4c": ("firmware-x4c.bin", "full-install-x4c.bin"),
     "eego_a4": ("firmware-eego_a4.bin", "full-install-eego_a4.bin"),
@@ -62,28 +64,6 @@ FULL_RELEASES = 5
 PRE_RELEASES = 3
 # GitHub Pages refuses a site larger than 1 GB. A release with full images is about 60 MB.
 SITE_LIMIT = 1_000_000_000
-
-# Display labels, hyphenation-pack aliases and BCP-47 locale hints where a pack folder's suffix
-# differs from a plain language name or ISO 639-1 code (e.g. Language-PortugueseBR -> po.cplang
-# shares Hyphenation-Portuguese -> hyph-pt.cphyph; Language-Slovenian -> si.cplang pairs with
-# Hyphenation-Slovenian -> hyph-sl.cphyph).
-PACK_LABELS = {
-    "ChineseSimplified": "Chinese (Simplified)",
-    "ChineseTraditional": "Chinese (Traditional)",
-    "PortugueseBR": "Portuguese (Brazil)",
-    "PortuguesePT": "Portuguese (Portugal)",
-}
-PACK_HYPH_ALIAS = {
-    "PortugueseBR": "Portuguese",
-    "PortuguesePT": "Portuguese",
-}
-PACK_LOCALES = {
-    "ChineseSimplified": ["zh-cn", "zh-hans", "zh"],
-    "ChineseTraditional": ["zh-tw", "zh-hk", "zh-mo", "zh-hant"],
-    "PortugueseBR": ["pt-br"],
-    "PortuguesePT": ["pt-pt", "pt"],
-    "Slovenian": ["sl"],
-}
 
 
 def describe(path, published):
@@ -174,74 +154,6 @@ def stage_release(assets, out, info, csv_path):
     return entry
 
 
-def stage_packs(out, fonts_dir=None):
-    """Copies UI language (.cplang) and hyphenation (.cphyph) packs from assets/sd-fonts/ into
-    <out>/packs/ and returns the list for releases.json, sorted by display label."""
-    fonts_dir = fonts_dir or os.path.join(ROOT, "assets", "sd-fonts")
-    if not os.path.isdir(fonts_dir):
-        return []
-    lang_out = os.path.join(out, "packs", "lang")
-    hyph_out = os.path.join(out, "packs", "hyphenation")
-    ui_packs = {}
-    for folder in sorted(glob.glob(os.path.join(fonts_dir, "Language-*"))):
-        if not os.path.isdir(folder):
-            continue
-        files = sorted(glob.glob(os.path.join(folder, "*.cplang")))
-        if not files:
-            continue
-        os.makedirs(lang_out, exist_ok=True)
-        name = os.path.basename(folder)[len("Language-"):]
-        fname = os.path.basename(files[0])
-        shutil.copy2(files[0], os.path.join(lang_out, fname))
-        ui_packs[name] = dict(
-            describe(files[0], "packs/lang/" + fname),
-            name=fname,
-            dest="/.crosspoint/lang/" + fname,
-        )
-
-    hyph_packs = {}
-    for folder in sorted(glob.glob(os.path.join(fonts_dir, "Hyphenation-*"))):
-        if not os.path.isdir(folder):
-            continue
-        files = sorted(glob.glob(os.path.join(folder, "*.cphyph")))
-        if not files:
-            continue
-        os.makedirs(hyph_out, exist_ok=True)
-        name = os.path.basename(folder)[len("Hyphenation-"):]
-        fname = os.path.basename(files[0])
-        shutil.copy2(files[0], os.path.join(hyph_out, fname))
-        hyph_packs[name] = dict(
-            describe(files[0], "packs/hyphenation/" + fname),
-            name=fname,
-            dest="/.crosspoint/hyphenation/" + fname,
-        )
-
-    aliased_hyph = set(PACK_HYPH_ALIAS.values())
-    names = sorted(
-        set(ui_packs) | {n for n in hyph_packs if n not in aliased_hyph},
-        key=lambda n: PACK_LABELS.get(n, n).lower(),
-    )
-    entries = []
-    for name in names:
-        ui = ui_packs.get(name)
-        hyph = hyph_packs.get(PACK_HYPH_ALIAS.get(name, name))
-        if name in PACK_LOCALES:
-            locales = list(PACK_LOCALES[name])
-        elif ui:
-            locales = [os.path.splitext(ui["name"])[0].lower()]
-        else:
-            stem = os.path.splitext(hyph["name"])[0].lower()
-            locales = [stem[len("hyph-"):] if stem.startswith("hyph-") else stem]
-        entries.append({
-            "id": name,
-            "label": PACK_LABELS.get(name, name),
-            "locales": locales,
-            "ui": ui,
-            "hyph": hyph,
-        })
-    return entries
-
-
 def copy_page(out):
     if os.path.exists(out):
         shutil.rmtree(out)
@@ -253,7 +165,7 @@ def copy_page(out):
             shutil.copy2(src, os.path.join(out, name))
 
 
-def write_index(out, entries, packs=None):
+def write_index(out, entries):
     folders = [release_dir(e["tag"]) for e in entries]
     if len(set(folders)) != len(folders):
         sys.exit("stage_flasher_site: two tags share a site folder: %s" % ", ".join(folders))
@@ -264,14 +176,13 @@ def write_index(out, entries, packs=None):
     index = {
         "staged": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "releases": entries,
-        "packs": packs or [],
     }
     with open(os.path.join(out, "releases.json"), "w", encoding="utf-8") as f:
         json.dump(index, f, indent=2)
         f.write("\n")
-    print("staged %d release(s) and %d language pack(s) in %s, %.1f MB: %s" % (
-        len(entries), len(packs or []), out, total / 1e6,
-        ", ".join(e["tag"] + (" (pre)" if e["prerelease"] else "") for e in entries)))
+    print("staged %d release(s) in %s, %.1f MB: %s" % (len(entries), out, total / 1e6,
+                                                       ", ".join(e["tag"] + (" (pre)" if e["prerelease"] else "")
+                                                                 for e in entries)))
 
 
 def gh(*args):
@@ -336,7 +247,6 @@ def main():
         sys.exit(1)
 
     copy_page(args.out)
-    packs = stage_packs(args.out)
     if args.github:
         entries = stage_github(args.github, args.out)
     else:
@@ -348,7 +258,7 @@ def main():
             "published": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         entries = [stage_release(args.assets, args.out, info, lambda: os.path.join(ROOT, "partitions.csv"))]
-    write_index(args.out, entries, packs)
+    write_index(args.out, entries)
 
 
 if __name__ == "__main__":

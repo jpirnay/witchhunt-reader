@@ -160,6 +160,19 @@ fui::ListProps UiListActivity::listProps(UiScreen& screen) const {
   props.inputMask = fui::InputTouch;
   props.labelText = screen.theme().bodyText;
   props.labelText.maxLines = 2;
+  if (SETTINGS.uiTheme == CrossPointSettings::INX) {
+    props.rowHeight = UITheme::getInstance().getMetrics().listRowHeight;
+    props.rowGap = 0;
+    props.rowRadius = 0;
+    props.rowInset = 0;
+    props.sidePadding = 20;
+    props.separatorPaint = fui::Paint::dither(fui::Color::DarkGray);
+    props.rowStyles = fui::defaultListRowStyles();
+    props.rowStyles.normal.background = fui::Paint::none();
+    props.rowStyles.selected.background = fui::Paint::solid(fui::Color::Black);
+    props.rowStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
+    props.rowStyles.selected.radius = 0;
+  }
   return props;
 }
 
@@ -273,6 +286,7 @@ void UiListActivity::render(RenderLock&&) {
   publishListWindow();
   afterUiRender();
   drawFooter();
+  drawInxNavigation();
   renderer.displayBuffer();
 }
 

@@ -314,6 +314,16 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
         static_cast<EpubReaderMenuActivity*>(ctx)->pendingGuideDotsOverride = threeStateOverrideFromSlot(v);
       }));
 
+  // Reading line style is a global reader aid, available without leaving the book.
+  settingsItems.push_back(SettingInfo::Enum(StrId::STR_READING_LINES, &CrossPointSettings::readingLineStyle,
+                         {StrId::STR_STATE_OFF, StrId::STR_LINE_SOLID, StrId::STR_LINE_SHORT, StrId::STR_LINE_MEDIUM,
+                          StrId::STR_LINE_LONG, StrId::STR_LINE_DOTS, StrId::STR_LINE_WAVE}, "readingLineStyle", StrId::STR_CAT_READER));
+  settingsItems.push_back(SettingInfo::Toggle(StrId::STR_READING_LINES_FOLLOW_TEXT, &CrossPointSettings::readingLinesFollowText,
+                           "readingLinesFollowText", StrId::STR_CAT_READER));
+  settingsItems.push_back(SettingInfo::readingLineOffsetSetting());
+  settingsItems.push_back(SettingInfo::Toggle(StrId::STR_TILT_PAGE_TURN, &CrossPointSettings::tiltPageTurn,
+                         "tiltPageTurn", StrId::STR_CAT_READER));
+
   // Paragraph alignment: default(-1) + the 5 global options
   settingsItems.push_back(SettingInfo::DynamicEnumCtx(
                               StrId::STR_PARA_ALIGNMENT,

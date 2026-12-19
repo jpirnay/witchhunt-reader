@@ -37,6 +37,9 @@ struct HomeWidgetData {
   int low = 0;
   int weatherCode = 0;
   bool isDay = true;
+  bool localEnvironmentKnown = false;
+  int localTemperatureTenths = 0;
+  int localHumidity = 0;
 
   // ---- The pictures: the file each Picture widget shows ----
   std::string pictures[HomeTilesLayout::kMaxPictures];

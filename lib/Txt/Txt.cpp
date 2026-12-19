@@ -30,6 +30,29 @@ bool Txt::load() {
   }
 
   fileSize = file.size();
+  // Skip ASCII-only prefixes. A legacy Chinese text typically diverges from UTF-8
+  // within its first few characters. Carry continuation state across reads.
+  uint8_t sample[512];
+  unsigned remaining = 0, nonAscii = 0;
+  size_t scanned = 0;
+  while (scanned < fileSize && nonAscii < 256 && !gbk) {
+    const int n = file.read(sample, sizeof(sample));
+    if (n <= 0) return false;
+    scanned += n;
+    for (int i = 0; i < n; ++i) {
+      const unsigned b = sample[i];
+      if (remaining) {
+        if ((b & 0xc0) != 0x80) { gbk = true; break; }
+        --remaining;
+      } else if (b >= 128) {
+        ++nonAscii;
+        if (b >= 0xc2 && b <= 0xdf) remaining = 1;
+        else if (b >= 0xe0 && b <= 0xef) remaining = 2;
+        else if (b >= 0xf0 && b <= 0xf4) remaining = 3;
+        else { gbk = true; break; }
+      }
+    }
+  }
   file.close();
 
   loaded = true;

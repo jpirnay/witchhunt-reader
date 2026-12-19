@@ -31,6 +31,7 @@ class WeatherActivity final : public Activity {
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
+  InxNavigation::Tab inxTab() const override { return InxNavigation::Tab::Apps; }
 
  private:
   ButtonNavigator buttonNavigator;
@@ -51,9 +52,9 @@ class WeatherActivity final : public Activity {
   void saveSleepImage();
 
   // The forecast from `left` to the right edge: the screen passes the button hints' width, the sleep image a margin.
-  void drawForecast(int left);
-  int drawCurrentConditions(int left, int right);
-  int drawPlaceAndDate(int left, int right, int placeFontId);
+  void drawForecast(int left, int topInset = 0, int bottomInset = 0);
+  int drawCurrentConditions(int left, int right, int topInset);
+  int drawPlaceAndDate(int left, int right, int placeFontId, int topInset);
   int drawDays(int left, int right, int top);
   void drawDetails(int x, int y, int w, int h);
   void drawHourlyGraph(int x, int y, int w, int h);

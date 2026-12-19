@@ -15,6 +15,7 @@
 #include "FileBrowserModel.h"
 #include "LibraryTab.h"
 #include "RecentBooksStore.h"
+#include "CrossPointSettings.h"
 #include "components/CoverGridLayout.h"
 #include "components/themes/BaseTheme.h"
 
@@ -53,11 +54,21 @@ class FileBrowserActivity final : public UiListActivity {
   FileBrowserModel model;
 
   std::string focusName;  // entry to select on first load (e.g. the file just returned from)
+  struct InxFlowStats {
+    bool known = false;
+    uint32_t totalSeconds = 0;
+    uint32_t sessions = 0;
+    int64_t lastReadEpoch = 0;
+  } inxFlowStats;
+  std::string inxFlowStatsPath;
 
   // What a book row says instead of its filename, in the Details list and the Covers grid alike.
   BookRowResolver bookRows;
 
   uint8_t chosenView() const;
+  bool inxRecentList() const;
+  bool inxFileGrid() const;
+  void refreshInxFlowStats();
   bool detailsView() const;
   bool coversView() const;
   bool offersViewChoice() const;
@@ -78,12 +89,16 @@ class FileBrowserActivity final : public UiListActivity {
   const char* indexingSubtitle() const;
   void afterUiRender() override;
   void drawCoverGrid();
-  void drawCoverCell(int index, int x, int y, const CoverGridLayout::Layout& cells, bool selected);
+  void drawInxRecentList();
+  void drawInxFileGrid();
+  void drawCoverCell(int index, int x, int y, const CoverGridLayout::Layout& cells, bool selected,
+                     bool iconsOnly = false, bool hideLabels = false);
   enum class CoverThumb : uint8_t { Drawn, NoCover, Missing };
   CoverThumb drawCoverThumb(const std::string& bookPath, int x, int y, int tw, int th, Rect& drawn);
   void drawTitleCard(const std::string& title, const Rect& card);
   void drawFolderCard(const Rect& card, int books);
   bool handleCoverTouch();
+  bool handleInxFileGridTouch();
 
   // Making the covers the page on screen lacks. The render task flags a cell drawn without its
   // thumbnail; loop() then works through that page's books one at a time in short bursts, in the
@@ -175,6 +190,13 @@ class FileBrowserActivity final : public UiListActivity {
   void startActivityForResult(std::unique_ptr<Activity>&& activity, ActivityResultHandler resultHandler) override;
 
   // The mode a Library tab lists.
+  InxNavigation::Tab inxTab() const override {
+    if (model.getMode() == Mode::Recents) return InxNavigation::Tab::Recent;
+    if (SETTINGS.uiTheme == CrossPointSettings::INX && model.getMode() == Mode::AllFiles)
+      return InxNavigation::Tab::Library;
+    if (!libraryTabs()) return InxNavigation::Tab::None;
+    return InxNavigation::Tab::Library;
+  }
   static Mode modeFor(LibraryTab tab);
   // Authors: the author to open on entering, by hash (a return from one of its books).
   void openAuthorOnEnter(const uint32_t hash) {
@@ -183,6 +205,7 @@ class FileBrowserActivity final : public UiListActivity {
   }
 
  private:
+  void onSelectionChanged(int index) override;
   int listCount() const override;
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;

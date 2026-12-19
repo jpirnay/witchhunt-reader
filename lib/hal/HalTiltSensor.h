@@ -1,8 +1,10 @@
 #pragma once
 
 #include <Arduino.h>
+#include <BoardConfig.h>
 #include <Imu.h>
 
+#include "AccelTilt.h"
 #include "OrientationTracker.h"
 #include "TiltRate.h"
 
@@ -27,7 +29,10 @@ extern HalTiltSensor halTiltSensor;
 // SDK backend ported from crosspoint-reader (Justin Mitchell, @itsthisjustin): #2481 and 8fc2b6618.
 class HalTiltSensor {
   bool _present = false;    // the IMU answered begin()
-  bool _available = false;  // ... and has a gyro, which tilt page turns need
+  bool _available = false;  // the active board supports tilt page turns
+#if FREEINK_DEVICE_XUEGAO
+  AccelTilt _accelTilt;
+#endif
   Imu _imu;
 
   bool _tiltForwardEvent = false;

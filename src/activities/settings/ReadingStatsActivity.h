@@ -10,6 +10,7 @@
 // sparklines, and a web-frontend dashboard.
 class ReadingStatsActivity final : public Activity {
  public:
+  InxNavigation::Tab inxTab() const override { return InxNavigation::Tab::Statistics; }
   explicit ReadingStatsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
       : Activity("ReadingStats", renderer, mappedInput) {}
 

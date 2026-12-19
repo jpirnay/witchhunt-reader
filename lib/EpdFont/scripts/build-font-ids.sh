@@ -61,7 +61,9 @@ emit_synth_ids() {  # emit_synth_ids MACRO_PREFIX file_stem
   for pt in "${SYNTH_FONT_SIZES[@]}"; do
     files=()
     for style in "${READER_FONT_STYLES[@]}"; do
-      files+=("./${stem}_${SYNTH_FONT_MASTER}_$(echo "$style" | tr '[:upper:]' '[:lower:]').h")
+      local master=$SYNTH_FONT_MASTER
+      if (( pt < master )); then master=$((pt + 1)); fi
+      files+=("./${stem}_${master}_$(echo "$style" | tr '[:upper:]' '[:lower:]').h")
     done
     echo "#define ${macro}_${pt}_FONT_ID ($(synth_id "$pt" "${files[@]}"))"
   done

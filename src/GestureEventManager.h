@@ -65,6 +65,10 @@ class GestureEventManager {
   };
   bool consumeAction(CrossPointSettings::BUTTON_ACTION& action, Point& at, bool inReader, bool mirrorLeftRight = false,
                      LongPressSpot (*spotAt)(int x, int y) = nullptr);
+  bool consumeAction(CrossPointSettings::BUTTON_ACTION& action, bool inReader, bool mirrorLeftRight = false) {
+    Point at;
+    return consumeAction(action, at, inReader, mirrorLeftRight, nullptr);
+  }
 
  private:
   MappedInputManager& input;

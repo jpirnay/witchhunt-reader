@@ -27,9 +27,11 @@ export const BOARDS = [
   { id: "x4pro", label: "Xteink X4 Pro", chip: "ESP32-S3", reset: "watchdog" },
   { id: "lilygo", label: "LilyGo T5 S3", chip: "ESP32-S3", reset: "watchdog" },
   { id: "murphy", label: "Murphy M3", chip: "ESP32-S3", reset: "watchdog" },
+  { id: "murphy_m4", label: "Murphy M4", chip: "ESP32-S3", reset: "watchdog" },
+  { id: "xuegao", label: "雪糕 XueGao", chip: "ESP32-S3", reset: "watchdog" },
   { id: "picco", label: "BOOX Picco", chip: "ESP32-S3", reset: "watchdog" },
-  { id: "x4c", label: "Xteink X4 Classic", chip: "ESP32-S3", reset: "watchdog" },
-  { id: "eego_a4", label: "EEGO Reader A4", chip: "ESP32-S3", reset: "watchdog" },
+  { id: "x4c", label: "Xteink X4 Classic", chip: "ESP32-S3", reset: "watchdog", experimental: true },
+  { id: "eego_a4", label: "EEGO Reader A4", chip: "ESP32-S3", reset: "watchdog", experimental: true },
 ];
 
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
@@ -452,42 +454,4 @@ export function releaseOptions(releases, { boardId, showPre }) {
 export function bundleNameMatches(name, sha256Hex) {
   const m = /^web-([0-9a-f]{12})\.bin$/.exec(name);
   return !!m && sha256Hex.startsWith(m[1]);
-}
-
-// ---- Language and hyphenation packs -------------------------------------------------------------
-
-// Best matching pack id for the browser's preferred languages (`navigator.languages`), checking
-// each BCP-47 tag whole and then shorter by one subtag at a time (e.g. "pt-br" exact,
-// "de-AT" -> "de"). The middle step matters for Chinese: "zh-Hant-TW" has to stop at "zh-hant"
-// (Traditional) before the bare "zh" that Simplified claims. Falls back to the first offered pack
-// when none match (English is built in and has no pack).
-export function defaultPackId(packs, browserLanguages) {
-  if (!packs || !packs.length) return null;
-  const tags = (browserLanguages || [])
-    .filter(Boolean)
-    .map((l) => String(l).toLowerCase().replace(/_/g, "-"));
-  for (const tag of tags) {
-    const subtags = tag.split("-");
-    for (let n = subtags.length; n > 0; n--) {
-      const prefix = subtags.slice(0, n).join("-");
-      const match = packs.find((p) => (p.locales || []).includes(prefix));
-      if (match) return match.id;
-    }
-  }
-  return packs[0].id;
-}
-
-export function packOptionText(pack) {
-  if (pack.ui && pack.hyph) return `${pack.label} (UI + hyphenation)`;
-  if (pack.ui) return `${pack.label} (UI only)`;
-  if (pack.hyph) return `${pack.label} (hyphenation only)`;
-  return pack.label;
-}
-
-export function selectedPackEntries(pack, { ui, hyph }) {
-  if (!pack) return [];
-  const out = [];
-  if (ui && pack.ui) out.push({ kind: "ui", label: `${pack.label} UI`, ...pack.ui });
-  if (hyph && pack.hyph) out.push({ kind: "hyph", label: `${pack.label} hyphenation`, ...pack.hyph });
-  return out;
 }

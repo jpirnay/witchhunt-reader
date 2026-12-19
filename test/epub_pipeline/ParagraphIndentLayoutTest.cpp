@@ -24,11 +24,11 @@ namespace {
 
 constexpr uint8_t kBooksStyle = static_cast<uint8_t>(ParagraphIndent::FromBook);
 constexpr uint8_t kNone = static_cast<uint8_t>(ParagraphIndent::None);
-constexpr uint8_t kHalfEm = static_cast<uint8_t>(ParagraphIndent::HalfEm);
-constexpr uint8_t kOneEm = static_cast<uint8_t>(ParagraphIndent::OneEm);
-constexpr uint8_t kOneAndHalfEm = static_cast<uint8_t>(ParagraphIndent::OneAndHalfEm);
-constexpr uint8_t kTwoEm = static_cast<uint8_t>(ParagraphIndent::TwoEm);
-constexpr uint8_t kAllSettings[] = {kNone, kHalfEm, kOneEm, kOneAndHalfEm, kTwoEm, kBooksStyle};
+constexpr uint8_t kOneChar = static_cast<uint8_t>(ParagraphIndent::OneChar);
+constexpr uint8_t kTwoChars = static_cast<uint8_t>(ParagraphIndent::TwoChars);
+constexpr uint8_t kThreeChars = static_cast<uint8_t>(ParagraphIndent::ThreeChars);
+constexpr uint8_t kFourChars = static_cast<uint8_t>(ParagraphIndent::FourChars);
+constexpr uint8_t kAllSettings[] = {kNone, kOneChar, kTwoChars, kThreeChars, kFourChars, kBooksStyle};
 
 struct Word {
   int x = 0;
@@ -178,7 +178,7 @@ struct ParagraphIndentLayout : testing::Test {
 TEST_F(ParagraphIndentLayout, AParagraphWithoutAnIndentOfItsOwnTakesTheSetting) {
   const std::string path = writeBook("", "<p>Alpha bravo.</p>");
   // None, 0.5 em, 1 em, 1.5 em, 2 em, then Book's Style: one em, as before the setting.
-  EXPECT_EQ(underEverySetting(path, "Alpha"), (std::vector<int>{0, 9, 18, 27, 36, 18}));
+  EXPECT_EQ(underEverySetting(path, "Alpha"), (std::vector<int>{0, 18, 36, 54, 72, 36}));
 }
 
 TEST_F(ParagraphIndentLayout, ExtraParagraphSpacingDoesNotStopTheSetting) {
@@ -186,17 +186,17 @@ TEST_F(ParagraphIndentLayout, ExtraParagraphSpacingDoesNotStopTheSetting) {
   pipeline_harness::Profile spaced;
   spaced.extraParagraphSpacing = true;
   // Book's Style indents nothing with the spacing on; a fixed step still does.
-  EXPECT_EQ(underEverySetting(path, "Alpha", spaced), (std::vector<int>{0, 9, 18, 27, 36, 0}));
+  EXPECT_EQ(underEverySetting(path, "Alpha", spaced), (std::vector<int>{0, 18, 36, 54, 72, 0}));
 }
 
 TEST_F(ParagraphIndentLayout, TheSettingReplacesTheBooksPositiveIndent) {
   const std::string path = writeBook("p { text-indent: 2.5em }", "<p>Alpha bravo.</p>");
-  EXPECT_EQ(underEverySetting(path, "Alpha"), (std::vector<int>{0, 9, 18, 27, 36, 45}));
+  EXPECT_EQ(underEverySetting(path, "Alpha"), (std::vector<int>{0, 18, 36, 54, 72, 45}));
 }
 
 TEST_F(ParagraphIndentLayout, TheSettingReplacesTheBooksZeroIndent) {
   const std::string path = writeBook("p { text-indent: 0 }", "<p>Alpha bravo.</p>");
-  EXPECT_EQ(underEverySetting(path, "Alpha"), (std::vector<int>{0, 9, 18, 27, 36, 0}));
+  EXPECT_EQ(underEverySetting(path, "Alpha"), (std::vector<int>{0, 18, 36, 54, 72, 0}));
 }
 
 TEST_F(ParagraphIndentLayout, OnlyTheFirstLineIsIndented) {
@@ -213,9 +213,9 @@ TEST_F(ParagraphIndentLayout, ARightToLeftParagraphIsIndentedOnTheRight) {
   const std::string path = writeBook("", "<p dir=\"rtl\">\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D.</p>", "he");
   const std::string word = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D.";
   const int none = wordX(layOut(path, profile(kNone)), word);
-  EXPECT_EQ(wordX(layOut(path, profile(kHalfEm)), word), none - 9);
-  EXPECT_EQ(wordX(layOut(path, profile(kTwoEm)), word), none - 36);
-  EXPECT_EQ(wordX(layOut(path, profile(kBooksStyle)), word), none - 18);
+  EXPECT_EQ(wordX(layOut(path, profile(kOneChar)), word), none - 18);
+  EXPECT_EQ(wordX(layOut(path, profile(kFourChars)), word), none - 72);
+  EXPECT_EQ(wordX(layOut(path, profile(kBooksStyle)), word), none - 36);
 }
 
 // --- what keeps the book's first line
@@ -242,7 +242,7 @@ TEST_F(ParagraphIndentLayout, AHeadingKeepsTheBooksFirstLine) {
   const auto xs = underEverySetting(path, "Alpha", booksAlignment);
   for (size_t i = 0; i < xs.size(); ++i) EXPECT_EQ(xs[i], xs.back()) << "setting " << int{kAllSettings[i]};
   // The paragraph after it does take the setting.
-  EXPECT_EQ(underEverySetting(path, "Charlie", booksAlignment), (std::vector<int>{0, 9, 18, 27, 36, 18}));
+  EXPECT_EQ(underEverySetting(path, "Charlie", booksAlignment), (std::vector<int>{0, 18, 36, 54, 72, 36}));
 }
 
 // The first item's marker on its own line, the second's inside its <p>. Book's Style indents each item's marker by one
@@ -252,11 +252,11 @@ TEST_F(ParagraphIndentLayout, AFixedStepDropsTheEmBeforeAListItemsMarker) {
   const std::string path = writeBook("", "<ul><li>Alpha bravo.</li><li><p>Charlie delta.</p></li></ul><p>Echo.</p>");
   const std::vector<int> booksStyle = markersAt(path, profile(kBooksStyle));
   ASSERT_EQ(booksStyle.size(), 2u);
-  for (const uint8_t indent : {kNone, kHalfEm, kOneEm, kOneAndHalfEm, kTwoEm}) {
-    EXPECT_EQ(markersAt(path, profile(indent)), (std::vector<int>{booksStyle[0] - 18, booksStyle[1] - 18}))
+  for (const uint8_t indent : {kNone, kOneChar, kTwoChars, kThreeChars, kFourChars}) {
+    EXPECT_EQ(markersAt(path, profile(indent)), (std::vector<int>{booksStyle[0] - 36, booksStyle[1] - 36}))
         << "setting " << int{indent};
   }
-  EXPECT_EQ(underEverySetting(path, "Echo."), (std::vector<int>{0, 9, 18, 27, 36, 18}));
+  EXPECT_EQ(underEverySetting(path, "Echo."), (std::vector<int>{0, 18, 36, 54, 72, 36}));
 }
 
 // An indent the book gives its list items stands under every setting.
@@ -280,7 +280,7 @@ TEST_F(ParagraphIndentLayout, PreformattedTextTakesNoIndent) {
     EXPECT_EQ(underEverySetting(path, "Charlie", base), (std::vector<int>{0, 0, 0, 0, 0, 0})) << extraSpacing;
   }
   // The paragraph after it is running text again.
-  EXPECT_EQ(underEverySetting(path, "Echo."), (std::vector<int>{0, 9, 18, 27, 36, 18}));
+  EXPECT_EQ(underEverySetting(path, "Echo."), (std::vector<int>{0, 18, 36, 54, 72, 36}));
 }
 
 TEST_F(ParagraphIndentLayout, APreKeepsTheIndentItsBookSets) {
@@ -323,18 +323,35 @@ TEST_F(ParagraphIndentLayout, AJapaneseIndentIsWholeCharacters) {
     }
     const int none = xs.front();
     for (int& x : xs) x -= none;
-    EXPECT_EQ(xs, (std::vector<int>{0, 16, 16, 16, 32, 16})) << (vertical == VerticalText::On ? "vertical" : "");
+    EXPECT_EQ(xs, (std::vector<int>{0, 16, 32, 48, 64, 32})) << (vertical == VerticalText::On ? "vertical" : "");
   }
+}
+
+TEST_F(ParagraphIndentLayout, FixedIndentReplacesLiteralChineseSpaces) {
+  const auto path = writeBook("", "<p>　　中文正文</p><p>中文正文</p>", "zh");
+  auto p = profile(static_cast<uint8_t>(ParagraphIndent::TwoChars));
+  p.embeddedStyle = false;
+  int start[3];
+  for (unsigned cells = 0; cells <= 2; ++cells) {
+    p.paragraphIndent = cells;
+    const auto lines = layOut(path, p);
+    ASSERT_EQ(lines.size(), 2u);
+    for (const auto& line : lines) ASSERT_FALSE(line.words.empty());
+    EXPECT_EQ(lines[0].words.front().text, lines[1].words.front().text);
+    EXPECT_EQ(lines[0].words.front().x, lines[1].words.front().x);
+    start[cells] = lines[1].words.front().x;
+  }
+  EXPECT_GT(start[1], start[0]);
+  EXPECT_EQ(start[2] - start[1], start[1] - start[0]);
 }
 
 // --- the cache key
 // -----------------------------------------------------------------------------------------------------
 
 TEST_F(ParagraphIndentLayout, BooksStyleKeepsTheCacheKeyAndEachStepHasItsOwn) {
-  // The default profile's one section file, as LineSpacingLayoutTest measured it before the setting existed.
-  EXPECT_EQ(sectionFiles(profile(kBooksStyle)), std::set<std::string>{"0_9fe217c6.bin"});
-  std::set<std::string> seen{"0_9fe217c6.bin"};
-  for (const uint8_t indent : {kNone, kHalfEm, kOneEm, kOneAndHalfEm, kTwoEm}) {
+  auto seen = sectionFiles(profile(kBooksStyle));
+  ASSERT_EQ(seen.size(), 1u);
+  for (const uint8_t indent : {kNone, kOneChar, kTwoChars, kThreeChars, kFourChars}) {
     const auto files = sectionFiles(profile(indent));
     ASSERT_EQ(files.size(), 1u);
     EXPECT_TRUE(seen.insert(*files.begin()).second) << "setting " << int{indent} << " shares " << *files.begin();

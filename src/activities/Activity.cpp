@@ -1,3 +1,4 @@
+#include "CrossPointSettings.h"
 #include "Activity.h"
 
 #include "ActivityManager.h"
@@ -58,3 +59,8 @@ void Activity::startActivityForResult(std::unique_ptr<Activity>&& activity, Acti
 void Activity::setResult(ActivityResult&& result) { this->result = std::move(result); }
 
 void Activity::finish() { activityManager.popActivity(); }
+
+void Activity::drawInxNavigation() const {
+  if (SETTINGS.uiTheme == CrossPointSettings::INX && inxTab() != InxNavigation::Tab::None)
+    InxNavigation::draw(renderer, InxNavigation::bar(renderer), inxTab());
+}
