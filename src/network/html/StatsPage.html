@@ -63,13 +63,25 @@
     }
     /* Not "empty": the theme has an .empty class for empty states. */
     .sparkline .bar.no-reading { background: var(--border); min-height: 1px; }
+    /* A tap or click anywhere in a bar's column picks its day: a phone has no hover. */
+    .sparkline { cursor: pointer; }
+    .sparkline .bar.picked { outline: 2px solid var(--text-strong); outline-offset: 1px; }
     .sparkline-labels {
       display: flex;
       justify-content: space-between;
+      gap: 8px;
       font-size: 0.75rem;
       color: var(--text-muted);
       margin-top: 4px;
     }
+    .sparkline-labels .picked-day { text-align: center; }
+    .sparkline-labels .picked-day.has-pick { color: var(--text-strong); font-weight: 600; }
+
+    /* Time per day: newest first, each month headed by its total. */
+    .days-scroll { max-height: 360px; overflow-y: auto; }
+    .days-table td { padding-top: 6px; padding-bottom: 6px; }
+    .days-table tr.month td { padding-top: 14px; font-weight: 600; color: var(--text-strong); }
+    .days-table tr.month:first-child td { padding-top: 0; }
 
     /* Books table */
     .books-card { padding-bottom: 8px; }
@@ -172,8 +184,16 @@
       return "<1m";
     }
 
+    // A day index counts the reader's local calendar days from 1970-01-01, so read as a UTC date it
+    // is that very day, whatever the browser's time zone. Named in the browser's language.
+    function dayDate(dayIndex, options) {
+      return new Date(dayIndex * 86400000).toLocaleDateString(undefined, { timeZone: "UTC", ...options });
+    }
+    const DAY_NAME = { weekday: "short", month: "short", day: "numeric" };
+
     // Renders a 30-bar sparkline into `host` for the day window
     // [todayDayIndex - 29 .. todayDayIndex] using a map of dayIndex → seconds.
+    // A tap, click or hover on a bar's column names its day and time under the chart.
     function renderSparkline(host, daysMap, todayDayIndex, windowSize = 30) {
       host.innerHTML = "";
       const bars = document.createElement("div");
@@ -184,22 +204,72 @@
       for (let i = 0; i < windowSize; i++) {
         const d = todayDayIndex - (windowSize - 1 - i);
         const sec = d > 0 ? (daysMap[d] || 0) : 0;
-        series.push(sec);
+        series.push({ day: d, sec });
         if (sec > max) max = sec;
       }
-      for (const sec of series) {
+      const barEls = [];
+      for (const { day, sec } of series) {
         const bar = document.createElement("div");
         bar.className = sec > 0 ? "bar" : "bar no-reading";
         bar.style.height = sec > 0 ? `${Math.max(4, (sec / max) * 100)}%` : "2px";
-        bar.title = sec > 0 ? formatDuration(sec) : "no reading";
+        if (day > 0) bar.title = `${dayDate(day, DAY_NAME)}: ${sec > 0 ? formatDuration(sec) : "no reading"}`;
         bars.appendChild(bar);
+        barEls.push(bar);
       }
       host.appendChild(bars);
 
       const labels = document.createElement("div");
       labels.className = "sparkline-labels";
-      labels.innerHTML = `<span>${windowSize} days ago</span><span>today</span>`;
+      labels.innerHTML = `<span>${windowSize} days ago</span><span class="picked-day">Tap a bar for its day</span><span>today</span>`;
       host.appendChild(labels);
+
+      // The column under the pointer, not only the bar: a short bar is too small a target.
+      const readout = labels.querySelector(".picked-day");
+      const show = (clientX, pin) => {
+        const rect = bars.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const i = Math.min(windowSize - 1, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * windowSize)));
+        const { day, sec } = series[i];
+        if (day <= 0) return;
+        readout.textContent = `${dayDate(day, DAY_NAME)} · ${sec > 0 ? formatDuration(sec) : "no reading"}`;
+        readout.classList.add("has-pick");
+        if (pin) barEls.forEach((b, j) => b.classList.toggle("picked", j === i));
+      };
+      bars.addEventListener("click", e => show(e.clientX, true));
+      bars.addEventListener("mousemove", e => show(e.clientX, false));
+    }
+
+    // Every day the history holds, newest first, each month headed by its total. Null without one.
+    function buildDaysCard(globalDays) {
+      if (!globalDays || globalDays.length === 0) return null;
+      const card = document.createElement("section");
+      card.className = "card";
+      card.innerHTML = '<h2>Time per day</h2><div class="days-scroll"><table class="days-table"><tbody></tbody></table></div>';
+      const tbody = card.querySelector("tbody");
+      const newestFirst = [...globalDays].sort((a, b) => b[0] - a[0]);
+      const monthOf = day => dayDate(day, { month: "long", year: "numeric" });
+      let month = null;
+      let monthTotalCell = null;
+      let monthTotal = 0;
+      for (const [day, sec] of newestFirst) {
+        const name = monthOf(day);
+        if (name !== month) {
+          if (monthTotalCell) monthTotalCell.textContent = formatDuration(monthTotal);
+          month = name;
+          monthTotal = 0;
+          const head = document.createElement("tr");
+          head.className = "month";
+          head.innerHTML = `<td>${escapeHtml(name)}</td><td class="num"></td>`;
+          monthTotalCell = head.lastElementChild;
+          tbody.appendChild(head);
+        }
+        monthTotal += sec;
+        const row = document.createElement("tr");
+        row.innerHTML = `<td>${escapeHtml(dayDate(day, DAY_NAME))}</td><td class="num">${formatDuration(sec)}</td>`;
+        tbody.appendChild(row);
+      }
+      if (monthTotalCell) monthTotalCell.textContent = formatDuration(monthTotal);
+      return card;
     }
 
     // Format a unix epoch as relative-or-date (matches the on-device formatter).
@@ -284,6 +354,10 @@
         for (const [day, sec] of data.globalDays) daysMap[day] = sec;
         renderSparkline(sparkCard.querySelector("#global-spark"), daysMap, data.todayDayIndex);
       }
+
+      // ---- Time per day card ----
+      const daysCard = buildDaysCard(data.globalDays);
+      if (daysCard) content.appendChild(daysCard);
 
       // ---- Books card ----
       const booksCard = document.createElement("section");
