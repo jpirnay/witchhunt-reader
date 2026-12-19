@@ -9,6 +9,7 @@
 #include <iterator>
 
 #include "ReadingStatsBookDetailActivity.h"
+#include "components/BookProgressPresentation.h"
 #include "components/UITheme.h"
 #include "util/ListRowCache.h"
 
@@ -24,22 +25,6 @@ static_assert(std::size(kTabLabels) == std::size(kTabOrders), "a label and an or
 
 // The tab the list was last left on: reopening the list in the same session returns to it.
 int lastTab = 0;
-
-// Same compact format as the main stats screen ("1h 05m", "3m 07s", "42s") — kept inline rather
-// than shared via a header to keep this slice's footprint small. If a third caller appears we'll
-// lift it into a util.
-void formatDuration(const uint32_t totalSeconds, char* out, const size_t outSize) {
-  const uint32_t h = totalSeconds / 3600;
-  const uint32_t m = (totalSeconds % 3600) / 60;
-  const uint32_t s = totalSeconds % 60;
-  if (h > 0) {
-    snprintf(out, outSize, "%uh %02um", h, m);
-  } else if (m > 0) {
-    snprintf(out, outSize, "%um %02us", m, s);
-  } else {
-    snprintf(out, outSize, "%us", s);
-  }
-}
 
 }  // namespace
 
@@ -207,7 +192,7 @@ void ReadingStatsBookListActivity::provideRow(void* ctx, const uint16_t index, f
   }
   // The author, when known; without one the row is a single line.
   if (!row->author.empty()) item.subtitle = row->author.c_str();
-  formatDuration(row->totalSeconds, self->valueBuf_, sizeof(self->valueBuf_));
+  BookProgressPresentation::formatReadingDuration(row->totalSeconds, self->valueBuf_, sizeof(self->valueBuf_));
   item.value = self->valueBuf_;
 }
 
