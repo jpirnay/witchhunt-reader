@@ -2,7 +2,9 @@
 
 #include <FlashLangPartition.h>
 #include <GfxRenderer.h>
+#include <HalDisplay.h>
 #include <I18n.h>
+#include <Uc8253X3Diag.h>
 
 #include <algorithm>
 
@@ -29,6 +31,15 @@ static constexpr bool kExperimentalBoard = false;
 // keeping switchable: this row is what identified the BQ27220 FC false positive
 // that was silently disabling light sleep on X3 (see HalGPIO::isUsbElectricalConnected).
 #define SHOW_SLEEP_DIAGNOSTICS 0
+
+// TEST BUILD for #1180, not for merge: a VCOM code as volts, "-1.90".
+static std::string vcomVolts(const uint8_t code) {
+  const int mv = freeink::vcomCodeToMillivolts(code);
+  const int magnitude = mv < 0 ? -mv : mv;
+  char buf[12];
+  snprintf(buf, sizeof(buf), "%s%d.%02d", mv < 0 ? "-" : "", magnitude / 1000, (magnitude % 1000) / 10);
+  return buf;
+}
 
 // The unit for values up to `maxBytes`, and its size as a shift (byte_size::KB, MB, GB; 0 for bytes).
 static const char* pickUnit(uint64_t maxBytes, unsigned& outShift) {
@@ -196,6 +207,24 @@ void SystemInformationActivity::loop() {
       sdLoadRequested_ = true;
       requestUpdate();
     }
+    return;
+  }
+
+  // TEST BUILD for #1180, not for merge. With the card's numbers shown, Confirm measures the X3 panel's VCOM three
+  // times and reads its temperature: about 15 to 30 s on this task, with the page showing it is measuring. The panel
+  // flashes; the driver's next paint is a full sync, which this page's repaint is.
+  if (freeink::x3VcomDiag().supported && mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
+    {
+      RenderLock lock(*this);
+      vcomMeasuring_ = true;
+    }
+    requestUpdateAndWait();
+    display.refreshVcom();
+    {
+      RenderLock lock(*this);
+      vcomMeasuring_ = false;
+    }
+    requestUpdate();
   }
 }
 
@@ -286,6 +315,36 @@ void SystemInformationActivity::render(RenderLock&&) {
   // The profile, not just "X3"/"X4": the per-batch panel variants select different
   // sibling profiles, and that distinction is what makes two field reports comparable.
   drawRow(tr(STR_DIAG_BOARD_PROFILE), status.boardProfile);
+
+  // TEST BUILD for #1180, not for merge: what the X3 panel's VCOM auto-measure and temperature sensor read, for a
+  // photograph. English only, like the other diagnostic values.
+  const freeink::X3VcomDiag& vcom = freeink::x3VcomDiag();
+  if (vcom.supported) {
+    drawSection("Panel (#1180 test)", vcom.measured && !vcomMeasuring_ ? 5 : 2);
+    char setCode[8];
+    snprintf(setCode, sizeof(setCode), "0x%02X", vcom.setVcom);
+    drawRow("VCOM set", std::string(setCode) + " (" + vcomVolts(vcom.setVcom) + " V)");
+    if (vcomMeasuring_) {
+      drawRow("VCOM measured", "measuring, 15-30 s");
+    } else if (!vcom.measured) {
+      drawRow("VCOM measured", sdStatusReady_ ? "Confirm: measure" : "Confirm twice");
+    } else {
+      char codes[24];
+      snprintf(codes, sizeof(codes), "0x%02X 0x%02X 0x%02X", vcom.readings[0], vcom.readings[1], vcom.readings[2]);
+      drawRow("VCOM measured", codes);
+      drawRow("", vcomVolts(vcom.readings[0]) + " " + vcomVolts(vcom.readings[1]) + " " + vcomVolts(vcom.readings[2]) +
+                      " V");
+      char times[24];
+      snprintf(times, sizeof(times), "%u %u %u ms", static_cast<unsigned>(vcom.runMs[0]),
+               static_cast<unsigned>(vcom.runMs[1]), static_cast<unsigned>(vcom.runMs[2]));
+      drawRow("Measure time", times);
+      char temp[40];
+      snprintf(temp, sizeof(temp), "%d / %d C (%02X%02X %02X%02X)", static_cast<int8_t>(vcom.tempBefore[0]),
+               static_cast<int8_t>(vcom.tempAfter[0]), vcom.tempBefore[0], vcom.tempBefore[1], vcom.tempAfter[0],
+               vcom.tempAfter[1]);
+      drawRow("Panel temp", temp);
+    }
+  }
 
   drawSection(tr(STR_SEC_CHIP), 2);
   drawRow(tr(STR_CHIP), status.chipVersion);
@@ -426,8 +485,10 @@ void SystemInformationActivity::render(RenderLock&&) {
     renderer.drawImage(Logo120, logoX, logoY, kLogoSize, kLogoSize);
   }
 
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), sdStatusReady_ ? "" : tr(STR_UPDATE),
-                                            paged ? tr(STR_PREV) : "", paged ? tr(STR_NEXT) : "");
+  // TEST BUILD for #1180: Confirm measures the panel once the card's numbers are in.
+  const char* confirmLabel = !sdStatusReady_ ? tr(STR_UPDATE) : (vcom.supported && !vcomMeasuring_ ? "Measure" : "");
+  const auto labels =
+      mappedInput.mapLabels(tr(STR_BACK), confirmLabel, paged ? tr(STR_PREV) : "", paged ? tr(STR_NEXT) : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   renderer.displayBuffer();
