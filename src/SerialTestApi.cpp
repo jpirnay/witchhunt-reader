@@ -7,6 +7,7 @@
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <Uc8253X3Diag.h>
 
 #include <algorithm>
 #include <atomic>
@@ -2333,6 +2334,20 @@ void cmdBle(const std::string_view arg) {
 #endif
 
 void cmdLab(std::string_view arg) {
+  if (arg.substr(0, 5) == "VCOM:") {
+    // TEST BUILD for #1180, not for merge: the X3's VCOM_DC from the serial line, for the codes System Information's
+    // side keys do not offer: a mismatch provoked on a matched panel. The driver writes it at the next refresh, which
+    // it makes a full sync. RAM only, like the side keys.
+    uint8_t code = 0;
+    if (!freeink::x3VcomDiag().supported) return static_cast<void>(reply("LAB_ERROR:no X3 panel"));
+    if (arg.size() != 7 || !ascii_parse::hexBytes(arg.data() + 5, &code, 1))
+      return static_cast<void>(reply("LAB_ERROR:bad vcom"));
+    if (code < freeink::kX3VcomMin || code > freeink::kX3VcomMax)
+      return static_cast<void>(reply("LAB_ERROR:vcom out of range"));
+    freeink::x3RequestVcom(code);
+    return static_cast<void>(
+        replyf("LAB_OK:vcom 0x%02X (%d mV) at the next refresh", code, freeink::vcomCodeToMillivolts(code)));
+  }
   if (arg.substr(0, 4) == "LUT:") {
     const std::string_view hex = arg.substr(4);
     if (hex.empty() || hex.size() % 2 != 0 || hex.size() / 2 > lab::kLutCapacity)

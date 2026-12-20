@@ -245,7 +245,7 @@ void SystemInformationActivity::loop() {
   }
 
   // TEST BUILD for #1180, not for merge. With the card's numbers shown, Confirm measures the X3 panel's VCOM three
-  // times at 5 s, once at 3 s and once at 10 s, and reads its temperature: about 30 s on this task, with the page
+  // times at 10 s, once at 3 s and once at 5 s, and reads its temperature: about 45 s on this task, with the page
   // showing it is measuring. The panel flashes; the driver's next paint is a full sync, which this page's repaint is.
   if (freeink::x3VcomDiag().supported && mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
     {
@@ -354,34 +354,36 @@ void SystemInformationActivity::render(RenderLock&&) {
   // photograph. English only, like the other diagnostic values.
   const freeink::X3VcomDiag& vcom = freeink::x3VcomDiag();
   if (vcom.supported) {
-    drawSection("Panel (#1180 test)", vcom.measured && !vcomMeasuring_ ? 7 : 2);
+    drawSection("Panel (#1180 test)", vcom.measured && !vcomMeasuring_ ? 8 : 2);
     const uint8_t setVcom = vcomPicked_ != 0 ? vcomPicked_ : vcom.setVcom;
     char setCode[8];
     snprintf(setCode, sizeof(setCode), "0x%02X", setVcom);
     drawRow("VCOM set", std::string(setCode) + " (" + vcomVolts(setVcom) + " V)" +
-                            (setVcom == freeink::kX3StockVcom ? " stock" : "") + ", side keys");
+                            (setVcom == freeink::kX3StockVcom ? " stock" : ""));
     if (vcomMeasuring_) {
-      drawRow("VCOM measured", "measuring, about 30 s");
+      drawRow("VCOM measured", "measuring, about 45 s");
     } else if (!vcom.measured) {
       drawRow("VCOM measured", sdStatusReady_ ? "Confirm: measure" : "Confirm twice");
     } else {
       char codes[32];
       snprintf(codes, sizeof(codes), "0x%02X 0x%02X 0x%02X at 0x%02X", vcom.readings[0], vcom.readings[1],
                vcom.readings[2], vcom.measuredAt);
-      drawRow("VCOM measured", codes);
+      drawRow("VCOM 10 s", codes);
       drawRow("", vcomVolts(vcom.readings[0]) + " " + vcomVolts(vcom.readings[1]) + " " + vcomVolts(vcom.readings[2]) +
                       " V");
       char median[40];
       snprintf(median, sizeof(median), "0x%02X (%s V) %s", vcom.median, vcomVolts(vcom.median).c_str(),
-               vcom.usable() ? "usable"
-               : !vcom.agree ? "not usable: spread"
-               : !vcom.timed ? "not usable: time"
-                             : "not usable: range");
+               // What fits beside the value: "ok", or the check it failed.
+               vcom.usable() ? "ok"
+               : !vcom.agree ? "spread"
+               : !vcom.timed ? "time"
+                             : "range");
       drawRow("Median", median);
-      char others[40];
-      snprintf(others, sizeof(others), "0x%02X / 0x%02X (%u / %u ms)", vcom.reading3s, vcom.reading10s,
-               static_cast<unsigned>(vcom.run3sMs), static_cast<unsigned>(vcom.run10sMs));
-      drawRow("3 s / 10 s", others);
+      char shorter[24];
+      snprintf(shorter, sizeof(shorter), "0x%02X (%s V)", vcom.reading3s, vcomVolts(vcom.reading3s).c_str());
+      drawRow("VCOM 3 s", shorter);
+      snprintf(shorter, sizeof(shorter), "0x%02X (%s V)", vcom.reading5s, vcomVolts(vcom.reading5s).c_str());
+      drawRow("VCOM 5 s", shorter);
       char times[24];
       snprintf(times, sizeof(times), "%u %u %u ms", static_cast<unsigned>(vcom.runMs[0]),
                static_cast<unsigned>(vcom.runMs[1]), static_cast<unsigned>(vcom.runMs[2]));
