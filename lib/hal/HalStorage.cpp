@@ -52,6 +52,13 @@ namespace {
 // its pictures, its sections and every page turn. fonts and hyphenation are looked in once at an open and found from
 // the root: held, each would push the book's folder out, and the next lookup there would walk to it again.
 //
+// A book's folder found missing is remembered as missing, until something may have made it: a first open asks after the
+// folder a dozen times before load() makes it (its caches, the cipher marker in front of each open, its language), and
+// each ask walked all of /.crosspoint, about 100 ms on an X3 whose /.crosspoint held 299 entries. Whatever makes
+// something from the root at or above the folder, or inside it, forgets it (forgetIfInside), as do forget() and with it
+// a mount, sleep and a USB Drive session. A folder made by mkdir is held at once, through the handle the mkdir leaves
+// open: found again from the root, the newest of /.crosspoint's entries cost a walk of all of them.
+//
 // The handle is good only while its folder is where it was. Whatever may remove or move the folder, or one that holds
 // it, drops the handle first, under the storage lock: any rmdir or removeDir, a rename of the folder or of one above
 // it, a folder renamed through its own handle, a mount, sleep and a USB Drive session. Closed while its folder is still
@@ -75,23 +82,43 @@ class HeldFolder {
     const size_t len = folderLength(path);
     if (len == 0) return Lookup::Root;
     if (len != len_ || memcmp(path, path_, len) != 0) {
+      if (len == missingLen_ && memcmp(path, missing_, len) == 0) return Lookup::Missing;
       char name[kMaxPath + 1];
       memcpy(name, path, len);
       name[len] = '\0';
       FsFile opened = SDCard.open(name, O_RDONLY);
-      if (!opened.isOpen() || !opened.isDirectory()) return Lookup::Missing;
-      forget();
-      handle_ = std::move(opened);
-      memcpy(path_, name, len + 1);
-      len_ = static_cast<uint8_t>(len);
+      if (!opened.isOpen()) {
+        memcpy(missing_, name, len + 1);
+        missingLen_ = static_cast<uint8_t>(len);
+        return Lookup::Missing;
+      }
+      if (!opened.isDirectory()) return Lookup::Missing;  // a file: there, and asked for, exists() says so
+      hold(std::move(opened), name, len);
     }
     folder = &handle_;
     rest = path + len + 1;
     return Lookup::Held;
   }
 
+  // When `path` names a book's folder: makes it in /.crosspoint, holds it through the handle the mkdir leaves open,
+  // sets `made` to what the mkdir answered and returns true. Else, or without a /.crosspoint, false: nothing is made.
+  bool makeAndHold(const char* path, bool& made) {
+    const size_t len = folderItselfLength(path);
+    if (len == 0) return false;
+    FsFile parent = SDCard.open(kParent, O_RDONLY);
+    if (!parent.isOpen() || !parent.isDirectory()) return false;
+    forgetIfInside(path);
+    FsFile folder;
+    made = folder.mkdir(&parent, path + kParentLength + 1, false);
+    if (made) hold(std::move(folder), path, len);
+    return true;
+  }
+
   // Whether `path` names the held folder itself, spelled as it was found.
   bool isHeld(const char* path) const { return len_ != 0 && strncmp(path, path_, len_ + 1) == 0; }
+
+  // Whether `path` names the folder last found missing, spelled as it was looked for.
+  bool isMissing(const char* path) const { return missingLen_ != 0 && strncmp(path, missing_, missingLen_ + 1) == 0; }
 
   // Whether `path` lies inside the held folder, and the path below it. Opens nothing.
   bool holds(const char* path, const char*& rest) const {
@@ -101,24 +128,28 @@ class HeldFolder {
     return true;
   }
 
+  // Drops the held folder, and the one found missing.
   void forget() {
-    if (len_ == 0) return;
-    handle_.close();
-    len_ = 0;
-    path_[0] = '\0';
+    letGo();
+    forgetMissing();
   }
 
-  // Before `path` is moved: drops the held folder when `path` is the folder or one that holds it.
+  // Before `path` is moved: drops the held folder when `path` is the folder or one that holds it. A move away makes
+  // nothing where a folder was found missing; what it makes at its new path, cardRename asks forgetIfInside() about.
   void forgetIfAbove(const char* path) {
-    if (relationTo(path) == Relation::Above) forget();
+    if (relation(path, path_, len_) == Relation::Above) letGo();
   }
-  // Before something is made at `path` from the root: drops the held folder when `path` lies inside it.
+  // Before something is made at `path` from the root: drops the held folder when `path` lies inside it, and the one
+  // found missing when `path` is that folder, one above it or inside it.
   void forgetIfInside(const char* path) {
-    if (relationTo(path) == Relation::Inside) forget();
+    if (relation(path, path_, len_) == Relation::Inside) letGo();
+    if (relation(path, missing_, missingLen_) != Relation::Apart) forgetMissing();
   }
 
  private:
-  static constexpr size_t kMaxPath = 48;  // "/.crosspoint/epub_4294967295" is 28
+  static constexpr size_t kMaxPath = 48;             // "/.crosspoint/epub_4294967295" is 28
+  static constexpr char kParent[] = "/.crosspoint";  // the folder the books' folders are in
+  static constexpr size_t kParentLength = sizeof(kParent) - 1;
 
   // An absolute path without an empty, "." or ".." name in it: one whose folders can be told from its spelling.
   static bool plainPath(const char* path) {
@@ -136,14 +167,27 @@ class HeldFolder {
   // The length of "/.crosspoint/<kind>_<n>", a book's cache folder, when `path` is a plain path to something inside
   // it; else 0.
   static size_t folderLength(const char* path) {
-    constexpr char kRoot[] = "/.crosspoint/";
-    constexpr size_t kRootLength = sizeof(kRoot) - 1;
-    if (!plainPath(path) || strncmp(path, kRoot, kRootLength) != 0) return 0;
-    const char* name = path + kRootLength;
+    if (!inParent(path)) return 0;
+    const char* name = path + kParentLength + 1;
     const char* slash = strchr(name, '/');
     if (slash == nullptr || slash[1] == '\0' || !bookFolderName(name, slash)) return 0;
     const size_t len = static_cast<size_t>(slash - path);
     return len <= kMaxPath ? len : 0;
+  }
+
+  // The length of `path` when it is a plain path to a book's cache folder itself; else 0.
+  static size_t folderItselfLength(const char* path) {
+    if (!inParent(path)) return 0;
+    const char* name = path + kParentLength + 1;
+    const char* end = name + strlen(name);
+    if (strchr(name, '/') != nullptr || !bookFolderName(name, end)) return 0;
+    const size_t len = static_cast<size_t>(end - path);
+    return len <= kMaxPath ? len : 0;
+  }
+
+  // Whether `path` is a plain path to something in /.crosspoint.
+  static bool inParent(const char* path) {
+    return plainPath(path) && strncmp(path, kParent, kParentLength) == 0 && path[kParentLength] == '/';
   }
 
   // Lowercase letters, '_' and digits, as Epub, Txt and Xtc name their cache folders.
@@ -162,12 +206,12 @@ class HeldFolder {
     Inside,  // something inside the folder
   };
 
-  // Where `path` lies from the held folder, however its slashes and letter case are spelled: SdFat reads "//" as "/",
-  // and FAT compares names without case.
-  Relation relationTo(const char* path) const {
-    if (len_ == 0 || path == nullptr) return Relation::Apart;
+  // Where `path` lies from `folder`, however its slashes and letter case are spelled: SdFat reads "//" as "/", and FAT
+  // compares names without case.
+  static Relation relation(const char* path, const char* folder, const uint8_t folderLen) {
+    if (folderLen == 0 || path == nullptr) return Relation::Apart;
     const char* p = path;
-    const char* f = path_;
+    const char* f = folder;
     while (true) {
       while (*p == '/') ++p;
       while (*f == '/') ++f;
@@ -182,9 +226,31 @@ class HeldFolder {
     }
   }
 
+  void hold(FsFile&& handle, const char* path, const size_t len) {
+    letGo();
+    handle_ = std::move(handle);
+    memcpy(path_, path, len);
+    path_[len] = '\0';
+    len_ = static_cast<uint8_t>(len);
+  }
+
+  void letGo() {
+    if (len_ == 0) return;
+    handle_.close();
+    len_ = 0;
+    path_[0] = '\0';
+  }
+
+  void forgetMissing() {
+    missingLen_ = 0;
+    missing_[0] = '\0';
+  }
+
   FsFile handle_;
   char path_[kMaxPath + 1] = {};
   uint8_t len_ = 0;  // 0: none held
+  char missing_[kMaxPath + 1] = {};
+  uint8_t missingLen_ = 0;  // 0: none found missing
 };
 
 HeldFolder heldFolder;
@@ -209,7 +275,8 @@ FsFile cardOpen(const char* path, const oflag_t oflag) {
 }
 
 bool cardExists(const char* path) {
-  if (heldFolder.isHeld(path)) return true;  // its handle is open: it is there
+  if (heldFolder.isHeld(path)) return true;      // its handle is open: it is there
+  if (heldFolder.isMissing(path)) return false;  // looked for, not found, and nothing has made it since
   FsFile* folder = nullptr;
   const char* rest = nullptr;
   switch (heldFolder.find(path, folder, rest)) {
@@ -265,6 +332,8 @@ bool cardMkdir(const char* path, const bool pFlag) {
     FsFile made;
     return made.mkdir(folder, rest, pFlag);
   }
+  bool made = false;
+  if (heldFolder.makeAndHold(path, made)) return made;
   // From the root, which makes the folders above it too when pFlag asks for them.
   heldFolder.forgetIfInside(path);
   return SDCard.mkdir(path, pFlag);
