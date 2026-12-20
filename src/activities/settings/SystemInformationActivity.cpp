@@ -41,14 +41,16 @@ static std::string vcomVolts(const uint8_t code) {
   return buf;
 }
 
-// TEST BUILD for #1180, not for merge: the VCOM_DC codes the side keys step through: the stock value, the reporter's
-// two readings, and this panel's measured median once it is usable.
+// TEST BUILD for #1180, not for merge: the VCOM_DC codes the side keys step through: the stock value, this panel's
+// measured median once it is usable, and the reporter's two readings. The candidate a test compares with the stock
+// value (the median, else 0x1B) sits one step forward of it, so one press each way switches between the two.
 static uint8_t nextVcomChoice(const uint8_t current, const bool forward) {
   const freeink::X3VcomDiag& vcom = freeink::x3VcomDiag();
-  uint8_t choices[4] = {freeink::kX3StockVcom, 0x1B, 0x16, 0};
-  int count = 3;
-  if (vcom.usable() && std::find(choices, choices + count, vcom.median) == choices + count)
-    choices[count++] = vcom.median;
+  uint8_t choices[4] = {freeink::kX3StockVcom, 0, 0, 0};
+  int count = 1;
+  for (const uint8_t code : {vcom.usable() ? vcom.median : uint8_t{0}, uint8_t{0x1B}, uint8_t{0x16}}) {
+    if (code != 0 && std::find(choices, choices + count, code) == choices + count) choices[count++] = code;
+  }
   int at = static_cast<int>(std::find(choices, choices + count, current) - choices);
   if (at == count) at = 0;
   return choices[(at + (forward ? 1 : count - 1)) % count];
@@ -363,8 +365,9 @@ void SystemInformationActivity::render(RenderLock&&) {
     } else if (!vcom.measured) {
       drawRow("VCOM measured", sdStatusReady_ ? "Confirm: measure" : "Confirm twice");
     } else {
-      char codes[24];
-      snprintf(codes, sizeof(codes), "0x%02X 0x%02X 0x%02X", vcom.readings[0], vcom.readings[1], vcom.readings[2]);
+      char codes[32];
+      snprintf(codes, sizeof(codes), "0x%02X 0x%02X 0x%02X at 0x%02X", vcom.readings[0], vcom.readings[1],
+               vcom.readings[2], vcom.measuredAt);
       drawRow("VCOM measured", codes);
       drawRow("", vcomVolts(vcom.readings[0]) + " " + vcomVolts(vcom.readings[1]) + " " + vcomVolts(vcom.readings[2]) +
                       " V");
