@@ -53,6 +53,8 @@ void drawBadge(const GfxRenderer& renderer, Rect coverRect, const RecentBook& bo
 // different numbers. Moved here from the copies in ReadingStatsActivity and
 // ReadingStatsBookDetailActivity, which were byte-identical; behaviour is unchanged.
 std::string formatReadingDuration(uint32_t totalSeconds);
+// The same into `out`, for a list row provider that formats on the render task without allocating.
+void formatReadingDuration(uint32_t totalSeconds, char* out, size_t outSize);
 
 // Pages per minute to a tenth ("1.4"), or the "unknown" word below a minute of reading or with no page turned, so a
 // handful of seconds does not read as "120.0". Shared by the two reading-stats screens.

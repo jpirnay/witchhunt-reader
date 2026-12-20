@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ReadingStats.h"
+#include "TouchUi.h"
 #include "activities/Activity.h"
 
 // Phase-1 reading-stats screen. Read-only summary of the per-book and global
@@ -24,6 +25,12 @@ class ReadingStatsActivity final : public Activity {
   ReadingStatsStore::Summary summary_;
   std::vector<BookReadingStats> topBooks_;  // up to three, most time first
   void loadSummary();
+  // The day list (ReadingStatsDaysActivity), opened on `focusDay` (0: the newest).
+  void openDays(uint16_t focusDay);
+#if CP_TOUCH_UI
+  // The day of the 30-day chart under a tap, or 0 when the tap missed it.
+  uint16_t chartDayAt(int x, int y) const;
+#endif
 
   // Last millis() at which we refreshed the live "this session" block.
   // We only redraw once per second to avoid hammering the e-ink panel.

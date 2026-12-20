@@ -211,18 +211,22 @@ void drawBadge(const GfxRenderer& renderer, Rect coverRect, const RecentBook& bo
   }
 }
 
-std::string formatReadingDuration(uint32_t totalSeconds) {
+void formatReadingDuration(const uint32_t totalSeconds, char* out, const size_t outSize) {
   const uint32_t h = totalSeconds / 3600;
   const uint32_t m = (totalSeconds % 3600) / 60;
   const uint32_t s = totalSeconds % 60;
-  char buf[24];
   if (h > 0) {
-    snprintf(buf, sizeof(buf), "%uh %02um", h, m);
+    snprintf(out, outSize, "%uh %02um", h, m);
   } else if (m > 0) {
-    snprintf(buf, sizeof(buf), "%um %02us", m, s);
+    snprintf(out, outSize, "%um %02us", m, s);
   } else {
-    snprintf(buf, sizeof(buf), "%us", s);
+    snprintf(out, outSize, "%us", s);
   }
+}
+
+std::string formatReadingDuration(const uint32_t totalSeconds) {
+  char buf[24];
+  formatReadingDuration(totalSeconds, buf, sizeof(buf));
   return buf;
 }
 

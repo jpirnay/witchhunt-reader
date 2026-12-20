@@ -105,6 +105,25 @@ uint16_t currentLocalDayIndex() {
   return localDayIndexFromEpoch(HalClock::now());
 }
 
+bool localDateOfDayIndex(const uint16_t dayIndex, struct tm& out) {
+  out = tm{};
+  if (dayIndex == 0) return false;
+  // Howard Hinnant's civil-from-days, the inverse of dayIndexFromLocaltime(). A day index is at
+  // least 1, so every term is positive.
+  const uint32_t z = static_cast<uint32_t>(dayIndex) + 719468U;
+  const uint32_t era = z / 146097U;
+  const uint32_t doe = z - era * 146097U;
+  const uint32_t yoe = (doe - doe / 1460U + doe / 36524U - doe / 146096U) / 365U;
+  const uint32_t doy = doe - (365U * yoe + yoe / 4U - yoe / 100U);
+  const uint32_t mp = (5U * doy + 2U) / 153U;
+  const uint32_t month = mp < 10U ? mp + 3U : mp - 9U;
+  out.tm_year = static_cast<int>(yoe + era * 400U + (month <= 2U ? 1U : 0U)) - 1900;
+  out.tm_mon = static_cast<int>(month) - 1;
+  out.tm_mday = static_cast<int>(doy - (153U * mp + 2U) / 5U + 1U);
+  out.tm_wday = static_cast<int>((dayIndex + 4U) % 7U);  // 1970-01-01 was a Thursday
+  return true;
+}
+
 ReadingStatsStore ReadingStatsStore::instance;
 
 // ---- The arithmetic ---------------------------------------------------------------------------

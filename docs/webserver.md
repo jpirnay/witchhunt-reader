@@ -556,7 +556,8 @@ Choose the active dictionary on the reader under **Settings → Reader → Dicti
 
 The same numbers as the Reading Stats screens on the reader: your total reading time, sessions,
 streaks, finished books, pages/min and pages read, a chart of the last 30 days (when clock/daily data
-is present), and a sortable table of the books you have read — click **Title**, **Time**, **Progress**,
+is present; tap, click or point at a day's bar to see its date and time under the chart), **Time per
+day** with every day you read on, the latest first, under the total of each month, and a sortable table of the books you have read — click **Title**, **Time**, **Progress**,
 **To finish**, or **Last read** to sort ascending or descending. Click any book row to expand its
 details (author, average session, pages/min, first/last read, finish count, estimated time left, and a
 per-book 30-day sparkline), where **Remove from stats** takes it out of the totals while leaving the

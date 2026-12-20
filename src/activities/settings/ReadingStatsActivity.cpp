@@ -16,10 +16,12 @@
 #include "ReadingSessionTracker.h"
 #include "ReadingStats.h"
 #include "ReadingStatsBookListActivity.h"
+#include "ReadingStatsDaysActivity.h"
 #include "components/BookProgressPresentation.h"
 #include "components/CardLayout.h"
 #include "components/UITheme.h"
 #include "components/themes/PanelMetrics.h"
+#include "components/themes/TapTargets.h"
 #include "fontIds.h"
 
 namespace {
@@ -27,6 +29,10 @@ namespace {
 // "1h 23m" / "23m 45s" / "12s" — compact so a long row fits on the X3.
 using BookProgressPresentation::formatPagesPerMinute;
 using BookProgressPresentation::formatReadingDuration;
+
+constexpr int kSparkDays = 30;
+// The 30-day chart's value in TapTargets::screenActions().
+constexpr int kChartTarget = 0;
 
 }  // namespace
 
@@ -53,10 +59,52 @@ void ReadingStatsActivity::onEnter() {
   requestUpdate();
 }
 
+void ReadingStatsActivity::openDays(const uint16_t focusDay) {
+  startActivityForResult(std::make_unique<ReadingStatsDaysActivity>(renderer, mappedInput, focusDay),
+                         [](const ActivityResult&) {});  // the manager redraws this screen on return
+}
+
+#if CP_TOUCH_UI
+// The chart's bars share its width evenly, oldest on the left, as render() draws them.
+uint16_t ReadingStatsActivity::chartDayAt(const int x, const int y) const {
+  TapTargets::Set targets;
+  if (!TapTargets::screenActions().snapshot(targets)) return 0;
+  for (int i = 0; i < targets.count && i < TapTargets::kMaxTargets; ++i) {
+    const TapTargets::Target& t = targets.items[i];
+    if (t.value != kChartTarget || t.w <= 0 || t.h <= 0) continue;
+    if (x < t.x || x >= t.x + t.w || y < t.y || y >= t.y + t.h) continue;
+    const uint16_t today = currentLocalDayIndex();
+    const int bar = std::clamp((x - t.x) * kSparkDays / t.w, 0, kSparkDays - 1);
+    const int day = static_cast<int>(today) - (kSparkDays - 1 - bar);
+    return today != 0 && day > 0 ? static_cast<uint16_t>(day) : 0;
+  }
+  return 0;
+}
+#endif  // CP_TOUCH_UI
+
 void ReadingStatsActivity::loop() {
   if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     finish();
     return;
+  }
+  // The day list, from its hint, or from a tap on the chart, on the day tapped. Only when there
+  // are days to list, so the hint never lies.
+  if (!summary_.globalDays.empty()) {
+    if (mappedInput.wasPressed(MappedInputManager::frontStripPrevious())) {
+      openDays(0);
+      return;
+    }
+#if CP_TOUCH_UI
+    int tapX = 0;
+    int tapY = 0;
+    if (mappedInput.hasTouch() && mappedInput.wasScreenTapped(tapX, tapY)) {
+      const uint16_t day = chartDayAt(tapX, tapY);
+      if (day != 0) {
+        openDays(day);
+        return;
+      }
+    }
+#endif
   }
   // Confirm opens the all-books list when there's anything to drill into.
   // Suppressed when the store is empty so the button hint never lies.
@@ -139,10 +187,15 @@ void ReadingStatsActivity::render(RenderLock&&) {
   });
 
   // ---- 30-day sparkline card ----
+  // The chart's tap target is the card's full height under the bars, not the bars alone: they are
+  // too thin a strip to aim a finger at.
+  TapTargets::Recorder::Builder targets;
   const uint16_t today = currentLocalDayIndex();
   if (today != 0 && !summary_.globalDays.empty()) {
+    const int cardTop = layout.cursorY();
+    int chartX = 0;
+    int chartWidth = 0;
     layout.card(tr(STR_READING_STATS_LAST_30D), [&](CardLayout::Body& b) {
-      constexpr int kSparkDays = 30;
       constexpr int kSparkHeight = 32;
       constexpr int kBarGap = 1;
       const int innerWidth = b.innerWidth();
@@ -151,6 +204,8 @@ void ReadingStatsActivity::render(RenderLock&&) {
       const int totalSpan = barWidth * kSparkDays + kBarGap * (kSparkDays - 1);
       const int sparkOriginX = innerLeft + (innerWidth - totalSpan) / 2;
       const int sparkOriginY = b.currentY();
+      chartX = sparkOriginX;
+      chartWidth = totalSpan;
 
       uint32_t maxSeconds = 1;
       for (int i = 0; i < kSparkDays; ++i) {
@@ -174,7 +229,10 @@ void ReadingStatsActivity::render(RenderLock&&) {
       }
       b.advance(kSparkHeight + 2);
     });
+    targets.add(chartX, cardTop, chartWidth, layout.cursorY() - cardTop, kChartTarget);
   }
+  // Every pass, so a chart this pass does not draw leaves no target behind.
+  TapTargets::screenActions().record(targets);
 
   // ---- Top books card ----
   if (!topBooks_.empty()) {
@@ -207,7 +265,8 @@ void ReadingStatsActivity::render(RenderLock&&) {
   }
 
   const char* btn2 = summary_.bookCount == 0 ? "" : tr(STR_READING_STATS_BOOK_LIST);
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), btn2, "", "");
+  const char* btn3 = summary_.globalDays.empty() ? "" : tr(STR_READING_STATS_DAYS);
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), btn2, btn3, "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   drawInxNavigation();

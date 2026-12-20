@@ -177,8 +177,8 @@ inline Recorder& readerLinks() {
 }
 
 // Buttons a screen draws for touch alone, where it would otherwise be left with nothing but the
-// hint strip: the Exit button of the connection screens (components/TouchExitButton.h). Values
-// are the screen's own action ids.
+// hint strip: the Exit button of the connection screens (components/TouchExitButton.h), and the
+// 30-day chart of Reading Stats, which opens its day list. Values are the screen's own action ids.
 //
 // Like readerLinks, cleared on activity transitions but NOT at the start of each render pass:
 // File Transfer paints its screen once and then releases the frame buffer, so its later passes
