@@ -187,8 +187,8 @@ manifest's probe (8.7 KB) and its deferred header walk (16.9 KB, a second stage 
 Image decodes never run during a build: a mid-build draw uses placeholders, and the warm pass
 refuses a live build's arena.
 
-**The free tail.** The word-shaping cache (`WordShapeCache`) keeps the build's shaped Indic, Arabic and Myanmar words in
-the arena's top 16 KB, `[capacity - 16 KB, capacity)`, which the arena still counts as free. It
+**The free tail.** The word-shaping cache (`WordShapeCache`) keeps the build's shaped Indic, Arabic and Myanmar words,
+and the widths of its other words, in the arena's top 16 KB, `[capacity - 16 KB, capacity)`, which the arena still counts as free. It
 costs no other user any room:
 
 - every room check is as it would be without it, and any allocation may overwrite the tail;

@@ -408,6 +408,9 @@ class ParsedText {
   // shaped, or its pieces measured for want of memory).
   bool shapeToken(const GfxRenderer& renderer, int fontId, size_t i, uint16_t* width,
                   GlyphPrefetchBatch* prefetchBatch = nullptr);
+  // Token i's width as measureWordWidth gives it in `font`, from the word cache when the token came before in the same
+  // font, style, size and direction, else measured and kept there.
+  uint16_t plainTokenWidth(const GfxRenderer& renderer, int font, size_t i);
   // Plain binary search for the widest legal Myanmar syllable prefix fitting `availableWidth`.
   // `breaks` must be ascending in `(0, words[wordIndex].size())` (as myanmarLineEndBreaks returns).
   bool chooseMyanmarBreak(const GfxRenderer& renderer, int fontId, size_t wordIndex, int availableWidth,
