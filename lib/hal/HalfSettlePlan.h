@@ -15,10 +15,16 @@
 // splash's displayBuffer() HALF got before; a Dark Mode wake also ships its page through displayBuffer(). The
 // light-mode wake starts its page with triggerDisplay(), which never comes here: its pass is the driver's own initial
 // sync. Design: docs/superpowers/specs/2026-12-02-refresh-policy-design.md, 6.4.
+//
+// TEST BUILD for #1180, not for merge: every HALF through displayBuffer() / refreshDisplay() gets the full sync and one
+// pass again, as up to 2.55 (`4e01d742e` made it the plain `_half`). The reporter's X3 was clean on 2.55 and mottles
+// from 2.56 on. The reader's pages ship through the trigger paths, which never arm this, so its cleans stay `_half`, as
+// they were in 2.55.
 namespace HalfSettlePlan {
 
 constexpr uint8_t halfSettlePasses(const bool isHalf, const bool firstSinceBegin, const uint8_t requested) {
-  const uint8_t own = (isHalf && firstSinceBegin) ? 1 : 0;
+  (void)firstSinceBegin;
+  const uint8_t own = isHalf ? 1 : 0;
   return requested > own ? requested : own;
 }
 

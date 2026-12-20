@@ -4,7 +4,8 @@
 
 using HalfSettlePlan::halfSettlePasses;
 
-TEST(HalfSettlePlan, PlainHalfArmsNothing) { EXPECT_EQ(halfSettlePasses(true, false, 0), 0); }
+// TEST BUILD for #1180: every HALF keeps one pass again, as up to 2.55.
+TEST(HalfSettlePlan, EveryHalfKeepsOnePass) { EXPECT_EQ(halfSettlePasses(true, false, 0), 1); }
 
 TEST(HalfSettlePlan, HalfAfterBeginKeepsOnePass) { EXPECT_EQ(halfSettlePasses(true, true, 0), 1); }
 
