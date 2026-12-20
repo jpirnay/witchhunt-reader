@@ -23,8 +23,31 @@
 
 namespace fui = freeink::ui;
 
+bool SettingsActivity::usesAccordion() const { return SETTINGS.uiTheme == CrossPointSettings::INX; }
+
+const std::vector<SettingInfo>& SettingsActivity::categoryRows(int category) const {
+  const std::vector<SettingInfo>* groups[] = {&displaySettings, &readerSettings, &controlsSettings, &systemSettings};
+  return *groups[category];
+}
+
+void SettingsActivity::rebuildAccordion() {
+  accordion.clear();
+  for (int group = 0; group < categoryCount; ++group) {
+    accordion.push_back({group, -1});
+    if (!(expandedCategories & (1u << group))) continue;
+    for (int i = 0; i < static_cast<int>(categoryRows(group).size()); ++i) accordion.push_back({group, i});
+  }
+  settingsCount = static_cast<int>(accordion.size());
+}
+
+const SettingInfo& SettingsActivity::settingAt(int index) const {
+  if (accordion.empty()) return (*currentSettings)[index];
+  const auto row = accordion[index];
+  return categoryRows(row.category)[row.index];
+}
+
 bool SettingsActivity::isRowSelectable(const int index) const {
-  return index >= 0 && index < settingsCount && !(*currentSettings)[index].isSeparator;
+  return index >= 0 && index < settingsCount && ((!accordion.empty() && accordion[index].index < 0) || !settingAt(index).isSeparator);
 }
 
 bool SettingsActivity::releaseBuriedState() {
@@ -37,6 +60,7 @@ bool SettingsActivity::releaseBuriedState() {
   std::vector<SettingInfo::SubmenuData>().swap(submenuData);
   for (std::string& label : windowLabels) std::string().swap(label);
   for (std::string& value : windowValues) std::string().swap(value);
+  std::vector<CategoryRow>().swap(accordion);
   currentSettings = nullptr;
   settingsCount = 0;
   windowCount = 0;
@@ -51,8 +75,17 @@ void SettingsActivity::onEnter() {
   // and tab actions, points the screen at buildScreen(), and puts focus on the bar.
   enterCategory(0);
   TabbedUiListActivity::onEnter();
+  if (usesAccordion()) activeNav().requestSelection(0);
   // Another tab when asked for one (the serial CMD:ACT:SETTINGS:<tab>), the way a tap on it goes.
-  if (initialTab > 0) selectTab(initialTab);
+  if (initialTab > 0) {
+    if (usesAccordion() && initialTab < categoryCount) {
+      expandedCategories = 1u << initialTab;
+      rebuildAccordion();
+      activeNav().requestSelection(0);
+    } else {
+      selectTab(initialTab);
+    }
+  }
 }
 
 void SettingsActivity::rebuildRowsIfShownChanged() {
@@ -96,8 +129,6 @@ void SettingsActivity::buildRows() {
   bool insertedFontDownload = false;
   bool sawIncludeBetaUpdates = false;
   SettingInfo includeBetaUpdatesSetting{};
-  // What the reading statistics count, held back to go under the Reading Stats row.
-  std::vector<SettingInfo> readingStatsRows;
 
   auto insertFontDownloadBelowFontSection = [&]() {
     auto fontDownload = SettingInfo::Action(StrId::STR_FONT_MANAGER, SettingAction::DownloadFonts);
@@ -137,10 +168,6 @@ void SettingsActivity::buildRows() {
       sawIncludeBetaUpdates = true;
       return;
     }
-    if (enriched.nameId == StrId::STR_MIN_SESSION_TIME || enriched.nameId == StrId::STR_IDLE_TIME_THRESHOLD) {
-      readingStatsRows.push_back(enriched);
-      return;
-    }
     const bool isReaderFontEntry =
         enriched.category == StrId::STR_CAT_READER &&
         (enriched.submenu == StrId::STR_MENU_READER_FONT || enriched.submenu == StrId::STR_MENU_TXT_FONT);
@@ -176,15 +203,17 @@ void SettingsActivity::buildRows() {
           return std::string(SETTINGS.bleRemote ? tr(STR_STATE_ON) : tr(STR_STATE_OFF));
         })));
   }
-  controlsSettings.insert(controlsSettings.begin(),
-                          SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
-  controlsSettings.insert(controlsSettings.begin(), SettingInfo::Separator(StrId::STR_MENU_BTN_PHYSICAL));
+  if constexpr (!HalCapabilities::powerAndTouchOnly()) {
+    controlsSettings.insert(controlsSettings.begin(),
+                            SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
+    controlsSettings.insert(controlsSettings.begin(), SettingInfo::Separator(StrId::STR_MENU_BTN_PHYSICAL));
 
-  // Button Actions overview lives at the end of the Button Actions section (same subcategory as
-  // the per-button submenus, so no new separator is inserted).
-  addToMoved(controlsSettings,
-             std::move(SettingInfo::Action(StrId::STR_BTN_ACTIONS_OVERVIEW, SettingAction::ButtonActionsOverview)
-                           .withSubcategory(StrId::STR_MENU_BTN_ACTIONS)));
+    // Button Actions overview lives at the end of the Button Actions section (same subcategory as
+    // the per-button submenus, so no new separator is inserted).
+    addToMoved(controlsSettings,
+               std::move(SettingInfo::Action(StrId::STR_BTN_ACTIONS_OVERVIEW, SettingAction::ButtonActionsOverview)
+                             .withSubcategory(StrId::STR_MENU_BTN_ACTIONS)));
+  }
 
 #if CP_TOUCH_UI
   // The same thing for touch: where the zones are and what each currently does. Sits beside
@@ -236,9 +265,6 @@ void SettingsActivity::buildRows() {
   }
   addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_READING_STATS, SettingAction::ReadingStats)
                                            .withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
-  for (SettingInfo& row : readingStatsRows) {
-    addToMoved(systemSettings, std::move(row.withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
-  }
   if (canSelfUpdate) {
     addToMoved(systemSettings,
                std::move(SettingInfo::Action(StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate)
@@ -291,7 +317,9 @@ void SettingsActivity::enterCategory(const int categoryIndex) {
       currentSettings = &systemSettings;
       break;
   }
+  accordion.clear();
   settingsCount = static_cast<int>(currentSettings->size());
+  if (usesAccordion()) rebuildAccordion();
   listTapActivation.reset();
 }
 
@@ -301,7 +329,19 @@ void SettingsActivity::activateIndex(const int index) {
   }
   app.clearTapFlash();
 
-  const auto& setting = (*currentSettings)[index];
+  if (!accordion.empty() && accordion[index].index < 0) {
+    RenderLock lock;
+    const int category = accordion[index].category;
+    expandedCategories ^= 1u << category;
+    rebuildAccordion();
+    const auto categoryRow = std::find_if(accordion.begin(), accordion.end(), [category](const CategoryRow& row) {
+      return row.category == category && row.index < 0;
+    });
+    activeNav().requestSelection(static_cast<int>(categoryRow - accordion.begin()));
+    requestUpdate();
+    return;
+  }
+  const auto& setting = settingAt(index);
   if (setting.isSeparator) return;
 
   const uint8_t themeBefore = SETTINGS.uiTheme;
@@ -393,6 +433,13 @@ void SettingsActivity::applyUiLookIfChanged(const uint8_t themeBefore, const uin
   {
     RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
     applyUiLook();
+    if (SETTINGS.uiTheme == CrossPointSettings::INX) {
+      expandedCategories |= static_cast<uint8_t>(1u << selectedTab());
+      rebuildAccordion();
+    } else {
+      accordion.clear();
+      enterCategory(selectedTab());
+    }
     resetUi();
   }
 }
@@ -403,7 +450,17 @@ void SettingsActivity::materializeListWindow() {
       std::min(static_cast<size_t>(settingsCount - windowFirst), static_cast<size_t>(LIST_WINDOW_CAPACITY)));
   for (uint16_t offset = 0; offset < windowCount; ++offset) {
     const size_t index = windowFirst + offset;
-    const auto& setting = (*currentSettings)[index];
+    if (!accordion.empty() && accordion[index].index < 0) {
+      const int group = accordion[index].category;
+      windowLabels[offset] = std::string(expandedCategories & (1u << group) ? "−  " : "+  ") + I18N.get(categoryNames[group]);
+      auto& row = windowItems[offset];
+      row = {};
+      row.label = windowLabels[offset].c_str();
+      row.actionValue = static_cast<int16_t>(index);
+      row.bold = true;
+      continue;
+    }
+    const auto& setting = settingAt(index);
     windowLabels[offset] =
         setting.isSeparator && setting.nameId != StrId::STR_NONE_OPT ? I18N.get(setting.nameId) : setting.getTitle();
     // A TOGGLE row gets fui::list's switch rather than the words ON/OFF: ListItem::toggle
@@ -422,6 +479,7 @@ void SettingsActivity::materializeListWindow() {
     row.actionValue = static_cast<int16_t>(index);
     row.enabled = !setting.isSeparator;
     row.isHeader = setting.isSeparator;
+    if (!accordion.empty()) row.indent = 18;
   }
 }
 
@@ -430,10 +488,22 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
   // version drawChrome() gives the header.
   layoutListArea(screen, 0, 0, /*spacer=*/false, CROSSPOINT_VERSION);
 
-  buildTabBar(screen);
+  if (accordion.empty()) buildTabBar(screen);
   screen.spacer(static_cast<int16_t>(UITheme::getInstance().getMetrics().verticalSpacing));
 
   auto props = listProps(screen);
+  if (usesAccordion()) {
+    props.rowHeight = 52;
+    props.rowGap = 0;
+    props.rowRadius = 0;
+    props.separatorPaint = fui::Paint::dither(fui::Color::DarkGray);
+    props.sidePadding = 20;
+    props.rowStyles = fui::defaultListRowStyles();
+    props.rowStyles.normal.background = fui::Paint::none();
+    props.rowStyles.selected.background = fui::Paint::solid(fui::Color::Black);
+    props.rowStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
+    props.rowStyles.selected.radius = 0;
+  }
   props.count = static_cast<uint16_t>(settingsCount);
   syncListViewport(screen, props);
   materializeListWindow();
@@ -451,6 +521,48 @@ int16_t SettingsActivity::tabBarHeight() const {
 void SettingsActivity::onBackFromTabs() {
   SETTINGS.saveToFile();
   onGoHome();
+}
+
+int SettingsActivity::positionCount() const {
+  return usesAccordion() ? listCount() : TabbedUiListActivity::positionCount();
+}
+
+int SettingsActivity::selectedPosition() const {
+  return usesAccordion() ? UiListActivity::selectedPosition() : TabbedUiListActivity::selectedPosition();
+}
+
+void SettingsActivity::selectPosition(const int position) {
+  if (usesAccordion()) UiListActivity::selectPosition(position);
+  else TabbedUiListActivity::selectPosition(position);
+}
+
+void SettingsActivity::showPositionPage(const int position, const int topPosition) {
+  if (usesAccordion()) UiListActivity::showPositionPage(position, topPosition);
+  else TabbedUiListActivity::showPositionPage(position, topPosition);
+}
+
+ListWindow SettingsActivity::positionWindow() const {
+  return usesAccordion() ? UiListActivity::positionWindow() : TabbedUiListActivity::positionWindow();
+}
+
+int SettingsActivity::leadPositions() const { return usesAccordion() ? 0 : TabbedUiListActivity::leadPositions(); }
+
+bool SettingsActivity::isPositionSelectable(const int position) const {
+  return usesAccordion() ? isRowSelectable(position) : TabbedUiListActivity::isPositionSelectable(position);
+}
+
+void SettingsActivity::activatePosition(const int position, const bool longPress) {
+  if (usesAccordion()) UiListActivity::activatePosition(position, longPress);
+  else TabbedUiListActivity::activatePosition(position, longPress);
+}
+
+void SettingsActivity::backFromPosition(const int position) {
+  if (usesAccordion()) UiListActivity::backFromPosition(position);
+  else TabbedUiListActivity::backFromPosition(position);
+}
+
+void SettingsActivity::switchTab(const int direction) {
+  if (!usesAccordion()) TabbedUiListActivity::switchTab(direction);
 }
 
 void SettingsActivity::drawChrome() {
@@ -477,6 +589,7 @@ void SettingsActivity::render(RenderLock&&) {
   }
   publishListWindow();
   drawFooter();
+  drawInxNavigation();
 
   // An owed clean is paid at the first frame after entering, returning from a child or changing tab: the debt decides
   // (RefreshPolicy.h).

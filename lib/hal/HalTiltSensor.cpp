@@ -43,8 +43,11 @@ void HalTiltSensor::begin() {
   if (!imuSleep()) {
     LOG_ERR("GYR", "IMU standby failed");
   }
-  // Tilt reads the gyro; an accelerometer-only part (SC7A20H) cannot drive it.
+#if FREEINK_DEVICE_XUEGAO
+  _available = true;  // The SC7A20H measures the change in the direction of gravity.
+#else
   _available = _imu.hasGyroscope();
+#endif
   if (!_available) {
     LOG_INF("GYR", "IMU has no gyroscope");
     return;
@@ -105,6 +108,9 @@ void HalTiltSensor::update(const CrossPointTiltPageTurn::Value mode, const TiltR
                            const CrossPointOrientation::Value orientation, const bool autoRotate, const bool inReader) {
   // Tilt page turns read the gyro; auto-rotate only the accelerometer, which every IMU has.
   const bool tiltOn = _available && inReader && mode != CrossPointTiltPageTurn::TILT_OFF;
+#if FREEINK_DEVICE_XUEGAO
+  if (!tiltOn || !_isAwake) _accelTilt.reset();
+#endif
   const bool rotateOn = _present && inReader && autoRotate;
   const bool wanted = tiltOn || rotateOn;
   if (wanted != _isAwake) {
@@ -145,6 +151,17 @@ void HalTiltSensor::update(const CrossPointTiltPageTurn::Value mode, const TiltR
     return;
   }
 
+#if FREEINK_DEVICE_XUEGAO
+  // On XueGao the SDK sample axes already match the tilt detector in portrait.
+  int direction = _accelTilt.update(sample.axMg, sample.ayMg, sample.azMg, orientation, axis);
+  if (mode == CrossPointTiltPageTurn::TILT_INVERTED) direction = -direction;
+  if (direction && now - _lastTiltMs >= COOLDOWN_MS) {
+    _tiltForwardEvent = direction > 0;
+    _tiltBackEvent = direction < 0;
+    _hadActivity = true;
+    _lastTiltMs = now;
+  }
+#else
   int32_t tiltAxis = TiltRate::rate(sample.gxMdps, sample.gyMdps, orientation, axis);
   if (mode == CrossPointTiltPageTurn::TILT_INVERTED) {
     tiltAxis = -tiltAxis;
@@ -171,6 +188,7 @@ void HalTiltSensor::update(const CrossPointTiltPageTurn::Value mode, const TiltR
       }
     }
   }
+#endif
 }
 
 bool HalTiltSensor::wasTiltedForward() {

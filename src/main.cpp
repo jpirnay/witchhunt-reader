@@ -30,7 +30,6 @@
 #include <BoardT5S3.h>
 #endif
 #include <I18n.h>
-#include <JsonFile.h>
 #include <Logging.h>
 #include <PowerWatch.h>
 #include <SPI.h>
@@ -78,7 +77,6 @@
 #include "activities/boot_sleep/SleepActivity.h"
 #include "activities/reader/KOReaderAutoSync.h"
 #include "activities/reader/KOReaderSyncWorker.h"
-#include "activities/reader/ReaderUtils.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -636,22 +634,6 @@ static void powerOffPanelWhenIdle(const unsigned long lastActivityMs) {
   off = true;
 }
 
-// The EEGO A4's panel goes down after every refresh, not only once the device idles (HalCapabilities::
-// panelRestsPoweredOff): a screen that holds the loop awake, such as a web server or the USB drive, leaves it powered
-// for as long as it is up. Called on every pass of the loop, whatever it is doing; the driver keeps the time, so
-// the calls only have to come often enough. As above, a frame on its way out waits for a later pass. Loop task only.
-static void restPanelAfterRefresh() {
-  if (!HalCapabilities::panelRestsPoweredOff()) return;
-  constexpr unsigned long CHECK_EVERY_MS = 100;
-  static unsigned long lastCheckMs = 0;
-  if (millis() - lastCheckMs < CHECK_EVERY_MS) return;
-  lastCheckMs = millis();
-  if (activityManager.busyReason(false) != nullptr) return;
-  RenderLock lock(RenderLock::Mode::Try);
-  if (!lock.ownsLock()) return;
-  display.restPanel();
-}
-
 // Poll the raw power pin and keep the boot press away from the event system until it has
 // been released for RELEASE_STABLE_MS. See the latch's declaration for why boot no longer
 // blocks on this. Call once per loop tick, after ButtonEventManager has drained the sampler
@@ -923,8 +905,7 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
   HalGPIO::WakeVerdict wakeVerdict = BootDiag::wakeCheck().verdict;
   bool downloaded = false;
   if (!woken) {
-    PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::getPowerWakeHoldDuration(),
-                      powerReleasedAtRestart);
+    PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::wakeHoldFor(0).requiredMs, powerReleasedAtRestart);
     loadDeferredStores();
     const WifiCredential* cred = sleepEventsNetwork(/*backOff=*/false);
     if (cred != nullptr) {
@@ -998,7 +979,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   APP_STATE.lastSleepFromReader = fromReader;
   const bool keepLpAlive = keepClockAliveForSleep();
-  HalClock::saveBeforeSleep();
+  HalClock::saveBeforeSleep(keepLpAlive);
   // If sleeping from a running reader the book loaded successfully, so the boot-loop
   // guard count is no longer needed. Reset here, before the state is saved below; the
   // reader's onExit() resets it again when goToSleep() replaces the activity (its
@@ -1233,18 +1214,31 @@ void setupDisplayAndFonts(bool seamless = false, bool skipSdFontDiscovery = fals
   renderer.insertFont(NOTOSANS_16_FONT_ID, notosans16FontFamily);
   renderer.insertFont(NOTOSANS_18_FONT_ID, notosans18FontFamily);
 
-  // 20/22/24/26 pt have no faces: they render the 18 pt master scaled, x1.11 to x1.44. Real faces
-  // cost about half a megabyte per size (20 pt's eight were 505,656 B) that the app partition does
+  // 19–26 pt have no faces: they render the 18 pt master scaled. Real faces
+  // cost about half a megabyte per size that the app partition does
   // not have. See insertScaledFont() for why the scale belongs to the font ID rather than being
   // threaded through the reader.
   static_assert(CrossPointSettings::BUILTIN_FACE_MAX_POINTS == 18, "the masters below are the 18 pt families");
   for (const auto& rung : CrossPointSettings::FONT_SIZE_RUNGS) {
-    if (rung.points <= CrossPointSettings::BUILTIN_FACE_MAX_POINTS) continue;
-    const TextScale scale = CrossPointSettings::builtinFaceScale(rung.points);
+    if (rung.points <= CrossPointSettings::BUILTIN_FACE_MAX_POINTS && rung.points % 2 == 0) continue;
+    const uint8_t masterPoints = rung.points <= CrossPointSettings::BUILTIN_FACE_MAX_POINTS
+                                     ? static_cast<uint8_t>(rung.points + 1)
+                                     : CrossPointSettings::BUILTIN_FACE_MAX_POINTS;
+    const TextScale scale = TextScale::ratio(rung.points, masterPoints);
     renderer.insertScaledFont(CrossPointSettings::getBuiltinReaderFontId(CrossPointSettings::SERIF, rung.size),
-                              serif18FontFamily, scale);
+                              rung.points <= CrossPointSettings::BUILTIN_FACE_MAX_POINTS
+                                  ? (masterPoints == 12 ? serif12FontFamily :
+                                     masterPoints == 14 ? serif14FontFamily :
+                                     masterPoints == 16 ? serif16FontFamily : serif18FontFamily)
+                                  : serif18FontFamily,
+                              scale);
     renderer.insertScaledFont(CrossPointSettings::getBuiltinReaderFontId(CrossPointSettings::NOTOSANS, rung.size),
-                              notosans18FontFamily, scale);
+                              rung.points <= CrossPointSettings::BUILTIN_FACE_MAX_POINTS
+                                  ? (masterPoints == 12 ? notosans12FontFamily :
+                                     masterPoints == 14 ? notosans14FontFamily :
+                                     masterPoints == 16 ? notosans16FontFamily : notosans18FontFamily)
+                                  : notosans18FontFamily,
+                              scale);
   }
   // CJK glyphs behind every UI face, so a Chinese, Japanese or Korean UI draws, and the language
   // picker draws those languages' names whatever the UI language is. See CjkUiFonts.h.
@@ -1529,54 +1523,6 @@ static bool openSerialLogIfHostPresent() {
 }
 #endif
 
-#ifdef ENABLE_SERIAL_LOG
-// The first Serial.begin() of a boot, UNCONDITIONAL -- see the isUsbConnected() gate in openSerialLogIfHostPresent(),
-// which sizes the transfer buffers but must NOT gate this. A board with no usbDetect pin (T5S3: usbDetect =
-// PIN_UNASSIGNED) can never satisfy that gate from electrical detection, so Serial.begin() never ran there and no log
-// line could reach the host however the transport was set.
-//
-// Not before the 250 ms floor: it lets the USB Serial/JTAG peripheral finish power-on and the host complete enumeration
-// before we touch CDC state; without it a cold boot races and the board has to be physically replugged before logs flow
-// (a warm reboot hides this, because USB is already enumerated). Ported from upstream/feat-touch, which carries the
-// same reasoning. Counted from the app's start: that is where the delay ran when it was sized.
-//
-// The floor used to be waited out right after the wake gate, with nothing else going on: up to 230 ms of dark screen
-// on a wake by a tap, in every release build. Now the boot goes on and opens the wire at the first call that finds the
-// time passed; only the last one, ahead of the display, waits. Lines logged before that are in the RTC ring alone.
-// YACP 1.x (Sichroteph/YACP, src/main.cpp) waits only the remainder too.
-//
-// Returns whether the wire is open.
-static bool beginUsbWire(const bool wait) {
-  constexpr unsigned long kUsbEnumerationFloorMs = 250;
-  static bool begun = false;
-  if (begun) return true;
-  if (const unsigned long appMs = millis(); appMs < kUsbEnumerationFloorMs) {
-    if (!wait) return false;
-    delay(kUsbEnumerationFloorMs - appMs);
-  }
-  Serial.begin(115200);
-  begun = true;
-  return true;
-}
-
-// Whether someone is waiting for this boot: a wake, a power-on or a planned restart. After a crash, a watchdog or a
-// reset from the host the log from the first line is worth more than the time.
-static bool bootIsWaitedFor() {
-  const esp_reset_reason_t reason = esp_reset_reason();
-  return reason == ESP_RST_DEEPSLEEP || reason == ESP_RST_POWERON || reason == ESP_RST_SW;
-}
-#endif
-
-// Opens the USB log once its time has come (beginUsbWire()), and at the last call whatever the time.
-static void openSerialLogWhenDue([[maybe_unused]] const bool wait) {
-#ifdef ENABLE_SERIAL_LOG
-  static bool asked = false;
-  if (asked || !beginUsbWire(wait)) return;
-  asked = true;
-  if (openSerialLogIfHostPresent()) BootDiag::markPhase(BootPhase::SerialUp);
-#endif
-}
-
 void setup() {
   // FIRST statement, ahead of the NVS read and the wake gate: on the X4 the battery
   // MOSFET is gated by GPIO13 (BoardProfile power.latch0), and BoardConfig documents a
@@ -1599,13 +1545,9 @@ void setup() {
   // latch0 is GPIO13; the X3 profiles leave latch0 unassigned and carry GPIO13 as their
   // SD rail enable, which wants HIGH at boot anyway. selectDevice() in gpio.begin()
   // re-runs holdPowerRails() with the resolved profile. It stays ahead of the serial
-  // bring-up below because that one can spend up to 250 ms in delay() after a reset: on a
+  // bring-up below because that one can spend up to 250 ms in delay(): on a
   // non-self-latching unit the rail must already be held before anything blocks for that long.
   BoardConfig::holdPowerRails();
-  // What the software clock needs of this moment, before anything below can block.
-  HalClock::noteWake();
-  // Does not return from the timer wakes that the software clock puts into a long sleep (the X4).
-  HalPowerManager::sleepOnAfterClockTimer();
 
   // On a power-on reset the RTC timer started with the rail, so it minus millis() is what ran before the app: the ROM
   // and the second-stage bootloader. Read before anything below can block. The raw counter, not esp_rtc_get_time_us():
@@ -1630,12 +1572,36 @@ void setup() {
   // is all the TX timeout below has to come first for.
   {
     const auto hold = CrossPointSettings::wakeHoldFor(BootDiag::preAppMs());
-    gpio.startWakeGate(wakeGestureFromSettings(), hold.requiredMs, hold.heldBeforeAppMs);
+    BootDiag::setWakeCheck(
+        gpio.verifyPowerButtonWakeup(wakeGestureFromSettings(), hold.requiredMs, hold.heldBeforeAppMs));
   }
-  // The gate goes on judging the press while the hardware below starts; finishWakeGate() collects the verdict.
+  BootDiag::markPhase(BootPhase::WakeGate);
 
 #ifdef ENABLE_SERIAL_LOG
-  beginUsbWire(/*wait=*/!bootIsWaitedFor());
+  // Earliest possible Serial setup after the wake gate, and UNCONDITIONAL — see the isUsbConnected()
+  // gate further down, which sizes the transfer buffers but must NOT gate this.
+  // A board with no usbDetect pin (T5S3: usbDetect = PIN_UNASSIGNED) can never
+  // satisfy that gate from electrical detection, so Serial.begin() never ran
+  // there and no log line could reach the host however the transport was set.
+  //
+  // The 250 ms floor lets the USB Serial/JTAG peripheral finish power-on and the
+  // host complete enumeration before we touch CDC state; without it a cold boot
+  // races and the board has to be physically replugged before logs flow (a warm
+  // reboot hides this, because USB is already enumerated). Ported from
+  // upstream/feat-touch, which carries the same reasoning.
+  //
+  // Counted from the app's start, not from here: that is where the delay ran when
+  // it was sized, before the wake gate above was moved ahead of it. A boot on a USB
+  // plug-in reaches this line a few ms into the app and still waits nearly all of
+  // it. A Power-button wake has usually spent it already in the wake gate (a long
+  // press, or the hold counted from power-on on the X3), and every release build
+  // used to add the whole 250 ms of dark screen on top of that. YACP 1.x
+  // (Sichroteph/YACP, src/main.cpp) waits only this remainder too.
+  constexpr unsigned long kUsbEnumerationFloorMs = 250;
+  if (const unsigned long appMs = millis(); appMs < kUsbEnumerationFloorMs) {
+    delay(kUsbEnumerationFloorMs - appMs);
+  }
+  Serial.begin(115200);
 #endif
 #if defined(ENABLE_SERIAL_LOG) && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
   // AHEAD OF THE FIRST LOG LINE IN setup(), AND LOAD-BEARING. Do not move it later, put a
@@ -1653,7 +1619,7 @@ void setup() {
   // exactly how it looked like a hang rather than a logging problem. It is also
   // deliberately outside the isUsbConnected() gate further down: the T5S3 has no
   // usbDetect pin, so that gate can read false precisely when this matters.
-  // It only sets the value, so it is valid before Serial.begin(), and begin() keeps it.
+  // CDC_ON_BOOT means the core has already begun Serial, so this is valid here.
   logSerial.setTxTimeoutMs(1);
 #endif
 
@@ -1794,10 +1760,6 @@ void setup() {
   gpio_deep_sleep_hold_dis();  // Release deep sleep GPIO hold state from previous sleep cycle
   BootDiag::markPhase(BootPhase::HwInit);
 
-  // Both early sleeps below need the verdict, and nothing past them may run for a press that is refused.
-  BootDiag::setWakeCheck(gpio.finishWakeGate());
-  BootDiag::markPhase(BootPhase::WakeGate);
-
   const auto wakeupReason = gpio.getWakeupReason();
 
   if (wakeupReason == HalGPIO::WakeupReason::AfterUSBPower) {
@@ -1812,27 +1774,31 @@ void setup() {
     LOG_DBG("MAIN", "Wakeup reason: After USB Power => Deep sleep");
     halTiltSensor.deepSleep();
     // Same policy the device slept under, not startDeepSleep()'s default — see
-    // keepClockAliveForSleep(). restore() has not run this early: saveBeforeSleep() takes
-    // the clock up itself.
+    // keepClockAliveForSleep(). saveBeforeSleep() no-ops when the clock was never
+    // restored (it returns early on !isSynced()), which is the case this early in boot.
     const bool keepLpAlive = keepClockAliveForSleep();
     // This boot is being abandoned before Storage.begin(), so it writes no boot record,
     // and on an X4 sleeping with the latch cut the breadcrumb dies with the rail. Count it
     // in NVS instead — otherwise a run of these is invisible and the device just looks dead.
     BootDiag::noteAbortedBoot(BootDiag::SleepTrigger::UsbPowerBoot, BootDiag::wakeCheck().verdict);
     BootDiag::beginSleep(BootDiag::SleepTrigger::UsbPowerBoot, keepLpAlive, /*fromReader=*/false);
-    HalClock::saveBeforeSleep();
+    HalClock::saveBeforeSleep(keepLpAlive);
     powerManager.startDeepSleep(gpio, keepLpAlive);
     return;
 #endif  // FREEINK_CAP_USB_MSC
   }
 
-  openSerialLogWhenDue(/*wait=*/false);
+#ifdef ENABLE_SERIAL_LOG
+  if (openSerialLogIfHostPresent()) {
+    BootDiag::markPhase(BootPhase::SerialUp);
+  }
+#endif
 
   // Same fix as SystemStatus::collectFast(): the old deviceIsX3() ternary logged
   // "X4" on every S3 board, because deviceIsX3() is false there by construction.
   LOG_INF("MAIN", "Hardware detect: %s (%ux%u)", HalCapabilities::boardDisplayName(BoardConfig::ACTIVE.board),
           BoardConfig::ACTIVE.displayWidth, BoardConfig::ACTIVE.displayHeight);
-  // The gate runs while the hardware starts, so this is the first chance to report it. INF
+  // The gate ran before Serial was open, so this is the first chance to report it. INF
   // level: a rejected wake leaves no other trace, and release builds must be able to
   // answer "why did nothing happen when I pressed power".
   LOG_INF("BOOT", "Wake gate: %s (decided at %u ms, gate saw the press for %u ms, required %u ms)",
@@ -1894,33 +1860,30 @@ void setup() {
     // somewhere that survives the rail.
     BootDiag::noteAbortedBoot(BootDiag::SleepTrigger::WakeGateRejected, BootDiag::wakeCheck().verdict);
     BootDiag::beginSleep(BootDiag::SleepTrigger::WakeGateRejected, keepLpAlive, /*fromReader=*/false);
-    HalClock::saveBeforeSleep();
+    HalClock::saveBeforeSleep(keepLpAlive);
     powerManager.startDeepSleep(gpio, keepLpAlive);
     return;
   }
-
-  // Past the last sleep that leaves the screen as it is, so the panel may start, beside the card and the settings
-  // where the board can do that; setupDisplayAndFonts() waits for the rest of it. Not in the sleep-events boot, which
-  // sends its events and goes to sleep again without the display.
-  const bool sleepEventsBoot = silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS ||
-                               silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT;
-  if (!sleepEventsBoot) display.startBesideCard();
 
   // Recovery firmware mode: hold left side button (BTN_UP) together with the power button at
   // boot to skip directly to the SD-card firmware update screen. Useful on devices where USB
   // flashing has been locked down (e.g. recent X3 firmware).
   bool recoveryFirmwareMode = false;
-  unsigned long keysFirstSampledMs = 0;  // 0: not a key wake, nothing sampled
   if (wakeupReason == HalGPIO::WakeupReason::PowerButton) {
-    // Everything here sits between the wake gesture and the first paint, on a dark screen, so nothing here waits.
+    // This window sits between the wake gesture and the splash, so every millisecond here
+    // is dead time on a dark screen — it measured 501-508 ms across X3 and X4, roughly
+    // 15% of time-to-logo, spent to answer one yes/no question.
     //
-    // The combo is read from fresh ADC samples (isHeldNow), which need no warm-up. The "hold Back at boot to skip
-    // resuming the reader" check further down reads the debounced cache instead (isPressed), which takes a key once two
-    // samples more than the 5 ms debounce apart agree: the first here, the second after the card mount. A loop of
-    // samples stood here for that, 60 ms of every key wake (500 ms before that); since an S3 key wake counts as a
-    // power-button wake, those boards paid it too (#1157).
-    gpio.update();
-    keysFirstSampledMs = millis();
+    // The combo itself is read from fresh ADC samples (isHeldNow), which need no warm-up.
+    // The loop remains only to prime the cache that isPressed() reads, because the "hold
+    // Back at boot to skip resuming the reader" check further down consumes that cache and
+    // nothing calls update() in between. The 5 ms debounce means a handful of passes is
+    // enough; the 500 ms this replaces was not backed by any documented HalGPIO contract.
+    const unsigned long primeStart = millis();
+    while (millis() - primeStart < 60) {
+      gpio.update();
+      delay(10);
+    }
     // Up normally, Down on a board that wires Up to the MCU's boot-mode strap.
     // There, holding Up through the reset enters ROM download mode instead of
     // running this firmware at all, so the combo could never fire and the user
@@ -1943,7 +1906,6 @@ void setup() {
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter
   if (!Storage.begin()) {
-    openSerialLogWhenDue(/*wait=*/true);
     LOG_ERR("MAIN", "SD card initialization failed");
     setupDisplayAndFonts();
     BootDiag::markPhase(BootPhase::DisplayFonts);
@@ -1952,28 +1914,14 @@ void setup() {
     BootDiag::logSummary();
     return;
   }
-  if (keysFirstSampledMs != 0) {
-    // The second sample (see the first, above). Clock and mount have taken 10 ms or more on every board measured; the
-    // wait is for a boot where they do not.
-    constexpr unsigned long KEY_SAMPLE_GAP_MS = 10;
-    if (const unsigned long gapMs = millis() - keysFirstSampledMs; gapMs < KEY_SAMPLE_GAP_MS) {
-      delay(KEY_SAMPLE_GAP_MS - gapMs);
-    }
-    gpio.update();
-  }
   BootDiag::markPhase(BootPhase::SdMount);
-  openSerialLogWhenDue(/*wait=*/false);
   // Before anything opens a book's cache: a protected book's folder is enciphered under a key from this device's
   // secret (lib/BookProtection/CacheAtRest.h), and opens nothing without it.
   Storage.setCacheKeySource(book_protection::cacheFolderKey);
   // First point at which the card is writable. Files this boot's record and amends the
   // previous sleep's, so the pair "how the last sleep ended" / "how this boot started"
   // is on the card before anything later in setup() can hang or panic.
-  const bool previousSessionSlept = BootDiag::persistBoot();
-  // A settings or password file that a save cut short left under its .bak name goes back before anything loads it.
-  // The search reads all of /.crosspoint, so it runs only where a save can have been cut: not after a sleep, nor
-  // after a planned restart.
-  if (!previousSessionSlept && !isSilentReboot) JsonFile::recoverCutSaves("/.crosspoint");
+  BootDiag::persistBoot();
   logStartupMemory("after_storage_begin");
 
   SETTINGS.loadFromFile();
@@ -2011,9 +1959,7 @@ void setup() {
   HyphenationPacks::begin();
   UITheme::getInstance().reload();
   ButtonNavigator::setMappedInputManager(mappedInputManager);
-  buttonEventManager.setReaderActionQuery([](const uint8_t action, const MappedInputManager::Button button) {
-    return activityManager.currentTakesButtonAction(static_cast<CrossPointSettings::BUTTON_ACTION>(action), button);
-  });
+  buttonEventManager.setReaderOnTopQuery([] { return activityManager.currentIsReaderActivity(); });
 
   // Brightness and warmth are always restored. A normal wake starts with the
   // light off unless Restore Light on Wake is enabled; silent maintenance
@@ -2063,11 +2009,11 @@ void setup() {
   });
 
   BootDiag::markPhase(BootPhase::ConfigLoad);
-  openSerialLogWhenDue(/*wait=*/true);
   // First serial output only here to avoid timing inconsistencies for power button press duration verification
   LOG_DBG("MAIN", "Starting CrossPoint version " CROSSPOINT_VERSION);
   logStartupMemory("before_display_fonts");
-  if (sleepEventsBoot) {
+  if (silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS ||
+      silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT) {
     sendSleepEventsThenSleep(silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS_TIMEOUT,
                              powerReleasedAtSleepEventsRestart);
   }
@@ -2142,9 +2088,7 @@ void setup() {
         const GfxRenderer::Orientation bootOrientation = renderer.getOrientation();
         renderer.setDrawOrientation(pageDrawnIn);
         const auto pageHeight = renderer.getScreenHeight();
-        const int inset = PanelCorners::pictureInset(renderer.getPanelCorners().bottomLeft);
-        renderer.drawImage(LoadingIcon, inset, pageHeight - LOADINGICON_HEIGHT - inset, LOADINGICON_WIDTH,
-                           LOADINGICON_HEIGHT);
+        renderer.drawImage(LoadingIcon, 0, pageHeight - LOADINGICON_HEIGHT, LOADINGICON_WIDTH, LOADINGICON_HEIGHT);
         renderer.setDrawOrientation(bootOrientation);
         // Started, not waited for, where the card can be read meanwhile: the book opens during the
         // waveform, and the reader's first refresh, a FAST over this page, finishes it first (every
@@ -2372,7 +2316,6 @@ void loop() {
     bleScene.exclusiveStorage = true;
     BleRadio::service(bleScene);
     activityManager.loop();
-    restPanelAfterRefresh();
     if (activityManager.preventAutoSleep()) {
       // A host is attached: keep the clock up so MSC callbacks stay responsive.
       powerManager.setPowerSaving(false);
@@ -2637,6 +2580,12 @@ void loop() {
     const bool mirrorLeftRight = activityManager.currentMirrorsLeftRight();
     auto actionFor = [&](const ButtonEventManager::ButtonEvent& ev) -> uint8_t {
       const uint8_t action = ButtonEventManager::configuredAction(ev.button, ev.type);
+      if constexpr (HalCapabilities::powerAndTouchOnly()) {
+        // The built-in short Power row says Ignore, including over screens that handle Power themselves.
+        if (ev.button == B::Power && ev.type == ButtonEventManager::PressType::Short && action == BA::BTN_DEFAULT) {
+          return BA::BTN_IGNORE;
+        }
+      }
       const bool sideways = ev.button == B::Left || ev.button == B::Right;
       return sideways && mirrorLeftRight ? CrossPointSettings::mirroredDirection(action) : action;
     };
@@ -2664,30 +2613,16 @@ void loop() {
     // ladder would not stay that way. Returns false only when the device is on
     // its way into deep sleep and the caller must stop. `pagesTurnedAhead`: a Double
     // whose Short already turned a page (ButtonEvent::shortWentAhead).
-    //
-    // `at`: the point of the page a gesture bound to one landed on ("Long tap on text"), so Dictionary looks up the
-    // word there; x < 0 for every button and every other gesture.
-    auto runAction = [&](const BA action, const uint8_t pagesTurnedAhead,
-                         const GestureEventManager::Point at = GestureEventManager::Point{}) -> bool {
+    auto runAction = [&](const BA action, const uint8_t pagesTurnedAhead) -> bool {
       // A reader action is the screen's to carry out (Activity::onButtonAction()). Whether it reaches the screen at
       // all is decided before this is called: the button loop below lets it fall through outside the reader, and
       // the gesture path does not claim the contact.
       if (isReaderScopedAction(action)) {
-#if CP_TOUCH_UI
-        if (at.x >= 0) {
-          activityManager.dispatchButtonActionAt(action, at.x, at.y);
-          return true;
-        }
-#endif
         activityManager.dispatchButtonAction(action, pagesTurnedAhead);
         return true;
       }
       switch (action) {
         case BA::BTN_GO_HOME:
-          // From a book's page (its bars, note or drawer over it or not), Home comes up with the clean refresh Back
-          // gives it: the reader's onExit() arms one only after an anti-aliased page, and a FAST over a B/W page left
-          // the X4 a ghost of it (#1115).
-          if (activityManager.readerOrItsOverlayOnTop()) ReaderUtils::enforceExitFullRefresh(renderer);
           activityManager.goHome();
           break;
         case BA::BTN_BACK:
@@ -2708,13 +2643,12 @@ void loop() {
           // page. This used to ask isReaderActivity(), which is also true under the reader's menu
           // and TOC -- the refresh went to the reader, which was not drawing, and did nothing.
           //
-          // Everything else re-flushes the frame on the panel, put in the write buffer first:
-          // displayBuffer() ends in a buffer swap, so it holds the frame from TWO refreshes ago, and
-          // flushing it as it stood briefly showed the previous screen. Where the frame is not known
-          // the write buffer goes out as it stands, as before, and the log says so.
+          // Everything else re-flushes the frame on the panel. Synced first: displayBuffer() ends
+          // in a buffer swap, so the write buffer holds the frame from TWO refreshes ago, and
+          // flushing it as it stood briefly showed the previous screen.
           if (!activityManager.handleForcedRefresh(mode)) {
             RenderLock lock;
-            activityManager.ensureWriteBufferShowsPanel("Forced refresh");
+            renderer.syncWriteBufferFromDisplayed();
             renderer.displayBuffer(mode);
           }
           break;
@@ -2722,15 +2656,13 @@ void loop() {
         case BA::BTN_OPEN_BOOKMARKS:
           activityManager.goToGlobalBookmarks();
           break;
-        case BA::BTN_SYNC_TIME:
-          activityManager.goToSyncTime();
-          break;
         case BA::BTN_CONFIRM:
           mappedInputManager.injectLogicalPress(B::Confirm);
           buttonEventManager.pushEventFront(
               {B::Confirm, ButtonEventManager::PressType::Short, millis(), /*bypassActionMapping=*/true});
           break;
         case BA::BTN_TOGGLE_TOUCH_UI: {
+          if constexpr (HalCapabilities::powerAndTouchOnly()) break;
           const bool enabled = SETTINGS.touchUiControls == CrossPointSettings::TOUCH_UI_OFF;
           SETTINGS.touchUiControls = enabled ? CrossPointSettings::TOUCH_UI_ON : CrossPointSettings::TOUCH_UI_OFF;
           SETTINGS.saveToFile();
@@ -2746,6 +2678,7 @@ void loop() {
           // No ToggleNotice: the panel inverted shows it (#930).
           break;
         case BA::BTN_TOGGLE_TOUCH_LOCK:
+          if constexpr (HalCapabilities::powerAndTouchOnly()) break;
           SETTINGS.touchLock = SETTINGS.touchLock ? 0 : 1;
           // Refused where nothing but touch could switch it off again: a gesture bound to this, and no key that could.
           // The message then says it is off.
@@ -2909,14 +2842,9 @@ void loop() {
     // a finger, and a drag along one read as the swipe bound to an action (from PR #855, trungtypo).
     if (!activityManager.currentKeepsTouchContacts()) {
       BA gestureAction = BA::BTN_DEFAULT;
-      GestureEventManager::Point gestureAt;
-      // What a long press lands on, a link or a word, is the screen's to say (Activity::longPressSpotAt()).
-      const auto longPressSpotAt = [](const int x, const int y) {
-        return activityManager.currentLongPressSpotAt(x, y);
-      };
-      if (gestureEventManager.consumeAction(gestureAction, gestureAt, activityManager.currentIsReaderActivity(),
-                                            mirrorLeftRight, longPressSpotAt) &&
-          !runAction(gestureAction, 0, gestureAt)) {
+      if (gestureEventManager.consumeAction(gestureAction, activityManager.currentIsReaderActivity(),
+                                            mirrorLeftRight) &&
+          !runAction(gestureAction, 0)) {
         return;
       }
     }
@@ -2975,8 +2903,6 @@ void loop() {
     }
   }
 
-  restPanelAfterRefresh();
-
   // Add delay at the end of the loop to prevent tight spinning
   // When an activity requests skip loop delay (e.g., webserver running), use yield() for faster response
   // Otherwise, use longer delay to save power
@@ -3000,13 +2926,12 @@ void loop() {
       // below only serves the pre-sleep 100 Hz polling phase. When lightSleep()
       // declines, the fallback delay() runs at the normal clock too — but that
       // only happens when USB (externally powered), WiFi, or a render Lock (full
-      // speed wanted anyway) is active, a button is mid-debounce, a finger is
-      // down, or the board's touch or lit frontlight would not survive it
-      // (LightSleepGate.h).
+      // speed wanted anyway) is active, a button is mid-debounce, or the board
+      // has a PWM frontlight that is lit or whose touch cannot wake the chip.
       powerManager.setPowerSaving(false);
       powerOffPanelWhenIdle(lastActivityTime);
       if (!powerManager.lightSleep(gpio)) {
-        delay(10);  // declined (render Lock, WiFi, USB, mid-debounce, touch, frontlight): poll at 100 Hz
+        delay(10);  // declined (render Lock, WiFi, USB, mid-debounce, frontlight): poll at 100 Hz
       }
     } else {
       // Response window after recent input: keep 100 Hz polling for snappy

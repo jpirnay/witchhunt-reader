@@ -60,6 +60,7 @@ class SliderPickerActivity : public Activity {
   Config cfg;
   ButtonNavigator buttonNavigator;
 
+  void finishSelection(bool confirm);
   void adjustValue(int delta);
   // Move straight to `newValue` (a tap or drag names a value outright rather than a step).
   // Repaints only when the value actually changed — see handleSliderTouch().

@@ -2,14 +2,16 @@
 
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
+#include <Gbk.h>
 #include <HalStorage.h>
 #include <I18n.h>
-#include <RecordFile.h>
 #include <Serialization.h>
 #include <Utf8.h>
 
 #include <algorithm>
 
+#include "activities/ActivityManager.h"
+#include "activities/UiListActivity.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DarkMode.h"
@@ -29,6 +31,37 @@ constexpr size_t CHUNK_SIZE = 8 * 1024;  // 8KB chunk for reading
 constexpr uint32_t CACHE_MAGIC = LineIndexHeader::TXT_MAGIC;
 constexpr uint8_t CACHE_VERSION = LineIndexHeader::TXT_VERSION;  // Increment when cache format changes
 constexpr uint32_t MAX_CACHE_PAGES = 65535;                      // Sanity cap to prevent unbounded reserve()
+
+class TxtMenuActivity final : public UiListActivity {
+ public:
+  TxtMenuActivity(GfxRenderer& renderer, MappedInputManager& input, bool hasBookmarks)
+      : UiListActivity("TxtMenu", renderer, input), hasBookmarks(hasBookmarks) {}
+
+ private:
+  const bool hasBookmarks;
+  static constexpr StrId labels[] = {StrId::STR_CONTINUE_READING, StrId::STR_SETTINGS_TITLE, StrId::STR_GO_HOME_BUTTON,
+                                     StrId::STR_STAR_PAGE, StrId::STR_STARRED_PAGES};
+  freeink::ui::ListItem rows[5]{};
+  int listCount() const override { return hasBookmarks ? 5 : 4; }
+  const char* headerTitle() const override { return tr(STR_BTN_ACT_READER_MENU); }
+  void buildScreen(UiScreen& screen) override {
+    layoutListArea(screen);
+    auto props = listProps(screen);
+    for (int i = 0; i < listCount(); ++i) {
+      rows[i].label = I18N.get(labels[i]);
+      rows[i].actionValue = i;
+    }
+    props.items = rows;
+    props.count = listCount();
+    addList(screen, props);
+  }
+  void activateIndex(int index) override {
+    MenuResult result{};
+    result.nameId = static_cast<int>(labels[index]);
+    setResult(std::move(result));
+    finish();
+  }
+};
 
 // Parses and word-wraps lines from a file chunk into outLines.
 // Returns the number of bytes consumed from the start of buffer.
@@ -76,7 +109,7 @@ size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOff
     }
 
     if (line.empty()) {
-      pos = lineEnd + 1;
+      pos = lineEnd < chunkSize ? lineEnd + 1 : lineEnd;
     } else {
       pos = pos + lineBytePos;
       break;
@@ -103,17 +136,20 @@ void TxtReaderActivity::onReaderExit() {
 }
 
 bool TxtReaderActivity::onConfirmShortPress() {
-  if (bookmarkStore.isEmpty()) {
-    return false;
-  }
   ReaderUtils::enforceExitFullRefresh(renderer);
-  startActivityForResult(std::make_unique<StarredPagesActivity>(renderer, mappedInput, bookmarkStore),
+  startActivityForResult(std::make_unique<TxtMenuActivity>(renderer, mappedInput, !bookmarkStore.isEmpty()),
                          [this](const ActivityResult& result) {
-                           if (!result.isCancelled) {
-                             jumpToPage(std::get<StarredPageResult>(result.data).pageNumber);
-                           }
-                           requestUpdate();
-                         });
+    if (!result.isCancelled) {
+      switch (static_cast<StrId>(std::get<MenuResult>(result.data).nameId)) {
+        case StrId::STR_GO_HOME_BUTTON: activityManager.goHome(); return;
+        case StrId::STR_SETTINGS_TITLE: activityManager.goToSettings(1); return;  // Reader tab
+        case StrId::STR_STAR_PAGE: onButtonAction(CrossPointSettings::BTN_STAR_PAGE, 0); break;
+        case StrId::STR_STARRED_PAGES: onButtonAction(CrossPointSettings::BTN_OPEN_BOOKMARKS, 0); return;
+        default: break;
+      }
+    }
+    requestUpdate();
+  });
   return true;
 }
 
@@ -148,8 +184,19 @@ LinePager::Layout TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector
   }
   buffer[chunkSize] = '\0';
 
-  size_t pos = parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, cachedFontId,
-                                 viewportWidth, outLines);
+  size_t pos;
+  if (txt->usesGbk()) {
+    std::string decoded;
+    const bool atEnd = offset + chunkSize == fileSize;
+    const size_t sourceSize = Gbk::decode(buffer, chunkSize, atEnd, decoded);
+    const size_t consumed = parseAndWrapLines(reinterpret_cast<const uint8_t*>(decoded.data()), decoded.size(), 0,
+                                              decoded.size() + (atEnd ? 0 : 1), linesPerPage, renderer, cachedFontId,
+                                              viewportWidth, outLines);
+    pos = Gbk::sourceOffset(buffer, sourceSize, decoded, consumed);
+  } else {
+    pos = parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, cachedFontId,
+                            viewportWidth, outLines);
+  }
   nextOffset = offset + pos;
   if (nextOffset > fileSize) {
     nextOffset = fileSize;
@@ -286,11 +333,21 @@ void TxtReaderActivity::applyPendingBookmarkJump() {
   }
   LOG_DBG("TRS", "Applying pending bookmark jump: page=%u", jump.pageNumber);
 
-  uint8_t data[6] = {0};
-  data[0] = jump.pageNumber & 0xFF;
-  data[1] = (jump.pageNumber >> 8) & 0xFF;
-  // Offset bytes stay 0: a record of 6 bytes reads as a page, only the 7-byte one carries an offset.
-  if (RecordFile::write("TRS", txt->getCachePath() + "/progress.bin", data, sizeof(data))) {
+  bool persisted = false;
+  FsFile f;
+  if (Storage.openFileForWrite("TRS", txt->getCachePath() + "/progress.bin", f)) {
+    uint8_t data[6] = {0};
+    data[0] = jump.pageNumber & 0xFF;
+    data[1] = (jump.pageNumber >> 8) & 0xFF;
+    // Offset bytes stay 0: a record of 6 bytes reads as a page, only the 7-byte one carries an offset.
+    if (f.write(data, 6) == 6) {
+      persisted = f.close();
+    } else {
+      f.close();
+    }
+  }
+
+  if (persisted) {
     jump.clear();
     APP_STATE.saveToFile();
   }
@@ -619,6 +676,11 @@ void TxtReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
       requestUpdate();
       break;
     }
+    case BA::BTN_READER_MENU:
+    case BA::BTN_READER_BARS:
+    case BA::BTN_OPEN_TOC:
+      onConfirmShortPress();
+      break;
     case BA::BTN_STAR_PAGE:
       bookmarkStore.toggle(0, static_cast<uint16_t>(currentPage));
       requestUpdate();

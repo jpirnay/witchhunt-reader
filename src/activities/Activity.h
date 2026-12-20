@@ -9,6 +9,7 @@
 
 #include "ActivityManager.h"  // for using the ActivityManager singleton
 #include "ActivityResult.h"
+#include "components/themes/inx/InxNavigation.h"
 #include "ButtonEventManager.h"
 #include "DarkMode.h"
 #include "GfxRenderer.h"
@@ -62,6 +63,8 @@ class Activity {
   explicit Activity(std::string name, GfxRenderer& renderer, MappedInputManager& mappedInput);
   virtual ~Activity();
   const std::string& getName() const { return name; }
+  virtual InxNavigation::Tab inxTab() const { return InxNavigation::Tab::None; }
+  void drawInxNavigation() const;
   virtual void onEnter();
   virtual void onExit();
   virtual void loop() {}
@@ -101,6 +104,8 @@ class Activity {
   // open over the page and it draws them itself: they take the keys and the touch, as a screen pushed over it would.
   virtual bool takesReaderControls() const { return isReaderActivity(); }
 #if CP_TOUCH_UI
+  virtual LongPressSpot longPressSpotAt(int /*x*/, int /*y*/) { return LongPressSpot::Zone; }
+  virtual void onButtonActionAt(CrossPointSettings::BUTTON_ACTION /*action*/, int /*x*/, int /*y*/) {}
   // A sheet over the screen it was opened from, which it leaves standing: part of that screen rather than a screen of
   // its own. Over the reader it takes touch as the reader does, with Touch Navigation off too
   // (ActivityManager::readerOrItsOverlayOnTop(), TouchGate::readerOwnsScreen()). The light drawer. Compiled out with
@@ -151,14 +156,11 @@ class Activity {
   // steal bytes from the activity's byte stream. Default: false.
   virtual bool ownsSerialInput() const { return false; }
 
-  // Something is about to draw over the frame on the panel, or take it, outside the render flow: the light drawer, the
-  // busy indicator, a toggle notice, a screenshot, a lend that seeds the secondary from the write buffer. Put that
-  // frame in the write buffer and return true, or return false and leave it to the display's own copy, which
-  // ActivityManager::ensureWriteBufferShowsPanel() takes next where the display knows it. Override where the write
-  // buffer can hold something of the screen's own that the copy would overwrite unseen (the EPUB reader's pre-rendered
-  // next page). Called by the manager on the loop task under the render lock, never from the screen's own code, so it
-  // never runs in the middle of a change the screen is making. Default: false.
-  virtual bool redrawVisibleFrame() { return false; }
+  // Called before something captures the raw frame buffer (e.g. a screenshot) outside the
+  // normal render flow. An activity that may leave content other than what is on screen in
+  // the frame buffer (e.g. the reader's pre-rendered next page) must redraw the visible page
+  // here so the capture matches the display. Default is a no-op.
+  virtual void prepareFramebufferForCapture() {}
 
   // What a card screenshot of this screen is named after: the readers give the open book's title, chapter, page and
   // progress (screenshot_name::build); every other screen keeps the plain screenshot-<millis>.bmp. Called on the loop
@@ -249,15 +251,6 @@ class Activity {
   // a gesture is bound to, and a hold on a control in a corner the corner's action. Compiled out with the touch layer,
   // as overlaysScreenBelow() is.
   virtual bool keepsTouchContacts() const { return false; }
-  // What a long press at (x, y), logical pixels in the held orientation, lands on (LongPressSpot.h): a link the screen
-  // follows itself, a word the "Long tap on text" binding acts on, or neither, and the long-tap zone answers. The
-  // CORNERS go first whatever this says, being places a reader has to mean. Asked only in the reader.
-  virtual LongPressSpot longPressSpotAt(int /*x*/, int /*y*/) { return LongPressSpot::Zone; }
-  // A reader action from a gesture bound to a point of the page ("Long tap on text"), with that point. The default
-  // drops the point.
-  virtual void onButtonActionAt(const CrossPointSettings::BUTTON_ACTION action, int /*x*/, int /*y*/) {
-    onButtonAction(action, 0);
-  }
 #endif
 
   // A manual force refresh (a button or gesture bound to Force Refresh) while this activity is on
@@ -269,6 +262,7 @@ class Activity {
   // @thiagokokada): the hook and the raw-flush fallback are theirs; the mode parameter (for the
   // separate HALF and FAST actions) and the per-reader overrides are ours.
   virtual bool handleForcedRefresh(HalDisplay::RefreshMode /*mode*/) { return false; }
+  virtual bool redrawVisibleFrame() { return false; }
 
   // Start a new activity without destroying the current one
   // Note: requestUpdate() will be invoked automatically once resultHandler finishes

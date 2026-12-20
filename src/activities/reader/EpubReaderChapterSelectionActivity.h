@@ -23,6 +23,8 @@ class EpubReaderChapterSelectionActivity final : public UiListActivity {
   const char* headerTitle() const override;
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
+  void activatePosition(int position, bool longPress) override;
+  bool rowsTakeLongPress() const override { return true; }
   void onBackButton() override;
 
   static void provideRow(void* ctx, uint16_t index, freeink::ui::ListItem& item);
@@ -32,7 +34,7 @@ class EpubReaderChapterSelectionActivity final : public UiListActivity {
   explicit EpubReaderChapterSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                               const std::shared_ptr<Epub>& epub, const std::string& epubPath,
                                               const int currentSpineIndex, const int currentTocIndex)
-      : UiListActivity("EpubReaderChapterSelection", renderer, mappedInput),
+      : UiListActivity("EpubReaderChapterSelection", renderer, mappedInput, ListDeclaration{.confirmLong = true}),
         epub(epub),
         epubPath(epubPath),
         currentSpineIndex(currentSpineIndex),

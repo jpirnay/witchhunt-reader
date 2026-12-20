@@ -1,4 +1,6 @@
 .pio
+.platformio/
+deliverables/
 .idea
 .DS_Store
 .vscode

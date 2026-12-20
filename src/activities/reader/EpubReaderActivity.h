@@ -31,6 +31,7 @@
 #include "KOReaderAutoSync.h"
 #include "KOReaderSyncWorker.h"
 #include "LaneBeforeBuild.h"
+#include "LayoutPreview.h"
 #include "LookAheadPause.h"
 #include "OpenBookkeeping.h"
 #include "PackOffer.h"
@@ -45,6 +46,7 @@ class FootnoteSheet;
 struct LayoutPreview;
 
 class EpubReaderActivity final : public Activity {
+  bool preRenderAfterAa_ = false;
   // Reader can launch sync in several UX modes:
   // - COMPARE: legacy chooser (apply/upload) for power users.
   // - PULL_REMOTE / PUSH_LOCAL: direct one-step actions from menu entries.
@@ -833,7 +835,8 @@ class EpubReaderActivity final : public Activity {
   // Opportunistically restore the secondary display buffer if a prior OOM degraded it. A build's borrowed buffer goes
   // back with `holds`: WriteBufferHolds::DisplayedFrame where the caller knows its last push is still the frame on the
   // glass and nothing drew since (keepBuildPageOnScreen), so the display tracks that frame again.
-  void recoverSecondaryBufferIfNeeded(HalDisplay::WriteBufferHolds holds = HalDisplay::WriteBufferHolds::Unknown);
+  void recoverSecondaryBufferIfNeeded(HalDisplay::WriteBufferHolds holds);
+  void recoverSecondaryBufferIfNeeded();
   // At most BG_BUILD_THROUGH_PAGES pages follow the one on screen in its chapter (the last four),
   // on a panel that can show pages while Background-B holds the secondary buffer (BuildThroughGate).
   bool nearChapterEndForBuildThrough() const;
@@ -1232,7 +1235,8 @@ class EpubReaderActivity final : public Activity {
   // Open word selection over the current page, or the dictionary picker when no
   // dictionary is configured. Both suspend background work for their duration.
   // From a long press, (touchX, touchY) is the point in the reader's frame: the word under it is looked up at once.
-  void openDictionary(int touchX = -1, int touchY = -1);
+  void openDictionary(int touchX, int touchY);
+  void openDictionary();
 
   // Quiesce background work and hold it quiesced until resumeBackgroundWork(),
   // so a lookup does not compete with the look-ahead for a heap that is already
@@ -1427,6 +1431,7 @@ class EpubReaderActivity final : public Activity {
   // The bars into the frame being drawn, over `page`, its top at `pageY`, and its status bar; the page is the one owed.
   // `redrawWhenBuilt`: liveOverlayRedrawWhenBuilt_. Under RenderLock.
   void drawLiveOverlayOverPage(const Page& page, int pageY, bool redrawWhenBuilt);
+  void drawLiveOverlayOverPage(bool redrawWhenBuilt);
   // The sizes the reader's font offers, for the Layout tab.
   ReaderSizeList layoutSheetSizes() const;
   // The Layout tab's values (ReaderLayoutValues): as the book is read now, and as the global settings have them.
@@ -1449,7 +1454,8 @@ class EpubReaderActivity final : public Activity {
   // After a change of the book's own settings or the global ones: opens the book again where its Publisher Fonts now
   // apply and were never examined (true), else lays it out again from the page on screen. `layoutTabBefore`: only
   // the Layout tab's values have changed, from these, and the page on screen shows it first (previewLayoutChange).
-  bool relayoutWithChangedSettings(const ReaderLayoutValues* layoutTabBefore = nullptr);
+  bool relayoutWithChangedSettings(const ReaderLayoutValues* layoutTabBefore);
+  bool relayoutWithChangedSettings();
 
   // --- The page on screen laid out alone, for a change on the Layout tab (LayoutPreview,
   // docs/design/layout-preview.md) Made once the tab is open, gone with the page it is for. Under RenderLock, all of

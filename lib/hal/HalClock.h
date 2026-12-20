@@ -71,6 +71,7 @@ void takeUpBetweenStretches();
 /// Call on the way into deep sleep: stores the epoch in NVS for a wake that has lost the time. In a
 /// boot that goes back to sleep before restore(), takes the clock up first.
 void saveBeforeSleep();
+inline void saveBeforeSleep(bool) { saveBeforeSleep(); }
 
 /// The last call before esp_deep_sleep_start() (HalPowerManager): anchors the software clock at this
 /// instant. Nothing where a clock chip keeps the time.

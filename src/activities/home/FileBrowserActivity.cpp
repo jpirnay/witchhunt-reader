@@ -12,7 +12,8 @@
 #include <ImageScale.h>
 #include <LibraryBuilder.h>
 #include <Memory.h>
-#include <RecordFile.h>
+#include <KOReaderDocumentId.h>
+#include <ReadingStats.h>
 #include <SidecarFiles.h>
 #include <Txt.h>
 #include <Utf8.h>
@@ -50,7 +51,11 @@
 #include "SerialTestApi.h"
 #include "components/BookProgressPresentation.h"
 #include "components/UITheme.h"
+#include "components/icons/inx_library.h"
+#include "components/themes/inx/InxGridGeometry.h"
+#include "components/themes/inx/InxTheme.h"
 #include "components/icons/folder.h"
+#include "components/icons/book.h"
 #include "fontIds.h"
 
 namespace fui = freeink::ui;
@@ -122,10 +127,6 @@ std::string getFileName(std::string filename);
 void FileBrowserActivity::onEnter() {
   lendForAuthorOrder(model.getMode() == Mode::Authors);
   loadRows();
-  // A tab switch or a folder opened inside the Library reads in place, with nothing new on screen until the rows are
-  // there: a large folder whose index has to be built shows the busy indicator meanwhile (#1123). Not for the load
-  // above: entering the Library is a screen change, which the ActivityManager announces itself.
-  model.setSlowLoadNotice([](void*) { activityManager.showBusyIndicator(); }, nullptr);
   if (authorToOpen) {
     model.openAuthorByHash(authorToOpenHash);
     authorToOpen = false;
@@ -151,6 +152,7 @@ void FileBrowserActivity::onEnter() {
   UiListActivity::onEnter();
   if (libraryTabs()) app.on(ACTION_USER, &FileBrowserActivity::tabActionTrampoline, this);
   resetNavigation(selectedIndex);
+  refreshInxFlowStats();
 }
 
 // Reads the rows of the list showing.
@@ -197,6 +199,8 @@ void FileBrowserActivity::loop() {
   generateCovers();
 }
 
+void FileBrowserActivity::onSelectionChanged(const int) { refreshInxFlowStats(); }
+
 // The view chosen for this list in Options: Books has one, Recent, New and Authors one each
 // (APP_STATE), and the other browsers list files by name.
 uint8_t FileBrowserActivity::chosenView() const {
@@ -216,12 +220,54 @@ uint8_t FileBrowserActivity::chosenView() const {
 
 // Details chosen. A card-wide search keeps filenames: its rows are paths, and the folder they sit
 // in is what tells two same-named results apart.
+bool FileBrowserActivity::inxRecentList() const {
+  return SETTINGS.uiTheme == CrossPointSettings::INX && model.getMode() == Mode::Recents &&
+         SETTINGS.inxRecentLayout == 2;
+}
+
+void FileBrowserActivity::refreshInxFlowStats() {
+  const bool flowLayout = SETTINGS.uiTheme == CrossPointSettings::INX && model.getMode() == Mode::Recents &&
+                          SETTINGS.inxRecentLayout == 0 && listCount() > 0;
+  if (!flowLayout) {
+    inxFlowStats = {};
+    inxFlowStatsPath.clear();
+    return;
+  }
+
+  const int selected = std::clamp(nav.selected.load(), 0, listCount() - 1);
+  const std::string path = model.entryFullPath(static_cast<size_t>(selected));
+  if (path == inxFlowStatsPath) return;
+
+  InxFlowStats stats;
+  ReadingStatsStore::BookQuery query;
+  const std::string docId = KOReaderDocumentId::calculateFromFilename(path);
+  if (READING_STATS.queryBook(docId, query) == ReadingStatsStore::ReadResult::Ok && query.found) {
+    stats.known = true;
+    stats.totalSeconds = query.book.totalSeconds;
+    stats.sessions = query.book.sessions;
+    stats.lastReadEpoch = static_cast<int64_t>(query.book.lastReadEpoch);
+  }
+  inxFlowStats = stats;
+  inxFlowStatsPath = path;
+  requestUpdate();
+}
+
+bool FileBrowserActivity::inxFileGrid() const {
+  return SETTINGS.uiTheme == CrossPointSettings::INX && model.getMode() == Mode::AllFiles &&
+         SETTINGS.inxLibraryLayout == 0 && !model.isDeepSearch();
+}
+
 bool FileBrowserActivity::detailsView() const {
+  if (inxRecentList()) return true;
   return chosenView() == CrossPointSettings::BROWSER_VIEW_DETAILS && !model.isDeepSearch();
 }
 
 // Covers chosen, on the same terms as detailsView().
 bool FileBrowserActivity::coversView() const {
+  if (SETTINGS.uiTheme == CrossPointSettings::INX && !model.isDeepSearch()) {
+    if (model.getMode() == Mode::Books) return SETTINGS.inxLibraryLayout == 0;
+    if (model.getMode() == Mode::Recents) return SETTINGS.inxRecentLayout != 2;
+  }
   return chosenView() == CrossPointSettings::BROWSER_VIEW_COVERS && !model.isDeepSearch();
 }
 
@@ -255,6 +301,50 @@ FileBrowserActivity::CoverGrid FileBrowserActivity::coverGrid() const {
   g.top = placed.top;
   g.cells = placed.cells;
   g.perPage = std::max(1, g.cells.cols * g.cells.rows);
+  if (SETTINGS.uiTheme == CrossPointSettings::INX && model.getMode() == Mode::Recents &&
+      SETTINGS.inxRecentLayout != 2) {
+    const int layout = SETTINGS.inxRecentLayout;
+    g.cells.cols = layout == 1 ? 2 : layout == 3 ? 3 : 1;
+    g.cells.rows = layout == 1 ? 2 : layout == 3 ? 3 : 1;
+    g.cells.labelHeight = (layout == 1 || layout == 3) ? 0 : CoverGridLayout::kLabelHeight;
+    g.cells.labelLines = (layout == 1 || layout == 3) ? 0 : 2;
+
+    if (layout == 0) {
+      // Flow gives the cover carousel the upper half of the recent-book area and leaves the
+      // lower half for its title, progress and reading information, as CrossMux does.
+      const int carouselHeight = std::max(1, body.height / 2);
+      g.cells.cellHeight = std::max(1, carouselHeight * 94 / 100 + 2);
+      g.cells.cellWidth = std::max(1, std::min(g.content.width - CoverGridLayout::kMargin * 2,
+                                               (g.cells.cellHeight - 2) * 2 / 3 + 2));
+      g.cells.labelHeight = 0;
+      g.cells.labelLines = 0;
+      g.top = body.y + 5 + std::max(0, (carouselHeight - g.cells.cellHeight) / 2);
+    } else if (layout == 4) {
+      // Cover uses the largest centered 2:3 cover that fits within 78% of the body width and
+      // the body height after reserving a short progress strip.
+      const int maxCoverWidth = std::max(1, g.content.width * 78 / 100);
+      const int maxCoverHeight = std::max(1, body.height - 30);
+      const int coverWidth = std::max(1, std::min(maxCoverWidth, maxCoverHeight * 2 / 3));
+      const int coverHeight = std::max(1, std::min(maxCoverHeight, coverWidth * 3 / 2));
+      g.cells.cellWidth = coverWidth + 2;
+      g.cells.cellHeight = coverHeight + 2;
+      g.cells.labelHeight = 0;
+      g.cells.labelLines = 0;
+      g.top = body.y + 6 + std::max(0, (maxCoverHeight - coverHeight) / 2);
+    } else {
+      const int bottom = body.y + body.height;
+      const int availableHeight = std::max(1, bottom - g.top - metrics.verticalSpacing -
+                                                  CoverGridLayout::kMargin * (g.cells.rows - 1));
+      g.cells.cellHeight = std::max(1, availableHeight / g.cells.rows - g.cells.labelHeight);
+      g.cells.cellWidth = std::max(1, (g.content.width - CoverGridLayout::kMargin * (g.cells.cols + 1)) /
+                                          g.cells.cols);
+    }
+    g.cells.labelWidth = std::max(1, g.cells.cellWidth - 4);
+    g.cells.thumbWidth = std::max(1, g.cells.cellWidth - 2);
+    g.cells.thumbHeight = std::max(1, g.cells.cellHeight - 2);
+    g.cells.rowStride = g.cells.cellHeight + g.cells.labelHeight + CoverGridLayout::kMargin;
+    g.perPage = g.cells.cols * g.cells.rows;
+  }
   return g;
 }
 
@@ -264,7 +354,174 @@ const char* FileBrowserActivity::indexingSubtitle() const {
 }
 
 void FileBrowserActivity::afterUiRender() {
-  if (coversView()) drawCoverGrid();
+  if (inxRecentList()) {
+    drawInxRecentList();
+  } else if (inxFileGrid()) {
+    drawInxFileGrid();
+  } else if (coversView()) {
+    drawCoverGrid();
+  }
+}
+
+void FileBrowserActivity::drawInxFileGrid() {
+  const int total = listCount();
+  if (total <= 0) return;
+
+  const Rect body = UITheme::getBodyRect(renderer, true, true, indexingSubtitle());
+  const int start = nav.selected / InxGridGeometry::itemsPerPage * InxGridGeometry::itemsPerPage;
+  const int labelHeight = renderer.getLineHeight(UI_10_FONT_ID);
+  nav.top = start;
+  nav.visibleRows = InxGridGeometry::itemsPerPage;
+
+  for (int slot = 0; slot < InxGridGeometry::itemsPerPage && start + slot < total; ++slot) {
+    const auto cell = InxGridGeometry::cellBounds(body.x, body.y, body.width, body.height, slot);
+    const int index = start + slot;
+    const bool selected = index == nav.selected;
+    if (selected) renderer.fillRect(cell.x, cell.y, cell.width, cell.height, true);
+
+    const std::string entry = model.entryName(static_cast<size_t>(index));
+    const UIIcon iconType = UITheme::getFileIcon(entry);
+    const uint8_t* icon = iconType == Folder ? FolderLarge : iconType == Image ? ImageLarge : BookLarge;
+    constexpr int iconSize = 72;
+    const int labelY = cell.y + cell.height - labelHeight - 8;
+    const int iconY = cell.y + std::max(4, (cell.height - iconSize - labelHeight - 12) / 2);
+    if (icon) {
+      const int iconX = cell.x + (cell.width - iconSize) / 2;
+      if (selected) renderer.drawIconInverted(icon, iconX, iconY, iconSize, iconSize);
+      else renderer.drawIcon(icon, iconX, iconY, iconSize, iconSize);
+    }
+
+    const std::string label = rowName(entry);
+    const std::string fitted = renderer.truncatedText(UI_10_FONT_ID, label.c_str(), cell.width - 8);
+    const int textWidth = renderer.getTextWidth(UI_10_FONT_ID, fitted.c_str());
+    renderer.drawText(UI_10_FONT_ID, cell.x + (cell.width - textWidth) / 2, labelY, fitted.c_str(), !selected);
+    if (selected) SerialTestApi::noteSelection(index, label.c_str());
+  }
+
+  if (total > InxGridGeometry::itemsPerPage) {
+    const int trackX = body.x + body.width - 3;
+    const int thumbHeight = std::max(10, body.height * InxGridGeometry::itemsPerPage / total);
+    const int pages = (total + InxGridGeometry::itemsPerPage - 1) / InxGridGeometry::itemsPerPage;
+    const int page = start / InxGridGeometry::itemsPerPage;
+    const int thumbY = body.y + (body.height - thumbHeight) * page / std::max(1, pages - 1);
+    renderer.fillRect(trackX, body.y, 2, body.height, false);
+    renderer.fillRect(trackX, thumbY, 2, thumbHeight, true);
+  }
+}
+
+bool FileBrowserActivity::handleInxFileGridTouch() {
+  const int total = listCount();
+  if (total <= 0) return false;
+
+  const Rect body = UITheme::getBodyRect(renderer, true, true, indexingSubtitle());
+  const int start = nav.selected / InxGridGeometry::itemsPerPage * InxGridGeometry::itemsPerPage;
+  const auto hit = [&](const int px, const int py) {
+    return InxGridGeometry::indexFromPoint(body.x, body.y, body.width, body.height, px, py, start, total);
+  };
+
+  int x = 0;
+  int y = 0;
+  if (rowsTakeLongPress() && mappedInput.peekScreenLongPress(x, y)) {
+    const int index = hit(x, y);
+    if (index >= 0) {
+      mappedInput.suppressTouchContact();
+      onRowLongPress(index);
+      return true;
+    }
+  }
+  if (mappedInput.wasScreenTouchDown(x, y) && hit(x, y) >= 0) return true;
+  if (!mappedInput.wasScreenTapped(x, y)) return false;
+
+  const int index = hit(x, y);
+  if (index < 0) return false;
+  const auto result = listTapActivation.applyPreference(
+      index, selectListRow(index),
+      SETTINGS.touchListActivation == CrossPointSettings::TOUCH_LIST_ACTIVATE_IMMEDIATELY);
+  if (result == ListRowTap::Result::Selected) {
+    moveSelectionTo(index);
+  } else if (result == ListRowTap::Result::Activate) {
+    moveSelectionTo(index);
+    activateIndex(index);
+  }
+  return true;
+}
+
+void FileBrowserActivity::drawInxRecentList() {
+  const int total = listCount();
+  if (total <= 0) return;
+
+  const Rect body = UITheme::getBodyRect(renderer, true, true, indexingSubtitle());
+  const int rowHeight = std::max(1, body.height / 5);
+  const int first = std::clamp(nav.top, 0, total - 1);
+  const int end = std::min(total, first + 5);
+  renderer.fillRect(body.x, body.y, body.width, body.height, false);
+
+  constexpr int coverWidth = 58;
+  const int coverHeight = std::max(1, std::min(92, rowHeight - 14));
+  for (int index = first; index < end; ++index) {
+    const int y = body.y + (index - first) * rowHeight;
+    const bool selected = index == nav.selected;
+    if (selected) renderer.fillRect(body.x, y, body.width, rowHeight, true);
+
+    const std::string entry = model.entryName(static_cast<size_t>(index));
+    const std::string path = model.entryFullPath(static_cast<size_t>(index));
+    const int coverX = body.x + 12;
+    const int coverY = y + (rowHeight - coverHeight) / 2;
+    const Rect fallbackCover{coverX, coverY, coverWidth, coverHeight};
+    const int cardHeight = coverHeight - 2;
+    const int cardWidth = std::min(coverWidth - 2, cardHeight * 2 / 3);
+    const Rect card{coverX + (coverWidth - cardWidth) / 2, coverY + 1, cardWidth, cardHeight};
+
+    int percent = 0;
+    std::string title = rowName(entry);
+    std::string subtitle;
+    if (!entry.empty() && entry.back() != '/') {
+      const BookRowResolver::Row& row = bookRows.row(path, model.entrySize(static_cast<size_t>(index)));
+      if (!row.title.empty()) title = row.title;
+      subtitle = row.subtitle;
+      percent = std::clamp(static_cast<int>(row.percent), 0, 100);
+      Rect cover = card;
+      const CoverThumb thumb = drawCoverThumb(path, coverX, coverY, coverWidth, coverHeight, cover);
+      if (thumb == CoverThumb::NoCover) {
+        renderer.fillRect(fallbackCover.x, fallbackCover.y, fallbackCover.width, fallbackCover.height, false);
+        renderer.drawRect(fallbackCover.x, fallbackCover.y, fallbackCover.width, fallbackCover.height, !selected);
+        renderer.drawIcon(BookIcon, fallbackCover.x + (fallbackCover.width - 32) / 2,
+                          fallbackCover.y + (fallbackCover.height - 32) / 2, 32, 32);
+      } else if (thumb != CoverThumb::Drawn) {
+        drawTitleCard(title, fallbackCover);
+      }
+      if (thumb == CoverThumb::Missing) coverWork = true;
+      if (thumb == CoverThumb::Drawn)
+        renderer.drawRect(cover.x - 1, cover.y - 1, cover.width + 2, cover.height + 2, !selected);
+    }
+
+    const int textX = coverX + coverWidth + 14;
+    const int textWidth = std::max(1, body.x + body.width - textX - 12);
+    const int titleY = y + 10;
+    renderer.drawText(UI_10_FONT_ID, textX, titleY,
+                      renderer.truncatedText(UI_10_FONT_ID, title.c_str(), textWidth, EpdFontFamily::BOLD).c_str(),
+                      !selected, EpdFontFamily::BOLD);
+    if (!subtitle.empty()) {
+      renderer.drawText(SMALL_FONT_ID, textX, titleY + renderer.getLineHeight(UI_10_FONT_ID) + 2,
+                        renderer.truncatedText(SMALL_FONT_ID, subtitle.c_str(), textWidth).c_str(), !selected);
+    }
+
+    const int progressY = y + rowHeight - 12;
+    const int progressWidth = std::max(1, textWidth * 4 / 5);
+    renderer.drawRect(textX, progressY, progressWidth, 5, !selected);
+    const int fillWidth = std::max(0, (progressWidth - 2) * percent / 100);
+    if (fillWidth > 0) renderer.fillRect(textX + 1, progressY + 1, fillWidth, 3, !selected);
+    char percentLabel[8];
+    snprintf(percentLabel, sizeof(percentLabel), "%d%%", percent);
+    renderer.drawText(SMALL_FONT_ID, textX + progressWidth + 6,
+                      progressY - std::max(0, renderer.getLineHeight(SMALL_FONT_ID) - 5) / 2, percentLabel,
+                      !selected);
+
+    if (index + 1 < end) {
+      for (int x = body.x + 8; x < body.x + body.width - 8; x += 3)
+        renderer.drawPixel(x, y + rowHeight - 1, true);
+    }
+  }
 }
 
 void FileBrowserActivity::drawCoverGrid() {
@@ -273,12 +530,113 @@ void FileBrowserActivity::drawCoverGrid() {
   const CoverGrid g = coverGrid();
   const int start = (nav.selected / g.perPage) * g.perPage;
   const int end = std::min(total, start + g.perPage);
+  const bool inxFocus = SETTINGS.uiTheme == CrossPointSettings::INX && g.perPage == 1 && g.cells.cols == 1 &&
+                        g.cells.rows == 1 && model.getMode() == Mode::Recents;
+  const bool inxFlow = inxFocus && SETTINGS.inxRecentLayout == 0;
+  if (inxFlow && nav.selected > 0) {
+    auto side = g.cells;
+    side.cellHeight = std::max(1, g.cells.cellHeight * 90 / 100);
+    side.cellWidth = std::max(1, (side.cellHeight - 2) * 2 / 3 + 2);
+    side.labelWidth = side.cellWidth - 4;
+    side.labelHeight = 0;
+    side.labelLines = 0;
+    side.thumbWidth = std::max(1, side.cellWidth - 2);
+    side.thumbHeight = std::max(1, side.cellHeight - 2);
+    side.rowStride = side.cellHeight + side.labelHeight + CoverGridLayout::kMargin;
+    const int x = g.content.x + g.content.width / 4 - side.cellWidth / 2;
+    const int y = g.top + (g.cells.rowStride - side.rowStride) / 2;
+    drawCoverCell(nav.selected - 1, x, y, side, false, false, true);
+  }
+  if (inxFlow && nav.selected + 1 < total) {
+    auto side = g.cells;
+    side.cellHeight = std::max(1, g.cells.cellHeight * 90 / 100);
+    side.cellWidth = std::max(1, (side.cellHeight - 2) * 2 / 3 + 2);
+    side.labelWidth = side.cellWidth - 4;
+    side.labelHeight = 0;
+    side.labelLines = 0;
+    side.thumbWidth = std::max(1, side.cellWidth - 2);
+    side.thumbHeight = std::max(1, side.cellHeight - 2);
+    side.rowStride = side.cellHeight + side.labelHeight + CoverGridLayout::kMargin;
+    const int x = g.content.x + g.content.width * 3 / 4 - side.cellWidth / 2;
+    const int y = g.top + (g.cells.rowStride - side.rowStride) / 2;
+    drawCoverCell(nav.selected + 1, x, y, side, false, false, true);
+  }
   for (int i = start; i < end; ++i) {
     const int slot = i - start;
-    const int x =
-        g.content.x + CoverGridLayout::kMargin + (slot % g.cells.cols) * (g.cells.cellWidth + CoverGridLayout::kMargin);
-    const int y = g.top + (slot / g.cells.cols) * g.cells.rowStride;
-    drawCoverCell(i, x, y, g.cells, i == nav.selected);
+    const bool singleFocus = inxFocus;
+    const int x = singleFocus ? g.content.x + (g.content.width - g.cells.cellWidth) / 2
+                              : g.content.x + CoverGridLayout::kMargin +
+                                    (slot % g.cells.cols) * (g.cells.cellWidth + CoverGridLayout::kMargin);
+    const int y = singleFocus ? g.top : g.top + (slot / g.cells.cols) * g.cells.rowStride;
+    const bool iconsOnly = SETTINGS.uiTheme == CrossPointSettings::INX && model.getMode() == Mode::Recents &&
+                           SETTINGS.inxRecentLayout == 3;
+    const bool hideLabels = SETTINGS.uiTheme == CrossPointSettings::INX && model.getMode() == Mode::Recents &&
+                            (SETTINGS.inxRecentLayout == 0 || SETTINGS.inxRecentLayout == 1 ||
+                             SETTINGS.inxRecentLayout == 4);
+    drawCoverCell(i, x, y, g.cells, i == nav.selected, iconsOnly, hideLabels);
+  }
+
+  if (inxFocus && (SETTINGS.inxRecentLayout == 0 || SETTINGS.inxRecentLayout == 4)) {
+    const std::string path = model.entryFullPath(static_cast<size_t>(nav.selected));
+    const std::string entry = model.entryName(static_cast<size_t>(nav.selected));
+    const BookRowResolver::Row& row = bookRows.row(path, model.entrySize(static_cast<size_t>(nav.selected)));
+    const int percent = std::clamp(static_cast<int>(row.percent), 0, 100);
+    const Rect body = UITheme::getBodyRect(renderer, true, true, indexingSubtitle());
+    int progressY = g.top + g.cells.cellHeight + 10;
+    if (SETTINGS.inxRecentLayout == 0) {
+      const int textX = body.x + 20;
+      const int textWidth = std::max(1, body.width - 40);
+      const int titleY = body.y + body.height / 2 + 16;
+      const std::string title = row.title.empty() ? rowName(entry) : row.title;
+      renderer.drawText(UI_10_FONT_ID, textX, titleY,
+                        renderer.truncatedText(UI_10_FONT_ID, title.c_str(), textWidth, EpdFontFamily::BOLD).c_str(),
+                        true, EpdFontFamily::BOLD);
+      if (!row.subtitle.empty()) {
+        renderer.drawText(SMALL_FONT_ID, textX, titleY + renderer.getLineHeight(UI_10_FONT_ID) + 2,
+                          renderer.truncatedText(SMALL_FONT_ID, row.subtitle.c_str(), textWidth).c_str());
+      }
+      progressY = titleY + renderer.getLineHeight(UI_10_FONT_ID) + renderer.getLineHeight(SMALL_FONT_ID) + 14;
+    }
+    const int progressWidth = std::max(1, g.content.width * (SETTINGS.inxRecentLayout == 0 ? 52 : 78) / 100);
+    const int progressX = body.x + (body.width - progressWidth) / 2;
+    renderer.drawRect(progressX, progressY, progressWidth, 7);
+    const int fillWidth = std::max(0, (progressWidth - 2) * percent / 100);
+    if (fillWidth > 0) renderer.fillRect(progressX + 1, progressY + 1, fillWidth, 5);
+    char percentLabel[8];
+    snprintf(percentLabel, sizeof(percentLabel), "%d%%", percent);
+    renderer.drawText(SMALL_FONT_ID, progressX + progressWidth + 10,
+                      progressY - std::max(0, renderer.getLineHeight(SMALL_FONT_ID) - 7) / 2, percentLabel);
+
+    if (SETTINGS.inxRecentLayout == 0) {
+      const int metricTop = progressY + 34;
+      const int metricWidth = std::max(1, (body.width - 48) / 2);
+      const int metricHeight = std::max(1, (body.y + body.height - metricTop) / 2);
+      const int metricX = body.x + 20;
+      const int secondMetricX = metricX + metricWidth + 8;
+      const std::string totalTime = inxFlowStats.known
+                                        ? BookProgressPresentation::formatReadingDuration(inxFlowStats.totalSeconds)
+                                        : std::string("0m");
+      const std::string lastRead = inxFlowStats.known
+                                       ? BookProgressPresentation::formatLastRead(
+                                             static_cast<time_t>(inxFlowStats.lastReadEpoch))
+                                       : std::string{};
+      const std::string progressValue = percent >= 0 ? std::to_string(percent) + "%"
+                                                     : std::string(tr(STR_READING_STATS_UNKNOWN));
+      const std::string sessions = inxFlowStats.known ? std::to_string(inxFlowStats.sessions) : std::string("0");
+      const auto drawMetric = [&](const int x, const int y, const std::string& value, const StrId label) {
+        renderer.drawText(UI_12_FONT_ID, x, y,
+                          renderer.truncatedText(UI_12_FONT_ID, value.c_str(), metricWidth, EpdFontFamily::BOLD)
+                              .c_str(),
+                          true, EpdFontFamily::BOLD);
+        renderer.drawText(SMALL_FONT_ID, x, y + renderer.getLineHeight(UI_12_FONT_ID) + 4,
+                          renderer.truncatedText(SMALL_FONT_ID, I18N.get(label), metricWidth).c_str());
+      };
+      drawMetric(metricX, metricTop, totalTime, StrId::STR_READING_STATS_TOTAL_TIME);
+      drawMetric(secondMetricX, metricTop, sessions, StrId::STR_READING_STATS_SESSIONS);
+      drawMetric(metricX, metricTop + metricHeight,
+                 lastRead.empty() ? tr(STR_READING_STATS_UNKNOWN) : lastRead, StrId::STR_READING_STATS_LAST_READ);
+      drawMetric(secondMetricX, metricTop + metricHeight, progressValue, StrId::STR_READING_STATS_PROGRESS);
+    }
   }
 }
 
@@ -286,10 +644,19 @@ void FileBrowserActivity::drawCoverGrid() {
 // the shape of the usual cover, so fitted covers, title cards and folders line up. Selection is
 // the recent-books grid's: the whole cell inverted, the cover itself left as it is.
 void FileBrowserActivity::drawCoverCell(const int index, const int x, const int y, const CoverGridLayout::Layout& cells,
-                                        const bool selected) {
+                                        const bool selected, const bool iconsOnly, const bool hideLabels) {
   const int tw = cells.cellWidth;
   const int th = cells.cellHeight;
-  if (selected) renderer.fillRect(x, y, tw, th + cells.labelHeight + 3);
+  const bool inxRecent = SETTINGS.uiTheme == CrossPointSettings::INX && model.getMode() == Mode::Recents;
+  const bool inxGridSelection = inxRecent && SETTINGS.inxRecentLayout == 1;
+  if (selected && !inxRecent) {
+    renderer.fillRect(x, y, tw, th + cells.labelHeight + 3);
+  } else if (selected && inxGridSelection) {
+    const int bottom = y + th + cells.labelHeight + 3;
+    for (int inkY = y; inkY < bottom; inkY += 2) {
+      for (int inkX = x; inkX < x + tw; inkX += 2) renderer.drawPixel(inkX, inkY, true);
+    }
+  }
   const int cardH = th - 2;
   const int cardW = std::min(tw - 2, cardH * 2 / 3);
   const Rect card{x + (tw - cardW) / 2, y + 1, cardW, cardH};
@@ -300,6 +667,7 @@ void FileBrowserActivity::drawCoverCell(const int index, const int x, const int 
   std::string title;
   std::string subtitle;
   std::string thirdLine;
+  int percent = 0;
   if (entry.back() == '/') {
     title = utf8NfcNorm(entry.substr(0, entry.size() - 1));
     // An author is drawn as a folder of its books, counted by the index rather than by a walk.
@@ -322,29 +690,47 @@ void FileBrowserActivity::drawCoverCell(const int index, const int x, const int 
     } else {
       subtitle = row.subtitle;
     }
-    const int percent = row.percent;  // copied before anything else can reuse the row's slot
+    percent = row.percent;  // copied before anything else can reuse the row's slot
     Rect cover = card;
     const CoverThumb thumb = drawCoverThumb(path, x, y, tw, th, cover);
-    if (thumb != CoverThumb::Drawn) drawTitleCard(title, card);
+    if (thumb == CoverThumb::NoCover) {
+      renderer.fillRect(card.x, card.y, card.width, card.height, false);
+      renderer.drawRect(card.x, card.y, card.width, card.height, !selected);
+      const int iconSize = std::min(32, std::min(card.width, card.height));
+      renderer.drawIcon(BookIcon, card.x + (card.width - iconSize) / 2,
+                        card.y + (card.height - iconSize) / 2, iconSize, iconSize);
+    } else if (thumb != CoverThumb::Drawn) {
+      drawTitleCard(title, card);
+    }
     if (thumb == CoverThumb::Missing) coverWork = true;
     // Framed tight round what is drawn: a fitted cover is narrower than the cell.
-    renderer.drawRect(cover.x - 1, cover.y - 1, cover.width + 2, cover.height + 2, !selected);
+    renderer.drawRect(cover.x - 1, cover.y - 1, cover.width + 2, cover.height + 2, !selected || inxRecent);
     BookProgressPresentation::drawIndicator(renderer, Rect{cover.x - 1, cover.y - 1, cover.width + 2, cover.height + 2},
                                             percent);
   }
 
   if (selected) SerialTestApi::noteSelection(index, title.c_str());  // the cover grid's CMD:STATE sel=, label=
-  const int labelY = y + th + 3;
-  const bool black = !selected;
-  renderer.drawText(SMALL_FONT_ID, x + 2, labelY,
-                    renderer.truncatedText(SMALL_FONT_ID, title.c_str(), cells.labelWidth).c_str(), black);
-  if (!subtitle.empty()) {
-    renderer.drawText(SMALL_FONT_ID, x + 2, labelY + CoverGridLayout::kLabelLineHeight,
-                      renderer.truncatedText(SMALL_FONT_ID, subtitle.c_str(), cells.labelWidth).c_str(), black);
-  }
-  if (!thirdLine.empty()) {
-    renderer.drawText(SMALL_FONT_ID, x + 2, labelY + 2 * CoverGridLayout::kLabelLineHeight,
-                      renderer.truncatedText(SMALL_FONT_ID, thirdLine.c_str(), cells.labelWidth).c_str(), black);
+  if (iconsOnly) {
+    char badge[8];
+    snprintf(badge, sizeof(badge), "%d%%", std::clamp(percent, 0, 100));
+    const int badgeWidth = renderer.getTextWidth(SMALL_FONT_ID, badge) + 8;
+    const int badgeHeight = renderer.getLineHeight(SMALL_FONT_ID) + 4;
+    renderer.fillRect(card.x + card.width - badgeWidth - 2, card.y + 2, badgeWidth, badgeHeight, true);
+    renderer.drawText(SMALL_FONT_ID, card.x + card.width - badgeWidth + 2, card.y + 4, badge, false,
+                      EpdFontFamily::BOLD);
+  } else if (!hideLabels) {
+    const int labelY = y + th + 3;
+    const bool black = !selected || inxRecent;
+    renderer.drawText(SMALL_FONT_ID, x + 2, labelY,
+                      renderer.truncatedText(SMALL_FONT_ID, title.c_str(), cells.labelWidth).c_str(), black);
+    if (!subtitle.empty()) {
+      renderer.drawText(SMALL_FONT_ID, x + 2, labelY + CoverGridLayout::kLabelLineHeight,
+                        renderer.truncatedText(SMALL_FONT_ID, subtitle.c_str(), cells.labelWidth).c_str(), black);
+    }
+    if (!thirdLine.empty()) {
+      renderer.drawText(SMALL_FONT_ID, x + 2, labelY + 2 * CoverGridLayout::kLabelLineHeight,
+                        renderer.truncatedText(SMALL_FONT_ID, thirdLine.c_str(), cells.labelWidth).c_str(), black);
+    }
   }
 }
 
@@ -432,7 +818,7 @@ void FileBrowserActivity::drawFolderCard(const Rect& card, const int books) {
 // on that page, else start on the first book there without a cover. A cover that lands is shown
 // at once -- one redraw per cover, not per decode slice -- and the next burst moves on.
 void FileBrowserActivity::generateCovers() {
-  if (!coversView()) {
+  if (!coversView() && !inxRecentList()) {
     returnLentBuffer(/*callerHoldsRenderLock=*/false);
     return;
   }
@@ -444,7 +830,7 @@ void FileBrowserActivity::generateCovers() {
     {
       RenderLock lock(*this);  // the model's index file is the render task's too
       const int total = listCount();
-      const int perPage = coverGrid().perPage;
+      const int perPage = inxRecentList() ? std::max(1, nav.pageRowsFor(total)) : coverGrid().perPage;
       const int start = (nav.selected / perPage) * perPage;
       for (int i = start; i < std::min(total, start + perPage) && next.empty(); ++i) {
         const std::string entry = model.entryName(static_cast<size_t>(i));
@@ -465,7 +851,7 @@ void FileBrowserActivity::generateCovers() {
   } else {
     // The selection may have moved off the page since the last burst: then this book can wait.
     RenderLock lock(*this);
-    const int perPage = coverGrid().perPage;
+    const int perPage = inxRecentList() ? std::max(1, nav.pageRowsFor(listCount())) : coverGrid().perPage;
     const int start = (nav.selected / perPage) * perPage;
     bool onPage = false;
     for (int i = start; i < std::min(listCount(), start + perPage) && !onPage; ++i) {
@@ -569,8 +955,22 @@ bool FileBrowserActivity::handleCoverTouch() {
   if (total == 0) return false;
   const CoverGrid g = coverGrid();
   const int pageStartRow = (nav.selected / g.perPage) * g.cells.rows;
+  const bool inxFocusedCover = SETTINGS.uiTheme == CrossPointSettings::INX &&
+                               model.getMode() == Mode::Recents && g.perPage == 1 && g.cells.cols == 1 &&
+                               g.cells.rows == 1;
+  const int focusedCellX = g.content.x + (g.content.width - g.cells.cellWidth) / 2;
+  const int focusedCoverHeight = std::max(1, g.cells.cellHeight - 2);
+  const int focusedCoverWidth = std::max(1, std::min(g.cells.cellWidth - 2, focusedCoverHeight * 2 / 3));
+  const int focusedCoverX = focusedCellX + (g.cells.cellWidth - focusedCoverWidth) / 2 - 1;
+  const int focusedCoverY = g.top;
   int index = -1;
   const auto hit = [&](const int px, const int py) {
+    if (inxFocusedCover) {
+      const bool insideCover = px >= focusedCoverX && px < focusedCoverX + focusedCoverWidth + 2 &&
+                               py >= focusedCoverY && py < focusedCoverY + g.cells.cellHeight;
+      if (insideCover) index = nav.selected;
+      return insideCover;
+    }
     index = CoverGridLayout::hitTest(g.cells, g.content.x, g.top, pageStartRow, total, px, py);
     return index >= 0;
   };
@@ -608,7 +1008,7 @@ bool FileBrowserActivity::removeDirRecursive(const std::string& fullPath) {
   if (!file.isDirectory()) {
     file.close();
     if (!Storage.remove(fullPath.c_str())) return false;
-    clearBookCacheIfNeeded(fullPath, BookCache::Keep::Nothing);
+    clearBookCacheIfNeeded(fullPath);
     return true;
   }
   file.close();
@@ -662,7 +1062,7 @@ bool FileBrowserActivity::removeDirRecursive(const std::string& fullPath) {
           dir.close();
           return false;
         }
-        clearBookCacheIfNeeded(entryPath, BookCache::Keep::Nothing);
+        clearBookCacheIfNeeded(entryPath);
       }
     }
     dir.close();
@@ -672,6 +1072,7 @@ bool FileBrowserActivity::removeDirRecursive(const std::string& fullPath) {
 
 bool FileBrowserActivity::handleCustomInput() {
   // The grid has no list for the base class to route a touch to.
+  if (inxFileGrid() && handleInxFileGridTouch()) return true;
   if (coversView() && handleCoverTouch()) return true;
   ButtonEventManager::ButtonEvent ev;
   while (buttonEvents.consumeEvent(ev)) {
@@ -692,6 +1093,7 @@ bool FileBrowserActivity::handleCustomInput() {
       // Recent, New and the author list are one list each, with nowhere to go up to: Back, short or
       // long, is Home.
       const Mode mode = model.getMode();
+      if (SETTINGS.uiTheme == CrossPointSettings::INX && mode == Mode::Recents) return true;
       if (mode == Mode::Recents || mode == Mode::Added || model.atAuthorList()) {
         onGoHome();
         return true;
@@ -952,6 +1354,7 @@ void FileBrowserActivity::resetNavigation(const int selected) {
 // Rows one Left/Right press moves. drawList reports what the last render fit — which for wrapped
 // rows is not a constant — and before the first render there is nothing to report yet.
 int FileBrowserActivity::listPageSize() const {
+  if (inxFileGrid()) return InxGridGeometry::itemsPerPage;
   return coversView() ? coverGrid().perPage : nav.pageRowsFor(listCount());
 }
 
@@ -1097,11 +1500,16 @@ void FileBrowserActivity::buildScreen(UiScreen& screen) {
   }
 
   // The grid is drawn straight to the frame after the (otherwise empty) screen, in afterUiRender().
-  if (coversView()) return;
+  if (coversView() || inxFileGrid()) return;
 
   auto props = listProps(screen);
   if (rowsTakeLongPress()) props.inputMask |= freeink::ui::InputLongPress;
   props.count = static_cast<uint16_t>(listCount());
+  if (inxRecentList()) {
+    const Rect body = UITheme::getBodyRect(renderer, true, true, indexingSubtitle());
+    props.rowHeight = static_cast<int16_t>(std::max(1, body.height / 5));
+    props.rowGap = 0;
+  }
   // A filename may wrap; a Details row is a title over a subtitle at a fixed two-line height.
   const bool details = detailsView();
   props.labelText.maxLines = details ? 1 : 3;
@@ -1132,7 +1540,8 @@ void FileBrowserActivity::drawChrome() {
     folderName = model.path().substr(model.path().rfind('/') + 1);
   } else {
     // At the root, All files says which browser this is: the rows alone look like the Library's.
-    folderName = mode == Mode::AllFiles ? tr(STR_ALL_FILES) : tr(STR_LIBRARY);
+    folderName = mode == Mode::AllFiles && SETTINGS.uiTheme != CrossPointSettings::INX ? tr(STR_ALL_FILES)
+                                                                                     : tr(STR_LIBRARY);
   }
   // A narrowed folder is indistinguishable from a small one unless the header says otherwise.
   if (model.isFiltered()) {
@@ -1399,6 +1808,7 @@ void FileBrowserActivity::removeFromRecents(const std::string& bookPath) {
 bool FileBrowserActivity::offersViewChoice() const { return libraryTabs(); }
 
 ReturnTo FileBrowserActivity::returnTarget() const {
+  if (SETTINGS.uiTheme == CrossPointSettings::INX && model.getMode() == Mode::Recents) return ReturnTo::Home;
   return model.getMode() == Mode::AllFiles ? ReturnTo::AllFiles : ReturnTo::Library;
 }
 
@@ -1700,10 +2110,13 @@ void FileBrowserActivity::doMarkAsRead(const std::string& fullPath) {
     return;
   }
 
-  if (!RecordFile::write("FBR", cachePath + "/progress.bin", data, dataLen)) {
+  FsFile f;
+  if (!Storage.openFileForWrite("FBR", cachePath + "/progress.bin", f)) {
     LOG_ERR("FBR", "Failed to write progress for mark-as-read: %s", fullPath.c_str());
     return;
   }
+  f.write(data, dataLen);
+  f.close();
   LOG_INF("FBR", "Marked as read: %s", fullPath.c_str());
 
   // Series/index/author unknown without loading — findNextBook falls back to alphabetical order.
@@ -1811,7 +2224,7 @@ void FileBrowserActivity::doRemove(const std::string& fullPath, const std::strin
                                // only once the book has.
                                deleted = Storage.remove(fullPath.c_str());
                                if (deleted) {
-                                 clearBookCacheIfNeeded(fullPath, BookCache::Keep::Nothing);
+                                 clearBookCacheIfNeeded(fullPath);
                                  if (withSidecars && !SidecarFiles::removeAll(fullPath)) {
                                    LOG_ERR("FBR", "Deleted %s but not all of its sidecars", fullPath.c_str());
                                  }
@@ -1881,10 +2294,7 @@ void FileBrowserActivity::startLibraryBuild(const bool resolveAll) {
 bool FileBrowserActivity::stepLibraryBuild() {
   // Only New and Authors build: the other tabs keep their rows, and the build waits for them.
   if (!libraryBuilder || (model.getMode() != Mode::Added && model.getMode() != Mode::Authors)) return false;
-  // A frame asked for and not drawn yet goes first: a request made in this loop() reaches the render
-  // task only when loop() returns, so a step taken now would hold back the frame a key press just
-  // asked for (a press during the join of 2,000 books was drawn after the publish that followed).
-  if (renderer.isComposingFrame() || mappedInput.hasPendingInput() || isUpdateSuperseded()) return true;
+  if (renderer.isComposingFrame() || mappedInput.hasPendingInput()) return true;
   if (libraryBuilder->needsArena()) {
     coverLoader->reset();
     if (!lendForBackgroundWork()) {
@@ -1962,6 +2372,7 @@ FileBrowserActivity::Mode FileBrowserActivity::modeFor(const LibraryTab tab) {
 
 bool FileBrowserActivity::libraryTabs() const {
   const Mode mode = model.getMode();
+  if (SETTINGS.uiTheme == CrossPointSettings::INX && mode == Mode::Recents) return false;
   return mode == Mode::Books || mode == Mode::Recents || mode == Mode::Added || mode == Mode::Authors;
 }
 

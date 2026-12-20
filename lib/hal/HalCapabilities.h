@@ -32,6 +32,16 @@
 // the SDK profile from it, and HalDisplay::begin() hands it to the panel driver.
 // Nothing else should ask.
 namespace HalCapabilities {
+constexpr bool panelStartsBesideCard() { return false; }
+// XueGao has a power button and relies on touch for all menu navigation.
+constexpr bool powerAndTouchOnly() {
+#if FREEINK_DEVICE_XUEGAO
+  return true;
+#else
+  return false;
+#endif
+}
+
 
 // --- Sensors -----------------------------------------------------------------
 
@@ -206,19 +216,6 @@ inline bool frontStripIsVirtual() { return inputStyle() == BoardConfig::InputSty
 // SD SPI bus.
 inline bool sdUsesSpi() { return BoardConfig::ACTIVE.sdmmc.busWidth == 0; }
 
-// Whether the panel can start while the card mounts (HalDisplay::startBesideCard()): the card has its own SDMMC bus,
-// and the boards that have one (X4 Pro, X4 Classic, Murphy, Picco) have two cores. Not the EEGO A4, although its two
-// SPI buses are separate too: its GPIO6 powers the panel on some units and the card on others, and the card's mount is
-// what finds out which (SDCardManager::begin()).
-// By the build's own board, so the code is gone where the answer is no.
-constexpr bool panelStartsBesideCard(const BoardConfig::BoardProfile& p = BoardConfig::DEFAULT_DEVICE) {
-  return p.sdmmc.busWidth != 0;
-}
-static_assert(!panelStartsBesideCard(BoardConfig::EEGO_A4) && !panelStartsBesideCard(BoardConfig::LILYGO_T5S3) &&
-                  !panelStartsBesideCard(BoardConfig::STICKY) && !panelStartsBesideCard(BoardConfig::XTEINK_X4) &&
-                  !panelStartsBesideCard(BoardConfig::XTEINK_X3),
-              "these boards share a bus or a power switch between panel and card");
-
 // The MCU pin the ROM samples at reset to choose boot vs. download mode. Holding
 // it LOW while the chip comes out of reset enters ROM download mode, so firmware
 // never runs and no boot-time key combo on that pin can ever be observed.
@@ -255,17 +252,13 @@ inline float uiScale() { return BoardConfig::ACTIVE.uiScale; }
 // is clean without it. Per board: the Picco's profile names its controller SSD1677, and the driver is chosen by board.
 inline bool halfRefreshFlashesBlack() { return BoardConfig::ACTIVE.board == BoardConfig::Board::Picco; }
 
-// A HALF refresh is worth its time after a few full-page FASTs at a stretch, before the reader's own cadence brings
-// one: on the X3 it drives each pixel to its target without a flash (lut_x3_*_half_diff in the SDK), 0.81 s against
-// the FAST's 0.44 s. No other panel was judged for this, nor the X3 with the UC8279, which has a driver of its own.
-inline bool halfRefreshIsGentle() { return BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3; }
-
-// The EEGO A4's UC8279C glass fuzzes and shows earlier screens while its panel stays powered: upstream CrossPoint's
-// finding (idleDisplayWhileAwake() in its main.cpp), and the stock firmware powers it down 500 ms after each refresh.
-// The driver leaves it powered, so that quick page turns skip the power-on, and counts the 500 ms itself
-// (Uc8279cA4Driver::controllerIdle()): the loop only has to ask often enough, whatever screen is up. Keyed on the
-// controller, which only this board carries.
-inline bool panelRestsPoweredOff() {
+// The EEGO A4's UC8279C glass fuzzes and shows earlier screens while its controller stays powered: upstream
+// CrossPoint's finding (idleDisplayWhileAwake() in its main.cpp), and the stock firmware powers it down 500 ms after
+// each refresh. Not seen here: no A4 is on the desk. Its driver has no booster-only power-off, so
+// HalDisplay::powerOffPanelBetweenFrames() parks it through controllerIdle(): power-off and controller deep sleep,
+// and the next paint resets and re-initializes it (Uc8279cA4Driver). Keyed on the controller, which only this board
+// carries.
+inline bool panelIdlesThroughControllerSleep() {
   return BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8279C;
 }
 
@@ -274,15 +267,20 @@ inline bool panelRestsPoweredOff() {
 // keep the booster up after a refresh unless the Sunlight Fading Fix asks for POF. Murphy's next
 // refresh resets and powers it up anyway; the X3's (UC8253, not the UC8279 run) powers up and keeps
 // its FAST, because the driver tells this power-off from a wake (Uc8253X3Driver::_idlePoweredOff).
+// The EEGO A4 needs it for the glass (panelIdlesThroughControllerSleep).
 inline bool powersPanelOffWhenIdle() {
-  return BoardConfig::isMurphyM3() || BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3;
+  return BoardConfig::isMurphyM3() || BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3 ||
+         panelIdlesThroughControllerSleep();
 }
 
 // How long after the last input the booster goes down (powersPanelOffWhenIdle). Murphy powers up
-// for every refresh anyway, so it goes down as soon as the loop idles. The X3's next refresh waits
+// for every refresh anyway, so it goes down as soon as the loop idles, and so does the EEGO A4, whose
+// stock firmware waits 500 ms (the loop idles after IDLE_LIGHT_SLEEP_MS, 1 s). The X3's next refresh waits
 // for the power-up, 128 ms measured 2026-11-20, which would land on nearly every page turn after a
 // second of reading: it waits past a page's reading time, so only a pause pays it.
-inline unsigned long panelIdlePowerOffAfterMs() { return BoardConfig::isMurphyM3() ? 0 : 120000; }
+inline unsigned long panelIdlePowerOffAfterMs() {
+  return (BoardConfig::isMurphyM3() || panelIdlesThroughControllerSleep()) ? 0 : 120000;
+}
 
 // The 4-level image dither's table for this board's panel (quantizeGray4() in BitmapHelpers.h, copied there by
 // setupDisplayAndFonts()): the three thresholds, and for each level the value fed back to the diffuser, the sRGB gray
@@ -513,6 +511,8 @@ inline const char* boardDisplayName(BoardConfig::Board board) {
       return "Paper Mono";
     case BoardConfig::Board::M5PaperS3:
       return "M5Paper S3";
+    case BoardConfig::Board::XueGao:
+      return "XueGao 3.97 v4";
     case BoardConfig::Board::Picco:
       return "Picco";
   }

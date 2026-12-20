@@ -6,14 +6,14 @@
   <!-- Only this site and the one pinned library: no analytics, no other fetches. The sha256 is that
        of the import map below, the exact text between its tags, newlines included; change the map
        and recompute it, or the browser refuses the map. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/esptool-js@0.7.0/bundle.js 'sha256-A7uwdoV1ig8TBVtkJP2SVBQiadbeR3NDYruCFdvr6+g='; connect-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-ub5kGR/yoEJ/mqpAtW81BtFqbewBDyhNkriAj7pszpM='; connect-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Witch Reader flasher</title>
   <link rel="stylesheet" href="style.css">
   <!-- esptool-js (Espressif, Apache-2.0), pinned to one version and to its exact bytes. -->
   <script type="importmap">
 {
-  "imports": { "esptool-js": "https://cdn.jsdelivr.net/npm/esptool-js@0.7.0/bundle.js" },
-  "integrity": { "https://cdn.jsdelivr.net/npm/esptool-js@0.7.0/bundle.js": "sha384-gg1uFHEfaf6612Q8/ovFzAYvLxRakqrLWyMjLe8LEMBP3+2qgUvxuYxTuk87KdIb" }
+  "imports": { "esptool-js": "./esptool-0.7.0.js" },
+  "integrity": { "./esptool-0.7.0.js": "sha384-gg1uFHEfaf6612Q8/ovFzAYvLxRakqrLWyMjLe8LEMBP3+2qgUvxuYxTuk87KdIb" }
 }
   </script>
   <script type="module" src="flasher.js"></script>
@@ -29,8 +29,8 @@
   </div>
 
   <section>
-    <h2 id="boards-heading">1. Your device</h2>
-    <div id="boards" role="radiogroup" aria-labelledby="boards-heading"></div>
+    <h2>1. Your device</h2>
+    <div id="boards"></div>
     <div id="board-note"></div>
   </section>
 
@@ -90,21 +90,6 @@
       Install the web interface over USB afterwards
       <small>So the device's web pages are ready without Wi-Fi. Optional: if it fails, the firmware is still
         installed, and the pages install themselves the first time you open them.</small></label>
-    <label id="packs-box" class="choice" hidden><input id="install-packs" type="checkbox">
-      Install language packs over USB afterwards
-      <small>Copies the chosen language's interface and/or hyphenation pack to the SD card so it works without
-        Wi-Fi (English is built in).</small></label>
-    <div id="packs-picker" class="subbox" hidden>
-      <div class="row">
-        <label for="pack-lang"><strong>Language</strong></label>
-        <select id="pack-lang"></select>
-      </div>
-      <div class="row">
-        <label id="pack-ui-box" class="inline"><input id="pack-ui" type="checkbox" checked> Interface language</label>
-        <label id="pack-hyph-box" class="inline"><input id="pack-hyph" type="checkbox" checked> Hyphenation</label>
-      </div>
-      <p id="pack-info" class="muted"></p>
-    </div>
     <div id="plan"></div>
     <div class="row">
       <button id="write" type="button" disabled>Write</button>

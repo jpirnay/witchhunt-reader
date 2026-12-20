@@ -22,7 +22,6 @@ class Shaped;
 #include "Bitmap.h"
 #include "FontLookup.h"
 #include "GrayLevelQuantizer.h"
-#include "PanelCorners.h"
 #include "RefreshPolicy.h"
 #include "ScaledGlyphResample.h"
 #include "TextWrap.h"
@@ -279,6 +278,10 @@ class GfxRenderer {
         viewablePadding(0),
         textDarkness(1) {}
   ~GfxRenderer() { freeBwBufferChunks(); }
+
+  uint8_t* lendScratch(HalDisplay::LendKeeps keeps, size_t* size) { return display.lendScratch(keeps, size); }
+  bool endScratchLend(HalDisplay::WriteBufferHolds holds) { return display.endScratchLend(holds); }
+  bool restoreDisplayedFrame() const { return display.restoreDisplayedFrame(); }
 
   // Bezel insets live in BoardProfile::viewableInsets and are read by
   // getOrientedViewableTRBL(). The constants that used to sit here duplicated the
@@ -547,11 +550,6 @@ class GfxRenderer {
   // write buffer up: it is still two refreshes old until the next full render.
   // Call this BEFORE borrowSecondaryBuffer() when the next draw may be an overlay.
   void syncWriteBufferFromDisplayed() const { display.syncWriteBufferFromActive(); }
-  // The form of it that knows: the frame on the panel into the write buffer and true, or, where the display does not
-  // know which frame that is, nothing and false. For a draw over what is shown (a popup, the light drawer, a
-  // screenshot). Screens go through ActivityManager::ensureWriteBufferShowsPanel(), which lets the screen redraw
-  // itself first. See HalDisplay::restoreDisplayedFrame.
-  bool restoreDisplayedFrame() const { return display.restoreDisplayedFrame(); }
   // The next displayBuffer() runs the X3's full sync instead of its plain mode; no-op on other panels. For screens
   // that stay up for hours and must start from a fully driven panel: sleep screens and Screen Repair. Call it
   // directly before that displayBuffer(), which consumes the request.
@@ -566,23 +564,11 @@ class GfxRenderer {
   bool hasSecondaryBuffer() const { return display.hasSecondaryBuffer(); }
   bool keepsPreviousFrame() const { return display.keepsPreviousFrame(); }
   bool secondaryHoldsFrameOnScreen() const { return display.secondaryHoldsFrameOnScreen(); }
-  // The same in either polarity: in Dark Mode the host buffers keep the frame as drawn, which is what
-  // syncWriteBufferFromDisplayed() copies and syncRedRamFromFrameBuffer() inverts for the panel. See
-  // HalDisplay::displayedFrame.
-  bool secondaryHoldsDisplayedFrame() const { return display.displayedFrame() != nullptr; }
   // Borrow/return variant of release/realloc: the block never enters the heap,
   // so nothing can allocate inside it and the return cannot fail. See
   // FreeInkDisplay::borrowSecondaryBuffer.
   uint8_t* borrowSecondaryBuffer(size_t* size) const { return display.borrowSecondaryBuffer(size); }
   bool returnSecondaryBuffer() const { return display.returnSecondaryBuffer(); }
-  // HalDisplay::lendScratch, through ScratchLend.h. Keeping the displayed frame moves the framebuffer, so the cached
-  // pointer follows.
-  uint8_t* lendScratch(const HalDisplay::LendKeeps keeps, size_t* size) const {
-    uint8_t* lent = display.lendScratch(keeps, size);
-    frameBuffer = display.getFrameBuffer();
-    return lent;
-  }
-  bool endScratchLend(const HalDisplay::WriteBufferHolds holds) const { return display.endScratchLend(holds); }
   // HalDisplay::borrowSecondaryBufferDuringRefresh. The lend can move the framebuffer, so the cached pointer follows.
   uint8_t* borrowSecondaryBufferDuringRefresh(size_t* size) const {
     uint8_t* lent = display.borrowSecondaryBufferDuringRefresh(size);
@@ -670,11 +656,6 @@ class GfxRenderer {
   // The same in an EXPLICIT orientation, for geometry that must not follow the live frame (the held one while a
   // vertical page draws in the turned frame).
   void getOrientedViewableTRBL(Orientation o, int* outTop, int* outRight, int* outBottom, int* outLeft) const;
-
-  // The panel's rounded corners in the current orientation: all 0 on a board with square ones.
-  PanelCorners::Radii getPanelCorners() const;
-  // What a row of chrome from `y`, `height` tall, keeps clear of the left and right edges because of them.
-  PanelCorners::Sides getCornerClearance(int y, int height) const;
 
   // Extra bezel inset the reader has asked for, on top of whatever the board profile declares.
   //
@@ -969,6 +950,10 @@ class GfxRenderer {
   // normal render path — is composited over a grey image without being dithered
   // down with it. Both buffers are in physical layout, so no orientation applies.
   void stampBwOntoGray8Canvas(uint8_t* canvas, uint16_t stride) const;
+  // Composites a captured BW text render and its two anti-aliasing masks onto
+  // an 8-bit grayscale canvas. The masks use panel-native physical layout.
+  void compositeGrayTextOntoGray8Canvas(uint8_t* canvas, uint16_t stride, const uint8_t* lsbPlane,
+                                        const uint8_t* msbPlane) const;
   // Copy a LOGICAL rectangle of the framebuffer onto a borrowed canvas as solid
   // black and white, replacing whatever was painted there.
   //
@@ -1034,7 +1019,7 @@ class GfxRenderer {
   // pointer afterwards for the same reason triggerDisplay() does: the display
   // swaps buffers, and every later draw must target the new write buffer.
   void displayGrayscaleFrame(HalDisplay::RefreshMode mode) const;
-  // One-pass text composed in the frame buffers: see HalDisplay::beginOnePassMask(). While the
+  // One-pass text composed in the frame buffers (the X3, the X4): see HalDisplay::beginOnePassMask(). While the
   // mask is out, drawing lands in it; displayOnePassFrame() puts the page and its gray up in one refresh,
   // deferred like triggerDisplay(), so the caller owes completeDisplay().
   bool composesOnePassText() const { return display.composesOnePassText(); }

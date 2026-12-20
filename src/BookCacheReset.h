@@ -22,8 +22,8 @@
 // One helper for every caller: the file browser and WebDAV each kept a narrower copy. The browser's
 // left TXT and Markdown caches behind, so a new file at the path of a deleted one opened at the old
 // position with the old bookmarks; WebDAV's left a replaced cover's thumbnails.
-void clearBookCacheIfNeeded(const std::string& path, BookCache::Keep keep);
+void clearBookCacheIfNeeded(const std::string& path, BookCache::Keep keep = BookCache::Keep::Nothing);
 
-inline void clearBookCacheIfNeeded(const String& path, const BookCache::Keep keep) {
+inline void clearBookCacheIfNeeded(const String& path, const BookCache::Keep keep = BookCache::Keep::Nothing) {
   clearBookCacheIfNeeded(std::string(path.c_str(), path.length()), keep);
 }

@@ -237,7 +237,7 @@ TEST_F(LayoutGapsFixture, KeptTextInABoxKeepsItsIndentationInsideTheFrame) {
 // Boxes x Paragraph Indent: a fixed indent in a box is measured from the box's inner edge.
 TEST_F(LayoutGapsFixture, AFixedIndentInABoxStartsAtItsInnerEdge) {
   Options twoEm;
-  twoEm.indent = static_cast<uint8_t>(ParagraphIndent::TwoEm);
+  twoEm.indent = static_cast<uint8_t>(ParagraphIndent::TwoChars);
   const std::string longText =
       "the quick brown fox jumps over the lazy dog and keeps on running far past the hedge into the next field";
   const Laid laid = build(".frame { border: 2px solid; padding: 10px; }",

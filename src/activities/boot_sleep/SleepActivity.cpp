@@ -9,16 +9,17 @@
 #include <Epub/converters/PngToFramebufferConverter.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
-#include <HalDisplay.h>
-#include <HalGPIO.h>
+#include <Gray8Compose.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <ImageScale.h>
 #include <Memory.h>
 #include <PngStreamDecoder.h>
+#include <ReadingStats.h>
 #include <Serialization.h>
 #include <Txt.h>
 #include <Xtc.h>
+#include <Epub/converters/DitherUtils.h>
 #include <esp_system.h>
 
 #include <algorithm>
@@ -33,10 +34,14 @@
 #include "../reader/EpubReaderActivity.h"
 #include "../reader/KOReaderAutoSync.h"
 #include "../reader/LineIndexHeader.h"
+#include "KOReaderDocumentId.h"
+#include "ReadingSessionTracker.h"
+#include "SdCardFontGlobals.h"
 #include "../reader/TxtReaderActivity.h"
 #include "../reader/XtcReaderActivity.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "CjkUiFonts.h"
 #include "SleepEqualizeBlend.h"
 #include "SleepImagePlacement.h"
 #include "SleepPixelCacheStamp.h"
@@ -45,6 +50,7 @@
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
 #include "util/PrintfDouble.h"
+#include "components/BookProgressPresentation.h"
 
 namespace {
 
@@ -452,12 +458,22 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
 
       renderer.setRenderMode(GfxRenderer::BW);
       if (decoder.decodeToFramebuffer(filename, renderer, nativeConfig)) {
-        // The overlay is 1-bit text and wants to stay that way: drawn through the
-        // normal render path into a cleared framebuffer, then stamped onto the
-        // canvas as solid black. Dithering it with the image would only soften it.
+        const size_t planeBytes = static_cast<size_t>(renderer.getDisplayWidthBytes()) * renderer.getDisplayHeight();
+        auto textLsb = std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[planeBytes]);
+        auto textMsb = textLsb ? std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[planeBytes]) : nullptr;
+        if (textMsb) {
+          memset(textLsb.get(), 0, planeBytes);
+          memset(textMsb.get(), 0, planeBytes);
+          renderer.beginGrayCapture(textLsb.get(), textMsb.get());
+        }
         renderer.clearScreen();
         drawOverlay();
-        renderer.stampBwOntoGray8Canvas(canvas, canvasStride);
+        if (textMsb) {
+          renderer.endGrayCapture();
+          renderer.compositeGrayTextOntoGray8Canvas(canvas, canvasStride, textLsb.get(), textMsb.get());
+        } else {
+          renderer.stampBwOntoGray8Canvas(canvas, canvasStride);
+        }
         if (renderer.displayGray8Canvas()) {
           LOG_INF("SLP", "Sleep image rendered at %u levels: %s", static_cast<unsigned>(renderer.getGrayLevels()),
                   filename.c_str());
@@ -538,6 +554,34 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
   renderer.displayGrayBuffer();
   renderer.setRenderMode(GfxRenderer::BW);
   return true;
+}
+
+// Pick once per sleep so the base image and both grayscale planes use the same template.
+std::string pickTicketTemplate() {
+  constexpr const char* folder = "/.crosspoint/ticketcover";
+  std::string selected;
+  uint32_t count = 0;
+  auto dir = Storage.open(folder);
+  if (dir && dir.isDirectory()) {
+    char name[768];
+    for (auto file = dir.openNextFile(); file; file = dir.openNextFile()) {
+      if (file.isDirectory() || !file.getName(name, sizeof(name)) || name[0] == '.' ||
+          !FsHelpers::hasPngExtension(std::string_view(name))) continue;
+      PngStreamDecoder decoder;
+      PngStreamDecoder::Info info;
+      if (!decoder.begin(file, info) || info.width != 480 || info.height != 800) continue;
+      ++count;
+      if (esp_random() % count == 0) {
+        selected = std::string(folder) + "/" + name;
+      }
+    }
+  }
+  if (!selected.empty()) return selected;
+  for (const char* path : {"/.crosspoint/ticket_cover_template.png", "/.crosspoint/ticket_cover_template.PNG",
+                           "/ticket_cover_template.png"}) {
+    if (Storage.exists(path)) return path;
+  }
+  return {};
 }
 
 // Collects full paths of valid image files from /.sleep and /sleep, with no preference between
@@ -667,6 +711,7 @@ bool SleepActivity::showsCustomImageOnly() {
       return true;
     case CrossPointSettings::SLEEP_SCREEN_MODE::COVER:
     case CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM:
+    case CrossPointSettings::SLEEP_SCREEN_MODE::TICKET_COVER:
       return APP_STATE.openEpubPath.empty();  // renderSleepScreen()'s fallback without a book
     case CrossPointSettings::SLEEP_SCREEN_MODE::DARK:
     case CrossPointSettings::SLEEP_SCREEN_MODE::LIGHT:
@@ -679,19 +724,11 @@ bool SleepActivity::showsCustomImageOnly() {
   return false;
 }
 
-// The EEGO A4's panel measures the voltage its static screens need, which differs from panel to panel; the first three
-// sleeps on USB power take a reading each, and the panel's median replaces the stock value from then on. About 9 s,
-// and it lightens the dark areas of what is on screen, so it goes before the sleep screen, under a popup. Quick Resume
-// and Overlay keep the page on screen and never measure.
-// From CrossPoint Reader (SleepActivity.cpp, Justin Mitchell), which measures at every sleep on USB power.
-void SleepActivity::readPanelVcom() const {
-  if (!display.wantsVcomReading() || !gpio.isUsbConnected()) return;
-  GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
-  display.refreshVcom();
-}
-
 void SleepActivity::renderSleepScreen() {
   RenderLock lock(*this);
+  LOG_INF("SLP", "Sleep screen mode=%u book=%s fromReader=%d",
+          static_cast<unsigned>(SETTINGS.sleepScreen), APP_STATE.openEpubPath.c_str(),
+          APP_STATE.lastSleepFromReader ? 1 : 0);
 
   // Quick Resume: paint a moon icon over the current page and keep the framebuffer
   // intact for the next wake.
@@ -712,9 +749,7 @@ void SleepActivity::renderSleepScreen() {
   // untouched here.
   if (SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::OVERLAY) {
     renderer.setOrientation(GfxRenderer::Portrait);
-    readPanelVcom();
   }
-  const OverlayFullToneScope fullTone(true);  // the pictures' grays
   switch (SETTINGS.sleepScreen) {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):
       return renderBlankSleepScreen();
@@ -728,6 +763,8 @@ void SleepActivity::renderSleepScreen() {
         return renderCustomSleepScreen();
       }
     case (CrossPointSettings::SLEEP_SCREEN_MODE::OVERLAY):
+      return renderOverlaySleepScreen();
+    case (CrossPointSettings::SLEEP_SCREEN_MODE::TICKET_COVER):
       return renderOverlaySleepScreen();
     default:
       return renderDefaultSleepScreen();
@@ -1044,7 +1081,8 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
     const bool hasProgress = !overlayInfo.progressText.empty();
     const bool hasAuthor = !overlayInfo.author.empty();
     // If there is no overlay progress text, do not draw the overlay background block.
-    if (!hasProgress) {
+    const bool ticket = overlayMode == 4;
+    if (!hasProgress && !(ticket && (hasTitle || hasAuthor))) {
       return;
     }
 
@@ -1063,7 +1101,7 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
       textBlockHeight += lineHeight10 + sectionSpacing;
     }
 
-    const bool textBlack = (overlayMode != 3);
+    const bool textBlack = !ticket && (overlayMode != 3);
     const int topPadding = lineHeight12 / 3;
     const int bottomPadding = lineHeight10 * 2 / 3;
     const int overlayHeight = textBlockHeight + topPadding + bottomPadding;
@@ -1074,7 +1112,16 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
     if (overlayMode == 2) {
       renderer.fillRectDither(0, overlayY, pageWidth, overlayHeight, Color::LightGray);
     } else {
-      renderer.fillRect(0, overlayY, pageWidth, overlayHeight, overlayMode == 3);
+      renderer.fillRect(0, overlayY, pageWidth, overlayHeight, overlayMode == 3 || ticket);
+    }
+    if (ticket) {
+      // Small white cuts make the black footer read as a perforated ticket without adding an image asset.
+      constexpr int hole = 4;
+      constexpr int gap = 12;
+      for (int x = 5; x < pageWidth - hole; x += gap) {
+        renderer.fillRect(x, overlayY - 1, hole, 3, false);
+        renderer.fillRect(x, overlayY + overlayHeight - 2, hole, 3, false);
+      }
     }
 
     int currentY = overlayY + topPadding;
@@ -1134,6 +1181,20 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
       // stamp would drop the fill and the text with it.
       if (overlayRectHeight > 0) {
         renderer.compositeBwRectOntoGray8Canvas(target, 0, overlayRectY, pageWidth, overlayRectHeight);
+        const size_t planeBytes = static_cast<size_t>(renderer.getDisplayWidthBytes()) * renderer.getDisplayHeight();
+        auto textLsb = std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[planeBytes]);
+        auto textMsb = textLsb ? std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[planeBytes]) : nullptr;
+        if (textMsb) {
+          memset(textLsb.get(), 0, planeBytes);
+          memset(textMsb.get(), 0, planeBytes);
+          renderer.beginGrayCapture(textLsb.get(), textMsb.get());
+          renderer.clearScreen();
+          drawOverlay();
+          renderer.endGrayCapture();
+          gray8compose::overlayAntiAliasing(canvas, canvasStride, textLsb.get(), textMsb.get(),
+                                            renderer.getDisplayWidthBytes(), renderer.getDisplayWidth(),
+                                            renderer.getDisplayHeight(), 0x55, 0xAA);
+        }
       }
       if (renderer.displayGray8Canvas()) {
         LOG_INF("SLP", "Sleep bitmap rendered at %u levels", static_cast<unsigned>(renderer.getGrayLevels()));
@@ -1244,6 +1305,9 @@ void SleepActivity::renderCoverSleepScreen() const {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM):
       renderNoCoverSleepScreen = &SleepActivity::renderCustomSleepScreen;
       break;
+    case (CrossPointSettings::SLEEP_SCREEN_MODE::TICKET_COVER):
+      renderNoCoverSleepScreen = &SleepActivity::renderDefaultSleepScreen;
+      break;
     default:
       renderNoCoverSleepScreen = &SleepActivity::renderDefaultSleepScreen;
       break;
@@ -1334,7 +1398,9 @@ void SleepActivity::renderCoverSleepScreen() const {
     Bitmap bitmap(file, /*dithering=*/true, sleepImageToneMapping(), sleepEqualizeBlend(renderer), sleepBitmapLevels());
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Rendering sleep cover: %s", coverBmpPath.c_str());
-      const uint8_t overlayMode = SETTINGS.sleepCoverOverlay;
+      const uint8_t overlayMode = SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::TICKET_COVER
+                                      ? 4
+                                      : SETTINGS.sleepCoverOverlay;
       const BookOverlayInfo coverOverlayInfo =
           overlayMode != 0 ? getBookOverlayInfo(APP_STATE.openEpubPath) : BookOverlayInfo{};
       renderBitmapSleepScreen(bitmap, coverBmpPath, coverOverlayInfo);
@@ -1358,8 +1424,7 @@ void SleepActivity::renderLastScreenSleepScreen() const {
   // icon to signal sleep. main.cpp persists the framebuffer to SD so the next wake can restore
   // it before the boot screen would otherwise paint.
   const auto pageHeight = renderer.getScreenHeight();
-  const int inset = PanelCorners::pictureInset(renderer.getPanelCorners().bottomLeft);
-  renderer.drawImage(MoonIcon, inset, pageHeight - MOONICON_HEIGHT - inset, MOONICON_WIDTH, MOONICON_HEIGHT);
+  renderer.drawImage(MoonIcon, 0, pageHeight - MOONICON_HEIGHT, MOONICON_WIDTH, MOONICON_HEIGHT);
   const bool moonFast = DarkMode::moonGoesOutFast(renderer.isOutputInverted());
   if (!moonFast) renderer.requestPanelSync();
   // The moon is drawn over the page like a popup, and in Dark Mode it must go out FAST: a clean owed by the refresh
@@ -1396,6 +1461,278 @@ void SleepActivity::renderOverlaySleepScreen() const {
       LOG_DBG("SLP", "Page re-render failed, using white background");
       renderer.clearScreen();
     }
+  }
+
+  // Ticket cover keeps the reading page visible and places a receipt-like book band over it.
+  // It is intentionally drawn here instead of using the full-screen cover path.
+  if (SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::TICKET_COVER) {
+    LOG_INF("SLP", "Ticket cover path selected");
+    // Reader drawing may leave a grayscale plane selected. The template and ticket are
+    // the B/W base frame, with only the book cover added in the later gray-plane passes.
+    renderer.setRenderMode(GfxRenderer::BW);
+    // Ensure the book's selected CJK face is available before the ticket asks
+    // for its reader font. This also activates the normal fallback chain.
+    ensureSdFontLoadedForPath(APP_STATE.openEpubPath.c_str(), true);
+    // Sleep is outside the reader's ordinary draw lifecycle. Keep its book TTF
+    // available to the UI face while rendering this ticket's dynamic CJK text.
+    CjkUiFonts::setInReader(true);
+    LOG_INF("SLP", "Ticket CJK reader font available=%d", CjkUiFonts::hasReaderFont());
+    const std::string templatePath = pickTicketTemplate();
+    const auto drawTicketTemplate = [&]() -> bool {
+      constexpr size_t MIN_FREE_HEAP = 40 * 1024;
+      const size_t freeHeap = ESP.getFreeHeap();
+      if (freeHeap < MIN_FREE_HEAP) {
+        LOG_ERR("SLP", "Ticket PNG skipped: free heap=%u", static_cast<unsigned>(freeHeap));
+        return false;
+      }
+      FsFile file;
+      const char* selectedPath = templatePath.c_str();
+      if (templatePath.empty() || !Storage.openFileForRead("SLP", selectedPath, file)) return false;
+      PngStreamDecoder decoder;
+      PngStreamDecoder::Info pngInfo;
+      if (!decoder.begin(file, pngInfo) || pngInfo.width != 480 || pngInfo.height != 800) {
+        LOG_ERR("SLP", "Ticket PNG decode/header failed: %s (%ux%u)", selectedPath,
+                static_cast<unsigned>(pngInfo.width), static_cast<unsigned>(pngInfo.height));
+        file.close();
+        return false;
+      }
+      LOG_INF("SLP", "Ticket PNG loaded: %s", selectedPath);
+      std::unique_ptr<uint8_t[]> grayRow(new (std::nothrow) uint8_t[pngInfo.width]);
+      std::unique_ptr<uint8_t[]> alphaRow(new (std::nothrow) uint8_t[pngInfo.width]);
+      if (!grayRow || !alphaRow) {
+        decoder.end();
+        file.close();
+        return false;
+      }
+      bool ok = true;
+      uint32_t opaquePixels = 0;
+      uint32_t blackPixels = 0;
+      const auto mode = renderer.getRenderMode();
+      for (int y = 0; y < 800; ++y) {
+        if (!decoder.nextRow(grayRow.get(), alphaRow.get())) {
+          ok = false;
+          break;
+        }
+        for (int x = 0; x < 480; ++x) {
+          if (alphaRow[x] >= 128) {
+            const uint8_t level = applyBayerDither4Level(grayRow[x], x, y);
+            const bool black = mode == GfxRenderer::BW ? level != 3
+                               : mode == GfxRenderer::GRAYSCALE_LSB ? level != 1
+                                                                    : level != 1 && level != 2;
+            renderer.drawPixel(x, y, black);
+            ++opaquePixels;
+            if (black) ++blackPixels;
+          }
+        }
+      }
+      decoder.end();
+      file.close();
+      LOG_INF("SLP", "Ticket PNG pixels: drawn=%lu black=%lu decoded=%d", static_cast<unsigned long>(opaquePixels),
+              static_cast<unsigned long>(blackPixels), ok ? 1 : 0);
+      return ok && opaquePixels > 0;
+    };
+    const bool hasTicketTemplate = drawTicketTemplate();
+    LOG_INF("SLP", "Ticket template=%s", hasTicketTemplate ? "PNG" : "built-in");
+    const BookOverlayInfo info = getBookOverlayInfo(APP_STATE.openEpubPath);
+    // XueGao portrait is 480x800. Keep the ticket on the specified pixel grid so
+    // its reading-page relationship does not change with refresh/orientation math.
+    const int cardX = 16;
+    const int cardY = 470;
+    const int cardW = 448;
+    const int cardH = 190;
+    // The ticket is a light-gray paper layer so it remains visually separate from the
+    // reader page underneath when the panel is driven through the 1-bit overlay path.
+    // Build the SVG ticket silhouette on the BW plane. Its bottom edge alternates
+    // 12px notches and 8px paper spans, with 20px pitch.
+    if (!hasTicketTemplate) for (int x = cardX; x < cardX + cardW; ++x) {
+      int bottomY = 660;
+      const int notchPhase = (x - 24 + 1000) % 20;
+      if (notchPhase < 12) {
+        // Integer approximation of the SVG A6 8 arc, indexed left to right.
+        static constexpr uint8_t kNotchDepth[12] = {0, 3, 5, 7, 8, 8, 8, 8, 8, 7, 5, 3};
+        bottomY = 660 - kNotchDepth[notchPhase];
+      }
+      renderer.drawLine(x, cardY, x, bottomY, false);
+    }
+    // SVG stroke-width=2 outline, kept on integer coordinates.
+    if (!hasTicketTemplate) renderer.drawLine(16, 470, 463, 470, true);
+    if (!hasTicketTemplate) renderer.drawLine(16, 471, 463, 471, true);
+    if (!hasTicketTemplate) renderer.drawLine(16, 470, 16, 660, true);
+    if (!hasTicketTemplate) renderer.drawLine(17, 470, 17, 660, true);
+    if (!hasTicketTemplate) renderer.drawLine(462, 470, 462, 660, true);
+    if (!hasTicketTemplate) renderer.drawLine(463, 470, 463, 660, true);
+    if (!hasTicketTemplate) for (int y = 478; y < 628; y += 10) {
+      renderer.drawLine(144, y, 144, y + 5, 2, true);
+    }
+
+    const int coverW = 100;
+    const int coverH = 133;
+    const int coverX = 28;
+    const int coverY = 484;
+
+    // Reuse the same cached cover BMP used by the normal cover sleep screen. This keeps the
+    // ticket fast and avoids decoding the original EPUB image a second time.
+    std::string ticketCoverPath;
+    if (FsHelpers::hasEpubExtension(APP_STATE.openEpubPath)) {
+      Epub book(APP_STATE.openEpubPath, "/.crosspoint");
+      if (book.load(true, true) && book.generateCoverBmp(false)) {
+        ticketCoverPath = book.getCoverBmpPath(false);
+      } else {
+        LOG_ERR("SLP", "Ticket book cover unavailable for EPUB");
+      }
+    } else if (FsHelpers::hasTxtExtension(APP_STATE.openEpubPath) ||
+               FsHelpers::hasMarkdownExtension(APP_STATE.openEpubPath)) {
+      Txt book(APP_STATE.openEpubPath, "/.crosspoint");
+      if (book.load() && book.generateCoverBmp()) {
+        ticketCoverPath = book.getCoverBmpPath();
+      } else {
+        LOG_ERR("SLP", "Ticket book cover unavailable for text book");
+      }
+    } else if (FsHelpers::hasXtcExtension(APP_STATE.openEpubPath)) {
+      Xtc book(APP_STATE.openEpubPath, "/.crosspoint");
+      if (book.load() && book.generateCoverBmp()) {
+        ticketCoverPath = book.getCoverBmpPath();
+      } else {
+        LOG_ERR("SLP", "Ticket book cover unavailable for XTC");
+      }
+    }
+    LOG_INF("SLP", "Ticket book cover path=%s", ticketCoverPath.empty() ? "(none)" : ticketCoverPath.c_str());
+    bool coverDrawn = false;
+    if (!ticketCoverPath.empty()) {
+      FsFile coverFile;
+      if (Storage.openFileForRead("SLP", ticketCoverPath, coverFile)) {
+        Bitmap cover(coverFile, true);
+        if (cover.parseHeaders() == BmpReaderError::Ok) {
+          // drawBitmap treats white source pixels as transparent. Paint a white ticket stub first
+          // so the cached cover remains visible on the black band.
+          renderer.fillRect(coverX, coverY, coverW, coverH, false);
+          renderer.drawBitmap(cover, coverX, coverY, coverW, coverH);
+          coverDrawn = true;
+        }
+        coverFile.close();
+      }
+    }
+
+    if (!coverDrawn) {
+      // Clothbound pocket edition with a spine, inset panel and ribbon bookmark.
+      renderer.fillRect(coverX, coverY, coverW, coverH, true);
+      renderer.fillRect(coverX + 9, coverY + 3, coverW - 12, coverH - 6, false);
+      renderer.drawLine(coverX + 13, coverY + 3, coverX + 13, coverY + coverH - 4, true);
+      renderer.fillRect(coverX + 68, coverY + 3, 14, 35, true);
+      for (int i = 0; i < 7; ++i) {
+        renderer.drawLine(coverX + 68 + i, coverY + 38, coverX + 68 + i, coverY + 45 - i, true);
+        renderer.drawLine(coverX + 81 - i, coverY + 38, coverX + 81 - i, coverY + 45 - i, true);
+      }
+      renderer.drawLine(coverX + 30, coverY + 77, coverX + 79, coverY + 77, 2, true);
+      renderer.drawLine(coverX + 41, coverY + 85, coverX + 68, coverY + 85, true);
+    }
+
+    const int textX = 156;
+    const int titleY = 484;
+    const int textWidth = 296;
+    // UI faces resolve Han characters through the language faces, SD packs and loaded book TTF.
+    const int readerFontId = UI_12_FONT_ID;
+    const auto ticketScale = [&](const int px) {
+      return TextScale::ratio(px, std::max(1, renderer.getLineHeight(readerFontId)));
+    };
+    const auto drawTicketText = [&](const char* text, const int x, const int y, const int px,
+                                    const EpdFontFamily::Style style = EpdFontFamily::REGULAR) {
+      const TextScale scale = ticketScale(px);
+      const int baseWidth = std::max(1, (textWidth * renderer.getLineHeight(readerFontId)) / std::max(1, px));
+      const std::string clipped = renderer.truncatedText(readerFontId, text, baseWidth, style);
+      renderer.drawTextScaled(readerFontId, x, y, clipped.c_str(), true, style, scale);
+    };
+    uint8_t progressPercent = 0;
+    uint32_t totalSeconds = 0;
+    uint32_t todaySeconds = 0;
+    uint32_t pagesTurned = 0;
+    ReadingStatsStore::BookQuery stats;
+    const std::string docId = KOReaderDocumentId::calculateFromFilename(APP_STATE.openEpubPath);
+    if (READING_STATS.queryBook(docId, stats) == ReadingStatsStore::ReadResult::Ok && stats.found) {
+      progressPercent = stats.book.progress;
+      totalSeconds = stats.book.totalSeconds;
+      pagesTurned = stats.book.pagesTurned;
+      todaySeconds = ReadingStatsStore::secondsOn(stats.book.days, currentLocalDayIndex());
+    }
+    char todayValue[24];
+    snprintf(todayValue, sizeof(todayValue), "%lu分", static_cast<unsigned long>((todaySeconds + 59) / 60));
+    char pagesValue[24];
+    snprintf(pagesValue, sizeof(pagesValue), "%lu次", static_cast<unsigned long>(pagesTurned));
+    char progressValue[24];
+    snprintf(progressValue, sizeof(progressValue), "%u%%", progressPercent);
+    char totalLine[64];
+    snprintf(totalLine, sizeof(totalLine), "累计阅读 %s",
+             BookProgressPresentation::formatReadingDuration(totalSeconds).c_str());
+    const auto drawLabels = [&] {
+      drawTicketText(info.title.c_str(), textX, titleY, 24, EpdFontFamily::BOLD);
+      if (!info.author.empty()) {
+        std::string author = "作者：" + info.author;
+        drawTicketText(author.c_str(), textX, 512, 16);
+      }
+      if (!info.chapterName.empty()) {
+        drawTicketText(info.chapterName.c_str(), textX, 532, 16);
+      }
+      drawTicketText("今日阅读", 156, 558, 14);
+      drawTicketText("翻页", 258, 558, 14);
+      drawTicketText("进度", 360, 558, 14);
+      drawTicketText(todayValue, 156, 576, 22, EpdFontFamily::BOLD);
+      drawTicketText(pagesValue, 258, 576, 22, EpdFontFamily::BOLD);
+      drawTicketText(progressValue, 360, 576, 22, EpdFontFamily::BOLD);
+      drawTicketText(totalLine, textX, 616, 16);
+    };
+    drawLabels();
+    bool grayTicketDisplayed = false;
+    size_t backupSize = 0;
+    uint8_t* backup = renderer.hasSecondaryBuffer() ? renderer.borrowSecondaryBuffer(&backupSize) : nullptr;
+    if (backup && backupSize >= renderer.getBufferSize() && (hasTicketTemplate || !ticketCoverPath.empty())) {
+      memcpy(backup, renderer.getFrameBuffer(), renderer.getBufferSize());
+      shipSleepGrayBase(renderer);
+      const auto drawCoverPlane = [&](const GfxRenderer::RenderMode mode) {
+        renderer.clearScreen(0x00);
+        renderer.setRenderMode(mode);
+        if (hasTicketTemplate && !drawTicketTemplate()) return false;
+        if (!coverDrawn) {
+          renderer.fillRect(coverX, coverY, coverW, coverH, true);
+          return true;
+        }
+        FsFile planeFile;
+        if (Storage.openFileForRead("SLP", ticketCoverPath, planeFile)) {
+          Bitmap planeCover(planeFile, true);
+          if (planeCover.parseHeaders() == BmpReaderError::Ok) {
+            renderer.fillRect(coverX, coverY, coverW, coverH, true);
+            if (planeCover.hasGreyscale()) renderer.drawBitmap(planeCover, coverX, coverY, coverW, coverH);
+          }
+          planeFile.close();
+        }
+        return true;
+      };
+      const auto stagePlane = [&](const GfxRenderer::RenderMode mode) {
+        if (!drawCoverPlane(mode)) return false;
+        renderer.setRenderMode(GfxRenderer::BW);
+        drawLabels();  // Solid black lettering clears both selectors, including over gray template pixels.
+        if (mode == GfxRenderer::GRAYSCALE_LSB) renderer.copyGrayscaleLsbBuffers();
+        else renderer.copyGrayscaleMsbBuffers();
+        return true;
+      };
+      const bool staged = stagePlane(GfxRenderer::GRAYSCALE_LSB) && stagePlane(GfxRenderer::GRAYSCALE_MSB);
+      renderer.setRenderMode(GfxRenderer::BW);
+      // Keep the final ticket frame in the write buffer as well as on the panel.
+      // Restoring the pre-ticket reader page here left later sleep maintenance refreshes
+      // with stale content and could redraw the ticket text through an unavailable font map.
+      if (staged) renderer.displayGrayBuffer();
+      LOG_INF("SLP", "Ticket grayscale planes staged=%d", staged);
+      renderer.returnSecondaryBuffer();
+      grayTicketDisplayed = staged;
+    } else if (backup) {
+      renderer.returnSecondaryBuffer();
+    }
+    if (!grayTicketDisplayed) {
+      renderer.requestPanelSync();
+      renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    }
+    renderer.setOrientation(savedOrientation);
+    CjkUiFonts::setInReader(false);
+    return;
   }
 
   // Step 2: Load the overlay image using the same selection logic as renderCustomSleepScreen.

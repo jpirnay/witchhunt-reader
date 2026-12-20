@@ -301,6 +301,7 @@ class ChapterHtmlSlimParser final : public Print {
   // The element startElement is ending opens its box: its pending top spacing is placed, the frame starts there, and
   // its border and top padding follow. The element's block (and its children's) has the box's insets already.
   void openBox(BoxScope scope);
+  CssWhiteSpace openWhiteSpace() const;
   // The element of the innermost box has closed: its last block is laid out inside it, and its frame closes below.
   void closeBox();
   // Every open box's frame bottom is at least `bottom`: content of the box was placed down to it.

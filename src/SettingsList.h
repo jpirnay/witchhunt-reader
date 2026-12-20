@@ -26,7 +26,6 @@
 #include "TouchUi.h"
 #include "activities/reader/KOReaderAutoSync.h"
 #include "activities/settings/DarkModeOption.h"
-#include "activities/settings/ReadingStatsLimitOption.h"
 #include "activities/settings/SettingInfo.h"
 #include "activities/settings/TextAntiAliasingOption.h"
 #include "activities/settings/TimezoneOptions.h"
@@ -109,7 +108,11 @@ struct RowSink {
 // stays last, in UI_THEME order.
 inline std::vector<StrId> uiThemeChoices() {
   std::vector<StrId> themes = {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_TILES};
-  if (!PanelMetrics::COMPACT) themes.push_back(StrId::STR_THEME_LYRA_CAROUSEL);
+  if (!PanelMetrics::COMPACT) {
+    themes.push_back(StrId::STR_THEME_LYRA_CAROUSEL);
+    themes.push_back(StrId::STR_THEME_ROUNDEDRAFF);
+    themes.push_back(StrId::STR_THEME_INX);
+  }
   return themes;
 }
 
@@ -118,7 +121,9 @@ inline std::vector<StrId> uiThemeChoices() {
 // More holds the rest, so there the switches changed nothing while saying they did. Hidden on the
 // device then; its Layout row is what applies. Asked of the setting, not of the theme in use, which
 // follows the setting only once Settings closes.
-inline bool homeSwitchesApply() { return SETTINGS.uiTheme != CrossPointSettings::LYRA_TILES; }
+inline bool homeSwitchesApply() {
+  return SETTINGS.uiTheme != CrossPointSettings::LYRA_TILES && SETTINGS.uiTheme != CrossPointSettings::INX;
+}
 
 // Every settings row in order, built one at a time and handed to `emit`. Nothing here holds the
 // list: see forEachSetting().
@@ -153,7 +158,8 @@ inline void buildSettings(const RowSink& emit) {
            .withCategory(StrId::STR_CAT_DISPLAY));
   emit(SettingInfo::Enum(StrId::STR_SLEEP_SCREEN, &CrossPointSettings::sleepScreen,
                          {StrId::STR_DARK, StrId::STR_LIGHT, StrId::STR_CUSTOM, StrId::STR_COVER, StrId::STR_NONE_OPT,
-                          StrId::STR_COVER_CUSTOM, StrId::STR_PAGE_OVERLAY, StrId::STR_QUICK_RESUME},
+                          StrId::STR_COVER_CUSTOM, StrId::STR_PAGE_OVERLAY, StrId::STR_QUICK_RESUME,
+                          StrId::STR_TICKET_COVER},
                          "sleepScreen", StrId::STR_CAT_DISPLAY)
            .withSubcategory(StrId::STR_MENU_DISP_SLEEP)
            .withSelectorActivity());
@@ -194,6 +200,20 @@ inline void buildSettings(const RowSink& emit) {
                          StrId::STR_CAT_DISPLAY)
            .withSelectorActivity()
            .withSubcategory(StrId::STR_MENU_DISP_UI));
+  emit(SettingInfo::Enum(StrId::STR_INX_TAB_POSITION, &CrossPointSettings::inxTabsAtTop,
+                         {StrId::STR_BOTTOM, StrId::STR_TOP}, "inxTabsAtTop", StrId::STR_CAT_DISPLAY)
+           .shownOnlyWhen(+[] { return SETTINGS.uiTheme == CrossPointSettings::INX; }));
+  emit(SettingInfo::Enum(StrId::STR_INX_RECENT_LAYOUT, &CrossPointSettings::inxRecentLayout,
+                         {StrId::STR_INX_RECENT_FLOW, StrId::STR_INX_RECENT_GRID, StrId::STR_INX_RECENT_LIST,
+                          StrId::STR_INX_RECENT_ICONS, StrId::STR_INX_RECENT_COVER},
+                         "inxRecentLayout", StrId::STR_CAT_DISPLAY)
+           .shownOnlyWhen(+[] { return SETTINGS.uiTheme == CrossPointSettings::INX; }));
+  emit(SettingInfo::Enum(StrId::STR_INX_LIBRARY_LAYOUT, &CrossPointSettings::inxLibraryLayout,
+                         {StrId::STR_LAYOUT_ICONS, StrId::STR_LAYOUT_LIST}, "inxLibraryLayout", StrId::STR_CAT_DISPLAY)
+           .shownOnlyWhen(+[] { return SETTINGS.uiTheme == CrossPointSettings::INX; }));
+  emit(SettingInfo::Enum(StrId::STR_INX_APPS_LAYOUT, &CrossPointSettings::inxAppsLayout,
+                         {StrId::STR_LAYOUT_ICONS, StrId::STR_LAYOUT_LIST}, "inxAppsLayout", StrId::STR_CAT_DISPLAY)
+           .shownOnlyWhen(+[] { return SETTINGS.uiTheme == CrossPointSettings::INX; }));
   emit(SettingInfo::Enum(StrId::STR_UI_FONT_SIZE, &CrossPointSettings::uiFontSize,
                          {StrId::STR_NORMAL, StrId::STR_LARGE}, "uiFontSize", StrId::STR_CAT_DISPLAY));
   emit(DarkModeOption::make(HalCapabilities::hasFrontlightAndRtc()));
@@ -226,11 +246,8 @@ inline void buildSettings(const RowSink& emit) {
                            StrId::STR_CAT_DISPLAY)
            .withSubmenu(StrId::STR_MENU_DISP_HOME)
            .shownOnlyWhen(&homeSwitchesApply));
-  // Only where the panel's refresh can run under the screen change it announces: a blocking one holds that change up by
-  // a whole waveform (ActivityManager::showBusyIndicator()).
   emit(SettingInfo::Toggle(StrId::STR_SHOW_BUSY_INDICATOR, &CrossPointSettings::showBusyIndicator, "showBusyIndicator",
-                           StrId::STR_CAT_DISPLAY)
-           .requiring(SettingRequires::AsyncRefreshPanel));
+                           StrId::STR_CAT_DISPLAY));
   emit(SettingInfo::Action(StrId::STR_REFRESH_FREQ, SettingAction::RefreshFrequencyPicker)
            .persisting(&CrossPointSettings::refreshFrequencyPages, "refreshFrequencyPages", 60)
            .withDisplayGetter(getRefreshFrequencyDisplay)
@@ -399,10 +416,10 @@ inline void buildSettings(const RowSink& emit) {
   emit(SettingInfo::Toggle(StrId::STR_EXTRA_SPACING, &CrossPointSettings::extraParagraphSpacing,
                            "extraParagraphSpacing", StrId::STR_CAT_READER)
            .withSubmenu(StrId::STR_MENU_READER_SPACING));
-  // None, the sizes in ems (literals: "em" is the unit, not a word), then Book's Style.
+  // None, one to four character cells, then Book's Style.
   emit(SettingInfo::Enum(StrId::STR_PARAGRAPH_INDENT, &CrossPointSettings::paragraphIndent,
-                         {StrId::STR_NONE_OPT, StrId::STR_BOOK_S_STYLE}, "paragraphIndent", StrId::STR_CAT_READER)
-           .withLiteralOptions(paragraphIndentSizeLabel, kParagraphIndentFixedSteps - 1, 1)
+                         {StrId::STR_INDENT_OFF, StrId::STR_INDENT_ONE, StrId::STR_INDENT_TWO, StrId::STR_INDENT_THREE,
+                          StrId::STR_INDENT_FOUR, StrId::STR_BOOK_S_STYLE}, "paragraphIndent", StrId::STR_CAT_READER)
            .withSubmenu(StrId::STR_MENU_READER_SPACING)
            .withSelectorActivity());
 
@@ -413,6 +430,16 @@ inline void buildSettings(const RowSink& emit) {
   emit(SettingInfo::Toggle(StrId::STR_BIONIC_READING, &CrossPointSettings::bionicReading, "bionicReading",
                            StrId::STR_CAT_READER)
            .withSubmenu(StrId::STR_READING_AIDS));
+  emit(SettingInfo::Toggle(StrId::STR_READING_BACKGROUND, &CrossPointSettings::readingBackground, "readingBackground", StrId::STR_CAT_READER)
+           .withSubmenu(StrId::STR_READING_AIDS));
+  emit(SettingInfo::Enum(StrId::STR_READING_LINES, &CrossPointSettings::readingLineStyle,
+                         {StrId::STR_STATE_OFF, StrId::STR_LINE_SOLID, StrId::STR_LINE_SHORT, StrId::STR_LINE_MEDIUM,
+                          StrId::STR_LINE_LONG, StrId::STR_LINE_DOTS, StrId::STR_LINE_WAVE}, "readingLineStyle", StrId::STR_CAT_READER)
+           .withSubmenu(StrId::STR_READING_AIDS));
+  emit(SettingInfo::Toggle(StrId::STR_READING_LINES_FOLLOW_TEXT, &CrossPointSettings::readingLinesFollowText,
+                           "readingLinesFollowText", StrId::STR_CAT_READER)
+      .withSubmenu(StrId::STR_READING_AIDS));
+  emit(SettingInfo::readingLineOffsetSetting().withSubmenu(StrId::STR_READING_AIDS));
   emit(SettingInfo::Toggle(StrId::STR_GUIDE_DOTS, &CrossPointSettings::guideDots, "guideDots", StrId::STR_CAT_READER)
            .withSubmenu(StrId::STR_READING_AIDS));
   emit(SettingInfo::Toggle(StrId::STR_INLINE_FOOTNOTE_PREVIEWS, &CrossPointSettings::inlineFootnotePreviews,
@@ -423,109 +450,111 @@ inline void buildSettings(const RowSink& emit) {
   // All entries share the same ordered action-label list; the submenu groups them
   // behind a single placeholder row in the device UI.
   // Shared action options (everything except the first "default" entry).
-  // Back button: short=exit reader, double=ignore, long=go home
-  emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortBack,
-                         {StrId::STR_BTN_DEF_EXIT_READER}, "btnShortBack", StrId::STR_CAT_CONTROLS)
-           .withSubcategory(StrId::STR_MENU_BTN_ACTIONS)
-           .withSubmenu(StrId::STR_BTN_BACK));
-  emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoubleBack,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoubleBack", StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_BACK)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongBack,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_GO_HOME), "btnLongBack", StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_BACK)
-           .withSelectorActivity());
-  // Confirm's built-in defaults are reader bars / ignore / KOReader sync. Murphy
-  // overrides double and long to Back and Sleep because those keys are absent.
-  emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortConfirm,
-                         {StrId::STR_BTN_DEF_READER_BARS}, "btnShortConfirm", StrId::STR_CAT_CONTROLS)
-           .withSubmenu(StrId::STR_BTN_CONFIRM));
-  emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoubleConfirm,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoubleConfirm", StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_CONFIRM)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongConfirm,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_KOREADER_SYNC), "btnLongConfirm",
-                         StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_CONFIRM)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_PAGE_TURN_BUTTONS, &CrossPointSettings::pageTurnButtons,
-                         {StrId::STR_FOLLOW_BOOK, StrId::STR_FIXED}, "pageTurnButtons", StrId::STR_CAT_CONTROLS));
-  // Left button: short=previous page, double=ignore, long=chapter back
-  emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortLeft,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_PREV_PAGE), "btnShortLeft", StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_LEFT)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoubleLeft,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoubleLeft", StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_LEFT)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongLeft,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_CHAPTER_BACK), "btnLongLeft", StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_LEFT)
-           .withSelectorActivity());
-  // Right button: short=next page, double=ignore, long=chapter forward
-  emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortRight,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_NEXT_PAGE), "btnShortRight", StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_RIGHT)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoubleRight,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoubleRight", StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_RIGHT)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongRight,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_CHAPTER_FORWARD), "btnLongRight",
-                         StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_RIGHT)
-           .withSelectorActivity());
-  // Page Back button: short=previous page, double=ignore, long=chapter back
-  emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortPageBack,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_PREV_PAGE), "btnShortPageBack",
-                         StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_UP)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoublePageBack,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoublePageBack", StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_UP)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongPageBack,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_CHAPTER_BACK), "btnLongPageBack",
-                         StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_UP)
-           .withSelectorActivity());
-  // Page Forward button: short=next page, double=ignore, long=chapter forward
-  emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortPageForward,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_NEXT_PAGE), "btnShortPageForward",
-                         StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_DOWN)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoublePageForward,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoublePageForward",
-                         StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_DOWN)
-           .withSelectorActivity());
-  emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongPageForward,
-                         makeBtnActionOptions(StrId::STR_BTN_DEF_CHAPTER_FORWARD), "btnLongPageForward",
-                         StrId::STR_CAT_CONTROLS)
-           .withOptionValues(actionValueOf, actionOptionOf)
-           .withSubmenu(StrId::STR_BTN_DOWN)
-           .withSelectorActivity());
+  if constexpr (!HalCapabilities::powerAndTouchOnly()) {
+    // Back button: short=exit reader, double=ignore, long=go home
+    emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortBack,
+                           {StrId::STR_BTN_DEF_EXIT_READER}, "btnShortBack", StrId::STR_CAT_CONTROLS)
+             .withSubcategory(StrId::STR_MENU_BTN_ACTIONS)
+             .withSubmenu(StrId::STR_BTN_BACK));
+    emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoubleBack,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoubleBack", StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_BACK)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongBack,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_GO_HOME), "btnLongBack", StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_BACK)
+             .withSelectorActivity());
+    // Confirm's built-in defaults are reader bars / ignore / KOReader sync. Murphy
+    // overrides double and long to Back and Sleep because those keys are absent.
+    emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortConfirm,
+                           {StrId::STR_BTN_DEF_READER_BARS}, "btnShortConfirm", StrId::STR_CAT_CONTROLS)
+             .withSubmenu(StrId::STR_BTN_CONFIRM));
+    emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoubleConfirm,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoubleConfirm", StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_CONFIRM)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongConfirm,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_KOREADER_SYNC), "btnLongConfirm",
+                           StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_CONFIRM)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_PAGE_TURN_BUTTONS, &CrossPointSettings::pageTurnButtons,
+                           {StrId::STR_FOLLOW_BOOK, StrId::STR_FIXED}, "pageTurnButtons", StrId::STR_CAT_CONTROLS));
+    // Left button: short=previous page, double=ignore, long=chapter back
+    emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortLeft,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_PREV_PAGE), "btnShortLeft", StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_LEFT)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoubleLeft,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoubleLeft", StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_LEFT)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongLeft,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_CHAPTER_BACK), "btnLongLeft", StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_LEFT)
+             .withSelectorActivity());
+    // Right button: short=next page, double=ignore, long=chapter forward
+    emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortRight,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_NEXT_PAGE), "btnShortRight", StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_RIGHT)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoubleRight,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoubleRight", StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_RIGHT)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongRight,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_CHAPTER_FORWARD), "btnLongRight",
+                           StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_RIGHT)
+             .withSelectorActivity());
+    // Page Back button: short=previous page, double=ignore, long=chapter back
+    emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortPageBack,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_PREV_PAGE), "btnShortPageBack",
+                           StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_UP)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoublePageBack,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoublePageBack", StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_UP)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongPageBack,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_CHAPTER_BACK), "btnLongPageBack",
+                           StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_UP)
+             .withSelectorActivity());
+    // Page Forward button: short=next page, double=ignore, long=chapter forward
+    emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortPageForward,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_NEXT_PAGE), "btnShortPageForward",
+                           StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_DOWN)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_DOUBLE_PRESS, &CrossPointSettings::btnDoublePageForward,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnDoublePageForward",
+                           StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_DOWN)
+             .withSelectorActivity());
+    emit(SettingInfo::Enum(StrId::STR_BTN_LONG_PRESS, &CrossPointSettings::btnLongPageForward,
+                           makeBtnActionOptions(StrId::STR_BTN_DEF_CHAPTER_FORWARD), "btnLongPageForward",
+                           StrId::STR_CAT_CONTROLS)
+             .withOptionValues(actionValueOf, actionOptionOf)
+             .withSubmenu(StrId::STR_BTN_DOWN)
+             .withSelectorActivity());
+  }
   // Power button: short=ignore, double=ignore, long=sleep (via hold timer, not event system)
   emit(SettingInfo::Enum(StrId::STR_BTN_SHORT_PRESS, &CrossPointSettings::btnShortPower,
                          makeBtnActionOptions(StrId::STR_BTN_DEF_IGNORE), "btnShortPower", StrId::STR_CAT_CONTROLS)
@@ -556,12 +585,14 @@ inline void buildSettings(const RowSink& emit) {
 #if CP_TOUCH_UI
   // Touch reading controls (touch boards only — gated on the capability, not on
   // a board name, so X4 Pro and T5S3 both get them).
-  emit(SettingInfo::Toggle(StrId::STR_TOUCH_LOCK, &CrossPointSettings::touchLock, "touchLock", StrId::STR_CAT_CONTROLS)
-           .requiring(SettingRequires::TouchPanel));
-  emit(SettingInfo::Enum(StrId::STR_TOUCH_UI_CONTROLS, &CrossPointSettings::touchUiControls,
-                         {StrId::STR_TOUCH_UI_OFF, StrId::STR_TOUCH_UI_ON}, "touchUiControls", StrId::STR_CAT_CONTROLS)
-           .withSubcategory(StrId::STR_TOUCH_UI_CONTROLS)
-           .requiring(SettingRequires::TouchPanel));
+  if constexpr (!HalCapabilities::powerAndTouchOnly()) {
+    emit(SettingInfo::Toggle(StrId::STR_TOUCH_LOCK, &CrossPointSettings::touchLock, "touchLock", StrId::STR_CAT_CONTROLS)
+             .requiring(SettingRequires::TouchPanel));
+    emit(SettingInfo::Enum(StrId::STR_TOUCH_UI_CONTROLS, &CrossPointSettings::touchUiControls,
+                           {StrId::STR_TOUCH_UI_OFF, StrId::STR_TOUCH_UI_ON}, "touchUiControls", StrId::STR_CAT_CONTROLS)
+             .withSubcategory(StrId::STR_TOUCH_UI_CONTROLS)
+             .requiring(SettingRequires::TouchPanel));
+  }
   emit(SettingInfo::Enum(StrId::STR_TOUCH_LIST_ACTIVATION, &CrossPointSettings::touchListActivation,
                          {StrId::STR_TOUCH_LIST_SELECT_THEN_ACTIVATE, StrId::STR_TOUCH_LIST_ACTIVATE_IMMEDIATELY},
                          "touchListAct", StrId::STR_CAT_CONTROLS)
@@ -638,9 +669,6 @@ inline void buildSettings(const RowSink& emit) {
                            StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_SKIP_HTTPS_VALIDATION, &CrossPointSettings::skipHttpsValidation,
                            "skipHttpsValidation", StrId::STR_CAT_SYSTEM));
-  // On the device under the Reading Stats row (SettingsActivity), whose figures they decide.
-  emit(ReadingStatsLimitOption::minSessionRow());
-  emit(ReadingStatsLimitOption::idleTimeThresholdRow());
   // Set from the reader menu's picker, so it stays out of the settings screen.
   emit(SettingInfo::Value(StrId::STR_AUTO_TURN_SECONDS, &CrossPointSettings::autoTurnSeconds, {5, 120, 1},
                           "autoTurnSeconds"));
@@ -834,8 +862,6 @@ inline bool boardHas(const SettingRequires capability) {
       return gpio.hasToggleSwitch();
     case SettingRequires::BleRadio:
       return HalCapabilities::hasBleRadio();
-    case SettingRequires::AsyncRefreshPanel:
-      return display.panelRefreshesAsync();
   }
   return true;
 }
@@ -869,10 +895,6 @@ inline bool boardKeeps(const SettingRequires capability) {
     case SettingRequires::SlideSwitch:
     case SettingRequires::BleRadio:
       return boardHas(capability);
-    case SettingRequires::AsyncRefreshPanel:
-      // Kept everywhere: the driver is only chosen when the display starts, and a stored choice costs nothing on a
-      // panel that never shows the row.
-      return true;
   }
   return true;
 }

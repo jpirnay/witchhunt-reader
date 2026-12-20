@@ -8,7 +8,6 @@
 #include <string>
 #include <vector>
 
-#include "ReadingStatsLimits.h"
 #include "TouchUi.h"  // CP_TOUCH_UI
 #include "components/themes/PanelMetrics.h"
 #include "util/DictionaryRegistry.h"
@@ -45,6 +44,7 @@ class CrossPointSettings {
     COVER_CUSTOM = 5,
     OVERLAY = 6,
     QUICK_RESUME = 7,
+    TICKET_COVER = 8,
     SLEEP_SCREEN_MODE_COUNT
   };
   enum SLEEP_SCREEN_COVER_MODE { FIT = 0, CROP = 1, SLEEP_SCREEN_COVER_MODE_COUNT };
@@ -146,14 +146,22 @@ class CrossPointSettings {
   // cached separately because each carries its own font ID.
   enum FONT_SIZE {
     PT_10 = 0,
-    PT_12 = 1,
-    PT_14 = 2,
-    PT_16 = 3,
-    PT_18 = 4,
-    PT_20 = 5,
-    PT_22 = 6,
-    PT_24 = 7,
-    PT_26 = 8,
+    PT_11 = 1,
+    PT_12 = 2,
+    PT_13 = 3,
+    PT_14 = 4,
+    PT_15 = 5,
+    PT_16 = 6,
+    PT_17 = 7,
+    PT_18 = 8,
+    PT_19 = 9,
+    PT_20 = 10,
+    PT_21 = 11,
+    PT_22 = 12,
+    PT_23 = 13,
+    PT_24 = 14,
+    PT_25 = 15,
+    PT_26 = 16,
     FONT_SIZE_COUNT
   };
 
@@ -214,7 +222,28 @@ class CrossPointSettings {
     if (fileVersion >= FIRST_POINT_SIZE_VERSION) {
       return value >= MIN_FONT_POINT_SIZE && value <= MAX_FONT_POINT_SIZE ? value : 0;
     }
-    return fontSizePoints(remapLegacyFontSize(value, fileVersion));
+    if (fileVersion == 0) {
+      switch (value) {
+        case 0: return 12;
+        case 1: return 14;
+        case 2: return 16;
+        case 3: return 18;
+        case 4: return 10;
+        default: return 0;
+      }
+    }
+    switch (value) {
+      case 0: return 10;
+      case 1: return 12;
+      case 2: return 14;
+      case 3: return 16;
+      case 4: return 18;
+      case 5: return 20;
+      case 6: return 22;
+      case 7: return 24;
+      case 8: return 26;
+      default: return 0;
+    }
   }
 
   /// The reader size ladder: every rung in ASCENDING PIXEL order, paired with the point size its
@@ -238,8 +267,9 @@ class CrossPointSettings {
     uint8_t points;  ///< the point size it renders at
   };
   static constexpr ReaderFontRung FONT_SIZE_RUNGS[] = {
-      {PT_10, 10}, {PT_12, 12}, {PT_14, 14}, {PT_16, 16}, {PT_18, 18},
-      {PT_20, 20}, {PT_22, 22}, {PT_24, 24}, {PT_26, 26},
+      {PT_10, 10}, {PT_11, 11}, {PT_12, 12}, {PT_13, 13}, {PT_14, 14}, {PT_15, 15},
+      {PT_16, 16}, {PT_17, 17}, {PT_18, 18}, {PT_19, 19}, {PT_20, 20}, {PT_21, 21},
+      {PT_22, 22}, {PT_23, 23}, {PT_24, 24}, {PT_25, 25}, {PT_26, 26},
   };
   static constexpr int FONT_SIZE_RUNG_COUNT = static_cast<int>(sizeof(FONT_SIZE_RUNGS) / sizeof(FONT_SIZE_RUNGS[0]));
 
@@ -303,13 +333,13 @@ class CrossPointSettings {
     FROM_BOOK = 11,
     LINE_COMPRESSION_COUNT
   };
-  // Stored by number, in ParagraphIndent's order (Epub/ParagraphIndent.h): none, four sizes in ems, then Book's style.
+  // Stored by number, in ParagraphIndent's order: none, one to four character cells, then Book's style.
   enum PARAGRAPH_INDENT {
     PARAGRAPH_INDENT_NONE = 0,
-    PARAGRAPH_INDENT_HALF_EM = 1,
-    PARAGRAPH_INDENT_ONE_EM = 2,
-    PARAGRAPH_INDENT_ONE_AND_HALF_EM = 3,
-    PARAGRAPH_INDENT_TWO_EM = 4,
+    PARAGRAPH_INDENT_ONE_CHAR = 1,
+    PARAGRAPH_INDENT_TWO_CHARS = 2,
+    PARAGRAPH_INDENT_THREE_CHARS = 3,
+    PARAGRAPH_INDENT_FOUR_CHARS = 4,
     PARAGRAPH_INDENT_FROM_BOOK = 5,
     PARAGRAPH_INDENT_COUNT
   };
@@ -340,10 +370,8 @@ class CrossPointSettings {
   // First day of the week. Saturday is where Persian and much of the Arabic-speaking world start it.
   enum FIRST_DAY_OF_WEEK { WEEK_STARTS_MONDAY = 0, WEEK_STARTS_SUNDAY = 1, WEEK_STARTS_SATURDAY = 2 };
 
-  // UI Theme. Lyra Tiles took over 2 from Lyra Extended (three books on Home), which it replaced:
-  // a stored 2 opens Lyra Tiles. 4 was Lyra Tiles on test builds only; out of range, it loads as
-  // the default.
-  enum UI_THEME { CLASSIC = 0, LYRA = 1, LYRA_TILES = 2, LYRA_CAROUSEL = 3 };
+  // Stored values 0-3 keep their existing meanings. New CrossMux themes are appended.
+  enum UI_THEME { CLASSIC = 0, LYRA = 1, LYRA_TILES = 2, LYRA_CAROUSEL = 3, ROUNDEDRAFF = 4, INX = 5 };
 
   // Size of the menu/chrome text. Each step rebinds the three logical UI font IDs one rung up
   // the device's UI font ladder (applyUiFontScale() in main.cpp) and adds the matching pixels to
@@ -617,6 +645,11 @@ class CrossPointSettings {
   // Hide battery percentage
   uint8_t hideBatteryPercentage = HIDE_NEVER;
   // UI Theme
+  uint8_t inxTabsAtTop = 0;
+  // CrossMux INX-specific page layouts, stored independently from the WitchHunt theme's browser view.
+  uint8_t inxRecentLayout = 0;
+  uint8_t inxLibraryLayout = 0;
+  uint8_t inxAppsLayout = 0;
   uint8_t uiTheme = LYRA_TILES;
   // Acknowledge a press that starts a slow screen change. See ActivityManager::showBusyIndicator().
   uint8_t showBusyIndicator = 1;
@@ -807,15 +840,14 @@ class CrossPointSettings {
   uint8_t gestTapCentre = BTN_DEFAULT;
   uint8_t gestTapTop = BTN_DEFAULT;
   uint8_t gestTapBottom = BTN_DEFAULT;
-  // A long press on a word of the page, ahead of the zone it lies in (TouchGestures::Gesture::LongTapText). Looking a
-  // word up is what a long press on text means in most readers. Dictionary with no dictionary chosen leaves the press
-  // to the zone (GestureEventManager::textActionApplies()).
-  uint8_t gestLongTapText = BTN_DICTIONARY;
   // Long taps were dead before gestures existed, so these take nothing away.
   // Chapter skip on a long press and lookup-on-hold follow CrossInk.
   uint8_t gestLongTapLeft = BTN_PREV_SECTION;
   uint8_t gestLongTapRight = BTN_NEXT_SECTION;
   uint8_t gestLongTapCentre = BTN_DICTIONARY;
+  uint8_t gestLongTapText = BTN_DEFAULT;
+  uint8_t minSessionTime = 0;
+  uint8_t idleTimeThreshold = 0;
   // The light toggle moved off this row onto the top-left CORNER below. A full-width
   // band across the top of the page is easy to catch when shifting grip, and toggling
   // the light by accident mid-paragraph is a whole-screen event; a corner is a place
@@ -857,6 +889,10 @@ class CrossPointSettings {
   uint8_t bionicReading = 0;
   // Guide dots reading aid in EPUB pages: a small dot centered in each inter-word gap
   // (1 = enabled, 0 = disabled). Idea from CrossInk (https://github.com/uxjulia/CrossInk).
+  uint8_t readingBackground = 0;
+  uint8_t readingLineStyle = 0;
+  uint8_t readingLinesFollowText = 0;
+  uint8_t readingLineOffset = 4;  // Index 4 is the original line position.
   uint8_t guideDots = 0;
   // Expand semantic EPUB footnote references with a short inline preview.
   uint8_t inlineFootnotePreviews = 0;
@@ -923,9 +959,6 @@ class CrossPointSettings {
   uint8_t showBookmarksOnHome = 1;
   uint8_t showFileTransferOnHome = 1;
   uint8_t showWeatherOnHome = 1;
-  // Reading statistics: options of ReadingStatsLimits.h's tables, not seconds. Defaults: 30 s and 90 s.
-  uint8_t minSessionTime = ReadingStatsLimits::MIN_SESSION_DEFAULT;
-  uint8_t idleTimeThreshold = ReadingStatsLimits::IDLE_TIME_THRESHOLD_DEFAULT;
   // Include release candidate builds when checking for OTA updates.
   uint8_t includeBetaUpdates = 0;
   // Accept any TLS certificate on https requests (1 = skip validation).
@@ -1029,10 +1062,6 @@ class CrossPointSettings {
     // Bluetooth Remote on or off (bleRemote), on a board with a BLE radio. Global. Switching on with no remote saved
     // opens the Bluetooth Remote screen on its search (ActivityManager::openBleRemote).
     BTN_TOGGLE_BLE_REMOTE,
-    // Set the clock over Wi-Fi, as Settings' Sync Time does, then back to the open book or Home
-    // (ActivityManager::goToSyncTime). Global. For the X4, whose clock stops in sleep with Use Clock off: one press
-    // sets it, where otherwise only a trip to Clock Settings or a screen that joins Wi-Fi does (#1142).
-    BTN_SYNC_TIME,
     BUTTON_ACTION_COUNT
   };
 
@@ -1079,31 +1108,27 @@ class CrossPointSettings {
   // press edge in loop(). Device-measured at 401-410 ms of real hold on X3 and X4.
   static constexpr uint16_t getPowerButtonDuration() { return 400; }
 
-  // The press that wakes the device from the sleep-events boot (PowerWatch, main.cpp), timed from
-  // its first reading. Once the boot gate's deep-sleep threshold too, set below the sleep hold
-  // because the ROM and bootloader before the app went uncounted; see wakeHoldFor() for why that
-  // no longer holds there.
+  // The same gesture in the other direction, but the wake gate compares against millis()
+  // — time since app start, not since the press (see HalGPIO::verifyPowerButtonWakeup).
+  // The press that caused the wake began before the app did, so the ROM and second-stage
+  // bootloader are already part of the user's hold and nothing charges for them: the real
+  // hold is prelude + this value. Shortened from the sleep threshold to claw some of that
+  // asymmetry back, and deliberately not shortened further — the gate's job is to reject a
+  // stray pocket press, and the prelude is the only margin left doing that.
   static constexpr uint16_t getPowerWakeHoldDuration() { return 300; }
 
-  // What the wake gate holds a press to: the sleep gesture's own duration, wherever the wake came
-  // from. After a power-on reset the prelude is known (`preAppMs`, BootDiag::setPreAppMs) and the
-  // press is timed from the moment it powered the device. A power-on is every wake of the X3, and
-  // of the X4 with its latch cut, and there the prelude is the bootloader checking the whole app
-  // image -- about a second, which used to come on top of the threshold instead of counting toward it.
-  //
-  // A deep-sleep wake (the S3 boards, the X4 with its latch kept) is timed in app time from
-  // millis() 0 (HalGPIO::startWakeGate), the prelude uncounted on top. With our bootloader
-  // it is short, because a wake from deep sleep skips the image check; Onyx's, which a Picco keeps
-  // after Update only, checks the image on a wake too. It was asked for 300 ms of app time, and an
-  // X4 Pro woke on a double tap, one press of which the gate saw down from its first sample past
-  // 300 ms: about 0.4 s in the hand, as long as the hold that puts it to sleep (#1123). The full
-  // sleep hold in app time keeps a firm tap apart from a wake: about 0.5 s in the hand.
+  // What the wake gate holds a press to. After a power-on reset the prelude is known (`preAppMs`,
+  // BootDiag::setPreAppMs): the press is timed from the moment it powered the device, against the
+  // sleep gesture's own duration. A power-on is every wake of the X3, and of the X4 with its latch
+  // cut, and there the prelude is the bootloader checking the whole app image -- about a second,
+  // which used to come on top of the 300 ms instead of counting toward it. Any other wake is timed
+  // in app time as above.
   struct WakeHold {
     uint16_t requiredMs;
     uint16_t heldBeforeAppMs;  // what the press had lasted when the app started
   };
   static constexpr WakeHold wakeHoldFor(const uint16_t preAppMs) {
-    return WakeHold{getPowerButtonDuration(), preAppMs};
+    return preAppMs > 0 ? WakeHold{getPowerButtonDuration(), preAppMs} : WakeHold{getPowerWakeHoldDuration(), 0};
   }
   int getReaderFontId() const;
   int getTxtReaderFontId() const;
