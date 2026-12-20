@@ -13,6 +13,12 @@ class ShapedStore;
 /// the paragraph store wherever the token comes again with the same identity (its text's 64-bit hash and length, and
 /// a key of its font, style, size and the book's language, keyFor()).
 ///
+/// It keeps an unshaped token's width the same way, an entry of one way with no pieces (kWidthEntry): a word of a Latin
+/// book is measured glyph by glyph through the font (its glyphs, their kerning, the ligatures), about 13% of an X3
+/// chapter build, and a chapter of Pride and Prejudice measures the same word again for about half its words with the
+/// 256 entries of S. A width ranks below pieces, which cost a shaping to make again: it takes only a free way or a
+/// width's, and pieces take a width's way before other pieces', so a set keeps the pieces it would keep with no width.
+///
 /// Where: the top `bytes` of a lent build arena, [capacity - bytes, capacity), in sets of two ways of kWayBytes. The
 /// arena still counts those bytes as free, so no other arena user loses room to the cache, and any allocation may
 /// overwrite them (docs/memory-allocation-strategy.md §4, Class C). The arena's watermark says when one has
@@ -30,12 +36,14 @@ class ShapedStore;
 class WordShapeCache {
  public:
   struct Stats {
-    uint32_t hits = 0;      // lookups replayed
-    uint32_t misses = 0;    // lookups the tail held no entry for (or that the store refused part-way)
-    uint32_t inserts = 0;   // entries stored
-    uint32_t bypassed = 0;  // lookups made while the tail could not be used
-    uint32_t oversize = 0;  // entries too large for a set (or a token over 255 bytes): not stored
-    uint32_t clears = 0;    // times an allocation reached the tail and the slots were emptied
+    uint32_t hits = 0;         // lookups replayed
+    uint32_t misses = 0;       // lookups the tail held no entry for (or that the store refused part-way)
+    uint32_t inserts = 0;      // entries stored
+    uint32_t bypassed = 0;     // lookups made while the tail could not be used
+    uint32_t oversize = 0;     // entries too large for a set (or a token over 255 bytes): not stored
+    uint32_t clears = 0;       // times an allocation reached the tail and the slots were emptied
+    uint32_t widthHits = 0;    // widths answered from an entry
+    uint32_t widthMisses = 0;  // widths the tail held no entry for
   };
 
   /// The tail on a lent build arena (S).
@@ -79,6 +87,10 @@ class WordShapeCache {
   /// it holds, the set's way 1 was used more recently than its way 0.
   static constexpr uint8_t kDoubleHead = 0x01;
   static constexpr uint8_t kDoubleTail = 0x02;
+  /// The entry holds a width (insertWidth) rather than pieces: no piece follows its header, and its width does, at
+  /// kWidthAt (little-endian). replay() passes over such an entry, lookUpWidth() over any other.
+  static constexpr uint8_t kWidthEntry = 0x04;
+  static constexpr size_t kWidthAt = kEntryHeaderBytes;
   static constexpr uint8_t kWay1Recent = 0x80;
   /// A double entry's bytes: way 0's, then way 1's after its two marker bytes.
   static constexpr size_t kTailMarkerBytes = kFlagsAt + 1;
@@ -102,6 +114,12 @@ class WordShapeCache {
   /// ways). Nothing is stored while the tail cannot be used (the lookup before it counted that), or for an entry too
   /// large for a set (counted as oversize).
   void insert(uint64_t textHash, uint16_t length, uint32_t key, const ShapedStore& store, size_t token);
+
+  /// The width stored for (textHash, length, key) in `width`: true on a hit. False on a miss, `width` untouched.
+  bool lookUpWidth(uint64_t textHash, uint16_t length, uint32_t key, uint16_t& width);
+  /// Stores `width` as the entry for (textHash, length, key), where insert() lays an entry of one way. Nothing is
+  /// stored while the tail cannot be used, or for a text of more than 255 bytes (counted as oversize).
+  void insertWidth(uint64_t textHash, uint16_t length, uint32_t key, uint16_t width);
 
   /// The cache's key: a token's shape key (ParsedText::shapeKey) with the language tags it is shaped in folded in
   /// (TypographyProfile::shapingLanguage, ot::languageTagsFor's zero-terminated array; null: the script's default).

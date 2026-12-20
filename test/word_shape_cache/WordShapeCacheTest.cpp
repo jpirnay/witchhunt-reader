@@ -490,6 +490,142 @@ TEST(WordShapeCache, TwoWaysKeepTwoWordsOfOneSet) {
   EXPECT_TRUE(replayedAs(cache, ids[0]).empty());
 }
 
+// --- Widths: an unshaped token's measured width, an entry of one way with no pieces --------------------------------
+
+TEST(WordShapeCache, AWidthIsAnsweredForItsIdentityAlone) {
+  BuildArena arena(kCap);
+  WordShapeCache cache;
+  ASSERT_TRUE(cache.arm(arena, kS));
+  const std::string word = "Elizabeth";
+  uint16_t width = 7;
+  EXPECT_FALSE(cache.lookUpWidth(hashOf(word), lengthOf(word), kKey, width));
+  EXPECT_EQ(7u, width) << "a miss leaves it";
+  cache.insertWidth(hashOf(word), lengthOf(word), kKey, 517);
+
+  EXPECT_TRUE(cache.lookUpWidth(hashOf(word), lengthOf(word), kKey, width));
+  EXPECT_EQ(517u, width);
+  EXPECT_FALSE(cache.lookUpWidth(hashOf(word), lengthOf(word), kKey + 1, width)) << "another font, style or size";
+  EXPECT_FALSE(cache.lookUpWidth(hashOf("Elizabeth,"), lengthOf("Elizabeth,"), kKey, width));
+  EXPECT_EQ(1u, cache.stats().widthHits);
+  EXPECT_EQ(3u, cache.stats().widthMisses);
+  EXPECT_EQ(1u, cache.stats().inserts);
+  EXPECT_EQ(0u, cache.stats().hits) << "a width is no replay";
+}
+
+// A width entry and a shaped one of the same identity are never taken for each other.
+TEST(WordShapeCache, AWidthIsNeverReplayedAsPiecesNorPiecesReadAsAWidth) {
+  BuildArena arena(kCap);
+  WordShapeCache cache;
+  ASSERT_TRUE(cache.arm(arena, kS));
+  cache.insertWidth(hashOf(kWord), lengthOf(kWord), kKey, 300);
+  bool hit = true;
+  EXPECT_TRUE(replayed(cache, kWord, kKey, &hit).empty());
+  EXPECT_FALSE(hit);
+
+  ShapedStore made;
+  writeToken(made, 0, kWord, kKey, kWordPieces);
+  cache.insert(hashOf(kWord), lengthOf(kWord), kKey, made, 0);  // gives the width's place up
+  uint16_t width = 0;
+  EXPECT_FALSE(cache.lookUpWidth(hashOf(kWord), lengthOf(kWord), kKey, width));
+  EXPECT_EQ(readBack(made, 0, kWord, kKey), replayed(cache, kWord, kKey));
+}
+
+TEST(WordShapeCache, WidthsShareASetAsOtherEntriesDo) {
+  BuildArena arena(kCap);
+  WordShapeCache cache;
+  ASSERT_TRUE(cache.arm(arena, kS));
+  const std::vector<Identity> ids =
+      identitiesOfOneSet(cache, 3, [](uint32_t n) { return Identity{hashOf(kWord), kKey + n}; });
+  ASSERT_EQ(3u, ids.size());
+  const auto widthOf = [&](const Identity& id) {
+    uint16_t width = 0;
+    return cache.lookUpWidth(id.hash, lengthOf(kWord), id.key, width) ? static_cast<int>(width) : -1;
+  };
+  cache.insertWidth(ids[0].hash, lengthOf(kWord), ids[0].key, 10);
+  cache.insertWidth(ids[1].hash, lengthOf(kWord), ids[1].key, 11);
+  EXPECT_EQ(11, widthOf(ids[1]));
+  EXPECT_EQ(10, widthOf(ids[0]));                                   // now the set's most recent
+  cache.insertWidth(ids[2].hash, lengthOf(kWord), ids[2].key, 12);  // in place of the one used least recently
+  EXPECT_EQ(10, widthOf(ids[0]));
+  EXPECT_EQ(12, widthOf(ids[2]));
+  EXPECT_EQ(-1, widthOf(ids[1]));
+  cache.insertWidth(ids[2].hash, lengthOf(kWord), ids[2].key, 13);  // stored again: one place, the new width
+  EXPECT_EQ(13, widthOf(ids[2]));
+  EXPECT_EQ(10, widthOf(ids[0]));
+}
+
+// Pieces rank above widths: a width never takes the place of pieces, and pieces take a width's place first, the most
+// recent width's too.
+TEST(WordShapeCache, AWidthNeverTakesThePlaceOfPieces) {
+  BuildArena arena(kCap);
+  WordShapeCache cache;
+  ASSERT_TRUE(cache.arm(arena, kS));
+  const std::vector<Identity> ids =
+      identitiesOfOneSet(cache, 3, [](uint32_t n) { return Identity{hashOf(kWord), kKey + n}; });
+  ASSERT_EQ(3u, ids.size());
+  ShapedStore made;
+  writeToken(made, 0, kWord, ids[0].key, kWordPieces);
+  writeToken(made, 1, kWord, ids[1].key, {{PieceKind::Reordered, 0, 19, {}, "b"}});
+  const auto readA = readBack(made, 0, kWord, ids[0].key);
+  const auto readB = readBack(made, 1, kWord, ids[1].key);
+  cache.insert(ids[0].hash, lengthOf(kWord), ids[0].key, made, 0);
+  cache.insert(ids[1].hash, lengthOf(kWord), ids[1].key, made, 1);
+
+  cache.insertWidth(ids[2].hash, lengthOf(kWord), ids[2].key, 12);
+  uint16_t width = 0;
+  EXPECT_FALSE(cache.lookUpWidth(ids[2].hash, lengthOf(kWord), ids[2].key, width)) << "not kept";
+  EXPECT_EQ(readA, replayedAs(cache, ids[0]));
+  EXPECT_EQ(readB, replayedAs(cache, ids[1]));
+  EXPECT_EQ(2u, cache.stats().inserts);
+}
+
+TEST(WordShapeCache, PiecesTakeThePlaceOfAWidthFirst) {
+  BuildArena arena(kCap);
+  WordShapeCache cache;
+  ASSERT_TRUE(cache.arm(arena, kS));
+  const std::vector<Identity> ids =
+      identitiesOfOneSet(cache, 3, [](uint32_t n) { return Identity{hashOf(kWord), kKey + n}; });
+  ASSERT_EQ(3u, ids.size());
+  ShapedStore made;
+  writeToken(made, 0, kWord, ids[0].key, kWordPieces);
+  writeToken(made, 2, kWord, ids[2].key, {{PieceKind::Reordered, 0, 19, {}, "c"}});
+  const auto readA = readBack(made, 0, kWord, ids[0].key);
+  const auto readC = readBack(made, 2, kWord, ids[2].key);
+  cache.insert(ids[0].hash, lengthOf(kWord), ids[0].key, made, 0);
+  cache.insertWidth(ids[1].hash, lengthOf(kWord), ids[1].key, 11);
+  uint16_t width = 0;
+  ASSERT_TRUE(cache.lookUpWidth(ids[1].hash, lengthOf(kWord), ids[1].key, width));  // the set's most recent
+
+  cache.insert(ids[2].hash, lengthOf(kWord), ids[2].key, made, 2);
+  EXPECT_FALSE(cache.lookUpWidth(ids[1].hash, lengthOf(kWord), ids[1].key, width));
+  EXPECT_EQ(readA, replayedAs(cache, ids[0]));
+  EXPECT_EQ(readC, replayedAs(cache, ids[2]));
+}
+
+TEST(WordShapeCache, AWidthOfAWordOver255BytesIsNotKept) {
+  BuildArena arena(kCap);
+  WordShapeCache cache;
+  ASSERT_TRUE(cache.arm(arena, kS));
+  const std::string word(256, 'a');
+  cache.insertWidth(hashOf(word), lengthOf(word), kKey, 2560);
+  uint16_t width = 0;
+  EXPECT_FALSE(cache.lookUpWidth(hashOf(word), lengthOf(word), kKey, width));
+  EXPECT_EQ(1u, cache.stats().oversize);
+  EXPECT_EQ(0u, cache.stats().inserts);
+}
+
+TEST(WordShapeCache, AWidthIsGoneOnceAnAllocReachesTheTail) {
+  BuildArena arena(kCap);
+  WordShapeCache cache;
+  ASSERT_TRUE(cache.arm(arena, kS));
+  cache.insertWidth(hashOf(kWord), lengthOf(kWord), kKey, 300);
+  void* const block = arena.alloc(kCap - kS + 1, 1);  // into the tail's first byte
+  ASSERT_NE(block, nullptr);
+  uint16_t width = 0;
+  EXPECT_FALSE(cache.lookUpWidth(hashOf(kWord), lengthOf(kWord), kKey, width));
+  EXPECT_EQ(1u, cache.stats().bypassed);
+}
+
 TEST(WordShapeCache, ALongEntryTakesBothWays) {
   BuildArena arena(kCap);
   WordShapeCache cache;
