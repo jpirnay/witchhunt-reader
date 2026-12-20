@@ -1597,6 +1597,7 @@ void EpubReaderActivity::runDeferredGrayscalePass() {
   const int marginLeft = pendingGrayscale_.marginLeft;
   const int contentTop = pendingGrayscale_.contentTop;
   const bool imagesGray = pendingGrayscale_.imagesGray;
+  const bool picturesGray = pendingGrayscale_.picturesGray;
   const Page* pagePtr = pendingGrayscale_.page.get();
   // This pass runs ON the loop task, so while it is in flight no input is sampled or dispatched
   // at all (measured: 1237 ms max loop duration on X3; a measurement at full clock on X3
@@ -1619,6 +1620,7 @@ void EpubReaderActivity::runDeferredGrayscalePass() {
   logReaderMemSnapshot("aa_end");
   LOG_DBG("ERS", "Deferred AA%s: planes=%lums gray=%lums restore=%lums", gt.aborted ? " ABORTED" : "", gt.planesMs,
           gt.displayMs, gt.restoreMs);
+  if (!gt.aborted && picturesGray) pictureGrayOnGlass_ = true;
   // The page a build drew has its gray, asked for while the build goes on: the build's end leaves it as it is.
   if (!gt.aborted && buildPageOnScreen_.gray == BuildPageGray::Gray::Asked) {
     buildPageOnScreen_.gray = BuildPageGray::Gray::Shown;
@@ -3179,6 +3181,7 @@ void EpubReaderActivity::armBuildPageGray(const BuildPageOnScreen& shown, std::u
   pendingGrayscale_.active = true;
   pendingGrayscale_.page = std::move(page);
   pendingGrayscale_.imagesGray = false;
+  pendingGrayscale_.picturesGray = false;
   pendingGrayscale_.fontId = getEffectiveReaderFontId();
   pendingGrayscale_.marginLeft = shown.marginLeft;
   pendingGrayscale_.contentTop = shown.contentTop;
@@ -7163,6 +7166,11 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   } else {
     pageRefreshMode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
   }
+  // The page drawn with the bars, the footnote sheet or a search's strip over it, the first time over a picture's gray.
+  if (uiOverPage() && overlayRefreshMode(pageRefreshMode) != pageRefreshMode) {
+    pageRefreshMode = overlayRefreshMode(pageRefreshMode);
+    pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
+  }
 
   // The composed one-pass turns the buffer holding the frame on screen into the page's old plane
   // (displayComposedOnePass()), so it needs the display to know that buffer as the frame on the glass. The prewarm's
@@ -7407,6 +7415,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // page summary logged afterwards).
   lastPageRefreshMode_ = renderer.getLastRefreshMode();
   lastPageDisplayModeByte_ = renderer.getLastDisplayModeByte();
+  notePageRefreshSent();
   const auto tDisplay = millis();
 
   // Schedule a half-refresh on the next page turn after an image page to reduce ghosting. A redraw of the page on
@@ -7420,8 +7429,11 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
                           !page->allImagesArePlaceholders(effectiveForceLoad, imageMonochrome);
   pendingHalfRefreshAfterImagePage =
       ReaderImageMode::refreshOwedAfterDraw(pendingHalfRefreshAfterImagePage, drewImages, imageMode);
+  // A picture drawn, in a mode whose gray pass replays it (imagesGray implies the setting owes the refresh above).
+  const bool picturesTakeGray = imagesGray && drewImages;
 
   if (pageOnGrayCanvas) {
+    pictureGrayOnGlass_ = true;  // the pictures went out in their own grays
     // As the single push below: nothing to schedule or restore, the page went out whole in one refresh.
     lastRenderStats.phases = {tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, 0, 0, 0, 0, 0, millis() - t0};
   } else if (singlePushAaThisRender) {
@@ -7468,6 +7480,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
           }
         });
     if (!gt.aborted) inlineGrayTailMs_ = static_cast<uint32_t>(gt.displayMs + gt.restoreMs);
+    if (!gt.aborted && picturesTakeGray) pictureGrayOnGlass_ = true;
     LOG_DBG("ERS", "Inline AA%s: planes=%lums gray=%lums restore=%lums settle=%lums", gt.aborted ? " ABORTED" : "",
             gt.planesMs, gt.displayMs, gt.restoreMs, static_cast<unsigned long>(settleMs));
     checkHeapIntegrity("after_inline_aa");
@@ -7484,6 +7497,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     pendingGrayscale_.active = true;
     pendingGrayscale_.page = std::move(page);
     pendingGrayscale_.imagesGray = imagesGray;
+    pendingGrayscale_.picturesGray = picturesTakeGray;
     markStagedForCurrentPage();
     pendingGrayscale_.fontId = getEffectiveReaderFontId();
     pendingGrayscale_.marginLeft = orientedMarginLeft;
@@ -7661,6 +7675,11 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     } else {
       refreshMode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
     }
+    // As in renderContents(): the bars or a search's strip over a picture's gray.
+    if (uiOverPage() && overlayRefreshMode(refreshMode) != refreshMode) {
+      refreshMode = overlayRefreshMode(refreshMode);
+      pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
+    }
     // The composed one-pass, under renderContents()'s conditions: the gray is drawn into the buffer that holds the
     // frame on screen, which such a build leaves alone, with the glyphs prewarmed above.
     const bool composedOnePass = grayWithPush && !capLsb && refreshMode == HalDisplay::FAST_REFRESH &&
@@ -7675,6 +7694,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     } else if (!composedOnePass) {
       renderer.triggerDisplay(refreshMode);
     }
+    notePageRefreshSent();
     if (capLsb || composedOnePass) {
       buildPageOnScreen_.gray = BuildPageGray::Gray::Shown;
     } else if (grayWhileBuilding) {
@@ -7912,6 +7932,7 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
   // Capture before the AA replay below overwrites the renderer's last-mode (see renderContents).
   lastPageRefreshMode_ = renderer.getLastRefreshMode();
   lastPageDisplayModeByte_ = renderer.getLastDisplayModeByte();
+  notePageRefreshSent();
 
   // The image-page bookkeeping renderContents() does, in the form it takes for a pre-rendered
   // page: the pre-render shows a page only when every image on it replayed from its cache, so
@@ -7967,6 +7988,8 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
       LOG_DBG("ERS", "AA replay aborted mid-pass: page preempted by navigation");
     } else {
       LOG_DBG("ERS", "AA replay: planes=%lums gray=%lums restore=%lums", gt.planesMs, gt.displayMs, gt.restoreMs);
+      // A pre-rendered page shows only once every picture on it replayed from its cache (above): none is a placeholder.
+      if (imagesGray) pictureGrayOnGlass_ = true;
     }
     // The replay re-warmed the page's glyphs; the page is complete now, and the next pre-render
     // scheduled after this call rebuilds its own. Only here: a skipped replay warmed nothing, and a
@@ -9697,9 +9720,26 @@ void EpubReaderActivity::paintLiveOverlay(RenderLock& lock) {
   // Started, then waited for without the lock, as a page is (renderContents): the loop task takes the bars' input and
   // applies the change they show (serviceLiveBars), and the build slices on where it can run through a refresh
   // (stepCurrentSectionBuild). Held through it, the lock kept the loop out for the whole refresh: 0.95 s on the X4 Pro.
-  renderer.triggerDisplay(HalDisplay::FAST_REFRESH);
+  const HalDisplay::RefreshMode mode = overlayRefreshMode(HalDisplay::FAST_REFRESH);
+  if (mode != HalDisplay::FAST_REFRESH) LOG_INF("ERS", "Live overlay: HALF, a picture's gray is on the glass under it");
+  renderer.triggerDisplay(mode);
+  notePageRefreshSent();
   lock.unlock();
   renderer.completeDisplay();
+}
+
+HalDisplay::RefreshMode EpubReaderActivity::overlayRefreshMode(const HalDisplay::RefreshMode mode) const {
+  // The page's own HALF clears the gray a picture leaves for the page after it ("Refresh after image pages"); the bars
+  // and the sheet are the same white over the same gray, and off, that setting leaves it there for both. Once the HALF
+  // has gone out the gray is gone (notePageRefreshSent()), and the overlay's later passes are FAST: under it the page
+  // goes out in black and white (uiOverPage()), so no gray comes back until it closes.
+  return mode == HalDisplay::FAST_REFRESH && pictureGrayOnGlass_ && SETTINGS.halfRefreshAfterImagePage
+             ? HalDisplay::HALF_REFRESH
+             : mode;
+}
+
+void EpubReaderActivity::notePageRefreshSent() {
+  if (renderer.getLastRefreshMode() != HalDisplay::FAST_REFRESH) pictureGrayOnGlass_ = false;
 }
 
 void EpubReaderActivity::drawLiveOverlayOverPage(const Page& page, const int pageY, const bool redrawWhenBuilt) {
