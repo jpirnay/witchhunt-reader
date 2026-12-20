@@ -120,6 +120,25 @@ size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOff
   }
   return pos;
 }
+
+size_t wrapPageChunk(const uint8_t* buffer, size_t chunkSize, size_t offset, size_t fileSize, bool gbk,
+                     int linesPerPage, GfxRenderer& renderer, int fontId, int viewportWidth,
+                     std::vector<std::string>& outLines) {
+  size_t pos;
+  if (gbk) {
+    std::string decoded;
+    const bool atEnd = offset + chunkSize == fileSize;
+    const size_t sourceSize = Gbk::decode(buffer, chunkSize, atEnd, decoded);
+    const size_t consumed = parseAndWrapLines(reinterpret_cast<const uint8_t*>(decoded.data()), decoded.size(), 0,
+                                              decoded.size() + (atEnd ? 0 : 1), linesPerPage, renderer, fontId,
+                                              viewportWidth, outLines);
+    pos = Gbk::sourceOffset(buffer, sourceSize, decoded, consumed);
+  } else {
+    pos = parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, fontId,
+                            viewportWidth, outLines);
+  }
+  return pos;
+}
 }  // namespace
 
 void TxtReaderActivity::onReaderEnter() {
@@ -184,19 +203,8 @@ LinePager::Layout TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector
   }
   buffer[chunkSize] = '\0';
 
-  size_t pos;
-  if (txt->usesGbk()) {
-    std::string decoded;
-    const bool atEnd = offset + chunkSize == fileSize;
-    const size_t sourceSize = Gbk::decode(buffer, chunkSize, atEnd, decoded);
-    const size_t consumed = parseAndWrapLines(reinterpret_cast<const uint8_t*>(decoded.data()), decoded.size(), 0,
-                                              decoded.size() + (atEnd ? 0 : 1), linesPerPage, renderer, cachedFontId,
-                                              viewportWidth, outLines);
-    pos = Gbk::sourceOffset(buffer, sourceSize, decoded, consumed);
-  } else {
-    pos = parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, cachedFontId,
-                            viewportWidth, outLines);
-  }
+  const size_t pos = wrapPageChunk(buffer, chunkSize, offset, fileSize, txt->usesGbk(), linesPerPage, renderer,
+                                   cachedFontId, viewportWidth, outLines);
   nextOffset = offset + pos;
   if (nextOffset > fileSize) {
     nextOffset = fileSize;
@@ -607,10 +615,14 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
   }
   buffer[chunkSize] = '\0';
 
-  parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, fontId, vw, pageLines);
+  wrapPageChunk(buffer, chunkSize, offset, fileSize, txt.usesGbk(), linesPerPage, renderer, fontId, vw, pageLines);
   free(buffer);
 
   if (pageLines.empty()) return false;
+
+  auto scope = renderer.getFontCacheManager()->createPrewarmScope();
+  for (const auto& line : pageLines) renderer.drawText(fontId, 0, 0, line.c_str());
+  scope.endScanAndPrewarm();
 
   // Render lines to frame buffer (no displayBuffer call)
   renderer.clearScreen();

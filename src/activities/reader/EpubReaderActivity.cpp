@@ -9084,6 +9084,9 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
 
   const int imageOnlyOffset = ReaderPageLayout::imageOnlyPageYOffset(*page, viewportHeight);
   const int renderMarginTop = marginTop + imageOnlyOffset;
+  auto scope = renderer.getFontCacheManager()->createPrewarmScope();
+  page->renderTextOnly(renderer, effectiveFontId, marginLeft, renderMarginTop);
+  scope.endScanAndPrewarm();
   renderer.clearScreen();
   drawReadingDecorations(renderer, *page, effectiveFontId, marginLeft, renderMarginTop);
   page->render(renderer, effectiveFontId, marginLeft, renderMarginTop);

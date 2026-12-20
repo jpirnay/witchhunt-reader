@@ -1440,12 +1440,19 @@ void SleepActivity::renderOverlaySleepScreen() const {
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
 
-  // Step 1: Ensure the frame buffer contains the reader page.
-  // When coming from a reader activity the frame buffer already holds the page.
-  // When coming from a non-reader activity we re-render it from the saved progress. So too when the reader drew it
-  // for Dark Mode, its pictures inverted (GfxRenderer::keepsImagePolarity): this screen shows in normal polarity.
-  const bool pageDrawnForDarkMode = APP_STATE.lastSleepFromReader && pageWentOutInverted;
-  if ((!APP_STATE.lastSleepFromReader || pageDrawnForDarkMode) && !APP_STATE.openEpubPath.empty()) {
+  const bool ticket = SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::TICKET_COVER;
+  const bool hasBook = !APP_STATE.openEpubPath.empty();
+  if (ticket) {
+    renderer.setRenderMode(GfxRenderer::BW);
+    // Both background layout and ticket labels need the book's font selection.
+    if (hasBook) ensureSdFontLoadedForPath(APP_STATE.openEpubPath.c_str(), true);
+    CjkUiFonts::setInReader(true);
+  }
+
+  // Idle pre-rendering can leave the next page or scratch data in the write buffer.
+  const bool reusePage = APP_STATE.lastSleepFromReader && !pageWentOutInverted &&
+                         (!ticket || renderer.restoreDisplayedFrame());
+  if (!reusePage && hasBook) {
     const auto& path = APP_STATE.openEpubPath;
     bool rendered = false;
 
@@ -1465,17 +1472,10 @@ void SleepActivity::renderOverlaySleepScreen() const {
 
   // Ticket cover keeps the reading page visible and places a receipt-like book band over it.
   // It is intentionally drawn here instead of using the full-screen cover path.
-  if (SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::TICKET_COVER) {
-    LOG_INF("SLP", "Ticket cover path selected");
-    // Reader drawing may leave a grayscale plane selected. The template and ticket are
-    // the B/W base frame, with only the book cover added in the later gray-plane passes.
+  if (ticket) {
+    if (!hasBook) renderer.clearScreen();
+    renderer.setOrientation(GfxRenderer::Portrait);
     renderer.setRenderMode(GfxRenderer::BW);
-    // Ensure the book's selected CJK face is available before the ticket asks
-    // for its reader font. This also activates the normal fallback chain.
-    ensureSdFontLoadedForPath(APP_STATE.openEpubPath.c_str(), true);
-    // Sleep is outside the reader's ordinary draw lifecycle. Keep its book TTF
-    // available to the UI face while rendering this ticket's dynamic CJK text.
-    CjkUiFonts::setInReader(true);
     LOG_INF("SLP", "Ticket CJK reader font available=%d", CjkUiFonts::hasReaderFont());
     const std::string templatePath = pickTicketTemplate();
     const auto drawTicketTemplate = [&]() -> bool {
@@ -1716,9 +1716,8 @@ void SleepActivity::renderOverlaySleepScreen() const {
       };
       const bool staged = stagePlane(GfxRenderer::GRAYSCALE_LSB) && stagePlane(GfxRenderer::GRAYSCALE_MSB);
       renderer.setRenderMode(GfxRenderer::BW);
-      // Keep the final ticket frame in the write buffer as well as on the panel.
-      // Restoring the pre-ticket reader page here left later sleep maintenance refreshes
-      // with stale content and could redraw the ticket text through an unavailable font map.
+      // Restore the complete ticket for B/W fallback after drawing the gray masks.
+      memcpy(renderer.getFrameBuffer(), backup, renderer.getBufferSize());
       if (staged) renderer.displayGrayBuffer();
       LOG_INF("SLP", "Ticket grayscale planes staged=%d", staged);
       renderer.returnSecondaryBuffer();
