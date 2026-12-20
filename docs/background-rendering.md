@@ -572,6 +572,10 @@ the first render after the build ends. `onExit()` restores it too if the reader 
   (`halfRefreshAfterImagePage`, on by default; armed by both the fresh and the pre-rendered display
   path). A redraw of the image page itself (a status-bar tick, an overlay return) leaves that half
   pending and takes the normal FAST refresh: `renderContents()` recognises the redraw by
-  `lastRenderedSpineIndex_` / `lastRenderedPageIndex_`, read before it overwrites them. On X3 a
+  `lastRenderedSpineIndex_` / `lastRenderedPageIndex_`, read before it overwrites them. Under the same
+  setting the live bars, the footnote sheet and a search's strip go out as a half the first time they
+  cover a picture whose gray pass is on the glass (`pictureGrayOnGlass_`, `overlayRefreshMode()`): the
+  frame the panel diffs against holds the picture as its 1-bit dither, and a FAST leaves the gray where
+  both frames are white, so the overlay's white showed the cover. Their later passes stay FAST. On X3 a
   "fast" request is never silently turned into a half — it's honoured, or escalated to a *full*
   only when the driver's baseline isn't synced (which the clean build/restore paths avoid).
