@@ -172,6 +172,11 @@ class EpubReaderActivity final : public Activity {
   // 513 ms later, because millis() - lastPageTurnTime was still measured from 0.
   unsigned long lastPageOnScreenMs_ = 0UL;
   bool pendingHalfRefreshAfterImagePage = false;
+  // A gray pass put a picture's grays on the glass, and no HALF or FULL has cleared them since. The frame the panel
+  // diffs against has the picture as its black-and-white dither, and a FAST leaves a pixel that is white in both
+  // frames as it is: the live bars' white came out with the cover in it. overlayRefreshMode() reads it. Set only after
+  // a gray pass that finished, so a pass the bars dropped asks for no HALF. Under RenderLock.
+  bool pictureGrayOnGlass_ = false;
   // Force-refresh button: -1 = none, else a HalDisplay::RefreshMode to apply on the next
   // normal render of the CURRENT page (overrides the fast/half cadence for that one render).
   // Used by BTN_FORCE_REFRESH / BTN_FORCE_FAST_REFRESH so the user's manual refresh re-displays
@@ -671,6 +676,7 @@ class EpubReaderActivity final : public Activity {
     bool active = false;
     std::shared_ptr<Page> page;  // page whose text needs the AA pass
     bool imagesGray = true;      // its images replay their gray cache in the pass (not in Black & White)
+    bool picturesGray = false;   // and at least one was drawn, not a placeholder: pictureGrayOnGlass_ once it ran
     int fontId = 0;
     int marginLeft = 0;
     int contentTop = 0;
@@ -1428,6 +1434,11 @@ class EpubReaderActivity final : public Activity {
   // The bars over the frame on the panel, for a pass with no page to draw, when they changed. Releases `lock` for the
   // refresh.
   void paintLiveOverlay(RenderLock& lock);
+  // The refresh for a pass that puts the bars, the footnote sheet or a search's strip over the page: `mode`, or HALF
+  // where a picture's gray is on the glass (pictureGrayOnGlass_) and "Refresh after image pages" is on.
+  HalDisplay::RefreshMode overlayRefreshMode(HalDisplay::RefreshMode mode) const;
+  // The page's refresh is under way: a HALF or a FULL drives every pixel, so no picture's gray is left on the glass.
+  void notePageRefreshSent();
   // The bars into the frame being drawn, over `page`, its top at `pageY`, and its status bar; the page is the one owed.
   // `redrawWhenBuilt`: liveOverlayRedrawWhenBuilt_. Under RenderLock.
   void drawLiveOverlayOverPage(const Page& page, int pageY, bool redrawWhenBuilt);
