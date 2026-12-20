@@ -41,6 +41,19 @@ static std::string vcomVolts(const uint8_t code) {
   return buf;
 }
 
+// TEST BUILD for #1180, not for merge: the VCOM_DC codes the side keys step through: the stock value, the reporter's
+// two readings, and this panel's measured median once it is usable.
+static uint8_t nextVcomChoice(const uint8_t current, const bool forward) {
+  const freeink::X3VcomDiag& vcom = freeink::x3VcomDiag();
+  uint8_t choices[4] = {freeink::kX3StockVcom, 0x1B, 0x16, 0};
+  int count = 3;
+  if (vcom.usable() && std::find(choices, choices + count, vcom.median) == choices + count)
+    choices[count++] = vcom.median;
+  int at = static_cast<int>(std::find(choices, choices + count, current) - choices);
+  if (at == count) at = 0;
+  return choices[(at + (forward ? 1 : count - 1)) % count];
+}
+
 // The unit for values up to `maxBytes`, and its size as a shift (byte_size::KB, MB, GB; 0 for bytes).
 static const char* pickUnit(uint64_t maxBytes, unsigned& outShift) {
   if (maxBytes >= 1024ULL * 1024 * 1024) {
@@ -176,11 +189,30 @@ void SystemInformationActivity::loop() {
     return;
   }
 
+  // TEST BUILD for #1180, not for merge: on an X3 the side keys pick the panel's VCOM_DC, and the front keys page.
+  const bool sideKeysPickVcom = freeink::x3VcomDiag().supported;
+  if (sideKeysPickVcom && status_.has_value() && !vcomMeasuring_) {
+    const bool up = mappedInput.wasPressed(MappedInputManager::Button::PageBack);
+    const bool down = mappedInput.wasPressed(MappedInputManager::Button::PageForward);
+    if (up || down) {
+      const uint8_t shown = vcomPicked_ != 0 ? vcomPicked_ : freeink::x3VcomDiag().setVcom;
+      const uint8_t code = nextVcomChoice(shown, down);
+      {
+        RenderLock lock(*this);
+        vcomPicked_ = code;
+      }
+      // The driver writes it at this page's repaint and makes that a full sync.
+      freeink::x3RequestVcom(code);
+      requestUpdate();
+      return;
+    }
+  }
+
   if (pageCount_ > 1) {
     const bool next = mappedInput.wasPressed(MappedInputManager::frontStripNext()) ||
-                      mappedInput.wasPressed(MappedInputManager::Button::PageForward);
+                      (!sideKeysPickVcom && mappedInput.wasPressed(MappedInputManager::Button::PageForward));
     const bool prev = mappedInput.wasPressed(MappedInputManager::frontStripPrevious()) ||
-                      mappedInput.wasPressed(MappedInputManager::Button::PageBack);
+                      (!sideKeysPickVcom && mappedInput.wasPressed(MappedInputManager::Button::PageBack));
     if (next || prev) {
       page_ = (page_ + (next ? 1 : pageCount_ - 1)) % pageCount_;
       requestUpdate();
@@ -211,8 +243,8 @@ void SystemInformationActivity::loop() {
   }
 
   // TEST BUILD for #1180, not for merge. With the card's numbers shown, Confirm measures the X3 panel's VCOM three
-  // times and reads its temperature: about 15 to 30 s on this task, with the page showing it is measuring. The panel
-  // flashes; the driver's next paint is a full sync, which this page's repaint is.
+  // times at 5 s, once at 3 s and once at 10 s, and reads its temperature: about 30 s on this task, with the page
+  // showing it is measuring. The panel flashes; the driver's next paint is a full sync, which this page's repaint is.
   if (freeink::x3VcomDiag().supported && mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
     {
       RenderLock lock(*this);
@@ -320,12 +352,14 @@ void SystemInformationActivity::render(RenderLock&&) {
   // photograph. English only, like the other diagnostic values.
   const freeink::X3VcomDiag& vcom = freeink::x3VcomDiag();
   if (vcom.supported) {
-    drawSection("Panel (#1180 test)", vcom.measured && !vcomMeasuring_ ? 5 : 2);
+    drawSection("Panel (#1180 test)", vcom.measured && !vcomMeasuring_ ? 7 : 2);
+    const uint8_t setVcom = vcomPicked_ != 0 ? vcomPicked_ : vcom.setVcom;
     char setCode[8];
-    snprintf(setCode, sizeof(setCode), "0x%02X", vcom.setVcom);
-    drawRow("VCOM set", std::string(setCode) + " (" + vcomVolts(vcom.setVcom) + " V)");
+    snprintf(setCode, sizeof(setCode), "0x%02X", setVcom);
+    drawRow("VCOM set", std::string(setCode) + " (" + vcomVolts(setVcom) + " V)" +
+                            (setVcom == freeink::kX3StockVcom ? " stock" : "") + ", side keys");
     if (vcomMeasuring_) {
-      drawRow("VCOM measured", "measuring, 15-30 s");
+      drawRow("VCOM measured", "measuring, about 30 s");
     } else if (!vcom.measured) {
       drawRow("VCOM measured", sdStatusReady_ ? "Confirm: measure" : "Confirm twice");
     } else {
@@ -334,6 +368,17 @@ void SystemInformationActivity::render(RenderLock&&) {
       drawRow("VCOM measured", codes);
       drawRow("", vcomVolts(vcom.readings[0]) + " " + vcomVolts(vcom.readings[1]) + " " + vcomVolts(vcom.readings[2]) +
                       " V");
+      char median[40];
+      snprintf(median, sizeof(median), "0x%02X (%s V) %s", vcom.median, vcomVolts(vcom.median).c_str(),
+               vcom.usable() ? "usable"
+               : !vcom.agree ? "not usable: spread"
+               : !vcom.timed ? "not usable: time"
+                             : "not usable: range");
+      drawRow("Median", median);
+      char others[40];
+      snprintf(others, sizeof(others), "0x%02X / 0x%02X (%u / %u ms)", vcom.reading3s, vcom.reading10s,
+               static_cast<unsigned>(vcom.run3sMs), static_cast<unsigned>(vcom.run10sMs));
+      drawRow("3 s / 10 s", others);
       char times[24];
       snprintf(times, sizeof(times), "%u %u %u ms", static_cast<unsigned>(vcom.runMs[0]),
                static_cast<unsigned>(vcom.runMs[1]), static_cast<unsigned>(vcom.runMs[2]));
@@ -490,6 +535,7 @@ void SystemInformationActivity::render(RenderLock&&) {
   const auto labels =
       mappedInput.mapLabels(tr(STR_BACK), confirmLabel, paged ? tr(STR_PREV) : "", paged ? tr(STR_NEXT) : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  if (vcom.supported && !vcomMeasuring_) GUI.drawSideButtonHints(renderer, "VCOM", "VCOM");
 
   renderer.displayBuffer();
 }

@@ -25,4 +25,6 @@ class SystemInformationActivity final : public Activity {
   int pageCount_ = 1;
   // TEST BUILD for #1180, not for merge: true while the X3 panel's VCOM diagnostic runs (see loop()).
   bool vcomMeasuring_ = false;
+  // TEST BUILD for #1180: the VCOM_DC the side keys picked, shown before the driver has written it; 0 = none yet.
+  uint8_t vcomPicked_ = 0;
 };
