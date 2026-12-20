@@ -139,6 +139,16 @@ std::atomic<uint8_t> syntheticButtons{0};
 uint8_t syntheticButtonHook() { return syntheticButtons.load(std::memory_order_relaxed); }
 #endif
 
+// Whether the sampler may slow down while no key is pressed. On a resistor ladder every pass reads the buttons with
+// ADC conversions, which the IDF driver runs with interrupts masked: profiled on the X3 (2026-12-20), the sampler
+// took 0.48 ms a pass and 4.8% of the CPU at 100 passes a second while a chapter built, over half of it inside
+// adc_oneshot_read(). A touch panel keeps the full cadence, because its gestures are timed from these passes.
+bool samplerRestsBetweenPresses() {
+  const BoardConfig::InputStyle style = BoardConfig::ACTIVE.inputStyle;
+  return (style == BoardConfig::InputStyle::XteinkAdcLadder || style == BoardConfig::InputStyle::OnePageAdcLadder) &&
+         !HalCapabilities::hasTouch();
+}
+
 }  // namespace
 
 void HalGPIO::begin() {
@@ -602,18 +612,33 @@ void HalGPIO::sampleOnce() {
 #endif
 }
 
+bool HalGPIO::buttonsAtRest() const {
+  if (inputMgr.isDebouncePending()) return false;
+  for (uint8_t i = 0; i <= BTN_POWER; i++) {
+    if (inputMgr.isPressed(i)) return false;
+  }
+  return true;
+}
+
 void HalGPIO::samplerTask(void* arg) {
   HalGPIO* self = static_cast<HalGPIO*>(arg);
-  constexpr TickType_t PERIOD = pdMS_TO_TICKS(10);
+  constexpr TickType_t ACTIVE_PERIOD = pdMS_TO_TICKS(10);
+  // Resting costs a press at most one ACTIVE_PERIOD more before its first sample. That sample leaves the debounce
+  // pending, so the confirming one comes at the full cadence: the shortest press caught grows from about 20 ms to
+  // about 30 ms. A hold, a release and its debounce all run at the full cadence.
+  constexpr TickType_t RESTING_PERIOD = pdMS_TO_TICKS(20);
+  const bool mayRest = samplerRestsBetweenPresses();
+  TickType_t period = ACTIVE_PERIOD;
   TickType_t last = xTaskGetTickCount();
   while (self->samplerRunning_.load(std::memory_order_acquire)) {
-    vTaskDelayUntil(&last, PERIOD);
+    vTaskDelayUntil(&last, period);
     // A light-sleep slice winds the tick on by its length (HalPowerManager::lightSleep()), and vTaskDelayUntil() would
     // then make up every pass the chip slept through, back to back: five reads of one moment, each a bus transfer on a
     // touch board, with the chip awake for them. One pass per wake sees as much.
     const TickType_t now = xTaskGetTickCount();
-    if (now - last >= PERIOD) last = now;
+    if (now - last >= period) last = now;
     self->sampleOnce();
+    period = mayRest && self->buttonsAtRest() ? RESTING_PERIOD : ACTIVE_PERIOD;
   }
   xSemaphoreGive(self->samplerStoppedSemaphore_);
   vTaskDelete(nullptr);  // self-terminate once stopInputSampler() clears the flag
@@ -630,8 +655,8 @@ void HalGPIO::startInputSampler() {
   }
   samplerRunning_.store(true, std::memory_order_release);
   sampleOnce();  // prime so the first loop iteration sees current state
-  // Priority above the Arduino loop task (1) so the 10ms cadence holds even while
-  // the loop task is busy in a long build slice.
+  // Priority above the Arduino loop task (1) so the cadence (samplerTask()) holds even
+  // while the loop task is busy in a long build slice.
   //
   // Stack: 2 KB on a button-only board — the deepest path there
   // (inputMgr.update → analogRead) was measured at ~380 bytes peak on device, so

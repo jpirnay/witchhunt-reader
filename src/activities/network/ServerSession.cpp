@@ -73,7 +73,7 @@ bool ServerSession::start(const bool hotspot) {
   // Ported from crosspoint-reader PR #3732 ("fix: let Back leave File Transfer during a slow HTTP
   // upload", Tuan Q. Nguyen / @martinqnguyen). Theirs pumps input here (update(), plus a second
   // sample 6 ms later to clear the SDK debounce); ours only reads what the button sampler task has
-  // latched. That task outranks the loop task and keeps its 10 ms cadence while the loop is stuck
+  // latched. That task outranks the loop task and keeps its cadence while the loop is stuck
   // in an upload, so a press made between two chunks is already waiting when the next one lands.
   //
   // Runs on the loop task inside handleClient(), holding no RenderLock, storage or I2C lock, and
