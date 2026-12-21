@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <new>
 #include <string>
 #include <unordered_map>
@@ -715,6 +716,116 @@ TEST_P(HeldFolderTest, NothingIsFoundOrMadeInAFolderThatIsNotThere) {
   EXPECT_TRUE(vol_.exists("/.crosspoint/epub_42/spines/0"));
   write(kAbsent, "page");
   EXPECT_EQ(contents(kAbsent), "page");
+}
+
+// A book's first open asks after its cache folder before load() makes it: the caches, the cipher marker in front of
+// each open, the language. Each ask walked the whole of /.crosspoint, about 100 ms on an X3 whose /.crosspoint held
+// 299 entries. Found missing once, the folder is not looked for again until something may have made it.
+TEST_P(HeldFolderTest, AFolderFoundMissingIsNotLookedForAgain) {
+  makeBookFolders(200);
+  const std::string absent = "/.crosspoint/epub_42";
+  const size_t first = readsOf([&] { EXPECT_FALSE(Storage.exists((absent + "/book.bin").c_str())); });
+
+  const size_t again = readsOf([&] {
+    EXPECT_FALSE(Storage.exists((absent + "/book.bin").c_str()));
+    EXPECT_EQ(read((absent + "/book.bin").c_str()), "<none>");
+    EXPECT_EQ(read((absent + "/fingerprint.bin").c_str()), "<none>");
+    EXPECT_FALSE(Storage.open((absent + "/progress.bin").c_str(), O_RDWR | O_CREAT));
+    EXPECT_FALSE(Storage.exists(absent.c_str()));
+  });
+
+  EXPECT_GT(first, 30u) << "too few book folders to tell a walk of /.crosspoint";
+  EXPECT_EQ(again, 0u) << "a walk of /.crosspoint reads " << first;
+}
+
+// What a first open asks of the card, from the probe to the first cache written: /.crosspoint is walked twice, once to
+// find the folder missing and once by the mkdir that makes it, which hands the made folder over held.
+TEST_P(HeldFolderTest, AFirstOpenWalksSlashCrosspointTwice) {
+  makeBookFolders(200);
+  const std::string folder = "/.crosspoint/epub_42";
+  const std::string bookBin = folder + "/book.bin";
+  const size_t walk = readsOf([&] { EXPECT_FALSE(vol_.exists(folder.c_str())); });
+
+  const size_t reads = readsOf([&] {
+    EXPECT_FALSE(Storage.exists(bookBin.c_str()));        // clearCacheIfContentChanged
+    EXPECT_EQ(read(bookBin.c_str()), "<none>");           // needsFirstOpenIndexing
+    EXPECT_EQ(read(bookBin.c_str()), "<none>");           // readCachedLanguage
+    EXPECT_FALSE(Storage.exists(bookBin.c_str()));        // load(): clearCacheIfContentChanged
+    EXPECT_EQ(read(bookBin.c_str()), "<none>");           // load(): BookMetadataCache::load
+    EXPECT_FALSE(Storage.exists(folder.c_str()));         // setupCacheDir
+    ASSERT_TRUE(Storage.mkdir(folder.c_str()));           // setupCacheDir
+    write((folder + "/spine.bin.tmp").c_str(), "spine");  // beginWrite
+  });
+
+  EXPECT_GT(walk, 30u) << "too few book folders to tell a walk of /.crosspoint";
+  EXPECT_LE(reads, 2 * walk + 8) << "a walk of /.crosspoint reads " << walk;
+  EXPECT_EQ(contents((folder + "/spine.bin.tmp").c_str()), "spine");
+}
+
+// Whatever may make the folder lets go of what was found: each of these makes it after it was found missing, and what
+// is written in it then is on the card.
+TEST_P(HeldFolderTest, AFolderFoundMissingIsFoundOnceMade) {
+  makeBookFolders(2);
+  struct Way {
+    const char* name;
+    std::function<void(const std::string& folder)> make;
+  };
+  const Way ways[] = {
+      {"mkdir", [](const std::string& f) { ASSERT_TRUE(Storage.mkdir(f.c_str())); }},
+      {"mkdir of a folder in it", [](const std::string& f) { ASSERT_TRUE(Storage.mkdir((f + "/spines/0").c_str())); }},
+      {"ensureDirectoryExists", [](const std::string& f) { ASSERT_TRUE(Storage.ensureDirectoryExists(f.c_str())); }},
+      {"rename of another folder",
+       [](const std::string& f) { ASSERT_TRUE(Storage.rename(bookFolder(0).c_str(), f.c_str())); }},
+      {"rename through a folder's handle",
+       [](const std::string& f) {
+         HalFile folder = Storage.open(bookFolder(1).c_str());
+         ASSERT_TRUE(folder);
+         ASSERT_TRUE(folder.rename(f.c_str()));
+       }},
+      // Made by someone else, as a USB Drive host does: the card is let go of before such a session and mounted again.
+      {"made behind, then a remount",
+       [this](const std::string& f) {
+         ASSERT_TRUE(vol_.mkdir(f.c_str()));
+         Storage.prepareForSleep();
+       }},
+  };
+  int n = 50;
+  for (const Way& way : ways) {
+    SCOPED_TRACE(way.name);
+    const std::string folder = "/.crosspoint/epub_" + std::to_string(n++);
+    EXPECT_FALSE(Storage.exists((folder + "/book.bin").c_str()));  // found missing
+    way.make(folder);
+    write((folder + "/book.bin").c_str(), way.name);
+    EXPECT_EQ(contents((folder + "/book.bin").c_str()), way.name);
+    EXPECT_TRUE(Storage.exists(folder.c_str()));
+  }
+}
+
+// Not a folder: nothing is found in it, as before, and it is there.
+TEST_P(HeldFolderTest, AFileWhereABooksFolderGoesIsThere) {
+  makeBookFolders(1);
+  put("/.crosspoint/epub_7", "not a folder");
+  EXPECT_FALSE(Storage.exists("/.crosspoint/epub_7/book.bin"));
+  EXPECT_TRUE(Storage.exists("/.crosspoint/epub_7"));
+}
+
+// load() makes the book's folder and writes its caches into it at once. Made from the root, the folder is the last of
+// /.crosspoint's entries, and found again from there it cost a walk of all of them.
+TEST_P(HeldFolderTest, AFolderMadeIsHeld) {
+  makeBookFolders(200);
+  const std::string folder = "/.crosspoint/epub_42";
+  ASSERT_TRUE(Storage.mkdir(folder.c_str()));
+  const size_t walk = readsOf([&] { EXPECT_TRUE(vol_.exists(folder.c_str())); });
+
+  const size_t reads = readsOf([&] {
+    EXPECT_TRUE(Storage.exists(folder.c_str()));
+    write((folder + "/book.bin").c_str(), "made");
+  });
+
+  EXPECT_GT(walk, 30u) << "too few book folders to tell a walk of /.crosspoint";
+  EXPECT_LE(reads, 4u) << "a walk of /.crosspoint reads " << walk;
+  EXPECT_EQ(contents((folder + "/book.bin").c_str()), "made");
+  EXPECT_FALSE(Storage.mkdir(folder.c_str())) << "it is there already";
 }
 
 // The held folder goes with its folder. Kept, its handle would find files in the clusters the folder left, and an open

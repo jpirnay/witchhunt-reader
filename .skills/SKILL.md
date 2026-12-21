@@ -153,8 +153,9 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
   closes in its destructor. `close()` on a handle that was never opened asserts.
 - `HalStorage` keeps the last `/.crosspoint/<folder>` it found open and finds paths inside it from there
   (`HeldFolder`, `lib/hal/HalStorage.cpp`): finding a book folder among hundreds took up to 24 ms a lookup on
-  the X3. Inside `HalStorage.cpp`, anything that removes or moves such a folder, or makes something in it from the
-  root, drops the held one first; a new card call there goes through the `card*` helpers.
+  the X3. It also remembers the one it last found missing, which a first open asks after a dozen times. Inside
+  `HalStorage.cpp`, anything that removes or moves such a folder, or makes something at, above or in it from the
+  root, tells `HeldFolder` first (`forget*()`); a new card call there goes through the `card*` helpers.
 - To replace a file, use `FileReplace::replace()` (`lib/FsHelpers/FileReplace.h`), or `replaceOwn()` for one only the
   firmware writes. It never leaves the card with neither copy, but a cut can leave the old one set aside, alone: a
   loader asks `FileReplace::recover()` when the file is missing. JSON goes through `JsonFile::save()`; what a cut save
