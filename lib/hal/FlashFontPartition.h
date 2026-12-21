@@ -152,6 +152,11 @@ bool hasValidIndex();
 // Returns true if the partition has an entry for (familyName, pointSize).
 bool hasEntry(const char* familyName, uint8_t pointSize);
 
+// Whether one .cpfont file of `fileBytes` fits the font area on its own, the test appendFile() applies to the first
+// file of a write session. A CJK size of several MB does not: asking first spares the reader the erase of the whole
+// area that beginWrite() would do before appendFile() refuses the file, at every open.
+bool fitsAlone(size_t fileBytes);
+
 // Returns true if the partition has all sizes in the provided array.
 bool hasFamilyComplete(const char* familyName, const uint8_t* sizes, uint8_t sizeCount);
 

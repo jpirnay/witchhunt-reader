@@ -46,6 +46,11 @@ static size_t usableSizeOf(const NorFlash* area) {
 
 size_t fontUsableSize() { return usableSizeOf(findArea()); }
 
+bool fitsAlone(const size_t fileBytes) {
+  const size_t usable = fontUsableSize();
+  return usable > HEADER_BYTES && fileBytes <= usable - HEADER_BYTES;
+}
+
 size_t hyphRegionOffset() { return HYPH_RESERVED_BYTES == 0 ? 0 : usableSizeOf(findArea()); }
 
 // Read the raw index from flash into a caller-supplied buffer.

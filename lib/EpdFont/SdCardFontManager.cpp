@@ -539,6 +539,11 @@ bool SdCardFontManager::loadFamily(const SdCardFontFamilyInfo& family, GfxRender
       // time. Read the one file from SD instead and leave the partition alone.
       LOG_DBG("SDMGR", "Flash cache miss for %s@%u; loading from SD (read-only policy)", family.name.c_str(),
               selected->pointSize);
+    } else if (!alreadyCached && selected->fileBytes != 0 && !FlashFontPartition::fitsAlone(selected->fileBytes)) {
+      // Larger than the whole font area (a full CJK face): writing would erase the area and then refuse the file,
+      // at every open, behind the "Loading font" popup (10.6 s on an X4). Read it from SD.
+      LOG_INF("SDMGR", "%s@%u (%lu B) exceeds the flash font area; loading from SD", family.name.c_str(),
+              selected->pointSize, static_cast<unsigned long>(selected->fileBytes));
     } else if (!alreadyCached) {
       // Genuine first load: writing the family into the flash partition takes
       // a noticeable moment — let the caller advertise it before we start.

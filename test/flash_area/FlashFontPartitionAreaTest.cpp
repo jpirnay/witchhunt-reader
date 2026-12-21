@@ -144,3 +144,17 @@ TEST_F(FlashFontPartitionAreaTest, CachedBytesCountTheHeaderTheIndexAndEveryEntr
   sim_area::use(nullptr);
   EXPECT_EQ(0u, ffp::cachedBytes());
 }
+
+// A .cpfont size larger than the font area (a full CJK face, 7.9 MB beside an X4's 2.9 MB) is never written: the
+// reader asks first, so it does not erase the whole area at every open only to have appendFile() refuse the file.
+TEST_F(FlashFontPartitionAreaTest, AFileFitsAloneOnlyWithinTheFontAreaAfterTheIndex) {
+  EXPECT_TRUE(ffp::fitsAlone(1));
+  EXPECT_TRUE(ffp::fitsAlone(kFontArea - ffp::HEADER_BYTES));
+  EXPECT_FALSE(ffp::fitsAlone(kFontArea - ffp::HEADER_BYTES + 1));
+  EXPECT_FALSE(ffp::fitsAlone(7923202));
+}
+
+TEST_F(FlashFontPartitionAreaTest, WithoutAnAreaNoFileFits) {
+  sim_area::use(nullptr);
+  EXPECT_FALSE(ffp::fitsAlone(1));
+}
