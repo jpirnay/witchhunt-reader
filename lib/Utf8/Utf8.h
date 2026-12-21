@@ -124,7 +124,11 @@ inline bool utf8IsConjoiningJamo(const uint32_t cp) {
 // word boundaries per character; Hangul is space-delimited, so layout keeps Hangul words whole
 // (see utf8IsHangul) and splits one without a hyphen only through the hyphenation path.
 inline bool utf8IsCjkBreakable(const uint32_t cp) {
-  return (cp >= 0x1100 && cp <= 0x11FF)        // Hangul Jamo
+  // Every range lies above U+1100: Latin, Greek, Cyrillic and the other scripts below it, most of what the reader asks
+  // about (each word as addWord cuts it, both sides of each glyph pair EpdFont::getKerning is asked for), take one
+  // test.
+  if (cp < 0x1100) return false;
+  return cp <= 0x11FF                          // Hangul Jamo, from U+1100
          || (cp >= 0x3000 && cp <= 0x303F)     // CJK Symbols and Punctuation
          || (cp >= 0x3040 && cp <= 0x309F)     // Hiragana
          || (cp >= 0x30A0 && cp <= 0x30FF)     // Katakana

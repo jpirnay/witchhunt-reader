@@ -332,3 +332,33 @@ TEST(KoreanLayout, AWordWiderThanTheLineSplitsBetweenSyllables) {
   const auto lines = layoutWords({"다라마바사아"}, false, 35);
   EXPECT_EQ(wordsOf(lines), (std::vector<std::vector<std::string>>{{"다라마"}, {"바사아"}}));
 }
+
+// addWord composes what utf8NfcNorm composes, before the CJK rules cut the word: NFD Vietnamese, as macOS and older
+// publishing tools write it, and the conjoining jamo NFD Korean is written in. A word of ASCII alone, or with other
+// characters past it (a curly quote), is taken as it is.
+TEST(WordNormalization, ADecomposedVietnameseWordIsComposed) {
+  ParsedText text(false, false, leftAligned());
+  text.addWord("e\xCC\xA3\xCC\x82m", EpdFontFamily::REGULAR);  // e + U+0323 + U+0302 -> U+1EC7
+  EXPECT_EQ(wordsOf(layout(text, 400)), (std::vector<std::vector<std::string>>{{"\xE1\xBB\x87m"}}));
+}
+
+TEST(WordNormalization, ConjoiningJamoBecomeASyllable) {
+  ParsedText text(false, false, leftAligned());
+  text.addWord("\xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB\xE1\x84\x80\xE1\x85\xAE\xE1\x86\xA8", EpdFontFamily::REGULAR);
+  EXPECT_EQ(wordsOf(layout(text, 400)), (std::vector<std::vector<std::string>>{{"\xED\x95\x9C\xEA\xB5\xAD"}}));  // 한국
+}
+
+TEST(WordNormalization, JamoBesideHanAreComposedBeforeTheWordIsCut) {
+  ParsedText text(false, false, leftAligned());
+  text.addWord("\xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB漢字", EpdFontFamily::REGULAR);
+  EXPECT_EQ(wordsOf(layout(text, 400)), (std::vector<std::vector<std::string>>{{"\xED\x95\x9C漢", "字"}}));
+}
+
+TEST(WordNormalization, LatinWordsAreTakenAsTheyAre) {
+  ParsedText text(false, false, leftAligned());
+  text.addWord("plain", EpdFontFamily::REGULAR);
+  text.addWord("\xE2\x80\x9CWell,\xE2\x80\x9D", EpdFontFamily::REGULAR);
+  text.addWord("na\xC3\xAFve", EpdFontFamily::REGULAR);
+  EXPECT_EQ(wordsOf(layout(text, 400)),
+            (std::vector<std::vector<std::string>>{{"plain", "\xE2\x80\x9CWell,\xE2\x80\x9D", "na\xC3\xAFve"}}));
+}

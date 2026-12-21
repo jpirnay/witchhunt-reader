@@ -185,6 +185,27 @@ std::vector<size_t> dashBreakByteOffsets(const std::string& word, const bool glu
   return offsets;
 }
 
+// What addWord asks of a word before it cuts it, in one walk: whether it holds a code point utf8NfcNorm composes (a
+// combining mark or a conjoining jamo), and whether it holds CJK text. Neither is ASCII, so the ASCII bytes in front,
+// the whole of most words in a Latin book, are passed over unread as code points. Each question used to walk the
+// whole word on its own, three walks of every word.
+struct WordScripts {
+  bool composes = false;
+  bool cjk = false;
+};
+WordScripts scriptsOf(const std::string& word) {
+  WordScripts found;
+  const auto* p = reinterpret_cast<const unsigned char*>(word.c_str());
+  while (*p != 0 && *p < 0x80) ++p;
+  while (*p != 0 && !(found.composes && found.cjk)) {
+    const uint32_t cp = utf8NextCodepoint(&p);
+    if (cp == 0) break;
+    if (utf8IsVietnameseCombining(cp) || utf8IsConjoiningJamo(cp)) found.composes = true;
+    if (utf8IsCjkBreakable(cp)) found.cjk = true;
+  }
+  return found;
+}
+
 // SOFT_HYPHEN_UTF8 / SOFT_HYPHEN_BYTES come from TextBlock.h — the arena fill strips the same
 // pattern this file measures around, so both sides share one definition.
 
@@ -793,7 +814,12 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     return;
   }
 
-  word = utf8NfcNorm(std::move(word));
+  WordScripts scripts = scriptsOf(word);
+  if (scripts.composes) {
+    word = utf8NfcNorm(std::move(word));
+    scripts = scriptsOf(word);  // the cuts are made in what the word is composed into
+  }
+  const bool hasCjk = scripts.cjk;
 
   // Chinese and Japanese are written without spaces: a word with CJK characters becomes one token
   // per break the CJK rules allow, so a line can end between its characters. Latin words get no
@@ -803,13 +829,9 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   // Every CJK mark whose width the punctuation table can change is a token of its own as well, glued
   // where kinsoku forbids a break (字。 stays together, but 。 gets its own x position): a token is
   // drawn at its font's advances, so only a mark that is a token can be drawn narrower (spec 5.2).
-  const std::vector<size_t> cjkBreaks = CjkLineBreak::breakByteOffsets(word);
+  const std::vector<size_t> cjkBreaks = hasCjk ? CjkLineBreak::breakByteOffsets(word) : std::vector<size_t>{};
   // Only in a word with CJK text: a Latin word keeps its curly quotes inside it.
   std::vector<size_t> markEdges;  // byte offsets around each adjustable mark, glued unless a break is allowed
-  bool hasCjk = false;
-  for (const auto* q = reinterpret_cast<const unsigned char*>(word.c_str()); *q && !hasCjk;) {
-    hasCjk = utf8IsCjkBreakable(utf8NextCodepoint(&q));
-  }
   if (hasCjk) {
     const auto* const begin = reinterpret_cast<const unsigned char*>(word.c_str());
     const auto* p = begin;
