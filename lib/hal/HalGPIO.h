@@ -242,6 +242,8 @@ class HalGPIO {
 #endif  // FREEINK_CAP_TOUCH
 
   void sampleOnce();
+  // No key held and no new level waiting out the SDK's debounce, as of the last pass. Sampler task only.
+  bool buttonsAtRest() const;
   void pushEdgeLocked(uint8_t button, bool pressed, uint32_t timeMs);
 #if FREEINK_CAP_TOUCH
   // Drain the SDK's one-shot multi-touch flags into gestureBuf_. Called from
