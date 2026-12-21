@@ -128,7 +128,7 @@ inline bool utf8IsCjkBreakable(const uint32_t cp) {
   // about (each word as addWord cuts it, both sides of each glyph pair EpdFont::getKerning is asked for), take one
   // test.
   if (cp < 0x1100) return false;
-  return (cp >= 0x1100 && cp <= 0x11FF)        // Hangul Jamo
+  return cp <= 0x11FF                          // Hangul Jamo, from U+1100
          || (cp >= 0x3000 && cp <= 0x303F)     // CJK Symbols and Punctuation
          || (cp >= 0x3040 && cp <= 0x309F)     // Hiragana
          || (cp >= 0x30A0 && cp <= 0x30FF)     // Katakana
