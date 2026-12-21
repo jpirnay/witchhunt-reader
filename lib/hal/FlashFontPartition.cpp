@@ -46,9 +46,17 @@ static size_t usableSizeOf(const NorFlash* area) {
 
 size_t fontUsableSize() { return usableSizeOf(findArea()); }
 
+// Where an entry's data starts: 4-byte aligned, the first one just past the index.
+static uint32_t dataOffsetAt(const uint32_t next) { return (next + 3u) & ~static_cast<uint32_t>(3u); }
+
+// appendFile()'s room test. fitsAlone() asks the same one before a write, so the reader never erases the area for a
+// file that appendFile() would then refuse.
+static bool dataFits(const uint32_t dataOff, const size_t fileBytes, const size_t ceiling) {
+  return dataOff <= ceiling && fileBytes <= ceiling - dataOff;
+}
+
 bool fitsAlone(const size_t fileBytes) {
-  const size_t usable = fontUsableSize();
-  return usable > HEADER_BYTES && fileBytes <= usable - HEADER_BYTES;
+  return dataFits(dataOffsetAt(static_cast<uint32_t>(HEADER_BYTES)), fileBytes, fontUsableSize());
 }
 
 size_t hyphRegionOffset() { return HYPH_RESERVED_BYTES == 0 ? 0 : usableSizeOf(findArea()); }
@@ -159,10 +167,8 @@ bool appendFile(const char* sdPath, const char* familyName, uint8_t pointSize) {
     return false;
   }
 
-  // 4-byte align the data offset
-  const uint32_t dataOff = (s_ws.nextDataOff + 3u) & ~static_cast<uint32_t>(3u);
-
-  if (dataOff + fileSize > s_ws.partitionSize) {
+  const uint32_t dataOff = dataOffsetAt(s_ws.nextDataOff);
+  if (!dataFits(dataOff, fileSize, s_ws.partitionSize)) {
     LOG_ERR("FFP", "appendFile: %s (%u B) would overflow partition at offset %u", sdPath,
             static_cast<unsigned>(fileSize), static_cast<unsigned>(dataOff));
     file.close();
