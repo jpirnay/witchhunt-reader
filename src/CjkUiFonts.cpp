@@ -2,6 +2,7 @@
 
 #include <EpdFont.h>
 #include <FallbackFaceProvider.h>
+#include <FlashFontPartition.h>
 #include <FlashLangPartition.h>
 #include <FontDecompressor.h>
 #include <Logging.h>
@@ -118,6 +119,39 @@ uint32_t glyphCountOf(const EpdFontData* face) {
 }
 
 uint32_t faceBytes(const Face& face) { return align4(face.packedBytes) + align4(2 * glyphCountOf(face.data)); }
+
+// faceBytes() at compile time, from the face's tables: its glyph array holds one entry per glyph.
+template <size_t N>
+constexpr uint32_t slotBytesOf(const uint32_t packedBytes, const EpdGlyphPacked (&)[N]) {
+  return align4(packedBytes) + align4(2 * static_cast<uint32_t>(N));
+}
+
+// A language's faces must fit the slot beside the largest strings a pack can bring. FlashLangPartition::build() drops
+// an extension that does not fit, and acquire() then never finds the slot holding the pack: it would erase and rebuild
+// the slot at every boot. The worst case, as build() reserves it: the header, the table (2 B per key), and the pack's
+// payload, which is strings under gen_i18n.py's limit (FALLBACK, the 15-bit offset) plus a 4 B hash per entry. A pack
+// may carry keys this build stripped, so its entries are bounded at twice this build's keys.
+constexpr uint32_t SLOT_KEYS = static_cast<uint32_t>(StrId::_COUNT);
+constexpr uint32_t SLOT_STRINGS_WORST =
+    FlashLangPartition::HEADER_BYTES + align4(2 * SLOT_KEYS) + FlashLangPartition::FALLBACK + 4 * (2 * SLOT_KEYS);
+constexpr uint32_t SLOT_FACE_ROOM = FlashFontPartition::LANG_RESERVED_BYTES - align4(SLOT_STRINGS_WORST);
+static_assert(SIZE_COUNT == 2 && LANGUAGE_COUNT == 4, "a CJK UI size or language was added: add its faces below");
+static_assert(slotBytesOf(cjk_ui_zh_10PackedBytes, cjk_ui_zh_10Glyphs) +
+                      slotBytesOf(cjk_ui_zh_12PackedBytes, cjk_ui_zh_12Glyphs) <=
+                  SLOT_FACE_ROOM,
+              "the Simplified Chinese UI faces do not fit the language slot beside its strings");
+static_assert(slotBytesOf(cjk_ui_ja_10PackedBytes, cjk_ui_ja_10Glyphs) +
+                      slotBytesOf(cjk_ui_ja_12PackedBytes, cjk_ui_ja_12Glyphs) <=
+                  SLOT_FACE_ROOM,
+              "the Japanese UI faces do not fit the language slot beside its strings");
+static_assert(slotBytesOf(cjk_ui_ko_10PackedBytes, cjk_ui_ko_10Glyphs) +
+                      slotBytesOf(cjk_ui_ko_12PackedBytes, cjk_ui_ko_12Glyphs) <=
+                  SLOT_FACE_ROOM,
+              "the Korean UI faces do not fit the language slot beside its strings");
+static_assert(slotBytesOf(cjk_ui_zt_10PackedBytes, cjk_ui_zt_10Glyphs) +
+                      slotBytesOf(cjk_ui_zt_12PackedBytes, cjk_ui_zt_12Glyphs) <=
+                  SLOT_FACE_ROOM,
+              "the Traditional Chinese UI faces do not fit the language slot beside its strings");
 
 // RAM copies of the active language's faces, pointing into the mapped slot: what the providers
 // serve that language from. Two EpdFontData, ~240 B of .bss -- the only way to point a face whose
