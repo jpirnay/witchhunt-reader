@@ -215,6 +215,11 @@ RTC_NOINIT_ATTR uint32_t silentRebootTarget;
 // off (Restore Light on Wake disabled) it still reads 1 while the panel is dark. Reading it
 // on the silent path turned the light on unasked at the next maintenance reboot.
 RTC_NOINIT_ATTR uint32_t silentRebootLightOn;
+// The slide switch position last applied when a silent reboot was armed (applySlideSwitch()): the switch has not moved
+// since, so what it is bound to stays as the reader left it on the screen. Any other value: none applied yet.
+RTC_NOINIT_ATTR uint32_t silentRebootSlideSwitch;
+constexpr uint32_t SLIDE_SWITCH_APPLIED_OFF = 0x511DE000;
+constexpr uint32_t SLIDE_SWITCH_APPLIED_ON = 0x511DE001;
 RTC_NOINIT_ATTR uint32_t heapRecoveryRestartLatch;
 // Single-shot latch for the boot-time heap integrity recovery restart.
 // Prevents an infinite reset loop if the heap is still corrupt after one clean restart.
@@ -308,11 +313,18 @@ static bool deepSleepInProgress = false;
 
 bool deepSleepSupersedesRestart() { return deepSleepInProgress; }
 
+// What applySlideSwitch() last applied: the binding and the position, -1 before its first pass.
+static int slideSwitchAppliedAction = -1;
+static int slideSwitchAppliedOn = -1;
+
 // Arms the RTC flags setup() reads back after a silent reboot. Single entry point so a new
 // restart target cannot forget to capture the live light state along with the destination.
 static void armSilentReboot(const uint32_t target) {
   silentRebootTarget = target;
   silentRebootLightOn = Frontlight.isOn() ? 1u : 0u;
+  silentRebootSlideSwitch = slideSwitchAppliedOn < 0    ? 0u
+                            : slideSwitchAppliedOn == 0 ? SLIDE_SWITCH_APPLIED_OFF
+                                                        : SLIDE_SWITCH_APPLIED_ON;
   silentRebootMagic = SILENT_REBOOT_MAGIC;
 }
 
@@ -1708,12 +1720,14 @@ void setup() {
       (isSilentReboot && silentRebootTarget <= SILENT_REBOOT_TARGET_MAX) ? silentRebootTarget : 0;
   // Read-and-clear alongside the magic: a stale 1 here must not outlive the reboot that set it.
   const bool lightWasOnAtSilentReboot = isSilentReboot && silentRebootLightOn == 1;
+  const uint32_t slideSwitchAtSilentReboot = isSilentReboot ? silentRebootSlideSwitch : 0;
   const uint32_t sleepEventsSentSnapshot = isSilentReboot ? sleepEventsSent : 0;
   const bool powerReleasedAtSleepEventsRestart =
       isSilentReboot && sleepEventsPowerReleased == SLEEP_EVENTS_POWER_RELEASED;
   silentRebootMagic = 0;
   silentRebootTarget = 0;
   silentRebootLightOn = 0;
+  silentRebootSlideSwitch = 0;
   sleepEventsSent = 0;
   sleepEventsPowerReleased = 0;
   if (!isSilentReboot) {
@@ -2026,8 +2040,19 @@ void setup() {
   // light was actually DOING when it did -- captured into RTC memory by armSilentReboot().
   // Reading the preference on this path was a bug: it is never cleared when a wake leaves the
   // light off, so "light on, Restore off, sleep, wake, open a WiFi screen" came back lit.
-  const bool restoreLightOn =
-      isSilentReboot ? lightWasOnAtSilentReboot : (SETTINGS.frontlightOn != 0 && SETTINGS.frontlightRestoreOnWake != 0);
+  //
+  // A slide switch bound to the light decides a fresh start instead, as it does at the first pass of loop()
+  // (applySlideSwitch()): restored from the preference, a light left on with the switch off came up for the 0.3 s
+  // until that pass.
+  const bool switchSetsLight =
+      gpio.hasToggleSwitch() && SETTINGS.slideSwitchAction == CrossPointSettings::SLIDE_SWITCH_READING_LIGHT;
+  const bool lightOnAtFreshStart =
+      switchSetsLight ? gpio.isToggleSwitchOn() : SETTINGS.frontlightOn != 0 && SETTINGS.frontlightRestoreOnWake != 0;
+  const bool restoreLightOn = isSilentReboot ? lightWasOnAtSilentReboot : lightOnAtFreshStart;
+  if (slideSwitchAtSilentReboot == SLIDE_SWITCH_APPLIED_OFF || slideSwitchAtSilentReboot == SLIDE_SWITCH_APPLIED_ON) {
+    slideSwitchAppliedAction = SETTINGS.slideSwitchAction;
+    slideSwitchAppliedOn = slideSwitchAtSilentReboot == SLIDE_SWITCH_APPLIED_ON ? 1 : 0;
+  }
   Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn);
   // Clears mappings this board cannot perform — the case that makes it necessary
   // is an SD card moved from a board with a frontlight to one without, where the
@@ -2311,21 +2336,22 @@ static void flipDarkMode() {
   activityManager.requestUpdate();
 }
 
-// A board's slide switch (BOOX Picco) sets what it is bound to (SETTINGS.slideSwitchAction): at the first pass, when
-// it moves, and when the binding changes. The position is compared, not a change edge, because the input loops of the
-// transfer screens drain the edge before this runs. In between, the bound setting is free to change from the UI.
-// Based on crosspoint-reader PR #3947 (Justin Mitchell, handleSlideSwitch).
+// A board's slide switch (BOOX Picco) sets what it is bound to (SETTINGS.slideSwitchAction): at the first pass after a
+// fresh start (a silent restart carries over what was applied), when it moves, and when the binding changes. The
+// position is compared, not a change edge, because the input loops of the transfer screens drain the edge before this
+// runs. In between, the bound setting is free to change from the UI. Based on crosspoint-reader PR #3947 (Justin
+// Mitchell, handleSlideSwitch).
 static void applySlideSwitch() {
-  static int appliedAction = -1;
-  static int appliedOn = -1;
   if (!gpio.hasToggleSwitch()) return;
   const bool on = gpio.isToggleSwitchOn();
-  if (appliedAction == SETTINGS.slideSwitchAction && appliedOn == static_cast<int>(on)) return;
-  appliedAction = SETTINGS.slideSwitchAction;
-  appliedOn = on ? 1 : 0;
+  if (slideSwitchAppliedAction == SETTINGS.slideSwitchAction && slideSwitchAppliedOn == static_cast<int>(on)) return;
+  slideSwitchAppliedAction = SETTINGS.slideSwitchAction;
+  slideSwitchAppliedOn = on ? 1 : 0;
   switch (static_cast<CrossPointSettings::SLIDE_SWITCH_ACTION>(SETTINGS.slideSwitchAction)) {
     case CrossPointSettings::SLIDE_SWITCH_READING_LIGHT:
-      if (!Frontlight.present() || Frontlight.isOn() == on) return;
+      if (!Frontlight.present()) return;
+      // Boot has set the light from the switch already; the saved setting may still say otherwise.
+      if (Frontlight.isOn() == on && (SETTINGS.frontlightOn != 0) == on) return;
       Frontlight.setOn(on);
       SETTINGS.frontlightOn = on ? 1 : 0;
       SETTINGS.saveToFile();
