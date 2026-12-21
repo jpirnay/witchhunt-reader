@@ -1382,6 +1382,29 @@ IndicShaper::Outcome ParsedText::shapeInto(const GfxRenderer& renderer, const in
   return IndicShaper::shapeToken(text, request, memory, shapingState_->store);
 }
 
+uint16_t ParsedText::plainTokenWidth(const GfxRenderer& renderer, const int font, const size_t i) {
+  const std::string& text = words[i];
+  if (wordCache_ == nullptr || text.empty() || text.size() > UINT8_MAX) {
+    return measureWordWidth(renderer, font, text, wordStyles[i], false, wordScale(i), vertical_);
+  }
+  // What the measurement reads besides the text. Its own seed, apart from shapeKey's: a width is never taken for a
+  // token's pieces, nor pieces for a width (the entry's kind tells them apart as well).
+  uint32_t key = kKeySeed ^ 0x57494454u;  // "WIDT"
+  key = mixKey(key, static_cast<int32_t>(font));
+  key = mixKey(key, static_cast<uint8_t>(wordStyles[i]));
+  key = mixKey(key, wordScale(i).raw());
+  key = mixKey(key, renderer.fontBaseScale(font).raw());
+  key = mixKey(key, static_cast<uint8_t>(vertical_ ? 1 : 0));
+  const uint64_t textHash = HashUtils::fnvHash64(text.data(), text.size());
+  const auto length = static_cast<uint16_t>(text.size());
+  uint16_t width = 0;
+  if (wordCache_->lookUpWidth(textHash, length, key, width)) return width;
+  width = measureWordWidth(renderer, font, text, wordStyles[i], false, wordScale(i), vertical_);
+  // A width of 0 is not kept: the renderer answers 0 for a font it cannot find (logged), which is no width of the word.
+  if (width != 0) wordCache_->insertWidth(textHash, length, key, width);
+  return width;
+}
+
 bool ParsedText::shapeToken(const GfxRenderer& renderer, const int fontId, const size_t i, uint16_t* const width,
                             GlyphPrefetchBatch* const prefetchBatch) {
   const std::string& text = words[i];
@@ -2295,7 +2318,7 @@ void ParsedText::calculateWordWidths(const GfxRenderer& renderer, const int font
         out.push_back(
             measureWordWidth(renderer, font, bidiState_->tokenForm, wordStyles[i], false, wordScale(i), vertical_));
       } else {
-        out.push_back(measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i), vertical_));
+        out.push_back(plainTokenWidth(renderer, font, i));
       }
       if (scratch != nullptr) {
         scratch_->plainForm_.push_back(plainToken ? 1 : 0);

@@ -1151,13 +1151,16 @@ std::string lineWith(const std::vector<std::string>& lines, const char* marker) 
 }
 
 struct WordCacheLine {
-  unsigned bytes = 0, hits = 0, misses = 0, inserts = 0, bypassed = 0, oversize = 0, clears = 0;
+  unsigned bytes = 0, hits = 0, misses = 0, inserts = 0, bypassed = 0, oversize = 0, clears = 0, widthHits = 0,
+           widthMisses = 0;
 };
 
 bool parseWordCacheLine(const std::string& line, WordCacheLine* out) {
   return std::sscanf(line.c_str(),
-                     "word cache: bytes=%u hits=%u misses=%u inserts=%u bypassed=%u oversize=%u clears=%u", &out->bytes,
-                     &out->hits, &out->misses, &out->inserts, &out->bypassed, &out->oversize, &out->clears) == 7;
+                     "word cache: bytes=%u hits=%u misses=%u inserts=%u bypassed=%u oversize=%u clears=%u widthHits=%u "
+                     "widthMisses=%u",
+                     &out->bytes, &out->hits, &out->misses, &out->inserts, &out->bypassed, &out->oversize, &out->clears,
+                     &out->widthHits, &out->widthMisses) == 9;
 }
 
 // Restores the word cache's arming however the test leaves.
@@ -1229,8 +1232,9 @@ std::string longChapterBook(const Book& book, const fs::path& work, const int re
 }  // namespace
 
 // The word cache changes no line. A long chapter laid out on a lent arena sized so that the parse lane's page and call
-// blocks reach the cache's tail and empty it more than once is the same with the cache as with the cache disarmed; and
-// the cache did replay words. Bengali's glued bold syllable, set alone too, keeps a context-shaped form out of it.
+// blocks reach the cache's tail and empty it more than once is the same with the cache as with the cache disarmed, the
+// widths it answered for unshaped tokens included; and the cache did replay words. Bengali's glued bold syllable, set
+// alone too, keeps a context-shaped form out of it.
 TEST_P(ShapingRules, TheWordCacheChangesNoLine) {
   const Book& book = GetParam();
   const std::string path = longChapterBook(book, work, kLongChapterRepeats);
@@ -1280,13 +1284,15 @@ TEST_P(ShapingRules, TheWordCacheChangesNoLine) {
   ASSERT_TRUE(parseWordCacheLine(lineWith(offLines, "word cache: "), &disarmed));
   std::printf(
       "[ ShapingRules ] %s: arena %zu B (resident %u, parse lane %u): word cache hits=%u misses=%u "
-      "inserts=%u bypassed=%u oversize=%u clears=%u\n",
-      book.label, arenaBytes, resident, parse, on.hits, on.misses, on.inserts, on.bypassed, on.oversize, on.clears);
+      "inserts=%u bypassed=%u oversize=%u clears=%u widthHits=%u widthMisses=%u\n",
+      book.label, arenaBytes, resident, parse, on.hits, on.misses, on.inserts, on.bypassed, on.oversize, on.clears,
+      on.widthHits, on.widthMisses);
   EXPECT_EQ(WordShapeCache::kWordCacheBytes, on.bytes);
   EXPECT_GE(on.clears, 2u);  // emptied, armed again, and emptied again
   EXPECT_GT(on.hits, 0u);
   EXPECT_EQ(0u, disarmed.bytes);
   EXPECT_EQ(0u, disarmed.hits);
+  EXPECT_EQ(0u, disarmed.widthHits);
   EXPECT_EQ(0u, disarmed.inserts);
   EXPECT_EQ(0u, disarmed.oversize);  // never armed: nothing was offered
   EXPECT_GT(disarmed.bypassed, 0u);

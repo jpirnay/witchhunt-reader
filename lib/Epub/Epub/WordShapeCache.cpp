@@ -46,6 +46,7 @@ uint32_t fold(uint32_t key, const uint32_t value) {
 
 uint8_t* wayOf(uint8_t* set, const size_t way) { return set + way * C::kWayBytes; }
 bool doubleHead(const uint8_t* set) { return (set[C::kFlagsAt] & C::kDoubleHead) != 0; }
+bool widthEntry(const uint8_t* way) { return (way[C::kFlagsAt] & C::kWidthEntry) != 0; }
 
 // Whether the entry starting at `way` carries this identity (its header lies in that way, a double entry's too).
 bool holds(const uint8_t* way, const uint64_t textHash, const uint16_t length, const uint32_t key) {
@@ -71,6 +72,36 @@ void touch(uint8_t* set, const size_t way) {
     set[C::kFlagsAt] = static_cast<uint8_t>(set[C::kFlagsAt] | C::kWay1Recent);
   else
     set[C::kFlagsAt] = static_cast<uint8_t>(set[C::kFlagsAt] & ~C::kWay1Recent);
+}
+
+bool freeWay(uint8_t* set, const size_t way) { return wayOf(set, way)[C::kLengthAt] == 0; }
+size_t leastRecentWay(const uint8_t* set) { return (set[C::kFlagsAt] & C::kWay1Recent) != 0 ? 0 : 1; }
+
+// The way an entry of pieces of one way goes to in `set`, whatever it held emptied: a double entry is evicted whole;
+// else a free way, else a width's (the one used least recently of two), else the one used least recently. A width
+// gives way first because it costs a measurement to make again, and pieces a shaping: so the pieces a set keeps are
+// those it would keep with no width stored.
+size_t wayForPieces(uint8_t* set) {
+  if (doubleHead(set)) emptyEntry(set, 0);
+  if (freeWay(set, 0)) return 0;
+  if (freeWay(set, 1)) return 1;
+  const bool width0 = widthEntry(wayOf(set, 0));
+  if (width0 != widthEntry(wayOf(set, 1))) return width0 ? 0 : 1;
+  return leastRecentWay(set);
+}
+
+// The way a width goes to in `set`: a free way, else a width's (the one used least recently of two). kWays when
+// pieces fill the set (two entries of one way, or a double one): a width never evicts pieces.
+size_t wayForWidth(uint8_t* set) {
+  if (doubleHead(set)) return C::kWays;
+  if (freeWay(set, 0)) return 0;
+  if (freeWay(set, 1)) return 1;
+  const bool width0 = widthEntry(wayOf(set, 0));
+  const bool width1 = widthEntry(wayOf(set, 1));
+  if (width0 && width1) return leastRecentWay(set);
+  if (width0) return 0;
+  if (width1) return 1;
+  return C::kWays;
 }
 
 // The entry starting at `way` as one run of bytes in `out` (kDoubleEntryBytes of room): a way's bytes, or a double
@@ -246,7 +277,7 @@ bool WordShapeCache::replay(const uint64_t textHash, const uint16_t length, cons
   // A double entry fills the set: only way 0 starts an entry then.
   const size_t ways = doubleHead(set) ? 1 : kWays;
   for (size_t way = 0; way < ways; ++way) {
-    if (!holds(wayOf(set, way), textHash, length, key)) continue;
+    if (!holds(wayOf(set, way), textHash, length, key) || widthEntry(wayOf(set, way))) continue;
     uint8_t entry[kDoubleEntryBytes];  // stack: at most two ways, one copy
     const size_t room = gather(set, way, entry);
     if (room == 0 || !entryReads(entry, room)) {  // never written so: emptied rather than trusted
@@ -323,17 +354,54 @@ void WordShapeCache::insert(const uint64_t textHash, const uint16_t length, cons
     ++stats_.inserts;
     return;
   }
-  // One way: a double entry is evicted whole; else a free way, else the one used least recently.
-  if (doubleHead(set)) emptyEntry(set, 0);
-  size_t way = 0;
-  if (wayOf(set, 0)[kLengthAt] == 0) {
-    way = 0;
-  } else if (wayOf(set, 1)[kLengthAt] == 0) {
-    way = 1;
-  } else {
-    way = (set[kFlagsAt] & kWay1Recent) != 0 ? 0 : 1;
-  }
+  const size_t way = wayForPieces(set);
   std::memcpy(wayOf(set, way), entry, need);
   touch(set, way);  // the set's recency, in way 0's flags byte (which a copy into way 0 has just reset)
+  ++stats_.inserts;
+}
+
+bool WordShapeCache::lookUpWidth(const uint64_t textHash, const uint16_t length, const uint32_t key, uint16_t& width) {
+  if (!tailUsable()) {
+    ++stats_.bypassed;
+    return false;
+  }
+  uint8_t* const set = tail_ + setOf(textHash, length, key) * kSetBytes;
+  // A double entry fills the set, and holds pieces.
+  if (!doubleHead(set)) {
+    for (size_t way = 0; way < kWays; ++way) {
+      const uint8_t* const at = wayOf(set, way);
+      if (!holds(at, textHash, length, key) || !widthEntry(at) || at[kPiecesAt] != 0) continue;
+      width = static_cast<uint16_t>(at[kWidthAt] | (at[kWidthAt + 1] << 8));
+      touch(set, way);
+      ++stats_.widthHits;
+      return true;
+    }
+  }
+  ++stats_.widthMisses;
+  return false;
+}
+
+void WordShapeCache::insertWidth(const uint64_t textHash, const uint16_t length, const uint32_t key,
+                                 const uint16_t width) {
+  if (!tailUsable()) return;
+  if (length == 0 || length > UINT8_MAX) {
+    ++stats_.oversize;
+    return;
+  }
+  uint8_t* const set = tail_ + setOf(textHash, length, key) * kSetBytes;
+  for (size_t way = 0; way < (doubleHead(set) ? 1 : kWays); ++way) {
+    if (holds(wayOf(set, way), textHash, length, key)) emptyEntry(set, way);
+  }
+  const size_t way = wayForWidth(set);
+  if (way == kWays) return;  // pieces fill the set
+  uint8_t* const at = wayOf(set, way);
+  at[kLengthAt] = static_cast<uint8_t>(length);
+  at[kFlagsAt] = kWidthEntry;
+  at[kPiecesAt] = 0;
+  put32(at + kKeyAt, key);
+  put64(at + kHashAt, textHash);
+  at[kWidthAt] = static_cast<uint8_t>(width);
+  at[kWidthAt + 1] = static_cast<uint8_t>(width >> 8);
+  touch(set, way);  // the set's recency, in way 0's flags byte (which the flags just written reset)
   ++stats_.inserts;
 }

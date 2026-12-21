@@ -290,7 +290,8 @@ and Myanmar books as shaped-script (`shapedScript`) for the X4's in-place gate.
 
 ## The word cache
 
-`WordShapeCache` keeps the build's shaped words, so a word the chapter repeats is shaped once. The parser owns it:
+`WordShapeCache` keeps the build's shaped words, so a word the chapter repeats is shaped once, and the widths of its
+unshaped ones, so such a word is measured once. The parser owns it:
 armed in `ChapterHtmlSlimParser::setup()` once the SAX state is in the arena, bound to each `ParsedText` beside its
 line arena (`setWordCache`, table cells included), disarmed at the end of `finalize()`, before the section gives the
 arena's blocks back.
@@ -316,10 +317,17 @@ arena's blocks back.
   `kDoubleEntryBytes` (126 B) takes both ways of its set; a larger one, or a token of more than 255 bytes, is not
   stored (`oversize`).
 - **What is cached:** only tokens with no glued neighbour, shaped `Formed`. Glued tokens, which are shaped with their
-  neighbours as context, and the breaker's candidate prefixes take the uncached path. Widths are not cached: they are
-  measured after a replay, as after a shaping.
+  neighbours as context, and the breaker's candidate prefixes take the uncached path. A shaped token's width is not
+  cached: it is measured after a replay, as after a shaping.
+- **Widths:** an unshaped token's width (`calculateWordWidths`' plain branch, `ParsedText::plainTokenWidth`), an
+  entry of one way with no pieces (`kWidthEntry`), keyed by the font, style, the word's `TextScale`, the font's base
+  scale and the writing mode. It is what a Latin book uses the cache for: font metrics (glyph lookups, kerning,
+  ligatures) were 13% of an X3 chapter build of Pride and Prejudice, and half of a chapter's words are measured again. A width ranks below pieces: it takes
+  only a free way or a width's, and pieces take a width's way first, so a set keeps the pieces it would keep without
+  widths.
 - **The log:** each build prints `createSectionFile spine=<n> word cache: bytes= hits= misses= inserts= bypassed=
-  oversize= clears=`, with `bytes=0` when it never armed.
+  oversize= clears= widthHits= widthMisses=`, with `bytes=0` when it never armed. `hits` and `misses` count shaped
+  lookups, `inserts` both kinds.
 
 The cache hit 78% of the lookups on the X3's timing book, whose chapter repeats its paragraphs, but 51% on Hindi prose
 (Premchand's Gaban, on the X3), 24% on Malayalam prose (Indulekha) and 18% on Tamil (Ponniyin Selvan), the last two

@@ -2568,11 +2568,12 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   const WordShapeCache::Stats& words = visitor.wordCacheStats();
   LOG_INF("SCT",
           "createSectionFile spine=%d word cache: bytes=%u hits=%u misses=%u inserts=%u bypassed=%u oversize=%u "
-          "clears=%u",
+          "clears=%u widthHits=%u widthMisses=%u",
           spineIndex, static_cast<unsigned>(visitor.wordCacheBytes()), static_cast<unsigned>(words.hits),
           static_cast<unsigned>(words.misses), static_cast<unsigned>(words.inserts),
           static_cast<unsigned>(words.bypassed), static_cast<unsigned>(words.oversize),
-          static_cast<unsigned>(words.clears));
+          static_cast<unsigned>(words.clears), static_cast<unsigned>(words.widthHits),
+          static_cast<unsigned>(words.widthMisses));
   return BuildPhaseResult::Done;
 }
 
