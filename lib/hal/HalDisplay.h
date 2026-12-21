@@ -132,6 +132,13 @@ class HalDisplay {
   // Powers the panel down once its last refresh is old enough (HalCapabilities::panelRestsPoweredOff); the driver
   // counts, and does nothing until then. Same caller as powerOffPanelBetweenFrames().
   void restPanel();
+
+  // TEST ONLY (test/x3-batched-spi), drop before merging: planes sent in 512-byte batches or one write per row, and
+  // what a plane costs either way. Same caller as powerOffPanelBetweenFrames().
+  using PlaneWriteBench = EInkDisplay::PlaneWriteBench;
+  void setBatchedPlaneWrites(bool on);
+  bool batchedPlaneWrites() const;
+  bool benchPlaneWrites(uint16_t rounds, PlaneWriteBench& out);
   // The panel measures its own VCOM voltage (the EEGO A4): true until enough readings are stored, and one reading,
   // which takes about 9 s and lightens what is on screen, so call it just before the screen is redrawn.
   bool wantsVcomReading() const;

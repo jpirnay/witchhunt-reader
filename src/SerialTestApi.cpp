@@ -2501,6 +2501,43 @@ void cmdLend(std::string_view arg) {
          renderer.hasSecondaryBuffer() ? 1 : 0);
 }
 
+// TEST ONLY (test/x3-batched-spi), drop before merging. SPIAB:ON|OFF: planes go to the panel in 512-byte batches (the
+// default) or one write per row, as before Free-Ink #266. SPIAB:BENCH times both on an X3 with no refresh; the next
+// refresh is then a full sync. A bare SPIAB reports the mode and the least stack the render task ever had free.
+void cmdSpiAb(std::string_view arg) {
+  if (arg == "ON" || arg == "OFF") {
+    RenderLock lock;  // no plane is on its way
+    display.setBatchedPlaneWrites(arg == "ON");
+  } else if (arg == "BENCH") {
+    constexpr uint16_t kRounds = 16;
+    HalDisplay::PlaneWriteBench bench;
+    bool ran = false;
+    unsigned mhz = 0;
+    {
+      RenderLock lock;
+      HalPowerManager::Lock fullSpeed;
+      mhz = getCpuFrequencyMhz();
+      ran = display.benchPlaneWrites(kRounds, bench);
+    }
+    if (!ran) return static_cast<void>(reply("SPIAB_ERROR:only on an X3 with the UC8253 driver"));
+    const auto times = [](const char* what, const EInkDisplay::PlaneWriteTime(&t)[2]) {
+      replyf("SPIAB_%s:rows min=%lu avg=%lu batched min=%lu avg=%lu us", what, static_cast<unsigned long>(t[0].minUs),
+             static_cast<unsigned long>(t[0].avgUs), static_cast<unsigned long>(t[1].minUs),
+             static_cast<unsigned long>(t[1].avgUs));
+    };
+    times("SEND", bench.send);
+    times("FILL", bench.fill);
+    replyf("SPIAB_BENCH:bytes=%lu spi=%lu cpu=%u rounds=%u", static_cast<unsigned long>(bench.bytes),
+           static_cast<unsigned long>(bench.spiHz), mhz, static_cast<unsigned>(kRounds));
+  } else if (!arg.empty()) {
+    return static_cast<void>(reply("SPIAB_ERROR:ON, OFF, BENCH or nothing"));
+  }
+  // FreeRTOS keeps 15 characters of the task's name, "ActivityManagerRender".
+  const TaskHandle_t renderTask = xTaskGetHandle("ActivityManager");
+  replyf("SPIAB:on=%d renderStackFree=%u", display.batchedPlaneWrites() ? 1 : 0,
+         renderTask != nullptr ? static_cast<unsigned>(uxTaskGetStackHighWaterMark(renderTask)) : 0U);
+}
+
 // CMD:SLEEP:SCREEN's BOOK=, taken by main.cpp when it paints the screen.
 std::string sleepScreenBook;
 
@@ -2630,6 +2667,7 @@ constexpr Command kCommands[] = {
     {"REBOOT", &cmdReboot},   {"HEAP", &cmdHeap},     {"TTF", &cmdTtf},     {"FS", &cmdFs},
     {"PAGE", &cmdPage},       {"LAB", &cmdLab},       {"IMU", &cmdImu},     {"LEND", &cmdLend},
     {"KEY", &cmdKey},         {"TAP", &cmdTap},       {"LIGHT", &cmdLight}, {"LSLEEP", &cmdLightSleep},
+    {"SPIAB", &cmdSpiAb},
 #if FREEINK_CAP_BLE_HID_HOST
     {"BLE", &cmdBle},
 #endif

@@ -368,6 +368,18 @@ void HalDisplay::restPanel() {
   einkDisplay.controllerIdle();
 }
 
+void HalDisplay::setBatchedPlaneWrites(const bool on) {
+  HalSpiBus::Lock spiLock;
+  einkDisplay.setBatchedPlaneWrites(on);
+}
+
+bool HalDisplay::batchedPlaneWrites() const { return einkDisplay.batchedPlaneWrites(); }
+
+bool HalDisplay::benchPlaneWrites(const uint16_t rounds, PlaneWriteBench& out) {
+  HalSpiBus::Lock spiLock;
+  return einkDisplay.benchPlaneWrites(rounds, out);
+}
+
 bool HalDisplay::wantsVcomReading() const { return einkDisplay.wantsVcomReading(); }
 
 void HalDisplay::refreshVcom() {
