@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <new>
@@ -518,8 +519,79 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     return true;
   };
 
+  // ---------------------------------------------------------------------------
+  // Plain runs
+  //
+  // Most bytes of a book are text, and most of a TOC's are indentation and attribute values. Byte by byte each costs a
+  // pass through the pre-processors below, a yxml_parse() call and a dispatch. Once yxml has answered one byte with
+  // text or an attribute value, the bytes up to the next one that matters (markup, a reference, a quote, a '\r') are
+  // taken whole: yxml counts them in one call (yxml_contentrun / yxml_attrvalrun) and they are copied as one.
+  //
+  // The callbacks see what they saw byte by byte: text is never taken past the byte whose arrival flushes the char
+  // buffer, so a charCb that calls stop() there stops at the same byte. Nothing else can fire inside a run.
+  // ---------------------------------------------------------------------------
+  enum class Run : uint8_t { kNone, kText, kValue };
+  auto takePlainRun = [&](const Run kind, const uint8_t* s, const size_t avail) -> size_t {
+    using TagScan = SaxParserImpl::TagScan;
+    if (impl->entityLen != 0 || impl->voidCloseName[0] != '\0') return 0;  // a pre-processor holds bytes back
+    switch (kind) {
+      case Run::kText: {
+        if (impl->inOpeningTag) return 0;  // the first byte of text fires the start first
+        if (impl->voidRepairEnabled && impl->tagScan != TagScan::kNone) return 0;
+        const size_t room = kCharBufLen - impl->charLen;
+        const size_t run = yxml_contentrun(&impl->x, s, impl->charCb ? std::min(avail, room + 1) : avail);
+        if (run == 0 || !impl->charCb) return run;
+        size_t take = run;
+        if (take > room) {  // the last byte: byte by byte it arrived at a full buffer, which flushed first
+          memcpy(impl->charBuf + impl->charLen, s, room);
+          impl->charLen = kCharBufLen;
+          flushChar(impl);
+          s += room;
+          take -= room;
+        }
+        memcpy(impl->charBuf + impl->charLen, s, take);
+        impl->charLen += take;
+        return run;
+      }
+      case Run::kValue: {
+        // The void-tag scanner reads these bytes too: only where it stands inside the same quote.
+        if (impl->voidRepairEnabled &&
+            (impl->tagScan != TagScan::kBody || static_cast<unsigned char>(impl->tagQuote) != impl->x.quote)) {
+          return 0;
+        }
+        const size_t run = yxml_attrvalrun(&impl->x, s, avail);
+        if (run == 0) return 0;
+        impl->tagPrevSlash = false;
+        if (impl->attrCount < impl->attrCapacity) {
+          AttrPair& a = impl->attrs[impl->attrCount];
+          const size_t take = std::min(run, kAttrValueLen - 1 - a.valueLen);
+          memcpy(a.value + a.valueLen, s, take);
+          a.valueLen += take;
+          a.value[a.valueLen] = '\0';
+          if (run > take) impl->truncFlags |= SaxParser::kTruncAttrValue;
+        }
+        return run;
+      }
+      case Run::kNone:
+        break;
+    }
+    return 0;
+  };
+  Run pending = Run::kNone;  // what the last byte was part of, when a run of it may follow
+
   for (size_t i = 0; i < len; ++i) {
     if (stopped_) break;
+
+    if (pending != Run::kNone) {
+      const Run kind = pending;
+      pending = Run::kNone;
+      const size_t run = takePlainRun(kind, buf + i, len - i);
+      if (run > 0) {
+        i += run - 1;    // the loop's ++i steps past the run's last byte
+        pending = kind;  // it ended at a byte that matters or at a flush: look again at the next one
+        continue;
+      }
+    }
 
     const uint8_t c = buf[i];
     // Where it stands in the source, whatever is withheld, replayed or added below. A '<' that opens no element (a
@@ -669,6 +741,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     yxml_ret_t r = yxml_parse(&impl->x, static_cast<int>(c));
     if (r == YXML_OK) continue;
     if (r == YXML_CONTENT) {
+      pending = Run::kText;
       if (impl->inOpeningTag) {
         impl->byteOffset = static_cast<uint32_t>(impl->x.total);
         fireStart(impl);
@@ -686,6 +759,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       }
       continue;
     }
+    if (r == YXML_ATTRVAL) pending = Run::kValue;
     if (!dispatchToken(r)) return false;
   }
 

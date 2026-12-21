@@ -993,4 +993,59 @@ yxml_ret_t yxml_eof(yxml_t* x) {
   return YXML_OK;
 }
 
+/* Witch Reader addition, not in upstream yxml: the two run functions below.
+ *
+ * Each takes the bytes at s that yxml_parse() would answer one at a time with a one-byte YXML_CONTENT (element
+ * content) or YXML_ATTRVAL (an attribute value), and returns how many it took: 0 when the parser is not in that state,
+ * is in the middle of a "\r\n", or the first byte is not plain. total, byte, line and data[] end as that many
+ * yxml_parse() calls leave them, and the state does not change. The caller takes the bytes themselves from s.
+ *
+ * A run ends before any byte that does more than that: '<' and '&' (markup, a reference), NUL (an error) and '\r'
+ * (end-of-line normalization); in an attribute value also its quote, and the bytes yxml_dataattr() rewrites ('\t',
+ * '\n') with the other control bytes. A '\n' in content counts a line and stays in the run.
+ *
+ * Most bytes of a book are such runs: text in a chapter, indentation and attribute values in a TOC. SaxParser::feed()
+ * gave each of them a call to yxml_parse() and a dispatch of its own. */
+size_t yxml_contentrun(yxml_t* x, const unsigned char* s, size_t n) {
+  size_t i = 0, lastLine = 0;
+  uint32_t lines = 0;
+  if (x->state != YXMLS_misc2 || x->ignore) return 0;
+  for (; i < n; i++) {
+    const unsigned ch = s[i];
+    if (ch > '<') continue; /* '<' is the highest byte that ends a run or counts a line */
+    if (ch == '<' || ch == '&' || ch == 0xd || ch == 0) break;
+    if (ch == 0xa) {
+      lines++;
+      lastLine = i;
+    }
+  }
+  if (!i) return 0;
+  x->total += i;
+  if (lines) {
+    x->line += lines;
+    x->byte = i - lastLine; /* yxml_parse() sets byte to 1 on the '\n' itself */
+  } else {
+    x->byte += i;
+  }
+  x->data[0] = (char)s[i - 1];
+  x->data[1] = 0;
+  return i;
+}
+
+size_t yxml_attrvalrun(yxml_t* x, const unsigned char* s, size_t n) {
+  size_t i = 0;
+  if (x->state != YXMLS_attr3 || x->ignore) return 0;
+  for (; i < n; i++) {
+    const unsigned ch = s[i];
+    if (ch > '<') continue; /* both quotes, '&' and the control bytes lie below '<' */
+    if (ch == '<' || ch == '&' || ch == x->quote || ch <= 0xd) break;
+  }
+  if (!i) return 0;
+  x->total += i;
+  x->byte += i;
+  x->data[0] = (char)s[i - 1];
+  x->data[1] = 0;
+  return i;
+}
+
 /* vim: set noet sw=4 ts=4: */

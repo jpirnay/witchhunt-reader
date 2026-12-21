@@ -4,8 +4,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include "yxml.h"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -911,4 +916,301 @@ TEST(SaxParser, LeanProfileFitsAndUsesExternalStateOfItsOwnSize) {
   ASSERT_EQ(c.events.size(), 3u);
   EXPECT_EQ(c.events[1].text, "text");
   EXPECT_EQ(c.attributeCounts.front(), 0u);
+}
+
+// ---------------------------------------------------------------------------
+// Plain runs: feed() takes text and attribute values a run at a time (yxml_contentrun / yxml_attrvalrun). Fed one
+// byte per call it never does, since a run only follows a byte of the same feed() -- so a one-byte feed is the
+// byte-by-byte parse, and every other way of feeding a document must give exactly its callbacks.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Feeds `s` to a fresh yxml byte by byte from `prefix`, then the same bytes to another one as one run after the
+// prefix, and checks that both end alike.
+enum class RunKind { kContent, kAttribute };
+
+void expectRunMatchesBytes(const std::string& prefix, const std::string& s, const RunKind kind, const size_t want) {
+  alignas(8) unsigned char stackA[256];
+  alignas(8) unsigned char stackB[256];
+  yxml_t a;
+  yxml_t b;
+  std::memset(stackA, 0, sizeof(stackA));
+  std::memset(stackB, 0, sizeof(stackB));
+  yxml_init(&a, stackA, sizeof(stackA));
+  yxml_init(&b, stackB, sizeof(stackB));
+  for (const char ch : prefix) {
+    ASSERT_GE(yxml_parse(&a, ch), YXML_OK);
+    ASSERT_GE(yxml_parse(&b, ch), YXML_OK);
+  }
+  const auto* bytes = reinterpret_cast<const unsigned char*>(s.data());
+  const size_t run =
+      kind == RunKind::kAttribute ? yxml_attrvalrun(&b, bytes, s.size()) : yxml_contentrun(&b, bytes, s.size());
+  ASSERT_EQ(run, want) << s;
+  for (size_t i = 0; i < run; ++i) {
+    ASSERT_EQ(yxml_parse(&a, s[i]), kind == RunKind::kContent ? YXML_CONTENT : YXML_ATTRVAL) << "byte " << i;
+    ASSERT_EQ(a.data[0], s[i]);
+    ASSERT_EQ(a.data[1], '\0');
+  }
+  EXPECT_EQ(b.total, a.total);
+  EXPECT_EQ(b.byte, a.byte);
+  EXPECT_EQ(b.line, a.line);
+  EXPECT_EQ(b.state, a.state);
+  if (run > 0) {
+    EXPECT_EQ(std::string(b.data), std::string(a.data));
+  }
+  EXPECT_EQ(b.stacklen, a.stacklen);
+  EXPECT_EQ(std::string(b.elem), std::string(a.elem));
+  EXPECT_EQ(0, std::memcmp(stackA, stackB, a.stacklen + 1));
+  // Whatever follows parses alike in both.
+  for (size_t i = run; i < s.size(); ++i) {
+    const yxml_ret_t ra = yxml_parse(&a, s[i]);
+    ASSERT_EQ(yxml_parse(&b, s[i]), ra) << "byte " << i;
+    if (ra < 0) break;
+  }
+}
+
+}  // namespace
+
+TEST(SaxParser, AContentRunCountsLikeTheBytesItTakes) {
+  expectRunMatchesBytes("<a>", "plain text, \"quoted\" & more", RunKind::kContent, 21);
+  // Lines counted, and the column restarts after the last '\n'.
+  expectRunMatchesBytes("<a>", "one\ntwo\n\nthree<b/>", RunKind::kContent, 14);
+  expectRunMatchesBytes("<a>", "line\r\nnext", RunKind::kContent, 4);  // '\r' is normalized byte by byte
+  expectRunMatchesBytes("<a>", "]]> is text here</a>", RunKind::kContent, 16);
+  expectRunMatchesBytes("<a>", "<b/>", RunKind::kContent, 0);
+  expectRunMatchesBytes("<a>", "&amp;x", RunKind::kContent, 0);
+  expectRunMatchesBytes("<a><![CDATA[", "inside cdata]]>", RunKind::kContent, 0);  // not the content state
+  expectRunMatchesBytes("<a ", "x='1'/>", RunKind::kContent, 0);
+  expectRunMatchesBytes("<a>\r", "\nrest", RunKind::kContent, 0);  // the '\n' of a "\r\n" is yxml's to drop
+  expectRunMatchesBytes("<a>", "caf\xC3\xA9 na\xC3\xAFve", RunKind::kContent, 12);
+}
+
+TEST(SaxParser, AnAttributeRunCountsLikeTheBytesItTakes) {
+  expectRunMatchesBytes("<a x=\"", "value with 'single' quotes\"/>", RunKind::kAttribute, 26);
+  expectRunMatchesBytes("<a x='", "value with \"double\" quotes'/>", RunKind::kAttribute, 26);
+  expectRunMatchesBytes("<a x=\"", "tab\there\"/>", RunKind::kAttribute, 3);  // yxml_dataattr() turns '\t' into ' '
+  expectRunMatchesBytes("<a x=\"", "a&amp;b\"/>", RunKind::kAttribute, 1);
+  expectRunMatchesBytes("<a x=\"", "a<b\"/>", RunKind::kAttribute, 1);
+  expectRunMatchesBytes("<a x=", "\"v\"/>", RunKind::kAttribute, 0);  // before the quote: not in a value yet
+  expectRunMatchesBytes("<a>", "text", RunKind::kAttribute, 0);
+}
+
+namespace {
+
+// Everything a caller can see of a parse, in order: each callback with what it got, the byte offsets at it, and how
+// the parse ended.
+struct Tracer {
+  SaxParser* parser = nullptr;
+  std::string out;
+  int stopAtChar = 0;  // stop() from the n-th text callback (0: never)
+  int stopAtStart = 0;
+  int chars = 0;
+  int starts = 0;
+
+  void where() {
+    out += " @" + std::to_string(parser->byteOffset()) + "/" + std::to_string(parser->elementStart()) + "\n";
+  }
+  static void onStart(void* ud, const char* name, const char** atts) {
+    auto* t = static_cast<Tracer*>(ud);
+    t->out += "S ";
+    t->out += name;
+    for (const char** a = atts; *a; a += 2) {
+      t->out += " ";
+      t->out += a[0];
+      t->out += "=[";
+      t->out += a[1];
+      t->out += "]";
+    }
+    t->where();
+    if (++t->starts == t->stopAtStart) t->parser->stop();
+  }
+  static void onEnd(void* ud, const char* name) {
+    auto* t = static_cast<Tracer*>(ud);
+    t->out += "E ";
+    t->out += name;
+    t->where();
+  }
+  static void onChar(void* ud, const char* s, int len) {
+    auto* t = static_cast<Tracer*>(ud);
+    t->out += "C" + std::to_string(len) + "[" + std::string(s, len) + "]";
+    t->where();
+    if (++t->chars == t->stopAtChar) t->parser->stop();
+  }
+  static void onDefault(void* ud, const char* s, int len) {
+    auto* t = static_cast<Tracer*>(ud);
+    t->out += "D[" + std::string(s, len) + "]";
+    t->where();
+  }
+};
+
+struct TraceSetup {
+  bool text = true;      // a charCb
+  bool entities = true;  // a defaultCb
+  bool repair = false;   // htmlVoidTagRepair
+  SaxParser::Profile profile = SaxParser::Profile::Full;
+  int stopAtChar = 0;
+  int stopAtStart = 0;
+};
+
+// Feeds `doc` in pieces of the sizes in `chunks`, taken in turn (one piece of all of it when empty), until a feed
+// fails.
+std::string traceOf(const std::string& doc, const TraceSetup& setup, const std::vector<size_t>& chunks) {
+  SaxParser p;
+  Tracer t;
+  t.parser = &p;
+  t.stopAtChar = setup.stopAtChar;
+  t.stopAtStart = setup.stopAtStart;
+  EXPECT_TRUE(p.init(&t, Tracer::onStart, Tracer::onEnd, setup.text ? Tracer::onChar : nullptr,
+                     setup.entities ? Tracer::onDefault : nullptr, setup.repair, setup.profile));
+  const auto* bytes = reinterpret_cast<const uint8_t*>(doc.data());
+  size_t pos = 0;
+  size_t k = 0;
+  bool fed = true;
+  while (fed && pos < doc.size()) {
+    const size_t n = chunks.empty() ? doc.size() : std::min(chunks[k++ % chunks.size()], doc.size() - pos);
+    fed = p.feed(bytes + pos, n);
+    pos += n;
+  }
+  const bool finished = fed && p.finalize();
+  t.out += "end fed=" + std::to_string(fed) + " finished=" + std::to_string(finished) +
+           " stopped=" + std::to_string(p.isStopped()) + " flags=" + std::to_string(p.truncationFlags()) +
+           " line=" + std::to_string(p.errorLine()) + " error=" + p.errorString() + "\n";
+  return t.out;
+}
+
+std::vector<std::vector<size_t>> feedPatterns() {
+  std::vector<size_t> uneven;
+  uint32_t seed = 12345;
+  for (int i = 0; i < 64; ++i) {
+    seed = seed * 1103515245u + 12345u;
+    uneven.push_back(1 + (seed >> 16) % 600);
+  }
+  return {{}, {2}, {7}, {255}, {256}, {257}, {4096}, uneven};
+}
+
+// The document as it is, with LF line ends and with lone CRs: yxml normalizes both to '\n' byte by byte.
+std::vector<std::string> lineEndingVariants(const std::string& doc) {
+  std::string lf;
+  std::string cr;
+  for (size_t i = 0; i < doc.size(); ++i) {
+    if (doc[i] == '\r' && i + 1 < doc.size() && doc[i + 1] == '\n') continue;
+    lf += doc[i];
+  }
+  for (const char ch : lf) cr += ch == '\n' ? '\r' : ch;
+  std::string crlf;
+  for (const char ch : lf) {
+    if (ch == '\n') crlf += '\r';
+    crlf += ch;
+  }
+  return {lf, cr, crlf};
+}
+
+void expectEveryFeedTracesAlike(const std::string& name, const std::string& doc,
+                                const std::vector<TraceSetup>& setups) {
+  for (const std::string& variant : lineEndingVariants(doc)) {
+    for (size_t s = 0; s < setups.size(); ++s) {
+      const std::string byteByByte = traceOf(variant, setups[s], {1});
+      for (const auto& pattern : feedPatterns()) {
+        const std::string fed = traceOf(variant, setups[s], pattern);
+        if (fed != byteByByte) {
+          // The first differing line, not two whole traces.
+          size_t at = 0;
+          while (at < fed.size() && at < byteByByte.size() && fed[at] == byteByByte[at]) ++at;
+          const size_t from = byteByByte.rfind('\n', at) == std::string::npos ? 0 : byteByByte.rfind('\n', at) + 1;
+          ADD_FAILURE() << name << " setup " << s << " pieces of " << (pattern.empty() ? 0 : pattern[0])
+                        << ": byte by byte\n  " << byteByByte.substr(from, 200) << "\nfed\n  " << fed.substr(from, 200);
+          return;
+        }
+      }
+    }
+  }
+}
+
+std::vector<TraceSetup> everySetup() {
+  std::vector<TraceSetup> setups;
+  for (const bool repair : {false, true}) {
+    TraceSetup s;
+    s.repair = repair;
+    setups.push_back(s);  // the chapter parser's (with repair), the OPF/NCX parsers' (without)
+    s.profile = SaxParser::Profile::Lean;
+    setups.push_back(s);
+    s.profile = SaxParser::Profile::Full;
+    s.text = false;
+    s.entities = false;
+    setups.push_back(s);
+    s.text = true;
+    s.entities = true;
+    for (const int n : {1, 2, 3, 9}) {
+      s.stopAtChar = n;
+      setups.push_back(s);
+    }
+    s.stopAtChar = 0;
+    s.stopAtStart = 4;
+    setups.push_back(s);
+  }
+  return setups;
+}
+
+}  // namespace
+
+TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacks) {
+  const std::string longText = std::string(300, 'x') + "\n" + std::string(600, 'y');
+  const std::vector<std::pair<std::string, std::string>> docs = {
+      {"text sizes", "<r><a>" + std::string(255, 'a') + "</a><b>" + std::string(256, 'b') + "</b><c>" +
+                         std::string(257, 'c') + "</c><d>" + std::string(512, 'd') + "</d><e>" + std::string(513, 'e') +
+                         "</e><f>" + longText + "</f></r>"},
+      {"lines", "<r>\n  <p>one\ntwo\n\nthree</p>\n  <p>four</p>\n</r>\n"},
+      {"attributes", "<r><a x=\"plain\" y='single \"in\" it' z=\"tab\there\nand line\" w=\"a&amp;b&#x41;c\" v=\"" +
+                         std::string(500, 'v') +
+                         "\"/><b k1='1' k2='2' k3='3' k4='4' k5='5' k6='6' k7='7' k8='8' k9='9' " +
+                         "k10='10' k11='11' k12='12' k13='thirteen'>t</b></r>"},
+      {"entities",
+       "<r><p>a&nbsp;b &amp; c &#233; d &#x4E2D; e &lt;&gt;&quot;&apos; f</p><p x=\"&amp;&#65;\">g</p></r>"},
+      {"unknown entity", "<r><p>f &bogus g</p></r>"},
+      {"long entity", "<r><p>h &" + std::string(30, 'n') + "; i</p></r>"},
+      {"markup", "<?xml version=\"1.0\"?><!DOCTYPE r><r><!-- a comment --><?pi some data?><![CDATA[ x ]] y ]]]>" +
+                     std::string("<p>after</p></r>")},
+      {"void tags",
+       "<html><head><meta charset=\"utf-8\"></meta><link rel=\"s\" href=\"a.css\"></head><body><p>a<br>b<img "
+       "src=\"x>y\" alt='q/'>c<hr/>d</p><p>e<br></br>f</p></body></html>"},
+      {"deep",
+       [] {
+         std::string d;
+         for (int i = 0; i < 70; ++i) d += "<d>t" + std::to_string(i);
+         for (int i = 0; i < 70; ++i) d += "</d>";
+         return d;
+       }()},
+      {"utf8", "<r><p>caf\xC3\xA9 na\xC3\xAFve \xE4\xB8\xAD\xE6\x96\x87 \xF0\x9F\x98\x80</p></r>"},
+      {"trailing data", "<r><p>done</p></r>\n\x05\x05\x05"},
+      {"error in text", "<r><p>text</b></r>"},
+      {"nul in text", std::string("<r><p>before") + '\0' + "after</p></r>"},
+      {"lt in attribute", "<r><a x=\"1<2\"/></r>"},
+      {"truncated", "<r><p>never closed"},
+      {"names", "<root><my.tag a.b='1' x:y=\"2\" _u='3'>t</my.tag><_under>u</_under><n\xC3\xA9>v</n\xC3\xA9>" +
+                    std::string("<p ") + std::string(40, 'q') + "='long attribute name'>w</p><" + std::string(40, 'e') +
+                    ">x</" + std::string(40, 'e') + "><br.x>y<hr data-x='1'>z</root>"},
+      {"end tag too short", "<root><abc>t</ab></root>"},
+      {"end tag too long", "<root><ab>t</abc></root>"},
+      {"end tag other", "<root><ab>t</ax></root>"},
+      {"name past the stack", "<root><" + std::string(2100, 'n') + ">t</root>"},
+  };
+  const std::vector<TraceSetup> setups = everySetup();
+  for (const auto& [name, doc] : docs) expectEveryFeedTracesAlike(name, doc, setups);
+}
+
+TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacksForRealBooks) {
+  // Moby-Dick from Project Gutenberg: two chapters, its NCX, OPF and container.
+  for (const char* file : {"chapter-large.xhtml", "chapter-medium.xhtml", "toc.ncx", "content.opf", "container.xml"}) {
+    std::ifstream in(std::string(SAX_FIXTURE_DIR) + "/" + file, std::ios::binary);
+    ASSERT_TRUE(in) << file;
+    const std::string doc((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    ASSERT_GT(doc.size(), 100u) << file;
+    TraceSetup chapter;
+    chapter.repair = true;
+    TraceSetup strict;
+    TraceSetup stopping = chapter;
+    stopping.stopAtChar = 40;
+    expectEveryFeedTracesAlike(file, doc, {chapter, strict, stopping});
+  }
 }
