@@ -876,6 +876,17 @@ bool HalDisplay::displayGray8Canvas(RefreshMode refreshMode, bool turnOffScreen)
   return true;
 }
 
+size_t HalDisplay::gray16StateSize() const { return einkDisplay.gray16StateSize(); }
+
+size_t HalDisplay::exportGray16State(uint8_t* out, const size_t len) const {
+  return einkDisplay.exportGray16State(out, len);
+}
+
+bool HalDisplay::importGray16State(const uint8_t* in, const size_t len) {
+  HalSpiBus::Lock spiLock;  // a refresh still running is waited out
+  return einkDisplay.importGray16State(in, len);
+}
+
 const gray_levels::Plan* HalDisplay::grayLevelPlan() const { return nullptr; }
 
 bool HalDisplay::displayGrayLevelBase(const uint8_t* frame, RefreshMode refreshMode) {
