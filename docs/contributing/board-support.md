@@ -363,7 +363,10 @@ What each needed in the firmware, beyond its envs:
   (`HalDisplay::beginPanelPowerOn()`, 550 ms) and then in the reader's progress save, a card write (540 ms). Neither
   takes the lock now while a refresh is pending: with 8 presses 0.4 s apart, the last page was drawn 1.08 s after the
   last press instead of 1.63 s, and no press waited more than 20 ms for the loop (2026-12-12). Taking the card off the
-  lock (it has an SPI host of its own here) changed nothing by itself, because the power-on waited first.
+  lock (it has an SPI host of its own here) changed nothing by itself, because the power-on waited first. Since
+  2026-12-21 a page and a menu follow each other without a controller reset (menu to page 2.15 s to 1.88 s, page to
+  menu 1.10 s to 0.95 s), and the panel powers up while a page is drawn (back 0.91 s to 0.84 s); why four-gray
+  pictures and a wake keep their extra steps is in the SDK's `docs/eego-a4-support.md`.
 
 What ran on 2026-12-11, over USB with the serial test API unless it says otherwise:
 
