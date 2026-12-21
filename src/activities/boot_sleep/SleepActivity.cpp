@@ -39,6 +39,7 @@
 #include "CrossPointState.h"
 #include "SleepEqualizeBlend.h"
 #include "SleepImagePlacement.h"
+#include "SleepPictureDrive.h"
 #include "SleepPixelCacheStamp.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -1135,6 +1136,7 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
       if (overlayRectHeight > 0) {
         renderer.compositeBwRectOntoGray8Canvas(target, 0, overlayRectY, pageWidth, overlayRectHeight);
       }
+      SleepPictureDrive::giveBackWithNextFrame();
       if (renderer.displayGray8Canvas()) {
         LOG_INF("SLP", "Sleep bitmap rendered at %u levels", static_cast<unsigned>(renderer.getGrayLevels()));
         return;

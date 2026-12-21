@@ -564,6 +564,12 @@ and #223 (Katie Paxton-Fear), with each panel's own doses (`lut/Uc8179Gray16Luts
   their levels. The 50 % was chosen by eye on two sleep covers, one dark and one light. Strengths 0-100 % were switched
   at runtime in a test build: 75 % and 100 % came out too dark, and 25 % was about as good as 50 %. A second full clear
   before the image, the start #223's levels were measured from, made no visible difference, so one clear stays. The X4 Pro keeps the even stretch: `canvasToLevels()` takes a target table only from a panel that passes one.
+- **Picco drive over a sleep (2026-12-21).** The driver returns a 16-level picture's net drive toward black before the
+  next frame, from its PSRAM copy of the picture's levels, which deep sleep loses. `SleepPictureDrive` keeps them on the
+  card (`sleep_drive.bin`) and hands them back just before the next 16-level sleep picture, so at most one picture's
+  drive is ever owed. #223 (Katie Paxton-Fear) returns it at the wake, before the first page. Measured on a retail
+  Picco, four deep sleeps with one cover: going to sleep takes about 1 s longer (three refreshes, 0.85 s; reading the
+  file 46 ms, writing the new one 70 ms), and the wake shows no extra refresh.
 
 **Limits.** X4 Pro units with SSD1677 or UC8279 keep four levels. PNG sleep images stay at four levels on the X4 Pro
 and the Picco: the PNG decoder paints the canvas only in builds where `HalDisplay::kMayLendGray8Canvas` (the T5S3),

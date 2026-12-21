@@ -76,6 +76,7 @@
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/boot_sleep/SleepActivity.h"
+#include "activities/boot_sleep/SleepPictureDrive.h"
 #include "activities/reader/KOReaderAutoSync.h"
 #include "activities/reader/KOReaderSyncWorker.h"
 #include "activities/reader/ReaderUtils.h"
@@ -1083,7 +1084,10 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
       Storage.exists(SLEEP_FRAME_FILE)) {
     Storage.remove(SLEEP_FRAME_FILE);
   }
-  if (paintSleepScreen) activityManager.goToSleep(fromTimeout);
+  if (paintSleepScreen) {
+    activityManager.goToSleep(fromTimeout);
+    SleepPictureDrive::keepOverSleep();
+  }
 
 #if CROSSPOINT_KOREADER_AUTOSYNC
   if (!KOReaderSyncWorker::isBusy() && WiFi.getMode() != WIFI_MODE_NULL) {

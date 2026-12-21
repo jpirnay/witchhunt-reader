@@ -1,6 +1,6 @@
 #pragma once
 #include <Arduino.h>
-#include <BoardConfig.h>  // FREEINK_DRIVER_LGFX_EPD
+#include <BoardConfig.h>  // FREEINK_DRIVER_LGFX_EPD, FREEINK_DEVICE_PICCO
 #include <EInkDisplay.h>
 #include <GrayLevelPlan.h>
 #include <StandingLend.h>
@@ -358,6 +358,16 @@ class HalDisplay {
   // planes, say): the previous frame stays up, and the caller draws this one
   // another way.
   bool displayGray8Canvas(RefreshMode refreshMode, bool turnOffScreen = false);
+
+  // A 16-level picture's owed drive, carried across deep sleep (FreeInkDisplay::exportGray16State()): what the picture
+  // on the panel owes is packed into `out` (gray16StateSize() bytes, 0 where the panel owes nothing this way; returns
+  // the bytes written, 0 when nothing is owed), and once handed back the next frame returns it first. False when the
+  // state is not this panel's, or a picture of this boot still owes its own.
+  size_t gray16StateSize() const;
+  size_t exportGray16State(uint8_t* out, size_t len) const;
+  bool importGray16State(const uint8_t* in, size_t len);
+  // Whether this build's panel driver can owe any: the Picco's. Known when building, as kMayLendGray8Canvas.
+  static constexpr bool kMayOweGray16Drive = FREEINK_DEVICE_PICCO != 0;
 
   // A panel without such a canvas can still show more than four levels where its driver runs a gray-level plan
   // (GrayLevelPlan.h: a B/W base, then passes of 1-bit planes the host draws). getGrayLevels() stays at what the

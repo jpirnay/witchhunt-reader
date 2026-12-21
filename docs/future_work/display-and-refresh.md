@@ -501,7 +501,6 @@ gray-level plan) is in [grayscale-aa-rendering.md](../grayscale-aa-rendering.md#
   firmware read 3 to 5 L* differently two hours later (#869). Next: log the panel's temperature with each run;
   per-band tables if the levels move with it.
 - **DC balance (X4 Pro):** pass 1's longest row drives 32 frames toward black against 9 toward white (#869).
-- **Net drive (Picco):** a sleep cover's net drive is never given back, because deep sleep loses the PSRAM level copy.
 - **Fast-turn dissolve (Picco):** not measured under #871's paths. It erases with a fixed dose; the periodic full turn
   resets it.
 - **16-level text (Picco):** has no soft level under #871's paths; the pull pass pulls deep levels back instead. The
