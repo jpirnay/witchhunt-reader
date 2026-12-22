@@ -63,27 +63,19 @@ Elsewhere: plain text gets none of the CJK layout ([txt-pipeline.md](txt-pipelin
 
 ## CJK `.cpfont` fonts converted by hand
 
-**Open.** Two bugs in the bitmap path, found while building the CJK families (cjk-ttf-fonts.md section 5). Neither
-touches the hosted `.otf` families; both hit a CJK font that a reader converts to `.cpfont` and installs.
+**Open.** A bug in the bitmap path, found while building the CJK families (cjk-ttf-fonts.md section 5). It does not
+touch the hosted `.otf` families; it hits a CJK font that a reader converts to `.cpfont` and installs.
 
-1. **The interval table is copied to the heap.**
-   - **What:** `SdCardFont::loadFromMmap` copies the interval table out of the flash mapping. For Japanese that is
-     49 KB of heap, and it turned pre-rendering off.
-   - **Why:** the table may sit unaligned in the mapping, so `loadFromMmap` copies it into a heap array
-     (`fullIntervals`), once per distinct table: a style whose table matches an earlier style's shares that copy
-     (`findIdenticalIntervals`). The comment on `loadFromMmap` in `SdCardFont.h` says the intervals are read in place;
-     the code copies them.
-   - **Where:** `SdCardFont::loadFromMmap`. `MAX_INTERVALS` is 4096; the Japanese set has 4,083.
-   - **Next step:** read the table in place when it sits 4-byte aligned in the mapped partition, and keep the heap
-     copy for an unaligned one. Then check that a Japanese `.cpfont` keeps pre-rendering on.
-2. **A `.cpfont` larger than the partition erases the whole partition.**
-   - **What:** on the first book open after every restart, the partition is erased (4-5 s), then the append fails.
-   - **Why:** the single-file fallback of `writeFamily` (`lib/EpdFont/SdCardFontManager.cpp`) calls
-     `FlashFontPartition::beginWrite`, which erases, before `appendFile` checks that the file fits.
-   - **Where:** `writeFamily`'s single-file fallback, after the whole-family check; `FlashFontPartition::beginWrite`
-     and `appendFile` (`lib/hal/FlashFontPartition.cpp`).
-   - **Next step:** compare the file with `FlashFontPartition::fontUsableSize()` before `beginWrite`, and remember the
-     refusal so the next open does not try again.
+**The interval table is copied to the heap.**
+- **What:** `SdCardFont::loadFromMmap` copies the interval table out of the flash mapping. For Japanese that is
+  49 KB of heap, and it turned pre-rendering off.
+- **Why:** the table may sit unaligned in the mapping, so `loadFromMmap` copies it into a heap array
+  (`fullIntervals`), once per distinct table: a style whose table matches an earlier style's shares that copy
+  (`findIdenticalIntervals`). The comment on `loadFromMmap` in `SdCardFont.h` says the intervals are read in place;
+  the code copies them.
+- **Where:** `SdCardFont::loadFromMmap`. `MAX_INTERVALS` is 4096; the Japanese set has 4,083.
+- **Next step:** read the table in place when it sits 4-byte aligned in the mapped partition, and keep the heap
+  copy for an unaligned one. Then check that a Japanese `.cpfont` keeps pre-rendering on.
 
 ### 龘 in Noto Serif TC
 
