@@ -223,13 +223,14 @@ prototype (`ttf_subset.py`, written for TrueType) becomes the CFF one.
   of fonts, without it, it lists everything it finds, as now.
 - **Devices that installed them** keep them on the card. They still load: the `.cpfont` path does not change.
 
-**Bugs left behind.** The spike found two bugs on the CJK bitmap path. They still hit anyone who converts
-a CJK `.cpfont` by hand, so they move to `docs/future_work/cjk.md`:
+**Bugs left behind.** The spike found two bugs on the CJK bitmap path, which hit anyone who converts a CJK
+`.cpfont` by hand. The first is open, in `docs/future_work/cjk.md`; #1193 fixed the second:
 1. `SdCardFont::loadFromMmap` copies the interval table to the heap: 49 KB for Japanese, which turned
    pre-rendering off. A fix that reads it in place when 4-byte aligned is described in
    `docs/future_work/cjk.md`. `MAX_INTERVALS` is 4096; the Japanese set has 4,083.
-2. A `.cpfont` larger than the partition erases the whole partition (4–5 s) on the first book open after
-   every restart, then fails to append.
+2. A `.cpfont` larger than the partition erased the whole partition (4–5 s) on the first book open after
+   every restart, then failed to append. Such a file is now read from the card, and nothing is erased
+   (`FlashFontPartition::fitsAlone`).
 
 ## 6. The font manager: outline font downloads
 
