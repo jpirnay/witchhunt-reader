@@ -219,6 +219,8 @@ class ActivityManager {
   void goToKOReaderSync();
   // fromTimeout=true marks this as an auto-sleep (used to gate Quick Resume on Timeout).
   void goToSleep(bool fromTimeout = false);
+  // Closes every open screen, so that each saves its state, and opens no other: the caller restarts the device next.
+  void closeForRestart();
   void goToBoot();
   void goToFullScreenMessage(std::string message, EpdFontFamily::Style style = EpdFontFamily::REGULAR);
   void goToFlashLayoutNotice();  // the emergency-mode notice (FlashLayoutNotice); it goes Home when read
