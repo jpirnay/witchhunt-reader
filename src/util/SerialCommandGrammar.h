@@ -17,7 +17,7 @@ enum class PressKind : uint8_t { Short, Long, Double, Hold };
 // so a typo is an error rather than a short press of a button called "BACK:LONGG".
 bool parseButtonArg(std::string_view arg, std::string_view& name, PressKind& kind, int& holdMs, int maxHoldMs);
 
-// Where CMD:ACT:READER:<path>[@<spine>:<page>|@<percent>%] opens the book. Spine and page are
+// Where CMD:ACT:READER:[COLD:]<path>[@<spine>:<page>|@<percent>%] opens the book. Spine and page are
 // 1-based, as CMD:STATE reports them.
 struct ReaderTarget {
   enum class Kind : uint8_t { Saved, SpinePage, Percent };
@@ -26,6 +26,7 @@ struct ReaderTarget {
   int spine = 0;
   int page = 0;
   int percent = 0;
+  bool cold = false;  // COLD: without its laid-out chapters. A path starts with '/', so it cannot be one
 };
 
 // The position is the text after the LAST '@', and only when all of it fits one of the two forms:

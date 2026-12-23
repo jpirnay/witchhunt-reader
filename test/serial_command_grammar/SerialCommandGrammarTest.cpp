@@ -133,6 +133,23 @@ TEST(SerialCommandGrammar, ReaderTargetPercent) {
   EXPECT_EQ(target.percent, 100);
 }
 
+TEST(SerialCommandGrammar, ReaderTargetCold) {
+  ReaderTarget target;
+  ASSERT_TRUE(SerialCommandGrammar::parseReaderTarget("COLD:/test/a.epub@3:12", target));
+  EXPECT_TRUE(target.cold);
+  EXPECT_EQ(target.kind, ReaderTarget::Kind::SpinePage);
+  EXPECT_EQ(target.path, "/test/a.epub");
+  EXPECT_EQ(target.spine, 3);
+  ASSERT_TRUE(SerialCommandGrammar::parseReaderTarget("COLD:/test/a.epub", target));
+  EXPECT_TRUE(target.cold);
+  EXPECT_EQ(target.kind, ReaderTarget::Kind::Saved);
+  // Only as the prefix, and not carried over from the last parse.
+  ASSERT_TRUE(SerialCommandGrammar::parseReaderTarget("/COLD:/a.epub", target));
+  EXPECT_FALSE(target.cold);
+  EXPECT_EQ(target.path, "/COLD:/a.epub");
+  EXPECT_FALSE(SerialCommandGrammar::parseReaderTarget("COLD:", target)) << "no path";
+}
+
 // An '@' in a file name is not a position unless all of what follows the last one is one.
 TEST(SerialCommandGrammar, AnAtSignInTheFileNameStaysInThePath) {
   ReaderTarget target;

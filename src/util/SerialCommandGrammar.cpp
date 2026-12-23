@@ -56,8 +56,13 @@ bool parseButtonArg(const std::string_view arg, std::string_view& name, PressKin
   return true;
 }
 
-bool parseReaderTarget(const std::string_view arg, ReaderTarget& out) {
+bool parseReaderTarget(std::string_view arg, ReaderTarget& out) {
   out = ReaderTarget{};
+  constexpr std::string_view kCold = "COLD:";
+  if (arg.substr(0, kCold.size()) == kCold) {
+    out.cold = true;
+    arg.remove_prefix(kCold.size());
+  }
   out.path = arg;
   const size_t at = arg.rfind('@');
   if (at == std::string_view::npos) return !arg.empty();

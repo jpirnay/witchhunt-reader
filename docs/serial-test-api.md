@@ -212,6 +212,7 @@ CMD:ACT:HOME
 CMD:ACT:READER:<path>                     open a book where it was left
 CMD:ACT:READER:<path>@<spine>:<page>      open it at a spine item and page (1-based, as STATE shows)
 CMD:ACT:READER:<path>@<percent>%          open it at a share of the book (0-100)
+CMD:ACT:READER:COLD:<path>[@...]          remove its laid-out chapters first, then open it as above
 CMD:ACT:SETTINGS[:<DISPLAY|READER|CONTROLS|SYSTEM|0-3>]
 CMD:ACT:BOOKMARKS
 CMD:ACT:FILES:<folder>                    the library's file browser in that folder
@@ -236,6 +237,12 @@ Reply: `ACT_OK`, or `ACT_ERROR:<reason>` (`no such file <path>`, `bad position <
   started in an earlier spine item. `@<spine>:<page>` uses the hand-off the bookmark list uses, so
   it also saves that position as the book's progress. `@<percent>%` lands where the reader's own
   "go to percent" lands.
+- `READER:COLD:` is for timing or testing a layout from nothing. It removes the book's laid-out chapters
+  (`spines/` in its cache folder) and nothing else: the reading position, bookmarks and per-book settings stay,
+  and so do the book's index, compiled stylesheets and images, so this is not a first open of the book. EPUB
+  books and the full API only, and not while a book is open: `ACT_ERROR:COLD is for EPUB books`,
+  `ACT_ERROR:COLD with a book open, leave it first` (`ACT:HOME`, then `IDLE`), `ACT_ERROR:could not remove the
+  laid-out chapters`. The files go before the reply, so time the open from `ACT_OK`.
 - The new screen opens on the next loop pass; wait with `CMD:IDLE` before you look at it. Opening a
   book at a chapter that is not laid out yet shows its page while the layout goes on, which can take
   seconds: `IDLE:...:SCREEN` answers once that page is complete, a full `CMD:IDLE` once the chapter
@@ -273,7 +280,7 @@ Reply: one line, `STATE:` followed by `key=value` pairs.
 | `bars`, `focus`, `tab`, `panel`, `row`, `starred` | EPUB reader, while the reader bars are open | `bars=live`; what has the key focus (`none`, `exit`, `star`, `tabs`, `prev`, `goto`, `next`, `layout`, `title`, `pull`, `push`, `list`, `light`); the tab it is on (`navigation`, `progress`, `layout`, `orientation`, `more`); the panel open above the tabs (`none`, `progress`, `layout`, `navigation`, `orientation`); with `focus=list`, the list row (0-based); `1` when the page on screen has a bookmark (`ReaderBarsController::appendDebugState`) |
 | `target`, `own`, `size`, `lines`, `margin`, `darkness`, `paragraphs`, `align`, `hyphens`, `bookstyle` | the reader bars' Layout panel | the control with the focus (an index), **This book only** (`1`/`0`), then the values the sheet shows in the settings' numbering: font size in points, the line-spacing step, the left and right margin in pixels, the text-darkness index, extra paragraph spacing, the paragraph-alignment index, hyphenation and Book style (each `1`/`0`) |
 | `btn_dropped` | when not 0 | held presses (`BTN:<key>:<ms>`) that failed: the press or its release was not taken in |
-| `heap`, `maxblock` | always | free heap and the largest free block, in bytes. `heap` counts internal RAM only (`ESP.getFreeHeap()`); on a PSRAM board `maxblock` is a PSRAM block |
+| `heap`, `minheap`, `maxblock` | always | free heap, the lowest it has been since boot, and the largest free block, in bytes. `heap` and `minheap` count internal RAM only (`ESP.getFreeHeap()`, `ESP.getMinFreeHeap()`); a dip between two `STATE`s shows in `minheap` alone; on a PSRAM board `maxblock` is a PSRAM block |
 | `imaxblock` | PSRAM boards | the largest free block of internal RAM, the pool a Wi-Fi session narrows (`wifi_session::end()`) |
 
 Everything but `activity`, `stack`, `book`, `spine`, `page` and the reader bars' `bars`, `focus`, `tab`, `panel`,
@@ -1295,7 +1302,7 @@ trailing `:<digits>`, the retry count), and a local path may carry a drive lette
 A step takes only a reply to its own command: a line starting with the command's name and `_` or `:`, or
 `CMD_ERROR`. It waits as long as the device may take: 20 s for the device to read the command (a loop pass can be held
 up by long work), and on top what the command itself may take (an `IDLE` its own timeout, `FS:GET`, `FS:HASH` and
-`ACT:DICT` 300 s for a file read through, `SCREENSHOT` 5 s). Replies carry no tag that ties them to their command: a
+`ACT:DICT` 300 s for a file read through, `ACT:READER:COLD` as long for its removals, `SCREENSHOT` 5 s). Replies carry no tag that ties them to their command: a
 reply that comes after its step stopped waiting can be taken by the first command of its name, if it arrives just as
 that command is sent (lines that arrived before are dropped then). So when a command gets no reply while the port stays
 open, the run stops (`LINK UNSYNCED: ...`, exit 1), `--keep-going` or not, and so it does on `IDLE_ERROR:busy`, whose
