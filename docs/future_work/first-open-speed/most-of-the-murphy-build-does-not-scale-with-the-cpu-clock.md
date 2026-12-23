@@ -23,8 +23,7 @@ the section build in `lib/Epub/Epub/Section.cpp`, and where the S3 links the lay
 
 **What was tried.** Nothing yet.
 
-**Estimate.** Unknown, but the ceiling is large: about 2.6 s of 3.5 s. Not measured on the C3s, which have no PSRAM and
-run code from flash through a smaller cache.
+**Estimate.** Unknown, but the ceiling is large: about 2.6 s of 3.5 s. Not measured on the C3s, which have no PSRAM.
 
 **Next step.** Split the fixed part: A/B the build with the arena in internal RAM where it fits, and try the S3's
 performance counters (ESP-IDF `perfmon`; whether they count cache misses on the S3 is not checked). Run the same clock
