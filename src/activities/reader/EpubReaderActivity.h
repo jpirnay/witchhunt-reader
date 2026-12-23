@@ -1062,6 +1062,12 @@ class EpubReaderActivity final : public Activity {
   void stepCurrentSectionBuild(InputFirst::Work work, const InputFirst::Press& press);
   // The slice itself, with the render lock and HalPowerManager::Lock held (ReaderBuildSlice::run).
   void runCurrentSectionSlice();
+  // What follows a slice that returned `step`: the low-heap guard, the target and page the build now reaches, and the
+  // build's end. Under the same locks.
+  void afterCurrentSectionSlice(Section::BuildStep step);
+  // Proactive low-heap guard of a resident build (the AA buffer kept): it bails to the released path before the heap
+  // reaches the fault zone. False for a build that already runs released, with that headroom.
+  bool residentBuildHeapLow(uint32_t freeBytes, uint32_t contig) const;
   // How the current section's (re)build should run. Resident/Released are both incremental
   // Background-C builds (responsive, build-while-you-read); they differ only in whether the
   // secondary buffer stays in RAM or is freed for headroom on a tight heap. Blocking is the old

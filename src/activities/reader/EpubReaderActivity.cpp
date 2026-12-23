@@ -2862,11 +2862,31 @@ void EpubReaderActivity::stepCurrentSectionBuild(const InputFirst::Work work, co
   ReaderBuildSlice::run(renderer, request, [this] { runCurrentSectionSlice(); });
 }
 
+bool EpubReaderActivity::residentBuildHeapLow(const uint32_t freeBytes, const uint32_t contig) const {
+  return !secondaryBufferDegraded_ && (freeBytes < RESIDENT_BUILD_ABORT_FREE_HEAP_BYTES ||
+                                       contig < RESIDENT_BUILD_ABORT_CONTIG_HEAP_BYTES - LARGEST_FREE_BLOCK_SLACK);
+}
+
 void EpubReaderActivity::runCurrentSectionSlice() {
   if (!epub || !section || !section->hasActiveBuild() || imageProcessingActive_) {
     return;
   }
 
+  // Layout needs glyph metrics only; reset accumulation so the next prewarm re-wires the
+  // flash-resident metric tables rather than the page-scoped bitmap cache (see
+  // stepBackgroundSectionBuild for the full rationale).
+  renderer.clearFontAccumulation();
+#if DEBUG_BACKGROUND_WORK
+  bgCounters_.cRuns++;
+#endif
+  // Full clock: the gate holds HalPowerManager::Lock around the slice (ReaderBuildSlice.h).
+  const Section::BuildStep step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
+  checkHeapIntegrity("after_c_slice");
+
+  afterCurrentSectionSlice(step);
+}
+
+void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step) {
   // Discard the in-flight build and re-render with more headroom. Two retry flavours, chosen by
   // the caller via `retryIncremental`:
   //  - true  (low-heap abort of a RESIDENT build): retry as IncrementalReleased — the release
@@ -2942,29 +2962,15 @@ void EpubReaderActivity::runCurrentSectionSlice() {
     requestUpdate();  // -> BuildSection -> released (incremental or blocking) build
   };
 
-  // Layout needs glyph metrics only; reset accumulation so the next prewarm re-wires the
-  // flash-resident metric tables rather than the page-scoped bitmap cache (see
-  // stepBackgroundSectionBuild for the full rationale).
-  renderer.clearFontAccumulation();
-#if DEBUG_BACKGROUND_WORK
-  bgCounters_.cRuns++;
-#endif
-  // Full clock: the gate holds HalPowerManager::Lock around the slice (ReaderBuildSlice.h).
-  const Section::BuildStep step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
-  checkHeapIntegrity("after_c_slice");
-
   if (step == Section::BuildStep::More) {
     // Proactive low-heap guard: while the build is resident (AA buffer kept), bail to the released
     // path before heap reaches the fault zone. Only meaningful when the buffer is still resident —
     // a build already running released has that headroom and should ride it out.
     const uint32_t residentFree = esp_get_free_heap_size();
     const uint32_t residentContig = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT);
-    constexpr uint32_t residentAbortContigFloor = RESIDENT_BUILD_ABORT_CONTIG_HEAP_BYTES - LARGEST_FREE_BLOCK_SLACK;
-    const bool residentAbort = !secondaryBufferDegraded_ && (residentFree < RESIDENT_BUILD_ABORT_FREE_HEAP_BYTES ||
-                                                             residentContig < residentAbortContigFloor);
-    if (residentAbort) {
+    if (residentBuildHeapLow(residentFree, residentContig)) {
       HEAP_GATE("residentAbort", false, residentFree, RESIDENT_BUILD_ABORT_FREE_HEAP_BYTES, residentContig,
-                residentAbortContigFloor);
+                RESIDENT_BUILD_ABORT_CONTIG_HEAP_BYTES - LARGEST_FREE_BLOCK_SLACK);
       fallbackToReleasedRebuild("low heap mid-build", /*retryIncremental=*/true);
       return;
     }
