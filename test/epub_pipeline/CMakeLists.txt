@@ -163,6 +163,9 @@ add_executable(EpubPipelineTest
   WritingModeLayoutTest.cpp
   LineSpacingLayoutTest.cpp
   ParagraphIndentLayoutTest.cpp
+  TxtHtmlTest.cpp
+  ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
+  ${REPO_ROOT}/lib/Txt/TxtToHtml.cpp
   BlockEmphasisTest.cpp
   KeepTogetherTest.cpp
   NativeSizeLayoutTest.cpp
@@ -253,6 +256,7 @@ add_executable(EpubPipelineTest
   ${PIPELINE_SOURCES}
 )
 target_include_directories(EpubPipelineTest PRIVATE ${PIPELINE_INCLUDES}
+  ${REPO_ROOT}/lib/Txt
   # src/StarAnchoring.cpp names the mappers as the firmware does, without the lib/ prefix.
   ${REPO_ROOT}/lib/KOReaderSync)
 target_compile_definitions(EpubPipelineTest PRIVATE
