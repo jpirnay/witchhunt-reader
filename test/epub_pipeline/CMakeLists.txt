@@ -20,6 +20,7 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/ParsedText.cpp
   ${REPO_ROOT}/lib/Epub/Epub/TypographyProfile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookMetadataCache.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/TxtBook.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BodySize.cpp
   ${REPO_ROOT}/lib/Epub/Epub/MetadataSidecar.cpp
   ${REPO_ROOT}/lib/Epub/Epub/FootnotePreviews.cpp
@@ -51,6 +52,9 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/PngToFramebufferConverter.cpp
   # supporting libs the pipeline links against
+  ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
+  ${REPO_ROOT}/lib/Txt/TxtScan.cpp
+  ${REPO_ROOT}/lib/Txt/TxtToHtml.cpp
   ${REPO_ROOT}/lib/ZipFile/ZipFile.cpp
   ${REPO_ROOT}/lib/InflateReader/InflateReader.cpp
   ${REPO_ROOT}/lib/uzlib/src/tinflate.c
@@ -91,6 +95,7 @@ set(PIPELINE_INCLUDES
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/Serialization
+  ${REPO_ROOT}/lib/Txt
   ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/lib/ZipFile
   ${REPO_ROOT}/lib/BookProtection  # BookSession.h, ProtectionManifest.h: BookProtectionStub.cpp
@@ -164,8 +169,7 @@ add_executable(EpubPipelineTest
   LineSpacingLayoutTest.cpp
   ParagraphIndentLayoutTest.cpp
   TxtHtmlTest.cpp
-  ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
-  ${REPO_ROOT}/lib/Txt/TxtToHtml.cpp
+  TxtBookTest.cpp
   BlockEmphasisTest.cpp
   KeepTogetherTest.cpp
   NativeSizeLayoutTest.cpp
@@ -256,7 +260,6 @@ add_executable(EpubPipelineTest
   ${PIPELINE_SOURCES}
 )
 target_include_directories(EpubPipelineTest PRIVATE ${PIPELINE_INCLUDES}
-  ${REPO_ROOT}/lib/Txt
   # src/StarAnchoring.cpp names the mappers as the firmware does, without the lib/ prefix.
   ${REPO_ROOT}/lib/KOReaderSync)
 target_compile_definitions(EpubPipelineTest PRIVATE

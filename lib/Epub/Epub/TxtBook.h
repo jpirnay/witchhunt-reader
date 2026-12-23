@@ -1,0 +1,77 @@
+#pragma once
+
+#include <HalStorage.h>
+#include <TxtScan.h>
+#include <TxtToHtml.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "BookMetadataCache.h"
+#include "TxtRange.h"
+
+// A plain text file as the book behind an Epub (docs/future_work/txt-pipeline.md). Where a ZIP book has a package
+// document, a TXT is scanned once for its chapters; where a ZIP book has an entry for each spine item, a TXT has a
+// range of its bytes, written as HTML when asked for. Nothing here opens a ZIP.
+//
+// The idea is crosspoint-reader's PR #3704 (Phạm Bình An, Uri Tauber), which makes one spine of the whole file.
+class TxtBook {
+ public:
+  TxtBook(std::string path, std::string cachePath) : path_(std::move(path)), cachePath_(std::move(cachePath)) {}
+
+  // The file name without its folder and extension: a TXT names itself no other way.
+  static std::string titleOf(const std::string& path);
+  // Whether what a scan counted over `bytes` of a file says that it is not UTF-8.
+  static bool isNotUtf8(const TxtScanResult& counted, uint32_t bytes);
+  // Whether `file` holds a document SpineWriter finished: one cut short lacks the end. How long the whole one is, is
+  // known only once it is written. Leaves the file at its start.
+  static bool isWholeDocument(FsFile& file);
+
+  // Whether the cache was made from the file as it is now. Reads the record index() left, and with it shape().
+  bool cacheIsCurrent();
+  // The scan: writes book.bin through `cache` and the record beside it. `progress` is given 0 to 90. False when the
+  // text is not UTF-8 (refused()), or on an error, which is logged.
+  bool index(BookMetadataCache& cache, BuildArena* scratch, void (*progress)(void* ctx, uint8_t percent),
+             void* progressCtx);
+  // After an index() that failed: the text is in another encoding, which would show as boxes.
+  [[nodiscard]] bool refused() const { return refused_; }
+  // How it writes its paragraphs, once it is indexed.
+  [[nodiscard]] TxtShape shape() const { return shape_; }
+
+  // Writes a range as an HTML document, a buffer at a time, so that a sliced build can stop between them.
+  class SpineWriter {
+   public:
+    // False when the file or memory is not to be had; logged.
+    bool begin(const TxtBook& book, const txt_source::Range& range, Print& out);
+    // Reads up to `size` bytes of the text into `buffer` and writes what they make. False on an error; logged.
+    bool step(uint8_t* buffer, size_t size, bool* done);
+    // Bytes of the text read so far.
+    [[nodiscard]] uint32_t bytesRead() const { return bytes_ - left_; }
+
+   private:
+    FsFile file_;
+    std::unique_ptr<TxtHtmlWriter> writer_;
+    uint32_t bytes_ = 0;
+    uint32_t left_ = 0;
+  };
+
+  // The document of the spine item `href` names, in one call: of its first `textCap` bytes where that is not 0. `stop`,
+  // where given, ends it early without an error, as `out` sets it.
+  bool writeItem(const std::string& href, Print& out, const bool* stop, size_t textCap = 0) const;
+  // The length of the item's text: that of its HTML is known only once it is written.
+  static bool itemSize(const std::string& href, size_t* size);
+
+ private:
+  enum class Scanned : uint8_t { Ok, NotUtf8, Failed };
+  Scanned scan(BookMetadataCache& cache, BookMetadataCache::BookMetadata& metadata, BuildArena* scratch,
+               void (*progress)(void* ctx, uint8_t percent), void* progressCtx);
+  bool fingerprint(uint64_t* out) const;
+  bool writeRecord() const;
+
+  std::string path_;
+  std::string cachePath_;
+  TxtShape shape_ = TxtShape::Lines;
+  bool refused_ = false;
+};

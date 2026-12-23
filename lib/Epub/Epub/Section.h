@@ -181,6 +181,12 @@ class Section {
   // True when the book-keyed inflated-XHTML cache for this spine exists with the expected size,
   // i.e. runBuildParse will feed the parser from it and never needs an inflate ring.
   bool htmlCacheReusable(const BuildState& st) const;
+  // Whether `html` is all of the chapter's, `size` bytes long; of a TXT, whose HTML says itself where it ends, sets it.
+  bool isWholeHtml(FsFile& html, size_t& size) const;
+  // Starts writing a TXT chapter's HTML from its text, where a ZIP entry would be inflated. False on an error; logged.
+  bool beginTxtHtml(BuildState& st);
+  // Whether footnote markers are to show their notes, in a book that can have them.
+  bool expandsNotes(const BuildState& st) const;
   // Feeds the chapter XHTML to the parser. budgetMs == 0 (blocking path): streams the
   // ZIP entry directly and consumes it in one call. budgetMs != 0 (sliced path): runs in
   // two budget-sliced phases — (a) inflate the entry to a temp SD file, release all ZIP
