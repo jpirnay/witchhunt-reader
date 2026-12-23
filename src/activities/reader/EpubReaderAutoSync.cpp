@@ -370,6 +370,7 @@ void EpubReaderActivity::refreshAutoSyncIndicator() {
 }
 
 void EpubReaderActivity::serviceAutoSync() {
+  if (epub && !epub->hasSyncPositions()) return;  // syncAvailable()
   if (autoSyncPullPending) {
     maybeAutoPullOnWake();
   }
@@ -413,6 +414,7 @@ void EpubReaderActivity::releaseAutoSyncSlot() {
 // From onExit(), which ActivityManager runs under the exclusive render lock, so the section and
 // epub reads here are already covered.
 void EpubReaderActivity::maybeAutoPushOnSleep() {
+  if (epub && !epub->hasSyncPositions()) return;  // syncAvailable()
   if (epub != nullptr && section != nullptr) {
     AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, section->currentPage);
   }

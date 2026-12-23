@@ -5,6 +5,7 @@ add_executable(EpubProgressRecordTest
 
 target_include_directories(EpubProgressRecordTest PRIVATE
   ${REPO_ROOT}/src
+  ${REPO_ROOT}/lib/Epub
 )
 
 target_link_libraries(EpubProgressRecordTest PRIVATE

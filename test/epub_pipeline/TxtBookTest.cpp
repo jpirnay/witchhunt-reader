@@ -97,6 +97,11 @@ TEST(TxtHref, SaysItsRange) {
   }
 }
 
+TEST(TxtCachePath, IsTold) {
+  EXPECT_EQ(Epub::formatOfCachePath(Epub::cachePathFor("/a/b.txt", "/.crosspoint")), BookFormat::Txt);
+  EXPECT_EQ(Epub::formatOfCachePath(Epub::cachePathFor("/txt_/b.epub", "/.crosspoint")), BookFormat::Epub);
+}
+
 TEST_F(TxtBookTest, ItsHeadingsAreItsContents) {
   const std::string text = "書序\n第一卷 山\n第一章 雨\n雨下了。\n第二章 雪\n雪下了。\n";
   write(text);

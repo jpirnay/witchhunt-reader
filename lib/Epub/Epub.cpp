@@ -179,6 +179,10 @@ BookFormat Epub::formatOf(const std::string& filepath) {
   return FsHelpers::hasTxtExtension(filepath) ? BookFormat::Txt : BookFormat::Epub;
 }
 
+BookFormat Epub::formatOfCachePath(const std::string& cachePath) {
+  return cachePath.compare(cachePath.rfind('/') + 1, 4, "txt_") == 0 ? BookFormat::Txt : BookFormat::Epub;
+}
+
 bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCacheMode cacheMode) {
   const unsigned long opfParseStart = millis();
   std::string contentOpfFilePath;
@@ -2476,6 +2480,11 @@ bool Epub::getSpineItemInflatedSize(const int spineIndex, size_t* size) const {
     }
   }
   return getItemSize(getSpineItem(spineIndex).href, size);
+}
+
+size_t Epub::bytesToInflate(const int spineIndex) const {
+  size_t size = 0;
+  return !txt_ && getSpineItemInflatedSize(spineIndex, &size) ? size : 0;
 }
 
 int Epub::getSpineItemsCount() const {

@@ -30,7 +30,7 @@ inline void logReaderMemSnapshot(const char*) {}
 
 void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
                                             const SyncPostAction& postAction) {
-  if (!epub) {
+  if (!epub || !epub->hasSyncPositions()) {
     return;
   }
 
@@ -124,6 +124,10 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   activityManager.goToKOReaderSync();
 }
 
+bool EpubReaderActivity::syncAvailable() const {
+  return epub && epub->hasSyncPositions() && KOREADER_STORE.hasCredentials();
+}
+
 bool EpubReaderActivity::onFinishedBookSyncRequested(void* ctx, const std::string& bookPath,
                                                      const KOReaderSyncPostAction postAction,
                                                      const std::string& target) {
@@ -153,7 +157,7 @@ bool EpubReaderActivity::tryAutoPushOnClose() {
   if (!SETTINGS.koSyncOnBookClose) {
     return false;
   }
-  if (!KOREADER_STORE.hasCredentials()) {
+  if (!syncAvailable()) {
     return false;
   }
   // Zero is a real setting here, shown as "Always": no minimum, so even a session that turned no

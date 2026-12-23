@@ -1272,6 +1272,12 @@ class EpubReaderActivity final : public Activity {
   void launchKOReaderSync(SyncLaunchMode mode = SyncLaunchMode::COMPARE,
                           const SyncPositionOverride* positionOverride = nullptr,
                           const SyncPostAction& postAction = {});
+  // Whether the book can be synced with KOReader: there is an account, and it is no TXT, whose places KOReader names in
+  // another way.
+  bool syncAvailable() const;
+  // onFinishedBookSyncRequested() for the finished-book screen, null for a book that has no sync.
+  auto finishedBookSync() const { return epub && !epub->hasSyncPositions() ? nullptr : &onFinishedBookSyncRequested; }
+
   // BookFinished::launchFinishedBookFlow callback trampoline (plain fn ptr + ctx, per the
   // project's std::function-avoidance convention): pushes finishedBookSync{SpineIndex,Page,
   // PageCount}_ (stashed by the three call sites right before launchFinishedBookFlow, from the

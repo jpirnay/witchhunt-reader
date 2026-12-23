@@ -237,12 +237,16 @@ class Epub {
   // callers that open an Epub only for its cache path.
   explicit Epub(std::string filepath, const std::string& cacheDir);
   [[nodiscard]] BookFormat format() const { return formatOf(filepath); }
+  // Whether KOReader can name a place in it: it does so by the documents of an archive.
+  [[nodiscard]] bool hasSyncPositions() const { return format() == BookFormat::Epub; }
   // The plain text file behind it; null for a ZIP.
   [[nodiscard]] const TxtBook* txtBook() const { return txt_.get(); }
   // What kind of file is at `filepath`: the extension says.
   static BookFormat formatOf(const std::string& filepath);
   // Where the book at `filepath` keeps its cache under `cacheDir` (what getCachePath() gives), without an Epub.
   static std::string cachePathFor(const std::string& filepath, const std::string& cacheDir);
+  // What kind of file cachePathFor() made it for.
+  static BookFormat formatOfCachePath(const std::string& cachePath);
   ~Epub();
   std::string& getBasePath() { return contentBasePath; }
   // `scratch`: a region lent for the duration of the load (the secondary framebuffer, on a
@@ -476,6 +480,9 @@ class Epub {
 
  public:
   bool getSpineItemInflatedSize(int spineIndex, size_t* size) const;
+  // What a section build has to inflate for the chapter, which sizes its ring: 0 where that is nothing (a TXT) or not
+  // known.
+  size_t bytesToInflate(int spineIndex) const;
   BookMetadataCache::SpineEntry getSpineItem(int spineIndex) const;
   BookMetadataCache::TocEntry getTocItem(int tocIndex) const;
   int getSpineItemsCount() const;

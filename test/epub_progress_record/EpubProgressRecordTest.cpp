@@ -237,6 +237,19 @@ TEST(EpubProgressRecord, ATornOffsetIsDroppedAlone) {
   }
 }
 
+// The old TXT reader's record is of 7 bytes, and holds something else.
+TEST(EpubProgressRecord, ATxtsIsNeverAsShortAsTheOldReaders) {
+  uint8_t data[EpubProgressRecord::kMaxSize];
+  const size_t size = sample().encode(data, BookFormat::Txt);
+  EXPECT_EQ(EpubProgressRecord::kMinTxtSize, size);
+  const auto back = EpubProgressRecord::decode(data, size, BookFormat::Txt);
+  ASSERT_TRUE(back.has_value());
+  EXPECT_EQ(sample().page, back->page);
+  EXPECT_FALSE(back->paragraph.has_value());
+  EXPECT_FALSE(EpubProgressRecord::decode(data, 7, BookFormat::Txt).has_value());
+  EXPECT_TRUE(EpubProgressRecord::decode(data, 7).has_value());
+}
+
 TEST(EpubProgressRecord, RejectsWhatWasAlwaysRejected) {
   const uint8_t data[9] = {};
   EXPECT_FALSE(EpubProgressRecord::decode(data, 0).has_value());
