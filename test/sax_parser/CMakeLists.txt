@@ -12,4 +12,7 @@ target_link_libraries(SaxParserTest PRIVATE
   SaxParser
 )
 
+# The Moby-Dick chapters, NCX and OPF that the plain-run tests feed every way.
+target_compile_definitions(SaxParserTest PRIVATE SAX_FIXTURE_DIR="${REPO_ROOT}/test/fixtures/moby-dick")
+
 gtest_discover_tests(SaxParserTest)

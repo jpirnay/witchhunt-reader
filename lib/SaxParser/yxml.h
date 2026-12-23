@@ -137,6 +137,14 @@ yxml_ret_t yxml_parse(yxml_t*, int);
  * ended while in a comment or processing instruction. */
 yxml_ret_t yxml_eof(yxml_t*);
 
+/* Witch Reader addition (see yxml.c): take a run of plain element content or attribute-value bytes at once. Returns
+ * how many bytes of s it took; each would have been one yxml_parse() call returning a one-byte YXML_CONTENT
+ * (YXML_ATTRVAL) with that byte in data[]. */
+size_t yxml_contentrun(yxml_t*, const unsigned char* s, size_t n);
+size_t yxml_attrvalrun(yxml_t*, const unsigned char* s, size_t n);
+/* The rest of an element or attribute name; each byte would have been a yxml_parse() call returning YXML_OK. */
+size_t yxml_namerun(yxml_t*, const unsigned char* s, size_t n);
+
 #ifdef __cplusplus
 }
 #endif
