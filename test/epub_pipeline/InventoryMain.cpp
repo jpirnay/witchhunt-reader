@@ -20,10 +20,9 @@
 //
 // The heap side is HeapTrack's per-build window; the arena side is BuildArena's host-only trace
 // hooks (BUILD_ARENA_TRACE), kept as a shadow stack outside the arena. Addresses are written
-// relative to the executable's load base (dladdr), which is what addr2line takes.
+// relative to the executable's load base (heapTrackImageBase), which is what addr2line takes for
+// a Linux binary; inventory_report.py adds a Windows binary's preferred base back.
 #include <BuildArena.h>
-#include <dlfcn.h>
-#include <execinfo.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -92,9 +91,9 @@ void onAlloc(const BuildArena* arena, const size_t off, const size_t bytes, cons
     g_otherArenaBytes += bytes;
     return;
   }
-  heapTrackPause();  // backtrace() must not be counted, nor recurse into the profiler
+  heapTrackPause();  // the stack walk must not be counted, nor recurse into the profiler
   void* frames[6] = {};
-  const int depth = backtrace(frames, 6);
+  const int depth = heapTrackBacktrace(frames, 6);
   heapTrackResume();
   if (g_top >= kMaxEntries) {
     g_overflow = true;
@@ -156,6 +155,15 @@ void writeArena(std::FILE* f, const char* tag, const ArenaEntry* entries, const 
                  static_cast<unsigned long>(rel(e.frames[0])), static_cast<unsigned long>(rel(e.frames[1])),
                  static_cast<unsigned long>(rel(e.frames[2])), static_cast<unsigned long>(rel(e.frames[3])));
   }
+}
+
+// HeapTrack reads its options from the environment, once, at the first allocation it tracks.
+void setOption(const char* name, const char* value) {
+#if defined(_WIN32)
+  _putenv_s(name, value);
+#else
+  setenv(name, value, 1);
+#endif
 }
 
 std::set<int> parseSpines(const char* list) {
@@ -278,14 +286,11 @@ int main(const int argc, char** argv) {
   }
 
   // Attribute each heap allocation to the application frame above the allocator (HeapTrack.cpp).
-  setenv("HEAPTRACK_SKIP_ALLOCATORS", "1", 1);
+  setOption("HEAPTRACK_SKIP_ALLOCATORS", "1");
   // ...and keyed by (site, caller), so a shared helper is split per caller.
-  setenv("HEAPTRACK_SITE_BY_CALLER", "1", 1);
+  setOption("HEAPTRACK_SITE_BY_CALLER", "1");
 
-  Dl_info info{};
-  if (dladdr(reinterpret_cast<void*>(&main), &info) != 0 && info.dli_fbase != nullptr) {
-    g_base = reinterpret_cast<uintptr_t>(info.dli_fbase);
-  }
+  g_base = static_cast<uintptr_t>(heapTrackImageBase());
 
   auto& hooks = buildArenaTraceHooks();
   hooks.onAlloc = onAlloc;

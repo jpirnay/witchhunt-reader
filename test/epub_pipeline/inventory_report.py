@@ -8,25 +8,59 @@ touched (live bytes at build start, at the build's heap peak, at build end; allo
 the arena's contents at the arena's own peak and at the heap's peak, grouped by the code that made
 them. A site is named by its innermost frame in the repository's own sources (lib/, src/), with
 the next such frame up the inline chain / call stack as context.
+
+Runs on Linux and Windows. The addr2line on PATH is used unless ADDR2LINE names another (on Windows,
+MSYS2's: C:/msys64/ucrt64/bin/addr2line.exe).
 """
 import collections
 import os
 import re
+import struct
 import subprocess
 import sys
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SKIP_FILES = ("BuildArena.h", "HeapTrack.cpp", "InventoryMain.cpp", "Memory.h")
+# addr2line's location: a path (on Windows starting with a drive, "C:/..."), then the line, and
+# perhaps a discriminator.
+LOC = re.compile(r"(?P<path>.*):(?P<line>\d+|\?)(?: \(discriminator \d+\))?$")
+
+
+def norm(path):
+    return os.path.normcase(os.path.normpath(path))
+
+
+def image_base(binary):
+    """The preferred base of a PE (Windows) image: the tool writes addresses relative to where the
+    image was loaded, and addr2line wants them at that base. 0 for an ELF (Linux) binary, whose PIE
+    addresses addr2line takes as they are."""
+    with open(binary, "rb") as f:
+        head = f.read(4096)
+    if head[:2] != b"MZ":
+        return 0
+    pe = struct.unpack_from("<I", head, 0x3C)[0]
+    if head[pe : pe + 4] != b"PE\0\0":
+        return 0
+    opt = pe + 24  # past the signature and the 20-byte file header
+    magic = struct.unpack_from("<H", head, opt)[0]
+    if magic == 0x20B:  # PE32+
+        return struct.unpack_from("<Q", head, opt + 24)[0]
+    return struct.unpack_from("<I", head, opt + 28)[0]
 
 
 def symbolize(binary, addrs):
     """addr -> list of (function, file:line), innermost first."""
-    addrs = sorted({a for a in addrs if a and a != "0x0"})
+    addrs = sorted({int(a, 16) for a in addrs if a and a != "0x0"})
     out = {}
     if not addrs:
         return out
+    base = image_base(binary)
     proc = subprocess.run(
-        ["addr2line", "-e", binary, "-f", "-C", "-i", "-a"] + addrs, capture_output=True, text=True, check=False
+        [os.environ.get("ADDR2LINE", "addr2line"), "-e", binary, "-f", "-C", "-i", "-a"]
+        + [hex(a + base) for a in addrs],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     cur = None
     lines = proc.stdout.splitlines()
@@ -34,8 +68,7 @@ def symbolize(binary, addrs):
     while i < len(lines):
         line = lines[i]
         if re.fullmatch(r"0x[0-9a-f]+", line):
-            cur = "0x" + line[2:].lstrip("0") if line != "0x0" else "0x0"
-            cur = hex(int(line, 16))
+            cur = hex(int(line, 16) - base)
             out[cur] = []
             i += 1
             continue
@@ -50,15 +83,15 @@ def app_frames(chain):
     """Frames from our own sources, innermost first."""
     res = []
     for func, loc in chain:
-        path = loc.split(":")[0]
-        if not path.startswith(REPO):
+        m = LOC.match(loc)
+        if m is None or not norm(m["path"]).startswith(norm(REPO) + os.sep):
             continue
-        rel = os.path.relpath(path, REPO)
+        rel = os.path.relpath(m["path"], REPO).replace(os.sep, "/")
         if not (rel.startswith("lib/") or rel.startswith("src/")):
             continue
         if any(rel.endswith(s) for s in SKIP_FILES):
             continue
-        line = loc.split(":")[1].split(" ")[0] if ":" in loc else "?"
+        line = m["line"]
         short_func = re.sub(r"\(.*", "", func)
         res.append(f"{short_func} ({os.path.basename(rel)}:{line})")
     return res
@@ -125,6 +158,8 @@ def arena_table(sym, entries, title):
 
 def main():
     binary = sys.argv[1]
+    if not os.path.exists(binary) and os.path.exists(binary + ".exe"):
+        binary += ".exe"
     for path in sys.argv[2:]:
         d = parse(path)
         addrs = []

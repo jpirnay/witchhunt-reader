@@ -352,8 +352,8 @@ without a device. Build them with the host suite
   [--viewport=WxH]` (`test/epub_pipeline/InventoryMain.cpp`) records, per build, every heap site
   with its live bytes at the build's start, heap peak and end, and every arena allocation live at
   the arena's peak and at the heap's peak (`BuildArena` trace hooks, `BUILD_ARENA_TRACE`, host
-  only). `inventory_report.py <binary> <outDir>/spine_N.txt` symbolizes the records. Linux only (it
-  needs `dlfcn.h` and `execinfo.h`). Calibrate `--viewport` so the host paginates like the device
+  only). `inventory_report.py <binary> <outDir>/spine_N.txt` symbolizes the records, on Linux and on
+  64-bit Windows (MinGW). Calibrate `--viewport` so the host paginates like the device
   first (X3: 400 × 430 gave 183 / 145 pages against the device's 180 / 147, 2026-09-26).
 - `HeapPeakRegression` (ctest, `test/epub_pipeline/heap_peak_check.py`) runs the dump on six
   fixtures in both modes and fails when a heap-side peak rises more than 8 KB above
