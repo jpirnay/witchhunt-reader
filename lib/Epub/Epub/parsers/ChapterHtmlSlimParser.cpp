@@ -3038,7 +3038,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
     currentTextBlock->setTypography(typography_);
     currentTextBlock->setShapingLatch(&shapingDegradedAny_);
     currentTextBlock->setVertical(vertical_);
-    currentTextBlock->setParagraphIndent(paragraphIndent_);
+    currentTextBlock->setParagraphIndent(paragraphIndent_, typography_.defaultIndentEms);
   }
   splitKeptTokens_ = 0;  // a new block has had no split
   applySplitCapacity();

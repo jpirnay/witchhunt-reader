@@ -45,6 +45,10 @@ struct BlockStyle {
   int16_t paddingRight = 0;   // treated same as margin for rendering
   int16_t textIndent = 0;
   bool textIndentDefined = false;  // true if text-indent was explicitly set in CSS
+  // The indent above is the reader's default for a block whose book set none (ParsedText::applyParagraphIndent), not
+  // the book's. A table or a rule leaves the paragraph before it as an empty block, and the paragraph after it, which
+  // merges into that, takes its own default: a list item's is not a paragraph's. Parse-time only, NOT serialised.
+  bool textIndentIsDefault = false;
   // The indent came from margin-left on an inline span (one poem line drawn indented), and gives
   // way before the line does: see ParsedText::layoutAndExtractLines.
   bool textIndentYields = false;
@@ -154,7 +158,7 @@ struct BlockStyle {
       combinedBlockStyle.textIndent = child.textIndent;
       combinedBlockStyle.textIndentDefined = true;
       combinedBlockStyle.textIndentYields = child.textIndentYields;
-    } else {
+    } else if (!textIndentIsDefault) {
       combinedBlockStyle.textIndent = textIndent;
       combinedBlockStyle.textIndentDefined = textIndentDefined;
       combinedBlockStyle.textIndentYields = textIndentYields;

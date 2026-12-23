@@ -1791,6 +1791,8 @@ void ParsedText::runLayoutPass(
   // The CJK grid (spec 5.5): a Chinese or Japanese book's text width rounds down to whole ems of the block's font,
   // half the cut on each side, so pure CJK lines fill exactly and characters line up in columns. A first-line
   // indent rounds down to whole ems, at least one; a block with none keeps none. Floats keep their own width.
+  // The indent's ems were made from the ascender (applyParagraphIndent, BlockStyle::fromCssStyle), so they are counted
+  // in it: in a font whose ascender is less than a character, 2 em of it hold only one whole character.
   gridInset_ = 0;
   if (typography_.wholeEmGrid && blockStyle.floatZoneCount == 0) {
     const int em = cjkEm(renderer, fontId, EpdFontFamily::REGULAR, blockStyle.fontSizeMultiplier);
@@ -1798,7 +1800,10 @@ void ParsedText::runLayoutPass(
       const int gridWidth = pageWidth - pageWidth % em;
       gridInset_ = static_cast<int16_t>((pageWidth - gridWidth) / 2);
       pageWidth = gridWidth;
-      if (firstLineIndent > 0) firstLineIndent = std::max(em, firstLineIndent - firstLineIndent % em);
+      if (firstLineIndent > 0) {
+        const int indentEm = std::max(1, blockStyle.fontSizeMultiplier.apply(renderer.getFontAscenderSize(fontId)));
+        firstLineIndent = std::max(1, firstLineIndent / indentEm) * em;
+      }
     }
   }
 
@@ -2793,7 +2798,7 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
 
   IndentInputs in;
   // A CSS text-indent, 0 included, is laid out by extractLine() through firstLineIndent.
-  in.bookDefined = blockStyle.textIndentDefined;
+  in.bookDefined = blockStyle.textIndentDefined && !blockStyle.textIndentIsDefault;
   in.bookPx = blockStyle.textIndent;
   in.spanIndent = blockStyle.textIndentYields;
   // A block created by an inline <br> (or a kept line feed) is the next line of the SAME paragraph, so it gets no
@@ -2810,6 +2815,8 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
   // An image or a drop cap beside the text already sets the paragraph apart.
   in.besideFloat = blockStyle.floatZoneCount > 0;
   in.extraParagraphSpacing = extraParagraphSpacing;
+  in.defaultEms = defaultIndentEms_;
+  in.opensWithIdeographicSpace = firstCodepointPastControls(words.front().c_str()) == 0x3000;
   // One em in pixels: the font's ascender at the block's size, the typographic convention for a
   // paragraph indent. A pixel indent rather than an injected U+2003 (em space), which caused
   // glyph-miss overhead on every page when the active font doesn't contain that codepoint.
@@ -2817,6 +2824,7 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
   const ResolvedIndent indent = resolveParagraphIndent(paragraphIndent_, in, oneEm);
   blockStyle.textIndent = indent.px;
   blockStyle.textIndentDefined = indent.defined;
+  blockStyle.textIndentIsDefault = indent.defined && !in.bookDefined;
 }
 
 void ParsedText::applyBionicReadingTransform() {

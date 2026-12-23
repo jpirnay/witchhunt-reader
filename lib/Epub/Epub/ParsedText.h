@@ -445,6 +445,7 @@ class ParsedText {
   bool vertical_ = false;  // see setVertical
   // The reader's Paragraph Indent (ParagraphIndent): see setParagraphIndent.
   uint8_t paragraphIndent_ = static_cast<uint8_t>(ParagraphIndent::FromBook);
+  uint8_t defaultIndentEms_ = 1;
   bool extraParagraphSpacing;
   bool hyphenationEnabled;
   bool bionicReadingEnabled;
@@ -719,9 +720,13 @@ class ParsedText {
   void setTypography(const TypographyProfile& typography) { typography_ = typography; }
   // Measure words as a column runs them (a vertical section's). Survives reset(): it is the section's.
   void setVertical(bool vertical) { vertical_ = vertical; }
-  // The reader's Paragraph Indent, a stored ParagraphIndent. Survives reset(): it is the section's. A table cell's
-  // text never takes it, so a cell keeps Book's Style.
-  void setParagraphIndent(const uint8_t indent) { paragraphIndent_ = indent; }
+  // The reader's Paragraph Indent, a stored ParagraphIndent, and the ems Book's Style falls back on
+  // (TypographyProfile::defaultIndentEms). Survives reset(): both are the section's. A table cell's text never takes
+  // them, so a cell keeps Book's Style and its one em.
+  void setParagraphIndent(const uint8_t indent, const uint8_t defaultEms) {
+    paragraphIndent_ = indent;
+    defaultIndentEms_ = defaultEms;
+  }
   // Whether the line breaker may split this block's words at hyphenation points. Per block, not per book: a heading
   // never hyphenates. Survives reset(); the parser sets it for every block it starts (ChapterHtmlSlimParser::
   // blockHyphenates).

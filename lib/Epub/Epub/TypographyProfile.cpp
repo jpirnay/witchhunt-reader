@@ -27,6 +27,7 @@ TypographyProfile TypographyProfile::forLanguage(const std::string& tag) {
     p.wholeEmGrid = true;
     p.verticalAllowed = true;
     p.cjkRepertoire = true;
+    if (region != CjkRegion::Japanese) p.defaultIndentEms = 2;
   } else if (region == CjkRegion::Korean) {
     // Korean spaces its words and uses Western punctuation (KLREQ): the Simplified Chinese table only meets
     // the rare CJK mark, and there is no grid and no CJK-Latin gap.
