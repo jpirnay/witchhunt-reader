@@ -713,6 +713,43 @@ TEST_F(VerticalLayout, ACentredMarkPushedInShiftsByHalf) {
   EXPECT_EQ((std::vector<int16_t>{0, 16, 28, 44, 56, 72, 84, 100}), horizontal[0].xpos);
 }
 
+// A book tagged only "zh" is set as Traditional Chinese down its columns and as Simplified Chinese across its lines
+// (TypographyProfile::forColumns, #1209): the case above lays out vertically as the zh-Hant book does, centred marks
+// and push-in by the Traditional Chinese table, and horizontally as a zh-Hans book does.
+TEST_F(VerticalLayout, AnUntaggedChineseBookIsTraditionalInColumns) {
+  const auto book = [&](const std::string& language) {
+    return writeBook("",
+                     document("<p>字、字、字、字。字</p>", " xml:lang=\"" + language + "\" lang=\"" + language + "\""),
+                     "", language);
+  };
+  pipeline_harness::Profile on = profileOf(VerticalText::On, 460, 112);
+  pipeline_harness::Profile off = profileOf(VerticalText::Off, 112, 460);
+  on.hyphenationEnabled = true;
+  off.hyphenationEnabled = true;
+  const auto same = [](const std::vector<LaidOutLine>& a, const std::vector<LaidOutLine>& b, const char* what) {
+    ASSERT_EQ(a.size(), b.size()) << what;
+    for (size_t i = 0; i < a.size(); ++i) {
+      EXPECT_EQ(a[i].marks, b[i].marks) << what << ", line " << i;
+      EXPECT_EQ(a[i].words, b[i].words) << what << ", line " << i;
+      EXPECT_EQ(a[i].xpos, b[i].xpos) << what << ", line " << i;
+    }
+  };
+
+  const std::string zh = book("zh");
+  const std::string hant = book("zh-Hant");
+  const std::string hans = book("zh-Hans");
+  const std::vector<LaidOutLine> zhDown = laidOutLines(zh, zh + ".on", on);
+  ASSERT_FALSE(zhDown.empty());
+  EXPECT_TRUE(zhDown[0].vertical);
+  EXPECT_EQ(ColumnMarks::Centred, zhDown[0].marks);
+  same(zhDown, laidOutLines(hant, hant + ".on", on), "zh down a column, as zh-Hant");
+  // Under the Simplified Chinese table the column differs: the marks there halve, not shrink by a quarter.
+  const std::vector<LaidOutLine> hansDown = laidOutLines(hans, hans + ".on", on);
+  ASSERT_FALSE(hansDown.empty());
+  EXPECT_NE(zhDown[0].xpos, hansDown[0].xpos);
+  same(laidOutLines(zh, zh + ".off", off), laidOutLines(hans, hans + ".off", off), "zh across a line, as zh-Hans");
+}
+
 namespace {
 // Tate-chu-yoko: `all` on one class, `digits 2` on another.
 constexpr const char* kCombineCss = ".tcy { text-combine-upright: all } .d2 { text-combine-upright: digits 2 }\n";

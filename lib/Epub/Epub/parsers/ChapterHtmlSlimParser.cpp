@@ -1089,9 +1089,16 @@ ChapterHtmlSlimParser::FlowEntry ChapterHtmlSlimParser::openFlow() const {
 void ChapterHtmlSlimParser::decideFrame(const CssWritingMode rootMode) {
   frameDecided_ = true;
   vertical_ = FlowContext::verticalFor(verticalRequest_, rootMode, pageProgression_);
-  if (vertical_) std::swap(viewportWidth, viewportHeight);
+  if (vertical_) {
+    std::swap(viewportWidth, viewportHeight);
+    // A bare "zh" book is set as Traditional Chinese down its columns (TypographyProfile::forColumns).
+    typography_ = typography_.forColumns();
+  }
   // The block setup() opened before <body> measures as the section does.
-  if (currentTextBlock) currentTextBlock->setVertical(vertical_);
+  if (currentTextBlock) {
+    currentTextBlock->setTypography(typography_);
+    currentTextBlock->setVertical(vertical_);
+  }
   LOG_INF("EHP", "Section set %s (request %u, root %u, ppd %u)", vertical_ ? "vertical-rl" : "horizontal-tb",
           static_cast<unsigned>(verticalRequest_), static_cast<unsigned>(rootMode),
           static_cast<unsigned>(pageProgression_));

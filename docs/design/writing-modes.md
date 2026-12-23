@@ -100,7 +100,8 @@ Vertical text is a horizontal layout in the turned frame (step 3, #577); step 4 
   through the cell's centre or centred: a Simplified Chinese font draws them in the left of a horizontal cell and its
   vertical forms in the right half (Noto Sans CJK SC: ！ from x 186-314 to 660-788 of 1000; mirrored, 686-814), a
   Traditional Chinese or Japanese font centres them, which mirroring keeps; a Japanese or Korean column leaves them
-  where the font draws them. An upright ：； is mirrored into the right half of its
+  where the font draws them. A book tagged only `zh` is Traditional Chinese down its columns
+  (`TypographyProfile::forColumns`). An upright ：； is mirrored into the right half of its
   cell, or centred in Traditional Chinese, and both move along the column by the shift that reflects ：, as Noto Sans
   CJK SC's vertical forms move both by one shift: reflected by its own ink, ；'s tail below the baseline would lift its
   dot out of the cell. A line keeps its marks in the cache (`TextBlock::columnMarks`: Centred in the flags byte's bit 3,
