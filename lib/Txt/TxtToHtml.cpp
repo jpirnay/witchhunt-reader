@@ -47,7 +47,9 @@ void TxtHtmlWriter::text(const uint32_t cp) {
   if (txtIsBlank(cp)) {
     if (!lineHasText_) {
       lineIndented_ = true;
-    } else if (titlePending_) {  // one space, as in txtTitle()
+      if (cp != 0x3000 || options_.shape != TxtShape::Lines || titlePending_) return;
+    }
+    if (titlePending_) {  // one space, as in txtTitle()
       space_[0] = ' ';
       spaceLength_ = 1;
     } else if (spaceLength_ + length <= space_.size()) {

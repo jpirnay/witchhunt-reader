@@ -23,8 +23,9 @@ inline constexpr std::string_view kTxtHtmlEnd = "</body></html>\n";
 
 // Writes a range of a plain text file (a TxtSpine) as one HTML document: a <p> for each paragraph, an <h2> for the
 // heading, which reads as TxtSpine::title does. What comes out is valid UTF-8 whatever goes in (txtShown); a NUL is
-// dropped, as the section build stops at one. The space at the ends of a line goes: the indent is the profile's
-// (TypographyProfile).
+// dropped, as the section build stops at one. The space at the ends of a line goes, as the indent is the profile's
+// (TypographyProfile), but for the U+3000 typed before a paragraph that is one line: without it a Chinese book has no
+// indent while Extra Paragraph Spacing is on, and with it the profile adds none (docs/future_work/txt-pipeline.md).
 //
 // In a wrapped file the lines of a paragraph stay lines, and the segment-break rule (#497) makes each break a space or
 // nothing. A paragraph begins after a blank line, at a line that starts with space, and at a heading.

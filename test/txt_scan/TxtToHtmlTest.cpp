@@ -92,10 +92,16 @@ TEST(TxtToHtml, LineEnds) {
 }
 
 TEST(TxtToHtml, SpaceAtTheEndsOfALineGoes) {
-  EXPECT_EQ(html(" \t　Alpha  bravo 　\n"), "<p>Alpha  bravo</p>\n");
+  EXPECT_EQ(html(" \tAlpha  bravo 　\n"), "<p>Alpha  bravo</p>\n");
   EXPECT_EQ(html("\xEF\xBB\xBF"
                  "Alpha"),
             "<p>Alpha</p>\n");
+}
+
+TEST(TxtToHtml, TheIdeographicSpaceBeforeAParagraphStays) {
+  EXPECT_EQ(html("　　雨下了。\n　　\n 　\t　他走了。　\n"), "<p>　　雨下了。</p>\n<p>　　他走了。</p>\n");
+  EXPECT_EQ(html("　　第一章\n　　內文\n", kTitled), "<h2>第一章</h2>\n<p>　　內文</p>\n");
+  EXPECT_EQ(html("　　雨下\n了。\n", kWrapped), "<p>雨下\n了。</p>\n") << "there it only tells a paragraph's start";
 }
 
 TEST(TxtToHtml, MarkupIsText) {

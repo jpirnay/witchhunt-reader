@@ -148,8 +148,10 @@ A file is wrapped when the width nine lines in ten keep to is 60 to 100 columns 
 lines with text. A wrong "hard-wrapped" runs poems together, so when in doubt it keeps lines: verse is as even as wrapped
 prose, but narrower. Verse of 60 columns or more would still be joined.
 
-**Leading whitespace,** U+3000 included, is stripped at a paragraph start in CJK text, as the indent comes from the profile.
-Latin text loses it too: upstream turns leading spaces into NBSP, which would add to our own indent.
+**Leading whitespace** is stripped at a paragraph start, as the indent comes from the profile, but for the U+3000 of a file
+whose lines are paragraphs: the profile's own indent needs Extra Paragraph Spacing off, so by default the text would have
+none. A fixed Paragraph Indent adds to it, as in an EPUB that types them.
+Latin text loses its spaces: upstream turns leading spaces into NBSP, which would add to our own indent.
 
 **Indent.** Under the default Paragraph Indent, Book's Style (`ParagraphIndent::FromBook`, #717), a `<p>` with no CSS
 gets the language's default, 2 em in Chinese and 1 em elsewhere (`TypographyProfile::defaultIndentEms`), and only with
@@ -368,7 +370,5 @@ Each is its own plan and PR.
 - Whether a custom TXT font size carries over.
 - Bookmarks: convert or drop (converting is cheap now, under "Reading state").
 - The size cap and the shape rule: first guesses, to set on real files.
-- U+3000 typed at the start of a paragraph: kept or stripped. With Extra Paragraph Spacing on, the default, a Chinese TXT
-  has no first-line indent.
 - Is there a test file set? All detection so far used text re-encoded from our EPUBs. Real GBK, Big5 and Shift-JIS novels from
   the wild would test both the converter and the heading table.
