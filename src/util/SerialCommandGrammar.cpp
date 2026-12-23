@@ -191,6 +191,21 @@ bool parseBenchTap(std::string_view arg, uint32_t& fx, uint32_t& fy, int& holdMs
   return true;
 }
 
+bool parseBenchLight(std::string_view arg, int& percent, int& warmth) {
+  const auto percentage = [](const std::string_view word, int& out) {
+    return !word.empty() && word[0] >= '0' && word[0] <= '9' && parseInt(word, out) && out <= 100;
+  };
+  int level = 0;
+  if (!percentage(takeWord(arg), level)) return false;
+  int warm = -1;
+  const std::string_view second = takeWord(arg);
+  if (!second.empty() && !percentage(second, warm)) return false;
+  if (!takeWord(arg).empty()) return false;
+  percent = level;
+  warmth = warm;
+  return true;
+}
+
 namespace {
 // "<key>=<a>" or "<key>=<a>,<b>"; `numbers[1]` keeps its value when there is no second number.
 bool parseKeyedPair(const std::string_view arg, const std::string_view wantedKey, int (&numbers)[2]) {

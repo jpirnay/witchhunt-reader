@@ -687,7 +687,7 @@ above the touch driver, so it cannot show a fault in the driver itself.
 ```
 CMD:KEY <CONFIRM|BACK|HOME|NEXT|PREV>
 CMD:TAP <fx> <fy> [<ms>]
-CMD:LIGHT <percent>
+CMD:LIGHT <percent> [<warmth>]
 ```
 
 CrossPoint's names for a key press, a touch and the light level (crosspoint-reader#4678), which Justin Mitchell's
@@ -707,8 +707,10 @@ failure.
   hold of 500 ms or more (the SDK's long-press time) is `TOUCH`'s `:LONG`; a shorter one, or none, is a tap.
   `TAP_ERR` on a board without a touch panel (the X3/X4 build), and for anything but two fractions and an optional
   whole number of milliseconds.
-- `LIGHT` sets the frontlight's level, 0 for off. Not saved: the settings keep the reader's own level, and the next
-  boot restores it. `LIGHT_ERR` on a board without a frontlight, and for anything but a whole number from 0 to 100.
+- `LIGHT` sets the frontlight's level, 0 for off, and with a second number the warm share of a warm/cool light, 0
+  cool to 100 warm (this fork's addition; the bench tools send the level alone). Not saved: the settings keep the
+  reader's own level and warmth, and the next boot restores them. `LIGHT_ERR` on a board without a frontlight, for a
+  warmth on a board without a warm light, and for anything but one or two whole numbers from 0 to 100.
 
 ### Logging: `LOG`
 
