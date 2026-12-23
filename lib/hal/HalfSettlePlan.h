@@ -15,10 +15,17 @@
 // splash's displayBuffer() HALF got before; a Dark Mode wake also ships its page through displayBuffer(). The
 // light-mode wake starts its page with triggerDisplay(), which never comes here: its pass is the driver's own initial
 // sync. Design: docs/superpowers/specs/2026-12-02-refresh-policy-design.md, 6.4.
+//
+// `everyHalf` (the Thorough full refresh setting) gives every such HALF the full sync and one pass, as up to 2.55. On
+// one reporter's X3 (#1180) the plain `_half` left whites darkening and mottling that only the full sync cleared. On
+// the owner's X3, at 20 C from a rested panel, ten plain `_half` refreshes moved the panel's measured VCOM by 6 steps
+// (0.3 V) and thirty full syncs by none (2026-12-23). The reader's pages ship through the trigger paths, which never
+// come here, so its cleans stay the plain `_half`, as in 2.55.
 namespace HalfSettlePlan {
 
-constexpr uint8_t halfSettlePasses(const bool isHalf, const bool firstSinceBegin, const uint8_t requested) {
-  const uint8_t own = (isHalf && firstSinceBegin) ? 1 : 0;
+constexpr uint8_t halfSettlePasses(const bool isHalf, const bool firstSinceBegin, const bool everyHalf,
+                                   const uint8_t requested) {
+  const uint8_t own = (isHalf && (firstSinceBegin || everyHalf)) ? 1 : 0;
   return requested > own ? requested : own;
 }
 

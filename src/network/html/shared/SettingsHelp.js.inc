@@ -57,6 +57,7 @@ const SETTINGS_HELP = {
     "showBusyIndicator": "Shows an hourglass when a press starts a slow screen change, like opening a book. Only on panels that refresh while the next screen is prepared, and not in Dark Mode, where every panel waits for its refresh.",
     "refreshFrequencyPages": "Pages' worth of change between cleaning refreshes, in menus as in books; menus clean when you change screen or tab. 0 means never.",
     "halfRefreshAfterImagePage": "Does an extra refresh after a page with pictures, to clear the shadow they leave. Not after pictures shown in Black & White. Off by default on the BOOX Picco, whose refresh flashes the page black.",
+    "thoroughFullRefresh": "X3 only. Menus and screen changes clean the screen with the panel's thorough refresh, the one sleep screens and Repair Screen use: about 2.2 s instead of 0.7 s. Turn it on if whites darken or turn blotchy after a while and only Repair Screen or sleep clears them. The cleans while you read stay as they are.",
     "fadingFix": "Stops the page fading in direct sunlight on white X4 models.",
     "frontlightOn": "Switches the reading light on or off; brightness and warmth are set on the device.",
     "frontlightRestoreOnWake": "Whether waking turns the light back on; brightness and warmth are always remembered.",

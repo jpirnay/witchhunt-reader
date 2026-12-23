@@ -2559,6 +2559,7 @@ void loop() {
   powerManager.serviceGaugeCapacityLoad();
 
   renderer.setFadingFix(SETTINGS.fadingFix);
+  display.setThoroughHalfRefresh(SETTINGS.thoroughFullRefresh != 0);
   renderer.setTextDarkness(SETTINGS.textDarkness);
   // Extra clearance from the panel edge, on top of the board profile's own inset. Pushed here
   // rather than once at boot so the Settings screen takes effect on the next render.

@@ -61,6 +61,9 @@ enum class SettingRequires : uint8_t {
   // A panel whose driver returns while its waveform runs (HalDisplay::panelRefreshesAsync), so a frame can be shown
   // without holding up the work that follows it. Asked of the driver, which is chosen at boot.
   AsyncRefreshPanel,
+  // A panel with a full sync beside its plain half refresh (HalCapabilities::panelNeedsHalfRefreshSettle), so the
+  // Thorough full refresh is a real choice. A property of the controller the board profile names.
+  ThoroughRefreshPanel,
 };
 
 enum class SettingAction : uint8_t {

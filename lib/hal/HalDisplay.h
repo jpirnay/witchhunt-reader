@@ -5,6 +5,8 @@
 #include <GrayLevelPlan.h>
 #include <StandingLend.h>
 
+#include <atomic>
+
 class HalDisplay {
  public:
   // Constructor with pin configuration
@@ -113,6 +115,9 @@ class HalDisplay {
   // runs the full sync with `settlePasses` `_normal` passes instead of its plain mode, and consumes the request.
   // No-op on other panels, and for 0 passes.
   void requestResync(uint8_t settlePasses = 0);
+  // The Thorough full refresh setting: on the X3 every HALF through displayBuffer() / refreshDisplay() runs the full
+  // sync and one pass, not the plain `_half` (HalfSettlePlan::halfSettlePasses). No effect on other panels.
+  void setThoroughHalfRefresh(bool enabled) { thoroughHalfRefresh.store(enabled, std::memory_order_relaxed); }
 
   // Dark mode: the panel shows every frame inverted, white on black. The frame buffers keep their
   // colours and nothing draws differently; the SDK inverts each frame on its way to the panel and
@@ -442,6 +447,8 @@ class HalDisplay {
   // Given when the start that startBesideCard() began is through; null when begin() starts the panel itself.
   SemaphoreHandle_t startedBesideCard = nullptr;
   uint8_t pendingX3SettlePasses = 0;
+  // Set from the loop task every tick, read by whichever task refreshes.
+  std::atomic<bool> thoroughHalfRefresh{false};
   // The refresh count when begin() ran: a refresh that finds it unchanged is the first since begin().
   uint32_t panelSeqAtBegin = 0;
   // Arms the X3's full sync for the refresh displayBuffer() / refreshDisplay() is about to start, when it is owed
