@@ -184,6 +184,14 @@ static bool isHtmlVoidElement(const char* name) {
   return false;
 }
 
+// The bytes the void-tag scanner (SaxParser::feed) takes into a start tag's name.
+static bool isTagNameByte(const uint8_t c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == ':';
+}
+
+// The bytes yxml takes into a name (yxml_isName): a name run can follow one.
+static bool isYxmlNameByte(const uint8_t c) { return isTagNameByte(c) || c == '.' || c >= 0x80; }
+
 static void flushChar(SaxParserImpl* impl) {
   if (impl->charCb && impl->charLen > 0) {
     impl->charCb(impl->userData, impl->charBuf, static_cast<int>(impl->charLen));
@@ -477,9 +485,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       return true;
     }
     if (impl->tagScan == TagScan::kName) {
-      const bool isNameChar = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' ||
-                              c == '_' || c == ':';
-      if (isNameChar) {
+      if (isTagNameByte(c)) {
         if (impl->tagNameLen < kElemNameLen - 1) impl->tagNameBuf[impl->tagNameLen++] = static_cast<char>(c);
         return true;
       }
@@ -522,15 +528,16 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
   // ---------------------------------------------------------------------------
   // Plain runs
   //
-  // Most bytes of a book are text, and most of a TOC's are indentation and attribute values. Byte by byte each costs a
-  // pass through the pre-processors below, a yxml_parse() call and a dispatch. Once yxml has answered one byte with
-  // text or an attribute value, the bytes up to the next one that matters (markup, a reference, a quote, a '\r') are
-  // taken whole: yxml counts them in one call (yxml_contentrun / yxml_attrvalrun) and they are copied as one.
+  // Most bytes of a book are text, and most of a TOC's are names, indentation and attribute values. Byte by byte each
+  // costs a pass through the pre-processors below, a yxml_parse() call and, for text, a dispatch. Once yxml has taken
+  // one byte of text, of an attribute value or of a name, the bytes up to the next one that matters (markup, a
+  // reference, a quote, a '\r', the end of the name) are taken whole: yxml counts them in one call
+  // (yxml_contentrun / yxml_attrvalrun / yxml_namerun) and they are copied as one.
   //
   // The callbacks see what they saw byte by byte: text is never taken past the byte whose arrival flushes the char
   // buffer, so a charCb that calls stop() there stops at the same byte. Nothing else can fire inside a run.
   // ---------------------------------------------------------------------------
-  enum class Run : uint8_t { kNone, kText, kValue };
+  enum class Run : uint8_t { kNone, kText, kValue, kName };
   auto takePlainRun = [&](const Run kind, const uint8_t* s, const size_t avail) -> size_t {
     using TagScan = SaxParserImpl::TagScan;
     if (impl->entityLen != 0 || impl->voidCloseName[0] != '\0') return 0;  // a pre-processor holds bytes back
@@ -569,6 +576,31 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
           a.valueLen += take;
           a.value[a.valueLen] = '\0';
           if (run > take) impl->truncFlags |= SaxParser::kTruncAttrValue;
+        }
+        return run;
+      }
+      case Run::kName: {
+        // The void-tag scanner keeps a start tag's name, by a narrower rule than yxml's: the run ends where the
+        // scanner's name does. In the tag's body (an attribute name) it only notes that no byte is a '/'; end tags it
+        // does not read.
+        const bool scannerName = impl->voidRepairEnabled && impl->tagScan == TagScan::kName;
+        if (impl->voidRepairEnabled &&
+            (impl->tagScan == TagScan::kPendingKind || (impl->tagScan == TagScan::kBody && impl->tagQuote != 0))) {
+          return 0;
+        }
+        size_t limit = avail;
+        if (scannerName) {
+          limit = 0;
+          while (limit < avail && isTagNameByte(s[limit])) ++limit;
+        }
+        const size_t run = yxml_namerun(&impl->x, s, limit);
+        if (run == 0) return 0;
+        if (scannerName) {
+          for (size_t k = 0; k < run && impl->tagNameLen < kElemNameLen - 1; ++k) {
+            impl->tagNameBuf[impl->tagNameLen++] = static_cast<char>(s[k]);
+          }
+        } else if (impl->voidRepairEnabled && impl->tagScan == TagScan::kBody) {
+          impl->tagPrevSlash = false;
         }
         return run;
       }
@@ -739,7 +771,10 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     // In content-heavy XHTML, YXML_CONTENT fires on almost every byte of text;
     // in structural XML, YXML_OK dominates.
     yxml_ret_t r = yxml_parse(&impl->x, static_cast<int>(c));
-    if (r == YXML_OK) continue;
+    if (r == YXML_OK) {
+      if (isYxmlNameByte(c)) pending = Run::kName;  // a name's first byte, or one a run stopped short of
+      continue;
+    }
     if (r == YXML_CONTENT) {
       pending = Run::kText;
       if (impl->inOpeningTag) {

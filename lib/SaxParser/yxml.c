@@ -1048,4 +1048,32 @@ size_t yxml_attrvalrun(yxml_t* x, const unsigned char* s, size_t n) {
   return i;
 }
 
+/* The rest of a name after its first byte: an element's in its start tag or end tag, or an attribute's. yxml_parse()
+ * answers each such byte with YXML_OK: it pushes it onto the stack (a start tag, an attribute) or checks it against
+ * the name of the element being closed. The run ends before the first byte that is no name byte, would overflow the
+ * stack, or differs from the element's name: yxml_parse() then reports what it does. */
+size_t yxml_namerun(yxml_t* x, const unsigned char* s, size_t n) {
+  size_t i = 0;
+  if (x->ignore) return 0;
+  if (x->state == YXMLS_elem0 || x->state == YXMLS_attr0) {
+    for (; i < n; i++) {
+      const unsigned ch = s[i];
+      if (!yxml_isName(ch) || x->stacklen + 1 >= x->stacksize) break;
+      x->stack[x->stacklen++] = (unsigned char)ch;
+    }
+    if (i) x->stack[x->stacklen] = 0;
+  } else if (x->state == YXMLS_etag1) {
+    for (; i < n; i++) {
+      const unsigned ch = s[i];
+      if (!yxml_isName(ch) || *(unsigned char*)x->elem != ch) break;
+      x->elem++;
+    }
+  } else {
+    return 0;
+  }
+  x->total += i; /* name bytes hold no line end */
+  x->byte += i;
+  return i;
+}
+
 /* vim: set noet sw=4 ts=4: */

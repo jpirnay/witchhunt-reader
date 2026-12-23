@@ -928,7 +928,7 @@ namespace {
 
 // Feeds `s` to a fresh yxml byte by byte from `prefix`, then the same bytes to another one as one run after the
 // prefix, and checks that both end alike.
-enum class RunKind { kContent, kAttribute };
+enum class RunKind { kContent, kAttribute, kName };
 
 void expectRunMatchesBytes(const std::string& prefix, const std::string& s, const RunKind kind, const size_t want) {
   alignas(8) unsigned char stackA[256];
@@ -944,19 +944,28 @@ void expectRunMatchesBytes(const std::string& prefix, const std::string& s, cons
     ASSERT_GE(yxml_parse(&b, ch), YXML_OK);
   }
   const auto* bytes = reinterpret_cast<const unsigned char*>(s.data());
-  const size_t run =
-      kind == RunKind::kAttribute ? yxml_attrvalrun(&b, bytes, s.size()) : yxml_contentrun(&b, bytes, s.size());
+  const size_t run = kind == RunKind::kAttribute ? yxml_attrvalrun(&b, bytes, s.size())
+                     : kind == RunKind::kName    ? yxml_namerun(&b, bytes, s.size())
+                                                 : yxml_contentrun(&b, bytes, s.size());
   ASSERT_EQ(run, want) << s;
   for (size_t i = 0; i < run; ++i) {
-    ASSERT_EQ(yxml_parse(&a, s[i]), kind == RunKind::kContent ? YXML_CONTENT : YXML_ATTRVAL) << "byte " << i;
-    ASSERT_EQ(a.data[0], s[i]);
-    ASSERT_EQ(a.data[1], '\0');
+    switch (kind) {
+      case RunKind::kContent:
+      case RunKind::kAttribute:
+        ASSERT_EQ(yxml_parse(&a, s[i]), kind == RunKind::kContent ? YXML_CONTENT : YXML_ATTRVAL) << "byte " << i;
+        ASSERT_EQ(a.data[0], s[i]);
+        ASSERT_EQ(a.data[1], '\0');
+        break;
+      case RunKind::kName:
+        ASSERT_EQ(yxml_parse(&a, s[i]), YXML_OK) << "byte " << i;
+        break;
+    }
   }
   EXPECT_EQ(b.total, a.total);
   EXPECT_EQ(b.byte, a.byte);
   EXPECT_EQ(b.line, a.line);
   EXPECT_EQ(b.state, a.state);
-  if (run > 0) {
+  if (run > 0 && kind != RunKind::kName) {
     EXPECT_EQ(std::string(b.data), std::string(a.data));
   }
   EXPECT_EQ(b.stacklen, a.stacklen);
@@ -994,6 +1003,18 @@ TEST(SaxParser, AnAttributeRunCountsLikeTheBytesItTakes) {
   expectRunMatchesBytes("<a x=\"", "a<b\"/>", RunKind::kAttribute, 1);
   expectRunMatchesBytes("<a x=", "\"v\"/>", RunKind::kAttribute, 0);  // before the quote: not in a value yet
   expectRunMatchesBytes("<a>", "text", RunKind::kAttribute, 0);
+}
+
+TEST(SaxParser, ANameRunCountsAndKeepsLikeTheBytesItTakes) {
+  expectRunMatchesBytes("<n", "avPoint id=\"1\"/>", RunKind::kName, 7);
+  expectRunMatchesBytes("<a i", "d.x:y-z_1=\"1\"/>", RunKind::kName, 9);  // attribute name
+  expectRunMatchesBytes("<ab><c/></a", "b>", RunKind::kName, 1);          // end tag, checked against <ab>
+  expectRunMatchesBytes("<ab></a", "x>", RunKind::kName, 0);              // yxml reports the mismatch
+  expectRunMatchesBytes("<abc></a", "b>", RunKind::kName, 1);             // too short: yxml reports it at '>'
+  expectRunMatchesBytes("<a", "\xC3\xA9t\xC3\xA9>x</a\xC3\xA9t\xC3\xA9>", RunKind::kName, 5);
+  expectRunMatchesBytes("<a>", "text", RunKind::kName, 0);  // not in a name
+  // A name that fills the 256-byte stack: the run stops where a byte would overflow it, and yxml reports that.
+  expectRunMatchesBytes("<a", std::string(300, 'b') + ">", RunKind::kName, 253);
 }
 
 namespace {
