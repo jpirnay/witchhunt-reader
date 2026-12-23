@@ -43,7 +43,7 @@ to about 2.4 s on the X3.
 | #1213 | The X3's chapter build runs through page 1's refresh | X3: open to `BUILD_DONE` 5,606–5,759 → 5,035–5,061 ms (−570 ms) |
 | SDK #60, #1217 | The X3's build runs through the 200 ms settle and the gray waveform | X3: section build 3,912–3,976 → 3,505–3,527 ms (−430 ms) |
 | #1221 | A paragraph is scanned for a script only where its bytes went in (`ScriptBytes`) | X3: section build 3,937–3,961 → 3,780–3,833 ms (−140 ms) |
-| #1222 (open on 2026-12-23) | The word cache reads and compares its 64-bit hash in 32-bit halves | Murphy: section build 3,657–3,681 → 3,568–3,587 ms (−90 ms); X3 not run |
+| #1222 | The word cache reads and compares its 64-bit hash in 32-bit halves | X3 not run. Murphy: section build 3,657–3,681 → 3,568–3,587 ms, but the S3 build had no ROM shift calls to remove and nearly every function moved, so that figure is most likely code placement, not this change |
 
 ## Where the chapter build's time goes now
 
@@ -78,8 +78,11 @@ No function takes more than about 4% of the build. What is left is spread out: e
 - **Dev builds walk the heap on a reader open** (about 100 ms, `LOG_LEVEL` 2 and up). Release builds do not.
 - **Rank by the device profile, never by a host benchmark.** #1212 made the tokenizer 2.7× faster on the host and saved
   2.5% on the X3, because the tokenizer is about 3% of the device's time.
-- **Profile shares have read low for byte-level fixes.** #1221's functions took 44 ms in the profile and the change
-  saved 140 ms; #1222's took ~21 ms on the X3 and saved 90 ms on the Murphy. Why is not known.
+- **A profile share is not a forecast.** #1221's functions took 44 ms in the profile and the change saved 140 ms on
+  the X3; why is not known.
+- **Code placement moves a build.** Between master and #1222 nearly every flash function of the Murphy build moved by
+  44–104 bytes, and its chapter build ran 90 ms faster, although the S3 code had none of the ROM calls #1222 removes.
+  Read a small A/B difference with that in mind, and check in the ELF that the mechanism exists on the board measured.
 - **The sampling profiler is not in the tree.** It was a test-only patch: a 1 kHz timer interrupt records the
   interrupted program counter per task into a buffer, dumped over the serial test API and symbolised offline against
   `firmware.elf`. It must skip samples while the CPU runs below 80 MHz: `HalPowerManager` drops the clock to 10 MHz in
