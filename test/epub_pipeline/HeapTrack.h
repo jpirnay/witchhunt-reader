@@ -79,3 +79,11 @@ struct HeapTrackWindowSite {
 };
 // Every site the window touched or that held memory at its start/peak/end.
 int heapTrackWindowSites(HeapTrackWindowSite* out, int count);
+
+// --- Stack walks for the inventory tool, on Linux and Windows alike ---------------------------
+// Return addresses on the calling thread's stack, innermost first, as glibc's backtrace() gives
+// them: out[0] lies in the function that called this one. Does not allocate.
+int heapTrackBacktrace(void** out, int count);
+// Where the executable is loaded. Addresses written relative to it are what addr2line takes for a
+// PIE (ELF) binary; for a PE binary the report adds the image's preferred base back.
+unsigned long long heapTrackImageBase();

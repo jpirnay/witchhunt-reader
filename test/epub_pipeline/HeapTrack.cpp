@@ -4,8 +4,10 @@
 #include "HeapTrack.h"
 
 #include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -134,6 +136,57 @@ int trackSite(const uintptr_t pc, const size_t sz, const uintptr_t ctx1 = 0, con
   return -1;
 }
 
+int trackAlloc(size_t sz);
+
+// HEAPTRACK_SKIP_ALLOCATORS can name a site only where a return address can be told to lie in the
+// allocator: by symbol name through dladdr, or on 64-bit Windows by the function the unwind tables
+// place it in. Elsewhere the fixed depth (HEAPTRACK_FRAME) stays.
+#if !defined(_WIN32) || defined(_WIN64)
+constexpr bool kCanSkipAllocators = true;
+#else
+constexpr bool kCanSkipAllocators = false;
+#endif
+
+// Whether a return address lies in the allocator itself -- this file's hooks or the C++ runtime's
+// operator new / new[] -- rather than in the code that asked for the memory.
+bool isAllocatorFrame(void* pc) {
+#if defined(_WIN64)
+  // No dladdr here and no symbols at run time, but the unwind tables give the entry of the
+  // function a return address lies in, which can be compared with the allocators' own. The C++
+  // runtime is linked in statically (test/CMakeLists.txt), so operator new's address here is the
+  // one its frames carry. A return address in a function's split-off cold part does not match;
+  // that site is then named after the allocator, which is a wrong name, not a wrong count.
+  DWORD64 imageBase = 0;
+  const PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(pc), &imageBase, nullptr);
+  if (fn == nullptr) return false;
+  const uintptr_t entry = static_cast<uintptr_t>(imageBase + fn->BeginAddress);
+  const uintptr_t allocators[] = {
+      reinterpret_cast<uintptr_t>(&malloc),
+      reinterpret_cast<uintptr_t>(&calloc),
+      reinterpret_cast<uintptr_t>(&realloc),
+      reinterpret_cast<uintptr_t>(&trackAlloc),
+      reinterpret_cast<uintptr_t>(&captureFrames),
+      reinterpret_cast<uintptr_t>(static_cast<void* (*)(std::size_t)>(&::operator new)),
+      reinterpret_cast<uintptr_t>(static_cast<void* (*)(std::size_t)>(&::operator new[])),
+      reinterpret_cast<uintptr_t>(static_cast<void* (*)(std::size_t, const std::nothrow_t&) noexcept>(&::operator new)),
+      reinterpret_cast<uintptr_t>(
+          static_cast<void* (*)(std::size_t, const std::nothrow_t&) noexcept>(&::operator new[])),
+  };
+  for (const uintptr_t a : allocators) {
+    if (a == entry) return true;
+  }
+  return false;
+#elif !defined(_WIN32)
+  Dl_info di{};
+  const char* name = (dladdr(pc, &di) != 0 && di.dli_sname != nullptr) ? di.dli_sname : "";
+  return std::strncmp(name, "_Zn", 3) == 0 || std::strcmp(name, "malloc") == 0 || std::strcmp(name, "calloc") == 0 ||
+         std::strcmp(name, "realloc") == 0 || std::strstr(name, "trackAlloc") != nullptr;
+#else
+  (void)pc;
+  return false;
+#endif
+}
+
 int trackAlloc(size_t sz) {
   if (!g_tracking || g_inHook) return -1;
   g_allocCount.fetch_add(1, std::memory_order_relaxed);
@@ -169,30 +222,23 @@ int trackAlloc(size_t sz) {
     return 3;
   }();
   int pick = depth > kPick ? kPick : depth - 1;
-#if !defined(_WIN32)
   // HEAPTRACK_SKIP_ALLOCATORS=1 (the inventory tool): instead of a fixed depth, take the first
-  // frame above the allocator itself -- skipping this file's hooks and libstdc++'s operator new /
-  // new[] by symbol -- so a direct malloc() caller and an operator-new caller are both attributed
-  // to the application line that asked. A fixed depth is one frame too high for the former.
+  // frame above the allocator itself -- skipping this file's hooks and the C++ runtime's operator
+  // new / new[] -- so a direct malloc() caller and an operator-new caller are both attributed to
+  // the application line that asked. A fixed depth is one frame too high for the former.
   static const bool kSkipAllocators = [] {
     const char* e = getenv("HEAPTRACK_SKIP_ALLOCATORS");
-    return e != nullptr && e[0] == '1';
+    return kCanSkipAllocators && e != nullptr && e[0] == '1';
   }();
   if (kSkipAllocators) {
     pick = depth - 1;
     for (int i = 1; i < depth; ++i) {
-      Dl_info di{};
-      const char* name = (dladdr(frames[i], &di) != 0 && di.dli_sname != nullptr) ? di.dli_sname : "";
-      const bool allocator = std::strncmp(name, "_Zn", 3) == 0 || std::strcmp(name, "malloc") == 0 ||
-                             std::strcmp(name, "calloc") == 0 || std::strcmp(name, "realloc") == 0 ||
-                             std::strstr(name, "trackAlloc") != nullptr;
-      if (!allocator) {
+      if (!isAllocatorFrame(frames[i])) {
         pick = i;
         break;
       }
     }
   }
-#endif
   const uintptr_t pc = pick >= 0 ? reinterpret_cast<uintptr_t>(frames[pick]) : 0;
   const uintptr_t ctx1 = pick + 1 < depth ? reinterpret_cast<uintptr_t>(frames[pick + 1]) : 0;
   const uintptr_t ctx2 = pick + 2 < depth ? reinterpret_cast<uintptr_t>(frames[pick + 2]) : 0;
@@ -439,6 +485,37 @@ size_t heapTrackPhaseMark() {
 }
 
 void heapTrackSetWindowPeakCallback(void (*callback)()) { g_winPeakCallback = callback; }
+
+// noinline: both branches drop this function's own frame, which must therefore exist; inlined,
+// out[0] would be the caller's caller.
+__attribute__((noinline)) int heapTrackBacktrace(void** out, const int count) {
+  if (out == nullptr || count <= 0) return 0;
+#if defined(_WIN32)
+  // Skipping one frame drops this function's, as below.
+  return static_cast<int>(RtlCaptureStackBackTrace(1, static_cast<ULONG>(count), out, nullptr));
+#else
+  // backtrace()'s first entry lies in this function: walk one further and drop it.
+  constexpr int kMax = 64;
+  void* frames[kMax];
+  const int n = backtrace(frames, count + 1 < kMax ? count + 1 : kMax);
+  const int kept = n > 1 ? n - 1 : 0;
+  for (int i = 0; i < kept; ++i) out[i] = frames[i + 1];
+  return kept;
+#endif
+}
+
+unsigned long long heapTrackImageBase() {
+#if defined(_WIN32)
+  return reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+#else
+  // This file is linked into the executable itself, so the object holding this function is it.
+  Dl_info info{};
+  if (dladdr(reinterpret_cast<void*>(&heapTrackImageBase), &info) != 0 && info.dli_fbase != nullptr) {
+    return reinterpret_cast<uintptr_t>(info.dli_fbase);
+  }
+  return 0;
+#endif
+}
 
 int heapTrackWindowSites(HeapTrackWindowSite* out, const int count) {
   if (out == nullptr || count <= 0) return 0;
