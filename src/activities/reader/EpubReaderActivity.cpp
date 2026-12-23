@@ -103,6 +103,7 @@
 #include "SilentRestart.h"
 #include "StarAnchoring.h"
 #include "StarredPagesActivity.h"
+#include "TxtStateMigration.h"
 #include "WordOutline.h"
 #include "activities/home/BookInfoActivity.h"
 #include "activities/settings/ClearCacheActivity.h"
@@ -727,6 +728,21 @@ void EpubReaderActivity::onEnter() {
     logReaderMemSnapshot("onEnter_after_image_manifest");
   }
 
+  // The old TXT reader's progress and bookmarks, before anything here reads them. The jump the user asked for names one
+  // of those bookmarks.
+  if (epub->format() == BookFormat::Txt) {
+    auto& asked = APP_STATE.pendingBookmarkJump;
+    TxtStateMigration::Jump jump{asked.spineIndex, asked.pageNumber};
+    const bool ours = asked.active && asked.bookPath == epub->getPath();
+    TxtStateMigration::run(*epub, ours ? &jump : nullptr, [this](const BookmarkStore& moved) {
+      GLOBAL_BOOKMARKS.syncFromStore(moved, epub->getPath(), epub->getCachePath(), epub->getTitle(), false);
+    });
+    if (ours) {
+      asked.spineIndex = jump.spineIndex;
+      asked.pageNumber = jump.pageNumber;
+    }
+  }
+
   // Load the persistent baseline (progress.bin) first. Pending session state
   // (sync result, bookmark jump) is then overlaid on top — this is the only order
   // that lets a Kind::Paragraph / Kind::ListItem / Kind::VisibleOffset navTarget set by
@@ -784,6 +800,12 @@ void EpubReaderActivity::onEnter() {
 
   // Load bookmarks for this book
   bookmarkStore.load(epub->getCachePath());
+  if (epub->format() == BookFormat::Txt) {
+    // Their offset stands for this section format only: named, they outlive it.
+    for (size_t i = 0; i < bookmarkStore.getAnchors().size(); i++) {
+      if (bookmarkStore.getAnchors()[i].layout == StarAnchor::kNotLaidOut) bookmarkStore.noteNameOwed(i);
+    }
+  }
   // A jump from the global bookmarks screen goes by the star's text, not by a page number of a layout that may be gone:
   // its stored offset, or, with none to trust, its XPath (the layout the chapter will be shown in is not known before
   // the first render).

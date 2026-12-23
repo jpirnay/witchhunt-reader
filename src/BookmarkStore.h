@@ -180,6 +180,10 @@ class BookmarkStore {
   [[nodiscard]] const std::vector<StarAnchor>& getAnchors() const { return anchors; }
   [[nodiscard]] bool isEmpty() const { return bookmarks.empty(); }
   void markDirty() { dirty = true; }
+  // Changes not on the card: after save(), it failed.
+  [[nodiscard]] bool isDirty() const { return dirty; }
+  // False when load() had too little heap for the file, and so shows none of it.
+  [[nodiscard]] bool isWritable() const { return writable; }
 
   // The star's text is on `pageNumber` of the layout `layout`, which lays its chapter out in `pageCount` pages.
   void movePage(size_t index, uint16_t pageNumber, uint32_t layout, uint16_t pageCount) {
@@ -188,6 +192,23 @@ class BookmarkStore {
     anchors[index].layout = layout;
     anchors[index].pageCount = pageCount;
     dirty = true;
+  }
+
+  // The star's text is known, in a chapter not laid out yet: a page of the old TXT reader (TxtStateMigration). It gets
+  // the next page number free among the chapter's stars, which it returns, until StarAnchoring::settleKnown() has the
+  // layout.
+  uint16_t moveUnlaid(size_t index, uint16_t spineIndex, uint32_t offset, uint8_t format) {
+    if (index >= bookmarks.size()) return 0;
+    uint16_t page = 0;
+    for (size_t i = 0; i < bookmarks.size(); i++) {
+      if (i != index && anchors[i].layout != 0 && bookmarks[i].spineIndex == spineIndex) {
+        page = std::max<uint16_t>(page, bookmarks[i].pageNumber + 1);
+      }
+    }
+    bookmarks[index].spineIndex = spineIndex;
+    movePage(index, page, StarAnchor::kNotLaidOut, 0);
+    setOffset(index, offset, format);
+    return page;
   }
 
   void setXPath(size_t index, std::string xpath) {

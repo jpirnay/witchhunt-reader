@@ -5,6 +5,7 @@
 
 #include <CacheCipherFile.h>
 #include <fcntl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
@@ -275,6 +276,11 @@ class HalFile : public Print {
     return fp_ && fseek(fp_, static_cast<long>(pos + header()), SEEK_SET) == 0;
   }
   bool seekSet(size_t pos) { return seek(pos); }
+  // The position is not kept: a caller seeks before it writes.
+  bool truncate(const uint64_t length) {
+    if (fp_ == nullptr || fflush(fp_) != 0) return false;
+    return ftruncate(fileno(fp_), static_cast<off_t>(length + header())) == 0;
+  }
   // As SdFat: seekCur is seekSet(curPosition() + offset), which refuses a position past the end of a
   // file and leaves the position where it was (FatFile::seekSet). fseek allowed it, so a decoder that
   // ignored the failure on the device (PngStreamDecoder's chunk walk) passed its tests here.

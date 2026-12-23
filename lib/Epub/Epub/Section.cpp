@@ -530,6 +530,8 @@ uint32_t Section::layoutFingerprintFor(const BuildParams& p) { return layoutFing
 
 uint8_t Section::formatVersion() { return SECTION_FILE_VERSION; }
 
+bool Section::isOfTxt() const { return epub->format() == BookFormat::Txt; }
+
 bool Section::carriedAwayOf(const Epub& epub, const int spineIndex, const VerticalText request, BuildArena* scratch) {
   return request == VerticalText::Off && epub.carriedSpineForLayout(spineIndex, scratch);
 }

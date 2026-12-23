@@ -71,6 +71,7 @@ FLOAT_FREE = [
     "lib/LibraryIndex/LibraryOrder.cpp",
     "src/ReadingStats.cpp",
     "src/StarAnchoring.cpp",
+    "src/TxtStateMigration.cpp",
     "src/activities/boot_sleep/SleepActivity.cpp",
     "src/activities/reader/BookSearchActivity.cpp",
     "src/activities/reader/EpubNavigationTarget.cpp",

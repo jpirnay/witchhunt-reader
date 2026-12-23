@@ -16,9 +16,11 @@ struct Bookmark {
 // none of this, so it stays out of global_bookmarks.bin as well.
 struct StarAnchor {
   static constexpr uint32_t kNoOffset = UINT32_MAX;
+  // A layout no section has been given: the text is known, its page is not (BookmarkStore::moveUnlaid).
+  static constexpr uint32_t kNotLaidOut = 1;
 
   // Section::layoutFingerprint() of the layout pageNumber was counted in, and that layout's page count for the
-  // chapter. 0: not known: a TXT page, which keeps its page, or a bookmark from older firmware, whose page is taken as
+  // chapter. 0: not known: a bookmark from older firmware, whose page is taken as
   // counted in the layout its chapter is first shown complete in (StarAnchoring::settleKnown).
   uint32_t layout = 0;
   uint16_t pageCount = 0;

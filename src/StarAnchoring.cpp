@@ -133,6 +133,8 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
     const StarAnchor& anchor = anchors[i];
     if (stars[i].spineIndex != spineIndex || anchor.mappingFailed) continue;
     if (anchor.layout == 0) {
+      // In a TXT, one TxtStateMigration could not move yet: its page is one of the whole book, not of this chapter.
+      if (section.isOfTxt()) continue;
       if (anchor.xpath.empty() && anchorOlder(store, i, section, spineIndex)) changed = true;
       continue;
     }
