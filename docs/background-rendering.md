@@ -443,8 +443,11 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   X3, *Pride and Prejudice* chapter XXIV (72 pages), first open, n=4, before / after: the chapter laid out
   5,606-5,759 / 5,035-5,061 ms after the open; the next build line 1,383-1,387 / 139-148 ms after the first page's
   HALF was triggered; the section file and the book's other cache files byte-identical. The X3's finish still runs
-  under the bus lock (200 ms after a HALF, a full sync's conditioning passes), and a slice that reaches the card then
-  waits for it.
+  under the bus lock (a full sync's conditioning passes), and a slice that reaches the card then waits for it. The
+  200 ms the X3 keeps the panel free of commands after a HALF's waveform is not in it: `refreshBusy()` reports it
+  (`PanelDriver::settlingAfterWaveform()`), so the off-bus wait sleeps through it and the finish waits only what is
+  left. X3, the same opens, n=4, before / after: the chapter laid out in 3,912-3,976 / 3,762-3,782 ms, its files
+  byte-identical.
 - **Its gray** (`BuildPageGray.h`): a page of text with nothing over it gets its AA while the build goes on, by one
   of two passes. Where the build leaves the frame buffers alone (`HalCapabilities::buildsInPsram()`, the S3s: the
   build lays out in PSRAM, in its own region or in the arena lent in place of the secondary buffer, and the frame on
