@@ -26,6 +26,7 @@
 #include "GlyphPrefetchBatch.h"
 #include "HashUtils.h"
 #include "HeapGrowth.h"
+#include "ScriptBytes.h"
 #include "ShapedStore.h"
 #include "TextEmphasis.h"
 #include "VerticalDraw.h"
@@ -788,6 +789,7 @@ void ParsedText::pushToken(std::string token, const EpdFontFamily::Style style, 
   wordBoundaries.push_back(boundary);
   wordSizes.push_back({sizePct, fontSlot});
   fontSlotsUsed_ |= static_cast<uint8_t>(1u << fontSlot);
+  scriptBytes_ |= ScriptBytes::of(words.back());
   wordVisibleOffsets.push_back(visibleOffset);
 }
 
@@ -1103,7 +1105,8 @@ void ParsedText::resolveAlignment(const bool rtl) {
 void ParsedText::decideBidi() {
   // bidi_ is only set here, once the level is decided.
   if (!bidi_) {
-    const bool rtlClass = std::any_of(words.begin(), words.end(),
+    const bool rtlClass = ScriptBytes::mayHoldRtl(scriptBytes_) &&
+                          std::any_of(words.begin(), words.end(),
                                       [](const std::string& w) { return BidiUtils::hasRtlClass(w.data(), w.size()); });
     if (!levelDecided_) {
       // On the paragraph's first pass, whether or not it needs bidi; the passes after the long-block split keep it.
@@ -1132,6 +1135,7 @@ void ParsedText::forgetBidiParagraph() {
 }
 
 void ParsedText::dropBidiControls() {
+  if (!ScriptBytes::mayHoldControl(scriptBytes_)) return;
   for (size_t i = 0; i < words.size();) {
     std::string& word = words[i];
     if (!mayHoldBidiControl(word) || !BidiLine::dropControls(word) || !word.empty() ||
@@ -1187,8 +1191,11 @@ void ParsedText::decideShaping(const GfxRenderer& renderer, const int fontId) {
     return arabic::holdsRunMember(w.data(), w.size()) || arabic::holdsNumberSignWithDigit(w.data(), w.size());
   };
   const auto holdsMyanmar = [](const std::string& w) { return myanmar::holdsMyanmar(w.data(), w.size()); };
-  shapes_ = std::any_of(words.begin(), words.end(), [](const std::string& w) { return IndicShaper::holdsIndic(w); }) ||
-            (bidi_ && faceDraws(holdsArabicRun, arabic::kProbe)) || faceDraws(holdsMyanmar, myanmar::kProbe);
+  shapes_ =
+      (ScriptBytes::mayHoldIndic(scriptBytes_) &&
+       std::any_of(words.begin(), words.end(), [](const std::string& w) { return IndicShaper::holdsIndic(w); })) ||
+      (bidi_ && ScriptBytes::mayHoldArabic(scriptBytes_) && faceDraws(holdsArabicRun, arabic::kProbe)) ||
+      (ScriptBytes::mayHoldMyanmar(scriptBytes_) && faceDraws(holdsMyanmar, myanmar::kProbe));
   if (!shapes_) {
     // The store is in step with the passes that shape: a later one starts it again.
     if (shapingState_) shapingState_->store.reset();
@@ -1844,9 +1851,11 @@ void ParsedText::runLayoutPass(
   // A paragraph with Myanmar text takes the greedy breaker whatever the hyphenation setting: a Burmese line ends
   // between syllables inside a phrase (the Myanmar design's PR 3), and only that breaker splits a word that fits the
   // line. Its Latin words take no pattern breaks there unless hyphenation is on (hyphenateWordAtIndex).
-  const bool splitsAtLineEnds = hyphenationEnabled || std::any_of(words.begin(), words.end(), [](const std::string& w) {
-                                  return myanmar::holdsMyanmar(w.data(), w.size());
-                                });
+  const bool splitsAtLineEnds =
+      hyphenationEnabled ||
+      (ScriptBytes::mayHoldMyanmar(scriptBytes_) && std::any_of(words.begin(), words.end(), [](const std::string& w) {
+         return myanmar::holdsMyanmar(w.data(), w.size());
+       }));
   if (splitsAtLineEnds) {
     // Use greedy layout that can split words mid-loop when a hyphenated prefix fits.
     computeHyphenatedLineBreaks(renderer, fontId, pageWidth, wordWidths, wordBoundaries, lineEndsWithHyphenatedWord,
@@ -2080,6 +2089,7 @@ bool ParsedText::appendControlToLastToken(const std::string_view control) {
     return false;
   }
   words.back().append(control.data(), control.size());
+  scriptBytes_ |= ScriptBytes::of(control);
   return true;
 }
 
@@ -2238,6 +2248,7 @@ void ParsedText::reset(const BlockStyle& newBlockStyle) {
   objects_.clear();
   for (TextBlock::WordFont& slot : fontSlots_) slot = {};
   fontSlotsUsed_ = 0;
+  scriptBytes_ = 0;
   blockStyle = newBlockStyle;
   isContinuation_ = false;
   bionicTransformedUpTo_ = 0;
@@ -2876,8 +2887,9 @@ void ParsedText::applyBionicReadingTransform() {
     // Complex-script words never take a focus split: each half would shape on its own.
     // Ported from crosspoint-reader PR #3787 ("feat: add Indic language support without HarfBuzz", SSafayet /
     // @SSafayet).
-    if (indic::containsIndic(source.c_str()) || arabic::holdsArabic(source.c_str(), source.size()) ||
-        myanmar::holdsMyanmar(source.c_str(), source.size())) {
+    if ((ScriptBytes::mayHoldIndic(scriptBytes_) && indic::containsIndic(source.c_str())) ||
+        (ScriptBytes::mayHoldArabic(scriptBytes_) && arabic::holdsArabic(source.c_str(), source.size())) ||
+        (ScriptBytes::mayHoldMyanmar(scriptBytes_) && myanmar::holdsMyanmar(source.c_str(), source.size()))) {
       transformedSuffix.push_back(std::move(source));
       transformedSuffixStyles.push_back(originalStyle);
       transformedSuffixBoundaries.push_back(originalBoundary);
