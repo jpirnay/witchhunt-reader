@@ -119,6 +119,11 @@ class Harness:
     device = None
 
 
+class ConsoleText(io.StringIO):
+    def reconfigure(self, **_kwargs):
+        pass  # main() sets the console's encoding
+
+
 def load_devctl():
     """tools/devctl.py with the model in pyserial's place. The fake `serial` module is in sys.modules only while
     devctl imports it (devctl keeps its own reference), so nothing else that runs in this process sees it."""
@@ -156,6 +161,19 @@ def run(port, steps):
     with redirect_stdout(out):
         ok = devctl.run(port, steps, rotate=0, keep_going=True)
     return ok, out.getvalue()
+
+
+def main(arguments):
+    """devctl's main(): its exit status, and what it printed."""
+    out, argv = ConsoleText(), sys.argv
+    sys.argv = ["devctl.py", "--port", "/dev/fake", *arguments]
+    try:
+        with redirect_stdout(out):
+            devctl.main()
+    except SystemExit as stop:
+        return stop.code, out.getvalue()
+    finally:
+        sys.argv = argv
 
 
 class PortGoesAway(unittest.TestCase):
@@ -320,16 +338,20 @@ class RepliesAreTheirCommands(unittest.TestCase):
 
 
 class MalformedInputFailsCleanly(unittest.TestCase):
-    def test_a_bad_number_or_pattern_fails_its_step_and_the_run_goes_on(self):
-        device = FakeDevice({"STATE": ["STATE:activity=Home"]})
-        port = connect(device)
-        steps = ["wait:soon", "wait:inf", "wait:nan", "wait:-1", "expect:ready:soon", "expect:([:1",
-                 "check:activity=([", "select:([", "state"]
-        ok, out = run(port, steps)
-        self.assertFalse(ok)
-        self.assertEqual(out.count("BAD STEP:"), 8, out)
-        self.assertIn("STATE:activity=Home", out)
-        self.assertEqual(device.received, [(0, "STATE")], "nothing was sent for the bad steps")
+    def test_a_bad_step_anywhere_ends_the_run_before_the_port_is_opened(self):
+        good = ["cmd:BTN:RIGHT", "state", "check:activity=Home", "idle", "idle:SCREEN", "idle:5000", "idle:5000:SCREEN",
+                "wait:0.5", "expect:a:b:3", "select:Font.*:9", "shot:a.png", "page:a.txt", "restart-ok",
+                "put:C:/a.epub:/test/a.epub", "get:/test/a:C:/a:2", "hash:/a=b", "hash:/a", "mkdir:/a", "mv:/a:/b"]
+        self.assertEqual([devctl.step_error(step) for step in good], [None] * len(good))
+        bad = ["wait:soon", "wait:inf", "wait:nan", "wait:-1", "expect:ready:soon", "expect:([:1", "check:activity=([",
+               "check:activity", "select:([", "sate", "state:x", "cmd:", "shot:", "page:", "idle:soon", "idle:5:SCREN",
+               "put:a:b", "get:a:b", "hash:a", "mkdir:a", "mv:/a:b"]
+        Harness.device = FakeDevice({"STATE": ["STATE:activity=Home"]})
+        for step in bad:
+            code, out = main(["state", step])
+            self.assertEqual(code, "nothing was sent", step)
+            self.assertIn("BAD STEP 2:", out)
+        self.assertEqual(Harness.device.opened, [])
 
     def test_a_malformed_screenshot_start_stops_the_run(self):
         # The frame of unknown length that follows cannot be read off the line.
@@ -489,6 +511,140 @@ class TheModelStaysInTheseTests(unittest.TestCase):
     def test_the_fake_serial_module_is_not_left_in_sys_modules(self):
         self.assertIsNot(sys.modules.get("serial"), devctl.serial)
         self.assertNotIn("devctl", sys.modules)
+
+
+def version(boot):
+    return f"VERSION:version=2.59 sdk=\"FreeInk 1\" slot=app1 boot={boot}"
+
+
+class Restarts(unittest.TestCase):
+    """A device that restarts behind an open port (the ESP32-C3) answers on, from Home."""
+
+    def device(self, **answers):
+        return FakeDevice({"VERSION": [version("aa")], "IDLE": ["IDLE:300"], "BTN:RIGHT": ["BTN_OK"], **answers})
+
+    def restart_after(self, device, command, boot="bb", printed=()):
+        def after(port):
+            if device.received[-1][1] == command:
+                device.answers["VERSION"] = [version(boot)]
+                port.incoming += "".join(line + "\n" for line in printed).encode()
+        device.after_command = after
+
+    def sent(self, device):
+        return [command for _, command in device.received]
+
+    def test_an_idle_answered_by_the_next_boot_stops_the_run(self):
+        Harness.device = device = self.device()
+        self.restart_after(device, "BTN:RIGHT")
+        code, out = main(["--keep-going", "cmd:BTN:RIGHT", "idle", "cmd:BTN:RIGHT"])
+        self.assertEqual(code, 1)
+        self.assertIn("DEVICE RESTARTED: its boot number went from aa to bb", out)
+        self.assertEqual(self.sent(device), ["VERSION", "BTN:RIGHT", "IDLE", "VERSION"])
+
+    def test_a_restart_in_the_last_step_fails_the_run(self):
+        Harness.device = device = self.device()
+        self.restart_after(device, "BTN:RIGHT")
+        code, out = main(["cmd:BTN:RIGHT"])
+        self.assertEqual(code, 1)
+        self.assertIn("DEVICE RESTARTED", out)
+
+    def test_a_state_of_another_boot_stops_the_run(self):
+        Harness.device = device = self.device(STATE=["STATE:activity=Home boot=bb"])
+        code, out = main(["state", "check:activity=Home"])
+        self.assertEqual(code, 1)
+        self.assertIn("DEVICE RESTARTED", out)
+        self.assertNotIn("check activity", out)
+
+    def test_the_same_boot_passes(self):
+        Harness.device = device = self.device(STATE=["STATE:activity=Home boot=aa"])
+        code, out = main(["cmd:BTN:RIGHT", "idle", "state"])
+        self.assertEqual(code, 0, out)
+
+    def test_a_crash_line_ends_the_wait_for_a_reply(self):
+        Harness.device = device = self.device(STATE=["Guru Meditation Error: Core  0 panic'ed (Load access fault)."])
+        code, out = main(["state"])
+        self.assertEqual(code, 1)
+        self.assertIn("DEVICE RESTARTED: it printed \"Guru Meditation Error", out)
+
+    def test_a_crash_line_during_a_wait_stops_the_run(self):
+        Harness.device = device = self.device()
+        self.restart_after(device, "BTN:RIGHT", boot="aa", printed=["abort() was called at PC 0x4038a0f3 on core 0"])
+        code, out = main(["cmd:BTN:RIGHT", "wait:0.1", "cmd:BTN:RIGHT"])
+        self.assertEqual(code, 1)
+        self.assertIn("it printed 'abort() was called", out)
+        self.assertEqual(self.sent(device).count("BTN:RIGHT"), 1)
+
+    def test_lines_of_an_older_boot_and_log_lines_are_no_restart(self):
+        # The C3 holds output back until a host writes: the ROM line of the last boot comes with the first reply.
+        Harness.device = device = self.device(VERSION=["ESP-ROM:esp32c3-api1-20210207", version("aa")],
+                                              IDLE=["[12] [INF] [X] Rebooting... said a log line", "IDLE:300"])
+        device.after_command = lambda _port: device.answers.update(VERSION=[version("aa")])
+        code, out = main(["idle"])
+        self.assertEqual(code, 0, out)
+
+    def test_an_expected_restart_is_taken_once(self):
+        for first in (["cmd:REBOOT"], ["restart-ok", "cmd:BTN:RIGHT"]):
+            Harness.device = device = self.device(REBOOT=["REBOOT_OK"])
+            self.restart_after(device, first[-1][4:], printed=["ESP-ROM:esp32c3-api1-20210207", "rst:0xc"])
+            code, out = main([*first, "wait:0.1", "idle"])
+            self.assertEqual(code, 0, out)
+            Harness.device = device = self.device(REBOOT=["REBOOT_OK"])
+            boots = iter(["bb", "cc"])
+
+            def after(_port, device=device, boots=boots, restarts=first[-1][4:]):
+                if device.received[-1][1] == restarts:
+                    device.answers["VERSION"] = [version(next(boots))]
+            device.after_command = after
+            device.answers["ACT:HOME"] = ["ACT_OK"]
+            code, out = main([*first, "idle", "cmd:ACT:HOME", "idle"])
+            self.assertEqual(code, 0, out)
+            device.answers["VERSION"] = [version("dd")]
+
+    def test_a_second_restart_is_not_expected(self):
+        Harness.device = device = self.device(REBOOT=["REBOOT_OK"])
+
+        def after(_port):
+            boot = {"REBOOT": "bb", "BTN:RIGHT": "cc"}.get(device.received[-1][1])
+            if boot:
+                device.answers["VERSION"] = [version(boot)]
+        device.after_command = after
+        code, out = main(["cmd:REBOOT", "idle", "cmd:BTN:RIGHT", "idle"])
+        self.assertEqual(code, 1)
+        self.assertIn("its boot number went from bb to cc", out)
+
+    def test_nothing_is_asked_right_behind_a_reboot(self):
+        Harness.device = device = self.device(REBOOT=["REBOOT_OK"])
+        code, out = main(["cmd:REBOOT"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.sent(device), ["VERSION", "REBOOT"])
+
+    def test_firmware_without_a_boot_number_runs_as_before(self):
+        for answer in ("VERSION:version=2.50 slot=app0", "CMD_ERROR:unknown command VERSION"):
+            Harness.device = device = self.device(VERSION=[answer])
+            code, out = main(["idle", "idle"])
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.sent(device), ["VERSION", "IDLE", "IDLE"])
+
+
+class ScreenshotsComeUpright(unittest.TestCase):
+    def test_the_frame_is_turned_as_state_says(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("needs Pillow")
+        frame = bytes([0x80, 0x00])  # 8x2, the top left pixel white
+        corners = {"landscape_ccw": (0, 0), "landscape_cw": (7, 1), "portrait": (1, 0), "portrait_inverted": (0, 7)}
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.png")
+            for held, corner in list(corners.items()) + [(None, corners["portrait"])]:
+                state = "STATE:activity=Home" + (f" orientation={held}" if held else "")
+                device = FakeDevice({"STATE": [state], "SCREENSHOT": ["SCREENSHOT_START:8:2:2", frame,
+                                                                      "SCREENSHOT_END"]})
+                self.assertIsNone(connect(device).screenshot(path, None))
+                with Image.open(path) as image:
+                    self.assertEqual(image.size, (8, 2) if corner in ((0, 0), (7, 1)) else (2, 8), held)
+                    white = [(x, y) for y in range(image.height) for x in range(image.width) if image.getpixel((x, y))]
+                self.assertEqual(white, [corner], held)
 
 
 class WaitsAsLongAsTheDevice(unittest.TestCase):
