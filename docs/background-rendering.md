@@ -443,8 +443,11 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   X3, *Pride and Prejudice* chapter XXIV (72 pages), first open, n=4, before / after: the chapter laid out
   5,606-5,759 / 5,035-5,061 ms after the open; the next build line 1,383-1,387 / 139-148 ms after the first page's
   HALF was triggered; the section file and the book's other cache files byte-identical. The X3's finish still runs
-  under the bus lock (200 ms after a HALF, a full sync's conditioning passes), and a slice that reaches the card then
-  waits for it.
+  under the bus lock (a full sync's conditioning passes), and a slice that reaches the card then waits for it. The
+  200 ms the X3 keeps the panel free of commands after a HALF's waveform is not in it: `refreshBusy()` reports it
+  (`PanelDriver::settlingAfterWaveform()`), so the off-bus wait sleeps through it and the finish waits only what is
+  left. X3, the same opens, n=4, before / after: the chapter laid out in 3,912-3,976 / 3,762-3,782 ms, its files
+  byte-identical.
 - **Its gray** (`BuildPageGray.h`): a page of text with nothing over it gets its AA while the build goes on, by one
   of two passes. Where the build leaves the frame buffers alone (`HalCapabilities::buildsInPsram()`, the S3s: the
   build lays out in PSRAM, in its own region or in the arena lent in place of the secondary buffer, and the frame on
@@ -456,9 +459,15 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   page's refresh is over: the page, its glyph slots and the status bar's pixels go into a block of the build's arena,
   the planes are rendered over the write buffer (the page's only copy), the page is drawn there again with the status
   bar put back as kept, not drawn again (its battery, clock and "~" count may have moved since the push), and the
-  write buffer goes to the cleanup (`GfxRenderer::renderGrayscalePlanesOverFrame()`). A digest of the frame before
-  and after says whether the redraw is the pushed frame (`frame=same` in the log); if not, the driver is told it has
-  no baseline and the next push is a clean one. The build waits for either pass. A turn drops or preempts it as it
+  write buffer goes to the cleanup (`GfxRenderer::beginGrayscalePlanesOverFrame()`, `endGrayscalePlanesOverFrame()`).
+  A digest of the frame before and after says whether the redraw is the pushed frame (`frame=same` in the log); if
+  not, the driver is told it has no baseline and the next push is a clean one. The build waits for either pass, except
+  through the X3's gray waveform: its panel reads no frame buffer for it, so the waveform is left running
+  (`HalDisplay::displayGrayBufferAsync()`), the page is drawn again during it, its block goes back to the arena, and
+  the build's slices run until the waveform ends (`slices=` in the log); the cleanup then finishes the gray. A press
+  stops the slices. X3, P&P chapter XXIV, first open, n=4, before / after: 4 slices in the 228 ms waveform, the
+  chapter laid out in 3,762-3,782 / 3,505-3,527 ms, `frame=same`, its files byte-identical. A turn drops or preempts
+  it as it
   does a turn's pass; a preempted one, or a `Redraw` that found no room in the arena, is asked for again at the
   build's end. The X4's resident build keeps the gray for the build's end: it runs on the heap its low-heap guard
   watches, which the page and its glyphs would come from. The loop's ticks read a hint (`buildPageGrayDue_`) before

@@ -22,6 +22,7 @@ them all and exits non-zero if any failed).
   put:<local>:<remote>  upload a file (CMD:FS:PUT), checked by its CRC32
   get:<remote>:<local>[:<n>]  download a file (CMD:FS:GET), acknowledging each piece, checked by its size and
                         CRC32; after a failure, tried again up to n times (default 0)
+  restart-ok            the device may restart from here on (once): see "Restarts" below
   hash:<remote>[=<local>]  CMD:FS:HASH; with a local file, fail unless both size and CRC32 match it
   mkdir:<remote>        CMD:FS:MKDIR (with the folders above it)
   mv:<from>:<to>        CMD:FS:MV (rename or move on the card)
@@ -43,6 +44,16 @@ and its answer is still to come. A step that failed with any other error reply d
 under --keep-going. A run
 that stopped for a missing reply may leave that reply still to come: let the device answer, or restart
 it, before the next run.
+
+Every step is checked before the port is opened: a misspelt step, a malformed number, path or regular expression
+ends the run with BAD STEP and nothing is sent.
+
+Restarts: a device that crashes comes back on Home and answers the next commands as if nothing had happened; on the
+ESP32-C3 the port does not even close. So a run remembers the boot= number of VERSION and asks again after every idle
+step and at the end. When it changed, or the device printed a crash or boot ROM line, the run stops with DEVICE
+RESTARTED, --keep-going or not. REBOOT, SLEEP and a long POWER press may restart it. Where a step restarts it another
+way (leaving USB Transfer or the Wi-Fi file server does), put restart-ok before that step. Firmware without boot= is
+not watched by number, only by those lines once it has answered.
 
 A --script file holds one step per line; blank lines and lines starting with # are skipped.
 Every line the device prints goes to --log with a timestamp. Needs pyserial, and Pillow for shot:.
@@ -99,6 +110,16 @@ GET_CANCEL = b"\x18"
 GET_PIECE_IDLE = 5
 # Seconds to give a port that went away (the cable pulled, deep sleep) before it is opened again.
 REOPEN_PAUSE = 1.0
+# Stopping a run on a new boot number or on a crash line, and checking every step before the first is sent, follow
+# scripts/device_control.py of crosspoint-reader PR #3510 (Sung-jin Brian Hong / @serialx); the code here is our own.
+# What a crash and the boot ROM print, each a line of its own (a log line starts with its "[<ms>]").
+RESTART_LINE = re.compile(r"Guru Meditation Error|abort\(\) was called|Rebooting\.\.\.|ESP-ROM:|rst:0x")
+# Commands that restart the device, or put it to sleep, which ends in a boot.
+RESTARTS = re.compile(r"\s*(REBOOT|SLEEP|BTN:POWER:(LONG|\d+))\s*")
+# Telling the host how to turn a frame is PR #3510's idea too (its SCREENSHOT_META line; here it is in STATE).
+# How a frame, sent in the panel's own orientation, is turned upright (PIL's degrees) for STATE's orientation=.
+ROTATIONS = {"portrait": -90, "portrait_inverted": 90, "landscape_cw": 180, "landscape_ccw": 0}
+DEFAULT_ROTATION = -90  # firmware whose STATE has no orientation=
 
 
 class DeliveryUncertain(Exception):
@@ -110,6 +131,11 @@ class LinkUnsynced(Exception):
     """A reply is still to come while the port stayed open: it timed out here, or the device said a wait from before
     is still running. Replies carry no tag: should it arrive just as the next command of its name is sent, that
     command would take it, so the run cannot go on."""
+
+
+class DeviceRestarted(LinkUnsynced):
+    """The device restarted, or crashed, where the run did not expect it: the screen the next step is meant for is
+    gone. A LinkUnsynced, since a reply outstanding across the restart never comes."""
 
 
 def failed(line):
@@ -247,7 +273,42 @@ class Device:
         self.glued = None
         self.reopens = 0  # times the port was opened again
         self.reopens_at_send = 0  # self.reopens when the command was sent last
+        self.boot = None  # the device's boot= number, once it has told; "" for firmware that has none
+        self.restart_ok = False  # a restart is expected: the next new boot number is taken as it comes
+        self.restart_line = None  # the first crash or boot ROM line since the device first answered
         self.ser = self._open()
+
+    def saw(self, line):
+        """`line` came from the device. A crash or boot line counts once the device has answered: before that it may
+        be left over from a boot that nobody read the port in."""
+        self.note(line)
+        if self.boot is not None and not self.restart_ok and self.restart_line is None and RESTART_LINE.match(line):
+            self.restart_line = line
+
+    def check_restart_line(self):
+        if self.restart_line is not None:
+            line, self.restart_line = self.restart_line, None
+            raise DeviceRestarted(f"it printed {line!r}")
+
+    def learn_boot(self, reply):
+        """Takes the boot= of a STATE or VERSION reply; raises DeviceRestarted when it is not the one known."""
+        boot = split_fields(reply.partition(":")[2]).get("boot", "")
+        known, self.boot = self.boot, boot
+        if known is None or boot == known:
+            return
+        if self.restart_ok:
+            self.restart_ok = False
+            return
+        raise DeviceRestarted(f"its boot number went from {known or 'none'} to {boot or 'none'}")
+
+    def check_boot(self):
+        """Asks for the boot number (VERSION: every build has it, and it waits for no drawing). A port that went away
+        meanwhile is open again afterwards, and the next check tells."""
+        try:
+            if self.command("VERSION") is not None and self.boot is None:
+                self.boot = ""  # CMD_ERROR: firmware from before VERSION
+        except DeliveryUncertain:
+            pass
 
     def note(self, line):
         if self.log:
@@ -333,7 +394,7 @@ class Device:
             if nl >= 0:
                 line, self.buf = self.buf[:nl], self.buf[nl + 1:]
                 text = line.decode("utf-8", errors="replace").rstrip("\r")
-                self.note(text)
+                self.saw(text)
                 return text
             self.buf += self._read_some()
         return None
@@ -410,7 +471,7 @@ class Device:
             self.buf += self._read(waiting)
         while (nl := self.buf.find(b"\n")) >= 0:
             line, self.buf = self.buf[:nl], self.buf[nl + 1:]
-            self.note(line.decode("utf-8", errors="replace").rstrip("\r"))
+            self.saw(line.decode("utf-8", errors="replace").rstrip("\r"))
 
     def send(self, text):
         self.drain()
@@ -420,6 +481,8 @@ class Device:
         self.skipped = 0
         self.glued = None
         self.reopens_at_send = self.reopens
+        if RESTARTS.fullmatch(text):
+            self.restart_ok = True
         self._write(("CMD:" + text + "\n").encode(), f"CMD:{text}")
 
     def command(self, text, until=None, lines=None):
@@ -432,10 +495,13 @@ class Device:
         while (line := self.read_line(deadline, since=self.reopens_at_send)) is not None:
             if not self.is_reply(line):
                 self.skip(line)  # a log line, or a reply glued to one
+                self.check_restart_line()  # the reply will not come
                 continue
             if line == "IDLE_ERROR:busy":
                 raise LinkUnsynced("IDLE_ERROR:busy: a wait from before this run is still running, and its answer is "
                                    "still to come")
+            if line.startswith(("STATE:", "VERSION:")):
+                self.learn_boot(line)
             if until is None or until.match(line) or failed(line):
                 return line
             if lines is not None:
@@ -446,7 +512,14 @@ class Device:
 
     def screenshot(self, path, rotate):
         """CMD:SCREENSHOT into `path` (read and dropped when None). Returns None, or what went wrong. A frame that
-        stops short leaves the rest of it, and its last line, still to come on an open port: see no_reply()."""
+        stops short leaves the rest of it, and its last line, still to come on an open port: see no_reply().
+        `rotate` None turns the frame upright as STATE says the device is held."""
+        if path is not None and rotate is None:
+            state = self.command("STATE")
+            if state is None:
+                return "no reply to STATE (the port went away)"
+            held = split_fields(state.partition(":")[2]).get("orientation")
+            rotate = ROTATIONS.get(held, DEFAULT_ROTATION)
         self.send("SCREENSHOT")
         wait = reply_timeout("SCREENSHOT")
         line = self.reply(wait)
@@ -629,16 +702,17 @@ class Device:
         return None
 
 
-def file_step(device, kind, rest):
-    """page:, put:, get:, hash:, mkdir:, mv:. Returns None, or what went wrong. A card path starts with '/' and holds
-    no ':', so the step splits where a local path's drive letter cannot confuse it (see the module doc)."""
-    if kind == "page":
-        return device.page(native_path(rest)) if rest else "expected page:<out.txt>"
+FILE_STEPS = ("put", "get", "hash", "mkdir", "mv")
+STEP_KINDS = FILE_STEPS + ("cmd", "state", "check", "idle", "shot", "wait", "expect", "select", "page", "restart-ok")
+
+
+def parse_file_step(kind, rest):
+    """(what is wrong or None, the step's parts) of a put:, get:, hash:, mkdir: or mv:. A card path starts with '/' and
+    holds no ':', so the step splits where a local path's drive letter cannot confuse it (see the module doc)."""
     if kind == "put":
         local, _, remote = rest.rpartition(":")
-        if not local or not remote.startswith("/"):
-            return "expected put:<local>:/<remote>"
-        return device.put(native_path(local), remote)
+        ok = local and remote.startswith("/")
+        return (None if ok else "expected put:<local>:/<remote>"), (local, remote)
     if kind == "get":
         remote, _, local = rest.partition(":")
         # A trailing ":<n>" is the retry count; a Windows file name cannot hold ':', so it cannot be part of the path.
@@ -646,37 +720,62 @@ def file_step(device, kind, rest):
         head, _, tail = local.rpartition(":")
         if head and re.fullmatch(r"[0-9]+", tail):
             local, retries = head, int(tail)
-        if not remote.startswith("/") or not local:
-            return "expected get:/<remote>:<local>[:<retries>]"
-        return device.get(remote, native_path(local), retries)
+        ok = remote.startswith("/") and local
+        return (None if ok else "expected get:/<remote>:<local>[:<retries>]"), (remote, local, retries)
     if kind == "hash":
         remote, _, local = rest.partition("=")
-        if not remote.startswith("/"):
-            return "expected hash:/<remote>[=<local>]"
-        return device.hash(remote, native_path(local) if local else None)
+        return (None if remote.startswith("/") else "expected hash:/<remote>[=<local>]"), (remote, local)
     if kind == "mkdir":
-        command = f"FS:MKDIR:{rest}"
-    else:
-        source, _, target = rest.partition(":")
-        if not source.startswith("/") or not target.startswith("/"):
-            return "expected mv:/<from>:/<to>"
-        command = f"FS:MV:{source}:{target}"
+        return (None if rest.startswith("/") else "expected mkdir:/<remote>"), (rest,)
+    source, _, target = rest.partition(":")
+    ok = source.startswith("/") and target.startswith("/")
+    return (None if ok else "expected mv:/<from>:/<to>"), (source, target)
+
+
+def file_step(device, kind, rest):
+    """page:, put:, get:, hash:, mkdir:, mv:. Returns None, or what went wrong."""
+    if kind == "page":
+        return device.page(native_path(rest))
+    error, parts = parse_file_step(kind, rest)
+    if error:
+        return error
+    if kind == "put":
+        return device.put(native_path(parts[0]), parts[1])
+    if kind == "get":
+        return device.get(parts[0], native_path(parts[1]), parts[2])
+    if kind == "hash":
+        return device.hash(parts[0], native_path(parts[1]) if parts[1] else None)
+    command = f"FS:MKDIR:{parts[0]}" if kind == "mkdir" else f"FS:MV:{parts[0]}:{parts[1]}"
     reply = device.command(command)
     print(reply if reply else f"NO REPLY to {command}")
     return None if reply and reply.startswith("FS_OK:") else (reply or "no reply")
 
 
-def run(device, steps, rotate, keep_going=False):
+def run(device, steps, rotate, keep_going=False, watch_boot=False):
+    """Runs the steps. With `watch_boot` the boot number is asked for before the first step that sends something,
+    after every idle step and at the end (see "Restarts" in the module doc)."""
     state = {}
     all_ok = True
-    for step in steps:
+    for number, step in enumerate(steps, 1):
+        kind = step.partition(":")[0]
         try:
+            if watch_boot and device.boot is None and kind not in ("wait", "expect", "restart-ok"):
+                device.check_boot()
             ok, state = run_step(device, step, rotate, state)
+            # Not after a command that restarts it: one sent right behind REBOOT gets no reply.
+            if watch_boot and device.boot and (kind == "idle" or (number == len(steps) and not device.restart_ok)):
+                device.check_boot()
+            device.check_restart_line()
         except DeliveryUncertain as error:
             # Not sent again: the device may have taken it before the port went away, and a press or a file write
             # must not happen twice.
             print(f"DELIVERY UNCERTAIN: {error} (port reopened, not resent)")
             ok = False
+        except DeviceRestarted as error:
+            # --keep-going or not: the steps to come are meant for a screen that is gone.
+            print(f"DEVICE RESTARTED: {error} (expected? put a restart-ok step before it)")
+            print(f"step failed: {step}")
+            return False
         except LinkUnsynced as error:
             # --keep-going or not: a reply still to come could be taken by the next command of its name.
             print(f"LINK UNSYNCED: {error}; a late reply could be taken by the next command of its name, so the run "
@@ -691,9 +790,11 @@ def run(device, steps, rotate, keep_going=False):
     return all_ok
 
 
-def step_error(kind, rest):
-    """What is wrong with a step's own text (a number of seconds, a regular expression), or None. Checked before
-    anything is sent, so a typo fails its step instead of ending the run with a traceback."""
+def step_error(step):
+    """What is wrong with a step's own text, or None. Every step is checked before the first one runs, so a typo in
+    the last does not show only once the others have run."""
+    kind, _, rest = step.partition(":")
+
     def bad_seconds(text):
         try:
             value = float(text)
@@ -708,6 +809,18 @@ def step_error(kind, rest):
             return True
         return False
 
+    if kind not in STEP_KINDS:
+        return f"unknown step {step!r}"
+    if kind in ("state", "restart-ok") and step != kind:
+        return f"{kind} takes nothing after it, got {step!r}"
+    if kind in ("cmd", "shot", "page") and not rest.strip():
+        return f"{kind}: needs {'a command' if kind == 'cmd' else 'a file to write'}"
+    if kind == "idle" and not re.fullmatch(r"idle(:\d+)?(:SCREEN)?", step):
+        return f"expected idle[:<ms>[:SCREEN]], got {step!r}"
+    if kind == "check" and not rest.partition("=")[1]:
+        return f"expected check:<key>=<regex>, got {step!r}"
+    if kind in FILE_STEPS:
+        return parse_file_step(kind, rest)[0]
     if kind == "wait" and bad_seconds(rest):
         return f"wait:<seconds> takes a number of seconds, got {rest!r}"
     if kind == "expect":
@@ -726,10 +839,6 @@ def step_error(kind, rest):
 def run_step(device, step, rotate, state):
     """One step. Returns whether it passed, and the STATE fields `check:` reads from then on."""
     kind, _, rest = step.partition(":")
-    error = step_error(kind, rest)
-    if error:
-        print(f"BAD STEP: {error}")
-        return False, state
     ok = True
     if kind == "cmd" and rest.strip().split(":")[0] == "SCREENSHOT":
         # The frame's bytes follow the first line: read them, so they do not stay on the line (shot: saves them).
@@ -790,6 +899,8 @@ def run_step(device, step, rotate, state):
         if error:
             print(f"{kind.upper()} FAILED: {error}")
         ok = error is None
+    elif kind == "restart-ok":
+        device.restart_ok = True
     elif kind == "wait":
         end = time.monotonic() + float(rest)
         while device.read_line(end) is not None:
@@ -814,9 +925,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", default="/dev/ttyACM0")
     ap.add_argument("--log", default=None, help="append the device's output here, timestamped")
-    ap.add_argument("--rotate", type=int, default=-90,
-                    help="rotate screenshots by this many degrees (default -90: the X4's 800x480 frame "
-                         "upright in portrait; 0 keeps the panel's native frame)")
+    ap.add_argument("--rotate", type=int, default=None,
+                    help="rotate screenshots by this many degrees (default: upright, by STATE's orientation; "
+                         "0 keeps the panel's native frame)")
     ap.add_argument("--script", default=None, help="read steps from this file, one per line")
     ap.add_argument("--keep-going", action="store_true", help="run every step even after one failed")
     ap.add_argument("--read-pause", type=float, default=0.0,
@@ -831,13 +942,18 @@ def main():
             steps += [s.strip() for s in f if s.strip() and not s.lstrip().startswith("#")]
     if not steps:
         ap.error("no steps given")
-
     # Labels, chapter titles and popups may be in any script: a console's code page must not stop the run.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    bad = [(number, error) for number, step in enumerate(steps, 1) if (error := step_error(step))]
+    for number, error in bad:
+        print(f"BAD STEP {number}: {error}")
+    if bad:
+        sys.exit("nothing was sent")
+
     device = Device(args.port, native_path(args.log) if args.log else None)
     device.read_pause = args.read_pause
     try:
-        ok = run(device, steps, args.rotate, args.keep_going)
+        ok = run(device, steps, args.rotate, args.keep_going, watch_boot=True)
     finally:
         # Whatever went wrong, the port closes RTS before DTR: an exception that closed it plainly would reset the
         # device (see close()).

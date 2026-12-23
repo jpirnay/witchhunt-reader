@@ -1108,17 +1108,30 @@ class GfxRenderer {
     return t;
   }
 
+  // A pass over the frame (beginGrayscalePlanesOverFrame()): its timings, and what its end needs.
+  struct GrayOverFrame {
+    GrayscaleTimings t;  // displayMs: to the cleanup where the waveform ran on; restoreMs: the redraw and the cleanup
+    bool planeSent = false;
+    bool frameOnPanel = false;
+    bool grayPending = false;  // the gray's waveform runs on (HalDisplay::displayGrayBufferAsync())
+    unsigned long grayStartMs = 0;
+  };
+
   // The same planes for a frame whose one copy is the write buffer, the secondary buffer being lent (a C3 chapter
   // build's arena): they are rendered over that frame, and redrawFn() draws it there again for the cleanup, which
   // takes it from there (cleanupGrayscaleBuffers(), which reads any buffer). redrawFn() returns false when what it drew
   // is not the frame on the panel: the driver is then told it has no baseline and takes a clean sync on its next push,
   // as when the secondary is away in the passes above. An abort before the first plane reaches the controller costs
   // the redraw alone; after it, the redraw and the cleanup.
+  // In two halves: begin...() sends the planes, starts the gray and draws the frame again, while the gray's waveform
+  // runs where the panel leaves it running (the X3: it reads no frame buffer for it); endGrayscalePlanesOverFrame()
+  // cleans up, which finishes the gray. Between the two the caller may read the card while grayPending, and neither
+  // draws nor calls the display.
   template <typename RenderFn, typename AbortFn, typename RedrawFn>
-  GrayscaleTimings renderGrayscalePlanesOverFrame(RenderFn renderFn, AbortFn shouldAbort, RedrawFn redrawFn) {
-    GrayscaleTimings t;
+  GrayOverFrame beginGrayscalePlanesOverFrame(RenderFn renderFn, AbortFn shouldAbort, RedrawFn redrawFn) {
+    GrayOverFrame pass;
+    GrayscaleTimings& t = pass.t;
     const unsigned long t0 = millis();
-    bool planeSent = false;
 
     clearScreen(0x00);
     setRenderMode(GRAYSCALE_LSB);
@@ -1126,7 +1139,7 @@ class GfxRenderer {
     t.aborted = shouldAbort();
     if (!t.aborted) {
       copyGrayscaleLsbBuffers();
-      planeSent = true;
+      pass.planeSent = true;
       clearScreen(0x00);
       setRenderMode(GRAYSCALE_MSB);
       renderFn(GRAYSCALE_MSB);
@@ -1134,22 +1147,22 @@ class GfxRenderer {
     }
     if (!t.aborted) {
       copyGrayscaleMsbBuffers();
-      const unsigned long t1 = millis();
-      t.planesMs = t1 - t0;
+      pass.grayStartMs = millis();
+      t.planesMs = pass.grayStartMs - t0;
       setRenderMode(BW);
-      display.displayGrayBuffer(/*turnOffScreen=*/false);
-      t.displayMs = millis() - t1;
+      pass.grayPending = display.displayGrayBufferAsync(/*turnOffScreen=*/false);
+      t.displayMs = millis() - pass.grayStartMs;
     } else {
       t.planesMs = millis() - t0;
     }
 
     setRenderMode(BW);
     const unsigned long t2 = millis();
-    const bool frameOnPanel = redrawFn();
-    if (planeSent) display.cleanupGrayscaleBuffers(frameOnPanel ? frameBuffer : nullptr);
+    pass.frameOnPanel = redrawFn();
     t.restoreMs = millis() - t2;
-    return t;
+    return pass;
   }
+  void endGrayscalePlanesOverFrame(GrayOverFrame& pass) const;
 
   // Same plane dance as renderGrayscalePlanesSequential(), but entered while an
   // async BW refresh is still in flight (triggerDisplayAsync()): the LSB plane

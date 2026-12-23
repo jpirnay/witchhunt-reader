@@ -941,6 +941,16 @@ void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
   einkDisplay.displayGrayBuffer(turnOffScreen);
 }
 
+bool HalDisplay::displayGrayBufferAsync(bool turnOffScreen) {
+  if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::LgfxEpd) {
+    displayGrayBuffer(turnOffScreen);  // with its reseed (above); its panel task runs the waveform anyway
+    return false;
+  }
+  HalSpiBus::Lock spiLock;
+  nextPanelSeq();
+  return einkDisplay.displayGrayBufferAsync(turnOffScreen);
+}
+
 void HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h, bool turnOffScreen) {
   HalSpiBus::Lock spiLock;
   [[maybe_unused]] const unsigned long seq = nextPanelSeq();
@@ -963,9 +973,9 @@ bool HalDisplay::cardReadableDuringRefresh() const { return einkDisplay.supports
 static constexpr uint32_t REFRESH_OFF_BUS_POLL_MS = 5;
 
 void HalDisplay::waitRefreshOffBus() {
-  // Polled, not the driver's wait on the BUSY edge: that one runs inside the finish, under the lock. The poll reads
-  // the BUSY pin and no bus. A task that finishes the refresh meanwhile (any display call drains it first, under the
-  // lock) ends this wait as well: nothing is pending then.
+  // Polled, not the driver's wait on the BUSY edge: that one runs inside the finish, under the lock, and so would the
+  // settle after it. The poll reads the BUSY pin and no bus. A task that finishes the refresh meanwhile (any display
+  // call drains it first, under the lock) ends this wait as well: nothing is pending then.
   while (einkDisplay.refreshBusy()) {
     vTaskDelay(pdMS_TO_TICKS(REFRESH_OFF_BUS_POLL_MS));
   }

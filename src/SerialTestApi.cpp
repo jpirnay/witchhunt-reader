@@ -7,6 +7,7 @@
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <esp_random.h>
 
 #include <algorithm>
 #include <atomic>
@@ -693,6 +694,34 @@ void cmdActivity(const std::string_view arg) {
 
 // ---- STATE ----------------------------------------------------------------------------------
 
+// `boot=`: a random number drawn once per boot, in STATE and VERSION. A host that sees it change knows the device
+// restarted in between, which the port does not show on the ESP32-C3 (it stays open through a reset). Our
+// implementation of the boot= in crosspoint-reader PR #3510 ("feat: add serial device control for hardware testing",
+// Sung-jin Brian Hong / @serialx); the idea is theirs.
+void appendBootId(std::string& line) {
+  static uint32_t bootId = 0;
+  while (bootId == 0) bootId = esp_random();
+  char text[9];
+  snprintf(text, sizeof(text), "%08lx", static_cast<unsigned long>(bootId));
+  appendField(line, "boot", text);
+}
+
+#if SERIAL_TEST_API
+const char* orientationName(const GfxRenderer::Orientation orientation) {
+  switch (orientation) {
+    case GfxRenderer::Portrait:
+      return "portrait";
+    case GfxRenderer::LandscapeClockwise:
+      return "landscape_cw";
+    case GfxRenderer::PortraitInverted:
+      return "portrait_inverted";
+    case GfxRenderer::LandscapeCounterClockwise:
+      return "landscape_ccw";
+  }
+  return "unknown";
+}
+#endif
+
 void cmdState(std::string_view /*arg*/) {
   std::string state = "STATE:";
   state.reserve(320);
@@ -700,7 +729,9 @@ void cmdState(std::string_view /*arg*/) {
     RenderLock lock;  // the activity's state is also read by the render task
     activityManager.describeState(state);
   }
+  appendBootId(state);
 #if SERIAL_TEST_API
+  if (testRenderer) appendField(state, "orientation", orientationName(testRenderer->getHeldOrientation()));
   const uint32_t activity = activityManager.activityChangeCount();
   const TextProbe selection = readProbe(selectionProbe);
   // Screens that know their own selection (Home) wrote sel= already.
@@ -2628,6 +2659,7 @@ void cmdVersion(std::string_view /*arg*/) {
   appendField(line, "board", BoardConfig::ACTIVE.name);
   const esp_partition_t* const running = esp_ota_get_running_partition();
   appendField(line, "slot", running ? running->label : "unknown");
+  appendBootId(line);
   reply(line);
 }
 

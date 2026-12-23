@@ -3707,6 +3707,13 @@ void GfxRenderer::restoreBwBuffer() {
 // must not race a framebuffer reader against this call. See the header.
 void GfxRenderer::cleanupGrayscaleWithPreviousBuffer() const { display.cleanupGrayscaleWithPreviousBuffer(); }
 
+void GfxRenderer::endGrayscalePlanesOverFrame(GrayOverFrame& pass) const {
+  const unsigned long t0 = millis();
+  if (pass.grayPending) pass.t.displayMs = t0 - pass.grayStartMs;
+  if (pass.planeSent) display.cleanupGrayscaleBuffers(pass.frameOnPanel ? frameBuffer : nullptr);
+  pass.t.restoreMs += millis() - t0;
+}
+
 void GfxRenderer::syncRedRamFromFrameBuffer() const { display.syncRedRamFromFrameBuffer(); }
 
 void GfxRenderer::cleanupGrayscaleWithFrameBuffer() const {

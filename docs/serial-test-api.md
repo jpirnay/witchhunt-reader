@@ -275,6 +275,8 @@ Reply: one line, `STATE:` followed by `key=value` pairs.
 | --- | --- | --- |
 | `activity` | always | the screen on top (`Home`, `EpubReader`, `Settings`, `DictionaryWordSelect`, ...) |
 | `stack` | always | the screens below it, bottom first, comma-separated (`""` when none) |
+| `boot` | always | a random number drawn once per boot (eight hex digits): a new value means the device restarted since the last `STATE` or `VERSION`, which the port does not show on the ESP32-C3 boards |
+| `orientation` | always | how the screen is held: `portrait`, `landscape_cw`, `portrait_inverted` or `landscape_ccw`; it says how to turn a [screenshot](#screenshots-screenshot) upright |
 | `sel`, `label` | menus, lists and the dictionary's word screen | the highlighted row (0-based) and its text, or the word under the cursor; `sel=-1` when a tab bar has the focus |
 | `spec`, `span`, `match` | the dictionary's word screen | what the search found for the word under the cursor: `unknown`, `found` or `missing`; how many words the found headword covers (more than 1 only on CJK text); the headword (the longest, on CJK text) |
 | `popup`, `popup_ms` | when a popup is up | its text, and how long ago it was drawn |
@@ -289,14 +291,14 @@ Reply: one line, `STATE:` followed by `key=value` pairs.
 | `heap`, `minheap`, `maxblock` | always | free heap, the lowest it has been since boot, and the largest free block, in bytes. `heap` and `minheap` count internal RAM only (`ESP.getFreeHeap()`, `ESP.getMinFreeHeap()`); a dip between two `STATE`s shows in `minheap` alone; on a PSRAM board `maxblock` is a PSRAM block |
 | `imaxblock` | PSRAM boards | the largest free block of internal RAM, the pool a Wi-Fi session narrows (`wifi_session::end()`) |
 
-Everything but `activity`, `stack`, `book`, `spine`, `page` and the reader bars' `bars`, `focus`, `tab`, `panel`,
+Everything but `activity`, `stack`, `boot`, `book`, `spine`, `page` and the reader bars' `bars`, `focus`, `tab`, `panel`,
 `row` and `starred` needs the full API. A popup counts as
 on screen until the screen is redrawn (the dictionary's "Not found" is up for 1.5 s). Lists report the row of the list drawn last on the current screen. Screens that draw their
 own lists without the shared list code (a few older pickers) report no `sel`.
 
 ```
-STATE:activity=Settings stack="" sel=1 label=Zeichensatz heap=54396 maxblock=38900
-STATE:activity=DictionaryWordSelect stack=EpubReader popup="Nicht gefunden" popup_ms=919 heap=55880 maxblock=51188
+STATE:activity=Settings stack="" boot=5f03c1d2 orientation=portrait sel=1 label=Zeichensatz heap=54396 maxblock=38900
+STATE:activity=DictionaryWordSelect stack=EpubReader boot=5f03c1d2 orientation=portrait popup="Nicht gefunden" popup_ms=919 heap=55880 maxblock=51188
 ```
 
 Labels and popups are in the device's UI language. Compare them with what the screen shows, not
@@ -328,12 +330,12 @@ page on screen is drawn again, status bar included, for the capture. The frame i
 leftmost pixel in the highest bit; a set bit is white. It is in the panel's **native** orientation
 (800x480 on the X4, landscape), so rotate it to the orientation the screen is used in:
 
-| Screen orientation | PIL rotation |
-| --- | --- |
-| Portrait (the default) | `rotate(-90, expand=True)` |
-| Portrait, inverted | `rotate(90, expand=True)` |
-| Landscape, clockwise | `rotate(180)` |
-| Landscape, counter-clockwise | none |
+| Screen orientation | `STATE`'s `orientation` | PIL rotation |
+| --- | --- | --- |
+| Portrait (the default) | `portrait` | `rotate(-90, expand=True)` |
+| Portrait, inverted | `portrait_inverted` | `rotate(90, expand=True)` |
+| Landscape, clockwise | `landscape_cw` | `rotate(180)` |
+| Landscape, counter-clockwise | `landscape_ccw` | none |
 
 ```python
 from PIL import Image
@@ -341,7 +343,8 @@ image = Image.frombytes("1", (width, height), data).rotate(-90, expand=True)
 image.save("screen.png")
 ```
 
-`tools/devctl.py` (option `--rotate`) and `scripts/debugging_monitor.py` decode the frame for you.
+`tools/devctl.py` and `scripts/debugging_monitor.py` decode the frame for you; `devctl.py` also asks `STATE` for the
+orientation and turns the picture upright, unless `--rotate` says otherwise.
 Replies, event lines and the frame are all written by the main loop, so they never cut into each
 other.
 
@@ -1205,13 +1208,13 @@ does it after a flash, in this order:
 
   ```
   > CMD:VERSION
-  < VERSION:version=2.55-dev+master commit=5f5cd0417 sdk="FreeInk 4f1c7ba6" board=xteink_x3 slot=app1
+  < VERSION:version=2.55-dev+master commit=5f5cd0417 sdk="FreeInk 4f1c7ba6" board=xteink_x3 slot=app1 boot=5f03c1d2
   ```
 
   `version` is what the device shows in Settings, which in a development build names only the branch. `commit` is
   the commit the build was made from, ending in `-dirty` when tracked files differed from it, and `unknown` when the
   tree had no Git. `sdk` is the display SDK and its commit. `board` is the board found at boot, and `slot` is the app
-  partition that booted (`app0` or `app1`, and `app` on the Picco's stock table).
+  partition that booted (`app0` or `app1`, and `app` on the Picco's stock table). `boot` is `STATE`'s boot number.
 - `CMD:HELP` replies `HELP:` and the names of the commands this build has (see
   [Which builds have it](#which-builds-have-it)).
 
@@ -1301,7 +1304,8 @@ Down, waiting for each press to land, until the selected row's label matches; at
 element or a word missing, out of order or garbled, as bytes lost on the link would leave it), `put:<local>:<remote>`
 and `get:<remote>:<local>[:<retries>]` (a file each way, checked by its size and CRC32; the rate is printed; a `get:`
 that fails says how many bytes came and with which CRC, cancels, and tries again up to `<retries>` times),
-`hash:<remote>[=<local>]` (with a local file, fail unless size and CRC32 match), `mkdir:<remote>`, `mv:<from>:<to>`. A
+`hash:<remote>[=<local>]` (with a local file, fail unless size and CRC32 match), `mkdir:<remote>`, `mv:<from>:<to>`,
+`restart-ok` (the next restart is expected). A
 card path starts with `/` and holds no `:`, so `put:` splits at its last `:` and `get:` at its first (and at a
 trailing `:<digits>`, the retry count), and a local path may carry a drive letter (`put:C:/books/a.epub:/test/a.epub`);
 `hash:` splits at the first `=`.
@@ -1312,8 +1316,8 @@ up by long work), and on top what the command itself may take (an `IDLE` its own
 reply that comes after its step stopped waiting can be taken by the first command of its name, if it arrives just as
 that command is sent (lines that arrived before are dropped then). So when a command gets no reply while the port stays
 open, the run stops (`LINK UNSYNCED: ...`, exit 1), `--keep-going` or not, and so it does on `IDLE_ERROR:busy`, whose
-earlier wait still has its answer to come. A step whose own number or regular expression is malformed fails as
-`BAD STEP` before anything is sent, and a malformed reply fails its step, or stops the run when it leaves bytes of
+earlier wait still has its answer to come. Every step is checked before the port is opened: a misspelt step or a malformed number, path or regular
+expression anywhere in the run ends it as `BAD STEP <n>` with nothing sent. A malformed reply fails its step, or stops the run when it leaves bytes of
 unknown length on the line or an exchange it cannot finish (a `SCREENSHOT_START`, `FS_GET_START` or `FS_PUT_READY` it
 cannot read). A step that failed with any other error reply does not stop a `--keep-going` run, and nor does a
 reply lost because the port went away meanwhile (the cable pulled, deep sleep): devctl reopens the port and drops what
@@ -1324,8 +1328,17 @@ restart it, before the next run. The `LINK UNSYNCED` message says what came inst
 glued to the end of a cut line came instead: '...'` (firmware older than the cut-line fix, which left a log line
 unfinished while no host read the port and wrote the reply straight after it). One silent command is not proof the
 device is down: a second command, or the raw output, tells a busy port from a dead one.
+
+**Restarts.** A device that crashes in the middle of a run comes back on Home and answers on; on the ESP32-C3 the port
+does not even close, so an `IDLE` sent after the crash would pass. `devctl.py` therefore remembers the `boot=` number,
+asks `VERSION` for it again after every `idle` step and at the end of the run, and stops with `DEVICE RESTARTED`,
+`--keep-going` or not, when it changed or when the device printed a crash or boot ROM line (`Guru Meditation Error`,
+`abort() was called`, `Rebooting...`, `ESP-ROM:`, `rst:0x`). `cmd:REBOOT`, `cmd:SLEEP` and a held `POWER` may restart
+it. Where another step does, as leaving the USB Transfer screen or the Wi-Fi file server, put `restart-ok` before it.
+Firmware without `boot=` is watched only by those lines.
+
 `--script FILE` reads one step per line (`#` comments), `--keep-going` runs all steps and reports every failure,
-`--rotate` sets the screenshot rotation, `--read-pause S` makes `get:` stop reading for S seconds after every MB, as a
+`--rotate` overrides the screenshot rotation, `--read-pause S` makes `get:` stop reading for S seconds after every MB, as a
 slow host would (a test of the pacing above). Paths may be given as Git Bash writes them (`/c/tmp/page.png`); output is
 UTF-8 whatever the console, and the port is closed without resetting the device even when a step fails. A script
 file makes a reusable regression check:
