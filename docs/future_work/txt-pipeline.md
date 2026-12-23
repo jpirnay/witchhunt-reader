@@ -120,11 +120,10 @@ What Latin text keeps is open: upstream turns leading spaces into NBSP, which ke
 paragraph look typed.
 
 **Indent.** Under the default Paragraph Indent, Book's Style (`ParagraphIndent::FromBook`, #717), a `<p>` with no CSS
-gets one em, and only with Extra Paragraph Spacing off, which is not the default (`resolveParagraphIndent`,
-`ParagraphIndent.h`). A reader can choose a fixed 2 em, which applies either way. So under the defaults a Chinese TXT
-gets no indent until `TypographyProfile` carries a default for Book's Style: 2 em for Chinese, 1 em for Japanese and
-Korean. crossmux gives every CJK language 2 em and does not look for a literal
-U+3000; ours should, for EPUBs: U+3000 opens 96% of the paragraphs in *Bei Jing Gu Shi* and 53% in the Hayakawa book.
+gets the language's default, 2 em in Chinese and 1 em elsewhere (`TypographyProfile::defaultIndentEms`), and only with
+Extra Paragraph Spacing off, which is not the default (`resolveParagraphIndent`, `ParagraphIndent.h`). A reader can
+choose a fixed 2 em, which applies either way. A paragraph that opens with a literal U+3000 gets no default indent:
+U+3000 opens 96% of the paragraphs in *Bei Jing Gu Shi* and 53% in the Hayakawa book.
 
 ### Language and font
 
@@ -307,8 +306,7 @@ Node 22 accepted all twelve labels. The Encoding Standard requires them of brows
 
 Each is its own plan and PR.
 1. The scan and the HTML writer in `lib/Txt`, with host tests, nothing routed to them.
-2. Book's Style's indent default in `TypographyProfile`, with U+3000 detection. Useful to EPUBs alone, and independent
-   of the rest.
+2. Done: Book's Style's indent default in `TypographyProfile`, with U+3000 detection.
 3. The move: the `Epub` branches, the reader, the state migration, the device message, `TxtReaderActivity` deleted.
 4. The converter.
 

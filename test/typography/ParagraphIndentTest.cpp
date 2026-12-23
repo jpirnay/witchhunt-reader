@@ -171,6 +171,51 @@ TEST(ParagraphIndent, AFixedStepDropsAListItemsEmAndKeepsTheBooksIndent) {
   }
 }
 
+// A Chinese book's two ems: a body paragraph's only, and only where one em stood before. A heading, a list item or a
+// table cell keeps its one em, and a fixed step is what the reader chose.
+TEST(ParagraphIndent, TheLanguagesDefaultIsForBodyParagraphsWithNoIndentOfTheirOwn) {
+  for (const Book& book : kBooks) {
+    for (int mask = 0; mask < 256; ++mask) {
+      IndentInputs in = bodyParagraph(book);
+      in.startAligned = (mask & 1) != 0;
+      in.brContinuation = (mask & 2) != 0;
+      in.extraParagraphSpacing = (mask & 4) != 0;
+      in.besideFloat = (mask & 8) != 0;
+      in.bodyParagraph = (mask & 16) != 0;
+      in.spanIndent = (mask & 32) != 0 && book.defined;
+      in.preformatted = (mask & 64) != 0;
+      in.listItem = (mask & 128) != 0;
+      const std::string what = std::string(book.name) + " mask " + std::to_string(mask);
+      ResolvedIndent want = booksStyle(in);
+      if (!in.bookDefined && want.defined && in.bodyParagraph) want.px = 2 * kEm;
+      in.defaultEms = 2;
+      expectIndent(resolveParagraphIndent(kFromBook, in, kEm), want, what);
+    }
+    IndentInputs in = bodyParagraph(book);
+    in.defaultEms = 2;
+    for (const uint8_t step : kFixed) {
+      expectIndent(resolveParagraphIndent(step, in, kEm), resolveParagraphIndent(step, bodyParagraph(book), kEm),
+                   std::string(book.name) + " step " + std::to_string(step));
+    }
+  }
+}
+
+// Text that opens with U+3000 has its indent already: Book's Style adds none. The book's own CSS and a fixed step
+// stand.
+TEST(ParagraphIndent, TextWithItsOwnIdeographicSpaceGetsNoDefault) {
+  for (const uint8_t ems : {1, 2}) {
+    IndentInputs in = bodyParagraph(kBooks[0]);
+    in.defaultEms = ems;
+    in.opensWithIdeographicSpace = true;
+    expectIndent(resolveParagraphIndent(kFromBook, in, kEm), {0, false}, "no indent in the book");
+    expectIndent(resolveParagraphIndent(kFixed[4], in, kEm), {36, true}, "2 em chosen");
+    in = bodyParagraph(kBooks[2]);
+    in.defaultEms = ems;
+    in.opensWithIdeographicSpace = true;
+    expectIndent(resolveParagraphIndent(kFromBook, in, kEm), {27, true}, "the book's own");
+  }
+}
+
 // A poem's line drawn indented by a span's margin keeps its shape.
 TEST(ParagraphIndent, ASpanIndentIsKept) {
   IndentInputs in = bodyParagraph({"span", true, 40});

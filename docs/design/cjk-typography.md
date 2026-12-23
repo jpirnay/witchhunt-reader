@@ -174,6 +174,9 @@ is not part of A3.
   are counted in the font's ascender, the unit it was made in, and drawn as that many characters. A
   paragraph with no indent keeps none: headings, centred text and paragraphs that indent with leading U+3000
   spaces (common in Chinese EPUBs) are unchanged.
+- **The default indent:** where the book sets no indent and Extra Paragraph Spacing is off, Book's Style gives a
+  Chinese body paragraph 2 em, and Japanese and Korean ones 1 em (`TypographyProfile::defaultIndentEms`); none where
+  the text opens with U+3000. Headings, list items and table cells keep their 1 em.
 - **Effect:** pure CJK lines fill exactly and characters line up in columns. Mixed lines still justify (5.1).
 - **Floats** keep their own width, as in KOReader.
 

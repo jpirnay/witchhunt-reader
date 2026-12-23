@@ -31,6 +31,8 @@ struct TypographyProfile {
   bool cjkLatinGap = false;
   // Text width and first-line indent rounded down to whole ems, so CJK characters sit in columns.
   bool wholeEmGrid = false;
+  // The first-line indent, in ems, of a body paragraph whose book sets none (ParagraphIndent.h): two in Chinese.
+  uint8_t defaultIndentEms = 1;
   Direction direction = Direction::LeftToRight;
   // A book may set this language vertically (CSS writing-mode); FlowContext::requestFor reads it.
   bool verticalAllowed = false;

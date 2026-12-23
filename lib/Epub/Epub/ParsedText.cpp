@@ -2798,7 +2798,7 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
 
   IndentInputs in;
   // A CSS text-indent, 0 included, is laid out by extractLine() through firstLineIndent.
-  in.bookDefined = blockStyle.textIndentDefined;
+  in.bookDefined = blockStyle.textIndentDefined && !blockStyle.textIndentIsDefault;
   in.bookPx = blockStyle.textIndent;
   in.spanIndent = blockStyle.textIndentYields;
   // A block created by an inline <br> (or a kept line feed) is the next line of the SAME paragraph, so it gets no
@@ -2815,6 +2815,8 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
   // An image or a drop cap beside the text already sets the paragraph apart.
   in.besideFloat = blockStyle.floatZoneCount > 0;
   in.extraParagraphSpacing = extraParagraphSpacing;
+  in.defaultEms = defaultIndentEms_;
+  in.opensWithIdeographicSpace = firstCodepointPastControls(words.front().c_str()) == 0x3000;
   // One em in pixels: the font's ascender at the block's size, the typographic convention for a
   // paragraph indent. A pixel indent rather than an injected U+2003 (em space), which caused
   // glyph-miss overhead on every page when the active font doesn't contain that codepoint.
@@ -2822,6 +2824,7 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
   const ResolvedIndent indent = resolveParagraphIndent(paragraphIndent_, in, oneEm);
   blockStyle.textIndent = indent.px;
   blockStyle.textIndentDefined = indent.defined;
+  blockStyle.textIndentIsDefault = indent.defined && !in.bookDefined;
 }
 
 void ParsedText::applyBionicReadingTransform() {

@@ -328,6 +328,27 @@ TEST_F(ParagraphIndentLayout, AJapaneseIndentIsWholeCharacters) {
   }
 }
 
+// Under Book's Style a Chinese paragraph with no indent of its own opens two characters in, any region of the language;
+// Japanese and Korean keep one em. With Extra Paragraph Spacing on none is indented.
+TEST_F(ParagraphIndentLayout, AChineseParagraphOpensTwoCharactersIn) {
+  const std::string text = "\xE4\xB8\xAD\xE6\x96\x87\xE5\xAD\x97";  // 中文字
+  const auto indentOf = [&](const std::string& language, const bool spaced) {
+    const std::string path = writeBook("", "<p>" + text + "</p>", language);
+    const auto x = [&](const uint8_t setting) {
+      const auto lines = layOut(path, profile(setting, spaced));
+      return lines.empty() || lines.front().words.empty() ? INT32_MIN : lines.front().words.front().x;
+    };
+    return x(kBooksStyle) - x(kNone);
+  };
+  for (const char* language : {"zh", "zh-Hant", "zh-TW", "zh-Hans", "zh-CN"}) {
+    EXPECT_EQ(indentOf(language, false), 32) << language;
+    EXPECT_EQ(indentOf(language, true), 0) << language;
+  }
+  EXPECT_EQ(indentOf("ja", false), 16);
+  EXPECT_EQ(indentOf("ko", false), 18);
+  EXPECT_EQ(indentOf("en", false), 18);
+}
+
 // The indent is as many characters as it has ems, whatever the font's ascender: 14 px here, under the 16 of a
 // character, as in many CJK fonts, where 2 em came to 28 px and rounded down to one character.
 TEST_F(ParagraphIndentLayout, AnIndentIsWholeCharactersInAFontWithALowAscender) {
@@ -350,8 +371,63 @@ TEST_F(ParagraphIndentLayout, AnIndentIsWholeCharactersInAFontWithALowAscender) 
       for (int& x : out) x -= none;
       return out;
     };
-    EXPECT_EQ(xs(plain), (std::vector<int>{0, 16, 16, 16, 32, 16})) << ascender;
+    EXPECT_EQ(xs(plain), (std::vector<int>{0, 16, 16, 16, 32, 32})) << ascender;
     EXPECT_EQ(xs(styled), (std::vector<int>{0, 16, 16, 16, 32, 32})) << ascender;
+  }
+}
+
+// A paragraph that types its indent as ideographic spaces is not indented again.
+TEST_F(ParagraphIndentLayout, TypedIdeographicSpacesAreTheIndent) {
+  const std::string text = "\xE4\xB8\xAD\xE6\x96\x87\xE5\xAD\x97";  // 中文字
+  const std::string spaces = "\xE3\x80\x80\xE3\x80\x80";            // two U+3000
+  for (const char* language : {"zh-Hant", "ja", "en"}) {
+    const std::string path = writeBook("", "<p>" + spaces + text + "</p>", language);
+    const auto lines = layOut(path, profile(kBooksStyle));
+    const auto none = layOut(path, profile(kNone));
+    ASSERT_FALSE(lines.empty());
+    ASSERT_FALSE(none.empty());
+    ASSERT_FALSE(lines.front().words.empty());
+    EXPECT_EQ(lines.front().words.front().x, none.front().words.front().x) << language;
+  }
+}
+
+// What is not running text keeps its one em in a Chinese book, a table cell with Extra Paragraph Spacing on too.
+TEST_F(ParagraphIndentLayout, AChineseBooksCellsHeadingsAndListsKeepOneEm) {
+  const std::string body =
+      "<h2>Alpha</h2><ul><li>Bravo</li></ul><table><tr><td>Charlie</td><td>Delta</td></tr></table>";
+  const std::string css = "h2 { text-align: left }";
+  const std::string chinese = writeBook(css, body, "zh-Hant");
+  const std::string japanese = writeBook(css, body, "ja");  // the same grid, one em throughout
+  for (const bool spaced : {false, true}) {
+    pipeline_harness::Profile p = profile(kBooksStyle, spaced);
+    p.paragraphAlignment = 4;  // Book's Style, so the heading stays left
+    pipeline_harness::Profile none = p;
+    none.paragraphIndent = kNone;
+    const auto zh = layOut(chinese, p);
+    EXPECT_EQ(wordX(zh, "Charlie"), wordX(layOut(japanese, p), "Charlie")) << spaced;
+    EXPECT_EQ(wordX(zh, "Alpha") - wordX(layOut(chinese, none), "Alpha"), 0) << spaced;
+    // 16 px: one em on the Chinese grid.
+    EXPECT_EQ(markersAt(chinese, p).at(0) - markersAt(chinese, none).at(0), spaced ? 0 : 16) << spaced;
+  }
+}
+
+// A table or a rule leaves the paragraph before it as an empty block the next one merges into: that one takes its own
+// default, not the list item's one em or the setting's step, and a heading takes no paragraph's two.
+TEST_F(ParagraphIndentLayout, ADefaultIndentDoesNotReachTheParagraphAfterATableOrARule) {
+  const std::string table = "<table><tr><td>Charlie</td></tr></table>";
+  const std::string list = "<ul><li>Bravo</li></ul>";
+  const std::string css = "h2 { text-align: left }";
+  for (const std::string& between : {table, std::string("<hr/>")}) {
+    const std::string afterList = writeBook(css, list + between + "<p>Echo</p>", "zh-Hant");
+    const auto xs = underEverySetting(afterList, "Echo");
+    EXPECT_EQ(xs.back() - xs.front(), 32) << between;
+
+    pipeline_harness::Profile booksAlignment = profile(kBooksStyle);
+    booksAlignment.paragraphAlignment = 4;  // Book's Style, so the heading stays left
+    const std::string heading = "<h2>Foxtrot</h2>";
+    const int alone = wordX(layOut(writeBook(css, heading, "zh-Hant"), booksAlignment), "Foxtrot");
+    const std::string afterParagraph = writeBook(css, "<p>Alpha</p>" + between + heading, "zh-Hant");
+    EXPECT_EQ(wordX(layOut(afterParagraph, booksAlignment), "Foxtrot"), alone) << between;
   }
 }
 
