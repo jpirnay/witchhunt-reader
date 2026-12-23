@@ -1,6 +1,6 @@
 # TXT on the EPUB pipeline
 
-Status: decided 2026-11-06, not started, and parked by the maintainer the same day. Checked against master on 2026-12-11
+Status: decided 2026-11-06. Step 1 is in `lib/Txt` (`TxtHeading`, `TxtScan`, `TxtToHtml`), and nothing calls it yet. Checked against master on 2026-12-11
 (`4a3deb8a0`); code references are by symbol.
 
 ## Decisions
@@ -56,10 +56,16 @@ header; no AI trailers.
 allocation. It does five things at once:
 1. checks the UTF-8 and counts bad sequences;
 2. finds headings and chooses the spine boundaries;
-3. counts lines and blank lines, for the paragraph shape ([below](#html-for-a-spine));
+3. counts the lines with text by width, for the paragraph shape ([below](#html-for-a-spine));
 4. counts scripts over the first 64 KB, for the language;
 5. writes `book.bin` through the usual calls: `beginWrite`, `beginContentOpfPass`, `createSpineEntry`,
    `endContentOpfPass`, `beginTocPass`, `createTocEntry`, `endWrite`, `buildBookBin`.
+
+`TxtScan` does 1 to 4 and hands out the spines in order, each with its heading and the heading's level (`TxtLevel`,
+where higher is wider; in the TOC 1 is the top). For 5 the
+caller must keep an order: a TOC entry's href is looked up in the finished spine list, so `book.bin` wants every spine
+entry before the first TOC entry. A TXT finds both in one pass, so write the spines during the scan and the TOC after
+it, from titles kept in a temporary file.
 
 No HTML is written at the first open. A spine is turned into HTML when its section is built
 ([below](#the-section-build-reads-the-html)).
@@ -71,6 +77,8 @@ wait behind the whole novel's layout for everything past its first page (shown m
 `Page::MAX_PAGES_PER_SECTION` stops at 10,000 pages.
 - **Boundaries:** at each heading, and at a line end once a spine reaches a size cap. 64 KB (about 21,000 CJK characters,
   60-70 pages) is a first guess, to tune on a device. The optimizer's own limit is 32 KB.
+  A line that has not ended after twice that is cut between two characters. The last spine ends with the text, as a
+  broken download can be padded with NULs.
 - **The range lives in the href,** `txt/<start>-<end>.html`, with the same string in the TOC, so the existing href pass
   matches TOC to spine and `book.bin` keeps its format. `SpineEntry`'s `zip*` fields stay 0. `getSpineItemStat` reads an
   offset of 0 as "not found", so a TXT must branch before it.
@@ -78,14 +86,37 @@ wait behind the whole novel's layout for everything past its first page (shown m
 - **No headings at all:** size-cut spines and one TOC entry, the title. crossmux notes that an empty TOC breaks chapter
   stepping (`gotoChapterIndex`, `clamp` on an empty range); check ours.
 
-**Headings** are a small table, from `TxtChapterIndex.cpp`: `第` + number + unit, and `Chapter`/`Book`/`Part` + number.
-Theirs needs extending and guarding:
-- **Units it lacks:** `節` (it has only `节`), `話`, `话`, `集`. Also Korean `제N장`/`제N화`, full-width digits, and unnumbered
-  headings such as `序章`, `楔子`, `后记`, `番外`, `Prologue`.
-- **False positives:** it matches on the prefix alone, so a short line starting `第一回合` or `第二部分` is a chapter. Limit
-  the length to about 30 characters and refuse a line that ends in sentence punctuation.
-- **A contents list at the top of the file:** many files open with every heading in a row. A heading followed by another
-  within a few hundred bytes is not a boundary.
+**Headings** are `txtHeading` (`lib/Txt/TxtHeading.cpp`), which grew out of `TxtChapterIndex.cpp`: `第` + number + unit,
+`Chapter`/`Book`/`Part` + number, `제N장`/`제N화`, and unnumbered ones (`序章`, `楔子`, `后记`, `番外`, `Prologue`). The
+start of the line alone gave 25 false chapters in a novel of 1,372, such as a line starting `第一回合`. So:
+- a unit other than `章` must be followed by the line's end, space, or the punctuation a title opens with, and an English
+  number by that, a capital, a digit or a CJK character: not by a word in lower case;
+- the line is at most 80 columns, two for a wide character and none for a vowel mark: 30 characters is too short for English titles;
+- a Roman numeral is one as it is written, in one case: not `Book Mild` or `Chapter Did`. After a stop or a dash too, a
+  word in lower case is text: `part I—though I say it`;
+- it does not end in a full stop, comma, semicolon or enumeration comma of CJK, or in an ASCII comma or semicolon. `？`,
+  `！`, `…` and `.` end many titles and pass.
+
+A line such as `第一章裡說過這件事` still passes, the price of accepting `第12章空屋`.
+
+Space inside a title is one space, in the TOC and in the `<h2>` alike: three of the nine books below set a chapter's name
+off from its number with two to six, of either width.
+
+**A contents list** is three or more headings with no text between them. Only its end can be real: a part, its volume,
+its chapter and its section, each a level below the one before (`Book`, `Part` or 部, 卷 or 篇, 章, 節). Two in a row are a volume and its chapter, each a spine. "Another heading
+within a few hundred bytes" would have dropped volumes and very short chapters. When a preface follows the list, its last
+line becomes a chapter, which is wrong.
+
+**Measured** 2026-12-23. The titles of the first are known from the EPUB it was made from; the others were compared by
+their numbers. "Near" is the share of lines within 85% to 110% of the width nine lines in ten keep to.
+
+| File | Headings | Shape | Width, near |
+|---|---|---|---|
+| a web novel of 1,372 contents entries | 1,369, none false; missing the title, the blurb and an afterword | lines | 127+, 18% |
+| a web novel, a `.txt` as found | 443, no gap in the numbers of its six volumes | lines | 127+, 49% |
+| *Romance of the Three Kingdoms*, *Journey to the West*, *Water Margin* (Gutenberg 23950, 23962, 23863) | 120, 100, 71 | wrapped | 70-76, 79-89% |
+| *Dream of the Red Chamber* (24264) | 120; one shares its line with text, one is there twice | wrapped | 70, 66% |
+| *Pride and Prejudice* (1342) | 61 | wrapped | 72, 80% |
 
 ### HTML for a spine
 
@@ -108,16 +139,19 @@ newlines), skip a BOM, and write U+FFFD for a bad sequence, so layout only ever 
 
 **Paragraphs.** TXT files come in two shapes, chosen per file from the scan's counts:
 - **A line is a paragraph,** the usual Chinese form.
-- **Hard-wrapped,** blank lines between paragraphs and lines of nearly equal length, the usual Gutenberg form. Lines join
-  until a blank line. Nothing needs joining by hand: write the newline inside the `<p>`, and the segment-break rule (#497)
+- **Hard-wrapped,** lines of nearly equal length, the usual Gutenberg form. Lines join until a blank line, a line that
+  starts with space, or a heading. Blank lines alone are not enough: *Dream of the Red Chamber* marks a paragraph by its
+  indent, and came out with one of 47,000 characters. Nothing needs joining by hand: write the newline inside the `<p>`, and the segment-break rule (#497)
   makes it a space in Latin text and nothing between CJK characters.
 
-The rule that picks the shape needs real files to tune. A wrong "hard-wrapped" runs poems together, so when in doubt keep
-lines.
+A file is wrapped when the width nine lines in ten keep to is 60 to 100 columns and half the lines are near it, given 20
+lines with text. A wrong "hard-wrapped" runs poems together, so when in doubt it keeps lines: verse is as even as wrapped
+prose, but narrower. Verse of 60 columns or more would still be joined.
 
-**Leading whitespace,** U+3000 included, is stripped at a paragraph start in CJK text, as the indent comes from the profile.
-What Latin text keeps is open: upstream turns leading spaces into NBSP, which keeps ASCII layouts and makes every indented
-paragraph look typed.
+**Leading whitespace** is stripped at a paragraph start, as the indent comes from the profile, but for the U+3000 of a file
+whose lines are paragraphs: the profile's own indent needs Extra Paragraph Spacing off, so by default the text would have
+none. A fixed Paragraph Indent adds to it, as in an EPUB that types them.
+Latin text loses its spaces: upstream turns leading spaces into NBSP, which would add to our own indent.
 
 **Indent.** Under the default Paragraph Indent, Book's Style (`ParagraphIndent::FromBook`, #717), a `<p>` with no CSS
 gets the language's default, 2 em in Chinese and 1 em elsewhere (`TypographyProfile::defaultIndentEms`), and only with
@@ -128,8 +162,14 @@ U+3000 opens 96% of the paragraphs in *Bei Jing Gu Shi* and 53% in the Hayakawa 
 ### Language and font
 
 The scan writes a language into `book.bin`, and `TypographyProfile::forLanguage` and `setReaderLanguage` work unchanged:
-kana in the sample gives `ja`, mostly Hangul `ko`, mostly Han `zh`, else none. For Chinese, counting characters unique to
+kana in the sample gives `ja`, mostly Hangul `ko`, Han `zh`, else none. A word of another script weighs as much as one
+character: by letters, the English licence outweighs a short Chinese story. For Chinese, counting characters unique to
 each script (这们说个 against 這們說個) gives `zh-Hans` or `zh-Hant`.
+
+The other scripts with fonts of their own get a language by script, counted in words, and in consonants for Burmese, which
+does not space its words: `he`, `my`, `und-Arab` (Arabic, Persian and Urdu look alike here), and for each Indic script its
+largest language, so Marathi reads as `hi` and Assamese as `bn`. As with CJK, 30% is enough, so a bilingual book of English
+and Arabic runs from right to left. Latin, Cyrillic, Greek and Thai text has no language, and so no hyphenation.
 
 `ReaderActivity`'s `hasEpubExtension` check before the load then covers `.txt`, and the regional font switch follows.
 
@@ -203,7 +243,8 @@ the file. On the first open after the move:
 - **Progress:** take the offset, find the spine whose range holds it, and write an EPUB record with that spine and the
   offset's place in the spine's visible text (`EpubProgressRecord::visibleOffset`), which the reader lands on under any
   layout; then delete `index.bin`. The visible text is the HTML writer's output, so the writer must map a byte offset to
-  it (a dropped NUL, a skipped BOM, stripped leading whitespace).
+  it (a dropped NUL, a skipped BOM, stripped leading whitespace): `TxtHtmlWriter::visibleBytes()`, fed
+  the spine up to the offset.
 - **Bookmarks:** a TXT bookmark is spine 0 plus a page number (`BookmarkStore`, `GLOBAL_BOOKMARKS`) with an empty anchor
   (`StarAnchor`, `src/Bookmark.h`). Their offsets come from `index.bin` the same way, but a page in the new layout needs
   the spine laid out. Decide:
@@ -217,8 +258,9 @@ the file. On the first open after the move:
 
 Files copied over USB never meet the web page, so the device must say what to do. One string, `STR_TXT_NOT_UTF8`, along the
 lines of "This file is not UTF-8. Convert it on the Files page of the web interface."
-- **Show it** for a UTF-16 BOM, for many NULs (UTF-16 with no BOM), or when bad sequences pass a share of the sample, 5% as
-  a first guess. A GBK file is unreadable anyway.
+- **Show it** for a UTF-16 BOM, for many NULs (UTF-16 with no BOM), or when there is more than one bad sequence to four bytes of
+  the file (`TxtScanResult::badSequences`, which counts sequences, not the bytes in them). GBK, Big5, Shift-JIS, EUC-JP,
+  cp949 and cp1251 text has 52% to 84%, French in CP1252 up to 20%, and that reads but for its accents.
 - **Otherwise open it,** with boxes for the bad bytes. A CP1252 file does that today, so it is no regression; a 64-byte table
   for 0x80-0x9F plus Latin-1 would read it properly, and is optional.
 
@@ -305,7 +347,7 @@ Node 22 accepted all twelve labels. The Encoding Standard requires them of brows
 ## Order of work
 
 Each is its own plan and PR.
-1. The scan and the HTML writer in `lib/Txt`, with host tests, nothing routed to them.
+1. Done: the scan and the HTML writer in `lib/Txt`, with host tests, nothing routed to them.
 2. Done: Book's Style's indent default in `TypographyProfile`, with U+3000 detection.
 3. The move: the `Epub` branches, the reader, the state migration, the device message, `TxtReaderActivity` deleted.
 4. The converter.
@@ -332,7 +374,6 @@ Each is its own plan and PR.
 
 - Whether a custom TXT font size carries over.
 - Bookmarks: convert or drop (converting is cheap now, under "Reading state").
-- Leading spaces in Latin text.
-- The size cap, the shape rule, the 5% message threshold: all first guesses, to set on real files.
+- The size cap and the shape rule: first guesses, to set on real files.
 - Is there a test file set? All detection so far used text re-encoded from our EPUBs. Real GBK, Big5 and Shift-JIS novels from
   the wild would test both the converter and the heading table.
