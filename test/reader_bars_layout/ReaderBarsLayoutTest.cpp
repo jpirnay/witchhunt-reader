@@ -483,7 +483,7 @@ TEST(ReaderBarsLayout, OnBarsAnswersForTheBarsAndNotThePage) {
 
 // A touch driver reports a finger beside its calibrated range as the outermost pixel (the Murphy's CHSC6x: raw 24 to
 // 224 of the 240 px width), and the case hides the sheet's side gaps. So the cells at the screen's sides take a tap out
-// there, whole or folded, and each stepper's buttons are a finger wide.
+// there, whole or folded.
 TEST(ReaderBarsLayout, TheLayoutSheetTakesTapsAtTheScreensSides) {
   const auto pressed = [](const Laid& laid, const int x, const int y) -> int {
     for (auto hit = laid.hits.rbegin(); hit != laid.hits.rend(); ++hit) {
@@ -519,6 +519,39 @@ TEST(ReaderBarsLayout, TheLayoutSheetTakesTapsAtTheScreensSides) {
           if (last) EXPECT_EQ(pressed(*laid, laid->screen.right() - 1, y), all[i].value);
         }
       }
+    }
+  }
+}
+
+// A stepper takes a tap anywhere in its cell: the half it lands in says which way, also over the label and the value.
+TEST(ReaderBarsLayout, EachHalfOfAStepperStepsItsWay) {
+  const auto check = [](const Laid& laid, const uint8_t firstControl, const uint8_t endControl) {
+    const fui::Rect sheet = rb::sheetRect(laid.area, laid.model, laid.metrics);
+    for (uint8_t c = firstControl; c < endControl; ++c) {
+      const auto control = static_cast<ReaderLayout::Control>(c);
+      const fui::Rect cell = ReaderLayoutSheet::cellRect(sheet, laid.metrics.sheet, static_cast<uint8_t>(2 + c));
+      const int16_t y = static_cast<int16_t>(cell.y + cell.height / 2);
+      for (int16_t x = cell.x; x < cell.right(); ++x) {
+        const int16_t wanted = ReaderLayoutSheet::stepValue(control, x >= cell.x + cell.width / 2);
+        int taking = 0;
+        for (const auto& hit : laid.hits) {
+          if (!hit.rect.contains(x, y)) continue;
+          ++taking;
+          EXPECT_EQ(hit.action, ReaderLayoutSheet::ACTION_SHEET);
+          EXPECT_EQ(hit.value, wanted) << "control " << int{c} << " at " << x - cell.x << " of " << cell.width;
+        }
+        EXPECT_EQ(taking, 1) << "control " << int{c} << " at " << x - cell.x << " of " << cell.width;
+      }
+    }
+  };
+  for (const Board& board : BOARDS) {
+    for (const bool sideways : {false, true}) {
+      SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways" : " upright"));
+      const Laid whole = layOut(board, sideways, rb::Panel::Layout);
+      if (!rb::layoutFits(whole.metrics, whole.area.height)) continue;
+      check(whole, 0, ReaderLayout::kStepperCount);
+      // Folded to the first row of steppers.
+      check(layOut(board, sideways, rb::Panel::Layout, 1), 0, whole.metrics.sheet.stepperColumns);
     }
   }
 }
