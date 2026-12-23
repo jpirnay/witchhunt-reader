@@ -31,3 +31,14 @@ HalSpiBus::Lock::~Lock() {
   if (!acquired) return;
   xSemaphoreGiveRecursive(HalSpiBus::getInstance().mutex);
 }
+
+HalSpiBus::TryLock::TryLock() {
+  auto& bus = HalSpiBus::getInstance();
+  if (bus.mutex == nullptr) return;  // Lock() reports it; here a missing mutex just means "not taken"
+  acquired = xSemaphoreTakeRecursive(bus.mutex, 0) == pdTRUE;
+}
+
+HalSpiBus::TryLock::~TryLock() {
+  if (!acquired) return;
+  xSemaphoreGiveRecursive(HalSpiBus::getInstance().mutex);
+}
