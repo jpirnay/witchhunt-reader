@@ -213,11 +213,12 @@ TEST(VerticalTextBlock, TheVerticalBitSurvivesTheCache) {
   }
 }
 
-// The centred-marks bit is bit 3 of the flags byte. A line without it, as the code before wrote it, reads false.
-TEST(VerticalTextBlock, TheCentredMarksBitSurvivesTheCache) {
-  for (const bool centred : {true, false}) {
+// The marks: Centred is bit 3 of the flags byte, as the code before wrote it; Mainland bit 14 of the word count. A line
+// with neither reads Standard, and one with both is refused.
+TEST(VerticalTextBlock, TheColumnMarksSurviveTheCache) {
+  for (const ColumnMarks marks : {ColumnMarks::Standard, ColumnMarks::Mainland, ColumnMarks::Centred}) {
     const auto block = line({"日", "本"}, {0, 10});
-    block->setCentredMarks(centred);
+    block->setColumnMarks(marks);
     FsFile file = HalFile::forReadWrite();
     {
       serialization::BufferedFileWriter writer(file);
@@ -227,7 +228,9 @@ TEST(VerticalTextBlock, TheCentredMarksBitSurvivesTheCache) {
     ASSERT_TRUE(file.seek(0));
     std::string bytes(file.size(), '\0');
     file.read(bytes.data(), bytes.size());
-    EXPECT_EQ(centred ? 12 : 4, bytes[2]);
+    EXPECT_EQ(2, bytes[0]);
+    EXPECT_EQ(marks == ColumnMarks::Mainland ? 0x40 : 0, bytes[1]);
+    EXPECT_EQ(marks == ColumnMarks::Centred ? 12 : 4, bytes[2]);
 
     FsFile again = HalFile::forReadWrite();
     again.write(bytes.data(), bytes.size());
@@ -235,13 +238,35 @@ TEST(VerticalTextBlock, TheCentredMarksBitSurvivesTheCache) {
     serialization::BufferedFileReader reader(again);
     const auto restored = TextBlock::deserialize(reader);
     ASSERT_NE(nullptr, restored);
-    EXPECT_EQ(centred, restored->centredMarks());
+    EXPECT_EQ(marks, restored->columnMarks());
     EXPECT_TRUE(restored->isVertical());
+    EXPECT_EQ(2, restored->wordCount());
   }
 }
 
-// Measured on the host before the bit: sizeof(TextBlock) == 88 (the firmware's 32-bit pin is 52).
-TEST(VerticalTextBlock, TheCentredMarksBitDoesNotGrowTheBlock) { EXPECT_EQ(88u, sizeof(TextBlock)); }
+TEST(VerticalTextBlock, ALineWithBothMarksBitsIsRefused) {
+  const auto block = line({"日", "本"}, {0, 10});
+  block->setColumnMarks(ColumnMarks::Centred);
+  FsFile file = HalFile::forReadWrite();
+  {
+    serialization::BufferedFileWriter writer(file);
+    ASSERT_TRUE(block->serialize(writer));
+    ASSERT_TRUE(writer.flush());
+  }
+  ASSERT_TRUE(file.seek(0));
+  std::string bytes(file.size(), '\0');
+  file.read(bytes.data(), bytes.size());
+  bytes[1] = static_cast<char>(bytes[1] | 0x40);
+
+  FsFile again = HalFile::forReadWrite();
+  again.write(bytes.data(), bytes.size());
+  ASSERT_TRUE(again.seek(0));
+  serialization::BufferedFileReader reader(again);
+  EXPECT_EQ(nullptr, TextBlock::deserialize(reader));
+}
+
+// Measured on the host before the bits: sizeof(TextBlock) == 88 (the firmware's 32-bit pin is 52).
+TEST(VerticalTextBlock, TheColumnMarksDoNotGrowTheBlock) { EXPECT_EQ(88u, sizeof(TextBlock)); }
 
 namespace {
 TextBlock::Annotation combine(const uint16_t word, const uint16_t width) {

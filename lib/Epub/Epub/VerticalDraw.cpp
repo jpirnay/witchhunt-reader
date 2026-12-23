@@ -55,34 +55,66 @@ bool scaledInk(const GfxRenderer& renderer, const int fontId, const uint32_t cp,
   return true;
 }
 
-// The shift a placement gives a piece of advance `adv` in an em cell, from its ink.
-Shift shiftOf(const UprightPlacement placement, const GlyphInk& ink, const int em, const int adv,
-              const bool centredMarks) {
+// The ink of a piece of advance `adv` reflected through the centre of its em cell, or moved halfway there when the
+// marks are centred.
+Shift reflected(const GlyphInk& ink, const int em, const int adv, const bool centred) {
+  const int b = (em * 88 + 50) / 100;
   Shift shift;
-  if (placement == UprightPlacement::SmallKana) {
-    shift.dx = (em * 10 + 50) / 100;
-    shift.dy = -shift.dx;
-  } else if (placement == UprightPlacement::Reflect) {
-    const int b = (em * 88 + 50) / 100;
-    shift.dx = 2 * (adv / 2) - 2 * ink.left - ink.width;
-    shift.dy = em - 2 * b + 2 * ink.top - ink.height;
-    if (centredMarks) {
-      shift.dx /= 2;
-      shift.dy /= 2;
-    }
+  shift.dx = 2 * (adv / 2) - 2 * ink.left - ink.width;
+  shift.dy = em - 2 * b + 2 * ink.top - ink.height;
+  if (centred) {
+    shift.dx /= 2;
+    shift.dy /= 2;
   }
   return shift;
+}
+
+// The shift that places the upright `cp`, of ink `ink` and advance `adv` at `scale`, in an em cell.
+Shift shiftOf(const GfxRenderer& renderer, const int fontId, const uint32_t cp, const EpdFontFamily::Style style,
+              const TextScale scale, const GlyphInk& ink, const int em, const int adv, const ColumnMarks marks) {
+  const bool centred = marks == ColumnMarks::Centred;
+  switch (uprightPlacementOf(cp)) {
+    case UprightPlacement::None:
+      return {};
+    case UprightPlacement::SmallKana: {
+      Shift shift;
+      shift.dx = (em * 10 + 50) / 100;
+      shift.dy = -shift.dx;
+      return shift;
+    }
+    case UprightPlacement::Reflect:
+      return reflected(ink, em, adv, centred);
+    case UprightPlacement::Colon: {
+      Shift shift = reflected(ink, em, adv, centred);
+      // ； moves along the column as ： does: reflected by its own ink, the tail below its baseline would carry its
+      // dot out of the top of the cell (Noto Sans CJK SC: 0.04 em above it).
+      GlyphInk colon;
+      if (cp != kColonCodepoint && scaledInk(renderer, fontId, kColonCodepoint, style, scale, colon)) {
+        shift.dy = reflected(colon, em, adv, centred).dy;
+      }
+      return shift;
+    }
+  }
+  return {};
+}
+
+// A scan pass's record of ： where a ； will be placed by its ink, as rawEm records 一: an unprewarmed glyph is a miss
+// on an SD or TTF font.
+void recordColonFor(const GfxRenderer& renderer, const int fontId, const char* text, const EpdFontFamily::Style style,
+                    const ColumnMarks marks) {
+  if (marks == ColumnMarks::Standard || strstr(text, kSemicolonUtf8) == nullptr) return;
+  if (renderer.hasGlyph(fontId, kColonCodepoint, style)) (void)renderer.getTextAdvanceX(fontId, kColonUtf8, style);
 }
 
 }  // namespace
 
 bool columnInk(const GfxRenderer& renderer, const int fontId, const uint32_t cp, const EpdFontFamily::Style style,
-               const bool centredMarks, int& inkStart, int& inkSize, int& cell) {
-  if (!drawsUpright(cp)) return false;
+               const ColumnMarks marks, int& inkStart, int& inkSize, int& cell) {
+  if (!drawsUpright(cp, marks)) return false;
   GlyphInk ink;
   if (!scaledInk(renderer, fontId, cp, style, TextScale(), ink)) return false;
   const int em = columnEm(renderer, fontId, style, TextScale());
-  const Shift shift = shiftOf(uprightPlacementOf(cp), ink, em, ink.advance, centredMarks);
+  const Shift shift = shiftOf(renderer, fontId, cp, style, TextScale(), ink, em, ink.advance, marks);
   inkStart = (em * 88 + 50) / 100 - ink.top + shift.dy;
   inkSize = ink.height;
   cell = em;
@@ -95,12 +127,12 @@ int columnEm(const GfxRenderer& renderer, const int fontId, const EpdFontFamily:
 }
 
 int verticalTextAdvance(const GfxRenderer& renderer, const int fontId, const char* text,
-                        const EpdFontFamily::Style style, const TextScale scale) {
+                        const EpdFontFamily::Style style, const TextScale scale, const ColumnMarks marks) {
   const int em = rawEm(renderer, fontId, style);
   char piece[kMaxColumnRunBytes + 1];
   int raw = 0;
   bool upright = false;
-  while (const size_t length = nextColumnPiece(text, upright)) {
+  while (const size_t length = nextColumnPiece(text, marks, upright)) {
     memcpy(piece, text, length);
     piece[length] = '\0';
     raw += rawColumnAdvance(renderer, fontId, piece, upright, style, em);
@@ -110,11 +142,12 @@ int verticalTextAdvance(const GfxRenderer& renderer, const int fontId, const cha
 }
 
 void drawTextVertical(const GfxRenderer& renderer, const int fontId, const int x, const int y, const char* text,
-                      const EpdFontFamily::Style style, const TextScale scale, const bool centredMarks,
+                      const EpdFontFamily::Style style, const TextScale scale, const ColumnMarks marks,
                       const bool black) {
   if (renderer.isFontCacheScanning()) {
     // Record 一 in this style too: the draw below measures with it, and an unprewarmed glyph is a miss on SD/TTF fonts.
     (void)rawEm(renderer, fontId, style);
+    recordColonFor(renderer, fontId, text, style, marks);
     drawIn(renderer, fontId, x, y, text, style, scale, black);
     return;
   }
@@ -129,7 +162,7 @@ void drawTextVertical(const GfxRenderer& renderer, const int fontId, const int x
   char piece[kMaxColumnRunBytes + 1];
   int rawBefore = 0;
   bool upright = false;
-  while (const size_t length = nextColumnPiece(text, upright)) {
+  while (const size_t length = nextColumnPiece(text, marks, upright)) {
     memcpy(piece, text, length);
     piece[length] = '\0';
     text += length;
@@ -142,10 +175,9 @@ void drawTextVertical(const GfxRenderer& renderer, const int fontId, const int x
     const int adv = scaled(renderer.getTextAdvanceX(fontId, piece, style), scale);
     Shift shift;
     const uint32_t cp = firstCodepointOf(piece);
-    const UprightPlacement placement = uprightPlacementOf(cp);
     GlyphInk ink;
-    if (placement != UprightPlacement::None && scaledInk(renderer, fontId, cp, style, scale, ink)) {
-      shift = shiftOf(placement, ink, em, adv, centredMarks);
+    if (uprightPlacementOf(cp) != UprightPlacement::None && scaledInk(renderer, fontId, cp, style, scale, ink)) {
+      shift = shiftOf(renderer, fontId, cp, style, scale, ink, em, adv, marks);
     }
     renderer.setDrawOrientation(reader);
     drawIn(renderer, fontId, readerWidth - 1 - axis - adv / 2 + shift.dx,

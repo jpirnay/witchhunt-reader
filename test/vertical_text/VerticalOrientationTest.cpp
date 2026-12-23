@@ -34,27 +34,53 @@ TEST(VerticalOrientation, ClassesFollowUax50) {
 }
 
 TEST(VerticalOrientation, UprightIsUAndTuSidewaysIsRAndTr) {
-  EXPECT_TRUE(drawsUpright(0x4E00));   // 一 U
-  EXPECT_TRUE(drawsUpright(0x3002));   // 。 Tu: upright, unplaced
-  EXPECT_FALSE(drawsUpright(0x300C));  // 「 Tr: sideways
-  EXPECT_FALSE(drawsUpright(0x30FC));  // ー Tr
-  EXPECT_FALSE(drawsUpright('A'));
+  EXPECT_TRUE(drawsUpright(0x4E00, ColumnMarks::Standard));   // 一 U
+  EXPECT_TRUE(drawsUpright(0x3002, ColumnMarks::Standard));   // 。 Tu: upright, unplaced
+  EXPECT_FALSE(drawsUpright(0x300C, ColumnMarks::Standard));  // 「 Tr: sideways
+  EXPECT_FALSE(drawsUpright(0x30FC, ColumnMarks::Standard));  // ー Tr
+  EXPECT_FALSE(drawsUpright('A', ColumnMarks::Standard));
+}
+
+// CLREQ sets none of its pause or stop marks sideways, ：； included, in either Chinese style. UAX #50's Tr turns them,
+// as a Japanese font's vertical forms do (Noto Sans CJK JP: ： turned, ； with no vertical form); Korean keeps that.
+TEST(VerticalOrientation, AChineseColumnKeepsColonsAndSemicolonsUpright) {
+  for (const uint32_t cp : {0xFF1Au, 0xFF1Bu}) {
+    EXPECT_FALSE(drawsUpright(cp, ColumnMarks::Standard)) << std::hex << cp;
+    EXPECT_TRUE(drawsUpright(cp, ColumnMarks::Mainland)) << std::hex << cp;
+    EXPECT_TRUE(drawsUpright(cp, ColumnMarks::Centred)) << std::hex << cp;
+    EXPECT_EQ(UprightPlacement::Colon, uprightPlacementOf(cp)) << std::hex << cp;
+  }
+  // Brackets, dashes, the ellipsis and Latin turn in a Chinese column as in any other.
+  for (const ColumnMarks marks : {ColumnMarks::Mainland, ColumnMarks::Centred}) {
+    for (const uint32_t cp : {0x300Cu, 0x300Du, 0xFF08u, 0x2014u, 0x2026u, 0x30FCu, 0x3Au, 0x3Bu}) {
+      EXPECT_FALSE(drawsUpright(cp, marks)) << std::hex << cp;
+    }
+    EXPECT_TRUE(drawsUpright(0x3002, marks));
+    EXPECT_TRUE(drawsUpright(0xFF1F, marks));
+  }
 }
 
 namespace {
 using Pieces = std::vector<std::pair<size_t, bool>>;
 
-Pieces piecesOf(const std::string& text) {
+Pieces piecesOf(const std::string& text, const ColumnMarks marks = ColumnMarks::Standard) {
   Pieces out;
   const char* p = text.c_str();
   bool upright = false;
-  while (const size_t n = nextColumnPiece(p, upright)) {
+  while (const size_t n = nextColumnPiece(p, marks, upright)) {
     out.emplace_back(n, upright);
     p += n;
   }
   return out;
 }
 }  // namespace
+
+TEST(VerticalOrientation, AnUprightColonIsAPieceOfItsOwn) {
+  // 「說：」: in Chinese ： stands alone between 說 and 」; in Japanese it runs sideways with 」.
+  EXPECT_EQ((Pieces{{3, false}, {3, true}, {3, true}, {3, false}}), piecesOf("「說：」", ColumnMarks::Centred));
+  EXPECT_EQ((Pieces{{3, false}, {3, true}, {3, true}, {3, false}}), piecesOf("「說：」", ColumnMarks::Mainland));
+  EXPECT_EQ((Pieces{{3, false}, {3, true}, {6, false}}), piecesOf("「說：」", ColumnMarks::Standard));
+}
 
 TEST(VerticalOrientation, APieceKeepsItsMarksAndNeverSplitsACodepoint) {
   EXPECT_EQ((Pieces{{3, true}, {3, true}}), piecesOf("日本"));

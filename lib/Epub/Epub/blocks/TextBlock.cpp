@@ -848,7 +848,7 @@ TextBlock::WordBox TextBlock::wordBox(const GfxRenderer& renderer, const uint16_
   const GlyphRun glyphs = glyphForm(i);
   box.width = static_cast<int16_t>(glyphs.count != 0            ? renderer.glyphRunWidth(font, glyphs, scale)
                                    : vertical_ && isCombined(i) ? columnEm(renderer, font, style, scale)
-                                   : vertical_     ? verticalTextAdvance(renderer, font, word, style, scale)
+                                   : vertical_ ? verticalTextAdvance(renderer, font, word, style, scale, columnMarks_)
                                    : scale.isOne() ? renderer.getTextWidth(font, word, style)
                                                    : renderer.getTextWidthScaled(font, word, style, scale));
   box.height =
@@ -894,16 +894,16 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
   // A vertical line runs every draw down its column at the position the horizontal code computes (VerticalDraw.h).
   // A shaped word (`glyphs`, its glyph form) is drawn as its run, at the position and scale its text would take.
   const bool vertical = vertical_;
-  const bool centredMarks = centredMarks_;
-  auto drawRun = [&renderer, vertical, centredMarks](const int font, const int px, const int py, const char* text,
-                                                     const EpdFontFamily::Style style, const TextScale scale,
-                                                     const bool combined = false, const GlyphRun* glyphs = nullptr) {
+  const ColumnMarks marks = columnMarks_;
+  auto drawRun = [&renderer, vertical, marks](const int font, const int px, const int py, const char* text,
+                                              const EpdFontFamily::Style style, const TextScale scale,
+                                              const bool combined = false, const GlyphRun* glyphs = nullptr) {
     if (glyphs != nullptr) {
       renderer.drawGlyphRun(font, px, py, *glyphs, true, style, scale);
     } else if (vertical && combined) {
       drawCombinedVertical(renderer, font, px, py, text, style, scale);
     } else if (vertical) {
-      drawTextVertical(renderer, font, px, py, text, style, scale, centredMarks);
+      drawTextVertical(renderer, font, px, py, text, style, scale, marks);
     } else if (scale.isOne()) {
       renderer.drawFormedText(font, px, py, text, true, style);
     } else {
@@ -911,12 +911,12 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     }
   };
   // How far a piece of text, or a shaped word's run, runs along the line at `scale`.
-  auto runWidth = [&renderer, vertical](const int font, const char* text, const EpdFontFamily::Style style,
-                                        const TextScale scale, const bool combined = false,
-                                        const GlyphRun* glyphs = nullptr) {
+  auto runWidth = [&renderer, vertical, marks](const int font, const char* text, const EpdFontFamily::Style style,
+                                               const TextScale scale, const bool combined = false,
+                                               const GlyphRun* glyphs = nullptr) {
     if (glyphs != nullptr) return renderer.glyphRunWidth(font, *glyphs, scale);
     if (vertical && combined) return columnEm(renderer, font, style, scale);
-    if (vertical) return verticalTextAdvance(renderer, font, text, style, scale);
+    if (vertical) return verticalTextAdvance(renderer, font, text, style, scale, marks);
     return scale.isOne() ? renderer.getTextWidth(font, text, style)
                          : renderer.getTextWidthScaled(font, text, style, scale);
   };
@@ -1109,7 +1109,7 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
         const size_t len = std::min<size_t>(static_cast<size_t>(p - start), 4);
         memcpy(buf, start, len);
         buf[len] = '\0';
-        const int raw = vertical ? verticalTextAdvance(renderer, font, buf, style, TextScale())
+        const int raw = vertical ? verticalTextAdvance(renderer, font, buf, style, TextScale(), marks)
                                  : renderer.getTextAdvanceX(font, buf, style);
         if (TextEmphasis::takesMark(cp)) {
           const int charX = wordX + (wordScl.isOne() ? rawBefore : wordScl.apply(rawBefore));
@@ -1137,12 +1137,14 @@ bool TextBlock::serialize(serialization::BufferedFileWriter& out) const {
   // exactly the on-disk layout (see TextBlock.h), so one write covers all
   // per-word arrays and the text blob. The flags byte holds the sizes in bit 0
   // bit 1 says the line has annotations (u16 annotationBytes follows textBytes), bit 2 that it is vertical,
-  // bit 3 that its marks are centred, and the word-font count in bits 4-7: a line without word fonts or annotations
-  // writes the 0 or 1 it always did. The flags byte is full, so the word count's top bit (a line holds at most 10,000
-  // words) says the line has a bidi region: u16 bidiBytes follows the annotation size.
-  out.writePod(static_cast<uint16_t>(numWords | (bidiBytes_ != 0 ? kBidiWordCountBit : 0)));
+  // bit 3 that its marks are Centred, and the word-font count in bits 4-7: a line without word fonts or annotations
+  // writes the 0 or 1 it always did. The flags byte is full, so the word count's top bits (a line holds at most 10,000
+  // words) carry the rest: bit 15 says the line has a bidi region (u16 bidiBytes follows the annotation size), bit 14
+  // that its marks are Mainland.
+  out.writePod(static_cast<uint16_t>(numWords | (bidiBytes_ != 0 ? kBidiWordCountBit : 0) |
+                                     (columnMarks_ == ColumnMarks::Mainland ? kMainlandMarksWordCountBit : 0)));
   out.writePod(static_cast<uint8_t>((sizesPresent ? 1 : 0) | (annotationBytes_ != 0 ? 2 : 0) | (vertical_ ? 4 : 0) |
-                                    (centredMarks_ ? 8 : 0) | wordFontCount << 4));
+                                    (columnMarks_ == ColumnMarks::Centred ? 8 : 0) | wordFontCount << 4));
   out.writePod(textBytes);
   if (annotationBytes_ != 0) out.writePod(annotationBytes_);
   if (bidiBytes_ != 0) out.writePod(bidiBytes_);
@@ -1182,7 +1184,8 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(serialization::BufferedFileRea
     return nullptr;
   }
   const bool hasBidi = (wc & kBidiWordCountBit) != 0;
-  wc &= static_cast<uint16_t>(~kBidiWordCountBit);
+  const bool mainlandMarks = (wc & kMainlandMarksWordCountBit) != 0;
+  wc &= static_cast<uint16_t>(~(kBidiWordCountBit | kMainlandMarksWordCountBit));
   if (hasBidi && !in.read(&bidiBytes, sizeof(bidiBytes))) {
     LOG_ERR("TXB", "Deserialization failed: incomplete bidi size");
     return nullptr;
@@ -1191,7 +1194,8 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(serialization::BufferedFileRea
   // Sanity checks: cap the arena allocation and reject impossible geometry
   // (every word carries at least its NUL terminator).
   const uint8_t fontCount = flags >> 4;
-  if (wc > 10000 || fontCount > kMaxWordFonts || (fontCount != 0 && wc == 0)) {
+  if (wc > 10000 || fontCount > kMaxWordFonts || (fontCount != 0 && wc == 0) ||
+      (mainlandMarks && (flags & 0x08) != 0)) {
     LOG_ERR("TXB", "Deserialization failed: word count %u or flags 0x%02x out of range", wc, flags);
     return nullptr;
   }
@@ -1218,7 +1222,9 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(serialization::BufferedFileRea
   block->sizesPresent = (flags & 1) != 0;
   block->wordFontCount = fontCount;
   block->vertical_ = (flags & 0x04) != 0;
-  block->centredMarks_ = (flags & 0x08) != 0;
+  block->columnMarks_ = (flags & 0x08) != 0 ? ColumnMarks::Centred
+                        : mainlandMarks     ? ColumnMarks::Mainland
+                                            : ColumnMarks::Standard;
 
   if (wc > 0) {
     const size_t size = arenaSize(wc, block->sizesPresent, fontCount, textBytes, annotationBytes, bidiBytes);

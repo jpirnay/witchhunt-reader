@@ -651,7 +651,7 @@ TEST_F(VerticalLayout, AnUprightCharacterAdvancesOneEm) {
 namespace {
 struct LaidOutLine {
   bool vertical = false;
-  bool centredMarks = false;
+  ColumnMarks marks = ColumnMarks::Standard;
   std::vector<std::string> words;
   std::vector<int16_t> xpos;
 };
@@ -667,7 +667,7 @@ std::vector<LaidOutLine> laidOutLines(const std::string& path, const std::string
           const TextBlock& block = *static_cast<const PageLine&>(*element).getBlock();
           LaidOutLine& line = lines.emplace_back();
           line.vertical = block.isVertical();
-          line.centredMarks = block.centredMarks();
+          line.marks = block.columnMarks();
           for (uint16_t i = 0; i < block.wordCount(); ++i) {
             line.words.emplace_back(block.wordText(i));
             line.xpos.push_back(block.wordXpos(i));
@@ -702,7 +702,7 @@ TEST_F(VerticalLayout, ACentredMarkPushedInShiftsByHalf) {
   const std::vector<LaidOutLine> vertical = laidOutLines(path, path + ".on", on);
   ASSERT_EQ(2u, vertical.size());
   EXPECT_TRUE(vertical[0].vertical);
-  EXPECT_TRUE(vertical[0].centredMarks);
+  EXPECT_EQ(ColumnMarks::Centred, vertical[0].marks);
   ASSERT_EQ((std::vector<std::string>{"字", "、", "字", "、", "字", "、", "字", "。"}), vertical[0].words);
   EXPECT_EQ((std::vector<int16_t>{0, 14, 28, 42, 56, 70, 84, 98}), vertical[0].xpos);
 

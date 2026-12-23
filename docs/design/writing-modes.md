@@ -89,11 +89,20 @@ reader"); page progression is section 3 above.
 Vertical text is a horizontal layout in the turned frame (step 3, #577); step 4 gave it its typography.
 - **Upright or sideways.** `drawsUpright` (`lib/Epub/Epub/VerticalOrientation.cpp`) is the one place a UAX #50 class
   becomes a drawing: U and Tu characters (、。, small kana, ！？) upright, R and Tr (brackets, dashes, ……, ー) sideways.
+  One exception, by the book's language (`ColumnMarks`, `TypographyProfile::columnMarks`, #1209): in a Chinese book
+  ：； (Tr) stand upright, as CLREQ sets every pause or stop mark ("neither need to be rotated"). Japanese and Korean
+  keep them sideways: a Japanese font's vertical form of ： is turned, and its ； has none. Noto Sans CJK shows the
+  three styles: ZHT has no vertical form for either (the centred horizontal glyph stands upright), ZHS moves both into
+  the right half of the cell, JAN turns ：.
 - **Placed from glyph ink** (step 4 PR 2). `uprightPlacementOf` places an upright mark from its glyph ink (no font
   re-cut, design Decision 1): 、。，． go to the top-right corner of their cell, or to its centre in a Traditional
-  Chinese book (line flags bit 3), and the small kana move 0.1 em up and right. A3a reads that placed ink along the
-  column, so a 、 or 。 that A3b pushed in (a narrowed box at a column's end, or before a closing bracket) keeps its
-  ink inside its box.
+  Chinese book, and the small kana move 0.1 em up and right. An upright ：； is mirrored into the right half of its
+  cell, or centred in Traditional Chinese, and both move along the column by the shift that reflects ：, as Noto Sans
+  CJK SC's vertical forms move both by one shift: reflected by its own ink, ；'s tail below the baseline would lift its
+  dot out of the cell. A line keeps its marks in the cache (`TextBlock::columnMarks`: Centred in the flags byte's bit 3,
+  Mainland in the word count's bit 14). A3a reads that placed ink along the column, so a 、 or 。 that A3b pushed in (a
+  narrowed box at a column's end, or before a closing bracket) keeps its ink inside its box. An upright ：； is most of
+  an em tall and is never narrowed (`ParsedText::applyPunctuationWidths`; CLREQ's fixed punctuation).
 - **Tate-chu-yoko** (step 4 PR 3): `text-combine-upright` is read, as a per-word flag.
 - **The page** (step 4 PR 1): widows and orphans are off and lone images are centred in a vertical section. The
   dictionary works on vertical pages (PR 4).

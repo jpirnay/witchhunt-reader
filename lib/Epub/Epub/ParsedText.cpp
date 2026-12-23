@@ -288,11 +288,12 @@ void stripSoftHyphensInPlace(std::string& word) {
 }
 
 // Uses advance width (sum of glyph advances + kerning) rather than bounding box width so that italic glyph overhangs
-// don't inflate inter-word spacing.
+// don't inflate inter-word spacing. `column`: the marks of the column the text runs down (ParsedText::column); none on
+// a horizontal line.
 int textAdvance(const GfxRenderer& renderer, const int fontId, const char* text, const EpdFontFamily::Style style,
-                const bool vertical) {
-  return vertical ? verticalTextAdvance(renderer, fontId, text, style, TextScale())
-                  : renderer.getTextAdvanceX(fontId, text, style);
+                const std::optional<ColumnMarks> column) {
+  return column ? verticalTextAdvance(renderer, fontId, text, style, TextScale(), *column)
+                : renderer.getTextAdvanceX(fontId, text, style);
 }
 
 uint16_t scaledWidth(const int raw, const TextScale scale) {
@@ -309,11 +310,12 @@ bool isSpaceRun(const std::string_view text) {
 // copied. A lone space is the font's space width, and a run of kept spaces that many of them, so a run of four is
 // exactly four word spaces wide on every line.
 uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const char* text,
-                          const EpdFontFamily::Style style, const TextScale scale, const bool vertical) {
+                          const EpdFontFamily::Style style, const TextScale scale,
+                          const std::optional<ColumnMarks> column) {
   if (text[0] == ' ' && isSpaceRun(text)) {
     return scaledWidth(static_cast<int>(strlen(text)) * renderer.getSpaceWidth(fontId, style), scale);
   }
-  return scaledWidth(textAdvance(renderer, fontId, text, style, vertical), scale);
+  return scaledWidth(textAdvance(renderer, fontId, text, style, column), scale);
 }
 
 // Returns the advance width for the first `bytes` of a word while ignoring soft hyphen glyphs and optionally appending
@@ -321,25 +323,24 @@ uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const c
 // prefix).
 uint16_t measureWordPrefixWidth(const GfxRenderer& renderer, const int fontId, const std::string& word,
                                 const size_t bytes, const EpdFontFamily::Style style, const bool appendHyphen,
-                                const TextScale scale, const bool vertical, std::string& scratch) {
+                                const TextScale scale, const std::optional<ColumnMarks> column, std::string& scratch) {
   scratch.assign(word, 0, bytes);
   const bool hasSoftHyphen = containsSoftHyphen(scratch);
-  if (!hasSoftHyphen && !appendHyphen)
-    return measureWordWidth(renderer, fontId, scratch.c_str(), style, scale, vertical);
+  if (!hasSoftHyphen && !appendHyphen) return measureWordWidth(renderer, fontId, scratch.c_str(), style, scale, column);
   if (hasSoftHyphen) stripSoftHyphensInPlace(scratch);
   if (appendHyphen) scratch.push_back('-');
-  return scaledWidth(textAdvance(renderer, fontId, scratch.c_str(), style, vertical), scale);
+  return scaledWidth(textAdvance(renderer, fontId, scratch.c_str(), style, column), scale);
 }
 
 // Returns the advance width for a word while ignoring soft hyphen glyphs and optionally appending a visible hyphen.
 uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const std::string& word,
                           const EpdFontFamily::Style style, const bool appendHyphen = false, const TextScale scale = {},
-                          const bool vertical = false) {
+                          const std::optional<ColumnMarks> column = std::nullopt) {
   if (!containsSoftHyphen(word) && !appendHyphen) {
-    return measureWordWidth(renderer, fontId, word.c_str(), style, scale, vertical);
+    return measureWordWidth(renderer, fontId, word.c_str(), style, scale, column);
   }
   std::string sanitized;
-  return measureWordPrefixWidth(renderer, fontId, word, word.size(), style, appendHyphen, scale, vertical, sanitized);
+  return measureWordPrefixWidth(renderer, fontId, word, word.size(), style, appendHyphen, scale, column, sanitized);
 }
 
 uint16_t clampedWidth(const int width) { return static_cast<uint16_t>(std::clamp(width, 0, UINT16_MAX)); }
@@ -382,7 +383,7 @@ void appendUnshapedCodepoints(std::string& out, const std::string_view word, con
 // of a paragraph that needs bidi (`bidi`) without the controls and joiners its line does not draw. `scratch` takes the
 // piece's bytes, NUL-terminated.
 uint16_t measurePiece(const GfxRenderer& renderer, const int font, const EpdFontFamily::Style style,
-                      const TextScale scale, const bool vertical, const ShapedStore& store,
+                      const TextScale scale, const std::optional<ColumnMarks> column, const ShapedStore& store,
                       const ShapedStore::Piece& piece, const std::string_view text, const bool bidi,
                       std::string& scratch) {
   if (piece.kind == IndicShaper::PieceKind::Glyphs) {
@@ -394,7 +395,7 @@ uint16_t measurePiece(const GfxRenderer& renderer, const int font, const EpdFont
     scratch.assign(text.substr(piece.begin, piece.end - piece.begin));
     if (bidi) dropUndrawn(scratch);
   }
-  return measureWordWidth(renderer, font, scratch, style, false, scale, vertical);
+  return measureWordWidth(renderer, font, scratch, style, false, scale, column);
 }
 
 // The bytes measurePiece copies into its scratch for the longest of `pieces` (a glyph run copies none).
@@ -575,7 +576,7 @@ bool combineRequestedFor(const uint8_t mode, const std::string_view token) {
 // for full-width punctuation and no grid is made from it.
 int cjkEm(const GfxRenderer& renderer, const int fontId, const EpdFontFamily::Style style, const TextScale scale) {
   if (!renderer.hasGlyph(fontId, 0x4E00, style)) return 0;
-  return measureWordWidth(renderer, fontId, "\xE4\xB8\x80", style, scale, false);  // 一
+  return measureWordWidth(renderer, fontId, "\xE4\xB8\x80", style, scale, std::nullopt);  // 一
 }
 
 // An item's part of what a push-in tier gives (`tierNeed` of the tier's `tierTotal`), shared in line order by
@@ -1407,7 +1408,7 @@ IndicShaper::Outcome ParsedText::shapeInto(const GfxRenderer& renderer, const in
 uint16_t ParsedText::plainTokenWidth(const GfxRenderer& renderer, const int font, const size_t i) {
   const std::string& text = words[i];
   if (wordCache_ == nullptr || text.empty() || text.size() > UINT8_MAX) {
-    return measureWordWidth(renderer, font, text, wordStyles[i], false, wordScale(i), vertical_);
+    return measureWordWidth(renderer, font, text, wordStyles[i], false, wordScale(i), column());
   }
   // What the measurement reads besides the text. Its own seed, apart from shapeKey's: a width is never taken for a
   // token's pieces, nor pieces for a width (the entry's kind tells them apart as well).
@@ -1416,12 +1417,13 @@ uint16_t ParsedText::plainTokenWidth(const GfxRenderer& renderer, const int font
   key = mixKey(key, static_cast<uint8_t>(wordStyles[i]));
   key = mixKey(key, wordScale(i).raw());
   key = mixKey(key, renderer.fontBaseScale(font).raw());
-  key = mixKey(key, static_cast<uint8_t>(vertical_ ? 1 : 0));
+  // Down a column the marks decide whether ：； are measured upright (one em) or sideways (their advance).
+  key = mixKey(key, static_cast<uint8_t>(vertical_ ? 1 + static_cast<uint8_t>(typography_.columnMarks) : 0));
   const uint64_t textHash = HashUtils::fnvHash64(text.data(), text.size());
   const auto length = static_cast<uint16_t>(text.size());
   uint16_t width = 0;
   if (wordCache_->lookUpWidth(textHash, length, key, width)) return width;
-  width = measureWordWidth(renderer, font, text, wordStyles[i], false, wordScale(i), vertical_);
+  width = measureWordWidth(renderer, font, text, wordStyles[i], false, wordScale(i), column());
   // A width of 0 is not kept: the renderer answers 0 for a font it cannot find (logged), which is no width of the word.
   if (width != 0) wordCache_->insertWidth(textHash, length, key, width);
   return width;
@@ -1499,7 +1501,7 @@ bool ParsedText::shapeToken(const GfxRenderer& renderer, const int fontId, const
     }
     for (size_t p = 0; p < pieces->size(); ++p) {
       store.setWidth(i, p,
-                     measurePiece(renderer, font, wordStyles[i], wordScale(i), vertical_, store, (*pieces)[p], text,
+                     measurePiece(renderer, font, wordStyles[i], wordScale(i), column(), store, (*pieces)[p], text,
                                   bidi_, shapingState_->measureScratch));
     }
   }
@@ -1548,7 +1550,7 @@ int ParsedText::shapedPrefixWidth(const GfxRenderer& renderer, const int fontId,
       state.measureScratch.reserve(scratchBytesFor(state.store, state.store.openPieces()));  // once, as checked
       width = 0;
       for (const ShapedStore::Piece& piece : state.store.openPieces()) {
-        width += measurePiece(renderer, font, wordStyles[i], wordScale(i), vertical_, state.store, piece, candidate,
+        width += measurePiece(renderer, font, wordStyles[i], wordScale(i), column(), state.store, piece, candidate,
                               bidi_, state.measureScratch);
       }
     } else if (outcome != IndicShaper::Outcome::Plain) {
@@ -1556,8 +1558,7 @@ int ParsedText::shapedPrefixWidth(const GfxRenderer& renderer, const int fontId,
     }
     state.store.abandon();
   }
-  return width >= 0 ? width
-                    : measureWordWidth(renderer, font, candidate, wordStyles[i], false, wordScale(i), vertical_);
+  return width >= 0 ? width : measureWordWidth(renderer, font, candidate, wordStyles[i], false, wordScale(i), column());
 }
 
 bool ParsedText::glyphEdge(const size_t i, const bool last) const {
@@ -2339,11 +2340,11 @@ void ParsedText::calculateWordWidths(const GfxRenderer& renderer, const int font
       } else if (scratch != nullptr &&
                  BidiLine::tokenForm(words[i], open, level_, *scratch, bidiState_->tokenForm, &plainToken)) {
         out.push_back(
-            measureWordWidth(renderer, font, bidiState_->tokenForm, wordStyles[i], false, wordScale(i), vertical_));
+            measureWordWidth(renderer, font, bidiState_->tokenForm, wordStyles[i], false, wordScale(i), column()));
       } else if (bidi_ && scratch == nullptr && withoutControls(words[i], bidiState_->tokenForm)) {
         // No scratch (logged): the block is laid out without bidi, and its controls are not drawn.
         out.push_back(
-            measureWordWidth(renderer, font, bidiState_->tokenForm, wordStyles[i], false, wordScale(i), vertical_));
+            measureWordWidth(renderer, font, bidiState_->tokenForm, wordStyles[i], false, wordScale(i), column()));
       } else {
         out.push_back(plainTokenWidth(renderer, font, i));
       }
@@ -2382,7 +2383,7 @@ bool ParsedText::fitsCombined(const GfxRenderer& renderer, const int fontId, con
   for (const auto* p = reinterpret_cast<const unsigned char*>(words[i].c_str()); *p;) {
     const uint32_t cp = utf8NextCodepoint(&p);
     if (cp == 0x00AD) continue;  // a soft hyphen is not drawn
-    if (++codepoints > kMaxCombinedCodepoints || drawsUpright(cp)) return false;
+    if (++codepoints > kMaxCombinedCodepoints || drawsUpright(cp, typography_.columnMarks)) return false;
   }
   if (codepoints == 0) return false;
   // Set side by side across the column, the run fits the em at no less than kMinCombineScale.
@@ -2536,9 +2537,13 @@ void ParsedText::applyPunctuationWidths(const GfxRenderer& renderer, const int f
   };
 
   const auto table = typography_.punctuation;
+  // Down a Chinese column ：； stand upright, most of an em tall, and keep their em (CLREQ: fixed punctuation, "in
+  // vertical writing mode in Chinese Mainland, Hong Kong, and Taiwan"); narrowed, their ink would leave the box.
+  const bool uprightColons = vertical_ && typography_.columnMarks != ColumnMarks::Standard;
   for (size_t i = 0; i < count; ++i) {
     const auto mark = static_cast<Class>(marks[i]);
     if (mark == Class::None || mark == Class::IdeographicSpace || mark == Class::AmbiguousQuote) continue;
+    if (uprightColons && isColonOrSemicolon(singleCodepoint(i))) continue;
     // An opening mark looks at the character before it, every other mark at the one after it; across a space there
     // is no neighbour.
     Class neighbour = Class::None;
@@ -3306,7 +3311,7 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
       if (tooWide[needsHyphen]) continue;
       const int prefixWidth = shapedWord ? shapedPrefixWidth(renderer, fontId, wordIndex, offset, needsHyphen)
                                          : measureWordPrefixWidth(renderer, font, word, offset, style, needsHyphen,
-                                                                  scale, vertical_, prefix);
+                                                                  scale, column(), prefix);
       if (prefixWidth > availableWidth) {
         tooWide[needsHyphen] = true;
         continue;  // too wide, as every longer prefix of its kind
@@ -3401,12 +3406,12 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
     uint16_t shaped = 0;
     wordWidths[wordIndex] = shapeToken(renderer, fontId, wordIndex, &shaped)
                                 ? shaped
-                                : measureWordWidth(renderer, font, words[wordIndex], style, false, scale, vertical_);
+                                : measureWordWidth(renderer, font, words[wordIndex], style, false, scale, column());
     remainderWidth = shapeToken(renderer, fontId, wordIndex + 1, &shaped)
                          ? shaped
-                         : measureWordWidth(renderer, font, remainder, style, false, scale, vertical_);
+                         : measureWordWidth(renderer, font, remainder, style, false, scale, column());
   } else {
-    remainderWidth = measureWordWidth(renderer, font, remainder, style, false, scale, vertical_);
+    remainderWidth = measureWordWidth(renderer, font, remainder, style, false, scale, column());
   }
   wordWidths.insert(wordWidths.begin() + wordIndex + 1, remainderWidth);
   if (wordIndex < scratch_->plainForm_.size()) {
@@ -3554,7 +3559,7 @@ bool ParsedText::formBidiPieces(const GfxRenderer& renderer, const int fontId, c
       return static_cast<int16_t>(scratch_->wordWidths_[i]);
     }
     return static_cast<int16_t>(measureWordWidth(renderer, wordFontId(i, fontId), display + piece.displayBegin,
-                                                 wordStyles[i], wordScale(i), vertical_));
+                                                 wordStyles[i], wordScale(i), column()));
   };
   // The store piece, not Text, that piece v draws, by Task 5's contract: one at most, the line cut at the store's
   // edges, a piece's bytes one segment's and the undrawn ones beside it (which are Text). Null: the piece is drawn as
@@ -4011,7 +4016,7 @@ bool ParsedText::viewShapedPieces(const GfxRenderer& renderer, const int fontId,
         // Copied for its NUL, within the room reserved above; a run holds no soft hyphen.
         state.measureScratch.assign(bytes);
         before += measureWordWidth(renderer, wordFontId(i, fontId), state.measureScratch.c_str(), wordStyles[i],
-                                   wordScale(i), vertical_);
+                                   wordScale(i), column());
       }
       const std::string_view form =
           piece.kind == IndicShaper::PieceKind::Reordered ? store.form(piece) : std::string_view();
@@ -4241,19 +4246,19 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   // left by what the mark lost, centred ink by half of it, ink in the left half stays (spec 5.2). Down a column the
   // ink of an upright mark is where the draw places it (columnInk: a 、。 in its cell's corner, centred in Traditional
   // Chinese); a sideways one is turned, so its ink across is its ink along the column.
-  const bool centredMarks = typography_.punctuation == TypographyProfile::Punctuation::TraditionalChinese;
+  const ColumnMarks marks = typography_.columnMarks;
   const auto inkShift = [&](const size_t wordIdx, const int box) {
     const size_t i = lastBreakAt + wordIdx;
     const auto* p = reinterpret_cast<const unsigned char*>(words[i].c_str());
     const uint32_t cp = utf8NextCodepoint(&p);
     if (cp == 0 || *p != 0 || CjkPunctuation::classOf(cp) == CjkPunctuation::Class::None) return 0;
     const int font = wordFontId(i, fontId);
-    const int natural = measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i), vertical_);
+    const int natural = measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i), column());
     if (box >= natural) return 0;
     int inkStart = 0;
     int inkSize = 0;
     int cell = 0;
-    if (!vertical_ || !columnInk(renderer, font, cp, wordStyles[i], centredMarks, inkStart, inkSize, cell)) {
+    if (!vertical_ || !columnInk(renderer, font, cp, wordStyles[i], marks, inkStart, inkSize, cell)) {
       GlyphInk ink;
       if (!renderer.getGlyphInk(font, cp, wordStyles[i], ink)) return 0;
       inkStart = ink.left;

@@ -145,9 +145,15 @@ class GfxRenderer {
         break;
     }
     // Vertically: 、 and 。 sit on the baseline in the lower part of the cell, as a real one does; the rest fill
-    // the whole em box.
+    // the whole em box. ：； are drawn as a Simplified Chinese font draws them (Noto Sans CJK SC): in the left half,
+    // ： from the baseline to 0.6 em above it, ； with the same top and a tail 0.2 em below the baseline.
     if (cls == CjkPunctuation::Class::Comma || cls == CjkPunctuation::Class::FullStop) {
       ink.top = ink.height = (adv * 3 + 5) / 10;
+    } else if (cp == 0xFF1A || cp == 0xFF1B) {
+      ink.left = cp == 0xFF1A ? adv / 5 : adv / 10;
+      ink.width = adv / 5;
+      ink.top = (adv * 6 + 5) / 10;
+      ink.height = cp == 0xFF1A ? ink.top : ink.top + (adv * 2 + 5) / 10;
     } else {
       ink.top = (adv * 88 + 50) / 100;
       ink.height = adv;

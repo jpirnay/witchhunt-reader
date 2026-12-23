@@ -135,6 +135,47 @@ TEST(CjkPunctuationWidths, TraditionalChineseKeepsItsCentredMarksFullWidth) {
   text.addWord("字」。次", EpdFontFamily::REGULAR);
   EXPECT_EQ(layout(text, 400)[0].xpos, (X{0, 10, 20, 30}));
 }
+// Across a line the Simplified Chinese table ends a line with ： at half width, so 字字字字： fits 45 px. Down a
+// Chinese column ： stands upright, most of an em tall, and keeps its em (CLREQ's fixed punctuation), so 字： goes to
+// the next column, kinsoku keeping ： off a column's head.
+TEST(CjkPunctuationWidths, AnUprightColonKeepsItsEmAtTheEndOfAChineseColumn) {
+  for (const bool hyphenation : {false, true}) {
+    for (const bool vertical : {false, true}) {
+      ParsedText text(false, hyphenation, aligned(CssTextAlign::Left));
+      text.setTypography(withoutGrid("zh-CN"));
+      text.setVertical(vertical);
+      text.addWord("字字字字：字字", EpdFontFamily::REGULAR);
+      EXPECT_EQ(wordsOf(layout(text, 45)), vertical ? (Words{{"字", "字", "字"}, {"字", "：", "字", "字"}})
+                                                    : (Words{{"字", "字", "字", "字", "："}, {"字", "字"}}))
+          << (vertical ? "vertical, " : "horizontal, ") << (hyphenation ? "greedy breaker" : "DP breaker");
+    }
+  }
+}
+// Mid-line push-in may take a quarter of a Traditional Chinese ： across a line (字字：字字, 50 px, in 48 px); down a
+// column it takes none.
+TEST(CjkPunctuationWidths, PushInLeavesAnUprightColonWhole) {
+  for (const bool vertical : {false, true}) {
+    ParsedText text(false, /*hyphenationEnabled=*/true, aligned(CssTextAlign::Left));
+    text.setTypography(withoutGrid("zh-TW"));
+    text.setVertical(vertical);
+    text.addWord("字字：字字", EpdFontFamily::REGULAR);
+    EXPECT_EQ(wordsOf(layout(text, 48)).size(), vertical ? 2u : 1u) << (vertical ? "vertical" : "horizontal");
+  }
+}
+// A Japanese column turns ：, and its widths are the horizontal line's.
+TEST(CjkPunctuationWidths, AJapaneseColumnSetsItsColonsAsALineDoes) {
+  for (const bool hyphenation : {false, true}) {
+    std::vector<Words> laidOut;
+    for (const bool vertical : {false, true}) {
+      ParsedText text(false, hyphenation, aligned(CssTextAlign::Left));
+      text.setTypography(withoutGrid("ja"));
+      text.setVertical(vertical);
+      text.addWord("字字字字：字字", EpdFontFamily::REGULAR);
+      laidOut.push_back(wordsOf(layout(text, 45)));
+    }
+    EXPECT_EQ(laidOut[0], laidOut[1]) << (hyphenation ? "greedy breaker" : "DP breaker");
+  }
+}
 TEST(CjkPunctuationWidths, JapaneseLetsAFullStopEndingALineStayFull) {
   // JLREQ: 。 at a line end is half or full, and full unless push-in needs it. The grid makes the line 40 px, and
   // 字字字字。 is 45 px even with 。 at half, so 字。 does not fit after 字字字.

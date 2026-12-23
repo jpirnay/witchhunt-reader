@@ -6176,7 +6176,7 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
     }
   }
   line->setVertical(vertical_);  // a column of a vertical page (TextBlock::render draws it down)
-  line->setCentredMarks(vertical_ && typography_.punctuation == TypographyProfile::Punctuation::TraditionalChinese);
+  line->setColumnMarks(vertical_ ? typography_.columnMarks : ColumnMarks::Standard);
   // A line of images alone has no text to place.
   if (line->wordCount() > 0 || images.empty()) {
     // In the page's block of the line arena under the line's room, as its TextBlock is (memory-and-parsing 9c): the
@@ -7610,8 +7610,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       // A column of a vertical page's table. Set here, not in the layout callback above: one more capture would take
       // that std::function past its in-place storage, a heap block per cell.
       cellLine->setVertical(vertical_);
-      cellLine->setCentredMarks(vertical_ &&
-                                typography_.punctuation == TypographyProfile::Punctuation::TraditionalChinese);
+      cellLine->setColumnMarks(vertical_ ? typography_.columnMarks : ColumnMarks::Standard);
       cellTextHeight += lineHeight + cellLine->annotationBand(renderer, fontId);
     }
     uint16_t contentHeight = static_cast<uint16_t>(cellTextHeight);

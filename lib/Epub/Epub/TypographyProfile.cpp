@@ -23,6 +23,9 @@ TypographyProfile TypographyProfile::forLanguage(const std::string& tag) {
     p.punctuation = region == CjkRegion::Japanese             ? Punctuation::Japanese
                     : region == CjkRegion::TraditionalChinese ? Punctuation::TraditionalChinese
                                                               : Punctuation::SimplifiedChinese;
+    p.columnMarks = region == CjkRegion::Japanese             ? ColumnMarks::Standard
+                    : region == CjkRegion::TraditionalChinese ? ColumnMarks::Centred
+                                                              : ColumnMarks::Mainland;
     p.cjkLatinGap = true;
     p.wholeEmGrid = true;
     p.verticalAllowed = true;

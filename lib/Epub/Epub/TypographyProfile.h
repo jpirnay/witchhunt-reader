@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "VerticalOrientation.h"
+
 class LanguageHyphenator;
 
 // How a language's text is laid out, chosen once per section build from the book's language tag (OPF
@@ -27,6 +29,9 @@ struct TypographyProfile {
   Breaking breaking = Breaking::AtSpaces;
   Justify justify = Justify::WordSpaces;
   Punctuation punctuation = Punctuation::SimplifiedChinese;
+  // How its punctuation is set down a column (VerticalOrientation.h): the two Chinese styles keep ：； upright, and
+  // Traditional Chinese centres its marks. Korean keeps Standard: its table above is only the default.
+  ColumnMarks columnMarks = ColumnMarks::Standard;
   // A quarter em between Han or kana and a Latin letter or digit with no space between them (spec 5.4).
   bool cjkLatinGap = false;
   // Text width and first-line indent rounded down to whole ems, so CJK characters sit in columns.

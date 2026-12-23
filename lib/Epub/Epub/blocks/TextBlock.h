@@ -23,6 +23,7 @@ class BufferedFileReader;  // and where it reads itself back
 }  // namespace serialization
 
 #include "../TokenBoundary.h"
+#include "../VerticalOrientation.h"
 #include "Block.h"
 #include "BlockStyle.h"
 
@@ -159,12 +160,12 @@ class TextBlock final : public Block {
   bool sizesPresent = false;
   bool isValid = true;
   uint8_t wordFontCount = 0;  // the line's word fonts (see WordFont); 0 on a line in the block's font alone
-  // Six bits in the struct's pad byte: a line of a vertical-rl page (see setVertical), whether its 、。 are centred,
-  // whether it has a Ruby or Emphasis record (it reserves the band above its base), whether the arena is ours to
-  // free (see arena), whether the object itself was built in a build arena (make, operator delete), and whether the
-  // PageLine that holds it was (setHolderInArena).
+  // Seven bits in the struct's pad byte: a line of a vertical-rl page (see setVertical), how its marks are set down
+  // the column (two bits, setColumnMarks), whether it has a Ruby or Emphasis record (it reserves the band above its
+  // base), whether the arena is ours to free (see arena), whether the object itself was built in a build arena (make,
+  // operator delete), and whether the PageLine that holds it was (setHolderInArena).
   bool vertical_ : 1 = false;
-  bool centredMarks_ : 1 = false;
+  ColumnMarks columnMarks_ : 2 = ColumnMarks::Standard;
   bool annotationBand_ : 1 = false;
   bool arenaOwned_ : 1 = false;
   bool objectInArena_ : 1 = false;
@@ -186,6 +187,9 @@ class TextBlock final : public Block {
   static constexpr uint8_t kGlyphFormLead = 0xFF;   // a glyph form's first byte, which no UTF-8 form starts with
   static constexpr uint16_t kNoDisplayForm = 0xFFFF;
   static constexpr uint16_t kBidiWordCountBit = 0x8000;
+  // The on-disk word count's flag for Mainland marks (Centred has the flags byte's bit 3); a line holds at most 10,000
+  // words, so the bit is free.
+  static constexpr uint16_t kMainlandMarksWordCountBit = 0x4000;
   // Takes the arena bytes from `scratch` when given and it has room, as `room` allows (see ArenaRoom; null: any room),
   // else the heap (new (std::nothrow)). False on OOM.
   bool allocArena(size_t size, BuildArena* scratch, ArenaRoom* room = nullptr);
@@ -386,9 +390,10 @@ class TextBlock final : public Block {
   // Set by the page's builder; kept in the cache.
   void setVertical(const bool vertical) { vertical_ = vertical; }
   bool isVertical() const { return vertical_; }
-  // Traditional Chinese centres 、。 in their column; elsewhere they sit in the top-right corner (VerticalDraw.h).
-  void setCentredMarks(const bool centred) { centredMarks_ = centred; }
-  bool centredMarks() const { return centredMarks_; }
+  // How the line's punctuation is set down its column (VerticalOrientation.h): ：； upright in Chinese, 、。 centred in
+  // Traditional Chinese. Standard on a horizontal line. Set by the page's builder; kept in the cache.
+  void setColumnMarks(const ColumnMarks marks) { columnMarks_ = marks; }
+  ColumnMarks columnMarks() const { return columnMarks_; }
   uint16_t wordCount() const { return numWords; }
   // NUL-terminated by construction; safe to pass to C APIs directly.
   const char* wordText(const uint16_t i) const { return textArr + textOffArr[i]; }
