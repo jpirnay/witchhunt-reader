@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "VerticalOrientation.h"
+
 class LanguageHyphenator;
 
 // How a language's text is laid out, chosen once per section build from the book's language tag (OPF
@@ -27,6 +29,12 @@ struct TypographyProfile {
   Breaking breaking = Breaking::AtSpaces;
   Justify justify = Justify::WordSpaces;
   Punctuation punctuation = Punctuation::SimplifiedChinese;
+  // How its punctuation is set down a column (VerticalOrientation.h): the two Chinese styles keep ：； upright, and
+  // Traditional Chinese centres its marks. Korean keeps Standard: its table above is only the default.
+  ColumnMarks columnMarks = ColumnMarks::Standard;
+  // Chinese whose tag names neither a script nor a region (a bare "zh"): set across a line as Simplified Chinese, and
+  // down a column as Traditional Chinese (forColumns), the style vertical Chinese books are mostly printed in (#1209).
+  bool untaggedChinese = false;
   // A quarter em between Han or kana and a Latin letter or digit with no space between them (spec 5.4).
   bool cjkLatinGap = false;
   // Text width and first-line indent rounded down to whole ems, so CJK characters sit in columns.
@@ -54,4 +62,8 @@ struct TypographyProfile {
   // The profile for a BCP 47 tag ("ja", "zh-Hant-TW", "zh_CN", "en-US"); Latin rules for an empty or unknown
   // one. Case and '-'/'_' do not matter.
   static TypographyProfile forLanguage(const std::string& tag);
+
+  // The profile a vertical section sets its text with: an untagged Chinese book's takes the Traditional Chinese
+  // punctuation table and centred marks; any other is this one.
+  TypographyProfile forColumns() const;
 };

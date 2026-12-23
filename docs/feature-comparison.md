@@ -100,7 +100,7 @@ OpenType files on ESP32-S3 boards. On the X3 and X4, see [Memory](#memory).
 | Indic text inside right-to-left text | ✅ | ❌ |
 | Burmese (Myanmar script) | ✅ shaped (18 languages); lines break between syllables | ❌ not shaped |
 | Regional CJK punctuation (CLREQ / JLREQ / KLREQ) & CJK–Latin spacing | ✅ distinct Simplified, Traditional, Japanese and Korean rules | ❌ |
-| Vertical Chinese, Japanese and Korean | ✅ columns right to left, with ruby, emphasis dots and tate-chu-yoko | ❌ |
+| Vertical Chinese, Japanese and Korean | ✅ columns right to left, with ruby, emphasis dots and tate-chu-yoko; Chinese punctuation upright, placed and sized per CLREQ | ❌ |
 | CJK emphasis dots (`text-emphasis`) | ✅ all 10 filled/open styles | ❌ |
 | Hyphenation languages | ✅ 33: English built in, 32 as downloadable packs | ✅ 11, built in |
 | Interface languages | ✅ 32, including Greek, Chinese, Japanese, Korean, Hebrew, Arabic and Persian (plus Saturday week start) | ✅ 34, including Arabic, Hebrew and Persian |

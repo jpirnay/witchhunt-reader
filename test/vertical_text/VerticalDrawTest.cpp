@@ -27,14 +27,15 @@ TEST(VerticalDraw, UprightPiecesDrawInTheReadersFrameRunsInTheTurnedFrame) {
   GfxRenderer r;
   r.setOrientation(GfxRenderer::Portrait);
   r.setDrawOrientation(GfxRenderer::LandscapeCounterClockwise);
-  drawTextVertical(r, kFontId, 100, 50, "日本Latin語", EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(r, kFontId, 100, 50, "日本Latin語", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   ASSERT_EQ(4u, r.drawCalls.size());
   expectCall(r.drawCalls[0], "日", GfxRenderer::Portrait, 412, 93);
   expectCall(r.drawCalls[1], "本", GfxRenderer::Portrait, 412, 103);
   expectCall(r.drawCalls[2], "Latin", GfxRenderer::LandscapeCounterClockwise, 120, 50);
   expectCall(r.drawCalls[3], "語", GfxRenderer::Portrait, 412, 163);
   EXPECT_EQ(GfxRenderer::LandscapeCounterClockwise, r.getOrientation());
-  EXPECT_EQ(80, verticalTextAdvance(r, kFontId, "日本Latin語", EpdFontFamily::REGULAR, TextScale()));
+  EXPECT_EQ(80,
+            verticalTextAdvance(r, kFontId, "日本Latin語", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard));
 }
 
 // A scan pass draws the text as is, and must also ask for 一 in the word's style: the draw pass measures the column
@@ -42,7 +43,7 @@ TEST(VerticalDraw, UprightPiecesDrawInTheReadersFrameRunsInTheTurnedFrame) {
 TEST(VerticalDraw, AScanPassRecordsTheEmGlyphInTheWordsStyle) {
   GfxRenderer r;
   r.scanning = true;
-  drawTextVertical(r, kFontId, 100, 50, "日本", EpdFontFamily::BOLD, TextScale(), false);
+  drawTextVertical(r, kFontId, 100, 50, "日本", EpdFontFamily::BOLD, TextScale(), ColumnMarks::Standard);
   bool askedForOneInBold = false;
   for (const auto& q : r.hasGlyphQueries) askedForOneInBold |= q.first == 0x4E00 && q.second == EpdFontFamily::BOLD;
   EXPECT_TRUE(askedForOneInBold);
@@ -55,14 +56,16 @@ TEST(VerticalDraw, AScaledColumnRoundsOnceAsLayoutDoes) {
   r.setOrientation(GfxRenderer::Portrait);
   r.setDrawOrientation(GfxRenderer::LandscapeCounterClockwise);
   EXPECT_EQ(15, columnEm(r, kFontId, EpdFontFamily::REGULAR, TextScale::ratio(3, 2)));
-  drawTextVertical(r, kFontId, 100, 50, "日本Latin語", EpdFontFamily::REGULAR, TextScale::ratio(3, 2), false);
+  drawTextVertical(r, kFontId, 100, 50, "日本Latin語", EpdFontFamily::REGULAR, TextScale::ratio(3, 2),
+                   ColumnMarks::Standard);
   ASSERT_EQ(4u, r.drawCalls.size());
   expectCall(r.drawCalls[0], "日", GfxRenderer::Portrait, 404, 89);
   expectCall(r.drawCalls[1], "本", GfxRenderer::Portrait, 404, 104);
   expectCall(r.drawCalls[2], "Latin", GfxRenderer::LandscapeCounterClockwise, 130, 50);
   expectCall(r.drawCalls[3], "語", GfxRenderer::Portrait, 404, 194);
   for (const auto& call : r.drawCalls) EXPECT_EQ(TextScale::ratio(3, 2), call.scale);
-  EXPECT_EQ(120, verticalTextAdvance(r, kFontId, "日本Latin語", EpdFontFamily::REGULAR, TextScale::ratio(3, 2)));
+  EXPECT_EQ(120, verticalTextAdvance(r, kFontId, "日本Latin語", EpdFontFamily::REGULAR, TextScale::ratio(3, 2),
+                                     ColumnMarks::Standard));
 }
 
 TEST(VerticalDraw, ALongSidewaysRunIsDrawnInPiecesAtTheirPens) {
@@ -70,13 +73,14 @@ TEST(VerticalDraw, ALongSidewaysRunIsDrawnInPiecesAtTheirPens) {
   r.setOrientation(GfxRenderer::Portrait);
   r.setDrawOrientation(GfxRenderer::LandscapeCounterClockwise);
   const std::string text(70, 'a');
-  drawTextVertical(r, kFontId, 100, 50, text.c_str(), EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(r, kFontId, 100, 50, text.c_str(), EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   ASSERT_EQ(2u, r.drawCalls.size());
   EXPECT_EQ(64u, r.drawCalls[0].text.size());
   EXPECT_EQ(100, r.drawCalls[0].x);
   EXPECT_EQ(6u, r.drawCalls[1].text.size());
   EXPECT_EQ(740, r.drawCalls[1].x);
-  EXPECT_EQ(700, verticalTextAdvance(r, kFontId, text.c_str(), EpdFontFamily::REGULAR, TextScale()));
+  EXPECT_EQ(700,
+            verticalTextAdvance(r, kFontId, text.c_str(), EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard));
 }
 
 TEST(VerticalDraw, ACombiningMarkStaysOnItsBase) {
@@ -84,10 +88,11 @@ TEST(VerticalDraw, ACombiningMarkStaysOnItsBase) {
   r.setOrientation(GfxRenderer::Portrait);
   r.setDrawOrientation(GfxRenderer::LandscapeCounterClockwise);
   const std::string text = "か\u3099";
-  drawTextVertical(r, kFontId, 100, 50, text.c_str(), EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(r, kFontId, 100, 50, text.c_str(), EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   ASSERT_EQ(1u, r.drawCalls.size());
   EXPECT_EQ(6u, r.drawCalls[0].text.size());
-  EXPECT_EQ(10, verticalTextAdvance(r, kFontId, text.c_str(), EpdFontFamily::REGULAR, TextScale()));
+  EXPECT_EQ(10,
+            verticalTextAdvance(r, kFontId, text.c_str(), EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard));
 }
 
 TEST(VerticalDraw, TheReadersFrameIsTheHeldOne) {
@@ -95,7 +100,7 @@ TEST(VerticalDraw, TheReadersFrameIsTheHeldOne) {
     GfxRenderer r;
     r.setOrientation(static_cast<GfxRenderer::Orientation>(held));
     r.setDrawOrientation(static_cast<GfxRenderer::Orientation>(turnedframe::contentOf(held)));
-    drawTextVertical(r, kFontId, 100, 50, "日", EpdFontFamily::REGULAR, TextScale(), false);
+    drawTextVertical(r, kFontId, 100, 50, "日", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
     ASSERT_EQ(1u, r.drawCalls.size());
     const int width = held == turnedframe::Portrait || held == turnedframe::PortraitInverted ? 480 : 800;
     expectCall(r.drawCalls[0], "日", static_cast<GfxRenderer::Orientation>(held), width - 1 - 62 - 5, 93);
@@ -110,7 +115,7 @@ TEST(VerticalDraw, DrawingAllocatesNothing) {
   r.drawCalls.reserve(16);
   const long live = liveAllocations();
   const long all = allocations();
-  drawTextVertical(r, kFontId, 100, 50, "日。っLatin語", EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(r, kFontId, 100, 50, "日。っLatin語", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   EXPECT_EQ(all, allocations());
   EXPECT_EQ(live, liveAllocations());
 }
@@ -137,7 +142,7 @@ TEST(VerticalDraw, ALongSidewaysRunAllocatesOnlyWhatTheRecorderDoes) {
   r.drawCalls.reserve(16);
   const long live = liveAllocations();
   const long all = allocations();
-  drawTextVertical(r, kFontId, 100, 50, run.c_str(), EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(r, kFontId, 100, 50, run.c_str(), EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   ASSERT_EQ(2u, r.drawCalls.size());
   EXPECT_EQ(64u, r.drawCalls[0].text.size());
   EXPECT_EQ(6u, r.drawCalls[1].text.size());
@@ -160,7 +165,7 @@ GfxRenderer turned() {
 // dy = 10 - 2 * 9 + 2 * 3 - 3 = -5. Unplaced it is at (412, 93).
 TEST(VerticalDraw, AFullStopIsReflectedIntoTheTopRightCorner) {
   GfxRenderer r = turned();
-  drawTextVertical(r, kFontId, 100, 50, "。", EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(r, kFontId, 100, 50, "。", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   ASSERT_EQ(1u, r.drawCalls.size());
   expectCall(r.drawCalls[0], "。", GfxRenderer::Portrait, 417, 88);
 }
@@ -168,7 +173,7 @@ TEST(VerticalDraw, AFullStopIsReflectedIntoTheTopRightCorner) {
 // A small kana moves by (10 * 10 + 50) / 100 = 1 up and right.
 TEST(VerticalDraw, ASmallKanaMovesUpAndRight) {
   GfxRenderer r = turned();
-  drawTextVertical(r, kFontId, 100, 50, "っ", EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(r, kFontId, 100, 50, "っ", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   ASSERT_EQ(1u, r.drawCalls.size());
   expectCall(r.drawCalls[0], "っ", GfxRenderer::Portrait, 413, 92);
 }
@@ -176,14 +181,34 @@ TEST(VerticalDraw, ASmallKanaMovesUpAndRight) {
 // Centred marks use the reflection's halves: (5 / 2, -5 / 2) = (2, -2).
 TEST(VerticalDraw, ACentredMarkIsCentred) {
   GfxRenderer r = turned();
-  drawTextVertical(r, kFontId, 100, 50, "。", EpdFontFamily::REGULAR, TextScale(), true);
+  drawTextVertical(r, kFontId, 100, 50, "。", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Centred);
   ASSERT_EQ(1u, r.drawCalls.size());
   expectCall(r.drawCalls[0], "。", GfxRenderer::Portrait, 414, 91);
 }
 
+// A Simplified Chinese face draws ！？ in the left of their advance (SC_FONT: ink 2 to 4 of 10, from the baseline to 8
+// above it). A Mainland column reflects them into the right half, where the face's vertical forms sit: dx = 2 x 5 -
+// 2 x 2 - 2 = 4, dy = 10 - 2 x 9 + 2 x 8 - 8 = 0, so x = 412 + 4. A Traditional Chinese column centres them (half of
+// that, 414); a Japanese one leaves them where the face draws them.
+TEST(VerticalDraw, AChineseColumnPlacesExclamationAndQuestionMarks) {
+  struct Case {
+    ColumnMarks marks;
+    int x;
+  };
+  for (const char* mark : {"\xEF\xBC\x81", "\xEF\xBC\x9F"}) {  // ！ ？
+    for (const Case& c :
+         {Case{ColumnMarks::Mainland, 416}, Case{ColumnMarks::Centred, 414}, Case{ColumnMarks::Standard, 412}}) {
+      GfxRenderer r = turned();
+      drawTextVertical(r, GfxRenderer::SC_FONT, 100, 50, mark, EpdFontFamily::REGULAR, TextScale(), c.marks);
+      ASSERT_EQ(1u, r.drawCalls.size());
+      expectCall(r.drawCalls[0], mark, GfxRenderer::Portrait, c.x, 93);
+    }
+  }
+}
+
 TEST(VerticalDraw, AnUnplacedCharacterDoesNotMove) {
   GfxRenderer r = turned();
-  drawTextVertical(r, kFontId, 100, 50, "日！", EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(r, kFontId, 100, 50, "日！", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   ASSERT_EQ(2u, r.drawCalls.size());
   expectCall(r.drawCalls[0], "日", GfxRenderer::Portrait, 412, 93);
   expectCall(r.drawCalls[1], "！", GfxRenderer::Portrait, 412, 103);
@@ -193,7 +218,7 @@ TEST(VerticalDraw, AnUnplacedCharacterDoesNotMove) {
 // 414, y = 100 + (16 * 88 + 50) / 100 - 16 = 98, and the draw does not move it.
 TEST(VerticalDraw, AMarkTheFontLacksIsNotMoved) {
   GfxRenderer r = turned();
-  drawTextVertical(r, kLatinFont, 100, 50, "。", EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(r, kLatinFont, 100, 50, "。", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   ASSERT_EQ(1u, r.drawCalls.size());
   expectCall(r.drawCalls[0], "。", GfxRenderer::Portrait, 414, 98);
 }
@@ -203,7 +228,7 @@ TEST(VerticalDraw, AMarkTheFontLacksIsNotMoved) {
 // unplaced x = 479 - 74 - 10 = 395, y = 100 + 18 - 32 = 86.
 TEST(VerticalDraw, PlacementScalesWithTheEm) {
   GfxRenderer r = turned();
-  drawTextVertical(r, kFontId, 100, 50, "。", EpdFontFamily::REGULAR, TextScale::ratio(2, 1), false);
+  drawTextVertical(r, kFontId, 100, 50, "。", EpdFontFamily::REGULAR, TextScale::ratio(2, 1), ColumnMarks::Standard);
   ASSERT_EQ(1u, r.drawCalls.size());
   expectCall(r.drawCalls[0], "。", GfxRenderer::Portrait, 405, 76);
 }
@@ -211,16 +236,83 @@ TEST(VerticalDraw, PlacementScalesWithTheEm) {
 TEST(VerticalDraw, ColumnInkIsWhereTheDrawPutsIt) {
   GfxRenderer r = turned();
   int start = -1, size = -1, cell = -1;
-  ASSERT_TRUE(columnInk(r, kFontId, 0x3002, EpdFontFamily::REGULAR, false, start, size, cell));
+  ASSERT_TRUE(columnInk(r, kFontId, 0x3002, EpdFontFamily::REGULAR, ColumnMarks::Standard, start, size, cell));
   EXPECT_EQ(1, start);  // (b - top) + dy = 9 - 3 - 5
   EXPECT_EQ(3, size);
   EXPECT_EQ(10, cell);
-  ASSERT_TRUE(columnInk(r, kFontId, 0x3002, EpdFontFamily::REGULAR, true, start, size, cell));
+  ASSERT_TRUE(columnInk(r, kFontId, 0x3002, EpdFontFamily::REGULAR, ColumnMarks::Centred, start, size, cell));
   EXPECT_EQ(4, start);  // 9 - 3 - 2
-  ASSERT_TRUE(columnInk(r, kFontId, 0x65E5, EpdFontFamily::REGULAR, false, start, size, cell));
+  ASSERT_TRUE(columnInk(r, kFontId, 0x65E5, EpdFontFamily::REGULAR, ColumnMarks::Standard, start, size, cell));
   EXPECT_EQ(0, start);
   EXPECT_EQ(10, size);
-  EXPECT_FALSE(columnInk(r, kFontId, 'a', EpdFontFamily::REGULAR, false, start, size, cell));
+  EXPECT_FALSE(columnInk(r, kFontId, 'a', EpdFontFamily::REGULAR, ColumnMarks::Standard, start, size, cell));
+}
+
+// The shim's ： is drawn as Noto Sans CJK SC draws it: ink left 2, width 2, top 6, height 6. In a Mainland column it is
+// reflected into the right half of its cell: dx = 2 * (10 / 2) - 2 * 2 - 2 = 4, dy = 10 - 2 * 9 + 2 * 6 - 6 = -2.
+// Unplaced it would be at (412, 93).
+TEST(VerticalDraw, AMainlandColonGoesToTheRightHalfOfItsCell) {
+  GfxRenderer r = turned();
+  drawTextVertical(r, kFontId, 100, 50, "：", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Mainland);
+  ASSERT_EQ(1u, r.drawCalls.size());
+  expectCall(r.drawCalls[0], "：", GfxRenderer::Portrait, 416, 91);
+}
+
+// ； (left 1, width 2, top 6, height 8: the tail below its baseline) moves across by its own ink, 10 - 2 - 2 = 6, and
+// along the column by ：'s -2, as a Simplified Chinese font's vertical forms move both: by its own ink it would move
+// 10 - 18 + 12 - 8 = -4, and its top would leave the cell.
+TEST(VerticalDraw, AMainlandSemicolonMovesAlongTheColumnAsTheColonDoes) {
+  GfxRenderer r = turned();
+  drawTextVertical(r, kFontId, 100, 50, "；", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Mainland);
+  ASSERT_EQ(1u, r.drawCalls.size());
+  expectCall(r.drawCalls[0], "；", GfxRenderer::Portrait, 418, 91);
+}
+
+// Centred marks move halfway: ： by (4 / 2, -2 / 2), ； at the next pen by (6 / 2, -2 / 2).
+TEST(VerticalDraw, ACentredColonAndSemicolonAreCentred) {
+  GfxRenderer r = turned();
+  drawTextVertical(r, kFontId, 100, 50, "：；", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Centred);
+  ASSERT_EQ(2u, r.drawCalls.size());
+  expectCall(r.drawCalls[0], "：", GfxRenderer::Portrait, 414, 92);
+  expectCall(r.drawCalls[1], "；", GfxRenderer::Portrait, 415, 102);
+}
+
+// In a Japanese column ：； lie sideways: one run through the turned frame at the pen.
+TEST(VerticalDraw, AStandardColonAndSemicolonLieSideways) {
+  GfxRenderer r = turned();
+  drawTextVertical(r, kFontId, 100, 50, "：；", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
+  ASSERT_EQ(1u, r.drawCalls.size());
+  expectCall(r.drawCalls[0], "：；", GfxRenderer::LandscapeCounterClockwise, 100, 50);
+}
+
+TEST(VerticalDraw, ColumnInkPlacesColonsAsTheDrawDoes) {
+  GfxRenderer r = turned();
+  int start = -1, size = -1, cell = -1;
+  ASSERT_TRUE(columnInk(r, kFontId, 0xFF1A, EpdFontFamily::REGULAR, ColumnMarks::Mainland, start, size, cell));
+  EXPECT_EQ(1, start);  // (b - top) + dy = 9 - 6 - 2
+  EXPECT_EQ(6, size);
+  ASSERT_TRUE(columnInk(r, kFontId, 0xFF1B, EpdFontFamily::REGULAR, ColumnMarks::Mainland, start, size, cell));
+  EXPECT_EQ(1, start);  // 9 - 6 - 2: inside the 10 px cell, to 9
+  EXPECT_EQ(8, size);
+  ASSERT_TRUE(columnInk(r, kFontId, 0xFF1B, EpdFontFamily::REGULAR, ColumnMarks::Centred, start, size, cell));
+  EXPECT_EQ(2, start);  // 9 - 6 - 1
+  EXPECT_FALSE(columnInk(r, kFontId, 0xFF1A, EpdFontFamily::REGULAR, ColumnMarks::Standard, start, size, cell));
+}
+
+// A ； placed by ：'s ink needs ： on an SD or TTF font: the scan pass asks for it in the word's style, and only then.
+TEST(VerticalDraw, AScanPassRecordsTheColonThatPlacesASemicolon) {
+  const auto askedForColonInBold = [](const char* text, const ColumnMarks marks) {
+    GfxRenderer r;
+    r.scanning = true;
+    drawTextVertical(r, kFontId, 100, 50, text, EpdFontFamily::BOLD, TextScale(), marks);
+    bool asked = false;
+    for (const auto& q : r.hasGlyphQueries) asked |= q.first == 0xFF1A && q.second == EpdFontFamily::BOLD;
+    return asked;
+  };
+  EXPECT_TRUE(askedForColonInBold("說；", ColumnMarks::Mainland));
+  EXPECT_TRUE(askedForColonInBold("說；", ColumnMarks::Centred));
+  EXPECT_FALSE(askedForColonInBold("說；", ColumnMarks::Standard));
+  EXPECT_FALSE(askedForColonInBold("說。", ColumnMarks::Mainland));
 }
 
 // A combined run (tate-chu-yoko): upright in the reader's frame, shrunk to the em when wider, centred on the axis.
@@ -253,11 +345,11 @@ TEST(VerticalDraw, AWhiteColumnDrawsWhite) {
   GfxRenderer black;
   black.setOrientation(GfxRenderer::Portrait);
   black.setDrawOrientation(GfxRenderer::LandscapeCounterClockwise);
-  drawTextVertical(black, kFontId, 100, 50, "日a", EpdFontFamily::REGULAR, TextScale(), false);
+  drawTextVertical(black, kFontId, 100, 50, "日a", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);
   GfxRenderer white;
   white.setOrientation(GfxRenderer::Portrait);
   white.setDrawOrientation(GfxRenderer::LandscapeCounterClockwise);
-  drawTextVertical(white, kFontId, 100, 50, "日a", EpdFontFamily::REGULAR, TextScale(), false, false);
+  drawTextVertical(white, kFontId, 100, 50, "日a", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard, false);
   ASSERT_EQ(black.drawCalls.size(), white.drawCalls.size());
   ASSERT_FALSE(white.drawCalls.empty());
   for (size_t i = 0; i < white.drawCalls.size(); ++i) {

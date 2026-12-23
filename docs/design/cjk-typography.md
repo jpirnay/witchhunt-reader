@@ -59,6 +59,7 @@ new language, or a correction for an existing one, changes one table entry.
 |---|---|
 | `ja*` | Japanese |
 | `zh-Hant*`, `zh-TW`, `zh-HK`, `zh-MO`, `lzh` (Classical Chinese) | Traditional Chinese |
+| a bare `zh` (no script, no region) | Simplified Chinese across a line, Traditional Chinese down a column (#1209) |
 | any other `zh*` | Simplified Chinese |
 | `ko*` | Korean |
 | anything else, missing or unknown | the language's existing behaviour: Latin rules, its hyphenation patterns |
@@ -108,6 +109,9 @@ is not part of A3.
     elsewhere half-width is allowed when needed. This is also the table for CJK punctuation met in a non-CJK book.
   - **Traditional Chinese (CLREQ):** punctuation glyphs are centred in their em, so everything stays full-width;
     it compresses (to 6 eighths, brackets 4) only when needed.
+  - **Both Chinese tables, down a column:** ：；！？ stand upright there and keep their full width, at a column's end,
+    before another mark and under push-in (CLREQ's fixed punctuation; [writing-modes.md](writing-modes.md), section 5).
+    A Japanese column sets them as a line does.
   - **Japanese (JLREQ):** 。 stays full-width mid-line and may become half-width at a line end; a comma or closing
     bracket at a line end is half or full, nothing in between; ：； may halve; ？！ stay full-width; a quarter em is
     kept before an opening bracket and after a closing bracket.
@@ -300,6 +304,9 @@ Every word carries a boundary record (`TokenBoundary::Boundary`: continues, no s
 
 - **A profile per book language** (`TypographyProfile::forLanguage`, from the OPF `dc:language`): how lines break and justify, the punctuation table, the grid, the inline direction and the hyphenator. It travels `Section` → `ChapterHtmlSlimParser` → every `ParsedText`.
   - Traditional Chinese is `zh-Hant`, `-TW`, `-HK`, `-MO` and `lzh`; an explicit `-Hans` wins.
+  - A bare `zh` is Simplified Chinese across a line and Traditional Chinese down a column, the style vertical Chinese
+    books are mostly printed in: a vertical section takes `TypographyProfile::forColumns()` when it decides its frame
+    (`ChapterHtmlSlimParser::decideFrame`), the Traditional Chinese table and centred marks (#1209).
   - The direction is data only: every book is laid out left to right, horizontally (spec section 4). Right-to-left
     and vertical text came later, with the writing modes ([writing-modes.md](writing-modes.md)).
 - **Punctuation widths** (`CjkPunctuation`), written from W3C JLREQ and CLREQ; crengine's tables were a cross-check, not the source.

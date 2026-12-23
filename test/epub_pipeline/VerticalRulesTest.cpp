@@ -131,10 +131,13 @@ TEST_P(VerticalRules, UprightCharactersAreDrawnInTheReadersFrameAndRunsSideways)
         std::vector<turnedframe::Rect> combined;
         const turnedframe::Offsets origin =
             turnedframe::contentOffsets(kScreenWidth, 10, 20, static_cast<int>(page.verticalBlockExtent));
+        // The book's marks, which every column of a page shares (its language's): they decide where ：； stand.
+        ColumnMarks marks = ColumnMarks::Standard;
         for (const auto& element : page.elements) {
           if (element->getTag() != TAG_PageLine) continue;
           const auto& line = static_cast<const PageLine&>(*element);
           const TextBlock& block = *line.getBlock();
+          if (block.isVertical()) marks = block.columnMarks();
           for (uint16_t i = 0; i < block.wordCount(); ++i) {
             if (!block.isCombined(i)) continue;
             const TextBlock::WordBox box = block.wordBox(r, i, 1, line.xPos + origin.x, line.yPos + origin.y);
@@ -152,9 +155,10 @@ TEST_P(VerticalRules, UprightCharactersAreDrawnInTheReadersFrameAndRunsSideways)
                 });
             bool pieceIsUpright = false;
             if (!isCombined) {
-              EXPECT_EQ(draw.text.size(), nextColumnPiece(draw.text.c_str(), pieceIsUpright))
+              EXPECT_EQ(draw.text.size(), nextColumnPiece(draw.text.c_str(), marks, pieceIsUpright))
                   << "an upright draw is one piece: " << draw.text;
-              EXPECT_TRUE(drawsUpright(firstCodepointOf(draw.text))) << "sideways in the reader's frame: " << draw.text;
+              EXPECT_TRUE(drawsUpright(firstCodepointOf(draw.text), marks))
+                  << "sideways in the reader's frame: " << draw.text;
             }
             EXPECT_GE(draw.x, 0) << draw.text;
             EXPECT_LT(draw.x, kScreenWidth) << draw.text;
@@ -164,7 +168,7 @@ TEST_P(VerticalRules, UprightCharactersAreDrawnInTheReadersFrameAndRunsSideways)
           } else if (draw.frame == sideways) {
             for (const uint32_t cp : codepointsOf(draw.text)) {
               if (isMarkOrSelector(cp)) continue;
-              EXPECT_FALSE(drawsUpright(cp)) << "upright in a sideways run: " << draw.text;
+              EXPECT_FALSE(drawsUpright(cp, marks)) << "upright in a sideways run: " << draw.text;
             }
             ++runs;
           } else {
@@ -277,14 +281,14 @@ TEST_P(VerticalRules, APlacedMarksInkStaysInItsColumnPlace) {
           for (uint16_t i = 0; i < block.wordCount(); ++i) {
             const std::vector<uint32_t> cps = codepointsOf(block.wordText(i));
             if (cps.size() != 1 || CjkPunctuation::classOf(cps[0]) == CjkPunctuation::Class::None ||
-                uprightPlacementOf(cps[0]) == UprightPlacement::None || block.wordSizePct(i) != 100 ||
-                block.wordFont(i) != nullptr) {
+                uprightPlacementOf(cps[0], block.columnMarks()) == UprightPlacement::None ||
+                block.wordSizePct(i) != 100 || block.wordFont(i) != nullptr) {
               continue;
             }
             int inkStart = 0;
             int inkSize = 0;
             int cell = 0;
-            if (!columnInk(r, 1, cps[0], block.wordStyle(i), block.centredMarks(), inkStart, inkSize, cell)) continue;
+            if (!columnInk(r, 1, cps[0], block.wordStyle(i), block.columnMarks(), inkStart, inkSize, cell)) continue;
             ++checked;
             const int start = block.wordXpos(i) + inkStart;
             const int end = start + inkSize;

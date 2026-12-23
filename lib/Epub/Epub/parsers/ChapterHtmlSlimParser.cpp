@@ -1089,9 +1089,16 @@ ChapterHtmlSlimParser::FlowEntry ChapterHtmlSlimParser::openFlow() const {
 void ChapterHtmlSlimParser::decideFrame(const CssWritingMode rootMode) {
   frameDecided_ = true;
   vertical_ = FlowContext::verticalFor(verticalRequest_, rootMode, pageProgression_);
-  if (vertical_) std::swap(viewportWidth, viewportHeight);
+  if (vertical_) {
+    std::swap(viewportWidth, viewportHeight);
+    // A bare "zh" book is set as Traditional Chinese down its columns (TypographyProfile::forColumns).
+    typography_ = typography_.forColumns();
+  }
   // The block setup() opened before <body> measures as the section does.
-  if (currentTextBlock) currentTextBlock->setVertical(vertical_);
+  if (currentTextBlock) {
+    currentTextBlock->setTypography(typography_);
+    currentTextBlock->setVertical(vertical_);
+  }
   LOG_INF("EHP", "Section set %s (request %u, root %u, ppd %u)", vertical_ ? "vertical-rl" : "horizontal-tb",
           static_cast<unsigned>(verticalRequest_), static_cast<unsigned>(rootMode),
           static_cast<unsigned>(pageProgression_));
@@ -6176,7 +6183,7 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
     }
   }
   line->setVertical(vertical_);  // a column of a vertical page (TextBlock::render draws it down)
-  line->setCentredMarks(vertical_ && typography_.punctuation == TypographyProfile::Punctuation::TraditionalChinese);
+  line->setColumnMarks(vertical_ ? typography_.columnMarks : ColumnMarks::Standard);
   // A line of images alone has no text to place.
   if (line->wordCount() > 0 || images.empty()) {
     // In the page's block of the line arena under the line's room, as its TextBlock is (memory-and-parsing 9c): the
@@ -7610,8 +7617,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       // A column of a vertical page's table. Set here, not in the layout callback above: one more capture would take
       // that std::function past its in-place storage, a heap block per cell.
       cellLine->setVertical(vertical_);
-      cellLine->setCentredMarks(vertical_ &&
-                                typography_.punctuation == TypographyProfile::Punctuation::TraditionalChinese);
+      cellLine->setColumnMarks(vertical_ ? typography_.columnMarks : ColumnMarks::Standard);
       cellTextHeight += lineHeight + cellLine->annotationBand(renderer, fontId);
     }
     uint16_t contentHeight = static_cast<uint16_t>(cellTextHeight);

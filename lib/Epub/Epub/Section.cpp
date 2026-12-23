@@ -40,7 +40,10 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 141;  // v141: Book's Style indents a Chinese paragraph by two ems where the
+constexpr uint8_t SECTION_FILE_VERSION = 142;  // v142: a vertical Chinese line keeps its ColumnMarks (Mainland in
+                                               // the word count's bit 14), its ：；！？ a full em; a bare zh
+                                               // book's columns are set as Traditional Chinese
+                                               // v141: Book's Style indents a Chinese paragraph by two ems where the
                                                // book sets no indent, and none that opens with U+3000; an indent
                                                // on the CJK grid is as many characters as it has ems
                                                // v140: in a vertical section the ornaments at a paragraph's head and

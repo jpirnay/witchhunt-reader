@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <string_view>
 #include <variant>
 
 #include "CrossPointSettings.h"
@@ -135,16 +136,21 @@ bool startsOnWordByte(const char* text) {
 void indexBuildYield(void*) { vTaskDelay(1); }
 
 // DrawStyle::flags: how TextBlock::render draws a piece of a vertical line (VerticalDraw.h), or a shaped word.
-constexpr uint8_t DRAW_VERTICAL = 0x01;       // down its column
-constexpr uint8_t DRAW_CENTRED_MARKS = 0x02;  // the line's 、。 centred in their cells (Traditional Chinese)
-constexpr uint8_t DRAW_COMBINED = 0x04;       // the word set upright as one block (tate-chu-yoko)
-constexpr uint8_t DRAW_GLYPHS = 0x08;         // a shaped word, drawn as its glyph run (TextBlock::glyphForm)
+constexpr uint8_t DRAW_VERTICAL = 0x01;  // down its column
+constexpr uint8_t DRAW_COMBINED = 0x04;  // the word set upright as one block (tate-chu-yoko)
+constexpr uint8_t DRAW_GLYPHS = 0x08;    // a shaped word, drawn as its glyph run (TextBlock::glyphForm)
+constexpr uint8_t DRAW_MARKS_SHIFT = 4;  // bits 4-5: the line's ColumnMarks (TextBlock::columnMarks)
+constexpr uint8_t DRAW_MARKS_MASK = 0x30;
 
 // The flags of a piece of `word`, from its line and from the word. A vertical line has no shaped words.
 uint8_t drawFlags(const TextBlock& block, const uint16_t word) {
   if (!block.isVertical()) return block.hasGlyphForm(word) ? DRAW_GLYPHS : 0;
-  return static_cast<uint8_t>(DRAW_VERTICAL | (block.centredMarks() ? DRAW_CENTRED_MARKS : 0) |
+  return static_cast<uint8_t>(DRAW_VERTICAL | static_cast<uint8_t>(block.columnMarks()) << DRAW_MARKS_SHIFT |
                               (block.isCombined(word) ? DRAW_COMBINED : 0));
+}
+
+ColumnMarks columnMarksOf(const uint8_t flags) {
+  return static_cast<ColumnMarks>((flags & DRAW_MARKS_MASK) >> DRAW_MARKS_SHIFT);
 }
 
 // The run a shaped piece is drawn as: the glyph form of the word whose text the piece points at (a shaped word is one
@@ -171,18 +177,23 @@ turnedframe::Offsets pageOrigin(const GfxRenderer& renderer, const Page& page, c
   return turnedframe::contentOffsets(readerWidth, marginLeft, marginTop, page.verticalBlockExtent);
 }
 
-// How far a piece cut out of a token runs along its line: its width, or down the column on a vertical line.
+// How far a piece cut out of a token runs along its line: its width, or down the column on a vertical line (`flags`,
+// drawFlags).
 int pieceWidth(const GfxRenderer& renderer, const TextBlock::WordBox& geometry, const char* piece,
-               const bool vertical) {
-  if (vertical) return verticalTextAdvance(renderer, geometry.fontId, piece, geometry.style, geometry.scale);
+               const uint8_t flags) {
+  if ((flags & DRAW_VERTICAL) != 0) {
+    return verticalTextAdvance(renderer, geometry.fontId, piece, geometry.style, geometry.scale, columnMarksOf(flags));
+  }
   return geometry.scale.isOne() ? renderer.getTextWidth(geometry.fontId, piece, geometry.style)
                                 : renderer.getTextWidthScaled(geometry.fontId, piece, geometry.style, geometry.scale);
 }
 
 // How far the pen moves past that piece: its advance, not its ink width. A vertical line's run down the column is both.
 int pieceAdvance(const GfxRenderer& renderer, const TextBlock::WordBox& geometry, const char* piece,
-                 const bool vertical) {
-  if (vertical) return verticalTextAdvance(renderer, geometry.fontId, piece, geometry.style, geometry.scale);
+                 const uint8_t flags) {
+  if ((flags & DRAW_VERTICAL) != 0) {
+    return verticalTextAdvance(renderer, geometry.fontId, piece, geometry.style, geometry.scale, columnMarksOf(flags));
+  }
   const int advance = renderer.getTextAdvanceX(geometry.fontId, piece, geometry.style);
   return geometry.scale.isOne() ? advance : geometry.scale.apply(advance);
 }
@@ -230,7 +241,7 @@ void drawPiece(const GfxRenderer& renderer, const int fontId, const int x, const
   } else if ((flags & DRAW_COMBINED) != 0) {
     drawCombinedVertical(renderer, fontId, x, y, text, style, scale, black);
   } else if ((flags & DRAW_VERTICAL) != 0) {
-    drawTextVertical(renderer, fontId, x, y, text, style, scale, (flags & DRAW_CENTRED_MARKS) != 0, black);
+    drawTextVertical(renderer, fontId, x, y, text, style, scale, columnMarksOf(flags), black);
   } else if (scale.isOne()) {
     renderer.drawFormedText(fontId, x, y, text, black, style);
   } else {
@@ -238,12 +249,24 @@ void drawPiece(const GfxRenderer& renderer, const int fontId, const int x, const
   }
 }
 
-// A vertical piece measures its column against 一 in its own style (VerticalDraw.cpp), which the page's scan records
-// beside the text when the font has it. Its UTF-8, for the highlight's prewarm to load too; "" when not needed.
-const char* columnEmText(const GfxRenderer& renderer, const int fontId, const EpdFontFamily::Style style,
-                         const uint8_t flags) {
-  if ((flags & DRAW_VERTICAL) == 0 || !renderer.hasGlyph(fontId, kColumnEmCodepoint, style)) return "";
-  return kColumnEmUtf8;
+// The glyphs a vertical piece is placed by besides its own (VerticalDraw.cpp), which the page's scan records beside the
+// text when the font has them: 一, the em its column is measured against, and ：, whose ink places an upright ； in a
+// Chinese column. Their UTF-8 goes into `out` (at most kColumnLeadBytes) for the highlight's prewarm to load first.
+constexpr size_t kColumnLeadBytes = sizeof(kColumnEmUtf8) - 1 + sizeof(kColonUtf8) - 1;
+size_t columnLeadText(const GfxRenderer& renderer, const int fontId, const EpdFontFamily::Style style,
+                      const uint8_t flags, const bool holdsSemicolon, char* out) {
+  if ((flags & DRAW_VERTICAL) == 0) return 0;
+  size_t length = 0;
+  if (renderer.hasGlyph(fontId, kColumnEmCodepoint, style)) {
+    memcpy(out, kColumnEmUtf8, sizeof(kColumnEmUtf8) - 1);
+    length += sizeof(kColumnEmUtf8) - 1;
+  }
+  if (holdsSemicolon && columnMarksOf(flags) != ColumnMarks::Standard &&
+      renderer.hasGlyph(fontId, kColonCodepoint, style)) {
+    memcpy(out + length, kColonUtf8, sizeof(kColonUtf8) - 1);
+    length += sizeof(kColonUtf8) - 1;
+  }
+  return length;
 }
 
 // The secondary framebuffer, lent to one lookup so that a .dict.dz inflates in it (Dictionary::useInflateArena): the
@@ -556,10 +579,10 @@ void DictionaryWordSelectActivity::extractWords() {
           char measure[WORD_TEXT_CAPACITY];
           memcpy(measure, text, begin);
           measure[begin] = '\0';
-          tokenX += pieceAdvance(renderer, geometry, measure, vertical);
+          tokenX += pieceAdvance(renderer, geometry, measure, flags);
           memcpy(measure, text + begin, end - begin);
           measure[end - begin] = '\0';
-          tokenWidth = pieceWidth(renderer, geometry, measure, vertical);
+          tokenWidth = pieceWidth(renderer, geometry, measure, flags);
           tokenText = text + begin;
           tokenLength = end - begin;
         }
@@ -585,14 +608,14 @@ void DictionaryWordSelectActivity::extractWords() {
         char part[WORD_TEXT_CAPACITY];
         memcpy(part, tokenText + partStart, partLength);
         part[partLength] = '\0';
-        const int partWidth = pieceWidth(renderer, geometry, part, vertical);
+        const int partWidth = pieceWidth(renderer, geometry, part, flags);
         if (partWidth > 0) {
           addFragment(tokenText + partStart, partLength, partX, partWidth, geometry, flags, firstPart);
           firstPart = false;
         }
 
         // The next piece starts where this one's pen ends.
-        if (partEnd < tokenLength) partX += pieceAdvance(renderer, geometry, part, vertical);
+        if (partEnd < tokenLength) partX += pieceAdvance(renderer, geometry, part, flags);
         partStart = partEnd;
       }
     }
@@ -1749,11 +1772,18 @@ void DictionaryWordSelectActivity::prewarmHighlight(FontCacheManager& fcm) const
     if (loaded) continue;
 
     // A word's whole text, and far more than a CJK run's 12 code points; a face whose text is cut
-    // short loads the rest of its glyphs on demand. A vertical face's column em goes first, so it is never cut.
+    // short loads the rest of its glyphs on demand. A vertical face's column em and ： go first, so
+    // neither is cut: the highlight's clearCache() dropped what the page's scan loaded.
+    bool holdsSemicolon = false;
+    for (uint16_t j = i; j < end && !holdsSemicolon; j++) {
+      const Fragment& piece = fragments[j];
+      holdsSemicolon = sameFace(piece, lead) &&
+                       std::string_view(piece.text, piece.length).find(kSemicolonUtf8) != std::string_view::npos;
+    }
     char text[WORD_TEXT_CAPACITY];
-    const char* em = columnEmText(renderer, drawStyleOf(lead).fontId, lead.style, drawStyleOf(lead).flags);
-    size_t length = strlen(em);
-    memcpy(text, em, length);
+    static_assert(kColumnLeadBytes < WORD_TEXT_CAPACITY);
+    size_t length =
+        columnLeadText(renderer, drawStyleOf(lead).fontId, lead.style, drawStyleOf(lead).flags, holdsSemicolon, text);
     for (uint16_t j = i; j < end; j++) {
       const Fragment& piece = fragments[j];
       if (!sameFace(piece, lead)) continue;

@@ -443,6 +443,11 @@ class ParsedText {
   // The book's typography (TypographyProfile.h): Latin rules until the parser sets the book's.
   TypographyProfile typography_;
   bool vertical_ = false;  // see setVertical
+  // The marks of the column the paragraph runs down (VerticalOrientation.h), which its measuring passes to
+  // verticalTextAdvance; none when it is horizontal.
+  std::optional<ColumnMarks> column() const {
+    return vertical_ ? std::optional<ColumnMarks>(typography_.columnMarks) : std::nullopt;
+  }
   // The reader's Paragraph Indent (ParagraphIndent): see setParagraphIndent.
   uint8_t paragraphIndent_ = static_cast<uint8_t>(ParagraphIndent::FromBook);
   uint8_t defaultIndentEms_ = 1;

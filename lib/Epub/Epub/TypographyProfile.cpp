@@ -23,6 +23,10 @@ TypographyProfile TypographyProfile::forLanguage(const std::string& tag) {
     p.punctuation = region == CjkRegion::Japanese             ? Punctuation::Japanese
                     : region == CjkRegion::TraditionalChinese ? Punctuation::TraditionalChinese
                                                               : Punctuation::SimplifiedChinese;
+    p.columnMarks = region == CjkRegion::Japanese             ? ColumnMarks::Standard
+                    : region == CjkRegion::TraditionalChinese ? ColumnMarks::Centred
+                                                              : ColumnMarks::Mainland;
+    p.untaggedChinese = region == CjkRegion::ChineseAmbiguous;
     p.cjkLatinGap = true;
     p.wholeEmGrid = true;
     p.verticalAllowed = true;
@@ -37,6 +41,15 @@ TypographyProfile TypographyProfile::forLanguage(const std::string& tag) {
   } else if (hasPrimary(t, "he") || hasPrimary(t, "iw") || hasPrimary(t, "yi") || arabicScript) {
     p.direction = Direction::RightToLeft;
     p.hyphenator = nullptr;
+  }
+  return p;
+}
+
+TypographyProfile TypographyProfile::forColumns() const {
+  TypographyProfile p = *this;
+  if (untaggedChinese) {
+    p.punctuation = Punctuation::TraditionalChinese;
+    p.columnMarks = ColumnMarks::Centred;
   }
   return p;
 }

@@ -38,6 +38,44 @@ TEST(TypographyProfile, TraditionalChineseByScriptRegionOrClassicalChinese) {
   EXPECT_EQ(TypographyProfile::forLanguage("zh-Hans-TW").punctuation, Table::SimplifiedChinese);
 }
 
+// Down a column: both Chinese styles keep ：； upright, Traditional Chinese centres its marks; Japanese, Korean and any
+// other language keep UAX #50 (Korean's punctuation table is the default Simplified Chinese one, its marks are not).
+TEST(TypographyProfile, ColumnMarksFollowTheChineseStyle) {
+  for (const char* tag : {"zh", "zh-CN", "zh-Hans", "zh-Hans-TW", "cn"}) {
+    EXPECT_EQ(TypographyProfile::forLanguage(tag).columnMarks, ColumnMarks::Mainland) << tag;
+  }
+  for (const char* tag : {"zh-Hant", "zh-TW", "zh-HK", "lzh"}) {
+    EXPECT_EQ(TypographyProfile::forLanguage(tag).columnMarks, ColumnMarks::Centred) << tag;
+  }
+  for (const char* tag : {"ja", "ko", "ko-KR", "en", ""}) {
+    EXPECT_EQ(TypographyProfile::forLanguage(tag).columnMarks, ColumnMarks::Standard) << tag;
+  }
+}
+
+// A bare "zh" is set as Simplified Chinese across a line and as Traditional Chinese down a column, table and marks
+// both (#1209). A tag that names its style keeps it in columns; nothing else changes.
+TEST(TypographyProfile, UntaggedChineseIsTraditionalInColumns) {
+  for (const char* tag : {"zh", "ZH", "zh_x_private"}) {
+    const TypographyProfile across = TypographyProfile::forLanguage(tag);
+    EXPECT_TRUE(across.untaggedChinese) << tag;
+    EXPECT_EQ(across.punctuation, Table::SimplifiedChinese) << tag;
+    EXPECT_EQ(across.columnMarks, ColumnMarks::Mainland) << tag;
+    const TypographyProfile down = across.forColumns();
+    EXPECT_EQ(down.punctuation, Table::TraditionalChinese) << tag;
+    EXPECT_EQ(down.columnMarks, ColumnMarks::Centred) << tag;
+    EXPECT_EQ(down.defaultIndentEms, across.defaultIndentEms) << tag;
+    EXPECT_EQ(down.wholeEmGrid, across.wholeEmGrid) << tag;
+    EXPECT_EQ(down.cjkLatinGap, across.cjkLatinGap) << tag;
+  }
+  for (const char* tag : {"zh-CN", "zh-Hans", "cn", "zh-TW", "zh-Hant", "lzh", "ja", "ko", "en", ""}) {
+    const TypographyProfile across = TypographyProfile::forLanguage(tag);
+    EXPECT_FALSE(across.untaggedChinese) << tag;
+    const TypographyProfile down = across.forColumns();
+    EXPECT_EQ(down.punctuation, across.punctuation) << tag;
+    EXPECT_EQ(down.columnMarks, across.columnMarks) << tag;
+  }
+}
+
 // The font takes a tag the layout must take too: a book tagged cn drew in the Simplified Chinese font with Latin rules.
 TEST(TypographyProfile, ABookTaggedCnIsLaidOutAsChinese) {
   for (const char* tag : {"cn", "CN"}) {
