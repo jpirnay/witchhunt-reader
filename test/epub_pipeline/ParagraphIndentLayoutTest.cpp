@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "Epub/ParagraphIndent.h"
+#include "GfxRenderer.h"
 #include "PipelineRunner.h"
 #include "StoredZipWriter.h"
 
@@ -324,6 +325,33 @@ TEST_F(ParagraphIndentLayout, AJapaneseIndentIsWholeCharacters) {
     const int none = xs.front();
     for (int& x : xs) x -= none;
     EXPECT_EQ(xs, (std::vector<int>{0, 16, 16, 16, 32, 16})) << (vertical == VerticalText::On ? "vertical" : "");
+  }
+}
+
+// The indent is as many characters as it has ems, whatever the font's ascender: 14 px here, under the 16 of a
+// character, as in many CJK fonts, where 2 em came to 28 px and rounded down to one character.
+TEST_F(ParagraphIndentLayout, AnIndentIsWholeCharactersInAFontWithALowAscender) {
+  struct Ascender {
+    explicit Ascender(const int px) { GfxRenderer::fontAscender = px; }
+    ~Ascender() { GfxRenderer::fontAscender = 18; }
+  };
+  const std::string text = "\xE4\xB8\xAD\xE6\x96\x87\xE5\xAD\x97";  // 中文字
+  const std::string plain = writeBook("", "<p>" + text + "</p>", "zh-Hant");
+  const std::string styled = writeBook("p { text-indent: 2em }", "<p>" + text + "</p>", "zh-Hant");
+  for (const int ascender : {14, 18}) {
+    const Ascender scope(ascender);
+    const auto xs = [&](const std::string& path) {
+      std::vector<int> out;
+      for (const uint8_t indent : kAllSettings) {
+        const auto lines = layOut(path, profile(indent));
+        out.push_back(lines.empty() || lines.front().words.empty() ? INT32_MIN : lines.front().words.front().x);
+      }
+      const int none = out.front();
+      for (int& x : out) x -= none;
+      return out;
+    };
+    EXPECT_EQ(xs(plain), (std::vector<int>{0, 16, 16, 16, 32, 16})) << ascender;
+    EXPECT_EQ(xs(styled), (std::vector<int>{0, 16, 16, 16, 32, 32})) << ascender;
   }
 }
 

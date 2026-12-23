@@ -212,8 +212,10 @@ class GfxRenderer {
     ESP.setFreeHeap(heapAfterFontCacheRelease);
     return true;
   }
-  int getFontAscenderSize(int) const { return 18; }
-  int getFontAscenderSizeScaled(int, TextScale scale) const { return scale.applyTruncated(18); }
+  // Test seam: the ascender of every font. 18 is more than a full-width character (16); many CJK fonts have less.
+  static inline int fontAscender = 18;
+  int getFontAscenderSize(int) const { return fontAscender; }
+  int getFontAscenderSizeScaled(int, TextScale scale) const { return scale.applyTruncated(fontAscender); }
   int getTextHeight(int) const { return 24; }
   // Synthetic ink model: caps span 14 px above the baseline, nothing below
   // (matches the deterministic-metrics philosophy above; 18-14=4 px leading).

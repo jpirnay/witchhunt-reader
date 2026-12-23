@@ -1791,6 +1791,8 @@ void ParsedText::runLayoutPass(
   // The CJK grid (spec 5.5): a Chinese or Japanese book's text width rounds down to whole ems of the block's font,
   // half the cut on each side, so pure CJK lines fill exactly and characters line up in columns. A first-line
   // indent rounds down to whole ems, at least one; a block with none keeps none. Floats keep their own width.
+  // The indent's ems were made from the ascender (applyParagraphIndent, BlockStyle::fromCssStyle), so they are counted
+  // in it: in a font whose ascender is less than a character, 2 em of it hold only one whole character.
   gridInset_ = 0;
   if (typography_.wholeEmGrid && blockStyle.floatZoneCount == 0) {
     const int em = cjkEm(renderer, fontId, EpdFontFamily::REGULAR, blockStyle.fontSizeMultiplier);
@@ -1798,7 +1800,10 @@ void ParsedText::runLayoutPass(
       const int gridWidth = pageWidth - pageWidth % em;
       gridInset_ = static_cast<int16_t>((pageWidth - gridWidth) / 2);
       pageWidth = gridWidth;
-      if (firstLineIndent > 0) firstLineIndent = std::max(em, firstLineIndent - firstLineIndent % em);
+      if (firstLineIndent > 0) {
+        const int indentEm = std::max(1, blockStyle.fontSizeMultiplier.apply(renderer.getFontAscenderSize(fontId)));
+        firstLineIndent = std::max(1, firstLineIndent / indentEm) * em;
+      }
     }
   }
 

@@ -40,7 +40,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 140;  // v140: in a vertical section the ornaments at a paragraph's head and
+constexpr uint8_t SECTION_FILE_VERSION = 141;  // v141: an indent on the CJK grid is as many characters as it has
+                                               // ems
+                                               // v140: in a vertical section the ornaments at a paragraph's head and
                                                // foot give way when that keeps it to one column (#1158)
                                                // v139: in a vertical section a wide, flat image stands in its column
                                                // at its own size (a heading's ornaments, #1158), and a small one alone

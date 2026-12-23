@@ -170,7 +170,8 @@ is not part of A3.
 - **When:** Chinese and Japanese profiles.
 - **Width:** a paragraph's text width is rounded down to a whole number of ems of its font size, and half the
   difference goes to each side.
-- **Indent:** a non-zero first-line indent rounds down to whole ems, at least 1 em (my call, as KOReader). A
+- **Indent:** a non-zero first-line indent rounds down to whole ems, at least 1 em (my call, as KOReader). Its ems
+  are counted in the font's ascender, the unit it was made in, and drawn as that many characters. A
   paragraph with no indent keeps none: headings, centred text and paragraphs that indent with leading U+3000
   spaces (common in Chinese EPUBs) are unchanged.
 - **Effect:** pure CJK lines fill exactly and characters line up in columns. Mixed lines still justify (5.1).
