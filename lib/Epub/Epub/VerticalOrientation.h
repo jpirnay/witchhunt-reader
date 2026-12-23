@@ -22,17 +22,20 @@ constexpr bool isColonOrSemicolon(const uint32_t cp) { return cp == 0xFF1A || cp
 
 // The one place a class becomes a drawing: U and Tu upright in the reader's frame, R and Tr sideways through the
 // turned frame, except ：； in a Chinese column, which stand upright. No vertical forms; uprightPlacementOf (below)
-// says which upright marks the draw moves within their cell: 、。，．, ：； and the small kana.
+// says which upright marks the draw moves in their cell: 、。，．, ：；, ！？ in a Chinese column, the small kana.
 bool drawsUpright(uint32_t cp, ColumnMarks marks);
 
 // How an upright character is placed inside its cell from its glyph's ink box. Reflect: the comma and full stop,
-// which sit at the lower left of a horizontal cell and go to the upper right of a vertical one. Colon: ：；, mirrored
-// across the column as Reflect does, and moved along it by the shift that reflects ：, so the two stay level as a
-// Simplified Chinese font's vertical forms keep them (Noto Sans CJK SC: the same shift for both). SmallKana: the small
-// kana, which move up and right. None: set as step 3 does. Where marks are centred, Reflect and Colon move halfway.
+// which sit at the lower left of a horizontal cell and go to the upper right of a vertical one; and in a Chinese
+// column ！？, which a Simplified Chinese font draws in the left of a horizontal cell and its vertical forms in the
+// right half of a vertical one (Noto Sans CJK SC: ！ from x 186-314 to 660-788 of 1000; reflected, 686-814), while a
+// Traditional Chinese or Japanese font centres them, which reflecting keeps. Colon: ：；, mirrored across the column as
+// Reflect does, and moved along it by the shift that reflects ：, so the two stay level as a Simplified Chinese font's
+// vertical forms keep them (Noto Sans CJK SC: the same shift for both). SmallKana: the small kana, which move up and
+// right. None: set as step 3 does. Where marks are centred, Reflect and Colon move halfway: the ink is centred.
 enum class UprightPlacement : uint8_t { None, Reflect, Colon, SmallKana };
 
-UprightPlacement uprightPlacementOf(uint32_t cp);
+UprightPlacement uprightPlacementOf(uint32_t cp, ColumnMarks marks);
 
 // The next piece the vertical draw path sets as one unit: a single upright character, or the longest run of sideways
 // ones up to kMaxColumnRunBytes; either keeps the combining marks (utf8IsCombiningMark, U+3099, U+309A) and variation

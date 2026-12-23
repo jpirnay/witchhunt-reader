@@ -186,6 +186,26 @@ TEST(VerticalDraw, ACentredMarkIsCentred) {
   expectCall(r.drawCalls[0], "。", GfxRenderer::Portrait, 414, 91);
 }
 
+// A Simplified Chinese face draws ！？ in the left of their advance (SC_FONT: ink 2 to 4 of 10, from the baseline to 8
+// above it). A Mainland column reflects them into the right half, where the face's vertical forms sit: dx = 2 x 5 -
+// 2 x 2 - 2 = 4, dy = 10 - 2 x 9 + 2 x 8 - 8 = 0, so x = 412 + 4. A Traditional Chinese column centres them (half of
+// that, 414); a Japanese one leaves them where the face draws them.
+TEST(VerticalDraw, AChineseColumnPlacesExclamationAndQuestionMarks) {
+  struct Case {
+    ColumnMarks marks;
+    int x;
+  };
+  for (const char* mark : {"\xEF\xBC\x81", "\xEF\xBC\x9F"}) {  // ！ ？
+    for (const Case& c :
+         {Case{ColumnMarks::Mainland, 416}, Case{ColumnMarks::Centred, 414}, Case{ColumnMarks::Standard, 412}}) {
+      GfxRenderer r = turned();
+      drawTextVertical(r, GfxRenderer::SC_FONT, 100, 50, mark, EpdFontFamily::REGULAR, TextScale(), c.marks);
+      ASSERT_EQ(1u, r.drawCalls.size());
+      expectCall(r.drawCalls[0], mark, GfxRenderer::Portrait, c.x, 93);
+    }
+  }
+}
+
 TEST(VerticalDraw, AnUnplacedCharacterDoesNotMove) {
   GfxRenderer r = turned();
   drawTextVertical(r, kFontId, 100, 50, "日！", EpdFontFamily::REGULAR, TextScale(), ColumnMarks::Standard);

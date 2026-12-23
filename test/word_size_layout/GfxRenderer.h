@@ -58,6 +58,10 @@ class GfxRenderer {
   // A font with no CJK glyphs, as a Latin reader font: it draws each CJK character as its replacement glyph, which
   // advances GLYPH_W like everything else, and hasGlyph says it has none of them.
   static constexpr int LATIN_FONT = 9;
+  // A Simplified Chinese face's ！？: drawn in the left of their advance (Noto Sans CJK SC: ！ x 186-314 of 1000),
+  // where the default face centres them as a Traditional Chinese or Japanese one does. Everything else as the default
+  // face.
+  static constexpr int SC_FONT = 11;
   static int glyphW(const int fontId) { return fontId == WIDE_FONT ? WIDE_GLYPH_W : GLYPH_W; }
   static int ascender(const int fontId) { return fontId == WIDE_FONT ? WIDE_ASCENDER : ASCENDER; }
 
@@ -146,7 +150,8 @@ class GfxRenderer {
     }
     // Vertically: 、 and 。 sit on the baseline in the lower part of the cell, as a real one does; the rest fill
     // the whole em box. ：； are drawn as a Simplified Chinese font draws them (Noto Sans CJK SC): in the left half,
-    // ： from the baseline to 0.6 em above it, ； with the same top and a tail 0.2 em below the baseline.
+    // ： from the baseline to 0.6 em above it, ； with the same top and a tail 0.2 em below the baseline. SC_FONT's
+    // ！？ likewise.
     if (cls == CjkPunctuation::Class::Comma || cls == CjkPunctuation::Class::FullStop) {
       ink.top = ink.height = (adv * 3 + 5) / 10;
     } else if (cp == 0xFF1A || cp == 0xFF1B) {
@@ -154,6 +159,12 @@ class GfxRenderer {
       ink.width = adv / 5;
       ink.top = (adv * 6 + 5) / 10;
       ink.height = cp == 0xFF1A ? ink.top : ink.top + (adv * 2 + 5) / 10;
+    } else if (fontId == SC_FONT && (cp == 0xFF01 || cp == 0xFF1F)) {
+      // From the baseline to 0.75 em above it, in the second fifth of the advance.
+      ink.left = adv / 5;
+      ink.width = adv / 5;
+      ink.top = (adv * 75 + 50) / 100;
+      ink.height = ink.top;
     } else {
       ink.top = (adv * 88 + 50) / 100;
       ink.height = adv;

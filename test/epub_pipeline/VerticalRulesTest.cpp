@@ -281,8 +281,8 @@ TEST_P(VerticalRules, APlacedMarksInkStaysInItsColumnPlace) {
           for (uint16_t i = 0; i < block.wordCount(); ++i) {
             const std::vector<uint32_t> cps = codepointsOf(block.wordText(i));
             if (cps.size() != 1 || CjkPunctuation::classOf(cps[0]) == CjkPunctuation::Class::None ||
-                uprightPlacementOf(cps[0]) == UprightPlacement::None || block.wordSizePct(i) != 100 ||
-                block.wordFont(i) != nullptr) {
+                uprightPlacementOf(cps[0], block.columnMarks()) == UprightPlacement::None ||
+                block.wordSizePct(i) != 100 || block.wordFont(i) != nullptr) {
               continue;
             }
             int inkStart = 0;

@@ -25,13 +25,16 @@ bool drawsUpright(const uint32_t cp, const ColumnMarks marks) {
   return orientation == VerticalOrientation::U || orientation == VerticalOrientation::Tu;
 }
 
-UprightPlacement uprightPlacementOf(const uint32_t cp) {
+UprightPlacement uprightPlacementOf(const uint32_t cp, const ColumnMarks marks) {
   switch (cp) {
     case 0x3001:  // ideographic comma and full stop
     case 0x3002:
     case 0xFF0C:  // fullwidth comma and full stop
     case 0xFF0E:
       return UprightPlacement::Reflect;
+    case 0xFF01:  // fullwidth exclamation and question mark, placed only in a Chinese column
+    case 0xFF1F:
+      return marks == ColumnMarks::Standard ? UprightPlacement::None : UprightPlacement::Reflect;
     case 0xFF1A:  // fullwidth colon and semicolon, upright only in a Chinese column
     case 0xFF1B:
       return UprightPlacement::Colon;

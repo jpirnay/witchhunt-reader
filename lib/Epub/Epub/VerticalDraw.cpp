@@ -73,7 +73,7 @@ Shift reflected(const GlyphInk& ink, const int em, const int adv, const bool cen
 Shift shiftOf(const GfxRenderer& renderer, const int fontId, const uint32_t cp, const EpdFontFamily::Style style,
               const TextScale scale, const GlyphInk& ink, const int em, const int adv, const ColumnMarks marks) {
   const bool centred = marks == ColumnMarks::Centred;
-  switch (uprightPlacementOf(cp)) {
+  switch (uprightPlacementOf(cp, marks)) {
     case UprightPlacement::None:
       return {};
     case UprightPlacement::SmallKana: {
@@ -176,7 +176,7 @@ void drawTextVertical(const GfxRenderer& renderer, const int fontId, const int x
     Shift shift;
     const uint32_t cp = firstCodepointOf(piece);
     GlyphInk ink;
-    if (uprightPlacementOf(cp) != UprightPlacement::None && scaledInk(renderer, fontId, cp, style, scale, ink)) {
+    if (uprightPlacementOf(cp, marks) != UprightPlacement::None && scaledInk(renderer, fontId, cp, style, scale, ink)) {
       shift = shiftOf(renderer, fontId, cp, style, scale, ink, em, adv, marks);
     }
     renderer.setDrawOrientation(reader);
