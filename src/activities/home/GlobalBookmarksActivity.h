@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "GlobalBookmarkIndex.h"
 #include "util/ButtonNavigator.h"
 
+class BookMetadataCache;
 struct Rect;
 
 // Home-screen activity that aggregates bookmarks from every indexed book and
@@ -25,6 +27,7 @@ class GlobalBookmarksActivity final : public Activity {
   bool drawsBookText() const override { return true; }
   explicit GlobalBookmarksActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, ReturnHint restoreHint = {})
       : Activity("GlobalBookmarks", renderer, mappedInput), restoreHint(std::move(restoreHint)) {}
+  ~GlobalBookmarksActivity() override;
 
   void onEnter() override;
   void onExit() override;
@@ -40,6 +43,7 @@ class GlobalBookmarksActivity final : public Activity {
     bool isSeparator = false;
     size_t bookIndex = 0;      // index into GlobalBookmarkIndex entries
     size_t bookmarkIndex = 0;  // index within that entry's bookmarks (separator: ignored)
+    std::string label;         // what an unnamed bookmark shows, read from the book's cache when first drawn
   };
 
   ButtonNavigator buttonNavigator;
@@ -48,8 +52,14 @@ class GlobalBookmarksActivity final : public Activity {
   int selectorIndex = 0;
   ReturnHint restoreHint;
 
+  // The cache the labels of one book are read from, open while a frame is drawn. Null for a book that has none.
+  std::unique_ptr<BookMetadataCache> labelBook;
+  std::optional<size_t> labelBookIndex;
+
   void rebuildRows();
-  std::string getRowTitle(int index) const;
+  // Reads the card for a row not drawn before, and so runs under the render lock.
+  std::string getRowTitle(int index);
+  std::string unnamedLabel(size_t bookIndex, const BookmarkStore::Bookmark& bookmark);
   bool isSeparatorRow(int index) const;
   int firstSelectableIndex() const;
 

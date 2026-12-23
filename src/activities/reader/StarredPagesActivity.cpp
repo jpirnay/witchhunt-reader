@@ -3,6 +3,7 @@
 #include <GfxRenderer.h>
 #include <I18n.h>
 
+#include "BookmarkLabel.h"
 #include "MappedInputManager.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
@@ -10,19 +11,9 @@
 
 std::string StarredPagesActivity::getDefaultLabel(int index) const {
   const auto& bm = bookmarkStore.getAll()[index];
-  char buf[64];
-  if (epub) {
-    const int tocIndex = epub->getTocIndexForSpineIndex(bm.spineIndex);
-    if (tocIndex != -1) {
-      const auto tocItem = epub->getTocItem(tocIndex);
-      return tocItem.title + " - " + tr(STR_PAGE_PREFIX) + std::to_string(bm.pageNumber + 1);
-    }
-    snprintf(buf, sizeof(buf), "%s%d, %s%d", tr(STR_SECTION_PREFIX), bm.spineIndex + 1, tr(STR_PAGE_PREFIX),
-             bm.pageNumber + 1);
-  } else {
-    snprintf(buf, sizeof(buf), "%s%d", tr(STR_PAGE_PREFIX), bm.pageNumber + 1);
-  }
-  return std::string(buf);
+  if (!epub) return BookmarkLabel::pageOnly(bm);
+  const int tocIndex = epub->getTocIndexForSpineIndex(bm.spineIndex);
+  return BookmarkLabel::inChapter(tocIndex != -1 ? epub->getTocItem(tocIndex).title : std::string(), bm);
 }
 
 std::string StarredPagesActivity::getItemLabel(int index) const {
