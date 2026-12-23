@@ -414,25 +414,37 @@ void cmdButton(const std::string_view arg) {
 // ---- ACT ------------------------------------------------------------------------------------
 
 #if SERIAL_TEST_API
-// READER:COLD: the book's laid-out chapters go before it is opened, so the open lays them out again. Everything else in
-// its cache folder stays: the reading state, the index, the stylesheets, the images. After crosspoint-reader PR #4111's
-// OPEN COLD (@meimeiesther). Replies and returns false when it cannot.
-bool dropLaidOutChapters(const std::string& path) {
+// READER:COLD: and READER:FIRST: what the open is to build again goes first. The reading state stays with both.
+//
+// COLD is our implementation of OPEN COLD in crosspoint-reader PR #4111 ("feat: control the reader over USB serial",
+// @meimeiesther): the idea, the word and what it removes are theirs. FIRST is ours, on BookCache's selective clear.
+//
+// Replies and returns false when it cannot.
+bool dropBeforeOpen(const std::string& path, const SerialCommandGrammar::ReaderTarget::Drop drop) {
+  using Drop = SerialCommandGrammar::ReaderTarget::Drop;
+  if (drop == Drop::Nothing) return true;
   if (!FsHelpers::hasEpubExtension(path)) {
-    reply("ACT_ERROR:COLD is for EPUB books");
+    reply("ACT_ERROR:COLD and FIRST are for EPUB books");
     return false;
   }
   if (activityManager.isReaderActivity()) {
-    reply("ACT_ERROR:COLD with a book open, leave it first");  // its builds and its page read those files
+    reply("ACT_ERROR:a book is open, leave it first");  // its builds and its page use those files
+    return false;
+  }
+  if (const char* const busy = activityManager.busyReason(/*includeBackground=*/true)) {
+    reply("ACT_ERROR:busy, wait with IDLE first: ", busy);  // Home may be making this book's cover
     return false;
   }
   const Epub epub(path, "/.crosspoint");
-  epub.removeSpineCaches();
-  if (Storage.exists(Epub::spineCacheRoot(epub.getCachePath()).c_str())) {
-    reply("ACT_ERROR:could not remove the laid-out chapters");
-    return false;
+  bool dropped = false;
+  if (drop == Drop::Chapters) {
+    epub.removeSpineCaches();
+    dropped = !Storage.exists(Epub::spineCacheRoot(epub.getCachePath()).c_str());
+  } else {
+    dropped = epub.clearCache(BookCache::Keep::ReadingState);
   }
-  return true;
+  if (!dropped) reply("ACT_ERROR:could not clear the cache of ", path);
+  return dropped;
 }
 #endif
 
@@ -452,7 +464,7 @@ bool openReader(const std::string_view arg) {
     return false;
   }
 #if SERIAL_TEST_API
-  if (target.cold && !dropLaidOutChapters(path)) return false;
+  if (!dropBeforeOpen(path, target.drop)) return false;
   using Kind = SerialCommandGrammar::ReaderTarget::Kind;
   switch (target.kind) {
     case Kind::Saved:
@@ -709,6 +721,7 @@ void cmdState(std::string_view /*arg*/) {
     appendField(state, "btn_dropped", static_cast<long>(heldPresses.droppedPresses()));
   }
   appendField(state, "heap", static_cast<long>(ESP.getFreeHeap()));
+  // As PR #4111's STATE (minfree=): a dip between two STATEs shows here alone.
   appendField(state, "minheap", static_cast<long>(ESP.getMinFreeHeap()));
   appendField(state, "maxblock",
               static_cast<long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));

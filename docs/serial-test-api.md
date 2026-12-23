@@ -213,6 +213,7 @@ CMD:ACT:READER:<path>                     open a book where it was left
 CMD:ACT:READER:<path>@<spine>:<page>      open it at a spine item and page (1-based, as STATE shows)
 CMD:ACT:READER:<path>@<percent>%          open it at a share of the book (0-100)
 CMD:ACT:READER:COLD:<path>[@...]          remove its laid-out chapters first, then open it as above
+CMD:ACT:READER:FIRST:<path>[@...]         remove all but the reading state from its cache first
 CMD:ACT:SETTINGS[:<DISPLAY|READER|CONTROLS|SYSTEM|0-3>]
 CMD:ACT:BOOKMARKS
 CMD:ACT:FILES:<folder>                    the library's file browser in that folder
@@ -237,12 +238,17 @@ Reply: `ACT_OK`, or `ACT_ERROR:<reason>` (`no such file <path>`, `bad position <
   started in an earlier spine item. `@<spine>:<page>` uses the hand-off the bookmark list uses, so
   it also saves that position as the book's progress. `@<percent>%` lands where the reader's own
   "go to percent" lands.
-- `READER:COLD:` is for timing or testing a layout from nothing. It removes the book's laid-out chapters
-  (`spines/` in its cache folder) and nothing else: the reading position, bookmarks and per-book settings stay,
-  and so do the book's index, compiled stylesheets and images, so this is not a first open of the book. EPUB
-  books and the full API only, and not while a book is open: `ACT_ERROR:COLD is for EPUB books`,
-  `ACT_ERROR:COLD with a book open, leave it first` (`ACT:HOME`, then `IDLE`), `ACT_ERROR:could not remove the
-  laid-out chapters`. The files go before the reply, so time the open from `ACT_OK`.
+- `READER:COLD:` and `READER:FIRST:` are for timing or testing what an open builds. Both keep the reading
+  position, bookmarks and per-book settings. The files go before the reply, so time the open from `ACT_OK`.
+
+  | Form | Removed first | The open then |
+  | --- | --- | --- |
+  | `COLD:` | the laid-out chapters (`spines/` in the book's cache folder) | lays the chapter out; index, stylesheets and images are still there |
+  | `FIRST:` | all that is derived from the book, its covers too (`BookCache::clear`, as **Clear cache** in the reader menu but for the covers) | does what the first open of a book does, bar its reading state; fonts already installed in flash stay |
+
+  EPUB books and the full API only. Errors: `ACT_ERROR:COLD and FIRST are for EPUB books`, `ACT_ERROR:a book is
+  open, leave it first` (`ACT:HOME`), `ACT_ERROR:busy, wait with IDLE first: <reason>`, `ACT_ERROR:could not clear
+  the cache of <path>`.
 - The new screen opens on the next loop pass; wait with `CMD:IDLE` before you look at it. Opening a
   book at a chapter that is not laid out yet shows its page while the layout goes on, which can take
   seconds: `IDLE:...:SCREEN` answers once that page is complete, a full `CMD:IDLE` once the chapter
@@ -1302,7 +1308,7 @@ trailing `:<digits>`, the retry count), and a local path may carry a drive lette
 A step takes only a reply to its own command: a line starting with the command's name and `_` or `:`, or
 `CMD_ERROR`. It waits as long as the device may take: 20 s for the device to read the command (a loop pass can be held
 up by long work), and on top what the command itself may take (an `IDLE` its own timeout, `FS:GET`, `FS:HASH` and
-`ACT:DICT` 300 s for a file read through, `ACT:READER:COLD` as long for its removals, `SCREENSHOT` 5 s). Replies carry no tag that ties them to their command: a
+`ACT:DICT` 300 s for a file read through, `ACT:READER:COLD` and `FIRST` as long for their removals, `SCREENSHOT` 5 s). Replies carry no tag that ties them to their command: a
 reply that comes after its step stopped waiting can be taken by the first command of its name, if it arrives just as
 that command is sent (lines that arrived before are dropped then). So when a command gets no reply while the port stays
 open, the run stops (`LINK UNSYNCED: ...`, exit 1), `--keep-going` or not, and so it does on `IDLE_ERROR:busy`, whose

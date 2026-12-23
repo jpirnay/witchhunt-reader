@@ -133,21 +133,26 @@ TEST(SerialCommandGrammar, ReaderTargetPercent) {
   EXPECT_EQ(target.percent, 100);
 }
 
-TEST(SerialCommandGrammar, ReaderTargetCold) {
+TEST(SerialCommandGrammar, ReaderTargetColdAndFirst) {
   ReaderTarget target;
   ASSERT_TRUE(SerialCommandGrammar::parseReaderTarget("COLD:/test/a.epub@3:12", target));
-  EXPECT_TRUE(target.cold);
+  EXPECT_EQ(target.drop, ReaderTarget::Drop::Chapters);
   EXPECT_EQ(target.kind, ReaderTarget::Kind::SpinePage);
   EXPECT_EQ(target.path, "/test/a.epub");
   EXPECT_EQ(target.spine, 3);
   ASSERT_TRUE(SerialCommandGrammar::parseReaderTarget("COLD:/test/a.epub", target));
-  EXPECT_TRUE(target.cold);
+  EXPECT_EQ(target.drop, ReaderTarget::Drop::Chapters);
   EXPECT_EQ(target.kind, ReaderTarget::Kind::Saved);
+  ASSERT_TRUE(SerialCommandGrammar::parseReaderTarget("FIRST:/test/a.epub@50%", target));
+  EXPECT_EQ(target.drop, ReaderTarget::Drop::AllDerived);
+  EXPECT_EQ(target.kind, ReaderTarget::Kind::Percent);
+  EXPECT_EQ(target.path, "/test/a.epub");
   // Only as the prefix, and not carried over from the last parse.
   ASSERT_TRUE(SerialCommandGrammar::parseReaderTarget("/COLD:/a.epub", target));
-  EXPECT_FALSE(target.cold);
+  EXPECT_EQ(target.drop, ReaderTarget::Drop::Nothing);
   EXPECT_EQ(target.path, "/COLD:/a.epub");
   EXPECT_FALSE(SerialCommandGrammar::parseReaderTarget("COLD:", target)) << "no path";
+  EXPECT_FALSE(SerialCommandGrammar::parseReaderTarget("FIRST:", target)) << "no path";
 }
 
 // An '@' in a file name is not a position unless all of what follows the last one is one.
