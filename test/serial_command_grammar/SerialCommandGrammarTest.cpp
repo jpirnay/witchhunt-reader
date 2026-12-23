@@ -239,6 +239,31 @@ TEST(SerialBenchGrammar, TapTakesTwoFractionsAndAHold) {
   EXPECT_EQ(holdMs, 25);
 }
 
+TEST(SerialBenchGrammar, LightTakesALevelAndAWarmth) {
+  int percent = -2;
+  int warmth = -2;
+  // What the bench tools send: the level alone.
+  ASSERT_TRUE(SerialCommandGrammar::parseBenchLight("40", percent, warmth));
+  EXPECT_EQ(percent, 40);
+  EXPECT_EQ(warmth, -1);
+  ASSERT_TRUE(SerialCommandGrammar::parseBenchLight("0", percent, warmth));
+  EXPECT_EQ(percent, 0);
+  EXPECT_EQ(warmth, -1);
+  ASSERT_TRUE(SerialCommandGrammar::parseBenchLight("25 100", percent, warmth));
+  EXPECT_EQ(percent, 25);
+  EXPECT_EQ(warmth, 100);
+  ASSERT_TRUE(SerialCommandGrammar::parseBenchLight("100\t0", percent, warmth));
+  EXPECT_EQ(percent, 100);
+  EXPECT_EQ(warmth, 0);
+  percent = warmth = 7;
+  for (const char* bad :
+       {"", "101", "-1", "+40", "40 101", "40 -1", "40 +5", "40,50", "40:50", "40 50 60", "4x", "40 x"}) {
+    EXPECT_FALSE(SerialCommandGrammar::parseBenchLight(bad, percent, warmth)) << bad;
+  }
+  EXPECT_EQ(percent, 7) << "a refused line leaves the outputs alone";
+  EXPECT_EQ(warmth, 7);
+}
+
 TEST(SerialBenchGrammar, TapDropsDigitsPastTheSixthDecimalButNotPastOne) {
   uint32_t fx = 0;
   uint32_t fy = 0;

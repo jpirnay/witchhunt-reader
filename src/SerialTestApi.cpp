@@ -1073,17 +1073,25 @@ void cmdTap(const std::string_view arg) {
 #endif
 }
 
-// CMD:LIGHT <percent>: the frontlight's level, 0 for off. Not saved, as on CrossPoint: the settings keep the
-// reader's own level.
+// CMD:LIGHT <percent> [<warmth>]: the frontlight's level, 0 for off, and on a warm/cool light the warm share, 0 cool
+// to 100 warm. Not saved, as on CrossPoint: the settings keep the reader's own level and warmth.
 void cmdLight(const std::string_view arg) {
   int percent = 0;
-  if (!SerialCommandGrammar::parseInt(arg, percent) || percent < 0 || percent > 100) {
+  int warmth = -1;
+  if (!SerialCommandGrammar::parseBenchLight(arg, percent, warmth)) {
     replyBench("LIGHT", "not a percentage", arg);
     return;
   }
   if (!Frontlight.present()) {
     replyBench("LIGHT", "no frontlight");
     return;
+  }
+  if (warmth >= 0) {
+    if (!Frontlight.hasColorTemperature()) {
+      replyBench("LIGHT", "no warm light");
+      return;
+    }
+    Frontlight.setWarmth(static_cast<uint8_t>(warmth));
   }
   if (percent > 0) Frontlight.setBrightness(static_cast<uint8_t>(percent));
   Frontlight.setOn(percent > 0);

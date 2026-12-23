@@ -53,6 +53,9 @@ bool parseBenchKey(std::string_view arg, BenchKey& key);
 // finger stays down (0 when not given).
 inline constexpr uint32_t kBenchFractionOne = 1000000;
 bool parseBenchTap(std::string_view arg, uint32_t& fx, uint32_t& fy, int& holdMs);
+// CMD:LIGHT's "<percent> [<warmth>]": the level 0..100 (0 = off) and the warm share 0..100, -1 when not given. The
+// warmth is this fork's: CrossPoint's bench tools send the level alone.
+bool parseBenchLight(std::string_view arg, int& percent, int& warmth);
 
 // CMD:HEAP's ballast: "HOLD=<bytes>" or "HOLD=<bytes>,<blocks>", the bytes split over 1..maxBlocks equal blocks.
 bool parseHeapHold(std::string_view arg, int& bytes, int& blocks, int maxBlocks);
