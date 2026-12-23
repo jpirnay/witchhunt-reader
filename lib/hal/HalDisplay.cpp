@@ -941,6 +941,16 @@ void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
   einkDisplay.displayGrayBuffer(turnOffScreen);
 }
 
+bool HalDisplay::displayGrayBufferAsync(bool turnOffScreen) {
+  if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::LgfxEpd) {
+    displayGrayBuffer(turnOffScreen);  // with its reseed (above); its panel task runs the waveform anyway
+    return false;
+  }
+  HalSpiBus::Lock spiLock;
+  nextPanelSeq();
+  return einkDisplay.displayGrayBufferAsync(turnOffScreen);
+}
+
 void HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h, bool turnOffScreen) {
   HalSpiBus::Lock spiLock;
   [[maybe_unused]] const unsigned long seq = nextPanelSeq();

@@ -253,6 +253,11 @@ class HalDisplay {
   void cleanupGrayscaleWithPreviousBuffer();
 
   void displayGrayBuffer(bool turnOffScreen = false);
+  // displayGrayBuffer() with its waveform left pending, where the panel splits the pass (the X3's overlay gray): poll
+  // refreshBusy() or wait with waitRefreshOffBus(); cleanupGrayscaleBuffers(), as any display call, finishes it.
+  // Meanwhile the write buffer may be drawn into and the card read. True when it is pending; false when the whole pass
+  // ran, as displayGrayBuffer() runs it.
+  bool displayGrayBufferAsync(bool turnOffScreen = false);
 
   // Ported from crosspoint-reader PR #3469 ("fix: vertical banding on X3
   // grayscale images", Bryan O'Sullivan / @bos). The diagnosis, the plane

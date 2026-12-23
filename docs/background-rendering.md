@@ -459,9 +459,15 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   page's refresh is over: the page, its glyph slots and the status bar's pixels go into a block of the build's arena,
   the planes are rendered over the write buffer (the page's only copy), the page is drawn there again with the status
   bar put back as kept, not drawn again (its battery, clock and "~" count may have moved since the push), and the
-  write buffer goes to the cleanup (`GfxRenderer::renderGrayscalePlanesOverFrame()`). A digest of the frame before
-  and after says whether the redraw is the pushed frame (`frame=same` in the log); if not, the driver is told it has
-  no baseline and the next push is a clean one. The build waits for either pass. A turn drops or preempts it as it
+  write buffer goes to the cleanup (`GfxRenderer::beginGrayscalePlanesOverFrame()`, `endGrayscalePlanesOverFrame()`).
+  A digest of the frame before and after says whether the redraw is the pushed frame (`frame=same` in the log); if
+  not, the driver is told it has no baseline and the next push is a clean one. The build waits for either pass, except
+  through the X3's gray waveform: its panel reads no frame buffer for it, so the waveform is left running
+  (`HalDisplay::displayGrayBufferAsync()`), the page is drawn again during it, its block goes back to the arena, and
+  the build's slices run until the waveform ends (`slices=` in the log); the cleanup then finishes the gray. A press
+  stops the slices. X3, P&P chapter XXIV, first open, n=4, before / after: 4 slices in the 228 ms waveform, the
+  chapter laid out in 3,762-3,782 / 3,505-3,527 ms, `frame=same`, its files byte-identical. A turn drops or preempts
+  it as it
   does a turn's pass; a preempted one, or a `Redraw` that found no room in the arena, is asked for again at the
   build's end. The X4's resident build keeps the gray for the build's end: it runs on the heap its low-heap guard
   watches, which the page and its glyphs would come from. The loop's ticks read a hint (`buildPageGrayDue_`) before

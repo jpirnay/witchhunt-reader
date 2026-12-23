@@ -3338,13 +3338,13 @@ bool EpubReaderActivity::runBuildPageGrayRedraw(const BuildPageOnScreen& shown) 
   const int fontId = getEffectiveReaderFontId();
   bool planeAborted = false;
   bool frameKept = false;
-  GfxRenderer::GrayscaleTimings gt;
+  GfxRenderer::GrayOverFrame pass;
   {
     // The glyphs, as displayBuildPage() draws them: slots and misses in the arena, given back as the scope ends.
     FontCacheManager::ScopedSlotArena slotArena(*renderer.getFontCacheManager(), &arena);
     const glyph_miss::Scope misses(&arena);
     prewarmPageFonts(*page, shown.marginLeft, shown.contentTop);
-    gt = renderer.renderGrayscalePlanesOverFrame(
+    pass = renderer.beginGrayscalePlanesOverFrame(
         [&](GfxRenderer::RenderMode) {
           if (!page->renderTextOnly(renderer, fontId, shown.marginLeft, shown.contentTop, /*abortable=*/true)) {
             planeAborted = true;
@@ -3369,17 +3369,47 @@ bool EpubReaderActivity::runBuildPageGrayRedraw(const BuildPageOnScreen& shown) 
   }
   page.reset();
   if (!arena.release(block)) LOG_ERR("ERS", "Build page AA: arena block could not be released (out of order)");
+  // The gray's waveform, where the panel leaves it running: the build goes on through it, as through its page's own
+  // refresh (BuildDuringRefresh.h). X3, 2026-12-23: 228 ms in which the build stopped. The page and the status bar's
+  // pixels have done their work and their block is back, so the slices have the arena's tail again; nothing draws
+  // before the cleanup, the render lock held. A press stops them, and the cleanup waits out the rest, as before.
+  bool sliced = false;
+  Section::BuildStep lastStep = Section::BuildStep::More;
+  unsigned slices = 0;
+  const unsigned long windowStart = millis();
+  if (pass.grayPending) {
+    while (section && section->hasActiveBuild() && !imageProcessingActive_ && renderer.refreshBusy() &&
+           !aaPreemptedByNavigation()) {
+      renderer.clearFontAccumulation();  // as runCurrentSectionSlice()
+      lastStep = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
+      checkHeapIntegrity("after_gray_slice");
+      sliced = true;
+      ++slices;
+      if (lastStep != Section::BuildStep::More ||
+          residentBuildHeapLow(esp_get_free_heap_size(),
+                               heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT))) {
+        break;
+      }
+    }
+    renderer.waitRefreshOffBus();
+  }
+  const unsigned long windowMs = millis() - windowStart;
+  renderer.endGrayscalePlanesOverFrame(pass);
+  const GfxRenderer::GrayscaleTimings& gt = pass.t;
   if (!gt.aborted) buildPageOnScreen_.gray = BuildPageGray::Gray::Shown;
   if (!frameKept) {
     // Never seen; the driver was told it has no baseline, so the next push is a clean one.
     LOG_ERR("ERS", "Build page AA: the page drawn again differs from the one pushed");
   }
   LOG_INF("ERS",
-          "Deferred AA%s (redraw, during the build): planes=%lums gray=%lums redraw=%lums frame=%s arena=%u+%u "
-          "heap=%lu->%lu",
-          gt.aborted ? " ABORTED" : "", gt.planesMs, gt.displayMs, gt.restoreMs, frameKept ? "same" : "DIFFERS",
-          static_cast<unsigned>(arenaFree), static_cast<unsigned>(topBytes + bottomBytes), heapBefore,
+          "Deferred AA%s (redraw, during the build): planes=%lums gray=%lums redraw=%lums slices=%u/%lums frame=%s "
+          "arena=%u+%u heap=%lu->%lu",
+          gt.aborted ? " ABORTED" : "", gt.planesMs, gt.displayMs, gt.restoreMs, slices, windowMs,
+          frameKept ? "same" : "DIFFERS", static_cast<unsigned>(arenaFree),
+          static_cast<unsigned>(topBytes + bottomBytes), heapBefore,
           static_cast<unsigned long>(esp_get_free_heap_size()));
+  // Last: the build's end, or the page it now reaches, may draw, and may leave no section.
+  if (sliced) afterCurrentSectionSlice(lastStep);
   return true;
 }
 
