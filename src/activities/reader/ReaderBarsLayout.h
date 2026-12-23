@@ -368,10 +368,12 @@ inline fui::Rect listCell(const fui::Rect& rect, const Metrics& metrics, const f
                    metrics.button};
 }
 
-// True when (x, y) falls on a bar. A tap anywhere else lands on the page: it closes the bars, or unfolds them.
+// True when (x, y) falls on a bar. A tap anywhere else lands on the page: it closes the bars, or unfolds them. The
+// strip of the screen beside `area`, which the case covers, belongs to what lies along it: taps at the screen's edge
+// are reported there (ReaderLayoutSheet::touchRect).
 inline bool onBars(const fui::Rect& area, const Model& model, const Metrics& metrics, const int x, const int y) {
-  const auto px = static_cast<int16_t>(x);
-  const auto py = static_cast<int16_t>(y);
+  const auto px = static_cast<int16_t>(std::clamp<int>(x, area.x, area.right() - 1));
+  const auto py = static_cast<int16_t>(std::clamp<int>(y, area.y, area.bottom() - 1));
   if (folded(model)) return foldRect(area, model, metrics).contains(px, py);
   return topRect(area, model, metrics).contains(px, py) || bottomRect(area, model, metrics).contains(px, py);
 }
