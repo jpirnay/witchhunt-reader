@@ -83,24 +83,19 @@ Not measured.
 **Next step.** Keep B's build through page turns where the lend is a PSRAM arena, then measure a fast reader's chapter
 crossings on the X4 Pro and the Picco.
 
-## The X3 and the T5S3: the build idles through its page's refresh (V7)
+## The T5S3: the build idles through its page's refresh (V7)
 
-**Open.** On the X4 the chapter build runs through the refresh of the page it drew (#813); on the Picco and the
-Murphy their drivers defer (#811). On the X3 the slice still waits: the next build line came 0.85 s after the trigger
-(20 of 20 in #813's logs). `HalDisplay::refreshLeavesBusToCard()` leaves the X3 out because its finish can read the
-painted frame (`asyncRefreshHoldsFrameBuffer()`), and the T5S3 because a host task clocks its waveform out. Card
-reads beside either waveform were measured clean on 2026-12-01 (`HalDisplay::cardReadableDuringRefresh()`: the X3's
-wake sync unchanged to the millisecond, the T5S3's HALF 46-70 ms longer). A build's card writes beside them have not
-been tried.
-
-Since #860 the UC8253's finish reads the frame only after a full sync; the UC8279d X3's finish still sends it to DTM1
-after every refresh (`Uc8279Driver::displayFinish()`). The X3 route would need that difference in the predicate
-(inference from the driver code, not run). The X3's SectionBuilding popup blocks for the same reason (#819).
+**Open.** On the X4 and the X3 the chapter build runs through the refresh of the page it drew (#813; the X3 since
+2026-12-23); on the Picco and the Murphy their drivers defer (#811). On the T5S3 the slice still waits:
+`HalDisplay::refreshLeavesBusToCard()` leaves it out because a host task clocks its waveform out, with no BUSY pin
+for `waitRefreshOffBus()` to poll. Card reads beside its waveform were measured on 2026-12-01
+(`HalDisplay::cardReadableDuringRefresh()`: its HALF 46-70 ms longer). A build's card writes beside it have not been
+tried.
 
 **Where.** `BuildDuringRefresh::sliceWaits()`, `HalDisplay::refreshLeavesBusToCard()`.
 
-**Next step.** On a UC8253 X3: the off-bus wait for the build page's refresh, with a predicate that excludes the full
-sync and the UC8279d; then a run with the section files' CRC32 compared with master's, as #813 did on the X4.
+**Next step.** A way to wait for the T5S3's waveform without the bus lock; then a run with the section files' CRC32
+compared with master's, as #813 did on the X4 and the X3's change did.
 
 ## The page count (V9 (b), (c), decision D3)
 
@@ -211,8 +206,7 @@ From the PRs' own open points; not verified here.
 - **#818:** with a double-press action on a page key a press stays in flight for the 300 ms window after its release,
   so a turn during a build pauses it about 0.4 s (by code; the bench has those actions off). A real key's wait was not
   measured. Touch is not counted as a press in flight.
-- **#819:** the X3's SectionBuilding popup still blocks (see the X3 and the T5S3 above). The T5S3's card writes beside
-  the LGFX waveform (reads were measured, see there).
+- **#819:** the T5S3's card writes beside the LGFX waveform (reads were measured, see the T5S3 above).
 - **#823:** an eye check on the glass with the owner's settings: page 1 B/W, its gray about 0.7 s later while the
   chapter builds; no doubled or offset letters, a crisp status bar with no ghost digits, no residue on turns during and
   after the build. The abort path with a real key within the ~120 ms of planes. The X4's borrowed builds take the pass

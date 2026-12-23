@@ -401,11 +401,13 @@ class HalDisplay {
   // The card is on the panel's SPI bus, and a pending refresh needs that bus only to start and to finish: between the
   // two the controller runs the waveform from its own RAM, with its chip select released. Card work can then use the
   // waveform, if whoever waits for it does so without the bus lock (waitRefreshOffBus). The X4, on any of its three
-  // controllers. Not where the card has a bus of its own (nothing to hand over: HalCapabilities::decodesThroughRefresh
-  // covers those), not the T5S3 (its panel task clocks the waveform out, with no BUSY pin for waitRefreshOffBus to
-  // poll), and not the X3 (asyncRefreshHoldsFrameBuffer: the finish can read the frame back into the controller, the
-  // UC8279d's after every refresh and the UC8253's after a full sync, with its conditioning passes; its Indexing popup
-  // is built through already, borrowSecondaryBufferDuringRefresh, the page refresh has not been tried).
+  // controllers, and the X3. The X3's finish can read the painted frame back into the controller (the UC8279d's after
+  // every refresh, the UC8253's after a full sync, with its conditioning passes): it still does so under the bus lock,
+  // and the work beside the waveform reads and writes the card but draws nothing; whoever draws waits for the finish
+  // (asyncRefreshHoldsFrameBuffer). Card work that reaches the card during the finish waits for it. X3, 2026-12-23, a
+  // first open: the chapter laid out 0.57 s sooner, its section file byte-identical. Not where the card
+  // has a bus of its own (nothing to hand over: HalCapabilities::decodesThroughRefresh covers those), and not the T5S3
+  // (its panel task clocks the waveform out, with no BUSY pin for waitRefreshOffBus to poll).
   bool refreshLeavesBusToCard() const;
   // Whether the card can be read while a refresh started with triggerDisplay() runs, by a caller that touches no
   // display method (nor the frame buffers) until it lets the refresh finish: any display call finishes it first, under

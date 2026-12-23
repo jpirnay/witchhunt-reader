@@ -30,11 +30,8 @@ struct Panel {
   // HalCapabilities::decodesThroughRefresh(): the loop task's chapter build runs through any pending refresh.
   bool decodesThroughRefresh = false;
   // GfxRenderer::refreshLeavesBusToCard(): the card shares the panel's SPI bus, which the panel needs only to start and
-  // to finish a refresh (the X4).
+  // to finish a refresh (the X4 and the X3).
   bool refreshLeavesBusToCard = false;
-  // GfxRenderer::asyncRefreshHoldsFrameBuffer(): the X3, whose refresh's finish can read the painted frame back (the
-  // UC8279d's after every refresh, the UC8253's after a full sync).
-  bool refreshHoldsFrame = false;
   // GfxRenderer::lendsDuringRefresh(): the framebuffer lend (the C3s), which during a refresh takes the frame not being
   // painted.
   bool lendsDuringRefresh = false;
@@ -47,17 +44,12 @@ struct Panel {
 
 // The card can be read between a refresh's start and its finish, by the flow that finishes it.
 // - A card on a bus of its own.
-// - The X4: its SSD1677 needs the shared bus only to start and to finish (HalDisplay::refreshLeavesBusToCard).
-// - The X3: its controllers need the bus only to start and to finish as well. They are left out of
-//   refreshLeavesBusToCard for the finish, which can read the frame back: the UC8279d sends it to DTM1 after every
-//   refresh, the UC8253 only after a full sync (since #860 its FAST, HALF and one-pass finish leave DTM1 to the
-//   controller). The chapter build has read the card through its
-//   Indexing popup's waveform since 193c1560c (X3, 2026-11-09: the chapter built 0.30-0.38 s sooner).
+// - The X4 and the X3: their controllers need the shared bus only to start and to finish
+//   (HalDisplay::refreshLeavesBusToCard). The X3's chapter build has read the card through its Indexing popup's
+//   waveform since 193c1560c (X3, 2026-11-09: the chapter built 0.30-0.38 s sooner).
 // Not the T5S3: a host task clocks its waveform out, and card traffic beside it has not been tried for a build
 // (HalDisplay::refreshLeavesBusToCard).
-constexpr bool cardReadsDuringRefresh(const Panel& p) {
-  return p.cardOffPanelBus || p.refreshLeavesBusToCard || p.refreshHoldsFrame;
-}
+constexpr bool cardReadsDuringRefresh(const Panel& p) { return p.cardOffPanelBus || p.refreshLeavesBusToCard; }
 
 // When the secondary buffer is lent to the work behind the popup, and how the popup ships.
 enum class Lend : uint8_t {

@@ -336,7 +336,6 @@ inline IndexingPopupGate::Panel indexingPopupPanel(const GfxRenderer& renderer) 
   // cppcheck-suppress knownConditionTrueFalse ; a constant of each board: false on a C3 build, true on the X4 Pro
   p.decodesThroughRefresh = HalCapabilities::decodesThroughRefresh();
   p.refreshLeavesBusToCard = renderer.refreshLeavesBusToCard();
-  p.refreshHoldsFrame = renderer.asyncRefreshHoldsFrameBuffer();
   p.lendsDuringRefresh = renderer.lendsDuringRefresh();
   p.lendsPsramArena = renderer.lendsPsramArena();
   p.hasSecondaryBuffer = renderer.hasSecondaryBuffer();

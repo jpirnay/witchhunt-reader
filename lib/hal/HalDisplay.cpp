@@ -954,8 +954,7 @@ bool HalDisplay::asyncRefreshHoldsFrameBuffer() const { return einkDisplay.async
 
 bool HalDisplay::refreshLeavesBusToCard() const {
   return HalCapabilities::sdUsesSpi() &&
-         BoardConfig::ACTIVE.displayController != BoardConfig::DisplayController::LgfxEpd &&
-         !einkDisplay.asyncRefreshHoldsFrameBuffer();
+         BoardConfig::ACTIVE.displayController != BoardConfig::DisplayController::LgfxEpd;
 }
 
 bool HalDisplay::cardReadableDuringRefresh() const { return einkDisplay.supportsAsyncRefresh(); }

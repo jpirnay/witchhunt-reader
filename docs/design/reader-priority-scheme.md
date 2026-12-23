@@ -49,13 +49,14 @@ delayed by who held a buffer, not by the order.
 | V2 (iii) | An abandoned spine handed the look-ahead to the next one, so every turn at a fast pace paid a borrow | #817, D4 A (`LookAheadPause.h`) | X3, a page every 2.5 s, One-Pass: turns composed one-pass 16 -> 32 of 40, press to gray 1,253 -> 690 ms (median) |
 | V5 | The inline two-pass gray waited a fixed 400 ms on every freshly drawn page | #816, D8 (`AaSettle.h`): it waits only while the reader is flipping | X4, pages back every 2.5-20 s: gray 1,316-1,326 -> 922-928 ms after the press |
 | V7 (X4) | The build idled through the 1.7 s HALF of its first page: the wait held the SPI bus the card shares | #813 (fix 5), `BuildDuringRefresh.h` | X4 cold open: chapter laid out 6.57 -> 4.97 s |
+| V7 (X3) | The same on the X3: left out of the off-bus wait because its finish can read the frame back, which the slices never draw into | `HalDisplay::refreshLeavesBusToCard()` takes the X3 in | X3 first open: chapter laid out 5,606-5,759 -> 5,035-5,061 ms (n=4) |
 | V7 (Picco, Murphy) | Their drivers blocked in `triggerDisplay` with RL held | #811 (fix 6): deferred `displayStart` / `displayFinish` in `Ssd2677Driver` and `Uc8253MurphyDriver` | Cold open, two passes, chapter laid out: Picco 3.44 -> 2.72 s, Murphy 6.20 -> 4.89 s |
 | V8 | `CMD:IDLE:SCREEN` counted the chapter build as screen work | #815, R8 (`PageComplete.h`; [../serial-test-api.md](../serial-test-api.md)) | X3, AA off: the reply 6.84 -> 4.37 s after the open (page on the panel at 3.73 s) |
 
 The Indexing popup's work moved under its own refresh in the same round (#819, `IndexingPopupGate.h`): the work starts
 0.66 -> 0.26 s after a cold open on the X3, 0.67 -> 0.13 s on the X4. It rests on the lending rules of section 4.
 
-The findings still open (the X4's resident build, V2 (ii), V3, V4, V7 on the X3 and the T5S3, V9, V10) are in
+The findings still open (the X4's resident build, V2 (ii), V3, V4, V7 on the T5S3, V9, V10) are in
 [../future_work/reader-priority-scheme.md](../future_work/reader-priority-scheme.md).
 
 ## 3. The rules
