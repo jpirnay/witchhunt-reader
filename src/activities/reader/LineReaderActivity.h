@@ -14,7 +14,8 @@
 #include "ReaderUtils.h"
 #include "activities/Activity.h"
 
-// Shared scaffolding for the line-oriented file readers (TXT, Markdown).
+// Shared scaffolding for the line-oriented file readers (Markdown; TXT too, until it became a book of the
+// EPUB reader).
 // Owns the document handle, page-offset index, viewport layout, reading
 // progress persistence and status-bar freshness tracking, plus the common
 // enter/exit lifecycle (orientation, recents, reading-stats session) and the
@@ -176,6 +177,10 @@ class LineReaderActivity : public Activity, protected LinePager {
     int linesPerPage = 1;
   };
   static TextLayout computeTextLayout(const GfxRenderer& renderer, int fontId);
+
+  // Draws the page a Markdown book was left on, as plain text, into the frame buffer without showing it: the background
+  // of the overlay sleep screen (SleepActivity). False when the file cannot be read.
+  static bool drawCurrentPageToBuffer(const std::string& filePath, GfxRenderer& renderer);
 
   void onEnter() override;
   void onExit() override;

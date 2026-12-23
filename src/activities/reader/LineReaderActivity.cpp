@@ -19,6 +19,7 @@
 #include "SerialTestApi.h"
 #include "activities/home/BookDetails.h"
 #include "components/UITheme.h"
+#include "util/LineBreakSearch.h"
 #include "util/PluginReaderEvents.h"
 #include "util/SerialCommandGrammar.h"
 
@@ -650,4 +651,151 @@ void LineReaderActivity::appendDebugState(std::string& out) const {
   snprintf(number, sizeof(number), "%d/%d%s", currentPage + 1, shownPageCount(),
            pageCountIsEstimate(indexStatus()) ? "~" : "");
   appendField(out, "page", number);
+}
+
+namespace {
+
+constexpr size_t SLEEP_CHUNK_BYTES = 8 * 1024;
+
+// Parses and word-wraps lines from a file chunk into outLines.
+// Returns the number of bytes consumed from the start of buffer.
+size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOffset, size_t fileSize, int linesPerPage,
+                         GfxRenderer& renderer, int fontId, int vw, std::vector<std::string>& outLines) {
+  size_t pos = 0;
+  while (pos < chunkSize && static_cast<int>(outLines.size()) < linesPerPage) {
+    size_t lineEnd = pos;
+    while (lineEnd < chunkSize && buffer[lineEnd] != '\n') lineEnd++;
+    bool lineComplete = (lineEnd < chunkSize) || (fileOffset + lineEnd >= fileSize);
+    if (!lineComplete && !outLines.empty()) break;
+
+    size_t lineContentLen = lineEnd - pos;
+    bool hasCR = (lineContentLen > 0 && buffer[pos + lineContentLen - 1] == '\r');
+    size_t displayLen = hasCR ? lineContentLen - 1 : lineContentLen;
+    std::string line(reinterpret_cast<const char*>(buffer + pos), displayLen);
+    size_t lineBytePos = 0;
+
+    if (!line.empty()) {
+      renderer.ensureFontReady(fontId, line.c_str());
+    }
+
+    std::string prefix;  // the measured prefix, NUL-terminated for getTextWidth()
+    while (!line.empty() && static_cast<int>(outLines.size()) < linesPerPage) {
+      size_t breakPos = LineBreakSearch::lineEnd(line, 0, [&](const size_t n) {
+        if (n == line.size()) return renderer.getTextWidth(fontId, line.c_str()) <= vw;
+        prefix.assign(line, 0, n);
+        return renderer.getTextWidth(fontId, prefix.c_str()) <= vw;
+      });
+      if (breakPos == line.length()) {
+        outLines.push_back(line);
+        lineBytePos = displayLen;
+        line.clear();
+        break;
+      }
+      if (breakPos == 0) {
+        breakPos = 1;
+        while (breakPos < line.length() && (line[breakPos] & 0xC0) == 0x80) breakPos++;
+      }
+      outLines.push_back(line.substr(0, breakPos));
+      size_t skipChars = breakPos;
+      if (breakPos < line.length() && line[breakPos] == ' ') skipChars++;
+      lineBytePos += skipChars;
+      line = line.substr(skipChars);
+    }
+
+    if (line.empty()) {
+      pos = lineEnd + 1;
+    } else {
+      pos = pos + lineBytePos;
+      break;
+    }
+  }
+  if (pos == 0 && !outLines.empty()) {
+    pos = 1;
+  }
+  return pos;
+}
+
+}  // namespace
+
+bool LineReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, GfxRenderer& renderer) {
+  Txt txt(filePath, "/.crosspoint");
+  if (!txt.load()) {
+    LOG_DBG("SLP", "Text: failed to load %s", filePath.c_str());
+    return false;
+  }
+
+  // Apply the reader orientation so margins match what the reader would produce
+  ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
+
+  // Compute layout values that match what computeViewportLayout() produces
+  const int fontId = SETTINGS.getTxtReaderFontId();
+  const uint8_t paragraphAlignment = SETTINGS.paragraphAlignment;
+
+  const TextLayout layout = computeTextLayout(renderer, fontId);
+  const int vw = layout.viewportWidth;
+  const int lineHeight = renderer.getLineHeight(fontId);
+  const int linesPerPage = layout.linesPerPage;
+
+  // Where the page starts in the file: page(2) + offset(4) of the saved record. Without one, the start of the file,
+  // which is always preferable to a blank screen.
+  size_t savedOffset = 0;
+  {
+    FsFile progFile;
+    if (Storage.openFileForRead("SLP", txt.getCachePath() + "/progress.bin", progFile)) {
+      uint8_t data[6] = {0};
+      const int n = progFile.read(data, 6);
+      progFile.close();
+      if (n >= 6) {
+        const uint32_t off =
+            (uint32_t)data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
+        if (off < txt.getFileSize()) savedOffset = off;
+      }
+    }
+  }
+
+  // Load the page lines from file
+  std::vector<std::string> pageLines;
+  const size_t fileSize = txt.getFileSize();
+  size_t offset = savedOffset;
+  if (offset >= fileSize) {
+    LOG_DBG("SLP", "Text: page offset out of bounds");
+    return false;
+  }
+
+  size_t chunkSize = std::min(SLEEP_CHUNK_BYTES, fileSize - offset);
+  auto* buffer = static_cast<uint8_t*>(malloc(chunkSize + 1));
+  if (!buffer) return false;
+
+  if (!txt.readContent(buffer, offset, chunkSize)) {
+    free(buffer);
+    return false;
+  }
+  buffer[chunkSize] = '\0';
+
+  parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, fontId, vw, pageLines);
+  free(buffer);
+
+  if (pageLines.empty()) return false;
+
+  // Render lines to frame buffer (no displayBuffer call)
+  renderer.clearScreen();
+  int y = layout.marginTop;
+  for (const auto& line : pageLines) {
+    if (!line.empty()) {
+      int x = layout.marginLeft;
+      switch (paragraphAlignment) {
+        case CrossPointSettings::CENTER_ALIGN:
+          x = layout.marginLeft + (vw - renderer.getTextWidth(fontId, line.c_str())) / 2;
+          break;
+        case CrossPointSettings::RIGHT_ALIGN:
+          x = layout.marginLeft + vw - renderer.getTextWidth(fontId, line.c_str());
+          break;
+        default:
+          break;
+      }
+      renderer.drawText(fontId, x, y, line.c_str());
+    }
+    y += lineHeight;
+  }
+  return true;
 }

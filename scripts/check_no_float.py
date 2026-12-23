@@ -80,7 +80,6 @@ FLOAT_FREE = [
     "src/activities/reader/FinishedBookActivity.cpp",
     "src/activities/reader/KOReaderSyncActivity.cpp",
     "src/activities/reader/MdReaderActivity.cpp",
-    "src/activities/reader/TxtReaderActivity.cpp",
     "src/activities/settings/ReadingStatsActivity.cpp",
     "src/activities/settings/ReadingStatsBookDetailActivity.cpp",
     "src/components/BookProgressPresentation.cpp",

@@ -29,6 +29,12 @@ std::string cacheKind(const std::string& cacheDir) {
   return cacheDir.substr(slash + 1, underscore - slash - 1);
 }
 
+// A .txt and a .md share a kind of folder, but the Markdown reader cannot read the state of a .txt, which is the EPUB
+// reader's. The other way round is what the old TXT reader left too (TxtStateMigration).
+bool txtBecomesMarkdown(const std::string& oldPath, const std::string& newPath) {
+  return FsHelpers::hasTxtExtension(oldPath) && FsHelpers::hasMarkdownExtension(newPath);
+}
+
 // One move at a time: the reader that has the book open closes it right after the move.
 std::string pendingOldPath;
 std::string pendingNewPath;
@@ -51,7 +57,7 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
   if (oldCache.empty()) return;
   const std::string newCache = cacheDirFor(newPath);
 
-  if (newCache.empty() || cacheKind(newCache) != cacheKind(oldCache)) {
+  if (newCache.empty() || cacheKind(newCache) != cacheKind(oldCache) || txtBecomesMarkdown(oldPath, newPath)) {
     // A new extension makes it another kind of book: nothing cached carries over.
     if (Storage.exists(oldCache.c_str())) Storage.removeDir(oldCache.c_str());
     RECENT_BOOKS.removeBook(oldPath);
