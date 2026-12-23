@@ -203,6 +203,10 @@ class ParsedText {
   std::vector<TextBlock::WordSize> wordSizes;
   TextBlock::WordFont fontSlots_[TextBlock::kMaxWordFonts] = {};
   uint8_t fontSlotsUsed_ = 0;  // a bit per slot a word of the block has had
+  // The ScriptBytes classes of every byte the block's tokens have held: a pass scans them for a script only where a
+  // byte of it went in. Bytes enter at pushToken and appendControlToLastToken; what the passes do after is cut and join
+  // them and add ASCII ('-', ' '), so this stays a superset of what the tokens hold.
+  uint8_t scriptBytes_ = 0;
   // Where each word begins in the chapter's visible text (VisibleText.h's rule), in lockstep with
   // `words` through every insert/erase. The section cache records the first word of each page from
   // it (KOReader sync, content offsets). 4 B per word; grown with the other word vectors in one
