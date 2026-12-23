@@ -25,6 +25,7 @@ the commands do, how to use them, and how to add one.
   - [CrossPoint's bench commands: `KEY`, `TAP` and `LIGHT`](#crosspoints-bench-commands-key-tap-and-light)
   - [Logging: `LOG`](#logging-log)
   - [Power: `SLEEP` and `REBOOT`](#power-sleep-and-reboot)
+  - [CPU clock: `CPU`](#cpu-clock-cpu)
   - [Idle light sleep: `LSLEEP`](#idle-light-sleep-lsleep)
   - [Panel waveform lab: `LAB`](#panel-waveform-lab-lab)
   - [Motion sensor: `IMU`](#motion-sensor-imu)
@@ -768,6 +769,17 @@ Replies: `SLEEP_OK`, `SLEEP_OK:screen T=<a>,<b>,<c> F=<a>,<b>,<c>,<d>`, `REBOOT_
   arrives on it), so nothing has to be reopened; a command sent right behind `REBOOT` is lost with
   the restart and gets no reply.
 
+### CPU clock: `CPU`
+
+```
+CMD:CPU
+```
+
+`CPU:normal=<MHz> low=<MHz> drops=<n> lifts=<n> low_ms=<ms> up_ms=<ms>`: the clock at work and the one a waiting device
+goes down to (`lib/hal/IdleClock.h`), how often it went down since boot, how many refresh waits a `HalPowerManager::Lock`
+on another task cut short, the time spent at the low clock, and the time since boot. Two readings give the share between
+them. It does not report the clock at that moment, because a command always runs at full speed.
+
 ### Idle light sleep: `LSLEEP`
 
 ```
@@ -872,8 +884,8 @@ first `ON` after a boot, `last_stop` names why the radio last went down (`Reques
 `ExclusiveStorage`, `RolledBack`, `Unwanted`, `WifiOn`, `Reclaimed`: something needed the X3/X4's pool block back).
 `setting` and `swap` are the Bluetooth Remote and Swap Remote Keys settings, `saved` the remotes bonded on the device, `idle` a stop for idleness not yet woken, `wifi_paused` a
 wanted radio held off for Wi-Fi: a Wi-Fi screen is open, or the radio stepped aside for a background session. `before`/`after` are internal RAM
-around the last `begin()`, `internal` now. `hold` says whether the power manager holds the clock for the radio
-(`HalPowerManager::setRadioActive`); with it set `cpu` stays at full speed and `rej_radio` counts the light-sleep
+around the last `begin()`, `internal` now. `hold` says whether the power manager holds the bus clock for the radio
+(`HalPowerManager::setRadioActive`); `cpu` is the clock during the command, always the full one, and `rej_radio` counts the light-sleep
 slices the radio declined. On the X3/X4 (`pooled=1`) the controller's and NimBLE's memory is a pool in the secondary
 framebuffer (`lib/hal/HalBlePool.h`): `pool` is what is allocated in it now and at most since the radio last started,
 `spills` the allocations it could not take (they went to the heap), `reclaims` how often since boot something asked for

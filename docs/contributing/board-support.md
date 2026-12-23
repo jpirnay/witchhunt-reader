@@ -183,10 +183,11 @@ policy. Two consequences:
 - Internal RAM is the scarce pool on S3. Heap watermarks there read
   `heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)` (`scarceHeapWatermark()` in
   `EpubReaderActivity.cpp`); a total that includes 8 MB of PSRAM hides real dips.
-- Never change the CPU clock on a PSRAM board. The PSRAM clock derives from the CPU/APB clock, and
-  switching it while anything touches PSRAM corrupts the access (seen on the T5S3 as
-  `TG1WDT_SYS_RST` right after "Going to low-power mode"). Every `setCpuFrequencyMhz()` call in
-  `HalPowerManager` is gated on `CPU_SCALING_ALLOWED`, which is false under `BOARD_HAS_PSRAM`.
+- Never take the CPU clock of a PSRAM board below 80 MHz. The bus (APB) clock drops with it there, and a drop
+  to 10 MHz reset the T5S3 (`TG1WDT_SYS_RST` right after "Going to low-power mode"). 240, 160 and 80 MHz leave
+  the bus clock at 80: 20,000 switches among them on a Murphy, with the other core checking PSRAM, went without
+  an error (2026-12-23). These boards wait at 80 MHz (`lib/hal/IdleClock.h`). The T5S3 stays at full speed
+  while a refresh runs, because its CPU computes the waveform.
 
 ## Display: ask the driver
 
