@@ -393,15 +393,15 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
 - **Start:** `buildSection()` detects the cache miss, picks a mode (below), draws the "Indexing"
   popup, kicks off the build so `hasActiveBuild()` is true, and returns — handing off.
 - **The Indexing popup** (`IndexingPopupGate.h`): the work it announces starts while it paints, where the card can be
-  read during the refresh (a card on its own bus; the X4, `refreshLeavesBusToCard`; the X3) and the output is not
+  read during the refresh (a card on its own bus; the X4 and the X3, `refreshLeavesBusToCard`) and the output is not
   inverted. A build that starts with its popup (a released build, or one adopted from Background-B) ships it async and
   slices on the render task until the waveform ends; its lend waits for nothing: the C3s lend the frame not being
   painted (`borrowSecondaryBufferDuringRefresh`; on the X4 RED is seeded from the popup after its finish), the S3s the
   PSRAM arena. The SectionBuilding pass's popup (a resident build's, a turn ahead of the build, a percent target)
-  ships async where the loop task's slice can run through it (the S3s with the card on SDMMC, the X4 waiting off the
-  bus) and is waited for as a build page is (`waitForBuildRefreshUnlocked`). The first open indexes through its popup
+  ships async where the loop task's slice can run through it (the S3s with the card on SDMMC, the X4 and the X3
+  waiting off the bus) and is waited for as a build page is (`waitForBuildRefreshUnlocked`). The first open indexes through its popup
   on every board. Blocking still: Dark Mode, the T5S3's chapter popup (card traffic beside its waveform not tried
-  for a build), the X3's SectionBuilding popup (its slice waits for a pending refresh), `compileSectionCache()`'s
+  for a build), `compileSectionCache()`'s
   (the blocking fallback build). The first page of a chapter still
   goes out after the popup's waveform: one refresh at a time. What the overlap buys is the build's head start.
 
@@ -434,12 +434,17 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   Where the card shares the panel's SPI bus the wait itself was in the way: `HalDisplay::completeDisplay()` holds the
   bus lock for the whole waveform, the build reads the chapter from the card, and the slice therefore sat out every
   pending refresh. On a panel that needs the bus only to start and to finish a refresh
-  (`HalDisplay::refreshLeavesBusToCard()`: the X4) the waveform is waited for without the lock (`waitRefreshOffBus()`)
-  and the slice runs through that one refresh (`BuildDuringRefresh.h`). The X3 and the T5S3 still wait.
+  (`HalDisplay::refreshLeavesBusToCard()`: the X4 and the X3) the waveform is waited for without the lock
+  (`waitRefreshOffBus()`) and the slice runs through that one refresh (`BuildDuringRefresh.h`). The T5S3 still waits.
   X4, *The Odyssey*, cold open of a 45 KB chapter, n=3, medians, before / after: the chapter laid out 6.57 / 4.97 s
   after the open, the screen settled 7.23 / 5.63 s (two-pass; One-Pass 7.26 / 5.64, AA off 6.97 / 5.36), the page
   itself on the panel 4.15 / 4.20 s, the lowest free heap unchanged. The page the build drew is freed before the
   wait, as its font slots are: left alive it was heap the slices no longer had.
+  X3, *Pride and Prejudice* chapter XXIV (72 pages), first open, n=4, before / after: the chapter laid out
+  5,606-5,759 / 5,035-5,061 ms after the open; the next build line 1,383-1,387 / 139-148 ms after the first page's
+  HALF was triggered; the section file and the book's other cache files byte-identical. The X3's finish still runs
+  under the bus lock (200 ms after a HALF, a full sync's conditioning passes), and a slice that reaches the card then
+  waits for it.
 - **Its gray** (`BuildPageGray.h`): a page of text with nothing over it gets its AA while the build goes on, by one
   of two passes. Where the build leaves the frame buffers alone (`HalCapabilities::buildsInPsram()`, the S3s: the
   build lays out in PSRAM, in its own region or in the arena lent in place of the secondary buffer, and the frame on

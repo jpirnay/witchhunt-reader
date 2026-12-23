@@ -18,7 +18,7 @@ using IndexingPopupGate::Panel;
 Panel x3() {
   Panel p;
   p.asyncRefresh = true;
-  p.refreshHoldsFrame = true;
+  p.refreshLeavesBusToCard = true;
   p.lendsDuringRefresh = true;
   p.hasSecondaryBuffer = true;
   return p;
@@ -134,8 +134,8 @@ TEST(IndexingPopupGate, AdoptedBuildStartsWhileThePopupPaintsWhereTheCardCanBeRe
 // The SectionBuilding pass's popup: async only where the loop task's slice runs through its refresh.
 TEST(IndexingPopupGate, SectionBuildingPopupShipsAsyncWhereTheSliceRunsThroughIt) {
   EXPECT_TRUE(buildsThroughPopup(x4()));       // waited for off the bus, as the build page is
+  EXPECT_TRUE(buildsThroughPopup(x3()));       // the same
   EXPECT_TRUE(buildsThroughPopup(sdmmcS3()));  // the slice runs through any refresh
-  EXPECT_FALSE(buildsThroughPopup(x3()));      // the finish waits with the bus held: the slice would wait
   EXPECT_FALSE(buildsThroughPopup(t5s3()));
   EXPECT_FALSE(buildsThroughPopup(darkMode(x4())));
   EXPECT_FALSE(buildsThroughPopup(darkMode(sdmmcS3())));
