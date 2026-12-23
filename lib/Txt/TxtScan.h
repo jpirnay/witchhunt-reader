@@ -23,7 +23,7 @@ struct TxtSpine {
   uint32_t begin = 0;
   uint32_t end = 0;
   std::string_view title;  // its heading, which is its first line with text; empty when it has none
-  uint8_t level = 0;       // the heading's (TxtHeading::level); 0 when it has none
+  TxtLevel level = TxtLevel::None;
 };
 
 class TxtScanSink {
@@ -43,7 +43,7 @@ struct TxtScanResult {
   uint8_t lineColumns = 0;  // what the shape was chosen by: the width nine lines in ten keep to, up to 127
 };
 
-// About 2 KB: allocate it, do not put it on a stack.
+// About 2.2 KB: allocate it, do not put it on a stack.
 class TxtScan {
  public:
   // A spine this long ends with the line it is in. A section is built whole, so this bounds how long a reader waits for
@@ -63,12 +63,13 @@ class TxtScan {
 
  private:
   static constexpr size_t kLineBytes = 256;   // a heading's 80 columns, in all but the rarest scripts
-  static constexpr size_t kHeadingsKept = 3;  // one of each level
+  static constexpr size_t kHeadingsKept = 4;  // a book or a part, a volume, a chapter and a section
+  static constexpr size_t kContentsList = 3;  // this many with no text between them are one
   static constexpr uint8_t kMaxColumns = 127;
 
   struct Title {
     uint32_t begin = 0;
-    uint8_t level = 0;
+    TxtLevel level = TxtLevel::None;
     uint16_t length = 0;
     std::array<char, kLineBytes> text{};
   };

@@ -6,7 +6,7 @@
 #include <cstring>
 #include <iterator>
 
-static_assert(sizeof(TxtScan) <= 2048);
+static_assert(sizeof(TxtScan) <= 2304);
 
 namespace {
 
@@ -88,7 +88,7 @@ void TxtScan::onCodepoint(const uint32_t cp, const uint8_t bytes) {
     return;
   }
   if (cp == TxtUtf8::kBad) result_.badSequences++;
-  onText(cp == TxtUtf8::kBad ? REPLACEMENT_GLYPH : cp < 0x20 && cp != '\t' ? ' ' : cp, start);
+  onText(txtShown(cp), start);
 }
 
 void TxtScan::onText(const uint32_t cp, const uint32_t start) {
@@ -124,7 +124,7 @@ void TxtScan::endLine(const uint32_t next) {
     textLines_++;
     lineWidths_[columnsToText_]++;
     const TxtHeading heading = lineOverflow_ ? TxtHeading{} : txtHeading(std::string_view(line_.data(), lineLength_));
-    if (heading.level != 0) {
+    if (heading.level != TxtLevel::None) {
       addHeading(heading);
     } else {
       closeHeadings();
@@ -160,8 +160,7 @@ void TxtScan::addHeading(const TxtHeading& heading) {
   Title& kept = headings_[std::min<size_t>(headingCount_, kHeadingsKept - 1)];
   kept.begin = lineBegin_;
   kept.level = heading.level;
-  kept.length = static_cast<uint16_t>(heading.title.size());
-  memcpy(kept.text.data(), heading.title.data(), heading.title.size());
+  kept.length = static_cast<uint16_t>(txtTitle(heading.title, kept.text.data()));
   headingCount_++;
 }
 
@@ -170,7 +169,7 @@ void TxtScan::closeHeadings() {
   const size_t held = std::min<size_t>(headingCount_, kHeadingsKept);
   // Of a contents list only the end can be real: a part, its volume and its chapter, each below the one before.
   size_t first = 0;
-  if (headingCount_ >= kHeadingsKept) {
+  if (headingCount_ >= kContentsList) {
     first = held - 1;
     while (first > 0 && headings_[first - 1].level > headings_[first].level) first--;
   }
@@ -198,7 +197,7 @@ void TxtScan::cutAt(const uint32_t offset) {
   emitUpTo(offset);
   spine_.begin = offset;
   spine_.length = 0;
-  spine_.level = 0;
+  spine_.level = TxtLevel::None;
   spineHasText_ = false;
 }
 

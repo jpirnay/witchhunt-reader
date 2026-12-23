@@ -66,7 +66,7 @@ TEST(TxtToHtml, EachLineIsAParagraph) {
 }
 
 TEST(TxtToHtml, TheFirstLineWithTextIsTheHeading) {
-  EXPECT_EQ(html("\n第一章　雨\n第二章\n", kTitled), "<h2>第一章　雨</h2>\n<p>第二章</p>\n");
+  EXPECT_EQ(html("\n第一章　雨\n第二章\n", kTitled), "<h2>第一章 雨</h2>\n<p>第二章</p>\n");
   EXPECT_EQ(html("第一章\n內文\n", kWrappedTitled), "<h2>第一章</h2>\n<p>內文</p>\n");
 }
 
@@ -132,8 +132,8 @@ size_t visibleIn(std::string body) {
   return VisibleText::visibleBytes(body.data(), static_cast<int>(body.size()));
 }
 
-// Fed up to a character, the writer tells where that character is in the text. A letter of its own stands in for each
-// character in turn, and the document is counted up to it.
+// Fed up to a byte, the writer tells how much text is before it, less the space it may yet leave out: as much as a
+// document that ends there has. Within a character that is the text before the character.
 TEST(TxtToHtml, WhereAByteOfTheFileIsInTheText) {
   const std::string text =
       "\xEF\xBB\xBF"
@@ -142,22 +142,46 @@ TEST(TxtToHtml, WhereAByteOfTheFileIsInTheText) {
       std::string(60, ' ') + "五\n";
   size_t checked = 0;
   for (const TxtHtmlOptions& options : {TxtHtmlOptions{}, kTitled, kWrapped, kWrappedTitled}) {
+    uint32_t before = 0;
     for (size_t at = 0; at < text.size(); ++at) {
       const auto byte = static_cast<uint8_t>(text[at]);
-      if (byte <= ' ' || (byte & 0xC0) == 0x80 || byte == 0xFF || text.compare(at, 3, "　") == 0 ||
-          text.compare(at, 3, "\xEF\xBB\xBF") == 0) {
-        continue;
-      }
       StringPrint out;
       const auto writer = std::make_unique<TxtHtmlWriter>(options, out);
       EXPECT_TRUE(writer->feed(reinterpret_cast<const uint8_t*>(text.data()), at));
       const uint32_t visible = writer->visibleBytes();
-      const std::string document = html(text.substr(0, at) + "Q", options);
-      EXPECT_EQ(visible, visibleIn(document) - 1) << "byte " << at;
+      EXPECT_GE(visible, before) << "byte " << at;
+      before = visible;
+      if ((byte & 0xC0) == 0x80) continue;
+      EXPECT_EQ(visible, visibleIn(html(text.substr(0, at), options))) << "byte " << at;
       checked++;
     }
   }
   EXPECT_GT(checked, 1000U);
+}
+
+// The TOC and the page call a chapter the same.
+TEST(TxtToHtml, TheHeadingReadsAsItsTitle) {
+  class Sink final : public TxtScanSink {
+   public:
+    bool onSpine(const TxtSpine& spine) override {
+      title = spine.title;
+      return true;
+    }
+    std::string title;
+  };
+  for (const std::string& line : {
+           std::string("　第一則      介之推 　"),
+           std::string("第一章\xEF\xBF\xBE雨\xEF\xBF\xBF"),
+           std::string("第一章\x01\u00A0\xFF雨"),
+           std::string("第一章\0 \0雨", 15),
+       }) {
+    Sink sink;
+    const auto scan = std::make_unique<TxtScan>(sink);
+    scan->feed(reinterpret_cast<const uint8_t*>(line.data()), line.size());
+    scan->finish();
+    EXPECT_FALSE(sink.title.empty());
+    EXPECT_EQ(html(line, kTitled), "<h2>" + sink.title + "</h2>\n");
+  }
 }
 
 TEST(TxtToHtml, FailuresAreTold) {

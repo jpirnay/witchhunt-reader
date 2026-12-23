@@ -62,8 +62,6 @@ class Cursor {
   size_t at_ = 0;
 };
 
-bool isSpace(const uint32_t cp) { return cp == ' ' || cp == '\t' || cp == 0x3000; }
-bool isPlainSpace(const uint32_t cp) { return cp == ' ' || cp == '\t'; }
 bool isDigit(const uint32_t cp) { return cp >= '0' && cp <= '9'; }
 
 template <size_t N>
@@ -76,76 +74,111 @@ bool isNumeral(const uint32_t cp) {
          isOneOf(U"零〇○一二三四五六七八九十百千万萬两兩廿卅壹贰貳叁參肆伍陆陸柒捌玖拾", cp);
 }
 
-// 第 number unit. 0 when `cp` is no unit.
-uint8_t unitLevel(const uint32_t cp) {
-  if (cp == U'部') return 3;
-  if (isOneOf(U"卷集篇", cp)) return 2;
-  return isOneOf(U"章節节回話话幕折則则", cp) ? 1 : 0;
+// 第 number unit. None when `cp` is no unit.
+TxtLevel unitLevel(const uint32_t cp) {
+  if (cp == U'部') return TxtLevel::Part;
+  if (isOneOf(U"卷集篇", cp)) return TxtLevel::Volume;
+  if (isOneOf(U"節节", cp)) return TxtLevel::Section;
+  return isOneOf(U"章回話话幕折則则", cp) ? TxtLevel::Chapter : TxtLevel::None;
 }
 
-uint8_t numberedCjk(Cursor c) {
-  if (c.take() != U'第') return 0;
+TxtLevel numberedCjk(Cursor c) {
+  if (c.take() != U'第') return TxtLevel::None;
   int numerals = 0;
   while (true) {
-    c.skip(isSpace);
+    c.skip(txtIsBlank);
     const int run = c.skip(isNumeral);
     if (run == 0) break;
     numerals += run;
   }
-  if (numerals == 0) return 0;
+  if (numerals == 0) return TxtLevel::None;
   const uint32_t unit = c.take();
-  const uint8_t level = unitLevel(unit);
+  const TxtLevel level = unitLevel(unit);
   // 第三回合 and 第二部分 are words. 章 begins none, and many files write 第12章空屋 without a space.
-  if (level == 0 || unit == U'章' || c.done()) return level;
-  return isSpace(c.peek()) || isOneOf(U"：:．.-–—、（(【《「『“\"", c.peek()) ? level : 0;
+  if (level == TxtLevel::None || unit == U'章' || c.done()) return level;
+  return txtIsBlank(c.peek()) || isOneOf(U"：:．.-–—、（(【《「『“\"", c.peek()) ? level : TxtLevel::None;
 }
 
-uint8_t unnumbered(const std::string_view line) {
-  static constexpr std::string_view kWords[] = {"序章", "序幕", "序言",     "序",       "楔子",   "引子",
-                                                "前言", "尾聲", "尾声",     "後記",     "后记",   "終章",
-                                                "终章", "番外", "Prologue", "Epilogue", "Preface"};
+TxtLevel unnumbered(const std::string_view line) {
+  static constexpr std::string_view kWords[] = {"序章", "序幕",   "序言", "序",       "楔子",     "引子",
+                                                "前言", "尾聲",   "尾声", "後記",     "后记",     "終章",
+                                                "终章", "番外篇", "番外", "Prologue", "Epilogue", "Preface"};
   return std::any_of(std::begin(kWords), std::end(kWords),
                      [line](const std::string_view word) {
                        Cursor c(line);
                        if (!c.skipWord(word)) return false;
-                       return c.done() || isSpace(c.peek()) || isNumeral(c.peek()) || isOneOf(U":：(（", c.peek());
+                       return c.done() || txtIsBlank(c.peek()) || isNumeral(c.peek()) || isOneOf(U":：(（", c.peek());
                      })
-             ? 1
-             : 0;
+             ? TxtLevel::Chapter
+             : TxtLevel::None;
 }
 
-uint8_t numberedEnglish(const std::string_view line) {
+// Steps over a Roman numeral as one is written, in letters of one case: "Mild" and "Did" are none, for all their
+// letters. False when there is none.
+bool skipRoman(Cursor& c) {
+  const bool upper = c.peek() < 'a';
+  const auto letter = [upper](const char wanted) {
+    return [upper, wanted](const uint32_t cp) { return cp == static_cast<uint32_t>(upper ? wanted - 32 : wanted); };
+  };
+  const size_t begin = c.at();
+  if (c.skip(letter('m')) > 3) return false;
+  // Hundreds, tens and ones are written alike.
+  static constexpr struct {
+    char one, five, ten;
+  } kPlaces[] = {{'c', 'd', 'm'}, {'x', 'l', 'c'}, {'i', 'v', 'x'}};
+  for (const auto& place : kPlaces) {
+    const int before = c.skip(letter(place.one));
+    if (before > 3) return false;
+    if (before == 1 && (letter(place.five)(c.peek()) || letter(place.ten)(c.peek()))) {  // IV, IX
+      c.take();
+    } else if (before == 0 && letter(place.five)(c.peek())) {
+      c.take();
+      if (c.skip(letter(place.one)) > 3) return false;
+    }
+  }
+  return c.at() != begin;
+}
+
+TxtLevel numberedEnglish(const std::string_view line) {
   struct Word {
     std::string_view text;
-    uint8_t level;
+    TxtLevel level;
   };
-  static constexpr Word kWords[] = {{"chapter", 1}, {"book", 3}, {"part", 3}};
+  static constexpr Word kWords[] = {{"chapter", TxtLevel::Chapter}, {"part", TxtLevel::Part}, {"book", TxtLevel::Book}};
+  // Of a letter: punctuation has no case. Past ASCII every other codepoint of a narrow script counts as one.
+  const auto isLower = [](const uint32_t cp) {
+    if (cp < 0x80) return cp >= 'a' && cp <= 'z';
+    return cp >= 0xC0 && !(cp >= 0x2000 && cp <= 0x206F) && utf8LowerCodepoint(cp) == cp && txtColumns(cp) == 1;
+  };
   for (const Word& word : kWords) {
     Cursor c(line);
     if (!c.skipWord(word.text)) continue;
-    if (c.skip(isPlainSpace) == 0) return 0;
-    const auto isRoman = [](const uint32_t cp) { return isOneOf(U"ivxlcdmIVXLCDM", cp); };
-    if (c.skip(isDigit) == 0 && c.skip(isRoman) == 0) return 0;
-    if (c.done() || isOneOf(U".:-–—：]", c.peek())) return word.level;
-    // "Chapter 1 was the longest" goes on in lower case; a title does not.
-    if (c.skip(isPlainSpace) == 0) return 0;
-    const uint32_t next = c.peek();
-    const bool title =
-        isDigit(next) || isOneOf(U"\"'“‘(-–—:", next) || utf8LowerCodepoint(next) != next || txtColumns(next) == 2;
-    return title ? word.level : 0;
+    if (c.skip(txtIsBlank) == 0) return TxtLevel::None;
+    if (c.skip(isDigit) == 0 && !skipRoman(c)) return TxtLevel::None;
+    if (c.done() || isOneOf(U":：]", c.peek())) return word.level;
+    // "Chapter 1 was the longest" goes on in lower case, and so does "part I—though I say it"; a title does not.
+    if (c.skip([](const uint32_t cp) { return isOneOf(U".-–—", cp); }) == 0 && !txtIsBlank(c.peek())) {
+      return TxtLevel::None;
+    }
+    c.skip(txtIsBlank);
+    return c.done() || !isLower(c.peek()) ? word.level : TxtLevel::None;
   }
-  return 0;
+  return TxtLevel::None;
 }
 
-uint8_t numberedKorean(Cursor c) {
+TxtLevel numberedKorean(Cursor c) {
   const auto isAsciiSpace = [](const uint32_t cp) { return cp == ' '; };
-  if (c.take() != U'제') return 0;
+  if (c.take() != U'제') return TxtLevel::None;
   c.skip(isAsciiSpace);
-  if (c.skip(isDigit) == 0) return 0;
+  if (c.skip(isDigit) == 0) return TxtLevel::None;
   c.skip(isAsciiSpace);
-  if (!isOneOf(U"장화", c.take())) return 0;
-  return c.done() || isOneOf(U" .:", c.peek()) ? 1 : 0;
+  if (!isOneOf(U"장화", c.take())) return TxtLevel::None;
+  return c.done() || isOneOf(U" .:", c.peek()) ? TxtLevel::Chapter : TxtLevel::None;
 }
+
+// Whether a heading can begin with `cp`, which spares almost every line of a book the rest: 第 and 제, and the first
+// characters of the words above.
+bool mayBegin(const uint32_t cp) { return isOneOf(U"第제序楔引前尾後后終终番bBcCpPeE", cp); }
 
 }  // namespace
 
@@ -185,6 +218,7 @@ size_t txtEncode(const uint32_t cp, char* out) {
 TxtHeading txtHeading(const std::string_view line) {
   Cursor c(line);
   c.skip(txtIsBlank);
+  if (!mayBegin(c.peek())) return {};
   const size_t begin = c.at();
   size_t end = begin;
   uint32_t last = 0;
@@ -203,9 +237,22 @@ TxtHeading txtHeading(const std::string_view line) {
   if (end == begin || isOneOf(U"。，,；;、", last)) return {};
 
   const std::string_view title = line.substr(begin, end - begin);
-  uint8_t level = numberedCjk(Cursor(title));
-  if (level == 0) level = unnumbered(title);
-  if (level == 0) level = numberedEnglish(title);
-  if (level == 0) level = numberedKorean(Cursor(title));
-  return level == 0 ? TxtHeading{} : TxtHeading{title, level};
+  TxtLevel level = numberedCjk(Cursor(title));
+  if (level == TxtLevel::None) level = unnumbered(title);
+  if (level == TxtLevel::None) level = numberedEnglish(title);
+  if (level == TxtLevel::None) level = numberedKorean(Cursor(title));
+  return level == TxtLevel::None ? TxtHeading{} : TxtHeading{title, level};
+}
+
+size_t txtTitle(const std::string_view title, char* out) {
+  size_t length = 0;
+  for (Cursor c(title); !c.done();) {
+    const uint32_t cp = c.take();
+    if (!txtIsBlank(cp)) {
+      length += txtEncode(cp, out + length);
+    } else if (length != 0 && out[length - 1] != ' ') {
+      out[length++] = ' ';
+    }
+  }
+  return length;
 }

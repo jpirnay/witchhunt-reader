@@ -2,7 +2,6 @@
 
 #include <Logging.h>
 #include <Memory.h>
-#include <Utf8.h>
 
 #include <algorithm>
 #include <cstring>
@@ -31,22 +30,14 @@ bool TxtHtmlWriter::finish() {
   return !failed_;
 }
 
-uint32_t TxtHtmlWriter::visibleBytes() const {
-  // Of what is held only the ASCII space is not counted: U+3000 is three bytes of text there.
-  return visible_ + static_cast<uint32_t>(std::count_if(space_.begin(), space_.begin() + spaceLength_,
-                                                        [](const char c) { return c != ' ' && c != '\t'; }));
-}
-
 void TxtHtmlWriter::codepoint(const uint32_t cp) {
   const bool lineFeedOfCr = afterCr_ && cp == '\n';
   afterCr_ = cp == '\r';
   if (lineFeedOfCr || cp == 0) return;
   if (cp == '\n' || cp == '\r') {
     endLine();
-  } else if (cp == TxtUtf8::kBad || cp == 0xFFFE || cp == 0xFFFF) {
-    text(REPLACEMENT_GLYPH);
   } else {
-    text(cp < 0x20 && cp != '\t' ? ' ' : cp);
+    text(txtShown(cp));
   }
 }
 
@@ -56,6 +47,9 @@ void TxtHtmlWriter::text(const uint32_t cp) {
   if (txtIsBlank(cp)) {
     if (!lineHasText_) {
       lineIndented_ = true;
+    } else if (titlePending_) {  // one space, as in txtTitle()
+      space_[0] = ' ';
+      spaceLength_ = 1;
     } else if (spaceLength_ + length <= space_.size()) {
       // Held until more text follows. A run longer than this shows no wider.
       memcpy(space_.data() + spaceLength_, encoded, length);
@@ -64,7 +58,10 @@ void TxtHtmlWriter::text(const uint32_t cp) {
     return;
   }
   lineHasText_ = true;
-  visible_ = visibleBytes() + static_cast<uint32_t>(length);
+  // Of the space before it only the ASCII one is not counted: U+3000 is three bytes of text (VisibleText.h).
+  visible_ += static_cast<uint32_t>(length) +
+              static_cast<uint32_t>(std::count_if(space_.begin(), space_.begin() + spaceLength_,
+                                                  [](const char c) { return c != ' ' && c != '\t'; }));
   add(std::string_view(space_.data(), spaceLength_));
   spaceLength_ = 0;
   add(std::string_view(encoded, length));
@@ -86,7 +83,8 @@ void TxtHtmlWriter::add(const std::string_view bytes) {
 void TxtHtmlWriter::openLine(const bool whole) {
   const std::string_view start(line_.data(), lineLength_);
   // The scan and this read a heading by the same rule, so a contents list keeps its lines.
-  const bool heading = titlePending_ || (options_.shape == TxtShape::Wrapped && whole && txtHeading(start).level != 0);
+  const bool heading =
+      titlePending_ || (options_.shape == TxtShape::Wrapped && whole && txtHeading(start).level != TxtLevel::None);
   if (options_.shape == TxtShape::Lines || lineIndented_ || heading || headingOpen_) closeBlock();
   if (blockOpen_) {
     put("\n");

@@ -22,9 +22,9 @@ struct TxtHtmlOptions {
 inline constexpr std::string_view kTxtHtmlEnd = "</body></html>\n";
 
 // Writes a range of a plain text file (a TxtSpine) as one HTML document: a <p> for each paragraph, an <h2> for the
-// heading. What comes out is valid UTF-8 whatever goes in. A NUL is dropped, as the section build stops at one; any
-// other control character is a space; what is not UTF-8, and U+FFFE and U+FFFF, are U+FFFD. The space at the ends of a
-// line goes: the indent is the profile's (TypographyProfile).
+// heading, which reads as TxtSpine::title does. What comes out is valid UTF-8 whatever goes in (txtShown); a NUL is
+// dropped, as the section build stops at one. The space at the ends of a line goes: the indent is the profile's
+// (TypographyProfile).
 //
 // In a wrapped file the lines of a paragraph stay lines, and the segment-break rule (#497) makes each break a space or
 // nothing. A paragraph begins after a blank line, at a line that starts with space, and at a heading.
@@ -43,9 +43,9 @@ class TxtHtmlWriter {
   bool finish();
 
   // Where the text after the bytes fed so far starts in the document, counted as VisibleText.h counts: feed the range
-  // up to an offset in the file to learn the offset in the chapter's text. Space that may yet turn out to end its line
-  // is counted.
-  [[nodiscard]] uint32_t visibleBytes() const;
+  // up to an offset in the file to learn the offset in the chapter's text. Space is counted once text follows it in
+  // its line, so this never goes back.
+  [[nodiscard]] uint32_t visibleBytes() const { return visible_; }
 
  private:
   static constexpr size_t kBufferBytes = 4096;

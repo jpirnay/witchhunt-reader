@@ -61,7 +61,8 @@ allocation. It does five things at once:
 5. writes `book.bin` through the usual calls: `beginWrite`, `beginContentOpfPass`, `createSpineEntry`,
    `endContentOpfPass`, `beginTocPass`, `createTocEntry`, `endWrite`, `buildBookBin`.
 
-`TxtScan` does 1 to 4 and hands out the spines in order, each with its heading and the heading's level. For 5 the
+`TxtScan` does 1 to 4 and hands out the spines in order, each with its heading and the heading's level (`TxtLevel`,
+where higher is wider; in the TOC 1 is the top). For 5 the
 caller must keep an order: a TOC entry's href is looked up in the finished spine list, so `book.bin` wants every spine
 entry before the first TOC entry. A TXT finds both in one pass, so write the spines during the scan and the TOC after
 it, from titles kept in a temporary file.
@@ -91,13 +92,18 @@ start of the line alone gave 25 false chapters in a novel of 1,372, such as a li
 - a unit other than `章` must be followed by the line's end, space, or the punctuation a title opens with, and an English
   number by that, a capital, a digit or a CJK character: not by a word in lower case;
 - the line is at most 80 columns, two for a wide character: 30 characters is too short for English titles;
+- a Roman numeral is one as it is written, in one case: not `Book Mild` or `Chapter Did`. After a stop or a dash too, a
+  word in lower case is text: `part I—though I say it`;
 - it does not end in a full stop, comma, semicolon or enumeration comma of CJK, or in an ASCII comma or semicolon. `？`,
   `！`, `…` and `.` end many titles and pass.
 
 A line such as `第一章裡說過這件事` still passes, the price of accepting `第12章空屋`.
 
-**A contents list** is three or more headings with no text between them. Only its end can be real: a part, its volume and
-its chapter, each a level below the one before. Two in a row are a volume and its chapter, each a spine. "Another heading
+Space inside a title is one space, in the TOC and in the `<h2>` alike: three of the nine books below set a chapter's name
+off from its number with two to six, of either width.
+
+**A contents list** is three or more headings with no text between them. Only its end can be real: a part, its volume,
+its chapter and its section, each a level below the one before (`Book`, `Part` or 部, 卷 or 篇, 章, 節). Two in a row are a volume and its chapter, each a spine. "Another heading
 within a few hundred bytes" would have dropped volumes and very short chapters. When a preface follows the list, its last
 line becomes a chapter, which is wrong.
 
@@ -143,8 +149,7 @@ lines with text. A wrong "hard-wrapped" runs poems together, so when in doubt it
 prose, but narrower. Verse of 60 columns or more would still be joined.
 
 **Leading whitespace,** U+3000 included, is stripped at a paragraph start in CJK text, as the indent comes from the profile.
-Latin text loses it too for now, which is open: upstream turns leading spaces into NBSP, which keeps ASCII layouts and
-makes every indented paragraph look typed.
+Latin text loses it too: upstream turns leading spaces into NBSP, which would add to our own indent.
 
 **Indent.** Under the default Paragraph Indent, Book's Style (`ParagraphIndent::FromBook`, #717), a `<p>` with no CSS
 gets the language's default, 2 em in Chinese and 1 em elsewhere (`TypographyProfile::defaultIndentEms`), and only with
@@ -246,8 +251,9 @@ the file. On the first open after the move:
 
 Files copied over USB never meet the web page, so the device must say what to do. One string, `STR_TXT_NOT_UTF8`, along the
 lines of "This file is not UTF-8. Convert it on the Files page of the web interface."
-- **Show it** for a UTF-16 BOM, for many NULs (UTF-16 with no BOM), or when bad sequences pass a share of the sample, 5% as
-  a first guess. A GBK file is unreadable anyway.
+- **Show it** for a UTF-16 BOM, for many NULs (UTF-16 with no BOM), or when there is more than one bad sequence to four bytes of
+  the file (`TxtScanResult::badSequences`, which counts sequences, not the bytes in them). GBK, Big5, Shift-JIS, EUC-JP,
+  cp949 and cp1251 text has 52% to 84%, French in CP1252 up to 20%, and that reads but for its accents.
 - **Otherwise open it,** with boxes for the bad bytes. A CP1252 file does that today, so it is no regression; a 64-byte table
   for 0x80-0x9F plus Latin-1 would read it properly, and is optional.
 
@@ -361,7 +367,8 @@ Each is its own plan and PR.
 
 - Whether a custom TXT font size carries over.
 - Bookmarks: convert or drop (converting is cheap now, under "Reading state").
-- Leading spaces in Latin text.
-- The size cap, the shape rule, the 5% message threshold: all first guesses, to set on real files.
+- The size cap and the shape rule: first guesses, to set on real files.
+- U+3000 typed at the start of a paragraph: kept or stripped. With Extra Paragraph Spacing on, the default, a Chinese TXT
+  has no first-line indent.
 - Is there a test file set? All detection so far used text re-encoded from our EPUBs. Real GBK, Big5 and Shift-JIS novels from
   the wild would test both the converter and the heading table.

@@ -15,7 +15,7 @@ namespace {
 struct Spine {
   uint32_t begin, end;
   std::string title;
-  int level = 0;
+  TxtLevel level = TxtLevel::None;
   bool operator==(const Spine&) const = default;
 };
 
@@ -107,10 +107,11 @@ TEST(TxtScan, ASpineBeginsAtEachHeading) {
 
 TEST(TxtScan, ASpineTellsItsHeadingsLevel) {
   const Scanned scanned = scan("序\n文\n第一部\n第一卷\n第一章\n" + repeat("內文內文\n", 6000) + "第二章\n內文\n");
-  std::vector<int> levels;
+  using enum TxtLevel;
+  std::vector<TxtLevel> levels;
   for (const Spine& spine : scanned.spines) levels.push_back(spine.level);
   // The third part of the first chapter's text is a spine of its own, and has no heading.
-  EXPECT_EQ(levels, (std::vector<int>{1, 3, 2, 1, 0, 1}));
+  EXPECT_EQ(levels, (std::vector<TxtLevel>{Chapter, Part, Volume, Chapter, None, Chapter}));
 }
 
 TEST(TxtScan, BlankLinesBeforeTheFirstHeadingGoWithIt) {
@@ -123,6 +124,12 @@ TEST(TxtScan, AVolumeAndItsChapterAreTwoSpines) {
   EXPECT_EQ(titles(scan("第一卷 甲\n\n第一章 乙\n內文\n第二章 丙\n內文\n")),
             (Titles{"第一卷 甲", "第一章 乙", "第二章 丙"}));
   EXPECT_EQ(titles(scan("第一部\n第一卷\n第一章\n內文\n")), (Titles{"第一部", "第一卷", "第一章"}));
+}
+
+TEST(TxtScan, APartAVolumeAChapterAndASectionAreSpines) {
+  EXPECT_EQ(titles(scan("第一篇\n第一章\n第一节\n內文\n")), (Titles{"第一篇", "第一章", "第一节"}));
+  EXPECT_EQ(titles(scan("Book I\nPart 1\nChapter 1\nIt rained.\n")), (Titles{"Book I", "Part 1", "Chapter 1"}));
+  EXPECT_EQ(titles(scan("第一部\n第一卷\n第一章\n第一節\n內文\n")), (Titles{"第一部", "第一卷", "第一章", "第一節"}));
 }
 
 TEST(TxtScan, AHeadingEndsTheFile) { EXPECT_EQ(titles(scan("內文\n第一章")), (Titles{"", "第一章"})); }
@@ -232,7 +239,7 @@ TEST(TxtScan, NoTextIsLostInAnyMixture) {
 TEST(TxtScan, PaddingAfterTheTextIsLeftOut) {
   for (const char pad : {'\0', ' ', '\n'}) {
     const Scanned scanned = scan("第一章\n內文" + std::string(1000000, pad));
-    EXPECT_EQ(scanned.spines, (std::vector<Spine>{{0, 16, "第一章", 1}})) << int{pad};
+    EXPECT_EQ(scanned.spines, (std::vector<Spine>{{0, 16, "第一章", TxtLevel::Chapter}})) << int{pad};
   }
 }
 
@@ -246,7 +253,7 @@ TEST(TxtScan, EveryLineEndEndsALine) {
     EXPECT_EQ(scanned.spines[1].begin, text.find("第一章"));
     EXPECT_EQ(scanned.spines[2].begin, text.find("第二章"));
   }
-  EXPECT_EQ(scan("第一章\r").spines, (std::vector<Spine>{{0, 9, "第一章", 1}}));
+  EXPECT_EQ(scan("第一章\r").spines, (std::vector<Spine>{{0, 9, "第一章", TxtLevel::Chapter}}));
 }
 
 // --- the shape ------------------------------------------------------------------------------------------------------
