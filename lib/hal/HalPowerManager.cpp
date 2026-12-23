@@ -213,7 +213,7 @@ void HalPowerManager::enterWaveformWait() {
   // More than one holder means at least one of them is not us, whoever lockOwnerTask_ names —
   // that is the build-slice case, where the loop task is laying out pages while this task waits
   // on a waveform. Treat it as foreign: never downclock on a maybe. A Lock taken later in the wait
-  // lifts the drop on the PSRAM boards (Lock()).
+  // lifts the drop (Lock()).
   const bool foreignLock = currentLockMode.load(std::memory_order_relaxed) != None &&
                            (lockCount_ > 1 || lockOwnerTask_ != xTaskGetCurrentTaskHandle());
   // Already at the low clock from idle power saving — leave ownership of the
@@ -894,10 +894,11 @@ HalPowerManager::Lock::Lock() {
     // Immediately restore normal CPU frequency if currently in low-power mode. Unconditional, not
     // just for the first holder: a nested lock wants full speed as much as the outer one does.
     powerManager.setPowerSaving(false);
-    // A refresh's wait on another task may have lowered it too, which setPowerSaving() does not see. The PSRAM boards
-    // build chapters through a refresh (HalCapabilities::decodesThroughRefresh()), and a slice is timed by the wall
-    // clock. The C3s keep the low clock to the end of the wait, as they always did.
-    if (waitsOnBusClock()) powerManager.liftWaveformDrop();
+    // A refresh's wait on another task may have lowered it too, which setPowerSaving() does not see: the holder's work
+    // would run at the low clock until that wait ends. The PSRAM boards build chapters through a refresh
+    // (HalCapabilities::decodesThroughRefresh()); on every board the library loads covers and reads books between
+    // presses, whether a refresh is running or not. The waiting task itself never gets here: it is asleep.
+    powerManager.liftWaveformDrop();
   }
 }
 
