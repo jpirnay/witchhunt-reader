@@ -35,6 +35,7 @@
 #include <ArabicScripts.h>
 #include <BitmapHelpers.h>
 #include <EpdFontFamily.h>
+#include <Epub.h>
 #include <Epub/Page.h>
 #include <FileReplace.h>
 #include <FsHelpers.h>
@@ -413,6 +414,41 @@ void cmdButton(const std::string_view arg) {
 
 // ---- ACT ------------------------------------------------------------------------------------
 
+#if SERIAL_TEST_API
+// READER:COLD: and READER:FIRST: what the open is to build again goes first. The reading state stays with both.
+//
+// COLD is our implementation of OPEN COLD in crosspoint-reader PR #4111 ("feat: control the reader over USB serial",
+// @meimeiesther): the idea, the word and what it removes are theirs. FIRST is ours, on BookCache's selective clear.
+//
+// Replies and returns false when it cannot.
+bool dropBeforeOpen(const std::string& path, const SerialCommandGrammar::ReaderTarget::Drop drop) {
+  using Drop = SerialCommandGrammar::ReaderTarget::Drop;
+  if (drop == Drop::Nothing) return true;
+  if (!FsHelpers::hasEpubExtension(path)) {
+    reply("ACT_ERROR:COLD and FIRST are for EPUB books");
+    return false;
+  }
+  if (activityManager.isReaderActivity()) {
+    reply("ACT_ERROR:a book is open, leave it first");  // its builds and its page use those files
+    return false;
+  }
+  if (const char* const busy = activityManager.busyReason(/*includeBackground=*/true)) {
+    reply("ACT_ERROR:busy, wait with IDLE first: ", busy);  // Home may be making this book's cover
+    return false;
+  }
+  const Epub epub(path, "/.crosspoint");
+  bool dropped = false;
+  if (drop == Drop::Chapters) {
+    epub.removeSpineCaches();
+    dropped = !Storage.exists(Epub::spineCacheRoot(epub.getCachePath()).c_str());
+  } else {
+    dropped = epub.clearCache(BookCache::Keep::ReadingState);
+  }
+  if (!dropped) reply("ACT_ERROR:could not clear the cache of ", path);
+  return dropped;
+}
+#endif
+
 bool openReader(const std::string_view arg) {
 #if SERIAL_TEST_API
   SerialCommandGrammar::ReaderTarget target;
@@ -429,6 +465,7 @@ bool openReader(const std::string_view arg) {
     return false;
   }
 #if SERIAL_TEST_API
+  if (!dropBeforeOpen(path, target.drop)) return false;
   using Kind = SerialCommandGrammar::ReaderTarget::Kind;
   switch (target.kind) {
     case Kind::Saved:
@@ -715,6 +752,8 @@ void cmdState(std::string_view /*arg*/) {
     appendField(state, "btn_dropped", static_cast<long>(heldPresses.droppedPresses()));
   }
   appendField(state, "heap", static_cast<long>(ESP.getFreeHeap()));
+  // As PR #4111's STATE (minfree=): a dip between two STATEs shows here alone.
+  appendField(state, "minheap", static_cast<long>(ESP.getMinFreeHeap()));
   appendField(state, "maxblock",
               static_cast<long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
   // On a PSRAM board maxblock is a PSRAM block; the internal pool is the one a Wi-Fi session narrows (heap already

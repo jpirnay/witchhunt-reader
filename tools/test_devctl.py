@@ -663,6 +663,9 @@ class WaitsAsLongAsTheDevice(unittest.TestCase):
             "FS:HASH:/test/a.epub": devctl.FILE_READ_TIMEOUT + read,
             "FS:GET:/test/a.epub": devctl.FILE_READ_TIMEOUT + read,
             "ACT:DICT:word": devctl.FILE_READ_TIMEOUT + read,
+            "ACT:READER:COLD:/test/a.epub": devctl.FILE_READ_TIMEOUT + read,
+            "ACT:READER:FIRST:/test/a.epub": devctl.FILE_READ_TIMEOUT + read,
+            "ACT:READER:/test/a.epub": read,
         }
         for text, seconds in cases.items():
             self.assertAlmostEqual(devctl.reply_timeout(text), seconds, msg=text)

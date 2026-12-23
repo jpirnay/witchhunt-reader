@@ -168,7 +168,8 @@ def reply_timeout(text):
     if name == "SCREENSHOT":
         return SCREENSHOT_WAIT + REPLY_TIMEOUT
     # A file read through: FS:GET and FS:HASH for its CRC32, ACT:DICT a dictionary's index built on its first lookup.
-    if (name == "FS" and arg.startswith(("GET:", "HASH:"))) or (name == "ACT" and arg.startswith("DICT:")):
+    # ACT:READER:COLD and FIRST remove a file per laid-out chapter, before they answer.
+    if (name == "FS" and arg.startswith(("GET:", "HASH:"))) or (name == "ACT" and arg.startswith(("DICT:", "READER:COLD:", "READER:FIRST:"))):
         return FILE_READ_TIMEOUT + REPLY_TIMEOUT
     return REPLY_TIMEOUT
 
