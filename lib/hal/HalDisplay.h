@@ -253,6 +253,11 @@ class HalDisplay {
   void cleanupGrayscaleWithPreviousBuffer();
 
   void displayGrayBuffer(bool turnOffScreen = false);
+  // displayGrayBuffer() with its waveform left pending, where the panel splits the pass (the X3's overlay gray): poll
+  // refreshBusy() or wait with waitRefreshOffBus(); cleanupGrayscaleBuffers(), as any display call, finishes it.
+  // Meanwhile the write buffer may be drawn into and the card read. True when it is pending; false when the whole pass
+  // ran, as displayGrayBuffer() runs it.
+  bool displayGrayBufferAsync(bool turnOffScreen = false);
 
   // Ported from crosspoint-reader PR #3469 ("fix: vertical banding on X3
   // grayscale images", Bryan O'Sullivan / @bos). The diagnosis, the plane
@@ -418,9 +423,10 @@ class HalDisplay {
   // (936 ms) and its finish (1,213 ms) unchanged to the millisecond; the T5S3, whose panel task clocks the waveform out
   // beside the reads, 1.23 MB in 1.5 s of a HALF that took 2,459-2,483 ms against 2,413 ms without.
   bool cardReadableDuringRefresh() const;
-  // Sleeps until the pending refresh's waveform has ended, WITHOUT the bus lock every other display entry point takes,
-  // so that the card can be read meanwhile. Only where refreshLeavesBusToCard(). The finish is still owed:
-  // completeDisplay() next, which takes the lock and finds the waveform over. Returns at once with nothing pending.
+  // Sleeps until the pending refresh's waveform has ended, and the settle its driver keeps after it (the X3's 200 ms
+  // after a HALF or a full sync), WITHOUT the bus lock every other display entry point takes, so that the card can be
+  // read meanwhile. Only where refreshLeavesBusToCard(). The finish is still owed: completeDisplay() next, which takes
+  // the lock and finds the waveform over and the settle spent. Returns at once with nothing pending.
   void waitRefreshOffBus();
 
   // Runtime geometry passthrough

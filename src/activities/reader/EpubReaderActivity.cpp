@@ -2862,11 +2862,31 @@ void EpubReaderActivity::stepCurrentSectionBuild(const InputFirst::Work work, co
   ReaderBuildSlice::run(renderer, request, [this] { runCurrentSectionSlice(); });
 }
 
+bool EpubReaderActivity::residentBuildHeapLow(const uint32_t freeBytes, const uint32_t contig) const {
+  return !secondaryBufferDegraded_ && (freeBytes < RESIDENT_BUILD_ABORT_FREE_HEAP_BYTES ||
+                                       contig < RESIDENT_BUILD_ABORT_CONTIG_HEAP_BYTES - LARGEST_FREE_BLOCK_SLACK);
+}
+
 void EpubReaderActivity::runCurrentSectionSlice() {
   if (!epub || !section || !section->hasActiveBuild() || imageProcessingActive_) {
     return;
   }
 
+  // Layout needs glyph metrics only; reset accumulation so the next prewarm re-wires the
+  // flash-resident metric tables rather than the page-scoped bitmap cache (see
+  // stepBackgroundSectionBuild for the full rationale).
+  renderer.clearFontAccumulation();
+#if DEBUG_BACKGROUND_WORK
+  bgCounters_.cRuns++;
+#endif
+  // Full clock: the gate holds HalPowerManager::Lock around the slice (ReaderBuildSlice.h).
+  const Section::BuildStep step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
+  checkHeapIntegrity("after_c_slice");
+
+  afterCurrentSectionSlice(step);
+}
+
+void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step) {
   // Discard the in-flight build and re-render with more headroom. Two retry flavours, chosen by
   // the caller via `retryIncremental`:
   //  - true  (low-heap abort of a RESIDENT build): retry as IncrementalReleased — the release
@@ -2942,29 +2962,15 @@ void EpubReaderActivity::runCurrentSectionSlice() {
     requestUpdate();  // -> BuildSection -> released (incremental or blocking) build
   };
 
-  // Layout needs glyph metrics only; reset accumulation so the next prewarm re-wires the
-  // flash-resident metric tables rather than the page-scoped bitmap cache (see
-  // stepBackgroundSectionBuild for the full rationale).
-  renderer.clearFontAccumulation();
-#if DEBUG_BACKGROUND_WORK
-  bgCounters_.cRuns++;
-#endif
-  // Full clock: the gate holds HalPowerManager::Lock around the slice (ReaderBuildSlice.h).
-  const Section::BuildStep step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
-  checkHeapIntegrity("after_c_slice");
-
   if (step == Section::BuildStep::More) {
     // Proactive low-heap guard: while the build is resident (AA buffer kept), bail to the released
     // path before heap reaches the fault zone. Only meaningful when the buffer is still resident —
     // a build already running released has that headroom and should ride it out.
     const uint32_t residentFree = esp_get_free_heap_size();
     const uint32_t residentContig = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT);
-    constexpr uint32_t residentAbortContigFloor = RESIDENT_BUILD_ABORT_CONTIG_HEAP_BYTES - LARGEST_FREE_BLOCK_SLACK;
-    const bool residentAbort = !secondaryBufferDegraded_ && (residentFree < RESIDENT_BUILD_ABORT_FREE_HEAP_BYTES ||
-                                                             residentContig < residentAbortContigFloor);
-    if (residentAbort) {
+    if (residentBuildHeapLow(residentFree, residentContig)) {
       HEAP_GATE("residentAbort", false, residentFree, RESIDENT_BUILD_ABORT_FREE_HEAP_BYTES, residentContig,
-                residentAbortContigFloor);
+                RESIDENT_BUILD_ABORT_CONTIG_HEAP_BYTES - LARGEST_FREE_BLOCK_SLACK);
       fallbackToReleasedRebuild("low heap mid-build", /*retryIncremental=*/true);
       return;
     }
@@ -3332,13 +3338,13 @@ bool EpubReaderActivity::runBuildPageGrayRedraw(const BuildPageOnScreen& shown) 
   const int fontId = getEffectiveReaderFontId();
   bool planeAborted = false;
   bool frameKept = false;
-  GfxRenderer::GrayscaleTimings gt;
+  GfxRenderer::GrayOverFrame pass;
   {
     // The glyphs, as displayBuildPage() draws them: slots and misses in the arena, given back as the scope ends.
     FontCacheManager::ScopedSlotArena slotArena(*renderer.getFontCacheManager(), &arena);
     const glyph_miss::Scope misses(&arena);
     prewarmPageFonts(*page, shown.marginLeft, shown.contentTop);
-    gt = renderer.renderGrayscalePlanesOverFrame(
+    pass = renderer.beginGrayscalePlanesOverFrame(
         [&](GfxRenderer::RenderMode) {
           if (!page->renderTextOnly(renderer, fontId, shown.marginLeft, shown.contentTop, /*abortable=*/true)) {
             planeAborted = true;
@@ -3363,17 +3369,47 @@ bool EpubReaderActivity::runBuildPageGrayRedraw(const BuildPageOnScreen& shown) 
   }
   page.reset();
   if (!arena.release(block)) LOG_ERR("ERS", "Build page AA: arena block could not be released (out of order)");
+  // The gray's waveform, where the panel leaves it running: the build goes on through it, as through its page's own
+  // refresh (BuildDuringRefresh.h). X3, 2026-12-23: 228 ms in which the build stopped. The page and the status bar's
+  // pixels have done their work and their block is back, so the slices have the arena's tail again; nothing draws
+  // before the cleanup, the render lock held. A press stops them, and the cleanup waits out the rest, as before.
+  bool sliced = false;
+  Section::BuildStep lastStep = Section::BuildStep::More;
+  unsigned slices = 0;
+  const unsigned long windowStart = millis();
+  if (pass.grayPending) {
+    while (section && section->hasActiveBuild() && !imageProcessingActive_ && renderer.refreshBusy() &&
+           !aaPreemptedByNavigation()) {
+      renderer.clearFontAccumulation();  // as runCurrentSectionSlice()
+      lastStep = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
+      checkHeapIntegrity("after_gray_slice");
+      sliced = true;
+      ++slices;
+      if (lastStep != Section::BuildStep::More ||
+          residentBuildHeapLow(esp_get_free_heap_size(),
+                               heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT))) {
+        break;
+      }
+    }
+    renderer.waitRefreshOffBus();
+  }
+  const unsigned long windowMs = millis() - windowStart;
+  renderer.endGrayscalePlanesOverFrame(pass);
+  const GfxRenderer::GrayscaleTimings& gt = pass.t;
   if (!gt.aborted) buildPageOnScreen_.gray = BuildPageGray::Gray::Shown;
   if (!frameKept) {
     // Never seen; the driver was told it has no baseline, so the next push is a clean one.
     LOG_ERR("ERS", "Build page AA: the page drawn again differs from the one pushed");
   }
   LOG_INF("ERS",
-          "Deferred AA%s (redraw, during the build): planes=%lums gray=%lums redraw=%lums frame=%s arena=%u+%u "
-          "heap=%lu->%lu",
-          gt.aborted ? " ABORTED" : "", gt.planesMs, gt.displayMs, gt.restoreMs, frameKept ? "same" : "DIFFERS",
-          static_cast<unsigned>(arenaFree), static_cast<unsigned>(topBytes + bottomBytes), heapBefore,
+          "Deferred AA%s (redraw, during the build): planes=%lums gray=%lums redraw=%lums slices=%u/%lums frame=%s "
+          "arena=%u+%u heap=%lu->%lu",
+          gt.aborted ? " ABORTED" : "", gt.planesMs, gt.displayMs, gt.restoreMs, slices, windowMs,
+          frameKept ? "same" : "DIFFERS", static_cast<unsigned>(arenaFree),
+          static_cast<unsigned>(topBytes + bottomBytes), heapBefore,
           static_cast<unsigned long>(esp_get_free_heap_size()));
+  // Last: the build's end, or the page it now reaches, may draw, and may leave no section.
+  if (sliced) afterCurrentSectionSlice(lastStep);
   return true;
 }
 

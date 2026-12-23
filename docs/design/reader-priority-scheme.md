@@ -167,6 +167,9 @@ again and hands W to the cleanup. Its risks and how they are handled:
   (`BuildPageGray::chromeBands()`, geometry in `FrameRegion.h`). A digest of the frame before and after checks every
   pass (`frame=same`); a mismatch drops the driver's baseline, so the next push is clean.
 - **An aborted pass** (a press during the planes) draws the page again, and cleans up if a plane reached the controller.
+- **X3:** the gray's waveform is left running (`displayGrayBufferAsync()`, freeink-sdk `displayGrayStart()`): the page is
+  drawn again during it, and the build's slices run through the rest, the render lock held so that nothing draws
+  before the cleanup. A slice that ends the build hands its step to `afterCurrentSectionSlice()` after the cleanup.
 - **X4:** the cleanup's write of the page to RED is also the reseed a deferred FAST lacks.
 - **The X4's resident build** keeps `Pass::AtBuildEnd`: it runs on the heap its low-heap guard watches, which the page
   and its glyphs would come from.
