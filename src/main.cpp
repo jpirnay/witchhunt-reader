@@ -85,6 +85,7 @@
 #include "fontIds.h"
 #include "images/LoadingIcon.h"
 #include "network/OtaBootSwitch.h"
+#include "network/WifiFallback.h"
 #include "network/WifiJoinTally.h"
 #include "network/WifiJoinWatch.h"
 #include "network/WifiSessionEnd.h"
@@ -767,39 +768,47 @@ static HalGPIO::WakeGestures wakeGestureFromSettings() {
 
 // Plugin events at sleep entry (util/PluginEvents.h): what was read is queued as reader.session and sleep.enter with
 // the open book, then the queue goes out when that is worth a connection: Wi-Fi already up, or a queued event whose
-// handler asks to connect ("connect", and sleep.enter always). The join is bounded (10 s), needs 20 % battery and a
-// saved password for the last network, and never holds sleep up: a failed join or request just sleeps, and the queue
-// goes on the next drain. Upstream CrossPoint's sleep delivery (PR #3114, Justin Mitchell).
+// handler asks to connect ("connect", and sleep.enter always). The join is bounded (SLEEP_JOIN_TOTAL_MS), needs 20 %
+// battery and a saved network, and never holds sleep up: a failed join or request just sleeps, and the queue goes on
+// the next drain. Upstream CrossPoint's sleep delivery (PR #3114, Justin Mitchell).
 
-// The saved network to send queued events on, or null: nothing queued wants a connection, the battery is under 20 %,
-// the last network has no saved password, or `backOff` and the sleep joins are backed off after failing
+// One network's share of a sleep join, and the whole of it: the last network, the scan and the other saved ones.
+constexpr unsigned long SLEEP_JOIN_NETWORK_MS = 10000;
+constexpr unsigned long SLEEP_JOIN_TOTAL_MS = 20000;
+
+// Whether this sleep joins Wi-Fi to send queued events. Not when nothing queued wants a connection, the battery is
+// under 20 %, no network is saved, or `backOff` and the sleep joins are backed off after failing
 // (plugin_events::sleepJoinDue()), which counts this sleep as passed over. The X3/X4 events boot passes false: the
 // first pass judged it, and the restart is paid for.
-static const WifiCredential* sleepEventsNetwork(const bool backOff) {
-  if (!plugin_events::wantsConnectAny()) return nullptr;
+static bool sleepEventsWantJoin(const bool backOff) {
+  if (!plugin_events::wantsConnectAny()) return false;
   if (powerManager.getBatteryPercentage() < 20) {
     LOG_INF("PEVT", "battery under 20 %%: events wait for the next connection");
-    return nullptr;
+    return false;
   }
   WIFI_STORE.loadFromFile();
-  const WifiCredential* cred = WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid());
-  if (cred == nullptr) {
+  if (WIFI_STORE.getCredentials().empty()) {
     LOG_INF("PEVT", "no saved network to send events on");
-    return nullptr;
+    return false;
   }
   if (backOff && !plugin_events::sleepJoinDue()) {
     plugin_events::noteSleepJoinSkipped();
-    return nullptr;
+    return false;
   }
-  return cred;
+  return true;
 }
 
 // How a sleep join ended. Woken: `wakePressed` saw a press that wakes the device (sleepEventsWakePress()).
 enum class SleepJoin : uint8_t { Connected, Failed, Woken };
 
-// Joins `cred` for 10 s at most. It gives up at the third report in a row that the network is missing (WifiJoinWatch):
-// on the X3 an absent network reports at 2.4, 4.8 and 7.3 s, and a present one can miss a sweep or two first.
-static SleepJoin joinForSleepEvents(const WifiCredential& cred, bool (*wakePressed)() = nullptr) {
+static bool beforeDeadline(const unsigned long deadline) { return static_cast<long>(deadline - millis()) > 0; }
+
+// Joins `cred` for SLEEP_JOIN_NETWORK_MS at most, and not past `deadline`. It gives up at the third report in a row
+// that the network is missing (WifiJoinWatch): on the X3 an absent network reports at 2.4, 4.8 and 7.3 s, and a present
+// one can miss a sweep or two first. The waits ask at the wake gate's own interval: PowerWatch's timer judges the
+// press, but without one the asking is the reading, and each click of a double click, which can be shorter than 100 ms,
+// must be seen.
+static SleepJoin joinForSleepEvents(const WifiCredential& cred, const unsigned long deadline, bool (*wakePressed)()) {
   LOG_INF("PEVT", "joining %s for plugin events (heap %u, largest %u)", cred.ssid.c_str(),
           static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
   WiFi.mode(WIFI_STA);
@@ -807,40 +816,173 @@ static SleepJoin joinForSleepEvents(const WifiCredential& cred, bool (*wakePress
   watch.start();
   const unsigned long began = millis();
   WiFi.begin(cred.ssid.c_str(), cred.password.c_str());
-  const unsigned long deadline = began + 10000;
-  // A watched join asks at the wake gate's own interval: PowerWatch's timer judges the press, but without one the
-  // asking is the reading, and each click of a double click, which can be shorter than 100 ms, must be seen.
-  const unsigned long pollMs = wakePressed != nullptr ? WakeGate::POLL_INTERVAL_MS : 100;
   SleepJoin result = SleepJoin::Failed;
-  while (static_cast<long>(deadline - millis()) > 0) {
+  while (beforeDeadline(deadline) && millis() - began < SLEEP_JOIN_NETWORK_MS) {
     HalSystem::feedWatchdog();
     if (WiFi.status() == WL_CONNECTED) {
       result = SleepJoin::Connected;
       break;
     }
     if (watch.networkMissing()) break;
-    if (wakePressed != nullptr && wakePressed()) {
+    if (wakePressed()) {
       result = SleepJoin::Woken;
       break;
     }
-    delay(pollMs);
+    delay(WakeGate::POLL_INTERVAL_MS);
   }
   const bool missing = watch.networkMissing();
   watch.stop();
   if (result == SleepJoin::Failed && WiFi.status() == WL_CONNECTED) result = SleepJoin::Connected;
   if (result != SleepJoin::Failed) return result;
   if (missing) {
-    LOG_INF("PEVT", "%s not found after %u sweeps (+%lu ms): events wait for the next connection", cred.ssid.c_str(),
+    LOG_INF("PEVT", "%s not found after %u sweeps (+%lu ms)", cred.ssid.c_str(),
             static_cast<unsigned>(wifi_join::MISSING_AFTER_REPORTS), millis() - began);
   } else {
-    LOG_INF("PEVT", "join timed out: events wait for the next connection");
+    LOG_INF("PEVT", "%s: join timed out (+%lu ms)", cred.ssid.c_str(), millis() - began);
   }
   return SleepJoin::Failed;
+}
+
+// Stops a failed join for good, so that the scan gets the radio. Twice, because the core reconnects once after the
+// first disconnect since boot whatever setAutoReconnect() says: WifiSelectionActivity::startWifiScan().
+// The caller turns automatic reconnection on again: the next join's watch counts the sweeps of the core's retries, and
+// KOReader's sync worker joins without setting it.
+static void abandonSleepJoin() {
+  WiFi.setAutoReconnect(false);
+  for (int i = 0; i < 2; i++) {
+    WiFi.disconnect();
+    delay(100);
+  }
+}
+
+// Scans once and hands every access point heard to `fallback`. False when `wakePressed` ended it. A scan the busy
+// radio refuses is asked for again, three times in all (upstream CrossPoint PR #4752 met such refusals).
+static bool scanForSleepEvents(WifiFallback& fallback, const unsigned long deadline, bool (*wakePressed)()) {
+  constexpr int SCAN_TRIES = 3;
+  constexpr unsigned long SCAN_RETRY_MS = 500;
+  const unsigned long began = millis();
+  int16_t found = WIFI_SCAN_FAILED;
+  for (int tries = 0; tries < SCAN_TRIES && found == WIFI_SCAN_FAILED && beforeDeadline(deadline); tries++) {
+    const unsigned long retryAt = millis() + SCAN_RETRY_MS;
+    found = WiFi.scanNetworks(/*async=*/true);
+    while (beforeDeadline(deadline) &&
+           (found == WIFI_SCAN_RUNNING || (found == WIFI_SCAN_FAILED && beforeDeadline(retryAt)))) {
+      HalSystem::feedWatchdog();
+      if (wakePressed()) return false;
+      delay(WakeGate::POLL_INTERVAL_MS);
+      if (found == WIFI_SCAN_RUNNING) found = WiFi.scanComplete();
+    }
+  }
+  for (int i = 0; i < found; i++) {
+    const std::string ssid = WiFi.SSID(i).c_str();
+    fallback.hear(ssid, WiFi.RSSI(i), WIFI_STORE.hasSavedCredential(ssid));
+  }
+  WiFi.scanDelete();
+  WiFi.setAutoReconnect(true);
+  LOG_INF("PEVT", "scan for other saved networks: %d access points (+%lu ms)", static_cast<int>(found),
+          millis() - began);
+  return true;
+}
+
+// Joins the last network, and when that fails the other saved ones a scan hears, strongest first. The last one goes
+// first, without a scan: it costs nothing while the reader stays in one place, and a scan names no hidden network. A
+// network joined this way becomes the last one, so only the first sleep in a new place takes the detour.
+//
+// Upstream CrossPoint's idea (PR #4531, Justin Mitchell), which scans first.
+static SleepJoin joinSavedNetworkForSleepEvents(bool (*wakePressed)()) {
+  const unsigned long deadline = millis() + SLEEP_JOIN_TOTAL_MS;
+  const WifiCredential* last = WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid());
+  if (last != nullptr) {
+    const SleepJoin joined = joinForSleepEvents(*last, deadline, wakePressed);
+    if (joined != SleepJoin::Failed) return joined;
+  }
+  if (WIFI_STORE.getCredentials().size() > (last != nullptr ? 1u : 0u)) {
+    WiFi.mode(WIFI_STA);
+    abandonSleepJoin();
+    WifiFallback fallback(last != nullptr ? last->ssid : std::string());
+    if (!scanForSleepEvents(fallback, deadline, wakePressed)) return SleepJoin::Woken;
+    for (const std::string& ssid : fallback.candidates()) {
+      if (!beforeDeadline(deadline)) break;
+      const WifiCredential* cred = WIFI_STORE.findCredential(ssid);
+      if (cred == nullptr) continue;
+      const SleepJoin joined = joinForSleepEvents(*cred, deadline, wakePressed);
+      if (joined == SleepJoin::Connected) WIFI_STORE.setLastConnectedSsid(ssid);
+      if (joined != SleepJoin::Failed) return joined;
+      abandonSleepJoin();
+      WiFi.setAutoReconnect(true);
+    }
+  }
+  LOG_INF("PEVT", "no saved network joined: events wait for the next connection");
+  return SleepJoin::Failed;
+}
+
+// The refused presses the power watch has logged.
+static unsigned sleepEventsRefusalsLogged = 0;
+
+// Whether the power watch saw a press the wake gesture accepts. Asked by the join, and by the drain before each
+// request and at every wait of one. PowerWatch's timer judges the press as it happens, so one made while a request
+// blocks is not lost; a refused one is logged here, on the asking task.
+static bool sleepEventsWakePress() {
+  if (const unsigned refusals = PowerWatch::refusals(); refusals != sleepEventsRefusalsLogged) {
+    sleepEventsRefusalsLogged = refusals;
+    LOG_INF("PEVT", "power press refused while sending events (%s)",
+            HalGPIO::wakeVerdictName(PowerWatch::lastRefusal()));
+  }
+  return PowerWatch::accepted();
+}
+
+// Joins and sends the queue, under a running PowerWatch. endSleepEventsWatch() comes next.
+struct SleepSend {
+  bool woken = false;       // a press the wake gesture accepts ended it: wake rather than sleep
+  bool downloaded = false;  // a download replaced a file
+};
+static SleepSend joinAndSendSleepEvents(GfxRenderer* toasts) {
+  SleepSend sent;
+  switch (joinSavedNetworkForSleepEvents(sleepEventsWakePress)) {
+    case SleepJoin::Connected: {
+      plugin_events::noteSleepJoin(true);
+      const plugin_events::DrainResult drained = plugin_events::drain(toasts, /*maxEvents=*/4, sleepEventsWakePress);
+      sent.woken = drained.stopped;
+      sent.downloaded = drained.downloads > 0;
+      break;
+    }
+    case SleepJoin::Woken:
+      // Not a try: the join was cut short.
+      sent.woken = true;
+      break;
+    case SleepJoin::Failed:
+      plugin_events::noteSleepJoin(false);
+      break;
+  }
+  return sent;
+}
+
+// Ends the watch and says whether the device wakes: a press after the last request counts too, and one still being
+// judged gets its verdict first.
+static bool endSleepEventsWatch(const bool woken) {
+  if (!woken) PowerWatch::awaitVerdict();
+  const bool wakes = woken || sleepEventsWakePress();
+  PowerWatch::stop();
+  return wakes;
+}
+
+// Wakes instead of sleeping, as from deep sleep. Nothing is armed: the next boot is a plain software reset, which
+// routes from what enterDeepSleep() saved (the book's page or Home), and keeps the still-held button away from the
+// event system (bootPowerReleasePending). The queue stays for the next connection. Never returns.
+static void wakeFromSleepEvents(const HalGPIO::WakeVerdict verdict) {
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  LOG_INF("PEVT", "power press (%s) while sending events: waking; the queue waits for the next connection",
+          HalGPIO::wakeVerdictName(verdict));
+  restartKeepingFlashArea();
 }
 
 // Queues sleep.enter and sends the queue where it can. True when it must go from a clean boot
 // (HalCapabilities::sendsSleepEventsFromCleanBoot): the caller paints the sleep screen first, so the reader's own
 // reader.exit (queued as goToSleep() closes it) goes along, then restarts into SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS.
+//
+// The other boards join here, with the screen they slept from still up, for 20 s at most. A press the wake gesture
+// accepts, made after the sleep's own hold was let go, calls the sleep off; that does not return.
 static bool deliverSleepPluginEvents() {
   plugin_events::reader::flushSession();
   std::string book;
@@ -862,13 +1004,20 @@ static bool deliverSleepPluginEvents() {
     plugin_events::drain(&renderer);
     return false;
   }
-  const WifiCredential* cred = sleepEventsNetwork(/*backOff=*/true);
-  if (cred == nullptr) return false;
+  if (!sleepEventsWantJoin(/*backOff=*/true)) return false;
   if (HalCapabilities::sendsSleepEventsFromCleanBoot()) return true;
+  PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::getPowerWakeHoldDuration(),
+                    releasedThroughout(HalGPIO::powerPinPressed, [](const unsigned long ms) { delay(ms); }));
   GUI.drawPopup(renderer, tr(STR_CONNECTING_SAVED_WIFI));
-  const bool joined = joinForSleepEvents(*cred) == SleepJoin::Connected;
-  plugin_events::noteSleepJoin(joined);
-  if (joined) plugin_events::drain(&renderer);
+  const SleepSend sent = joinAndSendSleepEvents(&renderer);
+  if (endSleepEventsWatch(sent.woken)) {
+    // The screen left closes as for a sleep (the reader saves its place), with its own restarts held off. A frame an
+    // earlier sleep left would be painted by the wake as if it were this page.
+    deepSleepInProgress = true;
+    activityManager.closeForRestart();
+    if (Storage.exists(SLEEP_FRAME_FILE)) Storage.remove(SLEEP_FRAME_FILE);
+    wakeFromSleepEvents(PowerWatch::verdict());
+  }
   return false;
 }
 
@@ -900,24 +1049,11 @@ static void askForSleepJoinNotice() {
   sleepJoinNoticeAsked = true;
   if (!plugin_events::sleepJoinNoticePending()) return;
   WIFI_STORE.loadFromFile();
-  const std::string text =
-      plugin_events::sleepJoinNotice(tr(STR_SLEEP_JOIN_FAILED), WIFI_STORE.getLastConnectedSsid().c_str());
+  // The last network forgotten, the sleeps tried the other saved ones: the first stands for them.
+  std::string ssid = WIFI_STORE.getLastConnectedSsid();
+  if (ssid.empty() && !WIFI_STORE.getCredentials().empty()) ssid = WIFI_STORE.getCredentials().front().ssid;
+  const std::string text = plugin_events::sleepJoinNotice(tr(STR_SLEEP_JOIN_FAILED), ssid.c_str());
   ToggleNotice::showMessage(text.c_str(), /*afterFrame=*/false, plugin_events::clearSleepJoinNotice);
-}
-
-// The refused presses the sleep-events boot has logged.
-static unsigned sleepEventsRefusalsLogged = 0;
-
-// Whether the power watch saw a press the wake gesture accepts. Asked by the join, and by the drain before each
-// request and at every wait of one. PowerWatch's timer judges the press as it happens, so one made while a request
-// blocks is not lost; a refused one is logged here, on the boot's own task.
-static bool sleepEventsWakePress() {
-  if (const unsigned refusals = PowerWatch::refusals(); refusals != sleepEventsRefusalsLogged) {
-    sleepEventsRefusalsLogged = refusals;
-    LOG_INF("PEVT", "power press refused during the events boot (%s)",
-            HalGPIO::wakeVerdictName(PowerWatch::lastRefusal()));
-  }
-  return PowerWatch::accepted();
 }
 
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
@@ -925,7 +1061,7 @@ static bool sleepEventsWakePress() {
 // restart stays up. Then on into the sleep, which draws that screen again only when a download replaced a file (a new
 // sleep image). Never returns.
 //
-// The device looks asleep meanwhile, for 10 s and more when the network is out of reach, and a slow server held it a
+// The device looks asleep meanwhile, for up to 20 s when no network answers, and a slow server held it a
 // minute, so the power button is watched throughout: a press the wake gesture accepts wakes it, as from deep sleep, and
 // cancels the request in flight, its TLS handshake included (a DNS lookup or a TCP connect under way ends first).
 // powerReleasedAtRestart: the button was up when the first pass restarted (sleepEventsPowerReleased); otherwise the
@@ -939,44 +1075,15 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
     PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::getPowerWakeHoldDuration(),
                       powerReleasedAtRestart);
     loadDeferredStores();
-    const WifiCredential* cred = sleepEventsNetwork(/*backOff=*/false);
-    if (cred != nullptr) {
-      switch (joinForSleepEvents(*cred, sleepEventsWakePress)) {
-        case SleepJoin::Connected: {
-          plugin_events::noteSleepJoin(true);
-          const plugin_events::DrainResult drained =
-              plugin_events::drain(nullptr, /*maxEvents=*/4, sleepEventsWakePress);
-          woken = drained.stopped;
-          downloaded = drained.downloads > 0;
-          break;
-        }
-        case SleepJoin::Woken:
-          // Not a try: the join was cut short.
-          woken = true;
-          break;
-        case SleepJoin::Failed:
-          plugin_events::noteSleepJoin(false);
-          break;
-      }
-    }
-    // A press after the last request, or while nothing was sent; one still being judged gets its verdict first.
-    if (!woken) {
-      PowerWatch::awaitVerdict();
-      woken = sleepEventsWakePress();
-    }
-    PowerWatch::stop();
+    SleepSend sent;
+    if (sleepEventsWantJoin(/*backOff=*/false)) sent = joinAndSendSleepEvents(/*toasts=*/nullptr);
+    downloaded = sent.downloaded;
+    woken = endSleepEventsWatch(sent.woken);
     if (woken) wakeVerdict = PowerWatch::verdict();
   }
+  if (woken) wakeFromSleepEvents(wakeVerdict);
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
-  if (woken) {
-    // As from deep sleep. Nothing is armed: setup() cleared the silent reboot, so the next boot is a plain software
-    // reset, which routes from what the first pass saved (the book's page or Home), and keeps the still-held button
-    // away from the event system (bootPowerReleasePending). The queue stays for the next connection.
-    LOG_INF("PEVT", "power press (%s) during the events boot: waking; the queue waits for the next connection",
-            HalGPIO::wakeVerdictName(wakeVerdict));
-    restartKeepingFlashArea();
-  }
   sleepEventsSent = downloaded ? SLEEP_EVENTS_SENT_DOWNLOADED : SLEEP_EVENTS_SENT_NO_DOWNLOAD;
   armSilentReboot(fromTimeout ? SILENT_REBOOT_TARGET_SLEEP_TIMEOUT : SILENT_REBOOT_TARGET_SLEEP);
   LOG_INF("PEVT", "events sent from a clean boot%s; on into the sleep",

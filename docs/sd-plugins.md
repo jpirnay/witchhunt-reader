@@ -417,13 +417,18 @@ this firmware cannot run has its queue removed.
 
 **When it is sent.** Whenever the reader joins Wi-Fi through its network picker
 (File Transfer's **Join a Network**, among others), and at sleep entry: over a
-connection that is up, or by joining the last network with its saved password
-when a queued event's handler says `"connect": true` (`sleep.enter` always
-does). The join waits 10 s at most, and not under 20 % battery; a failed join
-or request does not hold up the sleep, and the queue waits for the next
-connection. The join gives up once Wi-Fi reports the network missing three
-times in a row (about 7.3 s on the X3); a present network can miss a sweep or
-two before it joins. After 3 failed sleep joins in a row a sleep tries once
+connection that is up, or by joining a saved network when a queued event's
+handler says `"connect": true` (`sleep.enter` always does), and not under 20 %
+battery. It joins the last network first, for 10 s at most, and gives up once
+Wi-Fi reports it missing three times in a row (about 7.3 s on the X3); a present
+network can miss a sweep or two before it joins. If that fails and other networks
+are saved, it scans once and tries the saved ones it hears, strongest first, each
+for 10 s at most and all of it, the last network included, within 20 s. A scan
+does not name a hidden network, so a hidden one is joined only as the last
+network. A network joined this way becomes the last one, so only the first sleep
+in a new place takes longer. A failed join or request does not hold up the sleep,
+and the queue waits for the next connection; a sleep counts as one failed join
+only when no network could be joined. After 3 failed sleep joins in a row a sleep tries once
 an hour, or every 10th sleep where the clock did not keep time through the sleep
 (an X4 with Clock off wakes on the time saved before it), until a join succeeds or
 the reader is online on any network (any drain), and the next wake shows one
@@ -448,6 +453,11 @@ ends first. The cancelled event stays queued. A press still being judged when th
 events are done gets its verdict first. A press that begins while the sleep
 screen is still being drawn is the sleep press: it counts once it has been let go
 and pressed again.
+
+**The other boards** join before the sleep screen is drawn, under a popup. The
+power button is watched there too, once the sleep press has been let go: a press
+that the wake gesture accepts calls the sleep off, and the reader restarts into
+the book, or Home, as it wakes from sleep.
 
 **Trust.** A request, and any download with headers, needs a verified server
 certificate, since it carries the user's data; a plain download falls back as a

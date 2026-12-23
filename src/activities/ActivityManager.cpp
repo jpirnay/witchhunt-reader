@@ -758,6 +758,16 @@ void ActivityManager::goToSleep(bool fromTimeout) {
   sleepTransition = false;
 }
 
+void ActivityManager::closeForRestart() {
+  // Not by way of loop(): the reader's would first turn a page that fell due meanwhile, or start a sync job.
+  RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
+  exitActivity(lock);
+  while (!stackActivities.empty()) {
+    stackActivities.back()->onExit();
+    stackActivities.pop_back();
+  }
+}
+
 void ActivityManager::goToBoot() { replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput)); }
 
 void ActivityManager::goToFullScreenMessage(std::string message, EpdFontFamily::Style style) {

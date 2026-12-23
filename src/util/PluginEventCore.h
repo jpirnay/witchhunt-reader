@@ -62,7 +62,7 @@ struct Subscription {
 // dropped, so a wrong type cannot widen the filter to every book.
 bool parseSubscription(const std::string& json, Subscription& out);
 
-// The sleep join's record, kept in NVS by PluginEvents.cpp: a sleep joins the last network to send queued events, and
+// The sleep join's record, kept in NVS by PluginEvents.cpp: a sleep joins a saved network to send queued events, and
 // one that is out of reach would cost every sleep the whole join. After kSleepJoinFailuresBeforeBackoff failed joins in
 // a row a sleep tries once in kSleepJoinBackoffSeconds, or, on a clock that did not keep time through the sleeps (an X4
 // with Clock off), once in kSleepJoinBackoffSleeps sleeps, until a join or any drain succeeds.

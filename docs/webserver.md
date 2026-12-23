@@ -409,9 +409,9 @@ page keeps pictures small enough.
 **A picture fetched again and again** gets a small plugin of its own, which the page installs when you
 save: **Home screen picture 1** (or 2) on the [Plugins](#11-plugins) page, allowed to reach only that
 picture's site. For each one, choose when the reader fetches it: **Each time the reader goes to sleep**,
-or **After you close a book** (fetched at the next sleep). The reader then joins your last Wi-Fi network
-as it goes to sleep, as for any [plugin that acts while you read](#11-plugins), so going to sleep takes
-a few seconds longer. Saving fetches each picture once straight away. If a picture's server sends the
+or **After you close a book** (fetched at the next sleep). The reader then joins your last Wi-Fi network,
+or another saved one in range, as it goes to sleep, as for any
+[plugin that acts while you read](#11-plugins), so going to sleep takes a few seconds longer. Saving fetches each picture once straight away. If a picture's server sends the
 reader on to another site, the page asks whether to allow that site; that permission belongs to the
 picture's slot and is dropped when the slot changes to a source on another site. A picture plugin you
 switch off on the Plugins page stays off when you save again here: the reader does not fetch that
@@ -599,7 +599,7 @@ can. For writing your own, see [SD-card web plugins](./sd-plugins.md).
 to sleep: **KOSync Auto-push** sends your reading progress to a KOSync server, **Month Wallpaper** fetches a new sleep
 picture. The reader sends only to the sites such a plugin may reach: those it lists (**Reaches**) and those you
 approved when its card asked. It keeps what they want to send on the card and sends it whenever it joins Wi-Fi; at
-sleep it joins your last network for it (not under 20 % battery), so going to sleep takes a few seconds longer. On the
+sleep it joins your last network, or another saved one in range, for it (not under 20 % battery), so going to sleep takes a few seconds longer. On the
 X3 and X4 it shows the sleep screen first and restarts twice while it sends. Such a plugin's settings (a server, an
 account) are made on its card in the web interface. See [Events](./sd-plugins.md#events-the-reader-sends-a-plugins-requests).
 

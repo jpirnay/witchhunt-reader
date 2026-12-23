@@ -4,8 +4,8 @@
 
 #include "WakeGate.h"
 
-// The power-button watch of the X3/X4 sleep-events boot: a WakeWatch fed from an esp_timer every
-// WakeGate::POLL_INTERVAL_MS, so a press is judged as it happens while the boot blocks in a connect or a request.
+// The power-button watch while a sleep sends its plugin events: a WakeWatch fed from an esp_timer every
+// WakeGate::POLL_INTERVAL_MS, so a press is judged as it happens while the caller blocks in a connect or a request.
 // Without the timer (it could not be created) the pin is read whenever accepted() is asked, as the boot watched before.
 // The pin is read as setup()'s wake gate configured it (HalGPIO::startWakeGate()).
 namespace PowerWatch {
