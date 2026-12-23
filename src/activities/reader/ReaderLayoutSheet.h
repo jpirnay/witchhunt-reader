@@ -272,18 +272,18 @@ inline void drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& t
 
 // Where a tap fires the target drawn at `rect`, a part of `cell`. A cell at the side of the sheet takes the taps out to
 // the screen's edge: a touch driver reports a finger beside its calibrated range as the outermost pixel (the Murphy's
-// CHSC6x), and those missed [-] and [+] and closed the bars. A stepper's button, drawn narrower than a finger where the
-// row is low, grows to `minTouch` over the value beside it, which takes no taps.
+// CHSC6x), and those missed [-] and [+] and closed the bars. A stepper's buttons take half the cell each, label and
+// value included: with only the drawn [-] and [+] to hit, most of the cell did nothing.
 inline fui::Rect touchRect(const fui::Rect& rect, const fui::Rect& cell, const fui::Rect& sheet, const Metrics& m,
-                           const fui::Rect& screen, const int16_t minTouch) {
+                           const fui::Rect& screen) {
   int left = rect.x;
   int right = rect.right();
   if (rect.width < cell.width) {
-    const int width = std::max<int>(rect.width, std::min<int>(minTouch, cell.width / 2));
+    const int middle = cell.x + cell.width / 2;
     if (rect.x == cell.x) {
-      right = left + width;
+      right = middle;
     } else {
-      left = right - width;
+      left = middle;
     }
   }
   // The columns' widths are rounded down: the last one ends up to a column's rounding short of the inset.
@@ -307,8 +307,7 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
   Target all[kMaxTargets];
   const uint8_t count = targets(sheet, m, all);
   const auto hit = [&](const Target& button, const fui::Rect& cell) {
-    screen.frame().hit(touchRect(button.rect, cell, sheet, m, screen.frame().screen(), theme.minTouchSize),
-                       button.action, button.value);
+    screen.frame().hit(touchRect(button.rect, cell, sheet, m, screen.frame().screen()), button.action, button.value);
   };
   const auto focused = [&](const uint8_t index) { return model.focus == static_cast<int16_t>(index); };
 
