@@ -91,7 +91,7 @@ wait behind the whole novel's layout for everything past its first page (shown m
 start of the line alone gave 25 false chapters in a novel of 1,372, such as a line starting `第一回合`. So:
 - a unit other than `章` must be followed by the line's end, space, or the punctuation a title opens with, and an English
   number by that, a capital, a digit or a CJK character: not by a word in lower case;
-- the line is at most 80 columns, two for a wide character: 30 characters is too short for English titles;
+- the line is at most 80 columns, two for a wide character and none for a vowel mark: 30 characters is too short for English titles;
 - a Roman numeral is one as it is written, in one case: not `Book Mild` or `Chapter Did`. After a stop or a dash too, a
   word in lower case is text: `part I—though I say it`;
 - it does not end in a full stop, comma, semicolon or enumeration comma of CJK, or in an ASCII comma or semicolon. `？`,
@@ -165,6 +165,11 @@ The scan writes a language into `book.bin`, and `TypographyProfile::forLanguage`
 kana in the sample gives `ja`, mostly Hangul `ko`, Han `zh`, else none. A word of another script weighs as much as one
 character: by letters, the English licence outweighs a short Chinese story. For Chinese, counting characters unique to
 each script (这们说个 against 這們說個) gives `zh-Hans` or `zh-Hant`.
+
+The other scripts with fonts of their own get a language by script, counted in words, and in consonants for Burmese, which
+does not space its words: `he`, `my`, `und-Arab` (Arabic, Persian and Urdu look alike here), and for each Indic script its
+largest language, so Marathi reads as `hi` and Assamese as `bn`. As with CJK, 30% is enough, so a bilingual book of English
+and Arabic runs from right to left. Latin, Cyrillic, Greek and Thai text has no language, and so no hyphenation.
 
 `ReaderActivity`'s `hasEpubExtension` check before the load then covers `.txt`, and the regional font switch follows.
 

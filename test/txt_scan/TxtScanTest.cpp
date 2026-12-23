@@ -1,5 +1,7 @@
 // The pass over a plain text file (TxtScan): spines, titles, paragraph shape, language, and the counts of what is not
 // text. Every scan here runs with the bytes in chunks of 1, 7 and 4096, and must come out the same.
+#include <Epub/LanguageTag.h>
+#include <IndicScripts.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -301,6 +303,61 @@ TEST(TxtScan, Language) {
   // A word weighs as much as a character.
   EXPECT_STREQ(scan("這是他們說的話\n" + repeat("licence\n", 10)).result.language, "zh-Hant");
   EXPECT_STREQ(scan("這是他們說的話\n" + repeat("licence\n", 20)).result.language, "");
+}
+
+TEST(TxtScan, LanguagesOfOtherScripts) {
+  EXPECT_STREQ(scan("ירד גשם כל הלילה.").result.language, "he");
+  EXPECT_STREQ(scan("יָרַד גֶּשֶׁם").result.language, "he");
+  EXPECT_STREQ(scan("كان المطر ينزل.").result.language, "und-Arab");
+  EXPECT_STREQ(scan("باران می\u200Cبارید.").result.language, "und-Arab");
+  EXPECT_STREQ(scan("रात भर बारिश हुई ।").result.language, "hi");
+  EXPECT_STREQ(scan("সারা রাত বৃষ্টি হলো ।").result.language, "bn");
+  EXPECT_STREQ(scan("বৃষ্টি । । ।").result.language, "bn") << "the full stop is in the Devanagari block";
+  EXPECT_STREQ(scan("ਸਾਰੀ ਰਾਤ ਮੀਂਹ ਪਿਆ").result.language, "pa");
+  EXPECT_STREQ(scan("આખી રાત વરસાદ").result.language, "gu");
+  EXPECT_STREQ(scan("ରାତି ବର୍ଷା").result.language, "or");
+  EXPECT_STREQ(scan("இரவு மழை").result.language, "ta");
+  EXPECT_STREQ(scan("రాత్రి వర్షం").result.language, "te");
+  EXPECT_STREQ(scan("ರಾತ್ರಿ ಮಳೆ").result.language, "kn");
+  EXPECT_STREQ(scan("രാത്രി മഴ").result.language, "ml");
+  EXPECT_STREQ(scan("රෑ වැස්ස").result.language, "si");
+  EXPECT_STREQ(scan("တစ်ညလုံး မိုးရွာတယ်။").result.language, "my");
+  EXPECT_STREQ(scan("Всю ночь шёл дождь.").result.language, "");
+  EXPECT_STREQ(scan("ฝนตกทั้งคืน").result.language, "");
+
+  // A licence in English takes nothing away, a word in passing gives nothing.
+  EXPECT_STREQ(scan("ירד גשם כל הלילה\n" + repeat("licence\n", 9)).result.language, "he");
+  EXPECT_STREQ(scan("ירד גשם כל הלילה\n" + repeat("licence\n", 10)).result.language, "");
+  EXPECT_STREQ(scan("Shalom, שלום, is a word for peace.").result.language, "");
+  // Burmese is weighed by its consonants: here ten in one run of letters.
+  EXPECT_STREQ(scan("ကခဂဃငစဆဇဈည\n" + repeat("licence\n", 20)).result.language, "my");
+  // A joiner is inside its word: four words, of thirteen.
+  EXPECT_STREQ(
+      scan("می\u200Cبارید می\u200Cبارید می\u200Cبارید می\u200Cبارید\n" + repeat("licence\n", 10)).result.language, "");
+  // Of two, the one there is more of.
+  EXPECT_STREQ(scan("山中下雨 ירד גשם כל הלילה חזק").result.language, "he");
+  EXPECT_STREQ(scan("山中下雨了 ירד גשם").result.language, "zh");
+}
+
+// The font and the direction hang on these (SdCardFontSystem::setReaderLanguage, TypographyProfile::forLanguage).
+TEST(TxtScan, TheLayoutKnowsTheLanguages) {
+  EXPECT_TRUE(language_tag::isHebrewScript(scan("גשם").result.language));
+  EXPECT_TRUE(language_tag::isArabicScript(scan("مطر").result.language));
+  EXPECT_TRUE(language_tag::isMyanmarScript(scan("မိုး").result.language));
+  for (const indic::ScriptInfo& script : indic::SCRIPTS) {
+    std::string ka(3, '\0');
+    txtEncode(script.probe, ka.data());
+    EXPECT_EQ(language_tag::indicScriptOf(scan(ka).result.language), &script) << script.name;
+  }
+}
+
+TEST(TxtScan, VowelMarksTakeNoColumn) {
+  const std::string pointed = "יָרַד";  // three letters
+  EXPECT_EQ(scan(repeat(repeat(pointed + " ", 17) + "\n", 40)).result.shape, TxtShape::Wrapped);
+  EXPECT_EQ(scan(repeat(repeat(pointed + " ", 17) + "\n", 40)).result.lineColumns, 67);
+  EXPECT_EQ(txtColumns(0x064E), 0) << "an Arabic fatha";
+  EXPECT_EQ(txtColumns(0x0301), 0) << "a combining acute";
+  EXPECT_EQ(txtColumns(0x05BE), 1) << "a maqaf, which is no mark";
 }
 
 TEST(TxtScan, TheLanguageIsThatOfTheFirst64K) {

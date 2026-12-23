@@ -1,5 +1,6 @@
 #include "TxtHeading.h"
 
+#include <ArabicScripts.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -180,6 +181,13 @@ TxtLevel numberedKorean(Cursor c) {
 // characters of the words above.
 bool mayBegin(const uint32_t cp) { return isOneOf(U"第제序楔引前尾後后終终番bBcCpPeE", cp); }
 
+// The marks over and under a letter, which take no column: the combining accents, and the vowels of Hebrew and Arabic.
+bool isVowelMark(const uint32_t cp) {
+  if (cp < 0x0300) return false;
+  return cp <= 0x036F || (cp >= 0x0591 && cp <= 0x05BD) || cp == 0x05BF || cp == 0x05C1 || cp == 0x05C2 ||
+         cp == 0x05C4 || cp == 0x05C5 || cp == 0x05C7 || arabic::isMark(cp);
+}
+
 }  // namespace
 
 int txtColumns(const uint32_t cp) {
@@ -192,7 +200,7 @@ int txtColumns(const uint32_t cp) {
                                     {0xA960, 0xA97F},   {0xAC00, 0xD7A3},  {0xF900, 0xFAFF}, {0xFE10, 0xFE19},
                                     {0xFE30, 0xFE6F},   {0xFF01, 0xFF60},  {0xFFE0, 0xFFE6}, {0x1F300, 0x1F64F},
                                     {0x1F900, 0x1F9FF}, {0x20000, 0x3FFFD}};
-  if (cp < kWide[0].first) return 1;
+  if (cp < kWide[0].first) return isVowelMark(cp) ? 0 : 1;
   return std::any_of(std::begin(kWide), std::end(kWide),
                      [cp](const Range& range) { return cp >= range.first && cp <= range.last; })
              ? 2

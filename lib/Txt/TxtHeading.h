@@ -46,7 +46,7 @@ constexpr uint32_t txtShown(const uint32_t cp) {
   return cp == TxtUtf8::kBad || cp == 0xFFFE || cp == 0xFFFF ? 0xFFFD : cp;
 }
 
-// 2 for a character of East Asian Width W or F, else 1.
+// 2 for a character of East Asian Width W or F, 0 for a mark over or under a letter, else 1.
 int txtColumns(uint32_t cp);
 
 // Writes `cp` (valid) as UTF-8 to `out`, which holds four bytes; returns how many it took.
