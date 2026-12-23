@@ -272,7 +272,7 @@ For developers. Shipped in #574, alongside the heap fix of #569; the plan is `do
 
 Decided on 2026-10-28, after comparing with matcha-reader's dictionary support:
 
-- **EPUB books only:** word lookup is available in EPUB books (not `.txt`, `.md`, or `.xtc`).
+- **EPUB and TXT books only:** word lookup is available in the EPUB reader, which reads `.txt` too (not `.md` or `.xtc`).
 - **No automatic per-language dictionary switching or cross-dictionary fallback on a miss:** switching dictionaries manually (holding **Confirm** on the definition screen) is already fast and explicit.
 - **No dictionary format other than StarDict:** custom per-language formats (RAM-tier index, POS-checked Japanese deinflection, frequency-based Chinese segmentation) are out of scope for the flash budget.
 - **No sentence mining to Anki CSV:** out of scope.

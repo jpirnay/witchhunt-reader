@@ -92,20 +92,18 @@ EPUB processing is implemented in `lib/Epub/`.
 flowchart LR
     A[Select book] --> B[ReaderActivity]
     B --> C{Format}
-    C -->|EPUB| D[lib/Epub/Epub]
+    C -->|EPUB, TXT| D[lib/Epub/Epub]
     C -->|XTC| E[lib/Xtc reader]
-    C -->|TXT| F[lib/Txt + TxtReaderActivity]
     C -->|Markdown| M[lib/Md + MdReaderActivity]
-    D --> G[Parse OPF/TOC/CSS]
+    D --> G[Parse OPF/TOC/CSS, or scan the TXT]
     G --> H[Layout pages/sections]
     H --> I[Write section and metadata caches]
     I --> J[Render current page via GfxRenderer]
-    F --> L[LineReaderActivity / LineIndexBuild]
-    M --> L
+    M --> L[LineReaderActivity / LineIndexBuild]
     L --> J
 ```
 
-TXT (`TxtReaderActivity`) and Markdown (`MdReaderActivity`) share the resumable sliced line-index pipeline (`LineReaderActivity` / `LineIndexBuild`).
+A TXT is a book of the EPUB reader: `Epub` scans the file for its chapters where it would parse an OPF, and a section build writes a chapter's bytes as HTML where it would inflate a ZIP entry (`lib/Epub/Epub/TxtBook.h`, `lib/Txt`). Markdown (`MdReaderActivity`) has the resumable sliced line index (`LineReaderActivity` / `LineIndexBuild`).
 
 Why caching matters:
 
@@ -114,13 +112,13 @@ Why caching matters:
 
 ## Reader internals call graph
 
-This diagram zooms into the EPUB path to show the main control and data flow from activity entry to on-screen draw.
+This diagram zooms into the EPUB path, which a TXT takes too, to show the main control and data flow from activity entry to on-screen draw.
 
 ```mermaid
 flowchart TD
     A[ReaderActivity onEnter] --> B{File type}
-    B -->|EPUB| C[Create Epub object]
-    B -->|XTC/TXT/Markdown| Z[Use format-specific reader]
+    B -->|EPUB, TXT| C[Create Epub object]
+    B -->|XTC, Markdown| Z[Use format-specific reader]
 
     C --> D[Epub load]
     D --> E[Locate container and OPF]

@@ -133,7 +133,7 @@ ergonomic, and the swipe now accepts either direction.
 
 Next: carry the remaining count across the spine (for example, resolve a page offset once the new
 section has loaded), or declare the stop intended and say so in
-[Touch Gestures](../touch-gestures.md). Only the EPUB reader stops: the TXT, Markdown, XTC and line
+[Touch Gestures](../touch-gestures.md). Only the EPUB reader stops: the Markdown and XTC
 readers' `BTN_PAGE_*_10` handlers move a whole-document page index by ten and clamp.
 
 ## No tappable scroll bar on lists

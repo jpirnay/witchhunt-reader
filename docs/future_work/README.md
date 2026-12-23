@@ -42,7 +42,7 @@ make parallel PRs conflict: two PRs that each delete a neighbouring bullet edit 
 | [screen-layout.md](screen-layout.md) | Overlaps and layout arithmetic left from the header/body audit, cleanup |
 | [stem-fitter.md](stem-fitter.md) | The stem fitter's device checks: time per store miss on the C3, the look on the panels (camera A/B), B/W pages, synthetic bold and italic, the shaped scripts on a panel and the eight left unfitted, Latin outlier stems, a setting (decide) |
 | [test-suite.md](test-suite.md) | Host test suite: firmware paths with no host test, tests blind to corruption, goldens to extend, renames and moves, small cleanups from the second audit, the epub_optimizer sweep |
-| [txt-pipeline.md](txt-pipeline.md) | TXT on the EPUB pipeline and the browser converter to UTF-8: the scan, the HTML writer and the indent are done, the move to the pipeline is open; design, traps, order of work |
+| [txt-pipeline.md](txt-pipeline.md) | TXT on the EPUB pipeline and the browser converter to UTF-8: the move is done, the converter is open; design, traps |
 | [ui-languages-and-keyboards.md](ui-languages-and-keyboards.md) | Estonian as an interface language and a Vietnamese keyboard (both decide), a CJK keyboard |
 | [wifi-session-end.md](wifi-session-end.md) | Leaving a Wi-Fi screen without a restart on the PSRAM boards: PR 1 (#941), PR 2 (downloads), PR 3 (web server), and the PR 1 leftovers are merged and closed; remaining open items in [wifi-session-end/](wifi-session-end/) (`a-book-s-pack-offer-not-run-on-a-device.md`, `c3-network-tasks-before-the-framebuffers.md`, `detect-timezone-keeps-about-545-bytes-a-session.md`, `device-runs-left.md`, `the-28-byte-block-each-session-keeps.md`) |
 

@@ -58,9 +58,9 @@ between. Code that must never wait uses `RenderLock(RenderLock::Mode::Try)` and 
 A and B are *look-ahead* for a section that's already on screen. C is for the section you just
 navigated to and have nothing to read yet — so it has the highest priority.
 
-## TXT and Markdown index
+## Markdown index
 
-The line readers (`LineReaderActivity`) have no lanes, but their page index builds as C does, through the same gate
+The Markdown reader (`LineReaderActivity`) has no lanes, but its page index builds as C does, through the same gate
 (`ReaderBuildSlice::run`):
 - On the loop task, in `BG_BUILD_BUDGET_MS` slices (`LineIndexBuild::step`, the budget checked between pages), each
   under `RenderLock(RenderLock::Mode::Try)` and `HalPowerManager::Lock`. `serviceIndexBuild()` runs one per loop pass
