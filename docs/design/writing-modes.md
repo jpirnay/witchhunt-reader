@@ -102,7 +102,8 @@ Vertical text is a horizontal layout in the turned frame (step 3, #577); step 4 
   dot out of the cell. A line keeps its marks in the cache (`TextBlock::columnMarks`: Centred in the flags byte's bit 3,
   Mainland in the word count's bit 14). A3a reads that placed ink along the column, so a 、 or 。 that A3b pushed in (a
   narrowed box at a column's end, or before a closing bracket) keeps its ink inside its box. An upright ：； is most of
-  an em tall and is never narrowed (`ParsedText::applyPunctuationWidths`; CLREQ's fixed punctuation).
+  an em tall and is never narrowed in a Chinese column, nor are ！？ (`ParsedText::applyPunctuationWidths`; CLREQ's
+  fixed punctuation).
 - **Tate-chu-yoko** (step 4 PR 3): `text-combine-upright` is read, as a per-word flag.
 - **The page** (step 4 PR 1): widows and orphans are off and lone images are centred in a vertical section. The
   dictionary works on vertical pages (PR 4).

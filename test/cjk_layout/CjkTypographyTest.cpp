@@ -176,6 +176,62 @@ TEST(CjkPunctuationWidths, AJapaneseColumnSetsItsColonsAsALineDoes) {
     EXPECT_EQ(laidOut[0], laidOut[1]) << (hyphenation ? "greedy breaker" : "DP breaker");
   }
 }
+// ！？ are CLREQ's fixed punctuation down a Chinese column too. Across a line the Simplified Chinese table halves them
+// at its end (字字字字！ fits 45 px) and before 」 (字字？」字: 」 at 25, and ？, whose ink the shim centres, drawn
+// from 18 to centre it in its 5 px box); down a column they keep their em.
+TEST(CjkPunctuationWidths, AnExclamationOrQuestionMarkKeepsItsEmDownAChineseColumn) {
+  for (const char* mark : {"\xEF\xBC\x81", "\xEF\xBC\x9F"}) {  // ！ ？
+    for (const bool hyphenation : {false, true}) {
+      for (const bool vertical : {false, true}) {
+        const std::string where = std::string(vertical ? "vertical, " : "horizontal, ") +
+                                  (hyphenation ? "greedy breaker, " : "DP breaker, ") + mark;
+        ParsedText atEnd(false, hyphenation, aligned(CssTextAlign::Left));
+        atEnd.setTypography(withoutGrid("zh-CN"));
+        atEnd.setVertical(vertical);
+        atEnd.addWord((std::string("字字字字") + mark + "字字").c_str(), EpdFontFamily::REGULAR);
+        EXPECT_EQ(wordsOf(layout(atEnd, 45)), vertical ? (Words{{"字", "字", "字"}, {"字", mark, "字", "字"}})
+                                                       : (Words{{"字", "字", "字", "字", mark}, {"字", "字"}}))
+            << where;
+
+        ParsedText beforeBracket(false, hyphenation, aligned(CssTextAlign::Left));
+        beforeBracket.setTypography(withoutGrid("zh-CN"));
+        beforeBracket.setVertical(vertical);
+        beforeBracket.addWord((std::string("字字") + mark + "」字").c_str(), EpdFontFamily::REGULAR);
+        const auto lines = layout(beforeBracket, 400);
+        ASSERT_EQ(lines.size(), 1u) << where;
+        EXPECT_EQ(lines[0].xpos, vertical ? (X{0, 10, 20, 30, 40}) : (X{0, 10, 18, 25, 35})) << where;
+      }
+    }
+  }
+}
+// Mid-line push-in may take a quarter of a Traditional Chinese ？ across a line (字字？字字, 50 px, in 48 px); down a
+// column it takes none.
+TEST(CjkPunctuationWidths, PushInLeavesAColumnsQuestionMarkWhole) {
+  for (const bool vertical : {false, true}) {
+    ParsedText text(false, /*hyphenationEnabled=*/true, aligned(CssTextAlign::Left));
+    text.setTypography(withoutGrid("zh-TW"));
+    text.setVertical(vertical);
+    text.addWord("字字？字字", EpdFontFamily::REGULAR);
+    EXPECT_EQ(wordsOf(layout(text, 48)).size(), vertical ? 2u : 1u) << (vertical ? "vertical" : "horizontal");
+  }
+}
+// A Japanese column sets ！？ as a line does.
+TEST(CjkPunctuationWidths, AJapaneseColumnSetsItsQuestionMarksAsALineDoes) {
+  for (const char* text : {"字字字字？字字", "字字？」字"}) {
+    for (const bool hyphenation : {false, true}) {
+      std::vector<std::vector<Line>> laidOut;
+      for (const bool vertical : {false, true}) {
+        ParsedText paragraph(false, hyphenation, aligned(CssTextAlign::Left));
+        paragraph.setTypography(withoutGrid("ja"));
+        paragraph.setVertical(vertical);
+        paragraph.addWord(text, EpdFontFamily::REGULAR);
+        laidOut.push_back(layout(paragraph, 45));
+      }
+      ASSERT_EQ(wordsOf(laidOut[0]), wordsOf(laidOut[1])) << text << (hyphenation ? ", greedy" : ", DP");
+      for (size_t i = 0; i < laidOut[0].size(); ++i) EXPECT_EQ(laidOut[0][i].xpos, laidOut[1][i].xpos) << text;
+    }
+  }
+}
 TEST(CjkPunctuationWidths, JapaneseLetsAFullStopEndingALineStayFull) {
   // JLREQ: 。 at a line end is half or full, and full unless push-in needs it. The grid makes the line 40 px, and
   // 字字字字。 is 45 px even with 。 at half, so 字。 does not fit after 字字字.

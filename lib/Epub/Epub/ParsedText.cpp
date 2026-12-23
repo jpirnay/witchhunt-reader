@@ -2537,13 +2537,14 @@ void ParsedText::applyPunctuationWidths(const GfxRenderer& renderer, const int f
   };
 
   const auto table = typography_.punctuation;
-  // Down a Chinese column ：； stand upright, most of an em tall, and keep their em (CLREQ: fixed punctuation, "in
-  // vertical writing mode in Chinese Mainland, Hong Kong, and Taiwan"); narrowed, their ink would leave the box.
-  const bool uprightColons = vertical_ && typography_.columnMarks != ColumnMarks::Standard;
+  // Down a Chinese column ：；！？ keep their em (CLREQ: fixed punctuation, "in vertical writing mode in Chinese
+  // Mainland, Hong Kong, and Taiwan"). All four stand upright there, ：； most of an em tall; narrowed, their ink would
+  // leave the box or crowd the next character. A Japanese column sets them as a line does (JLREQ).
+  const bool fixedInColumn = vertical_ && typography_.columnMarks != ColumnMarks::Standard;
   for (size_t i = 0; i < count; ++i) {
     const auto mark = static_cast<Class>(marks[i]);
     if (mark == Class::None || mark == Class::IdeographicSpace || mark == Class::AmbiguousQuote) continue;
-    if (uprightColons && isColonOrSemicolon(singleCodepoint(i))) continue;
+    if (fixedInColumn && (mark == Class::Dividing || isColonOrSemicolon(singleCodepoint(i)))) continue;
     // An opening mark looks at the character before it, every other mark at the one after it; across a space there
     // is no neighbour.
     Class neighbour = Class::None;

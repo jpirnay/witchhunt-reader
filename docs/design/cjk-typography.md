@@ -108,8 +108,9 @@ is not part of A3.
     elsewhere half-width is allowed when needed. This is also the table for CJK punctuation met in a non-CJK book.
   - **Traditional Chinese (CLREQ):** punctuation glyphs are centred in their em, so everything stays full-width;
     it compresses (to 6 eighths, brackets 4) only when needed.
-  - **Both Chinese tables, down a column:** ：； stand upright there and keep their full width, at a column's end and
-    under push-in (CLREQ's fixed punctuation; [writing-modes.md](writing-modes.md), section 5).
+  - **Both Chinese tables, down a column:** ：；！？ stand upright there and keep their full width, at a column's end,
+    before another mark and under push-in (CLREQ's fixed punctuation; [writing-modes.md](writing-modes.md), section 5).
+    A Japanese column sets them as a line does.
   - **Japanese (JLREQ):** 。 stays full-width mid-line and may become half-width at a line end; a comma or closing
     bracket at a line end is half or full, nothing in between; ：； may halve; ？！ stay full-width; a quarter em is
     kept before an opening bracket and after a closing bracket.
