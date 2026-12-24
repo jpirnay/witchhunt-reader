@@ -49,7 +49,6 @@ int heroTextScale() { return PanelMetrics::COMPACT ? 2 : 3; }
 int heroIconScale() { return PanelMetrics::COMPACT ? 1 : 2; }
 
 constexpr const StrId* DAY_NAME_IDS = DateNames::kShortDays;
-constexpr const StrId* MONTH_NAME_IDS = DateNames::kShortMonths;
 
 void drawWeatherIcon(const GfxRenderer& renderer, const uint8_t* icon, const int x, const int y, const int scale) {
   WeatherDraw::drawIcon(renderer, icon, x, y, scale);
@@ -507,8 +506,7 @@ int WeatherActivity::drawPlaceAndDate(const int left, const int right, const int
   if (day > 0) {
     const struct tm t = localTime(day, weatherData.utcOffsetSeconds);
     char date[48];
-    snprintf(date, sizeof(date), "%s, %s %d", I18N.get(DAY_NAME_IDS[t.tm_wday]), I18N.get(MONTH_NAME_IDS[t.tm_mon]),
-             t.tm_mday);
+    DateNames::format(date, sizeof(date), t);
     renderer.drawText(HEADING_FONT_ID, right - renderer.getTextWidth(HEADING_FONT_ID, date), y, date);
     y += renderer.getLineHeight(HEADING_FONT_ID);
   }

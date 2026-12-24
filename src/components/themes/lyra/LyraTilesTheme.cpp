@@ -621,8 +621,7 @@ void LyraTilesTheme::drawClock(GfxRenderer& renderer, const Box& box) const {
     const time_t epoch = HalClock::now();
     struct tm t{};
     localtime_r(&epoch, &t);
-    snprintf(date, sizeof(date), "%s %d %s", I18N.get(DateNames::kShortDays[t.tm_wday]), t.tm_mday,
-             I18N.get(DateNames::kShortMonths[t.tm_mon]));
+    DateNames::format(date, sizeof(date), t);
   } else {
     snprintf(date, sizeof(date), "%s", tr(STR_CLOCK_NOT_SET));
   }
