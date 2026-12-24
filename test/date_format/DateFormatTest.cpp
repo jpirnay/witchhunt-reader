@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr DateFormat::Parts kDay{"Thu", 24, "Dec", 2026};
+constexpr DateFormat::Parts kDay{"Thu", 24, 12, "Dec", 2026};
 
 std::string filled(const char* format, const DateFormat::Parts& parts = kDay, const size_t size = 48) {
   std::vector<char> out(size, 'x');
@@ -50,21 +50,49 @@ size_t longest(const Strings& strings, const std::string& prefix) {
 }  // namespace
 
 TEST(DateFormat, PutsThePartsWhereTheFormatNamesThem) {
-  EXPECT_EQ(filled("{weekday} {day} {month}"), "Thu 24 Dec");
-  EXPECT_EQ(filled("{weekday}, {day}. {month} {year}"), "Thu, 24. Dec 2026");
-  EXPECT_EQ(filled("{year}. {month} {day}., {weekday}"), "2026. Dec 24., Thu");
+  EXPECT_EQ(filled("{weekday} {d} {month}"), "Thu 24 Dec");
+  EXPECT_EQ(filled("{weekday}, {d}.{m}.{year}"), "Thu, 24.12.2026");
+  EXPECT_EQ(filled("{year}-{mm}-{dd}, {weekday}"), "2026-12-24, Thu");
+}
+
+TEST(DateFormat, TwoDigitsOnlyWhereTheFormatAsksForThem) {
+  constexpr DateFormat::Parts newYear{"Fri", 1, 1, "Jan", 2027};
+  EXPECT_EQ(filled("{weekday}, {d}.{m}.{year}", newYear), "Fri, 1.1.2027");
+  EXPECT_EQ(filled("{weekday}, {dd}.{mm}.{year}", newYear), "Fri, 01.01.2027");
 }
 
 TEST(DateFormat, ANameItDoesNotKnowStaysAsText) {
-  EXPECT_EQ(filled("{wekday} {day} %s {"), "{wekday} 24 %s {");
-  EXPECT_EQ(filled("{{day}}"), "{24}");
+  EXPECT_EQ(filled("{wekday} {d} %s {"), "{wekday} 24 %s {");
+  EXPECT_EQ(filled("{{d}}"), "{24}");
   EXPECT_EQ(filled(""), "");
 }
 
 TEST(DateFormat, WhatDoesNotFitIsLeftOffAfterAWholeCharacter) {
-  EXPECT_EQ(filled("{weekday} {day} {month}", kDay, 8), "Thu 24 ");
-  EXPECT_EQ(filled("{weekday}", {"\xE5\x91\xA8\xE5\x9B\x9B", 1, "", 0}, 6), "\xE5\x91\xA8");
-  EXPECT_EQ(filled("{day}", kDay, 1), "");
+  EXPECT_EQ(filled("{weekday} {d} {month}", kDay, 8), "Thu 24 ");
+  EXPECT_EQ(filled("{weekday}", {"\xE5\x91\xA8\xE5\x9B\x9B", 1, 1, "", 0}, 6), "\xE5\x91\xA8");
+  EXPECT_EQ(filled("{d}", kDay, 1), "");
+}
+
+// What a reader of the language sees for 24 December 2026, without and with the year.
+TEST(DateFormat, TheLanguagesWriteTheirOwnShortDate) {
+  const struct {
+    const char* file;
+    const char* thisYear;
+    const char* withYear;
+  } cases[] = {
+      {"english", "Thu 24 Dec", "Thu 24 Dec 2026"},      {"german", "Do, 24.12.", "Do, 24.12.2026"},
+      {"french", "Jeu 24/12", "Jeu 24/12/2026"},         {"dutch", "Do 24-12", "Do 24-12-2026"},
+      {"swedish", "Tor 24/12", "Tor, 2026-12-24"},       {"lithuanian", "12-24, Kt", "2026-12-24, Kt"},
+      {"hungarian", "12. 24., Cs", "2026. 12. 24., Cs"}, {"polish", "Czw, 24.12", "Czw, 24.12.2026"},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.file);
+    const Strings strings = stringsOf(std::filesystem::path(TRANSLATIONS_DIR) / (std::string(c.file) + ".yaml"));
+    const DateFormat::Parts day{strings.at("STR_WEATHER_DAY_THU").c_str(), 24, 12,
+                                strings.at("STR_WEATHER_MONTH_DEC").c_str(), 2026};
+    EXPECT_EQ(filled(strings.at("STR_DATE_FORMAT").c_str(), day), c.thisYear);
+    EXPECT_EQ(filled(strings.at("STR_DATE_FORMAT_YEAR").c_str(), day), c.withYear);
+  }
 }
 
 // Every language names each part once, and its longest date fits the callers' 48 bytes.
@@ -85,11 +113,11 @@ TEST(DateFormat, EveryTranslationNamesItsPartsAndFits) {
       const std::string& format = strings.at(key);
       const bool withYear = std::string(key) == "STR_DATE_FORMAT_YEAR";
       EXPECT_EQ(countOf(format, "{weekday}"), 1u);
-      EXPECT_EQ(countOf(format, "{day}"), 1u);
-      EXPECT_EQ(countOf(format, "{month}"), 1u);
+      EXPECT_EQ(countOf(format, "{d}") + countOf(format, "{dd}"), 1u);
+      EXPECT_EQ(countOf(format, "{m}") + countOf(format, "{mm}") + countOf(format, "{month}"), 1u);
       EXPECT_EQ(countOf(format, "{year}"), withYear ? 1u : 0u);
       EXPECT_EQ(countOf(format, "{"), withYear ? 4u : 3u);
-      const DateFormat::Parts widest{weekday.c_str(), 28, month.c_str(), 2026};
+      const DateFormat::Parts widest{weekday.c_str(), 28, 12, month.c_str(), 2026};
       EXPECT_EQ(filled(format.c_str(), widest), filled(format.c_str(), widest, 200));
     }
   }

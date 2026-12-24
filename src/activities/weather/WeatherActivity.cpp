@@ -506,7 +506,9 @@ int WeatherActivity::drawPlaceAndDate(const int left, const int right, const int
   if (day > 0) {
     const struct tm t = localTime(day, weatherData.utcOffsetSeconds);
     char date[48];
-    DateNames::format(date, sizeof(date), t);
+    DateNames::formatToFit(date, sizeof(date), t, [&](const char* text) {
+      return renderer.getTextWidth(HEADING_FONT_ID, text) <= right - left;
+    });
     renderer.drawText(HEADING_FONT_ID, right - renderer.getTextWidth(HEADING_FONT_ID, date), y, date);
     y += renderer.getLineHeight(HEADING_FONT_ID);
   }

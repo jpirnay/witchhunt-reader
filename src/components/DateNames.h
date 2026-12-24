@@ -20,11 +20,19 @@ inline constexpr StrId kShortMonths[] = {
     StrId::STR_WEATHER_MONTH_JUL, StrId::STR_WEATHER_MONTH_AUG, StrId::STR_WEATHER_MONTH_SEP,
     StrId::STR_WEATHER_MONTH_OCT, StrId::STR_WEATHER_MONTH_NOV, StrId::STR_WEATHER_MONTH_DEC};
 
-// "Thu 24 Dec" as the language writes it, with the year when asked for.
-inline void format(char* out, const size_t size, const struct tm& date, const bool withYear = false) {
-  DateFormat::fill(
-      out, size, withYear ? tr(STR_DATE_FORMAT_YEAR) : tr(STR_DATE_FORMAT),
-      {I18N.get(kShortDays[date.tm_wday]), date.tm_mday, I18N.get(kShortMonths[date.tm_mon]), date.tm_year + 1900});
+// The date as the language writes a short one ("Thu 24 Dec", German "Do, 24.12."), with the year when
+// asked for.
+inline void format(char* out, const size_t size, const struct tm& date, const bool withYear) {
+  DateFormat::fill(out, size, withYear ? tr(STR_DATE_FORMAT_YEAR) : tr(STR_DATE_FORMAT),
+                   {I18N.get(kShortDays[date.tm_wday]), date.tm_mday, date.tm_mon + 1,
+                    I18N.get(kShortMonths[date.tm_mon]), date.tm_year + 1900});
+}
+
+// The date with its year, or without where `fits(out)` says there is no room for it.
+template <typename Fits>
+void formatToFit(char* out, const size_t size, const struct tm& date, const Fits& fits) {
+  format(out, size, date, true);
+  if (!fits(out)) format(out, size, date, false);
 }
 
 }  // namespace DateNames

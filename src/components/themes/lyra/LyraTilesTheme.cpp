@@ -617,18 +617,19 @@ void LyraTilesTheme::drawClock(GfxRenderer& renderer, const Box& box, const bool
   drawCardFrame(renderer, box, selected, kCardFrameWidth, kSelectedFrameWidth, kCornerRadius);
   char time[16];
   HalClock::formatTime(time, sizeof(time), !SETTINGS.clockFormat12h);  // "--:--" while the time is unknown
+  const int room = box.w - 2 * kWidgetPadding;
   char date[48];
   if (HalClock::isTimeOfDayKnown()) {
     const time_t epoch = HalClock::now();
     struct tm t{};
     localtime_r(&epoch, &t);
-    DateNames::format(date, sizeof(date), t);
+    DateNames::formatToFit(date, sizeof(date), t,
+                           [&](const char* text) { return renderer.getTextWidth(UI_10_FONT_ID, text) <= room; });
   } else {
     snprintf(date, sizeof(date), "%s", tr(STR_CLOCK_NOT_SET));
   }
   // The digits as large as the box allows: Weather's value face, three, two or one times.
   const int dateHeight = renderer.getLineHeight(UI_10_FONT_ID);
-  const int room = box.w - 2 * kWidgetPadding;
   int scale = 3;
   for (; scale > 1; --scale) {
     const TextScale ts = kTimes[scale - 1];

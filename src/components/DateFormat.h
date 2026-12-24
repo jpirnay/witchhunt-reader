@@ -12,12 +12,14 @@ namespace DateFormat {
 struct Parts {
   const char* weekday = "";
   int day = 0;
-  const char* month = "";
+  int month = 0;  // from 1
+  const char* monthName = "";
   int year = 0;
 };
 
-// Writes `format` to `out` with {weekday}, {day}, {month} and {year} filled in. What does not fit is
-// left off after a whole character; `out` is always terminated (size > 0).
+// Writes `format` to `out` with its parts filled in: {weekday}, {year}, {month} (its name), and the
+// day and the month as numbers, {d} and {m}, or {dd} and {mm} for two digits always. What does not
+// fit is left off after a whole character; `out` is always terminated (size > 0).
 void fill(char* out, size_t size, const char* format, const Parts& parts);
 
 }  // namespace DateFormat

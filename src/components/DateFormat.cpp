@@ -8,13 +8,20 @@ namespace DateFormat {
 void fill(char* out, const size_t size, const char* format, const Parts& parts) {
   if (size == 0) return;
   char day[12];
+  char day2[12];
+  char month[12];
+  char month2[12];
   char year[12];
   snprintf(day, sizeof(day), "%d", parts.day);
+  snprintf(day2, sizeof(day2), "%02d", parts.day);
+  snprintf(month, sizeof(month), "%d", parts.month);
+  snprintf(month2, sizeof(month2), "%02d", parts.month);
   snprintf(year, sizeof(year), "%d", parts.year);
   const struct {
     std::string_view name;
     std::string_view value;
-  } fields[] = {{"{weekday}", parts.weekday}, {"{day}", day}, {"{month}", parts.month}, {"{year}", year}};
+  } fields[] = {{"{weekday}", parts.weekday}, {"{d}", day},    {"{dd}", day2}, {"{m}", month}, {"{mm}", month2},
+                {"{month}", parts.monthName}, {"{year}", year}};
 
   size_t used = 0;
   // Copies `text`; false when it had to be cut.
