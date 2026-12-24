@@ -41,7 +41,10 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 142;  // v142: a vertical Chinese line keeps its ColumnMarks (Mainland in
+constexpr uint8_t SECTION_FILE_VERSION = 143;  // v143: a grid cell's first line takes no indent, and a word
+                                               // that no regular break fits is cut at the line's edge;
+                                               // one wider than its line stays split at a page's foot
+                                               // v142: a vertical Chinese line keeps its ColumnMarks (Mainland in
                                                // the word count's bit 14), its ：；！？ a full em; a bare zh
                                                // book's columns are set as Traditional Chinese
                                                // v141: Book's Style indents a Chinese paragraph by two ems where the

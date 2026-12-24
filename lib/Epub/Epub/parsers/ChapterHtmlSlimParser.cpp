@@ -2306,6 +2306,7 @@ TextBlock::ArenaRoom* ChapterHtmlSlimParser::lineRoom() {
 }
 
 void ChapterHtmlSlimParser::wireParagraphLines(ParsedText& text) {
+  text.setGridCell(false);
   text.setLineArena(buildArena_, lineRoom());
   text.setWordCache(&wordCache_);
   if (buildArena_) {
@@ -7582,6 +7583,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       bufCell.text->setLineArena(buildArena_, lineRoom());
       bufCell.text->setWordCache(&wordCache_);
       bufCell.text->setBeforeLineHook(nullptr);
+      bufCell.text->setGridCell(true);
       resolveBackupFont(*bufCell.text);
       bufCell.text->layoutAndExtractLines(
           renderer, fontId, renderInnerWidth,

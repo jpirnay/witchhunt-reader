@@ -77,7 +77,7 @@ SPINE 4 href=OEBPS/chapter5.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=70 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=VISIBLEFIVE
+      W x=0 s=0 z=100 t=VISIBLEFIVE
     CELL 1 hdr=0 span=1 lines=0
      CELLIMG w=40 h=60 src=<cache>/epub_<hash>/img_fd56321ddd246115.img
   IMG y=110 x=210 w=40 h=60 src=<cache>/epub_<hash>/img_87986c069f8b0903.img

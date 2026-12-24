@@ -152,6 +152,23 @@ TEST(ParagraphIndent, PreformattedTextTakesOnlyTheBooksIndent) {
   }
 }
 
+// A cell of a table grid: no indent under any setting, Book's Style included, unless its book sets one. The em Book's
+// Style gives other blocks left the first word of a narrow column no room.
+TEST(ParagraphIndent, AGridCellTakesOnlyTheBooksIndent) {
+  for (const Book& book : kBooks) {
+    for (const bool extraSpacing : {false, true}) {
+      IndentInputs in = bodyParagraph(book);
+      in.gridCell = true;
+      in.extraParagraphSpacing = extraSpacing;
+      const ResolvedIndent want = book.defined ? ResolvedIndent{book.px, true} : ResolvedIndent{0, false};
+      for (const uint8_t step : {kFixed[0], kFixed[1], kFixed[2], kFixed[3], kFixed[4], kFromBook}) {
+        expectIndent(resolveParagraphIndent(step, in, kEm), want,
+                     std::string(book.name) + ", step " + std::to_string(step) + (extraSpacing ? " spaced" : ""));
+      }
+    }
+  }
+}
+
 // A list item: Book's Style gives it one em where its book sets none; every fixed step drops that em, None to 2 em,
 // with Extra Paragraph Spacing on or off. An indent the book sets, zero, positive or hanging, stands under every step.
 TEST(ParagraphIndent, AFixedStepDropsAListItemsEmAndKeepsTheBooksIndent) {

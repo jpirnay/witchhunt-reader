@@ -2847,6 +2847,7 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
   in.bodyParagraph = !blockStyle.keepsBookIndent && !blockStyle.keepsSpaces;
   in.preformatted = blockStyle.preformatted || blockStyle.keepsSpaces;
   in.listItem = blockStyle.listItem;
+  in.gridCell = gridCell_;
   // An image or a drop cap beside the text already sets the paragraph apart.
   in.besideFloat = blockStyle.floatZoneCount > 0;
   in.extraParagraphSpacing = extraParagraphSpacing;
@@ -3063,10 +3064,10 @@ void ParsedText::computeHyphenatedLineBreaks(
         // Keep interWordGaps in sync: insert placeholder for the new remainder word.
         // The remainder is always the first word on the next line so this slot is never read.
         interWordGaps.insert(interWordGaps.begin() + currentIndex + 1, 0);
-        // A cut between Myanmar syllables is how a Burmese line ends, not a hyphenation: the page-bottom retry, which
-        // would set the phrase whole and leave the page's last line a phrase short, leaves it. So is a cut in kept
-        // text, which the retry would set whole, past the line's edge.
-        lineEndedWithHyphenation = !lineEndCut;
+        // What the page-bottom retry sets whole again. Not the line's first word: it was split because it is wider than
+        // the line, and whole it would run past the edge. Nor a cut between Myanmar syllables, which is how a Burmese
+        // line ends: without the phrase the page's last line would be a phrase short.
+        lineEndedWithHyphenation = !isFirstWord && !lineEndCut;
         splitPrefixIndex = static_cast<int>(currentIndex);
         splitNeedsInsertedHyphen = insertedHyphen;
         // Prefix now fits; append it to this line and move to next line
@@ -3167,7 +3168,7 @@ void ParsedText::computeHyphenatedLineBreaksFromIndex(
       if (availableWidth > 0 && hyphenateWordAtIndex(currentIndex, availableWidth, renderer, fontId, wordWidths,
                                                      allowFallbackBreaks, &insertedHyphen, &lineEndCut)) {
         interWordGaps.insert(interWordGaps.begin() + currentIndex + 1, 0);
-        lineEndedWithHyphenation = !lineEndCut;  // as in computeHyphenatedLineBreaks
+        lineEndedWithHyphenation = !isFirstWord && !lineEndCut;  // as in computeHyphenatedLineBreaks
         splitPrefixIndex = static_cast<int>(currentIndex);
         splitNeedsInsertedHyphen = insertedHyphen;
         lineWidth += spacing + wordWidths[currentIndex];
@@ -3299,7 +3300,9 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
                                           }),
                            hyphenatorBreaks.end());
   }
-  if (hangulBreaks.empty() && myanmarBreaks.empty() && hyphenatorBreaks.empty()) {
+  // Whether a word none of these breaks fits may be cut anywhere: only where it would run past the line's edge.
+  const bool cutsAnywhere = allowFallbackBreaks && !kept;
+  if (hangulBreaks.empty() && myanmarBreaks.empty() && hyphenatorBreaks.empty() && !cutsAnywhere) {
     return false;
   }
   // A shaped word's candidates are copied into one string (shapedPrefixWidth), grown here once to the word and a
@@ -3368,8 +3371,17 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   }
   chooseFrom(hyphenatorBreaks);
 
+  // The breaks above keep to the language's points and to its shortest parts, so on a line as narrow as a table's
+  // column none may fit ("Dehy-drated", "1,000"). Left whole, the word is drawn over the next cell. Cut it at the
+  // line's edge instead, as kept text is and as CSS's overflow-wrap does.
+  const bool cutAtEdge = chosenWidth < 0 && cutsAnywhere;
+  if (cutAtEdge) {
+    hyphenatorBreaks = Hyphenator::anywhereBreaks(word);
+    chooseFrom(hyphenatorBreaks);
+  }
+
   if (chosenWidth < 0) {
-    // No hyphenation point produced a prefix that fits in the remaining space.
+    // No break produced a prefix that fits in the remaining space.
     return false;
   }
   // The remainder's entry comes first, so the store stays in step with the words, for a split word that is not shaped
@@ -3419,11 +3431,11 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   // This lets the backtracking loop keep the entire prefix group ("200 Quadrat-") on one
   // line, while "kilometer" moves to the next line.
   // wordBoundaries[wordIndex] is intentionally left unchanged — the prefix keeps its original attachment.
-  // The remainder keeps the word's emphasis mark, combine request and kept white space. A cut in kept text leaves no
-  // space between the parts, should they share a line on a later pass.
+  // The remainder keeps the word's emphasis mark, combine request and kept white space. A cut at the line's edge, in
+  // kept text or as the last resort, leaves no space between the parts, should they share a line on a later pass.
   // The remainder is a piece of the parser's token, which the prefix counts (TokenBoundary::parserTokens).
   TokenBoundary::Boundary remainderBoundary =
-      TokenBoundary::withWordMarks(TokenBoundary::Boundary{false, kept}, wordBoundaries[wordIndex]);
+      TokenBoundary::withWordMarks(TokenBoundary::Boundary{false, kept || cutAtEdge}, wordBoundaries[wordIndex]);
   remainderBoundary.splitPart = true;
   wordBoundaries.insert(wordBoundaries.begin() + wordIndex + 1, remainderBoundary);
 
@@ -3462,7 +3474,7 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
     *outInsertedHyphen = chosenNeedsHyphen;
   }
   if (outLineEndCut) {
-    *outLineEndCut = chosenFrom == &myanmarBreaks || kept;
+    *outLineEndCut = chosenFrom == &myanmarBreaks;
   }
   return true;
 }

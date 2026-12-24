@@ -14,15 +14,15 @@ SPINE 0 href=OEBPS/text/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=58 hdr=0 cells=1
     CELL 0 hdr=0 span=1 lines=2
      LN words=10
-      W x=18 s=0 z=100 t=CELL
-      W x=72 s=0 z=100 t=Either
-      W x=137 s=0 z=100 t=the
-      W x=176 s=0 z=100 t=well
-      W x=217 s=0 z=100 t=was
-      W x=252 s=0 z=100 t=very
-      W x=297 s=0 z=100 t=deep,
-      W x=345 s=0 z=100 t=or
-      W x=373 s=0 z=100 t=she
+      W x=0 s=0 z=100 t=CELL
+      W x=56 s=0 z=100 t=Either
+      W x=123 s=0 z=100 t=the
+      W x=164 s=0 z=100 t=well
+      W x=207 s=0 z=100 t=was
+      W x=244 s=0 z=100 t=very
+      W x=291 s=0 z=100 t=deep,
+      W x=341 s=0 z=100 t=or
+      W x=371 s=0 z=100 t=she
       W x=411 s=0 z=100 t=fell
      LN words=2
       W x=0 s=0 z=100 t=very
