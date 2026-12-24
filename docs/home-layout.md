@@ -24,7 +24,7 @@ be written by hand. A missing or unreadable file gives the **Reader** layout, an
 | `book` | The book read last: cover, title, author, history, progress. Takes the height the other rows leave. | `"size": "compact"`: a fixed, smaller card |
 | `also` | The three books after it. Shown only alongside a **Large** book card that keeps 360 px beside it (omitted with a Compact or missing book card, and never on the Murphy M3). | |
 | `shortcut` | A tile that opens one place. | `"to"`: `library`, `stats`, `bookmarks`, `transfer`, `weather`, `recent` (the Library's Recent tab) |
-| `clock` | The time and date. | |
+| `clock` | The time and date. Opens Reading Stats. | |
 | `calendar` | The month, the days shaded by the time read on them. Opens Reading Stats. | |
 | `week` | The time read this week, by day across the screen; books finished and in progress; the streak. Opens Reading Stats. | |
 | `weather` | The last forecast the Weather screen fetched. Opens Weather. | |

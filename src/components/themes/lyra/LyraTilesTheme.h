@@ -59,7 +59,7 @@ class LyraTilesTheme : public LyraTheme {
                     const std::function<bool()>& storeCoverBuffer) const;
   void drawAlsoReading(GfxRenderer& renderer, const HomeTilesLayout::Box& row,
                        const std::vector<RecentBook>& recentBooks, int stripBooks, int selectorIndex) const;
-  void drawClock(GfxRenderer& renderer, const HomeTilesLayout::Box& box) const;
+  void drawClock(GfxRenderer& renderer, const HomeTilesLayout::Box& box, bool selected) const;
   void drawPicture(GfxRenderer& renderer, const HomeTilesLayout::Box& box, int picture) const;
   void drawCalendar(GfxRenderer& renderer, const HomeTilesLayout::Box& box, bool selected) const;
   void drawSummary(GfxRenderer& renderer, const HomeTilesLayout::Box& box, bool full, bool selected) const;

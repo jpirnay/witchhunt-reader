@@ -689,6 +689,23 @@ TEST(HomeWidgets, WidgetsThatOpenSomethingFollowTheMenuInNumberAndTheScreenInOrd
   EXPECT_EQ(HomeGridNav::step(g, 5, HomeGridNav::Move::Down).index, 1);
 }
 
+// The clock opens Reading Stats, so the selector stops on it; the picture beside it is passed over.
+TEST(HomeWidgets, TheClockIsChosenAndThePictureIsNot) {
+  const auto p = HomeTilesLayout::place({0, 0, 480, 760}, kTop, HomeTilesLayout::presets::dashboard(), 2);
+  Widget acts[6]{};
+  ASSERT_EQ(HomeTilesLayout::actions(p, acts, 6), 3);
+  EXPECT_EQ(acts[0], Widget::Clock);
+  EXPECT_EQ(acts[1], Widget::Summary);
+  EXPECT_EQ(acts[2], Widget::Shortcut);
+  // Selector: card 0, More 1, Settings 2, then clock 3, summary 4, Library 5.
+  const auto g = HomeTilesLayout::grid(p, 1, 2);
+  ASSERT_EQ(g.rowCount, 4);
+  EXPECT_EQ(g.count[1], 1);
+  EXPECT_EQ(HomeGridNav::next(g, 0, 1), 3);
+  EXPECT_EQ(HomeGridNav::next(g, 3, 1), 4);
+  EXPECT_EQ(HomeGridNav::step(g, 0, HomeGridNav::Move::Down).index, 3);
+}
+
 // Sideways the book card keeps the left column and the other widgets share the right one with the
 // bottom row; tiles there grow with the room, to their sideways cap.
 TEST(HomeWidgets, SidewaysTheCardTakesTheLeftColumn) {
