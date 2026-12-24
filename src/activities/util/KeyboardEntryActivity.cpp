@@ -12,6 +12,7 @@
 #include "KeyboardLayoutSet.h"
 #include "MappedInputManager.h"
 #include "PasswordMask.h"
+#include "TouchUi.h"
 #include "components/UITheme.h"
 #include "components/themes/HeaderLayout.h"
 #include "components/themes/PanelMetrics.h"
@@ -557,6 +558,7 @@ void KeyboardEntryActivity::loop() {
   int tx = 0;
   int ty = 0;
 
+#if CP_TOUCH_UI
   // The label beside a password shows or hides it. Asked before the field, which takes a tap beside its text as one
   // for the cursor.
   if (mappedInput.wasScreenTapped(tx, ty) && TapTargets::screenActions().hitTest(tx, ty) == PASSWORD_TOGGLE_TARGET) {
@@ -568,6 +570,7 @@ void KeyboardEntryActivity::loop() {
     requestUpdate();
     return;
   }
+#endif
 
   size_t touchedCursorPos = 0;
   if (mappedInput.wasScreenTapped(tx, ty) && cursorPositionFromPoint(tx, ty, touchedCursorPos)) {
