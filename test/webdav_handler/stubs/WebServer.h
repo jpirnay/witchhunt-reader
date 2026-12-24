@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <string>
 
@@ -59,7 +60,8 @@ class WebServer {
     const auto it = headers_.find(name);
     return it == headers_.end() ? String() : String(it->second.c_str());
   }
-  size_t clientContentLength() const { return 0; }
+  // 0 when the header is missing, as the framework's.
+  int clientContentLength() const { return std::atoi(header("Content-Length").c_str()); }
   NetworkClient& client() { return client_; }
 
   // As the framework's: %XX is a byte, '+' a space.

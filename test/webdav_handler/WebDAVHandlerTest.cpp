@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -92,6 +93,27 @@ class WebDAVHandlerTest : public ::testing::Test {
     handler.raw(server, server.uri(), raw);
     handler.handle(server, HTTP_PUT, server.uri());
     return server;
+  }
+
+  // A PUT without a Content-Length, `wire` on the connection behind its headers. The framework reads no body then:
+  // raw() is called for the start and the end only.
+  WebServer& putUnread(const char* uri, const char* transferEncoding, const std::string& wire) {
+    server.setRequest(HTTP_PUT, uri);
+    server.setHeader("Transfer-Encoding", transferEncoding);
+    server.client().receive(wire);
+    HTTPRaw raw;
+    raw.status = RAW_START;
+    handler.raw(server, server.uri(), raw);
+    raw.status = RAW_END;
+    handler.raw(server, server.uri(), raw);
+    handler.handle(server, HTTP_PUT, server.uri());
+    return server;
+  }
+
+  static std::string chunk(const std::string& bytes) {
+    char size[16];
+    std::snprintf(size, sizeof(size), "%zX\r\n", bytes.size());
+    return size + bytes + "\r\n";
   }
 
   static bool lists(const WebServer& s, const char* href) {
@@ -302,6 +324,55 @@ TEST_F(WebDAVHandlerTest, PutClearsTheBookCacheAndKeepsThePosition) {
     EXPECT_EQ(Storage.content(uri), "new") << uri;
     EXPECT_TRUE(onlyThePositionStays(uri)) << uri;
   }
+}
+
+// ── PUT with Transfer-Encoding: chunked ─────────────────────────────────────
+
+// The framework reads only a body with a Content-Length, and handed a chunked one over as empty: the empty file took
+// the book's place and the client was told that all was well.
+TEST_F(WebDAVHandlerTest, ChunkedPutWritesTheWholeBody) {
+  const std::string big(5000, 'x');  // more than one of raw()'s buffers
+  const std::string wire = chunk("first ") + "00a;name=value\r\n0123456789\r\n" + chunk(big) + "0\r\n\r\n";
+  EXPECT_EQ(putUnread("/Books/novel.epub", "chunked", wire).code, 204);
+  EXPECT_TRUE(Storage.content("/Books/novel.epub") == "first 0123456789" + big);
+  EXPECT_FALSE(Storage.exists("/Books/novel.epub.davtmp"));
+}
+
+TEST_F(WebDAVHandlerTest, ChunkedPutTakesTrailersAndAnyLetterCase) {
+  EXPECT_EQ(putUnread("/Books/new.epub", "Chunked", "3\r\nabc\r\n0\r\nX-Sum: 1\r\n\r\n").code, 201);
+  EXPECT_EQ(Storage.content("/Books/new.epub"), "abc");
+}
+
+TEST_F(WebDAVHandlerTest, ChunkedPutOfAnEmptyFile) {
+  EXPECT_EQ(putUnread("/Books/empty.txt", "chunked", "0\r\n\r\n").code, 201);
+  EXPECT_EQ(Storage.content("/Books/empty.txt"), "");
+}
+
+TEST_F(WebDAVHandlerTest, ChunkedPutCutShortKeepsTheOldFile) {
+  for (const char* wire : {"", "5", "5\r\nab", "5\r\nabcde", "5\r\nabcde\r\n", "5\r\nabcde\r\n0\r\n"}) {
+    EXPECT_EQ(putUnread("/Books/novel.epub", "chunked", wire).code / 100, 5) << wire;
+    EXPECT_EQ(Storage.content("/Books/novel.epub"), "novel bytes") << wire;
+    EXPECT_FALSE(Storage.exists("/Books/novel.epub.davtmp")) << wire;
+  }
+}
+
+TEST_F(WebDAVHandlerTest, ChunkedPutWithWrongFramingKeepsTheOldFile) {
+  for (const char* wire : {"\r\n0\r\n\r\n", "xyz\r\nabc\r\n0\r\n\r\n", "3\r\nabcdef\r\n0\r\n\r\n",
+                           "-3\r\nabc\r\n0\r\n\r\n", "100000003\r\nabc\r\n0\r\n\r\n"}) {
+    EXPECT_EQ(putUnread("/Books/novel.epub", "chunked", wire).code / 100, 5) << wire;
+    EXPECT_EQ(Storage.content("/Books/novel.epub"), "novel bytes") << wire;
+  }
+}
+
+// A body the reader cannot read is refused, never written as an empty file.
+TEST_F(WebDAVHandlerTest, PutInAnotherTransferEncodingIsRefused) {
+  EXPECT_EQ(putUnread("/Books/novel.epub", "gzip, chunked", "anything").code, 501);
+  EXPECT_EQ(Storage.content("/Books/novel.epub"), "novel bytes");
+}
+
+TEST_F(WebDAVHandlerTest, ChunkedPutToAProtectedPathIsRefused) {
+  EXPECT_EQ(putUnread("/.crosspoint/wifi.json", "chunked", chunk("x") + "0\r\n\r\n").code, 403);
+  EXPECT_NE(Storage.content("/.crosspoint/wifi.json"), "x");
 }
 
 TEST_F(WebDAVHandlerTest, CopyRefusesProtectedEnds) {

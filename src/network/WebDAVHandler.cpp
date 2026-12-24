@@ -7,6 +7,10 @@
 #include <Logging.h>
 #include <Memory.h>
 
+#include <algorithm>
+#include <charconv>
+#include <string_view>
+
 #include "BookCacheReset.h"
 #include "BookRelocation.h"
 #include "ChunkedResponse.h"
@@ -69,7 +73,12 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
   if (raw.status == RAW_START) {
     tolerateUploadStalls(server);
     _putPath = getRequestPath(server);
-    if (isProtectedPath(_putPath)) {
+    // WebServer reads a body by its Content-Length only. One sent in chunks instead, as curl does from a
+    // pipe, came through as empty, and the empty file took the book's place.
+    const String encoding = server.header("Transfer-Encoding");
+    _putChunked = encoding.equalsIgnoreCase("chunked") && server.clientContentLength() == 0;
+    _putEncodingUnsupported = !encoding.isEmpty() && !_putChunked;
+    if (_putEncodingUnsupported || isProtectedPath(_putPath)) {
       _putOk = false;
       return;
     }
@@ -104,15 +113,10 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
     LOG_DBG("DAV", "PUT START: %s", _putPath.c_str());
 
   } else if (raw.status == RAW_WRITE) {
-    if (_putFile && _putOk) {
-      HalSystem::feedWatchdog();
-      size_t written = _putFile.write(raw.buf, raw.currentSize);
-      if (written != raw.currentSize) {
-        _putOk = false;
-      }
-    }
+    writePut(raw);
 
   } else if (raw.status == RAW_END) {
+    if (_putChunked && !receiveChunkedPut(server.client(), raw)) _putOk = false;
     // close() writes the last cached sector and the directory entry: a failure there leaves the
     // upload cut short.
     if (_putFile && !_putFile.close()) _putOk = false;
@@ -131,6 +135,53 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
     Storage.remove(tempPath.c_str());
     _putOk = false;
   }
+}
+
+void WebDAVHandler::writePut(const HTTPRaw& raw) {
+  if (!_putFile || !_putOk) return;
+  HalSystem::feedWatchdog();
+  if (_putFile.write(raw.buf, raw.currentSize) != raw.currentSize) _putOk = false;
+}
+
+// Reads a body in chunks (RFC 9112, 7.1) off the connection, through `raw`'s buffer: a size in hex on a line, that many
+// bytes and a line end, until a size of 0; then trailer lines, up to an empty one. After a failed write, and for a path
+// that was refused, it still reads to the end, as WebServer does with a Content-Length, so the client gets the answer.
+// False when the body ends early or its framing is wrong. That such a body emptied the file: found through
+// matcha-reader PR #1139 (eszter007).
+bool WebDAVHandler::receiveChunkedPut(NetworkClient& client, HTTPRaw& raw) {
+  char* const buffer = reinterpret_cast<char*>(raw.buf);
+  std::string_view line;
+  // A line that a stall cut short has no CR at its end, one too long for the buffer fills it.
+  const auto readLine = [&] {
+    const size_t length = client.readBytesUntil('\n', buffer, sizeof(raw.buf));
+    if (length == 0 || length == sizeof(raw.buf) || buffer[length - 1] != '\r') return false;
+    line = std::string_view(buffer, length - 1);
+    return true;
+  };
+
+  for (;;) {
+    if (!readLine()) return false;
+    uint32_t left = 0;
+    const char* const lineEnd = line.data() + line.size();
+    const auto [sizeEnd, error] = std::from_chars(line.data(), lineEnd, left, 16);
+    if (error != std::errc() ||
+        (sizeEnd != lineEnd && std::string_view("; \t").find(*sizeEnd) == std::string_view::npos)) {
+      return false;
+    }
+    if (left == 0) break;
+    while (left > 0) {
+      raw.currentSize = client.readBytes(raw.buf, std::min<size_t>(left, sizeof(raw.buf)));
+      if (raw.currentSize == 0) return false;
+      left -= raw.currentSize;
+      raw.totalSize += raw.currentSize;
+      writePut(raw);
+    }
+    if (!readLine() || !line.empty()) return false;
+  }
+  do {
+    if (!readLine()) return false;
+  } while (!line.empty());
+  return true;
 }
 
 bool WebDAVHandler::handle(WebServer& server, HTTPMethod method, const String& uri) {
@@ -400,6 +451,11 @@ void WebDAVHandler::handlePut(WebServer& s) {
 
   if (isProtectedPath(path)) {
     s.send(403, "text/plain", "Forbidden");
+    return;
+  }
+
+  if (_putEncodingUnsupported) {
+    s.send(501, "text/plain", "Transfer-Encoding not supported");
     return;
   }
 
