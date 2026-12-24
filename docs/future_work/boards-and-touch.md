@@ -27,6 +27,38 @@ Drain per hour on battery was measured on neither the Murphy nor the X4 Pro, onl
 Where: `lib/hal/LightSleepGate.h`, `HalPowerManager::lightSleep()`, `HalGPIO::armTouchWake()`, the SDK's
 `FrontlightManager`. `CMD:LSLEEP` (`docs/serial-test-api.md`) runs it on a board that hangs on USB.
 
+## Card reads in light sleep on the SDMMC boards
+
+Open, untested: #1224 holds the SPI bus across each light-sleep slice, so a slice no longer stops the chip in the middle
+of an SD or panel transfer. In #1203 such a stop on an X4 broke a page read, and the reader's recovery switched Auto Turn
+off. Storage on the boards that mount their card over SDMMC (the X4 Pro, the Murphy M3, the BOOX Picco and the X4
+Classic) does not take that bus (`sdSharesDisplaySpiBus()` in `lib/hal/HalStorage.cpp`, the note in `HalSpiBus.h`). On
+those four a slice can still stop the chip during a card read that another task started. Their panel transfers are
+covered, because every `HalDisplay` entry point takes the bus on every board.
+
+What is known: the C3's failure came from its pads. Its prebuilt sdkconfig sets `CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND`,
+so card select and clock float while the chip sleeps. The S3's prebuilt sdkconfig leaves that option unset, so the pads
+keep their setting (the S3 envs link the prebuilt core; the core rebuild in `platformio.ini`, `[firmware_tuned]`, is C3
+only). Nobody has tested what an SDMMC transfer does when the chip stops in its middle for one slice (50 ms, or 250 ms
+where every input wakes the chip) and then resumes, and no user has reported a failure.
+
+Why it matters: the #1203 failure needs only a render pass that starts its page read during a slice. The #1203 test
+build on an X4 counted 216 such passes in 20 minutes of Auto Turn on battery. On 2.58, without the bus held, one of them
+broke the page read after three turns.
+
+Next: a device run first. Use an SDMMC board whose gates let it light-sleep (the Murphy declines while its light is lit,
+see "Light sleep with the frontlight" above). Run it on battery, because `lightSleep()` declines while USB is connected
+(`rejUsb`); the counts have to go to the card. Run Auto Turn at 10 s for 20 minutes or more, and count two things: the
+render passes that took their Lock during a slice (`currentLockMode != None` right after the slice in
+`HalPowerManager::lightSleep()`), and the page reads that failed (`[PGE] Deserialization failed`, `Page N load failed
+... evicting caches and reloading section`). If reads fail, the candidate fix is to try-take `storageMutex` beside the
+SPI bus in `lightSleep()` on the SDMMC boards. Every `HalFile` read and seek holds it (`HalStorage::StorageLock`), it
+exists on every board, and a try never waits, so the lock order (SPI outer, storage inner) is not at risk. It needs an
+accessor, because `storageMutex` and `StorageLock` are private to `HalStorage`.
+
+Where: `HalPowerManager::lightSleep()` (`lib/hal/HalPowerManager.cpp`), `HalStorage::StorageLock` and
+`sdSharesDisplaySpiBus()` (`lib/hal/HalStorage.cpp`), `lib/hal/HalSpiBus.h`.
+
 ## SD clock on the T5S3
 
 Open: `HalStorage::begin()` holds SD-over-SPI at 20 MHz on S3 boards whose card is on SPI and whose profile leaves
