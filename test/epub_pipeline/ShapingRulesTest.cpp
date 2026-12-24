@@ -58,6 +58,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <ostream>
 #include <set>
 #include <sstream>
@@ -152,7 +153,7 @@ void forEachLine(const Page& page, Visit&& visit) {
       for (const auto& cell : row.cells) {
         if (col >= columns) break;
         const int cellX = element->xPos +
-                          static_cast<int>(static_cast<uint32_t>(table.getTotalWidth()) * col / columns) +
+                          std::accumulate(table.getColumnWidths().begin(), table.getColumnWidths().begin() + col, 0) +
                           TABLE_CELL_PADDING;
         for (const auto& line : cell.lines) visit(*line, cellX);
         col = static_cast<uint8_t>(col + std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columns - col));
@@ -1333,7 +1334,7 @@ Book arabicBook(const char* label, const uint16_t viewportWidth) {
   book.minKeptApart = 12;
   book.minGluedToPunctuation = 30;
   book.minPastTheCap = 1;
-  book.consumed = 204;  // 200 of the stress paragraph's Allah splits and four of the book's cases
+  book.consumed = 205;  // 200 of the stress paragraph's Allah splits and five of the book's cases (the table's twice)
   book.minBesideDigits = 2;
   book.minRtlPairs = 30;
   // The paragraph of span-split ligatures passes the line pass's slots even at 460 px.

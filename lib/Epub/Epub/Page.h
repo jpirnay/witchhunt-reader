@@ -31,6 +31,8 @@ static constexpr uint8_t MAX_TABLE_COLS = 8;
 static constexpr uint16_t MAX_TABLE_ROWS = 48;
 static constexpr uint8_t TABLE_CELL_PADDING = 5;
 static constexpr uint16_t MIN_COL_INNER_WIDTH = 24;
+// A table's column widths in pixels, padding included, from the left; what is past its column count is 0.
+using TableColumnWidths = std::array<uint16_t, MAX_TABLE_COLS>;
 static constexpr uint8_t MAX_CELL_LINES = 64;
 // Cap on the rendered height of an in-cell graphic, so a single image never blows
 // a row past the viewport (which would force the paragraph fallback and drop it).
@@ -211,16 +213,21 @@ struct TableRow {
 
 class PageTableFragment final : public PageElement {
   uint8_t columnCount = 0;
+  TableColumnWidths columnWidths{};  // add up to totalWidth
   uint16_t totalWidth = 0;
   uint16_t totalHeight = 0;
   std::vector<TableRow> rows;
+
+  // Each column's left edge, and the table's right edge last, for the table drawn at drawX.
+  std::array<int, MAX_TABLE_COLS + 1> columnEdges(int drawX) const;
   bool hasBorder = true;
 
  public:
-  PageTableFragment(uint8_t colCount, uint16_t totalWidth, uint16_t totalHeight, std::vector<TableRow> rows,
-                    int16_t xPos, int16_t yPos, bool hasBorder = true)
+  PageTableFragment(uint8_t colCount, const TableColumnWidths& columnWidths, uint16_t totalWidth, uint16_t totalHeight,
+                    std::vector<TableRow> rows, int16_t xPos, int16_t yPos, bool hasBorder = true)
       : PageElement(xPos, yPos),
         columnCount(colCount),
+        columnWidths(columnWidths),
         totalWidth(totalWidth),
         totalHeight(totalHeight),
         rows(std::move(rows)),
@@ -234,6 +241,7 @@ class PageTableFragment final : public PageElement {
   uint16_t getTotalHeight() const { return totalHeight; }
   uint16_t getTotalWidth() const { return totalWidth; }
   uint8_t getColumnCount() const { return columnCount; }
+  const TableColumnWidths& getColumnWidths() const { return columnWidths; }
   bool getHasBorder() const { return hasBorder; }
   // Read-only view of the laid-out cells. Exists for the pipeline dump: without it no golden can
   // see table text, which is how a cell-truncation bug once survived a full corpus of goldens.

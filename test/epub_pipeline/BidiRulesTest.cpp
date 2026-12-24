@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -98,7 +99,7 @@ void forEachLine(const Page& page, Visit&& visit) {
       for (const auto& cell : row.cells) {
         if (col >= columns) break;
         const int cellX = element->xPos +
-                          static_cast<int>(static_cast<uint32_t>(table.getTotalWidth()) * col / columns) +
+                          std::accumulate(table.getColumnWidths().begin(), table.getColumnWidths().begin() + col, 0) +
                           TABLE_CELL_PADDING;
         for (const auto& line : cell.lines) visit(*line, cellX);
         col = static_cast<uint8_t>(col + std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columns - col));

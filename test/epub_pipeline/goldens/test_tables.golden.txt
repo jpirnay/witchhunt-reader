@@ -79,15 +79,15 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=96 s=0 z=100 t=1
    W x=108 s=0 z=100 t=row
  PAGE 1 elements=1 footnotes=0
-  TABLE y=0 x=0 w=460 h=732 cols=2 border=1 rows=1
+  TABLE y=0 x=0 w=460 h=732 cols=2 border=1 rows=1 widths=227,233
    ROW h=730 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=4
      LN words=5
       W x=0 s=0 z=100 t=This
-      W x=48 s=0 z=100 t=is
-      W x=78 s=0 z=100 t=one
-      W x=125 s=0 z=100 t=very
-      W x=177 s=0 z=100 t=long
+      W x=47 s=0 z=100 t=is
+      W x=76 s=0 z=100 t=one
+      W x=122 s=0 z=100 t=very
+      W x=173 s=0 z=100 t=long
      LN words=5
       W x=0 s=0 z=100 t=sentence.
       W x=95 s=0 z=100 t=It
@@ -96,10 +96,10 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
       W x=195 s=0 z=100 t=of
      LN words=5
       W x=0 s=0 z=100 t=the
-      W x=44 s=0 z=100 t=first
-      W x=100 s=0 z=100 t=cell
-      W x=147 s=0 z=100 t=of
-      W x=182 s=0 z=100 t=this
+      W x=43 s=0 z=100 t=first
+      W x=98 s=0 z=100 t=cell
+      W x=144 s=0 z=100 t=of
+      W x=178 s=0 z=100 t=this
      LN words=5
       W x=0 s=0 z=100 t=table.
       W x=62 s=0 z=100 t=It
@@ -109,51 +109,51 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
     CELL 1 hdr=0 span=1 lines=30
      LN words=5
       W x=0 s=0 z=100 t=This
-      W x=43 s=0 z=100 t=is
-      W x=68 s=0 z=100 t=the
-      W x=109 s=0 z=100 t=second
-      W x=175 s=0 z=100 t=cell.
+      W x=44 s=0 z=100 t=is
+      W x=70 s=0 z=100 t=the
+      W x=112 s=0 z=100 t=second
+      W x=179 s=0 z=100 t=cell.
      LN words=4
       W x=0 s=0 z=100 t=It
-      W x=27 s=0 z=100 t=will
-      W x=65 s=0 z=100 t=probably
-      W x=140 s=0 z=100 t=overflow
+      W x=28 s=0 z=100 t=will
+      W x=67 s=0 z=100 t=probably
+      W x=143 s=0 z=100 t=overflow
      LN words=4
       W x=0 s=0 z=100 t=into
-      W x=60 s=0 z=100 t=the
-      W x=112 s=0 z=100 t=next
-      W x=170 s=0 z=100 t=page.
+      W x=61 s=0 z=100 t=the
+      W x=114 s=0 z=100 t=next
+      W x=173 s=0 z=100 t=page.
      LN words=3
       W x=0 s=0 z=100 t=Lorem
       W x=84 s=0 z=100 t=ipsum
       W x=159 s=0 z=100 t=dolor
      LN words=3
       W x=0 s=0 z=100 t=sit
-      W x=50 s=0 z=100 t=amet,
-      W x=124 s=0 z=100 t=consetetur
+      W x=51 s=0 z=100 t=amet,
+      W x=126 s=0 z=100 t=consetetur
      LN words=4
       W x=0 s=0 z=100 t=sadipscing
-      W x=92 s=0 z=100 t=elitr,
-      W x=149 s=0 z=100 t=sed
-      W x=182 s=0 z=100 t=diam
+      W x=93 s=0 z=100 t=elitr,
+      W x=151 s=0 z=100 t=sed
+      W x=185 s=0 z=100 t=diam
      LN words=3
       W x=0 s=0 z=100 t=nonumy
-      W x=87 s=0 z=100 t=eirmod
-      W x=164 s=0 z=100 t=tempor
+      W x=89 s=0 z=100 t=eirmod
+      W x=168 s=0 z=100 t=tempor
      LN words=4
       W x=0 s=0 z=100 t=invidunt
-      W x=91 s=0 z=100 t=ut
-      W x=128 s=0 z=100 t=labore
-      W x=200 s=0 z=100 t=et
+      W x=92 s=0 z=100 t=ut
+      W x=130 s=0 z=100 t=labore
+      W x=203 s=0 z=100 t=et
      LN words=3
       W x=0 s=0 z=100 t=dolore
-      W x=73 s=0 z=100 t=magna
-      W x=144 s=0 z=100 t=aliquyam
+      W x=75 s=0 z=100 t=magna
+      W x=148 s=0 z=100 t=aliquyam
      LN words=4
       W x=0 s=0 z=100 t=erat,
-      W x=53 s=0 z=100 t=sed
-      W x=85 s=0 z=100 t=diam
-      W x=127 s=0 z=100 t=voluptua.
+      W x=54 s=0 z=100 t=sed
+      W x=87 s=0 z=100 t=diam
+      W x=130 s=0 z=100 t=voluptua.
      LN words=5
       W x=0 s=0 z=100 t=At
       W x=29 s=0 z=100 t=vero
@@ -162,61 +162,61 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
       W x=152 s=0 z=100 t=accusam
      LN words=4
       W x=0 s=0 z=100 t=et
-      W x=37 s=0 z=100 t=justo
-      W x=104 s=0 z=100 t=duo
-      W x=153 s=0 z=100 t=dolores
+      W x=38 s=0 z=100 t=justo
+      W x=106 s=0 z=100 t=duo
+      W x=156 s=0 z=100 t=dolores
      LN words=5
       W x=0 s=0 z=100 t=et
-      W x=29 s=0 z=100 t=ea
-      W x=60 s=0 z=100 t=rebum.
-      W x=124 s=0 z=100 t=Stet
-      W x=175 s=0 z=100 t=clita
+      W x=30 s=0 z=100 t=ea
+      W x=62 s=0 z=100 t=rebum.
+      W x=127 s=0 z=100 t=Stet
+      W x=179 s=0 z=100 t=clita
      LN words=4
       W x=0 s=0 z=100 t=kasd
-      W x=49 s=0 z=100 t=gubergren,
-      W x=153 s=0 z=100 t=no
-      W x=188 s=0 z=100 t=sea
+      W x=50 s=0 z=100 t=gubergren,
+      W x=155 s=0 z=100 t=no
+      W x=191 s=0 z=100 t=sea
      LN words=3
       W x=0 s=0 z=100 t=takimata
-      W x=101 s=0 z=100 t=sanctus
-      W x=191 s=0 z=100 t=est
+      W x=103 s=0 z=100 t=sanctus
+      W x=195 s=0 z=100 t=est
      LN words=4
       W x=0 s=0 z=100 t=Lorem
-      W x=68 s=0 z=100 t=ipsum
-      W x=127 s=0 z=100 t=dolor
-      W x=193 s=0 z=100 t=sit
+      W x=69 s=0 z=100 t=ipsum
+      W x=129 s=0 z=100 t=dolor
+      W x=196 s=0 z=100 t=sit
      LN words=4
       W x=0 s=0 z=100 t=amet.
-      W x=60 s=0 z=100 t=Lorem
-      W x=120 s=0 z=100 t=ipsum
-      W x=171 s=0 z=100 t=dolor
+      W x=61 s=0 z=100 t=Lorem
+      W x=122 s=0 z=100 t=ipsum
+      W x=174 s=0 z=100 t=dolor
      LN words=3
       W x=0 s=0 z=100 t=sit
-      W x=50 s=0 z=100 t=amet,
-      W x=124 s=0 z=100 t=consetetur
+      W x=51 s=0 z=100 t=amet,
+      W x=126 s=0 z=100 t=consetetur
      LN words=4
       W x=0 s=0 z=100 t=sadipscing
-      W x=92 s=0 z=100 t=elitr,
-      W x=149 s=0 z=100 t=sed
-      W x=182 s=0 z=100 t=diam
+      W x=93 s=0 z=100 t=elitr,
+      W x=151 s=0 z=100 t=sed
+      W x=185 s=0 z=100 t=diam
      LN words=3
       W x=0 s=0 z=100 t=nonumy
-      W x=87 s=0 z=100 t=eirmod
-      W x=164 s=0 z=100 t=tempor
+      W x=89 s=0 z=100 t=eirmod
+      W x=168 s=0 z=100 t=tempor
      LN words=4
       W x=0 s=0 z=100 t=invidunt
-      W x=91 s=0 z=100 t=ut
-      W x=128 s=0 z=100 t=labore
-      W x=200 s=0 z=100 t=et
+      W x=92 s=0 z=100 t=ut
+      W x=130 s=0 z=100 t=labore
+      W x=203 s=0 z=100 t=et
      LN words=3
       W x=0 s=0 z=100 t=dolore
-      W x=73 s=0 z=100 t=magna
-      W x=144 s=0 z=100 t=aliquyam
+      W x=75 s=0 z=100 t=magna
+      W x=148 s=0 z=100 t=aliquyam
      LN words=4
       W x=0 s=0 z=100 t=erat,
-      W x=53 s=0 z=100 t=sed
-      W x=85 s=0 z=100 t=diam
-      W x=127 s=0 z=100 t=voluptua.
+      W x=54 s=0 z=100 t=sed
+      W x=87 s=0 z=100 t=diam
+      W x=130 s=0 z=100 t=voluptua.
      LN words=5
       W x=0 s=0 z=100 t=At
       W x=29 s=0 z=100 t=vero
@@ -225,28 +225,28 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
       W x=152 s=0 z=100 t=accusam
      LN words=4
       W x=0 s=0 z=100 t=et
-      W x=37 s=0 z=100 t=justo
-      W x=104 s=0 z=100 t=duo
-      W x=153 s=0 z=100 t=dolores
+      W x=38 s=0 z=100 t=justo
+      W x=106 s=0 z=100 t=duo
+      W x=156 s=0 z=100 t=dolores
      LN words=5
       W x=0 s=0 z=100 t=et
-      W x=29 s=0 z=100 t=ea
-      W x=60 s=0 z=100 t=rebum.
-      W x=124 s=0 z=100 t=Stet
-      W x=175 s=0 z=100 t=clita
+      W x=30 s=0 z=100 t=ea
+      W x=62 s=0 z=100 t=rebum.
+      W x=127 s=0 z=100 t=Stet
+      W x=179 s=0 z=100 t=clita
      LN words=4
       W x=0 s=0 z=100 t=kasd
-      W x=49 s=0 z=100 t=gubergren,
-      W x=153 s=0 z=100 t=no
-      W x=188 s=0 z=100 t=sea
+      W x=50 s=0 z=100 t=gubergren,
+      W x=155 s=0 z=100 t=no
+      W x=191 s=0 z=100 t=sea
      LN words=3
       W x=0 s=0 z=100 t=takimata
-      W x=101 s=0 z=100 t=sanctus
-      W x=191 s=0 z=100 t=est
+      W x=103 s=0 z=100 t=sanctus
+      W x=195 s=0 z=100 t=est
      LN words=4
       W x=0 s=0 z=100 t=Lorem
-      W x=68 s=0 z=100 t=ipsum
-      W x=127 s=0 z=100 t=dolor
-      W x=193 s=0 z=100 t=sit
+      W x=69 s=0 z=100 t=ipsum
+      W x=129 s=0 z=100 t=dolor
+      W x=196 s=0 z=100 t=sit
      LN words=1
       W x=0 s=0 z=100 t=amet.

@@ -321,7 +321,7 @@ SPINE 2 href=OEBPS/chapter3.xhtml pages=2 truncated=0 cssFallback=0
    W x=18 s=0 z=100 t=c6
   LINE y=694 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c7
-  TABLE y=718 x=0 w=460 h=36 cols=8 border=1 rows=1
+  TABLE y=718 x=0 w=460 h=36 cols=8 border=1 rows=1 widths=222,34,34,34,34,34,34,34
    ROW h=34 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
@@ -352,7 +352,7 @@ SPINE 2 href=OEBPS/chapter3.xhtml pages=2 truncated=0 cssFallback=0
    W x=18 s=0 z=100 t=Closing
    W x=92 s=0 z=100 t=text.
 SPINE 3 href=OEBPS/chapter4.xhtml pages=1 truncated=0 cssFallback=0
- PAGE 0 elements=24 footnotes=0
+ PAGE 0 elements=8 footnotes=0
   LINE y=9 x=0 align=2 mult=1.600 hfid=0 words=6
    W x=35 s=1 z=100 t=Ch
    W x=83 s=1 z=100 t=4:
@@ -403,70 +403,90 @@ SPINE 3 href=OEBPS/chapter4.xhtml pages=1 truncated=0 cssFallback=0
    W x=89 s=0 z=100 t=on
    W x=118 s=0 z=100 t=any
    W x=155 s=0 z=100 t=device.
-  LINE y=190 x=0 align=0 mult=1.000 hfid=0 words=4
-   W x=18 s=0 z=100 t=Talli0000
-   W x=140 s=0 z=100 t=Talli0001
-   W x=256 s=0 z=100 t=Talli0002
-   W x=373 s=0 z=100 t=Talli0003
-  LINE y=214 x=0 align=0 mult=1.000 hfid=0 words=4
-   W x=0 s=0 z=100 t=Talli0004
-   W x=122 s=0 z=100 t=Talli0005
-   W x=245 s=0 z=100 t=Talli0006
-   W x=369 s=0 z=100 t=Talli0007
-  LINE y=238 x=0 align=0 mult=1.000 hfid=0 words=5
-   W x=0 s=0 z=100 t=Talli0008
-   W x=96 s=0 z=100 t=Talli0009
-   W x=193 s=0 z=100 t=Talli0010
-   W x=289 s=0 z=100 t=Talli0011
-   W x=379 s=0 z=100 t=Talli0012
-  LINE y=262 x=0 align=0 mult=1.000 hfid=0 words=5
-   W x=0 s=0 z=100 t=Talli0013
-   W x=92 s=0 z=100 t=Talli0014
-   W x=185 s=0 z=100 t=Talli0015
-   W x=279 s=0 z=100 t=Talli0016
-   W x=374 s=0 z=100 t=Talli0017
-  LINE y=286 x=0 align=0 mult=1.000 hfid=0 words=5
-   W x=0 s=0 z=100 t=Talli0018
-   W x=92 s=0 z=100 t=Talli0019
-   W x=185 s=0 z=100 t=Talli0020
-   W x=284 s=0 z=100 t=Talli0021
-   W x=377 s=0 z=100 t=Talli0022
-  LINE y=310 x=0 align=0 mult=1.000 hfid=0 words=5
-   W x=0 s=0 z=100 t=Talli0023
-   W x=92 s=0 z=100 t=Talli0024
-   W x=185 s=0 z=100 t=Talli0025
-   W x=279 s=0 z=100 t=Talli0026
-   W x=374 s=0 z=100 t=Talli0027
-  LINE y=334 x=0 align=0 mult=1.000 hfid=0 words=5
-   W x=0 s=0 z=100 t=Talli0028
-   W x=92 s=0 z=100 t=Talli0029
-   W x=185 s=0 z=100 t=Talli0030
-   W x=284 s=0 z=100 t=Talli0031
-   W x=377 s=0 z=100 t=Talli0032
-  LINE y=358 x=0 align=0 mult=1.000 hfid=0 words=5
-   W x=0 s=0 z=100 t=Talli0033
-   W x=92 s=0 z=100 t=Talli0034
-   W x=185 s=0 z=100 t=Talli0035
-   W x=279 s=0 z=100 t=Talli0036
-   W x=374 s=0 z=100 t=Talli0037
-  LINE y=382 x=0 align=0 mult=1.000 hfid=0 words=2
-   W x=0 s=0 z=100 t=Talli0038
-   W x=86 s=0 z=100 t=Talli0039
-  LINE y=406 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=18 s=0 z=100 t=c1
-  LINE y=430 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=18 s=0 z=100 t=c2
-  LINE y=454 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=18 s=0 z=100 t=c3
-  LINE y=478 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=18 s=0 z=100 t=c4
-  LINE y=502 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=18 s=0 z=100 t=c5
-  LINE y=526 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=18 s=0 z=100 t=c6
-  LINE y=550 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=18 s=0 z=100 t=c7
-  TABLE y=574 x=0 w=460 h=36 cols=8 border=1 rows=1
+  TABLE y=190 x=0 w=460 h=527 cols=8 border=1 rows=2 widths=222,34,34,34,34,34,34,34
+   ROW h=490 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=20
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0000
+      W x=122 s=0 z=100 t=Talli0001
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0002
+      W x=117 s=0 z=100 t=Talli0003
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0004
+      W x=119 s=0 z=100 t=Talli0005
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0006
+      W x=121 s=0 z=100 t=Talli0007
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0008
+      W x=116 s=0 z=100 t=Talli0009
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0010
+      W x=116 s=0 z=100 t=Talli0011
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0012
+      W x=111 s=0 z=100 t=Talli0013
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0014
+      W x=113 s=0 z=100 t=Talli0015
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0016
+      W x=115 s=0 z=100 t=Talli0017
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0018
+      W x=110 s=0 z=100 t=Talli0019
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0020
+      W x=117 s=0 z=100 t=Talli0021
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0022
+      W x=112 s=0 z=100 t=Talli0023
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0024
+      W x=114 s=0 z=100 t=Talli0025
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0026
+      W x=116 s=0 z=100 t=Talli0027
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0028
+      W x=111 s=0 z=100 t=Talli0029
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0030
+      W x=118 s=0 z=100 t=Talli0031
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0032
+      W x=113 s=0 z=100 t=Talli0033
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0034
+      W x=115 s=0 z=100 t=Talli0035
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0036
+      W x=117 s=0 z=100 t=Talli0037
+     LN words=2
+      W x=0 s=0 z=100 t=Talli0038
+      W x=86 s=0 z=100 t=Talli0039
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=c1
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=c2
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=c3
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=c4
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=c5
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=c6
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=c7
    ROW h=34 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
@@ -492,7 +512,7 @@ SPINE 3 href=OEBPS/chapter4.xhtml pages=1 truncated=0 cssFallback=0
     CELL 7 hdr=0 span=1 lines=1
      LN words=1
       W x=0 s=0 z=100 t=e7
-  LINE y=611 x=0 align=0 mult=1.000 hfid=0 words=2
+  LINE y=718 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=Closing
    W x=92 s=0 z=100 t=text.
 SPINE 4 href=OEBPS/chapter5.xhtml pages=4 truncated=0 cssFallback=0
@@ -1397,7 +1417,7 @@ SPINE 5 href=OEBPS/chapter6.xhtml pages=3 truncated=0 cssFallback=0
    W x=98 s=0 z=100 t=Bulk70037
    W x=197 s=0 z=100 t=Bulk70038
    W x=290 s=0 z=100 t=Bulk70039
-  TABLE y=480 x=0 w=460 h=36 cols=8 border=1 rows=1
+  TABLE y=480 x=0 w=460 h=36 cols=8 border=1 rows=1 widths=58,58,58,58,57,57,57,57
    ROW h=34 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=1
      LN words=1

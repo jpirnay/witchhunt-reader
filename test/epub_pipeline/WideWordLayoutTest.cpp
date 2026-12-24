@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -57,11 +58,12 @@ struct WideWordLayout : testing::Test {
           for (const auto& element : page.elements) {
             if (element->getTag() != TAG_PageTable) continue;
             const auto& table = static_cast<const PageTableFragment&>(*element);
-            const int column = table.getTotalWidth() / table.getColumnCount();
             for (const auto& row : table.getRows()) {
+              const uint16_t* column = table.getColumnWidths().data();
               for (const auto& cell : row.cells) {
                 LaidOutCell out;
-                out.innerWidth = cell.colSpan * column - 2 * TABLE_CELL_PADDING;
+                out.innerWidth = std::accumulate(column, column + cell.colSpan, 0) - 2 * TABLE_CELL_PADDING;
+                column += cell.colSpan;
                 for (const auto& line : cell.lines) {
                   std::string text;
                   for (uint16_t w = 0; w < line->wordCount(); ++w) {
@@ -118,12 +120,13 @@ TEST_F(WideWordLayout, ACutCellKeepsItsWholeText) {
 
 // The regular cuts come first, with their hyphen; a word no such cut fits is cut where the line ends, without one.
 TEST_F(WideWordLayout, ATableCellCutsAtAHyphenationPointWhereOneFits) {
-  const std::vector<LaidOutCell> wide = appendixB(528);  // 56 px inside: "Dehy-" is 49
+  // The other seven columns take 355 px.
+  const std::vector<LaidOutCell> wide = appendixB(421);  // 56 px inside: "Dehy-" is 49
   const LaidOutCell* cell = find(wide, "Dehydrated onions");
   ASSERT_NE(cell, nullptr);
   EXPECT_EQ(cell->lines, (std::vector<std::string>{"Dehy-", "drated", "oni-", "ons"}));
 
-  const std::vector<LaidOutCell> narrow = appendixB(460);  // 47 px inside: "Dehy" is 40
+  const std::vector<LaidOutCell> narrow = appendixB(412);  // 47 px inside: "Dehy" is 40
   cell = find(narrow, "Dehydrated onions");
   ASSERT_NE(cell, nullptr);
   EXPECT_EQ(cell->lines.front(), "Dehy");

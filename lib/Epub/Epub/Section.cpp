@@ -41,7 +41,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 144;  // v144: the header records codeStyle; Frame annotations
+constexpr uint8_t SECTION_FILE_VERSION = 145;  // v145: a table's columns are as wide as their text needs, and
+                                               // its fragment carries their widths;
+                                               // v144: the header records codeStyle; Frame annotations
                                                // v143: a grid cell's first line takes no indent, and a word
                                                // that no regular break fits is cut at the line's edge;
                                                // one wider than its line stays split at a page's foot
@@ -1160,6 +1162,51 @@ constexpr size_t PAGE_WRITE_BUFFER_BYTES = 2048;
 constexpr bool kPoolInRegion = false;
 #endif
 
+namespace {
+// What a build's parser was fed, on the card: runBuildParse notes each piece before it hands it over.
+class FedFile final : public SourceAhead {
+ public:
+  // The next `size` bytes fed are those from `at` on in `file`.
+  void feeding(FsFile& file, const uint32_t at, const size_t size) {
+    if (run_.file != &file || at != run_.shift + fed_) {
+      before_ = run_;
+      run_ = {&file, fed_, at - fed_};
+    }
+    fed_ += static_cast<uint32_t>(size);
+  }
+  // From the run of pieces being fed, or from the one before it: a start tag is reported with the first bytes after it,
+  // which in a page preview come from elsewhere (readPreviewSource). Reads on in the file, not in what was fed.
+  int read(const uint32_t at, uint8_t* out, const size_t size) override {
+    if (!moved_) {
+      from_ = at >= run_.begin ? run_ : before_;
+      if (from_.file == nullptr || at < from_.begin) return -1;
+      resumeAt_ = from_.file->position();
+      moved_ = true;
+    }
+    return from_.file->seek(from_.shift + at) ? from_.file->read(out, size) : -1;
+  }
+  bool resume() override {
+    if (!moved_) return true;
+    moved_ = false;
+    return from_.file->seek(resumeAt_);
+  }
+
+ private:
+  // Bytes fed one after the other that stand so in the file.
+  struct Run {
+    FsFile* file = nullptr;
+    uint32_t begin = 0;  // its first byte's place among those fed
+    uint32_t shift = 0;  // from there to its place in the file, modulo 2^32
+  };
+  Run run_;
+  Run before_;
+  Run from_;  // the one read() was first asked for since the last resume()
+  uint32_t fed_ = 0;
+  size_t resumeAt_ = 0;
+  bool moved_ = false;
+};
+}  // namespace
+
 // Live state of an in-progress section build. Holds exactly the locals that span build
 // phases. Held by Section as a
 // unique_ptr so its address (and thus visitor's completePageFn lut capture) is stable
@@ -1215,6 +1262,7 @@ struct Section::BuildState {
   // The pool's scope in the arena, when it is there (the arena rewinds newest-first, and the build gives back
   // everything it took): below chunkBlock, so released after it.
   BuildArena::Block tocPoolBlock;
+  FedFile fed;  // the visitor's to read ahead in
   std::unique_ptr<ChapterHtmlSlimParser> visitor;
   // Live ZIP-side state of the parse, created on the first runBuildParse call and
   // released the moment the compressed stream is exhausted. zip must outlive reader
@@ -1789,6 +1837,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   // Only the lent framebuffer region has room for the parser's SAX state (~10 KB) on top of the
   // build's own use; the owned heap arena is 10 KB in total and would just move the block.
   if (st.region()) st.visitor->setBuildArena(st.region());
+  st.visitor->setSourceAhead(&st.fed);
   // The book's language decides its typography (TypographyProfile.h): hyphenation patterns, CJK punctuation widths,
   // the CJK grid.
   const TypographyProfile typography = TypographyProfile::forLanguage(epub->getLanguage());
@@ -2209,6 +2258,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
             continue;
           }
           const int got = carry.file.read(st.chunkBuf, std::min<size_t>(left, PARSE_CHUNK_BYTES));
+          if (got > 0) st.fed.feeding(carry.file, carry.begin + carry.fed, static_cast<size_t>(got));
           if (got <= 0 || st.visitor->write(st.chunkBuf, static_cast<size_t>(got)) != static_cast<size_t>(got)) {
             LOG_ERR("SCT", "spine=%d: carrying %d failed (%d)", spineIndex, carry.spine, 1);
             streamFailed = true;
@@ -2223,6 +2273,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 #ifdef BENCH_EXTRACT_PROFILE
         const int64_t tr = esp_timer_get_time();
 #endif
+        const auto pieceAt = static_cast<uint32_t>(st.tempFile.position());
         int n = preview_ != nullptr ? readPreviewSource(st) : st.tempFile.read(st.chunkBuf, PARSE_CHUNK_BYTES);
 #ifdef BENCH_EXTRACT_PROFILE
         sdReadUs += static_cast<uint32_t>(esp_timer_get_time() - tr);
@@ -2261,6 +2312,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 #ifdef BENCH_EXTRACT_PROFILE
         const int64_t tv = esp_timer_get_time();
 #endif
+        st.fed.feeding(st.tempFile, pieceAt, static_cast<size_t>(n));
         const size_t wrote = st.visitor->write(st.chunkBuf, static_cast<size_t>(n));
         if (startCarry && wrote == static_cast<size_t>(n)) {
           st.visitor->beginCarried();

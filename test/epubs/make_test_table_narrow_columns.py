@@ -3,11 +3,12 @@
 
 The two tables of Appendix B of Theodore Roosevelt's "Through the Brazilian
 Wilderness" (1914): the daily ration (eight columns) and the analysis of matte
-(five). A grid gives every column the same width, so the ration's first column
-is far narrower than "Gingersnaps" or "Dehydrated". Such a word stayed whole and
-was drawn over the cells to its right: a cell's first line began one em in, which
-left its first word no room for any cut, and a word whose hyphenation points all
-came too late was not cut at all.
+(five). A grid once gave every column the same width, which made the ration's
+first column far narrower than "Gingersnaps" or "Dehydrated". Such a word stayed
+whole and was drawn over the cells to its right: a cell's first line began one em
+in, which left its first word no room for any cut, and a word whose hyphenation
+points all came too late was not cut at all. Now such a word is cut, and a column
+is as wide as its text needs; on a narrow page these tables still need more.
 
 Some editions print these tables as pictures; the text here was typed from them.
 

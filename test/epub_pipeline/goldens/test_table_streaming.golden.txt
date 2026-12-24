@@ -38,19 +38,19 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
    W x=437 s=0 z=100 t=as
   LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=paragraphs.
-  TABLE y=210 x=0 w=460 h=84 cols=2 border=1 rows=1
+  TABLE y=210 x=0 w=460 h=84 cols=2 border=1 rows=1 widths=236,224
    ROW h=82 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=3
      LN words=4
       W x=0 s=0 z=100 t=Outer
-      W x=64 s=0 z=100 t=cell
-      W x=116 s=0 z=100 t=before
-      W x=188 s=0 z=100 t=the
+      W x=66 s=0 z=100 t=cell
+      W x=120 s=0 z=100 t=before
+      W x=194 s=0 z=100 t=the
      LN words=4
       W x=0 s=0 z=100 t=nesting
-      W x=76 s=0 z=100 t=point.
-      W x=140 s=0 z=100 t=This
-      W x=182 s=0 z=100 t=text
+      W x=78 s=0 z=100 t=point.
+      W x=144 s=0 z=100 t=This
+      W x=188 s=0 z=100 t=text
      LN words=3
       W x=0 s=0 z=100 t=is
       W x=21 s=0 z=100 t=buffered
@@ -58,17 +58,17 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
     CELL 1 hdr=0 span=1 lines=3
      LN words=4
       W x=0 s=0 z=100 t=Second
-      W x=68 s=0 z=100 t=outer
-      W x=127 s=0 z=100 t=cell,
-      W x=178 s=0 z=100 t=also
-     LN words=4
+      W x=66 s=0 z=100 t=outer
+      W x=123 s=0 z=100 t=cell,
+      W x=172 s=0 z=100 t=also
+     LN words=3
       W x=0 s=0 z=100 t=buffered
-      W x=77 s=0 z=100 t=before
-      W x=137 s=0 z=100 t=the
-      W x=174 s=0 z=100 t=inner
-     LN words=2
-      W x=0 s=0 z=100 t=table
-      W x=52 s=0 z=100 t=appears.
+      W x=100 s=0 z=100 t=before
+      W x=183 s=0 z=100 t=the
+     LN words=3
+      W x=0 s=0 z=100 t=inner
+      W x=51 s=0 z=100 t=table
+      W x=103 s=0 z=100 t=appears.
   LINE y=294 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=18 s=0 z=100 t=Inner
    W x=72 s=0 z=100 t=cell
@@ -149,7 +149,7 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
    W x=68 s=0 z=100 t=block
    W x=116 s=0 z=100 t=layout.
 SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
- PAGE 0 elements=22 footnotes=0
+ PAGE 0 elements=23 footnotes=0
   LINE y=54 x=0 align=2 mult=2.000 hfid=0 words=3
    W x=44 s=1 z=100 t=Rowspan
    W x=204 s=1 z=100 t=and
@@ -174,31 +174,30 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=196 s=0 z=100 t=that
    W x=246 s=0 z=100 t=declares
    W x=323 s=0 z=100 t=it.
-  TABLE y=234 x=0 w=460 h=84 cols=2 border=1 rows=1
-   ROW h=82 hdr=0 cells=2
-    CELL 0 hdr=0 span=1 lines=3
-     LN words=3
-      W x=0 s=0 z=100 t=Plain
-      W x=80 s=0 z=100 t=cell
-      W x=147 s=0 z=100 t=buffered
+  TABLE y=234 x=0 w=460 h=60 cols=2 border=1 rows=1 widths=267,193
+   ROW h=58 hdr=0 cells=2
+    CELL 0 hdr=0 span=1 lines=2
      LN words=4
-      W x=0 s=0 z=100 t=before
-      W x=72 s=0 z=100 t=the
-      W x=121 s=0 z=100 t=rowspan
-      W x=203 s=0 z=100 t=is
-     LN words=1
-      W x=0 s=0 z=100 t=seen.
+      W x=0 s=0 z=100 t=Plain
+      W x=64 s=0 z=100 t=cell
+      W x=115 s=0 z=100 t=buffered
+      W x=203 s=0 z=100 t=before
+     LN words=4
+      W x=0 s=0 z=100 t=the
+      W x=37 s=0 z=100 t=rowspan
+      W x=107 s=0 z=100 t=is
+      W x=128 s=0 z=100 t=seen.
     CELL 1 hdr=0 span=1 lines=2
-     LN words=5
+     LN words=4
       W x=0 s=0 z=100 t=Another
       W x=76 s=0 z=100 t=plain
       W x=126 s=0 z=100 t=cell
       W x=166 s=0 z=100 t=in
-      W x=189 s=0 z=100 t=the
-     LN words=2
-      W x=0 s=0 z=100 t=first
-      W x=49 s=0 z=100 t=row.
-  LINE y=318 x=0 align=0 mult=1.000 hfid=0 words=10
+     LN words=3
+      W x=0 s=0 z=100 t=the
+      W x=37 s=0 z=100 t=first
+      W x=86 s=0 z=100 t=row.
+  LINE y=294 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=18 s=0 z=100 t=This
    W x=57 s=0 z=100 t=cell
    W x=97 s=0 z=100 t=spans
@@ -209,15 +208,15 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=340 s=0 z=100 t=the
    W x=377 s=0 z=100 t=switch
    W x=433 s=0 z=100 t=to
-  LINE y=342 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=318 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=streaming.
-  LINE y=366 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=342 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=18 s=0 z=100 t=Cell
    W x=61 s=0 z=100 t=beside
    W x=114 s=0 z=100 t=the
    W x=151 s=0 z=100 t=spanning
    W x=234 s=0 z=100 t=cell.
-  LINE y=390 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=366 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=18 s=0 z=100 t=Cell
    W x=61 s=0 z=100 t=in
    W x=84 s=0 z=100 t=the
@@ -227,7 +226,7 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=244 s=0 z=100 t=the
    W x=281 s=0 z=100 t=span
    W x=325 s=0 z=100 t=above.
-  LINE y=414 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=390 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=Now
    W x=32 s=0 z=100 t=a
    W x=51 s=0 z=100 t=table
@@ -238,29 +237,29 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=319 s=0 z=100 t=the
    W x=357 s=0 z=100 t=grid
    W x=397 s=0 z=100 t=layout
-  LINE y=438 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=414 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=supports.
-  LINE y=480 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=456 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c1
-  LINE y=504 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=480 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c2
-  LINE y=528 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=504 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c3
-  LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=528 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c4
-  LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c5
-  LINE y=600 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c6
-  LINE y=624 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=600 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c7
-  LINE y=648 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=624 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c8
-  LINE y=672 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=648 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c9
-  LINE y=696 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=672 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c10
-  LINE y=720 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=696 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=18 s=0 z=100 t=Second
    W x=89 s=0 z=100 t=row
    W x=127 s=0 z=100 t=first
@@ -269,60 +268,60 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=291 s=0 z=100 t=arrives
    W x=367 s=0 z=100 t=after
    W x=428 s=0 z=100 t=the
- PAGE 1 elements=14 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=720 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=column
    W x=66 s=0 z=100 t=limit
    W x=113 s=0 z=100 t=has
    W x=152 s=0 z=100 t=already
    W x=224 s=0 z=100 t=been
    W x=265 s=0 z=100 t=exceeded.
-  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=4
+ PAGE 1 elements=13 footnotes=0
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=second
    W x=177 s=0 z=100 t=cell.
-  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=third
    W x=165 s=0 z=100 t=cell.
-  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=fourth
    W x=184 s=0 z=100 t=cell.
-  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=fifth
    W x=169 s=0 z=100 t=cell.
-  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=sixth
    W x=165 s=0 z=100 t=cell.
-  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=seventh
    W x=193 s=0 z=100 t=cell.
-  LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=eighth
    W x=181 s=0 z=100 t=cell.
-  LINE y=192 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=ninth
    W x=171 s=0 z=100 t=cell.
-  LINE y=216 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=192 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=tenth
    W x=173 s=0 z=100 t=cell.
-  LINE y=258 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=234 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=A
    W x=14 s=0 z=100 t=colspan
    W x=86 s=0 z=100 t=table
@@ -333,14 +332,14 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=315 s=0 z=100 t=grid,
    W x=362 s=0 z=100 t=to
    W x=390 s=0 z=100 t=confirm
-  LINE y=282 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=258 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=the
    W x=37 s=0 z=100 t=non-
    W x=80 s=0 z=100 t=streaming
    W x=172 s=0 z=100 t=path
    W x=218 s=0 z=100 t=is
    W x=239 s=0 z=100 t=untouched.
-  TABLE y=324 x=0 w=460 h=71 cols=2 border=1 rows=2
+  TABLE y=300 x=0 w=460 h=71 cols=2 border=1 rows=2
    ROW h=34 hdr=1 cells=1
     CELL 0 hdr=1 span=2 lines=1
      LN words=4
@@ -359,7 +358,7 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
       W x=0 s=0 z=100 t=Body
       W x=43 s=0 z=100 t=cell
       W x=83 s=0 z=100 t=two.
-  LINE y=395 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=371 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=Closing
    W x=74 s=0 z=100 t=text
    W x=116 s=0 z=100 t=after

@@ -254,11 +254,11 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=2 truncated=0 cssFallback=0
     WD t=הדוקנ
    W x=408 s=0 z=100 t=•
    O order=1,0
-  TABLE y=518 x=0 w=460 h=71 cols=3 border=1 rows=2
+  TABLE y=518 x=0 w=460 h=71 cols=3 border=1 rows=2 widths=154,153,153
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=125 s=0 z=100 t=ג1
+      W x=126 s=0 z=100 t=ג1
        WD t=1ג
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
@@ -271,7 +271,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=124 s=0 z=100 t=ג2
+      W x=125 s=0 z=100 t=ג2
        WD t=2ג
     CELL 1 hdr=0 span=1 lines=1
      LN words=1

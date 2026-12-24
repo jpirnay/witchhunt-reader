@@ -65,7 +65,7 @@ Each Arabic-script book:
       Arabic run): the line pass gives the mark a slot of its own after its letter, which splits the run's segment, so
       the token is drawn as its code points; the span's token, the mark keeping it from its neighbour's context, is
       drawn from its own glyphs. In its own paragraph;
-    - a 2-column table: its narrow cell holds a word wider than the cell (a forced split between letters), and in the
+    - a 3-column table: its narrow cells hold a word wider than the cell (a forced split between letters), and in the
       second row Allah split by a span, glued to a bold number wider than the cell: the first token takes a line of its
       own (the breaker's fallback), drawing the ligature, and the span's token starts the next line with no word.
   - Persian, beside those: the translation's own ZWNJ words, mi-shavad as one token and with its ZWNJ starting a <b>
@@ -438,7 +438,8 @@ def book_chapters(text, lang):
         second += "<table>\n"
         for label, word in text["table"]:
             check_text(label + word)
-            second += f"<tr><td>{label}</td><td>{word}</td></tr>\n"
+            # Twice: one column of it would be as wide as the word.
+            second += f"<tr><td>{label}</td><td>{word}</td><td>{word}</td></tr>\n"
         second += "</table>\n"
     return [chapter(text["title"], first, lang), chapter(text["articles"][0][0], second, lang)]
 

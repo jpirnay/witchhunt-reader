@@ -13,6 +13,7 @@
 #include "Epub/FootnotePreviews.h"
 #include "Epub/Page.h"
 #include "Epub/Section.h"
+#include "Epub/TableColumns.h"
 #include "FixtureShapingFace.h"
 #include "HeapTrack.h"
 
@@ -118,7 +119,13 @@ void dumpTextLine(std::ostream& out, const PageLine& line) {
 void dumpTableFragment(std::ostream& out, const PageTableFragment& tbl, const std::string& cacheDir) {
   out << "  TABLE y=" << tbl.yPos << " x=" << tbl.xPos << " w=" << tbl.getTotalWidth() << " h=" << tbl.getTotalHeight()
       << " cols=" << static_cast<int>(tbl.getColumnCount()) << " border=" << (tbl.getHasBorder() ? 1 : 0)
-      << " rows=" << tbl.getRows().size() << "\n";
+      << " rows=" << tbl.getRows().size();
+  // Named where they are not the even division.
+  const TableColumnWidths& widths = tbl.getColumnWidths();
+  if (widths != divideTableWidth({}, tbl.getColumnCount(), tbl.getTotalWidth())) {
+    for (uint8_t c = 0; c < tbl.getColumnCount(); ++c) out << (c == 0 ? " widths=" : ",") << widths[c];
+  }
+  out << "\n";
   for (const auto& row : tbl.getRows()) {
     out << "   ROW h=" << row.height << " hdr=" << (row.isHeaderRow ? 1 : 0) << " cells=" << row.cells.size() << "\n";
     for (size_t c = 0; c < row.cells.size(); ++c) {

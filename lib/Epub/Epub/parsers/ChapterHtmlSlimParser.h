@@ -36,6 +36,7 @@
 #include "../Page.h"
 #include "../PagePreview.h"
 #include "../ParsedText.h"
+#include "../TableColumns.h"
 #include "../TextTransform.h"
 #include "../WordShapeCache.h"
 #include "../blocks/ImageBlock.h"
@@ -804,10 +805,11 @@ class ChapterHtmlSlimParser final : public Print {
   void countCensusWord(BodySize::Census& census);
   // Streaming table model. A row is buffered only until its </tr>, where it is laid out, packed
   // into the pending fragment and freed. The whole table was buffered until </table> once, because
-  // grid layout needs the column count before the first row can be placed -- but our columns are
-  // viewportWidth/N regardless of content, so the only thing that ever needed every row was the
-  // maximum column count. Widening rows flush the fragment and start a new one at the wider count
-  // instead; narrower rows still pad, which keeps a ragged row aligned with its neighbours.
+  // grid layout needs the columns before the first row can be placed -- but all it needs of the rows
+  // to come is two numbers a column, which measureTable() reads ahead for at the <table> tag
+  // (TableColumns.h). The column count is not taken from there, a colspan being unknown to it:
+  // widening rows flush the fragment and start a new one at the wider count; narrower rows still
+  // pad, which keeps a ragged row aligned with its neighbours.
   struct BufferedTableCell {
     std::unique_ptr<ParsedText> text;
     std::string imageSrc;  // first image found in this cell (empty if none)
@@ -838,6 +840,7 @@ class ChapterHtmlSlimParser final : public Print {
     std::vector<TableRow> rows;
     uint16_t height = 0;
     uint8_t cols = 0;
+    TableColumnWidths widths{};  // the columns', as they are drawn: from the left
     uint16_t totalWidth = 0;
     int16_t xInset = 0;  // left edge of the table box; non-zero when the <table> carries a left inset
     bool hasBorder = true;
@@ -863,6 +866,22 @@ class ChapterHtmlSlimParser final : public Print {
     // divide contentWidth rather than the full viewport, so an indented table stays indented
     // instead of being stretched edge to edge.
     uint16_t contentWidth = 0;
+    // What the cells need, read ahead at the <table> tag; and contentWidth divided by it for widthCols columns, in the
+    // order of a row's cells.
+    TableColumnNeeds needs;
+    TableColumnWidths widths{};
+    uint8_t widthCols = 0;
+    void divideWidth(const uint8_t columns) {
+      if (widthCols == columns) return;
+      widths = divideTableWidth(needs, columns, contentWidth);
+      widthCols = columns;
+    }
+    // The next fragment's columns, those divideWidth() was called for.
+    void openFragment() {
+      packer.cols = widthCols;
+      packer.widths = widths;
+      if (rtl) std::reverse(packer.widths.begin(), packer.widths.begin() + widthCols);
+    }
     int depth = 0;  // nesting depth; > 1 means we're inside a nested table
     // Bit d - 2: the table nested at depth d opened inside a cell, whose rest (its text after the
     // inner table) is a cell of its own. Past the mask, a table is taken to sit in a cell.
@@ -1108,7 +1127,8 @@ class ChapterHtmlSlimParser final : public Print {
   // Active parser for streaming. A member so write() can feed it and the abort paths can stop
   // it from inside a callback.
   SaxParser saxParser_;
-  BuildArena* buildArena_ = nullptr;  // see setBuildArena
+  BuildArena* buildArena_ = nullptr;    // see setBuildArena
+  SourceAhead* sourceAhead_ = nullptr;  // see setSourceAhead
   // The page under construction's block in buildArena_: every line's TextBlock bytes are
   // bump-allocated in it (ParsedText::lineArena_) and it is rewound once the page has been
   // serialised, so a page's lines cost the heap nothing. Opened by the before-line hook, which
@@ -1485,6 +1505,9 @@ class ChapterHtmlSlimParser final : public Print {
   // untouched, so the caller can still emit it as paragraphs. The caller chooses how far to fall
   // back; nothing is written to a page from here.
   bool layoutTableRow(BufferedTableRow& bufRow, uint8_t columnCount, LayoutRow& out);
+  // At a <table>'s start tag: what its columns need, from its rows read ahead. Without the memory for that the columns
+  // are even, and the layout counts as one the heap chose (tableRowDegraded).
+  void measureTable();
   // Emit the packed rows as one PageTableFragment, page-breaking first if it does not fit, and
   // reset the packer. No-op when nothing is packed.
   void flushTableFragment(TableFragmentPacker& packer);
@@ -1751,9 +1774,9 @@ class ChapterHtmlSlimParser final : public Print {
   // noteImageDroppedForHeap().
   [[nodiscard]] bool imageHeaderDegraded() const { return imageHeaderSkippedForHeap; }
   // True when at least one table row was emitted as paragraphs instead of a grid (heap gate,
-  // row byte budget, an open-cell overflow). Latched into the section status byte so the
-  // reader can rebuild the chapter once when memory allows, instead of keeping the demoted
-  // layout for good (memory audit 2026-09, F3/R3).
+  // row byte budget, an open-cell overflow), or a table's columns were not measured for want of memory. Latched into
+  // the section status byte so the reader can rebuild the chapter once when memory allows, instead of keeping the
+  // demoted layout for good (memory audit 2026-09, F3/R3).
   [[nodiscard]] bool tableRowDegraded() const { return tableRowDegradedAny_; }
   // True when a shaped-script run was laid out unshaped (no memory for it, or the font could not shape it).
   // Latched into the section status byte; the reader rebuilds once, as for tableRowDegraded().
@@ -1824,6 +1847,8 @@ class ChapterHtmlSlimParser final : public Print {
   // block only after finalize() -- Section::runBuildParse does, and its BuildState tears the
   // parser down before the block (memory audit 2026-09, F2a).
   void setBuildArena(BuildArena* arena) { buildArena_ = arena; }
+  // The bytes write() gets, for a table's columns (measureTable); it must outlive the parse. Without it they are even.
+  void setSourceAhead(SourceAhead* source) { sourceAhead_ = source; }
   // The section is about to yield this slice of an incremental build: a mid-build page draw
   // may run before the next feed. See ParsedText::releaseLayoutScratch.
   void onSliceYield() {

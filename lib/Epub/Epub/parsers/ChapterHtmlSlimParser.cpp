@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <numeric>
 #include <utility>
 
 #include "../../Epub.h"
@@ -3493,6 +3494,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->currentTable->packer.xInset =
         (self->currentTable->contentWidth < self->viewportWidth) ? tableBlockStyle.leftInset() : 0;
     self->currentTable->packer.hasBorder = self->currentTable->hasBorder;
+    self->measureTable();
     self->depth += 1;
     return;
   }
@@ -6599,6 +6601,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
     degradeRow("columns too narrow");
     return;
   }
+  t.divideWidth(columnCount);
 
   // Gate before the layout allocations rather than after: a heap dip now costs this row, not the
   // rows already packed into the fragment.
@@ -6662,7 +6665,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   if (!t.packer.rows.empty() && lr.renderCols != t.packer.cols) {
     flushFragmentBeforeRow();
   }
-  if (t.packer.cols == 0) t.packer.cols = lr.renderCols;
+  if (t.packer.cols == 0) t.openFragment();
 
   const uint16_t rowContrib = t.packer.hasBorder ? static_cast<uint16_t>(lr.height + 1) : lr.height;
   // The fragment's closing border line, counted in the fit test so a packed fragment always fits
@@ -6690,7 +6693,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
 #endif
   if (fragmentFull) {
     flushFragmentBeforeRow();
-    t.packer.cols = lr.renderCols;
+    t.openFragment();
   }
 
   // The fragment's row list takes this row and, when this row opens a continuation fragment, the repeated header ahead
@@ -6702,7 +6705,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
     const auto rowsNeeded = [&] { return size_t{1} + ((repeatHeaderHere && t.packer.rows.empty()) ? 1 : 0); };
     if (!reservePackerRows(t.packer, rowsNeeded())) {
       flushFragmentBeforeRow();
-      t.packer.cols = lr.renderCols;
+      t.openFragment();
       if (!currentPage || streamFailed || !reservePackerRows(t.packer, rowsNeeded())) {
         stopForHeap("a table fragment's rows", 2 * sizeof(TableRow));
         dropRowLayout();
@@ -7527,11 +7530,58 @@ void ChapterHtmlSlimParser::emitRowImagesAsBlocks(BufferedTableRow& row) {
   }
 }
 
+void ChapterHtmlSlimParser::measureTable() {
+  if (sourceAhead_ == nullptr) return;
+  constexpr size_t kPiece = 512;
+  const size_t bytes = TableColumnReader::stateBytes() + kPiece;
+  // Gone again at the end: the build's lent region where it has the room, else the heap.
+  std::unique_ptr<uint8_t[]> onHeap;
+  uint8_t* memory = nullptr;
+  BuildArena::Block block;
+  if (buildArena_ != nullptr) {
+    block = buildArena_->reserveBlock();
+    memory = static_cast<uint8_t*>(buildArena_->alloc(bytes));
+  }
+  if (memory == nullptr && heapHasBlockFor(bytes)) {
+    onHeap = makeUniqueNoThrow<uint8_t[]>(bytes);
+    memory = onHeap.get();
+  }
+  if (memory == nullptr) {
+    LOG_ERR("EHP", "No %u bytes to measure a table's columns: they are even", static_cast<unsigned>(bytes));
+    tableRowDegradedAny_ = true;
+  } else {
+    const auto marks = vertical_ ? std::optional<ColumnMarks>(typography_.columnMarks) : std::nullopt;
+    const uint8_t codePad = codeStyle_ && !vertical_ ? ParsedText::kCodePad : 0;
+    TableColumnReader reader(renderer, fontId, marks, codePad, currentTable->contentWidth);
+    uint8_t* const piece = memory + TableColumnReader::stateBytes();
+    [[maybe_unused]] const uint32_t startedMs = millis();
+    const uint32_t from = saxParser_.elementStart();
+    uint32_t at = from;
+    bool more = reader.begin(memory);
+    while (more) {
+      const int got = sourceAhead_->read(at, piece, kPiece);
+      if (got <= 0) break;  // the rows read so far count
+      at += static_cast<uint32_t>(got);
+      more = reader.feed(piece, static_cast<size_t>(got));
+    }
+    currentTable->needs = reader.needs();
+    LOG_DBG("EHP", "Table of %u columns measured: %u bytes read ahead in %u ms", currentTable->needs.columns,
+            static_cast<unsigned>(at - from), static_cast<unsigned>(millis() - startedMs));
+    if (!sourceAhead_->resume()) {
+      LOG_ERR("EHP", "The chapter cannot be read on after a table's columns were measured");
+      streamFailed = true;
+      saxParser_.stop();
+    }
+  }
+  if (block.valid() && !buildArena_->release(block)) {
+    LOG_ERR("EHP", "The block a table was measured in could not be released (out of order); region stays claimed");
+  }
+}
+
 bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8_t columnCount, LayoutRow& out) {
-  // Every row is laid out on the same `columnCount` grid; a colspan cell simply covers `colSpan`
-  // of those columns. Row widths use the floor'd column width the renderer also starts from, so a
-  // span is never laid out wider than the box it will be drawn in.
-  const uint16_t colWidth = currentTable->contentWidth / columnCount;
+  // Every row is laid out on the same `columnCount` grid, its columns as wide as they are drawn; a colspan cell simply
+  // covers `colSpan` of them.
+  const TableColumnWidths& widths = currentTable->widths;
 
   // Cap an in-cell graphic so it never alone overflows the viewport (which would force the
   // paragraph fallback and drop the image).
@@ -7594,7 +7644,8 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       return false;
     }
     cell.colSpan = span;
-    const uint16_t renderColWidth = static_cast<uint16_t>(span * colWidth);
+    const auto renderColWidth =
+        static_cast<uint16_t>(std::accumulate(widths.begin() + col, widths.begin() + col + span, 0));
     const uint16_t renderInnerWidth =
         (renderColWidth > 2 * TABLE_CELL_PADDING) ? static_cast<uint16_t>(renderColWidth - 2 * TABLE_CELL_PADDING) : 0;
     const uint16_t cellImageMaxWidth =
@@ -7734,10 +7785,10 @@ void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {
   if (!tableGrowthFault(fragmentAllocLeft()))
 #endif
   {
-    fragment =
-        makeUniqueNoThrow<PageTableFragment>(packer.cols, packer.totalWidth, fragTotalHeight, std::move(packer.rows),
-                                             /*xPos=*/packer.xInset,
-                                             /*yPos=*/static_cast<int16_t>(currentPageNextY), packer.hasBorder);
+    fragment = makeUniqueNoThrow<PageTableFragment>(packer.cols, packer.widths, packer.totalWidth, fragTotalHeight,
+                                                    std::move(packer.rows),
+                                                    /*xPos=*/packer.xInset,
+                                                    /*yPos=*/static_cast<int16_t>(currentPageNextY), packer.hasBorder);
   }
   if (!fragment) {
     // The rows are packed text the section has no other copy of: stop the build, which marks the section truncated,
