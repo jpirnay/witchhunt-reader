@@ -41,7 +41,8 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 143;  // v143: a grid cell's first line takes no indent, and a word
+constexpr uint8_t SECTION_FILE_VERSION = 144;  // v144: the header records codeStyle
+                                               // v143: a grid cell's first line takes no indent, and a word
                                                // that no regular break fits is cut at the line's edge;
                                                // one wider than its line stays split at a page's foot
                                                // v142: a vertical Chinese line keeps its ColumnMarks (Mainland in
@@ -275,7 +276,8 @@ constexpr uint32_t kEmbeddedStyle = kHyphenationEnabled + sizeof(bool);
 constexpr uint32_t kBionicReadingEnabled = kEmbeddedStyle + sizeof(bool);
 constexpr uint32_t kImageRendering = kBionicReadingEnabled + sizeof(bool);
 constexpr uint32_t kVerticalText = kImageRendering + sizeof(uint8_t);
-constexpr uint32_t kParseComplete = kVerticalText + sizeof(uint8_t);
+constexpr uint32_t kCodeStyle = kVerticalText + sizeof(uint8_t);
+constexpr uint32_t kParseComplete = kCodeStyle + sizeof(bool);
 constexpr uint32_t kPageCount = kParseComplete + sizeof(bool);
 constexpr uint32_t kPageLut = kPageCount + sizeof(uint16_t);
 constexpr uint32_t kAnchorMap = kPageLut + sizeof(uint32_t);
@@ -576,9 +578,10 @@ uint32_t Section::calculatePropertyHash(const BuildParams& p) {
   uint8_t buffer[108];
   static_assert(sizeof(buffer) >= 23 + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint16_t) +
                                       BlockFontFamilies::kMaxFamilies * 3 * sizeof(int32_t) + sizeof(uint8_t) +
-                                      sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(int32_t),
+                                      sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(int32_t) +
+                                      sizeof(bool),
                 "the settings (23 B), Book's style line spacing, every family, the vertical request, the "
-                "hyphenation patterns, the body size, the paragraph indent and the backup font fit");
+                "hyphenation patterns, the body size, the paragraph indent, the backup font and the code style fit");
   size_t offset = 0;
 
   auto append = [&](const void* ptr, size_t size) {
@@ -642,6 +645,10 @@ uint32_t Section::calculatePropertyHash(const BuildParams& p) {
   // Only when there is one: a book in a built-in font keeps its key. One in a font from the card is laid out again.
   if (p.backupFontId != 0) {
     append(&p.backupFontId, sizeof(p.backupFontId));
+  }
+  // Only when on: a layout without it keeps its key.
+  if (p.codeStyle) {
+    append(&p.codeStyle, sizeof(p.codeStyle));
   }
 
   return fnv1a(buffer, offset);
@@ -875,7 +882,7 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
                                      const uint16_t viewportWidth, const uint16_t viewportHeight,
                                      const bool hyphenationEnabled, const bool embeddedStyle,
                                      const bool bionicReadingEnabled, const uint8_t imageRendering,
-                                     const VerticalText verticalText) {
+                                     const VerticalText verticalText, const bool codeStyle) {
   if (!file) {
     LOG_DBG("SCT", "File not open for writing header");
     return;
@@ -885,8 +892,8 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
                                      sizeof(extraParagraphSpacing) + sizeof(paragraphAlignment) +
                                      sizeof(viewportWidth) + sizeof(viewportHeight) + sizeof(hyphenationEnabled) +
                                      sizeof(embeddedStyle) + sizeof(bionicReadingEnabled) + sizeof(imageRendering) +
-                                     sizeof(verticalTextByte) + sizeof(bool) + sizeof(pageCount) + sizeof(uint32_t) +
-                                     sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
+                                     sizeof(verticalTextByte) + sizeof(codeStyle) + sizeof(bool) + sizeof(pageCount) +
+                                     sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
                 "Header size mismatch");
   serialization::writePod(file, SECTION_FILE_VERSION);
   serialization::writePod(file, fontId);
@@ -900,6 +907,7 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
   serialization::writePod(file, bionicReadingEnabled);
   serialization::writePod(file, imageRendering);
   serialization::writePod(file, verticalTextByte);
+  serialization::writePod(file, codeStyle);
   serialization::writePod(file, false);      // Placeholder for the status byte (patched later)
   serialization::writePod(file, pageCount);  // Placeholder for page count (will be initially 0, patched later)
   serialization::writePod(file, static_cast<uint32_t>(0));  // Placeholder for LUT offset (patched later)
@@ -985,6 +993,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
     bool fileBionicReadingEnabled;
     uint8_t fileImageRendering;
     uint8_t fileVerticalText;
+    bool fileCodeStyle;
     uint8_t fileStatus;
     serialization::readPod(file, fileFontId);
     serialization::readPod(file, fileLineCompression);
@@ -997,6 +1006,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
     serialization::readPod(file, fileBionicReadingEnabled);
     serialization::readPod(file, fileImageRendering);
     serialization::readPod(file, fileVerticalText);
+    serialization::readPod(file, fileCodeStyle);
     serialization::readPod(file, fileStatus);
 
     const bool embeddedStyleMatches =
@@ -1006,7 +1016,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
         p.viewportWidth != fileViewportWidth || p.viewportHeight != fileViewportHeight ||
         p.hyphenationEnabled != fileHyphenationEnabled || !embeddedStyleMatches ||
         p.bionicReadingEnabled != fileBionicReadingEnabled || p.imageRendering != fileImageRendering ||
-        static_cast<uint8_t>(p.verticalText) != fileVerticalText) {
+        static_cast<uint8_t>(p.verticalText) != fileVerticalText || p.codeStyle != fileCodeStyle) {
       LOG_ERR("SCT", "Deserialization failed: Parameters do not match");
       return refuse();
     }
@@ -1653,7 +1663,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   }
   writeSectionFileHeader(p.fontId, p.lineCompression, p.extraParagraphSpacing, p.paragraphAlignment, p.viewportWidth,
                          p.viewportHeight, p.hyphenationEnabled, p.embeddedStyle, p.bionicReadingEnabled,
-                         p.imageRendering, p.verticalText);
+                         p.imageRendering, p.verticalText, p.codeStyle);
   st.lut.clear();
   // One u32 per page, appended by the completePageFn below across the whole parse. Pre-sized for
   // the same reason as the parser's paragraph LUT — see estimatePagesForSpine and
