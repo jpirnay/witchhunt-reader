@@ -616,6 +616,16 @@ void WebDAVHandler::handleMove(WebServer& s) {
     }
   }
 
+  bool isFolder = false;
+  {
+    const FsFile source = Storage.open(srcPath.c_str());
+    isFolder = source && source.isDirectory();
+  }
+  if (isFolder && isPathInFolder(dstPath, srcPath)) {
+    s.send(403, "text/plain", "Cannot move a folder into itself");
+    return;
+  }
+
   bool dstExists = Storage.exists(dstPath.c_str());
   if (dstExists && !overwrite) {
     s.send(412, "text/plain", "Destination exists and Overwrite is F");

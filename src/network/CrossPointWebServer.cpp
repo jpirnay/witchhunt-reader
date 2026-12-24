@@ -82,10 +82,9 @@
 extern GfxRenderer renderer;  // main.cpp: the Home Screen API reads the panel's size and orientation
 
 // Log free heap + max contiguous block at a named point.
-#define LOG_WEB_MEM(tag)                                                                         \
-  LOG_DBG("WEB", "[MEM] %s â€” free=%lu maxAlloc=%lu minSinceBoot=%lu", (tag),                   \
-          (unsigned long)esp_get_free_heap_size(),                                               \
-          (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT), \
+#define LOG_WEB_MEM(tag)                                                                                              \
+  LOG_DBG("WEB", "[MEM] %s — free=%lu maxAlloc=%lu minSinceBoot=%lu", (tag), (unsigned long)esp_get_free_heap_size(), \
+          (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT),                      \
           (unsigned long)esp_get_minimum_free_heap_size())
 
 // Minimum free heap to attempt serving a response. Below this threshold the
@@ -113,7 +112,7 @@ static bool rejectIfLowMemory(WebServer* server, uint32_t minAlloc = MIN_HEAP_FO
   if (avail >= minAlloc) {
     return false;
   }
-  LOG_DBG("WEB", "Low memory â€” rejecting request (maxAlloc=%lu, need=%lu)", (unsigned long)avail,
+  LOG_DBG("WEB", "Low memory — rejecting request (maxAlloc=%lu, need=%lu)", (unsigned long)avail,
           (unsigned long)minAlloc);
   sendLowMemory(server);
   return true;
@@ -683,7 +682,7 @@ void CrossPointWebServer::begin() {
     server->addHandler(davHandler.release());
     LOG_DBG("WEB", "WebDAV handler initialized");
   } else {
-    LOG_ERR("WEB", "OOM: WebDAV handler â€” WebDAV disabled");
+    LOG_ERR("WEB", "OOM: WebDAV handler — WebDAV disabled");
   }
 
   server->begin();
@@ -699,7 +698,7 @@ void CrossPointWebServer::begin() {
     wsServer->onEvent(wsEventCallback);
     LOG_DBG("WEB", "WebSocket server started");
   } else {
-    LOG_ERR("WEB", "OOM: WebSocket server â€” binary uploads disabled");
+    LOG_ERR("WEB", "OOM: WebSocket server — binary uploads disabled");
   }
 
   udpActive = udp.begin(LOCAL_UDP_PORT);
@@ -2077,18 +2076,6 @@ void CrossPointWebServer::handleMove() const {
   }
   const bool isDir = file.isDirectory();
 
-  if (isDir) {
-    String destWithSlash = destPath;
-    if (!destWithSlash.endsWith("/")) destWithSlash += "/";
-    String itemWithSlash = itemPath;
-    if (!itemWithSlash.endsWith("/")) itemWithSlash += "/";
-    if (destPath == itemPath || destWithSlash.startsWith(itemWithSlash)) {
-      file.close();
-      server->send(400, "text/plain", "Cannot move folder into itself");
-      return;
-    }
-  }
-
   if (!Storage.exists(destPath.c_str())) {
     file.close();
     server->send(404, "text/plain", "Destination not found");
@@ -2104,6 +2091,12 @@ void CrossPointWebServer::handleMove() const {
     return;
   }
   destDir.close();
+
+  if (isDir && isPathInFolder(newPath, itemPath)) {
+    file.close();
+    server->send(400, "text/plain", "Cannot move folder into itself");
+    return;
+  }
 
   if (newPath == itemPath) {
     file.close();
@@ -2219,7 +2212,7 @@ void CrossPointWebServer::handleDelete() const {
       f.close();
       success = Storage.rmdir(itemPath.c_str());
     } else {
-      // It's a file (or couldn't open as dir) â€” remove file
+      // It's a file (or couldn't open as dir) — remove file
       if (f) f.close();
       success = Storage.remove(itemPath.c_str());
       if (success)
@@ -2331,7 +2324,7 @@ void CrossPointWebServer::handleGetSettings() const {
         // Obfuscated settings (credentials) are write-only over the wire: the value is
         // never disclosed to any client on the network, but the field stays editable so
         // a new one can be typed in the browser instead of on the device keyboard.
-        // Sending it also risks invalid UTF-8 â€” a password may contain arbitrary bytes,
+        // Sending it also risks invalid UTF-8 — a password may contain arbitrary bytes,
         // which serialize fine here but make response.json() throw in the browser.
         // "isSet" lets the UI distinguish "a password is stored" from "none stored"
         // without revealing it; the client pairs it with an explicit clear control so
@@ -3270,7 +3263,7 @@ void CrossPointWebServer::handleGetWifiNetworks() const {
     doc.clear();
     doc["index"] = i;
     doc["ssid"] = credentials[i].ssid;
-    // Never expose Wi-Fi passwords over the API â€” only indicate whether one is set
+    // Never expose Wi-Fi passwords over the API — only indicate whether one is set
     doc["hasPassword"] = !credentials[i].password.empty();
     doc["isLastConnected"] = credentials[i].ssid == lastConnectedSsid;
 
@@ -3414,7 +3407,7 @@ void CrossPointWebServer::handleGetOpdsServers() const {
     doc["name"] = servers[i].name;
     doc["url"] = servers[i].url;
     doc["username"] = servers[i].username;
-    // Never expose passwords over the API â€” only indicate whether one is set
+    // Never expose passwords over the API — only indicate whether one is set
     doc["hasPassword"] = !servers[i].password.empty();
 
     const size_t written = JsonText::write(doc, output, outputSize);
@@ -3446,7 +3439,7 @@ void CrossPointWebServer::handlePostOpdsServer() {
   const std::string username = doc["username"] | std::string("");
 
   // The password field is optional in the JSON payload. When absent (vs. present but empty),
-  // we preserve the existing password â€” the web UI omits it when the user hasn't changed it.
+  // we preserve the existing password — the web UI omits it when the user hasn't changed it.
   bool hasPasswordField = doc["password"].is<const char*>() || doc["password"].is<std::string>();
   std::string password = doc["password"] | std::string("");
 

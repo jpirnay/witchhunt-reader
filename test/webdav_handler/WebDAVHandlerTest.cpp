@@ -392,6 +392,27 @@ TEST_F(WebDAVHandlerTest, PlusInADestinationIsAPlus) {
   EXPECT_EQ(Storage.content("/Books/A+B.epub"), "novel bytes");
 }
 
+// ── MOVE of a folder ────────────────────────────────────────────────────────
+
+// SdFat makes the new entry inside the folder and then removes the old one: nothing leads to the folder any more, and
+// every book in it is gone. FAT names are the same in any letter case, and under their 8.3 alias.
+TEST_F(WebDAVHandlerTest, MoveOfAFolderIntoItselfIsRefused) {
+  Storage.putFolder("/Books/Series");
+  Storage.putFolder("/Books/Series/Part 1");
+  Storage.alias("/BOOKS~1", "/Books");
+  for (const char* destination :
+       {"/Books/Books", "/books/moved", "/Books/Series/moved", "/BOOKS~1/Series/Part%201/x"}) {
+    EXPECT_EQ(request(HTTP_MOVE, "/Books", nullptr, destination).code, 403) << destination;
+    EXPECT_EQ(Storage.content("/Books/novel.epub"), "novel bytes") << destination;
+  }
+}
+
+TEST_F(WebDAVHandlerTest, MoveOfAFolderToASiblingWithALongerName) {
+  Storage.putFolder("/Books 2");
+  EXPECT_EQ(request(HTTP_MOVE, "/Books", nullptr, "/Books%202/Books").code, 201);
+  EXPECT_EQ(Storage.content("/Books 2/Books/novel.epub"), "novel bytes");
+}
+
 TEST_F(WebDAVHandlerTest, CopyRefusesProtectedEnds) {
   EXPECT_EQ(request(HTTP_COPY, "/.crosspoint/wifi.json", nullptr, "http://reader.local/Books/wifi.json").code, 403);
   EXPECT_EQ(request(HTTP_COPY, "/Books/novel.epub", nullptr, "http://reader.local/.crosspoint/wifi.json").code, 403);
