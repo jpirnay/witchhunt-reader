@@ -1464,6 +1464,15 @@ class EpubReaderActivity final : public Activity {
   // Lays the book out with the Layout tab's values, as the book's own (`thisBookOnly`) or as the global settings, the
   // book's own for them, its font among them, dropped then. True when the book is opened again instead.
   bool applyReaderLayout(const ReaderLayoutValues& values, bool thisBookOnly);
+  // Its first half: the values are the book's or the settings' from here on, and the chapter keeps the layout it has.
+  void storeReaderLayout(const ReaderLayoutValues& values, bool thisBookOnly);
+  // What the Layout tab shows and the book is not laid out with yet, for bars that are taken down without their result:
+  // a font that waits for them to close, or a change that waits for them to be painted. Loop task.
+  struct OwedLayout {
+    ReaderLayoutValues values;
+    bool thisBookOnly = false;
+  };
+  std::optional<OwedLayout> owedLiveLayout() const;
   // settings.json for the Layout tab's last change, owed until that change's page is up: 0.2 s on the X3 that the page
   // waited for at each step. Whatever ends the reader or opens a screen over it before that writes it first, and the
   // chapter's layout, which leaves no heap for it, waits for it. Nothing reads the file meanwhile. Loop
