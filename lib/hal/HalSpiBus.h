@@ -42,6 +42,20 @@ class HalSpiBus {
     bool acquired = false;
   };
 
+  // The bus, only if nobody holds it right now. For idle light sleep, which must neither halt the chip in the middle
+  // of a transfer nor wait for one to finish (HalPowerManager::lightSleep()).
+  class TryLock {
+   public:
+    TryLock();
+    ~TryLock();
+    TryLock(const TryLock&) = delete;
+    TryLock& operator=(const TryLock&) = delete;
+    explicit operator bool() const { return acquired; }
+
+   private:
+    bool acquired = false;
+  };
+
   static HalSpiBus& getInstance();
 
   // Create the mutex up front. Call once from setup() before the first display

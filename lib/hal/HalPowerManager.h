@@ -80,6 +80,7 @@ class HalPowerManager {
     uint32_t rejIdf = 0;         // esp_light_sleep_start() returned non-OK
     // declined: a display refresh was started and not yet finished (HalDisplay::isRefreshPending)
     uint32_t rejRefresh = 0;
+    uint32_t rejBus = 0;  // declined: an SD or panel transfer held the SPI bus
   };
 
   // The last steps of startDeepSleep(), reported to an optional observer. That
