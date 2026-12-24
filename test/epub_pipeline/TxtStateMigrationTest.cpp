@@ -334,6 +334,76 @@ TEST_F(TxtState, ACutFirstOpenKeepsTheOldIndex) {
   EXPECT_TRUE(fs::exists(cache / "index.bin"));
 }
 
+// The number a moved bookmark has until its chapter is laid out is no page: the page that has it was unstarred, and the
+// bookmark went.
+TEST_F(TxtState, AMovedBookmarkIsNotOnThePageItsNumberNames) {
+  writeOldBookmarks({17});
+  writeIndex();
+  ASSERT_TRUE(migrate());
+  BookmarkStore store;
+  store.load(cache.string());
+  const uint16_t number = store.getAll()[0].pageNumber;
+  EXPECT_FALSE(store.has(1, number));
+  EXPECT_TRUE(store.indexOf(1, number)) << "a jump still finds it";
+
+  GfxRenderer renderer;
+  Section section(epub, 1, renderer);
+  Section::BuildParams params;
+  params.viewportWidth = 460;
+  params.viewportHeight = 760;
+  ASSERT_TRUE(section.createSectionFile(params, {}, true));
+  ASSERT_TRUE(section.loadSectionFile(params));
+  EXPECT_TRUE(store.toggle(1, number, StarAnchoring::forPage(section, number)));
+  ASSERT_EQ(store.getAll().size(), 2U) << "starred, and the moved one kept";
+  EXPECT_FALSE(store.toggle(1, number));
+  ASSERT_EQ(store.getAll().size(), 1U);
+  EXPECT_EQ(store.getAnchors()[0].layout, StarAnchor::kNotLaidOut);
+
+  ASSERT_TRUE(StarAnchoring::settleKnown(store, section, 1));
+  const uint16_t page = store.getAll()[0].pageNumber;
+  EXPECT_NE(page, number);
+  EXPECT_TRUE(store.has(1, page));
+  EXPECT_FALSE(store.toggle(1, page));
+  EXPECT_TRUE(store.isEmpty());
+}
+
+TEST_F(TxtState, AMovedBookmarkIsNamedOnce) {
+  writeOldBookmarks({2, 17, 34});
+  writeIndex();
+  ASSERT_TRUE(migrate());
+  const auto parses = [this](BookmarkStore& store) {
+    int count = 0;
+    while (StarAnchoring::parseNext(store, epub, nullptr, -1) == StarAnchoring::Work::Parsed) ++count;
+    return count;
+  };
+  BookmarkStore store;
+  store.load(cache.string());
+  StarAnchoring::oweNames(store);
+  EXPECT_EQ(parses(store), 3);
+  for (const StarAnchor& anchor : store.getAnchors()) EXPECT_FALSE(anchor.xpath.empty());
+  store.save();
+
+  BookmarkStore reopened;
+  reopened.load(cache.string());
+  ASSERT_EQ(reopened.getAnchors()[0].layout, StarAnchor::kNotLaidOut) << "its chapter was not shown";
+  StarAnchoring::oweNames(reopened);
+  EXPECT_FALSE(StarAnchoring::parseOwed(reopened, nullptr, -1));
+  EXPECT_EQ(parses(reopened), 0);
+}
+
+TEST_F(TxtState, ATextThatCannotBeOpenedLeavesTheOldStateAlone) {
+  writeOldBookmarks({17});
+  writeOldProgress(17, pages[17], 38);
+  writeIndex();
+  const Bytes oldProgress = readFile(cache / "progress.bin");
+  const Bytes oldBookmarks = readFile(cache / "bookmarks.bin");
+  fs::remove(epub->getPath());
+  migrate();
+  EXPECT_EQ(readFile(cache / "progress.bin"), oldProgress);
+  EXPECT_EQ(readFile(cache / "bookmarks.bin"), oldBookmarks);
+  EXPECT_TRUE(fs::exists(cache / "index.bin"));
+}
+
 TEST_F(TxtState, ABookNeverOpenedHasNothingToMove) {
   EXPECT_FALSE(migrate());
   EXPECT_FALSE(fs::exists(cache / "progress.bin"));

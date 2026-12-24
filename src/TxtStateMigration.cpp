@@ -179,6 +179,8 @@ void run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkSt
   const std::string indexPath = epub.getCachePath() + "/index.bin";
   if (epub.txtBook() == nullptr) return;
   const uint32_t fileSize = epub.txtBook()->fileSize();
+  // A text that could not be opened: every place would come out as its start, written over the old one.
+  if (fileSize == 0) return;
   FileReplace::recover(progressPath.c_str());
 
   bool done = true;
@@ -187,6 +189,8 @@ void run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkSt
     const auto progress = readOldProgress(progressPath, fileSize);
     if (progress && progress->offset) pages.known(progress->page, *progress->offset);
     done = moveBookmarks(epub, pages, jump, moving);
+    // Bookmarks that could not be saved go by index.bin at the next open. With none they lose what they went by here,
+    // and come out at the start. Keeping the old record for them would not help: the reader soon writes its own.
     if (progress && !moveProgress(epub, pages, *progress, progressPath)) done = false;
   }
   if (!done) {

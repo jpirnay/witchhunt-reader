@@ -143,7 +143,7 @@ class BookmarkStore {
   bool toggle(uint16_t spineIndex, uint16_t pageNumber, StarAnchor anchor) {
     const size_t before = bookmarks.size();
     for (size_t i = before; i-- > 0;) {
-      if (bookmarks[i].spineIndex == spineIndex && bookmarks[i].pageNumber == pageNumber) eraseAt(i);
+      if (isOnPage(i, spineIndex, pageNumber)) eraseAt(i);
     }
     if (bookmarks.size() != before) {
       dirty = true;
@@ -162,12 +162,13 @@ class BookmarkStore {
 
   // Check if a page is starred.
   [[nodiscard]] bool has(uint16_t spineIndex, uint16_t pageNumber) const {
-    return std::any_of(bookmarks.begin(), bookmarks.end(), [spineIndex, pageNumber](const Bookmark& bm) {
-      return bm.spineIndex == spineIndex && bm.pageNumber == pageNumber;
-    });
+    for (size_t i = 0; i < bookmarks.size(); i++) {
+      if (isOnPage(i, spineIndex, pageNumber)) return true;
+    }
+    return false;
   }
 
-  // The first star on the page, if any.
+  // The first star with that number, if any: also one moveUnlaid() gave it to, which a jump names it by.
   [[nodiscard]] std::optional<size_t> indexOf(uint16_t spineIndex, uint16_t pageNumber) const {
     for (size_t i = 0; i < bookmarks.size(); i++) {
       if (bookmarks[i].spineIndex == spineIndex && bookmarks[i].pageNumber == pageNumber) return i;
@@ -266,6 +267,13 @@ class BookmarkStore {
   bool writable = true;
 
   [[nodiscard]] std::string getFilePath() const { return basePath + "/bookmarks.bin"; }
+
+  // The star is on that page. Not one whose number only stands in for a page (moveUnlaid()): the page that has the
+  // number is not its own, and unstarring it there lost the star.
+  [[nodiscard]] bool isOnPage(size_t index, uint16_t spineIndex, uint16_t pageNumber) const {
+    return bookmarks[index].spineIndex == spineIndex && bookmarks[index].pageNumber == pageNumber &&
+           anchors[index].layout != StarAnchor::kNotLaidOut;
+  }
 
   void eraseAt(size_t index) {
     bookmarks.erase(bookmarks.begin() + static_cast<std::ptrdiff_t>(index));

@@ -30,7 +30,8 @@ std::string cacheKind(const std::string& cacheDir) {
 }
 
 // A .txt and a .md share a kind of folder, but the Markdown reader cannot read the state of a .txt, which is the EPUB
-// reader's. The other way round is what the old TXT reader left too (TxtStateMigration).
+// reader's: the cache and the bookmarks go, the reading history stays. The other way round is what the old TXT reader
+// left too (TxtStateMigration).
 bool txtBecomesMarkdown(const std::string& oldPath, const std::string& newPath) {
   return FsHelpers::hasTxtExtension(oldPath) && FsHelpers::hasMarkdownExtension(newPath);
 }
@@ -57,7 +58,7 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
   if (oldCache.empty()) return;
   const std::string newCache = cacheDirFor(newPath);
 
-  if (newCache.empty() || cacheKind(newCache) != cacheKind(oldCache) || txtBecomesMarkdown(oldPath, newPath)) {
+  if (newCache.empty() || cacheKind(newCache) != cacheKind(oldCache)) {
     // A new extension makes it another kind of book: nothing cached carries over.
     if (Storage.exists(oldCache.c_str())) Storage.removeDir(oldCache.c_str());
     RECENT_BOOKS.removeBook(oldPath);
@@ -72,10 +73,14 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
     LOG_ERR("BKR", "The key or licence of %s did not follow it to %s", oldPath.c_str(), newPath.c_str());
   }
 
+  const bool cacheIsOfNoUse = txtBecomesMarkdown(oldPath, newPath);
+  if (cacheIsOfNoUse) GLOBAL_BOOKMARKS.removeBySourcePath(oldPath);
   if (Storage.exists(oldCache.c_str())) {
     // Whatever sits under the new path's key belonged to a book deleted from that path, or replaced there by this one.
     if (Storage.exists(newCache.c_str())) Storage.removeDir(newCache.c_str());
-    if (!Storage.rename(oldCache.c_str(), newCache.c_str())) {
+    if (cacheIsOfNoUse) {
+      Storage.removeDir(oldCache.c_str());
+    } else if (!Storage.rename(oldCache.c_str(), newCache.c_str())) {
       LOG_ERR("BKR", "Could not move %s to %s; %s starts afresh", oldCache.c_str(), newCache.c_str(), newPath.c_str());
     }
   }

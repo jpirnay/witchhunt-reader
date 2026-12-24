@@ -800,12 +800,7 @@ void EpubReaderActivity::onEnter() {
 
   // Load bookmarks for this book
   bookmarkStore.load(epub->getCachePath());
-  if (epub->format() == BookFormat::Txt) {
-    // Their offset stands for this section format only: named, they outlive it.
-    for (size_t i = 0; i < bookmarkStore.getAnchors().size(); i++) {
-      if (bookmarkStore.getAnchors()[i].layout == StarAnchor::kNotLaidOut) bookmarkStore.noteNameOwed(i);
-    }
-  }
+  if (epub->format() == BookFormat::Txt) StarAnchoring::oweNames(bookmarkStore);
   // A jump from the global bookmarks screen goes by the star's text, not by a page number of a layout that may be gone:
   // its stored offset, or, with none to trust, its XPath (the layout the chapter will be shown in is not known before
   // the first render).

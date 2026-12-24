@@ -92,6 +92,13 @@ std::optional<uint32_t> knownOffset(const StarAnchor& anchor) {
   return anchor.offset;
 }
 
+void oweNames(BookmarkStore& store) {
+  const auto& anchors = store.getAnchors();
+  for (size_t i = 0; i < anchors.size(); i++) {
+    if (anchors[i].layout == StarAnchor::kNotLaidOut && anchors[i].xpath.empty()) store.noteNameOwed(i);
+  }
+}
+
 bool parseOwed(const BookmarkStore& store, const Section* section, const int spineIndex) {
   const auto& stars = store.getAll();
   const auto& anchors = store.getAnchors();
