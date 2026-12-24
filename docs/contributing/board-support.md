@@ -163,7 +163,7 @@ The C3 is single-core RISC-V and the S3 dual-core Xtensa. Code that only held be
 
 ## PSRAM
 
-All seven S3 board sections (`x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board`, `sticky_board`, `eego_a4_board`) set `-DBOARD_HAS_PSRAM`. Six override the PSRAM variant through `board_build.arduino.memory_type` (`dio_opi` on `x4pro_board` and `eego_a4_board`; `qio_opi` with `flash_mode = qio` on `lilygo_board`, `murphy_board`, `picco_board` and `x4c_board`), while `sticky_board` leaves `memory_type` at the `esp32-s3-devkitc1-n16r8` board manifest default. The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
+All seven S3 board sections (`x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board`, `sticky_board`, `eego_a4_board`) set `-DBOARD_HAS_PSRAM`. Six override the PSRAM variant through `board_build.arduino.memory_type` (`dio_opi` on `x4pro_board`; `qio_opi` with `flash_mode = qio` on `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board` and `eego_a4_board`), while `sticky_board` leaves `memory_type` at the `esp32-s3-devkitc1-n16r8` board manifest default. The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
 RAM.
 
 `flash_mode` picks the bootloader, and the bootloader switches the flash to two or four data lines. On a Murphy
@@ -173,7 +173,24 @@ takes a USB install of the full image. On a Picco under our table (same day, sam
 2.65 s against 1.85 s. Onyx's own bootloader runs the flash on four lines too (`SPI_MEM_CTRL_REG(0)` read on the unit)
 and gave the same 1.85 s. 1 MB read through the cache took 66.5 ms on two lines, 38.7 ms on four and 17.3 ms from
 PSRAM. With an SD font (Bitter) the build took as long with the font in the flash area as in its PSRAM image, so the
-time is not the font's reads. The `dio_opi` boards have not been tried on QIO.
+time is not the font's reads. The X4 Pro, the one `dio_opi` board left, has not been tried on QIO.
+
+The X3 and X4 cannot follow. The C3's third and fourth flash data lines are GPIO12 and GPIO13, and both boards use them:
+GPIO12 selects the SD card, GPIO13 holds the battery latch (X4) or switches the SD card's power (X3). Their flash clock is
+already at the chip's maximum, 80 MHz.
+
+**The C3 cache's hardware read-ahead makes a chapter build slower.** The ICache can load the next line by itself
+("autoload", `EXTMEM_ICACHE_AUTOLOAD_CTRL_REG`; off by default, and the ROM header tells applications not to call its
+functions). Tried on an X3 (2026-12-24, test build, not in the tree), with `parse=` of the same chapter, off and on in turn:
+
+| Read-ahead | `parse=` |
+|---|---|
+| Off | 2.89-2.91 s (3 builds) |
+| On a miss | 3.44 s (2 builds) |
+| On a miss and on a hit | 3.63 s (1 build) |
+
+A 1 MB sequential read took 68 ms either way. Whoever tries again: the enable bit goes back to off within a second of
+normal use, so switching it on once measures off against off. These builds switched it on again every 0.25 s or so.
 
 No code asks for PSRAM explicitly. The prebuilt Arduino variants set `CONFIG_SPIRAM_USE_MALLOC`
 with `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`, so on the S3 boards every plain allocation over
