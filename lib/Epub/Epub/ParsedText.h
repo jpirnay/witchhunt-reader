@@ -20,6 +20,7 @@
 #include "blocks/TextBlock.h"
 #include "hyphenation/Hyphenator.h"
 
+class BackupFont;
 class GfxRenderer;
 class GlyphPrefetchBatch;
 class BuildArena;
@@ -443,6 +444,7 @@ class ParsedText {
                         TextBlock::WordRange& range, bool withoutControls);
 
   LinePlace linePlace_;
+  BackupFont* backupFont_ = nullptr;  // see setBackupFont
   BlockStyle blockStyle;
   // The book's typography (TypographyProfile.h): Latin rules until the parser sets the book's.
   TypographyProfile typography_;
@@ -748,6 +750,10 @@ class ParsedText {
   // A run laid out as its code points because it could not be shaped (no memory, or the font failed it) sets *latch
   // (Section's kStatusShapingDegraded). Survives reset().
   void setShapingLatch(bool* latch) { shapingLatch_ = latch; }
+  // Where the characters a word's font lacks are drawn: addWord puts them in BackupFont::kSlot, which the parser fills
+  // before a layout pass, as it fills the families' slots. nullptr: nowhere, every word stays in its font. The caller
+  // keeps it alive. Survives reset(): it is the section's.
+  void setBackupFont(BackupFont* backup) { backupFont_ = backup; }
   // See wordCache_. The parser sets it beside setLineArena; it survives reset().
   void setWordCache(WordShapeCache* cache) { wordCache_ = cache; }
   bool shapingStateHeld() const { return shapingState_ != nullptr; }  // for tests
