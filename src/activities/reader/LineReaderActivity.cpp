@@ -43,7 +43,6 @@ void LineReaderActivity::onEnter() {
   }
 
   txt->setupCacheDir();
-  onReaderEnter();
 
   // The last-book state and the recent books: written once the first page is up (OpenBookkeeping).
   const std::string filePath = txt->getPath();
@@ -285,7 +284,7 @@ void LineReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       }
       break;
     }
-    // Whatever overlay this reader has -- MD's heading list, TXT's starred pages -- under all three
+    // Whatever overlay this reader has -- MD's heading list -- under all three
     // names, so no binding is silently inert here. A reader with none simply ignores it.
     case BA::BTN_OPEN_TOC:
     case BA::BTN_READER_MENU:
@@ -480,22 +479,6 @@ bool LineReaderActivity::renderIndexWait() {
     indexPopupShown = true;
   }
   return true;
-}
-
-void LineReaderActivity::jumpToPage(const int page) {
-  if (!indexBuild || page < static_cast<int>(pageOffsets.size())) {
-    currentPage = std::clamp(page, 0, std::max(0, totalPages - 1));
-    onPageChanged();
-    requestUpdate();
-    return;
-  }
-  {
-    RenderLock lock(*this);
-    readTarget = LineReadTarget::atPage(static_cast<uint32_t>(page));
-    indexWait = IndexWait::Position;
-    indexPopupShown = false;
-  }
-  requestUpdate();
 }
 
 int LineReaderActivity::shownPageCount() const {

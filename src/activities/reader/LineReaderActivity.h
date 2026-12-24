@@ -21,8 +21,8 @@
 // enter/exit lifecycle (orientation, recents, reading-stats session) and the
 // loop() input handling (back/page buttons, tilt page turns, finished-book
 // flow). Subclasses provide the format-specific parsing and page rendering,
-// and hook in via onReaderEnter()/onReaderExit() for extras such as bookmarks
-// or headings, onConfirmShortPress() for their navigation overlay, and
+// and hook in via onReaderExit() for what they hold themselves,
+// onConfirmShortPress() for their navigation overlay, and
 // onPageChanged() for per-page bookkeeping.
 class LineReaderActivity : public Activity, protected LinePager {
  protected:
@@ -86,8 +86,6 @@ class LineReaderActivity : public Activity, protected LinePager {
   void waitForIndex(IndexWait wait);
   // render(): true when the Indexing popup stands in for the page.
   bool renderIndexWait();
-  // A starred page: shown at once when laid out, else behind the popup until the build reaches it.
-  void jumpToPage(int page);
   // The index's state for the decisions in LineIndexBuild.h: Building while a build runs, Failed when one stopped
   // short of the book, else Complete.
   LineIndexBuild::Status indexStatus() const;
@@ -121,14 +119,11 @@ class LineReaderActivity : public Activity, protected LinePager {
                      std::unique_ptr<Txt> txt)
       : Activity(name, renderer, mappedInput), txt(std::move(txt)), logTag(logTag) {}
 
-  // Called from onEnter() after the cache dir is set up, before recents and
-  // the stats session are touched (TXT loads bookmarks here).
-  virtual void onReaderEnter() {}
   // Called from onExit() after the stats session is flushed, before the
-  // document is torn down (TXT syncs bookmarks, subclasses clear their lines).
+  // document is torn down (subclasses clear their lines).
   virtual void onReaderExit() {}
   // Called from loop() on a Confirm short press. Return true when handled
-  // (TXT opens starred pages, MD opens the ToC); false lets the press fall
+  // (MD opens the ToC); false lets the press fall
   // through unhandled.
   virtual bool onConfirmShortPress() { return false; }
   // Called after currentPage changed through the shared page-turn handling

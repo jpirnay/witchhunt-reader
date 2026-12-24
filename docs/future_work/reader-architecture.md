@@ -69,7 +69,6 @@ levels below three.
 - **Reused from `lib/Txt`** (#1215): the UTF-8 decoder, the escaping, `visibleBytes()`, the spine cutting. Not the heading
   and paragraph rules: Markdown is cut at its `#` lines outside code fences, which `MdHeadingScan` already finds.
 - **Pictures** need work: the layout finds images only inside a ZIP.
-- **Goes with it:** `LineReaderActivity`, `LineIndexBuild` and their helpers, which serve Markdown alone once
-  `TxtReaderActivity` is gone.
+- **Goes with it:** `LineReaderActivity`, `LineIndexBuild` and their helpers, which serve Markdown alone.
 - **Until then,** the `txt*` font settings stay, as Markdown uses them, and so must its sleep overlay, which `SleepActivity`
-  draws through `TxtReaderActivity::drawCurrentPageToBuffer`.
+  draws through `LineReaderActivity::drawCurrentPageToBuffer`.
