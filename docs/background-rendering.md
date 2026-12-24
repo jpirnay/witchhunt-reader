@@ -438,6 +438,9 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   (`HalDisplay::refreshLeavesBusToCard()`: the X4, the X3 and the T5S3) the waveform is waited for without the lock
   (`waitRefreshOffBus()`) and the slice runs through that one refresh (`BuildDuringRefresh.h`). The T5S3's panel
   has no BUSY pin; the wait asks the task that clocks its waveform out (`PanelDriver::waveformRunning()`).
+  The EEGO A4 puts a clean page up in two waveforms, B/W and then its gray. The wait starts the second one itself, with
+  the lock for its planes alone (`PanelDriver::startNextWaveform()`): the A4's card has a bus of its own, but its
+  accesses take the same lock, and a finish that ran the gray under it stopped the build again.
   X4, *The Odyssey*, cold open of a 45 KB chapter, n=3, medians, before / after: the chapter laid out 6.57 / 4.97 s
   after the open, the screen settled 7.23 / 5.63 s (two-pass; One-Pass 7.26 / 5.64, AA off 6.97 / 5.36), the page
   itself on the panel 4.15 / 4.20 s, the lowest free heap unchanged. The page the build drew is freed before the
@@ -451,8 +454,8 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   left. X3, the same opens, n=4, before / after: the chapter laid out in 3,912-3,976 / 3,762-3,782 ms, its files
   byte-identical.
   *Pride and Prejudice*, spine item 8, first open, before / after: the T5S3 6.78-6.87 / 4.78 s (n=2; its processor also
-  drives the panel, so the build's own time doubles during the refresh), the X4 Classic 3.79-4.04 / 1.80-1.97 s (n=3).
-  Both section files are byte-identical.
+  drives the panel, so the build's own time doubles during the refresh), the X4 Classic 3.79-4.04 / 1.80-1.97 s (n=3),
+  the EEGO A4 2.93 / 2.11-2.13 s (n=3; 2.72 s with the gray left to the finish). The section files are byte-identical.
 - **Its gray** (`BuildPageGray.h`): a page of text with nothing over it gets its AA while the build goes on, by one
   of two passes. Where the build leaves the frame buffers alone (`HalCapabilities::buildsInPsram()`, the S3s: the
   build lays out in PSRAM, in its own region or in the arena lent in place of the secondary buffer, and the frame on
