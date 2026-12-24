@@ -1903,7 +1903,8 @@ class ChapterHtmlSlimParser final : public Print {
   // Widow and orphan control (keepTogetherBreak), on by default. Off, a page fills before a paragraph's lines go
   // over; a heading still keeps with its text. A vertical section ignores it and always fills.
   void setWidowOrphanControl(const bool on) { widowOrphanControl_ = on; }
-  // Sets code apart, by tag and whether or not the book's style is on: a bar beside a <pre>. Off by default.
+  // Sets code apart, by tag and whether or not the book's style is on: a bar beside a <pre>, and in text that keeps its
+  // spaces the rows of a wrapped line hung in (ParsedText::setCodeHang). Off by default.
   void setCodeStyle(const bool on) { codeStyle_ = on; }
   // The reader's Paragraph Indent, a stored ParagraphIndent (ParagraphIndent.h): Book's Style by default. Every page
   // paragraph takes it; a table cell's text keeps Book's Style.

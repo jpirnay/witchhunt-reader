@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <ostream>
@@ -46,6 +47,7 @@ struct PageView {
   bool operator==(const PageView&) const = default;
 };
 
+std::ostream& operator<<(std::ostream& os, const Word& w) { return os << "'" << w.text << "'@" << w.x; }
 std::ostream& operator<<(std::ostream& os, const PageView& page) {
   for (const Box& b : page.boxes) {
     os << "\n  box " << b.x << "," << b.y << " " << b.w << "x" << b.h << " edges " << b.widths[0] << b.widths[1]
@@ -53,7 +55,7 @@ std::ostream& operator<<(std::ostream& os, const PageView& page) {
   }
   for (const Line& line : page.lines) {
     os << "\n  line " << line.x << "," << line.y << ":";
-    for (const Word& w : line.words) os << " '" << w.text << "'@" << w.x;
+    for (const Word& w : line.words) os << " " << w;
   }
   return os;
 }
@@ -173,6 +175,20 @@ class CodeStyleLayout : public testing::Test {
     const std::vector<PageView> pages = layout(body, css);
     EXPECT_EQ(1u, pages.size());
     return pages.empty() ? PageView{} : pages.front();
+  }
+
+  static int widthOf(const std::string& text) { return GfxRenderer().getTextWidth(0, text.c_str()); }
+  // Where a line's rightmost word ends.
+  static int endOf(const Line& line) {
+    int end = 0;
+    for (const Word& w : line.words) end = std::max(end, w.x + widthOf(w.text));
+    return end;
+  }
+  // `count` words, a space between.
+  static std::string words(const char* stem, const int count) {
+    std::string out;
+    for (int i = 0; i < count; ++i) out += (i ? " " : "") + std::string(stem) + std::to_string(i);
+    return out;
   }
 
   // The chapter's section files, by name.
@@ -298,4 +314,115 @@ TEST_F(CodeStyleLayout, NoBarInATableCell) {
   codeStyle = false;
   EXPECT_EQ(page("<table><tr><td><pre>one</pre></td><td>two</td></tr></table>"), view);
   EXPECT_EQ(0u, view.boxes.size());
+}
+
+// ---- The wrapped rows of a line that keeps its spaces ----
+
+// A row the wrap made starts deeper than the line it belongs to, by the line's own leading spaces and 8 more, so it
+// does not pass for a line. The next line starts afresh. Both breakers: the greedy one lays out with hyphenation on.
+TEST_F(CodeStyleLayout, AWrappedLineOfCodeHangsIn) {
+  for (const bool greedy : {false, true}) {
+    SCOPED_TRACE(greedy);
+    hyphenation = greedy;
+    const PageView view = page("<pre>    " + words("word", 20) + "\n" + words("next", 12) + "\nlast</pre>");
+    ASSERT_GE(view.lines.size(), 6u);
+    EXPECT_EQ((Word{"    ", 8}), view.lines[0].words[0]);
+    EXPECT_EQ((Word{"word0", 8 + 4 * kSpace}), view.lines[0].words[1]);
+    int hang = 0;  // of the line the row belongs to
+    for (size_t i = 1; i < view.lines.size(); ++i) {
+      const Line& row = view.lines[i];
+      SCOPED_TRACE("row " + std::to_string(i));
+      if (row.words[0].text == "next0" || row.words[0].text == "last") {
+        EXPECT_EQ(8, row.words[0].x);
+        hang = 8 * kSpace;
+      } else {
+        if (hang == 0) hang = 12 * kSpace;
+        EXPECT_EQ(8 + hang, row.words[0].x);
+      }
+      EXPECT_LE(endOf(row) - (row.words.back().text == " " ? kSpace : 0), 400);
+    }
+    EXPECT_EQ("last", view.lines.back().words[0].text);
+  }
+}
+
+TEST_F(CodeStyleLayout, ADeepLineHangsAtMostHalfTheWidth) {
+  const PageView view = page("<pre>" + std::string(40, ' ') + words("word", 20) + "</pre>");
+  ASSERT_GE(view.lines.size(), 3u);
+  EXPECT_EQ(8 + 40 * kSpace, view.lines[0].words[1].x);
+  for (size_t i = 1; i < view.lines.size(); ++i) EXPECT_EQ(8 + 392 / 2, view.lines[i].words[0].x);
+}
+
+// A token wider than the row is cut to what the hang leaves of it.
+TEST_F(CodeStyleLayout, ATokenWiderThanTheRowIsCutToTheHungRow) {
+  const std::string token(200, 'b');  // 6 px each
+  for (const bool greedy : {false, true}) {
+    SCOPED_TRACE(greedy);
+    hyphenation = greedy;
+    const PageView view = page("<pre>" + token + "</pre>");
+    ASSERT_GE(view.lines.size(), 4u);
+    std::string joined;
+    for (size_t i = 0; i < view.lines.size(); ++i) {
+      for (const Word& w : view.lines[i].words) joined += w.text;
+      EXPECT_EQ(i == 0 ? 8 : 8 + 8 * kSpace, view.lines[i].words[0].x);
+      EXPECT_LE(endOf(view.lines[i]), 400);
+    }
+    EXPECT_EQ(token, joined);
+  }
+}
+
+// A line longer than the parser holds at once is laid out in parts (its long-block split): every part but the first
+// starts in the middle of the line, at its hang.
+TEST_F(CodeStyleLayout, ALineLaidOutInPartsKeepsItsHang) {
+  for (const bool greedy : {false, true}) {
+    SCOPED_TRACE(greedy);
+    hyphenation = greedy;
+    const PageView view = page("<pre>  " + words("i", 160) + "\nlast</pre>");
+    ASSERT_GE(view.lines.size(), 5u);
+    EXPECT_EQ(8, view.lines[0].words[0].x);
+    for (size_t i = 1; i + 1 < view.lines.size(); ++i) EXPECT_EQ(8 + 10 * kSpace, view.lines[i].words[0].x) << i;
+    EXPECT_EQ((Word{"last", 8}), view.lines.back().words[0]);
+  }
+}
+
+// On a wide screen a row can hold more tokens than the split waits for: a part that gave no row yet has not begun the
+// line, whose first row still starts at its own indent.
+TEST_F(CodeStyleLayout, APartWithoutARowDoesNotBeginTheLine) {
+  width = 920;
+  std::string line = "    i";
+  for (int i = 0; i < 200; ++i) line += " i";
+  const PageView view = page("<pre>" + line + "</pre>");
+  ASSERT_GE(view.lines.size(), 3u);
+  ASSERT_GT(view.lines[0].words.size(), 110u) << "more tokens in a row than the parser's threshold";
+  EXPECT_EQ((Word{"    ", 8}), view.lines[0].words[0]);
+  for (size_t i = 1; i < view.lines.size(); ++i) EXPECT_EQ(8 + 12 * kSpace, view.lines[i].words[0].x);
+}
+
+TEST_F(CodeStyleLayout, ARightToLeftLineHangsOnTheRight) {
+  std::string line = "  ";
+  for (int i = 0; i < 40; ++i) line += (i ? " " : "") + std::string("\u05d0\u05d1\u05d2");
+  const PageView view = page("<pre dir=\"rtl\">" + line + "</pre>");
+  ASSERT_GE(view.lines.size(), 3u);
+  const auto textEnd = [](const Line& row) {  // the right edge of its rightmost word, without its spaces
+    int end = 0;
+    for (const Word& w : row.words) {
+      if (w.text[0] != ' ') end = std::max(end, w.x + widthOf(w.text));
+    }
+    return end;
+  };
+  EXPECT_EQ(392 - 2 * kSpace, textEnd(view.lines[0]));
+  for (size_t i = 1; i < view.lines.size(); ++i) EXPECT_EQ(392 - 10 * kSpace, textEnd(view.lines[i])) << i;
+}
+
+// Text that keeps its spaces, by any tag; not running text, nor lines centred by the book.
+TEST_F(CodeStyleLayout, OnlyStartAlignedTextThatKeepsItsSpacesHangs) {
+  const std::string css = std::string(kReset) + ".w { white-space: pre-wrap } .c { text-align: center }";
+  const PageView kept = page("<p class=\"w\">" + words("word", 20) + "</p>", css);
+  ASSERT_GE(kept.lines.size(), 2u);
+  EXPECT_EQ(0, kept.lines[0].words[0].x);
+  EXPECT_EQ(8 * kSpace, kept.lines[1].words[0].x);
+
+  const std::string others = "<p>" + words("word", 20) + "</p><p class=\"w c\">" + words("word", 20) + "</p>";
+  const PageView hung = page(others, css);
+  codeStyle = false;
+  EXPECT_EQ(page(others, css), hung);
 }

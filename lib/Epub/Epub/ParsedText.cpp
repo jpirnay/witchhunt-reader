@@ -1145,7 +1145,8 @@ void ParsedText::decideBidi() {
   if (!bidi_) dropBidiControls();
 }
 
-void ParsedText::forgetBidiParagraph() {
+void ParsedText::forgetParagraph() {
+  hang_ = kHangUndecided;
   bidi_ = false;
   level_ = 0;
   levelDecided_ = false;
@@ -1670,7 +1671,7 @@ void ParsedText::runLayoutPass(
   if (words.empty()) {
     // The block held nothing but bidi controls. Its paragraph ends here as at the end of any last pass below: the
     // parser may merge the next one into the block, which then decides its own direction.
-    if (includeLastLine && !preserveSource) forgetBidiParagraph();
+    if (includeLastLine && !preserveSource) forgetParagraph();
     unmergedFrom_ = SIZE_MAX;
     return;
   }
@@ -1711,6 +1712,7 @@ void ParsedText::runLayoutPass(
   std::vector<std::string> savedRubyTexts;
   std::vector<InlineObject> savedObjects;
   bool savedIsContinuation = false;
+  int16_t savedHang = kHangUndecided;
   size_t savedBionicWatermark = 0;
   BidiLine::OpenControls savedOpenControls;
   if (preserveSource) {
@@ -1722,6 +1724,7 @@ void ParsedText::runLayoutPass(
     savedRubyTexts = rubyTexts_;
     savedObjects = objects_;
     savedIsContinuation = isContinuation_;
+    savedHang = hang_;
     savedBionicWatermark = bionicTransformedUpTo_;
     if (bidiState_) savedOpenControls = bidiState_->openControls;
   }
@@ -1837,6 +1840,10 @@ void ParsedText::runLayoutPass(
   // The bidi controls open at the pass's first token: the retry below measures from there again.
   const BidiLine::OpenControls passControls = bidiState_ ? bidiState_->openControls : BidiLine::OpenControls{};
   calculateWordWidths(renderer, fontId, wordWidths, passControls);
+
+  if (hang_ == kHangUndecided) hang_ = hangingIndent(renderer, fontId, pageWidth, wordWidths);
+  // A pass that goes on with a paragraph starts in the middle of a line.
+  if (isContinuation_) firstLineIndent = rowIndent(false, 0, widthForLine(0, lineHeight, blockStartY, pageWidth));
 
   // A span indent gives way before the line does. Poems draw their shape with margin-left on each
   // line's span (Alice's mouse tale steps out to 10em and back); inside a block that is already
@@ -2024,10 +2031,13 @@ void ParsedText::runLayoutPass(
     // watermark so that words appended by addWord() are processed next time.
     bionicTransformedUpTo_ = words.size();
   }
-  isContinuation_ = !includeLastLine;
+  // A pass that gave no line has not begun the paragraph. Only where its rows hang: any other paragraph's next pass
+  // goes on without a first-line indent, as it always has.
+  const bool begun = isContinuation_ || lineCount > 0 || hang_ == 0;
+  isContinuation_ = !includeLastLine && begun;
   // A pass that lays the last line out ends the paragraph. The parser may hand the drained block more words without a
   // reset (<hr> or a table drains it, and the next paragraph merges into the empty block): they are a new paragraph.
-  if (includeLastLine && !preserveSource) forgetBidiParagraph();
+  if (includeLastLine && !preserveSource) forgetParagraph();
   forgetFaceAnswers();
 
   if (preserveSource) {
@@ -2039,6 +2049,7 @@ void ParsedText::runLayoutPass(
     rubyTexts_ = std::move(savedRubyTexts);
     objects_ = std::move(savedObjects);
     isContinuation_ = savedIsContinuation;
+    hang_ = savedHang;
     bionicTransformedUpTo_ = savedBionicWatermark;
     if (bidiState_) bidiState_->openControls = savedOpenControls;
     // The restored tokens are those before any split the pass made: the entries are in step with neither, so the
@@ -2270,7 +2281,7 @@ void ParsedText::reset(const BlockStyle& newBlockStyle) {
   blockStyle = newBlockStyle;
   isContinuation_ = false;
   bionicTransformedUpTo_ = 0;
-  forgetBidiParagraph();
+  forgetParagraph();
   // Empty for the next paragraph, its chunks kept (rule 1).
   if (shapingState_) shapingState_->store.reset();
   shapes_ = false;
@@ -2617,7 +2628,8 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
   // Ensure any word that would overflow even as the first entry on a line is split using fallback hyphenation.
   for (size_t i = 0; i < wordWidths.size(); ++i) {
     // First word needs to fit in reduced width if there's an indent
-    const int effectiveWidth = widthForLine(0, lineHeight, blockStartY, pageWidth) - (i == 0 ? firstLineIndent : 0);
+    const int rowWidth = widthForLine(0, lineHeight, blockStartY, pageWidth);
+    const int effectiveWidth = rowWidth - rowIndent(i == 0, firstLineIndent, rowWidth);
     while (wordWidths[i] > effectiveWidth) {
       if (!hyphenateWordAtIndex(i, effectiveWidth, renderer, fontId, wordWidths, /*allowFallbackBreaks=*/true)) {
         break;
@@ -2646,8 +2658,8 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
     int lineIdx = 0;
     size_t cur = 0;
     while (cur < totalWordCount) {
-      const int lineW =
-          widthForLine(lineIdx, lineHeight, blockStartY, pageWidth) - (lineIdx == 0 ? firstLineIndent : 0);
+      const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+      const int lineW = rowWidth - rowIndent(lineIdx == 0, firstLineIndent, rowWidth);
       int w = 0;
       size_t start = cur;
       while (cur < totalWordCount) {
@@ -2686,8 +2698,8 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
     // The indent belongs to the line that starts the paragraph (word 0), not to every line planned at lineIdx 0:
     // without floats lineIndexForWord is all zeros, and beside a float a line can start mid-way through the greedy
     // first line.
-    const int effectivePageWidth =
-        widthForLine(lineIdx, lineHeight, blockStartY, pageWidth) - (i == 0 ? firstLineIndent : 0);
+    const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+    const int effectivePageWidth = rowWidth - rowIndent(i == 0, firstLineIndent, rowWidth);
 
     const int startTrim = lineStartTrim(i);
 
@@ -2789,8 +2801,8 @@ size_t ParsedText::computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, c
   }
 
   // lineStartIndex == 0 means this is the first line of the block.
-  const int effectivePageWidth = widthForLine(lineStartIndex == 0 ? 0 : 1, lineHeight, blockStartY, pageWidth) -
-                                 (lineStartIndex == 0 ? firstLineIndent : 0);
+  const int rowWidth = widthForLine(lineStartIndex == 0 ? 0 : 1, lineHeight, blockStartY, pageWidth);
+  const int effectivePageWidth = rowWidth - rowIndent(lineStartIndex == 0, firstLineIndent, rowWidth);
 
   size_t currentIndex = lineStartIndex;
   int lineWidth = 0;
@@ -2824,6 +2836,18 @@ size_t ParsedText::computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, c
   }
 
   return currentIndex;
+}
+
+int16_t ParsedText::hangingIndent(const GfxRenderer& renderer, const int fontId, const int pageWidth,
+                                  const std::vector<uint16_t>& wordWidths) const {
+  const CssTextAlign startSide = rtl() ? CssTextAlign::Right : CssTextAlign::Left;
+  if (!codeHang_ || !blockStyle.keepsSpaces ||
+      (blockStyle.alignment != CssTextAlign::Justify && blockStyle.alignment != startSide)) {
+    return 0;
+  }
+  int hang = blockStyle.fontSizeMultiplier.apply(kCodeHangSpaces * renderer.getSpaceWidth(fontId));
+  for (size_t i = 0; i < words.size() && isKeptSpaceRun(i); ++i) hang += wordWidths[i];
+  return static_cast<int16_t>(std::min(hang, pageWidth / 2));
 }
 
 void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fontId) {
@@ -3030,8 +3054,8 @@ void ParsedText::computeHyphenatedLineBreaks(
     int splitPrefixIndex = -1;
     bool splitNeedsInsertedHyphen = false;
 
-    const int effectivePageWidth =
-        widthForLine(lineIdx, lineHeight, blockStartY, pageWidth) - (lineIdx == 0 ? firstLineIndent : 0);
+    const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+    const int effectivePageWidth = rowWidth - rowIndent(lineIdx == 0, firstLineIndent, rowWidth);
 
     // Consume as many words as possible for current line, splitting when prefixes fit
     while (currentIndex < wordWidths.size()) {
@@ -3142,7 +3166,8 @@ void ParsedText::computeHyphenatedLineBreaksFromIndex(
     bool lineEndedWithHyphenation = false;
     int splitPrefixIndex = -1;
     bool splitNeedsInsertedHyphen = false;
-    const int effectivePageWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+    const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+    const int effectivePageWidth = rowWidth - rowIndent(false, 0, rowWidth);  // never the paragraph's first row
 
     while (currentIndex < wordWidths.size()) {
       const bool isFirstWord = currentIndex == lineStart;
@@ -4118,9 +4143,10 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   for (size_t i = lastBreakAt; i < lineBreak; ++i) lineTokens += TokenBoundary::parserTokens(boundaries[i]);
   lastLineTokenCount_ = lineTokens + controlsOnlyTokens_;
 
-  // Apply indent only to line 0 of the layout pass; firstLineIndent is already
-  // 0 for continuation flushes (computed once in layoutAndExtractLines).
-  const int lineIndent = (breakIndex == 0) ? firstLineIndent : 0;
+  // firstLineIndent is line 0's of the layout pass (on a continuation flush the hang, 0 without one; computed once in
+  // runLayoutPass); the lines after it take the hang.
+  const int rowWidth = widthForLine(static_cast<int>(breakIndex), lineHeight, blockStartY, pageWidth);
+  const int lineIndent = rowIndent(breakIndex == 0, firstLineIndent, rowWidth);
 
   // A line of a paragraph that needs bidi: one UAX #9 pass over its tokens (decision 5). Its pieces are placed in
   // visual order, unless the line is its tokens as they stand in a left-to-right paragraph: that takes the path below.
@@ -4129,8 +4155,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   if (bidi_) {
     withoutBidi = !layOutBidiLine(lastBreakAt, lineWordCount);
     if (!withoutBidi && !bidiLineIsPlain(lastBreakAt, lineWordCount)) {
-      const int effectivePageWidth =
-          widthForLine(static_cast<int>(breakIndex), lineHeight, blockStartY, pageWidth) - lineIndent;
+      const int effectivePageWidth = rowWidth - lineIndent;
       TextBlock::WordRange range;
       const uint8_t maxPct = placeBidiLine(renderer, fontId, lastBreakAt, effectivePageWidth, lineIndent,
                                            lineBreak == words.size(), range);
@@ -4219,8 +4244,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   }
 
   // Calculate spacing (account for float zone narrowing + first-line indent)
-  const int effectivePageWidth =
-      widthForLine(static_cast<int>(breakIndex), lineHeight, blockStartY, pageWidth) - lineIndent;
+  const int effectivePageWidth = rowWidth - lineIndent;
   // A line is only truly last when it consumes all paragraph words.
   // During single-line retry we may temporarily pass a truncated break vector,
   // so relying only on breakIndex would incorrectly disable justification.

@@ -268,7 +268,7 @@ class ParsedText {
   // A paragraph that needs bidi is laid out one UAX #9 pass per line (decision 5, BidiLine.h). It needs it for a
   // right-to-left direction, or a token with a code point of class R, AL, RLE, RLO, RLI or FSI; once a pass of the
   // paragraph needs it, every later pass takes it too. A pass that does not drops the bidi controls from its tokens.
-  // All of it is the paragraph's: reset() and a pass that lays the last line out forget it (forgetBidiParagraph).
+  // All of it is the paragraph's: reset() and a pass that lays the last line out forget it (forgetParagraph).
   bool bidi_ = false;
   uint8_t level_ = 0;          // the paragraph's level: 0 left to right, 1 right to left
   bool levelDecided_ = false;  // level_ is decided on the paragraph's first pass and kept
@@ -307,8 +307,9 @@ class ParsedText {
   // Whether this pass needs bidi, and the paragraph's level; a pass that does not drops the controls
   // (dropBidiControls).
   void decideBidi();
-  // Forgets the paragraph's decision and its open controls: the block's next words are a new paragraph.
-  void forgetBidiParagraph();
+  // Forgets the paragraph's decision, its open controls and its hanging indent: the block's next words are a new
+  // paragraph.
+  void forgetParagraph();
   // Drops the bidi controls from every token, and the tokens left empty (but a ruby group's).
   void dropBidiControls();
   // The scratch for one pass: the lent arena's (`workspace`), else the build's one BidiLine::heapScratch(). Null,
@@ -505,6 +506,21 @@ class ParsedText {
   // for any active float zones in blockStyle.  lineHeight==0 is a fast path
   // (no float zones active) that returns pageWidth unchanged.
   int widthForLine(int lineIndex, int lineHeight, int16_t blockStartY, int pageWidth) const;
+  // The hanging indent of the paragraph's rows (setCodeHang): decided from its first row, whose words a pass may
+  // consume while the paragraph goes on, so it is kept until the paragraph ends. 0 for none.
+  static constexpr int16_t kHangUndecided = -1;
+  static constexpr int kCodeHangSpaces = 8;
+  bool codeHang_ = false;
+  int16_t hang_ = kHangUndecided;
+  // hang_ for the paragraph that starts at token 0, `wordWidths` its widths: its leading kept spaces and
+  // kCodeHangSpaces more, at most half of `pageWidth`.
+  int16_t hangingIndent(const GfxRenderer& renderer, int fontId, int pageWidth,
+                        const std::vector<uint16_t>& wordWidths) const;
+  // What a row `rowWidth` px wide is set in by on its start side: the pass's first row by `firstLineIndent`, the rows
+  // after it by the hang, which beside a float gives way to half of what the float leaves.
+  int rowIndent(const bool firstRow, const int firstLineIndent, const int rowWidth) const {
+    return firstRow ? firstLineIndent : std::min<int>(hang_, rowWidth / 2);
+  }
   // The natural gap before words[j] (j > 0), unscaled: kerning across a glued boundary, nothing at a
   // CJK gap but the CJK-Latin gap, which is a quarter of the CJK side's scaled em, else the space advance.
   // Every breaker measures gaps through this.
@@ -746,6 +762,9 @@ class ParsedText {
   // never hyphenates. Survives reset(); the parser sets it for every block it starts (ChapterHtmlSlimParser::
   // blockHyphenates).
   void setHyphenationEnabled(const bool enabled) { hyphenationEnabled = enabled; }
+  // Whether the rows a line of text that keeps its spaces is wrapped into start deeper than the line itself, so they do
+  // not pass for lines of their own (see hang_). Survives reset(): it is the section's.
+  void setCodeHang(const bool on) { codeHang_ = on; }
   // See lineArena_ / lineRoom_ / beforeLine_. All survive reset().
   void setLineArena(BuildArena* arena, TextBlock::ArenaRoom* room = nullptr) {
     lineArena_ = arena;
