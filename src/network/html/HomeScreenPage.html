@@ -459,6 +459,7 @@
             break;
           case 'week':
           case 'calendar':
+          case 'clock':
             node.append(element('span', { class: 'slot-note' }, 'Opens Reading Stats.'));
             break;
           case 'weather':
@@ -571,10 +572,10 @@
               { 'font-weight': 700 }));
             break;
           case 'clock':
-            g.append(rect(b, { rx: 8, fill: '#000' }));
+            g.append(frame(b));
             g.append(centred({ x: b.x, y: b.y - small, w: b.w, h: b.h }, '12:34', Math.min(b.h * 0.42, b.w * 0.28),
-              { fill: '#fff', 'font-weight': 700 }));
-            g.append(centred({ x: b.x, y: b.y + b.h * 0.28, w: b.w, h: b.h }, 'Tue 24 Nov', small, { fill: '#fff' }));
+              { 'font-weight': 700 }));
+            g.append(centred({ x: b.x, y: b.y + b.h * 0.28, w: b.w, h: b.h }, 'Tue 24 Nov', small));
             break;
           case 'calendar': {
             g.append(frame(b));
