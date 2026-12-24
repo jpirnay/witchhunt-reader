@@ -542,7 +542,6 @@ class GfxRenderer {
   // minute tick and nothing else (MinuteTick::ClockOnlyFrame), on the render task, and back on once that pass is
   // done: such a frame adds nothing and pays nothing. A HALF or FULL pays the debt off either way.
   void countFastRefreshes(const bool counted) const { fastRefreshesCounted_ = counted; }
-  bool isPeriodicUpdate() const { return !fastRefreshesCounted_; }
   // Make the write framebuffer match the currently displayed frame. Call before
   // a partial repaint that patches a few regions and re-displays without
   // re-rendering the full frame: displayBuffer() ends with swapBuffers(), so

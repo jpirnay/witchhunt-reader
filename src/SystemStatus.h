@@ -5,9 +5,6 @@
 #include <FlashArea.h>
 #include <FlashFontPartition.h>
 #include <HalCapabilities.h>
-#if FREEINK_XUEGAO_SSD2677_TEST
-#include <HalDisplay.h>
-#endif
 #include <HalStorage.h>
 #include <Logging.h>
 #include <WiFi.h>
@@ -25,15 +22,8 @@
 // freeink::applyXteinkDisplayController).
 inline const char* displayControllerName(BoardConfig::DisplayController controller) {
   switch (controller) {
-    case BoardConfig::DisplayController::XueGao:
-#if FREEINK_XUEGAO_SSD2677_TEST
-      if (const char* name = display.getControllerName()) return name;
-#endif
-      return "XueGao";
-#if FREEINK_XUEGAO_PICCO_TEST
     case BoardConfig::DisplayController::SSD2677:
-      return "SSD2677 (Picco)";
-#endif
+      return "SSD2677";
     case BoardConfig::DisplayController::SSD1677:
       return "SSD1677";
     case BoardConfig::DisplayController::UC8253:
