@@ -962,10 +962,7 @@ bool HalDisplay::fastRefreshNeedsHostFrame() const { return einkDisplay.fastRefr
 
 bool HalDisplay::asyncRefreshHoldsFrameBuffer() const { return einkDisplay.asyncRefreshHoldsFrameBuffer(); }
 
-bool HalDisplay::refreshLeavesBusToCard() const {
-  return HalCapabilities::sdUsesSpi() &&
-         BoardConfig::ACTIVE.displayController != BoardConfig::DisplayController::LgfxEpd;
-}
+bool HalDisplay::refreshLeavesBusToCard() const { return HalCapabilities::sdUsesSpi(); }
 
 bool HalDisplay::cardReadableDuringRefresh() const { return einkDisplay.supportsAsyncRefresh(); }
 
@@ -974,8 +971,9 @@ static constexpr uint32_t REFRESH_OFF_BUS_POLL_MS = 5;
 
 void HalDisplay::waitRefreshOffBus() {
   // Polled, not the driver's wait on the BUSY edge: that one runs inside the finish, under the lock, and so would the
-  // settle after it. The poll reads the BUSY pin and no bus. A task that finishes the refresh meanwhile (any display
-  // call drains it first, under the lock) ends this wait as well: nothing is pending then.
+  // settle after it. The poll reads the BUSY pin (on the T5S3 its panel task's own flag) and no bus. A task that
+  // finishes the refresh meanwhile (any display call drains it first, under the lock) ends this wait as well: nothing
+  // is pending then.
   while (einkDisplay.refreshBusy()) {
     vTaskDelay(pdMS_TO_TICKS(REFRESH_OFF_BUS_POLL_MS));
   }

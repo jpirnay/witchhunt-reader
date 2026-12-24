@@ -29,8 +29,8 @@ struct Panel {
   bool cardOffPanelBus = false;
   // HalCapabilities::decodesThroughRefresh(): the loop task's chapter build runs through any pending refresh.
   bool decodesThroughRefresh = false;
-  // GfxRenderer::refreshLeavesBusToCard(): the card shares the panel's SPI bus, which the panel needs only to start and
-  // to finish a refresh (the X4 and the X3).
+  // GfxRenderer::refreshLeavesBusToCard(): the card is on SPI, and the panel needs that bus only to start and to finish
+  // a refresh, if at all (the X4, the X3, the T5S3).
   bool refreshLeavesBusToCard = false;
   // GfxRenderer::lendsDuringRefresh(): the framebuffer lend (the C3s), which during a refresh takes the frame not being
   // painted.
@@ -47,8 +47,7 @@ struct Panel {
 // - The X4 and the X3: their controllers need the shared bus only to start and to finish
 //   (HalDisplay::refreshLeavesBusToCard). The X3's chapter build has read the card through its Indexing popup's
 //   waveform since 193c1560c (X3, 2026-11-09: the chapter built 0.30-0.38 s sooner).
-// Not the T5S3: a host task clocks its waveform out, and card traffic beside it has not been tried for a build
-// (HalDisplay::refreshLeavesBusToCard).
+// - The T5S3: a host task clocks its waveform out beside the card's traffic (HalDisplay::refreshLeavesBusToCard).
 constexpr bool cardReadsDuringRefresh(const Panel& p) { return p.cardOffPanelBus || p.refreshLeavesBusToCard; }
 
 // When the secondary buffer is lent to the work behind the popup, and how the popup ships.
@@ -85,8 +84,8 @@ constexpr Lend adoptedLend(const Panel& p) {
   return p.asyncRefresh && cardReadsDuringRefresh(p) ? Lend::Held : Lend::Blocking;
 }
 
-// The first open's indexing (ReaderActivity::onEnter). As the chapter, except that every PSRAM board indexes while the
-// popup paints, the T5S3 included, as it has since #792 (by code; no T5S3 run).
+// The first open's indexing (ReaderActivity::onEnter). As the chapter, except that a PSRAM board indexes while the
+// popup paints whatever its card's bus.
 constexpr Lend firstOpenLend(const Panel& p) {
   if (!p.asyncRefresh || !p.hasSecondaryBuffer) return Lend::Blocking;
   if (p.lendsPsramArena) return Lend::PsramArena;
