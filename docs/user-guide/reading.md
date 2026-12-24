@@ -217,7 +217,7 @@ A `.txt` file reads as an EPUB does: with chapters, your reader font, justified 
 - **Chapters** come from the lines that look like a chapter's heading: "Chapter 12", "第十二章", "제12장", "Prologue", "楔子" and the like. A file without any is one chapter, under its own name.
 - **Paragraphs:** a line is a paragraph, unless the lines are all about the same length, as in Project Gutenberg's files. Those are joined again.
 - **Title and author:** the file name, or an `.opf` file beside it (see **[Home & Library](home-and-library.md)**).
-- **UTF-8 only.** A file in another encoding, as older Chinese, Japanese and Korean files often are, is not opened: convert it to UTF-8 on a computer first.
+- **UTF-8 only.** A file in another encoding, as older Chinese, Japanese and Korean files often are, is not opened. The web interface converts it: see [Text files in other encodings](../webserver.md#text-files-in-other-encodings).
 - **KOReader sync** is not available for text files.
 - **After an update** from a version that read text files page by page, your place and your bookmarks are kept. A size set for text files alone is not: they use the reader font now.
 
