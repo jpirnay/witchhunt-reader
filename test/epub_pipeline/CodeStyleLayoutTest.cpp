@@ -1,14 +1,21 @@
 // The layout's style for code (Section::BuildParams::codeStyle): off for every book, on where the reader asks for it.
+//
+// The stub renderer: a line is 24 px high, a space 6 px wide, a letter 6 + (code point % 7) px, a font's ascender
+// 18 px. Every layout test runs in heap mode and again in a lent arena, which must give the same pages.
 #include <gtest/gtest.h>
 #include <unistd.h>
 
 #include <filesystem>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
 
+#include "BuildArena.h"
 #include "Epub.h"
+#include "Epub/Page.h"
 #include "Epub/Section.h"
+#include "Epub/blocks/TextBlock.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
 
@@ -16,10 +23,56 @@ namespace fs = std::filesystem;
 
 namespace {
 
+struct Word {
+  std::string text;
+  int x;  // on the page; in a table cell, in the cell
+  bool operator==(const Word&) const = default;
+};
+struct Box {
+  int x, y, w, h;
+  int widths[4];  // top, right, bottom, left
+  CssBorderStyle leftStyle;
+  bool shaded;
+  bool operator==(const Box&) const = default;
+};
+struct Line {
+  int x, y;  // a table cell's lines: x -1 for the first cell, -2 for the second
+  std::vector<Word> words;
+  bool operator==(const Line&) const = default;
+};
+struct PageView {
+  std::vector<Box> boxes;
+  std::vector<Line> lines;
+  bool operator==(const PageView&) const = default;
+};
+
+std::ostream& operator<<(std::ostream& os, const PageView& page) {
+  for (const Box& b : page.boxes) {
+    os << "\n  box " << b.x << "," << b.y << " " << b.w << "x" << b.h << " edges " << b.widths[0] << b.widths[1]
+       << b.widths[2] << b.widths[3];
+  }
+  for (const Line& line : page.lines) {
+    os << "\n  line " << line.x << "," << line.y << ":";
+    for (const Word& w : line.words) os << " '" << w.text << "'@" << w.x;
+  }
+  return os;
+}
+
+constexpr int kLine = 24;  // the stub's line height
+constexpr int kSpace = 6;  // and its space
+// Nothing around the blocks but what the code style adds.
+const char* const kReset = "p, ul, li, table { margin: 0; padding: 0; text-indent: 0; } pre { margin: 0; }\n";
+
 class CodeStyleLayout : public testing::Test {
  protected:
   fs::path work;
   int books = 0;
+  bool codeStyle = true;
+  bool embeddedStyle = true;
+  bool hyphenation = false;
+  int width = 400;
+  std::string language = "en";
+  VerticalText verticalText = VerticalText::Off;
 
   void SetUp() override {
     work = fs::temp_directory_path() / ("epub_code_" + std::to_string(getpid()) + "_" +
@@ -46,6 +99,80 @@ class CodeStyleLayout : public testing::Test {
     p.embeddedStyle = true;
     p.codeStyle = codeStyle;
     return p;
+  }
+
+  std::vector<PageView> layoutOnce(const std::string& body, const std::string& css, const bool arena) {
+    const auto epub = book(body, css, language);
+    Section::BuildParams p = params(codeStyle);
+    p.viewportWidth = static_cast<uint16_t>(width);
+    p.embeddedStyle = embeddedStyle;
+    p.hyphenationEnabled = hyphenation;
+    p.verticalText = verticalText;
+    GfxRenderer renderer;
+    Section section(epub, 0, renderer);
+    std::unique_ptr<BuildArena> lent;
+    if (arena) {
+      lent = std::make_unique<BuildArena>(52272);
+      section.setExternalBuildScratch(lent.get());
+    }
+    EXPECT_TRUE(section.createSectionFile(p, {}, /*skipEviction=*/true));
+    EXPECT_TRUE(section.loadSectionFile(p));
+    std::vector<PageView> pages;
+    for (uint16_t i = 0; i < section.pageCount; ++i) {
+      section.currentPage = i;
+      const auto page = section.loadPageFromSectionFile();
+      PageView view;
+      if (page) {
+        view = viewOf(*page);
+      } else {
+        ADD_FAILURE() << "page " << i << " did not load";
+      }
+      pages.push_back(std::move(view));
+    }
+    return pages;
+  }
+
+  static PageView viewOf(const Page& page) {
+    PageView view;
+    const auto add = [&view](const TextBlock& block, const int x, const int y, const int textX) {
+      Line line{x, y, {}};
+      for (uint16_t w = 0; w < block.wordCount(); ++w) {
+        line.words.push_back({block.wordText(w), textX + block.wordXpos(w)});
+      }
+      view.lines.push_back(std::move(line));
+    };
+    for (const auto& el : page.elements) {
+      if (el->getTag() == TAG_PageBox) {
+        const auto& box = static_cast<const PageBox&>(*el);
+        Box b{box.xPos, box.yPos, box.getWidth(), box.getHeight(), {}, box.getEdge(CssBox::Left).style, box.isShaded()};
+        for (uint8_t side = 0; side < 4; ++side) b.widths[side] = box.getEdge(static_cast<CssBox::Side>(side)).width;
+        view.boxes.push_back(b);
+      } else if (el->getTag() == TAG_PageLine) {
+        add(*static_cast<const PageLine&>(*el).getBlock(), el->xPos, el->yPos, el->xPos);
+      } else if (el->getTag() == TAG_PageTable) {
+        int cell = 0;
+        for (const TableRow& row : static_cast<const PageTableFragment&>(*el).getRows()) {
+          for (const TableCell& c : row.cells) {
+            --cell;
+            for (const auto& block : c.lines) add(*block, cell, el->yPos, 0);
+          }
+        }
+      }
+    }
+    return view;
+  }
+
+  // Laid out in heap mode, and again in a lent arena, which must give the same pages.
+  std::vector<PageView> layout(const std::string& body, const std::string& css = kReset) {
+    std::vector<PageView> heap = layoutOnce(body, css, false);
+    EXPECT_EQ(heap, layoutOnce(body, css, true)) << "the lent-arena build";
+    return heap;
+  }
+  // The one page `body` fills.
+  PageView page(const std::string& body, const std::string& css = kReset) {
+    const std::vector<PageView> pages = layout(body, css);
+    EXPECT_EQ(1u, pages.size());
+    return pages.empty() ? PageView{} : pages.front();
   }
 
   // The chapter's section files, by name.
@@ -100,4 +227,75 @@ TEST_F(CodeStyleLayout, TheHeaderRecordsIt) {
   fs::copy_file(kept, styledFile, fs::copy_options::overwrite_existing);
   Section wrong(epub, 0, renderer);
   EXPECT_FALSE(wrong.loadSectionFile(params(true)));
+}
+
+// ---- The bar beside a <pre> ----
+
+TEST_F(CodeStyleLayout, APreGetsABarOnItsStartSide) {
+  const PageView view = page("<p>before</p><pre>one\ntwo</pre><p>after</p>");
+  ASSERT_EQ(4u, view.lines.size());
+  ASSERT_EQ(1u, view.boxes.size());
+  const Box& bar = view.boxes[0];
+  EXPECT_EQ(0, bar.x);
+  EXPECT_EQ(400, bar.w);
+  EXPECT_EQ(view.lines[1].y, bar.y) << "from the top of the first line";
+  EXPECT_EQ(2 * kLine, bar.h) << "to the bottom of the last";
+  EXPECT_EQ(0, bar.widths[CssBox::Top] + bar.widths[CssBox::Right] + bar.widths[CssBox::Bottom]);
+  EXPECT_EQ(2, bar.widths[CssBox::Left]);
+  EXPECT_EQ(CssBorderStyle::Solid, bar.leftStyle);
+  EXPECT_FALSE(bar.shaded);
+  EXPECT_EQ(8, view.lines[1].words[0].x) << "2 px and a padding of 6";
+  EXPECT_EQ(8, view.lines[2].words[0].x);
+  EXPECT_EQ(0, view.lines[3].words[0].x) << "the paragraph after it is not set in";
+}
+
+// It is the reader's style, not the book's: turning the book's off keeps it.
+TEST_F(CodeStyleLayout, TheBarStaysWithTheBooksStyleOff) {
+  embeddedStyle = false;
+  const PageView view = page("<p>before</p><pre>one\ntwo</pre>");
+  ASSERT_EQ(1u, view.boxes.size());
+  EXPECT_EQ(2, view.boxes[0].widths[CssBox::Left]);
+  ASSERT_EQ(3u, view.lines.size());
+  EXPECT_EQ(8, view.lines[1].words[0].x);
+}
+
+TEST_F(CodeStyleLayout, TheBarIsOnTheRightInRightToLeftText) {
+  const PageView view = page("<pre dir=\"rtl\">\u05d0\u05d1\u05d2</pre>");
+  ASSERT_EQ(1u, view.boxes.size());
+  EXPECT_EQ(2, view.boxes[0].widths[CssBox::Right]);
+  EXPECT_EQ(0, view.boxes[0].widths[CssBox::Left]);
+}
+
+// What the book's CSS says of that side wins, as it does of a <fieldset>'s outline; its other sides are its own.
+TEST_F(CodeStyleLayout, TheBooksOwnBorderWins) {
+  const PageView dotted =
+      page("<pre>one</pre>", std::string(kReset) + "pre { border: 1px dotted; padding-left: 20px }");
+  ASSERT_EQ(1u, dotted.boxes.size());
+  for (const int side : dotted.boxes[0].widths) EXPECT_EQ(1, side);
+  EXPECT_EQ(CssBorderStyle::Dotted, dotted.boxes[0].leftStyle);
+  EXPECT_EQ(21, dotted.lines.at(0).words[0].x);
+
+  const PageView none = page("<pre>one</pre>", std::string(kReset) + "pre { border: none; padding-left: 20px }");
+  EXPECT_EQ(0u, none.boxes.size());
+  EXPECT_EQ(20, none.lines.at(0).words[0].x);
+}
+
+TEST_F(CodeStyleLayout, ABarGoesOnOverAPageBreak) {
+  std::string text;
+  for (int i = 0; i < 40; ++i) text += (i ? "\nline" : "line") + std::to_string(i);
+  const std::vector<PageView> pages = layout("<pre>" + text + "</pre>");
+  ASSERT_EQ(2u, pages.size());
+  for (const PageView& view : pages) {
+    ASSERT_EQ(1u, view.boxes.size());
+    EXPECT_EQ(2, view.boxes[0].widths[CssBox::Left]);
+    EXPECT_EQ(static_cast<int>(view.lines.size()) * kLine, view.boxes[0].h);
+  }
+}
+
+// A cell has no place for a box of its own (planBox), and its text keeps its room.
+TEST_F(CodeStyleLayout, NoBarInATableCell) {
+  const PageView view = page("<table><tr><td><pre>one</pre></td><td>two</td></tr></table>");
+  codeStyle = false;
+  EXPECT_EQ(page("<table><tr><td><pre>one</pre></td><td>two</td></tr></table>"), view);
+  EXPECT_EQ(0u, view.boxes.size());
 }

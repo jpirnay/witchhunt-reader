@@ -299,6 +299,11 @@ class ChapterHtmlSlimParser final : public Print {
   // Whether `name`, with this style, is drawn as a box, and its plan: the pads, and `style`'s padding with the border
   // in it (its vertical padding goes to the frame, out of the block's style).
   BoxPlan planBox(const char* name, const CssStyle& cssStyle, bool floated, BlockStyle& style) const;
+  // The bar beside a <pre> under the code style: an edge on its start side and a gap to the text, under whatever the
+  // book's CSS says of that side. `style` is the element's, resolved against its writing mode.
+  void addCodeBar(CssStyle& style) const;
+  static constexpr uint8_t kCodeBarWidth = 2;
+  static constexpr int kCodeBarGap = 6;
   // The element startElement is ending opens its box: its pending top spacing is placed, the frame starts there, and
   // its border and top padding follow. The element's block (and its children's) has the box's insets already.
   void openBox(BoxScope scope);
@@ -1898,6 +1903,8 @@ class ChapterHtmlSlimParser final : public Print {
   // Widow and orphan control (keepTogetherBreak), on by default. Off, a page fills before a paragraph's lines go
   // over; a heading still keeps with its text. A vertical section ignores it and always fills.
   void setWidowOrphanControl(const bool on) { widowOrphanControl_ = on; }
+  // Sets code apart, by tag and whether or not the book's style is on: a bar beside a <pre>. Off by default.
+  void setCodeStyle(const bool on) { codeStyle_ = on; }
   // The reader's Paragraph Indent, a stored ParagraphIndent (ParagraphIndent.h): Book's Style by default. Every page
   // paragraph takes it; a table cell's text keeps Book's Style.
   void setParagraphIndent(const uint8_t indent) { paragraphIndent_ = indent; }
@@ -1947,6 +1954,7 @@ class ChapterHtmlSlimParser final : public Print {
   // The reader's "Avoid Widows & Orphans" (setWidowOrphanControl). Off, only headings end a page early. A vertical
   // section ignores it.
   bool widowOrphanControl_ = true;
+  bool codeStyle_ = false;  // see setCodeStyle
   // See setParagraphIndent.
   uint8_t paragraphIndent_ = static_cast<uint8_t>(ParagraphIndent::FromBook);
   static constexpr int kOrphans = 2;

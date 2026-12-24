@@ -1947,10 +1947,12 @@ ChapterHtmlSlimParser::BoxPlan ChapterHtmlSlimParser::planBox(const char* name, 
                                                               const bool floated, BlockStyle& style) const {
   BoxPlan plan;
   // Publisher styling, so only with the book's style on; with it off, only a fieldset's own outline, which is the
-  // browser's styling, as a heading's size is. Not in a table: its cells are laid out apart from the page, and their
-  // text has no place for a frame of its own (the grid draws theirs). Not for a float: the reader floats pictures only,
-  // and a floated wrapper's picture is placed beside the text after it, outside the wrapper.
-  if (!embeddedStyle && strcmp(name, "fieldset") != 0) return plan;
+  // browser's styling, as a heading's size is, and the bar beside a <pre>, which is the reader's (addCodeBar). Not in a
+  // table: its cells are laid out apart from the page, and their text has no place for a frame of its own (the grid
+  // draws theirs). Not for a float: the reader floats pictures only, and a floated wrapper's picture is placed beside
+  // the text after it, outside the wrapper.
+  const bool ownBox = strcmp(name, "fieldset") == 0 || (codeStyle_ && strcmp(name, "pre") == 0);
+  if (!embeddedStyle && !ownBox) return plan;
   if (census_ || currentTable || floated || !cssStyle.box.drawn()) return plan;
   if (boxScopes_.size() >= kMaxBoxScopes) return plan;
   // The elements laid out as blocks of their own: headings, block tags, the containers, and a display:block span
@@ -1987,6 +1989,21 @@ ChapterHtmlSlimParser::BoxPlan ChapterHtmlSlimParser::planBox(const char* name, 
   style.paddingBottom = 0;
   plan.boxed = true;
   return plan;
+}
+
+void ChapterHtmlSlimParser::addCodeBar(CssStyle& style) const {
+  const bool right = startSideIsRight();
+  const CssBox::Side side = right ? CssBox::Right : CssBox::Left;
+  if (!style.box.hasWidth(side)) style.box.setWidth(side, kCodeBarWidth);
+  if (!style.box.hasStyle(side)) style.box.setStyle(side, CssBorderStyle::Solid);
+  const CssLength padding = CssLength::of(kCodeBarGap, 1, CssUnit::Pixels);
+  if (right && !style.hasPaddingRight()) {
+    style.paddingRight = padding;
+    style.defined.paddingRight = 1;
+  } else if (!right && !style.hasPaddingLeft()) {
+    style.paddingLeft = padding;
+    style.defined.paddingLeft = 1;
+  }
 }
 
 void ChapterHtmlSlimParser::openBox(BoxScope box) {
@@ -3289,6 +3306,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   self->whiteSpace_ = self->elementFlow_.whiteSpace;
   self->textTransform_ = self->elementFlow_.textTransform;
   cssStyle.resolveLogical(self->elementFlow_.writingMode, self->elementFlow_.direction);
+  if (self->codeStyle_ && strcmp(name, "pre") == 0 && !self->currentTable) self->addCodeBar(cssStyle);
   // The section's mode, at its first element outside <html>'s tag and any <head>, before anything is laid out. A
   // lower-case head's children never get here (the skip above takes them); an upper-case one's do, deeper than it.
   if (!self->frameDecided_) {
