@@ -249,7 +249,7 @@ structure and loses only that nicety. Code style is not CSS either, see below.
   annotations; nothing per word. Nothing for the bar beyond the `PageBox`. Nothing for the hang.
 - Parse time: two bits a word, not one, or two `<code>` side by side would share a frame. They were spare in
   `TokenBoundary::Boundary`, so no word takes more memory.
-- Heap on the C3: not measured. The drawing existed (`GfxRenderer::drawRoundedRect`).
+- Flash: 4.5 KB on the X3/X4. Heap on the C3: not measured.
 
 **A code font** (decision 5). `CssFontFamily`'s two bits for a generic family have one value free, and
 `BlockFontFamilies` already sets a word in another family's face through a font slot. It would cost a setting, a second
@@ -360,7 +360,7 @@ Each against master, each shippable alone.
 | 2 | `feat(md)`: `MdLine`, `MdInline`, `MdScan`, `MdHtmlWriter`. Not called by the firmware | `MdParserTest`'s cases as HTML; every range written alone against the file written whole; cuts by each rule; `visibleBytes` against `VisibleText` over the HTML written; random bytes through `SaxParser` without an error; chunk size 1 against 4096 | none |
 | 3a | Done (#1256): TOC entries that share a page: the order, `Section::tocIndexBefore` and `tocIndexAfter`, both section jumps | `TocSharedPageTest`, on an EPUB whose TOC names rows of one table. The cells need a `<p>`: in plain cells the rows' ids are lost | ran on the Murphy: Next and Previous through a table of 39 named rows, and past a file named twice |
 | 3b | Done (#1255): a word wider than its cell is split (decision 7), section version 143 | `WideWordLayoutTest`: no word past its cell from 230 to 740 px, on the tables of *Through the Brazilian Wilderness* | ran on the Murphy, both orientations: no word leaves its cell. Its narrow columns split numbers too ([column widths](memory-and-parsing/every-table-column-has-the-same-width.md)) |
-| 3 | Done: `codeStyle`, off for every book, section version 144 | `CodeStyleLayoutTest` (bar, hang, frame, frame at a line break, in a cell and on a right-to-left line); goldens unchanged with it off | owed: one EPUB before and after: same pages |
+| 3 | Done: `codeStyle`, off for every book, section version 144 | `CodeStyleLayoutTest` (bar, hang, frame, frame at a line break, in a cell and on a right-to-left line); goldens unchanged with it off | ran on the Murphy with it off: 79 pages of four EPUBs the same as before. The style itself waits for 4 |
 | 4 | `feat(reader)`: `BookFormat::Markdown`, `kMdFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | X3 and X4: below |
 | 5 | `chore(reader)`: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |
 | 6 | later, each alone: cell alignment, `#heading` links, the code font, EPUB code style | | |
