@@ -9,18 +9,23 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 
-std::string StarredPagesActivity::getDefaultLabel(int index) const {
+std::string StarredPagesActivity::getDefaultTitle(int index) const {
   const auto& bm = bookmarkStore.getAll()[index];
-  if (!epub) return BookmarkLabel::pageOnly(bm);
+  if (!epub) return BookmarkLabel::page(bm);
   const int tocIndex = epub->getTocIndexForSpineIndex(bm.spineIndex);
-  return BookmarkLabel::inChapter(tocIndex != -1 ? epub->getTocItem(tocIndex).title : std::string(), bm);
+  return BookmarkLabel::chapter(tocIndex != -1 ? epub->getTocItem(tocIndex).title : std::string(), bm);
 }
 
-std::string StarredPagesActivity::getItemLabel(int index) const {
+std::string StarredPagesActivity::getItemTitle(int index) const {
   char prefix[16];
   snprintf(prefix, sizeof(prefix), "%d. ", index + 1);
   const auto& bm = bookmarkStore.getAll()[index];
-  return std::string(prefix) + (bm.name.empty() ? getDefaultLabel(index) : bm.name);
+  return std::string(prefix) + (bm.name.empty() ? getDefaultTitle(index) : bm.name);
+}
+
+std::string StarredPagesActivity::getItemValue(int index) const {
+  const auto& bm = bookmarkStore.getAll()[index];
+  return epub && bm.name.empty() ? BookmarkLabel::page(bm) : std::string();
 }
 
 void StarredPagesActivity::onEnter() {
@@ -40,7 +45,8 @@ void StarredPagesActivity::startRename() {
   std::string initial = all[renamingIndex].name;
   if (initial.empty()) {
     RenderLock lock(*this);
-    initial = getDefaultLabel(renamingIndex);
+    initial = getDefaultTitle(renamingIndex);
+    if (epub) initial = BookmarkLabel::asName(initial, all[renamingIndex]);
   }
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initial,
                                                                  BookmarkStore::MAX_NAME_LENGTH, InputType::Text),
@@ -140,8 +146,10 @@ void StarredPagesActivity::render(RenderLock&&) {
   if (totalItems == 0) {
     renderer.drawText(UI_10_FONT_ID, body.x + metrics.contentSidePadding, body.y + 20, tr(STR_NO_STARRED_PAGES));
   } else {
-    GUI.drawList(renderer, Rect{body.x, body.y, body.width, body.height - metrics.verticalSpacing}, totalItems,
-                 selectorIndex, [this](int index) { return getItemLabel(index); });
+    GUI.drawList(
+        renderer, Rect{body.x, body.y, body.width, body.height - metrics.verticalSpacing}, totalItems, selectorIndex,
+        [this](int index) { return getItemTitle(index); }, nullptr, nullptr,
+        [this](int index) { return getItemValue(index); });
   }
 
   const bool hasItems = totalItems > 0;

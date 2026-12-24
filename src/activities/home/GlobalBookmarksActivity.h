@@ -43,7 +43,7 @@ class GlobalBookmarksActivity final : public Activity {
     bool isSeparator = false;
     size_t bookIndex = 0;      // index into GlobalBookmarkIndex entries
     size_t bookmarkIndex = 0;  // index within that entry's bookmarks (separator: ignored)
-    std::string label;         // what an unnamed bookmark shows, read from the book's cache when first drawn
+    std::string chapter;       // what an unnamed bookmark shows, read from the book's cache when first drawn
   };
 
   ButtonNavigator buttonNavigator;
@@ -57,9 +57,13 @@ class GlobalBookmarksActivity final : public Activity {
   std::optional<size_t> labelBookIndex;
 
   void rebuildRows();
-  // Reads the card for a row not drawn before, and so runs under the render lock.
+  // The bookmark a row stands for; null for a separator.
+  const BookmarkStore::Bookmark* bookmarkOf(int index) const;
+  // These two read the card for a row not drawn before, and so run under the render lock.
   std::string getRowTitle(int index);
-  std::string unnamedLabel(size_t bookIndex, const BookmarkStore::Bookmark& bookmark);
+  const std::string& chapterOf(Row& row, const BookmarkStore::Bookmark& bookmark);
+  // The page of a bookmark that shows its chapter: beside the title, where a long one cannot push it off the row.
+  std::string getRowValue(int index) const;
   bool isSeparatorRow(int index) const;
   int firstSelectableIndex() const;
 

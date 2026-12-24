@@ -6,9 +6,12 @@
 
 #include <filesystem>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "BigSpineBook.h"
 #include "BookMetadataCache.h"
+#include "src/BookmarkFile.h"
 #include "src/BookmarkLabel.h"
 
 namespace fs = std::filesystem;
@@ -23,14 +26,17 @@ class BookmarkLabelTest : public testing::Test {
     fs::remove_all(dir_);
     fs::create_directories(dir_ + "/cache");
     const auto book = big_spine_book::write(dir_ + "/book.epub", 4, 0);
+    build(book, {{"Loomings", 1}, {"The Carpet-Bag", 2}});
+  }
+  // The book's cache, with a TOC of these titles, each at a spine item.
+  void build(const big_spine_book::Book& book, const std::vector<std::pair<std::string, int>>& toc) {
     BookMetadataCache cache(dir_ + "/cache");
     ASSERT_TRUE(cache.beginWrite());
     ASSERT_TRUE(cache.beginContentOpfPass());
     for (const std::string& href : book.spineHrefs) cache.createSpineEntry(href);
     ASSERT_TRUE(cache.endContentOpfPass());
     ASSERT_TRUE(cache.beginTocPass());
-    cache.createTocEntry("Loomings", book.spineHrefs[1], "", 1);
-    cache.createTocEntry("The Carpet-Bag", book.spineHrefs[2], "", 1);
+    for (const auto& [title, spine] : toc) cache.createTocEntry(title, book.spineHrefs[spine], "", 1);
     ASSERT_TRUE(cache.endTocPass());
     ASSERT_TRUE(cache.endWrite());
     ASSERT_TRUE(cache.buildBookBin(book.path, {}));
@@ -40,10 +46,12 @@ class BookmarkLabelTest : public testing::Test {
     fs::remove_all(dir_, ec);
   }
 
-  std::string label(const uint16_t spine, const uint16_t page) {
+  std::string label(const uint16_t spine, const uint16_t page, const bool sectionsForPoorToc = true) {
     BookMetadataCache book(dir_ + "/cache");
     EXPECT_TRUE(book.load());
-    return BookmarkLabel::inChapter(BookmarkLabel::chapterTitle(book, spine), Bookmark{spine, page, {}});
+    const Bookmark bookmark{spine, page, {}};
+    return BookmarkLabel::asName(
+        BookmarkLabel::chapter(BookmarkLabel::chapterTitle(book, spine, sectionsForPoorToc), bookmark), bookmark);
   }
 
   std::string dir_;
@@ -59,10 +67,34 @@ TEST_F(BookmarkLabelTest, AnItemWithNoEntryOfItsOwnIsInTheChapterBefore) {
 }
 
 TEST_F(BookmarkLabelTest, WithoutAChapterItIsTheSpineItem) {
-  EXPECT_EQ(label(0, 4), "STR_SECTION_PREFIX1, STR_PAGE_PREFIX5");
-  EXPECT_EQ(label(40, 4), "STR_SECTION_PREFIX41, STR_PAGE_PREFIX5") << "a bookmark of a longer book, since replaced";
+  EXPECT_EQ(label(0, 4), "STR_SECTION_PREFIX1 - STR_PAGE_PREFIX5");
+  EXPECT_EQ(label(40, 4), "STR_SECTION_PREFIX41 - STR_PAGE_PREFIX5") << "a bookmark of a longer book, since replaced";
   BookMetadataCache none(dir_ + "/elsewhere");
-  EXPECT_EQ(BookmarkLabel::chapterTitle(none, 1), "");
+  EXPECT_EQ(BookmarkLabel::chapterTitle(none, 1, true), "");
+}
+
+// Every item after "Cover" inherits its entry, so the TOC would name the cover for the whole book.
+TEST_F(BookmarkLabelTest, ATocThatNamesTooLittleGivesSectionsAsTheListInTheBookDoes) {
+  build(big_spine_book::write(dir_ + "/poor.epub", 50, 0), {{"Cover", 0}});
+  EXPECT_EQ(label(30, 4), "STR_SECTION_PREFIX31 - STR_PAGE_PREFIX5");
+  EXPECT_EQ(label(30, 4, false), "Cover - STR_PAGE_PREFIX5") << "the setting is off";
+}
+
+TEST_F(BookmarkLabelTest, ANameFromALongTitleKeepsThePageAndWholeCharacters) {
+  const Bookmark bookmark{0, 11, {}};
+  const std::string suffix = " - STR_PAGE_PREFIX12";
+  // One byte more each time, so that the limit falls at every place in a three-byte character.
+  for (const std::string lead : {"", "a", "ab"}) {
+    std::string title = lead;
+    for (int i = 0; i < 45; i++) title += "\u7ae0";
+    const std::string name = BookmarkLabel::asName(title, bookmark);
+    EXPECT_LE(name.size(), bookmark_file::kMaxNameBytes);
+    EXPECT_GT(name.size(), bookmark_file::kMaxNameBytes - 3) << "no more is cut than has to be";
+    ASSERT_TRUE(name.ends_with(suffix)) << name;
+    EXPECT_EQ((name.size() - suffix.size() - lead.size()) % 3, 0u) << name;
+  }
+  const std::string fits(bookmark_file::kMaxNameBytes - suffix.size(), 'x');
+  EXPECT_EQ(BookmarkLabel::asName(fits, bookmark), fits + suffix);
 }
 
 }  // namespace
