@@ -378,6 +378,9 @@ What each needed in the firmware, beyond its envs:
   2026-12-21 a page and a menu follow each other without a controller reset (menu to page 2.15 s to 1.88 s, page to
   menu 1.10 s to 0.95 s), and the panel powers up while a page is drawn (back 0.91 s to 0.84 s); why four-gray
   pictures and a wake keep their extra steps is in the SDK's `docs/eego-a4-support.md`.
+  The flash is read over four data lines (`flash_mode = qio`, "PSRAM" above): a chapter build took 2.9 s against 3.8 s
+  on two (2026-12-24, the unit here), with a bootloader from a USB install of the full image. The unit's flash had its
+  quad-enable bit off; the QIO bootloader set it, and it stays set.
 
 What ran on 2026-12-11, over USB with the serial test API unless it says otherwise:
 
