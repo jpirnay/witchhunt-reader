@@ -160,6 +160,7 @@ add_executable(EpubPipelineTest
   AnchorMapTest.cpp
   AnchorPageAccuracyTest.cpp
   TocBoundariesAfterBuildTest.cpp
+  TocSharedPageTest.cpp
   SpanAnchorTest.cpp
   ImageExtractionTest.cpp
   ImageManifestTest.cpp
