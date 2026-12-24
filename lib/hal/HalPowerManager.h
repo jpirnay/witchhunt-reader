@@ -143,7 +143,9 @@ class HalPowerManager {
   static constexpr unsigned long LIGHT_SLEEP_SLICE_MS = 50;  // ms: how late a key that only a poll sees may be seen
   // Where every input wakes the chip by itself (HalGPIO::everyInputWakesChip()), the slice only paces what the loop
   // does on time: the clock's minute, the sleep timeout, the automatic page turn, and seeing a host plugged in
-  // meanwhile (the X4 Pro saw one within two slices, 6 of 6, 2026-12-16).
+  // meanwhile (the X4 Pro saw one within two slices, 6 of 6, 2026-12-16). Keep it well under 1 s: on the SDMMC boards
+  // a slice can halt a card read, and the IDF driver's shortest timeout for one is 1 s (lightSleep(), at the SPI bus
+  // lock).
   static constexpr unsigned long LIGHT_SLEEP_LONG_SLICE_MS = 250;  // ms
 
   void begin();
