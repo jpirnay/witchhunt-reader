@@ -3,11 +3,14 @@ add_executable(BookMetadataCacheTest
   BookBinIntegrityTest.cpp
   BookBinSizeLookupTest.cpp
   BookLanguageTest.cpp
+  BookmarkLabelTest.cpp
   TocTitleTest.cpp
   AllocationRefusal.cpp
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookMetadataCache.cpp
+  ${REPO_ROOT}/src/BookmarkLabel.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
+  ${REPO_ROOT}/lib/Utf8/Utf8.cpp
   ${REPO_ROOT}/lib/ZipFile/ZipFile.cpp
 )
 
@@ -27,6 +30,7 @@ target_include_directories(BookMetadataCacheTest PRIVATE
   ${REPO_ROOT}/lib/Epub/Epub
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Serialization
+  ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/lib/ZipFile
   ${REPO_ROOT}/lib/InflateReader
   ${REPO_ROOT}/lib/uzlib/src

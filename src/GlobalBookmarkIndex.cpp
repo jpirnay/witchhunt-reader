@@ -228,6 +228,22 @@ void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) {
   }
 }
 
+void GlobalBookmarkIndex::setBookmarksInMemory(const std::string& sourcePath,
+                                               const std::vector<BookmarkStore::Bookmark>& bookmarks) {
+  const auto it = findBySourcePath(sourcePath);
+  if (it == entries.end()) return;
+  if (bookmarks.empty()) {
+    entries.erase(it);
+  } else {
+    it->bookmarks = bookmarks;
+  }
+}
+
+void GlobalBookmarkIndex::removeInMemory(const std::string& sourcePath) {
+  const auto it = findBySourcePath(sourcePath);
+  if (it != entries.end()) entries.erase(it);
+}
+
 void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string& newPath,
                                    const std::string& newCacheDir) {
   const Hold hold;

@@ -213,6 +213,29 @@ TEST_F(Bookmarks, AHoldKeepsTheIndexAndTheLastOneLetsItGo) {
   EXPECT_TRUE(GLOBAL_BOOKMARKS.getEntries().empty());
 }
 
+// A screen changes the entries under the render lock, where the card is not to be written, and saves after it.
+TEST_F(Bookmarks, AChangeInMemoryReachesTheFileWithTheNextSave) {
+  GLOBAL_BOOKMARKS.upsertFromStore("/a.epub", kCache, "A", false, oneBookmark());
+  GLOBAL_BOOKMARKS.upsertFromStore("/b.epub", kCache, "B", false, oneBookmark());
+  GLOBAL_BOOKMARKS.upsertFromStore("/c.epub", kCache, "C", false, oneBookmark());
+  const auto onCard = [] { return Storage.content(kIndexPath); };
+  const auto before = onCard();
+  const GlobalBookmarkIndex::Hold hold;
+  auto two = oneBookmark();
+  two.push_back(two.front());
+  GLOBAL_BOOKMARKS.setBookmarksInMemory("/a.epub", two);
+  GLOBAL_BOOKMARKS.setBookmarksInMemory("/b.epub", {});
+  GLOBAL_BOOKMARKS.setBookmarksInMemory("/not-indexed.epub", two);
+  GLOBAL_BOOKMARKS.removeInMemory("/c.epub");
+  GLOBAL_BOOKMARKS.removeInMemory("/not-indexed.epub");
+  ASSERT_EQ(GLOBAL_BOOKMARKS.getEntries().size(), 1u);
+  EXPECT_EQ(GLOBAL_BOOKMARKS.getEntries()[0].title, "A");
+  EXPECT_EQ(GLOBAL_BOOKMARKS.getEntries()[0].bookmarks.size(), 2u);
+  EXPECT_EQ(onCard(), before);
+  GLOBAL_BOOKMARKS.save();
+  EXPECT_NE(onCard(), before);
+}
+
 TEST_F(Bookmarks, HasAnyAnswersFromTheFileWithoutLoadingIt) {
   Storage.put(kIndexPath, indexFile(1, indexEntry("/a.epub", {"x"})));
   EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());

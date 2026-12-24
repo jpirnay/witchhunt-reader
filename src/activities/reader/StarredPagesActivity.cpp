@@ -3,33 +3,29 @@
 #include <GfxRenderer.h>
 #include <I18n.h>
 
+#include "BookmarkLabel.h"
 #include "MappedInputManager.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
-std::string StarredPagesActivity::getDefaultLabel(int index) const {
+std::string StarredPagesActivity::getDefaultTitle(int index) const {
   const auto& bm = bookmarkStore.getAll()[index];
-  char buf[64];
-  if (epub) {
-    const int tocIndex = epub->getTocIndexForSpineIndex(bm.spineIndex);
-    if (tocIndex != -1) {
-      const auto tocItem = epub->getTocItem(tocIndex);
-      return tocItem.title + " - " + tr(STR_PAGE_PREFIX) + std::to_string(bm.pageNumber + 1);
-    }
-    snprintf(buf, sizeof(buf), "%s%d, %s%d", tr(STR_SECTION_PREFIX), bm.spineIndex + 1, tr(STR_PAGE_PREFIX),
-             bm.pageNumber + 1);
-  } else {
-    snprintf(buf, sizeof(buf), "%s%d", tr(STR_PAGE_PREFIX), bm.pageNumber + 1);
-  }
-  return std::string(buf);
+  if (!epub) return BookmarkLabel::page(bm);
+  const int tocIndex = epub->getTocIndexForSpineIndex(bm.spineIndex);
+  return BookmarkLabel::chapter(tocIndex != -1 ? epub->getTocItem(tocIndex).title : std::string(), bm);
 }
 
-std::string StarredPagesActivity::getItemLabel(int index) const {
+std::string StarredPagesActivity::getItemTitle(int index) const {
   char prefix[16];
   snprintf(prefix, sizeof(prefix), "%d. ", index + 1);
   const auto& bm = bookmarkStore.getAll()[index];
-  return std::string(prefix) + (bm.name.empty() ? getDefaultLabel(index) : bm.name);
+  return std::string(prefix) + (bm.name.empty() ? getDefaultTitle(index) : bm.name);
+}
+
+std::string StarredPagesActivity::getItemValue(int index) const {
+  const auto& bm = bookmarkStore.getAll()[index];
+  return epub && bm.name.empty() ? BookmarkLabel::page(bm) : std::string();
 }
 
 void StarredPagesActivity::onEnter() {
@@ -46,13 +42,18 @@ void StarredPagesActivity::startRename() {
   const auto& all = bookmarkStore.getAll();
   if (all.empty() || selectorIndex >= static_cast<int>(all.size())) return;
   const int renamingIndex = selectorIndex;
-  const std::string initial =
-      all[renamingIndex].name.empty() ? getDefaultLabel(renamingIndex) : all[renamingIndex].name;
+  std::string initial = all[renamingIndex].name;
+  if (initial.empty()) {
+    RenderLock lock(*this);
+    initial = getDefaultTitle(renamingIndex);
+    if (epub) initial = BookmarkLabel::asName(initial, all[renamingIndex]);
+  }
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initial,
                                                                  BookmarkStore::MAX_NAME_LENGTH, InputType::Text),
                          [this, renamingIndex](const ActivityResult& result) {
                            if (!result.isCancelled) {
                              const auto& kr = std::get<KeyboardResult>(result.data);
+                             RenderLock lock(*this);
                              bookmarkStore.rename(renamingIndex, kr.text);
                            }
                            requestUpdate();
@@ -62,8 +63,13 @@ void StarredPagesActivity::startRename() {
 void StarredPagesActivity::deleteSelected() {
   const auto& all = bookmarkStore.getAll();
   if (all.empty() || selectorIndex >= static_cast<int>(all.size())) return;
-  bookmarkStore.removeAt(selectorIndex);
-  const int remaining = static_cast<int>(bookmarkStore.getAll().size());
+  int remaining = 0;
+  {
+    RenderLock lock(*this);
+    bookmarkStore.removeAt(selectorIndex);
+    remaining = static_cast<int>(bookmarkStore.getAll().size());
+    if (remaining > 0 && selectorIndex >= remaining) selectorIndex = remaining - 1;
+  }
   if (remaining == 0) {
     ActivityResult result;
     result.isCancelled = true;
@@ -71,7 +77,6 @@ void StarredPagesActivity::deleteSelected() {
     finish();
     return;
   }
-  if (selectorIndex >= remaining) selectorIndex = remaining - 1;
   requestUpdate();
 }
 
@@ -141,8 +146,10 @@ void StarredPagesActivity::render(RenderLock&&) {
   if (totalItems == 0) {
     renderer.drawText(UI_10_FONT_ID, body.x + metrics.contentSidePadding, body.y + 20, tr(STR_NO_STARRED_PAGES));
   } else {
-    GUI.drawList(renderer, Rect{body.x, body.y, body.width, body.height - metrics.verticalSpacing}, totalItems,
-                 selectorIndex, [this](int index) { return getItemLabel(index); });
+    GUI.drawList(
+        renderer, Rect{body.x, body.y, body.width, body.height - metrics.verticalSpacing}, totalItems, selectorIndex,
+        [this](int index) { return getItemTitle(index); }, nullptr, nullptr,
+        [this](int index) { return getItemValue(index); });
   }
 
   const bool hasItems = totalItems > 0;

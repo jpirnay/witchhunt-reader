@@ -15,8 +15,11 @@ class StarredPagesActivity final : public Activity {
   ButtonNavigator buttonNavigator;
   int selectorIndex = 0;
 
-  std::string getItemLabel(int index) const;
-  std::string getDefaultLabel(int index) const;
+  std::string getItemTitle(int index) const;
+  // The page of a star that shows its chapter: beside the title, where a long one cannot push it off the row.
+  std::string getItemValue(int index) const;
+  // What a star with no name shows. Reads the book's cache, and so runs under the render lock.
+  std::string getDefaultTitle(int index) const;
   void startRename();
   void deleteSelected();
 

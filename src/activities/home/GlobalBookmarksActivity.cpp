@@ -1,22 +1,27 @@
 #include "GlobalBookmarksActivity.h"
 
+#include <Epub/BookMetadataCache.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
-#include <cstdio>
 
 #include "../ActivityManager.h"
+#include "BookmarkLabel.h"
 #include "BookmarkStore.h"
+#include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "GlobalBookmarkIndex.h"
 #include "MappedInputManager.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+
+GlobalBookmarksActivity::~GlobalBookmarksActivity() = default;
 
 void GlobalBookmarksActivity::onEnter() {
   Activity::onEnter();
@@ -92,9 +97,32 @@ int GlobalBookmarksActivity::firstSelectableIndex() const {
   return -1;
 }
 
-std::string GlobalBookmarksActivity::getRowTitle(int index) const {
-  if (index < 0 || index >= static_cast<int>(rows.size())) return {};
+const BookmarkStore::Bookmark* GlobalBookmarksActivity::bookmarkOf(const int index) const {
+  if (index < 0 || index >= static_cast<int>(rows.size()) || rows[index].isSeparator) return nullptr;
+  const auto& entries = GLOBAL_BOOKMARKS.getEntries();
   const auto& row = rows[index];
+  if (row.bookIndex >= entries.size() || row.bookmarkIndex >= entries[row.bookIndex].bookmarks.size()) return nullptr;
+  return &entries[row.bookIndex].bookmarks[row.bookmarkIndex];
+}
+
+const std::string& GlobalBookmarksActivity::chapterOf(Row& row, const BookmarkStore::Bookmark& bookmark) {
+  if (!row.chapter.empty()) return row.chapter;
+  if (labelBookIndex != row.bookIndex) {
+    labelBookIndex = row.bookIndex;
+    labelBook = makeUniqueNoThrow<BookMetadataCache>(GLOBAL_BOOKMARKS.getEntries()[row.bookIndex].cacheDir);
+    if (labelBook && !labelBook->load()) labelBook.reset();
+  }
+  std::string title;
+  if (labelBook) {
+    title = BookmarkLabel::chapterTitle(*labelBook, bookmark.spineIndex, SETTINGS.syntheticTocFallback != 0);
+  }
+  row.chapter = BookmarkLabel::chapter(title, bookmark);
+  return row.chapter;
+}
+
+std::string GlobalBookmarksActivity::getRowTitle(int index) {
+  if (index < 0 || index >= static_cast<int>(rows.size())) return {};
+  auto& row = rows[index];
   const auto& entries = GLOBAL_BOOKMARKS.getEntries();
   if (row.bookIndex >= entries.size()) return {};
   const auto& entry = entries[row.bookIndex];
@@ -103,18 +131,34 @@ std::string GlobalBookmarksActivity::getRowTitle(int index) const {
     return UITheme::makeSeparatorTitle(entry.title.empty() ? entry.sourcePath : entry.title);
   }
 
-  if (row.bookmarkIndex >= entry.bookmarks.size()) return {};
-  const auto& bm = entry.bookmarks[row.bookmarkIndex];
-  if (!bm.name.empty()) return bm.name;
+  const auto* bm = bookmarkOf(index);
+  if (!bm) return {};
+  if (!bm->name.empty()) return bm->name;
+  return entry.isTxt ? BookmarkLabel::page(*bm) : chapterOf(row, *bm);
+}
 
-  char buf[64];
-  if (entry.isTxt) {
-    snprintf(buf, sizeof(buf), "%s%d", tr(STR_PAGE_PREFIX), bm.pageNumber + 1);
-  } else {
-    snprintf(buf, sizeof(buf), "%s%d, %s%d", tr(STR_SECTION_PREFIX), bm.spineIndex + 1, tr(STR_PAGE_PREFIX),
-             bm.pageNumber + 1);
+std::string GlobalBookmarksActivity::getRowValue(const int index) const {
+  const auto* bm = bookmarkOf(index);
+  if (!bm || !bm->name.empty() || GLOBAL_BOOKMARKS.getEntries()[rows[index].bookIndex].isTxt) return {};
+  return BookmarkLabel::page(*bm);
+}
+
+template <typename Change>
+void GlobalBookmarksActivity::changeIndex(Change&& change) {
+  {
+    RenderLock lock(*this);
+    change();
+    rebuildRows();
+    const int total = static_cast<int>(rows.size());
+    selectorIndex = std::clamp(selectorIndex, 0, std::max(total - 1, 0));
+    if (isSeparatorRow(selectorIndex)) {
+      const int next = ButtonNavigator::nextIndex(selectorIndex, total, [this](int i) { return !isSeparatorRow(i); });
+      if (next >= 0) selectorIndex = next;
+    }
   }
-  return std::string(buf);
+  buttonNavigator.setSelectablePredicate([this](int index) { return !isSeparatorRow(index); },
+                                         static_cast<int>(rows.size()));
+  GLOBAL_BOOKMARKS.save();
 }
 
 void GlobalBookmarksActivity::openSelected() {
@@ -128,13 +172,10 @@ void GlobalBookmarksActivity::openSelected() {
 
   if (!Storage.exists(entry.sourcePath.c_str())) {
     LOG_ERR("GBA", "Source file missing, reconciling: %s", entry.sourcePath.c_str());
-    GLOBAL_BOOKMARKS.removeBySourcePath(entry.sourcePath);
-    GLOBAL_BOOKMARKS.save();
-    rebuildRows();
-    const int first = firstSelectableIndex();
-    selectorIndex = first >= 0 ? first : 0;
-    buttonNavigator.setSelectablePredicate([this](int index) { return !isSeparatorRow(index); },
-                                           static_cast<int>(rows.size()));
+    changeIndex([this, path = entry.sourcePath] {
+      GLOBAL_BOOKMARKS.removeInMemory(path);
+      selectorIndex = 0;
+    });
     requestUpdate();
     return;
   }
@@ -158,15 +199,14 @@ template <typename Op>
 void GlobalBookmarksActivity::mutateBook(size_t bookIndex, Op&& op) {
   const auto& entries = GLOBAL_BOOKMARKS.getEntries();
   if (bookIndex >= entries.size()) return;
-  const auto entry = entries[bookIndex];  // copy — index may invalidate after sync
+  const std::string sourcePath = entries[bookIndex].sourcePath;  // a copy: the change may erase the entry
 
   BookmarkStore store;
-  store.load(entry.cacheDir);
+  store.load(entries[bookIndex].cacheDir);
   if (!op(store)) return;
   store.save();
 
-  GLOBAL_BOOKMARKS.syncFromStore(store, entry.sourcePath, entry.cacheDir, entry.title, entry.isTxt);
-  GLOBAL_BOOKMARKS.save();
+  changeIndex([&] { GLOBAL_BOOKMARKS.setBookmarksInMemory(sourcePath, store.getAll()); });
 }
 
 void GlobalBookmarksActivity::deleteSelected() {
@@ -180,18 +220,9 @@ void GlobalBookmarksActivity::deleteSelected() {
     return true;
   });
 
-  rebuildRows();
-  const int total = static_cast<int>(rows.size());
-  buttonNavigator.setSelectablePredicate([this](int index) { return !isSeparatorRow(index); }, total);
-
   if (rows.empty()) {
     onGoHome();
     return;
-  }
-  if (selectorIndex >= total) selectorIndex = total - 1;
-  if (isSeparatorRow(selectorIndex)) {
-    const int next = ButtonNavigator::nextIndex(selectorIndex, total, [this](int i) { return !isSeparatorRow(i); });
-    if (next >= 0) selectorIndex = next;
   }
   requestUpdate();
 }
@@ -199,15 +230,16 @@ void GlobalBookmarksActivity::deleteSelected() {
 void GlobalBookmarksActivity::renameSelected() {
   if (isSeparatorRow(selectorIndex)) return;
   const auto& row = rows[selectorIndex];
-  const auto& entries = GLOBAL_BOOKMARKS.getEntries();
-  if (row.bookIndex >= entries.size()) return;
-  const auto& entry = entries[row.bookIndex];
-  if (row.bookmarkIndex >= entry.bookmarks.size()) return;
+  if (!bookmarkOf(selectorIndex)) return;
 
   const size_t bookIndex = row.bookIndex;
   const size_t bookmarkIndex = row.bookmarkIndex;
-  const std::string initial =
-      entry.bookmarks[bookmarkIndex].name.empty() ? getRowTitle(selectorIndex) : entry.bookmarks[bookmarkIndex].name;
+  std::string initial;
+  {
+    RenderLock lock(*this);
+    initial = getRowTitle(selectorIndex);
+    if (!getRowValue(selectorIndex).empty()) initial = BookmarkLabel::asName(initial, *bookmarkOf(selectorIndex));
+  }
 
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initial,
                                                                  BookmarkStore::MAX_NAME_LENGTH, InputType::Text),
@@ -219,9 +251,6 @@ void GlobalBookmarksActivity::renameSelected() {
                                store.rename(bookmarkIndex, kr.text);
                                return true;
                              });
-                             rebuildRows();
-                             buttonNavigator.setSelectablePredicate([this](int i) { return !isSeparatorRow(i); },
-                                                                    static_cast<int>(rows.size()));
                            }
                            requestUpdate();
                          });
@@ -274,8 +303,12 @@ void GlobalBookmarksActivity::render(RenderLock&&) {
     renderer.drawText(UI_10_FONT_ID, contentRect.x + metrics.contentSidePadding, contentTop + 20,
                       tr(STR_NO_GLOBAL_BOOKMARKS));
   } else {
-    GUI.drawList(renderer, Rect{contentRect.x, contentTop, contentRect.width, contentHeight},
-                 static_cast<int>(rows.size()), selectorIndex, [this](int index) { return getRowTitle(index); });
+    GUI.drawList(
+        renderer, Rect{contentRect.x, contentTop, contentRect.width, contentHeight}, static_cast<int>(rows.size()),
+        selectorIndex, [this](int index) { return getRowTitle(index); }, nullptr, nullptr,
+        [this](int index) { return getRowValue(index); });
+    labelBook.reset();  // no file stays open between frames
+    labelBookIndex.reset();
   }
 
   const bool hasBookmarks = !rows.empty() && !isSeparatorRow(selectorIndex);
