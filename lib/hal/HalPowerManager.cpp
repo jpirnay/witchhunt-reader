@@ -21,6 +21,7 @@
 #include "HalGPIO.h"
 #include "HalI2cBus.h"
 #include "HalSpiBus.h"
+#include "IdleClock.h"
 #include "LightSleepGate.h"
 
 HalPowerManager powerManager;  // Singleton instance
@@ -29,38 +30,26 @@ HalPowerManager powerManager;  // Singleton instance
 // power control on the Xteink C3 units (see lightSleep()).
 static constexpr gpio_num_t GPIO_BATTERY_LATCH = GPIO_NUM_13;
 
-// Whether this build is allowed to call setCpuFrequencyMhz() at all.
-//
-// On the ESP32-S3 the PSRAM clock is derived from the CPU/APB clock, so changing
-// the CPU frequency while anything is touching PSRAM corrupts those accesses. On
-// the T5S3 that is not a corner case: the 960x540 framebuffer lives in PSRAM, so
-// the render path is in it more or less continuously. It is no better on the X4
-// Pro, whose prebuilt Arduino variant sets CONFIG_SPIRAM_USE_MALLOC with
-// CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096 — every allocation over 4 KB lands in
-// PSRAM — and which runs that PSRAM octal at 80 MHz.
-//
-// Observed on T5S3 hardware as a TG1WDT_SYS_RST immediately after the "Going to
-// low-power mode" line, on four consecutive boots and then intermittently —
-// intermittent because it depends on what is mid-access when the switch happens,
-// which is exactly the signature of this hazard rather than of a logic bug.
-//
-// This started life as an #if inside setPowerSaving() alone (commit 0a0851eb),
-// which left the two waveform hooks below scaling the clock unguarded. That gap
-// was invisible on the T5S3 — its panel is LGFX/parallel and never reaches
-// EpdBus::waitBusy, so the hooks never fire there — but on the X4 Pro they fire
-// on EVERY refresh (EpdBus fires them above a 20 ms wait), which would have made
-// the hot path the one that breaks PSRAM. Hence a single named predicate: every
-// setCpuFrequencyMhz() call site in this file is gated on it.
-//
-// The cost is idle power on a board that has 8 MB of PSRAM and a wired USB port;
-// the alternative is random resets. Revisit if ESP-IDF's dynamic frequency
-// scaling is ever configured properly for this build (it needs the PSRAM-aware
-// DFS path, not a bare setCpuFrequencyMhz()).
+// The clock a waiting device runs at. It may not go below IdleClock::BUS_CLOCK_FLOOR_MHZ on a PSRAM board: the
+// framebuffers and every allocation over 4 KB live in PSRAM there (CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096), its clock
+// and the flash's follow the bus clock down, and changing them under an access can corrupt it. On the T5S3, 10 MHz
+// ended in a TG1WDT_SYS_RST right after "Going to low-power mode", on four boots in a row and then now and then
+// (0a0851eb).
 #if defined(BOARD_HAS_PSRAM) && BOARD_HAS_PSRAM
-static constexpr bool CPU_SCALING_ALLOWED = false;
+static constexpr int LOW_POWER_FREQ = IdleClock::lowMhz(/*hasPsram=*/true);
 #else
-static constexpr bool CPU_SCALING_ALLOWED = true;
+static constexpr int LOW_POWER_FREQ = IdleClock::lowMhz(/*hasPsram=*/false);
 #endif
+
+// Whether a wait may lower the clock now. Read without a lock, as the Wi-Fi mode always was here.
+static bool mayLowerClock() {
+  const bool hostRunsWaveform = BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::LgfxEpd;
+  return IdleClock::mayLower(
+      LOW_POWER_FREQ, hostRunsWaveform,
+      {WiFi.getMode() != WIFI_MODE_NULL, powerManager.radioActive(), hostRunsWaveform && display.isRefreshPending()});
+}
+
+bool HalPowerManager::waitsOnBusClock() { return IdleClock::keepsBusClock(LOW_POWER_FREQ); }
 
 #if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
 namespace {
@@ -120,20 +109,33 @@ void HalPowerManager::begin() {
   assert(modeMutex != nullptr);
 }
 
+bool HalPowerManager::changeClock(const int mhz) {
+  if (!setCpuFrequencyMhz(mhz)) return false;
+  const bool low = mhz == LOW_POWER_FREQ;
+  if (low && !clockIsLow_) {
+    lowSinceMs_ = millis();
+    ++clockStats_.drops;
+  } else if (!low && clockIsLow_) {
+    clockStats_.lowMs += millis() - lowSinceMs_;
+  }
+  clockIsLow_ = low;
+  return true;
+}
+
+HalPowerManager::ClockStats HalPowerManager::clockStats() const {
+  ClockStats stats = clockStats_;
+  stats.normalMhz = normalFreq;
+  stats.lowMhz = LOW_POWER_FREQ;
+  if (clockIsLow_) stats.lowMs += millis() - lowSinceMs_;
+  return stats;
+}
+
 void HalPowerManager::setPowerSaving(bool enabled) {
   if (normalFreq <= 0) {
     return;  // invalid state
   }
-  if constexpr (!CPU_SCALING_ALLOWED) {
-    (void)enabled;
-    return;
-  }
-
-  auto wifiMode = WiFi.getMode();
-  if (wifiMode != WIFI_MODE_NULL || radioActive()) {
-    // A radio is up (WiFi or Bluetooth LE): force disabling power saving
-    enabled = false;
-  }
+  // A radio that needs the full clock, or a refresh the CPU is running: force disabling power saving.
+  if (enabled && !mayLowerClock()) enabled = false;
 
   // Under modeMutex, as Lock acquisition is. This used to read the lock state relaxed and change the
   // clock after it, on the theory that a Lock which won the race would call setPowerSaving() again.
@@ -148,14 +150,14 @@ void HalPowerManager::setPowerSaving(bool enabled) {
 
   if (mode == None && enabled && !isLowPower) {
     LOG_DBG("PWR", "Going to low-power mode");
-    if (setCpuFrequencyMhz(LOW_POWER_FREQ)) {
+    if (changeClock(LOW_POWER_FREQ)) {
       isLowPower = true;
     } else {
       LOG_DBG("PWR", "Failed to set CPU frequency = %d MHz", LOW_POWER_FREQ);
     }
   } else if ((!enabled || mode != None) && isLowPower) {
     LOG_DBG("PWR", "Restoring normal CPU frequency");
-    if (setCpuFrequencyMhz(normalFreq)) {
+    if (changeClock(normalFreq)) {
       isLowPower = false;
     } else {
       LOG_DBG("PWR", "Failed to set CPU frequency = %d MHz", normalFreq);
@@ -169,9 +171,6 @@ void HalPowerManager::ensureFullSpeed() {
   if (normalFreq <= 0) {
     return;  // begin() not called yet — nothing to restore to
   }
-  if constexpr (!CPU_SCALING_ALLOWED) {
-    return;  // nothing ever lowered the clock, so there is nothing to restore
-  }
   // Clear BOTH downclock owners before touching the frequency. The idle governor
   // (isLowPower) and the waveform hook (waveformLowPower_) track their drops separately, and
   // whichever one is live would otherwise restore or re-drop the clock behind the caller's back.
@@ -180,13 +179,15 @@ void HalPowerManager::ensureFullSpeed() {
   const bool wasWaveformLow = waveformLowPower_;
   isLowPower = false;
   waveformLowPower_ = false;
+  // The change is made under the mutex too: on a dual-core board the render task may be lowering the clock right now.
+  const int current = getCpuFrequencyMhz();
+  const bool raised = current < normalFreq && changeClock(normalFreq);
   xSemaphoreGive(modeMutex);
 
-  const int current = getCpuFrequencyMhz();
   if (current >= normalFreq) {
     return;  // already at full speed; nothing to do beyond the flag reconciliation above
   }
-  if (setCpuFrequencyMhz(normalFreq)) {
+  if (raised) {
     LOG_INF("PWR", "CPU %d -> %d MHz, full speed forced (idleLow=%d waveformLow=%d)", current, normalFreq,
             wasIdleLow ? 1 : 0, wasWaveformLow ? 1 : 0);
   } else {
@@ -200,13 +201,8 @@ void HalPowerManager::enterWaveformWait() {
   if (normalFreq <= 0) {
     return;  // begin() not called yet — nothing to restore to
   }
-  if constexpr (!CPU_SCALING_ALLOWED) {
-    // EpdBus fires this hook above a 20 ms busy wait, i.e. on every refresh.
-    // Scaling here would be the most frequent PSRAM-clock change in the build.
+  if (!mayLowerClock()) {
     return;
-  }
-  if (WiFi.getMode() != WIFI_MODE_NULL || radioActive()) {
-    return;  // WiFi and the Bluetooth LE controller require the 80 MHz APB clock
   }
   xSemaphoreTake(modeMutex, portMAX_DELAY);
   // A NormalSpeed lock held by ANOTHER task means full-speed code is running
@@ -216,29 +212,38 @@ void HalPowerManager::enterWaveformWait() {
   //
   // More than one holder means at least one of them is not us, whoever lockOwnerTask_ names —
   // that is the build-slice case, where the loop task is laying out pages while this task waits
-  // on a waveform. Treat it as foreign: never downclock on a maybe.
+  // on a waveform. Treat it as foreign: never downclock on a maybe. A Lock taken later in the wait
+  // lifts the drop (Lock()).
   const bool foreignLock = currentLockMode.load(std::memory_order_relaxed) != None &&
                            (lockCount_ > 1 || lockOwnerTask_ != xTaskGetCurrentTaskHandle());
   // Already at the low clock from idle power saving — leave ownership of the
   // restore with setPowerSaving(); don't double-track it here.
-  if (!foreignLock && !isLowPower && setCpuFrequencyMhz(LOW_POWER_FREQ)) {
+  if (!foreignLock && !isLowPower && changeClock(LOW_POWER_FREQ)) {
     waveformLowPower_ = true;
     LOG_TRC("PWR", "Waveform wait: CPU down to %d MHz", LOW_POWER_FREQ);
   }
   xSemaphoreGive(modeMutex);
 }
 
-void HalPowerManager::exitWaveformWait() {
-  if constexpr (!CPU_SCALING_ALLOWED) {
-    return;  // enterWaveformWait() never lowered the clock; stay balanced with it
+void HalPowerManager::liftWaveformDrop() {
+  if (normalFreq <= 0) return;
+  xSemaphoreTake(modeMutex, portMAX_DELAY);
+  if (waveformLowPower_ && changeClock(normalFreq)) {
+    waveformLowPower_ = false;  // exitWaveformWait() finds nothing to restore
+    ++clockStats_.lifts;
+    LOG_TRC("PWR", "Waveform wait: CPU back to %d MHz for a Lock", normalFreq);
   }
+  xSemaphoreGive(modeMutex);
+}
+
+void HalPowerManager::exitWaveformWait() {
   xSemaphoreTake(modeMutex, portMAX_DELAY);
   if (waveformLowPower_) {
     waveformLowPower_ = false;
     // If idle power saving engaged meanwhile (loop task), the low clock is now
     // intentional — keep it and let setPowerSaving(false) restore it later.
     if (!isLowPower) {
-      setCpuFrequencyMhz(normalFreq);
+      changeClock(normalFreq);
       LOG_TRC("PWR", "Waveform wait: CPU restored to %d MHz", normalFreq);
     }
   }
@@ -889,6 +894,11 @@ HalPowerManager::Lock::Lock() {
     // Immediately restore normal CPU frequency if currently in low-power mode. Unconditional, not
     // just for the first holder: a nested lock wants full speed as much as the outer one does.
     powerManager.setPowerSaving(false);
+    // A refresh's wait on another task may have lowered it too, which setPowerSaving() does not see: the holder's work
+    // would run at the low clock until that wait ends. The PSRAM boards build chapters through a refresh
+    // (HalCapabilities::decodesThroughRefresh()); on every board the library loads covers and reads books between
+    // presses, whether a refresh is running or not. The waiting task itself never gets here: it is asleep.
+    powerManager.liftWaveformDrop();
   }
 }
 

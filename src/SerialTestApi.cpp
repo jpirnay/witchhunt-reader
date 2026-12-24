@@ -2410,6 +2410,14 @@ void cmdBle(const std::string_view arg) {
 }
 #endif
 
+// CMD:CPU: the two clocks and the time spent at the low one. Not the clock now: a command runs at full speed.
+void cmdCpu(std::string_view /*arg*/) {
+  const HalPowerManager::ClockStats s = powerManager.clockStats();
+  replyf("CPU:normal=%d low=%d drops=%lu lifts=%lu low_ms=%lu up_ms=%lu", s.normalMhz, s.lowMhz,
+         static_cast<unsigned long>(s.drops), static_cast<unsigned long>(s.lifts), static_cast<unsigned long>(s.lowMs),
+         static_cast<unsigned long>(millis()));
+}
+
 void cmdLab(std::string_view arg) {
   if (arg.substr(0, 4) == "LUT:") {
     const std::string_view hex = arg.substr(4);
@@ -2709,6 +2717,7 @@ constexpr Command kCommands[] = {
     {"REBOOT", &cmdReboot},   {"HEAP", &cmdHeap},     {"TTF", &cmdTtf},     {"FS", &cmdFs},
     {"PAGE", &cmdPage},       {"LAB", &cmdLab},       {"IMU", &cmdImu},     {"LEND", &cmdLend},
     {"KEY", &cmdKey},         {"TAP", &cmdTap},       {"LIGHT", &cmdLight}, {"LSLEEP", &cmdLightSleep},
+    {"CPU", &cmdCpu},
 #if FREEINK_CAP_BLE_HID_HOST
     {"BLE", &cmdBle},
 #endif
@@ -2848,11 +2857,11 @@ void serviceIdle() {
 bool handleLine(const std::string_view line) {
   constexpr std::string_view kPrefix = "CMD:";
   if (line.substr(0, kPrefix.size()) != kPrefix) return false;
-  // A command can arrive with the CPU at 10 MHz, and main.cpp raises it only after this returns. At
-  // that clock the USB link can drop reply bytes unseen (lib/Logging/Logging.cpp says how), and the
+  // A command can arrive with the CPU at the low clock (10 MHz on the C3s), and main.cpp raises it only after this
+  // returns. At that clock the USB link can drop reply bytes unseen (lib/Logging/Logging.cpp says how), and the
   // command's own work (a card copy, a dictionary lookup) would run at it too. The Lock lifts the idle
-  // governor's drop and keeps a refresh from lowering the clock meanwhile; ensureFullSpeed() lifts a
-  // refresh's drop already under way, which the Lock does not see.
+  // governor's drop and a refresh's, and keeps either from lowering the clock meanwhile; ensureFullSpeed()
+  // reads the clock itself and logs when it still had to raise it.
   const HalPowerManager::Lock fullSpeed;
   powerManager.ensureFullSpeed();
   const std::string_view command = trim(line.substr(kPrefix.size()));
