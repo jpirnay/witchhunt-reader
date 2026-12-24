@@ -263,6 +263,15 @@ EpdGlyphRef EpdFont::findGlyph(const uint32_t cp) const {
   return {};
 }
 
+bool EpdFont::hasGlyph(const uint32_t cp) const {
+  const EpdUnicodeInterval* const intervals = data->intervals;
+  const EpdUnicodeInterval* const end = intervals + data->intervalCount;
+  const auto it =
+      std::upper_bound(intervals, end, cp, [](const uint32_t v, const EpdUnicodeInterval& i) { return v < i.first; });
+  if (it != intervals && cp <= (it - 1)->last) return true;
+  return data->provider && data->provider->hasGlyph(cp);
+}
+
 // Reached only when the interval table missed -- see the inline getGlyph() in the header.
 EpdGlyphRef EpdFont::getGlyphSlow(const uint32_t cp) const {
   // The SD on-demand loader, which findGlyph() consults after the intervals.

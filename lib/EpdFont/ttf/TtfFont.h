@@ -145,6 +145,7 @@ class TtfFont {
     Size* size = nullptr;
     uint8_t style = 0;
     const EpdGlyph* missGlyph(const uint32_t codepoint) override { return owner->glyph(*size, style, codepoint); }
+    bool hasGlyph(const uint32_t codepoint) override { return owner->hasGlyph(*size, style, codepoint); }
     bool ownsBitmap(const EpdGlyph* glyph, const uint8_t*& bitmap) const override {
       return owner->ownsBitmap(glyph, bitmap);
     }
@@ -250,6 +251,8 @@ class TtfFont {
   bool claimSize(Size& size);
   bool storeKey(Size& size, uint8_t style, uint32_t codepoint, uint32_t* key);
   const EpdGlyph* glyph(Size& size, uint8_t style, uint32_t codepoint);
+  // Whether glyph() has something to draw, from the store or the cmap: nothing is rendered.
+  bool hasGlyph(Size& size, uint8_t style, uint32_t codepoint);
   int8_t kerning(const Size& size, uint8_t drawn, uint32_t left, uint32_t right);
   void prefetch(Size& size, uint8_t style, const char* utf8Text);
   // The glyph-ID prefetch: prefetch()'s rules for the glyph keys of `glyphs`.

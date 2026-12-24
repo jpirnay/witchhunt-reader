@@ -20,6 +20,7 @@
 #include <set>
 #include <vector>
 
+#include "BackupFont.h"
 #include "CjkLineBreak.h"
 #include "CjkPunctuation.h"
 #include "Epub/VisibleText.h"
@@ -854,7 +855,17 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   }
   // A line may end after a dash inside a Latin word, whether or not hyphenation is on.
   const std::vector<size_t> dashBreaks = hasCjk ? std::vector<size_t>{} : dashBreakByteOffsets(word, attachToPrevious);
-  // The token boundaries: the CJK breaks, then each mark edge that is not already one (glued), and the dash breaks.
+  // Where the word goes over to the backup font and back, for the characters its own lacks.
+  const std::span<const BackupFont::Run> fontRuns =
+      backupFont_ ? backupFont_->runsOf(word, combinedStyle, fontSlot) : std::span<const BackupFont::Run>{};
+  // The font slot of the token at byte `at`, asked in order: every run starts a token.
+  size_t fontRun = 0;
+  const auto slotAt = [&](const size_t at) {
+    while (fontRun + 1 < fontRuns.size() && fontRuns[fontRun + 1].at <= at) ++fontRun;
+    return !fontRuns.empty() && fontRuns[fontRun].backup ? BackupFont::kSlot : fontSlot;
+  };
+  // The token boundaries: the CJK breaks, then each mark edge that is not already one (glued), the dash breaks, and
+  // each change of font at none of those (glued).
   // What each one puts before the token it starts: a CJK break is a breakable zero-width gap, a mark's other edges are
   // glued (no space, no break), and a dash is glued but breakable, the fourth state of TokenBoundary.
   struct Cut {
@@ -862,7 +873,8 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     TokenBoundary::Boundary boundary;
   };
   std::vector<Cut> cuts;
-  cuts.reserve(cjkBreaks.size() + markEdges.size() + dashBreaks.size());
+  const size_t fontEdges = fontRuns.empty() ? 0 : fontRuns.size() - 1;
+  cuts.reserve(cjkBreaks.size() + markEdges.size() + dashBreaks.size() + fontEdges);
   for (const size_t at : cjkBreaks) cuts.push_back({at, TokenBoundary::Boundary{false, true}});
   for (const size_t at : markEdges) {
     if (std::find(cjkBreaks.begin(), cjkBreaks.end(), at) == cjkBreaks.end()) {
@@ -870,6 +882,12 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     }
   }
   for (const size_t at : dashBreaks) cuts.push_back({at, TokenBoundary::Boundary{true, true}});
+  for (size_t i = 1; i <= fontEdges; ++i) {
+    const size_t at = fontRuns[i].at;
+    if (std::none_of(cuts.begin(), cuts.end(), [at](const Cut& cut) { return cut.at == at; })) {
+      cuts.push_back({at, TokenBoundary::Boundary{true, false}});
+    }
+  }
   std::sort(cuts.begin(), cuts.end(), [](const Cut& a, const Cut& b) { return a.at < b.at; });
   cuts.erase(std::unique(cuts.begin(), cuts.end(), [](const Cut& a, const Cut& b) { return a.at == b.at; }),
              cuts.end());
@@ -905,7 +923,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   };
   if (cuts.empty()) {
     const TokenBoundary::Boundary only = marked(boundary, word);
-    pushToken(std::move(word), combinedStyle, only, size, visibleOffset, fontSlot);
+    pushToken(std::move(word), combinedStyle, only, size, visibleOffset, slotAt(0));
     return;
   }
   size_t start = 0;
@@ -914,7 +932,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     const size_t end = i < cuts.size() ? cuts[i].at : word.size();
     std::string token = word.substr(start, end - start);
     const TokenBoundary::Boundary tokenBoundary = marked(boundary, token);
-    pushToken(std::move(token), combinedStyle, tokenBoundary, size, offset, fontSlot);
+    pushToken(std::move(token), combinedStyle, tokenBoundary, size, offset, slotAt(start));
     // The next token starts where this one's visible bytes end (KOSync positions).
     offset += static_cast<uint32_t>(visibleBytesOutsideControls(word.data() + start, static_cast<int>(end - start)));
     if (i < cuts.size()) {

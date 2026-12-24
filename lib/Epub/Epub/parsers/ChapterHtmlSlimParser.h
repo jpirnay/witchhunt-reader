@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "../BackupFont.h"
 #include "../BlockFontFamilies.h"
 #include "../BodySize.h"
 #include "../EpubImageManifest.h"
@@ -689,6 +690,8 @@ class ChapterHtmlSlimParser final : public Print {
   const BlockFontFamilies::Family* fontFamily(const uint8_t slot) const {
     return fontFamilies_ ? fontFamilies_->family(slot) : nullptr;
   }
+  // Where the characters the text's fonts lack are drawn (setBackupFont); null: nowhere.
+  std::unique_ptr<BackupFont> backupFont_;
   uint32_t effectiveFontFamily_ = 0;  // CssStyle::fontFamily of the words being flushed
   uint32_t blockFirstFamily_ = 0;
   uint32_t blockOwnFamily_ = 0;
@@ -1846,6 +1849,9 @@ class ChapterHtmlSlimParser final : public Print {
   void setFontSizeLadder(const FontSizeLadder& ladder) { fontSizeLadder_ = ladder; }
   // Supplies the book's other font families (see BlockFontFamilies); none by default.
   void setFontFamilies(const BlockFontFamilies& families);
+  // Supplies the font that draws the characters the text's own fonts lack (see BackupFont): its face at the body size
+  // and its sizes; none by default. After setFontFamilies(), whose families' words it serves too, and before setup().
+  void setBackupFont(int32_t backupFontId, const FontSizeLadder& ladder);
   // Census mode (BodySize::detect), set before setup(): the parse styles the chapter as a build does and counts its
   // running text into `census` by the size each word would be set at (block size times word size, see
   // countCensusWord), and lays nothing out: no line, no page, no image, no table. A block keeps its first word only,
@@ -1912,6 +1918,9 @@ class ChapterHtmlSlimParser final : public Print {
   FontSizeLadder::Resolved resolveFamilyFont(const BlockFontFamilies::Family* family, TextScale size);
   // Puts the face of font slot `slot` at the block's size into currentTextBlock (see wordFontsSize_).
   void resolveWordFont(uint8_t slot);
+  // Puts the backup font at the size of `text`'s block into its slot, when words of `text` are in it. Before every
+  // layout pass: the block's style is final then, inherited and folded sizes included.
+  void resolveBackupFont(ParsedText& text) const;
   // Effective fontId for a block: its heading font when set, else the body fontId.
   int effectiveFontId(const BlockStyle& bs) const { return bs.headingFontId != 0 ? bs.headingFontId : fontId; }
   // Line height for a block, honoring the taller heading font (residual multiplier on top)

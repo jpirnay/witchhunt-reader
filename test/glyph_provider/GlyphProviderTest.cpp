@@ -219,3 +219,70 @@ TEST(GlyphProvider, PrefetchSkipsFontsWithoutAProvider) {
 
   EXPECT_EQ(std::vector<std::string>{"Wolf"}, boldProvider.prefetched);
 }
+
+// A provider that knows what its font holds without fetching it.
+class CoverageProvider final : public GlyphProvider {
+ public:
+  uint32_t held = 0;
+  int fetched = 0;
+  std::vector<uint32_t> asked;
+  const EpdGlyph* missGlyph(uint32_t) override {
+    ++fetched;
+    return nullptr;
+  }
+  bool hasGlyph(const uint32_t codepoint) override {
+    asked.push_back(codepoint);
+    return codepoint == held;
+  }
+};
+
+TEST(GlyphProvider, AskingForCoverageFetchesNoGlyph) {
+  CoverageProvider provider;
+  provider.held = 0x416;  // Zhe
+  const EpdFontData data = providerOnly(&provider);
+  const EpdFont font(&data);
+  const EpdFontFamily family(&font);
+
+  EXPECT_TRUE(font.hasGlyph(0x416));
+  EXPECT_FALSE(font.hasGlyph(0x3A9));
+  EXPECT_TRUE(family.hasGlyph(0x416));
+  EXPECT_EQ(0, provider.fetched);
+}
+
+TEST(GlyphProvider, AProviderWithoutACoverageAnswerIsAskedForTheGlyph) {
+  FakeProvider provider;
+  provider.glyphs['A'] = makeGlyph(9, 12, 10 << 4);
+  const EpdFontData data = providerOnly(&provider);
+  const EpdFont font(&data);
+
+  EXPECT_TRUE(font.hasGlyph('A'));
+  EXPECT_FALSE(font.hasGlyph('B'));
+  EXPECT_EQ((std::vector<uint32_t>{'A', 'B'}), provider.asked);
+}
+
+TEST(GlyphProvider, ACharacterOfTheIntervalTableIsCoveredWithoutAskingTheProvider) {
+  CoverageProvider provider;
+  provider.held = 'Z';
+  const EpdUnicodeInterval intervals[] = {{'A', 'C', 0}, {'a', 'c', 3}};
+  EpdFontData data = providerOnly(&provider);
+  data.intervals = intervals;
+  data.intervalCount = 2;
+  const EpdFont font(&data);
+
+  for (const uint32_t cp : {'A', 'C', 'a', 'c'}) EXPECT_TRUE(font.hasGlyph(cp)) << cp;
+  EXPECT_TRUE(provider.asked.empty());
+  EXPECT_FALSE(font.hasGlyph('D'));  // between the two
+  EXPECT_FALSE(font.hasGlyph('@'));  // before the first
+  EXPECT_TRUE(font.hasGlyph('Z'));   // only the provider has it
+  EXPECT_EQ((std::vector<uint32_t>{'D', '@', 'Z'}), provider.asked);
+}
+
+TEST(GlyphProvider, AFontWithoutAProviderCoversItsIntervalsOnly) {
+  const EpdUnicodeInterval intervals[] = {{'A', 'C', 0}};
+  EpdFontData data{};
+  data.intervals = intervals;
+  data.intervalCount = 1;
+  const EpdFont font(&data);
+  EXPECT_TRUE(font.hasGlyph('B'));
+  EXPECT_FALSE(font.hasGlyph('D'));
+}

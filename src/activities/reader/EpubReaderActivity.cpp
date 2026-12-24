@@ -125,6 +125,7 @@
 // Defined further down (near the other font helpers); declared here because
 // buildRenderParams() above it needs the ladder.
 static FontSizeLadder buildReaderFontSizeLadder(int bodyFontId);
+static int32_t backupFontFor(int bodyFontId, FontSizeLadder& sizes);
 static void buildBookFontFamilies(BlockFontFamilies& families, const std::string& cachePath, int bodyFontId,
                                   uint8_t pointSize);
 
@@ -1721,6 +1722,8 @@ Section::BuildParams EpubReaderActivity::makeSectionBuildParams() const {
         bookFontSizeOverride >= 0 ? static_cast<uint8_t>(bookFontSizeOverride) : SETTINGS.fontPointSize);
     p.fontFamilies = &bookFontFamilies_;
   }
+  p.backupFontId = backupFontFor(p.fontId, backupFontSizes_);
+  p.backupFontSizes = &backupFontSizes_;
   return p;
 }
 
@@ -4544,6 +4547,17 @@ static void buildBookFontFamilies(BlockFontFamilies& families, const std::string
       families.add(book->accents[n], accentId, ladder);
     }
   }
+}
+
+// Where a chapter draws the characters its font from the card lacks (BackupFont): the built-in Noto Sans, which has the
+// most of the two built-in families, at the size nearest the body's, unscaled, with its sizes. 0 for a built-in body:
+// none. Deterministic from the body font, as the ladders are.
+static int32_t backupFontFor(const int bodyFontId, FontSizeLadder& sizes) {
+  const uint8_t points = sdFontSystem.pointSizeOf(bodyFontId);
+  if (points == 0) return 0;
+  const auto rung = CrossPointSettings::builtinRungForPoints(points);
+  sizes = builtinFontSizeLadder(CrossPointSettings::NOTOSANS, CrossPointSettings::fontSizePoints(rung));
+  return CrossPointSettings::getBuiltinReaderFontId(CrossPointSettings::NOTOSANS, rung);
 }
 
 // navTarget is the anchor a section (re)build resolves into. It used to be written only when a
@@ -9346,6 +9360,9 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
     buildBookFontFamilies(*fontFamilies, epub->getCachePath(), effectiveFontId, effectiveFontSize);
     p.fontFamilies = fontFamilies.get();
   }
+  FontSizeLadder backupFontSizes;
+  p.backupFontId = backupFontFor(effectiveFontId, backupFontSizes);
+  p.backupFontSizes = &backupFontSizes;
   if (!section->loadSectionFile(p)) {
     LOG_DBG("SLP", "EPUB: section cache not found for spine %d, rebuilding", spineIndex);
     if (!section->createSectionFile(p, nullptr, /*skipEviction=*/false)) {
