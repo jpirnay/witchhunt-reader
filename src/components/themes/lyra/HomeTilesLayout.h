@@ -216,11 +216,12 @@ constexpr bool pairs(const Widget w) {
   return false;
 }
 
-// The widgets that open something when chosen: a shortcut its destination, the reading summary
-// and the calendar Reading Stats, the weather Weather. The book card and Also reading are chosen
-// as books; the clock and pictures are only looked at.
+// The widgets that open something when chosen: a shortcut its destination, the reading summary,
+// the calendar and the clock Reading Stats, the weather Weather. The book card and Also reading are
+// chosen as books; pictures are only looked at.
 constexpr bool opensSomething(const Widget w) {
-  return w == Widget::Shortcut || w == Widget::Summary || w == Widget::Calendar || w == Widget::Weather;
+  return w == Widget::Shortcut || w == Widget::Summary || w == Widget::Calendar || w == Widget::Clock ||
+         w == Widget::Weather;
 }
 
 constexpr int kMaxRows = 6;
@@ -650,10 +651,10 @@ constexpr HomeGridNav::Grid grid(const Placement& p, const int shownBooks, const
         case Widget::AlsoReading:
           if (shownBooks > 1) g.addRow(1, shownBooks - 1);
           break;
-        case Widget::Clock:
         case Widget::Picture:
           break;
         case Widget::Shortcut:
+        case Widget::Clock:
         case Widget::Calendar:
         case Widget::Summary:
         case Widget::Weather:
