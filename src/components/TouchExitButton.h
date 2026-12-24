@@ -14,6 +14,9 @@ class MappedInputManager;
 // The button is recorded in TapTargets::screenActions(), which every activity transition clears.
 namespace TouchExitButton {
 
+// The button's height, or 0 when none is drawn: for a screen that makes room for it.
+int height(const MappedInputManager& input);
+
 // Draws the button across [x, x + width) with its top at y and records it for tapped(). Returns
 // the y just below it, or y unchanged when no button is drawn.
 int draw(GfxRenderer& renderer, const MappedInputManager& input, int x, int y, int width);

@@ -24,23 +24,27 @@ bool touchUsable(const MappedInputManager& input) { return input.hasTouch() && i
 
 }  // namespace
 
-int draw(GfxRenderer& renderer, const MappedInputManager& input, const int x, const int y, const int width) {
-  if (!touchUsable(input)) return y;
+// The theme's menu row height: tall enough to hit with a thumb, and the size every other row a
+// finger is expected to press on these screens already has.
+int height(const MappedInputManager& input) {
+  return touchUsable(input) ? UITheme::getInstance().getMetrics().menuRowHeight : 0;
+}
 
-  // The theme's menu row height: tall enough to hit with a thumb, and the size every other row a
-  // finger is expected to press on these screens already has.
-  const int height = UITheme::getInstance().getMetrics().menuRowHeight;
-  renderer.drawRoundedRect(x, y, width, height, kBorderPx, kCornerRadius, true);
+int draw(GfxRenderer& renderer, const MappedInputManager& input, const int x, const int y, const int width) {
+  const int buttonHeight = height(input);
+  if (buttonHeight == 0) return y;
+
+  renderer.drawRoundedRect(x, y, width, buttonHeight, kBorderPx, kCornerRadius, true);
 
   const char* label = tr(STR_EXIT);
   const int textWidth = renderer.getTextWidth(UI_12_FONT_ID, label, EpdFontFamily::BOLD);
-  const int textY = y + (height - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
+  const int textY = y + (buttonHeight - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
   renderer.drawText(UI_12_FONT_ID, x + (width - textWidth) / 2, textY, label, true, EpdFontFamily::BOLD);
 
   TapTargets::Recorder::Builder targets;
-  targets.add(x, y, width, height, kExitAction);
+  targets.add(x, y, width, buttonHeight, kExitAction);
   TapTargets::screenActions().record(targets);
-  return y + height;
+  return y + buttonHeight;
 }
 
 void forget() { TapTargets::screenActions().invalidate(); }
@@ -57,6 +61,7 @@ bool tapped(const MappedInputManager& input) {
 
 #else  // !CP_TOUCH_UI: no digitiser, so no button and nothing to tap.
 
+int height(const MappedInputManager&) { return 0; }
 int draw(GfxRenderer&, const MappedInputManager&, const int, const int y, const int) { return y; }
 void forget() {}
 bool tapped(const MappedInputManager&) { return false; }
