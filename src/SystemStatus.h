@@ -30,6 +30,10 @@ inline const char* displayControllerName(BoardConfig::DisplayController controll
       if (const char* name = display.getControllerName()) return name;
 #endif
       return "XueGao";
+#if FREEINK_XUEGAO_PICCO_TEST
+    case BoardConfig::DisplayController::SSD2677:
+      return "SSD2677 (Picco)";
+#endif
     case BoardConfig::DisplayController::SSD1677:
       return "SSD1677";
     case BoardConfig::DisplayController::UC8253:

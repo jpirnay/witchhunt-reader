@@ -249,8 +249,14 @@ inline float uiScale() { return BoardConfig::ACTIVE.uiScale; }
 // Onyx's full waveform (Ssd2677Driver::display), so the extra refresh after a page with pictures blanks the page to
 // black on every turn of an illustrated book; the X3's HALF bank, by contrast, only drives toward white. The Picco's
 // FAST re-drives the pixels a gray pass left (Ssd2677Driver::displayStart, _grayPending), so a page after a picture
-// is clean without it. Per board: the Picco's profile names its controller SSD1677, and the driver is chosen by board.
-inline bool halfRefreshFlashesBlack() { return BoardConfig::ACTIVE.board == BoardConfig::Board::Picco; }
+// is clean without it. The Picco probes its panel, while the XueGao test build selects the same driver directly.
+inline bool halfRefreshFlashesBlack() {
+#if FREEINK_XUEGAO_PICCO_TEST
+  return BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::SSD2677;
+#else
+  return BoardConfig::ACTIVE.board == BoardConfig::Board::Picco;
+#endif
+}
 
 // The EEGO A4's UC8279C glass fuzzes and shows earlier screens while its controller stays powered: upstream
 // CrossPoint's finding (idleDisplayWhileAwake() in its main.cpp), and the stock firmware powers it down 500 ms after
