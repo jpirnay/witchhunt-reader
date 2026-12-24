@@ -707,7 +707,10 @@ uint16_t HalPowerManager::getBatteryPercentage() const {
   // first real sample; using 0 as a sentinel caused a second seed whenever a
   // later reading momentarily returned 0, producing visible jumps.
   const uint16_t sample = battery.readPercentage();
-  if (!_batterySeeded) {
+  // A full XueGao sample is already median-filtered. The IIR alone can stall at 991/1000 (99%).
+  const bool xuegaoFull =
+      FREEINK_DEVICE_XUEGAO && BoardConfig::ACTIVE.board == BoardConfig::Board::XueGao && sample == 100;
+  if (!_batterySeeded || xuegaoFull) {
     _batteryCachedPercent = 10 * sample;
     _batterySeeded = true;
   } else {
