@@ -41,7 +41,7 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 144;  // v144: the header records codeStyle
+constexpr uint8_t SECTION_FILE_VERSION = 144;  // v144: the header records codeStyle; Frame annotations
                                                // v143: a grid cell's first line takes no indent, and a word
                                                // that no regular break fits is cut at the line's edge;
                                                // one wider than its line stays split at a page's foot

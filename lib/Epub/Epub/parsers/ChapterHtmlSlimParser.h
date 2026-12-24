@@ -771,6 +771,7 @@ class ChapterHtmlSlimParser final : public Print {
     bool hasFontSize = false;
     bool fontSizeFromRoot = false;
     uint8_t fontSizePct = 100;
+    bool code = false;  // a <code> the code style frames (setCodeStyle)
     // font-family (CssStyle::fontFamily), kept only while the book has other families (fontFamilies_).
     bool hasFontFamily = false;
     uint32_t fontFamily = 0;
@@ -787,6 +788,8 @@ class ChapterHtmlSlimParser final : public Print {
   bool effectiveSmallCaps = false;
   uint8_t effectiveTextEmphasis_ = 0;     // the TextEmphasis mark of the words being flushed; 0 for none
   uint8_t effectiveTextCombine_ = 0;      // their CssTextCombine; Unset (0) or None for none
+  bool effectiveCode_ = false;            // whether they are inline code the code style frames
+  bool codeStarts_ = false;               // the next such word is the first of its <code>
   int16_t effectiveInlineMarginLeft = 0;  // accumulated margin-left from inline span stack
   // Composed inline font-size percent (relative to the block font size) for the
   // words currently being flushed. 100 outside sized spans; clamped to the
@@ -1436,6 +1439,13 @@ class ChapterHtmlSlimParser final : public Print {
   bool blockHyphenates() const { return hyphenationEnabled && headingDepth_ == INT_MAX; }
   // The outermost open <center>: every block inside it is centred (startElement).
   int centerDepth_ = INT_MAX;
+  // The outermost open <pre> under the code style: the code in it has the block's bar, and no frame.
+  int preDepth_ = INT_MAX;
+  // The place of the word being flushed in a run of inline code (ParsedText::addWord).
+  TokenBoundary::CodeRun takeCodeRun() {
+    if (!effectiveCode_ || preDepth_ != INT_MAX) return TokenBoundary::CodeRun::None;
+    return std::exchange(codeStarts_, false) ? TokenBoundary::CodeRun::Start : TokenBoundary::CodeRun::Inside;
+  }
   CssTextAlign headingAlignment_ = CssTextAlign::Center;
   TextScale headingFontSizeMultiplier_;
   void applyHeadingScope(BlockStyle& blockStyle, const CssStyle& cssStyle) const;
@@ -1903,8 +1913,9 @@ class ChapterHtmlSlimParser final : public Print {
   // Widow and orphan control (keepTogetherBreak), on by default. Off, a page fills before a paragraph's lines go
   // over; a heading still keeps with its text. A vertical section ignores it and always fills.
   void setWidowOrphanControl(const bool on) { widowOrphanControl_ = on; }
-  // Sets code apart, by tag and whether or not the book's style is on: a bar beside a <pre>, and in text that keeps its
-  // spaces the rows of a wrapped line hung in (ParsedText::setCodeHang). Off by default.
+  // Sets code apart, by tag and whether or not the book's style is on: a bar beside a <pre>, in text that keeps its
+  // spaces the rows of a wrapped line hung in (ParsedText::setCodeHang), and a frame around the words of a <code>
+  // outside a <pre> (TextBlock::AnnotationKind::Frame; not down a column). Off by default.
   void setCodeStyle(const bool on) { codeStyle_ = on; }
   // The reader's Paragraph Indent, a stored ParagraphIndent (ParagraphIndent.h): Book's Style by default. Every page
   // paragraph takes it; a table cell's text keeps Book's Style.

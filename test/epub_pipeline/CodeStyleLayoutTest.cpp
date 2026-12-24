@@ -36,9 +36,15 @@ struct Box {
   bool shaded;
   bool operator==(const Box&) const = default;
 };
+struct Frame {
+  int x, w;  // x as a word's
+  int firstWord, wordCount;
+  bool operator==(const Frame&) const = default;
+};
 struct Line {
   int x, y;  // a table cell's lines: x -1 for the first cell, -2 for the second
   std::vector<Word> words;
+  std::vector<Frame> frames;
   bool operator==(const Line&) const = default;
 };
 struct PageView {
@@ -48,6 +54,9 @@ struct PageView {
 };
 
 std::ostream& operator<<(std::ostream& os, const Word& w) { return os << "'" << w.text << "'@" << w.x; }
+std::ostream& operator<<(std::ostream& os, const Frame& f) {
+  return os << "[" << f.x << "+" << f.w << " words " << f.firstWord << "+" << f.wordCount << "]";
+}
 std::ostream& operator<<(std::ostream& os, const PageView& page) {
   for (const Box& b : page.boxes) {
     os << "\n  box " << b.x << "," << b.y << " " << b.w << "x" << b.h << " edges " << b.widths[0] << b.widths[1]
@@ -56,14 +65,25 @@ std::ostream& operator<<(std::ostream& os, const PageView& page) {
   for (const Line& line : page.lines) {
     os << "\n  line " << line.x << "," << line.y << ":";
     for (const Word& w : line.words) os << " " << w;
+    for (const Frame& f : line.frames) os << " " << f;
   }
   return os;
 }
 
 constexpr int kLine = 24;  // the stub's line height
 constexpr int kSpace = 6;  // and its space
+constexpr int kPad = 4;    // between a frame and the words in it
 // Nothing around the blocks but what the code style adds.
 const char* const kReset = "p, ul, li, table { margin: 0; padding: 0; text-indent: 0; } pre { margin: 0; }\n";
+
+struct Rect {
+  int x, y, w, h, lineWidth, radius;
+  bool operator==(const Rect&) const = default;
+};
+std::ostream& operator<<(std::ostream& os, const Rect& r) {
+  return os << r.x << "," << r.y << " " << r.w << "x" << r.h << " line " << r.lineWidth << " radius " << r.radius;
+}
+std::vector<Rect> drawn;  // what GfxRenderer::onRoundedRect saw
 
 class CodeStyleLayout : public testing::Test {
  protected:
@@ -72,6 +92,8 @@ class CodeStyleLayout : public testing::Test {
   bool codeStyle = true;
   bool embeddedStyle = true;
   bool hyphenation = false;
+  bool bionic = false;
+  CssTextAlign alignment = CssTextAlign::Justify;  // the reader's, which running text takes
   int width = 400;
   std::string language = "en";
   VerticalText verticalText = VerticalText::Off;
@@ -103,13 +125,20 @@ class CodeStyleLayout : public testing::Test {
     return p;
   }
 
-  std::vector<PageView> layoutOnce(const std::string& body, const std::string& css, const bool arena) {
-    const auto epub = book(body, css, language);
+  Section::BuildParams buildParams() const {
     Section::BuildParams p = params(codeStyle);
     p.viewportWidth = static_cast<uint16_t>(width);
     p.embeddedStyle = embeddedStyle;
     p.hyphenationEnabled = hyphenation;
+    p.bionicReadingEnabled = bionic;
+    p.paragraphAlignment = static_cast<uint8_t>(alignment);
     p.verticalText = verticalText;
+    return p;
+  }
+
+  std::vector<PageView> layoutOnce(const std::string& body, const std::string& css, const bool arena) {
+    const auto epub = book(body, css, language);
+    const Section::BuildParams p = buildParams();
     GfxRenderer renderer;
     Section section(epub, 0, renderer);
     std::unique_ptr<BuildArena> lent;
@@ -137,9 +166,14 @@ class CodeStyleLayout : public testing::Test {
   static PageView viewOf(const Page& page) {
     PageView view;
     const auto add = [&view](const TextBlock& block, const int x, const int y, const int textX) {
-      Line line{x, y, {}};
+      Line line{x, y, {}, {}};
       for (uint16_t w = 0; w < block.wordCount(); ++w) {
         line.words.push_back({block.wordText(w), textX + block.wordXpos(w)});
+      }
+      for (uint16_t k = 0; k < block.annotationCount(); ++k) {
+        const TextBlock::Annotation a = block.annotation(k);
+        if (a.kind != TextBlock::AnnotationKind::Frame) continue;
+        line.frames.push_back({textX + a.x, a.width, a.firstWord, a.wordCount});
       }
       view.lines.push_back(std::move(line));
     };
@@ -189,6 +223,64 @@ class CodeStyleLayout : public testing::Test {
     std::string out;
     for (int i = 0; i < count; ++i) out += (i ? " " : "") + std::string(stem) + std::to_string(i);
     return out;
+  }
+
+  // Each frame `body`'s first page draws, the page drawn at (10, 20), in the pass `mode`.
+  std::vector<Rect> drawnFrames(const std::string& body, const std::string& css = kReset,
+                                const GfxRenderer::RenderMode mode = GfxRenderer::BW) {
+    const auto epub = book(body, css, language);
+    GfxRenderer renderer;
+    Section section(epub, 0, renderer);
+    EXPECT_TRUE(section.createSectionFile(buildParams(), {}, /*skipEviction=*/true));
+    EXPECT_TRUE(section.loadSectionFile(buildParams()));
+    const auto first = section.loadPageFromSectionFile();
+    if (!first) {
+      ADD_FAILURE() << "the page did not load";
+      return {};
+    }
+    drawn.clear();
+    GfxRenderer::onRoundedRect = [](const int x, const int y, const int w, const int h, const int line, const int r) {
+      drawn.push_back({x, y, w, h, line, r});
+    };
+    renderer.setRenderMode(mode);
+    first->render(renderer, /*fontId=*/1, 10, 20);
+    GfxRenderer::onRoundedRect = nullptr;
+    return drawn;
+  }
+
+  // What every frame of `view` is: 4 px wider at either end than the words it goes round, one for the words named
+  // code* on a line, and inside the measure. Returns the frames seen.
+  int expectWellFramed(const std::vector<PageView>& pages, const char* code = "code") const {
+    int frames = 0;
+    for (const PageView& view : pages) {
+      for (const Line& line : view.lines) {
+        SCOPED_TRACE("line at " + std::to_string(line.y));
+        size_t first = line.words.size();
+        size_t end = 0;
+        for (size_t w = 0; w < line.words.size(); ++w) {
+          if (line.words[w].text.rfind(code, 0) != 0) continue;
+          first = std::min(first, w);
+          end = w + 1;
+        }
+        if (first >= end) {
+          EXPECT_TRUE(line.frames.empty());
+          continue;
+        }
+        if (line.frames.size() != 1) {
+          ADD_FAILURE() << line.frames.size() << " frames";
+          continue;
+        }
+        const Frame& f = line.frames[0];
+        ++frames;
+        EXPECT_EQ(static_cast<int>(first), f.firstWord);
+        EXPECT_EQ(static_cast<int>(end - first), f.wordCount);
+        EXPECT_EQ(line.words[first].x - kPad, f.x);
+        EXPECT_EQ(line.words[end - 1].x + widthOf(line.words[end - 1].text) + kPad, f.x + f.w);
+        EXPECT_GE(f.x, 0);
+        EXPECT_LE(f.x + f.w, width);
+      }
+    }
+    return frames;
   }
 
   // The chapter's section files, by name.
@@ -425,4 +517,382 @@ TEST_F(CodeStyleLayout, OnlyStartAlignedTextThatKeepsItsSpacesHangs) {
   const PageView hung = page(others, css);
   codeStyle = false;
   EXPECT_EQ(page(others, css), hung);
+}
+
+// ---- The frame around inline code ----
+
+// The words of the run, with 4 px between them and the frame, and the word space outside it.
+TEST_F(CodeStyleLayout, InlineCodeHasAFrame) {
+  const PageView view = page("<p>aa <code>bb cc</code> dd</p>");
+  ASSERT_EQ(1u, view.lines.size());
+  const Line& line = view.lines[0];
+  const int frame = widthOf("aa") + kSpace;
+  const int inner = widthOf("bb") + kSpace + widthOf("cc");
+  EXPECT_EQ((std::vector<Frame>{{frame, inner + 2 * kPad, 1, 2}}), line.frames);
+  EXPECT_EQ((std::vector<Word>{{"aa", 0},
+                               {"bb", frame + kPad},
+                               {"cc", frame + kPad + widthOf("bb") + kSpace},
+                               {"dd", frame + inner + 2 * kPad + kSpace}}),
+            line.words);
+}
+
+TEST_F(CodeStyleLayout, AFrameStaysInsideTheLinesEdges) {
+  const std::string css = std::string(kReset) + ".r { text-align: right }";
+  const PageView view = page("<p><code>bb</code></p><p class=\"r\"><code>bb</code></p>", css);
+  ASSERT_EQ(2u, view.lines.size());
+  const int w = widthOf("bb") + 2 * kPad;
+  EXPECT_EQ((std::vector<Frame>{{0, w, 0, 1}}), view.lines[0].frames);
+  EXPECT_EQ(kPad, view.lines[0].words[0].x);
+  EXPECT_EQ((std::vector<Frame>{{400 - w, w, 0, 1}}), view.lines[1].frames);
+  EXPECT_EQ(400 - w + kPad, view.lines[1].words[0].x);
+}
+
+// Punctuation written against the code stands against its frame.
+TEST_F(CodeStyleLayout, GluedPunctuationIsOutsideTheFrame) {
+  const PageView view = page("<p>(<code>bb</code>).</p>");
+  ASSERT_EQ(1u, view.lines.size());
+  const Line& line = view.lines[0];
+  const int frame = widthOf("(");
+  const int w = widthOf("bb") + 2 * kPad;
+  EXPECT_EQ((std::vector<Frame>{{frame, w, 1, 1}}), line.frames);
+  EXPECT_EQ((std::vector<Word>{{"(", 0}, {"bb", frame + kPad}, {").", frame + w}}), line.words);
+}
+
+TEST_F(CodeStyleLayout, EachCodeElementHasItsOwnFrame) {
+  const PageView apart = page("<p><code>aa</code> <code>bb</code><code>cc</code></p>");
+  ASSERT_EQ(1u, apart.lines.size());
+  const int aa = widthOf("aa") + 2 * kPad;
+  const int bb = widthOf("bb") + 2 * kPad;
+  const int cc = widthOf("cc") + 2 * kPad;
+  EXPECT_EQ((std::vector<Frame>{{0, aa, 0, 1}, {aa + kSpace, bb, 1, 1}, {aa + kSpace + bb, cc, 2, 1}}),
+            apart.lines[0].frames);
+
+  // One inside another, or markup inside it, makes no frame of its own.
+  const PageView nested = page("<p><code>aa <code>bb</code><i>cc</i>dd</code></p>");
+  ASSERT_EQ(1u, nested.lines.size());
+  const int inner = widthOf("aa") + kSpace + widthOf("bb") + widthOf("cc") + widthOf("dd");
+  EXPECT_EQ((std::vector<Frame>{{0, inner + 2 * kPad, 0, 4}}), nested.lines[0].frames);
+}
+
+// A run the line break cuts has a closed frame on each line, both breakers, the lines justified or not.
+TEST_F(CodeStyleLayout, ARunOverALineBreakHasAFrameOnEachLine) {
+  for (const bool greedy : {false, true}) {
+    for (const CssTextAlign align : {CssTextAlign::Left, CssTextAlign::Justify}) {
+      SCOPED_TRACE(std::string(greedy ? "greedy" : "optimal") + (align == CssTextAlign::Left ? " left" : " justified"));
+      hyphenation = greedy;
+      alignment = align;
+      const auto pages =
+          layout("<p>" + words("lead", 5) + " <code>" + words("code", 40) + "</code> " + words("tail", 5) + "</p>");
+      EXPECT_GE(expectWellFramed(pages), 4);
+    }
+  }
+}
+
+// The room of every frame on a line counts where the line is broken.
+TEST_F(CodeStyleLayout, ALineOfManyFramesFitsTheMeasure) {
+  std::string text;
+  for (int i = 0; i < 80; ++i) text += "<code>i</code> aa ";
+  for (const bool greedy : {false, true}) {
+    SCOPED_TRACE(greedy);
+    hyphenation = greedy;
+    int frames = 0;
+    for (const PageView& view : layout("<p>" + text + "</p>")) {
+      for (const Line& line : view.lines) {
+        frames += static_cast<int>(line.frames.size());
+        const bool framedEnd = line.words.back().text == "i";
+        EXPECT_LE(endOf(line) + (framedEnd ? kPad : 0), 400) << "line at " << line.y;
+      }
+    }
+    EXPECT_EQ(80, frames);
+  }
+}
+
+// The parser hands a long paragraph over in parts: a run that goes on in the next part is still one run.
+TEST_F(CodeStyleLayout, ARunLaidOutInPartsHasAFrameOnEachLine) {
+  for (const bool greedy : {false, true}) {
+    SCOPED_TRACE(greedy);
+    hyphenation = greedy;
+    EXPECT_GE(expectWellFramed(layout("<p><code>" + words("code", 250) + "</code></p>")), 20);
+  }
+}
+
+// A word wider than the line leaves room for the frame around each piece of it, and so does a hyphenated one.
+TEST_F(CodeStyleLayout, ACutWordLeavesRoomForTheFrame) {
+  std::string hyphenated;
+  for (int i = 0; i < 30; ++i) hyphenated += std::string(i ? " " : "") + "hy\u00adphen\u00adation";
+  for (const bool greedy : {false, true}) {
+    SCOPED_TRACE(greedy);
+    hyphenation = greedy;
+    const auto cut = layout("<p><code>" + std::string(200, 'b') + "</code></p>");
+    EXPECT_GE(expectWellFramed(cut, "b"), 3);
+    const auto pages = layout("<p><code>" + hyphenated + "</code></p>");
+    int hyphens = 0;
+    for (const Line& line : pages.at(0).lines) {
+      ASSERT_EQ(1u, line.frames.size());
+      const Frame& f = line.frames[0];
+      EXPECT_EQ(0, f.x);
+      EXPECT_EQ(kPad, line.words[0].x);
+      EXPECT_EQ(endOf(line) + kPad, f.w);
+      EXPECT_LE(f.w, 400);
+      if (line.words.back().text.back() == '-') ++hyphens;
+    }
+    EXPECT_EQ(greedy, hyphens > 0);
+  }
+}
+
+// Spaces the text keeps are words of the run; those a line ends with hang past its end, outside the frame.
+TEST_F(CodeStyleLayout, KeptSpacesAreInTheFrameButNotAtTheLinesEnd) {
+  const std::string css = std::string(kReset) + ".w { white-space: pre-wrap }";
+  std::string code;
+  for (int i = 0; i < 40; ++i) code += (i ? "  code" : "code") + std::to_string(i);
+  const PageView view = page("<p class=\"w\"><code>" + code + "</code></p>", css);
+  ASSERT_GE(view.lines.size(), 5u);
+  for (const Line& line : view.lines) {
+    ASSERT_EQ(1u, line.frames.size());
+    const Frame& f = line.frames[0];
+    EXPECT_EQ(static_cast<int>(line.words.size()), f.wordCount);
+    EXPECT_EQ(line.words[0].x - kPad, f.x);
+    const Word& last = line.words[line.words.size() - (line.words.back().text == "  " ? 2 : 1)];
+    EXPECT_EQ(last.x + widthOf(last.text) + kPad, f.x + f.w);
+    EXPECT_LE(f.x + f.w, 400);
+  }
+}
+
+// The halves Bionic Reading splits a word into are one word of the run.
+TEST_F(CodeStyleLayout, BionicReadingKeepsTheFrame) {
+  bionic = true;
+  const PageView view = page("<p>before <code>reading bionic</code> after</p>");
+  ASSERT_EQ(1u, view.lines.size());
+  const Line& line = view.lines[0];
+  ASSERT_EQ(8u, line.words.size()) << "two halves each";
+  ASSERT_EQ(1u, line.frames.size());
+  EXPECT_EQ(2, line.frames[0].firstWord);
+  EXPECT_EQ(4, line.frames[0].wordCount);
+  EXPECT_EQ(line.words[2].x - kPad, line.frames[0].x);
+  EXPECT_EQ(line.words[6].x - kSpace, line.frames[0].x + line.frames[0].w);
+}
+
+TEST_F(CodeStyleLayout, AFrameInATableCell) {
+  const PageView view = page("<table><tr><td>aa <code>bb</code></td><td><code>cc</code></td></tr></table>");
+  ASSERT_EQ(2u, view.lines.size());
+  EXPECT_EQ(-1, view.lines[0].x) << "the cells of a grid";
+  const Line& aa = view.lines[0];
+  const int bb = aa.words[0].x + widthOf("aa") + kSpace;
+  EXPECT_EQ((std::vector<Frame>{{bb, widthOf("bb") + 2 * kPad, 1, 1}}), aa.frames);
+  EXPECT_EQ(bb + kPad, aa.words[1].x);
+  const Line& cc = view.lines[1];
+  EXPECT_EQ((std::vector<Frame>{{aa.words[0].x, widthOf("cc") + 2 * kPad, 0, 1}}), cc.frames)
+      << "from where the first cell's text starts";
+  EXPECT_EQ(aa.words[0].x + kPad, cc.words[0].x);
+}
+
+// A word wider than its column is cut where the line ends, less the frame's padding: no frame runs into the next cell.
+TEST_F(CodeStyleLayout, ACutWordsFramesStayInItsTableCell) {
+  constexpr int kColumns = 8;
+  std::string row;
+  for (int i = 0; i < kColumns; ++i) row += "<td><code>Dehydrated</code></td>";
+  for (const bool greedy : {false, true}) {
+    for (const int pageWidth : {272, 460}) {  // 24 px inside a cell, the least a grid takes, and 47
+      SCOPED_TRACE(std::to_string(pageWidth) + (greedy ? " greedy" : " optimal"));
+      hyphenation = greedy;
+      width = pageWidth;
+      const PageView view = page("<table><tr>" + row + "</tr></table>");
+      std::vector<std::string> cells(kColumns);
+      for (const Line& line : view.lines) {
+        ASSERT_LT(line.x, 0) << "the cells of a grid";
+        ASSERT_EQ(1u, line.words.size());
+        const std::string& text = line.words[0].text;
+        cells.at(-line.x - 1) += text.back() == '-' ? text.substr(0, text.size() - 1) : text;
+        EXPECT_EQ((std::vector<Frame>{{0, widthOf(text) + 2 * kPad, 0, 1}}), line.frames);
+        EXPECT_LE(widthOf(text) + 2 * kPad, width / kColumns - 2 * TABLE_CELL_PADDING) << text;
+      }
+      EXPECT_EQ(std::vector<std::string>(kColumns, "Dehydrated"), cells);
+    }
+  }
+}
+
+// The last line of a page is laid out again without its hyphenation, and the word is whole again, in the same run.
+TEST_F(CodeStyleLayout, AWordJoinedAtThePagesFootKeepsTheFrame) {
+  hyphenation = true;
+  std::string code;
+  for (int i = 0; i < 1000; ++i) {
+    code += std::string(i ? " " : "") + "hy\u00adphen" + std::string(i % 7, 'e') + "\u00adation";
+  }
+  const auto pages = layout("<p><code>" + code + "</code></p>");
+  ASSERT_GE(pages.size(), 10u);  // about every third line ends in a hyphen, so some last lines were laid out again
+  int hyphens = 0;
+  for (const PageView& view : pages) {
+    for (const Line& line : view.lines) {
+      ASSERT_EQ(1u, line.frames.size());
+      EXPECT_EQ((Frame{0, endOf(line) + kPad, 0, static_cast<int>(line.words.size())}), line.frames[0]);
+      EXPECT_LE(line.frames[0].w, width);
+      if (line.words.back().text.back() == '-') ++hyphens;
+    }
+    EXPECT_NE('-', view.lines.back().words.back().text.back()) << "a page ends inside a word";
+  }
+  EXPECT_GE(hyphens, 50);
+}
+
+// A <pre> has its bar, and the <code> most books put in it adds nothing; nor do other tags that mean code.
+TEST_F(CodeStyleLayout, NoFrameInAPre) {
+  const PageView view = page("<pre><code>one two</code></pre><p>a <kbd>b</kbd> <tt>c</tt></p>");
+  EXPECT_EQ(1u, view.boxes.size());
+  EXPECT_EQ(page("<pre>one two</pre><p>a b c</p>"), view);
+  EXPECT_EQ(page("<pre>onetwo.</pre>"), page("<pre>one<code>two</code>.</pre>")) << "nor does it cut a word";
+  const PageView cell = page("<table><tr><td><pre><code>one</code></pre></td></tr></table>");
+  ASSERT_EQ(1u, cell.lines.size());
+  EXPECT_TRUE(cell.lines[0].frames.empty());
+}
+
+TEST_F(CodeStyleLayout, TheFrameStaysWithTheBooksStyleOff) {
+  embeddedStyle = false;
+  const PageView view = page("<p>aa <code>bb</code></p>");
+  ASSERT_EQ(1u, view.lines.size());
+  const Line& line = view.lines[0];
+  EXPECT_EQ((std::vector<Frame>{{line.words[1].x - kPad, widthOf("bb") + 2 * kPad, 1, 1}}), line.frames);
+}
+
+TEST_F(CodeStyleLayout, WithoutTheStyleInlineCodeIsPlainText) {
+  codeStyle = false;
+  EXPECT_EQ(page("<p>aa bb cc dd</p>"), page("<p>aa <code>bb cc</code> dd</p>"));
+}
+
+// A bidi line stores its words in the order they are read across the page, each named by its place there. A run of
+// words that stay together on the line has its frame around them, whichever way they run.
+TEST_F(CodeStyleLayout, AFrameInRightToLeftText) {
+  const std::string word = "\u0643\u0644\u0645\u0629";
+  const std::string other = "\u0623\u062e\u0631\u0649";
+  for (const std::string& code : {std::string("git add"), other + " " + other}) {
+    SCOPED_TRACE(code);
+    const PageView view = page("<p dir=\"rtl\">" + word + " <code>" + code + "</code> " + word + "</p>");
+    ASSERT_EQ(1u, view.lines.size());
+    const Line& line = view.lines[0];
+    ASSERT_EQ(4u, line.words.size());
+    EXPECT_EQ(400, endOf(line));
+    ASSERT_EQ(1u, line.frames.size());
+    const Frame& f = line.frames[0];
+    EXPECT_EQ(1, f.firstWord);
+    EXPECT_EQ(2, f.wordCount);
+    EXPECT_EQ(line.words[1].x - kPad, f.x);
+    EXPECT_EQ(line.words[2].x + widthOf(line.words[2].text) + kPad, f.x + f.w);
+    EXPECT_EQ(line.words[0].x + widthOf(line.words[0].text) + kSpace, f.x);
+    EXPECT_EQ(line.words[3].x - kSpace, f.x + f.w);
+  }
+  // At the line's start side, and over a line break.
+  const PageView start = page("<p dir=\"rtl\"><code>git</code> " + word + "</p>");
+  ASSERT_EQ(1u, start.lines.size());
+  EXPECT_EQ((std::vector<Frame>{{400 - widthOf("git") - 2 * kPad, widthOf("git") + 2 * kPad, 1, 1}}),
+            start.lines[0].frames);
+  EXPECT_GE(
+      expectWellFramed(layout("<p dir=\"rtl\">" + word + " <code>" + words("code", 40) + "</code> " + word + "</p>")),
+      4);
+}
+
+// The order of the line can put other text inside a run: "abc" written after two Hebrew words, the second with it in
+// the code, stands to the right of both. One frame would go round the first word too, so there is none, and no room.
+TEST_F(CodeStyleLayout, NoFrameAroundARunTheLineTakesApart) {
+  const std::string body = "<p>\u05e2\u05d1\u05e8\u05d9\u05ea <code>\u05d0\u05d1\u05d2 abc</code> <code>de</code></p>";
+  const PageView view = page(body);
+  ASSERT_EQ(1u, view.lines.size());
+  const Line& line = view.lines[0];
+  ASSERT_EQ(4u, line.words.size());
+  EXPECT_EQ("abc", line.words[2].text);
+  EXPECT_EQ((std::vector<Frame>{{line.words[3].x - kPad, widthOf("de") + 2 * kPad, 3, 1}}), line.frames);
+  codeStyle = false;
+  const PageView plain = page(body);
+  for (size_t w = 0; w < 3; ++w) EXPECT_EQ(plain.lines.at(0).words.at(w), line.words[w]);
+}
+
+// The frame is not made for a column: its padding would run down it, and its box stand across.
+TEST_F(CodeStyleLayout, NoFrameInAVerticalSection) {
+  verticalText = VerticalText::On;
+  language = "ja";
+  const std::string body = "<p>\u65e5\u672c <code>ab</code> \u8a9e</p>";
+  const PageView view = page(body);
+  codeStyle = false;
+  EXPECT_EQ(page(body), view);
+}
+
+// Beside text whose gaps and marks give way to fit the line (push-in), the padding stays.
+TEST_F(CodeStyleLayout, TheFrameKeepsItsRoomInChineseText) {
+  language = "zh";
+  std::string text;
+  for (int i = 0; i < 40; ++i) text += "\u4e2d\u6587\uff0c<code>code" + std::to_string(i) + "</code>\u5b57\u3002";
+  int frames = 0;
+  for (const PageView& view : layout("<p>" + text + "</p>")) {
+    for (const Line& line : view.lines) {
+      for (const Frame& f : line.frames) {
+        ++frames;
+        ASSERT_EQ(1, f.wordCount);
+        const Word& w = line.words[f.firstWord];
+        EXPECT_EQ(w.x - kPad, f.x) << w;
+        EXPECT_EQ(widthOf(w.text) + 2 * kPad, f.w) << w;
+        EXPECT_GE(f.x, 0);
+        EXPECT_LE(f.x + f.w, 400);
+        if (f.firstWord + 1 < static_cast<int>(line.words.size())) {
+          EXPECT_GE(line.words[f.firstWord + 1].x, f.x + f.w) << w;
+        }
+      }
+    }
+  }
+  EXPECT_EQ(40, frames);
+}
+
+// The quarter em between Chinese and Latin text gives half of itself to a line that is a little too long; the padding
+// beside it gives nothing.
+TEST_F(CodeStyleLayout, PushInTakesNothingFromThePadding) {
+  language = "zh";
+  alignment = CssTextAlign::Left;
+  hyphenation = true;  // the greedy breaker, which pushes a line in as far as it goes
+  std::string text;
+  for (int i = 0; i < 60; ++i) text += "\u4e2d\u6587<code>ab</code>";
+  constexpr int kQuarterEm = 4;
+  int narrowed = 0;
+  for (width = 380; width < 396; width += 2) {
+    SCOPED_TRACE(width);
+    for (const PageView& view : layout("<p>" + text + "</p>")) {
+      for (const Line& line : view.lines) {
+        EXPECT_LE(endOf(line), width);
+        for (const Frame& f : line.frames) {
+          EXPECT_EQ(line.words[f.firstWord].x - kPad, f.x);
+          if (f.firstWord == 0) continue;
+          const Word& before = line.words[f.firstWord - 1];
+          const int gap = f.x - (before.x + widthOf(before.text));
+          EXPECT_GE(gap, kQuarterEm / 2);
+          EXPECT_LE(gap, kQuarterEm);
+          if (gap < kQuarterEm) ++narrowed;
+        }
+      }
+    }
+  }
+  EXPECT_GT(narrowed, 0) << "no line was pushed in";
+}
+
+// ---- The frame drawn ----
+
+// A rounded outline of 1 px, from 3 px under the line's top to 2 px into the next line, as the Markdown reader draws
+// it. Around smaller words it is as much smaller, about their own height.
+TEST_F(CodeStyleLayout, TheFrameIsDrawnAroundTheWordsHeight) {
+  const int bb = widthOf("bb") + 2 * kPad;
+  EXPECT_EQ((std::vector<Rect>{{10 + widthOf("aa") + kSpace, 20 + 3, bb, kLine - 1, 1, 4}}),
+            drawnFrames("<p>aa <code>bb</code></p>"));
+
+  const std::string css = std::string(kReset) + "code { font-size: 0.5em }";
+  const std::vector<Rect> small = drawnFrames("<p>aa <code>bb</code></p>", css);
+  ASSERT_EQ(1u, small.size());
+  EXPECT_EQ(20 + 18 - 9 + 3, small[0].y) << "its ascender above the shared baseline";
+  EXPECT_EQ(kLine / 2 - 1, small[0].h);
+  // The run's tallest word counts.
+  const std::vector<Rect> mixed =
+      drawnFrames("<p>aa <code>bb <span style=\"font-size: 2em\">cc</span></code></p>", css);
+  ASSERT_EQ(1u, mixed.size());
+  EXPECT_EQ(20 + 3, mixed[0].y);
+  EXPECT_EQ(kLine - 1, mixed[0].h);
+}
+
+// In the black-and-white pass alone, as a box is (PageBox::render): in a gray plane a line would clear bits.
+TEST_F(CodeStyleLayout, TheFrameIsDrawnInTheBlackAndWhitePassOnly) {
+  EXPECT_EQ(1u, drawnFrames("<p>aa <code>bb</code></p>").size());
+  EXPECT_EQ(0u, drawnFrames("<p>aa <code>bb</code></p>", kReset, GfxRenderer::GRAYSCALE_LSB).size());
+  EXPECT_EQ(0u, drawnFrames("<p>aa <code>bb</code></p>", kReset, GfxRenderer::GRAYSCALE_MSB).size());
 }

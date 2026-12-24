@@ -1108,6 +1108,51 @@ TEST_F(ShapedLine, AnEmphasisRunCoversThePiecesOfItsTokens) {
   EXPECT_EQ(2, run.wordCount);
 }
 
+TEST_F(ShapedLine, AFrameCoversThePiecesOfItsTokens) {
+  // Inline code after a token of two pieces: its frame starts at the line's third word, 4 px left of it, and ends 4 px
+  // after its second piece.
+  ParsedText text(false, false, noIndentStyle());
+  text.addWord(kHindi + kComma, EpdFontFamily::REGULAR);
+  text.addWord(kHindi + kComma, EpdFontFamily::REGULAR, false, false, 100, 0, 0, 0, 0, false,
+               TokenBoundary::CodeRun::Start);
+  text.addWord(kPatrika, EpdFontFamily::REGULAR);
+  const Lines lines = layOut(text, renderer, 400);
+  ASSERT_EQ(1u, lines.size());
+  const TextBlock& line = *lines[0];
+  ASSERT_EQ(5u, line.wordCount());
+  ASSERT_EQ(1u, line.annotationCount());
+  const TextBlock::Annotation frame = line.annotation(0);
+  EXPECT_EQ(TextBlock::AnnotationKind::Frame, frame.kind);
+  EXPECT_EQ(2, frame.firstWord);
+  EXPECT_EQ(2, frame.wordCount);
+  EXPECT_EQ(line.wordXpos(2) - 4, frame.x);
+  EXPECT_EQ(shapedPx(kHindi) + kGlyph + 8, frame.width);
+  EXPECT_EQ(frame.x + frame.width + kSpace, line.wordXpos(4));
+}
+
+TEST_F(ShapedLine, CodeIsNotMergedWithTheWordItIsGluedTo) {
+  // Glued tokens of one style are shaped as one word; a frame begins between these two.
+  ParsedText plain(false, false, noIndentStyle());
+  plain.addWord(kHindi, EpdFontFamily::REGULAR);
+  plain.addWord(kPatrika, EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true);
+  const Lines merged = layOut(plain, renderer, 400);
+  ASSERT_EQ(1u, merged.size());
+  ASSERT_EQ(1u, merged[0]->wordCount());
+
+  ParsedText text(false, false, noIndentStyle());
+  text.addWord(kHindi, EpdFontFamily::REGULAR);
+  text.addWord(kPatrika, EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true, 100, 0, 0, 0, 0, false,
+               TokenBoundary::CodeRun::Start);
+  const Lines lines = layOut(text, renderer, 400);
+  ASSERT_EQ(1u, lines.size());
+  const TextBlock& line = *lines[0];
+  ASSERT_EQ(2u, line.wordCount());
+  ASSERT_EQ(1u, line.annotationCount());
+  EXPECT_EQ(1, line.annotation(0).firstWord);
+  EXPECT_EQ(shapedPx(kHindi), line.annotation(0).x);
+  EXPECT_EQ(shapedPx(kPatrika) + 8, line.annotation(0).width);
+}
+
 TEST_F(ShapedLine, ARubyCoversThePiecesOfItsBase) {
   // The base follows a token of two pieces: its ruby starts at the line's third word.
   ParsedText text(false, false, noIndentStyle());

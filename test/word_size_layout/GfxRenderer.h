@@ -284,6 +284,11 @@ class GfxRenderer {
   void drawLine(int x1, int y1, int x2, int y2, int lineWidth, bool /*state*/) const {
     drawLineCalls.push_back({x1, y1, x2, y2, lineWidth, live});
   }
+  // One pass, black and white: the frame around inline code is drawn in no other.
+  enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
+  RenderMode getRenderMode() const { return BW; }
+  void drawRoundedRect(int /*x*/, int /*y*/, int /*width*/, int /*height*/, int /*lineWidth*/, int /*cornerRadius*/,
+                       bool /*state*/) const {}
   void fillRect(int x, int y, int width, int height, bool state = true) const {
     fillRectCalls.push_back({x, y, width, height, state});
   }

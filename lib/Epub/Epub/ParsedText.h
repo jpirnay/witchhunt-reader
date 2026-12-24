@@ -337,10 +337,14 @@ class ParsedText {
   // a line of a left-to-right paragraph is laid out by the ordinary path.
   bool bidiLineIsPlain(size_t first, size_t count) const;
   // Places bidiState_->line's pieces of the line that starts at token `first` in visual order, as upstream #1700's
-  // reordered loop does: fills lineXPosScratch_, the piece vectors and `range`. Returns the line's largest word size
-  // percent.
+  // reordered loop does: fills lineXPosScratch_, the piece vectors, the line's annotations (frameBidiRuns) and `range`.
+  // Returns the line's largest word size percent.
   uint8_t placeBidiLine(const GfxRenderer& renderer, int fontId, size_t first, int effectivePageWidth, int lineIndent,
                         bool isLastLine, TextBlock::WordRange& range);
+  // Fills the line's annotations with a Frame record for each run of inline code of bidiState_->line (its first token
+  // `first`) whose pieces stand together on the line, in their visual order; a record names pieces, and its box is
+  // still to be set. A run that the line's order takes apart gets none: one box would go round other text too.
+  void frameBidiRuns(size_t first);
   // Points `range` (set up for tokens [first, first + count)) at those tokens without their bidi controls, as a pass
   // that needs no bidi has them: for a line the line pass could not run on. Views, with the copies in
   // bidiState_->line.display.
@@ -387,7 +391,8 @@ class ParsedText {
   // tokens, combine requests and no-break spaces are never merged; nor are tokens whose merged text the heap has no
   // room for (latched).
   void mergeGluedGroups(int fontId);
-  // Whether tokens a and b are in one font, style, size and emphasis mark: a span split of one style.
+  // Whether tokens a and b are in one font, style, size, emphasis mark and run of inline code (or in none): a span
+  // split of one style.
   bool sameStyle(int fontId, size_t a, size_t b) const;
   // Token i's entry made stale, so it is shaped again: a glued neighbour it was shaped with has changed.
   void forgetShaping(size_t i);
@@ -521,8 +526,34 @@ class ParsedText {
   int rowIndent(const bool firstRow, const int firstLineIndent, const int rowWidth) const {
     return firstRow ? firstLineIndent : std::min<int>(hang_, rowWidth / 2);
   }
+  // The frame around inline code (addWord's codeRun): each line draws a box around what it holds of a run
+  // (TextBlock::AnnotationKind::Frame), kCodePad px wider at either end than the words. That padding is layout's:
+  // inside the line in the gap before the token a run starts at and the token after its end (naturalGapBefore), at the
+  // line's edges in the width of its first and last token (lineStartTrim, lineEndTrim). hasCode_: the block has had a
+  // token of inline code; a block without one is laid out as before, every test below being first a test of it.
+  static constexpr int kCodePad = 4;
+  bool hasCode_ = false;
+  bool isCode(const size_t i) const {
+    return hasCode_ && TokenBoundary::codeRun(wordBoundaries[i]) != TokenBoundary::CodeRun::None;
+  }
+  // Whether a run starts at token i, a token of inline code.
+  bool startsCode(const size_t i) const {
+    return i == 0 || !isCode(i - 1) || TokenBoundary::codeRun(wordBoundaries[i]) == TokenBoundary::CodeRun::Start;
+  }
+  // The padding in the gap before token j (j > 0): of the run that ends there, and of the one that starts.
+  int codePadBefore(const size_t j) const {
+    const bool starts = isCode(j) && startsCode(j);
+    const bool ends = isCode(j - 1) && (starts || !isCode(j));
+    return (starts ? kCodePad : 0) + (ends ? kCodePad : 0);
+  }
+  // The padding between token i and the edge of a line it is at.
+  int codeEdgePad(const size_t i) const { return isCode(i) ? kCodePad : 0; }
+  // Adds an empty Frame record to the line's annotations; null, logged, when the heap has no room for it: the line is
+  // then drawn without that frame.
+  TextBlock::Annotation* addFrameRecord();
   // The natural gap before words[j] (j > 0), unscaled: kerning across a glued boundary, nothing at a
-  // CJK gap but the CJK-Latin gap, which is a quarter of the CJK side's scaled em, else the space advance.
+  // CJK gap but the CJK-Latin gap, which is a quarter of the CJK side's scaled em, else the space advance; and the
+  // padding of a frame around inline code there (codePadBefore).
   // Every breaker measures gaps through this.
   int naturalGapBefore(const GfxRenderer& renderer, int fontId, size_t j) const;
   // The CJK-Latin gap before words[j] (j > 0) in pixels, already scaled to the CJK side: callers must not
@@ -611,13 +642,15 @@ class ParsedText {
   // rounded once as TextBlock draws it.
   int rubyWidth(const GfxRenderer& renderer, int fontId, size_t leader, const std::string& text) const;
   // How token i's width changes when a line starts at it, and when a line ends after it: a CJK mark's line-edge
-  // width, and the overhang of a ruby group's ruby that the line edge has to hold.
+  // width, the overhang of a ruby group's ruby that the line edge has to hold, and the padding of a frame around inline
+  // code that the line edge closes.
   int lineStartTrim(const size_t i) const {
     return (opensLine(i) ? scratch_->edgeTrim_[i] : 0) +
-           (scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[i].start);
+           (scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[i].start) + codeEdgePad(i);
   }
   int lineEndTrim(const size_t i) const {
-    return (opensLine(i) ? 0 : scratch_->edgeTrim_[i]) + (scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[i].end);
+    return (opensLine(i) ? 0 : scratch_->edgeTrim_[i]) +
+           (scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[i].end) + codeEdgePad(i);
   }
   bool opensLine(const size_t i) const {
     return scratch_->markClass_[i] == static_cast<uint8_t>(CjkPunctuation::Class::Opening);
@@ -631,12 +664,14 @@ class ParsedText {
   bool closesLine(const size_t i) const {
     return scratch_->markClass_[i] != static_cast<uint8_t>(CjkPunctuation::Class::None) && !opensLine(i);
   }
-  // What the gap of `gapBefore` px before token j may give under push-in: at a breakable CJK gap (where only a
-  // CJK-Latin gap has a width) all but half of it, rounded down, as JLREQ lets a quarter-em gap shrink to 1/8 em; a
-  // word space or a glued seam nothing.
+  // What the gap of `gapBefore` px before token j (naturalGapBefore) may give under push-in: at a breakable CJK gap
+  // (where only a CJK-Latin gap has a width) all but half of it, rounded down, as JLREQ lets a quarter-em gap shrink to
+  // 1/8 em; a word space, a glued seam or a frame's padding nothing.
   int gapShrinkBefore(const size_t j, const int gapBefore) const {
     const TokenBoundary::Boundary& boundary = wordBoundaries[j];
-    return !boundary.continues && boundary.noSpaceBefore ? gapBefore - gapBefore / 2 : 0;
+    if (boundary.continues || !boundary.noSpaceBefore) return 0;
+    const int gap = gapBefore - codePadBefore(j);
+    return gap - gap / 2;
   }
   // A line's push-in total with its first and last token giving their line-edge shrinks: `shrinkSum` is the line's
   // mid-line sum, each token's shrink_ and each gap's gapShrinkBefore.
@@ -697,9 +732,11 @@ class ParsedText {
   // tokens are never hyphenated. A word of nothing but spaces is then a run of kept spaces: one token, as wide as its
   // spaces, glued to the token before it, that a line may end after (where it hangs: it takes no room at the line's
   // end) but not before. The word after a run starts at no gap of its own, and no gap a run makes is stretched.
+  // codeRun: the word is inline code, the first of its <code> (Start) or a later one (Inside): see kCodePad.
   void addWord(std::string word, EpdFontFamily::Style fontStyle, bool underline = false, bool attachToPrevious = false,
                uint8_t sizePct = DEFAULT_WORD_SIZE_PCT, uint32_t visibleOffset = 0, uint8_t fontSlot = 0,
-               uint8_t textEmphasis = 0, uint8_t textCombine = 0, bool keptSpaces = false);
+               uint8_t textEmphasis = 0, uint8_t textCombine = 0, bool keptSpaces = false,
+               TokenBoundary::CodeRun codeRun = TokenBoundary::CodeRun::None);
   // Adds an object set in the line like a word: an inline image. It is `width` pixels wide at any word size, never
   // split, hyphenated or merged, and kerns with nothing. Its line hands it over in lineObjects() with the `id` given
   // here, and its TextBlock holds the line's text alone. attachToPrevious: no whitespace before it in the source.
