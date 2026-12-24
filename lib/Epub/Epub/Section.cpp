@@ -3207,9 +3207,12 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
     }
   }
 
-  // Defensive sort in case TOC entries are out of document order in a malformed epub
-  std::sort(tocBoundaries.begin(), tocBoundaries.end(),
-            [](const TocBoundary& a, const TocBoundary& b) { return a.startPage < b.startPage; });
+  // By page, defensively, in case TOC entries are out of document order in a malformed epub. Entries that share a page
+  // stay in TOC order, which std::sort does not see to by itself: getTocIndexForPage answers with the last of them, and
+  // the section jumps step from that one.
+  std::sort(tocBoundaries.begin(), tocBoundaries.end(), [](const TocBoundary& a, const TocBoundary& b) {
+    return a.startPage != b.startPage ? a.startPage < b.startPage : a.tocIndex < b.tocIndex;
+  });
 }
 
 void Section::ensurePageBreakLabels() const {
@@ -3280,6 +3283,32 @@ std::optional<int> Section::getPageForTocIndex(const int tocIndex) const {
     }
   }
   return std::nullopt;
+}
+
+int Section::tocIndexBefore(const int tocIndex) const {
+  if (const auto page = getPageForTocIndex(tocIndex)) {
+    // The first entry on its page; the one before it is the last on an earlier page.
+    const auto it = std::lower_bound(tocBoundaries.begin(), tocBoundaries.end(), *page,
+                                     [](const TocBoundary& boundary, const int p) { return boundary.startPage < p; });
+    if (it != tocBoundaries.begin()) return std::prev(it)->tocIndex;
+  }
+  return epub->getTocIndexForSpineIndex(spineIndex) - 1;
+}
+
+int Section::tocIndexAfter(const int tocIndex) const {
+  int next = tocIndex + 1;
+  // In the boundaries' order `tocIndex` is the last entry on its page.
+  if (!tocBoundaries.empty()) return next;
+  // Without boundaries it is the first entry of its file, and those after it that have no anchor ("Part One" and
+  // "Chapter 1", both the whole file) start at page 0 with it: a step to one of them moves nothing. An anchored entry
+  // here is one whose page is not known, as while the section builds. It is not passed: that would skip its text.
+  const int tocCount = epub->getTocItemsCount();
+  const int fileOfEntry = epub->getTocItem(tocIndex).spineIndex;
+  for (; next < tocCount; ++next) {
+    const auto entry = epub->getTocItem(next);
+    if (entry.spineIndex != fileOfEntry || !entry.anchor.empty()) break;
+  }
+  return next;
 }
 
 std::optional<Section::TocPageRange> Section::getPageRangeForTocIndex(const int tocIndex) const {

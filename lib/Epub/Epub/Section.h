@@ -512,6 +512,14 @@ class Section {
   // Given a TOC index, return the start page in this section.
   // Returns nullopt if the TOC index doesn't map to a boundary in this spine (e.g. belongs to a different spine).
   std::optional<int> getPageForTocIndex(int tocIndex) const;
+  // The TOC entry Previous Section goes to from `tocIndex`, an entry of this spine: the last one that starts on an
+  // earlier page than it does, else the entry before the spine's first, negative when the TOC has none. Entries can
+  // share a page (rows of one table, which take no page break), where the entry before `tocIndex` may be on its page
+  // and the step would show the same page again.
+  int tocIndexBefore(int tocIndex) const;
+  // The TOC entry Next Section goes to from `tocIndex`, the entry getTocIndexForPage gave: the one after it, past those
+  // that name the same file and no place in it. The TOC's size when there is none.
+  int tocIndexAfter(int tocIndex) const;
 
   struct TocPageRange {
     int startPage;  // inclusive
