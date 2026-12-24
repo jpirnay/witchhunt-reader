@@ -1332,7 +1332,7 @@ void EpubReaderActivity::loop() {
           lastPageIndex = std::max(0, section->pageCount - 1);
         }
       }
-      writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, lastPageIndex, lastPageCount, 100);
+      writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, lastPageIndex, lastPageCount, 100);
       finishedBookSyncSpineIndex_ = lastSpineIndex;
       finishedBookSyncPage_ = lastPageIndex;
       finishedBookSyncPageCount_ = lastPageCount;
@@ -3762,9 +3762,10 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
           }
         }
         if (lastPageCount > 0) {
-          writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, lastPageIndex, lastPageCount, 100);
+          writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, lastPageIndex, lastPageCount,
+                                   100);
         } else {
-          writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, 0, 0, 100);
+          writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, 0, 0, 100);
         }
         finishedBookSyncSpineIndex_ = lastSpineIndex;
         finishedBookSyncPage_ = lastPageCount > 0 ? lastPageIndex : 0;
@@ -3853,7 +3854,7 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   currentSpineIndex = jump.spineIndex;
   navTarget = NavigationTarget::makePage(jump.pageNumber);
   navTarget.cachedSpineIdx = jump.spineIndex;
-  if (!writeReaderProgressCache(epub->getCachePath(), jump.spineIndex, jump.pageNumber, 0, 0)) {
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0, 0)) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
   jump.clear();
@@ -5172,7 +5173,7 @@ void EpubReaderActivity::renderFinishedBookPass(const int spineCount) {
   }
   finishedBookActivityStarted_ = true;
   const int lastSpineIndex = std::max(0, spineCount - 1);
-  writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, 0, 0, 100);
+  writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, 0, 0, 100);
   finishedBookSyncSpineIndex_ = lastSpineIndex;
   finishedBookSyncPage_ = 0;
   finishedBookSyncPageCount_ = 0;
@@ -6907,9 +6908,9 @@ void EpubReaderActivity::saveStateForRestart() {
   saveOwedSettings();
 }
 
-bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, const int spineIndex,
-                                                  const int currentPage, const int pageCount, const uint8_t percent,
-                                                  const std::optional<uint16_t> paragraphIndex,
+bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, const BookFormat format,
+                                                  const int spineIndex, const int currentPage, const int pageCount,
+                                                  const uint8_t percent, const std::optional<uint16_t> paragraphIndex,
                                                   const std::optional<EpubProgressRecord::Shown>& shown,
                                                   const std::optional<uint32_t> visibleOffset) {
   EpubProgressRecord record;
@@ -6921,7 +6922,7 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   record.shown = shown;
   record.visibleOffset = visibleOffset;
   uint8_t data[EpubProgressRecord::kMaxSize] = {};
-  const size_t size = record.encode(data, Epub::formatOfCachePath(cachePath));
+  const size_t size = record.encode(data, format);
   return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
@@ -6930,8 +6931,8 @@ void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
                                       const std::optional<EpubProgressRecord::Shown>& shown,
                                       const std::optional<uint32_t> visibleOffset) {
   const uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount);
-  if (!writeReaderProgressCache(epub->getCachePath(), spineIndex, currentPage, pageCount, percent, paragraphIndex,
-                                shown, visibleOffset)) {
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), spineIndex, currentPage, pageCount, percent,
+                                paragraphIndex, shown, visibleOffset)) {
     LOG_ERR("ERS", "Could not save progress!");
     return;
   }

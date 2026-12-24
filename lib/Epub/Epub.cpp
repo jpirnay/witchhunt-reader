@@ -179,10 +179,6 @@ BookFormat Epub::formatOf(const std::string& filepath) {
   return FsHelpers::hasTxtExtension(filepath) ? BookFormat::Txt : BookFormat::Epub;
 }
 
-BookFormat Epub::formatOfCachePath(const std::string& cachePath) {
-  return cachePath.compare(cachePath.rfind('/') + 1, 4, "txt_") == 0 ? BookFormat::Txt : BookFormat::Epub;
-}
-
 bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCacheMode cacheMode) {
   const unsigned long opfParseStart = millis();
   std::string contentOpfFilePath;

@@ -180,7 +180,7 @@ TEST(SavedPositionRestore, AChapterLeftBeforeItsNewLayoutIsDoneComesBackToItsTex
   record.pageCount = awaited->pageCount;
   record.visibleOffset = awaited->offset;
   uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
-  const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes));
+  const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes, BookFormat::Epub), BookFormat::Epub);
   ASSERT_TRUE(read.has_value());
   EXPECT_EQ(read->page, page);
   EXPECT_EQ(read->pageCount, pages);

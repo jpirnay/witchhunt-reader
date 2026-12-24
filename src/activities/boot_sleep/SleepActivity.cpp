@@ -905,7 +905,8 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
         uint8_t data[EpubProgressRecord::kMaxSize];
         const int dataSize = f.read(data, sizeof(data));
         f.close();
-        if (const auto record = EpubProgressRecord::decode(data, dataSize > 0 ? static_cast<size_t>(dataSize) : 0)) {
+        const size_t size = dataSize > 0 ? static_cast<size_t>(dataSize) : 0;
+        if (const auto record = EpubProgressRecord::decode(data, size, epub.format())) {
           const int currentSpineIndex = record->spineIndex;
           const int currentPage = record->page;
           const int pageCount = record->pageCount;

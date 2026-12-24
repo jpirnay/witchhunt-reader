@@ -282,7 +282,8 @@ void EpubReaderActivity::applyPendingSyncSession() {
   // the user can return to the home screen.
   currentSpineIndex = restoreSpineIndex;
   navTarget = restoreTarget;
-  if (!writeReaderProgressCache(epub->getCachePath(), restoreSpineIndex, restorePage, restorePageCount, 0)) {
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), restoreSpineIndex, restorePage, restorePageCount,
+                                0)) {
     LOG_ERR("ERS", "Failed to persist sync restore to progress.bin; live state still seeded");
   } else {
     LOG_DBG("ERS", "Prepared progress.bin for sync restore: spine=%d page=%d/%d", restoreSpineIndex, restorePage,

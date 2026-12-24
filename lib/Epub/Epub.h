@@ -245,8 +245,6 @@ class Epub {
   static BookFormat formatOf(const std::string& filepath);
   // Where the book at `filepath` keeps its cache under `cacheDir` (what getCachePath() gives), without an Epub.
   static std::string cachePathFor(const std::string& filepath, const std::string& cacheDir);
-  // What kind of file cachePathFor() made it for.
-  static BookFormat formatOfCachePath(const std::string& cachePath);
   ~Epub();
   std::string& getBasePath() { return contentBasePath; }
   // `scratch`: a region lent for the duration of the load (the secondary framebuffer, on a
