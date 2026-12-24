@@ -37,13 +37,17 @@ void StarredPagesActivity::startRename() {
   const auto& all = bookmarkStore.getAll();
   if (all.empty() || selectorIndex >= static_cast<int>(all.size())) return;
   const int renamingIndex = selectorIndex;
-  const std::string initial =
-      all[renamingIndex].name.empty() ? getDefaultLabel(renamingIndex) : all[renamingIndex].name;
+  std::string initial = all[renamingIndex].name;
+  if (initial.empty()) {
+    RenderLock lock(*this);
+    initial = getDefaultLabel(renamingIndex);
+  }
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initial,
                                                                  BookmarkStore::MAX_NAME_LENGTH, InputType::Text),
                          [this, renamingIndex](const ActivityResult& result) {
                            if (!result.isCancelled) {
                              const auto& kr = std::get<KeyboardResult>(result.data);
+                             RenderLock lock(*this);
                              bookmarkStore.rename(renamingIndex, kr.text);
                            }
                            requestUpdate();
@@ -53,8 +57,13 @@ void StarredPagesActivity::startRename() {
 void StarredPagesActivity::deleteSelected() {
   const auto& all = bookmarkStore.getAll();
   if (all.empty() || selectorIndex >= static_cast<int>(all.size())) return;
-  bookmarkStore.removeAt(selectorIndex);
-  const int remaining = static_cast<int>(bookmarkStore.getAll().size());
+  int remaining = 0;
+  {
+    RenderLock lock(*this);
+    bookmarkStore.removeAt(selectorIndex);
+    remaining = static_cast<int>(bookmarkStore.getAll().size());
+    if (remaining > 0 && selectorIndex >= remaining) selectorIndex = remaining - 1;
+  }
   if (remaining == 0) {
     ActivityResult result;
     result.isCancelled = true;
@@ -62,7 +71,6 @@ void StarredPagesActivity::deleteSelected() {
     finish();
     return;
   }
-  if (selectorIndex >= remaining) selectorIndex = remaining - 1;
   requestUpdate();
 }
 

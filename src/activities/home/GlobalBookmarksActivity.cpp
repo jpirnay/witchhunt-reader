@@ -127,6 +127,24 @@ std::string GlobalBookmarksActivity::getRowTitle(int index) {
   return row.label;
 }
 
+template <typename Change>
+void GlobalBookmarksActivity::changeIndex(Change&& change) {
+  {
+    RenderLock lock(*this);
+    change();
+    rebuildRows();
+    const int total = static_cast<int>(rows.size());
+    selectorIndex = std::clamp(selectorIndex, 0, std::max(total - 1, 0));
+    if (isSeparatorRow(selectorIndex)) {
+      const int next = ButtonNavigator::nextIndex(selectorIndex, total, [this](int i) { return !isSeparatorRow(i); });
+      if (next >= 0) selectorIndex = next;
+    }
+  }
+  buttonNavigator.setSelectablePredicate([this](int index) { return !isSeparatorRow(index); },
+                                         static_cast<int>(rows.size()));
+  GLOBAL_BOOKMARKS.save();
+}
+
 void GlobalBookmarksActivity::openSelected() {
   if (isSeparatorRow(selectorIndex)) return;
   const auto& row = rows[selectorIndex];
@@ -138,13 +156,10 @@ void GlobalBookmarksActivity::openSelected() {
 
   if (!Storage.exists(entry.sourcePath.c_str())) {
     LOG_ERR("GBA", "Source file missing, reconciling: %s", entry.sourcePath.c_str());
-    GLOBAL_BOOKMARKS.removeBySourcePath(entry.sourcePath);
-    GLOBAL_BOOKMARKS.save();
-    rebuildRows();
-    const int first = firstSelectableIndex();
-    selectorIndex = first >= 0 ? first : 0;
-    buttonNavigator.setSelectablePredicate([this](int index) { return !isSeparatorRow(index); },
-                                           static_cast<int>(rows.size()));
+    changeIndex([this, path = entry.sourcePath] {
+      GLOBAL_BOOKMARKS.removeInMemory(path);
+      selectorIndex = 0;
+    });
     requestUpdate();
     return;
   }
@@ -168,15 +183,14 @@ template <typename Op>
 void GlobalBookmarksActivity::mutateBook(size_t bookIndex, Op&& op) {
   const auto& entries = GLOBAL_BOOKMARKS.getEntries();
   if (bookIndex >= entries.size()) return;
-  const auto entry = entries[bookIndex];  // copy — index may invalidate after sync
+  const std::string sourcePath = entries[bookIndex].sourcePath;  // a copy: the change may erase the entry
 
   BookmarkStore store;
-  store.load(entry.cacheDir);
+  store.load(entries[bookIndex].cacheDir);
   if (!op(store)) return;
   store.save();
 
-  GLOBAL_BOOKMARKS.syncFromStore(store, entry.sourcePath, entry.cacheDir, entry.title, entry.isTxt);
-  GLOBAL_BOOKMARKS.save();
+  changeIndex([&] { GLOBAL_BOOKMARKS.setBookmarksInMemory(sourcePath, store.getAll()); });
 }
 
 void GlobalBookmarksActivity::deleteSelected() {
@@ -190,21 +204,9 @@ void GlobalBookmarksActivity::deleteSelected() {
     return true;
   });
 
-  {
-    RenderLock lock(*this);
-    rebuildRows();
-  }
-  const int total = static_cast<int>(rows.size());
-  buttonNavigator.setSelectablePredicate([this](int index) { return !isSeparatorRow(index); }, total);
-
   if (rows.empty()) {
     onGoHome();
     return;
-  }
-  if (selectorIndex >= total) selectorIndex = total - 1;
-  if (isSeparatorRow(selectorIndex)) {
-    const int next = ButtonNavigator::nextIndex(selectorIndex, total, [this](int i) { return !isSeparatorRow(i); });
-    if (next >= 0) selectorIndex = next;
   }
   requestUpdate();
 }
@@ -235,12 +237,6 @@ void GlobalBookmarksActivity::renameSelected() {
                                store.rename(bookmarkIndex, kr.text);
                                return true;
                              });
-                             {
-                               RenderLock lock(*this);
-                               rebuildRows();
-                             }
-                             buttonNavigator.setSelectablePredicate([this](int i) { return !isSeparatorRow(i); },
-                                                                    static_cast<int>(rows.size()));
                            }
                            requestUpdate();
                          });

@@ -50,6 +50,11 @@ class GlobalBookmarkIndex {
   // Drop an entry (e.g. when a book is deleted). No-op if not indexed.
   void removeBySourcePath(const std::string& sourcePath);
 
+  // The same two on the entries in RAM only, for a screen that changes them under the render lock and saves after it.
+  // Need a Hold. The first leaves a book that is not indexed alone.
+  void setBookmarksInMemory(const std::string& sourcePath, const std::vector<BookmarkStore::Bookmark>& bookmarks);
+  void removeInMemory(const std::string& sourcePath);
+
   // A book renamed or moved on the card (BookRelocation): its entry follows it, and so does the
   // cache folder its bookmarks are read from. No-op if not indexed.
   void relocate(const std::string& oldPath, const std::string& newPath, const std::string& newCacheDir);

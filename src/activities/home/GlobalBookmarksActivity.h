@@ -67,10 +67,14 @@ class GlobalBookmarksActivity final : public Activity {
   void deleteSelected();
   void renameSelected();
 
+  // Changes the index in RAM, the rows and the selection as one step under the render lock, because render() keeps
+  // references into them while it reads the card. Saves the index after it.
+  template <typename Change>
+  void changeIndex(Change&& change);
+
   // Apply a mutation to the underlying per-book BookmarkStore + global index.
   // `op` is invoked with the loaded store; it should mutate and return true
-  // when something changed worth persisting. Title/cacheDir/isTxt are taken
-  // from the current index entry.
+  // when something changed worth persisting.
   template <typename Op>
   void mutateBook(size_t bookIndex, Op&& op);
 };
