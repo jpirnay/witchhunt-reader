@@ -1444,7 +1444,7 @@ void EpubReaderActivity::serviceOwedPeriodicRefresh() {
   // The tick's own checks: a turn since has drawn the new minute, and there is nothing left to
   // do. A pass that started in between owes it again.
   if (!shouldSkipPeriodicUpdate()) {
-    requestUpdate();
+    activityManager.requestPeriodicUpdate();
   }
 }
 
@@ -2034,7 +2034,7 @@ void EpubReaderActivity::endBackgroundBorrow(const bool preemption) {
   // clears the flag before it gets here, since it redraws the status bar anyway.
   if (statusRefreshDeferred_) {
     statusRefreshDeferred_ = false;
-    requestUpdate();
+    activityManager.requestPeriodicUpdate();
   }
 }
 
@@ -6553,6 +6553,17 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     renderFinishedBookPass(spineCount);
     return;
   }
+
+#if FREEINK_DEVICE_XUEGAO
+  if (renderer.isPeriodicUpdate() && section && !uiOverPage() && !pendingPreRender && !usePreRenderedBuffer &&
+      !pendingGrayscale_.active && !backgroundBorrowActive_ && !secondaryBorrowed_ &&
+      !buildingPopupShown_ && !grayCanvasOnScreen_ && !forceHalfRefreshAfterPopup_ && forceRefreshModeNextRender_ < 0 &&
+      DisplayedPage::redrawsStatusBarPage({lastStatusBarSpine_, lastStatusBarPage}, currentSpineIndex,
+                                         section->currentPage + 1) &&
+      ReaderUtils::refreshStatusBar(renderer, [this] { renderStatusBar(); })) {
+    return;
+  }
+#endif
 
   // Under the live bars a pass with no page to draw would draw the page on the panel again: it paints only the bars.
   if (liveOverlayOpen() && !liveOverlayPageDue()) {

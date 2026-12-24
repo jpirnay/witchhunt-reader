@@ -345,9 +345,7 @@ void ActivityManager::loop() {
         const bool screenShowsTime = currentActivity && currentActivity->onClockMinute();
         if (MinuteTick::redraws(SETTINGS.useClock, screenShowsTime,
                                 [this] { return currentActivity && currentActivity->shouldSkipPeriodicUpdate(); })) {
-          const bool othersAsked = requestedUpdate;
-          requestUpdate();
-          clockOnlyFrame.tick(othersAsked);
+          requestPeriodicUpdate();
         }
       }
     }
@@ -1350,10 +1348,19 @@ void ActivityManager::showBusyIndicator() {
           static_cast<unsigned long>(millis() - start));
 }
 
+void ActivityManager::requestPeriodicUpdate() {
+  const bool queued = renderTaskHandle && ulTaskNotifyValueClear(renderTaskHandle, 0) > 0;
+  taskENTER_CRITICAL(&activityStateMux);
+  if (!requestedUpdate) {
+    clockOnlyFrame.tick(queued || renderPassActive.load(std::memory_order_acquire));
+    requestedUpdate = true;
+  }
+  taskEXIT_CRITICAL(&activityStateMux);
+}
+
 void ActivityManager::requestUpdate(bool immediate) {
-  // The minute tick marks its own frame after this (loop()); every other request is a real frame.
-  clockOnlyFrame.other();
   if (immediate) {
+    clockOnlyFrame.other();
     if (renderTaskHandle) {
       xTaskNotify(renderTaskHandle, 1, eIncrement);
     }
@@ -1361,6 +1368,7 @@ void ActivityManager::requestUpdate(bool immediate) {
     // Deferring the update until current loop is finished
     // This is to avoid multiple updates being requested in the same loop
     taskENTER_CRITICAL(&activityStateMux);
+    clockOnlyFrame.other();
     requestedUpdate = true;
     taskEXIT_CRITICAL(&activityStateMux);
   }

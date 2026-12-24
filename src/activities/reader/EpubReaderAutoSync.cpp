@@ -366,7 +366,7 @@ void EpubReaderActivity::refreshAutoSyncIndicator() {
   // instead while a pass is in flight or a deferred AA is still to run (serviceOwedPeriodicRefresh() asks once the
   // reader has settled), leaves Background-B's build alone, and skips the redraw when the status bar already shows
   // this indicator (it flipped back meanwhile).
-  if (!shouldSkipPeriodicUpdate()) requestUpdate();
+  if (!shouldSkipPeriodicUpdate()) activityManager.requestPeriodicUpdate();
 }
 
 void EpubReaderActivity::serviceAutoSync() {
