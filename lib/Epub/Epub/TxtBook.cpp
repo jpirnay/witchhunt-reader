@@ -29,8 +29,9 @@ constexpr uint32_t kVersion = 1;
 // The scan stops here in a file of another encoding, which is refused each time it is opened.
 constexpr uint32_t kSampleBytes = 64 * 1024;
 static_assert(kSampleBytes % kReadBytes == 0, "the scan is asked at the end of a read");
-// A spine index is an int16_t in book.bin.
-constexpr uint32_t kMaxSpines = 32767;
+// For the heap of the C3 boards: BookMetadataCache::buildBookBin() keeps an entry per spine item, and aborts where that
+// does not fit. A first open of 12,000 took 40 KB of heap at its peak in a host test; an X3 has had 43 KB free there.
+constexpr uint32_t kMaxSpines = 8000;
 constexpr size_t kLevels = static_cast<size_t>(TxtLevel::Book) + 1;
 
 // The scan's spines on their way to book.bin: the spine records at once, the headings into a file, as the TOC is
@@ -40,7 +41,7 @@ class IndexSink final : public TxtScanSink {
   IndexSink(BookMetadataCache& cache, serialization::BufferedFileWriter& titles) : cache_(cache), titles_(titles) {}
 
   bool onSpine(const TxtSpine& spine) override {
-    // Past the last spine that can be named, the rest is that one's.
+    // The rest of the text goes to the last one.
     if (spines_ + (pending_ ? 1 : 0) >= kMaxSpines) {
       last_.end = spine.end;
       return true;

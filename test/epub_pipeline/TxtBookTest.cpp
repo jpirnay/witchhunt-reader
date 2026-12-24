@@ -242,15 +242,15 @@ TEST_F(TxtBookTest, AFewLostAccentsAreNoOtherEncoding) {
   EXPECT_TRUE(epub.load(true, false));
 }
 
-// A spine index is an int16_t. What follows the last one that can be named belongs to it.
-TEST_F(TxtBookTest, MoreHeadingsThanSpinesCanBeNamed) {
-  write(repeat("第一章\n雨\n", 32800));
+// The number of spine items is capped for the heap. What follows the last one belongs to it.
+TEST_F(TxtBookTest, MoreHeadingsThanSpineItems) {
+  write(repeat("第一章\n雨\n", 8100));
   Epub epub = book();
   ASSERT_TRUE(epub.load(true, false));
-  ASSERT_EQ(epub.getSpineItemsCount(), 32767);
-  EXPECT_EQ(epub.getTocItem(32766).spineIndex, 32766);
+  ASSERT_EQ(epub.getSpineItemsCount(), 8000);
+  EXPECT_EQ(epub.getTocItem(7999).spineIndex, 7999);
   txt_source::Range last;
-  ASSERT_TRUE(txt_source::parseHref(epub.getSpineItem(32766).href, last));
+  ASSERT_TRUE(txt_source::parseHref(epub.getSpineItem(7999).href, last));
   EXPECT_EQ(last.end, fs::file_size(path) - 1);
 }
 
