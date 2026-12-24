@@ -24,6 +24,7 @@ class HalDisplay {
   // When seamless=true, skip the on-wake resync so existing panel content is preserved
   // (used by Quick Resume to bring back the last reader page without a boot screen).
   void begin(bool seamless = false);
+  const char* getControllerName() const { return einkDisplay.getControllerName(); }
 
   // Starts the panel on the other core and returns; begin() then waits for what is left of it. For setup(), ahead of
   // the card's mount and the settings: 200-350 ms of resets and busy waits that need neither. Does nothing where the

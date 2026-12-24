@@ -5,6 +5,9 @@
 #include <FlashArea.h>
 #include <FlashFontPartition.h>
 #include <HalCapabilities.h>
+#if FREEINK_XUEGAO_SSD2677_TEST
+#include <HalDisplay.h>
+#endif
 #include <HalStorage.h>
 #include <Logging.h>
 #include <WiFi.h>
@@ -23,6 +26,9 @@
 inline const char* displayControllerName(BoardConfig::DisplayController controller) {
   switch (controller) {
     case BoardConfig::DisplayController::XueGao:
+#if FREEINK_XUEGAO_SSD2677_TEST
+      if (const char* name = display.getControllerName()) return name;
+#endif
       return "XueGao";
     case BoardConfig::DisplayController::SSD1677:
       return "SSD1677";
