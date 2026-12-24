@@ -258,28 +258,28 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=107 s=0 z=100 t=ג1
+      W x=125 s=0 z=100 t=ג1
        WD t=1ג
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=108 s=0 z=100 t=ב1
+      W x=126 s=0 z=100 t=ב1
        WD t=1ב
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=109 s=0 z=100 t=א1
+      W x=127 s=0 z=100 t=א1
        WD t=1א
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=106 s=0 z=100 t=ג2
+      W x=124 s=0 z=100 t=ג2
        WD t=2ג
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=107 s=0 z=100 t=ב2
+      W x=125 s=0 z=100 t=ב2
        WD t=2ב
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=108 s=0 z=100 t=א2
+      W x=126 s=0 z=100 t=א2
        WD t=2א
   LINE y=589 x=0 align=1 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=לשמאל

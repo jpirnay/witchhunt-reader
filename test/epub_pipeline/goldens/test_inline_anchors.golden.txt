@@ -3318,11 +3318,11 @@ SPINE 3 href=OEBPS/chapter3.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=CELLA
-      W x=78 s=0 z=100 t=CELLB
+      W x=0 s=0 z=100 t=CELLA
+      W x=60 s=0 z=100 t=CELLB
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=CELLC
+      W x=0 s=0 z=100 t=CELLC
   LINE y=60 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=TABLEAFTER
 SPINE 4 href=OEBPS/chapter4.xhtml pages=6 truncated=0 cssFallback=0

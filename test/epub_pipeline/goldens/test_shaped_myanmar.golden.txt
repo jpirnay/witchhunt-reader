@@ -507,13 +507,13 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=82 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=အပိုဒ်
+      W x=0 s=0 z=100 t=အပိုဒ်
        WG n=6 g=28:342 g=17:216 g=192:0:-1,0 g=99:0 g=14:205 g=203:0
-      W x=72 s=0 z=100 t=၂
+      W x=54 s=0 z=100 t=၂
        WG n=1 g=37:216
     CELL 1 hdr=0 span=1 lines=3
      LN words=1
-      W x=18 s=0 z=100 t=ကုလသမဂ္ဂထိန်းသိမ်း
+      W x=0 s=0 z=100 t=ကုလသမဂ္ဂထိန်းသိမ်း
        WG n=17 g=2:360 g=99:0 g=24:360 g=26:361 g=21:216 g=4:214 g=105:0 g=13:360 g=192:0:-1,0 g=16:183 g=203:0:1,0 g=201:111 g=26:361 g=192:0 g=21:216 g=203:0:-1,0 g=201:111
      LN words=1
       W x=0 s=0 z=100 t=စောင့်ရှောက်ထားရသည့်

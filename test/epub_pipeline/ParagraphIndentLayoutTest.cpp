@@ -289,11 +289,22 @@ TEST_F(ParagraphIndentLayout, APreKeepsTheIndentItsBookSets) {
   EXPECT_EQ(underEverySetting(path, "Alpha"), (std::vector<int>{36, 36, 36, 36, 36, 36}));
 }
 
-TEST_F(ParagraphIndentLayout, ATableCellKeepsTheBooksFirstLine) {
+TEST_F(ParagraphIndentLayout, AGridCellIsNeverIndented) {
   const std::string path =
       writeBook("", "<table><tr><td>Alpha bravo</td><td>Charlie</td></tr></table><p>Delta echo.</p>");
-  const auto xs = underEverySetting(path, "Alpha");
-  for (size_t i = 0; i < xs.size(); ++i) EXPECT_EQ(xs[i], xs.back()) << "setting " << int{kAllSettings[i]};
+  EXPECT_EQ(underEverySetting(path, "Alpha"), (std::vector<int>{0, 0, 0, 0, 0, 0}));
+}
+
+// A row that is no grid row is set as paragraphs, a cell each: those keep one em under every setting. A cell too tall
+// for the grid is laid out as a grid cell first, which must not take its em along.
+TEST_F(ParagraphIndentLayout, ACellSetAsAParagraphKeepsItsEm) {
+  const std::string spanned = writeBook("", "<table><tr><td rowspan=\"2\">Alpha bravo</td></tr></table>");
+  EXPECT_EQ(underEverySetting(spanned, "Alpha"), (std::vector<int>{18, 18, 18, 18, 18, 18}));
+  std::string tall = "Alpha";
+  for (int i = 0; i < 180; ++i) tall += " bravo";
+  const std::string overflowing =
+      writeBook("", "<table><tr><td>" + tall + "</td><td>B</td><td>C</td><td>D</td></tr></table>");
+  EXPECT_EQ(underEverySetting(overflowing, "Alpha"), (std::vector<int>{18, 18, 18, 18, 18, 18}));
 }
 
 TEST_F(ParagraphIndentLayout, ADropCapLineKeepsTheBooksFirstLine) {
@@ -391,8 +402,8 @@ TEST_F(ParagraphIndentLayout, TypedIdeographicSpacesAreTheIndent) {
   }
 }
 
-// What is not running text keeps its one em in a Chinese book, a table cell with Extra Paragraph Spacing on too.
-TEST_F(ParagraphIndentLayout, AChineseBooksCellsHeadingsAndListsKeepOneEm) {
+// What is not running text keeps its one em in a Chinese book; a grid cell has none.
+TEST_F(ParagraphIndentLayout, AChineseBooksHeadingsAndListsKeepOneEmAndItsCellsNone) {
   const std::string body =
       "<h2>Alpha</h2><ul><li>Bravo</li></ul><table><tr><td>Charlie</td><td>Delta</td></tr></table>";
   const std::string css = "h2 { text-align: left }";
@@ -405,6 +416,7 @@ TEST_F(ParagraphIndentLayout, AChineseBooksCellsHeadingsAndListsKeepOneEm) {
     none.paragraphIndent = kNone;
     const auto zh = layOut(chinese, p);
     EXPECT_EQ(wordX(zh, "Charlie"), wordX(layOut(japanese, p), "Charlie")) << spaced;
+    EXPECT_EQ(wordX(zh, "Charlie"), wordX(layOut(chinese, none), "Charlie")) << spaced;
     EXPECT_EQ(wordX(zh, "Alpha") - wordX(layOut(chinese, none), "Alpha"), 0) << spaced;
     // 16 px: one em on the Chinese grid.
     EXPECT_EQ(markersAt(chinese, p).at(0) - markersAt(chinese, none).at(0), spaced ? 0 : 16) << spaced;

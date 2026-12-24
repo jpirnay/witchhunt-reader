@@ -40,6 +40,8 @@ struct IndentInputs {
   bool preformatted = false;
   // A list item or a block inside one.
   bool listItem = false;
+  // The text of a cell in a table laid out as a grid (not of a row that fell back to paragraphs).
+  bool gridCell = false;
   // A float or a drop cap sits beside the first lines.
   bool besideFloat = false;
   bool extraParagraphSpacing = false;
@@ -59,7 +61,8 @@ struct ResolvedIndent {
 // Book's Style is the book's indent, else `defaultEms` on a body paragraph and one em on any other block, justified or
 // start-aligned, that does not go on after a <br>, as long as Extra Paragraph Spacing is off and no float sits beside
 // it: the rule from before the setting, list items included. Not on <pre>, where it shifted a code block's or a verse's
-// first line against the rest, nor on text that opens with its own ideographic space, which it would add to. A fixed
+// first line against the rest, nor on text that opens with its own ideographic space, which it would add to, nor in a
+// grid cell: its box sets it apart, and in a column two or three ems wide the em left the first word no room. A fixed
 // step replaces the book's indent, positive or zero, on a body paragraph that is justified or start-aligned, whether
 // Extra Paragraph Spacing is on or not: the reader chose it. A list item under a fixed step keeps only the book's own
 // indent: the one em Book's Style adds goes, so its marker starts at the list's edge. Everything else keeps Book's
@@ -70,13 +73,13 @@ constexpr ResolvedIndent resolveParagraphIndent(const uint8_t setting, const Ind
   if (in.bookDefined) {
     bookStyle = {in.bookPx, true};
   } else if (!in.brContinuation && !in.extraParagraphSpacing && !in.besideFloat && in.startAligned &&
-             !in.preformatted && !in.opensWithIdeographicSpace) {
+             !in.preformatted && !in.gridCell && !in.opensWithIdeographicSpace) {
     bookStyle = {static_cast<int16_t>((in.bodyParagraph ? in.defaultEms : 1) * emPx), true};
   }
   if (setting >= kParagraphIndentFixedSteps) return bookStyle;
   if (in.listItem && !in.bookDefined) return {};
-  const bool readersToSet = in.bodyParagraph && in.startAligned && !in.brContinuation && !in.besideFloat &&
-                            !in.spanIndent && !(in.bookDefined && in.bookPx < 0);
+  const bool readersToSet = in.bodyParagraph && !in.gridCell && in.startAligned && !in.brContinuation &&
+                            !in.besideFloat && !in.spanIndent && !(in.bookDefined && in.bookPx < 0);
   if (!readersToSet) return bookStyle;
   const int tenths = paragraph_indent_detail::kTenthsOfEm[setting];
   return {static_cast<int16_t>((tenths * emPx + 5) / 10), true};

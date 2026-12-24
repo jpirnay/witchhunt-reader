@@ -1449,21 +1449,21 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=58 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=2
      LN words=1
-      W x=0 s=0 z=100 t=الإعلانالعالميلحقوقالإن-
-       WD t=-نإلاقوقحليملاعلانالعإلا
+      W x=1 s=0 z=100 t=الإعلانالعالميلحقوقالإنسا-
+       WD t=-اسنإلاقوقحليملاعلانالعإلا
      LN words=1
-      W x=136 s=0 z=100 t=سانالديباجة
-       WD t=ةجابيدلاناس
+      W x=153 s=0 z=100 t=نالديباجة
+       WD t=ةجابيدلان
     CELL 1 hdr=0 span=1 lines=1
      LN words=2
-      W x=148 s=0 z=100 t=1
-      W x=160 s=0 z=100 t=المادة
+      W x=166 s=0 z=100 t=1
+      W x=178 s=0 z=100 t=المادة
        WD t=ةداملا
       O order=1,0
    ROW h=106 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=4
      LN words=1
-      W x=189 s=0 z=100 t=ال
+      W x=207 s=0 z=100 t=ال
        WD t=لا
      LN words=1
       W x=188 s=2 z=100 t=لّٰه
@@ -1475,7 +1475,7 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
       W x=29 s=1 z=100 t=٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨
     CELL 1 hdr=0 span=1 lines=1
      LN words=2
-      W x=147 s=0 z=100 t=2
-      W x=160 s=0 z=100 t=المادة
+      W x=165 s=0 z=100 t=2
+      W x=178 s=0 z=100 t=المادة
        WD t=ةداملا
       O order=1,0

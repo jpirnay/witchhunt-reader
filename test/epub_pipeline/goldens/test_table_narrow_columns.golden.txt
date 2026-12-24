@@ -1,0 +1,1240 @@
+BOOK title=Narrow Table Columns Test lang=en spine=1 toc=1 reliableToc=1
+SPINE 0 href=OEBPS/chapter1.xhtml pages=6 truncated=0 cssFallback=0
+ PAGE 0 elements=2 footnotes=0
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=7
+   W x=18 s=0 z=100 t=The
+   W x=51 s=0 z=100 t=ration
+   W x=116 s=0 z=100 t=of
+   W x=144 s=0 z=100 t=a
+   W x=162 s=0 z=100 t=day,
+   W x=204 s=0 z=100 t=in
+   W x=227 s=0 z=100 t=ounces.
+  TABLE y=24 x=0 w=460 h=713 cols=8 border=1 rows=8
+   ROW h=154 hdr=1 cells=8
+    CELL 0 hdr=1 span=1 lines=6
+     LN words=1
+      W x=0 s=0 z=100 t=Daily
+     LN words=1
+      W x=0 s=0 z=100 t=Rat-
+     LN words=1
+      W x=0 s=0 z=100 t=ion
+     LN words=1
+      W x=0 s=0 z=100 t=for
+     LN words=1
+      W x=0 s=0 z=100 t=Five
+     LN words=1
+      W x=0 s=0 z=100 t=Men
+    CELL 1 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sun.
+    CELL 2 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Mon.
+    CELL 3 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Tues.
+    CELL 4 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Wed.
+    CELL 5 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Thur.
+    CELL 6 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Fri.
+    CELL 7 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sat.
+   ROW h=34 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Rice
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=16
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=16
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=16
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=58 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=2
+     LN words=1
+      W x=0 s=0 z=100 t=Oat-
+     LN words=1
+      W x=0 s=0 z=100 t=meal
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=13
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=13
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=13
+   ROW h=34 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Bread
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=100
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=100
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=100
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=100
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=100
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=100
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=100
+   ROW h=82 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Tea-
+     LN words=1
+      W x=0 s=0 z=100 t=bis-
+     LN words=1
+      W x=0 s=0 z=100 t=cuits
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=18
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=18
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=18
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=82 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Gin-
+     LN words=1
+      W x=0 s=0 z=100 t=ger-
+     LN words=1
+      W x=0 s=0 z=100 t=snaps
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=21
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=21
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=21
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=21
+   ROW h=130 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=5
+     LN words=1
+      W x=0 s=0 z=100 t=Dehy
+     LN words=1
+      W x=0 s=0 z=100 t=dra-
+     LN words=1
+      W x=0 s=0 z=100 t=ted
+     LN words=1
+      W x=0 s=0 z=100 t=pota
+     LN words=1
+      W x=0 s=0 z=100 t=toes
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=11
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=11
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=11
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=11
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=11
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=11
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=130 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=5
+     LN words=1
+      W x=0 s=0 z=100 t=Dehy
+     LN words=1
+      W x=0 s=0 z=100 t=dra-
+     LN words=1
+      W x=0 s=0 z=100 t=ted
+     LN words=1
+      W x=0 s=0 z=100 t=oni-
+     LN words=1
+      W x=0 s=0 z=100 t=ons
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+ PAGE 1 elements=1 footnotes=0
+  TABLE y=0 x=0 w=460 h=737 cols=8 border=1 rows=8
+   ROW h=154 hdr=1 cells=8
+    CELL 0 hdr=1 span=1 lines=6
+     LN words=1
+      W x=0 s=0 z=100 t=Daily
+     LN words=1
+      W x=0 s=0 z=100 t=Rat-
+     LN words=1
+      W x=0 s=0 z=100 t=ion
+     LN words=1
+      W x=0 s=0 z=100 t=for
+     LN words=1
+      W x=0 s=0 z=100 t=Five
+     LN words=1
+      W x=0 s=0 z=100 t=Men
+    CELL 1 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sun.
+    CELL 2 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Mon.
+    CELL 3 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Tues.
+    CELL 4 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Wed.
+    CELL 5 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Thur.
+    CELL 6 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Fri.
+    CELL 7 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sat.
+   ROW h=82 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Erb-
+     LN words=1
+      W x=0 s=0 z=100 t=swu-
+     LN words=1
+      W x=0 s=0 z=100 t=rst
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=8
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=8
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=8
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=106 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=4
+     LN words=1
+      W x=0 s=0 z=100 t=Evap
+     LN words=1
+      W x=0 s=0 z=100 t=ora-
+     LN words=1
+      W x=0 s=0 z=100 t=ted
+     LN words=1
+      W x=0 s=0 z=100 t=soups
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=6
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=6
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=6
+   ROW h=58 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=2
+     LN words=1
+      W x=0 s=0 z=100 t=Baked
+     LN words=1
+      W x=0 s=0 z=100 t=beans
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=25
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=25
+   ROW h=106 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=4
+     LN words=1
+      W x=0 s=0 z=100 t=Con-
+     LN words=1
+      W x=0 s=0 z=100 t=den-
+     LN words=1
+      W x=0 s=0 z=100 t=sed
+     LN words=1
+      W x=0 s=0 z=100 t=milk
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=17
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=17
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=17
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=17
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=17
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=17
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=17
+   ROW h=58 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=2
+     LN words=1
+      W x=0 s=0 z=100 t=Baco
+     LN words=1
+      W x=0 s=0 z=100 t=n
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=44
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=44
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=44
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=44
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=44
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=44
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=44
+   ROW h=82 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Roas
+     LN words=1
+      W x=0 s=0 z=100 t=t
+     LN words=1
+      W x=0 s=0 z=100 t=beef
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=56½
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=82 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Brai-
+     LN words=1
+      W x=0 s=0 z=100 t=sed
+     LN words=1
+      W x=0 s=0 z=100 t=beef
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=56
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=56
+ PAGE 2 elements=1 footnotes=0
+  TABLE y=0 x=0 w=460 h=750 cols=8 border=1 rows=7
+   ROW h=154 hdr=1 cells=8
+    CELL 0 hdr=1 span=1 lines=6
+     LN words=1
+      W x=0 s=0 z=100 t=Daily
+     LN words=1
+      W x=0 s=0 z=100 t=Rat-
+     LN words=1
+      W x=0 s=0 z=100 t=ion
+     LN words=1
+      W x=0 s=0 z=100 t=for
+     LN words=1
+      W x=0 s=0 z=100 t=Five
+     LN words=1
+      W x=0 s=0 z=100 t=Men
+    CELL 1 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sun.
+    CELL 2 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Mon.
+    CELL 3 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Tues.
+    CELL 4 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Wed.
+    CELL 5 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Thur.
+    CELL 6 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Fri.
+    CELL 7 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sat.
+   ROW h=82 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Cor-
+     LN words=1
+      W x=0 s=0 z=100 t=ned
+     LN words=1
+      W x=0 s=0 z=100 t=beef
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=70
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=82 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Ox
+     LN words=1
+      W x=0 s=0 z=100 t=ton-
+     LN words=1
+      W x=0 s=0 z=100 t=gue
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=78
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=106 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=4
+     LN words=1
+      W x=0 s=0 z=100 t=Curry
+     LN words=1
+      W x=0 s=0 z=100 t=and
+     LN words=1
+      W x=0 s=0 z=100 t=chic-
+     LN words=1
+      W x=0 s=0 z=100 t=ken
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=71¾
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=106 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=4
+     LN words=1
+      W x=0 s=0 z=100 t=Bone
+     LN words=1
+      W x=0 s=0 z=100 t=d
+     LN words=1
+      W x=0 s=0 z=100 t=chic-
+     LN words=1
+      W x=0 s=0 z=100 t=ken
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=61
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=178 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=7
+     LN words=1
+      W x=0 s=0 z=100 t=Fru-
+     LN words=1
+      W x=0 s=0 z=100 t=its:
+     LN words=1
+      W x=0 s=0 z=100 t=evap
+     LN words=1
+      W x=0 s=0 z=100 t=ora-
+     LN words=1
+      W x=0 s=0 z=100 t=ted
+     LN words=1
+      W x=0 s=0 z=100 t=berr-
+     LN words=1
+      W x=0 s=0 z=100 t=ies
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5
+   ROW h=34 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Figs
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=20
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=20
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+ PAGE 3 elements=1 footnotes=0
+  TABLE y=0 x=0 w=460 h=735 cols=8 border=1 rows=10
+   ROW h=154 hdr=1 cells=8
+    CELL 0 hdr=1 span=1 lines=6
+     LN words=1
+      W x=0 s=0 z=100 t=Daily
+     LN words=1
+      W x=0 s=0 z=100 t=Rat-
+     LN words=1
+      W x=0 s=0 z=100 t=ion
+     LN words=1
+      W x=0 s=0 z=100 t=for
+     LN words=1
+      W x=0 s=0 z=100 t=Five
+     LN words=1
+      W x=0 s=0 z=100 t=Men
+    CELL 1 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sun.
+    CELL 2 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Mon.
+    CELL 3 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Tues.
+    CELL 4 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Wed.
+    CELL 5 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Thur.
+    CELL 6 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Fri.
+    CELL 7 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sat.
+   ROW h=58 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=2
+     LN words=1
+      W x=0 s=0 z=100 t=Date
+     LN words=1
+      W x=0 s=0 z=100 t=s
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=16
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=58 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=2
+     LN words=1
+      W x=0 s=0 z=100 t=Suga
+     LN words=1
+      W x=0 s=0 z=100 t=r
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=32
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=32
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=32
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=32
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=32
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=32
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=32
+   ROW h=58 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=2
+     LN words=1
+      W x=0 s=0 z=100 t=Cof-
+     LN words=1
+      W x=0 s=0 z=100 t=fee
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=10½
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=10½
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=10½
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=10½
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=10½
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=10½
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=10½
+   ROW h=34 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Tea
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5½
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5½
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5½
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5½
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5½
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5½
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=5½
+   ROW h=34 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Salt
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=4
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=4
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=4
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=4
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=4
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=4
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=4
+   ROW h=106 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=4
+     LN words=1
+      W x=0 s=0 z=100 t=Sweet
+     LN words=1
+      W x=0 s=0 z=100 t=choc
+     LN words=1
+      W x=0 s=0 z=100 t=olat
+     LN words=1
+      W x=0 s=0 z=100 t=e
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=16
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=...
+   ROW h=34 hdr=0 cells=1
+    CELL 0 hdr=0 span=8 lines=1
+     LN words=4
+      W x=0 s=0 z=100 t=Each
+      W x=49 s=0 z=100 t=box
+      W x=80 s=0 z=100 t=also
+      W x=128 s=0 z=100 t=contained
+   ROW h=106 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=4
+     LN words=1
+      W x=0 s=0 z=100 t=Mus-
+     LN words=1
+      W x=0 s=0 z=100 t=lin,
+     LN words=1
+      W x=0 s=0 z=100 t=one
+     LN words=1
+      W x=0 s=0 z=100 t=yard
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+   ROW h=82 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Matc-
+     LN words=1
+      W x=0 s=0 z=100 t=hes,
+     LN words=1
+      W x=0 s=0 z=100 t=boxes
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=2
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=2
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=2
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=2
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=2
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=2
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=2
+ PAGE 4 elements=3 footnotes=0
+  TABLE y=0 x=0 w=460 h=239 cols=8 border=1 rows=2
+   ROW h=154 hdr=1 cells=8
+    CELL 0 hdr=1 span=1 lines=6
+     LN words=1
+      W x=0 s=0 z=100 t=Daily
+     LN words=1
+      W x=0 s=0 z=100 t=Rat-
+     LN words=1
+      W x=0 s=0 z=100 t=ion
+     LN words=1
+      W x=0 s=0 z=100 t=for
+     LN words=1
+      W x=0 s=0 z=100 t=Five
+     LN words=1
+      W x=0 s=0 z=100 t=Men
+    CELL 1 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sun.
+    CELL 2 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Mon.
+    CELL 3 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Tues.
+    CELL 4 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Wed.
+    CELL 5 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Thur.
+    CELL 6 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Fri.
+    CELL 7 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Sat.
+   ROW h=82 hdr=0 cells=8
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Soap
+     LN words=2
+      W x=0 s=0 z=100 t=,
+      W x=15 s=0 z=100 t=one
+     LN words=1
+      W x=0 s=0 z=100 t=cake
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 5 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 6 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+    CELL 7 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=1
+  LINE y=239 x=0 align=0 mult=1.000 hfid=0 words=4
+   W x=18 s=0 z=100 t=The
+   W x=51 s=0 z=100 t=analysis
+   W x=133 s=0 z=100 t=of
+   W x=161 s=0 z=100 t=matté.
+  TABLE y=263 x=0 w=460 h=438 cols=5 border=1 rows=7
+   ROW h=58 hdr=1 cells=5
+    CELL 0 hdr=1 span=1 lines=2
+     LN words=2
+      W x=0 s=0 z=100 t=In
+      W x=32 s=0 z=100 t=1,000
+     LN words=2
+      W x=0 s=0 z=100 t=parts
+      W x=51 s=0 z=100 t=of
+    CELL 1 hdr=1 span=1 lines=1
+     LN words=2
+      W x=0 s=0 z=100 t=Green
+      W x=50 s=0 z=100 t=Tea
+    CELL 2 hdr=1 span=1 lines=1
+     LN words=2
+      W x=0 s=0 z=100 t=Black
+      W x=51 s=0 z=100 t=Tea
+    CELL 3 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Coffee
+    CELL 4 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Matté
+   ROW h=58 hdr=0 cells=5
+    CELL 0 hdr=0 span=1 lines=2
+     LN words=1
+      W x=0 s=0 z=100 t=Natural
+     LN words=1
+      W x=0 s=0 z=100 t=oil
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=7.90
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=0.06
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=0.41
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=0.01
+   ROW h=58 hdr=0 cells=5
+    CELL 0 hdr=0 span=1 lines=2
+     LN words=1
+      W x=0 s=0 z=100 t=Chloro-
+     LN words=1
+      W x=0 s=0 z=100 t=phyl
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=22.20
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=18.14
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=13.66
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=62.00
+   ROW h=34 hdr=0 cells=5
+    CELL 0 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Resin
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=22.20
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=34.40
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=13.66
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=20.69
+   ROW h=34 hdr=0 cells=5
+    CELL 0 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Tannin
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=178.09
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=128.80
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=16.39
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=12.28
+   ROW h=106 hdr=0 cells=5
+    CELL 0 hdr=0 span=1 lines=4
+     LN words=1
+      W x=0 s=0 z=100 t=Alka-
+     LN words=1
+      W x=0 s=0 z=100 t=loids:
+     LN words=1
+      W x=0 s=0 z=100 t=Mateina,
+     LN words=1
+      W x=0 s=0 z=100 t=Coffeina
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=4.50
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=4.30
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=2.66
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=2.50
+   ROW h=82 hdr=0 cells=5
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Extrac-
+     LN words=2
+      W x=0 s=0 z=100 t=tive
+      W x=47 s=0 z=100 t=sub-
+     LN words=1
+      W x=0 s=0 z=100 t=stances
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=464.00
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=390.00
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=270.67
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=238.83
+ PAGE 5 elements=1 footnotes=0
+  TABLE y=0 x=0 w=460 h=178 cols=5 border=1 rows=3
+   ROW h=58 hdr=1 cells=5
+    CELL 0 hdr=1 span=1 lines=2
+     LN words=2
+      W x=0 s=0 z=100 t=In
+      W x=32 s=0 z=100 t=1,000
+     LN words=2
+      W x=0 s=0 z=100 t=parts
+      W x=51 s=0 z=100 t=of
+    CELL 1 hdr=1 span=1 lines=1
+     LN words=2
+      W x=0 s=0 z=100 t=Green
+      W x=50 s=0 z=100 t=Tea
+    CELL 2 hdr=1 span=1 lines=1
+     LN words=2
+      W x=0 s=0 z=100 t=Black
+      W x=51 s=0 z=100 t=Tea
+    CELL 3 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Coffee
+    CELL 4 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Matté
+   ROW h=82 hdr=0 cells=5
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=1
+      W x=0 s=0 z=100 t=Cellu-
+     LN words=2
+      W x=0 s=0 z=100 t=lose
+      W x=51 s=0 z=100 t=and
+     LN words=1
+      W x=0 s=0 z=100 t=fibres
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=175.80
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=283.20
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=178.83
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=180.00
+   ROW h=34 hdr=0 cells=5
+    CELL 0 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=Ashes
+    CELL 1 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=85.60
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=25.61
+    CELL 3 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=25.61
+    CELL 4 hdr=0 span=1 lines=1
+     LN words=1
+      W x=0 s=0 z=100 t=38.11

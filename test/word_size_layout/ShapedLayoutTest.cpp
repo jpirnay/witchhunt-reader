@@ -511,8 +511,9 @@ TEST_F(ShapedLayout, AFaceRefusedForAStyleOfLatinWordsLatchesNothing) {
 TEST_F(ShapedLayout, ACandidateThatCannotBeShapedLatches) {
   // Ruling 2: every run laid out as code points because it could not be shaped latches, a forced split's candidate
   // too, though no split follows it. हिन्दी is shaped and kept by the first pass; the second, short of memory, measures
-  // its one candidate (हि-) as code points, 30 px, which the 25 px column cannot hold.
-  constexpr int kColumn = 25;
+  // its one candidate as code points, 30 px with its hyphen (हि-) and 20 px cut at the line's edge without one, which
+  // the 15 px column cannot hold.
+  constexpr int kColumn = 15;
   ASSERT_GT(shapedPx(kHindi), kColumn);
   BuildArena arena(64);
   ASSERT_TRUE(arena.valid());

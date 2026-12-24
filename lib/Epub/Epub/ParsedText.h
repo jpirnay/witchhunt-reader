@@ -457,6 +457,7 @@ class ParsedText {
   // The reader's Paragraph Indent (ParagraphIndent): see setParagraphIndent.
   uint8_t paragraphIndent_ = static_cast<uint8_t>(ParagraphIndent::FromBook);
   uint8_t defaultIndentEms_ = 1;
+  bool gridCell_ = false;  // see setGridCell
   bool extraParagraphSpacing;
   bool hyphenationEnabled;
   bool bionicReadingEnabled;
@@ -555,10 +556,10 @@ class ParsedText {
                                         const std::vector<uint16_t>& wordWidths,
                                         const std::vector<TokenBoundary::Boundary>& boundaries, size_t lineStartIndex,
                                         int firstLineIndent, int16_t blockStartY = 0, int lineHeight = 0) const;
-  // Splits words[wordIndex] at the widest legal break whose prefix fits `availableWidth`. *outLineEndCut: the cut is
-  // how such a line ends rather than a hyphenation, which the page-bottom retry leaves: between Myanmar syllables, or
-  // in text that keeps its spaces, which is never hyphenated and is cut, without a hyphen, only where a token is wider
-  // than the line (allowFallbackBreaks).
+  // Splits words[wordIndex] at the widest legal break whose prefix fits `availableWidth`. allowFallbackBreaks: the word
+  // has the line to itself and is wider than it, so where no such break fits it is cut at the line's edge, without a
+  // hyphen, as text that keeps its spaces, which is never hyphenated, always is. *outLineEndCut: the cut falls between
+  // Myanmar syllables, which is how such a line ends rather than a hyphenation.
   bool hyphenateWordAtIndex(size_t wordIndex, int availableWidth, const GfxRenderer& renderer, int fontId,
                             std::vector<uint16_t>& wordWidths, bool allowFallbackBreaks,
                             bool* outInsertedHyphen = nullptr, bool* outLineEndCut = nullptr);
@@ -733,11 +734,14 @@ class ParsedText {
   void setVertical(bool vertical) { vertical_ = vertical; }
   // The reader's Paragraph Indent, a stored ParagraphIndent, and the ems Book's Style falls back on
   // (TypographyProfile::defaultIndentEms). Survives reset(): both are the section's. A table cell's text never takes
-  // them, so a cell keeps Book's Style and its one em.
+  // them: Book's Style with one em where its row falls back to paragraphs, none in a grid (setGridCell).
   void setParagraphIndent(const uint8_t indent, const uint8_t defaultEms) {
     paragraphIndent_ = indent;
     defaultIndentEms_ = defaultEms;
   }
+  // Whether the next pass lays out a cell of a table grid, which takes no default first-line indent
+  // (ParagraphIndent.h). Set per pass, as the same text is laid out again as a paragraph when its row falls back.
+  void setGridCell(const bool gridCell) { gridCell_ = gridCell; }
   // Whether the line breaker may split this block's words at hyphenation points. Per block, not per book: a heading
   // never hyphenates. Survives reset(); the parser sets it for every block it starts (ChapterHtmlSlimParser::
   // blockHyphenates).

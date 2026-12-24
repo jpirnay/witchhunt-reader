@@ -25,19 +25,19 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=2
     CELL 0 hdr=1 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Col
-      W x=55 s=0 z=100 t=1
+      W x=0 s=0 z=100 t=Col
+      W x=37 s=0 z=100 t=1
     CELL 1 hdr=1 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Col
-      W x=55 s=0 z=100 t=2
+      W x=0 s=0 z=100 t=Col
+      W x=37 s=0 z=100 t=2
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Some
+      W x=0 s=0 z=100 t=Some
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Text
+      W x=0 s=0 z=100 t=Text
   LINE y=233 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=0 s=0 z=100 t=3
    W x=14 s=0 z=100 t=columns,
@@ -47,26 +47,26 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Col
-      W x=55 s=0 z=100 t=1
+      W x=0 s=0 z=100 t=Col
+      W x=37 s=0 z=100 t=1
     CELL 1 hdr=1 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Col
-      W x=55 s=0 z=100 t=2
+      W x=0 s=0 z=100 t=Col
+      W x=37 s=0 z=100 t=2
     CELL 2 hdr=1 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Col
-      W x=55 s=0 z=100 t=3
+      W x=0 s=0 z=100 t=Col
+      W x=37 s=0 z=100 t=3
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Some
+      W x=0 s=0 z=100 t=Some
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Text
+      W x=0 s=0 z=100 t=Text
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Oho
+      W x=0 s=0 z=100 t=Oho
 SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
  PAGE 0 elements=2 footnotes=0
   LINE y=54 x=0 align=2 mult=2.000 hfid=0 words=3
@@ -83,11 +83,11 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=730 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=4
      LN words=5
-      W x=18 s=0 z=100 t=This
-      W x=61 s=0 z=100 t=is
-      W x=86 s=0 z=100 t=one
-      W x=128 s=0 z=100 t=very
-      W x=175 s=0 z=100 t=long
+      W x=0 s=0 z=100 t=This
+      W x=48 s=0 z=100 t=is
+      W x=78 s=0 z=100 t=one
+      W x=125 s=0 z=100 t=very
+      W x=177 s=0 z=100 t=long
      LN words=5
       W x=0 s=0 z=100 t=sentence.
       W x=95 s=0 z=100 t=It
@@ -107,26 +107,26 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
       W x=108 s=0 z=100 t=quite
       W x=157 s=0 z=100 t=nice.
     CELL 1 hdr=0 span=1 lines=30
+     LN words=5
+      W x=0 s=0 z=100 t=This
+      W x=43 s=0 z=100 t=is
+      W x=68 s=0 z=100 t=the
+      W x=109 s=0 z=100 t=second
+      W x=175 s=0 z=100 t=cell.
      LN words=4
-      W x=18 s=0 z=100 t=This
-      W x=73 s=0 z=100 t=is
-      W x=110 s=0 z=100 t=the
-      W x=163 s=0 z=100 t=second
+      W x=0 s=0 z=100 t=It
+      W x=27 s=0 z=100 t=will
+      W x=65 s=0 z=100 t=probably
+      W x=140 s=0 z=100 t=overflow
      LN words=4
-      W x=0 s=0 z=100 t=cell.
-      W x=64 s=0 z=100 t=It
-      W x=103 s=0 z=100 t=will
-      W x=153 s=0 z=100 t=probably
-     LN words=4
-      W x=0 s=0 z=100 t=overflow
-      W x=89 s=0 z=100 t=into
-      W x=139 s=0 z=100 t=the
-      W x=181 s=0 z=100 t=next
-     LN words=4
-      W x=0 s=0 z=100 t=page.
-      W x=58 s=0 z=100 t=Lorem
-      W x=119 s=0 z=100 t=ipsum
-      W x=171 s=0 z=100 t=dolor
+      W x=0 s=0 z=100 t=into
+      W x=60 s=0 z=100 t=the
+      W x=112 s=0 z=100 t=next
+      W x=170 s=0 z=100 t=page.
+     LN words=3
+      W x=0 s=0 z=100 t=Lorem
+      W x=84 s=0 z=100 t=ipsum
+      W x=159 s=0 z=100 t=dolor
      LN words=3
       W x=0 s=0 z=100 t=sit
       W x=50 s=0 z=100 t=amet,
