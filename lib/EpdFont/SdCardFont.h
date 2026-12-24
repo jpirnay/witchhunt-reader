@@ -259,6 +259,10 @@ class SdCardFont {
     uint8_t styleIdx = 0;
 
     const EpdGlyph* missGlyph(const uint32_t codepoint) override { return SdCardFont::onGlyphMiss(this, codepoint); }
+    bool hasGlyph(const uint32_t codepoint) override {
+      const PerStyle& s = self->styles_[styleIdx];
+      return !s.fullIntervals || self->findGlobalGlyphIndex(s, codepoint) >= 0;
+    }
     bool ownsBitmap(const EpdGlyph* glyph, const uint8_t*& bitmap) const override {
       if (!self->isOverflowGlyph(glyph)) return false;
       bitmap = self->getOverflowBitmap(glyph);
