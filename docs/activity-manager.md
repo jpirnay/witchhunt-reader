@@ -324,7 +324,9 @@ every board, when the panel gets a cleaning refresh (`lib/GfxRenderer/RefreshPol
     constructor: the light drawer, confirmations, Quick Overrides, the dictionary's word select. Closing one returns to
     the screen below, which is an activity change and pays;
   - a tab change (`TabbedUiListActivity::enterTab()`);
-  - a frame painted outside `render()` that stays up, which marks one itself (`CrossPointWebServerActivity`).
+
+  File Transfer's screen stays up for the whole session with nothing to clean it later, so it is always a HALF
+  (`CrossPointWebServerActivity::showServerScreenAndReleaseBuffers()`), whatever the debt.
 
   A clean is never paid in the middle of a list, and never dropped: it waits for the next checkpoint.
 - **Pictures leaving the glass.** A FAST leaves a picture's residue visible after one refresh, far below any budget (X3,
