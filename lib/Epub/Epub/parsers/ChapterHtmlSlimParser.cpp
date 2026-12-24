@@ -660,6 +660,7 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
   effectiveSmallCaps = false;
   effectiveTextEmphasis_ = 0;
   effectiveTextCombine_ = 0;
+  effectiveCode_ = false;
   effectiveInlineMarginLeft = 0;
   effectiveFontFamily_ = 0;
   // Inline font-size composes multiplicatively through the stack (em is relative to
@@ -704,6 +705,7 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
     if (entry.hasTextCombine) {
       effectiveTextCombine_ = entry.textCombine;
     }
+    if (entry.code) effectiveCode_ = true;
     if (entry.hasMarginLeft) {
       effectiveInlineMarginLeft = entry.marginLeftPx;
     }
@@ -1427,6 +1429,7 @@ bool ChapterHtmlSlimParser::flushPartWordBuffer() {
     }
     lastTextCodepoint_ = lastCodepointOf(partWordBuffer, partWordTextEnd());
   }
+  const TokenBoundary::CodeRun codeRun = partWordBufferIndex > 0 ? takeCodeRun() : TokenBoundary::CodeRun::None;
   const bool keptSpaces = CssWhiteSpaces::keepsSpaces(whiteSpace_);
   if (keptSpaces) {
     for (int k = partWordTextBegin_; k < partWordTextEnd(); ++k) {
@@ -1460,7 +1463,7 @@ bool ChapterHtmlSlimParser::flushPartWordBuffer() {
     const size_t tokensBefore = currentTableCell->text->size();
     currentTableCell->text->addWord(partWordBuffer, fontStyle, false, nextWordContinues, effectiveSizePct,
                                     partWordVisibleOffset_, 0, effectiveTextEmphasis_, effectiveTextCombine_,
-                                    keptSpaces);
+                                    keptSpaces, codeRun);
     // Charge every token the word became against the row budget (a CJK word is one per character).
     // Only a row still headed for the grid accumulates — a degraded cell is drained and freed at </td>.
     if (currentTable && !currentTable->degraded && !currentTable->rowDegraded) {
@@ -1518,7 +1521,7 @@ bool ChapterHtmlSlimParser::flushPartWordBuffer() {
     const bool newFontSlot = (currentTextBlock->fontSlotsUsed() & (1u << fontSlot)) == 0;
     currentTextBlock->addWord(partWordBuffer, fontStyle, false, nextWordContinues, effectiveSizePct,
                               partWordVisibleOffset_, fontSlot, effectiveTextEmphasis_, effectiveTextCombine_,
-                              keptSpaces);
+                              keptSpaces, codeRun);
     // A block laid out in parts has its font already: a family its later words bring in gets its face now.
     if (newFontSlot && wordFontsSize_.raw() != 0) resolveWordFont(fontSlot);
 
@@ -1947,10 +1950,12 @@ ChapterHtmlSlimParser::BoxPlan ChapterHtmlSlimParser::planBox(const char* name, 
                                                               const bool floated, BlockStyle& style) const {
   BoxPlan plan;
   // Publisher styling, so only with the book's style on; with it off, only a fieldset's own outline, which is the
-  // browser's styling, as a heading's size is. Not in a table: its cells are laid out apart from the page, and their
-  // text has no place for a frame of its own (the grid draws theirs). Not for a float: the reader floats pictures only,
-  // and a floated wrapper's picture is placed beside the text after it, outside the wrapper.
-  if (!embeddedStyle && strcmp(name, "fieldset") != 0) return plan;
+  // browser's styling, as a heading's size is, and the bar beside a <pre>, which is the reader's (addCodeBar). Not in a
+  // table: its cells are laid out apart from the page, and their text has no place for a frame of its own (the grid
+  // draws theirs). Not for a float: the reader floats pictures only, and a floated wrapper's picture is placed beside
+  // the text after it, outside the wrapper.
+  const bool ownBox = strcmp(name, "fieldset") == 0 || (codeStyle_ && strcmp(name, "pre") == 0);
+  if (!embeddedStyle && !ownBox) return plan;
   if (census_ || currentTable || floated || !cssStyle.box.drawn()) return plan;
   if (boxScopes_.size() >= kMaxBoxScopes) return plan;
   // The elements laid out as blocks of their own: headings, block tags, the containers, and a display:block span
@@ -1987,6 +1992,21 @@ ChapterHtmlSlimParser::BoxPlan ChapterHtmlSlimParser::planBox(const char* name, 
   style.paddingBottom = 0;
   plan.boxed = true;
   return plan;
+}
+
+void ChapterHtmlSlimParser::addCodeBar(CssStyle& style) const {
+  const bool right = startSideIsRight();
+  const CssBox::Side side = right ? CssBox::Right : CssBox::Left;
+  if (!style.box.hasWidth(side)) style.box.setWidth(side, kCodeBarWidth);
+  if (!style.box.hasStyle(side)) style.box.setStyle(side, CssBorderStyle::Solid);
+  const CssLength padding = CssLength::of(kCodeBarGap, 1, CssUnit::Pixels);
+  if (right && !style.hasPaddingRight()) {
+    style.paddingRight = padding;
+    style.defined.paddingRight = 1;
+  } else if (!right && !style.hasPaddingLeft()) {
+    style.paddingLeft = padding;
+    style.defined.paddingLeft = 1;
+  }
 }
 
 void ChapterHtmlSlimParser::openBox(BoxScope box) {
@@ -3048,6 +3068,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
     currentTextBlock->setShapingLatch(&shapingDegradedAny_);
     currentTextBlock->setVertical(vertical_);
     currentTextBlock->setBackupFont(backupFont_.get());
+    currentTextBlock->setCodeHang(codeStyle_);
     currentTextBlock->setParagraphIndent(paragraphIndent_, typography_.defaultIndentEms);
   }
   splitKeptTokens_ = 0;  // a new block has had no split
@@ -3289,6 +3310,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   self->whiteSpace_ = self->elementFlow_.whiteSpace;
   self->textTransform_ = self->elementFlow_.textTransform;
   cssStyle.resolveLogical(self->elementFlow_.writingMode, self->elementFlow_.direction);
+  if (self->codeStyle_ && strcmp(name, "pre") == 0) {
+    self->preDepth_ = std::min(self->preDepth_, self->depth);
+    if (!self->currentTable) self->addCodeBar(cssStyle);
+  }
   // The section's mode, at its first element outside <html>'s tag and any <head>, before anything is laid out. A
   // lower-case head's children never get here (the skip above takes them); an upper-case one's do, deeper than it.
   if (!self->frameDecided_) {
@@ -4670,6 +4695,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     // <small>/<big> carry UA-default sizes (80%/120%) even without any CSS rule.
     const bool isSmallTag = strcmp(name, "small") == 0;
     const bool isBigTag = strcmp(name, "big") == 0;
+    const bool framesCode =
+        self->codeStyle_ && !self->vertical_ && self->preDepth_ == INT_MAX && strcmp(name, "code") == 0;
     // Block containers that are not BLOCK_TAGS (<ul>, <blockquote>, <section>, ...) land here too,
     // for their font properties. Their margin-left is an inset (blockInsetStack_), not a per-line
     // indent: taken as one it overwrote the text-indent of the paragraph still open before them.
@@ -4679,7 +4706,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     if (self->applyCssFontFamilyToEntry(entry, cssStyle) || cssStyle.hasFontWeight() || cssStyle.hasFontStyle() ||
         cssStyle.hasTextDecoration() || cssStyle.hasVerticalAlign() || cssStyle.hasSmallCaps() || spanIndent ||
         cssStyle.hasFontSizeMultiplier() || cssStyle.hasTextEmphasis() ||
-        (self->vertical_ && cssStyle.hasTextCombine()) || isSmallTag || isBigTag) {
+        (self->vertical_ && cssStyle.hasTextCombine()) || isSmallTag || isBigTag || framesCode) {
       // Flush buffer before style change so preceding text gets current style
       if (self->partWordHasText()) {
         if (!self->flushPartWordGlued()) return;
@@ -4706,6 +4733,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       if (!entry.hasFontSize && (isSmallTag || isBigTag)) {
         entry.hasFontSize = true;
         entry.fontSizePct = isSmallTag ? 80 : 120;
+      }
+      if (framesCode) {
+        entry.code = true;
+        if (!self->effectiveCode_) self->codeStarts_ = true;  // one inside another goes on in its run
       }
       if (!self->pushOrStop(self->inlineStyleStack, entry, "the inline style stack")) return;
       self->updateEffectiveInlineStyle();
@@ -5314,6 +5345,7 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   }
   if (self->depth == self->headingDepth_) self->headingDepth_ = INT_MAX;
   if (self->depth == self->centerDepth_) self->centerDepth_ = INT_MAX;
+  if (self->depth == self->preDepth_) self->preDepth_ = INT_MAX;
 
   // A box closes before its element's held margin-bottom is applied: that margin is below the frame.
   while (!self->boxScopes_.empty() && self->boxScopes_.back().depth >= self->depth) self->closeBox();

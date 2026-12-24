@@ -114,6 +114,12 @@ class GfxRenderer {
   inline static void (*onFrame)(int x, int y, int w, int h) = nullptr;
   // Test seam: the bordered drawRect calls so far (a placeholder frame).
   mutable int rectsDrawn = 0;
+  // Test seam: each drawRoundedRect (the frame around inline code). Null: nothing.
+  inline static void (*onRoundedRect)(int x, int y, int w, int h, int lineWidth, int radius) = nullptr;
+  void drawRoundedRect(const int x, const int y, const int w, const int h, const int lineWidth, const int radius,
+                       bool) const {
+    if (onRoundedRect != nullptr) onRoundedRect(x, y, w, h, lineWidth, radius);
+  }
   void fillRect(const int x, const int y, const int w, const int h, bool = true) const {
     if (onFill != nullptr) onFill(x, y, w, h, -1);
   }

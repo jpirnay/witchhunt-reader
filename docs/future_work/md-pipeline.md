@@ -1,9 +1,9 @@
 # Markdown on the EPUB pipeline
 
-Status: decided 2026-12-24, nothing built. Follows [txt-pipeline.md](txt-pipeline.md). Code references are by symbol, at
-#1246's head (`29004eadd`), which moves TXT and has to be in master first. "Ran" means the host tool `epub_pipeline_dump`
-on EPUBs made for this (default profile 460x760, and 230x380); everything else was read. No device figure in here is
-measured.
+Status: decided 2026-12-24. Built: 3a, 3b and 3 of the [pull requests](#pull-requests), which stand alone; the rest
+waits for #1246. Follows [txt-pipeline.md](txt-pipeline.md). Code references are by symbol, at #1246's head
+(`29004eadd`), which moves TXT and has to be in master first. "Ran" means the host tool `epub_pipeline_dump` on EPUBs
+made for this (default profile 460x760, and 230x380); everything else was read. No device figure in here is measured.
 
 ## Decided before this
 
@@ -145,15 +145,14 @@ What follows from the first:
 
 ### Several headings on one page
 
-Normal for Markdown then, rare in an EPUB today (anchors in one table). Read in `Section` and `EpubReaderActivity`:
-- **Previous Section sticks.** `getTocIndexForPage` gives the last entry begun at or before the page. With A and B on
-  page 0, the reader is "in" B, Previous goes to B - 1, which is A, on the same page, and nothing moves, at every press.
-  **Fix:** `Section::tocIndexBefore(tocIndex)`, the last entry of the spine that starts on an earlier page than
-  `tocIndex` does, else the entry before the spine's first; `BTN_PREV_SECTION` uses it where it takes `curTocIndex - 1`.
-  Where every entry has a page of its own it is the same entry as now.
-- **Next Section works:** from the last entry on the page, the next one is on a later page.
-- **The order can change.** `buildTocBoundariesFromFile` ends in `std::sort` on the start page alone, which may reorder
-  entries that share one, and then "the last entry on the page" is any of them. **Fix:** order by page, then TOC index.
+Normal for Markdown then, rare in an EPUB today (anchors in one table). The first two are fixed (3a, #1256):
+- **Previous and Next Section stuck.** `getTocIndexForPage` gives the last entry begun at or before the page. With A and
+  B on page 0, the reader is "in" B, and Previous went to A, on the same page, at every press. Next stuck too, in a file
+  the TOC names twice without an anchor ("Part One", "Chapter 1"), and where the order below was lost. Now
+  `Section::tocIndexBefore` gives the last entry that starts on an earlier page, and `tocIndexAfter` passes the entries
+  that name the same file and no place in it.
+- **The order could change.** `buildTocBoundariesFromFile` sorted on the start page alone, which may reorder entries
+  that share one, and then "the last entry on the page" is any of them. It sorts by page, then TOC index.
 - **The status bar's chapter and the chapter list's selected row** (`chapterTitle`, `SELECT_CHAPTER`) name the last
   heading begun on or before the page (decision 8). Choosing a row goes to its heading's page.
 - **The chapter's page counter** stays per spine for an anchored entry (`resolveChapterBounds`). Unchanged.
@@ -231,24 +230,26 @@ structure and loses only that nicety. Code style is not CSS either, see below.
 - **By tag, behind a build parameter.** Chosen. `BuildParams::codeStyle`, set by the reader: on for
   `BookFormat::Markdown`. Turning it on for EPUBs later is one line, but reopens decision 3.
 
-**What it is,** with `codeStyle` on:
-- **Bar.** `<pre>` gets a 2 px left edge and padding, through `planBox`, as `<fieldset>` gets its outline. `PageBox` is in
-  the section format already.
+**What it is,** with `codeStyle` on (built, `CodeStyleLayoutTest`):
+- **Bar.** `<pre>` gets a 2 px edge on its start side and padding, through `planBox`, as `<fieldset>` gets its outline.
+  `PageBox` is in the section format already.
 - **Hanging indent.** A block that keeps its spaces and wraps sets its later lines deeper by its leading spaces plus 8,
   at most half the width (`ParsedText::layoutAndExtractLines`). Word positions only.
 - **Frame.** Words inside a `<code>` that is not in a `<pre>` become a run on their line: a new
   `TextBlock::AnnotationKind::Frame` beside `Ruby`, `Emphasis` and `Combine`, drawn as today's rounded rectangle, with
   4 px of padding added at the run's ends in layout. A run split by a line break gets a frame on each line, as today. In
   a table cell the frame is drawn as well.
+- **Not covered:** a `<pre>` in a table cell has no bar and no hang; a vertical section has no frame; a run that a
+  right-to-left line takes apart has none; an inline image in a run splits its frame in two.
 
 **Cost.**
-- Section format: one new annotation kind and one header field, so `SECTION_FILE_VERSION` goes up once, and every book
-  is laid out again once, as with any bump. Take master's number at merge.
-- Page data: 10 bytes a framed run (`kAnnotationRecordBytes`), nothing per word. Nothing for the bar beyond the
-  `PageBox`. Nothing for the hang.
-- Parse time: one bit a word. `ParsedText::addWord` takes a `textEmphasis` byte per token already; where the bit lives
-  is for the PR to settle without a new vector.
-- Flash and heap on the C3: not known. The drawing exists (`GfxRenderer::drawRoundedRect`). Quote the `Flash:` line.
+- Section format: one new annotation kind and one header byte, version 144, so every book is laid out again once, as
+  with any bump.
+- Page data: 10 bytes a framed run on its line (`kAnnotationRecordBytes`), and 4 more on a line without other
+  annotations; nothing per word. Nothing for the bar beyond the `PageBox`. Nothing for the hang.
+- Parse time: two bits a word, not one, or two `<code>` side by side would share a frame. They were spare in
+  `TokenBoundary::Boundary`, so no word takes more memory.
+- Flash: 4.5 KB on the X3/X4. Heap on the C3: not measured.
 
 **A code font** (decision 5). `CssFontFamily`'s two bits for a generic family have one value free, and
 `BlockFontFamilies` already sets a word in another family's face through a font slot. It would cost a setting, a second
@@ -357,15 +358,15 @@ Each against master, each shippable alone.
 |---|---|---|---|
 | 1 | `refactor(txt)`: `TextSource.h`, `TextBook`, `HtmlOut`, `ScriptCount`, headings and spines apart in the sink, `Range::state`. No behaviour change, `kVersion` stays | `txt_scan`, `TxtBookTest`, `TxtHtmlTest`, `TxtStateMigrationTest` unchanged; hrefs and `book.bin` of the test files byte for byte as before | one TXT opened before the change opens at its place, without the Indexing popup |
 | 2 | `feat(md)`: `MdLine`, `MdInline`, `MdScan`, `MdHtmlWriter`. Not called by the firmware | `MdParserTest`'s cases as HTML; every range written alone against the file written whole; cuts by each rule; `visibleBytes` against `VisibleText` over the HTML written; random bytes through `SaxParser` without an error; chunk size 1 against 4096 | none |
-| 3a | `fix(reader)`: TOC entries that share a page: the order, `Section::tocIndexBefore`, Previous Section | a `Section` test on an EPUB whose TOC names rows of one table: order kept, Previous leaves the page | that EPUB, Previous and Next |
-| 3b | Done: a word wider than its cell is split (decision 7), section version 143 | `WideWordLayoutTest`: no word past its cell from 230 to 740 px, on the tables of *Through the Brazilian Wilderness* | those tables; a Murphy screenshot |
-| 3 | `feat(layout)`: `codeStyle`, off for every book. Section version and header | a `CodeStyleLayoutTest` in `epub_pipeline` (bar, hang, frame, frame at a line break and in a cell); goldens unchanged with it off | one EPUB before and after: same pages |
+| 3a | Done (#1256): TOC entries that share a page: the order, `Section::tocIndexBefore` and `tocIndexAfter`, both section jumps | `TocSharedPageTest`, on an EPUB whose TOC names rows of one table. The cells need a `<p>`: in plain cells the rows' ids are lost | ran on the Murphy: Next and Previous through a table of 39 named rows, and past a file named twice |
+| 3b | Done (#1255): a word wider than its cell is split (decision 7), section version 143 | `WideWordLayoutTest`: no word past its cell from 230 to 740 px, on the tables of *Through the Brazilian Wilderness* | ran on the Murphy, both orientations: no word leaves its cell. Its narrow columns split numbers too ([column widths](memory-and-parsing/every-table-column-has-the-same-width.md)) |
+| 3 | Done: `codeStyle`, off for every book, section version 144 | `CodeStyleLayoutTest` (bar, hang, frame, frame at a line break, in a cell and on a right-to-left line); goldens unchanged with it off | ran on the Murphy with it off: 79 pages of four EPUBs the same as before. The style itself waits for 4 |
 | 4 | `feat(reader)`: `BookFormat::Markdown`, `kMdFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | X3 and X4: below |
 | 5 | `chore(reader)`: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |
 | 6 | later, each alone: cell alignment, `#heading` links, the code font, EPUB code style | | |
 
-3a and 3b fix EPUBs too and wait for nothing, not even #1246. 2 needs 1. 4 needs all of 1, 2, 3, 3a and 3b. 5 is deletion
-only and follows 4 at once: between them the old reader is dead code and nothing reaches it.
+1 needs #1246 in master, 2 needs 1, and 4 needs 1 and 2. 5 is deletion only and follows 4 at once: between them the old
+reader is dead code and nothing reaches it.
 
 **Device run for 4,** X3 and an X4, as for TXT: a card that used the old reader (progress kept, with and without
 `index.bin`); a long `.md` with tables and code in each orientation; the sleep overlay before and after the first open;
@@ -386,8 +387,6 @@ Info on a `.md`; a file that is not UTF-8; rename to `.txt` and back.
 - **The writer and the scan must read a line the same way,** or a heading has a TOC entry and no anchor. Both call
   `MdLine::classify`; nothing else decides a block.
 - **Joined lines** will surprise someone whose notes rely on line breaks. Decision 2.
-- **A frame on a shaped or bidi line:** the annotation is in word order, and a bidi line stores pieces. Code is ASCII
-  in nearly every file, but the test needs an Arabic paragraph with a code span.
 - **Headings share pages,** which the reader has hardly met. 3a covers the section jumps and the order. The bars and Go to
   Percent were not read for this.
 - **Some lists name a chapter by its spine,** not its page (`Epub::getTocIndexForSpineIndex`): the bookmark list
@@ -396,7 +395,6 @@ Info on a `.md`; a file that is not UTF-8; rename to `.txt` and back.
   decision 1's price.
 - **An extension check missed** opens the book and silently loses its settings, cover or Info. The list above, and
   the one function.
-- **Section version bumps:** 3 and 3b each take one. Keep each PR's format change whole, and take master's number.
 
 ## Left out
 

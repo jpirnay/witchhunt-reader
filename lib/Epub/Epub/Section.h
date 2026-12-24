@@ -120,7 +120,7 @@ class Section {
   void writeSectionFileHeader(int fontId, TextScale lineCompression, bool extraParagraphSpacing,
                               uint8_t paragraphAlignment, uint16_t viewportWidth, uint16_t viewportHeight,
                               bool hyphenationEnabled, bool embeddedStyle, bool bionicReadingEnabled,
-                              uint8_t imageRendering, VerticalText verticalText);
+                              uint8_t imageRendering, VerticalText verticalText, bool codeStyle);
   uint32_t onPageComplete(std::unique_ptr<Page> page, serialization::BufferedFileWriter& out);
 
   struct TocBoundary {
@@ -319,6 +319,9 @@ class Section {
     bool embeddedStyle = false;
     bool bionicReadingEnabled = false;
     bool inlineFootnotePreviews = false;
+    // Code is set apart (ChapterHtmlSlimParser::setCodeStyle): a bar beside a <pre>, its wrapped lines hung in, a frame
+    // around an inline <code>. Off for every book so far. Hashed only when on, so a layout without it keeps its key.
+    bool codeStyle = false;
     uint8_t imageRendering = 0;
     // The reader's request for the book, Off for a language never set vertically (FlowContext::requestFor); hashed
     // only when not Off, so a horizontal variant keeps its key. Beside imageRendering, in its padding.

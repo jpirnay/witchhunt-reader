@@ -54,7 +54,8 @@ class BufferedFileReader;  // and where it reads itself back
 //   offset):
 //                                 u16 count, then count records of 10 B (u16 firstWord, u16 wordCount, s16 x, u16
 //                                 width, u8 kind, u8 len), then the ruby texts back to back, len bytes each, no NUL.
-//                                 For an Emphasis record len is the mark and no text follows; for a Combine record 0.
+//                                 For an Emphasis record len is the mark and no text follows; for a Combine or a
+//                                 Frame record 0.
 //   bidi region                   present only when bidiBytes_ != 0, after the annotation region, read with memcpy:
 //                                 u8 parts (bit 0 display forms, bit 1 logical order, bit 2 glyph forms; bits 3-7
 //                                 reserved), then [forms, with bit 0 or bit 2: u16 offset[wordCount] into the texts
@@ -138,14 +139,20 @@ class TextBlock final : public Block {
     uint8_t fontSlot = 0;
   };
   // A box over a run of the line's words, drawn in a band above them: the ruby of a group, or an emphasis run (`mark`;
-  // `x`/`width` 0, unused). A Combine record is a word of a vertical line set upright as one block (tate-chu-yoko):
-  // `x` and `width` its cell, one em; it takes no band.
-  enum class AnnotationKind : uint8_t { Ruby = 1, Emphasis = 2, Combine = 3 };
+  // `x`/`width` 0, unused). Two kinds take no band. A Combine record is a word of a vertical line set upright as one
+  // block (tate-chu-yoko): `x` and `width` its cell, one em. A Frame record is a run of inline code with a box drawn
+  // around it (ChapterHtmlSlimParser::setCodeStyle): `x` and `width` the box, wider than the words by the padding
+  // layout put at its ends.
+  enum class AnnotationKind : uint8_t { Ruby = 1, Emphasis = 2, Combine = 3, Frame = 4 };
+  // Whether a record of `kind` is drawn in the band above the line, which the line then reserves.
+  static constexpr bool drawnInBand(const AnnotationKind kind) {
+    return kind == AnnotationKind::Ruby || kind == AnnotationKind::Emphasis;
+  }
   static constexpr size_t kMaxAnnotationText = 255;
   struct Annotation {
     uint16_t firstWord = 0;  // the line's word index
     uint16_t wordCount = 0;
-    int16_t x = 0;       // the ruby box, in wordXpos's space
+    int16_t x = 0;       // the box, in wordXpos's space
     uint16_t width = 0;  // at least the ruby's advance at half the base size
     AnnotationKind kind = AnnotationKind::Ruby;
     uint8_t mark = 0;       // an emphasis run's mark; 0 for ruby

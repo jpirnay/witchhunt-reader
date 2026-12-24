@@ -48,6 +48,10 @@ inline bool isBreakableDash(const uint32_t cp) {
 // the rest follow. The ruby text itself is kept by ParsedText, one per leader, in token order.
 enum class RubyRole : uint8_t { None = 0, Leader = 1, Follower = 2 };
 
+// The part a token plays in a run of inline code, the words of one <code> (ParsedText::addWord): its first token starts
+// the run, which sets it apart from a run that ends right before it, and the others go on in it.
+enum class CodeRun : uint8_t { None = 0, Start = 1, Inside = 2 };
+
 struct Boundary {
   bool continues = false;  // glued to the previous token: no space, and no break
   // No space either; with continues=false, a breakable CJK gap.
@@ -58,6 +62,7 @@ struct Boundary {
   // A piece layout cut from the token before it (hyphenation's remainder, a Bionic Reading span after the word's
   // first), in the same byte: not a token of the parser's, so it counts none (parserTokens).
   bool splitPart : 1 = false;
+  uint8_t codeRun : 2 = 0;  // a CodeRun, in the same byte
   // Bits 0-1 RubyRole; bits 2-5 the emphasis mark (TextEmphasis); bit 6 the combine request (text-combine-upright);
   // bit 7 an inline object (isObject).
   uint8_t annotation = 0;
@@ -110,12 +115,19 @@ constexpr Boundary withKeptSpaces(Boundary b, const bool kept) {
   return b;
 }
 
-// b with what every token of a word carries from it, `word`'s emphasis mark, combine request and kept white space; b
-// keeps its ruby role, and its object bit: a piece of a word is no object.
+constexpr CodeRun codeRun(const Boundary b) { return static_cast<CodeRun>(b.codeRun); }
+
+constexpr Boundary withCodeRun(Boundary b, const CodeRun run) {
+  b.codeRun = static_cast<uint8_t>(run);
+  return b;
+}
+
+// b with what every token of a word carries from it, `word`'s emphasis mark, combine request, kept white space and run
+// of inline code, which b goes on in; b keeps its ruby role, and its object bit: a piece of a word is no object.
 constexpr Boundary withWordMarks(Boundary b, const Boundary word) {
   b.annotation = static_cast<uint8_t>((b.annotation & ~0x7C) | (word.annotation & 0x7C));
   b.keptSpaces = word.keptSpaces;
-  return b;
+  return withCodeRun(b, codeRun(word) == CodeRun::None ? CodeRun::None : CodeRun::Inside);
 }
 
 // Whether the token stands for an object set in the line (an inline image, ParsedText::addInlineObject) rather than
