@@ -1258,6 +1258,21 @@ void service() {
 
 // commandPending(): the loop stays awake until the host has seen the device again.
 bool keepsAwake() { return phase == Phase::Returning; }
+
+bool sleeping() { return phase == Phase::Sleeping; }
+
+// Opens the window; CMD:LSRACE opens one too.
+void start(const int seconds, const int sliceMs, const bool plug) {
+  before = powerManager.lightSleepStats();
+  startedMs = millis();
+  phase = Phase::Sleeping;
+  plugAsleep = plug;
+  hostAfterMs = -1;
+  slicesToHost = 0;
+  taps = 0;
+  powerManager.setLightSleepSlice(static_cast<uint32_t>(sliceMs));
+  powerManager.ignoreUsbForLightSleep(static_cast<uint32_t>(seconds) * 1000UL);
+}
 }  // namespace lightsleeptest
 
 void cmdLightSleep(std::string_view arg) {
@@ -1275,16 +1290,8 @@ void cmdLightSleep(std::string_view arg) {
       reply("LSLEEP_ERROR:<seconds 1..1800>[:<slice ms>[:PLUG]], or nothing");
       return;
     }
-    before = powerManager.lightSleepStats();
-    startedMs = millis();
-    phase = Phase::Sleeping;
-    plugAsleep = plug;
-    hostAfterMs = -1;
-    slicesToHost = 0;
-    taps = 0;
     replyf("LSLEEP:started seconds=%d slice_ms=%d", seconds, sliceMs);
-    powerManager.setLightSleepSlice(static_cast<uint32_t>(sliceMs));
-    powerManager.ignoreUsbForLightSleep(static_cast<uint32_t>(seconds) * 1000UL);
+    start(seconds, sliceMs, plug);
     return;
   }
   if (phase == Phase::None || phase == Phase::Sleeping) {
@@ -1306,6 +1313,262 @@ void cmdLightSleep(std::string_view arg) {
            delta(&Stats::rejTouch), delta(&Stats::rejDebounce), delta(&Stats::rejRadio), delta(&Stats::rejIdf),
            delta(&Stats::rejRefresh), delta(&Stats::rejBus), Frontlight.isOn() ? Frontlight.brightness() : 0,
            static_cast<unsigned long>(taps), hostAfterMs, static_cast<unsigned long>(slicesToHost));
+  reply(line);
+}
+
+// ---- LSRACE ---------------------------------------------------------------------------------
+
+// CMD:LSRACE:<seconds>[:<slice ms>][:NOHOLD]: an LSLEEP window during which a task on the render task's core and
+// priority reads a test file without pause and checks every byte. Slices then land in the middle of card reads far
+// more often than page turns make them (#1203: a slice halted a render's page read, about once in a few hundred
+// turns). NOHOLD takes the slices without holding the SPI bus, as before #1224, so the run shows whether the race is
+// still caught on the board. CMD:LSRACE then reads the counts, until a restart. A bench tool, like the reader task it
+// starts: no activity owns a task.
+namespace lightsleeprace {
+constexpr const char* kPath = "/.crosspoint/lsrace.bin";
+constexpr uint32_t kFileBytes = 512 * 1024;
+constexpr size_t kMinRead = 512;
+constexpr size_t kMaxRead = 4096;
+constexpr uint32_t kReadsPerOpen = 64;  // a reopen now and then: a directory lookup as well as data reads
+constexpr int kFailuresInRowLost = 20;  // the card no longer answers: stop rather than spin
+constexpr int kLoggedFailures = 8;
+#if defined(configNUM_CORES) && configNUM_CORES > 1
+constexpr BaseType_t kReaderCore = 1;  // the render task's (ActivityManager)
+#else
+constexpr BaseType_t kReaderCore = 0;
+#endif
+constexpr UBaseType_t kReaderPriority = 1;  // the render task's
+constexpr uint32_t kReaderStack = 6144;
+
+enum class Phase : uint8_t { None, Running, Stopping, Done };
+Phase phase = Phase::None;  // loop task only
+std::atomic<bool> stopRequested{false};
+std::atomic<bool> readerDone{false};
+bool heldBus = true;
+uint32_t startedMs = 0;
+uint32_t lengthMs = 0;
+uint32_t sliceMs = 0;
+HalPowerManager::LightSleepStats before;
+HalPowerManager::LightSleepStats after;
+uint32_t haltedBefore = 0;
+uint32_t haltedAfter = 0;
+
+// Written by the reader task, read once readerDone is set.
+struct Counts {
+  uint32_t reads = 0;
+  uint32_t bytes = 0;
+  uint32_t badReads = 0;    // bytes that differ from the pattern
+  uint32_t shortReads = 0;  // read() returned less than asked, or an error
+  uint32_t seekFails = 0;
+  uint32_t openFails = 0;
+  uint32_t opens = 0;
+  bool cardLost = false;
+};
+Counts counts;
+
+// The byte the test file holds at `offset`: a hash of its word, so any read can be checked without a stored copy.
+uint8_t patternByte(const uint32_t offset) {
+  uint32_t x = (offset >> 2) * 0x9E3779B9u + 0x7F4A7C15u;
+  x ^= x >> 16;
+  x *= 0x85EBCA6Bu;
+  x ^= x >> 13;
+  x *= 0xC2B2AE35u;
+  x ^= x >> 16;
+  return static_cast<uint8_t>(x >> ((offset & 3u) * 8u));
+}
+
+uint32_t nextRandom(uint32_t& state) {
+  state ^= state << 13;
+  state ^= state >> 17;
+  state ^= state << 5;
+  return state;
+}
+
+// Writes the test file unless it is there at its size already. On the loop task, before the window.
+bool ensureFile() {
+  {
+    HalFile file;
+    if (Storage.openFileForRead("LSR", kPath, file) && file.size() == kFileBytes) return true;
+  }
+  const auto buf = makeUniqueNoThrow<uint8_t[]>(kMaxRead);
+  if (!buf) return false;
+  HalFile file;
+  if (!Storage.openFileForWrite("LSR", kPath, file)) return false;
+  for (uint32_t offset = 0; offset < kFileBytes; offset += kMaxRead) {
+    for (size_t i = 0; i < kMaxRead; ++i) buf[i] = patternByte(offset + static_cast<uint32_t>(i));
+    if (file.write(buf.get(), kMaxRead) != kMaxRead) return false;
+  }
+  return file.close();
+}
+
+void noteFailure(int& logged, const char* what, const uint32_t offset, const size_t len, const int got) {
+  if (logged >= kLoggedFailures) return;
+  ++logged;
+  LOG_ERR("LSR", "%s at %lu len %u: got %d", what, static_cast<unsigned long>(offset), static_cast<unsigned>(len), got);
+}
+
+// The reader's loop, in a function of its own so its file is closed before the task deletes itself.
+void readUntilStopped() {
+  const auto buf = makeUniqueNoThrow<uint8_t[]>(kMaxRead);
+  if (!buf) {
+    LOG_ERR("LSR", "no %u B read buffer", static_cast<unsigned>(kMaxRead));
+    return;
+  }
+  uint32_t rng = 0x1203u;
+  int logged = 0;
+  int failuresInRow = 0;
+  uint32_t sinceOpen = kReadsPerOpen;
+  HalFile file;
+  bool open = false;
+  while (!stopRequested.load(std::memory_order_relaxed)) {
+    if (!open || sinceOpen >= kReadsPerOpen) {
+      if (open) file.close();
+      open = Storage.openFileForRead("LSR", kPath, file);
+      sinceOpen = 0;
+      if (!open) {
+        ++counts.openFails;
+        noteFailure(logged, "open", 0, 0, -1);
+        if (++failuresInRow >= kFailuresInRowLost) {
+          counts.cardLost = true;
+          return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+        continue;
+      }
+      ++counts.opens;
+    }
+    const size_t len = kMinRead + nextRandom(rng) % (kMaxRead - kMinRead + 1);
+    const uint32_t offset = nextRandom(rng) % (kFileBytes - static_cast<uint32_t>(len) + 1);
+    ++sinceOpen;
+    bool failed = false;
+    if (!file.seek(offset)) {
+      ++counts.seekFails;
+      noteFailure(logged, "seek", offset, len, -1);
+      failed = true;
+    } else {
+      const int got = file.read(buf.get(), len);
+      ++counts.reads;
+      if (got != static_cast<int>(len)) {
+        ++counts.shortReads;
+        noteFailure(logged, "short read", offset, len, got);
+        failed = true;
+      } else {
+        counts.bytes += static_cast<uint32_t>(len);
+        for (size_t i = 0; i < len; ++i) {
+          if (buf[i] != patternByte(offset + static_cast<uint32_t>(i))) {
+            ++counts.badReads;
+            noteFailure(logged, "bad byte", offset + static_cast<uint32_t>(i), len, buf[i]);
+            failed = true;
+            break;
+          }
+        }
+      }
+    }
+    if (failed) {
+      // A confused card or SdFat state is reset by a fresh open; one that never comes back ends the run.
+      if (++failuresInRow >= kFailuresInRowLost) {
+        counts.cardLost = true;
+        return;
+      }
+      file.close();
+      open = false;
+      continue;
+    }
+    failuresInRow = 0;
+    // A tick off now and then for the idle task and the loop task's polls; the reader is ready the rest of the time.
+    if ((counts.reads & 3u) == 0) vTaskDelay(1);
+  }
+}
+
+void readerTask(void*) {
+  readUntilStopped();
+  readerDone.store(true, std::memory_order_release);
+  vTaskDelete(nullptr);
+}
+
+void service() {
+  switch (phase) {
+    case Phase::Running:
+      if (lightsleeptest::sleeping()) return;
+      lengthMs = millis() - startedMs;
+      after = powerManager.lightSleepStats();
+      haltedAfter = powerManager.slicesInStorageOpForTest();
+      powerManager.setBusHoldForTest(true);
+      stopRequested.store(true, std::memory_order_relaxed);
+      phase = Phase::Stopping;
+      return;
+    case Phase::Stopping:
+      if (readerDone.load(std::memory_order_acquire)) phase = Phase::Done;
+      return;
+    case Phase::None:
+    case Phase::Done:
+      return;
+  }
+}
+}  // namespace lightsleeprace
+
+void cmdLsRace(std::string_view arg) {
+  using namespace lightsleeprace;
+  if (!arg.empty()) {
+    if (phase == Phase::Running || phase == Phase::Stopping || lightsleeptest::sleeping()) {
+      reply("LSRACE_ERROR:a light-sleep window is running");
+      return;
+    }
+    const bool noHold = arg.size() > 7 && arg.substr(arg.size() - 7) == ":NOHOLD";
+    if (noHold) arg.remove_suffix(7);
+    const size_t colon = arg.find(':');
+    int seconds = 0;
+    int slice = 0;
+    const bool parsed =
+        SerialCommandGrammar::parseInt(arg.substr(0, colon), seconds) &&
+        (colon == std::string_view::npos || SerialCommandGrammar::parseInt(arg.substr(colon + 1), slice));
+    if (!parsed || seconds < 1 || seconds > lightsleeptest::kMaxSeconds || slice < 0 ||
+        slice > lightsleeptest::kMaxSliceMs) {
+      reply("LSRACE_ERROR:<seconds 1..1800>[:<slice ms>][:NOHOLD], or nothing");
+      return;
+    }
+    if (!ensureFile()) {
+      reply("LSRACE_ERROR:cannot write the test file");
+      return;
+    }
+    counts = Counts{};
+    stopRequested.store(false, std::memory_order_relaxed);
+    readerDone.store(false, std::memory_order_relaxed);
+    if (xTaskCreatePinnedToCore(&readerTask, "LsRace", kReaderStack, nullptr, kReaderPriority, nullptr, kReaderCore) !=
+        pdPASS) {
+      reply("LSRACE_ERROR:no reader task");
+      return;
+    }
+    heldBus = !noHold;
+    sliceMs = static_cast<uint32_t>(slice);
+    powerManager.setBusHoldForTest(heldBus);
+    before = powerManager.lightSleepStats();
+    haltedBefore = powerManager.slicesInStorageOpForTest();
+    startedMs = millis();
+    phase = Phase::Running;
+    replyf("LSRACE:started seconds=%d slice_ms=%d hold=%d", seconds, slice, heldBus ? 1 : 0);
+    lightsleeptest::start(seconds, slice, false);
+    return;
+  }
+  if (phase != Phase::Done) {
+    reply(phase == Phase::None ? "LSRACE:none" : "LSRACE:running");
+    return;
+  }
+  char line[360];
+  snprintf(line, sizeof(line),
+           "LSRACE:window_ms=%lu hold=%d slice_ms=%lu reads=%lu bytes=%lu bad=%lu short=%lu seek_fail=%lu "
+           "open_fail=%lu opens=%lu card_lost=%d attempts=%lu slept=%lu slept_in_storage_op=%lu rej_bus=%lu "
+           "rej_lock=%lu",
+           static_cast<unsigned long>(lengthMs), heldBus ? 1 : 0, static_cast<unsigned long>(sliceMs),
+           static_cast<unsigned long>(counts.reads), static_cast<unsigned long>(counts.bytes),
+           static_cast<unsigned long>(counts.badReads), static_cast<unsigned long>(counts.shortReads),
+           static_cast<unsigned long>(counts.seekFails), static_cast<unsigned long>(counts.openFails),
+           static_cast<unsigned long>(counts.opens), counts.cardLost ? 1 : 0,
+           static_cast<unsigned long>(after.attempts - before.attempts),
+           static_cast<unsigned long>(after.slept - before.slept),
+           static_cast<unsigned long>(haltedAfter - haltedBefore),
+           static_cast<unsigned long>(after.rejBus - before.rejBus),
+           static_cast<unsigned long>(after.rejLock - before.rejLock));
   reply(line);
 }
 
@@ -2717,7 +2980,7 @@ constexpr Command kCommands[] = {
     {"REBOOT", &cmdReboot},   {"HEAP", &cmdHeap},     {"TTF", &cmdTtf},     {"FS", &cmdFs},
     {"PAGE", &cmdPage},       {"LAB", &cmdLab},       {"IMU", &cmdImu},     {"LEND", &cmdLend},
     {"KEY", &cmdKey},         {"TAP", &cmdTap},       {"LIGHT", &cmdLight}, {"LSLEEP", &cmdLightSleep},
-    {"CPU", &cmdCpu},
+    {"CPU", &cmdCpu},         {"LSRACE", &cmdLsRace},
 #if FREEINK_CAP_BLE_HID_HOST
     {"BLE", &cmdBle},
 #endif
@@ -2913,6 +3176,7 @@ void begin(GfxRenderer& renderer) { testRenderer = &renderer; }
 
 void service() {
   lightsleeptest::service();
+  lightsleeprace::service();
   serviceHeldPresses();
   serviceEvents();
   serviceIdle();

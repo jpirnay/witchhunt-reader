@@ -27,6 +27,7 @@ the commands do, how to use them, and how to add one.
   - [Power: `SLEEP` and `REBOOT`](#power-sleep-and-reboot)
   - [CPU clock: `CPU`](#cpu-clock-cpu)
   - [Idle light sleep: `LSLEEP`](#idle-light-sleep-lsleep)
+  - [Light sleep against card reads: `LSRACE`](#light-sleep-against-card-reads-lsrace)
   - [Panel waveform lab: `LAB`](#panel-waveform-lab-lab)
   - [Motion sensor: `IMU`](#motion-sensor-imu)
   - [Bluetooth LE radio: `BLE`](#bluetooth-le-radio-ble)
@@ -803,6 +804,30 @@ awake_ms=... attempts=... slept=... timer=... gpio=... rej_<reason>=... light=<p
 `awake_ms` is the time between slices while idle, `gpio` the wakes by a key or a touch, the `rej_` fields the passes that
 stayed awake and why (`HalPowerManager::LightSleepStats`), `taps` the taps the panel reported, `host_after_ms` the time from a `:PLUG` to the
 host's link, -1 for none, and `slices_to_host` the slices slept in that time. `LSLEEP:running` before the end, `LSLEEP:none` if there was no run.
+
+### Light sleep against card reads: `LSRACE`
+
+```
+CMD:LSRACE:<seconds>[:<slice ms>][:NOHOLD]
+CMD:LSRACE
+```
+
+An `LSLEEP` window (same limits, same unplug and return at the end) during which a task with the render task's core and
+priority reads random ranges of 512 to 4096 bytes from `/.crosspoint/lsrace.bin` without pause and checks every byte.
+The command writes that 512 KB file first if it is missing, which takes a few seconds. Slices then land in the middle of
+card reads far more often than page turns make them: #1203 was one such slice halting a render's page read.
+`:NOHOLD` takes the slices without holding the SPI bus, as before #1224, so a run can show that it catches the race.
+Leave the device alone at Home during the window. A run that broke reads can leave the card unusable until a restart.
+
+`LSRACE` alone answers, once the window is over: `LSRACE:window_ms=... hold=<1, 0 with NOHOLD> slice_ms=... reads=...
+bytes=... bad=... short=... seek_fail=... open_fail=... opens=... card_lost=... attempts=... slept=...
+slept_in_storage_op=... rej_bus=... rej_lock=...`. `bad` counts reads with a byte that differs from the file, `short`
+reads that returned less than asked or an error, `card_lost` that 20 failures in a row ended the reader.
+`slept_in_storage_op` counts the slices taken while a storage operation on any task held the storage lock: each one
+halted that operation in its middle. With the bus held it stays 0 on boards whose card shares the SPI bus; on the SDMMC
+boards storage does not take that bus, so it shows how often the race happened there. The first 8 failures are logged
+(`LOG`, tag `LSR`). `CMD:LSLEEP` gives the window's full light-sleep counts as well. `LSRACE:running` before the end,
+`LSRACE:none` if there was no run.
 
 ### Panel waveform lab: `LAB`
 

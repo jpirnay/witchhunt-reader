@@ -130,6 +130,8 @@ class HalPowerManager {
   unsigned long usbIgnoredFromMs_ = 0;
   uint32_t usbIgnoredForMs_ = 0;  // 0: USB keeps the chip awake, as always outside the bench
   uint32_t sliceForTestMs_ = 0;
+  bool busHeldForTest_ = true;
+  uint32_t slicesInStorageOpForTest_ = 0;
 #endif
 
  public:
@@ -212,6 +214,11 @@ class HalPowerManager {
   void ignoreUsbForLightSleep(uint32_t ms);
   bool ignoringUsbForLightSleep() const;
   void setLightSleepSlice(uint32_t ms) { sliceForTestMs_ = ms; }  // 0: the board's own
+  // CMD:LSRACE (bench only): false takes the slices without holding the SPI bus, as before #1224, to show the race
+  // that change closed.
+  void setBusHoldForTest(bool hold) { busHeldForTest_ = hold; }
+  // Slices that halted the chip while a storage operation was in progress (HalStorage::operationsInFlightForTest()).
+  uint32_t slicesInStorageOpForTest() const { return slicesInStorageOpForTest_; }
 #endif
 
   // Idle light-sleep counters since boot, for the System Information screen. That

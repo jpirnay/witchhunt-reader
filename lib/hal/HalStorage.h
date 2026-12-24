@@ -161,6 +161,12 @@ class HalStorage {
 
   static HalStorage& getInstance() { return instance; }
 
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  // CMD:LSRACE (bench only): storage operations holding StorageLock right now, on any task. A light-sleep slice taken
+  // while this is above 0 halts one of them in its middle.
+  static int operationsInFlightForTest();
+#endif
+
   class StorageLock;  // private class, used internally
 
  private:

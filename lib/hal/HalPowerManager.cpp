@@ -15,12 +15,16 @@
 #endif
 
 #include <cassert>
+#include <optional>
 
 #include "HalClock.h"
 #include "HalFrontlight.h"
 #include "HalGPIO.h"
 #include "HalI2cBus.h"
 #include "HalSpiBus.h"
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+#include "HalStorage.h"
+#endif
 #include "IdleClock.h"
 #include "LightSleepGate.h"
 
@@ -374,8 +378,16 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   // the card stayed confused for SdFat's 300 ms read timeout, and the reader's recovery turned Auto Turn off (#1203).
   // Tried, not waited for: a transfer in flight declines the slice, and this task never waits on the SPI bus while
   // holding the I2C one.
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  // CMD:LSRACE:...:NOHOLD (bench only) leaves the bus alone, as before #1224.
+  std::optional<HalSpiBus::TryLock> spiBus;
+  if (busHeldForTest_) spiBus.emplace();
+  const bool busRefused = spiBus && !*spiBus;
+#else
   const HalSpiBus::TryLock spiBus;
-  if (!spiBus) {
+  const bool busRefused = !spiBus;
+#endif
+  if (busRefused) {
     lightSleepStats_.rejBus++;
     return false;
   }
@@ -445,6 +457,9 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
     gpio_hold_en(GPIO_BATTERY_LATCH);
   }
 
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  const bool haltsStorageOp = HalStorage::operationsInFlightForTest() > 0;
+#endif
   const unsigned long sleepStart = millis();
   const esp_err_t err = esp_light_sleep_start();
   const unsigned long sleptMs = millis() - sleepStart;
@@ -474,6 +489,9 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
 
   lightSleepStats_.slept++;
   lightSleepStats_.sleptMs += sleptMs;
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  if (haltsStorageOp) slicesInStorageOpForTest_++;
+#endif
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
     lightSleepStats_.wakeGpio++;  // a key pressed or the panel touched mid-slice
   } else {

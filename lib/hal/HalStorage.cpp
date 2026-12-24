@@ -418,6 +418,14 @@ bool HalStorage::ready() const { return SDCard.ready(); }
 
 // For the rest of the methods, we acquire the mutex to ensure thread safety
 
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+namespace {
+std::atomic<int> operationsInFlight{0};
+}  // namespace
+
+int HalStorage::operationsInFlightForTest() { return operationsInFlight.load(std::memory_order_relaxed); }
+#endif
+
 class HalStorage::StorageLock {
  public:
   StorageLock()
@@ -426,8 +434,16 @@ class HalStorage::StorageLock {
       // ordering note below.
       : spiLock(sdSharesDisplaySpiBus() ? std::optional<HalSpiBus::Lock>(std::in_place) : std::nullopt) {
     xSemaphoreTakeRecursive(HalStorage::getInstance().storageMutex, portMAX_DELAY);
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+    operationsInFlight.fetch_add(1, std::memory_order_relaxed);
+#endif
   }
-  ~StorageLock() { xSemaphoreGiveRecursive(HalStorage::getInstance().storageMutex); }
+  ~StorageLock() {
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+    operationsInFlight.fetch_sub(1, std::memory_order_relaxed);
+#endif
+    xSemaphoreGiveRecursive(HalStorage::getInstance().storageMutex);
+  }
 
  private:
   // Declared first so it is acquired before storageMutex and released after it:
