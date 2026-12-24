@@ -1911,6 +1911,9 @@ void setup() {
   if constexpr (BoardConfig::DEFAULT_DEVICE.wifiMaxTxPower != 0) {
     const auto applyTxCap = [](arduino_event_id_t, arduino_event_info_t) {
       const esp_err_t err = esp_wifi_set_max_tx_power(static_cast<int8_t>(BoardConfig::ACTIVE.wifiMaxTxPower));
+      // Events are delivered on another task, so Wi-Fi can be off again by now: leaving the hotspot on the A4
+      // logged NOT_STARTED here. Nothing is left to cap then, and the next start sets it again.
+      if (err == ESP_ERR_WIFI_NOT_STARTED || err == ESP_ERR_WIFI_NOT_INIT) return;
       if (err != ESP_OK) LOG_ERR("WIFI", "TX power cap failed: %d", err);
     };
     WiFi.onEvent(applyTxCap, ARDUINO_EVENT_WIFI_STA_START);
