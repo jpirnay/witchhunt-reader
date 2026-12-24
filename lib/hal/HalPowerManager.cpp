@@ -313,9 +313,8 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
   // freezes the whole chip, so it would stall that task. Read without the mutex:
   // stale in either direction is acceptable — a stale lock delays sleeping by one
   // slice, and a Lock acquired after this check freezes that task for at most one
-  // slice. Only because the SPI bus is held across the slice (below): the pads do
-  // NOT keep their state while the chip sleeps, so a pass frozen in the middle of a
-  // transfer would see its lines float.
+  // slice. Only because the SPI bus is held across the slice (below): a pass frozen
+  // in the middle of an SPI card transfer can fail it (#1203).
   //
   // A refresh that is still pending declines as well (LightSleepGate.h). The reader's refreshes are finished inside
   // their render pass, under the Lock; this is for the ones that are not: a popup or the busy indicator shipped
@@ -368,10 +367,15 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
 
   // The same for the SPI bus the panel shares with an SPI SD card: every SD operation and every panel entry point
   // takes it (HalSpiBus.h), so holding it here means none is halted in the middle, and one that starts during the
-  // slice waits for it to end. On the C3 the IDF floats every pad while the chip sleeps
-  // (CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND), card select and clock included. A render pass that took its Lock after
-  // the check above used to be frozen mid-read: an X4 on battery failed the page read right after an automatic turn,
-  // the card stayed confused for SdFat's 300 ms read timeout, and the reader's recovery turned Auto Turn off (#1203).
+  // slice waits for it to end. A render pass that took its Lock after the check above used to be frozen mid-read: an
+  // X4 on battery failed the page read right after an automatic turn, and the reader's recovery turned Auto Turn off
+  // (#1203). Holding the bus ended that; the reporter then ran 120 turns without a stop. Why the halt broke the read
+  // on that X4 is not settled. The C3 floats every pad while the chip sleeps (CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND),
+  // card select and clock included, yet an X3 failed no read in 1,497 slices of 50 ms taken in the middle of a card
+  // operation. Only halts longer than 300 ms failed there, because SdFat's timeouts read millis(), which counts the
+  // sleep (bench runs, PR #1251). Storage on the SDMMC boards does not take this bus, and at these slice lengths it
+  // does not need to: the IDF driver's software timeouts are 1 s and longer, and a Murphy failed no read in 437 slices
+  // of 250 ms taken in the middle of one. 111 slices of 1000 ms failed 2 reads.
   // Tried, not waited for: a transfer in flight declines the slice, and this task never waits on the SPI bus while
   // holding the I2C one.
   const HalSpiBus::TryLock spiBus;

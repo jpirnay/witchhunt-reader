@@ -36,7 +36,7 @@ Under horizontal layout (`VerticalText::Off`), some EPUBs split a chapter's head
 
 ## Cache load path
 
-`Section::loadSectionFile` opens the candidate file and validates the version byte (`SECTION_FILE_VERSION`, defined at the top of `lib/Epub/Epub/Section.cpp` — it is bumped on every layout change, so read it there rather than trusting a number quoted here) and the eleven render parameters the header stores (the vertical-text request among them). `fontSizeNormalization` and `inlineFootnotePreviews` are not in the header; the hash in the filename is what keys them. Then it:
+`Section::loadSectionFile` opens the candidate file and validates the version byte (`SECTION_FILE_VERSION`, defined at the top of `lib/Epub/Epub/Section.cpp` — it is bumped on every layout change, so read it there rather than trusting a number quoted here) and the twelve render parameters the header stores (the vertical-text request among them). `fontSizeNormalization` and `inlineFootnotePreviews` are not in the header; the hash in the filename is what keys them. Then it:
 
 1. Reads the status byte. `kStatusParseComplete` clear means the cache was truncated (a low-memory partial parse), and the reader shows a hint. The other bits record a degraded build (an image dropped to alt text, a table row demoted to paragraphs, skipped CSS lookups) that earns the spine one rebuild per session, or a fixed capacity that changed the output (`kStatusSimplified`, logged only).
 2. Reads `pageCount` and the page LUT offset.
@@ -73,7 +73,7 @@ On PSRAM boards (`HalCapabilities::buildsInPsram()` / `HalCapabilities::keepsSec
 ### On-disk file structure
 
 ```
-[Header: 39 bytes]
+[Header: 40 bytes]
   u8   version (= SECTION_FILE_VERSION, see Section.cpp)
   i32  fontId
   u32  lineCompression     // TextScale, 2^-20ths of 1 (a float before v131)
@@ -86,6 +86,7 @@ On PSRAM boards (`HalCapabilities::buildsInPsram()` / `HalCapabilities::keepsSec
   bool bionicReadingEnabled
   u8   imageRendering
   u8   verticalText        // the request the section was built with
+  bool codeStyle
   u8   status              // kStatusParseComplete | ...ImageHeaderDegraded | ...TableRowDegraded
                            //   | ...CssDegraded | ...Simplified | ...Vertical | ...ShapingDegraded
   u16  pageCount

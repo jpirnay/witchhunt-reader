@@ -3401,6 +3401,29 @@ TEST_F(TtfFontNotdefTest, TheMissingCharacterItselfStaysMissing) {
   EXPECT_FALSE(family.hasGlyph(kHan, EpdFontFamily::REGULAR));
 }
 
+// Layout asks this of every character outside ASCII (BackupFont.h): a lookup in the store or the cmap, no outline
+// drawn.
+TEST_F(TtfFontNotdefTest, AskingWhetherItHasACharacterDrawsNothing) {
+  const auto font = openOnly(kTrueTypeWithoutReplacement);
+  ASSERT_NE(nullptr, font);
+  const EpdFontFamily family(font->font(0), font->font(1), font->font(2), font->font(3));
+  const uint32_t renders = font->renders();
+  for (int round = 0; round < 2; ++round) {  // the second finds what the first left in the store
+    EXPECT_TRUE(family.hasGlyph('A', EpdFontFamily::REGULAR));
+    EXPECT_FALSE(family.hasGlyph(kHan, EpdFontFamily::REGULAR));
+    EXPECT_TRUE(family.hasGlyph(REPLACEMENT_GLYPH, EpdFontFamily::REGULAR));  // its .notdef, which always draws
+    EXPECT_TRUE(family.hasGlyph(0x200D, EpdFontFamily::REGULAR));             // invisible in every font
+  }
+  EXPECT_EQ(renders, font->renders());
+  // The answers are the lookup's own, before and after the glyph is in the store.
+  EXPECT_NE(nullptr, font->glyph(kRegular, 'A'));
+  EXPECT_EQ(nullptr, font->glyph(kRegular, kHan));
+  EXPECT_EQ(renders + 1, font->renders());
+  EXPECT_TRUE(family.hasGlyph('A', EpdFontFamily::REGULAR));
+  EXPECT_FALSE(family.hasGlyph(kHan, EpdFontFamily::REGULAR));
+  EXPECT_EQ(renders + 1, font->renders());
+}
+
 // A close relative comes before the box: a transcription stays readable (GlyphFallback.h).
 TEST_F(TtfFontNotdefTest, ALookalikeComesBeforeTheNotdef) {
   useBuiltFont(boxedFont());

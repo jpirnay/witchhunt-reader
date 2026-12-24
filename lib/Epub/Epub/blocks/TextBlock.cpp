@@ -45,14 +45,15 @@ size_t glyphRecordBytes(const uint8_t* records, const uint16_t count, const size
 bool knownKind(const uint8_t kind) {
   return kind == static_cast<uint8_t>(TextBlock::AnnotationKind::Ruby) ||
          kind == static_cast<uint8_t>(TextBlock::AnnotationKind::Emphasis) ||
-         kind == static_cast<uint8_t>(TextBlock::AnnotationKind::Combine);
+         kind == static_cast<uint8_t>(TextBlock::AnnotationKind::Combine) ||
+         kind == static_cast<uint8_t>(TextBlock::AnnotationKind::Frame);
 }
 
 // Whether one of the `count` records at `record` is drawn in the band above the line: a ruby or an emphasis run. A
 // combined word is drawn in its own cell.
 bool anyBandRecord(const uint8_t* record, const uint16_t count) {
   for (uint16_t j = 0; j < count; j++, record += kAnnotationRecordBytes) {
-    if (record[8] != static_cast<uint8_t>(TextBlock::AnnotationKind::Combine)) return true;
+    if (TextBlock::drawnInBand(static_cast<TextBlock::AnnotationKind>(record[8]))) return true;
   }
   return false;
 }
@@ -1124,6 +1125,25 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
         rawBefore += raw;
       }
     }
+  }
+
+  // The frames around inline code, as MdReaderActivity::drawSpanAt draws them: from kFrameTop px under the top of the
+  // run's tallest word to kFrameBelow px into the next line, above its tallest glyphs. In the black-and-white pass
+  // alone, as a PageBox is drawn, and not in the font cache's scan, which is no drawing.
+  constexpr int kFrameTop = 3;
+  constexpr int kFrameBelow = 2;
+  constexpr int kFrameRadius = 4;
+  if (annotations == 0 || scanning || renderer.getRenderMode() != GfxRenderer::BW) return;
+  for (uint16_t k = 0; k < annotations; k++) {
+    const Annotation a = annotation(k);
+    if (a.kind != AnnotationKind::Frame) continue;
+    uint8_t pct = 0;
+    for (uint16_t w = a.firstWord; w < a.firstWord + a.wordCount; w++) pct = std::max(pct, wordSizePct(w));
+    const TextScale scale = blockScale * TextScale::percent(pct);
+    const int height =
+        scale.isOne() ? renderer.getLineHeight(effFontId) : renderer.getLineHeightScaled(effFontId, scale);
+    const int top = baseline - lineAscenderFor(renderer, effFontId, blockScale, pct) + kFrameTop;
+    renderer.drawRoundedRect(x + a.x, top, a.width, height - kFrameTop + kFrameBelow, 1, kFrameRadius, true);
   }
 }
 

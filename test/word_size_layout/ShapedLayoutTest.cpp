@@ -511,8 +511,9 @@ TEST_F(ShapedLayout, AFaceRefusedForAStyleOfLatinWordsLatchesNothing) {
 TEST_F(ShapedLayout, ACandidateThatCannotBeShapedLatches) {
   // Ruling 2: every run laid out as code points because it could not be shaped latches, a forced split's candidate
   // too, though no split follows it. हिन्दी is shaped and kept by the first pass; the second, short of memory, measures
-  // its one candidate (हि-) as code points, 30 px, which the 25 px column cannot hold.
-  constexpr int kColumn = 25;
+  // its one candidate as code points, 30 px with its hyphen (हि-) and 20 px cut at the line's edge without one, which
+  // the 15 px column cannot hold.
+  constexpr int kColumn = 15;
   ASSERT_GT(shapedPx(kHindi), kColumn);
   BuildArena arena(64);
   ASSERT_TRUE(arena.valid());
@@ -1105,6 +1106,51 @@ TEST_F(ShapedLine, AnEmphasisRunCoversThePiecesOfItsTokens) {
   EXPECT_EQ(TextBlock::AnnotationKind::Emphasis, run.kind);
   EXPECT_EQ(2, run.firstWord);
   EXPECT_EQ(2, run.wordCount);
+}
+
+TEST_F(ShapedLine, AFrameCoversThePiecesOfItsTokens) {
+  // Inline code after a token of two pieces: its frame starts at the line's third word, 4 px left of it, and ends 4 px
+  // after its second piece.
+  ParsedText text(false, false, noIndentStyle());
+  text.addWord(kHindi + kComma, EpdFontFamily::REGULAR);
+  text.addWord(kHindi + kComma, EpdFontFamily::REGULAR, false, false, 100, 0, 0, 0, 0, false,
+               TokenBoundary::CodeRun::Start);
+  text.addWord(kPatrika, EpdFontFamily::REGULAR);
+  const Lines lines = layOut(text, renderer, 400);
+  ASSERT_EQ(1u, lines.size());
+  const TextBlock& line = *lines[0];
+  ASSERT_EQ(5u, line.wordCount());
+  ASSERT_EQ(1u, line.annotationCount());
+  const TextBlock::Annotation frame = line.annotation(0);
+  EXPECT_EQ(TextBlock::AnnotationKind::Frame, frame.kind);
+  EXPECT_EQ(2, frame.firstWord);
+  EXPECT_EQ(2, frame.wordCount);
+  EXPECT_EQ(line.wordXpos(2) - 4, frame.x);
+  EXPECT_EQ(shapedPx(kHindi) + kGlyph + 8, frame.width);
+  EXPECT_EQ(frame.x + frame.width + kSpace, line.wordXpos(4));
+}
+
+TEST_F(ShapedLine, CodeIsNotMergedWithTheWordItIsGluedTo) {
+  // Glued tokens of one style are shaped as one word; a frame begins between these two.
+  ParsedText plain(false, false, noIndentStyle());
+  plain.addWord(kHindi, EpdFontFamily::REGULAR);
+  plain.addWord(kPatrika, EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true);
+  const Lines merged = layOut(plain, renderer, 400);
+  ASSERT_EQ(1u, merged.size());
+  ASSERT_EQ(1u, merged[0]->wordCount());
+
+  ParsedText text(false, false, noIndentStyle());
+  text.addWord(kHindi, EpdFontFamily::REGULAR);
+  text.addWord(kPatrika, EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true, 100, 0, 0, 0, 0, false,
+               TokenBoundary::CodeRun::Start);
+  const Lines lines = layOut(text, renderer, 400);
+  ASSERT_EQ(1u, lines.size());
+  const TextBlock& line = *lines[0];
+  ASSERT_EQ(2u, line.wordCount());
+  ASSERT_EQ(1u, line.annotationCount());
+  EXPECT_EQ(1, line.annotation(0).firstWord);
+  EXPECT_EQ(shapedPx(kHindi), line.annotation(0).x);
+  EXPECT_EQ(shapedPx(kPatrika) + 8, line.annotation(0).width);
 }
 
 TEST_F(ShapedLine, ARubyCoversThePiecesOfItsBase) {

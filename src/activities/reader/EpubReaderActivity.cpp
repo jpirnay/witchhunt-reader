@@ -126,6 +126,7 @@
 // Defined further down (near the other font helpers); declared here because
 // buildRenderParams() above it needs the ladder.
 static FontSizeLadder buildReaderFontSizeLadder(int bodyFontId);
+static int32_t backupFontFor(int bodyFontId, FontSizeLadder& sizes);
 static void buildBookFontFamilies(BlockFontFamilies& families, const std::string& cachePath, int bodyFontId,
                                   uint8_t pointSize);
 
@@ -903,6 +904,7 @@ void EpubReaderActivity::onExit() {
   Activity::onExit();
   // The live bars and the footnote sheet go with the reader, their result unused but for what they show as changed.
   // ActivityManager holds the render lock here.
+  const auto owedLayout = owedLiveLayout();  // stored below: until then the page on screen is drawn with the old one
   applyLiveBarsToggles();
   dismissLiveBars();
   dismissLiveNote();
@@ -988,6 +990,11 @@ void EpubReaderActivity::onExit() {
 
   // A reader left before its first page was up (Back during the open, a sleep) still lists the book.
   openBookkeeping_.writeIfOwed();
+  // The next open lays the book out with it, and lands on the text saved above.
+  if (owedLayout && epub) {
+    storeReaderLayout(owedLayout->values, owedLayout->thisBookOnly);
+    renderer.setTextDarkness(SETTINGS.textDarkness);
+  }
   saveOwedSettings();
   APP_STATE.readerActivityLoadCount = 0;
   const uint32_t readerExitSaveHeap = esp_get_free_heap_size();
@@ -1737,6 +1744,8 @@ Section::BuildParams EpubReaderActivity::makeSectionBuildParams() const {
         bookFontSizeOverride >= 0 ? static_cast<uint8_t>(bookFontSizeOverride) : SETTINGS.fontPointSize);
     p.fontFamilies = &bookFontFamilies_;
   }
+  p.backupFontId = backupFontFor(p.fontId, backupFontSizes_);
+  p.backupFontSizes = &backupFontSizes_;
   return p;
 }
 
@@ -1763,6 +1772,7 @@ bool EpubReaderActivity::adoptBuiltBodySize(const Section& built) {
 
 void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& activity,
                                                 ActivityResultHandler resultHandler) {
+  const auto owedLayout = owedLiveLayout();
   {
     RenderLock lock(*this);
     // Another screen opens over the live bars (a global action, the light drawer): they come down without their result
@@ -1772,6 +1782,8 @@ void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& acti
     dismissLiveNote();
     prepareForOverlay(activity ? activity->getName().c_str() : "<null>");
   }
+  // As when the bars close and then open a screen (onReaderBarsClosed). True: the book opens again, without the screen.
+  if (owedLayout && applyReaderLayout(owedLayout->values, owedLayout->thisBookOnly)) return;
   saveOwedSettings();  // loop() does not run under the screen, which may end in a restart (a Wi-Fi session's)
   // What prepareForOverlay() dropped can be staged again before the screen covers the page: the push waits for the end
   // of this loop pass (navigation is queued), and the reader runs until then. Opened by an action dispatched from
@@ -4557,6 +4569,17 @@ static void buildBookFontFamilies(BlockFontFamilies& families, const std::string
       families.add(book->accents[n], accentId, ladder);
     }
   }
+}
+
+// Where a chapter draws the characters its font from the card lacks (BackupFont): the built-in Noto Sans, which has the
+// most of the two built-in families, at the size nearest the body's, unscaled, with its sizes. 0 for a built-in body:
+// none. Deterministic from the body font, as the ladders are.
+static int32_t backupFontFor(const int bodyFontId, FontSizeLadder& sizes) {
+  const uint8_t points = sdFontSystem.pointSizeOf(bodyFontId);
+  if (points == 0) return 0;
+  const auto rung = CrossPointSettings::builtinRungForPoints(points);
+  sizes = builtinFontSizeLadder(CrossPointSettings::NOTOSANS, CrossPointSettings::fontSizePoints(rung));
+  return CrossPointSettings::getBuiltinReaderFontId(CrossPointSettings::NOTOSANS, rung);
 }
 
 // navTarget is the anchor a section (re)build resolves into. It used to be written only when a
@@ -9359,6 +9382,9 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
     buildBookFontFamilies(*fontFamilies, epub->getCachePath(), effectiveFontId, effectiveFontSize);
     p.fontFamilies = fontFamilies.get();
   }
+  FontSizeLadder backupFontSizes;
+  p.backupFontId = backupFontFor(effectiveFontId, backupFontSizes);
+  p.backupFontSizes = &backupFontSizes;
   if (!section->loadSectionFile(p)) {
     LOG_DBG("SLP", "EPUB: section cache not found for spine %d, rebuilding", spineIndex);
     if (!section->createSectionFile(p, nullptr, /*skipEviction=*/false)) {
@@ -9689,6 +9715,11 @@ void EpubReaderActivity::closeLiveBars() {
   // The key or the tap that closed them is not the page's.
   buttonEvents.drain();
   onReaderBarsClosed(ActivityResult(result));
+}
+
+std::optional<EpubReaderActivity::OwedLayout> EpubReaderActivity::owedLiveLayout() const {
+  if (!liveBarsOpen() || !(liveLayoutOwed_ || liveBars_->fontOwed())) return std::nullopt;
+  return OwedLayout{liveBars_->shownLayoutValues(), liveBars_->layoutIsThisBooks()};
 }
 
 void EpubReaderActivity::applyLiveBarsToggles() {
@@ -10173,6 +10204,18 @@ void EpubReaderActivity::setBookOverrides(const BookReaderOverrides& overrides) 
 bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, const bool thisBookOnly) {
   if (!epub) return false;
   const ReaderLayoutValues before = effectiveLayoutValues();
+  storeReaderLayout(values, thisBookOnly);
+  const ReaderLayoutValues after = effectiveLayoutValues();
+  if (after.textDarkness != before.textDarkness) renderer.setTextDarkness(after.textDarkness);
+  const bool relaid = ReaderLayout::laysOutDifferently(before, after);
+  // Only a page laid out alone under the bars goes up before its settings are saved (relayoutWithChangedSettings).
+  if (!relaid || !liveBarsOpen()) saveOwedSettings();
+  if (relaid && relayoutWithChangedSettings(&before)) return true;
+  requestUpdate();
+  return false;
+}
+
+void EpubReaderActivity::storeReaderLayout(const ReaderLayoutValues& values, const bool thisBookOnly) {
   BookReaderOverrides next = bookOverrides();
   // The book's own value, or none: the setting then decides.
   const auto own = [thisBookOnly](int8_t& field, const int value) {
@@ -10216,14 +10259,6 @@ bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, con
           static_cast<unsigned>(values.marginHorizontal));
   setBookOverrides(next);
   RECENT_BOOKS.setReaderOverrides(epub->getPath(), bookOverrides());
-  const ReaderLayoutValues after = effectiveLayoutValues();
-  if (after.textDarkness != before.textDarkness) renderer.setTextDarkness(after.textDarkness);
-  const bool relaid = ReaderLayout::laysOutDifferently(before, after);
-  // Only a page laid out alone under the bars goes up before its settings are saved (relayoutWithChangedSettings).
-  if (!relaid || !liveBarsOpen()) saveOwedSettings();
-  if (relaid && relayoutWithChangedSettings(&before)) return true;
-  requestUpdate();
-  return false;
 }
 
 void EpubReaderActivity::saveSettingsOncePageIsUp() {
@@ -10344,7 +10379,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
         RenderLock lock(*this);
         if (section && section->pageCount > 0) {
           const int curTocIndex = section->getTocIndexForPage(section->currentPage);
-          const int nextTocIndex = forward ? curTocIndex + 1 : curTocIndex - 1;
+          const int nextTocIndex = forward ? section->tocIndexAfter(curTocIndex) : section->tocIndexBefore(curTocIndex);
           if (curTocIndex < 0) {
             navTarget = NavigationTarget::makePage(0);
             currentSpineIndex = forward ? currentSpineIndex + 1 : currentSpineIndex - 1;

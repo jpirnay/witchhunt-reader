@@ -41,7 +41,11 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 142;  // v142: a vertical Chinese line keeps its ColumnMarks (Mainland in
+constexpr uint8_t SECTION_FILE_VERSION = 144;  // v144: the header records codeStyle; Frame annotations
+                                               // v143: a grid cell's first line takes no indent, and a word
+                                               // that no regular break fits is cut at the line's edge;
+                                               // one wider than its line stays split at a page's foot
+                                               // v142: a vertical Chinese line keeps its ColumnMarks (Mainland in
                                                // the word count's bit 14), its ：；！？ a full em; a bare zh
                                                // book's columns are set as Traditional Chinese
                                                // v141: Book's Style indents a Chinese paragraph by two ems where the
@@ -272,7 +276,8 @@ constexpr uint32_t kEmbeddedStyle = kHyphenationEnabled + sizeof(bool);
 constexpr uint32_t kBionicReadingEnabled = kEmbeddedStyle + sizeof(bool);
 constexpr uint32_t kImageRendering = kBionicReadingEnabled + sizeof(bool);
 constexpr uint32_t kVerticalText = kImageRendering + sizeof(uint8_t);
-constexpr uint32_t kParseComplete = kVerticalText + sizeof(uint8_t);
+constexpr uint32_t kCodeStyle = kVerticalText + sizeof(uint8_t);
+constexpr uint32_t kParseComplete = kCodeStyle + sizeof(bool);
 constexpr uint32_t kPageCount = kParseComplete + sizeof(bool);
 constexpr uint32_t kPageLut = kPageCount + sizeof(uint16_t);
 constexpr uint32_t kAnchorMap = kPageLut + sizeof(uint32_t);
@@ -572,12 +577,13 @@ void Section::becomeCarried(const BuildParams& p) {
 }
 
 uint32_t Section::calculatePropertyHash(const BuildParams& p) {
-  uint8_t buffer[104];
+  uint8_t buffer[108];
   static_assert(sizeof(buffer) >= 23 + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint16_t) +
                                       BlockFontFamilies::kMaxFamilies * 3 * sizeof(int32_t) + sizeof(uint8_t) +
-                                      sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t),
+                                      sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(int32_t) +
+                                      sizeof(bool),
                 "the settings (23 B), Book's style line spacing, every family, the vertical request, the "
-                "hyphenation patterns, the body size and the paragraph indent fit");
+                "hyphenation patterns, the body size, the paragraph indent, the backup font and the code style fit");
   size_t offset = 0;
 
   auto append = [&](const void* ptr, size_t size) {
@@ -637,6 +643,14 @@ uint32_t Section::calculatePropertyHash(const BuildParams& p) {
   // Only when the reader chose one: Book's Style, the default, keeps the key every chapter had before the setting.
   if (p.paragraphIndent != static_cast<uint8_t>(ParagraphIndent::FromBook)) {
     append(&p.paragraphIndent, sizeof(p.paragraphIndent));
+  }
+  // Only when there is one: a book in a built-in font keeps its key. One in a font from the card is laid out again.
+  if (p.backupFontId != 0) {
+    append(&p.backupFontId, sizeof(p.backupFontId));
+  }
+  // Only when on: a layout without it keeps its key.
+  if (p.codeStyle) {
+    append(&p.codeStyle, sizeof(p.codeStyle));
   }
 
   return fnv1a(buffer, offset);
@@ -870,7 +884,7 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
                                      const uint16_t viewportWidth, const uint16_t viewportHeight,
                                      const bool hyphenationEnabled, const bool embeddedStyle,
                                      const bool bionicReadingEnabled, const uint8_t imageRendering,
-                                     const VerticalText verticalText) {
+                                     const VerticalText verticalText, const bool codeStyle) {
   if (!file) {
     LOG_DBG("SCT", "File not open for writing header");
     return;
@@ -880,8 +894,8 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
                                      sizeof(extraParagraphSpacing) + sizeof(paragraphAlignment) +
                                      sizeof(viewportWidth) + sizeof(viewportHeight) + sizeof(hyphenationEnabled) +
                                      sizeof(embeddedStyle) + sizeof(bionicReadingEnabled) + sizeof(imageRendering) +
-                                     sizeof(verticalTextByte) + sizeof(bool) + sizeof(pageCount) + sizeof(uint32_t) +
-                                     sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
+                                     sizeof(verticalTextByte) + sizeof(codeStyle) + sizeof(bool) + sizeof(pageCount) +
+                                     sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
                 "Header size mismatch");
   serialization::writePod(file, SECTION_FILE_VERSION);
   serialization::writePod(file, fontId);
@@ -895,6 +909,7 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
   serialization::writePod(file, bionicReadingEnabled);
   serialization::writePod(file, imageRendering);
   serialization::writePod(file, verticalTextByte);
+  serialization::writePod(file, codeStyle);
   serialization::writePod(file, false);      // Placeholder for the status byte (patched later)
   serialization::writePod(file, pageCount);  // Placeholder for page count (will be initially 0, patched later)
   serialization::writePod(file, static_cast<uint32_t>(0));  // Placeholder for LUT offset (patched later)
@@ -980,6 +995,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
     bool fileBionicReadingEnabled;
     uint8_t fileImageRendering;
     uint8_t fileVerticalText;
+    bool fileCodeStyle;
     uint8_t fileStatus;
     serialization::readPod(file, fileFontId);
     serialization::readPod(file, fileLineCompression);
@@ -992,6 +1008,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
     serialization::readPod(file, fileBionicReadingEnabled);
     serialization::readPod(file, fileImageRendering);
     serialization::readPod(file, fileVerticalText);
+    serialization::readPod(file, fileCodeStyle);
     serialization::readPod(file, fileStatus);
 
     const bool embeddedStyleMatches =
@@ -1001,7 +1018,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
         p.viewportWidth != fileViewportWidth || p.viewportHeight != fileViewportHeight ||
         p.hyphenationEnabled != fileHyphenationEnabled || !embeddedStyleMatches ||
         p.bionicReadingEnabled != fileBionicReadingEnabled || p.imageRendering != fileImageRendering ||
-        static_cast<uint8_t>(p.verticalText) != fileVerticalText) {
+        static_cast<uint8_t>(p.verticalText) != fileVerticalText || p.codeStyle != fileCodeStyle) {
       LOG_ERR("SCT", "Deserialization failed: Parameters do not match");
       return refuse();
     }
@@ -1648,7 +1665,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   }
   writeSectionFileHeader(p.fontId, p.lineCompression, p.extraParagraphSpacing, p.paragraphAlignment, p.viewportWidth,
                          p.viewportHeight, p.hyphenationEnabled, p.embeddedStyle, p.bionicReadingEnabled,
-                         p.imageRendering, p.verticalText);
+                         p.imageRendering, p.verticalText, p.codeStyle);
   st.lut.clear();
   // One u32 per page, appended by the completePageFn below across the whole parse. Pre-sized for
   // the same reason as the parser's paragraph LUT — see estimatePagesForSpine and
@@ -1762,9 +1779,11 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   st.visitor->setFontSizeLadder(p.fontSizeLadder);
   st.visitor->setBookLineHeight(p.bookLineHeightFloor, p.lineHeightEmPx);
   st.visitor->setWidowOrphanControl(p.widowOrphanControl);
+  st.visitor->setCodeStyle(p.codeStyle);
   st.visitor->setParagraphIndent(p.paragraphIndent);
   if (p.embeddedStyle) st.visitor->setBodySizePct(p.bodySizePct);
   if (p.embeddedStyle && p.fontFamilies) st.visitor->setFontFamilies(*p.fontFamilies);
+  if (p.backupFontId != 0 && p.backupFontSizes) st.visitor->setBackupFont(p.backupFontId, *p.backupFontSizes);
   // Anchors stream to SD as they are found rather than accumulating in the parser; the
   // finalizer below copies the spill into the section file's anchor map. Set before setup(),
   // which is where the parser opens it.
@@ -3201,9 +3220,12 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
     }
   }
 
-  // Defensive sort in case TOC entries are out of document order in a malformed epub
-  std::sort(tocBoundaries.begin(), tocBoundaries.end(),
-            [](const TocBoundary& a, const TocBoundary& b) { return a.startPage < b.startPage; });
+  // By page, defensively, in case TOC entries are out of document order in a malformed epub. Entries that share a page
+  // stay in TOC order, which std::sort does not see to by itself: getTocIndexForPage answers with the last of them, and
+  // the section jumps step from that one.
+  std::sort(tocBoundaries.begin(), tocBoundaries.end(), [](const TocBoundary& a, const TocBoundary& b) {
+    return a.startPage != b.startPage ? a.startPage < b.startPage : a.tocIndex < b.tocIndex;
+  });
 }
 
 void Section::ensurePageBreakLabels() const {
@@ -3274,6 +3296,32 @@ std::optional<int> Section::getPageForTocIndex(const int tocIndex) const {
     }
   }
   return std::nullopt;
+}
+
+int Section::tocIndexBefore(const int tocIndex) const {
+  if (const auto page = getPageForTocIndex(tocIndex)) {
+    // The first entry on its page; the one before it is the last on an earlier page.
+    const auto it = std::lower_bound(tocBoundaries.begin(), tocBoundaries.end(), *page,
+                                     [](const TocBoundary& boundary, const int p) { return boundary.startPage < p; });
+    if (it != tocBoundaries.begin()) return std::prev(it)->tocIndex;
+  }
+  return epub->getTocIndexForSpineIndex(spineIndex) - 1;
+}
+
+int Section::tocIndexAfter(const int tocIndex) const {
+  int next = tocIndex + 1;
+  // In the boundaries' order `tocIndex` is the last entry on its page.
+  if (!tocBoundaries.empty()) return next;
+  // Without boundaries it is the first entry of its file, and those after it that have no anchor ("Part One" and
+  // "Chapter 1", both the whole file) start at page 0 with it: a step to one of them moves nothing. An anchored entry
+  // here is one whose page is not known, as while the section builds. It is not passed: that would skip its text.
+  const int tocCount = epub->getTocItemsCount();
+  const int fileOfEntry = epub->getTocItem(tocIndex).spineIndex;
+  for (; next < tocCount; ++next) {
+    const auto entry = epub->getTocItem(next);
+    if (entry.spineIndex != fileOfEntry || !entry.anchor.empty()) break;
+  }
+  return next;
 }
 
 std::optional<Section::TocPageRange> Section::getPageRangeForTocIndex(const int tocIndex) const {

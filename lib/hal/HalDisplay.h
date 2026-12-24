@@ -414,6 +414,8 @@ class HalDisplay {
   // has a bus of its own (nothing to hand over: HalCapabilities::decodesThroughRefresh covers those). The T5S3's panel
   // has no BUSY pin and a bus of its own, but a task that clocks the waveform out: waitRefreshOffBus asks that task.
   // T5S3, 2026-12-24, a first open: a 67-page chapter laid out in 4.78 s, not 6.78-6.87 s, its section file identical.
+  // The EEGO A4's card has an SPI bus of its own as well, but takes the same lock (HalStorage's StorageLock), so it
+  // counts here.
   bool refreshLeavesBusToCard() const;
   // Whether the card can be read while a refresh started with triggerDisplay() runs, by a caller that touches no
   // display method (nor the frame buffers) until it lets the refresh finish: any display call finishes it first, under
@@ -426,8 +428,9 @@ class HalDisplay {
   bool cardReadableDuringRefresh() const;
   // Sleeps until the pending refresh's waveform has ended, and the settle its driver keeps after it (the X3's 200 ms
   // after a HALF or a full sync), WITHOUT the bus lock every other display entry point takes, so that the card can be
-  // read meanwhile. Only where refreshLeavesBusToCard(). The finish is still owed: completeDisplay() next, which takes
-  // the lock and finds the waveform over and the settle spent. Returns at once with nothing pending.
+  // read meanwhile. A refresh of two waveforms (the EEGO A4's clean page, then its gray) has its second one started and
+  // waited for the same way. Only where refreshLeavesBusToCard(). The finish is still owed: completeDisplay() next,
+  // which takes the lock and finds the waveform over and the settle spent. Returns at once with nothing pending.
   void waitRefreshOffBus();
 
   // Runtime geometry passthrough

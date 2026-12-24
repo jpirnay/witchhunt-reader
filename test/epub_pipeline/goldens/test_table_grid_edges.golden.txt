@@ -58,39 +58,39 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Header
-      W x=78 s=0 z=100 t=left
+      W x=0 s=0 z=100 t=Header
+      W x=60 s=0 z=100 t=left
     CELL 1 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Header
-      W x=78 s=0 z=100 t=right
+      W x=0 s=0 z=100 t=Header
+      W x=60 s=0 z=100 t=right
   TABLE y=226 x=0 w=460 h=71 cols=3 border=1 rows=2
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Body
-      W x=61 s=0 z=100 t=one
+      W x=0 s=0 z=100 t=Body
+      W x=43 s=0 z=100 t=one
     CELL 1 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Body
-      W x=61 s=0 z=100 t=two
+      W x=0 s=0 z=100 t=Body
+      W x=43 s=0 z=100 t=two
     CELL 2 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Body
-      W x=61 s=0 z=100 t=three
+      W x=0 s=0 z=100 t=Body
+      W x=43 s=0 z=100 t=three
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Body
-      W x=61 s=0 z=100 t=four
+      W x=0 s=0 z=100 t=Body
+      W x=43 s=0 z=100 t=four
     CELL 1 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Body
-      W x=61 s=0 z=100 t=five
+      W x=0 s=0 z=100 t=Body
+      W x=43 s=0 z=100 t=five
     CELL 2 hdr=0 span=1 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Body
-      W x=61 s=0 z=100 t=six
+      W x=0 s=0 z=100 t=Body
+      W x=43 s=0 z=100 t=six
   LINE y=298 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=18 s=0 z=100 t=Text
    W x=60 s=0 z=100 t=after
@@ -139,37 +139,37 @@ SPINE 1 href=OEBPS/chapter2.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Alpha
+      W x=0 s=0 z=100 t=Alpha
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Beta
+      W x=0 s=0 z=100 t=Beta
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Gamma
+      W x=0 s=0 z=100 t=Gamma
    ROW h=58 hdr=0 cells=1
     CELL 0 hdr=0 span=3 lines=2
      LN words=9
-      W x=18 s=0 z=100 t=A
-      W x=32 s=0 z=100 t=single
-      W x=93 s=0 z=100 t=cell
-      W x=133 s=0 z=100 t=spanning
-      W x=216 s=0 z=100 t=all
-      W x=252 s=0 z=100 t=three
-      W x=306 s=0 z=100 t=columns
-      W x=381 s=0 z=100 t=of
-      W x=409 s=0 z=100 t=this
+      W x=0 s=0 z=100 t=A
+      W x=16 s=0 z=100 t=single
+      W x=79 s=0 z=100 t=cell
+      W x=121 s=0 z=100 t=spanning
+      W x=206 s=0 z=100 t=all
+      W x=244 s=0 z=100 t=three
+      W x=300 s=0 z=100 t=columns
+      W x=377 s=0 z=100 t=of
+      W x=407 s=0 z=100 t=this
      LN words=1
       W x=0 s=0 z=100 t=table.
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Delta
+      W x=0 s=0 z=100 t=Delta
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Epsilon
+      W x=0 s=0 z=100 t=Epsilon
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Zeta
+      W x=0 s=0 z=100 t=Zeta
   LINE y=259 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=Closing
    W x=92 s=0 z=100 t=text.
@@ -325,28 +325,28 @@ SPINE 2 href=OEBPS/chapter3.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=d0
+      W x=0 s=0 z=100 t=d0
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=d1
+      W x=0 s=0 z=100 t=d1
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=d2
+      W x=0 s=0 z=100 t=d2
     CELL 3 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=d3
+      W x=0 s=0 z=100 t=d3
     CELL 4 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=d4
+      W x=0 s=0 z=100 t=d4
     CELL 5 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=d5
+      W x=0 s=0 z=100 t=d5
     CELL 6 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=d6
+      W x=0 s=0 z=100 t=d6
     CELL 7 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=d7
+      W x=0 s=0 z=100 t=d7
  PAGE 1 elements=1 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=Closing
@@ -470,28 +470,28 @@ SPINE 3 href=OEBPS/chapter4.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=e0
+      W x=0 s=0 z=100 t=e0
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=e1
+      W x=0 s=0 z=100 t=e1
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=e2
+      W x=0 s=0 z=100 t=e2
     CELL 3 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=e3
+      W x=0 s=0 z=100 t=e3
     CELL 4 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=e4
+      W x=0 s=0 z=100 t=e4
     CELL 5 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=e5
+      W x=0 s=0 z=100 t=e5
     CELL 6 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=e6
+      W x=0 s=0 z=100 t=e6
     CELL 7 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=e7
+      W x=0 s=0 z=100 t=e7
   LINE y=611 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=Closing
    W x=92 s=0 z=100 t=text.
@@ -531,427 +531,427 @@ SPINE 4 href=OEBPS/chapter5.xhtml pages=4 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left00
+      W x=0 s=0 z=100 t=Left00
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right00
+      W x=0 s=0 z=100 t=Right00
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left01
+      W x=0 s=0 z=100 t=Left01
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right01
+      W x=0 s=0 z=100 t=Right01
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left02
+      W x=0 s=0 z=100 t=Left02
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right02
+      W x=0 s=0 z=100 t=Right02
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left03
+      W x=0 s=0 z=100 t=Left03
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right03
+      W x=0 s=0 z=100 t=Right03
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left04
+      W x=0 s=0 z=100 t=Left04
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right04
+      W x=0 s=0 z=100 t=Right04
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left05
+      W x=0 s=0 z=100 t=Left05
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right05
+      W x=0 s=0 z=100 t=Right05
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left06
+      W x=0 s=0 z=100 t=Left06
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right06
+      W x=0 s=0 z=100 t=Right06
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left07
+      W x=0 s=0 z=100 t=Left07
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right07
+      W x=0 s=0 z=100 t=Right07
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left08
+      W x=0 s=0 z=100 t=Left08
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right08
+      W x=0 s=0 z=100 t=Right08
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left09
+      W x=0 s=0 z=100 t=Left09
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right09
+      W x=0 s=0 z=100 t=Right09
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left10
+      W x=0 s=0 z=100 t=Left10
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right10
+      W x=0 s=0 z=100 t=Right10
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left11
+      W x=0 s=0 z=100 t=Left11
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right11
+      W x=0 s=0 z=100 t=Right11
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left12
+      W x=0 s=0 z=100 t=Left12
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right12
+      W x=0 s=0 z=100 t=Right12
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left13
+      W x=0 s=0 z=100 t=Left13
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right13
+      W x=0 s=0 z=100 t=Right13
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left14
+      W x=0 s=0 z=100 t=Left14
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right14
+      W x=0 s=0 z=100 t=Right14
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left15
+      W x=0 s=0 z=100 t=Left15
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right15
+      W x=0 s=0 z=100 t=Right15
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left16
+      W x=0 s=0 z=100 t=Left16
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right16
+      W x=0 s=0 z=100 t=Right16
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left17
+      W x=0 s=0 z=100 t=Left17
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right17
+      W x=0 s=0 z=100 t=Right17
  PAGE 1 elements=1 footnotes=0
   TABLE y=0 x=0 w=460 h=736 cols=2 border=1 rows=21
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left18
+      W x=0 s=0 z=100 t=Left18
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right18
+      W x=0 s=0 z=100 t=Right18
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left19
+      W x=0 s=0 z=100 t=Left19
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right19
+      W x=0 s=0 z=100 t=Right19
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left20
+      W x=0 s=0 z=100 t=Left20
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right20
+      W x=0 s=0 z=100 t=Right20
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left21
+      W x=0 s=0 z=100 t=Left21
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right21
+      W x=0 s=0 z=100 t=Right21
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left22
+      W x=0 s=0 z=100 t=Left22
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right22
+      W x=0 s=0 z=100 t=Right22
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left23
+      W x=0 s=0 z=100 t=Left23
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right23
+      W x=0 s=0 z=100 t=Right23
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left24
+      W x=0 s=0 z=100 t=Left24
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right24
+      W x=0 s=0 z=100 t=Right24
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left25
+      W x=0 s=0 z=100 t=Left25
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right25
+      W x=0 s=0 z=100 t=Right25
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left26
+      W x=0 s=0 z=100 t=Left26
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right26
+      W x=0 s=0 z=100 t=Right26
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left27
+      W x=0 s=0 z=100 t=Left27
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right27
+      W x=0 s=0 z=100 t=Right27
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left28
+      W x=0 s=0 z=100 t=Left28
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right28
+      W x=0 s=0 z=100 t=Right28
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left29
+      W x=0 s=0 z=100 t=Left29
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right29
+      W x=0 s=0 z=100 t=Right29
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left30
+      W x=0 s=0 z=100 t=Left30
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right30
+      W x=0 s=0 z=100 t=Right30
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left31
+      W x=0 s=0 z=100 t=Left31
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right31
+      W x=0 s=0 z=100 t=Right31
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left32
+      W x=0 s=0 z=100 t=Left32
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right32
+      W x=0 s=0 z=100 t=Right32
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left33
+      W x=0 s=0 z=100 t=Left33
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right33
+      W x=0 s=0 z=100 t=Right33
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left34
+      W x=0 s=0 z=100 t=Left34
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right34
+      W x=0 s=0 z=100 t=Right34
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left35
+      W x=0 s=0 z=100 t=Left35
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right35
+      W x=0 s=0 z=100 t=Right35
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left36
+      W x=0 s=0 z=100 t=Left36
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right36
+      W x=0 s=0 z=100 t=Right36
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left37
+      W x=0 s=0 z=100 t=Left37
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right37
+      W x=0 s=0 z=100 t=Right37
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left38
+      W x=0 s=0 z=100 t=Left38
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right38
+      W x=0 s=0 z=100 t=Right38
  PAGE 2 elements=1 footnotes=0
   TABLE y=0 x=0 w=460 h=736 cols=2 border=1 rows=21
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left39
+      W x=0 s=0 z=100 t=Left39
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right39
+      W x=0 s=0 z=100 t=Right39
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left40
+      W x=0 s=0 z=100 t=Left40
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right40
+      W x=0 s=0 z=100 t=Right40
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left41
+      W x=0 s=0 z=100 t=Left41
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right41
+      W x=0 s=0 z=100 t=Right41
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left42
+      W x=0 s=0 z=100 t=Left42
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right42
+      W x=0 s=0 z=100 t=Right42
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left43
+      W x=0 s=0 z=100 t=Left43
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right43
+      W x=0 s=0 z=100 t=Right43
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left44
+      W x=0 s=0 z=100 t=Left44
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right44
+      W x=0 s=0 z=100 t=Right44
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left45
+      W x=0 s=0 z=100 t=Left45
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right45
+      W x=0 s=0 z=100 t=Right45
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left46
+      W x=0 s=0 z=100 t=Left46
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right46
+      W x=0 s=0 z=100 t=Right46
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left47
+      W x=0 s=0 z=100 t=Left47
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right47
+      W x=0 s=0 z=100 t=Right47
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left48
+      W x=0 s=0 z=100 t=Left48
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right48
+      W x=0 s=0 z=100 t=Right48
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left49
+      W x=0 s=0 z=100 t=Left49
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right49
+      W x=0 s=0 z=100 t=Right49
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left50
+      W x=0 s=0 z=100 t=Left50
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right50
+      W x=0 s=0 z=100 t=Right50
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left51
+      W x=0 s=0 z=100 t=Left51
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right51
+      W x=0 s=0 z=100 t=Right51
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left52
+      W x=0 s=0 z=100 t=Left52
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right52
+      W x=0 s=0 z=100 t=Right52
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left53
+      W x=0 s=0 z=100 t=Left53
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right53
+      W x=0 s=0 z=100 t=Right53
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left54
+      W x=0 s=0 z=100 t=Left54
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right54
+      W x=0 s=0 z=100 t=Right54
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left55
+      W x=0 s=0 z=100 t=Left55
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right55
+      W x=0 s=0 z=100 t=Right55
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left56
+      W x=0 s=0 z=100 t=Left56
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right56
+      W x=0 s=0 z=100 t=Right56
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left57
+      W x=0 s=0 z=100 t=Left57
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right57
+      W x=0 s=0 z=100 t=Right57
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left58
+      W x=0 s=0 z=100 t=Left58
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right58
+      W x=0 s=0 z=100 t=Right58
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left59
+      W x=0 s=0 z=100 t=Left59
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right59
+      W x=0 s=0 z=100 t=Right59
  PAGE 3 elements=1 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=Closing
@@ -1401,28 +1401,28 @@ SPINE 5 href=OEBPS/chapter6.xhtml pages=3 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=f0
+      W x=0 s=0 z=100 t=f0
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=f1
+      W x=0 s=0 z=100 t=f1
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=f2
+      W x=0 s=0 z=100 t=f2
     CELL 3 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=f3
+      W x=0 s=0 z=100 t=f3
     CELL 4 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=f4
+      W x=0 s=0 z=100 t=f4
     CELL 5 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=f5
+      W x=0 s=0 z=100 t=f5
     CELL 6 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=f6
+      W x=0 s=0 z=100 t=f6
     CELL 7 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=f7
+      W x=0 s=0 z=100 t=f7
   LINE y=517 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=Closing
    W x=92 s=0 z=100 t=text.
@@ -1464,57 +1464,55 @@ SPINE 6 href=OEBPS/chapter7.xhtml pages=1 truncated=0 cssFallback=0
    W x=307 s=0 z=100 t=three
    W x=361 s=0 z=100 t=and
    W x=398 s=0 z=100 t=four.
-  TABLE y=128 x=0 w=460 h=165 cols=4 border=1 rows=4
+  TABLE y=128 x=0 w=460 h=141 cols=4 border=1 rows=4
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=2 lines=1
      LN words=4
-      W x=18 s=0 z=100 t=In
-      W x=44 s=0 z=100 t=1,000
-      W x=100 s=0 z=100 t=Parts
-      W x=154 s=0 z=100 t=of
+      W x=0 s=0 z=100 t=In
+      W x=26 s=0 z=100 t=1,000
+      W x=82 s=0 z=100 t=Parts
+      W x=136 s=0 z=100 t=of
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Green
+      W x=0 s=0 z=100 t=Green
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Black
+      W x=0 s=0 z=100 t=Black
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=1 span=2 lines=1
      LN words=2
-      W x=18 s=0 z=100 t=Natural
-      W x=93 s=0 z=100 t=oil
+      W x=0 s=0 z=100 t=Natural
+      W x=75 s=0 z=100 t=oil
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=7.90
+      W x=0 s=0 z=100 t=7.90
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=0.06
+      W x=0 s=0 z=100 t=0.06
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=1 span=2 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Clorophyl
+      W x=0 s=0 z=100 t=Clorophyl
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=22.20
+      W x=0 s=0 z=100 t=22.20
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=18.14
-   ROW h=58 hdr=0 cells=4
-    CELL 0 hdr=1 span=1 lines=2
+      W x=0 s=0 z=100 t=18.14
+   ROW h=34 hdr=0 cells=4
+    CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Alka-
-     LN words=1
-      W x=0 s=0 z=100 t=loids:
+      W x=0 s=0 z=100 t=Alkaloids:
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mateina
+      W x=0 s=0 z=100 t=Mateina
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=4.50
+      W x=0 s=0 z=100 t=4.50
     CELL 3 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=4.30
-  LINE y=294 x=0 align=0 mult=1.000 hfid=0 words=2
+      W x=0 s=0 z=100 t=4.30
+  LINE y=270 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=Closing
    W x=92 s=0 z=100 t=text.
 SPINE 7 href=OEBPS/chapter8.xhtml pages=1 truncated=0 cssFallback=0
@@ -1560,34 +1558,34 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Alpha
+      W x=0 s=0 z=100 t=Alpha
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Beta
+      W x=0 s=0 z=100 t=Beta
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Gamma
+      W x=0 s=0 z=100 t=Gamma
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Delta
+      W x=0 s=0 z=100 t=Delta
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Epsilon
+      W x=0 s=0 z=100 t=Epsilon
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Zeta
+      W x=0 s=0 z=100 t=Zeta
   TABLE y=199 x=0 w=460 h=36 cols=3 border=1 rows=1
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Alpha
+      W x=0 s=0 z=100 t=Alpha
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Beta
+      W x=0 s=0 z=100 t=Beta
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Gamma
+      W x=0 s=0 z=100 t=Gamma
   LINE y=236 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=Closing
    W x=92 s=0 z=100 t=text.
@@ -1610,17 +1608,17 @@ SPINE 8 href=OEBPS/chapter9.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Alpha
+      W x=0 s=0 z=100 t=Alpha
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Beta
+      W x=0 s=0 z=100 t=Beta
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Gamma
+      W x=0 s=0 z=100 t=Gamma
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Delta
+      W x=0 s=0 z=100 t=Delta
   LINE y=160 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=18 s=0 z=100 t=PASS:
    W x=76 s=0 z=100 t=the
@@ -1683,649 +1681,649 @@ SPINE 9 href=OEBPS/chapter10.xhtml pages=4 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left
+      W x=0 s=0 z=100 t=Left
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid
+      W x=0 s=0 z=100 t=Mid
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right
+      W x=0 s=0 z=100 t=Right
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left00
+      W x=0 s=0 z=100 t=Left00
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid00
+      W x=0 s=0 z=100 t=Mid00
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right00
+      W x=0 s=0 z=100 t=Right00
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left01
+      W x=0 s=0 z=100 t=Left01
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid01
+      W x=0 s=0 z=100 t=Mid01
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right01
+      W x=0 s=0 z=100 t=Right01
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left02
+      W x=0 s=0 z=100 t=Left02
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid02
+      W x=0 s=0 z=100 t=Mid02
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right02
+      W x=0 s=0 z=100 t=Right02
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left03
+      W x=0 s=0 z=100 t=Left03
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid03
+      W x=0 s=0 z=100 t=Mid03
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right03
+      W x=0 s=0 z=100 t=Right03
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left04
+      W x=0 s=0 z=100 t=Left04
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid04
+      W x=0 s=0 z=100 t=Mid04
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right04
+      W x=0 s=0 z=100 t=Right04
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left05
+      W x=0 s=0 z=100 t=Left05
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid05
+      W x=0 s=0 z=100 t=Mid05
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right05
+      W x=0 s=0 z=100 t=Right05
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left06
+      W x=0 s=0 z=100 t=Left06
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid06
+      W x=0 s=0 z=100 t=Mid06
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right06
+      W x=0 s=0 z=100 t=Right06
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left07
+      W x=0 s=0 z=100 t=Left07
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid07
+      W x=0 s=0 z=100 t=Mid07
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right07
+      W x=0 s=0 z=100 t=Right07
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left08
+      W x=0 s=0 z=100 t=Left08
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid08
+      W x=0 s=0 z=100 t=Mid08
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right08
+      W x=0 s=0 z=100 t=Right08
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left09
+      W x=0 s=0 z=100 t=Left09
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid09
+      W x=0 s=0 z=100 t=Mid09
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right09
+      W x=0 s=0 z=100 t=Right09
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left10
+      W x=0 s=0 z=100 t=Left10
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid10
+      W x=0 s=0 z=100 t=Mid10
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right10
+      W x=0 s=0 z=100 t=Right10
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left11
+      W x=0 s=0 z=100 t=Left11
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid11
+      W x=0 s=0 z=100 t=Mid11
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right11
+      W x=0 s=0 z=100 t=Right11
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left12
+      W x=0 s=0 z=100 t=Left12
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid12
+      W x=0 s=0 z=100 t=Mid12
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right12
+      W x=0 s=0 z=100 t=Right12
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left13
+      W x=0 s=0 z=100 t=Left13
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid13
+      W x=0 s=0 z=100 t=Mid13
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right13
+      W x=0 s=0 z=100 t=Right13
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left14
+      W x=0 s=0 z=100 t=Left14
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid14
+      W x=0 s=0 z=100 t=Mid14
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right14
+      W x=0 s=0 z=100 t=Right14
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left15
+      W x=0 s=0 z=100 t=Left15
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid15
+      W x=0 s=0 z=100 t=Mid15
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right15
+      W x=0 s=0 z=100 t=Right15
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left16
+      W x=0 s=0 z=100 t=Left16
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid16
+      W x=0 s=0 z=100 t=Mid16
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right16
+      W x=0 s=0 z=100 t=Right16
  PAGE 1 elements=1 footnotes=0
   TABLE y=0 x=0 w=460 h=736 cols=3 border=1 rows=21
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left
+      W x=0 s=0 z=100 t=Left
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid
+      W x=0 s=0 z=100 t=Mid
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right
+      W x=0 s=0 z=100 t=Right
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left17
+      W x=0 s=0 z=100 t=Left17
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid17
+      W x=0 s=0 z=100 t=Mid17
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right17
+      W x=0 s=0 z=100 t=Right17
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left18
+      W x=0 s=0 z=100 t=Left18
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid18
+      W x=0 s=0 z=100 t=Mid18
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right18
+      W x=0 s=0 z=100 t=Right18
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left19
+      W x=0 s=0 z=100 t=Left19
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid19
+      W x=0 s=0 z=100 t=Mid19
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right19
+      W x=0 s=0 z=100 t=Right19
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left20
+      W x=0 s=0 z=100 t=Left20
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid20
+      W x=0 s=0 z=100 t=Mid20
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right20
+      W x=0 s=0 z=100 t=Right20
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left21
+      W x=0 s=0 z=100 t=Left21
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid21
+      W x=0 s=0 z=100 t=Mid21
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right21
+      W x=0 s=0 z=100 t=Right21
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left22
+      W x=0 s=0 z=100 t=Left22
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid22
+      W x=0 s=0 z=100 t=Mid22
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right22
+      W x=0 s=0 z=100 t=Right22
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left23
+      W x=0 s=0 z=100 t=Left23
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid23
+      W x=0 s=0 z=100 t=Mid23
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right23
+      W x=0 s=0 z=100 t=Right23
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left24
+      W x=0 s=0 z=100 t=Left24
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid24
+      W x=0 s=0 z=100 t=Mid24
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right24
+      W x=0 s=0 z=100 t=Right24
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left25
+      W x=0 s=0 z=100 t=Left25
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid25
+      W x=0 s=0 z=100 t=Mid25
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right25
+      W x=0 s=0 z=100 t=Right25
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left26
+      W x=0 s=0 z=100 t=Left26
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid26
+      W x=0 s=0 z=100 t=Mid26
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right26
+      W x=0 s=0 z=100 t=Right26
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left27
+      W x=0 s=0 z=100 t=Left27
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid27
+      W x=0 s=0 z=100 t=Mid27
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right27
+      W x=0 s=0 z=100 t=Right27
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left28
+      W x=0 s=0 z=100 t=Left28
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid28
+      W x=0 s=0 z=100 t=Mid28
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right28
+      W x=0 s=0 z=100 t=Right28
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left29
+      W x=0 s=0 z=100 t=Left29
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid29
+      W x=0 s=0 z=100 t=Mid29
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right29
+      W x=0 s=0 z=100 t=Right29
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left30
+      W x=0 s=0 z=100 t=Left30
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid30
+      W x=0 s=0 z=100 t=Mid30
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right30
+      W x=0 s=0 z=100 t=Right30
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left31
+      W x=0 s=0 z=100 t=Left31
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid31
+      W x=0 s=0 z=100 t=Mid31
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right31
+      W x=0 s=0 z=100 t=Right31
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left32
+      W x=0 s=0 z=100 t=Left32
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid32
+      W x=0 s=0 z=100 t=Mid32
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right32
+      W x=0 s=0 z=100 t=Right32
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left33
+      W x=0 s=0 z=100 t=Left33
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid33
+      W x=0 s=0 z=100 t=Mid33
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right33
+      W x=0 s=0 z=100 t=Right33
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left34
+      W x=0 s=0 z=100 t=Left34
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid34
+      W x=0 s=0 z=100 t=Mid34
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right34
+      W x=0 s=0 z=100 t=Right34
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left35
+      W x=0 s=0 z=100 t=Left35
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid35
+      W x=0 s=0 z=100 t=Mid35
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right35
+      W x=0 s=0 z=100 t=Right35
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left36
+      W x=0 s=0 z=100 t=Left36
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid36
+      W x=0 s=0 z=100 t=Mid36
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right36
+      W x=0 s=0 z=100 t=Right36
  PAGE 2 elements=1 footnotes=0
   TABLE y=0 x=0 w=460 h=736 cols=3 border=1 rows=21
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left
+      W x=0 s=0 z=100 t=Left
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid
+      W x=0 s=0 z=100 t=Mid
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right
+      W x=0 s=0 z=100 t=Right
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left37
+      W x=0 s=0 z=100 t=Left37
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid37
+      W x=0 s=0 z=100 t=Mid37
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right37
+      W x=0 s=0 z=100 t=Right37
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left38
+      W x=0 s=0 z=100 t=Left38
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid38
+      W x=0 s=0 z=100 t=Mid38
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right38
+      W x=0 s=0 z=100 t=Right38
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left39
+      W x=0 s=0 z=100 t=Left39
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid39
+      W x=0 s=0 z=100 t=Mid39
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right39
+      W x=0 s=0 z=100 t=Right39
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left40
+      W x=0 s=0 z=100 t=Left40
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid40
+      W x=0 s=0 z=100 t=Mid40
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right40
+      W x=0 s=0 z=100 t=Right40
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left41
+      W x=0 s=0 z=100 t=Left41
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid41
+      W x=0 s=0 z=100 t=Mid41
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right41
+      W x=0 s=0 z=100 t=Right41
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left42
+      W x=0 s=0 z=100 t=Left42
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid42
+      W x=0 s=0 z=100 t=Mid42
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right42
+      W x=0 s=0 z=100 t=Right42
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left43
+      W x=0 s=0 z=100 t=Left43
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid43
+      W x=0 s=0 z=100 t=Mid43
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right43
+      W x=0 s=0 z=100 t=Right43
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left44
+      W x=0 s=0 z=100 t=Left44
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid44
+      W x=0 s=0 z=100 t=Mid44
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right44
+      W x=0 s=0 z=100 t=Right44
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left45
+      W x=0 s=0 z=100 t=Left45
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid45
+      W x=0 s=0 z=100 t=Mid45
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right45
+      W x=0 s=0 z=100 t=Right45
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left46
+      W x=0 s=0 z=100 t=Left46
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid46
+      W x=0 s=0 z=100 t=Mid46
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right46
+      W x=0 s=0 z=100 t=Right46
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left47
+      W x=0 s=0 z=100 t=Left47
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid47
+      W x=0 s=0 z=100 t=Mid47
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right47
+      W x=0 s=0 z=100 t=Right47
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left48
+      W x=0 s=0 z=100 t=Left48
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid48
+      W x=0 s=0 z=100 t=Mid48
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right48
+      W x=0 s=0 z=100 t=Right48
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left49
+      W x=0 s=0 z=100 t=Left49
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid49
+      W x=0 s=0 z=100 t=Mid49
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right49
+      W x=0 s=0 z=100 t=Right49
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left50
+      W x=0 s=0 z=100 t=Left50
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid50
+      W x=0 s=0 z=100 t=Mid50
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right50
+      W x=0 s=0 z=100 t=Right50
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left51
+      W x=0 s=0 z=100 t=Left51
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid51
+      W x=0 s=0 z=100 t=Mid51
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right51
+      W x=0 s=0 z=100 t=Right51
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left52
+      W x=0 s=0 z=100 t=Left52
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid52
+      W x=0 s=0 z=100 t=Mid52
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right52
+      W x=0 s=0 z=100 t=Right52
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left53
+      W x=0 s=0 z=100 t=Left53
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid53
+      W x=0 s=0 z=100 t=Mid53
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right53
+      W x=0 s=0 z=100 t=Right53
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left54
+      W x=0 s=0 z=100 t=Left54
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid54
+      W x=0 s=0 z=100 t=Mid54
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right54
+      W x=0 s=0 z=100 t=Right54
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left55
+      W x=0 s=0 z=100 t=Left55
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid55
+      W x=0 s=0 z=100 t=Mid55
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right55
+      W x=0 s=0 z=100 t=Right55
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left56
+      W x=0 s=0 z=100 t=Left56
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid56
+      W x=0 s=0 z=100 t=Mid56
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right56
+      W x=0 s=0 z=100 t=Right56
  PAGE 3 elements=2 footnotes=0
   TABLE y=0 x=0 w=460 h=141 cols=3 border=1 rows=4
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left
+      W x=0 s=0 z=100 t=Left
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid
+      W x=0 s=0 z=100 t=Mid
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right
+      W x=0 s=0 z=100 t=Right
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left57
+      W x=0 s=0 z=100 t=Left57
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid57
+      W x=0 s=0 z=100 t=Mid57
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right57
+      W x=0 s=0 z=100 t=Right57
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left58
+      W x=0 s=0 z=100 t=Left58
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid58
+      W x=0 s=0 z=100 t=Mid58
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right58
+      W x=0 s=0 z=100 t=Right58
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Left59
+      W x=0 s=0 z=100 t=Left59
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Mid59
+      W x=0 s=0 z=100 t=Mid59
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
-      W x=18 s=0 z=100 t=Right59
+      W x=0 s=0 z=100 t=Right59
   LINE y=142 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=Closing
    W x=92 s=0 z=100 t=text.
