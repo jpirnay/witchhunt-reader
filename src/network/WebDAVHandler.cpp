@@ -38,6 +38,14 @@ bool answeredAsSameFile(WebServer& s, const String& srcPath, const String& dstPa
   if (same) s.send(204);  // as for an identical path: the file is already there
   return same;
 }
+
+// The path a request line or a Destination header spells. WebServer::urlDecode() is for form fields, where '+' is a
+// space; in a path it is a plus, and a listing sends it as one (urlEncodePath()). Found through matcha-reader PR #1140
+// (eszter007).
+String decodePath(String encoded) {
+  encoded.replace("+", "%2B");
+  return WebServer::urlDecode(encoded);
+}
 }  // namespace
 
 // ── RequestHandler interface ─────────────────────────────────────────────────
@@ -773,8 +781,7 @@ void WebDAVHandler::handleUnlock(WebServer& s) {
 // ── Utility functions ────────────────────────────────────────────────────────
 
 String WebDAVHandler::getRequestPath(WebServer& s) const {
-  String uri = s.uri();
-  String decoded = WebServer::urlDecode(uri);
+  String decoded = decodePath(s.uri());
 
   // Normalize using FsHelpers
   std::string normalized = FsHelpers::normalisePath(decoded.c_str());
@@ -807,7 +814,7 @@ String WebDAVHandler::getDestinationPath(WebServer& s) const {
     }
   }
 
-  String decoded = WebServer::urlDecode(dest);
+  String decoded = decodePath(dest);
   std::string normalized = FsHelpers::normalisePath(decoded.c_str());
   String result = normalized.c_str();
 

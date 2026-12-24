@@ -375,6 +375,23 @@ TEST_F(WebDAVHandlerTest, ChunkedPutToAProtectedPathIsRefused) {
   EXPECT_NE(Storage.content("/.crosspoint/wifi.json"), "x");
 }
 
+// ── Paths ───────────────────────────────────────────────────────────────────
+
+// urlDecode() is for form fields, where '+' is a space; in a path it is a plus. A listing sends it as it is, so the
+// file it named was not found.
+TEST_F(WebDAVHandlerTest, PlusInANameIsAPlus) {
+  Storage.put("/Books/C++ in 21 days.epub", "plus bytes");
+  EXPECT_TRUE(lists(request(HTTP_PROPFIND, "/Books", "1"), "/Books/C++%20in%2021%20days.epub"));
+  EXPECT_EQ(request(HTTP_GET, "/Books/C++%20in%2021%20days.epub").code, 200);
+  EXPECT_EQ(request(HTTP_GET, "/Books/C%2B%2B%20in%2021%20days.epub").code, 200);
+  EXPECT_EQ(streamed(), "plus bytesplus bytes");
+}
+
+TEST_F(WebDAVHandlerTest, PlusInADestinationIsAPlus) {
+  EXPECT_EQ(request(HTTP_MOVE, "/Books/novel.epub", nullptr, "http://reader.local/Books/A+B.epub").code, 201);
+  EXPECT_EQ(Storage.content("/Books/A+B.epub"), "novel bytes");
+}
+
 TEST_F(WebDAVHandlerTest, CopyRefusesProtectedEnds) {
   EXPECT_EQ(request(HTTP_COPY, "/.crosspoint/wifi.json", nullptr, "http://reader.local/Books/wifi.json").code, 403);
   EXPECT_EQ(request(HTTP_COPY, "/Books/novel.epub", nullptr, "http://reader.local/.crosspoint/wifi.json").code, 403);

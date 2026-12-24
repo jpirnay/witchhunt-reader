@@ -35,6 +35,12 @@ class String {
     const size_t n = std::strlen(suffix);
     return buf_.size() >= n && buf_.compare(buf_.size() - n, n, suffix) == 0;
   }
+  void replace(const char* find, const char* with) {
+    const size_t n = std::strlen(find);
+    for (size_t at = 0; (at = buf_.find(find, at)) != std::string::npos; at += std::strlen(with)) {
+      buf_.replace(at, n, with);
+    }
+  }
   bool equalsIgnoreCase(const char* s) const {
     return buf_.size() == std::strlen(s) &&
            std::equal(buf_.begin(), buf_.end(), s, [](const char a, const char b) { return lower(a) == lower(b); });
