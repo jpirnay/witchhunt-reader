@@ -61,8 +61,9 @@ Open **File Transfer** from the Home screen (if your Home screen does not show i
 
 The reader first tries the networks it has saved and connects by itself when one is in range.
 Otherwise it lists the networks it can see: `*` marks a network with a password, `+` one whose
-password is saved. Pick yours, enter the password on the on-screen keyboard, and choose whether to
-save it. A saved password is used automatically next time; it is stored scrambled on the SD card and
+password is saved. Pick yours, enter the password on the on-screen keyboard (on a touch screen, tap
+`[abc]` beside it to see what you typed and `[***]` to hide it again), and choose whether to save
+it. A saved password is used automatically next time; it is stored scrambled on the SD card and
 keeps working if the card moves to another reader.
 
 If a saved password stops working (it was changed on the router, say), the keyboard opens again,

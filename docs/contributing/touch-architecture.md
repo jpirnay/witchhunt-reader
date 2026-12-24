@@ -150,7 +150,8 @@ frame; a screen can stop drawing its list without changing activity. The others 
 - `TapTargets::screenActions()`, the Exit button of the connection screens
   (`components/TouchExitButton.h`): File Transfer paints its screen once and then releases the
   frame buffer, so its later passes draw nothing and the button has to outlive them. A screen that
-  stops offering the button calls `TouchExitButton::forget()`.
+  stops offering the button calls `TouchExitButton::forget()`. The keyboard records its password
+  label (`[abc]` / `[***]`) here too.
 - The button hint strips, which a screen records again whenever it draws them.
 
 **Their own hit test**, for shapes too large or too regular to record: the file browser's cover

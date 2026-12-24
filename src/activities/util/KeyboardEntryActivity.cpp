@@ -15,6 +15,7 @@
 #include "components/UITheme.h"
 #include "components/themes/HeaderLayout.h"
 #include "components/themes/PanelMetrics.h"
+#include "components/themes/TapTargets.h"
 #include "fontIds.h"
 
 namespace fui = freeink::ui;
@@ -556,6 +557,18 @@ void KeyboardEntryActivity::loop() {
   int tx = 0;
   int ty = 0;
 
+  // The label beside a password shows or hides it. Asked before the field, which takes a tap beside its text as one
+  // for the cursor.
+  if (mappedInput.wasScreenTapped(tx, ty) && TapTargets::screenActions().hitTest(tx, ty) == PASSWORD_TOGGLE_TARGET) {
+    {
+      RenderLock lock(*this);
+      passwordVisible = !passwordVisible;
+    }
+    touchRouter.reset();
+    requestUpdate();
+    return;
+  }
+
   size_t touchedCursorPos = 0;
   if (mappedInput.wasScreenTapped(tx, ty) && cursorPositionFromPoint(tx, ty, touchedCursorPos)) {
     cursorPos = std::min(touchedCursorPos, text.length());
@@ -955,6 +968,17 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const int keysHeight = keyboardKeysHeight(metrics, layout.rowCount, hasTouch, PanelMetrics::isShort(content.height));
   const fui::Rect keysRect{kbRect.x, static_cast<int16_t>(kbRect.y + (kbRect.height - keysHeight) / 2), kbRect.width,
                            static_cast<int16_t>(keysHeight)};
+
+  if (isPassword) {
+    // One line of text is a small target: it reaches a spacing above and below, short of the keys, and out to the
+    // content's edge.
+    const int targetX = content.x + content.width - effectiveMargin - toggleReserve;
+    const int targetY = inputStartY + inputHeight - metrics.verticalSpacing;
+    const int targetBottom = std::min(targetY + lineHeight + metrics.verticalSpacing * 2, static_cast<int>(kbRect.y));
+    TapTargets::Recorder::Builder targets;
+    targets.add(targetX, targetY, content.x + content.width - targetX, targetBottom - targetY, PASSWORD_TOGGLE_TARGET);
+    TapTargets::screenActions().record(targets);
+  }
 
   const int tipsLh = renderer.getLineHeight(SMALL_FONT_ID);
   const int underlineBottom = inputStartY + inputHeight + lineHeight + metrics.verticalSpacing + 4;
