@@ -1596,6 +1596,7 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
   // The bases are counted from the end below: the pass must not merge them (deviation 7) before their reading
   // makes them a group.
   if (pendingBases != kNoRubyGroup) currentTextBlock->keepUnmergedFrom(currentTextBlock->size() - pendingBases);
+  resolveBackupFont(*currentTextBlock);
   currentTextBlock->layoutAndExtractLines(
       renderer, fontId, effectiveWidth,
       [this](std::unique_ptr<TextBlock> textBlock, const bool lineEndsWithHyphenatedWord,
@@ -3045,6 +3046,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
     currentTextBlock->setTypography(typography_);
     currentTextBlock->setShapingLatch(&shapingDegradedAny_);
     currentTextBlock->setVertical(vertical_);
+    currentTextBlock->setBackupFont(backupFont_.get());
     currentTextBlock->setParagraphIndent(paragraphIndent_, typography_.defaultIndentEms);
   }
   splitKeptTokens_ = 0;  // a new block has had no split
@@ -6077,6 +6079,18 @@ void ChapterHtmlSlimParser::resolveWordFont(const uint8_t slot) {
   currentTextBlock->setFontSlot(slot, font);
 }
 
+void ChapterHtmlSlimParser::resolveBackupFont(ParsedText& text) const {
+  if (!backupFont_ || (text.fontSlotsUsed() & (1u << BackupFont::kSlot)) == 0) return;
+  // The block's size: what is left over the face it was resolved to, one of the body's sizes or of a family's
+  // (scaleOf() is 1 for a face that is not the ladder's).
+  const BlockStyle& bs = text.getBlockStyle();
+  TextScale face = fontSizeLadder_.scaleOf(bs.headingFontId);
+  for (int i = 0; fontFamilies_ && face.isOne() && i < fontFamilies_->count; ++i) {
+    face = fontFamilies_->families[i].ladder.scaleOf(bs.headingFontId);
+  }
+  text.setFontSlot(BackupFont::kSlot, backupFont_->at(face * bs.fontSizeMultiplier));
+}
+
 void ChapterHtmlSlimParser::setBookLineHeight(const TextScale floor, const uint16_t emPx) {
   const int bodyLineHeight = renderer.getLineHeight(fontId);
   bookFloor_ = floor;
@@ -6424,6 +6438,7 @@ void ChapterHtmlSlimParser::makePages() {
     activeFloatTop_ = static_cast<int16_t>(currentPageNextY);
     activeFloatBottom_ = static_cast<int16_t>(currentPageNextY + (mbs.floatZones[0].bottom - mbs.floatZones[0].top));
   }
+  resolveBackupFont(*currentTextBlock);
   currentTextBlock->layoutAndExtractLines(
       renderer, fontId, effectiveWidth,
       [this](std::unique_ptr<TextBlock> textBlock, const bool lineEndsWithHyphenatedWord,
@@ -7410,6 +7425,15 @@ void ChapterHtmlSlimParser::setFontFamilies(const BlockFontFamilies& families) {
   }
 }
 
+void ChapterHtmlSlimParser::setBackupFont(const int32_t backupFontId, const FontSizeLadder& ladder) {
+  // One small object for the build. Without it the chapter is laid out as it was before there was a backup.
+  backupFont_ = makeUniqueNoThrow<BackupFont>(renderer, fontId, fontFamilies_.get(), backupFontId, ladder);
+  if (!backupFont_) {
+    LOG_ERR("EHP", "No heap for the backup font (%u B): characters the font lacks stay missing",
+            static_cast<unsigned>(sizeof(BackupFont)));
+  }
+}
+
 std::unique_ptr<ParsedText> ChapterHtmlSlimParser::makeCellText() {
 #ifdef TABLE_CELL_FAULT_INJECTION
   const bool refused = tableCellTextsLeft() == 0;
@@ -7425,6 +7449,7 @@ std::unique_ptr<ParsedText> ChapterHtmlSlimParser::makeCellText() {
   text->setTypography(typography_);
   text->setShapingLatch(&shapingDegradedAny_);
   text->setVertical(vertical_);
+  text->setBackupFont(backupFont_.get());
   text->lendLayoutScratch(&layoutScratch_);
   text->setFirstWordReserve(ParsedText::kCellFirstWordReserve);
   return text;
@@ -7557,6 +7582,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       bufCell.text->setLineArena(buildArena_, lineRoom());
       bufCell.text->setWordCache(&wordCache_);
       bufCell.text->setBeforeLineHook(nullptr);
+      resolveBackupFont(*bufCell.text);
       bufCell.text->layoutAndExtractLines(
           renderer, fontId, renderInnerWidth,
           [&sink](std::unique_ptr<TextBlock> tb, bool, bool) {
@@ -7715,6 +7741,7 @@ bool ChapterHtmlSlimParser::layOutCellText(ParsedText& text, const bool includeL
   // offset", the page unreadable even after a rebuild). Seen on an X3 in Alice's chapter 2,
   // where a cell holding a tall picture fell back to paragraphs. Arena builds only.
   wireParagraphLines(text);
+  resolveBackupFont(text);
   text.layoutAndExtractLines(
       renderer, fontId, viewportWidth,
       [this, &text](std::unique_ptr<TextBlock> tb, bool lineEndsWithHyphen, bool suppressRetry) {

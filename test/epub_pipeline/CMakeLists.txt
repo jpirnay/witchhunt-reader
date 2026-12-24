@@ -185,6 +185,7 @@ add_executable(EpubPipelineTest
   InitialLetterLayoutTest.cpp
   LayoutGapsInteractionTest.cpp
   FontFamilyLayoutTest.cpp
+  BackupFontPipelineTest.cpp
   SpineCacheLayoutTest.cpp
   CacheFileIdentityTest.cpp
   HeadingCarryTest.cpp
