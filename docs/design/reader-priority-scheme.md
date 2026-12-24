@@ -51,12 +51,14 @@ delayed by who held a buffer, not by the order.
 | V7 (X4) | The build idled through the 1.7 s HALF of its first page: the wait held the SPI bus the card shares | #813 (fix 5), `BuildDuringRefresh.h` | X4 cold open: chapter laid out 6.57 -> 4.97 s |
 | V7 (X3) | The same on the X3: left out of the off-bus wait because its finish can read the frame back, which the slices never draw into | `HalDisplay::refreshLeavesBusToCard()` takes the X3 in | X3 first open: chapter laid out 5,606-5,759 -> 5,035-5,061 ms (n=4) |
 | V7 (Picco, Murphy) | Their drivers blocked in `triggerDisplay` with RL held | #811 (fix 6): deferred `displayStart` / `displayFinish` in `Ssd2677Driver` and `Uc8253MurphyDriver` | Cold open, two passes, chapter laid out: Picco 3.44 -> 2.72 s, Murphy 6.20 -> 4.89 s |
+| V7 (T5S3) | Left out of the off-bus wait: no BUSY pin to poll while its panel task clocks the waveform out | `PanelDriver::waveformRunning()` asks the task; `HalDisplay::refreshLeavesBusToCard()` takes the T5S3 in | First open: chapter laid out 6.78-6.87 -> 4.78 s (n=2) |
+| V7 (X4 Classic) | The driver blocked through a clean page's B/W waveform before sending its gray | `Uc8179Driver` sends the gray at the finish | First open: chapter laid out 3.79-4.04 -> 1.80-1.97 s (n=3) |
 | V8 | `CMD:IDLE:SCREEN` counted the chapter build as screen work | #815, R8 (`PageComplete.h`; [../serial-test-api.md](../serial-test-api.md)) | X3, AA off: the reply 6.84 -> 4.37 s after the open (page on the panel at 3.73 s) |
 
 The Indexing popup's work moved under its own refresh in the same round (#819, `IndexingPopupGate.h`): the work starts
 0.66 -> 0.26 s after a cold open on the X3, 0.67 -> 0.13 s on the X4. It rests on the lending rules of section 4.
 
-The findings still open (the X4's resident build, V2 (ii), V3, V4, V7 on the T5S3, V9, V10) are in
+The findings still open (the X4's resident build, V2 (ii), V3, V4, V9, V10) are in
 [../future_work/reader-priority-scheme.md](../future_work/reader-priority-scheme.md).
 
 ## 3. The rules

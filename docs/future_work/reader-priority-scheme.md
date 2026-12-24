@@ -83,20 +83,6 @@ Not measured.
 **Next step.** Keep B's build through page turns where the lend is a PSRAM arena, then measure a fast reader's chapter
 crossings on the X4 Pro and the Picco.
 
-## The T5S3: the build idles through its page's refresh (V7)
-
-**Open.** On the X4 and the X3 the chapter build runs through the refresh of the page it drew (#813; the X3 since
-2026-12-23); on the Picco and the Murphy their drivers defer (#811). On the T5S3 the slice still waits:
-`HalDisplay::refreshLeavesBusToCard()` leaves it out because a host task clocks its waveform out, with no BUSY pin
-for `waitRefreshOffBus()` to poll. Card reads beside its waveform were measured on 2026-12-01
-(`HalDisplay::cardReadableDuringRefresh()`: its HALF 46-70 ms longer). A build's card writes beside it have not been
-tried.
-
-**Where.** `BuildDuringRefresh::sliceWaits()`, `HalDisplay::refreshLeavesBusToCard()`.
-
-**Next step.** A way to wait for the T5S3's waveform without the bus lock; then a run with the section files' CRC32
-compared with master's, as #813 did on the X4 and the X3's change did.
-
 ## The page count (V9 (b), (c), decision D3)
 
 **Open.**

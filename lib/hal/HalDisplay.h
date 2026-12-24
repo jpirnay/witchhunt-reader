@@ -411,8 +411,9 @@ class HalDisplay {
   // and the work beside the waveform reads and writes the card but draws nothing; whoever draws waits for the finish
   // (asyncRefreshHoldsFrameBuffer). Card work that reaches the card during the finish waits for it. X3, 2026-12-23, a
   // first open: the chapter laid out 0.57 s sooner, its section file byte-identical. Not where the card
-  // has a bus of its own (nothing to hand over: HalCapabilities::decodesThroughRefresh covers those), and not the T5S3
-  // (its panel task clocks the waveform out, with no BUSY pin for waitRefreshOffBus to poll).
+  // has a bus of its own (nothing to hand over: HalCapabilities::decodesThroughRefresh covers those). The T5S3's panel
+  // has no BUSY pin and a bus of its own, but a task that clocks the waveform out: waitRefreshOffBus asks that task.
+  // T5S3, 2026-12-24, a first open: a 67-page chapter laid out in 4.78 s, not 6.78-6.87 s, its section file identical.
   bool refreshLeavesBusToCard() const;
   // Whether the card can be read while a refresh started with triggerDisplay() runs, by a caller that touches no
   // display method (nor the frame buffers) until it lets the refresh finish: any display call finishes it first, under

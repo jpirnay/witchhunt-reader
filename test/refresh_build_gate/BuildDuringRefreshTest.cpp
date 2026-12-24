@@ -23,7 +23,7 @@ TEST(BuildDuringRefresh, BuildRunsThroughItsOwnPagesRefreshWhereTheWaitLeavesThe
   EXPECT_FALSE(sliceWaits(slice(/*pending=*/true, /*cardOffPanelBus=*/false, /*buildPageWaitOffBus=*/true)));
 }
 
-// The X3 and the T5S3: the panel does not leave the bus to the card, so the wait keeps the lock and the slice waits.
+// A panel that does not leave the bus to the card: the wait keeps the lock and the slice waits.
 TEST(BuildDuringRefresh, SliceWaitsWhereTheRefreshKeepsTheBus) {
   EXPECT_FALSE(waitsOffBus(/*refreshPending=*/true, /*refreshLeavesBusToCard=*/false));
   EXPECT_TRUE(sliceWaits(slice(/*pending=*/true, /*cardOffPanelBus=*/false, /*buildPageWaitOffBus=*/false)));
