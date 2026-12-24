@@ -163,7 +163,7 @@ The C3 is single-core RISC-V and the S3 dual-core Xtensa. Code that only held be
 
 ## PSRAM
 
-All seven S3 board sections (`x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board`, `sticky_board`, `eego_a4_board`) set `-DBOARD_HAS_PSRAM`. Six override the PSRAM variant through `board_build.arduino.memory_type` (`dio_opi` on `x4pro_board`, `x4c_board`, and `eego_a4_board`; `qio_opi` with `flash_mode = qio` on `lilygo_board`, `murphy_board` and `picco_board`), while `sticky_board` leaves `memory_type` at the `esp32-s3-devkitc1-n16r8` board manifest default. The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
+All seven S3 board sections (`x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board`, `sticky_board`, `eego_a4_board`) set `-DBOARD_HAS_PSRAM`. Six override the PSRAM variant through `board_build.arduino.memory_type` (`dio_opi` on `x4pro_board` and `eego_a4_board`; `qio_opi` with `flash_mode = qio` on `lilygo_board`, `murphy_board`, `picco_board` and `x4c_board`), while `sticky_board` leaves `memory_type` at the `esp32-s3-devkitc1-n16r8` board manifest default. The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
 RAM.
 
 `flash_mode` picks the bootloader, and the bootloader switches the flash to two or four data lines. On a Murphy
@@ -352,6 +352,8 @@ What each needed in the firmware, beyond its envs:
   the recovery combo to Down. The battery gauge got the X4 Pro's profile until 2026-12-16, as the factory firmware
   did; it now gets the one Xteink's firmware loads since 20261124 at the latest. The unit here starts with it and shows
   a percentage (2026-12-16, at 100 %); how far the two profiles differ at half charge has not been measured.
+  The flash is read over four data lines (`flash_mode = qio`, "PSRAM" above): a chapter build took 3.8 s against about
+  4.5 s on two (2026-12-24, the unit here), with a bootloader from a USB install of the full image.
 - **EEGO A4:** the Power key is active-high behind an external pull-down, so the raw reads, the pull and the deep-sleep
   wake level follow the profile (`HalGPIO::powerPinPressed()`, `configurePowerPin()`, `powerPinActiveHigh()`); every
   other board is active-low, and reads exactly as before. The panel powers down about 600 ms after every refresh
