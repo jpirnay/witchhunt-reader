@@ -95,12 +95,12 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `thumb_*.bmp` | all | in the name | Cover thumbnails: [below](#cover-thumbnails) |
 | `cover.bmp` | all | none | The sleep screen's cover (`cover_crop.bmp` for an EPUB's cropped one) |
 | `.cover.bmp.t<n>.rows`, `.cover.bmp.t0m.rows` | all | `BRC` and a version byte (`1`) | The sleep cover's 2-bit rows as `Bitmap::readNextRow()` makes them, one file per tone mapping `<n>` and one for the 1-bit filters' black-and-white rows (`.cover_crop.bmp.t<n>.rows` beside the cropped one): [below](#sleep-picture-row-caches-rows) |
-| `book.bin` | EPUB | `BOOK_CACHE_VERSION` (20) | Metadata, spine and TOC: [below](#bookbin) |
-| `fingerprint.bin`, `toc.retry` | EPUB | none | [below](#fingerprintbin-and-tocretry) |
+| `book.bin` | EPUB, TXT | `BOOK_CACHE_VERSION` (20) | Metadata, spine and TOC: [below](#bookbin) |
+| `fingerprint.bin`, `toc.retry` | EPUB; TXT `fingerprint.bin` only | none | [below](#fingerprintbin-and-tocretry) |
 | `pagelist.bin` | EPUB | none | The printed-page list: [below](#pagelistbin) |
 | `css_rules.cache`, `css_bg.bin`, `css_fonts.bin` | EPUB | `CSS_CACHE_VERSION` (39), `BACKGROUND_IMAGES_FILE_VERSION` (1) | [below](#css_rulescache-css_bgbin-and-css_fontsbin) |
-| `spines/<n>/<spine>_<hash>.bin` | EPUB | `SECTION_FILE_VERSION` | Laid-out pages: [`section.bin`](#sectionbin) |
-| `spines/<n>/html_<spine>.bin` | EPUB | none | The spine item's inflated XHTML, banked by its build for the footnote pass and later builds, and by the next item's build for a heading file it carries (below); checked against the inflated size |
+| `spines/<n>/<spine>_<hash>.bin` | EPUB, TXT | `SECTION_FILE_VERSION` | Laid-out pages: [`section.bin`](#sectionbin) |
+| `spines/<n>/html_<spine>.bin` | EPUB, TXT | none | The spine item's inflated XHTML, banked by its build for the footnote pass and later builds, and by the next item's build for a heading file it carries (below); checked against the inflated size. A TXT's is the HTML written from the chapter's bytes, whole when it ends with `</body></html>` |
 | `pages.bin` | EPUB | `kFormatVersion` (1) in `SpinePageIndex.cpp`, plus the section version and property hash | Each spine item's page count and size under one render variant (`SpinePageIndex`), to count pages across a chapter split over several files. A carried heading file (below) is 0 pages and 0xFFFFFFFF bytes (`SpinePageIndex::kCarriedBytes`): a file of no pages to this firmware, "not recorded" to older firmware, which reads every 0-page entry so |
 | `footnotes.bin` | EPUB | `CACHE_VERSION` (4) | Inline footnote previews: [below](#footnotesbin) |
 | `images.bin`, `images.pending` | EPUB | `EpubImageManifest::VERSION` (5) | Image sizes, 12 B per image (FNV-1a 64 of its path in the EPUB, width, height), and the queue of images whose size is still to be read |
@@ -114,7 +114,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `index.bin` | TXT, Markdown | `CACHE_VERSION`: TXT 2 (magic `TXTI`), Markdown 12 (`MKDI`) | Page offsets under the current layout, and for Markdown its headings after them. `SleepActivity` checks the TXT magic and version too |
 | `page_<n>.bw1`, `page_<n>.gr2` | XTC | none | Up to four pages' planes, transposed for drawing (`Xtc::kPageCacheMax`) |
 
-Builds also write scratch files that they remove when done: `spine.bin.tmp`, `toc.bin.tmp` and
+Builds also write scratch files that they remove when done: `toc.txt.tmp` (a TXT's headings, `TxtBook::index`), `spine.bin.tmp`, `toc.bin.tmp` and
 `toc.spine.tmp` (each TOC entry's spine item, `s16` in TOC order) (`BookMetadataCache`), `.items.bin` (`ContentOpfParser`), `.tmp.css` and `css_rules.compile.tmp` (the
 CSS pass), `spines/<n>/anchors_<spine>.tmp` (a section's anchor map), `spines/<n>/preview_<spine>.tmp` (a page laid out
 alone for a change on the Layout tab, `Section::setPagePreview()`), `footnotes.bin.idx`, `images.pending.tmp`, and an XTC's `*.t2bit` and `page_preview.*`.
@@ -182,6 +182,8 @@ design record [design/cache-cipher.md](design/cache-cipher.md)):
 ## `book.bin`
 
 Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 20 (whose layout is version 18's).
+
+A TXT's spine items are ranges of the file, and `href` says which: `txt/<begin>-<end>.html`, byte offsets in decimal, `end` not included, or `txt/<begin>-<end>h.html` where the first line with text is the chapter's heading (`txt_source::hrefOf()`, `lib/Epub/Epub/TxtRange.h`). Its TOC entries have the same hrefs, no anchor. `zipUncompressedSize` is the range's length and the other `zip*` fields are 0.
 
 ImHex Pattern:
 
@@ -398,6 +400,7 @@ Selection rules (see `docs/epub-toc-navigation.md`):
 Two small files beside `book.bin` (`lib/Epub/Epub.cpp`).
 
 - `fingerprint.bin`: `u32` magic `XFP2`, then the `u64` ZIP content fingerprint the cache was built from (a walk of the whole central directory), then the archive's facts: `u32` file size, `u32` central-directory offset, `u32` central-directory size, `u16` entry count (the last three from the EOCD record), `u32` FAT modify stamp (`date << 16 | time`, 0 when unreadable), and a `u8` of flags (bit 0: `META-INF/encryption.xml` present). The cache directory is named after the book's path, so a different book copied over the same name shows up as a fingerprint mismatch, and the whole cache directory is removed. An open whose archive matches all five facts takes the recorded fingerprint and flag without the walk; any difference sends it to the walk, and a walk that finds the same content writes the new facts. The stamp catches an edit that leaves every size as it was, for a book copied from a computer; files the firmware wrote while the clock was unsynced all carry 1980-01-01. A cache without the file adopts the current fingerprint. Before 2026-12 the file was `XFP1` and the fingerprint alone: such a record is walked once and rewritten as `XFP2`, and firmware that knows only `XFP1` takes an `XFP2` record for none and writes `XFP1` over it.
+  A TXT's holds `u32` `TXF1`, a `u64` hash of the file's size, its FAT modify stamp and `kVersion` in `TxtBook.cpp`, and a `u8`: 0 when each line is a paragraph, 1 when the lines are wrapped. Without the file, or with another hash, the book is indexed again.
 - `toc.retry`: one byte, the number of index builds that ended without the TOC the book declares (its nav or NCX did not parse, e.g. for want of heap). Written before `book.bin`. While it holds 1 or 2, the reader's open rebuilds the cache instead of reusing `book.bin`, counting the retry before it starts; at 3 (`MAX_TOC_LOSSES`) it stops trying. A build that gets the TOC removes the file, and a retry that recovers it also drops the section caches and `pages.bin`, whose pages were laid out without the TOC's anchors.
 
 ## `css_rules.cache`, `css_bg.bin` and `css_fonts.bin`

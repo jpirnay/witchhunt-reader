@@ -1,7 +1,9 @@
 # TXT on the EPUB pipeline
 
-Status: decided 2026-11-06. Step 1 is in `lib/Txt` (`TxtHeading`, `TxtScan`, `TxtToHtml`), and nothing calls it yet. Checked against master on 2026-12-11
-(`4a3deb8a0`); code references are by symbol.
+Status: decided 2026-11-06. The scan and the HTML writer are in `lib/Txt` (`TxtHeading`, `TxtScan`, `TxtToHtml`), and
+`Epub` opens a `.txt` through them (`lib/Epub/Epub/TxtBook.h`). No screen does yet: `TxtReaderActivity` still reads it.
+Open: [the reader](#the-reader), [the reading state](#reading-state) and the [converter](#converter). Code references are
+by symbol.
 
 ## Decisions
 
@@ -79,10 +81,11 @@ wait behind the whole novel's layout for everything past its first page (shown m
   60-70 pages) is a first guess, to tune on a device. The optimizer's own limit is 32 KB.
   A line that has not ended after twice that is cut between two characters. The last spine ends with the text, as a
   broken download can be padded with NULs.
-- **The range lives in the href,** `txt/<start>-<end>.html`, with the same string in the TOC, so the existing href pass
-  matches TOC to spine and `book.bin` keeps its format. `SpineEntry`'s `zip*` fields stay 0. `getSpineItemStat` reads an
-  offset of 0 as "not found", so a TXT must branch before it.
-- **Many spines are fine:** King's Avatar has 1,732, and `spines/<n / 32>/` was built for that. `tocIndex` is `int16_t`.
+- **The range lives in the href,** `txt/<begin>-<end>.html` (`<end>h` where its first line is a heading, `TxtRange.h`),
+  with the same string in the TOC, so the existing href pass matches TOC to spine and `book.bin` keeps its format. Of
+  `SpineEntry`'s `zip*` fields only the size is set. `getSpineItemStat` is false for a TXT.
+- **Many spines are fine:** King's Avatar has 1,732, and `spines/<n / 32>/` was built for that. The limit is 8,000
+  (`kMaxSpines` in `TxtBook.cpp`), for the heap `buildBookBin` takes on the C3; the last one holds the rest of the text.
 - **No headings at all:** size-cut spines and one TOC entry, the title. crossmux notes that an empty TOC breaks chapter
   stepping (`gotoChapterIndex`, `clamp` on an empty range); check ours.
 
@@ -181,14 +184,15 @@ and per-book overrides. The `txt*` settings stay for Markdown. A custom TXT size
 
 | Where | TXT |
 |---|---|
-| `load`, `loadForMetadata`, `loadForCover` | the scan instead of the OPF and TOC parsers; `book.bin` as usual |
-| `clearCacheIfContentChanged`, `computeZipFingerprint` | file size and `getModifyDateTime` instead of the central directory |
+| `load` | the scan (`TxtBook::index()`) instead of the OPF and TOC parsers; `book.bin` as usual |
+| `loadForMetadata`, `loadForCover` | the file name; no cover (`Txt` finds the picture beside the file) |
+| `clearCacheIfContentChanged`, `computeZipFingerprint` | file size, `getModifyDateTime` and `kVersion` in `TxtBook.cpp` instead of the central directory |
 | `Section::runBuildParse`, phase (a) (today a `ZipFile::EntryReader` over the book) | the HTML writer over the spine's byte range, into the same file ([below](#the-section-build-reads-the-html)) |
-| `getSpineItemStat`, `getSpineItemInflatedSize` (`Section::resolveSpineStat`) | no ZIP entry; the size of the spine's HTML, counted by the scan or the writer, not the range's length |
-| `readSpineItemToStream` (the body-size census in `BodySize.cpp`, the Publisher Fonts probe in `BookFonts.cpp`) | skipped: a TXT has one size and no fonts of its own |
+| `getSpineItemInflatedSize`, `getItemSize` | the range's length, marked as not exact |
+| `readSpineItemToStream`, `readItemContentsToStream`, `extractItemToFile` | the HTML writer over the range |
 | `buildBookBin` | no ZIP walk: sizes from the hrefs (upstream's `isZip`) |
 | `discoverCssFilesFromZip`, `parseCssFiles`, `loadImageManifest` | nothing to do |
-| `readItemContentsToStream`, `getItemSize`, `extractItemToFile`, `readItemHeaderBytes`, `getStoredItemRange` | no items: false |
+| `readItemContentsToBytes`, `readItemHeaderBytes`, `getStoredItemRange`, `getSpineItemStat` | no archive entry: false or nothing |
 | `ensureCoverImageCached`, `generateCoverBmp`, `generateThumbBmp*`, `beginThumbSession`, `openStoredCoverInPlace` | a companion image, as `Txt::findCoverImage`, else today's placeholder |
 | `applyMetadataSidecar` | unchanged: sidecar titles keep working |
 
@@ -205,8 +209,8 @@ in slices (phase (b)). The file is kept as the spine's HTML cache (`Section::sec
 
 So the TXT branch replaces phase (a)'s source: the HTML writer over the spine's byte range writes that file, and phase
 (b) and everything after it stay as they are. The HTML does reach the card, once a spine is built, as an EPUB's inflated
-entry does, and a relayout reuses it. `getSpineItemInflatedSize` must answer the HTML's size, not the range's, or the
-reuse check never matches.
+entry does, and a relayout reuses it. How long the HTML is, is known only once it is written, so the file is reused while
+it ends as the writer ends every document (`TxtBook::isWholeDocument()`), not by its size.
 
 ### The reader
 
