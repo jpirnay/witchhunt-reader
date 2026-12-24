@@ -37,6 +37,7 @@
 #include "../reader/XtcReaderActivity.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "SdCardFontGlobals.h"
 #include "SleepEqualizeBlend.h"
 #include "SleepImagePlacement.h"
 #include "SleepPictureDrive.h"
@@ -904,7 +905,8 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
         uint8_t data[EpubProgressRecord::kMaxSize];
         const int dataSize = f.read(data, sizeof(data));
         f.close();
-        if (const auto record = EpubProgressRecord::decode(data, dataSize > 0 ? static_cast<size_t>(dataSize) : 0)) {
+        const size_t size = dataSize > 0 ? static_cast<size_t>(dataSize) : 0;
+        if (const auto record = EpubProgressRecord::decode(data, size, epub.format())) {
           const int currentSpineIndex = record->spineIndex;
           const int currentPage = record->page;
           const int pageCount = record->pageCount;
@@ -1389,6 +1391,7 @@ void SleepActivity::renderOverlaySleepScreen() const {
     if (FsHelpers::checkFileExtension(path, ".xtc") || FsHelpers::checkFileExtension(path, ".xtch")) {
       rendered = XtcReaderActivity::drawCurrentPageToBuffer(path, renderer);
     } else if (FsHelpers::hasTxtExtension(path) || FsHelpers::hasMarkdownExtension(path)) {
+      ensureSdFontLoadedForPath(path.c_str());
       rendered = TxtReaderActivity::drawCurrentPageToBuffer(path, renderer);
     } else if (FsHelpers::checkFileExtension(path, ".epub")) {
       rendered = EpubReaderActivity::drawCurrentPageToBuffer(path, renderer);
@@ -1398,6 +1401,7 @@ void SleepActivity::renderOverlaySleepScreen() const {
       LOG_DBG("SLP", "Page re-render failed, using white background");
       renderer.clearScreen();
     }
+    unloadSdFontIfLoaded();  // loaded for that page alone: the picture's decoder wants the heap
   }
 
   // Step 2: Load the overlay image using the same selection logic as renderCustomSleepScreen.

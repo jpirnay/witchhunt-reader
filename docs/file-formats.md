@@ -491,6 +491,8 @@ u32 visibleOffset       where the page starts in the chapter's text (VisibleText
 
 Everything after `percent` is optional. The reader writes the first 7 bytes as pages turn, and the paragraph and the status-bar tail when it closes the book (`EpubReaderActivity::onExit`); the tail is for the sleep screen, which cannot lay the book out to count pages itself. `EpubProgressRecord::decode` accepts 4, 6, 7, 9 and 14 or more bytes: a 5-byte file is a torn write and is rejected, and a record torn inside the tail keeps what came before it. Ten bytes are a CrossPoint record (`u16 spine`, `u16 page`, `u16 pageCount`, `u32` text offset), from a card that was in a reader with CrossPoint 1.5 to 2.0: only its page is taken. Every format's record is written over the old one (`RecordFile`, `lib/FsHelpers/RecordFile.h`), so a save cut short leaves one of the two, never an empty file. The progress badge in book lists reads only the percent byte (`BookProgressPresentation`).
 
+**A TXT in the EPUB reader** (no screen opens one there yet): the EPUB record, always 9 bytes or more (`EpubProgressRecord::kMinTxtSize`): the paragraph is written as 0 where there is none. A shorter one is the TXT reader's, below, and is not read as an EPUB record.
+
 **XTC**: `u32 page`, `u8 percent`. **TXT and Markdown**: `u16 page`, `u32` byte offset of the page, `u8 percent`. The reader reopens at the 7-byte record's offset, which lands on the same text after a font, margin or orientation change; when the offset is at or past the end of the file, or the record is shorter (older firmware, the 6-byte one a bookmark jump writes), the page gives the position.
 
 ## `linkstack.bin`

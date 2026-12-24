@@ -738,7 +738,8 @@ void EpubReaderActivity::onEnter() {
   if (Storage.openFileForRead("ERS", epub->getCachePath() + "/progress.bin", f)) {
     uint8_t data[EpubProgressRecord::kMaxSize];
     const int dataSize = f.read(data, sizeof(data));
-    if (const auto record = EpubProgressRecord::decode(data, dataSize > 0 ? static_cast<size_t>(dataSize) : 0)) {
+    const size_t size = dataSize > 0 ? static_cast<size_t>(dataSize) : 0;
+    if (const auto record = EpubProgressRecord::decode(data, size, epub->format())) {
       currentSpineIndex = record->spineIndex;
       // A Page target even when the text is known: it stands while the layout has not moved, and
       // only a rebuilt chapter needs the offset or the paragraph.
@@ -847,13 +848,13 @@ void EpubReaderActivity::onEnter() {
   WakeTrace::mark(WakeTrace::Phase::StoresLoaded);
 
 #if CROSSPOINT_KOREADER_AUTOSYNC
-  if (KOReaderAutoSync::sleepPushEnabled() || KOReaderAutoSync::intervalPushEnabled()) {
+  if (epub->hasSyncPositions() && (KOReaderAutoSync::sleepPushEnabled() || KOReaderAutoSync::intervalPushEnabled())) {
     AUTOSYNC_STATE.seedLastSeen(
         currentSpineIndex, navTarget.kind == NavigationTarget::Kind::Page ? navTarget.page : navTarget.fallbackPage);
   }
-  autoSyncPullPending = KOReaderAutoSync::pullEnabled() && WakeTrace::isResume();
+  autoSyncPullPending = epub->hasSyncPositions() && KOReaderAutoSync::pullEnabled() && WakeTrace::isResume();
   autoSyncIndicator = SyncIndicator::None;
-  if (KOREADER_STORE.getShowSyncIndicator() && AUTOSYNC_STATE.lastSyncFailed()) {
+  if (epub->hasSyncPositions() && KOREADER_STORE.getShowSyncIndicator() && AUTOSYNC_STATE.lastSyncFailed()) {
     autoSyncIndicator = SyncIndicator::Failed;
   }
 #endif  // CROSSPOINT_KOREADER_AUTOSYNC
@@ -878,8 +879,9 @@ void EpubReaderActivity::onEnter() {
 
 void EpubReaderActivity::onExit() {
   Activity::onExit();
-  // The live bars and the footnote sheet go with the reader, their result unused. ActivityManager holds the render lock
-  // here.
+  // The live bars and the footnote sheet go with the reader, their result unused but for what they show as changed.
+  // ActivityManager holds the render lock here.
+  applyLiveBarsToggles();
   dismissLiveBars();
   dismissLiveNote();
   // A book's own darkness stays with the book: every other screen draws with the setting.
@@ -1160,7 +1162,7 @@ void EpubReaderActivity::loop() {
     // A search hit on the page: its strip takes Back, Confirm, Left and Right (handleBookSearchKey).
     if (handleBookSearchKey(ev)) return;
     if (ev.button == MappedInputManager::Button::Confirm) {
-      if (ev.type == ButtonEventManager::PressType::Long && KOREADER_STORE.hasCredentials()) {
+      if (ev.type == ButtonEventManager::PressType::Long && syncAvailable()) {
         launchKOReaderSync(SyncLaunchMode::COMPARE);
         return;
       }
@@ -1330,14 +1332,14 @@ void EpubReaderActivity::loop() {
           lastPageIndex = std::max(0, section->pageCount - 1);
         }
       }
-      writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, lastPageIndex, lastPageCount, 100);
+      writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, lastPageIndex, lastPageCount, 100);
       finishedBookSyncSpineIndex_ = lastSpineIndex;
       finishedBookSyncPage_ = lastPageIndex;
       finishedBookSyncPageCount_ = lastPageCount;
 
       BookFinished::launchFinishedBookFlow(*this, renderer, mappedInput, epub->getPath(), epub->getSeries(),
                                            epub->getSeriesIndex(), epub->getAuthor(), nullptr, nullptr,
-                                           &EpubReaderActivity::onFinishedBookSyncRequested, this);
+                                           finishedBookSync(), this);
     } else {
       {
         RenderLock lock(*this);
@@ -1739,15 +1741,16 @@ bool EpubReaderActivity::adoptBuiltBodySize(const Section& built) {
 
 void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& activity,
                                                 ActivityResultHandler resultHandler) {
-  saveOwedSettings();  // loop() does not run under the screen, which may end in a restart (a Wi-Fi session's)
   {
     RenderLock lock(*this);
-    // Another screen opens over the live bars (a global action, the light drawer): they come down without their result,
-    // and the page is drawn afresh when that screen closes.
+    // Another screen opens over the live bars (a global action, the light drawer): they come down without their result
+    // but for what they show as changed, and the page is drawn afresh when that screen closes.
+    applyLiveBarsToggles();
     dismissLiveBars();
     dismissLiveNote();
     prepareForOverlay(activity ? activity->getName().c_str() : "<null>");
   }
+  saveOwedSettings();  // loop() does not run under the screen, which may end in a restart (a Wi-Fi session's)
   // What prepareForOverlay() dropped can be staged again before the screen covers the page: the push waits for the end
   // of this loop pass (navigation is queued), and the reader runs until then. Opened by an action dispatched from
   // main.cpp (a double or long press, a gesture), which runs before ActivityManager::loop(), the reader's own loop()
@@ -3759,9 +3762,10 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
           }
         }
         if (lastPageCount > 0) {
-          writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, lastPageIndex, lastPageCount, 100);
+          writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, lastPageIndex, lastPageCount,
+                                   100);
         } else {
-          writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, 0, 0, 100);
+          writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, 0, 0, 100);
         }
         finishedBookSyncSpineIndex_ = lastSpineIndex;
         finishedBookSyncPage_ = lastPageCount > 0 ? lastPageIndex : 0;
@@ -3769,7 +3773,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       }
       BookFinished::launchFinishedBookFlow(*this, renderer, mappedInput, epub->getPath(), epub->getSeries(),
                                            epub->getSeriesIndex(), epub->getAuthor(), nullptr, nullptr,
-                                           &EpubReaderActivity::onFinishedBookSyncRequested, this);
+                                           finishedBookSync(), this);
       return;
     }
     case EpubReaderMenuActivity::MenuAction::DELETE_CACHE: {
@@ -3850,7 +3854,7 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   currentSpineIndex = jump.spineIndex;
   navTarget = NavigationTarget::makePage(jump.pageNumber);
   navTarget.cachedSpineIdx = jump.spineIndex;
-  if (!writeReaderProgressCache(epub->getCachePath(), jump.spineIndex, jump.pageNumber, 0, 0)) {
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0, 0)) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
   jump.clear();
@@ -5169,7 +5173,7 @@ void EpubReaderActivity::renderFinishedBookPass(const int spineCount) {
   }
   finishedBookActivityStarted_ = true;
   const int lastSpineIndex = std::max(0, spineCount - 1);
-  writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, 0, 0, 100);
+  writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, 0, 0, 100);
   finishedBookSyncSpineIndex_ = lastSpineIndex;
   finishedBookSyncPage_ = 0;
   finishedBookSyncPageCount_ = 0;
@@ -5189,7 +5193,7 @@ void EpubReaderActivity::serviceFinishedBookLaunch() {
   BookFinished::launchFinishedBookFlow(
       *this, renderer, mappedInput, epub->getPath(), epub->getSeries(), epub->getSeriesIndex(), epub->getAuthor(),
       [](void* ctx) { static_cast<EpubReaderActivity*>(ctx)->finishedBookActivityStarted_ = false; }, this,
-      &EpubReaderActivity::onFinishedBookSyncRequested, this);
+      finishedBookSync(), this);
 }
 
 bool EpubReaderActivity::renderBufferDisplayPass(const RenderLayout& layout) {
@@ -5529,8 +5533,7 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   // A borrowed build that fails escalates to a released rebuild the same way (below).
   bool released = false;
   bool borrowedHere = false;  // lent by THIS call, handed back before it returns
-  size_t inflatedSize = 0;
-  epub->getSpineItemInflatedSize(currentSpineIndex, &inflatedSize);
+  const size_t inflatedSize = epub->bytesToInflate(currentSpineIndex);
   const bool escalated = forceBlockingBuildSpine_ == currentSpineIndex;
   const bool inPlace = renderer.fastRefreshNeedsHostFrame() && renderer.hasSecondaryBuffer() && !escalated &&
                        heapAllowsInPlaceBuild(embeddedStyle, inflatedSize);
@@ -5984,8 +5987,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
     // The spine's uncompressed size sizes the extraction inflate ring, so the resident/released
     // choice needs it (one central-dir scan; ~zero next to the ~1.4 s a doomed resident attempt
     // wastes). A lookup failure leaves 0 = unknown -> static floors only, the old behaviour.
-    size_t inflatedSize = 0;
-    epub->getSpineItemInflatedSize(currentSpineIndex, &inflatedSize);
+    const size_t inflatedSize = epub->bytesToInflate(currentSpineIndex);
     // A standing lend's holder gives the secondary back before the mode is chosen: Background-C needs it home, and
     // without it the chapter would build blocking behind its popup (seen on the X3).
     if (resumeBackgroundBuild || !cacheHit) renderer.reclaimSecondaryBuffer();
@@ -6906,9 +6908,9 @@ void EpubReaderActivity::saveStateForRestart() {
   saveOwedSettings();
 }
 
-bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, const int spineIndex,
-                                                  const int currentPage, const int pageCount, const uint8_t percent,
-                                                  const std::optional<uint16_t> paragraphIndex,
+bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, const BookFormat format,
+                                                  const int spineIndex, const int currentPage, const int pageCount,
+                                                  const uint8_t percent, const std::optional<uint16_t> paragraphIndex,
                                                   const std::optional<EpubProgressRecord::Shown>& shown,
                                                   const std::optional<uint32_t> visibleOffset) {
   EpubProgressRecord record;
@@ -6920,7 +6922,7 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   record.shown = shown;
   record.visibleOffset = visibleOffset;
   uint8_t data[EpubProgressRecord::kMaxSize] = {};
-  const size_t size = record.encode(data);
+  const size_t size = record.encode(data, format);
   return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
@@ -6929,8 +6931,8 @@ void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
                                       const std::optional<EpubProgressRecord::Shown>& shown,
                                       const std::optional<uint32_t> visibleOffset) {
   const uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount);
-  if (!writeReaderProgressCache(epub->getCachePath(), spineIndex, currentPage, pageCount, percent, paragraphIndex,
-                                shown, visibleOffset)) {
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), spineIndex, currentPage, pageCount, percent,
+                                paragraphIndex, shown, visibleOffset)) {
     LOG_ERR("ERS", "Could not save progress!");
     return;
   }
@@ -9231,17 +9233,26 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   auto epub = std::make_shared<Epub>(filePath, "/.crosspoint");
   // Load CSS when embeddedStyle is effectively enabled, as createSectionFile may need it to
   // rebuild the cache.
-  if (!epub->load(true, !effectiveEmbeddedStyle)) {
+  // A TXT not opened since it became one of these books is not scanned on the way to sleep.
+  if (!epub->load(epub->format() != BookFormat::Txt, !effectiveEmbeddedStyle)) {
     LOG_DBG("SLP", "EPUB: failed to load %s", filePath.c_str());
     return false;
   }
 
   epub->setupCacheDir();
 
+  // The book's fonts went when its reader closed, and every font ID below asks for one that is loaded: without them the
+  // page came out in a built-in face, a replacement mark for each Chinese character, and its chapter was laid out anew
+  // in that face.
+  sdFontSystem.setReaderLanguage(epub->getLanguage());
+  ensureSdFontLoadedForPath(filePath.c_str(), /*waitForBookFonts=*/false);
+
   // Load saved spine index and page number
   int spineIndex = 0, pageNumber = 0;
   FsFile f;
   if (Storage.openFileForRead("SLP", epub->getCachePath() + "/progress.bin", f)) {
+    if (epub->format() == BookFormat::Txt && f.size() < EpubProgressRecord::kMinTxtSize)
+      return false;  // the old TXT reader's
     uint8_t data[6];
     if (f.read(data, 6) >= 4) {
       spineIndex = (int)((uint32_t)data[0] | ((uint32_t)data[1] << 8));
@@ -9415,7 +9426,7 @@ void EpubReaderActivity::openReaderMenu() {
           bookTextAntiAliasingOverride, bookHyphenationOverride, bookFontSizeNormalizationOverride,
           bookInlineFootnotePreviewsOverride, bookLineSpacingOverride, bookVerticalTextOverride,
           bookPublisherFontsOverride, bookVerticalAllowed_, !bookmarkStore.isEmpty(), isCurrentPageStarred,
-          hasPrintedPages),
+          hasPrintedPages, epub->hasSyncPositions()),
       [this](const ActivityResult& result) {
         const auto& menu = std::get<MenuResult>(result.data);
         applyOrientation(menu.orientation);
@@ -9514,7 +9525,7 @@ void EpubReaderActivity::openReaderBars() {
   info.thisBookOnly = hasOwnLayout();
   info.sizes = layoutSheetSizes();
   info.hasPrintedPages = epub->hasNumericPrintedPages();
-  info.hasSync = KOREADER_STORE.hasCredentials();
+  info.hasSync = syncAvailable();
   info.hasAutoRotate = HalCapabilities::hasTiltSensor();
   info.autoRotate = SETTINGS.autoRotate != 0;
   // The light drawer is part of the touch layer; every board with a reading light has it.
@@ -9656,6 +9667,15 @@ void EpubReaderActivity::closeLiveBars() {
   // The key or the tap that closed them is not the page's.
   buttonEvents.drain();
   onReaderBarsClosed(ActivityResult(result));
+}
+
+void EpubReaderActivity::applyLiveBarsToggles() {
+  if (!liveBarsOpen()) return;
+  if (liveBars_->starOwed()) toggleStarOnCurrentPage();
+  if (liveBars_->autoRotateOwed()) {
+    SETTINGS.autoRotate = SETTINGS.autoRotate ? 0 : 1;
+    settingsSaveOwed_ = true;
+  }
 }
 
 void EpubReaderActivity::dismissLiveBars() {

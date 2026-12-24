@@ -1,9 +1,9 @@
 # TXT on the EPUB pipeline
 
 Status: decided 2026-11-06. The scan and the HTML writer are in `lib/Txt` (`TxtHeading`, `TxtScan`, `TxtToHtml`), and
-`Epub` opens a `.txt` through them (`lib/Epub/Epub/TxtBook.h`). No screen does yet: `TxtReaderActivity` still reads it.
-Open: [the reader](#the-reader), [the reading state](#reading-state) and the [converter](#converter). Code references are
-by symbol.
+`Epub` opens a `.txt` through them (`lib/Epub/Epub/TxtBook.h`). `EpubReaderActivity` can hold one, but none is sent there
+yet: `TxtReaderActivity` still reads it. Open: [the reader](#the-reader), [the reading state](#reading-state) and the
+[converter](#converter). Code references are by symbol.
 
 ## Decisions
 
@@ -226,9 +226,9 @@ then with one subclass. Markdown stays out: our reader has its own tables and co
 - `ClearCacheActivity`, `UITheme`, `RecentBookMetadata`;
 - `main.cpp`: the `isTxtMd` branch.
 
-**To hide:** KOSync, as its positions name items in a ZIP: the reader menu's Sync tab (`MenuTab::Sync`), the reader
-bars' Sync Pull and Sync Push (`ReaderBarsController`, `hasSync`), the `koreaderSync` key action
-(`ButtonActionNames.h`) and the auto-sync (`KOReaderAutoSync`, called from the reader, `SleepActivity` and `main.cpp`).
+**Hidden** (`Epub::hasSyncPositions()`): KOSync, as its positions name items in a ZIP: the reader menu's Sync tab
+(`MenuTab::Sync`), the reader bars' Sync Pull and Sync Push (`ReaderBarsController`, `hasSync`), the `koreaderSync` key
+action (`ButtonActionNames.h`) and the auto-sync (`KOReaderAutoSync`, called from the reader, `SleepActivity` and `main.cpp`).
 
 **Comes free:** kinsoku, punctuation, the grid, justification, line spacing, hyphenation, the dictionary, pre-render,
 background builds, the chapter menu, per-book overrides, book search (#768), bookmarks that follow their text through a
@@ -242,8 +242,9 @@ with no paragraph direction: a right-to-left line is right aligned only if the a
 Today's `progress.bin` is 7 bytes, page (2), byte offset (4) and percent (1), as `LineReaderActivity::saveProgress`
 writes it; a bookmark jump writes 6 (`TxtReaderActivity::applyPendingBookmarkJump`). Beside it, `index.bin` holds every
 page's offset. 7 bytes is also the short form of the EPUB progress record (`EpubProgressRecord.h`: spine, page, page
-count, percent), so an old file reads as a valid EPUB record. The migration keys on the leftover `index.bin`, never on
-the file. On the first open after the move:
+count, percent), so the EPUB reader writes a TXT's record with at least 9 (`EpubProgressRecord::kMinTxtSize`) and refuses a
+shorter one. The migration goes by that length, not by a leftover `index.bin`, which the old reader writes only once it has
+laid out the whole file. On the first open after the move:
 - **Progress:** take the offset, find the spine whose range holds it, and write an EPUB record with that spine and the
   offset's place in the spine's visible text (`EpubProgressRecord::visibleOffset`), which the reader lands on under any
   layout; then delete `index.bin`. The visible text is the HTML writer's output, so the writer must map a byte offset to

@@ -2478,6 +2478,11 @@ bool Epub::getSpineItemInflatedSize(const int spineIndex, size_t* size) const {
   return getItemSize(getSpineItem(spineIndex).href, size);
 }
 
+size_t Epub::bytesToInflate(const int spineIndex) const {
+  size_t size = 0;
+  return !txt_ && getSpineItemInflatedSize(spineIndex, &size) ? size : 0;
+}
+
 int Epub::getSpineItemsCount() const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
     return 0;

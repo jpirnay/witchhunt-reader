@@ -97,6 +97,11 @@ TEST(TxtHref, SaysItsRange) {
   }
 }
 
+TEST(TxtSync, OnlyAnArchiveHasSyncPositions) {
+  EXPECT_FALSE(Epub("/a/b.txt", "/.crosspoint").hasSyncPositions());
+  EXPECT_TRUE(Epub("/a/b.epub", "/.crosspoint").hasSyncPositions());
+}
+
 TEST_F(TxtBookTest, ItsHeadingsAreItsContents) {
   const std::string text = "書序\n第一卷 山\n第一章 雨\n雨下了。\n第二章 雪\n雪下了。\n";
   write(text);
@@ -155,6 +160,7 @@ TEST_F(TxtBookTest, AChapterIsReadAsHtml) {
   size_t size = 0;
   EXPECT_TRUE(epub.getSpineItemInflatedSize(1, &size));
   EXPECT_GT(size, 0U);
+  EXPECT_EQ(epub.bytesToInflate(1), 0U) << "a TXT is not compressed";
   EXPECT_FALSE(epub.readItemContentsToStream("OEBPS/other.html", byHref, 1024));
   EXPECT_FALSE(epub.isCarriedSpine(0));
 }

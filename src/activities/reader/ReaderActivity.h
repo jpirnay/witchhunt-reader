@@ -30,12 +30,15 @@ class ReaderActivity final : public Activity {
   // asked whether the open needs indexing, loaded instead of a new one so that the ZIP fingerprint
   // it walked the central directory for is not walked for again.
   // `protection`, when given: what the load made of the book's protection (Epub::protectionResult()), set on failure.
+  // `notUtf8`, when given: whether it failed because the file is text in another encoding (TxtBook::refused()).
   static std::unique_ptr<Epub> loadEpub(const std::string& path, BuildArena* scratch = nullptr,
                                         void (*progress)(void* ctx, uint8_t percent) = nullptr,
                                         void* progressCtx = nullptr, std::unique_ptr<Epub> probed = nullptr,
-                                        book_protection::OpenResult* protection = nullptr);
+                                        book_protection::OpenResult* protection = nullptr, bool* notUtf8 = nullptr);
   // Says why a protected book did not open, then goes back. False for a book whose failure was not its protection's.
   bool showProtectionNotice(book_protection::OpenResult result);
+  // Shows `message` until it is answered, then goes back.
+  void showNotice(std::string headline, std::string message);
   static std::unique_ptr<Xtc> loadXtc(const std::string& path);
   static std::unique_ptr<Txt> loadTxt(const std::string& path);
   static bool isXtcFile(const std::string& path);

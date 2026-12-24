@@ -91,6 +91,9 @@ class ReaderBarsController final : private UiAppHost {
   // Paints the bars into the frame being drawn. No refresh: the host's.
   void draw();
   const ReaderBarsResult& result() const { return result_; }
+  // Shown as done, but the reader's to do when the bars close, or when they are taken down open.
+  bool starOwed() const { return starToggled; }
+  bool autoRotateOwed() const { return autoRotateToggled; }
   // The values to lay the book out with now. The Layout tab's, but for a font that waits for the bars to close:
   // the book keeps the one it is laid out in.
   ReaderLayoutValues liveLayoutValues() const;

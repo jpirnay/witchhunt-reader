@@ -1230,8 +1230,9 @@ class EpubReaderActivity final : public Activity {
   // transient writers (sync restore, bookmark jump) so the on-disk format stays consistent regardless of caller. Static
   // (and shared across the split EpubReaderActivity/EpubReaderSync translation units) since it
   // needs no instance state.
-  static bool writeReaderProgressCache(const std::string& cachePath, int spineIndex, int currentPage, int pageCount,
-                                       uint8_t percent, std::optional<uint16_t> paragraphIndex = std::nullopt,
+  static bool writeReaderProgressCache(const std::string& cachePath, BookFormat format, int spineIndex, int currentPage,
+                                       int pageCount, uint8_t percent,
+                                       std::optional<uint16_t> paragraphIndex = std::nullopt,
                                        const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,
                                        std::optional<uint32_t> visibleOffset = std::nullopt);
   // Jump to a percentage of the book (0-100), mapping it to spine and page.
@@ -1272,6 +1273,12 @@ class EpubReaderActivity final : public Activity {
   void launchKOReaderSync(SyncLaunchMode mode = SyncLaunchMode::COMPARE,
                           const SyncPositionOverride* positionOverride = nullptr,
                           const SyncPostAction& postAction = {});
+  // Whether the book can be synced with KOReader: there is an account, and it is no TXT, whose places KOReader names in
+  // another way.
+  bool syncAvailable() const;
+  // onFinishedBookSyncRequested() for the finished-book screen, null for a book that has no sync.
+  auto finishedBookSync() const { return epub && !epub->hasSyncPositions() ? nullptr : &onFinishedBookSyncRequested; }
+
   // BookFinished::launchFinishedBookFlow callback trampoline (plain fn ptr + ctx, per the
   // project's std::function-avoidance convention): pushes finishedBookSync{SpineIndex,Page,
   // PageCount}_ (stashed by the three call sites right before launchFinishedBookFlow, from the
@@ -1431,6 +1438,9 @@ class EpubReaderActivity final : public Activity {
   void closeLiveBars();
   // The bars down without their result: the reader is leaving, or another screen opens over it. Under RenderLock.
   void dismissLiveBars();
+  // Before the bars are taken down without their result (another screen, the book closed, sleep): the star and the
+  // Auto-Rotate switch they show as changed are changed. Under RenderLock.
+  void applyLiveBarsToggles();
   // Whether this pass has a page to draw under the live bars; without one it paints only the bars (render()).
   bool liveOverlayPageDue() const;
   // The bars over the frame on the panel, for a pass with no page to draw, when they changed. Releases `lock` for the
@@ -1795,5 +1805,6 @@ class EpubReaderActivity final : public Activity {
   // Renders the last saved page to the frame buffer without flushing to display.
   // Used by SleepActivity to prepare the background for the overlay sleep mode.
   // Returns false if the page cannot be loaded (missing cache / file error).
+  // The book's SD font stays loaded for the caller to unload (unloadSdFontIfLoaded()), after a false too.
   static bool drawCurrentPageToBuffer(const std::string& filePath, GfxRenderer& renderer);
 };
