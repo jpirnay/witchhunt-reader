@@ -56,7 +56,7 @@ struct TxtBookTest : testing::Test {
                                         testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work / "cache");
-    path = (work / "Rain.txt").string();
+    path = (work / "Rain.txt").generic_string();  // the title is what follows the last slash
     g_zipLines = 0;
     setLogObserver(countZipLines);
   }
@@ -91,7 +91,8 @@ TEST(TxtHref, SaysItsRange) {
   }
   txt_source::Range out;
   for (const char* href : {"", "txt/", "txt/.html", "txt/1-.html", "txt/-2.html", "txt/9-2.html", "txt/1-2x.html",
-                           "txt/1-99999999999.html", "OEBPS/1-2.html", "txt/1-2.xhtml", "txt.html"}) {
+                           "txt/1-99999999999.html", "txt/1-4294967296.html", "txt/1-2hh.html", "txt/+1-2.html",
+                           "OEBPS/1-2.html", "txt/1-2.xhtml", "txt.html"}) {
     EXPECT_FALSE(txt_source::parseHref(href, out)) << href;
   }
 }
@@ -222,6 +223,17 @@ TEST_F(TxtBookTest, AFileInAnotherEncodingIsRefused) {
   EXPECT_FALSE(late.load(true, false));
   EXPECT_TRUE(late.txtBook()->refused());
   EXPECT_FALSE(fs::exists(late.getCachePath() + "/book.bin"));
+  EXPECT_FALSE(fs::exists(late.getCachePath() + "/toc.txt.tmp"));
+}
+
+// The first 64 KB decide: the text after them would make up for the bad bytes.
+TEST_F(TxtBookTest, AnotherEncodingIsRefusedWithoutReadingItAll) {
+  write(repeat("\xD3\xEA\xCF\xC2\xC1\xCB\xA1\xA3", 8192) + repeat("Rain fell on the town.\n", 40000));
+  Epub epub = book();
+  EXPECT_FALSE(epub.load(true, false));
+  EXPECT_TRUE(epub.txtBook()->refused());
+  EXPECT_FALSE(fs::exists(epub.getCachePath() + "/book.bin"));
+  EXPECT_FALSE(fs::exists(epub.getCachePath() + "/toc.txt.tmp"));
 }
 
 TEST_F(TxtBookTest, AFewLostAccentsAreNoOtherEncoding) {

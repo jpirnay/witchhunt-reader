@@ -20,6 +20,7 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/ParsedText.cpp
   ${REPO_ROOT}/lib/Epub/Epub/TypographyProfile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookMetadataCache.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/TxtRange.cpp
   ${REPO_ROOT}/lib/Epub/Epub/TxtBook.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BodySize.cpp
   ${REPO_ROOT}/lib/Epub/Epub/MetadataSidecar.cpp

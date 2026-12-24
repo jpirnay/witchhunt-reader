@@ -26,8 +26,9 @@ constexpr size_t kRecordBytes = 4 + 8 + 1;
 // Goes up when the scan or the HTML writer change what they make of the same file: every TXT is then indexed again, and
 // a saved position names a spine that may begin elsewhere.
 constexpr uint32_t kVersion = 1;
-// Read first: a file of another encoding is refused without a scan of all of it, each time it is opened.
+// The scan stops here in a file of another encoding, which is refused each time it is opened.
 constexpr uint32_t kSampleBytes = 64 * 1024;
+static_assert(kSampleBytes % kReadBytes == 0, "the scan is asked at the end of a read");
 // A spine index is an int16_t in book.bin.
 constexpr uint32_t kMaxSpines = 32767;
 constexpr size_t kLevels = static_cast<size_t>(TxtLevel::Book) + 1;
@@ -91,12 +92,8 @@ class IndexSink final : public TxtScanSink {
   std::array<bool, kLevels> levels_{};
 };
 
-class IgnoreSpines final : public TxtScanSink {
- public:
-  bool onSpine(const TxtSpine&) override { return true; }
-};
-
-// Feeds the scan up to `bytes` of the file, from where it stands. False on a read error.
+// Feeds the scan up to `bytes` of the file, from where it stands. False on a read error, or when `onChunk`, which is
+// given the bytes read so far, returns false.
 template <typename OnChunk>
 bool feedScan(FsFile& file, TxtScan& scan, uint8_t* buffer, const uint32_t bytes, OnChunk&& onChunk) {
   for (uint32_t done = 0; done < bytes;) {
@@ -109,7 +106,7 @@ bool feedScan(FsFile& file, TxtScan& scan, uint8_t* buffer, const uint32_t bytes
     if (!scan.feed(buffer, static_cast<size_t>(got))) return false;
     done += static_cast<uint32_t>(got);
     HalSystem::feedWatchdog();
-    onChunk(done);
+    if (!onChunk(done)) return false;
   }
   return true;
 }
@@ -240,31 +237,27 @@ TxtBook::Scanned TxtBook::scan(BookMetadataCache& cache, BookMetadataCache::Book
   }
   const uint32_t size = static_cast<uint32_t>(file.size());
 
-  {
-    IgnoreSpines ignore;
-    const auto sample = makeUniqueNoThrow<TxtScan>(ignore);
-    const uint32_t bytes = std::min(size, kSampleBytes);
-    if (!sample || !feedScan(file, *sample, buffer.get(), bytes, [](uint32_t) {}) || !sample->finish()) {
-      LOG_ERR("TXS", "Could not sample %s", path_.c_str());
-      return Scanned::Failed;
-    }
-    if (isNotUtf8(sample->result(), bytes)) return Scanned::NotUtf8;
-  }
-
   const std::string titlesPath = cachePath_ + kTitlesFile;
   FsFile titles;
-  if (!file.seek(0) || !cache.beginContentOpfPass()) return Scanned::Failed;
+  if (!cache.beginContentOpfPass()) return Scanned::Failed;
   if (!Storage.openFileForWrite("TXS", titlesPath, titles)) {
     cache.endContentOpfPass();
     return Scanned::Failed;
   }
   bool ok = false;
+  bool notUtf8 = false;
   TxtScanResult found;
   serialization::BufferedFileWriter titlesOut(titles);
   IndexSink sink(cache, titlesOut);
   if (const auto pass = makeUniqueNoThrow<TxtScan>(sink)) {
     ok = feedScan(file, *pass, buffer.get(), size, [&](const uint32_t done) {
+      // The BOM of UTF-16 is known only after finish(), but such a text has the NULs or the bad sequences too.
+      if (done == kSampleBytes && isNotUtf8(pass->result(), done)) {
+        notUtf8 = true;
+        return false;
+      }
       if (progress != nullptr) progress(progressCtx, static_cast<uint8_t>(uint64_t{done} * 90 / size));
+      return true;
     });
     ok = ok && pass->finish();
     if (ok) found = pass->result();
@@ -278,7 +271,7 @@ TxtBook::Scanned TxtBook::scan(BookMetadataCache& cache, BookMetadataCache::Book
   ok = titles.close() && ok;
   ok = cache.endContentOpfPass() && ok;
 
-  if (ok && isNotUtf8(found, size)) {
+  if (notUtf8 || (ok && isNotUtf8(found, size))) {
     Storage.remove(titlesPath.c_str());
     return Scanned::NotUtf8;
   }
