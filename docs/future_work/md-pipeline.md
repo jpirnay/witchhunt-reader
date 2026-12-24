@@ -265,14 +265,9 @@ same tables get a grid. Differences:
 - **Alignment:** a grid cell takes its direction from CSS and nothing else; `text-align` and `align` on a cell change no
   position (ran). So column alignment is lost until the follow-up of decision 6.
 - **230 px** (ran at 230x380): three columns are a grid; five are a grid of 46 px columns, as today's rule also gives.
-- **Loss: a word wider than its cell.** Today `wrapSpans` splits it. In the EPUB grid "configuration" and
-  "internationalization" stay one word in a 46 px column (ran), and `PageTableFragment::render` clips nothing, so the
-  word runs over the cells to its right, or off the page in the last column. `ParsedText::computeLineBreaks` does split
-  a word wider than its line, and did not here. Why was not established; every cell's first word sits at x=18 in the
-  dumps, half of a 36 px cell, so an indent taken off the width before the split is the first thing to look at. The fix
-  belongs in the cell's layout (`layoutAndExtractLines` at `renderInnerWidth`, in the row's layout), for every book:
-  EPUBs have the defect now. The maintainer has seen it in *Through the Brazilian Wilderness* (Theodore Roosevelt), where
-  wide words in a narrow cell run into the next one. Decision 7.
+- **A word wider than its cell** is split, as `wrapSpans` splits it today: at a hyphenation point where one fits, else at
+  the cell's edge. It ran over the next cell until PR 3b, in EPUBs too: the maintainer saw it in *Through the Brazilian
+  Wilderness* (Theodore Roosevelt). Decision 7.
 - **Gain:** cells hold paragraphs of any length, and a table of more than 48 rows continues in fragments.
 
 ## Links and pictures
@@ -363,7 +358,7 @@ Each against master, each shippable alone.
 | 1 | `refactor(txt)`: `TextSource.h`, `TextBook`, `HtmlOut`, `ScriptCount`, headings and spines apart in the sink, `Range::state`. No behaviour change, `kVersion` stays | `txt_scan`, `TxtBookTest`, `TxtHtmlTest`, `TxtStateMigrationTest` unchanged; hrefs and `book.bin` of the test files byte for byte as before | one TXT opened before the change opens at its place, without the Indexing popup |
 | 2 | `feat(md)`: `MdLine`, `MdInline`, `MdScan`, `MdHtmlWriter`. Not called by the firmware | `MdParserTest`'s cases as HTML; every range written alone against the file written whole; cuts by each rule; `visibleBytes` against `VisibleText` over the HTML written; random bytes through `SaxParser` without an error; chunk size 1 against 4096 | none |
 | 3a | `fix(reader)`: TOC entries that share a page: the order, `Section::tocIndexBefore`, Previous Section | a `Section` test on an EPUB whose TOC names rows of one table: order kept, Previous leaves the page | that EPUB, Previous and Next |
-| 3b | `fix(table)`: a word wider than its cell is split (decision 7). Section version | a cell layout test at 230 px: no word wider than its cell | the tables of *Through the Brazilian Wilderness*, before and after; a Murphy screenshot |
+| 3b | Done: a word wider than its cell is split (decision 7), section version 143 | `WideWordLayoutTest`: no word past its cell from 230 to 740 px, on the tables of *Through the Brazilian Wilderness* | those tables; a Murphy screenshot |
 | 3 | `feat(layout)`: `codeStyle`, off for every book. Section version and header | a `CodeStyleLayoutTest` in `epub_pipeline` (bar, hang, frame, frame at a line break and in a cell); goldens unchanged with it off | one EPUB before and after: same pages |
 | 4 | `feat(reader)`: `BookFormat::Markdown`, `kMdFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | X3 and X4: below |
 | 5 | `chore(reader)`: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |
