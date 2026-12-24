@@ -1437,6 +1437,9 @@ class EpubReaderActivity final : public Activity {
   void closeLiveBars();
   // The bars down without their result: the reader is leaving, or another screen opens over it. Under RenderLock.
   void dismissLiveBars();
+  // Before the bars are taken down without their result (another screen, the book closed, sleep): the star and the
+  // Auto-Rotate switch they show as changed are changed. Under RenderLock.
+  void applyLiveBarsToggles();
   // Whether this pass has a page to draw under the live bars; without one it paints only the bars (render()).
   bool liveOverlayPageDue() const;
   // The bars over the frame on the panel, for a pass with no page to draw, when they changed. Releases `lock` for the

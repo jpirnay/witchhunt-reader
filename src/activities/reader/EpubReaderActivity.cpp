@@ -879,8 +879,9 @@ void EpubReaderActivity::onEnter() {
 
 void EpubReaderActivity::onExit() {
   Activity::onExit();
-  // The live bars and the footnote sheet go with the reader, their result unused. ActivityManager holds the render lock
-  // here.
+  // The live bars and the footnote sheet go with the reader, their result unused but for what they show as changed.
+  // ActivityManager holds the render lock here.
+  applyLiveBarsToggles();
   dismissLiveBars();
   dismissLiveNote();
   // A book's own darkness stays with the book: every other screen draws with the setting.
@@ -1740,15 +1741,16 @@ bool EpubReaderActivity::adoptBuiltBodySize(const Section& built) {
 
 void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& activity,
                                                 ActivityResultHandler resultHandler) {
-  saveOwedSettings();  // loop() does not run under the screen, which may end in a restart (a Wi-Fi session's)
   {
     RenderLock lock(*this);
-    // Another screen opens over the live bars (a global action, the light drawer): they come down without their result,
-    // and the page is drawn afresh when that screen closes.
+    // Another screen opens over the live bars (a global action, the light drawer): they come down without their result
+    // but for what they show as changed, and the page is drawn afresh when that screen closes.
+    applyLiveBarsToggles();
     dismissLiveBars();
     dismissLiveNote();
     prepareForOverlay(activity ? activity->getName().c_str() : "<null>");
   }
+  saveOwedSettings();  // loop() does not run under the screen, which may end in a restart (a Wi-Fi session's)
   // What prepareForOverlay() dropped can be staged again before the screen covers the page: the push waits for the end
   // of this loop pass (navigation is queued), and the reader runs until then. Opened by an action dispatched from
   // main.cpp (a double or long press, a gesture), which runs before ActivityManager::loop(), the reader's own loop()
@@ -9658,6 +9660,15 @@ void EpubReaderActivity::closeLiveBars() {
   // The key or the tap that closed them is not the page's.
   buttonEvents.drain();
   onReaderBarsClosed(ActivityResult(result));
+}
+
+void EpubReaderActivity::applyLiveBarsToggles() {
+  if (!liveBarsOpen()) return;
+  if (liveBars_->starOwed()) toggleStarOnCurrentPage();
+  if (liveBars_->autoRotateOwed()) {
+    SETTINGS.autoRotate = SETTINGS.autoRotate ? 0 : 1;
+    settingsSaveOwed_ = true;
+  }
 }
 
 void EpubReaderActivity::dismissLiveBars() {
