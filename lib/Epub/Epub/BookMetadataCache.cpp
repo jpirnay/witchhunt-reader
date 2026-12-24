@@ -16,6 +16,7 @@
 #include "CacheVersion.h"
 #include "FsHelpers.h"
 #include "SpineHrefMatch.h"
+#include "TxtRange.h"
 
 namespace {
 // v12: a sparse EPUB 3 nav gives way to an NCX that maps more chapters; a v11 cache holds the sparse TOC
@@ -328,7 +329,8 @@ bool BookMetadataCache::endWrite() {
   return true;
 }
 
-bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMetadata& metadata, BuildArena* scratch) {
+bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMetadata& metadata, BuildArena* scratch,
+                                     const BookFormat format) {
   LOG_DBG("BMC", "buildBookBin start: free=%lu contig=%lu", static_cast<unsigned long>(esp_get_free_heap_size()),
           static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
   // Open all three files, writing to meta, reading from spine and toc
@@ -458,11 +460,13 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     tocReliable = false;
   }
 
+  // A TXT has no archive: its spine items are ranges of the file, and their hrefs say how long.
+  const bool isTxt = format == BookFormat::Txt;
   ZipFile zip(epubPath);
   // Opened once for every size below. Never loadAllFileStatSlims(): holding every central-directory
   // entry of a 2000-chapter EPUB in RAM crashed the ESP32-C3
   // (https://github.com/crosspoint-reader/crosspoint-reader/issues/134).
-  if (!zip.open()) {
+  if (!isTxt && !zip.open()) {
     LOG_ERR("BMC", "Could not open EPUB zip for size calculations");
     bookWriter.discard();
     bookFile.close();
@@ -475,7 +479,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   // Each spine item's ZIP stat, a table-full of spine items per central-directory walk (see
   // sizeLookupTable). A table-full's names are read from the spine file ahead of the loop below,
   // which reads the same records again and finds each one's stat by name to write them out.
-  const bool batched = spineCount >= LARGE_SPINE_THRESHOLD;
+  const bool batched = !isTxt && spineCount >= LARGE_SPINE_THRESHOLD;
   const PassTable<ZipFile::StatTarget> lookup = sizeLookupTable(batched ? scratch : nullptr, batched ? spineCount : 0);
   ZipFile::StatTarget* const table = lookup.entries();
   const size_t perWalk = lookup.capacity();
@@ -531,7 +535,9 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     const ZipFile::StatTarget* const found =
         perWalk > 0 ? ZipFile::StatTarget::find(table, table + (tableEnd - tableFirst), pathScratch) : nullptr;
     ZipFile::FileStatSlim stat = {};
-    if (found != nullptr && found->found()) {
+    if (txt_source::Range range; isTxt) {
+      if (txt_source::parseHref(spineScratch.href, range)) stat.uncompressedSize = range.end - range.begin;
+    } else if (found != nullptr && found->found()) {
       stat = found->stat();
     } else if (!zip.loadFileStatSlim(pathScratch.c_str(), &stat)) {
       // Not matched by the walk, which compares names byte for byte (an entry stored in another
@@ -558,7 +564,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   }
   (void)walks;  // only read by LOG_DBG, which compiles out at lower log levels
   // Close opened zip file
-  zip.close();
+  if (!isTxt) zip.close();
 
   // Loop through toc entries from toc file writing to book.bin
   tocReader.seek(0);

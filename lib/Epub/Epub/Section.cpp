@@ -34,6 +34,7 @@
 #include "Page.h"
 #include "PagePreview.h"
 #include "ShapingHeapCheck.h"
+#include "TxtBook.h"
 #include "TypographyProfile.h"
 #include "blocks/ImageBlock.h"  // image_scratch: pass-wide decode arena
 #include "hyphenation/Hyphenator.h"
@@ -1323,6 +1324,8 @@ struct Section::BuildState {
   uint32_t laneParse = 0;
   std::unique_ptr<ZipFile> zip;
   std::unique_ptr<ZipFile::EntryReader> reader;
+  // Phase (a) of a TXT: the chapter's HTML written from its text, where a ZIP entry would be inflated.
+  std::unique_ptr<TxtBook::SpineWriter> txtWriter;
   // Raw view of the feed buffer, backed by the build arena. Managed exclusively
   // through the lifecycle methods below.
   uint8_t* chunkBuf = nullptr;
@@ -1507,7 +1510,7 @@ bool Section::beginInlineFootnotePreviewResolve(BuildState& st) {
 // Wires the visitor to the store once the resolve has finished (however it finished): even a
 // failed pass leaves earlier chapters' notes in place, and those still expand.
 void Section::finishInlineFootnotePreviewResolve(BuildState& st) {
-  if (!st.params.inlineFootnotePreviews) {
+  if (!expandsNotes(st)) {
     return;
   }
   st.footnotePreviewLookup = makeUniqueNoThrow<FootnotePreviews::Lookup>();
@@ -1539,13 +1542,39 @@ bool Section::resolveSpineStat(BuildState& st) {
   return true;
 }
 
+bool Section::expandsNotes(const BuildState& st) const {
+  // A TXT has no links, so no notes; the resolve would look for them in an archive.
+  return st.params.inlineFootnotePreviews && epub->txtBook() == nullptr;
+}
+
+bool Section::isWholeHtml(FsFile& html, size_t& size) const {
+  if (epub->txtBook() == nullptr) return size > 0 && html.size() == size;
+  // The HTML of a TXT is as long as it comes out; until here `size` was its text's length.
+  if (!TxtBook::isWholeDocument(html)) return false;
+  size = html.size();
+  return true;
+}
+
+bool Section::beginTxtHtml(BuildState& st) {
+  txt_source::Range range;
+  st.txtWriter = makeUniqueNoThrow<TxtBook::SpineWriter>();
+  if (st.txtWriter && txt_source::parseHref(st.localPath, range) &&
+      Storage.openFileForWrite("SCT", st.tempPath, st.tempFile) &&
+      st.txtWriter->begin(*epub->txtBook(), range, st.tempFile)) {
+    st.growChunkForExtract();
+    return true;
+  }
+  LOG_ERR("SCT", "Could not start the HTML of %s", st.localPath.c_str());
+  return false;
+}
+
 bool Section::htmlCacheReusable(const BuildState& st) const {
-  if (st.inflatedSize == 0) return false;
   const std::string htmlCachePath = getSectionHtmlCachePath();
   if (!Storage.exists(htmlCachePath.c_str())) return false;
   FsFile probe;
   if (!Storage.openFileForRead("SCT", htmlCachePath, probe)) return false;
-  const bool reusable = probe.size() == st.inflatedSize;
+  size_t size = st.inflatedSize;
+  const bool reusable = isWholeHtml(probe, size);
   probe.close();
   return reusable;
 }
@@ -1878,9 +1907,9 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     // settings changes and rebuilds. A size mismatch means it is stale/partial (e.g. interrupted
     // by power loss); drop it and re-inflate.
     const std::string htmlCachePath = getSectionHtmlCachePath();
-    if (!streamFailed && st.inflatedSize > 0 && Storage.exists(htmlCachePath.c_str()) &&
+    if (!streamFailed && Storage.exists(htmlCachePath.c_str()) &&
         Storage.openFileForRead("SCT", htmlCachePath, st.tempFile)) {
-      if (st.tempFile.size() == st.inflatedSize) {
+      if (isWholeHtml(st.tempFile, st.inflatedSize)) {
         st.useTempExtract = true;
         st.extractDone = true;  // phase (a) inflation skipped
         st.reusedHtml = true;   // keep the cache on cleanup rather than deleting it
@@ -1898,7 +1927,11 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     // once and reused thereafter. Always two-phase now (even the blocking path) so every build
     // populates the cache; the inflate ring is released before parsing, so the blocking path —
     // which runs with the secondary framebuffer released — stays within heap.
-    if (!streamFailed && !st.reusedHtml) {
+    if (!streamFailed && !st.reusedHtml && epub->txtBook() != nullptr) {
+      st.useTempExtract = true;
+      st.tempPath = htmlCachePath;
+      streamFailed = !beginTxtHtml(st);
+    } else if (!streamFailed && !st.reusedHtml) {
       st.useTempExtract = true;
       // Heap, not stack: must survive across slices. Ring (≤32 KB, sized to the entry) +
       // PARSE_CHUNK_BYTES scratch — net-neutral vs the old one-shot path.
@@ -1964,7 +1997,17 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
             static_cast<uint32_t>(millis() - sliceStart));
     uint32_t inflateUs = 0, writeUs = 0;
 #endif
-    while (!done) {
+    while (st.txtWriter && !done) {
+      if (!st.txtWriter->step(st.chunkBuf, st.extractCap, &done)) {
+        streamFailed = true;
+        break;
+      }
+      if (!done && overBudget()) {
+        return yieldSlice();
+      }
+    }
+    if (st.txtWriter && !streamFailed) st.inflatedSize = st.tempFile.position();
+    while (!st.txtWriter && !done) {
       size_t produced = 0;
 #ifdef BENCH_EXTRACT_PROFILE
       const int64_t ti = esp_timer_get_time();
@@ -1993,11 +2036,12 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     LOG_INF("SCT", "spine=%d EXTRACTPROF inflate=%ums sd_write=%ums", spineIndex, inflateUs / 1000, writeUs / 1000);
     const int64_t tClose = esp_timer_get_time();
 #endif
-    if (!streamFailed && st.reader->bytesProduced() != st.inflatedSize) {
+    if (!streamFailed && !st.txtWriter && st.reader->bytesProduced() != st.inflatedSize) {
       LOG_ERR("SCT", "Decompressed size mismatch (expected %u, got %u)", static_cast<uint32_t>(st.inflatedSize),
               static_cast<uint32_t>(st.reader->bytesProduced()));
       streamFailed = true;
     }
+    st.txtWriter.reset();
     // Release the extraction scope before closing the nested ZIP block, so the
     // reader's arena block stays the newest live reservation (LIFO release order).
     if (!st.shrinkChunkAfterExtract()) {
@@ -2047,7 +2091,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     // Resolve the note previews first, in slices. The resolver is created once and survives
     // across yields in BuildState; `previewResolveDone` is what makes this whole block one-shot
     // for the resolve while runBuildParse re-enters from the top on every slice.
-    if (st.params.inlineFootnotePreviews && !st.previewResolveDone) {
+    if (expandsNotes(st) && !st.previewResolveDone) {
       if (!st.previewResolver && !beginInlineFootnotePreviewResolve(st)) {
         LOG_ERR("SCT", "Could not start the footnote resolve for spine %d; markers stay plain", spineIndex);
         footnotePreviewsUnresolved_ = true;
@@ -2703,7 +2747,7 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
   // framebuffer from ever coming back. Skipped when the inflated XHTML is already cached (no
   // ring needed) and on the lent arena (the ring lives inside it, see runBuildParse). A failure
   // here is not fatal: runBuildParse retries the allocation after setup, as before.
-  if (!arenaBacked && !htmlCacheReusable(*buildState_)) {
+  if (!arenaBacked && epub->txtBook() == nullptr && !htmlCacheReusable(*buildState_)) {
     const size_t zipArenaBytes = zipArenaBytesFor(buildState_->inflatedSize);
     buildState_->zipArena = makeUniqueNoThrow<BuildArena>(zipArenaBytes);
     if (buildState_->zipArena && buildState_->zipArena->valid()) {
@@ -2817,7 +2861,7 @@ int Section::activeBuildPercent() const {
   if (st.useTempExtract) {
     // Extraction is cheap next to layout: report it as the first 10%, parsing as the rest.
     if (!st.extractDone) {
-      const size_t produced = st.reader ? st.reader->bytesProduced() : 0;
+      const size_t produced = st.txtWriter ? st.txtWriter->bytesRead() : st.reader ? st.reader->bytesProduced() : 0;
       return static_cast<int>(produced * 10 / st.inflatedSize);
     }
     return static_cast<int>(10 + st.tempBytesFed * 90 / st.inflatedSize);

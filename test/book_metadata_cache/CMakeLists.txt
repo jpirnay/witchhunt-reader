@@ -9,6 +9,7 @@ add_executable(BookMetadataCacheTest
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookMetadataCache.cpp
   ${REPO_ROOT}/src/BookmarkLabel.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/TxtRange.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
   ${REPO_ROOT}/lib/ZipFile/ZipFile.cpp
