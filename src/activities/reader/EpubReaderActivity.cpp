@@ -9240,6 +9240,12 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
 
   epub->setupCacheDir();
 
+  // The book's fonts went when its reader closed, and every font ID below asks for one that is loaded: without them the
+  // page came out in a built-in face, a replacement mark for each Chinese character, and its chapter was laid out anew
+  // in that face.
+  sdFontSystem.setReaderLanguage(epub->getLanguage());
+  ensureSdFontLoadedForPath(filePath.c_str(), /*waitForBookFonts=*/false);
+
   // Load saved spine index and page number
   int spineIndex = 0, pageNumber = 0;
   FsFile f;
