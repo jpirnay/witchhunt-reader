@@ -974,8 +974,15 @@ void HalDisplay::waitRefreshOffBus() {
   // settle after it. The poll reads the BUSY pin (on the T5S3 its panel task's own flag) and no bus. A task that
   // finishes the refresh meanwhile (any display call drains it first, under the lock) ends this wait as well: nothing
   // is pending then.
-  while (einkDisplay.refreshBusy()) {
-    vTaskDelay(pdMS_TO_TICKS(REFRESH_OFF_BUS_POLL_MS));
+  // A clean page whose gray follows it in a waveform of its own (the EEGO A4) has that started here, with the lock for
+  // its planes alone: left to the finish, the card would wait for the whole of it.
+  bool more = true;
+  while (more) {
+    while (einkDisplay.refreshBusy()) {
+      vTaskDelay(pdMS_TO_TICKS(REFRESH_OFF_BUS_POLL_MS));
+    }
+    HalSpiBus::Lock spiLock;
+    more = einkDisplay.startNextWaveform();
   }
 }
 
