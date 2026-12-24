@@ -517,6 +517,9 @@ class Section {
   // share a page (rows of one table, which take no page break), where the entry before `tocIndex` may be on its page
   // and the step would show the same page again.
   int tocIndexBefore(int tocIndex) const;
+  // The TOC entry Next Section goes to from `tocIndex`, the entry getTocIndexForPage gave: the one after it, past those
+  // that name the same file and no place in it. The TOC's size when there is none.
+  int tocIndexAfter(int tocIndex) const;
 
   struct TocPageRange {
     int startPage;  // inclusive

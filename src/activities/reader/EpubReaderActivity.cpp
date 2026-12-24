@@ -10357,7 +10357,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
         RenderLock lock(*this);
         if (section && section->pageCount > 0) {
           const int curTocIndex = section->getTocIndexForPage(section->currentPage);
-          const int nextTocIndex = forward ? curTocIndex + 1 : section->tocIndexBefore(curTocIndex);
+          const int nextTocIndex = forward ? section->tocIndexAfter(curTocIndex) : section->tocIndexBefore(curTocIndex);
           if (curTocIndex < 0) {
             navTarget = NavigationTarget::makePage(0);
             currentSpineIndex = forward ? currentSpineIndex + 1 : currentSpineIndex - 1;

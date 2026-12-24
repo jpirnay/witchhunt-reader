@@ -1,9 +1,10 @@
 // Previous and Next Section where TOC entries of one spine item start on the same page.
 //
 // An anchored entry gets a page of its own (ChapterHtmlSlimParser::breakPageBeforeTocAnchor), but not on a later row of
-// a table. The page then belongs to the last entry that starts on it, and a step to the entry beside that one in the
-// TOC may stay on the page: the button did nothing, at every press. Every book here goes through the real build; the
-// steps are the reader's (EpubReaderActivity, BTN_PREV_SECTION and BTN_NEXT_SECTION), from the entry of the page shown.
+// a table, and entries that name one file without an anchor all start at its page 0. A step from the page's entry to
+// the one beside it in the TOC may then stay on the page: the button did nothing, at every press. Every book here goes
+// through the real build; the steps are the reader's (EpubReaderActivity, BTN_PREV_SECTION and BTN_NEXT_SECTION), which
+// asks the Section for the entry of the page shown, then for the one before or after it.
 #include <Arduino.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -216,7 +217,6 @@ TEST_F(TocSharedPage, PreviousSectionFromTheBooksFirstEntriesNamesNone) {
   EXPECT_LT(section.tocIndexBefore(0), 0);
 }
 
-// The page's entry being the last on it, the one after it starts on a later page.
 TEST_F(TocSharedPage, NextSectionLeavesAPageThatSeveralEntriesStartOn) {
   const auto epub = tableBook();
   Section section(epub, kTableSpine, renderer);
@@ -224,13 +224,46 @@ TEST_F(TocSharedPage, NextSectionLeavesAPageThatSeveralEntriesStartOn) {
   ASSERT_GT(section.pageCount, 2);
 
   for (int page = 0; page + 1 < section.pageCount; ++page) {
-    const int target = section.getTocIndexForPage(page) + 1;
+    const int target = section.tocIndexAfter(section.getTocIndexForPage(page));
     EXPECT_EQ(section.getPageForTocIndex(target), std::optional<int>(page + 1)) << "page " << page;
   }
-  EXPECT_EQ(section.getTocIndexForPage(section.pageCount - 1), kLastOfTable);
+  EXPECT_EQ(section.tocIndexAfter(section.getTocIndexForPage(section.pageCount - 1)), kLastOfTable + 1);
 }
 
-// Where every entry has a page of its own, the step is to the entry before it in the TOC.
+// "Part One" and "Chapter 1", both the whole of one file: the section keeps no pages for entries without an anchor,
+// and the page's entry is the first of them.
+TEST_F(TocSharedPage, NextSectionPassesTheOtherEntriesForTheSameFile) {
+  const auto epub =
+      writeBook(work, {"<p>Before.</p>", "<p>Part One, Chapter 1.</p>", "<p>The rest of it.</p>", "<p>Chapter 2.</p>"},
+                {"c0.xhtml", "c1.xhtml", "c1.xhtml", "c1.xhtml", "c3.xhtml", "c3.xhtml"});
+  Section first(epub, 1, renderer);
+  ASSERT_TRUE(first.createSectionFile(params(), {}, /*skipEviction=*/true));
+  const int current = first.getTocIndexForPage(0);
+  EXPECT_EQ(current, 1);
+  EXPECT_EQ(first.tocIndexAfter(current), 4);
+  EXPECT_EQ(first.tocIndexBefore(current), 0);
+
+  // A file without an entry goes on with the one before it, whose entries are passed too: the step is not back to it.
+  Section unnamed(epub, 2, renderer);
+  ASSERT_TRUE(unnamed.createSectionFile(params(), {}, /*skipEviction=*/true));
+  EXPECT_EQ(unnamed.tocIndexAfter(unnamed.getTocIndexForPage(0)), 4);
+
+  // At the book's end: one past the last entry, which the reader takes for the end of the book.
+  Section last(epub, 3, renderer);
+  ASSERT_TRUE(last.createSectionFile(params(), {}, /*skipEviction=*/true));
+  EXPECT_EQ(last.tocIndexAfter(last.getTocIndexForPage(0)), epub->getTocItemsCount());
+}
+
+// An entry whose page the section does not know yet (its build runs) is not passed over: that would leave the file
+// with the entry's text unread.
+TEST_F(TocSharedPage, NextSectionDoesNotPassAnAnchoredEntryWhosePageIsUnknown) {
+  const auto epub = tableBook();
+  const Section notBuilt(epub, kTableSpine, renderer);
+  ASSERT_EQ(notBuilt.getPageForTocIndex(kFirstOfTable), std::nullopt);
+  EXPECT_EQ(notBuilt.tocIndexAfter(notBuilt.getTocIndexForPage(0)), kFirstOfTable + 1);
+}
+
+// Where every entry has a page of its own, the steps are to the TOC's neighbours.
 TEST_F(TocSharedPage, EntriesWithPagesOfTheirOwnStepToTheirNeighbours) {
   // chapter3.xhtml: one TOC entry for the file plus #the-reef, #the-current and #the-depths.
   constexpr int kChapter3Spine = 6;
@@ -250,5 +283,6 @@ TEST_F(TocSharedPage, EntriesWithPagesOfTheirOwnStepToTheirNeighbours) {
     lastPage = *page;
     EXPECT_EQ(section.getTocIndexForPage(*page), toc);
     EXPECT_EQ(section.tocIndexBefore(toc), toc - 1);
+    EXPECT_EQ(section.tocIndexAfter(toc), toc + 1);
   }
 }

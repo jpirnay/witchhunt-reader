@@ -3292,6 +3292,22 @@ int Section::tocIndexBefore(const int tocIndex) const {
   return epub->getTocIndexForSpineIndex(spineIndex) - 1;
 }
 
+int Section::tocIndexAfter(const int tocIndex) const {
+  int next = tocIndex + 1;
+  // In the boundaries' order `tocIndex` is the last entry on its page.
+  if (!tocBoundaries.empty()) return next;
+  // Without boundaries it is the first entry of its file, and those after it that have no anchor ("Part One" and
+  // "Chapter 1", both the whole file) start at page 0 with it: a step to one of them moves nothing. An anchored entry
+  // here is one whose page is not known, as while the section builds. It is not passed: that would skip its text.
+  const int tocCount = epub->getTocItemsCount();
+  const int fileOfEntry = epub->getTocItem(tocIndex).spineIndex;
+  for (; next < tocCount; ++next) {
+    const auto entry = epub->getTocItem(next);
+    if (entry.spineIndex != fileOfEntry || !entry.anchor.empty()) break;
+  }
+  return next;
+}
+
 std::optional<Section::TocPageRange> Section::getPageRangeForTocIndex(const int tocIndex) const {
   for (size_t i = 0; i < tocBoundaries.size(); i++) {
     if (tocBoundaries[i].tocIndex == tocIndex) {
