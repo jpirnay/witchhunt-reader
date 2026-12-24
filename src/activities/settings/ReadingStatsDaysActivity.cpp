@@ -2,7 +2,6 @@
 
 #include <I18n.h>
 
-#include <cstdio>
 #include <ctime>
 #include <utility>
 
@@ -49,14 +48,7 @@ void ReadingStatsDaysActivity::provideRow(void* ctx, const uint16_t index, fui::
   // "Fri 18 Dec", as Home's clock names a date; another year's day adds its year.
   struct tm date{};
   if (localDateOfDayIndex(day.dayIndex, date)) {
-    const char* weekday = I18N.get(DateNames::kShortDays[date.tm_wday]);
-    const char* month = I18N.get(DateNames::kShortMonths[date.tm_mon]);
-    if (date.tm_year == self->thisYear_) {
-      snprintf(self->labelBuf_, sizeof(self->labelBuf_), "%s %d %s", weekday, date.tm_mday, month);
-    } else {
-      snprintf(self->labelBuf_, sizeof(self->labelBuf_), "%s %d %s %d", weekday, date.tm_mday, month,
-               date.tm_year + 1900);
-    }
+    DateNames::format(self->labelBuf_, sizeof(self->labelBuf_), date, date.tm_year != self->thisYear_);
     item.label = self->labelBuf_;
   } else {
     item.label = tr(STR_READING_STATS_UNKNOWN);
