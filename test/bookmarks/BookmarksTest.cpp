@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "BookmarkRows.h"
 #include "BookmarkStore.h"
 #include "GlobalBookmarkIndex.h"
 #include "HalStorage.h"
@@ -211,6 +212,64 @@ TEST_F(Bookmarks, AHoldKeepsTheIndexAndTheLastOneLetsItGo) {
     EXPECT_EQ(GLOBAL_BOOKMARKS.getEntries().size(), 1u);
   }
   EXPECT_TRUE(GLOBAL_BOOKMARKS.getEntries().empty());
+}
+
+// A screen changes the entries under the render lock, where the card is not to be written, and saves after it.
+TEST_F(Bookmarks, AChangeInMemoryReachesTheFileWithTheNextSave) {
+  GLOBAL_BOOKMARKS.upsertFromStore("/a.epub", kCache, "A", false, oneBookmark());
+  GLOBAL_BOOKMARKS.upsertFromStore("/b.epub", kCache, "B", false, oneBookmark());
+  GLOBAL_BOOKMARKS.upsertFromStore("/c.epub", kCache, "C", false, oneBookmark());
+  const auto onCard = [] { return Storage.content(kIndexPath); };
+  const auto before = onCard();
+  const GlobalBookmarkIndex::Hold hold;
+  auto two = oneBookmark();
+  two.push_back(two.front());
+  GLOBAL_BOOKMARKS.setBookmarksInMemory("/a.epub", two);
+  GLOBAL_BOOKMARKS.setBookmarksInMemory("/b.epub", {});
+  GLOBAL_BOOKMARKS.setBookmarksInMemory("/not-indexed.epub", two);
+  GLOBAL_BOOKMARKS.removeInMemory("/c.epub");
+  GLOBAL_BOOKMARKS.removeInMemory("/not-indexed.epub");
+  ASSERT_EQ(GLOBAL_BOOKMARKS.getEntries().size(), 1u);
+  EXPECT_EQ(GLOBAL_BOOKMARKS.getEntries()[0].title, "A");
+  EXPECT_EQ(GLOBAL_BOOKMARKS.getEntries()[0].bookmarks.size(), 2u);
+  EXPECT_EQ(onCard(), before);
+  GLOBAL_BOOKMARKS.save();
+  EXPECT_NE(onCard(), before);
+}
+
+// The home screen's list: a heading per book, then its bookmarks; a book without any takes no row.
+TEST(BookmarkRowsTest, EachBookIsAHeadingAndItsBookmarks) {
+  BookmarkRows::Entries entries(4);
+  entries[0].sourcePath = "/none.epub";
+  entries[1].sourcePath = "/two.epub";
+  entries[1].bookmarks.resize(2);
+  entries[2].sourcePath = "/gone.epub";
+  entries[3].sourcePath = "/one.epub";
+  entries[3].bookmarks.resize(1);
+
+  ASSERT_EQ(BookmarkRows::count(entries), 5);
+  const struct {
+    size_t book;
+    bool heading;
+    size_t bookmark;
+  } expected[] = {{1, true, 0}, {1, false, 0}, {1, false, 1}, {3, true, 0}, {3, false, 0}};
+  for (int i = 0; i < 5; ++i) {
+    const auto row = BookmarkRows::at(entries, i);
+    ASSERT_TRUE(row) << i;
+    EXPECT_EQ(row->bookIndex, expected[i].book) << i;
+    EXPECT_EQ(row->isHeading, expected[i].heading) << i;
+    EXPECT_EQ(row->bookmarkIndex, expected[i].bookmark) << i;
+    if (!row->isHeading) {
+      EXPECT_EQ(BookmarkRows::find(entries, entries[row->bookIndex].sourcePath, row->bookmarkIndex), i);
+    }
+  }
+  EXPECT_FALSE(BookmarkRows::at(entries, -1));
+  EXPECT_FALSE(BookmarkRows::at(entries, 5));
+  EXPECT_FALSE(BookmarkRows::find(entries, "/two.epub", 2));
+  EXPECT_FALSE(BookmarkRows::find(entries, "/none.epub", 0));
+  EXPECT_FALSE(BookmarkRows::find(entries, "/unknown.epub", 0));
+  EXPECT_EQ(BookmarkRows::count({}), 0);
+  EXPECT_FALSE(BookmarkRows::at({}, 0));
 }
 
 TEST_F(Bookmarks, HasAnyAnswersFromTheFileWithoutLoadingIt) {

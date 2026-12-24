@@ -1299,13 +1299,13 @@ void cmdLightSleep(std::string_view arg) {
   snprintf(line, sizeof(line),
            "LSLEEP:window_ms=%lu slept_ms=%lu awake_ms=%lu attempts=%lu slept=%lu timer=%lu gpio=%lu rej_lock=%lu "
            "rej_wifi=%lu rej_usb=%lu rej_front=%lu rej_touch=%lu rej_debounce=%lu rej_radio=%lu rej_idf=%lu "
-           "rej_refresh=%lu light=%d taps=%lu host_after_ms=%ld slices_to_host=%lu",
+           "rej_refresh=%lu rej_bus=%lu light=%d taps=%lu host_after_ms=%ld slices_to_host=%lu",
            static_cast<unsigned long>(lengthMs), delta(&Stats::sleptMs), delta(&Stats::awakeMs),
            delta(&Stats::attempts), delta(&Stats::slept), delta(&Stats::wakeTimer), delta(&Stats::wakeGpio),
            delta(&Stats::rejLock), delta(&Stats::rejWifi), delta(&Stats::rejUsb), delta(&Stats::rejFrontlight),
            delta(&Stats::rejTouch), delta(&Stats::rejDebounce), delta(&Stats::rejRadio), delta(&Stats::rejIdf),
-           delta(&Stats::rejRefresh), Frontlight.isOn() ? Frontlight.brightness() : 0, static_cast<unsigned long>(taps),
-           hostAfterMs, static_cast<unsigned long>(slicesToHost));
+           delta(&Stats::rejRefresh), delta(&Stats::rejBus), Frontlight.isOn() ? Frontlight.brightness() : 0,
+           static_cast<unsigned long>(taps), hostAfterMs, static_cast<unsigned long>(slicesToHost));
   reply(line);
 }
 
