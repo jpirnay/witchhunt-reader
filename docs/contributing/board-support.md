@@ -163,8 +163,13 @@ The C3 is single-core RISC-V and the S3 dual-core Xtensa. Code that only held be
 
 ## PSRAM
 
-All seven S3 board sections (`x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board`, `sticky_board`, `eego_a4_board`) set `-DBOARD_HAS_PSRAM`. Six override the PSRAM variant through `board_build.arduino.memory_type` (`dio_opi` on `x4pro_board`, `murphy_board`, `picco_board`, `x4c_board`, and `eego_a4_board`; `qio_opi` with `flash_mode = qio` on `lilygo_board`), while `sticky_board` leaves `memory_type` at the `esp32-s3-devkitc1-n16r8` board manifest default. The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
+All seven S3 board sections (`x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board`, `sticky_board`, `eego_a4_board`) set `-DBOARD_HAS_PSRAM`. Six override the PSRAM variant through `board_build.arduino.memory_type` (`dio_opi` on `x4pro_board`, `picco_board`, `x4c_board`, and `eego_a4_board`; `qio_opi` with `flash_mode = qio` on `lilygo_board` and `murphy_board`), while `sticky_board` leaves `memory_type` at the `esp32-s3-devkitc1-n16r8` board manifest default. The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
 RAM.
+
+`flash_mode` picks the bootloader, and the bootloader switches the flash to two or four data lines. On a Murphy
+(2026-12-24) a chapter build took 3.40 s on two lines (DIO) and 2.39 s on four (QIO); page turns did not change. The QIO
+app on the DIO bootloader took 3.39 s, so an OTA or SD-card update, which leaves the bootloader alone, brings no gain: it
+takes a USB install of the full image. The other `dio_opi` boards have not been tried on QIO.
 
 No code asks for PSRAM explicitly. The prebuilt Arduino variants set `CONFIG_SPIRAM_USE_MALLOC`
 with `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`, so on the S3 boards every plain allocation over
