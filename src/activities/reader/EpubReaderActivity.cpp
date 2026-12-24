@@ -10450,7 +10450,11 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       }
       break;
     case BA::BTN_KOREADER_SYNC:
-      launchKOReaderSync(SyncLaunchMode::COMPARE);
+      if (epub && !epub->hasSyncPositions()) {
+        showNoSyncNotice();
+      } else {
+        launchKOReaderSync(SyncLaunchMode::COMPARE);
+      }
       break;
     case BA::BTN_QUICK_OVERRIDES:
       if (epub) {
