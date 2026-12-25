@@ -4046,6 +4046,7 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next) {
   const bool layoutUnchanged = sameLayout(settings_, after);
   const auto textDarkness = static_cast<uint8_t>(after.value(Field::TextDarkness));
   const bool darknessChanged = textDarkness != getEffectiveTextDarkness();
+  const bool stylesSwitchedOn = !getEffectiveEmbeddedStyle() && after.value(Field::EmbeddedStyle) != 0;
 
   // A copy, not a move: an unchanged SD family name stays in its buffer, which the render task may be reading (no
   // RenderLock is held here).
@@ -4059,10 +4060,11 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next) {
     return false;
   }
 
-  return relayoutWithChangedSettings();
+  return relayoutWithChangedSettings(stylesSwitchedOn);
 }
 
-bool EpubReaderActivity::relayoutWithChangedSettings(const ReaderLayoutValues* const layoutTabBefore) {
+bool EpubReaderActivity::relayoutWithChangedSettings(const bool stylesSwitchedOn,
+                                                     const ReaderLayoutValues* const layoutTabBefore) {
   // Publisher Fonts that apply to the book now and have never examined it: switched on for it, or its own font family
   // or style turned off. Only an open examines them, under the indexing popup and in the lent framebuffer
   // (ReaderActivity::onEnter); loaded from here, they would wait (ensureSdFontLoadedForPath) and the book would stay
@@ -4070,8 +4072,15 @@ bool EpubReaderActivity::relayoutWithChangedSettings(const ReaderLayoutValues* c
   // and its paragraph, which the new layout lands on. Read after the overrides were persisted above, as it reads
   // them from the book's folder (RecentBooksStore::readerOverrides). An examination that fails stays pending for only a
   // few attempts (BookFonts::prepare).
-  if (bookFontsPendingForPath(epub->getPath().c_str())) {
-    LOG_INF("ERS", "Publisher Fonts now apply to a book not examined yet: reopening it");
+  //
+  // Publisher Styles switched on for a book whose open skipped its stylesheet (ReaderActivity::loadEpub): a chapter
+  // build only loads the compiled rules, and would lay out without them. The open compiles them, the same way. Asked at
+  // the switch alone: a sheet that can never be cached (Epub::parseCssFiles) must not reopen the book at every change.
+  const CssParser* const css = epub->getCssParser();
+  const bool sheetMissing = stylesSwitchedOn && css != nullptr && !css->cacheIsCurrent();
+  if (sheetMissing || bookFontsPendingForPath(epub->getPath().c_str())) {
+    LOG_INF("ERS", "Reopening the book: %s",
+            sheetMissing ? "its stylesheet was not compiled" : "Publisher Fonts now apply and were not examined yet");
     activityManager.openBook(epub->getPath());
     return true;
   }
@@ -10057,7 +10066,7 @@ bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, con
   const bool relaid = ReaderLayout::laysOutDifferently(before, after);
   // Only a page laid out alone under the bars goes up before its settings are saved (relayoutWithChangedSettings).
   if (!relaid || !liveBarsOpen()) saveOwedSettings();
-  if (relaid && relayoutWithChangedSettings(&before)) return true;
+  if (relaid && relayoutWithChangedSettings(!before.embeddedStyle && after.embeddedStyle, &before)) return true;
   requestUpdate();
   return false;
 }

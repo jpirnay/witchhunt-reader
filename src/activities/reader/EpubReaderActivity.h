@@ -1454,9 +1454,10 @@ class EpubReaderActivity final : public Activity {
   void saveSettingsOncePageIsUp();
   void saveOwedSettings();
   // After a change of the book's own settings or the global ones: opens the book again where its Publisher Fonts now
-  // apply and were never examined (true), else lays it out again from the page on screen. `layoutTabBefore`: only
-  // the Layout tab's values have changed, from these, and the page on screen shows it first (previewLayoutChange).
-  bool relayoutWithChangedSettings(const ReaderLayoutValues* layoutTabBefore = nullptr);
+  // apply and were never examined, or Publisher Styles were switched on (`stylesSwitchedOn`) and its stylesheet was
+  // never compiled (true), else lays it out again from the page on screen. `layoutTabBefore`: only the Layout tab's
+  // values have changed, from these, and the page on screen shows it first (previewLayoutChange).
+  bool relayoutWithChangedSettings(bool stylesSwitchedOn, const ReaderLayoutValues* layoutTabBefore = nullptr);
 
   // --- The page on screen laid out alone, for a change on the Layout tab (LayoutPreview,
   // docs/design/layout-preview.md) Made once the tab is open, gone with the page it is for. Under RenderLock, all of
