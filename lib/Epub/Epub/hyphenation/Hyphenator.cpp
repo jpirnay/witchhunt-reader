@@ -301,8 +301,10 @@ void Hyphenator::breakOffsets(const std::string& word, const bool includeFallbac
   for (const size_t idx : indexes) {
     // CJK scripts are not hyphenated: a break next to a CJK character draws no hyphen. Ported from
     // crosspoint-reader PR #2288 (Justin Mitchell). Nor is Myanmar: a line ends between its syllables as it ends
-    // between its phrases.
-    const auto unhyphenated = [](const uint32_t cp) { return utf8IsCjkBreakable(cp) || myanmar::isRunMember(cp); };
+    // between its phrases. Nor a number: "238-" over ".83" reads as another.
+    const auto unhyphenated = [](const uint32_t cp) {
+      return utf8IsCjkBreakable(cp) || myanmar::isRunMember(cp) || isAsciiDigit(cp);
+    };
     const bool noHyphen =
         (idx < cps.size() && unhyphenated(cps[idx].value)) || (idx > 0 && unhyphenated(cps[idx - 1].value));
     breaks.push_back({byteOffsetForIndex(cps, idx), !noHyphen && showsHyphen(hyphenator, cps, idx)});

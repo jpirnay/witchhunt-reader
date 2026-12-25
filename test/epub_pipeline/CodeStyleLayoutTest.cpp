@@ -704,7 +704,7 @@ TEST_F(CodeStyleLayout, ACutWordsFramesStayInItsTableCell) {
         const std::string& text = line.words[0].text;
         cells.at(-line.x - 1) += text.back() == '-' ? text.substr(0, text.size() - 1) : text;
         EXPECT_EQ((std::vector<Frame>{{0, widthOf(text) + 2 * kPad, 0, 1}}), line.frames);
-        EXPECT_LE(widthOf(text) + 2 * kPad, width / kColumns - 2 * TABLE_CELL_PADDING) << text;
+        EXPECT_LE(widthOf(text) + 2 * kPad, (width + kColumns - 1) / kColumns - 2 * TABLE_CELL_PADDING) << text;
       }
       EXPECT_EQ(std::vector<std::string>(kColumns, "Dehydrated"), cells);
     }

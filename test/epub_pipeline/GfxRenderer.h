@@ -26,6 +26,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -130,7 +131,24 @@ class GfxRenderer {
 
   // --- Font lifecycle (built-in-font behavior: everything is always ready) ---
   bool isFontCacheScanning() const { return false; }
-  void ensureFontReady(int, const char*) const {}
+  // Test seam: the letters made ready, and those measured before they were, each of which a card font loads from the
+  // card one at a time. Null: not looked at.
+  struct Letters {
+    std::set<uint32_t> ready;
+    std::set<uint32_t> unready;
+  };
+  inline static Letters* letters = nullptr;
+  void ensureFontReady(int, const char* text) const {
+    if (letters == nullptr) return;
+    for (const uint8_t* p = reinterpret_cast<const uint8_t*>(text); *p;) {
+      uint32_t cp;
+      p = decodeUtf8(p, cp);
+      letters->ready.insert(cp);
+    }
+  }
+  static void noteMeasured(const uint32_t cp) {
+    if (letters != nullptr && letters->ready.count(cp) == 0) letters->unready.insert(cp);
+  }
   void clearFontAccumulation() const {}
   void dropFontMetadata() const {}
   bool restoreFontMetadata() const { return true; }
@@ -151,6 +169,7 @@ class GfxRenderer {
       uint32_t cp;
       p = decodeUtf8(p, cp);
       if (cp == starvedCodepoint) glyph_miss::noteStarved();
+      noteMeasured(cp);
       w += advance(cp, style);
     }
     return w;
@@ -196,7 +215,10 @@ class GfxRenderer {
     ink.advance = adv;
     return true;
   }
-  int getSpaceWidth(int, EpdFontFamily::Style = EpdFontFamily::REGULAR) const { return 6; }
+  int getSpaceWidth(int, EpdFontFamily::Style = EpdFontFamily::REGULAR) const {
+    noteMeasured(' ');
+    return 6;
+  }
   int getSpaceAdvance(int, uint32_t, uint32_t, EpdFontFamily::Style) const { return 6; }
   // getSpaceAdvance()'s parts, as ParsedText's layout pass asks for them (4.4 fixed point): they sum to it.
   int32_t spaceGlyphAdvanceFP(const int fontId, const EpdFontFamily::Style style) const {

@@ -437,7 +437,7 @@ dump, as on the USB Transfer screen.
 `tools/devctl.py page:<out.txt>` writes the dump to a file and prints a one-line summary.
 
 **Reserved fields.** `TextBlock` already stores display/glyph forms and logical word order
-(`lib/Epub/Epub/blocks/TextBlock.h`), though `sendPageWord` in `src/SerialTestApi.cpp` currently
+(`lib/Epub/Epub/blocks/TextBlock.h`), though `sendPageWord` in `src/SerialTestApiFiles.cpp` currently
 omits them. If `PAGE_W` later exposes `disp="..."` (the drawn form, escaped the same way) and
 `lidx=<n>` (its logical index), both will be emitted from `sendPageWord`. A host should ignore
 fields it does not know.
@@ -1378,13 +1378,23 @@ For a long session, capture the full log separately as well (one reader of the p
 
 ## Adding a command
 
-The code is in `src/SerialTestApi.cpp`; the argument grammar is in `src/util/SerialCommandGrammar.*`
-so it can be tested on the host (`test/serial_command_grammar`).
+The code is in four sources that share `src/SerialTestApiInternal.h`:
 
-1. Write a handler `void cmdName(std::string_view arg)` in `SerialTestApi.cpp` and add it to the
-   `kCommands` table. `arg` is the text after `CMD:NAME:` (or after `CMD:NAME `, the bench commands' form).
+| Source | Commands |
+|---|---|
+| `src/SerialTestApi.cpp` | `STATE`, `IDLE`, `EVENTS`, `SCREENSHOT`, `VERSION`, `HELP`; the reply helpers, the command table, `service()` |
+| `src/SerialTestApiDevice.cpp` | `BTN`, `ACT`, `TOUCH`, `SWIPE`, `KEY`, `TAP`, `LIGHT`, `SLEEP`, `REBOOT`, `GET`, `SET`, `LOG`, `BOOTLOG`, `WEB` |
+| `src/SerialTestApiFiles.cpp` | `PAGE`, `FS` |
+| `src/SerialTestApiLab.cpp` | `LSLEEP`, `HEAP`, `TTF`, `LAB`, `IMU`, `BLE`, `CPU`, `LEND` |
+
+The argument grammar is in `src/util/SerialCommandGrammar.*` so it can be tested on the host
+(`test/serial_command_grammar`).
+
+1. Write a handler `void cmdName(std::string_view arg)` in the source it belongs to, declare it in
+   `SerialTestApiInternal.h` and add it to the `kCommands` table in `SerialTestApi.cpp`. `arg` is the text
+   after `CMD:NAME:` (or after `CMD:NAME `, the bench commands' form).
 2. Parse anything beyond a keyword in `SerialCommandGrammar`, with a host test for it.
-3. Reply with exactly one line through `writeLine()` / `replyf()`, with a prefix of its own
+3. Reply with exactly one line through `reply()` / `replyf()`, with a prefix of its own
    (`NAME_OK...`) and `NAME_ERROR:<reason>` for every failure. Write only from the main loop
    (handlers and `service()` run there); code on other tasks records what it saw in a probe
    (`notePopup()` and friends) and `service()` reports it.

@@ -27,7 +27,7 @@ FreeInk has reworked the UC8179's and UC8279's text path on the X4 Pro and the X
 the power and frame-rate registers, the waveforms, and the panel's own VCOM voltage (`07d33cae`, `07e4430e`,
 `597c914d`, `9a05a806`, `d838d23c`). The voltage is worth having: the A4's panel here measures 0x42 where its stock
 firmware sends 0x32 to every one. None of it stands alone, and `witchhunt` has text waveforms of its own for that
-controller, so it waits for a resync with an X4 Pro on the desk. So does the 16 MHz display clock (`a09064e9`):
+controller, so it waits for a resync with an X4 Pro on the desk. The 16 MHz display clock (`a09064e9`) is in:
 [SPI clock](panel-controllers/spi-clock.md).
 
 ## Sticky

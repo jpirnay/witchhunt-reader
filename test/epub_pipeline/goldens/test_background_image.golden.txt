@@ -78,16 +78,15 @@ SPINE 0 href=OEBPS/text/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    W x=252 s=0 z=100 t=behind
    W x=310 s=0 z=100 t=this
    W x=353 s=0 z=100 t=line.
-  LINE y=308 x=27 align=0 mult=1.000 hfid=0 words=9
-   W x=18 s=0 z=100 t=•
-   W x=31 s=0 z=100 t=CASE6
-   W x=90 s=0 z=100 t=BULLET
-   W x=154 s=0 z=100 t=An
-   W x=179 s=0 z=100 t=item
-   W x=220 s=0 z=100 t=with
-   W x=260 s=0 z=100 t=an
-   W x=289 s=0 z=100 t=image
-   W x=343 s=0 z=100 t=bullet.
+  LINE y=308 x=27 align=0 mult=1.000 hfid=0 words=8
+   W x=18 s=0 z=100 t=CASE6
+   W x=77 s=0 z=100 t=BULLET
+   W x=141 s=0 z=100 t=An
+   W x=166 s=0 z=100 t=item
+   W x=207 s=0 z=100 t=with
+   W x=247 s=0 z=100 t=an
+   W x=276 s=0 z=100 t=image
+   W x=330 s=0 z=100 t=bullet.
   LINE y=332 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=18 s=0 z=100 t=CASE7
    W x=78 s=0 z=100 t=END

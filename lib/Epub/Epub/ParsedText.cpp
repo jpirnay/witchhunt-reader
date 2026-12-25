@@ -116,43 +116,6 @@ class SpaceParts {
 };
 SpaceParts spaceParts;
 
-// Closing punctuation that should not have extra space inserted before it during justification.
-// Includes common closing brackets/quotes and sentence-ending marks. En/em dashes
-// are also treated as inline separators here to avoid justification stretch
-// immediately before them.
-bool isClosingPunctuation(const uint32_t cp) {
-  switch (cp) {
-    case '.':
-    case ',':
-    case '!':
-    case '?':
-    case ':':
-    case ';':
-    case ')':
-    case ']':
-    case '}':
-    case 0x00BB:  // »
-    case 0x203A:  // ›
-    case 0x2019:  // '  right single quotation mark
-    case 0x201D:  // "  right double quotation mark
-    case 0x2026:  // … ellipsis
-    case 0x2013:  // – en dash
-    case 0x2014:  // — em dash
-      return true;
-    default:
-      return false;
-  }
-}
-
-// May a line end between a dash and what follows it? Not inside a run of dashes, not before punctuation that closes
-// the word, and not where a hyphen introduces a number (a phone number, a sign).
-bool mayBreakAfterDash(const uint32_t dash, const uint32_t next) {
-  if (!TokenBoundary::isBreakableDash(dash) || TokenBoundary::isBreakableDash(next)) return false;
-  if (isClosingPunctuation(next)) return false;
-  const bool digitFollows = next >= '0' && next <= '9';
-  return !(digitFollows && (dash == '-' || dash == 0x2010));
-}
-
 bool isDashesOnly(const std::string_view word) {
   const auto* p = reinterpret_cast<const unsigned char*>(word.data());
   const auto* const end = p + word.size();
@@ -182,7 +145,7 @@ std::vector<size_t> dashBreakByteOffsets(const std::string& word, const bool glu
     if (!textBefore || *p == 0) continue;
     const auto* q = p;
     const uint32_t next = utf8NextCodepoint(&q);
-    if (mayBreakAfterDash(cp, next)) offsets.push_back(static_cast<size_t>(p - begin));
+    if (TokenBoundary::mayBreakAfterDash(cp, next)) offsets.push_back(static_cast<size_t>(p - begin));
   }
   return offsets;
 }
@@ -910,7 +873,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     const uint32_t right = firstCodepointPastControls(word.c_str());
     if ((utf8IsCjkBreakable(left) || utf8IsCjkBreakable(right)) && CjkLineBreak::isGapBetween(left, right)) {
       boundary = TokenBoundary::Boundary{false, true};
-    } else if (mayBreakAfterDash(left, right) && !isDashesOnly(words.back())) {
+    } else if (TokenBoundary::mayBreakAfterDash(left, right) && !isDashesOnly(words.back())) {
       boundary = TokenBoundary::Boundary{true, true};
     }
   }
@@ -1092,7 +1055,7 @@ int ParsedText::naturalGapBefore(const GfxRenderer& renderer, const int fontId, 
 }
 
 bool ParsedText::stretchesGapBefore(const size_t j) const {
-  return !isClosingPunctuation(firstCodepoint(words[j])) && !(j > 0 && isKeptSpaceRun(j - 1));
+  return !TokenBoundary::isClosingPunctuation(firstCodepoint(words[j])) && !(j > 0 && isKeptSpaceRun(j - 1));
 }
 
 bool ParsedText::isKeptSpaceRun(const size_t i) const {
@@ -2711,6 +2674,7 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
 
     const int startTrim = lineStartTrim(i);
 
+    size_t fitsUpTo = i;  // past the last token that fits the line
     for (size_t j = i; j < totalWordCount; ++j) {
       const bool firstToken = j == static_cast<size_t>(i);
       const int gap = firstToken ? 0 : interWordGaps[j];
@@ -2732,6 +2696,7 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
       if (pushedIn && pushedInWidth(currlen, shrink, i, j) > effectivePageWidth) {
         break;
       }
+      fitsUpTo = j + 1;
 
       // Cannot break after word j if the next word attaches to it (continuation group)
       if (j + 1 < totalWordCount && !TokenBoundary::allowsBreak(boundaries[j + 1])) {
@@ -2766,16 +2731,14 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
       }
     }
 
-    // Handle oversized word: if no valid configuration found, force single-word line
+    // Handle oversized word: if no valid configuration found, force a line of what fits: a word wider than the line
+    // alone, a group of them joined without a break up to where it is cut.
     // This prevents cascade failure where one oversized word breaks all preceding words
     if (dp[i] == MAX_COST) {
-      ans[i] = i;  // Just this word on its own line
-      // Inherit cost from next word to allow subsequent words to find valid configurations
-      if (i + 1 < static_cast<int>(totalWordCount)) {
-        dp[i] = dp[i + 1];
-      } else {
-        dp[i] = 0;
-      }
+      const size_t next = cutInsideGroup(i, fitsUpTo);
+      ans[i] = next - 1;
+      // Inherit cost from the next line's word to allow subsequent words to find valid configurations
+      dp[i] = next < totalWordCount ? dp[next] : 0;
     }
   }
 
@@ -2838,12 +2801,23 @@ size_t ParsedText::computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, c
     break;
   }
 
-  while (currentIndex > lineStartIndex + 1 && currentIndex < wordWidths.size() &&
-         !TokenBoundary::allowsBreak(boundaries[currentIndex])) {
-    --currentIndex;
-  }
+  return backToBreak(boundaries, lineStartIndex, currentIndex);
+}
 
-  return currentIndex;
+size_t ParsedText::cutInsideGroup(const size_t lineStart, const size_t fitsUpTo) const {
+  for (size_t cut = fitsUpTo; cut > lineStart + 1; --cut) {
+    if (words[cut - 1] == " ") return cut;
+  }
+  return std::max(fitsUpTo, lineStart + 1);
+}
+
+size_t ParsedText::backToBreak(const std::vector<TokenBoundary::Boundary>& boundaries, const size_t lineStart,
+                               const size_t lineEnd) const {
+  if (lineEnd >= boundaries.size()) return lineEnd;
+  for (size_t end = lineEnd; end > lineStart; --end) {
+    if (TokenBoundary::allowsBreak(boundaries[end])) return end;
+  }
+  return cutInsideGroup(lineStart, lineEnd);
 }
 
 int16_t ParsedText::hangingIndent(const GfxRenderer& renderer, const int fontId, const int pageWidth,
@@ -3120,10 +3094,7 @@ void ParsedText::computeHyphenatedLineBreaks(
 
     // Don't break before a continuation word (e.g., orphaned "?" after "question").
     // Backtrack to the start of the continuation group so the whole group moves to the next line.
-    while (currentIndex > lineStart + 1 && currentIndex < wordWidths.size() &&
-           !TokenBoundary::allowsBreak(boundaries[currentIndex])) {
-      --currentIndex;
-    }
+    currentIndex = backToBreak(boundaries, lineStart, currentIndex);
 
     if (lineEndedWithHyphenation &&
         (splitPrefixIndex < static_cast<int>(lineStart) || splitPrefixIndex >= static_cast<int>(currentIndex))) {
@@ -3219,10 +3190,7 @@ void ParsedText::computeHyphenatedLineBreaksFromIndex(
       break;
     }
 
-    while (currentIndex > lineStart + 1 && currentIndex < wordWidths.size() &&
-           !TokenBoundary::allowsBreak(boundaries[currentIndex])) {
-      --currentIndex;
-    }
+    currentIndex = backToBreak(boundaries, lineStart, currentIndex);
 
     if (lineEndedWithHyphenation &&
         (splitPrefixIndex < static_cast<int>(lineStart) || splitPrefixIndex >= static_cast<int>(currentIndex))) {

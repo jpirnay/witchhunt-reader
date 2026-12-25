@@ -36,7 +36,7 @@ and the UDHR in XML project, which carries them, calls them "part of our commons
     - Hindi: a half form with ZWJ (क्\u200dषेत्रीय) and a conjunct pair with ZWNJ (क्\u200cषेत्रीय), joiners the
       parser keeps; Malayalam's chillus with ZWJ at a word's end are the translation's own (ലോകത്തില്\u200d).
   - Malayalam's text holds two words past the 32 code points one shaping call takes (the piecewise loop), and the
-    book ends with a 2-column table whose second cell holds a compound wider than the cell, split between syllables.
+    book ends with a 3-column table whose last two cells hold a compound wider than the cell, split between syllables.
   - The punctuation, brackets and dandas are the translations' own. Tamil and Malayalam end their sentences with a full
     stop, not a danda, so their books hold none.
   - The Myanmar book's cases are Myanmar's own: a converter's split (<span>မြန်</span><span>မာ</span>), a bold e
@@ -337,7 +337,8 @@ def book_chapters(text, lang):
     if "table" in text:
         label, compound = text["table"]
         check_text(label + compound)
-        second += f"<table>\n<tr><td>{label}</td><td>{compound}</td></tr>\n</table>\n"
+        # Twice: one column of it would be as wide as the compound.
+        second += f"<table>\n<tr><td>{label}</td><td>{compound}</td><td>{compound}</td></tr>\n</table>\n"
     chapters = [chapter(text["title"], first, lang), chapter(text["articles"][0][0], second, lang)]
     for page_lang, title, article, paragraph in text.get("pages", []):
         for value in (title, article, paragraph):

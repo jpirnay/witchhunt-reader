@@ -103,7 +103,7 @@ Markdown.
 
 The follow-ups are in the Myanmar design (`docs/superpowers/specs/2026-11-09-myanmar-design.md`, "Later, if wanted",
 the decisions and open questions 4 and 8): clusters in the engine, Stribley's two weights, the justified-space cap, a
-dictionary, ZWSP as a break, `CMD:TTF:SHAPE` for Myanmar (`shapeWord` in `src/SerialTestApi.cpp` finds Indic and
+dictionary, ZWSP as a break, `CMD:TTF:SHAPE` for Myanmar (`shapeWord` in `src/SerialTestApiLab.cpp` finds Indic and
 Arabic runs only), Mon and Shan text under their own language systems.
 
 ## Flash (low priority)

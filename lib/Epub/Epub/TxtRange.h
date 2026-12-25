@@ -10,10 +10,10 @@ namespace txt_source {
 struct Range {
   uint32_t begin = 0;
   uint32_t end = 0;
-  bool titled = false;  // its first line with text is the chapter's heading
+  uint16_t state = 0;  // TextSpine::state
 };
 
-// "txt/<begin>-<end>.html", with an h before the dot where it is titled.
+// "txt/<begin>-<end>.html", with an h before the dot where it is titled (kTxtTitled).
 std::string hrefOf(const Range& range);
 // False when `href` is not one of hrefOf()'s.
 bool parseHref(std::string_view href, Range& out);

@@ -15,11 +15,12 @@ Part of [Panel controllers](../panel-controllers.md).
   units ran 40 MHz is unknown. No run has tried 10 MHz, the clock the sheet's write cycle implies.
 - **The C3 X4's SSD1677 at 40 MHz.** `FREEINK_X4_OVERCLOCK_SPI` takes the X4 profile from 10 to 40 MHz. Nothing shows
   whether the RAM bytes arrive intact: the controller cannot report a bad byte, and the driver never reads RAM back.
-- **X4 Pro and X4 Classic SSD1677 units at 10 MHz**, half the sheet's 20 MHz. The clock is shared with the UC8179
-  and UC8279 batches of the same boards. Upstream moved every Xteink profile to 10 MHz in 39606d5 (2026-09-09); the
-  commit gives no reason. Before it, the X4 Pro profile ran 20 MHz and noted that the OEM firmware clocks the panel
-  at 5 MHz. Ask upstream why before changing it. Upstream went to 16 MHz for all of them in `a09064e9` (2026-12-10),
-  again without a reason; the next SDK resync brings it.
+- **X4 Pro and X4 Classic at 16 MHz, cold or at low battery.** Both boards run at 16 MHz since freeink-sdk #65
+  (2026-12-25), whatever controller the unit has. That is within the SSD1677's sheet, but the UC8179's write cycle asks
+  for 10 MHz. Measured on one X4 Classic: a page turn takes 84 ms less (below), and a test picture looked flawless on
+  the panel. No X4 Pro and no unit with an SSD1677 or a UC8279 has run at it here. Upstream moved every Xteink profile
+  from 20 to 10 MHz in 39606d5 (2026-09-09) and to 16 MHz in `a09064e9` (2026-12-10), both without a reason; the X4
+  Pro's OEM firmware clocks the panel at 5 MHz.
 - **UltraChip parts on a C3 X4** (UC8179 or UC8279 units that the boot probe promotes) inherited the profile's
   40 MHz until the cap below. No such unit has run here at either clock.
 
@@ -28,8 +29,8 @@ them. Plan D1 first dropped the cap on the field report. The A/B below found tha
 bench X3 and could save about 21 ms of a 652 ms page turn, so the maintainer set the clock to the sheet's 20 MHz:
 `ultraChipSpiHz()` (SDK `libs/display/FreeInkDisplay/src/driver/UltraChipSpi.h`) gives the UltraChip drivers the
 profile's clock up to 20 MHz, and 16 MHz for a profile of 0. Only a C3 X4 with an UltraChip panel changes (40 to
-20 MHz); the X3 and its UC8279d stay at 20 MHz, the X4 Pro and X4 Classic at 10 MHz, and the SSD1677 keeps the
-profile's clock.
+20 MHz); the X3 and its UC8279d stay at 20 MHz, the X4 Pro and X4 Classic at 10 MHz (16 since #65), and the SSD1677
+keeps the profile's clock.
 
 **What the sheets say.**
 
@@ -44,9 +45,10 @@ profile's clock.
 
 **Where.** Lines at SDK `aa0074c6`.
 
-- `libs/hardware/BoardConfig/include/BoardConfig.h`: `XTEINK_DISPLAY_SPI_HZ`, 10 MHz (`:1181`); the X3's
+- `libs/hardware/BoardConfig/include/BoardConfig.h`: `XTEINK_DISPLAY_SPI_HZ`, 10 MHz then (`:1181`); the X3's
   `XTEINK_X3_DISPLAY_SPI_HZ`, 20 MHz, and the comment that keeps it (`:1188-1196`); the X4's
-  `FREEINK_X4_DISPLAY_SPI_HZ`, 40 or 10 MHz (`:1199-1205`); the X4 Pro and X4 Classic at 10 MHz (`:2287`, `:2437`).
+  `FREEINK_X4_DISPLAY_SPI_HZ`, 40 or 10 MHz (`:1199-1205`); the X4 Pro and X4 Classic, which take the first (`:2287`,
+  `:2437`).
 - Firmware `platformio.ini`: the `[c3]` section sets `-DFREEINK_X4_OVERCLOCK_SPI` (`:420` at `c4ab1c65a`), which every
   C3 env inherits.
 - `spiHz()`, in `libs/display/FreeInkDisplay/src/driver/` at SDK `e04f5f6b`: the SSD1677 returns the profile's value
@@ -96,6 +98,24 @@ The X3's SPI time per refresh is small next to its BUSY wait, so the clock can o
 20 MHz that is 56 ms per AA frame and under 28 ms per plain FAST, so 40 MHz can save at most half of it, about 14-28
 ms. A 50-100 ms gain per refresh would have to come from somewhere other than the SPI transfer.
 
+## Measured on an X4 Classic
+
+2026-12-25, one unit with a UC8179 (variant 0x01), two CI builds of one tree that differ only in the clock (#1264 at
+10 MHz, #1265 at 16 MHz). The same pages of an EPUB in Noto Sans 14 pt with text anti-aliasing, 25 turns forward and
+15 back, then 14 plain FAST refreshes of the settings list. Medians, from the device's log:
+
+| | 10 MHz | 16 MHz |
+|---|---|---|
+| Page complete after the press, forward (n=25) | 879 ms | 799 ms |
+| Page complete after the press, back (n=15) | 932 ms | 858 ms |
+| Page complete, all (n=40) | 889 ms | 805 ms |
+| The panel's own time for a page | 530 ms | 529 ms |
+| Settings list, `displayBuffer` FAST (n=14) | 667 ms | 629 ms |
+
+The panel takes as long at both, so all of the gain is transfer time. The log cannot show a wrong pixel, and this
+controller's RAM cannot be read back (F2). The maintainer looked at a full-screen test picture shown at 16 MHz the
+same day: flawless.
+
 ## Device tests
 
 - **X3 (X-1):** a 2,000-turn checkerboard soak, cold and at low battery, at each clock under test.
@@ -106,21 +126,21 @@ ms. A 50-100 ms gain per refresh would have to come from somewhere other than th
   2.5 MHz (the read-mode limit, P 44/47; "27 Read RAM ... The 1st byte of data read is dummy data", P 29/47; "41 Read
   RAM Option", P 33/47) and compare. Repeat cold and at low battery. Zero mismatches over a few hundred planes would
   be real evidence for keeping 40 MHz; today there is none.
-- **X4 Pro and X4 Classic SSD1677 units:** the review gives no separate test. The same read-back at 20 MHz, and a
-  FAST timed at 10 and 20 MHz, would answer it.
+- **X4 Pro and X4 Classic at 16 MHz:** a 1-pixel checkerboard and fine text, looked at cold (about 5 °C) and at low
+  battery. On an SSD1677 unit the read-back above answers it.
 
 ## Gate
 
 - X3 and UltraChip parts: decided, 20 MHz (2026-12-04). A 10 MHz run would show whether the write cycle on p. 59
   matters; a soak with no stray pixels at 20 MHz would close X-1.
 - C3 X4: D2 keeps 40 MHz, and the read-back decides further. Mismatches at 40 MHz are the reason to go to 20.
-- X4 Pro and X4 Classic: upstream's reason for 10 MHz known, and a clean read-back at 20 MHz on an SSD1677 unit.
+- X4 Pro and X4 Classic: decided, 16 MHz (2026-12-25). Stray pixels on any unit are the reason to go back to 10.
 
 ## Expected gain
 
 - X3, 40 against 20 MHz: none to take. 40 MHz gave no refresh on the bench, and a working 40 MHz would save about
   21 ms of a 652 ms page turn (two 52,272-byte planes: 41.8 ms of bus time at 20 MHz, 20.9 ms at 40 MHz).
-- X4 Pro and X4 Classic SSD1677 units, 20 against 10 MHz: 38 ms per page turn. Computed from the 96,000 bytes of a
-  FAST (76.8 ms at 10 MHz, 38.4 ms at 20 MHz), not measured (S1677-03).
+- X4 Pro and X4 Classic SSD1677 units, 20 against 16 MHz: 10 ms per page turn. Computed from the 96,000 bytes of a
+  FAST (48 ms at 16 MHz, 38.4 ms at 20 MHz), not measured (S1677-03).
 - C3 X4: 40 MHz saves 19.2 ms per FAST against 20 MHz and 57.6 ms against 10 MHz, computed, at an error risk nobody
   has measured (S1677-03).

@@ -3,31 +3,26 @@
 #include <Logging.h>
 #include <Memory.h>
 
-#include <algorithm>
 #include <cstring>
 #include <string_view>
 
 #include "TxtHeading.h"
 
 TxtHtmlWriter::TxtHtmlWriter(const TxtHtmlOptions& options, Print& out)
-    : options_(options), out_(out), titlePending_(options.titled) {
-  put("<html><head><title></title></head><body>\n");
-}
+    : options_(options), html_(out), titlePending_(options.titled) {}
 
 bool TxtHtmlWriter::feed(const uint8_t* data, const size_t size) {
-  for (size_t i = 0; i < size && !failed_; ++i) {
+  for (size_t i = 0; i < size && !html_.failed(); ++i) {
     utf8_.push(data[i], [this](const uint32_t cp, uint8_t) { codepoint(cp); });
   }
-  return !failed_;
+  return !html_.failed();
 }
 
 bool TxtHtmlWriter::finish() {
   utf8_.finish([this](const uint32_t cp, uint8_t) { codepoint(cp); });
   endLine();
   closeBlock();
-  put(kTxtHtmlEnd);
-  flush();
-  return !failed_;
+  return html_.finish();
 }
 
 void TxtHtmlWriter::codepoint(const uint32_t cp) {
@@ -60,13 +55,13 @@ void TxtHtmlWriter::text(const uint32_t cp) {
     return;
   }
   lineHasText_ = true;
-  // Of the space before it only the ASCII one is not counted: U+3000 is three bytes of text (VisibleText.h).
-  visible_ += static_cast<uint32_t>(length) +
-              static_cast<uint32_t>(std::count_if(space_.begin(), space_.begin() + spaceLength_,
-                                                  [](const char c) { return c != ' ' && c != '\t'; }));
-  add(std::string_view(space_.data(), spaceLength_));
+  const std::string_view space(space_.data(), spaceLength_);
+  const std::string_view character(encoded, length);
+  html_.countVisible(space);
+  html_.countVisible(character);
+  add(space);
+  add(character);
   spaceLength_ = 0;
-  add(std::string_view(encoded, length));
 }
 
 // The start of a line waits in line_ until it is known whether it is a heading.
@@ -79,7 +74,7 @@ void TxtHtmlWriter::add(const std::string_view bytes) {
     }
     openLine(false);
   }
-  escape(bytes);
+  html_.escape(bytes);
 }
 
 void TxtHtmlWriter::openLine(const bool whole) {
@@ -89,16 +84,16 @@ void TxtHtmlWriter::openLine(const bool whole) {
       titlePending_ || (options_.shape == TxtShape::Wrapped && whole && txtHeading(start).level != TxtLevel::None);
   if (options_.shape == TxtShape::Lines || lineIndented_ || heading || headingOpen_) closeBlock();
   if (blockOpen_) {
-    put("\n");
+    html_.put("\n");
   } else {
     headingOpen_ = heading;
     asTitle_ = titlePending_;
-    put(asTitle_ ? "<h2>" : "<p>");
+    html_.put(asTitle_ ? "<h2>" : "<p>");
     blockOpen_ = true;
   }
   titlePending_ = false;
   lineOpen_ = true;
-  escape(start);
+  html_.escape(start);
 }
 
 void TxtHtmlWriter::endLine() {
@@ -115,43 +110,10 @@ void TxtHtmlWriter::endLine() {
 }
 
 void TxtHtmlWriter::closeBlock() {
-  if (blockOpen_) put(asTitle_ ? "</h2>\n" : "</p>\n");
+  if (blockOpen_) html_.put(asTitle_ ? "</h2>\n" : "</p>\n");
   blockOpen_ = false;
   headingOpen_ = false;
   asTitle_ = false;
-}
-
-void TxtHtmlWriter::escape(const std::string_view text) {
-  for (const char c : text) {
-    switch (c) {
-      case '&':
-        put("&amp;");
-        break;
-      case '<':
-        put("&lt;");
-        break;
-      case '>':
-        put("&gt;");
-        break;
-      default:
-        put(std::string_view(&c, 1));
-    }
-  }
-}
-
-void TxtHtmlWriter::put(const std::string_view bytes) {
-  for (const char c : bytes) {
-    if (used_ == kBufferBytes) flush();
-    buffer_[used_++] = static_cast<uint8_t>(c);
-  }
-}
-
-void TxtHtmlWriter::flush() {
-  if (used_ != 0 && !failed_ && out_.write(buffer_.data(), used_) != used_) {
-    LOG_ERR("TXT", "Writing the HTML failed");
-    failed_ = true;
-  }
-  used_ = 0;
 }
 
 bool writeTxtHtml(const TxtRead read, void* ctx, const TxtHtmlOptions& options, Print& out) {

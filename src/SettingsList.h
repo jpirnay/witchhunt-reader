@@ -241,6 +241,13 @@ inline void buildSettings(const RowSink& emit) {
                            "halfRefreshAfterImagePage", StrId::STR_CAT_DISPLAY)
            .withSubmenu(StrId::STR_MENU_DISP_REFRESH)
            .withSubcategory(StrId::STR_MENU_DISP_REFRESH));
+  // On by default: the full sync takes about 2.2 s against the plain `_half`'s 0.7 s, but without it some X3 panels
+  // darken and mottle until Repair Screen or a sleep clears them (#1180).
+  emit(SettingInfo::Toggle(StrId::STR_THOROUGH_FULL_REFRESH, &CrossPointSettings::thoroughFullRefresh,
+                           "thoroughFullRefresh", StrId::STR_CAT_DISPLAY)
+           .withSubmenu(StrId::STR_MENU_DISP_REFRESH)
+           .withSubcategory(StrId::STR_MENU_DISP_REFRESH)
+           .requiring(SettingRequires::ThoroughRefreshPanel));
   // Offered only where the panel actually fades. It is not free when enabled: it forces
   // turnOffScreen on every refresh on every path, which costs panel power-sequencing time per
   // page. A board whose glass does not fade would pay that for nothing.
@@ -836,6 +843,8 @@ inline bool boardHas(const SettingRequires capability) {
       return HalCapabilities::hasBleRadio();
     case SettingRequires::AsyncRefreshPanel:
       return display.panelRefreshesAsync();
+    case SettingRequires::ThoroughRefreshPanel:
+      return HalCapabilities::panelNeedsHalfRefreshSettle();
   }
   return true;
 }
@@ -868,6 +877,7 @@ inline bool boardKeeps(const SettingRequires capability) {
     case SettingRequires::SunlightFadingPanel:
     case SettingRequires::SlideSwitch:
     case SettingRequires::BleRadio:
+    case SettingRequires::ThoroughRefreshPanel:
       return boardHas(capability);
     case SettingRequires::AsyncRefreshPanel:
       // Kept everywhere: the driver is only chosen when the display starts, and a stored choice costs nothing on a

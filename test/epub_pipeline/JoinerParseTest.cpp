@@ -189,6 +189,16 @@ TEST_F(Joiners, ANoBreakSpaceCutByAChunkBoundaryIsOne) {
   }
 }
 
+// A Japanese name in the shape its owner writes: the selector after the kanji (4 bytes) asks a font for it. No font
+// here has the shapes, so the selector goes, as the 3-byte ones do; kept, it drew a box after the kanji.
+TEST_F(Joiners, AnIdeographicVariationSelectorIsDropped) {
+  EXPECT_EQ(textOf("<p>\u845B\U000E0100\u57CE\u5E02</p>"), "\u845B\u57CE\u5E02");
+  for (int n = 248; n <= 258; ++n) {
+    const std::string spaces(static_cast<size_t>(n), ' ');
+    EXPECT_EQ(textOf("<p>" + spaces + "\u845B\U000E01EF\u57CE</p>"), "\u845B\u57CE") << "n=" << n;
+  }
+}
+
 TEST_F(Joiners, AJoinerAtAnInlineElementsEdgeIsKept) {
   // The joiner waits across the edge and opens the next token, ahead of the letter it precedes. The parser's tokens
   // show in a ruby base (inRuby).

@@ -14,6 +14,7 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/SpinePageIndex.cpp
   ${REPO_ROOT}/lib/Epub/Epub/HeadingCarry.cpp
   ${REPO_ROOT}/lib/Epub/Epub/Page.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/TableColumns.cpp
   ${REPO_ROOT}/lib/Epub/Epub/PagePreview.cpp
   ${REPO_ROOT}/lib/Epub/Epub/CjkLineBreak.cpp
   ${REPO_ROOT}/lib/Epub/Epub/CjkPunctuation.cpp
@@ -23,7 +24,8 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/TypographyProfile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookMetadataCache.cpp
   ${REPO_ROOT}/lib/Epub/Epub/TxtRange.cpp
-  ${REPO_ROOT}/lib/Epub/Epub/TxtBook.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/TextBook.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/TextFormat.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BodySize.cpp
   ${REPO_ROOT}/lib/Epub/Epub/MetadataSidecar.cpp
   ${REPO_ROOT}/lib/Epub/Epub/FootnotePreviews.cpp
@@ -55,6 +57,8 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/PngToFramebufferConverter.cpp
   # supporting libs the pipeline links against
+  ${REPO_ROOT}/lib/Txt/HtmlOut.cpp
+  ${REPO_ROOT}/lib/Txt/ScriptCount.cpp
   ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
   ${REPO_ROOT}/lib/Txt/TxtScan.cpp
   ${REPO_ROOT}/lib/Txt/TxtToHtml.cpp
@@ -177,6 +181,9 @@ add_executable(EpubPipelineTest
   TxtBookTest.cpp
   TxtStateMigrationTest.cpp
   BlockEmphasisTest.cpp
+  InlineTagStyleTest.cpp
+  NoBreakGroupTest.cpp
+  ListMarkerTest.cpp
   KeepTogetherTest.cpp
   NativeSizeLayoutTest.cpp
   RootFontSizeTest.cpp
@@ -246,6 +253,7 @@ add_executable(EpubPipelineTest
   LentBuildTeardownTest.cpp
   LentTableLayoutTest.cpp
   GridTablePageFlowTest.cpp
+  TableColumnsTest.cpp
   PageLineArenaTest.cpp
   # A book's embedded body font (Publisher Fonts): the probe and the extraction. Its SHA-1 comes from
   # test/shims/wolfssl, standing in for wolfCrypt.

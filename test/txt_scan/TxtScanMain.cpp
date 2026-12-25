@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TxtScan.h"
@@ -15,13 +16,18 @@ struct Spine {
   std::string title;
 };
 
-class Collect final : public TxtScanSink {
+class Collect final : public TextScanSink {
  public:
-  bool onSpine(const TxtSpine& spine) override {
-    spines.push_back({spine.begin, spine.end, std::string(spine.title)});
+  bool onHeading(const TextHeading& heading) override {
+    title = heading.title;
+    return true;
+  }
+  bool onSpine(const TextSpine& spine) override {
+    spines.push_back({spine.begin, spine.end, std::exchange(title, {})});
     return true;
   }
   std::vector<Spine> spines;
+  std::string title;
 };
 
 class FilePrint final : public Print {

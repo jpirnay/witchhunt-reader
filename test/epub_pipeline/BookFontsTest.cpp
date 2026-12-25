@@ -917,6 +917,18 @@ TEST_F(BookFontsTest, FoundCarriesTheStylesOfTheChosenFamilies) {
   EXPECT_EQ(0u, families.bodyStyles[3]);
 }
 
+// As the chapter parser draws it: a heading or a <b> that inherits its weight has none of its own.
+TEST_F(BookFontsTest, InheritedWeightCountsAsTheStyleAround) {
+  const auto epub = book(faceRules({"Body"}) + "p, h1 { font-family: Body }\n.inh { font-weight: inherit }\n",
+                         {"<body><h1 class=\"inh\">Title</h1><p><b style=\"font-weight: inherit\">Plain</b></p>"
+                          "<p><b>Heavy</b></p></body>"},
+                         faceFiles({"Body"}));
+  const BookFonts::Found families = ranked(*epub);
+  ASSERT_EQ(family("Body"), CssFontFamily::identity(families.body));
+  EXPECT_EQ(128u, families.bodyStyles[0]);
+  EXPECT_EQ(64u, families.bodyStyles[1]);  // bold
+}
+
 TEST_F(BookFontsTest, AMiseryShapedBookGetsItsTypewriterAndHandFilledLetters) {
   // Misery's shape: an ad page and a part title in families of their own before the text; the typed manuscript's
   // paragraphs, with letters filled in by hand inside its words. 11 items, each read up to ~14.5 KB: the manuscript's
