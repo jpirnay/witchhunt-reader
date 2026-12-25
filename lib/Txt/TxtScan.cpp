@@ -20,7 +20,7 @@ static_assert(rankOf(TxtLevel::Section) < kTextRanks);
 
 bool TxtScan::feed(const uint8_t* data, const size_t size) {
   for (size_t i = 0; i < size && !stopped_; ++i) {
-    if (firstCount_ < firstBytes_.size()) firstBytes_[firstCount_++] = data[i];
+    bom_.push(data[i]);
     utf8_.push(data[i], [this](const uint32_t cp, const uint8_t bytes) { onCodepoint(cp, bytes); });
   }
   return !stopped_;
@@ -34,8 +34,7 @@ bool TxtScan::finish() {
   // What follows the last text is nobody's: a download that broke off can be padded with megabytes of NUL.
   if (spineHasText_) emitUpTo(textEnd_);
   if (stopped_) return false;
-  result_.utf16Bom = firstCount_ == 2 && ((firstBytes_[0] == 0xFF && firstBytes_[1] == 0xFE) ||
-                                          (firstBytes_[0] == 0xFE && firstBytes_[1] == 0xFF));
+  result_.utf16Bom = bom_.isFound();
   settleShape();
   result_.formatByte = static_cast<uint8_t>(result_.shape);
   result_.language = scripts_.language();

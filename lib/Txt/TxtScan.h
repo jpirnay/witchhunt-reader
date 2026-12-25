@@ -74,8 +74,7 @@ class TxtScan final : public TextScan {
   bool afterCr_ = false;
   uint32_t offset_ = 0;   // of the codepoint after the last one read
   uint32_t textEnd_ = 0;  // after the last one that is not blank
-  std::array<uint8_t, 2> firstBytes_{};
-  uint8_t firstCount_ = 0;
+  Utf16Bom bom_;
 
   // The line being read, from its first character that is not blank.
   uint32_t lineBegin_ = 0;
