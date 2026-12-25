@@ -26,6 +26,7 @@
 #include "SettingsList.h"
 #include "SilentRestart.h"
 #include "TouchGate.h"
+#include "UpdateTrial.h"
 #include "boot_sleep/BootActivity.h"
 #include "boot_sleep/SleepActivity.h"
 #include "browser/OpdsBookBrowserActivity.h"
@@ -56,6 +57,7 @@
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
 #include "util/SerialCommandGrammar.h"
+#include "util/UpdateUndoneActivity.h"
 #include "weather/WeatherActivity.h"
 
 // Guards ActivityManager's cross-task state (requestedUpdate, waitingTaskHandle),
@@ -778,6 +780,10 @@ void ActivityManager::goToFlashLayoutNotice() {
   replaceActivity(std::make_unique<FlashLayoutNoticeActivity>(renderer, mappedInput));
 }
 
+void ActivityManager::goToUpdateUndone() {
+  replaceActivity(std::make_unique<UpdateUndoneActivity>(renderer, mappedInput));
+}
+
 void ActivityManager::goToWeather() { replaceActivity(std::make_unique<WeatherActivity>(renderer, mappedInput)); }
 
 void ActivityManager::goToReadingStats() {
@@ -817,6 +823,11 @@ void ActivityManager::goToHomeMenuAction(const HomeMenuAction action) {
 
 void ActivityManager::goHome(std::string focusBookPath, int focusSelectorIndex) {
   hasReturnHint = false;
+  // An update that did not start gave way to this firmware: said once, on the way Home.
+  if (update_trial::gaveWay()) {
+    goToUpdateUndone();
+    return;
+  }
   // A board left with another firmware's partition table runs in emergency mode: said once, on the way Home.
   if (FlashLayoutNotice::due()) {
     goToFlashLayoutNotice();
