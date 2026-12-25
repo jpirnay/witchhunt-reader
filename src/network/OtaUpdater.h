@@ -83,7 +83,6 @@ class OtaUpdater {
   void cleanupUpdate();
 
  private:
-  static int forceSetOtaBootPartition();
   InstallProgressFn installProgressCb;
   // Opaque esp_ota handle for the streaming install (void* avoids including
   // esp_ota_ops.h in the header). Set by beginInstallUpdate, consumed by the step.

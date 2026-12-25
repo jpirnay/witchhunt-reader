@@ -224,6 +224,7 @@ class ActivityManager {
   void goToBoot();
   void goToFullScreenMessage(std::string message, EpdFontFamily::Style style = EpdFontFamily::REGULAR);
   void goToFlashLayoutNotice();  // the emergency-mode notice (FlashLayoutNotice); it goes Home when read
+  void goToUpdateUndone();       // an update gave way to this firmware (UpdateTrial.h); it goes Home when read
   void goToWeather();
   void goToReadingStats();
   void goToHomeMore();

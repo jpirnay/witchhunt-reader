@@ -38,7 +38,6 @@
 #include <WiFi.h>
 #include <builtinFonts/all.h>
 #include <esp_heap_caps.h>
-#include <esp_ota_ops.h>
 #include <esp_private/esp_clk.h>
 #include <esp_wifi.h>
 #include <soc/rtc.h>
@@ -73,6 +72,7 @@
 #include "SilentRestart.h"
 #include "TouchGate.h"
 #include "UiFontScale.h"
+#include "UpdateTrial.h"
 #include "WeatherSettingsStore.h"
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
@@ -608,6 +608,9 @@ static unsigned long allowSleepAt = 0;
 static bool bootPowerReleasePending = false;
 static unsigned long bootPowerReleasedSince = 0;
 
+// The render passes before setup() chose the first screen; see confirmUpdateOnFirstScreen().
+static uint32_t renderPassesBeforeFirstScreen = 0;
+
 static void logStartupMemory(const char* stage) {
   const uint32_t freeHeap = esp_get_free_heap_size();
   const uint32_t minFree = esp_get_minimum_free_heap_size();
@@ -718,6 +721,12 @@ static void serviceBootPowerRelease() {
 // The X4 Pro's BM8563 and the T5S3's PCF8563 both answer yes here; on the X3 the answer
 // is unchanged (DS3231), so the C3 keeps its existing behaviour byte for byte.
 static bool keepClockAliveForSleep() { return SETTINGS.useClock && !HalCapabilities::hasHardwareRtc(); }
+
+// Every deep sleep goes through here. Does not return.
+static void startDeepSleep(const bool keepLpAlive) {
+  update_trial::beforeSleep();
+  powerManager.startDeepSleep(gpio, keepLpAlive);
+}
 
 // Translate HalPowerManager's report of its own last steps into breadcrumb stages. The
 // HAL cannot call BootDiag directly (it must not depend on app code), and startDeepSleep()
@@ -1289,7 +1298,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   LOG_DBG("MAIN", "Entering deep sleep (powerBtn isPressed=%d, rawPin=%d)", gpio.isPressed(HalGPIO::BTN_POWER),
           HalGPIO::powerPinPressed());
 
-  powerManager.startDeepSleep(gpio, keepLpAlive);
+  startDeepSleep(keepLpAlive);
 }
 
 // The UI font ladder. Murphy uses 6/8/10 pt for its Small/Normal/Large roles at Normal, then
@@ -1802,13 +1811,9 @@ void setup() {
 #else
   heap_caps_check_integrity_all(/*print_errors=*/true);
 #endif
-  {
-    esp_ota_img_states_t otaState;
-    const esp_partition_t* running = esp_ota_get_running_partition();
-    if (esp_ota_get_state_partition(running, &otaState) == ESP_OK && otaState == ESP_OTA_IMG_PENDING_VERIFY) {
-      esp_ota_mark_app_valid_cancel_rollback();
-    }
-  }
+  // Before the first restart of our own, just below: a new firmware stays only once its first screen is drawn
+  // (confirmUpdateOnFirstScreen()).
+  update_trial::begin();
 
   // Heap integrity check — must run before any allocation.
   //
@@ -1965,7 +1970,7 @@ void setup() {
     BootDiag::noteAbortedBoot(BootDiag::SleepTrigger::UsbPowerBoot, BootDiag::wakeCheck().verdict);
     BootDiag::beginSleep(BootDiag::SleepTrigger::UsbPowerBoot, keepLpAlive, /*fromReader=*/false);
     HalClock::saveBeforeSleep();
-    powerManager.startDeepSleep(gpio, keepLpAlive);
+    startDeepSleep(keepLpAlive);
     return;
 #endif  // FREEINK_CAP_USB_MSC
   }
@@ -2039,7 +2044,7 @@ void setup() {
     BootDiag::noteAbortedBoot(BootDiag::SleepTrigger::WakeGateRejected, BootDiag::wakeCheck().verdict);
     BootDiag::beginSleep(BootDiag::SleepTrigger::WakeGateRejected, keepLpAlive, /*fromReader=*/false);
     HalClock::saveBeforeSleep();
-    powerManager.startDeepSleep(gpio, keepLpAlive);
+    startDeepSleep(keepLpAlive);
     return;
   }
 
@@ -2089,6 +2094,10 @@ void setup() {
   if (!Storage.begin()) {
     openSerialLogWhenDue(/*wait=*/true);
     LOG_ERR("MAIN", "SD card initialization failed");
+    // An update that cannot read the card cannot be replaced from the card either. Back to the firmware that could;
+    // without a readable card, that one says so.
+    // flash-area: not chosen yet, so nothing in it to keep.
+    if (update_trial::giveUp()) ESP.restart();
     setupDisplayAndFonts();
     BootDiag::markPhase(BootPhase::DisplayFonts);
     activityManager.goToFullScreenMessage("SD card error", EpdFontFamily::BOLD);
@@ -2380,6 +2389,7 @@ void setup() {
   // ~15 KB of heap and largest8 65524 -> 26612 before the first book was even opened.
   BootDiag::markPhase(BootPhase::StoreLoad);
 
+  renderPassesBeforeFirstScreen = activityManager.renderPassCount();
   if (recoveryFirmwareMode) {
     // Skip normal home/reader routing: jump straight into the SD firmware picker.
     activityManager.replaceActivity(
@@ -2465,6 +2475,12 @@ void setup() {
   BootDiag::logSummary();
   logStartupMemory("setup_complete");
   wifi_session::recordBootBaseline();
+}
+
+// The first screen setup() routed to is on the panel: an update on trial has shown that it runs.
+static void confirmUpdateOnFirstScreen() {
+  if (!update_trial::running() || activityManager.renderPassCount() == renderPassesBeforeFirstScreen) return;
+  if (activityManager.busyReason(/*includeBackground=*/false) == nullptr) update_trial::confirm();
 }
 
 // Dark Mode the other way, from the slide switch or a key or gesture bound to it (BTN_TOGGLE_DARK_MODE).
@@ -3097,6 +3113,7 @@ void loop() {
   lastActivityTime += activityDuration;
   sleepTimerStart += activityDuration;
   askForSleepJoinNotice();
+  confirmUpdateOnFirstScreen();
   // A toggle action's message, once the frame the toggle asked for (if any) is on the panel.
   ToggleNotice::service(renderer);
 

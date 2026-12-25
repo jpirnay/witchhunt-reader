@@ -19,8 +19,6 @@
 #include "HttpDownloader.h"
 #include "OtaBootSwitch.h"
 #include "ReleaseVersion.h"
-#include <bootloader_common.h>
-#include <esp_flash_partitions.h>
 #include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
@@ -232,88 +230,6 @@ OtaUpdater::OtaUpdaterError OtaUpdater::beginInstallUpdate() {
   return UPDATE_IN_PROGRESS;
 }
 
-/* Writes the otadata entry to boot from the most recently flashed OTA partition,
- * bypassing esp_ota_set_boot_partition()'s image_validate() call.
- * Used when esp_ota_end()/esp_ota_set_boot_partition() returns
- * ESP_ERR_OTA_VALIDATE_FAILED on unsigned Arduino builds (boot_comm efuse
- * revision check false-positive). */
-int OtaUpdater::forceSetOtaBootPartition() {
-  const esp_partition_t* newPartition = ota_boot::idleAppPartition();
-  if (newPartition == nullptr) {
-    LOG_ERR("OTA", "force boot partition: next update partition not found");
-    return ESP_ERR_NOT_FOUND;
-  }
-  LOG_INF("OTA", "force boot next partition=%s subtype=0x%x offset=0x%lx size=0x%lx", newPartition->label,
-          newPartition->subtype, static_cast<unsigned long>(newPartition->address),
-          static_cast<unsigned long>(newPartition->size));
-
-  const esp_partition_t* otaDataPartition =
-      esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, nullptr);
-  if (otaDataPartition == nullptr) {
-    LOG_ERR("OTA", "force boot partition: otadata partition not found");
-    return ESP_ERR_NOT_FOUND;
-  }
-  esp_ota_select_entry_t otadata[2];
-  esp_err_t err = esp_partition_read(otaDataPartition, 0, &otadata[0], sizeof(esp_ota_select_entry_t));
-  if (err != ESP_OK) {
-    LOG_ERR("OTA", "force boot: read otadata[0] failed: %s", esp_err_to_name(err));
-    return err;
-  }
-  err = esp_partition_read(otaDataPartition, otaDataPartition->erase_size, &otadata[1], sizeof(esp_ota_select_entry_t));
-  if (err != ESP_OK) {
-    LOG_ERR("OTA", "force boot: read otadata[1] failed: %s", esp_err_to_name(err));
-    return err;
-  }
-
-  int activeSlot = bootloader_common_get_active_otadata(otadata);
-  int nextSlot = (activeSlot == -1) ? 0 : (~activeSlot & 1);
-
-  uint8_t otaAppCount = 0;
-  while (esp_partition_find_first(ESP_PARTITION_TYPE_APP,
-                                  static_cast<esp_partition_subtype_t>(ESP_PARTITION_SUBTYPE_APP_OTA_MIN + otaAppCount),
-                                  nullptr) != nullptr) {
-    otaAppCount++;
-  }
-  if (otaAppCount == 0) {
-    LOG_ERR("OTA", "force boot select: no OTA app partitions found");
-    return ESP_ERR_NOT_FOUND;
-  }
-
-  const uint8_t subTypeId = newPartition->subtype & 0x0F;
-  uint32_t newSeq;
-  if (activeSlot == -1) {
-    newSeq = subTypeId + 1;
-  } else {
-    uint32_t currentSeq = otadata[activeSlot].ota_seq;
-    newSeq = currentSeq;
-    // ESP-IDF's bootloader maps ota_seq to an OTA app slot with
-    // (ota_seq - 1) % ota_app_count. Match that mapping here so the forced
-    // otadata entry selects the partition the streaming install just wrote.
-    while ((newSeq - 1) % otaAppCount != static_cast<uint32_t>(subTypeId)) {
-      newSeq++;
-    }
-    if (newSeq == currentSeq) newSeq += otaAppCount;
-  }
-
-  otadata[nextSlot].ota_seq = newSeq;
-  otadata[nextSlot].ota_state = ESP_OTA_IMG_VALID;
-  otadata[nextSlot].crc = bootloader_common_ota_select_crc(&otadata[nextSlot]);
-
-  err = esp_partition_erase_range(otaDataPartition, otaDataPartition->erase_size * static_cast<uint32_t>(nextSlot),
-                                  otaDataPartition->erase_size);
-  if (err != ESP_OK) {
-    LOG_ERR("OTA", "force boot: erase otadata[%d] failed: %s", nextSlot, esp_err_to_name(err));
-    return err;
-  }
-
-  err = esp_partition_write(otaDataPartition, otaDataPartition->erase_size * static_cast<uint32_t>(nextSlot),
-                            &otadata[nextSlot], sizeof(esp_ota_select_entry_t));
-  if (err != ESP_OK) {
-    LOG_ERR("OTA", "force boot: write otadata[%d] failed: %s", nextSlot, esp_err_to_name(err));
-  }
-  return err;
-}
-
 OtaUpdater::OtaUpdaterError OtaUpdater::performInstallUpdateStep() {
   if (cancelRequested) {
     cleanupUpdate();
@@ -491,9 +407,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::performInstallUpdateStep() {
                                                                    : esp_ota_set_boot_partition(updatePartition);
   if (boot_err == ESP_ERR_OTA_VALIDATE_FAILED) {
     LOG_INF("OTA", "Validation failed (expected for unsigned Arduino builds) - forcing boot partition");
-    boot_err = static_cast<esp_err_t>(forceSetOtaBootPartition());
-    if (boot_err != ESP_OK) {
-      LOG_ERR("OTA", "forceSetOtaBootPartition failed: %s", esp_err_to_name(boot_err));
+    if (!ota_boot::switchTo(updatePartition)) {
       installResult = VALIDATE_FAILED;
       return installResult;
     }
