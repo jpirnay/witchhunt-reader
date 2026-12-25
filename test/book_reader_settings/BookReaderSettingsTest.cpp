@@ -67,6 +67,7 @@ void setGlobal(const Field field, const uint8_t value) {
     case Field::TextDarkness:
       SETTINGS.textDarkness = value;
       return;
+    case Field::Profile:  // a choice of the book's, with no setting behind it
     case Field::Count:
       return;
   }
@@ -96,6 +97,7 @@ TEST_F(BookReaderSettingsTest, ABookWithoutValuesOfItsOwnIsReadWithTheGlobalSett
   const BookReaderSettings settings;
   for (uint8_t i = 0; i < BookReaderOverrides::kFieldCount; ++i) {
     const auto field = static_cast<Field>(i);
+    if (field == Field::Profile) continue;
     EXPECT_EQ(globalReaderValue(field), globalValueOf(i)) << "field " << int{i};
     EXPECT_EQ(settings.base(field), globalValueOf(i)) << "field " << int{i};
     EXPECT_EQ(settings.value(field), globalValueOf(i)) << "field " << int{i};
@@ -105,11 +107,20 @@ TEST_F(BookReaderSettingsTest, ABookWithoutValuesOfItsOwnIsReadWithTheGlobalSett
 TEST_F(BookReaderSettingsTest, ABooksOwnValueBeatsTheGlobalSettingAndLeavesTheBase) {
   for (uint8_t i = 0; i < BookReaderOverrides::kFieldCount; ++i) {
     const auto field = static_cast<Field>(i);
+    if (field == Field::Profile) continue;
     BookReaderSettings settings;
     settings.own.setFromStored(field, ownValueOf(field), BookReaderOverrides::current());
     EXPECT_EQ(settings.value(field), ownValueOf(field)) << "field " << int{i};
     EXPECT_EQ(settings.base(field), globalValueOf(i)) << "field " << int{i};
   }
+}
+
+TEST_F(BookReaderSettingsTest, TheProfileIsAChoiceAndNotAValueTheBookIsReadWith) {
+  BookReaderSettings settings;
+  settings.own.profileOverride = 3;
+  EXPECT_EQ(globalReaderValue(Field::Profile), -1);
+  EXPECT_EQ(settings.base(Field::Profile), -1);
+  EXPECT_EQ(settings.value(Field::Profile), -1);
 }
 
 TEST_F(BookReaderSettingsTest, AnOwnValueOfZeroIsAValue) {
@@ -122,6 +133,7 @@ TEST_F(BookReaderSettingsTest, AGlobalSettingChangedLaterShowsInTheBase) {
   const BookReaderSettings settings;
   for (uint8_t i = 0; i < BookReaderOverrides::kFieldCount; ++i) {
     const auto field = static_cast<Field>(i);
+    if (field == Field::Profile) continue;
     setGlobal(field, static_cast<uint8_t>(globalValueOf(i) + 20));
     EXPECT_EQ(settings.base(field), globalValueOf(i) + 20) << "field " << int{i};
     EXPECT_EQ(settings.value(field), globalValueOf(i) + 20) << "field " << int{i};

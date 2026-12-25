@@ -8,7 +8,7 @@
 // The order in which the values an open book is read with are resolved: the book's own, else the base. The base is the
 // global setting. Everything that reads such a value for a book asks here.
 
-// The global setting behind `field`, read from SETTINGS at each call. -1 for Field::Count.
+// The global setting behind `field`, read from SETTINGS at each call. -1 for Field::Profile and Field::Count.
 int8_t globalReaderValue(BookReaderOverrides::Field field);
 
 // Asked per page or per build, not per glyph.
