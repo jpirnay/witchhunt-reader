@@ -3763,31 +3763,16 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       if (!epub) {
         break;
       }
-      const int spineCount = epub->getSpineItemsCount();
-      if (spineCount > 0) {
-        const int lastSpineIndex = spineCount - 1;
-        int lastPageIndex = 0;
-        int lastPageCount = 0;
-        {
-          RenderLock lock(*this);
-          if (section && currentSpineIndex == lastSpineIndex) {
-            lastPageCount = section->pageCount;
-            lastPageIndex = std::max(0, section->pageCount - 1);
-          }
-        }
-        if (lastPageCount > 0) {
-          writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, lastPageIndex, lastPageCount,
-                                   100);
-        } else {
-          writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, 0, 0, 100);
-        }
-        finishedBookSyncSpineIndex_ = lastSpineIndex;
-        finishedBookSyncPage_ = lastPageCount > 0 ? lastPageIndex : 0;
-        finishedBookSyncPageCount_ = lastPageCount;
+      // As a turn past the last page: the finished-book pass writes the 100% record and opens the finished-book flow.
+      // With the reader left on its page, onExit() saved that page over the record, and the book was where it had
+      // been before the mark.
+      {
+        RenderLock lock(*this);
+        navTarget = NavigationTarget::makeLastPage();
+        currentSpineIndex = epub->getSpineItemsCount();
+        section.reset();
       }
-      BookFinished::launchFinishedBookFlow(*this, renderer, mappedInput, epub->getPath(), epub->getSeries(),
-                                           epub->getSeriesIndex(), epub->getAuthor(), nullptr, nullptr,
-                                           finishedBookSync(), this);
+      requestUpdate();
       return;
     }
     case EpubReaderMenuActivity::MenuAction::DELETE_CACHE: {
@@ -5197,6 +5182,7 @@ void EpubReaderActivity::renderFinishedBookPass(const int spineCount) {
     return;
   }
   finishedBookActivityStarted_ = true;
+  pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // a page drawn before
   const int lastSpineIndex = std::max(0, spineCount - 1);
   writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, 0, 0, 100);
   finishedBookSyncSpineIndex_ = lastSpineIndex;
@@ -9421,8 +9407,11 @@ void EpubReaderActivity::openReaderMenu() {
   int totalPages = 0;
   ProgressPpb bookProgress;
   bool isCurrentPageStarred = false;
+  // The header names the chapter when the table of contents does.
+  std::string menuChapter;
   {
     RenderLock lock(*this);
+    menuChapter = chapterTitle();
     currentPage = section ? section->currentPage + 1 : 0;
     totalPages = section ? section->pageCount : 0;
     if (epub->getBookSize() > 0 && section && section->pageCount > 0) {
@@ -9440,8 +9429,6 @@ void EpubReaderActivity::openReaderMenu() {
   // bad_alloc when the menu is opened mid section-build on a long book (heap fragmented to tens of
   // KB) — the tag 2.05 "Confirm reboots" crash.
   const bool hasPrintedPages = epub->hasNumericPrintedPages();
-  // The header names the chapter when the table of contents does.
-  std::string menuChapter = chapterTitle();
   if (menuChapter == tr(STR_UNNAMED)) menuChapter.clear();
 
   ReaderUtils::enforceExitFullRefresh(renderer);
