@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -29,4 +30,39 @@ class TextScanSink {
   virtual ~TextScanSink() = default;
   virtual bool onHeading(const TextHeading& heading) = 0;
   virtual bool onSpine(const TextSpine& spine) = 0;
+};
+
+struct TextScanResult {
+  const char* language = "";  // ScriptCount::language()
+  uint32_t spines = 0;
+  uint32_t badSequences = 0;  // what was not UTF-8: many in a file of another encoding
+  uint32_t nulBytes = 0;
+  bool utf16Bom = false;
+  uint8_t formatByte = 0;  // what the writer has to know of the whole file, in the format's own terms; kept on the card
+};
+
+// The bytes go in as they are read, in chunks of any size; what is found goes to the format's TextScanSink.
+class TextScan {
+ public:
+  virtual ~TextScan() = default;
+  // False once the sink has stopped the scan.
+  virtual bool feed(const uint8_t* data, size_t size) = 0;
+  // The file ends here. False when the sink stopped the scan.
+  virtual bool finish() = 0;
+  // After finish() returned true. What it counts of bad bytes is good at any time.
+  [[nodiscard]] virtual const TextScanResult& result() const = 0;
+};
+
+// Writes one range of the file as an HTML document that ends as HtmlOut ends it. The bytes go in as they are read, in
+// chunks of any size, so a caller can stop between them.
+class TextHtmlWriter {
+ public:
+  virtual ~TextHtmlWriter() = default;
+  // False once writing has failed.
+  virtual bool feed(const uint8_t* data, size_t size) = 0;
+  // The range ends here. False when writing failed: the document is then cut short.
+  virtual bool finish() = 0;
+  // Where the text after the bytes fed so far starts in the document, counted as VisibleText.h counts: feed the range
+  // up to an offset in the file to learn the offset in the chapter's text. Never goes back.
+  [[nodiscard]] virtual uint32_t visibleBytes() const = 0;
 };

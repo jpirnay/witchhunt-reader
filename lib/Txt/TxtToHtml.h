@@ -28,23 +28,17 @@ struct TxtHtmlOptions {
 // In a wrapped file the lines of a paragraph stay lines, and the segment-break rule (#497) makes each break a space or
 // nothing. A paragraph begins after a blank line, at a line that starts with space, and at a heading.
 //
-// The bytes go in as they are read, in chunks of any size, so a caller can stop between them. About 4.5 KB: allocate
-// it, do not put it on a stack.
+// About 4.5 KB: allocate it, do not put it on a stack.
 //
 // The idea, TXT as HTML for the EPUB parser, is crosspoint-reader's PR #3704 (Phạm Bình An, Uri Tauber).
-class TxtHtmlWriter {
+class TxtHtmlWriter final : public TextHtmlWriter {
  public:
   TxtHtmlWriter(const TxtHtmlOptions& options, Print& out);
 
-  // False once writing has failed.
-  bool feed(const uint8_t* data, size_t size);
-  // The range ends here. False when writing failed: the document is then cut short.
-  bool finish();
-
-  // Where the text after the bytes fed so far starts in the document, counted as VisibleText.h counts: feed the range
-  // up to an offset in the file to learn the offset in the chapter's text. Space is counted once text follows it in
-  // its line, so this never goes back.
-  [[nodiscard]] uint32_t visibleBytes() const { return html_.visibleBytes(); }
+  bool feed(const uint8_t* data, size_t size) override;
+  bool finish() override;
+  // Space is counted once text follows it in its line.
+  [[nodiscard]] uint32_t visibleBytes() const override { return html_.visibleBytes(); }
 
  private:
   void codepoint(uint32_t cp);

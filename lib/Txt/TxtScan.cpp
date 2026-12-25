@@ -37,6 +37,7 @@ bool TxtScan::finish() {
   result_.utf16Bom = firstCount_ == 2 && ((firstBytes_[0] == 0xFF && firstBytes_[1] == 0xFE) ||
                                           (firstBytes_[0] == 0xFE && firstBytes_[1] == 0xFF));
   settleShape();
+  result_.formatByte = static_cast<uint8_t>(result_.shape);
   result_.language = scripts_.language();
   return true;
 }

@@ -161,8 +161,8 @@ bool Epub::findContentOpfFile(std::string* contentOpfFile) const {
 
 Epub::Epub(std::string filepath, const std::string& cacheDir) : filepath(std::move(filepath)) {
   cachePath = cachePathFor(this->filepath, cacheDir);
-  if (format() == BookFormat::Txt) {
-    txt_ = makeUniqueNoThrow<TextBook>(this->filepath, cachePath);
+  if (const TextFormat* const text = TextFormat::of(format())) {
+    txt_ = makeUniqueNoThrow<TextBook>(*text, this->filepath, cachePath);
     if (!txt_) LOG_ERR("EBP", "OOM: the text of %s", this->filepath.c_str());
   }
 }

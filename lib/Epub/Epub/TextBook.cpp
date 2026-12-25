@@ -4,6 +4,7 @@
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <HalSystem.h>
+#include <HtmlOut.h>
 #include <Logging.h>
 #include <Memory.h>
 
@@ -19,13 +20,11 @@ namespace {
 
 constexpr char kTitlesFile[] = "/toc.txt.tmp";
 constexpr size_t kReadBytes = 4096;
-// What index() records beside book.bin, in the file an EPUB keeps its fingerprint in: this, the fingerprint, the shape.
+// What index() records beside book.bin, in the file an EPUB keeps its fingerprint in: this, the fingerprint, the format
+// byte.
 constexpr char kRecordFile[] = "/fingerprint.bin";
 constexpr uint32_t kRecordMagic = 0x31465854;  // "TXF1"
 constexpr size_t kRecordBytes = 4 + 8 + 1;
-// Goes up when the scan or the HTML writer change what they make of the same file: every TXT is then indexed again, and
-// a saved position names a spine that may begin elsewhere.
-constexpr uint32_t kVersion = 1;
 // The scan stops here in a file of another encoding, which is refused each time it is opened.
 constexpr uint32_t kSampleBytes = 64 * 1024;
 static_assert(kSampleBytes % kReadBytes == 0, "the scan is asked at the end of a read");
@@ -95,7 +94,7 @@ class IndexSink final : public TextScanSink {
 // Feeds the scan up to `bytes` of the file, from where it stands. False on a read error, or when `onChunk`, which is
 // given the bytes read so far, returns false.
 template <typename OnChunk>
-bool feedScan(FsFile& file, TxtScan& scan, uint8_t* buffer, const uint32_t bytes, OnChunk&& onChunk) {
+bool feedScan(FsFile& file, TextScan& scan, uint8_t* buffer, const uint32_t bytes, OnChunk&& onChunk) {
   for (uint32_t done = 0; done < bytes;) {
     const size_t want = std::min<size_t>(kReadBytes, bytes - done);
     const int got = file.read(buffer, want);
@@ -147,14 +146,15 @@ bool writeToc(const std::string& titlesPath, BookMetadataCache& cache, const Ind
 
 }  // namespace
 
-// Tells another file on the same path from the one the cache was built from: size, modify stamp and kVersion.
+// Tells another file on the same path from the one the cache was built from: size, modify stamp and the format's
+// version.
 bool TextBook::fingerprint(uint64_t* out) const {
   FsFile file;
   if (!Storage.openFileForRead("TXS", path_, file)) return false;
   uint16_t date = 0;
   uint16_t time = 0;
   if (!file.getModifyDateTime(&date, &time)) date = time = 0;
-  const uint32_t facts[] = {static_cast<uint32_t>(file.size()), (uint32_t{date} << 16) | time, kVersion};
+  const uint32_t facts[] = {static_cast<uint32_t>(file.size()), (uint32_t{date} << 16) | time, format_.version};
   file.close();
   *out = HashUtils::fnvHash64(reinterpret_cast<const char*>(facts), sizeof(facts));
   return true;
@@ -175,7 +175,7 @@ bool TextBook::cacheIsCurrent() {
   if (!read || magic != kRecordMagic) return false;
   // A file that cannot be read now says nothing against its cache.
   if (fingerprint(&now) && now != recorded) return false;
-  shape_ = record[12] != 0 ? TxtShape::Wrapped : TxtShape::Lines;
+  formatByte_ = record[12];
   return true;
 }
 
@@ -185,7 +185,7 @@ bool TextBook::writeRecord() const {
   uint8_t record[kRecordBytes];
   memcpy(record, &kRecordMagic, 4);
   memcpy(record + 4, &now, 8);
-  record[12] = shape_ == TxtShape::Wrapped ? 1 : 0;
+  record[12] = formatByte_;
   FsFile file;
   if (Storage.openFileForWrite("TXS", cachePath_ + kRecordFile, file) &&
       file.write(record, sizeof(record)) == sizeof(record) && file.close()) {
@@ -203,7 +203,7 @@ bool TextBook::index(BookMetadataCache& cache, BuildArena* scratch, void (*progr
   const Scanned scanned = scan(cache, metadata, scratch, progress, progressCtx);
   // The record goes before book.bin, which without it would be taken for another file's at the next open.
   const bool built = scanned == Scanned::Ok && cache.endWrite() && writeRecord() &&
-                     cache.buildBookBin(path_, metadata, scratch, BookFormat::Txt);
+                     cache.buildBookBin(path_, metadata, scratch, format_.format);
   cache.cleanupTmpFiles();
   refused_ = scanned == Scanned::NotUtf8;
   if (refused_) {
@@ -222,7 +222,7 @@ std::string TextBook::titleOf(const std::string& path) {
   return name;
 }
 
-bool TextBook::isNotUtf8(const TxtScanResult& counted, const uint32_t bytes) {
+bool TextBook::isNotUtf8(const TextScanResult& counted, const uint32_t bytes) {
   // Measured 2026-12-23, bad sequences to bytes: GBK, Big5, Shift-JIS, EUC-JP, cp949 and cp1251 text 52% to 84%,
   // UTF-16 Chinese with no BOM 29%, which has 2.6% NUL bytes too. Dense French in cp1252 has 20%, and is worth opening:
   // only its accents are lost.
@@ -248,10 +248,10 @@ TextBook::Scanned TextBook::scan(BookMetadataCache& cache, BookMetadataCache::Bo
   }
   bool ok = false;
   bool notUtf8 = false;
-  TxtScanResult found;
+  TextScanResult found;
   serialization::BufferedFileWriter titlesOut(titles);
   IndexSink sink(cache, titlesOut);
-  if (const auto pass = makeUniqueNoThrow<TxtScan>(sink)) {
+  if (const auto pass = format_.makeScan(sink)) {
     ok = feedScan(file, *pass, buffer.get(), size, [&](const uint32_t done) {
       // The BOM of UTF-16 is known only after finish(), but such a text has the NULs or the bad sequences too.
       if (done == kSampleBytes && isNotUtf8(pass->result(), done)) {
@@ -279,11 +279,11 @@ TextBook::Scanned TextBook::scan(BookMetadataCache& cache, BookMetadataCache::Bo
   }
   metadata.title = titleOf(path_);
   metadata.language = found.language;
-  shape_ = found.shape;
+  formatByte_ = found.formatByte;
   ok = ok && writeToc(titlesPath, cache, sink, metadata.title, scratch);
   Storage.remove(titlesPath.c_str());
-  LOG_INF("TXS", "%u spines, %u headings, %s, language %s", static_cast<unsigned>(sink.spines()),
-          static_cast<unsigned>(sink.headings()), shape_ == TxtShape::Wrapped ? "wrapped" : "lines", found.language);
+  LOG_INF("TXS", "%u spines, %u headings, format byte %u, language %s", static_cast<unsigned>(sink.spines()),
+          static_cast<unsigned>(sink.headings()), formatByte_, found.language);
   return ok ? Scanned::Ok : Scanned::Failed;
 }
 
@@ -292,7 +292,7 @@ bool TextBook::SpineWriter::begin(const TextBook& book, const Range& range, Prin
     LOG_ERR("TXS", "Cannot read %s at %u", book.path_.c_str(), static_cast<unsigned>(range.begin));
     return false;
   }
-  writer_ = makeUniqueNoThrow<TxtHtmlWriter>(TxtHtmlOptions{book.shape_, range.state == kTxtTitled}, out);
+  writer_ = book.format_.makeWriter(range.state, book.formatByte_, out);
   if (!writer_) {
     LOG_ERR("TXS", "OOM: the HTML writer");
     return false;

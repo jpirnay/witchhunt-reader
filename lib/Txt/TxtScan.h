@@ -14,28 +14,23 @@
 // begin and what they are called, how its paragraphs are written, and its language. Bytes go in as they are read, in
 // chunks of any size; spines come out in order. It knows no file and no cache, and allocates nothing.
 
-// How a file writes its paragraphs.
+// How a file writes its paragraphs. The values are on the card (TextScanResult::formatByte).
 enum class TxtShape : uint8_t {
-  Lines,    // each line is one, the usual Chinese form
-  Wrapped,  // cut into lines of nearly equal width, as Project Gutenberg does
+  Lines = 0,    // each line is one, the usual Chinese form
+  Wrapped = 1,  // cut into lines of nearly equal width, as Project Gutenberg does
 };
 
 // TextSpine::state of a TXT.
 inline constexpr uint16_t kTxtUntitled = 0;
 inline constexpr uint16_t kTxtTitled = 1;  // the first line with text is its heading
 
-struct TxtScanResult {
-  TxtShape shape = TxtShape::Lines;
-  const char* language = "";  // ScriptCount::language()
-  uint32_t spines = 0;
-  uint32_t badSequences = 0;  // what was not UTF-8: many in a file of another encoding
-  uint32_t nulBytes = 0;
-  bool utf16Bom = false;
-  uint8_t lineColumns = 0;  // what the shape was chosen by: the width nine lines in ten keep to, up to 127
+struct TxtScanResult : TextScanResult {
+  TxtShape shape = TxtShape::Lines;  // formatByte says it too
+  uint8_t lineColumns = 0;           // what the shape was chosen by: the width nine lines in ten keep to, up to 127
 };
 
 // A heading starts a spine, whose begin is the heading's offset. About 2.2 KB: allocate it, do not put it on a stack.
-class TxtScan {
+class TxtScan final : public TextScan {
  public:
   // A spine this long ends with the line it is in. A section is built whole, so this bounds how long a reader waits for
   // one. To be tuned on a device.
@@ -45,12 +40,9 @@ class TxtScan {
 
   explicit TxtScan(TextScanSink& sink) : sink_(sink) {}
 
-  // False once the sink has stopped the scan.
-  bool feed(const uint8_t* data, size_t size);
-  // The file ends here. False when the sink stopped the scan.
-  bool finish();
-  // After finish() returned true.
-  [[nodiscard]] const TxtScanResult& result() const { return result_; }
+  bool feed(const uint8_t* data, size_t size) override;
+  bool finish() override;
+  [[nodiscard]] const TxtScanResult& result() const override { return result_; }
 
  private:
   static constexpr size_t kLineBytes = 256;   // a heading's 80 columns, in all but the rarest scripts
