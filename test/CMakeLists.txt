@@ -202,6 +202,7 @@ add_subdirectory(${REPO_ROOT}/lib/SaxParser ${CMAKE_CURRENT_BINARY_DIR}/SaxParse
 
 add_subdirectory(buffered_io)
 add_subdirectory(bounded_text)
+add_subdirectory(dont_fragment)
 add_subdirectory(cache_cipher)
 add_subdirectory(natural_sort)
 add_subdirectory(home_clock_cadence)
