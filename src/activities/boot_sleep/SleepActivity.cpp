@@ -3,7 +3,7 @@
 #include <BitmapRowCache.h>
 #include <Epub.h>
 #include <Epub/Section.h>
-#include <Epub/TxtBook.h>
+#include <Epub/TextBook.h>
 #include <Epub/converters/DirectPixelWriter.h>
 #include <Epub/converters/PixelCache.h>
 #include <Epub/converters/PixelCacheReplay.h>
@@ -882,7 +882,7 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
     Epub epub(bookPath, "/.crosspoint");
     // A TXT is not scanned here: a long one takes too long on the way to sleep.
     const bool isTxt = epub.format() == BookFormat::Txt;
-    if (isTxt) info.title = TxtBook::titleOf(bookPath);
+    if (isTxt) info.title = TextBook::titleOf(bookPath);
     if (epub.load(!isTxt, true)) {
       info.title = epub.getTitle();
       info.author = epub.getAuthor();

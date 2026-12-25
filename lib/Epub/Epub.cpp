@@ -40,8 +40,8 @@
 #include "Epub/NavCoverScanner.h"
 #include "Epub/SpineHrefMatch.h"
 #include "Epub/SpinePageIndex.h"
+#include "Epub/TextBook.h"
 #include "Epub/TocFallbackPolicy.h"
-#include "Epub/TxtBook.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/PageListSink.h"
@@ -161,8 +161,8 @@ bool Epub::findContentOpfFile(std::string* contentOpfFile) const {
 
 Epub::Epub(std::string filepath, const std::string& cacheDir) : filepath(std::move(filepath)) {
   cachePath = cachePathFor(this->filepath, cacheDir);
-  if (format() == BookFormat::Txt) {
-    txt_ = makeUniqueNoThrow<TxtBook>(this->filepath, cachePath);
+  if (const TextFormat* const text = TextFormat::of(format())) {
+    txt_ = makeUniqueNoThrow<TextBook>(*text, this->filepath, cachePath);
     if (!txt_) LOG_ERR("EBP", "OOM: the text of %s", this->filepath.c_str());
   }
 }
@@ -1483,7 +1483,7 @@ bool Epub::loadForMetadata(BuildArena* scratch, const bool useBookBin) {
   // No cache: metadata-only OPF parse. OpfCacheMode::Disabled passes a null cache to
   // ContentOpfParser, so no manifest item index / .items.bin / spine cache is built.
   if (txt_) {
-    bookMetadataCache->coreMetadata.title = TxtBook::titleOf(filepath);
+    bookMetadataCache->coreMetadata.title = TextBook::titleOf(filepath);
   } else if (!parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled)) {
     LOG_INF("EBP", "loadForMetadata: content.opf parse failed for %s", filepath.c_str());
     return false;
@@ -2439,7 +2439,7 @@ bool Epub::extractItemToFile(const std::string& itemHref, const std::string& des
 bool Epub::getItemSize(const std::string& itemHref, size_t* size, bool* exact) const {
   if (txt_) {
     if (exact != nullptr) *exact = false;
-    return TxtBook::itemSize(itemHref, size);
+    return TextBook::itemSize(itemHref, size);
   }
   const std::string path = FsHelpers::normalisePath(itemHref);
   ZipFile zip(filepath);

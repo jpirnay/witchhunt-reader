@@ -4,7 +4,7 @@
 #include <BookSession.h>
 #include <BuildArena.h>
 #include <CooperativeAbort.h>
-#include <Epub/TxtBook.h>
+#include <Epub/TextBook.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -1076,7 +1076,7 @@ void ReaderActivity::onEnter() {
     }
     if (!epub) {
       if (notUtf8) {
-        showNotice(TxtBook::titleOf(initialBookPath), tr(STR_TXT_NOT_UTF8));
+        showNotice(TextBook::titleOf(initialBookPath), tr(STR_TXT_NOT_UTF8));
       } else if (!showProtectionNotice(protection)) {
         onGoBack();
       }

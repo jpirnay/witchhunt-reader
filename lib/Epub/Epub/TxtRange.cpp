@@ -23,7 +23,7 @@ bool takeNumber(std::string_view& text, uint32_t& out) {
 std::string txt_source::hrefOf(const Range& range) {
   char href[40];
   snprintf(href, sizeof(href), "txt/%lu-%lu%s.html", static_cast<unsigned long>(range.begin),
-           static_cast<unsigned long>(range.end), range.titled ? "h" : "");
+           static_cast<unsigned long>(range.end), range.state != 0 ? "h" : "");
   return href;
 }
 
@@ -34,8 +34,8 @@ bool txt_source::parseHref(std::string_view href, Range& out) {
   if (!takeNumber(href, range.begin) || !href.starts_with('-')) return false;
   href.remove_prefix(1);
   if (!takeNumber(href, range.end) || range.end < range.begin) return false;
-  range.titled = href.starts_with('h');
-  if (range.titled) href.remove_prefix(1);
+  range.state = href.starts_with('h') ? 1 : 0;
+  href.remove_prefix(range.state);
   if (href != ".html") return false;
   out = range;
   return true;
