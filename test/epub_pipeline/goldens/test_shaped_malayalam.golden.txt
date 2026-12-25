@@ -294,8 +294,8 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=2 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=ശ്രമിക്കേണ്ടതുമാണ്‌
     WG n=14 g=97:77 g=40:333 g=33:231 g=45:73 g=51:191 g=98:482 g=120:468 g=24:325 g=47:106 g=33:231 g=44:161 g=23:438 g=55:0 g=1:0
    W x=194 s=0 z=100 t=.
-SPINE 1 href=OEBPS/ch2.xhtml pages=1 truncated=0 cssFallback=0
- PAGE 0 elements=27 footnotes=0
+SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
+ PAGE 0 elements=26 footnotes=0
   LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=2
    W x=168 s=1 z=100 t=വകുപ്പ്‌
     WG n=6 g=39:429 g=13:465 g=47:149 g=137:402 g=55:0 g=1:0
@@ -482,22 +482,47 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=1 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=dignity
    W x=66 s=0 z=100 t=and
    W x=103 s=0 z=100 t=rights.
-  TABLE y=654 x=0 w=460 h=84 cols=2 border=1 rows=1
-   ROW h=82 hdr=0 cells=2
-    CELL 0 hdr=0 span=1 lines=1
+ PAGE 1 elements=1 footnotes=0
+  TABLE y=0 x=0 w=460 h=108 cols=3 border=1 rows=1 widths=72,194,194
+   ROW h=106 hdr=0 cells=3
+    CELL 0 hdr=0 span=1 lines=2
      LN words=2
-      W x=0 s=0 z=100 t=വകുപ്പ്‌
-       WG n=6 g=39:307 g=13:332 g=47:106 g=137:287 g=55:0 g=1:0
-      W x=71 s=0 z=100 t=1.
-    CELL 1 hdr=0 span=1 lines=3
+      W x=0 s=0 z=100 t=വകു
+       WG n=3 g=39:307 g=13:332 g=47:106
+      W x=47 s=0 z=100 t=-
      LN words=2
-      W x=0 s=0 z=100 t=മനുഷ്യാവകാശങ്ങളെ
-       WG n=13 g=33:231 g=28:292 g=47:106 g=41:368 g=95:78 g=44:161 g=39:307 g=13:332 g=44:161 g=40:333 g=110:500 g=50:229 g=38:232
-      W x=208 s=0 z=100 t=-
+      W x=0 s=0 z=100 t=പ്പ്‌
+       WG n=3 g=137:287 g=55:0 g=1:0
+      W x=24 s=0 z=100 t=1.
+    CELL 1 hdr=0 span=1 lines=4
      LN words=2
-      W x=0 s=0 z=100 t=ക്കുറിക്കുന്നപൊതുപ്ര
-       WG n=14 g=98:482 g=47:106 g=36:216 g=45:73 g=98:482 g=47:106 g=132:402 g=50:229 g=29:287 g=44:161 g=24:325 g=47:106 g=97:66 g=29:287
-      W x=209 s=0 z=100 t=-
+      W x=0 s=0 z=100 t=മനുഷ്യാവകാശ
+       WG n=10 g=33:231 g=28:292 g=47:106 g=41:368 g=95:78 g=44:161 g=39:307 g=13:332 g=44:161 g=40:333
+      W x=148 s=0 z=100 t=-
+     LN words=2
+      W x=0 s=0 z=100 t=ങ്ങളെക്കുറിക്കു
+       WG n=9 g=110:500 g=50:229 g=38:232 g=98:482 g=47:106 g=36:216 g=45:73 g=98:482 g=47:106
+      W x=153 s=0 z=100 t=-
+     LN words=2
+      W x=0 s=0 z=100 t=ന്നപൊതുപ്രഖ്യാപ
+       WG n=12 g=132:402 g=50:229 g=29:287 g=44:161 g=24:325 g=47:106 g=97:66 g=29:287 g=14:320 g=95:78 g=44:161 g=29:287
+      W x=169 s=0 z=100 t=-
      LN words=1
-      W x=0 s=0 z=100 t=ഖ്യാപനം
-       WG n=6 g=14:320 g=95:78 g=44:161 g=29:287 g=28:292 g=2:145
+      W x=0 s=0 z=100 t=നം
+       WG n=2 g=28:292 g=2:145
+    CELL 2 hdr=0 span=1 lines=4
+     LN words=2
+      W x=0 s=0 z=100 t=മനുഷ്യാവകാശ
+       WG n=10 g=33:231 g=28:292 g=47:106 g=41:368 g=95:78 g=44:161 g=39:307 g=13:332 g=44:161 g=40:333
+      W x=148 s=0 z=100 t=-
+     LN words=2
+      W x=0 s=0 z=100 t=ങ്ങളെക്കുറിക്കു
+       WG n=9 g=110:500 g=50:229 g=38:232 g=98:482 g=47:106 g=36:216 g=45:73 g=98:482 g=47:106
+      W x=153 s=0 z=100 t=-
+     LN words=2
+      W x=0 s=0 z=100 t=ന്നപൊതുപ്രഖ്യാപ
+       WG n=12 g=132:402 g=50:229 g=29:287 g=44:161 g=24:325 g=47:106 g=97:66 g=29:287 g=14:320 g=95:78 g=44:161 g=29:287
+      W x=169 s=0 z=100 t=-
+     LN words=1
+      W x=0 s=0 z=100 t=നം
+       WG n=2 g=28:292 g=2:145

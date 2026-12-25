@@ -50,7 +50,7 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Floating images, text wrapping beside them | ✅ left and right | ❌ placed as blocks |
-| Tables | ✅ grid up to 8 columns, `colspan` | ⚠️ grid up to 4 columns; rows with spanning cells stack |
+| Tables | ✅ grid up to 8 columns, sized by their text, `colspan` | ⚠️ grid up to 4 columns; rows with spanning cells stack |
 | Images in table cells | ✅ inside the grid | ⚠️ the row stacks into one column |
 | CSS `line-height` | ✅ ("Book's Style" line spacing) | ❌ |
 | CSS background pictures | ✅ drawn with their box's text | ❌ |
@@ -68,7 +68,7 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Large images | ✅ placeholder until Confirm; a tall image continues on the next page | ⚠️ shrunk to one page; a Placeholder mode for all images |
 | Anti-aliasing | ✅ off, Fast (one refresh, the default on most boards) or Two-Pass, 5 text darkness levels (`Normal`, `Dark`, `Extra Dark`, `Maximum`, `Lighter`) | ✅ on/off |
 | Guide dots between words | ✅ | ❌ |
-| Markdown (`.md`) | ✅ headings, lists, tables, code, rules, TOC | ❌ shown as plain text |
+| Markdown (`.md`) | ✅ headings, lists, tables, code, rules, TOC, bookmarks, search, dictionary | ❌ shown as plain text |
 
 **Both have:** small caps, CSS `text-transform`, strikethrough, underline, superscript and subscript, CSS font sizes
 and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and orphans, bionic reading

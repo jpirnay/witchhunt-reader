@@ -12,8 +12,8 @@
 // alignment, Justified by default.
 //
 // What has to hold:
-//   1. Every block inside a heading keeps the heading's centering and size, unless the book's
-//      own alignment applies (the "Book's style" setting) or it sets its own size.
+//   1. Every block inside a heading keeps the heading's centering and size, unless the book sets
+//      an alignment or a size for the block itself.
 //   2. The heading's scope ends with it: the paragraph after it is aligned as a paragraph.
 //   3. A <span> styled display:block is a block: its own line, its own margins.
 //   4. Its font size is applied once, by its block, not again per word.
@@ -21,10 +21,15 @@
 //   6. A <span> styled display:inline (or inline-block) stays inline.
 //   7. With Hyphenation on, no heading line ends in a hyphen, however its blocks start; the
 //      paragraphs around it still hyphenate.
+//   8. A heading is bold unless the book gives it another weight. With Embedded Style off it is bold again,
+//      whatever the book's sheets and style attributes say.
+//   9. A text-align the book sets for a heading stands whatever the reader's Paragraph Alignment: a
+//      heading is no running text. A heading without one is centered.
 #include <gtest/gtest.h>
 
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "EpdFontFamily.h"
@@ -50,6 +55,7 @@ struct Line {
 
 struct HeadingBlockLayoutFixture : testing::Test {
   fs::path work;
+  bool embeddedStyle = true;  // the reader's Embedded Style setting
 
   void SetUp() override {
     work = fs::temp_directory_path() /
@@ -94,7 +100,7 @@ struct HeadingBlockLayoutFixture : testing::Test {
     params.viewportWidth = viewportWidth;
     params.viewportHeight = 800;
     params.lineCompression = TextScale();
-    params.embeddedStyle = true;
+    params.embeddedStyle = embeddedStyle;
     params.paragraphAlignment = paragraphAlignment;
     params.hyphenationEnabled = hyphenation;
     GfxRenderer renderer;
@@ -290,4 +296,75 @@ TEST_F(HeadingBlockLayoutFixture, HeadingsAreNotHyphenatedButTheTextAroundThemIs
   EXPECT_GT(headingLines, 8);
   EXPECT_GT(paragraphHyphens, 0) << "the paragraphs must hyphenate, or the test proves nothing";
   EXPECT_GT(hyphensAfterHeading, 0) << "the paragraph after a heading hyphenates again";
+}
+
+// A heading was bold to its end tag whatever the book said: its weight was a mark of its own beside the style stack.
+TEST_F(HeadingBlockLayoutFixture, AHeadingTakesTheBooksWeight) {
+  const std::string css =
+      ".normal { font-weight: normal; }\n.w300 { font-weight: 300; }\n.w600 { font-weight: 600; }\n"
+      ".bold { font-weight: bold; }\n.inherit { font-weight: inherit; }\n";
+  const std::string body =
+      "<h1>Plain</h1><h1 class=\"normal\">Normal</h1><h2 class=\"w300\">Light</h2><h2 class=\"w600\">Semi</h2>"
+      "<h3 class=\"bold\">Bold</h3><h3 style=\"font-weight: normal\">Attribute</h3>"
+      "<h4 class=\"inherit\">Inherits</h4><div class=\"bold\"><h4 class=\"inherit\">Within</h4></div>"
+      "<div class=\"normal\"><h5>Default</h5></div><h6 class=\"normal\"><div>Inner</div></h6><p>Body</p>";
+  const auto expectBold = [](const std::vector<Line>& lines, const std::vector<std::pair<std::string, bool>>& want) {
+    ASSERT_EQ(lines.size(), want.size());
+    for (size_t i = 0; i < want.size(); ++i) {
+      EXPECT_EQ(lines[i].text, want[i].first);
+      EXPECT_EQ((lines[i].firstWordStyle & EpdFontFamily::BOLD) != 0, want[i].second) << want[i].first;
+    }
+  };
+  expectBold(layout(css, body), {{"Plain", true},
+                                 {"Normal", false},
+                                 {"Light", false},
+                                 {"Semi", true},
+                                 {"Bold", true},
+                                 {"Attribute", false},
+                                 {"Inherits", false},
+                                 {"Within", true},
+                                 {"Default", true},
+                                 {"Inner", false},
+                                 {"Body", false}});
+  embeddedStyle = false;
+  expectBold(layout(css, body), {{"Plain", true},
+                                 {"Normal", true},
+                                 {"Light", true},
+                                 {"Semi", true},
+                                 {"Bold", true},
+                                 {"Attribute", true},
+                                 {"Inherits", true},
+                                 {"Within", true},
+                                 {"Default", true},
+                                 {"Inner", true},
+                                 {"Body", false}});
+}
+
+// The reader's setting took the place of a heading's own text-align as if it were running text, and the heading was
+// then centered: under Justified, the default, a title the book sets at the left stood in the middle.
+TEST_F(HeadingBlockLayoutFixture, AHeadingsOwnAlignmentStandsUnderEverySetting) {
+  const std::string css =
+      ".left { text-align: left; }\n.right { text-align: right; }\n.just { text-align: justify; }\n"
+      ".center { text-align: center; }\n";
+  const std::string body =
+      "<h1>None</h1><h1 class=\"left\">Left</h1><h2 class=\"right\">Right</h2><h2 class=\"just\">Just</h2>"
+      "<h2 class=\"center\">Center</h2><h3><div class=\"left\">Inner</div><div>Next</div></h3>"
+      "<h3 class=\"left\"><div>First</div><div>Second</div></h3><p class=\"left\">Body</p>";
+  const auto alignments = [&](const uint8_t setting) {
+    std::string out;
+    for (const Line& line : layout(css, body, setting)) out += line.text + "=" + alignName(line.align) + " ";
+    return out;
+  };
+  const std::string headings =
+      "None=center Left=left Right=right Just=justify Center=center Inner=left Next=center First=left Second=left ";
+  EXPECT_EQ(headings + "Body=justify ", alignments(0));  // Justified
+  EXPECT_EQ(headings + "Body=left ", alignments(1));     // Left
+  EXPECT_EQ(headings + "Body=center ", alignments(2));   // Center
+  EXPECT_EQ(headings + "Body=right ", alignments(3));    // Right
+  EXPECT_EQ(headings + "Body=left ", alignments(4));     // the book's own
+  embeddedStyle = false;
+  EXPECT_EQ(
+      "None=center Left=center Right=center Just=center Center=center Inner=center Next=center First=center "
+      "Second=center Body=justify ",
+      alignments(0));
 }

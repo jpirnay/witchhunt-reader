@@ -96,6 +96,12 @@ callback behaviour, not just the logging.
     target (GitHub's presigned release-asset URL) sends the next chunk back through the original URL.
   - Retry budget: `MAX_RECONNECTS_BASE` (20) reconnects per file plus one per 64 KB, and a run of
     stalls longer than `MAX_STALLED_RETRIES` ends the download.
+- **A streamed file goes on after a dropped connection too** (`streamFile()` in `RangeDownload.cpp`): every
+  download on the S3 boards, and plain http on all of them. It asks for all that is missing in one Range
+  request, or in chunks where memory has become tight, under the same retry budget. The rest is taken only
+  from a file of the same size and, where the server sends one, the same ETag. A server that ignores Range
+  sends the file once more from byte 0. A body whose size the server did not say, and a transfer that is not
+  a file (a feed), keep their one attempt.
 - **The firmware update uses the same path** (`HttpDownloader::fetchVerifiedRestartable`), so a
   6 MB image arrives in about a thousand ranges. A Range-ignoring server restarts the OTA partition
   (`esp_ota_abort`, `esp_ota_begin`). The image is hashed with wolfCrypt SHA-256 as it is written

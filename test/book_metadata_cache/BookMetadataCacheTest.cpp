@@ -120,6 +120,35 @@ TEST_F(BookMetadataCacheTest, EveryTocHrefResolvesToItsSpineItem) {
   }
 }
 
+// A text file's headings come in the order of its spine items, whose hrefs are read on beside them (TextBook). The
+// entries must resolve as ever after that, though both read the spine file.
+TEST_F(BookMetadataCacheTest, TheSpineHrefsCanBeReadBesideTheTocEntries) {
+  const std::vector<std::string> spine = chapterHrefs(300);  // more than one read of the file
+  constexpr size_t kEvery = 3;                               // two spine items in three have no entry
+  size_t entries = 0;
+  {
+    BookMetadataCache cache(cacheDir_);
+    ASSERT_TRUE(cache.beginWrite());
+    ASSERT_TRUE(cache.beginContentOpfPass());
+    for (const std::string& href : spine) cache.createSpineEntry(href);
+    ASSERT_TRUE(cache.endContentOpfPass());
+    ASSERT_TRUE(cache.beginTocPass());
+    std::string href;
+    for (size_t i = 0; i < spine.size(); i++) {
+      ASSERT_TRUE(cache.nextSpineHref(href));
+      ASSERT_EQ(href, spine[i]);
+      if (i % kEvery != 0) continue;
+      cache.createTocEntry("Title", href, /*anchor=*/"", /*level=*/1);
+      entries++;
+    }
+    EXPECT_FALSE(cache.nextSpineHref(href)) << "past the last";
+    ASSERT_TRUE(cache.endTocPass());
+    ASSERT_TRUE(cache.endWrite());
+  }
+  const std::vector<int16_t> got = readResolvedSpineIndices(cacheDir_, entries);
+  for (size_t i = 0; i < got.size(); i++) EXPECT_EQ(got[i], static_cast<int16_t>(i * kEvery)) << "toc entry " << i;
+}
+
 // --- A heap that serves only small blocks ---------------------------------------
 //
 // First-open indexing runs with the secondary framebuffer lent, not freed: ~50 KB of fragmented

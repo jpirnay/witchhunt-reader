@@ -117,7 +117,7 @@ void FileContextMenuActivity::buildMenuItems() {
   const bool isBin = FsHelpers::checkFileExtension(name, ".bin");
   const bool isEpub = FsHelpers::hasEpubExtension(name);
   const bool isXtc = FsHelpers::hasXtcExtension(name);
-  const bool isTxt = FsHelpers::hasTxtExtension(name) || FsHelpers::hasMarkdownExtension(name);
+  const bool isTxt = FsHelpers::hasTextBookExtension(name);
   const bool isImage =
       FsHelpers::hasBmpExtension(name) || FsHelpers::hasJpgExtension(name) || FsHelpers::hasPngExtension(name);
 

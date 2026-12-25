@@ -103,7 +103,7 @@ flowchart LR
     L --> J
 ```
 
-A TXT is a book of the EPUB reader: `Epub` scans the file for its chapters where it would parse an OPF, and a section build writes a chapter's bytes as HTML where it would inflate a ZIP entry (`lib/Epub/Epub/TxtBook.h`, `lib/Txt`). Markdown (`MdReaderActivity`) has the resumable sliced line index (`LineReaderActivity` / `LineIndexBuild`).
+A TXT is a book of the EPUB reader: `Epub` scans the file for its chapters where it would parse an OPF, and a section build writes a chapter's bytes as HTML where it would inflate a ZIP entry (`lib/Epub/Epub/TextBook.h`, `lib/Txt`). Markdown (`MdReaderActivity`) has the resumable sliced line index (`LineReaderActivity` / `LineIndexBuild`).
 
 Why caching matters:
 

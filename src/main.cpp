@@ -87,6 +87,7 @@
 #include "fontIds.h"
 #include "images/LoadingIcon.h"
 #include "network/OtaBootSwitch.h"
+#include "network/TcpDontFragment.h"
 #include "network/WifiFallback.h"
 #include "network/WifiJoinTally.h"
 #include "network/WifiJoinWatch.h"
@@ -1166,7 +1167,9 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   // Deiniting esp_wifi under a worker job's open socket crashes so let's drain first.
   constexpr unsigned long AUTO_SYNC_PRESLEEP_DRAIN_MS = 3000;
   keepRadioUp = !KOReaderSyncWorker::drain(AUTO_SYNC_PRESLEEP_DRAIN_MS);
-  keepRadioUp = keepRadioUp || (KOReaderAutoSync::sleepPushEnabled() && activityManager.isReaderActivity());
+  // The reader pushes its position as it closes, and the push runs on behind the sleep screen (SleepActivity).
+  const bool pushesPosition = KOReaderAutoSync::sleepPushEnabled() && activityManager.isReaderActivity();
+  keepRadioUp = keepRadioUp || pushesPosition;
 #endif
   // Before the radio comes down, unless KOReader's sync worker still holds it, and once per sleep.
   bool sendEventsFromCleanBoot = false;
@@ -1205,12 +1208,22 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
       Storage.exists(SLEEP_FRAME_FILE)) {
     Storage.remove(SLEEP_FRAME_FILE);
   }
+#if CROSSPOINT_KOREADER_AUTOSYNC
+  // Up to 15 s in which the device looks asleep, so a press the wake gesture accepts wakes it, as from deep sleep, and
+  // calls the push off. The press was lost before: the input sampler is stopped, and deep sleep waits for the release.
+  if (pushesPosition) {
+    PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::getPowerWakeHoldDuration(),
+                      releasedThroughout(HalGPIO::powerPinPressed, [](const unsigned long ms) { delay(ms); }));
+  }
+#endif
   if (paintSleepScreen) {
     activityManager.goToSleep(fromTimeout);
     SleepPictureDrive::keepOverSleep();
   }
 
 #if CROSSPOINT_KOREADER_AUTOSYNC
+  const bool wokenDuringPush = pushesPosition && PowerWatch::awaitVerdict();
+  PowerWatch::stop();
   if (!KOReaderSyncWorker::isBusy() && WiFi.getMode() != WIFI_MODE_NULL) {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
@@ -1225,6 +1238,16 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   if (isQuickResumeSleep && paintSleepScreen) {
     saveSleepFrameBuffer();
   }
+
+#if CROSSPOINT_KOREADER_AUTOSYNC
+  // Everything the wake reads is saved by now. A plain restart, as wakeFromSleepEvents() makes, but with the radio left
+  // alone where the push still runs: taking it down under an open socket crashes.
+  if (wokenDuringPush) {
+    LOG_INF("MAIN", "power press (%s) during the position push: waking",
+            HalGPIO::wakeVerdictName(PowerWatch::verdict()));
+    restartKeepingFlashArea();
+  }
+#endif
 
   // The screen is up and the reader closed (its reader.exit queued): the queue goes from a clean boot, which restarts
   // into this function to finish the sleep.
@@ -1409,10 +1432,6 @@ void setupDisplayAndFonts(bool seamless = false, bool skipSdFontDiscovery = fals
   LOG_DBG("MAIN", "Fonts setup");
 }
 
-// Defined here to satisfy SdCardFontGlobals.h's extern declaration. Keeps
-// activity-side callers out of SdCardFontSystem internals.
-void ensureSdFontLoaded() { sdFontSystem.ensureLoaded(renderer); }
-
 void unloadSdFontIfLoaded() {
   sdFontSystem.unload(renderer);
   // Book close: the glyph store wrote the glyphs this book rendered into the flash area. A PSRAM image keeps them on
@@ -1492,23 +1511,10 @@ bool bookFontsPendingForPath(const char* path) {
 }
 
 void ensureSdFontLoadedForPath(const char* path, const bool waitForBookFonts) {
-  if (!path) {
-    sdFontSystem.selectBookFamilies({});
-    ensureSdFontLoaded();
-    return;
-  }
   // Writing a not-yet-cached SD font into the flash partition stalls the open for a
   // moment; advertise it. Callers (ReaderActivity::onEnter and the reader) already hold a
   // RenderLock, so the lambda must not take one. Fires only on a genuine first load.
   const auto onColdFontLoad = [] { GUI.drawPopup(renderer, tr(STR_LOADING_FONT)); };
-
-  const std::string_view filePath(path);
-  if (static_cast<bool (*)(std::string_view)>(FsHelpers::hasMarkdownExtension)(filePath)) {
-    // Markdown has no per-book SD font override — use global settings directly.
-    sdFontSystem.selectBookFamilies({});
-    sdFontSystem.ensureLoaded(renderer, SETTINGS.txtSdFontFamilyName, SETTINGS.txtFontPointSize, onColdFontLoad);
-    return;
-  }
 
   const char* families[1 + BookFonts::kMaxAccents] = {};
   std::string readerFamily;
@@ -1920,6 +1926,8 @@ void setup() {
     WiFi.onEvent(applyTxCap, ARDUINO_EVENT_WIFI_STA_START);
     WiFi.onEvent(applyTxCap, ARDUINO_EVENT_WIFI_AP_START);
   }
+  // Registered here for every join, like the cap above, rather than called at each place that joins a network.
+  TcpDontFragment::applyToEveryJoin();
   gpio_deep_sleep_hold_dis();  // Release deep sleep GPIO hold state from previous sleep cycle
   BootDiag::markPhase(BootPhase::HwInit);
 
@@ -2106,6 +2114,8 @@ void setup() {
   logStartupMemory("after_storage_begin");
 
   SETTINGS.loadFromFile();
+  // Before the boot screens' refreshes: loop() keeps it in step afterwards.
+  display.setThoroughHalfRefresh(SETTINGS.thoroughFullRefresh != 0);
   // APP_STATE is needed before display init so Quick Resume can skip the on-wake resync
   // and so the seamless-wake path can paint the LoadingIcon over the restored framebuffer.
   APP_STATE.loadFromFile();
@@ -2568,6 +2578,7 @@ void loop() {
   powerManager.serviceGaugeCapacityLoad();
 
   renderer.setFadingFix(SETTINGS.fadingFix);
+  display.setThoroughHalfRefresh(SETTINGS.thoroughFullRefresh != 0);
   renderer.setTextDarkness(SETTINGS.textDarkness);
   // Extra clearance from the panel edge, on top of the board profile's own inset. Pushed here
   // rather than once at boot so the Settings screen takes effect on the next render.

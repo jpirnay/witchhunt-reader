@@ -26,14 +26,35 @@ struct Scanned {
   TxtScanResult result;
 };
 
-class Collect final : public TxtScanSink {
+class Collect final : public TextScanSink {
  public:
-  bool onSpine(const TxtSpine& spine) override {
-    spines.push_back({spine.begin, spine.end, std::string(spine.title), spine.level});
+  bool onHeading(const TextHeading& heading) override {
+    EXPECT_FALSE(titled) << "a TXT has one heading a spine";
+    titled = true;
+    offset = heading.offset;
+    next.title = heading.title;
+    next.level = static_cast<TxtLevel>(static_cast<int>(TxtLevel::Book) - heading.rank);
+    return true;
+  }
+  bool onSpine(const TextSpine& spine) override {
+    EXPECT_EQ(spine.state, titled ? kTxtTitled : kTxtUntitled);
+    if (titled) {
+      EXPECT_EQ(offset, spine.begin);
+    }
+    next.begin = spine.begin;
+    next.end = spine.end;
+    spines.push_back(next);
+    next = {};
+    titled = false;
     return spines.size() < stopAt;
   }
   std::vector<Spine> spines;
   size_t stopAt = SIZE_MAX;
+
+ private:
+  Spine next{};
+  bool titled = false;
+  uint32_t offset = 0;
 };
 
 Scanned scanInChunks(const std::string& text, const size_t chunk) {

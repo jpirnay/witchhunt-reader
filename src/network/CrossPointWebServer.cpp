@@ -7,6 +7,7 @@
 #include <CjkUiPacks.h>
 #include <Epub.h>
 #include <FileReplace.h>
+#include <FileRespell.h>
 #include <FsHelpers.h>
 #include <HalClock.h>
 #include <HalGPIO.h>
@@ -2005,14 +2006,17 @@ void CrossPointWebServer::handleRename() const {
     server->send(403, "text/plain", "Cannot rename to protected name");
     return;
   }
-  if (Storage.exists(newPath.c_str())) {
+  // The same name in another letter case is taken by the item itself.
+  const bool respelling = FileRespell::isRespelling(itemPath.c_str(), newPath.c_str());
+  if (!respelling && Storage.exists(newPath.c_str())) {
     file.close();
     server->send(409, "text/plain", "Target already exists");
     return;
   }
 
-  const bool success = file.rename(newPath.c_str());
+  bool success = !respelling && file.rename(newPath.c_str());
   file.close();
+  if (respelling) success = FileRespell::respell(itemPath.c_str(), newPath.c_str());
 
   if (success) {
     LOG_DBG("WEB", "Renamed: %s -> %s", itemPath.c_str(), newPath.c_str());
@@ -4458,16 +4462,25 @@ void CrossPointWebServer::handleBookOpf() const {
 // original and is kept. keep=1 means the optimizer left the chapter list as it was: the reading
 // position and the bookmarks stay, and only what the new content makes wrong (laid-out chapters,
 // indexes, thumbnails) goes. Without it the book starts afresh: its position names a chapter that moved.
+//
+// A .txt or .md takes the same way back from the page's converter to UTF-8, and always starts afresh.
 
 namespace {
 
 // A book of any size the card holds; the browser cannot send what it could not optimize anyway.
 constexpr size_t BOOK_REPLACE_MAX_BYTES = 512u * 1024u * 1024u;
 
-// The target /api/book/replace accepts: an existing EPUB the web interface may write.
+// A plain text book, which the File Manager sends back converted to UTF-8.
+bool isTextBook(const String& path) {
+  return FsHelpers::hasTxtExtension(path) || FsHelpers::hasMarkdownExtension(path);
+}
+
+// The target /api/book/replace accepts: an existing EPUB or text book the web interface may write.
 String bookReplaceTarget(const String& rawPath) {
   const String path = pluginWriteTarget(rawPath);
-  if (path.isEmpty() || !FsHelpers::hasEpubExtension(path) || !Storage.exists(path.c_str())) return "";
+  if (path.isEmpty() || !(FsHelpers::hasEpubExtension(path) || isTextBook(path)) || !Storage.exists(path.c_str())) {
+    return "";
+  }
   return path;
 }
 
@@ -4508,7 +4521,8 @@ void CrossPointWebServer::handleBookReplace() {
     }
   }
 
-  const bool keep = server->arg("keep") == "1";
+  // A text's reading state is offsets into its bytes, and those moved: never kept, whatever was asked.
+  const bool keep = server->arg("keep") == "1" && !isTextBook(path);
   if (keep) {
     dropLayoutCache(path);
   } else {

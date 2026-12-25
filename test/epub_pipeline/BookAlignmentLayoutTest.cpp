@@ -13,6 +13,7 @@
 //   3. The end side follows the text's direction: right is how Arabic and Hebrew text runs, so there it gives way.
 //   4. Under the book's own alignment, all of it stands, as before.
 //   5. With the book's styles off, none of it does.
+//   6. text-align is inherited: a block takes it from what it stands in, never from the block before it.
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -119,6 +120,53 @@ struct BookAlignmentFixture : testing::Test {
     return tops.size() == 2 ? tops[1] - tops[0] : 0;
   }
 
+  struct Line {
+    std::string word;  // its first
+    CssTextAlign alignment;
+    bool bodySize;
+    int x;
+  };
+
+  // The text lines of the chapter's first page.
+  std::vector<Line> lines(const std::string& body, const uint8_t paragraphAlignment = kJustified,
+                          const std::string& css = "", const bool embeddedStyle = true) {
+    auto epub = std::make_shared<Epub>(makeBook(css, body, "en"), (work / "cache").string());
+    EXPECT_TRUE(epub->load(true));
+    Section::BuildParams params;
+    params.viewportWidth = 480;
+    params.viewportHeight = 800;
+    params.lineCompression = TextScale();
+    params.embeddedStyle = embeddedStyle;
+    params.paragraphAlignment = paragraphAlignment;
+    GfxRenderer renderer;
+    Section section(epub, 0, renderer);
+    EXPECT_TRUE(section.createSectionFile(params, {}, /*skipEviction=*/true));
+    EXPECT_TRUE(section.loadSectionFile(params));
+    section.currentPage = 0;
+    std::vector<Line> out;
+    const auto page = section.loadPageFromSectionFile();
+    EXPECT_TRUE(page);
+    if (!page) return out;
+    for (const auto& el : page->elements) {
+      if (el->getTag() != TAG_PageLine) continue;
+      const TextBlock& block = *static_cast<const PageLine&>(*el).getBlock();
+      if (block.wordCount() == 0) continue;
+      const auto style = block.getRenderStyle();
+      out.push_back({block.wordText(0), style.alignment, style.fontSizeMultiplier.isOne() && style.headingFontId == 0,
+                     el->xPos + block.wordXpos(0)});
+    }
+    return out;
+  }
+
+  // The one line that starts with `word`.
+  static Line lineOf(const std::vector<Line>& lines, const std::string& word) {
+    for (const Line& line : lines) {
+      if (line.word == word) return line;
+    }
+    ADD_FAILURE() << "no line starts with " << word;
+    return {};
+  }
+
   // The alignment of the chapter's first text line.
   CssTextAlign firstLine(const std::string& css, const std::string& body, const uint8_t paragraphAlignment,
                          const bool embeddedStyle = true, const std::string& language = "en") {
@@ -184,6 +232,98 @@ TEST_F(BookAlignmentFixture, UnderTheBooksOwnAlignmentAllOfItStands) {
 TEST_F(BookAlignmentFixture, WithTheBooksStylesOffNoneOfItStands) {
   EXPECT_EQ(CssTextAlign::Justify, firstLine(".brk { text-align: center; }", "<div class=\"brk\">—</div>", kJustified,
                                              /*embeddedStyle=*/false));
+}
+
+// A rule or a table lays the block before it out and keeps it, empty, for the paragraph after it to merge into. That
+// paragraph took the heading's alignment, after a rule its size too, and a paragraph's text-indent.
+TEST_F(BookAlignmentFixture, AParagraphAfterARuleOrATableTakesNothingFromTheBlockBefore) {
+  for (const char* between : {"<hr/>", "<hr/><hr/>", "<table><tr><td>a</td><td>b</td></tr></table>"}) {
+    for (const char* before :
+         {"<h2>Title</h2>", "<h2 style=\"text-align: left\">Title</h2>", "<p style=\"text-align: center\">Title</p>",
+          "<div style=\"text-align: right\"><p>Title</p></div>", "<p style=\"font-size: 1.5em\">Title</p>",
+          "<p style=\"text-indent: 3em\">Title</p>"}) {
+      SCOPED_TRACE(std::string(before) + between);
+      const auto page = lines(std::string(before) + between + "<p>Alpha</p><p>Bravo</p>");
+      const Line alpha = lineOf(page, "Alpha");
+      const Line bravo = lineOf(page, "Bravo");
+      EXPECT_EQ(CssTextAlign::Justify, alpha.alignment);
+      EXPECT_TRUE(alpha.bodySize);
+      EXPECT_EQ(bravo.x, alpha.x);
+    }
+  }
+}
+
+TEST_F(BookAlignmentFixture, AParagraphAfterARuleOrATableKeepsTheAlignmentAroundIt) {
+  for (const char* between : {"<hr/>", "<table><tr><td>a</td><td>b</td></tr></table>"}) {
+    for (const char* open : {"<div style=\"text-align: center\">", "<center>"}) {
+      SCOPED_TRACE(std::string(open) + between);
+      const std::string close = open[1] == 'd' ? "</div>" : "</center>";
+      const auto page = lines(std::string(open) + "<p>Title</p>" + between + "<p>Alpha</p>" + close + "<p>Bravo</p>");
+      EXPECT_EQ(CssTextAlign::Center, lineOf(page, "Alpha").alignment);
+      EXPECT_EQ(CssTextAlign::Justify, lineOf(page, "Bravo").alignment);
+      // Loose text too, which no block of its own starts.
+      const auto loose = lines(std::string(open) + "Title" + between + "Alpha" + close + "<p>Bravo</p>");
+      EXPECT_EQ(CssTextAlign::Center, lineOf(loose, "Alpha").alignment);
+      EXPECT_EQ(CssTextAlign::Justify, lineOf(loose, "Bravo").alignment);
+    }
+  }
+}
+
+TEST_F(BookAlignmentFixture, TextAfterARuleInAHeadingIsStillTheHeadings) {
+  const auto page = lines("<h2>Title<hr/>Alpha</h2><p>Bravo</p>");
+  EXPECT_EQ(CssTextAlign::Center, lineOf(page, "Alpha").alignment);
+  EXPECT_FALSE(lineOf(page, "Alpha").bodySize);
+  EXPECT_EQ(CssTextAlign::Justify, lineOf(page, "Bravo").alignment);
+  EXPECT_TRUE(lineOf(page, "Bravo").bodySize);
+}
+
+// Only the first block did: it merged into the empty block of the element around it.
+TEST_F(BookAlignmentFixture, EveryBlockInACenteredElementIsCentered) {
+  const auto page = lines(
+      "<div "
+      "class=\"c\"><p>Alpha</p><p>Bravo</p><div><p>Charlie</p><p>Delta</p></div><blockquote>Echo</blockquote></div>"
+      "<p>Foxtrot</p><section class=\"c\"><p>Golf</p><p>Hotel</p></section><p>India</p>",
+      kJustified, ".c { text-align: center; }");
+  for (const char* word : {"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Golf", "Hotel"}) {
+    EXPECT_EQ(CssTextAlign::Center, lineOf(page, word).alignment) << word;
+  }
+  for (const char* word : {"Foxtrot", "India"}) {
+    EXPECT_EQ(CssTextAlign::Justify, lineOf(page, word).alignment) << word;
+  }
+}
+
+TEST_F(BookAlignmentFixture, ABlocksOwnAlignmentBeatsTheOneAroundIt) {
+  const char* body = "<div style=\"text-align: center\"><p>Alpha</p><p style=\"text-align: left\">Bravo</p></div>";
+  EXPECT_EQ(CssTextAlign::Left, lineOf(lines(body, kBooksOwn), "Bravo").alignment);
+  EXPECT_EQ(CssTextAlign::Justify, lineOf(lines(body, kJustified), "Bravo").alignment);
+}
+
+TEST_F(BookAlignmentFixture, AnInheritedLeftOrJustifyGivesWayToTheSetting) {
+  const char* body = "<div style=\"text-align: justify\"><p>Alpha</p><p>Bravo</p></div>";
+  EXPECT_EQ(CssTextAlign::Left, lineOf(lines(body, kLeft), "Bravo").alignment);
+  EXPECT_EQ(CssTextAlign::Justify, lineOf(lines(body, kBooksOwn), "Bravo").alignment);
+  EXPECT_EQ(
+      CssTextAlign::Left,
+      lineOf(lines("<div style=\"text-align: left\"><p>Alpha</p><p>Bravo</p></div>", kBooksOwn), "Bravo").alignment);
+}
+
+TEST_F(BookAlignmentFixture, AHeadingTakesNoAlignmentFromAround) {
+  const auto page = lines("<div style=\"text-align: right\"><h2>Alpha</h2><p>Bravo</p></div>");
+  EXPECT_EQ(CssTextAlign::Center, lineOf(page, "Alpha").alignment);
+  EXPECT_EQ(CssTextAlign::Right, lineOf(page, "Bravo").alignment);
+}
+
+// As in a browser, whatever stands before the table. It was centered below a heading only, whose alignment it took.
+TEST_F(BookAlignmentFixture, ATablesCaptionIsCenteredUnlessTheBookSaysOtherwise) {
+  const std::string table = "<table><caption>Alpha</caption><tr><td>x</td></tr></table><p>Bravo</p>";
+  for (const char* before : {"<h2>H</h2>", "<p>P</p>", ""}) {
+    const auto page = lines(before + table);
+    EXPECT_EQ(CssTextAlign::Center, lineOf(page, "Alpha").alignment) << before;
+    EXPECT_EQ(CssTextAlign::Justify, lineOf(page, "Bravo").alignment) << before;
+  }
+  const char* css = "caption { text-align: left; }";
+  EXPECT_EQ(CssTextAlign::Left, lineOf(lines(table, kBooksOwn, css), "Alpha").alignment);
+  EXPECT_EQ(CssTextAlign::Justify, lineOf(lines(table, kJustified, css), "Alpha").alignment);
 }
 
 // Project Hail Mary's section break: the <hr> is structure, the dash is what shows.

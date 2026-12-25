@@ -92,9 +92,9 @@ one request at a time. The route is singular so it is never mistaken for the
 
 `GET /js/<name>` serves a script or asset from the bundle by its name, gzip-encoded
 (`Content-Encoding: gzip`), or `404` when the bundle is not installed or has no such
-entry (for example `jszip.min.js`, `metadata-editor.js`, `home-layout.js`, `plugin-catalog.js`,
-`epub-fonts.js`, `font-converter.js`, and the FreeType/cpfont WASM helpers). Pages are not served under `/js/`. Any
-other path that WebDAV does not claim answers `404` with a plain-text body.
+entry (for example `jszip.min.js`, `metadata-editor.js`, `txt-converter.js`, `home-layout.js`,
+`plugin-catalog.js`, `epub-fonts.js`, `font-converter.js`, and the FreeType/cpfont WASM helpers). Pages are
+not served under `/js/`. Any other path that WebDAV does not claim answers `404` with a plain-text body.
 
 Pages and scripts from the bundle carry `Cache-Control: no-cache` and the bundle's name as
 their `ETag`. A browser asks again before each use, sending `If-None-Match`, and gets a bodiless
@@ -486,7 +486,8 @@ curl -X POST -d "path=/Books/old.epub&name=new.epub" http://crosspoint.local/ren
 | `path`    | Yes      | Current path of the item                             |
 | `name`    | Yes      | New name only, with no `/` or `\`; surrounding spaces are trimmed |
 
-**Response (200 OK):** `Renamed successfully`, or `Name unchanged` when the name is the same.
+**Response (200 OK):** `Renamed successfully`, or `Name unchanged` when the name is the same. A name that differs
+only in letter case is a new name (`FileRespell`).
 
 **Error Responses:**
 
@@ -659,26 +660,25 @@ curl http://crosspoint.local/api/settings
 | `name`, `category`, `subcategory`, `submenu` | string | Labels in the device language; the last two may be empty |
 | `type`                     | string | `toggle`, `enum`, `value` or `string`                             |
 | `value`                    | number or string | Current value. Toggles are `0` or `1`; enums are an index into `options` |
-| `options`                  | array  | `enum` only: option labels. For `fontFamily` and `txtFontFamily` this includes the families found on the SD card |
+| `options`                  | array  | `enum` only: option labels. For `fontFamily` this includes the families found on the SD card |
 | `min`, `max`, `step`       | number | `value` only: allowed range                                       |
 | `obfuscated`, `isSet`      | bool   | `string` only, for credentials: `value` is always `""`; `isSet` says whether one is stored |
 
 Actions without a key are not listed.
 
-`fontSize` and `txtFontSize` list the sizes the selected family offers, read when the
-request is served (`SettingInfo::withDynamicOptions`). Their `value` is the position of the
-stored size in that list, or of the closest one when the family does not offer it. The
-settings file stores the point size itself under the same keys; only this API deals in
-positions.
+`fontSize` lists the sizes the selected family offers, read when the request is served
+(`SettingInfo::withDynamicOptions`). Its `value` is the position of the stored size in that
+list, or of the closest one when the family does not offer it. The settings file stores the
+point size itself under the same key; only this API deals in positions.
 
 ### POST `/api/settings` - Change Settings
 
 Applies the keys present in a JSON body and saves. Unknown keys, keys for settings this
 board does not offer, and out-of-range values are skipped silently.
 
-`fontFamily` and `txtFontFamily` are applied after every other key. A `fontSize` or
-`txtFontSize` in the same body is therefore read against the sizes of the family that was
-selected before the request, which is the list the page was showing. After saving a family
+`fontFamily` is applied after every other key. A `fontSize` in the same body is therefore
+read against the sizes of the family that was selected before the request, which is the list
+the page was showing. After saving a family
 change the Settings page fetches `/api/settings` again, because the size lists follow the family.
 
 ```bash
@@ -973,10 +973,10 @@ client sees as malformed XML.
 curl "http://crosspoint.local/api/book/opf?path=/Books/mybook.epub"
 ```
 
-### POST `/api/book/replace` - Swap In an Optimized Copy of a Book
+### POST `/api/book/replace` - Swap In a New Copy of a Book
 
 What the File Manager's in-place **Optimize** uses: it downloads a book, optimizes it in the
-browser and sends the result here as a `multipart/form-data` file.
+browser (or converts a text file to UTF-8) and sends the result here as a `multipart/form-data` file.
 
 ```bash
 curl -X POST -F "file=@optimized.epub" \
@@ -986,8 +986,8 @@ curl -X POST -F "file=@optimized.epub" \
 
 | Parameter | Description |
 | --------- | ----------- |
-| `path`    | An existing EPUB the file endpoints may write (the same check as `/upload`'s target) |
-| `keep`    | `1` when the new copy has the same chapter list: the reading position, the link Back stack, the bookmarks and the learned KOReader sync method stay, and only the laid-out chapters, indexes and thumbnails are dropped. Without it the book starts afresh, and its entries leave the bookmark index. |
+| `path`    | An existing `.epub`, `.txt` or `.md` the file endpoints may write (the same check as `/upload`'s target) |
+| `keep`    | `1` when the new copy has the same chapter list: the reading position, the link Back stack, the bookmarks and the learned KOReader sync method stay, and only the laid-out chapters, indexes and thumbnails are dropped. Without it the book starts afresh, and its entries leave the bookmark index. A `.txt` or `.md` always starts afresh, whatever `keep` says. |
 
 The body is written to `<path>.new` and swapped in only once complete. The original is kept as
 `<path>.bak`; if a `.bak` already exists, it holds the older original and stays, and the current
@@ -995,7 +995,7 @@ file is replaced. Reading stats follow the file name, so they always stay.
 
 | Status | Cause |
 | ------ | ----- |
-| 400    | No such EPUB, a refused path, or the upload was cut off |
+| 400    | No such book, a refused path, or the upload was cut off |
 | 413    | Body over 512 MB |
 | 415    | Not a `multipart/form-data` body, or one with no file in it |
 | 500    | Could not write the new file, set the original aside, or swap the new one in |
@@ -1270,7 +1270,7 @@ curl -X PROPFIND -H "Depth: 1" http://crosspoint.local/Books/
 | `PUT`            | Writes `<name>.davtmp`, then renames it over the target, so a failed upload keeps the old file. The parent folder must exist. The body comes with a `Content-Length` or `Transfer-Encoding: chunked`; any other transfer encoding answers `501`. `201` new, `204` replaced |
 | `DELETE`         | Removes a file or an **empty** folder (`409` otherwise). `204`. A deleted book's cache goes with it, position and bookmarks included; sidecars are not removed |
 | `MKCOL`          | Creates a folder. `201`; `405` if it exists; `409` if the parent is missing; `415` if the request has a body |
-| `MOVE`           | Needs a `Destination` header; `Overwrite: F` is honoured (`412`). A folder cannot be moved into itself (`403`). `201` or `204` |
+| `MOVE`           | Needs a `Destination` header; `Overwrite: F` is honoured (`412`). A name that differs only in letter case is a new name (`201`), whatever `Overwrite` says. A folder cannot be moved into itself (`403`). `201` or `204` |
 | `COPY`           | As `MOVE`, but files only: copying a folder answers `403`. The copy takes the destination's place only once complete: one that fails part-way, a read error included, answers `500` and leaves the destination as it was. Once in place, the destination's book cache (layout, index, thumbnails) is cleared, as after a `PUT`; the position and bookmarks stay |
 | `LOCK`, `UNLOCK` | Dummy: returns a fixed token so clients that insist on locking keep working. Nothing is locked |
 

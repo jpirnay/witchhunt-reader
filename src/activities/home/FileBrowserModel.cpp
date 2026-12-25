@@ -92,7 +92,7 @@ bool isBookListableName(const char* name) { return isListableName(name) && !Prot
 // browser they are mostly covers saved beside the book they belong to, listed a second time.
 bool isReadableBook(const std::string_view filename) {
   return FsHelpers::hasEpubExtension(filename) || FsHelpers::hasXtcExtension(filename) ||
-         FsHelpers::hasTxtExtension(filename) || FsHelpers::hasMarkdownExtension(filename);
+         FsHelpers::hasTextBookExtension(filename);
 }
 
 bool isViewableImage(const std::string_view filename) {

@@ -782,67 +782,6 @@ void SdCardFontSystem::begin(GfxRenderer& renderer) {
   LOG_DBG("SDFS", "SD font system ready (families read when first asked for)");
 }
 
-void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
-  const std::string wantedFamilyName = effectiveReaderFamily(SETTINGS.sdFontFamilyName);
-  const char* wantedFamily = wantedFamilyName.c_str();
-  if (wantedFamilyName != SETTINGS.sdFontFamilyName) {
-    LOG_DBG("SDFS", "Book language selects regional CJK family: %s -> %s", SETTINGS.sdFontFamilyName, wantedFamily);
-  }
-  const std::string& currentFamily = manager_.currentFamilyName();
-  const uint8_t targetPt = sizeListFor(wantedFamily).snap(SETTINGS.fontPointSize);
-
-  if (wantedFamily[0] == '\0') {
-    if (!currentFamily.empty()) {
-      manager_.unloadAll(renderer);
-    }
-    return;
-  }
-
-  // Reload if family changed OR if the user-selected size changed and the
-  // family has a closer file than what's currently loaded.
-  bool familyMatches = (currentFamily == wantedFamily);
-  if (familyMatches) {
-    const auto* family = findFamily(wantedFamily);
-    if (!family) {
-      LOG_DBG("SDFS", "SD font family disappeared: %s (clearing)", wantedFamily);
-      manager_.unloadAll(renderer);
-      SETTINGS.sdFontFamilyName[0] = '\0';
-      return;
-    }
-    if (family->ttf() && manager_.ttfFamiliesLoaded(&family, 1)) {
-      manager_.setTtfBodySize(renderer, targetPt);  // drawn natively: a new size, never a reload
-      return;
-    }
-    const auto* best = family->pickClosestSize(targetPt);
-    const uint8_t bestPt = best ? best->pointSize : 0;
-    if (bestPt == manager_.currentPointSize()) {
-      // Right face already loaded; only the target size may have moved (a size change from
-      // the reader menu lands here), and that is an alias, not a reload.
-      manager_.ensureSizeAlias(renderer, targetPt);
-      return;
-    }
-    LOG_DBG("SDFS", "Reloading %s: size %u -> %u (target %u)", wantedFamily, manager_.currentPointSize(), bestPt,
-            targetPt);
-  }
-
-  if (!currentFamily.empty()) {
-    manager_.unloadAll(renderer);
-  }
-
-  const auto* family = findFamily(wantedFamily);
-  if (family) {
-    if (manager_.loadFamily(*family, renderer, targetPt)) {
-      LOG_DBG("SDFS", "Loaded SD font family: %s", wantedFamily);
-    } else {
-      LOG_ERR("SDFS", "Failed to load SD font family: %s (clearing)", wantedFamily);
-      SETTINGS.sdFontFamilyName[0] = '\0';
-    }
-  } else {
-    LOG_DBG("SDFS", "SD font family not found: %s (clearing)", wantedFamily);
-    SETTINGS.sdFontFamilyName[0] = '\0';
-  }
-}
-
 void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer, const char* const* wantedFamilies, const uint8_t count,
                                     const uint8_t pointSize, const std::function<void()>& onColdLoad,
                                     const FlashCachePolicy policy, BuildArena* const arena) {

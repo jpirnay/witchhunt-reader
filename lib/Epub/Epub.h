@@ -25,7 +25,7 @@
 class ZipFile;
 class BuildArena;         // lib/Memory — optional scratch for the extraction inflate ring
 class CoverThumbSession;  // Epub/CoverThumbSession.h
-class TxtBook;            // Epub/TxtBook.h
+class TextBook;           // Epub/TextBook.h
 namespace book_protection {
 enum class OpenResult : uint8_t;  // lib/BookProtection/BookSession.h
 }
@@ -42,7 +42,7 @@ class Epub {
   // where is the EPUBfile?
   std::string filepath;
   // Set for a plain text file, whose chapters are ranges of it: no archive is ever opened for it.
-  std::unique_ptr<TxtBook> txt_;
+  std::unique_ptr<TextBook> txt_;
   // the base path for items in the EPUB file
   std::string contentBasePath;
   // Uniq cache key based on filepath
@@ -240,9 +240,12 @@ class Epub {
   // Whether KOReader can name a place in it: it does so by the documents of an archive.
   [[nodiscard]] bool hasSyncPositions() const { return format() == BookFormat::Epub; }
   // The plain text file behind it; null for a ZIP.
-  [[nodiscard]] const TxtBook* txtBook() const { return txt_.get(); }
+  [[nodiscard]] const TextBook* txtBook() const { return txt_.get(); }
   // What kind of file is at `filepath`: the extension says.
   static BookFormat formatOf(const std::string& filepath);
+  // Whether a page starts at the place inside a spine item that a TOC entry names (TextFormat::headingsShareItems).
+  // It is the format's to say, so no layout cache records it.
+  [[nodiscard]] bool tocAnchorsStartPages() const;
   // Where the book at `filepath` keeps its cache under `cacheDir` (what getCachePath() gives), without an Epub.
   static std::string cachePathFor(const std::string& filepath, const std::string& cacheDir);
   ~Epub();

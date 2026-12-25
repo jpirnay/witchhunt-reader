@@ -252,11 +252,13 @@ EInkDisplay::RefreshMode convertRefreshMode(HalDisplay::RefreshMode mode) {
 
 void HalDisplay::armSettleFor(const RefreshMode mode) {
   if (!HalCapabilities::panelNeedsHalfRefreshSettle()) return;
-  // A HALF is the plain `_half`. The full sync runs only when a caller asked for it (requestResync) or for a HALF that
-  // is the first refresh since begin(), where the driver syncs anyway and the pass is kept (HalfSettlePlan).
+  // A HALF is the plain `_half`. The full sync runs only when a caller asked for it (requestResync), for a HALF that
+  // is the first refresh since begin(), where the driver syncs anyway and the pass is kept, and for every HALF when
+  // the Thorough full refresh setting asks for it (HalfSettlePlan).
   const bool firstSinceBegin = panelSeq.load(std::memory_order_relaxed) == panelSeqAtBegin;
   const uint8_t passes =
-      HalfSettlePlan::halfSettlePasses(mode == RefreshMode::HALF_REFRESH, firstSinceBegin, pendingX3SettlePasses);
+      HalfSettlePlan::halfSettlePasses(mode == RefreshMode::HALF_REFRESH, firstSinceBegin,
+                                       thoroughHalfRefresh.load(std::memory_order_relaxed), pendingX3SettlePasses);
   if (passes > 0) {
     // The request is for the refresh about to start. A refresh still pending, shipped async (an Indexing popup), is
     // finished first: its finish clears the request (Uc8253X3Driver::displayFinish), and the X3's HALF went out without

@@ -75,6 +75,12 @@ inline bool hasMarkdownExtension(const String& fileName) {
   return hasMarkdownExtension(std::string_view{fileName.c_str(), fileName.length()});
 }
 
+// Whether the file is a text the EPUB reader opens as a book, .txt or .md (Epub::formatOf).
+bool hasTextBookExtension(std::string_view fileName);
+inline bool hasTextBookExtension(const String& fileName) {
+  return hasTextBookExtension(std::string_view{fileName.c_str(), fileName.length()});
+}
+
 // Check for .css extension (case-insensitive)
 bool hasCssExtension(std::string_view fileName);
 inline bool hasCssExtension(const String& fileName) {

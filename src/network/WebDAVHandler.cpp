@@ -1,6 +1,7 @@
 #include "WebDAVHandler.h"
 
 #include <FileReplace.h>
+#include <FileRespell.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <HalSystem.h>  // feedWatchdog()
@@ -606,6 +607,17 @@ void WebDAVHandler::handleMove(WebServer& s) {
     return;
   }
 
+  // Another letter case is a new name for the same file. It replaces nothing, so Overwrite does not matter.
+  if (FileRespell::isRespelling(srcPath.c_str(), dstPath.c_str())) {
+    if (!FileRespell::respell(srcPath.c_str(), dstPath.c_str())) {
+      s.send(500, "text/plain", "Move failed");
+      return;
+    }
+    BookRelocation::moved(srcPath.c_str(), dstPath.c_str());
+    s.send(201);
+    return;
+  }
+
   // Check destination parent exists
   int lastSlash = dstPath.lastIndexOf('/');
   if (lastSlash > 0) {
@@ -712,6 +724,16 @@ void WebDAVHandler::handleCopy(WebServer& s) {
     return;
   }
 
+  // Not on the stack: the loop task's 16 KB carry the web server's calls down to here, and the card's below.
+  constexpr size_t COPY_BUFFER_BYTES = 4096;
+  const auto buf = makeUniqueNoThrow<uint8_t[]>(COPY_BUFFER_BYTES);
+  if (!buf) {
+    LOG_ERR("DAV", "COPY %s: no memory for the buffer", srcPath.c_str());
+    srcFile.close();
+    s.send(500, "text/plain", "Not enough memory");
+    return;
+  }
+
   // The copy is made beside the destination and takes its place only once complete, like a PUT.
   // The file it replaces used to be removed first, so a copy that failed part-way lost it.
   const String tempPath = dstPath + ".davtmp";
@@ -722,12 +744,10 @@ void WebDAVHandler::handleCopy(WebServer& s) {
     return;
   }
 
-  // Streaming copy with 4KB buffer on stack
-  uint8_t buf[4096];
   bool copyOk = true;
   while (srcFile.available()) {
     HalSystem::feedWatchdog();
-    int bytesRead = srcFile.read(buf, sizeof(buf));
+    int bytesRead = srcFile.read(buf.get(), COPY_BUFFER_BYTES);
     if (bytesRead <= 0) {
       // available() said there was more, so this is a failed read, not the end of the file. It
       // used to end the copy as a success, and the cut-short copy replaced the destination.
@@ -736,7 +756,7 @@ void WebDAVHandler::handleCopy(WebServer& s) {
       copyOk = false;
       break;
     }
-    size_t written = dstFile.write(buf, bytesRead);
+    size_t written = dstFile.write(buf.get(), bytesRead);
     if (written != (size_t)bytesRead) {
       copyOk = false;
       break;
@@ -892,6 +912,7 @@ String WebDAVHandler::getMimeType(const String& path) const {
   if (FsHelpers::hasEpubExtension(path)) return "application/epub+zip";
   if (FsHelpers::checkFileExtension(path, ".pdf")) return "application/pdf";
   if (FsHelpers::hasTxtExtension(path)) return "text/plain";
+  if (FsHelpers::hasMarkdownExtension(path)) return "text/markdown";
   if (FsHelpers::checkFileExtension(path, ".html") || FsHelpers::checkFileExtension(path, ".htm")) return "text/html";
   if (FsHelpers::checkFileExtension(path, ".css")) return "text/css";
   if (FsHelpers::checkFileExtension(path, ".js")) return "application/javascript";

@@ -222,6 +222,7 @@ STR_DST_INACTIVE: "Θερινή ώρα: ανενεργή"
 STR_DST_UNKNOWN: "Θερινή ώρα: άγνωστη"
 STR_REFRESH_FREQ: "Συχνότητα ανανέωσης"
 STR_REFRESH_AFTER_IMAGE_PAGES: "Ανανέωση μετά εικόνες"
+STR_THOROUGH_FULL_REFRESH: "Ενδελεχής πλήρης ανανέωση"
 STR_KOREADER_SYNC: "Συγχρονισμός KOReader"
 STR_SYNC: "Συγχρ."
 

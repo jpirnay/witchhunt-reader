@@ -1,14 +1,16 @@
-#include "TxtBook.h"
+#include "TextBook.h"
 
 #include <BufferedFileIO.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <HalSystem.h>
+#include <HtmlOut.h>
 #include <Logging.h>
 #include <Memory.h>
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
 
 using txt_source::hrefOf;
@@ -19,53 +21,52 @@ namespace {
 
 constexpr char kTitlesFile[] = "/toc.txt.tmp";
 constexpr size_t kReadBytes = 4096;
-// What index() records beside book.bin, in the file an EPUB keeps its fingerprint in: this, the fingerprint, the shape.
+// What index() records beside book.bin, in the file an EPUB keeps its fingerprint in: this, the fingerprint, the format
+// byte.
 constexpr char kRecordFile[] = "/fingerprint.bin";
 constexpr uint32_t kRecordMagic = 0x31465854;  // "TXF1"
 constexpr size_t kRecordBytes = 4 + 8 + 1;
-// Goes up when the scan or the HTML writer change what they make of the same file: every TXT is then indexed again, and
-// a saved position names a spine that may begin elsewhere.
-constexpr uint32_t kVersion = 1;
 // The scan stops here in a file of another encoding, which is refused each time it is opened.
 constexpr uint32_t kSampleBytes = 64 * 1024;
 static_assert(kSampleBytes % kReadBytes == 0, "the scan is asked at the end of a read");
 // For the heap of the C3 boards: BookMetadataCache::buildBookBin() keeps an entry per spine item, and aborts where that
 // does not fit. A first open of 12,000 took 40 KB of heap at its peak in a host test; an X3 has had 43 KB free there.
 constexpr uint32_t kMaxSpines = 8000;
-constexpr size_t kLevels = static_cast<size_t>(TxtLevel::Book) + 1;
 
 // The scan's spines on their way to book.bin: the spine records at once, the headings into a file, as the TOC is
 // written after the last spine (BookMetadataCache).
-class IndexSink final : public TxtScanSink {
+class IndexSink final : public TextScanSink {
  public:
-  IndexSink(BookMetadataCache& cache, serialization::BufferedFileWriter& titles) : cache_(cache), titles_(titles) {}
+  IndexSink(const TextFormat& format, BookMetadataCache& cache, serialization::BufferedFileWriter& titles)
+      : format_(format), cache_(cache), titles_(titles) {}
 
-  bool onSpine(const TxtSpine& spine) override {
+  bool onHeading(const TextHeading& heading) override {
+    if (full()) return true;  // its spine is not one of the book's
+    ranks_[heading.rank] = true;
+    title_.assign(heading.title);
+    titles_.writePod(heading.offset);
+    titles_.writePod(heading.rank);
+    titles_.writeString(title_);
+    headings_++;
+    return true;
+  }
+
+  bool onSpine(const TextSpine& spine) override {
     // The rest of the text goes to the last one.
-    if (spines_ + (pending_ ? 1 : 0) >= kMaxSpines) {
+    if (full()) {
       last_.end = spine.end;
       return true;
     }
     flush();
-    last_ = {spine.begin, spine.end, spine.level != TxtLevel::None};
-    lastLevel_ = spine.level;
-    lastTitle_.assign(spine.title);
+    last_ = spine;
     pending_ = true;
     return true;
   }
 
   void flush() {
     if (!pending_) return;
-    cache_.createSpineEntry(hrefOf(last_));
+    cache_.createSpineEntry(hrefOf(format_.hrefFolder, last_));
     if (spines_ == 0) first_ = last_;
-    if (last_.titled) {
-      levels_[static_cast<size_t>(lastLevel_)] = true;
-      titles_.writePod(last_.begin);
-      titles_.writePod(last_.end);
-      titles_.writePod(lastLevel_);
-      titles_.writeString(lastTitle_);
-      headings_++;
-    }
     spines_++;
     pending_ = false;
   }
@@ -73,30 +74,30 @@ class IndexSink final : public TxtScanSink {
   [[nodiscard]] uint32_t spines() const { return spines_; }
   [[nodiscard]] uint32_t headings() const { return headings_; }
   [[nodiscard]] const Range& first() const { return first_; }
-  // How deep in the TOC: the widest level the book has is 1.
-  [[nodiscard]] uint8_t depthOf(const TxtLevel level) const {
-    uint8_t depth = 0;
-    for (size_t i = static_cast<size_t>(level); i < kLevels; ++i) depth += levels_[i] ? 1 : 0;
-    return depth;
+  // How deep in the TOC: the widest rank the book has is 1.
+  [[nodiscard]] uint8_t depthOf(const uint8_t rank) const {
+    return static_cast<uint8_t>(std::count(ranks_.begin(), ranks_.begin() + rank + 1, true));
   }
 
  private:
+  [[nodiscard]] bool full() const { return spines_ + (pending_ ? 1 : 0) >= kMaxSpines; }
+
+  const TextFormat& format_;
   BookMetadataCache& cache_;
   serialization::BufferedFileWriter& titles_;
+  std::string title_;  // keeps its capacity from one heading to the next
   Range last_;
-  std::string lastTitle_;
-  TxtLevel lastLevel_ = TxtLevel::None;
   Range first_;
   bool pending_ = false;
   uint32_t spines_ = 0;
   uint32_t headings_ = 0;
-  std::array<bool, kLevels> levels_{};
+  std::array<bool, kTextRanks> ranks_{};
 };
 
 // Feeds the scan up to `bytes` of the file, from where it stands. False on a read error, or when `onChunk`, which is
 // given the bytes read so far, returns false.
 template <typename OnChunk>
-bool feedScan(FsFile& file, TxtScan& scan, uint8_t* buffer, const uint32_t bytes, OnChunk&& onChunk) {
+bool feedScan(FsFile& file, TextScan& scan, uint8_t* buffer, const uint32_t bytes, OnChunk&& onChunk) {
   for (uint32_t done = 0; done < bytes;) {
     const size_t want = std::min<size_t>(kReadBytes, bytes - done);
     const int got = file.read(buffer, want);
@@ -112,13 +113,14 @@ bool feedScan(FsFile& file, TxtScan& scan, uint8_t* buffer, const uint32_t bytes
   return true;
 }
 
-// The TOC, from the headings the sink kept. The spine items' hrefs are read back in step with them.
-bool writeToc(const std::string& titlesPath, BookMetadataCache& cache, const IndexSink& sink,
+// The TOC, from the headings the sink kept. Both they and the spine items are in the order of the text, so the item
+// each heading is in is found by reading the items on.
+bool writeToc(const TextFormat& format, const std::string& titlesPath, BookMetadataCache& cache, const IndexSink& sink,
               const std::string& bookTitle, BuildArena* scratch) {
   if (!cache.beginTocPass(scratch)) return false;
   if (sink.headings() == 0) {
     // A book with no headings has one chapter, the book: an empty TOC would leave nothing to step through.
-    cache.createTocEntry(bookTitle, hrefOf(sink.first()), "", 1);
+    cache.createTocEntry(bookTitle, hrefOf(format.hrefFolder, sink.first()), "", 1);
     return cache.endTocPass();
   }
   FsFile titles;
@@ -130,13 +132,19 @@ bool writeToc(const std::string& titlesPath, BookMetadataCache& cache, const Ind
   {
     serialization::BufferedFileReader in(titles);
     std::string title;
+    std::string href;
+    Range range;
     for (uint32_t i = 0; i < sink.headings() && ok; ++i) {
-      Range range;
-      TxtLevel level = TxtLevel::None;
-      ok = in.readPod(range.begin) && in.readPod(range.end) && in.readPod(level) &&
-           static_cast<size_t>(level) < kLevels && in.readString(title);
-      range.titled = true;
-      if (ok) cache.createTocEntry(title, hrefOf(range), "", sink.depthOf(level));
+      uint32_t offset = 0;
+      uint8_t rank = 0;
+      ok = in.readPod(offset) && in.readPod(rank) && rank < kTextRanks && in.readString(title);
+      while (ok && range.end <= offset) ok = cache.nextSpineHref(href) && parseHref(href, range);
+      if (!ok) break;
+      char anchor[12] = "";
+      if (format.headingsShareItems && offset != range.begin) {
+        snprintf(anchor, sizeof(anchor), "h%lu", static_cast<unsigned long>(offset));
+      }
+      cache.createTocEntry(title, href, anchor, sink.depthOf(rank));
     }
   }
   titles.close();
@@ -146,20 +154,21 @@ bool writeToc(const std::string& titlesPath, BookMetadataCache& cache, const Ind
 
 }  // namespace
 
-// Tells another file on the same path from the one the cache was built from: size, modify stamp and kVersion.
-bool TxtBook::fingerprint(uint64_t* out) const {
+// Tells another file on the same path from the one the cache was built from: size, modify stamp and the format's
+// version.
+bool TextBook::fingerprint(uint64_t* out) const {
   FsFile file;
   if (!Storage.openFileForRead("TXS", path_, file)) return false;
   uint16_t date = 0;
   uint16_t time = 0;
   if (!file.getModifyDateTime(&date, &time)) date = time = 0;
-  const uint32_t facts[] = {static_cast<uint32_t>(file.size()), (uint32_t{date} << 16) | time, kVersion};
+  const uint32_t facts[] = {static_cast<uint32_t>(file.size()), (uint32_t{date} << 16) | time, format_.version};
   file.close();
   *out = HashUtils::fnvHash64(reinterpret_cast<const char*>(facts), sizeof(facts));
   return true;
 }
 
-bool TxtBook::cacheIsCurrent() {
+bool TextBook::cacheIsCurrent() {
   // A plain open: openFileForRead logs the miss of a first open.
   FsFile file = Storage.open((cachePath_ + kRecordFile).c_str());
   if (!file) return false;
@@ -174,17 +183,17 @@ bool TxtBook::cacheIsCurrent() {
   if (!read || magic != kRecordMagic) return false;
   // A file that cannot be read now says nothing against its cache.
   if (fingerprint(&now) && now != recorded) return false;
-  shape_ = record[12] != 0 ? TxtShape::Wrapped : TxtShape::Lines;
+  formatByte_ = record[12];
   return true;
 }
 
-bool TxtBook::writeRecord() const {
+bool TextBook::writeRecord() const {
   uint64_t now = 0;
   if (!fingerprint(&now)) return false;
   uint8_t record[kRecordBytes];
   memcpy(record, &kRecordMagic, 4);
   memcpy(record + 4, &now, 8);
-  record[12] = shape_ == TxtShape::Wrapped ? 1 : 0;
+  record[12] = formatByte_;
   FsFile file;
   if (Storage.openFileForWrite("TXS", cachePath_ + kRecordFile, file) &&
       file.write(record, sizeof(record)) == sizeof(record) && file.close()) {
@@ -194,15 +203,15 @@ bool TxtBook::writeRecord() const {
   return false;
 }
 
-bool TxtBook::index(BookMetadataCache& cache, BuildArena* scratch, void (*progress)(void* ctx, uint8_t percent),
-                    void* progressCtx) {
+bool TextBook::index(BookMetadataCache& cache, BuildArena* scratch, void (*progress)(void* ctx, uint8_t percent),
+                     void* progressCtx) {
   const uint32_t start = millis();
   BookMetadataCache::BookMetadata metadata;
   if (!cache.beginWrite()) return false;
   const Scanned scanned = scan(cache, metadata, scratch, progress, progressCtx);
   // The record goes before book.bin, which without it would be taken for another file's at the next open.
   const bool built = scanned == Scanned::Ok && cache.endWrite() && writeRecord() &&
-                     cache.buildBookBin(path_, metadata, scratch, BookFormat::Txt);
+                     cache.buildBookBin(path_, metadata, scratch, format_.format);
   cache.cleanupTmpFiles();
   refused_ = scanned == Scanned::NotUtf8;
   if (refused_) {
@@ -215,21 +224,21 @@ bool TxtBook::index(BookMetadataCache& cache, BuildArena* scratch, void (*progre
   return built;
 }
 
-std::string TxtBook::titleOf(const std::string& path) {
+std::string TextBook::titleOf(const std::string& path) {
   std::string name = path.substr(path.rfind('/') + 1);
-  if (FsHelpers::hasTxtExtension(name)) name.resize(name.size() - 4);
+  if (FsHelpers::hasTextBookExtension(name)) name.resize(name.rfind('.'));
   return name;
 }
 
-bool TxtBook::isNotUtf8(const TxtScanResult& counted, const uint32_t bytes) {
+bool TextBook::isNotUtf8(const TextScanResult& counted, const uint32_t bytes) {
   // Measured 2026-12-23, bad sequences to bytes: GBK, Big5, Shift-JIS, EUC-JP, cp949 and cp1251 text 52% to 84%,
   // UTF-16 Chinese with no BOM 29%, which has 2.6% NUL bytes too. Dense French in cp1252 has 20%, and is worth opening:
   // only its accents are lost.
   return counted.utf16Bom || uint64_t{counted.nulBytes} * 100 > bytes || uint64_t{counted.badSequences} * 4 > bytes;
 }
 
-TxtBook::Scanned TxtBook::scan(BookMetadataCache& cache, BookMetadataCache::BookMetadata& metadata, BuildArena* scratch,
-                               void (*progress)(void* ctx, uint8_t percent), void* progressCtx) {
+TextBook::Scanned TextBook::scan(BookMetadataCache& cache, BookMetadataCache::BookMetadata& metadata,
+                                 BuildArena* scratch, void (*progress)(void* ctx, uint8_t percent), void* progressCtx) {
   const auto buffer = makeUniqueNoThrow<uint8_t[]>(kReadBytes);
   FsFile file;
   if (!buffer || !Storage.openFileForRead("TXS", path_, file)) {
@@ -247,10 +256,10 @@ TxtBook::Scanned TxtBook::scan(BookMetadataCache& cache, BookMetadataCache::Book
   }
   bool ok = false;
   bool notUtf8 = false;
-  TxtScanResult found;
+  TextScanResult found;
   serialization::BufferedFileWriter titlesOut(titles);
-  IndexSink sink(cache, titlesOut);
-  if (const auto pass = makeUniqueNoThrow<TxtScan>(sink)) {
+  IndexSink sink(format_, cache, titlesOut);
+  if (const auto pass = format_.makeScan(sink)) {
     ok = feedScan(file, *pass, buffer.get(), size, [&](const uint32_t done) {
       // The BOM of UTF-16 is known only after finish(), but such a text has the NULs or the bad sequences too.
       if (done == kSampleBytes && isNotUtf8(pass->result(), done)) {
@@ -266,7 +275,7 @@ TxtBook::Scanned TxtBook::scan(BookMetadataCache& cache, BookMetadataCache::Book
     LOG_ERR("TXS", "OOM: the scan");
   }
   file.close();
-  if (ok && found.spines == 0) sink.onSpine({0, size, {}, TxtLevel::None});  // an empty file is an empty chapter
+  if (ok && found.spines == 0) sink.onSpine({0, size, 0});  // an empty file is an empty chapter
   sink.flush();
   ok = titlesOut.flush() && ok;
   ok = titles.close() && ok;
@@ -278,20 +287,20 @@ TxtBook::Scanned TxtBook::scan(BookMetadataCache& cache, BookMetadataCache::Book
   }
   metadata.title = titleOf(path_);
   metadata.language = found.language;
-  shape_ = found.shape;
-  ok = ok && writeToc(titlesPath, cache, sink, metadata.title, scratch);
+  formatByte_ = found.formatByte;
+  ok = ok && writeToc(format_, titlesPath, cache, sink, metadata.title, scratch);
   Storage.remove(titlesPath.c_str());
-  LOG_INF("TXS", "%u spines, %u headings, %s, language %s", static_cast<unsigned>(sink.spines()),
-          static_cast<unsigned>(sink.headings()), shape_ == TxtShape::Wrapped ? "wrapped" : "lines", found.language);
+  LOG_INF("TXS", "%u spines, %u headings, format byte %u, language %s", static_cast<unsigned>(sink.spines()),
+          static_cast<unsigned>(sink.headings()), formatByte_, found.language);
   return ok ? Scanned::Ok : Scanned::Failed;
 }
 
-bool TxtBook::SpineWriter::begin(const TxtBook& book, const Range& range, Print& out) {
+bool TextBook::SpineWriter::begin(const TextBook& book, const Range& range, Print& out) {
   if (!Storage.openFileForRead("TXS", book.path_, file_) || !file_.seek(range.begin)) {
     LOG_ERR("TXS", "Cannot read %s at %u", book.path_.c_str(), static_cast<unsigned>(range.begin));
     return false;
   }
-  writer_ = makeUniqueNoThrow<TxtHtmlWriter>(TxtHtmlOptions{book.shape_, range.titled}, out);
+  writer_ = book.format_.makeWriter(range, book.formatByte_, out);
   if (!writer_) {
     LOG_ERR("TXS", "OOM: the HTML writer");
     return false;
@@ -300,7 +309,7 @@ bool TxtBook::SpineWriter::begin(const TxtBook& book, const Range& range, Print&
   return true;
 }
 
-bool TxtBook::SpineWriter::read(uint8_t* buffer, const size_t size, bool* done) {
+bool TextBook::SpineWriter::step(uint8_t* buffer, const size_t size, bool* done) {
   if (left_ > 0) {
     const int got = file_.read(buffer, std::min<size_t>(size, left_));
     if (got <= 0) {
@@ -311,21 +320,17 @@ bool TxtBook::SpineWriter::read(uint8_t* buffer, const size_t size, bool* done) 
     if (!writer_->feed(buffer, static_cast<size_t>(got))) return false;
   }
   *done = left_ == 0;
-  return true;
+  return !*done || writer_->finish();
 }
 
-bool TxtBook::SpineWriter::step(uint8_t* buffer, const size_t size, bool* done) {
-  return read(buffer, size, done) && (!*done || writer_->finish());
-}
-
-bool TxtBook::itemSize(const std::string& href, size_t* size) {
+bool TextBook::itemSize(const std::string& href, size_t* size) {
   Range range;
   if (!parseHref(href, range)) return false;
   *size = range.end - range.begin;
   return true;
 }
 
-bool TxtBook::writeItem(const std::string& href, Print& out, const bool* stop, const size_t textCap) const {
+bool TextBook::writeItem(const std::string& href, Print& out, const bool* stop, const size_t textCap) const {
   Range range;
   if (!parseHref(href, range)) return false;
   if (textCap != 0 && textCap < range.end - range.begin) range.end = range.begin + static_cast<uint32_t>(textCap);
@@ -340,7 +345,7 @@ bool TxtBook::writeItem(const std::string& href, Print& out, const bool* stop, c
   return true;
 }
 
-bool TxtBook::visibleBytes(const Range& range, uint32_t* out) const {
+bool TextBook::visibleBytes(const Range& range, uint32_t* out) const {
   class Nowhere final : public Print {
    public:
     size_t write(uint8_t) override { return 1; }
@@ -351,23 +356,23 @@ bool TxtBook::visibleBytes(const Range& range, uint32_t* out) const {
   SpineWriter writer;
   if (!buffer || !writer.begin(*this, range, nowhere)) return false;
   for (bool done = false; !done;) {
-    if (!writer.read(buffer.get(), kReadBytes, &done)) return false;
+    if (!writer.step(buffer.get(), kReadBytes, &done)) return false;
     HalSystem::feedWatchdog();
   }
   *out = writer.visibleBytes();
   return true;
 }
 
-uint32_t TxtBook::fileSize() const {
+uint32_t TextBook::fileSize() const {
   FsFile file;
   return Storage.openFileForRead("TXS", path_, file) ? static_cast<uint32_t>(file.size()) : 0;
 }
 
-bool TxtBook::isWholeDocument(FsFile& file) {
-  char end[kTxtHtmlEnd.size()];
+bool TextBook::isWholeDocument(FsFile& file) {
+  char end[kTextHtmlEnd.size()];
   const size_t size = file.size();
   const bool whole = size > sizeof(end) && file.seek(size - sizeof(end)) &&
                      file.read(end, sizeof(end)) == static_cast<int>(sizeof(end)) &&
-                     std::string_view(end, sizeof(end)) == kTxtHtmlEnd;
+                     std::string_view(end, sizeof(end)) == kTextHtmlEnd;
   return file.seek(0) && whole;
 }

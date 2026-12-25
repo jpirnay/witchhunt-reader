@@ -139,7 +139,7 @@ Accessible by pressing **Confirm** while inside a book and selecting **Select Ch
 
 The list opens on the chapter you are reading. Sections are indented under their chapter, and a long title wraps onto a second line, keeping its indent; only a title too long for two lines ends in "…".
 
-1. In an EPUB, move through the list as **[Moving Through Lists](getting-started.md#moving-through-lists)** describes: **Up / Down** step one entry, hold **Left / Right** to page. XTC and Markdown books still step with **Up / Down** and page with a short **Left / Right**.
+1. In an EPUB, TXT or Markdown book, move through the list as **[Moving Through Lists](getting-started.md#moving-through-lists)** describes: **Up / Down** step one entry, hold **Left / Right** to page. XTC books still step with **Up / Down** and page with a short **Left / Right**.
 2. Press **Confirm** to jump to that chapter or section.
 3. *Alternatively, press **Back** to cancel and return to your current page.*
 
@@ -160,10 +160,10 @@ The list opens on the chapter you are reading. Sections are indented under their
 
 ## Bookmarks
 
-- **Bookmark a page** with the star in the reader bars' top bar, with **Bookmark Page** in the reader menu (its value reads **On** while the page has a bookmark), with a key or gesture bound to **Toggle Bookmark** under **[Controls](controls-and-touch.md#button-actions)**, or, on a touch screen, by holding the bottom of the page. The same again removes it. A bookmarked page shows a star (**\***) in its status bar. Markdown and XTC books have no bookmarks.
+- **Bookmark a page** with the star in the reader bars' top bar, with **Bookmark Page** in the reader menu (its value reads **On** while the page has a bookmark), with a key or gesture bound to **Toggle Bookmark** under **[Controls](controls-and-touch.md#button-actions)**, or, on a touch screen, by holding the bottom of the page. The same again removes it. A bookmarked page shows a star (**\***) in its status bar. XTC books have no bookmarks.
 - **This book's bookmarks:** **Bookmarks** in the reader bars' **Navigation** tab, or in the reader menu once the book has one. Each is listed by its chapter and page, or by the name you give it. **Confirm** goes to the page, **Left** renames the bookmark and **Right** deletes it.
 - **Every book's bookmarks:** **Bookmarks** on the Home screen lists them all, under each book's title, by chapter and page or by name. **Confirm** opens the book at the page; renaming and deleting work as in the book.
-- **A bookmark stays with its text.** In an EPUB or a TXT book, a bookmark remembers the text the page starts with. After you change the font, the size, the margins or the spacing, it moves to the page that now holds that text, a moment after the chapter is shown, and the jump from either list lands there too. A page number the Home screen's list shows is updated once you have read in that chapter.
+- **A bookmark stays with its text.** In an EPUB, TXT or Markdown book, a bookmark remembers the text the page starts with. After you change the font, the size, the margins or the spacing, it moves to the page that now holds that text, a moment after the chapter is shown, and the jump from either list lands there too. A page number the Home screen's list shows is updated once you have read in that chapter.
 - **Clearing a book's cache** keeps its bookmarks when you answer **Keep** (see **Clear Reading Cache** under **[System Settings](settings.md#maintenance--reading-stats)**).
 
 ---
@@ -217,7 +217,7 @@ A `.txt` file reads as an EPUB does: with chapters, your reader font, justified 
 - **Chapters** come from the lines that look like a chapter's heading: "Chapter 12", "第十二章", "제12장", "Prologue", "楔子" and the like. A file without any is one chapter, under its own name.
 - **Paragraphs:** a line is a paragraph, unless the lines are all about the same length, as in Project Gutenberg's files. Those are joined again.
 - **Title and author:** the file name, or an `.opf` file beside it (see **[Home & Library](home-and-library.md)**).
-- **UTF-8 only.** A file in another encoding, as older Chinese, Japanese and Korean files often are, is not opened: convert it to UTF-8 on a computer first.
+- **UTF-8 only.** A file in another encoding, as older Chinese, Japanese and Korean files often are, is not opened. The web interface converts it: see [Text files in other encodings](../webserver.md#text-files-in-other-encodings).
 - **KOReader sync** is not available for text files.
 - **After an update** from a version that read text files page by page, your place and your bookmarks are kept. A size set for text files alone is not: they use the reader font now.
 

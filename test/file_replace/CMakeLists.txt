@@ -1,6 +1,8 @@
 add_executable(FileReplaceTest
   FileReplaceTest.cpp
+  FileRespellTest.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
+  ${REPO_ROOT}/lib/FsHelpers/FileRespell.cpp
 )
 
 target_include_directories(FileReplaceTest PRIVATE

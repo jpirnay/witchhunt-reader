@@ -125,12 +125,12 @@ void BookInfoActivity::loadData() {
       if (Storage.exists(thumbPath.c_str())) coverBmpPath = thumbPath;
     }
     loadSucceeded = true;
-  } else if (FsHelpers::hasTxtExtension(filePath)) {
+  } else if (FsHelpers::hasTextBookExtension(filePath)) {
     // The file name, or what a metadata sidecar says; no scan of the text for it.
     Epub epub(filePath, "/.crosspoint");
     if (!epub.loadForMetadata()) {
       loadError = tr(STR_ERROR_GENERAL_FAILURE);
-      LOG_ERR("BookInfo", "Failed to load TXT metadata: %s", filePath.c_str());
+      LOG_ERR("BookInfo", "Failed to load the metadata of a text: %s", filePath.c_str());
       return;
     }
     title = epub.getTitle();

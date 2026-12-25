@@ -23,6 +23,8 @@ struct KOReaderSyncJob {
   int page = -1;
 
   unsigned long connectTimeoutMs = 0;
+  // Asked on the worker's task while the job waits, for Wi-Fi or for the server: true ends it early, as a failure.
+  bool (*cancelled)() = nullptr;
 
   KOReaderSyncClient::Error result = KOReaderSyncClient::OK;
   KOReaderProgress remote;
@@ -40,11 +42,12 @@ bool post(KOReaderSyncJob&& job, uint64_t* seqOut = nullptr);
 
 bool isDone(uint64_t seq);
 
-bool waitFor(uint64_t seq, unsigned long timeoutMs);
+// False when the job still runs after timeoutMs, or as soon as `stop`, asked on the caller's task, says so.
+bool waitFor(uint64_t seq, unsigned long timeoutMs, bool (*stop)() = nullptr);
 
 KOReaderSyncJob consume(uint64_t seq);
 
-bool drain(unsigned long timeoutMs);
+bool drain(unsigned long timeoutMs, bool (*stop)() = nullptr);
 
 }  // namespace KOReaderSyncWorker
 

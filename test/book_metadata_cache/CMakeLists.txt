@@ -28,6 +28,7 @@ target_include_directories(BookMetadataCacheTest PRIVATE
   ${REPO_ROOT}/lib
   ${REPO_ROOT}/lib/Memory  # Memory.h (makeUniqueNoThrow) — matches the device per-lib include path
   ${REPO_ROOT}/lib/Epub
+  ${REPO_ROOT}/lib/Txt
   ${REPO_ROOT}/lib/Epub/Epub
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Serialization

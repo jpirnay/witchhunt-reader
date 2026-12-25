@@ -196,6 +196,19 @@ TEST(CssParserDeclarations, AVerticalAlignLengthCascadesWithItsKeyword) {
   EXPECT_FALSE(other.verticalAlignPercent);
 }
 
+// A reader has a regular and a bold face. CSS picks between them: a weight above 500 takes the bold one, 500 and below
+// the regular one (CSS Fonts 4, font matching). 501 to 699 read as regular once.
+TEST(CssParserDeclarations, WeightsAbove500AreBold) {
+  const auto weight = [](const char* css) { return CssParser::parseInlineStyle(css).fontWeight; };
+  EXPECT_EQ(CssFontWeight::Normal, weight("font-weight: 100"));
+  EXPECT_EQ(CssFontWeight::Normal, weight("font-weight: 400"));
+  EXPECT_EQ(CssFontWeight::Normal, weight("font-weight: 500"));
+  EXPECT_EQ(CssFontWeight::Bold, weight("font-weight: 501"));
+  EXPECT_EQ(CssFontWeight::Bold, weight("font-weight: 600"));
+  EXPECT_EQ(CssFontWeight::Bold, weight("font-weight: 700"));
+  EXPECT_EQ(CssFontWeight::Bold, weight("font-weight: 900"));
+}
+
 // Regression: `!important` used to be stripped only by the dozen properties that called
 // stripTrailingImportant themselves. Everything else compared the marker as part of the value
 // and silently dropped the declaration. crosspoint-reader PR #3221.

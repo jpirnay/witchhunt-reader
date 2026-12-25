@@ -231,7 +231,7 @@ Reply: `ACT_OK`, or `ACT_ERROR:<reason>` (`no such file <path>`, `bad position <
   text after the last `@` is read as a position, and only when it has one of the two forms. A book
   under `/test/` stays out of the recent books and the reading stats (see
   [Safety notes](#safety-notes)).
-- Positions are for EPUB books, and need the full API (so do `DICT`, `FILE_TRANSFER` and the
+- Positions are for EPUB, TXT and Markdown books, and need the full API (so do `DICT`, `FILE_TRANSFER` and the
   settings tab; `USB_TRANSFER` is in every build). `@<spine>:<page>` counts from 1, exactly as `STATE` reports
   `spine=` and `page=`: `@20:12` opens the 12th page of the 20th spine item and `STATE` then says
   `spine=20/.. page=12/..`. That is the page within the spine item; the status bar counts pages in
@@ -247,7 +247,7 @@ Reply: `ACT_OK`, or `ACT_ERROR:<reason>` (`no such file <path>`, `bad position <
   | `COLD:` | the laid-out chapters (`spines/` in the book's cache folder) | lays the chapter out; index, stylesheets and images are still there |
   | `FIRST:` | all that is derived from the book, its covers too (`BookCache::clear`, as **Clear cache** in the reader menu but for the covers) | does what the first open of a book does, bar its reading state; fonts already installed in flash stay |
 
-  EPUB books and the full API only. Errors: `ACT_ERROR:COLD and FIRST are for EPUB books`, `ACT_ERROR:a book is
+  EPUB, TXT and Markdown books and the full API only. Errors: `ACT_ERROR:COLD and FIRST are for EPUB, TXT and Markdown books`, `ACT_ERROR:a book is
   open, leave it first` (`ACT:HOME`), `ACT_ERROR:busy, wait with IDLE first: <reason>`, `ACT_ERROR:could not clear
   the cache of <path>`.
 - The new screen opens on the next loop pass; wait with `CMD:IDLE` before you look at it. Opening a
@@ -281,8 +281,7 @@ Reply: one line, `STATE:` followed by `key=value` pairs.
 | `sel`, `label` | menus, lists and the dictionary's word screen | the highlighted row (0-based) and its text, or the word under the cursor; `sel=-1` when a tab bar has the focus |
 | `spec`, `span`, `match` | the dictionary's word screen | what the search found for the word under the cursor: `unknown`, `found` or `missing`; how many words the found headword covers (more than 1 only on CJK text); the headword (the longest, on CJK text) |
 | `popup`, `popup_ms` | when a popup is up | its text, and how long ago it was drawn |
-| `book`, `spine`, `page` | EPUB reader, which reads TXT too | the file, spine item `n/count`, page within that spine item `n/count`; both count from 1 |
-| `book`, `page` | Markdown reader | the file, the page `n/count` from 1; the count ends in `~` while it is an estimate (the index is still building, or stopped short of the book) |
+| `book`, `spine`, `page` | EPUB reader, which reads TXT and Markdown too | the file, spine item `n/count`, page within that spine item `n/count`; both count from 1 |
 | `font`, `font_pt` | EPUB reader | the font family and point size the book is set in |
 | `chapter`, `chapter_page`, `percent` | EPUB reader | what the status bar shows: the TOC chapter title, the page within the whole chapter, which can span several spine items (`~` when the total is still an estimate), the book percentage |
 | `flow`, `progression`, `input_progression` | EPUB reader, with a section open | how the section on screen runs and which way its pages turn: `horizontal` or `vertical-rl`; `ltr` or `rtl`; `input_progression` is the direction the buttons, taps and bar use, which equals `progression` once the section's first build pass or page has been drawn (while a cold section's "Indexing" popup is up, about 1 s, it still holds the previous section's direction, or `ltr` in a book just opened) |
@@ -467,7 +466,7 @@ press that changes nothing on screen counts as done 1 s after it was taken in.
 | `transition` | a screen change is queued |
 | `input` | a press (or touch) has not been taken in yet, or is waiting out the double-press window |
 | `render` | a frame is queued, being drawn, or still being refreshed onto the panel; or the screen is about to change by itself (the reader's page not on the panel yet, a page turn on its way, the page's anti-aliasing still to come); or the frame of the last command's effect is still to come |
-| `background` | the screen has work of its own to finish: the reader's chapter builds (the current one and the look-ahead), the Markdown reader's page index build, the pre-render of the next page, image decodes, a step of the TrueType glyph store an idle tick would run (room to make: a reclaim or an index rebuild; or its use counts to take); Home's cover loading |
+| `background` | the screen has work of its own to finish: the reader's chapter builds (the current one and the look-ahead), the pre-render of the next page, image decodes, a step of the TrueType glyph store an idle tick would run (room to make: a reclaim or an index rebuild; or its use counts to take); Home's cover loading |
 | `settling` | nothing was busy, but not yet for 250 ms when the timeout came |
 
 With `:SCREEN` it waits only until the screen has settled (everything above but `background`).
@@ -1248,7 +1247,7 @@ same port (`tools/serial_transfer.py`, compatible with MicroReader's tools). Whi
 - That arm survives any reset short of a power loss while the screen is up: a flash, or a reset of
   the board, lands on the transfer screen again, not on Home. Check `CMD:STATE` after flashing.
 - A boot straight back into it skips SD-font discovery (the screen uses built-in UI fonts). The card's
-  font families are not listed then, so `GET` and `SET` of `fontFamily` and `txtFontFamily` answer
+  font families are not listed then, so `GET` and `SET` of `fontFamily` answer
   `font families not loaded on this screen`; leave the screen first.
 - Run one tool at a time. A typical sequence: `devctl.py cmd:ACT:USB_TRANSFER`, then
   `serial_transfer.py ls /test` (or `put`, `get`, ...), then `devctl.py cmd:BTN:BACK`.

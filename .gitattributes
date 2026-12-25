@@ -3,3 +3,5 @@
 test/epub_pipeline/goldens/*.txt text eol=lf
 # Third-party TeX pattern files, kept byte for byte as published (8-bit encodings, their own line ends).
 assets/hyphenation-patterns/**/*.tex -text
+# The converter's test texts, in the encodings their names say.
+test/web/fixtures/txt/*.txt -text

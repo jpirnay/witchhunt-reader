@@ -241,6 +241,13 @@ inline void buildSettings(const RowSink& emit) {
                            "halfRefreshAfterImagePage", StrId::STR_CAT_DISPLAY)
            .withSubmenu(StrId::STR_MENU_DISP_REFRESH)
            .withSubcategory(StrId::STR_MENU_DISP_REFRESH));
+  // On by default: the full sync takes about 2.2 s against the plain `_half`'s 0.7 s, but without it some X3 panels
+  // darken and mottle until Repair Screen or a sleep clears them (#1180).
+  emit(SettingInfo::Toggle(StrId::STR_THOROUGH_FULL_REFRESH, &CrossPointSettings::thoroughFullRefresh,
+                           "thoroughFullRefresh", StrId::STR_CAT_DISPLAY)
+           .withSubmenu(StrId::STR_MENU_DISP_REFRESH)
+           .withSubcategory(StrId::STR_MENU_DISP_REFRESH)
+           .requiring(SettingRequires::ThoroughRefreshPanel));
   // Offered only where the panel actually fades. It is not free when enabled: it forces
   // turnOffScreen on every refresh on every path, which costs panel power-sequencing time per
   // page. A board whose glass does not fade would pay that for nothing.
@@ -322,20 +329,8 @@ inline void buildSettings(const RowSink& emit) {
            "textDarkness", StrId::STR_CAT_READER)
            .withSubmenu(StrId::STR_MENU_READER_FONT)
            .withSelectorActivity());
-  // TXT/MD font submenu — same dynamic structure as EPUB, includes SD card fonts.
-  emit(SettingInfo::DynamicEnum(StrId::STR_TXT_FONT_FAMILY, {StrId::STR_SERIF, StrId::STR_NOTO_SANS},
-                                txtFontFamilyDynamicGetter, txtFontFamilyDynamicSetter, "txtFontFamily",
-                                StrId::STR_CAT_READER)
-           .withSubmenu(StrId::STR_MENU_TXT_FONT)
-           .withSelectorActivity());
-  emit(SettingInfo::DynamicEnum(StrId::STR_TXT_FONT_SIZE, {}, txtFontSizeDynamicGetter, txtFontSizeDynamicSetter,
-                                "txtFontSize", StrId::STR_CAT_READER)
-           .persisting(&CrossPointSettings::txtFontPointSize, "txtFontSize", CrossPointSettings::MAX_FONT_POINT_SIZE)
-           .withDynamicOptions(txtFontSizeOptionCount, txtFontSizeOptionLabel)
-           .withSubmenu(StrId::STR_MENU_TXT_FONT)
-           .withSelectorActivity());
   // The rest of the font section, still under its heading: no subcategory of its own. On the device Font Manager
-  // goes in above it (SettingsActivity::onEnter, at the first row past the font submenus).
+  // goes in above it (SettingsActivity::onEnter, at the first row past the font submenu).
   //
   // A book's embedded fonts (BookFonts), in the order of CrossPointSettings::PUBLISHER_FONTS: Stage A's toggle stored
   // 0/1, which stay Off and Body Text. The setting follows crosspoint-reader PR #3934 (Justin Mitchell), reworked for
@@ -836,6 +831,8 @@ inline bool boardHas(const SettingRequires capability) {
       return HalCapabilities::hasBleRadio();
     case SettingRequires::AsyncRefreshPanel:
       return display.panelRefreshesAsync();
+    case SettingRequires::ThoroughRefreshPanel:
+      return HalCapabilities::panelNeedsHalfRefreshSettle();
   }
   return true;
 }
@@ -868,6 +865,7 @@ inline bool boardKeeps(const SettingRequires capability) {
     case SettingRequires::SunlightFadingPanel:
     case SettingRequires::SlideSwitch:
     case SettingRequires::BleRadio:
+    case SettingRequires::ThoroughRefreshPanel:
       return boardHas(capability);
     case SettingRequires::AsyncRefreshPanel:
       // Kept everywhere: the driver is only chosen when the display starts, and a stored choice costs nothing on a

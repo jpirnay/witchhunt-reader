@@ -116,43 +116,6 @@ class SpaceParts {
 };
 SpaceParts spaceParts;
 
-// Closing punctuation that should not have extra space inserted before it during justification.
-// Includes common closing brackets/quotes and sentence-ending marks. En/em dashes
-// are also treated as inline separators here to avoid justification stretch
-// immediately before them.
-bool isClosingPunctuation(const uint32_t cp) {
-  switch (cp) {
-    case '.':
-    case ',':
-    case '!':
-    case '?':
-    case ':':
-    case ';':
-    case ')':
-    case ']':
-    case '}':
-    case 0x00BB:  // »
-    case 0x203A:  // ›
-    case 0x2019:  // '  right single quotation mark
-    case 0x201D:  // "  right double quotation mark
-    case 0x2026:  // … ellipsis
-    case 0x2013:  // – en dash
-    case 0x2014:  // — em dash
-      return true;
-    default:
-      return false;
-  }
-}
-
-// May a line end between a dash and what follows it? Not inside a run of dashes, not before punctuation that closes
-// the word, and not where a hyphen introduces a number (a phone number, a sign).
-bool mayBreakAfterDash(const uint32_t dash, const uint32_t next) {
-  if (!TokenBoundary::isBreakableDash(dash) || TokenBoundary::isBreakableDash(next)) return false;
-  if (isClosingPunctuation(next)) return false;
-  const bool digitFollows = next >= '0' && next <= '9';
-  return !(digitFollows && (dash == '-' || dash == 0x2010));
-}
-
 bool isDashesOnly(const std::string_view word) {
   const auto* p = reinterpret_cast<const unsigned char*>(word.data());
   const auto* const end = p + word.size();
@@ -182,7 +145,7 @@ std::vector<size_t> dashBreakByteOffsets(const std::string& word, const bool glu
     if (!textBefore || *p == 0) continue;
     const auto* q = p;
     const uint32_t next = utf8NextCodepoint(&q);
-    if (mayBreakAfterDash(cp, next)) offsets.push_back(static_cast<size_t>(p - begin));
+    if (TokenBoundary::mayBreakAfterDash(cp, next)) offsets.push_back(static_cast<size_t>(p - begin));
   }
   return offsets;
 }
@@ -910,7 +873,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     const uint32_t right = firstCodepointPastControls(word.c_str());
     if ((utf8IsCjkBreakable(left) || utf8IsCjkBreakable(right)) && CjkLineBreak::isGapBetween(left, right)) {
       boundary = TokenBoundary::Boundary{false, true};
-    } else if (mayBreakAfterDash(left, right) && !isDashesOnly(words.back())) {
+    } else if (TokenBoundary::mayBreakAfterDash(left, right) && !isDashesOnly(words.back())) {
       boundary = TokenBoundary::Boundary{true, true};
     }
   }
@@ -1092,7 +1055,7 @@ int ParsedText::naturalGapBefore(const GfxRenderer& renderer, const int fontId, 
 }
 
 bool ParsedText::stretchesGapBefore(const size_t j) const {
-  return !isClosingPunctuation(firstCodepoint(words[j])) && !(j > 0 && isKeptSpaceRun(j - 1));
+  return !TokenBoundary::isClosingPunctuation(firstCodepoint(words[j])) && !(j > 0 && isKeptSpaceRun(j - 1));
 }
 
 bool ParsedText::isKeptSpaceRun(const size_t i) const {

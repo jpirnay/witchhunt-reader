@@ -148,6 +148,7 @@ bool BookMetadataCache::openTocOutput() {
   // A parse starts the TOC from its first entry; scan from the first spine again.
   tocScanNextIndex_ = 0;
   tocScanNextOffset_ = 0;
+  spineHrefsRead_ = 0;
   resetTocFilenameFallback();
   return true;
 }
@@ -198,6 +199,17 @@ bool BookMetadataCache::resetTocPassOutput() {
     return false;
   }
   LOG_DBG("BMC", "Reset TOC temp output for fallback parse");
+  return true;
+}
+
+bool BookMetadataCache::nextSpineHref(std::string& href) {
+  if (!spineFile || spineHrefsRead_ >= spineCount) return false;
+  if (!spineScanReader_.has_value()) spineScanReader_.emplace(spineFile);
+  SpineEntry entry;
+  entry.href.swap(href);  // for its capacity
+  readSpineEntry(*spineScanReader_, entry);
+  entry.href.swap(href);
+  spineHrefsRead_++;
   return true;
 }
 
@@ -460,8 +472,8 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     tocReliable = false;
   }
 
-  // A TXT has no archive: its spine items are ranges of the file, and their hrefs say how long.
-  const bool isTxt = format == BookFormat::Txt;
+  // A text has no archive: its spine items are ranges of the file, and their hrefs say how long.
+  const bool isTxt = isTextFile(format);
   ZipFile zip(epubPath);
   // Opened once for every size below. Never loadAllFileStatSlims(): holding every central-directory
   // entry of a 2000-chapter EPUB in RAM crashed the ESP32-C3

@@ -4,7 +4,7 @@
 #include <BookSession.h>
 #include <BuildArena.h>
 #include <CooperativeAbort.h>
-#include <Epub/TxtBook.h>
+#include <Epub/TextBook.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -26,7 +26,6 @@
 #include "Epub/CoverThumbSession.h"
 #include "EpubReaderActivity.h"
 #include "KOReaderCredentialStore.h"
-#include "MdReaderActivity.h"
 #include "ReaderUtils.h"
 #include "SdCardFontGlobals.h"
 #include "SerialTestApi.h"
@@ -239,10 +238,6 @@ std::string ReaderActivity::extractFolderPath(const std::string& filePath) {
 }
 
 bool ReaderActivity::isXtcFile(const std::string& path) { return FsHelpers::hasXtcExtension(path); }
-
-bool ReaderActivity::isTxtFile(const std::string& path) { return FsHelpers::hasTxtExtension(path); }
-
-bool ReaderActivity::isMdFile(const std::string& path) { return FsHelpers::hasMarkdownExtension(path); }
 
 bool ReaderActivity::isImageFile(const std::string& path) {
   return FsHelpers::hasBmpExtension(path) || FsHelpers::hasJpgExtension(path) || FsHelpers::hasPngExtension(path);
@@ -550,7 +545,7 @@ ThumbResult ReaderActivity::ensureCoverThumb(const std::string& bookPath, int wi
     Xtc xtc(bookPath, "/.crosspoint");
     return (xtc.load() && xtc.generateThumbBmp(width, height)) ? ThumbResult::Ok : ThumbResult::TransientFail;
   }
-  if (FsHelpers::hasTxtExtension(bookPath) || FsHelpers::hasMarkdownExtension(bookPath)) {
+  if (FsHelpers::hasTextBookExtension(bookPath)) {
     Txt txt(bookPath, "/.crosspoint");
     return txt.generateThumbBmp(width, height) ? ThumbResult::Ok : ThumbResult::TransientFail;
   }
@@ -638,7 +633,7 @@ ThumbResult ReaderActivity::ensureCoverThumb(const std::string& bookPath, int he
     Xtc xtc(bookPath, "/.crosspoint");
     return (xtc.load() && xtc.generateThumbBmp(height)) ? ThumbResult::Ok : ThumbResult::TransientFail;
   }
-  if (FsHelpers::hasTxtExtension(bookPath) || FsHelpers::hasMarkdownExtension(bookPath)) {
+  if (FsHelpers::hasTextBookExtension(bookPath)) {
     Txt txt(bookPath, "/.crosspoint");
     return txt.generateThumbBmp(height) ? ThumbResult::Ok : ThumbResult::TransientFail;
   }
@@ -779,21 +774,6 @@ std::unique_ptr<Xtc> ReaderActivity::loadXtc(const std::string& path) {
   return nullptr;
 }
 
-std::unique_ptr<Txt> ReaderActivity::loadTxt(const std::string& path) {
-  if (!Storage.exists(path.c_str())) {
-    LOG_ERR("READER", "File does not exist: %s", path.c_str());
-    return nullptr;
-  }
-
-  auto txt = std::unique_ptr<Txt>(new Txt(path, "/.crosspoint"));
-  if (txt->load()) {
-    return txt;
-  }
-
-  LOG_ERR("READER", "Failed to load TXT");
-  return nullptr;
-}
-
 void ReaderActivity::goToLibrary(const std::string& fromBookPath) {
   // If coming from a book, start in that book's folder; otherwise start from root
   auto initialPath = fromBookPath.empty() ? "/" : extractFolderPath(fromBookPath);
@@ -856,12 +836,6 @@ void ReaderActivity::onGoToXtcReader(std::unique_ptr<Xtc> xtc) {
   activityManager.replaceActivity(std::make_unique<XtcReaderActivity>(renderer, mappedInput, std::move(xtc)));
 }
 
-void ReaderActivity::onGoToMdReader(std::unique_ptr<Txt> txt) {
-  const auto txtPath = txt->getPath();
-  currentBookPath = txtPath;
-  activityManager.replaceActivity(std::make_unique<MdReaderActivity>(renderer, mappedInput, std::move(txt)));
-}
-
 void ReaderActivity::onEnter() {
   Activity::onEnter();
   // Before anything here can paint: the "Loading font" and "Indexing..." popups with the latter's progress bar, the
@@ -886,7 +860,7 @@ void ReaderActivity::onEnter() {
   // directory, which a second instance walked again (with the package documents' entries it notes).
   bool firstOpenIndexing = false;
   std::unique_ptr<Epub> probedEpub;
-  if (FsHelpers::hasEpubExtension(initialBookPath) || isTxtFile(initialBookPath)) {
+  if (FsHelpers::hasEpubExtension(initialBookPath) || FsHelpers::hasTextBookExtension(initialBookPath)) {
     probedEpub.reset(new Epub(initialBookPath, "/.crosspoint"));
     probedEpub->clearCacheIfContentChanged();
     firstOpenIndexing = probedEpub->needsFirstOpenIndexing();
@@ -940,13 +914,6 @@ void ReaderActivity::onEnter() {
       return;
     }
     onGoToXtcReader(std::move(xtc));
-  } else if (isMdFile(initialBookPath)) {
-    auto txt = loadTxt(initialBookPath);
-    if (!txt) {
-      onGoBack();
-      return;
-    }
-    onGoToMdReader(std::move(txt));
   } else {
     // Publisher Fonts: the book's embedded fonts are examined once, here, with the same popup and lent buffer.
     // onEnter() left the loaded font alone until then (ensureSdFontLoadedForPath).
@@ -1076,7 +1043,7 @@ void ReaderActivity::onEnter() {
     }
     if (!epub) {
       if (notUtf8) {
-        showNotice(TxtBook::titleOf(initialBookPath), tr(STR_TXT_NOT_UTF8));
+        showNotice(TextBook::titleOf(initialBookPath), tr(STR_TXT_NOT_UTF8));
       } else if (!showProtectionNotice(protection)) {
         onGoBack();
       }

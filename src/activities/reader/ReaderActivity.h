@@ -30,7 +30,7 @@ class ReaderActivity final : public Activity {
   // asked whether the open needs indexing, loaded instead of a new one so that the ZIP fingerprint
   // it walked the central directory for is not walked for again.
   // `protection`, when given: what the load made of the book's protection (Epub::protectionResult()), set on failure.
-  // `notUtf8`, when given: whether it failed because the file is text in another encoding (TxtBook::refused()).
+  // `notUtf8`, when given: whether it failed because the file is text in another encoding (TextBook::refused()).
   static std::unique_ptr<Epub> loadEpub(const std::string& path, BuildArena* scratch = nullptr,
                                         void (*progress)(void* ctx, uint8_t percent) = nullptr,
                                         void* progressCtx = nullptr, std::unique_ptr<Epub> probed = nullptr,
@@ -40,10 +40,7 @@ class ReaderActivity final : public Activity {
   // Shows `message` until it is answered, then goes back.
   void showNotice(std::string headline, std::string message);
   static std::unique_ptr<Xtc> loadXtc(const std::string& path);
-  static std::unique_ptr<Txt> loadTxt(const std::string& path);
   static bool isXtcFile(const std::string& path);
-  static bool isTxtFile(const std::string& path);
-  static bool isMdFile(const std::string& path);
 
   static std::string extractFolderPath(const std::string& filePath);
   void goToLibrary(const std::string& fromBookPath = "");
@@ -56,7 +53,6 @@ class ReaderActivity final : public Activity {
   };
   void onGoToEpubReader(std::unique_ptr<Epub> epub, std::optional<ShownIndexingPopup> popup = std::nullopt);
   void onGoToXtcReader(std::unique_ptr<Xtc> xtc);
-  void onGoToMdReader(std::unique_ptr<Txt> txt);
   void onGoToBmpViewer(const std::string& path);
 
   void onGoBack();

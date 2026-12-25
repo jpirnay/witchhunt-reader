@@ -40,8 +40,8 @@
 #include "Epub/NavCoverScanner.h"
 #include "Epub/SpineHrefMatch.h"
 #include "Epub/SpinePageIndex.h"
+#include "Epub/TextBook.h"
 #include "Epub/TocFallbackPolicy.h"
-#include "Epub/TxtBook.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/PageListSink.h"
@@ -161,8 +161,8 @@ bool Epub::findContentOpfFile(std::string* contentOpfFile) const {
 
 Epub::Epub(std::string filepath, const std::string& cacheDir) : filepath(std::move(filepath)) {
   cachePath = cachePathFor(this->filepath, cacheDir);
-  if (format() == BookFormat::Txt) {
-    txt_ = makeUniqueNoThrow<TxtBook>(this->filepath, cachePath);
+  if (const TextFormat* const text = TextFormat::of(format())) {
+    txt_ = makeUniqueNoThrow<TextBook>(*text, this->filepath, cachePath);
     if (!txt_) LOG_ERR("EBP", "OOM: the text of %s", this->filepath.c_str());
   }
 }
@@ -171,13 +171,20 @@ Epub::~Epub() = default;
 
 std::string Epub::cachePathFor(const std::string& filepath, const std::string& cacheDir) {
   // create a cache key based on the filepath
-  // A TXT keeps the folder that Txt gives it, which its cover and its older reading state are in.
-  return cacheDir + (formatOf(filepath) == BookFormat::Txt ? "/txt_" : "/epub_") +
+  // A text keeps the folder that Txt gives it, which its cover and its older reading state are in.
+  return cacheDir + (isTextFile(formatOf(filepath)) ? "/txt_" : "/epub_") +
          std::to_string(std::hash<std::string>{}(filepath));
 }
 
 BookFormat Epub::formatOf(const std::string& filepath) {
-  return FsHelpers::hasTxtExtension(filepath) ? BookFormat::Txt : BookFormat::Epub;
+  if (FsHelpers::hasTxtExtension(filepath)) return BookFormat::Txt;
+  if (FsHelpers::hasMarkdownExtension(filepath)) return BookFormat::Markdown;
+  return BookFormat::Epub;
+}
+
+bool Epub::tocAnchorsStartPages() const {
+  const TextFormat* const text = TextFormat::of(format());
+  return text == nullptr || !text->headingsShareItems;
 }
 
 bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCacheMode cacheMode) {
@@ -1048,7 +1055,7 @@ void Epub::parseCssFiles() const {
 // load in the meta data for the epub file
 bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena* scratch) {
   LOG_DBG("EBP", "Loading ePub: %s", filepath.c_str());
-  if (format() == BookFormat::Txt && !txt_) return false;  // no memory for it; logged
+  if (isTextFile(format()) && !txt_) return false;  // no memory for it; logged
   // The lent region serves every stream read below; cleared on every way out of this function.
   struct ScratchScope {
     BuildArena*& slot;
@@ -1060,6 +1067,18 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
     std::unique_ptr<ZipFile::KnownEntries>& entries;
     ~PackageEntriesScope() { entries.reset(); }
   } packageEntriesScope{packageEntries_};
+  // Nor do the paths content.opf names outlive it: only the steps below read them, and the reader keeps this object as
+  // long as the book is open. After a first open they lay between what stays and split the free heap.
+  // From crosspoint-reader PR #4954.
+  struct PackagePathsScope {
+    Epub& epub;
+    ~PackagePathsScope() {
+      std::string().swap(epub.tocNcxItem);
+      std::string().swap(epub.tocNavItem);
+      std::string().swap(epub.pageMapItem);
+      std::vector<std::string>().swap(epub.cssFiles);
+    }
+  } packagePathsScope{*this};
   tocReliability = TocReliability::Unknown;
 
   // Initialize spine/TOC cache
@@ -1483,7 +1502,7 @@ bool Epub::loadForMetadata(BuildArena* scratch, const bool useBookBin) {
   // No cache: metadata-only OPF parse. OpfCacheMode::Disabled passes a null cache to
   // ContentOpfParser, so no manifest item index / .items.bin / spine cache is built.
   if (txt_) {
-    bookMetadataCache->coreMetadata.title = TxtBook::titleOf(filepath);
+    bookMetadataCache->coreMetadata.title = TextBook::titleOf(filepath);
   } else if (!parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled)) {
     LOG_INF("EBP", "loadForMetadata: content.opf parse failed for %s", filepath.c_str());
     return false;
@@ -2439,7 +2458,7 @@ bool Epub::extractItemToFile(const std::string& itemHref, const std::string& des
 bool Epub::getItemSize(const std::string& itemHref, size_t* size, bool* exact) const {
   if (txt_) {
     if (exact != nullptr) *exact = false;
-    return TxtBook::itemSize(itemHref, size);
+    return TextBook::itemSize(itemHref, size);
   }
   const std::string path = FsHelpers::normalisePath(itemHref);
   ZipFile zip(filepath);

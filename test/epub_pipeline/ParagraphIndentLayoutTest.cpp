@@ -301,7 +301,7 @@ TEST_F(ParagraphIndentLayout, ACellSetAsAParagraphKeepsItsEm) {
   const std::string spanned = writeBook("", "<table><tr><td rowspan=\"2\">Alpha bravo</td></tr></table>");
   EXPECT_EQ(underEverySetting(spanned, "Alpha"), (std::vector<int>{18, 18, 18, 18, 18, 18}));
   std::string tall = "Alpha";
-  for (int i = 0; i < 180; ++i) tall += " bravo";
+  for (int i = 0; i < 600; ++i) tall += " bravo";
   const std::string overflowing =
       writeBook("", "<table><tr><td>" + tall + "</td><td>B</td><td>C</td><td>D</td></tr></table>");
   EXPECT_EQ(underEverySetting(overflowing, "Alpha"), (std::vector<int>{18, 18, 18, 18, 18, 18}));

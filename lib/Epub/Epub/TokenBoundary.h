@@ -42,6 +42,43 @@ inline bool isBreakableDash(const uint32_t cp) {
   }
 }
 
+// Closing punctuation that should not have extra space inserted before it during justification.
+// Includes common closing brackets/quotes and sentence-ending marks. En/em dashes
+// are also treated as inline separators here to avoid justification stretch
+// immediately before them.
+inline bool isClosingPunctuation(const uint32_t cp) {
+  switch (cp) {
+    case '.':
+    case ',':
+    case '!':
+    case '?':
+    case ':':
+    case ';':
+    case ')':
+    case ']':
+    case '}':
+    case 0x00BB:  // »
+    case 0x203A:  // ›
+    case 0x2019:  // '  right single quotation mark
+    case 0x201D:  // "  right double quotation mark
+    case 0x2026:  // … ellipsis
+    case 0x2013:  // – en dash
+    case 0x2014:  // — em dash
+      return true;
+    default:
+      return false;
+  }
+}
+
+// May a line end between a dash and what follows it? Not inside a run of dashes, not before punctuation that closes
+// the word, and not where a hyphen introduces a number (a phone number, a sign).
+inline bool mayBreakAfterDash(const uint32_t dash, const uint32_t next) {
+  if (!isBreakableDash(dash) || isBreakableDash(next)) return false;
+  if (isClosingPunctuation(next)) return false;
+  const bool digitFollows = next >= '0' && next <= '9';
+  return !(digitFollows && (dash == '-' || dash == 0x2010));
+}
+
 // Ours: ParsedText keeps one of these per token instead of upstream's two bit vectors, so the two
 // halves of a boundary travel together through every insert, erase and copy of the word lists.
 // The part a token plays in a ruby group (a base with its ruby text above it): the first token of the group leads,
