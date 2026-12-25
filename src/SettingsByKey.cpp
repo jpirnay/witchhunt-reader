@@ -10,9 +10,7 @@ namespace SettingsByKey {
 
 namespace {
 
-bool isFontFamilyKey(const char* key) {
-  return key && (std::strcmp(key, "fontFamily") == 0 || std::strcmp(key, "txtFontFamily") == 0);
-}
+bool isFontFamilyKey(const char* key) { return key && std::strcmp(key, "fontFamily") == 0; }
 
 void store(const SettingInfo& s, const uint8_t value) {
   if (s.valuePtr) {

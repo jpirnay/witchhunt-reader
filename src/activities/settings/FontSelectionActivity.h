@@ -19,10 +19,8 @@ struct SdCardFontFamilyInfo;
 /// Replaces in-place enum cycling for the Reader Font Family setting.
 class FontSelectionActivity final : public UiListActivity {
  public:
-  enum class Target { EPUB, TXT };
-
-  explicit FontSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, Target target = Target::EPUB)
-      : UiListActivity("FontSelect", renderer, mappedInput), target(target) {}
+  explicit FontSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
+      : UiListActivity("FontSelect", renderer, mappedInput) {}
   FontSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const SettingInfo& overrideSetting)
       : UiListActivity("FontSelect", renderer, mappedInput), overrideSetting(overrideSetting) {}
 
@@ -74,7 +72,6 @@ class FontSelectionActivity final : public UiListActivity {
 
   std::vector<std::string> rowLabels;
   std::vector<freeink::ui::ListItem> rowItems;
-  Target target = Target::EPUB;
   std::optional<SettingInfo> overrideSetting;
 
   // The preview strip's rectangle, in screen coordinates, as of the last layout

@@ -125,8 +125,7 @@ void SettingsActivity::buildRows() {
     // Enrich font-family entries with SD card families discovered at boot.
     // The row is the walk's temporary; the screen keeps its own copy, and only that is enriched.
     SettingInfo enriched = setting;
-    if (setting.key &&
-        (std::strcmp(setting.key, "fontFamily") == 0 || std::strcmp(setting.key, "txtFontFamily") == 0)) {
+    if (setting.key && std::strcmp(setting.key, "fontFamily") == 0) {
       const uint8_t n = fontFamilyOptionCount();
       enriched.enumLabels.clear();
       enriched.enumLabels.reserve(n);
@@ -142,8 +141,7 @@ void SettingsActivity::buildRows() {
       return;
     }
     const bool isReaderFontEntry =
-        enriched.category == StrId::STR_CAT_READER &&
-        (enriched.submenu == StrId::STR_MENU_READER_FONT || enriched.submenu == StrId::STR_MENU_TXT_FONT);
+        enriched.category == StrId::STR_CAT_READER && enriched.submenu == StrId::STR_MENU_READER_FONT;
 
     if (!insertedFontDownload && sawReaderFontSection && !isReaderFontEntry) {
       insertFontDownloadBelowFontSection();

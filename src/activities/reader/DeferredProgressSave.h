@@ -6,10 +6,9 @@
 
 // A progress.bin write the render task owes for the page it has just shown, made by the loop task instead.
 //
-// The TXT, Markdown and XTC readers used to write it at the end of render(): an SD open, write and close after the
-// refresh, with the render lock still held, so a page turn pressed meanwhile waited for the card. The EPUB reader posts
-// its save the same way (EpubReaderActivity's pendingProgressSave); this is that post for the readers whose record is
-// a page number.
+// The XTC reader used to write it at the end of render(): an SD open, write and close after the refresh, with the
+// render lock still held, so a page turn pressed meanwhile waited for the card. The EPUB reader posts its save the same
+// way (EpubReaderActivity's pendingProgressSave); this is that post for a reader whose record is a page number.
 template <typename Page>
 class DeferredProgressSave {
  public:

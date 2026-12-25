@@ -10,7 +10,6 @@ class GfxRenderer;
 extern SdCardFontSystem sdFontSystem;
 
 // Ensure the correct SD card font family is loaded for the given book path.
-// Selects EPUB or TXT/MD settings depending on the file extension.
 // Defined in main.cpp.
 // Publisher Fonts: an EPUB whose embedded fonts have not been examined yet (bookFontsPendingForPath) keeps the
 // font that is loaded while waitForBookFonts holds, so the family the setting replaces is not installed first;
@@ -63,10 +62,6 @@ void fontFamilyOverridesForOption(uint8_t value, int8_t& builtinOverride, std::s
 // The SD family an option names, "" for a built-in one: what SdCardFontSystem::sizeListFor takes.
 const char* fontFamilyOptionSdName(uint8_t value);
 
-// Same as above but for the TXT/MD reader font family setting.
-uint8_t txtFontFamilyDynamicGetter(const void* ctx);
-void txtFontFamilyDynamicSetter(void* ctx, uint8_t value);
-
 // Returns the total number of font-family options currently available
 // (BUILTIN_FONT_COUNT + number of discovered SD families). Used by the
 // settings UI / web layer to enrich enumLabels and to bound cycling.
@@ -82,20 +77,16 @@ bool fontFamilyOptionsKnown();
 #include <string>
 std::string fontFamilyOptionLabel(uint8_t i);
 
-// Trampolines for the reader font-size rows (EPUB, TXT/MD). The rows store a point size and the
-// settings UI deals in option indices; both directions go through the size list of the family
-// the row belongs to (SdCardFontSystem::sizeListFor).
+// Trampolines for the reader font-size row. The row stores a point size and the settings UI deals in
+// option indices; both directions go through the size list of the selected family
+// (SdCardFontSystem::sizeListFor).
 uint8_t fontSizeDynamicGetter(const void* ctx);
 void fontSizeDynamicSetter(void* ctx, uint8_t index);
-uint8_t txtFontSizeDynamicGetter(const void* ctx);
-void txtFontSizeDynamicSetter(void* ctx, uint8_t index);
 
-// Options for the same rows: the sizes the selected family offers, read when asked, so the list
+// Options for the same row: the sizes the selected family offers, read when asked, so the list
 // follows a family chosen while the screen is open.
 uint8_t fontSizeOptionCount(const void* ctx);
 std::string fontSizeOptionLabel(const void* ctx, uint8_t index);
-uint8_t txtFontSizeOptionCount(const void* ctx);
-std::string txtFontSizeOptionLabel(const void* ctx, uint8_t index);
 
 // The SD family a book is drawn with, given its overrides: "" when it overrides to a built-in
 // family, its own SD override when it has one, otherwise the global choice. Points into

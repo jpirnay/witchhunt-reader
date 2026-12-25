@@ -63,9 +63,9 @@ a pre-render that the copy overwrote. Where the display does not know the frame 
 pre-render was staged, as before: during a build of the current section the panel shows the build's page or the
 Indexing popup, which a page drawn from the section is not. Still open: a plane left behind when a grayscale pass ran
 with the secondary away (`cleanupGrayscaleWithPreviousBuffer()` then restores nothing). The hook answers false
-there, and the caller draws over the plane. `LineReaderActivity` and `XtcReaderActivity` do not override the hook:
-nothing of theirs is staged in the write buffer, and the statics the sleep screen uses read the position from the
-card and draw Markdown as plain text, so they are not the frame on the panel.
+there, and the caller draws over the plane. `XtcReaderActivity` does not override the hook: nothing of its own is
+staged in the write buffer, and the static the sleep screen uses reads the position from the card, so what it draws is
+not the frame on the panel.
 
 **Why it matters.** The Overlay and Quick Resume sleep screens, the frontlight drawer and screenshots
 all draw on top of the write buffer.

@@ -1,10 +1,10 @@
 # Markdown on the EPUB pipeline
 
-Status: decided 2026-12-24. Built: 3a, 3b, 3, 1, 2 and 4 of the [pull requests](#pull-requests); 5 is left. Follows
+Status: decided 2026-12-24, built: 1 to 5 of the [pull requests](#pull-requests). What is left is row 6 there. Follows
 [txt-pipeline.md](txt-pipeline.md). Code references are by symbol, as of #1246 (`29004eadd`), which moved TXT; what 1
 and 2 changed since is in [Sharing with TXT](#sharing-with-txt) and [The writer](#the-writer). "Ran" means the host tool
-`epub_pipeline_dump` on EPUBs made for this (default profile 460x760, and 230x380); everything else was read. No device
-figure in here is measured.
+`epub_pipeline_dump` on EPUBs made for this (default profile 460x760, and 230x380); everything else was read. What a
+device measured is under [Pull requests](#pull-requests).
 
 ## Decided before this
 
@@ -33,9 +33,9 @@ Upstream #3704 (`9c103c87f`) sends `.md` through its `TxtToHtml::stream` unchang
 as text. Only the cache version tag differs. #4643 (`22ac5b74e`) repairs UTF-8, which `TxtUtf8` already does. Nothing in
 either is worth taking for Markdown.
 
-## What Markdown has today
+## What Markdown had before
 
-Read in `MdReaderActivity`, `LineReaderActivity`, `MdParser`:
+Read in `MdReaderActivity`, `LineReaderActivity` and `MdParser`, which 5 removed:
 - **Blocks,** each from one line: `#` to `###` (deeper counts as 3; bold, body size, the reader's alignment), a paragraph
   per line, `-` `*` `+` and `1.` items (nesting by four spaces, two levels shown), task boxes, one level of `>`, fences of
   three backticks or tildes, rules, pipe tables.
@@ -153,7 +153,7 @@ Normal for Markdown then, rare in an EPUB today (anchors in one table). The firs
 
 A README of ten headings on two pages, one spine: page 1 names the fifth heading, page 2 the tenth. Next goes from
 page 1 to page 2, then to the end of the book. Previous goes from page 2 to page 1, with the fix.
-**Today** `MdReaderActivity::jumpToHeading` takes the heading in force at the top of the page and steps from it, each
+**Before,** `MdReaderActivity::jumpToHeading` took the heading in force at the top of the page and steps from it, each
 press anew. So it is Next that sticks today, on any page whose next heading is on the same page. Its heading list
 selects that heading at the top, and the status bar names the file.
 
@@ -368,24 +368,23 @@ Each against master, each shippable alone.
 | 3a | Done (#1256): TOC entries that share a page: the order, `Section::tocIndexBefore` and `tocIndexAfter`, both section jumps | `TocSharedPageTest`, on an EPUB whose TOC names rows of one table. The cells need a `<p>`: in plain cells the rows' ids are lost | ran on the Murphy: Next and Previous through a table of 39 named rows, and past a file named twice |
 | 3b | Done (#1255): a word wider than its cell is split (decision 7), section version 143 | `WideWordLayoutTest`: no word past its cell from 230 to 740 px, on the tables of *Through the Brazilian Wilderness* | ran on the Murphy, both orientations: no word leaves its cell. The columns are as wide as their text needs since then ([what is left](memory-and-parsing/a-tables-columns-are-measured-from-its-plain-rows.md)) |
 | 3 | Done: `codeStyle`, off for every book, section version 144 | `CodeStyleLayoutTest` (bar, hang, frame, frame at a line break, in a cell and on a right-to-left line); goldens unchanged with it off | ran on the Murphy with it off: 79 pages of four EPUBs the same as before. The style itself waits for 4 |
-| 4 | Built: `feat(reader)`: `BookFormat::Markdown`, `kMarkdownFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | X3 and X4: below |
-| 5 | `chore(reader)`: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |
+| 4 | Done (#1274): `feat(reader)`: `BookFormat::Markdown`, `kMarkdownFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | ran on the EEGO A4 and the X3: below |
+| 5 | Done: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |
 | 6 | later, each alone: cell alignment, `#heading` links, the code font, EPUB code style | | |
 
-4 needs 1 and 2. 5 is deletion only and follows 4 at once: between them the old reader is dead code and nothing reaches
-it.
-
-**Device run for 4,** X3 and an X4, as for TXT: a card that used the old reader (progress kept, with and without
+**Device run for 4,** 2026-12-25. On the EEGO A4: a card that used the old reader (progress kept, with and without
 `index.bin`); a long `.md` with tables and code in each orientation; the sleep overlay before and after the first open;
 Next and Previous Section across a spine and on a page with several headings; per-book settings kept over a reopen;
-Info on a `.md`; a file that is not UTF-8; rename to `.txt` and back.
+Info on a `.md`; a file that is not UTF-8; rename to `.txt` and back. All as designed. On the X3 the progress, a long
+file and the heap. Search was not tried.
 
-**Measure before fixing a number:**
-- the spine cap: HTML bytes per Markdown byte, and the build time of one 64 KB spine of code on the X3 (a `<pre>` line
-  is a block each). TXT's 64 KB is itself a first guess;
-- the writer's 8.3 KB block against the heap phase (a) has on the X3;
-- first open of a large `.md` with thousands of headings: time, and the heap `buildBookBin` takes for the TOC;
-- `Flash:` of 3, and of 4 and 5 together, on `default`.
+| X3 | |
+|---|---|
+| First open of 1.7 MB with 4,001 headings: the index | 4.7 s, first page about 5.3 s after the open |
+| The first 128 KB of a long code block, one spine | 12.9 s for 300 pages; page 1 shows before that |
+| Lowest free heap over the run, old reader / new | 47.2 KB / 45.8 KB, no failed allocation in a build |
+
+The cap stays 64 KB, and twice that inside a fence: still a guess, but no figure here asks for another.
 
 ## Risks
 

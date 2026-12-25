@@ -4,8 +4,8 @@
 #include <string_view>
 
 // The marks inside a paragraph, a heading or a table cell: emphasis, code, links, pictures, escapes. The rules are
-// those of the MdParser this replaces, and CommonMark's where one look ahead settles it: a mark needs its second one,
-// with no space on its inner side, or it is text. Allocates nothing.
+// CommonMark's where one look ahead settles it: a mark needs its second one, with no space on its inner side, or it is
+// text. Allocates nothing.
 namespace MdInline {
 
 class Out {

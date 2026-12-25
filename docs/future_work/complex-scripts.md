@@ -91,14 +91,6 @@ Each of these is also listed in [text-shaping.md](../text-shaping.md#what-is-not
   [step 2 measurements](../superpowers/specs/2026-11-02-writing-modes-step2-measurements.md)). Measure its flash and
   speed before offering it; its source file is 176,600 B.
 
-## Markdown bidi across spans
-
-A Markdown line is drawn span by span (`MdReaderActivity::drawSpanAt`), and `GfxRenderer::drawText` makes each string
-with a right-to-left character visual on its own (`BidiUtils::visualUiLine`). So a line whose spans differ in style
-keeps the spans left to right, each reordered alone, and no line takes a paragraph direction (read from the code, not
-seen on a device). TXT has paragraph bidi, as a book of the EPUB reader. No design yet for
-Markdown.
-
 ## Myanmar
 
 The follow-ups are in the Myanmar design (`docs/superpowers/specs/2026-11-09-myanmar-design.md`, "Later, if wanted",

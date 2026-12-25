@@ -398,5 +398,5 @@ Japanese, a Chinese and a Korean book at 1.5, 1.7 and 2.0 em against the old Nor
 - **Vertical text** (writing modes step 3): the column pitch is the line pitch in the turned frame, so the same steps
   set it.
 
-Open follow-ups (the Markdown reader, lines that are not a block's in Book's style) are in
+Open follow-ups (lines that are not a block's in Book's style) are in
 [../future_work/cjk.md](../future_work/cjk.md), "Line spacing".

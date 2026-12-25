@@ -32,9 +32,8 @@ task gets the CPU during the ~0.5 s refresh — that window is when background w
 to whichever task holds the lock; the render task replaces `section` under it. Loop-task code
 therefore reads them only with the lock held. The background steps (`runDeferredGrayscalePass()`,
 `stepBackgroundSectionBuild()`) skip the tick while `RenderLock::peek()` reports the mutex held, then
-take it blocking. The build slices of C and of the line readers' index start through
-`ReaderBuildSlice::run`, which tries the lock after the peek and skips the tick when a pass took it in
-between. Code that must never wait uses `RenderLock(RenderLock::Mode::Try)` and checks `ownsLock()`. A Try answers "is the mutex free", not
+take it blocking. The build slices of C start through `ReaderBuildSlice::run`, which tries the lock
+after the peek and skips the tick when a pass took it in between. Code that must never wait uses `RenderLock(RenderLock::Mode::Try)` and checks `ownsLock()`. A Try answers "is the mutex free", not
 "is a pass in flight": it can succeed during the waveform window above.
 
 - `skipLoopDelay()` / `preventAutoSleep()`, polled by `main.cpp` every loop, read the build state
@@ -57,26 +56,6 @@ between. Code that must never wait uses `RenderLock(RenderLock::Mode::Try)` and 
 
 A and B are *look-ahead* for a section that's already on screen. C is for the section you just
 navigated to and have nothing to read yet — so it has the highest priority.
-
-## Markdown index
-
-The Markdown reader (`LineReaderActivity`) has no lanes, but its page index builds as C does, through the same gate
-(`ReaderBuildSlice::run`):
-- On the loop task, in `BG_BUILD_BUDGET_MS` slices (`LineIndexBuild::step`, the budget checked between pages), each
-  under `RenderLock(RenderLock::Mode::Try)` and `HalPowerManager::Lock`. `serviceIndexBuild()` runs one per loop pass
-  that took no input; a pass that finds the lock held, or a refresh holding the card's bus
-  (`BuildDuringRefresh::sliceWaits`), leaves it to the next.
-- C's `InputFirst` rules: while the reader waits on the build (its position, or a forward turn from the last page laid
-  out, which waits one slice) a slice goes on through a press; once the page is up, a press holds the slices.
-  `skipLoopDelay()` and `preventAutoSleep()` hold while it builds.
-- The first slice runs in `onEnter()`, and where the orientation changes, so a first open draws page 1 with no popup.
-  The "Indexing" popup shows only while the reader's position lies beyond the pages laid out (a saved position after
-  a layout change, a starred page further on), and ships blocking. While it builds, the status bar's total is an
-  estimate with a leading "~".
-- The cache is written once, when the build completes. Leaving the book drops the build; a page that cannot be laid
-  out (a read error, a failed allocation) ends it, keeps the pages for the session and writes no cache. That index is
-  not the book's: its total stays an estimate, a forward turn on its last page stays there (no finished-book flow),
-  and no progress record says 100 %.
 
 ## Priority — `serviceBackgroundWork()`
 

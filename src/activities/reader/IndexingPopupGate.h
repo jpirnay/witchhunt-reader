@@ -6,8 +6,7 @@
 
 // How an "Indexing" popup ships. The popup is feedback; the work it announces (the first open's indexing, a chapter
 // build) is what produces the page, and it used to wait for the popup's refresh before it started: 0.63-0.66 s on a
-// C3 first open (X3, X4, 2026-11-16), a FAST refresh on every chapter crossing elsewhere. (A TXT or Markdown index
-// builds on the loop task, and its rare popup ships blocking: LineReaderActivity::renderIndexWait.)
+// C3 first open (X3, X4, 2026-11-16), a FAST refresh on every chapter crossing elsewhere.
 // Where the panel and the board allow it, the popup ships async (PopupShip::Async) and the work runs through its
 // waveform. What each panel's refresh needs from the host, and for how long, is in
 // docs/design/reader-priority-scheme.md, section 4.

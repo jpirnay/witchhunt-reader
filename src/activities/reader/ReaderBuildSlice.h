@@ -12,10 +12,9 @@
 #include "ReaderBuildSliceGate.h"
 #include "activities/RenderLock.h"
 
-// One slice of a reader's build on the loop task: the gate that lets it start, and the locks it runs under. Its users:
-// the TXT and Markdown page index (LineReaderActivity::serviceIndexBuild) and EPUB's Background-C chapter build
-// (EpubReaderActivity::stepCurrentSectionBuild). What is only the caller's (its state checks, clearFontAccumulation)
-// stays in its step.
+// One slice of a reader's build on the loop task: the gate that lets it start, and the locks it runs under. Its user is
+// the Background-C chapter build (EpubReaderActivity::stepCurrentSectionBuild). What is only the caller's (its state
+// checks, clearFontAccumulation) stays in its step.
 //
 // The order matters:
 // 1. Input first (InputFirst.h), before the lock: a press on its way to a turn holds the slice without touching the
@@ -31,8 +30,8 @@
 // The decision itself, apart from the hardware, is ReaderBuildSliceGate.h's.
 namespace ReaderBuildSlice {
 
-// The press between the button going down and the turn it becomes. turnWaiting is the caller's: the line readers'
-// queued render (Activity::isUpdateSuperseded()), lane C's turn waiting for the lock (pageTurnWaitingForLock_).
+// The press between the button going down and the turn it becomes. turnWaiting is the caller's: lane C's turn waiting
+// for the lock (pageTurnWaitingForLock_).
 inline InputFirst::Press pressInFlight(const ButtonEventManager& buttons, const bool turnWaiting) {
   InputFirst::Press press;
   press.down = CooperativeAbort::shouldAbortLongTask();
@@ -52,7 +51,7 @@ struct Request {
   InputFirst::Press press;
   // BuildDuringRefresh::Slice::buildPageWaitOffBus: the pending refresh is the build page's, waited for off the bus
   // (lane C's buildPageWaitOffBus_). Read with the lock held: the render task sets it under the lock and clears it
-  // after the refresh, so a reading taken before could be the last refresh's. The line readers leave no such refresh.
+  // after the refresh, so a reading taken before could be the last refresh's.
   const std::atomic<bool>* buildPageWaitOffBus = nullptr;
 };
 

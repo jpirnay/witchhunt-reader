@@ -169,8 +169,8 @@ class CrossPointSettings {
   /// bump must not turn every version-2 file back into enum values.
   static constexpr uint8_t FIRST_POINT_SIZE_VERSION = 2;
 
-  /// Reader sizes are stored as POINT SIZES: fontPointSize, txtFontPointSize and a book's
-  /// fontSizeOverride. FONT_SIZE survives only as the built-in ladder, i.e. which faces exist.
+  /// Reader sizes are stored as POINT SIZES: fontPointSize and a book's fontSizeOverride. FONT_SIZE survives only as
+  /// the built-in ladder, i.e. which faces exist.
   static constexpr uint8_t DEFAULT_FONT_POINT_SIZE = PanelMetrics::capped(14, 10);
   /// Bounds for a stored point size. A book's override is an int8_t with -1 for "follow the
   /// default", which caps it at 127. No .cpfont comes near that: the converter refuses a line
@@ -542,10 +542,6 @@ class CrossPointSettings {
   // Point size of the EPUB reader font, persisted as "fontSize". Shown and drawn snapped to the
   // sizes the active family offers (ReaderSizeList), never rewritten to them.
   uint8_t fontPointSize = DEFAULT_FONT_POINT_SIZE;
-  // Reader font settings (TXT / MD) — defaults to EPUB settings when not explicitly set
-  uint8_t txtFontFamily = NOTOSANS;
-  char txtSdFontFamilyName[32] = "";
-  uint8_t txtFontPointSize = DEFAULT_FONT_POINT_SIZE;  // persisted as "txtFontSize"
   uint8_t lineSpacing = LINE_SPACING_100;
   uint8_t verticalText = VERTICAL_TEXT_AUTOMATIC;
   uint8_t pageTurnButtons = PAGE_TURN_FOLLOW_BOOK;
@@ -1110,7 +1106,6 @@ class CrossPointSettings {
     return WakeHold{getPowerButtonDuration(), preAppMs};
   }
   int getReaderFontId() const;
-  int getTxtReaderFontId() const;
   // Pure built-in lookup (family + ladder rung -> font ID), independent of SD-card font selection.
   // Takes a FONT_SIZE rather than a uint8_t so a stored point size cannot be passed by mistake;
   // those go through getBuiltinReaderFontIdForPoints().

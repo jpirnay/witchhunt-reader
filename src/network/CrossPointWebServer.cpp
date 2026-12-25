@@ -2270,7 +2270,7 @@ void CrossPointWebServer::handleGetSettings() const {
     // Enrich font-family entries with current SD card families.
     SettingInfo sLocal;
     const SettingInfo* sPtr = &sBase;
-    if (std::strcmp(sBase.key, "fontFamily") == 0 || std::strcmp(sBase.key, "txtFontFamily") == 0) {
+    if (std::strcmp(sBase.key, "fontFamily") == 0) {
       sLocal = sBase;
       const uint8_t n = fontFamilyOptionCount();
       sLocal.enumLabels.clear();
@@ -2408,7 +2408,7 @@ void CrossPointWebServer::handlePostSettings() {
   };
   const SettingsByKey::RowVisitor applyRow = [](const SettingInfo& s, void* ctx) {
     auto& posted = *static_cast<PostedRows*>(ctx);
-    const bool family = std::strcmp(s.key, "fontFamily") == 0 || std::strcmp(s.key, "txtFontFamily") == 0;
+    const bool family = std::strcmp(s.key, "fontFamily") == 0;
     if (family != posted.families || !posted.doc[s.key].is<JsonVariant>()) return;
     // Slider rows are ACTIONs here; the two the page edits are posted under their own keys below.
     if (s.type == SettingType::ACTION) return;

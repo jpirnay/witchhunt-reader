@@ -286,6 +286,5 @@ browsers' in places: its Big5 takes a lone 0xFF for a character.
 
 ## Open
 
-- The other languages' packs still call the Markdown font setting "TXT/MD".
 - The size cap and the shape rule: first guesses, to set on real files.
 - The converter's limits were set and tried on the same files, few of them novels.

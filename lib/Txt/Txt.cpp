@@ -254,26 +254,3 @@ bool Txt::generateThumbBmp(int width, int height) const {
   LOG_DBG("TXT", "Generated surrogate thumb BMP (%dx%d): %s", width, height, thumbPath.c_str());
   return true;
 }
-
-bool Txt::readContent(uint8_t* buffer, size_t offset, size_t length) const {
-  if (!loaded) {
-    return false;
-  }
-
-  FsFile file;
-  if (!Storage.openFileForRead("TXT", filepath, file)) {
-    return false;
-  }
-
-  if (!file.seek(offset)) {
-    file.close();
-    return false;
-  }
-
-  const int bytesRead = file.read(buffer, length);
-  file.close();
-
-  // A failed read (-1) passed `> 0` as a size_t, and a short one left stale bytes in the tail:
-  // callers lay out all `length` bytes, so anything less than all of them is a failure.
-  return bytesRead > 0 && static_cast<size_t>(bytesRead) == length;
-}

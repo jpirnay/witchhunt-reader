@@ -50,7 +50,7 @@ void XtcReaderActivity::onEnter() {
   openBookkeeping.owe(xtc->getPath(), xtc->getTitle(), xtc->getAuthor(), "");
 
   // Start the reading-stats session. XTC has real title/author from the
-  // file header so the per-book screen will look nicer than TXT/MD. A device test's book is no history
+  // file header. A device test's book is no history
   // (SerialTestApi::isTestBook).
   plugin_events::reader::opened(xtc->getPath());
   if (!SerialTestApi::isTestBook(xtc->getPath())) {
