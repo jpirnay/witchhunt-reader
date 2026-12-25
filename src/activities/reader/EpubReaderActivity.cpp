@@ -5452,7 +5452,8 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   // Reset cumulative SD font metadata cache so this section starts fresh.
   renderer.clearFontAccumulation();
   readerPhase_ = ReaderPhase::PRECOMPILING;
-  renderer.dropFontMetadata();
+  // Heap for the build. The font's other tables stay: the build looks up every letter in them.
+  renderer.releaseFontKernClasses();
 
   // Build params from the current reader state. embeddedStyle and imageRendering come from
   // the caller (may differ from lastRenderStats on the CSS-retry path); viewport comes from
@@ -6235,7 +6236,6 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       if (outcome == BuildOutcome::Restarting) {
         return false;  // fragmented-heap recovery reboot in progress
       }
-      renderer.restoreFontMetadata();
       readerPhase_ = ReaderPhase::READING;
       if (outcome == BuildOutcome::Failed) {
         if (cssFallbackRebuild) {

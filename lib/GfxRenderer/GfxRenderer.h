@@ -404,13 +404,9 @@ class GfxRenderer {
   // No-op when no SD font is active.
   void clearFontAccumulation() const;
 
-  // Phase lifecycle: drop layout-phase metadata to free heap before createSectionFile().
-  // No-op when no SD font is active or font is mmap'd (metadata is always accessible).
-  void dropFontMetadata() const;
-
-  // Restore layout-phase metadata after createSectionFile().
-  // Returns true if all fonts reloaded successfully (always true for mmap fonts).
-  bool restoreFontMetadata() const;
+  // Free the card font's kern classes ahead of a section build, which measures but does not kern
+  // (SdCardFont::releaseKernClasses). The next page draw reads them again: nothing to restore.
+  void releaseFontKernClasses() const;
 
   // Orientation control (affects logical width/height and coordinate transforms)
   void setOrientation(const Orientation o) {
