@@ -4,26 +4,24 @@ Asked for in [discussion #1248](https://github.com/jpirnay/witchhunt-reader/disc
 dyslexia font for its letterforms has books with characters that font lacks, some of them in several scripts. The font
 must stay the book's font; only what it lacks may come from another.
 
-**Done:** an EPUB in a reader font from the card draws those characters in the built-in Noto Sans
-(`lib/Epub/Epub/BackupFont.h`, plan in `docs/superpowers/plans/2026-12-24-backup-font.md`). No setting.
-
-## A backup family from the card
+**Done:** a reader font from the card has those characters drawn in the built-in Noto Sans (#1252), and before that in a
+`.ttf` or `.otf` family the reader chooses, the Backup Font setting (`lib/Epub/Epub/BackupFont.h`, plans in
+`docs/superpowers/plans/2026-12-24-backup-font.md` and `2026-12-25-backup-font-family.md`).
 
 The built-in Noto Sans has 1,071 characters: Latin with its accents, Vietnamese, Cyrillic, combining marks, punctuation,
 superscripts and currency signs. At 14 pt alone it also has the IPA letters and three Greek ones. It has no Greek
-otherwise, no Hebrew, Arabic, Indic or CJK, no arrows and one mathematical sign, so those characters are still U+FFFD
-(a question mark in a black diamond) or a lookalike. They need a second family from the card, chosen by the reader or
-found by the script. (OpenDyslexic has Cyrillic itself, so for that font the built-in backup adds little beyond rarer
-letters, marks and signs.)
+otherwise, no Hebrew, Arabic, Indic or CJK, no arrows and one mathematical sign. The card's Noto family of a script has
+that script and Latin, no Greek and no Cyrillic, so the built-in font stays behind it.
 
-- `BackupFont` takes any font ID and its sizes, and the section key takes that ID, so the layout side is ready. The work
-  is in loading the family beside the reader's font.
-- A `.cpfont` body cannot have a second card family beside it: it owns the font area. Only TrueType and OpenType
-  families load together (`TtfFontSet::kMaxFamilies`, 4), and the backup would take one of the slots the book's own
-  families use (Publisher Fonts).
-- Right-to-left and shaped scripts would have to be tried: a word cut between two fonts is shaped in pieces.
-- Next step: the examples asked for in the discussion. Which scripts are missing decides between one chosen family and
-  the per-script Noto families the reader already picks for whole books (`SdCardFontSystem::selectLanguageFamily`).
+## Open: more than one script at a time
+
+- One family is chosen, so a book with Hebrew and Arabic in it needs a font with both. The reader could instead find
+  the Noto family of each script it meets, as it does for a whole book (`SdCardFontSystem::selectLanguageFamily`). Four
+  families load together (`TtfFontSet::kMaxFamilies`), the body's and the book's own included.
+- A `.cpfont` body cannot have a second card family beside it: it owns the font area.
+- A book in a language whose script the reader's font lacks still takes the Noto family of the script as its font, also
+  when the chosen family has the script: its line height and the shaping of its text go by the body's font.
+- The examples asked for in the discussion decide which of these is worth doing.
 
 ## OpenDyslexic as `.otf` in the Font Manager
 
@@ -33,12 +31,11 @@ family beside it.
 
 ## Not covered
 
-- `.txt` and Markdown books outside the EPUB reader.
 - Characters below U+0080: a font without them is not looked at.
 - Ruby text and emphasis marks, which are drawn in their base's font.
 - Hyphenation across a change of font inside a word. A word too long for any line ends one there, without a hyphen, as at
   a change of style (seen on a Murphy, in a table cell half a 240-pixel screen wide).
-- A built-in reading font: Serif lacks the IPA letters Noto Sans has at 14 pt. The other way round, Serif has 8 arrows
+- A built-in reading font without a chosen family: Serif lacks the IPA letters Noto Sans has at 14 pt. The other way round, Serif has 8 arrows
   and 14 mathematical signs that Noto Sans lacks, and is not asked for them.
 
 ## Measured
@@ -65,3 +62,18 @@ arena's peak is the same with and without the backup (43,008 bytes for the Russi
 give or take 12).
 
 Not measured: a chapter in a script outside ASCII that the reader's font covers (one lookup for each such character).
+
+### A second family from the card
+
+On an X3 (2026-12-25, CI build of 2f8d0cd13), Bookerly 12 pt from the card, with test books that embed the other
+families (Publisher Fonts, Accents), which load as a chosen backup does. Two runs each:
+
+| Families loaded | Free when a chapter's layout starts | Free on page 2 | Layout of a 25 KB chapter |
+|---|---|---|---|
+| 1 | 61.6 KB | 64.5-65.1 KB | 2.84-2.86 s |
+| 2 (Noto Sans Hebrew) | 59.4 KB | 63.4 KB | 2.86-2.87 s |
+| 4 (Hebrew, Arabic, Devanagari) | 55.2 KB | 58.6-59.1 KB | 2.99-3.01 s |
+
+OpenDyslexic as `.otf` with Noto Sans Hebrew: 63.8 KB free alone, 61.6 KB with it, 3.09 and 3.08 s. No allocation failed,
+and words in the three scripts were in order and joined inside English text. Not measured: a CJK family as the backup,
+which is many times larger.

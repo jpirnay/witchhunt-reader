@@ -308,6 +308,7 @@ The property hash (`Section::calculatePropertyHash` in `lib/Epub/Epub/Section.cp
 - `hyphenationLayoutKey`, when `!= 0` (built-in pre-pack patterns use 0 and keep their key);
 - `bodySizePct`, when `fontSizeNormalization && embeddedStyle && bodySizePct != 100`;
 - `paragraphIndent` (`0` None, `1`–`4` half an em to two ems), when not Book's Style (`5`);
+- `backupFonts` (the font ID of each, in order: the family chosen as Backup Font, then the built-in Noto Sans), those there are: none for a book in a built-in font without a chosen family;
 - `codeStyle`, only when on (off for every book so far).
 
 The file is, in order:
