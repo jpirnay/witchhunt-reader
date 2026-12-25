@@ -145,6 +145,8 @@ void SerialTransferActivity::loop() {
     statusDirty_ = false;
     requestUpdateAndWait();
   }
+
+  if (device_.available() == 0) device_.tidy();
 }
 
 bool SerialTransferActivity::continueTextCommand() {
