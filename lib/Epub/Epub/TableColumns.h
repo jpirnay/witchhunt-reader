@@ -113,7 +113,9 @@ class TableColumnReader {
   void setBold(int open);
   void endWord();
   void endCell();
+  // Ends the open row, with the cell still open in it, and leaves an empty one.
   void endRow();
+  void countRow();
 
   const GfxRenderer& renderer_;
   const int fontId_;

@@ -1578,6 +1578,8 @@ class ChapterHtmlSlimParser final : public Print {
   // because degradeRow() clears the row and so can only run between cells -- which never happens
   // in a one-cell row. Returns false when the drain stopped the parse (low heap).
   bool degradeRowAtOpenCell(const char* reason);
+  // Ends the outer table's open cell: at its end tag, or at a <tr> that opens inside it. False when the parse stopped.
+  bool closeTableCell();
   // Called on </td> once degraded: emit and release the just-closed cell immediately.
   void streamClosedCell(BufferedTableRow& row);
   // Opens a cell of the degraded table's stream that no outer <td> opens: a nested table's cell, or the rest of the

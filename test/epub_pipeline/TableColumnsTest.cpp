@@ -358,6 +358,24 @@ TEST(TableColumnReaderTest, CountsOnlyTheRowsWithACellForEveryColumn) {
   EXPECT_EQ(column("a", "a") + column("bb", "bb") + "p0", shown(got.needs));
 }
 
+TEST(TableColumnReaderTest, EndsTheOpenCellAndItsRowWhereARowOpens) {
+  // As the layout does. The second row's words count for its own cells, and no cell comes before its first.
+  EXPECT_EQ(column("alpha", "alpha") + "p0",
+            shown(read("<table><tr><td>alpha<tr><td>b</td></tr></td></tr></table>").needs));
+  EXPECT_EQ(column("one", "one") + column("three", "three") + "p0",
+            shown(read("<table><tr><td>one</td><td>two<tr><td>a</td><td>three</td></tr></td></tr></table>").needs));
+  EXPECT_EQ(column("one", "one") + "p0", shown(read("<table><tr><td>one</td><tr><td>a</td></tr></tr></table>").needs));
+  EXPECT_EQ(column("one", "one") + "p0",
+            shown(read("<table><tr><td>one<tr>stray <img src='x.png'/><td>a</td></tr></td></tr></table>").needs));
+}
+
+TEST(TableColumnReaderTest, CountsARowOnce) {
+  // A word's weight is how often it stands in the table: twice here, not once more at the next <tr>.
+  const std::string row = "<tr><td>expedition</td></tr>";
+  EXPECT_EQ(std::to_string(widthOf("expedition")) + "x2",
+            shown(read("<table>" + row + row + "</table>").needs.of[0].words));
+}
+
 TEST(TableColumnReaderTest, TakesARowOfMoreThanEightCellsForNone) {
   std::string wide = "<tr>";
   for (int c = 0; c < 9; ++c) wide += "<td>word</td>";
