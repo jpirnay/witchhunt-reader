@@ -101,7 +101,7 @@ bookmarks: `useWeather` and every `show*OnHome` default to 1 (`CrossPointSetting
 | Sev | Where | Constant / expression | What happens at 240x416 / 416x240 | Fix |
 |---|---|---|---|---|
 | S2 | `measureListRow` in the SDK's `list.h`, `UiListActivity::listProps` | content = 202-40 = 162, value width unbounded, `maxLines = 2` | Toggle rows leave 114 px for the label: 94 of the 254 strings referenced from `SettingsList.h` need a second line, 4 are ellipsized. A value row with a 100 px value leaves a 52 px label. A value over 152 px gives label width 0 and the value runs left out of its band (the value draw in `list.h`). Not truncated. The 3/5 cap there (`balanceWrappedLabelWithValue`) narrows a wrapping label, not the value. | SDK: cap the value width at 60 % |
-| S3 | `ConfirmDialog::draw` (`ConfirmDialog.h`), `option-dialog.h` padding 16, gap 8 | width = 4/5 of safe width | 192 px panel, 160 content, two 76 px buttons. en fine, de "Abbrechen" ellipsized. In L only the message gives up lines, so a 3-line headline with buttons can exceed 240. | Local: use 92 % width on compact |
+| S3 | `ConfirmDialog::draw` (`ConfirmDialog.h`) | buttons 44 px high, a label is one line | At the Large UI size P cuts a few answers wider than a full-width button ("Standby-Bild setzen"). In L the three-answer cache question loses its last words in some languages, mostly at Large. `ConfirmDialogTest` measures every question in every language. | Shorter translations; lower buttons in L |
 
 ## Settings-side activities
 
