@@ -4445,7 +4445,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     headerBlockStyle.textAlignDefined = true;
     headerBlockStyle.keepWithNext = true;
     headerBlockStyle.keepsBookIndent = true;
-    if (self->booksAlignmentStands(cssStyle)) {
+    if (self->booksHeadingAlignmentStands(cssStyle)) {
       headerBlockStyle.alignment = cssStyle.textAlign;
     }
     // Apply default heading sizing when no explicit CSS font-size is set.
@@ -6250,8 +6250,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
 // Strip heading sizing from a block that makePages() has already drained, so the next block
 // does not inherit it through startNewTextBlock's empty-block merge. See the <table> handler.
 void ChapterHtmlSlimParser::applyHeadingScope(BlockStyle& blockStyle, const CssStyle& cssStyle) const {
-  // The same rule the heading's own alignment follows: centered unless the book's alignment stands.
-  if (!booksAlignmentStands(cssStyle)) blockStyle.alignment = headingAlignment_;
+  // The same rule the heading's own alignment follows; a block without a text-align takes the heading's.
+  blockStyle.alignment = booksHeadingAlignmentStands(cssStyle) ? cssStyle.textAlign : headingAlignment_;
   blockStyle.textAlignDefined = true;
   blockStyle.keepWithNext = true;
   blockStyle.keepsBookIndent = true;

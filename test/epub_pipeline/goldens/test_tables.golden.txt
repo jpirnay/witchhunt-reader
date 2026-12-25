@@ -4,18 +4,18 @@ SPINE 0 href=EPUB/text/cover.xhtml pages=1 truncated=0 cssFallback=0
   IMG y=0 x=2 w=456 h=760 src=<cache>/epub_<hash>/img_07b22faa91ec6d21.png
 SPINE 1 href=EPUB/text/title_page.xhtml pages=1 truncated=0 cssFallback=0
  PAGE 0 elements=2 footnotes=0
-  LINE y=54 x=0 align=2 mult=2.000 hfid=0 words=3
-   W x=19 s=1 z=100 t=Tables?
-   W x=159 s=1 z=100 t=In
-   W x=215 s=1 z=100 t=CrossPoint?
+  LINE y=54 x=0 align=1 mult=2.000 hfid=0 words=3
+   W x=0 s=1 z=100 t=Tables?
+   W x=140 s=1 z=100 t=In
+   W x=196 s=1 z=100 t=CrossPoint?
   LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=2026-02-18
 SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
  PAGE 0 elements=5 footnotes=0
-  LINE y=54 x=0 align=2 mult=2.000 hfid=0 words=3
-   W x=56 s=1 z=100 t=Some
-   W x=162 s=1 z=100 t=small
-   W x=282 s=1 z=100 t=tables
+  LINE y=54 x=0 align=1 mult=2.000 hfid=0 words=3
+   W x=0 s=1 z=100 t=Some
+   W x=106 s=1 z=100 t=small
+   W x=226 s=1 z=100 t=tables
   LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=0 s=0 z=100 t=2
    W x=13 s=0 z=100 t=columns,
@@ -69,10 +69,10 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
       W x=0 s=0 z=100 t=Oho
 SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
  PAGE 0 elements=2 footnotes=0
-  LINE y=54 x=0 align=2 mult=2.000 hfid=0 words=3
-   W x=84 s=1 z=100 t=Some
-   W x=190 s=1 z=100 t=big
-   W x=254 s=1 z=100 t=tables
+  LINE y=54 x=0 align=1 mult=2.000 hfid=0 words=3
+   W x=0 s=1 z=100 t=Some
+   W x=106 s=1 z=100 t=big
+   W x=170 s=1 z=100 t=tables
   LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=0 s=0 z=100 t=2
    W x=13 s=0 z=100 t=columns,

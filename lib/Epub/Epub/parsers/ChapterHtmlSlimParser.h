@@ -1339,6 +1339,10 @@ class ChapterHtmlSlimParser final : public Print {
     return align == CssTextAlign::Center || align == CssTextAlign::End ||
            align == (startSideIsRight() ? CssTextAlign::Left : CssTextAlign::Right);
   }
+  // A heading, or a block inside one, is no running text: whatever text-align the book gives it stands.
+  [[nodiscard]] bool booksHeadingAlignmentStands(const CssStyle& cssStyle) const {
+    return embeddedStyle && cssStyle.hasTextAlign();
+  }
   // The direction the parser knows: right to left from dir or CSS, or (unset or auto) from the book's language. The
   // side a float:left cap, a hanging indent or a gutter calls its start.
   [[nodiscard]] bool startSideIsRight() const {

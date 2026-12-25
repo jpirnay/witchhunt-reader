@@ -42,7 +42,8 @@
 
 namespace {
 constexpr uint8_t SECTION_FILE_VERSION = 147;  // v147: a table's columns are as wide as their text needs, and
-                                               // its fragment carries their widths;
+                                               // its fragment carries their widths; a heading has the weight and
+                                               // the alignment the book gives it, and a weight above 500 is bold;
                                                // v146: the book's styles for inline tags apply (<em>, <b>, ...);
                                                // words joined by no-break spaces break at the line's edge when
                                                // wider than it; loose accents are composed, variation selectors

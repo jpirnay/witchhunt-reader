@@ -4,17 +4,17 @@ SPINE 0 href=EPUB/text/cover.xhtml pages=1 truncated=0 cssFallback=0
   IMG y=0 x=2 w=456 h=760 src=<cache>/epub_<hash>/img_07b22faa91ec6d21.png
 SPINE 1 href=EPUB/text/title_page.xhtml pages=1 truncated=0 cssFallback=0
  PAGE 0 elements=2 footnotes=0
-  LINE y=54 x=0 align=2 mult=2.000 hfid=0 words=3
-   W x=19 s=1 z=100 t=Tables?
-   W x=159 s=1 z=100 t=In
-   W x=215 s=1 z=100 t=CrossPoint?
+  LINE y=54 x=0 align=1 mult=2.000 hfid=0 words=3
+   W x=0 s=1 z=100 t=Tables?
+   W x=140 s=1 z=100 t=In
+   W x=196 s=1 z=100 t=CrossPoint?
   LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=2026-02-18
 SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
  PAGE 0 elements=17 footnotes=0
-  LINE y=54 x=0 align=2 mult=2.000 hfid=0 words=2
-   W x=105 s=1 z=100 t=Nested
-   W x=233 s=1 z=100 t=tables
+  LINE y=54 x=0 align=1 mult=2.000 hfid=0 words=2
+   W x=0 s=1 z=100 t=Nested
+   W x=128 s=1 z=100 t=tables
   LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=A
    W x=16 s=0 z=100 t=table
@@ -150,12 +150,12 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
    W x=116 s=0 z=100 t=layout.
 SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
  PAGE 0 elements=23 footnotes=0
-  LINE y=54 x=0 align=2 mult=2.000 hfid=0 words=3
-   W x=44 s=1 z=100 t=Rowspan
-   W x=204 s=1 z=100 t=and
-   W x=284 s=1 z=100 t=column
-  LINE y=102 x=0 align=2 mult=2.000 hfid=0 words=1
-   W x=144 s=1 z=100 t=overflow
+  LINE y=54 x=0 align=1 mult=2.000 hfid=0 words=3
+   W x=0 s=1 z=100 t=Rowspan
+   W x=160 s=1 z=100 t=and
+   W x=240 s=1 z=100 t=column
+  LINE y=102 x=0 align=1 mult=2.000 hfid=0 words=1
+   W x=0 s=1 z=100 t=overflow
   LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=A
    W x=14 s=0 z=100 t=rowspan
