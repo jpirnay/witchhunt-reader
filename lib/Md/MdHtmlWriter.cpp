@@ -441,8 +441,9 @@ void MdHtmlWriter::openTable(const bool withHeader) {
 }
 
 void MdHtmlWriter::writeRow(const bool startsRow, const bool last, const bool header) {
-  const std::string_view open = header ? "<th>" : "<td>";
-  const std::string_view close = header ? "</th>" : "</td>";
+  // Bold by hand: the layout sets a <th> as it sets a <td>.
+  const std::string_view open = header ? "<th><b>" : "<td>";
+  const std::string_view close = header ? "</b></th>" : "</td>";
   std::string_view row(text_.data(), textLength_);
   if (startsRow) {
     html_.put("<tr>");

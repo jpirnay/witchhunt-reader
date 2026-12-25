@@ -1491,14 +1491,6 @@ void ensureSdFontLoadedForPath(const char* path, const bool waitForBookFonts) {
   // RenderLock, so the lambda must not take one. Fires only on a genuine first load.
   const auto onColdFontLoad = [] { GUI.drawPopup(renderer, tr(STR_LOADING_FONT)); };
 
-  const std::string_view filePath(path);
-  if (static_cast<bool (*)(std::string_view)>(FsHelpers::hasMarkdownExtension)(filePath)) {
-    // Markdown has no per-book SD font override — use global settings directly.
-    sdFontSystem.selectBookFamilies({});
-    sdFontSystem.ensureLoaded(renderer, SETTINGS.txtSdFontFamilyName, SETTINGS.txtFontPointSize, onColdFontLoad);
-    return;
-  }
-
   const char* families[1 + BookFonts::kMaxAccents] = {};
   std::string readerFamily;
   uint8_t size = 0;

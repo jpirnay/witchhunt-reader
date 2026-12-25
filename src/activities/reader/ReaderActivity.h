@@ -40,10 +40,7 @@ class ReaderActivity final : public Activity {
   // Shows `message` until it is answered, then goes back.
   void showNotice(std::string headline, std::string message);
   static std::unique_ptr<Xtc> loadXtc(const std::string& path);
-  static std::unique_ptr<Txt> loadTxt(const std::string& path);
   static bool isXtcFile(const std::string& path);
-  static bool isTxtFile(const std::string& path);
-  static bool isMdFile(const std::string& path);
 
   static std::string extractFolderPath(const std::string& filePath);
   void goToLibrary(const std::string& fromBookPath = "");
@@ -56,7 +53,6 @@ class ReaderActivity final : public Activity {
   };
   void onGoToEpubReader(std::unique_ptr<Epub> epub, std::optional<ShownIndexingPopup> popup = std::nullopt);
   void onGoToXtcReader(std::unique_ptr<Xtc> xtc);
-  void onGoToMdReader(std::unique_ptr<Txt> txt);
   void onGoToBmpViewer(const std::string& path);
 
   void onGoBack();

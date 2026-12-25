@@ -103,7 +103,7 @@ int readPercent(const std::string& bookPath) {
   } else if (FsHelpers::hasXtcExtension(bookPath)) {
     cachePath = Xtc(bookPath, "/.crosspoint").getCachePath();
     percentByteOffset = 4;  // xtc: [page(4), percent(1)]
-  } else if (FsHelpers::hasTxtExtension(bookPath) || FsHelpers::hasMarkdownExtension(bookPath)) {
+  } else if (FsHelpers::hasTextBookExtension(bookPath)) {
     cachePath = Txt(bookPath, "/.crosspoint").getCachePath();
     percentByteOffset = 6;  // txt: [page(2), offset(4), percent(1)]
   } else {

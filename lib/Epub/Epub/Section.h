@@ -264,7 +264,7 @@ class Section {
   // starred page, BookmarkStore) stands while it is unchanged. 0 while the section has neither loaded nor started a
   // build. The page count is not part of it: a build in progress knows it only at the end.
   uint32_t layoutFingerprint() const { return layoutFingerprint_; }
-  // Whether the book is a plain text file (BookFormat::Txt).
+  // Whether the book is a text file (isTextFile()).
   [[nodiscard]] bool isOfTxt() const;
   // The fingerprint a section loaded or built from `p` gets, short of the no-CSS fallback only a load finds out about.
   static uint32_t layoutFingerprintFor(const BuildParams& p);

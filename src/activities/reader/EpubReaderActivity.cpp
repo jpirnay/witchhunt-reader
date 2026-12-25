@@ -729,9 +729,9 @@ void EpubReaderActivity::onEnter() {
     logReaderMemSnapshot("onEnter_after_image_manifest");
   }
 
-  // The old TXT reader's progress and bookmarks, before anything here reads them. The jump the user asked for names one
-  // of those bookmarks.
-  if (epub->format() == BookFormat::Txt) {
+  // What the old readers of text files left, before anything here reads it. The jump the user asked for names one of
+  // those bookmarks.
+  if (isTextFile(epub->format())) {
     auto& asked = APP_STATE.pendingBookmarkJump;
     TxtStateMigration::Jump jump{asked.spineIndex, asked.pageNumber};
     const bool ours = asked.active && asked.bookPath == epub->getPath();
@@ -801,7 +801,7 @@ void EpubReaderActivity::onEnter() {
 
   // Load bookmarks for this book
   bookmarkStore.load(epub->getCachePath());
-  if (epub->format() == BookFormat::Txt) StarAnchoring::oweNames(bookmarkStore);
+  if (isTextFile(epub->format())) StarAnchoring::oweNames(bookmarkStore);
   // A jump from the global bookmarks screen goes by the star's text, not by a page number of a layout that may be gone:
   // its stored offset, or, with none to trust, its XPath (the layout the chapter will be shown in is not known before
   // the first render).
@@ -1733,6 +1733,7 @@ Section::BuildParams EpubReaderActivity::makeSectionBuildParams() const {
   // cache ready", which meant the key flipped mid-session and dragged a rebuild behind it.
   p.inlineFootnotePreviews = getEffectiveInlineFootnotePreviews();
   p.verticalText = getEffectiveVerticalText();
+  p.codeStyle = epub && epub->format() == BookFormat::Markdown;
   p.imageRendering = lastRenderStats.imageRendering;
   p.fontSizeLadder = buildReaderFontSizeLadder(p.fontId);
   if (epub) {
@@ -9261,8 +9262,8 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   auto epub = std::make_shared<Epub>(filePath, "/.crosspoint");
   // Load CSS when embeddedStyle is effectively enabled, as createSectionFile may need it to
   // rebuild the cache.
-  // A TXT not opened since it became one of these books is not scanned on the way to sleep.
-  if (!epub->load(epub->format() != BookFormat::Txt, !effectiveEmbeddedStyle)) {
+  // A text not opened since it became one of these books is not scanned on the way to sleep.
+  if (!epub->load(!isTextFile(epub->format()), !effectiveEmbeddedStyle)) {
     LOG_DBG("SLP", "EPUB: failed to load %s", filePath.c_str());
     return false;
   }
@@ -9279,8 +9280,7 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   int spineIndex = 0, pageNumber = 0;
   FsFile f;
   if (Storage.openFileForRead("SLP", epub->getCachePath() + "/progress.bin", f)) {
-    if (epub->format() == BookFormat::Txt && f.size() < EpubProgressRecord::kMinTxtSize)
-      return false;  // the old TXT reader's
+    if (isTextFile(epub->format()) && f.size() < EpubProgressRecord::kMinTxtSize) return false;  // the old reader's
     uint8_t data[6];
     if (f.read(data, 6) >= 4) {
       spineIndex = (int)((uint32_t)data[0] | ((uint32_t)data[1] << 8));
@@ -9357,6 +9357,7 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.inlineFootnotePreviews = effectiveInlineFootnotePreviews;
   p.verticalText = FlowContext::requestFor(static_cast<VerticalText>(SETTINGS.verticalText), saved.verticalTextOverride,
                                            TypographyProfile::forLanguage(epub->getLanguage()).verticalAllowed);
+  p.codeStyle = epub->format() == BookFormat::Markdown;
   p.imageRendering = ReaderImageMode::forLayout(effectiveImageRendering);
   p.fontSizeLadder = buildReaderFontSizeLadder(effectiveFontId);
   // On the heap: about 0.5 KB with the book's accent families, too much for this frame under a section build.

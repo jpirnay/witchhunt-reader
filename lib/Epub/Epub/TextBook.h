@@ -22,7 +22,7 @@ class TextBook {
   TextBook(const TextFormat& format, std::string path, std::string cachePath)
       : format_(format), path_(std::move(path)), cachePath_(std::move(cachePath)) {}
 
-  // The file name without its folder and extension: a TXT names itself no other way.
+  // The file name without its folder and extension: a text names itself no other way.
   static std::string titleOf(const std::string& path);
   // Whether what a scan counted over `bytes` of a file says that it is not UTF-8.
   static bool isNotUtf8(const TextScanResult& counted, uint32_t bytes);
@@ -46,10 +46,9 @@ class TextBook {
     bool begin(const TextBook& book, const txt_source::Range& range, Print& out);
     // Reads up to `size` bytes of the text into `buffer` and writes what they make. False on an error; logged.
     bool step(uint8_t* buffer, size_t size, bool* done);
-    // step() without the end of the document, for the count alone.
-    bool read(uint8_t* buffer, size_t size, bool* done);
     // Bytes of the text read so far.
     [[nodiscard]] uint32_t bytesRead() const { return bytes_ - left_; }
+    // Of the whole range once step() is done.
     [[nodiscard]] uint32_t visibleBytes() const { return writer_ ? writer_->visibleBytes() : 0; }
 
    private:

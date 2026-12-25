@@ -1689,7 +1689,7 @@ void FileBrowserActivity::doMarkAsRead(const std::string& fullPath) {
     // 5-byte XTC progress: page(4) + percent(1)
     data[4] = 100;
     dataLen = 5;
-  } else if (FsHelpers::hasTxtExtension(fullPath) || FsHelpers::hasMarkdownExtension(fullPath)) {
+  } else if (FsHelpers::hasTextBookExtension(fullPath)) {
     Txt txt(fullPath, "/.crosspoint");
     txt.setupCacheDir();
     cachePath = txt.getCachePath();

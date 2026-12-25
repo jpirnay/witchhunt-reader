@@ -156,8 +156,8 @@ namespace {
 bool dropBeforeOpen(const std::string& path, const SerialCommandGrammar::ReaderTarget::Drop drop) {
   using Drop = SerialCommandGrammar::ReaderTarget::Drop;
   if (drop == Drop::Nothing) return true;
-  if (!FsHelpers::hasEpubExtension(path)) {
-    reply("ACT_ERROR:COLD and FIRST are for EPUB books");
+  if (!FsHelpers::hasEpubExtension(path) && !FsHelpers::hasTextBookExtension(path)) {
+    reply("ACT_ERROR:COLD and FIRST are for EPUB, TXT and Markdown books");
     return false;
   }
   if (activityManager.isReaderActivity()) {

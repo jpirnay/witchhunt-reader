@@ -57,6 +57,10 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/PngToFramebufferConverter.cpp
   # supporting libs the pipeline links against
+  ${REPO_ROOT}/lib/Md/MdHtmlWriter.cpp
+  ${REPO_ROOT}/lib/Md/MdInline.cpp
+  ${REPO_ROOT}/lib/Md/MdLine.cpp
+  ${REPO_ROOT}/lib/Md/MdScan.cpp
   ${REPO_ROOT}/lib/Txt/HtmlOut.cpp
   ${REPO_ROOT}/lib/Txt/ScriptCount.cpp
   ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
@@ -101,6 +105,7 @@ set(PIPELINE_INCLUDES
   # real GfxRenderer.h in the same directory stays shadowed.
   ${REPO_ROOT}/lib/GfxRenderer
   ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/lib/Md
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/Serialization
   ${REPO_ROOT}/lib/Txt
@@ -179,6 +184,7 @@ add_executable(EpubPipelineTest
   ParagraphIndentLayoutTest.cpp
   TxtHtmlTest.cpp
   TxtBookTest.cpp
+  MdBookTest.cpp
   TxtStateMigrationTest.cpp
   BlockEmphasisTest.cpp
   InlineTagStyleTest.cpp

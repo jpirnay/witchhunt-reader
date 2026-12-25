@@ -472,8 +472,8 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     tocReliable = false;
   }
 
-  // A TXT has no archive: its spine items are ranges of the file, and their hrefs say how long.
-  const bool isTxt = format == BookFormat::Txt;
+  // A text has no archive: its spine items are ranges of the file, and their hrefs say how long.
+  const bool isTxt = isTextFile(format);
   ZipFile zip(epubPath);
   // Opened once for every size below. Never loadAllFileStatSlims(): holding every central-directory
   // entry of a 2000-chapter EPUB in RAM crashed the ESP32-C3

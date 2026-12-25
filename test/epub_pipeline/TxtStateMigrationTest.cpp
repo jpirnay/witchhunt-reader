@@ -1,4 +1,5 @@
-// The reading state of the old TXT reader, which laid a file out line by line, taken over by the EPUB reader.
+// The reading state of the old TXT and Markdown readers, which laid a file out line by line, taken over by the EPUB
+// reader.
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -8,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "Epub.h"
@@ -42,26 +44,37 @@ struct TxtState : testing::Test {
   std::vector<uint32_t> pages;  // where the old pages start
   std::vector<Bookmark> listed;
 
+  // What a test of Markdown has instead.
+  [[nodiscard]] virtual std::string fileName() const { return "Rain.txt"; }
+  [[nodiscard]] virtual std::string headingMark() const { return ""; }
+  virtual void writePageRecord(FsFile& file, const uint32_t offset) const { serialization::writePod(file, offset); }
+  [[nodiscard]] virtual uint32_t indexMagic() const { return LineIndexHeader::TXT_MAGIC; }
+  [[nodiscard]] virtual uint8_t indexVersion() const { return LineIndexHeader::TXT_VERSION; }
+
   void SetUp() override {
     work = fs::temp_directory_path() / ("txt_state_" + std::to_string(getpid()) + "_" +
                                         testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work / "cache");
     for (int chapter = 1; chapter <= 3; ++chapter) {
-      text += "Chapter " + std::to_string(chapter) + "\n";
+      text += headingMark() + "Chapter " + std::to_string(chapter) + "\n";
       for (int line = 0; line < 300; ++line) {
         if (line % 20 == 0) pages.push_back(static_cast<uint32_t>(text.size()));
         text += "  It rained on day " + std::to_string(chapter * 1000 + line) + " & on the next.\n";
       }
     }
-    const std::string path = (work / "Rain.txt").string();
+    const std::string path = (work / fileName()).string();
     std::ofstream(path, std::ios::binary) << text;
     epub = std::make_shared<Epub>(path, (work / "cache").string());
     ASSERT_TRUE(epub->load(true, false));
     ASSERT_EQ(epub->getSpineItemsCount(), 3);
     cache = epub->getCachePath();
   }
-  void TearDown() override { fs::remove_all(work); }
+  void TearDown() override {
+    epub.reset();        // it holds book.bin open, and Windows removes no open file
+    std::error_code ec;  // nor one just closed, at times; a leftover temp dir is harmless
+    fs::remove_all(work, ec);
+  }
 
   void writeIndex(const uint32_t fileSize) const {
     FsFile file;
@@ -69,8 +82,8 @@ struct TxtState : testing::Test {
     LineIndexHeader::Fields fields;
     fields.fileSize = fileSize;
     fields.pageCount = static_cast<uint32_t>(pages.size());
-    LineIndexHeader::write(file, LineIndexHeader::TXT_MAGIC, LineIndexHeader::TXT_VERSION, fields);
-    for (const uint32_t offset : pages) serialization::writePod(file, offset);
+    LineIndexHeader::write(file, indexMagic(), indexVersion(), fields);
+    for (const uint32_t offset : pages) writePageRecord(file, offset);
     file.close();
   }
   void writeIndex() const { writeIndex(static_cast<uint32_t>(text.size())); }
@@ -97,7 +110,7 @@ struct TxtState : testing::Test {
   }
   [[nodiscard]] std::optional<EpubProgressRecord> progress() const {
     const Bytes data = readFile(cache / "progress.bin");
-    return EpubProgressRecord::decode(data.data(), data.size(), BookFormat::Txt);
+    return EpubProgressRecord::decode(data.data(), data.size(), epub->format());
   }
   // The text at a place, read from the laid-out chapter's own source: the visible bytes from `offset` on.
   [[nodiscard]] std::string textAt(const int spine, const uint32_t offset, const size_t length) const {
@@ -402,6 +415,42 @@ TEST_F(TxtState, ATextThatCannotBeOpenedLeavesTheOldStateAlone) {
   EXPECT_EQ(readFile(cache / "progress.bin"), oldProgress);
   EXPECT_EQ(readFile(cache / "bookmarks.bin"), oldBookmarks);
   EXPECT_TRUE(fs::exists(cache / "index.bin"));
+}
+
+struct MdState : TxtState {
+  [[nodiscard]] std::string fileName() const override { return "Rain.md"; }
+  [[nodiscard]] std::string headingMark() const override { return "# "; }
+  // The offset, whether the page starts in a code block, and the table open there.
+  void writePageRecord(FsFile& file, const uint32_t offset) const override {
+    serialization::writePod(file, offset);
+    serialization::writePod(file, uint8_t{1});
+    serialization::writePod(file, uint32_t{0x01020304});
+  }
+  [[nodiscard]] uint32_t indexMagic() const override { return LineIndexHeader::MD_MAGIC; }
+  [[nodiscard]] uint8_t indexVersion() const override { return LineIndexHeader::MD_VERSION; }
+};
+
+// The 300 lines of a chapter are one paragraph here, and old page 17 starts inside it.
+TEST_F(MdState, ProgressGoesToTheSameText) {
+  writeOldProgress(17, pages[17], 38);
+  writeIndex();
+  migrate();
+  const auto moved = progress();
+  ASSERT_TRUE(moved);
+  EXPECT_GE(fs::file_size(cache / "progress.bin"), EpubProgressRecord::kMinTxtSize);
+  EXPECT_EQ(moved->spineIndex, 1);
+  EXPECT_EQ(moved->percent, 38);
+  EXPECT_EQ(textAt(1, moved->visibleOffset.value_or(0), strlen(kPage17)), kPage17);
+  EXPECT_FALSE(fs::exists(cache / "index.bin"));
+}
+
+TEST_F(MdState, ProgressWithOnlyAPageGoesByTheIndex) {
+  writeFile(cache / "progress.bin", {17, 0, 0, 0, 0, 0});
+  writeIndex();
+  migrate();
+  ASSERT_TRUE(progress());
+  EXPECT_EQ(progress()->spineIndex, 1);
+  EXPECT_EQ(textAt(1, progress()->visibleOffset.value_or(0), strlen(kPage17)), kPage17);
 }
 
 TEST_F(TxtState, ABookNeverOpenedHasNothingToMove) {

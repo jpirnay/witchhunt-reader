@@ -33,7 +33,6 @@
 #include "../reader/EpubProgressRecord.h"
 #include "../reader/EpubReaderActivity.h"
 #include "../reader/KOReaderAutoSync.h"
-#include "../reader/LineReaderActivity.h"
 #include "../reader/XtcReaderActivity.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -632,7 +631,7 @@ size_t pickSleepImageIndex(size_t numFiles) {
 // then falls back to the default sleep screen is the lesser wrong.
 bool sleepCoverNeedsPreparing(const std::string& bookPath, bool cropped) {
   if (FsHelpers::hasXtcExtension(bookPath)) return !Xtc(bookPath, "/.crosspoint").coverBmpReady();
-  if (FsHelpers::hasTxtExtension(bookPath)) return !Txt(bookPath, "/.crosspoint").coverBmpReady();
+  if (FsHelpers::hasTextBookExtension(bookPath)) return !Txt(bookPath, "/.crosspoint").coverBmpReady();
   if (FsHelpers::hasEpubExtension(bookPath)) return !Epub(bookPath, "/.crosspoint").coverBmpReady(cropped);
   return false;  // not a format with a cover: nothing to prepare, so nothing to announce
 }
@@ -860,30 +859,12 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
         f.close();
       }
     }
-  } else if (FsHelpers::hasMarkdownExtension(bookPath)) {
-    Txt txt(bookPath, "/.crosspoint");
-    if (txt.load()) {
-      info.title = txt.getTitle();
-
-      FsFile f;
-      if (Storage.openFileForRead("SLP", txt.getCachePath() + "/progress.bin", f)) {
-        uint8_t data[4];
-        if (f.read(data, 4) == 4) {
-          uint32_t currentPage = data[0] + (data[1] << 8);
-
-          char buf[64];
-          snprintf(buf, sizeof(buf), tr(STR_OVERLAY_READING_PROGRESS_NO_TOTAL), (unsigned long)currentPage + 1);
-          info.progressText = buf;
-        }
-        f.close();
-      }
-    }
-  } else if (FsHelpers::hasEpubExtension(bookPath) || FsHelpers::hasTxtExtension(bookPath)) {
+  } else if (FsHelpers::hasEpubExtension(bookPath) || FsHelpers::hasTextBookExtension(bookPath)) {
     Epub epub(bookPath, "/.crosspoint");
-    // A TXT is not scanned here: a long one takes too long on the way to sleep.
-    const bool isTxt = epub.format() == BookFormat::Txt;
-    if (isTxt) info.title = TextBook::titleOf(bookPath);
-    if (epub.load(!isTxt, true)) {
+    // A text is not scanned here: a long one takes too long on the way to sleep.
+    const bool isText = isTextFile(epub.format());
+    if (isText) info.title = TextBook::titleOf(bookPath);
+    if (epub.load(!isText, true)) {
       info.title = epub.getTitle();
       info.author = epub.getAuthor();
 
@@ -1290,12 +1271,12 @@ void SleepActivity::renderCoverSleepScreen() const {
     } else {
       LOG_ERR("SLP", "Failed to load/generate XTC cover bmp");
     }
-  } else if (FsHelpers::hasTxtExtension(APP_STATE.openEpubPath)) {
+  } else if (FsHelpers::hasTextBookExtension(APP_STATE.openEpubPath)) {
     Txt lastTxt(APP_STATE.openEpubPath, "/.crosspoint");
     if (lastTxt.load() && lastTxt.generateCoverBmp()) {
       coverBmpPath = lastTxt.getCoverBmpPath();
     } else {
-      LOG_ERR("SLP", "No cover image found for TXT file");
+      LOG_ERR("SLP", "No cover image found for the text file");
     }
   } else if (FsHelpers::hasEpubExtension(APP_STATE.openEpubPath)) {
     Epub lastEpub(APP_STATE.openEpubPath, "/.crosspoint");
@@ -1377,10 +1358,7 @@ void SleepActivity::renderOverlaySleepScreen() const {
 
     if (FsHelpers::checkFileExtension(path, ".xtc") || FsHelpers::checkFileExtension(path, ".xtch")) {
       rendered = XtcReaderActivity::drawCurrentPageToBuffer(path, renderer);
-    } else if (FsHelpers::hasMarkdownExtension(path)) {
-      ensureSdFontLoadedForPath(path.c_str());
-      rendered = LineReaderActivity::drawCurrentPageToBuffer(path, renderer);
-    } else if (FsHelpers::hasEpubExtension(path) || FsHelpers::hasTxtExtension(path)) {
+    } else if (FsHelpers::hasEpubExtension(path) || FsHelpers::hasTextBookExtension(path)) {
       rendered = EpubReaderActivity::drawCurrentPageToBuffer(path, renderer);
     }
 

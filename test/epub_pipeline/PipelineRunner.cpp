@@ -189,7 +189,7 @@ void dumpPage(std::ostream& out, const Page& page, const uint16_t pageIndex, con
   }
 }
 
-Section::BuildParams buildParams(const Profile& profile, uint8_t bodySizePct);
+Section::BuildParams buildParams(const Profile& profile, uint8_t bodySizePct, BookFormat format);
 
 // The size of the book's running text as the reader comes to it, taken into account as it does
 // (EpubReaderActivity::makeSectionBuildParams): with font-size normalization and the book's style on. While it is not
@@ -203,7 +203,7 @@ uint8_t bodySizeFor(const std::shared_ptr<Epub>& epub, const Profile& profile, G
   if (!profile.fontSizeNormalization || !profile.embeddedStyle) return 100;
   const std::string& cachePath = epub->getCachePath();
   if (const uint8_t known = BodySize::read(cachePath); known != 0) return known;
-  Section::BuildParams p = buildParams(profile, 100);
+  Section::BuildParams p = buildParams(profile, 100, epub->format());
   p.measureBodySize = true;
   for (int i = 0; i < epub->getSpineItemsCount(); ++i) {
     Section section(epub, i, renderer);
@@ -221,7 +221,7 @@ uint8_t bodySizeFor(const std::shared_ptr<Epub>& epub, const Profile& profile, G
 }
 
 // The section-cache variant `profile` names, for a book whose running text is at `bodySizePct`.
-Section::BuildParams buildParams(const Profile& profile, const uint8_t bodySizePct) {
+Section::BuildParams buildParams(const Profile& profile, const uint8_t bodySizePct, const BookFormat format) {
   Section::BuildParams p;
   p.fontId = profile.fontId;
   p.lineCompression = profile.lineCompression;
@@ -241,6 +241,7 @@ Section::BuildParams buildParams(const Profile& profile, const uint8_t bodySizeP
   p.imageRendering = profile.imageRendering;
   p.fontFamilies = profile.fontFamilies;
   p.verticalText = profile.verticalText;
+  p.codeStyle = format == BookFormat::Markdown;  // as in the reader
   return p;
 }
 
@@ -315,7 +316,7 @@ bool runAndDump(const std::string& epubPath, const std::string& cacheDir, const 
       lentArena->reset();
       section.setExternalBuildScratch(lentArena.get());
     }
-    const Section::BuildParams p = buildParams(profile, bodySizePct);
+    const Section::BuildParams p = buildParams(profile, bodySizePct, epub->format());
     if (g_buildBracket) g_buildBracket(i, true, lentArena.get());
     const bool built = section.createSectionFile(p, {}, /*skipEviction=*/true);
     if (g_buildBracket) g_buildBracket(i, false, lentArena.get());
@@ -380,7 +381,7 @@ bool forEachPage(const std::string& epubPath, const std::string& cacheDir, const
   auto epub = std::make_shared<Epub>(epubPath, cacheDir);
   if (!epub->load(true)) return false;
   epub->loadImageManifest();
-  const Section::BuildParams p = buildParams(profile, bodySizeFor(epub, profile, renderer, nullptr));
+  const Section::BuildParams p = buildParams(profile, bodySizeFor(epub, profile, renderer, nullptr), epub->format());
   for (int i = 0; i < epub->getSpineItemsCount(); ++i) {
     Section section(epub, i, renderer);
     if (!section.createSectionFile(p, {}, /*skipEviction=*/true)) return false;

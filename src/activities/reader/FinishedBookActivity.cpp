@@ -192,7 +192,7 @@ NextBookMetadata loadNextBookMetadata(const std::string& nextBookPath, BuildAren
     return metadata;
   }
 
-  if (FsHelpers::hasMarkdownExtension(nextBookPath) || FsHelpers::hasTxtExtension(nextBookPath)) {
+  if (FsHelpers::hasTextBookExtension(nextBookPath)) {
     Txt txt(nextBookPath, "/.crosspoint");
     if (txt.load()) {
       metadata.title = txt.getTitle();
@@ -259,7 +259,7 @@ class LentCoverScratch {
 
 bool isSupportedBookFile(const std::string& fileName) {
   return FsHelpers::hasEpubExtension(fileName) || FsHelpers::hasXtcExtension(fileName) ||
-         FsHelpers::hasTxtExtension(fileName) || FsHelpers::hasMarkdownExtension(fileName);
+         FsHelpers::hasTextBookExtension(fileName);
 }
 
 bool caseInsensitiveEqual(const std::string& left, const std::string& right) {

@@ -145,7 +145,7 @@ largest language, so Marathi reads as `hi` and Assamese as `bn`. As with CJK, 30
 and Arabic runs from right to left. Latin, Cyrillic, Greek and Thai text has no language, and so no hyphenation.
 
 **Font settings.** A TXT takes the reader's font and its own per-book overrides. The `txt*` settings, which it had, are
-Markdown's alone; a custom TXT size is not carried over.
+not used any more; a custom TXT size is not carried over.
 
 ### `Epub` and `BookMetadataCache`
 
@@ -174,8 +174,8 @@ known only once it is written.
 
 ### The reader
 
-`ReaderActivity` opens a `.txt` as it does an `.epub`. `LineReaderActivity` stays for Markdown, with one subclass. Markdown
-stays out: our reader has its own tables and code frames, which the EPUB path would lose.
+`ReaderActivity` opens a `.txt` as it does an `.epub`. Markdown followed ([md-pipeline.md](md-pipeline.md)), once the
+EPUB path had its code frames.
 
 **KOReader sync is hidden** (`EpubReaderActivity::syncAvailable()`), as its positions name items in a ZIP.
 

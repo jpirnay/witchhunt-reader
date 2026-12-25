@@ -543,7 +543,7 @@ uint32_t Section::layoutFingerprintFor(const BuildParams& p) { return layoutFing
 
 uint8_t Section::formatVersion() { return SECTION_FILE_VERSION; }
 
-bool Section::isOfTxt() const { return epub->format() == BookFormat::Txt; }
+bool Section::isOfTxt() const { return isTextFile(epub->format()); }
 
 bool Section::carriedAwayOf(const Epub& epub, const int spineIndex, const VerticalText request, BuildArena* scratch) {
   return request == VerticalText::Off && epub.carriedSpineForLayout(spineIndex, scratch);
@@ -1770,7 +1770,8 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   // block: how many there are is the book's to say (a book that is one XHTML file puts every TOC entry in one spine),
   // and a vector of strings grew with it. A page break and navigation hang on each, so none is dropped: with no room
   // for the pool the build does not start. The parser keeps a view of it, so it lives as long as the build does.
-  if (!st.takeTocAnchorPool(*epub, spineIndex)) {
+  // Left empty, the ids are anchors like any other, and the TOC's entries still resolve by them.
+  if (epub->tocAnchorsStartPages() && !st.takeTocAnchorPool(*epub, spineIndex)) {
     LOG_ERR("SCT", "spine=%d: no room for the %u-byte TOC anchor pool; the build does not start", spineIndex,
             static_cast<unsigned>(st.tocAnchorPoolBytes));
     abortSectionBuild();  // the section file is open: closes and removes it; `st` is gone

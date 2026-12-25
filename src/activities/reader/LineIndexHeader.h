@@ -13,6 +13,11 @@ namespace LineIndexHeader {
 
 constexpr uint32_t TXT_MAGIC = 0x54585449;  // "TXTI"
 constexpr uint8_t TXT_VERSION = 2;
+constexpr uint32_t MD_MAGIC = 0x4D4B4449;  // "MKDI"
+constexpr uint8_t MD_VERSION = 12;
+// After the header, for each page: its offset in the file, 4 bytes, and in a Markdown file's index 5 more of state.
+constexpr size_t TXT_RECORD_BYTES = 4;
+constexpr size_t MD_RECORD_BYTES = 9;
 
 struct Fields {
   uint32_t fileSize = 0;
