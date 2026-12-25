@@ -1407,10 +1407,6 @@ void setupDisplayAndFonts(bool seamless = false, bool skipSdFontDiscovery = fals
   LOG_DBG("MAIN", "Fonts setup");
 }
 
-// Defined here to satisfy SdCardFontGlobals.h's extern declaration. Keeps
-// activity-side callers out of SdCardFontSystem internals.
-void ensureSdFontLoaded() { sdFontSystem.ensureLoaded(renderer); }
-
 void unloadSdFontIfLoaded() {
   sdFontSystem.unload(renderer);
   // Book close: the glyph store wrote the glyphs this book rendered into the flash area. A PSRAM image keeps them on
@@ -1490,11 +1486,6 @@ bool bookFontsPendingForPath(const char* path) {
 }
 
 void ensureSdFontLoadedForPath(const char* path, const bool waitForBookFonts) {
-  if (!path) {
-    sdFontSystem.selectBookFamilies({});
-    ensureSdFontLoaded();
-    return;
-  }
   // Writing a not-yet-cached SD font into the flash partition stalls the open for a
   // moment; advertise it. Callers (ReaderActivity::onEnter and the reader) already hold a
   // RenderLock, so the lambda must not take one. Fires only on a genuine first load.
