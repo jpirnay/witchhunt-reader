@@ -231,7 +231,7 @@ Reply: `ACT_OK`, or `ACT_ERROR:<reason>` (`no such file <path>`, `bad position <
   text after the last `@` is read as a position, and only when it has one of the two forms. A book
   under `/test/` stays out of the recent books and the reading stats (see
   [Safety notes](#safety-notes)).
-- Positions are for EPUB books, and need the full API (so do `DICT`, `FILE_TRANSFER` and the
+- Positions are for EPUB, TXT and Markdown books, and need the full API (so do `DICT`, `FILE_TRANSFER` and the
   settings tab; `USB_TRANSFER` is in every build). `@<spine>:<page>` counts from 1, exactly as `STATE` reports
   `spine=` and `page=`: `@20:12` opens the 12th page of the 20th spine item and `STATE` then says
   `spine=20/.. page=12/..`. That is the page within the spine item; the status bar counts pages in
@@ -247,7 +247,7 @@ Reply: `ACT_OK`, or `ACT_ERROR:<reason>` (`no such file <path>`, `bad position <
   | `COLD:` | the laid-out chapters (`spines/` in the book's cache folder) | lays the chapter out; index, stylesheets and images are still there |
   | `FIRST:` | all that is derived from the book, its covers too (`BookCache::clear`, as **Clear cache** in the reader menu but for the covers) | does what the first open of a book does, bar its reading state; fonts already installed in flash stay |
 
-  EPUB books and the full API only. Errors: `ACT_ERROR:COLD and FIRST are for EPUB books`, `ACT_ERROR:a book is
+  EPUB, TXT and Markdown books and the full API only. Errors: `ACT_ERROR:COLD and FIRST are for EPUB, TXT and Markdown books`, `ACT_ERROR:a book is
   open, leave it first` (`ACT:HOME`), `ACT_ERROR:busy, wait with IDLE first: <reason>`, `ACT_ERROR:could not clear
   the cache of <path>`.
 - The new screen opens on the next loop pass; wait with `CMD:IDLE` before you look at it. Opening a
