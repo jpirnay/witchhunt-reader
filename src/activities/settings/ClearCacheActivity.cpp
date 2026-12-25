@@ -133,13 +133,13 @@ void ClearCacheActivity::clearCache(const BookCache::Keep keep) {
     String itemName(name);
 
     const bool bookCache = itemName.startsWith("epub_") || itemName.startsWith("xtc_") || itemName.startsWith("txt_");
-    if (file.isDirectory() && (bookCache || itemName == "fontprev")) {
+    if (file.isDirectory() && (bookCache || itemName == "fontprev" || itemName == BookCache::kSetAsideFolder)) {
       String fullPath = "/.crosspoint/" + itemName;
       LOG_DBG("CLEAR_CACHE", "Removing cache: %s", fullPath.c_str());
 
       file.close();  // Close before attempting to delete
 
-      // The font previews are no book's: they go whatever the answer.
+      // The font previews are no book's, and what was set aside no longer is: they go whatever the answer.
       if (bookCache ? BookCache::clear(fullPath.c_str(), keep) : Storage.removeDir(fullPath.c_str())) {
         clearedCount++;
       } else {

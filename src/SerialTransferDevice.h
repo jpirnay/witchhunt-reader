@@ -44,6 +44,10 @@ class SerialTransferDevice : public serialtransfer::SerialTransferHost {
   // wedge the probe on the same non-matching window forever.
   void dropByte();
 
+  // Deletes some of what uploads and removals set aside (BookCache::Removal::SetAside), and what an earlier session
+  // left. For a loop() pass with nothing from the host: a call takes about kTidySliceMs.
+  void tidy();
+
   // True when the bytes ahead are a "CMD:" text command rather than a transfer message; see
   // serialtransfer::textCommandAhead(). The activity then reads the line with readByte().
   bool textCommandAhead() { return serialtransfer::textCommandAhead(*this); }
@@ -70,6 +74,11 @@ class SerialTransferDevice : public serialtransfer::SerialTransferHost {
   std::string uploadDestination(const std::string& name) override;
 
  private:
+  // Long enough for several files (20 ms each on the X3), as every slice first finds the folder again. A command from
+  // the host waits for the slice under way; the programs wait seconds for an answer.
+  static constexpr unsigned long kTidySliceMs = 100;
+  bool tidyDue_ = true;  // set-aside folders may be there; at first, an earlier session's
+
   bool flushCoalesceBuffer();
   void emitStatus(const char* fmt, ...);
 

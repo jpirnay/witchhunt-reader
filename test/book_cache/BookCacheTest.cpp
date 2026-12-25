@@ -1,5 +1,6 @@
 // BookCache::clear(): what a clear of a book's cache folder removes and what it leaves. Runs over a
 // real folder through the stdio storage shim.
+#include <Arduino.h>
 #include <BookCache.h>
 #include <CacheCipherFile.h>
 #include <gtest/gtest.h>
@@ -131,6 +132,52 @@ TEST_F(BookCacheTest, AFolderWithNothingToKeepGoes) {
   file("spines/0/0_00000000.bin");
   EXPECT_TRUE(BookCache::clear(dir_, BookCache::Keep::ReadingState));
   EXPECT_FALSE(fs::exists(dir_));
+}
+
+// Set aside, the folder is as clear as after a removal, and the folders wait beside it.
+TEST_F(BookCacheTest, SetAsideClearsLikeARemoval) {
+  const fs::path root = fs::path(dir_).parent_path();
+  fillLikeAReadBook();
+  file(cache_cipher::kMarkerName, "WCF1 and its salt");
+  EXPECT_TRUE(
+      BookCache::clear(dir_, BookCache::Keep::ReadingState, /*keepCovers=*/false, BookCache::Removal::SetAside));
+  EXPECT_EQ("position", read("progress.bin"));
+  EXPECT_EQ("marks", read("bookmarks.bin"));
+  EXPECT_EQ("WCF1 and its salt", read(cache_cipher::kMarkerName));
+  for (const char* derived : {"book.bin", "fingerprint.bin", "spines", "img", "thumb_400.bmp", "cover.img"}) {
+    EXPECT_FALSE(has(derived)) << derived;
+  }
+  EXPECT_TRUE(fs::exists(root / BookCache::kSetAsideFolder / "epub_12345.spines" / "0" / "html_3.bin"));
+
+  // Once more before the first was deleted, then the whole folder: each finds a name of its own.
+  fillLikeAReadBook();
+  EXPECT_TRUE(
+      BookCache::clear(dir_, BookCache::Keep::ReadingState, /*keepCovers=*/false, BookCache::Removal::SetAside));
+  EXPECT_FALSE(has("spines"));
+  EXPECT_TRUE(BookCache::clear(dir_, BookCache::Keep::Nothing, /*keepCovers=*/false, BookCache::Removal::SetAside));
+  EXPECT_FALSE(fs::exists(dir_));
+  EXPECT_TRUE(fs::exists(root / BookCache::kSetAsideFolder / "epub_12345.spines.1"));
+  EXPECT_TRUE(fs::exists(root / BookCache::kSetAsideFolder / "epub_12345" / "progress.bin"));
+
+  EXPECT_EQ(BookCache::Sweep::Done, BookCache::sweepSetAside(root.generic_string(), 50));
+  EXPECT_FALSE(fs::exists(root / BookCache::kSetAsideFolder));
+}
+
+TEST_F(BookCacheTest, ASweepStopsWhenItsTimeIsUp) {
+  const std::string root = fs::path(dir_).parent_path().generic_string();
+  for (int i = 0; i < 20; ++i) file("spines/" + std::to_string(i / 8) + "/" + std::to_string(i) + ".bin");
+  EXPECT_TRUE(BookCache::clear(dir_, BookCache::Keep::Nothing, /*keepCovers=*/false, BookCache::Removal::SetAside));
+
+  const host_clock::Ticking ticking(10);
+  int sweeps = 1;
+  while (BookCache::sweepSetAside(root, 30) == BookCache::Sweep::More && sweeps < 100) ++sweeps;
+  EXPECT_GT(sweeps, 4);
+  EXPECT_LT(sweeps, 100);
+  EXPECT_FALSE(fs::exists(fs::path(root) / BookCache::kSetAsideFolder));
+}
+
+TEST_F(BookCacheTest, NothingSetAsideIsNothingToSweep) {
+  EXPECT_EQ(BookCache::Sweep::Done, BookCache::sweepSetAside(fs::path(dir_).parent_path().generic_string(), 50));
 }
 
 TEST_F(BookCacheTest, AMissingFolderIsClearAlready) {

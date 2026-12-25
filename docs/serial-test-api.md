@@ -1179,7 +1179,10 @@ folder under `/.crosspoint/fonts` can be looked at or removed between runs, and 
 dictionaries go onto the card with `PUT`. Hidden folders can be reached; the credential stores (`wifi.json`,
 `opds.json`, `koreader.json`), a dot-named item itself (`/.crosspoint` cannot be removed or moved) and any path
 spelled with an 8.3 alias are refused (`lib/FsHelpers/ProtectedPaths.h`), but for `RMF`'s removal. Removing, replacing or moving what an
-open book is using is not guarded: do it from Home. On the USB Transfer screen a command line is at most 127 bytes.
+open book is using is not guarded: do it from Home.
+`PUT`, `RM` and `MV` change the card and nothing else, as a computer with the card in its reader does: what the reader
+keeps for a book at that path (its place, its laid-out chapters, its thumbnails) stays, where the USB Transfer screen
+clears it. For a book opened as new, remove its cache folder too, or open it with `ACT:READER:FIRST:`. On the USB Transfer screen a command line is at most 127 bytes.
 Development builds only.
 
 ### The web bundle: `WEB`

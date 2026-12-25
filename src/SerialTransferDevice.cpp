@@ -10,6 +10,7 @@
 #include <cstdarg>
 #include <ctime>
 
+#include "BookCacheReset.h"
 #include "BookRelocation.h"
 #include "RecentBooksStore.h"
 
@@ -53,6 +54,9 @@ constexpr char kBooksRoot[] = "/books";
 // its CRC checks out, so a transfer that fails leaves the book it would replace as it was. Opening
 // <path> for writing truncated that book at once, and the failure path then removed it.
 std::string uploadPartPath(const std::string& path) { return path + ".part"; }
+
+// `path` as the reader spells it, which is what it names a book's cache folder after.
+std::string cardPath(const std::string& path) { return "/" + FsHelpers::normalisePath(path); }
 
 // Recursively collect .epub paths, capped to keep RAM bounded on huge cards.
 constexpr size_t kMaxListed = 500;
@@ -98,6 +102,10 @@ void SerialTransferDevice::dropByte() {
     return;
   }
   if (logSerial.available() > 0) logSerial.read();
+}
+
+void SerialTransferDevice::tidy() {
+  if (tidyDue_) tidyDue_ = BookCache::sweepSetAside("/.crosspoint", kTidySliceMs) == BookCache::Sweep::More;
 }
 
 void SerialTransferDevice::emitStatus(const char* fmt, ...) {
@@ -224,6 +232,10 @@ void SerialTransferDevice::fileEnd(bool keep) {
     // buffer (getLastLogs) for post-hoc debugging.
     LOG_INF("SXF", "Upload %s: %u bytes in %lu ms (~%lu KB/s)", uploadPath_.c_str(),
             static_cast<unsigned>(uploadBytes_), elapsed, kbps);
+    // The host waits for the answer that follows, 10 s and more (tools/serial_transfer.py, MicroReader's Calibre
+    // plugin): the old layout is set aside, and tidy() deletes it.
+    clearBookCacheIfNeeded(cardPath(uploadPath_), BookCache::Keep::ReadingState, BookCache::Removal::SetAside);
+    tidyDue_ = true;
     const unsigned long kb = (static_cast<unsigned long>(uploadBytes_) + 1023UL) / 1024UL;
     emitStatus("Saved '%s': %lu KB in %lu.%lus (%lu KB/s)", uploadName_.c_str(), kb, elapsed / 1000UL,
                (elapsed % 1000UL) / 100UL, kbps);
@@ -343,10 +355,12 @@ std::vector<serialtransfer::BookEntry> SerialTransferDevice::listBooks() {
 }
 
 bool SerialTransferDevice::removeFile(const std::string& path) {
-  // Try a file remove first; if that fails it may be a directory (file managers
-  // empty a folder, then remove the now-empty dir), so fall back to removeDir.
-  bool ok = Storage.remove(path.c_str());
-  if (!ok) ok = Storage.removeDir(path.c_str());
+  // A file, or a folder with what is in it (file managers empty a folder, then remove it). The place and the bookmarks
+  // go with a book, or the next one uploaded under its name would open there.
+  // Never the root, which is what an empty path or "/Books/.." comes to: that is the whole card.
+  const std::string item = cardPath(path);
+  const bool ok = item != "/" && removeWithBookCaches(item, BookCache::Removal::SetAside);
+  tidyDue_ = true;
   emitStatus(ok ? "Removed '%s'" : "Remove failed: '%s'", baseName(path).c_str());
   return ok;
 }
