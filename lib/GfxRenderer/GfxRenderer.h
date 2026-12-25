@@ -118,7 +118,7 @@ class GfxRenderer {
   // inside the SdCardFont objects. Same pragmatic compromise as fontCacheManager_.
   mutable std::map<int, SdCardFont*> sdCardFonts_;
   // Scaled alias IDs (SdCardFontManager::ensureSizeAlias) and the SdCardFont behind each. Kept
-  // apart from sdCardFonts_ on purpose: the per-font maintenance loops (metadata drop/restore,
+  // apart from sdCardFonts_ on purpose: the per-font maintenance loops (kern class release,
   // cache clear, stats) walk sdCardFonts_ and must visit a font ONCE, while the per-ID lookups
   // (ensureFontReady, the prewarm scan) go through sdCardFontFor() and see both.
   mutable std::map<int, SdCardFont*> sdCardFontAliases_;
