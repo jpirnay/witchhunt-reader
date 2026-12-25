@@ -697,7 +697,7 @@ class ChapterHtmlSlimParser final : public Print {
   const BlockFontFamilies::Family* fontFamily(const uint8_t slot) const {
     return fontFamilies_ ? fontFamilies_->family(slot) : nullptr;
   }
-  // Where the characters the text's fonts lack are drawn (setBackupFont); null: nowhere.
+  // Where the characters the text's fonts lack are drawn (setBackupFonts); null: nowhere.
   std::unique_ptr<BackupFont> backupFont_;
   uint32_t effectiveFontFamily_ = 0;  // CssStyle::fontFamily of the words being flushed
   uint32_t blockFirstFamily_ = 0;
@@ -1908,9 +1908,9 @@ class ChapterHtmlSlimParser final : public Print {
   void setFontSizeLadder(const FontSizeLadder& ladder) { fontSizeLadder_ = ladder; }
   // Supplies the book's other font families (see BlockFontFamilies); none by default.
   void setFontFamilies(const BlockFontFamilies& families);
-  // Supplies the font that draws the characters the text's own fonts lack (see BackupFont): its face at the body size
-  // and its sizes; none by default. After setFontFamilies(), whose families' words it serves too, and before setup().
-  void setBackupFont(int32_t backupFontId, const FontSizeLadder& ladder);
+  // Supplies the fonts that draw the characters the text's own fonts lack (see BackupFont); none by default. After
+  // setFontFamilies(), whose families' words they serve too, and before setup().
+  void setBackupFonts(const BackupFontSet& backups);
   // Census mode (BodySize::detect), set before setup(): the parse styles the chapter as a build does and counts its
   // running text into `census` by the size each word would be set at (block size times word size, see
   // countCensusWord), and lays nothing out: no line, no page, no image, no table. A block keeps its first word only,

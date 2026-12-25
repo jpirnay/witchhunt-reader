@@ -190,8 +190,13 @@ FontInstaller::Error FontInstaller::deleteFamily(const char* familyName) {
     return Error::SD_WRITE_ERROR;
   }
 
-  if (strcmp(SETTINGS.sdFontFamilyName, familyName) == 0) {
-    SETTINGS.sdFontFamilyName[0] = '\0';
+  bool chosen = false;
+  for (char* const name : {SETTINGS.sdFontFamilyName, SETTINGS.backupFontFamilyName}) {
+    if (strcmp(name, familyName) != 0) continue;
+    name[0] = '\0';
+    chosen = true;
+  }
+  if (chosen) {
     SETTINGS.saveToFile();
     LOG_DBG("FONT", "Cleared active SD font (deleted family: %s)", familyName);
   }

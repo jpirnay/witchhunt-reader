@@ -1090,7 +1090,7 @@ class EpubReaderActivity final : public Activity {
   // The book's other font families, which makeSectionBuildParams() fills and points the params at: a build keeps
   // its params across slices, so the table lives as long as the reader.
   mutable BlockFontFamilies bookFontFamilies_;
-  mutable FontSizeLadder backupFontSizes_;  // likewise, BuildParams::backupFontSizes
+  mutable BackupFontSet backupFonts_;  // likewise, BuildParams::backupFonts
   // The size of the book's running text (BodySize), read once at open: 100 until it has been measured.
   uint8_t bookBodySizePct_ = 100;
   // Not measured yet (BodySize::read gave 0): the builds count their running text (BuildParams::measureBodySize) until

@@ -24,9 +24,16 @@ namespace {
 constexpr int kBodyFont = 14;
 constexpr int32_t kBackup = 2014;  // the built-in family at 14 pt; its sizes are 2000 + their points
 constexpr int32_t kAccent = 0x777;
+constexpr int32_t kChosen =
+    0x55500 + 29;                     // the chosen family (Backup Font), drawn natively at any size: 14 pt is 29 px
 constexpr uint32_t kMissing = 0x416;  // Ж, in every test's text; the body font lacks it, the accent font too
+constexpr uint32_t kAlef = 0x5D0;     // the chosen family has it and nothing else outside ASCII
 
-bool lacks(const int fontId, const uint32_t cp) { return (fontId == kBodyFont || fontId == kAccent) && cp == kMissing; }
+bool lacks(const int fontId, const uint32_t cp) {
+  if ((fontId & ~0xFF) == 0x55500) return cp >= 0x80 && cp != kAlef;
+  if (fontId == kBodyFont || fontId == kAccent) return cp == kMissing || cp == kAlef;
+  return cp == kAlef;
+}
 
 struct Word {
   std::string text;
@@ -37,14 +44,21 @@ struct Word {
 struct BackupFontPipeline : testing::Test {
   fs::path work;
   int books = 0;
-  FontSizeLadder sizes;
+  BackupFontSet builtIn;    // the built-in font alone, as without the setting
+  BackupFontSet chosenToo;  // the chosen family before it
 
   void SetUp() override {
     work = fs::temp_directory_path() /
            (std::string("epub_backup_font_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
+    FontSizeLadder sizes;
     for (const uint16_t pt : {12, 14, 16, 18, 20, 22, 24, 26}) sizes.addRung(2000 + pt, pt * 100 / 14);
+    builtIn.add(kBackup, sizes);
+    FontSizeLadder native;
+    native.setNative(0x55500, 29 * 64, 6, 120);
+    chosenToo.add(kChosen, native);
+    chosenToo.add(kBackup, sizes);
     GfxRenderer::lacks = lacks;
   }
   void TearDown() override {
@@ -59,10 +73,7 @@ struct BackupFontPipeline : testing::Test {
     p.lineCompression = TextScale();
     p.fontId = kBodyFont;
     p.embeddedStyle = true;
-    if (backup) {
-      p.backupFontId = kBackup;
-      p.backupFontSizes = &sizes;
-    }
+    if (backup) p.backupFonts = &builtIn;
     return p;
   }
 
@@ -189,13 +200,43 @@ TEST_F(BackupFontPipeline, TheReadingPositionsAreThoseOfTheText) {
   EXPECT_EQ(starts[0], starts[1]);
 }
 
+TEST_F(BackupFontPipeline, TheChosenFamilyDrawsWhatItHasAtTheTextsSize) {
+  Section::BuildParams p = params(false);
+  p.backupFonts = &chosenToo;
+  const auto all = words(
+      "<h2 style=\"font-size: 2em\">\u05D0</h2><p>One a\u05D0b and aЖb.</p>"
+      "<table><tr><td>\u05D0</td><td>Ж</td></tr></table>",
+      p);
+  std::vector<int32_t> alef, zhe;
+  for (const Word& word : all) {
+    if (word.text == "\u05D0") alef.push_back(word.fontId);
+    if (word.text == "Ж") zhe.push_back(word.fontId);
+  }
+  EXPECT_EQ((std::vector<int32_t>{0x55500 + 58, kChosen, kChosen}), alef);
+  EXPECT_EQ((std::vector<int32_t>{kBackup, kBackup}), zhe);
+}
+
 TEST_F(BackupFontPipeline, ABackupIsAnotherLayoutAndNoneIsTheOneThereWas) {
   const uint32_t none = Section::layoutFingerprintFor(params(false));
   Section::BuildParams p = params(false);
-  p.backupFontSizes = &sizes;  // a built-in body font: the reader points at its table all the same
+  const BackupFontSet empty;  // a built-in body font: the reader points at its table all the same
+  p.backupFonts = &empty;
   EXPECT_EQ(none, Section::layoutFingerprintFor(p));
   EXPECT_NE(none, Section::layoutFingerprintFor(params(true)));
-  p = params(true);
-  p.backupFontId = 2016;
+  BackupFontSet other;
+  other.add(2016, {});
+  p.backupFonts = &other;
   EXPECT_NE(Section::layoutFingerprintFor(params(true)), Section::layoutFingerprintFor(p));
+}
+
+TEST_F(BackupFontPipeline, AChosenFamilyIsAnotherLayoutThanWithoutItAndThanAlone) {
+  Section::BuildParams p = params(false);
+  p.backupFonts = &chosenToo;
+  EXPECT_NE(Section::layoutFingerprintFor(params(true)), Section::layoutFingerprintFor(p));
+  BackupFontSet alone;
+  alone.add(kChosen, {});
+  Section::BuildParams q = params(false);
+  q.backupFonts = &alone;
+  EXPECT_NE(Section::layoutFingerprintFor(q), Section::layoutFingerprintFor(p));
+  EXPECT_NE(Section::layoutFingerprintFor(q), Section::layoutFingerprintFor(params(false)));
 }

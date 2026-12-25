@@ -316,6 +316,13 @@ inline void buildSettings(const RowSink& emit) {
            .withDynamicOptions(fontSizeOptionCount, fontSizeOptionLabel)
            .withSubmenu(StrId::STR_MENU_READER_FONT)
            .withSelectorActivity());
+  // The .ttf/.otf family that draws the characters the family above lacks (BackupFont, discussion #1248). Stored by
+  // name, by hand (JsonSettingsIO), as that one is.
+  emit(SettingInfo::DynamicEnum(StrId::STR_BACKUP_FONT, {}, backupFontDynamicGetter, backupFontDynamicSetter,
+                                "backupFont", StrId::STR_CAT_READER)
+           .withDynamicOptions(backupFontOptionCount, backupFontOptionLabel)
+           .withSubmenu(StrId::STR_MENU_READER_FONT)
+           .withSelectorActivity());
   // Next to the size it keeps: text the book sets within 10% of its body size is drawn at that size.
   emit(SettingInfo::Toggle(StrId::STR_FONT_SIZE_NORMALIZATION, &CrossPointSettings::fontSizeNormalization,
                            "fontSizeNormalization", StrId::STR_CAT_READER)

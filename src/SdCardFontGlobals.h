@@ -88,6 +88,13 @@ void fontSizeDynamicSetter(void* ctx, uint8_t index);
 uint8_t fontSizeOptionCount(const void* ctx);
 std::string fontSizeOptionLabel(const void* ctx, uint8_t index);
 
+// The Backup Font row: option 0 is the built-in Noto Sans, the rest the card's .ttf/.otf families
+// (SdCardFontRegistry::outlineName()), stored by name (CrossPointSettings::backupFontFamilyName).
+uint8_t backupFontDynamicGetter(const void* ctx);
+void backupFontDynamicSetter(void* ctx, uint8_t value);
+uint8_t backupFontOptionCount(const void* ctx);
+std::string backupFontOptionLabel(const void* ctx, uint8_t index);
+
 // The SD family a book is drawn with, given its overrides: "" when it overrides to a built-in
 // family, its own SD override when it has one, otherwise the global choice. Points into
 // `sdFamilyOverride` or SETTINGS, so use it before either changes.

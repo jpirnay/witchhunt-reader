@@ -42,6 +42,12 @@ class EnumSelectionActivity final : public UiListActivity {
         labelOverride(labelOverride),
         overrideCount(overrideCount) {}
 
+  // A sentence shown above the options, for a setting they do not explain by themselves.
+  EnumSelectionActivity& withNote(const StrId text) {
+    note = text;
+    return *this;
+  }
+
   void onEnter() override;
 
  private:
@@ -55,6 +61,7 @@ class EnumSelectionActivity final : public UiListActivity {
   const SettingInfo& setting;
   LabelOverrideFn labelOverride;
   uint8_t overrideCount;
+  StrId note = StrId::STR_NONE_OPT;  // none
 
   std::vector<std::string> rowLabels;
   std::vector<freeink::ui::ListItem> rowItems;

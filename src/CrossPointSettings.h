@@ -533,6 +533,9 @@ class CrossPointSettings {
   uint8_t fontFamily = SERIF;
   // SD card font family name (empty = use built-in fontFamily)
   char sdFontFamilyName[32] = "";
+  // Backup Font: the .ttf/.otf family on the card that draws the characters the reading font lacks (empty: the
+  // built-in Noto Sans alone does).
+  char backupFontFamilyName[32] = "";
   // Folder name under /dictionaries (or /.dictionaries) of the StarDict
   // dictionary used for word lookup; empty means no dictionary is selected.
   // A folder NAME, not a path: DictionaryRegistry::resolveBasePath rejects

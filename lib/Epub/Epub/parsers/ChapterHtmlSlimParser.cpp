@@ -6061,7 +6061,7 @@ void ChapterHtmlSlimParser::resolveWordFont(const uint8_t slot) {
 }
 
 void ChapterHtmlSlimParser::resolveBackupFont(ParsedText& text) const {
-  if (!backupFont_ || (text.fontSlotsUsed() & (1u << BackupFont::kSlot)) == 0) return;
+  if (!backupFont_ || (text.fontSlotsUsed() >> BackupFont::slotOf(0)) == 0) return;
   // The block's size: what is left over the face it was resolved to, one of the body's sizes or of a family's
   // (scaleOf() is 1 for a face that is not the ladder's).
   const BlockStyle& bs = text.getBlockStyle();
@@ -6069,7 +6069,11 @@ void ChapterHtmlSlimParser::resolveBackupFont(ParsedText& text) const {
   for (int i = 0; fontFamilies_ && face.isOne() && i < fontFamilies_->count; ++i) {
     face = fontFamilies_->families[i].ladder.scaleOf(bs.headingFontId);
   }
-  text.setFontSlot(BackupFont::kSlot, backupFont_->at(face * bs.fontSizeMultiplier));
+  for (uint8_t n = 0; n < backupFont_->count(); ++n) {
+    if (text.fontSlotsUsed() & (1u << BackupFont::slotOf(n))) {
+      text.setFontSlot(BackupFont::slotOf(n), backupFont_->at(n, face * bs.fontSizeMultiplier));
+    }
+  }
 }
 
 void ChapterHtmlSlimParser::setBookLineHeight(const TextScale floor, const uint16_t emPx) {
@@ -7411,9 +7415,9 @@ void ChapterHtmlSlimParser::setFontFamilies(const BlockFontFamilies& families) {
   }
 }
 
-void ChapterHtmlSlimParser::setBackupFont(const int32_t backupFontId, const FontSizeLadder& ladder) {
+void ChapterHtmlSlimParser::setBackupFonts(const BackupFontSet& backups) {
   // One small object for the build. Without it the chapter is laid out as it was before there was a backup.
-  backupFont_ = makeUniqueNoThrow<BackupFont>(renderer, fontId, fontFamilies_.get(), backupFontId, ladder);
+  backupFont_ = makeUniqueNoThrow<BackupFont>(renderer, fontId, fontFamilies_.get(), backups);
   if (!backupFont_) {
     LOG_ERR("EHP", "No heap for the backup font (%u B): characters the font lacks stay missing",
             static_cast<unsigned>(sizeof(BackupFont)));
