@@ -169,10 +169,12 @@ inline bool utf8IsKana(const uint32_t cp) {
          || (cp >= 0xFF66 && cp <= 0xFF9F);  // Halfwidth Katakana
 }
 
-// Apply lightweight NFC-like normalization for Vietnamese precomposed characters and for
-// conjoining Hangul jamo (L+V -> LV, LV+T -> LVT).
-// Converts NFD sequences (base vowel + combining marks) into NFC precomposed
-// codepoints from the U+1EA0-U+1EF9 range. Safe no-op for already-NFC text.
-// Handles both canonical NFD ordering and the "natural" order produced by
-// macOS, Word, and older Vietnamese publishing tools.
+// The composed letter for a letter and the combining mark after it (a + U+0308 -> ä): the accented letters of the
+// Latin, Greek and Cyrillic alphabets and Vietnamese (kComposeTable). 0 for a pair without one.
+uint32_t utf8ComposePair(uint32_t base, uint32_t mark);
+
+// Compose what utf8ComposePair() knows, and conjoining Hangul jamo (L+V -> LV, LV+T -> LVT): text and file names in
+// NFD (every file name macOS writes) come out as the letters the fonts and dictionaries have. Text already in NFC is
+// returned as it is. Vietnamese composes from the canonical NFD order and from the "natural" one that Word and older
+// Vietnamese publishing tools write.
 std::string utf8NfcNorm(std::string s);
