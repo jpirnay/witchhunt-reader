@@ -101,6 +101,45 @@ TEST(GlyphProvider, NoGlyphAnywhereGivesAnInvalidRef) {
   EXPECT_FALSE(font.getGlyph('Z'));
 }
 
+// A mark is drawn over the letter before it: a replacement sign there would hide the letter. The letter alone still
+// reads.
+TEST(GlyphProvider, AMarkTheFontLacksIsLeftOutInsteadOfReplaced) {
+  FakeProvider provider;
+  provider.glyphs['e'] = makeGlyph(8, 9, 9 << 4);
+  provider.glyphs[kReplacement] = makeGlyph(14, 14, 15 << 4);
+  const EpdFontData data = providerOnly(&provider);
+  const EpdFont font(&data);
+
+  EXPECT_FALSE(font.getGlyph(0x0301));  // combining acute accent
+  EXPECT_FALSE(font.getGlyph(0x0323));  // combining dot below
+  EXPECT_TRUE(font.getGlyph(0x4E00));   // any other character it lacks
+
+  provider.glyphs[0x0301] = makeGlyph(4, 3, 0);
+  const EpdGlyphRef mark = font.getGlyph(0x0301);
+  ASSERT_TRUE(mark);
+  EXPECT_EQ(&provider.glyphs[0x0301], mark.sdRecord);
+}
+
+TEST(GlyphProvider, AMarkTheFontLacksDoesNotChangeTheTextsSize) {
+  FakeProvider provider;
+  provider.glyphs['A'] = makeGlyph(9, 12, 10 << 4);
+  provider.glyphs['V'] = makeGlyph(9, 12, 10 << 4);
+  provider.glyphs[kReplacement] = makeGlyph(14, 14, 15 << 4);
+  provider.kernValue = -32;  // two pixels
+  const EpdFontData data = providerOnly(&provider);
+  const EpdFont font(&data);
+
+  int width = 0;
+  int height = 0;
+  font.getTextDimensions("AV", &width, &height);
+  int markedWidth = 0;
+  int markedHeight = 0;
+  font.getTextDimensions("A\u0301V", &markedWidth, &markedHeight);
+
+  EXPECT_EQ(width, markedWidth);
+  EXPECT_EQ(height, markedHeight);
+}
+
 TEST(GlyphProvider, KerningAsksTheProviderWhenTheFontHasNoKernTables) {
   FakeProvider provider;
   provider.kernValue = -3;
