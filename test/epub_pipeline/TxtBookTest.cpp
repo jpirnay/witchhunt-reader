@@ -15,7 +15,7 @@
 #include "Epub.h"
 #include "Epub/BookSearch.h"
 #include "Epub/Section.h"
-#include "Epub/TxtBook.h"
+#include "Epub/TextBook.h"
 #include "GfxRenderer.h"
 #include "LogObserver.h"
 

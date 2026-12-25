@@ -34,7 +34,7 @@
 #include "Page.h"
 #include "PagePreview.h"
 #include "ShapingHeapCheck.h"
-#include "TxtBook.h"
+#include "TextBook.h"
 #include "TypographyProfile.h"
 #include "blocks/ImageBlock.h"  // image_scratch: pass-wide decode arena
 #include "hyphenation/Hyphenator.h"
@@ -1349,7 +1349,7 @@ struct Section::BuildState {
   std::unique_ptr<ZipFile> zip;
   std::unique_ptr<ZipFile::EntryReader> reader;
   // Phase (a) of a TXT: the chapter's HTML written from its text, where a ZIP entry would be inflated.
-  std::unique_ptr<TxtBook::SpineWriter> txtWriter;
+  std::unique_ptr<TextBook::SpineWriter> txtWriter;
   // Raw view of the feed buffer, backed by the build arena. Managed exclusively
   // through the lifecycle methods below.
   uint8_t* chunkBuf = nullptr;
@@ -1574,14 +1574,14 @@ bool Section::expandsNotes(const BuildState& st) const {
 bool Section::isWholeHtml(FsFile& html, size_t& size) const {
   if (epub->txtBook() == nullptr) return size > 0 && html.size() == size;
   // The HTML of a TXT is as long as it comes out; until here `size` was its text's length.
-  if (!TxtBook::isWholeDocument(html)) return false;
+  if (!TextBook::isWholeDocument(html)) return false;
   size = html.size();
   return true;
 }
 
 bool Section::beginTxtHtml(BuildState& st) {
   txt_source::Range range;
-  st.txtWriter = makeUniqueNoThrow<TxtBook::SpineWriter>();
+  st.txtWriter = makeUniqueNoThrow<TextBook::SpineWriter>();
   if (st.txtWriter && txt_source::parseHref(st.localPath, range) &&
       Storage.openFileForWrite("SCT", st.tempPath, st.tempFile) &&
       st.txtWriter->begin(*epub->txtBook(), range, st.tempFile)) {

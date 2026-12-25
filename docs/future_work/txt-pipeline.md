@@ -1,6 +1,6 @@
 # TXT on the EPUB pipeline
 
-Status: decided 2026-11-06. Steps 1 to 3 are done: a `.txt` is a book of the EPUB reader (`lib/Epub/Epub/TxtBook.h`,
+Status: decided 2026-11-06. Steps 1 to 3 are done: a `.txt` is a book of the EPUB reader (`lib/Epub/Epub/TextBook.h`,
 `lib/Txt`, `src/TxtStateMigration.h`). Open: the [converter](#converter) and the points under [Open](#open). Code
 references are by symbol.
 
@@ -24,7 +24,7 @@ Both are MIT.
 
 ### First open: one scan
 
-`Epub::load` runs a scan (`TxtBook::index`) where a ZIP book parses its OPF: one sequential pass, in fixed
+`Epub::load` runs a scan (`TextBook::index`) where a ZIP book parses its OPF: one sequential pass, in fixed
 chunks, no per-line allocation. It does five things at once:
 1. checks the UTF-8 and counts bad sequences;
 2. finds headings and chooses the spine boundaries;
@@ -55,7 +55,7 @@ wait behind the whole novel's layout for everything past its first page (shown m
   with the same string in the TOC, so the existing href pass matches TOC to spine and `book.bin` keeps its format.
   Of `SpineEntry`'s `zip*` fields only the size is set. `getSpineItemStat` is false for a TXT.
 - **Many spines are fine:** King's Avatar has 1,732, and `spines/<n / 32>/` was built for that. The limit is 8,000
-  (`kMaxSpines` in `TxtBook.cpp`), for the heap `buildBookBin` takes on the C3; the last one holds the rest of the text.
+  (`kMaxSpines` in `TextBook.cpp`), for the heap `buildBookBin` takes on the C3; the last one holds the rest of the text.
 - **No headings at all:** size-cut spines and one TOC entry, the title. From eight spines on (about 450 KB) the reader's
   fallback for a TOC that names too little lists them as "Section N", unless it is switched off.
 
@@ -149,14 +149,14 @@ Markdown's alone; a custom TXT size is not carried over.
 
 ### `Epub` and `BookMetadataCache`
 
-`Epub::format()` tells, and `Epub` hands every read of a TXT to one class, `TxtBook`. Nothing opens the file as an archive
+`Epub::format()` tells, and `Epub` hands every read of a TXT to one class, `TextBook`. Nothing opens the file as an archive
 (`TxtBookTest` fails on any line `ZipFile` logs):
 
 | Where | TXT |
 |---|---|
-| `load` | `TxtBook::index()`; an empty CSS cache, without which every open would count as the first |
+| `load` | `TextBook::index()`; an empty CSS cache, without which every open would count as the first |
 | `loadForMetadata`, `loadForCover` | the file name; no cover (`Txt` finds the picture beside the file) |
-| `computeZipFingerprint`, `fingerprint.bin` | size, FAT modify stamp and `kVersion` in `TxtBook.cpp`; the paragraph shape is kept beside it |
+| `computeZipFingerprint`, `fingerprint.bin` | size, FAT modify stamp and `kVersion` in `TextBook.cpp`; the paragraph shape is kept beside it |
 | `readSpineItemToStream`, `readItemContentsToStream` | the HTML writer over the range |
 | `getSpineItemInflatedSize`, `getItemSize` | the range's length, marked as not exact |
 | `buildBookBin` | sizes from the hrefs |
@@ -168,7 +168,7 @@ Markdown's alone; a custom TXT size is not carried over.
 ### The section build reads the HTML
 
 `Section::runBuildParse` writes the spine's text to a file on the card first (phase (a)): for a TXT,
-`TxtBook::SpineWriter` in slices, with no inflate ring. The parser then reads that file (phase (b)) as an EPUB's. It is
+`TextBook::SpineWriter` in slices, with no inflate ring. The parser then reads that file (phase (b)) as an EPUB's. It is
 kept as the spine's HTML cache, and reused while it ends as the writer ends every document: how long the HTML is, is
 known only once it is written.
 

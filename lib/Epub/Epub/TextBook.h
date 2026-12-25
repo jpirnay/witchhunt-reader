@@ -17,9 +17,9 @@
 // range of its bytes, written as HTML when asked for. Nothing here opens a ZIP.
 //
 // The idea is crosspoint-reader's PR #3704 (Phạm Bình An, Uri Tauber), which makes one spine of the whole file.
-class TxtBook {
+class TextBook {
  public:
-  TxtBook(std::string path, std::string cachePath) : path_(std::move(path)), cachePath_(std::move(cachePath)) {}
+  TextBook(std::string path, std::string cachePath) : path_(std::move(path)), cachePath_(std::move(cachePath)) {}
 
   // The file name without its folder and extension: a TXT names itself no other way.
   static std::string titleOf(const std::string& path);
@@ -44,7 +44,7 @@ class TxtBook {
   class SpineWriter {
    public:
     // False when the file or memory is not to be had; logged.
-    bool begin(const TxtBook& book, const txt_source::Range& range, Print& out);
+    bool begin(const TextBook& book, const txt_source::Range& range, Print& out);
     // Reads up to `size` bytes of the text into `buffer` and writes what they make. False on an error; logged.
     bool step(uint8_t* buffer, size_t size, bool* done);
     // step() without the end of the document, for the count alone.

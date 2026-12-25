@@ -2,7 +2,7 @@
 
 #include <Epub.h>
 #include <Epub/Section.h>
-#include <Epub/TxtBook.h>
+#include <Epub/TextBook.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <RecordFile.h>

@@ -1,4 +1,4 @@
-#include "TxtBook.h"
+#include "TextBook.h"
 
 #include <BufferedFileIO.h>
 #include <FsHelpers.h>
@@ -148,7 +148,7 @@ bool writeToc(const std::string& titlesPath, BookMetadataCache& cache, const Ind
 }  // namespace
 
 // Tells another file on the same path from the one the cache was built from: size, modify stamp and kVersion.
-bool TxtBook::fingerprint(uint64_t* out) const {
+bool TextBook::fingerprint(uint64_t* out) const {
   FsFile file;
   if (!Storage.openFileForRead("TXS", path_, file)) return false;
   uint16_t date = 0;
@@ -160,7 +160,7 @@ bool TxtBook::fingerprint(uint64_t* out) const {
   return true;
 }
 
-bool TxtBook::cacheIsCurrent() {
+bool TextBook::cacheIsCurrent() {
   // A plain open: openFileForRead logs the miss of a first open.
   FsFile file = Storage.open((cachePath_ + kRecordFile).c_str());
   if (!file) return false;
@@ -179,7 +179,7 @@ bool TxtBook::cacheIsCurrent() {
   return true;
 }
 
-bool TxtBook::writeRecord() const {
+bool TextBook::writeRecord() const {
   uint64_t now = 0;
   if (!fingerprint(&now)) return false;
   uint8_t record[kRecordBytes];
@@ -195,8 +195,8 @@ bool TxtBook::writeRecord() const {
   return false;
 }
 
-bool TxtBook::index(BookMetadataCache& cache, BuildArena* scratch, void (*progress)(void* ctx, uint8_t percent),
-                    void* progressCtx) {
+bool TextBook::index(BookMetadataCache& cache, BuildArena* scratch, void (*progress)(void* ctx, uint8_t percent),
+                     void* progressCtx) {
   const uint32_t start = millis();
   BookMetadataCache::BookMetadata metadata;
   if (!cache.beginWrite()) return false;
@@ -216,21 +216,21 @@ bool TxtBook::index(BookMetadataCache& cache, BuildArena* scratch, void (*progre
   return built;
 }
 
-std::string TxtBook::titleOf(const std::string& path) {
+std::string TextBook::titleOf(const std::string& path) {
   std::string name = path.substr(path.rfind('/') + 1);
   if (FsHelpers::hasTxtExtension(name)) name.resize(name.size() - 4);
   return name;
 }
 
-bool TxtBook::isNotUtf8(const TxtScanResult& counted, const uint32_t bytes) {
+bool TextBook::isNotUtf8(const TxtScanResult& counted, const uint32_t bytes) {
   // Measured 2026-12-23, bad sequences to bytes: GBK, Big5, Shift-JIS, EUC-JP, cp949 and cp1251 text 52% to 84%,
   // UTF-16 Chinese with no BOM 29%, which has 2.6% NUL bytes too. Dense French in cp1252 has 20%, and is worth opening:
   // only its accents are lost.
   return counted.utf16Bom || uint64_t{counted.nulBytes} * 100 > bytes || uint64_t{counted.badSequences} * 4 > bytes;
 }
 
-TxtBook::Scanned TxtBook::scan(BookMetadataCache& cache, BookMetadataCache::BookMetadata& metadata, BuildArena* scratch,
-                               void (*progress)(void* ctx, uint8_t percent), void* progressCtx) {
+TextBook::Scanned TextBook::scan(BookMetadataCache& cache, BookMetadataCache::BookMetadata& metadata,
+                                 BuildArena* scratch, void (*progress)(void* ctx, uint8_t percent), void* progressCtx) {
   const auto buffer = makeUniqueNoThrow<uint8_t[]>(kReadBytes);
   FsFile file;
   if (!buffer || !Storage.openFileForRead("TXS", path_, file)) {
@@ -287,7 +287,7 @@ TxtBook::Scanned TxtBook::scan(BookMetadataCache& cache, BookMetadataCache::Book
   return ok ? Scanned::Ok : Scanned::Failed;
 }
 
-bool TxtBook::SpineWriter::begin(const TxtBook& book, const Range& range, Print& out) {
+bool TextBook::SpineWriter::begin(const TextBook& book, const Range& range, Print& out) {
   if (!Storage.openFileForRead("TXS", book.path_, file_) || !file_.seek(range.begin)) {
     LOG_ERR("TXS", "Cannot read %s at %u", book.path_.c_str(), static_cast<unsigned>(range.begin));
     return false;
@@ -301,7 +301,7 @@ bool TxtBook::SpineWriter::begin(const TxtBook& book, const Range& range, Print&
   return true;
 }
 
-bool TxtBook::SpineWriter::read(uint8_t* buffer, const size_t size, bool* done) {
+bool TextBook::SpineWriter::read(uint8_t* buffer, const size_t size, bool* done) {
   if (left_ > 0) {
     const int got = file_.read(buffer, std::min<size_t>(size, left_));
     if (got <= 0) {
@@ -315,18 +315,18 @@ bool TxtBook::SpineWriter::read(uint8_t* buffer, const size_t size, bool* done) 
   return true;
 }
 
-bool TxtBook::SpineWriter::step(uint8_t* buffer, const size_t size, bool* done) {
+bool TextBook::SpineWriter::step(uint8_t* buffer, const size_t size, bool* done) {
   return read(buffer, size, done) && (!*done || writer_->finish());
 }
 
-bool TxtBook::itemSize(const std::string& href, size_t* size) {
+bool TextBook::itemSize(const std::string& href, size_t* size) {
   Range range;
   if (!parseHref(href, range)) return false;
   *size = range.end - range.begin;
   return true;
 }
 
-bool TxtBook::writeItem(const std::string& href, Print& out, const bool* stop, const size_t textCap) const {
+bool TextBook::writeItem(const std::string& href, Print& out, const bool* stop, const size_t textCap) const {
   Range range;
   if (!parseHref(href, range)) return false;
   if (textCap != 0 && textCap < range.end - range.begin) range.end = range.begin + static_cast<uint32_t>(textCap);
@@ -341,7 +341,7 @@ bool TxtBook::writeItem(const std::string& href, Print& out, const bool* stop, c
   return true;
 }
 
-bool TxtBook::visibleBytes(const Range& range, uint32_t* out) const {
+bool TextBook::visibleBytes(const Range& range, uint32_t* out) const {
   class Nowhere final : public Print {
    public:
     size_t write(uint8_t) override { return 1; }
@@ -359,12 +359,12 @@ bool TxtBook::visibleBytes(const Range& range, uint32_t* out) const {
   return true;
 }
 
-uint32_t TxtBook::fileSize() const {
+uint32_t TextBook::fileSize() const {
   FsFile file;
   return Storage.openFileForRead("TXS", path_, file) ? static_cast<uint32_t>(file.size()) : 0;
 }
 
-bool TxtBook::isWholeDocument(FsFile& file) {
+bool TextBook::isWholeDocument(FsFile& file) {
   char end[kTextHtmlEnd.size()];
   const size_t size = file.size();
   const bool whole = size > sizeof(end) && file.seek(size - sizeof(end)) &&
