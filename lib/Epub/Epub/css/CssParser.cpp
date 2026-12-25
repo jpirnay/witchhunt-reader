@@ -648,9 +648,8 @@ CssFontWeight CssParser::interpretFontWeight(const std::string_view v) {
   if (v == "bold" || v == "bolder") return CssFontWeight::Bold;
   if (v == "normal" || v == "lighter") return CssFontWeight::Normal;
 
-  // Numeric values: 100-900
-  // CSS spec: 400 = normal, 700 = bold
-  // We use: 0-400 = normal, 700+ = bold, 500-600 = normal (conservative)
+  // Numeric values: 100-900, 400 being normal and 700 bold. There is a regular and a bold face to set them in, and CSS
+  // takes the bold one for a weight above 500 (CSS Fonts 4, font matching).
   // Parsed digit-by-digit rather than via strtol so no NUL-terminated copy is needed; the
   // range is 3 digits, so overflow is not a concern once the length is bounded.
   if (v.empty() || v.size() > 4) return CssFontWeight::Normal;
@@ -659,7 +658,7 @@ CssFontWeight CssParser::interpretFontWeight(const std::string_view v) {
     if (c < '0' || c > '9') return CssFontWeight::Normal;  // not a pure number (e.g. "inherit")
     numericWeight = numericWeight * 10 + (c - '0');
   }
-  return numericWeight >= 700 ? CssFontWeight::Bold : CssFontWeight::Normal;
+  return numericWeight > 500 ? CssFontWeight::Bold : CssFontWeight::Normal;
 }
 
 std::optional<uint8_t> CssParser::parseTextEmphasisStyle(const std::string_view value) {
