@@ -10,14 +10,15 @@
 
 TEST(CssGapsListStyle, ShorthandNone) {
   const CssStyle style = CssParser::parseInlineStyle("list-style: none");
-  ASSERT_TRUE(style.hasListStyleNone());
-  ASSERT_TRUE(style.listStyleNone);
+  ASSERT_TRUE(style.hasListStyle());
+  ASSERT_EQ(style.listStyle, CssListStyle::None);
 }
 
 TEST(CssGapsListStyle, TypeDiscIsNotNone) {
   const CssStyle style = CssParser::parseInlineStyle("list-style-type: disc");
-  // disc is the default — either not set or explicitly false
-  ASSERT_FALSE(style.hasListStyleNone() && style.listStyleNone);
+  // Kept as a set property: it brings the marker back where a weaker rule took it off.
+  ASSERT_TRUE(style.hasListStyle());
+  ASSERT_EQ(style.listStyle, CssListStyle::Disc);
 }
 
 // ============================================================================

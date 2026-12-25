@@ -443,6 +443,88 @@ static bool isQuotationMark(const uint32_t cp) {
   }
 }
 
+// Reads an attribute that holds a whole number, as HTML does: digits after an optional sign, whatever follows them.
+// False, and `out` as it was, without one or past nine digits.
+bool readIntAttribute(const char* value, int& out) {
+  if (value == nullptr) return false;
+  char* end = nullptr;
+  const long number = strtol(value, &end, 10);
+  if (end == value || number < -999999999L || number > 999999999L) return false;
+  out = static_cast<int>(number);
+  return true;
+}
+
+// The style an <ol type> asks for; numbers without one.
+CssListStyle listStyleOfTypeAttribute(const char* type) {
+  if (type == nullptr || type[0] == '\0' || type[1] != '\0') return CssListStyle::Decimal;
+  switch (type[0]) {
+    case 'a':
+      return CssListStyle::LowerAlpha;
+    case 'A':
+      return CssListStyle::UpperAlpha;
+    case 'i':
+      return CssListStyle::LowerRoman;
+    case 'I':
+      return CssListStyle::UpperRoman;
+    default:
+      return CssListStyle::Decimal;
+  }
+}
+
+// Writes `number` in letters (1 a, 26 z, 27 aa) from `first`, 'a' or 'A', and a full stop. `number` is above 0.
+void formatLetters(char* out, const size_t size, const char first, int number) {
+  char letters[8];  // seven letters go past a counter's nine digits
+  size_t at = sizeof(letters);
+  letters[--at] = '\0';
+  for (; number > 0 && at > 0; number = (number - 1) / 26) letters[--at] = static_cast<char>(first + (number - 1) % 26);
+  snprintf(out, size, "%s.", letters + at);
+}
+
+// Writes `number`, 1 to 3999, in Roman numerals and a full stop.
+void formatRoman(char* out, const size_t size, const bool upper, int number) {
+  struct Numeral {
+    uint16_t value;
+    char letters[3];
+  };
+  static constexpr Numeral kNumerals[] = {{1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"},
+                                          {90, "xc"},  {50, "l"},   {40, "xl"}, {10, "x"},   {9, "ix"},
+                                          {5, "v"},    {4, "iv"},   {1, "i"}};
+  size_t at = 0;
+  for (const Numeral& numeral : kNumerals) {
+    for (; number >= numeral.value; number -= numeral.value) {
+      for (const char* c = numeral.letters; *c != '\0' && at + 2 < size; ++c) {
+        out[at++] = upper ? static_cast<char>(*c - 'a' + 'A') : *c;
+      }
+    }
+  }
+  out[at++] = '.';
+  out[at] = '\0';
+}
+
+// The marker of the item numbered `number`; empty for none. A number that letters or Roman numerals cannot write is
+// written in digits, as CSS has it.
+void formatListMarker(char* out, const size_t size, const CssListStyle style, const int number) {
+  switch (style) {
+    case CssListStyle::None:
+      out[0] = '\0';
+      return;
+    case CssListStyle::Disc:
+      snprintf(out, size, "\xe2\x80\xa2");
+      return;
+    case CssListStyle::LowerAlpha:
+    case CssListStyle::UpperAlpha:
+      if (number < 1) break;
+      return formatLetters(out, size, style == CssListStyle::UpperAlpha ? 'A' : 'a', number);
+    case CssListStyle::LowerRoman:
+    case CssListStyle::UpperRoman:
+      if (number < 1 || number > 3999) break;
+      return formatRoman(out, size, style == CssListStyle::UpperRoman, number);
+    case CssListStyle::Decimal:
+      break;
+  }
+  snprintf(out, size, "%d.", number);
+}
+
 // Length in bytes of the Default_Ignorable UTF-8 sequence starting at s[i], or 0 if there
 // isn't one. They encode as 2 bytes (U+034F, U+061C), 3 bytes, or, from U+E0000 on, 4 bytes that start F3 A0.
 //
@@ -4209,20 +4291,17 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
 
   const bool isList = strcmp(name, "ul") == 0 || strcmp(name, "ol") == 0;
   if (isList) {
-    int startCounter = 0;
+    ListEntry list;
+    list.depth = self->depth;
     if (name[0] == 'o') {
-      const char* startAttr = getAttribute(atts, "start");
-      if (startAttr) {
-        int v = atoi(startAttr);
-        if (v > 0) startCounter = v - 1;  // counter is pre-incremented on each <li>
-      }
-      // Open at a resumed page's start: its items before the page count on.
-      if (self->resume_ && self->resumedTags_ > 0) startCounter += self->resume_->tags[self->resumedTags_ - 1].items;
+      list.style = listStyleOfTypeAttribute(getAttribute(atts, "type"));
+      int start = 0;
+      if (readIntAttribute(getAttribute(atts, "start"), start)) list.counter = start - 1;  // each <li> counts first
     }
-    if (!self->pushOrStop(self->listStack, ListEntry{self->depth, name[0] == 'o', startCounter, cssStyle.listStyleNone},
-                          "the list stack")) {
-      return;
-    }
+    if (cssStyle.hasListStyle()) list.style = cssStyle.listStyle;
+    // Open at a resumed page's start: its items before the page count on.
+    if (self->resume_ && self->resumedTags_ > 0) list.counter += self->resume_->tags[self->resumedTags_ - 1].items;
+    if (!self->pushOrStop(self->listStack, list, "the list stack")) return;
   }
 
   const int emSize = self->renderer.getFontAscenderSize(self->fontId);
@@ -4485,22 +4564,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
 
       if (strcmp(name, "li") == 0) {
         if (!self->listStack.empty()) {
-          if (self->listStack.back().isOrdered) {
-            const char* valueAttr = getAttribute(atts, "value");
-            if (valueAttr) {
-              int v = atoi(valueAttr);
-              if (v > 0) self->listStack.back().counter = v - 1;
-            }
-            self->listStack.back().counter += 1;
-          }
-          if (!self->listStack.back().suppressMarker) {
-            char* marker = self->pendingListMarker_;
-            if (self->listStack.back().isOrdered) {
-              snprintf(marker, sizeof(self->pendingListMarker_), "%d.", self->listStack.back().counter);
-            } else {
-              strcpy(marker, "\xe2\x80\xa2");
-            }
-          }
+          ListEntry& list = self->listStack.back();
+          if (!readIntAttribute(getAttribute(atts, "value"), list.counter)) list.counter += 1;
+          formatListMarker(self->pendingListMarker_, sizeof(self->pendingListMarker_),
+                           cssStyle.hasListStyle() ? cssStyle.listStyle : list.style, list.counter);
         }
       }
     }

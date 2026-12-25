@@ -104,7 +104,8 @@ constexpr size_t CSS_LENGTH_BYTES = sizeof(int32_t) + sizeof(uint8_t);
 // Layout: 4 enum bytes + 11 lengths + display byte + definedBits uint16 + 3 vertAlign bytes (value, defined and
 //         percent flags, the length; v35) + cssFloat byte
 //         + smallCaps byte (bit 2 = text-emphasis defined, bits 3-6 = its mark; v31) + fontSizeMultiplier u32 +
-//         fontSize flags byte + block flags byte (listStyleNone / pageBreakBefore / pageBreakAfter value+defined pairs)
+//         fontSize flags byte + block flags byte (list-style-type / pageBreakBefore / pageBreakAfter value+defined
+//         pairs; the list-style-type's upper two bits are bits 6-7; v40)
 //         + visibility flags byte (colorTransparent / opacityZero / visibilityHidden value+defined pairs; v19)
 //         + fontFamily hash (uint32; defined is bit 2 of the font-size flags byte; v28)
 //         + line-height in ems (u32; defined is bit 3 of the font-size flags byte; v30; text-transform is bits 4-6
@@ -1364,6 +1365,43 @@ int interpretPageBreak(const std::string_view v) {
   if (v == "auto" || v == "avoid" || v == "avoid-page") return 0;
   return -1;
 }
+
+// Reads a list-style-type out of `value`, which may be the list-style shorthand: its type among its position and image.
+// `none` there is the type's unless another word is. False when it names no type drawn here: the element keeps its own.
+bool interpretListStyle(std::string_view value, CssListStyle& out) {
+  struct Name {
+    std::string_view name;
+    CssListStyle style;
+  };
+  static constexpr Name kNames[] = {
+      {"disc", CssListStyle::Disc},
+      {"circle", CssListStyle::Disc},
+      {"square", CssListStyle::Disc},
+      {"decimal", CssListStyle::Decimal},
+      {"decimal-leading-zero", CssListStyle::Decimal},
+      {"lower-alpha", CssListStyle::LowerAlpha},
+      {"lower-latin", CssListStyle::LowerAlpha},
+      {"upper-alpha", CssListStyle::UpperAlpha},
+      {"upper-latin", CssListStyle::UpperAlpha},
+      {"lower-roman", CssListStyle::LowerRoman},
+      {"upper-roman", CssListStyle::UpperRoman},
+  };
+  bool none = false;
+  while (!value.empty()) {
+    const size_t end = std::min(value.find(' '), value.size());
+    const std::string_view word = value.substr(0, end);
+    for (const Name& known : kNames) {
+      if (word == known.name) {
+        out = known.style;
+        return true;
+      }
+    }
+    if (word == "none") none = true;
+    value.remove_prefix(std::min(end + 1, value.size()));
+  }
+  if (none) out = CssListStyle::None;
+  return none;
+}
 }  // namespace
 
 void CssParser::parseDeclarationIntoStyle(const std::string_view decl, CssStyle& style, std::string& propNameBuf,
@@ -1640,11 +1678,7 @@ void CssParser::parseDeclarationIntoStyle(const std::string_view decl, CssStyle&
       style.defined.cssFloat = 1;
     }
   } else if (propNameBuf == "list-style-type" || propNameBuf == "list-style") {
-    const std::string_view val = propValueBuf;
-    if (val == "none") {
-      style.listStyleNone = true;
-      style.defined.listStyleNone = 1;
-    }
+    if (interpretListStyle(propValueBuf, style.listStyle)) style.defined.listStyle = 1;
   } else if (propNameBuf == "page-break-before" || propNameBuf == "break-before") {
     const int forced = interpretPageBreak(propValueBuf);
     if (forced >= 0) {
@@ -2512,13 +2546,14 @@ uint16_t packFlow(const CssStyle& s) {
 }
 
 // The rule pool's vertical-align byte (compressStyle, extra bit 7): vertical-align's third bit, whether its length is
-// a percentage, whether the length's byte follows, and text-transform. The flow word is full (packFlow, and bit 15 for
-// initial-letter). The rule cache's payload stores vertical-align in bytes of its own.
+// a percentage, whether the length's byte follows, text-transform and part of list-style-type. The flow word is full
+// (packFlow, and bit 15 for initial-letter). The rule cache's payload stores vertical-align in bytes of its own.
 constexpr uint8_t kPoolVerticalAlignBit = 0x01;
 constexpr uint8_t kPoolVerticalAlignPercent = 0x02;
 constexpr uint8_t kPoolVerticalAlignShift = 0x04;
-// And text-transform, three bits from this one up.
+// And text-transform, three bits from this one up; then the upper two of list-style-type.
 constexpr unsigned kPoolTextTransformShift = 3;
+constexpr unsigned kPoolListStyleShift = 6;
 
 void unpackFlow(const uint16_t flow, CssStyle& s) {
   s.writingMode = static_cast<CssWritingMode>(flow & 3u);
@@ -2667,8 +2702,8 @@ bool CssParser::decodeCssStylePayload(const uint8_t* const bytes, CssStyle& styl
   if (!get(&blockFlags, 1)) {
     return false;
   }
-  style.listStyleNone = (blockFlags & 0x01) != 0;
-  style.defined.listStyleNone = (blockFlags & 0x02) != 0 ? 1 : 0;
+  style.listStyle = static_cast<CssListStyle>((blockFlags & 0x01) | ((blockFlags >> 5) & 0x06));
+  style.defined.listStyle = (blockFlags & 0x02) != 0 ? 1 : 0;
   style.pageBreakBefore = (blockFlags & 0x04) != 0;
   style.defined.pageBreakBefore = (blockFlags & 0x08) != 0 ? 1 : 0;
   style.pageBreakAfter = (blockFlags & 0x10) != 0;
@@ -2774,8 +2809,10 @@ size_t CssParser::encodeCssStylePayload(const CssStyle& style, uint8_t* const pa
                                 (style.defined.lineHeight ? 0x8 : 0x0) |
                                 static_cast<uint8_t>(static_cast<unsigned>(style.textTransform) << 4);
   put8(fontSizeFlags);
-  // Block flags byte: value/defined pairs, same convention as smallCaps above.
-  const uint8_t blockFlags = (style.listStyleNone ? 0x01 : 0x00) | (style.defined.listStyleNone ? 0x02 : 0x00) |
+  // Block flags byte: value/defined pairs, same convention as smallCaps above; the list-style-type's upper two bits
+  // take the last two.
+  const auto listStyle = static_cast<uint8_t>(style.listStyle);
+  const uint8_t blockFlags = (listStyle & 0x01) | ((listStyle & 0x06) << 5) | (style.defined.listStyle ? 0x02 : 0x00) |
                              (style.pageBreakBefore ? 0x04 : 0x00) | (style.defined.pageBreakBefore ? 0x08 : 0x00) |
                              (style.pageBreakAfter ? 0x10 : 0x00) | (style.defined.pageBreakAfter ? 0x20 : 0x00);
   put8(blockFlags);
@@ -3187,7 +3224,7 @@ static uint32_t packDefinedMask(const CssPropertyFlags& d) {
   return (d.textAlign << 0) | (d.fontStyle << 1) | (d.fontWeight << 2) | (d.textDecoration << 3) | (d.textIndent << 4) |
          (d.marginTop << 5) | (d.marginBottom << 6) | (d.marginLeft << 7) | (d.marginRight << 8) | (d.paddingTop << 9) |
          (d.paddingBottom << 10) | (d.paddingLeft << 11) | (d.paddingRight << 12) | (d.imageHeight << 13) |
-         (d.imageWidth << 14) | (d.display << 15) | (d.verticalAlign << 16) | (d.listStyleNone << 17) |
+         (d.imageWidth << 14) | (d.display << 15) | (d.verticalAlign << 16) | (d.listStyle << 17) |
          (d.pageBreakBefore << 18) | (d.pageBreakAfter << 19) | (d.lineHeight << 20) | (d.fontSizeMultiplier << 21) |
          (d.cssFloat << 22) | (d.smallCaps << 23) | (d.colorTransparent << 24) | (d.opacityZero << 25) |
          (d.visibilityHidden << 26);
@@ -3223,6 +3260,9 @@ static size_t compressStyle(const CssStyle& s, uint8_t* out) {
     if (s.verticalAlignShift != 0) verticalAlignByte |= kPoolVerticalAlignShift;
   }
   verticalAlignByte |= static_cast<uint8_t>(static_cast<unsigned>(s.textTransform) << kPoolTextTransformShift);
+  if (s.defined.listStyle) {
+    verticalAlignByte |= static_cast<uint8_t>((static_cast<unsigned>(s.listStyle) >> 1) << kPoolListStyleShift);
+  }
   if (flow != 0) extra |= 0x10;
   if (s.defined.textEmphasis) extra |= 0x20;
   if (s.box.any()) extra |= 0x40;
@@ -3238,7 +3278,7 @@ static size_t compressStyle(const CssStyle& s, uint8_t* out) {
   if (d.textDecoration) enums |= static_cast<uint16_t>((static_cast<unsigned>(s.textDecoration) & 3u) << 5);
   if (d.display) enums |= static_cast<uint16_t>((static_cast<unsigned>(s.display) & 1u) << 7);
   if (d.verticalAlign) enums |= static_cast<uint16_t>((static_cast<unsigned>(s.verticalAlign) & 3u) << 8);
-  if (d.listStyleNone) enums |= static_cast<uint16_t>((s.listStyleNone ? 1u : 0u) << 10);
+  if (d.listStyle) enums |= static_cast<uint16_t>((static_cast<unsigned>(s.listStyle) & 1u) << 10);
   if (d.pageBreakBefore) enums |= static_cast<uint16_t>((s.pageBreakBefore ? 1u : 0u) << 11);
   if (d.pageBreakAfter) enums |= static_cast<uint16_t>((s.pageBreakAfter ? 1u : 0u) << 12);
   if (d.cssFloat) enums |= static_cast<uint16_t>((static_cast<unsigned>(s.cssFloat) & 3u) << 13);
@@ -3341,7 +3381,7 @@ static void decompressStyle(const uint8_t* in, CssStyle& out) {
   d.imageWidth = isDefined(14);
   d.display = isDefined(15);
   d.verticalAlign = isDefined(16);
-  d.listStyleNone = isDefined(17);
+  d.listStyle = isDefined(17);
   d.pageBreakBefore = isDefined(18);
   d.pageBreakAfter = isDefined(19);
   d.lineHeight = isDefined(20);
@@ -3371,7 +3411,10 @@ static void decompressStyle(const uint8_t* in, CssStyle& out) {
     out.verticalAlignShift = verticalAlignShift;
     out.verticalAlignPercent = (verticalAlignByte & kPoolVerticalAlignPercent) != 0;
   }
-  if (d.listStyleNone) out.listStyleNone = ((enums >> 10) & 1u) != 0;
+  if (d.listStyle) {
+    out.listStyle =
+        static_cast<CssListStyle>(((enums >> 10) & 1u) | (((verticalAlignByte >> kPoolListStyleShift) & 3u) << 1));
+  }
   if (d.pageBreakBefore) out.pageBreakBefore = ((enums >> 11) & 1u) != 0;
   if (d.pageBreakAfter) out.pageBreakAfter = ((enums >> 12) & 1u) != 0;
   if (d.cssFloat) out.cssFloat = static_cast<CssFloat>((enums >> 13) & 3u);

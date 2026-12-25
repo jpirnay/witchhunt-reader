@@ -913,16 +913,15 @@ class ChapterHtmlSlimParser final : public Print {
   bool tableRowsWait() const { return currentTable && !currentTable->packer.rows.empty(); }
 
   struct ListEntry {
-    int depth;
-    bool isOrdered;
-    int counter;
-    bool suppressMarker = false;  // true when list-style-type: none
+    int depth = 0;
+    int counter = 0;                          // the last item's number
+    CssListStyle style = CssListStyle::Disc;  // what its items carry, unless an item's own CSS says otherwise
   };
   std::vector<ListEntry> listStack;
-  // The open <li>'s marker ("•", "3."), held back until the item has content: the item's block
+  // The open <li>'s marker ("•", "3.", "iv."), held back until the item has content: the item's block
   // stays empty, so a <p> opening the item merges into it and the marker leads that paragraph's
   // first line instead of a line of its own. Empty when no marker is waiting.
-  char pendingListMarker_[16] = {};
+  char pendingListMarker_[20] = {};  // "mmmdccclxxxviii." is the longest
   void emitPendingListMarker();
 
   // Ancestor block widths set via an explicit CSS `width` (e.g. a
