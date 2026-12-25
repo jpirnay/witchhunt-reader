@@ -314,6 +314,7 @@ bool SaxParser::init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxChar
   impl->voidRepairEnabled = htmlVoidTagRepair;
 
   yxml_init(&impl->x, impl->yxmlStack, kStackSize);
+  if (htmlVoidTagRepair) yxml_foldcase(&impl->x);
   impl_ = impl;
   return true;
 }

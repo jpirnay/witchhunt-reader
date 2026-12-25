@@ -161,8 +161,8 @@ The implementation intentionally avoids full DOM storage.
 - Keep only the element stack and counters for the duration of the call.
 - Free the XML parser and the inflate state on all success/failure paths.
 - No persistent cache structures are introduced by this module.
-- The parser parses like the layout parser: bare HTML void tags (`<br>`) are repaired
-  (`htmlVoidTagRepair`), so both sides see the same tree.
+- The parser parses like the layout parser: bare HTML void tags (`<br>`) are repaired and tags are read
+  in either case (`htmlVoidTagRepair`), so both sides see the same tree.
 
 The streamed pass trades peak for I/O: the SAX parser's state lives alongside the inflate ring (up
 to 32 KB) instead of after it, while the temp file and its SD write are gone. No chapter is mapped

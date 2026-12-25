@@ -119,6 +119,7 @@ typedef struct {
   int nextstate; /* Used for '@' state remembering and for the "string" consuming state */
   unsigned ignore;
   unsigned char* string;
+  unsigned foldcase; /* Witch Reader addition: see yxml_foldcase() */
 } yxml_t;
 
 #ifdef __cplusplus
@@ -126,6 +127,11 @@ extern "C" {
 #endif
 
 void yxml_init(yxml_t*, void*, size_t);
+
+/* Witch Reader addition: read an HTML document's markup in either case, as HTML has it. Element and attribute names are
+ * reported in small letters, an end tag closes its element whatever the case of either, and <!doctype> is read like
+ * <!DOCTYPE>. Values and text keep their bytes. Call it right after yxml_init(), which turns it off. */
+void yxml_foldcase(yxml_t*);
 
 yxml_ret_t yxml_parse(yxml_t*, int);
 

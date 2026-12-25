@@ -41,7 +41,8 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 148;  // v148: text-align is inherited, and a paragraph below a rule or a
+constexpr uint8_t SECTION_FILE_VERSION = 149;  // v149: a chapter's tags and attributes are read in either case;
+                                               // v148: text-align is inherited, and a paragraph below a rule or a
                                                // table takes no alignment, size or indent from the block before;
                                                // a table's caption is centered;
                                                // v147: a table's columns are as wide as their text needs, and
