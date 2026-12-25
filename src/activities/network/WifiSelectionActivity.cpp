@@ -879,7 +879,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
   if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL || missing) {
     // Stopped here too, not only on timeout: the core keeps retrying a failed connect by itself.
     abandonConnectAttempt();
-    if (passwordLikelyWrong()) passwordSuspectSsid = selectedSSID;
+    if (usedSavedPassword && passwordLikelyWrong()) passwordSuspectSsid = selectedSSID;
     if (state == WifiSelectionState::AUTO_CONNECTING) {
       // Primary SSID failed — scan and try remaining saved credentials
       autoCycleAfterScan = true;
@@ -891,7 +891,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
       return;
     }
     if (askForPasswordIfLikelyWrong()) return;
-    connectionError = tr(STR_ERROR_GENERAL_FAILURE);
+    connectionError = passwordLikelyWrong() ? tr(STR_AUTH_FAILED) : tr(STR_ERROR_GENERAL_FAILURE);
     if (status == WL_NO_SSID_AVAIL) {
       connectionError = tr(STR_ERROR_NETWORK_NOT_FOUND);
     }
@@ -903,7 +903,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
   // Check for timeout
   if (millis() - connectionStartTime > timeout) {
     abandonConnectAttempt();
-    if (passwordLikelyWrong()) passwordSuspectSsid = selectedSSID;
+    if (usedSavedPassword && passwordLikelyWrong()) passwordSuspectSsid = selectedSSID;
     if (state == WifiSelectionState::AUTO_CONNECTING) {
       autoCycleAfterScan = true;
       startWifiScan();
@@ -914,7 +914,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
       return;
     }
     if (askForPasswordIfLikelyWrong()) return;
-    connectionError = tr(STR_ERROR_CONNECTION_TIMEOUT);
+    connectionError = passwordLikelyWrong() ? tr(STR_AUTH_FAILED) : tr(STR_ERROR_CONNECTION_TIMEOUT);
     state = WifiSelectionState::CONNECTION_FAILED;
     requestUpdate();
     return;
@@ -932,11 +932,13 @@ void WifiSelectionActivity::abandonConnectAttempt() {
   WiFi.disconnect();
 }
 
-// A saved password the network turned down: every failure of the attempt was a failed key
+// The network turned the password down: every failure of the attempt was a failed key
 // exchange, and nothing else (no AP found, no beacon, no association) went wrong. A weak link can
-// lose a key exchange too, so this is a likelihood, and the prompt says "may be wrong".
-bool WifiSelectionActivity::passwordLikelyWrong() const {
-  return usedSavedPassword && wifiEventKeyFailures.load(std::memory_order_relaxed) > 0 &&
+// lose a key exchange too, so this is a likelihood, and the prompt for a saved password says "may be
+// wrong". For a typed one the failure screen names the authentication, where it named a timeout or a
+// general failure (crosspoint-reader PR #4925).
+bool WifiSelectionActivity::passwordLikelyWrong() {
+  return wifiEventKeyFailures.load(std::memory_order_relaxed) > 0 &&
          wifiEventOtherFailures.load(std::memory_order_relaxed) == 0;
 }
 
@@ -957,7 +959,7 @@ bool WifiSelectionActivity::promptForSuspectNetwork() {
 // straight to typing the password, saying why. Cancel returns to the list with the saved password
 // kept; a password that works is offered for saving over the old one.
 bool WifiSelectionActivity::askForPasswordIfLikelyWrong() {
-  if (state != WifiSelectionState::CONNECTING || !passwordLikelyWrong()) return false;
+  if (state != WifiSelectionState::CONNECTING || !usedSavedPassword || !passwordLikelyWrong()) return false;
   LOG_DBG("WIFI", "Saved password for %s rejected (%u key-exchange failures), asking for it", selectedSSID.c_str(),
           static_cast<unsigned>(wifiEventKeyFailures.load(std::memory_order_relaxed)));
   usedSavedPassword = false;
