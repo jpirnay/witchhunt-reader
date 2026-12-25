@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 // Every file below a folder, in a walk whose memory grows with the depth of the tree, never with
@@ -19,5 +20,19 @@ using FileVisitor = void (*)(const std::string& path, void* ctx);
 // A folder that will not open, or not seek back, is left out with what is below it. False when
 // nothing could be walked: `dir` is no folder, or the buffer for long names was not to be had.
 bool eachFile(const std::string& dir, FileVisitor visit, void* ctx);
+
+enum class Removal : uint8_t {
+  Done,    // the folder is gone
+  More,    // stopped by the visitor; the same call again goes on with what is left
+  Failed,  // something could not be removed, or `dir` is no folder: what is left is still there
+};
+
+// Told of each file once it is off the card, with the `ctx` removeTree() was given. False stops there.
+using RemovedVisitor = bool (*)(const std::string& path, void* ctx);
+
+// Removes the folder `dir` with everything below it, hidden files too. It holds one path, however wide or deep the
+// tree: each folder is listed from its start again when one below it is gone, and what was before that is gone as
+// well. Never the card's root.
+Removal removeTree(const std::string& dir, RemovedVisitor removed, void* ctx);
 
 }  // namespace FolderWalk

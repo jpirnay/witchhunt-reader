@@ -607,6 +607,12 @@ class HalStorage {
     std::filesystem::remove_all(path, ec);
     return !ec;
   }
+  // An empty folder only, as SdFat's.
+  bool rmdir(const char* path) {
+    folders_.forget(path);
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec) && std::filesystem::remove(path, ec);
+  }
   using oflag_t = int;
   // Opens as SdFat does with `flags`: created or emptied for O_CREAT | O_TRUNC, read-write for
   // O_RDWR, read-only otherwise.

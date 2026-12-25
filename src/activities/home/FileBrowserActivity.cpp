@@ -597,79 +597,6 @@ bool FileBrowserActivity::handleCoverTouch() {
   return true;
 }
 
-// Iterative post-order traversal: clear book caches then delete files/dirs.
-// Adapted from upstream PR #1892 (WuTofu) to handle our EPUB+XTC cache clearing.
-bool FileBrowserActivity::removeDirRecursive(const std::string& fullPath) {
-  auto file = Storage.open(fullPath.c_str());
-  if (!file) {
-    LOG_ERR("FBR", "Failed to open for removal: %s", fullPath.c_str());
-    return false;
-  }
-  if (!file.isDirectory()) {
-    file.close();
-    if (!Storage.remove(fullPath.c_str())) return false;
-    clearBookCacheIfNeeded(fullPath, BookCache::Keep::Nothing);
-    return true;
-  }
-  file.close();
-
-  const auto nameBuffer = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
-  if (!nameBuffer) {
-    LOG_ERR("FBR", "OOM: name buffer for %s", fullPath.c_str());
-    return false;
-  }
-  char* const nameBuf = nameBuffer.get();
-
-  // Stack of (path, postOrder): postOrder=true means rmdir this path after its children.
-  std::vector<std::pair<std::string, bool>> stack;
-  stack.reserve(16);
-  stack.push_back({fullPath, false});
-
-  while (!stack.empty()) {
-    auto [currentPath, postOrder] = std::move(stack.back());
-    stack.pop_back();
-
-    if (postOrder) {
-      if (!Storage.rmdir(currentPath.c_str())) {
-        LOG_ERR("FBR", "Failed to rmdir: %s", currentPath.c_str());
-        return false;
-      }
-      continue;
-    }
-
-    auto dir = Storage.open(currentPath.c_str());
-    if (!dir || !dir.isDirectory()) {
-      LOG_ERR("FBR", "Failed to open dir: %s", currentPath.c_str());
-      return false;
-    }
-
-    stack.push_back({currentPath, true});
-
-    dir.rewindDirectory();
-    for (auto entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
-      entry.getName(nameBuf, FsHelpers::MAX_FILE_NAME_BYTES);
-      if (strcmp(nameBuf, ".") == 0 || strcmp(nameBuf, "..") == 0) continue;
-      std::string entryPath = currentPath;
-      if (entryPath.back() != '/') entryPath += '/';
-      entryPath += nameBuf;
-      const bool isDir = entry.isDirectory();
-      entry.close();
-      if (isDir) {
-        stack.push_back({std::move(entryPath), false});
-      } else {
-        if (!Storage.remove(entryPath.c_str())) {
-          LOG_ERR("FBR", "Failed to remove file: %s", entryPath.c_str());
-          dir.close();
-          return false;
-        }
-        clearBookCacheIfNeeded(entryPath, BookCache::Keep::Nothing);
-      }
-    }
-    dir.close();
-  }
-  return true;
-}
-
 bool FileBrowserActivity::handleCustomInput() {
   // The grid has no list for the base class to route a touch to.
   if (coversView() && handleCoverTouch()) return true;
@@ -1805,7 +1732,7 @@ void FileBrowserActivity::doRemove(const std::string& fullPath, const std::strin
                              LOG_DBG("FBR", "Attempting to delete: %s", fullPath.c_str());
                              bool deleted;
                              if (isDirectory) {
-                               deleted = removeDirRecursive(fullPath);
+                               deleted = removeFolderWithBookCaches(fullPath) == FolderWalk::Removal::Done;
                              } else {
                                // The cache holds where the book was left and its bookmarks: it goes
                                // only once the book has.

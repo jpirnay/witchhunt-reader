@@ -40,7 +40,7 @@ class HalFile {
     sfn_ = std::move(other.sfn_);
     open_ = other.open_;
     position_ = other.position_;
-    nextChild_ = other.nextChild_;
+    nextMade_ = other.nextMade_;
     other.open_ = false;
     return *this;
   }
@@ -51,6 +51,9 @@ class HalFile {
   bool isDirectory() const;
   size_t size() const;
   int available() const;
+  // A folder's is where its walk goes on, as SdFat's.
+  uint32_t position() const;
+  bool seekSet(uint32_t position);
   int read(void* buffer, size_t bytes);
   size_t write(const uint8_t* buffer, size_t bytes);
   size_t getName(char* name, size_t len) const;
@@ -72,7 +75,7 @@ class HalFile {
   std::string sfn_;  // the alias it was opened by; empty when opened by its long name or from a folder walk
   bool open_ = false;
   size_t position_ = 0;
-  size_t nextChild_ = 0;
+  uint64_t nextMade_ = 0;  // a folder's walk goes on from here
 };
 
 using FsFile = HalFile;
@@ -319,6 +322,16 @@ class HalStorage {
 inline bool HalFile::isDirectory() const { return open_ && Storage.isFolderKey(key_); }
 inline size_t HalFile::size() const { return open_ && !isDirectory() ? Storage.entries.at(key_).content.size() : 0; }
 inline int HalFile::available() const { return static_cast<int>(size() - std::min(size(), position_)); }
+inline uint32_t HalFile::position() const { return static_cast<uint32_t>(isDirectory() ? nextMade_ : position_); }
+inline bool HalFile::seekSet(const uint32_t position) {
+  if (!open_) return false;
+  if (isDirectory()) {
+    nextMade_ = position;
+  } else {
+    position_ = position;
+  }
+  return true;
+}
 inline int HalFile::read(void* buffer, const size_t bytes) {
   if (!open_ || isDirectory()) return -1;
   const HalStorage::Entry& e = Storage.entries.at(key_);
@@ -350,9 +363,14 @@ inline HalFile HalFile::openNextFile() {
   HalFile next;
   next.key_ = "?";
   if (!open_ || !isDirectory() || Storage.failedListings.count(key_) != 0) return next;
-  const std::vector<std::string> children = Storage.childrenOf(key_);
-  if (nextChild_ >= children.size()) return next;
-  next.key_ = children[nextChild_++];
-  next.open_ = true;
+  // By place, not by count: an entry removed during the walk moves none of the others, as on a card.
+  for (const std::string& child : Storage.childrenOf(key_)) {
+    const uint64_t made = Storage.entries.at(child).made;
+    if (made < nextMade_) continue;
+    nextMade_ = made + 1;
+    next.key_ = child;
+    next.open_ = true;
+    break;
+  }
   return next;
 }

@@ -1,5 +1,6 @@
 #include "BookCacheReset.h"
 
+#include <Arduino.h>
 #include <BookSession.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
@@ -69,4 +70,19 @@ void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep)
   } else {
     LOG_ERR("BCR", "Could not clear the cache of %s", path.c_str());
   }
+}
+
+FolderWalk::Removal removeFolderWithBookCaches(const std::string& path, const uint32_t budgetMs) {
+  struct Budget {
+    uint32_t start;
+    uint32_t ms;
+  } budget{static_cast<uint32_t>(millis()), budgetMs};
+  return FolderWalk::removeTree(
+      path,
+      [](const std::string& file, void* ctx) {
+        clearBookCacheIfNeeded(file, BookCache::Keep::Nothing);  // where the book was left goes only with the book
+        const auto& b = *static_cast<const Budget*>(ctx);
+        return b.ms == 0 || static_cast<uint32_t>(millis()) - b.start < b.ms;
+      },
+      &budget);
 }
