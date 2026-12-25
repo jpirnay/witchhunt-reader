@@ -127,4 +127,22 @@ TEST(HtmlToPlainText, SurvivesMalformedMarkup) {
   EXPECT_EQ(plainText("<!-- comment -->kept"), "kept");
 }
 
+// The first '>' does not end a tag when it stands in a quoted attribute, nor a comment ever: the rest of either was
+// shown as text of the definition.
+TEST(HtmlToPlainText, AGreaterThanInsideATagOrACommentDoesNotEndIt) {
+  EXPECT_EQ(plainText("<a title=\"x > y\">word</a> n."), "word n.");
+  EXPECT_EQ(plainText("<a title='x > y'>word</a> n."), "word n.");
+  EXPECT_EQ(plainText("<a title=\"it's > that\">word</a> n."), "word n.");
+  EXPECT_EQ(plainText("a<!-- <b>old</b> -->b"), "ab");
+  // The break a tag stands for is still read from its name.
+  EXPECT_EQ(plainText("one<br class=\"a>b\">two"), "one\ntwo");
+}
+
+// A quote or a comment that is never closed: the tag ends at the first '>' after all, and the text after it stays.
+TEST(HtmlToPlainText, AnUnclosedQuoteOrCommentLosesNoText) {
+  EXPECT_EQ(plainText("<a title=\"x>word</a> n."), "word n.");
+  EXPECT_EQ(plainText("<i'>don't</i> stop"), "don't stop");
+  EXPECT_EQ(plainText("<!-- a>b"), "b");
+}
+
 }  // namespace

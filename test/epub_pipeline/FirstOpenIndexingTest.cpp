@@ -160,6 +160,33 @@ void report(const char* label, const int chapters, const Open& open) {
       open.total.bytesRead, open.total.opens, open.archiveEntries);
 }
 
+// What a book of so many stylesheets, without a rule in them, holds on the heap once its first open has returned.
+size_t heldAfterFirstOpen(const fs::path& work, const int stylesheets) {
+  big_spine_book::Options options;
+  options.stylesheets = stylesheets;
+  options.rulesPerStylesheet = 0;
+  const std::string name = "book" + std::to_string(stylesheets);
+  const big_spine_book::Book book = big_spine_book::write((work / (name + ".epub")).string(), 40, 0, options);
+  const std::string cache = (work / name).string();
+  const size_t before = heapLiveBytes();
+  Epub epub(book.path, cache);
+  EXPECT_TRUE(epub.load(true));
+  return heapLiveBytes() - before;
+}
+
+// The reader keeps the Epub of a first open for as long as the book is open. It held the paths content.opf names (the
+// contents, the page map, every stylesheet) all that time, in blocks taken between the ones that stay.
+TEST(FirstOpenIndexing, TheFirstOpenDoesNotKeepTheStylesheetsPaths) {
+  const fs::path work = fs::temp_directory_path() / ("first_open_held_" + std::to_string(getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  const size_t one = heldAfterFirstOpen(work, 1);
+  const size_t many = heldAfterFirstOpen(work, 30);
+  std::printf("[ firstopen] held after a first open: 1 stylesheet %zu B, 30 stylesheets %zu B\n", one, many);
+  EXPECT_LT(many, one + 64);
+  fs::remove_all(work);
+}
+
 TEST(FirstOpenIndexing, NoPhaseWalksTheCentralDirectoryInProportionToTheSpine) {
   const fs::path work = fs::temp_directory_path() / ("first_open_indexing_" + std::to_string(getpid()));
   fs::remove_all(work);

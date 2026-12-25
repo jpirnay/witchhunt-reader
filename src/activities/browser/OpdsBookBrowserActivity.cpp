@@ -1276,13 +1276,6 @@ void OpdsBookBrowserActivity::fetchOsdTemplate(const std::string& osdUrl) {
     LOG_ERR("OPDS", "Failed to fetch OSD: %s", osdUrl.c_str());
     return;
   }
-  // OSD documents are typically a few hundred bytes. Reject suspiciously large
-  // responses before handing them to the XML parser to avoid heap exhaustion.
-  constexpr size_t kOsdMaxBytes = 64 * 1024;
-  if (content.size() > kOsdMaxBytes) {
-    LOG_ERR("OPDS", "OSD response too large (%zu bytes), ignoring", content.size());
-    return;
-  }
 
   const std::string templateUrl = OpenSearch::searchTemplate(content.data(), content.size());
   if (templateUrl.empty()) {

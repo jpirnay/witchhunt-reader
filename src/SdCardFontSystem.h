@@ -39,10 +39,6 @@ class SdCardFontSystem {
   /// A family of that name is on the card, or the open book's (see findFamily()).
   bool hasFamily(const char* name) const { return findFamily(name) != nullptr; }
 
-  /// Ensure the correct SD font family is loaded for the current settings.
-  /// Call before entering the reader or after settings change.
-  void ensureLoaded(GfxRenderer& renderer);
-
   /// Set the EPUB language used to select a matching regional Noto CJK sibling, or the Noto family of an Indic script.
   /// It never changes the persisted font setting. It is the language of the book whose fonts are loaded: set and
   /// cleared where a book open loads them (ReaderActivity), and kept past the reader's exit, whose last draw
