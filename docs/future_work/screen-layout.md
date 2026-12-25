@@ -26,10 +26,9 @@ audit and left out of that PR.
 
 ## Wrong arithmetic
 
-- The Markdown and XTC chapter lists count rows per page from a different rect than they draw in:
+- The XTC chapter list counts rows per page from a different rect than it draws in:
   `getPageItems()` takes `getContentRect(renderer, true, false)`, `render()` draws in
-  `getContentRect(renderer, true, true)` (`MdReaderTocSelectionActivity`,
-  `XtcReaderChapterSelectionActivity`). Moving both onto `UiListActivity`
+  `getContentRect(renderer, true, true)` (`XtcReaderChapterSelectionActivity`). Moving it onto `UiListActivity`
   ([list-input-harmonization.md](list-input-harmonization.md), "The custom painters") removes this.
 - System Information and Boot Diagnostics subtract the hint strip twice: their `render()` takes a
   content rect that already leaves out the hints, then subtracts `buttonHintsHeight` again for

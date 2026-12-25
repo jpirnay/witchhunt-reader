@@ -200,8 +200,6 @@ A styled definition that falls back to plain text, CJK or not, is in [dictionary
 ## Line spacing
 
 **Open.** What shipped: [../design/cjk-typography.md](../design/cjk-typography.md), section 11.8.
-- **The Markdown reader keeps the font's line height** (`MdReaderActivity`, `GfxRenderer::getLineHeight`); left out of
-  the first round by the maintainer.
 - **Book's style, lines that are not a block's.** A `<br>` separator's blank line, an `<hr>`'s margin and table rows
   keep Normal's pitch (100%, `lineSpacingFor`), not the block's `line-height`. `em` and `%` values are inherited as
   numbers, which differs from CSS only where a child changes font size.

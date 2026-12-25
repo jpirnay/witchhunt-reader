@@ -152,7 +152,7 @@ TrueType/OpenType families rasterize glyphs on demand into `FlashGlyphStore` ins
 
 ## Reader sizes and size aliases
 
-Reader sizes are stored as point sizes: `CrossPointSettings::fontPointSize`, `txtFontPointSize` and a book's `fontSizeOverride` (the JSON keys are still `fontSize`, `txtFontSize` and `fontSizeOverride`). Files stamped before `FIRST_POINT_SIZE_VERSION` stored a `FONT_SIZE` enum value instead; `fontPointSizeFromStored` converts those on load. That is why the `FONT_SIZE` values are frozen: a new rung goes on top of `FONT_SIZE_RUNGS`, never in the middle.
+Reader sizes are stored as point sizes: `CrossPointSettings::fontPointSize` and a book's `fontSizeOverride` (the JSON keys are still `fontSize` and `fontSizeOverride`). Files stamped before `FIRST_POINT_SIZE_VERSION` stored a `FONT_SIZE` enum value instead; `fontPointSizeFromStored` converts those on load. That is why the `FONT_SIZE` values are frozen: a new rung goes on top of `FONT_SIZE_RUNGS`, never in the middle.
 
 `ReaderSizeList` (`src/ReaderFontSizes.h`) holds the sizes one family offers:
 

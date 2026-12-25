@@ -57,13 +57,3 @@ bars and search. Move code only, one part per PR, and compare the `RAM:` and `Fl
 **Open, low.** `book.bin` holds each spine item's `zip*` fields (`BookMetadataCache::SpineEntry`), which mean nothing for a
 TXT. Moving them out changes `BOOK_CACHE_VERSION` and so rebuilds every book's cache: do it only along with another change
 that bumps it.
-
-## Markdown on the pipeline
-
-**Decided** 2026-12-24, not started: [md-pipeline.md](md-pipeline.md) holds the design and the order of work. This
-section goes with its last PR.
-
-- **Pictures** need work: the layout finds images only inside a ZIP.
-- **Goes with it:** `LineReaderActivity`, `LineIndexBuild` and their helpers, which serve Markdown alone.
-- **Until then,** the `txt*` font settings stay, as Markdown uses them, and so must its sleep overlay, which `SleepActivity`
-  draws through `LineReaderActivity::drawCurrentPageToBuffer`.

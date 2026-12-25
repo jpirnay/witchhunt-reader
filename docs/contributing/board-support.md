@@ -503,10 +503,8 @@ What is known to be missing, and what graduating a board takes: [future work](..
   that read the tables as constexpr; `BoardProfile.uiScale` has no consumer (nothing calls `HalCapabilities::uiScale()`).
   The layouts still wrong there are in [future work](../future_work/murphy-small-screen.md).
 - On the Murphy these layouts stay as they are, by choice: Gesture Actions Overview scales its zones, but a cell label
-  gets about a third of a roughly 150 px frame and is clipped; a Markdown table of 7 or more columns flattens at 230 px
-  (`MdReaderActivity::MIN_COL_INNER_WIDTH`), and a third-level list indent takes 60 of 230 px (`LIST_INDENT`); the
-  reader's truncated-section hint (in `EpubReaderActivity::renderContents`) fits, though its numbers were tuned for a
-  larger line height; a user's sleep BMP made for 480x800 is scaled, so a dithered 1-bit picture is resampled
+  gets about a third of a roughly 150 px frame and is clipped; the reader's truncated-section hint (in
+  `EpubReaderActivity::renderContents`) fits, though its numbers were tuned for a larger line height; a user's sleep BMP made for 480x800 is scaled, so a dithered 1-bit picture is resampled
   (`SleepActivity::renderCustomSleepScreen`). `GfxRenderer::drawIcon` transforms for portrait only, so an icon drawn
   in landscape lands off the panel and is dropped, on every board; no landscape screen draws one today.
 - FreeInkUI sizes list rows by its target's `hasTouch`, which `makeUiTarget` (`src/components/UiAppHelpers.h`) leaves
