@@ -1,8 +1,8 @@
 # Markdown on the EPUB pipeline
 
-Status: decided 2026-12-24. Built: 3a, 3b and 3 of the [pull requests](#pull-requests), which stand alone; the rest
-waits for #1246. Follows [txt-pipeline.md](txt-pipeline.md). Code references are by symbol, at #1246's head
-(`29004eadd`), which moves TXT and has to be in master first. "Ran" means the host tool `epub_pipeline_dump` on EPUBs
+Status: decided 2026-12-24. Built: 3a, 3b, 3 and 1 of the [pull requests](#pull-requests). Follows
+[txt-pipeline.md](txt-pipeline.md). Code references are by symbol, as of #1246 (`29004eadd`), which moved TXT; what 1
+changed since is in [Sharing with TXT](#sharing-with-txt). "Ran" means the host tool `epub_pipeline_dump` on EPUBs
 made for this (default profile 460x760, and 230x380); everything else was read. No device figure in here is measured.
 
 ## Decided before this
@@ -57,33 +57,24 @@ Three shapes were weighed:
 - **One book class, a format behind it.** Chosen. What a text book does for `Epub` does not depend on the format:
   fingerprint, record, `book.bin`, ranges, slices, the refusal. What differs is two objects, a scan and a writer.
 
-```cpp
-// lib/Txt/TextSource.h: what a text format gives the book
-struct TextSpine   { uint32_t begin, end; uint16_t state; };        // state: what the range starts in, the format's own
-struct TextHeading { uint32_t offset; uint8_t rank; std::string_view title; };   // rank 0 is the widest
-class TextScanSink { virtual bool onHeading(const TextHeading&) = 0; virtual bool onSpine(const TextSpine&) = 0; };
-class TextScan       { virtual bool feed(const uint8_t*, size_t) = 0; virtual bool finish() = 0;
-                       virtual const TextScanResult& result() const = 0; };       // language, UTF-8 counts, format byte
-class TextHtmlWriter { virtual bool feed(const uint8_t*, size_t) = 0; virtual bool finish() = 0;
-                       virtual uint32_t visibleBytes() const = 0; };
-struct TextFormat {                                                  // kTxtFormat, kMdFormat; TextFormat::of(BookFormat)
-  BookFormat format; std::string_view extension, hrefFolder; uint32_t version;
-  bool tocAnchorsStartPages;                                         // false for Markdown, see Scan and spines
-  std::unique_ptr<TextScan> (*makeScan)(TextScanSink&);
-  std::unique_ptr<TextHtmlWriter> (*makeWriter)(const txt_source::Range&, uint8_t formatByte, Print&);
-};
-```
-
-- **`TextBook`** is `TxtBook` renamed, holding a `const TextFormat&`. `Epub::txt_` and its callers stay as they are;
-  `Epub::formatOf` returns the new `BookFormat::Markdown` for `.md`. The cache folder stays `/txt_<hash>`.
-- **`txt_source::Range`** gains `state`. TXT's hrefs do not change (`txt/<begin>-<end>[h].html`), so no TXT is indexed
-  again. Markdown's are `md/<begin>-<end>[.f<n>|.t<n>].html`: the range starts inside a fence of `n` backticks or tildes.
-- **`IndexSink`** takes headings and spines apart. A TXT heading is at its spine's start, as now. The record beside
+Built (PR 1), with one format so far:
+- **`lib/Txt/TextSource.h`:** `TextSpine` (begin, end, `state`: what the range starts in, the format's own),
+  `TextHeading` (offset, `rank`, 0 the widest, title), `TextScanSink`, and the interfaces `TextScan` and
+  `TextHtmlWriter`. `TextScanResult` has the language, the UTF-8 counts and the format's byte.
+- **`TextFormat`** (`lib/Epub/Epub/TextFormat.h`): the `BookFormat`, its `version`, and the two functions that make a
+  scan and a writer. `TextFormat::of(BookFormat)` gives it. Markdown adds its row there, and the two members only it
+  needs: the folder of its hrefs, and `tocAnchorsStartPages` (false for Markdown, see Scan and spines).
+- **`TextBook`** was `TxtBook`, and holds a `const TextFormat&`. `Epub::txt_` and its callers stay as they are. Still to
+  do: `Epub::formatOf` returns the new `BookFormat::Markdown` for `.md`. The cache folder stays `/txt_<hash>`.
+- **`txt_source::Range`** has `state` for `titled`. TXT's hrefs do not change (`txt/<begin>-<end>[h].html`), so no TXT is
+  indexed again. Markdown's are `md/<begin>-<end>[.f<n>|.t<n>].html`: the range starts inside a fence of `n` backticks
+  or tildes.
+- **`IndexSink`** takes headings and spines apart. A TXT heading is at its spine's start, as before. The record beside
   `book.bin` keeps its form; its last byte is the format's (TXT: the shape; Markdown: 0). Each format has its own
   `version`, so a change to Markdown's writer re-indexes no TXT.
-- **Out of `TxtScan` and `TxtHtmlWriter`, for both to use:** `HtmlOut` (the 4 KB buffer, `put`, `escape`, `flush`, the
-  `visibleBytes` count by `VisibleText.h`'s rule, `txtShown`) and `ScriptCount` (`countScript`, `settleLanguage`).
-  `TxtUtf8` and `TextBook::isNotUtf8` serve both as they are, and so does `STR_TXT_NOT_UTF8`.
+- **Out of `TxtScan` and `TxtHtmlWriter`, for both to use:** `HtmlOut` (the 4 KB buffer, the frame of the document,
+  `put`, `escape`, the count of visible bytes) and `ScriptCount` (the language). `TxtUtf8` and `TextBook::isNotUtf8`
+  serve both as they are, and so does `STR_TXT_NOT_UTF8`.
 - **Where the code asks `format() == BookFormat::Txt`** it means "a text file": `EpubProgressRecord` (the 9-byte floor),
   `EpubReaderActivity` (migration, sleep), `SleepActivity`, `BookMetadataCache::buildBookBin`, `Section::isOfTxt`. These
   ask `Epub::txtBook() != nullptr`, or a `switch` where the two formats differ. `hasSyncPositions()` already covers
@@ -117,8 +108,8 @@ quote. Rule 4 starts a new paragraph, and an emphasis open across the cut is los
 **The TOC.** Every heading is an entry, at its level; the widest level the file uses is 1 (`IndexSink::depthOf`, by
 rank). A heading that does not start its spine gets an anchor, `h<offset>`, which the writer puts on the tag as `id`.
 `createTocEntry` takes an anchor already. A heading's spine is not known when it is read, only its offset. So the sink
-writes headings to `toc.txt.tmp` and spine ranges to a second temporary file, and `writeToc` reads both in step. No RAM
-by heading count. `kMaxSpines` holds as for TXT, and the TOC stops at the same number of headings.
+writes offset, rank and title to `toc.txt.tmp`, and `writeToc` reads the spine items' hrefs in step with them, out of the
+cache's own temporary file (`BookMetadataCache::nextSpineHref`). No RAM by heading count, and no second file. `kMaxSpines` holds as for TXT, and the TOC stops at the same number of headings.
 
 ### Headings inside a spine
 
@@ -356,7 +347,7 @@ Each against master, each shippable alone.
 
 | # | Contents | Host test | Device |
 |---|---|---|---|
-| 1 | `refactor(txt)`: `TextSource.h`, `TextBook`, `HtmlOut`, `ScriptCount`, headings and spines apart in the sink, `Range::state`. No behaviour change, `kVersion` stays | `txt_scan`, `TxtBookTest`, `TxtHtmlTest`, `TxtStateMigrationTest` unchanged; hrefs and `book.bin` of the test files byte for byte as before | one TXT opened before the change opens at its place, without the Indexing popup |
+| 1 | Done: `refactor(txt)`: `TextSource.h`, `TextBook`, `HtmlOut`, `ScriptCount`, headings and spines apart in the sink, `Range::state`. No behaviour change, `kVersion` stays | `txt_scan`, `TxtBookTest`, `TxtHtmlTest`, `TxtStateMigrationTest` unchanged; hrefs and `book.bin` of the test files byte for byte as before | one TXT opened before the change opens at its place, without the Indexing popup |
 | 2 | `feat(md)`: `MdLine`, `MdInline`, `MdScan`, `MdHtmlWriter`. Not called by the firmware | `MdParserTest`'s cases as HTML; every range written alone against the file written whole; cuts by each rule; `visibleBytes` against `VisibleText` over the HTML written; random bytes through `SaxParser` without an error; chunk size 1 against 4096 | none |
 | 3a | Done (#1256): TOC entries that share a page: the order, `Section::tocIndexBefore` and `tocIndexAfter`, both section jumps | `TocSharedPageTest`, on an EPUB whose TOC names rows of one table. The cells need a `<p>`: in plain cells the rows' ids are lost | ran on the Murphy: Next and Previous through a table of 39 named rows, and past a file named twice |
 | 3b | Done (#1255): a word wider than its cell is split (decision 7), section version 143 | `WideWordLayoutTest`: no word past its cell from 230 to 740 px, on the tables of *Through the Brazilian Wilderness* | ran on the Murphy, both orientations: no word leaves its cell. Its narrow columns split numbers too ([column widths](memory-and-parsing/every-table-column-has-the-same-width.md)) |
@@ -365,7 +356,7 @@ Each against master, each shippable alone.
 | 5 | `chore(reader)`: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |
 | 6 | later, each alone: cell alignment, `#heading` links, the code font, EPUB code style | | |
 
-1 needs #1246 in master, 2 needs 1, and 4 needs 1 and 2. 5 is deletion only and follows 4 at once: between them the old
+2 needs 1, and 4 needs 1 and 2. 5 is deletion only and follows 4 at once: between them the old
 reader is dead code and nothing reaches it.
 
 **Device run for 4,** X3 and an X4, as for TXT: a card that used the old reader (progress kept, with and without

@@ -156,7 +156,7 @@ Markdown's alone; a custom TXT size is not carried over.
 |---|---|
 | `load` | `TextBook::index()`; an empty CSS cache, without which every open would count as the first |
 | `loadForMetadata`, `loadForCover` | the file name; no cover (`Txt` finds the picture beside the file) |
-| `computeZipFingerprint`, `fingerprint.bin` | size, FAT modify stamp and `kVersion` in `TextBook.cpp`; the paragraph shape is kept beside it |
+| `computeZipFingerprint`, `fingerprint.bin` | size, FAT modify stamp and the format's `version` in `TextFormat.cpp`; the paragraph shape is kept beside it |
 | `readSpineItemToStream`, `readItemContentsToStream` | the HTML writer over the range |
 | `getSpineItemInflatedSize`, `getItemSize` | the range's length, marked as not exact |
 | `buildBookBin` | sizes from the hrefs |
