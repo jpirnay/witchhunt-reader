@@ -110,6 +110,7 @@ class TableColumnReader {
   void character(uint32_t codepoint, const char* bytes, size_t size);
   // Measures what word_ holds into wordWidth_ and empties it.
   void measurePiece();
+  void setBold(int open);
   void endWord();
   void endCell();
   void endRow();
