@@ -109,6 +109,7 @@ bool EpubReaderActivity::goBackToWholeSection() {
   section->currentPage = whole.page;
   layoutPreview_->sectionValues = whole.values;
   layoutPreview_->page = whole.page;
+  layoutPreview_->leadsTo = LayoutPreview::kNoPage;  // a page of the layout given up
   layoutPreview_->pageIsSections = whole.pageIsSections;
   anchorNavTargetToCurrentPage();
   readerPhase_ = ReaderPhase::READING;
@@ -165,9 +166,13 @@ bool EpubReaderActivity::previewLayoutChange(const ReaderLayoutValues& before) {
   if (!beginPreview(before) || !lookForPreviewPlace(0) || !atPreviewedPlace()) return false;
   layoutPreview_->wanted = effectiveLayoutValues();
   // A page turned to since the change before (turnOnAlone) ended where it suited that layout, as those behind it did.
+  // The page it led to is a number of that layout too, and stands for other text in the next one.
   layoutPreview_->place.breakAt = UINT32_MAX;
   layoutPreview_->place.shorter = false;
   layoutPreview_->behindCount = 0;
+  layoutPreview_->leadsTo = LayoutPreview::kNoPage;
+  // The chapter may have been about to be laid out behind the page on the glass: this one is not there yet.
+  layoutPreview_->onGlass = false;
   if (sectionStale() && section->hasActiveBuild()) {
     // Still being laid out for the change before this one: given up, and begun again once this one's page is up.
     if (!goBackToWholeSection()) {
@@ -276,7 +281,9 @@ void EpubReaderActivity::aimAtPreviewedPlace() {
   navTarget.cachedPageCount = section && !section->hasActiveBuild() ? section->pageCount : 0;
   navTarget.cachedSpineIdx = currentSpineIndex;
   landedText_ = {};
+  // Both are pages of the layout that goes now.
   layoutPreview_->page = LayoutPreview::kNoPage;
+  layoutPreview_->leadsTo = LayoutPreview::kNoPage;
 }
 
 bool EpubReaderActivity::relayoutMayStart() const {
