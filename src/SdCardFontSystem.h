@@ -67,6 +67,8 @@ class SdCardFontSystem {
   /// none of these scripts, or no such family is installed.
   void selectLanguageFamily(const char* family);
   const char* languageFamily() const { return languageFamily_.c_str(); }
+  // Whether selectLanguageFamily(family) would choose one for the open book. Selects nothing; reads that font's file.
+  bool languageFamilyStandsInFor(const char* family) const { return !languageFamilyFor(family).chosen.empty(); }
   // The family selectLanguageFamily() would have taken for the open book's script and found no install of: the one it
   // tries first ("NotoSansDevanagari", "NotoNaskhArabic", "NotoSerifSC"); "" when the book needs none, the reader's
   // font draws its script, a family of it is installed, or the book's own body family (selectBookFamilies) draws it.
@@ -238,6 +240,13 @@ class SdCardFontSystem {
   static bool isHebrewFamily(const std::string& family);
   // Whether `family` is "NotoSansMyanmar" or "NotoSerifMyanmar".
   static bool isMyanmarFamily(const std::string& family);
+  struct LanguageFamily {
+    std::string chosen;   // languageFamily()
+    std::string missing;  // missingLanguageFamily(), before what else may draw the script
+    uint32_t probe = 0;   // a character of the script
+  };
+  // selectLanguageFamily()'s choice.
+  LanguageFamily languageFamilyFor(const char* family) const;
   // Whether `family`'s regular file maps `codepoint`; true too when the file cannot be read, which keeps the font.
   static bool familyMapsCodepoint(const SdCardFontFamilyInfo& family, uint32_t codepoint);
 

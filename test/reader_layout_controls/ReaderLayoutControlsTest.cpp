@@ -1,4 +1,5 @@
-// What a press on each of the reader bars' Layout controls does to the values behind it (ReaderLayout::press).
+// What a press on each of the reader bars' Layout controls does to the values behind it (ReaderLayout::press), and the
+// round of the scopes those values apply to.
 #include <gtest/gtest.h>
 
 #include "ReaderLayoutControls.h"
@@ -91,4 +92,262 @@ TEST(ReaderLayoutControls, DarknessAloneLaysNothingOutAgain) {
   EXPECT_FALSE(ReaderLayout::laysOutDifferently(before, after));
   after.marginHorizontal = 20;
   EXPECT_TRUE(ReaderLayout::laysOutDifferently(before, after));
+}
+
+namespace {
+
+ReaderLayoutValues valuesOfSize(const uint8_t size, const uint8_t font) {
+  ReaderLayoutValues values = someValues();
+  values.fontSize = size;
+  values.font = font;
+  return values;
+}
+
+constexpr uint16_t kSize = ReaderLayoutChange::bitOf(Control::Size);
+constexpr uint16_t kFont = ReaderLayoutChange::kFontBit;
+
+// The font of each scope, and one more to choose.
+constexpr uint8_t kGlobalFont = 1;
+constexpr uint8_t kProfileFont = 2;
+constexpr uint8_t kOwnFont = 3;
+constexpr uint8_t kOtherFont = 4;
+
+// A book with a font of its own, the tab open on This book. `waits`: the X3 and X4, where a new font waits for the bars
+// to close.
+struct Tab {
+  ReaderLayout::TabState state;
+  ReaderLayoutValues global = valuesOfSize(12, kGlobalFont);
+  ReaderLayoutValues profile = valuesOfSize(16, kProfileFont);
+  bool hasProfile = true;
+
+  explicit Tab(const bool waits) { state.open(LayoutScope::ThisBook, valuesOfSize(14, kOwnFont), kOwnFont, waits); }
+  // What the reader does with each change once the bars showing it are painted: the book is drawn in the font that is
+  // not held.
+  void apply() { state.applied(state.live().values.font); }
+  void enter(const LayoutScope scope) {
+    while (state.change.scope != scope) state.enterNextScope(hasProfile, global, profile);
+  }
+  bool fontPressed() const { return (state.change.pressed & kFont) != 0; }
+};
+
+constexpr LayoutScope kScopes[] = {LayoutScope::ThisBook, LayoutScope::AllBooks, LayoutScope::Profile};
+
+}  // namespace
+
+TEST(ReaderLayoutTab, WithAProfileTheRoundHasThree) {
+  Tab tab(false);
+  tab.state.enterNextScope(true, tab.global, tab.profile);
+  EXPECT_EQ(tab.state.change.scope, LayoutScope::AllBooks);
+  EXPECT_EQ(tab.state.change.values, tab.global);
+  tab.state.enterNextScope(true, tab.global, tab.profile);
+  EXPECT_EQ(tab.state.change.scope, LayoutScope::Profile);
+  EXPECT_EQ(tab.state.change.values, tab.profile);
+  tab.state.enterNextScope(true, tab.global, tab.profile);
+  EXPECT_EQ(tab.state.change.scope, LayoutScope::ThisBook);
+  EXPECT_EQ(tab.state.change.values, tab.profile);
+}
+
+TEST(ReaderLayoutTab, WithoutOneTheRoundHasTwo) {
+  Tab tab(false);
+  tab.state.enterNextScope(false, tab.global, tab.profile);
+  EXPECT_EQ(tab.state.change.scope, LayoutScope::AllBooks);
+  EXPECT_EQ(tab.state.change.values, tab.global);
+  tab.state.enterNextScope(false, tab.global, tab.profile);
+  EXPECT_EQ(tab.state.change.scope, LayoutScope::ThisBook);
+  EXPECT_EQ(tab.state.change.values, tab.global);
+}
+
+TEST(ReaderLayoutTab, APressIsNotedUntilTheScopeChanges) {
+  Tab tab(false);
+  tab.enter(LayoutScope::AllBooks);
+  EXPECT_EQ(tab.state.change.pressed, 0);
+  EXPECT_TRUE(tab.state.press(Control::Size, +1, sizes()));
+  EXPECT_TRUE(tab.state.press(Control::Hyphenation, +1, sizes()));
+  EXPECT_EQ(tab.state.change.pressed, kSize | ReaderLayoutChange::bitOf(Control::Hyphenation));
+  tab.enter(LayoutScope::Profile);
+  EXPECT_EQ(tab.state.change.pressed, 0);
+}
+
+TEST(ReaderLayoutTab, AStepperAtItsEndIsNoPress) {
+  Tab tab(false);
+  tab.state.change.values.fontSize = sizes().points[0];
+  EXPECT_FALSE(tab.state.press(Control::Size, -1, sizes()));
+  EXPECT_EQ(tab.state.change.pressed, 0);
+}
+
+// Round the fonts to the one the scope has: nothing was chosen. In every scope, on both kinds of board.
+TEST(ReaderLayoutTab, TheFontTheScopeHasIsNoPress) {
+  for (const bool waits : {false, true}) {
+    for (const LayoutScope scope : kScopes) {
+      Tab tab(waits);
+      tab.enter(scope);
+      tab.apply();
+      const uint8_t scopes = tab.state.change.values.font;
+      tab.state.pressFont(kOtherFont);
+      EXPECT_TRUE(tab.fontPressed()) << waits << static_cast<int>(scope);
+      tab.state.pressFont(scopes);
+      EXPECT_FALSE(tab.fontPressed()) << waits << static_cast<int>(scope);
+    }
+  }
+}
+
+// Where a font goes in at once, the one that did is the scope's from then on.
+TEST(ReaderLayoutTab, AFontThatWentInIsTheScopes) {
+  for (const LayoutScope scope : kScopes) {
+    Tab tab(false);
+    tab.enter(scope);
+    tab.apply();
+    const uint8_t before = tab.state.change.values.font;
+    EXPECT_TRUE(tab.state.pressFont(kOtherFont));
+    tab.apply();
+    EXPECT_FALSE(tab.fontPressed()) << static_cast<int>(scope);
+    EXPECT_TRUE(tab.state.pressFont(before));
+    EXPECT_TRUE(tab.fontPressed()) << static_cast<int>(scope);
+    EXPECT_FALSE(tab.state.fontOwed());
+  }
+}
+
+TEST(ReaderLayoutTab, AFontThatWaitsIsNeverReported) {
+  for (const LayoutScope scope : kScopes) {
+    Tab tab(true);
+    tab.enter(scope);
+    for (const uint8_t font : {kOtherFont, kGlobalFont, kProfileFont, kOwnFont}) {
+      EXPECT_FALSE(tab.state.pressFont(font)) << static_cast<int>(scope) << ", font " << int{font};
+    }
+  }
+}
+
+TEST(ReaderLayoutTab, AFontThatWaitsIsOwedUntilTheScopesIsBack) {
+  Tab tab(true);
+  EXPECT_FALSE(tab.state.fontOwed());
+  tab.state.pressFont(kOtherFont);
+  EXPECT_TRUE(tab.state.fontOwed());
+  EXPECT_TRUE(tab.state.owedAtClose());
+  EXPECT_TRUE(tab.state.live().fontHeld);
+  EXPECT_EQ(tab.state.live().values.font, kOwnFont);
+  EXPECT_EQ(tab.state.live().toStore(), 0);
+  tab.state.pressFont(kOwnFont);
+  EXPECT_FALSE(tab.state.fontOwed());
+  EXPECT_FALSE(tab.state.owedAtClose());
+  EXPECT_FALSE(tab.state.live().fontHeld);
+}
+
+// The font the book is held in, chosen for all books or for the profile: theirs once the bars close, and not before.
+TEST(ReaderLayoutTab, TheHeldFontChosenForAnotherScopeIsOwed) {
+  for (const LayoutScope scope : {LayoutScope::AllBooks, LayoutScope::Profile}) {
+    Tab tab(true);
+    tab.enter(scope);
+    tab.apply();
+    tab.state.pressFont(kOwnFont);
+    EXPECT_TRUE(tab.state.fontOwed());
+    EXPECT_TRUE(tab.state.owedAtClose());
+    EXPECT_EQ(tab.state.live().toStore(), 0);
+    EXPECT_EQ(tab.state.change.toStore(), kFont);
+    // Passed by, it goes nowhere.
+    tab.state.pressFont(kOtherFont);
+    EXPECT_EQ(tab.state.live().toStore(), 0);
+  }
+}
+
+// Two presses while the bars are being painted: the scope went in with the font held, and the font that was pressed is
+// not on show any more. The book is still to be given the scope's.
+TEST(ReaderLayoutTab, AScopeThatWentInWithTheFontHeldIsSettledAtTheClose) {
+  Tab tab(true);
+  tab.global.font = kOwnFont;
+  tab.enter(LayoutScope::AllBooks);
+  tab.state.pressFont(kOtherFont);
+  tab.apply();
+  tab.state.pressFont(kOwnFont);
+  EXPECT_FALSE(tab.state.fontOwed());
+  EXPECT_TRUE(tab.state.owedAtClose());
+  tab.state.press(Control::Size, +1, sizes());
+  tab.apply();
+  EXPECT_FALSE(tab.state.owedAtClose());
+}
+
+// The values on show become the book's, a font that waits for the bars to close among them.
+TEST(ReaderLayoutTab, AWaitingFontPressedForAllBooksBecomesTheBooksWithTheScope) {
+  Tab tab(true);
+  tab.hasProfile = false;
+  tab.enter(LayoutScope::AllBooks);
+  tab.state.press(Control::Size, +1, sizes());
+  tab.state.pressFont(kOtherFont);
+  tab.enter(LayoutScope::ThisBook);
+  EXPECT_EQ(tab.state.change.values.font, kOtherFont);
+  EXPECT_EQ(tab.state.change.pressed, kFont);
+  EXPECT_FALSE(tab.state.change.fontOfBase);
+  // Round to the one the book has.
+  tab.state.pressFont(kOwnFont);
+  EXPECT_EQ(tab.state.change.pressed, 0);
+  EXPECT_FALSE(tab.state.change.fontOfBase);
+}
+
+TEST(ReaderLayoutTab, AWaitingFontNobodyPressedIsThatOfTheScopeBefore) {
+  Tab tab(true);
+  tab.hasProfile = false;
+  tab.enter(LayoutScope::AllBooks);
+  tab.apply();
+  tab.enter(LayoutScope::ThisBook);
+  EXPECT_TRUE(tab.state.change.fontOfBase);
+  EXPECT_EQ(tab.state.change.pressed, 0);
+  tab.state.pressFont(kOtherFont);
+  EXPECT_FALSE(tab.state.change.fontOfBase);
+  EXPECT_TRUE(tab.fontPressed());
+  tab.state.pressFont(kGlobalFont);
+  EXPECT_TRUE(tab.state.change.fontOfBase);
+  EXPECT_FALSE(tab.fontPressed());
+  // The one it is held in is a choice here.
+  tab.state.pressFont(kOwnFont);
+  EXPECT_TRUE(tab.fontPressed());
+  EXPECT_TRUE(tab.state.owedAtClose());
+  tab.enter(LayoutScope::AllBooks);
+  EXPECT_FALSE(tab.state.change.fontOfBase);
+}
+
+TEST(ReaderLayoutTab, AFontTheBookIsDrawnInIsItsOwnWithTheScope) {
+  Tab tab(false);
+  tab.enter(LayoutScope::Profile);
+  tab.apply();
+  tab.enter(LayoutScope::ThisBook);
+  EXPECT_EQ(tab.state.change.values.font, kProfileFont);
+  EXPECT_FALSE(tab.state.change.fontOfBase);
+}
+
+// A change that waits for the bars to be painted, and the scope pressed meanwhile.
+TEST(ReaderLayoutTab, WhatTheNextScopeStartsFromGoesInFirst) {
+  Tab tab(true);
+  EXPECT_FALSE(tab.state.appliesBeforeNextScope(true));
+  tab.state.press(Control::Size, +1, sizes());
+  EXPECT_FALSE(tab.state.appliesBeforeNextScope(true));  // the book's own go with the scope
+  // Pressed for all books: the tab forgets it.
+  tab.enter(LayoutScope::AllBooks);
+  EXPECT_FALSE(tab.state.appliesBeforeNextScope(true));
+  tab.state.pressFont(kOtherFont);
+  EXPECT_FALSE(tab.state.appliesBeforeNextScope(true));
+  tab.state.press(Control::Size, +1, sizes());
+  EXPECT_TRUE(tab.state.appliesBeforeNextScope(true));
+  // This book comes next and takes what the book has now, all of which the tab does not show.
+  tab.enter(LayoutScope::Profile);
+  EXPECT_TRUE(tab.state.appliesBeforeNextScope(true));
+  Tab without(true);
+  without.enter(LayoutScope::AllBooks);
+  EXPECT_TRUE(without.state.appliesBeforeNextScope(false));
+}
+
+TEST(ReaderLayoutTab, AProfileThatCouldNotBeWrittenIsShownAsItIs) {
+  Tab tab(false);
+  tab.enter(LayoutScope::Profile);
+  tab.apply();
+  tab.state.press(Control::Size, +1, sizes());
+  tab.state.pressFont(kOtherFont);
+  tab.state.applied(kProfileFont);
+  tab.state.refused(tab.profile);
+  EXPECT_EQ(tab.state.change.values, tab.profile);
+  EXPECT_EQ(tab.state.change.pressed, 0);
+  EXPECT_EQ(tab.state.change.scope, LayoutScope::Profile);
+  // Its font is the scope's again.
+  tab.state.pressFont(kOtherFont);
+  EXPECT_TRUE(tab.fontPressed());
+  tab.state.pressFont(kProfileFont);
+  EXPECT_FALSE(tab.fontPressed());
 }

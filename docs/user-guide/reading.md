@@ -91,9 +91,13 @@ With the keys, **Left / Right** move along a row, **Up / Down** between the rows
 
 The **Layout** sheet adjusts the font and how the page is laid out, with the page still in view above where the screen leaves room. **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Margin** (left and right) and **Darkness** step down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap.
 
-**This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which a book follows where neither it nor its profile has a value of its own, and the sheet shows those. Turning it off gives the book back to the global settings.
+**Applies to** says which books the sheet changes, and each press goes on to the next:
 
-A book with a **[reading profile](#reading-profiles)** starts with **This book only** on. A change then makes the sheet's values this book's own and leaves the profile as it is; turning it off also takes the book off its profile.
+- **This book**: all the values on the sheet become this book's own. No other book changes.
+- **All books**: the sheet shows the global settings, and each value you change is changed there, for every book that has none of its own and none from its profile. This book drops its own values for what the sheet shows and leaves its profile.
+- The name of the book's **[reading profile](#reading-profiles)**, when it has one: the sheet shows the profile's values, and each value you change goes into the profile, for all its books. This book drops its own values for what the sheet shows.
+
+The sheet opens on **This book** when the book has a value of its own on it, else on the profile, else on **All books**.
 
 At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. On a touch screen a tap anywhere in the left half of such a button counts as **-**, one in the right half as **+**. A tap on the page, or **Up** or **Down**, brings the sheet and the bars back, as the line under the row says, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
 
@@ -101,7 +105,7 @@ At each change the page in front of you is laid out again, starting with the sam
 
 The rest of the chapter is laid out behind the page while you look at it, and begins again with each change. You can read on at once: the next page starts where this one ends. For the first few pages after a change the text may stop a few lines above the bottom, until the pages fall in with the rest of the chapter.
 
-On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on.
+On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on. Go on to the font you started with, and nothing changes. The new font goes to what **Applies to** shows when the bars close, so set that first and then choose the font.
 
 On a small screen the sheet takes the whole screen until you change something; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](controls-and-touch.md#button-actions)** still opens the menu directly.
 
@@ -157,7 +161,7 @@ A profile's card font that is no longer on the card is skipped. A profile's font
 
 ### Making a Profile
 
-1. Set up a book the way you like it, in the reader menu or on the Layout sheet (with **This book only** on).
+1. Set up a book the way you like it, in the reader menu or on the Layout sheet (with **Applies to** on **This book**).
 2. In the reader menu, on the **Settings** tab, choose **Save to Profile**, then **New Profile**, and type a name.
 
 The book now uses the new profile and has no settings of its own. You can have up to 8 profiles.
@@ -172,7 +176,11 @@ When you pick a profile, the book drops its own settings for what the profile se
 
 ### Changing a Profile
 
-Change the settings of a book that uses it. Then choose **Save to Profile**, the same profile, and **Replace**. All books that use the profile change, except where a book has a setting of its own.
+On the [Layout Sheet](#layout-sheet-aa) of a book that uses it, press **Applies to** until it shows the profile's name, and change the values there. Each goes into the profile as you change it.
+
+For the other settings, change them for the book in the reader menu. Then choose **Save to Profile**, the same profile, and **Replace**.
+
+Either way, all books that use the profile change, except where a book has a setting of its own.
 
 ### Renaming and Deleting
 

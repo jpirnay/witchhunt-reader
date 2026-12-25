@@ -563,9 +563,22 @@ void SdCardFontSystem::selectLanguageFamily(const char* family) {
       glyphstore::fnv1a(&region, 1, glyphstore::fnv1a(scriptName, strlen(scriptName), glyphstore::fnv1a(&own, 1))));
   if (key == languageFamilyKey_) return;
   languageFamilyKey_ = key;
-  languageFamily_.clear();
-  missingLanguageFamily_.clear();
+  LanguageFamily found = languageFamilyFor(family);
+  languageFamily_ = std::move(found.chosen);
+  missingLanguageFamily_ = std::move(found.missing);
+  missingLanguageProbe_ = found.probe;
+  const char* const drawnIn = name.empty() ? "a built-in font" : name.c_str();
+  if (!languageFamily_.empty()) {
+    LOG_INF("SDFS", "Book language draws %s in %s: '%s' has no U+%04lX", drawnIn, languageFamily_.c_str(), name.c_str(),
+            static_cast<unsigned long>(found.probe));
+  } else if (!missingLanguageFamily_.empty()) {
+    LOG_INF("SDFS", "Book language needs %s: '%s' has no U+%04lX and no family of it is installed",
+            missingLanguageFamily_.c_str(), name.c_str(), static_cast<unsigned long>(found.probe));
+  }
+}
 
+SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char* family) const {
+  const std::string name = family ? family : "";
   // A character every font of the region's script has.
   uint32_t probe = 0;
   const char* suffix = nullptr;
@@ -601,20 +614,20 @@ void SdCardFontSystem::selectLanguageFamily(const char* family) {
         probe = myanmar::kProbe;
         suffix = "Myanmar";
       } else {
-        return;
+        return {};
       }
       break;
     case ReaderCjkRegion::Pending:
-      return;
+      return {};
   }
-  if (!family) return;  // the book's own font
+  if (!family) return {};  // the book's own font
   std::string stem;
   // A CJK book in a Noto CJK family is effectiveReaderFamily()'s; an Indic, Arabic, Hebrew or Myanmar book in one still
   // needs its own family.
-  if (readerCjkRegion_ != ReaderCjkRegion::None && familyRegion(name, stem) != ReaderCjkRegion::None) return;
+  if (readerCjkRegion_ != ReaderCjkRegion::None && familyRegion(name, stem) != ReaderCjkRegion::None) return {};
   // A built-in reader face has no CJK: fontconvert.py's default intervals leave it out.
   if (const SdCardFontFamilyInfo* info = name.empty() ? nullptr : findFamily(name.c_str())) {
-    if (familyMapsCodepoint(*info, probe)) return;
+    if (familyMapsCodepoint(*info, probe)) return {};
   }
 
   const bool sansFirst = name.find("Sans") != std::string::npos;
@@ -624,21 +637,11 @@ void SdCardFontSystem::selectLanguageFamily(const char* family) {
   const char* const sans = arabic ? "NotoSansArabic" : "NotoSans";
   const char* const serif = arabic ? "NotoNaskhArabic" : "NotoSerif";
   for (const char* candidateStem : {sansFirst ? sans : serif, sansFirst ? serif : sans}) {
-    const std::string candidate = arabic ? std::string(candidateStem) : std::string(candidateStem) + suffix;
-    if (findFamily(candidate.c_str())) {
-      LOG_INF("SDFS", "Book language draws %s in %s: '%s' has no U+%04lX",
-              name.empty() ? "a built-in font" : name.c_str(), candidate.c_str(), name.c_str(),
-              static_cast<unsigned long>(probe));
-      languageFamily_ = candidate;
-      return;
-    }
+    std::string candidate = arabic ? std::string(candidateStem) : std::string(candidateStem) + suffix;
+    if (findFamily(candidate.c_str())) return {std::move(candidate), {}, probe};
   }
   // Neither is installed: the book draws its script as boxes, and its open offers the first.
-  missingLanguageFamily_ =
-      arabic ? std::string(sansFirst ? sans : serif) : std::string(sansFirst ? sans : serif) + suffix;
-  missingLanguageProbe_ = probe;
-  LOG_INF("SDFS", "Book language needs %s: '%s' has no U+%04lX and no family of it is installed",
-          missingLanguageFamily_.c_str(), name.c_str(), static_cast<unsigned long>(probe));
+  return {{}, arabic ? std::string(sansFirst ? sans : serif) : std::string(sansFirst ? sans : serif) + suffix, probe};
 }
 
 const char* SdCardFontSystem::missingLanguageFamily() const {

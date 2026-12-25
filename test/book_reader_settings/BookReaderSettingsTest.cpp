@@ -410,4 +410,38 @@ TEST_F(BookReaderSettingsTest, TheBooksOwnCardFontIsComparedByName) {
   EXPECT_FALSE(sameLayout(ownOnly(cardFont("Lora")), ownOnly(cardFont("Literata"))));
 }
 
+TEST_F(BookReaderSettingsTest, TheSettingsNameTheProfileInEffect) {
+  EXPECT_EQ(withProfile(only(Field::FontSize, 16)).profileName, "Profile");
+  EXPECT_EQ(ownOnly(only(Field::FontSize, 16)).profileName, "");
+  BookReaderOverrides gone;
+  gone.profileOverride = 99;
+  EXPECT_EQ(resolveBookReaderSettings(gone, ReadingProfiles::load(), onCard).profileName, "");
+}
+
+TEST_F(BookReaderSettingsTest, AGlobalValueIsSetWhereItIsRead) {
+  for (uint8_t i = 0; i < BookReaderOverrides::kFieldCount; ++i) {
+    const auto field = static_cast<Field>(i);
+    if (field == Field::Profile) continue;
+    for (uint8_t other = 0; other < BookReaderOverrides::kFieldCount; ++other) {
+      setGlobal(static_cast<Field>(other), globalValueOf(other));
+    }
+    setGlobalReaderValues(only(field, ownValueOf(field)));
+    for (uint8_t other = 0; other < BookReaderOverrides::kFieldCount; ++other) {
+      if (static_cast<Field>(other) == Field::Profile) continue;
+      EXPECT_EQ(globalReaderValue(static_cast<Field>(other)), other == i ? ownValueOf(field) : globalValueOf(other))
+          << "field " << int{i} << ", read " << int{other};
+    }
+  }
+}
+
+TEST_F(BookReaderSettingsTest, AGlobalCardFontAndABuiltInOneReplaceEachOther) {
+  setGlobalReaderValues(cardFont("Card"));
+  EXPECT_STREQ(SETTINGS.sdFontFamilyName, "Card");
+  setGlobalReaderValues(only(Field::LineSpacing, 1));
+  EXPECT_STREQ(SETTINGS.sdFontFamilyName, "Card");
+  setGlobalReaderValues(only(Field::FontFamily, 1));
+  EXPECT_STREQ(SETTINGS.sdFontFamilyName, "");
+  EXPECT_EQ(SETTINGS.fontFamily, 1);
+}
+
 }  // namespace

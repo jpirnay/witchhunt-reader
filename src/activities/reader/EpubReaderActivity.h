@@ -36,6 +36,7 @@
 #include "PackOffer.h"
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
+#include "ReadingProfileChoice.h"
 #include "activities/Activity.h"
 #include "components/themes/BaseTheme.h"
 #include "components/themes/TapTargets.h"
@@ -1379,6 +1380,9 @@ class EpubReaderActivity final : public Activity {
   // The bars on the panel are not the ones the controller would draw now: they opened, or their input changed them.
   // Without it a pass with no page to draw draws nothing. Under RenderLock.
   bool liveOverlayStale_ = false;
+  // A message went up over the live bars (applyLiveLayout): until they close each pass draws the page under them again,
+  // or the bars painted alone left the message on the page. Under RenderLock.
+  bool liveMessageShown_ = false;
   // A live overlay came down and the panel still shows it over the page: set by dismissLiveBars/dismissLiveNote,
   // cleared where a pass pins the page it puts on the panel (lastRendered*). Until then the page drawn last is not the
   // frame on the panel, and the pre-render must not be armed for it: the pass the close asked for would be classified
@@ -1414,7 +1418,8 @@ class EpubReaderActivity final : public Activity {
   // One loop() pass with the live bars open: their input, then what it asked for.
   void serviceLiveBars();
   // The Layout tab's values applied as they changed, the page owed, and the bars told what the book is read with now.
-  void applyLiveLayout();
+  // True when the book is opened again instead.
+  bool applyLiveLayout();
   // The bars closed by their own input: they come down, and the reader does what they asked (onReaderBarsClosed).
   void closeLiveBars();
   // The bars down without their result: the reader is leaving, or another screen opens over it. Under RenderLock.
@@ -1442,22 +1447,23 @@ class EpubReaderActivity final : public Activity {
   static ReaderLayoutValues layoutValuesOf(const BookReaderSettings& settings);
   ReaderLayoutValues effectiveLayoutValues() const { return layoutValuesOf(settings_); }
   static ReaderLayoutValues globalLayoutValues() { return layoutValuesOf({}); }
-  // The book has settings of its own that the Layout tab shows: its font, or any of the tab's values. Its profile's are
-  // not counted here.
-  bool hasOwnLayout() const;
-  // Lays the book out with the Layout tab's values, as the book's own (`thisBookOnly`) or as the global settings, the
-  // book's own for them, its font among them, dropped then and its profile left. True when the book is opened again
-  // instead.
-  bool applyReaderLayout(const ReaderLayoutValues& values, bool thisBookOnly);
-  // Its first half: the values are the book's or the settings' from here on, and the chapter keeps the layout it has.
-  void storeReaderLayout(const ReaderLayoutValues& values, bool thisBookOnly);
+  // What the Layout tab offers. Kept until the bars open again, as a change can be stored after they are gone. Loop
+  // task.
+  OfferedProfile offeredProfile_;
+  enum class LayoutApplied : uint8_t {
+    Done,
+    NotStored,   // the profile could not be written: it keeps its values, and a message says so
+    BookReopens  // instead of being laid out: this reader is on its way out
+  };
+  // Stores a change on the Layout tab where its scope says, and lays the book out with it.
+  LayoutApplied applyReaderLayout(const ReaderLayoutChange& change);
+  // Its first half: the values are the book's, the settings' or the profile's from here on, and the chapter keeps the
+  // layout it has. False when the profile could not be written; the scope counts all the same. Reads and writes the
+  // card. The caller may hold the render lock.
+  bool storeReaderLayout(ReaderLayoutChange change);
   // What the Layout tab shows and the book is not laid out with yet, for bars that are taken down without their result:
   // a font that waits for them to close, or a change that waits for them to be painted. Loop task.
-  struct OwedLayout {
-    ReaderLayoutValues values;
-    bool thisBookOnly = false;
-  };
-  std::optional<OwedLayout> owedLiveLayout() const;
+  std::optional<ReaderLayoutChange> owedLiveLayout() const;
   // settings.json for the Layout tab's last change, owed until that change's page is up: 0.2 s on the X3 that the page
   // waited for at each step. Whatever ends the reader or opens a screen over it before that writes it first, and the
   // chapter's layout, which leaves no heap for it, waits for it. Nothing reads the file meanwhile. Loop

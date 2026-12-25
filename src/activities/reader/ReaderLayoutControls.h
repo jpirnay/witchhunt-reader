@@ -8,6 +8,7 @@
 #include "ReaderFontSizes.h"
 #include "ReaderLayoutSheet.h"
 #include "ReaderLayoutValues.h"
+#include "ReadingProfileChoice.h"
 
 // What a press on one of the Layout tab's controls (ReaderLayout::Control, ReaderLayoutSheet.h) does to the values
 // behind it (ReaderLayoutValues).
@@ -74,11 +75,127 @@ inline bool press(ReaderLayoutValues& values, const Control control, const int d
   return !(values == before);
 }
 
-// True when `a` and `b` lay a book out differently. Darkness only changes how the page is drawn.
-inline bool laysOutDifferently(const ReaderLayoutValues& a, const ReaderLayoutValues& b) {
-  ReaderLayoutValues drawnAlike = b;
-  drawnAlike.textDarkness = a.textDarkness;
-  return !(a == drawnAlike);
-}
+// The Layout tab: the change on show, and where its font stands. The reader applies live() after a press, once the bars
+// showing it are painted, and says so with applied(); when the bars close with owedAtClose(), `change` itself.
+struct TabState {
+  // As the tab shows it. Its `fontHeld` is live()'s to say.
+  ReaderLayoutChange change;
+
+  void open(const LayoutScope scope, const ReaderLayoutValues& values, const uint8_t bookFont, const bool fontWaits) {
+    *this = {};
+    change.scope = scope;
+    change.values = values;
+    bookFont_ = bookFont;
+    fontWaits_ = fontWaits;
+    scopeFont_ = values.font;
+  }
+
+  // True when anything changed.
+  bool press(const Control control, const int delta, const ReaderSizeList& sizes) {
+    if (!ReaderLayout::press(change.values, control, delta, sizes)) return false;
+    change.pressed |= ReaderLayoutChange::bitOf(control);
+    return true;
+  }
+
+  // One press on the font only goes on to the next, so round again to the one the scope has, nothing was chosen. True
+  // when the font goes in at once.
+  bool pressFont(const uint8_t font) {
+    change.values.font = font;
+    const bool scopes = font == scopeFont_;
+    if (scopes) {
+      change.pressed &= static_cast<uint16_t>(~ReaderLayoutChange::kFontBit);
+    } else {
+      change.pressed |= ReaderLayoutChange::kFontBit;
+    }
+    change.fontOfBase = scopes && scopeFontOfBase_;
+    return !fontWaits_;
+  }
+
+  // Asked with a change that is not applied yet when the scope is pressed. All books and the profile keep what was
+  // pressed for them, which the tab forgets with the scope. And This book takes what the scope before gave the book:
+  // storesFor() reads there what the tab does not show, as Body Text or All Text.
+  bool appliesBeforeNextScope(const bool hasProfile) const {
+    if (change.scope == LayoutScope::ThisBook) return false;
+    return live().toStore() != 0 || nextScope(change.scope, hasProfile) == LayoutScope::ThisBook;
+  }
+
+  // The next scope, with nothing pressed in it yet. All books and the profile show the values they have, `global` and
+  // `profile`; This book takes the ones on show.
+  void enterNextScope(const bool hasProfile, const ReaderLayoutValues& global, const ReaderLayoutValues& profile) {
+    const uint16_t fontPressed = change.pressed & ReaderLayoutChange::kFontBit;
+    change.scope = nextScope(change.scope, hasProfile);
+    change.pressed = 0;
+    change.fontOfBase = false;
+    switch (change.scope) {
+      case LayoutScope::ThisBook:
+        scopeFont_ = bookFont_;
+        if (change.values.font == bookFont_) break;
+        // It waits: pressed, it is the book's to be; else it is what the scope before gave the book.
+        change.pressed = fontPressed;
+        if (fontPressed == 0) {
+          change.fontOfBase = true;
+          scopeFont_ = change.values.font;
+        }
+        break;
+      case LayoutScope::AllBooks:
+        change.values = global;
+        scopeFont_ = global.font;
+        break;
+      case LayoutScope::Profile:
+        change.values = profile;
+        scopeFont_ = profile.font;
+        break;
+    }
+    scopeFontOfBase_ = change.fontOfBase;
+  }
+
+  // The font on show is not the book's yet and waits for the bars to close: another one than the book is drawn in, or
+  // that one, chosen for all books or for the profile.
+  bool fontOwed() const {
+    return fontWaits_ && ((change.pressed & ReaderLayoutChange::kFontBit) != 0 || change.values.font != bookFont_);
+  }
+  // The bars close with something to apply: that font, or the scope for the font the book was held in, where the font
+  // on show has come round to it since.
+  bool owedAtClose() const { return fontOwed() || heldFontLeft_; }
+
+  // The change to apply now: with a font that waits, the book keeps the one it is drawn in.
+  ReaderLayoutChange live() const {
+    ReaderLayoutChange now = change;
+    now.fontHeld = fontOwed();
+    if (now.fontHeld) now.values.font = bookFont_;
+    return now;
+  }
+
+  // live() was applied, and the book is drawn in `bookFont` now. A font that went in is the scope's from here on.
+  void applied(const uint8_t bookFont) {
+    heldFontLeft_ = fontOwed();
+    bookFont_ = bookFont;
+    if (!heldFontLeft_) scopeHasFontOnShow();
+  }
+
+  // After applied(): the profile could not be written, and has the values it had.
+  void refused(const ReaderLayoutValues& profile) {
+    change.values = profile;
+    change.pressed = 0;
+    scopeHasFontOnShow();
+  }
+
+ private:
+  // The font the book is drawn in.
+  uint8_t bookFont_ = 0;
+  // The font the scope has, and ReaderLayoutChange::fontOfBase for it.
+  uint8_t scopeFont_ = 0;
+  bool scopeFontOfBase_ = false;
+  // A new font waits for the bars to close (HalCapabilities::defersLiveFontChange).
+  bool fontWaits_ = false;
+  // The last change went in with the font held (ReaderLayoutChange::fontHeld).
+  bool heldFontLeft_ = false;
+
+  void scopeHasFontOnShow() {
+    scopeFont_ = change.values.font;
+    scopeFontOfBase_ = change.fontOfBase = false;
+    change.pressed &= static_cast<uint16_t>(~ReaderLayoutChange::kFontBit);
+  }
+};
 
 }  // namespace ReaderLayout

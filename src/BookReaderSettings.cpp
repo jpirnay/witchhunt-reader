@@ -1,5 +1,6 @@
 #include "BookReaderSettings.h"
 
+#include <cstdio>
 #include <cstring>
 #include <utility>
 
@@ -7,49 +8,71 @@
 #include "ReadingProfiles.h"
 #include "activities/reader/ReaderImageMode.h"
 
-int8_t globalReaderValue(const BookReaderOverrides::Field field) {
+namespace {
+
+// The setting behind `field`, null where there is none.
+uint8_t CrossPointSettings::* settingOf(const BookReaderOverrides::Field field) {
   using Field = BookReaderOverrides::Field;
-  // Every value fits: the settings are small enum values, a point size and a margin in pixels.
   switch (field) {
     case Field::EmbeddedStyle:
-      return static_cast<int8_t>(SETTINGS.embeddedStyle);
+      return &CrossPointSettings::embeddedStyle;
     case Field::ImageRendering:
-      return static_cast<int8_t>(SETTINGS.imageRendering);
+      return &CrossPointSettings::imageRendering;
     case Field::FontFamily:
-      return static_cast<int8_t>(SETTINGS.fontFamily);
+      return &CrossPointSettings::fontFamily;
     case Field::FontSize:
-      return static_cast<int8_t>(SETTINGS.fontPointSize);
+      return &CrossPointSettings::fontPointSize;
     case Field::BionicReading:
-      return static_cast<int8_t>(SETTINGS.bionicReading);
+      return &CrossPointSettings::bionicReading;
     case Field::ParagraphAlignment:
-      return static_cast<int8_t>(SETTINGS.paragraphAlignment);
+      return &CrossPointSettings::paragraphAlignment;
     case Field::TextAntiAliasing:
-      return static_cast<int8_t>(SETTINGS.textAntiAliasing);
+      return &CrossPointSettings::textAntiAliasing;
     case Field::Hyphenation:
-      return static_cast<int8_t>(SETTINGS.hyphenationEnabled);
+      return &CrossPointSettings::hyphenationEnabled;
     case Field::FontSizeNormalization:
-      return static_cast<int8_t>(SETTINGS.fontSizeNormalization);
+      return &CrossPointSettings::fontSizeNormalization;
     case Field::GuideDots:
-      return static_cast<int8_t>(SETTINGS.guideDots);
+      return &CrossPointSettings::guideDots;
     case Field::InlineFootnotePreviews:
-      return static_cast<int8_t>(SETTINGS.inlineFootnotePreviews);
+      return &CrossPointSettings::inlineFootnotePreviews;
     case Field::LineSpacing:
-      return static_cast<int8_t>(SETTINGS.lineSpacing);
+      return &CrossPointSettings::lineSpacing;
     case Field::VerticalText:
-      return static_cast<int8_t>(SETTINGS.verticalText);
+      return &CrossPointSettings::verticalText;
     case Field::PublisherFonts:
-      return static_cast<int8_t>(SETTINGS.publisherFonts);
+      return &CrossPointSettings::publisherFonts;
     case Field::MarginHorizontal:
-      return static_cast<int8_t>(SETTINGS.screenMarginHorizontal);
+      return &CrossPointSettings::screenMarginHorizontal;
     case Field::ExtraParagraphSpacing:
-      return static_cast<int8_t>(SETTINGS.extraParagraphSpacing);
+      return &CrossPointSettings::extraParagraphSpacing;
     case Field::TextDarkness:
-      return static_cast<int8_t>(SETTINGS.textDarkness);
+      return &CrossPointSettings::textDarkness;
     case Field::Profile:  // no setting behind it
     case Field::Count:
       break;
   }
-  return -1;
+  return nullptr;
+}
+
+}  // namespace
+
+int8_t globalReaderValue(const BookReaderOverrides::Field field) {
+  const auto setting = settingOf(field);
+  // Every value fits: the settings are small enum values, a point size and a margin in pixels.
+  return setting != nullptr ? static_cast<int8_t>(SETTINGS.*setting) : int8_t{-1};
+}
+
+void setGlobalReaderValues(const BookReaderOverrides& values) {
+  for (uint8_t i = 0; i < BookReaderOverrides::kFieldCount; ++i) {
+    const auto field = static_cast<BookReaderOverrides::Field>(i);
+    const auto setting = settingOf(field);
+    if (setting != nullptr && values.get(field) >= 0) SETTINGS.*setting = static_cast<uint8_t>(values.get(field));
+  }
+  // The font is a card font as long as it has a name, whatever the built-in family is.
+  if (values.fontFamilyOverride >= 0 || !values.sdFontFamilyOverride.empty()) {
+    snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", values.sdFontFamilyOverride.c_str());
+  }
 }
 
 int8_t BookReaderSettings::base(const BookReaderOverrides::Field field) const {
@@ -91,6 +114,7 @@ BookReaderSettings resolveBookReaderSettings(BookReaderOverrides own, const Read
   const ReadingProfile* picked = profiles.find(static_cast<uint8_t>(settings.own.profileOverride));
   if (picked == nullptr) return settings;
   settings.profileId = picked->id;
+  settings.profileName = picked->name;
   settings.profile = picked->values;
   std::string& card = settings.profile.sdFontFamilyOverride;
   if (familyOnCard != nullptr && !card.empty() && !familyOnCard(card.c_str())) card.clear();

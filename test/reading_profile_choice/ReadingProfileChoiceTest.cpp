@@ -1,16 +1,21 @@
 // What picking a reading profile does to a book's own values, the order "Next profile" goes through, the options of
-// the "Profile" row, and what saving a book's settings to a profile stores. Profiles go through the real file, in a
-// folder of each test's own.
+// the "Profile" row, what saving a book's settings to a profile stores, and where a change on the reader bars' Layout
+// tab goes. Profiles go through the real file, in a folder of each test's own.
 #include <HalStorage.h>
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <filesystem>
+#include <iterator>
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include "BookReaderSettings.h"
 #include "CrossPointSettings.h"
 #include "ReadingProfileChoice.h"
 #include "ReadingProfiles.h"
+#include "activities/reader/ReaderLayoutControls.h"
 
 namespace fs = std::filesystem;
 
@@ -104,7 +109,7 @@ TEST_F(ReadingProfileChoiceTest, EveryFieldAProfileSetsIsDropped) {
 
 TEST_F(ReadingProfileChoiceTest, AProfileThatSetsAnyPartOfTheFontDropsTheWholeFont) {
   BookReaderOverrides cardProfile;
-  cardProfile.setSdFontFamilyFromStored("Card");
+  cardProfile.setSdFontFamilyFromStored("Pressed");
   BookReaderOverrides builtIn;
   builtIn.fontFamilyOverride = 1;
 
@@ -385,8 +390,8 @@ TEST_F(SaveToProfileTest, ABookWithoutAFontOfItsOwnIsLaidOutTheSameAfterSaving) 
   values.fontFamilyOverride = -1;
   values.publisherFontsOverride = -1;
   BookReaderOverrides cardFont = only(Field::LineSpacing);
-  cardFont.setSdFontFamilyFromStored("Card");
-  const int8_t withCard = add("Card", cardFont);
+  cardFont.setSdFontFamilyFromStored("Pressed");
+  const int8_t withCard = add("Pressed", cardFont);
   const int8_t withBuiltIn = add("Built in", only(Field::FontFamily));
 
   for (const int8_t choice : {int8_t{-1}, withCard, withBuiltIn}) {
@@ -436,6 +441,825 @@ TEST_F(SaveToProfileTest, AProfileNameIsTrimmedAtBothEndsAndSpacesAloneAreEmpty)
   EXPECT_EQ(trimmedProfileName("Plain"), "Plain");
   EXPECT_EQ(trimmedProfileName("   "), "");
   EXPECT_EQ(trimmedProfileName(""), "");
+}
+
+// The fields the Layout tab shows, its font's two among them.
+constexpr Field kTabFields[] = {
+    Field::FontSize,    Field::LineSpacing,   Field::MarginHorizontal,      Field::TextDarkness,
+    Field::Hyphenation, Field::EmbeddedStyle, Field::ExtraParagraphSpacing, Field::ParagraphAlignment,
+    Field::FontFamily,  Field::PublisherFonts};
+
+using ReaderLayout::Control;
+
+constexpr uint16_t bits(const Control control) { return ReaderLayoutChange::bitOf(control); }
+constexpr uint16_t kFont = ReaderLayoutChange::kFontBit;
+
+// A book with the Layout tab open, and what the reader does with storesFor()'s answer: the profile to the file, the
+// settings to SETTINGS, and the book's settings resolved again.
+class LayoutStoresTest : public ReadingProfileChoiceTest {
+ protected:
+  void SetUp() override {
+    ReadingProfileChoiceTest::SetUp();
+    SETTINGS.fontPointSize = 14;
+    SETTINGS.lineSpacing = CrossPointSettings::LINE_SPACING_100;
+    SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_OFF;
+    SETTINGS.fontFamily = CrossPointSettings::SERIF;
+    SETTINGS.sdFontFamilyName[0] = '\0';
+  }
+  void TearDown() override {
+    SETTINGS.fontPointSize = CrossPointSettings::DEFAULT_FONT_POINT_SIZE;
+    SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_OFF;
+    SETTINGS.sdFontFamilyName[0] = '\0';
+    ReadingProfileChoiceTest::TearDown();
+  }
+
+  static void setGlobalCardFont(const char* name) {
+    snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", name);
+  }
+
+  // The book is read with `own` values and the profile `id` (0: none).
+  void open(BookReaderOverrides own, const int8_t id = 0) {
+    if (id != 0) own.profileOverride = id;
+    book = resolveBookReaderSettings(own, profiles, familyOnCard);
+    offer(own.profileOverride);
+  }
+
+  void offer(const int8_t choice) {
+    BookReaderOverrides pick;
+    pick.profileOverride = choice;
+    offered.settings = resolveBookReaderSettings(pick, profiles, familyOnCard);
+    offered.settings.own = {};
+    offered.choice = choice;
+  }
+
+  // The fonts as the tab counts them (ReaderLayoutValues::font): the book's own, the built-in families, the card's.
+  static LayoutFont fontOf(const uint8_t option) {
+    if (option == 0) return {};
+    if (option <= std::size(kBuiltins)) return {kBuiltins[option - 1], ""};
+    return {-1, kCards[option - 1 - std::size(kBuiltins)]};
+  }
+  static uint8_t optionOf(const int8_t family, const std::string_view card) {
+    for (uint8_t option = 1; option < kFonts; ++option) {
+      const LayoutFont font = fontOf(option);
+      if (card.empty() ? font.card.empty() && font.family == family : font.card == card) return option;
+    }
+    ADD_FAILURE() << "no such font: " << int{family} << " " << card;
+    return 0;
+  }
+  static constexpr int8_t kBuiltins[] = {CrossPointSettings::SERIF, CrossPointSettings::NOTOSANS};
+  static constexpr const char* kCards[] = {"Global", "Mine", "Pressed", "Theirs"};
+  static constexpr uint8_t kFonts = 1 + std::size(kBuiltins) + std::size(kCards);
+
+  // The tab's values of a book read with `settings`, as the reader makes them.
+  static ReaderLayoutValues shownOf(const BookReaderSettings& settings) {
+    ReaderLayoutValues values;
+    if (settings.hasOwnFont()) {
+      values.font = optionOf(settings.own.fontFamilyOverride, settings.own.sdFontFamilyOverride);
+    } else if (settings.publisherFonts() == CrossPointSettings::PUBLISHER_FONTS_OFF) {
+      values.font = optionOf(static_cast<int8_t>(settings.baseFontFamily()), settings.baseSdFontFamily());
+    }
+    values.fontSize = static_cast<uint8_t>(settings.value(Field::FontSize));
+    values.lineSpacing = static_cast<uint8_t>(settings.value(Field::LineSpacing));
+    values.marginHorizontal = static_cast<uint8_t>(settings.value(Field::MarginHorizontal));
+    values.extraParagraphSpacing = settings.value(Field::ExtraParagraphSpacing) != 0;
+    values.paragraphAlignment = static_cast<uint8_t>(settings.value(Field::ParagraphAlignment));
+    values.hyphenation = settings.value(Field::Hyphenation) != 0;
+    values.textDarkness = static_cast<uint8_t>(settings.value(Field::TextDarkness));
+    values.embeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
+    return values;
+  }
+  ReaderLayoutValues shown() const { return shownOf(book); }
+
+  ReaderLayoutChange change(const LayoutScope scope, const uint16_t pressed = 0) const {
+    ReaderLayoutChange made;
+    made.values = shown();
+    made.scope = scope;
+    made.pressed = pressed;
+    return made;
+  }
+
+  LayoutStores apply(const ReaderLayoutChange& made, const LayoutFont& font = {}) {
+    const ReadingProfile* const stored = profiles.find(offered.settings.profileId);
+    const LayoutStores stores = storesFor(made, font, book, offered, stored, languageFontStandsIn);
+    if (stores.writeProfile) {
+      ReadingProfile changed = *stored;
+      changed.values = stores.profile;
+      EXPECT_EQ(profiles.update(changed), ReadingProfiles::Change::Ok);
+      offer(offered.choice);
+    }
+    if (stores.writeGlobals) setGlobalReaderValues(stores.globals);
+    book = resolveBookReaderSettings(stores.own, profiles, familyOnCard);
+    return stores;
+  }
+
+  const BookReaderOverrides& storedProfile() const { return profiles.find(offered.settings.profileId)->values; }
+
+  // The card font the book is drawn in, "" for a built-in family.
+  std::string cardFontDrawn() const {
+    return book.own.sdFontFamilyOverride.empty() ? book.baseSdFontFamily() : book.own.sdFontFamilyOverride;
+  }
+
+  LaidOutWith laidOut() const { return {book, shown(), book.publisherFonts(), languageFontStandsIn}; }
+  // What the change since `before` makes of the chapter.
+  Relayout relayout(const LaidOutWith& before) const { return relayoutAfter(before, book, shown()); }
+
+  BookReaderSettings book;
+  OfferedProfile offered;
+  bool languageFontStandsIn = false;
+  bool (*familyOnCard)(const char*) = nullptr;
+};
+
+BookReaderOverrides cardFont(const char* name) {
+  BookReaderOverrides values;
+  values.setSdFontFamilyFromStored(name);
+  return values;
+}
+
+TEST_F(LayoutStoresTest, TheTabOpensOnTheBooksValuesElseOnItsProfilesElseOnAllBooks) {
+  const int8_t id = add("P", only(Field::LineSpacing));
+  open({});
+  EXPECT_EQ(firstScope(book), LayoutScope::AllBooks);
+  open({}, id);
+  EXPECT_EQ(firstScope(book), LayoutScope::Profile);
+  for (const Field field : kTabFields) {
+    open(only(field), id);
+    EXPECT_EQ(firstScope(book), LayoutScope::ThisBook) << "field " << static_cast<int>(field);
+  }
+  open(cardFont("Mine"));
+  EXPECT_EQ(firstScope(book), LayoutScope::ThisBook);
+  // A value of its own that the tab does not show.
+  open(only(Field::GuideDots));
+  EXPECT_EQ(firstScope(book), LayoutScope::AllBooks);
+}
+
+TEST_F(LayoutStoresTest, ThisBookTakesEveryValueOnShowAndKeepsItsProfile) {
+  const int8_t id = add("P", only(Field::LineSpacing));
+  open({}, id);
+  ReaderLayoutChange made = change(LayoutScope::ThisBook, bits(Control::Size));
+  made.values.fontSize = 18;
+  const LayoutStores stores = apply(made);
+  for (const Field field : kTabFields) {
+    EXPECT_GE(stores.own.get(field), 0) << "field " << static_cast<int>(field);
+  }
+  EXPECT_EQ(stores.own.fontSizeOverride, 18);
+  EXPECT_EQ(stores.own.lineSpacingOverride, only(Field::LineSpacing).lineSpacingOverride);
+  EXPECT_EQ(stores.own.profileOverride, id);
+  EXPECT_FALSE(stores.writeProfile);
+  EXPECT_FALSE(stores.writeGlobals);
+}
+
+TEST_F(LayoutStoresTest, ThisBookKeepsPublisherFontsAsTheyAre) {
+  for (const auto mode : {CrossPointSettings::PUBLISHER_FONTS_BODY, CrossPointSettings::PUBLISHER_FONTS_ACCENTS,
+                          CrossPointSettings::PUBLISHER_FONTS_ALL}) {
+    SETTINGS.publisherFonts = mode;
+    open({});
+    const LayoutStores stores = apply(change(LayoutScope::ThisBook, bits(Control::Size)));
+    EXPECT_EQ(stores.own.publisherFontsOverride, mode);
+    EXPECT_FALSE(book.hasOwnFont());
+  }
+}
+
+TEST_F(LayoutStoresTest, ThisBookTakesTheFamilyItIsDrawnInWherePublisherFontsAreOff) {
+  open({});
+  EXPECT_EQ(apply(change(LayoutScope::ThisBook), {CrossPointSettings::NOTOSANS, ""}).own.fontFamilyOverride,
+            CrossPointSettings::SERIF);
+  setGlobalCardFont("Global");
+  open({});
+  EXPECT_EQ(apply(change(LayoutScope::ThisBook)).own.sdFontFamilyOverride, "Global");
+  open({}, add("P", cardFont("Theirs")));
+  const LayoutStores stores = apply(change(LayoutScope::ThisBook));
+  EXPECT_EQ(stores.own.sdFontFamilyOverride, "Theirs");
+  EXPECT_EQ(stores.own.publisherFontsOverride, CrossPointSettings::PUBLISHER_FONTS_OFF);
+}
+
+TEST_F(LayoutStoresTest, ThisBookKeepsAFontOfItsOwn) {
+  open(cardFont("Mine"));
+  EXPECT_EQ(apply(change(LayoutScope::ThisBook, bits(Control::Line))).own.sdFontFamilyOverride, "Mine");
+}
+
+TEST_F(LayoutStoresTest, ALanguagesFontGoesOnStandingInUntilTheFontIsPressed) {
+  languageFontStandsIn = true;
+  open({});
+  BookReaderOverrides own = apply(change(LayoutScope::ThisBook, bits(Control::Size))).own;
+  EXPECT_FALSE(book.hasOwnFont());
+  EXPECT_EQ(own.publisherFontsOverride, -1);
+  EXPECT_EQ(own.fontSizeOverride, 14);
+
+  own = apply(change(LayoutScope::ThisBook, bits(Control::Size) | kFont), {-1, "Pressed"}).own;
+  EXPECT_EQ(own.sdFontFamilyOverride, "Pressed");
+}
+
+TEST_F(LayoutStoresTest, AFontPressedForThisBookIsItsOwn) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  open({});
+  EXPECT_EQ(apply(change(LayoutScope::ThisBook, kFont), {CrossPointSettings::NOTOSANS, ""}).own.fontFamilyOverride,
+            CrossPointSettings::NOTOSANS);
+  // Round to the book's own fonts, which one press cannot say more about than that they are wanted.
+  const LayoutStores stores = apply(change(LayoutScope::ThisBook, kFont));
+  EXPECT_FALSE(book.hasOwnFont());
+  EXPECT_EQ(stores.own.publisherFontsOverride, CrossPointSettings::PUBLISHER_FONTS_ALL);
+}
+
+TEST_F(LayoutStoresTest, AllBooksChangesOnlyThePressedSettings) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  open({});
+  ReaderLayoutChange made = change(LayoutScope::AllBooks, bits(Control::Size));
+  made.values.fontSize = 18;
+  const LayoutStores stores = apply(made);
+  EXPECT_TRUE(stores.writeGlobals);
+  BookReaderOverrides expected;
+  expected.fontSizeOverride = 18;
+  EXPECT_EQ(stores.globals, expected);
+  EXPECT_EQ(SETTINGS.fontPointSize, 18);
+  EXPECT_EQ(SETTINGS.publisherFonts, CrossPointSettings::PUBLISHER_FONTS_BODY);
+}
+
+TEST_F(LayoutStoresTest, EachControlChangesItsOwnSetting) {
+  open({});
+  ReaderLayoutValues values;
+  values.fontSize = 18;
+  values.lineSpacing = 6;
+  values.marginHorizontal = 25;
+  values.textDarkness = CrossPointSettings::DARKNESS_MAXIMUM;
+  values.extraParagraphSpacing = true;
+  values.paragraphAlignment = CrossPointSettings::RIGHT_ALIGN;
+  values.hyphenation = true;
+  values.embeddedStyle = false;
+  const struct {
+    Control control;
+    Field field;
+    int value;
+  } expected[] = {
+      {Control::Size, Field::FontSize, 18},
+      {Control::Line, Field::LineSpacing, 6},
+      {Control::Margin, Field::MarginHorizontal, 25},
+      {Control::Darkness, Field::TextDarkness, CrossPointSettings::DARKNESS_MAXIMUM},
+      {Control::Paragraph, Field::ExtraParagraphSpacing, 1},
+      {Control::Align, Field::ParagraphAlignment, CrossPointSettings::RIGHT_ALIGN},
+      {Control::Hyphenation, Field::Hyphenation, 1},
+      {Control::BookStyle, Field::EmbeddedStyle, 0},
+  };
+  static_assert(std::size(expected) == ReaderLayout::kControlCount);
+  for (const auto& e : expected) {
+    ReaderLayoutChange made = change(LayoutScope::AllBooks, bits(e.control));
+    made.values = values;
+    BookReaderOverrides only;
+    only.setFromStored(e.field, e.value, BookReaderOverrides::current());
+    EXPECT_EQ(storesFor(made, {}, book, {}, nullptr, false).globals, only) << static_cast<int>(e.control);
+  }
+}
+
+TEST_F(LayoutStoresTest, AllBooksClearsTheBooksValuesAndTakesItOutOfItsProfile) {
+  const int8_t id = add("P", only(Field::LineSpacing));
+  open(everything(), id);
+  const LayoutStores stores = apply(change(LayoutScope::AllBooks, bits(Control::Size)));
+  BookReaderOverrides expected = everything();
+  for (const Field field : kTabFields) expected.setFromStored(field, -1, BookReaderOverrides::current());
+  expected.profileOverride = 0;
+  EXPECT_EQ(stores.own, expected);
+  EXPECT_EQ(book.profileId, 0);
+  EXPECT_FALSE(stores.writeProfile);
+}
+
+TEST_F(LayoutStoresTest, AllBooksLeavesTheChoiceOfABookWithoutAProfile) {
+  open({});
+  EXPECT_EQ(apply(change(LayoutScope::AllBooks, bits(Control::Size))).own.profileOverride, -1);
+}
+
+TEST_F(LayoutStoresTest, AllBooksWithNothingPressedChangesNoSetting) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  open(everything());
+  EXPECT_FALSE(apply(change(LayoutScope::AllBooks)).writeGlobals);
+  EXPECT_EQ(SETTINGS.publisherFonts, CrossPointSettings::PUBLISHER_FONTS_BODY);
+}
+
+TEST_F(LayoutStoresTest, AFontPressedForAllBooksBringsPublisherFontsOff) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  open({});
+  apply(change(LayoutScope::AllBooks, kFont), {-1, "Pressed"});
+  EXPECT_STREQ(SETTINGS.sdFontFamilyName, "Pressed");
+  EXPECT_EQ(SETTINGS.publisherFonts, CrossPointSettings::PUBLISHER_FONTS_OFF);
+  apply(change(LayoutScope::AllBooks, kFont), {CrossPointSettings::NOTOSANS, ""});
+  EXPECT_STREQ(SETTINGS.sdFontFamilyName, "");
+  EXPECT_EQ(SETTINGS.fontFamily, CrossPointSettings::NOTOSANS);
+  // The book's own fonts: the family stays, for the books that have none.
+  apply(change(LayoutScope::AllBooks, kFont));
+  EXPECT_EQ(SETTINGS.publisherFonts, CrossPointSettings::PUBLISHER_FONTS_ALL);
+  EXPECT_EQ(SETTINGS.fontFamily, CrossPointSettings::NOTOSANS);
+}
+
+TEST_F(LayoutStoresTest, AProfileTakesOnlyThePressedValues) {
+  const int8_t id = add("P", only(Field::LineSpacing));
+  open(everything(), id);
+  ReaderLayoutChange made = change(LayoutScope::Profile, bits(Control::Size));
+  made.values.fontSize = 18;
+  const LayoutStores stores = apply(made);
+  EXPECT_TRUE(stores.writeProfile);
+  EXPECT_FALSE(stores.writeGlobals);
+  BookReaderOverrides expected = only(Field::LineSpacing);
+  expected.fontSizeOverride = 18;
+  EXPECT_EQ(storedProfile(), expected);
+  for (const Field field : kTabFields) EXPECT_EQ(stores.own.get(field), -1) << static_cast<int>(field);
+  EXPECT_EQ(stores.own.guideDotsOverride, 1);
+  EXPECT_EQ(book.value(Field::FontSize), 18);
+}
+
+TEST_F(LayoutStoresTest, AProfileWithNothingPressedIsNotWritten) {
+  open(only(Field::FontSize), add("P", only(Field::LineSpacing)));
+  EXPECT_FALSE(apply(change(LayoutScope::Profile)).writeProfile);
+  // The same values again, after they were stored.
+  ReaderLayoutChange made = change(LayoutScope::Profile, bits(Control::Size));
+  made.values.fontSize = 18;
+  EXPECT_TRUE(apply(made).writeProfile);
+  EXPECT_FALSE(apply(made).writeProfile);
+}
+
+TEST_F(LayoutStoresTest, TheProfileComesBackAsItWasChosen) {
+  const int8_t id = add("P", only(Field::LineSpacing));
+  for (const int8_t choice : {id, int8_t{-1}}) {  // picked for the book, or a default
+    BookReaderSettings leftIt;
+    leftIt.own.profileOverride = 0;
+    for (const LayoutScope scope : {LayoutScope::Profile, LayoutScope::ThisBook}) {
+      EXPECT_EQ(storesFor(change(scope), {}, leftIt, {{}, choice}, nullptr, false).own.profileOverride, choice);
+    }
+  }
+}
+
+TEST_F(LayoutStoresTest, AFontPressedForAProfileBringsPublisherFontsOff) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  open({}, add("P", only(Field::LineSpacing)));
+  apply(change(LayoutScope::Profile, kFont), {-1, "Pressed"});
+  EXPECT_EQ(storedProfile().sdFontFamilyOverride, "Pressed");
+  EXPECT_EQ(storedProfile().publisherFontsOverride, CrossPointSettings::PUBLISHER_FONTS_OFF);
+  apply(change(LayoutScope::Profile, kFont), {CrossPointSettings::NOTOSANS, ""});
+  EXPECT_EQ(storedProfile().sdFontFamilyOverride, "");
+  EXPECT_EQ(storedProfile().fontFamilyOverride, CrossPointSettings::NOTOSANS);
+  apply(change(LayoutScope::Profile, kFont));
+  EXPECT_EQ(storedProfile().publisherFontsOverride, CrossPointSettings::PUBLISHER_FONTS_ALL);
+  EXPECT_EQ(storedProfile().fontFamilyOverride, CrossPointSettings::NOTOSANS);
+}
+
+TEST_F(LayoutStoresTest, AProfileKeepsTheNameOfAFontThatIsNotOnTheCard) {
+  familyOnCard = [](const char*) { return false; };
+  open({}, add("P", cardFont("Gone")));
+  ASSERT_EQ(book.profile.sdFontFamilyOverride, "");
+  ReaderLayoutChange made = change(LayoutScope::Profile, bits(Control::Size));
+  made.values.fontSize = 18;
+  apply(made);
+  EXPECT_EQ(storedProfile().sdFontFamilyOverride, "Gone");
+  EXPECT_EQ(storedProfile().fontSizeOverride, 18);
+}
+
+// A profile of the book's that was deleted: the book is read without one, and its choice is not the tab's to change.
+TEST_F(LayoutStoresTest, AProfileThatIsGoneStaysChosen) {
+  BookReaderOverrides own;
+  own.profileOverride = 77;
+  for (const LayoutScope scope : {LayoutScope::ThisBook, LayoutScope::AllBooks, LayoutScope::Profile}) {
+    open(own);
+    ASSERT_EQ(book.profileId, 0);
+    const LayoutStores stores = apply(change(scope, bits(Control::Size)));
+    EXPECT_EQ(stores.own.profileOverride, 77) << static_cast<int>(scope);
+    EXPECT_EQ(stores.own.fontSizeOverride >= 0, scope == LayoutScope::ThisBook);
+    EXPECT_EQ(stores.writeGlobals, scope == LayoutScope::AllBooks);
+    EXPECT_FALSE(stores.writeProfile);
+  }
+}
+
+// --- What a change makes of the chapter's layout ---
+
+TEST_F(LayoutStoresTest, TakingTheFontInEffectLaysNothingOutAnew) {
+  setGlobalCardFont("Global");
+  for (const auto mode : {CrossPointSettings::PUBLISHER_FONTS_OFF, CrossPointSettings::PUBLISHER_FONTS_BODY}) {
+    SETTINGS.publisherFonts = mode;
+    for (const int8_t id : {int8_t{0}, add("P", cardFont("Theirs"))}) {
+      open({}, id);
+      LaidOutWith before = laidOut();
+      apply(change(LayoutScope::ThisBook));
+      EXPECT_EQ(relayout(before), Relayout::None) << int{mode} << ", profile " << int{id};
+      // With a value pressed at once: the page alone tells it from the one before.
+      open({}, id);
+      before = laidOut();
+      ReaderLayoutChange made = change(LayoutScope::ThisBook, bits(Control::Size));
+      made.values.fontSize = 18;
+      apply(made);
+      EXPECT_EQ(relayout(before), Relayout::PageFirst) << int{mode} << ", profile " << int{id};
+    }
+  }
+}
+
+TEST_F(LayoutStoresTest, TheDarknessLaysNothingOutAnew) {
+  open({});
+  const LaidOutWith before = laidOut();
+  ReaderLayoutChange made = change(LayoutScope::AllBooks, bits(Control::Darkness));
+  made.values.textDarkness = CrossPointSettings::DARKNESS_LIGHT;
+  apply(made);
+  EXPECT_EQ(relayout(before), Relayout::None);
+}
+
+TEST_F(LayoutStoresTest, WhatTheTabDoesNotShowLaysOutAnew) {
+  // A font of the book's own given up: its language's may stand in now.
+  setGlobalCardFont("Global");
+  open(cardFont("Global"));
+  LaidOutWith before = laidOut();
+  apply(change(LayoutScope::AllBooks));
+  EXPECT_EQ(relayout(before), Relayout::Chapter);
+
+  // The language's font gives way to one of the book's own of the same name as the settings'.
+  languageFontStandsIn = true;
+  open({});
+  before = laidOut();
+  apply(change(LayoutScope::ThisBook, kFont), {-1, "Global"});
+  EXPECT_EQ(relayout(before), Relayout::Chapter);
+  languageFontStandsIn = false;
+
+  // Body Text and All Text are one to the tab.
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  open({});
+  before = laidOut();
+  apply(change(LayoutScope::ThisBook, kFont));
+  EXPECT_EQ(relayout(before), Relayout::Chapter);
+
+  // The profile's other values.
+  open({}, add("P", only(Field::BionicReading)));
+  before = laidOut();
+  apply(change(LayoutScope::AllBooks));
+  EXPECT_EQ(relayout(before), Relayout::Chapter);
+}
+
+// The settings before are read as they are now, unless they were noted.
+TEST_F(LayoutStoresTest, BodyTextMadeAllTextForAllBooksLaysOutAnew) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  open({});
+  LaidOutWith before = laidOut();
+  apply(change(LayoutScope::AllBooks, kFont));
+  ASSERT_EQ(SETTINGS.publisherFonts, CrossPointSettings::PUBLISHER_FONTS_ALL);
+  EXPECT_EQ(relayout(before), Relayout::Chapter);
+
+  // With a size of the same press: not the page alone, which could not tell the two apart.
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  open({});
+  before = laidOut();
+  ReaderLayoutChange made = change(LayoutScope::AllBooks, bits(Control::Size) | kFont);
+  made.values.fontSize = 18;
+  apply(made);
+  EXPECT_EQ(relayout(before), Relayout::Chapter);
+}
+
+// The page laid out alone is told from the one before by the tab's values, where all the book's own fonts are font 0.
+TEST_F(LayoutStoresTest, ThePageComesFirstOnlyWhereTheTabTellsTheLayoutsApart) {
+  // One family for another.
+  open({});
+  LaidOutWith before = laidOut();
+  apply(change(LayoutScope::AllBooks, kFont), {CrossPointSettings::NOTOSANS, ""});
+  EXPECT_EQ(relayout(before), Relayout::PageFirst);
+
+  // From a family to the book's own fonts.
+  open({});
+  before = laidOut();
+  apply(change(LayoutScope::AllBooks, kFont));
+  EXPECT_EQ(relayout(before), Relayout::Chapter);
+
+  // From them to a family of the book's own, which switches off more than them.
+  open({});
+  before = laidOut();
+  apply(change(LayoutScope::ThisBook, kFont), {-1, "Mine"});
+  EXPECT_EQ(relayout(before), Relayout::Chapter);
+}
+
+// --- A font that waits for the bars to close (X3, X4) ---
+
+TEST_F(LayoutStoresTest, AHeldFontKeepsThePageInTheProfilesFontForAllBooks) {
+  setGlobalCardFont("Global");
+  open({}, add("P", cardFont("Theirs")));
+  ReaderLayoutChange made = change(LayoutScope::AllBooks, bits(Control::Size) | kFont);
+  made.values.fontSize = 18;
+  made.fontHeld = true;
+
+  for (int press = 0; press < 2; ++press) {
+    const LayoutStores stores = apply(made, {-1, "Pressed"});
+    EXPECT_EQ(stores.globals.sdFontFamilyOverride, "");
+    EXPECT_EQ(stores.globals.publisherFontsOverride, -1);
+    EXPECT_STREQ(SETTINGS.sdFontFamilyName, "Global");
+    EXPECT_EQ(SETTINGS.fontPointSize, 18);
+    EXPECT_EQ(cardFontDrawn(), "Theirs");
+    EXPECT_EQ(book.profileId, 0);
+  }
+
+  made.fontHeld = false;
+  apply(made, {-1, "Pressed"});
+  EXPECT_STREQ(SETTINGS.sdFontFamilyName, "Pressed");
+  EXPECT_FALSE(book.hasOwnFont());
+  EXPECT_EQ(book.own.publisherFontsOverride, -1);
+}
+
+// Nothing but the scope pressed: the global font is on show and waits.
+TEST_F(LayoutStoresTest, TheGlobalFontComesWhenTheBarsClose) {
+  setGlobalCardFont("Global");
+  open({}, add("P", cardFont("Theirs")));
+  ReaderLayoutChange made = change(LayoutScope::AllBooks);
+  made.fontHeld = true;
+  EXPECT_FALSE(apply(made).writeGlobals);
+  EXPECT_EQ(cardFontDrawn(), "Theirs");
+  made.fontHeld = false;
+  EXPECT_FALSE(apply(made).writeGlobals);
+  EXPECT_FALSE(book.hasOwnFont());
+  EXPECT_EQ(cardFontDrawn(), "Global");
+}
+
+TEST_F(LayoutStoresTest, AHeldFontKeepsTheProfilesPublisherFonts) {
+  open({}, add("P", only(Field::PublisherFonts)));
+  ReaderLayoutChange made = change(LayoutScope::AllBooks);
+  made.fontHeld = true;
+  apply(made);
+  EXPECT_EQ(book.publisherFonts(), only(Field::PublisherFonts).publisherFontsOverride);
+  EXPECT_FALSE(book.hasOwnFont());
+}
+
+TEST_F(LayoutStoresTest, AHeldFontIsNotWrittenToTheProfile) {
+  open({}, add("P", cardFont("Theirs")));
+  ReaderLayoutChange made = change(LayoutScope::Profile, bits(Control::Size) | kFont);
+  made.values.fontSize = 18;
+  made.fontHeld = true;
+  apply(made, {-1, "Pressed"});
+  EXPECT_EQ(storedProfile().sdFontFamilyOverride, "Theirs");
+  EXPECT_EQ(storedProfile().fontSizeOverride, 18);
+  // The profile's font is the page's already: the book needs none of its own for it.
+  EXPECT_FALSE(book.hasOwnFont());
+
+  made.fontHeld = false;
+  apply(made, {-1, "Pressed"});
+  EXPECT_EQ(storedProfile().sdFontFamilyOverride, "Pressed");
+  EXPECT_FALSE(book.hasOwnFont());
+}
+
+TEST_F(LayoutStoresTest, AHeldFontWithTheFontAloneWritesNothing) {
+  open({}, add("P", only(Field::LineSpacing)));
+  for (const LayoutScope scope : {LayoutScope::Profile, LayoutScope::AllBooks}) {
+    ReaderLayoutChange made = change(scope, kFont);
+    made.fontHeld = true;
+    const LayoutStores stores = apply(made, {-1, "Pressed"});
+    EXPECT_FALSE(stores.writeProfile);
+    EXPECT_FALSE(stores.writeGlobals);
+  }
+}
+
+TEST_F(LayoutStoresTest, AHeldFontForThisBookLeavesItsOwnUntilTheBarsClose) {
+  open(cardFont("Mine"));
+  ReaderLayoutChange made = change(LayoutScope::ThisBook, bits(Control::Size) | kFont);
+  made.fontHeld = true;
+  apply(made, {-1, "Pressed"});
+  EXPECT_EQ(cardFontDrawn(), "Mine");
+  made.fontHeld = false;
+  apply(made, {-1, "Pressed"});
+  EXPECT_EQ(cardFontDrawn(), "Pressed");
+}
+
+TEST_F(LayoutStoresTest, AHeldFontLeavesTheLanguagesStandingIn) {
+  languageFontStandsIn = true;
+  setGlobalCardFont("Global");
+  open({}, add("P", cardFont("Theirs")));
+  ReaderLayoutChange made = change(LayoutScope::AllBooks);
+  made.fontHeld = true;
+  apply(made);
+  EXPECT_FALSE(book.hasOwnFont());
+}
+
+// The book's font was held while the tab went on: This book takes the font on show, by its real value.
+TEST_F(LayoutStoresTest, AFontOfTheScopeBeforeBecomesTheBooksByItsRealValue) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  setGlobalCardFont("Global");
+  for (const int8_t id : {int8_t{0}, add("P", cardFont("Theirs")), add("Q", only(Field::PublisherFonts))}) {
+    open(cardFont("Mine"), id);
+    ReaderLayoutChange made = change(LayoutScope::ThisBook, bits(Control::Size));
+    made.fontOfBase = true;
+    made.fontHeld = true;
+    apply(made);
+    EXPECT_EQ(cardFontDrawn(), "Mine");
+    made.fontHeld = false;
+    const LayoutStores stores = apply(made);
+    EXPECT_EQ(stores.own.publisherFontsOverride, offered.settings.publisherFonts());
+    EXPECT_FALSE(book.hasOwnFont());
+    EXPECT_EQ(stores.own.fontSizeOverride, made.values.fontSize);
+  }
+
+  // Publisher Fonts off: the family. A profile's comes before the settings'.
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_OFF;
+  for (const int8_t id : {int8_t{0}, add("R", cardFont("Theirs"))}) {
+    open(cardFont("Mine"), id);
+    ReaderLayoutChange made = change(LayoutScope::ThisBook);
+    made.fontOfBase = true;
+    EXPECT_EQ(apply(made).own.sdFontFamilyOverride, id == 0 ? "Global" : "Theirs");
+  }
+
+  // Where the language's font stands in for it, one of the book's own would take that away.
+  languageFontStandsIn = true;
+  open(cardFont("Mine"));
+  ReaderLayoutChange made = change(LayoutScope::ThisBook);
+  made.fontOfBase = true;
+  apply(made);
+  EXPECT_FALSE(book.hasOwnFont());
+  EXPECT_EQ(book.own.publisherFontsOverride, -1);
+}
+
+// --- The tab from the bars' opening to their close ---
+
+// The bars over a book: each press does what the reader does with it, once the bars showing it are painted, or before
+// (`quick`).
+class LayoutTabTest : public LayoutStoresTest {
+ protected:
+  void openBars(const bool waits) {
+    const LayoutScope scope = firstScope(book);
+    tab.open(scope, scope == LayoutScope::AllBooks ? shownOf({}) : shown(), shown().font, waits);
+    owed = false;
+  }
+
+  void goIn(const ReaderLayoutChange& made) {
+    owed = false;
+    apply(made, fontOf(made.values.font));
+    tab.applied(shown().font);
+  }
+  void painted() {
+    if (owed) goIn(tab.live());
+  }
+
+  void pressSize(const bool quick = false) {
+    owed |= tab.press(Control::Size, +1, ReaderSizeList::builtin());
+    if (!quick) painted();
+  }
+  // Until `card` is on show, "" for the book's own fonts.
+  void pressFontTo(const char* card, const bool quick = false) {
+    const uint8_t wanted = card[0] == '\0' ? uint8_t{0} : optionOf(-1, card);
+    do {
+      owed |= tab.pressFont(static_cast<uint8_t>((tab.change.values.font + 1) % kFonts));
+      if (!quick) painted();
+    } while (tab.change.values.font != wanted);
+  }
+  void pressScope(const bool quick = false) {
+    const bool hasProfile = offered.settings.profileId != 0;
+    if (owed && tab.appliesBeforeNextScope(hasProfile)) painted();
+    tab.enterNextScope(hasProfile, shownOf({}), shownOf(offered.settings));
+    owed = true;
+    if (!quick) painted();
+  }
+  void close() {
+    if (tab.owedAtClose()) {
+      goIn(tab.change);
+    } else {
+      painted();
+    }
+  }
+
+  static constexpr bool kQuick = true;
+  ReaderLayout::TabState tab;
+  bool owed = false;
+};
+
+TEST_F(LayoutTabTest, ARoundOfTheFontsForAllBooksChangesNothingWhereAFontWaits) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  setGlobalCardFont("Global");
+  for (const bool quick : {false, true}) {
+    open({});
+    openBars(true);
+    pressFontTo("", quick);
+    close();
+    EXPECT_EQ(SETTINGS.publisherFonts, CrossPointSettings::PUBLISHER_FONTS_BODY);
+    EXPECT_STREQ(SETTINGS.sdFontFamilyName, "Global");
+    EXPECT_EQ(book.own, BookReaderOverrides{});
+  }
+}
+
+// Each font goes in at once: round again, it is the book's own fonts for all books, and one cell cannot say which.
+TEST_F(LayoutTabTest, ARoundOfTheFontsForAllBooksEndsOnAllTextWhereNoFontWaits) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  open({});
+  openBars(false);
+  pressFontTo("");
+  close();
+  EXPECT_EQ(SETTINGS.publisherFonts, CrossPointSettings::PUBLISHER_FONTS_ALL);
+}
+
+TEST_F(LayoutTabTest, ARoundOfTheFontsLeavesTheLanguagesFontStandingIn) {
+  setGlobalCardFont("Global");
+  languageFontStandsIn = true;
+  open(only(Field::LineSpacing));
+  openBars(true);
+  ASSERT_EQ(tab.change.scope, LayoutScope::ThisBook);
+  pressFontTo("Global");
+  close();
+  EXPECT_FALSE(book.hasOwnFont());
+  EXPECT_EQ(book.own.publisherFontsOverride, -1);
+}
+
+TEST_F(LayoutTabTest, ARoundOfTheFontsPutsNoFontInTheProfile) {
+  setGlobalCardFont("Global");
+  open({}, add("P", only(Field::LineSpacing)));
+  openBars(true);
+  ASSERT_EQ(tab.change.scope, LayoutScope::Profile);
+  pressFontTo("Global");
+  close();
+  EXPECT_EQ(storedProfile(), only(Field::LineSpacing));
+}
+
+// The book's own font comes by on the way round, and is the one its page is held in.
+TEST_F(LayoutTabTest, AFontPassedByIsNotTheProfiles) {
+  open(cardFont("Mine"), add("P", cardFont("Theirs")));
+  openBars(true);
+  pressScope();
+  pressScope();
+  ASSERT_EQ(tab.change.scope, LayoutScope::Profile);
+  pressFontTo("Mine");
+  EXPECT_EQ(storedProfile().sdFontFamilyOverride, "Theirs");
+  pressFontTo("Pressed");
+  pressScope();
+  close();
+  EXPECT_EQ(storedProfile().sdFontFamilyOverride, "Theirs");
+  EXPECT_EQ(book.own.sdFontFamilyOverride, "Pressed");
+}
+
+TEST_F(LayoutTabTest, TheHeldFontChosenForAllBooksIsStoredAtTheClose) {
+  setGlobalCardFont("Global");
+  open(cardFont("Mine"));
+  openBars(true);
+  pressScope();
+  pressFontTo("Mine");
+  EXPECT_STREQ(SETTINGS.sdFontFamilyName, "Global");
+  close();
+  EXPECT_STREQ(SETTINGS.sdFontFamilyName, "Mine");
+  EXPECT_FALSE(book.hasOwnFont());
+}
+
+TEST_F(LayoutTabTest, TheHeldFontChosenForTheProfileIsStoredAtTheClose) {
+  open(cardFont("Mine"), add("P", cardFont("Theirs")));
+  openBars(true);
+  pressScope();
+  pressScope();
+  pressFontTo("Mine");
+  EXPECT_EQ(storedProfile().sdFontFamilyOverride, "Theirs");
+  close();
+  EXPECT_EQ(storedProfile().sdFontFamilyOverride, "Mine");
+  EXPECT_FALSE(book.hasOwnFont());
+}
+
+// All books and back, with nothing pressed: the values on show are the book's, on every board.
+TEST_F(LayoutTabTest, ThisBookTakesTheFontOnShow) {
+  setGlobalCardFont("Global");
+  for (const bool waits : {false, true}) {
+    open(cardFont("Mine"));
+    openBars(waits);
+    pressScope();
+    pressScope();
+    ASSERT_EQ(tab.change.scope, LayoutScope::ThisBook);
+    close();
+    EXPECT_EQ(book.own.sdFontFamilyOverride, "Global") << "waits " << waits;
+    EXPECT_EQ(book.value(Field::FontSize), SETTINGS.fontPointSize);
+  }
+}
+
+// Two presses on the scope within one refresh: This book takes the profile's Body Text, not all books' All Text.
+TEST_F(LayoutTabTest, ThisBookTakesWhatTheScopeBeforeGaveIt) {
+  BookReaderOverrides bodyText;
+  bodyText.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  const int8_t id = add("P", bodyText);
+  for (const bool waits : {false, true}) {
+    SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_ALL;
+    open({}, id);
+    openBars(waits);
+    pressScope();
+    pressScope();
+    ASSERT_EQ(tab.change.scope, LayoutScope::AllBooks);
+    pressScope(kQuick);
+    pressScope(kQuick);
+    ASSERT_EQ(tab.change.scope, LayoutScope::ThisBook);
+    close();
+    EXPECT_EQ(book.own.publisherFontsOverride, CrossPointSettings::PUBLISHER_FONTS_BODY) << "waits " << waits;
+
+    // Without a profile it is all books that come before.
+    open(bodyText);
+    openBars(waits);
+    pressScope(kQuick);
+    pressScope(kQuick);
+    ASSERT_EQ(tab.change.scope, LayoutScope::ThisBook);
+    close();
+    EXPECT_EQ(book.own.publisherFontsOverride, CrossPointSettings::PUBLISHER_FONTS_ALL) << "waits " << waits;
+  }
+}
+
+// A font passed by while the bars showing the new scope were painted: the scope went in with the page's font held.
+TEST_F(LayoutTabTest, TheScopeIsSettledAtTheCloseAfterAFontPassedBy) {
+  setGlobalCardFont("Theirs");
+  open({}, add("P", cardFont("Theirs")));
+  openBars(true);
+  pressScope();
+  pressScope(kQuick);
+  ASSERT_EQ(tab.change.scope, LayoutScope::AllBooks);
+  pressFontTo("Global", kQuick);
+  painted();
+  EXPECT_EQ(cardFontDrawn(), "Theirs");
+  pressFontTo("Theirs");
+  close();
+  EXPECT_FALSE(book.hasOwnFont());
+  EXPECT_EQ(book.own.publisherFontsOverride, -1);
+  EXPECT_STREQ(SETTINGS.sdFontFamilyName, "Theirs");
 }
 
 }  // namespace

@@ -13,6 +13,8 @@ class ReadingProfiles;
 
 // The global setting behind `field`, read from SETTINGS at each call. -1 for Field::Profile and Field::Count.
 int8_t globalReaderValue(BookReaderOverrides::Field field);
+// Every value set in `values`, a card font among them, as the global setting behind it.
+void setGlobalReaderValues(const BookReaderOverrides& values);
 
 // Asked per page or per build, not per glyph.
 //
@@ -24,6 +26,8 @@ struct BookReaderSettings {
   BookReaderOverrides profile;
   // That profile's id, 0 with none in effect. own.profileOverride is what was picked, which may no longer exist.
   uint8_t profileId = 0;
+  // Its name, to show.
+  std::string profileName;
 
   // What the book has without a value of its own.
   int8_t base(BookReaderOverrides::Field field) const;

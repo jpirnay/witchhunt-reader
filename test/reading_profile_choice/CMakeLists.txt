@@ -15,6 +15,7 @@ target_include_directories(ReadingProfileChoiceTest PRIVATE
   ${REPO_ROOT}/test/zip_entry_reader
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/Epub
+  ${REPO_ROOT}/freeink-sdk/libs/ui/FreeInkUI/include  # ReaderLayoutControls.h's sheet
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Memory
