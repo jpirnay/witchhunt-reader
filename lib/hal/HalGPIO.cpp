@@ -10,6 +10,7 @@
 #include <driver/usb_serial_jtag.h>
 #include <esp_sleep.h>
 #include <esp_timer.h>
+#include <hal/usb_serial_jtag_ll.h>
 #include <soc/soc_caps.h>
 
 #include <atomic>
@@ -815,8 +816,34 @@ void HalGPIO::updateUsbState(const unsigned long now) {
     usbLastPollMs = now;
     usbElectricalConnected = isUsbElectricalConnected();
   }
+  // Set by every request for serial data, answered or not. The Arduino driver neither uses nor clears it.
+  const bool hostReads = (usb_serial_jtag_ll_get_intraw_mask() & USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1) != 0;
+  if (hostReads) usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);
+  switch (usbHostReturn.update(usbHostLinkActive, hostReads, now)) {
+    case UsbHostReturn::Step::Detach:
+      LOG_INF("USB", "Host is back and does not read: reconnecting");
+      detachFromUsbHost();
+      break;
+    case UsbHostReturn::Step::Attach:
+      attachToUsbHost();
+      break;
+    case UsbHostReturn::Step::None:
+      break;
+  }
   // A host-link dropout of a few ms is no unplug: see UsbLinkDebounce.
-  usbStateChanged = usbLink.update(usbHostLinkActive || usbElectricalConnected, now);
+  usbStateChanged = usbLink.update(usbHostLinkActive || usbElectricalConnected || usbHostReturn.holdsLink(), now);
+}
+
+void HalGPIO::detachFromUsbHost() {
+  const usb_serial_jtag_pull_override_vals_t none = {.dp_pu = false, .dm_pu = false, .dp_pd = true, .dm_pd = true};
+  usb_serial_jtag_ll_phy_enable_pull_override(&none);
+}
+
+void HalGPIO::attachToUsbHost() {
+  // As the Arduino core leaves it: the peripheral's own pull-up, no override.
+  const usb_serial_jtag_pull_override_vals_t device = {.dp_pu = true, .dm_pu = false, .dp_pd = false, .dm_pd = false};
+  usb_serial_jtag_ll_phy_enable_pull_override(&device);
+  usb_serial_jtag_ll_phy_disable_pull_override();
 }
 
 bool HalGPIO::wasUsbStateChanged() const { return usbStateChanged; }

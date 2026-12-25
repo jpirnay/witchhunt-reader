@@ -206,7 +206,7 @@ class HalPowerManager {
   // way, or a button change is mid-debounce. The caller must fall back to delay() in that case. Call from
   // the main loop only — light sleep halts the whole chip, including the button
   // sampler task.
-  bool lightSleep(const HalGPIO& gpio);
+  bool lightSleep(HalGPIO& gpio);
 
 #if defined(SERIAL_TEST_API) && SERIAL_TEST_API
   // CMD:LSLEEP (bench only): for `ms` from now a USB host does not keep the chip awake, so a board on its cable

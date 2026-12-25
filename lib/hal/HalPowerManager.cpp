@@ -282,7 +282,7 @@ void armKeyWakes(const bool on) {
 // The xTaskCatchUpTicks() correction at the end is this fork's own addition — see
 // the comment there for why our background button sampler needs it, and
 // catchUpTicksOnCore0() for where it has to run on a dual-core chip.
-bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
+bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   const unsigned long entryMs = millis();
   if (lastSliceEndMs_ != 0) {
     lightSleepStats_.awakeMs += entryMs - lastSliceEndMs_;
@@ -478,6 +478,11 @@ bool HalPowerManager::lightSleep(const HalGPIO& gpio) {
 
   lightSleepStats_.slept++;
   lightSleepStats_.sleptMs += sleptMs;
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  if (!ignoringUsbForLightSleep()) gpio.noteLightSleep();  // CMD:LSLEEP reconnects by itself
+#else
+  gpio.noteLightSleep();
+#endif
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
     lightSleepStats_.wakeGpio++;  // a key pressed or the panel touched mid-slice
   } else {
