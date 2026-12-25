@@ -5,8 +5,9 @@ User-facing changes only. Full commit history is in git log.
 ## 2.60 — unreleased
 
 <!-- To finish before the release: the date; Reading Profiles (#1276) with "Applies to" on the Layout tab and the Next
-     Profile action; #1303 if it merges after this text; the cut-off questions, old file dates and USB after standby if
-     they make it. -->
+     Profile action, and in the upgrade notes that 2.58 loses a book's choice of profile; #1306 (card font crash), #1307
+     (rename cut short), #1310 (padded text files open); the cut-off questions and chapters if they make it. The line
+     on USB after standby (#1308) waits for its run on the X3. -->
 
 **Text and Markdown files open in the same reader as EPUBs, a changed font or margin shows on the page at once, and
 books open faster, above all on the X3.** Characters your font lacks are drawn from a second font, the X3 gets its
@@ -37,7 +38,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   [guide](docs/user-guide/languages-and-fonts.md#backup-font-characters-your-font-lacks).
 - **TrueType and OpenType fonts in steps of 1 pt**, from 8 to 26 (#1158).
 - **Tables:** columns are as wide as their text needs, cells stand where the book aligns them, and a long word no longer
-  runs over the next cell or off the page.
+  runs over the next cell or off the page. Header cells that stand before a table's first row are shown, and a row that
+  starts inside an unfinished cell no longer hangs the reader (#1309).
 - **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
   numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
   the heading above it.
@@ -115,6 +117,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Sync Time** can be set to any button or gesture (#1142).
 - **Lyra Tiles:** the clock opens Reading Stats.
 - **Book Info** shows the picture that lies beside a book, as Home does.
+- **New and Authors** in the Library notice books you copied onto the card on a computer even when the copy kept its old
+  file date, as copies on a Mac do. Until now only **Refresh library** found them.
 - **The settings are called Font Family and Font Size** now, since they count for text files too.
 
 ### Files, Wi-Fi and updates
@@ -132,6 +136,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   was lost.
 - **USB Transfer** (X3, X4): deleting a book takes its place and bookmarks along, as on the web page. A new book under
   the same name used to open where the old one had been left.
+- **A reader on the cable answers again after the computer was on standby** (#1308). Flashing and USB Transfer found it
+  silent until you pulled the cable.
 - **A rename can change only capital letters**, such as `dune.epub` to `Dune.epub`.
 - **A wrong Wi-Fi password** says "Authentication failed", and on touch boards a tap on **[abc]** shows what you typed.
 - **Bluetooth keyboards** that send the same byte in every report, such as the Keychron K2 HE, no longer press keys on
@@ -159,6 +165,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Do not switch the reader off before the first screen** after an update: that brings the old version back. Install it
   again if it happens.
 - **Text and Markdown files use the reader's font.** Their own font and size settings are gone.
+- **Bookmarks in text files** keep their places, with one exception: if you cleared the reading cache in 2.58 and have
+  not opened the file since, they come out near their old places or at the start of the book. Your place stays right.
 - **Going back to 2.58** opens text and Markdown files at the wrong place. Keep a copy of the folder `.crosspoint` if you
   may want to.
 - **A book renamed from `.txt` to `.md`** or back starts at its first page.
