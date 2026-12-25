@@ -36,10 +36,10 @@ inline uint8_t fractionProgressPercentByte(const ProgressPpb progress) {
 // in place. The top and bottom are never less than the status bar's height on their side: the bar is drawn in the
 // margin. One place for every reader (EPUB, TXT, Markdown) and for the pages they draw for the sleep screen, so they
 // all agree on the text area.
-// `horizontal` is the left and right margin the page is laid out with: the setting, or a book's own
-// (EpubReaderActivity::getEffectiveMarginHorizontal).
+// `horizontal` is the left and right margin the page is laid out with: the book's own, or what it has without one
+// (BookReaderSettings).
 inline void addReaderMargins(int& top, int& right, int& bottom, int& left, const int statusBarTop,
-                             const int statusBarBottom, const int horizontal = SETTINGS.screenMarginHorizontal) {
+                             const int statusBarBottom, const int horizontal) {
   const int vertical = SETTINGS.screenMarginVertical;
   top += std::max(vertical, statusBarTop);
   right += horizontal;

@@ -4,6 +4,8 @@
 
 #include "SdCardFontSystem.h"
 
+struct BookReaderSettings;
+
 class GfxRenderer;
 
 // Global SD card font system instance (defined in main.cpp).
@@ -58,6 +60,8 @@ void fontFamilyDynamicSetter(void* ctx, uint8_t value);
 // built-in family or an SD one, the other cleared. Shared by the reader menu's font row and the reader bars' Layout
 // tab.
 int fontFamilyOptionForOverrides(int8_t builtinOverride, const std::string& sdOverride);
+// The option of the base's font (BookReaderSettings): its card family when that is on the card, else its built-in one.
+uint8_t fontFamilyOptionForBase(const BookReaderSettings& settings);
 void fontFamilyOverridesForOption(uint8_t value, int8_t& builtinOverride, std::string& sdOverride);
 // The SD family an option names, "" for a built-in one: what SdCardFontSystem::sizeListFor takes.
 const char* fontFamilyOptionSdName(uint8_t value);
@@ -95,7 +99,7 @@ void backupFontDynamicSetter(void* ctx, uint8_t value);
 uint8_t backupFontOptionCount(const void* ctx);
 std::string backupFontOptionLabel(const void* ctx, uint8_t index);
 
-// The SD family a book is drawn with, given its overrides: "" when it overrides to a built-in
-// family, its own SD override when it has one, otherwise the global choice. Points into
-// `sdFamilyOverride` or SETTINGS, so use it before either changes.
-const char* bookSdFontFamily(int8_t builtinFamilyOverride, const std::string& sdFamilyOverride);
+// The SD family a book is drawn with: "" when it has a built-in family of its own, its own SD family when it has
+// one, otherwise the Publisher Fonts body family or the base's (BookReaderSettings). Points into `settings` or
+// SETTINGS, so use it before either changes.
+const char* bookSdFontFamily(const BookReaderSettings& settings);
