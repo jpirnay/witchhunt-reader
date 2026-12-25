@@ -167,12 +167,13 @@ TEST(TxtToHtml, WhereAByteOfTheFileIsInTheText) {
 
 // The TOC and the page call a chapter the same.
 TEST(TxtToHtml, TheHeadingReadsAsItsTitle) {
-  class Sink final : public TxtScanSink {
+  class Sink final : public TextScanSink {
    public:
-    bool onSpine(const TxtSpine& spine) override {
-      title = spine.title;
+    bool onHeading(const TextHeading& heading) override {
+      title = heading.title;
       return true;
     }
+    bool onSpine(const TextSpine&) override { return true; }
     std::string title;
   };
   for (const std::string& line : {

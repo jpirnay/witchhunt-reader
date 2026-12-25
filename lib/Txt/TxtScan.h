@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "ScriptCount.h"
+#include "TextSource.h"
 #include "TxtHeading.h"
 #include "TxtUtf8.h"
 
@@ -19,20 +20,9 @@ enum class TxtShape : uint8_t {
   Wrapped,  // cut into lines of nearly equal width, as Project Gutenberg does
 };
 
-// The bytes [begin, end) of the file. Each spine begins where the one before ends; the last ends with the text.
-struct TxtSpine {
-  uint32_t begin = 0;
-  uint32_t end = 0;
-  std::string_view title;  // its heading, which is its first line with text; empty when it has none
-  TxtLevel level = TxtLevel::None;
-};
-
-class TxtScanSink {
- public:
-  virtual ~TxtScanSink() = default;
-  // `spine.title` is good for the call only. False stops the scan.
-  virtual bool onSpine(const TxtSpine& spine) = 0;
-};
+// TextSpine::state of a TXT.
+inline constexpr uint16_t kTxtUntitled = 0;
+inline constexpr uint16_t kTxtTitled = 1;  // the first line with text is its heading
 
 struct TxtScanResult {
   TxtShape shape = TxtShape::Lines;
@@ -44,7 +34,7 @@ struct TxtScanResult {
   uint8_t lineColumns = 0;  // what the shape was chosen by: the width nine lines in ten keep to, up to 127
 };
 
-// About 2.2 KB: allocate it, do not put it on a stack.
+// A heading starts a spine, whose begin is the heading's offset. About 2.2 KB: allocate it, do not put it on a stack.
 class TxtScan {
  public:
   // A spine this long ends with the line it is in. A section is built whole, so this bounds how long a reader waits for
@@ -53,7 +43,7 @@ class TxtScan {
   // Without a line end in all this, it ends inside the line.
   static constexpr uint32_t kSpineHardBytes = 2 * kSpineBytes;
 
-  explicit TxtScan(TxtScanSink& sink) : sink_(sink) {}
+  explicit TxtScan(TextScanSink& sink) : sink_(sink) {}
 
   // False once the sink has stopped the scan.
   bool feed(const uint8_t* data, size_t size);
@@ -85,7 +75,7 @@ class TxtScan {
   void cutAt(uint32_t offset);
   void settleShape();
 
-  TxtScanSink& sink_;
+  TextScanSink& sink_;
   TxtUtf8 utf8_;
   TxtScanResult result_;
   bool stopped_ = false;

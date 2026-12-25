@@ -11,6 +11,11 @@ constexpr uint32_t kShapeMinLines = 20;
 constexpr uint8_t kShapeMinColumns = 60;  // verse is as even as wrapped prose, and narrower
 constexpr uint8_t kShapeMaxColumns = 100;
 
+constexpr uint8_t rankOf(const TxtLevel level) {
+  return static_cast<uint8_t>(static_cast<uint8_t>(TxtLevel::Book) - static_cast<uint8_t>(level));
+}
+static_assert(rankOf(TxtLevel::Section) < kTextRanks);
+
 }  // namespace
 
 bool TxtScan::feed(const uint8_t* data, const size_t size) {
@@ -161,8 +166,9 @@ void TxtScan::closeHeadings() {
 void TxtScan::emitUpTo(const uint32_t end) {
   if (stopped_ || end <= spine_.begin) return;
   result_.spines++;
-  if (!sink_.onSpine({spine_.begin, end, std::string_view(spine_.text.data(), spine_.length), spine_.level}))
-    stopped_ = true;
+  const bool titled = spine_.level != TxtLevel::None;
+  stopped_ = (titled && !sink_.onHeading({spine_.begin, rankOf(spine_.level), {spine_.text.data(), spine_.length}})) ||
+             !sink_.onSpine({spine_.begin, end, titled ? kTxtTitled : kTxtUntitled});
 }
 
 void TxtScan::cutAt(const uint32_t offset) {

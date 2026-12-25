@@ -140,6 +140,7 @@ class BookMetadataCache {
   // Last resort for a TOC href no spine href matches exactly (see the definition).
   int16_t findSpineByFilename(const std::string& href);
   void resetTocFilenameFallback();
+  int spineHrefsRead_ = 0;  // nextSpineHref()
   // Filename fallback state, reset with every TOC parse. The folder a TOC href missed from and the
   // spine folder its filename was found in, tried first for the next miss from that folder.
   std::string tocMissDir_;
@@ -207,6 +208,9 @@ class BookMetadataCache {
   // looked up (between the parses' stream reads); returned as found.
   bool beginTocPass(BuildArena* scratch = nullptr);
   bool resetTocPassOutput();
+  // In the TOC pass, before its first getTocMappedCount(): the href of the next spine item, from the first on, for a
+  // caller whose headings come in the order of its spine items. False after the last.
+  bool nextSpineHref(std::string& href);
   void createTocEntry(const std::string& title, const std::string& href, const std::string& anchor, uint8_t level);
   bool endTocPass();
   bool endWrite();

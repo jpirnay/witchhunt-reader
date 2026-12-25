@@ -32,24 +32,32 @@ static_assert(kSampleBytes % kReadBytes == 0, "the scan is asked at the end of a
 // For the heap of the C3 boards: BookMetadataCache::buildBookBin() keeps an entry per spine item, and aborts where that
 // does not fit. A first open of 12,000 took 40 KB of heap at its peak in a host test; an X3 has had 43 KB free there.
 constexpr uint32_t kMaxSpines = 8000;
-constexpr size_t kLevels = static_cast<size_t>(TxtLevel::Book) + 1;
 
 // The scan's spines on their way to book.bin: the spine records at once, the headings into a file, as the TOC is
 // written after the last spine (BookMetadataCache).
-class IndexSink final : public TxtScanSink {
+class IndexSink final : public TextScanSink {
  public:
   IndexSink(BookMetadataCache& cache, serialization::BufferedFileWriter& titles) : cache_(cache), titles_(titles) {}
 
-  bool onSpine(const TxtSpine& spine) override {
+  bool onHeading(const TextHeading& heading) override {
+    if (full()) return true;  // its spine is not one of the book's
+    ranks_[heading.rank] = true;
+    title_.assign(heading.title);
+    titles_.writePod(heading.offset);
+    titles_.writePod(heading.rank);
+    titles_.writeString(title_);
+    headings_++;
+    return true;
+  }
+
+  bool onSpine(const TextSpine& spine) override {
     // The rest of the text goes to the last one.
-    if (spines_ + (pending_ ? 1 : 0) >= kMaxSpines) {
+    if (full()) {
       last_.end = spine.end;
       return true;
     }
     flush();
-    last_ = {spine.begin, spine.end, spine.level != TxtLevel::None};
-    lastLevel_ = spine.level;
-    lastTitle_.assign(spine.title);
+    last_ = {spine.begin, spine.end, spine.state};
     pending_ = true;
     return true;
   }
@@ -58,14 +66,6 @@ class IndexSink final : public TxtScanSink {
     if (!pending_) return;
     cache_.createSpineEntry(hrefOf(last_));
     if (spines_ == 0) first_ = last_;
-    if (last_.titled) {
-      levels_[static_cast<size_t>(lastLevel_)] = true;
-      titles_.writePod(last_.begin);
-      titles_.writePod(last_.end);
-      titles_.writePod(lastLevel_);
-      titles_.writeString(lastTitle_);
-      headings_++;
-    }
     spines_++;
     pending_ = false;
   }
@@ -73,24 +73,23 @@ class IndexSink final : public TxtScanSink {
   [[nodiscard]] uint32_t spines() const { return spines_; }
   [[nodiscard]] uint32_t headings() const { return headings_; }
   [[nodiscard]] const Range& first() const { return first_; }
-  // How deep in the TOC: the widest level the book has is 1.
-  [[nodiscard]] uint8_t depthOf(const TxtLevel level) const {
-    uint8_t depth = 0;
-    for (size_t i = static_cast<size_t>(level); i < kLevels; ++i) depth += levels_[i] ? 1 : 0;
-    return depth;
+  // How deep in the TOC: the widest rank the book has is 1.
+  [[nodiscard]] uint8_t depthOf(const uint8_t rank) const {
+    return static_cast<uint8_t>(std::count(ranks_.begin(), ranks_.begin() + rank + 1, true));
   }
 
  private:
+  [[nodiscard]] bool full() const { return spines_ + (pending_ ? 1 : 0) >= kMaxSpines; }
+
   BookMetadataCache& cache_;
   serialization::BufferedFileWriter& titles_;
+  std::string title_;  // keeps its capacity from one heading to the next
   Range last_;
-  std::string lastTitle_;
-  TxtLevel lastLevel_ = TxtLevel::None;
   Range first_;
   bool pending_ = false;
   uint32_t spines_ = 0;
   uint32_t headings_ = 0;
-  std::array<bool, kLevels> levels_{};
+  std::array<bool, kTextRanks> ranks_{};
 };
 
 // Feeds the scan up to `bytes` of the file, from where it stands. False on a read error, or when `onChunk`, which is
@@ -112,7 +111,8 @@ bool feedScan(FsFile& file, TxtScan& scan, uint8_t* buffer, const uint32_t bytes
   return true;
 }
 
-// The TOC, from the headings the sink kept. The spine items' hrefs are read back in step with them.
+// The TOC, from the headings the sink kept. Both they and the spine items are in the order of the text, so the item
+// each heading is in is found by reading the items on.
 bool writeToc(const std::string& titlesPath, BookMetadataCache& cache, const IndexSink& sink,
               const std::string& bookTitle, BuildArena* scratch) {
   if (!cache.beginTocPass(scratch)) return false;
@@ -130,13 +130,14 @@ bool writeToc(const std::string& titlesPath, BookMetadataCache& cache, const Ind
   {
     serialization::BufferedFileReader in(titles);
     std::string title;
+    std::string href;
+    Range range;
     for (uint32_t i = 0; i < sink.headings() && ok; ++i) {
-      Range range;
-      TxtLevel level = TxtLevel::None;
-      ok = in.readPod(range.begin) && in.readPod(range.end) && in.readPod(level) &&
-           static_cast<size_t>(level) < kLevels && in.readString(title);
-      range.titled = true;
-      if (ok) cache.createTocEntry(title, hrefOf(range), "", sink.depthOf(level));
+      uint32_t offset = 0;
+      uint8_t rank = 0;
+      ok = in.readPod(offset) && in.readPod(rank) && rank < kTextRanks && in.readString(title);
+      while (ok && range.end <= offset) ok = cache.nextSpineHref(href) && parseHref(href, range);
+      if (ok) cache.createTocEntry(title, href, "", sink.depthOf(rank));
     }
   }
   titles.close();
@@ -266,7 +267,7 @@ TxtBook::Scanned TxtBook::scan(BookMetadataCache& cache, BookMetadataCache::Book
     LOG_ERR("TXS", "OOM: the scan");
   }
   file.close();
-  if (ok && found.spines == 0) sink.onSpine({0, size, {}, TxtLevel::None});  // an empty file is an empty chapter
+  if (ok && found.spines == 0) sink.onSpine({0, size, 0});  // an empty file is an empty chapter
   sink.flush();
   ok = titlesOut.flush() && ok;
   ok = titles.close() && ok;
@@ -291,7 +292,7 @@ bool TxtBook::SpineWriter::begin(const TxtBook& book, const Range& range, Print&
     LOG_ERR("TXS", "Cannot read %s at %u", book.path_.c_str(), static_cast<unsigned>(range.begin));
     return false;
   }
-  writer_ = makeUniqueNoThrow<TxtHtmlWriter>(TxtHtmlOptions{book.shape_, range.titled}, out);
+  writer_ = makeUniqueNoThrow<TxtHtmlWriter>(TxtHtmlOptions{book.shape_, range.state == kTxtTitled}, out);
   if (!writer_) {
     LOG_ERR("TXS", "OOM: the HTML writer");
     return false;
