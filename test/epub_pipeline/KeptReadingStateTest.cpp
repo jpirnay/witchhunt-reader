@@ -102,7 +102,8 @@ TEST(KeptReadingState, AReopenAfterAKeptClearLandsOnTheSavedPageAndBookmark) {
     savedParagraphPage = book.section->getPageForParagraphIndex(*saved.paragraph);
     uint8_t record[EpubProgressRecord::kMaxSize] = {};
     std::ofstream(cacheDir + "/progress.bin", std::ios::binary)
-        .write(reinterpret_cast<const char*>(record), static_cast<std::streamsize>(saved.encode(record)));
+        .write(reinterpret_cast<const char*>(record),
+               static_cast<std::streamsize>(saved.encode(record, BookFormat::Epub)));
 
     starredPage = static_cast<uint16_t>(book.section->pageCount - 1);
     starredParagraph = book.section->getParagraphIndexForPage(starredPage);
@@ -124,8 +125,8 @@ TEST(KeptReadingState, AReopenAfterAKeptClearLandsOnTheSavedPageAndBookmark) {
   EXPECT_EQ(progressBytes, readFile(cacheDir + "/progress.bin"));
   EXPECT_EQ(bookmarkBytes, readFile(cacheDir + "/bookmarks.bin"));
 
-  const auto record =
-      EpubProgressRecord::decode(reinterpret_cast<const uint8_t*>(progressBytes.data()), progressBytes.size());
+  const auto record = EpubProgressRecord::decode(reinterpret_cast<const uint8_t*>(progressBytes.data()),
+                                                 progressBytes.size(), BookFormat::Epub);
   ASSERT_TRUE(record.has_value());
   EXPECT_EQ(saved.spineIndex, record->spineIndex);
   EXPECT_EQ(saved.paragraph, record->paragraph);

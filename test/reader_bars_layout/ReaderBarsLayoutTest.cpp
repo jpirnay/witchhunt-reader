@@ -481,6 +481,94 @@ TEST(ReaderBarsLayout, OnBarsAnswersForTheBarsAndNotThePage) {
   });
 }
 
+// A touch driver reports a finger beside its calibrated range as the outermost pixel (the Murphy's CHSC6x: raw 24 to
+// 224 of the 240 px width), and the case hides the sheet's side gaps. So the cells at the screen's sides take a tap out
+// there, whole or folded.
+TEST(ReaderBarsLayout, TheLayoutSheetTakesTapsAtTheScreensSides) {
+  const auto pressed = [](const Laid& laid, const int x, const int y) -> int {
+    for (auto hit = laid.hits.rbegin(); hit != laid.hits.rend(); ++hit) {
+      if (hit->rect.contains(static_cast<int16_t>(x), static_cast<int16_t>(y))) {
+        return hit->action == ReaderLayoutSheet::ACTION_SHEET ? hit->value : -1;
+      }
+    }
+    return -1;
+  };
+  for (const Board& board : BOARDS) {
+    if (!board.touch) continue;
+    for (const bool sideways : {false, true}) {
+      SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways" : " upright"));
+      const Laid whole = layOut(board, sideways, rb::Panel::Layout);
+      if (!rb::layoutFits(whole.metrics, whole.area.height)) continue;
+      const int16_t minTouch = fui::themeTokensForLineHeight(board.body).minTouchSize;
+      for (const auto& hit : whole.hits) {
+        if (hit.action != ReaderLayoutSheet::ACTION_SHEET) continue;
+        EXPECT_GE(hit.rect.width, minTouch) << "value " << hit.value;
+      }
+      ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
+      const uint8_t count =
+          ReaderLayoutSheet::targets(rb::sheetRect(whole.area, whole.model, whole.metrics), whole.metrics.sheet, all);
+      for (int16_t i = 0; i < count; ++i) {
+        const Laid folded = layOut(board, sideways, rb::Panel::Layout, static_cast<int8_t>(all[i].row));
+        const int y = all[i].rect.y + all[i].rect.height / 2;
+        const bool first = i == 0 || all[i - 1].row != all[i].row;
+        const bool last = i + 1 == count || all[i + 1].row != all[i].row;
+        for (const Laid* laid : {&whole, &folded}) {
+          // Every target still answers in its own middle.
+          EXPECT_EQ(pressed(*laid, all[i].rect.x + all[i].rect.width / 2, y), all[i].value);
+          if (first) EXPECT_EQ(pressed(*laid, 0, y), all[i].value);
+          if (last) EXPECT_EQ(pressed(*laid, laid->screen.right() - 1, y), all[i].value);
+        }
+      }
+    }
+  }
+}
+
+// A stepper takes a tap anywhere in its cell: the half it lands in says which way, also over the label and the value.
+TEST(ReaderBarsLayout, EachHalfOfAStepperStepsItsWay) {
+  const auto check = [](const Laid& laid, const uint8_t firstControl, const uint8_t endControl) {
+    const fui::Rect sheet = rb::sheetRect(laid.area, laid.model, laid.metrics);
+    for (uint8_t c = firstControl; c < endControl; ++c) {
+      const auto control = static_cast<ReaderLayout::Control>(c);
+      const fui::Rect cell = ReaderLayoutSheet::cellRect(sheet, laid.metrics.sheet, static_cast<uint8_t>(2 + c));
+      const int16_t y = static_cast<int16_t>(cell.y + cell.height / 2);
+      for (int16_t x = cell.x; x < cell.right(); ++x) {
+        const int16_t wanted = ReaderLayoutSheet::stepValue(control, x >= cell.x + cell.width / 2);
+        int taking = 0;
+        for (const auto& hit : laid.hits) {
+          if (!hit.rect.contains(x, y)) continue;
+          ++taking;
+          EXPECT_EQ(hit.action, ReaderLayoutSheet::ACTION_SHEET);
+          EXPECT_EQ(hit.value, wanted) << "control " << int{c} << " at " << x - cell.x << " of " << cell.width;
+        }
+        EXPECT_EQ(taking, 1) << "control " << int{c} << " at " << x - cell.x << " of " << cell.width;
+      }
+    }
+  };
+  for (const Board& board : BOARDS) {
+    for (const bool sideways : {false, true}) {
+      SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways" : " upright"));
+      const Laid whole = layOut(board, sideways, rb::Panel::Layout);
+      if (!rb::layoutFits(whole.metrics, whole.area.height)) continue;
+      check(whole, 0, ReaderLayout::kStepperCount);
+      // Folded to the first row of steppers.
+      check(layOut(board, sideways, rb::Panel::Layout, 1), 0, whole.metrics.sheet.stepperColumns);
+    }
+  }
+}
+
+// The same tap beside a control is on the bar, not on the page: it does not close the bars.
+TEST(ReaderBarsLayout, TheScreensEdgesBelongToTheBarsAlongThem) {
+  forEveryLayout([](const Board&, const Laid& laid) {
+    for (int y = laid.area.y; y < laid.area.bottom(); ++y) {
+      const bool inside = rb::onBars(laid.area, laid.model, laid.metrics, laid.area.width / 2, y);
+      EXPECT_EQ(rb::onBars(laid.area, laid.model, laid.metrics, laid.screen.x, y), inside) << y;
+      EXPECT_EQ(rb::onBars(laid.area, laid.model, laid.metrics, laid.screen.right() - 1, y), inside) << y;
+    }
+    EXPECT_TRUE(rb::onBars(laid.area, laid.model, laid.metrics, laid.area.width / 2, laid.screen.y));
+    EXPECT_TRUE(rb::onBars(laid.area, laid.model, laid.metrics, laid.area.width / 2, laid.screen.bottom() - 1));
+  });
+}
+
 // A switch of tab paints the new bars over the old ones only where they hide all of them (covers()), and has the page
 // drawn again under them otherwise. Row by row, since the bars span the screen's width: covers() says yes exactly when
 // every row the old bars took the new ones take too. And on every board some switch does owe the page, so the check
@@ -549,10 +637,20 @@ TEST(ReaderBarsLayout, AFoldedSheetKeepsItsRowInPlace) {
     for (size_t i = 0; i < wanted.size(); ++i) {
       EXPECT_EQ(folded.hits[i].action, ReaderLayoutSheet::ACTION_SHEET);
       EXPECT_EQ(folded.hits[i].value, wanted[i].value);
-      EXPECT_EQ(folded.hits[i].rect.x, wanted[i].rect.x);
-      EXPECT_EQ(folded.hits[i].rect.y, wanted[i].rect.y);
-      EXPECT_EQ(folded.hits[i].rect.width, wanted[i].rect.width);
-      EXPECT_EQ(folded.hits[i].rect.height, wanted[i].rect.height);
+      const fui::Rect& taps = folded.hits[i].rect;
+      const auto before = std::find_if(whole.hits.begin(), whole.hits.end(), [&](const auto& hit) {
+        return hit.action == ReaderLayoutSheet::ACTION_SHEET && hit.value == wanted[i].value;
+      });
+      ASSERT_NE(before, whole.hits.end());
+      EXPECT_EQ(taps.x, before->rect.x);
+      EXPECT_EQ(taps.y, before->rect.y);
+      EXPECT_EQ(taps.width, before->rect.width);
+      EXPECT_EQ(taps.height, before->rect.height);
+      // All of the control as drawn, its row and no more in height (touchRect).
+      EXPECT_LE(taps.x, wanted[i].rect.x);
+      EXPECT_GE(taps.right(), wanted[i].rect.right());
+      EXPECT_EQ(taps.y, wanted[i].rect.y);
+      EXPECT_EQ(taps.height, wanted[i].rect.height);
     }
   });
 }

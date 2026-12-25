@@ -294,7 +294,8 @@ void EpubReaderActivity::silentApplyRemote(const KOReaderProgress& remote) {
   currentSpineIndex = remotePos.spineIndex;
   navTarget = target;
   section.reset();
-  if (!writeReaderProgressCache(epub->getCachePath(), remotePos.spineIndex, remotePos.pageNumber, 0, 0)) {
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), remotePos.spineIndex, remotePos.pageNumber, 0,
+                                0)) {
     LOG_ERR("AutoSync", "Wake apply: failed to persist remote position; live state still seeded");
   }
   AUTOSYNC_STATE.markSynced(epub->getPath(), remotePos.spineIndex, remotePos.pageNumber);
@@ -370,6 +371,7 @@ void EpubReaderActivity::refreshAutoSyncIndicator() {
 }
 
 void EpubReaderActivity::serviceAutoSync() {
+  if (epub && !epub->hasSyncPositions()) return;  // a TXT is never synced
   if (autoSyncPullPending) {
     maybeAutoPullOnWake();
   }
@@ -413,6 +415,7 @@ void EpubReaderActivity::releaseAutoSyncSlot() {
 // From onExit(), which ActivityManager runs under the exclusive render lock, so the section and
 // epub reads here are already covered.
 void EpubReaderActivity::maybeAutoPushOnSleep() {
+  if (epub && !epub->hasSyncPositions()) return;  // a TXT is never synced
   if (epub != nullptr && section != nullptr) {
     AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, section->currentPage);
   }

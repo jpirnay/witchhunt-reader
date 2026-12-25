@@ -195,14 +195,18 @@ Rect UITheme::getContentRect(const GfxRenderer& renderer, const ThemeMetrics& me
   return Rect{left, top, w - left - right, h - top - bottom};
 }
 
-std::string UITheme::makeSeparatorTitle(const std::string& title) { return std::string("__") + title; }
+// What marks a list row's text as a heading. A control character, because the texts are also chapter titles, file names
+// and names the user gave: "__", which it was, made a heading of a chapter called "__init__".
+static constexpr char SEPARATOR_MARK = '\x01';
 
-std::string UITheme::makeSeparatorTitle(StrId labelId) { return std::string("__") + I18N.get(labelId); }
+std::string UITheme::makeSeparatorTitle(const std::string& title) { return SEPARATOR_MARK + title; }
 
-bool UITheme::isSeparatorTitle(const std::string& title) { return title.rfind("__", 0) == 0; }
+std::string UITheme::makeSeparatorTitle(StrId labelId) { return SEPARATOR_MARK + std::string(I18N.get(labelId)); }
+
+bool UITheme::isSeparatorTitle(const std::string& title) { return !title.empty() && title.front() == SEPARATOR_MARK; }
 
 std::string UITheme::stripSeparatorTitle(const std::string& title) {
-  return isSeparatorTitle(title) ? title.substr(2) : title;
+  return isSeparatorTitle(title) ? title.substr(1) : title;
 }
 
 std::function<bool(int)> UITheme::makeSelectablePredicate(int total, std::function<std::string(int)> titleGetter) {

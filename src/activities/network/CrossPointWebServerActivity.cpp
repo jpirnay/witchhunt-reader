@@ -17,6 +17,7 @@
 #include "WifiSelectionActivity.h"
 #include "activities/network/CalibreConnectActivity.h"
 #include "activities/network/SignalStrengthWidget.h"
+#include "components/ServerScreenLayout.h"
 #include "components/TouchExitButton.h"
 #include "components/UITheme.h"
 #include "components/themes/PanelMetrics.h"
@@ -33,8 +34,8 @@ constexpr uint8_t AP_MAX_CONNECTIONS = 2;  // reduce from default 4 to save reso
 // QR/URL screen can be painted before the WiFi stack starts.
 const IPAddress AP_IP(192, 168, 4, 1);
 const IPAddress AP_NETMASK(255, 255, 255, 0);
-constexpr int QR_CODE_WIDTH = 198;
-constexpr int QR_CODE_HEIGHT = 198;
+constexpr int QR_CODE_WIDTH = ServerScreenLayout::kQrSize;
+constexpr int QR_CODE_HEIGHT = ServerScreenLayout::kQrSize;
 
 // DNS server for captive portal (redirects all DNS queries to our IP)
 DNSServer* dnsServer = nullptr;
@@ -253,10 +254,9 @@ void CrossPointWebServerActivity::showServerScreenAndReleaseBuffers() {
   renderer.clearScreen();
   renderServerRunning();
   // Painted here rather than in render(), and render() ships nothing from here on, so this frame
-  // stays up for the whole session with nothing to clean it later. An earlier frame of this screen may have used the
-  // activity change's checkpoint, so this one is a checkpoint of its own: it pays an owed clean (RefreshPolicy.h).
-  renderer.markRefreshCheckpoint();
-  renderer.displayBuffer();
+  // stays up for the whole session with nothing to clean it later. So it is a clean whatever the refresh debt says
+  // (RefreshPolicy.h): on the EEGO A4 the keys of the password keyboard before it still showed behind the code.
+  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
   buffersReleased = true;
   // Only where the session ends in a restart, which allocates them again. The PSRAM boards keep the
   // buffers anyway (HalDisplay::releaseBuffers() refuses there), and the release would still null
@@ -421,88 +421,59 @@ void CrossPointWebServerActivity::renderServerRunning() const {
       renderer, Rect{contentRect.x, metrics.topPadding + metrics.headerHeight, contentRect.width, metrics.tabBarHeight},
       connectedSSID.c_str());
 
-  int startY = metrics.topPadding + metrics.headerHeight + metrics.tabBarHeight + metrics.verticalSpacing * 2;
-  int height10 = renderer.getLineHeight(UI_10_FONT_ID);
+  ServerScreenLayout::Input input;
+  input.top = ServerScreenLayout::contentTop(metrics);
+  input.bottom = contentRect.y + contentRect.height;
+  input.bodyLine = renderer.getLineHeight(UI_10_FONT_ID);
+  input.smallLine = renderer.getLineHeight(SMALL_FONT_ID);
+  input.exitHeight = TouchExitButton::height(mappedInput);
+  input.spacing = metrics.verticalSpacing;
+  const int contentX = contentRect.x + metrics.contentSidePadding;
+  const int contentWidth = contentRect.width - metrics.contentSidePadding * 2;
+
   if (isApMode) {
-    // AP mode display
-    renderer.drawText(UI_10_FONT_ID, metrics.contentSidePadding, startY, tr(STR_CONNECT_WIFI_HINT), true,
-                      EpdFontFamily::BOLD);
-    startY += height10 + metrics.verticalSpacing * 2;
+    const ServerScreenLayout::Hotspot at = ServerScreenLayout::hotspot(input);
+    const int left = metrics.contentSidePadding;
+    const int besideCode = left + QR_CODE_WIDTH + metrics.verticalSpacing;
 
-    // Show QR code for Wifi
+    // QR code to join the hotspot
     // follows spec at https://github.com/zxing/zxing/wiki/Barcode-Contents#wi-fi-network-config-android-ios-11
+    renderer.drawText(UI_10_FONT_ID, left, at.joinHintY, tr(STR_CONNECT_WIFI_HINT), true, EpdFontFamily::BOLD);
     const std::string wifiConfig = std::string("WIFI:T:nopass;S:") + connectedSSID + ";;";
-    const Rect qrBoundsWifi(metrics.contentSidePadding, startY, QR_CODE_WIDTH, QR_CODE_HEIGHT);
-    QrUtils::drawQrCode(renderer, qrBoundsWifi, wifiConfig);
+    QrUtils::drawQrCode(renderer, Rect{left, at.joinCodeY, QR_CODE_WIDTH, QR_CODE_HEIGHT}, wifiConfig);
+    renderer.drawText(UI_10_FONT_ID, besideCode, at.joinCodeY + 80, connectedSSID.c_str());
 
-    // Show network name
-    renderer.drawText(UI_10_FONT_ID, metrics.contentSidePadding + QR_CODE_WIDTH + metrics.verticalSpacing, startY + 80,
-                      connectedSSID.c_str());
-
-    startY += QR_CODE_HEIGHT + 2 * metrics.verticalSpacing;
-
-    // Show primary URL (hostname)
-    renderer.drawText(UI_10_FONT_ID, metrics.contentSidePadding, startY, tr(STR_OPEN_URL_HINT), true,
-                      EpdFontFamily::BOLD);
-    startY += height10 + metrics.verticalSpacing * 2;
-
-    std::string hostnameUrl = std::string("http://") + ServerSession::HOSTNAME + ".local/";
-    std::string ipUrl = tr(STR_OR_HTTP_PREFIX) + connectedIP + "/";
-
-    // Show QR code for URL
-    const Rect qrBoundsUrl(metrics.contentSidePadding, startY, QR_CODE_WIDTH, QR_CODE_HEIGHT);
-    QrUtils::drawQrCode(renderer, qrBoundsUrl, hostnameUrl);
-
-    // Show IP address as fallback
-    renderer.drawText(UI_10_FONT_ID, metrics.contentSidePadding + QR_CODE_WIDTH + metrics.verticalSpacing, startY + 80,
-                      hostnameUrl.c_str());
-    renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding + QR_CODE_WIDTH + metrics.verticalSpacing, startY + 100,
-                      ipUrl.c_str());
+    // QR code for the page, by hostname, with the IP address as a fallback
+    renderer.drawText(UI_10_FONT_ID, left, at.openHintY, tr(STR_OPEN_URL_HINT), true, EpdFontFamily::BOLD);
+    const std::string hostnameUrl = std::string("http://") + ServerSession::HOSTNAME + ".local/";
+    const std::string ipUrl = tr(STR_OR_HTTP_PREFIX) + connectedIP + "/";
+    QrUtils::drawQrCode(renderer, Rect{left, at.openCodeY, QR_CODE_WIDTH, QR_CODE_HEIGHT}, hostnameUrl);
+    renderer.drawText(UI_10_FONT_ID, besideCode, at.openCodeY + 80, hostnameUrl.c_str());
+    renderer.drawText(SMALL_FONT_ID, besideCode, at.openCodeY + 100, ipUrl.c_str());
 
     // A hotspot has no signal to show. Its mode is the third line beside the code, and the exit button goes below
     // the code: both were drawn 120 px down, across it (found by syfq91, witchling-reader 73216b8d2).
-    renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding + QR_CODE_WIDTH + metrics.verticalSpacing, startY + 120,
-                      tr(STR_HOTSPOT_MODE));
-    TouchExitButton::draw(renderer, mappedInput, contentRect.x + metrics.contentSidePadding,
-                          startY + QR_CODE_HEIGHT + metrics.verticalSpacing * 2,
-                          contentRect.width - metrics.contentSidePadding * 2);
+    renderer.drawText(SMALL_FONT_ID, besideCode, at.openCodeY + 120, tr(STR_HOTSPOT_MODE));
+    TouchExitButton::draw(renderer, mappedInput, contentX, at.exitY, contentWidth);
   } else {
-    startY += metrics.verticalSpacing * 2;
+    const ServerScreenLayout::Station at = ServerScreenLayout::station(input);
+    renderer.drawCenteredText(UI_10_FONT_ID, at.hintY, tr(STR_OPEN_URL_HINT), true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_10_FONT_ID, at.hintY + input.bodyLine, tr(STR_SCAN_QR_HINT), true,
+                              EpdFontFamily::BOLD);
 
-    // STA mode display (original behavior)
-    // std::string ipInfo = "IP Address: " + connectedIP;
-    renderer.drawCenteredText(UI_10_FONT_ID, startY, tr(STR_OPEN_URL_HINT), true, EpdFontFamily::BOLD);
-    startY += height10;
-    renderer.drawCenteredText(UI_10_FONT_ID, startY, tr(STR_SCAN_QR_HINT), true, EpdFontFamily::BOLD);
-    startY += height10 + metrics.verticalSpacing * 2;
+    const std::string webInfo = "http://" + connectedIP + "/";
+    QrUtils::drawQrCode(
+        renderer,
+        Rect{contentRect.x + (contentRect.width - QR_CODE_WIDTH) / 2, at.codeY, QR_CODE_WIDTH, QR_CODE_HEIGHT},
+        webInfo);
+    renderer.drawCenteredText(UI_10_FONT_ID, at.urlY, webInfo.c_str(), true);
+    const std::string hostnameUrl = std::string(tr(STR_OR_HTTP_PREFIX)) + ServerSession::HOSTNAME + ".local/";
+    renderer.drawCenteredText(SMALL_FONT_ID, at.hostnameY, hostnameUrl.c_str(), true);
 
-    // Show QR code for URL
-    std::string webInfo = "http://" + connectedIP + "/";
-    const Rect qrBounds(contentRect.x + (contentRect.width - QR_CODE_WIDTH) / 2, startY, QR_CODE_WIDTH, QR_CODE_HEIGHT);
-    QrUtils::drawQrCode(renderer, qrBounds, webInfo);
-    startY += QR_CODE_HEIGHT + metrics.verticalSpacing * 2;
-
-    // Show web server URL prominently
-    renderer.drawCenteredText(UI_10_FONT_ID, startY, webInfo.c_str(), true);
-    startY += height10 + 5;
-
-    // Also show hostname URL
-    std::string hostnameUrl = std::string(tr(STR_OR_HTTP_PREFIX)) + ServerSession::HOSTNAME + ".local/";
-    renderer.drawCenteredText(SMALL_FONT_ID, startY, hostnameUrl.c_str(), true);
-
-    // AP mode: no external RSSI metric available, but keep UI spacing consistent.
-  }
-
-  if (!isApMode) {
-    const int signalHeight = 22;
-    const int signalWidth = contentRect.width - metrics.contentSidePadding * 2;
-    const int signalY = startY + height10 + metrics.verticalSpacing * 2;
-    drawWifiSignalStrength(renderer, contentRect.x + metrics.contentSidePadding, signalY, signalWidth, signalHeight,
+    drawWifiSignalStrength(renderer, contentX, at.signalY, contentWidth, ServerScreenLayout::kSignalHeight,
                            currentRssi);
-    renderer.drawCenteredText(SMALL_FONT_ID, signalY + signalHeight + 2, rssiLabel(currentRssi).c_str(), true);
-    TouchExitButton::draw(
-        renderer, mappedInput, contentRect.x + metrics.contentSidePadding,
-        signalY + signalHeight + 2 + renderer.getLineHeight(SMALL_FONT_ID) + metrics.verticalSpacing * 2, signalWidth);
+    renderer.drawCenteredText(SMALL_FONT_ID, at.signalLabelY, rssiLabel(currentRssi).c_str(), true);
+    TouchExitButton::draw(renderer, mappedInput, contentX, at.exitY, contentWidth);
   }
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");

@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "BookmarkRows.h"
 #include "BookmarkStore.h"
 #include "GlobalBookmarkIndex.h"
 #include "HalStorage.h"
@@ -186,6 +187,17 @@ TEST_F(Bookmarks, AnIndexNotLoadedIsNotSavedOverTheFile) {
   EXPECT_EQ(Storage.content(kIndexPath), file);
 }
 
+// As a store that cannot be opened: every book's bookmarks were at stake here.
+TEST_F(Bookmarks, AnIndexThatCannotBeOpenedIsNotSavedOver) {
+  const std::string file = indexFile(1, indexEntry("/a.epub", {"mine"}));
+  Storage.put(kIndexPath, file);
+  Storage.failOpen.insert(kIndexPath);
+  GLOBAL_BOOKMARKS.upsertFromStore("/b.epub", kCache, "B", false, oneBookmark());
+  EXPECT_EQ(Storage.content(kIndexPath), file);
+  Storage.failOpen.clear();
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());  // and what the failure said is not remembered
+}
+
 TEST_F(Bookmarks, AFailedIndexSaveKeepsTheFileItWouldHaveReplaced) {
   const std::string file = indexFile(1, indexEntry("/a.epub", {"x"}));
   Storage.put(kIndexPath, file);
@@ -211,6 +223,64 @@ TEST_F(Bookmarks, AHoldKeepsTheIndexAndTheLastOneLetsItGo) {
     EXPECT_EQ(GLOBAL_BOOKMARKS.getEntries().size(), 1u);
   }
   EXPECT_TRUE(GLOBAL_BOOKMARKS.getEntries().empty());
+}
+
+// A screen changes the entries under the render lock, where the card is not to be written, and saves after it.
+TEST_F(Bookmarks, AChangeInMemoryReachesTheFileWithTheNextSave) {
+  GLOBAL_BOOKMARKS.upsertFromStore("/a.epub", kCache, "A", false, oneBookmark());
+  GLOBAL_BOOKMARKS.upsertFromStore("/b.epub", kCache, "B", false, oneBookmark());
+  GLOBAL_BOOKMARKS.upsertFromStore("/c.epub", kCache, "C", false, oneBookmark());
+  const auto onCard = [] { return Storage.content(kIndexPath); };
+  const auto before = onCard();
+  const GlobalBookmarkIndex::Hold hold;
+  auto two = oneBookmark();
+  two.push_back(two.front());
+  GLOBAL_BOOKMARKS.setBookmarksInMemory("/a.epub", two);
+  GLOBAL_BOOKMARKS.setBookmarksInMemory("/b.epub", {});
+  GLOBAL_BOOKMARKS.setBookmarksInMemory("/not-indexed.epub", two);
+  GLOBAL_BOOKMARKS.removeInMemory("/c.epub");
+  GLOBAL_BOOKMARKS.removeInMemory("/not-indexed.epub");
+  ASSERT_EQ(GLOBAL_BOOKMARKS.getEntries().size(), 1u);
+  EXPECT_EQ(GLOBAL_BOOKMARKS.getEntries()[0].title, "A");
+  EXPECT_EQ(GLOBAL_BOOKMARKS.getEntries()[0].bookmarks.size(), 2u);
+  EXPECT_EQ(onCard(), before);
+  GLOBAL_BOOKMARKS.save();
+  EXPECT_NE(onCard(), before);
+}
+
+// The home screen's list: a heading per book, then its bookmarks; a book without any takes no row.
+TEST(BookmarkRowsTest, EachBookIsAHeadingAndItsBookmarks) {
+  BookmarkRows::Entries entries(4);
+  entries[0].sourcePath = "/none.epub";
+  entries[1].sourcePath = "/two.epub";
+  entries[1].bookmarks.resize(2);
+  entries[2].sourcePath = "/gone.epub";
+  entries[3].sourcePath = "/one.epub";
+  entries[3].bookmarks.resize(1);
+
+  ASSERT_EQ(BookmarkRows::count(entries), 5);
+  const struct {
+    size_t book;
+    bool heading;
+    size_t bookmark;
+  } expected[] = {{1, true, 0}, {1, false, 0}, {1, false, 1}, {3, true, 0}, {3, false, 0}};
+  for (int i = 0; i < 5; ++i) {
+    const auto row = BookmarkRows::at(entries, i);
+    ASSERT_TRUE(row) << i;
+    EXPECT_EQ(row->bookIndex, expected[i].book) << i;
+    EXPECT_EQ(row->isHeading, expected[i].heading) << i;
+    EXPECT_EQ(row->bookmarkIndex, expected[i].bookmark) << i;
+    if (!row->isHeading) {
+      EXPECT_EQ(BookmarkRows::find(entries, entries[row->bookIndex].sourcePath, row->bookmarkIndex), i);
+    }
+  }
+  EXPECT_FALSE(BookmarkRows::at(entries, -1));
+  EXPECT_FALSE(BookmarkRows::at(entries, 5));
+  EXPECT_FALSE(BookmarkRows::find(entries, "/two.epub", 2));
+  EXPECT_FALSE(BookmarkRows::find(entries, "/none.epub", 0));
+  EXPECT_FALSE(BookmarkRows::find(entries, "/unknown.epub", 0));
+  EXPECT_EQ(BookmarkRows::count({}), 0);
+  EXPECT_FALSE(BookmarkRows::at({}, 0));
 }
 
 TEST_F(Bookmarks, HasAnyAnswersFromTheFileWithoutLoadingIt) {
@@ -321,6 +391,93 @@ TEST_F(Bookmarks, AStoreTheHeapCannotTakeIsNotSavedOver) {
   store.toggle(9, 9);
   store.save();
   EXPECT_EQ(Storage.content(kStorePath), file);
+}
+
+// A card that fails to open the file says nothing about what is in it. It was taken for a book without bookmarks, and
+// the next star wrote a list of one over them all.
+TEST_F(Bookmarks, AStoreThatCannotBeOpenedIsNotSavedOver) {
+  std::string body;
+  putBookmark(body, 1, 2, "mine");
+  const std::string file = storeFile(1, body);
+  Storage.put(kStorePath, file);
+  BookmarkStore store;
+  Storage.failOpen.insert(kStorePath);
+  store.load(kCache);
+  Storage.failOpen.clear();
+  store.toggle(9, 9);
+  store.save();
+  EXPECT_EQ(Storage.content(kStorePath), file);
+}
+
+// The same for a read that fails inside the file, at its first byte or after some of the bookmarks: damage ends the
+// file or says something impossible, and what a card did not give is neither.
+TEST_F(Bookmarks, AStoreThatCannotBeReadIsNotSavedOver) {
+  std::string body;
+  putBookmark(body, 1, 2, "mine");
+  putBookmark(body, 3, 4, "too");
+  const std::string file = storeFile(2, body);
+  for (long from = 0;; from++) {
+    Storage.put(kStorePath, file);
+    BookmarkStore store;
+    HalFile::failedReads = 0;
+    HalFile::failReadsFrom = from;
+    store.load(kCache);
+    HalFile::failReadsFrom = -1;
+    if (HalFile::failedReads == 0) {  // past the start of the last read
+      EXPECT_GT(from, 2 * static_cast<long>(bookmark_file::kMinRecordBytes));
+      break;
+    }
+    store.toggle(9, 9);
+    store.save();
+    EXPECT_EQ(Storage.content(kStorePath), file) << "reads failed from byte " << from;
+  }
+}
+
+TEST_F(Bookmarks, AnIndexThatCannotBeReadIsNotSavedOver) {
+  const std::string file = indexFile(2, indexEntry("/a.epub", {"mine"}) + indexEntry("/c.epub", {"too"}));
+  for (long from = 0;; from++) {
+    Storage.put(kIndexPath, file);
+    HalFile::failedReads = 0;
+    HalFile::failReadsFrom = from;
+    GLOBAL_BOOKMARKS.upsertFromStore("/b.epub", kCache, "B", false, oneBookmark());
+    HalFile::failReadsFrom = -1;
+    if (HalFile::failedReads == 0) {
+      EXPECT_GT(from, static_cast<long>(file.size() / 2));
+      break;
+    }
+    EXPECT_EQ(Storage.content(kIndexPath), file) << "reads failed from byte " << from;
+  }
+}
+
+// Leaving a book lists its bookmarks in the index, and a book that has none is dropped from it. A store that was not
+// read has none to list, and says nothing about the book.
+TEST_F(Bookmarks, AStoreThatWasNotReadLeavesTheIndexAlone) {
+  std::string body;
+  putBookmark(body, 1, 2, "mine");
+  const std::string index = indexFile(1, indexEntry("/a.epub", {"mine"}));
+  for (const bool cardFails : {true, false}) {
+    Storage.put(kStorePath, storeFile(1, body));
+    Storage.put(kIndexPath, index);
+    BookmarkStore store;
+    if (cardFails) {
+      Storage.failOpen.insert(kStorePath);
+      store.load(kCache);
+      Storage.failOpen.clear();
+    } else {
+      const HostLargestFreeBlock tight(8);
+      store.load(kCache);
+    }
+    GLOBAL_BOOKMARKS.syncFromStore(store, "/a.epub", kCache, "A", false);
+    EXPECT_EQ(Storage.content(kIndexPath), index) << (cardFails ? "card" : "memory");
+  }
+}
+
+TEST_F(Bookmarks, ABookWithoutBookmarksTakesItsFirst) {
+  BookmarkStore store;
+  store.load(kCache);
+  store.toggle(9, 9);
+  store.save();
+  EXPECT_NE(Storage.content(kStorePath), "<none>");
 }
 
 TEST_F(Bookmarks, AFailedStoreSaveKeepsTheFileItWouldHaveReplaced) {

@@ -30,9 +30,7 @@ const EpdFontData* EpdFontFamily::getData(const Style style) const { return getF
 
 EpdGlyphRef EpdFontFamily::getGlyph(const uint32_t cp, const Style style) const { return getFont(style)->getGlyph(cp); }
 
-bool EpdFontFamily::hasGlyph(const uint32_t cp, const Style style) const {
-  return static_cast<bool>(getFont(style)->findGlyph(cp));
-}
+bool EpdFontFamily::hasGlyph(const uint32_t cp, const Style style) const { return getFont(style)->hasGlyph(cp); }
 
 int8_t EpdFontFamily::getKerning(const uint32_t leftCp, const uint32_t rightCp, const Style style) const {
   return getFont(style)->getKerning(leftCp, rightCp);

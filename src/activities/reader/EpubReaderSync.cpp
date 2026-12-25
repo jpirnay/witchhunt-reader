@@ -4,13 +4,17 @@
 // machine that dominates that file — it only touches navigation/position state and APP_STATE's
 // koReaderSyncSession.
 #include <HalStorage.h>
+#include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 
 #include "CrossPointState.h"
 #include "EpubReaderActivity.h"
 #include "KOReaderCredentialStore.h"
+#include "ReaderUtils.h"
+#include "activities/util/ConfirmationActivity.h"
 
 #ifndef DEBUG_MEMORY_CONSUMPTION
 #define DEBUG_MEMORY_CONSUMPTION 0
@@ -30,7 +34,7 @@ inline void logReaderMemSnapshot(const char*) {}
 
 void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
                                             const SyncPostAction& postAction) {
-  if (!epub) {
+  if (!epub || !epub->hasSyncPositions()) {
     return;
   }
 
@@ -124,6 +128,27 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   activityManager.goToKOReaderSync();
 }
 
+bool EpubReaderActivity::syncAvailable() const {
+  return epub && epub->hasSyncPositions() && KOREADER_STORE.hasCredentials();
+}
+
+void EpubReaderActivity::showNoSyncNotice() {
+  ConfirmationActivity::Question question;
+  question.headline = tr(STR_KOREADER_SYNC);
+  question.message = tr(STR_SYNC_NOT_FOR_TXT);
+  question.cancelLabel = StrId::STR_BACK;
+  question.acceptLabel = StrId::STR_OK_BUTTON;
+  auto notice = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, std::move(question));
+  if (!notice) {
+    LOG_ERR("ERS", "OOM: sync notice (%zu bytes)", sizeof(ConfirmationActivity));
+    return;
+  }
+  startActivityForResult(std::move(notice), [this](const ActivityResult&) {
+    ReaderUtils::enforceExitFullRefresh(renderer);
+    requestUpdate();
+  });
+}
+
 bool EpubReaderActivity::onFinishedBookSyncRequested(void* ctx, const std::string& bookPath,
                                                      const KOReaderSyncPostAction postAction,
                                                      const std::string& target) {
@@ -153,7 +178,7 @@ bool EpubReaderActivity::tryAutoPushOnClose() {
   if (!SETTINGS.koSyncOnBookClose) {
     return false;
   }
-  if (!KOREADER_STORE.hasCredentials()) {
+  if (!syncAvailable()) {
     return false;
   }
   // Zero is a real setting here, shown as "Always": no minimum, so even a session that turned no
@@ -278,7 +303,8 @@ void EpubReaderActivity::applyPendingSyncSession() {
   // the user can return to the home screen.
   currentSpineIndex = restoreSpineIndex;
   navTarget = restoreTarget;
-  if (!writeReaderProgressCache(epub->getCachePath(), restoreSpineIndex, restorePage, restorePageCount, 0)) {
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), restoreSpineIndex, restorePage, restorePageCount,
+                                0)) {
     LOG_ERR("ERS", "Failed to persist sync restore to progress.bin; live state still seeded");
   } else {
     LOG_DBG("ERS", "Prepared progress.bin for sync restore: spine=%d page=%d/%d", restoreSpineIndex, restorePage,

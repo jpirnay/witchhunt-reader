@@ -19,8 +19,9 @@
 // stops before deep sleep, and after BleRadioPolicy::kIdleNoLinkMs with no remote linked, until a book opens, a key is
 // pressed in one, or the screen opens.
 //
-// While the radio is up the CPU stays at full speed and the chip out of light sleep (HalPowerManager::setRadioActive):
-// the controller needs the 80 MHz APB clock, as WiFi does.
+// While the radio is up the chip stays out of light sleep, and the CPU clock is not lowered below what keeps the 80 MHz
+// APB clock the controller needs (HalPowerManager::setRadioActive): full speed on the C3s, 80 MHz while a PSRAM board
+// waits.
 //
 // On the C3 (lib/hal/HalBlePool.h) it is up in a book and on the Bluetooth Remote screen only (Home lends the same
 // block to its cover decodes), and once something has taken the block back it starts again when the block is home and

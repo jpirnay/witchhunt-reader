@@ -270,6 +270,28 @@ inline void drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& t
 
 }  // namespace detail
 
+// Where a tap fires the target drawn at `rect`, a part of `cell`. A cell at the side of the sheet takes the taps out to
+// the screen's edge: a touch driver reports a finger beside its calibrated range as the outermost pixel (the Murphy's
+// CHSC6x), and those missed [-] and [+] and closed the bars. A stepper's buttons take half the cell each, label and
+// value included: with only the drawn [-] and [+] to hit, most of the cell did nothing.
+inline fui::Rect touchRect(const fui::Rect& rect, const fui::Rect& cell, const fui::Rect& sheet, const Metrics& m,
+                           const fui::Rect& screen) {
+  int left = rect.x;
+  int right = rect.right();
+  if (rect.width < cell.width) {
+    const int middle = cell.x + cell.width / 2;
+    if (rect.x == cell.x) {
+      right = middle;
+    } else {
+      left = middle;
+    }
+  }
+  // The columns' widths are rounded down: the last one ends up to a column's rounding short of the inset.
+  if (rect.x == sheet.x + m.inset) left = screen.x;
+  if (rect.right() == cell.right() && cell.right() + cell.width > sheet.right()) right = screen.right();
+  return fui::Rect{static_cast<int16_t>(left), rect.y, static_cast<int16_t>(right - left), rect.height};
+}
+
 // Every row of the sheet, for build().
 constexpr int8_t kAllRows = -1;
 
@@ -284,6 +306,9 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
   constexpr uint8_t kRadius = 8;
   Target all[kMaxTargets];
   const uint8_t count = targets(sheet, m, all);
+  const auto hit = [&](const Target& button, const fui::Rect& cell) {
+    screen.frame().hit(touchRect(button.rect, cell, sheet, m, screen.frame().screen()), button.action, button.value);
+  };
   const auto focused = [&](const uint8_t index) { return model.focus == static_cast<int16_t>(index); };
 
   uint8_t index = 0;
@@ -300,7 +325,7 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
       if (inverted) target.fill(rect, black, kRadius);
       target.stroke(rect, black, 2, kRadius);
       detail::drawLabelAndValue(target, theme, rect, content, inverted, m.singleLine);
-      screen.frame().hit(rect, all[index].action, all[index].value);
+      hit(all[index], rect);
       ++index;
       continue;
     }
@@ -310,7 +335,7 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
       const bool inverted = focused(index);
       if (inverted) target.fill(button.rect.inset(fui::Insets{3, 3, 3, 3}), black, kRadius - 2);
       detail::drawText(target, button.rect, sign, theme.titleText, inverted);
-      screen.frame().hit(button.rect, button.action, button.value);
+      hit(button, rect);
       ++index;
     }
     const fui::Rect middle{static_cast<int16_t>(rect.x + m.step), rect.y, static_cast<int16_t>(rect.width - 2 * m.step),

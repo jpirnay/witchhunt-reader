@@ -163,8 +163,35 @@ The C3 is single-core RISC-V and the S3 dual-core Xtensa. Code that only held be
 
 ## PSRAM
 
-All seven S3 board sections (`x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board`, `sticky_board`, `eego_a4_board`) set `-DBOARD_HAS_PSRAM`. Six override the PSRAM variant through `board_build.arduino.memory_type` (`dio_opi` on `x4pro_board`, `murphy_board`, `picco_board`, `x4c_board`, and `eego_a4_board`; `qio_opi` with `flash_mode = qio` on `lilygo_board`), while `sticky_board` leaves `memory_type` at the `esp32-s3-devkitc1-n16r8` board manifest default. The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
+All seven S3 board sections (`x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board`, `sticky_board`, `eego_a4_board`) set `-DBOARD_HAS_PSRAM`. Six override the PSRAM variant through `board_build.arduino.memory_type` (`qio_opi` with `flash_mode = qio` on `x4pro_board`, `lilygo_board`, `murphy_board`, `picco_board`, `x4c_board` and `eego_a4_board`), while `sticky_board` leaves `memory_type` at the `esp32-s3-devkitc1-n16r8` board manifest default. The T5S3 cannot run without PSRAM: its 960x540 framebuffer does not fit in internal
 RAM.
+
+`flash_mode` picks the bootloader, and the bootloader switches the flash to two or four data lines. On a Murphy
+(2026-12-24) a chapter build took 3.40 s on two lines (DIO) and 2.39 s on four (QIO); page turns did not change. The QIO
+app on the DIO bootloader took 3.39 s, so an OTA or SD-card update, which leaves the bootloader alone, brings no gain: it
+takes a USB install of the full image. On a Picco under our table (same day, same chapter) it was
+2.65 s against 1.85 s. Onyx's own bootloader runs the flash on four lines too (`SPI_MEM_CTRL_REG(0)` read on the unit)
+and gave the same 1.85 s. 1 MB read through the cache took 66.5 ms on two lines, 38.7 ms on four and 17.3 ms from
+PSRAM. With an SD font (Bitter) the build took as long with the font in the flash area as in its PSRAM image, so the
+time is not the font's reads. On an X4 Pro (same day, same chapter, portrait) the build took 3.65 s against 2.52 s, the
+chapter file was the same byte for byte, and page turns did not change.
+
+The X3 and X4 cannot follow. The C3's third and fourth flash data lines are GPIO12 and GPIO13, and both boards use them:
+GPIO12 selects the SD card, GPIO13 holds the battery latch (X4) or switches the SD card's power (X3). Their flash clock is
+already at the chip's maximum, 80 MHz.
+
+**The C3 cache's hardware read-ahead makes a chapter build slower.** The ICache can load the next line by itself
+("autoload", `EXTMEM_ICACHE_AUTOLOAD_CTRL_REG`; off by default, and the ROM header tells applications not to call its
+functions). Tried on an X3 (2026-12-24, test build, not in the tree), with `parse=` of the same chapter, off and on in turn:
+
+| Read-ahead | `parse=` |
+|---|---|
+| Off | 2.89-2.91 s (3 builds) |
+| On a miss | 3.44 s (2 builds) |
+| On a miss and on a hit | 3.63 s (1 build) |
+
+A 1 MB sequential read took 68 ms either way. Whoever tries again: the enable bit goes back to off within a second of
+normal use, so switching it on once measures off against off. These builds switched it on again every 0.25 s or so.
 
 No code asks for PSRAM explicitly. The prebuilt Arduino variants set `CONFIG_SPIRAM_USE_MALLOC`
 with `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`, so on the S3 boards every plain allocation over
@@ -174,10 +201,11 @@ policy. Two consequences:
 - Internal RAM is the scarce pool on S3. Heap watermarks there read
   `heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)` (`scarceHeapWatermark()` in
   `EpubReaderActivity.cpp`); a total that includes 8 MB of PSRAM hides real dips.
-- Never change the CPU clock on a PSRAM board. The PSRAM clock derives from the CPU/APB clock, and
-  switching it while anything touches PSRAM corrupts the access (seen on the T5S3 as
-  `TG1WDT_SYS_RST` right after "Going to low-power mode"). Every `setCpuFrequencyMhz()` call in
-  `HalPowerManager` is gated on `CPU_SCALING_ALLOWED`, which is false under `BOARD_HAS_PSRAM`.
+- Never take the CPU clock of a PSRAM board below 80 MHz. The bus (APB) clock drops with it there, and a drop
+  to 10 MHz reset the T5S3 (`TG1WDT_SYS_RST` right after "Going to low-power mode"). 240, 160 and 80 MHz leave
+  the bus clock at 80: 20,000 switches among them on a Murphy, with the other core checking PSRAM, went without
+  an error (2026-12-23). These boards wait at 80 MHz (`lib/hal/IdleClock.h`). The T5S3 stays at full speed
+  while a refresh runs, because its CPU computes the waveform.
 
 ## Display: ask the driver
 
@@ -343,6 +371,8 @@ What each needed in the firmware, beyond its envs:
   the recovery combo to Down. The battery gauge got the X4 Pro's profile until 2026-12-16, as the factory firmware
   did; it now gets the one Xteink's firmware loads since 20261124 at the latest. The unit here starts with it and shows
   a percentage (2026-12-16, at 100 %); how far the two profiles differ at half charge has not been measured.
+  The flash is read over four data lines (`flash_mode = qio`, "PSRAM" above): a chapter build took 3.8 s against about
+  4.5 s on two (2026-12-24, the unit here), with a bootloader from a USB install of the full image.
 - **EEGO A4:** the Power key is active-high behind an external pull-down, so the raw reads, the pull and the deep-sleep
   wake level follow the profile (`HalGPIO::powerPinPressed()`, `configurePowerPin()`, `powerPinActiveHigh()`); every
   other board is active-low, and reads exactly as before. The panel powers down about 600 ms after every refresh
@@ -367,6 +397,9 @@ What each needed in the firmware, beyond its envs:
   2026-12-21 a page and a menu follow each other without a controller reset (menu to page 2.15 s to 1.88 s, page to
   menu 1.10 s to 0.95 s), and the panel powers up while a page is drawn (back 0.91 s to 0.84 s); why four-gray
   pictures and a wake keep their extra steps is in the SDK's `docs/eego-a4-support.md`.
+  The flash is read over four data lines (`flash_mode = qio`, "PSRAM" above): a chapter build took 2.9 s against 3.8 s
+  on two (2026-12-24, the unit here), with a bootloader from a USB install of the full image. The unit's flash had its
+  quad-enable bit off; the QIO bootloader set it, and it stays set.
 
 What ran on 2026-12-11, over USB with the serial test API unless it says otherwise:
 

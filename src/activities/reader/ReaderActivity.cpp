@@ -4,6 +4,7 @@
 #include <BookSession.h>
 #include <BuildArena.h>
 #include <CooperativeAbort.h>
+#include <Epub/TxtBook.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -30,7 +31,6 @@
 #include "SdCardFontGlobals.h"
 #include "SerialTestApi.h"
 #include "Txt.h"
-#include "TxtReaderActivity.h"
 #include "Xtc.h"
 #include "XtcReaderActivity.h"
 #include "activities/util/BmpViewerActivity.h"
@@ -735,7 +735,8 @@ std::unique_ptr<PngDecodeSession> ReaderActivity::beginPngThumbSession(const std
 
 std::unique_ptr<Epub> ReaderActivity::loadEpub(const std::string& path, BuildArena* scratch,
                                                void (*progress)(void* ctx, uint8_t percent), void* progressCtx,
-                                               std::unique_ptr<Epub> probed, book_protection::OpenResult* protection) {
+                                               std::unique_ptr<Epub> probed, book_protection::OpenResult* protection,
+                                               bool* notUtf8) {
   if (!Storage.exists(path.c_str())) {
     LOG_ERR("READER", "File does not exist: %s", path.c_str());
     return nullptr;
@@ -754,6 +755,7 @@ std::unique_ptr<Epub> ReaderActivity::loadEpub(const std::string& path, BuildAre
   }
 
   if (protection != nullptr) *protection = epub->protectionResult();
+  if (notUtf8 != nullptr) *notUtf8 = epub->txtBook() != nullptr && epub->txtBook()->refused();
   if (const std::string sidecar = sidecarCoverPath(path); !sidecar.empty()) {
     LOG_INF("READER", "EPUB load failed but sidecar cover exists: %s", sidecar.c_str());
   }
@@ -854,12 +856,6 @@ void ReaderActivity::onGoToXtcReader(std::unique_ptr<Xtc> xtc) {
   activityManager.replaceActivity(std::make_unique<XtcReaderActivity>(renderer, mappedInput, std::move(xtc)));
 }
 
-void ReaderActivity::onGoToTxtReader(std::unique_ptr<Txt> txt) {
-  const auto txtPath = txt->getPath();
-  currentBookPath = txtPath;
-  activityManager.replaceActivity(std::make_unique<TxtReaderActivity>(renderer, mappedInput, std::move(txt)));
-}
-
 void ReaderActivity::onGoToMdReader(std::unique_ptr<Txt> txt) {
   const auto txtPath = txt->getPath();
   currentBookPath = txtPath;
@@ -890,7 +886,7 @@ void ReaderActivity::onEnter() {
   // directory, which a second instance walked again (with the package documents' entries it notes).
   bool firstOpenIndexing = false;
   std::unique_ptr<Epub> probedEpub;
-  if (FsHelpers::hasEpubExtension(initialBookPath)) {
+  if (FsHelpers::hasEpubExtension(initialBookPath) || isTxtFile(initialBookPath)) {
     probedEpub.reset(new Epub(initialBookPath, "/.crosspoint"));
     probedEpub->clearCacheIfContentChanged();
     firstOpenIndexing = probedEpub->needsFirstOpenIndexing();
@@ -951,13 +947,6 @@ void ReaderActivity::onEnter() {
       return;
     }
     onGoToMdReader(std::move(txt));
-  } else if (isTxtFile(initialBookPath)) {
-    auto txt = loadTxt(initialBookPath);
-    if (!txt) {
-      onGoBack();
-      return;
-    }
-    onGoToTxtReader(std::move(txt));
   } else {
     // Publisher Fonts: the book's embedded fonts are examined once, here, with the same popup and lent buffer.
     // onEnter() left the loaded font alone until then (ensureSdFontLoadedForPath).
@@ -1064,9 +1053,10 @@ void ReaderActivity::onEnter() {
     BuildArena indexingScratch(lentForIndexing, lentSize);
     const bool showsProgress = firstOpenIndexing || bookFontsPending;
     auto protection = book_protection::OpenResult::Plain;
+    bool notUtf8 = false;
     auto epub = loadEpub(initialBookPath, indexingScratch.valid() ? &indexingScratch : nullptr,
                          showsProgress ? +onBuildProgress : nullptr, showsProgress ? &indexingProgress : nullptr,
-                         std::move(probedEpub), &protection);
+                         std::move(probedEpub), &protection, &notUtf8);
     if (epub && bookFontsPending) {
       // load() left nothing in the region: its rings were scoped to each read.
       BookFonts::prepare(*epub, indexingScratch.valid() ? &indexingScratch : nullptr);
@@ -1085,7 +1075,11 @@ void ReaderActivity::onEnter() {
               static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
     }
     if (!epub) {
-      if (!showProtectionNotice(protection)) onGoBack();
+      if (notUtf8) {
+        showNotice(TxtBook::titleOf(initialBookPath), tr(STR_TXT_NOT_UTF8));
+      } else if (!showProtectionNotice(protection)) {
+        onGoBack();
+      }
       return;
     }
     // load() also applies the book's metadata sidecar, whose language book.bin does not keep.
@@ -1127,12 +1121,16 @@ bool ReaderActivity::showProtectionNotice(const book_protection::OpenResult resu
     case book_protection::OpenResult::Unreadable:
       break;
   }
+  showNotice(tr(STR_PROTECTED_BOOK), I18N.get(message));
+  return true;
+}
+
+void ReaderActivity::showNotice(std::string headline, std::string message) {
   ConfirmationActivity::Question question;
-  question.headline = tr(STR_PROTECTED_BOOK);
-  question.message = I18N.get(message);
+  question.headline = std::move(headline);
+  question.message = std::move(message);
   question.cancelLabel = StrId::STR_BACK;
   question.acceptLabel = StrId::STR_OK_BUTTON;
   startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, std::move(question)),
                          [this](const ActivityResult&) { onGoBack(); });
-  return true;
 }

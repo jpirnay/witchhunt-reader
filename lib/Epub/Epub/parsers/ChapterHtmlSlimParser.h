@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "../BackupFont.h"
 #include "../BlockFontFamilies.h"
 #include "../BodySize.h"
 #include "../EpubImageManifest.h"
@@ -298,6 +299,11 @@ class ChapterHtmlSlimParser final : public Print {
   // Whether `name`, with this style, is drawn as a box, and its plan: the pads, and `style`'s padding with the border
   // in it (its vertical padding goes to the frame, out of the block's style).
   BoxPlan planBox(const char* name, const CssStyle& cssStyle, bool floated, BlockStyle& style) const;
+  // The bar beside a <pre> under the code style: an edge on its start side and a gap to the text, under whatever the
+  // book's CSS says of that side. `style` is the element's, resolved against its writing mode.
+  void addCodeBar(CssStyle& style) const;
+  static constexpr uint8_t kCodeBarWidth = 2;
+  static constexpr int kCodeBarGap = 6;
   // The element startElement is ending opens its box: its pending top spacing is placed, the frame starts there, and
   // its border and top padding follow. The element's block (and its children's) has the box's insets already.
   void openBox(BoxScope scope);
@@ -312,6 +318,8 @@ class ChapterHtmlSlimParser final : public Print {
   void seatBoxesOnNewPage();
   // The x of a picture placed as a block, `width` wide: centred on the page, or in the innermost open box.
   [[nodiscard]] int16_t blockPictureX(int width) const;
+  // Emphasis that holds to an element's end whatever the CSS inside it says: a heading's bold, a picture's alt text in
+  // italic, the line of a <u>, an <s> or a link. The rest is on inlineStyleStack, where an element inside sets it back.
   int boldUntilDepth = INT_MAX;
   int italicUntilDepth = INT_MAX;
   int underlineUntilDepth = INT_MAX;
@@ -689,6 +697,8 @@ class ChapterHtmlSlimParser final : public Print {
   const BlockFontFamilies::Family* fontFamily(const uint8_t slot) const {
     return fontFamilies_ ? fontFamilies_->family(slot) : nullptr;
   }
+  // Where the characters the text's fonts lack are drawn (setBackupFont); null: nowhere.
+  std::unique_ptr<BackupFont> backupFont_;
   uint32_t effectiveFontFamily_ = 0;  // CssStyle::fontFamily of the words being flushed
   uint32_t blockFirstFamily_ = 0;
   uint32_t blockOwnFamily_ = 0;
@@ -763,6 +773,7 @@ class ChapterHtmlSlimParser final : public Print {
     bool hasFontSize = false;
     bool fontSizeFromRoot = false;
     uint8_t fontSizePct = 100;
+    bool code = false;  // a <code> the code style frames (setCodeStyle)
     // font-family (CssStyle::fontFamily), kept only while the book has other families (fontFamilies_).
     bool hasFontFamily = false;
     uint32_t fontFamily = 0;
@@ -779,6 +790,8 @@ class ChapterHtmlSlimParser final : public Print {
   bool effectiveSmallCaps = false;
   uint8_t effectiveTextEmphasis_ = 0;     // the TextEmphasis mark of the words being flushed; 0 for none
   uint8_t effectiveTextCombine_ = 0;      // their CssTextCombine; Unset (0) or None for none
+  bool effectiveCode_ = false;            // whether they are inline code the code style frames
+  bool codeStarts_ = false;               // the next such word is the first of its <code>
   int16_t effectiveInlineMarginLeft = 0;  // accumulated margin-left from inline span stack
   // Composed inline font-size percent (relative to the block font size) for the
   // words currently being flushed. 100 outside sized spans; clamped to the
@@ -900,16 +913,15 @@ class ChapterHtmlSlimParser final : public Print {
   bool tableRowsWait() const { return currentTable && !currentTable->packer.rows.empty(); }
 
   struct ListEntry {
-    int depth;
-    bool isOrdered;
-    int counter;
-    bool suppressMarker = false;  // true when list-style-type: none
+    int depth = 0;
+    int counter = 0;                          // the last item's number
+    CssListStyle style = CssListStyle::Disc;  // what its items carry, unless an item's own CSS says otherwise
   };
   std::vector<ListEntry> listStack;
-  // The open <li>'s marker ("•", "3."), held back until the item has content: the item's block
+  // The open <li>'s marker ("•", "3.", "iv."), held back until the item has content: the item's block
   // stays empty, so a <p> opening the item merges into it and the marker leads that paragraph's
   // first line instead of a line of its own. Empty when no marker is waiting.
-  char pendingListMarker_[16] = {};
+  char pendingListMarker_[20] = {};  // "mmmdccclxxxviii." is the longest
   void emitPendingListMarker();
 
   // Ancestor block widths set via an explicit CSS `width` (e.g. a
@@ -1328,6 +1340,10 @@ class ChapterHtmlSlimParser final : public Print {
   int16_t headDepth_ = -1;
   void decideFrame(CssWritingMode rootMode);
 
+  // Fold everything an inline element's CSS says of its text into its style-stack entry, over what the tag does by
+  // itself: font-family, the emphasis (applyCssEmphasisToEntry), vertical-align where `readVerticalAlign`, and the
+  // size.
+  void applyInlineCssToEntry(StyleStackEntry& entry, const CssStyle& cssStyle, bool readVerticalAlign) const;
   // Default size for superscript/subscript text, percent of the surrounding size.
   // Sup/sub scaling flows through the ordinary per-word size channel (the SUP/SUB
   // style bits only shift the baseline at render time); an explicit CSS font-size
@@ -1348,9 +1364,7 @@ class ChapterHtmlSlimParser final : public Print {
   // text-combine-upright into an inline style-stack entry. `text-decoration: none` cancels an inherited
   // underline/strike.
   static void applyCssEmphasisToEntry(StyleStackEntry& entry, const CssStyle& cssStyle);
-  // Fold an element's text-emphasis-style into an entry; `none` cancels an inherited mark. The bold, italic,
-  // underline, sup/sub and internal-link paths take only this and the one below from the full set above (their own
-  // tag decides the rest).
+  // Fold an element's text-emphasis-style into an entry; `none` cancels an inherited mark.
   static void applyCssTextEmphasisToEntry(StyleStackEntry& entry, const CssStyle& cssStyle);
   // Fold an element's text-combine-upright into an entry; `none` cancels an inherited one. ParsedText decides, on a
   // vertical line, whether a word that asks to combine does.
@@ -1428,6 +1442,13 @@ class ChapterHtmlSlimParser final : public Print {
   bool blockHyphenates() const { return hyphenationEnabled && headingDepth_ == INT_MAX; }
   // The outermost open <center>: every block inside it is centred (startElement).
   int centerDepth_ = INT_MAX;
+  // The outermost open <pre> under the code style: the code in it has the block's bar, and no frame.
+  int preDepth_ = INT_MAX;
+  // The place of the word being flushed in a run of inline code (ParsedText::addWord).
+  TokenBoundary::CodeRun takeCodeRun() {
+    if (!effectiveCode_ || preDepth_ != INT_MAX) return TokenBoundary::CodeRun::None;
+    return std::exchange(codeStarts_, false) ? TokenBoundary::CodeRun::Start : TokenBoundary::CodeRun::Inside;
+  }
   CssTextAlign headingAlignment_ = CssTextAlign::Center;
   TextScale headingFontSizeMultiplier_;
   void applyHeadingScope(BlockStyle& blockStyle, const CssStyle& cssStyle) const;
@@ -1846,6 +1867,9 @@ class ChapterHtmlSlimParser final : public Print {
   void setFontSizeLadder(const FontSizeLadder& ladder) { fontSizeLadder_ = ladder; }
   // Supplies the book's other font families (see BlockFontFamilies); none by default.
   void setFontFamilies(const BlockFontFamilies& families);
+  // Supplies the font that draws the characters the text's own fonts lack (see BackupFont): its face at the body size
+  // and its sizes; none by default. After setFontFamilies(), whose families' words it serves too, and before setup().
+  void setBackupFont(int32_t backupFontId, const FontSizeLadder& ladder);
   // Census mode (BodySize::detect), set before setup(): the parse styles the chapter as a build does and counts its
   // running text into `census` by the size each word would be set at (block size times word size, see
   // countCensusWord), and lays nothing out: no line, no page, no image, no table. A block keeps its first word only,
@@ -1892,6 +1916,10 @@ class ChapterHtmlSlimParser final : public Print {
   // Widow and orphan control (keepTogetherBreak), on by default. Off, a page fills before a paragraph's lines go
   // over; a heading still keeps with its text. A vertical section ignores it and always fills.
   void setWidowOrphanControl(const bool on) { widowOrphanControl_ = on; }
+  // Sets code apart, by tag and whether or not the book's style is on: a bar beside a <pre>, in text that keeps its
+  // spaces the rows of a wrapped line hung in (ParsedText::setCodeHang), and a frame around the words of a <code>
+  // outside a <pre> (TextBlock::AnnotationKind::Frame; not down a column). Off by default.
+  void setCodeStyle(const bool on) { codeStyle_ = on; }
   // The reader's Paragraph Indent, a stored ParagraphIndent (ParagraphIndent.h): Book's Style by default. Every page
   // paragraph takes it; a table cell's text keeps Book's Style.
   void setParagraphIndent(const uint8_t indent) { paragraphIndent_ = indent; }
@@ -1912,6 +1940,9 @@ class ChapterHtmlSlimParser final : public Print {
   FontSizeLadder::Resolved resolveFamilyFont(const BlockFontFamilies::Family* family, TextScale size);
   // Puts the face of font slot `slot` at the block's size into currentTextBlock (see wordFontsSize_).
   void resolveWordFont(uint8_t slot);
+  // Puts the backup font at the size of `text`'s block into its slot, when words of `text` are in it. Before every
+  // layout pass: the block's style is final then, inherited and folded sizes included.
+  void resolveBackupFont(ParsedText& text) const;
   // Effective fontId for a block: its heading font when set, else the body fontId.
   int effectiveFontId(const BlockStyle& bs) const { return bs.headingFontId != 0 ? bs.headingFontId : fontId; }
   // Line height for a block, honoring the taller heading font (residual multiplier on top)
@@ -1938,6 +1969,7 @@ class ChapterHtmlSlimParser final : public Print {
   // The reader's "Avoid Widows & Orphans" (setWidowOrphanControl). Off, only headings end a page early. A vertical
   // section ignores it.
   bool widowOrphanControl_ = true;
+  bool codeStyle_ = false;  // see setCodeStyle
   // See setParagraphIndent.
   uint8_t paragraphIndent_ = static_cast<uint8_t>(ParagraphIndent::FromBook);
   static constexpr int kOrphans = 2;

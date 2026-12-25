@@ -84,6 +84,9 @@ void ReadingSessionTracker::updateProgress(uint8_t progress) {
 
 void ReadingSessionTracker::markFinished() {
   if (!active) return;
+  // The session is recorded after this one and writes its progress over the book's: without this, the one from before
+  // the mark. As YACP's reader does.
+  lastKnownProgress = 100;
   const int64_t walltime = HalClock::isSynced() ? static_cast<int64_t>(HalClock::now()) : 0;
   const auto result = READING_STATS.markFinished(docId, title, author, static_cast<time_t>(walltime));
   if (result != ReadingStatsStore::WriteResult::Done) {

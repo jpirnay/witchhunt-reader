@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Epub/BookFormat.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -51,17 +53,21 @@ struct EpubProgressRecord {
   // differently from visibleOffset.
   static constexpr size_t kCrossPointSize = 10;
 
-  // Returns the number of bytes written to `out`: 7 or 9 as before without `shown` or an offset,
+  // A TXT's record is never shorter: one of 7 bytes or less is the old TXT reader's, which has a byte offset where
+  // this has the page and its count (TxtStateMigration).
+  static constexpr size_t kMinTxtSize = 9;
+
+  // Returns the number of bytes written to `out`: 7 or 9 as before without `shown` or an offset (9 for a TXT),
   // otherwise the full tail, with the paragraph slot written as 0 (the LUT's "none") when there is
   // no paragraph, and an offset written behind an empty `shown` if there is none.
-  size_t encode(uint8_t (&out)[kMaxSize]) const {
+  size_t encode(uint8_t (&out)[kMaxSize], const BookFormat format) const {
     put16(out, spineIndex);
     put16(out + 2, page);
     put16(out + 4, pageCount);
     out[6] = percent;
     const uint16_t anchor = paragraph ? *paragraph : 0;
     if (!shown && !visibleOffset) {
-      if (anchor == 0) return 7;
+      if (anchor == 0 && format != BookFormat::Txt) return 7;
       put16(out + 7, anchor);
       return 9;
     }
@@ -82,8 +88,9 @@ struct EpubProgressRecord {
   // 7 (+ percent), 9 (+ paragraph), 14+ (+ shown) and 18+ (+ visibleOffset). A 5-byte file is a torn write and is
   // rejected, as it always was, and of a CrossPoint record (kCrossPointSize) only the page is taken. A record torn
   // anywhere after the percent keeps what came before the tear: an 8-byte one its first 7, a cut inside `shown`
-  // everything but `shown`.
-  static std::optional<EpubProgressRecord> decode(const uint8_t* data, const size_t size) {
+  // everything but `shown`. Of a TXT nothing shorter than kMinTxtSize is one of these.
+  static std::optional<EpubProgressRecord> decode(const uint8_t* data, const size_t size, const BookFormat format) {
+    if (format == BookFormat::Txt && size < kMinTxtSize) return std::nullopt;
     if (size < 4 || size == 5) return std::nullopt;
     EpubProgressRecord r;
     r.spineIndex = get16(data);

@@ -22,6 +22,7 @@ Once you open a book (EPUB, TXT, Markdown or XTC), the controls shift to reading
 - [Searching the Book](#searching-the-book)
 - [Dictionary Lookups](#dictionary-lookups)
 - [Finished Book Screen](#finished-book-screen)
+- [Text Files](#text-files)
 - [Protected Books](#protected-books)
 
 ---
@@ -91,7 +92,7 @@ The **Layout** sheet adjusts the font and how the page is laid out, with the pag
 
 **This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which every book without its own follows, and the sheet shows those. Turning it off gives the book back to the global settings.
 
-At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. A tap on the page, or **Up** or **Down**, brings the sheet and the bars back, as the line under the row says, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
+At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. On a touch screen a tap anywhere in the left half of such a button counts as **-**, one in the right half as **+**. A tap on the page, or **Up** or **Down**, brings the sheet and the bars back, as the line under the row says, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
 
 <img src="../images/reader/layout-tab.gif" width="266" height="430" alt="Animation on an Xteink X3 over Pride and Prejudice: Confirm opens the reader bars, Right twice goes to the Layout tab, Confirm opens its sheet. Each press on + at Size sets the page larger, from 14 to 17 pt, with only the Size and Line spacing row over it; then the line spacing goes to 130%. Up brings back all settings, and Back closes the bars.">
 
@@ -159,10 +160,10 @@ The list opens on the chapter you are reading. Sections are indented under their
 
 ## Bookmarks
 
-- **Bookmark a page** with the star in the reader bars' top bar, with **Bookmark Page** in the reader menu (its value reads **On** while the page has a bookmark), with a key or gesture bound to **Toggle Bookmark** under **[Controls](controls-and-touch.md#button-actions)**, or, on a touch screen, by holding the bottom of the page. The same again removes it. A bookmarked page shows a star (**\***) in its status bar. A TXT book has no reader bars: bookmark its pages with a key or gesture bound to **Toggle Bookmark**, and list them with **Open Bookmarks**. Markdown and XTC books have no bookmarks.
+- **Bookmark a page** with the star in the reader bars' top bar, with **Bookmark Page** in the reader menu (its value reads **On** while the page has a bookmark), with a key or gesture bound to **Toggle Bookmark** under **[Controls](controls-and-touch.md#button-actions)**, or, on a touch screen, by holding the bottom of the page. The same again removes it. A bookmarked page shows a star (**\***) in its status bar. Markdown and XTC books have no bookmarks.
 - **This book's bookmarks:** **Bookmarks** in the reader bars' **Navigation** tab, or in the reader menu once the book has one. Each is listed by its chapter and page, or by the name you give it. **Confirm** goes to the page, **Left** renames the bookmark and **Right** deletes it.
-- **Every book's bookmarks:** **Bookmarks** on the Home screen lists them all, under each book's title. **Confirm** opens the book at the page; renaming and deleting work as in the book.
-- **A bookmark stays with its text.** In an EPUB, a bookmark remembers the text the page starts with. After you change the font, the size, the margins or the spacing, it moves to the page that now holds that text, a moment after the chapter is shown, and the jump from either list lands there too. A page number the Home screen's list shows is updated once you have read in that chapter. Bookmarks in TXT books keep their page number.
+- **Every book's bookmarks:** **Bookmarks** on the Home screen lists them all, under each book's title, by chapter and page or by name. **Confirm** opens the book at the page; renaming and deleting work as in the book.
+- **A bookmark stays with its text.** In an EPUB or a TXT book, a bookmark remembers the text the page starts with. After you change the font, the size, the margins or the spacing, it moves to the page that now holds that text, a moment after the chapter is shown, and the jump from either list lands there too. A page number the Home screen's list shows is updated once you have read in that chapter.
 - **Clearing a book's cache** keeps its bookmarks when you answer **Keep** (see **Clear Reading Cache** under **[System Settings](settings.md#maintenance--reading-stats)**).
 
 ---
@@ -208,6 +209,17 @@ Turning past the last page of a book — or choosing **Mark as read** in the rea
 <img src="../images/reader/finished-book.png" width="240" height="360" alt="The Book finished! screen on an Xteink X3 showing Next book to read (The Odyssey by Homer with cover), Go back to Home, Open next book, Find more by this author (OPDS Search), and toggles for Move finished book to /COMPLETED, Forget book, and Sync progress to KOReader.">
 
 ---
+
+## Text Files
+
+A `.txt` file reads as an EPUB does: with chapters, your reader font, justified lines, the layout sheet, search, bookmarks and the dictionary. The first time you open it, the reader looks through the whole file for its chapters.
+
+- **Chapters** come from the lines that look like a chapter's heading: "Chapter 12", "第十二章", "제12장", "Prologue", "楔子" and the like. A file without any is one chapter, under its own name.
+- **Paragraphs:** a line is a paragraph, unless the lines are all about the same length, as in Project Gutenberg's files. Those are joined again.
+- **Title and author:** the file name, or an `.opf` file beside it (see **[Home & Library](home-and-library.md)**).
+- **UTF-8 only.** A file in another encoding, as older Chinese, Japanese and Korean files often are, is not opened: convert it to UTF-8 on a computer first.
+- **KOReader sync** is not available for text files.
+- **After an update** from a version that read text files page by page, your place and your bookmarks are kept. A size set for text files alone is not: they use the reader font now.
 
 ## Protected Books
 

@@ -8,6 +8,7 @@
 #include <CooperativeAbort.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <HeapFit.h>
 #include <I18n.h>
 #include <ImageToBmp.h>
 #include <InflateReader.h>
@@ -40,6 +41,7 @@
 #include "Epub/SpineHrefMatch.h"
 #include "Epub/SpinePageIndex.h"
 #include "Epub/TocFallbackPolicy.h"
+#include "Epub/TxtBook.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/PageListSink.h"
@@ -159,11 +161,23 @@ bool Epub::findContentOpfFile(std::string* contentOpfFile) const {
 
 Epub::Epub(std::string filepath, const std::string& cacheDir) : filepath(std::move(filepath)) {
   cachePath = cachePathFor(this->filepath, cacheDir);
+  if (format() == BookFormat::Txt) {
+    txt_ = makeUniqueNoThrow<TxtBook>(this->filepath, cachePath);
+    if (!txt_) LOG_ERR("EBP", "OOM: the text of %s", this->filepath.c_str());
+  }
 }
+
+Epub::~Epub() = default;
 
 std::string Epub::cachePathFor(const std::string& filepath, const std::string& cacheDir) {
   // create a cache key based on the filepath
-  return cacheDir + "/epub_" + std::to_string(std::hash<std::string>{}(filepath));
+  // A TXT keeps the folder that Txt gives it, which its cover and its older reading state are in.
+  return cacheDir + (formatOf(filepath) == BookFormat::Txt ? "/txt_" : "/epub_") +
+         std::to_string(std::hash<std::string>{}(filepath));
+}
+
+BookFormat Epub::formatOf(const std::string& filepath) {
+  return FsHelpers::hasTxtExtension(filepath) ? BookFormat::Txt : BookFormat::Epub;
 }
 
 bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCacheMode cacheMode) {
@@ -599,7 +613,7 @@ bool Epub::hasEncryptionManifest() const {
 bool Epub::openProtection(const bool build) {
   protection_ = static_cast<uint8_t>(book_protection::OpenResult::Plain);
   uint64_t fingerprint = 0;
-  if (!hasEncryptionManifest() || !computeZipFingerprint(&fingerprint)) return true;
+  if (txt_ || !hasEncryptionManifest() || !computeZipFingerprint(&fingerprint)) return true;
   setupCacheDir();
   if (!encipherCacheIfProtected(build)) {
     protection_ = static_cast<uint8_t>(book_protection::OpenResult::Unreadable);
@@ -612,6 +626,7 @@ bool Epub::openProtection(const bool build) {
 
 void Epub::attachKnownProtection() {
   protection_ = static_cast<uint8_t>(book_protection::OpenResult::Plain);
+  if (txt_) return;
   if (ZipFile::isProtected(filepath)) {
     protection_ = static_cast<uint8_t>(book_protection::OpenResult::Protected);
     return;
@@ -804,6 +819,12 @@ bool Epub::clearCacheIfContentChanged() const {
   // a stale cache. fingerprint.bin pins the ZIP content fingerprint the cache was built from; a mismatch invalidates
   // what the cache dir holds of it (sections, CSS, thumbs, the book's fonts -- all derived from the old bytes). Where
   // the reader left the book, its bookmarks and its own settings stay, for the newer copy this most often is.
+  if (txt_) {
+    if (!BookMetadataCache::cacheExists(cachePath) || txt_->cacheIsCurrent()) return false;
+    LOG_INF("EBP", "TXT changed at same path, rebuilding cache");
+    clearCache(BookCache::Keep::ReadingState);
+    return true;
+  }
   uint64_t zipFp = 0;
   if (!computeZipFingerprint(&zipFp) || !BookMetadataCache::cacheExists(cachePath)) return false;
   RecordedArchive rec;
@@ -840,6 +861,7 @@ bool Epub::needsFirstOpenIndexing() const {
   if (!indexCachesCurrent()) return true;
   // Book content changed at the same path -> load() wipes the cache and rebuilds.
   uint64_t zipFp = 0, storedFp = 0;
+  if (txt_) return !txt_->cacheIsCurrent();
   if (computeZipFingerprint(&zipFp) && readStoredFingerprint(&storedFp) && storedFp != zipFp) return true;
   // An earlier build lost the TOC -> the reader's load() rebuilds to retry it.
   if (lostTocRetryDue()) return true;
@@ -925,13 +947,14 @@ void Epub::parseCssFiles() const {
     return;
   }
 
-  bool skippedForLowHeap = false;
+  const char* lost = nullptr;  // why a stylesheet the book has is not in the rules, when that is
   for (const auto& cssPath : cssFiles) {
     LOG_DBG("EBP", "Parsing CSS file: %s", cssPath.c_str());
 
     // Check CSS file size before decompressing - skip files that are too large
     size_t cssFileSize = 0;
-    if (getItemSize(cssPath, &cssFileSize)) {
+    const bool inArchive = getItemSize(cssPath, &cssFileSize);
+    if (inArchive) {
       if (cssFileSize > MAX_CSS_FILE_SIZE) {
         LOG_ERR("EBP", "CSS file too large (%zu bytes > %zu max), skipping: %s", cssFileSize, MAX_CSS_FILE_SIZE,
                 cssPath.c_str());
@@ -950,29 +973,39 @@ void Epub::parseCssFiles() const {
     if (freeHeap < neededHeap) {
       LOG_ERR("EBP", "Insufficient heap for CSS parsing (%u bytes free, need %zu), skipping: %s", freeHeap, neededHeap,
               cssPath.c_str());
-      skippedForLowHeap = true;
+      lost = "stylesheet skipped on low heap";
       continue;
     }
 
-    // Extract CSS file to temp location
+    // Extract CSS file to temp location. A read that fails is tried once more: a card fails one now and then, and what
+    // these rules leave out stays out of the book.
     const auto tmpCssPath = getCachePath() + "/.tmp.css";
     FsFile tempCssFile;
-    if (!Storage.openFileForWrite("EBP", tmpCssPath, tempCssFile)) {
-      LOG_ERR("EBP", "Could not create temp CSS file");
-      continue;
-    }
-    if (!readItemContentsToStream(cssPath, tempCssFile, 1024)) {
-      LOG_ERR("EBP", "Could not read CSS file: %s", cssPath.c_str());
+    bool created = false;
+    bool extracted = false;
+    for (int attempt = 0; attempt < 2 && !extracted; attempt++) {
+      created = Storage.openFileForWrite("EBP", tmpCssPath, tempCssFile);
+      if (!created) break;
+      extracted = readItemContentsToStream(cssPath, tempCssFile, 1024);
       tempCssFile.close();
+    }
+    if (!extracted) {
+      LOG_ERR("EBP", "Could not %s: %s", created ? "read CSS file" : "create temp file for", cssPath.c_str());
       Storage.remove(tmpCssPath.c_str());
+      if (!created) {
+        lost = "no temp file for a stylesheet";
+      } else if (inArchive && !heapHasBlockFor(1024 + InflateReader::ringSizeFor(cssFileSize))) {
+        lost = "no memory to read a stylesheet";
+      }
+      // Else it is damaged or missing in the book, at this open and at every other.
       continue;
     }
-    tempCssFile.close();
 
     // Parse the CSS file
     if (!Storage.openFileForRead("EBP", tmpCssPath, tempCssFile)) {
       LOG_ERR("EBP", "Could not open temp CSS file for reading");
       Storage.remove(tmpCssPath.c_str());
+      lost = "temp file of a stylesheet does not open";
       continue;
     }
     cssParser->setStylesheetPath(cssPath);  // its url()s resolve against its own directory
@@ -988,17 +1021,17 @@ void Epub::parseCssFiles() const {
     }
   }
 
-  // A stylesheet skipped for low heap must NOT produce a persisted cache: an incomplete (or
+  // A stylesheet lost to low heap or to the card must NOT produce a persisted cache: an incomplete (or
   // empty) index loads as valid on every later open — hasCache() then short-circuits the
   // re-parse — so one low-heap open would permanently strip the book's styles (observed
   // on-device). Abort instead; with no cache on disk the next open re-parses, and that
   // missing-cache path also invalidates the section caches built unstyled this session.
   // So does a sheet table the heap refused its growth: written empty, it loaded as valid too, and
   // every chapter resolved against every stylesheet for as long as the cache lasted (#843).
-  if (skippedForLowHeap || cssParser->sheetTableLostToHeap()) {
+  if (lost == nullptr && cssParser->sheetTableLostToHeap()) lost = "sheet table lost on low heap";
+  if (lost != nullptr) {
     cssParser->abortCacheCompile();
-    LOG_ERR("EBP", "CSS cache not persisted (%s on low heap); will re-parse on next open",
-            skippedForLowHeap ? "stylesheet skipped" : "sheet table lost");
+    LOG_ERR("EBP", "CSS cache not persisted (%s); will re-parse on next open", lost);
     cssParser->clear();
     return;
   }
@@ -1015,6 +1048,7 @@ void Epub::parseCssFiles() const {
 // load in the meta data for the epub file
 bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena* scratch) {
   LOG_DBG("EBP", "Loading ePub: %s", filepath.c_str());
+  if (format() == BookFormat::Txt && !txt_) return false;  // no memory for it; logged
   // The lent region serves every stream read below; cleared on every way out of this function.
   struct ScratchScope {
     BuildArena*& slot;
@@ -1053,17 +1087,25 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
         LOG_DBG("EBP", "CSS rules cache missing or stale, attempting to parse CSS files");
         cssParser->deleteCache();
 
-        if (!parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled)) {
-          LOG_ERR("EBP", "Could not parse content.opf from cached bookMetadata for CSS files");
-          // continue anyway - book will work without CSS and we'll still load any inline style CSS
+        bool sheetsKnown = true;
+        if (txt_) {
+          // No stylesheet: the empty cache below says so, as for an EPUB without one.
+        } else if (!parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled) &&
+                   !parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled)) {
+          // It was read when book.bin was made, so this is the card or the memory. The book opens without its styles;
+          // a cache of no rules, saved, would leave them out at every later open too.
+          LOG_ERR("EBP", "Could not read content.opf for the stylesheets; the next open tries again");
+          sheetsKnown = false;
         } else {
           // Handle case where CSS files are not listed in OPF manifest
           // but are still referenced by HTML files - discover and parse them too
           discoverCssFilesFromZip();
         }
-        parseCssFiles();
-        // Invalidate section caches so they are rebuilt with the new CSS
-        removeSpineCaches();
+        if (sheetsKnown) {
+          parseCssFiles();
+          // Invalidate section caches so they are rebuilt with the new CSS
+          removeSpineCaches();
+        }
       }
     }
     applyMetadataSidecar();
@@ -1083,6 +1125,14 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
     LOG_DBG("EBP", "Cache not found, building spine/TOC cache");
   }
   setupCacheDir();
+  if (txt_) {
+    if (!buildFromTxt()) return false;
+    parseCssFiles();  // none: the empty cache, without which every open would count as the first
+    removeSpineCaches();
+    applyMetadataSidecar();
+    LOG_DBG("EBP", "Loaded ePub: %s", filepath.c_str());
+    return true;
+  }
 
   // A retry is counted before it starts, so one that fails or takes the device down still uses
   // up an attempt.
@@ -1260,6 +1310,17 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
   return true;
 }
 
+bool Epub::buildFromTxt() {
+  if (!txt_->index(*bookMetadataCache, loadScratch_, buildProgress_, buildProgressCtx_)) return false;
+  bookMetadataCache.reset(new BookMetadataCache(cachePath));
+  forgetMetadataMemos();
+  if (!bookMetadataCache->load()) {
+    LOG_ERR("EBP", "Failed to reload cache after writing");
+    return false;
+  }
+  return true;
+}
+
 static_assert(SidecarFiles::kMetadataStampBytes >= Epub::MAX_METADATA_SIDECAR_BYTES,
               "the recent-books staleness stamp must hash every sidecar byte applyMetadataSidecar() reads");
 
@@ -1332,7 +1393,9 @@ uint32_t coverMemoKeySize(const std::string& path) {
 void Epub::clearCoverMetadataMemo() { g_coverMemo = CoverMetadataMemo{}; }
 
 bool Epub::loadForCover(BuildArena* scratch) {
-  coverKnownAbsent_ = false;
+  // A TXT's cover is the picture beside it, which Txt finds.
+  coverKnownAbsent_ = txt_ != nullptr;
+  if (txt_) return false;
   struct ScratchScope {
     BuildArena*& slot;
     ~ScratchScope() { slot = nullptr; }
@@ -1419,7 +1482,9 @@ bool Epub::loadForMetadata(BuildArena* scratch, const bool useBookBin) {
 
   // No cache: metadata-only OPF parse. OpfCacheMode::Disabled passes a null cache to
   // ContentOpfParser, so no manifest item index / .items.bin / spine cache is built.
-  if (!parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled)) {
+  if (txt_) {
+    bookMetadataCache->coreMetadata.title = TxtBook::titleOf(filepath);
+  } else if (!parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled)) {
     LOG_INF("EBP", "loadForMetadata: content.opf parse failed for %s", filepath.c_str());
     return false;
   }
@@ -2123,7 +2188,7 @@ CoverThumbSession::~CoverThumbSession() {
 }
 
 uint8_t* Epub::readItemContentsToBytes(const std::string& itemHref, size_t* size, const bool trailingNullByte) const {
-  if (itemHref.empty()) {
+  if (itemHref.empty() || txt_) {
     LOG_DBG("EBP", "Failed to read item, empty href");
     return nullptr;
   }
@@ -2149,6 +2214,8 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
     return false;
   }
 
+  if (txt_) return txt_->writeItem(itemHref, out, stop);
+
   // A lent region (the caller's, or the one lent to load()) hosts the read buffer and the inflate
   // ring when it has room for the largest ring; the decision is made before any byte reaches
   // `out`, so a refusal falls through to the heap path cleanly. A missing entry fails there
@@ -2169,7 +2236,7 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
 }
 
 size_t Epub::readItemHeaderBytes(const std::string& itemHref, uint8_t* outBuf, const size_t maxBytes) const {
-  if (itemHref.empty() || !outBuf || maxBytes == 0) return 0;
+  if (itemHref.empty() || !outBuf || maxBytes == 0 || txt_) return 0;
   const std::string path = FsHelpers::normalisePath(itemHref);
   ZipFile zip(filepath);
   primeZip(zip);
@@ -2197,6 +2264,8 @@ bool Epub::readItemContentsToStreamWithArena(const std::string& itemHref, Print&
 
 bool Epub::readSpineItemToStream(const int spineIndex, Print& out, const bool* stop, BuildArena* scratch,
                                  const size_t outputCap) const {
+  // The cap is on the HTML, which is no shorter than its text.
+  if (txt_) return txt_->writeItem(getSpineItem(spineIndex).href, out, stop, outputCap);
   ZipFile::FileStatSlim stat = {};
   if (!getSpineItemStat(spineIndex, &stat)) {
     LOG_ERR("EBP", "Spine item %d not found", spineIndex);
@@ -2368,6 +2437,10 @@ bool Epub::extractItemToFile(const std::string& itemHref, const std::string& des
 }
 
 bool Epub::getItemSize(const std::string& itemHref, size_t* size, bool* exact) const {
+  if (txt_) {
+    if (exact != nullptr) *exact = false;
+    return TxtBook::itemSize(itemHref, size);
+  }
   const std::string path = FsHelpers::normalisePath(itemHref);
   ZipFile zip(filepath);
   primeZip(zip);
@@ -2380,7 +2453,7 @@ bool Epub::getItemSize(const std::string& itemHref, size_t* size, bool* exact) c
 }
 
 bool Epub::getStoredItemRange(const std::string& itemHref, uint32_t* offset, uint32_t* size) const {
-  if (!offset || !size) return false;
+  if (!offset || !size || txt_) return false;
   const std::string path = FsHelpers::normalisePath(itemHref);
   ZipFile zip(filepath);
   primeZip(zip);
@@ -2390,7 +2463,7 @@ bool Epub::getStoredItemRange(const std::string& itemHref, uint32_t* offset, uin
 }
 
 bool Epub::getSpineItemStat(const int spineIndex, ZipFile::FileStatSlim* out) const {
-  if (!out || spineIndex < 0) return false;
+  if (!out || spineIndex < 0 || txt_) return false;
   const BookMetadataCache::SpineEntry spine = getSpineItem(spineIndex);
   // A found entry has a non-zero local-header offset. Offset 0 is the archive's FIRST local
   // header — in an EPUB that is always the uncompressed `mimetype` entry (spec-mandated first,
@@ -2421,6 +2494,11 @@ bool Epub::getSpineItemInflatedSize(const int spineIndex, size_t* size) const {
     }
   }
   return getItemSize(getSpineItem(spineIndex).href, size);
+}
+
+size_t Epub::bytesToInflate(const int spineIndex) const {
+  size_t size = 0;
+  return !txt_ && getSpineItemInflatedSize(spineIndex, &size) ? size : 0;
 }
 
 int Epub::getSpineItemsCount() const {
@@ -2567,7 +2645,8 @@ bool Epub::carriedSpineForLayout(const int spine, BuildArena* scratch) const {
 }
 
 bool Epub::carryVerdict(const int spine, BuildArena* scratch, const bool forLayout) const {
-  if (spine < 0) return false;
+  // A volume's heading in a TXT keeps a page of its own: what decides here reads the archive.
+  if (spine < 0 || txt_) return false;
   for (const CarryMemo& memo : carryMemo_) {
     if (memo.spine == spine) return memo.carried;
   }

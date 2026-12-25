@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "BookFormat.h"
 #include "HashUtils.h"
 #include "PageProgression.h"
 
@@ -213,8 +214,10 @@ class BookMetadataCache {
 
   // Post-processing to update mappings and sizes. `scratch`: a lent region (first-open indexing
   // lends the secondary framebuffer) that the spine size lookup's table and read window take a
-  // block of while it runs, instead of the heap; returned as found.
-  bool buildBookBin(const std::string& epubPath, const BookMetadata& metadata, BuildArena* scratch = nullptr);
+  // block of while it runs, instead of the heap; returned as found. The spine items of a TXT say their sizes
+  // themselves.
+  bool buildBookBin(const std::string& epubPath, const BookMetadata& metadata, BuildArena* scratch = nullptr,
+                    BookFormat format = BookFormat::Epub);
 
   // True when the spine/TOC cache file (book.bin) already exists for this cachePath,
   // i.e. load() can read it instead of rebuilding. Cheap (a single Storage.exists).

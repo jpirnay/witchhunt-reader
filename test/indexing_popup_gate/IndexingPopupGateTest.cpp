@@ -48,6 +48,7 @@ Panel sdmmcS3() {
 Panel t5s3() {
   Panel p;
   p.asyncRefresh = true;
+  p.refreshLeavesBusToCard = true;
   p.lendsPsramArena = true;
   p.hasSecondaryBuffer = true;
   return p;
@@ -62,7 +63,7 @@ TEST(IndexingPopupGate, TheCardIsReadDuringARefreshWhereItsBusAllowsIt) {
   EXPECT_TRUE(cardReadsDuringRefresh(x3()));
   EXPECT_TRUE(cardReadsDuringRefresh(x4()));
   EXPECT_TRUE(cardReadsDuringRefresh(sdmmcS3()));
-  EXPECT_FALSE(cardReadsDuringRefresh(t5s3()));
+  EXPECT_TRUE(cardReadsDuringRefresh(t5s3()));
 }
 
 TEST(IndexingPopupGate, FirstOpenIndexesWhileThePopupPaintsOnEveryBoard) {
@@ -106,7 +107,7 @@ TEST(IndexingPopupGate, ChapterBuildStartsWhileThePopupPaintsWhereTheCardCanBeRe
   EXPECT_EQ(chapterLend(x3()), Lend::DuringRefresh);
   EXPECT_EQ(chapterLend(x4()), Lend::DuringRefresh);
   EXPECT_EQ(chapterLend(sdmmcS3()), Lend::PsramArena);
-  EXPECT_EQ(chapterLend(t5s3()), Lend::Blocking);
+  EXPECT_EQ(chapterLend(t5s3()), Lend::PsramArena);
 }
 
 TEST(IndexingPopupGate, ChapterBlocksInDarkModeAndWithTheArenaOut) {
@@ -121,14 +122,11 @@ TEST(IndexingPopupGate, ChapterBlocksInDarkModeAndWithTheArenaOut) {
 // A build handed over by the look-ahead holds its block: the popup ships async wherever the card can be read meanwhile,
 // with the secondary lent already (hasSecondaryBuffer false).
 TEST(IndexingPopupGate, AdoptedBuildStartsWhileThePopupPaintsWhereTheCardCanBeRead) {
-  for (Panel p : {x3(), x4(), sdmmcS3()}) {
+  for (Panel p : {x3(), x4(), sdmmcS3(), t5s3()}) {
     p.hasSecondaryBuffer = false;
     EXPECT_EQ(adoptedLend(p), Lend::Held);
     EXPECT_EQ(adoptedLend(darkMode(p)), Lend::Blocking);
   }
-  Panel t = t5s3();
-  t.hasSecondaryBuffer = false;
-  EXPECT_EQ(adoptedLend(t), Lend::Blocking);
 }
 
 // The SectionBuilding pass's popup: async only where the loop task's slice runs through its refresh.
@@ -136,7 +134,7 @@ TEST(IndexingPopupGate, SectionBuildingPopupShipsAsyncWhereTheSliceRunsThroughIt
   EXPECT_TRUE(buildsThroughPopup(x4()));       // waited for off the bus, as the build page is
   EXPECT_TRUE(buildsThroughPopup(x3()));       // the same
   EXPECT_TRUE(buildsThroughPopup(sdmmcS3()));  // the slice runs through any refresh
-  EXPECT_FALSE(buildsThroughPopup(t5s3()));
+  EXPECT_TRUE(buildsThroughPopup(t5s3()));     // waited for off the bus, by its panel task's word
   EXPECT_FALSE(buildsThroughPopup(darkMode(x4())));
   EXPECT_FALSE(buildsThroughPopup(darkMode(sdmmcS3())));
 }

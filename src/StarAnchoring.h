@@ -42,6 +42,10 @@ enum class Work : uint8_t {
 // be complete: loaded, or built to the end.
 bool settleKnown(BookmarkStore& store, const Section& section, int spineIndex);
 
+// After a load: the stars TxtStateMigration moved that have no name yet are owed one, as new ones are. Their offset
+// stands for this section format only; named, they outlive it.
+void oweNames(BookmarkStore& store);
+
 // Whether parseNext() has a chapter to parse: a star of `spineIndex` counted in another layout than `section` (when
 // given) with only its XPath to go by, or a new star's text to name. Looks at the store only, so a caller lends memory
 // for a parse only when one is coming.

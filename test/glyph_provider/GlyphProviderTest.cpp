@@ -101,6 +101,45 @@ TEST(GlyphProvider, NoGlyphAnywhereGivesAnInvalidRef) {
   EXPECT_FALSE(font.getGlyph('Z'));
 }
 
+// A mark is drawn over the letter before it: a replacement sign there would hide the letter. The letter alone still
+// reads.
+TEST(GlyphProvider, AMarkTheFontLacksIsLeftOutInsteadOfReplaced) {
+  FakeProvider provider;
+  provider.glyphs['e'] = makeGlyph(8, 9, 9 << 4);
+  provider.glyphs[kReplacement] = makeGlyph(14, 14, 15 << 4);
+  const EpdFontData data = providerOnly(&provider);
+  const EpdFont font(&data);
+
+  EXPECT_FALSE(font.getGlyph(0x0301));  // combining acute accent
+  EXPECT_FALSE(font.getGlyph(0x0323));  // combining dot below
+  EXPECT_TRUE(font.getGlyph(0x4E00));   // any other character it lacks
+
+  provider.glyphs[0x0301] = makeGlyph(4, 3, 0);
+  const EpdGlyphRef mark = font.getGlyph(0x0301);
+  ASSERT_TRUE(mark);
+  EXPECT_EQ(&provider.glyphs[0x0301], mark.sdRecord);
+}
+
+TEST(GlyphProvider, AMarkTheFontLacksDoesNotChangeTheTextsSize) {
+  FakeProvider provider;
+  provider.glyphs['A'] = makeGlyph(9, 12, 10 << 4);
+  provider.glyphs['V'] = makeGlyph(9, 12, 10 << 4);
+  provider.glyphs[kReplacement] = makeGlyph(14, 14, 15 << 4);
+  provider.kernValue = -32;  // two pixels
+  const EpdFontData data = providerOnly(&provider);
+  const EpdFont font(&data);
+
+  int width = 0;
+  int height = 0;
+  font.getTextDimensions("AV", &width, &height);
+  int markedWidth = 0;
+  int markedHeight = 0;
+  font.getTextDimensions("A\u0301V", &markedWidth, &markedHeight);
+
+  EXPECT_EQ(width, markedWidth);
+  EXPECT_EQ(height, markedHeight);
+}
+
 TEST(GlyphProvider, KerningAsksTheProviderWhenTheFontHasNoKernTables) {
   FakeProvider provider;
   provider.kernValue = -3;
@@ -218,4 +257,71 @@ TEST(GlyphProvider, PrefetchSkipsFontsWithoutAProvider) {
   family.prefetch("Wolf", 0x0F);
 
   EXPECT_EQ(std::vector<std::string>{"Wolf"}, boldProvider.prefetched);
+}
+
+// A provider that knows what its font holds without fetching it.
+class CoverageProvider final : public GlyphProvider {
+ public:
+  uint32_t held = 0;
+  int fetched = 0;
+  std::vector<uint32_t> asked;
+  const EpdGlyph* missGlyph(uint32_t) override {
+    ++fetched;
+    return nullptr;
+  }
+  bool hasGlyph(const uint32_t codepoint) override {
+    asked.push_back(codepoint);
+    return codepoint == held;
+  }
+};
+
+TEST(GlyphProvider, AskingForCoverageFetchesNoGlyph) {
+  CoverageProvider provider;
+  provider.held = 0x416;  // Zhe
+  const EpdFontData data = providerOnly(&provider);
+  const EpdFont font(&data);
+  const EpdFontFamily family(&font);
+
+  EXPECT_TRUE(font.hasGlyph(0x416));
+  EXPECT_FALSE(font.hasGlyph(0x3A9));
+  EXPECT_TRUE(family.hasGlyph(0x416));
+  EXPECT_EQ(0, provider.fetched);
+}
+
+TEST(GlyphProvider, AProviderWithoutACoverageAnswerIsAskedForTheGlyph) {
+  FakeProvider provider;
+  provider.glyphs['A'] = makeGlyph(9, 12, 10 << 4);
+  const EpdFontData data = providerOnly(&provider);
+  const EpdFont font(&data);
+
+  EXPECT_TRUE(font.hasGlyph('A'));
+  EXPECT_FALSE(font.hasGlyph('B'));
+  EXPECT_EQ((std::vector<uint32_t>{'A', 'B'}), provider.asked);
+}
+
+TEST(GlyphProvider, ACharacterOfTheIntervalTableIsCoveredWithoutAskingTheProvider) {
+  CoverageProvider provider;
+  provider.held = 'Z';
+  const EpdUnicodeInterval intervals[] = {{'A', 'C', 0}, {'a', 'c', 3}};
+  EpdFontData data = providerOnly(&provider);
+  data.intervals = intervals;
+  data.intervalCount = 2;
+  const EpdFont font(&data);
+
+  for (const uint32_t cp : {'A', 'C', 'a', 'c'}) EXPECT_TRUE(font.hasGlyph(cp)) << cp;
+  EXPECT_TRUE(provider.asked.empty());
+  EXPECT_FALSE(font.hasGlyph('D'));  // between the two
+  EXPECT_FALSE(font.hasGlyph('@'));  // before the first
+  EXPECT_TRUE(font.hasGlyph('Z'));   // only the provider has it
+  EXPECT_EQ((std::vector<uint32_t>{'D', '@', 'Z'}), provider.asked);
+}
+
+TEST(GlyphProvider, AFontWithoutAProviderCoversItsIntervalsOnly) {
+  const EpdUnicodeInterval intervals[] = {{'A', 'C', 0}};
+  EpdFontData data{};
+  data.intervals = intervals;
+  data.intervalCount = 1;
+  const EpdFont font(&data);
+  EXPECT_TRUE(font.hasGlyph('B'));
+  EXPECT_FALSE(font.hasGlyph('D'));
 }

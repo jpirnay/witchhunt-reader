@@ -78,9 +78,9 @@ void dumpLogicalOrder(std::ostream& out, const TextBlock& block, const char* ind
   out << "\n";
 }
 
-// One `R` record per ruby group, one `E` record per emphasis run and one `C` record per combined word of the line,
-// after its `W` records, at `indent`; a line without annotations prints nothing. None matches the word-stream pattern,
-// so the "no content dropped" check ignores them.
+// One `R` record per ruby group, one `E` record per emphasis run, one `C` record per combined word and one `F` record
+// per framed run of code of the line, after its `W` records, at `indent`; a line without annotations prints nothing.
+// None matches the word-stream pattern, so the "no content dropped" check ignores them.
 void dumpAnnotations(std::ostream& out, const TextBlock& block, const char* indent) {
   for (uint16_t a = 0; a < block.annotationCount(); ++a) {
     const TextBlock::Annotation annotation = block.annotation(a);
@@ -92,6 +92,9 @@ void dumpAnnotations(std::ostream& out, const TextBlock& block, const char* inde
           << " m=" << static_cast<int>(annotation.mark) << "\n";
     } else if (annotation.kind == TextBlock::AnnotationKind::Combine) {
       out << indent << "C first=" << annotation.firstWord << " count=" << annotation.wordCount << "\n";
+    } else if (annotation.kind == TextBlock::AnnotationKind::Frame) {
+      out << indent << "F first=" << annotation.firstWord << " count=" << annotation.wordCount << " x=" << annotation.x
+          << " w=" << annotation.width << "\n";
     }
   }
 }

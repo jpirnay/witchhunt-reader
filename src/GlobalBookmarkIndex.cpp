@@ -29,10 +29,8 @@ ReadResult readEntry(FsFile& f, GlobalBookmarkIndex::Entry& e) {
   }
   uint8_t isTxtByte = 0;
   uint16_t bmCount = 0;
-  if (!bookmark_file::readPod(f, isTxtByte) || !bookmark_file::readPod(f, bmCount) ||
-      bmCount > MAX_BOOKMARKS_PER_ENTRY) {
-    return ReadResult::Damaged;
-  }
+  if (!bookmark_file::readPod(f, isTxtByte) || !bookmark_file::readPod(f, bmCount)) return bookmark_file::shortRead(f);
+  if (bmCount > MAX_BOOKMARKS_PER_ENTRY) return ReadResult::Damaged;
   e.isTxt = (isTxtByte != 0);
 
   const size_t fits = recordsThatFit(f, bmCount, bookmark_file::kMinRecordBytes);
@@ -69,13 +67,15 @@ std::vector<GlobalBookmarkIndex::Entry>::iterator GlobalBookmarkIndex::findBySou
 
 bookmark_file::ReadResult GlobalBookmarkIndex::readEntries(FsFile& f) {
   uint8_t version = 0;
-  if (!bookmark_file::readPod(f, version) || version != FILE_VERSION) {
+  if (!bookmark_file::readPod(f, version)) return bookmark_file::shortRead(f);
+  if (version != FILE_VERSION) {
     LOG_ERR("GBI", "Bad version: %u", version);
     return ReadResult::Damaged;
   }
 
   uint16_t entryCount = 0;
-  if (!bookmark_file::readPod(f, entryCount) || entryCount > MAX_ENTRIES) {
+  if (!bookmark_file::readPod(f, entryCount)) return bookmark_file::shortRead(f);
+  if (entryCount > MAX_ENTRIES) {
     LOG_ERR("GBI", "Invalid entry count: %u", static_cast<unsigned>(entryCount));
     return ReadResult::Damaged;
   }
@@ -100,6 +100,11 @@ void GlobalBookmarkIndex::load() {
 
   FsFile f;
   if (!Storage.openFileForRead("GBI", FILE_PATH, f)) {
+    if (Storage.exists(FILE_PATH)) {
+      // Not loaded, as without memory below: every book's bookmarks are in there.
+      LOG_ERR("GBI", "Cannot open the global bookmarks file");
+      return;
+    }
     LOG_DBG("GBI", "No existing global bookmarks file");
     loaded = true;
     noteFileHolds(false);
@@ -117,8 +122,9 @@ void GlobalBookmarkIndex::load() {
       LOG_ERR("GBI", "Damaged file, kept %u entries", static_cast<unsigned>(entries.size()));
       break;
     case ReadResult::NoMemory:
+    case ReadResult::Unreadable:
       // Not loaded: nothing writes over the file from a part of it, and the next Hold tries again.
-      LOG_ERR("GBI", "Not enough memory to load");
+      LOG_ERR("GBI", "%s", result == ReadResult::NoMemory ? "Not enough memory to load" : "Card error, not loaded");
       std::vector<Entry>().swap(entries);
       return;
   }
@@ -170,13 +176,16 @@ bool GlobalBookmarkIndex::hasAny() const {
   FileReplace::recover(FILE_PATH);
   FsFile f;
   if (!Storage.openFileForRead("GBI", FILE_PATH, f)) {
-    noteFileHolds(false);
+    // One that is there and does not open is asked again, not remembered as empty.
+    if (!Storage.exists(FILE_PATH)) noteFileHolds(false);
     return false;
   }
   uint8_t version = 0;
   uint16_t entryCount = 0;
   const bool read = bookmark_file::readPod(f, version) && bookmark_file::readPod(f, entryCount);
+  const bool cardFailed = !read && bookmark_file::shortRead(f) == ReadResult::Unreadable;
   f.close();
+  if (cardFailed) return false;  // as above
   noteFileHolds(read && version == FILE_VERSION && entryCount != 0);
   return fileState == FileState::HasEntries;
 }
@@ -215,6 +224,7 @@ void GlobalBookmarkIndex::upsertFromStore(const std::string& sourcePath, const s
 
 void GlobalBookmarkIndex::syncFromStore(const BookmarkStore& store, const std::string& sourcePath,
                                         const std::string& cacheDir, const std::string& title, bool isTxt) {
+  if (!store.wasRead()) return;  // empty, but not because the book has no bookmarks
   upsertFromStore(sourcePath, cacheDir, title, isTxt, store.getAll());
 }
 
@@ -226,6 +236,22 @@ void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) {
     entries.erase(it);
     save();
   }
+}
+
+void GlobalBookmarkIndex::setBookmarksInMemory(const std::string& sourcePath,
+                                               const std::vector<BookmarkStore::Bookmark>& bookmarks) {
+  const auto it = findBySourcePath(sourcePath);
+  if (it == entries.end()) return;
+  if (bookmarks.empty()) {
+    entries.erase(it);
+  } else {
+    it->bookmarks = bookmarks;
+  }
+}
+
+void GlobalBookmarkIndex::removeInMemory(const std::string& sourcePath) {
+  const auto it = findBySourcePath(sourcePath);
+  if (it != entries.end()) entries.erase(it);
 }
 
 void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string& newPath,

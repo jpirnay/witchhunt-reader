@@ -1,0 +1,203 @@
+#include "TxtStateMigration.h"
+
+#include <Epub.h>
+#include <Epub/Section.h>
+#include <Epub/TxtBook.h>
+#include <HalStorage.h>
+#include <Logging.h>
+#include <RecordFile.h>
+
+#include <algorithm>
+#include <cstring>
+#include <optional>
+#include <string>
+
+#include "BookmarkFile.h"
+#include "BookmarkStore.h"
+#include "activities/reader/EpubProgressRecord.h"
+#include "activities/reader/LineIndexHeader.h"
+
+namespace TxtStateMigration {
+
+namespace {
+
+constexpr size_t kOldProgressBytes = 7;
+
+// Where the old pages start in the file: from index.bin, or, with none, by the one page progress.bin has both the
+// number and the offset of.
+class OldPages {
+ public:
+  OldPages(const std::string& indexPath, const uint32_t fileSize) : fileSize_(fileSize) {
+    if (!Storage.exists(indexPath.c_str()) || !Storage.openFileForRead("TXM", indexPath, index_)) return;
+    uint32_t pages = 0;
+    uint32_t indexedSize = 0;
+    if (LineIndexHeader::readPageCount(index_, LineIndexHeader::TXT_MAGIC, LineIndexHeader::TXT_VERSION, pages) &&
+        index_.seek(kFileSizeOffset) && bookmark_file::readPod(index_, indexedSize) && indexedSize == fileSize) {
+      pages_ = pages;
+    }
+  }
+  void known(const uint32_t page, const uint32_t offset) {
+    knownPage_ = page;
+    knownOffset_ = offset;
+  }
+  uint32_t offsetOf(const uint32_t page) {
+    uint32_t offset = 0;
+    if (page < pages_ && index_.seek(kOffsetsStart + size_t{page} * sizeof(uint32_t)) &&
+        bookmark_file::readPod(index_, offset)) {
+      return clamp(offset);
+    }
+    return knownPage_ == 0 ? 0 : clamp(uint64_t{knownOffset_} * page / knownPage_);
+  }
+
+ private:
+  static constexpr size_t kFileSizeOffset = sizeof(uint32_t) + sizeof(uint8_t);
+  static constexpr size_t kOffsetsStart = LineIndexHeader::PAGE_COUNT_OFFSET + sizeof(uint32_t);
+
+  [[nodiscard]] uint32_t clamp(const uint64_t offset) const {
+    return static_cast<uint32_t>(std::min<uint64_t>(offset, fileSize_ == 0 ? 0 : fileSize_ - 1));
+  }
+
+  const uint32_t fileSize_;
+  FsFile index_;
+  uint32_t pages_ = 0;
+  uint32_t knownPage_ = 0;
+  uint32_t knownOffset_ = 0;
+};
+
+struct Place {
+  uint16_t spineIndex = 0;
+  uint32_t visibleOffset = 0;
+};
+
+// The chapter an offset in the file is in, and where in the chapter's text: at its start when `orChapter` is set and
+// the text could not be read.
+std::optional<Place> placeOf(const Epub& epub, const uint32_t offset, const bool orChapter = false) {
+  txt_source::Range range;
+  int low = 0;
+  int high = epub.getSpineItemsCount() - 1;
+  while (low < high) {
+    const int middle = low + (high - low + 1) / 2;
+    if (!txt_source::parseHref(epub.getSpineItem(middle).href, range)) return std::nullopt;
+    if (range.begin <= offset) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  Place place;
+  place.spineIndex = static_cast<uint16_t>(low);
+  if (!txt_source::parseHref(epub.getSpineItem(low).href, range)) return std::nullopt;
+  range.end = std::clamp(offset, range.begin, range.end);
+  if (!epub.txtBook()->visibleBytes(range, &place.visibleOffset)) {
+    if (!orChapter) return std::nullopt;
+    place.visibleOffset = 0;
+  }
+  return place;
+}
+
+struct OldProgress {
+  uint32_t page = 0;
+  std::optional<uint32_t> offset;
+  uint8_t percent = 0;
+};
+
+std::optional<OldProgress> readOldProgress(const std::string& path, const uint32_t fileSize) {
+  FsFile file;
+  if (!Storage.exists(path.c_str()) || !Storage.openFileForRead("TXM", path, file)) return std::nullopt;
+  uint8_t data[kOldProgressBytes + 1];
+  const int got = file.read(data, sizeof(data));
+  file.close();
+  if (got < 2 || got > static_cast<int>(kOldProgressBytes)) return std::nullopt;
+  OldProgress old;
+  old.page = static_cast<uint32_t>(data[0]) | (static_cast<uint32_t>(data[1]) << 8);
+  if (got == static_cast<int>(kOldProgressBytes)) {
+    uint32_t offset = 0;
+    memcpy(&offset, data + 2, sizeof(offset));  // little-endian on every target
+    if (offset < fileSize || offset == 0) old.offset = offset;
+    old.percent = std::min<uint8_t>(data[6], 100);
+  }
+  return old;
+}
+
+// False when an old bookmark is still there: the file could not be read or written, or a place not found.
+bool moveBookmarks(const Epub& epub, OldPages& pages, Jump* jump,
+                   const std::function<void(const BookmarkStore&)>& moving) {
+  BookmarkStore store;
+  store.load(epub.getCachePath());
+  if (!store.isWritable()) return false;
+  bool all = true;
+  size_t moved = 0;
+  const Jump asked = jump != nullptr ? *jump : Jump{};
+  for (size_t i = 0; i < store.getAll().size(); ++i) {
+    if (store.getAnchors()[i].layout != 0) continue;
+    const Bookmark& old = store.getAll()[i];
+    const uint16_t oldPage = old.pageNumber;
+    const bool isAsked = jump != nullptr && asked.spineIndex == old.spineIndex && asked.pageNumber == oldPage;
+    const auto place = placeOf(epub, pages.offsetOf(oldPage));
+    if (!place) {
+      all = false;
+      continue;
+    }
+    // Its page is known when the chapter is laid out (StarAnchoring::settleKnown). Until then each star of the chapter
+    // has a number of its own.
+    const uint16_t page = store.moveUnlaid(i, place->spineIndex, place->visibleOffset, Section::formatVersion());
+    if (isAsked) *jump = {place->spineIndex, page};
+    ++moved;
+  }
+  if (moved == 0) return all;
+  moving(store);
+  store.save();
+  if (store.isDirty()) return false;
+  LOG_INF("TXM", "%u bookmarks moved", static_cast<unsigned>(moved));
+  return all;
+}
+
+bool moveProgress(const Epub& epub, OldPages& pages, const OldProgress& old, const std::string& path) {
+  const uint32_t offset = old.offset ? *old.offset : pages.offsetOf(old.page);
+  // The reader writes its own record over this one before long, so there is no second try: rather the chapter's start.
+  const auto place = placeOf(epub, offset, true);
+  if (!place) return false;
+  EpubProgressRecord record;
+  record.spineIndex = place->spineIndex;
+  record.percent = old.percent;
+  record.visibleOffset = place->visibleOffset;
+  uint8_t data[EpubProgressRecord::kMaxSize] = {};
+  const size_t size = record.encode(data, BookFormat::Txt);
+  // RecordFile, which writes over the old record, only where there is no room for a second file: cut short, it can
+  // leave the new one at the old one's length, and so in the old form.
+  const auto write = [&](FsFile& file) { return file.write(data, size) == size; };
+  if (!bookmark_file::replaceFile("TXM", path, write) && !RecordFile::write("TXM", path, data, size)) return false;
+  LOG_INF("TXM", "Progress moved: byte %u is spine %u, offset %u", static_cast<unsigned>(offset),
+          static_cast<unsigned>(place->spineIndex), static_cast<unsigned>(place->visibleOffset));
+  return true;
+}
+
+}  // namespace
+
+void run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkStore&)>& moving) {
+  const std::string progressPath = epub.getCachePath() + "/progress.bin";
+  const std::string indexPath = epub.getCachePath() + "/index.bin";
+  if (epub.txtBook() == nullptr) return;
+  const uint32_t fileSize = epub.txtBook()->fileSize();
+  // A text that could not be opened: every place would come out as its start, written over the old one.
+  if (fileSize == 0) return;
+  FileReplace::recover(progressPath.c_str());
+
+  bool done = true;
+  {
+    OldPages pages(indexPath, fileSize);
+    const auto progress = readOldProgress(progressPath, fileSize);
+    if (progress && progress->offset) pages.known(progress->page, *progress->offset);
+    done = moveBookmarks(epub, pages, jump, moving);
+    // Bookmarks that could not be saved go by index.bin at the next open. With none they lose what they went by here,
+    // and come out at the start. Keeping the old record for them would not help: the reader soon writes its own.
+    if (progress && !moveProgress(epub, pages, *progress, progressPath)) done = false;
+  }
+  if (!done) {
+    LOG_ERR("TXM", "Not all of the reading state could be moved: %s", epub.getPath().c_str());
+  } else if (Storage.exists(indexPath.c_str())) {
+    Storage.remove(indexPath.c_str());
+  }
+}
+
+}  // namespace TxtStateMigration

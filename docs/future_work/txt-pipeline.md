@@ -1,59 +1,31 @@
 # TXT on the EPUB pipeline
 
-Status: decided 2026-11-06. Step 1 is in `lib/Txt` (`TxtHeading`, `TxtScan`, `TxtToHtml`), and nothing calls it yet. Checked against master on 2026-12-11
-(`4a3deb8a0`); code references are by symbol.
+Status: decided 2026-11-06. Steps 1 to 3 are done: a `.txt` is a book of the EPUB reader (`lib/Epub/Epub/TxtBook.h`,
+`lib/Txt`, `src/TxtStateMigration.h`). Open: the [converter](#converter) and the points under [Open](#open). Code
+references are by symbol.
 
 ## Decisions
 
 The maintainer's, 2026-11-06:
-- TXT moves onto the EPUB pipeline (`Epub`, `Section`, `EpubReaderActivity`). `TxtReaderActivity` goes.
+- TXT moves onto the EPUB pipeline (`Epub`, `Section`, `EpubReaderActivity`). The TXT reader goes.
 - Firmware has no codepage tables. Files in other encodings are converted to UTF-8 in the browser, by a tool beside the
   EPUB optimizer.
 
-Everything else below is a proposal, checked against the code but not yet agreed.
-
-## Why
-
-A Chinese novel is often a `.txt`, and that is where our CJK work stops. `TxtReaderActivity` has none of it:
-- no kinsoku, no punctuation widths, no first-line indent, and `JUSTIFIED` falls back to left-aligned;
-- no chapters (`TXT files have no headings/chapters`), and the setting for line spacing is ignored;
-- no language, so `ReaderActivity` calls `clearReaderLanguage()`: Chinese text in a Latin font draws boxes;
-- UTF-8 only;
-- the whole file is still laid out to index it, though no longer whole on open: it builds in slices on the loop task
-  (`LineIndexBuild`, `LineReaderActivity::serviceIndexBuild`). (Originally `parseAndWrapLines` measured a line
-  backwards one character at a time with a temporary `substr` each step; PRs #992 and #999 replaced that loop with
-  forward search via `LineBreakSearch::lineEnd()` in `src/util/LineBreakSearch.h` /
-  `src/activities/reader/TxtReaderActivity.cpp:54-59`.)
-
-**Historical wrap cost (before #992/#999),** from a simulation of that removed backwards loop at 28 characters a line,
-on a 1M-character novel with no ASCII spaces. These were counts, not device times:
-
-| Paragraph length | Glyph lookups | Temporary strings |
-|---|---|---|
-| 120 characters | 109 M | 1.7 M |
-| 300 characters | 609 M | 4.9 M |
-| 600 characters | 2.3 G | 10.3 M |
-
-The page is still wrapped on every turn. A line longer than the 8 KB chunk (about 2,700 CJK characters) is cut
-there, possibly mid-character.
-
 ## Reference code
 
-Port by hand: the histories are unrelated. Both are MIT. Credit with Co-authored-by and a provenance line in the file
-header; no AI trailers.
+Both are MIT.
 - **Upstream #3704** (`9c103c87`, Phạm Bình An with Uri Tauber): TXT and Markdown through `Epub`, `TxtToHtml`,
-  `Txt::buildTxtCache`. 23 files, +611/−890. One spine for the whole file, which we cannot copy (see [Spines](#spines)).
+  `Txt::buildTxtCache`. One spine for the whole file, which we cannot copy (see [Spines](#spines)).
 - **crossmux** at `0ab0af23` (0x1abin): `TxtChapterIndex.cpp` for headings, `TxtCache.cpp` and `TxtProgress.cpp` for
   chapters and old progress.
-- **Do not port:** crossmux's `TxtEncoding` (its GBK table, 47,880 B) and `TxtParagraph.h`, dead there since #3704, used
-  only by its own test.
+- **Not ported:** crossmux's `TxtEncoding`, for its GBK table (47,880 B).
 
 ## Pipeline
 
 ### First open: one scan
 
-`Epub::load` runs a scan in `Txt` where a ZIP book parses its OPF: one sequential pass, in fixed chunks, no per-line
-allocation. It does five things at once:
+`Epub::load` runs a scan (`TxtBook::index`) where a ZIP book parses its OPF: one sequential pass, in fixed
+chunks, no per-line allocation. It does five things at once:
 1. checks the UTF-8 and counts bad sequences;
 2. finds headings and chooses the spine boundaries;
 3. counts the lines with text by width, for the paragraph shape ([below](#html-for-a-spine));
@@ -64,8 +36,8 @@ allocation. It does five things at once:
 `TxtScan` does 1 to 4 and hands out the spines in order, each with its heading and the heading's level (`TxtLevel`,
 where higher is wider; in the TOC 1 is the top). For 5 the
 caller must keep an order: a TOC entry's href is looked up in the finished spine list, so `book.bin` wants every spine
-entry before the first TOC entry. A TXT finds both in one pass, so write the spines during the scan and the TOC after
-it, from titles kept in a temporary file.
+entry before the first TOC entry. A TXT finds both in one pass, so the spines are written during the scan and the TOC
+after it, from titles kept in a temporary file (`toc.txt.tmp`).
 
 No HTML is written at the first open. A spine is turned into HTML when its section is built
 ([below](#the-section-build-reads-the-html)).
@@ -79,12 +51,13 @@ wait behind the whole novel's layout for everything past its first page (shown m
   60-70 pages) is a first guess, to tune on a device. The optimizer's own limit is 32 KB.
   A line that has not ended after twice that is cut between two characters. The last spine ends with the text, as a
   broken download can be padded with NULs.
-- **The range lives in the href,** `txt/<start>-<end>.html`, with the same string in the TOC, so the existing href pass
-  matches TOC to spine and `book.bin` keeps its format. `SpineEntry`'s `zip*` fields stay 0. `getSpineItemStat` reads an
-  offset of 0 as "not found", so a TXT must branch before it.
-- **Many spines are fine:** King's Avatar has 1,732, and `spines/<n / 32>/` was built for that. `tocIndex` is `int16_t`.
-- **No headings at all:** size-cut spines and one TOC entry, the title. crossmux notes that an empty TOC breaks chapter
-  stepping (`gotoChapterIndex`, `clamp` on an empty range); check ours.
+- **The range lives in the href,** `txt/<begin>-<end>.html` (`<end>h` where its first line is a heading, `TxtRange.h`),
+  with the same string in the TOC, so the existing href pass matches TOC to spine and `book.bin` keeps its format.
+  Of `SpineEntry`'s `zip*` fields only the size is set. `getSpineItemStat` is false for a TXT.
+- **Many spines are fine:** King's Avatar has 1,732, and `spines/<n / 32>/` was built for that. The limit is 8,000
+  (`kMaxSpines` in `TxtBook.cpp`), for the heap `buildBookBin` takes on the C3; the last one holds the rest of the text.
+- **No headings at all:** size-cut spines and one TOC entry, the title. From eight spines on (about 450 KB) the reader's
+  fallback for a TOC that names too little lists them as "Section N", unless it is switched off.
 
 **Headings** are `txtHeading` (`lib/Txt/TxtHeading.cpp`), which grew out of `TxtChapterIndex.cpp`: `第` + number + unit,
 `Chapter`/`Book`/`Part` + number, `제N장`/`제N화`, and unnumbered ones (`序章`, `楔子`, `后记`, `番外`, `Prologue`). The
@@ -128,21 +101,21 @@ indent (`fromBrElement`). Escape `&`, `<`, `>`.
 | In the text | Result |
 |---|---|
 | GBK bytes in a file read as UTF-8 | opens, garbled, boxes |
-| CP1252 accented letters | opens, a box for each letter, as TXT does today |
+| CP1252 accented letters | opens, a box for each letter |
 | C0 controls | opens |
 | U+FFFE, U+FFFF | opens |
 | **NUL** | **section build fails** (`SPINE 0 ERROR build failed`) |
 
 `SaxParser` is yxml, and `yxml_isChar` accepts every byte: invalid UTF-8 is not a parse error, and `utf8NextCodepoint`
-draws it as U+FFFD. So the writer must drop NUL, and should turn other C0 controls into a space (keeping tab and
-newlines), skip a BOM, and write U+FFFD for a bad sequence, so layout only ever sees valid text.
+draws it as U+FFFD. So the writer drops NUL, turns other C0 controls into a space (keeping tab and newlines), skips a
+BOM, and writes U+FFFD for a bad sequence: layout only ever sees valid text.
 
 **Paragraphs.** TXT files come in two shapes, chosen per file from the scan's counts:
 - **A line is a paragraph,** the usual Chinese form.
 - **Hard-wrapped,** lines of nearly equal length, the usual Gutenberg form. Lines join until a blank line, a line that
   starts with space, or a heading. Blank lines alone are not enough: *Dream of the Red Chamber* marks a paragraph by its
-  indent, and came out with one of 47,000 characters. Nothing needs joining by hand: write the newline inside the `<p>`, and the segment-break rule (#497)
-  makes it a space in Latin text and nothing between CJK characters.
+  indent, and came out with one of 47,000 characters. Nothing needs joining by hand: the newline is written inside the
+  `<p>`, and the segment-break rule (#497) makes it a space in Latin text and nothing between CJK characters.
 
 A file is wrapped when the width nine lines in ten keep to is 60 to 100 columns and half the lines are near it, given 20
 lines with text. A wrong "hard-wrapped" runs poems together, so when in doubt it keeps lines: verse is as even as wrapped
@@ -171,98 +144,71 @@ does not space its words: `he`, `my`, `und-Arab` (Arabic, Persian and Urdu look 
 largest language, so Marathi reads as `hi` and Assamese as `bn`. As with CJK, 30% is enough, so a bilingual book of English
 and Arabic runs from right to left. Latin, Cyrillic, Greek and Thai text has no language, and so no hyphenation.
 
-`ReaderActivity`'s `hasEpubExtension` check before the load then covers `.txt`, and the regional font switch follows.
-
-**Font settings.** TXT has its own: `txtSdFontFamilyName`, `txtFontPointSize`, `getTxtReaderFontId`, and an `isTxtMd`
-branch in `ensureSdFontLoadedForPath` that says TXT has no per-book override. On the pipeline TXT takes the reader's font
-and per-book overrides. The `txt*` settings stay for Markdown. A custom TXT size is lost: decide whether to carry it over.
+**Font settings.** A TXT takes the reader's font and its own per-book overrides. The `txt*` settings, which it had, are
+Markdown's alone; a custom TXT size is not carried over.
 
 ### `Epub` and `BookMetadataCache`
 
+`Epub::format()` tells, and `Epub` hands every read of a TXT to one class, `TxtBook`. Nothing opens the file as an archive
+(`TxtBookTest` fails on any line `ZipFile` logs):
+
 | Where | TXT |
 |---|---|
-| `load`, `loadForMetadata`, `loadForCover` | the scan instead of the OPF and TOC parsers; `book.bin` as usual |
-| `clearCacheIfContentChanged`, `computeZipFingerprint` | file size and `getModifyDateTime` instead of the central directory |
-| `Section::runBuildParse`, phase (a) (today a `ZipFile::EntryReader` over the book) | the HTML writer over the spine's byte range, into the same file ([below](#the-section-build-reads-the-html)) |
-| `getSpineItemStat`, `getSpineItemInflatedSize` (`Section::resolveSpineStat`) | no ZIP entry; the size of the spine's HTML, counted by the scan or the writer, not the range's length |
-| `readSpineItemToStream` (the body-size census in `BodySize.cpp`, the Publisher Fonts probe in `BookFonts.cpp`) | skipped: a TXT has one size and no fonts of its own |
-| `buildBookBin` | no ZIP walk: sizes from the hrefs (upstream's `isZip`) |
-| `discoverCssFilesFromZip`, `parseCssFiles`, `loadImageManifest` | nothing to do |
-| `readItemContentsToStream`, `getItemSize`, `extractItemToFile`, `readItemHeaderBytes`, `getStoredItemRange` | no items: false |
-| `ensureCoverImageCached`, `generateCoverBmp`, `generateThumbBmp*`, `beginThumbSession`, `openStoredCoverInPlace` | a companion image, as `Txt::findCoverImage`, else today's placeholder |
-| `applyMetadataSidecar` | unchanged: sidecar titles keep working |
+| `load` | `TxtBook::index()`; an empty CSS cache, without which every open would count as the first |
+| `loadForMetadata`, `loadForCover` | the file name; no cover (`Txt` finds the picture beside the file) |
+| `computeZipFingerprint`, `fingerprint.bin` | size, FAT modify stamp and `kVersion` in `TxtBook.cpp`; the paragraph shape is kept beside it |
+| `readSpineItemToStream`, `readItemContentsToStream` | the HTML writer over the range |
+| `getSpineItemInflatedSize`, `getItemSize` | the range's length, marked as not exact |
+| `buildBookBin` | sizes from the hrefs |
+| `readItemContentsToBytes`, `readItemHeaderBytes`, `getStoredItemRange`, `getSpineItemStat` | false or nothing |
+| `carryVerdict` | never: a volume's heading keeps a page of its own, as what decides reads the archive |
 
-**The cache folder stays.** Have `Epub::cachePathFor` keep `/txt_<hash>` for `.txt`: the hash is the same, no folder moves,
-and every `Txt(path, ...).getCachePath()` call keeps working. `Txt` stays for Markdown in any case.
+**The cache folder stays** `/txt_<hash>` (`Epub::cachePathFor`), which `Txt` uses for the cover and Markdown for all.
 
 ### The section build reads the HTML
 
-A section build does not read a spine through `readSpineItemToStream`. `Section::runBuildParse` writes the spine's text
-to a file on the card first (phase (a): a `ZipFile::EntryReader` inflates the entry), and the parser then reads that file
-in slices (phase (b)). The file is kept as the spine's HTML cache (`Section::sectionHtmlCachePath`,
-`spines/<bucket>/html_<n>.bin`), keyed on the spine alone, and a later build reuses it when its size equals the size
-`resolveSpineStat` resolved.
-
-So the TXT branch replaces phase (a)'s source: the HTML writer over the spine's byte range writes that file, and phase
-(b) and everything after it stay as they are. The HTML does reach the card, once a spine is built, as an EPUB's inflated
-entry does, and a relayout reuses it. `getSpineItemInflatedSize` must answer the HTML's size, not the range's, or the
-reuse check never matches.
+`Section::runBuildParse` writes the spine's text to a file on the card first (phase (a)): for a TXT,
+`TxtBook::SpineWriter` in slices, with no inflate ring. The parser then reads that file (phase (b)) as an EPUB's. It is
+kept as the spine's HTML cache, and reused while it ends as the writer ends every document: how long the HTML is, is
+known only once it is written.
 
 ### The reader
 
-`.txt` goes through `onGoToEpubReader`, and `TxtReaderActivity` is deleted. `LineReaderActivity` stays for Markdown,
-then with one subclass. Markdown stays out: our reader has its own tables and code frames, which the EPUB path would lose.
+`ReaderActivity` opens a `.txt` as it does an `.epub`. `LineReaderActivity` stays for Markdown, with one subclass. Markdown
+stays out: our reader has its own tables and code frames, which the EPUB path would lose.
 
-**Sites that tell the formats apart,** each to review:
-- `ReaderActivity`: `isTxtFile`, `onGoToTxtReader`, `loadTxt`, and eight `hasEpubExtension` checks;
-- `SleepActivity`: the overlay calls `TxtReaderActivity::drawCurrentPageToBuffer`; the progress and cover branches;
-- `FinishedBookActivity`, `BookProgressPresentation`, `BookDetails`, `HomeActivity`, `LyraCarouselTheme`, `RecentBooksStore`;
-- `FileBrowserActivity` (it writes `progress.bin`), `FileBrowserModel`, `FileContextMenuActivity`, `BookRelocation`,
-  `CrossPointWebServer`, `WebDAVHandler`;
-- `ClearCacheActivity`, `UITheme`, `RecentBookMetadata`;
-- `main.cpp`: the `isTxtMd` branch.
+**KOReader sync is hidden** (`EpubReaderActivity::syncAvailable()`), as its positions name items in a ZIP.
 
-**To hide:** KOSync, as its positions name items in a ZIP: the reader menu's Sync tab (`MenuTab::Sync`), the reader
-bars' Sync Pull and Sync Push (`ReaderBarsController`, `hasSync`), the `koreaderSync` key action
-(`ButtonActionNames.h`) and the auto-sync (`KOReaderAutoSync`, called from the reader, `SleepActivity` and `main.cpp`).
-
-**Comes free:** kinsoku, punctuation, the grid, justification, line spacing, hyphenation, the dictionary, pre-render,
-background builds, the chapter menu, per-book overrides, book search (#768), bookmarks that follow their text through a
-relayout (#785). A book's language also chooses right-to-left page turns and the
-Hebrew, Arabic, Indic and Myanmar families and their shaping (#645, #656, #664, #665, #671); a TXT file gets those only
-on this pipeline. Today, since #666, each TXT line goes through `GfxRenderer::drawText` and so is reordered line by line,
-with no paragraph direction: a right-to-left line is right aligned only if the alignment setting says so.
+**Asleep,** a TXT that has no `book.bin` yet is not scanned: the overlay goes on white.
 
 ### Reading state
 
-Today's `progress.bin` is 7 bytes, page (2), byte offset (4) and percent (1), as `LineReaderActivity::saveProgress`
-writes it; a bookmark jump writes 6 (`TxtReaderActivity::applyPendingBookmarkJump`). Beside it, `index.bin` holds every
-page's offset. 7 bytes is also the short form of the EPUB progress record (`EpubProgressRecord.h`: spine, page, page
-count, percent), so an old file reads as a valid EPUB record. The migration keys on the leftover `index.bin`, never on
-the file. On the first open after the move:
-- **Progress:** take the offset, find the spine whose range holds it, and write an EPUB record with that spine and the
-  offset's place in the spine's visible text (`EpubProgressRecord::visibleOffset`), which the reader lands on under any
-  layout; then delete `index.bin`. The visible text is the HTML writer's output, so the writer must map a byte offset to
-  it (a dropped NUL, a skipped BOM, stripped leading whitespace): `TxtHtmlWriter::visibleBytes()`, fed
-  the spine up to the offset.
-- **Bookmarks:** a TXT bookmark is spine 0 plus a page number (`BookmarkStore`, `GLOBAL_BOOKMARKS`) with an empty anchor
-  (`StarAnchor`, `src/Bookmark.h`). Their offsets come from `index.bin` the same way, but a page in the new layout needs
-  the spine laid out. Decide:
-  - **convert:** write each bookmark's spine and its text offset in that spine (`StarAnchor::offset`, mapped as for
-    progress), and let `StarAnchoring::settleKnown` move it onto the page that holds it once the spine is built, as it
-    moves an EPUB bookmark after a relayout (#785, #787). That needs only the mapping progress needs too. To check:
-    `settleKnown` keeps the page of an anchor whose layout is 0, so a converted one must name a layout no build has.
-  - **drop them**, which costs the reader's bookmarks.
+The first open takes over what the old reader left (`TxtStateMigration`):
+- **Progress.** The old record is 7 bytes at most: page (2), byte offset (4), percent (1). 7 bytes is also a short EPUB
+  record, so a TXT's own is never shorter than 9 (`EpubProgressRecord::kMinTxtSize`). By the length, not by a leftover
+  `index.bin`, which the old reader wrote only once it had laid out the whole book. The new record has the spine and the
+  offset's place in its visible text (`TxtHtmlWriter::visibleBytes()`), and is written by replacing the file: one cut short
+  over the old can look old, so that is only the way out of a full card.
+- **Bookmarks.** An old one is a page of the whole book. `index.bin` has the page's offset; without it, it is estimated
+  from the page and offset in `progress.bin`. The star gets its spine, its text offset and `StarAnchor::kNotLaidOut`, and
+  `StarAnchoring::settleKnown` moves it to its page once the chapter is laid out.
+- **A power cut** leaves what is needed to do it again: `index.bin` goes last, and the global bookmark index gets the new
+  places before `bookmarks.bin` does, so a jump from it names a place the next open gives the bookmark.
 
 ### A file that is not UTF-8
 
-Files copied over USB never meet the web page, so the device must say what to do. One string, `STR_TXT_NOT_UTF8`, along the
-lines of "This file is not UTF-8. Convert it on the Files page of the web interface."
-- **Show it** for a UTF-16 BOM, for many NULs (UTF-16 with no BOM), or when there is more than one bad sequence to four bytes of
-  the file (`TxtScanResult::badSequences`, which counts sequences, not the bytes in them). GBK, Big5, Shift-JIS, EUC-JP,
-  cp949 and cp1251 text has 52% to 84%, French in CP1252 up to 20%, and that reads but for its accents.
-- **Otherwise open it,** with boxes for the bad bytes. A CP1252 file does that today, so it is no regression; a 64-byte table
-  for 0x80-0x9F plus Latin-1 would read it properly, and is optional.
+It is not opened, and `STR_TXT_NOT_UTF8` says why: for a UTF-16 BOM, NULs above 1% of the bytes, or bad sequences above
+25%. The scan checks at 64 KB, where it stops, and at the end. Measured 2026-12-23, bad sequences to bytes:
+
+| Text | Bad |
+|---|---|
+| GBK, Big5, Shift-JIS, EUC-JP, cp949, cp1251 | 52% to 84% |
+| UTF-16 with no BOM, Chinese | 29%, and 2.6% NUL |
+| CP1252, French with many accents | 20% |
+| CP1252, English | 0.7% |
+
+So 5% would have refused old French files, which read with a box for each accent. A 64-byte table for 0x80-0x9F plus
+Latin-1 would read them properly, and is optional.
 
 ## Converter
 
@@ -288,7 +234,7 @@ first use as `metadata-editor.js` is.
 - **On upload** (`uploadFile`): read the first 64 KB of a `.txt`. If it is not UTF-8, offer the conversion before sending.
 - **On the card:** the Optimize flow already downloads, transforms and puts back, keeping a `.bak` (`optimizeSelected`,
   `/download`, `/api/book/replace`). `optimizeCandidates` and `bookReplaceTarget` take `.epub` only and need `.txt`.
-  `handleBookReplace`'s `dropLayoutCache` builds an `Epub`, so this comes after the pipeline.
+  `handleBookReplace`'s `dropLayoutCache` builds an `Epub`, which now does for a TXT.
 - **`.md`** can use it too at no cost.
 
 Offsets change with the encoding, so a converted file starts over. That loses nothing: such a file was unreadable before.
@@ -344,27 +290,13 @@ than a few, and write UTF-8 with no BOM. `gb18030` covers GB2312 and GBK; `euc-k
 
 Node 22 accepted all twelve labels. The Encoding Standard requires them of browsers, but none was tried.
 
-## Order of work
-
-Each is its own plan and PR.
-1. Done: the scan and the HTML writer in `lib/Txt`, with host tests, nothing routed to them.
-2. Done: Book's Style's indent default in `TypographyProfile`, with U+3000 detection.
-3. The move: the `Epub` branches, the reader, the state migration, the device message, `TxtReaderActivity` deleted.
-4. The converter.
-
 ## Tests
 
-**Host.**
-- The scan: boundaries never mid-character, every guard on headings, contents lists, a file with no headings, a file of one
-  long line, empty and BOM-only files.
-- The writer: escaping, NUL, controls, bad sequences, both paragraph shapes, no output ever failing a build.
-- TXT fixtures through `epub_pipeline_dump` goldens and the CJK rule checker (`CjkRulesTest`).
-- The migration of an old cache.
-- The converter beside `test/web/epub_optimizer_test.mjs`, from fixtures in each encoding, with real files once there are some.
+**Host.** The converter beside `test/web/epub_optimizer_test.mjs`, from fixtures in each encoding, with real files once
+there are some.
 
 **Device.** On the X3 and an X4:
 - a 10 MB Chinese TXT: time and heap of the first open, the size cap's effect on a chapter open;
-- a turn inside a long paragraph, against today's;
 - the sleep overlay, old progress and bookmarks on a card that used the old reader;
 - a GBK file copied by USB: the message, then the conversion on the card.
 
@@ -372,8 +304,7 @@ Each is its own plan and PR.
 
 ## Open
 
-- Whether a custom TXT font size carries over.
-- Bookmarks: convert or drop (converting is cheap now, under "Reading state").
+- The other languages' packs still call the Markdown font setting "TXT/MD".
 - The size cap and the shape rule: first guesses, to set on real files.
 - Is there a test file set? All detection so far used text re-encoded from our EPUBs. Real GBK, Big5 and Shift-JIS novels from
   the wild would test both the converter and the heading table.

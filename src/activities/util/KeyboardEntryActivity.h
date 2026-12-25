@@ -177,4 +177,6 @@ class KeyboardEntryActivity : public Activity {
   static constexpr uint16_t TOUCH_DEL_LONG_PRESS_MS = 900;
   // App-specific key id: toggles the URL snippet panel (URL fields only).
   static constexpr int16_t URL_PANEL_KEY = -3;
+  // The password's [abc] / [***] label in TapTargets::screenActions().
+  static constexpr int PASSWORD_TOGGLE_TARGET = 0;
 };

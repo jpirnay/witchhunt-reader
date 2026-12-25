@@ -18,8 +18,12 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/CjkLineBreak.cpp
   ${REPO_ROOT}/lib/Epub/Epub/CjkPunctuation.cpp
   ${REPO_ROOT}/lib/Epub/Epub/ParsedText.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/BackupFont.cpp
+  ${REPO_ROOT}/lib/EpdFont/GlyphFallback.cpp
   ${REPO_ROOT}/lib/Epub/Epub/TypographyProfile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookMetadataCache.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/TxtRange.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/TxtBook.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BodySize.cpp
   ${REPO_ROOT}/lib/Epub/Epub/MetadataSidecar.cpp
   ${REPO_ROOT}/lib/Epub/Epub/FootnotePreviews.cpp
@@ -51,12 +55,16 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/PngToFramebufferConverter.cpp
   # supporting libs the pipeline links against
+  ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
+  ${REPO_ROOT}/lib/Txt/TxtScan.cpp
+  ${REPO_ROOT}/lib/Txt/TxtToHtml.cpp
   ${REPO_ROOT}/lib/ZipFile/ZipFile.cpp
   ${REPO_ROOT}/lib/InflateReader/InflateReader.cpp
   ${REPO_ROOT}/lib/uzlib/src/tinflate.c
   ${REPO_ROOT}/lib/FsHelpers/BookCache.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
+  ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
   ${REPO_ROOT}/lib/FsHelpers/SidecarFiles.cpp
   ${REPO_ROOT}/lib/CooperativeAbort/CooperativeAbort.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
@@ -91,6 +99,7 @@ set(PIPELINE_INCLUDES
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/Serialization
+  ${REPO_ROOT}/lib/Txt
   ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/lib/ZipFile
   ${REPO_ROOT}/lib/BookProtection  # BookSession.h, ProtectionManifest.h: BookProtectionStub.cpp
@@ -152,6 +161,7 @@ add_executable(EpubPipelineTest
   AnchorMapTest.cpp
   AnchorPageAccuracyTest.cpp
   TocBoundariesAfterBuildTest.cpp
+  TocSharedPageTest.cpp
   SpanAnchorTest.cpp
   ImageExtractionTest.cpp
   ImageManifestTest.cpp
@@ -164,9 +174,12 @@ add_executable(EpubPipelineTest
   LineSpacingLayoutTest.cpp
   ParagraphIndentLayoutTest.cpp
   TxtHtmlTest.cpp
-  ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
-  ${REPO_ROOT}/lib/Txt/TxtToHtml.cpp
+  TxtBookTest.cpp
+  TxtStateMigrationTest.cpp
   BlockEmphasisTest.cpp
+  InlineTagStyleTest.cpp
+  NoBreakGroupTest.cpp
+  ListMarkerTest.cpp
   KeepTogetherTest.cpp
   NativeSizeLayoutTest.cpp
   RootFontSizeTest.cpp
@@ -174,10 +187,13 @@ add_executable(EpubPipelineTest
   BlockElementsTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
+  CodeStyleLayoutTest.cpp
   TextTransformLayoutTest.cpp
+  WideWordLayoutTest.cpp
   InitialLetterLayoutTest.cpp
   LayoutGapsInteractionTest.cpp
   FontFamilyLayoutTest.cpp
+  BackupFontPipelineTest.cpp
   SpineCacheLayoutTest.cpp
   CacheFileIdentityTest.cpp
   HeadingCarryTest.cpp
@@ -224,6 +240,7 @@ add_executable(EpubPipelineTest
   TextNodeRulesTest.cpp
   BookFontsTest.cpp
   CssSheetRangesTest.cpp
+  CssReadFailureTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp
@@ -240,6 +257,8 @@ add_executable(EpubPipelineTest
   ${REPO_ROOT}/src/activities/reader/EpubNavigationTarget.cpp
   # Starred pages through a relayout, by the KOReader mappers below.
   ${REPO_ROOT}/src/StarAnchoring.cpp
+  # The old TXT reader's state, which places its bookmarks by a Section's offsets.
+  ${REPO_ROOT}/src/TxtStateMigration.cpp
   # lib/KOReaderSync position mapping: needs only the Epub and the SAX parser, not the network.
   ${REPO_ROOT}/lib/KOReaderSync/ProgressMapper.cpp
   ${REPO_ROOT}/lib/KOReaderSync/ChapterXPathIndexer.cpp
@@ -256,7 +275,6 @@ add_executable(EpubPipelineTest
   ${PIPELINE_SOURCES}
 )
 target_include_directories(EpubPipelineTest PRIVATE ${PIPELINE_INCLUDES}
-  ${REPO_ROOT}/lib/Txt
   # src/StarAnchoring.cpp names the mappers as the firmware does, without the lib/ prefix.
   ${REPO_ROOT}/lib/KOReaderSync)
 target_compile_definitions(EpubPipelineTest PRIVATE

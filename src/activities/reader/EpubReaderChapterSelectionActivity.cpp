@@ -61,7 +61,13 @@ void EpubReaderChapterSelectionActivity::provideRow(void* ctx, const uint16_t in
 void EpubReaderChapterSelectionActivity::activateIndex(const int index) {
   // The chosen row leaves this screen; a lingering tap flash would gray the reader's next frame.
   app.clearTapFlash();
-  const int spineIndex = epub->getSpineIndexForTocIndex(index);
+  int spineIndex;
+  {
+    // The rows render() draws read the same open file (provideRow()): from two tasks at once, one of them reads at the
+    // other's place. As matcha-reader PRs #1125 and #1130 (Eszter Schuffert).
+    RenderLock lock(*this);
+    spineIndex = epub->getSpineIndexForTocIndex(index);
+  }
   if (spineIndex == -1) {
     onBackButton();
     return;

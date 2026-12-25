@@ -58,9 +58,9 @@ between. Code that must never wait uses `RenderLock(RenderLock::Mode::Try)` and 
 A and B are *look-ahead* for a section that's already on screen. C is for the section you just
 navigated to and have nothing to read yet — so it has the highest priority.
 
-## TXT and Markdown index
+## Markdown index
 
-The line readers (`LineReaderActivity`) have no lanes, but their page index builds as C does, through the same gate
+The Markdown reader (`LineReaderActivity`) has no lanes, but its page index builds as C does, through the same gate
 (`ReaderBuildSlice::run`):
 - On the loop task, in `BG_BUILD_BUDGET_MS` slices (`LineIndexBuild::step`, the budget checked between pages), each
   under `RenderLock(RenderLock::Mode::Try)` and `HalPowerManager::Lock`. `serviceIndexBuild()` runs one per loop pass
@@ -393,8 +393,8 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
 - **Start:** `buildSection()` detects the cache miss, picks a mode (below), draws the "Indexing"
   popup, kicks off the build so `hasActiveBuild()` is true, and returns — handing off.
 - **The Indexing popup** (`IndexingPopupGate.h`): the work it announces starts while it paints, where the card can be
-  read during the refresh (a card on its own bus; the X4 and the X3, `refreshLeavesBusToCard`) and the output is not
-  inverted. A build that starts with its popup (a released build, or one adopted from Background-B) ships it async and
+  read during the refresh (a card on its own bus; the X4, the X3 and the T5S3, `refreshLeavesBusToCard`) and the output
+  is not inverted. A build that starts with its popup (a released build, or one adopted from Background-B) ships it async and
   slices on the render task until the waveform ends; its lend waits for nothing: the C3s lend the frame not being
   painted (`borrowSecondaryBufferDuringRefresh`; on the X4 RED is seeded from the popup after its finish), the S3s the
   PSRAM arena. The SectionBuilding pass's popup (a resident build's, a turn ahead of the build, a percent target)
@@ -430,12 +430,17 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
 - **Through the page's refresh:** `displayBuildPage()` starts the refresh, releases the render lock and waits for the
   waveform, and the slices go on meanwhile: the HALF a new chapter opens with is 1.7 s on the X4. Where the card has
   its own bus and the build's arena is PSRAM (`HalCapabilities::decodesThroughRefresh`: the X4 Pro, and the Picco and
-  the Murphy since their drivers return from `triggerDisplay` with the waveform running) nothing more is needed.
+  the Murphy since their drivers return from `triggerDisplay` with the waveform running, and the UC8179 boards, whose
+  driver sends a clean page's gray at the finish) nothing more is needed.
   Where the card shares the panel's SPI bus the wait itself was in the way: `HalDisplay::completeDisplay()` holds the
   bus lock for the whole waveform, the build reads the chapter from the card, and the slice therefore sat out every
   pending refresh. On a panel that needs the bus only to start and to finish a refresh
-  (`HalDisplay::refreshLeavesBusToCard()`: the X4 and the X3) the waveform is waited for without the lock
-  (`waitRefreshOffBus()`) and the slice runs through that one refresh (`BuildDuringRefresh.h`). The T5S3 still waits.
+  (`HalDisplay::refreshLeavesBusToCard()`: the X4, the X3 and the T5S3) the waveform is waited for without the lock
+  (`waitRefreshOffBus()`) and the slice runs through that one refresh (`BuildDuringRefresh.h`). The T5S3's panel
+  has no BUSY pin; the wait asks the task that clocks its waveform out (`PanelDriver::waveformRunning()`).
+  The EEGO A4 puts a clean page up in two waveforms, B/W and then its gray. The wait starts the second one itself, with
+  the lock for its planes alone (`PanelDriver::startNextWaveform()`): the A4's card has a bus of its own, but its
+  accesses take the same lock, and a finish that ran the gray under it stopped the build again.
   X4, *The Odyssey*, cold open of a 45 KB chapter, n=3, medians, before / after: the chapter laid out 6.57 / 4.97 s
   after the open, the screen settled 7.23 / 5.63 s (two-pass; One-Pass 7.26 / 5.64, AA off 6.97 / 5.36), the page
   itself on the panel 4.15 / 4.20 s, the lowest free heap unchanged. The page the build drew is freed before the
@@ -448,6 +453,9 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   (`PanelDriver::settlingAfterWaveform()`), so the off-bus wait sleeps through it and the finish waits only what is
   left. X3, the same opens, n=4, before / after: the chapter laid out in 3,912-3,976 / 3,762-3,782 ms, its files
   byte-identical.
+  *Pride and Prejudice*, spine item 8, first open, before / after: the T5S3 6.78-6.87 / 4.78 s (n=2; its processor also
+  drives the panel, so the build's own time doubles during the refresh), the X4 Classic 3.79-4.04 / 1.80-1.97 s (n=3),
+  the EEGO A4 2.93 / 2.11-2.13 s (n=3; 2.72 s with the gray left to the finish). The section files are byte-identical.
 - **Its gray** (`BuildPageGray.h`): a page of text with nothing over it gets its AA while the build goes on, by one
   of two passes. Where the build leaves the frame buffers alone (`HalCapabilities::buildsInPsram()`, the S3s: the
   build lays out in PSRAM, in its own region or in the arena lent in place of the secondary buffer, and the frame on

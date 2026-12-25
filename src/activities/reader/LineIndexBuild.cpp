@@ -4,7 +4,7 @@
 
 #include <climits>
 
-// The loop TxtReaderActivity::buildPageIndex ran whole on the render task, so the TXT cache keeps its format; only an
+// The loop the old TXT reader's buildPageIndex ran whole on the render task, so the TXT cache keeps its format; only an
 // empty file differs (no page 0), and a failed page, which the old loop took for the end of the file.
 LineIndexBuild::Status LineIndexBuild::step(LinePager& pager, const uint32_t budgetMs) {
   if (status_ != Status::Building) return status_;

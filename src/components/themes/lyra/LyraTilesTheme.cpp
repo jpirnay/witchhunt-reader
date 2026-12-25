@@ -308,9 +308,9 @@ HomeDestination destinationOf(const HomeTilesLayout::Cell& cell) {
       return HomeDestination::Weather;
     case Widget::Summary:
     case Widget::Calendar:
+    case Widget::Clock:
     case Widget::Book:
     case Widget::AlsoReading:
-    case Widget::Clock:
     case Widget::Picture:
       return HomeDestination::ReadingStats;
   }
@@ -388,10 +388,9 @@ void LyraTilesTheme::drawRecentBookCover(GfxRenderer& renderer, const Rect /*rec
     drawBookCard(renderer, book->box, recentBooks, selectorIndex, coverRendered, coverBufferStored, storeCoverBuffer);
   if (also && stripBooks > 0) drawAlsoReading(renderer, also->box, recentBooks, stripBooks, selectorIndex);
 
-  // The widgets that are only looked at; those that open something are the menu's (drawHomeMenu).
+  // The pictures are only looked at; the widgets that open something are the menu's (drawHomeMenu).
   for (int i = 0; i < p.count; ++i) {
     const HomeTilesLayout::Placed& item = p.items[i];
-    if (item.cell.widget == Widget::Clock) drawClock(renderer, item.box);
     if (item.cell.widget == Widget::Picture) drawPicture(renderer, item.box, item.cell.option);
   }
 }
@@ -562,12 +561,14 @@ void LyraTilesTheme::drawHomeMenu(GfxRenderer& renderer, const Rect rect, const 
       case Widget::Calendar:
         drawCalendar(renderer, box, selected);
         break;
+      case Widget::Clock:
+        drawClock(renderer, box, selected);
+        break;
       case Widget::Weather:
         drawWeatherCard(renderer, box, item.full, selected);
         break;
       case Widget::Book:
       case Widget::AlsoReading:
-      case Widget::Clock:
       case Widget::Picture:
         break;
     }
@@ -612,23 +613,23 @@ constexpr TextScale kTimes[] = {TextScale::ratio(1, 1), TextScale::ratio(2, 1), 
 
 }  // namespace
 
-void LyraTilesTheme::drawClock(GfxRenderer& renderer, const Box& box) const {
-  renderer.fillRoundedRect(box.x, box.y, box.w, box.h, kCornerRadius, Color::Black);
+void LyraTilesTheme::drawClock(GfxRenderer& renderer, const Box& box, const bool selected) const {
+  drawCardFrame(renderer, box, selected, kCardFrameWidth, kSelectedFrameWidth, kCornerRadius);
   char time[16];
   HalClock::formatTime(time, sizeof(time), !SETTINGS.clockFormat12h);  // "--:--" while the time is unknown
+  const int room = box.w - 2 * kWidgetPadding;
   char date[48];
   if (HalClock::isTimeOfDayKnown()) {
     const time_t epoch = HalClock::now();
     struct tm t{};
     localtime_r(&epoch, &t);
-    snprintf(date, sizeof(date), "%s %d %s", I18N.get(DateNames::kShortDays[t.tm_wday]), t.tm_mday,
-             I18N.get(DateNames::kShortMonths[t.tm_mon]));
+    DateNames::formatToFit(date, sizeof(date), t,
+                           [&](const char* text) { return renderer.getTextWidth(UI_10_FONT_ID, text) <= room; });
   } else {
     snprintf(date, sizeof(date), "%s", tr(STR_CLOCK_NOT_SET));
   }
   // The digits as large as the box allows: Weather's value face, three, two or one times.
   const int dateHeight = renderer.getLineHeight(UI_10_FONT_ID);
-  const int room = box.w - 2 * kWidgetPadding;
   int scale = 3;
   for (; scale > 1; --scale) {
     const TextScale ts = kTimes[scale - 1];
@@ -641,9 +642,9 @@ void LyraTilesTheme::drawClock(GfxRenderer& renderer, const Box& box) const {
   const int timeHeight = renderer.getLineHeightScaled(NOTOSANS_18_FONT_ID, ts);
   const int top = box.y + (box.h - timeHeight - dateHeight) / 2;
   const int timeWidth = renderer.getTextWidthScaled(NOTOSANS_18_FONT_ID, time, EpdFontFamily::BOLD, ts);
-  renderer.drawTextScaled(NOTOSANS_18_FONT_ID, box.x + (box.w - timeWidth) / 2, top, time, false, EpdFontFamily::BOLD,
+  renderer.drawTextScaled(NOTOSANS_18_FONT_ID, box.x + (box.w - timeWidth) / 2, top, time, true, EpdFontFamily::BOLD,
                           ts);
-  drawCentered(renderer, UI_10_FONT_ID, Box{box.x + kWidgetPadding, box.y, room, box.h}, top + timeHeight, date, false);
+  drawCentered(renderer, UI_10_FONT_ID, Box{box.x + kWidgetPadding, box.y, room, box.h}, top + timeHeight, date, true);
 }
 
 void LyraTilesTheme::drawPicture(GfxRenderer& renderer, const Box& box, const int picture) const {

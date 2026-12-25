@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "Epub/BookFormat.h"
 #include "Epub/BookMetadataCache.h"
 #include "Epub/EpubImageManifest.h"
 #include "Epub/ProgressPpb.h"
@@ -24,6 +25,7 @@
 class ZipFile;
 class BuildArena;         // lib/Memory — optional scratch for the extraction inflate ring
 class CoverThumbSession;  // Epub/CoverThumbSession.h
+class TxtBook;            // Epub/TxtBook.h
 namespace book_protection {
 enum class OpenResult : uint8_t;  // lib/BookProtection/BookSession.h
 }
@@ -39,6 +41,8 @@ class Epub {
   std::string pageMapItem;
   // where is the EPUBfile?
   std::string filepath;
+  // Set for a plain text file, whose chapters are ranges of it: no archive is ever opened for it.
+  std::unique_ptr<TxtBook> txt_;
   // the base path for items in the EPUB file
   std::string contentBasePath;
   // Uniq cache key based on filepath
@@ -65,6 +69,8 @@ class Epub {
 
   bool findContentOpfFile(std::string* contentOpfFile) const;
   bool parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCacheMode cacheMode);
+  // load()'s build for a TXT.
+  bool buildFromTxt();
   // The JPEG/PNG a cover document (the guide's cover page, or an SVG wrapper named as the cover
   // image) shows, resolved against the document's folder; empty when it holds none. Of several of
   // the best kind (see CoverImageRefScanner), the largest file. Streams the document, never reads it
@@ -230,9 +236,16 @@ class Epub {
   // Out of line: it initialises every member, about 1.5 KB of code, and GCC inlined it into a dozen of the
   // callers that open an Epub only for its cache path.
   explicit Epub(std::string filepath, const std::string& cacheDir);
+  [[nodiscard]] BookFormat format() const { return formatOf(filepath); }
+  // Whether KOReader can name a place in it: it does so by the documents of an archive.
+  [[nodiscard]] bool hasSyncPositions() const { return format() == BookFormat::Epub; }
+  // The plain text file behind it; null for a ZIP.
+  [[nodiscard]] const TxtBook* txtBook() const { return txt_.get(); }
+  // What kind of file is at `filepath`: the extension says.
+  static BookFormat formatOf(const std::string& filepath);
   // Where the book at `filepath` keeps its cache under `cacheDir` (what getCachePath() gives), without an Epub.
   static std::string cachePathFor(const std::string& filepath, const std::string& cacheDir);
-  ~Epub() = default;
+  ~Epub();
   std::string& getBasePath() { return contentBasePath; }
   // `scratch`: a region lent for the duration of the load (the secondary framebuffer, on a
   // first open). The inflate rings the OPF/NCX/nav/CSS reads need (up to 33 KB each, one at a
@@ -465,6 +478,9 @@ class Epub {
 
  public:
   bool getSpineItemInflatedSize(int spineIndex, size_t* size) const;
+  // What a section build has to inflate for the chapter, which sizes its ring: 0 where that is nothing (a TXT) or not
+  // known.
+  size_t bytesToInflate(int spineIndex) const;
   BookMetadataCache::SpineEntry getSpineItem(int spineIndex) const;
   BookMetadataCache::TocEntry getTocItem(int tocIndex) const;
   int getSpineItemsCount() const;

@@ -512,6 +512,39 @@ TEST(WordShapeCache, AWidthIsAnsweredForItsIdentityAlone) {
   EXPECT_EQ(0u, cache.stats().hits) << "a width is no replay";
 }
 
+// The whole hash is compared: a hash that differs from the entry's in one half alone, and falls in its set, is a miss.
+TEST(WordShapeCache, AWidthIsAnsweredForItsWholeHashAlone) {
+  BuildArena arena(kCap);
+  WordShapeCache cache;
+  ASSERT_TRUE(cache.arm(arena, kS));
+  const std::string word = "Elizabeth";
+  const uint64_t hash = hashOf(word);
+  const uint16_t length = lengthOf(word);
+  const size_t set = cache.setOf(hash, length, kKey);
+  // The first hash of another high half (flip 1 << 32), or another low half (flip 1), that setOf puts in the word's
+  // set.
+  const auto inTheSameSet = [&](const uint64_t flip) {
+    for (uint64_t n = 1; n < (1u << 16); ++n) {
+      const uint64_t other = hash ^ (n * flip);
+      if (cache.setOf(other, length, kKey) == set) return other;
+    }
+    return hash;
+  };
+  const uint64_t otherHigh = inTheSameSet(1ull << 32);
+  const uint64_t otherLow = inTheSameSet(1ull);
+  ASSERT_NE(otherHigh, hash);
+  ASSERT_NE(otherLow, hash);
+  ASSERT_EQ(static_cast<uint32_t>(otherHigh), static_cast<uint32_t>(hash));
+  ASSERT_EQ(otherLow >> 32, hash >> 32);
+
+  cache.insertWidth(hash, length, kKey, 517);
+  uint16_t width = 0;
+  EXPECT_FALSE(cache.lookUpWidth(otherHigh, length, kKey, width)) << "the low half alike";
+  EXPECT_FALSE(cache.lookUpWidth(otherLow, length, kKey, width)) << "the high half alike";
+  EXPECT_TRUE(cache.lookUpWidth(hash, length, kKey, width));
+  EXPECT_EQ(517u, width);
+}
+
 // A width entry and a shaped one of the same identity are never taken for each other.
 TEST(WordShapeCache, AWidthIsNeverReplayedAsPiecesNorPiecesReadAsAWidth) {
   BuildArena arena(kCap);

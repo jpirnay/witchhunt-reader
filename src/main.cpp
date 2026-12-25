@@ -1429,7 +1429,8 @@ uint8_t publisherFontsMode(const BookReaderOverrides& book) {
 std::string publisherFontsCache(const char* path, const BookReaderOverrides& book) {
   const bool embeddedStyle =
       book.embeddedStyleOverride >= 0 ? book.embeddedStyleOverride != 0 : SETTINGS.embeddedStyle != 0;
-  if (publisherFontsMode(book) == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle ||
+  if (!FsHelpers::hasEpubExtension(std::string_view(path)) ||  // a TXT brings no fonts
+      publisherFontsMode(book) == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle ||
       book.fontFamilyOverride >= 0 || !book.sdFontFamilyOverride.empty()) {
     return {};
   }
@@ -1500,10 +1501,8 @@ void ensureSdFontLoadedForPath(const char* path, const bool waitForBookFonts) {
   const auto onColdFontLoad = [] { GUI.drawPopup(renderer, tr(STR_LOADING_FONT)); };
 
   const std::string_view filePath(path);
-  const bool isTxtMd = static_cast<bool (*)(std::string_view)>(FsHelpers::hasTxtExtension)(filePath) ||
-                       static_cast<bool (*)(std::string_view)>(FsHelpers::hasMarkdownExtension)(filePath);
-  if (isTxtMd) {
-    // TXT/MD has no per-book SD font override — use global settings directly.
+  if (static_cast<bool (*)(std::string_view)>(FsHelpers::hasMarkdownExtension)(filePath)) {
+    // Markdown has no per-book SD font override — use global settings directly.
     sdFontSystem.selectBookFamilies({});
     sdFontSystem.ensureLoaded(renderer, SETTINGS.txtSdFontFamilyName, SETTINGS.txtFontPointSize, onColdFontLoad);
     return;
@@ -1911,6 +1910,9 @@ void setup() {
   if constexpr (BoardConfig::DEFAULT_DEVICE.wifiMaxTxPower != 0) {
     const auto applyTxCap = [](arduino_event_id_t, arduino_event_info_t) {
       const esp_err_t err = esp_wifi_set_max_tx_power(static_cast<int8_t>(BoardConfig::ACTIVE.wifiMaxTxPower));
+      // Events are delivered on another task, so Wi-Fi can be off again by now: leaving the hotspot on the A4
+      // logged NOT_STARTED here. Nothing is left to cap then, and the next start sets it again.
+      if (err == ESP_ERR_WIFI_NOT_STARTED || err == ESP_ERR_WIFI_NOT_INIT) return;
       if (err != ESP_OK) LOG_ERR("WIFI", "TX power cap failed: %d", err);
     };
     WiFi.onEvent(applyTxCap, ARDUINO_EVENT_WIFI_STA_START);
@@ -3131,7 +3133,7 @@ void loop() {
     // arm/sleep/reject/disarm every tick for as long as the user holds. Poll instead.
     if (idleMs >= HalPowerManager::IDLE_LIGHT_SLEEP_MS && !bootPowerReleasePending) {
       // Idle: light-sleep between polls instead of busy-delaying. Race-to-sleep —
-      // run the brief wake windows at the normal clock, not LOW_POWER_FREQ. The
+      // run the brief wake windows at the normal clock, not the low one. The
       // board's sleep-floor current is paid per millisecond regardless of CPU
       // speed, so finishing the per-wake work ~16x faster and returning to sleep
       // costs less charge than stretching the window at 10 MHz. The downclock
@@ -3141,9 +3143,16 @@ void loop() {
       // speed wanted anyway) is active, a button is mid-debounce, a finger is
       // down, or the board's touch or lit frontlight would not survive it
       // (LightSleepGate.h).
-      powerManager.setPowerSaving(false);
+      //
+      // The PSRAM boards poll at their low clock when it declines: that one leaves USB and a Bluetooth LE radio alone,
+      // and some decline for as long as they idle (the T5S3 always, the Murphy with its light on). They come out of a
+      // slice at the normal clock like the others, and change only when the answer does.
+      if (!HalPowerManager::waitsOnBusClock()) powerManager.setPowerSaving(false);
       powerOffPanelWhenIdle(lastActivityTime);
-      if (!powerManager.lightSleep(gpio)) {
+      if (powerManager.lightSleep(gpio)) {
+        powerManager.setPowerSaving(false);
+      } else {
+        if (HalPowerManager::waitsOnBusClock()) powerManager.setPowerSaving(true);
         delay(10);  // declined (render Lock, WiFi, USB, mid-debounce, touch, frontlight): poll at 100 Hz
       }
     } else {

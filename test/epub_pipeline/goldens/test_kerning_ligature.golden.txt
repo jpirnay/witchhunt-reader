@@ -7467,14 +7467,14 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=glyph,
    W x=60 s=0 z=100 t=they
    W x=105 s=0 z=100 t=send
-   W x=148 s=0 z=100 t=ö?
-   W x=184 s=0 z=100 t=And
-   W x=217 s=0 z=100 t=instead
-   W x=288 s=0 z=100 t=of
-   W x=316 s=0 z=100 t=é,
-   W x=338 s=0 z=100 t=they
-   W x=383 s=0 z=100 t=send
-   W x=426 s=0 z=100 t=é?”
+   W x=148 s=0 z=100 t=ö?
+   W x=167 s=0 z=100 t=And
+   W x=200 s=0 z=100 t=instead
+   W x=271 s=0 z=100 t=of
+   W x=299 s=0 z=100 t=é,
+   W x=321 s=0 z=100 t=they
+   W x=366 s=0 z=100 t=send
+   W x=409 s=0 z=100 t=é?”
   LINE y=323 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=27 s=0 z=100 t=“Exactly.
    W x=126 s=0 z=100 t=The
@@ -7558,66 +7558,66 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=405 s=0 z=100 t=verify
   LINE y=603 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=placement:
-  LINE y=631 x=0 align=0 mult=1.000 hfid=0 words=12
+  LINE y=631 x=0 align=0 mult=1.000 hfid=0 words=13
    W x=27 s=2 z=100 t=à
-   W x=40 s=2 z=100 t=(a
-   W x=70 s=2 z=100 t=+
-   W x=84 s=2 z=100 t=grave),
-   W x=163 s=2 z=100 t=é
-   W x=178 s=2 z=100 t=(e
-   W x=205 s=2 z=100 t=+
-   W x=219 s=2 z=100 t=acute),
-   W x=295 s=2 z=100 t=î
-   W x=314 s=2 z=100 t=(i
-   W x=338 s=2 z=100 t=+
-   W x=352 s=2 z=100 t=circumflex),
-  LINE y=655 x=0 align=0 mult=1.000 hfid=0 words=12
-   W x=0 s=2 z=100 t=õ
-   W x=17 s=2 z=100 t=(o
-   W x=51 s=2 z=100 t=+
-   W x=69 s=2 z=100 t=tilde),
-   W x=142 s=2 z=100 t=ü
-   W x=176 s=2 z=100 t=(u
-   W x=209 s=2 z=100 t=+
-   W x=227 s=2 z=100 t=diaeresis),
-   W x=334 s=2 z=100 t=å
-   W x=364 s=2 z=100 t=(a
-   W x=398 s=2 z=100 t=+
-   W x=416 s=2 z=100 t=ring
-  LINE y=679 x=0 align=0 mult=1.000 hfid=0 words=12
-   W x=0 s=2 z=100 t=above),
-   W x=79 s=2 z=100 t=ç
-   W x=102 s=2 z=100 t=(c
-   W x=128 s=2 z=100 t=+
-   W x=143 s=2 z=100 t=cedilla),
-   W x=231 s=2 z=100 t=ę
-   W x=257 s=2 z=100 t=(e
-   W x=285 s=2 z=100 t=+
-   W x=300 s=2 z=100 t=ogonek),
-   W x=391 s=2 z=100 t=ž
-   W x=417 s=2 z=100 t=(z
-   W x=445 s=2 z=100 t=+
-  LINE y=703 x=0 align=0 mult=1.000 hfid=0 words=11
-   W x=0 s=2 z=100 t=caron),
-   W x=76 s=2 z=100 t=ő
-   W x=102 s=2 z=100 t=(o
-   W x=131 s=2 z=100 t=+
-   W x=144 s=2 z=100 t=double
-   W x=205 s=2 z=100 t=acute),
-   W x=280 s=2 z=100 t=ā
-   W x=306 s=2 z=100 t=(a
-   W x=335 s=2 z=100 t=+
-   W x=348 s=2 z=100 t=macron),
-   W x=434 s=2 z=100 t=ĕ
-  LINE y=727 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=2 z=100 t=(e
-   W x=26 s=2 z=100 t=+
-   W x=39 s=2 z=100 t=breve),
-   W x=109 s=2 z=100 t=ż
-   W x=135 s=2 z=100 t=(z
-   W x=161 s=2 z=100 t=+
-   W x=174 s=2 z=100 t=dot
-   W x=210 s=2 z=100 t=above).
+   W x=39 s=2 z=100 t=(a
+   W x=68 s=2 z=100 t=+
+   W x=81 s=2 z=100 t=grave),
+   W x=159 s=2 z=100 t=é
+   W x=173 s=2 z=100 t=(e
+   W x=199 s=2 z=100 t=+
+   W x=212 s=2 z=100 t=acute),
+   W x=287 s=2 z=100 t=î
+   W x=299 s=2 z=100 t=(i
+   W x=322 s=2 z=100 t=+
+   W x=335 s=2 z=100 t=circumflex),
+   W x=445 s=2 z=100 t=õ
+  LINE y=655 x=0 align=0 mult=1.000 hfid=0 words=13
+   W x=0 s=2 z=100 t=(o
+   W x=29 s=2 z=100 t=+
+   W x=42 s=2 z=100 t=tilde),
+   W x=110 s=2 z=100 t=ü
+   W x=122 s=2 z=100 t=(u
+   W x=150 s=2 z=100 t=+
+   W x=163 s=2 z=100 t=diaeresis),
+   W x=265 s=2 z=100 t=å
+   W x=282 s=2 z=100 t=(a
+   W x=311 s=2 z=100 t=+
+   W x=324 s=2 z=100 t=ring
+   W x=366 s=2 z=100 t=above),
+   W x=443 s=2 z=100 t=ç
+  LINE y=679 x=0 align=0 mult=1.000 hfid=0 words=14
+   W x=0 s=2 z=100 t=(c
+   W x=25 s=2 z=100 t=+
+   W x=39 s=2 z=100 t=cedilla),
+   W x=126 s=2 z=100 t=ę
+   W x=140 s=2 z=100 t=(e
+   W x=167 s=2 z=100 t=+
+   W x=181 s=2 z=100 t=ogonek),
+   W x=271 s=2 z=100 t=ž
+   W x=288 s=2 z=100 t=(z
+   W x=315 s=2 z=100 t=+
+   W x=329 s=2 z=100 t=caron),
+   W x=406 s=2 z=100 t=ő
+   W x=420 s=2 z=100 t=(o
+   W x=450 s=2 z=100 t=+
+  LINE y=703 x=0 align=0 mult=1.000 hfid=0 words=12
+   W x=0 s=2 z=100 t=double
+   W x=62 s=2 z=100 t=acute),
+   W x=138 s=2 z=100 t=ā
+   W x=156 s=2 z=100 t=(a
+   W x=186 s=2 z=100 t=+
+   W x=200 s=2 z=100 t=macron),
+   W x=287 s=2 z=100 t=ĕ
+   W x=304 s=2 z=100 t=(e
+   W x=331 s=2 z=100 t=+
+   W x=345 s=2 z=100 t=breve),
+   W x=416 s=2 z=100 t=ż
+   W x=431 s=2 z=100 t=(z
+  LINE y=727 x=0 align=0 mult=1.000 hfid=0 words=3
+   W x=0 s=2 z=100 t=+
+   W x=13 s=2 z=100 t=dot
+   W x=49 s=2 z=100 t=above).
  PAGE 1 elements=27 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=27 s=0 z=100 t=“Each
@@ -7704,120 +7704,120 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=123 s=0 z=100 t=survive
    W x=196 s=0 z=100 t=the
    W x=233 s=0 z=100 t=decomposition:
-  LINE y=284 x=0 align=0 mult=1.000 hfid=0 words=6
-   W x=27 s=2 z=100 t=Töchter
-   W x=119 s=2 z=100 t=saßen
-   W x=188 s=2 z=100 t=über
-   W x=250 s=2 z=100 t=den
-   W x=294 s=2 z=100 t=Büchern.
-   W x=399 s=2 z=100 t=Vögel
+  LINE y=284 x=0 align=0 mult=1.000 hfid=0 words=8
+   W x=27 s=2 z=100 t=Töchter
+   W x=94 s=2 z=100 t=saßen
+   W x=155 s=2 z=100 t=über
+   W x=192 s=2 z=100 t=den
+   W x=228 s=2 z=100 t=Büchern.
+   W x=308 s=2 z=100 t=Vögel
+   W x=360 s=2 z=100 t=flogen
+   W x=430 s=2 z=100 t=über
   LINE y=308 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=2 z=100 t=flogen
-   W x=71 s=2 z=100 t=über
-   W x=126 s=2 z=100 t=die
-   W x=158 s=2 z=100 t=Wälder.
-   W x=244 s=2 z=100 t=Die
-   W x=279 s=2 z=100 t=Würde
-   W x=345 s=2 z=100 t=des
-   W x=380 s=2 z=100 t=Menschen
-  LINE y=332 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=2 z=100 t=ist
-   W x=37 s=2 z=100 t=unantastbar.
-   W x=171 s=2 z=100 t=Tänzer
-   W x=250 s=2 z=100 t=übten
-   W x=321 s=2 z=100 t=in
-   W x=350 s=2 z=100 t=der
-   W x=387 s=2 z=100 t=Türkei.
-  LINE y=356 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=2 z=100 t=Öffnung
-   W x=96 s=2 z=100 t=der
-   W x=133 s=2 z=100 t=Ämter
-   W x=202 s=2 z=100 t=war
-   W x=240 s=2 z=100 t=um
-   W x=273 s=2 z=100 t=zehn
-   W x=326 s=2 z=100 t=Uhr.
-   W x=375 s=2 z=100 t=Äußerst
-  LINE y=380 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=2 z=100 t=sorgfältig
-   W x=116 s=2 z=100 t=prüfte
-   W x=188 s=2 z=100 t=er
-   W x=211 s=2 z=100 t=die
-   W x=240 s=2 z=100 t=Größe
-   W x=306 s=2 z=100 t=der
-   W x=337 s=2 z=100 t=Straße.
-  LINE y=408 x=0 align=0 mult=1.000 hfid=0 words=10
+   W x=0 s=2 z=100 t=die
+   W x=31 s=2 z=100 t=Wälder.
+   W x=102 s=2 z=100 t=Die
+   W x=136 s=2 z=100 t=Würde
+   W x=184 s=2 z=100 t=des
+   W x=218 s=2 z=100 t=Menschen
+   W x=300 s=2 z=100 t=ist
+   W x=333 s=2 z=100 t=unantastbar.
+  LINE y=332 x=0 align=0 mult=1.000 hfid=0 words=10
+   W x=0 s=2 z=100 t=Tänzer
+   W x=62 s=2 z=100 t=übten
+   W x=113 s=2 z=100 t=in
+   W x=139 s=2 z=100 t=der
+   W x=173 s=2 z=100 t=Türkei.
+   W x=235 s=2 z=100 t=Öffnung
+   W x=318 s=2 z=100 t=der
+   W x=352 s=2 z=100 t=Ämter
+   W x=404 s=2 z=100 t=war
+   W x=439 s=2 z=100 t=um
+  LINE y=356 x=0 align=0 mult=1.000 hfid=0 words=9
+   W x=0 s=2 z=100 t=zehn
+   W x=49 s=2 z=100 t=Uhr.
+   W x=94 s=2 z=100 t=Äußerst
+   W x=167 s=2 z=100 t=sorgfältig
+   W x=271 s=2 z=100 t=prüfte
+   W x=328 s=2 z=100 t=er
+   W x=353 s=2 z=100 t=die
+   W x=384 s=2 z=100 t=Größe
+   W x=435 s=2 z=100 t=der
+  LINE y=380 x=0 align=0 mult=1.000 hfid=0 words=1
+   W x=0 s=2 z=100 t=Straße.
+  LINE y=408 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=27 s=0 z=100 t=The
-   W x=61 s=0 z=100 t=Tö
-   W x=98 s=0 z=100 t=in
-   W x=122 s=0 z=100 t=“Töchter”
-   W x=222 s=0 z=100 t=was
-   W x=256 s=0 z=100 t=the
-   W x=294 s=0 z=100 t=critical
-   W x=366 s=0 z=100 t=test
-   W x=410 s=0 z=100 t=—
-   W x=424 s=0 z=100 t=the
+   W x=62 s=0 z=100 t=Tö
+   W x=83 s=0 z=100 t=in
+   W x=108 s=0 z=100 t=“Töchter”
+   W x=192 s=0 z=100 t=was
+   W x=227 s=0 z=100 t=the
+   W x=266 s=0 z=100 t=critical
+   W x=339 s=0 z=100 t=test
+   W x=383 s=0 z=100 t=—
+   W x=398 s=0 z=100 t=the
+   W x=437 s=0 z=100 t=T-
   LINE y=432 x=0 align=0 mult=1.000 hfid=0 words=9
-   W x=0 s=0 z=100 t=T-
-   W x=15 s=0 z=100 t=crossbar
-   W x=95 s=0 z=100 t=had
-   W x=136 s=0 z=100 t=to
-   W x=167 s=0 z=100 t=kern
-   W x=212 s=0 z=100 t=correctly
-   W x=299 s=0 z=100 t=against
-   W x=379 s=0 z=100 t=the
-   W x=419 s=0 z=100 t=base
-  LINE y=456 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=0 z=100 t=o,
-   W x=27 s=0 z=100 t=while
-   W x=76 s=0 z=100 t=the
-   W x=114 s=0 z=100 t=combining
-   W x=201 s=0 z=100 t=diaeresis
-   W x=284 s=0 z=100 t=(U+0308)
-   W x=366 s=0 z=100 t=sat
-   W x=404 s=0 z=100 t=above
-  LINE y=480 x=0 align=0 mult=1.000 hfid=0 words=8
+   W x=0 s=0 z=100 t=crossbar
+   W x=78 s=0 z=100 t=had
+   W x=117 s=0 z=100 t=to
+   W x=146 s=0 z=100 t=kern
+   W x=189 s=0 z=100 t=correctly
+   W x=274 s=0 z=100 t=against
+   W x=352 s=0 z=100 t=the
+   W x=390 s=0 z=100 t=base
+   W x=433 s=0 z=100 t=o,
+  LINE y=456 x=0 align=0 mult=1.000 hfid=0 words=7
+   W x=0 s=0 z=100 t=while
+   W x=54 s=0 z=100 t=the
+   W x=97 s=0 z=100 t=combining
+   W x=189 s=0 z=100 t=diaeresis
+   W x=277 s=0 z=100 t=(U+0308)
+   W x=364 s=0 z=100 t=sat
+   W x=407 s=0 z=100 t=above
+  LINE y=480 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=without
-   W x=74 s=0 z=100 t=shifting
-   W x=156 s=0 z=100 t=the
-   W x=194 s=0 z=100 t=cursor.
-   W x=266 s=0 z=100 t=Vö
-   W x=305 s=0 z=100 t=in
-   W x=329 s=0 z=100 t=“Vögel,”
-   W x=422 s=0 z=100 t=Wü
+   W x=78 s=0 z=100 t=shifting
+   W x=164 s=0 z=100 t=the
+   W x=206 s=0 z=100 t=cursor.
+   W x=282 s=0 z=100 t=Vö
+   W x=308 s=0 z=100 t=in
+   W x=336 s=0 z=100 t=“Vögel,”
+   W x=416 s=0 z=100 t=Wü
+   W x=442 s=0 z=100 t=in
   LINE y=504 x=0 align=0 mult=1.000 hfid=0 words=9
-   W x=0 s=0 z=100 t=in
-   W x=26 s=0 z=100 t=“Würde,”
-   W x=117 s=0 z=100 t=and
-   W x=157 s=0 z=100 t=Tä
-   W x=196 s=0 z=100 t=in
-   W x=222 s=0 z=100 t=“Tänzer”
-   W x=315 s=0 z=100 t=each
-   W x=364 s=0 z=100 t=exercised
-   W x=445 s=0 z=100 t=a
-  LINE y=528 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=0 z=100 t=different
-   W x=93 s=0 z=100 t=kerning
-   W x=169 s=0 z=100 t=pair
-   W x=213 s=0 z=100 t=with
-   W x=259 s=0 z=100 t=a
-   W x=283 s=0 z=100 t=decomposed
-   W x=385 s=0 z=100 t=umlaut.
-  LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=0 z=100 t=The
-   W x=41 s=0 z=100 t=Öf
-   W x=85 s=0 z=100 t=in
-   W x=116 s=0 z=100 t=“Öffnung”
-   W x=231 s=0 z=100 t=tested
-   W x=300 s=0 z=100 t=a
-   W x=326 s=0 z=100 t=combining
-   W x=420 s=0 z=100 t=mark
-  LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=6
-   W x=0 s=0 z=100 t=immediately
-   W x=103 s=0 z=100 t=before
+   W x=0 s=0 z=100 t=“Würde,”
+   W x=72 s=0 z=100 t=and
+   W x=110 s=0 z=100 t=Tä
+   W x=133 s=0 z=100 t=in
+   W x=157 s=0 z=100 t=“Tänzer”
+   W x=234 s=0 z=100 t=each
+   W x=281 s=0 z=100 t=exercised
+   W x=360 s=0 z=100 t=a
+   W x=379 s=0 z=100 t=different
+  LINE y=528 x=0 align=0 mult=1.000 hfid=0 words=9
+   W x=0 s=0 z=100 t=kerning
+   W x=75 s=0 z=100 t=pair
+   W x=118 s=0 z=100 t=with
    W x=163 s=0 z=100 t=a
-   W x=181 s=0 z=100 t=double-
-   W x=245 s=0 z=100 t=f
-   W x=261 s=0 z=100 t=ligature.
+   W x=186 s=0 z=100 t=decomposed
+   W x=287 s=0 z=100 t=umlaut.
+   W x=371 s=0 z=100 t=The
+   W x=409 s=0 z=100 t=Öf
+   W x=440 s=0 z=100 t=in
+  LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=6
+   W x=0 s=0 z=100 t=“Öffnung”
+   W x=108 s=0 z=100 t=tested
+   W x=180 s=0 z=100 t=a
+   W x=209 s=0 z=100 t=combining
+   W x=306 s=0 z=100 t=mark
+   W x=361 s=0 z=100 t=immediately
+  LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=5
+   W x=0 s=0 z=100 t=before
+   W x=60 s=0 z=100 t=a
+   W x=78 s=0 z=100 t=double-
+   W x=142 s=0 z=100 t=f
+   W x=158 s=0 z=100 t=ligature.
   LINE y=627 x=0 align=2 mult=1.150 hfid=0 words=2
    W x=133 s=1 z=100 t=Decomposed
    W x=258 s=1 z=100 t=French
@@ -7844,33 +7844,33 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=52 s=0 z=100 t=accent
    W x=114 s=0 z=100 t=decomposed:
  PAGE 2 elements=28 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=27 s=2 z=100 t=Fête
-   W x=76 s=2 z=100 t=de
-   W x=108 s=2 z=100 t=la
-   W x=144 s=2 z=100 t=République.
-   W x=253 s=2 z=100 t=Père
-   W x=301 s=2 z=100 t=Noël
-   W x=365 s=2 z=100 t=arriva
-   W x=438 s=2 z=100 t=en
-  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=9
-   W x=0 s=2 z=100 t=Février.
-   W x=81 s=2 z=100 t=À
-   W x=104 s=2 z=100 t=la
-   W x=139 s=2 z=100 t=recherche
-   W x=234 s=2 z=100 t=du
-   W x=267 s=2 z=100 t=café
-   W x=318 s=2 z=100 t=idéal.
-   W x=385 s=2 z=100 t=Ça
-   W x=429 s=2 z=100 t=va?
-  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=2 z=100 t=Garçon,
-   W x=79 s=2 z=100 t=un
-   W x=107 s=2 z=100 t=café
-   W x=150 s=2 z=100 t=crème,
-   W x=205 s=2 z=100 t=s’il
-   W x=247 s=2 z=100 t=vous
-   W x=297 s=2 z=100 t=plaît.
+   W x=67 s=2 z=100 t=de
+   W x=90 s=2 z=100 t=la
+   W x=117 s=2 z=100 t=République.
+   W x=217 s=2 z=100 t=Père
+   W x=256 s=2 z=100 t=Noël
+   W x=300 s=2 z=100 t=arriva
+   W x=364 s=2 z=100 t=en
+   W x=390 s=2 z=100 t=Février.
+  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=11
+   W x=0 s=2 z=100 t=À
+   W x=15 s=2 z=100 t=la
+   W x=42 s=2 z=100 t=recherche
+   W x=129 s=2 z=100 t=du
+   W x=154 s=2 z=100 t=café
+   W x=197 s=2 z=100 t=idéal.
+   W x=256 s=2 z=100 t=Ça
+   W x=283 s=2 z=100 t=va?
+   W x=319 s=2 z=100 t=Garçon,
+   W x=389 s=2 z=100 t=un
+   W x=417 s=2 z=100 t=café
+  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=4
+   W x=0 s=2 z=100 t=crème,
+   W x=55 s=2 z=100 t=s’il
+   W x=97 s=2 z=100 t=vous
+   W x=147 s=2 z=100 t=plaît.
   LINE y=76 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=27 s=0 z=100 t=The
    W x=60 s=0 z=100 t=Fê
@@ -8278,49 +8278,49 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=417 s=0 z=100 t=test
   LINE y=640 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=paragraph:
-  LINE y=668 x=0 align=0 mult=1.000 hfid=0 words=5
-   W x=27 s=2 z=100 t=Těšín
-   W x=112 s=2 z=100 t=leží
-   W x=180 s=2 z=100 t=nedaleko
-   W x=278 s=2 z=100 t=Třebíče.
-   W x=383 s=2 z=100 t=Příbram
-  LINE y=692 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=2 z=100 t=a
-   W x=24 s=2 z=100 t=Přerov
-   W x=103 s=2 z=100 t=jsou
-   W x=154 s=2 z=100 t=města.
-   W x=235 s=2 z=100 t=Věra
-   W x=293 s=2 z=100 t=se
-   W x=323 s=2 z=100 t=učila
-   W x=389 s=2 z=100 t=vědě.
+  LINE y=668 x=0 align=0 mult=1.000 hfid=0 words=7
+   W x=27 s=2 z=100 t=Těšín
+   W x=84 s=2 z=100 t=leží
+   W x=134 s=2 z=100 t=nedaleko
+   W x=222 s=2 z=100 t=Třebíče.
+   W x=301 s=2 z=100 t=Příbram
+   W x=376 s=2 z=100 t=a
+   W x=398 s=2 z=100 t=Přerov
+  LINE y=692 x=0 align=0 mult=1.000 hfid=0 words=10
+   W x=0 s=2 z=100 t=jsou
+   W x=46 s=2 z=100 t=města.
+   W x=113 s=2 z=100 t=Věra
+   W x=157 s=2 z=100 t=se
+   W x=182 s=2 z=100 t=učila
+   W x=236 s=2 z=100 t=vědě.
+   W x=291 s=2 z=100 t=Čáslav
+   W x=355 s=2 z=100 t=leží
+   W x=402 s=2 z=100 t=na
+   W x=432 s=2 z=100 t=jih
  PAGE 4 elements=27 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=2 z=100 t=Čáslav
-   W x=77 s=2 z=100 t=leží
-   W x=134 s=2 z=100 t=na
-   W x=166 s=2 z=100 t=jih
-   W x=200 s=2 z=100 t=od
-   W x=229 s=2 z=100 t=Českého
-   W x=315 s=2 z=100 t=Brodu.
-   W x=382 s=2 z=100 t=Wąchock
-  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=2 z=100 t=to
-   W x=28 s=2 z=100 t=małe
-   W x=71 s=2 z=100 t=miasteczko.
-   W x=179 s=2 z=100 t=Węgry
-   W x=239 s=2 z=100 t=sąsiadują
-   W x=349 s=2 z=100 t=z
-   W x=364 s=2 z=100 t=Polską.
+   W x=0 s=2 z=100 t=od
+   W x=27 s=2 z=100 t=Českého
+   W x=100 s=2 z=100 t=Brodu.
+   W x=165 s=2 z=100 t=Wąchock
+   W x=235 s=2 z=100 t=to
+   W x=264 s=2 z=100 t=małe
+   W x=308 s=2 z=100 t=miasteczko.
+   W x=417 s=2 z=100 t=Węgry
+  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=3
+   W x=0 s=2 z=100 t=sąsiadują
+   W x=84 s=2 z=100 t=z
+   W x=99 s=2 z=100 t=Polską.
   LINE y=52 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=27 s=0 z=100 t=The
-   W x=60 s=0 z=100 t=Tě
-   W x=90 s=0 z=100 t=in
-   W x=113 s=0 z=100 t=“Těšín”
-   W x=201 s=0 z=100 t=placed
-   W x=258 s=0 z=100 t=a
-   W x=276 s=0 z=100 t=combining
-   W x=362 s=0 z=100 t=caron
-   W x=418 s=0 z=100 t=over
+   W x=63 s=0 z=100 t=Tě
+   W x=87 s=0 z=100 t=in
+   W x=113 s=0 z=100 t=“Těšín”
+   W x=186 s=0 z=100 t=placed
+   W x=246 s=0 z=100 t=a
+   W x=267 s=0 z=100 t=combining
+   W x=356 s=0 z=100 t=caron
+   W x=415 s=0 z=100 t=over
   LINE y=76 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=e
    W x=17 s=0 z=100 t=after
@@ -8360,24 +8360,24 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=244 s=0 z=100 t=combination.
    W x=365 s=0 z=100 t=The
    W x=400 s=0 z=100 t=Polish
-  LINE y=172 x=0 align=0 mult=1.000 hfid=0 words=7
+  LINE y=172 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=ogonek
    W x=73 s=0 z=100 t=(U+0328)
    W x=153 s=0 z=100 t=in
-   W x=180 s=0 z=100 t=“Wąchock”
-   W x=283 s=0 z=100 t=and
-   W x=324 s=0 z=100 t=“Węgry”
-   W x=405 s=0 z=100 t=tested
-  LINE y=196 x=0 align=0 mult=1.000 hfid=0 words=9
-   W x=0 s=0 z=100 t=a
-   W x=20 s=0 z=100 t=below-
-   W x=71 s=0 z=100 t=baseline
-   W x=150 s=0 z=100 t=combining
-   W x=238 s=0 z=100 t=mark,
-   W x=292 s=0 z=100 t=which
-   W x=343 s=0 z=100 t=had
-   W x=383 s=0 z=100 t=to
-   W x=413 s=0 z=100 t=clear
+   W x=180 s=0 z=100 t=“Wąchock”
+   W x=270 s=0 z=100 t=and
+   W x=311 s=0 z=100 t=“Węgry”
+   W x=381 s=0 z=100 t=tested
+   W x=446 s=0 z=100 t=a
+  LINE y=196 x=0 align=0 mult=1.000 hfid=0 words=8
+   W x=0 s=0 z=100 t=below-
+   W x=51 s=0 z=100 t=baseline
+   W x=133 s=0 z=100 t=combining
+   W x=224 s=0 z=100 t=mark,
+   W x=281 s=0 z=100 t=which
+   W x=335 s=0 z=100 t=had
+   W x=378 s=0 z=100 t=to
+   W x=411 s=0 z=100 t=clear
   LINE y=220 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=descenders
    W x=93 s=0 z=100 t=in
@@ -8422,34 +8422,34 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=mark
    W x=44 s=0 z=100 t=on
    W x=73 s=0 z=100 t=capitals:
-  LINE y=432 x=0 align=0 mult=1.000 hfid=0 words=7
+  LINE y=432 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=27 s=2 z=100 t=À
-   W x=49 s=2 z=100 t=propos.
-   W x=125 s=2 z=100 t=Ágnes.
-   W x=198 s=2 z=100 t=Âme.
-   W x=251 s=2 z=100 t=Ão.
-   W x=298 s=2 z=100 t=Ärger.
-   W x=377 s=2 z=100 t=Åkesson.
-  LINE y=456 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=2 z=100 t=Ǎlef.
-   W x=70 s=2 z=100 t=Ève.
-   W x=126 s=2 z=100 t=Émile.
-   W x=196 s=2 z=100 t=Être.
-   W x=260 s=2 z=100 t=Ìtalo.
-   W x=335 s=2 z=100 t=Íngrid.
-   W x=412 s=2 z=100 t=Île.
+   W x=42 s=2 z=100 t=propos.
+   W x=111 s=2 z=100 t=Ágnes.
+   W x=177 s=2 z=100 t=Âme.
+   W x=223 s=2 z=100 t=Ão.
+   W x=263 s=2 z=100 t=Ärger.
+   W x=321 s=2 z=100 t=Åkesson.
+   W x=402 s=2 z=100 t=Ǎlef.
+  LINE y=456 x=0 align=0 mult=1.000 hfid=0 words=8
+   W x=0 s=2 z=100 t=Ève.
+   W x=49 s=2 z=100 t=Émile.
+   W x=112 s=2 z=100 t=Être.
+   W x=169 s=2 z=100 t=Ìtalo.
+   W x=237 s=2 z=100 t=Íngrid.
+   W x=307 s=2 z=100 t=Île.
+   W x=352 s=2 z=100 t=Òslo.
+   W x=406 s=2 z=100 t=Óscar.
   LINE y=480 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=2 z=100 t=Òslo.
-   W x=54 s=2 z=100 t=Óscar.
-   W x=115 s=2 z=100 t=Ôter.
-   W x=168 s=2 z=100 t=Õtelo.
-   W x=235 s=2 z=100 t=Öffnung.
-   W x=337 s=2 z=100 t=Ùbald.
-   W x=396 s=2 z=100 t=Último.
-  LINE y=504 x=0 align=0 mult=1.000 hfid=0 words=3
-   W x=0 s=2 z=100 t=Ûnion.
-   W x=69 s=2 z=100 t=Übung.
-   W x=143 s=2 z=100 t=Ñoquí.
+   W x=0 s=2 z=100 t=Ôter.
+   W x=51 s=2 z=100 t=Õtelo.
+   W x=116 s=2 z=100 t=Öffnung.
+   W x=206 s=2 z=100 t=Ùbald.
+   W x=263 s=2 z=100 t=Último.
+   W x=333 s=2 z=100 t=Ûnion.
+   W x=397 s=2 z=100 t=Übung.
+  LINE y=504 x=0 align=0 mult=1.000 hfid=0 words=1
+   W x=0 s=2 z=100 t=Ñoquí.
   LINE y=532 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=27 s=0 z=100 t=The
    W x=61 s=0 z=100 t=combining
@@ -8471,24 +8471,24 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=409 s=0 z=100 t=clear
   LINE y=580 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=the
-   W x=39 s=0 z=100 t=top
-   W x=75 s=0 z=100 t=of
-   W x=105 s=0 z=100 t=the
-   W x=144 s=0 z=100 t=letterform.
-   W x=257 s=0 z=100 t=In
-   W x=285 s=0 z=100 t=particular,
-   W x=390 s=0 z=100 t=Ä
-   W x=418 s=0 z=100 t=(A
-   W x=445 s=0 z=100 t=+
+   W x=41 s=0 z=100 t=top
+   W x=79 s=0 z=100 t=of
+   W x=111 s=0 z=100 t=the
+   W x=152 s=0 z=100 t=letterform.
+   W x=267 s=0 z=100 t=In
+   W x=297 s=0 z=100 t=particular,
+   W x=404 s=0 z=100 t=Ä
+   W x=420 s=0 z=100 t=(A
+   W x=449 s=0 z=100 t=+
   LINE y=604 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=combining
-   W x=86 s=0 z=100 t=diaeresis)
-   W x=180 s=0 z=100 t=and
-   W x=217 s=0 z=100 t=Ö
-   W x=243 s=0 z=100 t=(O
+   W x=88 s=0 z=100 t=diaeresis)
+   W x=184 s=0 z=100 t=and
+   W x=223 s=0 z=100 t=Ö
+   W x=241 s=0 z=100 t=(O
    W x=268 s=0 z=100 t=+
-   W x=281 s=0 z=100 t=combining
-   W x=367 s=0 z=100 t=diaeresis)
+   W x=283 s=0 z=100 t=combining
+   W x=371 s=0 z=100 t=diaeresis)
   LINE y=628 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=had
    W x=42 s=0 z=100 t=to
@@ -8569,31 +8569,31 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=112 s=2 z=100 t=café.
    W x=165 s=2 z=100 t=Ça
    W x=192 s=2 z=100 t=va?
-  LINE y=189 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=189 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=27 s=1 z=100 t=Decomposed:
-   W x=153 s=2 z=100 t=Töchter
-   W x=243 s=2 z=100 t=übten
-   W x=316 s=2 z=100 t=in
-   W x=347 s=2 z=100 t=der
-   W x=386 s=2 z=100 t=Türkei.
-  LINE y=213 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=2 z=100 t=Vögel
-   W x=78 s=2 z=100 t=flogen
-   W x=157 s=2 z=100 t=über
-   W x=220 s=2 z=100 t=die
-   W x=260 s=2 z=100 t=Wälder.
-   W x=354 s=2 z=100 t=Fête
-   W x=405 s=2 z=100 t=de
-   W x=439 s=2 z=100 t=la
-  LINE y=237 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=2 z=100 t=République.
-   W x=100 s=2 z=100 t=À
-   W x=115 s=2 z=100 t=la
-   W x=142 s=2 z=100 t=recherche
-   W x=229 s=2 z=100 t=du
-   W x=254 s=2 z=100 t=café.
-   W x=307 s=2 z=100 t=Ça
-   W x=343 s=2 z=100 t=va?
+   W x=152 s=2 z=100 t=Töchter
+   W x=224 s=2 z=100 t=übten
+   W x=279 s=2 z=100 t=in
+   W x=309 s=2 z=100 t=der
+   W x=347 s=2 z=100 t=Türkei.
+   W x=413 s=2 z=100 t=Vögel
+  LINE y=213 x=0 align=0 mult=1.000 hfid=0 words=10
+   W x=0 s=2 z=100 t=flogen
+   W x=71 s=2 z=100 t=über
+   W x=109 s=2 z=100 t=die
+   W x=141 s=2 z=100 t=Wälder.
+   W x=213 s=2 z=100 t=Fête
+   W x=256 s=2 z=100 t=de
+   W x=282 s=2 z=100 t=la
+   W x=312 s=2 z=100 t=République.
+   W x=415 s=2 z=100 t=À
+   W x=433 s=2 z=100 t=la
+  LINE y=237 x=0 align=0 mult=1.000 hfid=0 words=5
+   W x=0 s=2 z=100 t=recherche
+   W x=87 s=2 z=100 t=du
+   W x=112 s=2 z=100 t=café.
+   W x=165 s=2 z=100 t=Ça
+   W x=192 s=2 z=100 t=va?
   LINE y=265 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=27 s=0 z=100 t=“If
    W x=67 s=0 z=100 t=those
@@ -8729,28 +8729,28 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
  PAGE 6 elements=19 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=27 s=1 z=100 t=Decomposed:
-   W x=148 s=2 z=100 t=Těšín
-   W x=222 s=2 z=100 t=lěží
-   W x=288 s=2 z=100 t=nedaleko
-   W x=375 s=2 z=100 t=Třebíče.
-  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=2 z=100 t=Příbram
-   W x=85 s=2 z=100 t=a
-   W x=108 s=2 z=100 t=Přerov
-   W x=186 s=2 z=100 t=jsou
-   W x=236 s=2 z=100 t=města.
-   W x=316 s=2 z=100 t=Věra
-   W x=373 s=2 z=100 t=se
-   W x=402 s=2 z=100 t=učila
-  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=2 z=100 t=vědě.
-   W x=72 s=2 z=100 t=Čáslav
-   W x=146 s=2 z=100 t=lěží
-   W x=209 s=2 z=100 t=na
-   W x=238 s=2 z=100 t=jih
-   W x=269 s=2 z=100 t=od
-   W x=295 s=2 z=100 t=Českého
-   W x=378 s=2 z=100 t=Brodu.
+   W x=160 s=2 z=100 t=Těšín
+   W x=228 s=2 z=100 t=lěží
+   W x=289 s=2 z=100 t=nedaleko
+   W x=388 s=2 z=100 t=Třebíče.
+  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=9
+   W x=0 s=2 z=100 t=Příbram
+   W x=74 s=2 z=100 t=a
+   W x=95 s=2 z=100 t=Přerov
+   W x=162 s=2 z=100 t=jsou
+   W x=210 s=2 z=100 t=města.
+   W x=279 s=2 z=100 t=Věra
+   W x=325 s=2 z=100 t=se
+   W x=352 s=2 z=100 t=učila
+   W x=408 s=2 z=100 t=vědě.
+  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=7
+   W x=0 s=2 z=100 t=Čáslav
+   W x=63 s=2 z=100 t=lěží
+   W x=109 s=2 z=100 t=na
+   W x=138 s=2 z=100 t=jih
+   W x=169 s=2 z=100 t=od
+   W x=195 s=2 z=100 t=Českého
+   W x=267 s=2 z=100 t=Brodu.
   LINE y=76 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=27 s=1 z=100 t=Precomposed:
    W x=155 s=2 z=100 t=Wąchock
@@ -8768,19 +8768,19 @@ SPINE 12 href=OEBPS/chapter11.xhtml pages=7 truncated=0 cssFallback=0
    W x=285 s=2 z=100 t=Ďále.
   LINE y=128 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=27 s=1 z=100 t=Decomposed:
-   W x=145 s=2 z=100 t=Wąchock
-   W x=227 s=2 z=100 t=to
-   W x=255 s=2 z=100 t=małe
-   W x=298 s=2 z=100 t=miasteczko.
-   W x=406 s=2 z=100 t=Węgry
+   W x=149 s=2 z=100 t=Wąchock
+   W x=222 s=2 z=100 t=to
+   W x=254 s=2 z=100 t=małe
+   W x=301 s=2 z=100 t=miasteczko.
+   W x=413 s=2 z=100 t=Węgry
   LINE y=152 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=2 z=100 t=sąsiadują
-   W x=110 s=2 z=100 t=z
-   W x=125 s=2 z=100 t=Polską.
-   W x=209 s=2 z=100 t=Gşrün
-   W x=281 s=2 z=100 t=Über
-   W x=329 s=2 z=100 t=Şen
-   W x=375 s=2 z=100 t=Ďále.
+   W x=0 s=2 z=100 t=sąsiadują
+   W x=84 s=2 z=100 t=z
+   W x=99 s=2 z=100 t=Polską.
+   W x=170 s=2 z=100 t=Gşrün
+   W x=215 s=2 z=100 t=Über
+   W x=253 s=2 z=100 t=Şen
+   W x=285 s=2 z=100 t=Ďále.
   LINE y=180 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=27 s=0 z=100 t=“With
    W x=80 s=0 z=100 t=the

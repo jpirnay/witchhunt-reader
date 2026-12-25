@@ -167,7 +167,7 @@ ReaderLayoutSheet::Model ReaderBarsController::sheetModel() {
   // A font that waits for the bars to close is marked, as an unsaved change is: the page keeps the one it has until
   // then.
   const char* fontName = text(StrId::STR_LAYOUT_FONT);
-  if (fontPending()) {
+  if (fontOwed()) {
     snprintf(fontCellLabel, sizeof(fontCellLabel), "%s *", fontName);
     fontName = fontCellLabel;
   }
@@ -258,7 +258,7 @@ void ReaderBarsController::close(const ReaderBarsResult::Action action) {
   closing.starToggled = starToggled;
   closing.autoRotateToggled = autoRotateToggled;
   // The reader applied every change as it was made: nothing is left to apply but a font that waited.
-  closing.layoutChanged = fontPending();
+  closing.layoutChanged = fontOwed();
   closing.thisBookOnly = thisBookOnly;
   closing.layout = layout;
   result_ = closing;
@@ -765,7 +765,7 @@ void ReaderBarsController::resync(const ReaderLayoutValues& book, const ReaderLa
   info.bookValues = book;
   info.globalValues = global;
   // A font that waits keeps the sizes it offers: the Size cell steps along them.
-  if (!fontPending()) info.sizes = sizes;
+  if (!fontOwed()) info.sizes = sizes;
 }
 
 ReaderLayoutValues ReaderBarsController::liveLayoutValues() const {

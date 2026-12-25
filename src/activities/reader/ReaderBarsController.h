@@ -91,9 +91,16 @@ class ReaderBarsController final : private UiAppHost {
   // Paints the bars into the frame being drawn. No refresh: the host's.
   void draw();
   const ReaderBarsResult& result() const { return result_; }
+  // Shown as done, but the reader's to do when the bars close, or when they are taken down open.
+  bool starOwed() const { return starToggled; }
+  bool autoRotateOwed() const { return autoRotateToggled; }
+  // A font chosen on the Layout tab that waits for the bars to close: not the one the book is laid out in.
+  bool fontOwed() const { return fontWaits_ && layout.font != info.bookValues.font; }
   // The values to lay the book out with now. The Layout tab's, but for a font that waits for the bars to close:
   // the book keeps the one it is laid out in.
   ReaderLayoutValues liveLayoutValues() const;
+  // The Layout tab's values as it shows them, a font that waits among them.
+  const ReaderLayoutValues& shownLayoutValues() const { return layout; }
   bool layoutIsThisBooks() const { return thisBookOnly; }
   // The Layout tab is the open panel. Loop task.
   bool layoutOpen() const { return panel == Panel::Layout; }
@@ -165,8 +172,6 @@ class ReaderBarsController final : private UiAppHost {
 
   GfxRenderer& renderer;
   bool fontWaits_ = false;
-  // A font chosen on the Layout tab that waits for the bars to close: not the one the book is laid out in.
-  bool fontPending() const { return fontWaits_ && layout.font != info.bookValues.font; }
   // What the last input pass did, for loop() to report; and the result once the bars closed.
   bool redraw_ = false;
   // Part of the page came out from under them (takePageOwed).

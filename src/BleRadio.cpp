@@ -256,8 +256,9 @@ StartResult refuse(const StartResult result) {
 }
 
 // One end() attempt; waitMs 0 never waits. The controller's deinit must run at the normal clock (BleKeyboardHost::end),
-// which the radio hold keeps, but a waveform wait may have dropped it before the hold was set.
+// but a waveform wait may have dropped it.
 bool tryEnd(const uint32_t waitMs) {
+  const HalPowerManager::Lock fullSpeed;  // and none starts meanwhile: a PSRAM board lowers it beside the radio
   powerManager.ensureFullSpeed();
   return BleHid.end(waitMs);
 }
@@ -451,7 +452,8 @@ StartResult startRadio() {
     }
   }
 
-  // Full speed before the controller comes up, and held from here: begin() initialises the controller.
+  // Full speed before the controller comes up, and held through begin(), which initialises it.
+  const HalPowerManager::Lock fullSpeed;
   powerManager.ensureFullSpeed();
   powerManager.setRadioActive(true);
   const uint32_t beginAt = millis();

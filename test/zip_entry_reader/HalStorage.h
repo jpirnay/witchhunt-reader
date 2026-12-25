@@ -5,6 +5,7 @@
 
 #include <CacheCipherFile.h>
 #include <fcntl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
@@ -183,6 +184,8 @@ class HalFile : public Print {
   // record (a ZIP entry's data) even when the reader visits later offsets first (the central
   // directory at the end of the archive). -1 turns it off.
   static inline long failReadAt = -1;
+  // How many reads failReadAt still fails before it turns itself off. -1: every one.
+  static inline int failReadAtTimes = -1;
   // The same for seeks: every seek to exactly this offset fails, seeks elsewhere do not -- a card
   // error inside the file, where SdFat's seekSet fails when the FAT read of its cluster-chain walk
   // does. -1 turns it off.
@@ -231,7 +234,13 @@ class HalFile : public Print {
     ++calls;
     if (!fp_) return -1;
     if (failReadsFrom >= 0 && ftell(fp_) >= failReadsFrom) return -1;
-    if (failReadAt >= 0 && ftell(fp_) == failReadAt) return -1;
+    if (failReadAt >= 0 && ftell(fp_) == failReadAt) {
+      if (failReadAtTimes > 0 && --failReadAtTimes == 0) {
+        failReadAt = -1;
+        failReadAtTimes = -1;
+      }
+      return -1;
+    }
     if (failOneReadFrom >= 0 && ftell(fp_) >= failOneReadFrom) {
       failOneReadFrom = -1;
       return -1;
@@ -275,6 +284,11 @@ class HalFile : public Print {
     return fp_ && fseek(fp_, static_cast<long>(pos + header()), SEEK_SET) == 0;
   }
   bool seekSet(size_t pos) { return seek(pos); }
+  // The position is not kept: a caller seeks before it writes.
+  bool truncate(const uint64_t length) {
+    if (fp_ == nullptr || fflush(fp_) != 0) return false;
+    return ftruncate(fileno(fp_), static_cast<off_t>(length + header())) == 0;
+  }
   // As SdFat: seekCur is seekSet(curPosition() + offset), which refuses a position past the end of a
   // file and leaves the position where it was (FatFile::seekSet). fseek allowed it, so a decoder that
   // ignored the failure on the device (PngStreamDecoder's chunk walk) passed its tests here.
@@ -550,6 +564,21 @@ class HalStorage {
     if (size == 0 || size > cap) return false;
     out.resize(size);
     return f.read(out.data(), size) == static_cast<int>(size);
+  }
+  // Mirrors the device HalStorage: a failed or partial copy does not stay behind.
+  bool copyFile(const char* module, const std::string& srcPath, const char* dstPath) {
+    HalFile src, dst;
+    if (!openFileForRead(module, srcPath, src) || !openFileForWrite(module, dstPath, dst)) return false;
+    std::vector<uint8_t> buf(4096);
+    bool ok = true;
+    while (ok && src.available()) {
+      const int n = src.read(buf.data(), buf.size());
+      ok = n > 0 && dst.write(buf.data(), static_cast<size_t>(n)) == static_cast<size_t>(n);
+    }
+    dst.close();
+    src.close();
+    if (!ok) remove(dstPath);
+    return ok;
   }
   bool mkdir(const char* path, bool recursive = true) {
     std::error_code ec;

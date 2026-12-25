@@ -19,21 +19,22 @@ using C = WordShapeCache;
 // The most language tags keyFor() folds: ot::languageTagsFor's arrays hold a handful.
 constexpr size_t kMaxLanguageTags = 16;
 
+// Little-endian, a byte at a time: the slots sit at no alignment. A 64-bit value goes as two 32-bit halves: a 64-bit
+// shift by a variable count is a call into ROM on both cores (__ashldi3, __lshrdi3), and the firmware built the byte
+// loop of a 64-bit get and put that way, eight calls a value; holds() made them on every lookup that reached the hash.
 void put32(uint8_t* at, const uint32_t v) {
-  for (int i = 0; i < 4; ++i) at[i] = static_cast<uint8_t>(v >> (8 * i));
+  at[0] = static_cast<uint8_t>(v);
+  at[1] = static_cast<uint8_t>(v >> 8);
+  at[2] = static_cast<uint8_t>(v >> 16);
+  at[3] = static_cast<uint8_t>(v >> 24);
 }
 void put64(uint8_t* at, const uint64_t v) {
-  for (int i = 0; i < 8; ++i) at[i] = static_cast<uint8_t>(v >> (8 * i));
+  put32(at, static_cast<uint32_t>(v));
+  put32(at + 4, static_cast<uint32_t>(v >> 32));
 }
 uint32_t get32(const uint8_t* at) {
-  uint32_t v = 0;
-  for (int i = 0; i < 4; ++i) v |= static_cast<uint32_t>(at[i]) << (8 * i);
-  return v;
-}
-uint64_t get64(const uint8_t* at) {
-  uint64_t v = 0;
-  for (int i = 0; i < 8; ++i) v |= static_cast<uint64_t>(at[i]) << (8 * i);
-  return v;
+  return static_cast<uint32_t>(at[0]) | static_cast<uint32_t>(at[1]) << 8 | static_cast<uint32_t>(at[2]) << 16 |
+         static_cast<uint32_t>(at[3]) << 24;
 }
 
 uint32_t fold(uint32_t key, const uint32_t value) {
@@ -48,10 +49,12 @@ uint8_t* wayOf(uint8_t* set, const size_t way) { return set + way * C::kWayBytes
 bool doubleHead(const uint8_t* set) { return (set[C::kFlagsAt] & C::kDoubleHead) != 0; }
 bool widthEntry(const uint8_t* way) { return (way[C::kFlagsAt] & C::kWidthEntry) != 0; }
 
-// Whether the entry starting at `way` carries this identity (its header lies in that way, a double entry's too).
+// Whether the entry starting at `way` carries this identity (its header lies in that way, a double entry's too). The
+// hash's low half before the key: most of a chapter's words share the key (one font, style and size), and many share
+// a length, so the hash is what tells two of them apart.
 bool holds(const uint8_t* way, const uint64_t textHash, const uint16_t length, const uint32_t key) {
-  return length != 0 && way[C::kLengthAt] == length && get32(way + C::kKeyAt) == key &&
-         get64(way + C::kHashAt) == textHash;
+  return length != 0 && way[C::kLengthAt] == length && get32(way + C::kHashAt) == static_cast<uint32_t>(textHash) &&
+         get32(way + C::kKeyAt) == key && get32(way + C::kHashAt + 4) == static_cast<uint32_t>(textHash >> 32);
 }
 
 // The way's entry gone. A double entry's goes from both ways; way 0 keeps the set's recency bit.

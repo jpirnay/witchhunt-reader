@@ -25,6 +25,7 @@ the commands do, how to use them, and how to add one.
   - [CrossPoint's bench commands: `KEY`, `TAP` and `LIGHT`](#crosspoints-bench-commands-key-tap-and-light)
   - [Logging: `LOG`](#logging-log)
   - [Power: `SLEEP` and `REBOOT`](#power-sleep-and-reboot)
+  - [CPU clock: `CPU`](#cpu-clock-cpu)
   - [Idle light sleep: `LSLEEP`](#idle-light-sleep-lsleep)
   - [Panel waveform lab: `LAB`](#panel-waveform-lab-lab)
   - [Motion sensor: `IMU`](#motion-sensor-imu)
@@ -280,8 +281,8 @@ Reply: one line, `STATE:` followed by `key=value` pairs.
 | `sel`, `label` | menus, lists and the dictionary's word screen | the highlighted row (0-based) and its text, or the word under the cursor; `sel=-1` when a tab bar has the focus |
 | `spec`, `span`, `match` | the dictionary's word screen | what the search found for the word under the cursor: `unknown`, `found` or `missing`; how many words the found headword covers (more than 1 only on CJK text); the headword (the longest, on CJK text) |
 | `popup`, `popup_ms` | when a popup is up | its text, and how long ago it was drawn |
-| `book`, `spine`, `page` | EPUB reader | the file, spine item `n/count`, page within that spine item `n/count`; both count from 1 |
-| `book`, `page` | TXT and Markdown readers | the file, the page `n/count` from 1; the count ends in `~` while it is an estimate (the index is still building, or stopped short of the book) |
+| `book`, `spine`, `page` | EPUB reader, which reads TXT too | the file, spine item `n/count`, page within that spine item `n/count`; both count from 1 |
+| `book`, `page` | Markdown reader | the file, the page `n/count` from 1; the count ends in `~` while it is an estimate (the index is still building, or stopped short of the book) |
 | `font`, `font_pt` | EPUB reader | the font family and point size the book is set in |
 | `chapter`, `chapter_page`, `percent` | EPUB reader | what the status bar shows: the TOC chapter title, the page within the whole chapter, which can span several spine items (`~` when the total is still an estimate), the book percentage |
 | `flow`, `progression`, `input_progression` | EPUB reader, with a section open | how the section on screen runs and which way its pages turn: `horizontal` or `vertical-rl`; `ltr` or `rtl`; `input_progression` is the direction the buttons, taps and bar use, which equals `progression` once the section's first build pass or page has been drawn (while a cold section's "Indexing" popup is up, about 1 s, it still holds the previous section's direction, or `ltr` in a book just opened) |
@@ -436,7 +437,7 @@ dump, as on the USB Transfer screen.
 `tools/devctl.py page:<out.txt>` writes the dump to a file and prints a one-line summary.
 
 **Reserved fields.** `TextBlock` already stores display/glyph forms and logical word order
-(`lib/Epub/Epub/blocks/TextBlock.h`), though `sendPageWord` in `src/SerialTestApi.cpp` currently
+(`lib/Epub/Epub/blocks/TextBlock.h`), though `sendPageWord` in `src/SerialTestApiFiles.cpp` currently
 omits them. If `PAGE_W` later exposes `disp="..."` (the drawn form, escaped the same way) and
 `lidx=<n>` (its logical index), both will be emitted from `sendPageWord`. A host should ignore
 fields it does not know.
@@ -466,7 +467,7 @@ press that changes nothing on screen counts as done 1 s after it was taken in.
 | `transition` | a screen change is queued |
 | `input` | a press (or touch) has not been taken in yet, or is waiting out the double-press window |
 | `render` | a frame is queued, being drawn, or still being refreshed onto the panel; or the screen is about to change by itself (the reader's page not on the panel yet, a page turn on its way, the page's anti-aliasing still to come); or the frame of the last command's effect is still to come |
-| `background` | the screen has work of its own to finish: the reader's chapter builds (the current one and the look-ahead), the TXT and Markdown readers' page index build, the pre-render of the next page, image decodes, a step of the TrueType glyph store an idle tick would run (room to make: a reclaim or an index rebuild; or its use counts to take); Home's cover loading |
+| `background` | the screen has work of its own to finish: the reader's chapter builds (the current one and the look-ahead), the Markdown reader's page index build, the pre-render of the next page, image decodes, a step of the TrueType glyph store an idle tick would run (room to make: a reclaim or an index rebuild; or its use counts to take); Home's cover loading |
 | `settling` | nothing was busy, but not yet for 250 ms when the timeout came |
 
 With `:SCREEN` it waits only until the screen has settled (everything above but `background`).
@@ -768,6 +769,17 @@ Replies: `SLEEP_OK`, `SLEEP_OK:screen T=<a>,<b>,<c> F=<a>,<b>,<c>,<d>`, `REBOOT_
   arrives on it), so nothing has to be reopened; a command sent right behind `REBOOT` is lost with
   the restart and gets no reply.
 
+### CPU clock: `CPU`
+
+```
+CMD:CPU
+```
+
+`CPU:normal=<MHz> low=<MHz> drops=<n> lifts=<n> low_ms=<ms> up_ms=<ms>`: the clock at work and the one a waiting device
+goes down to (`lib/hal/IdleClock.h`), how often it went down since boot, how many refresh waits a `HalPowerManager::Lock`
+on another task cut short, the time spent at the low clock, and the time since boot. Two readings give the share between
+them. It does not report the clock at that moment, because a command always runs at full speed.
+
 ### Idle light sleep: `LSLEEP`
 
 ```
@@ -872,8 +884,8 @@ first `ON` after a boot, `last_stop` names why the radio last went down (`Reques
 `ExclusiveStorage`, `RolledBack`, `Unwanted`, `WifiOn`, `Reclaimed`: something needed the X3/X4's pool block back).
 `setting` and `swap` are the Bluetooth Remote and Swap Remote Keys settings, `saved` the remotes bonded on the device, `idle` a stop for idleness not yet woken, `wifi_paused` a
 wanted radio held off for Wi-Fi: a Wi-Fi screen is open, or the radio stepped aside for a background session. `before`/`after` are internal RAM
-around the last `begin()`, `internal` now. `hold` says whether the power manager holds the clock for the radio
-(`HalPowerManager::setRadioActive`); with it set `cpu` stays at full speed and `rej_radio` counts the light-sleep
+around the last `begin()`, `internal` now. `hold` says whether the power manager holds the bus clock for the radio
+(`HalPowerManager::setRadioActive`); `cpu` is the clock during the command, always the full one, and `rej_radio` counts the light-sleep
 slices the radio declined. On the X3/X4 (`pooled=1`) the controller's and NimBLE's memory is a pool in the secondary
 framebuffer (`lib/hal/HalBlePool.h`): `pool` is what is allocated in it now and at most since the radio last started,
 `spills` the allocations it could not take (they went to the heap), `reclaims` how often since boot something asked for
@@ -1366,13 +1378,23 @@ For a long session, capture the full log separately as well (one reader of the p
 
 ## Adding a command
 
-The code is in `src/SerialTestApi.cpp`; the argument grammar is in `src/util/SerialCommandGrammar.*`
-so it can be tested on the host (`test/serial_command_grammar`).
+The code is in four sources that share `src/SerialTestApiInternal.h`:
 
-1. Write a handler `void cmdName(std::string_view arg)` in `SerialTestApi.cpp` and add it to the
-   `kCommands` table. `arg` is the text after `CMD:NAME:` (or after `CMD:NAME `, the bench commands' form).
+| Source | Commands |
+|---|---|
+| `src/SerialTestApi.cpp` | `STATE`, `IDLE`, `EVENTS`, `SCREENSHOT`, `VERSION`, `HELP`; the reply helpers, the command table, `service()` |
+| `src/SerialTestApiDevice.cpp` | `BTN`, `ACT`, `TOUCH`, `SWIPE`, `KEY`, `TAP`, `LIGHT`, `SLEEP`, `REBOOT`, `GET`, `SET`, `LOG`, `BOOTLOG`, `WEB` |
+| `src/SerialTestApiFiles.cpp` | `PAGE`, `FS` |
+| `src/SerialTestApiLab.cpp` | `LSLEEP`, `HEAP`, `TTF`, `LAB`, `IMU`, `BLE`, `CPU`, `LEND` |
+
+The argument grammar is in `src/util/SerialCommandGrammar.*` so it can be tested on the host
+(`test/serial_command_grammar`).
+
+1. Write a handler `void cmdName(std::string_view arg)` in the source it belongs to, declare it in
+   `SerialTestApiInternal.h` and add it to the `kCommands` table in `SerialTestApi.cpp`. `arg` is the text
+   after `CMD:NAME:` (or after `CMD:NAME `, the bench commands' form).
 2. Parse anything beyond a keyword in `SerialCommandGrammar`, with a host test for it.
-3. Reply with exactly one line through `writeLine()` / `replyf()`, with a prefix of its own
+3. Reply with exactly one line through `reply()` / `replyf()`, with a prefix of its own
    (`NAME_OK...`) and `NAME_ERROR:<reason>` for every failure. Write only from the main loop
    (handlers and `service()` run there); code on other tasks records what it saw in a probe
    (`notePopup()` and friends) and `service()` reports it.

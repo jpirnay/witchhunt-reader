@@ -21,7 +21,7 @@ const SETTINGS_HELP = {
     "Screen refresh": "Full refreshes clear the ghosting e-paper builds up as pages turn.",
     "Reading light": "Devices with a frontlight or backlight only; brightness and warmth are set on the device.",
     "Reader Font": "Font and text rendering for EPUB books.",
-    "TXT/MD Font": "Font for .txt and .md files, set separately from the EPUB font.",
+    "Markdown Font": "Font for .md files, set separately from the EPUB font.",
     "Images": "How pictures inside books are shown.",
     "Button Actions": "Choose what a short, double or long press does; the first option is the button's usual job.",
     "Up Button": "The page-back side key (Volume Up / Up on devices that have one).",

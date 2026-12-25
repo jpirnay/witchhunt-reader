@@ -166,17 +166,17 @@ std::string Txt::getThumbBmpPath(int width, int height) const {
 
 bool Txt::generateThumbBmp(int height) const {
   const std::string destPath = getThumbBmpPath(height);
-  if (Storage.exists(destPath.c_str())) return true;
+  if (Bitmap::isWholeFile("TXT", destPath)) return true;
   const int width = height * 3 / 5;  // thumbnails are 6:10
   if (!generateThumbBmp(width, height)) return false;
   const std::string srcPath = getThumbBmpPath(width, height);
-  Storage.rename(srcPath.c_str(), destPath.c_str());
-  return Storage.exists(destPath.c_str());
+  Storage.remove(destPath.c_str());  // one cut short: a rename does not replace it
+  return Storage.rename(srcPath.c_str(), destPath.c_str());
 }
 
 bool Txt::generateThumbBmp(int width, int height) const {
   const std::string thumbPath = getThumbBmpPath(width, height);
-  if (Storage.exists(thumbPath.c_str())) return true;
+  if (Bitmap::isWholeFile("TXT", thumbPath)) return true;
 
   setupCacheDir();
 
@@ -246,6 +246,11 @@ bool Txt::generateThumbBmp(int width, int height) const {
 
   free(rowBuffer);
   thumbBmp.close();
+  if (!Bitmap::isWholeFile("TXT", thumbPath)) {
+    LOG_ERR("TXT", "Thumb BMP not written whole: %s", thumbPath.c_str());
+    Storage.remove(thumbPath.c_str());
+    return false;
+  }
   LOG_DBG("TXT", "Generated surrogate thumb BMP (%dx%d): %s", width, height, thumbPath.c_str());
   return true;
 }

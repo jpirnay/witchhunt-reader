@@ -20,6 +20,7 @@
 #include <set>
 #include <vector>
 
+#include "BackupFont.h"
 #include "CjkLineBreak.h"
 #include "CjkPunctuation.h"
 #include "Epub/VisibleText.h"
@@ -795,11 +796,13 @@ void ParsedText::pushToken(std::string token, const EpdFontFamily::Style style, 
 
 void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle, const bool underline,
                          const bool attachToPrevious, const uint8_t sizePct, const uint32_t visibleOffset,
-                         uint8_t fontSlot, const uint8_t textEmphasis, const uint8_t textCombine,
-                         const bool keptSpaces) {
+                         uint8_t fontSlot, const uint8_t textEmphasis, const uint8_t textCombine, const bool keptSpaces,
+                         const TokenBoundary::CodeRun codeRun) {
   if (word.empty()) return;
   if (fontSlot >= TextBlock::kMaxWordFonts) fontSlot = 0;
   if (wordGrowthRefused_) return;  // the parse is being aborted; see wordGrowthRefused()
+  const bool code = codeRun != TokenBoundary::CodeRun::None;
+  if (code) hasCode_ = true;
 
   EpdFontFamily::Style combinedStyle = fontStyle;
   if (underline) {
@@ -811,8 +814,8 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   // with no gap (below), so a line ends after the run and not before: the run stays with its line, where it hangs.
   if (keptSpaces && isSpaceRun(word)) {
     if (!reserveWords(1)) return;
-    const TokenBoundary::Boundary run =
-        TokenBoundary::withKeptSpaces(TokenBoundary::Boundary{!words.empty(), false}, true);
+    const TokenBoundary::Boundary run = TokenBoundary::withCodeRun(
+        TokenBoundary::withKeptSpaces(TokenBoundary::Boundary{!words.empty(), false}, true), codeRun);
     pushToken(std::move(word), combinedStyle, run, size, visibleOffset, fontSlot);
     return;
   }
@@ -854,7 +857,17 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   }
   // A line may end after a dash inside a Latin word, whether or not hyphenation is on.
   const std::vector<size_t> dashBreaks = hasCjk ? std::vector<size_t>{} : dashBreakByteOffsets(word, attachToPrevious);
-  // The token boundaries: the CJK breaks, then each mark edge that is not already one (glued), and the dash breaks.
+  // Where the word goes over to the backup font and back, for the characters its own lacks.
+  const std::span<const BackupFont::Run> fontRuns =
+      backupFont_ ? backupFont_->runsOf(word, combinedStyle, fontSlot) : std::span<const BackupFont::Run>{};
+  // The font slot of the token at byte `at`, asked in order: every run starts a token.
+  size_t fontRun = 0;
+  const auto slotAt = [&](const size_t at) {
+    while (fontRun + 1 < fontRuns.size() && fontRuns[fontRun + 1].at <= at) ++fontRun;
+    return !fontRuns.empty() && fontRuns[fontRun].backup ? BackupFont::kSlot : fontSlot;
+  };
+  // The token boundaries: the CJK breaks, then each mark edge that is not already one (glued), the dash breaks, and
+  // each change of font at none of those (glued).
   // What each one puts before the token it starts: a CJK break is a breakable zero-width gap, a mark's other edges are
   // glued (no space, no break), and a dash is glued but breakable, the fourth state of TokenBoundary.
   struct Cut {
@@ -862,7 +875,8 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     TokenBoundary::Boundary boundary;
   };
   std::vector<Cut> cuts;
-  cuts.reserve(cjkBreaks.size() + markEdges.size() + dashBreaks.size());
+  const size_t fontEdges = fontRuns.empty() ? 0 : fontRuns.size() - 1;
+  cuts.reserve(cjkBreaks.size() + markEdges.size() + dashBreaks.size() + fontEdges);
   for (const size_t at : cjkBreaks) cuts.push_back({at, TokenBoundary::Boundary{false, true}});
   for (const size_t at : markEdges) {
     if (std::find(cjkBreaks.begin(), cjkBreaks.end(), at) == cjkBreaks.end()) {
@@ -870,6 +884,12 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     }
   }
   for (const size_t at : dashBreaks) cuts.push_back({at, TokenBoundary::Boundary{true, true}});
+  for (size_t i = 1; i <= fontEdges; ++i) {
+    const size_t at = fontRuns[i].at;
+    if (std::none_of(cuts.begin(), cuts.end(), [at](const Cut& cut) { return cut.at == at; })) {
+      cuts.push_back({at, TokenBoundary::Boundary{true, false}});
+    }
+  }
   std::sort(cuts.begin(), cuts.end(), [](const Cut& a, const Cut& b) { return a.at < b.at; });
   cuts.erase(std::unique(cuts.begin(), cuts.end(), [](const Cut& a, const Cut& b) { return a.at == b.at; }),
              cuts.end());
@@ -896,16 +916,18 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   }
 
   // Every token of the word carries the mark, and the combine request where the word's mode asks for the token: both
-  // travel with the token through splits and erases.
-  const auto marked = [&](const TokenBoundary::Boundary b, const std::string_view token) {
-    return TokenBoundary::withKeptSpaces(
-        TokenBoundary::withCombineRequested(TokenBoundary::withEmphasis(b, textEmphasis),
-                                            combineRequestedFor(textCombine, token)),
-        keptSpaces);
+  // travel with the token through splits and erases. So does its place in a run of inline code, whose first token is
+  // the word's first.
+  const auto marked = [&](const TokenBoundary::Boundary b, const std::string_view token, const bool first) {
+    return TokenBoundary::withCodeRun(
+        TokenBoundary::withKeptSpaces(TokenBoundary::withCombineRequested(TokenBoundary::withEmphasis(b, textEmphasis),
+                                                                          combineRequestedFor(textCombine, token)),
+                                      keptSpaces),
+        code && !first ? TokenBoundary::CodeRun::Inside : codeRun);
   };
   if (cuts.empty()) {
-    const TokenBoundary::Boundary only = marked(boundary, word);
-    pushToken(std::move(word), combinedStyle, only, size, visibleOffset, fontSlot);
+    const TokenBoundary::Boundary only = marked(boundary, word, true);
+    pushToken(std::move(word), combinedStyle, only, size, visibleOffset, slotAt(0));
     return;
   }
   size_t start = 0;
@@ -913,8 +935,8 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   for (size_t i = 0; i <= cuts.size(); ++i) {
     const size_t end = i < cuts.size() ? cuts[i].at : word.size();
     std::string token = word.substr(start, end - start);
-    const TokenBoundary::Boundary tokenBoundary = marked(boundary, token);
-    pushToken(std::move(token), combinedStyle, tokenBoundary, size, offset, fontSlot);
+    const TokenBoundary::Boundary tokenBoundary = marked(boundary, token, i == 0);
+    pushToken(std::move(token), combinedStyle, tokenBoundary, size, offset, slotAt(start));
     // The next token starts where this one's visible bytes end (KOSync positions).
     offset += static_cast<uint32_t>(visibleBytesOutsideControls(word.data() + start, static_cast<int>(end - start)));
     if (i < cuts.size()) {
@@ -1063,9 +1085,10 @@ int ParsedText::kernBefore(const GfxRenderer& renderer, const int fontId, const 
 
 int ParsedText::naturalGapBefore(const GfxRenderer& renderer, const int fontId, const size_t j) const {
   const TokenBoundary::Boundary& boundary = wordBoundaries[j];
-  if (boundary.continues) return kernBefore(renderer, fontId, j);
-  if (boundary.noSpaceBefore) return cjkLatinGapBefore(renderer, fontId, j);
-  return spaceBefore(renderer, fontId, j);
+  const int pad = codePadBefore(j);
+  if (boundary.continues) return pad + kernBefore(renderer, fontId, j);
+  if (boundary.noSpaceBefore) return pad + cjkLatinGapBefore(renderer, fontId, j);
+  return pad + spaceBefore(renderer, fontId, j);
 }
 
 bool ParsedText::stretchesGapBefore(const size_t j) const {
@@ -1127,7 +1150,8 @@ void ParsedText::decideBidi() {
   if (!bidi_) dropBidiControls();
 }
 
-void ParsedText::forgetBidiParagraph() {
+void ParsedText::forgetParagraph() {
+  hang_ = kHangUndecided;
   bidi_ = false;
   level_ = 0;
   levelDecided_ = false;
@@ -1229,7 +1253,8 @@ void ParsedText::forgetShaping(const size_t i) {
 bool ParsedText::sameStyle(const int fontId, const size_t a, const size_t b) const {
   return wordFontId(a, fontId) == wordFontId(b, fontId) && wordStyles[a] == wordStyles[b] &&
          wordSizes[a].pct == wordSizes[b].pct && wordSizes[a].fontSlot == wordSizes[b].fontSlot &&
-         TokenBoundary::emphasisOf(wordBoundaries[a]) == TokenBoundary::emphasisOf(wordBoundaries[b]);
+         TokenBoundary::emphasisOf(wordBoundaries[a]) == TokenBoundary::emphasisOf(wordBoundaries[b]) &&
+         isCode(a) == isCode(b) && TokenBoundary::codeRun(wordBoundaries[b]) != TokenBoundary::CodeRun::Start;
 }
 
 // The most bytes a merged token may hold: past it, glued tokens stay apart, each shaped with the other as context. A
@@ -1652,7 +1677,7 @@ void ParsedText::runLayoutPass(
   if (words.empty()) {
     // The block held nothing but bidi controls. Its paragraph ends here as at the end of any last pass below: the
     // parser may merge the next one into the block, which then decides its own direction.
-    if (includeLastLine && !preserveSource) forgetBidiParagraph();
+    if (includeLastLine && !preserveSource) forgetParagraph();
     unmergedFrom_ = SIZE_MAX;
     return;
   }
@@ -1693,6 +1718,7 @@ void ParsedText::runLayoutPass(
   std::vector<std::string> savedRubyTexts;
   std::vector<InlineObject> savedObjects;
   bool savedIsContinuation = false;
+  int16_t savedHang = kHangUndecided;
   size_t savedBionicWatermark = 0;
   BidiLine::OpenControls savedOpenControls;
   if (preserveSource) {
@@ -1704,6 +1730,7 @@ void ParsedText::runLayoutPass(
     savedRubyTexts = rubyTexts_;
     savedObjects = objects_;
     savedIsContinuation = isContinuation_;
+    savedHang = hang_;
     savedBionicWatermark = bionicTransformedUpTo_;
     if (bidiState_) savedOpenControls = bidiState_->openControls;
   }
@@ -1819,6 +1846,10 @@ void ParsedText::runLayoutPass(
   // The bidi controls open at the pass's first token: the retry below measures from there again.
   const BidiLine::OpenControls passControls = bidiState_ ? bidiState_->openControls : BidiLine::OpenControls{};
   calculateWordWidths(renderer, fontId, wordWidths, passControls);
+
+  if (hang_ == kHangUndecided) hang_ = hangingIndent(renderer, fontId, pageWidth, wordWidths);
+  // A pass that goes on with a paragraph starts in the middle of a line.
+  if (isContinuation_) firstLineIndent = rowIndent(false, 0, widthForLine(0, lineHeight, blockStartY, pageWidth));
 
   // A span indent gives way before the line does. Poems draw their shape with margin-left on each
   // line's span (Alice's mouse tale steps out to 10em and back); inside a block that is already
@@ -2006,10 +2037,13 @@ void ParsedText::runLayoutPass(
     // watermark so that words appended by addWord() are processed next time.
     bionicTransformedUpTo_ = words.size();
   }
-  isContinuation_ = !includeLastLine;
+  // A pass that gave no line has not begun the paragraph. Only where its rows hang: any other paragraph's next pass
+  // goes on without a first-line indent, as it always has.
+  const bool begun = isContinuation_ || lineCount > 0 || hang_ == 0;
+  isContinuation_ = !includeLastLine && begun;
   // A pass that lays the last line out ends the paragraph. The parser may hand the drained block more words without a
   // reset (<hr> or a table drains it, and the next paragraph merges into the empty block): they are a new paragraph.
-  if (includeLastLine && !preserveSource) forgetBidiParagraph();
+  if (includeLastLine && !preserveSource) forgetParagraph();
   forgetFaceAnswers();
 
   if (preserveSource) {
@@ -2021,6 +2055,7 @@ void ParsedText::runLayoutPass(
     rubyTexts_ = std::move(savedRubyTexts);
     objects_ = std::move(savedObjects);
     isContinuation_ = savedIsContinuation;
+    hang_ = savedHang;
     bionicTransformedUpTo_ = savedBionicWatermark;
     if (bidiState_) bidiState_->openControls = savedOpenControls;
     // The restored tokens are those before any split the pass made: the entries are in step with neither, so the
@@ -2246,13 +2281,14 @@ void ParsedText::reset(const BlockStyle& newBlockStyle) {
   wordVisibleOffsets.clear();
   rubyTexts_.clear();
   objects_.clear();
+  hasCode_ = false;
   for (TextBlock::WordFont& slot : fontSlots_) slot = {};
   fontSlotsUsed_ = 0;
   scriptBytes_ = 0;
   blockStyle = newBlockStyle;
   isContinuation_ = false;
   bionicTransformedUpTo_ = 0;
-  forgetBidiParagraph();
+  forgetParagraph();
   // Empty for the next paragraph, its chunks kept (rule 1).
   if (shapingState_) shapingState_->store.reset();
   shapes_ = false;
@@ -2599,7 +2635,9 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
   // Ensure any word that would overflow even as the first entry on a line is split using fallback hyphenation.
   for (size_t i = 0; i < wordWidths.size(); ++i) {
     // First word needs to fit in reduced width if there's an indent
-    const int effectiveWidth = widthForLine(0, lineHeight, blockStartY, pageWidth) - (i == 0 ? firstLineIndent : 0);
+    const int rowWidth = widthForLine(0, lineHeight, blockStartY, pageWidth);
+    // A line of its own holds the whole frame around a token of inline code.
+    const int effectiveWidth = rowWidth - rowIndent(i == 0, firstLineIndent, rowWidth) - 2 * codeEdgePad(i);
     while (wordWidths[i] > effectiveWidth) {
       if (!hyphenateWordAtIndex(i, effectiveWidth, renderer, fontId, wordWidths, /*allowFallbackBreaks=*/true)) {
         break;
@@ -2628,8 +2666,8 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
     int lineIdx = 0;
     size_t cur = 0;
     while (cur < totalWordCount) {
-      const int lineW =
-          widthForLine(lineIdx, lineHeight, blockStartY, pageWidth) - (lineIdx == 0 ? firstLineIndent : 0);
+      const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+      const int lineW = rowWidth - rowIndent(lineIdx == 0, firstLineIndent, rowWidth);
       int w = 0;
       size_t start = cur;
       while (cur < totalWordCount) {
@@ -2668,11 +2706,12 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
     // The indent belongs to the line that starts the paragraph (word 0), not to every line planned at lineIdx 0:
     // without floats lineIndexForWord is all zeros, and beside a float a line can start mid-way through the greedy
     // first line.
-    const int effectivePageWidth =
-        widthForLine(lineIdx, lineHeight, blockStartY, pageWidth) - (i == 0 ? firstLineIndent : 0);
+    const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+    const int effectivePageWidth = rowWidth - rowIndent(i == 0, firstLineIndent, rowWidth);
 
     const int startTrim = lineStartTrim(i);
 
+    size_t fitsUpTo = i;  // past the last token that fits the line
     for (size_t j = i; j < totalWordCount; ++j) {
       const bool firstToken = j == static_cast<size_t>(i);
       const int gap = firstToken ? 0 : interWordGaps[j];
@@ -2694,6 +2733,7 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
       if (pushedIn && pushedInWidth(currlen, shrink, i, j) > effectivePageWidth) {
         break;
       }
+      fitsUpTo = j + 1;
 
       // Cannot break after word j if the next word attaches to it (continuation group)
       if (j + 1 < totalWordCount && !TokenBoundary::allowsBreak(boundaries[j + 1])) {
@@ -2728,16 +2768,14 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
       }
     }
 
-    // Handle oversized word: if no valid configuration found, force single-word line
+    // Handle oversized word: if no valid configuration found, force a line of what fits: a word wider than the line
+    // alone, a group of them joined without a break up to where it is cut.
     // This prevents cascade failure where one oversized word breaks all preceding words
     if (dp[i] == MAX_COST) {
-      ans[i] = i;  // Just this word on its own line
-      // Inherit cost from next word to allow subsequent words to find valid configurations
-      if (i + 1 < static_cast<int>(totalWordCount)) {
-        dp[i] = dp[i + 1];
-      } else {
-        dp[i] = 0;
-      }
+      const size_t next = cutInsideGroup(i, fitsUpTo);
+      ans[i] = next - 1;
+      // Inherit cost from the next line's word to allow subsequent words to find valid configurations
+      dp[i] = next < totalWordCount ? dp[next] : 0;
     }
   }
 
@@ -2771,8 +2809,8 @@ size_t ParsedText::computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, c
   }
 
   // lineStartIndex == 0 means this is the first line of the block.
-  const int effectivePageWidth = widthForLine(lineStartIndex == 0 ? 0 : 1, lineHeight, blockStartY, pageWidth) -
-                                 (lineStartIndex == 0 ? firstLineIndent : 0);
+  const int rowWidth = widthForLine(lineStartIndex == 0 ? 0 : 1, lineHeight, blockStartY, pageWidth);
+  const int effectivePageWidth = rowWidth - rowIndent(lineStartIndex == 0, firstLineIndent, rowWidth);
 
   size_t currentIndex = lineStartIndex;
   int lineWidth = 0;
@@ -2800,12 +2838,35 @@ size_t ParsedText::computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, c
     break;
   }
 
-  while (currentIndex > lineStartIndex + 1 && currentIndex < wordWidths.size() &&
-         !TokenBoundary::allowsBreak(boundaries[currentIndex])) {
-    --currentIndex;
-  }
+  return backToBreak(boundaries, lineStartIndex, currentIndex);
+}
 
-  return currentIndex;
+size_t ParsedText::cutInsideGroup(const size_t lineStart, const size_t fitsUpTo) const {
+  for (size_t cut = fitsUpTo; cut > lineStart + 1; --cut) {
+    if (words[cut - 1] == " ") return cut;
+  }
+  return std::max(fitsUpTo, lineStart + 1);
+}
+
+size_t ParsedText::backToBreak(const std::vector<TokenBoundary::Boundary>& boundaries, const size_t lineStart,
+                               const size_t lineEnd) const {
+  if (lineEnd >= boundaries.size()) return lineEnd;
+  for (size_t end = lineEnd; end > lineStart; --end) {
+    if (TokenBoundary::allowsBreak(boundaries[end])) return end;
+  }
+  return cutInsideGroup(lineStart, lineEnd);
+}
+
+int16_t ParsedText::hangingIndent(const GfxRenderer& renderer, const int fontId, const int pageWidth,
+                                  const std::vector<uint16_t>& wordWidths) const {
+  const CssTextAlign startSide = rtl() ? CssTextAlign::Right : CssTextAlign::Left;
+  if (!codeHang_ || !blockStyle.keepsSpaces ||
+      (blockStyle.alignment != CssTextAlign::Justify && blockStyle.alignment != startSide)) {
+    return 0;
+  }
+  int hang = blockStyle.fontSizeMultiplier.apply(kCodeHangSpaces * renderer.getSpaceWidth(fontId));
+  for (size_t i = 0; i < words.size() && isKeptSpaceRun(i); ++i) hang += wordWidths[i];
+  return static_cast<int16_t>(std::min(hang, pageWidth / 2));
 }
 
 void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fontId) {
@@ -2829,6 +2890,7 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
   in.bodyParagraph = !blockStyle.keepsBookIndent && !blockStyle.keepsSpaces;
   in.preformatted = blockStyle.preformatted || blockStyle.keepsSpaces;
   in.listItem = blockStyle.listItem;
+  in.gridCell = gridCell_;
   // An image or a drop cap beside the text already sets the paragraph apart.
   in.besideFloat = blockStyle.floatZoneCount > 0;
   in.extraParagraphSpacing = extraParagraphSpacing;
@@ -3011,8 +3073,8 @@ void ParsedText::computeHyphenatedLineBreaks(
     int splitPrefixIndex = -1;
     bool splitNeedsInsertedHyphen = false;
 
-    const int effectivePageWidth =
-        widthForLine(lineIdx, lineHeight, blockStartY, pageWidth) - (lineIdx == 0 ? firstLineIndent : 0);
+    const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+    const int effectivePageWidth = rowWidth - rowIndent(lineIdx == 0, firstLineIndent, rowWidth);
 
     // Consume as many words as possible for current line, splitting when prefixes fit
     while (currentIndex < wordWidths.size()) {
@@ -3033,9 +3095,11 @@ void ParsedText::computeHyphenatedLineBreaks(
       }
 
       // Word would overflow — try to split based on hyphenation points. What the line's first token grows by at the
-      // line start (a ruby's overhang held inside it) is no room for the prefix. The prefix is measured against the
-      // line at its natural width: a hyphenated line never relies on push-in.
-      const int availableWidth = effectivePageWidth - lineWidth - spacing - std::max(0, lineStartTrim(lineStart));
+      // line start (a ruby's overhang held inside it) is no room for the prefix, nor is the padding of a frame around
+      // the prefix, which closes at the line's end. The prefix is measured against the line at its natural width: a
+      // hyphenated line never relies on push-in.
+      const int availableWidth =
+          effectivePageWidth - lineWidth - spacing - std::max(0, lineStartTrim(lineStart)) - codeEdgePad(currentIndex);
       const bool allowFallbackBreaks = isFirstWord;  // Only for first word on line
 
       bool insertedHyphen = false;
@@ -3045,10 +3109,10 @@ void ParsedText::computeHyphenatedLineBreaks(
         // Keep interWordGaps in sync: insert placeholder for the new remainder word.
         // The remainder is always the first word on the next line so this slot is never read.
         interWordGaps.insert(interWordGaps.begin() + currentIndex + 1, 0);
-        // A cut between Myanmar syllables is how a Burmese line ends, not a hyphenation: the page-bottom retry, which
-        // would set the phrase whole and leave the page's last line a phrase short, leaves it. So is a cut in kept
-        // text, which the retry would set whole, past the line's edge.
-        lineEndedWithHyphenation = !lineEndCut;
+        // What the page-bottom retry sets whole again. Not the line's first word: it was split because it is wider than
+        // the line, and whole it would run past the edge. Nor a cut between Myanmar syllables, which is how a Burmese
+        // line ends: without the phrase the page's last line would be a phrase short.
+        lineEndedWithHyphenation = !isFirstWord && !lineEndCut;
         splitPrefixIndex = static_cast<int>(currentIndex);
         splitNeedsInsertedHyphen = insertedHyphen;
         // Prefix now fits; append it to this line and move to next line
@@ -3067,10 +3131,7 @@ void ParsedText::computeHyphenatedLineBreaks(
 
     // Don't break before a continuation word (e.g., orphaned "?" after "question").
     // Backtrack to the start of the continuation group so the whole group moves to the next line.
-    while (currentIndex > lineStart + 1 && currentIndex < wordWidths.size() &&
-           !TokenBoundary::allowsBreak(boundaries[currentIndex])) {
-      --currentIndex;
-    }
+    currentIndex = backToBreak(boundaries, lineStart, currentIndex);
 
     if (lineEndedWithHyphenation &&
         (splitPrefixIndex < static_cast<int>(lineStart) || splitPrefixIndex >= static_cast<int>(currentIndex))) {
@@ -3123,7 +3184,8 @@ void ParsedText::computeHyphenatedLineBreaksFromIndex(
     bool lineEndedWithHyphenation = false;
     int splitPrefixIndex = -1;
     bool splitNeedsInsertedHyphen = false;
-    const int effectivePageWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+    const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+    const int effectivePageWidth = rowWidth - rowIndent(false, 0, rowWidth);  // never the paragraph's first row
 
     while (currentIndex < wordWidths.size()) {
       const bool isFirstWord = currentIndex == lineStart;
@@ -3141,7 +3203,8 @@ void ParsedText::computeHyphenatedLineBreaksFromIndex(
         continue;
       }
 
-      const int availableWidth = effectivePageWidth - lineWidth - spacing - std::max(0, lineStartTrim(lineStart));
+      const int availableWidth =
+          effectivePageWidth - lineWidth - spacing - std::max(0, lineStartTrim(lineStart)) - codeEdgePad(currentIndex);
       const bool allowFallbackBreaks = isFirstWord;
 
       bool insertedHyphen = false;
@@ -3149,7 +3212,7 @@ void ParsedText::computeHyphenatedLineBreaksFromIndex(
       if (availableWidth > 0 && hyphenateWordAtIndex(currentIndex, availableWidth, renderer, fontId, wordWidths,
                                                      allowFallbackBreaks, &insertedHyphen, &lineEndCut)) {
         interWordGaps.insert(interWordGaps.begin() + currentIndex + 1, 0);
-        lineEndedWithHyphenation = !lineEndCut;  // as in computeHyphenatedLineBreaks
+        lineEndedWithHyphenation = !isFirstWord && !lineEndCut;  // as in computeHyphenatedLineBreaks
         splitPrefixIndex = static_cast<int>(currentIndex);
         splitNeedsInsertedHyphen = insertedHyphen;
         lineWidth += spacing + wordWidths[currentIndex];
@@ -3164,10 +3227,7 @@ void ParsedText::computeHyphenatedLineBreaksFromIndex(
       break;
     }
 
-    while (currentIndex > lineStart + 1 && currentIndex < wordWidths.size() &&
-           !TokenBoundary::allowsBreak(boundaries[currentIndex])) {
-      --currentIndex;
-    }
+    currentIndex = backToBreak(boundaries, lineStart, currentIndex);
 
     if (lineEndedWithHyphenation &&
         (splitPrefixIndex < static_cast<int>(lineStart) || splitPrefixIndex >= static_cast<int>(currentIndex))) {
@@ -3281,7 +3341,9 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
                                           }),
                            hyphenatorBreaks.end());
   }
-  if (hangulBreaks.empty() && myanmarBreaks.empty() && hyphenatorBreaks.empty()) {
+  // Whether a word none of these breaks fits may be cut anywhere: only where it would run past the line's edge.
+  const bool cutsAnywhere = allowFallbackBreaks && !kept;
+  if (hangulBreaks.empty() && myanmarBreaks.empty() && hyphenatorBreaks.empty() && !cutsAnywhere) {
     return false;
   }
   // A shaped word's candidates are copied into one string (shapedPrefixWidth), grown here once to the word and a
@@ -3350,8 +3412,17 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   }
   chooseFrom(hyphenatorBreaks);
 
+  // The breaks above keep to the language's points and to its shortest parts, so on a line as narrow as a table's
+  // column none may fit ("Dehy-drated", "1,000"). Left whole, the word is drawn over the next cell. Cut it at the
+  // line's edge instead, as kept text is and as CSS's overflow-wrap does.
+  const bool cutAtEdge = chosenWidth < 0 && cutsAnywhere;
+  if (cutAtEdge) {
+    hyphenatorBreaks = Hyphenator::anywhereBreaks(word);
+    chooseFrom(hyphenatorBreaks);
+  }
+
   if (chosenWidth < 0) {
-    // No hyphenation point produced a prefix that fits in the remaining space.
+    // No break produced a prefix that fits in the remaining space.
     return false;
   }
   // The remainder's entry comes first, so the store stays in step with the words, for a split word that is not shaped
@@ -3401,11 +3472,11 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   // This lets the backtracking loop keep the entire prefix group ("200 Quadrat-") on one
   // line, while "kilometer" moves to the next line.
   // wordBoundaries[wordIndex] is intentionally left unchanged — the prefix keeps its original attachment.
-  // The remainder keeps the word's emphasis mark, combine request and kept white space. A cut in kept text leaves no
-  // space between the parts, should they share a line on a later pass.
+  // The remainder keeps the word's emphasis mark, combine request and kept white space. A cut at the line's edge, in
+  // kept text or as the last resort, leaves no space between the parts, should they share a line on a later pass.
   // The remainder is a piece of the parser's token, which the prefix counts (TokenBoundary::parserTokens).
   TokenBoundary::Boundary remainderBoundary =
-      TokenBoundary::withWordMarks(TokenBoundary::Boundary{false, kept}, wordBoundaries[wordIndex]);
+      TokenBoundary::withWordMarks(TokenBoundary::Boundary{false, kept || cutAtEdge}, wordBoundaries[wordIndex]);
   remainderBoundary.splitPart = true;
   wordBoundaries.insert(wordBoundaries.begin() + wordIndex + 1, remainderBoundary);
 
@@ -3444,7 +3515,7 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
     *outInsertedHyphen = chosenNeedsHyphen;
   }
   if (outLineEndCut) {
-    *outLineEndCut = chosenFrom == &myanmarBreaks || kept;
+    *outLineEndCut = chosenFrom == &myanmarBreaks;
   }
   return true;
 }
@@ -3741,6 +3812,54 @@ void ParsedText::dropEmptyPieces() {
   xs.resize(kept);
 }
 
+TextBlock::Annotation* ParsedText::addFrameRecord() {
+  std::vector<TextBlock::Annotation>& records = scratch_->lineAnnotations_;
+  if (records.size() == records.capacity()) {
+    const size_t grown = std::max<size_t>(8, 2 * records.capacity());
+    if (!heapAllows(growthBytes(records, grown))) {
+      LOG_ERR("PTX", "No room for a line's %u frame records: code left without its frame",
+              static_cast<unsigned>(grown));
+      return nullptr;
+    }
+    records.reserve(grown);
+  }
+  TextBlock::Annotation& frame = records.emplace_back();
+  frame.kind = TextBlock::AnnotationKind::Frame;
+  return &frame;
+}
+
+void ParsedText::frameBidiRuns(const size_t first) {
+  const std::vector<BidiLine::Piece>& pieces = bidiState_->line.pieces;
+  const size_t lineTokens = bidiState_->lineTokens;
+  std::vector<TextBlock::Annotation>& records = scratch_->lineAnnotations_;
+  for (size_t begin = 0; hasCode_ && begin < lineTokens;) {
+    size_t end = begin + 1;
+    if (!isCode(first + begin)) {
+      begin = end;
+      continue;
+    }
+    while (end < lineTokens && isCode(first + end) && !startsCode(first + end)) ++end;
+    // The run's pieces stand together when as many of them as there are places lie between its outermost two.
+    size_t left = pieces.size();
+    size_t right = 0;
+    size_t count = 0;
+    for (size_t v = 0; v < pieces.size(); ++v) {
+      if (pieces[v].token < begin || pieces[v].token >= end) continue;
+      left = std::min(left, v);
+      right = v;
+      ++count;
+    }
+    begin = end;
+    if (count == 0 || right - left + 1 != count) continue;
+    TextBlock::Annotation* const frame = addFrameRecord();
+    if (frame == nullptr) break;
+    frame->firstWord = static_cast<uint16_t>(left);
+    frame->wordCount = static_cast<uint16_t>(count);
+  }
+  std::sort(records.begin(), records.end(),
+            [](const TextBlock::Annotation& l, const TextBlock::Annotation& r) { return l.firstWord < r.firstWord; });
+}
+
 uint8_t ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId, const size_t first,
                                   const int effectivePageWidth, const int lineIndent, const bool isLastLine,
                                   TextBlock::WordRange& range) {
@@ -3787,8 +3906,13 @@ uint8_t ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId,
     return v > 0 && v + 1 < count && form(v) == " " && !isKeptSpaceRun(first + pieces[v].token);
   };
 
+  // Each frame's padding goes into the gaps at its two ends, or in from the line's edge.
+  std::vector<TextBlock::Annotation>& frames = scratch_->lineAnnotations_;
+  frames.clear();
+  frameBidiRuns(first);
+
   std::vector<int16_t>& xs = scratch_->lineXPosScratch_;
-  int natural = 0;
+  int natural = 2 * kCodePad * static_cast<int>(frames.size());
   int gaps = 0;
   for (size_t v = 0; v < count; ++v) {
     natural += xs[v] + (v > 0 ? gapBefore(v) : 0);
@@ -3829,13 +3953,23 @@ uint8_t ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId,
   state.pieceBoundaries.reserve(count);
   state.pieceOrder.reserve(count);
   uint8_t maxPct = 100;
+  size_t frame = 0;  // the first frame that ends at piece v or after it
   for (size_t v = 0; v < count; ++v) {
     const BidiLine::Piece& piece = pieces[v];
     const size_t i = first + piece.token;
     if (v > 0) x += gapBefore(v) + (stretchesBefore(v) ? extra : 0);
+    if (frame < frames.size() && frames[frame].firstWord == v) {
+      frames[frame].x = static_cast<int16_t>(x);
+      x += kCodePad;
+    }
     const int width = xs[v];
     xs[v] = static_cast<int16_t>(x);
     x += width + (stretchesAfter(v) ? extra : 0);
+    if (frame < frames.size() && v + 1 == size_t{frames[frame].firstWord} + frames[frame].wordCount) {
+      x += kCodePad;
+      frames[frame].width = static_cast<uint16_t>(x - frames[frame].x);
+      ++frame;
+    }
 
     state.pieceWords.push_back(std::string_view(words[i]).substr(piece.begin, piece.end - piece.begin));
     state.pieceStyles.push_back(wordStyles[i]);
@@ -3856,6 +3990,7 @@ uint8_t ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId,
   range.sizes = &state.pieceSizes;
   range.boundaries = &state.pieceBoundaries;
   range.fontTable = fontSlots_;
+  range.annotations = &frames;
   range.first = 0;
   range.count = count;
   return maxPct;
@@ -4088,9 +4223,10 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   for (size_t i = lastBreakAt; i < lineBreak; ++i) lineTokens += TokenBoundary::parserTokens(boundaries[i]);
   lastLineTokenCount_ = lineTokens + controlsOnlyTokens_;
 
-  // Apply indent only to line 0 of the layout pass; firstLineIndent is already
-  // 0 for continuation flushes (computed once in layoutAndExtractLines).
-  const int lineIndent = (breakIndex == 0) ? firstLineIndent : 0;
+  // firstLineIndent is line 0's of the layout pass (on a continuation flush the hang, 0 without one; computed once in
+  // runLayoutPass); the lines after it take the hang.
+  const int rowWidth = widthForLine(static_cast<int>(breakIndex), lineHeight, blockStartY, pageWidth);
+  const int lineIndent = rowIndent(breakIndex == 0, firstLineIndent, rowWidth);
 
   // A line of a paragraph that needs bidi: one UAX #9 pass over its tokens (decision 5). Its pieces are placed in
   // visual order, unless the line is its tokens as they stand in a left-to-right paragraph: that takes the path below.
@@ -4099,8 +4235,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   if (bidi_) {
     withoutBidi = !layOutBidiLine(lastBreakAt, lineWordCount);
     if (!withoutBidi && !bidiLineIsPlain(lastBreakAt, lineWordCount)) {
-      const int effectivePageWidth =
-          widthForLine(static_cast<int>(breakIndex), lineHeight, blockStartY, pageWidth) - lineIndent;
+      const int effectivePageWidth = rowWidth - lineIndent;
       TextBlock::WordRange range;
       const uint8_t maxPct = placeBidiLine(renderer, fontId, lastBreakAt, effectivePageWidth, lineIndent,
                                            lineBreak == words.size(), range);
@@ -4175,9 +4310,10 @@ ParsedText::LineProcessResult ParsedText::extractLine(
         totalNaturalGaps += wordScale(spaceSource(fontId, j)).apply(spaceBefore(renderer, fontId, j));
       } else {
         // The CJK-Latin gap is already scaled to its CJK side.
-        const int gap = cjkLatinGapBefore(renderer, fontId, lastBreakAt + wordIdx);
+        const size_t j = lastBreakAt + wordIdx;
+        const int gap = cjkLatinGapBefore(renderer, fontId, j);
         totalNaturalGaps += gap;
-        gapShrinkTotal += gapShrinkBefore(lastBreakAt + wordIdx, gap);
+        gapShrinkTotal += gapShrinkBefore(j, codePadBefore(j) + gap);
       }
     } else if (wordIdx > 0) {
       // Non-breaking space tokens are visible spaces: count them as justifiable gaps so justifyExtra reaches them too.
@@ -4186,11 +4322,11 @@ ParsedText::LineProcessResult ParsedText::extractLine(
       totalNaturalGaps +=
           wordScale(lastBreakAt + wordIdx - 1).apply(kernBefore(renderer, fontId, lastBreakAt + wordIdx));
     }
+    if (wordIdx > 0) totalNaturalGaps += codePadBefore(lastBreakAt + wordIdx);
   }
 
   // Calculate spacing (account for float zone narrowing + first-line indent)
-  const int effectivePageWidth =
-      widthForLine(static_cast<int>(breakIndex), lineHeight, blockStartY, pageWidth) - lineIndent;
+  const int effectivePageWidth = rowWidth - lineIndent;
   // A line is only truly last when it consumes all paragraph words.
   // During single-line retry we may temporarily pass a truncated break vector,
   // so relying only on breakIndex would incorrectly disable justification.
@@ -4249,7 +4385,8 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   };
   const auto gapGive = [&](const size_t wordIdx, const int gap) {
     if (need == 0) return 0;
-    const int amount = gapShrinkBefore(lastBreakAt + wordIdx, gap);
+    const size_t j = lastBreakAt + wordIdx;
+    const int amount = gapShrinkBefore(j, codePadBefore(j) + gap);
     const int give = pushInShare(gapsBefore, amount, gapsGive, gapShrinkTotal);
     gapsBefore += amount;
     return give;
@@ -4314,6 +4451,24 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     a.text = text;
   };
 
+  // One Frame record per run of inline code the line holds words of, from kCodePad px before the first to as much after
+  // the last. By index: the ruby boxes go into the same list.
+  size_t frameAt = SIZE_MAX;
+  const auto addToFrame = [&](const size_t wordIdx, const int left, const int right) {
+    if (wordIdx == 0 || startsCode(lastBreakAt + wordIdx)) {
+      TextBlock::Annotation* const started = addFrameRecord();
+      frameAt = started != nullptr ? scratch_->lineAnnotations_.size() - 1 : SIZE_MAX;
+      if (started != nullptr) {
+        started->firstWord = static_cast<uint16_t>(wordIdx);
+        started->x = static_cast<int16_t>(left - kCodePad);
+      }
+    }
+    if (frameAt == SIZE_MAX) return;
+    TextBlock::Annotation& frame = scratch_->lineAnnotations_[frameAt];
+    frame.wordCount = static_cast<uint16_t>(wordIdx - frame.firstWord + 1);
+    frame.width = static_cast<uint16_t>(right + kCodePad - frame.x);
+  };
+
   // Pre-calculate X positions for words
   // Continuation words attach to the previous word with no space before them
   std::vector<int16_t>& lineXPos = scratch_->lineXPosScratch_;
@@ -4321,19 +4476,25 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   lineXPos.reserve(lineWordCount);
 
   for (size_t wordIdx = 0; wordIdx < lineWordCount; wordIdx++) {
+    const size_t token = lastBreakAt + wordIdx;
     const int box = boxWidth(wordIdx) - markGive(wordIdx);
+    // The padding of a frame at the line's edges is in the box of the line's first and last token: the token's own is
+    // inside it.
+    const int startPad = wordIdx == 0 ? codeEdgePad(token) : 0;
+    const int endPad = wordIdx + 1 == lineWordCount ? codeEdgePad(token) : 0;
     // A base character widened by its ruby is drawn into its share (lead); the line's first token moves in by the
     // ruby overhang its box holds (start).
     int rubyShift = 0;
     if (!scratch_->rubyEdge_.empty()) {
-      const RubyEdge& edge = scratch_->rubyEdge_[lastBreakAt + wordIdx];
+      const RubyEdge& edge = scratch_->rubyEdge_[token];
       rubyShift = edge.lead + (wordIdx == 0 ? edge.start : 0);
     }
-    if (!rubyTexts_.empty() &&
-        TokenBoundary::rubyRole(boundaries[lastBreakAt + wordIdx]) == TokenBoundary::RubyRole::Leader) {
-      addRubyBox(wordIdx, xpos);
+    if (!rubyTexts_.empty() && TokenBoundary::rubyRole(boundaries[token]) == TokenBoundary::RubyRole::Leader) {
+      addRubyBox(wordIdx, xpos + startPad);
     }
-    lineXPos.push_back(static_cast<int16_t>(xpos - inkShift(wordIdx, box) + rubyShift));
+    if (isCode(token)) addToFrame(wordIdx, xpos + startPad, xpos + box - endPad);
+    lineXPos.push_back(static_cast<int16_t>(xpos + startPad - inkShift(wordIdx, box - startPad - endPad) + rubyShift));
+    if (wordIdx + 1 < lineWordCount) xpos += codePadBefore(token + 1);
 
     const bool nextIsContinuation = wordIdx + 1 < lineWordCount && boundaries[lastBreakAt + wordIdx + 1].continues;
     if (nextIsContinuation) {
@@ -4458,9 +4619,9 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     for (size_t wordIdx = 0; wordIdx < lineWordCount; wordIdx++) {
       maxPct = std::max(maxPct, wordSizes[lastBreakAt + wordIdx].pct);
     }
-    // Only a ruby or an emphasis run is drawn in the band above the line: a combined word is drawn in its cell.
+    // Only a ruby or an emphasis run is drawn in the band above the line.
     band = std::any_of(scratch_->lineAnnotations_.begin(), scratch_->lineAnnotations_.end(),
-                       [](const TextBlock::Annotation& a) { return a.kind != TextBlock::AnnotationKind::Combine; });
+                       [](const TextBlock::Annotation& a) { return TextBlock::drawnInBand(a.kind); });
   }
   return emitLine(range, maxPct, band, lastBreakAt, lineBreak, processLine, lineEndsWithHyphenatedWord,
                   suppressHyphenationRetry);

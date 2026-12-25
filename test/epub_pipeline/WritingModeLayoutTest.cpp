@@ -1453,10 +1453,9 @@ TEST_F(BidiLayout, ACellsOwnDirectionReachesItsText) {
       firstRowCells(dump("", document("<table><tr><td dir=\"rtl\">שלום עולם</td></tr></table>"), bookAlignment()));
   ASSERT_EQ(1u, cells.size());
   ASSERT_EQ(2u, cells[0].words.size());
-  // The cell's inner width is 460 less its two 5 px paddings; the line ends at its right edge less the cell's default
-  // 1em (18 px) first-line indent, which a left-to-right cell takes on its left.
-  EXPECT_EQ(362, cells[0].words[0].x);
-  EXPECT_EQ(400, cells[0].words[1].x);
+  // The cell's inner width is 460 less its two 5 px paddings; the line ends at its right edge.
+  EXPECT_EQ(380, cells[0].words[0].x);
+  EXPECT_EQ(418, cells[0].words[1].x);
 }
 
 // Guards the same through the paragraph fallback (emitCellAsParagraph lays out the cell's own text).

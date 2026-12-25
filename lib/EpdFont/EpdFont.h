@@ -20,11 +20,15 @@ class EpdFont {
   /// recurse into one another. Public for FallbackFaceProvider, which serves another font's
   /// missing glyphs and must not answer with this face's U+FFFD or a lookalike.
   EpdGlyphRef findGlyph(uint32_t cp) const;
+  /// Whether findGlyph() would find one, without fetching it (GlyphProvider::hasGlyph).
+  bool hasGlyph(uint32_t cp) const;
   void getTextDimensions(const char* string, int* w, int* h, bool smallCaps = false) const;
 
   /// The glyph for `cp`. When the font has no glyph for it, falls back first to
   /// a close visual relative (see GlyphFallback.h) and then to U+FFFD, so an
   /// uncovered codepoint degrades to something readable rather than a box.
+  /// A mark drawn over its letter (MarkOverlay.h) gets no U+FFFD: the ref is
+  /// invalid, nothing is drawn, and the letter shows.
   ///
   /// Returns a resolved value, not a pointer: built-in and SD-card fonts store glyph records in
   /// different shapes. Test it with `if (!glyph)` exactly as before — see EpdGlyphRef.

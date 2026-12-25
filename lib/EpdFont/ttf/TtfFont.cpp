@@ -1217,6 +1217,27 @@ const EpdGlyph* TtfFont::glyph(Size& size, const uint8_t style, const uint32_t c
   return render(size, style, codepoint, haveKey, key);
 }
 
+bool TtfFont::hasGlyph(Size& size, const uint8_t style, const uint32_t codepoint) {
+  if (!draws(style) || size.ppem == 0) return false;
+  if (codepoint == REPLACEMENT_GLYPH || utf8IsDefaultIgnorable(codepoint)) return true;  // as glyph() has it
+  uint32_t key = 0;
+  const bool haveKey = storeKey(size, style, codepoint, &key);
+  if (haveKey) {
+    const EpdGlyph* stored = nullptr;
+    const Lookup found = set_.store_.find(key, &stored);
+    if (found != Lookup::NotStored) return found == Lookup::Found;
+  }
+  checkLock();
+  FontBytes bytes;
+  if (!fontBytes(style, &bytes)) return true;  // cannot tell (GlyphProvider::hasGlyph)
+  const Style& drawn = *styleAt(style);
+  const uint16_t index = drawn.ligatures.glyphFor(bytes, drawn.face, codepoint);
+  if (bytes.ioError() || !hasNoGlyph(index, codepoint)) return true;
+  // Marked, as render() does: the next ask is one lookup in the store.
+  if (haveKey && !set_.ringMode_) set_.noteCommit(set_.store_.markNoGlyph(key));
+  return false;
+}
+
 const EpdGlyph* TtfFont::render(const Size& size, const uint8_t style, const uint32_t codepoint, const bool haveKey,
                                 const uint32_t key) {
   checkLock();

@@ -48,7 +48,7 @@
   // The widgets a layout holds once: the first is kept, a later one left out.
   const SINGLE = ['book', 'also'];
   // The widgets that open something when chosen.
-  const OPENS = new Set(['shortcut', 'week', 'calendar', 'weather']);
+  const OPENS = new Set(['shortcut', 'week', 'calendar', 'clock', 'weather']);
 
   // HomeTilesLayout::presets, as layout files.
   const PRESETS = {

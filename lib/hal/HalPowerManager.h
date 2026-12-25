@@ -56,8 +56,22 @@ class HalPowerManager {
   // True while the CPU clock is dropped for an e-ink waveform wait (see
   // enterWaveformWait / exitWaveformWait). Guarded by modeMutex.
   bool waveformLowPower_ = false;
+  // Full clock again although a refresh's wait goes on (a Lock taken by another task).
+  void liftWaveformDrop();
+  // Every change of the clock goes through here, for clockStats().
+  bool changeClock(int mhz);
 
  public:
+  // How long the clock was at the low one since boot. Reading the clock itself says little: whoever asks (a serial
+  // command, a render) runs at full speed. Counts, not decisions: read and written without a lock.
+  struct ClockStats {
+    int normalMhz = 0;
+    int lowMhz = 0;
+    uint32_t drops = 0;  // changes to the low clock
+    uint32_t lifts = 0;  // refresh waits cut short by a Lock on another task (liftWaveformDrop)
+    uint32_t lowMs = 0;  // time at the low clock, light sleep within it included
+  };
+
   // Idle light-sleep instrumentation, all written from the loop task only. Plain
   // members rather than RTC memory: light sleep retains RAM, so they survive every
   // slice, and a deep sleep ends the session they describe anyway. `awakeMs` is
@@ -80,6 +94,7 @@ class HalPowerManager {
     uint32_t rejIdf = 0;         // esp_light_sleep_start() returned non-OK
     // declined: a display refresh was started and not yet finished (HalDisplay::isRefreshPending)
     uint32_t rejRefresh = 0;
+    uint32_t rejBus = 0;  // declined: an SD or panel transfer held the SPI bus
   };
 
   // The last steps of startDeepSleep(), reported to an optional observer. That
@@ -106,6 +121,9 @@ class HalPowerManager {
 
  private:
   LightSleepStats lightSleepStats_;
+  ClockStats clockStats_;
+  uint32_t lowSinceMs_ = 0;
+  bool clockIsLow_ = false;
   SleepStepHook sleepStepHook_ = nullptr;
   unsigned long lastSliceEndMs_ = 0;
 #if defined(SERIAL_TEST_API) && SERIAL_TEST_API
@@ -115,25 +133,31 @@ class HalPowerManager {
 #endif
 
  public:
-  static constexpr int LOW_POWER_FREQ = 10;  // MHz
-
   // Two-stage idle backoff. Renders re-raise the clock via Lock regardless, so the
   // full-speed window only needs to cover rapid consecutive input (avoids clock
   // thrash); polling stays at 100 Hz until light sleep takes over the cadence.
-  static constexpr unsigned long IDLE_DOWNCLOCK_MS = 500;     // full speed -> LOW_POWER_FREQ
+  static constexpr unsigned long IDLE_DOWNCLOCK_MS = 500;     // full speed -> the low clock (IdleClock::lowMhz)
   static constexpr unsigned long IDLE_LIGHT_SLEEP_MS = 1000;  // 100 Hz polling -> light sleep
 
   static constexpr unsigned long BATTERY_POLL_MS = 1500;     // ms
   static constexpr unsigned long LIGHT_SLEEP_SLICE_MS = 50;  // ms: how late a key that only a poll sees may be seen
   // Where every input wakes the chip by itself (HalGPIO::everyInputWakesChip()), the slice only paces what the loop
   // does on time: the clock's minute, the sleep timeout, the automatic page turn, and seeing a host plugged in
-  // meanwhile (the X4 Pro saw one within two slices, 6 of 6, 2026-12-16).
+  // meanwhile (the X4 Pro saw one within two slices, 6 of 6, 2026-12-16). Keep it well under 1 s: on the SDMMC boards
+  // a slice can halt a card read, and the IDF driver's shortest timeout for one is 1 s (lightSleep(), at the SPI bus
+  // lock).
   static constexpr unsigned long LIGHT_SLEEP_LONG_SLICE_MS = 250;  // ms
 
   void begin();
 
   // Control CPU frequency for power saving
   void setPowerSaving(bool enabled);
+
+  // The low clock leaves the bus clock alone (IdleClock::keepsBusClock), so USB, touch and a Bluetooth LE radio go on
+  // as at full speed: the loop may stay at it for as long as light sleep declines. The PSRAM boards.
+  static bool waitsOnBusClock();
+
+  ClockStats clockStats() const;
 
   // Force the CPU back to its normal frequency, whichever downclock lowered it: the idle governor's,
   // or a refresh's waveform wait (enterWaveformWait()) still running on the render task. Two kinds of
@@ -142,7 +166,7 @@ class HalPowerManager {
   //
   // Before the radio: CALL THIS IMMEDIATELY BEFORE WiFi.mode()/WiFi.begin()/softAP(). WiFi does
   // not work below 80 MHz on this SoC — the same fact enterWaveformWait() relies on when it
-  // refuses to downclock while WiFi is up — and LOW_POWER_FREQ is 10 MHz. Bringing the radio up
+  // refuses to downclock while WiFi is up — and the C3s' low clock is 10 MHz. Bringing the radio up
   // from there wedges PHY init.
   //
   // setPowerSaving(false) is NOT a substitute. It only acts when its own isLowPower flag is
@@ -154,10 +178,10 @@ class HalPowerManager {
   // unconditionally.
   void ensureFullSpeed();
 
-  // A Bluetooth LE radio is up (src/BleRadio.cpp, the one caller): while it is, the idle governor and the waveform
-  // wait leave the clock at full speed and lightSleep() declines, as for WiFi. The controller needs the 80 MHz APB
-  // clock, and light sleep without a configured low-power clock stops it. Set it true before begin(), after
-  // ensureFullSpeed(), and false only once the radio's end() finished.
+  // A Bluetooth LE radio is up (src/BleRadio.cpp, the one caller): while it is, lightSleep() declines, and the clock is
+  // not lowered below what keeps the 80 MHz APB clock the controller needs: the C3s stay at full speed, the PSRAM
+  // boards still wait at 80 MHz (IdleClock.h). Light sleep without a configured low-power clock stops the controller.
+  // Set it true before begin(), after ensureFullSpeed(), and false only once the radio's end() finished.
   void setRadioActive(bool active) { radioActive_.store(active, std::memory_order_relaxed); }
   bool radioActive() const { return radioActive_.load(std::memory_order_relaxed); }
 

@@ -3,6 +3,7 @@
 #include <BitmapRowCache.h>
 #include <Epub.h>
 #include <Epub/Section.h>
+#include <Epub/TxtBook.h>
 #include <Epub/converters/DirectPixelWriter.h>
 #include <Epub/converters/PixelCache.h>
 #include <Epub/converters/PixelCacheReplay.h>
@@ -32,11 +33,11 @@
 #include "../reader/EpubProgressRecord.h"
 #include "../reader/EpubReaderActivity.h"
 #include "../reader/KOReaderAutoSync.h"
-#include "../reader/LineIndexHeader.h"
-#include "../reader/TxtReaderActivity.h"
+#include "../reader/LineReaderActivity.h"
 #include "../reader/XtcReaderActivity.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "SdCardFontGlobals.h"
 #include "SleepEqualizeBlend.h"
 #include "SleepImagePlacement.h"
 #include "SleepPictureDrive.h"
@@ -859,7 +860,7 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
         f.close();
       }
     }
-  } else if (FsHelpers::hasTxtExtension(bookPath) || FsHelpers::hasMarkdownExtension(bookPath)) {
+  } else if (FsHelpers::hasMarkdownExtension(bookPath)) {
     Txt txt(bookPath, "/.crosspoint");
     if (txt.load()) {
       info.title = txt.getTitle();
@@ -870,32 +871,19 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
         if (f.read(data, 4) == 4) {
           uint32_t currentPage = data[0] + (data[1] << 8);
 
-          uint32_t totalPages = 0;
-          FsFile indexFile;
-          if (Storage.openFileForRead("SLP", txt.getCachePath() + "/index.bin", indexFile)) {
-            LineIndexHeader::readPageCount(indexFile, LineIndexHeader::TXT_MAGIC, LineIndexHeader::TXT_VERSION,
-                                           totalPages);
-            indexFile.close();
-          }
-
-          if (totalPages > 0) {
-            const int percent = ProgressPpb::of(currentPage + 1, totalPages).percentHalfEven();
-            char buf[64];
-            snprintf(buf, sizeof(buf), tr(STR_OVERLAY_READING_PROGRESS), (unsigned long)currentPage + 1, totalPages,
-                     printfDouble(percent));
-            info.progressText = buf;
-          } else {
-            char buf[64];
-            snprintf(buf, sizeof(buf), tr(STR_OVERLAY_READING_PROGRESS_NO_TOTAL), (unsigned long)currentPage + 1);
-            info.progressText = buf;
-          }
+          char buf[64];
+          snprintf(buf, sizeof(buf), tr(STR_OVERLAY_READING_PROGRESS_NO_TOTAL), (unsigned long)currentPage + 1);
+          info.progressText = buf;
         }
         f.close();
       }
     }
-  } else if (FsHelpers::checkFileExtension(bookPath, ".epub")) {
+  } else if (FsHelpers::hasEpubExtension(bookPath) || FsHelpers::hasTxtExtension(bookPath)) {
     Epub epub(bookPath, "/.crosspoint");
-    if (epub.load(true, true)) {
+    // A TXT is not scanned here: a long one takes too long on the way to sleep.
+    const bool isTxt = epub.format() == BookFormat::Txt;
+    if (isTxt) info.title = TxtBook::titleOf(bookPath);
+    if (epub.load(!isTxt, true)) {
       info.title = epub.getTitle();
       info.author = epub.getAuthor();
 
@@ -904,7 +892,8 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
         uint8_t data[EpubProgressRecord::kMaxSize];
         const int dataSize = f.read(data, sizeof(data));
         f.close();
-        if (const auto record = EpubProgressRecord::decode(data, dataSize > 0 ? static_cast<size_t>(dataSize) : 0)) {
+        const size_t size = dataSize > 0 ? static_cast<size_t>(dataSize) : 0;
+        if (const auto record = EpubProgressRecord::decode(data, size, epub.format())) {
           const int currentSpineIndex = record->spineIndex;
           const int currentPage = record->page;
           const int pageCount = record->pageCount;
@@ -1388,9 +1377,10 @@ void SleepActivity::renderOverlaySleepScreen() const {
 
     if (FsHelpers::checkFileExtension(path, ".xtc") || FsHelpers::checkFileExtension(path, ".xtch")) {
       rendered = XtcReaderActivity::drawCurrentPageToBuffer(path, renderer);
-    } else if (FsHelpers::hasTxtExtension(path) || FsHelpers::hasMarkdownExtension(path)) {
-      rendered = TxtReaderActivity::drawCurrentPageToBuffer(path, renderer);
-    } else if (FsHelpers::checkFileExtension(path, ".epub")) {
+    } else if (FsHelpers::hasMarkdownExtension(path)) {
+      ensureSdFontLoadedForPath(path.c_str());
+      rendered = LineReaderActivity::drawCurrentPageToBuffer(path, renderer);
+    } else if (FsHelpers::hasEpubExtension(path) || FsHelpers::hasTxtExtension(path)) {
       rendered = EpubReaderActivity::drawCurrentPageToBuffer(path, renderer);
     }
 
@@ -1398,6 +1388,7 @@ void SleepActivity::renderOverlaySleepScreen() const {
       LOG_DBG("SLP", "Page re-render failed, using white background");
       renderer.clearScreen();
     }
+    unloadSdFontIfLoaded();  // loaded for that page alone: the picture's decoder wants the heap
   }
 
   // Step 2: Load the overlay image using the same selection logic as renderCustomSleepScreen.

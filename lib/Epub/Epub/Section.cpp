@@ -34,13 +34,23 @@
 #include "Page.h"
 #include "PagePreview.h"
 #include "ShapingHeapCheck.h"
+#include "TxtBook.h"
 #include "TypographyProfile.h"
 #include "blocks/ImageBlock.h"  // image_scratch: pass-wide decode arena
 #include "hyphenation/Hyphenator.h"
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 142;  // v142: a vertical Chinese line keeps its ColumnMarks (Mainland in
+constexpr uint8_t SECTION_FILE_VERSION = 146;  // v146: the book's styles for inline tags apply (<em>, <b>, ...);
+                                               // words joined by no-break spaces break at the line's edge when
+                                               // wider than it; loose accents are composed, variation selectors
+                                               // dropped; an ordered list counts in letters or roman numerals
+                                               // where the book says so. 145 is #1259's.
+                                               // v144: the header records codeStyle; Frame annotations
+                                               // v143: a grid cell's first line takes no indent, and a word
+                                               // that no regular break fits is cut at the line's edge;
+                                               // one wider than its line stays split at a page's foot
+                                               // v142: a vertical Chinese line keeps its ColumnMarks (Mainland in
                                                // the word count's bit 14), its ：；！？ a full em; a bare zh
                                                // book's columns are set as Traditional Chinese
                                                // v141: Book's Style indents a Chinese paragraph by two ems where the
@@ -271,7 +281,8 @@ constexpr uint32_t kEmbeddedStyle = kHyphenationEnabled + sizeof(bool);
 constexpr uint32_t kBionicReadingEnabled = kEmbeddedStyle + sizeof(bool);
 constexpr uint32_t kImageRendering = kBionicReadingEnabled + sizeof(bool);
 constexpr uint32_t kVerticalText = kImageRendering + sizeof(uint8_t);
-constexpr uint32_t kParseComplete = kVerticalText + sizeof(uint8_t);
+constexpr uint32_t kCodeStyle = kVerticalText + sizeof(uint8_t);
+constexpr uint32_t kParseComplete = kCodeStyle + sizeof(bool);
 constexpr uint32_t kPageCount = kParseComplete + sizeof(bool);
 constexpr uint32_t kPageLut = kPageCount + sizeof(uint16_t);
 constexpr uint32_t kAnchorMap = kPageLut + sizeof(uint32_t);
@@ -529,6 +540,8 @@ uint32_t Section::layoutFingerprintFor(const BuildParams& p) { return layoutFing
 
 uint8_t Section::formatVersion() { return SECTION_FILE_VERSION; }
 
+bool Section::isOfTxt() const { return epub->format() == BookFormat::Txt; }
+
 bool Section::carriedAwayOf(const Epub& epub, const int spineIndex, const VerticalText request, BuildArena* scratch) {
   return request == VerticalText::Off && epub.carriedSpineForLayout(spineIndex, scratch);
 }
@@ -569,12 +582,13 @@ void Section::becomeCarried(const BuildParams& p) {
 }
 
 uint32_t Section::calculatePropertyHash(const BuildParams& p) {
-  uint8_t buffer[104];
+  uint8_t buffer[108];
   static_assert(sizeof(buffer) >= 23 + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint16_t) +
                                       BlockFontFamilies::kMaxFamilies * 3 * sizeof(int32_t) + sizeof(uint8_t) +
-                                      sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t),
+                                      sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(int32_t) +
+                                      sizeof(bool),
                 "the settings (23 B), Book's style line spacing, every family, the vertical request, the "
-                "hyphenation patterns, the body size and the paragraph indent fit");
+                "hyphenation patterns, the body size, the paragraph indent, the backup font and the code style fit");
   size_t offset = 0;
 
   auto append = [&](const void* ptr, size_t size) {
@@ -634,6 +648,14 @@ uint32_t Section::calculatePropertyHash(const BuildParams& p) {
   // Only when the reader chose one: Book's Style, the default, keeps the key every chapter had before the setting.
   if (p.paragraphIndent != static_cast<uint8_t>(ParagraphIndent::FromBook)) {
     append(&p.paragraphIndent, sizeof(p.paragraphIndent));
+  }
+  // Only when there is one: a book in a built-in font keeps its key. One in a font from the card is laid out again.
+  if (p.backupFontId != 0) {
+    append(&p.backupFontId, sizeof(p.backupFontId));
+  }
+  // Only when on: a layout without it keeps its key.
+  if (p.codeStyle) {
+    append(&p.codeStyle, sizeof(p.codeStyle));
   }
 
   return fnv1a(buffer, offset);
@@ -867,7 +889,7 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
                                      const uint16_t viewportWidth, const uint16_t viewportHeight,
                                      const bool hyphenationEnabled, const bool embeddedStyle,
                                      const bool bionicReadingEnabled, const uint8_t imageRendering,
-                                     const VerticalText verticalText) {
+                                     const VerticalText verticalText, const bool codeStyle) {
   if (!file) {
     LOG_DBG("SCT", "File not open for writing header");
     return;
@@ -877,8 +899,8 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
                                      sizeof(extraParagraphSpacing) + sizeof(paragraphAlignment) +
                                      sizeof(viewportWidth) + sizeof(viewportHeight) + sizeof(hyphenationEnabled) +
                                      sizeof(embeddedStyle) + sizeof(bionicReadingEnabled) + sizeof(imageRendering) +
-                                     sizeof(verticalTextByte) + sizeof(bool) + sizeof(pageCount) + sizeof(uint32_t) +
-                                     sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
+                                     sizeof(verticalTextByte) + sizeof(codeStyle) + sizeof(bool) + sizeof(pageCount) +
+                                     sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
                 "Header size mismatch");
   serialization::writePod(file, SECTION_FILE_VERSION);
   serialization::writePod(file, fontId);
@@ -892,6 +914,7 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
   serialization::writePod(file, bionicReadingEnabled);
   serialization::writePod(file, imageRendering);
   serialization::writePod(file, verticalTextByte);
+  serialization::writePod(file, codeStyle);
   serialization::writePod(file, false);      // Placeholder for the status byte (patched later)
   serialization::writePod(file, pageCount);  // Placeholder for page count (will be initially 0, patched later)
   serialization::writePod(file, static_cast<uint32_t>(0));  // Placeholder for LUT offset (patched later)
@@ -977,6 +1000,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
     bool fileBionicReadingEnabled;
     uint8_t fileImageRendering;
     uint8_t fileVerticalText;
+    bool fileCodeStyle;
     uint8_t fileStatus;
     serialization::readPod(file, fileFontId);
     serialization::readPod(file, fileLineCompression);
@@ -989,6 +1013,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
     serialization::readPod(file, fileBionicReadingEnabled);
     serialization::readPod(file, fileImageRendering);
     serialization::readPod(file, fileVerticalText);
+    serialization::readPod(file, fileCodeStyle);
     serialization::readPod(file, fileStatus);
 
     const bool embeddedStyleMatches =
@@ -998,7 +1023,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
         p.viewportWidth != fileViewportWidth || p.viewportHeight != fileViewportHeight ||
         p.hyphenationEnabled != fileHyphenationEnabled || !embeddedStyleMatches ||
         p.bionicReadingEnabled != fileBionicReadingEnabled || p.imageRendering != fileImageRendering ||
-        static_cast<uint8_t>(p.verticalText) != fileVerticalText) {
+        static_cast<uint8_t>(p.verticalText) != fileVerticalText || p.codeStyle != fileCodeStyle) {
       LOG_ERR("SCT", "Deserialization failed: Parameters do not match");
       return refuse();
     }
@@ -1323,6 +1348,8 @@ struct Section::BuildState {
   uint32_t laneParse = 0;
   std::unique_ptr<ZipFile> zip;
   std::unique_ptr<ZipFile::EntryReader> reader;
+  // Phase (a) of a TXT: the chapter's HTML written from its text, where a ZIP entry would be inflated.
+  std::unique_ptr<TxtBook::SpineWriter> txtWriter;
   // Raw view of the feed buffer, backed by the build arena. Managed exclusively
   // through the lifecycle methods below.
   uint8_t* chunkBuf = nullptr;
@@ -1507,7 +1534,7 @@ bool Section::beginInlineFootnotePreviewResolve(BuildState& st) {
 // Wires the visitor to the store once the resolve has finished (however it finished): even a
 // failed pass leaves earlier chapters' notes in place, and those still expand.
 void Section::finishInlineFootnotePreviewResolve(BuildState& st) {
-  if (!st.params.inlineFootnotePreviews) {
+  if (!expandsNotes(st)) {
     return;
   }
   st.footnotePreviewLookup = makeUniqueNoThrow<FootnotePreviews::Lookup>();
@@ -1539,13 +1566,39 @@ bool Section::resolveSpineStat(BuildState& st) {
   return true;
 }
 
+bool Section::expandsNotes(const BuildState& st) const {
+  // A TXT has no links, so no notes; the resolve would look for them in an archive.
+  return st.params.inlineFootnotePreviews && epub->txtBook() == nullptr;
+}
+
+bool Section::isWholeHtml(FsFile& html, size_t& size) const {
+  if (epub->txtBook() == nullptr) return size > 0 && html.size() == size;
+  // The HTML of a TXT is as long as it comes out; until here `size` was its text's length.
+  if (!TxtBook::isWholeDocument(html)) return false;
+  size = html.size();
+  return true;
+}
+
+bool Section::beginTxtHtml(BuildState& st) {
+  txt_source::Range range;
+  st.txtWriter = makeUniqueNoThrow<TxtBook::SpineWriter>();
+  if (st.txtWriter && txt_source::parseHref(st.localPath, range) &&
+      Storage.openFileForWrite("SCT", st.tempPath, st.tempFile) &&
+      st.txtWriter->begin(*epub->txtBook(), range, st.tempFile)) {
+    st.growChunkForExtract();
+    return true;
+  }
+  LOG_ERR("SCT", "Could not start the HTML of %s", st.localPath.c_str());
+  return false;
+}
+
 bool Section::htmlCacheReusable(const BuildState& st) const {
-  if (st.inflatedSize == 0) return false;
   const std::string htmlCachePath = getSectionHtmlCachePath();
   if (!Storage.exists(htmlCachePath.c_str())) return false;
   FsFile probe;
   if (!Storage.openFileForRead("SCT", htmlCachePath, probe)) return false;
-  const bool reusable = probe.size() == st.inflatedSize;
+  size_t size = st.inflatedSize;
+  const bool reusable = isWholeHtml(probe, size);
   probe.close();
   return reusable;
 }
@@ -1617,7 +1670,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   }
   writeSectionFileHeader(p.fontId, p.lineCompression, p.extraParagraphSpacing, p.paragraphAlignment, p.viewportWidth,
                          p.viewportHeight, p.hyphenationEnabled, p.embeddedStyle, p.bionicReadingEnabled,
-                         p.imageRendering, p.verticalText);
+                         p.imageRendering, p.verticalText, p.codeStyle);
   st.lut.clear();
   // One u32 per page, appended by the completePageFn below across the whole parse. Pre-sized for
   // the same reason as the parser's paragraph LUT — see estimatePagesForSpine and
@@ -1731,9 +1784,11 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   st.visitor->setFontSizeLadder(p.fontSizeLadder);
   st.visitor->setBookLineHeight(p.bookLineHeightFloor, p.lineHeightEmPx);
   st.visitor->setWidowOrphanControl(p.widowOrphanControl);
+  st.visitor->setCodeStyle(p.codeStyle);
   st.visitor->setParagraphIndent(p.paragraphIndent);
   if (p.embeddedStyle) st.visitor->setBodySizePct(p.bodySizePct);
   if (p.embeddedStyle && p.fontFamilies) st.visitor->setFontFamilies(*p.fontFamilies);
+  if (p.backupFontId != 0 && p.backupFontSizes) st.visitor->setBackupFont(p.backupFontId, *p.backupFontSizes);
   // Anchors stream to SD as they are found rather than accumulating in the parser; the
   // finalizer below copies the spill into the section file's anchor map. Set before setup(),
   // which is where the parser opens it.
@@ -1878,9 +1933,9 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     // settings changes and rebuilds. A size mismatch means it is stale/partial (e.g. interrupted
     // by power loss); drop it and re-inflate.
     const std::string htmlCachePath = getSectionHtmlCachePath();
-    if (!streamFailed && st.inflatedSize > 0 && Storage.exists(htmlCachePath.c_str()) &&
+    if (!streamFailed && Storage.exists(htmlCachePath.c_str()) &&
         Storage.openFileForRead("SCT", htmlCachePath, st.tempFile)) {
-      if (st.tempFile.size() == st.inflatedSize) {
+      if (isWholeHtml(st.tempFile, st.inflatedSize)) {
         st.useTempExtract = true;
         st.extractDone = true;  // phase (a) inflation skipped
         st.reusedHtml = true;   // keep the cache on cleanup rather than deleting it
@@ -1898,7 +1953,11 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     // once and reused thereafter. Always two-phase now (even the blocking path) so every build
     // populates the cache; the inflate ring is released before parsing, so the blocking path —
     // which runs with the secondary framebuffer released — stays within heap.
-    if (!streamFailed && !st.reusedHtml) {
+    if (!streamFailed && !st.reusedHtml && epub->txtBook() != nullptr) {
+      st.useTempExtract = true;
+      st.tempPath = htmlCachePath;
+      streamFailed = !beginTxtHtml(st);
+    } else if (!streamFailed && !st.reusedHtml) {
       st.useTempExtract = true;
       // Heap, not stack: must survive across slices. Ring (≤32 KB, sized to the entry) +
       // PARSE_CHUNK_BYTES scratch — net-neutral vs the old one-shot path.
@@ -1964,7 +2023,17 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
             static_cast<uint32_t>(millis() - sliceStart));
     uint32_t inflateUs = 0, writeUs = 0;
 #endif
-    while (!done) {
+    while (st.txtWriter && !done) {
+      if (!st.txtWriter->step(st.chunkBuf, st.extractCap, &done)) {
+        streamFailed = true;
+        break;
+      }
+      if (!done && overBudget()) {
+        return yieldSlice();
+      }
+    }
+    if (st.txtWriter && !streamFailed) st.inflatedSize = st.tempFile.position();
+    while (!st.txtWriter && !done) {
       size_t produced = 0;
 #ifdef BENCH_EXTRACT_PROFILE
       const int64_t ti = esp_timer_get_time();
@@ -1993,11 +2062,12 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     LOG_INF("SCT", "spine=%d EXTRACTPROF inflate=%ums sd_write=%ums", spineIndex, inflateUs / 1000, writeUs / 1000);
     const int64_t tClose = esp_timer_get_time();
 #endif
-    if (!streamFailed && st.reader->bytesProduced() != st.inflatedSize) {
+    if (!streamFailed && !st.txtWriter && st.reader->bytesProduced() != st.inflatedSize) {
       LOG_ERR("SCT", "Decompressed size mismatch (expected %u, got %u)", static_cast<uint32_t>(st.inflatedSize),
               static_cast<uint32_t>(st.reader->bytesProduced()));
       streamFailed = true;
     }
+    st.txtWriter.reset();
     // Release the extraction scope before closing the nested ZIP block, so the
     // reader's arena block stays the newest live reservation (LIFO release order).
     if (!st.shrinkChunkAfterExtract()) {
@@ -2047,7 +2117,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     // Resolve the note previews first, in slices. The resolver is created once and survives
     // across yields in BuildState; `previewResolveDone` is what makes this whole block one-shot
     // for the resolve while runBuildParse re-enters from the top on every slice.
-    if (st.params.inlineFootnotePreviews && !st.previewResolveDone) {
+    if (expandsNotes(st) && !st.previewResolveDone) {
       if (!st.previewResolver && !beginInlineFootnotePreviewResolve(st)) {
         LOG_ERR("SCT", "Could not start the footnote resolve for spine %d; markers stay plain", spineIndex);
         footnotePreviewsUnresolved_ = true;
@@ -2703,7 +2773,7 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
   // framebuffer from ever coming back. Skipped when the inflated XHTML is already cached (no
   // ring needed) and on the lent arena (the ring lives inside it, see runBuildParse). A failure
   // here is not fatal: runBuildParse retries the allocation after setup, as before.
-  if (!arenaBacked && !htmlCacheReusable(*buildState_)) {
+  if (!arenaBacked && epub->txtBook() == nullptr && !htmlCacheReusable(*buildState_)) {
     const size_t zipArenaBytes = zipArenaBytesFor(buildState_->inflatedSize);
     buildState_->zipArena = makeUniqueNoThrow<BuildArena>(zipArenaBytes);
     if (buildState_->zipArena && buildState_->zipArena->valid()) {
@@ -2817,7 +2887,7 @@ int Section::activeBuildPercent() const {
   if (st.useTempExtract) {
     // Extraction is cheap next to layout: report it as the first 10%, parsing as the rest.
     if (!st.extractDone) {
-      const size_t produced = st.reader ? st.reader->bytesProduced() : 0;
+      const size_t produced = st.txtWriter ? st.txtWriter->bytesRead() : st.reader ? st.reader->bytesProduced() : 0;
       return static_cast<int>(produced * 10 / st.inflatedSize);
     }
     return static_cast<int>(10 + st.tempBytesFed * 90 / st.inflatedSize);
@@ -3155,9 +3225,12 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
     }
   }
 
-  // Defensive sort in case TOC entries are out of document order in a malformed epub
-  std::sort(tocBoundaries.begin(), tocBoundaries.end(),
-            [](const TocBoundary& a, const TocBoundary& b) { return a.startPage < b.startPage; });
+  // By page, defensively, in case TOC entries are out of document order in a malformed epub. Entries that share a page
+  // stay in TOC order, which std::sort does not see to by itself: getTocIndexForPage answers with the last of them, and
+  // the section jumps step from that one.
+  std::sort(tocBoundaries.begin(), tocBoundaries.end(), [](const TocBoundary& a, const TocBoundary& b) {
+    return a.startPage != b.startPage ? a.startPage < b.startPage : a.tocIndex < b.tocIndex;
+  });
 }
 
 void Section::ensurePageBreakLabels() const {
@@ -3228,6 +3301,32 @@ std::optional<int> Section::getPageForTocIndex(const int tocIndex) const {
     }
   }
   return std::nullopt;
+}
+
+int Section::tocIndexBefore(const int tocIndex) const {
+  if (const auto page = getPageForTocIndex(tocIndex)) {
+    // The first entry on its page; the one before it is the last on an earlier page.
+    const auto it = std::lower_bound(tocBoundaries.begin(), tocBoundaries.end(), *page,
+                                     [](const TocBoundary& boundary, const int p) { return boundary.startPage < p; });
+    if (it != tocBoundaries.begin()) return std::prev(it)->tocIndex;
+  }
+  return epub->getTocIndexForSpineIndex(spineIndex) - 1;
+}
+
+int Section::tocIndexAfter(const int tocIndex) const {
+  int next = tocIndex + 1;
+  // In the boundaries' order `tocIndex` is the last entry on its page.
+  if (!tocBoundaries.empty()) return next;
+  // Without boundaries it is the first entry of its file, and those after it that have no anchor ("Part One" and
+  // "Chapter 1", both the whole file) start at page 0 with it: a step to one of them moves nothing. An anchored entry
+  // here is one whose page is not known, as while the section builds. It is not passed: that would skip its text.
+  const int tocCount = epub->getTocItemsCount();
+  const int fileOfEntry = epub->getTocItem(tocIndex).spineIndex;
+  for (; next < tocCount; ++next) {
+    const auto entry = epub->getTocItem(next);
+    if (entry.spineIndex != fileOfEntry || !entry.anchor.empty()) break;
+  }
+  return next;
 }
 
 std::optional<Section::TocPageRange> Section::getPageRangeForTocIndex(const int tocIndex) const {

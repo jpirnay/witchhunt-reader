@@ -20,6 +20,7 @@
 #include "blocks/TextBlock.h"
 #include "hyphenation/Hyphenator.h"
 
+class BackupFont;
 class GfxRenderer;
 class GlyphPrefetchBatch;
 class BuildArena;
@@ -267,7 +268,7 @@ class ParsedText {
   // A paragraph that needs bidi is laid out one UAX #9 pass per line (decision 5, BidiLine.h). It needs it for a
   // right-to-left direction, or a token with a code point of class R, AL, RLE, RLO, RLI or FSI; once a pass of the
   // paragraph needs it, every later pass takes it too. A pass that does not drops the bidi controls from its tokens.
-  // All of it is the paragraph's: reset() and a pass that lays the last line out forget it (forgetBidiParagraph).
+  // All of it is the paragraph's: reset() and a pass that lays the last line out forget it (forgetParagraph).
   bool bidi_ = false;
   uint8_t level_ = 0;          // the paragraph's level: 0 left to right, 1 right to left
   bool levelDecided_ = false;  // level_ is decided on the paragraph's first pass and kept
@@ -306,8 +307,9 @@ class ParsedText {
   // Whether this pass needs bidi, and the paragraph's level; a pass that does not drops the controls
   // (dropBidiControls).
   void decideBidi();
-  // Forgets the paragraph's decision and its open controls: the block's next words are a new paragraph.
-  void forgetBidiParagraph();
+  // Forgets the paragraph's decision, its open controls and its hanging indent: the block's next words are a new
+  // paragraph.
+  void forgetParagraph();
   // Drops the bidi controls from every token, and the tokens left empty (but a ruby group's).
   void dropBidiControls();
   // The scratch for one pass: the lent arena's (`workspace`), else the build's one BidiLine::heapScratch(). Null,
@@ -335,10 +337,14 @@ class ParsedText {
   // a line of a left-to-right paragraph is laid out by the ordinary path.
   bool bidiLineIsPlain(size_t first, size_t count) const;
   // Places bidiState_->line's pieces of the line that starts at token `first` in visual order, as upstream #1700's
-  // reordered loop does: fills lineXPosScratch_, the piece vectors and `range`. Returns the line's largest word size
-  // percent.
+  // reordered loop does: fills lineXPosScratch_, the piece vectors, the line's annotations (frameBidiRuns) and `range`.
+  // Returns the line's largest word size percent.
   uint8_t placeBidiLine(const GfxRenderer& renderer, int fontId, size_t first, int effectivePageWidth, int lineIndent,
                         bool isLastLine, TextBlock::WordRange& range);
+  // Fills the line's annotations with a Frame record for each run of inline code of bidiState_->line (its first token
+  // `first`) whose pieces stand together on the line, in their visual order; a record names pieces, and its box is
+  // still to be set. A run that the line's order takes apart gets none: one box would go round other text too.
+  void frameBidiRuns(size_t first);
   // Points `range` (set up for tokens [first, first + count)) at those tokens without their bidi controls, as a pass
   // that needs no bidi has them: for a line the line pass could not run on. Views, with the copies in
   // bidiState_->line.display.
@@ -385,7 +391,8 @@ class ParsedText {
   // tokens, combine requests and no-break spaces are never merged; nor are tokens whose merged text the heap has no
   // room for (latched).
   void mergeGluedGroups(int fontId);
-  // Whether tokens a and b are in one font, style, size and emphasis mark: a span split of one style.
+  // Whether tokens a and b are in one font, style, size, emphasis mark and run of inline code (or in none): a span
+  // split of one style.
   bool sameStyle(int fontId, size_t a, size_t b) const;
   // Token i's entry made stale, so it is shaped again: a glued neighbour it was shaped with has changed.
   void forgetShaping(size_t i);
@@ -443,6 +450,7 @@ class ParsedText {
                         TextBlock::WordRange& range, bool withoutControls);
 
   LinePlace linePlace_;
+  BackupFont* backupFont_ = nullptr;  // see setBackupFont
   BlockStyle blockStyle;
   // The book's typography (TypographyProfile.h): Latin rules until the parser sets the book's.
   TypographyProfile typography_;
@@ -455,6 +463,7 @@ class ParsedText {
   // The reader's Paragraph Indent (ParagraphIndent): see setParagraphIndent.
   uint8_t paragraphIndent_ = static_cast<uint8_t>(ParagraphIndent::FromBook);
   uint8_t defaultIndentEms_ = 1;
+  bool gridCell_ = false;  // see setGridCell
   bool extraParagraphSpacing;
   bool hyphenationEnabled;
   bool bionicReadingEnabled;
@@ -502,8 +511,49 @@ class ParsedText {
   // for any active float zones in blockStyle.  lineHeight==0 is a fast path
   // (no float zones active) that returns pageWidth unchanged.
   int widthForLine(int lineIndex, int lineHeight, int16_t blockStartY, int pageWidth) const;
+  // The hanging indent of the paragraph's rows (setCodeHang): decided from its first row, whose words a pass may
+  // consume while the paragraph goes on, so it is kept until the paragraph ends. 0 for none.
+  static constexpr int16_t kHangUndecided = -1;
+  static constexpr int kCodeHangSpaces = 8;
+  bool codeHang_ = false;
+  int16_t hang_ = kHangUndecided;
+  // hang_ for the paragraph that starts at token 0, `wordWidths` its widths: its leading kept spaces and
+  // kCodeHangSpaces more, at most half of `pageWidth`.
+  int16_t hangingIndent(const GfxRenderer& renderer, int fontId, int pageWidth,
+                        const std::vector<uint16_t>& wordWidths) const;
+  // What a row `rowWidth` px wide is set in by on its start side: the pass's first row by `firstLineIndent`, the rows
+  // after it by the hang, which beside a float gives way to half of what the float leaves.
+  int rowIndent(const bool firstRow, const int firstLineIndent, const int rowWidth) const {
+    return firstRow ? firstLineIndent : std::min<int>(hang_, rowWidth / 2);
+  }
+  // The frame around inline code (addWord's codeRun): each line draws a box around what it holds of a run
+  // (TextBlock::AnnotationKind::Frame), kCodePad px wider at either end than the words. That padding is layout's:
+  // inside the line in the gap before the token a run starts at and the token after its end (naturalGapBefore), at the
+  // line's edges in the width of its first and last token (lineStartTrim, lineEndTrim). hasCode_: the block has had a
+  // token of inline code; a block without one is laid out as before, every test below being first a test of it.
+  static constexpr int kCodePad = 4;
+  bool hasCode_ = false;
+  bool isCode(const size_t i) const {
+    return hasCode_ && TokenBoundary::codeRun(wordBoundaries[i]) != TokenBoundary::CodeRun::None;
+  }
+  // Whether a run starts at token i, a token of inline code.
+  bool startsCode(const size_t i) const {
+    return i == 0 || !isCode(i - 1) || TokenBoundary::codeRun(wordBoundaries[i]) == TokenBoundary::CodeRun::Start;
+  }
+  // The padding in the gap before token j (j > 0): of the run that ends there, and of the one that starts.
+  int codePadBefore(const size_t j) const {
+    const bool starts = isCode(j) && startsCode(j);
+    const bool ends = isCode(j - 1) && (starts || !isCode(j));
+    return (starts ? kCodePad : 0) + (ends ? kCodePad : 0);
+  }
+  // The padding between token i and the edge of a line it is at.
+  int codeEdgePad(const size_t i) const { return isCode(i) ? kCodePad : 0; }
+  // Adds an empty Frame record to the line's annotations; null, logged, when the heap has no room for it: the line is
+  // then drawn without that frame.
+  TextBlock::Annotation* addFrameRecord();
   // The natural gap before words[j] (j > 0), unscaled: kerning across a glued boundary, nothing at a
-  // CJK gap but the CJK-Latin gap, which is a quarter of the CJK side's scaled em, else the space advance.
+  // CJK gap but the CJK-Latin gap, which is a quarter of the CJK side's scaled em, else the space advance; and the
+  // padding of a frame around inline code there (codePadBefore).
   // Every breaker measures gaps through this.
   int naturalGapBefore(const GfxRenderer& renderer, int fontId, size_t j) const;
   // The CJK-Latin gap before words[j] (j > 0) in pixels, already scaled to the CJK side: callers must not
@@ -547,16 +597,22 @@ class ParsedText {
                                             std::vector<int>& splitPrefixWordIndexes,
                                             std::vector<bool>& splitInsertedHyphen, int16_t blockStartY, int lineHeight,
                                             int startLineIdx, std::vector<size_t>& lineBreakIndices);
+  // Where a line that starts at `lineStart` and has room up to the token `lineEnd` is broken: at the last boundary up
+  // to there that allows it, or, when the line is all one group joined without a break, inside it (cutInsideGroup).
+  size_t backToBreak(const std::vector<TokenBoundary::Boundary>& boundaries, size_t lineStart, size_t lineEnd) const;
+  // Where a group joined without a break and wider than the line (words with no-break spaces between them, a word in
+  // several styles) is cut: after the last no-break space that fits, or where the line ends. One token at least.
+  size_t cutInsideGroup(size_t lineStart, size_t fitsUpTo) const;
   // Compute exactly one line break without hyphenating words.
   // Used only for the page-boundary retry line.
   size_t computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, int fontId, int pageWidth,
                                         const std::vector<uint16_t>& wordWidths,
                                         const std::vector<TokenBoundary::Boundary>& boundaries, size_t lineStartIndex,
                                         int firstLineIndent, int16_t blockStartY = 0, int lineHeight = 0) const;
-  // Splits words[wordIndex] at the widest legal break whose prefix fits `availableWidth`. *outLineEndCut: the cut is
-  // how such a line ends rather than a hyphenation, which the page-bottom retry leaves: between Myanmar syllables, or
-  // in text that keeps its spaces, which is never hyphenated and is cut, without a hyphen, only where a token is wider
-  // than the line (allowFallbackBreaks).
+  // Splits words[wordIndex] at the widest legal break whose prefix fits `availableWidth`. allowFallbackBreaks: the word
+  // has the line to itself and is wider than it, so where no such break fits it is cut at the line's edge, without a
+  // hyphen, as text that keeps its spaces, which is never hyphenated, always is. *outLineEndCut: the cut falls between
+  // Myanmar syllables, which is how such a line ends rather than a hyphenation.
   bool hyphenateWordAtIndex(size_t wordIndex, int availableWidth, const GfxRenderer& renderer, int fontId,
                             std::vector<uint16_t>& wordWidths, bool allowFallbackBreaks,
                             bool* outInsertedHyphen = nullptr, bool* outLineEndCut = nullptr);
@@ -592,13 +648,15 @@ class ParsedText {
   // rounded once as TextBlock draws it.
   int rubyWidth(const GfxRenderer& renderer, int fontId, size_t leader, const std::string& text) const;
   // How token i's width changes when a line starts at it, and when a line ends after it: a CJK mark's line-edge
-  // width, and the overhang of a ruby group's ruby that the line edge has to hold.
+  // width, the overhang of a ruby group's ruby that the line edge has to hold, and the padding of a frame around inline
+  // code that the line edge closes.
   int lineStartTrim(const size_t i) const {
     return (opensLine(i) ? scratch_->edgeTrim_[i] : 0) +
-           (scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[i].start);
+           (scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[i].start) + codeEdgePad(i);
   }
   int lineEndTrim(const size_t i) const {
-    return (opensLine(i) ? 0 : scratch_->edgeTrim_[i]) + (scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[i].end);
+    return (opensLine(i) ? 0 : scratch_->edgeTrim_[i]) +
+           (scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[i].end) + codeEdgePad(i);
   }
   bool opensLine(const size_t i) const {
     return scratch_->markClass_[i] == static_cast<uint8_t>(CjkPunctuation::Class::Opening);
@@ -612,12 +670,14 @@ class ParsedText {
   bool closesLine(const size_t i) const {
     return scratch_->markClass_[i] != static_cast<uint8_t>(CjkPunctuation::Class::None) && !opensLine(i);
   }
-  // What the gap of `gapBefore` px before token j may give under push-in: at a breakable CJK gap (where only a
-  // CJK-Latin gap has a width) all but half of it, rounded down, as JLREQ lets a quarter-em gap shrink to 1/8 em; a
-  // word space or a glued seam nothing.
+  // What the gap of `gapBefore` px before token j (naturalGapBefore) may give under push-in: at a breakable CJK gap
+  // (where only a CJK-Latin gap has a width) all but half of it, rounded down, as JLREQ lets a quarter-em gap shrink to
+  // 1/8 em; a word space, a glued seam or a frame's padding nothing.
   int gapShrinkBefore(const size_t j, const int gapBefore) const {
     const TokenBoundary::Boundary& boundary = wordBoundaries[j];
-    return !boundary.continues && boundary.noSpaceBefore ? gapBefore - gapBefore / 2 : 0;
+    if (boundary.continues || !boundary.noSpaceBefore) return 0;
+    const int gap = gapBefore - codePadBefore(j);
+    return gap - gap / 2;
   }
   // A line's push-in total with its first and last token giving their line-edge shrinks: `shrinkSum` is the line's
   // mid-line sum, each token's shrink_ and each gap's gapShrinkBefore.
@@ -678,9 +738,11 @@ class ParsedText {
   // tokens are never hyphenated. A word of nothing but spaces is then a run of kept spaces: one token, as wide as its
   // spaces, glued to the token before it, that a line may end after (where it hangs: it takes no room at the line's
   // end) but not before. The word after a run starts at no gap of its own, and no gap a run makes is stretched.
+  // codeRun: the word is inline code, the first of its <code> (Start) or a later one (Inside): see kCodePad.
   void addWord(std::string word, EpdFontFamily::Style fontStyle, bool underline = false, bool attachToPrevious = false,
                uint8_t sizePct = DEFAULT_WORD_SIZE_PCT, uint32_t visibleOffset = 0, uint8_t fontSlot = 0,
-               uint8_t textEmphasis = 0, uint8_t textCombine = 0, bool keptSpaces = false);
+               uint8_t textEmphasis = 0, uint8_t textCombine = 0, bool keptSpaces = false,
+               TokenBoundary::CodeRun codeRun = TokenBoundary::CodeRun::None);
   // Adds an object set in the line like a word: an inline image. It is `width` pixels wide at any word size, never
   // split, hyphenated or merged, and kerns with nothing. Its line hands it over in lineObjects() with the `id` given
   // here, and its TextBlock holds the line's text alone. attachToPrevious: no whitespace before it in the source.
@@ -731,15 +793,21 @@ class ParsedText {
   void setVertical(bool vertical) { vertical_ = vertical; }
   // The reader's Paragraph Indent, a stored ParagraphIndent, and the ems Book's Style falls back on
   // (TypographyProfile::defaultIndentEms). Survives reset(): both are the section's. A table cell's text never takes
-  // them, so a cell keeps Book's Style and its one em.
+  // them: Book's Style with one em where its row falls back to paragraphs, none in a grid (setGridCell).
   void setParagraphIndent(const uint8_t indent, const uint8_t defaultEms) {
     paragraphIndent_ = indent;
     defaultIndentEms_ = defaultEms;
   }
+  // Whether the next pass lays out a cell of a table grid, which takes no default first-line indent
+  // (ParagraphIndent.h). Set per pass, as the same text is laid out again as a paragraph when its row falls back.
+  void setGridCell(const bool gridCell) { gridCell_ = gridCell; }
   // Whether the line breaker may split this block's words at hyphenation points. Per block, not per book: a heading
   // never hyphenates. Survives reset(); the parser sets it for every block it starts (ChapterHtmlSlimParser::
   // blockHyphenates).
   void setHyphenationEnabled(const bool enabled) { hyphenationEnabled = enabled; }
+  // Whether the rows a line of text that keeps its spaces is wrapped into start deeper than the line itself, so they do
+  // not pass for lines of their own (see hang_). Survives reset(): it is the section's.
+  void setCodeHang(const bool on) { codeHang_ = on; }
   // See lineArena_ / lineRoom_ / beforeLine_. All survive reset().
   void setLineArena(BuildArena* arena, TextBlock::ArenaRoom* room = nullptr) {
     lineArena_ = arena;
@@ -748,6 +816,10 @@ class ParsedText {
   // A run laid out as its code points because it could not be shaped (no memory, or the font failed it) sets *latch
   // (Section's kStatusShapingDegraded). Survives reset().
   void setShapingLatch(bool* latch) { shapingLatch_ = latch; }
+  // Where the characters a word's font lacks are drawn: addWord puts them in BackupFont::kSlot, which the parser fills
+  // before a layout pass, as it fills the families' slots. nullptr: nowhere, every word stays in its font. The caller
+  // keeps it alive. Survives reset(): it is the section's.
+  void setBackupFont(BackupFont* backup) { backupFont_ = backup; }
   // See wordCache_. The parser sets it beside setLineArena; it survives reset().
   void setWordCache(WordShapeCache* cache) { wordCache_ = cache; }
   bool shapingStateHeld() const { return shapingState_ != nullptr; }  // for tests

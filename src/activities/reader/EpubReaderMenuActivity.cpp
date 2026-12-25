@@ -89,7 +89,7 @@ EpubReaderMenuActivity::EpubReaderMenuActivity(
     const int8_t initialFontSizeNormalizationOverride, const int8_t initialInlineFootnotePreviewsOverride,
     const int8_t initialLineSpacingOverride, const int8_t initialVerticalTextOverride,
     const int8_t initialPublisherFontsOverride, const bool verticalAllowed, const bool hasStarredPages,
-    const bool isCurrentPageStarred, const bool hasPrintedPages)
+    const bool isCurrentPageStarred, const bool hasPrintedPages, const bool canSync)
     : TabbedUiListActivity("EpubReaderMenu", renderer, mappedInput),
       currentPageStarred(isCurrentPageStarred),
       pendingOrientation(currentOrientation),
@@ -115,11 +115,11 @@ EpubReaderMenuActivity::EpubReaderMenuActivity(
       currentPage(currentPage),
       totalPages(totalPages),
       bookProgressPercent(bookProgressPercent) {
-  buildMenuItems(hasFootnotes, hasStarredPages, hasPrintedPages, verticalAllowed);
+  buildMenuItems(hasFootnotes, hasStarredPages, hasPrintedPages, verticalAllowed, canSync);
 }
 
 void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPages, bool hasPrintedPages,
-                                            bool verticalAllowed) {
+                                            bool verticalAllowed, bool canSync) {
   auto& navigationItems = tabMenuItems[static_cast<size_t>(MenuTab::Navigation)];
   auto& settingsItems = tabMenuItems[static_cast<size_t>(MenuTab::Settings)];
   auto& toolsItems = tabMenuItems[static_cast<size_t>(MenuTab::Tools)];
@@ -130,7 +130,7 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
   visibleTabs[visibleTabCount++] = MenuTab::Navigation;
   visibleTabs[visibleTabCount++] = MenuTab::Settings;
   // Without an account the tab is the way to set one up (rebuildSyncItems()), where the board offers that.
-  if (HalCapabilities::offersSyncSetupInReader() || KOREADER_STORE.hasCredentials()) {
+  if (canSync && (HalCapabilities::offersSyncSetupInReader() || KOREADER_STORE.hasCredentials())) {
     visibleTabs[visibleTabCount++] = MenuTab::Sync;
   }
   visibleTabs[visibleTabCount++] = MenuTab::Tools;
