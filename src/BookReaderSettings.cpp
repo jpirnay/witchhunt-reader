@@ -67,6 +67,11 @@ int8_t BookReaderSettings::value(const BookReaderOverrides::Field field) const {
 
 bool BookReaderSettings::hasOwnFont() const { return own.fontFamilyOverride >= 0 || !own.sdFontFamilyOverride.empty(); }
 
+uint8_t BookReaderSettings::publisherFonts() const {
+  return CrossPointSettings::publisherFontsFor(own.publisherFontsOverride,
+                                               static_cast<uint8_t>(base(BookReaderOverrides::Field::PublisherFonts)));
+}
+
 const char* BookReaderSettings::baseSdFontFamily() const {
   // The font is one value: a profile that sets either kind of it hides both of the global setting's.
   if (profile.fontFamilyOverride >= 0) return "";
@@ -105,12 +110,6 @@ bool sameFont(const BookReaderSettings& a, const BookReaderSettings& b) {
          strcmp(a.baseSdFontFamily(), b.baseSdFontFamily()) == 0 && a.baseFontFamily() == b.baseFontFamily();
 }
 
-uint8_t publisherFontsOf(const BookReaderSettings& settings) {
-  return CrossPointSettings::publisherFontsFor(
-      settings.own.publisherFontsOverride,
-      static_cast<uint8_t>(settings.base(BookReaderOverrides::Field::PublisherFonts)));
-}
-
 }  // namespace
 
 bool sameLayout(const BookReaderSettings& a, const BookReaderSettings& b) {
@@ -130,7 +129,7 @@ bool sameLayout(const BookReaderSettings& a, const BookReaderSettings& b) {
         }
         break;
       case Field::PublisherFonts:
-        if (publisherFontsOf(a) != publisherFontsOf(b)) return false;
+        if (a.publisherFonts() != b.publisherFonts()) return false;
         break;
       default:  // a new field counts until it is listed as drawn only
         if (a.value(field) != b.value(field)) return false;

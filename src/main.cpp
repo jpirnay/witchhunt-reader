@@ -1450,18 +1450,12 @@ void unloadSdFontIfLoaded() {
 }
 
 namespace {
-// The Publisher Fonts the book is drawn with: its own choice, else the base's.
-uint8_t publisherFontsMode(const BookReaderSettings& book) {
-  return CrossPointSettings::publisherFontsFor(
-      book.own.publisherFontsOverride, static_cast<uint8_t>(book.base(BookReaderOverrides::Field::PublisherFonts)));
-}
-
 // The cache of the EPUB at `path` when Publisher Fonts apply to it, else "": they are on for the book, its own style
 // is in use, and no font family has been chosen for it (a family chosen for a book still beats them).
 std::string publisherFontsCache(const char* path, const BookReaderSettings& book) {
   const bool embeddedStyle = book.value(BookReaderOverrides::Field::EmbeddedStyle) != 0;
   if (!FsHelpers::hasEpubExtension(std::string_view(path)) ||  // a TXT brings no fonts
-      publisherFontsMode(book) == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle || book.hasOwnFont()) {
+      book.publisherFonts() == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle || book.hasOwnFont()) {
     return {};
   }
   return Epub::cachePathFor(path, "/.crosspoint");
@@ -1512,7 +1506,7 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening, Epub
   fonts.body = sdFontSystem.effectiveReaderFamily(family);
   // The families BookFonts copied out of the book: its body family in place of the reader's font, and its accent
   // families beside whichever draws the body. They load together, the body's first and the most used accent next.
-  sdFontSystem.selectBookFamilies(cachePath, publisherFontsMode(book), fonts.body.c_str());
+  sdFontSystem.selectBookFamilies(cachePath, book.publisherFonts(), fonts.body.c_str());
   const char* const bookFamily = sdFontSystem.bookFamilyName();
   fonts.families[0] = bookFamily[0] != '\0' ? bookFamily : fonts.body.c_str();
   fonts.backup = sdFontSystem.backupFamilyBeside(fonts.families[0]);

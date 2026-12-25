@@ -1437,9 +1437,11 @@ class EpubReaderActivity final : public Activity {
   void drawLiveOverlayOverPage(const Page& page, int pageY, bool redrawWhenBuilt);
   // The sizes the reader's font offers, for the Layout tab.
   ReaderSizeList layoutSheetSizes() const;
-  // The Layout tab's values (ReaderLayoutValues): as the book is read now, and as the global settings have them.
-  ReaderLayoutValues effectiveLayoutValues() const;
-  static ReaderLayoutValues globalLayoutValues();
+  // The Layout tab's values (ReaderLayoutValues) of a book read with `settings`: as this one is read now, and as the
+  // global settings alone have them.
+  static ReaderLayoutValues layoutValuesOf(const BookReaderSettings& settings);
+  ReaderLayoutValues effectiveLayoutValues() const { return layoutValuesOf(settings_); }
+  static ReaderLayoutValues globalLayoutValues() { return layoutValuesOf({}); }
   // The book has settings of its own that the Layout tab shows: its font, or any of the tab's values. Its profile's are
   // not counted here.
   bool hasOwnLayout() const;

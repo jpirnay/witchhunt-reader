@@ -31,6 +31,8 @@ struct BookReaderSettings {
   int8_t value(BookReaderOverrides::Field field) const;
   // The book has a font of its own: a built-in family or a card font. Publisher Fonts is not one.
   bool hasOwnFont() const;
+  // CrossPointSettings::PUBLISHER_FONTS for the book. A font of its own comes before them.
+  uint8_t publisherFonts() const;
   // The base's card font, "" when its font is baseFontFamily(), a built-in one. Points into this object or into
   // SETTINGS, so use it before either changes.
   const char* baseSdFontFamily() const;

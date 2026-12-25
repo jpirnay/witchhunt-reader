@@ -10049,39 +10049,20 @@ void EpubReaderActivity::drawBookSearchOverlay(const Page& page, const int margi
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
-ReaderLayoutValues EpubReaderActivity::effectiveLayoutValues() const {
+ReaderLayoutValues EpubReaderActivity::layoutValuesOf(const BookReaderSettings& settings) {
   ReaderLayoutValues values;
   // The book's own fonts while Publisher Fonts apply to it and no family was chosen for it; else its family's option.
-  const BookReaderOverrides& own = settings_.own;
-  const uint8_t publisherFonts = CrossPointSettings::publisherFontsFor(
-      own.publisherFontsOverride, static_cast<uint8_t>(settings_.base(Field::PublisherFonts)));
-  const bool bookFonts = publisherFonts != CrossPointSettings::PUBLISHER_FONTS_OFF && !settings_.hasOwnFont();
-  const int option = fontFamilyOptionForOverrides(own.fontFamilyOverride, own.sdFontFamilyOverride);
-  values.font = bookFonts ? 0 : static_cast<uint8_t>(1 + (option >= 0 ? option : fontFamilyOptionForBase(settings_)));
-  values.fontSize = static_cast<uint8_t>(settings_.value(Field::FontSize));
-  values.lineSpacing = getEffectiveLineSpacingStep();
-  values.marginHorizontal = getEffectiveMarginHorizontal();
-  values.extraParagraphSpacing = getEffectiveExtraParagraphSpacing();
-  values.paragraphAlignment = getEffectiveParagraphAlignment();
-  values.hyphenation = getEffectiveHyphenation();
-  values.textDarkness = getEffectiveTextDarkness();
-  values.embeddedStyle = getEffectiveEmbeddedStyle();
-  return values;
-}
-
-ReaderLayoutValues EpubReaderActivity::globalLayoutValues() {
-  ReaderLayoutValues values;
-  values.font = SETTINGS.publisherFonts != CrossPointSettings::PUBLISHER_FONTS_OFF
-                    ? 0
-                    : static_cast<uint8_t>(1 + fontFamilyDynamicGetter(nullptr));
-  values.fontSize = SETTINGS.fontPointSize;
-  values.lineSpacing = SETTINGS.lineSpacing;
-  values.marginHorizontal = SETTINGS.screenMarginHorizontal;
-  values.extraParagraphSpacing = SETTINGS.extraParagraphSpacing != 0;
-  values.paragraphAlignment = SETTINGS.paragraphAlignment;
-  values.hyphenation = SETTINGS.hyphenationEnabled != 0;
-  values.textDarkness = SETTINGS.textDarkness;
-  values.embeddedStyle = SETTINGS.embeddedStyle != 0;
+  const bool bookFonts = settings.publisherFonts() != CrossPointSettings::PUBLISHER_FONTS_OFF && !settings.hasOwnFont();
+  const int option = fontFamilyOptionForOverrides(settings.own.fontFamilyOverride, settings.own.sdFontFamilyOverride);
+  values.font = bookFonts ? 0 : static_cast<uint8_t>(1 + (option >= 0 ? option : fontFamilyOptionForBase(settings)));
+  values.fontSize = static_cast<uint8_t>(settings.value(Field::FontSize));
+  values.lineSpacing = static_cast<uint8_t>(settings.value(Field::LineSpacing));
+  values.marginHorizontal = static_cast<uint8_t>(settings.value(Field::MarginHorizontal));
+  values.extraParagraphSpacing = settings.value(Field::ExtraParagraphSpacing) != 0;
+  values.paragraphAlignment = static_cast<uint8_t>(settings.value(Field::ParagraphAlignment));
+  values.hyphenation = settings.value(Field::Hyphenation) != 0;
+  values.textDarkness = static_cast<uint8_t>(settings.value(Field::TextDarkness));
+  values.embeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
   return values;
 }
 
