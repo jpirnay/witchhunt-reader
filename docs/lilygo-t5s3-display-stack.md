@@ -299,9 +299,11 @@ the code. A capability is an API contract *and* a behaviour switch.
 
 - `waitDisplay()` alone is not a wait. Yield first.
 - A dirty rect saves CPU, never waveform time.
-- Never write `g_canvas` while a refresh may be in flight; `pushCanvas*` opens with
-  `waitDisplay()` for that reason.
-- Handing the **host** framebuffer back early is safe: `pushSprite()` copies the canvas into
+- Never write `Panel_EPD`'s 4bpp buffer while a refresh may be in flight; everything in the driver that
+  writes it (`pushFrame()`, `displayGray()`, `cleanupGrayscaleBuffers()`, `pushCanvasGraded()`,
+  `normalizeForCleanBank()`) calls `waitDisplay()` first for that reason.
+- `normalizeForCleanBank()` paints through that same buffer, so it runs before a frame is written there.
+- Handing the **host** framebuffer back early is safe: `pushFrame()` writes the frame into
   `Panel_EPD`'s own 4bpp buffer synchronously, and the refresh walks that buffer and
   `_step_framebuf`. This is also why `displayGrayscaleFrame()` deliberately skips `swapBuffers()`.
 - Extra pushes re-tag the bank. See section 5.

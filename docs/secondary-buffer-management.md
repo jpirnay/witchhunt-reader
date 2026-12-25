@@ -221,17 +221,16 @@ OLD ← ~target (a DU scrub). `displayGrayscaleBase()` promotes a Half fallback 
 
 ### ED047TC2 through LovyanGFX (T5S3)
 
-- **Baseline:** inside LovyanGFX: `Panel_EPD`'s 4-bpp buffer and per-pixel step buffer. The driver's
-  8-bit PSRAM canvas is rebuilt from `fb` by `fillCanvasBW()` on every push. `prev` is ignored.
+- **Baseline:** inside LovyanGFX: `Panel_EPD`'s 4-bpp buffer and per-pixel step buffer. The driver writes all
+  of the 4-bpp buffer from `fb` on every push (`pushFrame()`). `prev` is ignored.
 - **FAST:** `epd_fast`, the differential bank. **HALF and FULL:** `epd_text`, the clean bank, after
   `normalizeForCleanBank()` re-tags the screen so that the clean bank scrubs all of it.
 - **Reader AA:** single push (`displayGrayFrame()` / `displayGrayFrameStart()`): base and greys in one
-  waveform. The two-push overlay (`displayGray()`) darkens the canvas the base left
-  (`overlayCanvasGray()`) and refreshes under the base's bank.
+  waveform. The two-push overlay (`displayGray()`) darkens the frame the base left in the 4-bpp
+  buffer (`overlayPanelGray()`) and refreshes under the base's bank.
 - **Sleep cover:** native 8-bit grey through `borrowGray8Canvas()` / `displayGray8Canvas()`; no planes.
-- **`cleanupGrayscaleBuffers(bw)`:** `fillCanvasBW(bw)`. The canvas is the next diff source, so a
-  wrong `bw` drives wrong pixels one refresh later. With `nullptr`: nothing; the next push rebuilds the
-  canvas anyway.
+- **`cleanupGrayscaleBuffers(bw)`:** writes `bw` into the 4-bpp buffer, the base of a `displayGray()` that
+  comes without a push of its own. With `nullptr`: nothing; the next push writes the whole buffer anyway.
 - **Async:** `displayStart()` queues the push and returns; `displayFinish()` waits. The yield inside
   the start is load-bearing; see the T5S3 doc.
 
