@@ -404,31 +404,30 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
       W x=0 s=0 z=100 t=in
       W x=23 s=0 z=100 t=a
       W x=41 s=0 z=100 t=box
-  TABLE y=577 x=0 w=460 h=60 cols=2 border=1 rows=1
-   ROW h=58 hdr=0 cells=2
-    CELL 0 hdr=0 span=1 lines=2
-     LN words=6
+  TABLE y=577 x=0 w=460 h=36 cols=2 border=1 rows=1 widths=283,177
+   ROW h=34 hdr=0 cells=2
+    CELL 0 hdr=0 span=1 lines=1
+     LN words=7
       W x=0 s=0 z=100 t=a
-      W x=27 s=0 z=100 t=box
-      W x=67 s=0 z=100 t=in
-      W x=99 s=0 z=100 t=a
-      W x=126 s=0 z=100 t=cell,
-      W x=183 s=0 z=100 t=not
-     LN words=1
-      W x=0 s=0 z=100 t=drawn
+      W x=18 s=0 z=100 t=box
+      W x=49 s=0 z=100 t=in
+      W x=72 s=0 z=100 t=a
+      W x=90 s=0 z=100 t=cell,
+      W x=138 s=0 z=100 t=not
+      W x=177 s=0 z=100 t=drawn
     CELL 1 hdr=0 span=1 lines=1
      LN words=2
       W x=0 s=0 z=100 t=its
       W x=31 s=0 z=100 t=neighbour
-  BOX y=651 x=0 w=460 h=40 edges=0/0,0/0,2/2,0/0 shaded=0
-  LINE y=651 x=0 align=2 mult=1.400 hfid=0 words=6
+  BOX y=627 x=0 w=460 h=40 edges=0/0,0/0,2/2,0/0 shaded=0
+  LINE y=627 x=0 align=2 mult=1.400 hfid=0 words=6
    W x=53 s=1 z=100 t=A
    W x=74 s=1 z=100 t=heading
    W x=188 s=1 z=100 t=with
    W x=249 s=1 z=100 t=a
    W x=275 s=1 z=100 t=rule
    W x=340 s=1 z=100 t=below
-  LINE y=698 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=674 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=Text
    W x=38 s=0 z=100 t=under
    W x=91 s=0 z=100 t=the

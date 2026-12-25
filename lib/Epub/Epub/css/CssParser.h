@@ -162,7 +162,8 @@ class CssParser {
   // v38: vw, vh, vmin and vmax (and their s/l/d forms) keep their unit, CssUnit 6-9; a v37 cache holds them as pixels.
   // v39: `text-transform` is persisted, in bits 4-6 of the font-size flags byte; a v38 cache never recorded it.
   // v40: list-style-type is persisted, not only `none` of it: its upper two bits in bits 6-7 of the block flags byte.
-  static constexpr uint8_t CSS_CACHE_VERSION = 40;
+  // v41: a font-weight of 501 to 699 is stored as bold; a v40 cache holds it as normal.
+  static constexpr uint8_t CSS_CACHE_VERSION = 41;
   // Bytes before the complex-rule table and the sorted offset index: version(1) + ruleCount(2) +
   // totalSelectorCandidates(4) + unsupportedSelectorSkips(4) + flags(1) + complexTableBytes(2).
   static constexpr uint32_t CSS_CACHE_HEADER_BYTES = 14;

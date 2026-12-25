@@ -256,7 +256,9 @@ same tables get a grid. Differences:
   loses nothing (ran: one such row over 5 pages).
 - **Alignment:** a grid cell takes its direction from CSS and nothing else; `text-align` and `align` on a cell change no
   position (ran). So column alignment is lost until the follow-up of decision 6.
-- **230 px** (ran at 230x380): three columns are a grid; five are a grid of 46 px columns, as today's rule also gives.
+- **230 px** (ran at 230x380): three columns are a grid; five are a grid too, as today's rule also gives. The Markdown
+  reader gives them 46 px each; the EPUB layout gives a column what its text needs (`TableColumns.h`), out of the same
+  230 px.
 - **A word wider than its cell** is split, as `wrapSpans` splits it today: at a hyphenation point where one fits, else at
   the cell's edge. It ran over the next cell until PR 3b, in EPUBs too: the maintainer saw it in *Through the Brazilian
   Wilderness* (Theodore Roosevelt). Decision 7.
@@ -350,7 +352,7 @@ Each against master, each shippable alone.
 | 1 | Done: `refactor(txt)`: `TextSource.h`, `TextBook`, `HtmlOut`, `ScriptCount`, headings and spines apart in the sink, `Range::state`. No behaviour change, `kVersion` stays | `txt_scan`, `TxtBookTest`, `TxtHtmlTest`, `TxtStateMigrationTest` unchanged; hrefs and `book.bin` of the test files byte for byte as before | one TXT opened before the change opens at its place, without the Indexing popup |
 | 2 | `feat(md)`: `MdLine`, `MdInline`, `MdScan`, `MdHtmlWriter`. Not called by the firmware | `MdParserTest`'s cases as HTML; every range written alone against the file written whole; cuts by each rule; `visibleBytes` against `VisibleText` over the HTML written; random bytes through `SaxParser` without an error; chunk size 1 against 4096 | none |
 | 3a | Done (#1256): TOC entries that share a page: the order, `Section::tocIndexBefore` and `tocIndexAfter`, both section jumps | `TocSharedPageTest`, on an EPUB whose TOC names rows of one table. The cells need a `<p>`: in plain cells the rows' ids are lost | ran on the Murphy: Next and Previous through a table of 39 named rows, and past a file named twice |
-| 3b | Done (#1255): a word wider than its cell is split (decision 7), section version 143 | `WideWordLayoutTest`: no word past its cell from 230 to 740 px, on the tables of *Through the Brazilian Wilderness* | ran on the Murphy, both orientations: no word leaves its cell. Its narrow columns split numbers too ([column widths](memory-and-parsing/every-table-column-has-the-same-width.md)) |
+| 3b | Done (#1255): a word wider than its cell is split (decision 7), section version 143 | `WideWordLayoutTest`: no word past its cell from 230 to 740 px, on the tables of *Through the Brazilian Wilderness* | ran on the Murphy, both orientations: no word leaves its cell. The columns are as wide as their text needs since then ([what is left](memory-and-parsing/a-tables-columns-are-measured-from-its-plain-rows.md)) |
 | 3 | Done: `codeStyle`, off for every book, section version 144 | `CodeStyleLayoutTest` (bar, hang, frame, frame at a line break, in a cell and on a right-to-left line); goldens unchanged with it off | ran on the Murphy with it off: 79 pages of four EPUBs the same as before. The style itself waits for 4 |
 | 4 | `feat(reader)`: `BookFormat::Markdown`, `kMdFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | X3 and X4: below |
 | 5 | `chore(reader)`: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |

@@ -14,6 +14,7 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/SpinePageIndex.cpp
   ${REPO_ROOT}/lib/Epub/Epub/HeadingCarry.cpp
   ${REPO_ROOT}/lib/Epub/Epub/Page.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/TableColumns.cpp
   ${REPO_ROOT}/lib/Epub/Epub/PagePreview.cpp
   ${REPO_ROOT}/lib/Epub/Epub/CjkLineBreak.cpp
   ${REPO_ROOT}/lib/Epub/Epub/CjkPunctuation.cpp
@@ -252,6 +253,7 @@ add_executable(EpubPipelineTest
   LentBuildTeardownTest.cpp
   LentTableLayoutTest.cpp
   GridTablePageFlowTest.cpp
+  TableColumnsTest.cpp
   PageLineArenaTest.cpp
   # A book's embedded body font (Publisher Fonts): the probe and the extraction. Its SHA-1 comes from
   # test/shims/wolfssl, standing in for wolfCrypt.

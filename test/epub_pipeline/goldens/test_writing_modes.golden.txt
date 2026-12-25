@@ -22,9 +22,9 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0
    W x=90 s=0 z=100 t=四
    W x=106 s=0 z=100 t=章
   LINE y=72 x=50 align=2 mult=1.000 hfid=0 words=3
-   W x=172 s=1 z=100 t=第
-   W x=189 s=1 z=100 t=一
-   W x=206 s=1 z=100 t=章
+   W x=174 s=0 z=100 t=第
+   W x=190 s=0 z=100 t=一
+   W x=206 s=0 z=100 t=章
   LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=25
    W x=22 s=0 z=100 t=吾
    W x=38 s=0 z=100 t=輩

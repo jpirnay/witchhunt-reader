@@ -662,6 +662,10 @@ struct CssStyle {
   [[nodiscard]] bool hasTextAlign() const { return defined.textAlign && textAlign != CssTextAlign::Inherit; }
   [[nodiscard]] bool hasFontStyle() const { return defined.fontStyle && fontStyle != CssFontStyle::Inherit; }
   [[nodiscard]] bool hasFontWeight() const { return defined.fontWeight && fontWeight != CssFontWeight::Inherit; }
+  // An explicit `inherit` on an element whose tag has a weight or a style of its own (a heading, <b>, <em>) takes that
+  // off: the element looks like the text around it.
+  [[nodiscard]] bool inheritsFontStyle() const { return defined.fontStyle && fontStyle == CssFontStyle::Inherit; }
+  [[nodiscard]] bool inheritsFontWeight() const { return defined.fontWeight && fontWeight == CssFontWeight::Inherit; }
   [[nodiscard]] bool hasTextDecoration() const { return defined.textDecoration; }
   [[nodiscard]] bool hasTextIndent() const { return defined.textIndent; }
   [[nodiscard]] bool hasMarginTop() const { return defined.marginTop; }

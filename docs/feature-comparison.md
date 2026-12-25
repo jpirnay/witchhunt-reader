@@ -50,7 +50,7 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Floating images, text wrapping beside them | ✅ left and right | ❌ placed as blocks |
-| Tables | ✅ grid up to 8 columns, `colspan` | ⚠️ grid up to 4 columns; rows with spanning cells stack |
+| Tables | ✅ grid up to 8 columns, sized by their text, `colspan` | ⚠️ grid up to 4 columns; rows with spanning cells stack |
 | Images in table cells | ✅ inside the grid | ⚠️ the row stacks into one column |
 | CSS `line-height` | ✅ ("Book's Style" line spacing) | ❌ |
 | CSS background pictures | ✅ drawn with their box's text | ❌ |

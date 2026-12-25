@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -47,21 +48,33 @@ struct WideWordLayout : testing::Test {
 
   // Every grid cell of the Appendix B book on a page `width` px wide.
   std::vector<LaidOutCell> appendixB(const uint16_t width) {
+    return cellsOf((fs::path(CORPUS_DIR) / "test_table_narrow_columns.epub").string(), width);
+  }
+
+  // A table's only cell, `inner` px wide inside.
+  LaidOutCell onlyCell(const std::string& text, const int inner) {
+    const std::string epub = syntheticBook(work, books++, "<table><tr><td>" + text + "</td></tr></table>")->getPath();
+    const std::vector<LaidOutCell> cells = cellsOf(epub, static_cast<uint16_t>(inner + 2 * TABLE_CELL_PADDING));
+    EXPECT_EQ(cells.size(), 1u);
+    return cells.empty() ? LaidOutCell{} : cells.front();
+  }
+
+  std::vector<LaidOutCell> cellsOf(const std::string& epub, const uint16_t width) {
     pipeline_harness::Profile profile;
     profile.viewportWidth = width;
     std::vector<LaidOutCell> cells;
-    const std::string epub = (fs::path(CORPUS_DIR) / "test_table_narrow_columns.epub").string();
     const std::string cache = (work / ("cache" + std::to_string(books++))).string();
     EXPECT_TRUE(pipeline_harness::forEachPage(
         epub, cache, profile, [&cells](int, const Section&, const Page& page, GfxRenderer& renderer) {
           for (const auto& element : page.elements) {
             if (element->getTag() != TAG_PageTable) continue;
             const auto& table = static_cast<const PageTableFragment&>(*element);
-            const int column = table.getTotalWidth() / table.getColumnCount();
             for (const auto& row : table.getRows()) {
+              const uint16_t* column = table.getColumnWidths().data();
               for (const auto& cell : row.cells) {
                 LaidOutCell out;
-                out.innerWidth = cell.colSpan * column - 2 * TABLE_CELL_PADDING;
+                out.innerWidth = std::accumulate(column, column + cell.colSpan, 0) - 2 * TABLE_CELL_PADDING;
+                column += cell.colSpan;
                 for (const auto& line : cell.lines) {
                   std::string text;
                   for (uint16_t w = 0; w < line->wordCount(); ++w) {
@@ -118,15 +131,25 @@ TEST_F(WideWordLayout, ACutCellKeepsItsWholeText) {
 
 // The regular cuts come first, with their hyphen; a word no such cut fits is cut where the line ends, without one.
 TEST_F(WideWordLayout, ATableCellCutsAtAHyphenationPointWhereOneFits) {
-  const std::vector<LaidOutCell> wide = appendixB(528);  // 56 px inside: "Dehy-" is 49
-  const LaidOutCell* cell = find(wide, "Dehydrated onions");
-  ASSERT_NE(cell, nullptr);
-  EXPECT_EQ(cell->lines, (std::vector<std::string>{"Dehy-", "drated", "oni-", "ons"}));
+  // "Dehy-" is 49 px wide, "Dehy" 40.
+  const LaidOutCell wide = onlyCell("Dehydrated onions", 56);
+  EXPECT_EQ(wide.innerWidth, 56);
+  EXPECT_EQ(wide.lines, (std::vector<std::string>{"Dehy-", "drated", "oni-", "ons"}));
 
-  const std::vector<LaidOutCell> narrow = appendixB(460);  // 47 px inside: "Dehy" is 40
-  cell = find(narrow, "Dehydrated onions");
-  ASSERT_NE(cell, nullptr);
-  EXPECT_EQ(cell->lines.front(), "Dehy");
+  const LaidOutCell narrow = onlyCell("Dehydrated onions", 47);
+  EXPECT_EQ(narrow.innerWidth, 47);
+  ASSERT_FALSE(narrow.lines.empty());
+  EXPECT_EQ(narrow.lines.front(), "Dehy");
+}
+
+// "238-" over ".83" reads as another number.
+TEST_F(WideWordLayout, ACutNumberShowsNoHyphen) {
+  for (int inner = 24; inner < 80; ++inner) {
+    const LaidOutCell cell = onlyCell("1238.83 100,000 5\xC2\xBD", inner);
+    std::string all;
+    for (const std::string& line : cell.lines) all += line;
+    EXPECT_EQ(all.find('-'), std::string::npos) << inner << " px: " << all;
+  }
 }
 
 // A cell's first line starts at the cell's edge: the default paragraph indent took an em off a column of two or three.
@@ -168,7 +191,7 @@ TEST_F(WideWordLayout, ALongWordAtThePagesFootStaysOnThePage) {
   EXPECT_GT(splitAtTheFoot, 0) << "no page ends inside an address: the case is not laid out";
 }
 
-// What the line breaker does with a word no regular break fits, on a line as wide as the ration's columns at 460 px.
+// What the line breaker does with a word no regular break fits.
 struct NarrowLine : testing::TestWithParam<bool> {
   void SetUp() override { Hyphenator::setPreferredLanguage("en"); }
   void TearDown() override { Hyphenator::setPreferredLanguage(""); }

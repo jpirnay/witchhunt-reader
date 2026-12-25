@@ -145,16 +145,17 @@ class BodyFontProbe {
     Frame& frame = self.frames_[index];
     frame = index == 0 ? Frame{} : self.frames_[index - 1];
     // Bold and italic as the chapter parser reads them; a CSS weight or style the element defines has the last word.
+    const uint8_t around = frame.style;
     const bool heading = (name[0] | 0x20) == 'h' && name[1] >= '1' && name[1] <= '6' && name[2] == '\0';
     if (heading || strcasecmp(name, "b") == 0 || strcasecmp(name, "strong") == 0) frame.style |= kBold;
     if (strcasecmp(name, "i") == 0 || strcasecmp(name, "em") == 0) frame.style |= kItalic;
     self.tag_.assign(name);
     self.class_.assign(classes);
     self.id_.assign(self.css_.hasIdSelectors() ? id : "");
-    frame.take(self.resolved());
+    frame.take(self.resolved(), around);
     if (inlineStyle) {  // the style attribute has the last word
       self.inline_.assign(inlineStyle);
-      frame.take(Look::of(CssParser::parseInlineStyle(self.inline_)));
+      frame.take(Look::of(CssParser::parseInlineStyle(self.inline_)), around);
     }
     frame.inBody = frame.inBody || strcasecmp(name, "body") == 0;
     const bool paragraph = strcasecmp(name, "p") == 0 || strcasecmp(name, "div") == 0 || strcasecmp(name, "li") == 0 ||
@@ -220,8 +221,9 @@ class BodyFontProbe {
   struct Look {
     uint32_t family = 0;
     bool definesFamily = false;
-    uint8_t defines = 0;  // the style bits it sets (kBold, kItalic)
-    uint8_t style = 0;    // their values
+    uint8_t defines = 0;   // the style bits it sets (kBold, kItalic)
+    uint8_t style = 0;     // their values
+    uint8_t inherits = 0;  // the style bits it takes from the element around it, off its tag's own
     static Look of(const CssStyle& css) {
       Look look;
       look.definesFamily = css.defined.fontFamily;
@@ -234,6 +236,8 @@ class BodyFontProbe {
         look.defines |= kItalic;
         if (css.fontStyle == CssFontStyle::Italic) look.style |= kItalic;
       }
+      if (css.inheritsFontWeight()) look.inherits |= kBold;
+      if (css.inheritsFontStyle()) look.inherits |= kItalic;
       return look;
     }
   };
@@ -248,9 +252,10 @@ class BodyFontProbe {
     uint8_t style = 0;        // bold and italic in effect, inherited (kBold, kItalic)
     uint8_t firstStyle = 0;   // a block's: the style its text starts in
     uint16_t blockBytes = 0;  // a block's: its text so far, up to kBlockMinBytes
-    void take(const Look& look) {
+    // `around`: the style in effect around the element.
+    void take(const Look& look, const uint8_t around) {
       if (look.definesFamily) family = look.family;
-      style = static_cast<uint8_t>((style & ~look.defines) | look.style);
+      style = static_cast<uint8_t>((style & ~(look.defines | look.inherits)) | look.style | (around & look.inherits));
     }
   };
   // Looks resolved, by an FNV-1a hash of tag, class and id, in a direct-mapped table: a book is the same few

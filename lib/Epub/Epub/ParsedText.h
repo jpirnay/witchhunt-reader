@@ -145,6 +145,8 @@ class ParsedText {
   static constexpr uint8_t DEFAULT_WORD_SIZE_PCT = 100;
   // The smallest scale a combined word is drawn at to fit one em: a run wider than two ems stays sideways.
   static constexpr TextScale kMinCombineScale = TextScale::ratio(1, 2);
+  // What the frame around inline code adds at either end, px (hasCode_).
+  static constexpr int kCodePad = 4;
 
  private:
   // Start and End (text-align: start / end, kept for the layout while the direction is unset or auto) become Left or
@@ -531,7 +533,6 @@ class ParsedText {
   // inside the line in the gap before the token a run starts at and the token after its end (naturalGapBefore), at the
   // line's edges in the width of its first and last token (lineStartTrim, lineEndTrim). hasCode_: the block has had a
   // token of inline code; a block without one is laid out as before, every test below being first a test of it.
-  static constexpr int kCodePad = 4;
   bool hasCode_ = false;
   bool isCode(const size_t i) const {
     return hasCode_ && TokenBoundary::codeRun(wordBoundaries[i]) != TokenBoundary::CodeRun::None;

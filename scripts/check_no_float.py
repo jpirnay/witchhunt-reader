@@ -115,6 +115,7 @@ FLOAT_FREE = [
     "lib/EpdFont/SdCardFontManager.cpp",
     "lib/Epub/Epub/ParsedText.cpp",
     "lib/Epub/Epub/VerticalDraw.cpp",
+    "lib/Epub/Epub/TableColumns.cpp",
     "lib/Epub/Epub/blocks/TextBlock.cpp",
     "lib/GfxRenderer/GfxRenderer.cpp",
     "lib/GfxRenderer/UiShapedText.cpp",
