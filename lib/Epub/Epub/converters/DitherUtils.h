@@ -63,6 +63,24 @@ inline uint8_t applyBayerDither4Level(uint8_t gray, int x, int y) {
   return bayer4_detail::kTables.level[gray + bayer4_detail::kTables.offset[y & 3][x & 3]];
 }
 
+// One pixel of a 1-bit rendition (level 0 or 3), diffused by an Atkinson1BitDitherer. `underGrays`
+// (RenderConfig::baseUnderGrays): the 4-level dither above is drawn over it, which lifts levels 1 and 2 and leaves
+// levels 0 and 3 to this one. So where that dither says black or white, this one does too: two dithers of one picture
+// disagree there on up to 5 % of the pixels of a light or a dark gray, black dots in the one and white dots in the
+// other.
+template <typename OneBitDitherer>
+inline uint8_t dither1Bit(OneBitDitherer& ditherer, const bool underGrays, uint8_t gray, int localX, int outX,
+                          int outY) {
+  if (underGrays) {
+    const uint8_t level = applyBayerDither4Level(gray, outX, outY);
+    if (level == 0 || level == 3) {
+      ditherer.placePixel(gray, localX, level == 3 ? 1 : 0);
+      return level;
+    }
+  }
+  return ditherer.processPixel(gray, localX) ? 3 : 0;
+}
+
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
 class DiffusedBayerDitherer {
  public:

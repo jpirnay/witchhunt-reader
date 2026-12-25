@@ -109,6 +109,10 @@ class Atkinson1BitDitherer {
     return quantized;
   }
 
+  // processPixel() for a pixel the caller has decided: `quantized` (0 = black, 1 = white) stands, and its error goes to
+  // the neighbours like any other's.
+  void placePixel(int gray, int x, uint8_t quantized) { diffuse(withError(gray, x), quantized, x); }
+
   void nextRow() {
     if (!errorRows) return;
     int16_t* temp = errorRow0;

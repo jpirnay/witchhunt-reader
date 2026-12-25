@@ -740,6 +740,7 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
   config.useGrayscale = true;
   config.useDithering = true;
   config.monochromeOutput = monochromeOutput;
+  config.baseUnderGrays = true;
   config.performanceMode = false;
   config.useExactDimensions = true;
   config.cachePath = cachePath;
@@ -756,7 +757,8 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
   // and keys its single cache by the filter id.
   //
   // Leaving both variants untoned is also what keeps them interchangeable inputs: they now
-  // differ only in ditherer (1-bit Atkinson vs 4-level Bayer) over an identical grey stream.
+  // differ only in ditherer (1-bit Atkinson vs 4-level Bayer) over an identical grey stream, and
+  // the 1-bit one takes the other's blacks and whites (baseUnderGrays).
 
   // A slice of a picture split over pages (makeCrop): the decoders know nothing of srcYOffset_ and draw the whole
   // picture from (x, y), its top rows in the slice's place and the rest over whatever follows it on the page. Reached

@@ -117,6 +117,42 @@ TEST_F(ImageDitherPlacementFixture, TheOneBitCacheIsADitherAtTheDrawnSize) {
   EXPECT_LT(blacks, kWidth * kHeight) << "a dither, not a solid block";
 }
 
+// The gray pass lifts levels 1 and 2 of the 4-level cache and leaves its blacks and whites to what the B/W pass drew.
+// So the 1-bit cache holds those pixels as the 4-level dither has them: dithered on its own it put black dots into
+// light grays and white ones into dark grays, where the picture has neither. One decode for both caches or one for
+// each.
+TEST_F(ImageDitherPlacementFixture, TheOneBitCacheHasTheBlacksAndWhitesOfTheGraysOverIt) {
+  for (const bool jpeg : {false, true}) {
+    for (const bool oneDecode : {true, false}) {
+      SCOPED_TRACE(std::string(jpeg ? "JPEG" : "PNG") + (oneDecode ? ", one decode" : ", two decodes"));
+      fs::remove_all(work);
+      fs::create_directories(work);
+      ImageBlock image = jpeg ? jpegBlock() : block();
+      image.render(renderer, kX, kY, /*forceLoad=*/true, /*monochromeOutput=*/true,
+                   /*alsoCacheOtherVariant=*/oneDecode);
+      if (!oneDecode) image.render(renderer, kX, kY, /*forceLoad=*/true, /*monochromeOutput=*/false);
+      const CachedImage bw = read(image.bwCachePath());
+      const CachedImage grays = read(image.grayscaleCachePath());
+      ASSERT_EQ(bw.height, kHeight);
+      ASSERT_EQ(grays.height, kHeight);
+      int strayBlack = 0;
+      int strayWhite = 0;
+      int lifted = 0;
+      for (int row = 0; row < kHeight; ++row) {
+        for (int col = 0; col < kWidth; ++col) {
+          const uint8_t level = grays.at(col, row);
+          strayBlack += level == 3 && bw.at(col, row) == 0;
+          strayWhite += level == 0 && bw.at(col, row) == 3;
+          lifted += level == 1 || level == 2;
+        }
+      }
+      EXPECT_EQ(strayBlack, 0);
+      EXPECT_EQ(strayWhite, 0);
+      EXPECT_GT(lifted, 0) << "a picture without grays proves nothing";
+    }
+  }
+}
+
 // A cache is written at its own path, stamped PXC_MAGIC_PENDING until its last row is in (PixelCache::partPathFor). One
 // a reset cut short is left there pending: no reader replays it, the render deletes it and decodes the picture again.
 TEST_F(ImageDitherPlacementFixture, ACacheAResetCutShortIsDecodedAgain) {
