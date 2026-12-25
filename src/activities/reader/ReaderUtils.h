@@ -16,9 +16,52 @@
 #include "components/TapZones.h"
 #include "components/themes/PanelMetrics.h"
 
+#if FREEINK_DEVICE_XUEGAO
+#include <esp_heap_caps.h>
+
+#include <cstring>
+
+#include "components/UITheme.h"
+#endif
+
 namespace ReaderUtils {
 
 constexpr unsigned long GO_HOME_MS = 1000;
+
+#if FREEINK_DEVICE_XUEGAO
+// Called under the render lock, only for the page already on screen. The
+// write buffer may hold the complete next page, including the other edge
+// where drawStatusBar also paints a progress bar.
+template <typename Draw>
+bool refreshStatusBar(GfxRenderer& renderer, Draw draw, bool forceStatusItems = false) {
+  if (!renderer.isPeriodicUpdate() || BoardConfig::ACTIVE.board != BoardConfig::Board::XueGao ||
+      renderer.isRefreshPending() || renderer.grayCaptureActive() || renderer.getRenderMode() != GfxRenderer::BW) {
+    return false;
+  }
+  int top, right, bottom, left;
+  renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
+  const int topHeight = UITheme::getStatusBarTopHeight(forceStatusItems);
+  const int bottomHeight = UITheme::getStatusBarBottomHeight(forceStatusItems);
+  const int bottomY = renderer.getScreenHeight() - bottom - bottomHeight;
+  uint8_t* const frame = renderer.getFrameBuffer();
+  const size_t size = renderer.getBufferSize();
+  if (!frame || !size || (!topHeight && !bottomHeight) || top + topHeight > bottomY) return false;
+  auto* saved = static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!saved) return false;
+  memcpy(saved, frame, size);
+  memset(frame, 0xFF, size);
+  draw();
+  // Chapter totals can settle during a deferred tick. Submit the two edges
+  // separately so an updated progress bar never includes the page between.
+  // The driver skips a band with no changed pixels.
+  const int width = renderer.getScreenWidth();
+  const bool updated = (!topHeight || renderer.displayWindow(0, top, width, topHeight, true)) &&
+                       (!bottomHeight || renderer.displayWindow(0, bottomY, width, bottomHeight + bottom, true));
+  memcpy(frame, saved, size);
+  heap_caps_free(saved);
+  return updated;
+}
+#endif
 
 // The percent byte a book of pages (TXT, Markdown, XTC) appends to progress.bin, so the home screen can render a
 // per-book badge without re-loading the document: 100 on the last page only (BookEnd::pagesPercent), as EPUB.

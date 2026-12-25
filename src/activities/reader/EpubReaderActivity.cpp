@@ -6554,6 +6554,18 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     return;
   }
 
+#if FREEINK_DEVICE_XUEGAO
+  if (renderer.isPeriodicUpdate() && section && readerPhase_ == ReaderPhase::READING && !uiOverPage() &&
+      !pendingPreRender && !usePreRenderedBuffer &&
+      !pendingGrayscale_.active && !backgroundBorrowActive_ && !secondaryBorrowed_ &&
+      !buildingPopupShown_ && !grayCanvasOnScreen_ && !forceHalfRefreshAfterPopup_ && forceRefreshModeNextRender_ < 0 &&
+      DisplayedPage::redrawsStatusBarPage({lastStatusBarSpine_, lastStatusBarPage}, currentSpineIndex,
+                                         section->currentPage + 1) &&
+      ReaderUtils::refreshStatusBar(renderer, [this] { renderStatusBar(); }, automaticPageTurnActive)) {
+    return;
+  }
+#endif
+
   // Under the live bars a pass with no page to draw would draw the page on the panel again: it paints only the bars.
   if (liveOverlayOpen() && !liveOverlayPageDue()) {
     paintLiveOverlay(lock);

@@ -542,6 +542,7 @@ class GfxRenderer {
   // minute tick and nothing else (MinuteTick::ClockOnlyFrame), on the render task, and back on once that pass is
   // done: such a frame adds nothing and pays nothing. A HALF or FULL pays the debt off either way.
   void countFastRefreshes(const bool counted) const { fastRefreshesCounted_ = counted; }
+  bool isPeriodicUpdate() const { return !fastRefreshesCounted_; }
   // Make the write framebuffer match the currently displayed frame. Call before
   // a partial repaint that patches a few regions and re-displays without
   // re-rendering the full frame: displayBuffer() ends with swapBuffers(), so
@@ -643,7 +644,7 @@ class GfxRenderer {
   uint32_t framesShipped() const { return display.framesShipped(); }
   // Diagnostics: last X4 displayMode byte (0x0C fast / 0x1C OTP-flash / 0xD4 half / 0x34 full).
   uint8_t getLastDisplayModeByte() const { return display.getLastDisplayModeByte(); }
-  void displayWindow(int x, int y, int width, int height, bool turnOffScreen = false) const;
+  bool displayWindow(int x, int y, int width, int height, bool turnOffScreen = false) const;
   void invertScreen() const;
   void clearScreen(uint8_t color = 0xFF) const;
   // True from clearScreen() until the displayBuffer() that hands the frame to the panel: the part

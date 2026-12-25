@@ -2798,7 +2798,7 @@ void GfxRenderer::invertScreen() const {
   for (uint32_t i = words * 4; i < frameBufferSize; i++) frameBuffer[i] = ~frameBuffer[i];
 }
 
-void GfxRenderer::displayWindow(int logX, int logY, int logW, int logH, bool turnOffScreen) const {
+bool GfxRenderer::displayWindow(int logX, int logY, int logW, int logH, bool turnOffScreen) const {
   if (beforePushHook_) beforePushHook_();
   // Translate logical rectangle to physical panel coordinates using the same
   // rotation rules as rotateCoordinates(). Physical (x=source, y=gate row).
@@ -2836,7 +2836,7 @@ void GfxRenderer::displayWindow(int logX, int logY, int logW, int logH, bool tur
   }
   LOG_DBG("WIN", "displayWindow logical(%d,%d,%d,%d) orient=%d → physical(%d,%d,%d,%d)", logX, logY, logW, logH,
           (int)getOrientation(), physX, physY, physW, physH);
-  display.displayWindow(physX, physY, physW, physH, turnOffScreen);
+  return display.displayWindow(physX, physY, physW, physH, turnOffScreen);
 }
 
 static constexpr unsigned int encodeRefreshMode(const HalDisplay::RefreshMode mode) {

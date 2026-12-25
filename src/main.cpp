@@ -2557,7 +2557,12 @@ void loop() {
     // than staying mute until the next reboot. No-op once it is open.
     openSerialLogIfHostPresent();
 #endif
-    activityManager.requestUpdate();
+    // On XueGao a cable change alone can patch the reader's battery icon. A queued page turn still wins.
+    if (FREEINK_DEVICE_XUEGAO && activityManager.currentIsReaderActivity()) {
+      activityManager.requestPeriodicUpdate();
+    } else {
+      activityManager.requestUpdate();
+    }
   }
   // A wall charger enumerates no host, so only the charger IC sees it come and go (Picco, T5S3).
   if (powerManager.wasChargerInputChanged()) {

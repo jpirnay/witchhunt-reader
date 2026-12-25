@@ -932,11 +932,11 @@ void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
   einkDisplay.displayGrayBuffer(turnOffScreen);
 }
 
-void HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h, bool turnOffScreen) {
+bool HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h, bool turnOffScreen) {
   HalSpiBus::Lock spiLock;
   [[maybe_unused]] const unsigned long seq = nextPanelSeq();
   LOG_DBG("DISP", "#%lu displayWindow x=%u y=%u w=%u h=%u", seq, x, y, w, h);
-  einkDisplay.displayWindow(x, y, w, h, turnOffScreen);
+  return einkDisplay.displayWindow(x, y, w, h, turnOffScreen);
 }
 
 bool HalDisplay::fastRefreshNeedsHostFrame() const { return einkDisplay.fastRefreshNeedsHostFrame(); }

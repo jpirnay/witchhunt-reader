@@ -762,6 +762,12 @@ void MdReaderActivity::render(RenderLock&&) {
   if (currentPage < 0) currentPage = 0;
   if (currentPage >= totalPages) currentPage = totalPages - 1;
 
+#if FREEINK_DEVICE_XUEGAO
+  if (lastStatusBarPage == currentPage + 1 && ReaderUtils::refreshStatusBar(renderer, [this] { renderStatusBar(); })) {
+    return;
+  }
+#endif
+
   // Load current page
   size_t offset = pageOffsets[currentPage];
   bool startCodeBlock =
