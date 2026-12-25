@@ -120,7 +120,7 @@ void MdHtmlWriter::startLine(const MdLines::Piece& piece) {
     return;
   }
   const bool isInAll = depth == depth_;
-  if (leaf_ == Leaf::Paragraph && isInAll && line.isTableSeparator() && makeHeaderOfLastLine()) return;
+  if (leaf_ == Leaf::Paragraph && isInAll && line.isTableSeparator() && makeHeaderOfLastLine(line.text)) return;
   if (leaf_ == Leaf::Paragraph && isMoreText(line, innermost, depth)) {
     addToParagraph(line.text, true, piece.last);
     return;
@@ -312,7 +312,7 @@ void MdHtmlWriter::closeLeaf() {
       fence_ = {};
       break;
     case Leaf::FirstRow:
-      openTable(false);
+      openTable(false, {});
       [[fallthrough]];
     case Leaf::Table:
       html_.put("</table>\n");
@@ -404,7 +404,7 @@ void MdHtmlWriter::codeLine(std::string_view text, const bool startsLine) {
 
 // --- tables ---------------------------------------------------------------------------------------------------------
 
-bool MdHtmlWriter::makeHeaderOfLastLine() {
+bool MdHtmlWriter::makeHeaderOfLastLine(const std::string_view marks) {
   if (lineStart_ == kNoLine) return false;
   const std::string_view header(text_.data() + lineStart_, textLength_ - lineStart_);
   if (header.find('|') == std::string_view::npos) return false;
@@ -416,7 +416,7 @@ bool MdHtmlWriter::makeHeaderOfLastLine() {
   memmove(text_.data(), header.data(), header.size());
   textLength_ = header.size();
   leaf_ = Leaf::FirstRow;
-  openTable(true);
+  openTable(true, marks);
   leaf_ = Leaf::Table;
   return true;
 }
@@ -424,30 +424,47 @@ bool MdHtmlWriter::makeHeaderOfLastLine() {
 void MdHtmlWriter::tableLine(const MdLine& line, const bool last) {
   const bool isFirst = leaf_ == Leaf::None;
   if (line.isTableSeparator()) {
-    if (leaf_ != Leaf::Table) openTable(leaf_ == Leaf::FirstRow);
+    if (leaf_ != Leaf::Table) openTable(leaf_ == Leaf::FirstRow, line.text);
     leaf_ = Leaf::Table;
     return;
   }
-  if (leaf_ == Leaf::FirstRow || (isFirst && !last)) openTable(false);
+  if (leaf_ == Leaf::FirstRow || (isFirst && !last)) openTable(false, {});
   itemIsEmpty_ = false;
   textLength_ = line.text.copy(text_.data(), text_.size());
   leaf_ = isFirst && last ? Leaf::FirstRow : Leaf::Table;
   if (leaf_ == Leaf::Table) writeRow(true, last, false);
 }
 
-void MdHtmlWriter::openTable(const bool withHeader) {
+void MdHtmlWriter::openTable(const bool withHeader, std::string_view marks) {
+  columnAligns_ = 0;
+  if (marks.starts_with('|')) marks.remove_prefix(1);
+  for (int column = 0; column < kAlignedColumns && !marks.empty(); ++column) {
+    const size_t end = std::min(marks.find('|'), marks.size());
+    const std::string_view mark = mdTrimmed(marks.substr(0, end));
+    if (mark.starts_with(':')) columnAligns_ |= static_cast<uint16_t>(1u << (2 * column));
+    if (mark.ends_with(':')) columnAligns_ |= static_cast<uint16_t>(2u << (2 * column));
+    marks.remove_prefix(std::min(end + 1, marks.size()));
+  }
   html_.put("<table>\n");
   if (leaf_ == Leaf::FirstRow) writeRow(true, true, withHeader);
 }
 
 void MdHtmlWriter::writeRow(const bool startsRow, const bool last, const bool header) {
   // Bold by hand: the layout sets a <th> as it sets a <td>.
-  const std::string_view open = header ? "<th><b>" : "<td>";
   const std::string_view close = header ? "</b></th>" : "</td>";
+  const auto openCell = [this, header] {
+    // An attribute, not a style: it holds with the reader's Embedded Style off.
+    static constexpr std::string_view kAlign[] = {"", " align=\"left\"", " align=\"right\"", " align=\"center\""};
+    html_.put(header ? "<th" : "<td");
+    if (cellColumn_ < kAlignedColumns) html_.put(kAlign[(columnAligns_ >> (2 * cellColumn_)) & 3]);
+    html_.put(header ? "><b>" : ">");
+    cellIsOpen_ = true;
+  };
   std::string_view row(text_.data(), textLength_);
   if (startsRow) {
     html_.put("<tr>");
     cellIsOpen_ = false;
+    cellColumn_ = 0;
     if (row.starts_with('|')) row.remove_prefix(1);
   }
   while (!row.empty()) {
@@ -468,14 +485,12 @@ void MdHtmlWriter::writeRow(const bool startsRow, const bool last, const bool he
     if (!cellIsOpen_) {
       while (!content.empty() && isSpace(content[0])) content.remove_prefix(1);
     }
-    if (!cellIsOpen_ && (ends || !content.empty())) {
-      html_.put(open);
-      cellIsOpen_ = true;
-    }
+    if (!cellIsOpen_ && (ends || !content.empty())) openCell();
     if (cellIsOpen_) MdInline::write(content, *this);
     if (cellIsOpen_ && ends) {
       html_.put(close);
       cellIsOpen_ = false;
+      if (cellColumn_ < kAlignedColumns) ++cellColumn_;
     }
     row.remove_prefix(ends ? end + 1 : end);
   }

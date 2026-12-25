@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Epub.h"
+#include "Epub/Page.h"
 #include "Epub/Section.h"
 #include "Epub/TextBook.h"
 #include "GfxRenderer.h"
@@ -189,6 +190,31 @@ TEST_F(MdBook, ACodeBlockGoesOnInTheNextItem) {
   EXPECT_NE(second.find("<body>\n<pre>  int a"), std::string::npos) << second.substr(0, 200);
   EXPECT_NE(second.find(" = *b * *c;"), std::string::npos);
   EXPECT_NE(html(*epub, epub->getSpineItemsCount() - 1).find("After <i>it</i>."), std::string::npos);
+}
+
+// With the reader's Embedded Style off too: a column's alignment is markup, no style.
+TEST_F(MdBook, ATablesColumnIsAlignedAsItsMarksSay) {
+  const auto epub = book("| Provisions | Ounces |\n| --- | --: |\n| Rice | 16 |\n");
+  Section::BuildParams p = params();
+  p.embeddedStyle = false;
+  Section section(epub, 0, renderer);
+  ASSERT_TRUE(section.createSectionFile(p, {}, /*skipEviction=*/true));
+  ASSERT_TRUE(section.loadSectionFile(p));
+  section.currentPage = 0;
+  const auto page = section.loadPageFromSectionFile();
+  ASSERT_TRUE(page);
+  int found = 0;
+  for (const auto& element : page->elements) {
+    if (element->getTag() != TAG_PageTable) continue;
+    for (const auto& row : static_cast<const PageTableFragment&>(*element).getRows()) {
+      ASSERT_EQ(row.cells.size(), 2u);
+      ASSERT_EQ(row.cells[1].lines.size(), 1u);
+      EXPECT_EQ(row.cells[0].lines[0]->wordXpos(0), 0);
+      EXPECT_GT(row.cells[1].lines[0]->wordXpos(0), 0) << row.cells[1].lines[0]->wordText(0);
+      ++found;
+    }
+  }
+  EXPECT_EQ(found, 2);
 }
 
 }  // namespace

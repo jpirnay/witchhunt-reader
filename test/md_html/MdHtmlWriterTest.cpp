@@ -211,8 +211,8 @@ TEST(MdHtmlWriter, ALineOfCodeLongerThanTheBuffer) {
 
 TEST(MdHtmlWriter, ATableWithItsHeader) {
   EXPECT_EQ(html("| a | **b** |\n|---|:-:|\n| `c` | |\nd"),
-            "<table>\n<tr><th><b>a</b></th><th><b><b>b</b></b></th></tr>\n<tr><td><code>c</code></td><td></td></tr>\n</"
-            "table>\n"
+            "<table>\n<tr><th><b>a</b></th><th align=\"center\"><b><b>b</b></b></th></tr>\n"
+            "<tr><td><code>c</code></td><td align=\"center\"></td></tr>\n</table>\n"
             "<p>d</p>\n");
 }
 
@@ -229,12 +229,45 @@ TEST(MdHtmlWriter, ATableWithoutPipesAtItsSides) {
       "<table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n<tr><td>c</td><td>d</td></tr>\n<tr><td></td><td>e</td></"
       "tr>\n</table>\n";
   EXPECT_EQ(html("a | b\n--- | :-:\nc | d\n| e"),
-            "<table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n<tr><td>c</td><td>d</td></tr>\n"
+            "<table>\n<tr><th><b>a</b></th><th align=\"center\"><b>b</b></th></tr>\n"
+            "<tr><td>c</td><td align=\"center\">d</td></tr>\n"
             "<tr><td>e</td></tr>\n</table>\n");
   EXPECT_EQ(html("| a | b |\n---|---\nc | d\n | | e"), table) << "with them in some lines only";
   EXPECT_EQ(html("one\ntwo\na | b\n---|---\nc | d\n||e\n\nf"), "<p>one\ntwo</p>\n" + table + "<p>f</p>\n");
   EXPECT_EQ(html("- a | b\n  ---|---"),
             "<ul>\n<li><table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n</table>\n</li>\n</ul>\n");
+}
+
+// `:--`, `:-:` and `--:` under a column, as GitHub writes them: on the header's cell and every one below it.
+TEST(MdHtmlWriter, ATablesColumnsAreAligned) {
+  EXPECT_EQ(html("| a | b | c | d |\n| :-- | :-: | --: | --- |\n| e | f | g | h |"),
+            "<table>\n<tr><th align=\"left\"><b>a</b></th><th align=\"center\"><b>b</b></th>"
+            "<th align=\"right\"><b>c</b></th><th><b>d</b></th></tr>\n"
+            "<tr><td align=\"left\">e</td><td align=\"center\">f</td><td align=\"right\">g</td><td>h</td></tr>\n"
+            "</table>\n");
+  EXPECT_EQ(html("a | b\n:-:|--:\n | c\n|d"),
+            "<table>\n<tr><th align=\"center\"><b>a</b></th><th align=\"right\"><b>b</b></th></tr>\n"
+            "<tr><td align=\"center\">c</td></tr>\n<tr><td align=\"center\">d</td></tr>\n</table>\n")
+      << "without pipes at its sides, and under a paragraph's last line";
+  EXPECT_EQ(html("| --: |\n| a |"), "<table>\n<tr><td align=\"right\">a</td></tr>\n</table>\n") << "no header";
+}
+
+TEST(MdHtmlWriter, AnAlignmentIsItsTablesAlone) {
+  EXPECT_EQ(html("| a |\n| --: |\n| b |\n\n| c |\n| --- |\n\n| d |\n| e |"),
+            "<table>\n<tr><th align=\"right\"><b>a</b></th></tr>\n<tr><td align=\"right\">b</td></tr>\n</table>\n"
+            "<table>\n<tr><th><b>c</b></th></tr>\n</table>\n"
+            "<table>\n<tr><td>d</td></tr>\n<tr><td>e</td></tr>\n</table>\n");
+}
+
+// A layout with more columns is no grid, and aligns none.
+TEST(MdHtmlWriter, ColumnsPastTheEighthHaveNone) {
+  std::string header, marks, cells;
+  for (int i = 0; i < 9; ++i) {
+    header += "|a";
+    marks += "|--:";
+    cells += i < 8 ? "<th align=\"right\"><b>a</b></th>" : "<th><b>a</b></th>";
+  }
+  EXPECT_EQ(html(header + "|\n" + marks + "|"), "<table>\n<tr>" + cells + "</tr>\n</table>\n");
 }
 
 TEST(MdHtmlWriter, WhatIsNoTable) {
