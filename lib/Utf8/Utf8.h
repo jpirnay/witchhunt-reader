@@ -68,7 +68,7 @@ inline bool utf8IsCombiningMark(const uint32_t cp) {
          || (cp >= 0xFE20 && cp <= 0xFE2F);  // Combining Half Marks
 }
 
-// Returns true for Unicode Default_Ignorable_Code_Point (BMP): formatting controls that carry
+// Returns true for Unicode Default_Ignorable_Code_Point: formatting controls that carry
 // no text and must never occupy a cell, produce ink, or join a word.
 //
 // This matters far beyond tidiness. Books watermarked with zero-width steganography encode a
@@ -83,20 +83,21 @@ inline bool utf8IsCombiningMark(const uint32_t cp) {
 inline bool utf8IsDefaultIgnorable(const uint32_t cp) {
   // Ordered by how often each range is actually hit, cheapest common case first.
   if (cp < 0x034F) return false;
-  return (cp >= 0x200B && cp <= 0x200F)      // ZWSP, ZWNJ, ZWJ, LRM, RLM
-         || (cp >= 0x202A && cp <= 0x202E)   // bidi embedding / override
-         || (cp >= 0x2060 && cp <= 0x2065)   // word joiner, invisible operators
-         || (cp >= 0x206A && cp <= 0x206F)   // deprecated format characters
-         || cp == 0xFEFF                     // zero-width no-break space / BOM
-         || (cp >= 0xFE00 && cp <= 0xFE0F)   // variation selectors 1-16
-         || cp == 0x034F                     // combining grapheme joiner
-         || cp == 0x061C                     // Arabic letter mark
-         || (cp >= 0x115F && cp <= 0x1160)   // Hangul choseong/jungseong fillers
-         || (cp >= 0x17B4 && cp <= 0x17B5)   // Khmer inherent vowels
-         || (cp >= 0x180B && cp <= 0x180F)   // Mongolian variation selectors + FVS
-         || cp == 0x3164                     // Hangul filler
-         || cp == 0xFFA0                     // halfwidth Hangul filler
-         || (cp >= 0xFFF0 && cp <= 0xFFF8);  // unassigned, reserved ignorable
+  return (cp >= 0x200B && cp <= 0x200F)        // ZWSP, ZWNJ, ZWJ, LRM, RLM
+         || (cp >= 0x202A && cp <= 0x202E)     // bidi embedding / override
+         || (cp >= 0x2060 && cp <= 0x2065)     // word joiner, invisible operators
+         || (cp >= 0x206A && cp <= 0x206F)     // deprecated format characters
+         || cp == 0xFEFF                       // zero-width no-break space / BOM
+         || (cp >= 0xFE00 && cp <= 0xFE0F)     // variation selectors 1-16
+         || cp == 0x034F                       // combining grapheme joiner
+         || cp == 0x061C                       // Arabic letter mark
+         || (cp >= 0x115F && cp <= 0x1160)     // Hangul choseong/jungseong fillers
+         || (cp >= 0x17B4 && cp <= 0x17B5)     // Khmer inherent vowels
+         || (cp >= 0x180B && cp <= 0x180F)     // Mongolian variation selectors + FVS
+         || cp == 0x3164                       // Hangul filler
+         || cp == 0xFFA0                       // halfwidth Hangul filler
+         || (cp >= 0xFFF0 && cp <= 0xFFF8)     // unassigned, reserved ignorable
+         || (cp >= 0xE0000 && cp <= 0xE0FFF);  // tags, variation selectors 17-256 (after a kanji)
 }
 
 // Returns true for any combining mark relevant to Vietnamese NFC composition,

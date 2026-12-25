@@ -444,8 +444,7 @@ static bool isQuotationMark(const uint32_t cp) {
 }
 
 // Length in bytes of the Default_Ignorable UTF-8 sequence starting at s[i], or 0 if there
-// isn't one. Every BMP default-ignorable encodes as 2 bytes (U+034F, U+061C) or 3 bytes, so
-// only those two forms are decoded.
+// isn't one. They encode as 2 bytes (U+034F, U+061C), 3 bytes, or, from U+E0000 on, 4 bytes that start F3 A0.
 //
 // A sequence that runs past `len` returns 0 rather than matching on a prefix. characterData hands
 // consumeText whole sequences, so such a sequence is malformed text, and answering "not ignorable"
@@ -472,6 +471,12 @@ int defaultIgnorableLen(const char* s, const int i, const int len) {
     if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80) return 0;
     const uint32_t cp = ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
     return utf8IsDefaultIgnorable(cp) ? 3 : 0;
+  }
+
+  // U+E0000-E0FFF, all of them ignorable: F3 A0 80 80 to F3 A0 BF BF.
+  if (b0 == 0xF3 && i + 3 < len && static_cast<uint8_t>(s[i + 1]) == 0xA0 &&
+      (static_cast<uint8_t>(s[i + 2]) & 0xC0) == 0x80 && (static_cast<uint8_t>(s[i + 3]) & 0xC0) == 0x80) {
+    return 4;
   }
 
   return 0;

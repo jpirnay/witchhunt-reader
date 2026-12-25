@@ -234,9 +234,8 @@ None of these is visible in the test books. Each is a one-line note of the case 
   7.1, the table's third row).
 
 **Line breaking.**
-- Combining dakuten U+3099/U+309A, U+302A-302F and ideographic variation selectors U+E0100-E01EF can be split from
-  their base: `CjkLineBreak::boundaryAllowsBreak` keeps a mark with its base only as `utf8IsCombiningMark` defines one,
-  and those ranges are not in it. Rare: NFD kana, IVS texts.
+- Combining dakuten U+3099/U+309A and U+302A-302F can be split from their base: `CjkLineBreak::boundaryAllowsBreak`
+  keeps a mark with its base only as `utf8IsCombiningMark` defines one, and those ranges are not in it. Rare: NFD kana.
 - `utf8IsCjkBreakable` misses Ext D-I, the Compatibility Supplement, Katakana Phonetic Extensions, Enclosed CJK, CJK
   Compatibility and Bopomofo. Halfwidth ｡｢｣､ are not "unspaced", so a source newline after them stays a space. These
   are upstream's ranges; extending them departs from upstream.
