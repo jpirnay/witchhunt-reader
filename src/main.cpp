@@ -85,6 +85,7 @@
 #include "fontIds.h"
 #include "images/LoadingIcon.h"
 #include "network/OtaBootSwitch.h"
+#include "network/TcpDontFragment.h"
 #include "network/WifiFallback.h"
 #include "network/WifiJoinTally.h"
 #include "network/WifiJoinWatch.h"
@@ -1901,6 +1902,8 @@ void setup() {
     WiFi.onEvent(applyTxCap, ARDUINO_EVENT_WIFI_STA_START);
     WiFi.onEvent(applyTxCap, ARDUINO_EVENT_WIFI_AP_START);
   }
+  // Registered here for every join, like the cap above, rather than called at each place that joins a network.
+  TcpDontFragment::applyToEveryJoin();
   gpio_deep_sleep_hold_dis();  // Release deep sleep GPIO hold state from previous sleep cycle
   BootDiag::markPhase(BootPhase::HwInit);
 
