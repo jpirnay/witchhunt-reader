@@ -1165,7 +1165,9 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   // Deiniting esp_wifi under a worker job's open socket crashes so let's drain first.
   constexpr unsigned long AUTO_SYNC_PRESLEEP_DRAIN_MS = 3000;
   keepRadioUp = !KOReaderSyncWorker::drain(AUTO_SYNC_PRESLEEP_DRAIN_MS);
-  keepRadioUp = keepRadioUp || (KOReaderAutoSync::sleepPushEnabled() && activityManager.isReaderActivity());
+  // The reader pushes its position as it closes, and the push runs on behind the sleep screen (SleepActivity).
+  const bool pushesPosition = KOReaderAutoSync::sleepPushEnabled() && activityManager.isReaderActivity();
+  keepRadioUp = keepRadioUp || pushesPosition;
 #endif
   // Before the radio comes down, unless KOReader's sync worker still holds it, and once per sleep.
   bool sendEventsFromCleanBoot = false;
@@ -1204,12 +1206,22 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
       Storage.exists(SLEEP_FRAME_FILE)) {
     Storage.remove(SLEEP_FRAME_FILE);
   }
+#if CROSSPOINT_KOREADER_AUTOSYNC
+  // Up to 15 s in which the device looks asleep, so a press the wake gesture accepts wakes it, as from deep sleep, and
+  // calls the push off. The press was lost before: the input sampler is stopped, and deep sleep waits for the release.
+  if (pushesPosition) {
+    PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::getPowerWakeHoldDuration(),
+                      releasedThroughout(HalGPIO::powerPinPressed, [](const unsigned long ms) { delay(ms); }));
+  }
+#endif
   if (paintSleepScreen) {
     activityManager.goToSleep(fromTimeout);
     SleepPictureDrive::keepOverSleep();
   }
 
 #if CROSSPOINT_KOREADER_AUTOSYNC
+  const bool wokenDuringPush = pushesPosition && PowerWatch::awaitVerdict();
+  PowerWatch::stop();
   if (!KOReaderSyncWorker::isBusy() && WiFi.getMode() != WIFI_MODE_NULL) {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
@@ -1224,6 +1236,16 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   if (isQuickResumeSleep && paintSleepScreen) {
     saveSleepFrameBuffer();
   }
+
+#if CROSSPOINT_KOREADER_AUTOSYNC
+  // Everything the wake reads is saved by now. A plain restart, as wakeFromSleepEvents() makes, but with the radio left
+  // alone where the push still runs: taking it down under an open socket crashes.
+  if (wokenDuringPush) {
+    LOG_INF("MAIN", "power press (%s) during the position push: waking",
+            HalGPIO::wakeVerdictName(PowerWatch::verdict()));
+    restartKeepingFlashArea();
+  }
+#endif
 
   // The screen is up and the reader closed (its reader.exit queued): the queue goes from a clean boot, which restarts
   // into this function to finish the sleep.

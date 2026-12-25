@@ -8,8 +8,10 @@
 #include <JsonFile.h>
 #include <JsonText.h>
 #include <Logging.h>
+#include <PowerWatch.h>
 #include <esp_heap_caps.h>
 
+#include <atomic>
 #include <utility>
 
 #include "BleRadio.h"
@@ -45,6 +47,20 @@ KOReaderSyncJob buildSilentPushJob(const std::string& epubPath, const KOReaderPo
 }
 
 KOReaderSyncJob pendingSleepPush;
+
+// Set by the sleeping task once a power press was accepted, asked by the worker's (KOReaderSyncJob::cancelled). Not
+// PowerWatch::accepted() itself, which only one task may ask when its timer could not start.
+std::atomic<bool> sleepPushCalledOff{false};
+
+// Whether a power press ended the wait for the push `seq` (0: not posted yet). Gives a running one a moment to end.
+bool callOffSleepPush(const uint64_t seq) {
+  if (!PowerWatch::accepted()) return false;
+  sleepPushCalledOff.store(true, std::memory_order_relaxed);
+  const bool ended = seq == 0 || KOReaderSyncWorker::waitFor(seq, KOReaderAutoSync::SLEEP_PUSH_CALL_OFF_MS);
+  LOG_INF("AutoSync", "Power press: sleep push called off%s; the position goes at the next boundary",
+          ended ? "" : ", still running");
+  return true;
+}
 
 }  // namespace
 
@@ -244,6 +260,8 @@ bool KOReaderAutoSync::stashSleepPush(const std::string& epubPath, const KOReade
     return false;
   }
   job.connectTimeoutMs = SLEEP_PUSH_CONNECT_TIMEOUT_MS;
+  sleepPushCalledOff.store(false, std::memory_order_relaxed);
+  job.cancelled = [] { return sleepPushCalledOff.load(std::memory_order_relaxed); };
   pendingSleepPush = std::move(job);
   return true;
 }
@@ -273,7 +291,8 @@ void KOReaderAutoSync::joinStashedSleepPush(const uint64_t postedSeq) {
 
     LOG_DBG("AutoSync", "Retrying deferred sleep push on the join tail");
     const unsigned long start = millis();
-    KOReaderSyncWorker::drain(budget);
+    KOReaderSyncWorker::drain(budget, PowerWatch::accepted);
+    if (callOffSleepPush(0)) return;
     const bool posted = KOReaderSyncWorker::post(std::move(pendingSleepPush), &seq);
 
     pendingSleepPush = KOReaderSyncJob{};
@@ -285,7 +304,8 @@ void KOReaderAutoSync::joinStashedSleepPush(const uint64_t postedSeq) {
     const unsigned long elapsed = millis() - start;
     budget = elapsed < budget ? budget - elapsed : 0;
   }
-  if (!KOReaderSyncWorker::waitFor(seq, budget)) {
+  if (!KOReaderSyncWorker::waitFor(seq, budget, PowerWatch::accepted)) {
+    if (callOffSleepPush(seq)) return;
     LOG_DBG("AutoSync", "Sleep push still running at the join deadline; deferring to the next boundary");
     AUTOSYNC_STATE.markSyncFailed();
     return;

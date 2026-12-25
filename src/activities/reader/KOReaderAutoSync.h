@@ -67,6 +67,8 @@ class KOReaderAutoSync {
  public:
   static constexpr unsigned long SLEEP_PUSH_CONNECT_TIMEOUT_MS = 6000;
   static constexpr unsigned long SLEEP_PUSH_JOIN_TIMEOUT_MS = 15000;
+  // How long a push that a power press called off may take to end. After that the restart comes over it.
+  static constexpr unsigned long SLEEP_PUSH_CALL_OFF_MS = 1500;
 
   static constexpr unsigned long MIN_INTERVAL_PUSH_GAP_MS = 60 * 1000;
 
@@ -89,6 +91,8 @@ class KOReaderAutoSync {
   static bool stashSleepPush(const std::string& epubPath, const KOReaderPosition& localKoPos, int spine, int page,
                              const std::string& title = "", const std::string& authors = "");
   static uint64_t pushStashedSleepPushAsync();
+  // Waits for the push, unless a power press seen by PowerWatch calls it off: enterDeepSleep() then wakes instead of
+  // sleeping. The position stays pending, for the next sleep.
   static void joinStashedSleepPush(uint64_t seq);
 };
 
