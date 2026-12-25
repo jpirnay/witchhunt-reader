@@ -2,6 +2,7 @@
 // file goes through: the device's file browser, the web file manager and WebDAV. On the in-memory card of
 // stubs/HalStorage.h, with the real BookCache.
 
+#include <Arduino.h>
 #include <gtest/gtest.h>
 
 #include <string>
@@ -95,6 +96,52 @@ TEST_F(BookCacheReset, OtherFilesTouchNothing) {
   for (const char* name : {"progress.bin", "bookmarks.bin", "index.bin", "cover.bmp", "thumb_240.bmp"}) {
     EXPECT_TRUE(has(dir, name)) << name;
   }
+}
+
+// A folder deleted with what is in it: each book in it loses its cache as one deleted by itself does.
+TEST_F(BookCacheReset, ADeletedFolderTakesTheCachesOfItsBooks) {
+  const std::string top = book("/Books/Old/novel.epub");
+  const std::string deep = book("/Books/Old/Series/One/notes.txt");
+  const std::string beside = book("/Books/kept.epub");
+  Storage.put("/Books/Old/.DS_Store", "hidden");
+  Storage.putFolder("/Books/Old/Empty");
+
+  EXPECT_EQ(removeFolderWithBookCaches("/Books/Old"), FolderWalk::Removal::Done);
+  EXPECT_FALSE(Storage.exists("/Books/Old"));
+  EXPECT_FALSE(Storage.exists(top.c_str()));
+  EXPECT_FALSE(Storage.exists(deep.c_str()));
+  EXPECT_TRUE(Storage.exists("/Books/kept.epub"));
+  EXPECT_TRUE(has(beside, "progress.bin"));
+}
+
+// The web server gives it a time to work in and answers between two calls.
+TEST_F(BookCacheReset, AFolderIsRemovedInAsManyCallsAsItsTimeAllows) {
+  std::vector<std::string> caches;
+  for (const char* path : {"/Books/Old/a.epub", "/Books/Old/b.epub", "/Books/Old/In/c.epub", "/Books/Old/In/d.epub"}) {
+    caches.push_back(book(path));
+  }
+  const host_clock::Ticking clock(100);  // each look at the clock takes 100 ms
+
+  int calls = 1;
+  while (removeFolderWithBookCaches("/Books/Old", 100) == FolderWalk::Removal::More) {
+    ASSERT_TRUE(Storage.exists("/Books/Old"));
+    ASSERT_LT(++calls, 20);
+  }
+  EXPECT_EQ(calls, 5);  // a book each, then the empty folders
+  EXPECT_FALSE(Storage.exists("/Books/Old"));
+  for (const std::string& cache : caches) EXPECT_FALSE(Storage.exists(cache.c_str())) << cache;
+}
+
+// What could not be removed keeps what the reader knows about it.
+TEST_F(BookCacheReset, ABookLeftBehindKeepsItsCache) {
+  const std::string gone = book("/Books/Old/a.epub");
+  const std::string left = book("/Books/Old/Locked/b.epub");
+  Storage.failOpen("/Books/Old/Locked");
+
+  EXPECT_EQ(removeFolderWithBookCaches("/Books/Old"), FolderWalk::Removal::Failed);
+  EXPECT_FALSE(Storage.exists(gone.c_str()));
+  EXPECT_TRUE(Storage.exists("/Books/Old/Locked/b.epub"));
+  EXPECT_TRUE(has(left, "progress.bin"));
 }
 
 }  // namespace

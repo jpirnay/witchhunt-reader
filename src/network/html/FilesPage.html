@@ -1395,6 +1395,12 @@
       word-break: break-all;
     }
 
+    .delete-item-holds {
+      margin-left: 26px;
+      font-size: 0.9em;
+      color: var(--text-muted);
+    }
+
     .delete-btn-confirm {
       background-color: var(--danger);
       color: #fff;
@@ -1409,6 +1415,11 @@
 
     .delete-btn-confirm:hover {
       background-color: var(--danger-hover);
+    }
+
+    .delete-btn-confirm:disabled {
+      opacity: 0.6;
+      cursor: default;
     }
 
     .delete-btn-cancel {
@@ -2097,8 +2108,9 @@
         <p class="delete-warning">⚠️ This action cannot be undone!</p>
         <p class="file-info">Are you sure you want to delete the following item(s)?</p>
         <div id="deleteItemList" style="max-height:240px; overflow:auto; margin-bottom:10px;"></div>
-        <button class="delete-btn-confirm" onclick="confirmDelete()">Delete</button>
-        <button class="delete-btn-cancel" onclick="closeDeleteModal()">Cancel</button>
+        <p class="delete-warning" id="deleteFolderWarning" hidden>⚠️ A folder is deleted with everything in it: all its files and subfolders, hidden ones too.</p>
+        <button class="delete-btn-confirm" id="deleteConfirmBtn" onclick="confirmDelete()">Delete</button>
+        <button class="delete-btn-cancel" id="deleteCancelBtn" onclick="closeDeleteModal()">Cancel</button>
       </div>
     </div>
   </div>
@@ -3769,55 +3781,139 @@
       openDeleteModalForItems([{ name: name, path: path, isFolder: !!isFolder }]);
     }
 
-    let deleteItemsGlobal = [];
+    // What the dialog asks about: { name, path, isFolder, holds }. `holds` of a folder says what is in it, '' when its
+    // listing is empty, and is null until the reader has answered.
+    let deleteItems = [];
+    let deleteRunning = false;
+    let deleteStopped = false;
+    let deleteChanged = false;  // something is gone that the list behind the dialog still shows
 
     function openDeleteModalForItems(items) {
-      deleteItemsGlobal = items;
+      deleteChanged = false;
+      deleteItems = items.map(it => ({
+        ...it,
+        path: it.path.startsWith('/') ? it.path : '/' + it.path,
+        holds: it.isFolder ? null : ''
+      }));
+      renderDeleteModal();
+      document.getElementById('deleteModal').classList.add('open');
+      lookIntoDeleteFolders(deleteItems);
+    }
+
+    // One folder at a time - the reader serves one connection at a time.
+    async function lookIntoDeleteFolders(items) {
+      for (const it of items) {
+        if (!it.isFolder) continue;
+        const holds = await describeFolder(it.path);
+        if (items !== deleteItems) return;  // the dialog was closed meanwhile, or asks about something else
+        it.holds = holds;
+        renderDeleteModal();
+      }
+    }
+
+    // The folder's own listing, not the tree below it: that would take a request for every subfolder.
+    async function describeFolder(path) {
+      try {
+        const res = await fetch('/api/files?path=' + encodeURIComponent(path));
+        if (!res.ok) throw new Error('the reader answered ' + res.status);
+        const entries = await res.json();
+        const folders = entries.filter(e => e.isDirectory).length;
+        const files = entries.length - folders;
+        const parts = [];
+        if (folders) parts.push(folders + (folders === 1 ? ' folder' : ' folders'));
+        if (files) parts.push(files + (files === 1 ? ' file' : ' files'));
+        return parts.join(' and ');
+      } catch (e) {
+        return 'something that could not be listed';
+      }
+    }
+
+    function renderDeleteModal() {
       const listEl = document.getElementById('deleteItemList');
       listEl.innerHTML = '';
-      items.forEach(it => {
+      deleteItems.forEach(it => {
         const div = document.createElement('div');
         div.style.marginBottom = '6px';
         div.textContent = (it.isFolder ? '📁 ' : '📄 ') + it.path;
+        if (it.isFolder) {
+          const holds = document.createElement('div');
+          holds.className = 'delete-item-holds';
+          holds.textContent = it.holds === null ? 'Looking inside…' : it.holds ? 'Holds ' + it.holds : 'Empty';
+          div.appendChild(holds);
+        }
         listEl.appendChild(div);
       });
-      document.getElementById('deleteModal').classList.add('open');
+      const full = deleteItems.some(it => it.holds);
+      document.getElementById('deleteFolderWarning').hidden = !full;
+      const confirmBtn = document.getElementById('deleteConfirmBtn');
+      confirmBtn.disabled = deleteRunning || deleteItems.some(it => it.holds === null);
+      confirmBtn.textContent = deleteRunning ? 'Deleting…' : full ? 'Delete everything' : 'Delete';
+      document.getElementById('deleteCancelBtn').textContent = deleteRunning ? 'Stop' : 'Cancel';
     }
 
     function closeDeleteModal() {
+      if (deleteRunning) {
+        deleteStopped = true;  // confirmDelete() ends after the reader's current answer
+        return;
+      }
+      deleteItems = [];
       document.getElementById('deleteModal').classList.remove('open');
+      if (deleteChanged) window.location.reload();
     }
 
-    function confirmDelete() {
-      if (!deleteItemsGlobal || deleteItemsGlobal.length === 0) {
+    function postDelete(body) {
+      return fetch('/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body
+      });
+    }
+
+    async function confirmDelete() {
+      if (deleteRunning || deleteItems.some(it => it.holds === null)) return;
+      if (deleteItems.length === 0) {
         closeDeleteModal();
         return;
       }
 
-      const paths = deleteItemsGlobal.map(it => {
-        // Ensure path starts with /
-        let p = it.path;
-        if (!p.startsWith('/')) p = '/' + p;
-        return p;
-      });
-
-      const body = 'paths=' + encodeURIComponent(JSON.stringify(paths));
-      fetch('/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: body
-      }).then(async res => {
-        if (res.ok) {
-          window.location.reload();
-        } else {
-          const text = await res.text();
-          alert('Failed to delete: ' + text);
-          closeDeleteModal();
+      deleteRunning = true;
+      deleteStopped = false;
+      renderDeleteModal();
+      const failed = [];
+      const askAgain = [];  // folders that looked empty: the listing leaves hidden files out
+      try {
+        const files = deleteItems.filter(it => !it.isFolder).map(it => it.path);
+        if (files.length > 0) {
+          const res = await postDelete('paths=' + encodeURIComponent(JSON.stringify(files)));
+          if (!res.ok) failed.push(await res.text());
         }
-      }).catch(() => {
-        alert('Failed to delete - network error');
-        closeDeleteModal();
-      });
+        for (const it of deleteItems.filter(it => it.isFolder)) {
+          let res = null;
+          // 202: the reader has deleted for a while and there is more to delete.
+          while (!deleteStopped && (res === null || res.status === 202)) {
+            res = await postDelete('path=' + encodeURIComponent(it.path) + (it.holds ? '&recursive=1' : ''));
+          }
+          if (deleteStopped) break;
+          if (res.ok) continue;
+          const text = await res.text();
+          if (!it.holds && text.includes('(folder not empty)')) {
+            askAgain.push({ ...it, holds: 'only hidden files' });
+          } else {
+            failed.push(text);
+          }
+        }
+      } catch (e) {
+        failed.push('Network error. Some of it may be deleted already.');
+      }
+      deleteRunning = false;
+      deleteChanged = true;
+      if (failed.length > 0) alert('Failed to delete: ' + failed.join('\n'));
+      if (askAgain.length > 0 && !deleteStopped) {
+        deleteItems = askAgain;
+        renderDeleteModal();
+        return;
+      }
+      closeDeleteModal();
     }
 
     // Helper to clear image picker state

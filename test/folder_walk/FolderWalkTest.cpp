@@ -4,6 +4,9 @@
 #include <FolderWalk.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -115,6 +118,103 @@ TEST_F(FolderWalkTest, AnEmptyFolderHandsOverNothing) {
 
   EXPECT_TRUE(walk(root_, &ok).empty());
   EXPECT_TRUE(ok);
+}
+
+// FolderWalk::removeTree(): a folder and everything below it, in as many calls as its visitor asks for.
+class FolderRemoveTest : public FolderWalkTest {
+ protected:
+  struct Run {
+    std::vector<std::string> removed;
+    size_t stopAfter = SIZE_MAX;  // files, counted per call
+    size_t inCall = 0;
+    bool goneWhenTold = true;  // each file was off the card by the time it was handed over
+  };
+
+  // Deletes for real, on this computer: only ever below the test's own folder.
+  FolderWalk::Removal remove(const std::string& rel, Run& run) const {
+    if (rel.empty() || rel.front() == '/' || rel.find("..") != std::string::npos || root_.size() < 10) std::abort();
+    run.inCall = 0;
+    return FolderWalk::removeTree(
+        root_ + "/" + rel,
+        [](const std::string& path, void* ctx) {
+          auto& r = *static_cast<Run*>(ctx);
+          r.removed.push_back(path);
+          r.goneWhenTold = r.goneWhenTold && !fs::exists(path);
+          return ++r.inCall < r.stopAfter;
+        },
+        &run);
+  }
+  bool there(const std::string& rel) const { return fs::exists(fs::path(root_) / rel); }
+  static std::vector<std::string> sorted(std::vector<std::string> paths) {
+    std::sort(paths.begin(), paths.end());
+    return paths;
+  }
+};
+
+TEST_F(FolderRemoveTest, AFolderGoesWithEverythingInItAndEachFileIsHandedOver) {
+  const std::vector<std::string> files = {file("gone/a.epub"), file("gone/b/c/deep.epub"), file("gone/b/z.txt"),
+                                          file("gone/.hidden"), file("gone/z.epub")};
+  folder("gone/empty/too");
+  file("kept.epub");
+  file("gone too/kept.epub");  // a neighbour whose name begins alike
+
+  Run run;
+  EXPECT_EQ(remove("gone", run), FolderWalk::Removal::Done);
+  EXPECT_EQ(sorted(run.removed), sorted(files));
+  EXPECT_TRUE(run.goneWhenTold);
+  EXPECT_FALSE(there("gone"));
+  EXPECT_TRUE(there("kept.epub"));
+  EXPECT_TRUE(there("gone too/kept.epub"));
+}
+
+TEST_F(FolderRemoveTest, AnEmptyFolderGoes) {
+  folder("gone");
+
+  Run run;
+  EXPECT_EQ(remove("gone", run), FolderWalk::Removal::Done);
+  EXPECT_TRUE(run.removed.empty());
+  EXPECT_FALSE(there("gone"));
+}
+
+// The web server answers between two calls: a visitor that has had enough stops the removal, and the
+// next call goes on with what is left.
+TEST_F(FolderRemoveTest, AStoppedRemovalIsFinishedByFurtherCalls) {
+  std::vector<std::string> files;
+  for (int i = 0; i < 20; ++i) {
+    char rel[32];
+    snprintf(rel, sizeof(rel), "gone/Author %02d/book.epub", i);
+    files.push_back(file(rel));
+  }
+
+  Run run;
+  run.stopAfter = 3;
+  int calls = 1;
+  while (remove("gone", run) == FolderWalk::Removal::More) {
+    ASSERT_TRUE(there("gone"));
+    ASSERT_LT(++calls, 100);
+  }
+  EXPECT_EQ(calls, 7);  // six that stop after three files, then the last two files and the folder
+  EXPECT_EQ(sorted(run.removed), sorted(files));
+  EXPECT_FALSE(there("gone"));
+}
+
+TEST_F(FolderRemoveTest, AFolderGivenWithATrailingSlashGivesPlainPaths) {
+  const std::string book = file("gone/sub/book.epub");
+
+  Run run;
+  EXPECT_EQ(remove("gone/", run), FolderWalk::Removal::Done);
+  EXPECT_EQ(run.removed, std::vector<std::string>{book});
+  EXPECT_FALSE(there("gone"));
+}
+
+TEST_F(FolderRemoveTest, AnythingButAFolderIsRefusedAndStays) {
+  file("book.epub");
+
+  Run run;
+  EXPECT_EQ(remove("book.epub", run), FolderWalk::Removal::Failed);
+  EXPECT_TRUE(there("book.epub"));
+  EXPECT_EQ(remove("missing", run), FolderWalk::Removal::Failed);
+  EXPECT_TRUE(run.removed.empty());
 }
 
 }  // namespace
