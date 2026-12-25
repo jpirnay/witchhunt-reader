@@ -321,6 +321,22 @@ TEST(TableColumnReaderTest, EndsAWordWhereTheLayoutMayBreakIt) {
   EXPECT_EQ(column("\xE6\x97\xA5", "\xE6\x97\xA5\xE6\x9C\xAC") + "p0", shown(word("\xE6\x97\xA5\xE6\x9C\xAC")));
 }
 
+TEST(TableColumnReaderTest, MeasuresEachLetterInTheWeightItIsSetIn) {
+  // Bold that ends with the word, as a Markdown table's header has it: the word is still open when its tag closes.
+  const auto word = [](const std::string& cell) {
+    return static_cast<int>(read("<table><tr><td>" + cell + "</td></tr></table>").needs.of[0].word);
+  };
+  const int bold = widthOf("Ounces", EpdFontFamily::BOLD);
+  ASSERT_GT(bold, widthOf("Ounces"));
+  EXPECT_EQ(bold, word("<b>Ounces</b>"));
+  EXPECT_EQ(bold, word("<strong>Ounces</strong> a"));
+  EXPECT_EQ(bold, word("<h3>Ounces</h3>"));
+  EXPECT_EQ(bold, word("<b><b>Oun</b>ces</b>"));
+  // Within a word, either way round.
+  EXPECT_EQ(widthOf("Oun", EpdFontFamily::BOLD) + widthOf("ces"), word("<b>Oun</b>ces"));
+  EXPECT_EQ(widthOf("Oun") + widthOf("ces", EpdFontFamily::BOLD), word("Oun<b>ces</b>"));
+}
+
 TEST(TableColumnReaderTest, MeasuresAWordLongerThanItsBuffer) {
   const std::string word(200, 'n');
   EXPECT_EQ(column(word, word) + "p0", shown(read("<table><tr><td>" + word + "</td></tr></table>", 512, 5000).needs));

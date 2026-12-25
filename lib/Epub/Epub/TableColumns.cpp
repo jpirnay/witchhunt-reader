@@ -269,7 +269,7 @@ void TableColumnReader::onStart(void* self, const char* name, const char** /*att
   } else if (strcmp(name, "code") == 0) {
     r.wordWidth_ += r.codePad_;  // of the word it opens before
   }
-  if (isBold(name)) ++r.bold_;
+  if (isBold(name)) r.setBold(r.bold_ + 1);
 }
 
 void TableColumnReader::onEnd(void* self, const char* name) {
@@ -289,7 +289,7 @@ void TableColumnReader::onEnd(void* self, const char* name) {
   } else if (strcmp(name, "code") == 0) {
     r.wordWidth_ += r.codePad_;
   }
-  if (isBold(name) && r.bold_ > 0) --r.bold_;
+  if (isBold(name) && r.bold_ > 0) r.setBold(r.bold_ - 1);
 }
 
 void TableColumnReader::onEntity(void* self, const char* text, const int size) {
@@ -351,6 +351,12 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   wordBytes_ = static_cast<uint8_t>(wordBytes_ + size);
   last_ = codepoint;
   digit_ = digit_ || (codepoint >= '0' && codepoint <= '9');
+}
+
+void TableColumnReader::setBold(const int open) {
+  // The letters before the tag are in the weight they were read in: a word is still open where its </b> stands.
+  if ((open > 0) != (bold_ > 0)) measurePiece();
+  bold_ = open;
 }
 
 void TableColumnReader::measurePiece() {

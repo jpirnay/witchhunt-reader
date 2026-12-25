@@ -41,7 +41,8 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 150;  // v150: a table cell stands where the book aligns it;
+constexpr uint8_t SECTION_FILE_VERSION = 151;  // v151: a table's column has room for a bold word;
+                                               // v150: a table cell stands where the book aligns it;
                                                // v149: a chapter's tags and attributes are read in either case;
                                                // v148: text-align is inherited, and a paragraph below a rule or a
                                                // table takes no alignment, size or indent from the block before;
