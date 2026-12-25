@@ -85,8 +85,12 @@ class HttpDownloader {
     std::unique_ptr<Impl> impl_;
   };
 
+  /** The longest answer fetchUrl() collects in a string. A five-day forecast took 2.2 KB (2026-12-25). */
+  static constexpr size_t MAX_TEXT_BYTES = 64 * 1024;
+
   /**
-   * Fetch text content from a URL with optional credentials.
+   * Fetch text content from a URL with optional credentials. False also for an answer over MAX_TEXT_BYTES, or one the
+   * heap has no block for.
    */
   static bool fetchUrl(const std::string& url, std::string& outContent, const std::string& username = "",
                        const std::string& password = "", TlsPolicy tls = TlsPolicy::VerifiedThenUnverified);

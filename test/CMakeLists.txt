@@ -201,6 +201,7 @@ add_custom_target(i18n_generated DEPENDS ${I18N_GENERATED_KEYS} ${I18N_GENERATED
 add_subdirectory(${REPO_ROOT}/lib/SaxParser ${CMAKE_CURRENT_BINARY_DIR}/SaxParser)
 
 add_subdirectory(buffered_io)
+add_subdirectory(bounded_text)
 add_subdirectory(cache_cipher)
 add_subdirectory(natural_sort)
 add_subdirectory(home_clock_cadence)
