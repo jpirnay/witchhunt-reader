@@ -17,6 +17,8 @@
 #include "WebDAVHandler.h"
 #include "WebServer.h"
 
+extern std::vector<std::pair<std::string, std::string>> bookMoves;  // stubs/BookRelocation.cpp
+
 namespace {
 
 std::string& streamed() {
@@ -390,6 +392,41 @@ TEST_F(WebDAVHandlerTest, PlusInANameIsAPlus) {
 TEST_F(WebDAVHandlerTest, PlusInADestinationIsAPlus) {
   EXPECT_EQ(request(HTTP_MOVE, "/Books/novel.epub", nullptr, "http://reader.local/Books/A+B.epub").code, 201);
   EXPECT_EQ(Storage.content("/Books/A+B.epub"), "novel bytes");
+}
+
+// ── MOVE to another letter case ─────────────────────────────────────────────
+
+// "novel.epub" and "Novel.epub" are one name to FAT, so nothing can be renamed onto the other spelling: the MOVE
+// answered that the file is there already, and the card kept the old one.
+TEST_F(WebDAVHandlerTest, MoveToAnotherLetterCaseRenamesTheFile) {
+  bookMoves.clear();
+  server.setHeader("Overwrite", "F");  // it replaces nothing
+  EXPECT_EQ(request(HTTP_MOVE, "/Books/novel.epub", nullptr, "http://reader.local/Books/Novel.epub").code, 201);
+  EXPECT_EQ(Storage.content("/Books/Novel.epub"), "novel bytes");
+  const WebServer& listing = request(HTTP_PROPFIND, "/Books", "1");
+  EXPECT_TRUE(lists(listing, "/Books/Novel.epub"));
+  EXPECT_FALSE(lists(listing, "/Books/novel.epub"));
+  // The reader's state is kept under the path as it is spelled.
+  ASSERT_EQ(bookMoves.size(), 1u);
+  EXPECT_EQ(bookMoves[0], std::make_pair(std::string("/Books/novel.epub"), std::string("/Books/Novel.epub")));
+}
+
+TEST_F(WebDAVHandlerTest, MoveToAnotherLetterCaseRenamesAFolder) {
+  bookMoves.clear();
+  EXPECT_EQ(request(HTTP_MOVE, "/Books", nullptr, "http://reader.local/BOOKS").code, 201);
+  EXPECT_EQ(Storage.content("/BOOKS/novel.epub"), "novel bytes");
+  EXPECT_TRUE(lists(request(HTTP_PROPFIND, "/", "1"), "/BOOKS/"));
+  EXPECT_EQ(bookMoves.size(), 1u);
+}
+
+// The same file by a path that gives it no other name: a folder spelled another way, or a dot FAT leaves out.
+TEST_F(WebDAVHandlerTest, MoveToTheSameNameByAnotherPathChangesNothing) {
+  bookMoves.clear();
+  for (const char* destination : {"/books/Novel.epub", "/Books/novel.epub."}) {
+    EXPECT_EQ(request(HTTP_MOVE, "/Books/novel.epub", nullptr, destination).code, 204) << destination;
+  }
+  EXPECT_TRUE(lists(request(HTTP_PROPFIND, "/Books", "1"), "/Books/novel.epub"));
+  EXPECT_TRUE(bookMoves.empty());
 }
 
 // ── MOVE of a folder ────────────────────────────────────────────────────────

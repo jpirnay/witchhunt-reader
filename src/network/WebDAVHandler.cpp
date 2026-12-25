@@ -1,6 +1,7 @@
 #include "WebDAVHandler.h"
 
 #include <FileReplace.h>
+#include <FileRespell.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <HalSystem.h>  // feedWatchdog()
@@ -603,6 +604,17 @@ void WebDAVHandler::handleMove(WebServer& s) {
 
   if (!Storage.exists(srcPath.c_str())) {
     s.send(404, "text/plain", "Source not found");
+    return;
+  }
+
+  // Another letter case is a new name for the same file. It replaces nothing, so Overwrite does not matter.
+  if (FileRespell::isRespelling(srcPath.c_str(), dstPath.c_str())) {
+    if (!FileRespell::respell(srcPath.c_str(), dstPath.c_str())) {
+      s.send(500, "text/plain", "Move failed");
+      return;
+    }
+    BookRelocation::moved(srcPath.c_str(), dstPath.c_str());
+    s.send(201);
     return;
   }
 
