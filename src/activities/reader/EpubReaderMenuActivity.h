@@ -8,6 +8,7 @@
 
 #include "../TabbedUiListActivity.h"
 #include "BookReaderSettings.h"
+#include "ProfileRow.h"
 #include "ReaderFontSizes.h"
 #include "activities/settings/SettingInfo.h"
 #include "components/UITheme.h"
@@ -131,6 +132,7 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
   // The row shows Off / On, what the page does; the book's override, and the one it opened with, travel behind it
   // (see OnOffOverride).
   int8_t openedBionicReadingOverride = -1;
+  ProfileRow profileRow{pending, &openedBionicReadingOverride};
 
   std::string title = "Reader Menu";
   // Empty for a place the table of contents does not name. A compact panel has no room for the line.

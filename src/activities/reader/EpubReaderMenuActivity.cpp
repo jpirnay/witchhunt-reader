@@ -105,7 +105,7 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
   auto& settingsItems = tabMenuItems[static_cast<size_t>(MenuTab::Settings)];
   auto& toolsItems = tabMenuItems[static_cast<size_t>(MenuTab::Tools)];
   navigationItems.reserve(8);
-  settingsItems.reserve(13);
+  settingsItems.reserve(17);
   toolsItems.reserve(8);
 
   visibleTabs[visibleTabCount++] = MenuTab::Navigation;
@@ -135,6 +135,8 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
   // the picker, which is more useful than hiding the feature from the person
   // who has not found the setting yet.
   navigationItems.push_back(SettingInfo::Action(StrId::STR_DICTIONARY, SettingAction::None));
+
+  settingsItems.push_back(profileRow.item());
 
   auto* self = this;
   // Orientation: straightforward 0-3 cycle

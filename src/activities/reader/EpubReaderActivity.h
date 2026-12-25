@@ -1309,6 +1309,10 @@ class EpubReaderActivity final : public Activity {
   // the change reopens the book (Publisher Fonts it has not examined yet): this reader is on its way out, so the
   // caller does nothing more with it.
   bool applyBookReaderOverrides(BookReaderOverrides next);
+  // The same with the book's profile looked up already.
+  bool applyBookReaderSettings(BookReaderSettings after);
+  // The "Next profile" action: picks it and names it on the screen.
+  void pickNextProfile();
   void openReaderMenu();
   // The reader bars over the page: Confirm, a centre tap and a status-bar tap open them; a key bound to the reader
   // menu still opens the full menu, which the bars reach through More. Drawn by the reader itself, which lays the page

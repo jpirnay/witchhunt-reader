@@ -286,6 +286,7 @@ Reply: one line, `STATE:` followed by `key=value` pairs.
 | `spec`, `span`, `match` | the dictionary's word screen | what the search found for the word under the cursor: `unknown`, `found` or `missing`; how many words the found headword covers (more than 1 only on CJK text); the headword (the longest, on CJK text) |
 | `popup`, `popup_ms` | when a popup is up | its text, and how long ago it was drawn |
 | `book`, `spine`, `page` | EPUB reader, which reads TXT and Markdown too | the file, spine item `n/count`, page within that spine item `n/count`; both count from 1 |
+| `profile` | EPUB reader | the id of the reading profile the book is read with, `0` without one |
 | `font`, `font_pt` | EPUB reader | the font family and point size the book is set in |
 | `chapter`, `chapter_page`, `percent` | EPUB reader | what the status bar shows: the TOC chapter title, the page within the whole chapter, which can span several spine items (`~` when the total is still an estimate), the book percentage |
 | `flow`, `progression`, `input_progression` | EPUB reader, with a section open | how the section on screen runs and which way its pages turn: `horizontal` or `vertical-rl`; `ltr` or `rtl`; `input_progression` is the direction the buttons, taps and bar use, which equals `progression` once the section's first build pass or page has been drawn (while a cold section's "Indexing" popup is up, about 1 s, it still holds the previous section's direction, or `ltr` in a book just opened) |
@@ -295,7 +296,7 @@ Reply: one line, `STATE:` followed by `key=value` pairs.
 | `heap`, `minheap`, `maxblock` | always | free heap, the lowest it has been since boot, and the largest free block, in bytes. `heap` and `minheap` count internal RAM only (`ESP.getFreeHeap()`, `ESP.getMinFreeHeap()`); a dip between two `STATE`s shows in `minheap` alone; on a PSRAM board `maxblock` is a PSRAM block |
 | `imaxblock` | PSRAM boards | the largest free block of internal RAM, the pool a Wi-Fi session narrows (`wifi_session::end()`) |
 
-Everything but `activity`, `stack`, `boot`, `book`, `spine`, `page` and the reader bars' `bars`, `focus`, `tab`, `panel`,
+Everything but `activity`, `stack`, `boot`, `book`, `spine`, `page`, `profile` and the reader bars' `bars`, `focus`, `tab`, `panel`,
 `row` and `starred` needs the full API. A popup counts as
 on screen until the screen is redrawn (the dictionary's "Not found" is up for 1.5 s). Lists report the row of the list drawn last on the current screen. Screens that draw their
 own lists without the shared list code (a few older pickers) report no `sel`.

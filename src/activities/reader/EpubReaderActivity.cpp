@@ -94,6 +94,8 @@
 #include "ReaderImageMode.h"
 #include "ReaderLayoutControls.h"
 #include "ReaderUtils.h"
+#include "ReadingProfileChoice.h"
+#include "ReadingProfiles.h"
 #include "ReadingSessionTracker.h"
 #include "ReadingStats.h"
 #include "RecentBooksStore.h"
@@ -4044,18 +4046,34 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next) {
     return false;
   }
 
+  // An unchanged pick keeps the profile the book is read with: nothing to read from the card.
+  BookReaderSettings after;
+  if (next.profileOverride == settings_.own.profileOverride) {
+    after = settings_;
+    after.own = std::move(next);
+  } else {
+    after = bookReaderSettings(std::move(next));
+  }
+  return applyBookReaderSettings(std::move(after));
+}
+
+bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
+  if (!epub) {
+    return false;
+  }
+
   // What is only drawn (guide dots, darkness, images in black and white) must not fall through to the section
   // relayout below.
-  BookReaderSettings after = settings_;
-  after.own = next;
   const bool layoutUnchanged = sameLayout(settings_, after);
   const auto textDarkness = static_cast<uint8_t>(after.value(Field::TextDarkness));
   const bool darknessChanged = textDarkness != getEffectiveTextDarkness();
   const bool stylesSwitchedOn = !getEffectiveEmbeddedStyle() && after.value(Field::EmbeddedStyle) != 0;
 
-  // A copy, not a move: an unchanged SD family name stays in its buffer, which the render task may be reading (no
-  // RenderLock is held here).
-  settings_.own = next;
+  {
+    // The render task reads the font names in there.
+    RenderLock lock(*this);
+    settings_ = std::move(after);
+  }
   RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
   if (darknessChanged) renderer.setTextDarkness(textDarkness);
 
@@ -4066,6 +4084,25 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next) {
   }
 
   return relayoutWithChangedSettings(stylesSwitchedOn);
+}
+
+void EpubReaderActivity::pickNextProfile() {
+  if (!epub) return;
+  const ReadingProfiles profiles = ReadingProfiles::load();
+  if (profiles.all().empty()) {
+    ToggleNotice::showMessage(tr(STR_NO_READING_PROFILES), /*afterFrame=*/false);
+    return;
+  }
+  const int8_t choice = nextChoice(settings_, profiles);
+  const ReadingProfile* const picked = choice > 0 ? profiles.find(static_cast<uint8_t>(choice)) : nullptr;
+  // A name has up to ReadingProfiles::kMaxNameBytes, and the label before it is translated.
+  char notice[96];
+  snprintf(notice, sizeof(notice), "%s: %s", tr(STR_PROFILE), picked ? picked->name.c_str() : tr(STR_NONE_OPT));
+  if (applyBookReaderSettings(bookReaderSettings(withChoice(settings_.own, choice, profiles), profiles))) {
+    return;  // the book reopens: the message would be dropped with this screen
+  }
+  requestUpdate();
+  ToggleNotice::showMessage(notice, /*afterFrame=*/true);
 }
 
 bool EpubReaderActivity::relayoutWithChangedSettings(const bool stylesSwitchedOn,
@@ -8012,6 +8049,7 @@ void EpubReaderActivity::appendDebugState(std::string& out) const {
   appendField(out, "spine", number);
   snprintf(number, sizeof(number), "%d/%d", section ? section->currentPage + 1 : 0, section ? section->pageCount : 0);
   appendField(out, "page", number);
+  appendField(out, "profile", static_cast<long>(settings_.profileId));
   if (liveBarsOpen()) {
     appendField(out, "bars", "live");
     liveBars_->appendDebugState(out);
@@ -10292,6 +10330,9 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
         // No ToggleNotice: the page laid out again shows it (#930).
         requestUpdate();
       }
+      break;
+    case BA::BTN_NEXT_PROFILE:
+      pickNextProfile();
       break;
     case BA::BTN_CYCLE_FONT_SIZE:
       if (epub) {

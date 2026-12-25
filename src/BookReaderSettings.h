@@ -47,6 +47,11 @@ BookReaderSettings resolveBookReaderSettings(BookReaderOverrides own, const Read
 // white only change how it is drawn.
 bool sameLayout(const BookReaderSettings& a, const BookReaderSettings& b);
 
-// The settings of the book at `path` (RecentBooksStore::readerOverrides). Defined apart from the rest
-// (BookReaderSettingsLookup.cpp), which the host tests build without the card and the stores.
+// The settings of the book at `path` (RecentBooksStore::readerOverrides). This and the two below are defined apart
+// from the rest (BookReaderSettingsLookup.cpp), which the host tests build without the card and the stores.
 BookReaderSettings bookReaderSettings(const std::string& path);
+
+// The settings of a book with the values `own`, its profile read from the card and its card font checked there.
+BookReaderSettings bookReaderSettings(BookReaderOverrides own);
+// The same with profiles already read.
+BookReaderSettings bookReaderSettings(BookReaderOverrides own, const ReadingProfiles& profiles);

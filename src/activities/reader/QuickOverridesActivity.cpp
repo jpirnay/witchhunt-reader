@@ -46,7 +46,8 @@ int8_t threeStateOverrideFromSlot(uint8_t slot) {
 }  // namespace
 
 void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
-  menuItems.reserve(14);
+  menuItems.reserve(15);
+  menuItems.push_back(profileRow.item());
 
   auto* self = this;
 
