@@ -24,13 +24,33 @@ struct __attribute__((packed)) SelectEntry {
 };
 static_assert(sizeof(SelectEntry) == 32, "SelectEntry must be 32 bytes");
 
-constexpr uint32_t kOtaImgNew = 0;      // ESP_OTA_IMG_NEW
-constexpr uint32_t kOtaImgInvalid = 3;  // ESP_OTA_IMG_INVALID
-constexpr uint32_t kOtaImgAborted = 4;  // ESP_OTA_IMG_ABORTED
+constexpr uint32_t kOtaImgNew = 0;            // ESP_OTA_IMG_NEW
+constexpr uint32_t kOtaImgPendingVerify = 1;  // ESP_OTA_IMG_PENDING_VERIFY
+constexpr uint32_t kOtaImgInvalid = 3;        // ESP_OTA_IMG_INVALID
+constexpr uint32_t kOtaImgAborted = 4;        // ESP_OTA_IMG_ABORTED
 constexpr size_t kOtaSeqCrcLen = 4;
 
 // CRC32-LE over the 4-byte ota_seq, init UINT32_MAX. Matches IDF and web flasher.
 uint32_t computeSeqCrc(uint32_t seq);
+
+// Where entry 0 or 1 lies in the `otadata` partition: each has a flash sector of its own.
+constexpr size_t entryOffset(const int slot) { return static_cast<size_t>(slot) * 4096; }
+
+// The boot record: `otadata`'s two entries, and the one the bootloader goes by.
+struct Record {
+  const esp_partition_t* otadata = nullptr;
+  SelectEntry entries[2] = {};
+  int active = -1;  // the usable entry with the highest ota_seq; -1: none
+};
+
+// False, with a log line, when the partition is missing, too small or unreadable.
+bool readRecord(Record& record);
+
+// Whether the entry is intact and names this app partition. Its state is not looked at.
+bool names(const SelectEntry& entry, const esp_partition_t* app);
+
+// Erases entry `slot`'s sector and writes record.entries[slot] there.
+bool writeEntry(const Record& record, int slot);
 
 // Switch the bootloader's selected app partition to `dest` by writing a fresh
 // otadata entry into the inactive otadata slot. Bypasses esp_ota_set_boot_partition's

@@ -19,9 +19,8 @@ const esp_partition_t* idleAppPartition() {
   return next;
 }
 
-bool switchTo(const esp_partition_t* dest) {
-  if (!dest) return false;
-
+bool readRecord(Record& record) {
+  record = Record{};
   const esp_partition_t* otadata =
       esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, nullptr);
   if (!otadata) {
@@ -33,25 +32,52 @@ bool switchTo(const esp_partition_t* dest) {
     return false;
   }
 
-  SelectEntry slots[2] = {};
-  if (esp_partition_read(otadata, 0, &slots[0], sizeof(SelectEntry)) != ESP_OK ||
-      esp_partition_read(otadata, SPI_FLASH_SEC_SIZE, &slots[1], sizeof(SelectEntry)) != ESP_OK) {
+  SelectEntry* const slots = record.entries;
+  if (esp_partition_read(otadata, entryOffset(0), &slots[0], sizeof(SelectEntry)) != ESP_OK ||
+      esp_partition_read(otadata, entryOffset(1), &slots[1], sizeof(SelectEntry)) != ESP_OK) {
     LOG_ERR("BOOT", "otadata read failed");
     return false;
   }
+  record.otadata = otadata;
 
   // Pick the slot with valid CRC and highest seq, ignoring INVALID/ABORTED.
-  int activeIdx = -1;
-  uint32_t activeSeq = 0;
   for (int i = 0; i < 2; ++i) {
     if (slots[i].ota_seq == 0xFFFFFFFFu) continue;
     if (slots[i].crc != computeSeqCrc(slots[i].ota_seq)) continue;
     if (slots[i].ota_state == kOtaImgInvalid || slots[i].ota_state == kOtaImgAborted) continue;
-    if (activeIdx < 0 || slots[i].ota_seq > activeSeq) {
-      activeIdx = i;
-      activeSeq = slots[i].ota_seq;
-    }
+    if (record.active < 0 || slots[i].ota_seq > slots[record.active].ota_seq) record.active = i;
   }
+  return true;
+}
+
+bool names(const SelectEntry& entry, const esp_partition_t* app) {
+  if (app == nullptr || entry.ota_seq == 0xFFFFFFFFu || entry.crc != computeSeqCrc(entry.ota_seq)) return false;
+  const uint32_t slots = esp_ota_get_app_partition_count();
+  const uint32_t slot = static_cast<uint32_t>(app->subtype) - static_cast<uint32_t>(ESP_PARTITION_SUBTYPE_APP_OTA_0);
+  return slots != 0 && slot < slots && (entry.ota_seq - 1u) % slots == slot;
+}
+
+bool writeEntry(const Record& record, const int slot) {
+  static_assert(entryOffset(1) == SPI_FLASH_SEC_SIZE);
+  const size_t offset = entryOffset(slot);
+  if (esp_partition_erase_range(record.otadata, offset, SPI_FLASH_SEC_SIZE) != ESP_OK) {
+    LOG_ERR("BOOT", "otadata erase failed (slot=%d)", slot);
+    return false;
+  }
+  if (esp_partition_write(record.otadata, offset, &record.entries[slot], sizeof(SelectEntry)) != ESP_OK) {
+    LOG_ERR("BOOT", "otadata write failed (slot=%d)", slot);
+    return false;
+  }
+  return true;
+}
+
+bool switchTo(const esp_partition_t* dest) {
+  if (!dest) return false;
+
+  Record record;
+  if (!readRecord(record)) return false;
+  const int activeIdx = record.active;
+  const uint32_t activeSeq = activeIdx < 0 ? 0 : record.entries[activeIdx].ota_seq;
   LOG_INF("BOOT", "otadata: active slot=%d seq=%u", activeIdx, static_cast<unsigned>(activeSeq));
 
   // ota_seq encoding: (seq - 1) % NUM_OTA_PARTITIONS picks the partition.
@@ -67,24 +93,15 @@ bool switchTo(const esp_partition_t* dest) {
   uint32_t newSeq = activeSeq + 1;
   while (((newSeq - 1u) % 2u) != (destOtaIdx % 2u)) ++newSeq;
 
-  SelectEntry next = {};
+  // Write to the OTHER slot (so the bootloader sees a higher seq there).
+  const int targetSlot = (activeIdx == 0) ? 1 : 0;
+  SelectEntry& next = record.entries[targetSlot];
   next.ota_seq = newSeq;
   memset(next.seq_label, 0xFF, sizeof(next.seq_label));
   next.ota_state = kOtaImgNew;
   next.crc = computeSeqCrc(next.ota_seq);
 
-  // Write to the OTHER slot (so the bootloader sees a higher seq there).
-  const int targetSlot = (activeIdx == 0) ? 1 : 0;
-  const size_t targetOff = static_cast<size_t>(targetSlot) * SPI_FLASH_SEC_SIZE;
-
-  if (esp_partition_erase_range(otadata, targetOff, SPI_FLASH_SEC_SIZE) != ESP_OK) {
-    LOG_ERR("BOOT", "otadata erase failed (slot=%d)", targetSlot);
-    return false;
-  }
-  if (esp_partition_write(otadata, targetOff, &next, sizeof(next)) != ESP_OK) {
-    LOG_ERR("BOOT", "otadata write failed (slot=%d)", targetSlot);
-    return false;
-  }
+  if (!writeEntry(record, targetSlot)) return false;
 
   LOG_INF("BOOT", "otadata: wrote slot=%d seq=%u crc=0x%08x -> %s", targetSlot, static_cast<unsigned>(newSeq),
           static_cast<unsigned>(next.crc), dest->label);
