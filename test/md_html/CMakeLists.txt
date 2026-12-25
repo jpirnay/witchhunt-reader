@@ -1,6 +1,8 @@
 set(MD_HTML_SOURCES
+  ${REPO_ROOT}/lib/Md/MdHtmlWriter.cpp
   ${REPO_ROOT}/lib/Md/MdInline.cpp
   ${REPO_ROOT}/lib/Md/MdLine.cpp
+  ${REPO_ROOT}/lib/Txt/HtmlOut.cpp
   ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
 )
@@ -16,6 +18,7 @@ set(MD_HTML_INCLUDES
 )
 
 add_executable(MdHtmlTest
+  MdHtmlWriterTest.cpp
   MdInlineTest.cpp
   MdLineTest.cpp
   ${MD_HTML_SOURCES}
@@ -23,6 +26,7 @@ add_executable(MdHtmlTest
 target_include_directories(MdHtmlTest PRIVATE ${MD_HTML_INCLUDES})
 target_link_libraries(MdHtmlTest PRIVATE
   crosspoint_test_common
+  SaxParser
   GTest::gtest_main
 )
 gtest_discover_tests(MdHtmlTest)
