@@ -1,6 +1,8 @@
 add_executable(ReadingProfilesTest
   ReadingProfilesTest.cpp
+  LanguageNamesTest.cpp
   ${REPO_ROOT}/src/ReadingProfiles.cpp
+  ${REPO_ROOT}/src/LanguageNames.cpp
   ${REPO_ROOT}/src/BookReaderOverrides.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp

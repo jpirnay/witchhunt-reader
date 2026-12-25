@@ -9,6 +9,7 @@ set_directory_properties(PROPERTIES COMPILE_DEFINITIONS "${HYPH_PACKS_DEFS}")
 add_executable(HyphenationPacksTest
   HyphenationPacksTest.cpp
   ${REPO_ROOT}/src/HyphenationPacks.cpp
+  ${REPO_ROOT}/src/LanguageNames.cpp
   ${REPO_ROOT}/test/flash_area/SimFlashArea.cpp
   ${REPO_ROOT}/lib/hal/FlashAreaRegion.cpp
   ${REPO_ROOT}/lib/hal/FlashFontPartition.cpp

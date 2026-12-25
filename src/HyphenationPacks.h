@@ -76,8 +76,4 @@ bool bookOfferDue(const std::string& languageTag, char (&code)[3]);
 // (CrossPointState::hyphenationOffersDeclined).
 void declineOffer(const char* code);
 
-// The language's name for the offer: its own name where the interface fonts draw its script ("Deutsch", "Русский"),
-// its English one otherwise ("Hindi").
-const char* languageName(const char* code);
-
 }  // namespace HyphenationPacks
