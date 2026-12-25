@@ -46,9 +46,9 @@ modification time against it: a newer sidecar wins and the thumbnail is
 regenerated. Note this depends on the clock — files written while the RTC is
 unsynced all carry 1980-01-01, so on hardware without a working RTC a replaced
 cover may need a cache clear. The check covers the box-sized thumbnails
-(`thumb_<W>x<H>.bmp`) of the Library's Covers view and the Home carousel. The
-single-height `thumb_<H>.bmp` the other Home themes draw is not compared, and
-keeps the old picture until the book's cache is cleared.
+(`thumb_<W>x<H>.bmp`) of the Library's Covers view, the Home carousel and Book
+Info. The single-height `thumb_<H>.bmp` the other Home themes draw is not
+compared, and keeps the old picture until the book's cache is cleared.
 
 ## Metadata sidecar — `book.opf`
 
