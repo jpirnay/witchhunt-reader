@@ -658,9 +658,9 @@ curl http://crosspoint.local/api/settings
 **Response (200 OK)**, abridged and with illustrative values:
 ```json
 [
-  {"key": "fontFamily", "name": "EPUB Font Family", "category": "Reader", "subcategory": "Reader Font",
+  {"key": "fontFamily", "name": "Font Family", "category": "Reader", "subcategory": "Reader Font",
    "submenu": "Reader Font", "type": "enum", "value": 0, "options": ["Serif", "Noto Sans"]},
-  {"key": "fontSize", "name": "EPUB Font Size", "category": "Reader", "subcategory": "",
+  {"key": "fontSize", "name": "Font Size", "category": "Reader", "subcategory": "",
    "submenu": "Reader Font", "type": "enum", "value": 1,
    "options": ["10pt", "12pt", "14pt", "16pt", "18pt", "20pt", "22pt", "24pt", "26pt"]},
   {"key": "sleepTimeoutMinutes", "name": "Time to Sleep", "category": "Display", "subcategory": "",

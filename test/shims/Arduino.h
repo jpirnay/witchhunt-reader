@@ -15,6 +15,7 @@ class EspClass {
   uint32_t getFreeHeap() const { return freeHeap_; }
   void setFreeHeap(uint32_t heap) { freeHeap_ = heap; }  // test-only: simulate heap pressure
   uint32_t getMinFreeHeap() const { return 150 * 1024; }
+  uint32_t getHeapSize() const { return 300 * 1024; }
   uint32_t getMaxAllocHeap() const { return maxAllocHeap_; }
   void setMaxAllocHeap(uint32_t bytes) { maxAllocHeap_ = bytes; }  // test-only: simulate fragmentation
   void restart() {}
@@ -59,6 +60,7 @@ inline unsigned long millis() {
 
 // A wait (the watchdog feeds in long SD loops) passes no time: the clock above moves only when read.
 inline void delay(unsigned long /*ms*/) {}
+inline void vTaskDelay(unsigned long /*ticks*/) {}
 
 namespace host_clock {
 class Ticking {

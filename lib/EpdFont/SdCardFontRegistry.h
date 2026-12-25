@@ -129,10 +129,15 @@ class SdCardFontRegistry {
   // finds, which are the same while the card is.
   const char* name(uint8_t i) const {
     ensureNamed();
-    return i < nameOffsets_.size() ? names_.c_str() + nameOffsets_[i] : "";
+    return i < nameOffsets_.size() ? nameAt(i) : "";
   }
   // The index of the family called `name`, -1 when there is none.
   int nameIndex(const char* name) const;
+  // The TrueType and OpenType families among them (SdCardFontFamilyInfo::ttf()), in the same order, for a list that
+  // offers only those: how many, the name of the `i`th, "" past the end, and the index of `name` or -1.
+  uint8_t outlineCount() const;
+  const char* outlineName(uint8_t i) const;
+  int outlineIndex(const char* name) const;
   // Takes the names' room now, at boot: read later into blocks of their own, they split the largest free block for
   // good (X3: Home's 61,428 B one fell to 49,140 B after a visit to the font picker, 2026-11-16). More names than it
   // holds grow it then.
@@ -149,9 +154,13 @@ class SdCardFontRegistry {
   mutable std::atomic<bool> listed_{false};
   mutable std::atomic<uint32_t> generation_{0};
   mutable std::mutex mutex_;  // the first use, from the loop or the render task
-  // name(): the names one after another, each with its NUL, and where each starts.
+  // name(): the names one after another, each with its NUL, and where each starts, with kOutline set for a TrueType or
+  // OpenType family. 128 names of 127 bytes (the folder walk's
+  // buffer) keep the bit free.
+  static constexpr uint16_t kOutline = 0x8000;
   mutable std::string names_;
   mutable std::vector<uint16_t> nameOffsets_;
+  const char* nameAt(const uint8_t i) const { return names_.c_str() + (nameOffsets_[i] & ~kOutline); }
   mutable std::atomic<bool> named_{false};
 
   void ensureListed() const;

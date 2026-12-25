@@ -126,7 +126,7 @@
 // Defined further down (near the other font helpers); declared here because
 // buildRenderParams() above it needs the ladder.
 static FontSizeLadder buildReaderFontSizeLadder(int bodyFontId);
-static int32_t backupFontFor(int bodyFontId, FontSizeLadder& sizes);
+static void buildBackupFonts(BackupFontSet& backups, int bodyFontId, uint8_t pointSize);
 static void buildBookFontFamilies(BlockFontFamilies& families, const std::string& cachePath, int bodyFontId,
                                   uint8_t pointSize);
 
@@ -1736,14 +1736,14 @@ Section::BuildParams EpubReaderActivity::makeSectionBuildParams() const {
   p.codeStyle = epub && epub->format() == BookFormat::Markdown;
   p.imageRendering = lastRenderStats.imageRendering;
   p.fontSizeLadder = buildReaderFontSizeLadder(p.fontId);
+  const uint8_t pointSize =
+      bookFontSizeOverride >= 0 ? static_cast<uint8_t>(bookFontSizeOverride) : SETTINGS.fontPointSize;
   if (epub) {
-    buildBookFontFamilies(
-        bookFontFamilies_, epub->getCachePath(), p.fontId,
-        bookFontSizeOverride >= 0 ? static_cast<uint8_t>(bookFontSizeOverride) : SETTINGS.fontPointSize);
+    buildBookFontFamilies(bookFontFamilies_, epub->getCachePath(), p.fontId, pointSize);
     p.fontFamilies = &bookFontFamilies_;
   }
-  p.backupFontId = backupFontFor(p.fontId, backupFontSizes_);
-  p.backupFontSizes = &backupFontSizes_;
+  buildBackupFonts(backupFonts_, p.fontId, pointSize);
+  p.backupFonts = &backupFonts_;
   return p;
 }
 
@@ -4554,15 +4554,29 @@ static void buildBookFontFamilies(BlockFontFamilies& families, const std::string
   }
 }
 
-// Where a chapter draws the characters its font from the card lacks (BackupFont): the built-in Noto Sans, which has the
-// most of the two built-in families, at the size nearest the body's, unscaled, with its sizes. 0 for a built-in body:
-// none. Deterministic from the body font, as the ladders are.
-static int32_t backupFontFor(const int bodyFontId, FontSizeLadder& sizes) {
-  const uint8_t points = sdFontSystem.pointSizeOf(bodyFontId);
-  if (points == 0) return 0;
-  const auto rung = CrossPointSettings::builtinRungForPoints(points);
-  sizes = builtinFontSizeLadder(CrossPointSettings::NOTOSANS, CrossPointSettings::fontSizePoints(rung));
-  return CrossPointSettings::getBuiltinReaderFontId(CrossPointSettings::NOTOSANS, rung);
+// Where a chapter draws the characters its font lacks (BackupFont). First the family the reader chose for them (Backup
+// Font), when it is loaded beside the body's (SdCardFontSystem::ensureLoaded()). Then, for a body from the card, the
+// built-in Noto Sans, which has the most of the two built-in families, at the size nearest the body's, unscaled.
+// Deterministic from the body font and the setting, as the ladders are from the body font.
+static void buildBackupFonts(BackupFontSet& backups, const int bodyFontId, const uint8_t pointSize) {
+  backups = {};
+  const uint8_t cardPoints = sdFontSystem.pointSizeOf(bodyFontId);
+  const auto rung = CrossPointSettings::builtinRungForPoints(cardPoints != 0 ? cardPoints : pointSize);
+  const uint8_t builtinPoints = CrossPointSettings::fontSizePoints(rung);
+  // At the size the body is drawn at, which the family was loaded for.
+  const int chosen =
+      SETTINGS.backupFontFamilyName[0] != '\0'
+          ? resolveSdCardFontId(SETTINGS.backupFontFamilyName, cardPoints != 0 ? cardPoints : builtinPoints)
+          : 0;
+  // The body's own family, or a .cpfont one, has no native sizes to give beside it.
+  if (const auto native = chosen != bodyFontId ? sdFontSystem.ttfNativeSizes(chosen) : std::nullopt) {
+    FontSizeLadder sizes;
+    sizes.setNative(native->base, native->bodyPpem, native->minPx, native->maxPx);
+    backups.add(chosen, sizes);
+  }
+  if (cardPoints == 0) return;
+  backups.add(CrossPointSettings::getBuiltinReaderFontId(CrossPointSettings::NOTOSANS, rung),
+              builtinFontSizeLadder(CrossPointSettings::NOTOSANS, builtinPoints));
 }
 
 // navTarget is the anchor a section (re)build resolves into. It used to be written only when a
@@ -9360,15 +9374,18 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.codeStyle = epub->format() == BookFormat::Markdown;
   p.imageRendering = ReaderImageMode::forLayout(effectiveImageRendering);
   p.fontSizeLadder = buildReaderFontSizeLadder(effectiveFontId);
-  // On the heap: about 0.5 KB with the book's accent families, too much for this frame under a section build.
+  // On the heap: about 0.5 KB with the book's accent families, too much for this frame under a section build. So are
+  // the backup fonts and their sizes, about 0.2 KB.
   const auto fontFamilies = makeUniqueNoThrow<BlockFontFamilies>();
   if (fontFamilies) {
     buildBookFontFamilies(*fontFamilies, epub->getCachePath(), effectiveFontId, effectiveFontSize);
     p.fontFamilies = fontFamilies.get();
   }
-  FontSizeLadder backupFontSizes;
-  p.backupFontId = backupFontFor(effectiveFontId, backupFontSizes);
-  p.backupFontSizes = &backupFontSizes;
+  const auto backupFonts = makeUniqueNoThrow<BackupFontSet>();
+  if (backupFonts) {
+    buildBackupFonts(*backupFonts, effectiveFontId, effectiveFontSize);
+    p.backupFonts = backupFonts.get();
+  }
   if (!section->loadSectionFile(p)) {
     LOG_DBG("SLP", "EPUB: section cache not found for spine %d, rebuilding", spineIndex);
     if (!section->createSectionFile(p, nullptr, /*skipEviction=*/false)) {

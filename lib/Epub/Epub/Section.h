@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "BackupFontSet.h"
 #include "BlockFontFamilies.h"
 #include "BodySize.h"
 #include "Epub.h"
@@ -337,11 +338,10 @@ class Section {
     // starts: it must outlive the build (the reader keeps it as a member). A pointer, so the params stay small on
     // the stacks that copy them.
     const BlockFontFamilies* fontFamilies = nullptr;
-    // Where the characters the body font (or one of `fontFamilies`) lacks are drawn (BackupFont): the backup's face at
-    // the body size, 0 for none, hashed when there is one; and its sizes, which follow from the body font, so they are
-    // not hashed. The caller's, and must outlive the build, as `fontFamilies` must.
-    int32_t backupFontId = 0;
-    const FontSizeLadder* backupFontSizes = nullptr;
+    // Where the characters the body font (or one of `fontFamilies`) lacks are drawn (BackupFont), or nullptr. Its
+    // fonts' IDs are hashed; their sizes follow from them and are not. The caller's, and must outlive the build, as
+    // `fontFamilies` must.
+    const BackupFontSet* backupFonts = nullptr;
   };
 
   // Progress of an incremental (sliceable) section build. Setup/Parse/Finalize are the

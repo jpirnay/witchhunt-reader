@@ -230,6 +230,29 @@ std::string fontSizeOptionLabel(const void* /*ctx*/, const uint8_t index) {
   return index < sizes.count ? fontPointSizeLabel(sizes.points[index]) : std::string();
 }
 
+// --- Backup Font dynamic SettingInfo trampolines ---
+
+uint8_t backupFontDynamicGetter(const void* /*ctx*/) {
+  // A family no longer on the card shows as the built-in font, which is what draws in its place.
+  const char* const name = SETTINGS.backupFontFamilyName;
+  return name[0] == '\0' ? 0 : static_cast<uint8_t>(1 + sdFontSystem.registry().outlineIndex(name));
+}
+
+void backupFontDynamicSetter(void* /*ctx*/, const uint8_t value) {
+  const char* const name = value == 0 ? "" : sdFontSystem.registry().outlineName(static_cast<uint8_t>(value - 1));
+  strncpy(SETTINGS.backupFontFamilyName, name, sizeof(SETTINGS.backupFontFamilyName) - 1);
+  SETTINGS.backupFontFamilyName[sizeof(SETTINGS.backupFontFamilyName) - 1] = '\0';
+}
+
+uint8_t backupFontOptionCount(const void* /*ctx*/) {
+  return static_cast<uint8_t>(1 + sdFontSystem.registry().outlineCount());
+}
+
+std::string backupFontOptionLabel(const void* /*ctx*/, const uint8_t index) {
+  if (index == 0) return tr(STR_NOTO_SANS);
+  return sdFontSystem.registry().outlineName(static_cast<uint8_t>(index - 1));
+}
+
 const char* bookSdFontFamily(const int8_t builtinFamilyOverride, const std::string& sdFamilyOverride) {
   if (builtinFamilyOverride >= 0) return "";
   if (!sdFamilyOverride.empty()) return sdFamilyOverride.c_str();
@@ -612,6 +635,13 @@ const char* SdCardFontSystem::missingLanguageFamily() const {
   if (missingLanguageFamily_.empty()) return "";
   // A book with fonts of its own in its script draws it in them (Publisher Fonts).
   if (!bookBody_.name.empty() && familyMapsCodepoint(bookBody_, missingLanguageProbe_)) return "";
+  // So does the family the reader chose for missing characters (Backup Font), when it is loaded.
+  const std::string backup = effectiveReaderFamily(SETTINGS.backupFontFamilyName);
+  const SdCardFontFamilyInfo* family = findFamily(backup.c_str());
+  if (family && manager_.getFontId(backup, manager_.currentPointSize()) != 0 &&
+      familyMapsCodepoint(*family, missingLanguageProbe_)) {
+    return "";
+  }
   return missingLanguageFamily_.c_str();
 }
 
@@ -657,6 +687,15 @@ SdCardFontSystem::ReaderCjkRegion SdCardFontSystem::familyRegion(const std::stri
   if (suffix == "TC") return ReaderCjkRegion::TraditionalChinese;
   if (suffix == "KR") return ReaderCjkRegion::Korean;
   return ReaderCjkRegion::None;
+}
+
+std::string SdCardFontSystem::backupFamilyBeside(const char* bodyFamily) const {
+  // The sibling of a regional Noto CJK family the book's language asks for, as the reader's own font has it, and what
+  // resolveSdCardFontId() then looks for.
+  std::string backup = effectiveReaderFamily(SETTINGS.backupFontFamilyName);
+  const SdCardFontFamilyInfo* family = findFamily(backup.c_str());
+  if (!family || !family->ttf() || backup == bodyFamily) backup.clear();
+  return backup;
 }
 
 std::string SdCardFontSystem::effectiveReaderFamily(const char* configuredFamily) const {

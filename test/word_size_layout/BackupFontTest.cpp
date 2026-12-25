@@ -22,12 +22,15 @@ constexpr int kBody = 1;    // the reader's font
 constexpr int kAccent = 2;  // one of the book's own families
 constexpr int kBackup = GfxRenderer::WIDE_FONT;
 constexpr int kBackupLarge = 28;
+constexpr int kChosen = 40;  // the family chosen for the missing characters (Backup Font), asked before kBackup
+constexpr int kChosenLarge = 41;
 constexpr auto kRegular = EpdFontFamily::REGULAR;
-constexpr uint8_t kSlot = BackupFont::kSlot;
+constexpr uint8_t kSlot = BackupFont::slotOf(0);
 
 // What the shim's fonts lack, for the test that runs.
 struct Missing {
   std::vector<uint32_t> body, accent, backup;
+  std::vector<uint32_t> chosenHas = {' '};  // the chosen font has little beside its script
   bool bodyUnloaded = false;
 } missing;
 
@@ -38,6 +41,7 @@ bool among(const std::vector<uint32_t>& set, const uint32_t cp) {
 bool lacks(const int fontId, const uint32_t cp) {
   if (fontId == kBody) return missing.bodyUnloaded || among(missing.body, cp);
   if (fontId == kAccent) return among(missing.accent, cp);
+  if (fontId == kChosen) return !among(missing.chosenHas, cp);
   return among(missing.backup, cp);
 }
 
@@ -46,14 +50,23 @@ struct BackupFontFixture : testing::Test {
   BlockFontFamilies families;
   std::unique_ptr<BackupFont> backup;
 
+  static FontSizeLadder sizes(const int body, const int large) {
+    FontSizeLadder ladder;
+    ladder.addRung(body, 100);
+    ladder.addRung(large, 200);
+    return ladder;
+  }
+  void useBackups(const std::initializer_list<int> fontIds) {
+    BackupFontSet set;
+    for (const int id : fontIds)
+      set.add(id, id == kChosen ? sizes(kChosen, kChosenLarge) : sizes(kBackup, kBackupLarge));
+    backup = std::make_unique<BackupFont>(renderer, kBody, &families, set);
+  }
   void SetUp() override {
     missing = {};
     GfxRenderer::lacks = lacks;
     families.add(/*key=*/0x100, kAccent, {});
-    FontSizeLadder sizes;
-    sizes.addRung(kBackup, 100);
-    sizes.addRung(kBackupLarge, 200);
-    backup = std::make_unique<BackupFont>(renderer, kBody, &families, kBackup, sizes);
+    useBackups({kBackup});
   }
   void TearDown() override { GfxRenderer::lacks = nullptr; }
 
@@ -77,7 +90,7 @@ struct BackupFontFixture : testing::Test {
   // The words as one paragraph's lines, each word in the slot it was drawn in.
   std::vector<std::vector<Token>> lines(ParsedText& text, const uint16_t width) {
     text.setFontSlot(1, {kAccent, TextScale()});
-    text.setFontSlot(kSlot, backup->at(TextScale()));
+    for (uint8_t n = 0; n < backup->count(); ++n) text.setFontSlot(BackupFont::slotOf(n), backup->at(n, TextScale()));
     std::vector<std::vector<Token>> out;
     text.layoutAndExtractLines(
         renderer, kBody, width,
@@ -136,7 +149,7 @@ TEST_F(BackupFontFixture, TheRunsKeepTheirPlaceInTheText) {
   text.setBackupFont(backup.get());
   text.addWord("naïve", kRegular, false, false, 100, /*visibleOffset=*/40);
   text.addWord("x", kRegular, false, false, 100, /*visibleOffset=*/47);
-  text.setFontSlot(kSlot, backup->at(TextScale()));
+  text.setFontSlot(kSlot, backup->at(0, TextScale()));
   std::vector<uint32_t> offsets;
   // Too narrow for two tokens: hyphenation is off and the word is glued, so it takes one line, then x.
   text.layoutAndExtractLines(
@@ -244,11 +257,73 @@ TEST_F(BackupFontFixture, TheBackupOutlivesTheParagraph) {
 }
 
 TEST_F(BackupFontFixture, TheBackupsSizeIsTheTextsSize) {
-  EXPECT_EQ(kBackup, backup->at(TextScale()).fontId);
-  EXPECT_EQ(TextScale(), backup->at(TextScale()).scale);
-  EXPECT_EQ(kBackupLarge, backup->at(TextScale::percent(200)).fontId);
-  EXPECT_EQ(TextScale(), backup->at(TextScale::percent(200)).scale);
-  const TextBlock::WordFont small = backup->at(TextScale::percent(50));
+  EXPECT_EQ(kBackup, backup->at(0, TextScale()).fontId);
+  EXPECT_EQ(TextScale(), backup->at(0, TextScale()).scale);
+  EXPECT_EQ(kBackupLarge, backup->at(0, TextScale::percent(200)).fontId);
+  EXPECT_EQ(TextScale(), backup->at(0, TextScale::percent(200)).scale);
+  const TextBlock::WordFont small = backup->at(0, TextScale::percent(50));
   EXPECT_EQ(kBackup, small.fontId);
   EXPECT_EQ(TextScale::percent(50), small.scale);
+}
+
+// --- The family chosen with the Backup Font setting, asked before the built-in one ---
+
+TEST_F(BackupFontFixture, TheChosenFamilyIsAskedFirstAndTheBuiltInOneForTheRest) {
+  useBackups({kChosen, kBackup});
+  missing.body = {0x3B1, 0x3B2, 0x416};  // α, β, Ж
+  missing.chosenHas = {' ', 0x3B1, 0x3B2};
+  EXPECT_EQ((Tokens{{"αβ", kChosen, false}}), tokensOf("αβ"));
+  EXPECT_EQ((Tokens{{"Ж", kBackup, false}}), tokensOf("Ж"));
+  EXPECT_EQ((Tokens{{"a", kBody, false}, {"α", kChosen, true}, {"Ж", kBackup, true}, {"b", kBody, true}}),
+            tokensOf("aαЖb"));
+}
+
+TEST_F(BackupFontFixture, WhatTheWordsFontHasIsNotTakenFromTheChosenFamily) {
+  useBackups({kChosen, kBackup});
+  missing.chosenHas = {' ', 0xEF};
+  EXPECT_EQ((Tokens{{"naïve", kBody, false}}), tokensOf("naïve"));
+}
+
+TEST_F(BackupFontFixture, ALetterAndItsMarkComeFromTheFirstFontWithBoth) {
+  useBackups({kChosen, kBackup});
+  missing.body = {0x302};
+  missing.chosenHas = {' ', 'q'};
+  EXPECT_EQ((Tokens{{"q\u0302", kBackup, false}}), tokensOf("q\u0302"));
+  missing.chosenHas = {' ', 'q', 0x302};
+  EXPECT_EQ((Tokens{{"q\u0302", kChosen, false}}), tokensOf("q\u0302"));
+}
+
+TEST_F(BackupFontFixture, ACharacterNoneOfThemHasIsTheBuiltInFontsBox) {
+  useBackups({kChosen, kBackup});
+  missing.body = {0x531, 0xFFFD};
+  missing.backup = {0x531};
+  EXPECT_EQ((Tokens{{"\u0531", kBackup, false}}), tokensOf("\u0531"));
+}
+
+TEST_F(BackupFontFixture, TheChosenFamilyAloneServesABuiltInFont) {
+  // A built-in reading font has no built-in backup. What neither has is the reading font's own box.
+  useBackups({kChosen});
+  missing.body = {0x3B1, 0x531};
+  missing.chosenHas = {' ', 0x3B1};
+  EXPECT_EQ((Tokens{{"α", kChosen, false}}), tokensOf("α"));
+  EXPECT_EQ((Tokens{{"\u0531", kBody, false}}), tokensOf("\u0531"));
+}
+
+TEST_F(BackupFontFixture, EachBackupHasItsOwnSizes) {
+  useBackups({kChosen, kBackup});
+  EXPECT_EQ(2, backup->count());
+  EXPECT_EQ(kChosenLarge, backup->at(0, TextScale::percent(200)).fontId);
+  EXPECT_EQ(kBackupLarge, backup->at(1, TextScale::percent(200)).fontId);
+}
+
+TEST(BackupFontSet, HoldsItsFontsInOrderAndNoFontThatIsNotLoaded) {
+  BackupFontSet set;
+  set.add(0, {});  // a chosen family that is not loaded has no font ID
+  EXPECT_EQ(0, set.count);
+  set.add(7, {});
+  set.add(8, {});
+  set.add(9, {});  // full
+  ASSERT_EQ(2, set.count);
+  EXPECT_EQ(7, set.fonts[0].fontId);
+  EXPECT_EQ(8, set.fonts[1].fontId);
 }

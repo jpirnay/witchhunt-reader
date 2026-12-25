@@ -50,6 +50,9 @@ class HalFile {
   operator bool() const { return open_; }
   bool isDirectory() const;
   size_t size() const;
+  size_t fileSize() const { return size(); }
+  bool getModifyDateTime(uint16_t*, uint16_t*) const { return false; }
+  void rewindDirectory() { nextMade_ = 0; }
   int available() const;
   // A folder's is where its walk goes on, as SdFat's.
   uint32_t position() const;
@@ -179,6 +182,11 @@ class HalStorage {
       file.sfn_ = sfn;
     }
     return file;
+  }
+  HalFile openRaw(const char* path) { return open(path); }
+  bool ensureDirectoryExists(const char* path) {
+    if (!exists(path)) putFolder(path);
+    return true;
   }
   bool openFileForWrite(const char*, const char* path, HalFile& file) {
     file = HalFile();

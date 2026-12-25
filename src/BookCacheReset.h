@@ -11,6 +11,7 @@
 // thumbnails) is about the bytes that were there. Whatever writes, replaces or removes a file calls
 // this once the change is made: the device's file browser (delete, Delete cache), the web file
 // manager (upload, fetch, delete) and WebDAV (PUT, COPY, MOVE onto a file, DELETE).
+// The USB Transfer screen (upload, remove) does too.
 //  - For a book (EPUB, XTC, TXT, Markdown) it clears the book's cache folder as `keep` says. A file
 //    written at the path keeps the reading state: it is a newer copy of the book far more often than
 //    another book under its name, and a position or a bookmark past the new one's end is refused
@@ -24,13 +25,21 @@
 // One helper for every caller: the file browser and WebDAV each kept a narrower copy. The browser's
 // left TXT and Markdown caches behind, so a new file at the path of a deleted one opened at the old
 // position with the old bookmarks; WebDAV's left a replaced cover's thumbnails.
-void clearBookCacheIfNeeded(const std::string& path, BookCache::Keep keep);
+//
+// `removal` is BookCache::Removal::SetAside for a caller whose host waits for an answer; it then sees to
+// BookCache::sweepSetAside() itself.
+void clearBookCacheIfNeeded(const std::string& path, BookCache::Keep keep,
+                            BookCache::Removal removal = BookCache::Removal::Now);
 
 inline void clearBookCacheIfNeeded(const String& path, const BookCache::Keep keep) {
   clearBookCacheIfNeeded(std::string(path.c_str(), path.length()), keep);
 }
 
-// Removes the folder at `path` with everything in it, hidden files too, and clears what the reader kept for each book
-// that went (FolderWalk::removeTree). A caller somebody waits for gives it a time to work in: once `budgetMs` are over
-// it stops after the file it is at and answers More, and the same call again goes on. 0: until it is done.
-FolderWalk::Removal removeFolderWithBookCaches(const std::string& path, uint32_t budgetMs = 0);
+// Removes the file or the folder at `path`, a folder with everything in it, and clears what the reader kept for each
+// book that went. False when something could not be removed: what is left is still there, its caches too.
+bool removeWithBookCaches(const std::string& path, BookCache::Removal removal = BookCache::Removal::Now);
+
+// The same for a folder, hidden files too (FolderWalk::removeTree), for a caller somebody waits for: once `budgetMs`
+// are over it stops after the file it is at and answers More, and the same call again goes on. 0: until it is done.
+FolderWalk::Removal removeFolderWithBookCaches(const std::string& path, uint32_t budgetMs = 0,
+                                               BookCache::Removal removal = BookCache::Removal::Now);

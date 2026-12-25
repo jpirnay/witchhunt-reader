@@ -342,6 +342,9 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   if (s.sdFontFamilyName[0] != '\0') {
     doc["sdFontFamilyName"] = s.sdFontFamilyName;
   }
+  if (s.backupFontFamilyName[0] != '\0') {
+    doc["backupFontFamilyName"] = s.backupFontFamilyName;
+  }
   doc["moveFinishedBooksToCompleted"] = s.moveFinishedBooksToCompleted;
   doc["removeFinishedBooksFromRecents"] = s.removeFinishedBooksFromRecents;
   doc["syncFinishedBookToKOReader"] = s.syncFinishedBookToKOReader;
@@ -527,6 +530,9 @@ bool JsonSettingsIO::loadSettings(CrossPointSettings& s, const char* json, bool*
   const char* sfn = doc["sdFontFamilyName"] | "";
   strncpy(s.sdFontFamilyName, sfn, sizeof(s.sdFontFamilyName) - 1);
   s.sdFontFamilyName[sizeof(s.sdFontFamilyName) - 1] = '\0';
+  const char* backupFont = doc["backupFontFamilyName"] | "";
+  strncpy(s.backupFontFamilyName, backupFont, sizeof(s.backupFontFamilyName) - 1);
+  s.backupFontFamilyName[sizeof(s.backupFontFamilyName) - 1] = '\0';
   s.moveFinishedBooksToCompleted = doc["moveFinishedBooksToCompleted"].as<uint8_t>();
   s.removeFinishedBooksFromRecents = doc["removeFinishedBooksFromRecents"].as<uint8_t>();
   s.syncFinishedBookToKOReader = doc["syncFinishedBookToKOReader"].as<uint8_t>();

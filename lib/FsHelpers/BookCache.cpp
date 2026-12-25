@@ -1,5 +1,6 @@
 #include "BookCache.h"
 
+#include <Arduino.h>
 #include <CacheCipherFile.h>
 #include <HalStorage.h>
 #include <HalSystem.h>
@@ -8,6 +9,57 @@
 #include "FsHelpers.h"
 
 namespace BookCache {
+
+namespace {
+
+// Moves the folder at `path` (a book's cache folder or one in it) to the set-aside folder of `cacheRoot`.
+bool setAside(const std::string& cacheRoot, const std::string& path) {
+  const std::string folder = cacheRoot + "/" + kSetAsideFolder;
+  if (!Storage.exists(folder.c_str()) && !Storage.mkdir(folder.c_str())) return false;
+  // "epub_123/spines" becomes "epub_123.spines"; numbered when an earlier one still waits there.
+  std::string name = path.substr(cacheRoot.size() + 1);
+  for (char& c : name) {
+    if (c == '/') c = '.';
+  }
+  constexpr int kMaxSameName = 50;
+  for (int n = 0; n < kMaxSameName; ++n) {
+    const std::string target = folder + "/" + name + (n > 0 ? "." + std::to_string(n) : "");
+    if (!Storage.exists(target.c_str())) return Storage.rename(path.c_str(), target.c_str());
+  }
+  return false;
+}
+
+// A folder that cannot be set aside is deleted at once: slow is better than stale.
+bool removeFolder(const std::string& cacheRoot, const std::string& path, const Removal removal) {
+  if (removal == Removal::SetAside && setAside(cacheRoot, path)) return true;
+  return Storage.removeDir(path.c_str());
+}
+
+Sweep sweepFolder(const std::string& path, const unsigned long startMs, const unsigned long budgetMs) {
+  HalFile folder = Storage.open(path.c_str());
+  if (!folder || !folder.isDirectory()) return Sweep::Failed;
+  char name[128];
+  for (HalFile entry = folder.openNextFile(); entry; entry = folder.openNextFile()) {
+    HalSystem::feedWatchdog();
+    // An empty name (one too long for the buffer) would name this folder again.
+    if (entry.getName(name, sizeof(name)) == 0) return Sweep::Failed;
+    const bool isDir = entry.isDirectory();
+    entry.close();
+    const std::string child = path + "/" + name;
+    if (isDir) {
+      const Sweep inner = sweepFolder(child, startMs, budgetMs);
+      if (inner != Sweep::Done) return inner;
+    } else if (!Storage.remove(child.c_str())) {
+      LOG_ERR("BKC", "Failed to remove %s", child.c_str());
+      return Sweep::Failed;
+    }
+    if (millis() - startMs >= budgetMs) return Sweep::More;
+  }
+  folder.close();
+  return Storage.rmdir(path.c_str()) ? Sweep::Done : Sweep::Failed;
+}
+
+}  // namespace
 
 // Not kosync_push.bin: our last push, kept only to spare the sync screen a chapter inflate, and it
 // names its place by page number in the layout that is being cleared.
@@ -21,11 +73,12 @@ bool isCoverImage(const std::string_view name) {
   return FsHelpers::hasBmpExtension(name) || name == "cover.img";
 }
 
-bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers) {
+bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, const Removal removal) {
   if (!Storage.exists(cacheDir.c_str())) return true;
+  const std::string cacheRoot = cacheDir.substr(0, cacheDir.find_last_of('/'));
 
   if (keep == Keep::Nothing && !keepCovers) {
-    if (Storage.removeDir(cacheDir.c_str())) return true;
+    if (removeFolder(cacheRoot, cacheDir, removal)) return true;
     LOG_ERR("BKC", "Failed to remove %s", cacheDir.c_str());
     return false;
   }
@@ -56,7 +109,7 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers) 
     if (std::string_view(name) == cache_cipher::kMarkerName) continue;
     // A subdirectory (spines/, img/, fonts/) goes as a whole: a plain file remove refuses one.
     const std::string path = cacheDir + "/" + name;
-    if (!(isDir ? Storage.removeDir(path.c_str()) : Storage.remove(path.c_str()))) {
+    if (!(isDir ? removeFolder(cacheRoot, path, removal) : Storage.remove(path.c_str()))) {
       LOG_ERR("BKC", "Failed to remove %s", path.c_str());
       allRemoved = false;
     }
@@ -69,6 +122,12 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers) 
     allRemoved = false;
   }
   return allRemoved;
+}
+
+Sweep sweepSetAside(const std::string& cacheRoot, const unsigned long budgetMs) {
+  const std::string folder = cacheRoot + "/" + kSetAsideFolder;
+  if (!Storage.exists(folder.c_str())) return Sweep::Done;
+  return sweepFolder(folder, millis(), budgetMs);
 }
 
 }  // namespace BookCache

@@ -817,9 +817,9 @@ class ParsedText {
   // A run laid out as its code points because it could not be shaped (no memory, or the font failed it) sets *latch
   // (Section's kStatusShapingDegraded). Survives reset().
   void setShapingLatch(bool* latch) { shapingLatch_ = latch; }
-  // Where the characters a word's font lacks are drawn: addWord puts them in BackupFont::kSlot, which the parser fills
-  // before a layout pass, as it fills the families' slots. nullptr: nowhere, every word stays in its font. The caller
-  // keeps it alive. Survives reset(): it is the section's.
+  // Where the characters a word's font lacks are drawn: addWord puts them in BackupFont::slotOf(n), which the parser
+  // fills before a layout pass, as it fills the families' slots. nullptr: nowhere, every word stays in its font. The
+  // caller keeps it alive. Survives reset(): it is the section's.
   void setBackupFont(BackupFont* backup) { backupFont_ = backup; }
   // See wordCache_. The parser sets it beside setLineArena; it survives reset().
   void setWordCache(WordShapeCache* cache) { wordCache_ = cache; }

@@ -11,6 +11,7 @@ namespace SettingsByKey {
 namespace {
 
 bool isFontFamilyKey(const char* key) { return key && std::strcmp(key, "fontFamily") == 0; }
+bool isBackupFontKey(const char* key) { return key && std::strcmp(key, "backupFont") == 0; }
 
 void store(const SettingInfo& s, const uint8_t value) {
   if (s.valuePtr) {
@@ -60,7 +61,10 @@ uint8_t optionCount(const SettingInfo& s) {
   return isFontFamilyKey(s.key) ? fontFamilyOptionCount() : s.getEnumOptionCount();
 }
 
-bool optionsKnown(const SettingInfo& s) { return !isFontFamilyKey(s.key) || fontFamilyOptionsKnown(); }
+// Both list the card's families.
+bool optionsKnown(const SettingInfo& s) {
+  return (!isFontFamilyKey(s.key) && !isBackupFontKey(s.key)) || fontFamilyOptionsKnown();
+}
 
 std::string optionLabel(const SettingInfo& s, const uint8_t index) {
   return isFontFamilyKey(s.key) ? fontFamilyOptionLabel(index) : s.getEnumOptionLabel(index);

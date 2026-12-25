@@ -55,7 +55,7 @@ void dropThumbnailsForCover(const std::string& imagePath) {
 
 }  // namespace
 
-void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep) {
+void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep, const BookCache::Removal removal) {
   dropThumbnailsForCover(path);
   // Empty for a file that is not a book. The cache folder as each reader names it, and the clear
   // every cache clear goes through (BookCache): what Epub::clearCache() and Xtc::clearCache() do,
@@ -65,24 +65,42 @@ void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep)
   // A protected book's protection stays registered under its path, holding the manifest in this folder, until the book
   // is closed: closed first, as Epub::clearCache() does. Nothing is registered for any other book.
   book_protection::closeBook(path);
-  if (BookCache::clear(cacheDir, keep)) {
+  if (BookCache::clear(cacheDir, keep, /*keepCovers=*/false, removal)) {
     LOG_DBG("BCR", "Cleared the cache of %s", path.c_str());
   } else {
     LOG_ERR("BCR", "Could not clear the cache of %s", path.c_str());
   }
 }
 
-FolderWalk::Removal removeFolderWithBookCaches(const std::string& path, const uint32_t budgetMs) {
-  struct Budget {
+bool removeWithBookCaches(const std::string& path, const BookCache::Removal removal) {
+  bool isFolder;
+  {
+    HalFile item = Storage.open(path.c_str());
+    if (!item) {
+      LOG_ERR("BCR", "Failed to open for removal: %s", path.c_str());
+      return false;
+    }
+    isFolder = item.isDirectory();
+  }  // closed before it is removed
+  if (isFolder) return removeFolderWithBookCaches(path, 0, removal) == FolderWalk::Removal::Done;
+  if (!Storage.remove(path.c_str())) return false;
+  clearBookCacheIfNeeded(path, BookCache::Keep::Nothing, removal);
+  return true;
+}
+
+FolderWalk::Removal removeFolderWithBookCaches(const std::string& path, const uint32_t budgetMs,
+                                               const BookCache::Removal removal) {
+  struct Run {
     uint32_t start;
-    uint32_t ms;
-  } budget{static_cast<uint32_t>(millis()), budgetMs};
+    uint32_t budgetMs;
+    BookCache::Removal removal;
+  } run{static_cast<uint32_t>(millis()), budgetMs, removal};
   return FolderWalk::removeTree(
       path,
       [](const std::string& file, void* ctx) {
-        clearBookCacheIfNeeded(file, BookCache::Keep::Nothing);  // where the book was left goes only with the book
-        const auto& b = *static_cast<const Budget*>(ctx);
-        return b.ms == 0 || static_cast<uint32_t>(millis()) - b.start < b.ms;
+        const auto& r = *static_cast<const Run*>(ctx);
+        clearBookCacheIfNeeded(file, BookCache::Keep::Nothing, r.removal);  // the reading state goes with the book
+        return r.budgetMs == 0 || static_cast<uint32_t>(millis()) - r.start < r.budgetMs;
       },
-      &budget);
+      &run);
 }

@@ -589,13 +589,13 @@ void Section::becomeCarried(const BuildParams& p) {
 }
 
 uint32_t Section::calculatePropertyHash(const BuildParams& p) {
-  uint8_t buffer[108];
+  uint8_t buffer[112];
   static_assert(sizeof(buffer) >= 23 + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint16_t) +
                                       BlockFontFamilies::kMaxFamilies * 3 * sizeof(int32_t) + sizeof(uint8_t) +
-                                      sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(int32_t) +
-                                      sizeof(bool),
+                                      sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t) +
+                                      BackupFontSet::kMaxFonts * sizeof(int32_t) + sizeof(bool),
                 "the settings (23 B), Book's style line spacing, every family, the vertical request, the "
-                "hyphenation patterns, the body size, the paragraph indent, the backup font and the code style fit");
+                "hyphenation patterns, the body size, the paragraph indent, the backup fonts and the code style fit");
   size_t offset = 0;
 
   auto append = [&](const void* ptr, size_t size) {
@@ -656,9 +656,10 @@ uint32_t Section::calculatePropertyHash(const BuildParams& p) {
   if (p.paragraphIndent != static_cast<uint8_t>(ParagraphIndent::FromBook)) {
     append(&p.paragraphIndent, sizeof(p.paragraphIndent));
   }
-  // Only when there is one: a book in a built-in font keeps its key. One in a font from the card is laid out again.
-  if (p.backupFontId != 0) {
-    append(&p.backupFontId, sizeof(p.backupFontId));
+  // Only those there are: a book in a built-in font without a chosen backup keeps its key, and one in a font from the
+  // card with the built-in backup alone the key it has had since there was one.
+  for (uint8_t n = 0; p.backupFonts && n < p.backupFonts->count; ++n) {
+    append(&p.backupFonts->fonts[n].fontId, sizeof(p.backupFonts->fonts[n].fontId));
   }
   // Only when on: a layout without it keeps its key.
   if (p.codeStyle) {
@@ -1842,7 +1843,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   st.visitor->setParagraphIndent(p.paragraphIndent);
   if (p.embeddedStyle) st.visitor->setBodySizePct(p.bodySizePct);
   if (p.embeddedStyle && p.fontFamilies) st.visitor->setFontFamilies(*p.fontFamilies);
-  if (p.backupFontId != 0 && p.backupFontSizes) st.visitor->setBackupFont(p.backupFontId, *p.backupFontSizes);
+  if (p.backupFonts && p.backupFonts->count != 0) st.visitor->setBackupFonts(*p.backupFonts);
   // Anchors stream to SD as they are found rather than accumulating in the parser; the
   // finalizer below copies the spill into the section file's anchor map. Set before setup(),
   // which is where the parser opens it.

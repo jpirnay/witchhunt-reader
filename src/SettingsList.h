@@ -297,7 +297,7 @@ inline void buildSettings(const RowSink& emit) {
            .withSelectorActivity());
   emit(SettingInfo::Toggle(StrId::STR_AUTO_ROTATE, &CrossPointSettings::autoRotate, "autoRotate", StrId::STR_CAT_READER)
            .requiring(SettingRequires::TiltSensor));
-  // EPUB font submenu — family first, then size/AA/darkness.
+  // Reader font submenu — family first, then size/AA/darkness.
   // DynamicEnum so SD card font families can be appended at the consumer
   // side (SettingsActivity / CrossPointWebServer enrich enumLabels before
   // iterating). The built-in StrIds are kept as a fallback for code paths that
@@ -314,6 +314,13 @@ inline void buildSettings(const RowSink& emit) {
                                 StrId::STR_CAT_READER)
            .persisting(&CrossPointSettings::fontPointSize, "fontSize", CrossPointSettings::MAX_FONT_POINT_SIZE)
            .withDynamicOptions(fontSizeOptionCount, fontSizeOptionLabel)
+           .withSubmenu(StrId::STR_MENU_READER_FONT)
+           .withSelectorActivity());
+  // The .ttf/.otf family that draws the characters the family above lacks (BackupFont, discussion #1248). Stored by
+  // name, by hand (JsonSettingsIO), as that one is.
+  emit(SettingInfo::DynamicEnum(StrId::STR_BACKUP_FONT, {}, backupFontDynamicGetter, backupFontDynamicSetter,
+                                "backupFont", StrId::STR_CAT_READER)
+           .withDynamicOptions(backupFontOptionCount, backupFontOptionLabel)
            .withSubmenu(StrId::STR_MENU_READER_FONT)
            .withSelectorActivity());
   // Next to the size it keeps: text the book sets within 10% of its body size is drawn at that size.

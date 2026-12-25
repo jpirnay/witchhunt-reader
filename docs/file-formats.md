@@ -76,10 +76,15 @@ refuses over a `.old` instead, which may be theirs. The loaders of settings (`ov
 `<hash>` is `std::hash` of the book's path, so a book moved or renamed gets a new directory (the
 `Epub`, `Xtc` and `Txt` constructors; `ReaderActivity::bookCacheDir`). TXT and Markdown books share
 `txt_`. Settings → System → Clear Reading Cache (`ClearCacheActivity`, which also removes
-`fontprev/`) and a book's Delete Book Cache clear them through `BookCache` (`lib/FsHelpers/`):
+`fontprev/` and `aside_0/`) and a book's Delete Book Cache clear them through `BookCache` (`lib/FsHelpers/`):
 **Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`,
 `koreader_syncmethod.txt` and `overrides.bin` (`BookCache::isReadingState`), and removes the rest; **Reset** removes the
 directory whole.
+
+A clear somebody waits for (an upload or a removal on the USB Transfer screen) moves the directory, or the folders in
+it, to `aside_0/` instead of deleting them (`BookCache::Removal::SetAside`): a rename, whatever their size. The screen
+deletes what is there while the computer is quiet. What a restart leaves goes in the next session or with Clear Reading
+Cache; nothing reads it.
 
 A protected book's directory (Adobe or LCP, `lib/BookProtection/`) is enciphered: [below](#enciphered-cache-folders-cipherbin).
 Every file in it has the format given here, behind a 512-byte header, and enciphered on the card.
@@ -308,6 +313,7 @@ The property hash (`Section::calculatePropertyHash` in `lib/Epub/Epub/Section.cp
 - `hyphenationLayoutKey`, when `!= 0` (built-in pre-pack patterns use 0 and keep their key);
 - `bodySizePct`, when `fontSizeNormalization && embeddedStyle && bodySizePct != 100`;
 - `paragraphIndent` (`0` None, `1`–`4` half an em to two ems), when not Book's Style (`5`);
+- `backupFonts` (the font ID of each, in order: the family chosen as Backup Font, then the built-in Noto Sans), those there are: none for a book in a built-in font without a chosen family;
 - `codeStyle`, only when on (off for every book so far).
 
 The file is, in order:

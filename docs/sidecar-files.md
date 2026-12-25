@@ -37,7 +37,8 @@ current cover, replace it from a local file, paste an image copied from any
 website, search Open Library / Goodreads / Google Books, or remove it. Saving a
 cover there also deletes the book's cached thumbnails, so every view, on any
 clock, draws the new one. So does any upload, fetch or WebDAV write (`PUT`, `COPY`,
-`MOVE`) of a cover sidecar, and deleting one in the file browser
+`MOVE`) of a cover sidecar, an upload or a removal on the USB Transfer screen, and
+deleting one in the file browser
 (`clearBookCacheIfNeeded()`, `src/BookCacheReset.cpp`).
 
 **Replacing a cover takes effect on the next load.** The rendered thumbnail is

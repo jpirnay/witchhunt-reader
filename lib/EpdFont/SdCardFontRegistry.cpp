@@ -340,7 +340,7 @@ void SdCardFontRegistry::readList(const bool keep, const bool rename) const {
     names_.clear();
     nameOffsets_.clear();
     for (const auto& family : families_) {
-      nameOffsets_.push_back(static_cast<uint16_t>(names_.size()));
+      nameOffsets_.push_back(static_cast<uint16_t>(names_.size() | (family.ttf() ? kOutline : 0)));
       names_.append(family.name.c_str(), family.name.size() + 1);
     }
     named_.store(true, std::memory_order_release);
@@ -427,7 +427,33 @@ int SdCardFontRegistry::nameIndex(const char* const name) const {
   if (!name) return -1;
   const uint8_t count = nameCount();
   for (uint8_t i = 0; i < count; ++i) {
-    if (strcmp(names_.c_str() + nameOffsets_[i], name) == 0) return i;
+    if (strcmp(nameAt(i), name) == 0) return i;
+  }
+  return -1;
+}
+
+uint8_t SdCardFontRegistry::outlineCount() const {
+  ensureNamed();
+  return static_cast<uint8_t>(std::count_if(nameOffsets_.begin(), nameOffsets_.end(),
+                                            [](const uint16_t offset) { return (offset & kOutline) != 0; }));
+}
+
+const char* SdCardFontRegistry::outlineName(uint8_t i) const {
+  const uint8_t count = nameCount();
+  for (uint8_t n = 0; n < count; ++n) {
+    if ((nameOffsets_[n] & kOutline) != 0 && i-- == 0) return nameAt(n);
+  }
+  return "";
+}
+
+int SdCardFontRegistry::outlineIndex(const char* const name) const {
+  if (!name) return -1;
+  int index = 0;
+  const uint8_t count = nameCount();
+  for (uint8_t n = 0; n < count; ++n) {
+    if ((nameOffsets_[n] & kOutline) == 0) continue;
+    if (strcmp(nameAt(n), name) == 0) return index;
+    ++index;
   }
   return -1;
 }

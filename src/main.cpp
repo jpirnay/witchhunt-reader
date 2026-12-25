@@ -1458,16 +1458,24 @@ std::string publisherFontsCache(const char* path, const BookReaderOverrides& boo
   return Epub::cachePathFor(path, "/.crosspoint");
 }
 
-// The SD families the EPUB at `path` is drawn in, the body's first, and their size: what its open loads. `body` holds
-// the body's name, which families[0] points into, or the book's own family's. False, choosing nothing, while they wait
-// (`wait`): Publisher Fonts have not examined the book, or a first open does not know its language yet. `opening`: a
-// book open, which also tries the accent families again that the memory ladder left out (BookFonts::accentLimit).
-bool chooseEpubFonts(const char* path, const bool wait, const bool opening,
-                     const char* (&families)[1 + BookFonts::kMaxAccents], std::string& body, uint8_t& size) {
+// The SD families an EPUB is drawn in, and their size: what its open loads.
+struct EpubFonts {
+  // The body's first, then the one that draws the characters it lacks (Backup Font), then the book's accent families,
+  // the most used first: with more than load together, or than there is room for, the last are left out.
+  static constexpr uint8_t kCount = 2 + BookFonts::kMaxAccents;
+  const char* families[kCount] = {};
+  uint8_t size = 0;
+  std::string body, backup;  // the names `families` points into, unless they are the book's own families'
+};
+
+// Those of the EPUB at `path`. False, choosing nothing, while they wait (`wait`): Publisher Fonts have not examined the
+// book, or a first open does not know its language yet. `opening`: a book open, which also tries the accent families
+// again that the memory ladder left out (BookFonts::accentLimit).
+bool chooseEpubFonts(const char* path, const bool wait, const bool opening, EpubFonts& fonts) {
   // For EPUB: honour per-book SD font and/or size overrides. The reader activity has not started yet, but the book's
   // own settings are on the card already (RecentBooksStore::readerOverrides).
   const BookReaderOverrides book = RECENT_BOOKS.readerOverrides(path);
-  size = (book.fontSizeOverride >= 0) ? static_cast<uint8_t>(book.fontSizeOverride) : SETTINGS.fontPointSize;
+  fonts.size = (book.fontSizeOverride >= 0) ? static_cast<uint8_t>(book.fontSizeOverride) : SETTINGS.fontPointSize;
 
   // Publisher Fonts: not examined yet, what is loaded stays, until the reader has examined the book and asks again.
   const std::string cachePath = publisherFontsCache(path, book);
@@ -1492,12 +1500,15 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening,
   // family loads as its sibling for a CJK book's language. Both are the face the reader's resolvers hand out for it.
   sdFontSystem.selectLanguageFamily(ownFont ? nullptr : family);
   if (sdFontSystem.languageFamily()[0] != '\0') family = sdFontSystem.languageFamily();
-  body = sdFontSystem.effectiveReaderFamily(family);
+  fonts.body = sdFontSystem.effectiveReaderFamily(family);
   // The families BookFonts copied out of the book: its body family in place of the reader's font, and its accent
   // families beside whichever draws the body. They load together, the body's first and the most used accent next.
-  sdFontSystem.selectBookFamilies(cachePath, publisherFontsMode(book), body.c_str());
-  families[0] = sdFontSystem.bookFamilyName()[0] != '\0' ? sdFontSystem.bookFamilyName() : body.c_str();
-  for (uint8_t n = 0; n < BookFonts::kMaxAccents; ++n) families[1 + n] = sdFontSystem.accentFamilyName(n);
+  sdFontSystem.selectBookFamilies(cachePath, publisherFontsMode(book), fonts.body.c_str());
+  const char* const bookFamily = sdFontSystem.bookFamilyName();
+  fonts.families[0] = bookFamily[0] != '\0' ? bookFamily : fonts.body.c_str();
+  fonts.backup = sdFontSystem.backupFamilyBeside(fonts.families[0]);
+  fonts.families[1] = fonts.backup.c_str();
+  for (uint8_t n = 0; n < BookFonts::kMaxAccents; ++n) fonts.families[2 + n] = sdFontSystem.accentFamilyName(n);
   return true;
 }
 }  // namespace
@@ -1516,11 +1527,9 @@ void ensureSdFontLoadedForPath(const char* path, const bool waitForBookFonts) {
   // RenderLock, so the lambda must not take one. Fires only on a genuine first load.
   const auto onColdFontLoad = [] { GUI.drawPopup(renderer, tr(STR_LOADING_FONT)); };
 
-  const char* families[1 + BookFonts::kMaxAccents] = {};
-  std::string readerFamily;
-  uint8_t size = 0;
-  if (!chooseEpubFonts(path, waitForBookFonts, /*opening=*/true, families, readerFamily, size)) return;
-  sdFontSystem.ensureLoaded(renderer, families, 1 + BookFonts::kMaxAccents, size, onColdFontLoad);
+  EpubFonts fonts;
+  if (!chooseEpubFonts(path, waitForBookFonts, /*opening=*/true, fonts)) return;
+  sdFontSystem.ensureLoaded(renderer, fonts.families, EpubFonts::kCount, fonts.size, onColdFontLoad);
 }
 
 namespace {
@@ -1545,12 +1554,10 @@ void openUiBookFonts() {
   if (BookMetadataCache::readLanguage(Epub::cachePathFor(path, "/.crosspoint"), language)) {
     sdFontSystem.setReaderLanguage(language);
   }
-  const char* families[1 + BookFonts::kMaxAccents] = {};
-  std::string body;
-  uint8_t size = 0;
-  if (!chooseEpubFonts(path, /*wait=*/false, /*opening=*/false, families, body, size)) return;
-  uiBookFontsOpen = sdFontSystem.openReadOnly(renderer, families, 1 + BookFonts::kMaxAccents, size);
-  LOG_INF("MAIN", "Book text fonts for the UI: %s %s (free=%lu)", families[0],
+  EpubFonts fonts;
+  if (!chooseEpubFonts(path, /*wait=*/false, /*opening=*/false, fonts)) return;
+  uiBookFontsOpen = sdFontSystem.openReadOnly(renderer, fonts.families, EpubFonts::kCount, fonts.size);
+  LOG_INF("MAIN", "Book text fonts for the UI: %s %s (free=%lu)", fonts.families[0],
           uiBookFontsOpen ? "open" : "not in the store", static_cast<unsigned long>(esp_get_free_heap_size()));
 }
 }  // namespace

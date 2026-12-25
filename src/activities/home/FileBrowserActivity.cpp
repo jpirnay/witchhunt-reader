@@ -1732,7 +1732,7 @@ void FileBrowserActivity::doRemove(const std::string& fullPath, const std::strin
                              LOG_DBG("FBR", "Attempting to delete: %s", fullPath.c_str());
                              bool deleted;
                              if (isDirectory) {
-                               deleted = removeFolderWithBookCaches(fullPath) == FolderWalk::Removal::Done;
+                               deleted = removeWithBookCaches(fullPath);
                              } else {
                                // The cache holds where the book was left and its bookmarks: it goes
                                // only once the book has.

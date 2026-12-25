@@ -31,21 +31,23 @@ bool BackupFont::covers(const int fontId, const uint32_t cp, const unsigned char
   return true;
 }
 
-BackupFont::Font BackupFont::fontFor(const uint32_t cp, const unsigned char* const marks,
-                                     const unsigned char* const end, const int wordFontId,
-                                     const EpdFontFamily::Style style) const {
+uint8_t BackupFont::slotFor(const uint32_t cp, const unsigned char* const marks, const unsigned char* const end,
+                            const uint8_t wordSlot, const int wordFontId, const EpdFontFamily::Style style) const {
   if (marks == end) {
-    if (cp < 0x80) return Font::Words;
-    if (drawsNothing(cp)) return Font::Either;
+    if (cp < 0x80) return wordSlot;
+    if (drawsNothing(cp)) return kAnySlot;
   }
-  if (covers(wordFontId, cp, marks, end, style)) return Font::Words;
+  if (covers(wordFontId, cp, marks, end, style)) return wordSlot;
   // A font without a space is one that is not loaded just now: its answers say nothing about what it has.
-  if (!renderer_.hasGlyph(wordFontId, ' ', style)) return Font::Words;
-  if (covers(backupFontId_, cp, marks, end, style)) return Font::Backup;
-  if (cp < 0x80 || drawsNothing(cp) || renderer_.hasGlyph(wordFontId, cp, style)) return Font::Words;
+  if (!renderer_.hasGlyph(wordFontId, ' ', style)) return wordSlot;
+  for (uint8_t n = 0; n < backups_.count; ++n) {
+    if (covers(backups_.fonts[n].fontId, cp, marks, end, style)) return slotOf(n);
+  }
+  if (cp < 0x80 || drawsNothing(cp) || renderer_.hasGlyph(wordFontId, cp, style)) return wordSlot;
   const uint32_t lookalike = fallbackGlyphCodepoint(cp);
-  if (lookalike != cp && renderer_.hasGlyph(wordFontId, lookalike, style)) return Font::Words;
-  return renderer_.hasGlyph(wordFontId, REPLACEMENT_GLYPH, style) ? Font::Words : Font::Backup;
+  if (lookalike != cp && renderer_.hasGlyph(wordFontId, lookalike, style)) return wordSlot;
+  if (backups_.count == 0 || renderer_.hasGlyph(wordFontId, REPLACEMENT_GLYPH, style)) return wordSlot;
+  return slotOf(backups_.count - 1);
 }
 
 std::span<const BackupFont::Run> BackupFont::runsOf(const std::string& word, const EpdFontFamily::Style style,
@@ -69,18 +71,17 @@ std::span<const BackupFont::Run> BackupFont::runsOf(const std::string& word, con
       if (!joinsTheCharacterBefore(utf8NextCodepoint(&next))) break;
       p = next;
     }
-    const Font font = fontFor(cp, marks, p, wordFontId, style);
-    if (font == Font::Either) continue;
-    const bool backup = font == Font::Backup;
-    if (!runs_.empty() && runs_.back().backup == backup) continue;
-    runs_.push_back({at, backup});
-    anyBackup |= backup;
+    const uint8_t slot = slotFor(cp, marks, p, fontSlot, wordFontId, style);
+    if (slot == kAnySlot || (!runs_.empty() && runs_.back().slot == slot)) continue;
+    runs_.push_back({at, slot});
+    anyBackup |= slot != fontSlot;
   }
   if (!anyBackup) return {};
   return runs_;
 }
 
-TextBlock::WordFont BackupFont::at(const TextScale size) const {
-  const FontSizeLadder::Resolved r = ladder_.resolve(size);
-  return {r.fontId != 0 ? r.fontId : backupFontId_, r.residual};
+TextBlock::WordFont BackupFont::at(const uint8_t n, const TextScale size) const {
+  const BackupFontSet::Font& font = backups_.fonts[n];
+  const FontSizeLadder::Resolved r = font.sizes.resolve(size);
+  return {r.fontId != 0 ? r.fontId : font.fontId, r.residual};
 }

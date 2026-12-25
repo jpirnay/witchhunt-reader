@@ -190,6 +190,26 @@ TEST_F(FontInstallerTest, TheShippedPacksHaveTheCrcThe128ByteReadsGave) {
   }
 }
 
+// A deleted family is chosen nowhere any more: not as the reading font, not as the one for missing characters.
+TEST_F(FontInstallerTest, ADeletedFamilyIsNoLongerChosen) {
+  SdCardFontRegistry registry;
+  FontInstaller installer(registry);
+  const auto choose = [](const char* reading, const char* backup) {
+    snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", reading);
+    snprintf(SETTINGS.backupFontFamilyName, sizeof(SETTINGS.backupFontFamilyName), "%s", backup);
+    Storage.put("/.crosspoint/fonts/Alpha/Alpha.ttf", "x");
+    Storage.putFolder("/.crosspoint/fonts/Alpha");
+  };
+  choose("Beta", "Alpha");
+  EXPECT_EQ(FontInstaller::Error::OK, installer.deleteFamily("Alpha"));
+  EXPECT_STREQ("Beta", SETTINGS.sdFontFamilyName);
+  EXPECT_STREQ("", SETTINGS.backupFontFamilyName);
+  choose("Alpha", "Beta");
+  EXPECT_EQ(FontInstaller::Error::OK, installer.deleteFamily("Alpha"));
+  EXPECT_STREQ("", SETTINGS.sdFontFamilyName);
+  EXPECT_STREQ("Beta", SETTINGS.backupFontFamilyName);
+}
+
 TEST_F(FontInstallerTest, AMissingFileHasNoCrc) {
   uint32_t crc = 0;
   EXPECT_FALSE(FontInstaller::computeFileCrc32("/missing.bin", crc));
