@@ -5,8 +5,11 @@
 
 #include "BookReaderOverrides.h"
 
+class ReadingProfiles;
+
 // The order in which the values an open book is read with are resolved: the book's own, else the base. The base is the
-// global setting. Everything that reads such a value for a book asks here.
+// value of the book's reading profile, else the global setting. Everything that reads such a value for a book asks
+// here.
 
 // The global setting behind `field`, read from SETTINGS at each call. -1 for Field::Profile and Field::Count.
 int8_t globalReaderValue(BookReaderOverrides::Field field);
@@ -17,6 +20,10 @@ int8_t globalReaderValue(BookReaderOverrides::Field field);
 // through hasOwnFont(), baseSdFontFamily() and baseFontFamily(), not through value(Field::FontFamily).
 struct BookReaderSettings {
   BookReaderOverrides own;
+  // The values of the profile in effect, all unset without one. A copy: the profiles are not kept in RAM.
+  BookReaderOverrides profile;
+  // That profile's id, 0 with none in effect. own.profileOverride is what was picked, which may no longer exist.
+  uint8_t profileId = 0;
 
   // What the book has without a value of its own.
   int8_t base(BookReaderOverrides::Field field) const;
@@ -24,11 +31,21 @@ struct BookReaderSettings {
   int8_t value(BookReaderOverrides::Field field) const;
   // The book has a font of its own: a built-in family or a card font. Publisher Fonts is not one.
   bool hasOwnFont() const;
-  // The base's card font, "" when its font is baseFontFamily(), a built-in one. Points into SETTINGS.
+  // The base's card font, "" when its font is baseFontFamily(), a built-in one. Points into this object or into
+  // SETTINGS, so use it before either changes.
   const char* baseSdFontFamily() const;
   // The base's built-in family, also under a card font: it draws when that font cannot be loaded.
   uint8_t baseFontFamily() const;
 };
+
+// The settings of a book with the values `own`: the profile it names, taken out of `profiles`. A card font of the
+// profile's that `familyOnCard` (nullptr: not asked) refuses counts as unset.
+BookReaderSettings resolveBookReaderSettings(BookReaderOverrides own, const ReadingProfiles& profiles,
+                                             bool (*familyOnCard)(const char*));
+
+// True when a page laid out with `a` is laid out the same with `b`. Guide dots, text darkness and images in black and
+// white only change how it is drawn.
+bool sameLayout(const BookReaderSettings& a, const BookReaderSettings& b);
 
 // The settings of the book at `path` (RecentBooksStore::readerOverrides). Defined apart from the rest
 // (BookReaderSettingsLookup.cpp), which the host tests build without the card and the stores.

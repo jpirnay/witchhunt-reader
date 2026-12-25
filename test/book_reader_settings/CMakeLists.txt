@@ -1,6 +1,8 @@
 add_executable(BookReaderSettingsTest
   BookReaderSettingsTest.cpp
   ${REPO_ROOT}/src/BookReaderSettings.cpp
+  ${REPO_ROOT}/src/ReadingProfiles.cpp
+  ${REPO_ROOT}/lib/Utf8/Utf8.cpp
   # BookReaderOverrides::get() and setFromStored(), with what its file half links.
   ${REPO_ROOT}/src/BookReaderOverrides.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
@@ -14,7 +16,16 @@ target_include_directories(BookReaderSettingsTest PRIVATE
   ${REPO_ROOT}/lib/Epub
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/lib/Memory
+  ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
+)
+
+# profiles.bin goes to ./card: each test makes a folder of its own inside the build tree the current one.
+target_compile_definitions(BookReaderSettingsTest PRIVATE
+  READING_PROFILES_DIR="card"
+  BOOK_READER_SETTINGS_TEST_ROOT="${CMAKE_CURRENT_BINARY_DIR}/cards"
 )
 
 target_link_libraries(BookReaderSettingsTest PRIVATE

@@ -4039,29 +4039,23 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next) {
     return false;
   }
 
-  // Guide dots are excluded from this comparison on purpose: they are render-time
-  // only (see TextBlock::setGuideDots), so a guide-dots-only change must not fall
-  // through to the section relayout below. Images count by the value they are laid out with:
-  // Display and Black & White differ only when drawn (ReaderImageMode::forLayout).
-  const auto baseImageRendering = static_cast<uint8_t>(settings_.base(Field::ImageRendering));
-  const auto imageLayoutFor = [baseImageRendering](const int8_t override) {
-    return ReaderImageMode::forLayout(override >= 0 ? static_cast<uint8_t>(override) : baseImageRendering);
-  };
-  BookReaderOverrides laidOut = next;
-  laidOut.guideDotsOverride = settings_.own.guideDotsOverride;
-  if (imageLayoutFor(next.imageRenderingOverride) == imageLayoutFor(settings_.own.imageRenderingOverride)) {
-    laidOut.imageRenderingOverride = settings_.own.imageRenderingOverride;
-  }
-  const bool layoutOverridesUnchanged = laidOut == settings_.own;
+  // What is only drawn (guide dots, darkness, images in black and white) must not fall through to the section
+  // relayout below.
+  BookReaderSettings after = settings_;
+  after.own = next;
+  const bool layoutUnchanged = sameLayout(settings_, after);
+  const auto textDarkness = static_cast<uint8_t>(after.value(Field::TextDarkness));
+  const bool darknessChanged = textDarkness != getEffectiveTextDarkness();
 
   // A copy, not a move: an unchanged SD family name stays in its buffer, which the render task may be reading (no
   // RenderLock is held here).
   settings_.own = next;
   RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
+  if (darknessChanged) renderer.setTextDarkness(textDarkness);
 
-  if (layoutOverridesUnchanged) {
-    // Only guide dots or how images are drawn changed: persisted above, and the repaint on
-    // resume picks the new value up in render(). No section relayout, no refresh override.
+  if (layoutUnchanged) {
+    // Persisted above, and the repaint on resume picks the new value up in render(). No section relayout, no refresh
+    // override.
     return false;
   }
 
