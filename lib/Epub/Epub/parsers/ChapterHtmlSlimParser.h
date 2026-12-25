@@ -1347,6 +1347,17 @@ class ChapterHtmlSlimParser final : public Print {
     style.alignment = align;
     style.textAlignDefined = true;
   }
+  // Aligns a grid cell's text as the element being resolved says: the cell, or the block its text starts with. Without
+  // a text-align that stands it is justified. It holds for the cell in its column: layOutCellText() drops it.
+  void alignCellText(ParsedText& text) const {
+    BlockStyle& style = text.getBlockStyle();
+    clearAlignment(style);
+    takeTextAlign(style, elementFlow_);
+  }
+  static void clearAlignment(BlockStyle& style) {
+    style.alignment = CssTextAlign::Justify;
+    style.textAlignDefined = false;
+  }
   // What follows the element at `elementDepth` in its parent is aligned as the parent's text is.
   void takeTextAlignAround(BlockStyle& style, const int elementDepth) const {
     style.alignment = readerAlignment();

@@ -196,6 +196,7 @@ add_executable(EpubPipelineTest
   PrefixedPackageTest.cpp
   BlockElementsTest.cpp
   CapitalTagsTest.cpp
+  CellAlignmentLayoutTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
   CodeStyleLayoutTest.cpp

@@ -665,6 +665,25 @@ bool isHeaderOrBlock(const char* name) {
   return matches(name, HEADER_TAGS, NUM_HEADER_TAGS) || matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS);
 }
 
+// HTML's align on a table's row or cell, under the author's CSS. Markup, as dir is, so it holds with the book's CSS
+// off; a Markdown table's columns are aligned by it. Null: the element has none.
+void applyHtmlCellAlign(CssStyle& style, const char* name, const char* align) {
+  if (align == nullptr || style.hasTextAlign()) return;
+  if (strcmp(name, "td") != 0 && strcmp(name, "th") != 0 && strcmp(name, "tr") != 0) return;
+  if (strcasecmp(align, "right") == 0) {
+    style.textAlign = CssTextAlign::Right;
+  } else if (strcasecmp(align, "center") == 0) {
+    style.textAlign = CssTextAlign::Center;
+  } else if (strcasecmp(align, "left") == 0) {
+    style.textAlign = CssTextAlign::Left;
+  } else if (strcasecmp(align, "justify") == 0) {
+    style.textAlign = CssTextAlign::Justify;
+  } else {
+    return;
+  }
+  style.defined.textAlign = 1;
+}
+
 // A block whose start or end ends the paragraph of a cell laid out as the page's paragraphs
 // (ChapterHtmlSlimParser::layOutParagraphCell). Not a <br>, which ends only a line, nor a <caption>, which a nested
 // table opens as a cell of its own.
@@ -3224,6 +3243,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   std::string ariaLabel;
   std::string titleAttr;
   std::string dirAttr;
+  const char* alignAttr = nullptr;
   bool hasHiddenAttr = false;
   bool isPageBreakMarker = false;
   if (atts != nullptr) {
@@ -3240,6 +3260,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         titleAttr = atts[i + 1];
       } else if (strcmp(atts[i], "dir") == 0) {
         dirAttr = atts[i + 1];
+      } else if (strcmp(atts[i], "align") == 0) {
+        alignAttr = atts[i + 1];
       } else if (strcmp(atts[i], "hidden") == 0) {
         // A boolean attribute: its presence is what counts. HTML says any value,
         // including the empty string and "false", still means hidden.
@@ -3398,6 +3420,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // book's CSS off), then its computed writing mode and direction, along which its box and start/end are read from here
   // on.
   applyHtmlDirectionality(cssStyle, name, dirAttr);
+  applyHtmlCellAlign(cssStyle, name, alignAttr);
   // HTML's own style for <pre>, under the author's: the book's CSS may set any other white-space on it.
   if (strcmp(name, "pre") == 0 && !cssStyle.hasWhiteSpace()) cssStyle.whiteSpace = CssWhiteSpace::Pre;
   // <center>'s and a <caption>'s too. <center> says what the author wants of that text, as a heading does, so what it
@@ -3674,6 +3697,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     row.cells.back().colSpan = colSpan;
     row.cells.back().text = std::move(cellText);
     row.cells.back().text->getBlockStyle().direction = self->blockDirection(cssStyle);
+    self->alignCellText(*row.cells.back().text);
     self->currentTable->pendingRowBytes += TABLE_BUFFER_BYTES_PER_CELL;
     row.effectiveCols = static_cast<uint8_t>(row.effectiveCols + colSpan);
     // Column overflow: this row cannot be a grid row. Not degraded here — the cell just created is
@@ -4396,6 +4420,11 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // A cell laid out as the page's paragraphs ends its paragraph at a block, as the page does: its words so far go out,
   // and the block's start a paragraph of their own (they ran on into one). A grid cell's lines are its row's.
   if (endsCellParagraph(name) && self->paragraphCellOpen() && !self->layOutParagraphCell(/*whole=*/true)) return;
+  // A grid cell's text is one paragraph, of whatever blocks: the first aligns it. Books set <td><p class="right">.
+  if (endsCellParagraph(name) && self->currentTableCell && self->currentTableCell->text &&
+      self->currentTableCell->text->isEmpty()) {
+    self->alignCellText(*self->currentTableCell->text);
+  }
 
   // CSS page-break-before / page-break-after: always. The break before waits for the block's
   // startNewTextBlock, which lays out the paragraph still pending before it: taken here, the page
@@ -7764,6 +7793,8 @@ bool ChapterHtmlSlimParser::layOutCellText(ParsedText& text, const bool includeL
   // Guard here rather than once per table: in streaming mode this is the only gate the
   // cells pass through, and layoutAndExtractLines below is the allocation that fails.
   if (!ensureHeapForTextLayout("table cell paragraph", &text)) return false;
+  // Set across the page, a cell is in no column to be aligned in: a figure would stand far from what it is about.
+  clearAlignment(text.getBlockStyle());
   // A paragraph's first part starts a block, which lays out what the page's block holds and settles a waiting anchor.
   // A later part goes on in it: the count of its lines' tokens runs on, for the footnote links it holds.
   if (!text.isContinuation()) {
