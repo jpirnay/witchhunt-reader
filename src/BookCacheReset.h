@@ -27,3 +27,7 @@ void clearBookCacheIfNeeded(const std::string& path, BookCache::Keep keep);
 inline void clearBookCacheIfNeeded(const String& path, const BookCache::Keep keep) {
   clearBookCacheIfNeeded(std::string(path.c_str(), path.length()), keep);
 }
+
+// Removes the file or the folder at `path`, a folder with everything in it, and clears what the reader kept for each
+// book that went. False when something could not be removed: what is left is still there, its caches too.
+bool removeWithBookCaches(const std::string& path);

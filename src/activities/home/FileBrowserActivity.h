@@ -31,7 +31,6 @@ class FileBrowserActivity final : public UiListActivity {
   using Mode = FileBrowserModel::Mode;
 
  private:
-  bool removeDirRecursive(const std::string& fullPath);
   void openContextMenu();
   void handleContextMenuAction(int action, const std::string& fullPath, const std::string& entry,
                                const struct MenuResult* menuRes = nullptr);
