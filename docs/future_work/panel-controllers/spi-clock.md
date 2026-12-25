@@ -21,8 +21,8 @@ Part of [Panel controllers](../panel-controllers.md).
   at 5 MHz. Ask upstream why before changing it. Upstream went to 16 MHz for all of them in `a09064e9` (2026-12-10),
   again without a reason; the next SDK resync brings it.
 - **X4 Pro and X4 Classic UltraChip units at 16 MHz.** Measured on one X4 Classic: a page turn takes 84 ms less
-  (below). The sheet's write cycle asks for 10 MHz, and nobody has looked at the panel for stray pixels yet, warm,
-  cold or at low battery. The SDK branch is `perf/xteink-spi-16mhz`.
+  (below), and a test picture looked flawless on the panel. The sheet's write cycle asks for 10 MHz; cold and at low
+  battery are open, and so is an X4 Pro. The SDK branch is `perf/xteink-spi-16mhz`.
 - **UltraChip parts on a C3 X4** (UC8179 or UC8279 units that the boot probe promotes) inherited the profile's
   40 MHz until the cap below. No such unit has run here at either clock.
 
@@ -114,7 +114,8 @@ ms. A 50-100 ms gain per refresh would have to come from somewhere other than th
 | Settings list, `displayBuffer` FAST (n=14) | 667 ms | 629 ms |
 
 The panel takes as long at both, so all of the gain is transfer time. The log cannot show a wrong pixel, and this
-controller's RAM cannot be read back (F2).
+controller's RAM cannot be read back (F2). The maintainer looked at a full-screen test picture shown at 16 MHz the
+same day: flawless.
 
 ## Device tests
 
