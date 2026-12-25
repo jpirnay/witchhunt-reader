@@ -318,6 +318,8 @@ class ChapterHtmlSlimParser final : public Print {
   void seatBoxesOnNewPage();
   // The x of a picture placed as a block, `width` wide: centred on the page, or in the innermost open box.
   [[nodiscard]] int16_t blockPictureX(int width) const;
+  // Emphasis that holds to an element's end whatever the CSS inside it says: a heading's bold, a picture's alt text in
+  // italic, the line of a <u>, an <s> or a link. The rest is on inlineStyleStack, where an element inside sets it back.
   int boldUntilDepth = INT_MAX;
   int italicUntilDepth = INT_MAX;
   int underlineUntilDepth = INT_MAX;
@@ -1339,6 +1341,10 @@ class ChapterHtmlSlimParser final : public Print {
   int16_t headDepth_ = -1;
   void decideFrame(CssWritingMode rootMode);
 
+  // Fold everything an inline element's CSS says of its text into its style-stack entry, over what the tag does by
+  // itself: font-family, the emphasis (applyCssEmphasisToEntry), vertical-align where `readVerticalAlign`, and the
+  // size.
+  void applyInlineCssToEntry(StyleStackEntry& entry, const CssStyle& cssStyle, bool readVerticalAlign) const;
   // Default size for superscript/subscript text, percent of the surrounding size.
   // Sup/sub scaling flows through the ordinary per-word size channel (the SUP/SUB
   // style bits only shift the baseline at render time); an explicit CSS font-size
@@ -1359,9 +1365,7 @@ class ChapterHtmlSlimParser final : public Print {
   // text-combine-upright into an inline style-stack entry. `text-decoration: none` cancels an inherited
   // underline/strike.
   static void applyCssEmphasisToEntry(StyleStackEntry& entry, const CssStyle& cssStyle);
-  // Fold an element's text-emphasis-style into an entry; `none` cancels an inherited mark. The bold, italic,
-  // underline, sup/sub and internal-link paths take only this and the one below from the full set above (their own
-  // tag decides the rest).
+  // Fold an element's text-emphasis-style into an entry; `none` cancels an inherited mark.
   static void applyCssTextEmphasisToEntry(StyleStackEntry& entry, const CssStyle& cssStyle);
   // Fold an element's text-combine-upright into an entry; `none` cancels an inherited one. ParsedText decides, on a
   // vertical line, whether a word that asks to combine does.

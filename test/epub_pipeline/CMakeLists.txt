@@ -175,6 +175,7 @@ add_executable(EpubPipelineTest
   TxtHtmlTest.cpp
   TxtBookTest.cpp
   BlockEmphasisTest.cpp
+  InlineTagStyleTest.cpp
   NoBreakGroupTest.cpp
   KeepTogetherTest.cpp
   NativeSizeLayoutTest.cpp
