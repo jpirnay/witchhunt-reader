@@ -229,11 +229,35 @@ Every row under **Settings → Controls** is listed below, with full walkthrough
 - **Include Beta Updates**: Whether to include release-candidate builds in update checks. "ON" / "OFF".
 - **SD Card Firmware Update**: Flash a firmware `.bin` file from the SD card. Press **Confirm** on a file to flash it. The **Options** button hint in the file picker opens a smaller menu than the Library's: the sort and visibility options, **Search**, **Search all folders**, and **Remove** to delete a `.bin` you no longer need. Use the release's `firmware*.bin` here, not a `full-install-*.bin`.
 
-These updates replace the firmware only. The device's boot loader and partition table stay as they are. A new version that does not get as far as its first screen gives way to the one before it (see **[An Update That Does Not Start](troubleshooting-and-limitations.md#an-update-that-does-not-start)**). If the interface stays in English although your language's pack is on the card (an X4 Pro updated from its original firmware), when an X3 or X4 says it runs in [emergency mode](troubleshooting-and-limitations.md#emergency-mode-on-the-way-to-home-x3-x4), or to give an X3 or X4 the faster-waking boot loader, use the **Full install** of the [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/) once, from a computer. It keeps the SD card. The page lists what it resets in the device's own memory.
+These updates replace the firmware only. The device's boot loader and partition table stay as they are. A new version that does not get as far as its first screen gives way to the one before it (see **[An Update That Does Not Start](troubleshooting-and-limitations.md#an-update-that-does-not-start)**). If the interface stays in English although your language's pack is on the card (an X4 Pro updated from its original firmware), when an X3 or X4 says it runs in [emergency mode](troubleshooting-and-limitations.md#emergency-mode-on-the-way-to-home-x3-x4), or when a release brings your device a new boot loader (see [the list below](#devices-that-need-one-full-install-for-260)), use the **Full install** of the [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/) once, from a computer. It keeps the SD card. The page lists what it resets in the device's own memory.
 
 A **BOOX Picco** installed with the flasher's **Update only** keeps Onyx's partition table, which has room for one firmware only: there is nowhere to put an update while the running one is in use, so **Check for Updates**, **Include Beta Updates** and **SD Card Firmware Update** are not offered, and each update comes from the flasher's **Update only** again. A Picco given Witch Reader's partition table with the **Full install** updates itself like the other devices. See the [README](../../README.md#installation) for the choice between the two.
 
-To go back to an earlier release, pick it under **Release** in the flasher: it offers the latest release and the four before it, and under **Show pre-releases** any newer pre-release. Settings added after the release you go back to are dropped when it saves the settings, so after the next update they may be back at their defaults.
+#### Devices That Need One Full Install for 2.60
+
+The boot loader is the small program that starts the firmware. In 2.60 it changed on five devices: it reads the firmware from the chip's memory over four lines instead of two, so a chapter that has not been laid out yet is ready 15 to 31 % sooner. Page turns stay about as fast as they were. An update over Wi-Fi, from the card or with the flasher's **Update only** does not replace the boot loader.
+
+| Device | Full install for 2.60 | A chapter laid out, before → after |
+| --- | --- | --- |
+| Xteink X4 Pro | **Once** | 3.65 → 2.5 s |
+| Murphy M3 | **Once** | 3.4 → 2.4 s |
+| BOOX Picco with Witch Reader's partition table | **Once** | 2.65 → 1.85 s |
+| EEGO Reader A4 | **Once** | 3.8 → 2.9 s |
+| Xteink X4 Classic | **Once** | 4.5 → 3.8 s |
+| BOOX Picco with Onyx's partition table (**Update only**) | Not needed: Onyx's boot loader already reads over four lines | |
+| LilyGo T5 S3 | Not needed: it had this boot loader before | |
+| Xteink X3, Xteink X4 | Not needed: their boot loader is the one of 2.58. If yours was never given a **Full install**, one brings the faster wake | |
+| Seeed reTerminal Sticky (experimental) | Not needed: its boot loader did not change | |
+
+- **Before:** nothing to save. Books, reading places, settings, Wi-Fi networks and fonts are on the SD card, which the flasher does not touch.
+- **How:** open the [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/) on a computer, connect the reader over USB and choose **Full install**. The page lists what it resets in the device's own memory.
+- **If you skip it:** everything works, only the faster chapter layout is missing. You can do it at any later time, with any release from 2.60 on. Later updates need no Full install again.
+
+The times are single chapters on one device each, with the same firmware under the old and the new boot loader.
+
+#### Going Back to an Earlier Release
+
+To go back to an earlier release, pick it under **Release** in the flasher: it offers the latest release and the four before it, and under **Show pre-releases** any newer pre-release. Settings added after the release you go back to are dropped when it saves the settings, so after the next update they may be back at their defaults. Going back from 2.60 to 2.58 or older opens `.txt` and `.md` files at a wrong place, because 2.60 stores their place in another form: copy the folder `.crosspoint` from the card to a computer before you update if you may go back, and put it back afterwards. On a device in the list above, use **Full install** for the older release too: it brings that release's own boot loader. An older release under the new one has not been tested on these devices.
 
 ---
 

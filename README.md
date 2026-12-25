@@ -60,9 +60,9 @@ Flashing is done from the browser — no toolchain or driver install needed. Use
    - **Full install** (recommended): boot loader, partition table and firmware. Use it the first time, coming from
      the original firmware or CrossPoint, and whenever the page does not find Witch Reader's partition table. It is
      the fix when an X3 or X4 shows **Emergency mode**: the partition table it kept from its previous firmware has
-     too little room for fonts, interface language and hyphenation, and the page says how much. It also gives an X3
-     or X4 the faster-waking boot loader. It replaces the original firmware for good: keep a backup if you may want
-     it back.
+     too little room for fonts, interface language and hyphenation, and the page says how much. It also brings a new
+     boot loader, which no update does (see below). It replaces the original firmware for good: keep a backup if you
+     may want it back.
    - **Update only**: just the firmware, on a device that already has Witch Reader's partition table, or on a BOOX
      Picco that keeps Onyx's (see below).
 4. Leave **Install the web interface over USB afterwards** on, so the web pages work without Wi-Fi setup. Tick
@@ -71,6 +71,12 @@ Flashing is done from the browser — no toolchain or driver install needed. Use
 
 Everything on the SD card stays: books, progress, settings, Wi-Fi networks, fonts. The page says what a full install
 resets in the device's own memory (the clock's last time, for one).
+
+**Coming from 2.58 or older: five devices need the Full install once.** The boot loader changed in 2.60 on the
+**Xteink X4 Pro**, **Xteink X4 Classic**, **Murphy M3**, **BOOX Picco** and **EEGO Reader A4**. An update over Wi-Fi, from
+the card or with **Update only** works, but it keeps the old boot loader, and chapters are laid out as slowly as it
+allows. The X3, the X4 and the LilyGo T5 S3 do not need it. The list, device by device:
+[Devices that need one Full install](docs/user-guide/settings.md#devices-that-need-one-full-install-for-260).
 
 The release page also lists `full-install-<device>.bin` for other flashing tools (written from 0x0) and the
 firmware-only `firmware*.bin`. Updating without a computer still works: **Check for Updates** over Wi-Fi, or copy the

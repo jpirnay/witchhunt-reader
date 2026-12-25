@@ -10,6 +10,7 @@ For Wi-Fi, browser connection, upload and saved-password issues, see also **[Net
 
 - [Current Limitations & Roadmap](#current-limitations--roadmap)
 - [Troubleshooting & Recovery](#troubleshooting--recovery)
+  - [Chapters Are Laid Out as Slowly as Before 2.60](#chapters-are-laid-out-as-slowly-as-before-260)
   - [An Update That Does Not Start](#an-update-that-does-not-start)
   - [Escaping a Bootloop](#escaping-a-bootloop)
   - [Recovery Firmware Mode](#recovery-firmware-mode)
@@ -45,6 +46,10 @@ A new version stays only once it has drawn its first screen. If it crashes or ha
 - Do not switch the reader off or press **Reset** before the first screen after an update: that undoes the update too. Install it again in that case.
 - A new version that cannot read the SD card goes back at once.
 - An X3 or X4 that still has another firmware's bootloader (installed from the SD card or over Wi-Fi, never with the web flasher's **Full install**) may not support this. A version that does not start then has to be replaced with **[Recovery Firmware Mode](#recovery-firmware-mode)** or over USB.
+
+### Chapters Are Laid Out as Slowly as Before 2.60
+
+On an **X4 Pro**, **X4 Classic**, **Murphy M3**, **BOOX Picco** or **EEGO A4** part of the speed-up of 2.60 comes with a new boot loader, and an update over Wi-Fi or from the card does not bring it. One **Full install** with the web flasher does. See **[Devices That Need One Full Install for 2.60](settings.md#devices-that-need-one-full-install-for-260)**.
 
 ### Escaping a Bootloop
 

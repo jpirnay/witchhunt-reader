@@ -11,7 +11,9 @@ sees and does on the device.
 > OPDS rows were checked again on 2026-12-15, for Witch Reader 2.58 and CrossPoint 2.1.0 (`67cd59b8e`). The row on
 > trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`, and the one on the chip sleeping
 > between page turns the same day, against `57c17e41b`. The row on characters the reading font lacks was added on
-> 2026-12-25, against `bc9d22c67`.
+> 2026-12-25, against `bc9d22c67`. For Witch Reader 2.60 the rows that either project has changed since were checked
+> again the same day, against the same commit. The bidi, shaping and speed figures were not measured again: they are
+> from November 2026.
 
 ## At a glance
 
@@ -21,24 +23,28 @@ sees and does on the device.
 columns. It hyphenates 33 languages, uses TrueType fonts and a book's own fonts on every board, and picks
 a font of the book's script by itself. In layout it adds floating images, small images inside a line of
 text, grid tables of up to 8 columns with images in their cells, CSS line height, every CSS `white-space`
-value, background pictures, full-resolution progressive JPEG and Markdown. While you read it prepares the
-next page and the next chapters. Its Library shows covers in every tab, and it keeps reading statistics,
+value, background pictures, full-resolution progressive JPEG and Markdown. It draws the characters your font lacks
+from a second font you choose. While you read it prepares the next page and the next chapters. Its Library shows covers in every tab, and it keeps reading statistics,
 bookmarks across books and printed page numbers, syncs KOReader progress automatically, lets every button
 press be reassigned, keeps a clock on the X4, shows the weather, logs into Wi-Fi login pages and
-transfers books over the USB cable. It runs on the LilyGo T5 S3 Pro and the Murphy M3. It turns pages faster on the
-X3, the X4 and the X4 Pro and as fast on the BOOX Picco, and on all four shows the page of a chapter it has not laid
-out before sooner; CrossPoint reopens chapters a little sooner on the X4 and the Picco, and after such an open its
-screen settles sooner on the X3, the X4 and the Picco ([measured](#measured-speed-and-memory)).
+transfers books over the USB cable. An update that does not start gives way to the version before it. It runs on the
+LilyGo T5 S3 Pro and the Murphy M3. When both were last measured, in November 2026, it turned pages faster on the X3,
+the X4 and the X4 Pro and as fast on the BOOX Picco, and on all four showed the page of a chapter it had not laid out
+before sooner; CrossPoint reopened chapters a little sooner on the X4 and the Picco. Both have become faster since
+([measured](#measured-speed-and-memory)).
 
 **CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
-character spacing, file rename and multi-delete on the device, 34 interface languages. It runs on four
+character spacing, a font of your choice in the menus, guide lines under the text, file rename and multi-delete on the
+device, 34 interface languages. It runs on four
 boards Witch Reader does not support (M5Stack PaperMono, Metalio E-Ink 4, Waveshare ESP32-S3-ePaper-3.97 and OnePage
 Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
 
 **Since June, CrossPoint has caught up on** small caps, strikethrough, CSS font sizes and headings, drop
 caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KOReader sign-up on the
 device, a system information screen and grouped settings. The June summary named right-to-left text as
-the one capability Witch Reader lacked; that no longer holds.
+the one capability Witch Reader lacked; that no longer holds. **Since November** it has added a book's own fonts on the
+boards with PSRAM, the next page drawn ahead on three boards, page turns that wait their turn, tap zones you can set,
+the book's own paragraph indent and a KOReader sync before sleep.
 
 For a broader reader's guide comparing **Witch Reader** with **CrossPoint**, **[CrossInk](https://github.com/uxjulia/CrossInk)**, and **[Matcha Reader](https://github.com/eszter007/matcha-reader)** — with X3 screenshots of complex-script shaping, Hebrew/Arabic RTL, CJK, and vertical Japanese formatting — see [Text Shaping, RTL, CJK & Vertical Formatting](user-guide/languages-and-fonts.md#text-shaping-rtl-cjk--vertical-formatting) in the User Guide.
 
@@ -51,7 +57,7 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Floating images, text wrapping beside them | ✅ left and right | ❌ placed as blocks |
-| Tables | ✅ grid up to 8 columns, sized by their text, `colspan` | ⚠️ grid up to 4 columns; rows with spanning cells stack |
+| Tables | ✅ grid up to 8 columns, sized by their text, cells aligned as the book says, `colspan` | ⚠️ grid up to 4 columns, sized by their text; rows with spanning cells stack |
 | Images in table cells | ✅ inside the grid | ⚠️ the row stacks into one column |
 | CSS `line-height` | ✅ ("Book's Style" line spacing) | ❌ |
 | CSS background pictures | ✅ drawn with their box's text | ❌ |
@@ -62,14 +68,16 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Line spacing | ✅ 80–175 % in 11 steps, or the book's `line-height` | ✅ 100–175 % in 7 steps |
 | Word spacing | ❌ | ✅ 50–200 % of a space |
 | Character spacing | ❌ | ✅ −2 to +2 px |
-| Paragraph indent | ✅ None, 0.5 to 2 em, or the book's own | ✅ 0 to 5 spaces |
+| Paragraph indent | ✅ None, 0.5 to 2 em, or the book's own | ✅ 0 to 5 spaces, or the book's own |
 | Margins | ✅ top and bottom set apart from left and right | ⚠️ one margin for all sides |
 | Progressive JPEG | ✅ full resolution | ⚠️ 1/8 resolution |
 | GIF images | ✅ including interlaced | ⚠️ interlaced GIFs show a placeholder |
 | Large images | ✅ placeholder until Confirm; a tall image continues on the next page | ⚠️ shrunk to one page; a Placeholder mode for all images |
 | Anti-aliasing | ✅ off, Fast (one refresh, the default on most boards) or Two-Pass, 5 text darkness levels (`Normal`, `Dark`, `Extra Dark`, `Maximum`, `Lighter`) | ✅ on/off |
 | Guide dots between words | ✅ | ❌ |
+| Guide lines under the text | ❌ | ✅ Reading Guidelines |
 | Markdown (`.md`) | ✅ headings, lists, tables, code, rules, TOC, bookmarks, search, dictionary | ❌ shown as plain text |
+| Text files (`.txt`) | ✅ headings found in the text, TOC, bookmarks, search, dictionary; laid out like an EPUB | ✅ laid out like an EPUB, without headings or TOC |
 
 **Both have:** small caps, CSS `text-transform`, strikethrough, underline, superscript and subscript, CSS font sizes
 and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and orphans, bionic reading
@@ -80,7 +88,8 @@ and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Built-in reader fonts | ✅ Serif (made from Source Serif 4 Caption) and Noto Sans, 10–26 pt (20–26 pt enlarged from 18 pt) | ⚠️ Noto Sans, 12–18 pt; Noto Serif and OpenDyslexic as downloads |
-| Publisher fonts (the book's embedded fonts) | ✅ body text, accents or both | ❌ |
+| Publisher fonts (the book's embedded fonts) | ✅ body text, accents or both, on every board | ⚠️ boards with PSRAM only: all but the body font (the default), or all text |
+| A font of your choice in menus and titles | ❌ only their size, Normal or Large | ✅ a suitable family from the card |
 | Characters the reading font lacks | ✅ drawn from a font you choose (Backup Font) or the built-in Noto Sans; a `.cpfont` font takes Noto Sans only | ⚠️ filled from Noto Sans when a downloadable font is built, not on the reader |
 | A book in another script picks a font of that script | ✅ uses an installed family, or offers to download one | ❌ choose the font by hand |
 
@@ -122,7 +131,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
-| Next page drawn while you read | ✅ | ⚠️ only its glyphs are prepared |
+| Next page drawn while you read | ✅ | ⚠️ on the X4 Pro, X4 Classic and EEGO A4; elsewhere only its glyphs are prepared |
 | Next chapter laid out in the background | ✅ up to about 50 pages ahead, in reading pauses | ❌ the current chapter is laid out while you read it |
 | Library index | ✅ New and Authors tabs, up to 2,000 books | ✅ Added, Title and Author tabs, up to 4,096 books |
 | Search | ⚠️ by file name, in one folder or all | ✅ indexed title and author search |
@@ -132,19 +141,19 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Book info screen for books on the card | ✅ cover, metadata, paged description | ⚠️ for OPDS catalog entries only |
 | Bookmarks across all books | ✅ | ❌ per book |
 | Highlights and clippings | ❌ | ✅ saved to a Kindle-style `My Clippings.txt`, synced; 256 per book on the X3/X4 |
-| Reading statistics | ✅ streaks, time, time per day, pages per minute, per-book estimate | ❌ |
+| Reading statistics | ✅ streaks, time, a list of every day, pages per minute, per-book estimate | ❌ not on the device; reading sessions go to its sync server |
 | Finished-book screen | ✅ next in the series, mark read, move, more by the author | ✅ up to 3 books from the same folder |
 | Go to printed page | ✅ | ❌ |
 | Per-book settings while reading | ✅ font, images, hyphenation, bionic reading and more | ⚠️ global text settings from the reader menu |
 | Trying text settings on the page | ✅ the open page alone is laid out again, with only the row you press over it; the chapter follows behind it | ✅ with the Toolbar menu style: the page changes behind the Text panel, with the chapter laid out again |
 | Dictionary (StarDict) | ✅ web installer; auto script font switch + IPA merged in all 26 Noto script families; shapes HTML & plain-text Arabic/Indic/Myanmar definitions; CJK longest-prefix & vertical text; strips Hebrew niqqud/cantillation/varika, Arabic harakat, French elisions; "Did you mean?" suggestions; look up words in a definition, 16 deep | ✅ looks up a selected phrase; look up words in a definition, 16 deep; ignores Hebrew and Arabic vowel marks; reader font only (no plain-text shaping or IPA script families) |
-| KOReader progress sync | ✅ exact page, register on the device | ✅ exact text position, sign up on the device, own sync server, syncs clippings |
-| Automatic sync | ✅ on closing a book; also on wake, sleep and while reading on ESP32-S3 boards | ❌ manual (menu or long press) |
+| KOReader progress sync | ✅ exact page, register on the device | ✅ exact text position, sign up on the device, own sync server, syncs clippings and bookmarks |
+| Automatic sync | ✅ on closing a book; also on wake, sleep and while reading on ESP32-S3 boards | ⚠️ before sleep, when switched on (Sync On Sleep); else by hand |
 | Auto-rotate | ✅ follows the way the device is held (X3, X4 Classic, Picco) | ❌ |
 | Tilt page turn by a forward/back flick | ✅ as well as left/right (X3, X4 Classic, Picco) | ❌ left/right |
 
 **Both have:** table of contents, footnotes and links with Back through the last three, go to percent,
-named bookmarks, automatic page turn, tilt page turn on the X3, screenshots, reading orientation, XTC
+named bookmarks, automatic page turn, every press counted when you turn several pages quickly, tilt page turn on the X3, screenshots, reading orientation, XTC
 and TXT books, a configurable status bar, a Quick Resume sleep screen.
 
 ## System, network and input
@@ -152,7 +161,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Button actions | ✅ short, double and long press on every button, from one list of actions | ⚠️ front-button remap, a few long-press and Power choices |
-| Touch on the reading page | ✅ every zone and gesture assignable; pinch, rotate, corner holds; hold a link to follow it, hold a word to look it up (assignable) | ✅ tap or swipe page turns, tap links, hold to select text |
+| Touch on the reading page | ✅ every zone and gesture assignable; pinch, rotate, corner holds; hold a link to follow it, hold a word to look it up (assignable) | ✅ tap zones you can set, swipe page turns, edge swipes for the light, tap links, hold to select text |
 | Bluetooth page-turn remotes | ✅ every board; on the X3/X4 in a book and on its settings screen | ✅ on the X3/X4 only inside a book |
 | Bluetooth: what a remote's keys do | ✅ they press Page Forward and Page Back, so button actions, holds and reading statistics apply; a key swap for a remote that turns the wrong way; keys taught per remote press Page Forward or Back (short or long), Confirm or Back | ⚠️ their own path: up to 8 learned buttons per remote (pages, chapters, menu, clipping); its turns are not in the reading statistics (#4348) |
 | Bluetooth: switching it on | ✅ Settings, or any button or gesture bound to Toggle Bluetooth Remote (which opens the pairing search when no remote is paired) | ✅ Settings, the reader menu, the quick-settings panel |
@@ -169,6 +178,8 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Wi-Fi with a login page (hotel, train) | ✅ detects it, shows a QR code to log in | ❌ |
 | OPDS catalogs | ✅ OPDS 1 and 2, search, up to 8 servers | ✅ OPDS 1 and 2, search, up to 8 servers |
 | Protected books: what the reader keeps of one on the card | ✅ enciphered, readable on this reader only | ⚠️ the chapters, laid-out pages and pictures, in the clear |
+| An update that does not start | ✅ the version before it comes back by itself | ❌ flash it again from the card or over USB |
+| Text files in an old encoding (GBK, Big5, Shift_JIS and others) | ✅ converted to UTF-8 in the web interface | ❌ |
 | Edit a book's title, author and cover in the web interface | ✅ | ❌ |
 | Plugins | ⚠️ in the web interface only | ✅ on the device and in the web interface |
 | USB transfer over the serial cable (X3, X4) | ✅ MicroReader-compatible, with its Calibre plugin | ❌ |
@@ -224,7 +235,7 @@ Transfer over the serial cable.
 | --- | :---: | :---: | :---: | :---: |
 | TrueType and OpenType fonts | ✅ glyph store in flash | ✅ | ❌ `.cpfont` only | ✅ |
 | TrueType glyphs fitted to the pixel grid (hinting) | ✅ own stem fitter, 8 KB; Arabic, Devanagari, Bengali and Burmese by their own lines; not yet the other eight Indic scripts | ✅ | — | ✅ FreeType's auto-hinter |
-| Publisher Fonts (the book's own fonts) | ✅ | ✅ | ❌ | ❌ |
+| Publisher Fonts (the book's own fonts) | ✅ | ✅ | ❌ | ✅ |
 | Shaping: Arabic script, 10 Indic scripts, Burmese | ✅ | ✅ | ⚠️ 10 Indic scripts (`.cpfont` shaping blobs), Arabic presentation forms only, no Burmese | ⚠️ 10 Indic scripts, Arabic presentation forms only, no Burmese |
 | Bidi (Hebrew, Arabic, mixed lines) | ✅ | ✅ | ⚠️ as on S3 | ⚠️ 52.6% of book lines right |
 | Vertical CJK columns | ✅ | ✅ | ❌ | ❌ |
@@ -244,17 +255,62 @@ Transfer over the serial cable.
 | USB Drive | ❌ the C3 has no USB OTG | ✅ all but the experimental Sticky | ❌ | ✅ all but the Sticky |
 | USB Transfer over the serial cable | ✅ | ❌ USB Drive instead | ❌ | ❌ |
 | Clock | ⚠️ X3 chip; X4 software clock, uses more battery | ✅ hardware clock chip on every S3 board | ⚠️ X3 only | ✅ boards with a clock chip |
-| KOReader sync in the background | ⚠️ on closing a book only | ✅ also on wake, sleep, while reading | ❌ manual | ❌ manual |
+| KOReader sync in the background | ⚠️ on closing a book only | ✅ also on wake, sleep, while reading | ⚠️ before sleep, when switched on | ⚠️ before sleep, when switched on |
 | Bluetooth page-turn remotes | ⚠️ in a book and on its settings screen; away while a new chapter is laid out and for a few seconds after (9 s from the turn on the X3), text without anti-aliasing while on, off while Wi-Fi is on | ✅ linked through background KOReader syncs, off on Wi-Fi screens | ⚠️ in a book only, paused while a chapter indexes | ✅ |
 | Highlights and clippings | ❌ | ❌ | ⚠️ 256 per book | ✅ 1,024 per book |
 | Cover Grid home theme | ✅ cover themes on both | ✅ | ❌ needs PSRAM | ✅ |
 | Font area in flash | ⚠️ 3.0 MB (384 KB hold hyphenation) | ✅ 3.4 MB | — | — |
 | Pages with large pictures when memory is short | ⚠️ coarser picture, fewer book fonts, a box or a restart as a last resort | ✅ PSRAM | not checked | not checked |
 
-Checked in the code of both firmwares (Witch Reader 2820c9562, CrossPoint develop 7f04359f6); the effect of the
-smaller font area on large CJK books was not measured.
+Checked in the code of both firmwares (Witch Reader 2820c9562, CrossPoint develop 7f04359f6; the rows on publisher
+fonts and KOReader sync again on 2026-12-25, against `bc9d22c67`); the effect of the smaller font area on large CJK
+books was not measured.
 
 ## Measured speed and memory
+
+> **The tables that compare the two firmwares are from November 2026** (Witch Reader 2.53, CrossPoint of 2026-11-15).
+> Both have become faster since, so read them as the state of that month. They will be replaced when both have been
+> measured again. What changed in Witch Reader up to 2.60 comes first.
+
+### What became faster up to 2.60
+
+Our own measurements of Witch Reader before and after single changes, each on one device, with the same book and
+settings on both sides. They were made with different books than the tables further down and do not include
+CrossPoint, so the two cannot be combined.
+
+| Device | What | Before | After |
+| --- | --- | :---: | :---: |
+| X3 | One size step on the Layout tab, page 132 of a long chapter | 6.2 s | 0.7–0.8 s |
+| X3 | First open: from the page on screen to the whole chapter laid out, in two steps | 5.6 s; 5.0 s | 5.05 s; 4.6 s |
+| X3 | First open: until the layout begins | 1.6 s | 1.15 s |
+| X3 | Page turn in a `.txt` or `.md` file | 1.17 s | 0.86 s |
+| X3 | A `.txt` of 1 MB laid out in the background | 63 s | 3.4 s |
+| X3 | The same file: its first page | 1.67 s | 1.9–2.2 s (slower) |
+| X4 Pro | Chapter laid out, new boot loader | 3.65 s | 2.5 s |
+| X4 Classic | Chapter laid out, new boot loader | 4.5 s | 3.8 s |
+| X4 Classic | Chapter laid out while its page is drawn | 3.9 s | 1.9 s |
+| X4 Classic | Page turn | 0.89 s | 0.81 s |
+| T5 S3 | Chapter laid out while its page is drawn | 6.8 s | 4.8 s |
+| T5 S3 | Page turn | 1.49 s | 1.28 s |
+| T5 S3 | One row down in a list | 1.18 s | 0.94 s |
+| Murphy M3 | Chapter laid out, new boot loader | 3.4 s | 2.4 s |
+| Murphy M3 | Asleep to Home, tap of Power | 2.99 s | 2.52 s |
+| BOOX Picco | Chapter laid out, new boot loader | 2.65 s | 1.85 s |
+| BOOX Picco | Asleep to Home, tap of Power | 3.03 s | 2.69 s |
+| EEGO A4 | One size step on the Layout tab, page 132 of a long chapter | 7.3 s | 1.3 s |
+| EEGO A4 | Chapter laid out, new boot loader | 3.8 s | 2.9 s |
+| EEGO A4 | Chapter laid out while its page is drawn | 2.9 s | 2.1 s |
+| EEGO A4 | Menu to page | 2.15 s | 1.88 s |
+| EEGO A4 | Asleep to Home, tap of Power | 3.55 s | 3.33 s |
+
+- "New boot loader" needs one [Full install](user-guide/settings.md#devices-that-need-one-full-install-for-260); an update
+  alone does not bring it.
+- On the X3 a first open of *Pride and Prejudice* (a chapter of 55 KB) took about 7 s before these changes and is about
+  2.4 s shorter with all of them. That total is the sum of single measurements, not one run.
+- The X4 was not measured after 2.58: none was at hand. It has the changes that do not depend on the screen.
+- Page turns on the X3, the X4, the X4 Pro and the Picco were not the target of this work.
+
+### Compared with CrossPoint, November 2026
 
 > Measured on one Xteink X3, one X4, one X4 Pro and one BOOX Picco against CrossPoint develop `36b9430e`
 > (2026-11-15) with its serial test API (PR #4458) and one unmerged fix, measured 2026-11-15 and 2026-11-16. Witch
