@@ -2104,6 +2104,8 @@ void setup() {
   logStartupMemory("after_storage_begin");
 
   SETTINGS.loadFromFile();
+  // Before the boot screens' refreshes: loop() keeps it in step afterwards.
+  display.setThoroughHalfRefresh(SETTINGS.thoroughFullRefresh != 0);
   // APP_STATE is needed before display init so Quick Resume can skip the on-wake resync
   // and so the seamless-wake path can paint the LoadingIcon over the restored framebuffer.
   APP_STATE.loadFromFile();

@@ -241,8 +241,8 @@ inline void buildSettings(const RowSink& emit) {
                            "halfRefreshAfterImagePage", StrId::STR_CAT_DISPLAY)
            .withSubmenu(StrId::STR_MENU_DISP_REFRESH)
            .withSubcategory(StrId::STR_MENU_DISP_REFRESH));
-  // Off by default: the full sync takes about 2.2 s against the plain `_half`'s 0.7 s, and only some X3 panels need it
-  // (#1180: whites darkening and mottling that only Repair Screen or a sleep cleared).
+  // On by default: the full sync takes about 2.2 s against the plain `_half`'s 0.7 s, but without it some X3 panels
+  // darken and mottle until Repair Screen or a sleep clears them (#1180).
   emit(SettingInfo::Toggle(StrId::STR_THOROUGH_FULL_REFRESH, &CrossPointSettings::thoroughFullRefresh,
                            "thoroughFullRefresh", StrId::STR_CAT_DISPLAY)
            .withSubmenu(StrId::STR_MENU_DISP_REFRESH)

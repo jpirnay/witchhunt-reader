@@ -636,8 +636,9 @@ class CrossPointSettings {
   // Sunlight fading compensation
   uint8_t fadingFix = 0;
   // The X3's full refresh outside the reader's pages runs the full sync, as up to 2.55, not the plain `_half`
-  // (HalfSettlePlan). Off: the plain `_half` is about 0.7 s against about 2.2 s, and most panels do fine on it.
-  uint8_t thoroughFullRefresh = 0;
+  // (HalfSettlePlan). On by default: from 2.56 the plain `_half` (about 0.7 s against about 2.2 s) let whites darken
+  // and mottle on some panels (#1180), and the full sync cleared that on the reporter's X3. Off trades that for speed.
+  uint8_t thoroughFullRefresh = 1;
   // --- Frontlight / backlight (boards with FrontlightConfig; T5S3, X4 Pro) ---
   // Brightness is a 0-100 percentage the SDK maps through a perceptual gamma
   // curve. The floor the UI offers is HalFrontlight::MIN_BRIGHTNESS, not 0:
