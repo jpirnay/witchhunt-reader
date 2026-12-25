@@ -1230,7 +1230,9 @@ void EpubReaderActivity::loop() {
 
     // Page turns for all four navigation buttons come from the event queue, so a burst of
     // presses during a slow slice (AA pass, pre-render, section build) is replayed press by
-    // press instead of collapsing into one. A non-default short action never arrives here —
+    // press instead of collapsing into one: a turn ends this pass, and the presses behind it
+    // stay queued for the next. Reading on to the end of the queue made one turn of them all.
+    // (crosspoint-reader PR #4428.) A non-default short action never arrives here —
     // main.cpp dispatches it globally — but the setting is re-checked so a future caller
     // that pushes events directly cannot turn a remapped button into a page turn.
     if (ev.type == ButtonEventManager::PressType::Short) {
@@ -1240,13 +1242,13 @@ void EpubReaderActivity::loop() {
           (ev.button == MappedInputManager::Button::Right && SETTINGS.btnShortRight == BA::BTN_DEFAULT &&
            !leftIsPrev)) {
         buttonPrevTurn = true;
-        continue;
+        break;
       }
       if ((ev.button == MappedInputManager::Button::PageForward && SETTINGS.btnShortPageForward == BA::BTN_DEFAULT) ||
           (ev.button == MappedInputManager::Button::Right && SETTINGS.btnShortRight == BA::BTN_DEFAULT && leftIsPrev) ||
           (ev.button == MappedInputManager::Button::Left && SETTINGS.btnShortLeft == BA::BTN_DEFAULT && !leftIsPrev)) {
         buttonNextTurn = true;
-        continue;
+        break;
       }
     }
   }
