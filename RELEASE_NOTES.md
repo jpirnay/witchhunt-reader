@@ -2,6 +2,196 @@
 
 User-facing changes only. Full commit history is in git log.
 
+## 2.60 — unreleased
+
+<!-- To finish before the release: the date; Reading Profiles (#1276) with "Applies to" on the Layout tab and the Next
+     Profile action; #1303 if it merges after this text; the cut-off questions, old file dates and USB after standby if
+     they make it. -->
+
+**Text and Markdown files open in the same reader as EPUBs, a changed font or margin shows on the page at once, and
+books open faster, above all on the X3.** Characters your font lacks are drawn from a second font, the X3 gets its
+thorough screen refresh back, Auto Turn keeps going on an X4 on battery, and an update that does not start gives way to
+the version before it.
+
+Read the upgrade notes at the end of this section before you update. **Five devices need one Full install:** X4 Pro,
+X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
+
+### Text and Markdown files
+
+- **`.txt` and `.md` files open in the EPUB reader** (#1207). They get chapters and a table of contents, the reader font
+  and the Layout tab, search, the dictionary, settings for each book and, new for Markdown, bookmarks. Your place and
+  the bookmarks of your text files are carried over at the first open.
+- **Large text files are ready sooner.** On an X3 a 1 MB text was laid out in the background for 63 s; it now takes 3.4 s,
+  and a page turn 0.86 s instead of 1.17. The first page comes 0.2 to 0.5 s later than before.
+- **Old text files in another encoding** (GBK, Big5, Shift_JIS and others) are converted to UTF-8 by the File Manager in
+  the browser, at the upload or on the card. The reader says so when it cannot read one.
+
+### Fonts and layout
+
+- **A change on the Layout tab shows at once.** Only the open page is laid out again, and the bars fold to the row you
+  press, so you see the text you are changing. One step takes under 0.8 s on the X3 instead of 6.2 deep in a long chapter,
+  and 1.3 s on the EEGO A4 instead of 7.3.
+- **Characters your font lacks are drawn in Noto Sans** instead of being dropped or replaced (#1248). For Greek, Hebrew,
+  Arabic, Chinese and other scripts, choose a font from the card under **Settings → Reader → Reader Font →
+  Backup Font**. See the
+  [guide](docs/user-guide/languages-and-fonts.md#backup-font-characters-your-font-lacks).
+- **TrueType and OpenType fonts in steps of 1 pt**, from 8 to 26 (#1158).
+- **Tables:** columns are as wide as their text needs, cells stand where the book aligns them, and a long word no longer
+  runs over the next cell or off the page.
+- **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
+  numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
+  the heading above it.
+- **Chapters with tags in capitals** (`<P>`, `<BR>`) were one long paragraph or did not open. They read like any other.
+- **Accents stored apart from their letter**, as macOS writes them, are joined for all Latin, Greek and Cyrillic letters.
+- **Hebrew with vowels and accents:** two marks on the same side of a letter stand side by side instead of on top of each
+  other.
+- **Vertical Chinese:** ：；！？ stand upright and in their place (#1209), and ornaments above and below a heading stay
+  in its column (#1158).
+- **Chinese paragraphs are indented by two characters** where the book says nothing, and not twice where the text brings
+  its own indent.
+- **Pictures in books** have fewer stray dots in light and dark grays.
+
+### Reading
+
+- **Every press turns a page.** Two quick presses while the reader was busy turned one page.
+- **Next and Previous Section** no longer get stuck where several entries of the table of contents share a page.
+- **"Mark as read" lasts.** Leaving the book put its old position back.
+- **The reader bars over a picture page** no longer let the picture shine through.
+- **A font picked on the Layout tab** is kept when the reader goes to sleep or Home with the bars still open.
+- **Bookmarks on Home** are named after their chapter instead of "Section 3".
+- **Dictionary:** *dell'acqua*, *un'altra* and *lorsqu'il* find the word after the apostrophe, *they're* the word
+  before it.
+- **Murphy M3:** the chapter title in the status bar has more room, and the **[-]** and **[+]** buttons of the Layout tab
+  take taps on their whole half, on every touch board.
+
+### Faster
+
+- **X3: a book's first open is about 2.4 s shorter** (*Pride and Prejudice*, a chapter of 55 KB, about 7 s before). Most of
+  it comes from laying the chapter out while the first page is still being drawn. The X4 shares the part that does not
+  depend on the screen.
+- **T5 S3, X4 Classic and EEGO A4** lay a chapter out while its first page is drawn too: 4.8 s instead of 6.8, 1.9 instead
+  of 3.9, and 2.1 instead of 2.9.
+- **X4 Pro, X4 Classic, Murphy M3, BOOX Picco and EEGO A4 read their program memory over four lines instead of two.** That
+  makes laying out a chapter 15 to 31 % faster. **It takes one Full install**, see the upgrade notes.
+- **Page turns:** LilyGo T5 S3 1.28 s instead of 1.49, X4 Classic 0.81 instead of 0.89. The EEGO A4 goes from a menu to
+  the page in 1.88 s instead of 2.15.
+- **Waking up:** the BOOX Picco shows Home 0.3 s sooner after a tap of Power, the Murphy M3 almost 0.5 s and the EEGO A4
+  0.2 s.
+- **Traditional Chinese and other `.cpfont` fonts too large for the font area** no longer show "Loading font" for 10 s at
+  every open.
+
+### Screen
+
+- **X3: Thorough full refresh** (#1180). On some units whites darkened and turned mottled from 2.56 on. Menus and screen
+  changes clean the screen thoroughly again, as up to 2.55. It takes about 2.2 s instead of 0.7; page turns stay as they
+  are. If your X3 never showed this, **Settings → Display → Screen refresh → Thorough full refresh** gives the speed back.
+- **EEGO A4:** the warmth slider blends at low brightness too, and a brightness change that fails no longer leaves the
+  light brighter than asked.
+- **BOOX Picco:** the reading light no longer flashes at start with its slide switch off.
+
+### Power and battery
+
+- **X4 on battery: Auto Turn no longer stops after a few pages** (#1203). The chip could fall asleep in the middle of
+  reading the card. This affects other card reads on battery too.
+- **X4 Pro: the chip sleeps while you read a page**, with the light on or off. One unit lost 6 % in a night of 9 hours on
+  Home.
+- **The other S3 boards wait at a lower clock.** How much battery that saves was not measured.
+- **X4: the clock keeps time in sleep.** It ran up to 3 minutes fast in a night. After a power loss it shows `--:--`
+  until the next sync instead of an old time.
+- **X4 Classic: the battery percentage** follows its own battery instead of the X4 Pro's.
+- **BOOX Picco: a tap of Power set to Sleep wakes the reader again** (#1157). Units with the AW32001 charger charge, and
+  units with the FT6336U touch controller have touch. We have neither kind of unit:
+  [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if it does not work.
+
+### Home, menus and languages
+
+- **Traditional Chinese** (繁體中文) is the 32nd interface language (#1182), translated by a reader from Taiwan.
+- **Dates in your language's own format**, such as "Do, 24.12.2026" or "2026/12/24(木)", on Home, in Weather and in the
+  statistics.
+- **Messages that were English in every language** are translated: "5m ago", the memory hint for a chapter, and the errors
+  of updates, fonts, OPDS and KOReader Sync.
+- **Reading time of every day** (#1188): **Days** in Reading Stats, or a tap on the chart; on the web page too.
+- **X3, X4 and X4 Classic: Left and Right switch tabs** in the Settings, the reader menu and the statistics.
+- **Sync Time** can be set to any button or gesture (#1142).
+- **Lyra Tiles:** the clock opens Reading Stats.
+- **Book Info** shows the picture that lies beside a book, as Home does.
+- **The settings are called Font Family and Font Size** now, since they count for text files too.
+
+### Files, Wi-Fi and updates
+
+- **An update that does not start gives way to the version before it**, and the reader says so once. This works from the
+  first update made with 2.60 on.
+- **Settings and passwords survive a power cut** in the middle of a save. So do a book's styles and bookmarks when the card
+  fails to read them once.
+- **The File Manager deletes a folder with everything in it**, after telling you what it holds.
+- **Downloads go on where they broke off** instead of starting over.
+- **Before sleep, the reader tries your other saved networks** when the last one is out of range (#1205), and a press of
+  Power interrupts it and the KOReader sync.
+- **Phone hotspots on some mobile networks** let the reader through: every connection timed out there.
+- **WebDAV:** an upload sent in pieces left an empty book, a `+` in a name became a space, and a folder moved into itself
+  was lost.
+- **USB Transfer** (X3, X4): deleting a book takes its place and bookmarks along, as on the web page. A new book under
+  the same name used to open where the old one had been left.
+- **A rename can change only capital letters**, such as `dune.epub` to `Dune.epub`.
+- **A wrong Wi-Fi password** says "Authentication failed", and on touch boards a tap on **[abc]** shows what you typed.
+- **Bluetooth keyboards** that send the same byte in every report, such as the Keychron K2 HE, no longer press keys on
+  their own.
+
+### Upgrade notes
+
+- **Five devices need one Full install, because their boot loader changed.** Without it everything works, but chapters are
+  laid out no faster than the boot loader allowed before. An update over Wi-Fi or from the card replaces the firmware only.
+
+  | Device | Full install for 2.60 | Chapter laid out, before → after |
+  | --- | --- | --- |
+  | Xteink X4 Pro | **once** | 3.65 → 2.5 s |
+  | Murphy M3 | **once** | 3.4 → 2.4 s |
+  | BOOX Picco with Witch Reader's partition table | **once** | 2.65 → 1.85 s |
+  | EEGO Reader A4 | **once** | 3.8 → 2.9 s |
+  | Xteink X4 Classic | **once** | 4.5 → 3.8 s |
+  | BOOX Picco with Onyx's partition table (**Update only**) | not needed, Onyx's boot loader does this already | |
+  | Xteink X3 and X4, LilyGo T5 S3, Sticky | not needed, their boot loader is the same as in 2.58 | |
+
+  Use the [web flasher](https://jpirnay.github.io/witchhunt-reader/), connect the reader over USB and choose **Full
+  install**. Books, settings, Wi-Fi networks and fonts on the card stay. You need to do it only once.
+- **Every book is laid out again once**, when you open it. Your place and your bookmarks stay. Pictures keep their old dots
+  until you use **Delete Book Cache** on the book.
+- **Do not switch the reader off before the first screen** after an update: that brings the old version back. Install it
+  again if it happens.
+- **Text and Markdown files use the reader's font.** Their own font and size settings are gone.
+- **Going back to 2.58** opens text and Markdown files at the wrong place. Keep a copy of the folder `.crosspoint` if you
+  may want to.
+- **A book renamed from `.txt` to `.md`** or back starts at its first page.
+- **X4 Classic:** the battery percentage may jump once after the update.
+- **Languages:** the new texts arrive with the language-pack update **Check for updates** offers; until then they show in
+  English, dates included.
+- **Which file:** `firmware.bin` (X3, X4) or `firmware-<device>.bin` for the card (`x4pro`, `lilygo`, `murphy`,
+  `picco`, `x4c`, `eego_a4`, and the experimental `sticky`), `full-install-<device>.bin` at 0x0.
+
+### With thanks to
+
+- **notoriouslab** (#1182, #1193, #1205, #1207, #1208, #1210, #1216, #1241, #1245, #1246, #1268): text files in the EPUB
+  reader and their converter, the Traditional Chinese translation, large `.cpfont` fonts, the other networks before
+  sleep, the Chinese indent and the bookmark names.
+- **sungyachang** (#1180, #1209), who found the mottled X3 screen, tested the fix for days and reported the Chinese
+  punctuation.
+- **Utsubo-bit** (#1157, #1158), **apizzio** (#1142, #1188), **Alvitr-Hy** (#1203), **ReachBlueDot** (#1248) and
+  **slickdefault** (#1174) for their reports and ideas.
+- **Eszter Schuffert** (matcha-reader), whose fixes led us to a dozen faults of our own, in WebDAV, styles, bookmarks,
+  lists and the sync before sleep.
+- **kanavnet** (Free-Ink SDK #250, #286, crosspoint-reader #4428): the A4's light, long list values, the queued page turns.
+- **Justin Mitchell** (Free-Ink SDK, crosspoint-reader #4531): the Picco's charging and touch, the A4's card, the other
+  networks before sleep.
+- **Georg Kaindl**, **mark-on** and **Katie Paxton-Fear** (Free-Ink SDK): taps on the Picco, its second touch controller,
+  its sleep pictures and line breaks in questions.
+- **buftar** (Free-Ink SDK #271) and **Mathias Karstaedt** (Free-Ink SDK #92): saves cut short, and the Keychron keyboard.
+- **Doxxxxxx** (crosspoint-reader #3612): phone hotspots. **hooligan333** (crosspoint-reader #3032): the X4 Pro's light
+  in sleep.
+- **Uri Tauber** (crosspoint-reader #4926, #4954) and **Sichroteph** (YACP): covers, memory, and the idea of an update on
+  trial.
+
+Source-level credits remain in the relevant files.
+
 ## 2.58 — 2026-12-15
 
 **Old screens no longer show through on an X4 with Sunlight Fading Fix on, the X4's clock is right again after every
