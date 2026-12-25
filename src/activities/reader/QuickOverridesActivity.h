@@ -4,7 +4,7 @@
 #include <string>
 
 #include "../MenuListActivity.h"
-#include "BookReaderOverrides.h"
+#include "BookReaderSettings.h"
 #include "ReaderFontSizes.h"
 
 // Bottom-of-the-toolbox quick-overrides menu: shows only the per-book overrides
@@ -15,7 +15,7 @@
 // path, which itself short-circuits when nothing changed.
 class QuickOverridesActivity final : public MenuListActivity {
  public:
-  QuickOverridesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, BookReaderOverrides initial,
+  QuickOverridesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, BookReaderSettings initial,
                          bool verticalAllowed);
 
   void onEnter() override;
@@ -28,7 +28,7 @@ class QuickOverridesActivity final : public MenuListActivity {
   void onBackPressed() override;
   void onSettingToggled(int index) override;
 
-  BookReaderOverrides pending;
+  BookReaderSettings pending;  // the book's settings; the screen edits pending.own
   // The sizes the pending font family offers. The size row lists these, and a pending size
   // override is one of them (see ReaderSizeList).
   ReaderSizeList pendingSizeList() const;

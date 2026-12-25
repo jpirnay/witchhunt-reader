@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "../TabbedUiListActivity.h"
-#include "BookReaderOverrides.h"
+#include "BookReaderSettings.h"
 #include "ReaderFontSizes.h"
 #include "activities/settings/SettingInfo.h"
 #include "components/UITheme.h"
@@ -56,7 +56,7 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
   explicit EpubReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title,
                                   const std::string& chapterTitle, const int currentPage, const int totalPages,
                                   const int bookProgressPercent, const uint8_t currentOrientation,
-                                  const bool hasFootnotes, BookReaderOverrides initial,
+                                  const bool hasFootnotes, BookReaderSettings initial,
                                   const uint8_t initialTextDarkness, const bool verticalAllowed,
                                   const bool hasStarredPages, const bool isCurrentPageStarred,
                                   const bool hasPrintedPages, const bool canSync);
@@ -123,7 +123,7 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
   // Pending state (mutated locally, returned to parent on finish)
   uint8_t pendingOrientation = 0;
   uint8_t autoTurnSeconds = 0;  // what the menu hands the reader: 0 is off
-  BookReaderOverrides pending;  // the book's own settings
+  BookReaderSettings pending;   // the book's settings; the menu edits pending.own
   // The sizes the pending font family offers. The size row lists these, and a pending size
   // override is one of them (see ReaderSizeList).
   ReaderSizeList pendingSizeList() const;

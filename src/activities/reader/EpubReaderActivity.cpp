@@ -130,6 +130,8 @@ static void buildBackupFonts(BackupFontSet& backups, int bodyFontId, uint8_t poi
 static void buildBookFontFamilies(BlockFontFamilies& families, const std::string& cachePath, int bodyFontId,
                                   uint8_t pointSize);
 
+using Field = BookReaderOverrides::Field;
+
 namespace {
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
 
@@ -819,7 +821,7 @@ void EpubReaderActivity::onEnter() {
     series += " #" + epub->getSeriesIndex();
   }
   openBookkeeping_.owe(epub->getPath(), epub->getTitle(), epub->getAuthor(), std::move(series));
-  own_ = RECENT_BOOKS.readerOverrides(epub->getPath());
+  settings_ = bookReaderSettings(epub->getPath());
   renderer.setTextDarkness(getEffectiveTextDarkness());
   // Found by the builds (adoptBuiltBodySize); taken into account with Normalize Font Size and the book's style on
   // (makeSectionBuildParams).
@@ -1736,8 +1738,7 @@ Section::BuildParams EpubReaderActivity::makeSectionBuildParams() const {
   p.codeStyle = epub && epub->format() == BookFormat::Markdown;
   p.imageRendering = lastRenderStats.imageRendering;
   p.fontSizeLadder = buildReaderFontSizeLadder(p.fontId);
-  const uint8_t pointSize =
-      own_.fontSizeOverride >= 0 ? static_cast<uint8_t>(own_.fontSizeOverride) : SETTINGS.fontPointSize;
+  const uint8_t pointSize = static_cast<uint8_t>(settings_.value(Field::FontSize));
   if (epub) {
     buildBookFontFamilies(bookFontFamilies_, epub->getCachePath(), p.fontId, pointSize);
     p.fontFamilies = &bookFontFamilies_;
@@ -4034,7 +4035,7 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next) {
     next.fontFamilyOverride = -1;
   }
 
-  if (next == own_) {
+  if (next == settings_.own) {
     return false;
   }
 
@@ -4042,20 +4043,21 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next) {
   // only (see TextBlock::setGuideDots), so a guide-dots-only change must not fall
   // through to the section relayout below. Images count by the value they are laid out with:
   // Display and Black & White differ only when drawn (ReaderImageMode::forLayout).
-  const auto imageLayoutFor = [](const int8_t override) {
-    return ReaderImageMode::forLayout(override >= 0 ? static_cast<uint8_t>(override) : SETTINGS.imageRendering);
+  const auto baseImageRendering = static_cast<uint8_t>(settings_.base(Field::ImageRendering));
+  const auto imageLayoutFor = [baseImageRendering](const int8_t override) {
+    return ReaderImageMode::forLayout(override >= 0 ? static_cast<uint8_t>(override) : baseImageRendering);
   };
   BookReaderOverrides laidOut = next;
-  laidOut.guideDotsOverride = own_.guideDotsOverride;
-  if (imageLayoutFor(next.imageRenderingOverride) == imageLayoutFor(own_.imageRenderingOverride)) {
-    laidOut.imageRenderingOverride = own_.imageRenderingOverride;
+  laidOut.guideDotsOverride = settings_.own.guideDotsOverride;
+  if (imageLayoutFor(next.imageRenderingOverride) == imageLayoutFor(settings_.own.imageRenderingOverride)) {
+    laidOut.imageRenderingOverride = settings_.own.imageRenderingOverride;
   }
-  const bool layoutOverridesUnchanged = laidOut == own_;
+  const bool layoutOverridesUnchanged = laidOut == settings_.own;
 
   // A copy, not a move: an unchanged SD family name stays in its buffer, which the render task may be reading (no
   // RenderLock is held here).
-  own_ = next;
-  RECENT_BOOKS.setReaderOverrides(epub->getPath(), own_);
+  settings_.own = next;
+  RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
 
   if (layoutOverridesUnchanged) {
     // Only guide dots or how images are drawn changed: persisted above, and the repaint on
@@ -4147,25 +4149,12 @@ void EpubReaderActivity::resetSectionKeepingPosition() {
   section.reset();
 }
 
-bool EpubReaderActivity::getEffectiveEmbeddedStyle() const {
-  if (own_.embeddedStyleOverride >= 0) {
-    return own_.embeddedStyleOverride != 0;
-  }
-  return SETTINGS.embeddedStyle != 0;
-}
+bool EpubReaderActivity::getEffectiveEmbeddedStyle() const { return settings_.value(Field::EmbeddedStyle) != 0; }
 
-bool EpubReaderActivity::getEffectiveBionicReading() const {
-  if (own_.bionicReadingOverride >= 0) {
-    return own_.bionicReadingOverride > 0;
-  }
-  return SETTINGS.bionicReading;
-}
+bool EpubReaderActivity::getEffectiveBionicReading() const { return settings_.value(Field::BionicReading) != 0; }
 
 uint8_t EpubReaderActivity::imageRenderingSetting() const {
-  if (own_.imageRenderingOverride >= 0) {
-    return static_cast<uint8_t>(own_.imageRenderingOverride);
-  }
-  return SETTINGS.imageRendering;
+  return static_cast<uint8_t>(settings_.value(Field::ImageRendering));
 }
 
 uint8_t EpubReaderActivity::getEffectiveImageRendering() const {
@@ -4184,8 +4173,7 @@ bool EpubReaderActivity::getEffectiveTextAntiAliasing() const {
 }
 
 uint8_t EpubReaderActivity::effectiveTextAntiAliasingMode() const {
-  return own_.textAntiAliasingOverride >= 0 ? static_cast<uint8_t>(own_.textAntiAliasingOverride)
-                                            : SETTINGS.textAntiAliasing;
+  return static_cast<uint8_t>(settings_.value(Field::TextAntiAliasing));
 }
 
 bool EpubReaderActivity::getEffectiveFastTextAntiAliasing() const {
@@ -4194,17 +4182,15 @@ bool EpubReaderActivity::getEffectiveFastTextAntiAliasing() const {
 }
 
 uint8_t EpubReaderActivity::getEffectiveMarginHorizontal() const {
-  return own_.marginHorizontalOverride >= 0 ? static_cast<uint8_t>(own_.marginHorizontalOverride)
-                                            : SETTINGS.screenMarginHorizontal;
+  return static_cast<uint8_t>(settings_.value(Field::MarginHorizontal));
 }
 
 bool EpubReaderActivity::getEffectiveExtraParagraphSpacing() const {
-  return own_.extraParagraphSpacingOverride >= 0 ? own_.extraParagraphSpacingOverride != 0
-                                                 : SETTINGS.extraParagraphSpacing != 0;
+  return settings_.value(Field::ExtraParagraphSpacing) != 0;
 }
 
 uint8_t EpubReaderActivity::getEffectiveTextDarkness() const {
-  return own_.textDarknessOverride >= 0 ? static_cast<uint8_t>(own_.textDarknessOverride) : SETTINGS.textDarkness;
+  return static_cast<uint8_t>(settings_.value(Field::TextDarkness));
 }
 
 // The same choice where the planes are composed in the frame buffers (the X3, and the X4, X4 Pro and X4 Classic with an
@@ -4289,39 +4275,20 @@ bool EpubReaderActivity::onePassTextFor(const Page& page) const {
   return getEffectiveFastTextAntiAliasing() && !imagesTakeGrayPass(page);
 }
 
-bool EpubReaderActivity::getEffectiveHyphenation() const {
-  if (own_.hyphenationOverride >= 0) {
-    return own_.hyphenationOverride != 0;
-  }
-  return SETTINGS.hyphenationEnabled != 0;
-}
+bool EpubReaderActivity::getEffectiveHyphenation() const { return settings_.value(Field::Hyphenation) != 0; }
 
 bool EpubReaderActivity::getEffectiveFontSizeNormalization() const {
-  if (own_.fontSizeNormalizationOverride >= 0) {
-    return own_.fontSizeNormalizationOverride != 0;
-  }
-  return SETTINGS.fontSizeNormalization != 0;
+  return settings_.value(Field::FontSizeNormalization) != 0;
 }
 
-bool EpubReaderActivity::getEffectiveGuideDots() const {
-  if (own_.guideDotsOverride >= 0) {
-    return own_.guideDotsOverride != 0;
-  }
-  return SETTINGS.guideDots != 0;
-}
+bool EpubReaderActivity::getEffectiveGuideDots() const { return settings_.value(Field::GuideDots) != 0; }
 
 bool EpubReaderActivity::getEffectiveInlineFootnotePreviews() const {
-  if (own_.inlineFootnotePreviewsOverride >= 0) {
-    return own_.inlineFootnotePreviewsOverride != 0;
-  }
-  return SETTINGS.inlineFootnotePreviews != 0;
+  return settings_.value(Field::InlineFootnotePreviews) != 0;
 }
 
 uint8_t EpubReaderActivity::getEffectiveParagraphAlignment() const {
-  if (own_.paragraphAlignmentOverride >= 0) {
-    return static_cast<uint8_t>(own_.paragraphAlignmentOverride);
-  }
-  return SETTINGS.paragraphAlignment;
+  return static_cast<uint8_t>(settings_.value(Field::ParagraphAlignment));
 }
 
 // The size body font `fontId` is drawn at for a stored size, which need not be one its family offers (ReaderSizeList).
@@ -4343,7 +4310,7 @@ LineSpacing EpubReaderActivity::lineSpacingForBook(const uint8_t step, const Epu
 }
 
 uint8_t EpubReaderActivity::getEffectiveLineSpacingStep() const {
-  return own_.lineSpacingOverride >= 0 ? static_cast<uint8_t>(own_.lineSpacingOverride) : SETTINGS.lineSpacing;
+  return static_cast<uint8_t>(settings_.value(Field::LineSpacing));
 }
 
 static_assert(static_cast<uint8_t>(VerticalText::Automatic) == CrossPointSettings::VERTICAL_TEXT_AUTOMATIC &&
@@ -4352,41 +4319,41 @@ static_assert(static_cast<uint8_t>(VerticalText::Automatic) == CrossPointSetting
               "CrossPointSettings::VERTICAL_TEXT is stored in VerticalText's order");
 
 VerticalText EpubReaderActivity::getEffectiveVerticalText() const {
-  return FlowContext::requestFor(static_cast<VerticalText>(SETTINGS.verticalText), own_.verticalTextOverride,
+  const auto base = static_cast<uint8_t>(settings_.base(Field::VerticalText));
+  return FlowContext::requestFor(static_cast<VerticalText>(base), settings_.own.verticalTextOverride,
                                  bookVerticalAllowed_);
 }
 
 LineSpacing EpubReaderActivity::getEffectiveLineSpacing() const {
-  const uint8_t pointSize =
-      (own_.fontSizeOverride >= 0) ? static_cast<uint8_t>(own_.fontSizeOverride) : SETTINGS.fontPointSize;
+  const uint8_t pointSize = static_cast<uint8_t>(settings_.value(Field::FontSize));
   if (!epub) return lineSpacingFor(getEffectiveLineSpacingStep(), LineSpacingScale::Font, pointSize, 0);
   return lineSpacingForBook(getEffectiveLineSpacingStep(), *epub, getEffectiveReaderFontId(), pointSize, renderer);
 }
 
-int EpubReaderActivity::getEffectiveReaderFontId() const { return resolveReaderFont(nullptr); }
-
-int EpubReaderActivity::resolveReaderFont(std::string* familyOut) const {
+namespace {
+// The font `epub` (null: no book) is drawn with, and its family (a built-in's label or an SD family name) in
+// `familyOut` when given. The reader and the sleep page both ask here.
+int readerFontIdFor(const BookReaderSettings& settings, const Epub* epub, std::string* familyOut) {
   // Per-book font override: when set, force a specific BUILT-IN family even if
-  // an SD card font is the global default. This makes the override predictable
+  // the base's font is an SD card one. This makes the override predictable
   // ("override forces back to a known built-in") and avoids surprising users
   // who set the override before they had any SD fonts.
-  const uint8_t pointSize =
-      (own_.fontSizeOverride >= 0) ? static_cast<uint8_t>(own_.fontSizeOverride) : SETTINGS.fontPointSize;
-  if (own_.fontFamilyOverride >= 0) {
-    if (familyOut) *familyOut = fontFamilyOptionLabel(static_cast<uint8_t>(own_.fontFamilyOverride));
-    return CrossPointSettings::getBuiltinReaderFontIdForPoints(static_cast<uint8_t>(own_.fontFamilyOverride),
-                                                               pointSize);
+  const auto pointSize = static_cast<uint8_t>(settings.value(Field::FontSize));
+  const BookReaderOverrides& own = settings.own;
+  if (own.fontFamilyOverride >= 0) {
+    if (familyOut) *familyOut = fontFamilyOptionLabel(static_cast<uint8_t>(own.fontFamilyOverride));
+    return CrossPointSettings::getBuiltinReaderFontIdForPoints(static_cast<uint8_t>(own.fontFamilyOverride), pointSize);
   }
   // Then the book's SD family, then its embedded body family (Publisher Fonts, selected for it at book
-  // open), then the global one, each only while it is loaded at this size (resolveSdCardFontId() is 0
-  // for a family taken off the card); otherwise the built-in family. With no size override and no
-  // book family this is SETTINGS.getReaderFontId().
+  // open), then the base's, each only while it is loaded at this size (resolveSdCardFontId() is 0
+  // for a family taken off the card); otherwise the base's built-in family. With no size override and no
+  // book family this is the base's font.
   // A CJK or Indic book whose font has none of its script is drawn in a Noto family (selectLanguageFamily at book
   // open).
   const char* publisherFamily =
-      (own_.sdFontFamilyOverride.empty() && epub) ? sdFontSystem.bookFamilyNameFor(epub->getCachePath()) : "";
-  for (const char* sdFamily : {own_.sdFontFamilyOverride.c_str(), publisherFamily, sdFontSystem.languageFamily(),
-                               static_cast<const char*>(SETTINGS.sdFontFamilyName)}) {
+      (own.sdFontFamilyOverride.empty() && epub) ? sdFontSystem.bookFamilyNameFor(epub->getCachePath()) : "";
+  for (const char* sdFamily : {own.sdFontFamilyOverride.c_str(), publisherFamily, sdFontSystem.languageFamily(),
+                               settings.baseSdFontFamily()}) {
     if (sdFamily[0] == '\0') continue;
     const int id = resolveSdCardFontId(sdFamily, pointSize);
     if (id != 0) {
@@ -4394,8 +4361,16 @@ int EpubReaderActivity::resolveReaderFont(std::string* familyOut) const {
       return id;
     }
   }
-  if (familyOut) *familyOut = fontFamilyOptionLabel(SETTINGS.fontFamily);
-  return CrossPointSettings::getBuiltinReaderFontIdForPoints(SETTINGS.fontFamily, pointSize);
+  const uint8_t family = settings.baseFontFamily();
+  if (familyOut) *familyOut = fontFamilyOptionLabel(family);
+  return CrossPointSettings::getBuiltinReaderFontIdForPoints(family, pointSize);
+}
+}  // namespace
+
+int EpubReaderActivity::getEffectiveReaderFontId() const { return resolveReaderFont(nullptr); }
+
+int EpubReaderActivity::resolveReaderFont(std::string* familyOut) const {
+  return readerFontIdFor(settings_, epub.get(), familyOut);
 }
 
 // Every size of a built-in family, as percents of a body at bodyPt.
@@ -5956,7 +5931,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   // deferred gather has run, which is precisely the state this line exists to make visible.
   LOG_INF("ERS", "Section probe spine=%d: cacheHit=%d previews=%d variant=%d (override=%d global=%u)",
           currentSpineIndex, cacheHit ? 1 : 0, getEffectiveInlineFootnotePreviews() ? 1 : 0,
-          probeParams.inlineFootnotePreviews ? 1 : 0, static_cast<int>(own_.inlineFootnotePreviewsOverride),
+          probeParams.inlineFootnotePreviews ? 1 : 0, static_cast<int>(settings_.own.inlineFootnotePreviewsOverride),
           static_cast<unsigned>(SETTINGS.inlineFootnotePreviews));
 
   if (needBuild) {
@@ -8040,8 +8015,7 @@ void EpubReaderActivity::appendDebugState(std::string& out) const {
   std::string family;
   resolveReaderFont(&family);
   appendField(out, "font", family);
-  appendField(out, "font_pt",
-              static_cast<long>(own_.fontSizeOverride >= 0 ? own_.fontSizeOverride : SETTINGS.fontPointSize));
+  appendField(out, "font_pt", static_cast<long>(static_cast<uint8_t>(settings_.value(Field::FontSize))));
   if (!epub || !section) return;
   // What the status bar shows, whichever parts of it the settings turn on: the chapter title, the
   // page within the whole TOC chapter (which can span several spine items, so it can differ from
@@ -9193,24 +9167,14 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   // getEffective*() helpers. Passing raw SETTINGS values here diverges the section property
   // hash from the reader's whenever an override is set, and this path then silently rebuilds
   // a duplicate section variant during sleep preparation.
-  const BookReaderOverrides saved = RECENT_BOOKS.readerOverrides(filePath);
-  const bool effectiveEmbeddedStyle =
-      saved.embeddedStyleOverride >= 0 ? saved.embeddedStyleOverride != 0 : SETTINGS.embeddedStyle != 0;
-  const bool effectiveHyphenation =
-      saved.hyphenationOverride >= 0 ? saved.hyphenationOverride != 0 : SETTINGS.hyphenationEnabled != 0;
-  const bool effectiveFontSizeNormalization = saved.fontSizeNormalizationOverride >= 0
-                                                  ? saved.fontSizeNormalizationOverride != 0
-                                                  : SETTINGS.fontSizeNormalization != 0;
-  const bool effectiveBionicReading =
-      saved.bionicReadingOverride >= 0 ? saved.bionicReadingOverride != 0 : SETTINGS.bionicReading != 0;
-  const bool effectiveInlineFootnotePreviews = saved.inlineFootnotePreviewsOverride >= 0
-                                                   ? saved.inlineFootnotePreviewsOverride != 0
-                                                   : SETTINGS.inlineFootnotePreviews != 0;
-  const uint8_t effectiveParagraphAlignment = saved.paragraphAlignmentOverride >= 0
-                                                  ? static_cast<uint8_t>(saved.paragraphAlignmentOverride)
-                                                  : SETTINGS.paragraphAlignment;
-  const uint8_t effectiveImageRendering =
-      saved.imageRenderingOverride >= 0 ? static_cast<uint8_t>(saved.imageRenderingOverride) : SETTINGS.imageRendering;
+  const BookReaderSettings settings = bookReaderSettings(filePath);
+  const bool effectiveEmbeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
+  const bool effectiveHyphenation = settings.value(Field::Hyphenation) != 0;
+  const bool effectiveFontSizeNormalization = settings.value(Field::FontSizeNormalization) != 0;
+  const bool effectiveBionicReading = settings.value(Field::BionicReading) != 0;
+  const bool effectiveInlineFootnotePreviews = settings.value(Field::InlineFootnotePreviews) != 0;
+  const auto effectiveParagraphAlignment = static_cast<uint8_t>(settings.value(Field::ParagraphAlignment));
+  const auto effectiveImageRendering = static_cast<uint8_t>(settings.value(Field::ImageRendering));
 
   auto epub = std::make_shared<Epub>(filePath, "/.crosspoint");
   // Load CSS when embeddedStyle is effectively enabled, as createSectionFile may need it to
@@ -9249,44 +9213,18 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   // Compute margins exactly as render() does
   int marginTop, marginRight, marginBottom, marginLeft;
   renderer.getOrientedViewableTRBL(&marginTop, &marginRight, &marginBottom, &marginLeft);
-  ReaderUtils::addReaderMargins(
-      marginTop, marginRight, marginBottom, marginLeft, UITheme::getStatusBarTopHeight(),
-      UITheme::getStatusBarBottomHeight(),
-      saved.marginHorizontalOverride >= 0 ? saved.marginHorizontalOverride : SETTINGS.screenMarginHorizontal);
+  ReaderUtils::addReaderMargins(marginTop, marginRight, marginBottom, marginLeft, UITheme::getStatusBarTopHeight(),
+                                UITheme::getStatusBarBottomHeight(),
+                                static_cast<uint8_t>(settings.value(Field::MarginHorizontal)));
 
   const uint16_t viewportWidth = renderer.getScreenWidth() - marginLeft - marginRight;
   const uint16_t viewportHeight = renderer.getScreenHeight() - marginTop - marginBottom;
 
   // Load or rebuild the section cache. Rebuilding is needed when the cache is missing or stale
   // (e.g. after a firmware update). A no-op popup callback avoids any UI during sleep preparation.
-  const bool hasLocalSdOverride = !saved.sdFontFamilyOverride.empty();
-  const uint8_t effectiveFontFamily =
-      saved.fontFamilyOverride >= 0 ? static_cast<uint8_t>(saved.fontFamilyOverride) : SETTINGS.fontFamily;
-  const uint8_t effectiveFontSize =
-      saved.fontSizeOverride >= 0 ? static_cast<uint8_t>(saved.fontSizeOverride) : SETTINGS.fontPointSize;
-  int effectiveFontId = 0;
-  if (hasLocalSdOverride) {
-    effectiveFontId = resolveSdCardFontId(saved.sdFontFamilyOverride.c_str(), effectiveFontSize);
-  } else if (saved.fontFamilyOverride < 0) {
-    // Publisher Fonts, as getEffectiveReaderFontId(): the book's embedded body family when it has one, then the Noto
-    // family a CJK or Indic book takes in place of a font without its script, each only while it is loaded.
-    effectiveFontId = resolveSdCardFontId(sdFontSystem.bookFamilyNameFor(epub->getCachePath()), effectiveFontSize);
-    if (effectiveFontId == 0) effectiveFontId = resolveSdCardFontId(sdFontSystem.languageFamily(), effectiveFontSize);
-  }
-  if (effectiveFontId == 0 && saved.fontFamilyOverride >= 0) {
-    effectiveFontId = CrossPointSettings::getBuiltinReaderFontIdForPoints(effectiveFontFamily, effectiveFontSize);
-  }
-  if (effectiveFontId == 0 && saved.fontSizeOverride >= 0 && SETTINGS.sdFontFamilyName[0] != '\0') {
-    effectiveFontId = resolveSdCardFontId(SETTINGS.sdFontFamilyName, effectiveFontSize);
-  }
-  if (effectiveFontId == 0 && saved.fontSizeOverride >= 0) {
-    effectiveFontId = CrossPointSettings::getBuiltinReaderFontIdForPoints(SETTINGS.fontFamily, effectiveFontSize);
-  }
-  if (effectiveFontId == 0) {
-    effectiveFontId = SETTINGS.getReaderFontId();
-  }
-  const uint8_t effectiveLineSpacingStep =
-      saved.lineSpacingOverride >= 0 ? static_cast<uint8_t>(saved.lineSpacingOverride) : SETTINGS.lineSpacing;
+  const auto effectiveFontSize = static_cast<uint8_t>(settings.value(Field::FontSize));
+  const int effectiveFontId = readerFontIdFor(settings, epub.get(), nullptr);
+  const auto effectiveLineSpacingStep = static_cast<uint8_t>(settings.value(Field::LineSpacing));
   const LineSpacing lineSpacing =
       lineSpacingForBook(effectiveLineSpacingStep, *epub, effectiveFontId, effectiveFontSize, renderer);
   auto section = std::make_unique<Section>(epub, spineIndex, renderer);
@@ -9295,8 +9233,7 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.lineCompression = lineSpacing.compression;
   p.bookLineHeightFloor = lineSpacing.bookFloor;
   p.lineHeightEmPx = lineSpacing.emPx;
-  p.extraParagraphSpacing = saved.extraParagraphSpacingOverride >= 0 ? saved.extraParagraphSpacingOverride != 0
-                                                                     : SETTINGS.extraParagraphSpacing != 0;
+  p.extraParagraphSpacing = settings.value(Field::ExtraParagraphSpacing) != 0;
   p.paragraphIndent = SETTINGS.paragraphIndent;
   p.paragraphAlignment = effectiveParagraphAlignment;
   p.viewportWidth = viewportWidth;
@@ -9308,8 +9245,10 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.embeddedStyle = effectiveEmbeddedStyle;
   p.bionicReadingEnabled = effectiveBionicReading;
   p.inlineFootnotePreviews = effectiveInlineFootnotePreviews;
-  p.verticalText = FlowContext::requestFor(static_cast<VerticalText>(SETTINGS.verticalText), saved.verticalTextOverride,
-                                           TypographyProfile::forLanguage(epub->getLanguage()).verticalAllowed);
+  const auto baseVerticalText = static_cast<uint8_t>(settings.base(Field::VerticalText));
+  p.verticalText =
+      FlowContext::requestFor(static_cast<VerticalText>(baseVerticalText), settings.own.verticalTextOverride,
+                              TypographyProfile::forLanguage(epub->getLanguage()).verticalAllowed);
   p.codeStyle = epub->format() == BookFormat::Markdown;
   p.imageRendering = ReaderImageMode::forLayout(effectiveImageRendering);
   p.fontSizeLadder = buildReaderFontSizeLadder(effectiveFontId);
@@ -9367,11 +9306,12 @@ BookReaderOverrides returnedOverrides(const BookReaderOverrides& returned, const
 
 void EpubReaderActivity::openQuickOverrides() {
   ReaderUtils::enforceExitFullRefresh(renderer);
-  startActivityForResult(std::make_unique<QuickOverridesActivity>(renderer, mappedInput, own_, bookVerticalAllowed_),
-                         [this](const ActivityResult& result) {
-                           const auto& menu = std::get<MenuResult>(result.data);
-                           applyBookReaderOverrides(returnedOverrides(menu.overrides, own_));
-                         });
+  startActivityForResult(
+      std::make_unique<QuickOverridesActivity>(renderer, mappedInput, settings_, bookVerticalAllowed_),
+      [this](const ActivityResult& result) {
+        const auto& menu = std::get<MenuResult>(result.data);
+        applyBookReaderOverrides(returnedOverrides(menu.overrides, settings_.own));
+      });
 }
 
 void EpubReaderActivity::openReaderMenu() {
@@ -9411,14 +9351,14 @@ void EpubReaderActivity::openReaderMenu() {
   startActivityForResult(
       std::make_unique<EpubReaderMenuActivity>(
           renderer, mappedInput, epub->getTitle(), menuChapter, currentPage, totalPages, bookProgressPercent,
-          SETTINGS.orientation, !currentPageFootnotes.empty(), own_, SETTINGS.textDarkness, bookVerticalAllowed_,
+          SETTINGS.orientation, !currentPageFootnotes.empty(), settings_, SETTINGS.textDarkness, bookVerticalAllowed_,
           !bookmarkStore.isEmpty(), isCurrentPageStarred, hasPrintedPages, epub->hasSyncPositions()),
       [this](const ActivityResult& result) {
         const auto& menu = std::get<MenuResult>(result.data);
         applyOrientation(menu.orientation);
         applyTextDarkness(menu.textDarkness);
         toggleAutoPageTurn(menu.autoTurnSeconds);
-        if (applyBookReaderOverrides(returnedOverrides(menu.overrides, own_))) {
+        if (applyBookReaderOverrides(returnedOverrides(menu.overrides, settings_.own))) {
           return;  // the book reopens: an action picked in the same visit goes with this reader
         }
         if (!result.isCancelled) {
@@ -9551,7 +9491,7 @@ void EpubReaderActivity::openReaderBars() {
 }
 
 ReaderSizeList EpubReaderActivity::layoutSheetSizes() const {
-  return sdFontSystem.sizeListFor(bookSdFontFamily(own_.fontFamilyOverride, own_.sdFontFamilyOverride));
+  return sdFontSystem.sizeListFor(bookSdFontFamily(settings_));
 }
 
 void EpubReaderActivity::serviceLiveBars() {
@@ -10070,14 +10010,14 @@ void EpubReaderActivity::drawBookSearchOverlay(const Page& page, const int margi
 ReaderLayoutValues EpubReaderActivity::effectiveLayoutValues() const {
   ReaderLayoutValues values;
   // The book's own fonts while Publisher Fonts apply to it and no family was chosen for it; else its family's option.
-  const bool bookFonts = CrossPointSettings::publisherFontsFor(own_.publisherFontsOverride, SETTINGS.publisherFonts) !=
-                             CrossPointSettings::PUBLISHER_FONTS_OFF &&
-                         own_.fontFamilyOverride < 0 && own_.sdFontFamilyOverride.empty();
-  const int option = fontFamilyOptionForOverrides(own_.fontFamilyOverride, own_.sdFontFamilyOverride);
-  values.font = bookFonts ? 0 : static_cast<uint8_t>(1 + (option >= 0 ? option : fontFamilyDynamicGetter(nullptr)));
-  values.fontSize = own_.fontSizeOverride >= 0 ? static_cast<uint8_t>(own_.fontSizeOverride) : SETTINGS.fontPointSize;
-  values.lineSpacing =
-      own_.lineSpacingOverride >= 0 ? static_cast<uint8_t>(own_.lineSpacingOverride) : SETTINGS.lineSpacing;
+  const BookReaderOverrides& own = settings_.own;
+  const uint8_t publisherFonts = CrossPointSettings::publisherFontsFor(
+      own.publisherFontsOverride, static_cast<uint8_t>(settings_.base(Field::PublisherFonts)));
+  const bool bookFonts = publisherFonts != CrossPointSettings::PUBLISHER_FONTS_OFF && !settings_.hasOwnFont();
+  const int option = fontFamilyOptionForOverrides(own.fontFamilyOverride, own.sdFontFamilyOverride);
+  values.font = bookFonts ? 0 : static_cast<uint8_t>(1 + (option >= 0 ? option : fontFamilyOptionForBase(settings_)));
+  values.fontSize = static_cast<uint8_t>(settings_.value(Field::FontSize));
+  values.lineSpacing = getEffectiveLineSpacingStep();
   values.marginHorizontal = getEffectiveMarginHorizontal();
   values.extraParagraphSpacing = getEffectiveExtraParagraphSpacing();
   values.paragraphAlignment = getEffectiveParagraphAlignment();
@@ -10105,12 +10045,13 @@ ReaderLayoutValues EpubReaderActivity::globalLayoutValues() {
 
 bool EpubReaderActivity::hasOwnLayout() const {
   for (const int8_t own :
-       {own_.fontSizeOverride, own_.lineSpacingOverride, own_.marginHorizontalOverride,
-        own_.extraParagraphSpacingOverride, own_.paragraphAlignmentOverride, own_.hyphenationOverride,
-        own_.textDarknessOverride, own_.embeddedStyleOverride, own_.fontFamilyOverride, own_.publisherFontsOverride}) {
+       {settings_.own.fontSizeOverride, settings_.own.lineSpacingOverride, settings_.own.marginHorizontalOverride,
+        settings_.own.extraParagraphSpacingOverride, settings_.own.paragraphAlignmentOverride,
+        settings_.own.hyphenationOverride, settings_.own.textDarknessOverride, settings_.own.embeddedStyleOverride,
+        settings_.own.fontFamilyOverride, settings_.own.publisherFontsOverride}) {
     if (own >= 0) return true;
   }
-  return !own_.sdFontFamilyOverride.empty();
+  return !settings_.own.sdFontFamilyOverride.empty();
 }
 
 bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, const bool thisBookOnly) {
@@ -10128,7 +10069,7 @@ bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, con
 }
 
 void EpubReaderActivity::storeReaderLayout(const ReaderLayoutValues& values, const bool thisBookOnly) {
-  BookReaderOverrides next = own_;
+  BookReaderOverrides next = settings_.own;
   // The book's own value, or none: the setting then decides.
   const auto own = [thisBookOnly](int8_t& field, const int value) {
     field = thisBookOnly ? static_cast<int8_t>(value) : int8_t{-1};
@@ -10169,8 +10110,8 @@ void EpubReaderActivity::storeReaderLayout(const ReaderLayoutValues& values, con
   LOG_INF("ERS", "Layout tab: %s, size %u, line step %u, margin %u", thisBookOnly ? "this book" : "global settings",
           static_cast<unsigned>(values.fontSize), static_cast<unsigned>(values.lineSpacing),
           static_cast<unsigned>(values.marginHorizontal));
-  own_ = next;
-  RECENT_BOOKS.setReaderOverrides(epub->getPath(), own_);
+  settings_.own = next;
+  RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
 }
 
 void EpubReaderActivity::saveSettingsOncePageIsUp() {
@@ -10344,7 +10285,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       break;
     case BA::BTN_TOGGLE_BIONIC_READING:
       if (epub) {
-        BookReaderOverrides next = own_;
+        BookReaderOverrides next = settings_.own;
         next.bionicReadingOverride = static_cast<int8_t>(getEffectiveBionicReading() ? 0 : 1);
         applyBookReaderOverrides(std::move(next));
         // No ToggleNotice: the page laid out again shows it (#930).
@@ -10353,11 +10294,9 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       break;
     case BA::BTN_CYCLE_FONT_SIZE:
       if (epub) {
-        const uint8_t current =
-            (own_.fontSizeOverride >= 0) ? static_cast<uint8_t>(own_.fontSizeOverride) : SETTINGS.fontPointSize;
-        const ReaderSizeList sizes =
-            sdFontSystem.sizeListFor(bookSdFontFamily(own_.fontFamilyOverride, own_.sdFontFamilyOverride));
-        BookReaderOverrides changed = own_;
+        const auto current = static_cast<uint8_t>(settings_.value(Field::FontSize));
+        const ReaderSizeList sizes = sdFontSystem.sizeListFor(bookSdFontFamily(settings_));
+        BookReaderOverrides changed = settings_.own;
         changed.fontSizeOverride = static_cast<int8_t>(sizes.next(current));
         applyBookReaderOverrides(std::move(changed));
         requestUpdate();
@@ -10366,17 +10305,15 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
     case BA::BTN_FONT_SIZE_SMALLER:
     case BA::BTN_FONT_SIZE_LARGER:
       if (epub) {
-        const uint8_t current =
-            (own_.fontSizeOverride >= 0) ? static_cast<uint8_t>(own_.fontSizeOverride) : SETTINGS.fontPointSize;
-        const ReaderSizeList sizes =
-            sdFontSystem.sizeListFor(bookSdFontFamily(own_.fontFamilyOverride, own_.sdFontFamilyOverride));
+        const auto current = static_cast<uint8_t>(settings_.value(Field::FontSize));
+        const ReaderSizeList sizes = sdFontSystem.sizeListFor(bookSdFontFamily(settings_));
         const uint8_t next = sizes.step(current, action == BA::BTN_FONT_SIZE_LARGER ? 1 : -1);
         // Clamped at both ends, so at the limit this is a no-op -- don't pay for a repaginate and a
         // full repaint to show the same page again. Compared with the size SHOWN, not the one
         // stored: a stored size the family does not offer is drawn as its nearest, and "smaller"
         // from there can land on that same size.
         if (next != sizes.snap(current)) {
-          BookReaderOverrides changed = own_;
+          BookReaderOverrides changed = settings_.own;
           changed.fontSizeOverride = static_cast<int8_t>(next);
           applyBookReaderOverrides(std::move(changed));
           requestUpdate();

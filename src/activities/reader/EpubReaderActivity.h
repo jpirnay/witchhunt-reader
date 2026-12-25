@@ -14,7 +14,7 @@
 #include <optional>
 
 #include "AaSettle.h"
-#include "BookReaderOverrides.h"
+#include "BookReaderSettings.h"
 #include "BookSearchSession.h"
 #include "BookmarkStore.h"
 #include "BuildPageGray.h"
@@ -761,8 +761,8 @@ class EpubReaderActivity final : public Activity {
   KOReaderPosition currentKoPosition(int page, int pageCount) const;
 #endif  // CROSSPOINT_KOREADER_AUTOSYNC
 
-  // The book's own settings; a value of -1 (the family name empty) follows the global setting.
-  BookReaderOverrides own_;
+  // What the book is read with: its own settings (a value of -1, the family name empty, for none) over the base.
+  BookReaderSettings settings_;
   // Whether the book's language is ever set vertically (TypographyProfile::verticalAllowed); read once in onEnter.
   bool bookVerticalAllowed_ = false;
 

@@ -15,11 +15,11 @@
 #include "fontIds.h"
 
 ReaderSizeList QuickOverridesActivity::pendingSizeList() const {
-  return sdFontSystem.sizeListFor(bookSdFontFamily(pending.fontFamilyOverride, pending.sdFontFamilyOverride));
+  return sdFontSystem.sizeListFor(bookSdFontFamily(pending));
 }
 
 QuickOverridesActivity::QuickOverridesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                               BookReaderOverrides initial, const bool verticalAllowed)
+                                               BookReaderSettings initial, const bool verticalAllowed)
     : MenuListActivity("QuickOverrides", renderer, mappedInput), pending(std::move(initial)) {
   opensAsOverlay_ = true;
   buildMenuItems(verticalAllowed);
@@ -55,10 +55,10 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
       StrId::STR_EMBEDDED_STYLE, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
         return threeStateSlotFromOverride(
-            static_cast<const QuickOverridesActivity*>(ctx)->pending.embeddedStyleOverride);
+            static_cast<const QuickOverridesActivity*>(ctx)->pending.own.embeddedStyleOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<QuickOverridesActivity*>(ctx)->pending.embeddedStyleOverride = threeStateOverrideFromSlot(v);
+        static_cast<QuickOverridesActivity*>(ctx)->pending.own.embeddedStyleOverride = threeStateOverrideFromSlot(v);
       }));
 
   // Image rendering: default(-1) / display(0) / placeholder(1) / suppress(2) / black & white(3)
@@ -69,11 +69,11 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
       self,
       [](const void* ctx) -> uint8_t {
         const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
-        return (s->pending.imageRenderingOverride < 0) ? 0 : (s->pending.imageRenderingOverride + 1);
+        return (s->pending.own.imageRenderingOverride < 0) ? 0 : (s->pending.own.imageRenderingOverride + 1);
       },
       [](void* ctx, uint8_t v) {
         auto* s = static_cast<QuickOverridesActivity*>(ctx);
-        s->pending.imageRenderingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+        s->pending.own.imageRenderingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
       }));
 
   // Font family: built-in only — preserves any SD-family override unless the user
@@ -82,15 +82,16 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
       StrId::STR_FONT_FAMILY, {StrId::STR_DEFAULT_VALUE, StrId::STR_SERIF, StrId::STR_NOTO_SANS}, self,
       [](const void* ctx) -> uint8_t {
         const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
-        return (s->pending.fontFamilyOverride < 0) ? 0 : static_cast<uint8_t>(s->pending.fontFamilyOverride + 1);
+        return (s->pending.own.fontFamilyOverride < 0) ? 0
+                                                       : static_cast<uint8_t>(s->pending.own.fontFamilyOverride + 1);
       },
       [](void* ctx, uint8_t v) {
         auto* s = static_cast<QuickOverridesActivity*>(ctx);
         if (v == 0) {
-          s->pending.fontFamilyOverride = -1;
+          s->pending.own.fontFamilyOverride = -1;
         } else {
-          s->pending.fontFamilyOverride = static_cast<int8_t>(v - 1);
-          s->pending.sdFontFamilyOverride.clear();
+          s->pending.own.fontFamilyOverride = static_cast<int8_t>(v - 1);
+          s->pending.own.sdFontFamilyOverride.clear();
         }
       }));
 
@@ -101,18 +102,18 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
           StrId::STR_FONT_SIZE, {}, self,
           [](const void* ctx) -> uint8_t {
             const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
-            if (s->pending.fontSizeOverride < 0) return 0;
+            if (s->pending.own.fontSizeOverride < 0) return 0;
             return static_cast<uint8_t>(
-                1 + s->pendingSizeList().indexOf(static_cast<uint8_t>(s->pending.fontSizeOverride)));
+                1 + s->pendingSizeList().indexOf(static_cast<uint8_t>(s->pending.own.fontSizeOverride)));
           },
           [](void* ctx, uint8_t v) {
             auto* s = static_cast<QuickOverridesActivity*>(ctx);
             if (v == 0) {
-              s->pending.fontSizeOverride = -1;
+              s->pending.own.fontSizeOverride = -1;
               return;
             }
             const ReaderSizeList sizes = s->pendingSizeList();
-            if (v - 1 < sizes.count) s->pending.fontSizeOverride = static_cast<int8_t>(sizes.points[v - 1]);
+            if (v - 1 < sizes.count) s->pending.own.fontSizeOverride = static_cast<int8_t>(sizes.points[v - 1]);
           })
           .withDynamicOptions(
               [](const void* ctx) -> uint8_t {
@@ -134,12 +135,13 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
       self,
       [](const void* ctx) -> uint8_t {
         const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
-        return (s->pending.publisherFontsOverride < 0) ? 0
-                                                       : static_cast<uint8_t>(s->pending.publisherFontsOverride + 1);
+        return (s->pending.own.publisherFontsOverride < 0)
+                   ? 0
+                   : static_cast<uint8_t>(s->pending.own.publisherFontsOverride + 1);
       },
       [](void* ctx, uint8_t v) {
         auto* s = static_cast<QuickOverridesActivity*>(ctx);
-        s->pending.publisherFontsOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+        s->pending.own.publisherFontsOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
       }));
 
   // Bionic: default / on / off
@@ -147,20 +149,21 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
       StrId::STR_BIONIC_READING, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
         return threeStateSlotFromOverride(
-            static_cast<const QuickOverridesActivity*>(ctx)->pending.bionicReadingOverride);
+            static_cast<const QuickOverridesActivity*>(ctx)->pending.own.bionicReadingOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<QuickOverridesActivity*>(ctx)->pending.bionicReadingOverride = threeStateOverrideFromSlot(v);
+        static_cast<QuickOverridesActivity*>(ctx)->pending.own.bionicReadingOverride = threeStateOverrideFromSlot(v);
       }));
 
   // Guide dots: default / on / off
   menuItems.push_back(SettingInfo::DynamicEnumCtx(
       StrId::STR_GUIDE_DOTS, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
-        return threeStateSlotFromOverride(static_cast<const QuickOverridesActivity*>(ctx)->pending.guideDotsOverride);
+        return threeStateSlotFromOverride(
+            static_cast<const QuickOverridesActivity*>(ctx)->pending.own.guideDotsOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<QuickOverridesActivity*>(ctx)->pending.guideDotsOverride = threeStateOverrideFromSlot(v);
+        static_cast<QuickOverridesActivity*>(ctx)->pending.own.guideDotsOverride = threeStateOverrideFromSlot(v);
       }));
 
   // Paragraph alignment: default(-1) + the 5 global options
@@ -171,13 +174,13 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
       self,
       [](const void* ctx) -> uint8_t {
         const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
-        return (s->pending.paragraphAlignmentOverride < 0)
+        return (s->pending.own.paragraphAlignmentOverride < 0)
                    ? 0
-                   : static_cast<uint8_t>(s->pending.paragraphAlignmentOverride + 1);
+                   : static_cast<uint8_t>(s->pending.own.paragraphAlignmentOverride + 1);
       },
       [](void* ctx, uint8_t v) {
         auto* s = static_cast<QuickOverridesActivity*>(ctx);
-        s->pending.paragraphAlignmentOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+        s->pending.own.paragraphAlignmentOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
       }));
 
   // Line spacing: default(-1) + the global options, the percentages then Book's Style
@@ -185,13 +188,13 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
                           StrId::STR_LINE_SPACING, {StrId::STR_DEFAULT_VALUE, StrId::STR_BOOK_S_STYLE}, self,
                           [](const void* ctx) -> uint8_t {
                             const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
-                            return (s->pending.lineSpacingOverride < 0)
+                            return (s->pending.own.lineSpacingOverride < 0)
                                        ? 0
-                                       : static_cast<uint8_t>(s->pending.lineSpacingOverride + 1);
+                                       : static_cast<uint8_t>(s->pending.own.lineSpacingOverride + 1);
                           },
                           [](void* ctx, uint8_t v) {
                             auto* s = static_cast<QuickOverridesActivity*>(ctx);
-                            s->pending.lineSpacingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+                            s->pending.own.lineSpacingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
                           })
                           .withLiteralOptions(lineSpacingStepLabel, kLineSpacingPercentSteps, 1));
 
@@ -202,11 +205,13 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
         {StrId::STR_DEFAULT_VALUE, StrId::STR_AUTOMATIC, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
         [](const void* ctx) -> uint8_t {
           const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
-          return (s->pending.verticalTextOverride < 0) ? 0 : static_cast<uint8_t>(s->pending.verticalTextOverride + 1);
+          return (s->pending.own.verticalTextOverride < 0)
+                     ? 0
+                     : static_cast<uint8_t>(s->pending.own.verticalTextOverride + 1);
         },
         [](void* ctx, uint8_t v) {
           auto* s = static_cast<QuickOverridesActivity*>(ctx);
-          s->pending.verticalTextOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+          s->pending.own.verticalTextOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
         }));
   }
 
@@ -217,11 +222,11 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
         StrId::STR_TEXT_AA, TextAntiAliasingOption::overrideOptions(display.supportsOnePassText()), self,
         [](const void* ctx) -> uint8_t {
           return TextAntiAliasingOption::overrideSlot(
-              static_cast<const QuickOverridesActivity*>(ctx)->pending.textAntiAliasingOverride,
+              static_cast<const QuickOverridesActivity*>(ctx)->pending.own.textAntiAliasingOverride,
               display.supportsOnePassText());
         },
         [](void* ctx, uint8_t v) {
-          static_cast<QuickOverridesActivity*>(ctx)->pending.textAntiAliasingOverride =
+          static_cast<QuickOverridesActivity*>(ctx)->pending.own.textAntiAliasingOverride =
               TextAntiAliasingOption::overrideFromSlot(v, display.supportsOnePassText());
         }));
   }
@@ -230,10 +235,11 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
   menuItems.push_back(SettingInfo::DynamicEnumCtx(
       StrId::STR_HYPHENATION, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
-        return threeStateSlotFromOverride(static_cast<const QuickOverridesActivity*>(ctx)->pending.hyphenationOverride);
+        return threeStateSlotFromOverride(
+            static_cast<const QuickOverridesActivity*>(ctx)->pending.own.hyphenationOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<QuickOverridesActivity*>(ctx)->pending.hyphenationOverride = threeStateOverrideFromSlot(v);
+        static_cast<QuickOverridesActivity*>(ctx)->pending.own.hyphenationOverride = threeStateOverrideFromSlot(v);
       }));
 
   // Font size normalization: default / on / off
@@ -241,10 +247,10 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
       StrId::STR_FONT_SIZE_NORMALIZATION, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
         return threeStateSlotFromOverride(
-            static_cast<const QuickOverridesActivity*>(ctx)->pending.fontSizeNormalizationOverride);
+            static_cast<const QuickOverridesActivity*>(ctx)->pending.own.fontSizeNormalizationOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<QuickOverridesActivity*>(ctx)->pending.fontSizeNormalizationOverride =
+        static_cast<QuickOverridesActivity*>(ctx)->pending.own.fontSizeNormalizationOverride =
             threeStateOverrideFromSlot(v);
       }));
 
@@ -252,10 +258,10 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
       StrId::STR_INLINE_FOOTNOTE_PREVIEWS, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
         return threeStateSlotFromOverride(
-            static_cast<const QuickOverridesActivity*>(ctx)->pending.inlineFootnotePreviewsOverride);
+            static_cast<const QuickOverridesActivity*>(ctx)->pending.own.inlineFootnotePreviewsOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<QuickOverridesActivity*>(ctx)->pending.inlineFootnotePreviewsOverride =
+        static_cast<QuickOverridesActivity*>(ctx)->pending.own.inlineFootnotePreviewsOverride =
             threeStateOverrideFromSlot(v);
       }));
 }
@@ -282,7 +288,7 @@ void QuickOverridesActivity::finishWithResult(bool cancelled) {
   MenuResult payload;
   payload.action = -1;
   payload.nameId = -1;
-  payload.overrides = pending;
+  payload.overrides = pending.own;
   result.data = std::move(payload);
   setResult(std::move(result));
   finish();

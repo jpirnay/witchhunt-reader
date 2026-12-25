@@ -49,6 +49,7 @@
 
 #include "BleRadio.h"
 #include "BookCacheReset.h"
+#include "BookReaderSettings.h"
 #include "BootDiagnostics.h"
 #include "ButtonActionCaps.h"
 #include "ButtonEventManager.h"
@@ -1440,19 +1441,18 @@ void unloadSdFontIfLoaded() {
 }
 
 namespace {
-// The Publisher Fonts the book is drawn with: its own choice, else the setting.
-uint8_t publisherFontsMode(const BookReaderOverrides& book) {
-  return CrossPointSettings::publisherFontsFor(book.publisherFontsOverride, SETTINGS.publisherFonts);
+// The Publisher Fonts the book is drawn with: its own choice, else the base's.
+uint8_t publisherFontsMode(const BookReaderSettings& book) {
+  return CrossPointSettings::publisherFontsFor(
+      book.own.publisherFontsOverride, static_cast<uint8_t>(book.base(BookReaderOverrides::Field::PublisherFonts)));
 }
 
 // The cache of the EPUB at `path` when Publisher Fonts apply to it, else "": they are on for the book, its own style
 // is in use, and no font family has been chosen for it (a family chosen for a book still beats them).
-std::string publisherFontsCache(const char* path, const BookReaderOverrides& book) {
-  const bool embeddedStyle =
-      book.embeddedStyleOverride >= 0 ? book.embeddedStyleOverride != 0 : SETTINGS.embeddedStyle != 0;
+std::string publisherFontsCache(const char* path, const BookReaderSettings& book) {
+  const bool embeddedStyle = book.value(BookReaderOverrides::Field::EmbeddedStyle) != 0;
   if (!FsHelpers::hasEpubExtension(std::string_view(path)) ||  // a TXT brings no fonts
-      publisherFontsMode(book) == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle ||
-      book.fontFamilyOverride >= 0 || !book.sdFontFamilyOverride.empty()) {
+      publisherFontsMode(book) == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle || book.hasOwnFont()) {
     return {};
   }
   return Epub::cachePathFor(path, "/.crosspoint");
@@ -1473,9 +1473,9 @@ struct EpubFonts {
 // again that the memory ladder left out (BookFonts::accentLimit).
 bool chooseEpubFonts(const char* path, const bool wait, const bool opening, EpubFonts& fonts) {
   // For EPUB: honour per-book SD font and/or size overrides. The reader activity has not started yet, but the book's
-  // own settings are on the card already (RecentBooksStore::readerOverrides).
-  const BookReaderOverrides book = RECENT_BOOKS.readerOverrides(path);
-  fonts.size = (book.fontSizeOverride >= 0) ? static_cast<uint8_t>(book.fontSizeOverride) : SETTINGS.fontPointSize;
+  // own settings are on the card already (bookReaderSettings).
+  const BookReaderSettings book = bookReaderSettings(path);
+  fonts.size = static_cast<uint8_t>(book.value(BookReaderOverrides::Field::FontSize));
 
   // Publisher Fonts: not examined yet, what is loaded stays, until the reader has examined the book and asks again.
   const std::string cachePath = publisherFontsCache(path, book);
@@ -1488,12 +1488,12 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening, Epub
 
   // The book's language picks the font below (SdCardFontSystem): a first open waits for it.
   if (wait && sdFontSystem.waitsForReaderLanguage()) return false;
-  // No family override: the global SD font (if any), at the effective size.
-  const char* family = SETTINGS.sdFontFamilyName;
-  const bool ownFont = !book.sdFontFamilyOverride.empty() || book.fontFamilyOverride >= 0;
-  if (!book.sdFontFamilyOverride.empty()) {
-    family = book.sdFontFamilyOverride.c_str();  // per-book SD font override
-  } else if (book.fontFamilyOverride >= 0) {
+  // No family override: the base's SD font (if any), at the effective size.
+  const char* family = book.baseSdFontFamily();
+  const bool ownFont = book.hasOwnFont();
+  if (!book.own.sdFontFamilyOverride.empty()) {
+    family = book.own.sdFontFamilyOverride.c_str();  // per-book SD font override
+  } else if (book.own.fontFamilyOverride >= 0) {
     family = "";  // per-book built-in font override: no SD font needed; unload if one was active
   }
   // A CJK or Indic book whose font has none of its script takes a Noto family of its region or script; a Noto CJK
@@ -1517,7 +1517,7 @@ bool bookFontsPendingForPath(const char* path) {
   // No shortcut on the setting being Off: a book can have them on of its own
   // (BookReaderOverrides::publisherFontsOverride).
   if (!path || !FsHelpers::hasEpubExtension(std::string_view(path))) return false;
-  const std::string cachePath = publisherFontsCache(path, RECENT_BOOKS.readerOverrides(path));
+  const std::string cachePath = publisherFontsCache(path, bookReaderSettings(path));
   return !cachePath.empty() && BookFonts::read(cachePath) == BookFonts::State::Pending;
 }
 

@@ -23,6 +23,7 @@
 #include <cstring>
 #include <optional>
 
+#include "BookReaderSettings.h"
 #include "CjkUiFonts.h"
 #include "CrossPointSettings.h"
 #include "HyphenationPacks.h"
@@ -154,12 +155,21 @@ int sdFamilyOption(const char* name) {
   const int index = sdFontSystem.registry().nameIndex(name);
   return index < 0 ? -1 : CrossPointSettings::BUILTIN_FONT_COUNT + index;
 }
+
+// The option a font shows as: the SD family `sdName` when it is on the card, else the built-in `builtin`.
+uint8_t familyOption(const char* sdName, const uint8_t builtin) {
+  const int sd = sdFamilyOption(sdName);
+  if (sd >= 0) return static_cast<uint8_t>(sd);
+  return builtin < CrossPointSettings::BUILTIN_FONT_COUNT ? builtin : CrossPointSettings::SERIF;
+}
 }  // namespace
 
 uint8_t fontFamilyDynamicGetter(const void* /*ctx*/) {
-  const int sd = sdFamilyOption(SETTINGS.sdFontFamilyName);
-  if (sd >= 0) return static_cast<uint8_t>(sd);
-  return SETTINGS.fontFamily < CrossPointSettings::BUILTIN_FONT_COUNT ? SETTINGS.fontFamily : CrossPointSettings::SERIF;
+  return familyOption(SETTINGS.sdFontFamilyName, SETTINGS.fontFamily);
+}
+
+uint8_t fontFamilyOptionForBase(const BookReaderSettings& settings) {
+  return familyOption(settings.baseSdFontFamily(), settings.baseFontFamily());
 }
 
 int fontFamilyOptionForOverrides(const int8_t builtinOverride, const std::string& sdOverride) {
@@ -253,11 +263,11 @@ std::string backupFontOptionLabel(const void* /*ctx*/, const uint8_t index) {
   return sdFontSystem.registry().outlineName(static_cast<uint8_t>(index - 1));
 }
 
-const char* bookSdFontFamily(const int8_t builtinFamilyOverride, const std::string& sdFamilyOverride) {
-  if (builtinFamilyOverride >= 0) return "";
-  if (!sdFamilyOverride.empty()) return sdFamilyOverride.c_str();
+const char* bookSdFontFamily(const BookReaderSettings& settings) {
+  if (settings.own.fontFamilyOverride >= 0) return "";
+  if (!settings.own.sdFontFamilyOverride.empty()) return settings.own.sdFontFamilyOverride.c_str();
   if (sdFontSystem.bookFamilyName()[0] != '\0') return sdFontSystem.bookFamilyName();  // Publisher Fonts
-  return SETTINGS.sdFontFamilyName;
+  return settings.baseSdFontFamily();
 }
 
 const SdCardFontFamilyInfo* SdCardFontSystem::findFamily(const char* name) const {
