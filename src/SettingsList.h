@@ -297,7 +297,7 @@ inline void buildSettings(const RowSink& emit) {
            .withSelectorActivity());
   emit(SettingInfo::Toggle(StrId::STR_AUTO_ROTATE, &CrossPointSettings::autoRotate, "autoRotate", StrId::STR_CAT_READER)
            .requiring(SettingRequires::TiltSensor));
-  // EPUB font submenu — family first, then size/AA/darkness.
+  // Reader font submenu — family first, then size/AA/darkness.
   // DynamicEnum so SD card font families can be appended at the consumer
   // side (SettingsActivity / CrossPointWebServer enrich enumLabels before
   // iterating). The built-in StrIds are kept as a fallback for code paths that
