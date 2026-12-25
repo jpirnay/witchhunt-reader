@@ -57,7 +57,7 @@ void dropThumbnailsForCover(const std::string& imagePath) {
 
 }  // namespace
 
-void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep) {
+void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep, const BookCache::Removal removal) {
   dropThumbnailsForCover(path);
   // Empty for a file that is not a book. The cache folder as each reader names it, and the clear
   // every cache clear goes through (BookCache): what Epub::clearCache() and Xtc::clearCache() do,
@@ -67,7 +67,7 @@ void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep)
   // A protected book's protection stays registered under its path, holding the manifest in this folder, until the book
   // is closed: closed first, as Epub::clearCache() does. Nothing is registered for any other book.
   book_protection::closeBook(path);
-  if (BookCache::clear(cacheDir, keep)) {
+  if (BookCache::clear(cacheDir, keep, /*keepCovers=*/false, removal)) {
     LOG_DBG("BCR", "Cleared the cache of %s", path.c_str());
   } else {
     LOG_ERR("BCR", "Could not clear the cache of %s", path.c_str());
@@ -76,7 +76,7 @@ void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep)
 
 // Iterative post-order traversal: clear book caches then delete files/dirs.
 // Adapted from upstream PR #1892 (WuTofu) to handle our EPUB+XTC cache clearing.
-bool removeWithBookCaches(const std::string& fullPath) {
+bool removeWithBookCaches(const std::string& fullPath, const BookCache::Removal removal) {
   auto file = Storage.open(fullPath.c_str());
   if (!file) {
     LOG_ERR("BCR", "Failed to open for removal: %s", fullPath.c_str());
@@ -85,7 +85,7 @@ bool removeWithBookCaches(const std::string& fullPath) {
   if (!file.isDirectory()) {
     file.close();
     if (!Storage.remove(fullPath.c_str())) return false;
-    clearBookCacheIfNeeded(fullPath, BookCache::Keep::Nothing);
+    clearBookCacheIfNeeded(fullPath, BookCache::Keep::Nothing, removal);
     return true;
   }
   file.close();
@@ -140,7 +140,7 @@ bool removeWithBookCaches(const std::string& fullPath) {
           dir.close();
           return false;
         }
-        clearBookCacheIfNeeded(entryPath, BookCache::Keep::Nothing);
+        clearBookCacheIfNeeded(entryPath, BookCache::Keep::Nothing, removal);
       }
     }
     dir.close();

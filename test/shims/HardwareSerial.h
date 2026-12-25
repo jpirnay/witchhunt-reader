@@ -10,6 +10,8 @@ class HWCDC : public Print {
   size_t write(uint8_t) override { return 1; }
   size_t write(const uint8_t*, size_t size) override { return size; }
   void flush() override {}
+  int available() { return 0; }
+  int read() { return -1; }
 };
 
 inline HWCDC Serial;

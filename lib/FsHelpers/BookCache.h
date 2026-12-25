@@ -20,6 +20,21 @@ enum class Keep : uint8_t {
   ReadingState,  // the isReadingState() files stay; the next open rebuilds everything else
 };
 
+// When what a clear removes is deleted.
+enum class Removal : uint8_t {
+  Now,
+  // Folders are moved to kSetAsideFolder and deleted by sweepSetAside(). For a caller somebody waits for: a removal
+  // takes as long as the folder has files (502 of a book's laid-out chapters took 6.6 s on the Murphy M3, and a book
+  // can have thousands), a move is one rename. The book's folder is as clear as after Now.
+  SetAside,
+};
+
+// Where Removal::SetAside moves folders to, beside the books' cache folders. What a restart leaves in it does no harm:
+// nothing reads it, and the next USB Transfer session or Clear Reading Cache deletes it.
+// Named like a book's folder (letters, '_', digits), so that HalStorage finds it once and not anew for each file
+// (HeldFolder): beside 300 book folders on the X3 a file goes in 20 ms instead of 50.
+inline constexpr char kSetAsideFolder[] = "aside_0";
+
 // The reader's own files: where the book was left (progress.bin) and the link Back stack that
 // leads back from there (linkstack.bin), its bookmarks (bookmarks.bin), which document id the
 // KOReader sync server keeps it under (koreader_syncmethod.txt), learned from the server, and the
@@ -37,6 +52,16 @@ bool isCoverImage(std::string_view name);
 // enciphered folder's marker (cipher.bin) stays with whatever is left, which is enciphered under
 // it. The folder itself goes when nothing is left in it. True when it is clear: there was no
 // folder, or every removal succeeded.
-bool clear(const std::string& cacheDir, Keep keep, bool keepCovers = false);
+bool clear(const std::string& cacheDir, Keep keep, bool keepCovers = false, Removal removal = Removal::Now);
+
+enum class Sweep : uint8_t {
+  Done,    // nothing is left
+  More,    // the time was up first
+  Failed,  // something would not go; it stays
+};
+
+// Deletes what clears have set aside under `cacheRoot` (the folder the books' cache folders are in), for about
+// `budgetMs`: at least one file a call, and none started once the time is up.
+Sweep sweepSetAside(const std::string& cacheRoot, unsigned long budgetMs);
 
 }  // namespace BookCache

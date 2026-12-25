@@ -7,6 +7,7 @@
 // moved or grown behind it, on FAT and on exFAT.
 // As in HalStorage.cpp: FsFile is SdFat's here, which the test mounts and writes through.
 #define HAL_STORAGE_IMPL
+#include <BookCache.h>
 #include <HalClock.h>
 #include <HalSpiBus.h>
 #include <HalStorage.h>
@@ -826,6 +827,28 @@ TEST_P(HeldFolderTest, AFolderMadeIsHeld) {
   EXPECT_LE(reads, 4u) << "a walk of /.crosspoint reads " << walk;
   EXPECT_EQ(contents((folder + "/book.bin").c_str()), "made");
   EXPECT_FALSE(Storage.mkdir(folder.c_str())) << "it is there already";
+}
+
+// BookCache moves a replaced book's layout to kSetAsideFolder and deletes it from there file by file. In a folder that
+// is not held each file cost a walk of /.crosspoint: 50 ms on the X3 instead of 20.
+TEST_P(HeldFolderTest, AFileSetAsideIsRemovedWithoutAWalk) {
+  makeBookFolders(200);
+  ASSERT_TRUE(Storage.mkdir(in(1, "spines/0").c_str()));
+  for (int i = 0; i < 10; ++i) write(in(1, "spines/0/" + std::to_string(i) + ".bin").c_str(), "section");
+  const std::string setAside = std::string("/.crosspoint/") + BookCache::kSetAsideFolder;
+  ASSERT_TRUE(Storage.mkdir(setAside.c_str()));
+  ASSERT_TRUE(Storage.rename(in(1, "spines").c_str(), (setAside + "/epub_1.spines").c_str()));
+  const size_t walk = readsOf([&] { EXPECT_TRUE(vol_.exists(setAside.c_str())); });
+  ASSERT_TRUE(Storage.remove((setAside + "/epub_1.spines/0/0.bin").c_str()));
+
+  const size_t reads = readsOf([&] {
+    for (int i = 1; i < 10; ++i) {
+      EXPECT_TRUE(Storage.remove((setAside + "/epub_1.spines/0/" + std::to_string(i) + ".bin").c_str()));
+    }
+  });
+
+  EXPECT_GT(walk, 30u) << "too few book folders to tell a walk of /.crosspoint";
+  EXPECT_LT(reads, 2 * walk) << "for 9 files; a walk of /.crosspoint reads " << walk;
 }
 
 // The held folder goes with its folder. Kept, its handle would find files in the clusters the folder left, and an open
