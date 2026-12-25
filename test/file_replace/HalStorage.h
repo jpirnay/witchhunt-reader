@@ -86,6 +86,7 @@ class HalStorage {
   void reset() {
     entries.clear();
     failRenameFrom.clear();
+    failRenameTo.clear();
     failRemove.clear();
     failOpen.clear();
     HalFile::failReadsFrom = -1;
@@ -128,7 +129,7 @@ class HalStorage {
   }
   bool mkdir(const char*) { return true; }
   bool rename(const char* from, const char* to) {
-    if (failRenameFrom.count(key(from)) != 0) return false;
+    if (failRenameFrom.count(key(from)) != 0 || failRenameTo.count(to) != 0) return false;
     const auto it = entries.find(key(from));
     if (it == entries.end() || entries.count(key(to)) != 0) return false;
     Entry moved = it->second;
@@ -136,6 +137,15 @@ class HalStorage {
     entries.erase(it);
     entries[key(to)] = moved;
     return true;
+  }
+  bool areSameFile(const char* first, const char* second, bool& same) {
+    same = exists(first) && key(first) == key(second);
+    return exists(first) && exists(second);
+  }
+  // The file at `path` as the card spells it; "" when there is none.
+  std::string spelling(const std::string& path) const {
+    const auto it = entries.find(key(path));
+    return it == entries.end() ? "" : it->second.name;
   }
   bool remove(const char* path) {
     if (failRemove.count(key(path)) != 0) return false;
@@ -165,6 +175,7 @@ class HalStorage {
 
   std::map<std::string, Entry> entries;  // by key()
   std::set<std::string> failRenameFrom;  // key()s whose rename fails
+  std::set<std::string> failRenameTo;    // paths, spelled exactly so, that nothing can be renamed to
   std::set<std::string> failRemove;      // key()s whose remove fails
   std::set<std::string> failOpen;        // key()s that are on the card, but cannot be opened to be read
   long writeBudget = -1;                 // what a file opened for write may take; -1: no limit

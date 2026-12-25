@@ -7,6 +7,7 @@
 #include <CjkUiPacks.h>
 #include <Epub.h>
 #include <FileReplace.h>
+#include <FileRespell.h>
 #include <FsHelpers.h>
 #include <HalClock.h>
 #include <HalGPIO.h>
@@ -2005,14 +2006,17 @@ void CrossPointWebServer::handleRename() const {
     server->send(403, "text/plain", "Cannot rename to protected name");
     return;
   }
-  if (Storage.exists(newPath.c_str())) {
+  // The same name in another letter case is taken by the item itself.
+  const bool respelling = FileRespell::isRespelling(itemPath.c_str(), newPath.c_str());
+  if (!respelling && Storage.exists(newPath.c_str())) {
     file.close();
     server->send(409, "text/plain", "Target already exists");
     return;
   }
 
-  const bool success = file.rename(newPath.c_str());
+  bool success = !respelling && file.rename(newPath.c_str());
   file.close();
+  if (respelling) success = FileRespell::respell(itemPath.c_str(), newPath.c_str());
 
   if (success) {
     LOG_DBG("WEB", "Renamed: %s -> %s", itemPath.c_str(), newPath.c_str());

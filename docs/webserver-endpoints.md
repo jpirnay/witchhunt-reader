@@ -486,7 +486,8 @@ curl -X POST -d "path=/Books/old.epub&name=new.epub" http://crosspoint.local/ren
 | `path`    | Yes      | Current path of the item                             |
 | `name`    | Yes      | New name only, with no `/` or `\`; surrounding spaces are trimmed |
 
-**Response (200 OK):** `Renamed successfully`, or `Name unchanged` when the name is the same.
+**Response (200 OK):** `Renamed successfully`, or `Name unchanged` when the name is the same. A name that differs
+only in letter case is a new name (`FileRespell`).
 
 **Error Responses:**
 
@@ -1270,7 +1271,7 @@ curl -X PROPFIND -H "Depth: 1" http://crosspoint.local/Books/
 | `PUT`            | Writes `<name>.davtmp`, then renames it over the target, so a failed upload keeps the old file. The parent folder must exist. The body comes with a `Content-Length` or `Transfer-Encoding: chunked`; any other transfer encoding answers `501`. `201` new, `204` replaced |
 | `DELETE`         | Removes a file or an **empty** folder (`409` otherwise). `204`. A deleted book's cache goes with it, position and bookmarks included; sidecars are not removed |
 | `MKCOL`          | Creates a folder. `201`; `405` if it exists; `409` if the parent is missing; `415` if the request has a body |
-| `MOVE`           | Needs a `Destination` header; `Overwrite: F` is honoured (`412`). A folder cannot be moved into itself (`403`). `201` or `204` |
+| `MOVE`           | Needs a `Destination` header; `Overwrite: F` is honoured (`412`). A name that differs only in letter case is a new name (`201`), whatever `Overwrite` says. A folder cannot be moved into itself (`403`). `201` or `204` |
 | `COPY`           | As `MOVE`, but files only: copying a folder answers `403`. The copy takes the destination's place only once complete: one that fails part-way, a read error included, answers `500` and leaves the destination as it was. Once in place, the destination's book cache (layout, index, thumbnails) is cleared, as after a `PUT`; the position and bookmarks stay |
 | `LOCK`, `UNLOCK` | Dummy: returns a fixed token so clients that insist on locking keep working. Nothing is locked |
 

@@ -1,10 +1,14 @@
 // src/BookRelocation.cpp for WebDAVHandlerTest, whose real one reaches the recent list, the bookmark index and the
-// reading stats. A cache folder per book, named as the readers name theirs; a move changes nothing else here.
+// reading stats. A cache folder per book, named as the readers name theirs; a move is only written down here.
 
 #include "BookRelocation.h"
 
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
+
+std::vector<std::pair<std::string, std::string>> bookMoves;  // each moved(), old path and new
 
 namespace BookRelocation {
 
@@ -20,6 +24,6 @@ std::string cacheDirFor(const std::string& path) {
   return kind ? std::string("/.crosspoint/") + kind + "_" + std::to_string(std::hash<std::string>{}(path)) : "";
 }
 
-void moved(const std::string&, const std::string&) {}
+void moved(const std::string& oldPath, const std::string& newPath) { bookMoves.emplace_back(oldPath, newPath); }
 
 }  // namespace BookRelocation
