@@ -1440,10 +1440,12 @@ class EpubReaderActivity final : public Activity {
   // The Layout tab's values (ReaderLayoutValues): as the book is read now, and as the global settings have them.
   ReaderLayoutValues effectiveLayoutValues() const;
   static ReaderLayoutValues globalLayoutValues();
-  // The book has settings of its own that the Layout tab shows: its font, or any of the tab's values.
+  // The book has settings of its own that the Layout tab shows: its font, or any of the tab's values. Its profile's are
+  // not counted here.
   bool hasOwnLayout() const;
   // Lays the book out with the Layout tab's values, as the book's own (`thisBookOnly`) or as the global settings, the
-  // book's own for them, its font among them, dropped then. True when the book is opened again instead.
+  // book's own for them, its font among them, dropped then and its profile left. True when the book is opened again
+  // instead.
   bool applyReaderLayout(const ReaderLayoutValues& values, bool thisBookOnly);
   // Its first half: the values are the book's or the settings' from here on, and the chapter keeps the layout it has.
   void storeReaderLayout(const ReaderLayoutValues& values, bool thisBookOnly);

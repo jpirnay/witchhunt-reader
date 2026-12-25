@@ -53,8 +53,8 @@ class ReaderBarsController final : private UiAppHost {
     std::string bookValue;
     std::string chapterValue;
     std::string timeValue;
-    // The Layout tab: the values the book is read with and the global ones, whether the book has settings of its own,
-    // and the sizes its font offers.
+    // The Layout tab: the values the book is read with and the global ones, whether the book is read with values of
+    // its own or of its reading profile (thisBookOnly), and the sizes its font offers.
     ReaderLayoutValues bookValues;
     ReaderLayoutValues globalValues;
     bool thisBookOnly = false;

@@ -9482,7 +9482,9 @@ void EpubReaderActivity::openReaderBars() {
   // The Layout tab: the values as the book is read and as the settings have them, and the sizes of its font.
   info.bookValues = effectiveLayoutValues();
   info.globalValues = globalLayoutValues();
-  info.thisBookOnly = hasOwnLayout();
+  // A profile's values count as the book's here: on the global ones the sheet would show another book than the page,
+  // and write the profile's font into the settings.
+  info.thisBookOnly = hasOwnLayout() || settings_.profileId != 0;
   info.sizes = layoutSheetSizes();
   info.hasPrintedPages = epub->hasNumericPrintedPages();
   info.hasSync = syncAvailable();
@@ -10096,13 +10098,21 @@ bool EpubReaderActivity::hasOwnLayout() const {
 bool EpubReaderActivity::applyReaderLayout(const ReaderLayoutValues& values, const bool thisBookOnly) {
   if (!epub) return false;
   const ReaderLayoutValues before = effectiveLayoutValues();
+  std::optional<BookReaderSettings> profiled;
+  if (settings_.profileId != 0) profiled = settings_;
   storeReaderLayout(values, thisBookOnly);
   const ReaderLayoutValues after = effectiveLayoutValues();
   if (after.textDarkness != before.textDarkness) renderer.setTextDarkness(after.textDarkness);
-  const bool relaid = ReaderLayout::laysOutDifferently(before, after);
+  // Leaving a profile changes values the tab does not show, too. The page shown first under the bars is for a change
+  // of the tab's values alone.
+  const bool hiddenChange = profiled && settings_.profileId == 0 && !sameLayout(*profiled, settings_);
+  const bool relaid = hiddenChange || ReaderLayout::laysOutDifferently(before, after);
   // Only a page laid out alone under the bars goes up before its settings are saved (relayoutWithChangedSettings).
   if (!relaid || !liveBarsOpen()) saveOwedSettings();
-  if (relaid && relayoutWithChangedSettings(!before.embeddedStyle && after.embeddedStyle, &before)) return true;
+  if (relaid &&
+      relayoutWithChangedSettings(!before.embeddedStyle && after.embeddedStyle, hiddenChange ? nullptr : &before)) {
+    return true;
+  }
   requestUpdate();
   return false;
 }
@@ -10130,6 +10140,9 @@ void EpubReaderActivity::storeReaderLayout(const ReaderLayoutValues& values, con
     fontFamilyOverridesForOption(static_cast<uint8_t>(values.font - 1), next.fontFamilyOverride,
                                  next.sdFontFamilyOverride);
   }
+  // "This book only" off is for all books: this one leaves its profile, or it would not show the global values.
+  const bool leavesProfile = !thisBookOnly && settings_.profileId != 0;
+  if (leavesProfile) next.profileOverride = 0;
   if (!thisBookOnly) {
     // The values are the global settings now, for every book that has none of its own; and this book follows the
     // settings, its font as well.
@@ -10149,7 +10162,16 @@ void EpubReaderActivity::storeReaderLayout(const ReaderLayoutValues& values, con
   LOG_INF("ERS", "Layout tab: %s, size %u, line step %u, margin %u", thisBookOnly ? "this book" : "global settings",
           static_cast<unsigned>(values.fontSize), static_cast<unsigned>(values.lineSpacing),
           static_cast<unsigned>(values.marginHorizontal));
-  settings_.own = next;
+  {
+    // The render task reads the profile's font name. onExit() comes here with the lock held, and it is not recursive.
+    std::optional<RenderLock> lock;
+    if (leavesProfile && !RenderLock::heldByCurrentTask()) lock.emplace();
+    if (leavesProfile) {
+      settings_.profile = {};
+      settings_.profileId = 0;
+    }
+    settings_.own = next;
+  }
   RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
 }
 
