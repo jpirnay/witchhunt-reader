@@ -24,6 +24,8 @@ struct Rules {
   int (*known)(void* user, const std::string& path) = nullptr;
   // Optional. Told of each folder searched to its end without a find, within maxDepth all the way.
   void (*foundNone)(void* user, const std::string& path) = nullptr;
+  // Optional. Told of the file that ended the search: the folder it is in, its name, and its entry.
+  void (*found)(void* user, const std::string& folder, const char* name, HalFile& entry) = nullptr;
   // Optional, asked before each entry. True gives up, and the answer is then true: a folder that may
   // hold what is looked for is kept.
   bool (*stop)(void* user) = nullptr;

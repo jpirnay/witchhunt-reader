@@ -548,8 +548,19 @@ class HalStorage {
     return std::filesystem::exists(path);
   }
   // The device counts the firmware's own writes, for caches keyed on the card's contents; a host
-  // test changes its tree between runs, not under a cache.
-  uint32_t contentGeneration() const { return 0; }
+  // test changes its tree between runs, not under a cache. Only a change found by looking
+  // (noteFoundChange) counts here, and is marked until markContentSeen() as on the device.
+  static inline uint32_t generation = 0;
+  static inline bool contentChanged = false;
+  uint32_t contentGeneration() const { return generation; }
+  bool contentChangedSinceMark() { return contentChanged; }
+  void noteFoundChange() {
+    ++generation;
+    contentChanged = true;
+  }
+  void markContentSeen(const uint32_t seen) {
+    if (seen == generation) contentChanged = false;
+  }
   // Mirrors the device HalStorage: stream a whole file into a Print sink in
   // chunks. Epub::applyMetadataSidecar() feeds ContentOpfParser through this,
   // so the host pipeline exercises the same code path the device runs.

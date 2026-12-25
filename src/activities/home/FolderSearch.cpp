@@ -48,8 +48,9 @@ bool walk(HalFile& top, const std::string& topPath, const Rules& rules) {
     entry.getName(name, FsHelpers::MAX_FILE_NAME_BYTES);
     if (rules.listable != nullptr && !rules.listable(name)) continue;
     if (!entry.isDirectory()) {
-      if (rules.wanted != nullptr && rules.wanted(name)) return true;
-      continue;
+      if (rules.wanted == nullptr || !rules.wanted(name)) continue;
+      if (rules.found != nullptr) rules.found(rules.user, level.path, name, entry);
+      return true;
     }
     std::string path = level.path;
     if (path.empty() || path.back() != '/') path += '/';

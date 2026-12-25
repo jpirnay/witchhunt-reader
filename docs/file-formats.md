@@ -628,9 +628,9 @@ also writes `library.bin.names`, the author strings, and removes it when done.
 `/.crosspoint/content-changed`: an empty marker file that says the card changed since the last
 finished library build, across reboots. `HalStorage::noteContentChange` leaves it on the first change
 after a build: anything the firmware creates, removes, renames or opens for writing outside
-`/.crosspoint`, the start and end of a USB Drive session, and a book or folder the Books tab lists with
-a date later than `library.bin`'s `newestDate` (`LibraryFreshness::checkListedEntry`,
-`HalStorage::noteFoundChange`). `HalStorage::markContentSeen` removes it when a build finishes, unless
+`/.crosspoint`, the start and end of a USB Drive session, and what the Books tab lists and `library.bin`
+does not know: a book or folder with a date later than its `newestDate`, or a book whose identity none of
+its records has (`LibraryFreshness`, `HalStorage::noteFoundChange`). `HalStorage::markContentSeen` removes it when a build finishes, unless
 another change came while the build ran. While it is there, the next visit to New or Authors rebuilds
 the index (`LibraryStaleness::rebuildNeeded`). Being inside `/.crosspoint`, writing it is not itself a
 change.

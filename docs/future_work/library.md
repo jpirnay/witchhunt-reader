@@ -47,14 +47,14 @@ says so. `LibraryIndexReader::partial()` exists and has no caller in `src/`; onl
 ## Changes made in a computer's card reader
 
 The index is kept across boots and rebuilt for a reason (design record, "When it rebuilds"). A card
-edited in a computer is noticed only when the Books tab lists a book or folder dated after the index's
-`newestDate`. A copy that keeps its old date (macOS Finder keeps both dates on FAT), a removal, or a
-change in a folder nobody opens goes unnoticed until Refresh library.
+edited in a computer is noticed only when the Books tab lists a book the index does not hold, or finds
+one first in a folder it lists. A removal, a book moved to another folder, or a book added to a folder
+that already has some and that nobody opens goes unnoticed until Refresh library. So does everything
+when only New or Authors is opened.
 
-- Where: `LibraryFreshness::checkListedEntry`, `FileBrowserModel::load`.
-- Ideas: compare each listed book's identity with the index (records are in identity order, so a
-  binary search) for folders under a size limit; or let the folder's own SD index signature
-  (`FileIndex`) vote.
+- Where: `LibraryFreshness::checkListedBook`, `FileBrowserModel::load`.
+- Ideas: compare the path the index holds with the listed one, for a moved book (a blob read a book);
+  let the folder's own SD index signature (`FileIndex`) vote, for a removal.
 
 ## Build failures are silent
 

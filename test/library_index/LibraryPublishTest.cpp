@@ -337,6 +337,7 @@ TEST_F(LibraryPublishTest, TheIndexIsTheSameWhateverWindowItsNamesAreReadThrough
   ASSERT_TRUE(publish(books, 1, &roomy));
   std::ifstream wholeIn(at("library.bin"), std::ios::binary);
   const std::string whole((std::istreambuf_iterator<char>(wholeIn)), std::istreambuf_iterator<char>());
+  wholeIn.close();  // Windows does not replace a file that is open
   // The smallest arena the tables fit leaves no room for the window.
   bool published = false;
   for (size_t capacity = 4096; !published && capacity < 48000; capacity += 256) {

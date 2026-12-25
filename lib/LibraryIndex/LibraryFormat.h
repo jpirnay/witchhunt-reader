@@ -46,9 +46,12 @@ static_assert(acceptRules(false) != acceptRules(true) && acceptRules(false) != 0
 // name as written, so "Abel,Barbara" and "Barbara Abel" were two authors; 1 reads a name with one
 // comma surname first and keeps only its letters and digits.
 constexpr uint8_t AUTHOR_KEYS_REVISION = 1;
-// Where the index and a build's working files live on the card.
-constexpr const char* DIR = "/.crosspoint/library";
-constexpr const char* INDEX_PATH = "/.crosspoint/library/library.bin";
+// Where the index and a build's working files live on the card. A host test keeps them in a folder of its own.
+#ifndef LIBRARY_INDEX_DIR
+#define LIBRARY_INDEX_DIR "/.crosspoint/library"
+#endif
+constexpr const char* DIR = LIBRARY_INDEX_DIR;
+constexpr const char* INDEX_PATH = LIBRARY_INDEX_DIR "/library.bin";
 
 #pragma pack(push, 1)
 struct Header {

@@ -81,6 +81,21 @@ TEST_F(FolderSearchTest, ABookSomeFoldersDownIsFound) {
   EXPECT_TRUE(FolderSearch::anyBelow(at("Pratchett"), rules()));
 }
 
+// The file that ends the search is handed over with its folder: a listing compares it with the book index.
+TEST_F(FolderSearchTest, TheFileFoundIsReported) {
+  file("Author/cover.jpg");
+  file("Author/Series/One.epub");
+  file("Author/Series/Two.epub");
+  std::string found;
+  auto r = rules();
+  r.user = &found;
+  r.found = [](void* user, const std::string& folder, const char* name, HalFile& entry) {
+    *static_cast<std::string*>(user) += folder + "|" + name + "|" + std::to_string(entry.fileSize());
+  };
+  EXPECT_TRUE(FolderSearch::anyBelow(at("Author"), r));
+  EXPECT_EQ(found, at("Author/Series") + "|One.epub|1");
+}
+
 TEST_F(FolderSearchTest, AnEmptyFolderHasNone) {
   folder("Empty");
   EXPECT_FALSE(FolderSearch::anyBelow(at("Empty"), rules()));

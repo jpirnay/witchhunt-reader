@@ -104,6 +104,8 @@ size_t listedEntryChecks = 0;
 
 namespace LibraryFreshness {
 void checkListedEntry(uint32_t) { ++listedEntryChecks; }
+void checkListedBook(const char*, uint32_t) {}
+void listingDone() {}
 }  // namespace LibraryFreshness
 
 namespace BookDetailsLookup {
