@@ -1,6 +1,7 @@
 #include "ReadingProfileChoice.h"
 
 #include "BookReaderSettings.h"
+#include "CrossPointSettings.h"
 #include "ReadingProfiles.h"
 
 void dropValuesSetBy(BookReaderOverrides& own, const BookReaderOverrides& profile) {
@@ -50,4 +51,29 @@ int8_t profileChoice(const uint8_t slot, const ReadingProfiles& profiles) {
   const auto all = profiles.all();
   if (slot < 2 || static_cast<size_t>(slot - 2) >= all.size()) return -1;
   return static_cast<int8_t>(all[slot - 2].id);
+}
+
+BookReaderOverrides valuesToSave(const BookReaderSettings& settings) {
+  using Field = BookReaderOverrides::Field;
+  BookReaderOverrides values;
+  for (uint8_t i = 0; i < BookReaderOverrides::kFieldCount; ++i) {
+    const auto field = static_cast<Field>(i);
+    if (field == Field::Profile || field == Field::FontFamily) continue;
+    const int8_t own = settings.own.get(field);
+    values.setFromStored(field, own >= 0 ? own : settings.profile.get(field), BookReaderOverrides::current());
+  }
+  // The two kinds of font are taken from one side together: they exclude each other.
+  const bool ownFont = settings.hasOwnFont();
+  const BookReaderOverrides& font = ownFont ? settings.own : settings.profile;
+  values.fontFamilyOverride = font.fontFamilyOverride;
+  values.sdFontFamilyOverride = font.sdFontFamilyOverride;
+  // A book's own font comes before Publisher Fonts and a profile's does not, so they must be off with it.
+  if (ownFont) values.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_OFF;
+  return values;
+}
+
+std::string_view trimmedProfileName(const std::string_view typed) {
+  const size_t first = typed.find_first_not_of(' ');
+  if (first == std::string_view::npos) return {};
+  return typed.substr(first, typed.find_last_not_of(' ') - first + 1);
 }

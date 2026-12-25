@@ -4030,7 +4030,7 @@ void EpubReaderActivity::toggleAutoPageTurn(const uint8_t seconds) {
   }
 }
 
-bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next) {
+bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next, const bool profilesSaved) {
   if (!epub) {
     return false;
   }
@@ -4042,13 +4042,14 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next) {
     next.fontFamilyOverride = -1;
   }
 
-  if (next == settings_.own) {
+  // A saved profile can change what the book is read with while its own values stay equal.
+  if (next == settings_.own && !profilesSaved) {
     return false;
   }
 
-  // An unchanged pick keeps the profile the book is read with: nothing to read from the card.
+  // An unchanged pick keeps the profile the book is read with: nothing to read from the card. Unless one was saved.
   BookReaderSettings after;
-  if (next.profileOverride == settings_.own.profileOverride) {
+  if (next.profileOverride == settings_.own.profileOverride && !profilesSaved) {
     after = settings_;
     after.own = std::move(next);
   } else {
@@ -9397,7 +9398,7 @@ void EpubReaderActivity::openReaderMenu() {
         applyOrientation(menu.orientation);
         applyTextDarkness(menu.textDarkness);
         toggleAutoPageTurn(menu.autoTurnSeconds);
-        if (applyBookReaderOverrides(menu.overrides)) {
+        if (applyBookReaderOverrides(menu.overrides, menu.profilesSaved)) {
           return;  // the book reopens: an action picked in the same visit goes with this reader
         }
         if (!result.isCancelled) {

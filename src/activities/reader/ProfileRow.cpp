@@ -2,7 +2,10 @@
 
 #include <I18n.h>
 
+#include <utility>
+
 #include "ReadingProfileChoice.h"
+#include "activities/RenderLock.h"
 
 ProfileRow::ProfileRow(BookReaderSettings& pending, int8_t* const openedBionicReading)
     : pending_(pending), openedBionicReading_(openedBionicReading), profiles_(ReadingProfiles::load()) {}
@@ -27,9 +30,23 @@ SettingInfo ProfileRow::item() {
 }
 
 void ProfileRow::pick(const uint8_t slot) {
-  const int8_t choice = profileChoice(slot, profiles_);
+  take(bookReaderSettings(withChoice(pending_.own, profileChoice(slot, profiles_), profiles_), profiles_));
+}
+
+void ProfileRow::savedTo(const uint8_t id) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  BookReaderOverrides own;
+  own.profileOverride = static_cast<int8_t>(id);
+  BookReaderSettings settings = bookReaderSettings(std::move(own), profiles);
+
+  RenderLock lock;
+  profiles_ = std::move(profiles);
+  take(std::move(settings));
+}
+
+void ProfileRow::take(BookReaderSettings settings) {
   const int8_t bionicBefore = pending_.own.bionicReadingOverride;
-  pending_ = bookReaderSettings(withChoice(pending_.own, choice, profiles_), profiles_);
+  pending_ = std::move(settings);
   // Only then: what the row has flipped since the screen opened still goes back to what it opened with.
   if (openedBionicReading_ != nullptr && pending_.own.bionicReadingOverride != bionicBefore) {
     *openedBionicReading_ = pending_.own.bionicReadingOverride;

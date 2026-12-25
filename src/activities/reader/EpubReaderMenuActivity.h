@@ -79,6 +79,8 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
   bool currentPageStarred = false;
   void finishWithAction(MenuAction action);
   void openAutoTurnPicker();
+  void openSaveToProfile();
+  bool profilesSaved = false;
 
   // UiListActivity / TabbedUiListActivity overrides
   int listCount() const override { return static_cast<int>(activeMenuItems().size()); }

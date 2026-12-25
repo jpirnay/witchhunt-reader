@@ -1,5 +1,7 @@
-// What picking a reading profile does to a book's own values, the order "Next profile" goes through, and the options
-// of the "Profile" row. Profiles go through the real file, in a folder of each test's own.
+// What picking a reading profile does to a book's own values, the order "Next profile" goes through, the options of
+// the "Profile" row, and what saving a book's settings to a profile stores. Profiles go through the real file, in a
+// folder of each test's own.
+#include <HalStorage.h>
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -225,6 +227,215 @@ TEST_F(ReadingProfileChoiceTest, AProfileThatIsGoneShowsAsAutomaticAndASlotPastT
   add("A", only(Field::FontSize));
   EXPECT_EQ(profileSlot(99, profiles), 0);
   EXPECT_EQ(profileChoice(3, profiles), -1);
+}
+
+class SaveToProfileTest : public ReadingProfileChoiceTest {
+ protected:
+  void SetUp() override {
+    ReadingProfileChoiceTest::SetUp();
+    publisherFonts_ = SETTINGS.publisherFonts;
+  }
+  void TearDown() override {
+    HalStorage::failReadOpens = false;
+    SETTINGS.publisherFonts = publisherFonts_;
+    ReadingProfileChoiceTest::TearDown();
+  }
+
+  BookReaderSettings resolve(const BookReaderOverrides& own) {
+    return resolveBookReaderSettings(own, profiles, nullptr);
+  }
+
+  // What a save of `book` stores when `writer` is the object that writes it.
+  static BookReaderOverrides savedBack(const BookReaderSettings& book, const ReadingProfiles& writer) {
+    return valuesToSave(resolveBookReaderSettings(book.own, writer, /*familyOnCard=*/nullptr));
+  }
+
+  // Changes `id` to what saving `book` to it stores, and returns what the file then holds.
+  BookReaderOverrides saveTo(const int8_t id, const BookReaderSettings& book) {
+    ReadingProfiles writer = ReadingProfiles::load();
+    const ReadingProfile* old = writer.find(static_cast<uint8_t>(id));
+    if (old == nullptr) {
+      ADD_FAILURE() << "no profile " << int{id};
+      return {};
+    }
+    ReadingProfile changed = *old;
+    changed.values = savedBack(book, writer);
+    EXPECT_EQ(writer.update(changed), ReadingProfiles::Change::Ok);
+    const ReadingProfiles read = ReadingProfiles::load();
+    const ReadingProfile* stored = read.find(static_cast<uint8_t>(id));
+    return stored != nullptr ? stored->values : BookReaderOverrides{};
+  }
+
+  // The book as it is after saving: nothing of its own but the profile the values went into.
+  BookReaderSettings savedAsProfile(const BookReaderSettings& book) {
+    BookReaderOverrides own;
+    own.profileOverride = add("Saved", valuesToSave(book));
+    return resolve(own);
+  }
+
+ private:
+  uint8_t publisherFonts_ = 0;
+};
+
+TEST_F(SaveToProfileTest, AValueOnlyTheGlobalSettingHasIsNotSaved) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  EXPECT_EQ(valuesToSave(BookReaderSettings{}), BookReaderOverrides{});
+}
+
+TEST_F(SaveToProfileTest, TheBooksOwnValueComesBeforeItsProfiles) {
+  BookReaderSettings book;
+  book.profile.paragraphAlignmentOverride = 1;
+  book.profile.hyphenationOverride = 1;
+  book.own.paragraphAlignmentOverride = 2;
+  book.own.guideDotsOverride = 1;
+
+  BookReaderOverrides expected;
+  expected.paragraphAlignmentOverride = 2;
+  expected.hyphenationOverride = 1;
+  expected.guideDotsOverride = 1;
+  EXPECT_EQ(valuesToSave(book), expected);
+}
+
+TEST_F(SaveToProfileTest, TheBooksOwnOffComesBeforeItsProfilesOn) {
+  BookReaderSettings book;
+  book.profile.hyphenationOverride = 1;
+  book.own.hyphenationOverride = 0;
+  EXPECT_EQ(valuesToSave(book).hyphenationOverride, 0);
+}
+
+TEST_F(SaveToProfileTest, SavingBackKeepsTheNameOfAFontThatIsNotOnTheCard) {
+  BookReaderOverrides values = only(Field::LineSpacing);
+  values.setSdFontFamilyFromStored("Gone");
+  const int8_t id = add("Mine", values);
+  BookReaderOverrides own = only(Field::Hyphenation);
+  own.profileOverride = id;
+  const BookReaderSettings book = resolveBookReaderSettings(own, profiles, [](const char*) { return false; });
+
+  const BookReaderOverrides stored = saveTo(id, book);
+
+  EXPECT_EQ(stored.sdFontFamilyOverride, "Gone");
+  EXPECT_EQ(stored.lineSpacingOverride, values.lineSpacingOverride);
+  EXPECT_EQ(stored.hyphenationOverride, own.hyphenationOverride);
+}
+
+TEST_F(SaveToProfileTest, SavingAfterAnUnreadableLoadKeepsTheProfilesOtherValues) {
+  const int8_t id = add("Mine", only(Field::LineSpacing));
+  BookReaderOverrides own = only(Field::Hyphenation);
+  own.profileOverride = id;
+  HalStorage::failReadOpens = true;
+  const BookReaderSettings book = resolveBookReaderSettings(own, ReadingProfiles::load(), nullptr);
+  HalStorage::failReadOpens = false;
+  ASSERT_EQ(book.profileId, 0);
+
+  const BookReaderOverrides stored = saveTo(id, book);
+
+  EXPECT_EQ(stored.lineSpacingOverride, only(Field::LineSpacing).lineSpacingOverride);
+  EXPECT_EQ(stored.hyphenationOverride, own.hyphenationOverride);
+}
+
+TEST_F(SaveToProfileTest, TheChoiceOfAProfileIsNotSaved) {
+  const int8_t id = add("Old", only(Field::LineSpacing));
+  BookReaderOverrides own;
+  own.profileOverride = id;
+  EXPECT_EQ(valuesToSave(resolve(own)).profileOverride, -1);
+}
+
+TEST_F(SaveToProfileTest, TheBooksOwnFontIsSavedAloneWithPublisherFontsOff) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  BookReaderSettings builtIn;
+  builtIn.profile.setSdFontFamilyFromStored("Theirs");
+  builtIn.own.fontFamilyOverride = 1;
+  BookReaderOverrides expected;
+  expected.fontFamilyOverride = 1;
+  expected.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_OFF;
+  EXPECT_EQ(valuesToSave(builtIn), expected);
+
+  BookReaderSettings card;
+  card.profile.fontFamilyOverride = 1;
+  card.profile.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_BODY;
+  card.own.setSdFontFamilyFromStored("Mine");
+  card.own.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  BookReaderOverrides expectedCard;
+  expectedCard.setSdFontFamilyFromStored("Mine");
+  expectedCard.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_OFF;
+  EXPECT_EQ(valuesToSave(card), expectedCard);
+}
+
+TEST_F(SaveToProfileTest, AProfilesFontAndTheBooksPublisherFontsAreBothKept) {
+  BookReaderSettings book;
+  book.profile.setSdFontFamilyFromStored("Theirs");
+  book.own.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  BookReaderOverrides expected;
+  expected.setSdFontFamilyFromStored("Theirs");
+  expected.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  EXPECT_EQ(valuesToSave(book), expected);
+
+  BookReaderSettings builtIn;
+  builtIn.profile.fontFamilyOverride = 1;
+  builtIn.own.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  BookReaderOverrides expectedBuiltIn;
+  expectedBuiltIn.fontFamilyOverride = 1;
+  expectedBuiltIn.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  EXPECT_EQ(valuesToSave(builtIn), expectedBuiltIn);
+}
+
+TEST_F(SaveToProfileTest, ABookWithoutAFontOfItsOwnIsLaidOutTheSameAfterSaving) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  BookReaderOverrides values = everything();
+  values.fontFamilyOverride = -1;
+  values.publisherFontsOverride = -1;
+  BookReaderOverrides cardFont = only(Field::LineSpacing);
+  cardFont.setSdFontFamilyFromStored("Card");
+  const int8_t withCard = add("Card", cardFont);
+  const int8_t withBuiltIn = add("Built in", only(Field::FontFamily));
+
+  for (const int8_t choice : {int8_t{-1}, withCard, withBuiltIn}) {
+    for (BookReaderOverrides own : {BookReaderOverrides{}, values, only(Field::PublisherFonts)}) {
+      own.profileOverride = choice;
+      const BookReaderSettings before = resolve(own);
+      const BookReaderSettings after = savedAsProfile(before);
+      EXPECT_TRUE(sameLayout(before, after)) << int{choice};
+      ASSERT_EQ(profiles.remove(after.profileId), ReadingProfiles::Change::Ok);
+    }
+  }
+}
+
+// sameLayout() is false here by design: the font is no longer the book's own, so Publisher Fonts and the language's
+// stand-in font may apply to it again. What is drawn stays.
+TEST_F(SaveToProfileTest, ABookWithAFontOfItsOwnLooksTheSameAfterSaving) {
+  SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  BookReaderOverrides builtIn = everything();
+  builtIn.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_ALL;
+  BookReaderOverrides card = builtIn;
+  card.setSdFontFamilyFromStored("Mine");
+  card.fontFamilyOverride = -1;
+
+  for (const BookReaderOverrides& own : {builtIn, card}) {
+    const BookReaderSettings before = resolve(own);
+    const BookReaderSettings after = savedAsProfile(before);
+
+    for (uint8_t i = 0; i < BookReaderOverrides::kFieldCount; ++i) {
+      const auto field = static_cast<Field>(i);
+      if (isFontField(field)) continue;
+      EXPECT_EQ(after.value(field), before.value(field)) << "field " << int{i};
+    }
+    EXPECT_FALSE(after.hasOwnFont());
+    EXPECT_STREQ(after.baseSdFontFamily(), before.own.sdFontFamilyOverride.c_str());
+    if (before.own.fontFamilyOverride >= 0) {
+      EXPECT_EQ(after.baseFontFamily(), before.own.fontFamilyOverride);
+    }
+    EXPECT_EQ(CrossPointSettings::publisherFontsFor(after.own.publisherFontsOverride,
+                                                    static_cast<uint8_t>(after.base(Field::PublisherFonts))),
+              CrossPointSettings::PUBLISHER_FONTS_OFF);
+    ASSERT_EQ(profiles.remove(after.profileId), ReadingProfiles::Change::Ok);
+  }
+}
+
+TEST_F(SaveToProfileTest, AProfileNameIsTrimmedAtBothEndsAndSpacesAloneAreEmpty) {
+  EXPECT_EQ(trimmedProfileName("  Old books  "), "Old books");
+  EXPECT_EQ(trimmedProfileName("Plain"), "Plain");
+  EXPECT_EQ(trimmedProfileName("   "), "");
+  EXPECT_EQ(trimmedProfileName(""), "");
 }
 
 }  // namespace

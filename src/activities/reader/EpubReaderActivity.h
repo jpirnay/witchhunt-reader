@@ -1307,8 +1307,8 @@ class EpubReaderActivity final : public Activity {
   void stopAutomaticPageTurn();
   // Takes `next` as the book's own settings, saves them and lays the book out again where they need it. True when
   // the change reopens the book (Publisher Fonts it has not examined yet): this reader is on its way out, so the
-  // caller does nothing more with it.
-  bool applyBookReaderOverrides(BookReaderOverrides next);
+  // caller does nothing more with it. `profilesSaved`: a profile was written, so the book's is read again.
+  bool applyBookReaderOverrides(BookReaderOverrides next, bool profilesSaved = false);
   // The same with the book's profile looked up already.
   bool applyBookReaderSettings(BookReaderSettings after);
   // The "Next profile" action: picks it and names it on the screen.

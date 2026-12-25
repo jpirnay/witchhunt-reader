@@ -12,6 +12,7 @@
 #include "OnOffOverride.h"
 #include "SdCardFontGlobals.h"
 #include "activities/SliderPickerActivity.h"
+#include "activities/settings/ReadingProfilesActivity.h"
 #include "activities/settings/SettingActionDispatch.h"
 #include "activities/settings/TextAntiAliasingOption.h"
 #include "components/UITheme.h"
@@ -105,7 +106,7 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
   auto& settingsItems = tabMenuItems[static_cast<size_t>(MenuTab::Settings)];
   auto& toolsItems = tabMenuItems[static_cast<size_t>(MenuTab::Tools)];
   navigationItems.reserve(8);
-  settingsItems.reserve(17);
+  settingsItems.reserve(18);
   toolsItems.reserve(8);
 
   visibleTabs[visibleTabCount++] = MenuTab::Navigation;
@@ -137,6 +138,7 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
   navigationItems.push_back(SettingInfo::Action(StrId::STR_DICTIONARY, SettingAction::None));
 
   settingsItems.push_back(profileRow.item());
+  settingsItems.push_back(SettingInfo::Action(StrId::STR_SAVE_TO_PROFILE, SettingAction::None));
 
   auto* self = this;
   // Orientation: straightforward 0-3 cycle
@@ -494,6 +496,7 @@ EpubReaderMenuActivity::MenuAction EpubReaderMenuActivity::actionForNameId(StrId
 void EpubReaderMenuActivity::finishWithAction(MenuAction action) {
   MenuResult payload{static_cast<int>(action), -1, pendingOrientation, autoTurnSeconds, pendingTextDarkness};
   payload.overrides = pending.own;
+  payload.profilesSaved = profilesSaved;
   setResult(std::move(payload));
   finish();
 }
@@ -521,6 +524,19 @@ void EpubReaderMenuActivity::openAutoTurnPicker() {
                              }
                            }
                            requestUpdate();
+                         });
+}
+
+// Over the menu, which stays open: what is saved includes what was changed in this visit.
+void EpubReaderMenuActivity::openSaveToProfile() {
+  app.clearTapFlash();
+  startActivityForResult(std::make_unique<ReadingProfilesActivity>(renderer, mappedInput,
+                                                                   ReadingProfilesActivity::Mode::Save, pending.own),
+                         [this](const ActivityResult& result) {
+                           const auto* saved = std::get_if<ReadingProfileResult>(&result.data);
+                           if (result.isCancelled || saved == nullptr) return;
+                           profileRow.savedTo(saved->id);
+                           profilesSaved = true;
                          });
 }
 
@@ -552,6 +568,11 @@ void EpubReaderMenuActivity::onActionSelected(int index) {
     return;
   }
 
+  if (item.nameId == StrId::STR_SAVE_TO_PROFILE) {
+    openSaveToProfile();
+    return;
+  }
+
   // All other ACTION items finish with a result
   finishWithAction(actionForNameId(item.nameId));
 }
@@ -565,6 +586,7 @@ void EpubReaderMenuActivity::onBackPressed() {
   result.isCancelled = true;
   MenuResult payload{-1, -1, pendingOrientation, autoTurnSeconds, pendingTextDarkness};
   payload.overrides = pending.own;
+  payload.profilesSaved = profilesSaved;
   result.data = std::move(payload);
   setResult(std::move(result));
   finish();
