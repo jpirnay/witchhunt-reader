@@ -20,6 +20,9 @@ Part of [Panel controllers](../panel-controllers.md).
   commit gives no reason. Before it, the X4 Pro profile ran 20 MHz and noted that the OEM firmware clocks the panel
   at 5 MHz. Ask upstream why before changing it. Upstream went to 16 MHz for all of them in `a09064e9` (2026-12-10),
   again without a reason; the next SDK resync brings it.
+- **X4 Pro and X4 Classic UltraChip units at 16 MHz.** Measured on one X4 Classic: a page turn takes 84 ms less
+  (below). The sheet's write cycle asks for 10 MHz, and nobody has looked at the panel for stray pixels yet, warm,
+  cold or at low battery. The SDK branch is `perf/xteink-spi-16mhz`.
 - **UltraChip parts on a C3 X4** (UC8179 or UC8279 units that the boot probe promotes) inherited the profile's
   40 MHz until the cap below. No such unit has run here at either clock.
 
@@ -95,6 +98,23 @@ changed (no boot screen, no book opening, no page turn); at 20 MHz every turn sh
 The X3's SPI time per refresh is small next to its BUSY wait, so the clock can only shorten the upload part: at
 20 MHz that is 56 ms per AA frame and under 28 ms per plain FAST, so 40 MHz can save at most half of it, about 14-28
 ms. A 50-100 ms gain per refresh would have to come from somewhere other than the SPI transfer.
+
+## Measured on an X4 Classic
+
+2026-12-25, one unit with a UC8179 (variant 0x01), two CI builds of one tree that differ only in the clock (#1264 at
+10 MHz, #1265 at 16 MHz). The same pages of an EPUB in Noto Sans 14 pt with text anti-aliasing, 25 turns forward and
+15 back, then 14 plain FAST refreshes of the settings list. Medians, from the device's log:
+
+| | 10 MHz | 16 MHz |
+|---|---|---|
+| Page complete after the press, forward (n=25) | 879 ms | 799 ms |
+| Page complete after the press, back (n=15) | 932 ms | 858 ms |
+| Page complete, all (n=40) | 889 ms | 805 ms |
+| The panel's own time for a page | 530 ms | 529 ms |
+| Settings list, `displayBuffer` FAST (n=14) | 667 ms | 629 ms |
+
+The panel takes as long at both, so all of the gain is transfer time. The log cannot show a wrong pixel, and this
+controller's RAM cannot be read back (F2).
 
 ## Device tests
 
