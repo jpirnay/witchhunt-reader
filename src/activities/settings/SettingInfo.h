@@ -100,6 +100,7 @@ enum class SettingAction : uint8_t {
   FrontlightWarmthPicker,
   SwitchToUsbDrive,
   BleRemote,
+  ReadingProfiles,
   Submenu,
 };
 

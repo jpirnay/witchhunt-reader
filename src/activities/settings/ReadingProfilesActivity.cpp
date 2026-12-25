@@ -10,6 +10,7 @@
 
 #include "BookReaderSettings.h"
 #include "MappedInputManager.h"
+#include "ReadingProfileActivity.h"
 #include "ReadingProfileChoice.h"
 #include "activities/ActivityManager.h"
 #include "activities/util/ConfirmationActivity.h"
@@ -23,7 +24,7 @@ ReadingProfilesActivity::ReadingProfilesActivity(GfxRenderer& renderer, MappedIn
     : UiListActivity("ReadingProfiles", renderer, mappedInput), mode_(mode), own_(std::move(own)) {}
 
 const char* ReadingProfilesActivity::headerTitle() const {
-  return mode_ == Mode::Save ? tr(STR_SAVE_TO_PROFILE) : tr(STR_PROFILE);
+  return mode_ == Mode::Save ? tr(STR_SAVE_TO_PROFILE) : tr(STR_READING_PROFILES);
 }
 
 // Called by buildScreen() on the render task, which holds the render lock. Pointer assignments only.
@@ -47,7 +48,14 @@ void ReadingProfilesActivity::buildScreen(UiScreen& screen) {
 
   const int count = rebuildRowItems();
   if (count == 0) {
-    screen.centeredText(tr(STR_NO_READING_PROFILES), screen.theme().bodyText);
+    // Only Manage mode has no row. Wrapped: the text is longer than the narrowest screen is wide.
+    fui::TextStyle style = screen.theme().smallText;
+    style.maxLines = 8;
+    const int16_t pad = screen.theme().headerSidePadding;
+    const auto width = static_cast<int16_t>(screen.contentRect().width - 2 * pad);
+    const char* const text = tr(STR_NO_READING_PROFILES_HELP);
+    const fui::Rect band = screen.takeTop(fui::measureWrappedText(screen.target(), text, style, width).height);
+    screen.target().text(band.inset(fui::Insets{0, pad, 0, pad}), text, style);
     return;
   }
 
@@ -61,29 +69,18 @@ void ReadingProfilesActivity::buildScreen(UiScreen& screen) {
 
 void ReadingProfilesActivity::drawFooter() {
   UiListActivity::drawFooter();
-  // Over the finished frame, which render() ships after this (as OpdsSettingsActivity::drawFooter()).
-  if (const char* message = message_.load()) {
-    GUI.drawPopup(renderer, message, /*overlayDisplayedFrame=*/false, PopupShip::Caller);
-  }
+  message_.draw(renderer);
 }
 
 void ReadingProfilesActivity::showMessage(const char* message) {
-  message_.store(message);
+  message_.show(message);
   requestUpdate();
 }
 
-void ReadingProfilesActivity::onSelectionChanged(int /*index*/) { message_.store(nullptr); }
+void ReadingProfilesActivity::onSelectionChanged(int /*index*/) { message_.takeDown(); }
 
-// A press that moves nothing (the only row) and a tap beside the rows take the message down too. Both stay unclaimed:
-// the list handles them as ever.
 bool ReadingProfilesActivity::handleCustomInput() {
-  int x = 0;
-  int y = 0;
-  if (message_.load() != nullptr &&
-      (mappedInput.wasAnyPressed() || mappedInput.peekScreenTapIn(touchtransform::Portrait, x, y))) {
-    message_.store(nullptr);
-    requestUpdate();
-  }
+  if (message_.takeDownOnInput(mappedInput)) requestUpdate();
   return false;
 }
 
@@ -99,12 +96,13 @@ void ReadingProfilesActivity::activateIndex(const int index) {
   nav.selected = index;
   // Activation opens another screen or puts a message up; a lingering flash would gray an unrelated row.
   app.clearTapFlash();
-  message_.store(nullptr);
+  message_.takeDown();
 
   switch (mode_) {
     case Mode::Save:
       break;
     case Mode::Manage:
+      openProfile(index);
       return;
   }
 
@@ -118,6 +116,13 @@ void ReadingProfilesActivity::activateIndex(const int index) {
   }
   const size_t slot = static_cast<size_t>(index - newRows());
   if (slot < profiles_.all().size()) askReplace(profiles_.all()[slot]);
+}
+
+void ReadingProfilesActivity::openProfile(const int index) {
+  if (static_cast<size_t>(index) >= profiles_.all().size()) return;
+  startActivityForResult(std::make_unique<ReadingProfileActivity>(renderer, mappedInput, profiles_.all()[index].id),
+                         // The page writes its own changes and reports none.
+                         [this](const ActivityResult&) { reload(); });
 }
 
 void ReadingProfilesActivity::askNewName() {

@@ -16,6 +16,7 @@ Once you open a book (EPUB, TXT, Markdown or XTC), the controls shift to reading
   - [Reader Bars](#reader-bars)
   - [Layout Sheet (Aa)](#layout-sheet-aa)
 - [Reader Menu](#reader-menu)
+- [Reading Profiles](#reading-profiles)
 - [Table of Contents (Chapter Selection)](#table-of-contents-chapter-selection)
 - [Footnotes & Link History](#footnotes--link-history)
 - [Bookmarks](#bookmarks)
@@ -90,7 +91,9 @@ With the keys, **Left / Right** move along a row, **Up / Down** between the rows
 
 The **Layout** sheet adjusts the font and how the page is laid out, with the page still in view above where the screen leaves room. **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Margin** (left and right) and **Darkness** step down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap.
 
-**This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which every book without its own follows, and the sheet shows those. Turning it off gives the book back to the global settings.
+**This book only** decides where the values go: on, they are this book's own and no other book changes; off, they are the global settings, which a book follows where neither it nor its profile has a value of its own, and the sheet shows those. Turning it off gives the book back to the global settings.
+
+A book with a **[reading profile](#reading-profiles)** starts with **This book only** on. A change then makes the sheet's values this book's own and leaves the profile as it is; turning it off also takes the book off its profile.
 
 At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. On a touch screen a tap anywhere in the left half of such a button counts as **-**, one in the right half as **+**. A tap on the page, or **Up** or **Down**, brings the sheet and the bars back, as the line under the row says, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
 
@@ -119,7 +122,7 @@ Reach the Reader Menu through **More** in the reader bars (or bind **Open reader
   - **Bookmark Page** and **Bookmarks** (once the book has one)
   - **Footnotes** (when the page has links)
   - **Dictionary**
-- **Settings**: Per-book overrides for this book only (Orientation, Embedded Style, Images, Font Family, Font Size, Publisher Fonts, Text Darkness, Bionic Reading, Guide Dots, Paragraph Alignment, Line Spacing, Vertical Text when applicable, Text Anti-Aliasing, Hyphenation, Normalize Font Size, and Inline Footnote Previews). Leaving an item on **Default** follows your global setting. Binding **Quick Overrides** to a button or gesture opens these same per-book overrides as a single compact overlay list without entering the full reader menu.
+- **Settings**: **Profile** and **Save to Profile** (see [Reading Profiles](#reading-profiles)), then per-book overrides for this book only (Embedded Style, Images, Font Family, Font Size, Publisher Fonts, Bionic Reading, Guide Dots, Paragraph Alignment, Line Spacing, Vertical Text when applicable, Text Anti-Aliasing, Hyphenation, Normalize Font Size, and Inline Footnote Previews). **Orientation** and **Text Darkness** are on this tab too, but they change the global setting. Leaving an item on **Default** follows the book's [reading profile](#reading-profiles), and where the profile does not set it, your global setting. Binding **Quick Overrides** to a button or gesture opens **Profile** and these same per-book overrides as a single compact overlay list without entering the full reader menu.
 - **Sync**: **Pull**, **Push**, and **Compare** progress with KOReader Sync (see [Using sync while reading](transfer-and-sync.md#using-sync-while-reading)); on ESP32-S3 boards without an account set up yet, offers **KOReader Sync** to configure one directly.
 - **Tools**: **Book info** ([Book Info Screen](home-and-library.md#book-info-screen)), **Reading stats** (reading time, pages and pace for this book), **Mark as read** (opens the [Finished Book Screen](#finished-book-screen)), **Delete Book Cache**, **Take screenshot**, **Show page as QR** (encodes the text of the current page into a QR code so you can scan it onto a phone to copy, share, or translate — shows `...` below the code if the page had to be truncated to fit; press **Back** or **Confirm** to close), and **Go Home**.
 
@@ -130,6 +133,50 @@ Reach the Reader Menu through **More** in the reader bars (or bind **Open reader
 | Go to % | Go to printed page | Show page as QR |
 | --- | --- | --- |
 | <img src="../images/reader/go-to-percent.png" width="200" height="300" alt="The Go to % slider screen on an Xteink X3 at 49%, with instructions Left/Right: 1% Up/Down: 10%."> | <img src="../images/reader/go-to-printed-page.png" width="200" height="300" alt="The Go to printed page screen on an Xteink X3 showing 342 with the cursor underline beneath the tens digit, Range: 1 - 342, and Up/Down: ±1 (x2: ±10) Left/Right: digit."> | <img src="../images/reader/page-qr.png" width="200" height="300" alt="The Show page as QR screen on an Xteink X3 displaying a full-screen QR code encoding the current page's text."> |
+
+---
+
+## Reading Profiles
+
+A reading profile is a set of reading settings with a name, which many books can share. For example, make one for Chinese books and one for English books, each with its own font, size and line spacing. When you change a profile, all its books change. Profiles are for EPUB, TXT and Markdown books; XTC books have none.
+
+### What a Profile Holds
+
+- From the reader menu's **Settings** tab: **Embedded Style**, **Images**, **Font Family**, **Font Size**, **Publisher Fonts**, **Bionic Reading**, **Guide Dots**, **Paragraph Alignment**, **Line Spacing**, **Vertical Text**, **Text Anti-Aliasing**, **Hyphenation**, **Normalize Font Size** and **Inline Footnote Previews**.
+- From the [Layout Sheet](#layout-sheet-aa): also **Margin**, **Paragraph gap** and **Darkness**.
+
+A profile holds what you set for a book, and what the book already takes from its profile. Everything else follows your global settings. **Orientation** is not part of a profile. Neither is the reader menu's **Text Darkness**, which changes the global setting: use **Darkness** on the Layout sheet.
+
+### Which Setting Counts
+
+1. The book's own setting.
+2. Else the setting of the book's profile.
+3. Else your global setting.
+
+A profile's card font that is no longer on the card is skipped. A profile's font works like the global reading font: in a book whose script it has no letters of, an installed Noto family is drawn instead (see [Reading Fonts](languages-and-fonts.md#reading-fonts)), while a font of the book's own is not replaced.
+
+### Making a Profile
+
+1. Set up a book the way you like it, in the reader menu or on the Layout sheet (with **This book only** on).
+2. In the reader menu, on the **Settings** tab, choose **Save to Profile**, then **New Profile**, and type a name.
+
+The book now uses the new profile and has no settings of its own. You can have up to 8 profiles.
+
+### Picking a Profile for a Book
+
+The **Profile** row is at the top of the reader menu's **Settings** tab and of **Quick Overrides**. It offers **Automatic**, **None** and your profiles. A book starts on **Automatic**. **Automatic** and **None** both use no profile.
+
+You can also give a button or gesture the action **Next Profile** (see [Button Actions](controls-and-touch.md#button-actions)). Each press takes the next profile, then **None**, then starts again. A short message names it, unless the book has to be opened again to show the change.
+
+When you pick a profile, the book drops its own settings for what the profile sets, and keeps the others. The font counts as one setting: **Font Family** and **Publisher Fonts** go together. Picking **None** or **Automatic** drops nothing.
+
+### Changing a Profile
+
+Change the settings of a book that uses it. Then choose **Save to Profile**, the same profile, and **Replace**. All books that use the profile change, except where a book has a setting of its own.
+
+### Renaming and Deleting
+
+Go to **Settings → Reader → Reading Profiles** and choose a profile. **Rename** gives it a new name. **Delete** asks first; the books that used it then follow your global settings, apart from their own.
 
 ---
 
