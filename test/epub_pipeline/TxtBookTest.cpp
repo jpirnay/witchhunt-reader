@@ -84,7 +84,7 @@ using Titles = std::vector<std::string>;
 TEST(TxtHref, SaysItsRange) {
   for (const txt_source::Range range : {txt_source::Range{0, 0, 0}, {12, 4096, 1}, {1, UINT32_MAX, 0}}) {
     txt_source::Range back;
-    ASSERT_TRUE(txt_source::parseHref(txt_source::hrefOf(range), back));
+    ASSERT_TRUE(txt_source::parseHref(txt_source::hrefOf("txt", range), back));
     EXPECT_EQ(back.begin, range.begin);
     EXPECT_EQ(back.end, range.end);
     EXPECT_EQ(back.state, range.state);

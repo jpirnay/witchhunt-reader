@@ -53,8 +53,8 @@ struct EpubProgressRecord {
   // differently from visibleOffset.
   static constexpr size_t kCrossPointSize = 10;
 
-  // A TXT's record is never shorter: one of 7 bytes or less is the old TXT reader's, which has a byte offset where
-  // this has the page and its count (TxtStateMigration).
+  // A text file's record is never shorter: one of 7 bytes or less is that of the old reader for it, which has a byte
+  // offset where this has the page and its count (TxtStateMigration).
   static constexpr size_t kMinTxtSize = 9;
 
   // Returns the number of bytes written to `out`: 7 or 9 as before without `shown` or an offset (9 for a TXT),
@@ -67,7 +67,7 @@ struct EpubProgressRecord {
     out[6] = percent;
     const uint16_t anchor = paragraph ? *paragraph : 0;
     if (!shown && !visibleOffset) {
-      if (anchor == 0 && format != BookFormat::Txt) return 7;
+      if (anchor == 0 && !isTextFile(format)) return 7;
       put16(out + 7, anchor);
       return 9;
     }
@@ -90,7 +90,7 @@ struct EpubProgressRecord {
   // anywhere after the percent keeps what came before the tear: an 8-byte one its first 7, a cut inside `shown`
   // everything but `shown`. Of a TXT nothing shorter than kMinTxtSize is one of these.
   static std::optional<EpubProgressRecord> decode(const uint8_t* data, const size_t size, const BookFormat format) {
-    if (format == BookFormat::Txt && size < kMinTxtSize) return std::nullopt;
+    if (isTextFile(format) && size < kMinTxtSize) return std::nullopt;
     if (size < 4 || size == 5) return std::nullopt;
     EpubProgressRecord r;
     r.spineIndex = get16(data);

@@ -20,22 +20,40 @@ bool takeNumber(std::string_view& text, uint32_t& out) {
 
 }  // namespace
 
-std::string txt_source::hrefOf(const Range& range) {
-  char href[40];
-  snprintf(href, sizeof(href), "txt/%lu-%lu%s.html", static_cast<unsigned long>(range.begin),
-           static_cast<unsigned long>(range.end), range.state != 0 ? "h" : "");
+std::string txt_source::hrefOf(const char* folder, const Range& range) {
+  char state[8] = "";
+  if (range.state == 1) {
+    snprintf(state, sizeof(state), "h");
+  } else if (range.state != 0) {
+    snprintf(state, sizeof(state), "s%u", range.state);
+  }
+  char href[48];
+  snprintf(href, sizeof(href), "%s/%lu-%lu%s.html", folder, static_cast<unsigned long>(range.begin),
+           static_cast<unsigned long>(range.end), state);
   return href;
 }
 
 bool txt_source::parseHref(std::string_view href, Range& out) {
-  if (!href.starts_with("txt/")) return false;
-  href.remove_prefix(4);
+  if (href.starts_with("txt/")) {
+    href.remove_prefix(4);
+  } else if (href.starts_with("md/")) {
+    href.remove_prefix(3);
+  } else {
+    return false;
+  }
   Range range;
   if (!takeNumber(href, range.begin) || !href.starts_with('-')) return false;
   href.remove_prefix(1);
   if (!takeNumber(href, range.end) || range.end < range.begin) return false;
-  range.state = href.starts_with('h') ? 1 : 0;
-  href.remove_prefix(range.state);
+  if (href.starts_with('h')) {
+    range.state = 1;
+    href.remove_prefix(1);
+  } else if (href.starts_with('s')) {
+    uint32_t state = 0;
+    href.remove_prefix(1);
+    if (!takeNumber(href, state) || state > UINT16_MAX) return false;
+    range.state = static_cast<uint16_t>(state);
+  }
   if (href != ".html") return false;
   out = range;
   return true;

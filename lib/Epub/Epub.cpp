@@ -171,13 +171,20 @@ Epub::~Epub() = default;
 
 std::string Epub::cachePathFor(const std::string& filepath, const std::string& cacheDir) {
   // create a cache key based on the filepath
-  // A TXT keeps the folder that Txt gives it, which its cover and its older reading state are in.
-  return cacheDir + (formatOf(filepath) == BookFormat::Txt ? "/txt_" : "/epub_") +
+  // A text keeps the folder that Txt gives it, which its cover and its older reading state are in.
+  return cacheDir + (isTextFile(formatOf(filepath)) ? "/txt_" : "/epub_") +
          std::to_string(std::hash<std::string>{}(filepath));
 }
 
 BookFormat Epub::formatOf(const std::string& filepath) {
-  return FsHelpers::hasTxtExtension(filepath) ? BookFormat::Txt : BookFormat::Epub;
+  if (FsHelpers::hasTxtExtension(filepath)) return BookFormat::Txt;
+  if (FsHelpers::hasMarkdownExtension(filepath)) return BookFormat::Markdown;
+  return BookFormat::Epub;
+}
+
+bool Epub::tocAnchorsStartPages() const {
+  const TextFormat* const text = TextFormat::of(format());
+  return text == nullptr || !text->headingsShareItems;
 }
 
 bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCacheMode cacheMode) {
@@ -1048,7 +1055,7 @@ void Epub::parseCssFiles() const {
 // load in the meta data for the epub file
 bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena* scratch) {
   LOG_DBG("EBP", "Loading ePub: %s", filepath.c_str());
-  if (format() == BookFormat::Txt && !txt_) return false;  // no memory for it; logged
+  if (isTextFile(format()) && !txt_) return false;  // no memory for it; logged
   // The lent region serves every stream read below; cleared on every way out of this function.
   struct ScratchScope {
     BuildArena*& slot;

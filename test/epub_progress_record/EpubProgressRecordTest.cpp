@@ -247,6 +247,8 @@ TEST(EpubProgressRecord, ATxtsIsNeverAsShortAsTheOldReaders) {
   EXPECT_EQ(sample().page, back->page);
   EXPECT_FALSE(back->paragraph.has_value());
   EXPECT_FALSE(EpubProgressRecord::decode(data, 7, BookFormat::Txt).has_value());
+  EXPECT_EQ(EpubProgressRecord::kMinTxtSize, sample().encode(data, BookFormat::Markdown));
+  EXPECT_FALSE(EpubProgressRecord::decode(data, 7, BookFormat::Markdown).has_value());
   EXPECT_TRUE(EpubProgressRecord::decode(data, 7, BookFormat::Epub).has_value());
 }
 

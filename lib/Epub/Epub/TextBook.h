@@ -22,7 +22,7 @@ class TextBook {
   TextBook(const TextFormat& format, std::string path, std::string cachePath)
       : format_(format), path_(std::move(path)), cachePath_(std::move(cachePath)) {}
 
-  // The file name without its folder and extension: a TXT names itself no other way.
+  // The file name without its folder and extension: a text names itself no other way.
   static std::string titleOf(const std::string& path);
   // Whether what a scan counted over `bytes` of a file says that it is not UTF-8.
   static bool isNotUtf8(const TextScanResult& counted, uint32_t bytes);

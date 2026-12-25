@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
 
 using txt_source::hrefOf;
@@ -36,7 +37,8 @@ constexpr uint32_t kMaxSpines = 8000;
 // written after the last spine (BookMetadataCache).
 class IndexSink final : public TextScanSink {
  public:
-  IndexSink(BookMetadataCache& cache, serialization::BufferedFileWriter& titles) : cache_(cache), titles_(titles) {}
+  IndexSink(const TextFormat& format, BookMetadataCache& cache, serialization::BufferedFileWriter& titles)
+      : format_(format), cache_(cache), titles_(titles) {}
 
   bool onHeading(const TextHeading& heading) override {
     if (full()) return true;  // its spine is not one of the book's
@@ -63,7 +65,7 @@ class IndexSink final : public TextScanSink {
 
   void flush() {
     if (!pending_) return;
-    cache_.createSpineEntry(hrefOf(last_));
+    cache_.createSpineEntry(hrefOf(format_.hrefFolder, last_));
     if (spines_ == 0) first_ = last_;
     spines_++;
     pending_ = false;
@@ -80,6 +82,7 @@ class IndexSink final : public TextScanSink {
  private:
   [[nodiscard]] bool full() const { return spines_ + (pending_ ? 1 : 0) >= kMaxSpines; }
 
+  const TextFormat& format_;
   BookMetadataCache& cache_;
   serialization::BufferedFileWriter& titles_;
   std::string title_;  // keeps its capacity from one heading to the next
@@ -112,12 +115,12 @@ bool feedScan(FsFile& file, TextScan& scan, uint8_t* buffer, const uint32_t byte
 
 // The TOC, from the headings the sink kept. Both they and the spine items are in the order of the text, so the item
 // each heading is in is found by reading the items on.
-bool writeToc(const std::string& titlesPath, BookMetadataCache& cache, const IndexSink& sink,
+bool writeToc(const TextFormat& format, const std::string& titlesPath, BookMetadataCache& cache, const IndexSink& sink,
               const std::string& bookTitle, BuildArena* scratch) {
   if (!cache.beginTocPass(scratch)) return false;
   if (sink.headings() == 0) {
     // A book with no headings has one chapter, the book: an empty TOC would leave nothing to step through.
-    cache.createTocEntry(bookTitle, hrefOf(sink.first()), "", 1);
+    cache.createTocEntry(bookTitle, hrefOf(format.hrefFolder, sink.first()), "", 1);
     return cache.endTocPass();
   }
   FsFile titles;
@@ -136,7 +139,12 @@ bool writeToc(const std::string& titlesPath, BookMetadataCache& cache, const Ind
       uint8_t rank = 0;
       ok = in.readPod(offset) && in.readPod(rank) && rank < kTextRanks && in.readString(title);
       while (ok && range.end <= offset) ok = cache.nextSpineHref(href) && parseHref(href, range);
-      if (ok) cache.createTocEntry(title, href, "", sink.depthOf(rank));
+      if (!ok) break;
+      char anchor[12] = "";
+      if (format.headingsShareItems && offset != range.begin) {
+        snprintf(anchor, sizeof(anchor), "h%lu", static_cast<unsigned long>(offset));
+      }
+      cache.createTocEntry(title, href, anchor, sink.depthOf(rank));
     }
   }
   titles.close();
@@ -218,7 +226,7 @@ bool TextBook::index(BookMetadataCache& cache, BuildArena* scratch, void (*progr
 
 std::string TextBook::titleOf(const std::string& path) {
   std::string name = path.substr(path.rfind('/') + 1);
-  if (FsHelpers::hasTxtExtension(name)) name.resize(name.size() - 4);
+  if (FsHelpers::hasTextBookExtension(name)) name.resize(name.rfind('.'));
   return name;
 }
 
@@ -250,7 +258,7 @@ TextBook::Scanned TextBook::scan(BookMetadataCache& cache, BookMetadataCache::Bo
   bool notUtf8 = false;
   TextScanResult found;
   serialization::BufferedFileWriter titlesOut(titles);
-  IndexSink sink(cache, titlesOut);
+  IndexSink sink(format_, cache, titlesOut);
   if (const auto pass = format_.makeScan(sink)) {
     ok = feedScan(file, *pass, buffer.get(), size, [&](const uint32_t done) {
       // The BOM of UTF-16 is known only after finish(), but such a text has the NULs or the bad sequences too.
@@ -280,7 +288,7 @@ TextBook::Scanned TextBook::scan(BookMetadataCache& cache, BookMetadataCache::Bo
   metadata.title = titleOf(path_);
   metadata.language = found.language;
   formatByte_ = found.formatByte;
-  ok = ok && writeToc(titlesPath, cache, sink, metadata.title, scratch);
+  ok = ok && writeToc(format_, titlesPath, cache, sink, metadata.title, scratch);
   Storage.remove(titlesPath.c_str());
   LOG_INF("TXS", "%u spines, %u headings, format byte %u, language %s", static_cast<unsigned>(sink.spines()),
           static_cast<unsigned>(sink.headings()), formatByte_, found.language);

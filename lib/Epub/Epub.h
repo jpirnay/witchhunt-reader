@@ -243,6 +243,9 @@ class Epub {
   [[nodiscard]] const TextBook* txtBook() const { return txt_.get(); }
   // What kind of file is at `filepath`: the extension says.
   static BookFormat formatOf(const std::string& filepath);
+  // Whether a page starts at the place inside a spine item that a TOC entry names (TextFormat::headingsShareItems).
+  // It is the format's to say, so no layout cache records it.
+  [[nodiscard]] bool tocAnchorsStartPages() const;
   // Where the book at `filepath` keeps its cache under `cacheDir` (what getCachePath() gives), without an Epub.
   static std::string cachePathFor(const std::string& filepath, const std::string& cacheDir);
   ~Epub();
