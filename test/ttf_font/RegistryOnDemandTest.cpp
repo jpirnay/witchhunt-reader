@@ -202,3 +202,28 @@ TEST(RegistryOnDemand, TheNamesOutlastTheList) {
   EXPECT_EQ(6, registry.nameCount()) << "a read of the list names what it read";
   EXPECT_STREQ("Added", registry.name(0));
 }
+
+// The Backup Font setting offers these alone: a .cpfont family has the font area to itself, so it cannot be one.
+TEST(RegistryOnDemand, TheOutlineFamiliesAreListedByNameToo) {
+  const Card card;
+  fill(card);
+  card.add(1, "Zilla", "Zilla-Regular.ttf", outlineFont());
+  SdCardFontRegistry registry(card.roots, 3);
+  EXPECT_EQ(2, registry.outlineCount());
+  EXPECT_FALSE(registry.listed()) << "read for the names alone, the list is not kept";
+  EXPECT_STREQ("Literata", registry.outlineName(0));
+  EXPECT_STREQ("Zilla", registry.outlineName(1));
+  EXPECT_STREQ("", registry.outlineName(2));
+  EXPECT_EQ(0, registry.outlineIndex("Literata"));
+  EXPECT_EQ(1, registry.outlineIndex("Zilla"));
+  EXPECT_EQ(-1, registry.outlineIndex("Bitter")) << "a .cpfont family";
+  EXPECT_EQ(-1, registry.outlineIndex("Missing"));
+  EXPECT_EQ(-1, registry.outlineIndex(nullptr));
+  EXPECT_STREQ("Zilla", registry.name(5)) << "among all the names it is spelled the same";
+  EXPECT_EQ(5, registry.nameIndex("Zilla"));
+
+  const Card none;
+  const SdCardFontRegistry empty(none.roots, 3);
+  EXPECT_EQ(0, empty.outlineCount());
+  EXPECT_STREQ("", empty.outlineName(0));
+}

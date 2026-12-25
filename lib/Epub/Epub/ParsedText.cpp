@@ -820,14 +820,14 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   }
   // A line may end after a dash inside a Latin word, whether or not hyphenation is on.
   const std::vector<size_t> dashBreaks = hasCjk ? std::vector<size_t>{} : dashBreakByteOffsets(word, attachToPrevious);
-  // Where the word goes over to the backup font and back, for the characters its own lacks.
+  // Where the word goes over to a backup font and back, for the characters its own lacks.
   const std::span<const BackupFont::Run> fontRuns =
       backupFont_ ? backupFont_->runsOf(word, combinedStyle, fontSlot) : std::span<const BackupFont::Run>{};
   // The font slot of the token at byte `at`, asked in order: every run starts a token.
   size_t fontRun = 0;
   const auto slotAt = [&](const size_t at) {
     while (fontRun + 1 < fontRuns.size() && fontRuns[fontRun + 1].at <= at) ++fontRun;
-    return !fontRuns.empty() && fontRuns[fontRun].backup ? BackupFont::kSlot : fontSlot;
+    return fontRuns.empty() ? fontSlot : fontRuns[fontRun].slot;
   };
   // The token boundaries: the CJK breaks, then each mark edge that is not already one (glued), the dash breaks, and
   // each change of font at none of those (glued).

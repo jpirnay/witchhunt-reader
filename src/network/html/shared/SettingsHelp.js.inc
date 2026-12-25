@@ -64,6 +64,7 @@ const SETTINGS_HELP = {
     "autoRotate": "The reader turns the page to the way you hold the device, once it has been held that way for a moment. Lying flat changes nothing.",
     "fontFamily": "Font for EPUB, TXT and Markdown books: Serif, Noto Sans or a font installed on the SD card.",
     "fontSize": "Text size for EPUB, TXT and Markdown books; the sizes offered depend on the font family chosen.",
+    "backupFont": "Draws the characters your reading font lacks: a TTF or OTF font on the SD card first, then the built-in Noto Sans. Your font stays the font of everything else. A card font has no effect beside a .cpfont reading font, which can only be used alone.",
     "textAntiAliasing": "Smooths the edges of text with grey. Fast puts a text page and its grey up in one refresh, with one grey level; Two-Pass adds the grey in a second refresh, with two levels. Screens that cannot do Fast offer On and Off.",
     "textDarkness": "How dark text is drawn, from Lighter through Normal up to Maximum.",
     "publisherFonts": "Uses fonts embedded in the EPUB: Off, Body Text, Accents (headings and quotes), or All. Requires Embedded Style to be on.",

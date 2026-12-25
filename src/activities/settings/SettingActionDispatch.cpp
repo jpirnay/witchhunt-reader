@@ -126,7 +126,13 @@ std::unique_ptr<Activity> createSelectorActivity(const SettingInfo& setting, Gfx
   }
 
   if (setting.type != SettingType::ENUM) return nullptr;
-  return std::make_unique<EnumSelectionActivity>(renderer, mappedInput, setting);
+  auto selector = std::make_unique<EnumSelectionActivity>(renderer, mappedInput, setting);
+  if (setting.valueGetter == backupFontDynamicGetter) {
+    // A .cpfont reading font has the font area to itself (SdCardFontSystem::ensureLoaded): no family beside it.
+    selector->withNote(sdFontSystem.drawsAlone(SETTINGS.sdFontFamilyName) ? StrId::STR_BACKUP_FONT_CPFONT
+                                                                          : StrId::STR_BACKUP_FONT_HINT);
+  }
+  return selector;
 }
 
 void endRadioLeftOnBySettingAction() {

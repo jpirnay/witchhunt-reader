@@ -38,6 +38,11 @@ class SdCardFontSystem {
   void releaseFamilyList();
   /// A family of that name is on the card, or the open book's (see findFamily()).
   bool hasFamily(const char* name) const { return findFamily(name) != nullptr; }
+  /// A .cpfont family of that name is on the card: it has the font area to itself, so no other is loaded beside it.
+  bool drawsAlone(const char* name) const {
+    const SdCardFontFamilyInfo* family = findFamily(name);
+    return family && !family->ttf();
+  }
 
   /// Set the EPUB language used to select a matching regional Noto CJK sibling, or the Noto family of an Indic script.
   /// It never changes the persisted font setting. It is the language of the book whose fonts are loaded: set and
@@ -78,6 +83,11 @@ class SdCardFontSystem {
   /// language when that is installed, else the family itself. ensureSdFontLoadedForPath() and resolveSdCardFontId()
   /// both go through it, so the face loaded is the face the layout asks for.
   std::string effectiveReaderFamily(const char* configuredFamily) const;
+
+  /// The family that draws the characters a book's own font lacks (the Backup Font setting), to load beside
+  /// `bodyFamily` ("" for a built-in one): "" when none is chosen or it is not a TrueType or OpenType family on the
+  /// card, and when it is the body's own. ensureLoaded() leaves it out beside a .cpfont body.
+  std::string backupFamilyBeside(const char* bodyFamily) const;
 
   /// Ensure the correct SD font family is loaded for an explicit family + size.
   /// Used when the reader type determines which settings field to consult.

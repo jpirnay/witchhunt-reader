@@ -4,6 +4,7 @@
 
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
+#include "components/UITheme.h"
 
 namespace fui = freeink::ui;
 
@@ -54,6 +55,15 @@ void EnumSelectionActivity::activateIndex(const int index) {
 
 void EnumSelectionActivity::buildScreen(UiScreen& screen) {
   layoutListArea(screen);
+  if (note != StrId::STR_NONE_OPT) {
+    fui::TextStyle style = screen.theme().smallText;
+    style.maxLines = 6;
+    const int16_t pad = screen.theme().headerSidePadding;
+    const auto width = static_cast<int16_t>(screen.contentRect().width - 2 * pad);
+    const fui::Rect band = screen.takeTop(fui::measureWrappedText(screen.target(), I18N.get(note), style, width).height,
+                                          static_cast<int16_t>(UITheme::getInstance().getMetrics().verticalSpacing));
+    screen.target().text(band.inset(fui::Insets{0, pad, 0, pad}), I18N.get(note), style);
+  }
   auto props = listProps(screen);
   props.items = rowItems.data();
   props.count = static_cast<uint16_t>(rowItems.size());
