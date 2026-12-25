@@ -20,8 +20,8 @@ class GfxRenderer;
 // known at the <table> tag. TableColumnReader reads the table there once ahead of the layout, from the chapter's XHTML
 // on the card, and keeps a few numbers a column.
 struct TableColumnNeeds {
-  // The widths of a column's words, to tell how many a narrower column cuts. At most kMost: past that the closest two
-  // count as one, at the wider one's width.
+  // The widths of a column's words, to tell how many a narrower column cuts. At most kMost: past that two neighbours
+  // count as one at the wider one's width, those where that moves the fewest words by the least.
   struct Words {
     static constexpr uint8_t kMost = 8;
     struct Width {

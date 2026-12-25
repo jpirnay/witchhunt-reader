@@ -78,17 +78,23 @@ TEST(TableColumnWords, KeepsEachWidthOnceWithItsWeight) {
   EXPECT_EQ("30x2 50x4 70x1 90x1", shown(words));
 }
 
-TEST(TableColumnWords, CountsTheClosestTwoAsOneOnceItIsFull) {
+TEST(TableColumnWords, CountsTwoAsOneWhereThatMovesTheLeastOnceItIsFull) {
   const auto with = [](const uint16_t px) {
     Words words;
     for (const uint16_t w : {30, 40, 50, 60, 80, 100, 120, 140}) words.add(w, 1);
     words.add(px, 5);
     return shown(words);
   };
-  EXPECT_EQ("30x1 40x1 50x1 60x1 80x1 100x1 120x1 140x6", with(138)) << "into the one above it";
+  EXPECT_EQ("30x1 40x1 50x1 60x1 80x1 100x1 120x1 140x6", with(139)) << "into the one above it";
   EXPECT_EQ("30x1 40x1 50x1 60x1 83x6 100x1 120x1 140x1", with(83)) << "the one below goes into it";
   EXPECT_EQ("40x2 50x1 60x1 80x1 100x1 120x1 140x1 200x5", with(200)) << "two others, the narrowest of the closest";
   EXPECT_EQ("10x5 40x2 50x1 60x1 80x1 100x1 120x1 140x1", with(10));
+  // 138 to 140 is the least, but for five words; 38 to 40 moves one.
+  Words words;
+  for (const uint16_t w : {38, 40, 60, 80, 100, 120, 160}) words.add(w, 1);
+  words.add(138, 5);
+  words.add(140, 1);
+  EXPECT_EQ("40x2 60x1 80x1 100x1 120x1 138x5 140x1 160x1", shown(words));
 }
 
 TEST(TableColumnWords, NeverForgetsAWordOrTheWidestWidth) {

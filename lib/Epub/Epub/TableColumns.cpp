@@ -111,14 +111,14 @@ void TableColumnNeeds::Words::add(const uint16_t px, const uint16_t weight) {
   };
   if (at < size && of[at].px == px) return count(of[at], weight);
   if (size == kMost) {
-    // The closest two of what would be one too many, the new one among them.
+    // Of what would be one too many, the new one among them.
     uint8_t closest = 0;  // the lower one's place
-    uint32_t gap = UINT32_MAX;
-    const auto widthAt = [&](const uint8_t i) { return i < at ? of[i].px : i == at ? px : of[i - 1].px; };
+    uint32_t least = UINT32_MAX;
+    const auto widthAt = [&](const uint8_t i) { return i < at ? of[i] : i == at ? Width{px, weight} : of[i - 1]; };
     for (uint8_t i = 0; i < kMost; ++i) {
-      const uint32_t between = widthAt(i + 1) - widthAt(i);
-      if (between < gap) {
-        gap = between;
+      const uint32_t moved = uint32_t{widthAt(i).weight} * (widthAt(i + 1).px - widthAt(i).px);
+      if (moved < least) {
+        least = moved;
         closest = i;
       }
     }
