@@ -3,11 +3,13 @@
 #include <OtShaper.h>
 #include <gtest/gtest.h>
 
+#include <string>
 #include <vector>
 
 #include "Epub/CjkPunctuation.h"
 #include "Epub/LanguageTag.h"
 #include "Epub/TypographyProfile.h"
+#include "Epub/hyphenation/Hyphenator.h"
 
 namespace {
 
@@ -113,6 +115,47 @@ TEST(LanguageTag, EveryTagNamesOneCjkRegion) {
   for (const char* tag : {"", "en", "en-US", "zhx", "cnr", "cn-x", "kok", "jv", "jav"}) {
     EXPECT_EQ(cjkRegionOf(tag), CjkRegion::None) << tag;
   }
+}
+
+TEST(LanguageTag, PrimaryOfIsTheLanguageAlone) {
+  using language_tag::primaryOf;
+  const struct {
+    std::vector<const char*> tags;
+    const char* primary;
+  } rows[] = {
+      {{"zh", "zh-Hant-TW", "ZH_cn", "zh_x_private", "chi", "zho", "ZHO-TW", "cn", "CN", "lzh", "lzh-Hant"}, "zh"},
+      {{"de", "de-AT", "DE_ch", "ger", "GER", "deu-1996"}, "de"},
+      {{"ja-JP", "jpn"}, "ja"},
+      {{"ko_KR", "kor"}, "ko"},
+      {{"ar-EG", "ara"}, "ar"},
+      {{"fa", "fas", "per"}, "fa"},
+      {{"he", "iw", "iw_IL", "heb"}, "he"},
+      {{"kk", "kaz"}, "kk"},
+      {{"ro-MD", "ron", "rum"}, "ro"},
+      {{"vi", "vie"}, "vi"},
+      // Not Chinese: Zhuang, Montenegrin, and "cn" with anything after it.
+      {{"zha", "zha-CN"}, "zha"},
+      {{"cnr", "cnr-Latn"}, "cnr"},
+      {{"cn-x"}, "cn"},
+      {{"", "-", "_", "-zh"}, ""},
+  };
+  for (const auto& row : rows) {
+    for (const char* tag : row.tags) EXPECT_EQ(primaryOf(tag), row.primary) << tag;
+  }
+  EXPECT_EQ(primaryOf(std::string(200, 'Z')), std::string(200, 'z'));
+  EXPECT_EQ(primaryOf("zh-" + std::string(200, 'x')), "zh");
+}
+
+// The hyphenator reads a tag with primaryOf() too. A code it learned there gives a book patterns it had none of, and
+// with them another layout, so the codes that are there for the reading profiles name languages without patterns; and
+// "hun", whose language has some, is not among them.
+TEST(LanguageTag, TheCodesReadingProfilesAddedHyphenateNoBook) {
+  for (const char* tag :
+       {"chi", "zho", "cn", "lzh", "jpn", "kor", "ara", "fas", "per", "heb", "iw", "kaz", "ron", "rum", "vie", "hun"}) {
+    EXPECT_EQ(Hyphenator::languageCode(tag), nullptr) << tag;
+  }
+  for (const char* tag : {"ger", "GER-AT", "deu", "de_CH"}) EXPECT_STREQ(Hyphenator::languageCode(tag), "de") << tag;
+  EXPECT_STREQ(Hyphenator::languageCode("hu"), "hu");
 }
 
 TEST(LanguageTag, IndicScriptOfMapsEachLanguageToItsScript) {

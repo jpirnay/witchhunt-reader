@@ -2,12 +2,14 @@
 
 #include <IndicScripts.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 
 // What a book's language tag means, read in one place. dc:language is free text in the wild: case and '-'/'_' vary,
 // and books carry tags no standard has. Layout (TypographyProfile) and the reader's font (SdCardFontSystem) both ask,
-// and a tag one of them does not know gives a book the right font laid out by the wrong rules.
+// and a tag one of them does not know gives a book the right font laid out by the wrong rules. Hyphenation (Hyphenator)
+// and the reading profiles' defaults (ReadingProfiles) ask for the language alone (primaryOf).
 namespace language_tag {
 
 // The tag lowercased, with '_' read as '-' (zh_TW is common in OPF files).
@@ -35,6 +37,37 @@ inline bool hasSubtag(const std::string& tag, const char* subtag) {
     if (end == tag.size() || tag[end] == '-') return true;
   }
   return false;
+}
+
+namespace detail {
+struct LanguageCodeRow {
+  char code[4];
+  char primary[3];
+};
+// The ISO 639-2 codes some books carry in place of the 639-1 ones, both where a language has two, and two older codes:
+// Classical Chinese, and the withdrawn "iw" for Hebrew. "hun" is missing on purpose: with it Hungarian books tagged so
+// would be hyphenated, and laid out again.
+inline constexpr LanguageCodeRow kLanguageCodes[] = {
+    {"eng", "en"}, {"fra", "fr"}, {"fre", "fr"}, {"deu", "de"}, {"ger", "de"}, {"rus", "ru"}, {"spa", "es"},
+    {"ita", "it"}, {"ukr", "uk"}, {"swe", "sv"}, {"pol", "pl"}, {"por", "pt"}, {"nld", "nl"}, {"dut", "nl"},
+    {"ces", "cs"}, {"cze", "cs"}, {"dan", "da"}, {"slv", "sl"}, {"lit", "lt"}, {"cat", "ca"}, {"bel", "be"},
+    {"fin", "fi"}, {"tur", "tr"}, {"ell", "el"}, {"gre", "el"}, {"asm", "as"}, {"ben", "bn"}, {"guj", "gu"},
+    {"hin", "hi"}, {"kan", "kn"}, {"mal", "ml"}, {"mar", "mr"}, {"ori", "or"}, {"ory", "or"}, {"pan", "pa"},
+    {"san", "sa"}, {"tam", "ta"}, {"tel", "te"}, {"chi", "zh"}, {"zho", "zh"}, {"lzh", "zh"}, {"jpn", "ja"},
+    {"kor", "ko"}, {"ara", "ar"}, {"fas", "fa"}, {"per", "fa"}, {"heb", "he"}, {"iw", "he"},  {"kaz", "kk"},
+    {"ron", "ro"}, {"rum", "ro"}, {"vie", "vi"}};
+}  // namespace detail
+
+// The language of a tag without its script and region, lower case, as its two-letter code where the table above has one
+// for it: "zh" for "ZH_cn", "zho" and, as cjkRegionOf() takes them, "lzh" and a whole tag of "cn". "" for an empty tag.
+inline std::string primaryOf(const std::string& rawTag) {
+  std::string tag = normalised(rawTag);
+  if (tag == "cn") return "zh";
+  tag.resize(std::min(tag.find('-'), tag.size()));
+  for (const auto& row : detail::kLanguageCodes) {
+    if (tag == row.code) return row.primary;
+  }
+  return tag;
 }
 
 // Which CJK writing a tag names. ChineseAmbiguous is Chinese that gives neither a script nor a region.
