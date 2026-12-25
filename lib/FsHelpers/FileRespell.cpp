@@ -6,9 +6,15 @@
 #include <string>
 #include <string_view>
 
+#include "ProtectedPaths.h"
+
 namespace FileRespell {
 
 namespace {
+
+// Whoever writes the note has the next boot rename a file for them.
+static_assert(std::string_view(kNotePath) == ProtectedPaths::FIRMWARE_ONLY_FILES[0],
+              "the web server and WebDAV must refuse the rename note");
 
 // Longer than two paths can be: such a note is none of ours.
 constexpr size_t kMaxNoteBytes = 2048;
@@ -84,7 +90,7 @@ bool respell(const char* fromPath, const char* toPath) {
     LOG_ERR("FRS", "Could not rename %s to %s; it has its old name back", fromPath, toPath);
     removeNote();
   } else {
-    // The note stays: the next start tries again.
+    // The note stays: recoverCutRename() tries again.
     LOG_ERR("FRS", "Could not rename %s to %s; it stays as %s", fromPath, toPath, between.c_str());
   }
   return false;
