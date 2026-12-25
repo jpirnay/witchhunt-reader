@@ -156,7 +156,7 @@ Each book has a label with its format (EPUB, XTC, TXT, MD). At the right of each
 Tick the boxes in front of several items (or the box in the header for all of them) to act on them
 together with the buttons at the top: **Move** works on files only (disabled if any folder is
 selected — move folders one at a time via their row button; dot-prefixed folders have no checkbox),
-**Optimize** works on `.epub` files, and **Delete** deletes the selected files and empty folders.
+**Optimize** works on `.epub`, `.txt` and `.md` files, and **Delete** deletes the selected files and empty folders.
 
 Moving or renaming a book — or a folder containing books — keeps their reading position, bookmarks,
 reading stats, and (for protected EPUBs) `.key`/`.rights` files. A folder can only be deleted when it
@@ -188,6 +188,23 @@ When a file of the same name is already in the folder, you are asked what to do:
 - **Skip** leaves this file out.
 
 Tick **Do the same for the other files that already exist** to answer once for the whole upload.
+
+### Text files in other encodings
+
+The reader opens `.txt` and `.md` files in UTF-8. Older ones, Chinese, Japanese and Korean above all, are often in
+another encoding (GBK, Big5, Shift_JIS and so on). When you upload such a file, a dialog names the encoding it seems to be
+in and shows its first lines. If they are not readable, choose another encoding from the list until they are. Then:
+
+- **Convert to UTF-8** uploads a converted copy; the file on your computer stays as it is;
+- **Upload as it is** sends it unchanged;
+- **Skip** leaves this file out.
+
+Tick **Do the same for the other files** to answer once for the whole upload. You are still asked about a file whose
+encoding cannot be told, or in which much cannot be read.
+
+For files already on the card, tick them and click **Optimize** at the top. The original stays beside the converted file
+as `name.txt.bak`, and the reading position and bookmarks start over. Files that reach the card another way (USB, WebDAV,
+Calibre) are not checked: the reader tells you when you open a `.txt` it cannot read.
 
 ### Optimizing EPUBs
 

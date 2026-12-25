@@ -1,8 +1,8 @@
 # TXT on the EPUB pipeline
 
-Status: decided 2026-11-06. Steps 1 to 3 are done: a `.txt` is a book of the EPUB reader (`lib/Epub/Epub/TextBook.h`,
-`lib/Txt`, `src/TxtStateMigration.h`). Open: the [converter](#converter) and the points under [Open](#open). Code
-references are by symbol.
+Status: decided 2026-11-06 and done: a `.txt` is a book of the EPUB reader (`lib/Epub/Epub/TxtBook.h`, `lib/Txt`,
+`src/TxtStateMigration.h`), and the File Manager converts other encodings to UTF-8 ([converter](#converter)). What is left
+is under [Tests](#tests) and [Open](#open). Code references are by symbol.
 
 ## Decisions
 
@@ -227,84 +227,65 @@ Runs in the browser, so firmware pays nothing. `TextDecoder` holds every legacy 
 Compressed means delta plus zlib over a whole table; random access would need chunks and cost more. If a device-only
 path is ever wanted, the tables can be an optional download to the card, still no flash.
 
-### Where it sits
+### How it works
 
-A new `src/network/html/js/txt-converter.js`, picked up by `build_html.py`'s walk, served at `/js/txt-converter.js`, loaded on
-first use as `metadata-editor.js` is.
-- **On upload** (`uploadFile`): read the first 64 KB of a `.txt`. If it is not UTF-8, offer the conversion before sending.
-- **On the card:** the Optimize flow already downloads, transforms and puts back, keeping a `.bak` (`optimizeSelected`,
-  `/download`, `/api/book/replace`). `optimizeCandidates` and `bookReplaceTarget` take `.epub` only and need `.txt`.
-  `handleBookReplace`'s `dropLayoutCache` builds an `Epub`, which now does for a TXT.
-- **`.md`** can use it too at no cost.
+`src/network/html/js/txt-converter.js`, loaded by the File Manager on first use. `TxtConverter.prepare()` looks at one file
+and asks where it must. Two callers:
+- **On upload** (`uploadFile`), for `.txt` and `.md`, before the check for a file of the same name.
+- **On the card**, in the Optimize flow (`optimizeSelected`). `/api/book/replace` keeps the original as `.bak` and drops the
+  reading state: every offset moved.
 
-Offsets change with the encoding, so a converted file starts over. That loses nothing: such a file was unreadable before.
+Files that come by USB, WebDAV or Calibre are not looked at.
 
 ### Detection
 
-A strict decode is not enough. Shift-JIS and EUC-KR text decodes cleanly as `gb18030`, as valid but rare characters, and
-GBK passes as EUC-KR. Ranking by common characters separates them. Node 22, the core of it:
+A clean decode says little. Shift-JIS and EUC-KR text decodes as `gb18030`, as valid but rare characters, and so did all 33
+Big5 files tried. Nor does an error rule an encoding out: with one damaged byte in the sample, a strict decode loses the
+right one. So every candidate decodes leniently and the share of common characters decides. In order:
 
-```js
-const COMMON = new Set([...'的一是不了在人有我他这个们中来上大为和国地到以说时要就出会可也你对生能而子那得于着下自之年过发后作里用道行所然家种事成方多经么去法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因只从想实日月水火山手口長時國來為個們這說過樣對學開關見書車馬門問間無與發經當後從會還進東西南北今思言語食読話聞']);
-const HANGUL = new Set([...'이다는의에을를가고은한하지로서게도과나기그있어아리것으사라대자시들해인만수내면니더말보던']);
-const CANDIDATES = ['gb18030', 'big5', 'shift_jis', 'euc-jp', 'euc-kr'];
+1. A UTF-16 BOM, or NULs above 1% (as `TxtBook` has it), little or big endian by where they are.
+2. No byte outside ASCII: UTF-8, unless there is an ISO-2022-JP escape.
+3. The sample is 64 KB from the line with the first such byte, which can be far in, behind a licence in English.
+4. UTF-8, if under half of its non-ASCII characters are errors.
+5. The best of `gb18030`, `big5`, `shift_jis`, `euc-jp`, `euc-kr`, if its share of common characters is above 0.15.
+6. `windows-1252`, if under 10% of the bytes are outside ASCII. Otherwise no suggestion.
 
-function rate(text) {           // the share of non-ASCII characters that read as a language
-  let all = 0, good = 0;
-  for (const ch of text) {
-    const c = ch.codePointAt(0);
-    if (c < 0x80) continue;
-    all++;
-    if (COMMON.has(ch) || HANGUL.has(ch) || (c >= 0x3040 && c <= 0x30FF) || (c >= 0x3000 && c <= 0x303F) ||
-        (c >= 0xFF01 && c <= 0xFF5E) || (c >= 0x2018 && c <= 0x201D) || c === 0x2014 || c === 0x2026) good++;
-  }
-  return all ? good / all : 0;
-}
+Measured 2026-12-24 on 315 files: two early Project Gutenberg texts in Big5, the test files of chardet (web pages for the
+most part), and two novels re-encoded.
 
-function detect(bytes) {
-  if (bytes[0] === 0xFF && bytes[1] === 0xFE) return 'utf-16le';
-  if (bytes[0] === 0xFE && bytes[1] === 0xFF) return 'utf-16be';
-  try { new TextDecoder('utf-8', {fatal: true}).decode(bytes, {stream: true}); return 'utf-8'; } catch {}
-  let best = null, bestRate = 0;
-  for (const label of CANDIDATES) {
-    try {
-      const r = rate(new TextDecoder(label, {fatal: true}).decode(bytes, {stream: true}));
-      if (r > bestRate) { best = label; bestRate = r; }
-    } catch {}
-  }
-  return best;                  // null: no candidate decodes, so offer the list
-}
-```
+| | As found | One byte damaged |
+|---|---|---|
+| Right, of the files in an encoding it can suggest | 256 of 256 | 245 of 246 |
 
-`{stream: true}` keeps a character cut at the end of the sample from counting as an error.
+The one miss is 88 bytes long. Chrome 159, Safari 27 and Node 26 agree. The strict decode this page proposed first had 298 of 305
+and 100 of 305, on the 305 files with 20 or more bytes outside ASCII, counting no suggestion as right for Cyrillic and Western
+ones. The limits come from the same files:
 
-**Result:** 36 of 36, on 18 files at 4 KB and 64 KB: 5 texts from our test books in the encodings each can be written in.
-Treat it as a smoke test: the Hangul list was tuned after a first version with all syllables scored 33 of 36, GBK taken for
-EUC-KR three times, and no real-world legacy file was tried. EUC-JP against `gb18030` stays close, 0.82 to 0.73.
+| | Files that should pass | Files that should not |
+|---|---|---|
+| Share of common characters, limit 0.15 | 0.219 or more | 0.091 or less |
+| Errors as UTF-8, limit 0.5 | none | 0.715 or more |
+| Bytes outside ASCII for `windows-1252`, limit 10% | 3% or less | 12% or more (Cyrillic) |
 
-**So the user decides.** The dialog shows the suggested encoding, a list to change it, and a preview of the first lines that
-redraws on a change. Wrong text is obvious to a reader of the language and the preview costs nothing, which also covers what
-cannot be detected: `windows-1252`, `windows-1251`, `koi8-r` belong in the list, with `iso-2022-jp`, and `windows-1252` is the
-suggestion when few bytes are high. Convert the file in chunks with `{stream: true}`, count U+FFFD, warn when it is more
-than a few, and write UTF-8 with no BOM. `gb18030` covers GB2312 and GBK; `euc-kr` covers cp949.
+**So the user decides.** The dialog has the suggestion, a list to change it, a preview of the first lines outside ASCII and the
+number of characters that cannot be read. `gb18030` covers GB2312 and GBK; `euc-kr` covers cp949.
 
-Node 22 accepted all twelve labels. The Encoding Standard requires them of browsers, but none was tried.
+A 19.7 MB file in GBK took 0.15 s in Chrome and 0.12 s in Safari on a Mac.
 
 ## Tests
 
-**Host.** The converter beside `test/web/epub_optimizer_test.mjs`, from fixtures in each encoding, with real files once
-there are some.
+**Host.** `test/web/txt_converter_test.mjs`, from texts in each encoding. It runs on Node's `TextDecoder`, which differs from the
+browsers' in places: its Big5 takes a lone 0xFF for a character.
 
 **Device.** On the X3 and an X4:
 - a 10 MB Chinese TXT: time and heap of the first open, the size cap's effect on a chapter open;
 - the sleep overlay, old progress and bookmarks on a card that used the old reader;
 - a GBK file copied by USB: the message, then the conversion on the card.
 
-**Browsers.** Desktop Chrome and Firefox, Chrome on Android, Safari on iOS: the labels, a large file on a phone.
+**Browsers.** Not tried: Firefox and Chrome on Android.
 
 ## Open
 
 - The other languages' packs still call the Markdown font setting "TXT/MD".
 - The size cap and the shape rule: first guesses, to set on real files.
-- Is there a test file set? All detection so far used text re-encoded from our EPUBs. Real GBK, Big5 and Shift-JIS novels from
-  the wild would test both the converter and the heading table.
+- The converter's limits were set and tried on the same files, few of them novels.
