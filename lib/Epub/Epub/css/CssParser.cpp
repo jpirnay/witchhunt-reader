@@ -2153,7 +2153,11 @@ bool CssParser::loadFromStream(FsFile& source) {
   char buffer[READ_BUFFER_SIZE];
   while (source.available()) {
     int bytesRead = source.read(buffer, sizeof(buffer));
-    if (bytesRead <= 0) break;
+    if (bytesRead <= 0) {
+      // available() said there was more: a failed read, and what came before it is not the stylesheet.
+      LOG_ERR("CSS", "Card error after %zu bytes of a stylesheet", totalRead);
+      return false;
+    }
 
     totalRead += static_cast<size_t>(bytesRead);
 

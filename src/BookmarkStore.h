@@ -23,8 +23,9 @@ class BookmarkStore {
   using Bookmark = ::Bookmark;
 
   // Load bookmarks from the cache directory (e.g. .crosspoint/epub_<hash>/). What a damaged file
-  // holds before the damage stands. With too little heap the list stays empty and save() is refused:
-  // the file may be fine, and is not to be written over from a part of it.
+  // holds before the damage stands. With too little heap, or a card that does not give the file, the
+  // list stays empty and save() is refused: the file may be fine, and is not to be written over from
+  // a part of it.
   void load(const std::string& cachePath) {
     using bookmark_file::ReadResult;
 
@@ -38,17 +39,26 @@ class BookmarkStore {
     FileReplace::recover(path.c_str());
     FsFile f;
     if (!Storage.openFileForRead("BKM", path, f)) {
+      if (Storage.exists(path.c_str())) {
+        LOG_ERR("BKM", "Cannot open the bookmarks file");
+        writable = false;
+      }
       return;
     }
 
     uint8_t version = 0;
-    if (!bookmark_file::readPod(f, version) || version < 1 || version > FILE_VERSION) {
+    uint16_t count = 0;
+    if (!bookmark_file::readPod(f, version) || !bookmark_file::readPod(f, count)) {
+      writable = bookmark_file::shortRead(f) != ReadResult::Unreadable;
+      LOG_ERR("BKM", "Cannot read the bookmarks file");
       f.close();
       return;
     }
-
-    uint16_t count = 0;
-    if (!bookmark_file::readPod(f, count) || count > MAX_BOOKMARKS) {
+    if (version < 1 || version > FILE_VERSION) {
+      f.close();
+      return;
+    }
+    if (count > MAX_BOOKMARKS) {
       LOG_ERR("BKM", "Invalid bookmark count: %u", static_cast<unsigned>(count));
       f.close();
       return;
@@ -85,8 +95,9 @@ class BookmarkStore {
       StarAnchor anchor;
       ReadResult result = bookmark_file::readBookmark(f, bm, named);
       if (result == ReadResult::Ok && anchored) result = bookmark_file::readStarAnchor(f, anchor, withOffset);
-      if (result == ReadResult::NoMemory) {
-        LOG_ERR("BKM", "Not enough memory at entry %u", static_cast<unsigned>(i));
+      if (result == ReadResult::NoMemory || result == ReadResult::Unreadable) {
+        LOG_ERR("BKM", "%s at entry %u", result == ReadResult::NoMemory ? "Not enough memory" : "Card error",
+                static_cast<unsigned>(i));
         return refuse();
       }
       if (result == ReadResult::Damaged) {
@@ -179,6 +190,8 @@ class BookmarkStore {
   // Parallel to getAll().
   [[nodiscard]] const std::vector<StarAnchor>& getAnchors() const { return anchors; }
   [[nodiscard]] bool isEmpty() const { return bookmarks.empty(); }
+  // False when load() could not read a file that is there: the list says nothing about the book, and save() is refused.
+  [[nodiscard]] bool wasRead() const { return writable; }
   void markDirty() { dirty = true; }
 
   // The star's text is on `pageNumber` of the layout `layout`, which lays its chapter out in `pageCount` pages.
