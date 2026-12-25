@@ -1,0 +1,476 @@
+// ReadingProfiles: the reading profiles in profiles.bin. Runs over a real folder through the stdio storage shim.
+#include <HalStorage.h>
+#include <esp_heap_caps.h>
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+#include "CrossPointSettings.h"
+#include "Epub/LineSpacing.h"
+#include "ReadingProfiles.h"
+
+namespace fs = std::filesystem;
+using Change = ReadingProfiles::Change;
+using FileType = ReadingProfile::DefaultFor::FileType;
+using Field = BookReaderOverrides::Field;
+
+namespace {
+
+const char* const kFile = "card/profiles.bin";
+
+void writeBytes(const std::string& bytes, const std::string& path = kFile) {
+  std::ofstream(path, std::ios::binary) << bytes;
+}
+
+std::string readBytes(const std::string& path = kFile) {
+  std::ifstream in(path, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+BookReaderOverrides someValues() {
+  BookReaderOverrides values;
+  const auto numbering = BookReaderOverrides::current();
+  values.setFromStored(Field::Hyphenation, 0, numbering);
+  values.setFromStored(Field::LineSpacing, static_cast<int>(LineSpacingStep::Pct120), numbering);
+  values.setSdFontFamilyFromStored("Literata");
+  return values;
+}
+
+struct Record {
+  uint8_t id = 1;
+  uint8_t fileType = 0;
+  uint8_t rightToLeft = 0;
+  std::string language = {};
+  std::string name = "A";
+  std::string extra = {};
+};
+
+// A record as docs/file-formats.md lays it out, with every setting value -1 and no family name.
+std::string record(const Record& r) {
+  std::string body = {static_cast<char>(r.id), static_cast<char>(r.fileType), static_cast<char>(r.rightToLeft)};
+  body.push_back(static_cast<char>(r.language.size()));
+  body += r.language;
+  body.push_back(static_cast<char>(r.name.size()));
+  body += r.name;
+  body.push_back(static_cast<char>(CrossPointSettings::FONT_SIZE_ORDER_VERSION));
+  body.push_back(static_cast<char>(LINE_SPACING_ORDER_VERSION));
+  body.push_back(static_cast<char>(BookReaderOverrides::kFieldCount));
+  body.append(BookReaderOverrides::kFieldCount, static_cast<char>(-1));
+  body.push_back(0);
+  body += r.extra;
+  return std::string{static_cast<char>(body.size() & 0xFF), static_cast<char>(body.size() >> 8)} + body;
+}
+
+std::string header(const uint8_t count, const uint8_t nextId = 10, const uint8_t version = 1) {
+  return std::string{'R', 'P', static_cast<char>(version), static_cast<char>(nextId), static_cast<char>(count)};
+}
+
+uint8_t addNamed(ReadingProfiles& profiles, const std::string& name) {
+  uint8_t id = 0;
+  EXPECT_EQ(profiles.add(name, someValues(), id), Change::Ok) << name;
+  return id;
+}
+
+class ReadingProfilesTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    previous_ = fs::current_path();
+    const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+    work_ = fs::path(READING_PROFILES_TEST_ROOT) / info->name();
+    fs::remove_all(work_);
+    fs::create_directories(work_ / "card");
+    fs::current_path(work_);
+  }
+  void TearDown() override {
+    HalFile::failReadsFrom = -1;
+    HalFile::failWritesFrom = -1;
+    HalStorage::failReadOpens = false;
+    HalStorage::failLookups = 0;
+    fs::current_path(previous_);
+    fs::remove_all(work_);
+  }
+
+  // What must hold of a file this firmware could not read: nothing listed, no change, not a byte touched. The faults a
+  // test injected are lifted first, so it is the loaded object that refuses and not the card.
+  static void expectLeftAlone(ReadingProfiles& profiles, const std::string& bytes) {
+    HalFile::failReadsFrom = -1;
+    HalStorage::failReadOpens = false;
+    EXPECT_TRUE(profiles.all().empty());
+    uint8_t id = 77;
+    EXPECT_EQ(profiles.add("New", someValues(), id), Change::CardError);
+    EXPECT_EQ(id, 77);
+    ReadingProfile profile;
+    profile.id = 1;
+    EXPECT_EQ(profiles.update(profile), Change::CardError);
+    EXPECT_EQ(profiles.remove(1), Change::CardError);
+    EXPECT_TRUE(profiles.all().empty());
+    EXPECT_EQ(readBytes(), bytes);
+    EXPECT_FALSE(fs::exists("card/profiles.bin.tmp"));
+    EXPECT_FALSE(fs::exists("card/profiles.bin.old"));
+  }
+
+  // What must hold of a damaged file: nothing listed, and the next change replaces it.
+  static void expectReplaced(const std::string& bytes) {
+    writeBytes(bytes);
+    ReadingProfiles profiles = ReadingProfiles::load();
+    EXPECT_TRUE(profiles.all().empty());
+    addNamed(profiles, "New");
+    const ReadingProfiles read = ReadingProfiles::load();
+    ASSERT_EQ(read.all().size(), 1u);
+    EXPECT_EQ(read.all()[0].name, "New");
+  }
+
+ private:
+  fs::path previous_;
+  fs::path work_;
+};
+
+}  // namespace
+
+TEST_F(ReadingProfilesTest, WithNoFileThereAreNoneAndTheFirstChangeMakesIt) {
+  fs::remove_all("card");
+  ReadingProfiles profiles = ReadingProfiles::load();
+  EXPECT_TRUE(profiles.all().empty());
+  EXPECT_FALSE(fs::exists(kFile));
+  EXPECT_EQ(addNamed(profiles, "First"), 1);
+  EXPECT_TRUE(fs::exists(kFile));
+}
+
+TEST_F(ReadingProfilesTest, EightProfilesComeBackEqualAndTheNinthIsRefused) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  for (int i = 0; i < 8; ++i) addNamed(profiles, "Profile " + std::to_string(i));
+  ASSERT_EQ(profiles.all().size(), 8u);
+  ReadingProfile changed = *profiles.find(3);
+  changed.defaultFor = {FileType::Markdown, "he", true};
+  changed.values.marginHorizontalOverride = 20;
+  ASSERT_EQ(profiles.update(changed), Change::Ok);
+
+  const ReadingProfiles read = ReadingProfiles::load();
+  ASSERT_EQ(read.all().size(), 8u);
+  for (size_t i = 0; i < 8; ++i) {
+    const ReadingProfile& a = profiles.all()[i];
+    const ReadingProfile& b = read.all()[i];
+    EXPECT_EQ(b.id, i + 1);
+    EXPECT_EQ(b.name, "Profile " + std::to_string(i));
+    EXPECT_EQ(b.defaultFor, a.defaultFor);
+    EXPECT_EQ(b.values, a.values);
+  }
+  EXPECT_EQ(read.find(3)->defaultFor, changed.defaultFor);
+  EXPECT_EQ(read.find(3)->values, changed.values);
+
+  const std::string before = readBytes();
+  uint8_t id = 77;
+  EXPECT_EQ(profiles.add("Ninth", someValues(), id), Change::Full);
+  EXPECT_EQ(id, 77);
+  EXPECT_EQ(profiles.all().size(), 8u);
+  EXPECT_EQ(readBytes(), before);
+}
+
+// The layout docs/file-formats.md gives, byte for byte.
+TEST_F(ReadingProfilesTest, TheFileHasTheDocumentedLayout) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  uint8_t id = 0;
+  ASSERT_EQ(profiles.add("Zh", BookReaderOverrides{}, id), Change::Ok);
+  ReadingProfile profile = *profiles.find(id);
+  profile.defaultFor = {FileType::Txt, "zh", false};
+  ASSERT_EQ(profiles.update(profile), Change::Ok);
+  Record expected;
+  expected.fileType = 2;
+  expected.language = "zh";
+  expected.name = "Zh";
+  EXPECT_EQ(readBytes(), header(1, 2) + record(expected));
+}
+
+TEST_F(ReadingProfilesTest, ALongNameIsCutAtAWholeCharacter) {
+  // 31 bytes, then a two-byte character across the limit, 40 bytes in all.
+  const std::string whole(31, 'a');
+  const std::string name = whole + "\xC3\xA9" + std::string(7, 'b');
+  ReadingProfiles profiles = ReadingProfiles::load();
+  const uint8_t id = addNamed(profiles, name);
+  ASSERT_NE(profiles.find(id), nullptr);
+  EXPECT_EQ(profiles.find(id)->name, whole);
+  EXPECT_EQ(ReadingProfiles::load().find(id)->name, whole);
+
+  ReadingProfile profile = *profiles.find(id);
+  profile.name = std::string(30, 'c') + "\xC3\xA9" + std::string(8, 'd');  // the character ends at the limit
+  ASSERT_EQ(profiles.update(profile), Change::Ok);
+  EXPECT_EQ(profiles.find(id)->name, std::string(30, 'c') + "\xC3\xA9");
+  EXPECT_EQ(ReadingProfiles::load().find(id)->name, std::string(30, 'c') + "\xC3\xA9");
+}
+
+TEST_F(ReadingProfilesTest, RightToLeftNeedsALanguageAndAProfilePicksNoProfile) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  uint8_t id = 0;
+  BookReaderOverrides values = someValues();
+  values.profileOverride = 4;
+  ASSERT_EQ(profiles.add("A", values, id), Change::Ok);
+  EXPECT_EQ(profiles.find(id)->values.profileOverride, -1);
+  ReadingProfile profile = *profiles.find(id);
+  profile.defaultFor = {FileType::Epub, "", true};
+  profile.values.profileOverride = 0;
+  ASSERT_EQ(profiles.update(profile), Change::Ok);
+  const ReadingProfiles read = ReadingProfiles::load();
+  for (const ReadingProfiles* checked : {static_cast<const ReadingProfiles*>(&profiles), &read}) {
+    ASSERT_NE(checked->find(id), nullptr);
+    EXPECT_FALSE(checked->find(id)->defaultFor.rightToLeft);
+    EXPECT_EQ(checked->find(id)->values.profileOverride, -1);
+  }
+}
+
+TEST_F(ReadingProfilesTest, AProfileIsADefaultByTypeOrLanguage) {
+  EXPECT_FALSE((ReadingProfile::DefaultFor{}).any());
+  EXPECT_TRUE((ReadingProfile::DefaultFor{FileType::Epub, "", false}).any());
+  EXPECT_TRUE((ReadingProfile::DefaultFor{FileType::Any, "zh", false}).any());
+}
+
+TEST_F(ReadingProfilesTest, AnUnknownIdIsNotFoundAndNothingIsWritten) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  addNamed(profiles, "A");
+  const std::string before = readBytes();
+  ReadingProfile profile;
+  profile.id = 9;
+  EXPECT_EQ(profiles.update(profile), Change::NotFound);
+  EXPECT_EQ(profiles.remove(9), Change::NotFound);
+  EXPECT_EQ(profiles.find(9), nullptr);
+  EXPECT_EQ(readBytes(), before);
+}
+
+TEST_F(ReadingProfilesTest, ARemovedIdIsNotHandedOutAgainEvenWithNoProfileLeft) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  addNamed(profiles, "A");
+  const uint8_t second = addNamed(profiles, "B");
+  ASSERT_EQ(profiles.remove(second), Change::Ok);
+  EXPECT_EQ(addNamed(profiles, "C"), 3);
+  ASSERT_EQ(profiles.remove(1), Change::Ok);
+  ASSERT_EQ(profiles.remove(3), Change::Ok);
+  EXPECT_EQ(readBytes(), header(0, 4));
+  ReadingProfiles read = ReadingProfiles::load();
+  EXPECT_TRUE(read.all().empty());
+  EXPECT_EQ(addNamed(read, "D"), 4);
+}
+
+TEST_F(ReadingProfilesTest, AfterTheLastIdTheLowestFreeOneIsTaken) {
+  writeBytes(header(2, 125) + record({.id = 1}) + record({.id = 3}));
+  ReadingProfiles profiles = ReadingProfiles::load();
+  EXPECT_EQ(addNamed(profiles, "A"), 125);
+  EXPECT_EQ(addNamed(profiles, "B"), 126);
+  EXPECT_EQ(addNamed(profiles, "C"), 2);
+  ReadingProfiles read = ReadingProfiles::load();
+  EXPECT_EQ(addNamed(read, "D"), 4);
+}
+
+TEST_F(ReadingProfilesTest, TheFullestFileIsUnderTwoKilobytes) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  BookReaderOverrides values = someValues();
+  values.setSdFontFamilyFromStored(std::string(63, 'f'));
+  for (int i = 0; i < 8; ++i) {
+    uint8_t id = 0;
+    ASSERT_EQ(profiles.add(std::string(ReadingProfiles::kMaxNameBytes, 'n'), values, id), Change::Ok);
+    ReadingProfile profile = *profiles.find(id);
+    profile.defaultFor = {FileType::Markdown, std::string(20, 'l'), true};
+    ASSERT_EQ(profiles.update(profile), Change::Ok);
+  }
+  EXPECT_LT(fs::file_size(kFile), 2048u);
+  RecordProperty("fullest_file_bytes", static_cast<int>(fs::file_size(kFile)));
+  RecordProperty("profile_bytes_on_host", static_cast<int>(sizeof(ReadingProfile)));
+  const ReadingProfiles read = ReadingProfiles::load();
+  ASSERT_EQ(read.all().size(), 8u);
+  EXPECT_EQ(read.all()[7].values.sdFontFamilyOverride, std::string(63, 'f'));
+  EXPECT_EQ(read.all()[7].defaultFor.language, std::string(ReadingProfiles::kMaxLanguageBytes, 'l'));
+}
+
+TEST_F(ReadingProfilesTest, AFailedWriteLeavesTheObjectAndTheFileAsTheyWere) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  addNamed(profiles, "A");
+  ASSERT_EQ(profiles.all().size(), 1u);
+  const std::string before = readBytes();
+  HalFile::failWritesFrom = 4;
+  uint8_t id = 77;
+  EXPECT_EQ(profiles.add("B", someValues(), id), Change::CardError);
+  EXPECT_EQ(id, 77);
+  ReadingProfile profile = *profiles.find(1);
+  profile.name = "Changed";
+  EXPECT_EQ(profiles.update(profile), Change::CardError);
+  EXPECT_EQ(profiles.remove(1), Change::CardError);
+  HalFile::failWritesFrom = -1;
+  ASSERT_EQ(profiles.all().size(), 1u);
+  EXPECT_EQ(profiles.all()[0].name, "A");
+  EXPECT_EQ(readBytes(), before);
+  EXPECT_FALSE(fs::exists("card/profiles.bin.tmp"));
+  EXPECT_EQ(addNamed(profiles, "B"), 2) << "a failed add hands out no id";
+}
+
+TEST_F(ReadingProfilesTest, WithoutHeapNothingChanges) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  addNamed(profiles, "A");
+  const std::string before = readBytes();
+  {
+    HostLargestFreeBlock fragmented(64);
+    uint8_t id = 0;
+    EXPECT_EQ(profiles.add("B", someValues(), id), Change::CardError);
+    EXPECT_EQ(profiles.remove(1), Change::CardError);
+  }
+  EXPECT_EQ(profiles.all().size(), 1u);
+  EXPECT_EQ(readBytes(), before);
+}
+
+TEST_F(ReadingProfilesTest, AFileTheLookupMissedIsNotWrittenOver) {
+  const std::string bytes = header(1) + record({});
+  writeBytes(bytes);
+  HalStorage::failLookups = -1;
+  ReadingProfiles profiles = ReadingProfiles::load();
+  HalStorage::failLookups = 0;
+  EXPECT_TRUE(profiles.all().empty());
+  uint8_t id = 77;
+  EXPECT_EQ(profiles.add("New", someValues(), id), Change::CardError);
+  EXPECT_EQ(id, 77);
+  EXPECT_TRUE(profiles.all().empty());
+  EXPECT_EQ(readBytes(), bytes);
+  EXPECT_FALSE(fs::exists("card/profiles.bin.tmp"));
+  EXPECT_FALSE(fs::exists("card/profiles.bin.old"));
+}
+
+TEST_F(ReadingProfilesTest, AStaleSetAsideCopyReadForAMissedFileReplacesNothing) {
+  const std::string older = header(1) + record({.id = 1, .name = "older"});
+  const std::string newer = header(2) + record({.id = 1, .name = "older"}) + record({.id = 2, .name = "newer"});
+  writeBytes(older, "card/profiles.bin.old");
+  writeBytes(newer);
+  HalStorage::failLookups = 1;
+  ReadingProfiles profiles = ReadingProfiles::load();
+  ASSERT_EQ(profiles.all().size(), 1u);
+  uint8_t id = 0;
+  EXPECT_EQ(profiles.add("New", someValues(), id), Change::CardError);
+  EXPECT_EQ(profiles.remove(1), Change::CardError);
+  EXPECT_EQ(profiles.all().size(), 1u);
+  EXPECT_EQ(readBytes(), newer);
+  EXPECT_EQ(readBytes("card/profiles.bin.old"), older);
+  EXPECT_FALSE(fs::exists("card/profiles.bin.tmp"));
+}
+
+TEST_F(ReadingProfilesTest, WithNoFileTheSameObjectCanChangeTwice) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  addNamed(profiles, "A");
+  addNamed(profiles, "B");
+  EXPECT_EQ(ReadingProfiles::load().all().size(), 2u);
+}
+
+TEST_F(ReadingProfilesTest, TheSetAsideCopyIsReadWhenAReplaceWasCutShort) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  addNamed(profiles, "A");
+  ASSERT_TRUE(fs::exists(kFile));
+  fs::rename(kFile, "card/profiles.bin.old");
+  ReadingProfiles read = ReadingProfiles::load();
+  ASSERT_EQ(read.all().size(), 1u);
+  EXPECT_EQ(read.all()[0].name, "A");
+  addNamed(read, "B");
+  EXPECT_EQ(ReadingProfiles::load().all().size(), 2u);
+  EXPECT_FALSE(fs::exists("card/profiles.bin.old"));
+}
+
+TEST_F(ReadingProfilesTest, ARecordWithBytesALaterFirmwareAppendedIsRead) {
+  writeBytes(header(2) + record({.id = 1, .name = "A", .extra = "later"}) + record({.id = 2, .name = "B"}));
+  const ReadingProfiles read = ReadingProfiles::load();
+  ASSERT_EQ(read.all().size(), 2u);
+  EXPECT_EQ(read.all()[0].name, "A");
+  EXPECT_EQ(read.all()[1].name, "B");
+}
+
+TEST_F(ReadingProfilesTest, ACutLastRecordKeepsTheWholeOnesBeforeIt) {
+  const std::string bytes = header(2) + record({.id = 1, .name = "A"}) + record({.id = 2, .name = "B"});
+  const size_t second = record({.id = 2, .name = "B"}).size();
+  for (const size_t cut : {size_t{1}, second - 1}) {
+    writeBytes(bytes.substr(0, bytes.size() - cut));
+    ReadingProfiles read = ReadingProfiles::load();
+    ASSERT_EQ(read.all().size(), 1u) << "cut " << cut;
+    EXPECT_EQ(read.all()[0].name, "A");
+    addNamed(read, "C");
+    const ReadingProfiles again = ReadingProfiles::load();
+    ASSERT_EQ(again.all().size(), 2u);
+    EXPECT_EQ(again.all()[1].name, "C");
+  }
+}
+
+TEST_F(ReadingProfilesTest, ADamagedFileGivesNoneAndIsReplaced) {
+  expectReplaced("XP" + header(1).substr(2) + record({}));
+  expectReplaced("");
+  expectReplaced("RP");
+  expectReplaced(header(1).substr(0, 4));
+}
+
+TEST_F(ReadingProfilesTest, ARecordThatCannotBeReadIsSkipped) {
+  std::string cutSettings = record({.id = 4});
+  cutSettings.pop_back();
+  cutSettings[0] = static_cast<char>(cutSettings[0] - 1);
+  writeBytes(header(6) + record({.id = 0, .name = "zero"}) + record({.id = 127, .name = "high"}) +
+             record({.id = 3, .name = "kept"}) + record({.id = 3, .name = "twice"}) + cutSettings +
+             record({.id = 5, .name = "last"}));
+  const ReadingProfiles read = ReadingProfiles::load();
+  ASSERT_EQ(read.all().size(), 2u);
+  EXPECT_EQ(read.all()[0].name, "kept");
+  EXPECT_EQ(read.all()[1].name, "last");
+}
+
+TEST_F(ReadingProfilesTest, AFileTypeOfALaterFirmwareIsNoDefault) {
+  writeBytes(header(2) + record({.id = 1, .fileType = 4, .rightToLeft = 1, .language = "he"}) +
+             record({.id = 2, .rightToLeft = 1}));
+  const ReadingProfiles read = ReadingProfiles::load();
+  ASSERT_EQ(read.all().size(), 2u);
+  EXPECT_EQ(read.all()[0].defaultFor, ReadingProfile::DefaultFor{});
+  EXPECT_FALSE(read.all()[1].defaultFor.rightToLeft);
+}
+
+TEST_F(ReadingProfilesTest, AnotherVersionIsLeftAlone) {
+  const std::string bytes = header(1, 10, 2) + record({});
+  writeBytes(bytes);
+  ReadingProfiles profiles = ReadingProfiles::load();
+  expectLeftAlone(profiles, bytes);
+}
+
+TEST_F(ReadingProfilesTest, AFileThatCannotBeOpenedIsLeftAlone) {
+  const std::string bytes = header(1) + record({});
+  writeBytes(bytes);
+  HalStorage::failReadOpens = true;
+  ReadingProfiles profiles = ReadingProfiles::load();
+  expectLeftAlone(profiles, bytes);
+}
+
+TEST_F(ReadingProfilesTest, AFileThatCannotBeReadIsLeftAlone) {
+  const std::string bytes = header(1) + record({});
+  writeBytes(bytes);
+  HalFile::failReadsFrom = 0;
+  ReadingProfiles profiles = ReadingProfiles::load();
+  expectLeftAlone(profiles, bytes);
+}
+
+TEST_F(ReadingProfilesTest, ATooLargeFileIsLeftAlone) {
+  const std::string bytes = header(1) + record({.extra = std::string(5000, 'x')});
+  writeBytes(bytes);
+  ReadingProfiles profiles = ReadingProfiles::load();
+  expectLeftAlone(profiles, bytes);
+}
+
+TEST_F(ReadingProfilesTest, MoreProfilesThanThisFirmwareHoldsAreLeftAlone) {
+  std::string bytes = header(9);
+  for (uint8_t id = 1; id <= 9; ++id) bytes += record({.id = id});
+  writeBytes(bytes);
+  ReadingProfiles profiles = ReadingProfiles::load();
+  expectLeftAlone(profiles, bytes);
+}
+
+TEST_F(ReadingProfilesTest, AFileThereIsNoMemoryToReadIsLeftAlone) {
+  const std::string bytes = header(1) + record({});
+  writeBytes(bytes);
+  ReadingProfiles noBlock = [] {
+    HostLargestFreeBlock fragmented(64);
+    return ReadingProfiles::load();
+  }();
+  expectLeftAlone(noBlock, bytes);
+  ReadingProfiles noHeap = [] {
+    HostFreeHeap exhausted(64);
+    return ReadingProfiles::load();
+  }();
+  expectLeftAlone(noHeap, bytes);
+}

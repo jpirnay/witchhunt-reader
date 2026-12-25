@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 // A book's own reader settings. Each value is -1 (the SD family name empty) while the book follows the global
 // setting, otherwise the value the book is read with.
@@ -30,11 +32,16 @@ struct BookReaderOverrides {
     MarginHorizontal,
     ExtraParagraphSpacing,
     TextDarkness,
+    // The reading profile picked for the book. A choice, not a value the book is read with: no setting is behind it.
+    Profile,
     Count
   };
   static constexpr uint8_t kFieldCount = static_cast<uint8_t>(Field::Count);
   // The fields recent.json carried (JsonSettingsIO's keys), the leading ones.
   static constexpr uint8_t kLegacyFieldCount = static_cast<uint8_t>(Field::MarginHorizontal);
+
+  // The highest id a reading profile can have. Whatever hands out ids takes its bound from here.
+  static constexpr int8_t kMaxProfileId = 126;
 
   // The numbering a stored value is in. Font sizes and line-spacing steps have been renumbered before; every file
   // that stores them stamps the numbering it used, and setFromStored() converts from it.
@@ -81,6 +88,8 @@ struct BookReaderOverrides {
   int8_t extraParagraphSpacingOverride = -1;
   // CrossPointSettings::TEXT_DARKNESS.
   int8_t textDarknessOverride = -1;
+  // -1 nothing picked, 0 "None" picked, 1 to kMaxProfileId that profile's id.
+  int8_t profileOverride = -1;
 
   // The value of `field`, -1 while the book follows the setting.
   int8_t get(Field field) const;
@@ -96,6 +105,25 @@ struct BookReaderOverrides {
   bool any() const;
   bool operator==(const BookReaderOverrides& other) const = default;
 };
+
+// A book's settings as bytes, the same in every file that stores a set of them: the font-size and line-spacing
+// numbering they are in, the count of values, the values (int8, in Field order), the SD family name's length and its
+// bytes. Fields are only appended, so a newer firmware writes a larger count and an older one a smaller.
+namespace BookReaderOverridesCodec {
+
+// Appends `overrides` to `out`, in this firmware's numbering. A caller who appends several sets makes the room first:
+// this grows the string without asking the heap.
+void append(std::string& out, const BookReaderOverrides& overrides);
+
+// Reads the settings at the start of `bytes` into `out` and returns how many bytes they take, so that what follows
+// can be read. 0, leaving `out` as it was, when they are cut short or name a longer family than the settings can hold.
+// A value a field cannot have follows the setting (BookReaderOverrides::setFromStored).
+size_t read(std::string_view bytes, BookReaderOverrides& out);
+
+// The most bytes append() adds, for a caller to make room by.
+inline constexpr size_t kMaxBytes = 3 + BookReaderOverrides::kFieldCount + 1 + 63;
+
+}  // namespace BookReaderOverridesCodec
 
 // A book's own settings on the card: overrides.bin in its cache folder (/.crosspoint/epub_<hash>/), where they stay
 // for as long as the book does. Layout in docs/file-formats.md. The folder moves with the book (BookRelocation), and

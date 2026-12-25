@@ -18,16 +18,18 @@ int8_t inRange(const int stored, const int maxValue) {
 
 constexpr int kOnOff = 1;
 
-// overrides.bin: the magic, the format version, the numbering its sizes and steps are in, the count of values, the
-// values (int8, in Field order), the SD family name's length and its bytes. A later firmware appends fields and writes
-// a larger count; this one reads the ones it knows and leaves the rest. kFormatVersion changes only for a layout this
-// reading cannot follow.
-constexpr char kMagic[2] = {'B', 'O'};
-constexpr uint8_t kFormatVersion = 1;
-constexpr size_t kHeaderBytes = 6;  // magic, version, two numbering stamps, count
+// What the codec writes ahead of the values: two numbering stamps and the count.
+constexpr size_t kValuesAt = 3;
 // Longer than any family name the settings can hold (CrossPointSettings::sdFontFamilyName).
 constexpr size_t kMaxNameBytes = 63;
-constexpr size_t kMaxFileBytes = kHeaderBytes + 255 + 1 + kMaxNameBytes;
+static_assert(BookReaderOverridesCodec::kMaxBytes == kValuesAt + BookReaderOverrides::kFieldCount + 1 + kMaxNameBytes);
+
+// overrides.bin: the magic, the format version, then the settings as BookReaderOverridesCodec has them.
+// kFormatVersion changes only for a layout that reading cannot follow.
+constexpr char kMagic[2] = {'B', 'O'};
+constexpr uint8_t kFormatVersion = 1;
+constexpr size_t kHeaderBytes = 3;  // magic, version
+constexpr size_t kMaxFileBytes = kHeaderBytes + kValuesAt + 255 + 1 + kMaxNameBytes;
 
 std::string pathIn(const std::string& cacheDir) { return cacheDir + "/" + BookReaderOverridesFile::kName; }
 
@@ -73,6 +75,8 @@ int8_t BookReaderOverrides::get(const Field field) const {
       return extraParagraphSpacingOverride;
     case Field::TextDarkness:
       return textDarknessOverride;
+    case Field::Profile:
+      return profileOverride;
     case Field::Count:
       break;
   }
@@ -142,6 +146,9 @@ void BookReaderOverrides::setFromStored(const Field field, const int stored, con
     case Field::TextDarkness:
       textDarknessOverride = inRange(stored, CrossPointSettings::TEXT_DARKNESS_COUNT - 1);
       return;
+    case Field::Profile:
+      profileOverride = inRange(stored, kMaxProfileId);
+      return;
     case Field::Count:
       return;
   }
@@ -160,6 +167,46 @@ bool BookReaderOverrides::any() const {
   return false;
 }
 
+namespace BookReaderOverridesCodec {
+
+void append(std::string& out, const BookReaderOverrides& overrides) {
+  const BookReaderOverrides::Numbering numbering = BookReaderOverrides::current();
+  const size_t nameBytes = std::min(overrides.sdFontFamilyOverride.size(), kMaxNameBytes);
+  out.reserve(out.size() + kValuesAt + BookReaderOverrides::kFieldCount + 1 + nameBytes);
+  out.push_back(static_cast<char>(numbering.fontSizeOrder));
+  out.push_back(static_cast<char>(numbering.lineSpacingOrder));
+  out.push_back(static_cast<char>(BookReaderOverrides::kFieldCount));
+  for (uint8_t i = 0; i < BookReaderOverrides::kFieldCount; ++i) {
+    out.push_back(static_cast<char>(overrides.get(static_cast<BookReaderOverrides::Field>(i))));
+  }
+  out.push_back(static_cast<char>(nameBytes));
+  out.append(overrides.sdFontFamilyOverride, 0, nameBytes);
+}
+
+size_t read(const std::string_view bytes, BookReaderOverrides& out) {
+  const auto byteAt = [bytes](const size_t i) { return static_cast<uint8_t>(bytes[i]); };
+  if (bytes.size() < kValuesAt) return 0;
+  const BookReaderOverrides::Numbering numbering{byteAt(0), byteAt(1)};
+  const size_t count = byteAt(2);
+  const size_t nameAt = kValuesAt + count;
+  if (bytes.size() < nameAt + 1) return 0;
+  const size_t nameBytes = byteAt(nameAt);
+  const size_t used = nameAt + 1 + nameBytes;
+  if (nameBytes > kMaxNameBytes || bytes.size() < used) return 0;
+
+  BookReaderOverrides parsed;
+  parsed.setSdFontFamilyFromStored(std::string(bytes.substr(nameAt + 1, nameBytes)));
+  const size_t known = std::min<size_t>(count, BookReaderOverrides::kFieldCount);
+  for (size_t i = 0; i < known; ++i) {
+    parsed.setFromStored(static_cast<BookReaderOverrides::Field>(i), static_cast<int8_t>(byteAt(kValuesAt + i)),
+                         numbering);
+  }
+  out = std::move(parsed);
+  return used;
+}
+
+}  // namespace BookReaderOverridesCodec
+
 namespace BookReaderOverridesFile {
 
 bool load(const std::string& cacheDir, BookReaderOverrides& out) {
@@ -172,27 +219,15 @@ bool load(const std::string& cacheDir, BookReaderOverrides& out) {
   }
   std::string bytes;
   if (!Storage.readFileToString("BKO", path, kMaxFileBytes, bytes)) return false;
-  const auto byteAt = [&bytes](const size_t i) { return static_cast<uint8_t>(bytes[i]); };
-  if (bytes.size() < kHeaderBytes || bytes[0] != kMagic[0] || bytes[1] != kMagic[1] || byteAt(2) != kFormatVersion) {
+  if (bytes.size() < kHeaderBytes || bytes[0] != kMagic[0] || bytes[1] != kMagic[1] ||
+      static_cast<uint8_t>(bytes[2]) != kFormatVersion) {
     LOG_ERR("BKO", "%s is not a settings file this firmware reads", path.c_str());
     return false;
   }
-  const BookReaderOverrides::Numbering numbering{byteAt(3), byteAt(4)};
-  const size_t count = byteAt(5);
-  const size_t nameAt = kHeaderBytes + count;
-  if (bytes.size() < nameAt + 1 || bytes.size() < nameAt + 1 + byteAt(nameAt)) {
-    LOG_ERR("BKO", "%s is cut short", path.c_str());
+  if (BookReaderOverridesCodec::read(std::string_view(bytes).substr(kHeaderBytes), out) == 0) {
+    LOG_ERR("BKO", "%s is cut short or malformed", path.c_str());
     return false;
   }
-
-  BookReaderOverrides read;
-  read.setSdFontFamilyFromStored(bytes.substr(nameAt + 1, byteAt(nameAt)));
-  const size_t known = std::min<size_t>(count, BookReaderOverrides::kFieldCount);
-  for (size_t i = 0; i < known; ++i) {
-    read.setFromStored(static_cast<BookReaderOverrides::Field>(i), static_cast<int8_t>(byteAt(kHeaderBytes + i)),
-                       numbering);
-  }
-  out = std::move(read);
   return true;
 }
 
@@ -206,20 +241,9 @@ bool save(const std::string& cacheDir, const BookReaderOverrides& overrides) {
     return false;
   }
 
-  const BookReaderOverrides::Numbering numbering = BookReaderOverrides::current();
-  const size_t nameBytes = std::min(overrides.sdFontFamilyOverride.size(), kMaxNameBytes);
-  std::string bytes;
-  bytes.reserve(kHeaderBytes + BookReaderOverrides::kFieldCount + 1 + nameBytes);
-  bytes.append(kMagic, sizeof kMagic);
+  std::string bytes(kMagic, sizeof kMagic);
   bytes.push_back(static_cast<char>(kFormatVersion));
-  bytes.push_back(static_cast<char>(numbering.fontSizeOrder));
-  bytes.push_back(static_cast<char>(numbering.lineSpacingOrder));
-  bytes.push_back(static_cast<char>(BookReaderOverrides::kFieldCount));
-  for (uint8_t i = 0; i < BookReaderOverrides::kFieldCount; ++i) {
-    bytes.push_back(static_cast<char>(overrides.get(static_cast<BookReaderOverrides::Field>(i))));
-  }
-  bytes.push_back(static_cast<char>(nameBytes));
-  bytes.append(overrides.sdFontFamilyOverride, 0, nameBytes);
+  BookReaderOverridesCodec::append(bytes, overrides);
 
   const std::string tmp = path + ".tmp";
   bool written = false;

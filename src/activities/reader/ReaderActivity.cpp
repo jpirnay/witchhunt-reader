@@ -19,6 +19,7 @@
 
 #include <cstddef>
 
+#include "BookReaderSettings.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "Epub.h"
@@ -743,7 +744,12 @@ std::unique_ptr<Epub> ReaderActivity::loadEpub(const std::string& path, BuildAre
   // reports a due retry, so a TOC an earlier build lost is retried here and nowhere else.
   epub->setLostTocRetryEnabled(true);
   epub->setBuildProgress(progress, progressCtx);
-  const bool loaded = epub->load(true, SETTINGS.embeddedStyle == 0, scratch);
+  // Skipped only when both are off. A book read with styles needs its sheet compiled. And with the setting on, a book
+  // whose own value is Off would show the indexing popup at every open, because needsFirstOpenIndexing() counts a
+  // missing rules cache.
+  const bool skipCss =
+      SETTINGS.embeddedStyle == 0 && bookReaderSettings(path).value(BookReaderOverrides::Field::EmbeddedStyle) == 0;
+  const bool loaded = epub->load(true, skipCss, scratch);
   epub->setBuildProgress(nullptr, nullptr);
   if (loaded) {
     return epub;

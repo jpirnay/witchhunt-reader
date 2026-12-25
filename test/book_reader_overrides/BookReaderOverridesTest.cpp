@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <string>
+#include <vector>
+
 #include "BookReaderOverrides.h"
 #include "CrossPointSettings.h"
 #include "Epub/LineSpacing.h"
@@ -106,4 +109,83 @@ TEST(BookReaderOverrides, AFamilyByNameAloneIsASettingOfTheBooksOwn) {
   EXPECT_TRUE(overrides.any());
   overrides.setSdFontFamilyFromStored("");
   EXPECT_FALSE(overrides.any());
+}
+
+namespace {
+
+// What the codec writes before the values: the two numberings and the count.
+std::string encodedWith(const uint8_t count, const int8_t value, const std::string& name) {
+  std::string bytes = {static_cast<char>(kCurrent.fontSizeOrder), static_cast<char>(kCurrent.lineSpacingOrder),
+                       static_cast<char>(count)};
+  bytes.append(count, static_cast<char>(value));
+  bytes.push_back(static_cast<char>(name.size()));
+  return bytes + name;
+}
+
+}  // namespace
+
+TEST(BookReaderOverridesCodec, ReadsBackWhatItAppendedAndSaysHowFarItRead) {
+  BookReaderOverrides written;
+  written.profileOverride = 7;
+  written.hyphenationOverride = 0;
+  written.sdFontFamilyOverride = "Literata";
+  std::string bytes = "before";
+  BookReaderOverridesCodec::append(bytes, written);
+  ASSERT_EQ(bytes.substr(0, 6), "before");
+  const size_t encoded = bytes.size() - 6;
+  bytes += "after";
+
+  BookReaderOverrides read;
+  EXPECT_EQ(BookReaderOverridesCodec::read(std::string_view(bytes).substr(6), read), encoded);
+  EXPECT_EQ(read, written);
+}
+
+TEST(BookReaderOverridesCodec, BytesCutShortAreNotReadAnywhere) {
+  const std::string whole = encodedWith(BookReaderOverrides::kFieldCount, 1, "Literata");
+  BookReaderOverrides before;
+  before.bionicReadingOverride = 0;
+  for (size_t length = 0; length < whole.size(); ++length) {
+    BookReaderOverrides out = before;
+    // A copy of its own, so that a read past the cut leaves the buffer.
+    const std::vector<char> cut(whole.begin(), whole.begin() + length);
+    EXPECT_EQ(BookReaderOverridesCodec::read({cut.data(), cut.size()}, out), 0u) << "length " << length;
+    EXPECT_EQ(out, before) << "length " << length;
+  }
+}
+
+TEST(BookReaderOverridesCodec, ACountPastTheEndIsCutShort) {
+  std::string bytes = encodedWith(BookReaderOverrides::kFieldCount, 1, "");
+  bytes[2] = static_cast<char>(255);
+  BookReaderOverrides out;
+  EXPECT_EQ(BookReaderOverridesCodec::read(bytes, out), 0u);
+  EXPECT_FALSE(out.any());
+}
+
+TEST(BookReaderOverridesCodec, ANameLongerThanTheSettingsCanHoldIsRefused) {
+  BookReaderOverrides out;
+  const std::string longest = encodedWith(1, 1, std::string(63, 'a'));
+  EXPECT_EQ(BookReaderOverridesCodec::read(longest, out), longest.size());
+  EXPECT_EQ(out.sdFontFamilyOverride, std::string(63, 'a'));
+
+  BookReaderOverrides untouched;
+  EXPECT_EQ(BookReaderOverridesCodec::read(encodedWith(1, 1, std::string(64, 'a')), untouched), 0u);
+  EXPECT_FALSE(untouched.any());
+}
+
+TEST(BookReaderOverridesCodec, FieldsOfANewerFirmwareAreSteppedOver) {
+  const std::string bytes = encodedWith(BookReaderOverrides::kFieldCount + 3, 0, "Literata");
+  BookReaderOverrides out;
+  EXPECT_EQ(BookReaderOverridesCodec::read(bytes, out), bytes.size());
+  EXPECT_EQ(out.profileOverride, 0);
+  EXPECT_EQ(out.sdFontFamilyOverride, "Literata");
+}
+
+TEST(BookReaderOverridesCodec, FieldsAnOlderFirmwareDidNotWriteFollowTheSettings) {
+  const std::string bytes = encodedWith(1, 1, "");
+  BookReaderOverrides out;
+  out.profileOverride = 4;
+  EXPECT_EQ(BookReaderOverridesCodec::read(bytes, out), bytes.size());
+  BookReaderOverrides expected;
+  expected.embeddedStyleOverride = 1;
+  EXPECT_EQ(out, expected);
 }

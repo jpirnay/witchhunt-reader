@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include "BookReaderOverrides.h"
@@ -29,6 +30,10 @@ class BookReaderOverridesFileTest : public ::testing::Test {
     return (fs::path(dir_) / (std::string(BookReaderOverridesFile::kName) + suffix)).generic_string();
   }
   void writeBytes(const std::string& bytes) const { std::ofstream(path(), std::ios::binary) << bytes; }
+  std::string readBytes() const {
+    std::ifstream in(path(), std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }
 
   // A file as a firmware with `count` fields would write it, every value `value`, then the family name.
   static std::string fileWith(const uint8_t count, const int8_t value, const std::string& name = "",
@@ -179,4 +184,70 @@ TEST_F(BookReaderOverridesFileTest, DroppedSettingsDoNotComeBackFromTheSetAsideC
   ASSERT_TRUE(BookReaderOverridesFile::save(dir_, BookReaderOverrides{}));
   BookReaderOverrides read;
   EXPECT_FALSE(BookReaderOverridesFile::load(dir_, read));
+}
+
+// The expected bytes are worked out from the layout docs/file-formats.md gives, as written before there were profiles:
+// only the count (17 then) and the value before the name's length are new.
+TEST_F(BookReaderOverridesFileTest, TheFileKeepsItsBytes) {
+  BookReaderOverrides overrides;
+  overrides.embeddedStyleOverride = 1;
+  overrides.imageRenderingOverride = 1;
+  overrides.sdFontFamilyOverride = "Literata";
+  overrides.fontSizeOverride = 12;
+  overrides.bionicReadingOverride = 1;
+  overrides.paragraphAlignmentOverride = 2;
+  overrides.textAntiAliasingOverride = 1;
+  overrides.hyphenationOverride = 0;
+  overrides.fontSizeNormalizationOverride = 1;
+  overrides.guideDotsOverride = 0;
+  overrides.inlineFootnotePreviewsOverride = 1;
+  overrides.lineSpacingOverride = 6;
+  overrides.verticalTextOverride = 1;
+  overrides.publisherFontsOverride = 1;
+  overrides.marginHorizontalOverride = 20;
+  overrides.extraParagraphSpacingOverride = 0;
+  overrides.textDarknessOverride = 1;
+  overrides.profileOverride = 5;
+  ASSERT_TRUE(BookReaderOverridesFile::save(dir_, overrides));
+
+  const unsigned char expected[] = {'B', 'O', 1,    2,   2,   18,  // header
+                                    1,   1,   0xFF, 12,  1,   2,   1,   0,   1,
+                                    0,   1,   6,    1,   1,   20,  0,   1,  // master's 17
+                                    5,                                      // the profile
+                                    8,   'L', 'i',  't', 'e', 'r', 'a', 't', 'a'};
+  EXPECT_EQ(readBytes(), std::string(std::begin(expected), std::end(expected)));
+}
+
+TEST_F(BookReaderOverridesFileTest, AFileFromBeforeProfilesHasNonePicked) {
+  writeBytes(fileWith(17, 1, "Literata"));
+  BookReaderOverrides read;
+  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  EXPECT_EQ(read.profileOverride, -1);
+  EXPECT_EQ(read.textDarknessOverride, 1);
+  EXPECT_EQ(read.sdFontFamilyOverride, "Literata");
+}
+
+TEST_F(BookReaderOverridesFileTest, AProfileIdOutOfRangeLoadsAsNonePicked) {
+  struct Case {
+    int8_t stored;
+    int8_t loaded;
+  };
+  for (const Case c : {Case{0, 0}, Case{1, 1}, Case{126, 126}, Case{127, -1}, Case{-2, -1}}) {
+    std::string bytes = fileWith(BookReaderOverrides::kFieldCount, -1);
+    bytes[6 + static_cast<size_t>(Field::Profile)] = static_cast<char>(c.stored);
+    writeBytes(bytes);
+    BookReaderOverrides read;
+    ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+    EXPECT_EQ(read.profileOverride, c.loaded) << "stored " << int{c.stored};
+  }
+}
+
+// "None" picked is a choice of the book's own: without the file the default profile would apply again.
+TEST_F(BookReaderOverridesFileTest, PickingNoProfileIsWritten) {
+  BookReaderOverrides none;
+  none.profileOverride = 0;
+  ASSERT_TRUE(BookReaderOverridesFile::save(dir_, none));
+  BookReaderOverrides read;
+  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  EXPECT_EQ(read, none);
 }
