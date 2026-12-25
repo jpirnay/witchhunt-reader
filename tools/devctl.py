@@ -95,7 +95,7 @@ IDLE_MAX_MS = 600000
 # when the display stayed busy (ScreenshotUtil's 5 s).
 SCREENSHOT_WAIT = 5
 # A stream (a frame, an FS:GET piece) that the host stops taking, or acknowledging, is given up by the device after
-# this many seconds, with an error line (SerialTestApi.cpp kStreamStallMs).
+# this many seconds, with an error line (SerialTestApiFiles.cpp kStreamStallMs).
 DEVICE_STREAM_STALL = 15
 # Commands that answer with several lines, and the line that ends them.
 MULTI_LINE = {"GET:*": re.compile(r"^GET_END"), "FS:LS:": re.compile(r"^FS_END"), "PAGE": re.compile(r"^PAGE_END")}

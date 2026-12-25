@@ -424,7 +424,7 @@ from the reader's own scheduling (a Background-B borrow, the page a chapter buil
 2. The same on the Murphy M3 and the X3, by eye first. The Murphy also needs a long read for how it reads.
 3. The X4 (SSD1677) by eye, and whether its hold row should rest. The hold row nudges the background 2 frames of VSL
    every page; whether rest looks better is untried, but testable: since #655 `x4lab.py` drives frames through the
-   reader's `CMD:LAB` (`SerialTestApi.cpp`), and Test 11 ran on the X4.
+   reader's `CMD:LAB` (`SerialTestApiLab.cpp`), and Test 11 ran on the X4.
 4. Run `kUc8279X3_Xth4`'s tail fix on a UC8279 X3. It applies directly to `Uc8279X3Luts.h`, which lacks it, but is
    unverified against stock.
 
