@@ -235,6 +235,7 @@ add_executable(EpubPipelineTest
   TextNodeRulesTest.cpp
   BookFontsTest.cpp
   CssSheetRangesTest.cpp
+  CssReadFailureTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp
