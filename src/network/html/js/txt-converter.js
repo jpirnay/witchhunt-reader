@@ -34,7 +34,7 @@
   // The share of non-ASCII characters that must be errors before a file is not UTF-8: none in the UTF-8 files
   // measured, 0.715 or more in the others. Not zero, so one damaged byte does not make a UTF-8 book foreign.
   const NOT_UTF8 = 0.5;
-  // UTF-16 with no BOM: the reader refuses a file with more NULs than this (TxtBook.cpp, isNotUtf8()).
+  // UTF-16 with no BOM: the reader refuses a file with more NULs than this (TextBook.cpp, isNotUtf8()).
   const MAX_NUL_SHARE = 0.01;
   // Bytes outside ASCII were up to 3% of the Western European files measured, 12% or more of the Cyrillic ones.
   const WESTERN_MAX_HIGH = 0.1;
@@ -71,8 +71,11 @@
   function utf16Of(head) {
     if (head[0] === 0xFF && head[1] === 0xFE) return 'utf-16le';
     if (head[0] === 0xFE && head[1] === 0xFF) return 'utf-16be';
+    // Those after the last text only pad a broken download, and the reader does not count them either.
+    let end = head.length;
+    while (end > 0 && head[end - 1] === 0) end--;
     const nuls = [0, 0];
-    head.forEach((b, i) => { if (b === 0) nuls[i & 1]++; });
+    head.subarray(0, end).forEach((b, i) => { if (b === 0) nuls[i & 1]++; });
     if (nuls[0] + nuls[1] <= head.length * MAX_NUL_SHARE) return null;
     return nuls[1] >= nuls[0] ? 'utf-16le' : 'utf-16be';
   }
