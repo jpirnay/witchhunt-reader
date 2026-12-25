@@ -101,41 +101,17 @@ class Atkinson1BitDitherer {
   // EXPLICITLY DELETE THE COPY ASSIGNMENT OPERATOR
   Atkinson1BitDitherer& operator=(const Atkinson1BitDitherer& other) = delete;
 
+  // Quantize to 2 levels (1-bit): 0 = black, 1 = white
   uint8_t processPixel(int gray, int x) {
-    // Apply brightness/contrast/gamma adjustments
-    gray = adjustPixel(gray);
-
-    // Add accumulated error
-    int adjusted = gray + (errorRows ? errorRow0[x + 2] : 0);
-    if (adjusted < 0) adjusted = 0;
-    if (adjusted > 255) adjusted = 255;
-
-    // Quantize to 2 levels (1-bit): 0 = black, 1 = white
-    uint8_t quantized;
-    int quantizedValue;
-    if (adjusted < 128) {
-      quantized = 0;
-      quantizedValue = 0;
-    } else {
-      quantized = 1;
-      quantizedValue = 255;
-    }
-
-    if (!errorRows) return quantized;
-
-    // Calculate error (only distribute 6/8 = 75%)
-    int error = (adjusted - quantizedValue) >> 3;  // error/8
-
-    // Distribute 1/8 to each of 6 neighbors
-    errorRow0[x + 3] += error;  // Right
-    errorRow0[x + 4] += error;  // Right+1
-    errorRow1[x + 1] += error;  // Bottom-left
-    errorRow1[x + 2] += error;  // Bottom
-    errorRow1[x + 3] += error;  // Bottom-right
-    errorRow2[x + 2] += error;  // Two rows down
-
+    const int adjusted = withError(gray, x);
+    const uint8_t quantized = adjusted < 128 ? 0 : 1;
+    diffuse(adjusted, quantized, x);
     return quantized;
   }
+
+  // processPixel() for a pixel the caller has decided: `quantized` (0 = black, 1 = white) stands, and its error goes to
+  // the neighbours like any other's.
+  void placePixel(int gray, int x, uint8_t quantized) { diffuse(withError(gray, x), quantized, x); }
 
   void nextRow() {
     if (!errorRows) return;
@@ -160,6 +136,24 @@ class Atkinson1BitDitherer {
   const int16_t* stateRow(const int i) const { return i == 0 ? errorRow0 : i == 1 ? errorRow1 : errorRow2; }
 
  private:
+  // The gray with brightness, contrast and gamma applied, plus the error its neighbours left here.
+  int withError(const int gray, const int x) const {
+    const int adjusted = adjustPixel(gray) + (errorRows ? errorRow0[x + 2] : 0);
+    return adjusted < 0 ? 0 : adjusted > 255 ? 255 : adjusted;
+  }
+
+  // Passes on 6/8 = 75% of what `quantized` misses `adjusted` by, 1/8 to each of 6 neighbours.
+  void diffuse(const int adjusted, const uint8_t quantized, const int x) {
+    if (!errorRows) return;
+    const int error = (adjusted - (quantized ? 255 : 0)) >> 3;
+    errorRow0[x + 3] += error;  // Right
+    errorRow0[x + 4] += error;  // Right+1
+    errorRow1[x + 1] += error;  // Bottom-left
+    errorRow1[x + 2] += error;  // Bottom
+    errorRow1[x + 3] += error;  // Bottom-right
+    errorRow2[x + 2] += error;  // Two rows down
+  }
+
   int width;
   int16_t* errorRows{nullptr};
   int16_t* errorRow0{nullptr};

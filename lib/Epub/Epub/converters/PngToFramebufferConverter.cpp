@@ -50,7 +50,7 @@ struct DitherState {
 // `gray` arrives already level-corrected: the caller applies the tone curve once so that a
 // companion sink (below) dithers the SAME sample rather than re-deriving it.
 uint8_t ditherGray(DitherState& d, uint8_t gray, int localX, int outX, int outY) {
-  if (d.atkinson1Bit) return d.atkinson1Bit->processPixel(gray, localX) ? 3 : 0;
+  if (d.atkinson1Bit) return dither1Bit(*d.atkinson1Bit, d.config->baseUnderGrays, gray, localX, outX, outY);
   // A B/W decode whose Atkinson rows could not be had: still two levels (see applyBayerDither1Bit).
   if (d.config->monochromeOutput) return applyBayerDither1Bit(gray, outX, outY);
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
@@ -94,13 +94,14 @@ struct CompanionSink {
   // Non-null => 1-bit Atkinson; null => stateless ordered 4-level Bayer, which is why the
   // common case (BW primary + grey companion) costs no extra ditherer state at all.
   std::unique_ptr<Atkinson1BitDitherer> atkinson1Bit;
+  bool underGrays{false};  // RenderConfig::baseUnderGrays
   PixelCache cache;
   DirectCacheWriter writer;
   bool caching{false};
   bool rowCaching{false};
 
   uint8_t dither(uint8_t gray, int localX, int outX, int outY) {
-    if (atkinson1Bit) return atkinson1Bit->processPixel(gray, localX) ? 3 : 0;
+    if (atkinson1Bit) return dither1Bit(*atkinson1Bit, underGrays, gray, localX, outX, outY);
     return applyBayerDither4Level(gray, outX, outY);
   }
   void nextRow() {
@@ -604,6 +605,7 @@ PngToFramebufferConverter::Outcome PngToFramebufferConverter::decode(FsFile& fil
   if (!config.companionCachePath.empty() && !gray8Out) {
     if (!config.monochromeOutput) {
       companion.atkinson1Bit.reset(new (std::nothrow) Atkinson1BitDitherer(dstWidth));
+      companion.underGrays = config.baseUnderGrays;
     }
     companion.caching = companion.cache.begin(config.companionCachePath, dstWidth, dstHeight, config.x, config.y, 1);
     if (!companion.caching) {

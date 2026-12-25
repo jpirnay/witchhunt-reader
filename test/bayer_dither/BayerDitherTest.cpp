@@ -4,7 +4,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstdlib>
 
+#include "BitmapHelpers.h"
 #include "DitherUtils.h"
 
 namespace {
@@ -56,4 +58,50 @@ TEST(BayerDither4Level, KeepsTheRailsAndDithersTheGreysBetween) {
     }
   }
   EXPECT_TRUE(sawLevel1 && sawLevel2);
+}
+
+namespace {
+
+constexpr int kSide = 240;
+
+struct FlatGray {
+  int mean = 0;      // of the 1-bit rendition, 0..255
+  int disagree = 0;  // pixels the 4-level dither has black or white and the 1-bit rendition does not
+};
+
+FlatGray flatGray(const uint8_t gray, const bool underGrays) {
+  Atkinson1BitDitherer ditherer(kSide);
+  EXPECT_TRUE(ditherer.active());
+  FlatGray out;
+  int whites = 0;
+  for (int y = 0; y < kSide; y++) {
+    for (int x = 0; x < kSide; x++) {
+      const uint8_t base = dither1Bit(ditherer, underGrays, gray, x, x, y);
+      const uint8_t level = applyBayerDither4Level(gray, x, y);
+      EXPECT_TRUE(base == 0 || base == 3);
+      whites += base == 3;
+      out.disagree += (level == 0 || level == 3) && base != level;
+    }
+    ditherer.nextRow();
+  }
+  out.mean = whites * 255 / (kSide * kSide);
+  return out;
+}
+
+}  // namespace
+
+// The 1-bit rendition under a picture's grays takes the blacks and whites of the 4-level dither drawn over it. It is
+// also all of the picture where no gray pass runs (Images: Black & White, Dark Mode), so every gray stays as bright as
+// the dither on its own makes it: the error of a pixel taken over is passed on like any other's.
+TEST(Dither1Bit, TakesTheBlacksAndWhitesOverAndKeepsTheBrightness) {
+  int disagreeAlone = 0;
+  for (int gray = 0; gray < 256; gray++) {
+    SCOPED_TRACE(gray);
+    const FlatGray alone = flatGray(static_cast<uint8_t>(gray), false);
+    const FlatGray under = flatGray(static_cast<uint8_t>(gray), true);
+    disagreeAlone += alone.disagree;
+    EXPECT_EQ(0, under.disagree);
+    EXPECT_LE(std::abs(under.mean - alone.mean), 8);
+  }
+  EXPECT_GT(disagreeAlone, 0) << "two dithers that agree by themselves need no rule";
 }

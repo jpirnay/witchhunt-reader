@@ -68,6 +68,9 @@ struct RenderConfig {
   // pure black-and-white display (no grayscale planes). The 4-level dither path produces values 1/2
   // which the BW DirectPixelWriter collapses to black, making mid-grays render very dark.
   bool monochromeOutput = false;
+  // The 1-bit rendition, drawn or companion, is the B/W pass of a picture whose 4-level rendition the gray passes draw
+  // over it (the reader's pictures): its blacks and whites are that rendition's (dither1Bit).
+  bool baseUnderGrays = false;
   // Adaptive tone mapping, applied to each sample before dithering. Inactive by
   // default, in which case the pixel pipeline is untouched. The caller derives these
   // points itself (see PngToFramebufferConverter::analyzeAdaptiveTone) because a PNG

@@ -248,7 +248,7 @@ uint8_t ditherGray(JpegContext& ctx, uint8_t gray, int localX, int outX, int out
   // this function — see flushDitherBand and emitGrayBlock's sinkPixel.
   if (ctx.config) gray = adaptive_tone::apply(ctx.config->adaptiveTone, gray);
   if (ctx.atkinson1BitDitherer) {
-    return ctx.atkinson1BitDitherer->processPixel(gray, localX) ? 3 : 0;
+    return dither1Bit(*ctx.atkinson1BitDitherer, ctx.config && ctx.config->baseUnderGrays, gray, localX, outX, outY);
   }
   // A B/W decode without the band Atkinson needs (or its rows): still two levels, never the 4-level Bayer below,
   // whose levels 1 and 2 the B/W plane draws black.
@@ -282,7 +282,7 @@ uint8_t ditherGray(JpegContext& ctx, uint8_t gray, int localX, int outX, int out
   // See the extension-enabled variant above: one tone-mapping seam for both emit paths.
   if (ctx.config) gray = adaptive_tone::apply(ctx.config->adaptiveTone, gray);
   if (ctx.atkinson1BitDitherer) {
-    return ctx.atkinson1BitDitherer->processPixel(gray, localX) ? 3 : 0;
+    return dither1Bit(*ctx.atkinson1BitDitherer, ctx.config && ctx.config->baseUnderGrays, gray, localX, outX, outY);
   }
   // A B/W decode without the band Atkinson needs (or its rows): still two levels, never the 4-level Bayer below,
   // whose levels 1 and 2 the B/W plane draws black.
@@ -359,7 +359,8 @@ void flushDitherBand(JpegContext& ctx) {
       if (companion) {
         // Same tone step ditherGray applies, so both variants dither one grey stream.
         const uint8_t gray = adaptive_tone::apply(ctx.config->adaptiveTone, rowBuf[dstX]);
-        const uint8_t value = companion->atkinson1Bit ? (companion->atkinson1Bit->processPixel(gray, dstX) ? 3 : 0)
+        const uint8_t value = companion->atkinson1Bit ? dither1Bit(*companion->atkinson1Bit, ctx.config->baseUnderGrays,
+                                                                   gray, dstX, outX, outY)
                                                       : applyBayerDither4Level(gray, outX, outY);
         companionWriter.writePixel(outX, value);
       }
@@ -1254,8 +1255,10 @@ void configureResample(JpegContext& ctx, const bool allowAreaAverage) {
 namespace park {
 // "JPK2": TJpgDec decodes a one-component frame one block per MCU (tjpgd.c, jd_prepare). A grayscale 0x22 decode
 // parked before that holds rows with their blocks out of place and, for an odd block width, an entropy position
-// the new row size does not reach: it starts over.
-constexpr uint32_t MAGIC = 0x324B504A;
+// the new row size does not reach: it starts over. "JPK3": the reader's 1-bit rendition takes its blacks and whites
+// from the 4-level one (RenderConfig::baseUnderGrays); a decode parked before that would go on in the other dither half
+// way down the picture.
+constexpr uint32_t MAGIC = 0x334B504A;
 enum Kind : uint8_t { KIND_PROGRESSIVE = 1, KIND_BASELINE = 2 };
 enum Flag : uint16_t {
   F_MONOCHROME = 1 << 0,
