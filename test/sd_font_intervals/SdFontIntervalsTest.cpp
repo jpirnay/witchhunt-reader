@@ -204,6 +204,34 @@ TEST(SdFontIntervals, TheFileProbeTellsAFileItCannotRead) {
   EXPECT_FALSE(readable);
 }
 
+// Layout asks this of every character outside ASCII (BackupFont.h): answered from the interval table in RAM, with
+// nothing read from the card.
+TEST(SdFontIntervals, CoverageIsAnsweredWithoutTheFile) {
+  const std::string path = writeTemp(buildFont(kMixed));
+  SdCardFont font;
+  ASSERT_TRUE(font.load(path.c_str()));
+  ASSERT_TRUE(std::filesystem::remove(path));
+  const EpdFont& regular = *font.getEpdFont(0);
+  EXPECT_TRUE(regular.hasGlyph('A'));
+  EXPECT_FALSE(regular.hasGlyph('A' + 2));  // between two intervals
+  EXPECT_FALSE(regular.hasGlyph(0x3042));
+  EXPECT_TRUE(regular.hasGlyph(0xFFFD));
+  EXPECT_FALSE(font.getEpdFont(3)->hasGlyph('A'));          // bold italic has a table of its own
+  EXPECT_FALSE(static_cast<bool>(regular.findGlyph('A')));  // the glyph itself does need the file
+}
+
+// While the table is out of memory the font cannot tell what it has. "No" would have layout take the character from
+// it, for good: the layout is kept in the book's cache.
+TEST(SdFontIntervals, AFontWithoutItsTablesDisownsNoCharacter) {
+  const std::string path = writeTemp(buildFont(kMixed));
+  SdCardFont font;
+  ASSERT_TRUE(font.load(path.c_str()));
+  font.unloadMetadata();
+  EXPECT_TRUE(font.getEpdFont(0)->hasGlyph(0x3042));
+  ASSERT_TRUE(font.reloadMetadata());
+  EXPECT_FALSE(font.getEpdFont(0)->hasGlyph(0x3042));
+}
+
 TEST(SdFontIntervals, AllDifferentSharesNothing) {
   constexpr uint32_t kDistinct[SdCardFont::MAX_STYLES] = {'A', 'a', 0x100, 0x200};
   const std::string path = writeTemp(buildFont(kDistinct));

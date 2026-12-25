@@ -20,6 +20,8 @@ class EpdFont {
   /// recurse into one another. Public for FallbackFaceProvider, which serves another font's
   /// missing glyphs and must not answer with this face's U+FFFD or a lookalike.
   EpdGlyphRef findGlyph(uint32_t cp) const;
+  /// Whether findGlyph() would find one, without fetching it (GlyphProvider::hasGlyph).
+  bool hasGlyph(uint32_t cp) const;
   void getTextDimensions(const char* string, int* w, int* h, bool smallCaps = false) const;
 
   /// The glyph for `cp`. When the font has no glyph for it, falls back first to

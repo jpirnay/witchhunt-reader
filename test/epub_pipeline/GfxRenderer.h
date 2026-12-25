@@ -114,6 +114,12 @@ class GfxRenderer {
   inline static void (*onFrame)(int x, int y, int w, int h) = nullptr;
   // Test seam: the bordered drawRect calls so far (a placeholder frame).
   mutable int rectsDrawn = 0;
+  // Test seam: each drawRoundedRect (the frame around inline code). Null: nothing.
+  inline static void (*onRoundedRect)(int x, int y, int w, int h, int lineWidth, int radius) = nullptr;
+  void drawRoundedRect(const int x, const int y, const int w, const int h, const int lineWidth, const int radius,
+                       bool) const {
+    if (onRoundedRect != nullptr) onRoundedRect(x, y, w, h, lineWidth, radius);
+  }
   void fillRect(const int x, const int y, const int w, const int h, bool = true) const {
     if (onFill != nullptr) onFill(x, y, w, h, -1);
   }
@@ -149,9 +155,10 @@ class GfxRenderer {
     }
     return w;
   }
-  // The stub font has every glyph, CJK included.
-  bool hasGlyph(const int /*fontId*/, const uint32_t /*cp*/, const EpdFontFamily::Style /*style*/) const {
-    return true;
+  // The stub font has every glyph, CJK included, but those a test takes from it (null: none).
+  inline static bool (*lacks)(int fontId, uint32_t cp) = nullptr;
+  bool hasGlyph(const int fontId, const uint32_t cp, const EpdFontFamily::Style /*style*/) const {
+    return lacks == nullptr || !lacks(fontId, cp);
   }
   // Where a glyph's ink sits in its advance, as a CJK font draws its marks: an opening bracket on the right half,
   // a closing bracket, 。 and 、 on the left half, the other marks centred; anything else fills its advance.

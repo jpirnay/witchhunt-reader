@@ -120,7 +120,7 @@ class Section {
   void writeSectionFileHeader(int fontId, TextScale lineCompression, bool extraParagraphSpacing,
                               uint8_t paragraphAlignment, uint16_t viewportWidth, uint16_t viewportHeight,
                               bool hyphenationEnabled, bool embeddedStyle, bool bionicReadingEnabled,
-                              uint8_t imageRendering, VerticalText verticalText);
+                              uint8_t imageRendering, VerticalText verticalText, bool codeStyle);
   uint32_t onPageComplete(std::unique_ptr<Page> page, serialization::BufferedFileWriter& out);
 
   struct TocBoundary {
@@ -321,6 +321,9 @@ class Section {
     bool embeddedStyle = false;
     bool bionicReadingEnabled = false;
     bool inlineFootnotePreviews = false;
+    // Code is set apart (ChapterHtmlSlimParser::setCodeStyle): a bar beside a <pre>, its wrapped lines hung in, a frame
+    // around an inline <code>. Off for every book so far. Hashed only when on, so a layout without it keeps its key.
+    bool codeStyle = false;
     uint8_t imageRendering = 0;
     // The reader's request for the book, Off for a language never set vertically (FlowContext::requestFor); hashed
     // only when not Off, so a horizontal variant keeps its key. Beside imageRendering, in its padding.
@@ -334,6 +337,11 @@ class Section {
     // starts: it must outlive the build (the reader keeps it as a member). A pointer, so the params stay small on
     // the stacks that copy them.
     const BlockFontFamilies* fontFamilies = nullptr;
+    // Where the characters the body font (or one of `fontFamilies`) lacks are drawn (BackupFont): the backup's face at
+    // the body size, 0 for none, hashed when there is one; and its sizes, which follow from the body font, so they are
+    // not hashed. The caller's, and must outlive the build, as `fontFamilies` must.
+    int32_t backupFontId = 0;
+    const FontSizeLadder* backupFontSizes = nullptr;
   };
 
   // Progress of an incremental (sliceable) section build. Setup/Parse/Finalize are the
@@ -509,6 +517,14 @@ class Section {
   // Given a TOC index, return the start page in this section.
   // Returns nullopt if the TOC index doesn't map to a boundary in this spine (e.g. belongs to a different spine).
   std::optional<int> getPageForTocIndex(int tocIndex) const;
+  // The TOC entry Previous Section goes to from `tocIndex`, an entry of this spine: the last one that starts on an
+  // earlier page than it does, else the entry before the spine's first, negative when the TOC has none. Entries can
+  // share a page (rows of one table, which take no page break), where the entry before `tocIndex` may be on its page
+  // and the step would show the same page again.
+  int tocIndexBefore(int tocIndex) const;
+  // The TOC entry Next Section goes to from `tocIndex`, the entry getTocIndexForPage gave: the one after it, past those
+  // that name the same file and no place in it. The TOC's size when there is none.
+  int tocIndexAfter(int tocIndex) const;
 
   struct TocPageRange {
     int startPage;  // inclusive

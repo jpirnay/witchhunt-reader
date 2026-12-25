@@ -102,6 +102,11 @@ class GlyphProvider {
   /// share one miss ring. Callers consume the record (and its bitmap) before the next lookup.
   virtual const EpdGlyph* missGlyph(uint32_t codepoint) = 0;
 
+  /// Whether missGlyph() would have a glyph for `codepoint`: for layout, which asks it of every character outside ASCII
+  /// (BackupFont), so a provider that reads or renders glyphs answers from its tables. One whose tables are not in
+  /// memory just now says yes: it cannot tell, and "no" would take the character away from the font.
+  virtual bool hasGlyph(uint32_t codepoint) { return missGlyph(codepoint) != nullptr; }
+
   /// True when `glyph` is a record whose bitmap this provider keeps itself. `bitmap` then receives
   /// that bitmap, which is nullptr for a glyph with no pixels. False means the bitmap is at
   /// EpdFontData::bitmap + dataOffset as for any other glyph.

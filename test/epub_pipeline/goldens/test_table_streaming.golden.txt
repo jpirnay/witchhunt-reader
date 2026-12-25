@@ -42,9 +42,9 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=82 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=3
      LN words=4
-      W x=18 s=0 z=100 t=Outer
-      W x=76 s=0 z=100 t=cell
-      W x=122 s=0 z=100 t=before
+      W x=0 s=0 z=100 t=Outer
+      W x=64 s=0 z=100 t=cell
+      W x=116 s=0 z=100 t=before
       W x=188 s=0 z=100 t=the
      LN words=4
       W x=0 s=0 z=100 t=nesting
@@ -56,19 +56,19 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
       W x=21 s=0 z=100 t=buffered
       W x=98 s=0 z=100 t=normally.
     CELL 1 hdr=0 span=1 lines=3
-     LN words=3
-      W x=18 s=0 z=100 t=Second
-      W x=102 s=0 z=100 t=outer
-      W x=177 s=0 z=100 t=cell,
      LN words=4
-      W x=0 s=0 z=100 t=also
-      W x=49 s=0 z=100 t=buffered
-      W x=127 s=0 z=100 t=before
-      W x=188 s=0 z=100 t=the
-     LN words=3
-      W x=0 s=0 z=100 t=inner
-      W x=51 s=0 z=100 t=table
-      W x=103 s=0 z=100 t=appears.
+      W x=0 s=0 z=100 t=Second
+      W x=68 s=0 z=100 t=outer
+      W x=127 s=0 z=100 t=cell,
+      W x=178 s=0 z=100 t=also
+     LN words=4
+      W x=0 s=0 z=100 t=buffered
+      W x=77 s=0 z=100 t=before
+      W x=137 s=0 z=100 t=the
+      W x=174 s=0 z=100 t=inner
+     LN words=2
+      W x=0 s=0 z=100 t=table
+      W x=52 s=0 z=100 t=appears.
   LINE y=294 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=18 s=0 z=100 t=Inner
    W x=72 s=0 z=100 t=cell
@@ -178,9 +178,9 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=82 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=3
      LN words=3
-      W x=18 s=0 z=100 t=Plain
-      W x=90 s=0 z=100 t=cell
-      W x=149 s=0 z=100 t=buffered
+      W x=0 s=0 z=100 t=Plain
+      W x=80 s=0 z=100 t=cell
+      W x=147 s=0 z=100 t=buffered
      LN words=4
       W x=0 s=0 z=100 t=before
       W x=72 s=0 z=100 t=the
@@ -189,15 +189,15 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
      LN words=1
       W x=0 s=0 z=100 t=seen.
     CELL 1 hdr=0 span=1 lines=2
-     LN words=4
-      W x=18 s=0 z=100 t=Another
-      W x=100 s=0 z=100 t=plain
-      W x=156 s=0 z=100 t=cell
-      W x=202 s=0 z=100 t=in
-     LN words=3
-      W x=0 s=0 z=100 t=the
-      W x=37 s=0 z=100 t=first
-      W x=86 s=0 z=100 t=row.
+     LN words=5
+      W x=0 s=0 z=100 t=Another
+      W x=76 s=0 z=100 t=plain
+      W x=126 s=0 z=100 t=cell
+      W x=166 s=0 z=100 t=in
+      W x=189 s=0 z=100 t=the
+     LN words=2
+      W x=0 s=0 z=100 t=first
+      W x=49 s=0 z=100 t=row.
   LINE y=318 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=18 s=0 z=100 t=This
    W x=57 s=0 z=100 t=cell
@@ -344,21 +344,21 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=1
     CELL 0 hdr=1 span=2 lines=1
      LN words=4
-      W x=18 s=0 z=100 t=Header
-      W x=78 s=0 z=100 t=spanning
-      W x=161 s=0 z=100 t=two
-      W x=195 s=0 z=100 t=columns
+      W x=0 s=0 z=100 t=Header
+      W x=60 s=0 z=100 t=spanning
+      W x=143 s=0 z=100 t=two
+      W x=177 s=0 z=100 t=columns
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=3
-      W x=18 s=0 z=100 t=Body
-      W x=61 s=0 z=100 t=cell
-      W x=101 s=0 z=100 t=one.
+      W x=0 s=0 z=100 t=Body
+      W x=43 s=0 z=100 t=cell
+      W x=83 s=0 z=100 t=one.
     CELL 1 hdr=0 span=1 lines=1
      LN words=3
-      W x=18 s=0 z=100 t=Body
-      W x=61 s=0 z=100 t=cell
-      W x=101 s=0 z=100 t=two.
+      W x=0 s=0 z=100 t=Body
+      W x=43 s=0 z=100 t=cell
+      W x=83 s=0 z=100 t=two.
   LINE y=395 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=Closing
    W x=74 s=0 z=100 t=text

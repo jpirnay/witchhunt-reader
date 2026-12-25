@@ -60,14 +60,9 @@ that bumps it.
 
 ## Markdown on the pipeline
 
-**Decide,** once TXT has run on devices. `MdReaderActivity` lays out its own lines. Written as HTML for the section build,
-as a TXT is, Markdown would gain bookmarks, search, the dictionary, justification, hyphenation, links that work and heading
-levels below three.
+**Decided** 2026-12-24, not started: [md-pipeline.md](md-pipeline.md) holds the design and the order of work. This
+section goes with its last PR.
 
-- **Lost,** unless rebuilt: the frame around inline code, the hanging indent of wrapped code lines, Markdown's own fallback
-  for wide tables. There is no monospaced face either way.
-- **Reused from `lib/Txt`** (#1215): the UTF-8 decoder, the escaping, `visibleBytes()`, the spine cutting. Not the heading
-  and paragraph rules: Markdown is cut at its `#` lines outside code fences, which `MdHeadingScan` already finds.
 - **Pictures** need work: the layout finds images only inside a ZIP.
 - **Goes with it:** `LineReaderActivity`, `LineIndexBuild` and their helpers, which serve Markdown alone.
 - **Until then,** the `txt*` font settings stay, as Markdown uses them, and so must its sleep overlay, which `SleepActivity`

@@ -18,6 +18,8 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/CjkLineBreak.cpp
   ${REPO_ROOT}/lib/Epub/Epub/CjkPunctuation.cpp
   ${REPO_ROOT}/lib/Epub/Epub/ParsedText.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/BackupFont.cpp
+  ${REPO_ROOT}/lib/EpdFont/GlyphFallback.cpp
   ${REPO_ROOT}/lib/Epub/Epub/TypographyProfile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookMetadataCache.cpp
   ${REPO_ROOT}/lib/Epub/Epub/TxtRange.cpp
@@ -159,6 +161,7 @@ add_executable(EpubPipelineTest
   AnchorMapTest.cpp
   AnchorPageAccuracyTest.cpp
   TocBoundariesAfterBuildTest.cpp
+  TocSharedPageTest.cpp
   SpanAnchorTest.cpp
   ImageExtractionTest.cpp
   ImageManifestTest.cpp
@@ -181,10 +184,13 @@ add_executable(EpubPipelineTest
   BlockElementsTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
+  CodeStyleLayoutTest.cpp
   TextTransformLayoutTest.cpp
+  WideWordLayoutTest.cpp
   InitialLetterLayoutTest.cpp
   LayoutGapsInteractionTest.cpp
   FontFamilyLayoutTest.cpp
+  BackupFontPipelineTest.cpp
   SpineCacheLayoutTest.cpp
   CacheFileIdentityTest.cpp
   HeadingCarryTest.cpp

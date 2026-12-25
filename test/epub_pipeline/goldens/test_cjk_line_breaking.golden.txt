@@ -651,50 +651,50 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
   TABLE y=252 x=0 w=460 h=84 cols=2 border=1 rows=1
    ROW h=82 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=3
-     LN words=12
-      W x=22 s=0 z=100 t=表
-      W x=38 s=0 z=100 t=の
-      W x=54 s=0 z=100 t=セ
-      W x=70 s=0 z=100 t=ル
-      W x=86 s=0 z=100 t=の
-      W x=102 s=0 z=100 t=中
-      W x=118 s=0 z=100 t=に
-      W x=134 s=0 z=100 t=あ
-      W x=150 s=0 z=100 t=る
-      W x=166 s=0 z=100 t=長
-      W x=182 s=0 z=100 t=い
-      W x=198 s=0 z=100 t=文
-     LN words=12
-      W x=6 s=0 z=100 t=章
-      W x=23 s=0 z=100 t=も
-      W x=39 s=0 z=100 t=、
-      W x=57 s=0 z=100 t=同
-      W x=74 s=0 z=100 t=じ
-      W x=92 s=0 z=100 t=規
-      W x=110 s=0 z=100 t=則
-      W x=127 s=0 z=100 t=で
-      W x=145 s=0 z=100 t=改
-      W x=162 s=0 z=100 t=行
-      W x=180 s=0 z=100 t=さ
-      W x=198 s=0 z=100 t=れ
      LN words=13
-      W x=6 s=0 z=100 t=る
-      W x=22 s=0 z=100 t=。
-      W x=38 s=0 z=100 t=句
-      W x=54 s=0 z=100 t=読
-      W x=70 s=0 z=100 t=点
-      W x=86 s=0 z=100 t=は
-      W x=102 s=0 z=100 t=行
-      W x=118 s=0 z=100 t=頭
-      W x=134 s=0 z=100 t=に
-      W x=150 s=0 z=100 t=来
-      W x=166 s=0 z=100 t=な
-      W x=182 s=0 z=100 t=い
+      W x=6 s=0 z=100 t=表
+      W x=22 s=0 z=100 t=の
+      W x=38 s=0 z=100 t=セ
+      W x=54 s=0 z=100 t=ル
+      W x=70 s=0 z=100 t=の
+      W x=86 s=0 z=100 t=中
+      W x=102 s=0 z=100 t=に
+      W x=118 s=0 z=100 t=あ
+      W x=134 s=0 z=100 t=る
+      W x=150 s=0 z=100 t=長
+      W x=166 s=0 z=100 t=い
+      W x=182 s=0 z=100 t=文
+      W x=198 s=0 z=100 t=章
+     LN words=13
+      W x=6 s=0 z=100 t=も
+      W x=22 s=0 z=100 t=、
+      W x=38 s=0 z=100 t=同
+      W x=54 s=0 z=100 t=じ
+      W x=70 s=0 z=100 t=規
+      W x=86 s=0 z=100 t=則
+      W x=102 s=0 z=100 t=で
+      W x=118 s=0 z=100 t=改
+      W x=134 s=0 z=100 t=行
+      W x=150 s=0 z=100 t=さ
+      W x=166 s=0 z=100 t=れ
+      W x=182 s=0 z=100 t=る
       W x=198 s=0 z=100 t=。
+     LN words=11
+      W x=6 s=0 z=100 t=句
+      W x=22 s=0 z=100 t=読
+      W x=38 s=0 z=100 t=点
+      W x=54 s=0 z=100 t=は
+      W x=70 s=0 z=100 t=行
+      W x=86 s=0 z=100 t=頭
+      W x=102 s=0 z=100 t=に
+      W x=118 s=0 z=100 t=来
+      W x=134 s=0 z=100 t=な
+      W x=150 s=0 z=100 t=い
+      W x=166 s=0 z=100 t=。
     CELL 1 hdr=0 span=1 lines=1
      LN words=2
-      W x=22 s=0 z=100 t=短
-      W x=38 s=0 z=100 t=い
+      W x=6 s=0 z=100 t=短
+      W x=22 s=0 z=100 t=い
   LINE y=354 x=0 align=2 mult=1.000 hfid=0 words=3
    W x=159 s=1 z=100 t=8.
    W x=183 s=1 z=100 t=table
@@ -2972,45 +2972,45 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
   TABLE y=282 x=0 w=460 h=102 cols=2 border=1 rows=1
    ROW h=100 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=3
-     LN words=12
-      W x=22 s=0 z=100 t=表
-      W x=38 s=0 z=100 t=の
-      W x=54 s=0 z=100 t=セ
-      W x=70 s=0 z=100 t=ル
-      W x=86 s=0 z=100 t=の
-      W x=102 s=0 z=100 t=漢
-      W x=118 s=0 z=100 t=字
-      W x=134 s=0 z=100 t=に
-      W x=150 s=0 z=100 t=も
-      W x=166 s=0 z=100 t=振
-      W x=182 s=0 z=100 t=り
-      W x=198 s=0 z=100 t=仮
-      R first=5 count=2 x=102 w=32 t=かんじ
-      R first=9 count=1 x=166 w=16 t=ふ
      LN words=13
-      W x=6 s=0 z=100 t=名
-      W x=22 s=0 z=100 t=が
-      W x=38 s=0 z=100 t=つ
-      W x=54 s=0 z=100 t=く
-      W x=70 s=0 z=100 t=。
-      W x=86 s=0 z=100 t=長
-      W x=102 s=0 z=100 t=い
-      W x=118 s=0 z=100 t=文
-      W x=134 s=0 z=100 t=章
-      W x=150 s=0 z=100 t=も
-      W x=166 s=0 z=100 t=折
-      W x=182 s=0 z=100 t=り
-      W x=198 s=0 z=100 t=返
-      R first=5 count=1 x=82 w=24 t=ながい
-     LN words=4
-      W x=6 s=0 z=100 t=さ
-      W x=22 s=0 z=100 t=れ
-      W x=38 s=0 z=100 t=る
+      W x=6 s=0 z=100 t=表
+      W x=22 s=0 z=100 t=の
+      W x=38 s=0 z=100 t=セ
+      W x=54 s=0 z=100 t=ル
+      W x=70 s=0 z=100 t=の
+      W x=86 s=0 z=100 t=漢
+      W x=102 s=0 z=100 t=字
+      W x=118 s=0 z=100 t=に
+      W x=134 s=0 z=100 t=も
+      W x=150 s=0 z=100 t=振
+      W x=166 s=0 z=100 t=り
+      W x=182 s=0 z=100 t=仮
+      W x=198 s=0 z=100 t=名
+      R first=5 count=2 x=86 w=32 t=かんじ
+      R first=9 count=1 x=150 w=16 t=ふ
+     LN words=13
+      W x=6 s=0 z=100 t=が
+      W x=22 s=0 z=100 t=つ
+      W x=38 s=0 z=100 t=く
       W x=54 s=0 z=100 t=。
+      W x=70 s=0 z=100 t=長
+      W x=86 s=0 z=100 t=い
+      W x=102 s=0 z=100 t=文
+      W x=118 s=0 z=100 t=章
+      W x=134 s=0 z=100 t=も
+      W x=150 s=0 z=100 t=折
+      W x=166 s=0 z=100 t=り
+      W x=182 s=0 z=100 t=返
+      W x=198 s=0 z=100 t=さ
+      R first=4 count=1 x=66 w=24 t=ながい
+     LN words=3
+      W x=6 s=0 z=100 t=れ
+      W x=22 s=0 z=100 t=る
+      W x=38 s=0 z=100 t=。
     CELL 1 hdr=0 span=1 lines=1
      LN words=2
-      W x=22 s=0 z=100 t=短
-      W x=38 s=0 z=100 t=い
+      W x=6 s=0 z=100 t=短
+      W x=22 s=0 z=100 t=い
   LINE y=402 x=0 align=2 mult=1.000 hfid=0 words=3
    W x=147 s=1 z=100 t=16.
    W x=183 s=1 z=100 t=emphasis

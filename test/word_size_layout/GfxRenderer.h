@@ -175,8 +175,13 @@ class GfxRenderer {
   // Set by a test to model a font-cache scan pass; hasGlyphQueries records the hasGlyph queries made while it is set.
   mutable bool scanning = false;
   mutable std::vector<std::pair<uint32_t, EpdFontFamily::Style>> hasGlyphQueries;
+  mutable int hasGlyphCalls = 0;
+  // Test seam: the characters a font lacks. Null: LATIN_FONT's alone.
+  inline static bool (*lacks)(int fontId, uint32_t cp) = nullptr;
   bool hasGlyph(const int fontId, const uint32_t cp, const EpdFontFamily::Style style) const {
+    ++hasGlyphCalls;
     if (scanning) hasGlyphQueries.emplace_back(cp, style);  // only a scan test pays for the allocation
+    if (lacks != nullptr && lacks(fontId, cp)) return false;
     return fontId != LATIN_FONT || cp < 0x2E80;
   }
   // The space's advance and its kerning with both neighbours, summed and snapped once, as GfxRenderer's is. The shim's
@@ -279,6 +284,11 @@ class GfxRenderer {
   void drawLine(int x1, int y1, int x2, int y2, int lineWidth, bool /*state*/) const {
     drawLineCalls.push_back({x1, y1, x2, y2, lineWidth, live});
   }
+  // One pass, black and white: the frame around inline code is drawn in no other.
+  enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
+  RenderMode getRenderMode() const { return BW; }
+  void drawRoundedRect(int /*x*/, int /*y*/, int /*width*/, int /*height*/, int /*lineWidth*/, int /*cornerRadius*/,
+                       bool /*state*/) const {}
   void fillRect(int x, int y, int width, int height, bool state = true) const {
     fillRectCalls.push_back({x, y, width, height, state});
   }
