@@ -14,6 +14,7 @@
 #include <cstdio>
 
 #include "ReadingStats.h"
+#include "activities/reader/ReaderActivity.h"
 #include "components/BookProgressPresentation.h"
 #include "components/TapZones.h"
 #include "components/UITheme.h"
@@ -32,6 +33,15 @@ std::string formatReadingDuration(uint32_t totalSeconds) {
     snprintf(buf, sizeof(buf), "%um", m);
   }
   return buf;
+}
+
+// The thumbnail of a picture lying beside the book, which goes before the book's own cover, as on Home. Empty when
+// there is none. By width and height, not thumb_<H>.bmp: that file may hold the book's own cover already.
+std::string pictureBesideBook(const std::string& bookPath, const int height) {
+  if (ReaderActivity::sidecarCoverPath(bookPath).empty()) return {};
+  const int width = height * 3 / 5;  // thumbnails are 6:10
+  if (ReaderActivity::ensureCoverThumb(bookPath, width, height) != ThumbResult::Ok) return {};
+  return UITheme::getCoverThumbPath(ReaderActivity::coverThumbPlaceholder(bookPath), width, height);
 }
 
 }  // namespace
@@ -73,6 +83,8 @@ void BookInfoActivity::loadData() {
     f.close();
   }
 
+  const int coverHeight = UITheme::getInstance().getMetrics().homeCoverHeight;
+
   // Load epub metadata — builds cache if missing, which also gives us cover
   if (FsHelpers::hasEpubExtension(filePath)) {
     Epub epub(filePath, "/.crosspoint");
@@ -88,13 +100,13 @@ void BookInfoActivity::loadData() {
     seriesIndex = epub.getSeriesIndex();
     description = epub.getDescription();
 
-    // Generate thumbnail if not present yet, then record its path
-    const auto& metrics = UITheme::getInstance().getMetrics();
-    const std::string thumbPath = epub.getThumbBmpPath(metrics.homeCoverHeight);
-    if (!Storage.exists(thumbPath.c_str())) {
-      epub.generateThumbBmp(metrics.homeCoverHeight);
+    coverBmpPath = pictureBesideBook(filePath, coverHeight);
+    if (coverBmpPath.empty()) {
+      // Generate thumbnail if not present yet, then record its path
+      const std::string thumbPath = epub.getThumbBmpPath(coverHeight);
+      if (!Storage.exists(thumbPath.c_str())) epub.generateThumbBmp(coverHeight);
+      if (Storage.exists(thumbPath.c_str())) coverBmpPath = thumbPath;
     }
-    coverBmpPath = Storage.exists(thumbPath.c_str()) ? thumbPath : "";
     loadSucceeded = true;
   } else if (FsHelpers::hasXtcExtension(filePath)) {
     Xtc xtc(filePath, "/.crosspoint");
@@ -106,12 +118,12 @@ void BookInfoActivity::loadData() {
     title = xtc.getTitle();
     author = xtc.getAuthor();
 
-    const auto& metrics = UITheme::getInstance().getMetrics();
-    const std::string thumbPath = xtc.getThumbBmpPath(metrics.homeCoverHeight);
-    if (!Storage.exists(thumbPath.c_str())) {
-      xtc.generateThumbBmp(metrics.homeCoverHeight);
+    coverBmpPath = pictureBesideBook(filePath, coverHeight);
+    if (coverBmpPath.empty()) {
+      const std::string thumbPath = xtc.getThumbBmpPath(coverHeight);
+      if (!Storage.exists(thumbPath.c_str())) xtc.generateThumbBmp(coverHeight);
+      if (Storage.exists(thumbPath.c_str())) coverBmpPath = thumbPath;
     }
-    coverBmpPath = Storage.exists(thumbPath.c_str()) ? thumbPath : "";
     loadSucceeded = true;
   } else if (FsHelpers::hasTxtExtension(filePath)) {
     // The file name, or what a metadata sidecar says; no scan of the text for it.
@@ -127,9 +139,11 @@ void BookInfoActivity::loadData() {
     seriesIndex = epub.getSeriesIndex();
     description = epub.getDescription();
 
-    const Txt txt(filePath, "/.crosspoint");
-    const int height = UITheme::getInstance().getMetrics().homeCoverHeight;
-    coverBmpPath = txt.generateThumbBmp(height) ? txt.getThumbBmpPath(height) : "";
+    coverBmpPath = pictureBesideBook(filePath, coverHeight);
+    if (coverBmpPath.empty()) {
+      const Txt txt(filePath, "/.crosspoint");
+      if (txt.generateThumbBmp(coverHeight)) coverBmpPath = txt.getThumbBmpPath(coverHeight);
+    }
     loadSucceeded = true;
   } else {
     loadError = tr(STR_ERROR_GENERAL_FAILURE);
