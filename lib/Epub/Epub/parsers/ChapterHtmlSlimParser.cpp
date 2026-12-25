@@ -3616,6 +3616,11 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   }
 
   if (self->currentTable && self->currentTable->depth == 1 && strcmp(name, "tr") == 0) {
+    // The row above may still be open, with a cell in it (broken markup). As in a browser, it ends here: the cells
+    // cleared below are laid out first, and none of them is left to take the next words.
+    if (self->currentTableCell && !self->closeTableCell()) return;
+    self->commitPendingRow();
+    if (self->streamFailed) return;
     // One row of scratch, reused for every <tr>. Clearing rowDegraded here is what bounds a bad
     // row to itself: a row that overflowed the budget, or could not be a grid row, does not stop
     // the next one from going back into the grid.
@@ -5405,31 +5410,8 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   }
 
   if (self->currentTable && self->currentTable->depth == 1 && (strcmp(name, "td") == 0 || strcmp(name, "th") == 0)) {
-    if (self->partWordBufferIndex > 0) {
-      if (!self->flushPartWordBuffer()) return;
-    }
-    // Degraded: the cell is complete, so lay it out and drop it now. isHeaderRow is only
-    // consulted by the grid layout, which this row can no longer reach.
-    if (self->currentTable->degraded || self->currentTable->rowDegraded) {
-      self->streamClosedCell(self->currentTable->pendingRow);
-      self->currentTableCell = nullptr;
-      self->nextWordContinues = false;
-      return;
-    }
-    // Determine if the whole row consists of header cells
-    {
-      auto& row = self->currentTable->pendingRow;
-      bool allHeaders = !row.cells.empty();
-      for (const auto& c : row.cells) {
-        if (!c.isHeader) {
-          allHeaders = false;
-          break;
-        }
-      }
-      row.isHeaderRow = allHeaders;
-    }
-    self->currentTableCell = nullptr;
-    self->nextWordContinues = false;
+    if (!self->closeTableCell()) return;
+    if (self->currentTable->degraded || self->currentTable->rowDegraded) return;
   }
 
   // A nested table's cell is complete: laid out and freed now, as a degraded outer cell is.
@@ -7493,6 +7475,22 @@ bool ChapterHtmlSlimParser::openStreamedCell(const CssDirection direction, const
   row.cells.back().text = std::move(text);
   row.cells.back().text->getBlockStyle().direction = direction;
   currentTableCell = &row.cells.back();
+  return true;
+}
+
+bool ChapterHtmlSlimParser::closeTableCell() {
+  if (partWordBufferIndex > 0 && !flushPartWordBuffer()) return false;
+  BufferedTableRow& row = currentTable->pendingRow;
+  if (currentTable->degraded || currentTable->rowDegraded) {
+    // The cell is complete, so lay it out and drop it now. isHeaderRow is only consulted by the grid layout, which
+    // this row can no longer reach.
+    streamClosedCell(row);
+  } else {
+    row.isHeaderRow = !row.cells.empty() &&
+                      std::all_of(row.cells.begin(), row.cells.end(), [](const auto& cell) { return cell.isHeader; });
+  }
+  currentTableCell = nullptr;
+  nextWordContinues = false;
   return true;
 }
 

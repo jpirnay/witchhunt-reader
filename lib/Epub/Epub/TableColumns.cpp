@@ -249,7 +249,7 @@ void TableColumnReader::onStart(void* self, const char* name, const char** /*att
       r.parser_.stop();
     }
   } else if (strcmp(name, "tr") == 0) {
-    r.kept_->row = {};
+    r.endRow();  // one still open ends here, as in the layout
   } else if (isOneOf(name, {"td", "th"})) {
     r.endCell();
     r.inCell_ = true;
@@ -278,7 +278,6 @@ void TableColumnReader::onEnd(void* self, const char* name) {
   if (isOneOf(name, {"td", "th"})) {
     r.endCell();
   } else if (strcmp(name, "tr") == 0) {
-    r.endCell();
     r.endRow();
   } else if (strcmp(name, "table") == 0) {
     r.done_ = true;
@@ -412,6 +411,12 @@ void TableColumnReader::endCell() {
 }
 
 void TableColumnReader::endRow() {
+  endCell();
+  countRow();
+  kept_->row = {};
+}
+
+void TableColumnReader::countRow() {
   if (kept_->row.columns == 0 || kept_->row.columns > MAX_TABLE_COLS) return;
   // The rows before a wider one each had a cell over several columns, or were short of one.
   if (kept_->row.columns > kept_->needs.columns) {
