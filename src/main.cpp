@@ -71,6 +71,7 @@
 #include "SerialTestApi.h"
 #include "SilentRestart.h"
 #include "TouchGate.h"
+#include "TrialTest.h"
 #include "UiFontScale.h"
 #include "UpdateTrial.h"
 #include "WeatherSettingsStore.h"
@@ -1807,6 +1808,7 @@ void setup() {
   // Before the first restart of our own, just below: a new firmware stays only once its first screen is drawn
   // (confirmUpdateOnFirstScreen()).
   update_trial::begin();
+  trial_test::early();
 
   // Heap integrity check — must run before any allocation.
   //
@@ -2084,7 +2086,7 @@ void setup() {
 
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter
-  if (!Storage.begin()) {
+  if (!Storage.begin() || trial_test::cardFails()) {
     openSerialLogWhenDue(/*wait=*/true);
     LOG_ERR("MAIN", "SD card initialization failed");
     // An update that cannot read the card cannot be replaced from the card either. Back to the firmware that could;
@@ -2098,6 +2100,7 @@ void setup() {
     BootDiag::logSummary();
     return;
   }
+  trial_test::afterMount();
   if (keysFirstSampledMs != 0) {
     // The second sample (see the first, above). Clock and mount have taken 10 ms or more on every board measured; the
     // wait is for a boot where they do not.
@@ -2382,6 +2385,7 @@ void setup() {
   // ~15 KB of heap and largest8 65524 -> 26612 before the first book was even opened.
   BootDiag::markPhase(BootPhase::StoreLoad);
 
+  trial_test::beforeFirstScreen();
   renderPassesBeforeFirstScreen = activityManager.renderPassCount();
   if (recoveryFirmwareMode) {
     // Skip normal home/reader routing: jump straight into the SD firmware picker.
