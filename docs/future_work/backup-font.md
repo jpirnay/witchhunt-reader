@@ -75,5 +75,17 @@ families (Publisher Fonts, Accents), which load as a chosen backup does. Two run
 | 4 (Hebrew, Arabic, Devanagari) | 55.2 KB | 58.6-59.1 KB | 2.99-3.01 s |
 
 OpenDyslexic as `.otf` with Noto Sans Hebrew: 63.8 KB free alone, 61.6 KB with it, 3.09 and 3.08 s. No allocation failed,
-and words in the three scripts were in order and joined inside English text. Not measured: a CJK family as the backup,
-which is many times larger.
+and words in the three scripts were in order and joined inside English text.
+
+With the setting itself (X3, 2026-12-25, CI build of #1289), Bookerly 12 pt, a 25 KB English chapter with a Hebrew word in
+every four and no fonts of its own:
+
+| Backup Font | Free on page 2 | Largest block | Layout | Pages |
+|---|---|---|---|---|
+| Noto Sans (the default) | 64.7 KB | 51.2 KB | 3.11-3.22 s, five runs | 37, the Hebrew as replacement signs |
+| Noto Sans Hebrew | 63.2 KB | 51.2 KB | 2.85-3.01 s, five runs | 33 |
+| Noto Serif JP, which has no Hebrew either | 62.5 KB | 49.1 KB | 3.14 s, one run | 37, as the default |
+
+The arena's peak is 35.8 KB in all three. A chapter laid out with the default setting opened from its cache on the master
+build before it. Not measured: a chapter with much Chinese, Japanese or Korean text drawn from the backup; one with a few
+words of it was right.
