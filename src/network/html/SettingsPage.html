@@ -566,7 +566,7 @@
       }
       // A size list belongs to the selected font family, so a new family needs fresh lists. A new sync
       // server may have dropped the stored password (KOReaderServerUrl::keepsLogin()): the reader says.
-      if ('fontFamily' in changed || 'txtFontFamily' in changed || 'koServerUrl' in changed) await loadSettings();
+      if ('fontFamily' in changed || 'koServerUrl' in changed) await loadSettings();
       else renderSettings();
       runSearch();
       toast('Settings saved.');

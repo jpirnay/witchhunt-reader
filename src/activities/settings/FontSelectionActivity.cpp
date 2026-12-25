@@ -22,8 +22,7 @@ namespace fui = freeink::ui;
 void FontSelectionActivity::onEnter() {
   const int fontCount = static_cast<int>(fontFamilyOptionCount()) + (overrideSetting ? 1 : 0);
   int selectedIndex = overrideSetting ? static_cast<int>(overrideSetting->getEnumSelectedIndex())
-                                      : static_cast<int>(target == Target::TXT ? txtFontFamilyDynamicGetter(nullptr)
-                                                                               : fontFamilyDynamicGetter(nullptr));
+                                      : static_cast<int>(fontFamilyDynamicGetter(nullptr));
   if (selectedIndex >= fontCount) selectedIndex = 0;
 
   rowLabels.clear();
@@ -104,14 +103,9 @@ void FontSelectionActivity::dropPreviewFont() {
   if (previewArena_ && previewBlock_.valid()) previewArena_->release(previewBlock_);
 }
 
-const char* FontSelectionActivity::headerTitle() const {
-  if (target == Target::TXT) return tr(STR_TXT_FONT_FAMILY);
-  return tr(STR_FONT_FAMILY);
-}
+const char* FontSelectionActivity::headerTitle() const { return tr(STR_FONT_FAMILY); }
 
-uint8_t FontSelectionActivity::selectedFontSize() const {
-  return target == Target::TXT ? SETTINGS.txtFontPointSize : SETTINGS.fontPointSize;
-}
+uint8_t FontSelectionActivity::selectedFontSize() const { return SETTINGS.fontPointSize; }
 
 int FontSelectionActivity::previewOptionIndex(const int index) const {
   if (!overrideSetting) return index;
@@ -411,8 +405,6 @@ void FontSelectionActivity::activateIndex(const int index) {
   nav.selected = index;
   if (overrideSetting) {
     overrideSetting->setEnumSelectedIndex(static_cast<uint8_t>(index));
-  } else if (target == Target::TXT) {
-    txtFontFamilyDynamicSetter(nullptr, static_cast<uint8_t>(index));
   } else {
     fontFamilyDynamicSetter(nullptr, static_cast<uint8_t>(index));
   }

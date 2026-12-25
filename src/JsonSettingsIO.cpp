@@ -326,7 +326,7 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["gestureDefaultsV"] = s.gestureDefaultsVersion;
   // See CrossPointSettings::BUTTON_ACTIONS_VERSION.
   doc["buttonActionsV"] = CrossPointSettings::BUTTON_ACTIONS_VERSION;
-  // Which meaning the fontSize / txtFontSize values below carry (point sizes since version 2).
+  // Which meaning the fontSize value below carries (point sizes since version 2).
   // See CrossPointSettings::FONT_SIZE_ORDER_VERSION.
   doc["fontSizeOrderV"] = CrossPointSettings::FONT_SIZE_ORDER_VERSION;
   // Which numbering lineSpacing is in. See LINE_SPACING_ORDER_VERSION (Epub/LineSpacing.h).
@@ -341,11 +341,6 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   }
   if (s.sdFontFamilyName[0] != '\0') {
     doc["sdFontFamilyName"] = s.sdFontFamilyName;
-  }
-  // TXT/MD font family also uses DynamicEnumCtx (no valuePtr); save manually.
-  doc["txtFontFamily"] = s.txtFontFamily;
-  if (s.txtSdFontFamilyName[0] != '\0') {
-    doc["txtSdFontFamilyName"] = s.txtSdFontFamilyName;
   }
   doc["moveFinishedBooksToCompleted"] = s.moveFinishedBooksToCompleted;
   doc["removeFinishedBooksFromRecents"] = s.removeFinishedBooksFromRecents;
@@ -532,12 +527,6 @@ bool JsonSettingsIO::loadSettings(CrossPointSettings& s, const char* json, bool*
   const char* sfn = doc["sdFontFamilyName"] | "";
   strncpy(s.sdFontFamilyName, sfn, sizeof(s.sdFontFamilyName) - 1);
   s.sdFontFamilyName[sizeof(s.sdFontFamilyName) - 1] = '\0';
-  // TXT/MD font family is dynamic too; load manually.
-  s.txtFontFamily = clamp(doc["txtFontFamily"] | (uint8_t)CrossPointSettings::NOTOSANS,
-                          CrossPointSettings::BUILTIN_FONT_COUNT, CrossPointSettings::NOTOSANS);
-  const char* txtSfn = doc["txtSdFontFamilyName"] | "";
-  strncpy(s.txtSdFontFamilyName, txtSfn, sizeof(s.txtSdFontFamilyName) - 1);
-  s.txtSdFontFamilyName[sizeof(s.txtSdFontFamilyName) - 1] = '\0';
   s.moveFinishedBooksToCompleted = doc["moveFinishedBooksToCompleted"].as<uint8_t>();
   s.removeFinishedBooksFromRecents = doc["removeFinishedBooksFromRecents"].as<uint8_t>();
   s.syncFinishedBookToKOReader = doc["syncFinishedBookToKOReader"].as<uint8_t>();
@@ -553,12 +542,8 @@ bool JsonSettingsIO::loadSettings(CrossPointSettings& s, const char* json, bool*
   // across boots: an unconverted file keeps its old stamp until it is rewritten.
   {
     const auto fileVersion = static_cast<uint8_t>(doc["fontSizeOrderV"].as<int>());
-    const auto loadPointSize = [&](const char* key) -> uint8_t {
-      const uint8_t pt = CrossPointSettings::fontPointSizeFromStored(doc[key] | -1, fileVersion);
-      return pt != 0 ? pt : CrossPointSettings::DEFAULT_FONT_POINT_SIZE;
-    };
-    s.fontPointSize = loadPointSize("fontSize");
-    s.txtFontPointSize = loadPointSize("txtFontSize");
+    const uint8_t pt = CrossPointSettings::fontPointSizeFromStored(doc["fontSize"] | -1, fileVersion);
+    s.fontPointSize = pt != 0 ? pt : CrossPointSettings::DEFAULT_FONT_POINT_SIZE;
     if (fileVersion < CrossPointSettings::FONT_SIZE_ORDER_VERSION && needsResave) *needsResave = true;
   }
 

@@ -449,11 +449,3 @@ int CrossPointSettings::getReaderFontId() const {
   }
   return getBuiltinReaderFontIdForPoints(fontFamily, fontPointSize);
 }
-
-int CrossPointSettings::getTxtReaderFontId() const {
-  if (txtSdFontFamilyName[0] != '\0') {
-    int id = resolveSdCardFontId(txtSdFontFamilyName, txtFontPointSize);
-    if (id != 0) return id;
-  }
-  return getBuiltinReaderFontIdForPoints(txtFontFamily, txtFontPointSize);
-}

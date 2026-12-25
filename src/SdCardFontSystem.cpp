@@ -195,27 +195,6 @@ void fontFamilyDynamicSetter(void* /*ctx*/, uint8_t value) {
   }
 }
 
-uint8_t txtFontFamilyDynamicGetter(const void* /*ctx*/) {
-  const int sd = sdFamilyOption(SETTINGS.txtSdFontFamilyName);
-  if (sd >= 0) return static_cast<uint8_t>(sd);
-  return SETTINGS.txtFontFamily < CrossPointSettings::BUILTIN_FONT_COUNT ? SETTINGS.txtFontFamily
-                                                                         : CrossPointSettings::NOTOSANS;
-}
-
-void txtFontFamilyDynamicSetter(void* /*ctx*/, uint8_t value) {
-  if (value < CrossPointSettings::BUILTIN_FONT_COUNT) {
-    SETTINGS.txtFontFamily = value;
-    SETTINGS.txtSdFontFamilyName[0] = '\0';
-    return;
-  }
-  const uint8_t sdIdx = value - CrossPointSettings::BUILTIN_FONT_COUNT;
-  if (sdIdx < sdFontSystem.registry().nameCount()) {
-    strncpy(SETTINGS.txtSdFontFamilyName, sdFontSystem.registry().name(sdIdx),
-            sizeof(SETTINGS.txtSdFontFamilyName) - 1);
-    SETTINGS.txtSdFontFamilyName[sizeof(SETTINGS.txtSdFontFamilyName) - 1] = '\0';
-  }
-}
-
 uint8_t fontFamilyOptionCount() {
   return static_cast<uint8_t>(CrossPointSettings::BUILTIN_FONT_COUNT + sdFontSystem.registry().nameCount());
 }
@@ -232,53 +211,23 @@ std::string fontFamilyOptionLabel(uint8_t i) {
 
 // --- Font-size dynamic SettingInfo trampolines ---
 //
-// The rows store a point size, but the settings UI deals in option indices, and the options are
+// The row stores a point size, but the settings UI deals in option indices, and the options are
 // the sizes the selected family offers -- so both directions go through that family's list.
 
-namespace {
-uint8_t sizeIndex(const char* family, const uint8_t pointSize) {
-  return sdFontSystem.sizeListFor(family).indexOf(pointSize);
-}
-
-void setSizeFromIndex(const char* family, uint8_t& pointSize, const uint8_t index) {
-  const ReaderSizeList sizes = sdFontSystem.sizeListFor(family);
-  if (index < sizes.count) pointSize = sizes.points[index];
-}
-
-uint8_t sizeOptionCount(const char* family) { return sdFontSystem.sizeListFor(family).count; }
-
-std::string sizeOptionLabel(const char* family, const uint8_t index) {
-  const ReaderSizeList sizes = sdFontSystem.sizeListFor(family);
-  return index < sizes.count ? fontPointSizeLabel(sizes.points[index]) : std::string();
-}
-}  // namespace
-
 uint8_t fontSizeDynamicGetter(const void* /*ctx*/) {
-  return sizeIndex(SETTINGS.sdFontFamilyName, SETTINGS.fontPointSize);
+  return sdFontSystem.sizeListFor(SETTINGS.sdFontFamilyName).indexOf(SETTINGS.fontPointSize);
 }
 
 void fontSizeDynamicSetter(void* /*ctx*/, const uint8_t index) {
-  setSizeFromIndex(SETTINGS.sdFontFamilyName, SETTINGS.fontPointSize, index);
+  const ReaderSizeList sizes = sdFontSystem.sizeListFor(SETTINGS.sdFontFamilyName);
+  if (index < sizes.count) SETTINGS.fontPointSize = sizes.points[index];
 }
 
-uint8_t txtFontSizeDynamicGetter(const void* /*ctx*/) {
-  return sizeIndex(SETTINGS.txtSdFontFamilyName, SETTINGS.txtFontPointSize);
-}
-
-void txtFontSizeDynamicSetter(void* /*ctx*/, const uint8_t index) {
-  setSizeFromIndex(SETTINGS.txtSdFontFamilyName, SETTINGS.txtFontPointSize, index);
-}
-
-uint8_t fontSizeOptionCount(const void* /*ctx*/) { return sizeOptionCount(SETTINGS.sdFontFamilyName); }
+uint8_t fontSizeOptionCount(const void* /*ctx*/) { return sdFontSystem.sizeListFor(SETTINGS.sdFontFamilyName).count; }
 
 std::string fontSizeOptionLabel(const void* /*ctx*/, const uint8_t index) {
-  return sizeOptionLabel(SETTINGS.sdFontFamilyName, index);
-}
-
-uint8_t txtFontSizeOptionCount(const void* /*ctx*/) { return sizeOptionCount(SETTINGS.txtSdFontFamilyName); }
-
-std::string txtFontSizeOptionLabel(const void* /*ctx*/, const uint8_t index) {
-  return sizeOptionLabel(SETTINGS.txtSdFontFamilyName, index);
+  const ReaderSizeList sizes = sdFontSystem.sizeListFor(SETTINGS.sdFontFamilyName);
+  return index < sizes.count ? fontPointSizeLabel(sizes.points[index]) : std::string();
 }
 
 const char* bookSdFontFamily(const int8_t builtinFamilyOverride, const std::string& sdFamilyOverride) {
