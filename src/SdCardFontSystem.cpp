@@ -438,8 +438,14 @@ ReaderSizeList SdCardFontSystem::sizeListFor(const char* familyName) const {
   return ReaderSizeList::forFamily(sizes, n);
 }
 
-void SdCardFontSystem::setReaderLanguage(const std::string& language) {
+void SdCardFontSystem::setReaderLanguage(const std::string& language, const bool rightToLeft) {
   using language_tag::CjkRegion;
+  // A book's dc:language is free text of up to 4 KB, and a string keeps the memory it once had. Copied, not moved: what
+  // primaryOf() gives has the whole text's.
+  const std::string primary = language_tag::primaryOf(language);
+  readerLanguage_.clear();
+  if (primary.size() <= ReadingProfiles::kMaxLanguageBytes) readerLanguage_ = primary;
+  readerRightToLeft_ = rightToLeft;
   readerIndicScript_ = nullptr;
   readerArabicScript_ = false;
   readerHebrewScript_ = false;
@@ -471,6 +477,8 @@ void SdCardFontSystem::setReaderLanguage(const std::string& language) {
 }
 
 void SdCardFontSystem::clearReaderLanguage() {
+  readerLanguage_.clear();
+  readerRightToLeft_ = false;
   readerCjkRegion_ = ReaderCjkRegion::None;
   readerIndicScript_ = nullptr;
   readerArabicScript_ = false;
@@ -482,6 +490,8 @@ void SdCardFontSystem::clearReaderLanguage() {
 }
 
 void SdCardFontSystem::setReaderLanguagePending() {
+  readerLanguage_.clear();
+  readerRightToLeft_ = false;
   readerCjkRegion_ = ReaderCjkRegion::Pending;
   readerIndicScript_ = nullptr;
   readerArabicScript_ = false;

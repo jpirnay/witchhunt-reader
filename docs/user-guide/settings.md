@@ -153,7 +153,7 @@ The Settings screen opens on the tab bar: **Confirm** moves to the next tab, **D
 
   <img src="../images/settings/status-bar.png" width="240" height="360" alt="The Customise Status Bar screen on an Xteink X3: toggles and selectors for Status Items Position, Chapter Page Count, Printed Page Number, Book Progress Percentage, Title, Battery, Clock, Clock Position, and Upper and Lower Progress Bars, with a live Preview box at the bottom showing battery, clock, chapter title, printed page, chapter page, percentage and progress bar.">
 
-- **Reading Profiles**: rename or delete your [reading profiles](reading.md#reading-profiles), or make one the [default for a file type](reading.md#a-default-for-a-file-type). The list shows what each is the default for. You make one while reading, with **Save to Profile**.
+- **Reading Profiles**: rename or delete your [reading profiles](reading.md#reading-profiles), or make one the [default](reading.md#defaults) for a file type, a language or both. The list shows what each is the default for. You make one while reading, with **Save to Profile**.
 
 ---
 

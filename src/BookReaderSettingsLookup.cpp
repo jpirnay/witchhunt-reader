@@ -24,5 +24,7 @@ BookReaderSettings bookReaderSettings(const std::string& path) {
   // Also asked for an XTC, a picture and no file at all, which formatOf() would call an EPUB. They have no settings of
   // their own (RecentBooksStore::readerOverrides) and no default.
   if (!RecentBookMetadata::isBookOfEpubReader(path)) return {};
-  return bookReaderSettings(RECENT_BOOKS.readerOverrides(path), BookTraits{Epub::formatOf(path)});
+  return bookReaderSettings(
+      RECENT_BOOKS.readerOverrides(path),
+      BookTraits{Epub::formatOf(path), sdFontSystem.readerLanguage(), sdFontSystem.readerRightToLeft()});
 }

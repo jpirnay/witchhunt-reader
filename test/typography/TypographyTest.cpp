@@ -10,6 +10,7 @@
 #include "Epub/LanguageTag.h"
 #include "Epub/TypographyProfile.h"
 #include "Epub/hyphenation/Hyphenator.h"
+#include "LanguageNames.h"
 
 namespace {
 
@@ -114,6 +115,15 @@ TEST(LanguageTag, EveryTagNamesOneCjkRegion) {
   for (const char* tag : {"zh", "ZH", "zh-yue"}) EXPECT_EQ(cjkRegionOf(tag), CjkRegion::ChineseAmbiguous) << tag;
   for (const char* tag : {"", "en", "en-US", "zhx", "cnr", "cn-x", "kok", "jv", "jav"}) {
     EXPECT_EQ(cjkRegionOf(tag), CjkRegion::None) << tag;
+  }
+}
+
+// The page of a reading profile offers "right to left" by the region alone (ProfileDefaults::languageOptions).
+TEST(TypographyProfile, VerticalTextIsForTheLanguagesOfACjkRegion) {
+  for (const LanguageNames::Entry& language : LanguageNames::all()) {
+    EXPECT_EQ(TypographyProfile::forLanguage(language.code).verticalAllowed,
+              language_tag::cjkRegionOf(language.code) != language_tag::CjkRegion::None)
+        << language.code;
   }
 }
 

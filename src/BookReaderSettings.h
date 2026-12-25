@@ -64,9 +64,11 @@ BookReaderSettings readBookReaderSettings(BookReaderOverrides own, const BookTra
 // white only change how it is drawn.
 bool sameLayout(const BookReaderSettings& a, const BookReaderSettings& b);
 
-// The settings of the book at `path` (RecentBooksStore::readerOverrides), with the traits the path gives. This and the
-// two below are defined apart from the rest (BookReaderSettingsLookup.cpp), which the host tests build without the card
-// and the stores.
+// The settings of the book at `path` (RecentBooksStore::readerOverrides), which is the open one or the one being
+// opened: its file type is the path's, its language and direction are those the reader's fonts are chosen by
+// (SdCardFontSystem::setReaderLanguage), none while a first open has yet to learn them. This and the two below are
+// defined apart from the rest (BookReaderSettingsLookup.cpp), which the host tests build without the card and the
+// stores.
 BookReaderSettings bookReaderSettings(const std::string& path);
 
 // The settings of a book with the values `own`, its profile read from the card and its card font checked there.

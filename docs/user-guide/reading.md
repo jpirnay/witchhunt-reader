@@ -154,7 +154,7 @@ A profile holds what you set for a book, and what the book already takes from it
 ### Which Setting Counts
 
 1. The book's own setting.
-2. Else the setting of the book's profile: the one you picked, or the [default for its file type](#a-default-for-a-file-type).
+2. Else the setting of the book's profile: the one you picked, or the [default](#defaults) for the book.
 3. Else your global setting.
 
 A profile's card font that is no longer on the card is skipped. A profile's font works like the global reading font: in a book whose script it has no letters of, an installed Noto family is drawn instead (see [Reading Fonts](languages-and-fonts.md#reading-fonts)), while a font of the book's own is not replaced.
@@ -168,19 +168,36 @@ The book now uses the new profile and has no settings of its own. You can have u
 
 ### Picking a Profile for a Book
 
-The **Profile** row is at the top of the reader menu's **Settings** tab and of **Quick Overrides**. It offers **Automatic**, **None** and your profiles. A book starts on **Automatic**, which uses the [default for its file type](#a-default-for-a-file-type) and names it, as in **Automatic (Notes)**. Without a default it uses no profile. **None** always uses no profile.
+The **Profile** row is at the top of the reader menu's **Settings** tab and of **Quick Overrides**. It offers **Automatic**, **None** and your profiles. A book starts on **Automatic**, which uses the [default](#defaults) for the book and names it, as in **Automatic (Notes)**. Without a default it uses no profile. **None** always uses no profile.
 
 You can also give a button or gesture the action **Next Profile** (see [Button Actions](controls-and-touch.md#button-actions)). Each press takes the next profile, then **None**, then starts again. A short message names it, unless the book has to be opened again to show the change.
 
 When you pick a profile, the book drops its own settings for what the profile sets, and keeps the others. The font counts as one setting: **Font Family** and **Publisher Fonts** go together. Picking **None** or **Automatic** drops nothing.
 
-### A Default for a File Type
+### Defaults
 
-A profile can be used for every book of one file type without being picked. Go to **Settings → Reader → Reading Profiles**, choose the profile, then **Default for File Type**: **None**, **EPUB**, **TXT** or **Markdown**. The list of profiles shows which one each is the default for.
+A profile can be used for every book of one file type or one language without being picked. Go to **Settings → Reader → Reading Profiles** and choose the profile:
 
-A file type has one default. When you give it to another profile, the first one loses it.
+- **Default for File Type**: **None**, **EPUB**, **TXT** or **Markdown**.
+- **Default for Language**: **None** or a language, in all its variants. **中文**, for example, is for simplified and traditional Chinese.
 
-The default applies to the books on **Automatic**. To keep one book out of it, set its **Profile** row to **None** or to another profile.
+With both set, the profile is only for the books that match both. The list of profiles shows what each one is the default for.
+
+Chinese, Japanese and Korean have a second line, such as **中文, right to left**. It is for those books of the language that say their pages turn right to left, as books made for vertical columns often do. So one profile can set these books in columns, with a font and a size for that, and another one can be for the rest.
+
+An EPUB names its language. In a TXT or Markdown file the reader tells it by the characters, where a script belongs to one language, such as Chinese, Japanese, Korean, Hebrew or Hindi. A text in English, German or Russian counts as one without a language.
+
+When more than one default matches a book, the first of these is used:
+
+1. The one for its file type and language, right to left.
+2. The one for its file type and language.
+3. The one for its file type.
+4. The one for its language, right to left.
+5. The one for its language.
+
+Each of these combinations has one default. When you give it to another profile, the first one is no longer a default.
+
+Defaults apply to the books on **Automatic**. To keep one book out of them, set its **Profile** row to **None** or to another profile.
 
 ### Changing a Profile
 

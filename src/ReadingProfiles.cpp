@@ -1,5 +1,6 @@
 #include "ReadingProfiles.h"
 
+#include <Epub/LanguageTag.h>
 #include <FileReplace.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -115,6 +116,20 @@ ReadingProfile::DefaultFor::FileType fileTypeOf(const BookFormat format) {
       break;
   }
   return FileType::Epub;
+}
+
+// What `condition` counts for a book: 0 when a part of it does not hold, and when it has no part. Of those that hold,
+// the highest makes its profile the book's default. `language` is the main part of the book's tag.
+int rankOf(const ReadingProfile::DefaultFor& condition, const ReadingProfile::DefaultFor::FileType fileType,
+           const std::string& language, const bool rightToLeft) {
+  const bool typed = condition.fileType != ReadingProfile::DefaultFor::FileType::Any;
+  const bool spoken = !condition.language.empty();
+  if ((typed && condition.fileType != fileType) || (spoken && condition.language != language) ||
+      (condition.rightToLeft && !rightToLeft)) {
+    return 0;
+  }
+  // A file type counts for more than a language with its direction.
+  return (typed ? 3 : 0) + (spoken ? 1 : 0) + (condition.rightToLeft ? 1 : 0);
 }
 
 // Whether the heap can hold `count` profiles: one block for the vector, and from the same heap each record's small
@@ -283,11 +298,16 @@ const ReadingProfile* ReadingProfiles::find(const uint8_t id) const {
 
 const ReadingProfile* ReadingProfiles::defaultFor(const BookTraits& traits) const {
   const auto fileType = fileTypeOf(traits.format);
-  // One with a language is for that language's books only.
-  const auto it = std::find_if(profiles_.begin(), profiles_.end(), [fileType](const ReadingProfile& p) {
-    return p.defaultFor.fileType == fileType && p.defaultFor.language.empty();
-  });
-  return it == profiles_.end() ? nullptr : &*it;
+  const std::string language = language_tag::primaryOf(traits.language);
+  const ReadingProfile* first = nullptr;
+  int firstRank = 0;
+  for (const ReadingProfile& profile : profiles_) {
+    const int rank = rankOf(profile.defaultFor, fileType, language, traits.rightToLeft);
+    if (rank <= firstRank) continue;
+    first = &profile;
+    firstRank = rank;
+  }
+  return first;
 }
 
 ReadingProfiles::Change ReadingProfiles::add(const std::string_view name, const BookReaderOverrides& values,

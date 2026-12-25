@@ -4,7 +4,6 @@
 #include <I18n.h>
 
 #include <algorithm>
-#include <cstdio>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -12,6 +11,7 @@
 
 #include "BookReaderSettings.h"
 #include "MappedInputManager.h"
+#include "ProfileDefaults.h"
 #include "ReadingProfileActivity.h"
 #include "ReadingProfileChoice.h"
 #include "activities/ActivityManager.h"
@@ -24,11 +24,7 @@ namespace fui = freeink::ui;
 ReadingProfilesActivity::ReadingProfilesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                  const Mode mode, const BookReaderSettings& book)
     : UiListActivity("ReadingProfiles", renderer, mappedInput), mode_(mode), own_(book.own), traits_(book.traits) {
-  for (size_t i = 0; i < std::size(defaultSubtitles_); ++i) {
-    const auto type = static_cast<ReadingProfile::DefaultFor::FileType>(i + 1);
-    snprintf(defaultSubtitles_[i], sizeof(defaultSubtitles_[i]), tr(STR_DEFAULT_FOR_NAME),
-             ReadingProfileActivity::fileTypeName(type));
-  }
+  nameDefaults();
 }
 
 const char* ReadingProfilesActivity::headerTitle() const {
@@ -46,13 +42,20 @@ int ReadingProfilesActivity::rebuildRowItems() {
     rowItems_[count++] = item;
   };
   if (mode_ == Mode::Save) addRow(tr(STR_NEW_PROFILE), full() ? tr(STR_PROFILES_FULL) : nullptr);
-  // The file holds no more than kMaxProfiles, which keeps rowItems_ in bounds.
-  for (const ReadingProfile& profile : profiles_.all()) {
-    const auto type = static_cast<size_t>(profile.defaultFor.fileType);
-    const bool named = mode_ == Mode::Manage && type > 0 && type <= std::size(defaultSubtitles_);
-    addRow(profile.name.c_str(), named ? defaultSubtitles_[type - 1] : nullptr);
+  // The file holds no more than kMaxProfiles, which keeps rowItems_ and defaultTexts_ in bounds.
+  const auto profiles = profiles_.all();
+  for (size_t i = 0; i < profiles.size(); ++i) {
+    addRow(profiles[i].name.c_str(), defaultTexts_[i].empty() ? nullptr : defaultTexts_[i].c_str());
   }
   return count;
+}
+
+void ReadingProfilesActivity::nameDefaults() {
+  if (mode_ != Mode::Manage) return;
+  const auto profiles = profiles_.all();
+  for (size_t i = 0; i < std::size(defaultTexts_); ++i) {
+    defaultTexts_[i] = i < profiles.size() ? ProfileDefaults::conditionText(profiles[i].defaultFor) : std::string();
+  }
 }
 
 void ReadingProfilesActivity::buildScreen(UiScreen& screen) {
@@ -72,8 +75,11 @@ void ReadingProfilesActivity::buildScreen(UiScreen& screen) {
   }
 
   auto props = listProps(screen);
-  // The labels stay on one line: the subtitle row height is fixed.
+  // The labels stay on one line. A whole condition can take two small ones on a narrow screen: its row is then one
+  // small line taller than its neighbours, since the padding stays that of a row with a subtitle of one line.
   props.labelText = {};
+  props.subtitleText = screen.theme().smallText;
+  props.subtitleText.maxLines = 2;
   props.items = rowItems_;
   props.count = static_cast<uint16_t>(count);
   addList(screen, props, /*hasSubtitle=*/true);
@@ -190,6 +196,7 @@ BookReaderOverrides ReadingProfilesActivity::valuesFrom(const ReadingProfiles& w
 void ReadingProfilesActivity::adopt(ReadingProfiles&& next) {
   RenderLock lock(*this);
   profiles_ = std::move(next);
+  nameDefaults();
 }
 
 void ReadingProfilesActivity::reload() {

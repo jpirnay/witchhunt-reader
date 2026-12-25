@@ -49,8 +49,22 @@ class SdCardFontSystem {
   /// cleared where a book open loads them (ReaderActivity), and kept past the reader's exit, whose last draw
   /// (restoreCurrentPageToBufferIfPreRendered) still resolves the book's family: cleared first, a Chinese book's
   /// page was redrawn in a built-in face, a box per character (X3, 2026-10-27).
-  void setReaderLanguage(const std::string& language);
+  /// `rightToLeft`: the book's spine says its pages run that way. No font asks; it is kept with the language because
+  /// the two decide which reading profile is the book's default (bookReaderSettings()), and that has the book's font.
+  ///
+  /// Nothing here is guarded, so who may call this, clearReaderLanguage() and setReaderLanguagePending() is fixed:
+  /// - the loop task, for a book it opens (ReaderActivity::onEnter(), without the RenderLock) or draws once more for
+  ///   the sleep screen (EpubReaderActivity::drawCurrentPageToBuffer());
+  /// - openUiBookFonts() (main.cpp), under the RenderLock and mostly on the render task, but only while a screen
+  ///   outside the reader that draws book text is current: syncUiBookFonts() ends that before the next screen's
+  ///   onEnter(), under the lock ActivityManager changes screens with.
+  /// A caller outside these could change the string while the other task reads it.
+  void setReaderLanguage(const std::string& language, bool rightToLeft);
   void clearReaderLanguage();
+  /// The main part of the language setReaderLanguage() was given (language_tag::primaryOf()), "" where that is longer
+  /// than one can be, and its direction; "" and false after the other two.
+  const std::string& readerLanguage() const { return readerLanguage_; }
+  bool readerRightToLeft() const { return readerRightToLeft_; }
   /// The open book's language is not known yet: a first open learns it from the load that builds book.bin. While a
   /// Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed, which the language may pick
   /// (effectiveReaderFamily, selectLanguageFamily), the book's font waits for it (waitsForReaderLanguage) rather than
@@ -250,6 +264,8 @@ class SdCardFontSystem {
   // Whether `family`'s regular file maps `codepoint`; true too when the file cannot be read, which keeps the font.
   static bool familyMapsCodepoint(const SdCardFontFamilyInfo& family, uint32_t codepoint);
 
+  std::string readerLanguage_;
+  bool readerRightToLeft_ = false;
   ReaderCjkRegion readerCjkRegion_ = ReaderCjkRegion::None;
   const indic::ScriptInfo* readerIndicScript_ = nullptr;  // the open book's Indic script, else null
   bool readerArabicScript_ = false;                       // the open book is in an Arabic-script language

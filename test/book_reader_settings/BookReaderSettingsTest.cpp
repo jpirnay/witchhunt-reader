@@ -117,14 +117,18 @@ bool onCard(const char*) { return true; }
 bool notOnCard(const char*) { return false; }
 
 // Adds a profile holding `values`, the default for `type`, and returns its id.
-int8_t addDefault(const ReadingProfile::DefaultFor::FileType type, const BookReaderOverrides& values) {
+int8_t addDefault(const ReadingProfile::DefaultFor& condition, const BookReaderOverrides& values) {
   ReadingProfiles profiles = ReadingProfiles::load();
   uint8_t id = 0;
   EXPECT_EQ(profiles.add("Default", values, id), ReadingProfiles::Change::Ok);
   ReadingProfile changed = *profiles.find(id);
-  changed.defaultFor.fileType = type;
+  changed.defaultFor = condition;
   EXPECT_EQ(profiles.update(changed), ReadingProfiles::Change::Ok);
   return static_cast<int8_t>(id);
+}
+
+int8_t addDefault(const ReadingProfile::DefaultFor::FileType type, const BookReaderOverrides& values) {
+  return addDefault(ReadingProfile::DefaultFor{type, "", false}, values);
 }
 
 BookReaderOverrides picking(const int8_t choice) {
@@ -500,6 +504,30 @@ TEST_F(BookReaderSettingsTest, APickedProfileBeatsTheDefaultAndOneThatIsGoneLeav
   const BookReaderSettings settings = resolveBookReaderSettings(picking(choice), profiles, kMarkdown, onCard);
   EXPECT_EQ(settings.profileId, fallback);
   EXPECT_EQ(settings.own.profileOverride, choice);
+}
+
+TEST_F(BookReaderSettingsTest, ADefaultForALanguageIsForItsBooksWithNothingPicked) {
+  const int8_t chinese = addDefault({FileType::Any, "zh", false}, only(Field::LineSpacing, 0));
+  const int8_t columns = addDefault({FileType::Any, "zh", true}, only(Field::VerticalText, 1));
+  const BookTraits book{BookFormat::Epub, "zh-Hant", true};
+
+  const BookReaderSettings settings = readBookReaderSettings(picking(-1), book, onCard);
+  EXPECT_EQ(settings.profileId, columns);
+  EXPECT_EQ(settings.traits.language, "zh-Hant");
+  EXPECT_TRUE(settings.traits.rightToLeft);
+  EXPECT_EQ(readBookReaderSettings(picking(-1), {BookFormat::Epub, "zh-Hant", false}, onCard).profileId, chinese);
+  EXPECT_EQ(readBookReaderSettings(picking(chinese), book, onCard).profileId, chinese) << "picked";
+
+  const BookReaderSettings none = readBookReaderSettings(picking(0), book, onCard);
+  EXPECT_EQ(none.profileId, 0);
+  EXPECT_EQ(none.traits.language, "zh-Hant") << "for the default, should the book go back to Automatic";
+  EXPECT_TRUE(none.traits.rightToLeft);
+
+  for (const BookTraits& other : {BookTraits{BookFormat::Epub, "ja", true}, BookTraits{BookFormat::Epub}}) {
+    const BookReaderSettings without = readBookReaderSettings(picking(-1), other, onCard);
+    EXPECT_EQ(without.profileId, 0) << other.language;
+    EXPECT_TRUE(sameLayout(without, ownOnly({}))) << other.language;
+  }
 }
 
 TEST_F(BookReaderSettingsTest, ADefaultsMissingCardFontCountsAsUnset) {

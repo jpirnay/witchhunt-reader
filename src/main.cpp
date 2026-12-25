@@ -1554,8 +1554,9 @@ void openUiBookFonts() {
   if (!FsHelpers::hasEpubExtension(APP_STATE.openEpubPath)) return;
   const char* path = APP_STATE.openEpubPath.c_str();
   std::string language;
-  if (BookMetadataCache::readLanguage(Epub::cachePathFor(path, "/.crosspoint"), language)) {
-    sdFontSystem.setReaderLanguage(language);
+  bool rightToLeft = false;
+  if (BookMetadataCache::readLanguage(Epub::cachePathFor(path, "/.crosspoint"), language, rightToLeft)) {
+    sdFontSystem.setReaderLanguage(language, rightToLeft);
   }
   EpubFonts fonts;
   if (!chooseEpubFonts(path, /*wait=*/false, /*opening=*/false, fonts)) return;

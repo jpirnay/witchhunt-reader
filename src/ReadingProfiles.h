@@ -15,6 +15,8 @@
 // What of a book decides which profile is its default.
 struct BookTraits {
   BookFormat format = BookFormat::Epub;
+  std::string language;      // the book's tag or its main part; "" for none, and for one that is not known yet
+  bool rightToLeft = false;  // what its spine says (page-progression-direction), not what its language does
 };
 
 // A named set of reading settings that many books share.
@@ -63,7 +65,8 @@ class ReadingProfiles {
   // What all() and find() give is good until the next change.
   std::span<const ReadingProfile> all() const { return profiles_; }
   const ReadingProfile* find(uint8_t id) const;
-  // The profile a book with `traits` takes when none is picked for it, else null.
+  // The profile a book with `traits` takes when none is picked for it, else null: of those whose whole condition holds,
+  // one for a file type before one for a language alone, then the one that says more.
   const ReadingProfile* defaultFor(const BookTraits& traits) const;
 
   // Each change writes the file, and is Ok only when it is on the card; otherwise the object stays as it was. A name

@@ -1608,8 +1608,8 @@ const std::string& Epub::getAuthorSort() const {
   return bookMetadataCache->coreMetadata.authorSort;
 }
 
-bool Epub::readCachedLanguage(std::string& language) const {
-  return BookMetadataCache::readLanguage(cachePath, language);
+bool Epub::readCachedLanguage(std::string& language, bool& rightToLeft) const {
+  return BookMetadataCache::readLanguage(cachePath, language, rightToLeft);
 }
 
 const std::string& Epub::getLanguage() const {

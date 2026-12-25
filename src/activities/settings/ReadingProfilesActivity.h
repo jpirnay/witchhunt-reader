@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "BookReaderSettings.h"
 #include "ListMessage.h"
@@ -44,6 +45,7 @@ class ReadingProfilesActivity final : public UiListActivity {
   BookReaderOverrides valuesFrom(const ReadingProfiles& writer) const;
   // Takes `next` as the list on show.
   void adopt(ReadingProfiles&& next);
+  void nameDefaults();
   // Shows what the file holds now.
   void reload();
   // Closes with `id` when the profile is on the card; otherwise says so and stays.
@@ -57,6 +59,7 @@ class ReadingProfilesActivity final : public UiListActivity {
   ReadingProfiles profiles_ = ReadingProfiles::load();
   ListMessage message_;
   freeink::ui::ListItem rowItems_[MAX_ROWS]{};
-  // "Default for ..." per file type, EPUB first: the rows point into them.
-  char defaultSubtitles_[3][64] = {};
+  // What each profile of the list is the default for, "" for nothing and in Save mode. Made with `profiles_`: the rows
+  // point into them.
+  std::string defaultTexts_[ReadingProfiles::kMaxProfiles];
 };

@@ -147,7 +147,7 @@ When a chapter is prepared for the first time, Witch Reader runs an OpenType GSU
 
 ### Top-Down / Vertical Formatting (`vertical-rl`)
 
-- **Automatic or manual vertical columns:** **Settings → Reader → Vertical Text** (*Automatic* by default; also toggleable per book in the reader menu) lays Chinese, Japanese, and Korean books out in vertical columns reading top-to-bottom, advancing right-to-left across the screen whenever the book's CSS or right-to-left page progression asks for it.
+- **Automatic or manual vertical columns:** **Settings → Reader → Vertical Text** (*Automatic* by default; also toggleable per book in the reader menu, and per language with a [reading profile](reading.md#defaults)) lays Chinese, Japanese, and Korean books out in vertical columns reading top-to-bottom, advancing right-to-left across the screen whenever the book's CSS or right-to-left page progression asks for it.
 - **Vertical typesetting details:** Places furigana/ruby and emphasis dots alongside their columns, rotates brackets, quotes, ellipses, and dashes, shifts small kana (`っ`, `ゃ`, `ッ`, `ァ`) and punctuation (`、`, `。`) into their vertical cell positions, and sets CSS `text-combine-upright` (*tate-chu-yoko*, such as upright `13` in `第13章`) horizontally across a single character cell while turning longer Latin words and years sideways.
 - **RTL navigation & vertical dictionary:** Pages turn right-to-left automatically, and in dictionary word selection **Up / Down** step down a column while **Left / Right** jump between columns.
 

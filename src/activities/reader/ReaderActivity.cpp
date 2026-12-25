@@ -871,12 +871,14 @@ void ReaderActivity::onEnter() {
     probedEpub->clearCacheIfContentChanged();
     firstOpenIndexing = probedEpub->needsFirstOpenIndexing();
   }
-  // The book's language picks the regional sibling of a Noto CJK reader font (SdCardFontSystem). book.bin holds it
-  // from the second open on; a first open learns it from the load below, and such a font waits for it there.
+  // The book's language picks the regional sibling of a Noto CJK reader font (SdCardFontSystem) and, with the direction
+  // of its spine, the reading profile that is its default (bookReaderSettings()). book.bin holds both from the second
+  // open on; a first open learns them from the load below, and such a font waits for it there.
   std::string cachedLanguage;
+  bool cachedRightToLeft = false;
   bool languagePending = false;
-  if (probedEpub && probedEpub->readCachedLanguage(cachedLanguage)) {
-    sdFontSystem.setReaderLanguage(cachedLanguage);
+  if (probedEpub && probedEpub->readCachedLanguage(cachedLanguage, cachedRightToLeft)) {
+    sdFontSystem.setReaderLanguage(cachedLanguage, cachedRightToLeft);
   } else if (probedEpub) {
     sdFontSystem.setReaderLanguagePending();
     languagePending = true;
@@ -1056,8 +1058,10 @@ void ReaderActivity::onEnter() {
       return;
     }
     // load() also applies the book's metadata sidecar, whose language book.bin does not keep.
-    const bool languageLearned = languagePending || epub->getLanguage() != cachedLanguage;
-    if (languageLearned) sdFontSystem.setReaderLanguage(epub->getLanguage());
+    const bool rightToLeft = epub->pageProgression() == PageProgression::Rtl;
+    const bool languageLearned =
+        languagePending || epub->getLanguage() != cachedLanguage || rightToLeft != cachedRightToLeft;
+    if (languageLearned) sdFontSystem.setReaderLanguage(epub->getLanguage(), rightToLeft);
     if (bookFontsPending || languageLearned) {
       RenderLock lock;  // as at the start of onEnter(): a font install draws its popup
       ensureSdFontLoadedForPath(initialBookPath.c_str(), /*waitForBookFonts=*/false);
