@@ -17,7 +17,7 @@
 //    a render pass starts after that pass, or once kNoRenderGraceMs pass without one (the press
 //    changed nothing on screen).
 //
-// A held press that failed (ButtonPressQueue::droppedPresses(): the press or its release was not taken
+// A press that failed (ButtonPressQueue::droppedPresses(): the press or its release was not taken
 // in) was not played as asked, so the wait that ends after it fails, however it ended: PressDropped
 // instead of Idle or TimedOut. One such answer covers every failure since the previous wait ended,
 // whether it came during the wait or before it. With no input left to follow then, the effect is
@@ -34,7 +34,7 @@ class IdleGate {
     const char* busy = nullptr;   // the device's own busy reason, nullptr when it looks idle
     bool effectHandled = true;    // the input path is done with the last effect
     uint32_t renderPasses = 0;    // render passes started so far
-    uint32_t droppedPresses = 0;  // held presses that failed so far
+    uint32_t droppedPresses = 0;  // presses that failed so far
   };
 
   // A command that should change the screen ran.

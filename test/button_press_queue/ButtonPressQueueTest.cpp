@@ -1,21 +1,25 @@
-// CMD:BTN:<name>:<ms>'s held presses (util/ButtonPressQueue.h) played against a model of the SDK's
+// CMD:BTN's presses (util/ButtonPressQueue.h) played against a model of the SDK's
 // InputManager debounce: a raw change commits once it has been stable for more than 5 ms at an
-// update. Each pass of the model loop runs one input update with the buttons held so far, OR'd with
+// update. Each pass of the model runs one input update with the buttons held so far, OR'd with
 // any real key down (the board-button hook ORs them the same way), then one step().
+// The tests at the end put the main loop beside it, with the classifier the firmware uses (util/PressGesture.h).
 // Ported with the queue from the CrossPoint port's serial test API (feat/serial-test-api).
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 #include "util/ButtonPressQueue.h"
 #include "util/IdleGate.h"
+#include "util/PressGesture.h"
 
 namespace {
 
 constexpr uint8_t BACK = 0;
 constexpr uint8_t CONFIRM = 1;
 constexpr uint8_t DOWN = 5;
-constexpr uint16_t SHORT_HOLD_MS = 60;
-constexpr uint16_t LONG_HOLD_MS = 1100;
+constexpr uint16_t SHORT_HOLD_MS = ButtonPressQueue::SHORT_HOLD_MS;
+constexpr uint16_t LONG_HOLD_MS = ButtonPressQueue::LONG_HOLD_MS;
 
 struct InputModel {
   uint8_t lastState = 0;
@@ -378,4 +382,107 @@ TEST(ButtonPressQueue, AnotherKeyDownDoesNotDelayAPress) {
   ASSERT_TRUE(loop.runUntilIdle());
   EXPECT_EQ(loop.presses[CONFIRM], 1);
   EXPECT_EQ(loop.queue.droppedPresses(), 0u);
+}
+
+namespace {
+
+// The queue as the firmware runs it: the input sampler steps it on its own task (HalGPIO::sampleOnce()) and dates the
+// edges it commits, and the main loop takes them in whenever it gets round to it.
+struct SampledKey {
+  ButtonPressQueue queue;
+  InputModel input;
+  PressGesture gesture;
+  uint32_t now = 1000;
+  uint32_t passMs = 10;
+  struct Edge {
+    bool pressed;
+    uint32_t atMs;
+  };
+  std::vector<Edge> edges;  // sampled, not yet taken in by the loop
+  std::vector<PressGesture::Kind> events;
+
+  void sample(const uint32_t forMs) {
+    for (const uint32_t end = now + forMs; now < end;) {
+      now += passMs;
+      input.update(now, queue.step(now, input.currentState));
+      if (input.pressedEvents) edges.push_back({true, now});
+      if (input.releasedEvents) edges.push_back({false, now});
+    }
+  }
+
+  void take(const PressGesture::Emit emit) {
+    if (emit.fired) events.push_back(emit.kind);
+  }
+
+  // One ButtonEventManager::update().
+  void loopPass(const PressGesture::DoublePolicy policy) {
+    for (const Edge& edge : edges) take(gesture.onEdge(edge.pressed, edge.atMs, policy));
+    edges.clear();
+    take(gesture.onTime(now, input.currentState != 0));
+  }
+};
+
+using Kind = PressGesture::Kind;
+using DoublePolicy = PressGesture::DoublePolicy;
+
+}  // namespace
+
+// The loop is away for 3 s right after it queued the tap (a chapter slice, an image decode). The key comes up on time
+// all the same, so the tap is no long press, and Power's hold timer (400 ms) never finds the key down.
+TEST(SampledPress, ATapStaysAShortPressWhileTheLoopStalls) {
+  SampledKey key;
+  ASSERT_TRUE(key.queue.push(CONFIRM, SHORT_HOLD_MS));
+  key.sample(3000);
+  EXPECT_TRUE(key.queue.idle());
+  ASSERT_EQ(key.edges.size(), 2u);
+  EXPECT_LT(key.edges[1].atMs - key.edges[0].atMs, 200u);
+  EXPECT_EQ(key.input.currentState, 0) << "still down when the loop is back";
+  key.loopPass(DoublePolicy::None);
+  EXPECT_EQ(key.events, std::vector<Kind>{Kind::Short});
+}
+
+TEST(SampledPress, ALongTapFiresOnceWhileTheKeyIsStillDown) {
+  SampledKey key;
+  ASSERT_TRUE(key.queue.push(CONFIRM, LONG_HOLD_MS));
+  bool firedMidHold = false;
+  for (int pass = 0; pass < 200; ++pass) {
+    key.sample(10);
+    const size_t before = key.events.size();
+    key.loopPass(DoublePolicy::None);
+    if (key.events.size() != before) firedMidHold = key.input.currentState != 0;
+  }
+  EXPECT_EQ(key.events, std::vector<Kind>{Kind::Long});
+  EXPECT_TRUE(firedMidHold);
+}
+
+TEST(SampledPress, ALongTapIsOneLongPressToAStalledLoop) {
+  SampledKey key;
+  ASSERT_TRUE(key.queue.push(CONFIRM, LONG_HOLD_MS));
+  key.sample(3000);
+  key.loopPass(DoublePolicy::None);
+  EXPECT_EQ(key.events, std::vector<Kind>{Kind::Long});
+}
+
+// CMD:BTN:<name>:DOUBLE: two taps, at the sampler's full cadence and at the one it rests at between presses.
+TEST(SampledPress, TwoTapsAreADoublePress) {
+  for (const uint32_t passMs : {10u, 20u}) {
+    SampledKey key;
+    key.passMs = passMs;
+    ASSERT_TRUE(key.queue.push(CONFIRM, SHORT_HOLD_MS));
+    ASSERT_TRUE(key.queue.push(CONFIRM, SHORT_HOLD_MS));
+    for (int pass = 0; pass < 100; ++pass) {
+      key.sample(passMs);
+      key.loopPass(DoublePolicy::WaitForDouble);
+    }
+    EXPECT_EQ(key.events, std::vector<Kind>{Kind::Double}) << passMs << " ms a pass";
+  }
+}
+
+TEST(SampledPress, TwoTapsOfAKeyWithoutADoubleActionAreTwoShortPresses) {
+  SampledKey key;
+  ASSERT_TRUE(key.queue.push(CONFIRM, SHORT_HOLD_MS));
+  ASSERT_TRUE(key.queue.push(CONFIRM, SHORT_HOLD_MS));
+  key.sample(3000);
+  key.loopPass(DoublePolicy::None);
+  EXPECT_EQ(key.events, (std::vector<Kind>{Kind::Short, Kind::Short}));
 }

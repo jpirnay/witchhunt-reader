@@ -303,13 +303,15 @@ class HalGPIO {
   void injectPress(uint8_t buttonIndex, bool longPress = false, uint32_t atMs = 0);
 
 #if defined(SERIAL_TEST_API) && SERIAL_TEST_API
-  // A key held down, for the serial CMD:BTN:<name>:<ms> (util/ButtonPressQueue.h steps it): the buttons
-  // in `mask` (1 << BTN_*) read as pressed until the next call. They enter through a button hook of their
+  // Keys held down, for the serial CMD:BTN (util/ButtonPressQueue.h plays them). `player` is called before every
+  // sampling pass, on the sampler's task, with the buttons committed as down so far; the buttons it returns
+  // (1 << BTN_*) read as pressed until its next call. They enter through a button hook of their
   // own beside the board's (InputManager::addButtonHook), OR'd into the raw state before the debounce, so
   // isPressed(), wasReleased(), getHeldTime() and ButtonEventManager take them as a key held that long. A
   // real key is OR'd in beside them: another button keeps its own edges, the same button merges into one
   // press.
-  void holdSyntheticButtons(uint8_t mask);
+  using SyntheticButtons = uint8_t (*)(uint32_t nowMs, uint8_t committed);
+  static void setSyntheticButtons(SyntheticButtons player);
 #endif
 
   // How far back an injected long press dates its press edge. Must stay above
@@ -325,8 +327,8 @@ class HalGPIO {
   void injectTouch(float nx, float ny);
   void injectLongTouch(float nx, float ny);
   void injectSwipe(float nx, float ny, float nxEnd, float nyEnd);
-  // True while something injected (a press or a touch above) has not yet been handed to the loop
-  // by update(). The serial CMD:IDLE uses it to know a press it sent has reached the screen.
+  // True while something injected (a press or a touch above), or a key's release, has not yet been handed
+  // to the loop by update(). The serial CMD:IDLE uses it to know a press it sent has reached the screen.
   bool injectedInputPending() const;
   bool isPressed(uint8_t buttonIndex) const;
   bool wasPressed(uint8_t buttonIndex) const;

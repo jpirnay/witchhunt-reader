@@ -4,20 +4,23 @@
 #include <cstdint>
 
 // Ported from the serial test API written for the CrossPoint fork (crosspoint-reader branch
-// feat/serial-test-api, c41fae970), where every CMD:BTN press goes this way. Here only the held form
-// does: CMD:BTN:<name>:<ms> (SerialTestApi.cpp).
+// feat/serial-test-api, c41fae970).
 //
 // Button presses queued by the serial CMD:BTN, played out one at a time as buttons held down. Kept
 // free of the device so the timing can be tested on the host.
 //
-// The caller samples once per main-loop pass: step() gets the buttons the input layer has committed
-// as down and returns the buttons to hold until the next sample (HalGPIO::holdSyntheticButtons()). A
+// The input sampler steps it, once per pass (HalGPIO::setSyntheticButtons()): step() gets the buttons
+// the input layer has committed as down and returns the buttons to hold until the next pass. A
 // press starts once its key reads up, is held until the input layer has committed it, then for its
 // hold time, then released; the next press starts once that release is committed. So each press goes
 // through the same debounce and hold timing as a real key, with a press edge of its own, however long
-// the loop passes take.
+// the passes take. Not from the main loop: a tap would then last as long as the loop's longest pass.
 class ButtonPressQueue {
  public:
+  // A tap: far below the shortest hold a screen acts on (350 ms).
+  static constexpr uint16_t SHORT_HOLD_MS = 60;
+  // Past the 1 s long press (ButtonEventManager::LONG_PRESS_MS), short of the 1.5 s holds.
+  static constexpr uint16_t LONG_HOLD_MS = 1100;
   static constexpr uint16_t MAX_HOLD_MS = 10000;
   // A press or release the input layer has not committed after this long, and this many samples, is
   // given up; so is a press whose key has not read up by then. The samples keep one stalled loop

@@ -57,8 +57,8 @@ be a script:
 - **AI-driven testing.** An agent can navigate the device closed-loop: take a screenshot, decide,
   press, check `STATE`, repeat. Everything replies in plain lines that are easy to parse.
 
-The commands go through the same routes the UI uses. A press is injected where a real key press
-enters the firmware, so the user's button mapping and long/double-press handling apply; a screen is
+The commands go through the same routes the UI uses. A press goes in where a real key press
+enters the firmware (release builds: a step later, see [Buttons](#buttons-btn)), so the user's button mapping and long/double-press handling apply; a screen is
 opened with the same navigation call the menus use; a setting is changed by the same code as the
 web settings page. A test therefore exercises the real code paths, not a back door.
 
@@ -149,7 +149,8 @@ line per setting, then `GET_END:<count>`), `CMD:FS:LS` (one line per entry, then
 `CMD:FS:GET` (the file goes in pieces, each acknowledged by the side that takes it).
 
 A reply means the command was **accepted**, not that its effect is finished: after `BTN_OK` the
-press is queued and the screen has not been redrawn yet. Use [`CMD:IDLE`](#waiting-idle) to wait for
+press is queued and the screen has not been redrawn yet. The device reads the next command once the
+press has reached the screen's code, so commands sent back to back keep their order. Use [`CMD:IDLE`](#waiting-idle) to wait for
 the effect before you look at the screen.
 
 A command counts as user activity, as a key press does: it restarts the auto-sleep countdown and
@@ -168,34 +169,37 @@ are outside quotes.
 CMD:BTN:<BACK|CONFIRM|LEFT|RIGHT|UP|DOWN|POWER>[:LONG|:DOUBLE|:<ms>]
 ```
 
-Reply: `BTN_OK`, or `BTN_ERROR:unknown button <name>` / `BTN_ERROR:bad press <text>`, and for a
-held press `BTN_ERROR:busy`.
+Reply: `BTN_OK`, or `BTN_ERROR:unknown button <name>` / `BTN_ERROR:bad press <text>` /
+`BTN_ERROR:busy`.
 
 - The names are the **physical keys**. The user's front-button remapping and the configured
   short/double/long actions apply as they would for a finger (on this X4, `POWER` is bound to the
   dictionary; check `CMD:GET:btnShortPower` first).
-- `:LONG` holds the key long enough to count as a long press (1.5 s, dated back, so the reply is
-  immediate).
-- `:DOUBLE` sends two taps 120 ms apart, inside the 300 ms double-press window. A key with no
-  double action reads them as two short presses, as it would from a finger. `POWER` and `:DOUBLE`
-  need the full API.
-- `POWER:LONG` puts the device to sleep, like holding the power key (see
+- Every press is **a key held down**: 60 ms for a plain `BTN`, 1.1 s for `:LONG`, two times 60 ms for
+  `:DOUBLE`, and `:<ms>` (1 to 10000) for as long as it says. It goes in where the board's buttons are
+  read, beside the board's own button hook and before the debounce, on every board, so `isPressed()`,
+  the release and the held time are a real key's. The input sampler plays it on its own task, so the
+  key comes up on time also while the main loop is busy.
+- `:LONG` fires mid-hold, at 1 s, as it does for a finger. `POWER:LONG` puts the device to sleep, and so
+  does any hold of `POWER` past the power-key duration (see
   [Power](#power-sleep-and-reboot) before you use it).
-- `:<ms>` (1 to 10000, full API only) **holds the key down** for that long. The other forms are a
-  press and a release handed over at once, so code that checks whether a key is still down across
-  loop passes never sees them held; this one goes in where the board's buttons are read, beside the
-  board's own button hook and before the debounce, on every board, so `isPressed()`, the release and the
-  held time are a real key's. A long press fires
-  mid-hold, at 1 s, as it does for a finger. Held presses queue (four at most) and play one after
-  the other, each starting once the last release has gone through; while one plays, a tap, `:LONG`
-  or `:DOUBLE` answers `BTN_ERROR:busy`, so wait with `CMD:IDLE` (its timeout longer than the hold).
-  A real key pressed meanwhile keeps its own press and release; the same key merges with the held
-  one into one press, and a held press of a key that is still down waits for it to come up, so it
-  gets a press of its own. `POWER` held past the power-key duration sleeps the device, as the key
-  does. A held press fails when the input layer does not take the press or its release in within a
-  second and four loop passes (a finger still on the key keeps the release out), or when its key is
+- `:DOUBLE` falls inside the 300 ms double-press window. A key with no
+  double action reads it as two short presses, as it would from a finger.
+- **The next command waits** until a plain press, `:LONG` or `:DOUBLE` has been played and taken in.
+  The reply comes at once, so the wait shows in the reply to the command after it.
+- `:<ms>` does not hold the next command back, so you can ask for `STATE` while the key is down. These
+  presses queue (four at most) and play one after the other, each starting once the last release has
+  gone through. While one plays, any other press answers `BTN_ERROR:busy`, so wait with `CMD:IDLE` (its
+  timeout longer than the hold).
+- A real key pressed meanwhile keeps its own press and release; the same key merges with the played
+  one into one press, and a press of a key that is still down waits for it to come up, so it
+  gets a press of its own.
+- A press fails when the input layer does not take it or its release in within a
+  second (a finger still on the key keeps the release out), or when its key is
   still down that long after the press is due. A failed press is counted in `STATE`'s `btn_dropped`,
   and the next `IDLE` answers `IDLE_ERROR:press dropped`.
+- **Release builds** have no `POWER`, `:DOUBLE` or `:<ms>`. There a press and its release are handed over at once,
+  above the debounce, and `:LONG` is dated back 1.5 s: code that checks whether a key is still down never sees it.
 
 ```
 > CMD:BTN:DOWN
@@ -287,7 +291,7 @@ Reply: one line, `STATE:` followed by `key=value` pairs.
 | `flow`, `progression`, `input_progression` | EPUB reader, with a section open | how the section on screen runs and which way its pages turn: `horizontal` or `vertical-rl`; `ltr` or `rtl`; `input_progression` is the direction the buttons, taps and bar use, which equals `progression` once the section's first build pass or page has been drawn (while a cold section's "Indexing" popup is up, about 1 s, it still holds the previous section's direction, or `ltr` in a book just opened) |
 | `bars`, `focus`, `tab`, `panel`, `row`, `starred` | EPUB reader, while the reader bars are open | `bars=live`; what has the key focus (`none`, `exit`, `star`, `tabs`, `prev`, `goto`, `next`, `layout`, `title`, `pull`, `push`, `list`, `light`); the tab it is on (`navigation`, `progress`, `layout`, `orientation`, `more`); the panel open above the tabs (`none`, `progress`, `layout`, `navigation`, `orientation`); with `focus=list`, the list row (0-based); `1` when the page on screen has a bookmark (`ReaderBarsController::appendDebugState`) |
 | `target`, `own`, `size`, `lines`, `margin`, `darkness`, `paragraphs`, `align`, `hyphens`, `bookstyle` | the reader bars' Layout panel | the control with the focus (an index), **This book only** (`1`/`0`), then the values the sheet shows in the settings' numbering: font size in points, the line-spacing step, the left and right margin in pixels, the text-darkness index, extra paragraph spacing, the paragraph-alignment index, hyphenation and Book style (each `1`/`0`) |
-| `btn_dropped` | when not 0 | held presses (`BTN:<key>:<ms>`) that failed: the press or its release was not taken in |
+| `btn_dropped` | when not 0 | presses (`BTN`, `KEY`) that failed: the press or its release was not taken in |
 | `heap`, `minheap`, `maxblock` | always | free heap, the lowest it has been since boot, and the largest free block, in bytes. `heap` and `minheap` count internal RAM only (`ESP.getFreeHeap()`, `ESP.getMinFreeHeap()`); a dip between two `STATE`s shows in `minheap` alone; on a PSRAM board `maxblock` is a PSRAM block |
 | `imaxblock` | PSRAM boards | the largest free block of internal RAM, the pool a Wi-Fi session narrows (`wifi_session::end()`) |
 
@@ -450,7 +454,7 @@ CMD:IDLE[:<timeout_ms>][:SCREEN]
 Reply, once the device is idle: `IDLE:<milliseconds waited>`. If it is not idle within the
 timeout (default 10000 ms, at most 600000): `IDLE_TIMEOUT:<what kept it busy>`.
 `IDLE_ERROR:...` for a malformed argument, and `IDLE_ERROR:busy` while another `IDLE` waits.
-`IDLE_ERROR:press dropped` replaces either answer when a held press (`BTN:<key>:<ms>`) failed since
+`IDLE_ERROR:press dropped` replaces either answer when a press (`BTN`, `KEY`) failed since
 the last `IDLE` answer, during the wait or before it: the press or its release was not taken in.
 
 `IDLE` follows the last command that should change the screen (`BTN`, `TOUCH`, `SWIPE`, `KEY`, `TAP`, an
@@ -512,7 +516,8 @@ that opens a screen) also starts a `:SCREEN` wait of its own, answered in the lo
 [INF] [SER] page complete: 913 ms after the press
 ```
 
-The time runs from when the device read the command to the first loop pass at which the screen had nothing left
+The time runs from when the device read the command (after a press the next command waits for: from when its
+release was taken in) to the first loop pass at which the screen had nothing left
 to do, without the 250 ms the wait then stays quiet (so the line itself comes 250 ms later). A render pass that
 follows the page without a gap counts with it, as it does for `IDLE:SCREEN`: after a page turn that is the
 pre-render of the next page (about 65 ms on the X3). A bench reads
@@ -1397,7 +1402,7 @@ The argument grammar is in `src/util/SerialCommandGrammar.*` so it can be tested
    (`NAME_OK...`) and `NAME_ERROR:<reason>` for every failure. Write only from the main loop
    (handlers and `service()` run there); code on other tasks records what it saw in a probe
    (`notePopup()` and friends) and `service()` reports it.
-4. Reuse the route the UI takes (an `ActivityManager::goTo*()`, `HalGPIO::injectPress()`, the
+4. Reuse the route the UI takes (an `ActivityManager::goTo*()`, `playTap()` for a key, the
    settings rows) rather than a shortcut, so a test exercises what users run.
 5. Keep it cheap: no heap held between commands, nothing on the hot path. Put it inside
    `#if SERIAL_TEST_API` so release builds do not carry it (see
