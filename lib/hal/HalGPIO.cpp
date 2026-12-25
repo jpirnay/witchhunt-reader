@@ -1091,7 +1091,11 @@ bool HalGPIO::wasTouchActivity() const { return false; }
 
 bool HalGPIO::powerPinActiveHigh() { return BoardConfig::ACTIVE.input.powerActiveHigh; }
 
+volatile uint32_t gTestPressAt = 0;
+volatile uint32_t gTestPressMs = 0;
 bool HalGPIO::powerPinPressed() {
+  if (gTestPressAt != 0 && static_cast<int32_t>(millis() - gTestPressAt) >= 0 && millis() - gTestPressAt < gTestPressMs)
+    return true;
   return digitalRead(InputManager::POWER_BUTTON_PIN) == (powerPinActiveHigh() ? HIGH : LOW);
 }
 

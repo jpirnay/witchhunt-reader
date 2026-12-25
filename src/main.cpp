@@ -754,6 +754,8 @@ static void onSleepStep(HalPowerManager::SleepStep step, unsigned long waitedMs,
 // which case any one of them wakes it. Relies on SETTINGS already having been loaded
 // via loadStartupFromNvs() — btnShortPower/btnDoublePower/btnLongPower are NVS-backed
 // specifically so this decision doesn't need the full settings file loaded from SD.
+extern volatile uint32_t gTestPressAt;
+extern volatile uint32_t gTestPressMs;
 static HalGPIO::WakeGestures wakeGestureFromSettings() {
   using BA = CrossPointSettings::BUTTON_ACTION;
   HalGPIO::WakeGestures gestures;
@@ -1026,6 +1028,16 @@ static bool deliverSleepPluginEvents() {
 // boot sends from them before any paint, and loads them itself.
 static void loadDeferredStores() {
   KOREADER_STORE.loadFromFile();
+  if (Storage.exists("/test/press.txt")) {
+    const String t = Storage.readFile("/test/press.txt");
+    char url[100] = "";
+    unsigned a = 0, b = 0;
+    if (sscanf(t.c_str(), "%u %u %99s", &a, &b, url) == 3) {
+      KOREADER_STORE.setCredentials("triage", "triage");
+      KOREADER_STORE.setServerUrl(url);
+      KOREADER_STORE.setSyncOnSleep(true);
+    }
+  }
 #if CROSSPOINT_KOREADER_AUTOSYNC
   WIFI_STORE.loadFromFile();
   AUTOSYNC_STATE.loadFromFile();
@@ -1159,6 +1171,15 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
 
   APP_STATE.saveToFile();
   BootDiag::markSleepStage(BootDiag::SleepStage::StatePersisted);
+  if (Storage.exists("/test/press.txt")) {
+    const String t = Storage.readFile("/test/press.txt");
+    unsigned a = 0, b = 0;
+    if (sscanf(t.c_str(), "%u %u", &a, &b) == 2 && a != 0) {
+      gTestPressMs = b;
+      gTestPressAt = millis() + a;
+      LOG_INF("TEST", "press at millis %lu for %u ms", static_cast<unsigned long>(gTestPressAt), b);
+    }
+  }
   bool keepRadioUp = false;
 #if CROSSPOINT_KOREADER_AUTOSYNC
   // Deiniting esp_wifi under a worker job's open socket crashes so let's drain first.

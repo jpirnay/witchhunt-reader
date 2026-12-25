@@ -553,7 +553,9 @@ void sleepWithClock(const bool stretches) {
     esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(seconds) * 1000000ULL);
   }
   HalClock::sealForDeepSleep();
-  esp_deep_sleep_start();
+  LOG_INF("TEST", "deep sleep would start now, millis=%lu", millis());
+  delay(300);
+  esp_restart();
 }
 }  // namespace
 
