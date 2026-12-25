@@ -1067,6 +1067,18 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
     std::unique_ptr<ZipFile::KnownEntries>& entries;
     ~PackageEntriesScope() { entries.reset(); }
   } packageEntriesScope{packageEntries_};
+  // Nor do the paths content.opf names outlive it: only the steps below read them, and the reader keeps this object as
+  // long as the book is open. After a first open they lay between what stays and split the free heap.
+  // From crosspoint-reader PR #4954.
+  struct PackagePathsScope {
+    Epub& epub;
+    ~PackagePathsScope() {
+      std::string().swap(epub.tocNcxItem);
+      std::string().swap(epub.tocNavItem);
+      std::string().swap(epub.pageMapItem);
+      std::vector<std::string>().swap(epub.cssFiles);
+    }
+  } packagePathsScope{*this};
   tocReliability = TocReliability::Unknown;
 
   // Initialize spine/TOC cache

@@ -22,6 +22,7 @@
 #include <string_view>
 #include <utility>
 
+#include "BoundedText.h"
 #include "CrossPointSettings.h"
 
 // All HTTPS runs over the wolfSSL-backed SecureNet stack (verified against the
@@ -343,8 +344,9 @@ bool HttpDownloader::fetchUrl(const std::string& url, std::string& outContent, c
   outContent.clear();  // start clean; the sink appends, so don't carry prior content
   Sink sink;
   sink.write = [&outContent](const uint8_t* data, size_t len) {
-    outContent.append(reinterpret_cast<const char*>(data), len);
-    return true;
+    if (BoundedText::append(outContent, data, len, MAX_TEXT_BYTES)) return true;
+    LOG_ERR("HTTP", "Answer too large to keep: %zu bytes, and %zu more", outContent.size(), len);
+    return false;
   };
   return runGetDispatch(url, username, password, sink, tls) == OK;
 }

@@ -49,7 +49,8 @@ using LargestFreeBlockFn = size_t (*)();
 
 // Downloads url into sink over http (a kept-alive connection is reused). File downloads (sink.rewind
 // set) over https are fetched in Range chunks when largestFreeBlock(), read once the connection is
-// up, is below http_range::STREAM_MIN_LARGEST_BLOCK; everything else streams as one response.
+// up, is below http_range::STREAM_MIN_LARGEST_BLOCK; everything else streams as one response. A file
+// whose stream breaks off goes on from there with Range requests.
 // Returns what SecureHttpClient::get() does: the HTTP status (200 for a complete chunked download)
 // or a negative SecureHttpError, or ERR_REWIND / ERR_RESOURCE_CHANGED.
 int downloadToSink(SecureHttpClient& http, const std::string& url, DownloadSink& sink, ChunkSession& session,
