@@ -134,7 +134,9 @@ suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossIn
 - **Memory:** where others run out, Witch Reader still works: on the X3 and X4 a chapter is laid out in an arena lent
   from the second framebuffer (on the S3 boards, in PSRAM), and hyphenation patterns come from packs on the SD card instead of the firmware image.
 - **Fonts:** the Font Manager downloads TrueType, OpenType and `.cpfont` families over Wi-Fi; a book's own fonts can be
-  used (Publisher Fonts); sizes up to 26 pt (in 1 pt steps for TrueType/OpenType).
+  used (Publisher Fonts); characters your font lacks are drawn from a Backup Font you choose, so a font you picked for
+  its letter shapes also works for books in more than one script; sizes up to 26 pt (in 1 pt steps for
+  TrueType/OpenType).
 - **Library:** Books, Recent, New and Authors tabs, as file names, details or a cover grid; a Home screen of widgets
   (the book you read, shortcuts, clock, calendar, your week, weather, pictures) that you arrange in the web interface,
   or a cover carousel;

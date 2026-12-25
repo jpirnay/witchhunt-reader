@@ -13,6 +13,7 @@ For previews of all 59 reading font families in the Font Manager catalog, see **
   - [Interface Languages](#interface-languages)
   - [Hyphenation Packs](#hyphenation-packs)
   - [Reading Fonts](#reading-fonts)
+  - [Backup Font: Characters Your Font Lacks](#backup-font-characters-your-font-lacks)
   - [Interface Packs (CJK Titles)](#interface-packs-cjk-titles)
 - [Text Shaping, RTL, CJK & Vertical Formatting](#text-shaping-rtl-cjk--vertical-formatting)
   - [Complex Script Shaping (Arabic, Indic, Burmese)](#complex-script-shaping-arabic-indic-burmese)
@@ -73,11 +74,37 @@ Some language support is not built into the firmware but downloaded from the **F
 - A book in Chinese, Japanese, Korean, an Indic language, Arabic, Persian, Urdu, Hebrew or Myanmar needs a font of its script. When the reader font you chose has none of its letters, the book uses an installed Noto family of the script by itself (see **[Supported Languages](#supported-languages)**).
 - **When none is installed**, opening the book asks, before the first page, whether to download the one it would use first: Noto Sans when your reader font's name contains "Sans", otherwise Noto Serif (NotoSerifDevanagari for a Hindi book in Serif, NotoNaskhArabic for an Arabic one). These families take 0.2–7.3 MB of the card. When the book's [hyphenation pack](#hyphenation-packs) is missing as well, the same question offers both. **Download** connects to Wi-Fi and installs it in the Font Manager; leaving the Font Manager brings you back to the book, now drawn in it. **No** is remembered for that script, for every book and both styles; the Font Manager still has the families.
 - Not asked when you chose a font for the book itself, or when the book's own fonts (**[Publisher Fonts](settings.md#fonts--font-manager)**) have its letters.
-- **Characters your font does not have:** With a reader font from the card, a character the font lacks is drawn in the built-in Noto Sans, at the same size, and everything else stays in your font. That covers accented Latin letters (Vietnamese included), Cyrillic, punctuation, superscripts and currency signs. The built-in font has no Greek, Hebrew, Arabic, Indic, Chinese, Japanese or Korean and hardly any symbols: for those, choose a **Backup Font**; without one they show as � or a similar character.
-- **Backup Font** (Settings → Reader → Reader Font): a font on the card that draws the characters your reading font lacks, for a book in your own font with words in another script. What it lacks too comes from the built-in Noto Sans, the default.
-  - Only TTF and OTF fonts can be chosen, such as the Font Manager's Noto Sans Hebrew, Arabic or Devanagari, or a TTF or OTF file you uploaded. You choose one font: the Noto font of a script has that script and Latin letters, not the other scripts.
-  - It works with a TTF, OTF or built-in reading font. A `.cpfont` reading font can only be used alone, so the setting has no effect with it, and its list says so.
-  - A book written in one of the languages above still takes the Noto family of its script for all of its text when your font has none of its letters.
+- A font that lacks only some of a book's characters stays the book's font: see **[Backup Font](#backup-font-characters-your-font-lacks)** below.
+
+### Backup Font: Characters Your Font Lacks
+
+A book can hold characters your reading font does not have: a Hebrew quotation, a Greek word, a maths sign. The reader draws only those from another font, at the same size and also in the middle of a line. Everything else stays in your reading font, so you can keep one you chose for its letter shapes, such as a dyslexia-friendly font, for books in more than one script.
+
+| Choosing the Backup Font | A page in OpenDyslexic with NotoSansHebrew as Backup Font |
+| :---: | :---: |
+| <img src="../images/settings/backup-font.png" width="200" height="347" alt="The Backup Font screen on a Murphy M3: a note that it draws the characters your reading font lacks and that only TTF and OTF fonts can be chosen, then the list Noto Sans, Bitter, NotoSansArabic and NotoSansHebrew."> | <img src="../images/settings/backup-font-page.png" width="352" height="140" alt="Part of a page on an Xteink X3: a heading and the word Hebrew in OpenDyslexic, followed by a Hebrew sentence in Noto Sans Hebrew, running right to left."> |
+
+Without any setup, characters missing from a font on the card come from the built-in Noto Sans. It has accented Latin letters (Vietnamese included), Cyrillic, punctuation, superscripts and currency signs. It has no Greek, Hebrew, Arabic, Indic, Chinese, Japanese, Korean or Burmese letters and hardly any symbols. For those, choose a font that has them:
+
+1. Put the font on the card: download it in the **[Font Manager](settings.md#fonts--font-manager)**, or add your own `.ttf` or `.otf` file with **Upload a font** in the [web interface](../webserver.md#8-font-manager).
+2. Choose it under **Settings → Reader → Reader Font → Backup Font**.
+
+| Missing characters | Fonts in the Font Manager |
+| --- | --- |
+| Hebrew | NotoSansHebrew, NotoSerifHebrew |
+| Arabic, Persian, Urdu | NotoSansArabic, NotoNaskhArabic |
+| Hindi, Marathi, Nepali, Sanskrit | NotoSansDevanagari, NotoSerifDevanagari |
+| Another Indic script, Burmese | The Noto Sans or Noto Serif family named after the script (Odia is NotoSansOriya) |
+| Japanese, Chinese, Korean | NotoSansJP, NotoSansSC (Simplified), NotoSansTC (Traditional), NotoSansKR, and the same in NotoSerif |
+| Greek, maths signs, arrows | None made for these: upload a `.ttf` or `.otf` font that has them |
+
+Good to know:
+
+- **One font for all books.** You choose one Backup Font, and most Noto families have one script and Latin letters. A book that lacks both Hebrew and Arabic needs a font with both. When your reading font is one from the card, the built-in Noto Sans still draws what the Backup Font lacks too. What no font has shows as � or a similar sign.
+- **Only `.ttf` and `.otf` fonts can be chosen**, and the reading font must be a `.ttf`, `.otf` or built-in one. A `.cpfont` reading font can only be used alone: the setting has no effect with it, and its screen says so.
+- **Your reading font is a `.cpfont`** (the Font Manager's OpenDyslexic is one)? Upload the `.ttf` or `.otf` files of the same font under a family name of their own, such as `OpenDyslexicOTF`, and choose that as your reading font.
+- **A whole book in another script** takes an installed Noto family of its script for all of its text when your font has none of its letters (see **[Reading Fonts](#reading-fonts)**), whatever the Backup Font is.
+- It works in EPUB, TXT and Markdown books. After you change it, each chapter is prepared once more when you open it; your place is kept.
 
 ### Interface Packs (CJK Titles)
 

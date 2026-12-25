@@ -10,7 +10,8 @@ sees and does on the device.
 > projects change quickly, so treat this as a picture of one day, not a guarantee. The boards, interface languages and
 > OPDS rows were checked again on 2026-12-15, for Witch Reader 2.58 and CrossPoint 2.1.0 (`67cd59b8e`). The row on
 > trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`, and the one on the chip sleeping
-> between page turns the same day, against `57c17e41b`.
+> between page turns the same day, against `57c17e41b`. The row on characters the reading font lacks was added on
+> 2026-12-25, against `bc9d22c67`.
 
 ## At a glance
 
@@ -80,6 +81,7 @@ and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and
 | --- | :---: | :---: |
 | Built-in reader fonts | ✅ Serif (made from Source Serif 4 Caption) and Noto Sans, 10–26 pt (20–26 pt enlarged from 18 pt) | ⚠️ Noto Sans, 12–18 pt; Noto Serif and OpenDyslexic as downloads |
 | Publisher fonts (the book's embedded fonts) | ✅ body text, accents or both | ❌ |
+| Characters the reading font lacks | ✅ drawn from a font you choose (Backup Font) or the built-in Noto Sans; a `.cpfont` font takes Noto Sans only | ⚠️ filled from Noto Sans when a downloadable font is built, not on the reader |
 | A book in another script picks a font of that script | ✅ uses an installed family, or offers to download one | ❌ choose the font by hand |
 
 **Both have:** font downloads on the device, `.cpfont` fonts from the SD card in the sizes they were

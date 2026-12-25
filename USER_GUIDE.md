@@ -15,6 +15,7 @@ Welcome to **Witch Reader**. The guide is split into focused chapters so you can
 | Customise the Home screen or Sleep screen | [Home Screen](docs/user-guide/home-and-library.md#home-screen) · [Sleep Screen](docs/user-guide/home-and-library.md#sleep-screen) |
 | Search inside a book, use bookmarks or footnotes | [Searching the Book](docs/user-guide/reading.md#searching-the-book) · [Bookmarks](docs/user-guide/reading.md#bookmarks) · [Footnotes](docs/user-guide/reading.md#footnotes--link-history) |
 | Open Adobe DRM protected library loans | [Protected Books](docs/user-guide/reading.md#protected-books) |
+| Keep my font for a book with characters it lacks | [Backup Font](docs/user-guide/languages-and-fonts.md#backup-font-characters-your-font-lacks) |
 | Read Arabic, Hebrew, Indic, Burmese or vertical CJK | [Languages, Scripts & Fonts](docs/user-guide/languages-and-fonts.md) · [Language & Hyphenation Packs](docs/user-guide/languages-and-fonts.md#language-hyphenation-font--interface-packs) |
 | Install an offline StarDict dictionary | [Dictionary Guide](docs/dictionary.md) |
 | Fix a bootloop, crash, emergency mode or missing language | [Troubleshooting & Recovery](docs/user-guide/troubleshooting-and-limitations.md#troubleshooting--recovery) · [Network Troubleshooting](docs/troubleshooting.md) |

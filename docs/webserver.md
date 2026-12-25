@@ -489,7 +489,9 @@ browser first (WOFF2 is not). It works without internet, so also in hotspot mode
 2. Check the **Family name** (letters, digits, `-` and `_`) and click **Upload**. Each style goes
    onto the card as `<family>-Regular.ttf`, `<family>-Bold.ttf` and so on, so uploading a style again
    replaces it.
-3. Choose the font on the reader as your reading font.
+3. Choose the font on the reader as your reading font, or as your
+   [Backup Font](user-guide/languages-and-fonts.md#backup-font-characters-your-font-lacks) for the characters your
+   reading font lacks.
 
 The reader checks every file before it goes in: one it cannot draw (a variable CFF2 font, or one
 without a Unicode character map) is refused, and so is a font collection (`.ttc`). A family that is
