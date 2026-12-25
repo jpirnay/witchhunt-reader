@@ -29,11 +29,10 @@ std::string cacheKind(const std::string& cacheDir) {
   return cacheDir.substr(slash + 1, underscore - slash - 1);
 }
 
-// A .txt and a .md share a kind of folder, but the Markdown reader cannot read the state of a .txt, which is the EPUB
-// reader's: the cache and the bookmarks go, the reading history stays. The other way round is what the old TXT reader
-// left too (TxtStateMigration).
-bool txtBecomesMarkdown(const std::string& oldPath, const std::string& newPath) {
-  return FsHelpers::hasTxtExtension(oldPath) && FsHelpers::hasMarkdownExtension(newPath);
+// A .txt and a .md share a kind of folder, but one is cut into chapters differently from the other, so a place in the
+// one means nothing in the other: the cache and the bookmarks go, the reading history stays.
+bool becomesAnotherText(const std::string& oldPath, const std::string& newPath) {
+  return Epub::formatOf(oldPath) != Epub::formatOf(newPath);
 }
 
 // One move at a time: the reader that has the book open closes it right after the move.
@@ -45,7 +44,7 @@ std::string pendingNewPath;
 std::string cacheDirFor(const std::string& path) {
   if (FsHelpers::hasEpubExtension(path)) return Epub(path, CACHE_ROOT).getCachePath();
   if (FsHelpers::hasXtcExtension(path)) return Xtc(path, CACHE_ROOT).getCachePath();
-  if (FsHelpers::hasTxtExtension(path) || FsHelpers::hasMarkdownExtension(path)) {
+  if (FsHelpers::hasTextBookExtension(path)) {
     return Txt(path, CACHE_ROOT).getCachePath();
   }
   return {};
@@ -73,7 +72,7 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
     LOG_ERR("BKR", "The key or licence of %s did not follow it to %s", oldPath.c_str(), newPath.c_str());
   }
 
-  const bool cacheIsOfNoUse = txtBecomesMarkdown(oldPath, newPath);
+  const bool cacheIsOfNoUse = becomesAnotherText(oldPath, newPath);
   if (cacheIsOfNoUse) GLOBAL_BOOKMARKS.removeBySourcePath(oldPath);
   if (Storage.exists(oldCache.c_str())) {
     // Whatever sits under the new path's key belonged to a book deleted from that path, or replaced there by this one.
