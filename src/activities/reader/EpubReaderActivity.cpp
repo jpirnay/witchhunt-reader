@@ -9405,8 +9405,11 @@ void EpubReaderActivity::openReaderMenu() {
   int totalPages = 0;
   ProgressPpb bookProgress;
   bool isCurrentPageStarred = false;
+  // The header names the chapter when the table of contents does.
+  std::string menuChapter;
   {
     RenderLock lock(*this);
+    menuChapter = chapterTitle();
     currentPage = section ? section->currentPage + 1 : 0;
     totalPages = section ? section->pageCount : 0;
     if (epub->getBookSize() > 0 && section && section->pageCount > 0) {
@@ -9438,8 +9441,6 @@ void EpubReaderActivity::openReaderMenu() {
           bookPublisherFontsOverride, bookVerticalAllowed_, !bookmarkStore.isEmpty(), isCurrentPageStarred,
           hasPrintedPages, epub->hasSyncPositions()),
       [this](const ActivityResult& result) {
-        // The header names the chapter when the table of contents does.
-        std::string menuChapter = chapterTitle();
         const auto& menu = std::get<MenuResult>(result.data);
         applyOrientation(menu.orientation);
         applyTextDarkness(menu.textDarkness);
