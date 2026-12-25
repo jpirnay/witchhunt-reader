@@ -1,5 +1,6 @@
 add_executable(ButtonPressQueueTest
   ButtonPressQueueTest.cpp
+  ${REPO_ROOT}/src/util/PressGesture.cpp
 )
 
 target_include_directories(ButtonPressQueueTest PRIVATE

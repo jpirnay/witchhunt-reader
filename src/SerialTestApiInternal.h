@@ -14,7 +14,6 @@
 #include <string_view>
 
 #include "SerialTestApi.h"
-#include "util/ButtonPressQueue.h"
 
 namespace SerialTestApi {
 
@@ -61,8 +60,13 @@ void noteEffect(Effect kind);
 
 extern GfxRenderer* testRenderer;  // null until begin()
 
-// CMD:BTN:<name>:<ms>'s presses, held down through HalGPIO::holdSyntheticButtons() and stepped by service().
-extern ButtonPressQueue heldPresses;
+// Every press a command sends goes in below the debounce, as a key held down for holdMs (util/ButtonPressQueue.h).
+// Both note the effect CMD:IDLE follows, and are false, with nothing queued, for a press they cannot take.
+// A tap, or two for a double press: the next command waits until the loop has it (readyForCommand()), so none
+// overtakes it. Refused while a press plays.
+bool playTap(uint8_t button, uint16_t holdMs, uint8_t times = 1);
+// A key held behind those already queued, while commands go on. Refused when the queue is full.
+bool playHold(uint8_t button, uint16_t holdMs);
 
 // CMD:LSLEEP's test, stepped by service().
 namespace lightsleeptest {

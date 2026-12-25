@@ -34,6 +34,7 @@
 #include "ButtonEventManager.h"
 #include "CjkUiFonts.h"
 #include "SdCardFontGlobals.h"
+#include "util/ButtonPressQueue.h"
 #include "util/IdleGate.h"
 #endif
 
@@ -129,9 +130,47 @@ void splitHead(const std::string_view text, std::string_view& head, std::string_
 
 #if SERIAL_TEST_API
 GfxRenderer* testRenderer = nullptr;
-ButtonPressQueue heldPresses;
 
 namespace {
+
+// BTN's and KEY's presses. The loop task queues them and the input sampler plays them, so a key comes up on time
+// also while a loop pass stalls.
+ButtonPressQueue presses;
+portMUX_TYPE pressMux = portMUX_INITIALIZER_UNLOCKED;
+bool tapUnderway = false;  // a tap was queued that the loop has not taken in; the loop task's own
+
+uint8_t playPresses(const uint32_t nowMs, const uint8_t committed) {
+  portENTER_CRITICAL(&pressMux);
+  const uint8_t held = presses.step(nowMs, committed);
+  portEXIT_CRITICAL(&pressMux);
+  return held;
+}
+
+bool queuePresses(const uint8_t button, const uint16_t holdMs, const uint8_t times) {
+  portENTER_CRITICAL(&pressMux);
+  const bool room = presses.freeSlots() >= times;
+  for (uint8_t i = 0; room && i < times; ++i) presses.push(button, holdMs);
+  portEXIT_CRITICAL(&pressMux);
+  return room;
+}
+
+bool pressesPlaying() {
+  portENTER_CRITICAL(&pressMux);
+  const bool playing = !presses.idle();
+  portEXIT_CRITICAL(&pressMux);
+  return playing;
+}
+
+uint32_t droppedPresses() {
+  portENTER_CRITICAL(&pressMux);
+  const uint32_t dropped = presses.droppedPresses();
+  portEXIT_CRITICAL(&pressMux);
+  return dropped;
+}
+
+// The loop has every press played so far, its release too. In this order: the sampler latches a release before it
+// steps the queue to idle.
+bool pressesTakenIn() { return !pressesPlaying() && !gpio.injectedInputPending(); }
 
 // ---- Probes ---------------------------------------------------------------------------------
 
@@ -239,11 +278,17 @@ constexpr uint32_t kPageStampTimeoutMs = 60000;
 bool effectHandled() {
   switch (effect) {
     case Effect::Input:
-      return heldPresses.idle() && !gpio.injectedInputPending() && !globalButtonEvents().isMidGesture();
+      return pressesTakenIn() && !globalButtonEvents().isMidGesture();
     case Effect::Screen:
       return activityManager.activityChangeCount() != effectActivityBase;
   }
   return true;
+}
+
+void startPageStamp() {
+  pageGate = IdleGate();
+  pageGate.noteEffect();
+  (void)pageGate.begin(millis(), kPageStampTimeoutMs);  // a gate just made is not waiting
 }
 
 }  // namespace
@@ -252,9 +297,20 @@ void noteEffect(const Effect kind) {
   effect = kind;
   effectActivityBase = activityManager.activityChangeCount();
   idleGate.noteEffect();
-  pageGate = IdleGate();
-  pageGate.noteEffect();
-  (void)pageGate.begin(millis(), kPageStampTimeoutMs);  // a gate just made is not waiting
+  startPageStamp();
+}
+
+bool playTap(const uint8_t button, const uint16_t holdMs, const uint8_t times) {
+  if (pressesPlaying() || !queuePresses(button, holdMs, times)) return false;
+  tapUnderway = true;
+  noteEffect(Effect::Input);
+  return true;
+}
+
+bool playHold(const uint8_t button, const uint16_t holdMs) {
+  if (!queuePresses(button, holdMs, 1)) return false;
+  noteEffect(Effect::Input);
+  return true;
 }
 
 #endif  // SERIAL_TEST_API
@@ -316,9 +372,9 @@ void cmdState(std::string_view /*arg*/) {
   }
   // The TrueType family behind the UI faces (CjkUiFonts::setReaderFont), when one is.
   if (CjkUiFonts::hasReaderFont()) appendField(state, "ui_font", sdFontSystem.loadedFamily().c_str());
-  // Held presses that failed, the press or its release not taken in (ButtonPressQueue): only when there were any.
-  if (heldPresses.droppedPresses() != 0) {
-    appendField(state, "btn_dropped", static_cast<long>(heldPresses.droppedPresses()));
+  // Presses that failed, the press or its release not taken in (ButtonPressQueue): only when there were any.
+  if (const uint32_t dropped = droppedPresses(); dropped != 0) {
+    appendField(state, "btn_dropped", static_cast<long>(dropped));
   }
   appendField(state, "heap", static_cast<long>(ESP.getFreeHeap()));
   // As PR #4111's STATE (minfree=): a dip between two STATEs shows here alone.
@@ -500,14 +556,12 @@ void serviceEvents() {
   }
 }
 
-// Plays CMD:BTN:<name>:<ms>'s presses, against the buttons this pass's input snapshot shows down.
-void serviceHeldPresses() {
-  if (heldPresses.idle()) return;  // its last step released everything
-  uint8_t committed = 0;
-  for (uint8_t i = 0; i <= HalGPIO::BTN_POWER; ++i) {
-    if (gpio.isPressed(i)) committed |= static_cast<uint8_t>(1u << i);
-  }
-  gpio.holdSyntheticButtons(heldPresses.step(millis(), committed));
+// The loop has the tap: the next command may come. The page stamp counts from here, as it did when a tap reached the
+// loop whole, not from the command, which came a hold and two debounces earlier.
+void serviceTap() {
+  if (!tapUnderway || !pressesTakenIn()) return;
+  tapUnderway = false;
+  if (effect == Effect::Input) startPageStamp();
 }
 
 void serviceIdle() {
@@ -528,7 +582,7 @@ void serviceIdle() {
   }
   if (!idleGate.active()) return;
   sample.busy = activityManager.busyReason(/*includeBackground=*/idleGate.waiting() && !idleScreenOnly);
-  sample.droppedPresses = heldPresses.droppedPresses();
+  sample.droppedPresses = droppedPresses();
   switch (idleGate.step(sample)) {
     case IdleGate::Verdict::Waiting:
       break;
@@ -608,16 +662,21 @@ void sendScreenshot(const uint8_t* frame, const uint32_t size, const int width, 
 }
 
 #if SERIAL_TEST_API
-void begin(GfxRenderer& renderer) { testRenderer = &renderer; }
+void begin(GfxRenderer& renderer) {
+  testRenderer = &renderer;
+  HalGPIO::setSyntheticButtons(&playPresses);
+}
 
 void service() {
   lightsleeptest::service();
-  serviceHeldPresses();
+  serviceTap();
   serviceEvents();
   serviceIdle();
 }
 
 bool commandPending() { return idleGate.active() || lightsleeptest::keepsAwake(); }
+
+bool readyForCommand() { return !tapUnderway; }
 
 void notePopup(const char* text) { noteText(popupProbe, -1, text); }
 

@@ -132,11 +132,12 @@ HalGPIO::DeviceType detectDeviceTypeWithFingerprint() {
 }
 
 #if defined(SERIAL_TEST_API) && SERIAL_TEST_API
-// The buttons the serial test API holds down (holdSyntheticButtons()). Written by the loop task, read
-// on the sampler task inside inputMgr.update() through the SDK's button hooks.
-std::atomic<uint8_t> syntheticButtons{0};
+// The serial test API's keys (setSyntheticButtons()): sampleOnce() asks the player once per pass, and the SDK
+// reads what it answered through its button hooks, inside inputMgr.update().
+std::atomic<HalGPIO::SyntheticButtons> syntheticPlayer{nullptr};
+uint8_t syntheticButtons = 0;
 
-uint8_t syntheticButtonHook() { return syntheticButtons.load(std::memory_order_relaxed); }
+uint8_t syntheticButtonHook() { return syntheticButtons; }
 #endif
 
 // Whether the sampler may slow down while no key is pressed. On a resistor ladder every pass reads the buttons with
@@ -182,10 +183,10 @@ void HalGPIO::begin() {
   inputMgr.begin();
 
 #if defined(SERIAL_TEST_API) && SERIAL_TEST_API
-  // Beside the board's own hook (the T5S3's expander button), not in its place. Without a free slot the held
+  // Beside the board's own hook (the T5S3's expander button), not in its place. Without a free slot the
   // presses are never committed, and the serial queue gives them up and counts them (STATE's btn_dropped).
   if (!InputManager::addButtonHook(&syntheticButtonHook)) {
-    LOG_ERR("HW", "No button hook slot left for the serial test API's held keys");
+    LOG_ERR("HW", "No button hook slot left for the serial test API's keys");
   }
 #endif
 
@@ -269,7 +270,7 @@ void HalGPIO::pushEdgeLocked(uint8_t button, bool pressed, uint32_t timeMs) {
 
 bool HalGPIO::injectedInputPending() const {
   portENTER_CRITICAL_SAFE(const_cast<portMUX_TYPE*>(&inputMux_));
-  const bool pending = deliveredInputs_ != injectedInputs_;
+  const bool pending = deliveredInputs_ != injectedInputs_ || accumReleased_ != 0;
   portEXIT_CRITICAL_SAFE(const_cast<portMUX_TYPE*>(&inputMux_));
   return pending;
 }
@@ -391,6 +392,12 @@ static const char* buttonTraceName(uint8_t idx) {
 #endif
 
 void HalGPIO::sampleOnce() {
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+  // Unlocked: only this function writes liveState_.
+  if (const SyntheticButtons player = syntheticPlayer.load(std::memory_order_acquire)) {
+    syntheticButtons = player(millis(), liveState_);
+  }
+#endif
   {
     // On a touch board inputMgr.update() runs serviceTouch(), i.e. a GT911 I2C
     // transaction, and this runs on the btnsample task while HalClock and the
@@ -837,7 +844,9 @@ void HalGPIO::injectPress(const uint8_t buttonIndex, const bool longPress, const
 }
 
 #if defined(SERIAL_TEST_API) && SERIAL_TEST_API
-void HalGPIO::holdSyntheticButtons(const uint8_t mask) { syntheticButtons.store(mask, std::memory_order_relaxed); }
+void HalGPIO::setSyntheticButtons(const SyntheticButtons player) {
+  syntheticPlayer.store(player, std::memory_order_release);
+}
 #endif
 
 #if FREEINK_CAP_TOUCH

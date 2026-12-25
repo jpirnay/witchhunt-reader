@@ -86,57 +86,31 @@ void cmdButton(const std::string_view arg) {
   for (const NamedButton& button : kButtons) {
     if (name != button.name) continue;
 #if SERIAL_TEST_API
-    // A held press plays out over its hold; a tap now would reach the screen before it ends.
-    if (kind != PressKind::Hold && !heldPresses.idle()) {
-      reply("BTN_ERROR:busy");
-      return;
-    }
-#endif
+    bool played = false;
     switch (kind) {
       case PressKind::Short:
-        gpio.injectPress(button.index);
+        played = playTap(button.index, ButtonPressQueue::SHORT_HOLD_MS);
         break;
       case PressKind::Long:
-#if SERIAL_TEST_API
-        if (button.index == HalGPIO::BTN_POWER) {
-          // Holding power sleeps the device, and that is main.cpp's hold timer reading the live
-          // pin, which an injected press never reaches. Do what the hold does.
-          powerRequest = PowerRequest::Sleep;
-          reply("BTN_OK");
-          return;
-        }
-#endif
-        gpio.injectPress(button.index, /*longPress=*/true);
+        // On Power this sleeps the device: main.cpp's hold timer sees the key as it would a finger's.
+        played = playTap(button.index, ButtonPressQueue::LONG_HOLD_MS);
         break;
-      case PressKind::Double: {
-#if SERIAL_TEST_API
-        // Two taps inside ButtonEventManager::DOUBLE_WINDOW_MS (300 ms), dated apart so the
-        // classifier sees two presses. A button with no double action configured takes them as two
-        // short presses, as it would from a finger.
-        constexpr uint32_t kTapGapMs = 120;
-        const uint32_t now = millis();
-        gpio.injectPress(button.index, false, now > kTapGapMs ? now - kTapGapMs : 0);
-        gpio.injectPress(button.index, false, now);
+      case PressKind::Double:
+        played = playTap(button.index, ButtonPressQueue::SHORT_HOLD_MS, /*times=*/2);
         break;
-#else
-        reply("BTN_ERROR:bad press ", arg);
-        return;
-#endif
-      }
       case PressKind::Hold:
-#if SERIAL_TEST_API
-        if (!heldPresses.push(button.index, static_cast<uint16_t>(holdMs))) {
-          reply("BTN_ERROR:busy");
-          return;
-        }
+        played = playHold(button.index, static_cast<uint16_t>(holdMs));
         break;
-#else
-        reply("BTN_ERROR:bad press ", arg);
-        return;
-#endif
     }
-    noteEffect(Effect::Input);
+    reply(played ? "BTN_OK" : "BTN_ERROR:busy");
+#else
+    if (kind != PressKind::Short && kind != PressKind::Long) {
+      reply("BTN_ERROR:bad press ", arg);
+      return;
+    }
+    gpio.injectPress(button.index, /*longPress=*/kind == PressKind::Long);
     reply("BTN_OK");
+#endif
     return;
   }
   reply("BTN_ERROR:unknown button ", name);
@@ -718,11 +692,6 @@ void cmdKey(const std::string_view arg) {
     replyBench("KEY", "unknown key", arg);
     return;
   }
-  // A held press plays out over its hold; a press now would reach the screen before it ends.
-  if (!heldPresses.idle()) {
-    replyBench("KEY", "busy");
-    return;
-  }
   using Button = MappedInputManager::Button;
   Button button = Button::Confirm;
   switch (key) {
@@ -744,9 +713,7 @@ void cmdKey(const std::string_view arg) {
       replyBench("KEY");
       return;
   }
-  mappedInputManager.injectRawPress(mappedInputManager.rawIndex(button));
-  noteEffect(Effect::Input);
-  replyBench("KEY");
+  replyBench("KEY", playTap(mappedInputManager.rawIndex(button), ButtonPressQueue::SHORT_HOLD_MS) ? nullptr : "busy");
 }
 
 // CMD:TAP <fx> <fy> [<ms>]: a touch at fractions 0..1 of the screen as it is shown, from its top left. A finger held

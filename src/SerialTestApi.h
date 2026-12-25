@@ -8,7 +8,8 @@
 // line with a stable prefix. docs/serial-test-api.md is the reference for every command, its
 // replies and its use; tools/devctl.py is a host driver.
 //
-// The commands go through the same routes the UI does: a press is HalGPIO::injectPress, an
+// The commands go through the same routes the UI does: a press is a key held down below the debounce
+// (util/ButtonPressQueue.h; HalGPIO::injectPress without the full set), an
 // activity is an ActivityManager::goTo*(), a setting is the row the web settings API writes. The
 // argument grammar lives in util/SerialCommandGrammar so it can be tested on the host.
 //
@@ -57,6 +58,8 @@ std::string takeSleepScreenBook();
 // (IdleGate::active()). main.cpp counts that as user activity too, so a device under test neither
 // sleeps nor drops to its idle clock while a command is under way.
 bool commandPending();
+// False while a tap sent by the last command has yet to reach the loop: main.cpp reads no further line until then.
+bool readyForCommand();
 
 // Probes the UI calls from whichever task draws. Each copies a few bytes into a fixed slot (no
 // heap) for CMD:STATE and the EVT: lines to report later.
@@ -105,6 +108,7 @@ inline void begin(GfxRenderer&) {}
 inline void service() {}
 inline PowerRequest takePowerRequest() { return PowerRequest::None; }
 inline bool commandPending() { return false; }
+inline bool readyForCommand() { return true; }
 inline void notePopup(const char*) {}
 inline void notePopupContinued() {}
 inline void noteSelection(int, const char*) {}

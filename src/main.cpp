@@ -2633,13 +2633,13 @@ void loop() {
   // file-transfer activity): it drives a binary protocol on logSerial and this
   // line reader would otherwise steal bytes from its stream.
   // Only what has arrived is read; a line still on its way is finished on a later pass
-  // (SerialLineBuffer says why). One line per pass, as before: a script's next command waits for
-  // the loop to act on this one.
+  // (SerialLineBuffer says why). One line per pass, and none while a tap the last one sent still plays: a
+  // script's next command waits for the loop to act on this one.
   static SerialLineBuffer serialLine;
   bool serialLineComplete = false;
   if (activityManager.currentOwnsSerialInput()) {
     serialLine.reset();
-  } else {
+  } else if (SerialTestApi::readyForCommand()) {
     while (!serialLineComplete && logSerial.available() > 0) {
       serialLineComplete = serialLine.feed(static_cast<char>(logSerial.read()));
     }
