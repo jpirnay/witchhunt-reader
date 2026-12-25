@@ -18,6 +18,10 @@ uint32_t openStamp(const std::string& path);
 // taken. True when they changed. The stamp stays stale when the book does not load, so the next look tries again.
 bool refreshFromSidecar(RecentBook& book);
 
+// Whether the EPUB reader reads the file at `path`: an EPUB, TXT or Markdown file. Only those books have reader
+// settings of their own.
+bool isBookOfEpubReader(const std::string& path);
+
 // Where an EPUB keeps its own reader settings (its cache folder); "" for any other book, which has none.
 std::string overridesCacheDir(const std::string& path);
 

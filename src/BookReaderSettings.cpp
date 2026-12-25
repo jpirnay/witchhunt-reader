@@ -107,11 +107,14 @@ uint8_t BookReaderSettings::baseFontFamily() const {
 }
 
 BookReaderSettings resolveBookReaderSettings(BookReaderOverrides own, const ReadingProfiles& profiles,
-                                             bool (*familyOnCard)(const char*)) {
+                                             const BookTraits& traits, bool (*familyOnCard)(const char*)) {
   BookReaderSettings settings;
   settings.own = std::move(own);
-  if (settings.own.profileOverride <= 0) return settings;
-  const ReadingProfile* picked = profiles.find(static_cast<uint8_t>(settings.own.profileOverride));
+  settings.traits = traits;
+  const int8_t choice = settings.own.profileOverride;
+  if (choice == 0) return settings;
+  const ReadingProfile* picked = choice > 0 ? profiles.find(static_cast<uint8_t>(choice)) : nullptr;
+  if (picked == nullptr) picked = profiles.defaultFor(traits);
   if (picked == nullptr) return settings;
   settings.profileId = picked->id;
   settings.profileName = picked->name;
@@ -119,6 +122,24 @@ BookReaderSettings resolveBookReaderSettings(BookReaderOverrides own, const Read
   std::string& card = settings.profile.sdFontFamilyOverride;
   if (familyOnCard != nullptr && !card.empty() && !familyOnCard(card.c_str())) card.clear();
   return settings;
+}
+
+BookReaderSettings withoutProfile(BookReaderSettings settings) {
+  settings.profile = {};
+  settings.profileId = 0;
+  settings.profileName.clear();
+  return settings;
+}
+
+BookReaderSettings readBookReaderSettings(BookReaderOverrides own, const BookTraits& traits,
+                                          bool (*familyOnCard)(const char*)) {
+  if (!ReadingProfiles::neededFor(own.profileOverride, traits.format)) {
+    BookReaderSettings settings;
+    settings.own = std::move(own);
+    settings.traits = traits;
+    return settings;
+  }
+  return resolveBookReaderSettings(std::move(own), ReadingProfiles::load(), traits, familyOnCard);
 }
 
 namespace {

@@ -104,6 +104,19 @@ bool readRecord(std::string_view bytes, ReadingProfile& out) {
   return true;
 }
 
+ReadingProfile::DefaultFor::FileType fileTypeOf(const BookFormat format) {
+  using FileType = ReadingProfile::DefaultFor::FileType;
+  switch (format) {
+    case BookFormat::Txt:
+      return FileType::Txt;
+    case BookFormat::Markdown:
+      return FileType::Markdown;
+    case BookFormat::Epub:
+      break;
+  }
+  return FileType::Epub;
+}
+
 // Whether the heap can hold `count` profiles: one block for the vector, and from the same heap each record's small
 // strings on top of it.
 bool heapHoldsProfiles(const size_t count) {
@@ -148,19 +161,49 @@ bool writeFile(const std::vector<ReadingProfile>& profiles, const uint8_t nextId
 
 ReadingProfiles ReadingProfiles::load() {
   ReadingProfiles result;
+  result.read();
+  // A file that was not read says nothing about it. Nor does one that was not found by a card that does not answer:
+  // exists() says "not there" for that too, so the folder has to be seen.
+  const bool noFile = result.fileMissing_ && result.asideMissing_;
+  if (!result.locked_ && (!noFile || Storage.exists(READING_PROFILES_DIR))) result.noteDefaults();
+  return result;
+}
+
+bool ReadingProfiles::neededFor(const int8_t choice, const BookFormat format) {
+  if (choice > 0) return true;
+  if (choice == 0) return false;
+  const uint8_t known = knownDefaults_.load(std::memory_order_relaxed);
+  return (known & kDefaultsKnown) == 0 || (known & (1U << static_cast<uint8_t>(fileTypeOf(format)))) != 0;
+}
+
+void ReadingProfiles::noteDefaults() const {
+  using FileType = ReadingProfile::DefaultFor::FileType;
+  constexpr uint8_t kAllTypes = 1U << static_cast<uint8_t>(FileType::Epub) | 1U << static_cast<uint8_t>(FileType::Txt) |
+                                1U << static_cast<uint8_t>(FileType::Markdown);
+  uint8_t known = kDefaultsKnown;
+  for (const ReadingProfile& profile : profiles_) {
+    if (!profile.defaultFor.any()) continue;
+    // With a language alone it is for every file type.
+    const FileType type = profile.defaultFor.fileType;
+    known |= type == FileType::Any ? kAllTypes : static_cast<uint8_t>(1U << static_cast<uint8_t>(type));
+  }
+  knownDefaults_.store(known, std::memory_order_relaxed);
+}
+
+void ReadingProfiles::read() {
   std::string path = kPath;
   if (!Storage.exists(path.c_str())) {
-    result.fileMissing_ = true;
+    fileMissing_ = true;
     // A replace cut short between its two renames leaves only the old file (FileReplace::replace).
     path += FileReplace::kAsideSuffix;
     if (!Storage.exists(path.c_str())) {
-      result.asideMissing_ = true;
-      return result;
+      asideMissing_ = true;
+      return;
     }
   }
-  const auto leaveAlone = [&result, &path]([[maybe_unused]] const char* why) {
+  const auto leaveAlone = [this, &path]([[maybe_unused]] const char* why) {
     LOG_ERR("RPR", "Not reading %s, and not writing it: %s", path.c_str(), why);
-    result.locked_ = true;
+    locked_ = true;
   };
 
   // Not Storage.readFileToString(): it fails alike for an empty file, which may be replaced, and a failed read.
@@ -169,47 +212,47 @@ ReadingProfiles ReadingProfiles::load() {
     HalFile file;
     if (!Storage.openFileForRead("RPR", path, file) || file.isDirectory()) {
       leaveAlone("it cannot be opened");
-      return result;
+      return;
     }
     const size_t size = file.fileSize();
     if (size > kMaxFileBytes) {
       leaveAlone("it is too large");
-      return result;
+      return;
     }
     if (!heapHasBlockFor(size + 1)) {
       leaveAlone("no memory");
-      return result;
+      return;
     }
     bytes.resize(size);
     if (size > 0 && file.read(bytes.data(), size) != static_cast<int>(size)) {
       leaveAlone("the read failed");
-      return result;
+      return;
     }
   }
 
   if (bytes.size() < 3 || bytes[0] != kMagic[0] || bytes[1] != kMagic[1]) {
     LOG_ERR("RPR", "%s is not a profiles file", path.c_str());
-    return result;
+    return;
   }
   if (static_cast<uint8_t>(bytes[2]) != kFormatVersion) {
     leaveAlone("another format version");
-    return result;
+    return;
   }
   if (bytes.size() < kHeaderBytes) {
     LOG_ERR("RPR", "%s is cut short", path.c_str());
-    return result;
+    return;
   }
   const size_t count = static_cast<uint8_t>(bytes[4]);
   if (count > kMaxProfiles) {
     leaveAlone("more profiles than this firmware holds");
-    return result;
+    return;
   }
   if (!heapHoldsProfiles(count)) {
     leaveAlone("no memory");
-    return result;
+    return;
   }
-  result.nextId_ = static_cast<uint8_t>(bytes[3]);
-  result.profiles_.reserve(count);
+  nextId_ = static_cast<uint8_t>(bytes[3]);
+  profiles_.reserve(count);
 
   std::string_view rest = std::string_view(bytes).substr(kHeaderBytes);
   for (size_t i = 0; i < count; ++i) {
@@ -223,19 +266,27 @@ ReadingProfiles ReadingProfiles::load() {
       break;
     }
     ReadingProfile profile;
-    if (readRecord(rest.substr(kLengthBytes, length), profile) && result.find(profile.id) == nullptr) {
-      result.profiles_.push_back(std::move(profile));
+    if (readRecord(rest.substr(kLengthBytes, length), profile) && find(profile.id) == nullptr) {
+      profiles_.push_back(std::move(profile));
     } else {
       LOG_ERR("RPR", "Skipping record %u of %s", static_cast<unsigned>(i), path.c_str());
     }
     rest.remove_prefix(kLengthBytes + length);
   }
-  return result;
 }
 
 const ReadingProfile* ReadingProfiles::find(const uint8_t id) const {
   const auto it =
       std::find_if(profiles_.begin(), profiles_.end(), [id](const ReadingProfile& p) { return p.id == id; });
+  return it == profiles_.end() ? nullptr : &*it;
+}
+
+const ReadingProfile* ReadingProfiles::defaultFor(const BookTraits& traits) const {
+  const auto fileType = fileTypeOf(traits.format);
+  // One with a language is for that language's books only.
+  const auto it = std::find_if(profiles_.begin(), profiles_.end(), [fileType](const ReadingProfile& p) {
+    return p.defaultFor.fileType == fileType && p.defaultFor.language.empty();
+  });
   return it == profiles_.end() ? nullptr : &*it;
 }
 
@@ -268,6 +319,12 @@ ReadingProfiles::Change ReadingProfiles::update(const ReadingProfile& profile) {
   ReadingProfile& changed = next[static_cast<size_t>(old - profiles_.data())];
   changed = profile;
   normalize(changed);
+  // One profile per condition.
+  if (changed.defaultFor.any()) {
+    for (ReadingProfile& other : next) {
+      if (&other != &changed && other.defaultFor == changed.defaultFor) other.defaultFor = {};
+    }
+  }
   return commit(next, nextId_);
 }
 
@@ -300,6 +357,7 @@ ReadingProfiles::Change ReadingProfiles::commit(std::vector<ReadingProfile>& pro
   asideMissing_ = false;
   profiles_.swap(profiles);
   nextId_ = nextId;
+  noteDefaults();
   return Change::Ok;
 }
 
@@ -309,6 +367,8 @@ bool ReadingProfiles::appearedSinceLoad() const {
   const bool appeared = (fileMissing_ && Storage.exists(kPath)) ||
                         (asideMissing_ && Storage.exists((std::string(kPath) + FileReplace::kAsideSuffix).c_str()));
   if (appeared) {
+    // What was noted then is not what the card holds.
+    knownDefaults_.store(0, std::memory_order_relaxed);
     LOG_ERR("RPR", "Not writing %s: a file that loading did not find is there now", kPath);
   }
   return appeared;

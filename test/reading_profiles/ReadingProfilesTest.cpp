@@ -474,3 +474,141 @@ TEST_F(ReadingProfilesTest, AFileThereIsNoMemoryToReadIsLeftAlone) {
   }();
   expectLeftAlone(noHeap, bytes);
 }
+
+namespace {
+void makeDefault(ReadingProfiles& profiles, const uint8_t id, const ReadingProfile::DefaultFor& condition) {
+  ReadingProfile changed = *profiles.find(id);
+  changed.defaultFor = condition;
+  ASSERT_EQ(profiles.update(changed), Change::Ok);
+}
+
+// The id of the default for `format`, 0 without one.
+int defaultIdOf(const ReadingProfiles& profiles, const BookFormat format) {
+  const ReadingProfile* profile = profiles.defaultFor(BookTraits{format});
+  return profile != nullptr ? profile->id : 0;
+}
+}  // namespace
+
+TEST_F(ReadingProfilesTest, AFileTypeHasItsOwnDefaultAndOneWithALanguageIsNotIt) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  const uint8_t markdown = addNamed(profiles, "Notes");
+  const uint8_t txt = addNamed(profiles, "Plain");
+  const uint8_t chinese = addNamed(profiles, "Chinese");
+  EXPECT_EQ(defaultIdOf(profiles, BookFormat::Markdown), 0) << "a new profile is no default";
+  makeDefault(profiles, chinese, {FileType::Epub, "zh", false});
+  makeDefault(profiles, markdown, {FileType::Markdown, "", false});
+  makeDefault(profiles, txt, {FileType::Txt, "", false});
+  EXPECT_EQ(defaultIdOf(profiles, BookFormat::Markdown), markdown);
+  EXPECT_EQ(defaultIdOf(profiles, BookFormat::Txt), txt);
+  EXPECT_EQ(defaultIdOf(profiles, BookFormat::Epub), 0);
+  makeDefault(profiles, chinese, {FileType::Epub, "", false});
+  EXPECT_EQ(defaultIdOf(profiles, BookFormat::Epub), chinese);
+}
+
+TEST_F(ReadingProfilesTest, TakingADefaultOverLeavesOneOwner) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  const uint8_t first = addNamed(profiles, "A");
+  const uint8_t second = addNamed(profiles, "B");
+  const uint8_t both = addNamed(profiles, "C");
+  makeDefault(profiles, first, {FileType::Markdown, "", false});
+  makeDefault(profiles, both, {FileType::Markdown, "zh", false});
+  makeDefault(profiles, second, {FileType::Markdown, "", false});
+
+  const ReadingProfiles read = ReadingProfiles::load();
+  EXPECT_EQ(read.find(first)->defaultFor, ReadingProfile::DefaultFor{});
+  EXPECT_EQ(read.find(second)->defaultFor, (ReadingProfile::DefaultFor{FileType::Markdown, "", false}));
+  EXPECT_EQ(read.find(both)->defaultFor, (ReadingProfile::DefaultFor{FileType::Markdown, "zh", false}))
+      << "another condition";
+  EXPECT_EQ(profiles.find(first)->defaultFor, ReadingProfile::DefaultFor{});
+}
+
+TEST_F(ReadingProfilesTest, AFailedTakeOverLeavesBothAsTheyWere) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  const uint8_t first = addNamed(profiles, "A");
+  const uint8_t second = addNamed(profiles, "B");
+  makeDefault(profiles, first, {FileType::Txt, "", false});
+  ReadingProfile changed = *profiles.find(second);
+  changed.defaultFor = {FileType::Txt, "", false};
+  HalFile::failWritesFrom = 4;
+  EXPECT_EQ(profiles.update(changed), Change::CardError);
+  HalFile::failWritesFrom = -1;
+  EXPECT_EQ(defaultIdOf(profiles, BookFormat::Txt), first);
+  EXPECT_EQ(defaultIdOf(ReadingProfiles::load(), BookFormat::Txt), first);
+}
+
+TEST_F(ReadingProfilesTest, OnlyAPickedProfileNeedsTheFileOnceNoneIsKnownToBeADefault) {
+  ReadingProfiles::forgetDefaults();
+  EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub)) << "unknown after a start";
+  EXPECT_TRUE(ReadingProfiles::neededFor(3, BookFormat::Epub));
+  EXPECT_FALSE(ReadingProfiles::neededFor(0, BookFormat::Epub)) << "None takes no profile whatever the file says";
+
+  ReadingProfiles profiles = ReadingProfiles::load();  // no file
+  EXPECT_FALSE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+  EXPECT_TRUE(ReadingProfiles::neededFor(3, BookFormat::Epub));
+
+  const uint8_t first = addNamed(profiles, "A");
+  const uint8_t second = addNamed(profiles, "B");
+  EXPECT_FALSE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+  makeDefault(profiles, first, {FileType::Epub, "", false});
+  EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+  ReadingProfiles::forgetDefaults();
+  ReadingProfiles::load();
+  EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub)) << "read from the file";
+  ASSERT_EQ(profiles.remove(second), Change::Ok);
+  EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+  ASSERT_EQ(profiles.remove(first), Change::Ok);
+  EXPECT_FALSE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+}
+
+TEST_F(ReadingProfilesTest, AFileThatWasNotReadSaysNothingAboutDefaults) {
+  writeBytes(header(1, 10, 2) + record({}));  // a later version
+  ReadingProfiles::forgetDefaults();
+  ReadingProfiles::load();
+  EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+}
+
+TEST_F(ReadingProfilesTest, WhetherADefaultCouldApplyIsKnownPerFileType) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  const uint8_t id = addNamed(profiles, "A");
+  const auto needed = [] {
+    std::string formats;
+    if (ReadingProfiles::neededFor(-1, BookFormat::Epub)) formats += 'e';
+    if (ReadingProfiles::neededFor(-1, BookFormat::Txt)) formats += 't';
+    if (ReadingProfiles::neededFor(-1, BookFormat::Markdown)) formats += 'm';
+    return formats;
+  };
+  EXPECT_EQ(needed(), "");
+  makeDefault(profiles, id, {FileType::Markdown, "", false});
+  EXPECT_EQ(needed(), "m");
+  EXPECT_TRUE(ReadingProfiles::neededFor(3, BookFormat::Epub)) << "an id always reads";
+  EXPECT_FALSE(ReadingProfiles::neededFor(0, BookFormat::Markdown)) << "None never does";
+  makeDefault(profiles, id, {FileType::Txt, "zh", false});
+  EXPECT_EQ(needed(), "t");
+  makeDefault(profiles, id, {FileType::Any, "zh", false});
+  EXPECT_EQ(needed(), "etm") << "a language alone can apply to any file type";
+  ReadingProfiles::forgetDefaults();
+  EXPECT_EQ(needed(), "etm");
+  ReadingProfiles::load();
+  EXPECT_EQ(needed(), "etm");
+}
+
+// Storage.exists() says "no file" for a card that does not answer, too.
+TEST_F(ReadingProfilesTest, ACardThatDoesNotAnswerSaysNothingAboutDefaults) {
+  writeBytes(header(1) + record({.id = 1, .fileType = 1}));
+  ReadingProfiles::forgetDefaults();
+  HalStorage::failLookups = -1;
+  ReadingProfiles::load();
+  HalStorage::failLookups = 0;
+  EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+}
+
+TEST_F(ReadingProfilesTest, AFileThatTurnsUpAfterAllTakesBackWhatWasNoted) {
+  writeBytes(header(1) + record({.id = 1, .fileType = 1}));
+  ReadingProfiles::forgetDefaults();
+  HalStorage::failLookups = 2;  // the file and its set-aside copy; their folder answers
+  ReadingProfiles profiles = ReadingProfiles::load();
+  EXPECT_FALSE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+  uint8_t id = 0;
+  EXPECT_EQ(profiles.add("New", someValues(), id), Change::CardError);
+  EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+}

@@ -4,8 +4,7 @@
 #include <string>
 
 #include "BookReaderOverrides.h"
-
-class ReadingProfiles;
+#include "ReadingProfiles.h"
 
 // The order in which the values an open book is read with are resolved: the book's own, else the base. The base is the
 // value of the book's reading profile, else the global setting. Everything that reads such a value for a book asks
@@ -24,10 +23,13 @@ struct BookReaderSettings {
   BookReaderOverrides own;
   // The values of the profile in effect, all unset without one. A copy: the profiles are not kept in RAM.
   BookReaderOverrides profile;
-  // That profile's id, 0 with none in effect. own.profileOverride is what was picked, which may no longer exist.
+  // That profile's id, 0 with none in effect. own.profileOverride is what was picked: with -1, or an id that no longer
+  // exists, the profile in effect is the default for `traits`.
   uint8_t profileId = 0;
   // Its name, to show.
   std::string profileName;
+  // What these were resolved for. Whoever resolves the book again hands them on.
+  BookTraits traits;
 
   // What the book has without a value of its own.
   int8_t base(BookReaderOverrides::Field field) const;
@@ -44,20 +46,31 @@ struct BookReaderSettings {
   uint8_t baseFontFamily() const;
 };
 
-// The settings of a book with the values `own`: the profile it names, taken out of `profiles`. A card font of the
-// profile's that `familyOnCard` (nullptr: not asked) refuses counts as unset.
+// The settings of a book with the values `own`. The profile in effect, taken out of `profiles`, is none for None, else
+// the one the book names, else the default for `traits`. A card font of the profile's that `familyOnCard` (nullptr: not
+// asked) refuses counts as unset.
 BookReaderSettings resolveBookReaderSettings(BookReaderOverrides own, const ReadingProfiles& profiles,
-                                             bool (*familyOnCard)(const char*));
+                                             const BookTraits& traits, bool (*familyOnCard)(const char*));
+
+// `settings` with no profile in effect. Its own values and what it was resolved for stay.
+BookReaderSettings withoutProfile(BookReaderSettings settings);
+
+// The same as resolveBookReaderSettings() with the profiles read from the card, where they can matter
+// (ReadingProfiles::neededFor()).
+BookReaderSettings readBookReaderSettings(BookReaderOverrides own, const BookTraits& traits,
+                                          bool (*familyOnCard)(const char*));
 
 // True when a page laid out with `a` is laid out the same with `b`. Guide dots, text darkness and images in black and
 // white only change how it is drawn.
 bool sameLayout(const BookReaderSettings& a, const BookReaderSettings& b);
 
-// The settings of the book at `path` (RecentBooksStore::readerOverrides). This and the two below are defined apart
-// from the rest (BookReaderSettingsLookup.cpp), which the host tests build without the card and the stores.
+// The settings of the book at `path` (RecentBooksStore::readerOverrides), with the traits the path gives. This and the
+// two below are defined apart from the rest (BookReaderSettingsLookup.cpp), which the host tests build without the card
+// and the stores.
 BookReaderSettings bookReaderSettings(const std::string& path);
 
 // The settings of a book with the values `own`, its profile read from the card and its card font checked there.
-BookReaderSettings bookReaderSettings(BookReaderOverrides own);
+BookReaderSettings bookReaderSettings(BookReaderOverrides own, const BookTraits& traits);
 // The same with profiles already read.
-BookReaderSettings bookReaderSettings(BookReaderOverrides own, const ReadingProfiles& profiles);
+BookReaderSettings bookReaderSettings(BookReaderOverrides own, const ReadingProfiles& profiles,
+                                      const BookTraits& traits);

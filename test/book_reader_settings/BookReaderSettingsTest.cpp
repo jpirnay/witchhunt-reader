@@ -116,6 +116,23 @@ void setGlobalCardFont(const char* name) {
 bool onCard(const char*) { return true; }
 bool notOnCard(const char*) { return false; }
 
+// Adds a profile holding `values`, the default for `type`, and returns its id.
+int8_t addDefault(const ReadingProfile::DefaultFor::FileType type, const BookReaderOverrides& values) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  uint8_t id = 0;
+  EXPECT_EQ(profiles.add("Default", values, id), ReadingProfiles::Change::Ok);
+  ReadingProfile changed = *profiles.find(id);
+  changed.defaultFor.fileType = type;
+  EXPECT_EQ(profiles.update(changed), ReadingProfiles::Change::Ok);
+  return static_cast<int8_t>(id);
+}
+
+BookReaderOverrides picking(const int8_t choice) {
+  BookReaderOverrides own;
+  own.profileOverride = choice;
+  return own;
+}
+
 // The settings of a book that names a profile holding `values`, and has `own` values beside that.
 BookReaderSettings withProfile(const BookReaderOverrides& values, BookReaderOverrides own = {},
                                bool (*familyOnCard)(const char*) = onCard) {
@@ -123,7 +140,7 @@ BookReaderSettings withProfile(const BookReaderOverrides& values, BookReaderOver
   uint8_t id = 0;
   EXPECT_EQ(profiles.add("Profile", values, id), ReadingProfiles::Change::Ok);
   own.profileOverride = static_cast<int8_t>(id);
-  return resolveBookReaderSettings(own, profiles, familyOnCard);
+  return resolveBookReaderSettings(own, profiles, {}, familyOnCard);
 }
 
 BookReaderSettings ownOnly(const BookReaderOverrides& own) {
@@ -135,6 +152,7 @@ BookReaderSettings ownOnly(const BookReaderOverrides& own) {
 class BookReaderSettingsTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    ReadingProfiles::forgetDefaults();
     previous_ = fs::current_path();
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
     work_ = fs::path(BOOK_READER_SETTINGS_TEST_ROOT) / info->name();
@@ -285,7 +303,7 @@ TEST_F(BookReaderSettingsTest, NothingPickedAndNoneGiveNoProfile) {
   for (const int8_t picked : {int8_t{-1}, int8_t{0}}) {
     BookReaderOverrides own;
     own.profileOverride = picked;
-    const BookReaderSettings settings = resolveBookReaderSettings(own, profiles, onCard);
+    const BookReaderSettings settings = resolveBookReaderSettings(own, profiles, {}, onCard);
     EXPECT_EQ(settings.profileId, 0) << int{picked};
     EXPECT_EQ(settings.own.profileOverride, picked);
     EXPECT_EQ(settings.value(Field::Hyphenation), globalValueOf(static_cast<uint8_t>(Field::Hyphenation)));
@@ -295,7 +313,7 @@ TEST_F(BookReaderSettingsTest, NothingPickedAndNoneGiveNoProfile) {
 TEST_F(BookReaderSettingsTest, AnIdThatDoesNotExistGivesNoProfileAndTheBookKeepsNamingIt) {
   BookReaderOverrides own;
   own.profileOverride = 9;
-  const BookReaderSettings settings = resolveBookReaderSettings(own, ReadingProfiles::load(), onCard);
+  const BookReaderSettings settings = resolveBookReaderSettings(own, ReadingProfiles::load(), {}, onCard);
   EXPECT_EQ(settings.profileId, 0);
   EXPECT_EQ(settings.own.profileOverride, 9);
   EXPECT_EQ(settings.value(Field::Hyphenation), globalValueOf(static_cast<uint8_t>(Field::Hyphenation)));
@@ -326,13 +344,13 @@ TEST_F(BookReaderSettingsTest, ACardFontThatIsNotOnTheCardCountsAsUnsetAndThePro
   ASSERT_EQ(profiles.add("Profile", cardFont("Literata"), id), ReadingProfiles::Change::Ok);
   BookReaderOverrides own;
   own.profileOverride = static_cast<int8_t>(id);
-  const BookReaderSettings settings = resolveBookReaderSettings(own, profiles, notOnCard);
+  const BookReaderSettings settings = resolveBookReaderSettings(own, profiles, {}, notOnCard);
   EXPECT_EQ(settings.profileId, id);
   EXPECT_STREQ(settings.baseSdFontFamily(), "Bitter");
   ASSERT_NE(profiles.find(id), nullptr);
   EXPECT_EQ(profiles.find(id)->values.sdFontFamilyOverride, "Literata");
   // With nobody to ask, nothing is dropped.
-  EXPECT_STREQ(resolveBookReaderSettings(own, profiles, nullptr).baseSdFontFamily(), "Literata");
+  EXPECT_STREQ(resolveBookReaderSettings(own, profiles, {}, nullptr).baseSdFontFamily(), "Literata");
 }
 
 TEST_F(BookReaderSettingsTest, TheProfilesValuesOutliveTheProfiles) {
@@ -415,7 +433,7 @@ TEST_F(BookReaderSettingsTest, TheSettingsNameTheProfileInEffect) {
   EXPECT_EQ(ownOnly(only(Field::FontSize, 16)).profileName, "");
   BookReaderOverrides gone;
   gone.profileOverride = 99;
-  EXPECT_EQ(resolveBookReaderSettings(gone, ReadingProfiles::load(), onCard).profileName, "");
+  EXPECT_EQ(resolveBookReaderSettings(gone, ReadingProfiles::load(), {}, onCard).profileName, "");
 }
 
 TEST_F(BookReaderSettingsTest, AGlobalValueIsSetWhereItIsRead) {
@@ -445,3 +463,105 @@ TEST_F(BookReaderSettingsTest, AGlobalCardFontAndABuiltInOneReplaceEachOther) {
 }
 
 }  // namespace
+
+namespace {
+using FileType = ReadingProfile::DefaultFor::FileType;
+const BookTraits kMarkdown{BookFormat::Markdown};
+const BookTraits kEpub{BookFormat::Epub};
+}  // namespace
+
+TEST_F(BookReaderSettingsTest, ABookWithNothingPickedTakesTheDefaultForItsFileType) {
+  const int8_t id = addDefault(FileType::Markdown, only(Field::LineSpacing, 0));
+  const ReadingProfiles profiles = ReadingProfiles::load();
+
+  const BookReaderSettings markdown = resolveBookReaderSettings(picking(-1), profiles, kMarkdown, onCard);
+  EXPECT_EQ(markdown.profileId, id);
+  EXPECT_EQ(markdown.profileName, "Default");
+  EXPECT_EQ(markdown.value(Field::LineSpacing), 0);
+  EXPECT_EQ(markdown.own.profileOverride, -1) << "the default is not picked for the book";
+  EXPECT_EQ(markdown.traits.format, BookFormat::Markdown);
+
+  const BookReaderSettings epub = resolveBookReaderSettings(picking(-1), profiles, kEpub, onCard);
+  EXPECT_EQ(epub.profileId, 0);
+  EXPECT_EQ(epub.profile, BookReaderOverrides{});
+
+  EXPECT_EQ(resolveBookReaderSettings(picking(0), profiles, kMarkdown, onCard).profileId, 0) << "None";
+}
+
+TEST_F(BookReaderSettingsTest, APickedProfileBeatsTheDefaultAndOneThatIsGoneLeavesIt) {
+  const int8_t fallback = addDefault(FileType::Markdown, only(Field::LineSpacing, 0));
+  ReadingProfiles profiles = ReadingProfiles::load();
+  uint8_t picked = 0;
+  ASSERT_EQ(profiles.add("Picked", only(Field::LineSpacing, 1), picked), ReadingProfiles::Change::Ok);
+  const auto choice = static_cast<int8_t>(picked);
+
+  EXPECT_EQ(resolveBookReaderSettings(picking(choice), profiles, kMarkdown, onCard).profileId, picked);
+  ASSERT_EQ(profiles.remove(picked), ReadingProfiles::Change::Ok);
+  const BookReaderSettings settings = resolveBookReaderSettings(picking(choice), profiles, kMarkdown, onCard);
+  EXPECT_EQ(settings.profileId, fallback);
+  EXPECT_EQ(settings.own.profileOverride, choice);
+}
+
+TEST_F(BookReaderSettingsTest, ADefaultsMissingCardFontCountsAsUnset) {
+  addDefault(FileType::Markdown, cardFont("Literata"));
+  const BookReaderSettings settings =
+      resolveBookReaderSettings(picking(-1), ReadingProfiles::load(), kMarkdown, notOnCard);
+  EXPECT_NE(settings.profileId, 0);
+  EXPECT_TRUE(settings.profile.sdFontFamilyOverride.empty());
+}
+
+TEST_F(BookReaderSettingsTest, WithNoDefaultForItABookReadsAsWithoutProfiles) {
+  addDefault(FileType::Txt, only(Field::LineSpacing, 0));
+  BookReaderOverrides own = only(Field::FontSize, CrossPointSettings::DEFAULT_FONT_POINT_SIZE);
+  const BookReaderSettings settings = resolveBookReaderSettings(own, ReadingProfiles::load(), kMarkdown, onCard);
+  EXPECT_EQ(settings.profileId, 0);
+  EXPECT_EQ(settings.profileName, "");
+  EXPECT_EQ(settings.profile, BookReaderOverrides{});
+  EXPECT_EQ(settings.own, own);
+  EXPECT_TRUE(sameLayout(settings, ownOnly(own)));
+}
+
+TEST_F(BookReaderSettingsTest, BooksWithoutDefaultsDoNotOpenTheProfiles) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  uint8_t id = 0;
+  ASSERT_EQ(profiles.add("A", only(Field::LineSpacing, 0), id), ReadingProfiles::Change::Ok);
+  ReadingProfiles::forgetDefaults();
+
+  const auto opensFor = [](const int8_t choice, const BookTraits& traits = kMarkdown) {
+    const size_t before = HalFile::opens;
+    readBookReaderSettings(picking(choice), traits, onCard);
+    return HalFile::opens - before;
+  };
+  EXPECT_EQ(opensFor(0), 0u);
+  EXPECT_EQ(opensFor(-1), 1u) << "unknown after a start";
+  EXPECT_EQ(opensFor(-1), 0u);
+  EXPECT_EQ(opensFor(0), 0u);
+  EXPECT_EQ(opensFor(static_cast<int8_t>(id)), 1u);
+
+  ReadingProfile changed = *profiles.find(id);
+  changed.defaultFor.fileType = FileType::Markdown;
+  ASSERT_EQ(profiles.update(changed), ReadingProfiles::Change::Ok);
+  EXPECT_EQ(opensFor(-1), 1u);
+  EXPECT_EQ(opensFor(-1, kEpub), 0u) << "no default could apply to an EPUB";
+  EXPECT_EQ(readBookReaderSettings(picking(-1), kMarkdown, onCard).profileId, id);
+  EXPECT_EQ(readBookReaderSettings(picking(-1), kEpub, onCard).profileId, 0);
+  EXPECT_EQ(opensFor(0), 0u);
+
+  ASSERT_EQ(profiles.remove(id), ReadingProfiles::Change::Ok);
+  EXPECT_EQ(opensFor(-1), 0u);
+  const BookReaderSettings none = readBookReaderSettings(picking(-1), kMarkdown, onCard);
+  EXPECT_EQ(none.profileId, 0);
+  EXPECT_EQ(none.traits.format, BookFormat::Markdown) << "also without the profiles read";
+}
+
+TEST_F(BookReaderSettingsTest, ABookLeftWithoutAProfileKeepsItsOwnValuesAndTraits) {
+  addDefault(FileType::Markdown, only(Field::LineSpacing, 0));
+  const BookReaderOverrides own = only(Field::FontSize, CrossPointSettings::DEFAULT_FONT_POINT_SIZE);
+  const BookReaderSettings left =
+      withoutProfile(resolveBookReaderSettings(own, ReadingProfiles::load(), kMarkdown, onCard));
+  EXPECT_EQ(left.profileId, 0);
+  EXPECT_EQ(left.profileName, "");
+  EXPECT_EQ(left.profile, BookReaderOverrides{});
+  EXPECT_EQ(left.own, own);
+  EXPECT_EQ(left.traits.format, BookFormat::Markdown);
+}

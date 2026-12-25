@@ -4053,7 +4053,7 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next, cons
     after = settings_;
     after.own = std::move(next);
   } else {
-    after = bookReaderSettings(std::move(next));
+    after = bookReaderSettings(std::move(next), settings_.traits);
   }
   return applyBookReaderSettings(std::move(after));
 }
@@ -4099,7 +4099,8 @@ void EpubReaderActivity::pickNextProfile() {
   // A name has up to ReadingProfiles::kMaxNameBytes, and the label before it is translated.
   char notice[96];
   snprintf(notice, sizeof(notice), "%s: %s", tr(STR_PROFILE), picked ? picked->name.c_str() : tr(STR_NONE_OPT));
-  if (applyBookReaderSettings(bookReaderSettings(withChoice(settings_.own, choice, profiles), profiles))) {
+  if (applyBookReaderSettings(
+          bookReaderSettings(withChoice(settings_.own, choice, profiles), profiles, settings_.traits))) {
     return;  // the book reopens: the message would be dropped with this screen
   }
   requestUpdate();
@@ -10147,7 +10148,7 @@ bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change) {
     if (profileKept) {
       BookReaderOverrides pick;
       pick.profileOverride = static_cast<int8_t>(profiled.profileId);
-      profiled = bookReaderSettings(std::move(pick), profiles);
+      profiled = bookReaderSettings(std::move(pick), profiles, profiled.traits);
       profiled.own = {};
     } else {
       LOG_ERR("ERS", "Layout tab: profile %u could not be written", static_cast<unsigned>(profiled.profileId));
@@ -10158,8 +10159,7 @@ bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change) {
     stores = storesWith(nullptr);
   }
 
-  BookReaderSettings next;
-  if (change.scope != LayoutScope::AllBooks) next = profiled;
+  BookReaderSettings next = change.scope == LayoutScope::AllBooks ? withoutProfile(settings_) : profiled;
   next.own = std::move(stores.own);
   static constexpr const char* kScope[] = {"this book", "all books", "profile"};
   LOG_INF("ERS", "Layout tab: %s, pressed 0x%x, size %u, line step %u, margin %u",

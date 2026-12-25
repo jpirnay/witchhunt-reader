@@ -30,14 +30,15 @@ SettingInfo ProfileRow::item() {
 }
 
 void ProfileRow::pick(const uint8_t slot) {
-  take(bookReaderSettings(withChoice(pending_.own, profileChoice(slot, profiles_), profiles_), profiles_));
+  take(bookReaderSettings(withChoice(pending_.own, profileChoice(slot, profiles_), profiles_), profiles_,
+                          pending_.traits));
 }
 
 void ProfileRow::savedTo(const uint8_t id) {
   ReadingProfiles profiles = ReadingProfiles::load();
   BookReaderOverrides own;
   own.profileOverride = static_cast<int8_t>(id);
-  BookReaderSettings settings = bookReaderSettings(std::move(own), profiles);
+  BookReaderSettings settings = bookReaderSettings(std::move(own), profiles, pending_.traits);
 
   RenderLock lock;
   profiles_ = std::move(profiles);
@@ -54,7 +55,13 @@ void ProfileRow::take(BookReaderSettings settings) {
 }
 
 std::string ProfileRow::label(const uint8_t slot) const {
-  if (slot == 0) return tr(STR_AUTOMATIC);
+  if (slot == 0) {
+    // What the book would get with nothing picked, whatever it has now.
+    const ReadingProfile* const fallback = profiles_.defaultFor(pending_.traits);
+    std::string automatic = tr(STR_AUTOMATIC);
+    if (fallback != nullptr) automatic += " (" + fallback->name + ")";
+    return automatic;
+  }
   if (slot == 1) return tr(STR_NONE_OPT);
   const auto all = profiles_.all();
   return static_cast<size_t>(slot - 2) < all.size() ? all[slot - 2].name : std::string();

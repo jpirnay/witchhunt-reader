@@ -1,5 +1,8 @@
 #pragma once
 
+#include <Epub/BookFormat.h>
+
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -8,6 +11,11 @@
 #include <vector>
 
 #include "BookReaderOverrides.h"
+
+// What of a book decides which profile is its default.
+struct BookTraits {
+  BookFormat format = BookFormat::Epub;
+};
 
 // A named set of reading settings that many books share.
 struct ReadingProfile {
@@ -28,7 +36,7 @@ struct ReadingProfile {
 };
 
 // The reading profiles in /.crosspoint/profiles.bin, layout in docs/file-formats.md. load() reads them and the caller
-// drops the object when it is done: nothing is kept in RAM between uses.
+// drops the object when it is done: no profile is kept in RAM between uses (see neededFor()).
 //
 // A file that could not be read in full for a reason other than damage (a newer version, a card error, no heap) may
 // hold profiles this object does not know, so the list is empty and no change ever writes over it.
@@ -44,17 +52,38 @@ class ReadingProfiles {
   // Empty without a file.
   static ReadingProfiles load();
 
+  // False when the file need not be read for a book of `format` whose choice (BookReaderOverrides::profileOverride) is
+  // `choice`: None, or nothing picked while no profile's default could apply to the format. Which formats have one is
+  // all that is kept between uses: what the last load() or change found, so a file changed from outside is seen at the
+  // next of those.
+  static bool neededFor(int8_t choice, BookFormat format);
+  // Back to not knowing, as after a start. For host tests, which share one process.
+  static void forgetDefaults() { knownDefaults_.store(0, std::memory_order_relaxed); }
+
   // What all() and find() give is good until the next change.
   std::span<const ReadingProfile> all() const { return profiles_; }
   const ReadingProfile* find(uint8_t id) const;
+  // The profile a book with `traits` takes when none is picked for it, else null.
+  const ReadingProfile* defaultFor(const BookTraits& traits) const;
 
   // Each change writes the file, and is Ok only when it is on the card; otherwise the object stays as it was. A name
   // is cut to kMaxNameBytes at a whole character.
   Change add(std::string_view name, const BookReaderOverrides& values, uint8_t& id);
-  Change update(const ReadingProfile& profile);  // by id
+  // By id. A default that another profile has is taken away from that one.
+  Change update(const ReadingProfile& profile);
   Change remove(uint8_t id);
 
  private:
+  // 0 while unknown. Else kDefaultsKnown and, per DefaultFor::FileType but Any, the bit 1 << type where a default could
+  // apply to a book of that type. The loop task and the render task (openUiBookFonts()) both get here; each change is
+  // one store of the whole value, which needs no order with other memory.
+  static constexpr uint8_t kDefaultsKnown = 1;
+  static inline std::atomic<uint8_t> knownDefaults_{0};
+
+  // load()'s work: fills this object, which is empty.
+  void read();
+  // Takes note of the file types this list, which is the file's, has a default for.
+  void noteDefaults() const;
   // A copy of the list with room for `extra` more, for a change to be made in. False when the heap has no room.
   bool copyProfiles(std::vector<ReadingProfile>& out, size_t extra) const;
   // Writes `profiles` to the card and, only when they are there, takes them and `nextId` as this object's.

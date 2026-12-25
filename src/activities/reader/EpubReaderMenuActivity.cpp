@@ -530,14 +530,14 @@ void EpubReaderMenuActivity::openAutoTurnPicker() {
 // Over the menu, which stays open: what is saved includes what was changed in this visit.
 void EpubReaderMenuActivity::openSaveToProfile() {
   app.clearTapFlash();
-  startActivityForResult(std::make_unique<ReadingProfilesActivity>(renderer, mappedInput,
-                                                                   ReadingProfilesActivity::Mode::Save, pending.own),
-                         [this](const ActivityResult& result) {
-                           const auto* saved = std::get_if<ReadingProfileResult>(&result.data);
-                           if (result.isCancelled || saved == nullptr) return;
-                           profileRow.savedTo(saved->id);
-                           profilesSaved = true;
-                         });
+  startActivityForResult(
+      std::make_unique<ReadingProfilesActivity>(renderer, mappedInput, ReadingProfilesActivity::Mode::Save, pending),
+      [this](const ActivityResult& result) {
+        const auto* saved = std::get_if<ReadingProfileResult>(&result.data);
+        if (result.isCancelled || saved == nullptr) return;
+        profileRow.savedTo(saved->id);
+        profilesSaved = true;
+      });
 }
 
 void EpubReaderMenuActivity::onActionSelected(int index) {

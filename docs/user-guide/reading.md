@@ -94,7 +94,7 @@ The **Layout** sheet adjusts the font and how the page is laid out, with the pag
 **Applies to** says which books the sheet changes, and each press goes on to the next:
 
 - **This book**: all the values on the sheet become this book's own. No other book changes.
-- **All books**: the sheet shows the global settings, and each value you change is changed there, for every book that has none of its own and none from its profile. This book drops its own values for what the sheet shows and leaves its profile.
+- **All books**: the sheet shows the global settings, and each value you change is changed there, for every book that has none of its own and none from its profile. This book drops its own values for what the sheet shows and leaves its profile: its **Profile** row is then **None**.
 - The name of the book's **[reading profile](#reading-profiles)**, when it has one: the sheet shows the profile's values, and each value you change goes into the profile, for all its books. This book drops its own values for what the sheet shows.
 
 The sheet opens on **This book** when the book has a value of its own on it, else on the profile, else on **All books**.
@@ -154,7 +154,7 @@ A profile holds what you set for a book, and what the book already takes from it
 ### Which Setting Counts
 
 1. The book's own setting.
-2. Else the setting of the book's profile.
+2. Else the setting of the book's profile: the one you picked, or the [default for its file type](#a-default-for-a-file-type).
 3. Else your global setting.
 
 A profile's card font that is no longer on the card is skipped. A profile's font works like the global reading font: in a book whose script it has no letters of, an installed Noto family is drawn instead (see [Reading Fonts](languages-and-fonts.md#reading-fonts)), while a font of the book's own is not replaced.
@@ -168,11 +168,19 @@ The book now uses the new profile and has no settings of its own. You can have u
 
 ### Picking a Profile for a Book
 
-The **Profile** row is at the top of the reader menu's **Settings** tab and of **Quick Overrides**. It offers **Automatic**, **None** and your profiles. A book starts on **Automatic**. **Automatic** and **None** both use no profile.
+The **Profile** row is at the top of the reader menu's **Settings** tab and of **Quick Overrides**. It offers **Automatic**, **None** and your profiles. A book starts on **Automatic**, which uses the [default for its file type](#a-default-for-a-file-type) and names it, as in **Automatic (Notes)**. Without a default it uses no profile. **None** always uses no profile.
 
 You can also give a button or gesture the action **Next Profile** (see [Button Actions](controls-and-touch.md#button-actions)). Each press takes the next profile, then **None**, then starts again. A short message names it, unless the book has to be opened again to show the change.
 
 When you pick a profile, the book drops its own settings for what the profile sets, and keeps the others. The font counts as one setting: **Font Family** and **Publisher Fonts** go together. Picking **None** or **Automatic** drops nothing.
+
+### A Default for a File Type
+
+A profile can be used for every book of one file type without being picked. Go to **Settings → Reader → Reading Profiles**, choose the profile, then **Default for File Type**: **None**, **EPUB**, **TXT** or **Markdown**. The list of profiles shows which one each is the default for.
+
+A file type has one default. When you give it to another profile, the first one loses it.
+
+The default applies to the books on **Automatic**. To keep one book out of it, set its **Profile** row to **None** or to another profile.
 
 ### Changing a Profile
 
@@ -184,7 +192,7 @@ Either way, all books that use the profile change, except where a book has a set
 
 ### Renaming and Deleting
 
-Go to **Settings → Reader → Reading Profiles** and choose a profile. **Rename** gives it a new name. **Delete** asks first; the books that used it then follow your global settings, apart from their own.
+Go to **Settings → Reader → Reading Profiles** and choose a profile. **Rename** gives it a new name. **Delete** asks first; the books that used it then go back to **Automatic**, and keep their own settings.
 
 ---
 

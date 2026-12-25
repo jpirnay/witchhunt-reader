@@ -58,6 +58,7 @@ bool isFontField(const Field field) { return field == Field::FontFamily || field
 class ReadingProfileChoiceTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    ReadingProfiles::forgetDefaults();
     previous_ = fs::current_path();
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
     work_ = fs::path(READING_PROFILE_CHOICE_TEST_ROOT) / info->name();
@@ -161,7 +162,7 @@ TEST_F(ReadingProfileChoiceTest, NextGoesNoneThenTheProfilesInOrder) {
   BookReaderSettings book;  // nothing picked, none in effect
   const auto press = [this, &book] {
     const int8_t choice = nextChoice(book, profiles);
-    book = resolveBookReaderSettings(withChoice(book.own, choice, profiles), profiles, nullptr);
+    book = resolveBookReaderSettings(withChoice(book.own, choice, profiles), profiles, {}, nullptr);
     return choice;
   };
   EXPECT_EQ(press(), a);
@@ -202,7 +203,7 @@ TEST_F(ReadingProfileChoiceTest, ThreePressesDropTheUnionOfWhatTheThreeProfilesS
   BookReaderSettings book;
   book.own = everything();
   for (int press = 0; press < 3; ++press) {
-    book = resolveBookReaderSettings(withChoice(book.own, nextChoice(book, profiles), profiles), profiles, nullptr);
+    book = resolveBookReaderSettings(withChoice(book.own, nextChoice(book, profiles), profiles), profiles, {}, nullptr);
   }
 
   BookReaderOverrides expected = everything();
@@ -247,12 +248,12 @@ class SaveToProfileTest : public ReadingProfileChoiceTest {
   }
 
   BookReaderSettings resolve(const BookReaderOverrides& own) {
-    return resolveBookReaderSettings(own, profiles, nullptr);
+    return resolveBookReaderSettings(own, profiles, {}, nullptr);
   }
 
   // What a save of `book` stores when `writer` is the object that writes it.
   static BookReaderOverrides savedBack(const BookReaderSettings& book, const ReadingProfiles& writer) {
-    return valuesToSave(resolveBookReaderSettings(book.own, writer, /*familyOnCard=*/nullptr));
+    return valuesToSave(resolveBookReaderSettings(book.own, writer, {}, /*familyOnCard=*/nullptr));
   }
 
   // Changes `id` to what saving `book` to it stores, and returns what the file then holds.
@@ -314,7 +315,7 @@ TEST_F(SaveToProfileTest, SavingBackKeepsTheNameOfAFontThatIsNotOnTheCard) {
   const int8_t id = add("Mine", values);
   BookReaderOverrides own = only(Field::Hyphenation);
   own.profileOverride = id;
-  const BookReaderSettings book = resolveBookReaderSettings(own, profiles, [](const char*) { return false; });
+  const BookReaderSettings book = resolveBookReaderSettings(own, profiles, {}, [](const char*) { return false; });
 
   const BookReaderOverrides stored = saveTo(id, book);
 
@@ -328,7 +329,7 @@ TEST_F(SaveToProfileTest, SavingAfterAnUnreadableLoadKeepsTheProfilesOtherValues
   BookReaderOverrides own = only(Field::Hyphenation);
   own.profileOverride = id;
   HalStorage::failReadOpens = true;
-  const BookReaderSettings book = resolveBookReaderSettings(own, ReadingProfiles::load(), nullptr);
+  const BookReaderSettings book = resolveBookReaderSettings(own, ReadingProfiles::load(), {}, nullptr);
   HalStorage::failReadOpens = false;
   ASSERT_EQ(book.profileId, 0);
 
@@ -480,14 +481,14 @@ class LayoutStoresTest : public ReadingProfileChoiceTest {
   // The book is read with `own` values and the profile `id` (0: none).
   void open(BookReaderOverrides own, const int8_t id = 0) {
     if (id != 0) own.profileOverride = id;
-    book = resolveBookReaderSettings(own, profiles, familyOnCard);
+    book = resolveBookReaderSettings(own, profiles, {}, familyOnCard);
     offer(own.profileOverride);
   }
 
   void offer(const int8_t choice) {
     BookReaderOverrides pick;
     pick.profileOverride = choice;
-    offered.settings = resolveBookReaderSettings(pick, profiles, familyOnCard);
+    offered.settings = resolveBookReaderSettings(pick, profiles, {}, familyOnCard);
     offered.settings.own = {};
     offered.choice = choice;
   }
@@ -548,7 +549,7 @@ class LayoutStoresTest : public ReadingProfileChoiceTest {
       offer(offered.choice);
     }
     if (stores.writeGlobals) setGlobalReaderValues(stores.globals);
-    book = resolveBookReaderSettings(stores.own, profiles, familyOnCard);
+    book = resolveBookReaderSettings(stores.own, profiles, {}, familyOnCard);
     return stores;
   }
 
@@ -719,6 +720,23 @@ TEST_F(LayoutStoresTest, AllBooksClearsTheBooksValuesAndTakesItOutOfItsProfile) 
   EXPECT_EQ(stores.own, expected);
   EXPECT_EQ(book.profileId, 0);
   EXPECT_FALSE(stores.writeProfile);
+}
+
+// A book in its file type's default has picked nothing, and going round the sheet's scopes puts that back.
+TEST_F(LayoutStoresTest, ABookInItsDefaultLeavesItForAllBooksAndGoesBackToAutomatic) {
+  const int8_t id = add("P", only(Field::LineSpacing));
+  ReadingProfile changed = *profiles.find(static_cast<uint8_t>(id));
+  changed.defaultFor.fileType = ReadingProfile::DefaultFor::FileType::Epub;
+  ASSERT_EQ(profiles.update(changed), ReadingProfiles::Change::Ok);
+  open({});
+  ASSERT_EQ(book.profileId, id);
+  EXPECT_EQ(firstScope(book), LayoutScope::Profile);
+
+  EXPECT_EQ(apply(change(LayoutScope::ThisBook)).own.profileOverride, -1);
+  EXPECT_EQ(apply(change(LayoutScope::AllBooks)).own.profileOverride, 0);
+  EXPECT_EQ(book.profileId, 0);
+  EXPECT_EQ(apply(change(LayoutScope::Profile)).own, BookReaderOverrides{});
+  EXPECT_EQ(book.profileId, id);
 }
 
 TEST_F(LayoutStoresTest, AllBooksLeavesTheChoiceOfABookWithoutAProfile) {

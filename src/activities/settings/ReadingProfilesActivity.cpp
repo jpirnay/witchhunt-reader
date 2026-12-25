@@ -4,6 +4,8 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -20,8 +22,14 @@
 namespace fui = freeink::ui;
 
 ReadingProfilesActivity::ReadingProfilesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                                 const Mode mode, BookReaderOverrides own)
-    : UiListActivity("ReadingProfiles", renderer, mappedInput), mode_(mode), own_(std::move(own)) {}
+                                                 const Mode mode, const BookReaderSettings& book)
+    : UiListActivity("ReadingProfiles", renderer, mappedInput), mode_(mode), own_(book.own), traits_(book.traits) {
+  for (size_t i = 0; i < std::size(defaultSubtitles_); ++i) {
+    const auto type = static_cast<ReadingProfile::DefaultFor::FileType>(i + 1);
+    snprintf(defaultSubtitles_[i], sizeof(defaultSubtitles_[i]), tr(STR_DEFAULT_FOR_NAME),
+             ReadingProfileActivity::fileTypeName(type));
+  }
+}
 
 const char* ReadingProfilesActivity::headerTitle() const {
   return mode_ == Mode::Save ? tr(STR_SAVE_TO_PROFILE) : tr(STR_READING_PROFILES);
@@ -39,7 +47,11 @@ int ReadingProfilesActivity::rebuildRowItems() {
   };
   if (mode_ == Mode::Save) addRow(tr(STR_NEW_PROFILE), full() ? tr(STR_PROFILES_FULL) : nullptr);
   // The file holds no more than kMaxProfiles, which keeps rowItems_ in bounds.
-  for (const ReadingProfile& profile : profiles_.all()) addRow(profile.name.c_str(), nullptr);
+  for (const ReadingProfile& profile : profiles_.all()) {
+    const auto type = static_cast<size_t>(profile.defaultFor.fileType);
+    const bool named = mode_ == Mode::Manage && type > 0 && type <= std::size(defaultSubtitles_);
+    addRow(profile.name.c_str(), named ? defaultSubtitles_[type - 1] : nullptr);
+  }
   return count;
 }
 
@@ -172,7 +184,7 @@ void ReadingProfilesActivity::replace(const uint8_t id) {
 // that is missing from the card, and is empty when the profiles could not be read as the book opened. Saved from it,
 // the profile would lose those values. A write succeeds only where this object was read in full.
 BookReaderOverrides ReadingProfilesActivity::valuesFrom(const ReadingProfiles& writer) const {
-  return valuesToSave(resolveBookReaderSettings(own_, writer, /*familyOnCard=*/nullptr));
+  return valuesToSave(resolveBookReaderSettings(own_, writer, traits_, /*familyOnCard=*/nullptr));
 }
 
 void ReadingProfilesActivity::adopt(ReadingProfiles&& next) {
