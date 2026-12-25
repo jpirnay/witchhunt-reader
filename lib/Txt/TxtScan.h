@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "ScriptCount.h"
 #include "TxtHeading.h"
 #include "TxtUtf8.h"
 
@@ -35,7 +36,7 @@ class TxtScanSink {
 
 struct TxtScanResult {
   TxtShape shape = TxtShape::Lines;
-  const char* language = "";  // ko, ja, zh-Hant, zh-Hans, zh, he, und-Arab, hi and the like, or none
+  const char* language = "";  // ScriptCount::language()
   uint32_t spines = 0;
   uint32_t badSequences = 0;  // what was not UTF-8: many in a file of another encoding
   uint32_t nulBytes = 0;
@@ -82,9 +83,7 @@ class TxtScan {
   void closeHeadings();
   void emitUpTo(uint32_t end);
   void cutAt(uint32_t offset);
-  void countScript(uint32_t cp);
   void settleShape();
-  void settleLanguage();
 
   TxtScanSink& sink_;
   TxtUtf8 utf8_;
@@ -116,9 +115,5 @@ class TxtScan {
   std::array<uint32_t, kMaxColumns + 1> lineWidths_{};
   uint32_t textLines_ = 0;
 
-  // What the first 64 KB are written in. A Chinese story of a few pages can carry a longer licence in English: a word
-  // weighs as much as a character there, not each of its letters.
-  uint32_t han_ = 0, kana_ = 0, hangul_ = 0, otherWords_ = 0, traditional_ = 0, simplified_ = 0;
-  std::array<uint32_t, 13> scriptWords_{};  // of otherWords_, those in each script that tells a language
-  bool inOtherWord_ = false;
+  ScriptCount scripts_;
 };

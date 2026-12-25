@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "HtmlOut.h"
 #include "TxtScan.h"
 #include "TxtUtf8.h"
 
@@ -17,9 +18,6 @@ struct TxtHtmlOptions {
   TxtShape shape = TxtShape::Lines;
   bool titled = false;  // the first line with text is a heading (TxtSpine::title is not empty)
 };
-
-// How every document ends. A file that does not was cut short.
-inline constexpr std::string_view kTxtHtmlEnd = "</body></html>\n";
 
 // Writes a range of a plain text file (a TxtSpine) as one HTML document: a <p> for each paragraph, an <h2> for the
 // heading, which reads as TxtSpine::title does. What comes out is valid UTF-8 whatever goes in (txtShown); a NUL is
@@ -46,28 +44,19 @@ class TxtHtmlWriter {
   // Where the text after the bytes fed so far starts in the document, counted as VisibleText.h counts: feed the range
   // up to an offset in the file to learn the offset in the chapter's text. Space is counted once text follows it in
   // its line, so this never goes back.
-  [[nodiscard]] uint32_t visibleBytes() const { return visible_; }
+  [[nodiscard]] uint32_t visibleBytes() const { return html_.visibleBytes(); }
 
  private:
-  static constexpr size_t kBufferBytes = 4096;
-
   void codepoint(uint32_t cp);
   void text(uint32_t cp);
   void add(std::string_view bytes);
   void openLine(bool whole);
   void endLine();
   void closeBlock();
-  void escape(std::string_view text);
-  void put(std::string_view bytes);
-  void flush();
 
   const TxtHtmlOptions options_;
-  Print& out_;
+  HtmlOut html_;
   TxtUtf8 utf8_;
-  std::array<uint8_t, kBufferBytes> buffer_{};
-  size_t used_ = 0;
-  uint32_t visible_ = 0;
-  bool failed_ = false;
 
   bool titlePending_;
   bool blockOpen_ = false;

@@ -364,10 +364,10 @@ uint32_t TxtBook::fileSize() const {
 }
 
 bool TxtBook::isWholeDocument(FsFile& file) {
-  char end[kTxtHtmlEnd.size()];
+  char end[kTextHtmlEnd.size()];
   const size_t size = file.size();
   const bool whole = size > sizeof(end) && file.seek(size - sizeof(end)) &&
                      file.read(end, sizeof(end)) == static_cast<int>(sizeof(end)) &&
-                     std::string_view(end, sizeof(end)) == kTxtHtmlEnd;
+                     std::string_view(end, sizeof(end)) == kTextHtmlEnd;
   return file.seek(0) && whole;
 }

@@ -1,4 +1,6 @@
 set(TXT_SCAN_SOURCES
+  ${REPO_ROOT}/lib/Txt/HtmlOut.cpp
+  ${REPO_ROOT}/lib/Txt/ScriptCount.cpp
   ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
   ${REPO_ROOT}/lib/Txt/TxtScan.cpp
   ${REPO_ROOT}/lib/Txt/TxtToHtml.cpp

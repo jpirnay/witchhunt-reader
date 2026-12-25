@@ -55,6 +55,8 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/PngToFramebufferConverter.cpp
   # supporting libs the pipeline links against
+  ${REPO_ROOT}/lib/Txt/HtmlOut.cpp
+  ${REPO_ROOT}/lib/Txt/ScriptCount.cpp
   ${REPO_ROOT}/lib/Txt/TxtHeading.cpp
   ${REPO_ROOT}/lib/Txt/TxtScan.cpp
   ${REPO_ROOT}/lib/Txt/TxtToHtml.cpp

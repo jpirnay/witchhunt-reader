@@ -49,7 +49,7 @@ std::string html(const std::string& text, const TxtHtmlOptions& options = {}) {
     EXPECT_EQ(out.text, whole) << "reads of " << chunk;
   }
   const std::string head = "<html><head><title></title></head><body>\n";
-  const std::string foot(kTxtHtmlEnd);
+  const std::string foot(kTextHtmlEnd);
   EXPECT_TRUE(whole.starts_with(head)) << whole;
   EXPECT_TRUE(whole.ends_with(foot)) << whole;
   return whole.substr(head.size(), whole.size() - head.size() - foot.size());
