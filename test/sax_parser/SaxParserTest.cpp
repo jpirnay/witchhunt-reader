@@ -1175,6 +1175,43 @@ std::vector<TraceSetup> everySetup() {
 
 }  // namespace
 
+namespace {
+std::string namesOf(const std::string& doc, const bool html) {
+  std::string out;
+  SaxParser p;
+  const bool ready = p.init(
+      &out,
+      [](void* ud, const char* name, const char** atts) {
+        auto& text = *static_cast<std::string*>(ud);
+        text += '<' + std::string(name);
+        for (; atts[0] != nullptr; atts += 2) text += ' ' + std::string(atts[0]) + '=' + atts[1];
+        text += '>';
+      },
+      [](void* ud, const char* name) { *static_cast<std::string*>(ud) += "</" + std::string(name) + '>'; },
+      [](void* ud, const char* s, const int len) { static_cast<std::string*>(ud)->append(s, len); }, nullptr, html);
+  if (!ready || !p.feed(reinterpret_cast<const uint8_t*>(doc.data()), doc.size()) || !p.finalize()) out += "!error";
+  return out;
+}
+}  // namespace
+
+// Names only: an attribute's value (a class, an id, a file name) keeps its case.
+TEST(SaxParser, AnHtmlDocumentsNamesComeInSmallLetters) {
+  EXPECT_EQ(namesOf("<HTML><BODY Class=\"Aa\" XLINK:HREF='B.png'>Text<BR>More<Img SRC=\"X\"></BODY></HTML>", true),
+            "<html><body class=Aa xlink:href=B.png>Text<br></br>More<img src=X></img></body></html>");
+}
+
+TEST(SaxParser, AnHtmlEndTagClosesItsElementInEitherCase) {
+  EXPECT_EQ(namesOf("<html><P>a</p><p>b</P><Div>c</dIV></HTML>", true), "<html><p>a</p><p>b</p><div>c</div></html>");
+  EXPECT_EQ(namesOf("<html><P>a</Q></html>", true), "<html><p>!error");
+}
+
+// XML names are case-sensitive, and the strict parsers' documents (OPF, NCX, OPDS) hold camelCase ones.
+TEST(SaxParser, AStrictDocumentsNamesKeepTheirCase) {
+  EXPECT_EQ(namesOf("<ncx><navPoint playOrder=\"1\">x</navPoint></ncx>", false),
+            "<ncx><navPoint playOrder=1>x</navPoint></ncx>");
+  EXPECT_EQ(namesOf("<ncx><navPoint>x</navpoint></ncx>", false), "<ncx><navPoint>!error");
+}
+
 TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacks) {
   const std::string longText = std::string(300, 'x') + "\n" + std::string(600, 'y');
   const std::vector<std::pair<std::string, std::string>> docs = {
@@ -1215,6 +1252,9 @@ TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacks) {
       {"end tag too long", "<root><ab>t</abc></root>"},
       {"end tag other", "<root><ab>t</ax></root>"},
       {"name past the stack", "<root><" + std::string(2100, 'n') + ">t</root>"},
+      {"capitals",
+       "<HTML><Body CLASS='a B' xLink:Href=\"C#D\">One<BR>Two<P ID='X'>Three</p><mY-Tag9>Four</My-tAG9></BODY></html>"},
+      {"capitals, end tag other", "<HTML><P>t</Q></HTML>"},
   };
   const std::vector<TraceSetup> setups = everySetup();
   for (const auto& [name, doc] : docs) expectEveryFeedTracesAlike(name, doc, setups);

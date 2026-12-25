@@ -28,8 +28,7 @@ inline size_t visibleBytes(const char* text, const int len) {
   return count;
 }
 
-// Tags whose text is never visible. Case-insensitive: the mappers lowercase tag names, the
-// layout parser does not.
+// Tags whose text is never visible.
 inline bool isNonVisibleTag(const char* tag) {
   return strcasecmp(tag, "head") == 0 || strcasecmp(tag, "script") == 0 || strcasecmp(tag, "style") == 0;
 }

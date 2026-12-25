@@ -39,6 +39,10 @@ class SaxParser {
   // <meta property="...">value</meta>, which the repair turns into a mismatched
   // close (a hard parse error, book fails to open). Strict-XML parsers
   // (OPF/NCX/container/page-map/OPDS) must leave this off.
+  //
+  // It also reads the markup in either case, as HTML has it: <P CLASS="a">..</p> is reported as p and class, and
+  // <!doctype html> is a doctype. Values and text keep their case. The strict documents hold camelCase names
+  // (navPoint), which stay as they are.
   bool init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxCharCb charCb = nullptr,
             SaxDefaultCb defaultCb = nullptr, bool htmlVoidTagRepair = false, Profile profile = Profile::Full);
 

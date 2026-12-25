@@ -203,8 +203,15 @@ static void yxml_popstack(yxml_t* x) {
   while (x->stack[x->stacklen]);
 }
 
-static inline yxml_ret_t yxml_elemstart(yxml_t* x, unsigned ch) { return yxml_pushstack(x, &x->elem, ch); }
-static inline yxml_ret_t yxml_elemname(yxml_t* x, unsigned ch) { return yxml_pushstackc(x, ch); }
+/* Witch Reader addition: the byte a name or keyword is kept and compared as (yxml_foldcase()). */
+static inline unsigned yxml_folded(const yxml_t* x, unsigned ch) {
+  return x->foldcase && ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch;
+}
+
+static inline yxml_ret_t yxml_elemstart(yxml_t* x, unsigned ch) {
+  return yxml_pushstack(x, &x->elem, yxml_folded(x, ch));
+}
+static inline yxml_ret_t yxml_elemname(yxml_t* x, unsigned ch) { return yxml_pushstackc(x, yxml_folded(x, ch)); }
 static inline yxml_ret_t yxml_elemnameend(yxml_t* x, unsigned ch) { return YXML_ELEMSTART; }
 
 /* Also used in yxml_elemcloseend(), since this function just removes the last
@@ -222,7 +229,7 @@ static yxml_ret_t yxml_selfclose(yxml_t* x, unsigned ch) {
 }
 
 static inline yxml_ret_t yxml_elemclose(yxml_t* x, unsigned ch) {
-  if (*((unsigned char*)x->elem) != ch) return YXML_ECLOSE;
+  if (*((unsigned char*)x->elem) != yxml_folded(x, ch)) return YXML_ECLOSE;
   x->elem++;
   return YXML_OK;
 }
@@ -232,8 +239,10 @@ static inline yxml_ret_t yxml_elemcloseend(yxml_t* x, unsigned ch) {
   return yxml_selfclose(x, ch);
 }
 
-static inline yxml_ret_t yxml_attrstart(yxml_t* x, unsigned ch) { return yxml_pushstack(x, &x->attr, ch); }
-static inline yxml_ret_t yxml_attrname(yxml_t* x, unsigned ch) { return yxml_pushstackc(x, ch); }
+static inline yxml_ret_t yxml_attrstart(yxml_t* x, unsigned ch) {
+  return yxml_pushstack(x, &x->attr, yxml_folded(x, ch));
+}
+static inline yxml_ret_t yxml_attrname(yxml_t* x, unsigned ch) { return yxml_pushstackc(x, yxml_folded(x, ch)); }
 static inline yxml_ret_t yxml_attrnameend(yxml_t* x, unsigned ch) { return YXML_ATTRSTART; }
 static inline yxml_ret_t yxml_attrvalend(yxml_t* x, unsigned ch) {
   yxml_popstack(x);
@@ -307,6 +316,8 @@ void yxml_init(yxml_t* x, void* stack, size_t stacksize) {
   x->state = YXMLS_init;
 }
 
+void yxml_foldcase(yxml_t* x) { x->foldcase = 1; }
+
 yxml_ret_t yxml_parse(yxml_t* x, int _ch) {
   /* Ensure that characters are in the range of 0..255 rather than -126..125.
    * All character comparisons are done with positive integers. */
@@ -332,7 +343,7 @@ yxml_ret_t yxml_parse(yxml_t* x, int _ch) {
 
   switch ((yxml_state_t)x->state) {
     case YXMLS_string:
-      if (ch == *x->string) {
+      if (yxml_folded(x, ch) == yxml_folded(x, *x->string)) {
         x->string++;
         if (!*x->string) x->state = x->nextstate;
         return YXML_OK;
@@ -688,7 +699,7 @@ yxml_ret_t yxml_parse(yxml_t* x, int _ch) {
         x->nextstate = YXMLS_misc1;
         return YXML_OK;
       }
-      if (ch == (unsigned char)'D') {
+      if (ch == (unsigned char)'D' || (x->foldcase && ch == (unsigned char)'d')) {
         x->state = YXMLS_string;
         x->nextstate = YXMLS_dt0;
         x->string = (unsigned char*)"OCTYPE";
@@ -1059,13 +1070,13 @@ size_t yxml_namerun(yxml_t* x, const unsigned char* s, size_t n) {
     for (; i < n; i++) {
       const unsigned ch = s[i];
       if (!yxml_isName(ch) || x->stacklen + 1 >= x->stacksize) break;
-      x->stack[x->stacklen++] = (unsigned char)ch;
+      x->stack[x->stacklen++] = (unsigned char)yxml_folded(x, ch);
     }
     if (i) x->stack[x->stacklen] = 0;
   } else if (x->state == YXMLS_etag1) {
     for (; i < n; i++) {
       const unsigned ch = s[i];
-      if (!yxml_isName(ch) || *(unsigned char*)x->elem != ch) break;
+      if (!yxml_isName(ch) || *(unsigned char*)x->elem != yxml_folded(x, ch)) break;
       x->elem++;
     }
   } else {
