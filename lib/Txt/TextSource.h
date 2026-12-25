@@ -24,6 +24,21 @@ struct TextHeading {
 // How many ranks a format may have.
 inline constexpr uint8_t kTextRanks = 6;
 
+// Whether a file starts as UTF-16 does.
+class Utf16Bom {
+ public:
+  void push(const uint8_t byte) {
+    if (count_ < 2) first_[count_++] = byte;
+  }
+  [[nodiscard]] bool isFound() const {
+    return (first_[0] == 0xFF && first_[1] == 0xFE) || (first_[0] == 0xFE && first_[1] == 0xFF);
+  }
+
+ private:
+  uint8_t first_[2] = {};
+  uint8_t count_ = 0;
+};
+
 // Takes both in the order of the text, a heading before the spine it is in. False stops the scan.
 class TextScanSink {
  public:
