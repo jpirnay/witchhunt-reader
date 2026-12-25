@@ -10,6 +10,7 @@
 #include <IndicScripts.h>
 #include <Logging.h>
 #include <MarkOverlay.h>
+#include <MarkPlacement.h>
 #include <Memory.h>
 #include <MyanmarScript.h>
 #include <SdCardFont.h>
@@ -1032,9 +1033,7 @@ void GfxRenderer::drawCodepoints(const EpdFontFamily& font, const int x, const i
   const int screenWidth = getScreenWidth();
   const int screenHeight = getScreenHeight();
   int lastBaseX = x;
-  int lastBaseLeft = 0;
-  int lastBaseWidth = 0;
-  int lastBaseTop = 0;
+  MarkPlacement marks;
   int lastBaseAdvanceFP = 0;  // 12.4 fixed-point
   int32_t prevAdvanceFP = 0;  // 12.4 fixed-point: prev glyph's advance + next kern for snap
   const auto renderModeSnapshot = getRenderMode();
@@ -1045,11 +1044,10 @@ void GfxRenderer::drawCodepoints(const EpdFontFamily& font, const int x, const i
     if (overlaysItsBase(cp)) {
       const EpdGlyphRef combiningGlyph = font.getGlyph(cp, style);
       if (!combiningGlyph) continue;
-      const int raiseBy = combiningMark::raiseAboveBase(combiningMark::anchorFor(cp), combiningGlyph.top,
-                                                        combiningGlyph.height, lastBaseTop);
-      const int combiningX = combiningMark::anchorOver(combiningMark::anchorFor(cp), lastBaseX, lastBaseLeft,
-                                                       lastBaseWidth, combiningGlyph.left, combiningGlyph.width);
-      renderCharImpl<TextRotation::None>(*this, renderModeSnapshot, font, cp, combiningX, yPos - raiseBy, black, style);
+      const MarkPlacement::Offset at =
+          marks.place(cp, combiningGlyph.left, combiningGlyph.top, combiningGlyph.width, combiningGlyph.height);
+      renderCharImpl<TextRotation::None>(*this, renderModeSnapshot, font, cp, lastBaseX + at.along, yPos - at.raise,
+                                         black, style);
       continue;
     }
 
@@ -1074,9 +1072,7 @@ void GfxRenderer::drawCodepoints(const EpdFontFamily& font, const int x, const i
       lastBaseX += fp4::toPixel(prevAdvanceFP);
       prevCp = 0;
       prevAdvanceFP = 0;
-      lastBaseLeft = 0;
-      lastBaseWidth = 0;
-      lastBaseTop = 0;
+      marks.onLetter(0, 0, 0);
       lastBaseAdvanceFP = 0;
       continue;
     }
@@ -1087,9 +1083,7 @@ void GfxRenderer::drawCodepoints(const EpdFontFamily& font, const int x, const i
     const int effHeight = folded ? smallCaps::SCALE.apply(glyph.height) : glyph.height;
     const int effTop = folded ? smallCaps::SCALE.applyTruncated(glyph.top) : glyph.top;
 
-    lastBaseLeft = effLeft;
-    lastBaseWidth = effWidth;
-    lastBaseTop = effTop;
+    marks.onLetter(effLeft, effWidth, effTop);
     lastBaseAdvanceFP = glyph.advanceX;
 
     // SUP/SUB glyph scaling is no longer applied here: superscript/subscript words carry
@@ -1249,8 +1243,21 @@ void GfxRenderer::drawTextAtScale(const int fontId, const int x, const int y, co
   const bool isSupSub = (style & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0;
   uint32_t cp;
   uint32_t prevCp = 0;
+  int lastBaseX = x;
+  MarkPlacement marks;
   const char* p = text;
   while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&p)))) {
+    if (overlaysItsBase(cp)) {
+      // On its letter, as drawCodepoints() puts it: the pen stands after the letter by now.
+      const EpdGlyphRef mark = font.getGlyph(cp, style);
+      if (!mark) continue;
+      const MarkPlacement::Offset at = marks.place(cp, scale.apply(mark.left), scale.apply(mark.top),
+                                                   scale.apply(mark.width), scale.apply(mark.height));
+      renderCharAtScale(*this, renderModeSnapshot, font, cp, lastBaseX + at.along, yPos - at.raise, black, style, scale,
+                        /*minRaw2Bit=*/isSupSub ? 2 : 1);
+      continue;
+    }
+
     // Small-caps composes with the heading scale: folded glyphs render at scale*SCALE.
     const bool folded = smallCapsStyle && smallCaps::fold(cp);
     const TextScale effScale = folded ? scale * smallCaps::SCALE : scale;
@@ -1258,6 +1265,7 @@ void GfxRenderer::drawTextAtScale(const int fontId, const int x, const int y, co
     const EpdGlyphRef glyph = font.getGlyph(cp, style);
     if (!glyph) {
       prevCp = cp;
+      marks.onLetter(0, 0, 0);
       continue;
     }
 
@@ -1270,6 +1278,8 @@ void GfxRenderer::drawTextAtScale(const int fontId, const int x, const int y, co
     const int cursorX = (cursorFP + 8) >> 4;
     renderCharAtScale(*this, renderModeSnapshot, font, cp, cursorX, yPos, black, style, effScale,
                       /*minRaw2Bit=*/(folded || isSupSub) ? 2 : 1);
+    lastBaseX = cursorX;
+    marks.onLetter(effScale.apply(glyph.left), effScale.apply(glyph.width), effScale.apply(glyph.top));
 
     const int scaledAdvanceFP = effScale.apply(glyph.advanceX);
     cursorFP += scaledAdvanceFP;
@@ -3321,9 +3331,7 @@ void GfxRenderer::drawTextRotated90CW(const int fontId, const int x, const int y
   const auto& font = *family;
 
   int lastBaseY = y;
-  int lastBaseLeft = 0;
-  int lastBaseWidth = 0;
-  int lastBaseTop = 0;
+  MarkPlacement marks;
   int lastBaseAdvanceFP = 0;  // 12.4 fixed-point
   int32_t prevAdvanceFP = 0;  // 12.4 fixed-point: prev glyph's advance + next kern for snap
 
@@ -3333,13 +3341,11 @@ void GfxRenderer::drawTextRotated90CW(const int fontId, const int x, const int y
     if (overlaysItsBase(cp)) {
       const EpdGlyphRef combiningGlyph = font.getGlyph(cp, style);
       if (!combiningGlyph) continue;
-      const int raiseBy = combiningMark::raiseAboveBase(combiningMark::anchorFor(cp), combiningGlyph.top,
-                                                        combiningGlyph.height, lastBaseTop);
-      const int combiningX = x - raiseBy;
-      const int combiningY =
-          combiningMark::anchorOverRotated90CW(combiningMark::anchorFor(cp), lastBaseY, lastBaseLeft, lastBaseWidth,
-                                               combiningGlyph.left, combiningGlyph.width);
-      renderCharImpl<TextRotation::Rotated90CW>(*this, getRenderMode(), font, cp, combiningX, combiningY, black, style);
+      const MarkPlacement::Offset at =
+          marks.place(cp, combiningGlyph.left, combiningGlyph.top, combiningGlyph.width, combiningGlyph.height);
+      // Turned, the text runs up the screen and a mark is raised to the left.
+      renderCharImpl<TextRotation::Rotated90CW>(*this, getRenderMode(), font, cp, x - at.raise, lastBaseY - at.along,
+                                                black, style);
       continue;
     }
 
@@ -3357,16 +3363,12 @@ void GfxRenderer::drawTextRotated90CW(const int fontId, const int x, const int y
       lastBaseY -= fp4::toPixel(prevAdvanceFP);
       prevCp = 0;
       prevAdvanceFP = 0;
-      lastBaseLeft = 0;
-      lastBaseWidth = 0;
-      lastBaseTop = 0;
+      marks.onLetter(0, 0, 0);
       lastBaseAdvanceFP = 0;
       continue;
     }
 
-    lastBaseLeft = glyph.left;
-    lastBaseWidth = glyph.width;
-    lastBaseTop = glyph.top;
+    marks.onLetter(glyph.left, glyph.width, glyph.top);
     lastBaseAdvanceFP = glyph.advanceX;
     prevAdvanceFP = lastBaseAdvanceFP;
 

@@ -7,6 +7,7 @@
 #include "GlyphFallback.h"
 #include "GlyphProvider.h"
 #include "MarkOverlay.h"
+#include "MarkPlacement.h"
 #include "SmallCaps.h"
 #include "UnicodeSpace.h"
 
@@ -25,9 +26,7 @@ void EpdFont::getTextBounds(const char* string, const int startX, const int star
   }
 
   int lastBaseX = startX;
-  int lastBaseLeft = 0;
-  int lastBaseWidth = 0;
-  int lastBaseTop = 0;
+  MarkPlacement marks;
   int lastBaseAdvanceFP = 0;  // 12.4 fixed-point
   int32_t prevAdvanceFP = 0;  // 12.4 fixed-point: prev glyph's advance + next kern for snap
   uint32_t cp;
@@ -58,9 +57,8 @@ void EpdFont::getTextBounds(const char* string, const int startX, const int star
     const int glyphTop = folded ? smallCaps::SCALE.applyTruncated(glyph.top) : glyph.top;
     const int glyphHeight = folded ? smallCaps::SCALE.apply(glyph.height) : glyph.height;
 
-    const int raiseBy =
-        isCombining ? combiningMark::raiseAboveBase(combiningMark::anchorFor(cp), glyphTop, glyphHeight, lastBaseTop)
-                    : 0;
+    const MarkPlacement::Offset at =
+        isCombining ? marks.place(cp, glyphLeft, glyphTop, glyphWidth, glyphHeight) : MarkPlacement::Offset{0, 0};
 
     if (!isCombining && prevCp != 0) {
       auto kernFP = static_cast<int32_t>(getKerning(prevCp, cp));  // 4.4 fixed-point kern
@@ -68,10 +66,8 @@ void EpdFont::getTextBounds(const char* string, const int startX, const int star
       lastBaseX += fp4::toPixel(prevAdvanceFP + kernFP);
     }
 
-    const int glyphBaseX = isCombining ? combiningMark::anchorOver(combiningMark::anchorFor(cp), lastBaseX,
-                                                                   lastBaseLeft, lastBaseWidth, glyphLeft, glyphWidth)
-                                       : lastBaseX;
-    const int glyphBaseY = startY - raiseBy;
+    const int glyphBaseX = lastBaseX + at.along;
+    const int glyphBaseY = startY - at.raise;
 
     *minX = std::min(*minX, glyphBaseX + glyphLeft);
     *maxX = std::max(*maxX, glyphBaseX + glyphLeft + glyphWidth);
@@ -79,10 +75,8 @@ void EpdFont::getTextBounds(const char* string, const int startX, const int star
     *maxY = std::max(*maxY, glyphBaseY + glyphTop);
 
     if (!isCombining) {
-      lastBaseLeft = glyphLeft;
-      lastBaseWidth = glyphWidth;
+      marks.onLetter(glyphLeft, glyphWidth, glyphTop);
       lastBaseAdvanceFP = folded ? scaleAdvanceFP(glyph.advanceX) : glyph.advanceX;  // 12.4 fixed-point
-      lastBaseTop = glyphTop;
       prevAdvanceFP = lastBaseAdvanceFP;
       prevCp = cp;
     }

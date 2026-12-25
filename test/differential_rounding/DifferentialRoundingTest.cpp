@@ -6,6 +6,7 @@
 #include "lib/EpdFont/EpdFontData.h"
 #include "lib/EpdFont/EpdFontFamily.h"
 #include "lib/EpdFont/MarkOverlay.h"
+#include "lib/EpdFont/MarkPlacement.h"
 #include "lib/EpdFont/SmallCaps.h"
 
 // ============================================================================
@@ -599,6 +600,102 @@ TEST(CombiningMark, NativeAnchorsKeepTheirHeight) {
   using combiningMark::Anchor;
   EXPECT_EQ(combiningMark::raiseAboveBase(Anchor::CenterNative, 20, 4, 18), 0);
   EXPECT_EQ(combiningMark::raiseAboveBase(Anchor::CenterRaised, 20, 4, 18), 3);
+}
+
+namespace {
+// Noto Sans Hebrew at 33 px, as FreeType renders it: left bearing, width, height and top of each bitmap.
+struct Bitmap {
+  int left, width, height, top;
+};
+constexpr Bitmap kResh = {1, 14, 20, 20};
+constexpr Bitmap kShin = {2, 20, 21, 20};
+constexpr Bitmap kQamats = {1, 7, 6, -2};   // below
+constexpr Bitmap kMunah = {1, 6, 6, -2};    // an accent below
+constexpr Bitmap kMeteg = {1, 2, 6, -2};    // below
+constexpr Bitmap kDagesh = {1, 3, 3, 11};   // inside
+constexpr Bitmap kShinDot = {1, 3, 3, 24};  // over the right arm
+constexpr Bitmap kZaqef = {1, 3, 6, 27};    // an accent above
+constexpr Bitmap kAcute = {1, 5, 4, 24};    // Latin, above
+
+struct Letter {
+  MarkPlacement marks;
+  explicit Letter(const Bitmap& b) { marks.onLetter(b.left, b.width, b.top); }
+  // The mark's bitmap on the letter: its left and right edges, its top and bottom.
+  struct Ink {
+    int left, right, top, bottom;
+    bool touches(const Ink& o) const { return left < o.right && o.left < right && bottom < o.top && o.bottom < top; }
+  };
+  Ink put(const uint32_t cp, const Bitmap& b) {
+    const MarkPlacement::Offset at = marks.place(cp, b.left, b.top, b.width, b.height);
+    const int left = at.along + b.left;
+    return {left, left + b.width, b.top + at.raise, b.top + at.raise - b.height};
+  }
+};
+}  // namespace
+
+TEST(MarkPlacement, ALoneMarkStandsWhereItsAnchorSays) {
+  using combiningMark::Anchor;
+  Letter resh(kResh);
+  EXPECT_EQ(resh.put(0x05B8, kQamats).left, 1 + 14 / 2 - 7 / 2);
+  Letter shin(kShin);
+  EXPECT_EQ(shin.put(0x05C1, kShinDot).left, 2 + 20 - 3);
+  EXPECT_EQ(shin.put(0x05BC, kDagesh).left, 2 + 20 / 2 - 3 / 2);
+}
+
+// Bible text: a vowel and an accent below one letter. Centered both, they were drawn into each other.
+TEST(MarkPlacement, AnAccentBelowStandsLeftOfTheVowel) {
+  Letter resh(kResh);
+  const auto vowel = resh.put(0x05B8, kQamats);
+  const auto accent = resh.put(0x05A3, kMunah);
+  EXPECT_FALSE(accent.touches(vowel));
+  EXPECT_EQ(accent.right, vowel.left - 1);
+  EXPECT_EQ(vowel.left, 1 + 14 / 2 - 7 / 2);  // the vowel stays
+}
+
+TEST(MarkPlacement, AThirdMarkFindsRoomLeftOfBoth) {
+  Letter resh(kResh);
+  const auto vowel = resh.put(0x05B8, kQamats);
+  const auto meteg = resh.put(0x05BD, kMeteg);
+  const auto accent = resh.put(0x05A3, kMunah);
+  EXPECT_EQ(meteg.right, vowel.left - 1);
+  EXPECT_EQ(accent.right, meteg.left - 1);
+}
+
+TEST(MarkPlacement, MarksThatDoNotTouchAreLeftAlone) {
+  Letter shin(kShin);
+  const auto vowel = shin.put(0x05B8, kQamats);
+  const auto dagesh = shin.put(0x05BC, kDagesh);
+  const auto dot = shin.put(0x05C1, kShinDot);
+  const auto accent = shin.put(0x0594, kZaqef);
+  const int center = 2 + 20 / 2;
+  EXPECT_EQ(vowel.left, center - 7 / 2);
+  EXPECT_EQ(dagesh.left, center - 3 / 2);
+  EXPECT_EQ(dot.left, 2 + 20 - 3);
+  EXPECT_EQ(accent.left, center - 3 / 2);
+}
+
+TEST(MarkPlacement, TheNextLetterStartsAfresh) {
+  Letter resh(kResh);
+  const auto first = resh.put(0x05B8, kQamats);
+  resh.marks.onLetter(kResh.left, kResh.width, kResh.top);
+  EXPECT_EQ(resh.put(0x05A3, kMunah).left, 1 + 14 / 2 - 6 / 2);
+  EXPECT_NE(first.left, 0);
+}
+
+// Latin and Arabic marks go on top of each other, not side by side.
+TEST(MarkPlacement, OnlyHebrewMarksMoveAside) {
+  Letter a(kResh);
+  EXPECT_EQ(a.put(0x0308, kAcute).left, a.put(0x0301, kAcute).left);
+  EXPECT_EQ(a.put(0x0651, kAcute).left, a.put(0x064E, kAcute).left);
+}
+
+// More marks than are remembered: none may be lost or loop for ever.
+TEST(MarkPlacement, ManyMarksEndSomewhere) {
+  Letter resh(kResh);
+  for (int i = 0; i < 40; ++i) {
+    const auto ink = resh.put(0x05A3, kMunah);
+    EXPECT_GT(ink.left, -200);
+  }
 }
 
 TEST(CombiningMark, OverlaysItsBaseForLatinHebrewAndArabicMarksOnly) {

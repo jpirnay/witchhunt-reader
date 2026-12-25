@@ -86,14 +86,6 @@ constexpr int anchorOver(const Anchor anchor, const int baseCursorPos, const int
   return baseCursorPos + baseLeft + anchorShift(anchor, baseWidth, markWidth) - markLeft;
 }
 
-/// Rotated-90CW variant of anchorOver.  In the rotated coordinate system
-/// renderCharImpl uses (cursorY - left) instead of (cursorX + left), so
-/// every left/width term inverts sign.
-constexpr int anchorOverRotated90CW(const Anchor anchor, const int baseCursorPos, const int baseLeft,
-                                    const int baseWidth, const int markLeft, const int markWidth) {
-  return baseCursorPos - baseLeft - anchorShift(anchor, baseWidth, markWidth) + markLeft;
-}
-
 /// For combining marks that sit entirely above the baseline, compute how many
 /// pixels to raise the mark so there is at least MIN_GAP_PX between its bottom
 /// edge and the top of the base glyph.  Returns 0 for marks that extend to or
