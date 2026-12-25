@@ -51,5 +51,17 @@ the same build without the backup:
 | English with accents, quotes and dashes, 25 KB, 151 pages | 1.17-1.18 s | 1.21 s |
 | Russian, which this font lacks, 43 KB | 1.63-1.81 s, 24 pages: the text is not there | 1.83-1.87 s, 203 pages |
 
-Not measured: layout time on a C3, for a chapter in a script the reader's font lacks (two or three lookups a character,
-and a token more for a word with punctuation) and for one it covers (one lookup for each character outside ASCII).
+On an Xteink X3 (ESP32-C3, 2026-12-25), the same book and font, on one test build that switches the backup by a setting,
+runs with and without it mixed (`createSectionFile ... done: total`):
+
+| Chapter | Without | With |
+|---|---|---|
+| English, 40 pages, five runs each | 1.18-1.22 s, mean 1.19 s | 1.22-1.24 s, mean 1.23 s |
+| Russian, two runs each | 2.18 s, 9 pages: only the punctuation is there | 1.89 s, 51 pages |
+
+The Russian row does not give the cost of the backup: without it each missing glyph takes the font's miss path, and a
+development build logs it, about 1,100 lines in that chapter, which is probably why it is the slower one. The build
+arena's peak is the same with and without the backup (43,008 bytes for the Russian chapter, 35,008 for the English one,
+give or take 12).
+
+Not measured: a chapter in a script outside ASCII that the reader's font covers (one lookup for each such character).
