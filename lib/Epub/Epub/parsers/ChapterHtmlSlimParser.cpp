@@ -7564,8 +7564,11 @@ void ChapterHtmlSlimParser::measureTable() {
       at += static_cast<uint32_t>(got);
       more = reader.feed(piece, static_cast<size_t>(got));
     }
-    currentTable->needs = reader.needs();
-    LOG_DBG("EHP", "Table of %u columns measured: %u bytes read ahead in %u ms", currentTable->needs.columns,
+    if (reader.needs().columns > 0) {
+      currentTable->measured = divideTableWidth(reader.needs(), currentTable->contentWidth);
+      currentTable->measuredCols = reader.needs().columns;
+    }
+    LOG_DBG("EHP", "Table of %u columns measured: %u bytes read ahead in %u ms", currentTable->measuredCols,
             static_cast<unsigned>(at - from), static_cast<unsigned>(millis() - startedMs));
     if (!sourceAhead_->resume()) {
       LOG_ERR("EHP", "The chapter cannot be read on after a table's columns were measured");

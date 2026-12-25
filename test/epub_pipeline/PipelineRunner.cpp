@@ -122,7 +122,7 @@ void dumpTableFragment(std::ostream& out, const PageTableFragment& tbl, const st
       << " rows=" << tbl.getRows().size();
   // Named where they are not the even division.
   const TableColumnWidths& widths = tbl.getColumnWidths();
-  if (widths != divideTableWidth({}, tbl.getColumnCount(), tbl.getTotalWidth())) {
+  if (widths != evenTableWidths(tbl.getColumnCount(), tbl.getTotalWidth())) {
     for (uint8_t c = 0; c < tbl.getColumnCount(); ++c) out << (c == 0 ? " widths=" : ",") << widths[c];
   }
   out << "\n";

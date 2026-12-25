@@ -18,26 +18,45 @@ class GfxRenderer;
 //
 // The layout sees a table row by row and places each row before it reads the next, so what the columns need has to be
 // known at the <table> tag. TableColumnReader reads the table there once ahead of the layout, from the chapter's XHTML
-// on the card, and keeps two numbers a column.
+// on the card, and keeps a few numbers a column.
 struct TableColumnNeeds {
+  // The widths of a column's words, to tell how many a narrower column cuts. At most kMost: past that the closest two
+  // count as one, at the wider one's width.
+  struct Words {
+    static constexpr uint8_t kMost = 8;
+    struct Width {
+      uint16_t px;
+      uint16_t weight;  // of the words that wide
+    };
+    std::array<Width, kMost> of{};  // the narrowest first
+    uint8_t size = 0;
+
+    void add(uint16_t px, uint16_t weight);
+    // How often a column `inner` pixels wide cuts them, by weight.
+    uint32_t cutsAt(uint16_t inner) const;
+  };
   // In pixels, without the cell's padding.
   struct Column {
     uint16_t word = 0;  // the widest word: narrower, and it is cut
     uint16_t line = 0;  // the widest cell on one line: wider, and nothing is gained
+    Words words;        // those a column at its least would cut
   };
   std::array<Column, MAX_TABLE_COLS> of{};
   uint8_t columns = 0;   // how many were measured; 0 for none
   uint8_t pictures = 0;  // bit c: a cell of column c holds a picture, which is scaled to the width it gets
 };
 
-// `total` pixels for `columns` columns, padding included; the widths add up to it. `total` holds every column at its
-// least, MIN_COL_INNER_WIDTH and the padding (the caller sends the row out as paragraphs otherwise).
-//   - Even where every cell fits on one line so, or the needs are not those of `columns` columns.
+// `total` pixels in `columns` even columns, padding included; they add up to it.
+TableColumnWidths evenTableWidths(uint8_t columns, uint16_t total);
+
+// `total` pixels for the columns measured, padding included; the widths add up to it.
+//   - Even where every cell fits on one line so, or where `total` does not hold each column's least width,
+//     MIN_COL_INNER_WIDTH and the padding (the caller sends the rows out as paragraphs then).
 //   - Else, where every cell can have its line: its line, and the rest in equal parts.
 //   - Else, where every word fits: a column gets its line if that is no more than its share and leaves the others their
 //     words; those get their widest word, and the rest by how much more the line wants.
-//   - Else the columns with narrow words keep them whole, and the others share what is left evenly.
-TableColumnWidths divideTableWidth(const TableColumnNeeds& needs, uint8_t columns, uint16_t total);
+//   - Else the same with some columns narrower than their widest word: those where a pixel cuts the fewest words.
+TableColumnWidths divideTableWidth(const TableColumnNeeds& needs, uint16_t total);
 
 // The document a parse is fed from, read ahead of the parse. What it is fed next stays the same: resume().
 class SourceAhead {
@@ -65,15 +84,24 @@ class TableColumnReader {
                     uint16_t total)
       : renderer_(renderer), fontId_(fontId), marks_(marks), codePad_(codePad), total_(total) {}
 
-  static size_t stateBytes() { return SaxParser::stateBytes(SaxParser::Profile::Lean); }
+  static size_t stateBytes() { return parserBytes() + sizeof(Kept); }
   // `state`: the memory, aligned as any object, and the reader's until it is gone. False when it does not start.
   bool begin(void* state);
   // The next bytes of the source, the first at the '<' of the <table>. False when no more are wanted: the table's end,
   // a table inside it (which ends the grid), kMaxBytes, or XHTML that does not parse.
   bool feed(const uint8_t* data, size_t size);
-  const TableColumnNeeds& needs() const { return needs_; }
+  // After begin(), in its memory.
+  const TableColumnNeeds& needs() const { return kept_->needs; }
 
  private:
+  struct Kept {
+    TableColumnNeeds needs;
+    TableColumnNeeds row;  // the open row's; its `columns` counts the cells so far
+  };
+  static size_t parserBytes() {
+    return (SaxParser::stateBytes(SaxParser::Profile::Lean) + alignof(Kept) - 1) / alignof(Kept) * alignof(Kept);
+  }
+
   static void onStart(void* self, const char* name, const char** atts);
   static void onEnd(void* self, const char* name);
   static void onText(void* self, const char* text, int size);
@@ -96,8 +124,7 @@ class TableColumnReader {
   uint32_t fed_ = 0;
   bool done_ = false;
 
-  TableColumnNeeds needs_;
-  TableColumnNeeds row_;  // the open row's; its `columns` counts the cells so far
+  Kept* kept_ = nullptr;
   bool inCell_ = false;
   int bold_ = 0;  // open <b>, <strong> and headings
 
@@ -112,6 +139,7 @@ class TableColumnReader {
   uint32_t wordWidth_ = 0;
   uint32_t last_ = 0;  // its last character; 0 before the first
   bool dashEnds_ = false;
+  bool digit_ = false;  // it has one
   // A character the parser's text buffer cut in two.
   char partial_[4] = {};
   uint8_t partialBytes_ = 0;

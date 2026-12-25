@@ -1417,7 +1417,7 @@ SPINE 5 href=OEBPS/chapter6.xhtml pages=3 truncated=0 cssFallback=0
    W x=98 s=0 z=100 t=Bulk70037
    W x=197 s=0 z=100 t=Bulk70038
    W x=290 s=0 z=100 t=Bulk70039
-  TABLE y=480 x=0 w=460 h=36 cols=8 border=1 rows=1 widths=58,58,58,58,57,57,57,57
+  TABLE y=480 x=0 w=460 h=36 cols=8 border=1 rows=1 widths=59,56,56,57,57,58,58,59
    ROW h=34 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=1
      LN words=1

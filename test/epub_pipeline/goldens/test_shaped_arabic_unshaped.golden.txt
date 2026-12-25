@@ -1445,62 +1445,59 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
    W x=422 s=0 z=100 t=الָ
     WD t=لָا
    O order=2,1,0
-  TABLE y=120 x=0 w=460 h=191 cols=3 border=1 rows=2 widths=204,204,52
+  TABLE y=120 x=0 w=460 h=191 cols=3 border=1 rows=2 widths=231,163,66
    ROW h=58 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=2
      LN words=1
-      W x=1 s=0 z=100 t=الإعلانالعالميلحقوقالإ-
-       WD t=-إلاقوقحليملاعلانالعإلا
+      W x=2 s=0 z=100 t=الإعلانالعالميلحقوقالإنسا-
+       WD t=-اسنإلاقوقحليملاعلانالعإلا
      LN words=1
-      W x=101 s=0 z=100 t=نسانالديباجة
-       WD t=ةجابيدلاناسن
+      W x=154 s=0 z=100 t=نالديباجة
+       WD t=ةجابيدلان
     CELL 1 hdr=0 span=1 lines=2
      LN words=1
-      W x=1 s=0 z=100 t=الإعلانالعالميلحقوقالإ-
-       WD t=-إلاقوقحليملاعلانالعإلا
+      W x=7 s=0 z=100 t=الإعلانالعالميلحق-
+       WD t=-قحليملاعلانالعإلا
      LN words=1
-      W x=101 s=0 z=100 t=نسانالديباجة
-       WD t=ةجابيدلاناسن
-    CELL 2 hdr=0 span=1 lines=2
-     LN words=1
-      W x=0 s=0 z=100 t=المادة
+      W x=13 s=0 z=100 t=وقالإنسانالديباجة
+       WD t=ةجابيدلاناسنإلاقو
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=2
+      W x=2 s=0 z=100 t=1
+      W x=14 s=0 z=100 t=المادة
        WD t=ةداملا
-     LN words=1
-      W x=36 s=0 z=100 t=1
+      O order=1,0
    ROW h=130 hdr=0 cells=3
-    CELL 0 hdr=0 span=1 lines=5
+    CELL 0 hdr=0 span=1 lines=4
      LN words=1
-      W x=181 s=0 z=100 t=ال
+      W x=208 s=0 z=100 t=ال
        WD t=لا
      LN words=1
-      W x=162 s=2 z=100 t=لّٰه
+      W x=189 s=2 z=100 t=لّٰه
        WD t=هلّٰ
      LN words=1
-      W x=5 s=1 z=100 t=١٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩-
-       WD t=-١٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩
+      W x=2 s=1 z=100 t=١٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨١-
+       WD t=-١٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨١
      LN words=1
-      W x=3 s=1 z=100 t=٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨-
-       WD t=-٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨
-     LN words=1
-      W x=154 s=1 z=100 t=١٩٤٨
+      W x=30 s=1 z=100 t=٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨
     CELL 1 hdr=0 span=1 lines=5
      LN words=1
-      W x=181 s=0 z=100 t=ال
+      W x=140 s=0 z=100 t=ال
        WD t=لا
      LN words=1
-      W x=162 s=2 z=100 t=لّٰه
+      W x=121 s=2 z=100 t=لّٰه
        WD t=هلّٰ
      LN words=1
-      W x=5 s=1 z=100 t=١٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩-
-       WD t=-١٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩
+      W x=4 s=1 z=100 t=١٩٤٨١٩٤٨١٩٤٨١٩-
+       WD t=-١٩٤٨١٩٤٨١٩٤٨١٩
      LN words=1
-      W x=3 s=1 z=100 t=٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨-
-       WD t=-٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨
+      W x=2 s=1 z=100 t=٤٨١٩٤٨١٩٤٨١٩٤٨-
+       WD t=-٤٨١٩٤٨١٩٤٨١٩٤٨
      LN words=1
-      W x=154 s=1 z=100 t=١٩٤٨
-    CELL 2 hdr=0 span=1 lines=2
-     LN words=1
-      W x=0 s=0 z=100 t=المادة
+      W x=33 s=1 z=100 t=١٩٤٨١٩٤٨١٩٤٨
+    CELL 2 hdr=0 span=1 lines=1
+     LN words=2
+      W x=1 s=0 z=100 t=2
+      W x=14 s=0 z=100 t=المادة
        WD t=ةداملا
-     LN words=1
-      W x=35 s=0 z=100 t=2
+      O order=1,0

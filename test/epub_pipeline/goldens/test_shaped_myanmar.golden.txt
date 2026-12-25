@@ -503,12 +503,15 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=dignity
    W x=66 s=0 z=100 t=and
    W x=103 s=0 z=100 t=rights.
-  TABLE y=274 x=0 w=460 h=84 cols=3 border=1 rows=1 widths=72,194,194
+  TABLE y=274 x=0 w=460 h=84 cols=3 border=1 rows=1 widths=44,208,208
    ROW h=82 hdr=0 cells=3
-    CELL 0 hdr=0 span=1 lines=2
+    CELL 0 hdr=0 span=1 lines=3
      LN words=1
-      W x=0 s=0 z=100 t=အပိုဒ်
-       WG n=6 g=28:342 g=17:216 g=192:0:-1,0 g=99:0 g=14:205 g=203:0
+      W x=0 s=0 z=100 t=အ
+       WG n=1 g=28:342
+     LN words=1
+      W x=0 s=0 z=100 t=ပိုဒ်
+       WG n=5 g=17:216 g=192:0:-1,0 g=99:0 g=14:205 g=203:0
      LN words=1
       W x=0 s=0 z=100 t=၂
        WG n=1 g=37:216

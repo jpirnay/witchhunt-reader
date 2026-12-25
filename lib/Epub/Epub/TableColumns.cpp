@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 #include "CjkLineBreak.h"
 #include "TokenBoundary.h"
@@ -16,17 +17,70 @@ namespace {
 
 constexpr uint16_t kCellPadding = 2 * TABLE_CELL_PADDING;
 constexpr uint16_t kLeastColumn = MIN_COL_INNER_WIDTH + kCellPadding;
+// A cut in a number counts as this many in a word: "10" over "0" reads as another number.
+constexpr uint16_t kNumberWeight = 3;
 
-TableColumnWidths evenWidths(const uint8_t columns, const uint16_t total) {
-  // Each edge by its own division, so rounding does not drift across the columns. Idea from uxjulia/CrossInk.
-  TableColumnWidths widths{};
-  uint16_t left = 0;
-  for (uint8_t c = 0; c < columns; ++c) {
-    const auto right = static_cast<uint16_t>(static_cast<uint32_t>(total) * (c + 1) / columns);
-    widths[c] = static_cast<uint16_t>(right - left);
-    left = right;
+// The lines a word of `px` pixels takes in `inner`.
+uint32_t piecesOf(const uint32_t px, const uint32_t inner) { return std::max<uint32_t>(1, (px + inner - 1) / inner); }
+
+uint32_t sumOf(const TableColumnWidths& widths) {
+  uint32_t sum = 0;
+  for (const uint16_t width : widths) sum += width;
+  return sum;
+}
+
+// Narrows `widths`, each column as wide as its widest word, to `total`: again and again the column where a pixel costs
+// the fewest cuts, to a width that ends a piece of one of its words. What the last step took too much goes back where a
+// pixel saves the most. `floors`: what each keeps, together no more than `total`.
+void narrowToFit(const TableColumnNeeds& needs, const TableColumnWidths& floors, const uint16_t total,
+                 TableColumnWidths& widths) {
+  constexpr uint32_t kPiecesTried = 4;  // from a word's pieces now, either way
+  struct Step {
+    uint8_t column = 0;
+    uint16_t to = 0;
+    uint32_t cuts = 0;    // more when it narrows, fewer when it widens
+    uint32_t pixels = 0;  // that it brings or takes; 0: no step
+  };
+  const auto next = [&](const bool narrow, const uint32_t pixels) {
+    Step best;
+    for (uint8_t c = 0; c < needs.columns; ++c) {
+      const TableColumnNeeds::Words& words = needs.of[c].words;
+      const uint32_t cutsNow = words.cutsAt(widths[c] - kCellPadding);
+      const auto consider = [&](const uint32_t wanted) {
+        const uint32_t width = widths[c];
+        const uint32_t to = std::max<uint32_t>(floors[c], wanted);
+        if (narrow ? to >= width : to <= width || to - width > pixels) return;
+        const uint32_t cuts = words.cutsAt(static_cast<uint16_t>(to - kCellPadding));
+        // Taking more than is missing gains no more than what is missing.
+        const Step step{c, static_cast<uint16_t>(to), narrow ? cuts - cutsNow : cutsNow - cuts,
+                        narrow ? std::min(width - to, pixels) : to - width};
+        if (!narrow && step.cuts == 0) return;
+        const uint64_t mine = uint64_t{step.cuts} * best.pixels;
+        const uint64_t its = uint64_t{best.cuts} * step.pixels;
+        if (best.pixels == 0 || (narrow ? mine < its : mine > its)) best = step;
+      };
+      for (uint8_t w = 0; w < words.size; ++w) {
+        const uint32_t px = words.of[w].px;
+        const uint32_t now = piecesOf(px, widths[c] - kCellPadding);
+        const uint32_t first = narrow ? now : now - std::min(now - 1, kPiecesTried);
+        for (uint32_t pieces = first; pieces < first + kPiecesTried; ++pieces) {
+          consider((px + pieces - 1) / pieces + kCellPadding);
+        }
+      }
+      if (narrow) consider(floors[c]);
+    }
+    return best;
+  };
+  for (uint32_t sum = sumOf(widths); sum > total; sum = sumOf(widths)) {
+    const Step step = next(true, sum - total);
+    if (step.pixels == 0) return;
+    widths[step.column] = step.to;
   }
-  return widths;
+  while (true) {
+    const Step step = next(false, total - sumOf(widths));
+    if (step.pixels == 0) return;
+    widths[step.column] = step.to;
+  }
 }
 
 // The pixels the widths leave of `total`, one a column from the first.
@@ -49,11 +103,66 @@ bool endsWord(const char* name) {
 
 }  // namespace
 
-TableColumnWidths divideTableWidth(const TableColumnNeeds& needs, const uint8_t columns, const uint16_t total) {
+void TableColumnNeeds::Words::add(const uint16_t px, const uint16_t weight) {
+  uint8_t at = 0;
+  while (at < size && of[at].px < px) ++at;
+  const auto count = [](Width& width, const uint16_t more) {
+    width.weight = static_cast<uint16_t>(std::min<uint32_t>(uint32_t{width.weight} + more, UINT16_MAX));
+  };
+  if (at < size && of[at].px == px) return count(of[at], weight);
+  if (size == kMost) {
+    // The closest two of what would be one too many, the new one among them.
+    uint8_t closest = 0;  // the lower one's place
+    uint32_t gap = UINT32_MAX;
+    const auto widthAt = [&](const uint8_t i) { return i < at ? of[i].px : i == at ? px : of[i - 1].px; };
+    for (uint8_t i = 0; i < kMost; ++i) {
+      const uint32_t between = widthAt(i + 1) - widthAt(i);
+      if (between < gap) {
+        gap = between;
+        closest = i;
+      }
+    }
+    if (closest == at) return count(of[at], weight);  // it goes into the one above it
+    if (closest + 1 == at) {                          // the one below goes into it
+      of[closest].px = px;
+      return count(of[closest], weight);
+    }
+    const uint8_t gone = closest < at ? closest : static_cast<uint8_t>(closest - 1);
+    count(of[gone + 1], of[gone].weight);
+    std::copy(of.begin() + gone + 1, of.begin() + size, of.begin() + gone);
+    --size;
+    if (gone < at) --at;
+  }
+  std::copy_backward(of.begin() + at, of.begin() + size, of.begin() + size + 1);
+  of[at] = {px, weight};
+  ++size;
+}
+
+uint32_t TableColumnNeeds::Words::cutsAt(const uint16_t inner) const {
+  uint32_t cuts = 0;
+  for (uint8_t i = 0; i < size; ++i) cuts += of[i].weight * (piecesOf(of[i].px, inner) - 1);
+  return cuts;
+}
+
+TableColumnWidths evenTableWidths(const uint8_t columns, const uint16_t total) {
+  // Each edge by its own division, so rounding does not drift across the columns. Idea from uxjulia/CrossInk.
+  TableColumnWidths widths{};
+  uint16_t left = 0;
+  for (uint8_t c = 0; c < columns; ++c) {
+    const auto right = static_cast<uint16_t>(static_cast<uint32_t>(total) * (c + 1) / columns);
+    widths[c] = static_cast<uint16_t>(right - left);
+    left = right;
+  }
+  return widths;
+}
+
+TableColumnWidths divideTableWidth(const TableColumnNeeds& needs, const uint16_t total) {
+  const uint8_t columns = needs.columns;
+  if (total < uint32_t{columns} * kLeastColumn) return evenTableWidths(columns, total);
   if (columns == 0) return {};
-  if (needs.columns != columns) return evenWidths(columns, total);
 
   const auto share = static_cast<uint16_t>(total / columns);
+  TableColumnWidths floors{};
   TableColumnWidths least{};  // for the widest word
   TableColumnWidths most{};   // for the cell on one line
   uint32_t leastSum = 0;
@@ -63,41 +172,41 @@ TableColumnWidths divideTableWidth(const TableColumnNeeds& needs, const uint8_t 
     return static_cast<uint16_t>(std::clamp<uint32_t>(uint32_t{inner} + kCellPadding, kLeastColumn, total));
   };
   for (uint8_t c = 0; c < columns; ++c) {
-    least[c] = outer(needs.of[c].word);
     // Before a picture is read its size is not known: it keeps the even share.
-    if ((needs.pictures & (1u << c)) != 0) least[c] = std::max(least[c], share);
+    floors[c] = (needs.pictures & (1u << c)) != 0 ? share : kLeastColumn;
+    least[c] = std::max(floors[c], outer(needs.of[c].word));
     most[c] = std::max(least[c], outer(needs.of[c].line));
     leastSum += least[c];
     mostSum += most[c];
     fitsEvenly = fitsEvenly && most[c] <= share;
   }
-  if (fitsEvenly) return evenWidths(columns, total);
+  if (fitsEvenly) return evenTableWidths(columns, total);
+  if (leastSum > total) {
+    narrowToFit(needs, floors, total, least);
+    leastSum = sumOf(least);
+  }
 
   TableColumnWidths widths{};  // 0: open yet
   uint32_t left = total;
   uint8_t open = columns;
-  // A column that wants no more than its part of what is left gets what it wants, which leaves the others more; until
-  // each of them wants more than its part. With `keepWords`, only where the others can still have their least.
-  const auto settle = [&](const TableColumnWidths& wanted, const bool keepWords) {
+  if (mostSum <= total) {
+    const uint32_t extra = (total - mostSum) / columns;
+    for (uint8_t c = 0; c < columns; ++c) widths[c] = static_cast<uint16_t>(most[c] + extra);
+  } else {
+    // A column whose line is no more than its part of what is left gets it, where the others can still have their
+    // least. That leaves them more, until each of them wants more than its part.
     for (bool settled = true; settled && open > 0;) {
       settled = false;
       const uint32_t part = left / open;
       for (uint8_t c = 0; c < columns; ++c) {
-        if (widths[c] != 0 || wanted[c] > part) continue;
-        if (keepWords && left - wanted[c] < leastSum - least[c]) continue;
-        widths[c] = wanted[c];
-        left -= wanted[c];
+        if (widths[c] != 0 || most[c] > part || left - most[c] < leastSum - least[c]) continue;
+        widths[c] = most[c];
+        left -= most[c];
         leastSum -= least[c];
         --open;
         settled = true;
       }
     }
-  };
-  if (mostSum <= total) {
-    const uint32_t extra = (total - mostSum) / columns;
-    for (uint8_t c = 0; c < columns; ++c) widths[c] = static_cast<uint16_t>(most[c] + extra);
-  } else if (leastSum <= total) {
-    settle(most, true);
     uint32_t wanted = 0;
     for (uint8_t c = 0; c < columns; ++c) wanted += widths[c] == 0 ? most[c] - least[c] : 0;
     const uint32_t extra = left - leastSum;
@@ -105,18 +214,14 @@ TableColumnWidths divideTableWidth(const TableColumnNeeds& needs, const uint8_t 
       if (widths[c] != 0) continue;
       widths[c] = static_cast<uint16_t>(least[c] + (wanted == 0 ? 0 : extra * (most[c] - least[c]) / wanted));
     }
-  } else {
-    settle(least, false);
-    for (uint8_t c = 0; c < columns; ++c) {
-      if (widths[c] == 0) widths[c] = static_cast<uint16_t>(left / open);
-    }
   }
   giveRest(widths, columns, total);
   return widths;
 }
 
 bool TableColumnReader::begin(void* state) {
-  parser_.setExternalState(state, stateBytes());
+  parser_.setExternalState(state, parserBytes());
+  kept_ = new (static_cast<uint8_t*>(state) + parserBytes()) Kept{};
   renderer_.ensureFontReady(fontId_, " ");  // endWord() asks for its width
   // As the layout reads the chapter: HTML's bare void tags repaired.
   if (parser_.init(this, onStart, onEnd, onText, onEntity, /*htmlVoidTagRepair=*/true, SaxParser::Profile::Lean)) {
@@ -144,7 +249,7 @@ void TableColumnReader::onStart(void* self, const char* name, const char** /*att
       r.parser_.stop();
     }
   } else if (strcmp(name, "tr") == 0) {
-    r.row_ = {};
+    r.kept_->row = {};
   } else if (isOneOf(name, {"td", "th"})) {
     r.endCell();
     r.inCell_ = true;
@@ -153,10 +258,11 @@ void TableColumnReader::onStart(void* self, const char* name, const char** /*att
     r.longestBytes_ = 0;
     r.wordWidth_ = 0;
     // Counted past the table's most, so that such a row is told from a whole one.
-    if (r.row_.columns <= MAX_TABLE_COLS) ++r.row_.columns;
+    if (r.kept_->row.columns <= MAX_TABLE_COLS) ++r.kept_->row.columns;
   } else if (r.inCell_ && isOneOf(name, {"img", "image", "svg"})) {
     r.endWord();
-    if (r.row_.columns <= MAX_TABLE_COLS) r.row_.pictures |= static_cast<uint8_t>(1u << (r.row_.columns - 1));
+    TableColumnNeeds& row = r.kept_->row;
+    if (row.columns <= MAX_TABLE_COLS) row.pictures |= static_cast<uint8_t>(1u << (row.columns - 1));
   } else if (endsWord(name)) {
     r.endWord();
     r.spaceBefore_ = true;
@@ -198,7 +304,7 @@ void TableColumnReader::onEntity(void* self, const char* text, const int size) {
 
 void TableColumnReader::onText(void* self, const char* text, const int size) {
   auto& r = *static_cast<TableColumnReader*>(self);
-  if (r.done_ || !r.inCell_ || r.row_.columns > MAX_TABLE_COLS) return;
+  if (r.done_ || !r.inCell_ || r.kept_->row.columns > MAX_TABLE_COLS) return;
   for (int i = 0; i < size; ++i) {
     const auto byte = static_cast<unsigned char>(text[i]);
     if (byte < 0x80) {
@@ -244,6 +350,7 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   memcpy(word_ + wordBytes_, bytes, size);
   wordBytes_ = static_cast<uint8_t>(wordBytes_ + size);
   last_ = codepoint;
+  digit_ = digit_ || (codepoint >= '0' && codepoint <= '9');
 }
 
 void TableColumnReader::measurePiece() {
@@ -272,8 +379,10 @@ void TableColumnReader::endWord() {
   if (counts) {
     longestBytes_ = std::max(longestBytes_, wordBytes_);
     measurePiece();
-    TableColumnNeeds::Column& column = row_.of[row_.columns - 1];
-    column.word = static_cast<uint16_t>(std::max<uint32_t>(column.word, std::min<uint32_t>(wordWidth_, UINT16_MAX)));
+    TableColumnNeeds::Column& column = kept_->row.of[kept_->row.columns - 1];
+    const auto width = static_cast<uint16_t>(std::min<uint32_t>(wordWidth_, UINT16_MAX));
+    column.word = std::max(column.word, width);
+    if (width > MIN_COL_INNER_WIDTH) column.words.add(width, digit_ ? kNumberWeight : 1);
     if (line_ < total_) {
       if (spaceBefore_ && line_ != 0) line_ += static_cast<uint32_t>(renderer_.getSpaceWidth(fontId_));
       line_ += wordWidth_;
@@ -284,28 +393,32 @@ void TableColumnReader::endWord() {
   wordWidth_ = 0;
   last_ = 0;
   dashEnds_ = false;
+  digit_ = false;
 }
 
 void TableColumnReader::endCell() {
   if (!inCell_) return;
-  if (row_.columns <= MAX_TABLE_COLS) {
+  if (kept_->row.columns <= MAX_TABLE_COLS) {
     endWord();
-    row_.of[row_.columns - 1].line = static_cast<uint16_t>(std::min<uint32_t>(line_, UINT16_MAX));
+    kept_->row.of[kept_->row.columns - 1].line = static_cast<uint16_t>(std::min<uint32_t>(line_, UINT16_MAX));
   }
   inCell_ = false;
 }
 
 void TableColumnReader::endRow() {
-  if (row_.columns == 0 || row_.columns > MAX_TABLE_COLS) return;
+  if (kept_->row.columns == 0 || kept_->row.columns > MAX_TABLE_COLS) return;
   // The rows before a wider one each had a cell over several columns, or were short of one.
-  if (row_.columns > needs_.columns) {
-    needs_ = {};
-    needs_.columns = row_.columns;
+  if (kept_->row.columns > kept_->needs.columns) {
+    kept_->needs = {};
+    kept_->needs.columns = kept_->row.columns;
   }
-  if (row_.columns < needs_.columns) return;
-  for (uint8_t c = 0; c < needs_.columns; ++c) {
-    needs_.of[c].word = std::max(needs_.of[c].word, row_.of[c].word);
-    needs_.of[c].line = std::max(needs_.of[c].line, row_.of[c].line);
+  if (kept_->row.columns < kept_->needs.columns) return;
+  for (uint8_t c = 0; c < kept_->needs.columns; ++c) {
+    TableColumnNeeds::Column& all = kept_->needs.of[c];
+    const TableColumnNeeds::Column& row = kept_->row.of[c];
+    all.word = std::max(all.word, row.word);
+    all.line = std::max(all.line, row.line);
+    for (uint8_t w = 0; w < row.words.size; ++w) all.words.add(row.words.of[w].px, row.words.of[w].weight);
   }
-  needs_.pictures |= row_.pictures;
+  kept_->needs.pictures |= kept_->row.pictures;
 }

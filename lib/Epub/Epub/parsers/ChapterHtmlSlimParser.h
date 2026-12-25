@@ -806,7 +806,7 @@ class ChapterHtmlSlimParser final : public Print {
   // Streaming table model. A row is buffered only until its </tr>, where it is laid out, packed
   // into the pending fragment and freed. The whole table was buffered until </table> once, because
   // grid layout needs the columns before the first row can be placed -- but all it needs of the rows
-  // to come is two numbers a column, which measureTable() reads ahead for at the <table> tag
+  // to come is a few numbers a column, which measureTable() reads ahead for at the <table> tag
   // (TableColumns.h). The column count is not taken from there, a colspan being unknown to it:
   // widening rows flush the fragment and start a new one at the wider count; narrower rows still
   // pad, which keeps a ragged row aligned with its neighbours.
@@ -866,14 +866,15 @@ class ChapterHtmlSlimParser final : public Print {
     // divide contentWidth rather than the full viewport, so an indented table stays indented
     // instead of being stretched edge to edge.
     uint16_t contentWidth = 0;
-    // What the cells need, read ahead at the <table> tag; and contentWidth divided by it for widthCols columns, in the
-    // order of a row's cells.
-    TableColumnNeeds needs;
+    // contentWidth divided by what the cells need, for as many columns as were measured at the <table> tag; and for
+    // widthCols columns, even where that is another count. In the order of a row's cells.
+    TableColumnWidths measured{};
+    uint8_t measuredCols = 0;
     TableColumnWidths widths{};
     uint8_t widthCols = 0;
     void divideWidth(const uint8_t columns) {
       if (widthCols == columns) return;
-      widths = divideTableWidth(needs, columns, contentWidth);
+      widths = columns == measuredCols ? measured : evenTableWidths(columns, contentWidth);
       widthCols = columns;
     }
     // The next fragment's columns, those divideWidth() was called for.

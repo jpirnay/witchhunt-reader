@@ -31,17 +31,99 @@ int widthOf(const std::string& text, const EpdFontFamily::Style style = EpdFontF
   return GfxRenderer().getTextAdvanceX(1, text.c_str(), style);
 }
 
-// {widest word, widest line} a column.
-TableColumnNeeds needs(const std::vector<TableColumnNeeds::Column>& columns, const uint8_t pictures = 0) {
+using Words = TableColumnNeeds::Words;
+
+// {widest word, widest line} a column, and its other words' {width, weight}.
+struct Wanted {
+  uint16_t word;
+  uint16_t line;
+  std::vector<Words::Width> others = {};
+};
+TableColumnNeeds needs(const std::vector<Wanted>& columns, const uint8_t pictures = 0) {
   TableColumnNeeds out;
-  out.columns = static_cast<uint8_t>(columns.size());
-  std::copy(columns.begin(), columns.end(), out.of.begin());
+  for (const Wanted& wanted : columns) {
+    TableColumnNeeds::Column& column = out.of[out.columns++];
+    column.word = wanted.word;
+    column.line = wanted.line;
+    if (wanted.word > MIN_COL_INNER_WIDTH) column.words.add(wanted.word, 1);
+    for (const Words::Width& other : wanted.others) column.words.add(other.px, other.weight);
+  }
   out.pictures = pictures;
   return out;
 }
 std::vector<int> divide(const TableColumnNeeds& n, const uint16_t total) {
-  const TableColumnWidths widths = divideTableWidth(n, n.columns, total);
+  const TableColumnWidths widths = divideTableWidth(n, total);
   return {widths.begin(), widths.begin() + n.columns};
+}
+uint32_t cuts(const TableColumnNeeds& n, const std::vector<int>& widths) {
+  uint32_t sum = 0;
+  for (size_t c = 0; c < widths.size(); ++c) sum += n.of[c].words.cutsAt(static_cast<uint16_t>(widths[c] - kPad));
+  return sum;
+}
+// "width x weight" of each.
+std::string shown(const Words& words) {
+  std::string out;
+  for (uint8_t i = 0; i < words.size; ++i) {
+    out += (i == 0 ? "" : " ") + std::to_string(words.of[i].px) + "x" + std::to_string(words.of[i].weight);
+  }
+  return out;
+}
+
+// --- The widths kept of a column's words ----------------------------------------------------------------------------
+
+TEST(TableColumnWords, KeepsEachWidthOnceWithItsWeight) {
+  Words words;
+  for (const uint16_t px : {50, 30, 90, 30, 70}) words.add(px, 1);
+  words.add(50, 3);
+  EXPECT_EQ("30x2 50x4 70x1 90x1", shown(words));
+}
+
+TEST(TableColumnWords, CountsTheClosestTwoAsOneOnceItIsFull) {
+  const auto with = [](const uint16_t px) {
+    Words words;
+    for (const uint16_t w : {30, 40, 50, 60, 80, 100, 120, 140}) words.add(w, 1);
+    words.add(px, 5);
+    return shown(words);
+  };
+  EXPECT_EQ("30x1 40x1 50x1 60x1 80x1 100x1 120x1 140x6", with(138)) << "into the one above it";
+  EXPECT_EQ("30x1 40x1 50x1 60x1 83x6 100x1 120x1 140x1", with(83)) << "the one below goes into it";
+  EXPECT_EQ("40x2 50x1 60x1 80x1 100x1 120x1 140x1 200x5", with(200)) << "two others, the narrowest of the closest";
+  EXPECT_EQ("10x5 40x2 50x1 60x1 80x1 100x1 120x1 140x1", with(10));
+}
+
+TEST(TableColumnWords, NeverForgetsAWordOrTheWidestWidth) {
+  std::mt19937 random(11);
+  for (int round = 0; round < 2000; ++round) {
+    Words words;
+    uint32_t weight = 0;
+    uint16_t widest = 0;
+    for (uint32_t i = 0, n = 1 + random() % 40; i < n; ++i) {
+      const auto px = static_cast<uint16_t>(random() % (random() % 5 == 0 ? 65536 : 200));
+      const auto w = static_cast<uint16_t>(1 + random() % 3);
+      words.add(px, w);
+      weight += w;
+      widest = std::max(widest, px);
+    }
+    ASSERT_LE(words.size, Words::kMost);
+    uint32_t kept = 0;
+    for (uint8_t i = 0; i < words.size; ++i) {
+      kept += words.of[i].weight;
+      ASSERT_TRUE(i == 0 || words.of[i - 1].px < words.of[i].px) << shown(words);
+    }
+    ASSERT_EQ(weight, kept);
+    ASSERT_EQ(widest, words.of[words.size - 1].px);
+  }
+}
+
+TEST(TableColumnWords, CountsACutForEachLineAfterTheFirst) {
+  Words words;
+  words.add(40, 1);
+  words.add(100, 3);
+  EXPECT_EQ(0u, words.cutsAt(100));
+  EXPECT_EQ(3u, words.cutsAt(99));
+  EXPECT_EQ(3u, words.cutsAt(50));
+  EXPECT_EQ(6u, words.cutsAt(49));
+  EXPECT_EQ(1u + 3 * 2, words.cutsAt(39));
 }
 
 // --- The division ---------------------------------------------------------------------------------------------------
@@ -52,10 +134,9 @@ TEST(TableWidthDivision, IsEvenWhereEveryCellFitsOnOneLineSo) {
   EXPECT_EQ((std::vector<int>{66, 67, 67}), divide(needs({{5, 5}, {5, 5}, {5, 5}}), 200));
 }
 
-TEST(TableWidthDivision, IsEvenWithoutTheNeedsOfItsColumns) {
-  const TableColumnWidths even{75, 75, 75, 75};
-  EXPECT_EQ(even, divideTableWidth({}, 4, 300)) << "nothing was measured";
-  EXPECT_EQ(even, divideTableWidth(needs({{200, 200}, {5, 5}, {5, 5}}), 4, 300)) << "a table that widened";
+TEST(TableWidthDivision, IsEvenWhereNotEveryColumnHasItsLeast) {
+  EXPECT_EQ((std::vector<int>{33, 33, 34}), divide(needs({{200, 200}, {5, 5}, {5, 5}}), 100));
+  EXPECT_EQ(TableColumnWidths{}, divideTableWidth({}, 300)) << "nothing was measured";
 }
 
 TEST(TableWidthDivision, GivesEachCellItsLineAndTheRestInEqualParts) {
@@ -75,8 +156,41 @@ TEST(TableWidthDivision, KeepsAShortCellOnItsLineUnlessThatCutsAWord) {
 }
 
 TEST(TableWidthDivision, KeepsNarrowWordsWholeWhereNotAllWordsFit) {
-  // 34 and 70 stay; the two that want 200 and 150 share the 196 left.
-  EXPECT_EQ((std::vector<int>{98, 34, 70, 98}), divide(needs({{190, 400}, {5, 9}, {60, 60}, {140, 300}}), 300));
+  // 34 and 70 stay. The words of 190 and 140 are cut once each, for 105 and 80, and share the 11 left.
+  EXPECT_EQ((std::vector<int>{111, 34, 70, 85}), divide(needs({{190, 400}, {5, 9}, {60, 60}, {140, 300}}), 300));
+}
+
+TEST(TableWidthDivision, CutsTheFewestWordsWhereNotAllFit) {
+  // One word of 100 among many of 60 in the first column, twelve of 90 in the second: 110 and 100 do not fit in 170.
+  EXPECT_EQ((std::vector<int>{70, 100}), divide(needs({{100, 300, {{60, 20}}}, {90, 300, {{90, 11}}}}), 170));
+  // The other way round.
+  EXPECT_EQ((std::vector<int>{100, 70}), divide(needs({{90, 300, {{90, 11}}}, {100, 300, {{60, 20}}}}), 170));
+}
+
+TEST(TableWidthDivision, GivesBackWhatTheLastCutTookTooMuch) {
+  // 50 are missing. A cut of the word of 60 brings 30 of them and one of the word of 200, which counts double, 100: so
+  // the first can have its 30 back.
+  const TableColumnNeeds n = needs({{60, 300}, {200, 300, {{200, 1}}}});
+  const std::vector<int> widths = divide(n, 230);
+  EXPECT_EQ((std::vector<int>{99, 131}), widths);
+  EXPECT_EQ(2u, cuts(n, widths));
+}
+
+// Appendix B of Roosevelt's "Through the Brazilian Wilderness": a column of names beside seven of amounts, on a panel
+// of 416 by 240. The widths are those of Source Serif at 10 pt; a number counts three times.
+TEST(TableWidthDivision, KeepsTheRationTablesAmountsWholeBesideItsNames) {
+  const Wanted names{125, 259, {{27, 1}, {29, 1}, {34, 1}, {36, 2},  {38, 2},  {41, 2},  {42, 3},  {43, 3}, {46, 1},
+                                {47, 2}, {53, 2}, {55, 2}, {57, 2},  {58, 3},  {59, 1},  {60, 1},  {61, 2}, {62, 1},
+                                {63, 1}, {66, 2}, {68, 1}, {69, 1},  {71, 1},  {73, 1},  {75, 2},  {79, 3}, {83, 1},
+                                {85, 1}, {88, 1}, {96, 1}, {104, 1}, {111, 1}, {112, 1}, {114, 1}, {117, 2}}};
+  const auto day = [](const uint16_t name) { return Wanted{name, name, {{31, 3}, {33, 3}, {42, 3}}}; };
+  const TableColumnNeeds n = needs({names, day(44), day(50), day(53), day(49), day(54), day(42), day(42)});
+  const std::vector<int> widths = divide(n, 394);
+  EXPECT_EQ(394, std::accumulate(widths.begin(), widths.end(), 0));
+  EXPECT_GE(widths[0], 84);
+  for (size_t c = 1; c < widths.size(); ++c) EXPECT_GE(widths[c], 33 + kPad) << "\"100\" is cut in column " << c;
+  // Shared evenly among the columns whose words do not fit, as before.
+  EXPECT_LT(cuts(n, widths), cuts(n, {50, 50, 49, 49, 49, 49, 49, 49}) / 2);
 }
 
 TEST(TableWidthDivision, LeavesAColumnOfPicturesItsEvenShare) {
@@ -86,14 +200,21 @@ TEST(TableWidthDivision, LeavesAColumnOfPicturesItsEvenShare) {
 TEST(TableWidthDivision, AddsUpAndHoldsEveryColumnAtItsLeast) {
   std::mt19937 random(7);
   int wordsFit = 0;
-  for (int round = 0; round < 20000; ++round) {
+  uint64_t cutsNow = 0;  // where not all words fit
+  uint64_t cutsEven = 0;
+  for (int round = 0; round < 6000; ++round) {
     const auto columns = static_cast<uint8_t>(1 + random() % MAX_TABLE_COLS);
     const int least = MIN_COL_INNER_WIDTH + kPad;
     const auto total = static_cast<uint16_t>(columns * least + random() % 700);
-    std::vector<TableColumnNeeds::Column> wanted(columns);
+    std::vector<Wanted> wanted(columns);
     for (auto& column : wanted) {
       column.word = static_cast<uint16_t>(random() % (random() % 4 == 0 ? 65536 : 120));
       column.line = static_cast<uint16_t>(std::min<uint32_t>(65535, column.word + random() % 600));
+      if (column.word <= MIN_COL_INNER_WIDTH) continue;
+      for (uint32_t more = random() % 12; more > 0; --more) {
+        const auto px = static_cast<uint16_t>(MIN_COL_INNER_WIDTH + 1 + random() % (column.word - MIN_COL_INNER_WIDTH));
+        column.others.push_back({px, static_cast<uint16_t>(1 + random() % 9)});
+      }
     }
     const TableColumnNeeds n = needs(wanted, round % 2 == 0 ? 0 : static_cast<uint8_t>(random() & random()));
     const std::vector<int> widths = divide(n, total);
@@ -101,11 +222,18 @@ TEST(TableWidthDivision, AddsUpAndHoldsEveryColumnAtItsLeast) {
     for (const int width : widths) ASSERT_GE(width, least) << "round " << round;
     std::vector<int> words;
     for (const auto& column : wanted) words.push_back(std::max<int>(least, column.word + kPad));
-    if (n.pictures != 0 || std::accumulate(words.begin(), words.end(), 0) > total) continue;
-    ++wordsFit;
-    for (size_t c = 0; c < widths.size(); ++c) ASSERT_GE(widths[c], words[c]) << "round " << round << ": a word is cut";
+    if (n.pictures != 0) continue;
+    if (std::accumulate(words.begin(), words.end(), 0) <= total) {
+      ++wordsFit;
+      ASSERT_EQ(0u, cuts(n, widths)) << "round " << round;
+    } else {
+      const TableColumnWidths even = evenTableWidths(columns, total);
+      cutsNow += cuts(n, widths);
+      cutsEven += cuts(n, {even.begin(), even.begin() + columns});
+    }
   }
-  EXPECT_GT(wordsFit, 1000);
+  EXPECT_GT(wordsFit, 500);
+  EXPECT_LT(cutsNow, cutsEven * 3 / 4);
 }
 
 // --- The reader -----------------------------------------------------------------------------------------------------
@@ -146,6 +274,23 @@ TEST(TableColumnReaderTest, KeepsTheWidestWordAndLineOfEachColumn) {
       "<table class='a'><tr><td>one three</td><td>7</td></tr>\n<tr><td> longest </td><td>\n 1 2 3\n"
       "</td></tr></table>");
   EXPECT_EQ(column("longest", "onethree", 1) + column("7", "123", 2) + "p0", shown(got.needs));
+}
+
+TEST(TableColumnReaderTest, KeepsTheWidthsOfTheWordsANarrowColumnCuts) {
+  // Of every row. "of" and "7" fit whatever the width; a word with a digit counts three times.
+  const TableColumnNeeds got = read(
+                                   "<table><tr><td>expedition of canoes</td><td>7</td></tr>"
+                                   "<tr><td>canoes expedition</td><td>100,000</td></tr>"
+                                   "<tr><td>expedition 12-14.5</td><td>7</td></tr></table>")
+                                   .needs;
+  ASSERT_LE(widthOf("of"), MIN_COL_INNER_WIDTH);
+  Words first;
+  for (const auto& [word, weight] : {std::pair{"expedition", 3}, {"canoes", 2}, {"12-", 3}, {"14.5", 3}}) {
+    const auto px = static_cast<uint16_t>(widthOf(word));
+    if (px > MIN_COL_INNER_WIDTH) first.add(px, static_cast<uint16_t>(weight));
+  }
+  EXPECT_EQ(shown(first), shown(got.of[0].words));
+  EXPECT_EQ(std::to_string(widthOf("100,000")) + "x3", shown(got.of[1].words));
 }
 
 TEST(TableColumnReaderTest, GivesTheSameWhateverThePieces) {
