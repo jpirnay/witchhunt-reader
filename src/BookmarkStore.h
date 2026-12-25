@@ -154,7 +154,7 @@ class BookmarkStore {
   bool toggle(uint16_t spineIndex, uint16_t pageNumber, StarAnchor anchor) {
     const size_t before = bookmarks.size();
     for (size_t i = before; i-- > 0;) {
-      if (bookmarks[i].spineIndex == spineIndex && bookmarks[i].pageNumber == pageNumber) eraseAt(i);
+      if (isOnPage(i, spineIndex, pageNumber)) eraseAt(i);
     }
     if (bookmarks.size() != before) {
       dirty = true;
@@ -173,12 +173,13 @@ class BookmarkStore {
 
   // Check if a page is starred.
   [[nodiscard]] bool has(uint16_t spineIndex, uint16_t pageNumber) const {
-    return std::any_of(bookmarks.begin(), bookmarks.end(), [spineIndex, pageNumber](const Bookmark& bm) {
-      return bm.spineIndex == spineIndex && bm.pageNumber == pageNumber;
-    });
+    for (size_t i = 0; i < bookmarks.size(); i++) {
+      if (isOnPage(i, spineIndex, pageNumber)) return true;
+    }
+    return false;
   }
 
-  // The first star on the page, if any.
+  // The first star with that number, if any: also one moveUnlaid() gave it to, which a jump names it by.
   [[nodiscard]] std::optional<size_t> indexOf(uint16_t spineIndex, uint16_t pageNumber) const {
     for (size_t i = 0; i < bookmarks.size(); i++) {
       if (bookmarks[i].spineIndex == spineIndex && bookmarks[i].pageNumber == pageNumber) return i;
@@ -193,6 +194,10 @@ class BookmarkStore {
   // False when load() could not read a file that is there: the list says nothing about the book, and save() is refused.
   [[nodiscard]] bool wasRead() const { return writable; }
   void markDirty() { dirty = true; }
+  // Changes not on the card: after save(), it failed.
+  [[nodiscard]] bool isDirty() const { return dirty; }
+  // False when load() had too little heap for the file, and so shows none of it.
+  [[nodiscard]] bool isWritable() const { return writable; }
 
   // The star's text is on `pageNumber` of the layout `layout`, which lays its chapter out in `pageCount` pages.
   void movePage(size_t index, uint16_t pageNumber, uint32_t layout, uint16_t pageCount) {
@@ -201,6 +206,23 @@ class BookmarkStore {
     anchors[index].layout = layout;
     anchors[index].pageCount = pageCount;
     dirty = true;
+  }
+
+  // The star's text is known, in a chapter not laid out yet: a page of the old TXT reader (TxtStateMigration). It gets
+  // the next page number free among the chapter's stars, which it returns, until StarAnchoring::settleKnown() has the
+  // layout.
+  uint16_t moveUnlaid(size_t index, uint16_t spineIndex, uint32_t offset, uint8_t format) {
+    if (index >= bookmarks.size()) return 0;
+    uint16_t page = 0;
+    for (size_t i = 0; i < bookmarks.size(); i++) {
+      if (i != index && anchors[i].layout != 0 && bookmarks[i].spineIndex == spineIndex) {
+        page = std::max<uint16_t>(page, bookmarks[i].pageNumber + 1);
+      }
+    }
+    bookmarks[index].spineIndex = spineIndex;
+    movePage(index, page, StarAnchor::kNotLaidOut, 0);
+    setOffset(index, offset, format);
+    return page;
   }
 
   void setXPath(size_t index, std::string xpath) {
@@ -258,6 +280,13 @@ class BookmarkStore {
   bool writable = true;
 
   [[nodiscard]] std::string getFilePath() const { return basePath + "/bookmarks.bin"; }
+
+  // The star is on that page. Not one whose number only stands in for a page (moveUnlaid()): the page that has the
+  // number is not its own, and unstarring it there lost the star.
+  [[nodiscard]] bool isOnPage(size_t index, uint16_t spineIndex, uint16_t pageNumber) const {
+    return bookmarks[index].spineIndex == spineIndex && bookmarks[index].pageNumber == pageNumber &&
+           anchors[index].layout != StarAnchor::kNotLaidOut;
+  }
 
   void eraseAt(size_t index) {
     bookmarks.erase(bookmarks.begin() + static_cast<std::ptrdiff_t>(index));

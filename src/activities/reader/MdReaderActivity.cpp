@@ -902,10 +902,14 @@ void MdReaderActivity::renderPage() {
 
   ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh);
 
-  // The two-pass plane flow, which inverted output (Dark Mode) never keeps (see TxtReaderActivity::renderPage()).
+  // The two-pass plane flow, which inverted output (Dark Mode) never keeps.
   if (DarkMode::showsTextAntiAliasing(SETTINGS.textAntiAliasing != 0, renderer.isOutputInverted(), false)) {
-    // Same AA pass as EpubReaderActivity — see TxtReaderActivity::renderPage()
-    // for why the legacy store/restore helper ghosted after swapBuffers().
+    // Same AA pass as EpubReaderActivity: displayBuffer() above ended with
+    // swapBuffers(), so the write framebuffer now holds the stale previous
+    // frame. renderGrayscalePlanesSequential() reseeds the controller baseline
+    // from frameBufferActive (the just-displayed page); snapshotting/restoring
+    // the write framebuffer instead would diff the next fast refresh against
+    // the previous page and ghost heavily.
     // Never aborts: the navigation-preempt gate is currently EPUB-only (see
     // EpubReaderActivity::aaPreemptedByNavigation), so this pass keeps its previous behaviour.
     renderer.renderGrayscalePlanesSequential([&](GfxRenderer::RenderMode) { renderLines(); }, [] { return false; });

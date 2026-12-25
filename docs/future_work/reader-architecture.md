@@ -64,7 +64,6 @@ that bumps it.
 section goes with its last PR.
 
 - **Pictures** need work: the layout finds images only inside a ZIP.
-- **Goes with it:** `LineReaderActivity`, `LineIndexBuild` and their helpers, which serve Markdown alone once
-  `TxtReaderActivity` is gone.
+- **Goes with it:** `LineReaderActivity`, `LineIndexBuild` and their helpers, which serve Markdown alone.
 - **Until then,** the `txt*` font settings stay, as Markdown uses them, and so must its sleep overlay, which `SleepActivity`
-  draws through `TxtReaderActivity::drawCurrentPageToBuffer`.
+  draws through `LineReaderActivity::drawCurrentPageToBuffer`.

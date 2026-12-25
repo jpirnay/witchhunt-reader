@@ -588,12 +588,12 @@ TEST(OlderBookmark, PastTheChaptersEndWaitsForALayoutThatHasThePage) {
 TEST(StarredPageStore, UnstarringAPageTakesEveryStarOnIt) {
   BookmarkStore store;
   StarAnchor a;
-  a.layout = 1;
+  a.layout = 2;
   StarAnchor b;
-  b.layout = 2;
+  b.layout = 3;
   ASSERT_TRUE(store.toggle(0, 3, a));
   ASSERT_TRUE(store.toggle(0, 4, b));
-  store.movePage(1, 3, 1, 10);  // the second one settled onto the first one's page
+  store.movePage(1, 3, 2, 10);  // the second one settled onto the first one's page
   EXPECT_FALSE(store.toggle(0, 3, StarAnchor{}));
   EXPECT_TRUE(store.isEmpty());
   EXPECT_TRUE(store.getAnchors().empty());
