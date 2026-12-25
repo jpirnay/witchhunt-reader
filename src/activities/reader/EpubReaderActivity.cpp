@@ -1769,8 +1769,7 @@ bool EpubReaderActivity::adoptBuiltBodySize(const Section& built) {
   return true;
 }
 
-void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& activity,
-                                                ActivityResultHandler resultHandler) {
+bool EpubReaderActivity::settleForScreen(const char* screen) {
   const auto owedLayout = owedLiveLayout();
   {
     RenderLock lock(*this);
@@ -1779,11 +1778,17 @@ void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& acti
     applyLiveBarsToggles();
     dismissLiveBars();
     dismissLiveNote();
-    prepareForOverlay(activity ? activity->getName().c_str() : "<null>");
+    prepareForOverlay(screen);
   }
   // As when the bars close and then open a screen (onReaderBarsClosed). True: the book opens again, without the screen.
-  if (owedLayout && applyReaderLayout(owedLayout->values, owedLayout->thisBookOnly)) return;
+  if (owedLayout && applyReaderLayout(owedLayout->values, owedLayout->thisBookOnly)) return true;
   saveOwedSettings();  // loop() does not run under the screen, which may end in a restart (a Wi-Fi session's)
+  return false;
+}
+
+void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& activity,
+                                                ActivityResultHandler resultHandler) {
+  if (settleForScreen(activity ? activity->getName().c_str() : "<null>")) return;
   // What prepareForOverlay() dropped can be staged again before the screen covers the page: the push waits for the end
   // of this loop pass (navigation is queued), and the reader runs until then. Opened by an action dispatched from
   // main.cpp (a double or long press, a gesture), which runs before ActivityManager::loop(), the reader's own loop()
@@ -9294,26 +9299,15 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   return true;
 }
 
-namespace {
-// What the reader menu or Quick Overrides hands back, with the values neither offers taken from the reader. All the
-// others come back as the screen took them when it was built: it has no newer copy of them either, should a Layout tab
-// change be stored while it was opening (startActivityForResult).
-BookReaderOverrides returnedOverrides(const BookReaderOverrides& returned, const BookReaderOverrides& held) {
-  BookReaderOverrides next = returned;
-  next.marginHorizontalOverride = held.marginHorizontalOverride;
-  next.extraParagraphSpacingOverride = held.extraParagraphSpacingOverride;
-  next.textDarknessOverride = held.textDarknessOverride;
-  return next;
-}
-}  // namespace
-
 void EpubReaderActivity::openQuickOverrides() {
+  // Before the screen takes its copy of the settings: a change the Layout sheet still owes belongs in it.
+  if (settleForScreen("QuickOverrides")) return;
   ReaderUtils::enforceExitFullRefresh(renderer);
   startActivityForResult(
       std::make_unique<QuickOverridesActivity>(renderer, mappedInput, settings_, bookVerticalAllowed_),
       [this](const ActivityResult& result) {
         const auto& menu = std::get<MenuResult>(result.data);
-        applyBookReaderOverrides(returnedOverrides(menu.overrides, settings_.own));
+        applyBookReaderOverrides(menu.overrides);
       });
 }
 
@@ -9350,6 +9344,10 @@ void EpubReaderActivity::openReaderMenu() {
   const bool hasPrintedPages = epub->hasNumericPrintedPages();
   if (menuChapter == tr(STR_UNNAMED)) menuChapter.clear();
 
+  // Before the menu takes its copy of the settings: a change the Layout sheet still owes belongs in it. After the page
+  // numbers above, which a new layout drops.
+  if (settleForScreen("EpubReaderMenu")) return;
+
   ReaderUtils::enforceExitFullRefresh(renderer);
   startActivityForResult(
       std::make_unique<EpubReaderMenuActivity>(
@@ -9361,7 +9359,7 @@ void EpubReaderActivity::openReaderMenu() {
         applyOrientation(menu.orientation);
         applyTextDarkness(menu.textDarkness);
         toggleAutoPageTurn(menu.autoTurnSeconds);
-        if (applyBookReaderOverrides(returnedOverrides(menu.overrides, settings_.own))) {
+        if (applyBookReaderOverrides(menu.overrides)) {
           return;  // the book reopens: an action picked in the same visit goes with this reader
         }
         if (!result.isCancelled) {

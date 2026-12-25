@@ -1249,6 +1249,10 @@ class EpubReaderActivity final : public Activity {
   // nothing worth having and cost the next visit a needless re-open.
   void suspendBackgroundWork();
   void resumeBackgroundWork();
+  // Takes down the live bars and the note, and stores what the Layout tab still owes. Call it before a screen takes a
+  // copy of the settings; startActivityForResult() calls it too, and a second call in one pass finds nothing to do.
+  // True when the book is being opened again: the caller then opens no screen.
+  bool settleForScreen(const char* screen);
   // Before a screen opens over the page, the bars' own or another (startActivityForResult): Background-B's borrow
   // handed back and the work staged for the page under it dropped. Under RenderLock.
   void prepareForOverlay(const char* overlay);
