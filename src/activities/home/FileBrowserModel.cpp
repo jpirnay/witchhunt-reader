@@ -34,7 +34,7 @@ namespace {
 // Books load() is listing lives here while that load runs -- on the loop task, one at a time. Empty
 // when folders are not being checked.
 std::string emptyFolderParent;
-// And whether that load compares what it lists with the book index (LibraryFreshness::checkListedEntry).
+// And whether that load compares what it lists with the book index (LibraryFreshness).
 bool checkUnseenEntries = false;
 bool folderHasBooks(const char* name, HalFile& folder);
 
@@ -69,12 +69,23 @@ struct BooksLoad {
     checkUnseenEntries = depthOf(folder) <= INDEXED_DEPTH;
   }
   ~BooksLoad() {
+    if (checkUnseenEntries) LibraryFreshness::listingDone();
     emptyFolderParent.clear();
     checkUnseenEntries = false;
   }
   BooksLoad(const BooksLoad&) = delete;
   BooksLoad& operator=(const BooksLoad&) = delete;
 };
+
+// Compares a book the listing shows, or the first one found in a folder it shows, with the book index.
+// Only a book the index's walk takes (LibraryBuilder): one it leaves out would ask for a rebuild at
+// every visit.
+void compareBook(const std::string& folder, const char* name, HalFile& entry) {
+  if (!checkUnseenEntries || depthOf(folder) > INDEXED_DEPTH) return;
+  if (folder.size() + 1 + strlen(name) > library::MAX_STRING || FirmwareFiles::isEntry(folder, name, false)) return;
+  LibraryFreshness::checkListedEntry(latestDate(entry));
+  LibraryFreshness::checkListedBook(name, static_cast<uint32_t>(entry.fileSize()));
+}
 
 // The part of the filter that does not depend on what the browser is picking: a hidden entry and
 // the FAT volume-information folder are never listed, whatever the mode.
@@ -276,7 +287,9 @@ bool FileBrowserModel::acceptForBooks(const char* name, const bool isDir, HalFil
   // index is read by the index's own scan alone. The index leaves the firmware's own files out, so
   // their dates say nothing about it: a crash report newer than every book would otherwise ask for a
   // rebuild each time the root is listed.
-  if (listed && checkUnseenEntries && !FirmwareFiles::isEntry(emptyFolderParent, name, isDir)) {
+  if (listed && !isDir) {
+    compareBook(emptyFolderParent, name, entry);
+  } else if (listed && checkUnseenEntries && !FirmwareFiles::isEntry(emptyFolderParent, name, isDir)) {
     LibraryFreshness::checkListedEntry(latestDate(entry));
   }
   return listed;
@@ -325,6 +338,9 @@ bool folderHasBooks(const char* name, HalFile& folder) {
   rules.wanted = &FileBrowserModel::isBookName;
   rules.known = [](void*, const std::string& path) { return rememberedCount(path, countStamp()); };
   rules.foundNone = [](void*, const std::string& path) { rememberCount(path, 0, countStamp()); };
+  rules.found = [](void*, const std::string& path, const char* book, HalFile& entry) {
+    compareBook(path, book, entry);
+  };
   rules.stop = [](void*) {
     HalSystem::feedWatchdog();
     return CooperativeAbort::shouldAbortLongTask();

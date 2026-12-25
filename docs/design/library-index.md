@@ -119,14 +119,22 @@ brings its own -- and built again only for a reason (`LibraryStaleness::rebuildN
   anything and the power may go first). The first such change after the mark leaves a marker file,
   `/.crosspoint/content-changed`; a build that finishes with no change since it started removes it
   (`HalStorage::markContentSeen`). The servers end with a restart, which the marker survives.
-- **A change the firmware did not see**: a card edited in a computer's card reader. When the Books tab
-  lists a book or folder dated later than the header's `newestDate` -- the newest book or folder the
-  walk saw -- it is not in the index, and is counted as a change (`LibraryFreshness::checkListedEntry`,
-  `HalStorage::noteFoundChange`). Folders count too, so a folder made on the device after its books is
-  no false alarm. Not checked below the walk's depth, nor against a partial index, nor for the
-  firmware's own files, which the walk leaves out. A copy that keeps an
-  old date, or a book removed where the firmware did not see it, is not caught this way: New drops a
-  missing book on load, and **Refresh library** (Options on New and Authors,
+- **A change the firmware did not see**: a card edited in a computer's card reader. The Books tab compares
+  what it lists with the index, in two ways, and counts a difference as a change
+  (`HalStorage::noteFoundChange`):
+  - A book or folder dated later than the header's `newestDate` -- the newest book or folder the walk
+    saw -- is not in the index (`LibraryFreshness::checkListedEntry`). Folders count too, so a folder
+    made on the device after its books is no false alarm.
+  - A book whose identity the index does not hold (`LibraryFreshness::checkListedBook`), whatever its
+    date: a copy may keep its old one. The listing's books, and the first book found in each folder it
+    lists, are gathered 256 at a time and compared in one pass over the index's records
+    (`LibraryPresence::anyMissing`).
+
+  Neither is checked below the walk's depth, against a partial index or one of other walk rules, or for
+  the firmware's own files: an entry the walk leaves out would ask for a build at every visit. After a
+  build has finished, nothing is compared until the next boot, as every change since is the firmware's
+  own. A book removed or moved where the firmware did not see it, or copied into a folder that already
+  has books and is not opened, is not caught this way: New drops a missing book on load, and **Refresh library** (Options on New and Authors,
   `FileBrowserActivity::refreshLibrary`) builds the index again whatever the marker says, resolving
   every author anew (`LibraryBuilder::Config::resolveAll`). Each book keeps its `firstSeen`, so New
   keeps its order; a build already running starts over.
@@ -141,6 +149,7 @@ waits, and it goes on when one of them is shown again.
 |---|---|---|
 | The index while browsing | One open file and its header; rows read as drawn | < 200 B |
 | An opened author | Record indices in display order | 2 B a book |
+| Comparing a Books listing with the index | Heap, while the folder is listed | 2 KB |
 | Walk | The folders on the path (≤ 8), each with its sidecars: 8 B each, ≤ 128 | ≤ 1 KB heap a level, usually far less |
 | Join, publish, ordering an author | Lent framebuffer, one at a time | ≤ 44 KB at 2,000 books; 48 KB for the join that remakes 2,000 authors' hashes |
 | A book's metadata parse | Lent framebuffer (as for titles and covers) | ≤ 32 KB |

@@ -25,4 +25,11 @@ void published();
 // computer -- and is noted as a change, so New and Authors build again.
 void checkListedEntry(uint32_t entryDate);
 
+// The Books tab lists a book the index's walk takes, or found it in a folder it lists. One the index
+// does not hold, by name and size, is noted as a change too: a copy that kept its old date (macOS
+// Finder keeps both of a file's dates) passes the check above. Books are compared a batch at a time;
+// listingDone() compares the rest and gives the memory back.
+void checkListedBook(const char* name, uint32_t size);
+void listingDone();
+
 }  // namespace LibraryFreshness

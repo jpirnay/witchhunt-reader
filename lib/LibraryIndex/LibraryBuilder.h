@@ -1,6 +1,7 @@
 #pragma once
 
 #include <BuildArena.h>
+#include <FsHelpers.h>
 #include <HalStorage.h>
 
 #include <cstdint>
@@ -114,5 +115,5 @@ class LibraryBuilder {
   uint16_t toResolve_ = 0;
   uint16_t cursor_ = 0;
   uint16_t sincePublish_ = 0;
-  char name_[500] = {};
+  char name_[FsHelpers::MAX_FILE_NAME_BYTES] = {};  // as the Books tab's: a longer name reads as none
 };
