@@ -23,7 +23,7 @@ The maintainer's, 2026-12-24. "Decision 1" and the like below mean these rows.
 | 3 | Code style (bar, frame, hanging indent) | A layout feature behind one build parameter, on for Markdown only | EPUB too: every `<pre>` gets the bar, poems included. None: Markdown loses what #546 built |
 | 4 | The saved Markdown font | Dropped, as TXT's was; the reader font and per-book overrides apply | Carried as a per-book override at the first open: more migration code, and only for books opened before |
 | 5 | A monospaced card font for code | Later, after a heap figure for a second family on the X3 | |
-| 6 | Column alignment in tables | A follow-up for every book (`text-align` on grid cells) | Until then `:---:` and `---:` are lost |
+| 6 | Column alignment in tables | A follow-up for every book (`text-align` on grid cells): done, see [Tables](#tables) | Until then `:---:` and `---:` are lost |
 | 7 | A word wider than its table cell, drawn over the next cell | Fixed for every book before Markdown moves (PR 3b) | Moving first: on a 240 px screen a Markdown table reads worse than today until the fix |
 | 8 | The chapter the status bar and the chapter list name on a page with several headings | The last one begun there, which is what `Section::getTocIndexForPage` gives | The one in force at the top of the page: a second lookup, for Markdown's sake alone |
 
@@ -200,7 +200,7 @@ state beyond the stack above.
 | `>`, `>>` | `<blockquote>`, nested | **Gain:** levels, paragraphs and lists inside (ran) |
 | fences | `<pre>`, tabs to 4-column stops | see Code style |
 | `---` `***` `___` | `<hr/>` | as today |
-| pipe table | `<table>`, `<th><b>` when a separator follows (the layout sets a `<th>` as a `<td>`) | see Tables. **Gain:** without pipes at its sides too, where a separator follows the first row; as text its lines would join |
+| pipe table | `<table>`, `<th><b>` when a separator follows (the layout sets a `<th>` as a `<td>`), `align` on each cell of a column whose separator has a colon | see Tables. **Gain:** without pipes at its sides too, where a separator follows the first row; as text its lines would join |
 | `**` `*` `__` `_` `~~` | `<b>` `<i>` `<del>` | **Gain:** `2 * 3 * 4` and `L*` stay as they are |
 | `` `code` `` | `<code>` | see Code style |
 | `[text](url)`, `<url>` | the text | as today |
@@ -268,8 +268,10 @@ same tables get a grid. Differences:
   cell as a line of its own. More lines, nothing cut off.
 - **A row taller than a page:** today flattened and truncated. The EPUB layout falls back to text for that row and
   loses nothing (ran: one such row over 5 pages).
-- **Alignment:** a grid cell takes its direction from CSS and nothing else; `text-align` and `align` on a cell change no
-  position (ran). So column alignment is lost until the follow-up of decision 6.
+- **Alignment:** a column's `:---:` and `---:` become `align` on its cells, as GitHub writes them. The layout reads
+  `align` on a cell or a row, and `text-align` from CSS, under the rule of running text: centre and the end side stand,
+  left and justify give way to the reader's Paragraph Alignment. `align` is markup, so it holds with Embedded Style
+  off. Past the eighth column, or in a row set as paragraphs, there is no column and no alignment.
 - **230 px** (ran at 230x380): three columns are a grid; five are a grid too, as today's rule also gives. The Markdown
   reader gives them 46 px each; the EPUB layout gives a column what its text needs (`TableColumns.h`), out of the same
   230 px.
@@ -370,7 +372,8 @@ Each against master, each shippable alone.
 | 3 | Done: `codeStyle`, off for every book, section version 144 | `CodeStyleLayoutTest` (bar, hang, frame, frame at a line break, in a cell and on a right-to-left line); goldens unchanged with it off | ran on the Murphy with it off: 79 pages of four EPUBs the same as before. The style itself waits for 4 |
 | 4 | Done (#1274): `feat(reader)`: `BookFormat::Markdown`, `kMarkdownFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | ran on the EEGO A4 and the X3: below |
 | 5 | Done: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |
-| 6 | later, each alone: cell alignment, `#heading` links, the code font, EPUB code style | | |
+| 6 | Done: cell alignment, for every book, section version 150 | `CellAlignmentLayoutTest`; `MdHtmlWriter`'s and `MdBook`'s column tests | not run yet |
+| 7 | later, each alone: `#heading` links, the code font, EPUB code style | | |
 
 **Device run for 4,** 2026-12-25. On the EEGO A4: a card that used the old reader (progress kept, with and without
 `index.bin`); a long `.md` with tables and code in each orientation; the sleep overlay before and after the first open;

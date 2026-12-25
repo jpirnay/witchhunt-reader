@@ -57,11 +57,12 @@ class MdHtmlWriter final : public TextHtmlWriter, private MdInline::Out {
   void addToParagraph(std::string_view text, bool startsLine, bool last);
   void flushParagraph();
   // The paragraph's last line is a table's header, as the line after it says. False when it holds no pipe.
-  bool makeHeaderOfLastLine();
+  bool makeHeaderOfLastLine(std::string_view marks);
   void startHeading(const MdLine& line, uint32_t begin, bool last);
   void codeLine(std::string_view text, bool startsLine);
   void tableLine(const MdLine& line, bool last);
-  void openTable(bool withHeader);
+  // `marks`: the line under the header, | --- | :-: |. Empty for a table without one.
+  void openTable(bool withHeader, std::string_view marks);
   // Of the row in text_, or of a piece of one.
   void writeRow(bool startsRow, bool last, bool header);
 
@@ -91,4 +92,9 @@ class MdHtmlWriter final : public TextHtmlWriter, private MdInline::Out {
   bool codeIsOpen_ = false;  // <pre> is written
   uint16_t codeColumn_ = 0;  // in the line of code being written
   bool cellIsOpen_ = false;
+  // How the marks align the columns, two bits each, the first column's lowest: a colon before it, a colon behind it.
+  // The layout makes no grid of more columns than these, and aligns nothing outside one.
+  static constexpr uint8_t kAlignedColumns = 8;
+  uint16_t columnAligns_ = 0;
+  uint8_t cellColumn_ = 0;  // of the row being written; stops at kAlignedColumns
 };
