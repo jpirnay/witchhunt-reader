@@ -10,6 +10,7 @@ For Wi-Fi, browser connection, upload and saved-password issues, see also **[Net
 
 - [Current Limitations & Roadmap](#current-limitations--roadmap)
 - [Troubleshooting & Recovery](#troubleshooting--recovery)
+  - [An Update That Does Not Start](#an-update-that-does-not-start)
   - [Escaping a Bootloop](#escaping-a-bootloop)
   - [Recovery Firmware Mode](#recovery-firmware-mode)
   - [Crash Reports & Serial Logs](#crash-reports--serial-logs)
@@ -35,6 +36,14 @@ Please note that this firmware is currently in active development. The following
 ---
 
 ## Troubleshooting & Recovery
+
+### An Update That Does Not Start
+
+A new version stays only once it has drawn its first screen. If it crashes or hangs before that, the version from before the update comes back with the next start: after a crash on its own, after a hang when you press **Reset**. The reader then shows **Update undone** once, with the version it runs, on the way to Home.
+
+- Do not switch the reader off or press **Reset** before the first screen after an update: that undoes the update too. Install it again in that case.
+- A new version that cannot read the SD card goes back at once.
+- An X3 or X4 that still has another firmware's bootloader (installed from the SD card or over Wi-Fi, never with the web flasher's **Full install**) may not support this. A version that does not start then has to be replaced with **[Recovery Firmware Mode](#recovery-firmware-mode)** or over USB.
 
 ### Escaping a Bootloop
 
