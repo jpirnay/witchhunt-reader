@@ -142,6 +142,16 @@ TEST_F(WideWordLayout, ATableCellCutsAtAHyphenationPointWhereOneFits) {
   EXPECT_EQ(narrow.lines.front(), "Dehy");
 }
 
+// "238-" over ".83" reads as another number.
+TEST_F(WideWordLayout, ACutNumberShowsNoHyphen) {
+  for (int inner = 24; inner < 80; ++inner) {
+    const LaidOutCell cell = onlyCell("1238.83 100,000 5\xC2\xBD", inner);
+    std::string all;
+    for (const std::string& line : cell.lines) all += line;
+    EXPECT_EQ(all.find('-'), std::string::npos) << inner << " px: " << all;
+  }
+}
+
 // A cell's first line starts at the cell's edge: the default paragraph indent took an em off a column of two or three.
 TEST_F(WideWordLayout, AGridCellsFirstLineIsNotIndented) {
   for (const LaidOutCell& cell : appendixB(740)) {
