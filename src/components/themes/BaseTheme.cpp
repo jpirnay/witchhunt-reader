@@ -1375,8 +1375,10 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
   if (SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE && !title.empty()) {
     const int rendererableScreenWidth = rightEdge - leftEdge;
 
-    const int titleMarginLeft = leftClusterWidth + 30;
-    const int titleMarginRight = rightClusterWidth + 30;
+    // Kept free on each side of the title. On a compact panel 30 px a side left the title about 60 of the 240 px.
+    constexpr int titleGap = PanelMetrics::capped(30, 10);
+    const int titleMarginLeft = leftClusterWidth + titleGap;
+    const int titleMarginRight = rightClusterWidth + titleGap;
 
     // Attempt to center title on the screen, but if title is too wide then later we will center it within the
     // available space.
