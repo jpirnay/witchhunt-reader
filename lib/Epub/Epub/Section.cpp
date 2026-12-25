@@ -41,7 +41,10 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 147;  // v147: a table's columns are as wide as their text needs, and
+constexpr uint8_t SECTION_FILE_VERSION = 148;  // v148: text-align is inherited, and a paragraph below a rule or a
+                                               // table takes no alignment, size or indent from the block before;
+                                               // a table's caption is centered;
+                                               // v147: a table's columns are as wide as their text needs, and
                                                // its fragment carries their widths; a heading has the weight and
                                                // the alignment the book gives it, and a weight above 500 is bold;
                                                // v146: the book's styles for inline tags apply (<em>, <b>, ...);

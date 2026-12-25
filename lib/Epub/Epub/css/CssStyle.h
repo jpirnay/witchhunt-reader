@@ -733,18 +733,24 @@ struct CssStyle {
   }
   [[nodiscard]] bool hasFontSizeMultiplier() const { return defined.fontSizeMultiplier; }
 
+  // text-align start and end as left or right. Unset and Auto keep them: the layout resolves them once the paragraph's
+  // direction is known.
+  [[nodiscard]] static CssTextAlign physicalTextAlign(const CssTextAlign align, const CssDirection direction) {
+    if ((align != CssTextAlign::Start && align != CssTextAlign::End) ||
+        (direction != CssDirection::Ltr && direction != CssDirection::Rtl)) {
+      return align;
+    }
+    return (align == CssTextAlign::Start) != (direction == CssDirection::Rtl) ? CssTextAlign::Left
+                                                                              : CssTextAlign::Right;
+  }
+
   // Rewrites what layout reads physically into what the element means logically. Afterwards top, right, bottom and
   // left are block-start, inline-end, block-end and inline-start, and imageWidth/imageHeight the inline and block size,
   // as horizontal-tb names them; text-align start and end are left or right. Both arguments are the element's computed
   // values: the writing mode its CSS was written for, not the one the page is set in (Unset reads as horizontal-tb and
   // ltr). Line-relative properties (text-align left/right, float, text-indent) need nothing. CSS Writing Modes 3, 6.2.
   void resolveLogical(const CssWritingMode writingModeIn, const CssDirection directionIn) {
-    // Unset and Auto keep Start and End: the layout resolves them once the paragraph's direction is known.
-    if ((textAlign == CssTextAlign::Start || textAlign == CssTextAlign::End) &&
-        (directionIn == CssDirection::Ltr || directionIn == CssDirection::Rtl)) {
-      const bool rtl = directionIn == CssDirection::Rtl;
-      textAlign = (textAlign == CssTextAlign::Start) != rtl ? CssTextAlign::Left : CssTextAlign::Right;
-    }
+    textAlign = physicalTextAlign(textAlign, directionIn);
     if (writingModeIn != CssWritingMode::VerticalRl && writingModeIn != CssWritingMode::VerticalLr) return;
     const bool rl = writingModeIn == CssWritingMode::VerticalRl;  // block-start is the right side, else the left
     struct Side {

@@ -1250,10 +1250,10 @@ class ChapterHtmlSlimParser final : public Print {
   CssParser::Ancestry cssAncestry(const std::string& tagName, const std::string& classAttr,
                                   const std::string& idAttr) const;
 
-  // The inherited values layout reads (writing mode, direction, line-height, white-space, text-transform), where an
-  // open element changes one: an element takes the innermost entry above it. Trimmed by depth at every start tag, so an
-  // element closed through a skip path leaves nothing behind. A book nests a change a few levels deep; an entry past
-  // the eighth is dropped.
+  // The inherited values layout reads (writing mode, direction, line-height, white-space, text-transform, text-align),
+  // where an open element changes one: an element takes the innermost entry above it. Trimmed by depth at every start
+  // tag, so an element closed through a skip path leaves nothing behind. A book nests a change a few levels deep; an
+  // entry past the eighth is dropped.
   struct FlowEntry {
     int16_t depth = 0;
     CssWritingMode writingMode = CssWritingMode::Unset;
@@ -1261,6 +1261,7 @@ class ChapterHtmlSlimParser final : public Print {
     TextScale lineHeightEm = TextScale::fromRaw(0);  // 0: no line-height set
     CssWhiteSpace whiteSpace = CssWhiteSpace::Unset;
     CssTextTransform textTransform = CssTextTransform::Unset;  // None is stored as Unset, which it equals
+    CssTextAlign textAlign = CssTextAlign::None;               // as declared, start and end too; None: none set
   };
   static constexpr uint8_t kMaxFlowEntries = 8;
   FlowEntry flows_[kMaxFlowEntries] = {};
@@ -1313,14 +1314,17 @@ class ChapterHtmlSlimParser final : public Print {
   [[nodiscard]] CssDirection blockDirection(const CssStyle& style) const {
     return style.unicodeBidi == CssUnicodeBidi::Plaintext ? CssDirection::Auto : elementFlow_.direction;
   }
-  // The direction the element at `elementDepth` sits in: its nearest ancestor's computed one, which the flow stack
-  // holds (an entry for every ancestor that changes a flow value); Unset when none sets one. At a start tag or after
-  // endElement's depth step, `depth` is the element's own.
-  [[nodiscard]] CssDirection directionAround(const int elementDepth) const {
+  // The inherited values the element at `elementDepth` sits in: its nearest ancestor's computed ones, which the flow
+  // stack holds (an entry for every ancestor that changes one). At a start tag or after endElement's depth step,
+  // `depth` is the element's own.
+  [[nodiscard]] FlowEntry flowAround(const int elementDepth) const {
     for (int i = flowCount_ - 1; i >= 0; --i) {
-      if (flows_[i].depth < elementDepth) return flows_[i].direction;
+      if (flows_[i].depth < elementDepth) return flows_[i];
     }
-    return CssDirection::Unset;
+    return FlowEntry{};
+  }
+  [[nodiscard]] CssDirection directionAround(const int elementDepth) const {
+    return flowAround(elementDepth).direction;
   }
   // The alignment of a block the book sets no text-align for: the reader's, Justify under the book's own.
   [[nodiscard]] CssTextAlign readerAlignment() const {
@@ -1328,16 +1332,26 @@ class ChapterHtmlSlimParser final : public Print {
                ? CssTextAlign::Justify
                : static_cast<CssTextAlign>(paragraphAlignment);
   }
-  // Whether a block keeps the book's text-align. Under the book's own alignment every value does. The reader's setting
-  // says how running text is set, so it replaces left and justify; centre and the end side are the book placing
-  // something, a section break or a signature, and stay. The end side, not "right": right is how Arabic and Hebrew text
-  // runs, and the setting has to reach it.
-  [[nodiscard]] bool booksAlignmentStands(const CssStyle& cssStyle) const {
-    if (!embeddedStyle || !cssStyle.hasTextAlign()) return false;
-    if (paragraphAlignment == static_cast<uint8_t>(CssTextAlign::None)) return true;
-    const CssTextAlign align = cssStyle.textAlign;
-    return align == CssTextAlign::Center || align == CssTextAlign::End ||
-           align == (startSideIsRight() ? CssTextAlign::Left : CssTextAlign::Right);
+  // Gives `style` the text-align of `flow`, an element's computed one, where the book's stands. Under the book's own
+  // alignment every value does. The reader's setting says how running text is set, so it replaces left and justify;
+  // centre and the end side are the book placing something, a section break or a signature, and stay. The end side, not
+  // "right": right is how Arabic and Hebrew text runs, and the setting has to reach it.
+  void takeTextAlign(BlockStyle& style, const FlowEntry& flow) const {
+    const CssTextAlign align = CssStyle::physicalTextAlign(flow.textAlign, flow.direction);
+    if (align == CssTextAlign::None) return;
+    if (paragraphAlignment != static_cast<uint8_t>(CssTextAlign::None) && align != CssTextAlign::Center &&
+        align != CssTextAlign::End &&
+        align != (startSideIsRight(flow.direction) ? CssTextAlign::Left : CssTextAlign::Right)) {
+      return;
+    }
+    style.alignment = align;
+    style.textAlignDefined = true;
+  }
+  // What follows the element at `elementDepth` in its parent is aligned as the parent's text is.
+  void takeTextAlignAround(BlockStyle& style, const int elementDepth) const {
+    style.alignment = readerAlignment();
+    style.textAlignDefined = false;
+    takeTextAlign(style, flowAround(elementDepth));
   }
   // A heading, or a block inside one, is no running text: whatever text-align the book gives it stands.
   [[nodiscard]] bool booksHeadingAlignmentStands(const CssStyle& cssStyle) const {
@@ -1345,10 +1359,10 @@ class ChapterHtmlSlimParser final : public Print {
   }
   // The direction the parser knows: right to left from dir or CSS, or (unset or auto) from the book's language. The
   // side a float:left cap, a hanging indent or a gutter calls its start.
-  [[nodiscard]] bool startSideIsRight() const {
-    return elementFlow_.direction == CssDirection::Rtl ||
-           ((elementFlow_.direction == CssDirection::Unset || elementFlow_.direction == CssDirection::Auto) &&
-            typography_.direction == TypographyProfile::Direction::RightToLeft);
+  [[nodiscard]] bool startSideIsRight() const { return startSideIsRight(elementFlow_.direction); }
+  [[nodiscard]] bool startSideIsRight(const CssDirection direction) const {
+    return direction == CssDirection::Rtl || ((direction == CssDirection::Unset || direction == CssDirection::Auto) &&
+                                              typography_.direction == TypographyProfile::Direction::RightToLeft);
   }
 
   // The section's writing mode (spec 5.1): decided once, at the first element outside <html>'s own tag and outside
@@ -1432,13 +1446,12 @@ class ChapterHtmlSlimParser final : public Print {
     lastTextCodepoint_ = 0;
   }
   void clearSpentBlockHeadingStyle();
-  // The empty block a rule or a table drains and keeps, or a closing block leaves, hands the next paragraph the
-  // direction around the element at `elementDepth`, not the spent paragraph's: the next paragraph merges into it
-  // (startNewTextBlock), and the merge takes the parent's direction when the child sets none
-  // (BlockStyle::getCombinedBlockStyle). The same goes for what the spent direction did to an alignment the book did
-  // not set (a right-to-left paragraph turns the reader's Left to Right): it is the reader's again, as the close-tag
-  // reset of an empty block leaves it.
-  void clearSpentBlockDirection(int elementDepth);
+  // The empty block a rule or a table drains and keeps hands the next paragraph what is around the element at
+  // `elementDepth`, not what the spent paragraph had: the next paragraph merges into it (startNewTextBlock), and the
+  // merge takes the parent's direction, alignment, size and first-line indent when the child sets none
+  // (BlockStyle::getCombinedBlockStyle). The size and the indent stay while the element that set the block up is open
+  // (<div>text<hr/>text</div>), and in a heading all but the direction does.
+  void clearSpentBlockStyle(int elementDepth);
   // Depth of the header/block element whose start tag set up the current text block, or -1 once
   // that element has closed. A <br> inside it splits the element into more blocks, which keep its
   // font size; after it has closed, what it leaves behind must not lend that size to a sibling.
@@ -1465,8 +1478,6 @@ class ChapterHtmlSlimParser final : public Print {
   // Whether the block starting now may hyphenate: the reader's setting, and never inside a heading, where a title
   // split mid-word reads badly. Ported from crosspoint-reader PR #4442 by kanavnet.
   bool blockHyphenates() const { return hyphenationEnabled && headingDepth_ == INT_MAX; }
-  // The outermost open <center>: every block inside it is centred (startElement).
-  int centerDepth_ = INT_MAX;
   // The outermost open <pre> under the code style: the code in it has the block's bar, and no frame.
   int preDepth_ = INT_MAX;
   // The place of the word being flushed in a run of inline code (ParsedText::addWord).
