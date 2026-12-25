@@ -598,6 +598,12 @@ class ParsedText {
                                             std::vector<int>& splitPrefixWordIndexes,
                                             std::vector<bool>& splitInsertedHyphen, int16_t blockStartY, int lineHeight,
                                             int startLineIdx, std::vector<size_t>& lineBreakIndices);
+  // Where a line that starts at `lineStart` and has room up to the token `lineEnd` is broken: at the last boundary up
+  // to there that allows it, or, when the line is all one group joined without a break, inside it (cutInsideGroup).
+  size_t backToBreak(const std::vector<TokenBoundary::Boundary>& boundaries, size_t lineStart, size_t lineEnd) const;
+  // Where a group joined without a break and wider than the line (words with no-break spaces between them, a word in
+  // several styles) is cut: after the last no-break space that fits, or where the line ends. One token at least.
+  size_t cutInsideGroup(size_t lineStart, size_t fitsUpTo) const;
   // Compute exactly one line break without hyphenating words.
   // Used only for the page-boundary retry line.
   size_t computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, int fontId, int pageWidth,

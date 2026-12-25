@@ -49,7 +49,7 @@ uint32_t packDefined(const CssPropertyFlags& d) {
   set(d.imageWidth);
   set(d.display);
   set(d.verticalAlign);
-  set(d.listStyleNone);
+  set(d.listStyle);
   set(d.pageBreakBefore);
   set(d.pageBreakAfter);
   set(d.lineHeight);
@@ -79,7 +79,7 @@ void unpackDefined(uint32_t b, CssPropertyFlags& d) {
   d.imageWidth = get();
   d.display = get();
   d.verticalAlign = get();
-  d.listStyleNone = get();
+  d.listStyle = get();
   d.pageBreakBefore = get();
   d.pageBreakAfter = get();
   d.lineHeight = get();
@@ -106,7 +106,7 @@ void writeStyle(FsFile& f, const CssStyle& s) {
   writeLength(f, s.imageWidth);
   writePod(f, static_cast<uint8_t>(s.display));
   writePod(f, static_cast<uint8_t>(s.verticalAlign));
-  writePod(f, static_cast<uint8_t>(s.listStyleNone));
+  writePod(f, static_cast<uint8_t>(s.listStyle));
   writePod(f, static_cast<uint8_t>(s.pageBreakBefore));
   writePod(f, static_cast<uint8_t>(s.pageBreakAfter));
   writePod(f, s.lineHeightEm.raw());
@@ -142,7 +142,7 @@ void readStyle(FsFile& f, CssStyle& s) {
   readPod(f, e);
   s.verticalAlign = static_cast<CssVerticalAlign>(e);
   readPod(f, e);
-  s.listStyleNone = e != 0;
+  s.listStyle = static_cast<CssListStyle>(e);
   readPod(f, e);
   s.pageBreakBefore = e != 0;
   readPod(f, e);
@@ -302,15 +302,14 @@ bool styleEquals(const CssStyle& a, const CssStyle& b) {
   };
   return a.textAlign == b.textAlign && a.fontStyle == b.fontStyle && a.fontWeight == b.fontWeight &&
          a.textDecoration == b.textDecoration && a.display == b.display && a.verticalAlign == b.verticalAlign &&
-         a.listStyleNone == b.listStyleNone && a.pageBreakBefore == b.pageBreakBefore &&
-         a.pageBreakAfter == b.pageBreakAfter && a.cssFloat == b.cssFloat && a.smallCaps == b.smallCaps &&
-         a.lineHeightEm == b.lineHeightEm && a.fontSizeMultiplier == b.fontSizeMultiplier &&
-         lenEq(a.textIndent, b.textIndent) && lenEq(a.marginTop, b.marginTop) &&
-         lenEq(a.marginBottom, b.marginBottom) && lenEq(a.marginLeft, b.marginLeft) &&
-         lenEq(a.marginRight, b.marginRight) && lenEq(a.paddingTop, b.paddingTop) &&
-         lenEq(a.paddingBottom, b.paddingBottom) && lenEq(a.paddingLeft, b.paddingLeft) &&
-         lenEq(a.paddingRight, b.paddingRight) && lenEq(a.imageHeight, b.imageHeight) &&
-         lenEq(a.imageWidth, b.imageWidth) && definedEq(a.defined, b.defined);
+         a.listStyle == b.listStyle && a.pageBreakBefore == b.pageBreakBefore && a.pageBreakAfter == b.pageBreakAfter &&
+         a.cssFloat == b.cssFloat && a.smallCaps == b.smallCaps && a.lineHeightEm == b.lineHeightEm &&
+         a.fontSizeMultiplier == b.fontSizeMultiplier && lenEq(a.textIndent, b.textIndent) &&
+         lenEq(a.marginTop, b.marginTop) && lenEq(a.marginBottom, b.marginBottom) &&
+         lenEq(a.marginLeft, b.marginLeft) && lenEq(a.marginRight, b.marginRight) &&
+         lenEq(a.paddingTop, b.paddingTop) && lenEq(a.paddingBottom, b.paddingBottom) &&
+         lenEq(a.paddingLeft, b.paddingLeft) && lenEq(a.paddingRight, b.paddingRight) &&
+         lenEq(a.imageHeight, b.imageHeight) && lenEq(a.imageWidth, b.imageWidth) && definedEq(a.defined, b.defined);
 }
 
 uint16_t internStyle(CompiledContent& content, const CssStyle& style) {

@@ -21,8 +21,9 @@ namespace bookmark_file {
 
 enum class ReadResult : uint8_t {
   Ok,
-  Damaged,   // the file ends early or says something impossible: what came before it stands
-  NoMemory,  // the file may be fine: it is not to be written over from what could be read
+  Damaged,     // the file ends early or says something impossible: what came before it stands
+  NoMemory,    // the file may be fine: it is not to be written over from what could be read
+  Unreadable,  // as NoMemory: the card did not give bytes the file has
 };
 
 inline constexpr size_t kMaxNameBytes = 128;
@@ -41,6 +42,12 @@ bool readPod(FsFile& f, T& value) {
   return f.read(reinterpret_cast<uint8_t*>(&value), sizeof(value)) == static_cast<int>(sizeof(value));
 }
 
+// Why a read came up short: a file that ends early has nothing left, one the card failed on still has (SdFat's read
+// stops at the block it could not get).
+inline ReadResult shortRead(const FsFile& f) {
+  return f.available() > 0 ? ReadResult::Unreadable : ReadResult::Damaged;
+}
+
 template <typename T>
 bool writePod(FsFile& f, const T& value) {
   return f.write(reinterpret_cast<const uint8_t*>(&value), sizeof(value)) == sizeof(value);
@@ -49,13 +56,13 @@ bool writePod(FsFile& f, const T& value) {
 // A 16-bit length and that many bytes.
 inline ReadResult readString(FsFile& f, std::string& out, const size_t maxBytes) {
   uint16_t length = 0;
-  if (!readPod(f, length)) return ReadResult::Damaged;
+  if (!readPod(f, length)) return shortRead(f);
   out.clear();
   if (length == 0) return ReadResult::Ok;
   if (length > maxBytes || length > f.available()) return ReadResult::Damaged;
   if (!heapHasBlockFor(length + 1u)) return ReadResult::NoMemory;
   out.resize(length);
-  return f.read(reinterpret_cast<uint8_t*>(&out[0]), length) == length ? ReadResult::Ok : ReadResult::Damaged;
+  return f.read(reinterpret_cast<uint8_t*>(&out[0]), length) == length ? ReadResult::Ok : shortRead(f);
 }
 
 inline bool writeString(FsFile& f, const std::string& s, const size_t maxBytes) {
@@ -65,7 +72,7 @@ inline bool writeString(FsFile& f, const std::string& s, const size_t maxBytes) 
 }
 
 inline ReadResult readBookmark(FsFile& f, Bookmark& bookmark, const bool named = true) {
-  if (!readPod(f, bookmark.spineIndex) || !readPod(f, bookmark.pageNumber)) return ReadResult::Damaged;
+  if (!readPod(f, bookmark.spineIndex) || !readPod(f, bookmark.pageNumber)) return shortRead(f);
   return named ? readString(f, bookmark.name, kMaxNameBytes) : ReadResult::Ok;
 }
 
@@ -77,10 +84,10 @@ inline bool writeBookmark(FsFile& f, const Bookmark& bookmark) {
 // What follows each bookmark in a book's bookmarks.bin from version 3 on (`withOffset`: version 4); the session-only
 // fields are not stored. A version 3 anchor has no offset: its XPath finds the text, once.
 inline ReadResult readStarAnchor(FsFile& f, StarAnchor& anchor, const bool withOffset = true) {
-  if (!readPod(f, anchor.layout) || !readPod(f, anchor.pageCount)) return ReadResult::Damaged;
+  if (!readPod(f, anchor.layout) || !readPod(f, anchor.pageCount)) return shortRead(f);
   const ReadResult xpath = readString(f, anchor.xpath, kMaxXPathBytes);
   if (xpath != ReadResult::Ok || !withOffset) return xpath;
-  if (!readPod(f, anchor.offsetFormat) || !readPod(f, anchor.offset)) return ReadResult::Damaged;
+  if (!readPod(f, anchor.offsetFormat) || !readPod(f, anchor.offset)) return shortRead(f);
   return ReadResult::Ok;
 }
 

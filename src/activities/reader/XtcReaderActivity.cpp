@@ -162,7 +162,7 @@ void XtcReaderActivity::loop() {
       }
     }
 
-    // Page turns for all four navigation buttons come from the event queue (see
+    // Page turns for all four navigation buttons come from the event queue, one a pass (see
     // EpubReaderActivity::loop for why). A non-default short action never arrives here —
     // main.cpp dispatches it globally — but the setting is re-checked so a future caller
     // that pushes events directly cannot turn a remapped button into a page turn.
@@ -170,12 +170,12 @@ void XtcReaderActivity::loop() {
       if ((ev.button == MappedInputManager::Button::PageBack && SETTINGS.btnShortPageBack == BA::BTN_DEFAULT) ||
           (ev.button == MappedInputManager::Button::Left && SETTINGS.btnShortLeft == BA::BTN_DEFAULT)) {
         buttonPrevTurn = true;
-        continue;
+        break;
       }
       if ((ev.button == MappedInputManager::Button::PageForward && SETTINGS.btnShortPageForward == BA::BTN_DEFAULT) ||
           (ev.button == MappedInputManager::Button::Right && SETTINGS.btnShortRight == BA::BTN_DEFAULT)) {
         buttonNextTurn = true;
-        continue;
+        break;
       }
     }
   }

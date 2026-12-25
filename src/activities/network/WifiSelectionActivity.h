@@ -148,7 +148,7 @@ class WifiSelectionActivity final : public Activity {
   void attemptConnection();
   void checkConnectionStatus();
   void abandonConnectAttempt();
-  bool passwordLikelyWrong() const;
+  static bool passwordLikelyWrong();
   bool askForPasswordIfLikelyWrong();
   bool promptForSuspectNetwork();
   // Issues WiFi.begin() with a full, signal-sorted scan. See the definition for why the cached

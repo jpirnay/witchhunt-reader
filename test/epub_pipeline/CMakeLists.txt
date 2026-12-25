@@ -65,6 +65,7 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/FsHelpers/BookCache.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
+  ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
   ${REPO_ROOT}/lib/FsHelpers/SidecarFiles.cpp
   ${REPO_ROOT}/lib/CooperativeAbort/CooperativeAbort.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
@@ -175,7 +176,11 @@ add_executable(EpubPipelineTest
   ParagraphIndentLayoutTest.cpp
   TxtHtmlTest.cpp
   TxtBookTest.cpp
+  TxtStateMigrationTest.cpp
   BlockEmphasisTest.cpp
+  InlineTagStyleTest.cpp
+  NoBreakGroupTest.cpp
+  ListMarkerTest.cpp
   KeepTogetherTest.cpp
   NativeSizeLayoutTest.cpp
   RootFontSizeTest.cpp
@@ -236,6 +241,7 @@ add_executable(EpubPipelineTest
   TextNodeRulesTest.cpp
   BookFontsTest.cpp
   CssSheetRangesTest.cpp
+  CssReadFailureTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp
@@ -253,6 +259,8 @@ add_executable(EpubPipelineTest
   ${REPO_ROOT}/src/activities/reader/EpubNavigationTarget.cpp
   # Starred pages through a relayout, by the KOReader mappers below.
   ${REPO_ROOT}/src/StarAnchoring.cpp
+  # The old TXT reader's state, which places its bookmarks by a Section's offsets.
+  ${REPO_ROOT}/src/TxtStateMigration.cpp
   # lib/KOReaderSync position mapping: needs only the Epub and the SAX parser, not the network.
   ${REPO_ROOT}/lib/KOReaderSync/ProgressMapper.cpp
   ${REPO_ROOT}/lib/KOReaderSync/ChapterXPathIndexer.cpp

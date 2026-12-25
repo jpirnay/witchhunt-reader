@@ -234,9 +234,7 @@ UI text is drawn by bitmap UI faces, which cannot shape. Step 5 drew titles and 
   `docs/i18n.md`, "Hebrew, Arabic and Persian".
 - **The labels of the writing-mode settings** (Vertical Text, Automatic, Page Turn Buttons, Follow Book, Fixed) are in
   every UI language since #680.
-- **TXT and Markdown** have no paragraph bidi. `drawText` reorders a TXT line whole, as one string, with no paragraph
-  direction; a Markdown line is reordered span by span. TXT would get bidi from the parked TXT pipeline
-  ([txt-pipeline.md](../future_work/txt-pipeline.md)); Markdown is open
+- **Markdown** has no paragraph bidi: a line is reordered span by span. Open
   ([complex-scripts.md](../future_work/complex-scripts.md)).
 
 ## 9. Speed

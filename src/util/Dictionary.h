@@ -487,9 +487,11 @@ class Dictionary {
   // is given, sets it to the specific reason (Decompress / LowMemory / ReadError).
   bool readDefinition(const DictLocation& location, std::string& out, LookupResult* outResult = nullptr);
   static void stemVariants(const std::string& word, std::vector<std::string>& out);
-  // The word after a French elision ("l'histoire" -> "histoire"); empty when
+  // The word after a French or Italian elision ("l'histoire" -> "histoire", "dell'acqua" -> "acqua"); empty when
   // the word starts with none.
   static std::string elisionRemainder(const std::string& word);
+  // The word before the ending of an English contraction ("they're" -> "they"); empty when the word is none.
+  static std::string contractionStem(const std::string& word);
   // Components of a hyphenated compound, longest first; empty when there is no
   // hyphen. The last resort when the compound itself is not a headword.
   static void hyphenParts(const std::string& word, std::vector<std::string>& out);

@@ -31,7 +31,6 @@
 #include "SdCardFontGlobals.h"
 #include "SerialTestApi.h"
 #include "Txt.h"
-#include "TxtReaderActivity.h"
 #include "Xtc.h"
 #include "XtcReaderActivity.h"
 #include "activities/util/BmpViewerActivity.h"
@@ -857,12 +856,6 @@ void ReaderActivity::onGoToXtcReader(std::unique_ptr<Xtc> xtc) {
   activityManager.replaceActivity(std::make_unique<XtcReaderActivity>(renderer, mappedInput, std::move(xtc)));
 }
 
-void ReaderActivity::onGoToTxtReader(std::unique_ptr<Txt> txt) {
-  const auto txtPath = txt->getPath();
-  currentBookPath = txtPath;
-  activityManager.replaceActivity(std::make_unique<TxtReaderActivity>(renderer, mappedInput, std::move(txt)));
-}
-
 void ReaderActivity::onGoToMdReader(std::unique_ptr<Txt> txt) {
   const auto txtPath = txt->getPath();
   currentBookPath = txtPath;
@@ -893,7 +886,7 @@ void ReaderActivity::onEnter() {
   // directory, which a second instance walked again (with the package documents' entries it notes).
   bool firstOpenIndexing = false;
   std::unique_ptr<Epub> probedEpub;
-  if (FsHelpers::hasEpubExtension(initialBookPath)) {
+  if (FsHelpers::hasEpubExtension(initialBookPath) || isTxtFile(initialBookPath)) {
     probedEpub.reset(new Epub(initialBookPath, "/.crosspoint"));
     probedEpub->clearCacheIfContentChanged();
     firstOpenIndexing = probedEpub->needsFirstOpenIndexing();
@@ -954,13 +947,6 @@ void ReaderActivity::onEnter() {
       return;
     }
     onGoToMdReader(std::move(txt));
-  } else if (isTxtFile(initialBookPath)) {
-    auto txt = loadTxt(initialBookPath);
-    if (!txt) {
-      onGoBack();
-      return;
-    }
-    onGoToTxtReader(std::move(txt));
   } else {
     // Publisher Fonts: the book's embedded fonts are examined once, here, with the same popup and lent buffer.
     // onEnter() left the loaded font alone until then (ensureSdFontLoadedForPath).

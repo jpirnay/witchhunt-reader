@@ -667,12 +667,14 @@ void CrossPointWebServer::begin() {
   server->onNotFound([this] { handleNotFound(); });
   LOG_DBG("WEB", "[MEM] Free heap after route setup: %d bytes", ESP.getFreeHeap());
 
-  // Collect the WebDAV headers, If-None-Match for the bundle's ETags (WebAssets::serve()), Referer
+  // Collect the WebDAV headers (Transfer-Encoding tells a chunked PUT), If-None-Match for the bundle's ETags
+  // (WebAssets::serve()), Referer
   // for the upload log, Host for the captive-portal check and Content-Type for the JSON plugin
   // endpoints (requireJsonBody()), then register the handler.
   // collectHeaders() replaces the list, so it is called once.
-  const char* collectedHeaders[] = {"Depth",   "Destination",   "Overwrite", "If",   "Lock-Token",
-                                    "Timeout", "If-None-Match", "Referer",   "Host", "Content-Type"};
+  const char* collectedHeaders[] = {"Depth",      "Destination",  "Overwrite",        "If",
+                                    "Lock-Token", "Timeout",      "If-None-Match",    "Referer",
+                                    "Host",       "Content-Type", "Transfer-Encoding"};
   server->collectHeaders(collectedHeaders, sizeof(collectedHeaders) / sizeof(collectedHeaders[0]));
   // Ownership passes to the WebServer, which deletes the handler when stopped.
   // On OOM the HTTP server still comes up; only WebDAV is unavailable.
@@ -2074,18 +2076,6 @@ void CrossPointWebServer::handleMove() const {
   }
   const bool isDir = file.isDirectory();
 
-  if (isDir) {
-    String destWithSlash = destPath;
-    if (!destWithSlash.endsWith("/")) destWithSlash += "/";
-    String itemWithSlash = itemPath;
-    if (!itemWithSlash.endsWith("/")) itemWithSlash += "/";
-    if (destPath == itemPath || destWithSlash.startsWith(itemWithSlash)) {
-      file.close();
-      server->send(400, "text/plain", "Cannot move folder into itself");
-      return;
-    }
-  }
-
   if (!Storage.exists(destPath.c_str())) {
     file.close();
     server->send(404, "text/plain", "Destination not found");
@@ -2101,6 +2091,12 @@ void CrossPointWebServer::handleMove() const {
     return;
   }
   destDir.close();
+
+  if (isDir && isPathInFolder(newPath, itemPath)) {
+    file.close();
+    server->send(400, "text/plain", "Cannot move folder into itself");
+    return;
+  }
 
   if (newPath == itemPath) {
     file.close();

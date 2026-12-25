@@ -1445,7 +1445,7 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
    W x=422 s=0 z=100 t=الָ
     WD t=لָا
    O order=2,1,0
-  TABLE y=120 x=0 w=460 h=191 cols=3 border=1 rows=2 widths=231,163,66
+  TABLE y=120 x=0 w=460 h=167 cols=3 border=1 rows=2 widths=231,163,66
    ROW h=58 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=2
      LN words=1
@@ -1467,26 +1467,26 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
       W x=14 s=0 z=100 t=المادة
        WD t=ةداملا
       O order=1,0
-   ROW h=130 hdr=0 cells=3
-    CELL 0 hdr=0 span=1 lines=4
-     LN words=1
+   ROW h=106 hdr=0 cells=3
+    CELL 0 hdr=0 span=1 lines=3
+     LN words=2
+      W x=176 s=2 z=100 t=لّٰه
+       WD t=هلّٰ
       W x=208 s=0 z=100 t=ال
        WD t=لا
-     LN words=1
-      W x=189 s=2 z=100 t=لّٰه
-       WD t=هلّٰ
+      O order=1,0
      LN words=1
       W x=2 s=1 z=100 t=١٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨١-
        WD t=-١٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨١
      LN words=1
       W x=30 s=1 z=100 t=٩٤٨١٩٤٨١٩٤٨١٩٤٨١٩٤٨
-    CELL 1 hdr=0 span=1 lines=5
-     LN words=1
+    CELL 1 hdr=0 span=1 lines=4
+     LN words=2
+      W x=108 s=2 z=100 t=لّٰه
+       WD t=هلّٰ
       W x=140 s=0 z=100 t=ال
        WD t=لا
-     LN words=1
-      W x=121 s=2 z=100 t=لّٰه
-       WD t=هلّٰ
+      O order=1,0
      LN words=1
       W x=4 s=1 z=100 t=١٩٤٨١٩٤٨١٩٤٨١٩-
        WD t=-١٩٤٨١٩٤٨١٩٤٨١٩

@@ -444,9 +444,90 @@ static bool isQuotationMark(const uint32_t cp) {
   }
 }
 
+// Reads an attribute that holds a whole number, as HTML does: digits after an optional sign, whatever follows them.
+// False, and `out` as it was, without one or past nine digits.
+bool readIntAttribute(const char* value, int& out) {
+  if (value == nullptr) return false;
+  char* end = nullptr;
+  const long number = strtol(value, &end, 10);
+  if (end == value || number < -999999999L || number > 999999999L) return false;
+  out = static_cast<int>(number);
+  return true;
+}
+
+// The style an <ol type> asks for; numbers without one.
+CssListStyle listStyleOfTypeAttribute(const char* type) {
+  if (type == nullptr || type[0] == '\0' || type[1] != '\0') return CssListStyle::Decimal;
+  switch (type[0]) {
+    case 'a':
+      return CssListStyle::LowerAlpha;
+    case 'A':
+      return CssListStyle::UpperAlpha;
+    case 'i':
+      return CssListStyle::LowerRoman;
+    case 'I':
+      return CssListStyle::UpperRoman;
+    default:
+      return CssListStyle::Decimal;
+  }
+}
+
+// Writes `number` in letters (1 a, 26 z, 27 aa) from `first`, 'a' or 'A', and a full stop. `number` is above 0.
+void formatLetters(char* out, const size_t size, const char first, int number) {
+  char letters[8];  // seven letters go past a counter's nine digits
+  size_t at = sizeof(letters);
+  letters[--at] = '\0';
+  for (; number > 0 && at > 0; number = (number - 1) / 26) letters[--at] = static_cast<char>(first + (number - 1) % 26);
+  snprintf(out, size, "%s.", letters + at);
+}
+
+// Writes `number`, 1 to 3999, in Roman numerals and a full stop.
+void formatRoman(char* out, const size_t size, const bool upper, int number) {
+  struct Numeral {
+    uint16_t value;
+    char letters[3];
+  };
+  static constexpr Numeral kNumerals[] = {{1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"},
+                                          {90, "xc"},  {50, "l"},   {40, "xl"}, {10, "x"},   {9, "ix"},
+                                          {5, "v"},    {4, "iv"},   {1, "i"}};
+  size_t at = 0;
+  for (const Numeral& numeral : kNumerals) {
+    for (; number >= numeral.value; number -= numeral.value) {
+      for (const char* c = numeral.letters; *c != '\0' && at + 2 < size; ++c) {
+        out[at++] = upper ? static_cast<char>(*c - 'a' + 'A') : *c;
+      }
+    }
+  }
+  out[at++] = '.';
+  out[at] = '\0';
+}
+
+// The marker of the item numbered `number`; empty for none. A number that letters or Roman numerals cannot write is
+// written in digits, as CSS has it.
+void formatListMarker(char* out, const size_t size, const CssListStyle style, const int number) {
+  switch (style) {
+    case CssListStyle::None:
+      out[0] = '\0';
+      return;
+    case CssListStyle::Disc:
+      snprintf(out, size, "\xe2\x80\xa2");
+      return;
+    case CssListStyle::LowerAlpha:
+    case CssListStyle::UpperAlpha:
+      if (number < 1) break;
+      return formatLetters(out, size, style == CssListStyle::UpperAlpha ? 'A' : 'a', number);
+    case CssListStyle::LowerRoman:
+    case CssListStyle::UpperRoman:
+      if (number < 1 || number > 3999) break;
+      return formatRoman(out, size, style == CssListStyle::UpperRoman, number);
+    case CssListStyle::Decimal:
+      break;
+  }
+  snprintf(out, size, "%d.", number);
+}
+
 // Length in bytes of the Default_Ignorable UTF-8 sequence starting at s[i], or 0 if there
-// isn't one. Every BMP default-ignorable encodes as 2 bytes (U+034F, U+061C) or 3 bytes, so
-// only those two forms are decoded.
+// isn't one. They encode as 2 bytes (U+034F, U+061C), 3 bytes, or, from U+E0000 on, 4 bytes that start F3 A0.
 //
 // A sequence that runs past `len` returns 0 rather than matching on a prefix. characterData hands
 // consumeText whole sequences, so such a sequence is malformed text, and answering "not ignorable"
@@ -473,6 +554,12 @@ int defaultIgnorableLen(const char* s, const int i, const int len) {
     if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80) return 0;
     const uint32_t cp = ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
     return utf8IsDefaultIgnorable(cp) ? 3 : 0;
+  }
+
+  // U+E0000-E0FFF, all of them ignorable: F3 A0 80 80 to F3 A0 BF BF.
+  if (b0 == 0xF3 && i + 3 < len && static_cast<uint8_t>(s[i + 1]) == 0xA0 &&
+      (static_cast<uint8_t>(s[i + 2]) & 0xC0) == 0x80 && (static_cast<uint8_t>(s[i + 3]) & 0xC0) == 0x80) {
+    return 4;
   }
 
   return 0;
@@ -867,6 +954,15 @@ void ChapterHtmlSlimParser::applySupSubDefaultSize(StyleStackEntry& entry) {
     entry.hasFontSize = true;
     entry.fontSizePct = kSupSubDefaultSizePct;
   }
+}
+
+void ChapterHtmlSlimParser::applyInlineCssToEntry(StyleStackEntry& entry, const CssStyle& cssStyle,
+                                                  const bool readVerticalAlign) const {
+  applyCssFontFamilyToEntry(entry, cssStyle);
+  applyCssEmphasisToEntry(entry, cssStyle);
+  if (readVerticalAlign) applyVerticalAlignToEntry(entry, cssStyle);
+  applySupSubDefaultSize(entry);  // before the element's own font-size, which wins over the 50%
+  applyCssFontSizeToEntry(entry, cssStyle);
 }
 
 void ChapterHtmlSlimParser::applyVerticalAlignToEntry(StyleStackEntry& entry, const CssStyle& cssStyle) {
@@ -4172,15 +4268,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       // Ported from crosspoint-reader PR #3355 (Julia <julia@uxj.io>). Their fix extracts the same
       // helper; ours additionally honours `baseline` as an explicit cancel, which our inline path
       // already did and theirs does not.
-      applyVerticalAlignToEntry(entry, cssStyle);
-      // Not upstream's: they raise the reference but leave it full-size, which does not match the
-      // <sup> path three branches down. These two are documented as a pair -- the default first so
-      // publisher CSS on the link (`a.fn { font-size: 0.7em }`) still wins over the 50% default.
-      // applyCssFontSizeToEntry is a no-op unless the link itself carries a font-size.
-      applySupSubDefaultSize(entry);
-      applyCssTextEmphasisToEntry(entry, cssStyle);
-      applyCssTextCombineToEntry(entry, cssStyle);
-      applyCssFontSizeToEntry(entry, cssStyle);
+      // Not upstream's: they raise the reference but leave it full-size, which does not match <sup>. The helper sets
+      // the default size first, so publisher CSS on the link (`a.fn { font-size: 0.7em }`) still wins over the 50%.
+      // Its weight, style, small caps and font family were lost here in the same way.
+      self->applyInlineCssToEntry(entry, cssStyle, /*readVerticalAlign=*/true);
       if (!self->pushOrStop(self->inlineStyleStack, entry, "the inline style stack")) return;
       self->updateEffectiveInlineStyle();
       self->openBidiEdge(cssStyle, /*inlineElement=*/true);
@@ -4202,20 +4293,17 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
 
   const bool isList = strcmp(name, "ul") == 0 || strcmp(name, "ol") == 0;
   if (isList) {
-    int startCounter = 0;
+    ListEntry list;
+    list.depth = self->depth;
     if (name[0] == 'o') {
-      const char* startAttr = getAttribute(atts, "start");
-      if (startAttr) {
-        int v = atoi(startAttr);
-        if (v > 0) startCounter = v - 1;  // counter is pre-incremented on each <li>
-      }
-      // Open at a resumed page's start: its items before the page count on.
-      if (self->resume_ && self->resumedTags_ > 0) startCounter += self->resume_->tags[self->resumedTags_ - 1].items;
+      list.style = listStyleOfTypeAttribute(getAttribute(atts, "type"));
+      int start = 0;
+      if (readIntAttribute(getAttribute(atts, "start"), start)) list.counter = start - 1;  // each <li> counts first
     }
-    if (!self->pushOrStop(self->listStack, ListEntry{self->depth, name[0] == 'o', startCounter, cssStyle.listStyleNone},
-                          "the list stack")) {
-      return;
-    }
+    if (cssStyle.hasListStyle()) list.style = cssStyle.listStyle;
+    // Open at a resumed page's start: its items before the page count on.
+    if (self->resume_ && self->resumedTags_ > 0) list.counter += self->resume_->tags[self->resumedTags_ - 1].items;
+    if (!self->pushOrStop(self->listStack, list, "the list stack")) return;
   }
 
   const int emSize = self->renderer.getFontAscenderSize(self->fontId);
@@ -4478,22 +4566,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
 
       if (strcmp(name, "li") == 0) {
         if (!self->listStack.empty()) {
-          if (self->listStack.back().isOrdered) {
-            const char* valueAttr = getAttribute(atts, "value");
-            if (valueAttr) {
-              int v = atoi(valueAttr);
-              if (v > 0) self->listStack.back().counter = v - 1;
-            }
-            self->listStack.back().counter += 1;
-          }
-          if (!self->listStack.back().suppressMarker) {
-            char* marker = self->pendingListMarker_;
-            if (self->listStack.back().isOrdered) {
-              snprintf(marker, sizeof(self->pendingListMarker_), "%d.", self->listStack.back().counter);
-            } else {
-              strcpy(marker, "\xe2\x80\xa2");
-            }
-          }
+          ListEntry& list = self->listStack.back();
+          if (!readIntAttribute(getAttribute(atts, "value"), list.counter)) list.counter += 1;
+          formatListMarker(self->pendingListMarker_, sizeof(self->pendingListMarker_),
+                           cssStyle.hasListStyle() ? cssStyle.listStyle : list.style, list.counter);
         }
       }
     }
@@ -4554,135 +4630,32 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     }
     BlockStyle emptyStyle;
     self->startNewTextBlock(emptyStyle);
-  } else if (matches(name, UNDERLINE_TAGS, NUM_UNDERLINE_TAGS) ||
-             matches(name, STRIKETHROUGH_TAGS, NUM_STRIKETHROUGH_TAGS)) {
+  } else if (matches(name, BOLD_TAGS, NUM_BOLD_TAGS) || matches(name, ITALIC_TAGS, NUM_ITALIC_TAGS) ||
+             matches(name, UNDERLINE_TAGS, NUM_UNDERLINE_TAGS) ||
+             matches(name, STRIKETHROUGH_TAGS, NUM_STRIKETHROUGH_TAGS) || strcmp(name, "sup") == 0 ||
+             strcmp(name, "sub") == 0) {
     // Flush buffer before style change so preceding text gets current style
     if (self->partWordHasText()) {
       if (!self->flushPartWordGlued()) return;
     }
-    if (matches(name, UNDERLINE_TAGS, NUM_UNDERLINE_TAGS)) {
-      self->underlineUntilDepth = std::min(self->underlineUntilDepth, self->depth);
-    }
-    if (matches(name, STRIKETHROUGH_TAGS, NUM_STRIKETHROUGH_TAGS)) {
-      self->strikethroughUntilDepth = std::min(self->strikethroughUntilDepth, self->depth);
-    }
-    // Push inline style entry for underline/strikethrough tag
+    // What the tag does by itself, then its own CSS over it.
     StyleStackEntry entry;
     entry.depth = self->depth;  // Track depth for matching pop
-    if (matches(name, UNDERLINE_TAGS, NUM_UNDERLINE_TAGS)) {
-      entry.hasUnderline = true;
-      entry.underline = true;
-    }
-    if (matches(name, STRIKETHROUGH_TAGS, NUM_STRIKETHROUGH_TAGS)) {
-      entry.hasStrikethrough = true;
-      entry.strikethrough = true;
-    }
-    if (cssStyle.hasTextDecoration()) {
-      const uint8_t dec = static_cast<uint8_t>(cssStyle.textDecoration);
-      if (dec & static_cast<uint8_t>(CssTextDecoration::Underline)) {
-        entry.hasUnderline = true;
-        entry.underline = true;
-        self->underlineUntilDepth = std::min(self->underlineUntilDepth, self->depth);
-      }
-      if (dec & static_cast<uint8_t>(CssTextDecoration::LineThrough)) {
-        entry.hasStrikethrough = true;
-        entry.strikethrough = true;
-        self->strikethroughUntilDepth = std::min(self->strikethroughUntilDepth, self->depth);
-      }
-    }
-    if (cssStyle.hasFontWeight()) {
-      entry.hasBold = true;
-      entry.bold = cssStyle.fontWeight == CssFontWeight::Bold;
-    }
-    if (cssStyle.hasFontStyle()) {
-      entry.hasItalic = true;
-      entry.italic = cssStyle.fontStyle == CssFontStyle::Italic;
-    }
-    applyCssTextEmphasisToEntry(entry, cssStyle);
-    applyCssTextCombineToEntry(entry, cssStyle);
-    applyCssFontSizeToEntry(entry, cssStyle);
-    if (!self->pushOrStop(self->inlineStyleStack, entry, "the inline style stack")) return;
-    self->updateEffectiveInlineStyle();
-  } else if (matches(name, BOLD_TAGS, NUM_BOLD_TAGS)) {
-    // Flush buffer before style change so preceding text gets current style
-    if (self->partWordHasText()) {
-      if (!self->flushPartWordGlued()) return;
-    }
-    self->boldUntilDepth = std::min(self->boldUntilDepth, self->depth);
-    // Push inline style entry for bold tag
-    StyleStackEntry entry;
-    entry.depth = self->depth;  // Track depth for matching pop
-    entry.hasBold = true;
-    entry.bold = true;
-    if (cssStyle.hasFontStyle()) {
-      entry.hasItalic = true;
-      entry.italic = cssStyle.fontStyle == CssFontStyle::Italic;
-    }
-    if (cssStyle.hasTextDecoration()) {
-      const uint8_t dec = static_cast<uint8_t>(cssStyle.textDecoration);
-      if (dec & static_cast<uint8_t>(CssTextDecoration::Underline)) {
-        entry.hasUnderline = true;
-        entry.underline = true;
-      }
-      if (dec & static_cast<uint8_t>(CssTextDecoration::LineThrough)) {
-        entry.hasStrikethrough = true;
-        entry.strikethrough = true;
-      }
-    }
-    applyCssTextEmphasisToEntry(entry, cssStyle);
-    applyCssTextCombineToEntry(entry, cssStyle);
-    applyCssFontSizeToEntry(entry, cssStyle);
-    if (!self->pushOrStop(self->inlineStyleStack, entry, "the inline style stack")) return;
-    self->updateEffectiveInlineStyle();
-  } else if (matches(name, ITALIC_TAGS, NUM_ITALIC_TAGS)) {
-    // Flush buffer before style change so preceding text gets current style
-    if (self->partWordHasText()) {
-      if (!self->flushPartWordGlued()) return;
-    }
-    self->italicUntilDepth = std::min(self->italicUntilDepth, self->depth);
-    // Push inline style entry for italic tag
-    StyleStackEntry entry;
-    entry.depth = self->depth;  // Track depth for matching pop
-    entry.hasItalic = true;
-    entry.italic = true;
-    if (cssStyle.hasFontWeight()) {
-      entry.hasBold = true;
-      entry.bold = cssStyle.fontWeight == CssFontWeight::Bold;
-    }
-    if (cssStyle.hasTextDecoration()) {
-      const uint8_t dec = static_cast<uint8_t>(cssStyle.textDecoration);
-      if (dec & static_cast<uint8_t>(CssTextDecoration::Underline)) {
-        entry.hasUnderline = true;
-        entry.underline = true;
-      }
-      if (dec & static_cast<uint8_t>(CssTextDecoration::LineThrough)) {
-        entry.hasStrikethrough = true;
-        entry.strikethrough = true;
-      }
-    }
-    applyCssTextEmphasisToEntry(entry, cssStyle);
-    applyCssTextCombineToEntry(entry, cssStyle);
-    applyCssFontSizeToEntry(entry, cssStyle);
-    if (!self->pushOrStop(self->inlineStyleStack, entry, "the inline style stack")) return;
-    self->updateEffectiveInlineStyle();
-  } else if (strcmp(name, "sup") == 0 || strcmp(name, "sub") == 0) {
-    if (self->partWordHasText()) {
-      if (!self->flushPartWordBuffer()) return;
-      self->nextWordContinues = true;
-    }
-    StyleStackEntry entry;
-    entry.depth = self->depth;
-    if (strcmp(name, "sup") == 0) {
-      entry.hasSup = true;
-      entry.sup = true;
-    } else {
-      entry.hasSub = true;
-      entry.sub = true;
-    }
-    applySupSubDefaultSize(entry);
-    applyCssTextEmphasisToEntry(entry, cssStyle);
-    applyCssTextCombineToEntry(entry, cssStyle);
-    applyCssFontSizeToEntry(entry, cssStyle);  // explicit CSS font-size overrides the 50% default
+    entry.hasBold = entry.bold = matches(name, BOLD_TAGS, NUM_BOLD_TAGS);
+    entry.hasItalic = entry.italic = matches(name, ITALIC_TAGS, NUM_ITALIC_TAGS);
+    entry.hasUnderline = entry.underline = matches(name, UNDERLINE_TAGS, NUM_UNDERLINE_TAGS);
+    entry.hasStrikethrough = entry.strikethrough = matches(name, STRIKETHROUGH_TAGS, NUM_STRIKETHROUGH_TAGS);
+    entry.hasSup = entry.sup = strcmp(name, "sup") == 0;
+    entry.hasSub = entry.sub = strcmp(name, "sub") == 0;
+    // A <u> whose CSS draws another line, or none, has no underline of its own; an <s> no strikethrough.
+    if (cssStyle.hasTextDecoration()) entry.underline = entry.strikethrough = false;
+    // Stylesheet resets set <sup> and <sub> on the baseline and move them by position, which is not read: they stay
+    // raised and lowered.
+    const bool readsVerticalAlign = !entry.sup && !entry.sub;
+    self->applyInlineCssToEntry(entry, cssStyle, readsVerticalAlign);
+    // The line of a <u> or <s> goes through what is inside it, whatever the CSS there says.
+    if (entry.underline) self->underlineUntilDepth = std::min(self->underlineUntilDepth, self->depth);
+    if (entry.strikethrough) self->strikethroughUntilDepth = std::min(self->strikethroughUntilDepth, self->depth);
     if (!self->pushOrStop(self->inlineStyleStack, entry, "the inline style stack")) return;
     self->updateEffectiveInlineStyle();
   } else if (strcmp(name, "span") == 0 || !isHeaderOrBlock(name)) {
@@ -4713,8 +4686,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       if (self->partWordHasText()) {
         if (!self->flushPartWordGlued()) return;
       }
-      applyCssEmphasisToEntry(entry, cssStyle);
-      applyVerticalAlignToEntry(entry, cssStyle);
+      self->applyInlineCssToEntry(entry, cssStyle, /*readVerticalAlign=*/true);
       if (spanIndent) {
         // margin-left on an inline span acts as a per-line indent (poem stanza pattern).
         // Applied immediately to the current block because the span closes before the
@@ -4730,8 +4702,6 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
           self->currentTextBlock->setBlockStyle(updatedStyle);
         }
       }
-      applySupSubDefaultSize(entry);  // vertical-align: super/sub spans get the 50% default
-      applyCssFontSizeToEntry(entry, cssStyle);
       if (!entry.hasFontSize && (isSmallTag || isBigTag)) {
         entry.hasFontSize = true;
         entry.fontSizePct = isSmallTag ? 80 : 120;

@@ -137,6 +137,28 @@ TEST_F(Tracker, TheCutKeepsTheBookAndItsProgress) {
 }
 
 // The reader's "current session" card is one sitting, whichever days it is filed under.
+// The session is recorded after the book was marked as read, and its progress is what the statistics keep.
+TEST_F(Tracker, ABookMarkedAsReadIsRecordedAtOneHundredPercent) {
+  tracker.begin("doc", "T", "A");
+  tracker.updateProgress(42);
+  readFor(60);
+  tracker.markFinished();
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 1u);
+  EXPECT_EQ(g_sessions[0].progress, 100);
+}
+
+TEST_F(Tracker, ReadingOnInABookMarkedAsReadRecordsWhereItIs) {
+  tracker.begin("doc", "T", "A");
+  tracker.updateProgress(42);
+  tracker.markFinished();
+  tracker.updateProgress(43);
+  readFor(60);
+  tracker.end();
+  ASSERT_EQ(g_sessions.size(), 1u);
+  EXPECT_EQ(g_sessions[0].progress, 43);
+}
+
 TEST_F(Tracker, TheLiveFiguresRunOnAcrossTheCut) {
   tracker.begin("doc", "T", "A");
   readFor(60);

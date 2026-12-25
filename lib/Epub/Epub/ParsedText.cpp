@@ -2674,6 +2674,7 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
 
     const int startTrim = lineStartTrim(i);
 
+    size_t fitsUpTo = i;  // past the last token that fits the line
     for (size_t j = i; j < totalWordCount; ++j) {
       const bool firstToken = j == static_cast<size_t>(i);
       const int gap = firstToken ? 0 : interWordGaps[j];
@@ -2695,6 +2696,7 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
       if (pushedIn && pushedInWidth(currlen, shrink, i, j) > effectivePageWidth) {
         break;
       }
+      fitsUpTo = j + 1;
 
       // Cannot break after word j if the next word attaches to it (continuation group)
       if (j + 1 < totalWordCount && !TokenBoundary::allowsBreak(boundaries[j + 1])) {
@@ -2729,16 +2731,14 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
       }
     }
 
-    // Handle oversized word: if no valid configuration found, force single-word line
+    // Handle oversized word: if no valid configuration found, force a line of what fits: a word wider than the line
+    // alone, a group of them joined without a break up to where it is cut.
     // This prevents cascade failure where one oversized word breaks all preceding words
     if (dp[i] == MAX_COST) {
-      ans[i] = i;  // Just this word on its own line
-      // Inherit cost from next word to allow subsequent words to find valid configurations
-      if (i + 1 < static_cast<int>(totalWordCount)) {
-        dp[i] = dp[i + 1];
-      } else {
-        dp[i] = 0;
-      }
+      const size_t next = cutInsideGroup(i, fitsUpTo);
+      ans[i] = next - 1;
+      // Inherit cost from the next line's word to allow subsequent words to find valid configurations
+      dp[i] = next < totalWordCount ? dp[next] : 0;
     }
   }
 
@@ -2801,12 +2801,23 @@ size_t ParsedText::computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, c
     break;
   }
 
-  while (currentIndex > lineStartIndex + 1 && currentIndex < wordWidths.size() &&
-         !TokenBoundary::allowsBreak(boundaries[currentIndex])) {
-    --currentIndex;
-  }
+  return backToBreak(boundaries, lineStartIndex, currentIndex);
+}
 
-  return currentIndex;
+size_t ParsedText::cutInsideGroup(const size_t lineStart, const size_t fitsUpTo) const {
+  for (size_t cut = fitsUpTo; cut > lineStart + 1; --cut) {
+    if (words[cut - 1] == " ") return cut;
+  }
+  return std::max(fitsUpTo, lineStart + 1);
+}
+
+size_t ParsedText::backToBreak(const std::vector<TokenBoundary::Boundary>& boundaries, const size_t lineStart,
+                               const size_t lineEnd) const {
+  if (lineEnd >= boundaries.size()) return lineEnd;
+  for (size_t end = lineEnd; end > lineStart; --end) {
+    if (TokenBoundary::allowsBreak(boundaries[end])) return end;
+  }
+  return cutInsideGroup(lineStart, lineEnd);
 }
 
 int16_t ParsedText::hangingIndent(const GfxRenderer& renderer, const int fontId, const int pageWidth,
@@ -3083,10 +3094,7 @@ void ParsedText::computeHyphenatedLineBreaks(
 
     // Don't break before a continuation word (e.g., orphaned "?" after "question").
     // Backtrack to the start of the continuation group so the whole group moves to the next line.
-    while (currentIndex > lineStart + 1 && currentIndex < wordWidths.size() &&
-           !TokenBoundary::allowsBreak(boundaries[currentIndex])) {
-      --currentIndex;
-    }
+    currentIndex = backToBreak(boundaries, lineStart, currentIndex);
 
     if (lineEndedWithHyphenation &&
         (splitPrefixIndex < static_cast<int>(lineStart) || splitPrefixIndex >= static_cast<int>(currentIndex))) {
@@ -3182,10 +3190,7 @@ void ParsedText::computeHyphenatedLineBreaksFromIndex(
       break;
     }
 
-    while (currentIndex > lineStart + 1 && currentIndex < wordWidths.size() &&
-           !TokenBoundary::allowsBreak(boundaries[currentIndex])) {
-      --currentIndex;
-    }
+    currentIndex = backToBreak(boundaries, lineStart, currentIndex);
 
     if (lineEndedWithHyphenation &&
         (splitPrefixIndex < static_cast<int>(lineStart) || splitPrefixIndex >= static_cast<int>(currentIndex))) {

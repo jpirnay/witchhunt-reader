@@ -11,7 +11,7 @@ shipped. What was built, and why, is in the design and reference docs:
 - [../i18n.md](../i18n.md#chinese-japanese-and-korean): the CJK UI faces, and book titles in the UI;
 - [../dictionary.md](../dictionary.md#chinese-japanese-and-korean): the dictionary on CJK pages.
 
-Elsewhere: plain text gets none of the CJK layout ([txt-pipeline.md](txt-pipeline.md)), a CJK keyboard
+Elsewhere: text files in other encodings than UTF-8 ([txt-pipeline.md](txt-pipeline.md)), a CJK keyboard
 ([ui-languages-and-keyboards.md](ui-languages-and-keyboards.md)), the UI faces moving to the card
 ([cjk-ui-faces-on-card.md](cjk-ui-faces-on-card.md)), vertical text and the other scripts
 ([complex-scripts.md](complex-scripts.md)).
@@ -201,7 +201,7 @@ A styled definition that falls back to plain text, CJK or not, is in [dictionary
 
 **Open.** What shipped: [../design/cjk-typography.md](../design/cjk-typography.md), section 11.8.
 - **The Markdown reader keeps the font's line height** (`MdReaderActivity`, `GfxRenderer::getLineHeight`); left out of
-  the first round by the maintainer. TXT: [txt-pipeline.md](txt-pipeline.md).
+  the first round by the maintainer.
 - **Book's style, lines that are not a block's.** A `<br>` separator's blank line, an `<hr>`'s margin and table rows
   keep Normal's pitch (100%, `lineSpacingFor`), not the block's `line-height`. `em` and `%` values are inherited as
   numbers, which differs from CSS only where a child changes font size.
@@ -234,9 +234,8 @@ None of these is visible in the test books. Each is a one-line note of the case 
   7.1, the table's third row).
 
 **Line breaking.**
-- Combining dakuten U+3099/U+309A, U+302A-302F and ideographic variation selectors U+E0100-E01EF can be split from
-  their base: `CjkLineBreak::boundaryAllowsBreak` keeps a mark with its base only as `utf8IsCombiningMark` defines one,
-  and those ranges are not in it. Rare: NFD kana, IVS texts.
+- Combining dakuten U+3099/U+309A and U+302A-302F can be split from their base: `CjkLineBreak::boundaryAllowsBreak`
+  keeps a mark with its base only as `utf8IsCombiningMark` defines one, and those ranges are not in it. Rare: NFD kana.
 - `utf8IsCjkBreakable` misses Ext D-I, the Compatibility Supplement, Katakana Phonetic Extensions, Enclosed CJK, CJK
   Compatibility and Bopomofo. Halfwidth ｡｢｣､ are not "unspaced", so a source newline after them stays a space. These
   are upstream's ranges; extending them departs from upstream.

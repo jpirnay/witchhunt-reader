@@ -41,8 +41,13 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 145;  // v145: a table's columns are as wide as their text needs, and
+constexpr uint8_t SECTION_FILE_VERSION = 147;  // v147: a table's columns are as wide as their text needs, and
                                                // its fragment carries their widths;
+                                               // v146: the book's styles for inline tags apply (<em>, <b>, ...);
+                                               // words joined by no-break spaces break at the line's edge when
+                                               // wider than it; loose accents are composed, variation selectors
+                                               // dropped; an ordered list counts in letters or roman numerals
+                                               // where the book says so. 145 was never on master;
                                                // v144: the header records codeStyle; Frame annotations
                                                // v143: a grid cell's first line takes no indent, and a word
                                                // that no regular break fits is cut at the line's edge;
@@ -536,6 +541,8 @@ uint32_t carryingHash(const uint32_t propertyHash) {
 uint32_t Section::layoutFingerprintFor(const BuildParams& p) { return layoutFingerprintOf(calculatePropertyHash(p)); }
 
 uint8_t Section::formatVersion() { return SECTION_FILE_VERSION; }
+
+bool Section::isOfTxt() const { return epub->format() == BookFormat::Txt; }
 
 bool Section::carriedAwayOf(const Epub& epub, const int spineIndex, const VerticalText request, BuildArena* scratch) {
   return request == VerticalText::Off && epub.carriedSpineForLayout(spineIndex, scratch);

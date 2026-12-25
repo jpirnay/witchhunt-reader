@@ -45,6 +45,7 @@ void EpdFont::getTextBounds(const char* string, const int startX, const int star
 
     const EpdGlyphRef glyph = getGlyph(cp);
     if (!glyph) {
+      if (isCombining) continue;                 // nothing is drawn, and the letters around it still kern
       lastBaseX += fp4::toPixel(prevAdvanceFP);  // flush pending advance before resetting
       prevCp = 0;
       prevAdvanceFP = 0;
@@ -297,6 +298,10 @@ EpdGlyphRef EpdFont::getGlyphSlow(const uint32_t cp) const {
   if (substitute != cp) {
     if (const EpdGlyphRef glyph = findGlyph(substitute)) return glyph;
   }
+
+  // A mark is drawn over the letter before it, and a replacement sign there hides the letter: without its mark the word
+  // still reads. From matcha-reader PR #1141 (Eszter Schuffert).
+  if (overlaysItsBase(cp)) return {};
 
   if (cp != REPLACEMENT_GLYPH) return findGlyph(REPLACEMENT_GLYPH);
   return {};

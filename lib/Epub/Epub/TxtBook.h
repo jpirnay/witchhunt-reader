@@ -47,8 +47,11 @@ class TxtBook {
     bool begin(const TxtBook& book, const txt_source::Range& range, Print& out);
     // Reads up to `size` bytes of the text into `buffer` and writes what they make. False on an error; logged.
     bool step(uint8_t* buffer, size_t size, bool* done);
+    // step() without the end of the document, for the count alone.
+    bool read(uint8_t* buffer, size_t size, bool* done);
     // Bytes of the text read so far.
     [[nodiscard]] uint32_t bytesRead() const { return bytes_ - left_; }
+    [[nodiscard]] uint32_t visibleBytes() const { return writer_ ? writer_->visibleBytes() : 0; }
 
    private:
     FsFile file_;
@@ -62,6 +65,10 @@ class TxtBook {
   bool writeItem(const std::string& href, Print& out, const bool* stop, size_t textCap = 0) const;
   // The length of the item's text: that of its HTML is known only once it is written.
   static bool itemSize(const std::string& href, size_t* size);
+  // Where the text after the range starts in the document that begins as it does (TxtHtmlWriter::visibleBytes).
+  bool visibleBytes(const txt_source::Range& range, uint32_t* out) const;
+  // 0 when the file cannot be opened.
+  [[nodiscard]] uint32_t fileSize() const;
 
  private:
   enum class Scanned : uint8_t { Ok, NotUtf8, Failed };

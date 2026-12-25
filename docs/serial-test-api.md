@@ -281,8 +281,8 @@ Reply: one line, `STATE:` followed by `key=value` pairs.
 | `sel`, `label` | menus, lists and the dictionary's word screen | the highlighted row (0-based) and its text, or the word under the cursor; `sel=-1` when a tab bar has the focus |
 | `spec`, `span`, `match` | the dictionary's word screen | what the search found for the word under the cursor: `unknown`, `found` or `missing`; how many words the found headword covers (more than 1 only on CJK text); the headword (the longest, on CJK text) |
 | `popup`, `popup_ms` | when a popup is up | its text, and how long ago it was drawn |
-| `book`, `spine`, `page` | EPUB reader | the file, spine item `n/count`, page within that spine item `n/count`; both count from 1 |
-| `book`, `page` | TXT and Markdown readers | the file, the page `n/count` from 1; the count ends in `~` while it is an estimate (the index is still building, or stopped short of the book) |
+| `book`, `spine`, `page` | EPUB reader, which reads TXT too | the file, spine item `n/count`, page within that spine item `n/count`; both count from 1 |
+| `book`, `page` | Markdown reader | the file, the page `n/count` from 1; the count ends in `~` while it is an estimate (the index is still building, or stopped short of the book) |
 | `font`, `font_pt` | EPUB reader | the font family and point size the book is set in |
 | `chapter`, `chapter_page`, `percent` | EPUB reader | what the status bar shows: the TOC chapter title, the page within the whole chapter, which can span several spine items (`~` when the total is still an estimate), the book percentage |
 | `flow`, `progression`, `input_progression` | EPUB reader, with a section open | how the section on screen runs and which way its pages turn: `horizontal` or `vertical-rl`; `ltr` or `rtl`; `input_progression` is the direction the buttons, taps and bar use, which equals `progression` once the section's first build pass or page has been drawn (while a cold section's "Indexing" popup is up, about 1 s, it still holds the previous section's direction, or `ltr` in a book just opened) |
@@ -437,7 +437,7 @@ dump, as on the USB Transfer screen.
 `tools/devctl.py page:<out.txt>` writes the dump to a file and prints a one-line summary.
 
 **Reserved fields.** `TextBlock` already stores display/glyph forms and logical word order
-(`lib/Epub/Epub/blocks/TextBlock.h`), though `sendPageWord` in `src/SerialTestApi.cpp` currently
+(`lib/Epub/Epub/blocks/TextBlock.h`), though `sendPageWord` in `src/SerialTestApiFiles.cpp` currently
 omits them. If `PAGE_W` later exposes `disp="..."` (the drawn form, escaped the same way) and
 `lidx=<n>` (its logical index), both will be emitted from `sendPageWord`. A host should ignore
 fields it does not know.
@@ -467,7 +467,7 @@ press that changes nothing on screen counts as done 1 s after it was taken in.
 | `transition` | a screen change is queued |
 | `input` | a press (or touch) has not been taken in yet, or is waiting out the double-press window |
 | `render` | a frame is queued, being drawn, or still being refreshed onto the panel; or the screen is about to change by itself (the reader's page not on the panel yet, a page turn on its way, the page's anti-aliasing still to come); or the frame of the last command's effect is still to come |
-| `background` | the screen has work of its own to finish: the reader's chapter builds (the current one and the look-ahead), the TXT and Markdown readers' page index build, the pre-render of the next page, image decodes, a step of the TrueType glyph store an idle tick would run (room to make: a reclaim or an index rebuild; or its use counts to take); Home's cover loading |
+| `background` | the screen has work of its own to finish: the reader's chapter builds (the current one and the look-ahead), the Markdown reader's page index build, the pre-render of the next page, image decodes, a step of the TrueType glyph store an idle tick would run (room to make: a reclaim or an index rebuild; or its use counts to take); Home's cover loading |
 | `settling` | nothing was busy, but not yet for 250 ms when the timeout came |
 
 With `:SCREEN` it waits only until the screen has settled (everything above but `background`).
@@ -1378,13 +1378,23 @@ For a long session, capture the full log separately as well (one reader of the p
 
 ## Adding a command
 
-The code is in `src/SerialTestApi.cpp`; the argument grammar is in `src/util/SerialCommandGrammar.*`
-so it can be tested on the host (`test/serial_command_grammar`).
+The code is in four sources that share `src/SerialTestApiInternal.h`:
 
-1. Write a handler `void cmdName(std::string_view arg)` in `SerialTestApi.cpp` and add it to the
-   `kCommands` table. `arg` is the text after `CMD:NAME:` (or after `CMD:NAME `, the bench commands' form).
+| Source | Commands |
+|---|---|
+| `src/SerialTestApi.cpp` | `STATE`, `IDLE`, `EVENTS`, `SCREENSHOT`, `VERSION`, `HELP`; the reply helpers, the command table, `service()` |
+| `src/SerialTestApiDevice.cpp` | `BTN`, `ACT`, `TOUCH`, `SWIPE`, `KEY`, `TAP`, `LIGHT`, `SLEEP`, `REBOOT`, `GET`, `SET`, `LOG`, `BOOTLOG`, `WEB` |
+| `src/SerialTestApiFiles.cpp` | `PAGE`, `FS` |
+| `src/SerialTestApiLab.cpp` | `LSLEEP`, `HEAP`, `TTF`, `LAB`, `IMU`, `BLE`, `CPU`, `LEND` |
+
+The argument grammar is in `src/util/SerialCommandGrammar.*` so it can be tested on the host
+(`test/serial_command_grammar`).
+
+1. Write a handler `void cmdName(std::string_view arg)` in the source it belongs to, declare it in
+   `SerialTestApiInternal.h` and add it to the `kCommands` table in `SerialTestApi.cpp`. `arg` is the text
+   after `CMD:NAME:` (or after `CMD:NAME `, the bench commands' form).
 2. Parse anything beyond a keyword in `SerialCommandGrammar`, with a host test for it.
-3. Reply with exactly one line through `writeLine()` / `replyf()`, with a prefix of its own
+3. Reply with exactly one line through `reply()` / `replyf()`, with a prefix of its own
    (`NAME_OK...`) and `NAME_ERROR:<reason>` for every failure. Write only from the main loop
    (handlers and `service()` run there); code on other tasks records what it saw in a probe
    (`notePopup()` and friends) and `service()` reports it.

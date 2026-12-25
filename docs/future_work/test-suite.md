@@ -76,7 +76,7 @@ cleanups it noticed. Of the suites added since, `ImageFileFaultTest` covers part
 - CRC-32 is written twice, the same bit-by-bit loop: `FsHelpers::crc32` (`lib/FsHelpers/Crc32.h`, which
   the slot files `ReadingStatsSlotFile` and `RecentBooksFile` share and `Bitmap.cpp` uses) and
   `serialtransfer::crc32Update` (`SerialTransferProtocol.cpp`, which `CjkUiFonts.cpp` and
-  `SerialTestApi.cpp` borrow). Each has its own check-value test (`SlotFileCrc`, `SerialTransferCrc`).
+  `SerialTestApiFiles.cpp` borrow). Each has its own check-value test (`SlotFileCrc`, `SerialTransferCrc`).
   Next step: keep `FsHelpers::crc32`, point the serial callers at it, and keep one check-value test.
   `FlashLangPartition.cpp`, `LangPack.cpp` and `HyphenationStore.cpp` wrap the ROM's `esp_rom_crc32_le`,
   which costs no flash; they stay.

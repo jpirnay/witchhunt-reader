@@ -96,14 +96,14 @@ Each of these is also listed in [text-shaping.md](../text-shaping.md#what-is-not
 A Markdown line is drawn span by span (`MdReaderActivity::drawSpanAt`), and `GfxRenderer::drawText` makes each string
 with a right-to-left character visual on its own (`BidiUtils::visualUiLine`). So a line whose spans differ in style
 keeps the spans left to right, each reordered alone, and no line takes a paragraph direction (read from the code, not
-seen on a device). A TXT line is one string, and the parked TXT pipeline ([txt-pipeline.md](txt-pipeline.md)) would
-give TXT paragraph bidi; Markdown stays out of it. No design yet.
+seen on a device). TXT has paragraph bidi, as a book of the EPUB reader. No design yet for
+Markdown.
 
 ## Myanmar
 
 The follow-ups are in the Myanmar design (`docs/superpowers/specs/2026-11-09-myanmar-design.md`, "Later, if wanted",
 the decisions and open questions 4 and 8): clusters in the engine, Stribley's two weights, the justified-space cap, a
-dictionary, ZWSP as a break, `CMD:TTF:SHAPE` for Myanmar (`shapeWord` in `src/SerialTestApi.cpp` finds Indic and
+dictionary, ZWSP as a break, `CMD:TTF:SHAPE` for Myanmar (`shapeWord` in `src/SerialTestApiLab.cpp` finds Indic and
 Arabic runs only), Mon and Shan text under their own language systems.
 
 ## Flash (low priority)

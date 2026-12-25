@@ -279,7 +279,9 @@ struct XthRowTranspose {
 
 std::string Xtc::getCoverBmpPath() const { return cachePath + "/cover.bmp"; }
 
-bool Xtc::coverBmpReady() const { return Storage.exists(getCoverBmpPath().c_str()); }
+// Whole, not only there: a power cut or a full card leaves a cover cut short, which stayed on every screen until the
+// cache was deleted. The thumbnails below ask the same. As Epub and Txt do.
+bool Xtc::coverBmpReady() const { return Bitmap::isWholeFile("XTC", getCoverBmpPath()); }
 
 bool Xtc::generateCoverBmp() const {
   // Already generated
@@ -479,16 +481,16 @@ std::string Xtc::getThumbBmpPath(int width, int height) const {
 
 bool Xtc::generateThumbBmp(int height) const {
   const std::string destPath = getThumbBmpPath(height);
-  if (Storage.exists(destPath.c_str())) return true;
+  if (Bitmap::isWholeFile("XTC", destPath)) return true;
   const int width = height * 3 / 5;  // thumbnails are 6:10
   if (!generateThumbBmp(width, height)) return false;
   const std::string srcPath = getThumbBmpPath(width, height);
-  Storage.rename(srcPath.c_str(), destPath.c_str());
-  return Storage.exists(destPath.c_str());
+  Storage.remove(destPath.c_str());  // one cut short: a rename does not replace it
+  return Storage.rename(srcPath.c_str(), destPath.c_str());
 }
 
 bool Xtc::generateThumbBmp(int width, int height) const {
-  if (Storage.exists(getThumbBmpPath(width, height).c_str())) return true;
+  if (Bitmap::isWholeFile("XTC", getThumbBmpPath(width, height))) return true;
 
   if (!loaded || !parser) {
     LOG_ERR("XTC", "Cannot generate thumb BMP, file not loaded");
@@ -688,6 +690,11 @@ bool Xtc::generateThumbBmp(int width, int height) const {
   free(rowBuffer);
   thumbBmp.close();
   cleanupSrc();
+  if (!Bitmap::isWholeFile("XTC", thumbPath)) {
+    LOG_ERR("XTC", "Thumb BMP not written whole: %s", thumbPath.c_str());
+    Storage.remove(thumbPath.c_str());
+    return false;
+  }
   LOG_DBG("XTC", "Generated thumb BMP (%dx%d): %s", thumbWidth, thumbHeight, getThumbBmpPath(width, height).c_str());
   return true;
 }
