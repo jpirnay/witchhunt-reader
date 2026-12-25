@@ -22,6 +22,7 @@ constexpr int kOnOff = 1;
 constexpr size_t kValuesAt = 3;
 // Longer than any family name the settings can hold (CrossPointSettings::sdFontFamilyName).
 constexpr size_t kMaxNameBytes = 63;
+static_assert(BookReaderOverridesCodec::kMaxBytes == kValuesAt + BookReaderOverrides::kFieldCount + 1 + kMaxNameBytes);
 
 // overrides.bin: the magic, the format version, then the settings as BookReaderOverridesCodec has them.
 // kFormatVersion changes only for a layout that reading cannot follow.

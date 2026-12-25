@@ -120,6 +120,9 @@ void append(std::string& out, const BookReaderOverrides& overrides);
 // A value a field cannot have follows the setting (BookReaderOverrides::setFromStored).
 size_t read(std::string_view bytes, BookReaderOverrides& out);
 
+// The most bytes append() adds, for a caller to make room by.
+inline constexpr size_t kMaxBytes = 3 + BookReaderOverrides::kFieldCount + 1 + 63;
+
 }  // namespace BookReaderOverridesCodec
 
 // A book's own settings on the card: overrides.bin in its cache folder (/.crosspoint/epub_<hash>/), where they stay

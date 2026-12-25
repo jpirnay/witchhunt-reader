@@ -16,6 +16,7 @@ truncates the file in place.
 | File | Written by | Version | Contents |
 |---|---|---|---|
 | `settings.json` | `JsonSettingsIO::saveSettings` | `fontSizeOrderV`: `CrossPointSettings::FONT_SIZE_ORDER_VERSION` (2); `gestureDefaultsV`: `GESTURE_DEFAULTS_VERSION` (3); `buttonActionsV`: `BUTTON_ACTIONS_VERSION` (6) | The settings. From `fontSizeOrderV` 2, `fontSize` is a point size; an older file is converted as it loads and saved again. From `buttonActionsV` 6 the button and gesture actions (`btnShort*`, `btnDouble*`, `btnLong*`, `gest*`) are names (`src/ButtonActionNames.h`, such as `"pageForward"`), not numbers; an older file's numbers are read in its version's numbering and saved again as names. Older firmware reads a name as the row's default |
+| `profiles.bin` | `ReadingProfiles` (`src/ReadingProfiles.h`) | `kFormatVersion` (1) in `src/ReadingProfiles.cpp` | The reading profiles, at most 8 named sets of reading settings: `RP`, `u8` version, `u8` next id, `u8` count, then per profile a `u16` length (little-endian) and that many bytes: `u8` id (1 to 126), `u8` default file type (0 any, 1 EPUB, 2 TXT, 3 Markdown), `u8` right-to-left flag, `u8` length and the default language, `u8` length and the name (at most 32 bytes), then the settings as in `overrides.bin` from its font-size numbering on. A reader skips what a later one appends to a record, and takes a file type it does not know as no default. Ids count up so that a removed one is not reused; past 126 a free one is taken. Replaced whole through `FileReplace`; a left-over `profiles.bin.old` is read when the file is missing. A file of another version, over 4096 bytes, of more than 8 profiles, or that could not be read lists no profiles and is never written over; an empty or damaged one is replaced at the next change |
 | `home.json` | `CrossPointWebServer` (`POST /api/home-layout`) | none | Custom Home screen widget layout, validated by the device's layout parser before saving whole |
 | `state.json` | `JsonSettingsIO::saveState` | none | The open book, the sleep image, a pending KOReader sync or bookmark jump, the pack offers declined (`hyphenationOffersDeclined`, two-letter keys back to back: a hyphenation pack's language in lower case, `de`; a CJK interface pack's UI language in upper case, `ZH`; a UI language pack's capitalised, `De`), the Library tab last left (`libraryTab`) and the views of its lists (`recentBooksView`, `addedBooksView`, `authorsView`; an old `recentBooksGridView` is read to migrate) |
 | `state-copy.json` | `JsonSettingsIO::saveState` | as `state.json` | A copy of `state.json`, written before it at every save but a wake's (those come before the book opens); read only when `state.json` is there but empty or not JSON (a save cut short) |
@@ -65,11 +66,11 @@ two whole, and a `state.json` that is there but cannot be read is loaded from th
 book once more.
 
 The firmware's other files that are replaced whole (`overrides.bin`, both bookmark files, `ble-remotes.bin`,
-`plugin-hosts.json`, `home.json`, `wanted-hosts`, a plugin's outbox, `lang/strings.bin`, a book's `.key`,
+`profiles.bin`, `plugin-hosts.json`, `home.json`, `wanted-hosts`, a plugin's outbox, `lang/strings.bin`, a book's `.key`,
 `/sleep/weather.bmp`) go through `FileReplace::replaceOwn()`: the old file waits as `<file>.old`, and one a cut save left
 goes back, or goes away beside its file, before the next save. `FileReplace::replace()`, for the files the user names,
 refuses over a `.old` instead, which may be theirs. The loaders of settings (`overrides.bin`, the bookmarks,
-`ble-remotes.bin`, `plugin-hosts.json`, `home.json`) also look for it when the file is missing.
+`ble-remotes.bin`, `profiles.bin`, `plugin-hosts.json`, `home.json`) also look for it when the file is missing.
 
 ### Per book
 

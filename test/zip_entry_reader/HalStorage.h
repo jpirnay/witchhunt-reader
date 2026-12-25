@@ -485,8 +485,10 @@ using FsFile = HalFile;
 
 class HalStorage {
  public:
+  // Test fault injection: every openFileForRead() fails. exists() and the other opens are not touched (failLookups).
+  static inline bool failReadOpens = false;
   bool openFileForRead(const char*, const std::string& path, HalFile& f) {
-    if (refuses(path.c_str())) return refuse(f);
+    if (failReadOpens || refuses(path.c_str())) return refuse(f);
     return f.openForRead(path) && attach(f, path.c_str(), false);
   }
   bool openFileForRead(const char* m, const char* path, HalFile& f) { return openFileForRead(m, std::string(path), f); }
@@ -535,7 +537,16 @@ class HalStorage {
     f.openForRead(path);
     return f;
   }
-  bool exists(const char* path) { return std::filesystem::exists(path); }
+  // Test fault injection: this many exists() calls report nothing there, as the device's does when it cannot read the
+  // directory (it opens the path). -1: all of them, until reset to 0.
+  static inline int failLookups = 0;
+  bool exists(const char* path) {
+    if (failLookups != 0) {
+      if (failLookups > 0) --failLookups;
+      return false;
+    }
+    return std::filesystem::exists(path);
+  }
   // The device counts the firmware's own writes, for caches keyed on the card's contents; a host
   // test changes its tree between runs, not under a cache.
   uint32_t contentGeneration() const { return 0; }
