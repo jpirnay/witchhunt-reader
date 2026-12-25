@@ -1,6 +1,6 @@
 # Markdown on the EPUB pipeline
 
-Status: decided 2026-12-24. Built: 3a, 3b, 3, 1 and 2 of the [pull requests](#pull-requests). Follows
+Status: decided 2026-12-24. Built: 3a, 3b, 3, 1, 2 and 4 of the [pull requests](#pull-requests); 5 is left. Follows
 [txt-pipeline.md](txt-pipeline.md). Code references are by symbol, as of #1246 (`29004eadd`), which moved TXT; what 1
 and 2 changed since is in [Sharing with TXT](#sharing-with-txt) and [The writer](#the-writer). "Ran" means the host tool
 `epub_pipeline_dump` on EPUBs made for this (default profile 460x760, and 230x380); everything else was read. No device
@@ -63,13 +63,13 @@ Built (PR 1), with one format so far:
   `TextHeading` (offset, `rank`, 0 the widest, title), `TextScanSink`, and the interfaces `TextScan` and
   `TextHtmlWriter`. `TextScanResult` has the language, the UTF-8 counts and the format's byte.
 - **`TextFormat`** (`lib/Epub/Epub/TextFormat.h`): the `BookFormat`, its `version`, and the two functions that make a
-  scan and a writer. `TextFormat::of(BookFormat)` gives it. Markdown adds its row there, and the two members only it
-  needs: the folder of its hrefs, and `tocAnchorsStartPages` (false for Markdown, see Scan and spines).
-- **`TextBook`** was `TxtBook`, and holds a `const TextFormat&`. `Epub::txt_` and its callers stay as they are. Still to
-  do: `Epub::formatOf` returns the new `BookFormat::Markdown` for `.md`. The cache folder stays `/txt_<hash>`.
+  scan and a writer. `TextFormat::of(BookFormat)` gives it. Markdown's has two more things of its own: the
+  folder of its hrefs (`hrefFolder`), and that headings share a spine (`headingsShareItems`, see Scan and spines).
+- **`TextBook`** was `TxtBook`, and holds a `const TextFormat&`. `Epub::txt_` and its callers stay as they are.
+  `Epub::formatOf` gives `BookFormat::Markdown` for a `.md`. The cache folder stays `/txt_<hash>`.
 - **`txt_source::Range`** has `state` for `titled`. TXT's hrefs do not change (`txt/<begin>-<end>[h].html`), so no TXT is
-  indexed again. Markdown's are `md/<begin>-<end>[.f<n>|.t<n>].html`: the range starts inside a fence of `n` backticks
-  or tildes.
+  indexed again. Markdown's are `md/<begin>-<end>[s<n>].html`: the range starts inside a code block, and `n` is its
+  fence as `MdFence::state()` packs it.
 - **`IndexSink`** takes headings and spines apart. A TXT heading is at its spine's start, as before. The record beside
   `book.bin` keeps its form; its last byte is the format's (TXT: the shape; Markdown: 0). Each format has its own
   `version`, so a change to Markdown's writer re-indexes no TXT.
@@ -182,8 +182,8 @@ Checked against markdown-it (CommonMark, tables, `~~`; what is left out below tu
 files, this repository's and those of the ESP-IDF and Arduino packages: 1,105 give the same blocks, text and marks. Most
 of the rest are tables that go on without a pipe, code spans or links longer than the buffer, and lists set in by four.
 
-Left for 4: `TextFormat::makeWriter` has to be given the whole range, as a heading is named by its offset in the file, and
-`TextBook::visibleBytes` has to end the document before it asks, as a paragraph is counted when it ends.
+A heading is named by its offset in the file, so `TextFormat::makeWriter` is given the whole range. A paragraph is counted
+when it ends, so `TextBook::visibleBytes` ends the document before it asks.
 
 ### What is supported
 
@@ -368,7 +368,7 @@ Each against master, each shippable alone.
 | 3a | Done (#1256): TOC entries that share a page: the order, `Section::tocIndexBefore` and `tocIndexAfter`, both section jumps | `TocSharedPageTest`, on an EPUB whose TOC names rows of one table. The cells need a `<p>`: in plain cells the rows' ids are lost | ran on the Murphy: Next and Previous through a table of 39 named rows, and past a file named twice |
 | 3b | Done (#1255): a word wider than its cell is split (decision 7), section version 143 | `WideWordLayoutTest`: no word past its cell from 230 to 740 px, on the tables of *Through the Brazilian Wilderness* | ran on the Murphy, both orientations: no word leaves its cell. The columns are as wide as their text needs since then ([what is left](memory-and-parsing/a-tables-columns-are-measured-from-its-plain-rows.md)) |
 | 3 | Done: `codeStyle`, off for every book, section version 144 | `CodeStyleLayoutTest` (bar, hang, frame, frame at a line break, in a cell and on a right-to-left line); goldens unchanged with it off | ran on the Murphy with it off: 79 pages of four EPUBs the same as before. The style itself waits for 4 |
-| 4 | `feat(reader)`: `BookFormat::Markdown`, `kMdFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | X3 and X4: below |
+| 4 | Built: `feat(reader)`: `BookFormat::Markdown`, `kMarkdownFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | X3 and X4: below |
 | 5 | `chore(reader)`: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |
 | 6 | later, each alone: cell alignment, `#heading` links, the code font, EPUB code style | | |
 
