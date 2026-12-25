@@ -372,7 +372,7 @@ Each against master, each shippable alone.
 | 3 | Done: `codeStyle`, off for every book, section version 144 | `CodeStyleLayoutTest` (bar, hang, frame, frame at a line break, in a cell and on a right-to-left line); goldens unchanged with it off | ran on the Murphy with it off: 79 pages of four EPUBs the same as before. The style itself waits for 4 |
 | 4 | Done (#1274): `feat(reader)`: `BookFormat::Markdown`, `kMarkdownFormat`, no anchor pool, the extension checks, sleep, fonts, migration, relocation, `codeStyle` on for Markdown. The two settings rows go | `MdBookTest` beside `TxtBookTest` (no line from `ZipFile`); five headings in one spine are one page, each resolves to it, and an EPUB with the same ids still breaks; migration from a 7-byte record with and without `index.bin` | ran on the EEGO A4 and the X3: below |
 | 5 | Done: the deletions above, strings, docs | all targets build; `check_no_float` | `Flash:` and `RAM:` against master |
-| 6 | Done: cell alignment, for every book, section version 150 | `CellAlignmentLayoutTest`; `MdHtmlWriter`'s and `MdBook`'s column tests | not run yet |
+| 6 | Done: cell alignment, for every book, section version 150 | `CellAlignmentLayoutTest`; `MdHtmlWriter`'s and `MdBook`'s column tests | ran on the Murphy: a Markdown table with its columns aligned, Embedded Style on and off, and a centred caption beside its picture in an EPUB |
 | 7 | later, each alone: `#heading` links, the code font, EPUB code style | | |
 
 **Device run for 4,** 2026-12-25. On the EEGO A4: a card that used the old reader (progress kept, with and without
