@@ -211,7 +211,8 @@ TEST(MdHtmlWriter, ALineOfCodeLongerThanTheBuffer) {
 
 TEST(MdHtmlWriter, ATableWithItsHeader) {
   EXPECT_EQ(html("| a | **b** |\n|---|:-:|\n| `c` | |\nd"),
-            "<table>\n<tr><th>a</th><th><b>b</b></th></tr>\n<tr><td><code>c</code></td><td></td></tr>\n</table>\n"
+            "<table>\n<tr><th><b>a</b></th><th><b><b>b</b></b></th></tr>\n<tr><td><code>c</code></td><td></td></tr>\n</"
+            "table>\n"
             "<p>d</p>\n");
 }
 
@@ -225,13 +226,15 @@ TEST(MdHtmlWriter, ATableWithoutAHeader) {
 // Common in READMEs. Read as text its lines would run together.
 TEST(MdHtmlWriter, ATableWithoutPipesAtItsSides) {
   const std::string table =
-      "<table>\n<tr><th>a</th><th>b</th></tr>\n<tr><td>c</td><td>d</td></tr>\n<tr><td></td><td>e</td></tr>\n</table>\n";
+      "<table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n<tr><td>c</td><td>d</td></tr>\n<tr><td></td><td>e</td></"
+      "tr>\n</table>\n";
   EXPECT_EQ(html("a | b\n--- | :-:\nc | d\n| e"),
-            "<table>\n<tr><th>a</th><th>b</th></tr>\n<tr><td>c</td><td>d</td></tr>\n"
+            "<table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n<tr><td>c</td><td>d</td></tr>\n"
             "<tr><td>e</td></tr>\n</table>\n");
   EXPECT_EQ(html("| a | b |\n---|---\nc | d\n | | e"), table) << "with them in some lines only";
   EXPECT_EQ(html("one\ntwo\na | b\n---|---\nc | d\n||e\n\nf"), "<p>one\ntwo</p>\n" + table + "<p>f</p>\n");
-  EXPECT_EQ(html("- a | b\n  ---|---"), "<ul>\n<li><table>\n<tr><th>a</th><th>b</th></tr>\n</table>\n</li>\n</ul>\n");
+  EXPECT_EQ(html("- a | b\n  ---|---"),
+            "<ul>\n<li><table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n</table>\n</li>\n</ul>\n");
 }
 
 TEST(MdHtmlWriter, WhatIsNoTable) {
