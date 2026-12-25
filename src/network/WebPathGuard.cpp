@@ -57,3 +57,13 @@ bool isProtectedPluginFile(const String& path) {
   return path.isEmpty() || path == "/" || path.endsWith("/") ||
          ProtectedPaths::isProtectedPluginPath(std::string_view(path.c_str(), path.length()), spelledByAlias);
 }
+
+bool isPathInFolder(const String& path, const String& folder) {
+  String parent = path;
+  for (int slash = parent.lastIndexOf('/'); slash > 0; slash = parent.lastIndexOf('/')) {
+    parent = parent.substring(0, slash);
+    bool same = false;
+    if (!Storage.areSameFile(parent.c_str(), folder.c_str(), same) || same) return true;
+  }
+  return false;
+}

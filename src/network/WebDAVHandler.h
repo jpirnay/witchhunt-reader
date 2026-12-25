@@ -19,6 +19,8 @@ class WebDAVHandler : public RequestHandler {
   String _putPath;
   bool _putOk = false;
   bool _putExisted = false;
+  bool _putChunked = false;              // the body is still on the connection, in chunks
+  bool _putEncodingUnsupported = false;  // it cannot be read at all
 
   // WebDAV method handlers
   void handleOptions(WebServer& s);
@@ -26,6 +28,8 @@ class WebDAVHandler : public RequestHandler {
   void handleGet(WebServer& s);
   void handleHead(WebServer& s);
   void handlePut(WebServer& s);
+  void writePut(const HTTPRaw& raw);
+  bool receiveChunkedPut(NetworkClient& client, HTTPRaw& raw);
   void handleDelete(WebServer& s);
   void handleMkcol(WebServer& s);
   void handleMove(WebServer& s);
