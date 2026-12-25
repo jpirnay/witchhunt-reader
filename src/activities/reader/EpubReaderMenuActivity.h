@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../TabbedUiListActivity.h"
+#include "BookReaderOverrides.h"
 #include "ReaderFontSizes.h"
 #include "activities/settings/SettingInfo.h"
 #include "components/UITheme.h"
@@ -52,18 +53,13 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
     SEARCH,
   };
 
-  explicit EpubReaderMenuActivity(
-      GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title, const std::string& chapterTitle,
-      const int currentPage, const int totalPages, const int bookProgressPercent, const uint8_t currentOrientation,
-      const bool hasFootnotes, const int8_t initialEmbeddedStyleOverride, const int8_t initialImageRenderingOverride,
-      const int8_t initialFontFamilyOverride, const std::string& initialSdFontFamilyOverride,
-      const int8_t initialFontSizeOverride, const uint8_t initialTextDarkness,
-      const int8_t initialBionicReadingOverride, const int8_t initialGuideDotsOverride,
-      const int8_t initialParagraphAlignmentOverride, const int8_t initialTextAntiAliasingOverride,
-      const int8_t initialHyphenationOverride, const int8_t initialFontSizeNormalizationOverride,
-      const int8_t initialInlineFootnotePreviewsOverride, const int8_t initialLineSpacingOverride,
-      const int8_t initialVerticalTextOverride, const int8_t initialPublisherFontsOverride, const bool verticalAllowed,
-      const bool hasStarredPages, const bool isCurrentPageStarred, const bool hasPrintedPages, const bool canSync);
+  explicit EpubReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title,
+                                  const std::string& chapterTitle, const int currentPage, const int totalPages,
+                                  const int bookProgressPercent, const uint8_t currentOrientation,
+                                  const bool hasFootnotes, BookReaderOverrides initial,
+                                  const uint8_t initialTextDarkness, const bool verticalAllowed,
+                                  const bool hasStarredPages, const bool isCurrentPageStarred,
+                                  const bool hasPrintedPages, const bool canSync);
 
   void onExit() override;
 
@@ -127,28 +123,14 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
   // Pending state (mutated locally, returned to parent on finish)
   uint8_t pendingOrientation = 0;
   uint8_t autoTurnSeconds = 0;  // what the menu hands the reader: 0 is off
-  int8_t pendingEmbeddedStyleOverride = -1;
-  int8_t pendingImageRenderingOverride = -1;
-  int8_t pendingFontFamilyOverride = -1;
-  std::string pendingSdFontFamilyOverride;
-  int8_t pendingFontSizeOverride = -1;
+  BookReaderOverrides pending;  // the book's own settings
   // The sizes the pending font family offers. The size row lists these, and a pending size
   // override is one of them (see ReaderSizeList).
   ReaderSizeList pendingSizeList() const;
-  uint8_t pendingTextDarkness = 1;
+  uint8_t pendingTextDarkness = 1;  // the global setting, not the book's own
   // The row shows Off / On, what the page does; the book's override, and the one it opened with, travel behind it
   // (see OnOffOverride).
-  int8_t pendingBionicReadingOverride = -1;
   int8_t openedBionicReadingOverride = -1;
-  int8_t pendingGuideDotsOverride = -1;
-  int8_t pendingParagraphAlignmentOverride = -1;
-  int8_t pendingTextAntiAliasingOverride = -1;
-  int8_t pendingHyphenationOverride = -1;
-  int8_t pendingFontSizeNormalizationOverride = -1;
-  int8_t pendingInlineFootnotePreviewsOverride = -1;
-  int8_t pendingLineSpacingOverride = -1;
-  int8_t pendingVerticalTextOverride = -1;
-  int8_t pendingPublisherFontsOverride = -1;
 
   std::string title = "Reader Menu";
   // Empty for a place the table of contents does not name. A compact panel has no room for the line.

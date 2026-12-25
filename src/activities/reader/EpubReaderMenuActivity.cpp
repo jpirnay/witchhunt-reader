@@ -75,41 +75,20 @@ int tabBarTop(const GfxRenderer& renderer, const Rect& content, const bool hasCh
 }  // namespace
 
 ReaderSizeList EpubReaderMenuActivity::pendingSizeList() const {
-  return sdFontSystem.sizeListFor(bookSdFontFamily(pendingFontFamilyOverride, pendingSdFontFamilyOverride));
+  return sdFontSystem.sizeListFor(bookSdFontFamily(pending.fontFamilyOverride, pending.sdFontFamilyOverride));
 }
 
 EpubReaderMenuActivity::EpubReaderMenuActivity(
     GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title, const std::string& chapterTitle,
     const int currentPage, const int totalPages, const int bookProgressPercent, const uint8_t currentOrientation,
-    const bool hasFootnotes, const int8_t initialEmbeddedStyleOverride, const int8_t initialImageRenderingOverride,
-    const int8_t initialFontFamilyOverride, const std::string& initialSdFontFamilyOverride,
-    const int8_t initialFontSizeOverride, const uint8_t initialTextDarkness, const int8_t initialBionicReadingOverride,
-    const int8_t initialGuideDotsOverride, const int8_t initialParagraphAlignmentOverride,
-    const int8_t initialTextAntiAliasingOverride, const int8_t initialHyphenationOverride,
-    const int8_t initialFontSizeNormalizationOverride, const int8_t initialInlineFootnotePreviewsOverride,
-    const int8_t initialLineSpacingOverride, const int8_t initialVerticalTextOverride,
-    const int8_t initialPublisherFontsOverride, const bool verticalAllowed, const bool hasStarredPages,
-    const bool isCurrentPageStarred, const bool hasPrintedPages, const bool canSync)
+    const bool hasFootnotes, BookReaderOverrides initial, const uint8_t initialTextDarkness, const bool verticalAllowed,
+    const bool hasStarredPages, const bool isCurrentPageStarred, const bool hasPrintedPages, const bool canSync)
     : TabbedUiListActivity("EpubReaderMenu", renderer, mappedInput),
       currentPageStarred(isCurrentPageStarred),
       pendingOrientation(currentOrientation),
-      pendingEmbeddedStyleOverride(initialEmbeddedStyleOverride),
-      pendingImageRenderingOverride(initialImageRenderingOverride),
-      pendingFontFamilyOverride(initialFontFamilyOverride),
-      pendingSdFontFamilyOverride(initialSdFontFamilyOverride),
-      pendingFontSizeOverride(initialFontSizeOverride),
+      pending(std::move(initial)),
       pendingTextDarkness(initialTextDarkness),
-      pendingBionicReadingOverride(initialBionicReadingOverride),
-      openedBionicReadingOverride(initialBionicReadingOverride),
-      pendingGuideDotsOverride(initialGuideDotsOverride),
-      pendingParagraphAlignmentOverride(initialParagraphAlignmentOverride),
-      pendingTextAntiAliasingOverride(initialTextAntiAliasingOverride),
-      pendingHyphenationOverride(initialHyphenationOverride),
-      pendingFontSizeNormalizationOverride(initialFontSizeNormalizationOverride),
-      pendingInlineFootnotePreviewsOverride(initialInlineFootnotePreviewsOverride),
-      pendingLineSpacingOverride(initialLineSpacingOverride),
-      pendingVerticalTextOverride(initialVerticalTextOverride),
-      pendingPublisherFontsOverride(initialPublisherFontsOverride),
+      openedBionicReadingOverride(pending.bionicReadingOverride),
       title(title),
       chapterTitle(chapterTitle),
       currentPage(currentPage),
@@ -168,18 +147,18 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
       StrId::STR_EMBEDDED_STYLE, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
         const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
-        if (s->pendingEmbeddedStyleOverride < 0) return 0;
-        if (s->pendingEmbeddedStyleOverride > 0) return 1;
+        if (s->pending.embeddedStyleOverride < 0) return 0;
+        if (s->pending.embeddedStyleOverride > 0) return 1;
         return 2;
       },
       [](void* ctx, uint8_t v) {
         auto* s = static_cast<EpubReaderMenuActivity*>(ctx);
         if (v == 0)
-          s->pendingEmbeddedStyleOverride = -1;
+          s->pending.embeddedStyleOverride = -1;
         else if (v == 1)
-          s->pendingEmbeddedStyleOverride = 1;
+          s->pending.embeddedStyleOverride = 1;
         else
-          s->pendingEmbeddedStyleOverride = 0;
+          s->pending.embeddedStyleOverride = 0;
       }));
 
   // Image rendering: cycles default(-1) -> display(0) -> placeholder(1) -> suppress(2) -> black & white(3)
@@ -190,11 +169,11 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
       self,
       [](const void* ctx) -> uint8_t {
         const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
-        return (s->pendingImageRenderingOverride < 0) ? 0 : (s->pendingImageRenderingOverride + 1);
+        return (s->pending.imageRenderingOverride < 0) ? 0 : (s->pending.imageRenderingOverride + 1);
       },
       [](void* ctx, uint8_t v) {
         auto* s = static_cast<EpubReaderMenuActivity*>(ctx);
-        s->pendingImageRenderingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+        s->pending.imageRenderingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
       }));
 
   // Reader font family: default, then the built-in and the card's families as the settings list them
@@ -205,19 +184,19 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
                              StrId::STR_FONT_FAMILY, std::move(values), self,
                              [](const void* ctx) -> uint8_t {
                                const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
-                               const int option = fontFamilyOptionForOverrides(s->pendingFontFamilyOverride,
-                                                                               s->pendingSdFontFamilyOverride);
+                               const int option = fontFamilyOptionForOverrides(s->pending.fontFamilyOverride,
+                                                                               s->pending.sdFontFamilyOverride);
                                return static_cast<uint8_t>(option + 1);
                              },
                              [](void* ctx, uint8_t v) {
                                auto* s = static_cast<EpubReaderMenuActivity*>(ctx);
                                if (v == 0) {
-                                 s->pendingFontFamilyOverride = -1;
-                                 s->pendingSdFontFamilyOverride.clear();
+                                 s->pending.fontFamilyOverride = -1;
+                                 s->pending.sdFontFamilyOverride.clear();
                                  return;
                                }
-                               fontFamilyOverridesForOption(static_cast<uint8_t>(v - 1), s->pendingFontFamilyOverride,
-                                                            s->pendingSdFontFamilyOverride);
+                               fontFamilyOverridesForOption(static_cast<uint8_t>(v - 1), s->pending.fontFamilyOverride,
+                                                            s->pending.sdFontFamilyOverride);
                              })
                              .withSelectorActivity();
     familySetting.enumLabels.push_back(tr(STR_DEFAULT_VALUE));
@@ -232,18 +211,18 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
           StrId::STR_FONT_SIZE, {}, self,
           [](const void* ctx) -> uint8_t {
             const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
-            if (s->pendingFontSizeOverride < 0) return 0;
-            return static_cast<uint8_t>(1 +
-                                        s->pendingSizeList().indexOf(static_cast<uint8_t>(s->pendingFontSizeOverride)));
+            if (s->pending.fontSizeOverride < 0) return 0;
+            return static_cast<uint8_t>(
+                1 + s->pendingSizeList().indexOf(static_cast<uint8_t>(s->pending.fontSizeOverride)));
           },
           [](void* ctx, uint8_t v) {
             auto* s = static_cast<EpubReaderMenuActivity*>(ctx);
             if (v == 0) {
-              s->pendingFontSizeOverride = -1;
+              s->pending.fontSizeOverride = -1;
               return;
             }
             const ReaderSizeList sizes = s->pendingSizeList();
-            if (v - 1 < sizes.count) s->pendingFontSizeOverride = static_cast<int8_t>(sizes.points[v - 1]);
+            if (v - 1 < sizes.count) s->pending.fontSizeOverride = static_cast<int8_t>(sizes.points[v - 1]);
           })
           .withDynamicOptions(
               [](const void* ctx) -> uint8_t {
@@ -266,13 +245,13 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
                               self,
                               [](const void* ctx) -> uint8_t {
                                 const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
-                                return (s->pendingPublisherFontsOverride < 0)
+                                return (s->pending.publisherFontsOverride < 0)
                                            ? 0
-                                           : static_cast<uint8_t>(s->pendingPublisherFontsOverride + 1);
+                                           : static_cast<uint8_t>(s->pending.publisherFontsOverride + 1);
                               },
                               [](void* ctx, uint8_t v) {
                                 auto* s = static_cast<EpubReaderMenuActivity*>(ctx);
-                                s->pendingPublisherFontsOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+                                s->pending.publisherFontsOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
                               })
                               .withSelectorActivity());
 
@@ -296,11 +275,11 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
       StrId::STR_BIONIC_READING, {StrId::STR_STATE_OFF, StrId::STR_STATE_ON}, self,
       [](const void* ctx) -> uint8_t {
         const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
-        return OnOffOverride::isOn(s->pendingBionicReadingOverride, SETTINGS.bionicReading != 0) ? 1 : 0;
+        return OnOffOverride::isOn(s->pending.bionicReadingOverride, SETTINGS.bionicReading != 0) ? 1 : 0;
       },
       [](void* ctx, uint8_t v) {
         auto* s = static_cast<EpubReaderMenuActivity*>(ctx);
-        s->pendingBionicReadingOverride =
+        s->pending.bionicReadingOverride =
             OnOffOverride::forChoice(v != 0, s->openedBionicReadingOverride, SETTINGS.bionicReading != 0);
       }));
 
@@ -308,10 +287,10 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
   settingsItems.push_back(SettingInfo::DynamicEnumCtx(
       StrId::STR_GUIDE_DOTS, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
-        return threeStateSlotFromOverride(static_cast<const EpubReaderMenuActivity*>(ctx)->pendingGuideDotsOverride);
+        return threeStateSlotFromOverride(static_cast<const EpubReaderMenuActivity*>(ctx)->pending.guideDotsOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<EpubReaderMenuActivity*>(ctx)->pendingGuideDotsOverride = threeStateOverrideFromSlot(v);
+        static_cast<EpubReaderMenuActivity*>(ctx)->pending.guideDotsOverride = threeStateOverrideFromSlot(v);
       }));
 
   // Paragraph alignment: default(-1) + the 5 global options
@@ -322,13 +301,13 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
                               self,
                               [](const void* ctx) -> uint8_t {
                                 const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
-                                return (s->pendingParagraphAlignmentOverride < 0)
+                                return (s->pending.paragraphAlignmentOverride < 0)
                                            ? 0
-                                           : static_cast<uint8_t>(s->pendingParagraphAlignmentOverride + 1);
+                                           : static_cast<uint8_t>(s->pending.paragraphAlignmentOverride + 1);
                               },
                               [](void* ctx, uint8_t v) {
                                 auto* s = static_cast<EpubReaderMenuActivity*>(ctx);
-                                s->pendingParagraphAlignmentOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+                                s->pending.paragraphAlignmentOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
                               })
                               .withSelectorActivity());
 
@@ -337,13 +316,13 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
                               StrId::STR_LINE_SPACING, {StrId::STR_DEFAULT_VALUE, StrId::STR_BOOK_S_STYLE}, self,
                               [](const void* ctx) -> uint8_t {
                                 const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
-                                return (s->pendingLineSpacingOverride < 0)
+                                return (s->pending.lineSpacingOverride < 0)
                                            ? 0
-                                           : static_cast<uint8_t>(s->pendingLineSpacingOverride + 1);
+                                           : static_cast<uint8_t>(s->pending.lineSpacingOverride + 1);
                               },
                               [](void* ctx, uint8_t v) {
                                 auto* s = static_cast<EpubReaderMenuActivity*>(ctx);
-                                s->pendingLineSpacingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+                                s->pending.lineSpacingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
                               })
                               .withLiteralOptions(lineSpacingStepLabel, kLineSpacingPercentSteps, 1)
                               .withSelectorActivity());
@@ -356,12 +335,12 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
             {StrId::STR_DEFAULT_VALUE, StrId::STR_AUTOMATIC, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
             [](const void* ctx) -> uint8_t {
               const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
-              return (s->pendingVerticalTextOverride < 0) ? 0
-                                                          : static_cast<uint8_t>(s->pendingVerticalTextOverride + 1);
+              return (s->pending.verticalTextOverride < 0) ? 0
+                                                           : static_cast<uint8_t>(s->pending.verticalTextOverride + 1);
             },
             [](void* ctx, uint8_t v) {
               auto* s = static_cast<EpubReaderMenuActivity*>(ctx);
-              s->pendingVerticalTextOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
+              s->pending.verticalTextOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
             })
             .withSelectorActivity());
   }
@@ -373,11 +352,11 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
         StrId::STR_TEXT_AA, TextAntiAliasingOption::overrideOptions(display.supportsOnePassText()), self,
         [](const void* ctx) -> uint8_t {
           return TextAntiAliasingOption::overrideSlot(
-              static_cast<const EpubReaderMenuActivity*>(ctx)->pendingTextAntiAliasingOverride,
+              static_cast<const EpubReaderMenuActivity*>(ctx)->pending.textAntiAliasingOverride,
               display.supportsOnePassText());
         },
         [](void* ctx, uint8_t v) {
-          static_cast<EpubReaderMenuActivity*>(ctx)->pendingTextAntiAliasingOverride =
+          static_cast<EpubReaderMenuActivity*>(ctx)->pending.textAntiAliasingOverride =
               TextAntiAliasingOption::overrideFromSlot(v, display.supportsOnePassText());
         }));
   }
@@ -386,10 +365,10 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
   settingsItems.push_back(SettingInfo::DynamicEnumCtx(
       StrId::STR_HYPHENATION, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
-        return threeStateSlotFromOverride(static_cast<const EpubReaderMenuActivity*>(ctx)->pendingHyphenationOverride);
+        return threeStateSlotFromOverride(static_cast<const EpubReaderMenuActivity*>(ctx)->pending.hyphenationOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<EpubReaderMenuActivity*>(ctx)->pendingHyphenationOverride = threeStateOverrideFromSlot(v);
+        static_cast<EpubReaderMenuActivity*>(ctx)->pending.hyphenationOverride = threeStateOverrideFromSlot(v);
       }));
 
   // Font size normalization: default / on / off (mirrors QuickOverrides)
@@ -397,20 +376,21 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
       StrId::STR_FONT_SIZE_NORMALIZATION, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
         return threeStateSlotFromOverride(
-            static_cast<const EpubReaderMenuActivity*>(ctx)->pendingFontSizeNormalizationOverride);
+            static_cast<const EpubReaderMenuActivity*>(ctx)->pending.fontSizeNormalizationOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<EpubReaderMenuActivity*>(ctx)->pendingFontSizeNormalizationOverride = threeStateOverrideFromSlot(v);
+        static_cast<EpubReaderMenuActivity*>(ctx)->pending.fontSizeNormalizationOverride =
+            threeStateOverrideFromSlot(v);
       }));
 
   settingsItems.push_back(SettingInfo::DynamicEnumCtx(
       StrId::STR_INLINE_FOOTNOTE_PREVIEWS, {StrId::STR_DEFAULT_VALUE, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, self,
       [](const void* ctx) -> uint8_t {
         return threeStateSlotFromOverride(
-            static_cast<const EpubReaderMenuActivity*>(ctx)->pendingInlineFootnotePreviewsOverride);
+            static_cast<const EpubReaderMenuActivity*>(ctx)->pending.inlineFootnotePreviewsOverride);
       },
       [](void* ctx, uint8_t v) {
-        static_cast<EpubReaderMenuActivity*>(ctx)->pendingInlineFootnotePreviewsOverride =
+        static_cast<EpubReaderMenuActivity*>(ctx)->pending.inlineFootnotePreviewsOverride =
             threeStateOverrideFromSlot(v);
       }));
 
@@ -502,27 +482,8 @@ EpubReaderMenuActivity::MenuAction EpubReaderMenuActivity::actionForNameId(StrId
 }
 
 void EpubReaderMenuActivity::finishWithAction(MenuAction action) {
-  MenuResult payload{static_cast<int>(action),
-                     -1,
-                     pendingOrientation,
-                     autoTurnSeconds,
-                     pendingEmbeddedStyleOverride,
-                     pendingImageRenderingOverride,
-                     pendingFontFamilyOverride,
-                     pendingSdFontFamilyOverride,
-                     pendingFontSizeOverride,
-                     pendingTextDarkness,
-                     pendingBionicReadingOverride,
-                     pendingParagraphAlignmentOverride,
-                     pendingTextAntiAliasingOverride,
-                     pendingHyphenationOverride};
-  // Appended after the file-browser fields, so set by name rather than position.
-  payload.fontSizeNormalizationOverride = pendingFontSizeNormalizationOverride;
-  payload.guideDotsOverride = pendingGuideDotsOverride;
-  payload.inlineFootnotePreviewsOverride = pendingInlineFootnotePreviewsOverride;
-  payload.lineSpacingOverride = pendingLineSpacingOverride;
-  payload.verticalTextOverride = pendingVerticalTextOverride;
-  payload.publisherFontsOverride = pendingPublisherFontsOverride;
+  MenuResult payload{static_cast<int>(action), -1, pendingOrientation, autoTurnSeconds, pendingTextDarkness};
+  payload.overrides = pending;
   setResult(std::move(payload));
   finish();
 }
@@ -592,27 +553,8 @@ void EpubReaderMenuActivity::onSettingToggled(int /*index*/) {
 void EpubReaderMenuActivity::onBackPressed() {
   ActivityResult result;
   result.isCancelled = true;
-  MenuResult payload{-1,
-                     -1,
-                     pendingOrientation,
-                     autoTurnSeconds,
-                     pendingEmbeddedStyleOverride,
-                     pendingImageRenderingOverride,
-                     pendingFontFamilyOverride,
-                     pendingSdFontFamilyOverride,
-                     pendingFontSizeOverride,
-                     pendingTextDarkness,
-                     pendingBionicReadingOverride,
-                     pendingParagraphAlignmentOverride,
-                     pendingTextAntiAliasingOverride,
-                     pendingHyphenationOverride};
-  // Appended after the file-browser fields, so set by name rather than position.
-  payload.fontSizeNormalizationOverride = pendingFontSizeNormalizationOverride;
-  payload.guideDotsOverride = pendingGuideDotsOverride;
-  payload.inlineFootnotePreviewsOverride = pendingInlineFootnotePreviewsOverride;
-  payload.lineSpacingOverride = pendingLineSpacingOverride;
-  payload.verticalTextOverride = pendingVerticalTextOverride;
-  payload.publisherFontsOverride = pendingPublisherFontsOverride;
+  MenuResult payload{-1, -1, pendingOrientation, autoTurnSeconds, pendingTextDarkness};
+  payload.overrides = pending;
   result.data = std::move(payload);
   setResult(std::move(result));
   finish();
@@ -637,59 +579,60 @@ std::string EpubReaderMenuActivity::getItemValueString(int index) const {
   }
 
   if (item.type == SettingType::ENUM) {
-    if (item.nameId == StrId::STR_EMBEDDED_STYLE && pendingEmbeddedStyleOverride < 0) {
+    if (item.nameId == StrId::STR_EMBEDDED_STYLE && pending.embeddedStyleOverride < 0) {
       const auto defaultEffective = (SETTINGS.embeddedStyle != 0) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
       return std::string(tr(STR_DEFAULT_VALUE)) + " (" + defaultEffective + ")";
     }
-    if (item.nameId == StrId::STR_IMAGES && pendingImageRenderingOverride < 0) {
+    if (item.nameId == StrId::STR_IMAGES && pending.imageRenderingOverride < 0) {
       const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(SETTINGS.imageRendering + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
-    if (item.nameId == StrId::STR_FONT_FAMILY && pendingFontFamilyOverride < 0 && pendingSdFontFamilyOverride.empty()) {
+    if (item.nameId == StrId::STR_FONT_FAMILY && pending.fontFamilyOverride < 0 &&
+        pending.sdFontFamilyOverride.empty()) {
       const auto label = defaultFontFamilyLabel(item);
       if (!label.empty()) {
         return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
       }
     }
-    if (item.nameId == StrId::STR_FONT_SIZE && pendingFontSizeOverride < 0) {
+    if (item.nameId == StrId::STR_FONT_SIZE && pending.fontSizeOverride < 0) {
       const auto label =
           item.getEnumOptionLabel(static_cast<uint8_t>(1 + pendingSizeList().indexOf(SETTINGS.fontPointSize)));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
-    if (item.nameId == StrId::STR_PARA_ALIGNMENT && pendingParagraphAlignmentOverride < 0) {
+    if (item.nameId == StrId::STR_PARA_ALIGNMENT && pending.paragraphAlignmentOverride < 0) {
       const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(SETTINGS.paragraphAlignment + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
-    if (item.nameId == StrId::STR_LINE_SPACING && pendingLineSpacingOverride < 0) {
+    if (item.nameId == StrId::STR_LINE_SPACING && pending.lineSpacingOverride < 0) {
       const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(SETTINGS.lineSpacing + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
-    if (item.nameId == StrId::STR_VERTICAL_TEXT && pendingVerticalTextOverride < 0) {
+    if (item.nameId == StrId::STR_VERTICAL_TEXT && pending.verticalTextOverride < 0) {
       const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(SETTINGS.verticalText + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
-    if (item.nameId == StrId::STR_PUBLISHER_FONTS && pendingPublisherFontsOverride < 0) {
+    if (item.nameId == StrId::STR_PUBLISHER_FONTS && pending.publisherFontsOverride < 0) {
       const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(SETTINGS.publisherFonts + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
-    if (item.nameId == StrId::STR_TEXT_AA && pendingTextAntiAliasingOverride < 0) {
+    if (item.nameId == StrId::STR_TEXT_AA && pending.textAntiAliasingOverride < 0) {
       const auto label = item.getEnumOptionLabel(
           TextAntiAliasingOption::overrideSlot(SETTINGS.textAntiAliasing, display.supportsOnePassText()));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
-    if (item.nameId == StrId::STR_HYPHENATION && pendingHyphenationOverride < 0) {
+    if (item.nameId == StrId::STR_HYPHENATION && pending.hyphenationOverride < 0) {
       const auto defaultEffective = (SETTINGS.hyphenationEnabled != 0) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
       return std::string(tr(STR_DEFAULT_VALUE)) + " (" + defaultEffective + ")";
     }
-    if (item.nameId == StrId::STR_GUIDE_DOTS && pendingGuideDotsOverride < 0) {
+    if (item.nameId == StrId::STR_GUIDE_DOTS && pending.guideDotsOverride < 0) {
       const auto defaultEffective = (SETTINGS.guideDots != 0) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
       return std::string(tr(STR_DEFAULT_VALUE)) + " (" + defaultEffective + ")";
     }
-    if (item.nameId == StrId::STR_INLINE_FOOTNOTE_PREVIEWS && pendingInlineFootnotePreviewsOverride < 0) {
+    if (item.nameId == StrId::STR_INLINE_FOOTNOTE_PREVIEWS && pending.inlineFootnotePreviewsOverride < 0) {
       const auto defaultEffective = (SETTINGS.inlineFootnotePreviews != 0) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
       return std::string(tr(STR_DEFAULT_VALUE)) + " (" + defaultEffective + ")";
     }
-    if (item.nameId == StrId::STR_FONT_SIZE_NORMALIZATION && pendingFontSizeNormalizationOverride < 0) {
+    if (item.nameId == StrId::STR_FONT_SIZE_NORMALIZATION && pending.fontSizeNormalizationOverride < 0) {
       const auto defaultEffective = (SETTINGS.fontSizeNormalization != 0) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
       return std::string(tr(STR_DEFAULT_VALUE)) + " (" + defaultEffective + ")";
     }

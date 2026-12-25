@@ -6,8 +6,7 @@
 // A book's own reader settings. Each value is -1 (the SD family name empty) while the book follows the global
 // setting, otherwise the value the book is read with.
 //
-// The field names keep the "Override" suffix they had as RecentBook members, so the reader's book*Override members and
-// these read alike.
+// The field names keep the "Override" suffix they had as RecentBook members.
 struct BookReaderOverrides {
   // Each settable value, in the order a file stores them. APPEND ONLY: a file written by an older firmware holds the
   // leading fields and a newer one more, and both are read by position (BookReaderOverrides::setFromStored).

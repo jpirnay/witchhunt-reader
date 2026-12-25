@@ -8,6 +8,7 @@
 #include <utility>
 #include <variant>
 
+#include "BookReaderOverrides.h"
 #include "reader/ReaderLayoutValues.h"
 
 struct WifiResult {
@@ -25,17 +26,7 @@ struct MenuResult {
   int nameId = -1;
   uint8_t orientation = 0;
   uint8_t autoTurnSeconds = 0;  // 0: off
-  int8_t embeddedStyleOverride = -1;
-  int8_t imageRenderingOverride = -1;
-  int8_t fontFamilyOverride = -1;
-  std::string sdFontFamilyOverride;
-  int8_t fontSizeOverride = -1;
-  uint8_t textDarkness = 1;
-  int8_t bionicReadingOverride = -1;
-  int8_t paragraphAlignmentOverride = -1;
-  int8_t textAntiAliasingOverride = -1;
-  int8_t hyphenationOverride = -1;
-  int8_t fontSizeNormalizationOverride = -1;
+  uint8_t textDarkness = 1;     // the global setting; a book's own is in `overrides`
   // File browser display options carried back from FileContextMenuActivity.
   // Appended at the end so positional MenuResult initialisers elsewhere
   // (e.g. EpubReaderMenuActivity) are unaffected.
@@ -43,18 +34,10 @@ struct MenuResult {
   uint8_t sortDirection = 0;
   uint8_t showHiddenFiles = 0;
   uint8_t showFileExtensions = 0;
-  // Also appended for positional-initialiser safety. Tri-state like the other
-  // reader overrides: -1 = default, 0 = off, 1 = on.
-  int8_t guideDotsOverride = -1;
-  int8_t inlineFootnotePreviewsOverride = -1;
   // Browse Files view (CrossPointSettings::FILE_BROWSER_VIEW), appended like the above.
   uint8_t browserView = 0;
-  // Appended like the above: -1 = default, otherwise CrossPointSettings::LINE_COMPRESSION.
-  int8_t lineSpacingOverride = -1;
-  // Appended like the above: -1 = default, otherwise CrossPointSettings::VERTICAL_TEXT.
-  int8_t verticalTextOverride = -1;
-  // Appended like the above: -1 = default, otherwise CrossPointSettings::PUBLISHER_FONTS.
-  int8_t publisherFontsOverride = -1;
+  // The book's own reader settings, as the reader menu and Quick Overrides hand them back. Last, like the above.
+  BookReaderOverrides overrides;
 };
 
 struct ChapterResult {

@@ -761,25 +761,8 @@ class EpubReaderActivity final : public Activity {
   KOReaderPosition currentKoPosition(int page, int pageCount) const;
 #endif  // CROSSPOINT_KOREADER_AUTOSYNC
 
-  // -1 means use global SETTINGS value.
-  int8_t bookEmbeddedStyleOverride = -1;
-  int8_t bookImageRenderingOverride = -1;
-  int8_t bookFontFamilyOverride = -1;
-  std::string bookSdFontFamilyOverride;
-  int8_t bookFontSizeOverride = -1;
-  int8_t bookBionicReadingOverride = -1;
-  int8_t bookParagraphAlignmentOverride = -1;
-  int8_t bookTextAntiAliasingOverride = -1;
-  int8_t bookHyphenationOverride = -1;
-  int8_t bookFontSizeNormalizationOverride = -1;
-  int8_t bookGuideDotsOverride = -1;
-  int8_t bookInlineFootnotePreviewsOverride = -1;
-  int8_t bookLineSpacingOverride = -1;
-  int8_t bookVerticalTextOverride = -1;
-  int8_t bookPublisherFontsOverride = -1;
-  int8_t bookMarginHorizontalOverride = -1;
-  int8_t bookExtraParagraphSpacingOverride = -1;
-  int8_t bookTextDarknessOverride = -1;
+  // The book's own settings; a value of -1 (the family name empty) follows the global setting.
+  BookReaderOverrides own_;
   // Whether the book's language is ever set vertically (TypographyProfile::verticalAllowed); read once in onEnter.
   bool bookVerticalAllowed_ = false;
 
@@ -1318,23 +1301,10 @@ class EpubReaderActivity final : public Activity {
   void applyTextDarkness(uint8_t textDarkness);
   void toggleAutoPageTurn(uint8_t seconds);
   void stopAutomaticPageTurn();
-  void applyBookReaderOverrides(int8_t embeddedStyleOverride, int8_t imageRenderingOverride, int8_t fontFamilyOverride,
-                                const std::string& sdFontFamilyOverride, int8_t fontSizeOverride,
-                                int8_t bionicReadingOverride, int8_t paragraphAlignmentOverride);
-  // Wider variant that also covers AA, hyphenation and guide dots. Used by
-  // QuickOverridesActivity; the narrower overload above funnels through here,
-  // preserving the AA/hyphenation/guide-dots values currently held on this activity.
-  // True when the change reopens the book (Publisher Fonts it has not examined yet): this reader is on its way out,
-  // so the caller does nothing more with it.
-  bool applyBookReaderOverrides(int8_t embeddedStyleOverride, int8_t imageRenderingOverride, int8_t fontFamilyOverride,
-                                const std::string& sdFontFamilyOverride, int8_t fontSizeOverride,
-                                int8_t bionicReadingOverride, int8_t paragraphAlignmentOverride,
-                                int8_t textAntiAliasingOverride, int8_t hyphenationOverride,
-                                int8_t fontSizeNormalizationOverride, int8_t guideDotsOverride,
-                                int8_t inlineFootnotePreviewsOverride, int8_t lineSpacingOverride,
-                                int8_t verticalTextOverride, int8_t publisherFontsOverride);
-  // The book's own settings as this reader holds them (the book*Override members).
-  BookReaderOverrides bookOverrides() const;
+  // Takes `next` as the book's own settings, saves them and lays the book out again where they need it. True when
+  // the change reopens the book (Publisher Fonts it has not examined yet): this reader is on its way out, so the
+  // caller does nothing more with it.
+  bool applyBookReaderOverrides(BookReaderOverrides next);
   void openReaderMenu();
   // The reader bars over the page: Confirm, a centre tap and a status-bar tap open them; a key bound to the reader
   // menu still opens the full menu, which the bars reach through More. Drawn by the reader itself, which lays the page
@@ -1483,8 +1453,6 @@ class EpubReaderActivity final : public Activity {
   std::atomic<bool> settingsSaveOwed_{false};
   void saveSettingsOncePageIsUp();
   void saveOwedSettings();
-  // The book*Override members from `overrides`, the reverse of bookOverrides().
-  void setBookOverrides(const BookReaderOverrides& overrides);
   // After a change of the book's own settings or the global ones: opens the book again where its Publisher Fonts now
   // apply and were never examined (true), else lays it out again from the page on screen. `layoutTabBefore`: only
   // the Layout tab's values have changed, from these, and the page on screen shows it first (previewLayoutChange).
