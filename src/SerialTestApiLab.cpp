@@ -22,7 +22,6 @@
 #include <ShapingFace.h>
 #include <Utf8.h>
 #include <esp_heap_caps.h>
-#include <hal/usb_serial_jtag_ll.h>
 #include <ttf/TtfFont.h>
 
 #include <algorithm>
@@ -75,23 +74,14 @@ uint32_t taps = 0;          // what the touch panel reported as taps in the wind
 HalPowerManager::LightSleepStats before;
 HalPowerManager::LightSleepStats after;
 
-// A host whose requests went unanswered may have given the port up, and looks at it again only after a disconnect.
-// The pull-up on D+ is what tells the host of a device; switching the pads off leaves it on (X4 Pro, 2026-12-16).
-void unplug() {
-  const usb_serial_jtag_pull_override_vals_t none = {.dp_pu = false, .dm_pu = false, .dp_pd = true, .dm_pd = true};
-  usb_serial_jtag_ll_phy_enable_pull_override(&none);
-}
-
 void plugIn() {
-  // As the Arduino core leaves it: the peripheral's own pull-up, no override.
-  const usb_serial_jtag_pull_override_vals_t device = {.dp_pu = true, .dm_pu = false, .dp_pd = false, .dm_pd = false};
-  usb_serial_jtag_ll_phy_enable_pull_override(&device);
-  usb_serial_jtag_ll_phy_disable_pull_override();
+  HalGPIO::attachToUsbHost();
   pluggedMs = millis();
 }
 
+// A host whose requests went unanswered may have given the port up, and looks at it again only after a disconnect.
 void plugInAwake() {
-  unplug();
+  HalGPIO::detachFromUsbHost();
   delay(50);
   plugIn();
   phase = Phase::Returning;
@@ -109,7 +99,7 @@ void service() {
       lengthMs = millis() - startedMs;
       powerManager.setLightSleepSlice(0);
       if (!plugAsleep) return plugInAwake();
-      unplug();
+      HalGPIO::detachFromUsbHost();
       powerManager.ignoreUsbForLightSleep(kUnpluggedMs);
       phase = Phase::Unplugged;
       return;

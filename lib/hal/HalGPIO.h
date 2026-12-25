@@ -8,6 +8,7 @@
 
 #include <atomic>
 
+#include "UsbHostReturn.h"
 #include "UsbLinkDebounce.h"
 #include "WakeGate.h"
 
@@ -84,6 +85,9 @@ class HalGPIO {
   // monitor was attached. The IDF hook has no such blind spot and costs nothing
   // to read.
   bool usbHostLinkActive = false;
+
+  // Leaves the bus for a moment when a computer is back from standby and does not read from the reader any more.
+  UsbHostReturn usbHostReturn;
 
   // Per-device electrical/charge-inference USB check (fresh read; X3 = BQ27220
   // charge current over I2C, X4 = VBUS-driven level on GPIO20).
@@ -551,6 +555,14 @@ class HalGPIO {
   // polling: isUsbConnected() performs a fresh I2C read on X3.
   // A detach is held back until the raw reading has stayed absent for a moment (UsbLinkDebounce).
   bool isUsbConnectedCached() const { return usbLink.connected(); }
+
+  // HalPowerManager::lightSleep(), after every slice: a USB host got no answer meanwhile (UsbHostReturn).
+  void noteLightSleep() { usbHostReturn.noteSlept(); }
+
+  // The pull-up on D+ is what tells a USB host of a device, and light sleep leaves it on. Off and on again is a cable
+  // pulled and plugged in, to the host.
+  static void detachFromUsbHost();
+  static void attachToUsbHost();
 
   // Returns true once per edge (plug or unplug) since the last update()
   bool wasUsbStateChanged() const;

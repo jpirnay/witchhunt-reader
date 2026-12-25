@@ -463,6 +463,14 @@ What is known to be missing, and what graduating a board takes: [future work](..
   - T5S3: it polls a GT911 that keeps only its latest frame, so it still declines.
   - A sleeping chip answers nothing on USB, though its pull-up stays on. A host that holds the port open then resets
     the device and gives it up until it is plugged in again: close the port before a `CMD:LSLEEP` window.
+  - A computer in standby sends no USB frames, which most boards cannot tell from a pulled cable: they light-sleep.
+    When it comes back, Windows may have stopped reading the port, though the chip is awake and takes every command.
+    `UsbHostReturn` (`lib/hal/UsbHostReturn.h`) then takes the pull-up off for 50 ms, unless the host reads. On a build
+    without it, plug the cable in again, or on a dev build write `CMD:LSLEEP:1:20` although nothing answers, close the
+    port and wait 5 s. Do not run `esptool` on such a port: it still resets the chip into the ROM loader but gets no
+    answer, and the reader stays frozen until its next reset (Murphy M3, 2026-12-25).
+    Seen on the Murphy M3 and the X3 after standbys of 5 to 6 minutes with the port held open; one of 23 s did no harm.
+    With `UsbHostReturn` the Murphy left the bus 1 s after the computer woke, was back within a second, and answered.
 
 - A `platformio.local.ini` (gitignored, loaded through `extra_configs`) whose env builds on
   `${base.build_flags}` selects no device. `BoardConfig.h` then reports "no device selected" and
