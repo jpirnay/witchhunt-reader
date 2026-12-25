@@ -4,6 +4,7 @@
 #include <Logging.h>
 
 #include <algorithm>
+#include <string_view>
 
 namespace crosspoint {
 
@@ -33,6 +34,37 @@ bool isTransportFailure(int rc) {
   return rc == C::ERR_CONNECT || rc == C::ERR_SEND || rc == C::ERR_TIMEOUT || rc == C::ERR_TRUNCATED;
 }
 
+// Keeps the ETag of each response of http while it lives.
+class EtagWatch {
+ public:
+  explicit EtagWatch(SecureHttpClient& http) : http_(http) {
+    http_.setResponseHeaderSink([this](const std::string& name, const std::string& value) {
+      constexpr std::string_view ETAG = "etag";
+      const auto same = [](const char a, const char b) { return (a >= 'A' && a <= 'Z' ? a + ('a' - 'A') : a) == b; };
+      if (std::equal(name.begin(), name.end(), ETAG.begin(), ETAG.end(), same)) last_ = value;
+    });
+  }
+  ~EtagWatch() { http_.clearResponseHeaderSink(); }
+  EtagWatch(const EtagWatch&) = delete;
+  EtagWatch& operator=(const EtagWatch&) = delete;
+
+  // The last response's ETag, "" when it had none. Call forget() before a request, so that none is an earlier one's.
+  const std::string& last() const { return last_; }
+  void forget() { last_.clear(); }
+
+ private:
+  SecureHttpClient& http_;
+  std::string last_;
+};
+
+// Where a streamed file stopped: what chunkedGet() goes on from.
+struct DroppedStream {
+  size_t offset = 0;
+  size_t total = 0;
+  std::string etag;  // "" when the server sent none
+  EtagWatch& etags;
+};
+
 // Fetches url in Range requests, so that no response, and so no TLS record, is larger than a chunk
 // plus its headers (HttpRange.h has why and the sizing). Each request is sized from the largest free
 // block just before it, starting from firstLargest, which the caller measured, and never above the
@@ -44,8 +76,11 @@ bool isTransportFailure(int rc) {
 // (ResumableFetch.h, Justin Mitchell). Different here: every request is a bounded range on the same
 // kept-alive connection, the total comes from Content-Range, and chunks after the first go straight
 // to the URL the first one was redirected to (and back through url when that target starts refusing).
+//
+// dropped: the file was streamed until its connection broke, and this goes on from there. It then asks for all that is
+// missing in one request while whole TLS records fit, as the stream did (plain http has none).
 int chunkedGet(SecureHttpClient& http, const std::string& url, DownloadSink& sink, size_t firstLargest,
-               ChunkSession& session, LargestFreeBlockFn largestFreeBlock) {
+               ChunkSession& session, LargestFreeBlockFn largestFreeBlock, const DroppedStream* dropped = nullptr) {
   struct RequestModeGuard {
     C& client;
     ~RequestModeGuard() {
@@ -62,14 +97,20 @@ int chunkedGet(SecureHttpClient& http, const std::string& url, DownloadSink& sin
   const unsigned long startMs = millis();
   std::string target = url;
   bool targetRefreshed = false;  // target went back to url since the last chunk that arrived
-  size_t offset = 0;
-  bool totalKnown = false;
-  size_t total = 0;
+  size_t offset = dropped ? dropped->offset : 0;
+  bool totalKnown = dropped != nullptr;
+  size_t total = dropped ? dropped->total : 0;
   unsigned requests = 0;
   bool wholeBody = false;
   hr::ChunkSizer sizer(session.ceiling);
   hr::RetryBudget retries;
-  size_t chunkSize = sizer.next(firstLargest);
+  if (dropped) retries.reconnectAfterFailure(true, total);  // the reconnect the first request makes
+  const bool overTls = C::isHttps(http.lastUrl());          // where the stream came from, after redirects
+  auto nextSize = [&](const size_t largest) {
+    const size_t chunk = sizer.next(largest);
+    return dropped && offset < total && (!overTls || !hr::shouldChunk(largest)) ? total - offset : chunk;
+  };
+  size_t chunkSize = nextSize(firstLargest);
   size_t smallest = chunkSize;
   size_t largestUsed = chunkSize;
   bool outOfMemory = false;
@@ -80,7 +121,7 @@ int chunkedGet(SecureHttpClient& http, const std::string& url, DownloadSink& sin
       // The heap fragments as the download runs: size this request from the block there is now.
       const size_t largest = largestFreeBlock();
       const size_t previous = chunkSize;
-      chunkSize = sizer.next(largest);
+      chunkSize = nextSize(largest);
       if (chunkSize != previous) {
         LOG_DBG("HTTP", "chunk size %u -> %u B at %u B (largest free block %u B%s)", static_cast<unsigned>(previous),
                 static_cast<unsigned>(chunkSize), static_cast<unsigned>(offset), static_cast<unsigned>(largest),
@@ -118,8 +159,11 @@ int chunkedGet(SecureHttpClient& http, const std::string& url, DownloadSink& sin
         if (reply == hr::RangeReply::WholeBody) {
           if (!startWholeBody()) return false;
         } else if (reply == hr::RangeReply::Partial && http.lastContentRange().totalKnown) {
-          // A different size is a different version of the file: never splice it onto this one.
-          if (totalKnown && http.lastContentRange().total != total) {
+          // A different size is a different version of the file: never splice it onto this one. Nor one of the same
+          // size under another ETag.
+          const bool otherEtag = dropped && !dropped->etag.empty() && !dropped->etags.last().empty() &&
+                                 dropped->etags.last() != dropped->etag;
+          if ((totalKnown && http.lastContentRange().total != total) || otherEtag) {
             totalChanged = true;
             return false;
           }
@@ -138,6 +182,7 @@ int chunkedGet(SecureHttpClient& http, const std::string& url, DownloadSink& sin
       return true;
     };
 
+    if (dropped) dropped->etags.forget();
     const int rc = http.get(target, body, nullptr);
     ++requests;
     if (rewindFailed) {
@@ -236,6 +281,24 @@ int chunkedGet(SecureHttpClient& http, const std::string& url, DownloadSink& sin
   return 200;
 }
 
+// A file as one streamed body, and when its connection breaks, the rest of it from there. Only a file whose size the
+// server said can go on: without it nothing tells how much is missing. A server known to ignore Range would send the
+// whole file again, so it keeps its one attempt.
+// freeink-sdk's fetchResumable() (named above) goes on after a drop for every download, and so does this now.
+int streamFile(SecureHttpClient& http, const std::string& url, DownloadSink& sink, ChunkSession& session,
+               LargestFreeBlockFn largestFreeBlock) {
+  EtagWatch etags(http);
+  const int rc = streamGet(http, url, sink);
+  if (!isTransportFailure(rc) || session.rangeUnsupported) return rc;
+  // Nothing written also covers a request that never got an answer, whose status and length are an earlier one's.
+  if (sink.downloaded == 0 || http.lastStatus() != 200) return rc;
+  if (http.lastContentLength() < 0 || sink.downloaded >= static_cast<size_t>(http.lastContentLength())) return rc;
+  const DroppedStream dropped{sink.downloaded, static_cast<size_t>(http.lastContentLength()), etags.last(), etags};
+  LOG_INF("HTTP", "download dropped at %u of %u B (rc=%d): asking for the rest", static_cast<unsigned>(dropped.offset),
+          static_cast<unsigned>(dropped.total), rc);
+  return chunkedGet(http, url, sink, largestFreeBlock(), session, largestFreeBlock, &dropped);
+}
+
 }  // namespace
 
 int downloadToSink(SecureHttpClient& http, const std::string& url, DownloadSink& sink, ChunkSession& session,
@@ -243,7 +306,7 @@ int downloadToSink(SecureHttpClient& http, const std::string& url, DownloadSink&
   if (!sink.rewind) return streamGet(http, url, sink);
   if (!C::isHttps(url)) {
     LOG_DBG("HTTP", "download mode: streamed (plain http)");
-    return streamGet(http, url, sink);
+    return streamFile(http, url, sink, session, largestFreeBlock);
   }
   if (session.rangeUnsupported) {
     LOG_DBG("HTTP", "download mode: streamed (this server ignores Range)");
@@ -253,7 +316,7 @@ int downloadToSink(SecureHttpClient& http, const std::string& url, DownloadSink&
   const size_t largest = largestFreeBlock();
   if (!hr::shouldChunk(largest)) {
     LOG_DBG("HTTP", "download mode: streamed (largest free block %u B)", static_cast<unsigned>(largest));
-    return streamGet(http, url, sink);
+    return streamFile(http, url, sink, session, largestFreeBlock);
   }
   LOG_DBG("HTTP", "download mode: chunked %u B (largest free block %u B, ceiling %u B)",
           static_cast<unsigned>(hr::ChunkSizer(session.ceiling).next(largest)), static_cast<unsigned>(largest),

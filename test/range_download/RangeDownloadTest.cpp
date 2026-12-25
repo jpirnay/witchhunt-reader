@@ -483,4 +483,152 @@ TEST_F(Fixture, AnOutOfMemoryReadInAClosedDelimited206IsNotTheEnd) {
   EXPECT_LT(session.ceiling, hr::ChunkSizer().next(g_largest));  // and treated as out of memory
 }
 
+// A file that streams (plain http, or enough memory for whole TLS records) used to get one attempt: a connection that
+// dropped near the end of a book threw all of it away.
+TEST_F(Fixture, ADroppedStreamContinuesAfterTheBytesWritten) {
+  const std::string resource = makeResource(20000);
+  for (const char* url : {"https://raw.example/fonts/f.cpfont", "http://opds.example/book.epub"}) {
+    SCOPED_TRACE(url);
+    SetUp();
+    http.close();
+    rewinds = 0;
+    serve(resource);
+    g_largest = 64 * 1024;
+    FakeNet::faults()[0] = {8000, FakeReply::End::Close};
+
+    EXPECT_EQ(download(url), 200);
+    EXPECT_EQ(file, resource);
+    ASSERT_EQ(FakeNet::requests().size(), 2u);
+    EXPECT_EQ(rangeOf(0), "");
+    EXPECT_EQ(rangeOf(1), "bytes=8000-19999");  // the rest in one answer, not in chunks
+    EXPECT_EQ(rewinds, 0);
+    EXPECT_EQ(lastProgress, std::make_pair(resource.size(), resource.size()));
+  }
+}
+
+TEST_F(Fixture, AStreamThatDropsAgainAndAgainGoesOnWhileItMakesProgress) {
+  const std::string resource = makeResource(20000);
+  serve(resource);
+  for (size_t i = 0; i < 6; ++i) FakeNet::faults()[i] = {3000, FakeReply::End::Close};
+  EXPECT_EQ(download("http://opds.example/book.epub"), 200);
+  EXPECT_EQ(file, resource);
+  EXPECT_EQ(FakeNet::requests().size(), 7u);
+}
+
+TEST_F(Fixture, ADroppedStreamWhoseServerStallsEnds) {
+  const std::string resource = makeResource(20000);
+  serve(resource);
+  FakeNet::faults()[0] = {8000, FakeReply::End::Close};
+  for (size_t i = 1; i < 50; ++i) FakeNet::faults()[i] = {0, FakeReply::End::Close};
+  EXPECT_LT(download("http://opds.example/book.epub"), 0);
+  EXPECT_EQ(FakeNet::requests().size(), 2u + hr::MAX_STALLED_RETRIES);
+}
+
+TEST_F(Fixture, ADroppedStreamStartsOverOnceWhereRangeIsIgnored) {
+  const std::string resource = makeResource(20000);
+  serve(resource);
+  FakeNet::ignoreRangeFrom() = 0;
+  FakeNet::faults()[0] = {8000, FakeReply::End::Close};
+  EXPECT_EQ(download("http://opds.example/book.epub"), 200);
+  EXPECT_EQ(file, resource);
+  EXPECT_EQ(rewinds, 1);
+  EXPECT_EQ(FakeNet::requests().size(), 2u);
+  EXPECT_TRUE(session.rangeUnsupported);
+
+  // The next file of the session knows it: one attempt, as before.
+  FakeNet::faults()[2] = {8000, FakeReply::End::Close};
+  EXPECT_LT(download("http://opds.example/other.epub"), 0);
+  EXPECT_EQ(FakeNet::requests().size(), 3u);
+}
+
+TEST_F(Fixture, ADroppedStreamContinuesInChunksWhenMemoryHasBecomeTight) {
+  const std::string resource = makeResource(20000);
+  serve(resource);
+  g_largest = 64 * 1024;
+  FakeNet::faults()[0] = {8000, FakeReply::End::Close};
+  crosspoint::DownloadSink sink = fileSink();
+  const auto write = sink.write;
+  sink.write = [&write](const uint8_t* d, size_t n) {
+    g_largest = 16372;
+    return write(d, n);
+  };
+  EXPECT_EQ(crosspoint::downloadToSink(http, "https://raw.example/fonts/f.cpfont", sink, session, &fakeLargest), 200);
+  EXPECT_EQ(file, resource);
+  EXPECT_EQ(rangeOf(1), "bytes=8000-" + std::to_string(8000 + firstChunk() - 1));
+}
+
+// An http address that leads to an https one streams, whatever the memory. The rest of it is asked for in chunks.
+TEST_F(Fixture, ADroppedStreamIsMeasuredByTheAddressItCameFrom) {
+  const std::string resource = makeResource(20000);
+  const FakeReply redirect = fakeRedirectTo("https://cdn.example/signed");
+  FakeNet::replies().push_back(redirect);
+  FakeNet::replies().push_back(
+      {"HTTP/1.1 200 OK\r\nContent-Length: 20000\r\n\r\n" + resource.substr(0, 8000), FakeReply::End::Close});
+  FakeNet::replies().push_back(redirect);
+  serve(resource);
+  EXPECT_EQ(download("http://opds.example/book.epub"), 200);
+  EXPECT_EQ(file, resource);
+  EXPECT_EQ(rangeOf(3), "bytes=8000-" + std::to_string(8000 + firstChunk() - 1));
+}
+
+TEST_F(Fixture, ADroppedStreamIsNotContinuedWithAnotherVersionOfTheFile) {
+  const std::string oldVersion = makeResource(20000);
+  const auto dropped = [&](const std::string& etag) {
+    return FakeReply{
+        "HTTP/1.1 200 OK\r\nETag: " + etag + "\r\nContent-Length: 20000\r\n\r\n" + oldVersion.substr(0, 8000),
+        FakeReply::End::Close};
+  };
+  // Another size.
+  FakeNet::replies().push_back(dropped("\"one\""));
+  serve(makeResource(25000, 'b'));
+  EXPECT_EQ(download("http://opds.example/book.epub"), crosspoint::ERR_RESOURCE_CHANGED);
+  EXPECT_EQ(file, oldVersion.substr(0, 8000));
+
+  // The same size, which only the ETag tells apart.
+  const std::string rest = makeResource(20000, 'b').substr(8000);
+  const auto partial = [&](const std::string& etag) {
+    return FakeReply{"HTTP/1.1 206 Partial Content\r\netag: " + etag +
+                         "\r\nContent-Range: bytes 8000-19999/20000\r\nContent-Length: 12000\r\n\r\n" + rest,
+                     FakeReply::End::KeepOpen};
+  };
+  FakeNet::replies().push_back(dropped("\"one\""));
+  FakeNet::replies().push_back(partial("\"two\""));
+  EXPECT_EQ(download("http://opds.example/book.epub"), crosspoint::ERR_RESOURCE_CHANGED);
+  EXPECT_EQ(file, oldVersion.substr(0, 8000));
+
+  FakeNet::replies().push_back(dropped("\"one\""));
+  FakeNet::replies().push_back(partial("\"one\""));
+  EXPECT_EQ(download("http://opds.example/book.epub"), 200);
+  EXPECT_EQ(file.size(), 20000u);
+}
+
+// What cannot be continued gets the one attempt it always had.
+TEST_F(Fixture, ADropThatCannotBeContinuedFailsAtOnce) {
+  const std::string page = makeResource(500);
+  // An error page: its bytes are not the file's.
+  FakeNet::replies().push_back(
+      {"HTTP/1.1 404 Not Found\r\nContent-Length: 1000\r\n\r\n" + page, FakeReply::End::Close});
+  EXPECT_LT(download("http://opds.example/book.epub"), 0);
+  EXPECT_EQ(FakeNet::requests().size(), 1u);
+
+  // A body of unknown length: nothing says how much is missing, or that the rest is of the same file.
+  FakeNet::replies().push_back(
+      {"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1f4\r\n" + page, FakeReply::End::Close});
+  EXPECT_LT(download("http://opds.example/book.epub"), 0);
+  EXPECT_EQ(FakeNet::requests().size(), 2u);
+
+  // Nothing written yet.
+  FakeNet::replies().push_back({"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n", FakeReply::End::Close});
+  EXPECT_LT(download("http://opds.example/book.epub"), 0);
+  EXPECT_EQ(FakeNet::requests().size(), 3u);
+
+  // A transfer that is not a file.
+  serve(makeResource(20000));
+  FakeNet::faults()[3] = {8000, FakeReply::End::Close};
+  crosspoint::DownloadSink sink = fileSink();
+  sink.rewind = nullptr;
+  EXPECT_LT(crosspoint::downloadToSink(http, "http://opds.example/feed", sink, session, &fakeLargest), 0);
+  EXPECT_EQ(FakeNet::requests().size(), 4u);
+}
+
 }  // namespace
