@@ -474,7 +474,7 @@ bool definedEqual(const CssPropertyFlags& a, const CssPropertyFlags& b) {
          a.marginBottom == b.marginBottom && a.marginLeft == b.marginLeft && a.marginRight == b.marginRight &&
          a.paddingTop == b.paddingTop && a.paddingBottom == b.paddingBottom && a.paddingLeft == b.paddingLeft &&
          a.paddingRight == b.paddingRight && a.imageHeight == b.imageHeight && a.imageWidth == b.imageWidth &&
-         a.display == b.display && a.verticalAlign == b.verticalAlign && a.listStyleNone == b.listStyleNone &&
+         a.display == b.display && a.verticalAlign == b.verticalAlign && a.listStyle == b.listStyle &&
          a.pageBreakBefore == b.pageBreakBefore && a.pageBreakAfter == b.pageBreakAfter &&
          a.lineHeight == b.lineHeight && a.fontSizeMultiplier == b.fontSizeMultiplier && a.cssFloat == b.cssFloat &&
          a.smallCaps == b.smallCaps && a.colorTransparent == b.colorTransparent && a.opacityZero == b.opacityZero &&
@@ -486,16 +486,16 @@ bool stylesEqual(const CssStyle& a, const CssStyle& b) {
   return a.textAlign == b.textAlign && a.fontStyle == b.fontStyle && a.fontWeight == b.fontWeight &&
          a.textDecoration == b.textDecoration && a.display == b.display && a.verticalAlign == b.verticalAlign &&
          a.verticalAlignShift == b.verticalAlignShift && a.verticalAlignPercent == b.verticalAlignPercent &&
-         a.listStyleNone == b.listStyleNone && a.pageBreakBefore == b.pageBreakBefore &&
-         a.pageBreakAfter == b.pageBreakAfter && a.cssFloat == b.cssFloat && a.smallCaps == b.smallCaps &&
-         a.lineHeightEm == b.lineHeightEm && a.fontSizeMultiplier == b.fontSizeMultiplier &&
-         a.fontSizeRootRelative == b.fontSizeRootRelative && len(a.textIndent) == len(b.textIndent) &&
-         len(a.marginTop) == len(b.marginTop) && len(a.marginBottom) == len(b.marginBottom) &&
-         len(a.marginLeft) == len(b.marginLeft) && len(a.marginRight) == len(b.marginRight) &&
-         len(a.paddingTop) == len(b.paddingTop) && len(a.paddingBottom) == len(b.paddingBottom) &&
-         len(a.paddingLeft) == len(b.paddingLeft) && len(a.paddingRight) == len(b.paddingRight) &&
-         len(a.imageHeight) == len(b.imageHeight) && len(a.imageWidth) == len(b.imageWidth) &&
-         a.fontFamily == b.fontFamily && a.colorTransparent == b.colorTransparent && a.opacityZero == b.opacityZero &&
+         a.listStyle == b.listStyle && a.pageBreakBefore == b.pageBreakBefore && a.pageBreakAfter == b.pageBreakAfter &&
+         a.cssFloat == b.cssFloat && a.smallCaps == b.smallCaps && a.lineHeightEm == b.lineHeightEm &&
+         a.fontSizeMultiplier == b.fontSizeMultiplier && a.fontSizeRootRelative == b.fontSizeRootRelative &&
+         len(a.textIndent) == len(b.textIndent) && len(a.marginTop) == len(b.marginTop) &&
+         len(a.marginBottom) == len(b.marginBottom) && len(a.marginLeft) == len(b.marginLeft) &&
+         len(a.marginRight) == len(b.marginRight) && len(a.paddingTop) == len(b.paddingTop) &&
+         len(a.paddingBottom) == len(b.paddingBottom) && len(a.paddingLeft) == len(b.paddingLeft) &&
+         len(a.paddingRight) == len(b.paddingRight) && len(a.imageHeight) == len(b.imageHeight) &&
+         len(a.imageWidth) == len(b.imageWidth) && a.fontFamily == b.fontFamily &&
+         a.colorTransparent == b.colorTransparent && a.opacityZero == b.opacityZero &&
          a.visibilityHidden == b.visibilityHidden && a.writingMode == b.writingMode &&
          a.textOrientation == b.textOrientation && a.textCombine == b.textCombine && a.direction == b.direction &&
          a.unicodeBidi == b.unicodeBidi && a.textEmphasis == b.textEmphasis && a.whiteSpace == b.whiteSpace &&
@@ -930,6 +930,12 @@ TEST(CssParserCache, ListStyleAndPageBreaksSurviveDiskCache) {
 
   const std::string css =
       ".plainlist { list-style-type: none }\n"
+      ".l1 { list-style-type: decimal }\n"
+      ".l2 { list-style-type: lower-alpha }\n"
+      ".l3 { list-style-type: upper-alpha }\n"
+      ".l4 { list-style-type: lower-roman }\n"
+      ".l5 { list-style: upper-roman inside; vertical-align: 2px }\n"
+      ".l6 { list-style-type: disc }\n"
       ".chapter { page-break-before: always }\n"
       ".part { page-break-after: always }\n"
       ".plain { text-align: center }\n";
@@ -942,8 +948,15 @@ TEST(CssParserCache, ListStyleAndPageBreaksSurviveDiskCache) {
   ASSERT_TRUE(parser.loadFromCache());
 
   const CssStyle plainlist = parser.resolveStyle("ul", "plainlist");
-  EXPECT_TRUE(plainlist.hasListStyleNone());
-  EXPECT_TRUE(plainlist.listStyleNone);
+  EXPECT_TRUE(plainlist.hasListStyle());
+  EXPECT_EQ(plainlist.listStyle, CssListStyle::None);
+  EXPECT_EQ(parser.resolveStyle("ol", "l1").listStyle, CssListStyle::Decimal);
+  EXPECT_EQ(parser.resolveStyle("ol", "l2").listStyle, CssListStyle::LowerAlpha);
+  EXPECT_EQ(parser.resolveStyle("ol", "l3").listStyle, CssListStyle::UpperAlpha);
+  EXPECT_EQ(parser.resolveStyle("ol", "l4").listStyle, CssListStyle::LowerRoman);
+  EXPECT_EQ(parser.resolveStyle("ol", "l5").listStyle, CssListStyle::UpperRoman);
+  EXPECT_TRUE(parser.resolveStyle("ol", "l6").hasListStyle());
+  EXPECT_EQ(parser.resolveStyle("ol", "l6").listStyle, CssListStyle::Disc);
 
   const CssStyle chapter = parser.resolveStyle("div", "chapter");
   EXPECT_TRUE(chapter.hasPageBreakBefore());
@@ -956,7 +969,7 @@ TEST(CssParserCache, ListStyleAndPageBreaksSurviveDiskCache) {
   EXPECT_FALSE(part.pageBreakBefore);
 
   const CssStyle plain = parser.resolveStyle("p", "plain");
-  EXPECT_FALSE(plain.hasListStyleNone());
+  EXPECT_FALSE(plain.hasListStyle());
   EXPECT_FALSE(plain.hasPageBreakBefore());
   EXPECT_FALSE(plain.hasPageBreakAfter());
 
