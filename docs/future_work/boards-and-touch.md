@@ -221,6 +221,17 @@ second commit (arm `BoardConfig::ACTIVE.usbDetect` as a level wake, disarm after
 after wake, goes against that. crosspoint-reader #3082 (open), Brian Pugh (@BrianPugh); its author had
 no X4.
 
+## USB after a computer's standby: what `UsbHostReturn` leaves open
+
+Status: a reader reconnects by itself when a computer is back from standby (`lib/hal/UsbHostReturn.h`). Left:
+
+- **One reconnect too many.** A reader that was at a computer since its start, was unplugged and slept, reconnects once
+  at its next plug: the port appears, goes after 1 s and comes back. Idea, unproven: do not leave the bus if the host
+  has reset it since its frames came back, because then it is enumerating the reader anew.
+- **The `slim` build.** It never calls `Serial.begin()`, which restores the pull-up at every start in the other builds.
+  A restart inside the 50 ms off the bus would leave it off until the next deep sleep. Next: call
+  `HalGPIO::attachToUsbHost()` early in `setup()` there. `slim` is in no release.
+
 ## Symbolized crash traces (CrossPoint #4477, closed)
 
 Open: `/crash_report.txt` (written at the boot after a captured panic, `HalSystem::checkPanic()`) holds the stack as

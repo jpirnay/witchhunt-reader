@@ -11,7 +11,9 @@
 //
 // So once frames are back after the chip slept, and nobody has read from it for kSettleMs, the pull-up goes off for
 // kDetachedMs. A host that reads has a working link and is left alone. So is the first host since boot: it is
-// enumerating the reader at that moment, not remembering it.
+// enumerating the reader at that moment, not remembering it. A later plug into a computer is the same case, but the
+// chip cannot tell it from a return: after a sleep each one costs a reconnect, a second after the port appears, unless
+// a program reads by then.
 class UsbHostReturn {
  public:
   enum class Step : uint8_t { None, Detach, Attach };
