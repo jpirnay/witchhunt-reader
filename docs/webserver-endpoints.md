@@ -659,26 +659,25 @@ curl http://crosspoint.local/api/settings
 | `name`, `category`, `subcategory`, `submenu` | string | Labels in the device language; the last two may be empty |
 | `type`                     | string | `toggle`, `enum`, `value` or `string`                             |
 | `value`                    | number or string | Current value. Toggles are `0` or `1`; enums are an index into `options` |
-| `options`                  | array  | `enum` only: option labels. For `fontFamily` and `txtFontFamily` this includes the families found on the SD card |
+| `options`                  | array  | `enum` only: option labels. For `fontFamily` this includes the families found on the SD card |
 | `min`, `max`, `step`       | number | `value` only: allowed range                                       |
 | `obfuscated`, `isSet`      | bool   | `string` only, for credentials: `value` is always `""`; `isSet` says whether one is stored |
 
 Actions without a key are not listed.
 
-`fontSize` and `txtFontSize` list the sizes the selected family offers, read when the
-request is served (`SettingInfo::withDynamicOptions`). Their `value` is the position of the
-stored size in that list, or of the closest one when the family does not offer it. The
-settings file stores the point size itself under the same keys; only this API deals in
-positions.
+`fontSize` lists the sizes the selected family offers, read when the request is served
+(`SettingInfo::withDynamicOptions`). Its `value` is the position of the stored size in that
+list, or of the closest one when the family does not offer it. The settings file stores the
+point size itself under the same key; only this API deals in positions.
 
 ### POST `/api/settings` - Change Settings
 
 Applies the keys present in a JSON body and saves. Unknown keys, keys for settings this
 board does not offer, and out-of-range values are skipped silently.
 
-`fontFamily` and `txtFontFamily` are applied after every other key. A `fontSize` or
-`txtFontSize` in the same body is therefore read against the sizes of the family that was
-selected before the request, which is the list the page was showing. After saving a family
+`fontFamily` is applied after every other key. A `fontSize` in the same body is therefore
+read against the sizes of the family that was selected before the request, which is the list
+the page was showing. After saving a family
 change the Settings page fetches `/api/settings` again, because the size lists follow the family.
 
 ```bash

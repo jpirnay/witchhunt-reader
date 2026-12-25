@@ -329,20 +329,8 @@ inline void buildSettings(const RowSink& emit) {
            "textDarkness", StrId::STR_CAT_READER)
            .withSubmenu(StrId::STR_MENU_READER_FONT)
            .withSelectorActivity());
-  // TXT/MD font submenu — same dynamic structure as EPUB, includes SD card fonts.
-  emit(SettingInfo::DynamicEnum(StrId::STR_TXT_FONT_FAMILY, {StrId::STR_SERIF, StrId::STR_NOTO_SANS},
-                                txtFontFamilyDynamicGetter, txtFontFamilyDynamicSetter, "txtFontFamily",
-                                StrId::STR_CAT_READER)
-           .withSubmenu(StrId::STR_MENU_TXT_FONT)
-           .withSelectorActivity());
-  emit(SettingInfo::DynamicEnum(StrId::STR_TXT_FONT_SIZE, {}, txtFontSizeDynamicGetter, txtFontSizeDynamicSetter,
-                                "txtFontSize", StrId::STR_CAT_READER)
-           .persisting(&CrossPointSettings::txtFontPointSize, "txtFontSize", CrossPointSettings::MAX_FONT_POINT_SIZE)
-           .withDynamicOptions(txtFontSizeOptionCount, txtFontSizeOptionLabel)
-           .withSubmenu(StrId::STR_MENU_TXT_FONT)
-           .withSelectorActivity());
   // The rest of the font section, still under its heading: no subcategory of its own. On the device Font Manager
-  // goes in above it (SettingsActivity::onEnter, at the first row past the font submenus).
+  // goes in above it (SettingsActivity::onEnter, at the first row past the font submenu).
   //
   // A book's embedded fonts (BookFonts), in the order of CrossPointSettings::PUBLISHER_FONTS: Stage A's toggle stored
   // 0/1, which stay Off and Body Text. The setting follows crosspoint-reader PR #3934 (Justin Mitchell), reworked for
