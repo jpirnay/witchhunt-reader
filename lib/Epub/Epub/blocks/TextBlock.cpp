@@ -1127,9 +1127,9 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     }
   }
 
-  // The frames around inline code, as MdReaderActivity::drawSpanAt draws them: from kFrameTop px under the top of the
-  // run's tallest word to kFrameBelow px into the next line, above its tallest glyphs. In the black-and-white pass
-  // alone, as a PageBox is drawn, and not in the font cache's scan, which is no drawing.
+  // The frames around inline code: from kFrameTop px under the top of the run's tallest word to kFrameBelow px into the
+  // next line, above its tallest glyphs. In the black-and-white pass alone, as a PageBox is drawn, and not in the font
+  // cache's scan, which is no drawing.
   constexpr int kFrameTop = 3;
   constexpr int kFrameBelow = 2;
   constexpr int kFrameRadius = 4;

@@ -20,7 +20,7 @@ namespace ReaderUtils {
 
 constexpr unsigned long GO_HOME_MS = 1000;
 
-// The percent byte a book of pages (TXT, Markdown, XTC) appends to progress.bin, so the home screen can render a
+// The percent byte a book of pages (XTC) appends to progress.bin, so the home screen can render a
 // per-book badge without re-loading the document: 100 on the last page only (BookEnd::pagesPercent), as EPUB.
 inline uint8_t pageProgressPercentByte(int currentPage, int totalPages) {
   return static_cast<uint8_t>(BookEnd::pagesPercent(currentPage, totalPages));

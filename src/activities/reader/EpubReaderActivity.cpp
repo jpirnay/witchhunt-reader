@@ -912,7 +912,7 @@ void EpubReaderActivity::onExit() {
 
   // Leave the panel a clean baseline for whatever screen comes next.
   //
-  // Every other reader (Txt, Md, Xtc, the BMP viewer) has always done this; the
+  // Every other reader (Xtc, the BMP viewer) has always done this; the
   // EPUB reader did not, and got away with it because the two-push AA ended by
   // reseeding the differential baseline (cleanupGrayscaleWithPreviousBuffer).
   // The single push deliberately does no such cleanup — the panel canvas holding

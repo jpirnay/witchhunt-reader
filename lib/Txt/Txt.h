@@ -19,7 +19,6 @@ class Txt {
   [[nodiscard]] const std::string& getPath() const { return filepath; }
   [[nodiscard]] const std::string& getCachePath() const { return cachePath; }
   [[nodiscard]] std::string getTitle() const;
-  [[nodiscard]] size_t getFileSize() const { return fileSize; }
 
   void setupCacheDir() const;
 
@@ -38,7 +37,4 @@ class Txt {
   [[nodiscard]] std::string getThumbBmpPath(int width, int height) const;
   [[nodiscard]] bool generateThumbBmp(int height) const;
   [[nodiscard]] bool generateThumbBmp(int width, int height) const;
-
-  // Read content from file
-  [[nodiscard]] bool readContent(uint8_t* buffer, size_t offset, size_t length) const;
 };

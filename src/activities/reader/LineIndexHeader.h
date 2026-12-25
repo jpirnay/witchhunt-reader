@@ -6,9 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 
-// Header of a line-offset index file (`index.bin`), shared by the writer and by the sleep screen, which
-// reads the page count without opening the reader. The count sits at PAGE_COUNT_OFFSET, not at the
-// round number the sleep screen once assumed.
+// Header of `index.bin`, the page offsets the readers of TXT and Markdown files kept until those files became books of
+// the EPUB reader. TxtStateMigration finds an old reading place by it. The firmware writes none any more: write() is
+// for the tests.
 namespace LineIndexHeader {
 
 constexpr uint32_t TXT_MAGIC = 0x54585449;  // "TXTI"
