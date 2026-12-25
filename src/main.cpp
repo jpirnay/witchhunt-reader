@@ -9,6 +9,7 @@
 #include <Epub/CjkLineBreak.h>
 #include <Epub/Section.h>
 #include <Epub/WordShapeCache.h>
+#include <FirmwareFiles.h>
 #include <FlashArea.h>
 #include <FontCacheManager.h>
 #include <FontDecompressor.h>
@@ -47,6 +48,7 @@
 #include <iterator>
 
 #include "BleRadio.h"
+#include "BookCacheReset.h"
 #include "BootDiagnostics.h"
 #include "ButtonActionCaps.h"
 #include "ButtonEventManager.h"
@@ -2112,6 +2114,11 @@ void setup() {
           APP_STATE.showBootScreen ? 1 : 0);
 
   HalSystem::checkPanic();
+  // A changed .txt is told by its size and time stamp, and without a set clock every file gets the same stamp
+  // (HalStorage::begin()): a new report as long as the last one would open with that one's laid-out text.
+  if (HalSystem::isRebootFromPanic()) {
+    clearBookCacheIfNeeded(std::string(FirmwareFiles::CRASH_REPORT_PATH), BookCache::Keep::ReadingState);
+  }
   HalSystem::clearPanic();  // TODO: move this to an activity when we have one to display the panic info
   // Resolve the setting to a real table index once, here, rather than leaving the "never
   // chosen" sentinel in the field for the rest of the session. activeIndex() is what performs
