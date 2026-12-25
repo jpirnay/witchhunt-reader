@@ -319,9 +319,8 @@ class ChapterHtmlSlimParser final : public Print {
   void seatBoxesOnNewPage();
   // The x of a picture placed as a block, `width` wide: centred on the page, or in the innermost open box.
   [[nodiscard]] int16_t blockPictureX(int width) const;
-  // Emphasis that holds to an element's end whatever the CSS inside it says: a heading's bold, a picture's alt text in
-  // italic, the line of a <u>, an <s> or a link. The rest is on inlineStyleStack, where an element inside sets it back.
-  int boldUntilDepth = INT_MAX;
+  // Emphasis that holds to an element's end whatever the CSS inside it says: a picture's alt text in italic, the line
+  // of a <u>, an <s> or a link. The rest is on inlineStyleStack, where an element inside sets it back.
   int italicUntilDepth = INT_MAX;
   int underlineUntilDepth = INT_MAX;
   int strikethroughUntilDepth = INT_MAX;
@@ -1394,7 +1393,8 @@ class ChapterHtmlSlimParser final : public Print {
   bool applyCssFontFamilyToEntry(StyleStackEntry& entry, const CssStyle& cssStyle) const;
   // A block's (or heading's) own emphasis, pushed at its depth so the blocks nested inside it
   // inherit it and its end tag pops it. Nothing is pushed for a block that sets none.
-  void pushBlockStyleEntry(const CssStyle& cssStyle);
+  // `boldByItself`: the tag is bold without any CSS, as a heading's is; the element's own font-weight goes over it.
+  void pushBlockStyleEntry(const CssStyle& cssStyle, bool boldByItself = false);
   // Notes the family of a word going into currentTextBlock (see fontFamilies_).
   void noteWordFamily();
   void initializeFontSizeBaseline();

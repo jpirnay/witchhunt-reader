@@ -911,13 +911,14 @@ void ChapterHtmlSlimParser::applyCssTextCombineToEntry(StyleStackEntry& entry, c
 // style="font-style:normal">. On the stack, in document order, both inherit and override as in
 // CSS. Based on crosspoint-reader PR #3891 (Justin Mitchell, @itsthisjustin), whose
 // pushBlockTextStyleEntry does the same for every block.
-void ChapterHtmlSlimParser::pushBlockStyleEntry(const CssStyle& cssStyle) {
+void ChapterHtmlSlimParser::pushBlockStyleEntry(const CssStyle& cssStyle, const bool boldByItself) {
   StyleStackEntry entry;
   entry.depth = depth;
+  entry.hasBold = entry.bold = boldByItself && !cssStyle.inheritsFontWeight();
   // text-combine-upright only down a column: on a horizontal page it changes nothing, not even the stack.
-  if (!applyCssFontFamilyToEntry(entry, cssStyle) && !cssStyle.hasFontWeight() && !cssStyle.hasFontStyle() &&
-      !cssStyle.hasTextDecoration() && !cssStyle.hasSmallCaps() && !cssStyle.hasTextEmphasis() &&
-      !(vertical_ && cssStyle.hasTextCombine())) {
+  if (!applyCssFontFamilyToEntry(entry, cssStyle) && !entry.hasBold && !cssStyle.hasFontWeight() &&
+      !cssStyle.hasFontStyle() && !cssStyle.hasTextDecoration() && !cssStyle.hasSmallCaps() &&
+      !cssStyle.hasTextEmphasis() && !(vertical_ && cssStyle.hasTextCombine())) {
     return;
   }
   applyCssEmphasisToEntry(entry, cssStyle);
@@ -1475,7 +1476,7 @@ bool ChapterHtmlSlimParser::flushPartWordBuffer() {
   const PinnedPlacement atWord(*this, partWordVisibleOffset_);
 
   // Determine font style from depth-based tracking and CSS effective style
-  const bool isBold = boldUntilDepth < depth || effectiveBold;
+  const bool isBold = effectiveBold;
   const bool isItalic = italicUntilDepth < depth || effectiveItalic;
   const bool isUnderline = underlineUntilDepth < depth || effectiveUnderline;
   const bool isStrikethrough = strikethroughUntilDepth < depth || effectiveStrikethrough;
@@ -2732,7 +2733,7 @@ void ChapterHtmlSlimParser::startDropCap(const CssStyle& cssStyle, const bool fi
 
   // Inherited bold/italic, overridden by the span's own CSS (drop-cap classes commonly
   // reset font-style: normal inside an italic first phrase).
-  bool isBold = boldUntilDepth < depth || effectiveBold;
+  bool isBold = effectiveBold;
   bool isItalic = italicUntilDepth < depth || effectiveItalic;
   if (cssStyle.hasFontWeight()) isBold = cssStyle.fontWeight == CssFontWeight::Bold;
   if (cssStyle.hasFontStyle()) isItalic = cssStyle.fontStyle == CssFontStyle::Italic;
@@ -4430,7 +4431,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   }
 
   if (matches(name, HEADER_TAGS, NUM_HEADER_TAGS)) {
-    self->pushBlockStyleEntry(cssStyle);
+    self->pushBlockStyleEntry(cssStyle, /*boldByItself=*/true);
     self->currentBlockSizeFromRoot_ = cssStyle.hasFontSizeMultiplier() && cssStyle.fontSizeRootRelative;
     auto headerBlockStyle =
         BlockStyle::fromCssStyle(cssStyle, emSize, CssTextAlign::Center, self->viewportWidth, self->cssViewport());
@@ -4466,7 +4467,6 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->holdBottomSpacing(headerBlockStyle, isFloated);
     self->startNewTextBlock(headerBlockStyle);
     self->currentBlockOwnerDepth_ = self->depth;
-    self->boldUntilDepth = std::min(self->boldUntilDepth, self->depth);
     self->updateEffectiveInlineStyle();
   } else if (matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS)) {
     if (isZeroHeightSpacerParagraph(name, styleAttr)) {
@@ -4641,8 +4641,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     // What the tag does by itself, then its own CSS over it.
     StyleStackEntry entry;
     entry.depth = self->depth;  // Track depth for matching pop
-    entry.hasBold = entry.bold = matches(name, BOLD_TAGS, NUM_BOLD_TAGS);
-    entry.hasItalic = entry.italic = matches(name, ITALIC_TAGS, NUM_ITALIC_TAGS);
+    entry.hasBold = entry.bold = matches(name, BOLD_TAGS, NUM_BOLD_TAGS) && !cssStyle.inheritsFontWeight();
+    entry.hasItalic = entry.italic = matches(name, ITALIC_TAGS, NUM_ITALIC_TAGS) && !cssStyle.inheritsFontStyle();
     entry.hasUnderline = entry.underline = matches(name, UNDERLINE_TAGS, NUM_UNDERLINE_TAGS);
     entry.hasStrikethrough = entry.strikethrough = matches(name, STRIKETHROUGH_TAGS, NUM_STRIKETHROUGH_TAGS);
     entry.hasSup = entry.sup = strcmp(name, "sup") == 0;
@@ -5222,13 +5222,11 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   // Note: depth hasn't been decremented yet, so we check against (depth - 1)
   const bool willPopStyleStack =
       !self->inlineStyleStack.empty() && self->inlineStyleStack.back().depth == self->depth - 1;
-  const bool willClearBold = self->boldUntilDepth == self->depth - 1;
   const bool willClearItalic = self->italicUntilDepth == self->depth - 1;
   const bool willClearUnderline = self->underlineUntilDepth == self->depth - 1;
   const bool willClearStrikethrough = self->strikethroughUntilDepth == self->depth - 1;
 
-  const bool styleWillChange =
-      willPopStyleStack || willClearBold || willClearItalic || willClearUnderline || willClearStrikethrough;
+  const bool styleWillChange = willPopStyleStack || willClearItalic || willClearUnderline || willClearStrikethrough;
 
   if (self->currentTable && self->currentTable->depth > 1 && strcmp(name, "table") == 0) {
     // The inner table's last word goes out with it. What the cell it sat in holds after it is
@@ -5462,11 +5460,6 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
     self->nextWordContinues = false;
     // The block a caption drained holds the table's direction: what follows the table takes the one around it.
     self->clearSpentBlockDirection(self->depth);
-  }
-
-  // Leaving bold tag
-  if (self->boldUntilDepth == self->depth) {
-    self->boldUntilDepth = INT_MAX;
   }
 
   // Leaving italic tag

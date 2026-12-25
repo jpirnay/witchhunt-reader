@@ -46,6 +46,7 @@ constexpr const char* kCss =
     ".sc { font-variant: small-caps; }\n.light { font-weight: normal; }\n.heavy { font-weight: bold; }\n"
     ".upright { font-style: normal; }\n.slanted { font-style: italic; }\n.plain { text-decoration: none; }\n"
     ".struck { text-decoration: line-through; }\n.raised { vertical-align: super; }\n"
+    ".inh { font-weight: inherit; font-style: inherit; }\n"
     ".reset { vertical-align: baseline; }\n";
 
 struct InlineTagStyleFixture : testing::Test {
@@ -155,6 +156,34 @@ TEST_F(InlineTagStyleFixture, AnElementInsideATagCanSetItBack) {
   EXPECT_EQ(s.at("seven"), kItalic);
   EXPECT_EQ(s.at("eight"), kBold);
   EXPECT_EQ(s.at("nine"), kItalic);
+}
+
+TEST_F(InlineTagStyleFixture, AnElementInsideAHeadingCanSetItsWeight) {
+  const auto s = styles(
+      "<h1>one <span class=\"light\">two</span> <i>three</i> <b>four</b></h1>"
+      "<h1 class=\"light\">five <b>six</b> <i>seven</i> <span class=\"heavy\">eight</span></h1><p>nine</p>");
+  EXPECT_EQ(s.at("one"), kBold);
+  EXPECT_EQ(s.at("two"), kRegular);
+  EXPECT_EQ(s.at("three"), kBold | kItalic);
+  EXPECT_EQ(s.at("four"), kBold);
+  EXPECT_EQ(s.at("five"), kRegular);
+  EXPECT_EQ(s.at("six"), kBold);
+  EXPECT_EQ(s.at("seven"), kItalic);
+  EXPECT_EQ(s.at("eight"), kBold);
+  EXPECT_EQ(s.at("nine"), kRegular);
+}
+
+// `inherit` asks for what is around the element instead of what the tag does by itself.
+TEST_F(InlineTagStyleFixture, InheritTakesTheTagsOwnWeightAndStyleOff) {
+  const auto s = styles(
+      "<p>one <b class=\"inh\">two</b> <em class=\"inh\">three</em> <b>four <i class=\"inh\">five</i></b> "
+      "<i>six <strong class=\"inh\">seven</strong></i></p>");
+  EXPECT_EQ(s.at("two"), kRegular);
+  EXPECT_EQ(s.at("three"), kRegular);
+  EXPECT_EQ(s.at("four"), kBold);
+  EXPECT_EQ(s.at("five"), kBold);
+  EXPECT_EQ(s.at("six"), kItalic);
+  EXPECT_EQ(s.at("seven"), kItalic);
 }
 
 TEST_F(InlineTagStyleFixture, OnlyTheElementItselfTakesItsLineOff) {
