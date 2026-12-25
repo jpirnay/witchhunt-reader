@@ -146,6 +146,9 @@ class Bitmap {
     const long need = static_cast<long>(bfOffBits) + static_cast<long>(rowBytes) * static_cast<long>(height);
     return static_cast<long>(file.size()) >= need;
   }
+  // The same of the file at `path`: there, readable, and not cut short. What a cover cache asks before it calls a file
+  // made: that it exists says nothing about how far its writing got.
+  static bool isWholeFile(const char* module, const std::string& path);
 
  private:
   static uint16_t readLE16(FsFile& f);
