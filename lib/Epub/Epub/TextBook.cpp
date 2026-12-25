@@ -56,7 +56,7 @@ class IndexSink final : public TextScanSink {
       return true;
     }
     flush();
-    last_ = {spine.begin, spine.end, spine.state};
+    last_ = spine;
     pending_ = true;
     return true;
   }
@@ -292,7 +292,7 @@ bool TextBook::SpineWriter::begin(const TextBook& book, const Range& range, Prin
     LOG_ERR("TXS", "Cannot read %s at %u", book.path_.c_str(), static_cast<unsigned>(range.begin));
     return false;
   }
-  writer_ = book.format_.makeWriter(range.state, book.formatByte_, out);
+  writer_ = book.format_.makeWriter(range, book.formatByte_, out);
   if (!writer_) {
     LOG_ERR("TXS", "OOM: the HTML writer");
     return false;
@@ -301,7 +301,7 @@ bool TextBook::SpineWriter::begin(const TextBook& book, const Range& range, Prin
   return true;
 }
 
-bool TextBook::SpineWriter::read(uint8_t* buffer, const size_t size, bool* done) {
+bool TextBook::SpineWriter::step(uint8_t* buffer, const size_t size, bool* done) {
   if (left_ > 0) {
     const int got = file_.read(buffer, std::min<size_t>(size, left_));
     if (got <= 0) {
@@ -312,11 +312,7 @@ bool TextBook::SpineWriter::read(uint8_t* buffer, const size_t size, bool* done)
     if (!writer_->feed(buffer, static_cast<size_t>(got))) return false;
   }
   *done = left_ == 0;
-  return true;
-}
-
-bool TextBook::SpineWriter::step(uint8_t* buffer, const size_t size, bool* done) {
-  return read(buffer, size, done) && (!*done || writer_->finish());
+  return !*done || writer_->finish();
 }
 
 bool TextBook::itemSize(const std::string& href, size_t* size) {
@@ -352,7 +348,7 @@ bool TextBook::visibleBytes(const Range& range, uint32_t* out) const {
   SpineWriter writer;
   if (!buffer || !writer.begin(*this, range, nowhere)) return false;
   for (bool done = false; !done;) {
-    if (!writer.read(buffer.get(), kReadBytes, &done)) return false;
+    if (!writer.step(buffer.get(), kReadBytes, &done)) return false;
     HalSystem::feedWatchdog();
   }
   *out = writer.visibleBytes();

@@ -78,6 +78,7 @@ class TextHtmlWriter {
   // The range ends here. False when writing failed: the document is then cut short.
   virtual bool finish() = 0;
   // Where the text after the bytes fed so far starts in the document, counted as VisibleText.h counts: feed the range
-  // up to an offset in the file to learn the offset in the chapter's text. Never goes back.
+  // up to an offset in the file and finish() to learn the offset in the chapter's text. Before finish(), what a format
+  // still holds back is not in it. Never goes back.
   [[nodiscard]] virtual uint32_t visibleBytes() const = 0;
 };

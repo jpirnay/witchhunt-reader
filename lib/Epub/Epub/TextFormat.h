@@ -17,8 +17,8 @@ struct TextFormat {
   uint32_t version;
   // This and makeWriter() give null when memory is short.
   std::unique_ptr<TextScan> (*makeScan)(TextScanSink& sink);
-  // For a range that starts in `state` (TextSpine), of a file whose scan gave `formatByte` (TextScanResult).
-  std::unique_ptr<TextHtmlWriter> (*makeWriter)(uint16_t state, uint8_t formatByte, Print& out);
+  // For a range of a file whose scan gave `formatByte` (TextScanResult).
+  std::unique_ptr<TextHtmlWriter> (*makeWriter)(const TextSpine& range, uint8_t formatByte, Print& out);
 
   // Null for a book that is no text file.
   static const TextFormat* of(BookFormat format);

@@ -1,17 +1,14 @@
 #pragma once
 
-#include <cstdint>
+#include <TextSource.h>
+
 #include <string>
 #include <string_view>
 
 namespace txt_source {
 
-// A TXT's spine item: its bytes in the file. Its href says all of it, so book.bin keeps its format.
-struct Range {
-  uint32_t begin = 0;
-  uint32_t end = 0;
-  uint16_t state = 0;  // TextSpine::state
-};
+// The spine item of a text book. Its href says all of it, so book.bin keeps its format.
+using Range = TextSpine;
 
 // "txt/<begin>-<end>.html", with an h before the dot where it is titled (kTxtTitled).
 std::string hrefOf(const Range& range);

@@ -46,10 +46,9 @@ class TextBook {
     bool begin(const TextBook& book, const txt_source::Range& range, Print& out);
     // Reads up to `size` bytes of the text into `buffer` and writes what they make. False on an error; logged.
     bool step(uint8_t* buffer, size_t size, bool* done);
-    // step() without the end of the document, for the count alone.
-    bool read(uint8_t* buffer, size_t size, bool* done);
     // Bytes of the text read so far.
     [[nodiscard]] uint32_t bytesRead() const { return bytes_ - left_; }
+    // Of the whole range once step() is done.
     [[nodiscard]] uint32_t visibleBytes() const { return writer_ ? writer_->visibleBytes() : 0; }
 
    private:
