@@ -33,7 +33,7 @@ class BookCacheReset : public ::testing::Test {
     Storage.put(path, "book bytes");
     const std::string dir = BookRelocation::cacheDirFor(path);
     Storage.putFolder(dir);
-    for (const char* name : {"progress.bin", "bookmarks.bin", "index.bin", "cover.bmp", "thumb_240.bmp"}) {
+    for (const char* name : {"progress.bin", "bookmarks.bin", "book.bin", "cover.bmp", "thumb_240.bmp"}) {
       Storage.put(dir + "/" + name, name);
     }
     return dir;
@@ -60,7 +60,7 @@ TEST_F(BookCacheReset, KeepingTheReadingStateKeepsPositionAndBookmarks) {
     clearBookCacheIfNeeded(std::string(path), BookCache::Keep::ReadingState);
     EXPECT_TRUE(has(dir, "progress.bin")) << path;
     EXPECT_TRUE(has(dir, "bookmarks.bin")) << path;
-    EXPECT_FALSE(has(dir, "index.bin")) << path;
+    EXPECT_FALSE(has(dir, "book.bin")) << path;
     EXPECT_FALSE(has(dir, "thumb_240.bmp")) << path;
   }
 }
@@ -74,7 +74,7 @@ TEST_F(BookCacheReset, ACoverSidecarDropsOnlyTheThumbnails) {
   EXPECT_FALSE(has(dir, "thumb_240.bmp"));
   EXPECT_TRUE(has(dir, "progress.bin"));
   EXPECT_TRUE(has(dir, "bookmarks.bin"));
-  EXPECT_TRUE(has(dir, "index.bin"));
+  EXPECT_TRUE(has(dir, "book.bin"));
 }
 
 // The protection a protected book registers holds the manifest in its cache folder. Epub::clearCache() closes it
@@ -93,7 +93,7 @@ TEST_F(BookCacheReset, OtherFilesTouchNothing) {
   Storage.put("/Books/novel.pdf", "not a book here");
   clearBookCacheIfNeeded(String("/Books/novel.pdf"), BookCache::Keep::ReadingState);
   EXPECT_TRUE(book_protection_stub::closed.empty());
-  for (const char* name : {"progress.bin", "bookmarks.bin", "index.bin", "cover.bmp", "thumb_240.bmp"}) {
+  for (const char* name : {"progress.bin", "bookmarks.bin", "book.bin", "cover.bmp", "thumb_240.bmp"}) {
     EXPECT_TRUE(has(dir, name)) << name;
   }
 }
