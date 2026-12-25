@@ -131,14 +131,12 @@ which takes seconds. So for a language default:
 round None and the profiles and shows the name (`ToggleNotice`). The book is laid out again as after any change of a
 setting (`relayoutWithChangedSettings()`).
 
-**What picking does to the book's own values. Open, for the user.** They come before the profile, so left alone they
-would hide it.
-
-- *As agreed so far:* picking drops all of them, in the menu and with the button. That is more than turning off "This
-  book only" drops today, which keeps the book's own Images, Bionic Reading, Text Anti-Aliasing, Normalize Font Size,
-  Guide Dots, Footnote Previews and Vertical Text.
-- *Recommended instead:* picking drops only the values the profile itself sets. "None" and "Automatic" drop nothing. A
-  book with its images switched off keeps them off under a profile that says nothing about images.
+**What picking does to the book's own values (user, 2026-12-25).** They come before the profile, so left alone they
+would hide it. Picking a profile, in the menu or with the button, drops the ones the profile itself sets and keeps the
+rest: a book with its images switched off keeps them off under a profile that says nothing about images. "None" and
+"Automatic" drop nothing. The font is one value here: a profile that sets a font drops the book's built-in family, its
+card font and its Publisher Fonts choice together. Dropping all of the book's values was the alternative; one press of
+the button would have deleted settings the profile has no part in.
 
 **Changing.** On the reader bars' Layout sheet the "This book only" cell becomes "Applies to":
 
