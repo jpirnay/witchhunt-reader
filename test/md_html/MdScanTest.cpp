@@ -218,6 +218,15 @@ TEST(MdScan, WhatIsNotText) {
                   .result.utf16Bom);
 }
 
+// A download that broke off can end in them. They say nothing about the text before.
+TEST(MdScan, NulsAfterTheLastTextAreNotCounted) {
+  const std::string padding(5000, '\0');
+  EXPECT_EQ(scan("Rain.\n" + padding).result.nulBytes, 0u);
+  EXPECT_EQ(scan("Rain.\n" + padding + "\n \n" + padding).result.nulBytes, 0u);
+  EXPECT_EQ(scan("Rain.\n" + padding + "Snow.\n" + padding).result.nulBytes, 5000u);
+  EXPECT_EQ(scan(padding + "\n").result.nulBytes, 5000u) << "no text at all";
+}
+
 // --- a range written alone ------------------------------------------------------------------------------------------
 
 std::string withoutTags(const std::string& document) { return md_test::visibleText(document); }

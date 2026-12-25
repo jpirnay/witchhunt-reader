@@ -51,7 +51,7 @@ struct TextScanResult {
   const char* language = "";  // ScriptCount::language()
   uint32_t spines = 0;
   uint32_t badSequences = 0;  // what was not UTF-8: many in a file of another encoding
-  uint32_t nulBytes = 0;
+  uint32_t nulBytes = 0;      // that text follows, or all where there is no text: a broken download is padded with them
   bool utf16Bom = false;
   uint8_t formatByte = 0;  // what the writer has to know of the whole file, in the format's own terms; kept on the card
 };

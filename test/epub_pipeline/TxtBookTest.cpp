@@ -242,6 +242,21 @@ TEST_F(TxtBookTest, AnotherEncodingIsRefusedWithoutReadingItAll) {
   EXPECT_FALSE(fs::exists(epub.getCachePath() + "/toc.txt.tmp"));
 }
 
+// A download that broke off, padded to its full length. Both where the first 64 KB are asked and at the end.
+TEST_F(TxtBookTest, ATextPaddedWithNulsOpens) {
+  const std::string rain = repeat("Rain fell on the town.\n", 200);
+  for (const size_t padding : {size_t{3000}, size_t{300000}}) {
+    write(rain + std::string(padding, '\0'));
+    Epub epub = book();
+    ASSERT_TRUE(epub.load(true, false)) << padding;
+    EXPECT_EQ(epub.getSpineItemsCount(), 1);
+  }
+  write(std::string(300000, '\0'));
+  Epub nothing = book();
+  EXPECT_FALSE(nothing.load(true, false));
+  EXPECT_TRUE(nothing.txtBook()->refused());
+}
+
 TEST_F(TxtBookTest, AFewLostAccentsAreNoOtherEncoding) {
   write(repeat("La pluie tombait sur la ville, \xE0 l'\xE9glise et au caf\xE9.\n", 300));
   Epub epub = book();

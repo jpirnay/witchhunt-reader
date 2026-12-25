@@ -50,8 +50,9 @@ class MdScan final : public TextScan {
   ScriptCount scripts_;
   Utf16Bom bom_;
   bool stopped_ = false;
-  uint32_t offset_ = 0;   // of the codepoint after the last one read
-  uint32_t textEnd_ = 0;  // after the last one that is not blank
+  uint32_t offset_ = 0;    // of the codepoint after the last one read
+  uint32_t textEnd_ = 0;   // after the last one that is not blank
+  uint32_t nulsHeld_ = 0;  // since then
 
   // Both as the writer has them when it starts at spine_.
   MdFence fence_;
