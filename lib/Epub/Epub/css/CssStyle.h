@@ -179,6 +179,9 @@ enum class CssVerticalAlign : uint8_t {
 // Float options — used to detect inline images beside paragraph text
 enum class CssFloat : uint8_t { None = 0, Left = 1, Right = 2 };
 
+// list-style-type: what stands before a list's items. circle and square are drawn as a disc. Three bits in the caches.
+enum class CssListStyle : uint8_t { Disc = 0, None, Decimal, LowerAlpha, UpperAlpha, LowerRoman, UpperRoman };
+
 // How text runs, as the element's CSS says it. These properties have no defined bit (the flag word is nearly full):
 // 0 is Unset in each, which tells "not declared" from a declared initial value. Sideways writing modes read as the
 // vertical mode with the same block direction; Auto direction comes only from the HTML dir attribute.
@@ -345,7 +348,7 @@ struct CssPropertyFlags {
   uint32_t imageWidth : 1;
   uint32_t display : 1;
   uint32_t verticalAlign : 1;
-  uint32_t listStyleNone : 1;
+  uint32_t listStyle : 1;
   uint32_t pageBreakBefore : 1;
   uint32_t pageBreakAfter : 1;
   uint32_t lineHeight : 1;
@@ -379,7 +382,7 @@ struct CssPropertyFlags {
         imageWidth(0),
         display(0),
         verticalAlign(0),
-        listStyleNone(0),
+        listStyle(0),
         pageBreakBefore(0),
         pageBreakAfter(0),
         lineHeight(0),
@@ -395,7 +398,7 @@ struct CssPropertyFlags {
   [[nodiscard]] bool anySet() const {
     return textAlign || fontStyle || fontWeight || textDecoration || textIndent || marginTop || marginBottom ||
            marginLeft || marginRight || paddingTop || paddingBottom || paddingLeft || paddingRight || imageHeight ||
-           imageWidth || display || verticalAlign || listStyleNone || pageBreakBefore || pageBreakAfter || lineHeight ||
+           imageWidth || display || verticalAlign || listStyle || pageBreakBefore || pageBreakAfter || lineHeight ||
            fontSizeMultiplier || cssFloat || smallCaps || colorTransparent || opacityZero || visibilityHidden ||
            fontFamily || textEmphasis;
   }
@@ -405,7 +408,7 @@ struct CssPropertyFlags {
     marginTop = marginBottom = marginLeft = marginRight = 0;
     paddingTop = paddingBottom = paddingLeft = paddingRight = 0;
     imageHeight = imageWidth = display = verticalAlign = 0;
-    listStyleNone = pageBreakBefore = pageBreakAfter = lineHeight = fontSizeMultiplier = cssFloat = 0;
+    listStyle = pageBreakBefore = pageBreakAfter = lineHeight = fontSizeMultiplier = cssFloat = 0;
     smallCaps = colorTransparent = opacityZero = visibilityHidden = fontFamily = textEmphasis = 0;
   }
 };
@@ -443,9 +446,9 @@ struct CssStyle {
   CssDisplay display = CssDisplay::Block;                       // display property (Block, Inline or None)
   CssVerticalAlign verticalAlign = CssVerticalAlign::Baseline;  // vertical-align for inline elements
 
-  bool listStyleNone = false;    // true when list-style-type: none / list-style: none
-  bool pageBreakBefore = false;  // true when page-break-before: always (or break-before: page)
-  bool pageBreakAfter = false;   // true when page-break-after: always (or break-after: page)
+  CssListStyle listStyle = CssListStyle::Disc;  // list-style-type, from list-style too; unset, the element decides
+  bool pageBreakBefore = false;                 // true when page-break-before: always (or break-before: page)
+  bool pageBreakAfter = false;                  // true when page-break-after: always (or break-after: page)
   // Three of the five flow properties, in the padding before the floats (see the size check below the struct).
   CssWritingMode writingMode = CssWritingMode::Unset;
   CssTextOrientation textOrientation = CssTextOrientation::Unset;
@@ -594,9 +597,9 @@ struct CssStyle {
       verticalAlignPercent = base.verticalAlignPercent;
       defined.verticalAlign = 1;
     }
-    if (base.hasListStyleNone() && take(defined.listStyleNone, 17)) {
-      listStyleNone = base.listStyleNone;
-      defined.listStyleNone = 1;
+    if (base.hasListStyle() && take(defined.listStyle, 17)) {
+      listStyle = base.listStyle;
+      defined.listStyle = 1;
     }
     if (base.hasPageBreakBefore() && take(defined.pageBreakBefore, 18)) {
       pageBreakBefore = base.pageBreakBefore;
@@ -676,7 +679,7 @@ struct CssStyle {
   [[nodiscard]] bool hasImageWidth() const { return defined.imageWidth && imageWidth.unit != CssUnit::Auto; }
   [[nodiscard]] bool hasDisplay() const { return defined.display; }
   [[nodiscard]] bool hasVerticalAlign() const { return defined.verticalAlign; }
-  [[nodiscard]] bool hasListStyleNone() const { return defined.listStyleNone; }
+  [[nodiscard]] bool hasListStyle() const { return defined.listStyle; }
   [[nodiscard]] bool hasCssFloat() const { return defined.cssFloat; }
   [[nodiscard]] bool hasSmallCaps() const { return defined.smallCaps; }
   [[nodiscard]] bool hasTextEmphasis() const { return defined.textEmphasis; }
@@ -796,7 +799,7 @@ struct CssStyle {
     verticalAlign = CssVerticalAlign::Baseline;
     verticalAlignShift = 0;
     verticalAlignPercent = false;
-    listStyleNone = false;
+    listStyle = CssListStyle::Disc;
     pageBreakBefore = false;
     pageBreakAfter = false;
     lineHeightEm = TextScale::fromRaw(0);

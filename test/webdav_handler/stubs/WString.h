@@ -4,6 +4,7 @@
 // test/shims/WString.h, which has too little of it. Arduino semantics: indexOf() is -1 when absent, substring()
 // clamps.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -34,10 +35,18 @@ class String {
     const size_t n = std::strlen(suffix);
     return buf_.size() >= n && buf_.compare(buf_.size() - n, n, suffix) == 0;
   }
-  void toLowerCase() {
-    for (char& c : buf_) {
-      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  void replace(const char* find, const char* with) {
+    const size_t n = std::strlen(find);
+    for (size_t at = 0; (at = buf_.find(find, at)) != std::string::npos; at += std::strlen(with)) {
+      buf_.replace(at, n, with);
     }
+  }
+  bool equalsIgnoreCase(const char* s) const {
+    return buf_.size() == std::strlen(s) &&
+           std::equal(buf_.begin(), buf_.end(), s, [](const char a, const char b) { return lower(a) == lower(b); });
+  }
+  void toLowerCase() {
+    for (char& c : buf_) c = lower(c);
   }
 
   String& operator+=(const String& s) {
@@ -62,6 +71,7 @@ class String {
   bool operator!=(const char* s) const { return !(*this == s); }
 
  private:
+  static char lower(const char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
   static int position(const size_t p) { return p == std::string::npos ? -1 : static_cast<int>(p); }
 
   std::string buf_;

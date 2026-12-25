@@ -72,6 +72,19 @@ TEST(DefaultIgnorable, ClassifiesTheRemainingFormatControls) {
   EXPECT_TRUE(utf8IsDefaultIgnorable(0xFEFF));  // BOM / zero-width no-break space
 }
 
+// The plane 14 block: the ideographic variation selectors a Japanese book writes after a kanji to ask for one shape of
+// it (U+845B U+E0100), and the tags of a flag emoji.
+TEST(DefaultIgnorable, ClassifiesTheSupplementaryOnes) {
+  EXPECT_TRUE(utf8IsDefaultIgnorable(0xE0001));
+  EXPECT_TRUE(utf8IsDefaultIgnorable(0xE0067));
+  EXPECT_TRUE(utf8IsDefaultIgnorable(0xE0100));
+  EXPECT_TRUE(utf8IsDefaultIgnorable(0xE01EF));
+  EXPECT_FALSE(utf8IsDefaultIgnorable(0xDFFFF));
+  EXPECT_FALSE(utf8IsDefaultIgnorable(0xE1000));
+  EXPECT_FALSE(utf8IsDefaultIgnorable(0x20000));  // a rare kanji
+  EXPECT_FALSE(utf8IsDefaultIgnorable(0x1F3F4));  // the flag itself
+}
+
 TEST(DefaultIgnorable, SoftHyphenIsExcludedBecauseTheLineBreakerDrawsIt) {
   // U+00AD *is* Default_Ignorable in Unicode, but this firmware breaks lines on it and must
   // render a hyphen when it does. Treating it as ignorable would silently drop every

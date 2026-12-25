@@ -30,10 +30,8 @@ void SdFirmwareUpdateActivity::launchPicker() {
 
 void SdFirmwareUpdateActivity::onPickerResult(const ActivityResult& result) {
   if (result.isCancelled) {
-    if (recoveryMode) {
-      launchPicker();
-      return;
-    }
+    // In recovery mode too: nothing is below, so it goes Home. The picker used to open again, and the only ways out
+    // were an update or a power-off. From crosspoint-reader PR #4948 (kanavnet).
     finish();
     return;
   }

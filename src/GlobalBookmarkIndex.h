@@ -60,7 +60,7 @@ class GlobalBookmarkIndex {
   void relocate(const std::string& oldPath, const std::string& newPath, const std::string& newCacheDir);
 
   // Convenience wrapper that pulls bookmarks out of a BookmarkStore and upserts.
-  // Also removes the entry if the store is empty.
+  // Also removes the entry if the store is empty. Does nothing for a store that could not be read.
   void syncFromStore(const BookmarkStore& store, const std::string& sourcePath, const std::string& cacheDir,
                      const std::string& title, bool isTxt);
 

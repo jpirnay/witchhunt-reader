@@ -8,6 +8,7 @@
 #include <CooperativeAbort.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <HeapFit.h>
 #include <I18n.h>
 #include <ImageToBmp.h>
 #include <InflateReader.h>
@@ -946,13 +947,14 @@ void Epub::parseCssFiles() const {
     return;
   }
 
-  bool skippedForLowHeap = false;
+  const char* lost = nullptr;  // why a stylesheet the book has is not in the rules, when that is
   for (const auto& cssPath : cssFiles) {
     LOG_DBG("EBP", "Parsing CSS file: %s", cssPath.c_str());
 
     // Check CSS file size before decompressing - skip files that are too large
     size_t cssFileSize = 0;
-    if (getItemSize(cssPath, &cssFileSize)) {
+    const bool inArchive = getItemSize(cssPath, &cssFileSize);
+    if (inArchive) {
       if (cssFileSize > MAX_CSS_FILE_SIZE) {
         LOG_ERR("EBP", "CSS file too large (%zu bytes > %zu max), skipping: %s", cssFileSize, MAX_CSS_FILE_SIZE,
                 cssPath.c_str());
@@ -971,29 +973,39 @@ void Epub::parseCssFiles() const {
     if (freeHeap < neededHeap) {
       LOG_ERR("EBP", "Insufficient heap for CSS parsing (%u bytes free, need %zu), skipping: %s", freeHeap, neededHeap,
               cssPath.c_str());
-      skippedForLowHeap = true;
+      lost = "stylesheet skipped on low heap";
       continue;
     }
 
-    // Extract CSS file to temp location
+    // Extract CSS file to temp location. A read that fails is tried once more: a card fails one now and then, and what
+    // these rules leave out stays out of the book.
     const auto tmpCssPath = getCachePath() + "/.tmp.css";
     FsFile tempCssFile;
-    if (!Storage.openFileForWrite("EBP", tmpCssPath, tempCssFile)) {
-      LOG_ERR("EBP", "Could not create temp CSS file");
-      continue;
-    }
-    if (!readItemContentsToStream(cssPath, tempCssFile, 1024)) {
-      LOG_ERR("EBP", "Could not read CSS file: %s", cssPath.c_str());
+    bool created = false;
+    bool extracted = false;
+    for (int attempt = 0; attempt < 2 && !extracted; attempt++) {
+      created = Storage.openFileForWrite("EBP", tmpCssPath, tempCssFile);
+      if (!created) break;
+      extracted = readItemContentsToStream(cssPath, tempCssFile, 1024);
       tempCssFile.close();
+    }
+    if (!extracted) {
+      LOG_ERR("EBP", "Could not %s: %s", created ? "read CSS file" : "create temp file for", cssPath.c_str());
       Storage.remove(tmpCssPath.c_str());
+      if (!created) {
+        lost = "no temp file for a stylesheet";
+      } else if (inArchive && !heapHasBlockFor(1024 + InflateReader::ringSizeFor(cssFileSize))) {
+        lost = "no memory to read a stylesheet";
+      }
+      // Else it is damaged or missing in the book, at this open and at every other.
       continue;
     }
-    tempCssFile.close();
 
     // Parse the CSS file
     if (!Storage.openFileForRead("EBP", tmpCssPath, tempCssFile)) {
       LOG_ERR("EBP", "Could not open temp CSS file for reading");
       Storage.remove(tmpCssPath.c_str());
+      lost = "temp file of a stylesheet does not open";
       continue;
     }
     cssParser->setStylesheetPath(cssPath);  // its url()s resolve against its own directory
@@ -1009,17 +1021,17 @@ void Epub::parseCssFiles() const {
     }
   }
 
-  // A stylesheet skipped for low heap must NOT produce a persisted cache: an incomplete (or
+  // A stylesheet lost to low heap or to the card must NOT produce a persisted cache: an incomplete (or
   // empty) index loads as valid on every later open — hasCache() then short-circuits the
   // re-parse — so one low-heap open would permanently strip the book's styles (observed
   // on-device). Abort instead; with no cache on disk the next open re-parses, and that
   // missing-cache path also invalidates the section caches built unstyled this session.
   // So does a sheet table the heap refused its growth: written empty, it loaded as valid too, and
   // every chapter resolved against every stylesheet for as long as the cache lasted (#843).
-  if (skippedForLowHeap || cssParser->sheetTableLostToHeap()) {
+  if (lost == nullptr && cssParser->sheetTableLostToHeap()) lost = "sheet table lost on low heap";
+  if (lost != nullptr) {
     cssParser->abortCacheCompile();
-    LOG_ERR("EBP", "CSS cache not persisted (%s on low heap); will re-parse on next open",
-            skippedForLowHeap ? "stylesheet skipped" : "sheet table lost");
+    LOG_ERR("EBP", "CSS cache not persisted (%s); will re-parse on next open", lost);
     cssParser->clear();
     return;
   }
@@ -1075,19 +1087,25 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
         LOG_DBG("EBP", "CSS rules cache missing or stale, attempting to parse CSS files");
         cssParser->deleteCache();
 
+        bool sheetsKnown = true;
         if (txt_) {
           // No stylesheet: the empty cache below says so, as for an EPUB without one.
-        } else if (!parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled)) {
-          LOG_ERR("EBP", "Could not parse content.opf from cached bookMetadata for CSS files");
-          // continue anyway - book will work without CSS and we'll still load any inline style CSS
+        } else if (!parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled) &&
+                   !parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled)) {
+          // It was read when book.bin was made, so this is the card or the memory. The book opens without its styles;
+          // a cache of no rules, saved, would leave them out at every later open too.
+          LOG_ERR("EBP", "Could not read content.opf for the stylesheets; the next open tries again");
+          sheetsKnown = false;
         } else {
           // Handle case where CSS files are not listed in OPF manifest
           // but are still referenced by HTML files - discover and parse them too
           discoverCssFilesFromZip();
         }
-        parseCssFiles();
-        // Invalidate section caches so they are rebuilt with the new CSS
-        removeSpineCaches();
+        if (sheetsKnown) {
+          parseCssFiles();
+          // Invalidate section caches so they are rebuilt with the new CSS
+          removeSpineCaches();
+        }
       }
     }
     applyMetadataSidecar();

@@ -54,7 +54,7 @@ struct EpubProgressRecord {
   static constexpr size_t kCrossPointSize = 10;
 
   // A TXT's record is never shorter: one of 7 bytes or less is the old TXT reader's, which has a byte offset where
-  // this has the page and its count.
+  // this has the page and its count (TxtStateMigration).
   static constexpr size_t kMinTxtSize = 9;
 
   // Returns the number of bytes written to `out`: 7 or 9 as before without `shown` or an offset (9 for a TXT),
