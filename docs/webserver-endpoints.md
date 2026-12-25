@@ -545,8 +545,9 @@ Protection sidecars (`.epub.key`, `.epub.rights`) are moved with the book (`Book
 
 ### POST `/delete` - Delete Files or Folders
 
-Deletes one or more files or empty folders from the SD card. A deleted book's
-layout cache is cleared too; its sidecar files are not touched.
+Deletes one or more files or empty folders from the SD card, or one folder with everything in it.
+A deleted book's cache goes with it, position and bookmarks included; its sidecar files are not touched
+(those in a folder deleted with its content go as any other file in it).
 
 **Request:**
 ```bash
@@ -555,14 +556,18 @@ curl -X POST -d "path=/Books/mybook.epub" http://crosspoint.local/delete
 
 # Delete several items
 curl -X POST --data-urlencode 'paths=["/Books/a.epub","/OldFolder"]' http://crosspoint.local/delete
+
+# Delete a folder with everything in it; repeat while the answer is 202
+curl -X POST -d "path=/OldFolder" -d "recursive=1" http://crosspoint.local/delete
 ```
 
-**Form Parameters** (send exactly one of the two):
+**Form Parameters** (send exactly one of `path` and `paths`):
 
-| Parameter | Description                                  |
-| --------- | -------------------------------------------- |
-| `path`    | Path to one item                             |
-| `paths`   | JSON array of paths                          |
+| Parameter   | Description                                                                        |
+| ----------- | ---------------------------------------------------------------------------------- |
+| `path`      | Path to one item                                                                   |
+| `paths`     | JSON array of paths                                                                |
+| `recursive` | `1` with `path`: a folder goes with everything in it, hidden files included        |
 
 Files and folders are told apart on the device, so no `type` is needed.
 
@@ -571,18 +576,27 @@ Files and folders are told apart on the device, so no `type` is needed.
 All items deleted successfully
 ```
 
+**Response (202 Accepted):** with `recursive=1` only. The reader works on a folder for about two seconds a
+request, then answers
+```
+More to delete: send the same request again
+```
+What it has deleted so far is gone. A client that stops here leaves the rest in place.
+
 **Error Responses:**
 
 | Status | Body                                               | Cause                                  |
 | ------ | -------------------------------------------------- | -------------------------------------- |
 | 400    | ``Missing `path` or `paths` argument``             | Neither given                          |
 | 400    | `Provide either 'path' or 'paths', not both`       | Both given                             |
+| 400    | `'recursive' takes one 'path'`                     | `recursive=1` with `paths`             |
 | 400    | `Invalid paths format`, `No paths provided`        | `paths` is not a non-empty JSON array  |
 | 500    | `Failed to delete some items: <list>`              | At least one item failed               |
 
 The 500 body lists each failure as `<path> (<reason>)`, where the reason is one of
-`cannot delete root`, `protected item`, `not found`, `folder not empty` or
-`deletion failed`. The other items in the request are still processed.
+`cannot delete root`, `protected item`, `not found`, `folder not empty` (without `recursive=1`) or
+`deletion failed`. The other items in the request are still processed. A recursive delete stops at the
+first thing it cannot delete; what is left stays.
 
 ### Protected paths
 

@@ -156,11 +156,15 @@ Each book has a label with its format (EPUB, XTC, TXT, MD). At the right of each
 Tick the boxes in front of several items (or the box in the header for all of them) to act on them
 together with the buttons at the top: **Move** works on files only (disabled if any folder is
 selected — move folders one at a time via their row button; dot-prefixed folders have no checkbox),
-**Optimize** works on `.epub`, `.txt` and `.md` files, and **Delete** deletes the selected files and empty folders.
+**Optimize** works on `.epub`, `.txt` and `.md` files, and **Delete** deletes the selected files and folders.
 
 Moving or renaming a book — or a folder containing books — keeps their reading position, bookmarks,
-reading stats, and (for protected EPUBs) `.key`/`.rights` files. A folder can only be deleted when it
-is empty, and deleting cannot be undone.
+reading stats, and (for protected EPUBs) `.key`/`.rights` files.
+
+Before a folder is deleted, the dialog says what it holds. **Delete everything** then deletes the folder
+with all its files and subfolders, hidden ones too, and the reading position and bookmarks of the books
+in it. A large folder can take a while; **Stop** ends it and leaves what is not deleted yet. Deleting
+cannot be undone.
 
 Files and folders whose names start with a dot, such as the reader's own `.crosspoint` folder, are
 hidden unless **Show Hidden Files** is on in the reader's settings (**System**). Even then, items

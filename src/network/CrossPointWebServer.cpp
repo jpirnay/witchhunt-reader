@@ -179,6 +179,11 @@ void resetWsUploadState() {
 // in temporary files; the names and FileReplace are ours.
 constexpr char UPLOAD_PART_SUFFIX[] = ".part";
 
+// How long one /delete request works on a folder before it answers 202 for the rest. The server runs on the loop task:
+// until it answers, Back on the device does nothing. One book's cache alone can take longer (502 files took 6.6 s on
+// the Murphy M3).
+constexpr uint32_t FOLDER_DELETE_SLICE_MS = 2000;
+
 // Closes a complete upload and puts it in the place of `filePath`. False when either fails: the
 // caller then discards the part, and any file that was there stays.
 bool finishUploadPart(FsFile& file, const String& filePath) {
@@ -2144,6 +2149,13 @@ void CrossPointWebServer::handleDelete() const {
     server->send(400, "text/plain", "Provide either 'path' or 'paths', not both");
     return;
   }
+  // A folder that is not empty goes only when the request says so; without it the refusal stays what it was. One folder
+  // a request, because one that takes long is answered 202 and asked for again.
+  const bool recursive = server->arg("recursive") == "1";
+  if (recursive && !hasPathArg) {
+    server->send(400, "text/plain", "'recursive' takes one 'path'");
+    return;
+  }
 
   // Parse paths
   String pathsArg;
@@ -2204,17 +2216,25 @@ void CrossPointWebServer::handleDelete() const {
     bool success = false;
     FsFile f = Storage.open(itemPath.c_str());
     if (f && f.isDirectory()) {
-      // For folders, ensure empty before removing
       FsFile entry = f.openNextFile();
-      if (entry) {
-        entry.close();
-        f.close();
+      const bool empty = !entry;
+      if (entry) entry.close();
+      f.close();
+      if (empty) {
+        success = Storage.rmdir(itemPath.c_str());
+      } else if (!recursive) {
         failedItems += itemPath + " (folder not empty); ";
         allSuccess = false;
         continue;
+      } else {
+        const auto removal =
+            removeFolderWithBookCaches(std::string(itemPath.c_str(), itemPath.length()), FOLDER_DELETE_SLICE_MS);
+        if (removal == FolderWalk::Removal::More) {
+          server->send(202, "text/plain", "More to delete: send the same request again");
+          return;
+        }
+        success = removal == FolderWalk::Removal::Done;
       }
-      f.close();
-      success = Storage.rmdir(itemPath.c_str());
     } else {
       // It's a file (or couldn't open as dir) — remove file
       if (f) f.close();

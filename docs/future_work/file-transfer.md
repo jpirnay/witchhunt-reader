@@ -17,11 +17,14 @@ screen is open (`SerialTransferActivity` owns the device).
 **Next step.** Decide whether USB Transfer should refuse the protected paths as the web server does, at least the
 credential stores. The host tools are MicroReader's (USER_GUIDE, "USB Transfer"): check how they show a refused path.
 
-## Deleting full folders and hidden files from the web and WebDAV (matcha-reader #186): decide
+## Deleting full folders over WebDAV, and hidden files from both (matcha-reader #186): decide
 
-**Open.** The web file manager refuses a folder that is not empty (`CrossPointWebServer::handleDelete`,
-"folder not empty"), and WebDAV DELETE of one answers 409 (`WebDAVHandler::handleDelete`), though RFC 4918
-makes DELETE of a collection recursive. An item whose own name starts with a dot cannot be deleted from
+**Open.** The web file manager deletes a folder with its content after a warning (`/delete` with
+`recursive=1`), but WebDAV DELETE of a folder that is not empty answers 409 (`WebDAVHandler::handleDelete`),
+though RFC 4918 makes DELETE of a collection recursive. The Dictionary page still lists a dictionary's folder
+and deletes it file by file (`DictionaryPage.html`, `deleteTree()`), so hidden files in it stop it.
+
+An item whose own name starts with a dot cannot be deleted from
 either, with Show Hidden Files on or off (`ProtectedPaths::isProtectedPath`, `Target::Item`). matcha deletes
 folders recursively and lets the file browsers delete dot entries.
 
@@ -29,8 +32,9 @@ folders recursively and lets the file browsers delete dot entries.
 - Port crosspoint-reader #4031 (merged upstream): the web Delete stops refusing an item because its name
   starts with a dot; the credential stores, the system folders, the root and folders that are not empty
   stay refused. No recursive delete.
-- Also allow a recursive delete, as matcha and RFC 4918 do; then decide what it may reach under
-  `/.crosspoint` and other hidden folders.
+- Also make WebDAV DELETE recursive, as matcha and RFC 4918 do (`removeFolderWithBookCaches()`,
+  `src/BookCacheReset.h`). There is no "more to delete" answer there: a large folder keeps the client
+  waiting, and Back on the device with it.
 - Leave both as they are.
 
 matcha-reader #186, Eszter Schuffert (eszter007).
