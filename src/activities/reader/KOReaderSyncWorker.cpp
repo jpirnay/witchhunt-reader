@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <HalClock.h>
 #include <Logging.h>
+#include <SecureHttpClient.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
@@ -53,7 +54,7 @@ class SlotLock {
   SlotLock& operator=(const SlotLock&) = delete;
 };
 
-bool connectToSavedNetwork(const unsigned long timeoutMs) {
+bool connectToSavedNetwork(const unsigned long timeoutMs, bool (*cancelled)()) {
   if (WiFi.status() == WL_CONNECTED) {
     WiFi.setSleep(false);
     return true;
@@ -86,7 +87,8 @@ bool connectToSavedNetwork(const unsigned long timeoutMs) {
   WiFi.begin(ssid.c_str(), password.c_str());
 
   const unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs && !watch.networkMissing()) {
+  while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs && !watch.networkMissing() &&
+         !(cancelled && cancelled())) {
     vTaskDelay(pdMS_TO_TICKS(200));
   }
   const bool missing = watch.networkMissing();
@@ -95,6 +97,8 @@ bool connectToSavedNetwork(const unsigned long timeoutMs) {
     if (missing) {
       LOG_INF("KOSyncWorker", "Auto-connect: %s not found after %u sweeps (+%lu ms)", ssid.c_str(),
               static_cast<unsigned>(wifi_join::MISSING_AFTER_REPORTS), millis() - start);
+    } else if (cancelled && cancelled()) {
+      LOG_INF("KOSyncWorker", "Auto-connect to %s called off (+%lu ms)", ssid.c_str(), millis() - start);
     } else {
       LOG_INF("KOSyncWorker", "Auto-connect to %s timed out", ssid.c_str());
     }
@@ -118,7 +122,7 @@ void runJob(KOReaderSyncJob& job) {
   logInternalHeap("before_radio_up");
   const bool startedRadio = WiFi.getMode() == WIFI_MODE_NULL;
   const unsigned long connectTimeout = job.connectTimeoutMs > 0 ? job.connectTimeoutMs : AUTO_CONNECT_TIMEOUT_MS;
-  if (!connectToSavedNetwork(connectTimeout)) {
+  if (!connectToSavedNetwork(connectTimeout, job.cancelled)) {
     job.result = KOReaderSyncClient::NETWORK_ERROR;
     if (startedRadio && radioStillOursToTearDown()) {
       WiFi.mode(WIFI_OFF);
@@ -135,6 +139,8 @@ void runJob(KOReaderSyncJob& job) {
   HalClock::syncNtpIfSoftwareClock(SETTINGS.ntpServer);
   HalClock::ensureUsableForTls(SETTINGS.ntpServer);
 
+  // Only for a job that can be called off: the check is process-wide (SecureHttpClient::setCancelCheck()).
+  if (job.cancelled) crosspoint::SecureHttpClient::setCancelCheck(job.cancelled);
   switch (job.kind) {
     case KOReaderSyncJob::FETCH_PROGRESS:
       job.result = KOReaderSyncClient::getProgress(job.primaryHash, job.remote);
@@ -146,6 +152,7 @@ void runJob(KOReaderSyncJob& job) {
       job.result = KOReaderSyncClient::updateProgress(job.progress);
       break;
   }
+  if (job.cancelled) crosspoint::SecureHttpClient::setCancelCheck(nullptr);
   logInternalHeap("after_request");
 
   if (startedRadio && radioStillOursToTearDown()) {
@@ -255,10 +262,10 @@ bool isDone(const uint64_t seq) {
   return !(slotBusy && activeSeq == seq && !jobDone);
 }
 
-bool waitFor(const uint64_t seq, const unsigned long timeoutMs) {
+bool waitFor(const uint64_t seq, const unsigned long timeoutMs, bool (*stop)()) {
   const unsigned long start = millis();
   while (!isDone(seq)) {
-    if (millis() - start >= timeoutMs) {
+    if (millis() - start >= timeoutMs || (stop && stop())) {
       return false;
     }
     vTaskDelay(pdMS_TO_TICKS(50));
@@ -280,10 +287,10 @@ KOReaderSyncJob consume(const uint64_t seq) {
   return out;
 }
 
-bool drain(const unsigned long timeoutMs) {
+bool drain(const unsigned long timeoutMs, bool (*stop)()) {
   const unsigned long start = millis();
   while (isBusy()) {
-    if (millis() - start >= timeoutMs) {
+    if (millis() - start >= timeoutMs || (stop && stop())) {
       return false;
     }
     vTaskDelay(pdMS_TO_TICKS(50));
