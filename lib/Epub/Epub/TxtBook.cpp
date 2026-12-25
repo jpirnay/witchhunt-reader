@@ -300,7 +300,7 @@ bool TxtBook::SpineWriter::begin(const TxtBook& book, const Range& range, Print&
   return true;
 }
 
-bool TxtBook::SpineWriter::step(uint8_t* buffer, const size_t size, bool* done) {
+bool TxtBook::SpineWriter::read(uint8_t* buffer, const size_t size, bool* done) {
   if (left_ > 0) {
     const int got = file_.read(buffer, std::min<size_t>(size, left_));
     if (got <= 0) {
@@ -311,7 +311,11 @@ bool TxtBook::SpineWriter::step(uint8_t* buffer, const size_t size, bool* done) 
     if (!writer_->feed(buffer, static_cast<size_t>(got))) return false;
   }
   *done = left_ == 0;
-  return !*done || writer_->finish();
+  return true;
+}
+
+bool TxtBook::SpineWriter::step(uint8_t* buffer, const size_t size, bool* done) {
+  return read(buffer, size, done) && (!*done || writer_->finish());
 }
 
 bool TxtBook::itemSize(const std::string& href, size_t* size) {
@@ -334,6 +338,29 @@ bool TxtBook::writeItem(const std::string& href, Print& out, const bool* stop, c
     if (!ok) return false;
   }
   return true;
+}
+
+bool TxtBook::visibleBytes(const Range& range, uint32_t* out) const {
+  class Nowhere final : public Print {
+   public:
+    size_t write(uint8_t) override { return 1; }
+    size_t write(const uint8_t*, const size_t size) override { return size; }
+  };
+  Nowhere nowhere;
+  const auto buffer = makeUniqueNoThrow<uint8_t[]>(kReadBytes);
+  SpineWriter writer;
+  if (!buffer || !writer.begin(*this, range, nowhere)) return false;
+  for (bool done = false; !done;) {
+    if (!writer.read(buffer.get(), kReadBytes, &done)) return false;
+    HalSystem::feedWatchdog();
+  }
+  *out = writer.visibleBytes();
+  return true;
+}
+
+uint32_t TxtBook::fileSize() const {
+  FsFile file;
+  return Storage.openFileForRead("TXS", path_, file) ? static_cast<uint32_t>(file.size()) : 0;
 }
 
 bool TxtBook::isWholeDocument(FsFile& file) {

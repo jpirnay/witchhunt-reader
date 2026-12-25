@@ -103,6 +103,7 @@
 #include "SilentRestart.h"
 #include "StarAnchoring.h"
 #include "StarredPagesActivity.h"
+#include "TxtStateMigration.h"
 #include "WordOutline.h"
 #include "activities/home/BookInfoActivity.h"
 #include "activities/settings/ClearCacheActivity.h"
@@ -728,6 +729,21 @@ void EpubReaderActivity::onEnter() {
     logReaderMemSnapshot("onEnter_after_image_manifest");
   }
 
+  // The old TXT reader's progress and bookmarks, before anything here reads them. The jump the user asked for names one
+  // of those bookmarks.
+  if (epub->format() == BookFormat::Txt) {
+    auto& asked = APP_STATE.pendingBookmarkJump;
+    TxtStateMigration::Jump jump{asked.spineIndex, asked.pageNumber};
+    const bool ours = asked.active && asked.bookPath == epub->getPath();
+    TxtStateMigration::run(*epub, ours ? &jump : nullptr, [this](const BookmarkStore& moved) {
+      GLOBAL_BOOKMARKS.syncFromStore(moved, epub->getPath(), epub->getCachePath(), epub->getTitle(), false);
+    });
+    if (ours) {
+      asked.spineIndex = jump.spineIndex;
+      asked.pageNumber = jump.pageNumber;
+    }
+  }
+
   // Load the persistent baseline (progress.bin) first. Pending session state
   // (sync result, bookmark jump) is then overlaid on top — this is the only order
   // that lets a Kind::Paragraph / Kind::ListItem / Kind::VisibleOffset navTarget set by
@@ -785,6 +801,7 @@ void EpubReaderActivity::onEnter() {
 
   // Load bookmarks for this book
   bookmarkStore.load(epub->getCachePath());
+  if (epub->format() == BookFormat::Txt) StarAnchoring::oweNames(bookmarkStore);
   // A jump from the global bookmarks screen goes by the star's text, not by a page number of a layout that may be gone:
   // its stored offset, or, with none to trust, its XPath (the layout the chapter will be shown in is not known before
   // the first render).
@@ -1230,7 +1247,9 @@ void EpubReaderActivity::loop() {
 
     // Page turns for all four navigation buttons come from the event queue, so a burst of
     // presses during a slow slice (AA pass, pre-render, section build) is replayed press by
-    // press instead of collapsing into one. A non-default short action never arrives here —
+    // press instead of collapsing into one: a turn ends this pass, and the presses behind it
+    // stay queued for the next. Reading on to the end of the queue made one turn of them all.
+    // (crosspoint-reader PR #4428.) A non-default short action never arrives here —
     // main.cpp dispatches it globally — but the setting is re-checked so a future caller
     // that pushes events directly cannot turn a remapped button into a page turn.
     if (ev.type == ButtonEventManager::PressType::Short) {
@@ -1240,13 +1259,13 @@ void EpubReaderActivity::loop() {
           (ev.button == MappedInputManager::Button::Right && SETTINGS.btnShortRight == BA::BTN_DEFAULT &&
            !leftIsPrev)) {
         buttonPrevTurn = true;
-        continue;
+        break;
       }
       if ((ev.button == MappedInputManager::Button::PageForward && SETTINGS.btnShortPageForward == BA::BTN_DEFAULT) ||
           (ev.button == MappedInputManager::Button::Right && SETTINGS.btnShortRight == BA::BTN_DEFAULT && leftIsPrev) ||
           (ev.button == MappedInputManager::Button::Left && SETTINGS.btnShortLeft == BA::BTN_DEFAULT && !leftIsPrev)) {
         buttonNextTurn = true;
-        continue;
+        break;
       }
     }
   }
@@ -3761,31 +3780,16 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       if (!epub) {
         break;
       }
-      const int spineCount = epub->getSpineItemsCount();
-      if (spineCount > 0) {
-        const int lastSpineIndex = spineCount - 1;
-        int lastPageIndex = 0;
-        int lastPageCount = 0;
-        {
-          RenderLock lock(*this);
-          if (section && currentSpineIndex == lastSpineIndex) {
-            lastPageCount = section->pageCount;
-            lastPageIndex = std::max(0, section->pageCount - 1);
-          }
-        }
-        if (lastPageCount > 0) {
-          writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, lastPageIndex, lastPageCount,
-                                   100);
-        } else {
-          writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, 0, 0, 100);
-        }
-        finishedBookSyncSpineIndex_ = lastSpineIndex;
-        finishedBookSyncPage_ = lastPageCount > 0 ? lastPageIndex : 0;
-        finishedBookSyncPageCount_ = lastPageCount;
+      // As a turn past the last page: the finished-book pass writes the 100% record and opens the finished-book flow.
+      // With the reader left on its page, onExit() saved that page over the record, and the book was where it had
+      // been before the mark.
+      {
+        RenderLock lock(*this);
+        navTarget = NavigationTarget::makeLastPage();
+        currentSpineIndex = epub->getSpineItemsCount();
+        section.reset();
       }
-      BookFinished::launchFinishedBookFlow(*this, renderer, mappedInput, epub->getPath(), epub->getSeries(),
-                                           epub->getSeriesIndex(), epub->getAuthor(), nullptr, nullptr,
-                                           finishedBookSync(), this);
+      requestUpdate();
       return;
     }
     case EpubReaderMenuActivity::MenuAction::DELETE_CACHE: {
@@ -5195,6 +5199,7 @@ void EpubReaderActivity::renderFinishedBookPass(const int spineCount) {
     return;
   }
   finishedBookActivityStarted_ = true;
+  pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // a page drawn before
   const int lastSpineIndex = std::max(0, spineCount - 1);
   writeReaderProgressCache(epub->getCachePath(), epub->format(), lastSpineIndex, 0, 0, 100);
   finishedBookSyncSpineIndex_ = lastSpineIndex;
@@ -9419,8 +9424,11 @@ void EpubReaderActivity::openReaderMenu() {
   int totalPages = 0;
   ProgressPpb bookProgress;
   bool isCurrentPageStarred = false;
+  // The header names the chapter when the table of contents does.
+  std::string menuChapter;
   {
     RenderLock lock(*this);
+    menuChapter = chapterTitle();
     currentPage = section ? section->currentPage + 1 : 0;
     totalPages = section ? section->pageCount : 0;
     if (epub->getBookSize() > 0 && section && section->pageCount > 0) {
@@ -9438,8 +9446,6 @@ void EpubReaderActivity::openReaderMenu() {
   // bad_alloc when the menu is opened mid section-build on a long book (heap fragmented to tens of
   // KB) — the tag 2.05 "Confirm reboots" crash.
   const bool hasPrintedPages = epub->hasNumericPrintedPages();
-  // The header names the chapter when the table of contents does.
-  std::string menuChapter = chapterTitle();
   if (menuChapter == tr(STR_UNNAMED)) menuChapter.clear();
 
   ReaderUtils::enforceExitFullRefresh(renderer);
@@ -10463,7 +10469,11 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       }
       break;
     case BA::BTN_KOREADER_SYNC:
-      launchKOReaderSync(SyncLaunchMode::COMPARE);
+      if (epub && !epub->hasSyncPositions()) {
+        showNoSyncNotice();
+      } else {
+        launchKOReaderSync(SyncLaunchMode::COMPARE);
+      }
       break;
     case BA::BTN_QUICK_OVERRIDES:
       if (epub) {

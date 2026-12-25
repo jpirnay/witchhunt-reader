@@ -121,7 +121,7 @@ On, and On stores Fast), and the reader takes it only where it answers yes
 (`EpubReaderActivity::getEffectiveFastTextAntiAliasing()`). `ReaderUtils::OnePassTextScope` holds the mode for
 one page's render, pre-render or display, because while it is on `copyGrayscale*Buffers()` stage planes
 instead of uploading them. Everything outside those three calls, a menu, a sleep image, the BMP viewer,
-the TXT, MD and XTC readers, finds it off and runs as before. A page with images stays off too: the
+the MD and XTC readers, finds it off and runs as before. A page with images stays off too: the
 capture rides the glyph blit and records no image greys.
 
 The X3 and the X4 have no memory for either, so the planes are composed in the two frame buffers

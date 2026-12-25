@@ -17,6 +17,15 @@ class BmpViewerActivity final : public Activity {
   void onEnter() override;
   void onExit() override;
   void loop() override;
+  void render(RenderLock&&) override;
+  // Force Refresh: the picture is drawn again. The raw flush of the B/W frame took its grays off. After
+  // crosspoint-reader PR #4797 (mattcarter11), which does so for its image viewer.
+  bool handleForcedRefresh(HalDisplay::RefreshMode) override {
+    requestUpdate();
+    return true;
+  }
+  // No clock here, and a picture is several seconds of refreshes: not on the minute's tick.
+  bool shouldSkipPeriodicUpdate() const override { return true; }
   // A picture viewer: in Dark Mode its picture would lose its grays (inverted output is B/W), so it shows as always.
   DarkMode::ScreenPolarity outputPolarity() const override { return DarkMode::ScreenPolarity::Normal; }
 
@@ -29,23 +38,34 @@ class BmpViewerActivity final : public Activity {
   // boot reset it. Keeping it here says what it has always actually done.
   uint8_t imageDitherMode;
 #endif
+  // What render() draws, and what it found: read and written under the RenderLock.
   // Per-session toggle: monochrome (1-bit Atkinson, single decode) vs grayscale (4-level dither, multipass).
   // Not persisted — defaults to grayscale every time the viewer opens.
   bool grayscaleDisplay = true;
   // True after a successful BMP render iff the bitmap actually carries greyscale data.
   // Used to gate the BW/Gray toggle in loop() — pure 1-bit BMPs cannot be toggled.
   bool bmpHasGreyscale = false;
-  bool renderCurrentImage(bool showControls = true);
-  bool renderBmpImage(bool showControls = true);
-  bool renderDecodedImage(bool showControls = true);
+  // The next pass clears the panel first (toggleDisplayMode()).
+  bool clearPanelFirst = false;
+  // How "Set as sleep screen" went. The next pass says so over the picture, once.
+  enum class SleepScreenOutcome : uint8_t { None, Set, Failed };
+  SleepScreenOutcome sleepScreenOutcome = SleepScreenOutcome::None;
+  // The capture for the sleep screen has just put the picture on the panel: the next pass draws the popup only.
+  bool pictureOnPanel = false;
+
+  // These draw and push; the caller holds the RenderLock.
+  void drawPictureOrError();
+  bool drawBmpImage(bool showControls = true);
+  bool drawDecodedImage(bool showControls = true);
+  void drawError(const char* message);
   void toggleDisplayMode();
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
   void cycleDitherMode();
   StrId getCurrentDitherModeLabel() const;
 #endif
-  void renderError(const char* message);
   void confirmSetAsSleepScreen();
   void setAsSleepScreen();
+  bool captureAsSleepScreen();
 
  public:
   // Sets a BMP file as the sleep screen without needing an open viewer instance.

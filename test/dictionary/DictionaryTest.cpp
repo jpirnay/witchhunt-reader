@@ -691,6 +691,58 @@ TEST_F(DictionaryTest, FrenchElisionsFallBackToTheWordAfterTheApostrophe) {
   EXPECT_EQ(result, Dictionary::LookupResult::NotFound);
 }
 
+TEST_F(DictionaryTest, ItalianElisionsAndLongerFrenchOnesFallBackToTheWordAfterTheApostrophe) {
+  ASSERT_NO_FATAL_FAILURE(writeDictionary(
+      "LongElisions",
+      {{"acqua", "water"}, {"amico", "friend"}, {"altro", "other"}, {"il", "he"}, {"on", "one"}, {"uomo", "man"}}));
+  Dictionary dict;
+  ASSERT_NO_FATAL_FAILURE(openIndexed(dict, "LongElisions"));
+
+  expectHit(dict, "dell'acqua", "acqua", "water");
+  expectHit(dict, "Dell’acqua", "acqua", "water");
+  expectHit(dict, "nell’acqua", "acqua", "water");
+  expectHit(dict, "all'amico", "amico", "friend");
+  expectHit(dict, "dall’amico", "amico", "friend");
+  expectHit(dict, "sull'acqua", "acqua", "water");
+  expectHit(dict, "un'altro", "altro", "other");
+  expectHit(dict, "quell’uomo", "uomo", "man");
+  expectHit(dict, "quest'uomo", "uomo", "man");
+  expectHit(dict, "lorsqu’il", "il", "he");
+  expectHit(dict, "puisqu'on", "on", "one");
+  expectHit(dict, "jusqu'il", "il", "he");
+}
+
+TEST_F(DictionaryTest, EnglishContractionsFallBackToTheWordBeforeTheApostrophe) {
+  ASSERT_NO_FATAL_FAILURE(writeDictionary("Contractions", {{"they", "those people"},
+                                                           {"we", "us"},
+                                                           {"could", "was able to"},
+                                                           {"i", "me"},
+                                                           {"doesn", "a decoy"},
+                                                           {"brien", "a decoy"},
+                                                           {"we'll", "we will"},
+                                                           {"o", "a decoy"}}));
+  Dictionary dict;
+  ASSERT_NO_FATAL_FAILURE(openIndexed(dict, "Contractions"));
+
+  expectHit(dict, "they're", "they", "those people");
+  expectHit(dict, "They’ve", "they", "those people");
+  expectHit(dict, "THEY’VE", "they", "those people");
+  expectHit(dict, "they'll", "they", "those people");
+  expectHit(dict, "they’d", "they", "those people");
+  expectHit(dict, "could've", "could", "was able to");
+  expectHit(dict, "I’m", "i", "me");
+  expectHit(dict, "we'll", "we'll", "we will");  // a headword of its own wins
+
+  // "doesn" is no word, and a name is no contraction.
+  std::string definition;
+  std::string headword;
+  Dictionary::LookupResult result = Dictionary::LookupResult::Found;
+  EXPECT_FALSE(dict.lookup("O'Brien", definition, headword, &result));
+  EXPECT_EQ(result, Dictionary::LookupResult::NotFound);
+  EXPECT_FALSE(dict.lookup("doesn't", definition, headword, &result));
+  EXPECT_EQ(result, Dictionary::LookupResult::NotFound);
+}
+
 // Pointed Hebrew (niqqud) and vowelled Arabic (harakat) as books print them: most dictionaries list the bare letters.
 // The spelling as written is tried first, then without its vowel marks. Shaddah, maddah and hamza change the word and
 // stay. From crosspoint-reader PR #4396 (Uri Tauber) and CrossInk cd40105b (Julia Nguyen).

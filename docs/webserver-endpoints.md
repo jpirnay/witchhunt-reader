@@ -1267,10 +1267,10 @@ curl -X PROPFIND -H "Depth: 1" http://crosspoint.local/Books/
 | `OPTIONS`        | Returns `DAV: 1` and the `Allow` list                                                      |
 | `PROPFIND`       | Lists a file or folder. `Depth` 0 or 1 (anything else counts as 1). Children whose names start with `.`, and the system folders, are left out. `207` multistatus; `403` on a protected path; `404` if absent |
 | `GET`, `HEAD`    | Streams a file. A folder answers `405`                                                     |
-| `PUT`            | Writes `<name>.davtmp`, then renames it over the target, so a failed upload keeps the old file. The parent folder must exist. `201` new, `204` replaced |
+| `PUT`            | Writes `<name>.davtmp`, then renames it over the target, so a failed upload keeps the old file. The parent folder must exist. The body comes with a `Content-Length` or `Transfer-Encoding: chunked`; any other transfer encoding answers `501`. `201` new, `204` replaced |
 | `DELETE`         | Removes a file or an **empty** folder (`409` otherwise). `204`. A deleted book's cache goes with it, position and bookmarks included; sidecars are not removed |
 | `MKCOL`          | Creates a folder. `201`; `405` if it exists; `409` if the parent is missing; `415` if the request has a body |
-| `MOVE`           | Needs a `Destination` header; `Overwrite: F` is honoured (`412`). `201` or `204`           |
+| `MOVE`           | Needs a `Destination` header; `Overwrite: F` is honoured (`412`). A folder cannot be moved into itself (`403`). `201` or `204` |
 | `COPY`           | As `MOVE`, but files only: copying a folder answers `403`. The copy takes the destination's place only once complete: one that fails part-way, a read error included, answers `500` and leaves the destination as it was. Once in place, the destination's book cache (layout, index, thumbnails) is cleared, as after a `PUT`; the position and bookmarks stay |
 | `LOCK`, `UNLOCK` | Dummy: returns a fixed token so clients that insist on locking keep working. Nothing is locked |
 

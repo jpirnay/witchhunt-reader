@@ -4,13 +4,17 @@
 // machine that dominates that file — it only touches navigation/position state and APP_STATE's
 // koReaderSyncSession.
 #include <HalStorage.h>
+#include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 
 #include "CrossPointState.h"
 #include "EpubReaderActivity.h"
 #include "KOReaderCredentialStore.h"
+#include "ReaderUtils.h"
+#include "activities/util/ConfirmationActivity.h"
 
 #ifndef DEBUG_MEMORY_CONSUMPTION
 #define DEBUG_MEMORY_CONSUMPTION 0
@@ -126,6 +130,23 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
 
 bool EpubReaderActivity::syncAvailable() const {
   return epub && epub->hasSyncPositions() && KOREADER_STORE.hasCredentials();
+}
+
+void EpubReaderActivity::showNoSyncNotice() {
+  ConfirmationActivity::Question question;
+  question.headline = tr(STR_KOREADER_SYNC);
+  question.message = tr(STR_SYNC_NOT_FOR_TXT);
+  question.cancelLabel = StrId::STR_BACK;
+  question.acceptLabel = StrId::STR_OK_BUTTON;
+  auto notice = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, std::move(question));
+  if (!notice) {
+    LOG_ERR("ERS", "OOM: sync notice (%zu bytes)", sizeof(ConfirmationActivity));
+    return;
+  }
+  startActivityForResult(std::move(notice), [this](const ActivityResult&) {
+    ReaderUtils::enforceExitFullRefresh(renderer);
+    requestUpdate();
+  });
 }
 
 bool EpubReaderActivity::onFinishedBookSyncRequested(void* ctx, const std::string& bookPath,

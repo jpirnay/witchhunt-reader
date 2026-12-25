@@ -8,6 +8,7 @@
 #include <I18n.h>
 #include <KOReaderDocumentId.h>
 #include <Logging.h>
+#include <Txt.h>
 #include <Xtc.h>
 
 #include <cstdio>
@@ -111,6 +112,24 @@ void BookInfoActivity::loadData() {
       xtc.generateThumbBmp(metrics.homeCoverHeight);
     }
     coverBmpPath = Storage.exists(thumbPath.c_str()) ? thumbPath : "";
+    loadSucceeded = true;
+  } else if (FsHelpers::hasTxtExtension(filePath)) {
+    // The file name, or what a metadata sidecar says; no scan of the text for it.
+    Epub epub(filePath, "/.crosspoint");
+    if (!epub.loadForMetadata()) {
+      loadError = tr(STR_ERROR_GENERAL_FAILURE);
+      LOG_ERR("BookInfo", "Failed to load TXT metadata: %s", filePath.c_str());
+      return;
+    }
+    title = epub.getTitle();
+    author = epub.getAuthor();
+    series = epub.getSeries();
+    seriesIndex = epub.getSeriesIndex();
+    description = epub.getDescription();
+
+    const Txt txt(filePath, "/.crosspoint");
+    const int height = UITheme::getInstance().getMetrics().homeCoverHeight;
+    coverBmpPath = txt.generateThumbBmp(height) ? txt.getThumbBmpPath(height) : "";
     loadSucceeded = true;
   } else {
     loadError = tr(STR_ERROR_GENERAL_FAILURE);

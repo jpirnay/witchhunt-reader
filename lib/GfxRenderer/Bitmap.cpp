@@ -259,6 +259,15 @@ void Bitmap::oneBitExpansion(uint16_t table[256]) const {
   }
 }
 
+bool Bitmap::isWholeFile(const char* module, const std::string& path) {
+  FsFile f;
+  if (!Storage.exists(path.c_str()) || !Storage.openFileForRead(module, path, f)) return false;
+  Bitmap bmp(f);
+  const bool whole = bmp.parseHeaders() == BmpReaderError::Ok && bmp.isComplete();
+  f.close();
+  return whole;
+}
+
 BmpReaderError Bitmap::readRawRows(uint8_t* buffer, const int rows) const {
   rowWindow_.invalidate();
   const size_t bytes = static_cast<size_t>(rows) * static_cast<size_t>(rowBytes);

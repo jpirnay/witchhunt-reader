@@ -1429,7 +1429,8 @@ uint8_t publisherFontsMode(const BookReaderOverrides& book) {
 std::string publisherFontsCache(const char* path, const BookReaderOverrides& book) {
   const bool embeddedStyle =
       book.embeddedStyleOverride >= 0 ? book.embeddedStyleOverride != 0 : SETTINGS.embeddedStyle != 0;
-  if (publisherFontsMode(book) == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle ||
+  if (!FsHelpers::hasEpubExtension(std::string_view(path)) ||  // a TXT brings no fonts
+      publisherFontsMode(book) == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle ||
       book.fontFamilyOverride >= 0 || !book.sdFontFamilyOverride.empty()) {
     return {};
   }
@@ -1500,10 +1501,8 @@ void ensureSdFontLoadedForPath(const char* path, const bool waitForBookFonts) {
   const auto onColdFontLoad = [] { GUI.drawPopup(renderer, tr(STR_LOADING_FONT)); };
 
   const std::string_view filePath(path);
-  const bool isTxtMd = static_cast<bool (*)(std::string_view)>(FsHelpers::hasTxtExtension)(filePath) ||
-                       static_cast<bool (*)(std::string_view)>(FsHelpers::hasMarkdownExtension)(filePath);
-  if (isTxtMd) {
-    // TXT/MD has no per-book SD font override — use global settings directly.
+  if (static_cast<bool (*)(std::string_view)>(FsHelpers::hasMarkdownExtension)(filePath)) {
+    // Markdown has no per-book SD font override — use global settings directly.
     sdFontSystem.selectBookFamilies({});
     sdFontSystem.ensureLoaded(renderer, SETTINGS.txtSdFontFamilyName, SETTINGS.txtFontPointSize, onColdFontLoad);
     return;

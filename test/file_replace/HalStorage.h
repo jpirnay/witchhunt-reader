@@ -27,6 +27,10 @@ class HalFile {
   int read(void* buffer, const size_t bytes) {
     ++reads;
     if (data_ == nullptr) return -1;
+    if (failReadsFrom >= 0 && position_ >= static_cast<size_t>(failReadsFrom)) {
+      ++failedReads;
+      return -1;
+    }
     const size_t got = std::min(bytes, data_->size() - position_);
     memcpy(buffer, data_->data() + position_, got);
     position_ += got;
@@ -50,6 +54,9 @@ class HalFile {
 
   // read() calls on every file, for a test that counts how a file is read.
   static inline size_t reads = 0;
+  // Every read that starts here in its file or past it fails, as a bad sector does; -1: none.
+  static inline long failReadsFrom = -1;
+  static inline size_t failedReads = 0;
 
  private:
   bool open_ = false;
@@ -80,6 +87,9 @@ class HalStorage {
     entries.clear();
     failRenameFrom.clear();
     failRemove.clear();
+    failOpen.clear();
+    HalFile::failReadsFrom = -1;
+    HalFile::failedReads = 0;
     writeBudget = -1;
     freeBytes = 0;
   }
@@ -99,7 +109,7 @@ class HalStorage {
   }
   bool openFileForRead(const char*, const char* path, HalFile& file) {
     const auto it = entries.find(key(path));
-    if (it == entries.end() || it->second.folder) return false;
+    if (it == entries.end() || it->second.folder || failOpen.count(key(path)) != 0) return false;
     file = HalFile(true, false, &it->second.content);
     return true;
   }
@@ -156,6 +166,7 @@ class HalStorage {
   std::map<std::string, Entry> entries;  // by key()
   std::set<std::string> failRenameFrom;  // key()s whose rename fails
   std::set<std::string> failRemove;      // key()s whose remove fails
+  std::set<std::string> failOpen;        // key()s that are on the card, but cannot be opened to be read
   long writeBudget = -1;                 // what a file opened for write may take; -1: no limit
   uint64_t freeBytes = 0;                // what sdFreeBytes() reports
 };

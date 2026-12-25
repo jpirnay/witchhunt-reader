@@ -100,21 +100,43 @@ BmpViewerActivity::BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& 
 }
 #endif
 
-bool BmpViewerActivity::renderCurrentImage(const bool showControls) {
-  return isBmpFile(filePath) ? renderBmpImage(showControls) : renderDecodedImage(showControls);
-}
-
 void BmpViewerActivity::onEnter() {
   Activity::onEnter();
-  if (!isSupportedImageFile(filePath)) {
-    renderError(tr(STR_UNSUPPORTED_IMAGE_FORMAT));
-    return;
+  requestUpdate();
+}
+
+// Every update draws the picture: the light panel, a toggle notice or a question over it has gone when one comes. The
+// picture used to be drawn from the loop task only, on opening and on this screen's own keys, so what had been over it
+// stayed on the panel.
+void BmpViewerActivity::render(RenderLock&&) {
+  if (pictureOnPanel) {
+    pictureOnPanel = false;
+  } else {
+    drawPictureOrError();
   }
 
-  const bool rendered = renderCurrentImage();
-  if (!rendered) {
-    renderError(tr(STR_COULD_NOT_RENDER_IMAGE));
+  const SleepScreenOutcome outcome = sleepScreenOutcome;
+  sleepScreenOutcome = SleepScreenOutcome::None;
+  if (outcome == SleepScreenOutcome::None) return;
+  // drawPopup ships the frame; preseed its refresh mode to HALF instead of shipping twice.
+  renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
+  GUI.drawPopup(renderer,
+                outcome == SleepScreenOutcome::Set ? tr(STR_SLEEP_SCREEN_SET) : tr(STR_FAILED_TO_SET_SLEEP_SCREEN));
+}
+
+void BmpViewerActivity::drawPictureOrError() {
+  if (!isSupportedImageFile(filePath)) {
+    drawError(tr(STR_UNSUPPORTED_IMAGE_FORMAT));
+    return;
   }
+  if (clearPanelFirst) {
+    // Switching between 1-bit BW and 4-level grayscale requires a full refresh to clear
+    // ghosting from the previous mode — a half refresh leaves visible residue.
+    clearPanelFirst = false;
+    renderer.clearScreen();
+    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+  }
+  if (!(isBmpFile(filePath) ? drawBmpImage() : drawDecodedImage())) drawError(tr(STR_COULD_NOT_RENDER_IMAGE));
 }
 
 void BmpViewerActivity::onExit() {
@@ -122,8 +144,7 @@ void BmpViewerActivity::onExit() {
   ReaderUtils::enforceExitFullRefresh(renderer);
 }
 
-bool BmpViewerActivity::renderBmpImage(const bool showControls) {
-  RenderLock lock(*this);
+bool BmpViewerActivity::drawBmpImage(const bool showControls) {
   FsFile file;
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
@@ -221,8 +242,7 @@ bool BmpViewerActivity::renderBmpImage(const bool showControls) {
   return true;
 }
 
-bool BmpViewerActivity::renderDecodedImage(const bool showControls) {
-  RenderLock lock(*this);
+bool BmpViewerActivity::drawDecodedImage(const bool showControls) {
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
   GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
@@ -324,17 +344,14 @@ bool BmpViewerActivity::renderDecodedImage(const bool showControls) {
 }
 
 void BmpViewerActivity::toggleDisplayMode() {
-  grayscaleDisplay = !grayscaleDisplay;
-  // Switching between 1-bit BW and 4-level grayscale requires a full refresh to clear
-  // ghosting from the previous mode — a half refresh leaves visible residue.
   {
     RenderLock lock(*this);
-    renderer.clearScreen();
-    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+    // A picture without grays has nothing to toggle.
+    if (isBmpFile(filePath) && !bmpHasGreyscale) return;
+    grayscaleDisplay = !grayscaleDisplay;
+    clearPanelFirst = true;
   }
-  if (!renderCurrentImage()) {
-    renderError(tr(STR_COULD_NOT_RENDER_IMAGE));
-  }
+  requestUpdate();
 }
 
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
@@ -352,16 +369,16 @@ StrId BmpViewerActivity::getCurrentDitherModeLabel() const {
 }
 
 void BmpViewerActivity::cycleDitherMode() {
-  imageDitherMode = (imageDitherMode + 1) % CrossPointSettings::IMAGE_DITHERING_COUNT;
-
-  if (!renderCurrentImage()) {
-    renderError(tr(STR_COULD_NOT_RENDER_IMAGE));
+  {
+    RenderLock lock(*this);
+    if (!grayscaleDisplay) return;
+    imageDitherMode = (imageDitherMode + 1) % CrossPointSettings::IMAGE_DITHERING_COUNT;
   }
+  requestUpdate();
 }
 #endif
 
-void BmpViewerActivity::renderError(const char* message) {
-  RenderLock lock(*this);
+void BmpViewerActivity::drawError(const char* message) {
   const auto pageHeight = renderer.getScreenHeight();
   renderer.clearScreen();
   renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2, message);
@@ -399,64 +416,50 @@ void BmpViewerActivity::confirmSetAsSleepScreen() {
     LOG_ERR("BMP", "OOM: sleep screen confirmation (%zu bytes)", sizeof(ConfirmationActivity));
     return;
   }
+  // The update that follows the answer draws the picture where the question was, and how it went.
   startActivityForResult(std::move(confirmation), [this](const ActivityResult& result) {
-    // The question was drawn over the image. A decoded image is drawn again by setAsSleepScreen(),
-    // which renders it for the capture; a BMP is drawn here, so that the outcome's popup (drawn over
-    // the frame on the panel) lands on the image.
-    if (result.isCancelled || isBmpFile(filePath)) {
-      if (!renderCurrentImage()) {
-        renderError(tr(STR_COULD_NOT_RENDER_IMAGE));
-        return;
-      }
-    }
     if (!result.isCancelled) setAsSleepScreen();
   });
 }
 
 void BmpViewerActivity::setAsSleepScreen() {
-  bool success = false;
+  const bool success = isBmpFile(filePath) ? setBmpFileAsSleepScreen(filePath) : captureAsSleepScreen();
+  if (!success) LOG_ERR("BMP", "Failed to set %s as sleep screen", filePath.c_str());
 
-  if (FsHelpers::hasBmpExtension(filePath)) {
-    success = setBmpFileAsSleepScreen(filePath);
-  } else {
-    const bool renderedForCapture = renderDecodedImage(false);
-    if (renderedForCapture) {
+  RenderLock lock(*this);
+  sleepScreenOutcome = success ? SleepScreenOutcome::Set : SleepScreenOutcome::Failed;
+}
+
+// A JPG or PNG: the picture as the panel shows it, without the button hints.
+bool BmpViewerActivity::captureAsSleepScreen() {
+  bool success = false;
+  {
+    RenderLock lock(*this);
+    pictureOnPanel = drawDecodedImage(false);
+    if (pictureOnPanel) {
       Storage.remove(SLEEP_BMP_TMP_PATH);
       if (ScreenshotUtil::saveFramebufferAsBmp(SLEEP_BMP_TMP_PATH, renderer, GfxRenderer::Portrait)) {
         success = replaceSleepBmpFromTemp();
       }
     }
-
-    if (!success && Storage.exists(SLEEP_BMP_TMP_PATH)) {
-      Storage.remove(SLEEP_BMP_TMP_PATH);
-    }
-
-    if (success) {
-      SETTINGS.sleepScreen = CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM;
-      SETTINGS.saveToFile();
-      LOG_INF("BMP", "Set %s as sleep screen", filePath.c_str());
-    }
   }
 
-  if (!success) {
-    LOG_ERR("BMP", "Failed to set %s as sleep screen", filePath.c_str());
-    RenderLock lock(*this);
-    // drawPopup ships the frame; preseed its refresh mode to HALF instead of shipping twice.
-    renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-    GUI.drawPopup(renderer, tr(STR_FAILED_TO_SET_SLEEP_SCREEN));
-    return;
+  if (!success && Storage.exists(SLEEP_BMP_TMP_PATH)) {
+    Storage.remove(SLEEP_BMP_TMP_PATH);
   }
 
-  RenderLock lock(*this);
-  renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-  GUI.drawPopup(renderer, tr(STR_SLEEP_SCREEN_SET));
+  if (success) {
+    SETTINGS.sleepScreen = CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM;
+    SETTINGS.saveToFile();
+    LOG_INF("BMP", "Set %s as sleep screen", filePath.c_str());
+  }
+  return success;
 }
 
 void BmpViewerActivity::loop() {
   // Keep CPU awake/polling so 1st click works
   Activity::loop();
 
-  const bool toggleSupported = isBmpFile(filePath) ? bmpHasGreyscale : true;
   ButtonEventManager::ButtonEvent ev;
   while (buttonEvents.consumeEvent(ev)) {
     if (ev.button == MappedInputManager::Button::Back) {
@@ -471,15 +474,13 @@ void BmpViewerActivity::loop() {
     }
 
     if (ev.button == MappedInputManager::Button::Confirm && ev.type == ButtonEventManager::PressType::Short) {
-      if (toggleSupported) {
-        toggleDisplayMode();
-      }
+      toggleDisplayMode();
       return;
     }
 
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
     if (ev.button == MappedInputManager::frontStripPrevious() && ev.type == ButtonEventManager::PressType::Short &&
-        !isBmpFile(filePath) && grayscaleDisplay) {
+        !isBmpFile(filePath)) {
       cycleDitherMode();
       return;
     }
