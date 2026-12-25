@@ -14,6 +14,32 @@ bool isTagStart(const std::string& input, size_t pos) {
   return next == '/' || next == '!' || next == '?' || std::isalpha(next);
 }
 
+// The '>' that ends the tag at input[pos], or npos. One inside a quoted attribute value does not, and a comment ends at
+// "-->"; where the quote or the comment is never closed, the first '>' ends it, so that no text is lost. A quote opens
+// only after '=': in "<i'>don't</i>" there is no value.
+// Idea from YACP 2.1 (Sichroteph), htmlTagEnd() in its HtmlToPlainText.cpp.
+size_t tagEnd(const std::string& input, const size_t pos) {
+  if (input.compare(pos, 4, "<!--") == 0) {
+    const size_t end = input.find("-->", pos + 4);
+    if (end != std::string::npos) return end + 2;
+  } else {
+    char quote = '\0';
+    char last = '\0';  // the last character that is no space
+    for (size_t i = pos + 1; i < input.size(); i++) {
+      const char c = input[i];
+      if (quote != '\0') {
+        if (c == quote) quote = '\0';
+      } else if (c == '>') {
+        return i;
+      } else if ((c == '"' || c == '\'') && last == '=') {
+        quote = c;
+      }
+      if (!std::isspace(static_cast<unsigned char>(c))) last = c;
+    }
+  }
+  return input.find('>', pos + 1);
+}
+
 enum class TagBreak : uint8_t { None, Line, Paragraph };
 
 TagBreak tagBreak(const std::string& input, size_t start, size_t end) {
@@ -128,7 +154,7 @@ void htmlToPlainTextInPlace(std::string& text) {
 
   for (size_t i = 0; i < text.size();) {
     if (text[i] == '<' && isTagStart(text, i)) {
-      const size_t close = text.find('>', i + 1);
+      const size_t close = tagEnd(text, i);
       if (close == std::string::npos) {
         text[written++] = text[i++];
         continue;
