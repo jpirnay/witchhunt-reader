@@ -45,8 +45,8 @@ For each of the values in `BookReaderOverrides` (17 numbers and the card font's 
 2. the value in the book's profile,
 3. the global setting.
 
-Steps 2 and 3 together are the **base**: a `BookReaderOverrides` with every value filled in. The base takes the place of
-the global setting, not of the book's own value. This decides three things:
+Steps 2 and 3 together are the **base**. It takes the place of the global setting, not of the book's own value. This
+decides three things:
 
 - **Fonts.** `chooseEpubFonts()` (`src/main.cpp`) leaves out the Noto font for the book's language when the book has a
   font of its own (`ownFont`), and `resolveReaderFont()` puts a book's own font before Publisher Fonts. A profile's font
@@ -59,10 +59,12 @@ the global setting, not of the book's own value. This decides three things:
 - **"Default" in the reader menu.** It names the base value there, where it names the global setting now. Quick
   Overrides shows a plain "Default" and stays as it is.
 
-The reader keeps two structs: the book's own values, which are the only ones saved to the book, and the base. Every read
-of a global value for the open book goes to the base instead. `EpubReaderActivity.cpp` has 67 such reads and
-`EpubReaderMenuActivity.cpp` 18. Those in `SdCardFontSystem.cpp` (16), `DictHtmlPages.cpp` (5) and `main.cpp` (5) have
-to be sorted one by one: what is drawn for the open book takes the base, the rest keeps the setting.
+The reader keeps two structs: the book's own values, which are the only ones saved to the book, and the profile's. The
+global setting behind them is read when it is asked for, so that a change over the web or the serial port under an open
+book works as it does now. Every read of a global value for the open book goes to the base instead.
+`EpubReaderActivity.cpp` has 67 such reads and `EpubReaderMenuActivity.cpp` 18. Those in `SdCardFontSystem.cpp` (16),
+`DictHtmlPages.cpp` (5) and `main.cpp` (5) have to be sorted one by one: what is drawn for the open book takes the
+base, the rest keeps the setting.
 
 Four places read a book's settings through `RecentBooksStore::readerOverrides()`: `chooseEpubFonts()`,
 `bookFontsPendingForPath()`, `EpubReaderActivity::onEnter()` and `drawCurrentPageToBuffer()` (the sleep screen's page).
@@ -90,8 +92,9 @@ tag, a flag for right-to-left books, and the values in the bytes of `overrides.b
 of `BookReaderOverridesFile` so that both files share them, with their range checks and size numbering. The file stays
 under 2 KB, is replaced whole through `FileReplace`, and is read back from its `.old` copy as `overrides.bin` is.
 
-The file is read when a book opens and when a profile screen opens. Only the base stays in RAM, with the reader. Ids
-count up and are not used again until 126 is reached, so a new profile does not inherit a deleted one's books.
+The file is read when a book opens and when a profile screen opens. Only the open book's profile stays in RAM, with the
+reader. Ids count up and are not used again until 126 is reached, so a new profile does not inherit a deleted one's
+books.
 
 ## Which profile a book uses
 
@@ -183,13 +186,12 @@ go on changing this book only. The reader menu's Text Darkness row goes on chang
 
 ## Steps
 
-One pull request each, against master, each after the one before has merged. Step 1 waits for #1289, which changes the
-same files; #300 touches them as well.
+One pull request each, against master, each after the one before has merged. #300 touches the same files.
 
 1. **Refactor, no change in behaviour.** The reader's 18 `book*Override` members (212 references), the parameter lists
    of `QuickOverridesActivity`, `EpubReaderMenuActivity` and `applyBookReaderOverrides()`, and the matching
-   `MenuResult` fields become `BookReaderOverrides`. Separate from it, in a second commit: the base, filled from the
-   settings alone.
+   `MenuResult` fields become `BookReaderOverrides`. Separate from it, in a second commit: the base, from the settings
+   alone.
 2. **Storage and lookup.** The shared encoder, `profiles.bin`, the `Profile` field, the resolver, used in all four
    places. Nothing to see yet.
 3. **Screens.** (a) Pick, "Next profile", save and manage. (b) "Applies to" on the Layout sheet.
