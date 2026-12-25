@@ -73,4 +73,60 @@ bool eachFile(const std::string& dir, const FileVisitor visit, void* ctx) {
   }
 }
 
+Removal removeTree(const std::string& dir, const RemovedVisitor removed, void* ctx) {
+  std::string path = dir;  // the folder being emptied
+  while (!path.empty() && path.back() == '/') path.pop_back();
+  if (path.empty()) return Removal::Failed;  // the card's root
+  const size_t top = path.size();
+  // Heap, not stack: the visitor clears a book's cache below this frame.
+  auto name = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
+  if (!name) {
+    LOG_ERR("FWK", "OOM: %u byte name buffer for %s", static_cast<unsigned>(FsHelpers::MAX_FILE_NAME_BYTES),
+            path.c_str());
+    return Removal::Failed;
+  }
+
+  while (true) {
+    bool descended = false;
+    {
+      HalFile folder = Storage.open(path.c_str());
+      if (!folder || !folder.isDirectory()) {
+        LOG_ERR("FWK", "Cannot list %s to remove it", path.c_str());
+        return Removal::Failed;
+      }
+      for (HalFile entry = folder.openNextFile(); entry; entry = folder.openNextFile()) {
+        HalSystem::feedWatchdog();
+        entry.getName(name.get(), FsHelpers::MAX_FILE_NAME_BYTES);
+        const bool isFolder = entry.isDirectory();
+        entry.close();
+        // A name that did not fit comes back empty, and "<folder>/" would be the folder itself.
+        if (name[0] == '\0') {
+          LOG_ERR("FWK", "Cannot name an entry of %s", path.c_str());
+          return Removal::Failed;
+        }
+        const size_t folderEnd = path.size();
+        append(path, name.get());
+        if (isFolder) {
+          descended = true;
+          break;
+        }
+        if (!Storage.remove(path.c_str())) {
+          LOG_ERR("FWK", "Cannot remove %s", path.c_str());
+          return Removal::Failed;
+        }
+        const bool goOn = removed(path, ctx);
+        path.resize(folderEnd);
+        if (!goOn) return Removal::More;
+      }
+    }  // closed before it is removed
+    if (descended) continue;
+    if (!Storage.rmdir(path.c_str())) {
+      LOG_ERR("FWK", "Cannot remove the folder %s", path.c_str());
+      return Removal::Failed;
+    }
+    if (path.size() == top) return Removal::Done;
+    path.resize(path.rfind('/'));
+  }
+}
+
 }  // namespace FolderWalk

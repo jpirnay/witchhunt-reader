@@ -54,6 +54,9 @@ class HalFile {
   bool getModifyDateTime(uint16_t*, uint16_t*) const { return false; }
   void rewindDirectory() { nextMade_ = 0; }
   int available() const;
+  // A folder's is where its walk goes on, as SdFat's.
+  uint32_t position() const;
+  bool seekSet(uint32_t position);
   int read(void* buffer, size_t bytes);
   size_t write(const uint8_t* buffer, size_t bytes);
   size_t getName(char* name, size_t len) const;
@@ -327,6 +330,16 @@ class HalStorage {
 inline bool HalFile::isDirectory() const { return open_ && Storage.isFolderKey(key_); }
 inline size_t HalFile::size() const { return open_ && !isDirectory() ? Storage.entries.at(key_).content.size() : 0; }
 inline int HalFile::available() const { return static_cast<int>(size() - std::min(size(), position_)); }
+inline uint32_t HalFile::position() const { return static_cast<uint32_t>(isDirectory() ? nextMade_ : position_); }
+inline bool HalFile::seekSet(const uint32_t position) {
+  if (!open_) return false;
+  if (isDirectory()) {
+    nextMade_ = position;
+  } else {
+    position_ = position;
+  }
+  return true;
+}
 inline int HalFile::read(void* buffer, const size_t bytes) {
   if (!open_ || isDirectory()) return -1;
   const HalStorage::Entry& e = Storage.entries.at(key_);

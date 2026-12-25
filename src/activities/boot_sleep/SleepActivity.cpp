@@ -784,7 +784,6 @@ void SleepActivity::renderCustomSleepScreen() const {
       }
       FsFile file;
       if (!Storage.openFileForRead("SLP", filename, file)) return false;
-      delay(100);
       Bitmap bitmap(file, true, sleepImageToneMapping(), sleepEqualizeBlend(renderer), sleepBitmapLevels());
       const bool parsed = bitmap.parseHeaders() == BmpReaderError::Ok;
       if (parsed) renderBitmapSleepScreen(bitmap, filename, resolvedOverlayInfo);

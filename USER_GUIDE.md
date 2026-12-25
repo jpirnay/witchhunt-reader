@@ -15,6 +15,7 @@ Welcome to **Witch Reader**. The guide is split into focused chapters so you can
 | Customise the Home screen or Sleep screen | [Home Screen](docs/user-guide/home-and-library.md#home-screen) · [Sleep Screen](docs/user-guide/home-and-library.md#sleep-screen) |
 | Search inside a book, use bookmarks or footnotes | [Searching the Book](docs/user-guide/reading.md#searching-the-book) · [Bookmarks](docs/user-guide/reading.md#bookmarks) · [Footnotes](docs/user-guide/reading.md#footnotes--link-history) |
 | Open Adobe DRM protected library loans | [Protected Books](docs/user-guide/reading.md#protected-books) |
+| Keep my font for a book with characters it lacks | [Backup Font](docs/user-guide/languages-and-fonts.md#backup-font-characters-your-font-lacks) |
 | Read Arabic, Hebrew, Indic, Burmese or vertical CJK | [Languages, Scripts & Fonts](docs/user-guide/languages-and-fonts.md) · [Language & Hyphenation Packs](docs/user-guide/languages-and-fonts.md#language-hyphenation-font--interface-packs) |
 | Install an offline StarDict dictionary | [Dictionary Guide](docs/dictionary.md) |
 | Fix a bootloop, crash, emergency mode or missing language | [Troubleshooting & Recovery](docs/user-guide/troubleshooting-and-limitations.md#troubleshooting--recovery) · [Network Troubleshooting](docs/troubleshooting.md) |
@@ -65,8 +66,8 @@ Tab-by-tab reference matching the device's Settings screen: every option under D
 - [Display](docs/user-guide/settings.md#display) · [Reader](docs/user-guide/settings.md#reader) · [Controls](docs/user-guide/settings.md#controls) · [System](docs/user-guide/settings.md#system) · [System Update](docs/user-guide/settings.md#system-update)
 
 ### 8. [Troubleshooting & Limitations](docs/user-guide/troubleshooting-and-limitations.md)
-Known limitations and recovery procedures: escaping a bootloop, Recovery Firmware Mode, crash reports and serial logs, "Emergency mode" on X3/X4, missing interface language or hyphenation packs, and clearing caches.
-- [Current Limitations & Roadmap](docs/user-guide/troubleshooting-and-limitations.md#current-limitations--roadmap) · [Bootloop & Recovery Mode](docs/user-guide/troubleshooting-and-limitations.md#escaping-a-bootloop) · [Crash Reports & Serial Logs](docs/user-guide/troubleshooting-and-limitations.md#crash-reports--serial-logs) · [Emergency Mode](docs/user-guide/troubleshooting-and-limitations.md#emergency-mode-on-the-way-to-home-x3-x4) · [Broken Cache or Config](docs/user-guide/troubleshooting-and-limitations.md#broken-cache-or-config)
+Known limitations and recovery procedures: an update that does not start, escaping a bootloop, Recovery Firmware Mode, crash reports and serial logs, "Emergency mode" on X3/X4, missing interface language or hyphenation packs, and clearing caches.
+- [Current Limitations & Roadmap](docs/user-guide/troubleshooting-and-limitations.md#current-limitations--roadmap) · [An Update That Does Not Start](docs/user-guide/troubleshooting-and-limitations.md#an-update-that-does-not-start) · [Bootloop & Recovery Mode](docs/user-guide/troubleshooting-and-limitations.md#escaping-a-bootloop) · [Crash Reports & Serial Logs](docs/user-guide/troubleshooting-and-limitations.md#crash-reports--serial-logs) · [Emergency Mode](docs/user-guide/troubleshooting-and-limitations.md#emergency-mode-on-the-way-to-home-x3-x4) · [Broken Cache or Config](docs/user-guide/troubleshooting-and-limitations.md#broken-cache-or-config)
 
 ---
 

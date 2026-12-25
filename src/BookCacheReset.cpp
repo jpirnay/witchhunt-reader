@@ -1,15 +1,13 @@
 #include "BookCacheReset.h"
 
+#include <Arduino.h>
 #include <BookSession.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
-#include <HalSystem.h>
 #include <Logging.h>
-#include <Memory.h>
 
 #include <cstring>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "BookRelocation.h"
@@ -74,76 +72,35 @@ void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep,
   }
 }
 
-// Iterative post-order traversal: clear book caches then delete files/dirs.
-// Adapted from upstream PR #1892 (WuTofu) to handle our EPUB+XTC cache clearing.
-bool removeWithBookCaches(const std::string& fullPath, const BookCache::Removal removal) {
-  auto file = Storage.open(fullPath.c_str());
-  if (!file) {
-    LOG_ERR("BCR", "Failed to open for removal: %s", fullPath.c_str());
-    return false;
-  }
-  if (!file.isDirectory()) {
-    file.close();
-    if (!Storage.remove(fullPath.c_str())) return false;
-    clearBookCacheIfNeeded(fullPath, BookCache::Keep::Nothing, removal);
-    return true;
-  }
-  file.close();
-
-  const auto nameBuffer = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
-  if (!nameBuffer) {
-    LOG_ERR("BCR", "OOM: name buffer for %s", fullPath.c_str());
-    return false;
-  }
-  char* const nameBuf = nameBuffer.get();
-
-  // Stack of (path, postOrder): postOrder=true means rmdir this path after its children.
-  std::vector<std::pair<std::string, bool>> stack;
-  stack.reserve(16);
-  stack.push_back({fullPath, false});
-
-  while (!stack.empty()) {
-    auto [currentPath, postOrder] = std::move(stack.back());
-    stack.pop_back();
-
-    if (postOrder) {
-      if (!Storage.rmdir(currentPath.c_str())) {
-        LOG_ERR("BCR", "Failed to rmdir: %s", currentPath.c_str());
-        return false;
-      }
-      continue;
-    }
-
-    auto dir = Storage.open(currentPath.c_str());
-    if (!dir || !dir.isDirectory()) {
-      LOG_ERR("BCR", "Failed to open dir: %s", currentPath.c_str());
+bool removeWithBookCaches(const std::string& path, const BookCache::Removal removal) {
+  bool isFolder;
+  {
+    HalFile item = Storage.open(path.c_str());
+    if (!item) {
+      LOG_ERR("BCR", "Failed to open for removal: %s", path.c_str());
       return false;
     }
-
-    stack.push_back({currentPath, true});
-
-    dir.rewindDirectory();
-    for (auto entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
-      HalSystem::feedWatchdog();
-      entry.getName(nameBuf, FsHelpers::MAX_FILE_NAME_BYTES);
-      if (strcmp(nameBuf, ".") == 0 || strcmp(nameBuf, "..") == 0) continue;
-      std::string entryPath = currentPath;
-      if (entryPath.back() != '/') entryPath += '/';
-      entryPath += nameBuf;
-      const bool isDir = entry.isDirectory();
-      entry.close();
-      if (isDir) {
-        stack.push_back({std::move(entryPath), false});
-      } else {
-        if (!Storage.remove(entryPath.c_str())) {
-          LOG_ERR("BCR", "Failed to remove file: %s", entryPath.c_str());
-          dir.close();
-          return false;
-        }
-        clearBookCacheIfNeeded(entryPath, BookCache::Keep::Nothing, removal);
-      }
-    }
-    dir.close();
-  }
+    isFolder = item.isDirectory();
+  }  // closed before it is removed
+  if (isFolder) return removeFolderWithBookCaches(path, 0, removal) == FolderWalk::Removal::Done;
+  if (!Storage.remove(path.c_str())) return false;
+  clearBookCacheIfNeeded(path, BookCache::Keep::Nothing, removal);
   return true;
+}
+
+FolderWalk::Removal removeFolderWithBookCaches(const std::string& path, const uint32_t budgetMs,
+                                               const BookCache::Removal removal) {
+  struct Run {
+    uint32_t start;
+    uint32_t budgetMs;
+    BookCache::Removal removal;
+  } run{static_cast<uint32_t>(millis()), budgetMs, removal};
+  return FolderWalk::removeTree(
+      path,
+      [](const std::string& file, void* ctx) {
+        const auto& r = *static_cast<const Run*>(ctx);
+        clearBookCacheIfNeeded(file, BookCache::Keep::Nothing, r.removal);  // the reading state goes with the book
+        return r.budgetMs == 0 || static_cast<uint32_t>(millis()) - r.start < r.budgetMs;
+      },
+      &run);
 }

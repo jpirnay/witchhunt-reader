@@ -7,6 +7,7 @@ add_executable(SerialTransferDeviceTest
   ${REPO_ROOT}/lib/FsHelpers/BookCache.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileRespell.cpp
+  ${REPO_ROOT}/lib/FsHelpers/FolderWalk.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
   ${REPO_ROOT}/lib/SerialTransfer/SerialTransfer/SerialTransferProtocol.cpp
 )

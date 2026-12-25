@@ -296,6 +296,11 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
   Ported work credits its human authors with `Co-authored-by:`.
 - Ask before opening a PR. Keep the body short (about 2–4 KB): what, why, how verified, cost, open
   points. Run `gh pr checks` after every push.
+- Pictures in a PR, issue or comment are attachments, never files on a branch: `--attach ./after.png` on
+  `gh pr create|edit|comment` or `gh issue create|edit|comment` (gh 2.99+, repeatable). Write
+  `![after](./after.png)` in the body file and gh puts the uploaded URL there. It does not rewrite an
+  `<img src>` tag: the picture lands at the end, so put its URL into the tag with a second edit. PNG, JPEG,
+  GIF or SVG, not BMP. It needs push access, so it does not work on `upstream`.
 - Do not stack PRs; GitHub merges a stacked PR into its base branch, not into `master`. Open the second
   PR against `master` after the first merges. Before pushing to an existing PR branch, check that the PR
   is still open (`gh pr view N --json state`).

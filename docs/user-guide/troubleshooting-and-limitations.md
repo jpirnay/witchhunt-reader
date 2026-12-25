@@ -10,11 +10,13 @@ For Wi-Fi, browser connection, upload and saved-password issues, see also **[Net
 
 - [Current Limitations & Roadmap](#current-limitations--roadmap)
 - [Troubleshooting & Recovery](#troubleshooting--recovery)
+  - [An Update That Does Not Start](#an-update-that-does-not-start)
   - [Escaping a Bootloop](#escaping-a-bootloop)
   - [Recovery Firmware Mode](#recovery-firmware-mode)
   - [Crash Reports & Serial Logs](#crash-reports--serial-logs)
   - [Interface Stuck in English After an Update](#interface-stuck-in-english-after-an-update)
   - ["Emergency Mode" on the Way to Home (X3, X4)](#emergency-mode-on-the-way-to-home-x3-x4)
+  - [Characters in a Book Show as Boxes or Question Marks](#characters-in-a-book-show-as-boxes-or-question-marks)
   - [Books No Longer Hyphenated After an Update](#books-no-longer-hyphenated-after-an-update)
   - [A Picture in a Book Still Looks as It Did Before an Update](#a-picture-in-a-book-still-looks-as-it-did-before-an-update)
   - [Broken Cache or Config](#broken-cache-or-config)
@@ -29,12 +31,20 @@ Please note that this firmware is currently in active development. The following
 - **Right-to-left scripts (Hebrew, Arabic, Farsi, Urdu):** Lines run right to left, and so do a book's pages (see **[Books That Turn Right to Left](reading.md#books-that-turn-right-to-left)**). In a book, Arabic-script letters are joined only in a TrueType family that has them (see **[Supported Languages](languages-and-fonts.md#supported-languages)**). Outside a book, titles are joined by the menu fonts' Arabic: lam-alef is their only ligature, and vowel marks are centred over their letter.
 - **CJK (Chinese, Japanese, Korean):** Books break lines and space punctuation by CJK rules; install your language's font from the **Font Manager**. Installing the **ChineseUI**, **ChineseTradUI**, **JapaneseUI** or **KoreanUI** interface pack from the Font Manager draws CJK book titles, authors and chapter names outside a book (without them, characters the menu fonts lack show as boxes). There is still no CJK keyboard. Vertical text has the limits listed under **Vertical Text** in **[Reader Settings](settings.md#layout--spacing)**.
 - **Indic scripts (Hindi, Bengali, Tamil, Malayalam and the others under [Supported Languages](languages-and-fonts.md#supported-languages)) and Burmese:** The menu fonts have no Indic or Burmese letters. Book titles, chapter names and the TOC in an Indic script or Burmese are drawn in the reader's font (in the reader, the book's own; on the Library, Home and the other screens that list books, the font of the last book you opened) and shaped there, conjuncts and all, when that font has the script; a title in a script that font lacks is left out, so a Tamil title shows after you read a Tamil book, not after a Hindi one. A font that cannot be shaped (a bitmap font) places the vowel signs but draws a conjunct with a visible virama. A Hebrew or Arabic title reads right to left.
-- **Maths and arrows in the built-in fonts:** Serif and Noto Sans have no maths operators or arrows (∀ ∃ ∈ ∩ ∪ ⇒ ↔ and the like) and draw a box for them. A book that needs them reads well in any full TrueType or OpenType font from the **Font Manager** or the card.
+- **Maths and arrows in the built-in fonts:** Serif has the common ones (→ ← ↑ ↓ ≤ ≥ ≠ ≈ ∞ √ ∑ ∏ ∫) but not ∀ ∃ ∈ ∩ ∪ ⇒ ↔ and the like; Noto Sans has none of them. What is missing shows as �. For a book that needs them, use a TrueType or OpenType font that has them as your reading font or as your **[Backup Font](languages-and-fonts.md#backup-font-characters-your-font-lacks)**.
 - **Hyphenation:** Romanian and Kazakh have no hyphenation patterns to make a **[hyphenation pack](languages-and-fonts.md#hyphenation-packs)** from. Books marked as Ancient Greek (`grc`) are not hyphenated. Hungarian's pack is built from an older, smaller set of patterns (2003): about 4 words in 100 break differently than with the current set.
 
 ---
 
 ## Troubleshooting & Recovery
+
+### An Update That Does Not Start
+
+A new version stays only once it has drawn its first screen. If it crashes or hangs before that, the version from before the update comes back with the next start: after a crash on its own, after a hang when you press **Reset**. The reader then shows **Update undone** once, with the version it runs, on the way to Home.
+
+- Do not switch the reader off or press **Reset** before the first screen after an update: that undoes the update too. Install it again in that case.
+- A new version that cannot read the SD card goes back at once.
+- An X3 or X4 that still has another firmware's bootloader (installed from the SD card or over Wi-Fi, never with the web flasher's **Full install**) may not support this. A version that does not start then has to be replaced with **[Recovery Firmware Mode](#recovery-firmware-mode)** or over USB.
 
 ### Escaping a Bootloop
 
@@ -74,6 +84,15 @@ The device kept the partition table of the firmware it had before (an install ov
 It still works: where the area has no room for the interface language or the hyphenation patterns, they are read from the SD card instead (System Information's **Language** row then reads, for German, `DE: card`), and a chapter in a hyphenated language takes longer to prepare (about two to three times as long for German on an X3). TrueType fonts may not load.
 
 We strongly recommend a **Full install** with the [Witch Reader flasher](https://jpirnay.github.io/witchhunt-reader/): it writes our partition table, and the SD card keeps everything. A device that cannot be flashed over USB keeps working as it is. The notice is shown once per layout; **System Information** shows "Emergency mode" in its Flash section until the table is ours. The X4 Pro, X4 Classic, T5 S3, Murphy M3, BOOX Picco and EEGO A4 keep the area in their PSRAM instead (see **[Interface Languages](languages-and-fonts.md#interface-languages)**) and never run in emergency mode.
+
+### Characters in a Book Show as Boxes or Question Marks
+
+Your reading font does not have these characters. The sign shown in their place depends on the font: often �, a question mark in a black diamond, or a box.
+
+- **Single words or signs** in a book you can otherwise read: keep your reading font and choose a **Backup Font** that has the missing characters (**Settings → Reader → Reader Font**). See **[Backup Font](languages-and-fonts.md#backup-font-characters-your-font-lacks)** for the steps and for which font has which script.
+- **You chose a Backup Font and nothing changed:** either that font lacks the characters too, or your reading font is a `.cpfont`, which can only be used alone. The Backup Font screen says so in that case.
+- **The whole book:** install a font of its script from the **Font Manager**; the reader uses it by itself (see **[Reading Fonts](languages-and-fonts.md#reading-fonts)**).
+- **Titles in menus, not text in books:** see the CJK and Indic entries under **[Current Limitations](#current-limitations--roadmap)**.
 
 ### Books No Longer Hyphenated After an Update
 

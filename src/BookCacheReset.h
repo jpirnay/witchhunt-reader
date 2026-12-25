@@ -1,8 +1,10 @@
 #pragma once
 
 #include <BookCache.h>
+#include <FolderWalk.h>
 #include <WString.h>
 
+#include <cstdint>
 #include <string>
 
 // What the reader keeps for a book at a path (position, bookmarks, laid-out chapters, covers and
@@ -36,3 +38,8 @@ inline void clearBookCacheIfNeeded(const String& path, const BookCache::Keep kee
 // Removes the file or the folder at `path`, a folder with everything in it, and clears what the reader kept for each
 // book that went. False when something could not be removed: what is left is still there, its caches too.
 bool removeWithBookCaches(const std::string& path, BookCache::Removal removal = BookCache::Removal::Now);
+
+// The same for a folder, hidden files too (FolderWalk::removeTree), for a caller somebody waits for: once `budgetMs`
+// are over it stops after the file it is at and answers More, and the same call again goes on. 0: until it is done.
+FolderWalk::Removal removeFolderWithBookCaches(const std::string& path, uint32_t budgetMs = 0,
+                                               BookCache::Removal removal = BookCache::Removal::Now);
