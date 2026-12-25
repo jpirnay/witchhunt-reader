@@ -27,12 +27,16 @@ constexpr size_t kOldProgressBytes = 7;
 // number and the offset of.
 class OldPages {
  public:
-  OldPages(const std::string& indexPath, const uint32_t fileSize) : fileSize_(fileSize) {
+  OldPages(const std::string& indexPath, const uint32_t fileSize, const BookFormat format)
+      : fileSize_(fileSize), recordBytes_(recordBytesOf(format)) {
+    const bool isMarkdown = format == BookFormat::Markdown;
+    const uint32_t magic = isMarkdown ? LineIndexHeader::MD_MAGIC : LineIndexHeader::TXT_MAGIC;
+    const uint8_t version = isMarkdown ? LineIndexHeader::MD_VERSION : LineIndexHeader::TXT_VERSION;
     if (!Storage.exists(indexPath.c_str()) || !Storage.openFileForRead("TXM", indexPath, index_)) return;
     uint32_t pages = 0;
     uint32_t indexedSize = 0;
-    if (LineIndexHeader::readPageCount(index_, LineIndexHeader::TXT_MAGIC, LineIndexHeader::TXT_VERSION, pages) &&
-        index_.seek(kFileSizeOffset) && bookmark_file::readPod(index_, indexedSize) && indexedSize == fileSize) {
+    if (LineIndexHeader::readPageCount(index_, magic, version, pages) && index_.seek(kFileSizeOffset) &&
+        bookmark_file::readPod(index_, indexedSize) && indexedSize == fileSize) {
       pages_ = pages;
     }
   }
@@ -42,7 +46,7 @@ class OldPages {
   }
   uint32_t offsetOf(const uint32_t page) {
     uint32_t offset = 0;
-    if (page < pages_ && index_.seek(kOffsetsStart + size_t{page} * sizeof(uint32_t)) &&
+    if (page < pages_ && index_.seek(kRecordsStart + size_t{page} * recordBytes_) &&
         bookmark_file::readPod(index_, offset)) {
       return clamp(offset);
     }
@@ -51,13 +55,18 @@ class OldPages {
 
  private:
   static constexpr size_t kFileSizeOffset = sizeof(uint32_t) + sizeof(uint8_t);
-  static constexpr size_t kOffsetsStart = LineIndexHeader::PAGE_COUNT_OFFSET + sizeof(uint32_t);
+  static constexpr size_t kRecordsStart = LineIndexHeader::PAGE_COUNT_OFFSET + sizeof(uint32_t);
+
+  static constexpr size_t recordBytesOf(const BookFormat format) {
+    return format == BookFormat::Markdown ? LineIndexHeader::MD_RECORD_BYTES : LineIndexHeader::TXT_RECORD_BYTES;
+  }
 
   [[nodiscard]] uint32_t clamp(const uint64_t offset) const {
     return static_cast<uint32_t>(std::min<uint64_t>(offset, fileSize_ == 0 ? 0 : fileSize_ - 1));
   }
 
   const uint32_t fileSize_;
+  const size_t recordBytes_;
   FsFile index_;
   uint32_t pages_ = 0;
   uint32_t knownPage_ = 0;
@@ -162,7 +171,7 @@ bool moveProgress(const Epub& epub, OldPages& pages, const OldProgress& old, con
   record.percent = old.percent;
   record.visibleOffset = place->visibleOffset;
   uint8_t data[EpubProgressRecord::kMaxSize] = {};
-  const size_t size = record.encode(data, BookFormat::Txt);
+  const size_t size = record.encode(data, epub.format());
   // RecordFile, which writes over the old record, only where there is no room for a second file: cut short, it can
   // leave the new one at the old one's length, and so in the old form.
   const auto write = [&](FsFile& file) { return file.write(data, size) == size; };
@@ -185,7 +194,7 @@ void run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkSt
 
   bool done = true;
   {
-    OldPages pages(indexPath, fileSize);
+    OldPages pages(indexPath, fileSize, epub.format());
     const auto progress = readOldProgress(progressPath, fileSize);
     if (progress && progress->offset) pages.known(progress->page, *progress->offset);
     done = moveBookmarks(epub, pages, jump, moving);
