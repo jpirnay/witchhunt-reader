@@ -59,7 +59,9 @@ void SettingsActivity::rebuildRowsIfShownChanged() {
   bool changed = false;
   for (size_t i = 0; i < shownAnswerCount; ++i) changed |= shownAnswers[i].fn() != shownAnswers[i].shown;
   if (!changed) return;
-  // The rows that come and go follow the one that decides them, so the selected row keeps its index.
+  // The rows that come and go follow the one that decides them, so the selected row keeps its index. Under the lock:
+  // the render task draws from the rows this replaces.
+  RenderLock lock(*this);
   buildRows();
   enterCategory(selectedTab());
 }
@@ -273,6 +275,13 @@ void SettingsActivity::onExit() {
   TabbedUiListActivity::onExit();
   // In case the theme or the UI font size was changed: here, or by the web page or a serial SET meanwhile.
   applyUiLook();
+}
+
+void SettingsActivity::onTabSelected(const int slot) {
+  // The render task may be drawing the tab before: its rows and their count change together, or it reads past the end
+  // of the shorter list.
+  RenderLock lock(*this);
+  enterCategory(slot);
 }
 
 void SettingsActivity::enterCategory(const int categoryIndex) {

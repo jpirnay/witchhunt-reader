@@ -728,6 +728,20 @@ void FileBrowserModel::searchEverywhere(const std::string& query) {
   if (!levels.empty()) deepTruncated = true;
 }
 
+void FileBrowserModel::resultMoved(const std::string& from, const std::string& to) {
+  if (!deepSearch || from == to) return;
+  std::string base = deepRoot;
+  if (base.empty() || base.back() != '/') base += '/';
+  if (from.compare(0, base.size(), base) != 0) return;
+  const auto row = std::find(deepResults.begin(), deepResults.end(), from.substr(base.size()));
+  if (row == deepResults.end()) return;
+  if (to.size() > base.size() && to.compare(0, base.size(), base) == 0) {
+    *row = to.substr(base.size());
+  } else {
+    deepResults.erase(row);
+  }
+}
+
 void FileBrowserModel::resort() {
   if (fileIndex || listsPaths() || mode == Mode::Authors) return;  // ordered at build time / by the index
   // Whatever happens below renumbers the rows, so the match list is rebuilt at the end.
