@@ -1,6 +1,7 @@
 #include "EpubNavigationTarget.h"
 
 #include <Arduino.h>
+#include <CrossPointPosition.h>
 #include <Epub/PagePreview.h>
 #include <HeapFit.h>
 #include <Logging.h>
@@ -117,6 +118,25 @@ bool EpubNavigationTarget::pinToText(const Section& sec, const int spineIndex) {
   return true;
 }
 
+EpubNavigationTarget EpubNavigationTarget::makeSynced(const CrossPointPosition& remote) {
+  EpubNavigationTarget t;
+  if (remote.hasVisibleTextOffset) {
+    t = makeVisibleOffset(remote.visibleTextOffset, remote.pageNumber);
+  } else if (remote.hasListItemIndex) {
+    t = makeListItem(remote.listItemIndex, remote.pageNumber);
+  } else if (remote.hasParagraphIndex) {
+    t = makeParagraph(remote.paragraphIndex, remote.pageNumber);
+  } else if (remote.spineShare && *remote.spineShare != ProgressPpb()) {
+    t = makePercent(*remote.spineShare);
+    t.fallbackPage = remote.pageNumber;
+  } else {
+    t = makePage(remote.pageNumber);  // the chapter's start: shown as soon as it is laid out
+  }
+  t.fallbackShare = remote.spineShare;
+  t.cachedSpineIdx = remote.spineIndex;
+  return t;
+}
+
 void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
   // Resolve to a baseline page first. Each branch records whether it produced a
   // precise page (LUT/anchor hit, percent jump, explicit page) or only an estimate.
@@ -227,7 +247,9 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
   // is the page count at the time the estimate was made — when it disagrees with
   // the section's current page count (reflow / different spine entirely), rescale
   // the estimate proportionally before clamping.
-  if (isEstimate && cachedPageCount > 0 && cachedSpineIdx == spineIndex && sec.pageCount != cachedPageCount) {
+  if (isEstimate && kind != Kind::Page && fallbackShare && sec.pageCount > 0) {
+    sec.currentPage = static_cast<int>(fallbackShare->partOf(sec.pageCount));
+  } else if (isEstimate && cachedPageCount > 0 && cachedSpineIdx == spineIndex && sec.pageCount != cachedPageCount) {
     sec.currentPage = static_cast<int>(static_cast<int64_t>(sec.currentPage) * sec.pageCount / cachedPageCount);
   }
 

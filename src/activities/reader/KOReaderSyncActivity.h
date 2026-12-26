@@ -44,7 +44,7 @@ struct SyncLocalPosition {
  *   screen and let the user choose Apply or Upload; under SMART, resolve it in favour
  *   of whichever side is further and report the outcome.
  * - PULL_REMOTE: fetch and map remote progress, show success feedback, then
- *   persist an applied SyncResult for the reopened reader.
+ *   persist an applied remote position for the reopened reader.
  * - PUSH_LOCAL: compute local mapping, warm session with GET, then upload via
  *   reused connection to avoid a second full TLS handshake.
  */
@@ -193,7 +193,9 @@ class KOReaderSyncActivity final : public Activity {
   void performFetchAndCompare();
   void performUpload();
   void closeCancelled();
-  void resumeReader(KOReaderSyncOutcomeState outcome, const SyncResult* appliedResult = nullptr);
+  // Hands remotePosition to the session, for the reader that opens after the sync.
+  void storeRemoteResult() const;
+  void resumeReader(KOReaderSyncOutcomeState outcome);
   bool ensureEpubLoadedForMapping();
   void releaseEpubForMapping();
   bool computeLocalProgressAndChapter();

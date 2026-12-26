@@ -181,14 +181,8 @@ bool KOReaderSyncActivity::calculateDocumentHash() {
   return true;
 }
 
-void KOReaderSyncActivity::applyRemoteAndFinish() {
-  // Preserve the apply result and show explicit confirmation before returning
-  // to the reader so users can tell the remote position was taken.
-#if CROSSPOINT_KOREADER_AUTOSYNC
-  AUTOSYNC_STATE.markSynced(epubPath, remotePosition.spineIndex, remotePosition.pageNumber);
-#endif
+void KOReaderSyncActivity::storeRemoteResult() const {
   auto& sync = APP_STATE.koReaderSyncSession;
-  sync.outcome = KOReaderSyncOutcomeState::APPLIED_REMOTE;
   sync.resultSpineIndex = remotePosition.spineIndex;
   sync.resultPage = remotePosition.pageNumber;
   sync.resultParagraphIndex = remotePosition.paragraphIndex;
@@ -197,6 +191,18 @@ void KOReaderSyncActivity::applyRemoteAndFinish() {
   sync.resultHasListItemIndex = remotePosition.hasListItemIndex;
   sync.resultVisibleOffset = remotePosition.visibleTextOffset;
   sync.resultHasVisibleOffset = remotePosition.hasVisibleTextOffset;
+  sync.resultSpineShare = remotePosition.spineShare ? remotePosition.spineShare->ppb() : 0;
+  sync.resultHasSpineShare = remotePosition.spineShare.has_value();
+}
+
+void KOReaderSyncActivity::applyRemoteAndFinish() {
+  // Preserve the apply result and show explicit confirmation before returning
+  // to the reader so users can tell the remote position was taken.
+#if CROSSPOINT_KOREADER_AUTOSYNC
+  AUTOSYNC_STATE.markSynced(epubPath, remotePosition.spineIndex, remotePosition.pageNumber);
+#endif
+  APP_STATE.koReaderSyncSession.outcome = KOReaderSyncOutcomeState::APPLIED_REMOTE;
+  storeRemoteResult();
   APP_STATE.saveToFile();
 
   if (syncIntent == KOReaderSyncIntentState::AUTO_PULL) {
@@ -799,7 +805,7 @@ void KOReaderSyncActivity::closeCancelled() {
   resumeReader(KOReaderSyncOutcomeState::CANCELLED);
 }
 
-void KOReaderSyncActivity::resumeReader(const KOReaderSyncOutcomeState outcome, const SyncResult* appliedResult) {
+void KOReaderSyncActivity::resumeReader(const KOReaderSyncOutcomeState outcome) {
   if (closeRequested) {
     return;
   }
@@ -807,19 +813,8 @@ void KOReaderSyncActivity::resumeReader(const KOReaderSyncOutcomeState outcome, 
   closeRequested = true;
   auto& sync = APP_STATE.koReaderSyncSession;
   sync.outcome = outcome;
-  if (appliedResult) {
-    sync.resultSpineIndex = appliedResult->spineIndex;
-    sync.resultPage = appliedResult->page;
-    sync.resultParagraphIndex = appliedResult->paragraphIndex;
-    sync.resultHasParagraphIndex = appliedResult->hasParagraphIndex;
-    sync.resultListItemIndex = appliedResult->listItemIndex;
-    sync.resultHasListItemIndex = appliedResult->hasListItemIndex;
-    sync.resultVisibleOffset = appliedResult->visibleOffset;
-    sync.resultHasVisibleOffset = appliedResult->hasVisibleOffset;
-  } else if (outcome != KOReaderSyncOutcomeState::APPLIED_REMOTE) {
-    // Only zero the result fields when not resuming an already-applied remote
-    // position. The PULL_REMOTE path pre-saves the mapped result into APP_STATE
-    // before entering APPLY_COMPLETE; zeroing here would overwrite it.
+  if (outcome != KOReaderSyncOutcomeState::APPLIED_REMOTE) {
+    // An applied remote position is in the session already (storeRemoteResult).
     sync.clearResult();
   }
   // Capture the destination before touching the session, since onExit() still needs it after the
@@ -1367,11 +1362,8 @@ void KOReaderSyncActivity::loop() {
           return;
         }
         // Wifi will be turned off in onExit()
-        const SyncResult result = {remotePosition.spineIndex,        remotePosition.pageNumber,
-                                   remotePosition.paragraphIndex,    remotePosition.hasParagraphIndex,
-                                   remotePosition.listItemIndex,     remotePosition.hasListItemIndex,
-                                   remotePosition.visibleTextOffset, remotePosition.hasVisibleTextOffset};
-        resumeReader(KOReaderSyncOutcomeState::APPLIED_REMOTE, &result);
+        storeRemoteResult();
+        resumeReader(KOReaderSyncOutcomeState::APPLIED_REMOTE);
       } else if (selectedOption == 1) {
         // Upload local progress
         uploadLocalProgress();

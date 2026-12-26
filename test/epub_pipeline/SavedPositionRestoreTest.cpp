@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "CrossPointPosition.h"
 #include "Epub.h"
 #include "Epub/Page.h"
 #include "Epub/Section.h"
@@ -152,6 +153,36 @@ TEST(SavedPositionRestore, ARelaidOutChapterWithoutAParagraphRescalesThePage) {
       static_cast<int>(static_cast<float>(savedPage) / static_cast<float>(savedPageCount) * static_cast<float>(pages));
   ASSERT_NE(rescaled, savedPage);
   EXPECT_EQ(resolve(target, *built.section), rescaled);
+}
+
+// A synced record that names no text: its page was counted in another chapter, or not at all, and a chapter of 2196
+// pages opened 93 % in for a record at 70 % (Murphy, 2026-12-26). The share is the chapter's own.
+TEST(SavedPositionRestore, ASyncedShareLandsThereWhateverThePageCount) {
+  auto built = build("synced_share", kSpine, /*viewportHeight=*/200);
+  auto wrapped = build("synced_share_wrapped", kWrappedSpine, /*viewportHeight=*/200);
+  const int pages = built.section->pageCount;
+  ASSERT_GT(pages, 5);
+  for (const int guess : {0, pages - 1, pages * 2}) {
+    CrossPointPosition remote{kSpine, guess, guess * 2};
+    remote.spineShare = ProgressPpb::of(1, 2);
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *built.section), pages / 2) << guess;
+
+    // A paragraph this chapter does not count: the share again, not the guess.
+    remote.hasParagraphIndex = true;
+    remote.paragraphIndex = 3;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *wrapped.section, kWrappedSpine),
+              wrapped.section->pageCount / 2)
+        << guess;
+
+    // A text goes before the share.
+    remote.hasVisibleTextOffset = true;
+    remote.visibleTextOffset = *built.section->getVisibleTextOffsetForPage(1);
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *built.section), 1) << guess;
+  }
+  // The chapter's start need not wait for its last page.
+  CrossPointPosition start{kSpine, 0, 0};
+  start.spineShare = ProgressPpb();
+  EXPECT_EQ(EpubNavigationTarget::makeSynced(start).kind, EpubNavigationTarget::Kind::Page);
 }
 
 // Another font or size: the page number means nothing, the text does.

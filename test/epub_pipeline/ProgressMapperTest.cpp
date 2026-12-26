@@ -284,6 +284,20 @@ TEST_F(ProgressMapperFixture, NoDocFragmentFallsBackToThePercentageSpine) {
   EXPECT_FALSE(pos.hasParagraphIndex);
 }
 
+// A record from a web reader or a Kobo has no XPath of ours. Its page is a guess from the open chapter's count, and
+// there is none before a book is open; the share of the chapter needs no count.
+TEST_F(ProgressMapperFixture, APercentageAloneGivesItsShareOfTheChapter) {
+  for (const int pagesInOpenSpine : {0, 1, kPagesInSpine}) {
+    const auto pos =
+        ProgressMapper::toCrossPoint(epub, {"", percentageInto(kFlatSpine, 0.7)}, kSectionSpine, pagesInOpenSpine);
+
+    EXPECT_EQ(pos.spineIndex, kFlatSpine);
+    ASSERT_TRUE(pos.spineShare.has_value()) << pagesInOpenSpine;
+    EXPECT_LT(distance(*pos.spineShare, ProgressPpb(700000000)), 1000u) << pagesInOpenSpine;
+  }
+  EXPECT_FALSE(map("", std::nullopt).spineShare.has_value());
+}
+
 TEST_F(ProgressMapperFixture, PercentageZeroIsTheStartOfTheBook) {
   const auto pos = map("", ProgressPpb());
 
