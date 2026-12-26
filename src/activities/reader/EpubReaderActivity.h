@@ -1424,8 +1424,8 @@ class EpubReaderActivity final : public Activity {
   // and keepBuildPageOnScreen() then kept it. Under RenderLock.
   void oweBuildPageAfterOverlay();
   // A page is owed under the live overlay: a forced refresh asked for one, a Dark Mode change, a footnote sheet that
-  // does not cover the one before, or the bars shrank (a shorter panel, the Layout sheet folded). Cleared by the pass
-  // that draws a page (drawLiveOverlayOverPage). Under RenderLock.
+  // does not cover the one before, the bars shrank (a shorter panel, the Layout sheet folded), or a message is on the
+  // frame (render()). Cleared by the pass that draws a page (drawLiveOverlayOverPage). Under RenderLock.
   bool liveOverlayPageOwed_ = false;
   // The panel's polarity at the last render pass, to tell a Dark Mode change in the next one (render()). Render task.
   bool renderedInverted_ = false;

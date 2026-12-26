@@ -239,4 +239,22 @@ TEST(ToggleNoticeGate, IsOnTheFrameUntilTheScreenDrawsAnother) {
   EXPECT_FALSE(ToggleNoticeGate::onFrame(shown, 8, 20)) << "another screen has replaced the one it went up over";
 }
 
+// "Touch Lock: On" over the open reader bars stayed until they closed: the pass that was to take it down painted
+// nothing, as the bars had not changed. That pass still finds it on the frame.
+TEST(ToggleNoticeGate, IsStillOnTheFrameInThePassThatTakesItDown) {
+  const Now due = now(1000 + kShowMs);
+  ASSERT_EQ(clear(shown(), due), Clear::Redraw);
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(shown(), due.activityChanges, due.framePasses));
+}
+
+// A message the page itself is to draw, during a chapter's build: the bars opened before the loop noted which frame it
+// came with.
+TEST(ToggleNoticeGate, IsOnTheFrameFromTheHandover) {
+  Shown handed = shown();
+  handed.awaitsFrame = true;
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(handed, handed.activityChanges, handed.framePasses));
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(handed, handed.activityChanges, handed.framePasses + 1));
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(handed, handed.activityChanges + 1, handed.framePasses + 1));
+}
+
 }  // namespace

@@ -35,8 +35,9 @@ void showMessage(const char* text, Stays stays, bool afterFrame, void (*onShown)
 // before anything can end the pass early.
 void notePress();
 
-// Whether the frame on the panel has a message on it: who paints over a part of that frame has the screen's own frame
-// drawn under it instead (ToggleNoticeGate::onFrame).
+// Whether the frame on the panel has a message on it, also while the frame that takes it down is still to come: a pass
+// that would paint over a part of that frame draws the screen's own frame instead (ToggleNoticeGate::onFrame). From
+// either task, under the RenderLock.
 bool onFrame();
 
 // Paints the message once the screen is idle, or drops it when the screen changed or it waited too long, and takes it
