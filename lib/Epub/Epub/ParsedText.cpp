@@ -4768,6 +4768,7 @@ ParsedText::LineProcessResult ParsedText::emitLine(
     lineRefused_ = !block || block->refusedForHeap();
     LOG_ERR("PTX", "No line made of %u words (%u free, largest block %u)", static_cast<unsigned>(end - first),
             static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    if (!lineRefused_) stepOpenControls(first, end);  // the paragraph goes on behind the line left out
     controlsOnlyTokens_ = 0;
     return LineProcessResult::Accepted;
   }
