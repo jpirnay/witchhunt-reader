@@ -20,6 +20,7 @@
 #include "BuildPageGray.h"
 #include "BuildThroughGate.h"
 #include "ChapterPageSpan.h"
+#include "ChapterRebuilds.h"
 #include "CrossPointState.h"
 #include "DiagnosticScreens.h"  // ENABLE_BENCHMARKS: the reader menu's Render Benchmark
 #include "EpubLinkBackStack.h"
@@ -260,13 +261,9 @@ class EpubReaderActivity final : public Activity {
   bool showTruncatedSectionHintThisRender = false;
   uint8_t truncatedSectionHintRendersRemaining = 0;
   int lastWarnedTruncatedSpineIndex = -1;
-  // Spine whose image-degraded cache was already discarded for a rebuild this session (see the
-  // cache probe in buildSection): one retry, not one per entry.
-  int imageHeaderRebuildSpine_ = -1;
-  // Same one-shot for a cache whose build demoted a table row, skipped CSS lookups on the heap,
-  // or laid a shaped-script run out unshaped (Section::isTableRowDegraded / isCssLowHeapDegraded /
-  // isShapingDegraded, persisted in the status byte).
-  int degradedLayoutRebuildSpine_ = -1;
+  // The chapters built again this session because their cached layout is less than the book's (see the cache probe in
+  // buildSection): one retry each, not one per entry.
+  ChapterRebuilds chapterRebuilds_;
   struct RenderPhaseStats {
     unsigned long prewarmMs = 0UL;
     unsigned long bwRenderMs = 0UL;

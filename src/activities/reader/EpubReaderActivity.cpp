@@ -5640,6 +5640,8 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
       checkHeapIntegrity("after_createSectionFile_image_rebuild");
     }
   }
+  // Before the buffer comes back, which can end in a restart: the new pages have to be under their name by then.
+  createOk = section->settleRebuild(createOk);
   // The build found the book's body size, another than the one it laid the chapter out at: the next render lays it out
   // again.
   if (createOk && adoptBuiltBodySize(*section)) {
@@ -5886,30 +5888,34 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
     cacheHit = false;
   }
 
-  // A cache whose build dropped images because the heap could not size them right then (the
-  // header walk needs ~33 KB contiguous; X3 2026-09-25: a rebuild on a fragmented heap left all 27
-  // images of a chapter out, and the heap-recovery reboot that followed would have had room for
-  // every one). The rebuild resolves them while the buffer is released. Once per spine per
-  // session: if even that build comes out degraded, reading on beats rebuilding on every entry.
-  if (cacheHit && section->isImageHeaderDegraded() && imageHeaderRebuildSpine_ != currentSpineIndex) {
-    LOG_INF("ERS", "Section %d: cached without images the heap could not size; rebuilding", currentSpineIndex);
-    imageHeaderRebuildSpine_ = currentSpineIndex;
-    section->clearCache();
-    cacheHit = false;
-  }
-  // A cache whose layout is not what the book says: a table row written as paragraphs or elements
-  // cached without their styles (the heap allowed no better; memory audit 2026-09, F3), or a
-  // shaped-script run laid out unshaped (no memory for it, or the font could not shape it). All
-  // were once baked in for good. Same policy as the image bit: one rebuild per spine per session,
-  // and if that one comes out degraded too the bit stays set and the chapter is read as it is.
-  if (cacheHit && (section->isTableRowDegraded() || section->isShapingDegraded() || section->isCssLowHeapDegraded()) &&
-      degradedLayoutRebuildSpine_ != currentSpineIndex) {
+  // A cache that is less than the book's chapter, because its build ran short of memory:
+  //   - the chapter ends where the heap ran out;
+  //   - images are left out that the heap could not size right then (the header walk needs ~33 KB
+  //     contiguous; X3 2026-09-25: a rebuild on a fragmented heap left all 27 images of a chapter
+  //     out, and the heap-recovery reboot that followed would have had room for every one);
+  //   - a table row was written as paragraphs, or elements were cached without their styles
+  //     (memory audit 2026-09, F3);
+  //   - a shaped-script run was laid out unshaped (no memory for it, or the font could not shape it).
+  // All were once baked in for good. One rebuild per spine per session (ChapterRebuilds): if that
+  // one comes out no better, reading on beats rebuilding on every entry.
+  //
+  // A chapter cut off is built with the buffer released, the most memory there is, and beside the
+  // file it has: should that build fail, the pages it had are still there to read.
+  bool cutRebuild = false;
+  if (cacheHit && chapterRebuilds_.due(*section, currentSpineIndex)) {
+    cutRebuild = section->isCutForHeap();
     LOG_INF("ERS", "Section %d: cached %s; rebuilding once", currentSpineIndex,
-            section->isTableRowDegraded()  ? "with a table row demoted to paragraphs"
-            : section->isShapingDegraded() ? "with a shaped-script run laid out unshaped"
-                                           : "with CSS lookups skipped");
-    degradedLayoutRebuildSpine_ = currentSpineIndex;
-    section->clearCache();
+            cutRebuild                         ? "cut off where the heap ran out"
+            : section->isImageHeaderDegraded() ? "without images the heap could not size"
+            : section->isTableRowDegraded()    ? "with a table row demoted to paragraphs"
+            : section->isShapingDegraded()     ? "with a shaped-script run laid out unshaped"
+                                               : "with CSS lookups skipped");
+    if (cutRebuild) {
+      section->rebuildBesideCut();
+      forceBlockingBuildSpine_ = currentSpineIndex;
+    } else {
+      section->clearCache();
+    }
     cacheHit = false;
   }
 
@@ -6244,6 +6250,9 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
         if (cssFallbackRebuild) {
           LOG_ERR("ERS", "Failed to rebuild CSS section cache; keeping fallback");
           section->loadSectionFile(probeParams);
+        } else if (cutRebuild && section->loadSectionFile(probeParams)) {
+          LOG_INF("ERS", "Section %d: still cut off; reading on with the %u pages it has", currentSpineIndex,
+                  section->pageCount);
         } else {
           LOG_ERR("ERS", "Failed to build section; showing empty chapter");
           // Do NOT reset section: leave it alive with pageCount=0 so getRenderPass()
@@ -6264,6 +6273,9 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   // incremental build returns earlier and has already consumed the arm in its popup branch.
   coldOpenHalfRefreshArmed_ = false;
   lastRenderStats.sectionLoadMs = millis() - sectionStart;
+
+  // Built just now with what memory there is: coming back to it this session would only cost the same build again.
+  if (section->isCutForHeap()) chapterRebuilds_.note(currentSpineIndex);
 
   if (section->isTruncatedCache() && currentSpineIndex != lastWarnedTruncatedSpineIndex) {
     lastWarnedTruncatedSpineIndex = currentSpineIndex;

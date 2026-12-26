@@ -1,0 +1,40 @@
+#pragma once
+
+#include <Epub/Section.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
+// Which chapters the reader builds again when it opens them from their cache: those whose build ran short of memory
+// and left less than the book has (a chapter cut off, images left out, a table row as paragraphs, styles skipped, a
+// script unshaped). Once each while the reader is open. A build that comes out no better stands until the book is
+// opened again: a chapter the heap can never hold would otherwise be built at every page turn into it.
+//
+// A list of the chapters, not the last one: with only the last remembered, a reader going back and forth over the
+// border of two such chapters had each of them built at every crossing.
+//
+// The decision alone, apart from the reader, so the host can test it.
+class ChapterRebuilds {
+ public:
+  // True when the loaded `section` wants a build and has not had one yet; the chapter counts as built from then on.
+  bool due(const Section& section, const int spine) {
+    const bool lessThanTheBook = section.isCutForHeap() || section.isImageHeaderDegraded() ||
+                                 section.isTableRowDegraded() || section.isShapingDegraded() ||
+                                 section.isCssLowHeapDegraded();
+    return lessThanTheBook && note(spine);
+  }
+
+  // The chapter has had its build. False when it had one before, or the list is full.
+  bool note(const int spine) {
+    const auto end = spines_.begin() + count_;
+    if (count_ == spines_.size() || std::find(spines_.begin(), end, spine) != end) return false;
+    spines_[count_++] = static_cast<uint16_t>(spine);
+    return true;
+  }
+
+ private:
+  // Far more than a sitting meets. Past it nothing is built again, rather than anything twice.
+  std::array<uint16_t, 64> spines_{};
+  uint8_t count_ = 0;
+};

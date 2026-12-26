@@ -153,6 +153,7 @@ add_executable(EpubPipelineTest
   PageLineCoverTest.cpp
   PagePreviewTest.cpp
   SavedPositionRestoreTest.cpp
+  CutChapterRebuildTest.cpp
   KeptReadingStateTest.cpp
   LayoutFingerprintTest.cpp
   StarredPageRelayoutTest.cpp
