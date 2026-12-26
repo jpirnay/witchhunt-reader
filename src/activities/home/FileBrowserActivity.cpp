@@ -291,6 +291,7 @@ std::string FileBrowserActivity::headerStatus() const {
     if (total > 0) status += " " + std::to_string(indexResolved.load()) + "/" + std::to_string(total);
     return status;
   }
+  if (model.resultsLost()) return "";  // the list says why it is empty
   const std::optional<size_t> cutOffAt = model.cutOffAt();
   return cutOffAt ? std::to_string(*cutOffAt) + "+" : std::string();
 }
@@ -1046,7 +1047,9 @@ void FileBrowserActivity::buildScreen(UiScreen& screen) {
     // New and Authors are empty until the first build publishes: say that one is under way.
     const Mode mode = model.getMode();
     const bool fromIndex = mode == Mode::Added || mode == Mode::Authors;
-    if (mode == Mode::PickFirmware) {
+    if (model.resultsLost()) {
+      empty.text = tr(STR_SD_CARD_ERROR);
+    } else if (mode == Mode::PickFirmware) {
       empty.text = tr(STR_NO_BIN_FILES);
     } else if (mode == Mode::Recents) {
       empty.text = tr(STR_NO_RECENT_BOOKS);
@@ -1387,12 +1390,16 @@ void FileBrowserActivity::startSearch(const bool everywhere) {
           return;
         }
         // The walk reads the card and takes a moment on a full one, so say so
-        // rather than looking frozen.
+        // rather than looking frozen. Back ends it, and lists what it has found.
         {
           RenderLock lock(*this);
           GUI.drawPopup(renderer, tr(STR_SEARCHING));
           renderer.displayBuffer(HalDisplay::RefreshMode::FAST_REFRESH);
-          model.searchEverywhere(kb.text);
+          const auto backPressed = [](void* input) {
+            return static_cast<const MappedInputManager*>(input)->hasPendingPress(MappedInputManager::Button::Back);
+          };
+          // The press is answered with that: it does not leave the results too.
+          if (model.searchEverywhere(kb.text, backPressed, &mappedInput)) buttonEvents.drain();
           resetNavigation(0);
         }
         requestUpdate();

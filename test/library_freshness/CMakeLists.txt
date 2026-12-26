@@ -3,6 +3,7 @@ add_executable(LibraryFreshnessTest
   ${REPO_ROOT}/src/activities/home/FileBrowserModel.cpp
   ${REPO_ROOT}/src/activities/home/FolderCountMemo.cpp
   ${REPO_ROOT}/src/activities/home/FolderSearch.cpp
+  ${REPO_ROOT}/src/activities/home/FoundRows.cpp
   ${REPO_ROOT}/src/activities/home/LibraryFreshness.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
   ${REPO_ROOT}/lib/FsHelpers/NaturalSort.cpp
@@ -18,7 +19,8 @@ add_executable(LibraryFreshnessTest
 )
 
 # Relative: each test runs in a temp folder of its own, its card.
-target_compile_definitions(LibraryFreshnessTest PRIVATE LIBRARY_INDEX_DIR=".crosspoint/library")
+target_compile_definitions(LibraryFreshnessTest PRIVATE LIBRARY_INDEX_DIR=".crosspoint/library"
+  SEARCH_RESULTS_DIR=".crosspoint/search_0")
 
 target_include_directories(LibraryFreshnessTest PRIVATE
   # The fake FileIndex.h, ahead of everything, as in file_browser_model.
