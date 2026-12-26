@@ -20,7 +20,7 @@ UnreadPlace::Save UnreadPlace::beforeSave(const char* moduleName, const std::str
       return Save::GoBack;
     case RecordFile::Read::None:
       state_ = State::Known;
-      return Save::Lost;
+      return settled ? Save::Write : Save::Lost;
     case RecordFile::Read::Unread:
       if (!settled && ++putOff_ < kPatience) return Save::PutOff;
       break;
@@ -28,5 +28,5 @@ UnreadPlace::Save UnreadPlace::beforeSave(const char* moduleName, const std::str
   // Written over, the record would be read first, with its sector: it goes aside, and a new file begins.
   if (!RecordFile::setAside(moduleName, path)) return Save::PutOff;
   state_ = State::Known;
-  return Save::Lost;
+  return settled ? Save::Write : Save::Lost;
 }

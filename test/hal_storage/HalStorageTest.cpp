@@ -1253,8 +1253,13 @@ TEST_P(RecordFileTest, APlaceThatWasAskedForIsSavedOverAnUnreadOne) {
   write("/other.txt", "elsewhere");
   place.begin();
   place.settle();
-  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Lost);
+  // Not Lost: it is where the reader went, back too, and a sync has to know it from the start of a book.
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
   EXPECT_TRUE(Storage.exists((std::string(kPath) + ".unread").c_str()));
+  // Nor where there is no record after all.
+  place.begin();
+  place.settle();
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
   ASSERT_TRUE(writeRecord(kPath, "7654321"));
   EXPECT_EQ(read(kPath), "7654321");
 }
