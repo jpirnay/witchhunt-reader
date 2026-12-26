@@ -35,7 +35,7 @@ class ConfirmationActivity : public Activity, private UiAppHost {
     std::optional<StrId> alternateLabel;
     uint8_t titleMaxLines = 1;
     uint8_t headlineMaxLines = 8;
-    uint8_t messageMaxLines = 4;
+    uint8_t messageMaxLines = 16;
   };
 
   ConfirmationActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& heading,

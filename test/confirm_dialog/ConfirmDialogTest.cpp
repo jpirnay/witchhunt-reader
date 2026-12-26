@@ -6,58 +6,23 @@
 // screen and off the button hints, no two answers taking a tap at one place. The Murphy showed the first two going
 // wrong: "Delete this folder and everything in...", "Confi...". What does not hold yet is named and counted at its
 // test.
-#include <Utf8.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <map>
 #include <string>
 #include <vector>
 
-#include "BidiUtils.h"
-#include "EpdFont.h"
-#include "builtinFonts/inter_ui_10_bold.h"
-#include "builtinFonts/inter_ui_10_regular.h"
-#include "builtinFonts/inter_ui_12_bold.h"
-#include "builtinFonts/inter_ui_12_regular.h"
-#include "builtinFonts/inter_ui_14_bold.h"
-#include "builtinFonts/inter_ui_14_regular.h"
-#include "builtinFonts/inter_ui_8_bold.h"
-#include "builtinFonts/inter_ui_8_regular.h"
-#include "builtinFonts/notosans_6_regular.h"
-#include "builtinFonts/notosans_8_regular.h"
 #include "components/ConfirmDialog.h"
+#include "ui_faces/UiFaces.h"
 
 namespace fui = freeink::ui;
+using namespace uifaces;
 
 namespace {
 
 constexpr char ELLIPSIS[] = "\xE2\x80\xA6";
-
-struct Face {
-  const EpdFontData& regular;
-  const EpdFontData& bold;
-};
-
-// One UI font size: what SMALL_FONT_ID, UI_10_FONT_ID and UI_12_FONT_ID are bound to (applyUiFontScale, main.cpp).
-struct Faces {
-  Face small;
-  Face body;
-  Face title;
-};
-const Faces MURPHY_NORMAL = {{notosans_6_regular, notosans_6_regular},
-                             {inter_ui_8_regular, inter_ui_8_bold},
-                             {inter_ui_10_regular, inter_ui_10_bold}};
-// The Murphy's Large is every other board's Normal.
-const Faces NORMAL = {{notosans_8_regular, notosans_8_regular},
-                      {inter_ui_10_regular, inter_ui_10_bold},
-                      {inter_ui_12_regular, inter_ui_12_bold}};
-const Faces LARGE = {{inter_ui_10_regular, inter_ui_10_bold},
-                     {inter_ui_12_regular, inter_ui_12_bold},
-                     {inter_ui_14_regular, inter_ui_14_bold}};
 
 struct Board {
   const char* name;
@@ -112,14 +77,9 @@ class FaceTarget final : public fui::DrawTarget {
   explicit FaceTarget(const Faces& faces) : faces(faces) {}
 
   fui::Size measureText(const fui::FontId font, const char* text, const fui::TextStyle style) const override {
-    const std::string formed = BidiUtils::arabicUiForms(text);
-    int w = 0, h = 0;
-    EpdFont(style.bold ? &face(font).bold : &face(font).regular).getTextDimensions(formed.c_str(), &w, &h);
-    return fui::Size{static_cast<int16_t>(w), lineHeight(font)};
+    return fui::Size{static_cast<int16_t>(face(font).textWidth(text, style.bold)), lineHeight(font)};
   }
-  int16_t lineHeight(const fui::FontId font) const override {
-    return static_cast<int16_t>(face(font).regular.advanceY);
-  }
+  int16_t lineHeight(const fui::FontId font) const override { return static_cast<int16_t>(face(font).lineHeight()); }
   void fill(const fui::Rect rect, fui::Paint, uint8_t, uint8_t) override {
     if (panel.empty()) panel = rect;  // the panel is filled before anything is drawn on it
   }
@@ -221,45 +181,11 @@ std::string withoutSpaces(std::string text) {
   return text;
 }
 
-struct Language {
-  std::string name;
-  std::map<std::string, std::string> strings;
-};
-
-// KEY: "value" lines, which is all a translation file has. A key a language lacks falls back to English there and is
-// covered by it.
-std::vector<Language> languages() {
-  std::vector<Language> all;
-  for (const auto& entry : std::filesystem::directory_iterator(TRANSLATIONS_DIR)) {
-    if (entry.path().extension() != ".yaml") continue;
-    Language language{entry.path().stem().string(), {}};
-    std::ifstream file(entry.path());
-    std::string line;
-    while (std::getline(file, line)) {
-      const size_t open = line.find(": \"");
-      const size_t close = line.rfind('"');
-      if (line.compare(0, 4, "STR_") != 0 || open == std::string::npos || close <= open + 2) continue;
-      language.strings[line.substr(0, open)] = line.substr(open + 3, close - open - 3);
-    }
-    all.push_back(std::move(language));
-  }
-  return all;
-}
-
-// False for a language drawn from a card font (Chinese, Japanese, Korean): its text cannot be measured here.
-bool inBuiltInFaces(const std::string& text) {
-  const std::string formed = BidiUtils::arabicUiForms(text.c_str());
-  const auto* p = reinterpret_cast<const uint8_t*>(formed.c_str());
-  while (const uint32_t cp = utf8NextCodepoint(&p)) {
-    if (!EpdFont(&inter_ui_10_bold).findGlyph(cp)) return false;
-  }
-  return true;
-}
-
 }  // namespace
 
 // What the firmware asks, by the keys of its texts: a ConfirmationActivity::Question as each caller fills it. A message
-// of several keys is them joined by a space; one that is no key is drawn as it is (a name).
+// of several keys is them joined by a space; one that is no key is drawn as it is (a name). A text with a place for a
+// name or a number gets one.
 struct Question {
   const char* headline;
   std::vector<const char*> message;
@@ -268,7 +194,7 @@ struct Question {
   const char* alternate = nullptr;
   const char* title = nullptr;
   uint8_t titleMaxLines = 1;
-  uint8_t messageMaxLines = 4;
+  uint8_t messageMaxLines = ConfirmDialog::Spec{}.messageMaxLines;
 };
 const Question QUESTIONS[] = {
     {"STR_DELETE_FOLDER_QUESTION", {"Books"}},
@@ -278,11 +204,22 @@ const Question QUESTIONS[] = {
     {"STR_FIRMWARE_UPDATE_PROMPT", {"firmware.bin"}},
     {"STR_SET_SLEEP_SCREEN_QUESTION", {"sleep.bmp"}, "STR_CANCEL", "STR_SET_SLEEP_SCREEN"},
     {"STR_NO_REMOTE_MSG", {"STR_UPLOAD_PROMPT"}, "STR_CANCEL", "STR_UPLOAD"},
-    {"STR_NEW_UPDATE", {"2.60"}, "STR_CANCEL", "STR_UPDATE"},
+    {"STR_NEW_UPDATE", {"STR_CURRENT_VERSION", "2.58", "STR_NEW_VERSION", "2.60"}, "STR_CANCEL", "STR_UPDATE"},
+    {"STR_PACK_UPDATES", {}, "STR_CANCEL", "STR_UPDATE"},
+    {"Deutsch", {"STR_LANGUAGE_PACK_OFFER"}, "STR_NO", "STR_DOWNLOAD"},
+    {"Deutsch", {"STR_LANGUAGE_HYPHENATION_OFFER"}, "STR_NO", "STR_DOWNLOAD"},
+    {"Deutsch", {"STR_LANGUAGE_INTERFACE_PACK_OFFER"}, "STR_NO", "STR_DOWNLOAD"},
+    {"Deutsch", {"STR_INTERFACE_PACK_OFFER"}, "STR_NO", "STR_DOWNLOAD"},
+    {"STR_HYPHENATION", {"STR_HYPHENATION_PACK_OFFER"}, "STR_NO", "STR_DOWNLOAD"},
+    {"Noto Sans", {"STR_READING_FONT_OFFER"}, "STR_NO", "STR_DOWNLOAD"},
+    {"Noto Sans", {"STR_READING_FONT_HYPHENATION_OFFER"}, "STR_NO", "STR_DOWNLOAD"},
     {"STR_SCREEN_REPAIR", {"STR_SCREEN_REPAIR_BODY"}, "STR_CANCEL", "STR_START"},
     {"STR_SWITCH_TO_USB_DRIVE", {"STR_USB_DRIVE_CONFIRM_BODY"}, "STR_CANCEL", "STR_RESTART"},
     {"STR_SAVE_PASSWORD", {"home"}, "STR_NO", "STR_YES", nullptr, "STR_CONNECTED"},
     {"STR_KOREADER_SYNC", {"STR_SYNC_NOT_FOR_TXT"}, "STR_BACK", "STR_OK_BUTTON"},
+    {"STR_PROTECTED_BOOK", {"STR_PROTECTED_NO_KEY"}, "STR_BACK", "STR_OK_BUTTON"},
+    {"STR_PROTECTED_BOOK", {"STR_PROTECTED_OTHER_DEVICE"}, "STR_BACK", "STR_OK_BUTTON"},
+    {"STR_PROTECTED_BOOK", {"STR_PROTECTED_EXPIRED"}, "STR_BACK", "STR_OK_BUTTON"},
     {"STR_PROTECTED_BOOK", {"STR_PROTECTED_NEEDS_TIME"}, "STR_BACK", "STR_OK_BUTTON"},
     {"STR_KEEP_PROGRESS_QUESTION",
      {"Moby Dick"},
@@ -297,17 +234,20 @@ const Question QUESTIONS[] = {
      "STR_RESET_BUTTON",
      "STR_CLEAR_CACHE_WARNING_1",
      3},
+    {"home",
+     {"STR_RESET_INFO_BUTTON", "STR_RESET_INFO_DESC", "STR_FORGET_AND_REMOVE"},
+     "STR_CANCEL",
+     "STR_FORGET_BUTTON",
+     "STR_RESET_INFO_BUTTON",
+     "STR_NETWORK_OPTIONS"},
 };
 
-// One question is cut, on the Murphy alone: keeping the reading state has three answers, which stacked leave the texts
-// about 60 px of the 240 it is high held sideways. That happens in some languages there, and in Hungarian upright at
-// the Large size. Held sideways, a panel whose answers do not fit in one row also ends below the screen, the last
-// answer with it, whose tap area then moves up: at the Large size over the answer above. The counts may only go down.
+// Two questions lose their last words, on the Murphy at the Large size alone: clearing the cache in Catalan and
+// Hungarian, a network's options in Finnish, German and, held sideways, Greek. Both have three answers, which leave the
+// texts little of that panel. The count may only go down.
 TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
-  constexpr int KNOWN_CUT = 23;
-  constexpr int KNOWN_OUTSIDE = 26;
+  constexpr int KNOWN_CUT = 5;
   int cut = 0;
-  int outside = 0;
   const std::vector<Language> all = languages();
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
@@ -318,7 +258,11 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
         if (!key) return "";
         if (std::string(key).compare(0, 4, "STR_") != 0) return key;
         const auto found = language.strings.find(key);
-        return found == language.strings.end() ? "" : found->second;
+        if (found == language.strings.end()) return "";
+        std::string text = found->second;
+        for (size_t at; (at = text.find("%s")) != std::string::npos;) text.replace(at, 2, "Deutsch");
+        for (size_t at; (at = text.find("%d")) != std::string::npos;) text.replace(at, 2, "12");
+        return text;
       };
       for (const Question& question : QUESTIONS) {
         const std::string headline = textOf(question.headline);
@@ -337,26 +281,23 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
         const Drawn drawn = draw(board, spec);
         std::string joined;
         for (const std::string& line : drawn.lines) joined += line;
-        const bool whole = withoutSpaces(joined).find(withoutSpaces(headline)) != std::string::npos;
-        const bool roomy = &board.faces == &MURPHY_NORMAL ? board.height > board.width : board.width >= 480;
-        const bool inside = drawn.inside(board.room());
-        if (question.alternate && !roomy) {
+        joined = withoutSpaces(joined);
+        const bool whole = joined.find(withoutSpaces(headline)) != std::string::npos &&
+                           joined.find(withoutSpaces(message)) != std::string::npos;
+        const bool tight = &board.faces != &MURPHY_NORMAL && std::min(board.width, board.height) == MURPHY.width;
+        if (question.alternate && tight) {
           cut += !whole;
-          outside += !inside;
         } else {
           EXPECT_TRUE(whole) << drawn.all();
-          EXPECT_TRUE(inside) << drawn.all();
         }
-        if (inside) {
-          EXPECT_FALSE(drawn.answersOverlap()) << drawn.all();
-        }
+        EXPECT_TRUE(drawn.inside(board.room())) << drawn.all();
+        EXPECT_FALSE(drawn.answersOverlap()) << drawn.all();
         ++measured;
       }
     }
-    EXPECT_GE(measured, 25 * 14);
+    EXPECT_GE(measured, 25 * 25);
   }
   EXPECT_LE(cut, KNOWN_CUT);
-  EXPECT_LE(outside, KNOWN_OUTSIDE);
 }
 
 // The answers questions are given: Cancel's side, accept, and the one between them where there is one.
@@ -379,17 +320,11 @@ constexpr Answers ANSWERS[] = {
     {"STR_CANCEL", "STR_FORGET_BUTTON", "STR_RESET_INFO_BUTTON"},
 };
 
-// Cut only where the screen itself is narrower than the answer in a button: a few long ones on the Murphy at the
-// Large size ("Standby-Bild setzen"), and nowhere else.
+// One wider than the screen is drawn in the small face: "Standby-Bild setzen" on the Murphy at the Large size.
 TEST(ConfirmDialog, NoAnswerIsCutInAnyLanguage) {
-  constexpr int AROUND_THE_LABEL = 2 * 16 + 2 * 4;  // the panel's padding and the button's
   const std::vector<Language> all = languages();
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
-    const FaceTarget target(board.faces);
-    fui::TextStyle bold;
-    bold.bold = true;
-    bold.font = fui::FONT_SLOT_BODY;
     int measured = 0;
     for (const Language& language : all) {
       SCOPED_TRACE(language.name);
@@ -406,11 +341,6 @@ TEST(ConfirmDialog, NoAnswerIsCutInAnyLanguage) {
         const Drawn drawn = draw(board, spec);
         for (const std::string& label : labels) {
           ++measured;
-          const int needed = target.measureText(fui::FONT_SLOT_BODY, label.c_str(), bold).width + AROUND_THE_LABEL;
-          if (needed > board.room().width) {
-            EXPECT_STREQ(board.name, MURPHY_LARGE.name) << label;
-            continue;
-          }
           EXPECT_TRUE(drawn.shows(label)) << label << " in " << drawn.all();
         }
         EXPECT_TRUE(drawn.inside(board.room()));
@@ -433,6 +363,22 @@ TEST(ConfirmDialog, AnswersTooWideForThatGoOneAboveTheOther) {
   EXPECT_EQ(cancel.x, accept.x);
   EXPECT_EQ(cancel.width, accept.width);
   EXPECT_GE(accept.y, cancel.bottom());  // Cancel first, as the three-answer dialog has it
+}
+
+// Stacked, three answers take most of a panel held sideways, so where the texts need the height they go side by side,
+// each as wide as its own label asks.
+TEST(ConfirmDialog, ThreeAnswersShareARowWhereTheTextsNeedTheHeight) {
+  ConfirmDialog::Spec spec =
+      ask("Lesezeichen und Lesefortschritt behalten?",
+          "Alle Bücher müssen beim nächsten Öffnen neu eingelesen werden, das dauert.", "Abbrechen", "Behalten");
+  spec.alternateLabel = "Infos zurücksetzen";
+  const Drawn drawn = draw(MURPHY_LANDSCAPE_LARGE, spec);
+  EXPECT_EQ(drawn.answers.at(CANCEL).y, drawn.answers.at(ACCEPT).y);
+  EXPECT_LT(drawn.answers.at(CANCEL).x, drawn.answers.at(ALTERNATE).x);
+  EXPECT_LT(drawn.answers.at(ALTERNATE).x, drawn.answers.at(ACCEPT).x);
+  EXPECT_GT(drawn.answers.at(ALTERNATE).width, drawn.answers.at(ACCEPT).width);
+  EXPECT_FALSE(drawn.cut()) << drawn.all();
+  EXPECT_TRUE(drawn.inside(MURPHY_LANDSCAPE_LARGE.room()));
 }
 
 // A panel too tall for the screen gives lines back, the name before the question.
