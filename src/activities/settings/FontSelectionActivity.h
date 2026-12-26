@@ -28,11 +28,15 @@ class FontSelectionActivity final : public UiListActivity {
   void onExit() override;
 
  private:
-  int listCount() const override { return static_cast<int>(rowItems.size()); }
+  int listCount() const override { return fontCount + (fontsLeftOut ? 1 : 0); }
+  // Not the last row where the card holds more families than the registry names: it only says so.
+  [[nodiscard]] bool isRowSelectable(int index) const override { return index >= 0 && index < fontCount; }
+  static void provideRow(void* ctx, uint16_t index, freeink::ui::ListItem& item);
   const char* headerTitle() const override;
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   void onSelectionChanged(int index) override;
+  void showNoteWithLastFont(int index);
   void afterUiRender() override;
   // Blit or capture the strip for whatever the preview is currently showing.
   void handlePreviewStrip();
@@ -70,8 +74,12 @@ class FontSelectionActivity final : public UiListActivity {
   std::unique_ptr<BuildArena> previewArena_;
   BuildArena::Block previewBlock_;
 
-  std::vector<std::string> rowLabels;
-  std::vector<freeink::ui::ListItem> rowItems;
+  int fontCount = 0;
+  int chosenRow = 0;  // the font in use
+  bool fontsLeftOut = false;
+  // The label of the row being laid out: the list reads it before it asks for the next row
+  // (fui::ListProps::rowProvider).
+  mutable std::string rowLabel;
   std::optional<SettingInfo> overrideSetting;
 
   // The preview strip's rectangle, in screen coordinates, as of the last layout

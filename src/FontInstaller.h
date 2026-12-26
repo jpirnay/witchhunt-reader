@@ -65,7 +65,8 @@ class FontInstaller {
   /// Re-run registry discovery to pick up new/removed fonts.
   void refreshRegistry();
 
-  /// Check whether a family name already exists in the registry.
+  /// The registry names the family, or would if it had room for all the card holds
+  /// (SdCardFontRegistry::leavesOut()).
   bool isFamilyInstalled(const char* familyName) const;
 
   /// The family is on the card: the registry lists it, or its folder is there. An outline family the glyph store

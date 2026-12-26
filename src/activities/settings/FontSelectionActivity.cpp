@@ -20,32 +20,20 @@
 namespace fui = freeink::ui;
 
 void FontSelectionActivity::onEnter() {
-  const int fontCount = static_cast<int>(fontFamilyOptionCount()) + (overrideSetting ? 1 : 0);
-  int selectedIndex = overrideSetting ? static_cast<int>(overrideSetting->getEnumSelectedIndex())
-                                      : static_cast<int>(fontFamilyDynamicGetter(nullptr));
-  if (selectedIndex >= fontCount) selectedIndex = 0;
-
-  rowLabels.clear();
-  rowItems.clear();
-  rowLabels.reserve(fontCount);
-  rowItems.reserve(fontCount);
-  for (int index = 0; index < fontCount; ++index) {
-    rowLabels.push_back(overrideSetting ? overrideSetting->getEnumOptionLabel(static_cast<uint8_t>(index))
-                                        : fontFamilyOptionLabel(static_cast<uint8_t>(index)));
-  }
-  for (int index = 0; index < fontCount; ++index) {
-    fui::ListItem item;
-    item.label = rowLabels[index].c_str();
-    if (index == selectedIndex) item.value = tr(STR_SELECTED);
-    item.actionValue = static_cast<int16_t>(index);
-    rowItems.push_back(item);
-  }
+  // Before the lock: the names may have to be read from the card.
+  const int count = static_cast<int>(fontFamilyOptionCount()) + (overrideSetting ? 1 : 0);
+  const int chosen = overrideSetting ? static_cast<int>(overrideSetting->getEnumSelectedIndex())
+                                     : static_cast<int>(fontFamilyDynamicGetter(nullptr));
 
   RenderLock lock(*this);
+  fontCount = count;
+  fontsLeftOut = sdFontSystem.registry().leavesOut();
+  chosenRow = chosen < count ? chosen : 0;
   lendPreviewArena();
   UiListActivity::onEnter();
-  nav.selected = selectedIndex;
-  updatePreviewFontLocked(selectedIndex);
+  nav.selected = chosenRow;
+  updatePreviewFontLocked(chosenRow);
+  showNoteWithLastFont(chosenRow);
 }
 
 void FontSelectionActivity::onExit() {
@@ -114,7 +102,7 @@ int FontSelectionActivity::previewOptionIndex(const int index) const {
 }
 
 void FontSelectionActivity::updatePreviewFont(const int index) {
-  if (index < 0 || index >= listCount()) return;
+  if (!isRowSelectable(index)) return;
 
   RenderLock lock(*this);
   updatePreviewFontLocked(index);
@@ -220,8 +208,18 @@ void FontSelectionActivity::updatePreviewFontLocked(const int index) {
           static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
 }
 
+// The note that fonts are left out stands below the last one, where no selection goes: without this, stepping down
+// ended a row above it and went on to the first font.
+void FontSelectionActivity::showNoteWithLastFont(const int index) {
+  if (fontsLeftOut && index == fontCount - 1) showRowBelow(fontCount);
+}
+
 void FontSelectionActivity::onSelectionChanged(const int index) {
   updatePreviewFont(index);
+  if (fontsLeftOut) {
+    RenderLock lock(*this);
+    showNoteWithLastFont(index);
+  }
   // Also where the render moved the selection with a page: the preview it drew is the row's before.
   requestUpdate();
 }
@@ -293,7 +291,7 @@ void FontSelectionActivity::scanForMissingPreviews() {
   seen.reserve(families.size());
   warmupQueue.reserve(families.size());
 
-  for (int row = 0; row < listCount(); ++row) {
+  for (int row = 0; row < fontCount; ++row) {
     const int optionIndex = previewOptionIndex(row);
     if (optionIndex < CrossPointSettings::BUILTIN_FONT_COUNT) continue;  // built-ins live in flash
     const auto familyIndex = static_cast<size_t>(optionIndex - CrossPointSettings::BUILTIN_FONT_COUNT);
@@ -336,7 +334,7 @@ void FontSelectionActivity::finishWarmup() {
     warmupActive = false;
     warmupQueue.clear();
     warmupDone = 0;
-    if (selected >= 0 && selected < listCount()) updatePreviewFontLocked(selected);
+    if (isRowSelectable(selected)) updatePreviewFontLocked(selected);
   }
   requestUpdate();
 }
@@ -406,6 +404,7 @@ bool FontSelectionActivity::handleCustomInput() {
 
 void FontSelectionActivity::activateIndex(const int index) {
   app.clearTapFlash();
+  if (!isRowSelectable(index)) return;
   nav.selected = index;
   if (overrideSetting) {
     overrideSetting->setEnumSelectedIndex(static_cast<uint8_t>(index));
@@ -413,6 +412,25 @@ void FontSelectionActivity::activateIndex(const int index) {
     fontFamilyDynamicSetter(nullptr, static_cast<uint8_t>(index));
   }
   finish();
+}
+
+// cppcheck-suppress constParameterCallback ; the signature is fui::ListProps::rowProvider's
+void FontSelectionActivity::provideRow(void* ctx, const uint16_t index, fui::ListItem& item) {
+  const auto* self = static_cast<const FontSelectionActivity*>(ctx);
+  const auto option = static_cast<uint8_t>(index);
+  if (index >= self->fontCount) {
+    char text[96];
+    snprintf(text, sizeof(text), tr(STR_FONTS_LEFT_OUT),
+             static_cast<unsigned>(sdFontSystem.registry().nameCount() + CrossPointSettings::BUILTIN_FONT_COUNT));
+    self->rowLabel = text;
+    item.enabled = false;
+  } else {
+    self->rowLabel =
+        self->overrideSetting ? self->overrideSetting->getEnumOptionLabel(option) : fontFamilyOptionLabel(option);
+    if (index == self->chosenRow) item.value = tr(STR_SELECTED);
+  }
+  item.label = self->rowLabel.c_str();
+  item.actionValue = static_cast<int16_t>(index);
 }
 
 void FontSelectionActivity::buildScreen(UiScreen& screen) {
@@ -448,7 +466,8 @@ void FontSelectionActivity::buildScreen(UiScreen& screen) {
   screen.spacer(static_cast<int16_t>(UITheme::getInstance().getMetrics().verticalSpacing));
 
   auto props = listProps(screen);
-  props.items = rowItems.data();
-  props.count = static_cast<uint16_t>(rowItems.size());
+  props.rowProvider = &FontSelectionActivity::provideRow;
+  props.rowProviderCtx = this;
+  props.count = static_cast<uint16_t>(listCount());
   addList(screen, props);
 }
