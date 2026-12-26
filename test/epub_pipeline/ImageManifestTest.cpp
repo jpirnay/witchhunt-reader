@@ -410,6 +410,49 @@ TEST_F(ImageManifestFixture, AFailedReadOfTheListIsTriedAgain) {
   manifest.persistIfDirty();
 }
 
+TEST_F(ImageManifestFixture, AListWhoseHeadIsNotReadAtOnceIsKept) {
+  writeSizes(cacheDir + "/images.bin", {"OEBPS/images/a.jpg", "OEBPS/images/b.jpg"});
+  HalFile::failReadAt = 0;
+  HalFile::failReadAtTimes = 1;
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  HalFile::failReadAt = -1;
+  EXPECT_EQ(manifest.entryCount(), 2u);
+}
+
+// A sign set as a picture, a letter or a bullet, comes hundreds of times in a chapter.
+TEST_F(ImageManifestFixture, APictureUsedOverAndOverIsReadFromTheCardOnce) {
+  std::vector<std::string> names;
+  for (int i = 0; i < 1000; ++i) names.push_back("OEBPS/images/p" + std::to_string(i) + ".jpg");
+  writeSizes(cacheDir + "/images.bin", names);
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  ImageDimensions d = {0, 0};
+  const auto findAll = [&](const int signs) {
+    for (int i = 0; i < signs; ++i) {
+      EXPECT_TRUE(manifest.find(names[i], d));
+      EXPECT_EQ(d.width, i + 1);
+    }
+  };
+  findAll(32);
+  const size_t before = HalFile::bytesRead;
+  for (int round = 0; round < 10; ++round) findAll(32);
+  EXPECT_EQ(HalFile::bytesRead, before);
+  findAll(40);  // more than are kept: from the card again, and right
+  EXPECT_GT(HalFile::bytesRead, before);
+  manifest.persistIfDirty();
+}
+
+// Alt text for good is only for a picture that was looked at. An EPUB that cannot be opened says nothing about it.
+TEST_F(ImageManifestFixture, AnEpubThatCannotBeOpenedLeavesItsPicturesForLater) {
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  ImageDimensions d = {0, 0};
+  EXPECT_EQ(manifest.resolve(cacheDir + "/gone.epub", "OEBPS/images/p.jpg", d), EpubImageManifest::Resolve::Deferred);
+  EXPECT_FALSE(manifest.hasPending());
+  manifest.persistIfDirty();
+}
+
 // The sizes found since come into it, wherever they stand among the others.
 TEST_F(ManyImagesFixture, NewImagesComeIntoALongList) {
   std::vector<std::string> names;

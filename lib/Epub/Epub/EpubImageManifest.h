@@ -45,7 +45,8 @@ class EpubImageManifest {
 
   // Outcome of resolve(): Resolved (out set), Unreadable (missing entry, unknown format, corrupt
   // header — alt text for good), or Deferred (a valid JPEG whose SOF lies beyond the header probe
-  // window; queued for the streaming walk -- resolveDeferredNow / resolvePending).
+  // window; queued for the streaming walk -- resolveDeferredNow / resolvePending -- or, with nothing queued, a card
+  // that failed: the chapter is not final with the alt text in the image's place).
   enum class Resolve : uint8_t { Resolved, Unreadable, Deferred };
   // Look up an image's dimensions, resolving + caching them on a miss. On a miss reads just
   // the image header (by central-directory offset) from epubPath. epubEntryPath must be the
@@ -148,6 +149,12 @@ class EpubImageManifest {
   static constexpr uint16_t kAddedRecords = 32;
   std::unique_ptr<Record[]> added_;
   uint16_t addedCount_ = 0;
+  // The records found there last, for as long as a build runs: a sign set as a picture comes hundreds of times in a
+  // chapter, and each time is asked for.
+  static constexpr uint8_t kRecentRecords = 32;
+  std::unique_ptr<Record[]> recent_;
+  uint8_t recentCount_ = 0;
+  uint8_t recentNext_ = 0;  // the one replaced next, the oldest
   std::string cachePath_;
   bool loaded_ = false;
   // Queued images not yet resolved. A record resolved inline (resolveDeferredNow) stays in the
@@ -159,9 +166,10 @@ class EpubImageManifest {
   // Records the dimensions under the key; false when they could not be kept (the caller
   // still has the dimensions -- the image is answered, just not remembered).
   bool insertEntry(uint64_t key, const ImageDimensions& dims);
-  std::optional<Record> findRecord(uint64_t key);
-  // In images.bin. None as well where the card fails twice: the image's header is read again then.
-  std::optional<Record> findStored(uint64_t key);
+  // `cardError`: none was found, and there may be one, which the card did not give.
+  std::optional<Record> findRecord(uint64_t key, bool& cardError);
+  void keepRecent(const Record& record);
+  std::optional<Record> findStored(uint64_t key, bool& cardError);
   std::optional<Record> searchStored(uint64_t key, bool& cardError);
   // Writes images.bin anew with the added records in it. They stay in memory where that fails, and images.bin is as it
   // was.
