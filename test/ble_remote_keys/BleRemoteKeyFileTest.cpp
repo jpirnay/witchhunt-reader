@@ -104,6 +104,32 @@ TEST(BleRemoteKeyFile, KeepsThatARemoteReportsPressesOnly) {
 }
 
 // 2.58 does not find a marked record and adds one of its own when a key is taught there: that one is the newer.
+// A failed read at the link leaves the router without the taught keys. What is saved next, the remote's kind or one
+// more key, starts from the file.
+TEST(BleRemoteKeyFile, AChangeKeepsWhatTheFileHas) {
+  uint8_t data[File::kMaxBytes] = {};
+  size_t len = File::put(data, 0, "aa:bb:cc:dd:ee:01", free2Keys());
+  len = File::put(data, len, "aa:bb:cc:dd:ee:02", free2Keys());
+  KeyTable now;  // as the router has it
+  len = File::change(data, len, "aa:bb:cc:dd:ee:01", now, [](KeyTable& keys) { keys.pressesOnly = true; });
+  expectSame(now, free2Keys());
+  expectSame(File::load(data, len, "aa:bb:cc:dd:ee:01"), free2Keys());
+  EXPECT_TRUE(File::load(data, len, "aa:bb:cc:dd:ee:01").pressesOnly);
+
+  len = File::change(data, len, "aa:bb:cc:dd:ee:01", now,
+                     [](KeyTable& keys) { keys.learn(Slot::Confirm, 0x010228, 0x28); });
+  KeyTable taught = free2Keys();
+  taught.learn(Slot::Confirm, 0x010228, 0x28);
+  expectSame(File::load(data, len, "aa:bb:cc:dd:ee:01"), taught);
+  EXPECT_TRUE(File::load(data, len, "aa:bb:cc:dd:ee:01").pressesOnly) << "teaching a key says nothing of the kind";
+
+  // The first change of a remote the file does not have.
+  len = File::change(data, len, "aa:bb:cc:dd:ee:03", now, [](KeyTable& keys) { keys.pressesOnly = true; });
+  EXPECT_FALSE(now.any());
+  EXPECT_EQ(File::recordCount(data, len), 3);
+  expectSame(File::load(data, len, "aa:bb:cc:dd:ee:02"), free2Keys());
+}
+
 TEST(BleRemoteKeyFile, TheLastRecordOfAnAddressCountsAndASaveDropsTheOther) {
   uint8_t data[File::kMaxBytes] = {};
   KeyTable marked;

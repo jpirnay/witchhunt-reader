@@ -336,15 +336,8 @@ BleRemoteKeys::KeyTable loadKeys(const char* addr) {
   return BleRemoteKeyFile::load(data, len, addr);
 }
 
-// `addr`'s keys into the file; an empty table drops its record, and the file goes with its last record.
-bool saveKeys(const char* addr, const BleRemoteKeys::KeyTable& keys) {
-  uint8_t data[BleRemoteKeyFile::kMaxBytes];
-  size_t len = 0;
-  if (!readKeyFile(data, len)) {
-    LOG_ERR("BLE", "%s unreadable: not saved", BleRemoteKeyFile::kPath);
-    return false;
-  }
-  len = BleRemoteKeyFile::put(data, len, addr, keys);
+// The whole file, which goes with its last record.
+bool saveKeyFile(const uint8_t* data, const size_t len) {
   if (len == BleRemoteKeyFile::kHeaderBytes) {
     if (FileReplace::removeOwn(BleRemoteKeyFile::kPath)) return true;
     LOG_ERR("BLE", "could not remove %s", BleRemoteKeyFile::kPath);
@@ -366,11 +359,28 @@ bool saveKeys(const char* addr, const BleRemoteKeys::KeyTable& keys) {
   return true;
 }
 
-// The linked remote's new table: on the card first, then in the router.
-bool setTaughtKeys(BleRemoteKeys::KeyTable keys) {
-  if (!state.on || !routerLinked) return false;
-  keys.pressesOnly = pressesOnly;
-  if (!saveKeys(BleHid.connectedAddr(), keys)) return false;
+// One change to `addr`'s keys on the card (BleRemoteKeyFile::change()). A remote left without any loses its record.
+template <typename Change>
+bool changeSavedKeys(const char* addr, BleRemoteKeys::KeyTable& keys, const Change& apply) {
+  uint8_t data[BleRemoteKeyFile::kMaxBytes];
+  size_t len = 0;
+  if (!readKeyFile(data, len)) {
+    LOG_ERR("BLE", "%s unreadable: not saved", BleRemoteKeyFile::kPath);
+    return false;
+  }
+  len = BleRemoteKeyFile::change(data, len, addr, keys, apply);
+  return saveKeyFile(data, len);
+}
+
+// One change to the linked remote's keys: on the card first, then in the router.
+template <typename Change>
+bool changeKeys(const Change& apply) {
+  char addr[BleRemoteKeyFile::kAddrBytes + 1];
+  snprintf(addr, sizeof(addr), "%s", BleHid.connectedAddr());
+  // The link asked last: the SDK forgets the address when it drops, on a task of its own.
+  if (!state.on || !routerLinked || !BleHid.isConnected()) return false;
+  BleRemoteKeys::KeyTable keys;
+  if (!changeSavedKeys(addr, keys, apply)) return false;
   router.setKeys(keys);
   return true;
 }
@@ -378,15 +388,13 @@ bool setTaughtKeys(BleRemoteKeys::KeyTable keys) {
 // Whether the linked remote reports presses only, on the card once the SDK's answer changes: at its second press, and
 // back at the first release frame if that was a slow repeat. A save that fails waits for the next link.
 void keepRemoteKind() {
-  char addr[BleRemoteKeyFile::kAddrBytes + 1];
-  snprintf(addr, sizeof(addr), "%s", BleHid.connectedAddr());
   const bool now = BleHid.reportsPressesOnly();
-  // Asked last: the SDK forgets the answer and the address when the link drops, on a task of its own.
+  // Asked last: the SDK forgets the answer when the link drops, on a task of its own.
   if (now == pressesOnly || !BleHid.isConnected()) return;
   pressesOnly = now;
-  BleRemoteKeys::KeyTable keys = router.keys();
-  keys.pressesOnly = now;
-  if (saveKeys(addr, keys)) LOG_INF("BLE", "%s: %s", addr, now ? "reports presses only" : "reports its releases");
+  if (changeKeys([now](BleRemoteKeys::KeyTable& keys) { keys.pressesOnly = now; })) {
+    LOG_INF("BLE", "the remote reports %s", now ? "presses only" : "its releases");
+  }
 }
 
 MappedInputManager::Button buttonFor(const BleRemoteKeys::Target target) {
@@ -805,7 +813,8 @@ bool forget(const char* addr) {
   if (!state.on || state.stopping || addr == nullptr) return false;
   // Before the bond goes: forgetting the linked remote may end the link, and with it the address.
   if (routerLinked && strcasecmp(addr, BleHid.connectedAddr()) == 0) router.setKeys({});
-  saveKeys(addr, {});
+  BleRemoteKeys::KeyTable none;
+  changeSavedKeys(addr, none, [](BleRemoteKeys::KeyTable& keys) { keys = {}; });
   BleHid.forget(addr);
   savedCount = BleHid.pairedCount();
   LOG_INF("BLE", "forgot %s, %d saved", addr, savedCount);
@@ -857,9 +866,9 @@ BleRemoteKeys::KeyTable taughtKeys() {
 bool teachKey(const BleRemoteKeys::Slot slot, const BleRemoteKeys::CaughtKey& key) {
   RadioGuard guard;
   if (key.code == 0) return false;
-  BleRemoteKeys::KeyTable keys = taughtKeys();
-  keys.learn(slot, key.code, key.keycode);
-  if (!setTaughtKeys(keys)) return false;
+  if (!changeKeys([slot, &key](BleRemoteKeys::KeyTable& keys) { keys.learn(slot, key.code, key.keycode); })) {
+    return false;
+  }
   LOG_INF("BLE", "taught %06lx (key %02x) to slot %u", static_cast<unsigned long>(key.code),
           static_cast<unsigned>(key.keycode), static_cast<unsigned>(slot));
   return true;
@@ -867,14 +876,14 @@ bool teachKey(const BleRemoteKeys::Slot slot, const BleRemoteKeys::CaughtKey& ke
 
 bool clearKey(const BleRemoteKeys::Slot slot) {
   RadioGuard guard;
-  BleRemoteKeys::KeyTable keys = taughtKeys();
-  keys.clear(slot);
-  return setTaughtKeys(keys);
+  return changeKeys([slot](BleRemoteKeys::KeyTable& keys) { keys.clear(slot); });
 }
 
 bool clearKeys() {
   RadioGuard guard;
-  return setTaughtKeys({});
+  return changeKeys([](BleRemoteKeys::KeyTable& keys) {
+    for (BleRemoteKeys::LearnedKey& key : keys.slots) key = {};
+  });
 }
 #endif
 

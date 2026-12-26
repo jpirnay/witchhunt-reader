@@ -118,4 +118,13 @@ inline size_t put(uint8_t* data, size_t len, const char* addr, const BleRemoteKe
   return len;
 }
 
+// put() for one change to `addr`'s keys: `apply` gets them as the file has them, and `keys` is what they are then. Not
+// from the router's table, which holds none after a failed read at the link: a save of that dropped the taught keys.
+template <typename Change>
+size_t change(uint8_t* data, const size_t len, const char* addr, BleRemoteKeys::KeyTable& keys, const Change& apply) {
+  keys = load(data, len, addr);
+  apply(keys);
+  return put(data, len, addr, keys);
+}
+
 }  // namespace BleRemoteKeyFile
