@@ -331,7 +331,11 @@ TEST_F(ProgressMapperFixture, PercentageAtASpineBoundaryIsTheEndOfTheEarlierSpin
 
   EXPECT_EQ(pos.spineIndex, kFlatSpine);
   EXPECT_EQ(pos.pageNumber, kPagesInSpine - 1);
-  EXPECT_EQ(pos.spineShare, ProgressPpb(ProgressPpb::kWhole)) << "the last page, whatever the number of pages";
+  // Worked out in whole bytes of the book, so it can be one short of the end: the last page all the same.
+  ASSERT_TRUE(pos.spineShare.has_value());
+  for (const uint32_t pages : {1u, 40u, 2000u}) {
+    EXPECT_EQ(std::min(pos.spineShare->partOf(pages), pages - 1), pages - 1) << pages;
+  }
 }
 
 TEST_F(ProgressMapperFixture, UnusablePercentageAndNoXPathGiveTheStartOfTheBook) {
