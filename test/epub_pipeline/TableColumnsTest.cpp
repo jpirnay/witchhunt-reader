@@ -401,6 +401,32 @@ TEST(TableColumnReaderTest, MakesTheLettersReadyThatItMeasures) {
   EXPECT_EQ(0u, letters.ready.count(0x672C));
 }
 
+// A lookup takes half a millisecond on the X3, and most tags of a table are rows and cells, whose weight the grid does
+// not draw. What stands in them may be told by them all the same (".top span").
+TEST(TableColumnReaderTest, AsksForNoWeightThatIsNotDrawn) {
+  struct Styles final : CellStyles {
+    std::string asked;
+    std::string around;
+    std::optional<CssFontWeight> weightOf(const char* name, const char** atts, const int level) override {
+      asked += name + std::to_string(level) + (atts[0] != nullptr ? "." + std::string(atts[1]) : "") + " ";
+      return std::nullopt;
+    }
+    void goesInto(const char* name, const char** atts, const int level) override {
+      around += name + std::to_string(level) + (atts[0] != nullptr ? "." + std::string(atts[1]) : "") + " ";
+    }
+  } styles;
+  std::vector<std::max_align_t> state(TableColumnReader::stateBytes(true) / sizeof(std::max_align_t) + 1);
+  const GfxRenderer renderer;
+  TableColumnReader reader(renderer, 1, std::nullopt, 0, 1000, false, &styles);
+  ASSERT_TRUE(reader.begin(state.data()));
+  const std::string table =
+      "<table><thead class='h'><tr class='top'><th class='a'><span class='s'>one</span></th><td>two</td></tr></thead>"
+      "<tr><td class='c'><p>three</p></td><td><b>four</b></td></tr></table> ";
+  reader.feed(reinterpret_cast<const uint8_t*>(table.data()), table.size());
+  EXPECT_EQ("thead1.h span4.s p3 b3 ", styles.asked);
+  EXPECT_EQ("tr2.top th3.a td3 tr1 td2.c td2 ", styles.around);
+}
+
 TEST(TableColumnReaderTest, StopsWhereTheGridDoes) {
   const std::string row = "<tr><td>row</td></tr>";
   const std::string kept = column("row", "row") + "p0";

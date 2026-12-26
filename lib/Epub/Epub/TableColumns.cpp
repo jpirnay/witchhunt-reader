@@ -362,16 +362,16 @@ bool TableColumnReader::isBoldByCssOnly(const char* name, const CssFontWeight we
 
 void TableColumnReader::open(const char* name, const char** atts) {
   bool bold = isBoldNow();
-  if (level_ > 0) {
+  if (level_ > 0 && weighsText(name)) {
     const std::optional<CssFontWeight> weight =
         styles_ != nullptr ? styles_->weightOf(name, atts, level_) : std::nullopt;
-    if (weighsText(name)) {
-      if (weight.value_or(CssFontWeight::Inherit) != CssFontWeight::Inherit) {
-        bold = *weight == CssFontWeight::Bold;
-      } else if (!weight && isBold(name)) {
-        bold = true;
-      }
+    if (weight.value_or(CssFontWeight::Inherit) != CssFontWeight::Inherit) {
+      bold = *weight == CssFontWeight::Bold;
+    } else if (!weight && isBold(name)) {
+      bold = true;
     }
+  } else if (level_ > 0 && styles_ != nullptr) {
+    styles_->goesInto(name, atts, level_);
   }
   // The letters before the tag are in the weight they were read in: a word is still open where its </b> stands.
   if (bold != isBoldNow()) measurePiece();

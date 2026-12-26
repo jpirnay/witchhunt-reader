@@ -7530,22 +7530,27 @@ void ChapterHtmlSlimParser::emitRowImagesAsBlocks(BufferedTableRow& row) {
   }
 }
 
+namespace {
+// "" for an attribute the element does not have.
+const char* attributeOf(const char** atts, const char* name) {
+  for (int i = 0; atts != nullptr && atts[i] != nullptr; i += 2) {
+    if (strcmp(atts[i], name) == 0) return atts[i + 1];
+  }
+  return "";
+}
+}  // namespace
+
 std::optional<CssFontWeight> ChapterHtmlSlimParser::cssWeightBelow(const char* name, const char** atts,
                                                                    const int level) {
-  std::string classAttr;
-  std::string idAttr;
-  std::string styleAttr;
-  for (int i = 0; atts != nullptr && atts[i] != nullptr; i += 2) {
-    if (strcmp(atts[i], "class") == 0) {
-      classAttr = atts[i + 1];
-    } else if (strcmp(atts[i], "id") == 0) {
-      idAttr = atts[i + 1];
-    } else if (strcmp(atts[i], "style") == 0) {
-      styleAttr = atts[i + 1];
-    }
-  }
-  const CssStyle style = elementStyle(name, classAttr, idAttr, styleAttr, depth + level);
+  const CssStyle style = elementStyle(name, attributeOf(atts, "class"), attributeOf(atts, "id"),
+                                      attributeOf(atts, "style"), depth + level);
   return style.defined.fontWeight ? std::optional(style.fontWeight) : std::nullopt;
+}
+
+void ChapterHtmlSlimParser::cssAncestorBelow(const char* name, const char** atts, const int level) {
+  const int at = depth + level;
+  if (static_cast<size_t>(at) >= kMaxCssAncestors || !cssParser->hasComplexRules()) return;
+  cssAncestorMasks_[at] = cssAncestry(name, attributeOf(atts, "class"), attributeOf(atts, "id"), at).self;
 }
 
 void ChapterHtmlSlimParser::measureTable() {
@@ -7587,6 +7592,9 @@ void ChapterHtmlSlimParser::measureTable() {
       explicit Styles(ChapterHtmlSlimParser& parser) : parser(parser) {}
       std::optional<CssFontWeight> weightOf(const char* name, const char** atts, const int level) override {
         return parser.cssWeightBelow(name, atts, level);
+      }
+      void goesInto(const char* name, const char** atts, const int level) override {
+        parser.cssAncestorBelow(name, atts, level);
       }
     } styles(*this);
     const auto marks = vertical_ ? std::optional<ColumnMarks>(typography_.columnMarks) : std::nullopt;

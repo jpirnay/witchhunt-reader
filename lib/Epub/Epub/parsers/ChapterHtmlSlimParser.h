@@ -1549,6 +1549,8 @@ class ChapterHtmlSlimParser final : public Print {
   void measureTable();
   // The font-weight the book's CSS gives an element of a table read ahead, `level` below the element opening now.
   std::optional<CssFontWeight> cssWeightBelow(const char* name, const char** atts, int level);
+  // For an element whose weight is not asked: its slot in cssAncestorMasks_ alone, for the rules that name it.
+  void cssAncestorBelow(const char* name, const char** atts, int level);
   // Emit the packed rows as one PageTableFragment, page-breaking first if it does not fit, and
   // reset the packer. No-op when nothing is packed.
   void flushTableFragment(TableFragmentPacker& packer);

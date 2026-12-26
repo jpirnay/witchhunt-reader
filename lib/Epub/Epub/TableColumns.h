@@ -73,9 +73,11 @@ class SourceAhead {
 class CellStyles {
  public:
   virtual ~CellStyles() = default;
-  // Nothing where the CSS gives the element none. Asked of every element below the <table> as it opens; `level`: how
-  // far below, 1 for one right in it.
+  // Every element below the <table> comes to one of the two as it opens; `level`: how far below, 1 for one right in it.
+  // Nothing where the CSS gives the element none.
   virtual std::optional<CssFontWeight> weightOf(const char* name, const char** atts, int level) = 0;
+  // A row or a cell, whose own weight is not drawn: no lookup, but rules for what stands in it may name it.
+  virtual void goesInto(const char* name, const char** atts, int level) = 0;
 };
 
 // Reads a table's XHTML from its start tag and measures its cells, in the body font: the size and the face the layout
