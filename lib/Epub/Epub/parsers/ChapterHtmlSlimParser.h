@@ -1070,16 +1070,17 @@ class ChapterHtmlSlimParser final : public Print {
   // The spine's TOC anchors, packed "id\0id\0...", owned by whoever built the parser (Section: the build arena or a
   // heap block, both outliving the parser). Empty when the spine has none.
   std::string_view tocAnchorPool;
-  // Its place among them, -1 when it is none. Walks the pool.
-  int tocAnchorOrdinal(std::string_view id) const;
   // False for a book whose headings share pages (Epub::tocAnchorsStartPages): the pool then only tells where they are.
   bool tocAnchorsStartPages_ = true;
-  // True when `id` is one of them and starts a page: a chapter boundary.
-  bool isTocAnchor(const std::string_view id) const { return tocAnchorsStartPages_ && tocAnchorOrdinal(id) >= 0; }
-  // Calls fn(id, page) for each anchor recorded so far, in the order recorded, until it returns false. False when the
-  // spill could not be read.
+  // The page each of them starts on, by its place in the pool, kNoTocStart until the parse has come to it. The pool's
+  // owner has it, in the pool's block.
+  std::span<uint16_t> tocStarts_;
+  // Calls fn(place) for each of them that is `id`, until it returns false: a part and its first chapter can name the
+  // same one. Walks the pool.
   template <typename Fn>
-  bool forEachRecordedAnchor(Fn&& fn);
+  void forEachTocAnchorOf(std::string_view id, Fn&& fn) const;
+  // True when `id` is one of them and starts a page: a chapter boundary.
+  bool isTocAnchor(std::string_view id) const;
   // The page break a TOC anchor takes before its block, so that its chapter starts on a fresh page: none on an empty
   // page, nor while tableRowsWait().
   void breakPageBeforeTocAnchor();
@@ -1877,9 +1878,12 @@ class ChapterHtmlSlimParser final : public Print {
   // whole build (device run 14: 7.6 s behind the popup for a heading page that existed after
   // 50 ms).
   bool lookupAnchorInActiveBuild(const std::string& id, uint16_t& page);
+  // Before the parse: where it keeps the page each TOC anchor starts on, one for each in the pool, all kNoTocStart.
+  static constexpr uint16_t kNoTocStart = UINT16_MAX;
+  void setTocStarts(const std::span<uint16_t> starts) { tocStarts_ = starts; }
   // The last of the spine's TOC anchors to start on `page` or before it, by its place among them (the TOC's order).
   // nullopt when none of those recorded so far does.
-  std::optional<uint16_t> lastTocAnchorUpTo(uint16_t page);
+  std::optional<uint16_t> lastTocAnchorUpTo(uint16_t page) const;
   // Before the parse: whether a TOC anchor starts a page (the default), or is an anchor like any other.
   void setTocAnchorsStartPages(const bool startPages) { tocAnchorsStartPages_ = startPages; }
   // Total anchors recorded, spilled and resident together. This is the count the section

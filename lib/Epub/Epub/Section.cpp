@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <span>
 #include <utility>
 
 #include "BidiLine.h"
@@ -1350,6 +1351,8 @@ struct Section::BuildState {
   const char* tocAnchorPool = nullptr;
   size_t tocAnchorPoolBytes = 0;
   std::unique_ptr<char[]> tocAnchorHeap;
+  // The page each of them starts on, as the parse finds it (ChapterHtmlSlimParser::setTocStarts), in the pool's block.
+  std::span<uint16_t> tocStarts;
   // The entry activeBuildTocIndexForPage() last found for an anchor of the pool, by the anchor's place in it.
   int namedAnchor = -1;
   int namedTocIndex = -1;
@@ -1406,19 +1409,26 @@ struct Section::BuildState {
   bool takeTocAnchorPool(const Epub& epub, const int spine) {
     tocAnchorPool = nullptr;
     tocAnchorPoolBytes = 0;
+    tocStarts = {};
     tocAnchorHeap.reset();
     const int first = epub.getTocIndexForSpineIndex(spine);
     if (first < 0) return true;
     const int tocCount = epub.getTocItemsCount();
     size_t bytes = 0;
+    size_t anchors = 0;
     int end = first;
     for (; end < tocCount; end++) {
       const auto entry = epub.getTocItem(end);
       if (entry.spineIndex != spine) break;
-      if (!entry.anchor.empty()) bytes += entry.anchor.size() + 1;
+      if (entry.anchor.empty()) continue;
+      bytes += entry.anchor.size() + 1;
+      anchors++;
     }
     tocAnchorPoolBytes = bytes;
     if (bytes == 0) return true;
+    // Before the ids, where the block's own alignment is theirs.
+    const size_t startsBytes = anchors * sizeof(uint16_t);
+    const size_t blockBytes = startsBytes + bytes;
     char* pool = nullptr;
     BuildArena* const region = this->region();
     bool inArena = false;
@@ -1433,17 +1443,20 @@ struct Section::BuildState {
 #ifdef SECTION_SETUP_FAULT_INJECTION
     if (sectionSetupFaults().poolInRegion) poolInRegion = true;  // the host stands in for an S3 board
 #endif
-    if (poolInRegion && region && !arenaRefused && bytes <= region->capacity() / 4) {
+    if (poolInRegion && region && !arenaRefused && blockBytes <= region->capacity() / 4) {
       tocPoolBlock = region->reserveBlock();
-      pool = static_cast<char*>(region->alloc(bytes, 1));
+      pool = static_cast<char*>(region->alloc(blockBytes, alignof(uint16_t)));
       inArena = pool != nullptr;
       if (!pool) region->release(tocPoolBlock);
     }
     if (!pool && !heapRefused) {
-      tocAnchorHeap = makeUniqueNoThrow<char[]>(bytes);
+      tocAnchorHeap = makeUniqueNoThrow<char[]>(blockBytes);
       pool = tocAnchorHeap.get();
     }
     if (!pool) return false;
+    tocStarts = {reinterpret_cast<uint16_t*>(pool), anchors};
+    std::fill(tocStarts.begin(), tocStarts.end(), ChapterHtmlSlimParser::kNoTocStart);
+    pool += startsBytes;
     // The second pass writes no further than the first one counted, whatever the TOC does between them.
     size_t at = 0;
     for (int i = first; i < end; i++) {
@@ -1899,6 +1912,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
     return BuildPhaseResult::Failed;
   }
   st.visitor->setTocAnchorsStartPages(tocAnchorsStartPages);
+  st.visitor->setTocStarts(st.tocStarts);
   // Load printed-page list entries (NCX <pageList> or EPUB 3 nav page-list) for this
   // chapter's href, if any, straight into the parser's packed store (no intermediate vector of
   // string pairs: memory audit 2026-09, build inventory). Format: u16 count, then per entry:
@@ -3374,10 +3388,11 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
       serialization::readPod(f, page);
       for (auto& tocAnchor : tocAnchorsToResolve) {
         if (!tocAnchor.anchor.empty() && key == tocAnchor.anchor) {
+          // And the next one of that id: a part and its first chapter can name the same one. Left at page 0, the
+          // chapter led to the start of the file.
           tocBoundaries[tocAnchor.tocIndex - startTocIndex].startPage = page;
           tocAnchor.anchor.clear();  // mark resolved
           unresolvedCount--;
-          break;
         }
       }
     }

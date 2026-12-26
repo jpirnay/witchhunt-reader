@@ -539,7 +539,7 @@ class Section {
   bool activeBuildCssDegraded() const;
 
   // Given a page in this section, return the TOC index for that page. While the section is being laid out, for a page
-  // it has: by the anchors recorded so far, from the card.
+  // it has: by the anchors recorded so far.
   int getTocIndexForPage(int page) const;
   // Given a TOC index, return the start page in this section.
   // Returns nullopt if the TOC index doesn't map to a boundary in this spine (e.g. belongs to a different spine).

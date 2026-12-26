@@ -110,27 +110,34 @@ All are in-memory, no file I/O.
 
 ### While the chapter is being laid out
 
-There are no boundaries yet, and the pages laid out so far are already on screen. `getTocIndexForPage` then asks the
-running build (`activeBuildTocIndexForPage`): the last contents-list anchor recorded up to that page
-(`ChapterHtmlSlimParser::lastTocAnchorUpTo`) names the chapter. The answer is kept per anchor, so a status bar drawn
-again does not read the contents list again. An entry whose page is not laid out yet has no page number: Next Section
-then builds the file for that entry (`NavigationTarget::makeTocIndex`).
+There are no boundaries yet, and the pages laid out so far are already on screen. The parser notes the page of each
+contents-list anchor as it records it (`ChapterHtmlSlimParser::setTocStarts`: two bytes an entry, in the block of the
+packed anchor ids), and `getTocIndexForPage` names a page after the last one up to it (`lastTocAnchorUpTo`), without a
+read of the card for the anchors. A Markdown book is laid out without that list where the heap has no room for it, as
+its headings start no page: a page then has the name of the file's first entry until the file is laid out.
 
 ## Chapter navigation in EpubReaderActivity
 
 ### Chapter skip (long-press)
 
-Navigates by TOC index, not spine index. Uses `getTocIndexForPage` to determine the current chapter, then increments or decrements.
+Navigates by TOC index, not spine index. `ChapterJump` works the jump out and `jumpToChapter()` carries it out:
+`entryAt()` says which entry the reader is in, `toNeighbour()` where the one after or before it is.
 
 - **Same-spine skip**: Resolves the target page via `getPageForTocIndex` entirely in memory
-- **Cross-spine skip**: Sets `pendingTocIndex` (a `std::optional<int>`) which is resolved after the target section loads in `render()`
+- **Same spine, still being laid out**: goes to the entry's page if the build has it. Else the target is the entry
+  (`EpubNavigationTarget::makeTocIndex`), the build goes on, and `stepCurrentSectionBuild()` finds the page. The reader
+  is in that entry from the press on, so a second press leads one further.
+- **Cross-spine skip**: the target is the entry, resolved after the target section loads in `render()`
 - **Forward past last TOC entry**: Jumps to end-of-book (spine index clamped in `render()`)
 - **Backward before first TOC entry**: Jumps to the spine before the current chapter's first spine (clamped to 0 in `render()`)
-- **No TOC entry for spine** (`curTocIndex < 0`): Falls back to spine-level skip
+- **No TOC entry for spine**: Falls back to spine-level skip
+- **An entry that names no file of the book** (spine index -1, in the contents of a sample): passed over
+- **The entry is not known**: the press does nothing, as a page turn then. That is a file of several entries, being laid
+  out, with a target the build has not come to (a place in the text after a change of size, a link).
 
 ### Chapter selector
 
-The chapter selection activity receives `currentTocIndex` (per-page, not per-spine) so it highlights the correct sub-chapter. Returns `ChapterResult` with both `spineIndex` and `std::optional<int> tocIndex`. The reader resolves the page via `getPageForTocIndex` for same-spine navigation or defers via `pendingTocIndex` for cross-spine.
+The chapter selection activity receives `currentTocIndex` (per-page, not per-spine) so it highlights the correct sub-chapter. Returns `ChapterResult` with the entry chosen, and the reader goes there as by a skip (`ChapterJump::toEntry()`).
 
 ### Footnote navigation
 
