@@ -3,35 +3,23 @@
 #include <HalStorage.h>
 
 namespace SleepBmp {
-namespace {
-constexpr char kBackupPath[] = "/sleep.bmp.bak";
-}  // namespace
+
+bool recover() {
+  if (!Storage.exists(kAsidePath)) return false;
+  if (!Storage.exists(kPath)) return Storage.rename(kAsidePath, kPath);
+  Storage.remove(kAsidePath);
+  return false;
+}
 
 bool replaceFromTemp() {
-  const bool hadExistingTarget = Storage.exists(kPath);
-  bool movedExistingToBackup = false;
-
-  if (Storage.exists(kBackupPath)) {
-    Storage.remove(kBackupPath);
-  }
-
-  if (hadExistingTarget) {
-    movedExistingToBackup = Storage.rename(kPath, kBackupPath);
-    if (!movedExistingToBackup) {
-      return false;
-    }
-  }
-
+  recover();
+  if (!Storage.exists(kPath)) return Storage.rename(kTempPath, kPath);
+  if (!Storage.rename(kPath, kAsidePath)) return false;
   if (Storage.rename(kTempPath, kPath)) {
-    if (movedExistingToBackup) {
-      Storage.remove(kBackupPath);
-    }
+    Storage.remove(kAsidePath);
     return true;
   }
-
-  if (movedExistingToBackup) {
-    Storage.rename(kBackupPath, kPath);
-  }
+  Storage.rename(kAsidePath, kPath);
   return false;
 }
 

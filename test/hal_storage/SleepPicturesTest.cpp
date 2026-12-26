@@ -337,4 +337,39 @@ TEST_F(SleepPicturesTest, ACopyThatFailsKeepsTheOldPicture) {
   EXPECT_EQ(textOf("/sleep.bmp"), "BM old");
 }
 
+// The power gone between the two renames: the old picture is the only one, under another name.
+TEST_F(SleepPicturesTest, APictureLeftAsideByAPowerCutComesBack) {
+  put(SleepBmp::kAsidePath, "BM old");
+  EXPECT_TRUE(SleepBmp::recover());
+  EXPECT_EQ(textOf("/sleep.bmp"), "BM old");
+  EXPECT_FALSE(vol_.exists(SleepBmp::kAsidePath));
+  EXPECT_FALSE(SleepBmp::recover());
+
+  // Gone after both: the new one is in place, and the old one is only in the way.
+  put(SleepBmp::kAsidePath, "BM older");
+  EXPECT_FALSE(SleepBmp::recover());
+  EXPECT_EQ(textOf("/sleep.bmp"), "BM old");
+  EXPECT_FALSE(vol_.exists(SleepBmp::kAsidePath));
+
+  // The next picture taken, with no sleep in between.
+  ASSERT_TRUE(vol_.remove("/sleep.bmp"));
+  put(SleepBmp::kAsidePath, "BM old");
+  EXPECT_FALSE(SleepBmp::replaceFromTemp());  // there is no new picture
+  EXPECT_EQ(textOf("/sleep.bmp"), "BM old");
+  put(SleepBmp::kTempPath, "BM new");
+  EXPECT_TRUE(SleepBmp::replaceFromTemp());
+  EXPECT_EQ(textOf("/sleep.bmp"), "BM new");
+  EXPECT_FALSE(vol_.exists(SleepBmp::kAsidePath));
+}
+
+// A file of the user's, whatever it is.
+TEST_F(SleepPicturesTest, ABackupOfTheUsersStays) {
+  put("/sleep.bmp", "BM old");
+  put("/sleep.bmp.bak", "BM the user's");
+  put("/pictures/new.bmp", "BM new");
+  EXPECT_TRUE(SleepBmp::setFrom("/pictures/new.bmp"));
+  EXPECT_EQ(textOf("/sleep.bmp"), "BM new");
+  EXPECT_EQ(textOf("/sleep.bmp.bak"), "BM the user's");
+}
+
 }  // namespace

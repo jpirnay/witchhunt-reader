@@ -45,6 +45,7 @@
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
 #include "util/PrintfDouble.h"
+#include "util/SleepBmp.h"
 
 namespace {
 
@@ -682,7 +683,8 @@ void SleepActivity::renderCustomSleepScreen() const {
 
   // An explicitly selected custom sleep image should override random images from /.sleep or /sleep.
   FsFile explicitSleepFile;
-  if (Storage.openFileForRead("SLP", "/sleep.bmp", explicitSleepFile)) {
+  const auto openSleepBmp = [&] { return Storage.openFileForRead("SLP", SleepBmp::kPath, explicitSleepFile); };
+  if (openSleepBmp() || (SleepBmp::recover() && openSleepBmp())) {
     Bitmap bitmap(explicitSleepFile, true, sleepImageToneMapping(), sleepEqualizeBlend(renderer), sleepBitmapLevels());
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Loading explicit custom sleep image: /sleep.bmp");
@@ -1400,7 +1402,8 @@ void SleepActivity::renderOverlaySleepScreen() const {
   }
 
   if (!overlayDrawn) {
-    overlayDrawn = tryDrawOverlay("/sleep.bmp");
+    SleepBmp::recover();
+    overlayDrawn = tryDrawOverlay(SleepBmp::kPath);
   }
   if (!overlayDrawn) {
     overlayDrawn = tryDrawPngOverlay("/sleep.png");
