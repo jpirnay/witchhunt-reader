@@ -133,7 +133,7 @@ struct ChapterJumpTest : testing::Test {
   bool press(const bool forward) {
     const auto entry = ChapterJump::entryAt(*epub, spine, section.get(), target);
     if (!entry) return false;
-    const auto jump = ChapterJump::toNeighbour(*epub, spine, section.get(), *entry, forward);
+    const auto jump = ChapterJump::toNeighbour(*epub, spine, section.get(), target, *entry, forward);
     if (jump) go(*jump);
     return jump.has_value();
   }
@@ -325,4 +325,143 @@ TEST_F(ChapterJumpTest, TwoEntriesOfOnePlaceBothLeadThere) {
   for (size_t page = 0; page < named.size(); ++page) {
     EXPECT_EQ(named[page], section->getTocIndexForPage(static_cast<int>(page))) << "page " << page;
   }
+}
+
+// The contents list names places in any order, and one the file does not have. That one stood for the file's first
+// page: the pages there had its name, and Next Section from it led past the chapters before it.
+TEST_F(ChapterJumpTest, APlaceTheFileDoesNotHave) {
+  open({{"all.xhtml#c0", "Chapter 0"},
+        {"all.xhtml#c1", "Chapter 1"},
+        {"all.xhtml#nowhere", "Nowhere"},
+        {"all.xhtml#c2", "Chapter 2"},
+        {"end.xhtml", "End"}});
+  spine = kAll;
+  target = EpubNavigationTarget::makePage(0);
+  layOut();
+  EXPECT_EQ(chapterShown(), 0);
+  EXPECT_FALSE(section->getPageForTocIndex(2));
+  for (const int chapter : {1, 3}) {
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(chapterShown(), chapter);
+    EXPECT_EQ(section->currentPage, section->getPageForTocIndex(chapter));
+  }
+  ASSERT_TRUE(press(false));
+  EXPECT_EQ(chapterShown(), 1);
+  // From the chapter list it opens the file, as there is no better place.
+  go(ChapterJump::toEntry(*epub, spine, section.get(), 2));
+  EXPECT_EQ(spine, kAll);
+  layOut();
+  EXPECT_EQ(section->currentPage, 0);
+}
+
+TEST_F(ChapterJumpTest, APlaceTheFileDoesNotHaveWhileItIsLaidOut) {
+  open({{"all.xhtml#c0", "Chapter 0"},
+        {"all.xhtml#c1", "Chapter 1"},
+        {"all.xhtml#nowhere", "Nowhere"},
+        {"all.xhtml#c2", "Chapter 2"},
+        {"end.xhtml", "End"}});
+  spine = kAll;
+  target = EpubNavigationTarget::makePage(0);
+  layOut([this] { return section->activeBuildPageForTocIndex(1).has_value(); });
+  ASSERT_TRUE(section->hasActiveBuild());
+  ASSERT_TRUE(press(true));
+  const int at = section->currentPage;
+  EXPECT_GT(at, 0);
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(target.tocIndex, 2);
+  layOut();
+  EXPECT_EQ(section->currentPage, at) << "the build ended without it: the reader stays";
+  EXPECT_EQ(chapterShown(), 1);
+}
+
+TEST_F(ChapterJumpTest, ChaptersOutOfOrderAreSteppedThroughAsTheyStandInTheFile) {
+  open({{"all.xhtml#c0", "Chapter 0"},
+        {"all.xhtml#c3", "Chapter 3"},
+        {"all.xhtml#c1", "Chapter 1"},
+        {"end.xhtml", "End"}});
+  spine = kAll;
+  target = EpubNavigationTarget::makePage(0);
+  layOut();
+  for (const int chapter : {2, 1}) {
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(chapterShown(), chapter);
+  }
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(spine, kEnd);
+  EXPECT_EQ(target.tocIndex, 3);
+}
+
+// What the file has before the place its first entry names: a title page, a preface. Next Section from there passed
+// that first chapter.
+TEST_F(ChapterJumpTest, FromAPageBeforeTheFilesFirstChapterToThatChapter) {
+  open({{"front.xhtml", "Front"}, {"all.xhtml#c2", "Chapter 2"}, {"all.xhtml#c3", "Chapter 3"}, {"end.xhtml", "End"}});
+  const auto stepThrough = [this] {
+    ASSERT_TRUE(press(true));
+    layOut();
+    EXPECT_GT(section->currentPage, 0);
+    EXPECT_EQ(section->currentPage, section->getPageForTocIndex(1));
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(section->currentPage, section->getPageForTocIndex(2));
+  };
+  spine = kAll;
+  target = EpubNavigationTarget::makePage(0);
+  layOut([this] { return section->activeBuildPageCount() > 1; });
+  ASSERT_TRUE(section->hasActiveBuild());
+  ASSERT_FALSE(section->activeBuildPageForTocIndex(1)) << "fixture: the build has not come to the first chapter";
+  {
+    SCOPED_TRACE("while it is laid out");
+    ASSERT_NO_FATAL_FAILURE(stepThrough());
+  }
+  section->currentPage = 1;
+  target = EpubNavigationTarget::makePage(1);
+  {
+    SCOPED_TRACE("laid out");
+    ASSERT_NO_FATAL_FAILURE(stepThrough());
+  }
+  section->currentPage = 1;
+  target = EpubNavigationTarget::makePage(1);
+  ASSERT_TRUE(press(false));
+  EXPECT_EQ(spine, kFront);
+}
+
+// A step while the file is laid out passes the entries that share the page the reader is at.
+TEST_F(ChapterJumpTest, EntriesOfOnePlaceAreOneStepWhileTheFileIsLaidOut) {
+  open({{"all.xhtml#c0", "Part One"},
+        {"all.xhtml#c0", "Chapter 0"},
+        {"all.xhtml#c1", "Part Two"},
+        {"all.xhtml#c1", "Chapter 1"},
+        {"all.xhtml#c2", "Chapter 2"},
+        {"end.xhtml", "End"}});
+  spine = kAll;
+  target = EpubNavigationTarget::makePage(0);
+  layOut([this] { return section->activeBuildPageForTocIndex(2).has_value(); });
+  ASSERT_TRUE(section->hasActiveBuild());
+  // From the chapter list: the part, whose chapter begins on the same page.
+  go(ChapterJump::toEntry(*epub, spine, section.get(), 2));
+  const int at = section->currentPage;
+  target = EpubNavigationTarget::makeTocIndex(2);
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(target.tocIndex, 4);
+  EXPECT_NE(section->currentPage, 0);
+  EXPECT_EQ(section->currentPage, at);
+}
+
+// No heap for the pages of a file's chapters: a step would start from the wrong one, but a jump from the chapter list
+// still finds its page, on the card.
+TEST_F(ChapterJumpTest, WithoutRoomForTheChaptersOnlyTheListLeadsToOne) {
+  spine = kAll;
+  target = EpubNavigationTarget::makePage(0);
+  layOut();
+  const auto third = section->getPageForTocIndex(kFirst + 3);
+  ASSERT_TRUE(third);
+  section = std::make_unique<Section>(epub, spine, renderer);
+  const auto contig = ESP.getMaxAllocHeap();
+  ESP.setMaxAllocHeap(16);
+  const bool loaded = section->loadSectionFile(params());
+  ESP.setMaxAllocHeap(contig);
+  ASSERT_TRUE(loaded);
+  ASSERT_FALSE(section->getPageForTocIndex(kFirst + 3)) << "fixture: there was room";
+  EXPECT_FALSE(press(true));
+  go(ChapterJump::toEntry(*epub, spine, section.get(), kFirst + 3));
+  EXPECT_EQ(section->currentPage, *third);
 }

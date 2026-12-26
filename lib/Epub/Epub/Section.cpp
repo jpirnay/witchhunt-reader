@@ -3409,6 +3409,17 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
     }
   }
 
+  tocEntriesEnd_ = startTocIndex + totalEntries;
+  // One whose place the file does not have (a wrong link, or the build stopped before it) starts nowhere. Kept at page
+  // 0, it gave the file's first pages its name, and a step from there passed the chapters before it. Only the file's
+  // first entry stays there: what comes before the others' places needs a name.
+  for (const TocAnchorEntry& lost : tocAnchorsToResolve) {
+    if (!lost.anchor.empty() && lost.tocIndex != startTocIndex) {
+      tocBoundaries[lost.tocIndex - startTocIndex].tocIndex = -1;
+    }
+  }
+  std::erase_if(tocBoundaries, [](const TocBoundary& boundary) { return boundary.tocIndex < 0; });
+
   // By page, defensively, in case TOC entries are out of document order in a malformed epub. Entries that share a page
   // stay in TOC order, which std::sort does not see to by itself: getTocIndexForPage answers with the last of them, and
   // the section jumps step from that one.
@@ -3512,6 +3523,16 @@ std::optional<int> Section::getPageForTocIndex(const int tocIndex) const {
   return std::nullopt;
 }
 
+std::optional<int> Section::findPageForTocIndex(const int tocIndex) const {
+  if (const auto page = getPageForTocIndex(tocIndex)) return page;
+  if (tocIndex < 0 || tocIndex >= epub->getTocItemsCount()) return std::nullopt;
+  const auto entry = epub->getTocItem(tocIndex);
+  if (entry.spineIndex != spineIndex) return std::nullopt;
+  if (entry.anchor.empty()) return 0;
+  const auto page = getPageForAnchor(entry.anchor);
+  return page ? std::optional<int>(*page) : std::nullopt;
+}
+
 int Section::tocIndexBefore(const int tocIndex) const {
   if (const auto page = activeBuildPageForTocIndex(tocIndex)) {
     const int first = epub->getTocIndexForSpineIndex(spineIndex);
@@ -3538,8 +3559,22 @@ int Section::tocIndexBefore(const Epub& epub, const int tocIndex) {
 }
 
 int Section::tocIndexAfter(const int tocIndex) const {
-  // In the boundaries' order `tocIndex` is the last entry on its page.
-  return tocBoundaries.empty() ? tocIndexAfter(*epub, tocIndex) : tocIndex + 1;
+  if (buildState_ && buildState_->visitor) {
+    int next = tocIndexAfter(*epub, tocIndex);
+    if (const auto page = activeBuildPageForTocIndex(tocIndex)) {
+      for (;; ++next) {
+        const auto later =
+            activeBuildPageForTocIndex(next);  // none in another file, nor where the build has yet to come
+        if (!later || *later > *page) break;
+      }
+    }
+    return next;
+  }
+  const auto page = getPageForTocIndex(tocIndex);
+  if (!page) return tocIndexAfter(*epub, tocIndex);
+  const auto it = std::upper_bound(tocBoundaries.begin(), tocBoundaries.end(), *page,
+                                   [](const int p, const TocBoundary& boundary) { return p < boundary.startPage; });
+  return it != tocBoundaries.end() ? it->tocIndex : tocEntriesEnd_;
 }
 
 int Section::tocIndexAfter(const Epub& epub, const int tocIndex) {

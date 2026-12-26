@@ -23,7 +23,9 @@ struct ChapterJump {
                                     const EpubNavigationTarget& target);
   // To `entry`, from the file `spine` loaded in `section`.
   static ChapterJump toEntry(const Epub& epub, int spine, const Section* section, int entry);
-  // To the entry after or before `entry`, the one the reader is in (entryAt). nullopt when it has no page to go to.
-  static std::optional<ChapterJump> toNeighbour(const Epub& epub, int spine, const Section* section, int entry,
-                                                bool forward);
+  // To the entry after or before `entry`, the one the reader is in (entryAt). To `entry` itself, forward, from a page
+  // before its own: what a file has before the place its first entry names counts as that entry's. nullopt when it has
+  // no page to go to.
+  static std::optional<ChapterJump> toNeighbour(const Epub& epub, int spine, const Section* section,
+                                                const EpubNavigationTarget& target, int entry, bool forward);
 };

@@ -100,13 +100,21 @@ The two functions are kept separate because their iteration patterns differ fund
 
 If no TOC entries in the spine have anchors (`unresolvedCount == 0`), both functions return immediately without storing any boundaries. `getTocIndexForPage` falls back to `epub->getTocIndexForSpineIndex`, which gives the correct answer for the common 1:1 case.
 
+### Entries without a place of their own
+
+An entry whose place the file does not have (a wrong link, or a build that stopped before it) gets no boundary. Only the
+file's first entry is always there, at page 0 if need be, as what stands before the others needs a name. The boundaries
+are in the order of the pages, not of the TOC: the entry after or before is the one that starts on a later or an earlier
+page.
+
 ### Query methods
 
 - `getTocIndexForPage(page)` -- binary search on sorted `tocBoundaries` to find which chapter a page belongs to
 - `getPageForTocIndex(tocIndex)` -- linear scan to find a chapter's start page
+- `findPageForTocIndex(tocIndex)` -- the same for a jump: without boundaries (no heap for them) it looks in the anchor map on the card
 - `getPageRangeForTocIndex(tocIndex)` -- returns `[startPage, endPage)` range for a chapter within this spine
 
-All are in-memory, no file I/O.
+All but `findPageForTocIndex` are in-memory, no file I/O.
 
 ### While the chapter is being laid out
 
@@ -131,6 +139,7 @@ Navigates by TOC index, not spine index. `ChapterJump` works the jump out and `j
 - **Forward past last TOC entry**: Jumps to end-of-book (spine index clamped in `render()`)
 - **Backward before first TOC entry**: Jumps to the spine before the current chapter's first spine (clamped to 0 in `render()`)
 - **No TOC entry for spine**: Falls back to spine-level skip
+- **Forward from a page before the file's first entry** (a title page, a preface): to that entry, not past it
 - **An entry that names no file of the book** (spine index -1, in the contents of a sample): passed over
 - **The entry is not known**: the press does nothing, as a page turn then. That is a file of several entries, being laid
   out, with a target the build has not come to (a place in the text after a change of size, a link).

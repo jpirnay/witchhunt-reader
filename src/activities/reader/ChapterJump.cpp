@@ -10,6 +10,18 @@ ChapterJump toFile(const int spine) {
   jump.target = EpubNavigationTarget::makePage(0);
   return jump;
 }
+
+// Whether the page the reader is at, a finished one, comes before the place `entry` names.
+bool isBefore(const Section& section, const EpubNavigationTarget& target, const int entry) {
+  if (!section.hasActiveBuild()) {
+    const auto page = section.getPageForTocIndex(entry);
+    return page && section.currentPage < *page;
+  }
+  const bool atItsPage = target.kind == EpubNavigationTarget::Kind::Page && !target.awaitsItsText();
+  if (!atItsPage || section.currentPage >= section.activeBuildPageCount()) return false;
+  const auto page = section.activeBuildPageForTocIndex(entry);
+  return !page || section.currentPage < static_cast<int>(*page);
+}
 }  // namespace
 
 std::optional<int> ChapterJump::entryAt(const Epub& epub, const int spine, const Section* const section,
@@ -44,17 +56,19 @@ ChapterJump ChapterJump::toEntry(const Epub& epub, const int spine, const Sectio
   if (building) {
     if (const auto page = section->activeBuildPageForTocIndex(entry)) jump.page = *page;
   } else {
-    jump.page = section->getPageForTocIndex(entry);
+    jump.page = section->findPageForTocIndex(entry);
   }
   jump.staysInSection = building || jump.page;
   return jump;
 }
 
 std::optional<ChapterJump> ChapterJump::toNeighbour(const Epub& epub, const int spine, const Section* const section,
-                                                    const int entry, const bool forward) {
+                                                    const EpubNavigationTarget& target, const int entry,
+                                                    const bool forward) {
   // A file that gave no page has no chapters to step through, and one without an entry none to step from.
   const bool noPages = section && !section->hasActiveBuild() && section->pageCount == 0;
   if (entry < 0 || noPages) return toFile(forward ? spine + 1 : spine - 1);
+  if (forward && section && isBefore(*section, target, entry)) return toEntry(epub, spine, section, entry);
   int next;
   if (section) {
     next = forward ? section->tocIndexAfter(entry) : section->tocIndexBefore(entry);
@@ -67,9 +81,11 @@ std::optional<ChapterJump> ChapterJump::toNeighbour(const Epub& epub, const int 
   }
   if (next < 0) return toFile(epub.getSpineIndexForTocIndex(entry) - 1);
   if (next >= epub.getTocItemsCount()) return toFile(epub.getSpineItemsCount());
-  ChapterJump jump = toEntry(epub, spine, section, next);
-  // Laid out, and the heap had no room for its chapters' pages (Section::buildTocBoundariesFromFile): laid out again it
-  // would open at its start.
-  if (section && jump.spine == spine && !jump.staysInSection) return std::nullopt;
-  return jump;
+  // Laid out, and the heap had no room for its chapters' pages (Section::buildTocBoundariesFromFile): the entry the
+  // reader is in is not known then, every page counting as the first one's.
+  if (section && !section->hasActiveBuild() && epub.getSpineIndexForTocIndex(next) == spine &&
+      !section->getPageForTocIndex(next)) {
+    return std::nullopt;
+  }
+  return toEntry(epub, spine, section, next);
 }

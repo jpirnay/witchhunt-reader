@@ -137,6 +137,7 @@ class Section {
     uint16_t startPage = 0;
   };
   std::vector<TocBoundary> tocBoundaries;
+  int tocEntriesEnd_ = 0;  // with boundaries: the TOC's first entry past those of this file
   // Loaded lazily after a build (see pageBreakLabelsPending_), hence mutable: the const label
   // queries are what trigger the load.
   mutable std::vector<std::pair<uint16_t, std::string>> pageBreakLabels;
@@ -544,13 +545,17 @@ class Section {
   // Given a TOC index, return the start page in this section.
   // Returns nullopt if the TOC index doesn't map to a boundary in this spine (e.g. belongs to a different spine).
   std::optional<int> getPageForTocIndex(int tocIndex) const;
+  // The same for a jump to it, with a read of the card where the boundaries do not have it: there was no heap for them,
+  // or the file does not have the entry's place (nullopt). Of a finished section.
+  std::optional<int> findPageForTocIndex(int tocIndex) const;
   // The TOC entry Previous Section goes to from `tocIndex`, an entry of this spine: the last one that starts on an
   // earlier page than it does, else the entry before the spine's first, negative when the TOC has none. Entries can
   // share a page (rows of one table, which take no page break), where the entry before `tocIndex` may be on its page
   // and the step would show the same page again. While the section is being laid out, from the entry of a page it has.
   int tocIndexBefore(int tocIndex) const;
-  // The TOC entry Next Section goes to from `tocIndex`, the entry getTocIndexForPage gave: the one after it, past those
-  // that name the same file and no place in it. The TOC's size when there is none.
+  // The TOC entry Next Section goes to from `tocIndex`, the entry getTocIndexForPage gave: the first one that starts on
+  // a later page of this file, else the one after the file's last. The TOC's size when there is none. While the section
+  // is being laid out, the next one the build has not come to counts as later.
   int tocIndexAfter(int tocIndex) const;
   // The same two by the TOC alone, for a file that is not loaded or whose build has not come to `tocIndex`.
   static int tocIndexBefore(const Epub& epub, int tocIndex);
