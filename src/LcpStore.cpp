@@ -16,13 +16,18 @@ constexpr size_t MAX_PROVIDERS = 16;
 // A user key is 64 hex characters.
 constexpr size_t USER_KEY_HEX_LEN = 64;
 
-// The file as a document: empty when it is missing, unreadable or of another version. False when it is there and could
-// not be read (a card error, no memory): it is read for every use, so nothing in RAM stands for it, and a save over it
-// would forget the enrollment and every library's key.
-bool load(JsonDocument& doc) {
-  const bool read = JsonFile::read("LCP", FILE_PATH, doc) != JsonFile::Loaded::Unread;
+// The file as a document: empty when it is missing, unreadable or of another version.
+void load(JsonDocument& doc) {
+  (void)JsonFile::read("LCP", FILE_PATH, doc);
   if (doc["v"].as<int>() != VERSION) doc.clear();
-  return read;
+}
+
+// load() before a save. False when the file is there and could not be read: it is read for every use, so nothing in RAM
+// stands for it, and a save over it would forget the enrollment and every library's key.
+bool loadToChange(JsonDocument& doc) {
+  const bool mayChange = JsonFile::readToChange("LCP", FILE_PATH, doc);
+  if (doc["v"].as<int>() != VERSION) doc.clear();
+  return mayChange;
 }
 
 bool isUserKeyHex(const std::string& hex) {
@@ -56,7 +61,7 @@ bool save(JsonDocument& doc) {
 
 std::string deviceIdFor(const std::string& publicKeyB64) {
   JsonDocument doc;
-  (void)load(doc);
+  load(doc);
   const char* deviceId = doc["deviceId"] | "";
   const char* stored = doc["publicKey"] | "";
   if (deviceId[0] == '\0' || publicKeyB64 != stored) return {};
@@ -65,7 +70,7 @@ std::string deviceIdFor(const std::string& publicKeyB64) {
 
 bool saveEnrollment(const std::string& deviceId, const std::string& publicKeyB64) {
   JsonDocument doc;
-  if (!load(doc)) return false;
+  if (!loadToChange(doc)) return false;
   doc["deviceId"] = deviceId;
   doc["publicKey"] = publicKeyB64;
   return save(doc);
@@ -73,7 +78,7 @@ bool saveEnrollment(const std::string& deviceId, const std::string& publicKeyB64
 
 void forgetEnrollment() {
   JsonDocument doc;
-  if (!load(doc) || doc["deviceId"].isNull()) return;
+  if (!loadToChange(doc) || doc["deviceId"].isNull()) return;
   doc.remove("deviceId");
   doc.remove("publicKey");
   save(doc);
@@ -82,7 +87,7 @@ void forgetEnrollment() {
 std::string userKeyFor(const std::string& provider) {
   if (provider.empty()) return {};
   JsonDocument doc;
-  (void)load(doc);
+  load(doc);
   const char* stored = doc["providers"][provider] | "";
   if (stored[0] == '\0') return {};
   uint8_t writerKey[6] = {};
@@ -94,7 +99,7 @@ std::string userKeyFor(const std::string& provider) {
 void rememberUserKey(const std::string& provider, const std::string& userKeyHex) {
   if (provider.empty() || !isUserKeyHex(userKeyHex)) return;
   JsonDocument doc;
-  if (!load(doc)) return;
+  if (!loadToChange(doc)) return;
   JsonObject providers =
       doc["providers"].is<JsonObject>() ? doc["providers"].as<JsonObject>() : doc["providers"].to<JsonObject>();
   // A card from another reader: its keys are saved again under ours, or they would be lost with the

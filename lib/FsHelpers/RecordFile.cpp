@@ -40,10 +40,17 @@ Read read(const char* moduleName, const std::string& path, uint8_t* record, cons
 }
 
 bool setAside(const char* moduleName, const std::string& path) {
-  const std::string aside = path + ".unread";
-  const bool moved = Storage.lookUp(aside.c_str()) == HalStorage::Found::No
-                         ? Storage.rename(path.c_str(), aside.c_str())
-                         : Storage.remove(path.c_str());
+  bool moved = false;
+  bool taken = true;
+  for (const char* const suffix : {".unread", ".unread2", ".unread3"}) {
+    const std::string aside = path + suffix;
+    const HalStorage::Found found = Storage.lookUp(aside.c_str());
+    if (found == HalStorage::Found::Yes) continue;
+    moved = found == HalStorage::Found::No && Storage.rename(path.c_str(), aside.c_str());
+    taken = false;
+    break;
+  }
+  if (taken) moved = Storage.remove(path.c_str());
   LOG_ERR(moduleName, "%s cannot be read%s", path.c_str(), moved ? ": a new one is started" : ", nor moved");
   return moved;
 }

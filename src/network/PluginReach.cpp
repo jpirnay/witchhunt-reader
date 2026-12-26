@@ -43,16 +43,26 @@ size_t entryBytes(const JsonArrayConst entries) {
   return bytes;
 }
 
+void makeObject(JsonDocument& doc) {
+  if (doc.is<JsonObject>()) return;
+  doc.clear();
+  doc.to<JsonObject>();
+}
+
 }  // namespace
 
 bool loadApprovals(JsonDocument& doc) {
   if (!Storage.exists(kApprovalsPath)) FileReplace::recover(kApprovalsPath);
   const bool read = JsonFile::read("WEB", kApprovalsPath, doc) != JsonFile::Loaded::Unread;
-  if (!doc.is<JsonObject>()) {
-    doc.clear();
-    doc.to<JsonObject>();
-  }
+  makeObject(doc);
   return read;
+}
+
+bool loadApprovalsToChange(JsonDocument& doc) {
+  if (!Storage.exists(kApprovalsPath)) FileReplace::recover(kApprovalsPath);
+  const bool mayChange = JsonFile::readToChange("WEB", kApprovalsPath, doc);
+  makeObject(doc);
+  return mayChange;
 }
 
 bool saveApprovals(const JsonDocument& doc) {

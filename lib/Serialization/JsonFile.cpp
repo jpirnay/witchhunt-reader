@@ -3,6 +3,7 @@
 #include <HalStorage.h>
 #include <JsonText.h>
 #include <Logging.h>
+#include <RecordFile.h>
 
 #include <atomic>
 #include <cstring>
@@ -16,7 +17,14 @@ namespace {
 constexpr size_t MAX_SIZE = 50000;
 
 // What became of one file's bytes.
-enum class Bytes : uint8_t { Whole, None, TooLong, NoMemory, CardError };
+enum class Bytes : uint8_t {
+  Whole,
+  None,
+  TooLong,
+  NoMemory,
+  CardError,  // it is there, and does not open or read
+  Unknown,    // the card does not say whether it is there
+};
 
 // The file's bytes into `out`, or only read through when that is null.
 Bytes readBytes(const char* tag, const char* path, String* out) {
@@ -24,7 +32,7 @@ Bytes readBytes(const char* tag, const char* path, String* out) {
     case HalStorage::Found::No:
       return Bytes::None;
     case HalStorage::Found::Unknown:
-      return Bytes::CardError;
+      return Bytes::Unknown;
     case HalStorage::Found::Yes:
       break;
   }
@@ -58,6 +66,7 @@ Loaded readOnce(const char* tag, const char* path, JsonDocument& doc) {
       LOG_ERR(tag, "%s not read: out of memory", path);
       return Loaded::Unread;
     case Bytes::CardError:
+    case Bytes::Unknown:
       LOG_ERR(tag, "%s not read: card error", path);
       return Loaded::Unread;
     case Bytes::Whole:
@@ -105,34 +114,33 @@ void note(const char* tag, const char* path, const bool unread) {
   LOG_ERR(tag, "No room to guard %s", path);
 }
 
+// Whether `path`, which could not be read, is out of the way of a new file: its content cannot be read now either, and
+// it has been moved aside.
+bool clearTheWay(const char* tag, const char* path) {
+  Bytes now = readBytes(tag, path, nullptr);
+  // An open that fails for want of memory looks the same, and passes sooner than a bad sector.
+  if (now == Bytes::CardError) now = readBytes(tag, path, nullptr);
+  switch (now) {
+    case Bytes::Whole:
+      LOG_ERR(tag, "%s not saved: it could not be read before and can now, so it stands", path);
+      return false;
+    case Bytes::NoMemory:
+    case Bytes::Unknown:  // the card fails as a whole: that says nothing about this file
+      return false;
+    case Bytes::None:
+    case Bytes::TooLong:
+      return true;
+    case Bytes::CardError:
+      break;
+  }
+  return RecordFile::setAside(tag, path);
+}
+
 // Whether save() may write `path`: see JsonFile.h.
 bool mayWrite(const char* tag, const char* path) {
   Guarded* const entry = guardOf(path);
   if (!entry || !entry->unread.load(std::memory_order_acquire)) return true;
-  switch (readBytes(tag, path, nullptr)) {
-    case Bytes::Whole:
-      LOG_ERR(tag, "%s not saved: it could not be read before and can now, so it stands until the next start", path);
-      return false;
-    case Bytes::NoMemory:
-      return false;
-    case Bytes::None:
-    case Bytes::TooLong:
-      break;
-    case Bytes::CardError: {
-      // The card may not even say that it is there: then nothing can be moved, or written.
-      if (Storage.lookUpSaved(path) == HalStorage::Found::Unknown) return false;
-      const std::string aside = std::string(path) + ".unread";
-      const HalStorage::Found before = Storage.lookUp(aside.c_str());
-      if (before == HalStorage::Found::Unknown) return false;
-      // The first one put aside is the one with the reader's own content; a later one goes with the save.
-      if (before == HalStorage::Found::No && !Storage.rename(path, aside.c_str())) {
-        LOG_ERR(tag, "%s not saved: it cannot be read, nor moved", path);
-        return false;
-      }
-      LOG_ERR(tag, "%s cannot be read: a new one is started", path);
-      break;
-    }
-  }
+  if (!clearTheWay(tag, path)) return false;
   entry->unread.store(false, std::memory_order_release);
   return true;
 }
@@ -194,6 +202,10 @@ Loaded load(const char* tag, const char* path, JsonDocument& doc) {
   const Loaded result = read(tag, path, doc);
   note(tag, path, result == Loaded::Unread);
   return result;
+}
+
+bool readToChange(const char* tag, const char* path, JsonDocument& doc) {
+  return read(tag, path, doc) != Loaded::Unread || clearTheWay(tag, path);
 }
 
 bool save(const char* tag, const char* path, const JsonDocument& doc) {

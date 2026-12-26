@@ -22,9 +22,11 @@ inline constexpr size_t kApprovalsMaxBytes = 8192;
 inline constexpr size_t kMaxApprovalsPerPlugin = 16;
 
 // The approvals, an empty object when there are none yet. False, with the empty object, when the file is there and
-// could not be read (a card error, no memory): saving over it would take back every approval, so a caller that saves
-// must not.
+// could not be read (a card error, no memory).
 bool loadApprovals(JsonDocument& doc);
+// The same before saveApprovals(). False: not to be saved over, or every approval would be taken back. A file whose
+// content stays unreadable is moved out of the way instead (JsonFile::readToChange()), and the approvals start anew.
+bool loadApprovalsToChange(JsonDocument& doc);
 bool saveApprovals(const JsonDocument& doc);
 
 enum class Load : uint8_t {

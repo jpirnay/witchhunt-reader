@@ -43,12 +43,18 @@ Loaded read(const char* tag, const char* path, JsonDocument& doc);
 // changes nothing: the store still holds what it had.
 Loaded load(const char* tag, const char* path, JsonDocument& doc);
 
+// read() for a change to a file that no store holds in RAM: it is read for every use, and saved whole. False when it
+// could not be read and stands: a save now would lose what it says. One whose content stays unreadable is moved out of
+// the way as save() does it, and `doc` is empty, or it could never be changed again.
+bool readToChange(const char* tag, const char* path, JsonDocument& doc);
+
 // serializeWhole(), then Storage.writeFile(path). False when either fails; a refused save leaves the
 // file on the card as it was.
 //
 // A file that load() could not read is read once more first. Readable now, it stands and the save is refused: the
 // store does not hold what it says, and the next start does. Its content still unreadable, it is moved to
-// <path>.unread and the save goes through, so that a file gone bad does not keep the reader from saving ever again.
+// <path>.unread (RecordFile::setAside()) and the save goes through, so that a file gone bad does not keep the reader
+// from saving ever again.
 bool save(const char* tag, const char* path, const JsonDocument& doc);
 
 // Puts back the JSON files of `folder` that a save cut short left as <file>.json.bak alone.

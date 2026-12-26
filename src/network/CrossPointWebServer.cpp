@@ -4263,7 +4263,7 @@ void CrossPointWebServer::handlePluginHostsSet() const {
     return;
   }
   JsonDocument doc;
-  if (!PluginReach::loadApprovals(doc)) {
+  if (!PluginReach::loadApprovalsToChange(doc)) {
     server->send(500, "application/json", "{\"error\":\"could not save\"}");
     return;
   }
@@ -4607,7 +4607,7 @@ void CrossPointWebServer::handlePluginRemove() const {
   }
   // Its approvals go with it: a later plugin of the same name starts without them.
   JsonDocument hosts;
-  if (!PluginReach::loadApprovals(hosts)) {
+  if (!PluginReach::loadApprovalsToChange(hosts)) {
     LOG_ERR("WEB", "Could not read the approved hosts to drop those of %s", name.c_str());
   } else if (hosts[name.c_str()].is<JsonArray>()) {
     hosts.remove(name.c_str());

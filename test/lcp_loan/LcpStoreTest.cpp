@@ -112,3 +112,18 @@ TEST_F(LcpStoreTest, AFileOfAnotherVersionIsNotRead) {
   json_file_fixture::state.files[LcpStore::FILE_PATH] = "not json";
   EXPECT_EQ(LcpStore::deviceIdFor("pubA"), "");
 }
+
+// Read for every use, so nothing in RAM stands for it: a card error does not cost the keys, and a file gone bad for
+// good does not keep new ones from being saved.
+TEST_F(LcpStoreTest, ACardErrorCostsNoKeyAndABadFileIsStartedAnew) {
+  LcpStore::rememberUserKey("https://a.example", kKeyA);
+  const std::string saved = file();
+  json_file_fixture::state.failReads = 2;  // one read of the file
+  EXPECT_FALSE(LcpStore::saveEnrollment("dev-1", "pubA"));
+  EXPECT_EQ(file(), saved);
+
+  json_file_fixture::state.failReads = 4;  // and the look at it before it goes
+  EXPECT_TRUE(LcpStore::saveEnrollment("dev-1", "pubA"));
+  EXPECT_EQ(LcpStore::deviceIdFor("pubA"), "dev-1");
+  EXPECT_EQ(json_file_fixture::state.files[std::string(LcpStore::FILE_PATH) + ".unread"], saved);
+}
