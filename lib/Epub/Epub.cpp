@@ -2254,6 +2254,27 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
   return ok;
 }
 
+bool Epub::readPackageMetadata(PackageMetadata& out, BuildArena* scratch, void* parserState) const {
+  if (formatOf(filepath) != BookFormat::Epub) return false;  // a text has none
+  std::string opfPath;
+  size_t opfSize = 0;
+  if (!findContentOpfFile(&opfPath) || !getItemSize(opfPath, &opfSize)) return false;
+  // The package parser with no cache, as for a metadata sidecar. About 1 KB, so on the heap rather than in the
+  // caller's frame. It holds the paths by reference.
+  const std::string none;
+  auto opf = makeUniqueNoThrow<ContentOpfParser>(none, none, opfSize, nullptr);
+  if (opf && parserState) opf->setParserState(parserState);
+  if (!opf || !opf->setup() || !readItemContentsToStream(opfPath, *opf, 1024, opf->metadataRead(), scratch)) {
+    LOG_ERR("EBP", "Cannot read %s", opfPath.c_str());  // or no heap for the parser
+    return false;
+  }
+  out.title = std::move(opf->title);
+  out.author = std::move(opf->author);
+  out.uniqueIdentifier = std::move(opf->uniqueIdentifier);
+  out.uuidIdentifier = std::move(opf->uuidIdentifier);
+  return true;
+}
+
 size_t Epub::readItemHeaderBytes(const std::string& itemHref, uint8_t* outBuf, const size_t maxBytes) const {
   if (itemHref.empty() || !outBuf || maxBytes == 0 || txt_) return 0;
   const std::string path = FsHelpers::normalisePath(itemHref);
