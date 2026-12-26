@@ -52,13 +52,21 @@ Placement place(const Screen& screen) {
   Placement p;
   const int gap = screen.tabBarHeight > 0 ? kTabBarGap : screen.verticalSpacing;
   p.top = screen.topPadding + screen.headerHeight + screen.tabBarHeight + gap;
-  p.cells = compute({.contentWidth = screen.contentWidth,
-                     .contentHeight = screen.contentBottom - p.top - screen.verticalSpacing,
-                     .bottomReserve = 0,
-                     // The full-size cell is one row and one column on a compact panel. Capped, the
-                     // rule in compute() that adds a row takes over and leaves room for columns.
-                     .maxCellHeight = PanelMetrics::capped(kMaxCellHeight, 120),
-                     .maxCellWidth = kMaxCellWidth});
+  const auto cellsAbove = [&](const int bottom) {
+    return compute({.contentWidth = screen.contentWidth,
+                    .contentHeight = bottom - p.top - screen.verticalSpacing,
+                    .bottomReserve = 0,
+                    // The full-size cell is one row and one column on a compact panel. Capped, the
+                    // rule in compute() that adds a row takes over and leaves room for columns.
+                    .maxCellHeight = PanelMetrics::capped(kMaxCellHeight, 120),
+                    .maxCellWidth = kMaxCellWidth});
+  };
+  p.cells = cellsAbove(screen.contentBottom - screen.subtitleLine);
+  if (screen.hasSubtitle || screen.subtitleLine == 0) return p;
+  // The line is the grid's while the header has no subtitle, unless the covers would be another size with it: they are
+  // made once, and a subtitle comes and goes.
+  const Layout taller = cellsAbove(screen.contentBottom);
+  if (taller.thumbWidth == p.cells.thumbWidth && taller.thumbHeight == p.cells.thumbHeight) p.cells = taller;
   return p;
 }
 

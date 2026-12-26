@@ -17,6 +17,47 @@ in ascending order.
 
 0006 does the same for exFAT.
 
+The other hunks are for a card after a power cut or a refused access (see
+0009).
+
+openNext() ended the listing, as if the folder ended there, at an entry
+that follows a long name which is not its own: every file after it was
+there and never listed. It now goes on, and shows that entry by its short
+name.
+
+An open that empties the file (O_TRUNC) and truncate() write the entry
+before they free the clusters, as remove() does. Clusters that then cannot
+be freed stay unused, and the call succeeds. Such an open writes one sector
+more than before.
+
+rename() writes the new name with the file's clusters and then removes the
+old one. When that failed, both names stayed on the same clusters, and
+removing the file by one of them freed the clusters of the other. It now
+takes the new name back. ".." of a moved folder is written last.
+
+mkdir() made a file by the folder's name first, and left it there when the
+folder then could not be made: on a full card, or for a refused access. No
+folder could be made by that name later. It now takes the name back, and
+then the cluster. addDirCluster() gives back a cluster it could not zero: a
+folder that grew by one listed what a file had left there as its own.
+
+A power cut in the middle of rename() leaves both names on the card, on the
+same clusters. To remove or empty one of them then freed the clusters of
+the other: what a cut save had set aside, a temporary file, or a book that
+seemed to be there twice. Now both have FAT_CASE_SHARED (0012) while both
+can be there, and remove(), truncate() and an open with O_TRUNC leave the
+clusters of such an entry alone. The mark goes last. After a cut in between
+it stays with a file that has one name, whose clusters are then not used
+again when it is removed.
+
+The new name is on the card with its clusters at once: it was there empty
+before (O_UNNAMED, 0009). A folder gets its new entry as a file does. SdFat
+made a second folder for it, whose ".." it copied and whose cluster it freed.
+
+The files in a folder with two names have no mark, and both names show them.
+rmdir() therefore takes a marked folder's name without asking for it to be
+empty first: whoever deletes a folder tries that before the files in it.
+
 ---
 --- a/src/FatLib/FatFile.cpp
 +++ b/src/FatLib/FatFile.cpp
@@ -29,7 +70,15 @@ in ascending order.
  #include "../common/DebugMacros.h"
  #include "FatLib.h"
  //------------------------------------------------------------------------------
-@@ -71,13 +73,32 @@
+@@ -54,6 +56,7 @@ fail:
+ // Add a cluster to a directory file and zero the cluster.
+ // Return with first sector of cluster in the cache.
+ bool FatFile::addDirCluster() {
++  const Cluster_t last = m_curCluster;
+   Sector_t sector;
+   uint8_t* pc;
+ 
+@@ -71,18 +74,45 @@ bool FatFile::addDirCluster() {
      goto fail;
    }
    sector = m_vol->clusterStartSector(m_curCluster);
@@ -52,14 +101,14 @@ in ascending order.
 +      free(zeros);
 +      if (!ok) {
 +        DBG_FAIL_MACRO;
-+        goto fail;
++        goto giveBack;
 +      }
 +    } else {
 +      for (uint8_t i = 0; i < spc; i++) {
 +        pc = m_vol->dataCachePrepare(sector + i, FsCache::CACHE_RESERVE_FOR_WRITE);
 +        if (!pc) {
 +          DBG_FAIL_MACRO;
-+          goto fail;
++          goto giveBack;
 +        }
 +        memset(pc, 0, m_vol->bytesPerSector());
 +      }
@@ -68,3 +117,371 @@ in ascending order.
    }
    // Set position to EOF to avoid inconsistent curCluster/curPosition.
    m_curPosition += m_vol->bytesPerCluster();
+   return true;
+ 
++giveBack:
++  // The folder does not keep a cluster that still holds what a file left there:
++  // that would be read as entries.
++  if (!last || m_vol->fatPutEOC(last)) {
++    m_vol->freeChain(m_curCluster);
++  }
++  m_curCluster = last;
++
+ fail:
+   return false;
+ }
+@@ -387,7 +417,7 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
+   // allocate and zero first cluster
+   if (!addDirCluster()) {
+     DBG_FAIL_MACRO;
+-    goto fail;
++    goto takeBack;
+   }
+   m_firstCluster = m_curCluster;
+   // Set to start of dir
+@@ -395,13 +425,13 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
+   // force entry to device
+   if (!sync()) {
+     DBG_FAIL_MACRO;
+-    goto fail;
++    goto takeBack;
+   }
+   // cache entry - should already be in cache due to sync() call
+   dir = cacheDirEntry(FsCache::CACHE_FOR_WRITE);
+   if (!dir) {
+     DBG_FAIL_MACRO;
+-    goto fail;
++    goto takeBack;
+   }
+   // change directory entry attribute
+   dir->attributes = FS_ATTRIB_DIRECTORY;
+@@ -419,7 +449,7 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
+   dir = reinterpret_cast<DirFat_t*>(pc);
+   if (!dir) {
+     DBG_FAIL_MACRO;
+-    goto fail;
++    goto takeBack;
+   }
+   // copy '.' to sector
+   memcpy(&dir[0], &dot, sizeof(dot));
+@@ -430,7 +460,24 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
+   // copy '..' to sector
+   memcpy(&dir[1], &dot, sizeof(dot));
+   // write first sector
+-  return m_vol->cacheSync();
++  if (m_vol->cacheSync()) {
++    return true;
++  }
++  DBG_FAIL_MACRO;
++
++takeBack:
++  // No folder, then no name either: a file by it, or a folder without its first
++  // entries, would be in the way of every later try. With a second try, as in
++  // rename().
++  for (uint8_t i = 0; i < 2; i++) {
++    m_attributes = FILE_ATTR_FILE;
++    m_flags = FILE_FLAG_WRITE;
++    if (remove()) {
++      break;
++    }
++  }
++  m_attributes = FILE_ATTR_CLOSED;
++  m_flags = 0;
+ 
+ fail:
+   return false;
+@@ -570,6 +617,7 @@ bool FatFile::openCachedEntry(FatFile* dirFile, uint16_t dirIndex,
+       break;
+ 
+     case O_WRONLY:
++    case O_UNNAMED:
+       m_flags = FILE_FLAG_WRITE;
+       break;
+ 
+@@ -594,12 +642,21 @@ bool FatFile::openCachedEntry(FatFile* dirFile, uint16_t dirIndex,
+                  getLe16(dir->firstClusterLow);
+ 
+   if (oflag & O_TRUNC) {
+-    if (firstCluster && !m_vol->freeChain(firstCluster)) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
+-    }
+     // need to update directory entry
+     m_flags |= FILE_FLAG_DIR_DIRTY;
++    // The entry lets go of the clusters before they are free for the next file:
++    // see remove(). Those that cannot be freed stay unused.
++    if (firstCluster) {
++      const bool shared = dir->caseFlags & FAT_CASE_SHARED;
++      dir->caseFlags &= ~FAT_CASE_SHARED;
++      if (!sync()) {
++        DBG_FAIL_MACRO;
++        goto fail;
++      }
++      if (!shared) {
++        m_vol->freeChain(firstCluster);
++      }
++    }
+   } else {
+     m_firstCluster = firstCluster;
+     m_fileSize = getLe32(dir->fileSize);
+@@ -671,8 +728,10 @@ bool FatFile::openNext(FatFile* dirFile, oflag_t oflag) {
+       lfnOrd = 0;
+     } else if (isFatFileOrSubdir(dir)) {
+       if (lfnOrd && checksum != lfnChecksum(dir->name)) {
+-        DBG_FAIL_MACRO;
+-        goto fail;
++        // This long name is not the entry's: its own was never written, or was
++        // removed first, when a power cut ended either. The entry goes by its
++        // short name, and the folder does not end here.
++        lfnOrd = 0;
+       }
+       if (!openCachedEntry(dirFile, index, oflag, lfnOrd)) {
+         DBG_FAIL_MACRO;
+@@ -938,11 +997,34 @@ bool FatFile::rename(const char* newPath) {
+ //------------------------------------------------------------------------------
+ bool FatFile::rename(FatFile* dirFile, const char* newPath) {
+   DirFat_t entry;
+-  Cluster_t dirCluster = 0;
+   FatFile file;
+   FatFile oldFile;
+   uint8_t* pc;
+   DirFat_t* dir;
++  // An entry without its clusters, with a second try: there is no good way on
++  // from both names.
++  const auto removeName = [](FatFile& named) {
++    for (uint8_t i = 0; i < 2; i++) {
++      named.m_firstCluster = 0;
++      named.m_flags = FILE_FLAG_WRITE;
++      named.m_attributes = FILE_ATTR_FILE;
++      if (named.remove()) {
++        return true;
++      }
++    }
++    named.m_attributes = FILE_ATTR_CLOSED;
++    named.m_flags = 0;
++    return false;
++  };
++  // Takes the mark off again, if it was not there before. Where that fails the
++  // file is whole, and only its clusters stay unused when it is removed.
++  const auto unshare = [&entry](FatFile& named) {
++    DirFat_t* marked = named.cacheDirEntry(FsCache::CACHE_FOR_WRITE);
++    if (marked) {
++      marked->caseFlags &= entry.caseFlags | ~FAT_CASE_SHARED;
++    }
++    named.m_vol->cacheSync();
++  };
+ 
+   // Must be an open file or subdirectory.
+   if (!(isFile() || isSubDir())) {
+@@ -962,27 +1044,20 @@ bool FatFile::rename(FatFile* dirFile, const char* newPath) {
+   // sync() and cache directory entry
+   sync();
+   oldFile.copy(this);
+-  dir = cacheDirEntry(FsCache::CACHE_FOR_READ);
++  dir = cacheDirEntry(FsCache::CACHE_FOR_WRITE);
+   if (!dir) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
+   // save directory entry
+   memcpy(&entry, dir, sizeof(entry));
+-  // make directory entry for new path
+-  if (isFile()) {
+-    if (!file.open(dirFile, newPath, O_CREAT | O_EXCL | O_WRONLY)) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
+-    }
+-  } else {
+-    // don't create missing path prefix components
+-    if (!file.mkdir(dirFile, newPath, false)) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
+-    }
+-    // save cluster containing new dot dot
+-    dirCluster = file.m_firstCluster;
++  // From here until the old name is gone both may be on the card.
++  dir->caseFlags |= FAT_CASE_SHARED;
++  // make directory entry for new path, for a folder too: it gets the clusters
++  if (!file.open(dirFile, newPath, O_CREAT | O_EXCL | O_UNNAMED)) {
++    DBG_FAIL_MACRO;
++    unshare(oldFile);
++    goto fail;
+   }
+   // change to new directory entry
+ 
+@@ -996,66 +1071,65 @@ bool FatFile::rename(FatFile* dirFile, const char* newPath) {
+ 
+   // cache new directory entry
+   dir = cacheDirEntry(FsCache::CACHE_FOR_WRITE);
+-  if (!dir) {
++  if (dir) {
++    // the name, now that the clusters come with it
++    dir->name[0] = dir->createTimeMs;
++    // copy all but name and name flags to new directory entry
++    memcpy(&dir->createTimeMs, &entry.createTimeMs,
++           sizeof(entry) - sizeof(dir->name) - 2);
++    dir->attributes = entry.attributes;
++    dir->caseFlags |= FAT_CASE_SHARED;
++  }
++  // Remove old directory entry;
++  if (!dir || !removeName(oldFile)) {
+     DBG_FAIL_MACRO;
++    // Not both names. Nor the new one alone, which has no clusters yet.
++    file.copy(this);
++    removeName(file);
++    m_dirSector = oldFile.m_dirSector;
++    m_dirIndex = oldFile.m_dirIndex;
++    m_lfnOrd = oldFile.m_lfnOrd;
++    m_dirCluster = oldFile.m_dirCluster;
++    unshare(oldFile);
+     goto fail;
+   }
+-  // copy all but name and name flags to new directory entry
+-  memcpy(&dir->createTimeMs, &entry.createTimeMs,
+-         sizeof(entry) - sizeof(dir->name) - 2);
+-  dir->attributes = entry.attributes;
+ 
+   // update dot dot if directory
+-  if (dirCluster) {
+-    // get new dot dot
+-    Sector_t sector = m_vol->clusterStartSector(dirCluster);
+-    pc = m_vol->dataCachePrepare(sector, FsCache::CACHE_FOR_READ);
++  if (isSubDir() && m_firstCluster) {
++    pc = m_vol->dataCachePrepare(m_vol->clusterStartSector(m_firstCluster),
++                                 FsCache::CACHE_FOR_WRITE);
+     dir = reinterpret_cast<DirFat_t*>(pc);
+-    if (!dir) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
+-    }
+-    memcpy(&entry, &dir[1], sizeof(entry));
+-
+-    // free unused cluster
+-    if (!m_vol->freeChain(dirCluster)) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
++    if (dir && dir[1].name[0] == '.' && dir[1].name[1] == '.') {
++      setLe16(dir[1].firstClusterLow, m_dirCluster & 0XFFFF);
++      setLe16(dir[1].firstClusterHigh, m_dirCluster >> 16);
+     }
+-    // store new dot dot
+-    sector = m_vol->clusterStartSector(m_firstCluster);
+-    pc = m_vol->dataCachePrepare(sector, FsCache::CACHE_FOR_WRITE);
+-    dir = reinterpret_cast<DirFat_t*>(pc);
+-    if (!dir) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
+-    }
+-    memcpy(&dir[1], &entry, sizeof(entry));
+-  }
+-  // Remove old directory entry;
+-  oldFile.m_firstCluster = 0;
+-  oldFile.m_flags = FILE_FLAG_WRITE;
+-  oldFile.m_attributes = FILE_ATTR_FILE;
+-  if (!oldFile.remove()) {
+-    DBG_FAIL_MACRO;
+-    goto fail;
+   }
+-  return m_vol->cacheSync();
++  unshare(*this);
++  return true;
+ 
+ fail:
+   return false;
+ }
+ //------------------------------------------------------------------------------
+ bool FatFile::rmdir() {
++  const DirFat_t* own;
++  bool shared;
+   // must be open subdirectory
+   if (!isSubDir() || (!USE_LONG_FILE_NAMES && isLFN())) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
++  own = cacheDirEntry(FsCache::CACHE_FOR_READ);
++  if (!own) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
++  shared = own->caseFlags & FAT_CASE_SHARED;
+   rewind();
+ 
+-  // make sure directory is empty
+-  while (1) {
++  // make sure directory is empty. What another name may have, too, stays:
++  // remove() takes this name only.
++  while (!shared) {
+     const DirFat_t* dir = readDirCache();
+     if (!dir) {
+       // EOF if no error.
+@@ -1315,7 +1389,9 @@ fail:
+ }
+ //------------------------------------------------------------------------------
+ bool FatFile::truncate() {
+-  uint32_t toFree;
++  uint32_t toFree = 0;
++  bool shared;
++  DirFat_t* dir;
+   // error if not a normal file or read-only
+   if (!isWritable()) {
+     DBG_FAIL_MACRO;
+@@ -1325,34 +1401,45 @@ bool FatFile::truncate() {
+     return true;
+   }
+   if (m_curCluster) {
+-    toFree = 0;
+     int8_t fg = m_vol->fatGet(m_curCluster, &toFree);
+     if (fg < 0) {
+       DBG_FAIL_MACRO;
+       goto fail;
+     }
+-    if (fg) {
+-      // current cluster is end of chain
+-      if (!m_vol->fatPutEOC(m_curCluster)) {
+-        DBG_FAIL_MACRO;
+-        goto fail;
+-      }
++    if (fg == 0) {
++      toFree = 0;
+     }
+   } else {
+     toFree = m_firstCluster;
+     m_firstCluster = 0;
+   }
+-  if (toFree) {
+-    if (!m_vol->freeChain(toFree)) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
+-    }
+-  }
+   m_fileSize = m_curPosition;
+ 
+   // need to update directory entry
+   m_flags |= FILE_FLAG_DIR_DIRTY;
+-  return sync();
++  dir = cacheDirEntry(FsCache::CACHE_FOR_WRITE);
++  if (!dir) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
++  shared = dir->caseFlags & FAT_CASE_SHARED;
++  if (!m_curCluster) {
++    dir->caseFlags &= ~FAT_CASE_SHARED;
++  }
++  // It lets go of the clusters before they are free for the next file: see
++  // remove(). Those that cannot be freed stay unused.
++  if (!sync()) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
++  if (toFree && !shared) {
++    // current cluster is end of chain
++    if (!m_curCluster || m_vol->fatPutEOC(m_curCluster)) {
++      m_vol->freeChain(toFree);
++    }
++    m_vol->cacheSync();
++  }
++  return true;
+ 
+ fail:
+   return false;

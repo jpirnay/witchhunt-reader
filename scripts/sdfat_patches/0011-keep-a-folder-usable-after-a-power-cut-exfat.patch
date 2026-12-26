@@ -1,0 +1,116 @@
+Subject: [PATCH] ExFatFile: keep a folder usable after a power cut
+
+Not from upstream SdFat: the exFAT half of 0009.
+
+A file on exFAT is a set of entries: the file, its stream, its name in one
+or more. They can lie in two sectors. A power cut between the two leaves a
+set without its names, or names without a file. openNext() took the first
+for a file at its second entry. Such a file has no name to be opened or
+removed by, so its folder could never be emptied. openNext() now opens a
+file once it has seen the whole set.
+
+open() and openNext() read a file's first entry as the start of a set also
+where the one before it is not whole. They read past it until now, and the
+file there was not found.
+
+A new file whose entries the card refused is taken back: the caller is told
+that there is none.
+
+A new set of entries was on the card without its clusters, or half of it.
+Its first entry is now in use with the last write, and with O_UNNAMED that
+is left to rename() (0006), which has the clusters.
+
+---
+--- a/src/ExFatLib/ExFatFile.cpp
++++ b/src/ExFatLib/ExFatFile.cpp
+@@ -284,6 +284,7 @@ bool ExFatFile::openPrivate(ExFatFile* dir, ExName_t* fname, oflag_t oflag) {
+   uint8_t buf[FS_DIR_SIZE];
+   uint8_t freeCount = 0;
+   uint8_t freeNeed = 3;
++  uint8_t namesLeft = 0;
+   bool inSet = false;
+ 
+   // error if already open, no access mode, or no directory.
+@@ -297,6 +298,7 @@ bool ExFatFile::openPrivate(ExFatFile* dir, ExName_t* fname, oflag_t oflag) {
+       modeFlags = FILE_FLAG_READ;
+       break;
+     case O_WRONLY:
++    case O_UNNAMED:
+       modeFlags = FILE_FLAG_WRITE;
+       break;
+     case O_RDWR:
+@@ -322,6 +324,12 @@ bool ExFatFile::openPrivate(ExFatFile* dir, ExName_t* fname, oflag_t oflag) {
+       DBG_FAIL_MACRO;
+       goto fail;
+     }
++    if (buf[0] == EXFAT_TYPE_FILE) {
++      // Always a file's first entry: what stood before it is one a power cut
++      // left without its others.
++      inSet = false;
++      namesLeft = 0;
++    }
+     if (!(buf[0] & EXFAT_TYPE_USED)) {
+       // Unused entry.
+       if (freeCount == 0) {
+@@ -369,7 +377,10 @@ bool ExFatFile::openPrivate(ExFatFile* dir, ExName_t* fname, oflag_t oflag) {
+       m_firstCluster = getLe32(dirStream->firstCluster);
+       m_dataLength = getLe64(dirStream->dataLength);
+       if (!fname) {
+-        goto found;
++        // Openable once its names are seen too: a file a power cut left without
++        // them has none to be opened or removed by.
++        namesLeft = m_setCount - 1;
++        continue;
+       }
+       fname->reset();
+       if (fname->nameLength != dirStream->nameLength ||
+@@ -377,6 +388,12 @@ bool ExFatFile::openPrivate(ExFatFile* dir, ExName_t* fname, oflag_t oflag) {
+         inSet = false;
+       }
+     } else if (buf[0] == EXFAT_TYPE_NAME) {
++      if (!fname) {
++        if (namesLeft && --namesLeft == 0) {
++          goto found;
++        }
++        continue;
++      }
+       dirName = reinterpret_cast<DirName_t*>(buf);
+       if (!cmpName(dirName, fname)) {
+         inSet = false;
+@@ -385,6 +402,11 @@ bool ExFatFile::openPrivate(ExFatFile* dir, ExName_t* fname, oflag_t oflag) {
+       if (fname->atEnd()) {
+         goto found;
+       }
++    } else if (!fname && namesLeft) {
++      // Another entry of the set, which SdFat does not know.
++      if (--namesLeft == 0) {
++        goto found;
++      }
+     } else {
+       inSet = false;
+     }
+@@ -470,7 +492,8 @@ create:
+     memset(cache, 0, FS_DIR_SIZE);
+     if (i == 0) {
+       dirFile = reinterpret_cast<DirFile_t*>(cache);
+-      dirFile->type = EXFAT_TYPE_FILE;
++      // Not in use until syncDir() is done with the others.
++      dirFile->type = EXFAT_TYPE_FILE & ~EXFAT_TYPE_USED;
+       m_setCount = freeNeed - 1;
+       dirFile->setCount = m_setCount;
+ 
+@@ -510,7 +533,13 @@ create:
+       }
+     }
+   }
+-  return sync();
++  // rename() writes it, with the clusters.
++  if ((oflag & O_ACCMODE) == O_UNNAMED || sync() || sync()) {
++    return true;
++  }
++  // Not a file that the caller is told was not made: rename() made it.
++  DBG_FAIL_MACRO;
++  remove();
+ #endif  // EXFAT_READ_ONLY
+ 
+ fail:

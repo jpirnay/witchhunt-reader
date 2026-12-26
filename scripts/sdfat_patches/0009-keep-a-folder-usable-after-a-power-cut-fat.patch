@@ -1,0 +1,204 @@
+Subject: [PATCH] FatFile: keep a folder usable after a power cut
+
+Not from upstream SdFat: written for witchhunt-reader.
+
+A file with a long name has several entries in its folder, the long name's
+first and the file's own last. They can lie in two sectors, which are
+written one after the other. A power cut between the two leaves a long name
+without its entry, and the next file with a short name takes the place
+right after it. open() then failed for every name looked for past that
+place, and openNext() (0005) ended the listing there.
+
+open() now passes over a long name that is not the entry's, and takes the
+one that follows at once for the start of the next.
+
+remove() freed the clusters first and marked the entry deleted after that.
+Cut in between, the file was still there with clusters that the next file
+written was given: it showed the other file's content, and removing it
+freed the other's clusters. One refused read of the entry's sector did the
+same without a cut. Now the entry goes first, and a cut in between leaves
+clusters that nothing uses. The number of writes is the same.
+
+remove() fails only while the file is still there, and then leaves it
+there: a caller told of a failure goes on with the file. What is left of
+the long name or of the clusters is not a failure.
+
+open() took a long name it could not read for another name, and with
+O_CREAT made a second file by the same one. It now fails.
+
+test/sdfat_alloc/SdFatPowerCutTest.cpp cuts the power at every write, and
+refuses every read and every write.
+
+remove() leaves the clusters alone that another name may have (0012), and
+open() with O_UNNAMED makes an entry that rename() (0005) turns into a file.
+
+---
+--- a/src/FatLib/FatFileLFN.cpp
++++ b/src/FatLib/FatFileLFN.cpp
+@@ -89,6 +89,8 @@ bool FatFile::cmpName(uint16_t index, FatLfn_t* fname, uint8_t lfnOrd) {
+   return true;
+ 
+ fail:
++  // Not "another name": open() would make a second file by the same one.
++  m_error |= READ_ERROR;
+   return false;
+ }
+ //------------------------------------------------------------------------------
+@@ -324,6 +326,12 @@ bool FatFile::open(FatFile* dirFile, FatLfn_t* fname, oflag_t oflag) {
+       lfnOrd = 0;
+     } else if (isFatLongName(dir)) {
+       ldir = reinterpret_cast<DirLfn_t*>(dir);
++      if (lfnOrd &&
++          (ldir->order != --order || checksum != ldir->checksum)) {
++        // Not of the long name before it, which a power cut left without its
++        // entry: the start of the next one, perhaps.
++        lfnOrd = 0;
++      }
+       if (!lfnOrd) {
+         order = ldir->order & 0X1F;
+         if (order != nameOrd ||
+@@ -332,12 +340,13 @@ bool FatFile::open(FatFile* dirFile, FatLfn_t* fname, oflag_t oflag) {
+         }
+         lfnOrd = nameOrd;
+         checksum = ldir->checksum;
+-      } else if (ldir->order != --order || checksum != ldir->checksum) {
+-        lfnOrd = 0;
+-        continue;
+       }
+       if (order == 1) {
+         if (!dirFile->cmpName(curIndex + 1, fname, lfnOrd)) {
++          if (dirFile->getError()) {
++            DBG_FAIL_MACRO;
++            goto fail;
++          }
+           lfnOrd = 0;
+         }
+       }
+@@ -346,8 +355,9 @@ bool FatFile::open(FatFile* dirFile, FatLfn_t* fname, oflag_t oflag) {
+         if (1 == order && lfnChecksum(dir->name) == checksum) {
+           goto found;
+         }
+-        DBG_FAIL_MACRO;
+-        goto fail;
++        // This long name is not the entry's: its own was never written, or was
++        // removed first, when a power cut ended either.
++        lfnOrd = 0;
+       }
+       if (!memcmp(dir->name, fname->sfn, sizeof(fname->sfn))) {
+         if (!(fname->flags & FNAME_FLAG_LOST_CHARS)) {
+@@ -370,7 +380,8 @@ found:
+ 
+ create:
+   // don't create unless O_CREAT and write mode
+-  if (!(oflag & O_CREAT) || !isWriteMode(oflag)) {
++  if (!(oflag & O_CREAT) ||
++      (!isWriteMode(oflag) && (oflag & O_ACCMODE) != O_UNNAMED)) {
+     DBG_WARN_MACRO;
+     goto fail;
+   }
+@@ -439,6 +450,11 @@ create:
+       setLe16(dir->modifyTime, FS_DEFAULT_TIME);
+     }
+   }
++  if ((oflag & O_ACCMODE) == O_UNNAMED) {
++    // The first byte of the name waits where rename() copies a time to.
++    dir->createTimeMs = dir->name[0];
++    dir->name[0] = FAT_NAME_DELETED;
++  }
+   // Force write of entry to device.
+   vol->cacheDirty();
+ 
+@@ -508,6 +524,7 @@ fail:
+ bool FatFile::remove() {
+   bool last;
+   uint8_t checksum;
++  uint8_t name0;
+   FatFile dirFile;
+   DirFat_t* dir;
+   DirLfn_t* ldir;
+@@ -517,11 +534,6 @@ bool FatFile::remove() {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
+-  // Free any clusters.
+-  if (m_firstCluster && !m_vol->freeChain(m_firstCluster)) {
+-    DBG_FAIL_MACRO;
+-    goto fail;
+-  }
+   // Cache directory entry.
+   dir = cacheDirEntry(FsCache::CACHE_FOR_WRITE);
+   if (!dir) {
+@@ -529,6 +541,10 @@ bool FatFile::remove() {
+     goto fail;
+   }
+   checksum = lfnChecksum(dir->name);
++  name0 = dir->name[0];
++  if (dir->caseFlags & FAT_CASE_SHARED) {
++    m_firstCluster = 0;
++  }
+ 
+   // Mark entry deleted.
+   dir->name[0] = FAT_NAME_DELETED;
+@@ -538,42 +554,52 @@ bool FatFile::remove() {
+   m_flags = 0;
+ 
+   // Write entry to device.
+-  if (!m_vol->cacheSync()) {
++  if (!m_vol->cacheSync() && !m_vol->cacheSyncData() &&
++      m_vol->cacheSectorNumber() == m_dirSector) {
++    // The card did not take it. The file is still there, and a later write of
++    // this sector must not remove it.
++    dir->name[0] = name0;
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
++  // The file is gone, and nothing from here on makes that a failure: a caller
++  // told that it failed would take the file to be there.
++  //
++  // Free any clusters, now that no entry names them: a power cut in between
++  // leaves them unused, not a file whose clusters the next one written gets.
++  if (m_firstCluster) {
++    m_vol->freeChain(m_firstCluster);
++    m_vol->cacheSync();
++  }
+   if (!isLFN()) {
+     // Done, no LFN entries.
+     return true;
+   }
++  // What is left of the long name is passed over by open() and openNext().
+   if (!dirFile.openCluster(this)) {
+     DBG_FAIL_MACRO;
+-    goto fail;
++    return true;
+   }
+   for (uint8_t order = 1; order <= m_lfnOrd; order++) {
+     ldir = reinterpret_cast<DirLfn_t*>(dirFile.cacheDir(m_dirIndex - order));
+     if (!ldir) {
+       DBG_FAIL_MACRO;
+-      goto fail;
++      return true;
+     }
+     if (ldir->attributes != FAT_ATTRIB_LONG_NAME ||
+         order != (ldir->order & 0X1F) || checksum != ldir->checksum) {
+       DBG_FAIL_MACRO;
+-      goto fail;
++      return true;
+     }
+     last = ldir->order & FAT_ORDER_LAST_LONG_ENTRY;
+     ldir->order = FAT_NAME_DELETED;
+     m_vol->cacheDirty();
+     if (last) {
+-      if (!m_vol->cacheSync()) {
+-        DBG_FAIL_MACRO;
+-        goto fail;
+-      }
++      m_vol->cacheSync();
+       return true;
+     }
+   }
+-  // Fall into fail.
+-  DBG_FAIL_MACRO;
++  return true;
+ 
+ fail:
+   return false;

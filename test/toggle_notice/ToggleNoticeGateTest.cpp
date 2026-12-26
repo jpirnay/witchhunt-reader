@@ -65,6 +65,20 @@ TEST(ToggleNoticeGate, MeasuresTheWaitAcrossTheClockWrapping) {
   EXPECT_EQ(step(a, now(100)), Step::Paint);
 }
 
+// A profile that was not saved: nothing else says so, so the message waits out the screen the bars closed to open, and
+// a chapter laid out for longer than an ordinary message waits.
+TEST(ToggleNoticeGate, AMessageThatMustBeSeenIsNeverGivenUp) {
+  Asked a = asked(true);
+  a.mustBeSeen = true;
+  const unsigned long late = 1000 + ToggleNoticeGate::kMaxWaitMs + 1;
+  EXPECT_EQ(step(a, now(late, 20)), Step::Wait);
+  EXPECT_EQ(step(a, now(late, 21, /*busy=*/true)), Step::Wait);
+  EXPECT_EQ(step(a, now(late, 21)), Step::Paint);
+  EXPECT_EQ(step(a, now(1100, 21, false, /*activityChanges=*/8)), Step::Paint);
+  // Not before the new screen's first frame, which would draw over it.
+  EXPECT_EQ(step(a, now(1100, 20, false, /*activityChanges=*/8)), Step::Wait);
+}
+
 // The frame on the panel is lent to a chapter build (the C3s): it cannot be painted over.
 Now lent(const unsigned long ms, const bool screenDraws, const uint32_t renderPasses = 20, const bool busy = false) {
   Now n = now(ms, renderPasses, busy);

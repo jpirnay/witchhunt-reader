@@ -207,6 +207,39 @@ TEST(CoverGridLayout, UnderTheTabBarTheX3AndX4KeepFullSizeCoversAndFillTheHeight
   }
 }
 
+// A header's subtitle ("Indexing 12/340", "2000+") comes and goes while the grid is open, and Classic draws it in a
+// line of the grid's height. The covers are made once, at one size, and are not drawn at another.
+TEST(CoverGridLayout, ASubtitleDoesNotChangeTheCoversSize) {
+  struct Panel {
+    int w, h;
+    bool isX3;
+  };
+  for (const auto& panel :
+       {Panel{480, 800, false}, Panel{528, 792, true}, Panel{540, 960, false}, Panel{552, 768, false}}) {
+    for (const int tabBar : {0, kTabBar}) {
+      auto screen = libraryScreen(panel.w, panel.h, kClassic, panel.isX3, tabBar);
+      screen.subtitleLine = 23;
+      const auto without = CoverGridLayout::place(screen).cells;
+      screen.hasSubtitle = true;
+      const auto with = CoverGridLayout::place(screen);
+      EXPECT_EQ(with.cells.thumbWidth, without.thumbWidth) << panel.w << "x" << panel.h << " tab bar " << tabBar;
+      EXPECT_EQ(with.cells.thumbHeight, without.thumbHeight) << panel.w << "x" << panel.h << " tab bar " << tabBar;
+      EXPECT_LE(with.top + with.cells.rows * with.cells.rowStride,
+                screen.contentBottom - screen.subtitleLine - screen.verticalSpacing);
+    }
+  }
+}
+
+// Where the covers have their size with the line as without it, the grid has the line's height while there is none.
+TEST(CoverGridLayout, TheSubtitlesLineIsTheGridsWhileThereIsNone) {
+  auto screen = libraryScreen(552, 768, kClassic, /*isX3=*/false, kTabBar);
+  const auto before = CoverGridLayout::place(screen).cells;
+  screen.subtitleLine = 23;
+  const auto cells = CoverGridLayout::place(screen).cells;
+  EXPECT_EQ(cells.rowStride, before.rowStride);
+  EXPECT_EQ(cells.labelLines, before.labelLines);
+}
+
 // Without a tab bar the grid keeps the theme's spacing under the header.
 TEST(CoverGridLayout, WithoutATabBarTheGridSitsAtTheThemesSpacing) {
   const auto screen = libraryScreen(480, 800, kClassic, false);

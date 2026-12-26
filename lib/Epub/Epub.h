@@ -295,10 +295,11 @@ class Epub {
   // build inside load(): the spine/TOC cache (book.bin) or the compiled CSS rules
   // cache is missing, or a TOC an earlier build lost is due for a retry. Cheap
   // (file-existence checks and small sidecar reads) so callers can decide
-  // whether to show a progress popup before calling load().
-  bool needsFirstOpenIndexing() const;
+  // whether to show a progress popup before calling load(). `skipLoadingCss` as load() will be given it:
+  // that load leaves the CSS rules cache alone, there or not.
+  bool needsFirstOpenIndexing(bool skipLoadingCss = false) const;
   // Every cache load() rebuilds when it is missing or of another version is present and current.
-  bool indexCachesCurrent() const;
+  bool indexCachesCurrent(bool skipLoadingCss = false) const;
 
   // A different book dropped onto the same path: the cache, keyed by the path, is the old book's (sections, CSS,
   // thumbs, what BookFonts found in it), so it is wiped, all but the reading state. True when it was. load() asks
