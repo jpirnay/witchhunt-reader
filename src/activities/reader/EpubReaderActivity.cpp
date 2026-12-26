@@ -9405,7 +9405,7 @@ void EpubReaderActivity::openReaderMenu() {
       std::make_unique<EpubReaderMenuActivity>(
           renderer, mappedInput, epub->getTitle(), menuChapter, currentPage, totalPages, bookProgressPercent,
           SETTINGS.orientation, !currentPageFootnotes.empty(), settings_, SETTINGS.textDarkness, bookVerticalAllowed_,
-          !bookmarkStore.isEmpty(), isCurrentPageStarred, hasPrintedPages, epub->hasSyncPositions()),
+          !bookmarkStore.isEmpty(), isCurrentPageStarred, hasPrintedPages, epub->hasSyncPositions(), epub->getPath()),
       [this](const ActivityResult& result) {
         const auto& menu = std::get<MenuResult>(result.data);
         applyOrientation(menu.orientation);

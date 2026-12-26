@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "ReadingProfileChoice.h"
+#include "RecentBooksStore.h"
 #include "activities/RenderLock.h"
 
 ProfileRow::ProfileRow(BookReaderSettings& pending, int8_t* const openedBionicReading)
@@ -34,15 +35,20 @@ void ProfileRow::pick(const uint8_t slot) {
                           pending_.traits));
 }
 
-void ProfileRow::savedTo(const uint8_t id) {
+bool ProfileRow::savedTo(const uint8_t id, const std::string& bookPath) {
+  BookReaderOverrides own = pending_.own;
+  const bool stored =
+      takeSavedProfile(own, id, bookPath, [](const std::string& path, const BookReaderOverrides& overrides) {
+        return RECENT_BOOKS.setReaderOverrides(path, overrides);
+      });
+  // Either way: the profile that was saved can be the one the book had already.
   ReadingProfiles profiles = ReadingProfiles::load();
-  BookReaderOverrides own;
-  own.profileOverride = static_cast<int8_t>(id);
   BookReaderSettings settings = bookReaderSettings(std::move(own), profiles, pending_.traits);
 
   RenderLock lock;
   profiles_ = std::move(profiles);
   take(std::move(settings));
+  return stored;
 }
 
 void ProfileRow::take(BookReaderSettings settings) {

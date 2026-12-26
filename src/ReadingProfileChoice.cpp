@@ -1,5 +1,7 @@
 #include "ReadingProfileChoice.h"
 
+#include <utility>
+
 #include "BookReaderSettings.h"
 #include "CrossPointSettings.h"
 #include "ReadingProfiles.h"
@@ -70,6 +72,15 @@ BookReaderOverrides valuesToSave(const BookReaderSettings& settings) {
   // A book's own font comes before Publisher Fonts and a profile's does not, so they must be off with it.
   if (ownFont) values.publisherFontsOverride = CrossPointSettings::PUBLISHER_FONTS_OFF;
   return values;
+}
+
+bool takeSavedProfile(BookReaderOverrides& own, const uint8_t id, const std::string& bookPath,
+                      bool (*const store)(const std::string&, const BookReaderOverrides&)) {
+  BookReaderOverrides taken;
+  taken.profileOverride = static_cast<int8_t>(id);
+  if (!store(bookPath, taken)) return false;
+  own = std::move(taken);
+  return true;
 }
 
 std::string_view trimmedProfileName(const std::string_view typed) {

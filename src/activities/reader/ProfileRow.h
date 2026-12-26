@@ -21,10 +21,11 @@ class ProfileRow {
   // Its accessors point at this object.
   SettingInfo item();
 
-  // The book's settings were saved to the profile `id`: reads the profiles again and leaves the book with that profile
-  // and no values of its own. The render task reads both: takes the render lock to replace them, after the card work,
-  // so the caller must not hold it.
-  void savedTo(uint8_t id);
+  // The settings of the book at `bookPath` were saved to the profile `id`: reads the profiles again and leaves the book
+  // with that profile and no values of its own, on the card too, whatever ends the visit. False when the card did not
+  // take that: the book then keeps its values, on the card and here. The render task reads what is replaced: takes the
+  // render lock for it, after the card work, so the caller must not hold it.
+  bool savedTo(uint8_t id, const std::string& bookPath);
 
  private:
   void pick(uint8_t slot);

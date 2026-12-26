@@ -437,6 +437,43 @@ TEST_F(SaveToProfileTest, ABookWithAFontOfItsOwnLooksTheSameAfterSaving) {
   }
 }
 
+// The book's file, in the test's own folder.
+bool storeOnCard(const std::string& path, const BookReaderOverrides& own) {
+  return BookReaderOverridesFile::save(path, own);
+}
+
+TEST_F(SaveToProfileTest, TheBookHasTheProfileOnTheCardAsSoonAsItIsSaved) {
+  BookReaderOverrides own = everything();
+  ASSERT_TRUE(storeOnCard("card", own));
+  const int8_t id = add("Mine", valuesToSave(resolve(own)));
+
+  EXPECT_TRUE(takeSavedProfile(own, static_cast<uint8_t>(id), "card", storeOnCard));
+
+  BookReaderOverrides expected;
+  expected.profileOverride = id;
+  EXPECT_EQ(own, expected);
+  BookReaderOverrides stored;
+  ASSERT_TRUE(BookReaderOverridesFile::load("card", stored));
+  EXPECT_EQ(stored, expected);
+}
+
+TEST_F(SaveToProfileTest, ABookThatCannotBeStoredKeepsItsOwnValues) {
+  const BookReaderOverrides before = everything();
+  ASSERT_TRUE(storeOnCard("card", before));
+  const int8_t id = add("Mine", valuesToSave(resolve(before)));
+
+  BookReaderOverrides own = before;
+  HalFile::failWritesFrom = 0;
+  const bool taken = takeSavedProfile(own, static_cast<uint8_t>(id), "card", storeOnCard);
+  HalFile::failWritesFrom = -1;
+
+  EXPECT_FALSE(taken);
+  EXPECT_EQ(own, before);
+  BookReaderOverrides stored;
+  ASSERT_TRUE(BookReaderOverridesFile::load("card", stored));
+  EXPECT_EQ(stored, before);
+}
+
 TEST_F(SaveToProfileTest, AProfileNameIsTrimmedAtBothEndsAndSpacesAloneAreEmpty) {
   EXPECT_EQ(trimmedProfileName("  Old books  "), "Old books");
   EXPECT_EQ(trimmedProfileName("Plain"), "Plain");

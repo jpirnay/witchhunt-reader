@@ -60,7 +60,7 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
                                   const bool hasFootnotes, BookReaderSettings initial,
                                   const uint8_t initialTextDarkness, const bool verticalAllowed,
                                   const bool hasStarredPages, const bool isCurrentPageStarred,
-                                  const bool hasPrintedPages, const bool canSync);
+                                  const bool hasPrintedPages, const bool canSync, const std::string& bookPath);
 
   void onExit() override;
 
@@ -143,4 +143,5 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
   int currentPage = 0;
   int totalPages = 0;
   int bookProgressPercent = 0;
+  std::string bookPath;
 };

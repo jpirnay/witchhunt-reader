@@ -19,6 +19,7 @@
 #include "components/themes/HeaderLayout.h"
 #include "components/themes/PanelMetrics.h"
 #include "fontIds.h"
+#include "util/ToggleNotice.h"
 
 namespace fui = freeink::ui;
 using Field = BookReaderOverrides::Field;
@@ -85,7 +86,8 @@ EpubReaderMenuActivity::EpubReaderMenuActivity(
     GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title, const std::string& chapterTitle,
     const int currentPage, const int totalPages, const int bookProgressPercent, const uint8_t currentOrientation,
     const bool hasFootnotes, BookReaderSettings initial, const uint8_t initialTextDarkness, const bool verticalAllowed,
-    const bool hasStarredPages, const bool isCurrentPageStarred, const bool hasPrintedPages, const bool canSync)
+    const bool hasStarredPages, const bool isCurrentPageStarred, const bool hasPrintedPages, const bool canSync,
+    const std::string& bookPath)
     : TabbedUiListActivity("EpubReaderMenu", renderer, mappedInput),
       currentPageStarred(isCurrentPageStarred),
       pendingOrientation(currentOrientation),
@@ -96,7 +98,8 @@ EpubReaderMenuActivity::EpubReaderMenuActivity(
       chapterTitle(chapterTitle),
       currentPage(currentPage),
       totalPages(totalPages),
-      bookProgressPercent(bookProgressPercent) {
+      bookProgressPercent(bookProgressPercent),
+      bookPath(bookPath) {
   buildMenuItems(hasFootnotes, hasStarredPages, hasPrintedPages, verticalAllowed, canSync);
 }
 
@@ -535,8 +538,9 @@ void EpubReaderMenuActivity::openSaveToProfile() {
       [this](const ActivityResult& result) {
         const auto* saved = std::get_if<ReadingProfileResult>(&result.data);
         if (result.isCancelled || saved == nullptr) return;
-        profileRow.savedTo(saved->id);
         profilesSaved = true;
+        if (profileRow.savedTo(saved->id, bookPath)) return;
+        ToggleNotice::showMessage(tr(STR_PROFILE_SAVE_FAILED), ToggleNotice::Stays::UntilPress, /*afterFrame=*/true);
       });
 }
 

@@ -32,6 +32,12 @@ int8_t profileChoice(uint8_t slot, const ReadingProfiles& profiles);
 // the global setting stays unset, so that the profile's books go on following it.
 BookReaderOverrides valuesToSave(const BookReaderSettings& settings);
 
+// Leaves the book at `bookPath` with the profile `id`, which its settings were just saved to, and no values of its own,
+// and puts that on the card with `store` (RecentBooksStore::setReaderOverrides()). False when it could not: `own` is
+// then as it was.
+bool takeSavedProfile(BookReaderOverrides& own, uint8_t id, const std::string& bookPath,
+                      bool (*store)(const std::string& bookPath, const BookReaderOverrides& own));
+
 // A typed profile name without the spaces at its ends. Empty: no name.
 std::string_view trimmedProfileName(std::string_view typed);
 
