@@ -14,6 +14,7 @@
 #include <tuple>
 #include <vector>
 
+#include "components/ListViewport.h"
 #include "components/UiTextRoom.h"
 #include "ui_faces/FaceTarget.h"
 #include "ui_faces/UiFaces.h"
@@ -158,6 +159,36 @@ std::vector<std::string> cutOn(const Board& board, const Draw& draw) {
   return target.cut;
 }
 
+// The texts a list has on the board's screen once it stands, as UiListActivity::render() draws it: again as long as the
+// list asks for it.
+std::set<std::string> shown(const Board& board, fui::ListNav& nav, const std::vector<fui::ListItem>& items) {
+  struct Shown final : FaceTarget {
+    using FaceTarget::FaceTarget;
+    std::set<std::string> texts;
+    void text(fui::Rect, const char* text, fui::TextStyle) override { texts.insert(text); }
+  };
+  for (int pass = 0;; ++pass) {
+    Shown target(board.faces, board.fit);
+    const fui::ThemeTokens tokens = fui::themeTokensForLineHeight(target.lineHeight(fui::FONT_SLOT_BODY));
+    fui::DeviceContext device;
+    device.width = board.width;
+    device.height = board.height;
+    device.hasTouch = board.touch;
+    const fui::InputSnapshot input{};
+    fui::InteractionBuffer<32> interactions;
+    fui::Frame<32> frame(target, device, input, interactions);
+    fui::Screen<32> screen(frame, tokens);
+    fui::ListProps props;
+    props.items = items.data();
+    props.count = static_cast<uint16_t>(items.size());
+    UiTextRoom::giveRows(props, screen.theme());
+    props = screen.resolveListProps(props);
+    ListViewport::sync(nav, screen.body(), static_cast<int>(items.size()), props);
+    screen.list(props);
+    if (!nav.consumeRebuildNeeded() || pass == 8) return target.texts;
+  }
+}
+
 // The text behind a key, or what is no key as it is; empty for a key the language does not have.
 std::string textOf(const Language& language, const std::string& key) {
   if (key.compare(0, 4, "STR_") != 0) return key;
@@ -237,5 +268,55 @@ TEST(TabLabels, AreWholeInEveryLanguage) {
       }
     }
     EXPECT_TRUE(list.empty()) << list;
+  }
+}
+
+// A changed setting's row grows when the new value has no room beside the label. Under it the list then has a row less,
+// and that was the one just changed.
+TEST(ListViewport, AChangedRowStaysOnTheScreen) {
+  constexpr int COUNT = 40;
+  std::string labels[COUNT];
+  for (int i = 0; i < COUNT; ++i) labels[i] = "Setting number " + std::to_string(i + 1);
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    std::vector<fui::ListItem> items(COUNT);
+    for (int i = 0; i < COUNT; ++i) {
+      items[i].label = labels[i].c_str();
+      items[i].value = "On";
+    }
+    fui::ListNav nav;
+    shown(board, nav, items);
+    const int first = nav.top;
+    const int last = first + nav.drawnRows - 1;
+    ASSERT_GE(last - first, 2);
+    ASSERT_LT(last, COUNT - 1);
+    nav.requestSelection(last);
+    ASSERT_EQ(shown(board, nav, items).count(labels[last]), 1u);
+    ASSERT_EQ(nav.top, first);
+    // Any row of the screen may be the one that grew: the selected one, or one above it (a setting that changes
+    // others).
+    for (int row = last; row >= last - 2; --row) {
+      items[row].value = "A value far too long for its place";
+      EXPECT_EQ(shown(board, nav, items).count(labels[last]), 1u) << "with row " << row << " a line taller";
+    }
+  }
+}
+
+// A list scrolled away from its selection stays where it is, whatever draws it again.
+TEST(ListViewport, AScrolledListStaysWhereItIs) {
+  constexpr int COUNT = 40;
+  std::string labels[COUNT];
+  for (int i = 0; i < COUNT; ++i) labels[i] = "Setting number " + std::to_string(i + 1);
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    std::vector<fui::ListItem> items(COUNT);
+    for (int i = 0; i < COUNT; ++i) items[i].label = labels[i].c_str();
+    fui::ListNav nav;
+    shown(board, nav, items);
+    nav.requestScroll(2);
+    shown(board, nav, items);
+    ASSERT_EQ(nav.top, 2);
+    EXPECT_EQ(shown(board, nav, items).count(labels[0]), 0u);
+    EXPECT_EQ(nav.top, 2);
   }
 }
