@@ -144,7 +144,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Reading statistics | ✅ streaks, time, a list of every day, pages per minute, per-book estimate | ❌ not on the device; reading sessions go to its sync server |
 | Finished-book screen | ✅ next in the series, mark read, move, more by the author | ✅ up to 3 books from the same folder |
 | Go to printed page | ✅ | ❌ |
-| Per-book settings while reading | ✅ font, images, hyphenation, bionic reading and more | ⚠️ global text settings from the reader menu |
+| Per-book settings while reading | ✅ font, images, hyphenation, bionic reading and more; or a named profile for many books | ⚠️ global text settings from the reader menu |
 | Trying text settings on the page | ✅ the open page alone is laid out again, with only the row you press over it; the chapter follows behind it | ✅ with the Toolbar menu style: the page changes behind the Text panel, with the chapter laid out again |
 | Dictionary (StarDict) | ✅ web installer; auto script font switch + IPA merged in all 26 Noto script families; shapes HTML & plain-text Arabic/Indic/Myanmar definitions; CJK longest-prefix & vertical text; strips Hebrew niqqud/cantillation/varika, Arabic harakat, French elisions; "Did you mean?" suggestions; look up words in a definition, 16 deep | ✅ looks up a selected phrase; look up words in a definition, 16 deep; ignores Hebrew and Arabic vowel marks; reader font only (no plain-text shaping or IPA script families) |
 | KOReader progress sync | ✅ exact page, register on the device | ✅ exact text position, sign up on the device, own sync server, syncs clippings and bookmarks |

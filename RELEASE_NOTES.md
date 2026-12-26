@@ -4,17 +4,26 @@ User-facing changes only. Full commit history is in git log.
 
 ## 2.60 — unreleased
 
-<!-- To finish before the release: the date; Reading Profiles (#1314, discussion #1276) with "Applies to" on the Layout
-     tab and the Next Profile action. In the upgrade notes: 2.58 loses a book's choice of profile, and shows a book that
-     gave its values to a profile with the global settings. #1311 (cut-off chapters). -->
+<!-- To finish before the release: the date. -->
 
 **Text and Markdown files open in the same reader as EPUBs, a changed font or margin shows on the page at once, and
-books open faster, above all on the X3.** Characters your font lacks are drawn from a second font, the X3 gets its
-thorough screen refresh back, Auto Turn keeps going on an X4 on battery, and an update that does not start gives way to
-the version before it.
+books open faster, above all on the X3.** Reading Profiles give many books the same font, size and layout. Characters
+your font lacks are drawn from a second font, the X3 gets its thorough screen refresh back, Auto Turn keeps going on an
+X4 on battery, and an update that does not start gives way to the version before it.
 
 Read the upgrade notes at the end of this section before you update. **Five devices need one Full install:** X4 Pro,
 X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
+
+### Reading Profiles
+
+- **A set of reading settings with a name, shared by as many books as you like** (#1276): one for Chinese books and one
+  for English ones, for example, each with its own font, size and line spacing. Change the profile, and all its books
+  change. Set up a book the way you like it, then choose **Save to Profile** on the **Settings** tab of the reader menu.
+  Up to 8 profiles. See the [guide](docs/user-guide/reading.md#reading-profiles).
+- **A profile can be the default** for a file type, a language or both, so its books need no picking. Chinese, Japanese
+  and Korean have a second default for books whose pages turn right to left.
+- **Applies to** on the Layout tab says where a change goes: to this book, to all books, or to the book's profile.
+- **Next Profile** can be set to any button or gesture.
 
 ### Text and Markdown files
 
@@ -63,6 +72,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **"Mark as read" lasts.** Leaving the book put its old position back.
 - **Turning the reader twice in a row keeps your place** (#1316). Turned back while the chapter was still being laid out,
   it landed far ahead and saved that place. Starting or stopping Auto Turn could do the same.
+- **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
+  (#1311).
 - **A page with only a picture stays on the screen** when you change the font or turn the reader. It went to the text
   after the picture.
 - **The reader bars over a picture page** no longer let the picture shine through.
@@ -179,6 +190,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   not opened the file since, they come out near their old places or at the start of the book. Your place stays right.
 - **Going back to 2.58** opens text and Markdown files at the wrong place. Keep a copy of the folder `.crosspoint` if you
   may want to.
+- **Going back to 2.58** also loses which profile a book uses, but not the book's own settings. A book whose settings went
+  into a profile is shown with the global settings there.
 - **A book renamed from `.txt` to `.md`** or back starts at its first page.
 - **X4 Classic:** the battery percentage may jump once after the update.
 - **Languages:** the new texts arrive with the language-pack update **Check for updates** offers; until then they show in

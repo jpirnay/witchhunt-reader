@@ -151,7 +151,8 @@ suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossIn
 - **Sync and network:** KOReader sync that lands on the exact page in both directions, OPDS 1 & 2 catalogs, Calibre, a web
   interface with file manager and settings, WebDAV, captive-portal login, weather.
 - **Reading:** reader bars over the page with a Layout sheet that lays the page out again as you change the font, size,
-  spacing or margins; a search through the whole book that finds *café* when you type *cafe*.
+  spacing or margins; named reading profiles, so many books share a font, a size and a layout; a search through the whole
+  book that finds *café* when you type *cafe*.
 - **Device:** a clock on every board, Dark Mode (on a schedule on the boards with a reading light), sleep screens with an
   information overlay, a transparent picture over the page or the weather forecast, user-defined actions for each
   button's single, double and long press, touch gestures on the X4 Pro, T5S3, Murphy, Picco and EEGO A4, a Bluetooth LE
