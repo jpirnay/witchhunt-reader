@@ -170,6 +170,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Button labels and the Layout tab are readable in every language** (#1331): the four labels at the bottom of the
   screen share its width by need, so "Abbrechen" is whole where it ended in an ellipsis beside two empty boxes. On the
   Murphy M3, a few screens with four long labels still shorten one.
+- **List rows, tabs and the buttons in the reader's bars show their whole text** (#1344), in every language and at every
+  text size. A long label takes a second line, and a value that does not fit beside it stands below it. A setting you
+  change at the foot of the screen stays in view. The longest screen titles are still cut on the Murphy M3 with large
+  text.
 
 ### Files, Wi-Fi and updates
 
@@ -187,6 +191,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Downloads go on where they broke off** instead of starting over.
 - **Before sleep, the reader tries your other saved networks** when the last one is out of range (#1205), and a press of
   Power interrupts it and the KOReader sync.
+- **A book downloaded from a catalog no longer replaces another one with the same name** (#1357), and no longer opens at
+  that book's place with its bookmarks. It is saved as "Poems (1).epub", for example. A newer copy of the same book still
+  takes the old one's place and keeps yours.
 - **Phone hotspots on some mobile networks** let the reader through: every connection timed out there.
 - **WebDAV:** an upload sent in pieces left an empty book, a `+` in a name became a space, and a folder moved into itself
   was lost.
@@ -241,9 +248,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 
 ### With thanks to
 
-- **notoriouslab** (#1182, #1193, #1205, #1207, #1208, #1210, #1216, #1241, #1245, #1246, #1268): text files in the EPUB
-  reader and their converter, the Traditional Chinese translation, large `.cpfont` fonts, the other networks before
-  sleep, the Chinese indent and the bookmark names.
+- **notoriouslab** (#1182, #1193, #1205, #1207, #1208, #1210, #1216, #1241, #1245, #1246, #1268, #1304): text files in the
+  EPUB reader and their converter, the Traditional Chinese translation, large `.cpfont` fonts, the other networks before
+  sleep, the Chinese indent, the bookmark names, and the test of 2.60 on an X4.
 - **sungyachang** (#1180, #1209), who found the mottled X3 screen, tested the fix for days and reported the Chinese
   punctuation.
 - **Utsubo-bit** (#1157, #1158), **apizzio** (#1142, #1188), **Alvitr-Hy** (#1203), **ReachBlueDot** (#1248) and
