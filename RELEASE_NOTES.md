@@ -56,6 +56,12 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
   numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
   the heading above it.
+- **A book's language is recognised in more cases** (#1333): when it names several, when the tag has a line break in it,
+  and with three-letter codes such as "hun". Such books were not hyphenated, or got no font and reading direction of
+  their own.
+- **Entries in the contents, links and notes open at the right place in more books** (#1333): places that old books mark
+  with `<a name>`, several marks before one heading, and rows of a table opened the start of the file. A heading with
+  such a mark in it stayed alone at the foot of the page before.
 - **Chapters with tags in capitals** (`<P>`, `<BR>`) were one long paragraph or did not open. They read like any other.
 - **Accents stored apart from their letter**, as macOS writes them, are joined for all Latin, Greek and Cyrillic letters.
 - **Hebrew with vowels and accents:** two marks on the same side of a letter stand side by side instead of on top of each
@@ -229,8 +235,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 
   Use the [web flasher](https://jpirnay.github.io/witchhunt-reader/), connect the reader over USB and choose **Full
   install**. Books, settings, Wi-Fi networks and fonts on the card stay. You need to do it only once.
-- **Every book is laid out again once**, when you open it. Your place and your bookmarks stay. Pictures keep their old dots
-  until you use **Delete Book Cache** on the book.
+- **Every book is indexed and laid out again once**, when you open it. Your place and your bookmarks stay. On an X3 the
+  indexing takes 1.4 s for a book with 1,700 chapters. Pictures keep their old dots until you use **Delete Book Cache**
+  on the book.
 - **Do not switch the reader off before the first screen** after an update: that brings the old version back. Install it
   again if it happens.
 - **Text and Markdown files use the reader's font.** Their own font and size settings are gone.
