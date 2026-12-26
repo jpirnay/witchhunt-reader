@@ -518,7 +518,10 @@ class TurnedReader {
     record.page = place->page;
     record.pageCount = place->pageCount;
     record.paragraph = place->paragraph;
-    record.visibleOffset = place->offset;
+    if (place->text) {
+      record.visibleOffset = place->text->offset;
+      record.picture = place->text->picture;
+    }
     uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
     const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes, BookFormat::Epub), BookFormat::Epub);
     EXPECT_TRUE(read.has_value());
@@ -987,7 +990,7 @@ TEST(RelayoutKeepsPlace, ASavedPageIsSavedAgainAsItWas) {
   EXPECT_EQ(place->page, page);
   EXPECT_EQ(place->pageCount, pages);
   EXPECT_EQ(place->paragraph, paragraph);
-  EXPECT_EQ(place->offset, std::nullopt);
+  EXPECT_FALSE(place->text.has_value());
   EXPECT_EQ(reader.reopenedUpright(), page);
 }
 
@@ -1239,6 +1242,42 @@ TEST(RelayoutKeepsPlace, APictureReopenedStaysOnScreen) {
   reader.buildSidewaysToTarget();
   ASSERT_FALSE(HasFatalFailure());
   EXPECT_TRUE(share(reader.look(reader.section->currentPage).pictures, shown));
+}
+
+// The same place opened under a layout made since: the font of the book's profile changed from another book (X4,
+// 2.60.0-rc.1, discussion #1304). The page has another number there, and the offset alone names the page of the text
+// after the pictures.
+TEST(RelayoutKeepsPlace, APictureReopenedUnderAnotherLayoutStaysOnScreen) {
+  for (const std::string parts : {"TPT", "TPPPPT"}) {
+    SCOPED_TRACE(parts);
+    TurnedReader reader(picturedBook("reopened_elsewhere_" + parts, parts), 0);
+    const auto pages = picturePages(reader);
+    ASSERT_EQ(pages.size(), parts.size() - 2);
+    for (const int page : pages) {
+      SCOPED_TRACE("page " + std::to_string(page));
+      const auto shown = reader.look(page).pictures;
+      const auto offset = reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+      ASSERT_TRUE(offset.has_value());
+      EpubProgressRecord record;  // as EpubReaderActivity::onExit() writes it
+      record.page = page;
+      record.pageCount = reader.section->pageCount;
+      record.visibleOffset = offset;
+      record.picture = EpubNavigationTarget::picturePageOf(*reader.section, *offset, page);
+      uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
+      const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes, BookFormat::Epub), BookFormat::Epub);
+      ASSERT_TRUE(read.has_value());
+      reader.section.reset();
+      reader.finishSideways();
+      ASSERT_FALSE(HasFatalFailure());
+      reader.target = EpubNavigationTarget::makeFromRecord(*read);
+      const int sideways = reader.load(kSidewaysWidth);
+      EXPECT_NE(sideways, page) << "the number says it too: the test says nothing";
+      EXPECT_TRUE(share(reader.look(sideways).pictures, shown)) << "sideways page " << sideways;
+      reader.section.reset();
+      reader.target = EpubNavigationTarget::makePage(0);
+      reader.loadUpright();
+    }
+  }
 }
 
 // A chapter cut off for want of memory among its pictures, and whole in the other layout: the pages it has say neither

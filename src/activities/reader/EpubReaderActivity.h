@@ -1251,7 +1251,7 @@ class EpubReaderActivity final : public Activity {
   void saveProgress(int spineIndex, int currentPage, int pageCount,
                     std::optional<uint16_t> paragraphIndex = std::nullopt,
                     const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,
-                    std::optional<uint32_t> visibleOffset = std::nullopt);
+                    const std::optional<NavigationTarget::TextPlace>& text = std::nullopt);
   // Writes the canonical EPUB progress.bin record (EpubProgressRecord): spine(2) + page(2) +
   // pageCount(2) + percent(1), plus paragraph(2) when one is given, plus what the status bar
   // showed and where the page starts in the text when those are given. Used by the per-page saveProgress() and by
@@ -1262,7 +1262,7 @@ class EpubReaderActivity final : public Activity {
                                        int pageCount, uint8_t percent,
                                        std::optional<uint16_t> paragraphIndex = std::nullopt,
                                        const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,
-                                       std::optional<uint32_t> visibleOffset = std::nullopt);
+                                       const std::optional<NavigationTarget::TextPlace>& text = std::nullopt);
   // Jump to a percentage of the book (0-100), mapping it to spine and page.
   void jumpToPercent(int percent);
   // The spine and the position within it that `percent` (0-100) of the book falls on. False
@@ -1666,6 +1666,8 @@ class EpubReaderActivity final : public Activity {
   // while they stay on that page, otherwise the page's start. The landed text sits somewhere on its page, so the
   // page's start would lie before it and every relayout would walk the reader back a little.
   [[nodiscard]] std::optional<uint32_t> readingOffset() const;
+  // The same for progress.bin: also which of the pages of pictures before that text the page is.
+  [[nodiscard]] std::optional<NavigationTarget::TextPlace> readingPlace() const;
   bool stepPageState(bool isForwardTurn);
   bool stepPageStateLocked(bool isForwardTurn);
   void pageTurn(bool isForwardTurn);

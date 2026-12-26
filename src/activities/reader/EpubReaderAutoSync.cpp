@@ -452,7 +452,8 @@ void EpubReaderActivity::maybeAutoPushOnSleep() {
 
   // With the text: of a chapter being laid out anew the page number is the old layout's, and a power cut before
   // onExit() saves would leave the book on it.
-  saveProgress(currentSpineIndex, place.page, place.pageCount, std::nullopt, std::nullopt, place.text);
+  const auto text = place.text ? std::optional(NavigationTarget::TextPlace{*place.text, {}}) : std::nullopt;
+  saveProgress(currentSpineIndex, place.page, place.pageCount, std::nullopt, std::nullopt, text);
   const KOReaderPosition local = currentKoPosition(place.page, place.pageCount, place.text);
   KOReaderAutoSync::stashSleepPush(epub->getPath(), local, currentSpineIndex, place.page, epub->getTitle(),
                                    epub->getAuthor());
