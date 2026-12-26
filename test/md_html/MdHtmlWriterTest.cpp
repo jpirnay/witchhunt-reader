@@ -291,6 +291,35 @@ TEST(MdHtmlWriter, ARowLongerThanTheBuffer) {
 
 // --- counting -------------------------------------------------------------------------------------------------------
 
+// Editors pad a table's columns to their widest cell, and its marks with them.
+TEST(MdHtmlWriter, MarksUnderAHeaderLongerThanTheBuffer) {
+  const std::string body = "<tr><td>c</td><td>d</td></tr>\n</table>\n<p>After.</p>\n";
+  const std::string header = "<table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n";
+  for (const size_t each : {500, 1100, 2100, 5000}) {
+    const std::string marks = std::string(each, '-');
+    EXPECT_EQ(html("| a | b |\n| " + marks + " | " + marks + " |\n| c | d |\n\nAfter."), header + body) << each;
+    // Without pipes at its sides the header is a paragraph until the marks come, and stays one where the first piece of
+    // them has no pipe.
+    EXPECT_EQ(html("a | b\n" + marks + " | " + marks + "\nc | d\n\nAfter."),
+              each < MdLines::kBytes ? header + body : "<p>a | b</p>\n<hr/>\n<p>c | d</p>\n<p>After.</p>\n")
+        << each;
+    // The header is padded as they are, and one longer than the buffer is written before they are seen.
+    const std::string pad(each, ' ');
+    const std::string table = html("| a" + pad + "| b" + pad + "|\n|" + marks + "|" + marks + "|\n| c | d |\n\nAfter.");
+    EXPECT_TRUE(table.ends_with("</tr>\n" + body)) << each << ": " << table;
+  }
+}
+
+TEST(MdHtmlWriter, ARuleLongerThanTheBuffer) {
+  EXPECT_EQ(html("a\n\n" + std::string(5000, '-') + "\nb"), "<p>a</p>\n<hr/>\n<p>b</p>\n");
+}
+
+TEST(MdHtmlWriter, FencesLongerThanTheBuffer) {
+  const std::string fence(5000, '`');
+  EXPECT_EQ(html(fence + "\ncode\n" + fence + "\ntext"), "<pre>code</pre>\n<p>text</p>\n");
+  EXPECT_EQ(html("~~~ " + std::string(5000, 'x') + "\ncode\n~~~\ntext"), "<pre>code</pre>\n<p>text</p>\n");
+}
+
 TEST(MdHtmlWriter, CountsWhatALayoutCounts) {
   for (const char* text : {"a *b*\nc  \nd", "- [x] a\n- b\n\n> c", "| a | b |\n|---|---|\n| c | d |",
                            "```\na b\n\tc\n```", "# A & B\n<c> ![d](e)", "x\\\n\ny\\"}) {

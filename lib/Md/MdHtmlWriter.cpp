@@ -60,8 +60,9 @@ void MdHtmlWriter::text(const std::string_view bytes) {
 
 void MdHtmlWriter::piece(const MdLines::Piece& piece) {
   if (piece.first) {
+    restIsMarks_ = false;
     startLine(piece);
-  } else {
+  } else if (!restIsMarks_) {
     goOn(piece);
   }
 }
@@ -84,7 +85,7 @@ void MdHtmlWriter::goOn(const MdLines::Piece& piece) {
       if (piece.last) closeLeaf();
       return;
     case Leaf::Code:
-      if (codeIsOpen_) codeLine(piece.text, false);  // else it is what the fence is followed by
+      codeLine(piece.text, false);
       return;
     case Leaf::FirstRow:
     case Leaf::Table:
@@ -103,6 +104,7 @@ void MdHtmlWriter::startLine(const MdLines::Piece& piece) {
         return;
       case MdFence::Says::End:
         closeLeaf();
+        restIsMarks_ = true;
         return;
       case MdFence::Says::Outside:
         closeLeaf();
@@ -154,6 +156,7 @@ void MdHtmlWriter::startLine(const MdLines::Piece& piece) {
     fence_ = MdFence(innermost, quotes);
     leaf_ = Leaf::Code;
     itemIsEmpty_ = false;
+    restIsMarks_ = true;  // or the code's language
     return;
   }
   switch (line.block) {
@@ -167,6 +170,7 @@ void MdHtmlWriter::startLine(const MdLines::Piece& piece) {
       if (isSetInAsCode(line, depth_)) break;
       html_.put("<hr/>\n");
       itemIsEmpty_ = false;
+      restIsMarks_ = true;
       return;
     case MdBlock::TableRow:
       tableLine(line, piece.last);
@@ -418,6 +422,7 @@ bool MdHtmlWriter::makeHeaderOfLastLine(const std::string_view marks) {
   leaf_ = Leaf::FirstRow;
   openTable(true, marks);
   leaf_ = Leaf::Table;
+  restIsMarks_ = true;
   return true;
 }
 
@@ -426,6 +431,7 @@ void MdHtmlWriter::tableLine(const MdLine& line, const bool last) {
   if (line.isTableSeparator()) {
     if (leaf_ != Leaf::Table) openTable(leaf_ == Leaf::FirstRow, line.text);
     leaf_ = Leaf::Table;
+    restIsMarks_ = true;
     return;
   }
   if (leaf_ == Leaf::FirstRow || (isFirst && !last)) openTable(false, {});
