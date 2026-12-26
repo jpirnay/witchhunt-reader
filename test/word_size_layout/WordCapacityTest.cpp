@@ -289,6 +289,29 @@ TEST(WordCapacity, WithoutRoomBionicReadingLeavesTheWordsPlain) {
   EXPECT_TRUE(degraded);  // the chapter is laid out again with more memory
 }
 
+// The pass that lays the tokens out fills lists of its own, unasked: with room for the tokens alone it aborted there.
+TEST(WordCapacity, BionicReadingLeavesTheHeapForThePassAfterIt) {
+  const auto plainWith = [](const uint32_t freeHeap) {
+    ParsedText text = bionicBlock("well+read");
+    bool degraded = false;
+    text.setShapingLatch(&degraded);
+    const uint32_t saved = ESP.getFreeHeap();
+    ESP.setFreeHeap(freeHeap);
+    const std::vector<std::string> lines = linesOf(text, 200);
+    ESP.setFreeHeap(saved);
+    EXPECT_EQ(lettersOf(lines), repeated("well+read", kFull));
+    const bool plain = !lines.empty() && lines[0].substr(0, 9) == "well+read";
+    EXPECT_EQ(plain, degraded);
+    return plain;
+  };
+  constexpr uint32_t kTokens = 5 * kFull;
+  constexpr uint32_t kWordLists =
+      kTokens * (sizeof(std::string) + sizeof(EpdFontFamily::Style) + sizeof(TextBlock::WordSize) + sizeof(uint32_t) +
+                 sizeof(TokenBoundary::Boundary));
+  EXPECT_TRUE(plainWith(kWordLists + 5 * 1024)) << "the pass's lists take " << 24 * kTokens << " B on the device";
+  EXPECT_FALSE(plainWith(kWordLists + 40 * kTokens + 5 * 1024));
+}
+
 // The words a long block's split kept are tokens already; the ones that follow join them.
 TEST(WordCapacity, BionicReadingGoesOnAfterTheWordsASplitKept) {
   const auto layOutInTwo = [](ParsedText& text, std::vector<std::string>& lines) {

@@ -382,9 +382,10 @@ size_t scratchBytesFor(const ShapedStore& store, const std::span<const ShapedSto
 using heap_growth::growthBytes;
 using heap_growth::heapAllows;
 
-// The free heap the copy of a source text leaves for its layout (layoutAndExtractLines' preserveSource): a table cell's
-// line objects and its scratch, 2 to 3 KB (ChapterHtmlSlimParser::heapAllowsTableRowLayout).
-constexpr size_t kSourceCopyFreeFloor = 4 * 1024;
+// The free heap that what a pass can do without leaves for the pass itself: the copy of a source text
+// (layoutAndExtractLines' preserveSource) and Bionic Reading's tokens. Its line objects and small buffers take 2 to
+// 3 KB (ChapterHtmlSlimParser::heapAllowsTableRowLayout).
+constexpr size_t kPassFreeFloor = 4 * 1024;
 
 // What a copy of `list` asks of the heap: its block and, for strings, one for each past a string's own characters.
 template <typename T>
@@ -1709,7 +1710,7 @@ bool ParsedText::runLayoutPass(
     const size_t bytes = copyBytes(words) + copyBytes(wordStyles) + copyBytes(wordSizes) +
                          copyBytes(wordVisibleOffsets) + copyBytes(wordBoundaries) + copyBytes(rubyTexts_) +
                          copyBytes(objects_);
-    if (!heap_growth::heapLeaves(bytes, kSourceCopyFreeFloor) || !copyIfRoom(savedWords, words) ||
+    if (!heap_growth::heapLeaves(bytes, kPassFreeFloor) || !copyIfRoom(savedWords, words) ||
         !copyIfRoom(savedStyles, wordStyles) || !copyIfRoom(savedSizes, wordSizes) ||
         !copyIfRoom(savedOffsets, wordVisibleOffsets) || !copyIfRoom(savedBoundaries, wordBoundaries) ||
         !copyIfRoom(savedRubyTexts, rubyTexts_) || !copyIfRoom(savedObjects, objects_)) {
@@ -2921,8 +2922,9 @@ void ParsedText::applyBionicReadingTransform() {
   const size_t first = bionicTransformedUpTo_;
 
   // The tokens are counted before a word is touched, and the lists grown to them: punctuation inside a word makes more
-  // than two of it. Each list asks for itself, right before it grows: 194 tokens, two for each word of a 97-word block,
-  // want a block of 4.7 KB.
+  // than two of it. Each list asks for its block right before it grows: 194 tokens, two for each word of a 97-word
+  // block, want one of 4.7 KB. All of them have to leave the free heap for the lists the pass fills next, one entry a
+  // token in each and nobody asked: 4.4 KB for those tokens.
   size_t total = first;
   for (size_t i = first; i < count; ++i) {
     size_t pieces = 0;
@@ -2933,15 +2935,25 @@ void ParsedText::applyBionicReadingTransform() {
     bionicTransformedUpTo_ = count;
     return;
   }
+  const auto growthOf = [total](const auto&... lists) { return (growthBytes(lists, total) + ...); };
+  const LayoutScratch& pass = *scratch_;
+  size_t bytes = growthOf(words, wordStyles, wordSizes, wordVisibleOffsets, wordBoundaries);
+  bytes += growthOf(pass.wordWidths_, pass.markClass_, pass.edgeTrim_, pass.shrink_, pass.edgeShrink_,
+                    pass.interWordGaps_, pass.lineIndexForWord_, pass.dp_, pass.ans_);
+  if (vertical_) bytes += growthOf(pass.combined_);
+  if (bidi_) bytes += growthOf(pass.plainForm_);
+  if (!rubyTexts_.empty()) bytes += growthOf(pass.rubyEdge_);
   const auto grow = [total](auto& list) {
     if (!heapAllows(growthBytes(list, total))) return false;
     list.reserve(total);
     return true;
   };
-  if (!grow(words) || !grow(wordStyles) || !grow(wordSizes) || !grow(wordVisibleOffsets) || !grow(wordBoundaries)) {
+  if (!heap_growth::heapLeaves(bytes, kPassFreeFloor) || !grow(words) || !grow(wordStyles) || !grow(wordSizes) ||
+      !grow(wordVisibleOffsets) || !grow(wordBoundaries)) {
     // The words stay plain in this layout, and the chapter is laid out again with more memory.
-    LOG_ERR("PTX", "No room for Bionic Reading's %u tokens in a block of %u: words left plain",
-            static_cast<unsigned>(total), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    LOG_ERR("PTX", "No room for Bionic Reading's %u tokens (%u B; %u free, largest block %u): words left plain",
+            static_cast<unsigned>(total), static_cast<unsigned>(bytes), static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMaxAllocHeap()));
     latchShapingDegraded();
     bionicTransformedUpTo_ = count;
     return;
