@@ -45,6 +45,9 @@ constexpr char kManifestName[] = "protect.bin";
 
 bool kept(const std::string_view name) { return BookCache::isReadingState(name) || name == kManifestName; }
 
+// The files of isReadingState() and the manifest, and room for some that wait set aside.
+constexpr size_t kMaxKeptFiles = 12;
+
 struct KeptFile {
   std::string name;
   std::unique_ptr<uint8_t[]> bytes;
@@ -52,12 +55,12 @@ struct KeptFile {
 };
 
 // The kept files of a folder not yet enciphered: their bytes are as they are on the card.
-size_t readKept(const std::string& cacheDir, KeptFile (&out)[8]) {
+size_t readKept(const std::string& cacheDir, KeptFile (&out)[kMaxKeptFiles]) {
   size_t count = 0;
   HalFile dir = Storage.open(cacheDir.c_str());
   if (!dir || !dir.isDirectory()) return 0;
   char name[48];
-  for (HalFile entry = dir.openNextFile(); entry && count < 8; entry = dir.openNextFile()) {
+  for (HalFile entry = dir.openNextFile(); entry && count < kMaxKeptFiles; entry = dir.openNextFile()) {
     entry.getName(name, sizeof(name));
     if (entry.isDirectory() || !kept(name)) continue;
     const size_t length = entry.fileSize();
@@ -90,7 +93,7 @@ bool encipherCache(const std::string& epubPath, const std::string& cacheDir) {
   // The protection holds the manifest open, and the manifest goes with the folder (to come back enciphered).
   closeBook(epubPath);
 
-  KeptFile keptFiles[8];
+  KeptFile keptFiles[kMaxKeptFiles];
   const size_t keptCount = readKept(cacheDir, keptFiles);
   // Everything derived goes: the whole folder, which comes back empty and marked.
   if (!BookCache::clear(cacheDir, BookCache::Keep::Nothing)) {

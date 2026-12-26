@@ -456,7 +456,9 @@ ReadingStatsStore::WriteResult ReadingStatsStore::write(
   bool fresh = true;  // no readable history: a write that adds reading starts one
   size_t index = kEntryCount;
   BookReadingStats book;
-  if (Storage.exists(path_.c_str())) {
+  const HalStorage::Found history = Storage.lookUp(path_.c_str());
+  if (history == HalStorage::Found::Unknown) return WriteResult::Failed;  // not "no history yet"
+  if (history == HalStorage::Found::Yes) {
     FsFile file;
     if (!Storage.openFileForRead("RST", path_.c_str(), file)) return WriteResult::Failed;
     switch (ReadingStatsSlotFile::loadMeta(file, *meta, live)) {
@@ -494,7 +496,7 @@ ReadingStatsStore::WriteResult ReadingStatsStore::write(
 
   // 3. A history file to write into.
   if (fresh) {
-    if (Storage.exists(path_.c_str()) && !setAside(path_)) return WriteResult::Failed;
+    if (history == HalStorage::Found::Yes && !setAside(path_)) return WriteResult::Failed;
     if (!createFresh(*meta)) return WriteResult::Failed;
     live = 0;
   }
@@ -552,9 +554,15 @@ ReadingStatsStore::ReadResult ReadingStatsStore::prepare() {
   // A create or an import cut short leaves only its temporary file, never half a history.
   const std::string tmpPath = path_ + ".tmp";
   if (Storage.exists(tmpPath.c_str())) Storage.remove(tmpPath.c_str());
-  if (!Storage.exists(path_.c_str()) && Storage.exists(legacyPath_.c_str())) {
-    const ReadResult imported = importLegacy();
-    if (imported != ReadResult::Ok) return imported;
+  const HalStorage::Found history = Storage.lookUp(path_.c_str());
+  if (history == HalStorage::Found::Unknown) return ReadResult::IoError;
+  if (history == HalStorage::Found::No) {
+    const HalStorage::Found legacy = Storage.lookUp(legacyPath_.c_str());
+    if (legacy == HalStorage::Found::Unknown) return ReadResult::IoError;  // it is to become the history
+    if (legacy == HalStorage::Found::Yes) {
+      const ReadResult imported = importLegacy();
+      if (imported != ReadResult::Ok) return imported;
+    }
   }
   prepared_ = true;
   return ReadResult::Ok;
@@ -562,8 +570,11 @@ ReadingStatsStore::ReadResult ReadingStatsStore::prepare() {
 
 ReadingStatsStore::ReadResult ReadingStatsStore::open(FsFile& file, Meta& meta, bool& exists) {
   exists = false;
-  if (!Storage.exists(path_.c_str())) return ReadResult::Ok;  // no history yet
-  if (!Storage.openFileForRead("RST", path_.c_str(), file)) return ReadResult::IoError;
+  const HalStorage::Found history = Storage.lookUp(path_.c_str());
+  if (history == HalStorage::Found::No) return ReadResult::Ok;  // no history yet
+  if (history == HalStorage::Found::Unknown || !Storage.openFileForRead("RST", path_.c_str(), file)) {
+    return ReadResult::IoError;
+  }
   uint8_t live = kNoCopy;
   switch (ReadingStatsSlotFile::loadMeta(file, meta, live)) {
     case Load::Ok:

@@ -216,7 +216,9 @@ the sync screen in smart mode and the auto-push on close. A record of another de
 wins as before. The two are told apart by document id and XPath, because every reader of ours sends the same
 device id; where the XPath names a chapter alone (one without text, such as a page of a comic), by the
 percentage too. The menu's pull always applies the record. A book opened without a saved place forgets its last
-push, so that the start of the book is not taken for a place gone back to.
+push, so that the start of the book is not taken for a place gone back to. Where the note of the last push cannot be
+read (a card error, or a file that is no record), a further record may be ours or another reader's
+(`RecordOwner::NotKnown`): nothing is applied unasked. The sync screen asks, and the push on closing a book is left out.
 
 The remote side of a comparison is `ProgressMapper::peekRemote()` (string-only) wherever the
 chapter has not been inflated yet: the wake pull and the auto-push preflight decide without an
@@ -224,7 +226,8 @@ inflate, and only an upload or an apply pays for one. A record that is exactly o
 (same document id and XPath) is read from `kosync_push.bin` instead, by the auto-push preflight and
 the sync screen, and compares at the offset tier. `selectRemoteRecord()` chooses between the two
 document ids' records by spine, then paragraph, then percentage; the alternate wins only when
-strictly ahead.
+strictly ahead. Where the one chosen is our own last push, `LastPushFile::liveRecord()` takes the other if its
+server time is later: another reader went on under that id since.
 
 ## Background auto-sync
 

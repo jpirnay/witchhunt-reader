@@ -60,6 +60,23 @@ class JsonFileTest : public ::testing::Test {
   void TearDown() override { String::growLimit() = kNoLimit; }
 };
 
+// One of the stores: its location is not lost to a card error at the start. (The first test, before any that loads it:
+// a store that has been read once is not guarded again.)
+TEST_F(JsonFileTest, TheWeatherLocationOutlivesACardError) {
+  auto& store = WeatherSettingsStore::getInstance();
+  store.setLocation(52520000, 13405000, "Berlin");
+  ASSERT_TRUE(store.saveToFile());
+  const std::string saved = json_file_fixture::state.files[kWeatherPath];
+  store.clearLocation();                   // as a start finds it
+  json_file_fixture::state.failReads = 2;  // a load reads twice
+  EXPECT_FALSE(store.loadFromFile());
+  store.setForecastDays(2);
+  EXPECT_FALSE(store.saveToFile());
+  EXPECT_EQ(json_file_fixture::state.files[kWeatherPath], saved);
+  EXPECT_TRUE(store.loadFromFile());
+  EXPECT_EQ(store.getLocationName(), "Berlin");
+}
+
 // The premise: a String that cannot grow ends short, and nothing says so.
 TEST_F(JsonFileTest, AStringThatCannotGrowEndsShortWithoutAnError) {
   JsonDocument doc;
@@ -128,6 +145,228 @@ TEST_F(JsonFileTest, WeatherSettingsAreNotCutShort) {
   String::growLimit() = 40;
   EXPECT_FALSE(store.saveToFile());
   EXPECT_EQ(json_file_fixture::state.files[kWeatherPath], saved);
+}
+
+// A store whose file could not be read at the start came up on its defaults, and its next save put them over the file.
+// The names of the files differ from test to test: load() keeps what it knows of one for the whole run.
+class JsonFileGuardTest : public JsonFileTest {
+ protected:
+  static constexpr char kContent[] = "{\"n\":7}";
+  // Fails every read of one load(), which reads twice.
+  static void failOneLoad() { json_file_fixture::state.failReads = 2; }
+  static bool saveOne(const char* path) {
+    JsonDocument doc;
+    doc["n"] = 1;
+    return JsonFile::save("TEST", path, doc);
+  }
+};
+
+TEST_F(JsonFileGuardTest, AFileThatIsNotThereIsAFirstStart) {
+  static constexpr char kFile[] = "/.crosspoint/first.json";
+  JsonDocument doc;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::None);
+  EXPECT_TRUE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files[kFile], "{\"n\":1}");
+}
+
+TEST_F(JsonFileGuardTest, OneBadReadIsTriedAgain) {
+  static constexpr char kFile[] = "/.crosspoint/once.json";
+  json_file_fixture::state.files[kFile] = kContent;
+  json_file_fixture::state.failReads = 1;
+  JsonDocument doc;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Yes);
+  EXPECT_EQ(doc["n"].as<int>(), 7);
+  json_file_fixture::state.failLookUps = 1;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Yes);
+  EXPECT_EQ(doc["n"].as<int>(), 7);
+}
+
+TEST_F(JsonFileGuardTest, AFileThatCouldNotBeReadIsNotSavedOver) {
+  static constexpr char kFile[] = "/.crosspoint/unread.json";
+  json_file_fixture::state.files[kFile] = kContent;
+  failOneLoad();
+  JsonDocument doc;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  EXPECT_TRUE(doc.isNull());
+  EXPECT_FALSE(saveOne(kFile));
+  EXPECT_FALSE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files[kFile], kContent);
+  // Read at last (File Transfer loads wifi.json again), the store holds it and saves as ever.
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Yes);
+  EXPECT_TRUE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files[kFile], "{\"n\":1}");
+}
+
+TEST_F(JsonFileGuardTest, NorOneTheCardCouldNotLookFor) {
+  static constexpr char kFile[] = "/.crosspoint/unfound.json";
+  json_file_fixture::state.files[kFile] = kContent;
+  json_file_fixture::state.failLookUps = 2;
+  JsonDocument doc;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  EXPECT_FALSE(saveOne(kFile));
+  json_file_fixture::state.failLookUps = 2;
+  EXPECT_FALSE(saveOne(kFile)) << "still not known to be there";
+  EXPECT_EQ(json_file_fixture::state.files.size(), 1u);
+  EXPECT_EQ(json_file_fixture::state.files[kFile], kContent);
+}
+
+TEST_F(JsonFileGuardTest, NorOneThereWasNoMemoryFor) {
+  static constexpr char kFile[] = "/.crosspoint/nomemory.json";
+  json_file_fixture::state.files[kFile] = kContent;
+  String::growLimit() = 3;
+  JsonDocument doc;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  String::growLimit() = kNoLimit;
+  EXPECT_FALSE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files[kFile], kContent);
+}
+
+// Not there after all: nothing to keep.
+TEST_F(JsonFileGuardTest, AFileFoundMissingLaterIsAFirstStart) {
+  static constexpr char kFile[] = "/.crosspoint/absent.json";
+  json_file_fixture::state.failLookUps = 2;
+  JsonDocument doc;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  EXPECT_TRUE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files[kFile], "{\"n\":1}");
+}
+
+// A file gone bad for good must not keep the reader from saving: it goes aside, and the first one put there stays.
+TEST_F(JsonFileGuardTest, AFileThatCanNeverBeReadIsPutAside) {
+  static constexpr char kFile[] = "/.crosspoint/bad.json";
+  static constexpr char kAside[] = "/.crosspoint/bad.json.unread";
+  json_file_fixture::state.files[kFile] = kContent;
+  JsonDocument doc;
+  json_file_fixture::state.failReads = 4;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  EXPECT_TRUE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files[kFile], "{\"n\":1}");
+  EXPECT_EQ(json_file_fixture::state.files[kAside], kContent);
+  EXPECT_TRUE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files[kAside], kContent);
+}
+
+TEST_F(JsonFileGuardTest, ASecondOnePutAsideLeavesTheFirst) {
+  static constexpr char kFile[] = "/.crosspoint/twice.json";
+  static constexpr char kAside[] = "/.crosspoint/twice.json.unread";
+  static constexpr char kAside2[] = "/.crosspoint/twice.json.unread2";
+  json_file_fixture::state.files[kFile] = "{\"n\":8}";
+  json_file_fixture::state.files[kAside] = kContent;
+  JsonDocument doc;
+  json_file_fixture::state.failReads = 4;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  EXPECT_TRUE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files[kFile], "{\"n\":1}");
+  EXPECT_EQ(json_file_fixture::state.files[kAside], kContent);
+  EXPECT_EQ(json_file_fixture::state.files[kAside2], "{\"n\":8}");
+}
+
+// One more failure at the save is no reason to put it aside: the next read may give it.
+TEST_F(JsonFileGuardTest, AFileIsReadTwiceBeforeItIsPutAside) {
+  static constexpr char kFile[] = "/.crosspoint/patience.json";
+  json_file_fixture::state.files[kFile] = kContent;
+  JsonDocument doc;
+  json_file_fixture::state.failReads = 3;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  EXPECT_FALSE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files.size(), 1u);
+  EXPECT_EQ(json_file_fixture::state.files[kFile], kContent);
+}
+
+// Neither one that cannot be moved, nor one whose place aside the card cannot look for.
+TEST_F(JsonFileGuardTest, AFileThatCannotBePutAsideIsNotSavedOver) {
+  static constexpr char kFile[] = "/.crosspoint/stuck.json";
+  JsonDocument doc;
+  json_file_fixture::state.files[kFile] = kContent;
+  json_file_fixture::state.failReads = 4;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  json_file_fixture::state.failRenames = 1;
+  EXPECT_FALSE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files.size(), 1u);
+  EXPECT_EQ(json_file_fixture::state.files[kFile], kContent);
+
+  json_file_fixture::state.failReads = 2;
+  json_file_fixture::state.failLookUpsOf = std::string(kFile) + ".unread";
+  EXPECT_FALSE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files.size(), 1u);
+  EXPECT_EQ(json_file_fixture::state.files[kFile], kContent);
+}
+
+// Loaded again, there is no such file, or none worth keeping: the store saves from then on.
+TEST_F(JsonFileGuardTest, ALaterLoadThatFindsNothingToKeepLetsTheStoreSave) {
+  static constexpr char kGone[] = "/.crosspoint/gone.json";
+  static constexpr char kFile[] = "/.crosspoint/broke.json";
+  JsonDocument doc;
+  for (const char* const path : {kGone, kFile}) {
+    json_file_fixture::state.files[path] = kContent;
+    failOneLoad();
+    EXPECT_EQ(JsonFile::load("TEST", path, doc), JsonFile::Loaded::Unread);
+    EXPECT_FALSE(saveOne(path));
+  }
+  json_file_fixture::state.files.erase(kGone);
+  json_file_fixture::state.files[kFile] = "{\"n\":";
+  EXPECT_EQ(JsonFile::load("TEST", kGone, doc), JsonFile::Loaded::None);
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Broken);
+  for (const char* const path : {kGone, kFile}) {
+    EXPECT_TRUE(saveOne(path));
+    EXPECT_EQ(json_file_fixture::state.files[path], "{\"n\":1}");
+  }
+}
+
+// A file no store holds (lcp.json, the plugin approvals) is read before each change to it.
+TEST_F(JsonFileGuardTest, AChangeWaitsForAFileThatCanStillBeRead) {
+  static constexpr char kFile[] = "/.crosspoint/change.json";
+  JsonDocument doc;
+  EXPECT_TRUE(JsonFile::readToChange("TEST", kFile, doc)) << "there is none yet";
+  json_file_fixture::state.files[kFile] = kContent;
+  EXPECT_TRUE(JsonFile::readToChange("TEST", kFile, doc));
+  EXPECT_EQ(doc["n"].as<int>(), 7);
+
+  json_file_fixture::state.failReads = 2;  // one read() of it
+  EXPECT_FALSE(JsonFile::readToChange("TEST", kFile, doc));
+  EXPECT_TRUE(doc.isNull());
+  EXPECT_EQ(json_file_fixture::state.files.size(), 1u);
+  EXPECT_EQ(json_file_fixture::state.files[kFile], kContent);
+
+  json_file_fixture::state.failReads = 4;  // and the two after it
+  EXPECT_TRUE(JsonFile::readToChange("TEST", kFile, doc));
+  EXPECT_TRUE(doc.isNull());
+  EXPECT_EQ(json_file_fixture::state.files.count(kFile), 0u);
+  EXPECT_EQ(json_file_fixture::state.files[std::string(kFile) + ".unread"], kContent);
+}
+
+// What it says is not JSON: there is nothing in it to keep, and the reader must be able to save again.
+TEST_F(JsonFileGuardTest, ABrokenFileIsSavedOver) {
+  static constexpr char kFile[] = "/.crosspoint/broken.json";
+  for (const std::string& broken : {std::string("{\"n\":"), std::string(60000, ' ')}) {
+    json_file_fixture::state.files[kFile] = broken;
+    JsonDocument doc;
+    EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Broken);
+    EXPECT_TRUE(saveOne(kFile));
+    EXPECT_EQ(json_file_fixture::state.files[kFile], "{\"n\":1}");
+  }
+}
+
+// The store holds what an earlier load gave it, and a later one that fails changes nothing.
+TEST_F(JsonFileGuardTest, ALaterLoadThatFailsKeepsTheStoreSaving) {
+  static constexpr char kFile[] = "/.crosspoint/later.json";
+  json_file_fixture::state.files[kFile] = kContent;
+  JsonDocument doc;
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Yes);
+  failOneLoad();
+  EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  EXPECT_TRUE(saveOne(kFile));
+  EXPECT_EQ(json_file_fixture::state.files[kFile], "{\"n\":1}");
+}
+
+// read() is for one that is no store of the file: it takes no part in this.
+TEST_F(JsonFileGuardTest, AReadAloneGuardsNothing) {
+  static constexpr char kFile[] = "/.crosspoint/read.json";
+  json_file_fixture::state.files[kFile] = kContent;
+  failOneLoad();
+  JsonDocument doc;
+  EXPECT_EQ(JsonFile::read("TEST", kFile, doc), JsonFile::Loaded::Unread);
+  EXPECT_TRUE(saveOne(kFile));
 }
 
 void saveNumber(const int n) {

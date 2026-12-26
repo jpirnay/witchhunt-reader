@@ -20,15 +20,6 @@
 #include "TouchUi.h"        // CP_TOUCH_UI
 #include "util/ScreenshotInfo.h"
 
-// Activity::hasPendingScreenWork() is compiled where something asks it: the serial CMD:IDLE, and the C3's Bluetooth LE
-// radio, whose pool is the secondary framebuffer ([ble_c3] in platformio.ini). A virtual is a slot in every activity's
-// vtable, so builds with neither leave it out.
-#if SERIAL_TEST_API || CP_BLE_FRAMEBUFFER_POOL
-#define CP_SCREEN_WORK_QUERY 1
-#else
-#define CP_SCREEN_WORK_QUERY 0
-#endif
-
 class Activity {
   friend class ActivityManager;
 
@@ -160,6 +151,18 @@ class Activity {
   // never runs in the middle of a change the screen is making. Default: false.
   virtual bool redrawVisibleFrame() { return false; }
 
+  // A toggle notice while the display's copy of the frame on the panel is lent out, so that nothing can be painted over
+  // it: whether the screen, idle now, could draw `text` into a frame of its own, and the call that has it do so in its
+  // next one, once. False from the second leaves the notice waiting. The EPUB reader does, for a page a running chapter
+  // build has laid out. Loop task; the second under the render lock.
+  virtual bool canDrawMessage() const { return false; }
+  virtual bool drawMessageInNextFrame(const char* /*text*/) { return false; }
+
+  // Something drawn over this screen from outside its render is to come off: the render pass asked for next must put
+  // the screen on the panel again, though nothing in it has changed. Only for a screen whose passes draw what is new
+  // alone. Loop task, under the render lock.
+  virtual void owePanelFrame() {}
+
   // What a card screenshot of this screen is named after: the readers give the open book's title, chapter, page and
   // progress (screenshot_name::build); every other screen keeps the plain screenshot-<millis>.bmp. Called on the loop
   // task under the render lock. Ported from crosspoint-reader PR #1589 (Jon Stieglitz).
@@ -171,16 +174,16 @@ class Activity {
   // Default: nothing beyond the activity's name, which the caller already writes.
   virtual void appendDebugState(std::string& /*out*/) const {}
 
-#if CP_SCREEN_WORK_QUERY
-  // For ActivityManager::busyReason(), which the serial CMD:IDLE and the C3's Bluetooth LE radio ask. Called from the
-  // loop task WITHOUT the render lock, as hasPendingBackgroundWork() below; an activity that must lock to answer should
-  // Try and report busy when it cannot.
+  // For ActivityManager::busyReason(), which toggle notices, the serial CMD:IDLE and the C3's Bluetooth LE radio ask.
+  // Called from the loop task WITHOUT the render lock, as hasPendingBackgroundWork() below; an activity that must lock
+  // to answer should Try and report busy when it cannot.
   //
   // True while what is on screen is about to change without input: the reader's page still being
-  // built, a page turn on its way to the panel. CMD:IDLE:SCREEN waits for it, and so does the radio before it takes the
-  // secondary framebuffer back for its heap after a build (BleRadioPolicy::poolReady).
-  virtual bool hasPendingScreenWork() { return false; }
-#endif
+  // built, a page turn on its way to the panel. CMD:IDLE:SCREEN waits for it, and so do the radio before it takes the
+  // secondary framebuffer back for its heap after a build (BleRadioPolicy::poolReady), and a notice, which the page
+  // would draw over as soon as it is up. `withPictures` false: a page that is up counts, though its pictures are still
+  // to come (once a chapter's build is done, which can be long).
+  virtual bool hasPendingScreenWork(bool /*withPictures*/) { return false; }
 #if SERIAL_TEST_API
   // For the serial CMD:IDLE (SerialTestApi).
   // True while work the screen does on its own is running or about to start: a look-ahead section

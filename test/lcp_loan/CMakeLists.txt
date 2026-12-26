@@ -32,6 +32,7 @@ target_include_directories(LcpLoanTest PRIVATE
   ${REPO_ROOT}/lib/BssMutex
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
 )
 
 target_link_libraries(LcpLoanTest PRIVATE
@@ -46,6 +47,7 @@ gtest_discover_tests(LcpLoanTest)
 add_executable(LcpStoreTest
   LcpStoreTest.cpp
   ${REPO_ROOT}/src/LcpStore.cpp
+  ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
   ${REPO_ROOT}/lib/Serialization/FixedDecimal.cpp
   ${REPO_ROOT}/lib/Serialization/JsonFile.cpp
   ${REPO_ROOT}/lib/Serialization/JsonText.cpp
@@ -59,6 +61,7 @@ target_include_directories(LcpStoreTest PRIVATE
   ${REPO_ROOT}/test/obfuscation/shims  # esp_mac.h, base64.h
   ${REPO_ROOT}/test/shims
   ${REPO_ROOT}/src
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Serialization
   ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/lib/Logging

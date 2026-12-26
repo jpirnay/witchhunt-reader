@@ -1,4 +1,6 @@
 #pragma once
+#include <ArduinoJson.h>
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -17,7 +19,7 @@ struct OpdsServer {
 class OpdsServerStore;
 namespace JsonSettingsIO {
 bool saveOpds(const OpdsServerStore& store, const char* path);
-bool loadOpds(OpdsServerStore& store, const char* json, bool* needsResave);
+void loadOpds(OpdsServerStore& store, const JsonDocument& doc, bool* needsResave);
 }  // namespace JsonSettingsIO
 
 namespace OpdsServerValidation {
@@ -37,7 +39,7 @@ class OpdsServerStore {
   OpdsServerStore() = default;
 
   friend bool JsonSettingsIO::saveOpds(const OpdsServerStore&, const char*);
-  friend bool JsonSettingsIO::loadOpds(OpdsServerStore&, const char*, bool*);
+  friend void JsonSettingsIO::loadOpds(OpdsServerStore&, const JsonDocument&, bool*);
 
  public:
   static constexpr size_t MAX_SERVERS = 8;

@@ -3,7 +3,6 @@
 #include <ArduinoJson.h>
 #include <HalStorage.h>
 #include <JsonFile.h>
-#include <JsonText.h>
 #include <Logging.h>
 #include <ObfuscationUtils.h>
 
@@ -19,12 +18,16 @@ constexpr size_t USER_KEY_HEX_LEN = 64;
 
 // The file as a document: empty when it is missing, unreadable or of another version.
 void load(JsonDocument& doc) {
-  doc.clear();
-  if (!Storage.savedFileExists(FILE_PATH)) return;
-  const String json = Storage.readFile(FILE_PATH);
-  if (json.isEmpty() || JsonText::parse(doc, json.c_str(), json.length()) || doc["v"].as<int>() != VERSION) {
-    doc.clear();
-  }
+  (void)JsonFile::read("LCP", FILE_PATH, doc);
+  if (doc["v"].as<int>() != VERSION) doc.clear();
+}
+
+// load() before a save. False when the file is there and could not be read: it is read for every use, so nothing in RAM
+// stands for it, and a save over it would forget the enrollment and every library's key.
+bool loadToChange(JsonDocument& doc) {
+  const bool mayChange = JsonFile::readToChange("LCP", FILE_PATH, doc);
+  if (doc["v"].as<int>() != VERSION) doc.clear();
+  return mayChange;
 }
 
 bool isUserKeyHex(const std::string& hex) {
@@ -67,7 +70,7 @@ std::string deviceIdFor(const std::string& publicKeyB64) {
 
 bool saveEnrollment(const std::string& deviceId, const std::string& publicKeyB64) {
   JsonDocument doc;
-  load(doc);
+  if (!loadToChange(doc)) return false;
   doc["deviceId"] = deviceId;
   doc["publicKey"] = publicKeyB64;
   return save(doc);
@@ -75,8 +78,7 @@ bool saveEnrollment(const std::string& deviceId, const std::string& publicKeyB64
 
 void forgetEnrollment() {
   JsonDocument doc;
-  load(doc);
-  if (doc["deviceId"].isNull()) return;
+  if (!loadToChange(doc) || doc["deviceId"].isNull()) return;
   doc.remove("deviceId");
   doc.remove("publicKey");
   save(doc);
@@ -97,7 +99,7 @@ std::string userKeyFor(const std::string& provider) {
 void rememberUserKey(const std::string& provider, const std::string& userKeyHex) {
   if (provider.empty() || !isUserKeyHex(userKeyHex)) return;
   JsonDocument doc;
-  load(doc);
+  if (!loadToChange(doc)) return;
   JsonObject providers =
       doc["providers"].is<JsonObject>() ? doc["providers"].as<JsonObject>() : doc["providers"].to<JsonObject>();
   // A card from another reader: its keys are saved again under ours, or they would be lost with the

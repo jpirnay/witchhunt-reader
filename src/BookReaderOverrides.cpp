@@ -31,6 +31,12 @@ constexpr uint8_t kFormatVersion = 1;
 constexpr size_t kHeaderBytes = 3;  // magic, version
 constexpr size_t kMaxFileBytes = kHeaderBytes + kValuesAt + 255 + 1 + kMaxNameBytes;
 
+// Its settings come back with that firmware, so this one does not write over them.
+bool isOfNewerFirmware(const char* bytes, const size_t size) {
+  return size >= kHeaderBytes && bytes[0] == kMagic[0] && bytes[1] == kMagic[1] &&
+         static_cast<uint8_t>(bytes[2]) > kFormatVersion;
+}
+
 std::string pathIn(const std::string& cacheDir) { return cacheDir + "/" + BookReaderOverridesFile::kName; }
 
 }  // namespace
@@ -250,6 +256,10 @@ Loaded load(const std::string& cacheDir, BookReaderOverrides& out) {
     LOG_ERR("BKO", "Could not read %s", path.c_str());
     return Loaded::Failed;
   }
+  if (isOfNewerFirmware(bytes, size)) {
+    LOG_ERR("BKO", "%s is of a newer firmware: left as it is", path.c_str());
+    return Loaded::Failed;
+  }
   if (size < kHeaderBytes || bytes[0] != kMagic[0] || bytes[1] != kMagic[1] ||
       static_cast<uint8_t>(bytes[2]) != kFormatVersion) {
     LOG_ERR("BKO", "%s is not a settings file this firmware reads", path.c_str());
@@ -264,6 +274,15 @@ Loaded load(const std::string& cacheDir, BookReaderOverrides& out) {
 
 bool save(const std::string& cacheDir, const BookReaderOverrides& overrides) {
   const std::string path = pathIn(cacheDir);
+  if (Storage.lookUp(path.c_str()) == HalStorage::Found::Yes) {
+    HalFile old;
+    char header[kHeaderBytes];
+    if (Storage.openFileForRead("BKO", path, old) && old.read(header, sizeof(header)) == sizeof(header) &&
+        isOfNewerFirmware(header, sizeof(header))) {
+      LOG_ERR("BKO", "%s is of a newer firmware: not saved over", path.c_str());
+      return false;
+    }
+  }
   if (!overrides.any()) {
     if (FileReplace::removeOwn(path.c_str())) return true;
     LOG_ERR("BKO", "Could not remove %s", path.c_str());

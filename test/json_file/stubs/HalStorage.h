@@ -3,6 +3,9 @@
 // card's files, and every writeFile() is counted. A write takes the steps SDCardManager::writeFile()
 // takes, and cutAfter stops it after any of them, as a reset or a power cut would.
 
+#include <fcntl.h>
+
+#include <cstdint>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -15,7 +18,11 @@ namespace json_file_fixture {
 struct State {
   std::map<std::string, std::string> files;
   int writes = 0;
-  int cutAfter = -1;  // changes to the card a writeFile() may still make; -1: all of them
+  int cutAfter = -1;          // changes to the card a writeFile() may still make; -1: all of them
+  int failLookUps = 0;        // lookups that still answer with a card error
+  int failReads = 0;          // reads of an open file that still do
+  int failRenames = 0;        // renames that still fail
+  std::string failLookUpsOf;  // the one name no lookup finds out about
 };
 
 inline State state;
@@ -37,6 +44,27 @@ class HalFile {
     }
     return dir;
   }
+  static HalFile text(const std::string& content) {
+    HalFile file;
+    file.open_ = true;
+    file.content_ = content;
+    return file;
+  }
+  size_t fileSize() const { return content_.size(); }
+  uint64_t fileSize64() const { return content_.size(); }
+  bool truncate(uint64_t) { return false; }
+  bool seekSet(uint64_t) { return false; }
+  size_t write(const void*, size_t) { return 0; }
+  bool close() { return true; }
+  int read(void* out, const size_t count) {
+    if (json_file_fixture::state.failReads > 0) {
+      --json_file_fixture::state.failReads;
+      return -1;
+    }
+    const size_t given = content_.copy(static_cast<char*>(out), count, at_);
+    at_ += given;
+    return static_cast<int>(given);
+  }
   explicit operator bool() const { return open_; }
   bool isDirectory() const { return directory_; }
   size_t getName(char* name, const size_t len) const { return std::snprintf(name, len, "%s", name_.c_str()); }
@@ -54,6 +82,8 @@ class HalFile {
   std::string name_;
   std::vector<std::string> names_;
   size_t next_ = 0;
+  std::string content_;
+  size_t at_ = 0;
 };
 
 class HalStorage {
@@ -61,19 +91,44 @@ class HalStorage {
   HalFile open(const char* path) const { return HalFile::folder(path); }
   bool remove(const char* path) { return json_file_fixture::state.files.erase(path) != 0; }
   bool rename(const char* from, const char* to) {
+    if (json_file_fixture::state.failRenames > 0) {
+      --json_file_fixture::state.failRenames;
+      return false;
+    }
     if (!exists(from) || exists(to)) return false;
     move(from, to);
     return true;
   }
   bool exists(const char* path) const { return json_file_fixture::state.files.count(path) != 0; }
+  enum class Found { Yes, No, Unknown };
+  Found lookUp(const char* path) const {
+    if (json_file_fixture::state.failLookUps > 0) {
+      --json_file_fixture::state.failLookUps;
+      return Found::Unknown;
+    }
+    if (json_file_fixture::state.failLookUpsOf == path) return Found::Unknown;
+    return exists(path) ? Found::Yes : Found::No;
+  }
   // As HalStorage's: a missing file whose .bak is there gets the .bak back.
-  bool savedFileExists(const char* path) {
+  Found lookUpSaved(const char* path) {
+    const Found found = lookUp(path);
+    if (found != Found::No) return found;
     auto& files = json_file_fixture::state.files;
-    if (files.count(path) != 0) return true;
     const auto backup = files.find(std::string(path) + ".bak");
-    if (backup == files.end()) return false;
+    if (backup == files.end()) return Found::No;
     files[path] = backup->second;
     files.erase(backup);
+    return Found::Yes;
+  }
+  bool savedFileExists(const char* path) { return lookUpSaved(path) == Found::Yes; }
+  // For RecordFile, whose records no test here reads or writes.
+  HalFile open(const char*, int) const { return {}; }
+  bool openFileForRead(const char* module, const std::string& path, HalFile& file) const {
+    return openFileForRead(module, path.c_str(), file);
+  }
+  bool openFileForRead(const char*, const char* path, HalFile& file) const {
+    if (!exists(path)) return false;
+    file = HalFile::text(json_file_fixture::state.files[path]);
     return true;
   }
   String readFile(const char* path) const {

@@ -389,6 +389,21 @@ TEST_F(Bookmarks, ATruncatedStoreKeepsTheBookmarksBeforeTheCut) {
   EXPECT_EQ(store.getAll()[0].name, "kept");
 }
 
+// After a step back to an older firmware.
+TEST_F(Bookmarks, AStoreOfANewerVersionIsNotSavedOver) {
+  std::string body;
+  putBookmark(body, 1, 2, "theirs");
+  const std::string file = storeFile(1, body, '\x05');
+  Storage.put(kStorePath, file);
+  BookmarkStore store;
+  store.load(kCache);
+  EXPECT_TRUE(store.getAll().empty());
+  EXPECT_FALSE(store.wasRead());
+  store.toggle(9, 9);
+  store.save();
+  EXPECT_EQ(Storage.content(kStorePath), file);
+}
+
 TEST_F(Bookmarks, AStoreTheHeapCannotTakeIsNotSavedOver) {
   std::string body;
   putBookmark(body, 1, 2, "mine");

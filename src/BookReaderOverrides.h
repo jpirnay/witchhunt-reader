@@ -138,14 +138,16 @@ inline constexpr char kName[] = "overrides.bin";
 enum class Loaded : uint8_t {
   Yes,
   None,    // no file, or not one this firmware can read (logged): a save may write over it
-  Failed,  // the card gave an error or the heap had no room (logged): the book may have settings
+  Failed,  // the card gave an error, the heap had no room, or a newer firmware wrote it (logged): the book may have
+           // settings, and they are not to be written over
 };
 // Reads the book's settings into `out`, which stays as it was unless the answer is Yes. A value in the file that a
 // field cannot have follows the setting (BookReaderOverrides::setFromStored).
 Loaded load(const std::string& cacheDir, BookReaderOverrides& out);
 
 // Writes `overrides`, replacing the file whole so a cut write never leaves a torn one, or removes the file when the
-// book has no setting of its own. False when that failed, logged.
+// book has no setting of its own. False when that failed, logged, and for a file a newer firmware wrote: after going
+// back to this one it stays for the way forward.
 bool save(const std::string& cacheDir, const BookReaderOverrides& overrides);
 
 }  // namespace BookReaderOverridesFile

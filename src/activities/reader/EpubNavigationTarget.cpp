@@ -212,7 +212,7 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
     }
 
     case Kind::TocIndex: {
-      if (const auto p = sec.getPageForTocIndex(tocIndex)) {
+      if (const auto p = sec.findPageForTocIndex(tocIndex)) {
         sec.currentPage = *p;
       }
       break;
