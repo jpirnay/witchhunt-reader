@@ -6,8 +6,7 @@ User-facing changes only. Full commit history is in git log.
 
 <!-- To finish before the release: the date; Reading Profiles (#1314, discussion #1276) with "Applies to" on the Layout
      tab and the Next Profile action. In the upgrade notes: 2.58 loses a book's choice of profile, and shows a book that
-     gave its values to a profile with the global settings. #1311 (cut-off chapters) if it makes it. The line on USB
-     after standby (#1308) waits for its run on the X3. -->
+     gave its values to a profile with the global settings. #1311 (cut-off chapters). -->
 
 **Text and Markdown files open in the same reader as EPUBs, a changed font or margin shows on the page at once, and
 books open faster, above all on the X3.** Characters your font lacks are drawn from a second font, the X3 gets its
@@ -24,8 +23,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   the bookmarks of your text files are carried over at the first open.
 - **Large text files are ready sooner.** On an X3 a 1 MB text was laid out in the background for 63 s; it now takes 3.4 s,
   and a page turn 0.86 s instead of 1.17. The first page comes 0.2 to 0.5 s later than before.
-- **Old text files in another encoding** (GBK, Big5, Shift_JIS and others) are converted to UTF-8 by the File Manager in
-  the browser, at the upload or on the card. The reader says so when it cannot read one.
+- **Old text files in another encoding** (GBK, Big5, Shift_JIS, Windows-1250 and others) are converted to UTF-8 by the
+  File Manager in the browser, at the upload or on the card. The reader says so when it cannot read one.
 - **Text files that a broken download padded with zero bytes** open up to where their text ends (#1310).
 
 ### Fonts and layout
