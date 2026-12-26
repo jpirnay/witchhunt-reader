@@ -20,8 +20,9 @@ struct Pending {
   StrId name = StrId::STR_ON;
   bool on = false;
   ToggleNoticeGate::Asked asked;
-  // showMessage()'s: on the heap only while one waits, as one comes at most once a boot.
+  // showMessage()'s: on the heap only while one waits.
   std::string message;
+  ToggleNotice::Stays stays = ToggleNotice::Stays::Briefly;
   void (*onShown)() = nullptr;
 };
 Pending pending;
@@ -95,8 +96,9 @@ void show(const StrId name, const bool on, const bool afterFrame) {
 
 void notePress() { presses++; }
 
-void showMessage(const char* text, const bool afterFrame, void (*onShown)()) {
+void showMessage(const char* text, const Stays stays, const bool afterFrame, void (*onShown)()) {
   pending.message = text;
+  pending.stays = stays;
   pending.onShown = onShown;
   ask(afterFrame);
 }
@@ -146,17 +148,19 @@ void service(GfxRenderer& renderer) {
     shown.atMs = millis();
     shown.activityChanges = now.activityChanges;
     shown.renderPasses = now.renderPasses;
-    shown.untilPress = message;
+    shown.untilPress = message && pending.stays == Stays::UntilPress;
     shown.presses = now.presses;
-    if (message) {
-      onShown = pending.onShown;
+    onShown = pending.onShown;
+    std::string().swap(shownText);
+    if (shown.untilPress) {
       shownText.swap(pending.message);
-      forgetMessage();
       LOG_DBG("TGL", "Message shown, until a press");
+    } else if (message) {
+      LOG_DBG("TGL", "Message shown, briefly");
     } else {
-      std::string().swap(shownText);
       LOG_DBG("TGL", "Message shown (%s)", pending.on ? "on" : "off");
     }
+    forgetMessage();
   }
   // Outside the lock: it may write (the sleep join's notice clears its NVS flag).
   if (onShown != nullptr) onShown();

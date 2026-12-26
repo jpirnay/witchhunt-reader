@@ -4090,7 +4090,7 @@ void EpubReaderActivity::pickNextProfile() {
   if (!epub) return;
   const ReadingProfiles profiles = ReadingProfiles::load();
   if (profiles.all().empty()) {
-    ToggleNotice::showMessage(tr(STR_NO_READING_PROFILES), /*afterFrame=*/false);
+    ToggleNotice::showMessage(tr(STR_NO_READING_PROFILES), ToggleNotice::Stays::UntilPress, /*afterFrame=*/false);
     return;
   }
   const int8_t choice = nextChoice(settings_, profiles);
@@ -4103,7 +4103,7 @@ void EpubReaderActivity::pickNextProfile() {
     return;  // the book reopens: the message would be dropped with this screen
   }
   requestUpdate();
-  ToggleNotice::showMessage(notice, /*afterFrame=*/true);
+  ToggleNotice::showMessage(notice, ToggleNotice::Stays::Briefly, /*afterFrame=*/true);
 }
 
 bool EpubReaderActivity::relayoutWithChangedSettings(const bool stylesSwitchedOn,
@@ -10127,7 +10127,7 @@ EpubReaderActivity::LayoutApplied EpubReaderActivity::applyReaderLayout(const Re
   }
   requestUpdate();
   if (stored) return LayoutApplied::Done;
-  ToggleNotice::showMessage(tr(STR_PROFILE_SAVE_FAILED), /*afterFrame=*/true);
+  ToggleNotice::showMessage(tr(STR_PROFILE_SAVE_FAILED), ToggleNotice::Stays::UntilPress, /*afterFrame=*/true);
   return LayoutApplied::NotStored;
 }
 

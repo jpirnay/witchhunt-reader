@@ -1066,7 +1066,8 @@ static void askForSleepJoinNotice() {
   std::string ssid = WIFI_STORE.getLastConnectedSsid();
   if (ssid.empty() && !WIFI_STORE.getCredentials().empty()) ssid = WIFI_STORE.getCredentials().front().ssid;
   const std::string text = plugin_events::sleepJoinNotice(tr(STR_SLEEP_JOIN_FAILED), ssid.c_str());
-  ToggleNotice::showMessage(text.c_str(), /*afterFrame=*/false, plugin_events::clearSleepJoinNotice);
+  ToggleNotice::showMessage(text.c_str(), ToggleNotice::Stays::UntilPress, /*afterFrame=*/false,
+                            plugin_events::clearSleepJoinNotice);
 }
 
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
