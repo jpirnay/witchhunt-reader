@@ -155,6 +155,8 @@ class HalStorage {
   HalFile open(const char*, int = 0) { return HalFile::opened(); }
   bool mkdir(const char*, bool = true) { return false; }
   bool exists(const char*) { return false; }
+  enum class Found : uint8_t { Yes, No, Unknown };
+  Found lookUp(const char*) { return Found::No; }
   bool savedFileExists(const char*) { return false; }
   bool remove(const char*) { return false; }
   bool rename(const char*, const char*) { return false; }

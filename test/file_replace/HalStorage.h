@@ -89,6 +89,7 @@ class HalStorage {
     failRenameTo.clear();
     failRemove.clear();
     failOpen.clear();
+    failLookup.clear();
     HalFile::failReadsFrom = -1;
     HalFile::failedReads = 0;
     writeBudget = -1;
@@ -103,7 +104,11 @@ class HalStorage {
     return it->second.content;
   }
 
-  bool exists(const char* path) { return entries.count(key(path)) != 0; }
+  bool exists(const char* path) { return failLookup.count(key(path)) == 0 && entries.count(key(path)) != 0; }
+  enum class Found : uint8_t { Yes, No, Unknown };
+  Found lookUp(const char* path) {
+    return exists(path) ? Found::Yes : failLookup.count(key(path)) != 0 ? Found::Unknown : Found::No;
+  }
   HalFile open(const char* path, int = 0) {
     const auto it = entries.find(key(path));
     return it == entries.end() ? HalFile() : HalFile(true, it->second.folder);
@@ -178,6 +183,7 @@ class HalStorage {
   std::set<std::string> failRenameTo;    // paths, spelled exactly so, that nothing can be renamed to
   std::set<std::string> failRemove;      // key()s whose remove fails
   std::set<std::string> failOpen;        // key()s that are on the card, but cannot be opened to be read
+  std::set<std::string> failLookup;      // key()s the card gives an error for when they are looked for
   long writeBudget = -1;                 // what a file opened for write may take; -1: no limit
   uint64_t freeBytes = 0;                // what sdFreeBytes() reports
 };
