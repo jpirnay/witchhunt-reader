@@ -39,6 +39,7 @@
 #include <HalClock.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
+#include <HeapFit.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <RecordFile.h>
@@ -4921,7 +4922,11 @@ EpubReaderActivity::PageLinkInfo EpubReaderActivity::pageLinkInfoForCurrentPage(
   RenderLock lock(*this);
   const size_t count = currentPageFootnotes.size();
   info.isNote.resize(count);
-  if (withPreviews) info.previews.resize(count);
+  // A page's notes come to 17 KB at most (Page::MAX_FOOTNOTES_PER_PAGE texts of FootnotePreviews::MAX_TEXT_BYTES), and
+  // an allocation that fails restarts the reader. They are an extra: a list opened on a short heap shows the markers
+  // alone.
+  constexpr size_t kKeptFree = 8 * 1024;
+  if (withPreviews && heapHasBlockFor(kKeptFree)) info.previews.resize(count);
   if (!epub) return info;
   // Purely a read. Whatever the reader has walked through has already resolved its notes at
   // build time, so the entries for this page are in the store; a link the store does not know
@@ -4939,7 +4944,8 @@ EpubReaderActivity::PageLinkInfo EpubReaderActivity::pageLinkInfoForCurrentPage(
   std::string text;
   for (size_t i = 0; i < count; ++i) {
     const FootnoteEntry& entry = currentPageFootnotes[i];
-    const bool note = storeDecides ? lookup.find(entry.href, withPreviews ? info.previews[i] : text)
+    const bool withText = i < info.previews.size() && heapHasBlockFor(kKeptFree);
+    const bool note = storeDecides ? lookup.find(entry.href, withText ? info.previews[i] : text)
                                    : FootnoteShape::isMarkerText(entry.number, strlen(entry.number));
     info.isNote[i] = note ? 1 : 0;
   }
