@@ -282,6 +282,8 @@ add_executable(EpubPipelineTest
   ${REPO_ROOT}/src/activities/reader/EpubNavigationTarget.cpp
   ${REPO_ROOT}/src/activities/reader/ChapterJump.cpp
   ${REPO_ROOT}/src/activities/reader/PageElementKey.cpp
+  # Where a page's links stand, for the taps on them.
+  ${REPO_ROOT}/src/activities/reader/PageLinkBoxes.cpp
   # Starred pages through a relayout, by the KOReader mappers below.
   ${REPO_ROOT}/src/StarAnchoring.cpp
   # The old TXT reader's state, which places its bookmarks by a Section's offsets.

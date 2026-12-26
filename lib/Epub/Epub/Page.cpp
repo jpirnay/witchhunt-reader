@@ -290,6 +290,40 @@ std::array<int, MAX_TABLE_COLS + 1> PageTableFragment::columnEdges(const int dra
   return colX;
 }
 
+template <typename OnCell>
+void PageTableFragment::walkCells(const int drawX, const int drawY, OnCell&& onCell) const {
+  const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(drawX);
+  int rowY = drawY;  // the line above the row, if any
+  for (const TableRow& row : rows) {
+    std::array<uint8_t, MAX_TABLE_COLS> firstCol = {};
+    size_t count = 0;
+    for (uint8_t col = 0; count < row.cells.size() && col < columnCount; ++count) {
+      firstCol[count] = col;
+      const uint8_t span = row.cells[count].colSpan ? row.cells[count].colSpan : 1;
+      col = static_cast<uint8_t>(col + std::min<uint8_t>(span, columnCount - col));
+    }
+    for (size_t k = 0; k < count; ++k) {
+      const size_t c = rtl ? count - 1 - k : k;
+      onCell(row.cells[c], colX[firstCol[c]] + TABLE_CELL_PADDING, rowY + rowLine() + TABLE_CELL_PADDING);
+    }
+    rowY += rowLine() + row.height;
+  }
+}
+
+void PageTableFragment::visitContents(const GfxRenderer& renderer, const int fontId, const int xOffset,
+                                      const int yOffset, const ContentVisitor& visitor) const {
+  walkCells(xPos + xOffset, yPos + yOffset, [&](const TableCell& cell, const int x, const int y) {
+    int imageY = walkCellLines(renderer, cell, fontId, lineHeight, y, [&](const TextBlock& line, const int lineY) {
+                   visitor.line(visitor.ctx, line, x, lineY);
+                 }).graphic();
+    for (const auto& image : cell.images) {
+      visitor.picture(visitor.ctx, *image, x, imageY);
+      imageY += image->getRenderedHeight();
+    }
+    visitor.cellEnd(visitor.ctx);
+  });
+}
+
 void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) {
   const int drawX = xPos + xOffset;
   const int drawY = yPos + yOffset;
@@ -298,10 +332,24 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
     renderer.drawRect(drawX, drawY, totalWidth, totalHeight, true);
   }
 
-  const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(drawX);
+  walkCells(drawX, drawY, [&](const TableCell& cell, const int x, const int y) {
+    const CellTextEnd textEnd =
+        walkCellLines(renderer, cell, fontId, lineHeight, y,
+                      [&](const TextBlock& line, const int lineY) { line.render(renderer, fontId, x, lineY); });
+    // In-cell graphics, drawn below the cell text. Always 1-bit (BW) thumbnails:
+    // the decode/cache machinery lives in ImageBlock; the BW cache is built during
+    // the warm pass and simply blitted here (and again in grayscale strip passes).
+    int imageY = textEnd.graphic();
+    for (const auto& image : cell.images) {
+      image->render(renderer, x, imageY, /*forceLoad=*/true, /*monochromeOutput=*/true);
+      imageY += image->getRenderedHeight();
+    }
+  });
+  if (!hasBorder) return;
 
-  // Rows: text content + separators. Column separators are drawn per row rather than as full-height
-  // lines, because a colspan cell has no internal boundaries to draw. rowY: the line above the row, if any.
+  // The lines between. Column separators are drawn per row rather than as full-height
+  // lines, because a colspan cell has no internal boundaries to draw. rowY: the line above the row.
+  const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(drawX);
   int rowY = drawY;
   for (size_t r = 0; r < rows.size(); r++) {
     const TableRow& row = rows[r];
@@ -311,27 +359,12 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
     uint8_t col = 0;
     for (const TableCell& cell : row.cells) {
       if (col >= columnCount) break;
-      const uint8_t span = std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col);
-      const int x = colX[col] + TABLE_CELL_PADDING;
-      const CellTextEnd textEnd =
-          walkCellLines(renderer, cell, fontId, lineHeight, rowY + rowLine() + TABLE_CELL_PADDING,
-                        [&](const TextBlock& line, const int y) { line.render(renderer, fontId, x, y); });
-      // In-cell graphics, drawn below the cell text. Always 1-bit (BW) thumbnails:
-      // the decode/cache machinery lives in ImageBlock; the BW cache is built during
-      // the warm pass and simply blitted here (and again in grayscale strip passes).
-      int imageY = textEnd.graphic();
-      for (const auto& image : cell.images) {
-        image->render(renderer, x, imageY, /*forceLoad=*/true, /*monochromeOutput=*/true);
-        imageY += image->getRenderedHeight();
-      }
-      col = static_cast<uint8_t>(col + span);
-      if (hasBorder && col < columnCount) {
-        renderer.drawLine(colX[col], rowY, colX[col], sepBottom, true);
-      }
+      col = static_cast<uint8_t>(col + std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col));
+      if (col < columnCount) renderer.drawLine(colX[col], rowY, colX[col], sepBottom, true);
     }
     rowY = nextRowY;
     // Draw horizontal separator between rows (skip after last row)
-    if (hasBorder && r + 1 < rows.size()) {
+    if (r + 1 < rows.size()) {
       const int sepLineWidth = row.isHeaderRow ? 2 : 1;
       renderer.drawLine(drawX, rowY, drawX + totalWidth - 1, rowY, sepLineWidth, true);
     }
@@ -341,27 +374,15 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
 void PageTableFragment::renderImagesGray8(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
                                           uint8_t* canvas, const uint16_t stride, Gray8Pictures& count) const {
   if (!HalDisplay::kMayLendGray8Canvas) return;  // no canvas in this build
-  const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(xPos + xOffset);
-  int rowY = yPos + yOffset;
-  for (const TableRow& row : rows) {
-    uint8_t col = 0;
-    for (const TableCell& cell : row.cells) {
-      if (col >= columnCount) break;
-      if (!cell.images.empty()) {
-        const int x = colX[col] + TABLE_CELL_PADDING;
-        int imageY = walkCellLines(renderer, cell, fontId, lineHeight, rowY + rowLine() + TABLE_CELL_PADDING,
-                                   [](const TextBlock&, int) {})
-                         .graphic();
-        for (const auto& image : cell.images) {
-          count.offered++;
-          if (image->renderGray8(renderer, x, imageY, canvas, stride)) count.inGray++;
-          imageY += image->getRenderedHeight();
-        }
-      }
-      col = static_cast<uint8_t>(col + std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col));
+  walkCells(xPos + xOffset, yPos + yOffset, [&](const TableCell& cell, const int x, const int y) {
+    if (cell.images.empty()) return;
+    int imageY = walkCellLines(renderer, cell, fontId, lineHeight, y, [](const TextBlock&, int) {}).graphic();
+    for (const auto& image : cell.images) {
+      count.offered++;
+      if (image->renderGray8(renderer, x, imageY, canvas, stride)) count.inGray++;
+      imageY += image->getRenderedHeight();
     }
-    rowY += rowLine() + row.height;
-  }
+  });
 }
 
 bool PageTableFragment::hasImages() const {
