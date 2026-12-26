@@ -32,18 +32,7 @@ inline void logReaderMemSnapshot(const char*) {}
 #endif
 }  // namespace
 
-void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
-                                            const SyncPostAction& postAction) {
-  if (!epub || !epub->hasSyncPositions()) {
-    return;
-  }
-
-  int currentPage = positionOverride ? positionOverride->page : (section ? section->currentPage : 0);
-  // Of a chapter still being laid out the estimate, as the push on sleep sends it (maybeAutoPushOnSleep): its pageCount
-  // is the pages so far, and page 11 of 13 is a place near the chapter's end, for the server and for the reader who
-  // comes back from a session that applied nothing.
-  int totalPages = positionOverride ? positionOverride->pageCount : (section ? section->estimatedTotalPages() : 0);
-
+EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
   // No live section, typically because the reader menu dropped it for a relayout (a changed layout
   // override, the orientation, the auto-turn status band) before running the sync it was closed
   // with. The drop kept the page and the chapter's page count in navTarget
@@ -52,15 +41,35 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   // chapter, and a session that ends without applying the remote (a failed push, a cancelled pull
   // or compare) restores the reader to the page it was handed. A jump's target carries no page count
   // of this spine and keeps 0/0.
-  // The same for a build that has not come to that page, whose number is of the layout before, as the count is.
-  const bool placeIsTargets = !section || section->hasActiveBuild();
-  if (!positionOverride && placeIsTargets && navTarget.cachedPageCount > 0 &&
+  // The same for a build that has not come to that page, whose number is of the layout before, as the count is: until
+  // then the section is on page 0.
+  if ((!section || section->hasActiveBuild()) && navTarget.cachedPageCount > 0 &&
       navTarget.cachedSpineIdx == currentSpineIndex) {
-    currentPage = navTarget.kind == NavigationTarget::Kind::Page ? navTarget.page : navTarget.fallbackPage;
-    totalPages = navTarget.cachedPageCount;
-    LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it", currentPage, totalPages,
-            currentSpineIndex);
+    const int page = navTarget.kind == NavigationTarget::Kind::Page ? navTarget.page : navTarget.fallbackPage;
+    LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it", page,
+            navTarget.cachedPageCount, currentSpineIndex);
+    return {page, navTarget.cachedPageCount};
   }
+  // Of a chapter still being laid out the estimate: its pageCount is the pages so far, and page 11 of 13 is a place
+  // near the chapter's end, for the server and for the reader who comes back from a session that applied nothing.
+  if (section) return {section->currentPage, section->estimatedTotalPages()};
+  return {};
+}
+
+void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
+                                            const SyncPostAction& postAction) {
+  if (!epub || !epub->hasSyncPositions()) {
+    return;
+  }
+
+  // The render task ends a build and replaces `section` under this lock. Held until the page's text is read too: a
+  // build that ended in between would look the page up in a layout its number is not of.
+  std::optional<RenderLock> lock;
+  if (!positionOverride) lock.emplace(*this);
+  const SyncPlace place =
+      positionOverride ? SyncPlace{positionOverride->page, positionOverride->pageCount} : placeForSync();
+  int currentPage = place.page;
+  int totalPages = place.pageCount;
 
   // An override only ever comes from the finished-book flow, so it always means "the reader
   // reached the end of this book". Its call sites can usually say which page that was, but not
@@ -119,6 +128,7 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
       sync.hasVisibleOffset = true;
     }
   }
+  lock.reset();
   sync.intent = syncIntent;
   sync.outcome = KOReaderSyncOutcomeState::PENDING;
   sync.clearResult();
