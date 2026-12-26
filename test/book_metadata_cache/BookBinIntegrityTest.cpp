@@ -81,6 +81,21 @@ class BookBinIntegrityTest : public testing::Test {
   big_spine_book::Book book_;
 };
 
+// An entry is numbered in 16 bits, with a sign, where a spine item names its chapter. A Markdown file of more headings
+// than that had wrong names behind them, and of 65,536 on only the last few. Past the last number none is written.
+TEST_F(BookBinIntegrityTest, MoreTocEntriesThanCanBeNumberedAreLeftOut) {
+  constexpr int kMost = 32767;
+  for (const int tocEntries : {kMost, kMost + 1, 65536 + 5}) {
+    SCOPED_TRACE(tocEntries);
+    ASSERT_TRUE(build(tocEntries));
+    BookMetadataCache cache(cacheDir_);
+    ASSERT_TRUE(cache.load());
+    EXPECT_EQ(cache.getTocCount(), kMost);
+    EXPECT_EQ(cache.getTocEntry(kMost - 1).title, "Chapter " + std::to_string(kMost - 1));
+    for (int i = 0; i < 3; i++) EXPECT_EQ(cache.getSpineEntry(i).tocIndex, i) << "the first entry in it";
+  }
+}
+
 TEST_F(BookBinIntegrityTest, OneCutShortAnywhereIsNotLoaded) {
   for (const int tocEntries : {0, 4}) {
     ASSERT_TRUE(build(tocEntries));
