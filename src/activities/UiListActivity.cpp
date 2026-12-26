@@ -87,6 +87,7 @@ void UiListActivity::moveSelectionTo(const int index) {
 }
 
 void UiListActivity::loop() {
+  if (selectionMoved.exchange(false)) onSelectionChanged(activeNav().selected.load());
   if (handleCustomInput()) return;
   if (routeListTouch()) return;
 
@@ -222,10 +223,19 @@ void UiListActivity::showRowPage(const int row, const int top) {
     auto& current = activeNav();
     current.requestSelection(row);
     current.followPending = false;
+    pageBack = top < current.top ? ListViewport::PageBack{&current, current.top - 1} : ListViewport::PageBack{};
     current.top = top;
   }
   onSelectionChanged(row);
   requestUpdate();
+}
+
+bool UiListActivity::listMoved() {
+  auto& current = activeNav();
+  const int before = current.selected.load();
+  const bool moved = ListViewport::moved(current, pageBack, [this](const int row) { return isRowSelectable(row); });
+  if (moved && current.selected.load() != before) selectionMoved.store(true);
+  return moved;
 }
 
 void UiListActivity::publishListWindow() {
@@ -255,7 +265,7 @@ void UiListActivity::render(RenderLock&&) {
   renderer.clearScreen();
   drawChrome();
   renderUi();
-  for (int pass = 0; activeNav().consumeRebuildNeeded() && pass < 8; ++pass) {
+  for (int pass = 0; listMoved() && pass < 8; ++pass) {
     renderer.clearScreen();
     drawChrome();
     renderUi();
