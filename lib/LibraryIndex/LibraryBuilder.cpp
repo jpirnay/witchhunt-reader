@@ -98,7 +98,7 @@ LibraryBuilder::Phase LibraryBuilder::step(BuildArena* arena) {
 
 bool LibraryBuilder::startWalk() {
   started_ = true;
-  if (!Storage.exists(config_.workDir.c_str())) Storage.mkdir(config_.workDir.c_str());
+  Storage.ensureDirectoryExists(config_.workDir.c_str());
   if (!Storage.openFileForWrite("LIB", work("stage.bin"), stage_) ||
       !Storage.openFileForWrite("LIB", work("paths.bin"), paths_)) {
     return false;

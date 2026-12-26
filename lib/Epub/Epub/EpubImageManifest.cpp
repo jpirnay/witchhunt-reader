@@ -521,9 +521,7 @@ void EpubImageManifest::persistIfDirty() {
 
   // Ensure img/ subdir exists (extracted images land there at render time).
   const std::string imgDir = cachePath_ + "/img";
-  if (!Storage.exists(imgDir.c_str())) {
-    Storage.mkdir(imgDir.c_str(), true);
-  }
+  Storage.ensureDirectoryExists(imgDir.c_str());
 
   const std::string binPath = cachePath_ + kImagesBinFile;
   FsFile f;
