@@ -16,13 +16,6 @@
 #include "util/FontDownloadRules.h"
 
 // Structure to hold file information
-struct FileInfo {
-  String name;
-  size_t size;
-  bool isEpub;
-  bool isDirectory;
-};
-
 class CrossPointWebServer {
  public:
   struct WsUploadStatus {
@@ -122,11 +115,6 @@ class CrossPointWebServer {
   static void wsEventCallback(uint8_t num, WStype_t type, uint8_t* payload, size_t length);
   void abortWsUpload(const char* tag);
 
-  // File scanning
-  // Plain function pointer + context rather than std::function: the callback runs once per
-  // directory entry, and a std::function taking FileInfo by value copies its String each time.
-  using FileVisitor = void (*)(const FileInfo& info, void* context);
-  void scanFiles(const char* path, FileVisitor visitor, void* context) const;
   bool isEpubFile(const String& filename) const;
 
   // Request handlers

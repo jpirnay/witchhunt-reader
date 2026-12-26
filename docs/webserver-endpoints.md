@@ -1400,4 +1400,6 @@ The device can operate in two network modes:
 - These examples use `crosspoint.local`. If your network does not support mDNS or the address does not resolve, replace it with the specific **IP Address** displayed on your device screen (e.g., `http://192.168.1.102/`).
 - All paths on the SD card start with `/`
 - Trailing slashes are automatically stripped (except for root `/`)
-- The webserver uses chunked transfer encoding for file listings
+- The webserver uses chunked transfer encoding for file listings. A listing the SD card breaks off (`/api/files`, WebDAV
+  `PROPFIND`) ends without the last chunk and the connection closes, so the client reports a failed transfer: a list
+  that arrives whole is all there is

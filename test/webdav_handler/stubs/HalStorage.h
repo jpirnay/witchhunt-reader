@@ -127,6 +127,7 @@ class HalStorage {
     entries.clear();
     aliases.clear();
     failedOpens.clear();
+    failedLookUps.clear();
     failedListings.clear();
     failedRemoves.clear();
     made_ = 0;
@@ -146,6 +147,11 @@ class HalStorage {
   }
   void failOpen(const std::string& path) { failedOpens.insert(key(path)); }
   void failRemove(const std::string& path) { failedRemoves.insert(key(path)); }
+  // The card gives an error where it is asked for `path`: neither there nor not there, and it does not open.
+  void failLookUp(const std::string& path) {
+    failedLookUps.insert(key(path));
+    failOpen(path);
+  }
   // The folder's walk finds nothing more from its entry `from` on (0: the first).
   void failListing(const std::string& path, const size_t from = 0) { failedListings[key(path)] = from; }
   void failReadsFrom(const std::string& path, const long offset) { entry(path).failReadsFrom = offset; }
@@ -177,7 +183,10 @@ class HalStorage {
 
   bool exists(const char* path) { return find(path).has_value(); }
   enum class Found : uint8_t { Yes, No, Unknown };
-  Found lookUp(const char* path) { return exists(path) ? Found::Yes : Found::No; }
+  Found lookUp(const char* path) {
+    if (failedLookUps.count(key(path)) != 0) return Found::Unknown;
+    return exists(path) ? Found::Yes : Found::No;
+  }
   HalFile open(const char* path, int = 0) {
     HalFile file;
     file.key_ = "?";  // tried, like the HAL's handle on a failed open: close() is legal on it
@@ -302,6 +311,7 @@ class HalStorage {
   };
   std::map<std::string, Entry> entries;          // by key: the real path, folded
   std::map<std::string, Alias> aliases;          // by folded alias path
+  std::set<std::string> failedLookUps;           // folded paths lookUp() cannot tell about
   std::set<std::string> failedOpens;             // folded paths whose open() fails
   std::set<std::string> failedRemoves;           // keys of files that remove() leaves there
   std::map<std::string, size_t> failedListings;  // keys of folders, and the entry whose openNextFile() finds nothing

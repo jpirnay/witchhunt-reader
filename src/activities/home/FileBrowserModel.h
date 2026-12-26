@@ -228,7 +228,8 @@ class FileBrowserModel {
   // cleared with everything else in clear() and on any directory change.
   bool deepSearch = false;
   bool deepStopped = false;
-  std::string deepRoot;  // "/" for Recents, Added and an author's books
+  bool deepUnread = false;  // a folder below was not read to its end, or lies deeper than the search goes
+  std::string deepRoot;     // "/" for Recents, Added and an author's books
   FoundPaths deepResults;
   // The Added list, paths as Recents': at most library::NEW_COUNT.
   std::vector<std::string> addedBooks;
@@ -236,6 +237,7 @@ class FileBrowserModel {
   void clearDeepSearch() {
     deepSearch = false;
     deepStopped = false;
+    deepUnread = false;
     deepResults.clear();
     std::vector<std::string>().swap(addedBooks);
     deepRoot.clear();
@@ -309,7 +311,7 @@ class FileBrowserModel {
   std::vector<std::string> files;
   std::vector<uint32_t> fileSizes;      // cached file sizes (0 for directories)
   std::vector<uint32_t> fileDateTimes;  // cached FAT date/time pairs
-  bool listingCut = false;              // the folder has more entries than these
+  bool listingCut = false;              // the folder has more entries than these, or may have
 
   // SD backend: null for small folders, active for INDEX_THRESHOLD+ entries.
   std::unique_ptr<FileIndex> fileIndex;

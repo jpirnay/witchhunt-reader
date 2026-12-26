@@ -91,10 +91,10 @@ FileContextMenuActivity::ListSource listSourceFor(const FileBrowserModel::Mode m
 }
 
 // Whether a folder holds anything at all, hidden entries included: removing it takes all of that,
-// so the question has to say so.
+// so the question has to say so. One the card does not read counts as holding something.
 bool folderHasEntries(const std::string& path) {
   auto dir = Storage.open(path.c_str());
-  if (!dir || !dir.isDirectory()) return false;
+  if (!dir || !dir.isDirectory()) return true;
   dir.rewindDirectory();
   char name[8];  // only "." and ".." matter; a longer name may come back cut short and still counts
   bool any = false;
@@ -105,6 +105,7 @@ bool folderHasEntries(const std::string& path) {
     entry.close();
     any = strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
   }
+  any = any || dir.listingCut();
   dir.close();
   return any;
 }

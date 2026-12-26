@@ -147,6 +147,7 @@ class FileBrowserModelTest : public ::testing::Test {
   }
   void TearDown() override {
     HalFile::failWritesFrom = -1;
+    HalFile::cutListings.clear();
     fs::current_path(before);
     fs::remove_all(root);
     fs::remove_all(work);
@@ -667,6 +668,58 @@ TEST_F(FileBrowserModelTest, SearchingEverywhereLooksEightFoldersDown) {
 
   ASSERT_EQ(model.entryCount(), 1u);
   EXPECT_EQ(model.entryName(0), "1/2/3/4/5/6/7/8/match eight.epub");
+  EXPECT_TRUE(model.cutOffAt().has_value()) << "a folder was left out";
+}
+
+// A walk that a card error ends looks like one that has reached the end of the folder: the list then stood there as all
+// there is.
+TEST_F(FileBrowserModelTest, ASearchThatCouldNotReadAFolderSaysSo) {
+  file("A/match one.epub");
+  file("B/match two.epub");
+  FileBrowserModel model;
+  model.setPath(root);
+  model.searchEverywhere("match");
+  ASSERT_EQ(model.entryCount(), 2u);
+  ASSERT_FALSE(model.cutOffAt().has_value());
+
+  HalFile::cutListings[root + "/A"] = 0;
+  model.searchEverywhere("match");
+  ASSERT_EQ(model.entryCount(), 1u) << "the folders that can be read are searched all the same";
+  EXPECT_EQ(model.entryName(0), "B/match two.epub");
+  EXPECT_TRUE(model.cutOffAt().has_value());
+
+  HalFile::cutListings.clear();
+  model.searchEverywhere("match");
+  EXPECT_FALSE(model.cutOffAt().has_value()) << "of the search before";
+}
+
+TEST_F(FileBrowserModelTest, AFolderTheCardDidNotReadToItsEndSaysSo) {
+  for (const char* name : {"a.epub", "b.epub", "c.epub"}) file(name);
+  HalFile::cutListings[root] = 2;
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  ASSERT_EQ(model.entryCount(), 2u);
+  EXPECT_TRUE(model.cutOffAt().has_value());
+
+  HalFile::cutListings.clear();
+  model.load();
+  ASSERT_EQ(model.entryCount(), 3u);
+  EXPECT_FALSE(model.cutOffAt().has_value());
+}
+
+// The number is kept for the folder's card until the library changes: one from a walk that broke off stood there for
+// good.
+TEST_F(FileBrowserModelTest, ACountThatBrokeOffIsNotRemembered) {
+  file("Author/one.epub");
+  file("Author/Series/two.epub");
+  file("Author/Series/three.epub");
+  FileBrowserModel model;
+  model.setPath(root);
+  HalFile::cutListings[root + "/Author/Series"] = 1;
+  EXPECT_EQ(model.countBooksBelow(root + "/Author"), 2);
+  HalFile::cutListings.clear();
+  EXPECT_EQ(model.countBooksBelow(root + "/Author"), 3);
 }
 
 // The results are the paths the search found: a book deleted or moved from them stayed in the list, and opening its row

@@ -241,6 +241,7 @@ size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFlo
   auto root = Storage.open(basepath.c_str());
   if (!root || !root.isDirectory()) {
     if (root) root.close();
+    listingCut = Storage.lookUp(basepath.c_str()) == HalStorage::Found::Unknown;
     return 0;
   }
 
@@ -258,6 +259,7 @@ size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFlo
   if (!nameBuffer) {
     LOG_ERR("FBR", "OOM: name buffer for %s", basepath.c_str());
     root.close();
+    listingCut = true;
     return 0;
   }
   char* const name = nameBuffer.get();
@@ -294,6 +296,10 @@ size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFlo
       fileDateTimes.push_back(combined);
     }
     file.close();
+  }
+  if (root.listingCut()) {
+    LOG_ERR("FBR", "Not read to its end: %s", basepath.c_str());
+    listingCut = true;
   }
   root.close();
   return accepted;
@@ -414,7 +420,8 @@ int FileBrowserModel::countBooksBelow(const std::string& dirPath) {
     root.rewindDirectory();
     levels.push_back(Level{std::move(root), dirPath});
   }
-  int counted = 0;  // every book found so far, for the cap
+  int counted = 0;      // every book found so far, for the cap
+  bool unread = false;  // a folder on the way was not read to its end
   const auto nameBuffer = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
   if (!nameBuffer) {
     LOG_ERR("FBR", "OOM: name buffer for %s", dirPath.c_str());
@@ -433,11 +440,13 @@ int FileBrowserModel::countBooksBelow(const std::string& dirPath) {
     auto entry = level.dir.openNextFile();
     if (!entry) {
       // This folder is done. Its total is recorded when nothing in it was cut off by depth, and
-      // always for the folder asked about -- that is the number on its card.
+      // always for the folder asked about -- that is the number on its card. Not one a card error broke off: the next
+      // look counts again.
+      unread = unread || level.dir.listingCut();
       level.dir.close();
       const int books = level.books;
-      const bool complete = level.complete;
-      if (complete || levels.size() == 1) rememberCount(level.path, books, stamp);
+      const bool complete = level.complete && !unread;
+      if (complete || (levels.size() == 1 && !unread)) rememberCount(level.path, books, stamp);
       levels.pop_back();
       if (levels.empty()) return std::min(books, MAX_COUNTED_BOOKS + 1);
       levels.back().books += books;
@@ -556,7 +565,8 @@ std::optional<size_t> FileBrowserModel::cutOffAt() const {
     if (!bookIndex.partial()) return std::nullopt;
     return bookIndex.header().bookCount;
   }
-  const bool cut = deepSearch ? deepStopped || deepResults.cut() : listingCut || (isFiltered() && matches.cut());
+  const bool cut =
+      deepSearch ? deepStopped || deepUnread || deepResults.cut() : listingCut || (isFiltered() && matches.cut());
   if (!cut) return std::nullopt;
   return entryCount();
 }
@@ -736,6 +746,7 @@ bool FileBrowserModel::searchEverywhere(const std::string& query, const StopAske
     auto root = Storage.open(basepath.c_str());
     if (!root || !root.isDirectory()) {
       if (root) root.close();
+      deepUnread = true;
       return false;
     }
     root.rewindDirectory();
@@ -745,6 +756,7 @@ bool FileBrowserModel::searchEverywhere(const std::string& query, const StopAske
   const auto nameBuffer = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
   if (!nameBuffer) {
     LOG_ERR("FBR", "OOM: name buffer for %s", basepath.c_str());
+    deepUnread = true;
     return false;
   }
   char* const name = nameBuffer.get();
@@ -756,6 +768,7 @@ bool FileBrowserModel::searchEverywhere(const std::string& query, const StopAske
     Level& level = levels.back();
     auto entry = level.dir.openNextFile();
     if (!entry) {
+      deepUnread = deepUnread || level.dir.listingCut();
       level.dir.close();
       levels.pop_back();
       HalSystem::feedWatchdog();
@@ -773,7 +786,11 @@ bool FileBrowserModel::searchEverywhere(const std::string& query, const StopAske
     if (child.empty() || child.back() != '/') child += '/';
     child += name;
     if (isDir) {
-      if (!acceptEntry(name, true, entry) || static_cast<int>(levels.size()) > MAX_DEPTH) continue;
+      if (!acceptEntry(name, true, entry)) continue;
+      if (static_cast<int>(levels.size()) > MAX_DEPTH) {
+        deepUnread = true;
+        continue;
+      }
       entry.rewindDirectory();  // the entry is the folder: see countBooksBelow()
       levels.push_back(Level{std::move(entry), std::move(child)});
       continue;
