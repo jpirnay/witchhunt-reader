@@ -1,4 +1,4 @@
-// The texts screens write into their own body: statuses, hints, errors, and System Information's rows.
+// The texts screens write into their own body: statuses, hints, errors, System Information's rows, and their titles.
 //
 // The device draws them through BodyText.h. This wraps them with the device's own wrapping, in its faces, at each kind
 // of board's size, and takes them from the sources: a new drawBodyText() is measured in every translation with no line
@@ -41,19 +41,23 @@ struct FaceRenderer {
   int getTextWidth(const int fontId, const char* text, const FontStyle style) const {
     return face(fontId).textWidth(text, style == FontStyle::Bold);
   }
-  // As GfxRenderer::wrappedText and truncatedText, for text without syllables to mind.
+  int getFontAscenderSize(const int fontId) const { return face(fontId).regular.ascender; }
+  // As GfxRenderer::truncatedText and wrappedText, for text without syllables to mind.
+  std::string truncatedText(const int fontId, const char* text, const int width, const FontStyle style) const {
+    const auto measure = [&](const std::string& line) { return getTextWidth(fontId, line.c_str(), style); };
+    std::string line = text;
+    if (measure(line) <= width) return line;
+    while (!line.empty() && measure(line + "\xE2\x80\xA6") > width) {
+      do line.pop_back();
+      while (!line.empty() && (static_cast<uint8_t>(line.back()) & 0xC0) == 0x80);
+      if (!line.empty() && static_cast<uint8_t>(line.back()) >= 0xC0) line.pop_back();
+    }
+    return line + "\xE2\x80\xA6";
+  }
   std::vector<std::string> wrappedText(const int fontId, const char* text, const int width, const int maxLines,
                                        const FontStyle style, bool* whole) const {
     const auto measure = [&](const std::string& line) { return getTextWidth(fontId, line.c_str(), style); };
-    const auto truncate = [&](std::string line) {
-      if (measure(line) <= width) return line;
-      while (!line.empty() && measure(line + "\xE2\x80\xA6") > width) {
-        do line.pop_back();
-        while (!line.empty() && (static_cast<uint8_t>(line.back()) & 0xC0) == 0x80);
-        if (!line.empty() && static_cast<uint8_t>(line.back()) >= 0xC0) line.pop_back();
-      }
-      return line + "\xE2\x80\xA6";
-    };
+    const auto truncate = [&](const std::string& line) { return truncatedText(fontId, line.c_str(), width, style); };
     return textWrap::wrapLines(text, width, maxLines, nullptr, measure, truncate, whole);
   }
   void drawText(const int fontId, const int x, const int y, const char* text, bool, FontStyle) const {
@@ -161,6 +165,31 @@ std::set<Text> textsDrawnBy(const std::string& function, const int fallbackFont,
   return texts;
 }
 
+// Every title of a translation: named in a drawHeader() call, given by a list screen's headerTitle(), asked for on the
+// keyboard, or the name of the setting whose submenu or list of values it is.
+std::set<Text> titles() {
+  std::set<Text> texts = textsDrawnBy("GUI.drawHeader", UI_12_FONT_ID, /*fallbackBold=*/true);
+  texts.merge(textsDrawnBy("make_unique<KeyboardEntryActivity>", UI_12_FONT_ID, /*fallbackBold=*/true));
+  const std::regex elsewhere[] = {
+      std::regex("headerTitle\\(\\) const \\{([^}]*)\\}"), std::regex("withSubmenu\\((StrId::STR_[A-Z0-9_]+)"),
+      std::regex("SettingInfo::\\w*\\(\\s*(StrId::STR_[A-Z0-9_]+)[^;]*?withSelectorActivity")};
+  static const std::regex KEY("STR_[A-Z0-9_]+");
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(SRC_DIR)) {
+    if (entry.path().extension() != ".cpp" && entry.path().extension() != ".h") continue;
+    std::ifstream file(entry.path(), std::ios::binary);
+    const std::string source{std::istreambuf_iterator<char>(file), {}};
+    for (const std::regex& place : elsewhere) {
+      for (std::sregex_iterator found(source.begin(), source.end(), place), none; found != none; ++found) {
+        const std::string named = found->str(1);
+        for (std::sregex_iterator key(named.begin(), named.end(), KEY), last; key != last; ++key) {
+          texts.insert({entry.path().filename().string(), key->str(), UI_12_FONT_ID, FontStyle::Bold});
+        }
+      }
+    }
+  }
+  return texts;
+}
+
 // Calls `check(board, renderer, text, string)` for each text in every language it can be measured in.
 template <typename Check>
 void inEveryLanguage(const std::set<Text>& texts, const Check& check) {
@@ -191,13 +220,11 @@ std::string joined(const BodyText::Fitted& text) {
 }  // namespace
 
 // A screen that draws a translated text on one line itself has to be sure of its length: drawCenteredText() cuts it at
-// the screen's edges. Where this fails, the call wants to be GUI.drawBodyText(). The one known text is a fault of the
-// reader's that no reader should meet, in three languages (docs/future_work/murphy-small-screen.md).
+// the screen's edges. Where this fails, the call wants to be GUI.drawBodyText().
 TEST(BodyText, ATextDrawnOnOneLineFitsIt) {
   const std::set<Text> texts = textsDrawnBy("renderer.drawCenteredText", UI_12_FONT_ID);
   ASSERT_GE(texts.size(), 10u);
   inEveryLanguage(texts, [](const Board& board, const FaceRenderer& renderer, const Text& text, const std::string& s) {
-    if (text.key == "STR_OUT_OF_BOUNDS") return;
     EXPECT_LE(renderer.getTextWidth(text.fontId, s.c_str(), text.style), board.width) << text.site << " " << s;
   });
 }
@@ -239,13 +266,105 @@ TEST(BodyText, AnOverlaysTitleIsWholeInItsPlace) {
   });
 }
 
+// A title's room in Lyra's header, and Tiles' and Carousel's: the screen inside its margins, and one more margin
+// between it and a subtitle.
+int headerWidth(const Board& board, const char* subtitle) {
+  return board.width - (subtitle ? 3 : 2) * board.sidePadding;
+}
+
+BodyText::Header headerFor(const Board& board, const FaceRenderer& renderer, const std::string& title,
+                           const char* subtitle) {
+  return BodyText::fitHeader(renderer, title.c_str(), UI_12_FONT_ID, FontStyle::Bold, subtitle, SMALL_FONT_ID,
+                             FontStyle::Regular, headerWidth(board, subtitle));
+}
+
+// Known: some of the longest at the Murphy's Large size, whose smallest face is the other boards' ("Netzwerknamen
+// eingeben (SSID)"), and one in Portuguese on every board. Classic's title stands between the clock and the battery,
+// which leaves it a third less of that panel: not measured here (docs/future_work/murphy-small-screen.md).
+TEST(BodyText, EveryScreensTitleIsWholeInItsHeader) {
+  const std::set<Text> texts = titles();
+  ASSERT_GE(texts.size(), 80u);
+  constexpr int KNOWN_CUT = 66;
+  int cut = 0;
+  inEveryLanguage(texts, [&](const Board& board, const FaceRenderer& renderer, const Text& text, const std::string& s) {
+    const BodyText::Header header = headerFor(board, renderer, s, nullptr);
+    if ((board.width == 240 && &board.faces != &MURPHY_NORMAL) || text.key == "STR_SLEEP_COVER_OVERLAY") {
+      cut += !header.title.whole;
+    } else {
+      EXPECT_TRUE(header.title.whole) << text.site << " " << joined(header.title);
+    }
+  });
+  EXPECT_LE(cut, KNOWN_CUT);
+}
+
+// The headers of every board and theme share this: only a title that was cut may look different.
+TEST(BodyText, AHeaderWhoseTitleFitsIsDrawnAsItAlwaysWas) {
+  const std::set<Text> texts = titles();
+  int kept = 0, smaller = 0;
+  inEveryLanguage(texts, [&](const Board& board, const FaceRenderer& renderer, const Text&, const std::string& s) {
+    for (const char* subtitle : {"3 / 12", "2.60-murphy", "0 Wi-Fi networks found"}) {
+      const int width = headerWidth(board, subtitle);
+      const int titleNeeds = renderer.getTextWidth(UI_12_FONT_ID, s.c_str(), FontStyle::Bold);
+      const int subtitleNeeds = renderer.getTextWidth(SMALL_FONT_ID, subtitle, FontStyle::Regular);
+      // What the title was given: all it needs, unless the two do not fit and it is the wider, or over half as well.
+      const bool titleFitted = titleNeeds + subtitleNeeds <= width ||
+                               (titleNeeds <= subtitleNeeds && !(titleNeeds > width / 2 && subtitleNeeds > width / 2));
+      const BodyText::Header header = headerFor(board, renderer, s, subtitle);
+      if (!titleFitted) {
+        ++smaller;
+        EXPECT_NE(header.title.fontId, UI_12_FONT_ID) << s;
+        continue;
+      }
+      ++kept;
+      EXPECT_EQ(header.title.fontId, UI_12_FONT_ID) << s;
+      EXPECT_EQ(header.title.lines, std::vector<std::string>{s});
+      EXPECT_EQ(header.subtitle.lines,
+                std::vector<std::string>{renderer.truncatedText(
+                    SMALL_FONT_ID, subtitle, std::min(subtitleNeeds, width - titleNeeds), FontStyle::Regular)});
+    }
+  });
+  EXPECT_GT(kept, 10000);
+  EXPECT_GT(smaller, 1000);
+}
+
+TEST(BodyText, ALineInASmallerFaceStandsOnTheFullOnesBaseline) {
+  const FaceRenderer renderer{NORMAL, {}};
+  for (const int fontId : {UI_12_FONT_ID, UI_10_FONT_ID, SMALL_FONT_ID}) {
+    const BodyText::Fitted line = BodyText::cutLine(renderer, "Title", fontId, FontStyle::Bold, 200);
+    BodyText::drawLine(renderer, line, UI_12_FONT_ID, FontStyle::Bold, 8, 23);
+    EXPECT_EQ(renderer.drawn.back().y + renderer.getFontAscenderSize(fontId),
+              23 + renderer.getFontAscenderSize(UI_12_FONT_ID));
+    EXPECT_EQ(renderer.drawn.back().x, 8);
+  }
+  EXPECT_EQ(renderer.drawn.front().y, 23);  // the full face: where it was asked to
+  BodyText::drawLine(renderer, BodyText::Fitted{}, UI_12_FONT_ID, FontStyle::Bold, 8, 23);
+  EXPECT_EQ(renderer.drawn.size(), 3u);  // nothing to draw
+}
+
+// A popup has the room of four lines (BaseTheme::fitPopup), Classic's in bold.
+TEST(BodyText, EveryPopupIsWholeInEveryLanguage) {
+  std::set<Text> texts;
+  for (const char* shows : {"drawPopup", "ToggleNotice::showMessage", "showMessage", "message_.show"}) {
+    texts.merge(textsDrawnBy(shows, UI_12_FONT_ID));
+  }
+  ASSERT_GE(texts.size(), 15u);
+  inEveryLanguage(texts, [](const Board& board, const FaceRenderer& renderer, const Text& text, const std::string& s) {
+    for (const FontStyle style : {FontStyle::Regular, FontStyle::Bold}) {
+      const BodyText::Fitted fitted =
+          BodyText::fit(renderer, s.c_str(), UI_12_FONT_ID, style, board.width - 2 * (16 + 2),
+                        4 * renderer.getLineHeight(UI_12_FONT_ID));
+      EXPECT_TRUE(fitted.whole) << text.site << " " << joined(fitted);
+    }
+  });
+}
+
 // The longest values a row of System Information shows, beside every label it has.
 TEST(BodyText, ARowShowsItsLabelAndItsValueWhole) {
   std::set<Text> labels = textsDrawnBy("drawRow", UI_10_FONT_ID, /*fallbackBold=*/true);
   ASSERT_GE(labels.size(), 15u);
   inEveryLanguage(
       labels, [](const Board& board, const FaceRenderer& renderer, const Text& label, const std::string& s) {
-        const int width = board.width - 2 * BEZEL - board.sidePadding;
+        const int width = board.width - (board.sidePadding + 10) - board.sidePadding;  // SystemInformationActivity
         for (const char* value : {"85%", "118.2 KB / 96.4 KB / 71.0 KB", "EEGO Reader A4 (768 x 552 px)"}) {
           const BodyText::Row row = BodyText::fitRow(renderer, s.c_str(), value, UI_10_FONT_ID, FontStyle::Bold,
                                                      FontStyle::Regular, board.width / 2, width);

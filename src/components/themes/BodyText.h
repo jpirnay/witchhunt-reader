@@ -63,13 +63,57 @@ Fitted fit(const Renderer& renderer, const char* text, int fontId, const FontSty
   }
 }
 
-// The same on one line, whatever room a smaller face leaves for a second.
+// `text` on one line in this face, cut to `width`.
+template <typename Renderer, typename FontStyle>
+Fitted cutLine(const Renderer& renderer, const char* text, const int fontId, const FontStyle fontStyle,
+               const int width) {
+  Fitted fitted;
+  fitted.fontId = fontId;
+  if (!text || !*text) return fitted;
+  fitted.whole = renderer.getTextWidth(fontId, text, fontStyle) <= width;
+  fitted.lines.push_back(renderer.truncatedText(fontId, text, width, fontStyle));
+  return fitted;
+}
+
+// `text` on one line in the first face that takes it, whatever room a smaller face leaves for a second.
 template <typename Renderer, typename FontStyle>
 Fitted fitLine(const Renderer& renderer, const char* text, int fontId, const FontStyle fontStyle, const int width) {
   while (smallerFace(fontId) != fontId && renderer.getTextWidth(fontId, text, fontStyle) > width) {
     fontId = smallerFace(fontId);
   }
-  return fit(renderer, text, fontId, fontStyle, width, renderer.getLineHeight(fontId));
+  return cutLine(renderer, text, fontId, fontStyle, width);
+}
+
+// A header's title and the small text at the other end of its line, in `width` together. Where that is too little the
+// wider one is cut, or both to half. A title about to be cut goes down a face first; one that is not keeps its own,
+// and its header looks as it always has.
+struct Header {
+  Fitted title;
+  Fitted subtitle;
+};
+template <typename Renderer, typename FontStyle>
+Header fitHeader(const Renderer& renderer, const char* title, int titleFontId, const FontStyle titleStyle,
+                 const char* subtitle, const int subtitleFontId, const FontStyle subtitleStyle, const int width) {
+  const int subtitleNeeds = subtitle ? renderer.getTextWidth(subtitleFontId, subtitle, subtitleStyle) : 0;
+  for (;;) {
+    const int titleNeeds = title ? renderer.getTextWidth(titleFontId, title, titleStyle) : 0;
+    int titleWidth = titleNeeds;
+    int subtitleWidth = subtitleNeeds;
+    if (titleNeeds + subtitleNeeds > width) {
+      if (titleNeeds > width / 2 && subtitleNeeds > width / 2) {
+        titleWidth = subtitleWidth = width / 2;
+      } else if (titleNeeds > subtitleNeeds) {
+        titleWidth = width - subtitleNeeds;
+      } else {
+        subtitleWidth = width - titleNeeds;
+      }
+    }
+    if (titleWidth == titleNeeds || smallerFace(titleFontId) == titleFontId) {
+      return {cutLine(renderer, title, titleFontId, titleStyle, titleWidth),
+              cutLine(renderer, subtitle, subtitleFontId, subtitleStyle, subtitleWidth)};
+    }
+    titleFontId = smallerFace(titleFontId);
+  }
 }
 
 // A title with one line of its own: on that in the first face that takes it, else on two in the smallest.
@@ -86,14 +130,23 @@ Fitted fitTitle(const Renderer& renderer, const char* text, const int fontId, co
 // Draws the lines from `y` down, centred in `width` from `x` or starting there. Returns the y below the last.
 template <typename Renderer, typename FontStyle>
 int draw(const Renderer& renderer, const Fitted& text, const FontStyle fontStyle, const bool centered, const int x,
-         const int width, int y) {
+         const int width, int y, const bool black = true) {
   const int lineHeight = renderer.getLineHeight(text.fontId);
   for (const std::string& line : text.lines) {
     const int lineX = centered ? x + (width - renderer.getTextWidth(text.fontId, line.c_str(), fontStyle)) / 2 : x;
-    renderer.drawText(text.fontId, lineX, y, line.c_str(), true, fontStyle);
+    renderer.drawText(text.fontId, lineX, y, line.c_str(), black, fontStyle);
     y += lineHeight;
   }
   return y;
+}
+
+// Draws one line where a line in `fontId` belongs: on that one's baseline, if it went down a face.
+template <typename Renderer, typename FontStyle>
+void drawLine(const Renderer& renderer, const Fitted& line, const int fontId, const FontStyle fontStyle, const int x,
+              const int y) {
+  if (line.lines.empty()) return;
+  const int down = renderer.getFontAscenderSize(fontId) - renderer.getFontAscenderSize(line.fontId);
+  renderer.drawText(line.fontId, x, y + down, line.lines.front().c_str(), true, fontStyle);
 }
 
 // A label and its value: side by side, or the value below.

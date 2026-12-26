@@ -702,19 +702,20 @@ void BaseTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
 
   if (title) {
     int padding = rect.width - batteryX + BaseMetrics::values.batteryWidth;
-    auto truncatedTitle = renderer.truncatedText(UI_12_FONT_ID, title,
-                                                 rect.width - padding * 2 - BaseMetrics::values.contentSidePadding * 2,
-                                                 EpdFontFamily::BOLD);
+    const BodyText::Fitted fitted =
+        BodyText::fitLine(renderer, title, UI_12_FONT_ID, EpdFontFamily::BOLD,
+                          rect.width - padding * 2 - BaseMetrics::values.contentSidePadding * 2);
+    const int titleWidth =
+        fitted.lines.empty() ? 0
+                             : renderer.getTextWidth(fitted.fontId, fitted.lines.front().c_str(), EpdFontFamily::BOLD);
+    int titleX = (renderer.getScreenWidth() - titleWidth) / 2;  // as drawCenteredText() has it
     if (PanelMetrics::COMPACT) {
       // Centred where it fits, but a narrow panel has the battery text in the title's way.
-      const int titleWidth = renderer.getTextWidth(UI_12_FONT_ID, truncatedTitle.c_str(), EpdFontFamily::BOLD);
       const int centredX = rect.x + (rect.width - titleWidth) / 2;
       const int clearOfBattery = rect.x + rect.width - maxBatteryWidth - titleWidth;
-      renderer.drawText(UI_12_FONT_ID, std::max(rect.x, std::min(centredX, clearOfBattery)), status.y,
-                        truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
-    } else {
-      renderer.drawCenteredText(UI_12_FONT_ID, status.y, truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
+      titleX = std::max(rect.x, std::min(centredX, clearOfBattery));
     }
+    BodyText::drawLine(renderer, fitted, UI_12_FONT_ID, EpdFontFamily::BOLD, titleX, status.y);
   }
 
   // The band has no room for a second line, so the subtitle goes in the line kept for it at the foot
@@ -750,9 +751,9 @@ void BaseTheme::drawSubHeader(const GfxRenderer& renderer, Rect rect, const char
   }
 
   if (labelWidth > 0) {
-    auto truncatedLabel = renderer.truncatedText(UI_12_FONT_ID, label, labelWidth, EpdFontFamily::REGULAR);
-    renderer.drawText(UI_12_FONT_ID, rect.x + BaseMetrics::values.contentSidePadding, rect.y, truncatedLabel.c_str(),
-                      true, EpdFontFamily::REGULAR);
+    const auto fitted = BodyText::fitLine(renderer, label, UI_12_FONT_ID, EpdFontFamily::REGULAR, labelWidth);
+    BodyText::drawLine(renderer, fitted, UI_12_FONT_ID, EpdFontFamily::REGULAR,
+                       rect.x + BaseMetrics::values.contentSidePadding, rect.y);
   }
 }
 
@@ -1179,36 +1180,31 @@ Rect BaseTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   constexpr int margin = 15;
   constexpr int y = 60;
   int textWidth = 0;
-  const std::vector<std::string> lines =
-      popupLines(renderer, message, renderer.getScreenWidth() - (margin + 2) * 2, /*bold=*/true, textWidth);
-  const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  const BodyText::Fitted text =
+      fitPopup(renderer, message, renderer.getScreenWidth() - (margin + 2) * 2, /*bold=*/true, textWidth);
   const int w = textWidth + margin * 2;
-  const int h = lineHeight * static_cast<int>(lines.size()) + margin * 2;
+  const int h = BodyText::heightOf(renderer, text) + margin * 2;
   const int x = (renderer.getScreenWidth() - w) / 2;
 
   renderer.fillRect(x - 2, y - 2, w + 4, h + 4, true);  // frame thickness 2
   renderer.fillRect(x, y, w, h, false);
 
-  int textY = y + margin - 2;
-  for (const std::string& line : lines) {
-    const int lineWidth = renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), EpdFontFamily::BOLD);
-    renderer.drawText(UI_12_FONT_ID, x + (w - lineWidth) / 2, textY, line.c_str(), true, EpdFontFamily::BOLD);
-    textY += lineHeight;
-  }
+  BodyText::draw(renderer, text, EpdFontFamily::BOLD, /*centered=*/true, x, w, y + margin - 2);
   shipPopup(renderer, ship);
   return Rect{x, y, w, h};
 }
 
-std::vector<std::string> BaseTheme::popupLines(const GfxRenderer& renderer, const char* message, const int maxWidth,
-                                               const bool bold, int& widest) {
-  const EpdFontFamily::Style style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-  std::vector<std::string> lines = renderer.wrappedText(UI_12_FONT_ID, message, maxWidth, POPUP_MAX_LINES, style);
-  if (lines.empty()) lines.emplace_back();  // an empty message: the box keeps its one line
+BodyText::Fitted BaseTheme::fitPopup(const GfxRenderer& renderer, const char* message, const int maxWidth,
+                                     const bool bold, int& widest) {
+  const EpdFontFamily::Style style = fontStyle(bold);
+  BodyText::Fitted text = BodyText::fit(renderer, message, UI_12_FONT_ID, style, maxWidth,
+                                        POPUP_MAX_LINES * renderer.getLineHeight(UI_12_FONT_ID));
+  if (text.lines.empty()) text = {UI_12_FONT_ID, {std::string()}};  // an empty message: the box keeps its one line
   widest = 0;
-  for (const std::string& line : lines) {
-    widest = std::max(widest, renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), style));
+  for (const std::string& line : text.lines) {
+    widest = std::max(widest, renderer.getTextWidth(text.fontId, line.c_str(), style));
   }
-  return lines;
+  return text;
 }
 
 // Lucide's "hourglass" on its native 24x24 grid, drawn as STROKES rather than blitted from a

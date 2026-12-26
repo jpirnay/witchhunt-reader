@@ -465,13 +465,13 @@ class BaseTheme {
   // routine asks for: a popup is drawn from the middle of the screen's own work.
   static void overlayOnDisplayedFrame(const GfxRenderer& renderer, const char* what);
 
-  // A popup message too wide for one line wraps to this many lines (each theme's drawPopup()), the last one cut short
-  // when more is left. The box has to stay on the panel, or it loses its frame and both ends of the message.
+  // A popup message too wide for one line wraps to this many lines (each theme's drawPopup()), and goes down a face
+  // where that is not enough. The box has to stay on the panel, or it loses its frame and both ends of the message.
   static constexpr int POPUP_MAX_LINES = 4;
-  // The lines a popup draws `message` in (UI_12, bold or regular), each no wider than `maxWidth`, and the widest one's
-  // width. Never empty.
-  static std::vector<std::string> popupLines(const GfxRenderer& renderer, const char* message, int maxWidth, bool bold,
-                                             int& widest);
+  // The lines a popup draws `message` in (UI_12 or smaller, bold or regular), each no wider than `maxWidth`, and the
+  // widest one's width. Never empty.
+  static BodyText::Fitted fitPopup(const GfxRenderer& renderer, const char* message, int maxWidth, bool bold,
+                                   int& widest);
 
   // ---- Hint box sizing, shared by every drawButtonHints() / drawSideButtonHints() ----
   // See HintLayout.h for the rule: a box grows to fit its label, then the label shrinks, then
