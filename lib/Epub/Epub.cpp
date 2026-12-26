@@ -1231,9 +1231,10 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
     } else {
       LOG_DBG("EBP", "Falling back to NCX TOC");
     }
-    // The page list stays the nav's: an NCX tried against a parsed nav must not replace or remove
-    // the nav's pagelist.bin.
-    const bool ncxParsed = parseTocNcxFile(/*writePageList=*/!tocParsed);
+    // A page list of the nav's stays: an NCX tried against a parsed nav must not replace or remove
+    // its pagelist.bin.
+    const bool navHasPageList = tocParsed && Storage.exists((getCachePath() + "/pagelist.bin").c_str());
+    const bool ncxParsed = parseTocNcxFile(/*writePageList=*/!navHasPageList);
     const int ncxMappedCount = bookMetadataCache->getTocMappedCount();
     if (toc_fallback::shouldAdoptNcx(tocParsed, navMappedCount, ncxParsed, ncxMappedCount)) {
       if (tocParsed) {

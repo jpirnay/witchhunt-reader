@@ -83,7 +83,7 @@ class Epub {
   // The picture behind an EPUB 3 nav document's cover landmark (<a epub:type="cover">), or empty.
   // Streams the document through NavCoverScanner.
   std::string findCoverLandmark(const std::string& navHref) const;
-  // writePageList=false leaves pagelist.bin alone (an NCX tried after a parsed nav).
+  // writePageList=false leaves pagelist.bin alone (an NCX tried after a nav with a page list).
   bool parseTocNcxFile(bool writePageList = true) const;
   bool parseTocNavFile() const;
   bool parsePageMapFile() const;
