@@ -241,7 +241,10 @@ TEST_F(SerialTransferDeviceTest, AFolderListingHasVeryLongNamesToo) {
   Storage.put("/Books/" + std::string(800, 'n') + ".epub", "x");  // longer than a card can name it: no name at all
   Storage.put("/Books/z.epub", "x");
   EXPECT_EQ(folderList("/Books"),
-            (std::vector<std::string>{"DIR:/Books", "f|" + name + ".epub|1|0", "f|z.epub|1|0", "END"}));
+            (std::vector<std::string>{"DIR:/Books", "f|" + name + ".epub|1|0", "f|z.epub|1|0", "ERR:list"}))
+      << "the host is to know that the list lacks one";
+  ASSERT_TRUE(Storage.remove(("/Books/" + std::string(800, 'n') + ".epub").c_str()));
+  EXPECT_EQ(folderList("/Books").back(), "END");
 }
 
 TEST_F(SerialTransferDeviceTest, AListTheCardCutShortSaysSo) {
