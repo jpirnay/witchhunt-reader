@@ -109,7 +109,7 @@ On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** 
 
 On a small screen the sheet takes the whole screen until you change something; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](controls-and-touch.md#button-actions)** still opens the menu directly.
 
-<img src="../images/reader/bars-layout.png" width="260" height="390" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, This book only, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
+<img src="../images/reader/bars-layout.png" width="260" height="390" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, Applies to, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
 
 ---
 
