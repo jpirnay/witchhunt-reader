@@ -198,7 +198,8 @@ The first open takes over what the old reader left (`TxtStateMigration`):
 ### A file that is not UTF-8
 
 It is not opened, and `STR_TXT_NOT_UTF8` says why: for a UTF-16 BOM, NULs above 1% of the bytes, or bad sequences above
-25%. The scan checks at 64 KB, where it stops, and at the end. Measured 2026-12-23, bad sequences to bytes:
+25%. All of it is counted up to the end of the last text, for a broken download is padded with NULs. The scan checks at
+64 KB, where it stops, and at the end. Measured 2026-12-23, bad sequences to bytes:
 
 | Text | Bad |
 |---|---|

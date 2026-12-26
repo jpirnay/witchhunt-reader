@@ -203,7 +203,9 @@ TEST(PluginEventCore, ACredentialStoreIsNeverAPluginFile) {
        {"/.crosspoint/wifi.json", "/.CrossPoint/WiFi.json", "/.crosspoint/opds.json", "/.crosspoint/koreader.json",
         "/.crosspoint/wifi.json.bak", "//.crosspoint/./wifi.json", "/System Volume Information/x.json",
         // The host approvals: a plugin reading them as its token would carry every plugin's approvals off.
-        "/.crosspoint/plugin-hosts.json", "/.crosspoint/Plugin-Hosts.json"}) {
+        "/.crosspoint/plugin-hosts.json", "/.crosspoint/Plugin-Hosts.json",
+        // The rename note, which the next boot acts on.
+        "/.crosspoint/renaming"}) {
     EXPECT_EQ(pluginFile(dir, name, refusedLikeTheWebServer), "") << name;
   }
   // The check is asked about the resolved absolute path, not the name as written.

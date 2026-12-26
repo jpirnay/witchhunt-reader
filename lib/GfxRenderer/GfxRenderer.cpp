@@ -98,21 +98,12 @@ bool GfxRenderer::releaseFontCaches() {
   return true;
 }
 
-void GfxRenderer::dropFontMetadata() const {
+void GfxRenderer::releaseFontKernClasses() const {
   for (auto& [id, font] : sdCardFonts_) {
-    font->unloadMetadata();
-  }
-}
-
-bool GfxRenderer::restoreFontMetadata() const {
-  bool ok = true;
-  for (auto& [id, font] : sdCardFonts_) {
-    if (!font->reloadMetadata()) {
-      LOG_ERR("GFX", "Failed to reload metadata for font %d", id);
-      ok = false;
+    if (const size_t bytes = font->releaseKernClasses()) {
+      LOG_DBG("GFX", "Font %d: %u bytes of kern classes freed", id, static_cast<unsigned>(bytes));
     }
   }
-  return ok;
 }
 
 void GfxRenderer::begin() {

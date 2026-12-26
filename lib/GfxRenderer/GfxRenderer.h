@@ -118,7 +118,7 @@ class GfxRenderer {
   // inside the SdCardFont objects. Same pragmatic compromise as fontCacheManager_.
   mutable std::map<int, SdCardFont*> sdCardFonts_;
   // Scaled alias IDs (SdCardFontManager::ensureSizeAlias) and the SdCardFont behind each. Kept
-  // apart from sdCardFonts_ on purpose: the per-font maintenance loops (metadata drop/restore,
+  // apart from sdCardFonts_ on purpose: the per-font maintenance loops (kern class release,
   // cache clear, stats) walk sdCardFonts_ and must visit a font ONCE, while the per-ID lookups
   // (ensureFontReady, the prewarm scan) go through sdCardFontFor() and see both.
   mutable std::map<int, SdCardFont*> sdCardFontAliases_;
@@ -404,13 +404,9 @@ class GfxRenderer {
   // No-op when no SD font is active.
   void clearFontAccumulation() const;
 
-  // Phase lifecycle: drop layout-phase metadata to free heap before createSectionFile().
-  // No-op when no SD font is active or font is mmap'd (metadata is always accessible).
-  void dropFontMetadata() const;
-
-  // Restore layout-phase metadata after createSectionFile().
-  // Returns true if all fonts reloaded successfully (always true for mmap fonts).
-  bool restoreFontMetadata() const;
+  // Free the card font's kern classes ahead of a section build, which measures but does not kern
+  // (SdCardFont::releaseKernClasses). The next page draw reads them again: nothing to restore.
+  void releaseFontKernClasses() const;
 
   // Orientation control (affects logical width/height and coordinate transforms)
   void setOrientation(const Orientation o) {

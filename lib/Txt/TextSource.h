@@ -51,9 +51,35 @@ struct TextScanResult {
   const char* language = "";  // ScriptCount::language()
   uint32_t spines = 0;
   uint32_t badSequences = 0;  // what was not UTF-8: many in a file of another encoding
-  uint32_t nulBytes = 0;
+  uint32_t textBytes = 0;     // up to the end of the last text, or of the last NUL where there is no text
+  uint32_t nulBytes = 0;      // in those
   bool utf16Bom = false;
   uint8_t formatByte = 0;  // what the writer has to know of the whole file, in the format's own terms; kept on the card
+};
+
+// Keeps textBytes and nulBytes, good at any time. What follows the last text is held back: a download that broke off
+// can be padded with megabytes of NUL, which say nothing of the text before them.
+class TextExtent {
+ public:
+  // `end`: the offset after the character.
+  void onNul(TextScanResult& result, const uint32_t end) {
+    if (hasText_) {
+      held_++;
+      return;
+    }
+    result.nulBytes++;
+    result.textBytes = end;
+  }
+  void onText(TextScanResult& result, const uint32_t end) {
+    hasText_ = true;
+    result.nulBytes += held_;
+    result.textBytes = end;
+    held_ = 0;
+  }
+
+ private:
+  uint32_t held_ = 0;
+  bool hasText_ = false;
 };
 
 // The bytes go in as they are read, in chunks of any size; what is found goes to the format's TextScanSink.

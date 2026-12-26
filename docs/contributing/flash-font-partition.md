@@ -114,7 +114,7 @@ Both paths produce an `SdCardFont` in the same usable state. The difference is w
 
 The glyph records are read in place as `EpdGlyph`. That is safe because the record is 16 bytes and an interval 12, so every style's glyph section stays 4-byte aligned; a change to the `.cpfont` record size has to keep that or read records with `memcpy`.
 
-`unloadMetadata()` and `reloadMetadata()` are no-ops for a mapped font: the heap copies are small and the rest is in flash.
+`releaseKernClasses()` does nothing for a mapped font: its kern classes are read from flash and cost no heap.
 
 ## Kern matrix access: mmap vs SD
 

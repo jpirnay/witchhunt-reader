@@ -1,7 +1,6 @@
 // SdCardFont shares a style's interval table with an earlier style when the two are
 // byte-identical, instead of allocating a copy per style. These tests pin the ownership rules
-// that make that safe: only the owner frees, a borrower survives unloadMetadata() and is
-// re-pointed by reloadMetadata(), and a same-sized but different table is never shared.
+// that make that safe: only the owner frees, and a same-sized but different table is never shared.
 // Run under the ASan build to catch a double free or a stale borrowed pointer.
 
 #include <gtest/gtest.h>
@@ -133,29 +132,13 @@ TEST(SdFontIntervals, LoadSharesIdenticalTablesOnly) {
   EXPECT_EQ(missesForA(font, 3), 1);
 }
 
-TEST(SdFontIntervals, UnloadReloadRepointsBorrowers) {
+TEST(SdFontIntervals, LoadingAgainFreesASharedTableOnce) {
   const std::string path = writeTemp(buildFont(kMixed));
   SdCardFont font;
   ASSERT_TRUE(font.load(path.c_str()));
-  for (int round = 0; round < 3; round++) {
-    font.clearCache();
-    font.unloadMetadata();
-    Counting c;
-    ASSERT_TRUE(font.reloadMetadata());
-    EXPECT_EQ(tableAllocs, 2) << "round " << round;
-  }
-  font.clearCache();
+  // load() starts with freeAll(): three styles point at one table there.
+  ASSERT_TRUE(font.load(path.c_str()));
   for (uint8_t s = 0; s < 3; s++) EXPECT_EQ(missesForA(font, s), 0) << "style " << int(s);
-  EXPECT_EQ(missesForA(font, 3), 1);
-}
-
-TEST(SdFontIntervals, ReloadIntoAnotherFontFreesCleanly) {
-  const std::string path = writeTemp(buildFont(kMixed));
-  SdCardFont font;
-  ASSERT_TRUE(font.load(path.c_str()));
-  font.unloadMetadata();
-  // load() starts with freeAll() over a font whose borrowers hold no table: must not free twice.
-  ASSERT_TRUE(font.load(path.c_str()));
 }
 
 TEST(SdFontIntervals, MmapSharesIdenticalTablesOnly) {
@@ -218,18 +201,6 @@ TEST(SdFontIntervals, CoverageIsAnsweredWithoutTheFile) {
   EXPECT_TRUE(regular.hasGlyph(0xFFFD));
   EXPECT_FALSE(font.getEpdFont(3)->hasGlyph('A'));          // bold italic has a table of its own
   EXPECT_FALSE(static_cast<bool>(regular.findGlyph('A')));  // the glyph itself does need the file
-}
-
-// While the table is out of memory the font cannot tell what it has. "No" would have layout take the character from
-// it, for good: the layout is kept in the book's cache.
-TEST(SdFontIntervals, AFontWithoutItsTablesDisownsNoCharacter) {
-  const std::string path = writeTemp(buildFont(kMixed));
-  SdCardFont font;
-  ASSERT_TRUE(font.load(path.c_str()));
-  font.unloadMetadata();
-  EXPECT_TRUE(font.getEpdFont(0)->hasGlyph(0x3042));
-  ASSERT_TRUE(font.reloadMetadata());
-  EXPECT_FALSE(font.getEpdFont(0)->hasGlyph(0x3042));
 }
 
 TEST(SdFontIntervals, AllDifferentSharesNothing) {

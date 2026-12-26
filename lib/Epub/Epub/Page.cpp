@@ -141,17 +141,14 @@ std::unique_ptr<PageHR> PageHR::deserialize(serialization::BufferedFileReader& i
   return std::unique_ptr<PageHR>(new PageHR(xPos, yPos, width));
 }
 
-namespace {
-// A cell's lines from (x, lineY) down, drawn when `draw`; returns where its graphic goes, below them.
-int layOutCellLines(GfxRenderer& renderer, const TableCell& cell, const int fontId, const int x, int lineY,
-                    const int lineHeight, const bool draw) {
+int PageTableFragment::layOutCellLines(GfxRenderer& renderer, const TableCell& cell, const int fontId, const int x,
+                                       int lineY, const bool draw) const {
   for (const auto& line : cell.lines) {
     if (draw) line->render(renderer, fontId, x, lineY);
     lineY += lineHeight + line->annotationBand(renderer, fontId);
   }
   return lineY;
 }
-}  // namespace
 
 namespace {
 // One edge of a box as strips along its side: `length` long from (x, y), `side.width` deep inward. Ported from
@@ -277,7 +274,6 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
 
   // Rows: text content + separators. Column separators are drawn per row rather than as full-height
   // lines, because a colspan cell has no internal boundaries to draw.
-  const int lineHeight = renderer.getLineHeight(fontId);  // constant for this render; hoist out of the cell loops
   int rowY = drawY;
   for (size_t r = 0; r < rows.size(); r++) {
     const TableRow& row = rows[r];
@@ -288,7 +284,7 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
       if (col >= columnCount) break;
       const uint8_t span = std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col);
       const int imageY = layOutCellLines(renderer, cell, fontId, colX[col] + TABLE_CELL_PADDING,
-                                         rowY + TABLE_CELL_PADDING, lineHeight, /*draw=*/true);
+                                         rowY + TABLE_CELL_PADDING, /*draw=*/true);
       // In-cell graphic, drawn below the cell text. Always 1-bit (BW) thumbnails:
       // the decode/cache machinery lives in ImageBlock; the BW cache is built during
       // the warm pass and simply blitted here (and again in grayscale strip passes).
@@ -314,7 +310,6 @@ void PageTableFragment::renderImagesGray8(GfxRenderer& renderer, const int fontI
                                           uint8_t* canvas, const uint16_t stride, Gray8Pictures& count) const {
   if (!HalDisplay::kMayLendGray8Canvas) return;  // no canvas in this build
   const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(xPos + xOffset);
-  const int lineHeight = renderer.getLineHeight(fontId);
   int rowY = yPos + yOffset;
   for (const TableRow& row : rows) {
     uint8_t col = 0;
@@ -322,8 +317,7 @@ void PageTableFragment::renderImagesGray8(GfxRenderer& renderer, const int fontI
       if (col >= columnCount) break;
       if (cell.image) {
         const int x = colX[col] + TABLE_CELL_PADDING;
-        const int imageY =
-            layOutCellLines(renderer, cell, fontId, x, rowY + TABLE_CELL_PADDING, lineHeight, /*draw=*/false);
+        const int imageY = layOutCellLines(renderer, cell, fontId, x, rowY + TABLE_CELL_PADDING, /*draw=*/false);
         count.offered++;
         if (cell.image->renderGray8(renderer, x, imageY, canvas, stride)) count.inGray++;
       }
@@ -389,6 +383,7 @@ bool PageTableFragment::serialize(serialization::BufferedFileWriter& out) {
   out.writePod(columnCount);
   out.writePod(totalWidth);
   out.writePod(totalHeight);
+  out.writePod(lineHeight);
   out.writePod(hasBorder);
   for (uint8_t c = 0; c < columnCount; c++) out.writePod(columnWidths[c]);
   const uint16_t rowCount = static_cast<uint16_t>(rows.size());
@@ -421,10 +416,11 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(serialization:
   in.readPod(yPos);
 
   uint8_t columnCount;
-  uint16_t totalWidth, totalHeight;
+  uint16_t totalWidth, totalHeight, lineHeight;
   in.readPod(columnCount);
   in.readPod(totalWidth);
   in.readPod(totalHeight);
+  in.readPod(lineHeight);
 
   if (columnCount == 0 || columnCount > MAX_TABLE_COLS) {
     LOG_ERR("PGE", "TableFragment: invalid columnCount %u", columnCount);
@@ -503,7 +499,7 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(serialization:
   }
 
   return std::unique_ptr<PageTableFragment>(new PageTableFragment(columnCount, columnWidths, totalWidth, totalHeight,
-                                                                  std::move(rows), xPos, yPos, hasBorder));
+                                                                  lineHeight, std::move(rows), xPos, yPos, hasBorder));
 }
 
 void Page::render(GfxRenderer& renderer, const int fontId, const int xOffsetIn, const int yOffsetIn,

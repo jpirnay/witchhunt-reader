@@ -55,6 +55,13 @@ struct EpubNavigationTarget {
   // kNoOffset: not saved, the record is older or the position is not the reader's own.
   static constexpr uint32_t kNoOffset = UINT32_MAX;
   uint32_t restoreOffset = kNoOffset;
+  // Kind::VisibleOffset: pages with nothing but pictures start at the offset of the text after them, and the lookup
+  // answers the last page that starts there, the one with that text. This is which of the pages before it is meant.
+  struct PicturePage {
+    int number = -1;  // 0 the first; -1 none of them, the page with the text
+    int of = 0;       // how many there are; 0 not known, in a build that has not come to that text
+  };
+  PicturePage picture;
   // Kind::Anchor from a followed link that pushed a Back entry: where it lands is checked once
   // against the Back stack (settleFollowedLink). Any other navigation assigns a new target, which
   // clears it.
@@ -167,6 +174,21 @@ struct EpubNavigationTarget {
     t.cachedPageCount = cachedPageCount;
     return t;
   }
+
+  // Kind::VisibleOffset: its page in `section`, finished or being laid out. nullopt until a build has come to it.
+  [[nodiscard]] std::optional<int> placeIn(const Section& section) const;
+
+  // Where a target of Kind::VisibleOffset landed: the place in the text for as long as that page is not turned.
+  struct TextPlace {
+    uint32_t offset = 0;
+    PicturePage picture;
+  };
+  // This target once the chapter in `shown`, finished or still being laid out, is given up for another layout of it
+  // (an orientation, a font, a status bar of another height): the place the reader is at. `landed` is what they landed
+  // on and have not turned from, `pageStart` where the page shown starts in the text; each if known.
+  [[nodiscard]] EpubNavigationTarget acrossRelayout(const Section& shown, int spineIndex,
+                                                    const std::optional<TextPlace>& landed,
+                                                    std::optional<uint32_t> pageStart) const;
 
   // The text a target waits for while its chapter is being laid out, with the page that text was on last: what
   // progress.bin says of a book left meanwhile. The page is of the layout given up, and the next open would go by its

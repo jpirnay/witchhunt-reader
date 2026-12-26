@@ -409,7 +409,24 @@ TEST(TxtScan, Utf16IsToldByItsMark) {
   EXPECT_FALSE(scan("\xEF\xBB\xBF"
                     "1")
                    .result.utf16Bom);
-  EXPECT_EQ(scan(std::string("a\0b\0", 4)).result.nulBytes, 2U);
+  EXPECT_EQ(scan(std::string("a\0b\0c", 5)).result.nulBytes, 2U);
+}
+
+// A download that broke off can end in them. They say nothing about the text before.
+TEST(TxtScan, NulsAfterTheLastTextAreNotCounted) {
+  const std::string padding(5000, '\0');
+  EXPECT_EQ(scan("Rain.\n" + padding).result.nulBytes, 0U);
+  EXPECT_EQ(scan("Rain.\n" + padding + "\n \n" + padding).result.nulBytes, 0U);
+  EXPECT_EQ(scan("Rain.\n" + padding + "Snow.\n" + padding).result.nulBytes, 5000U);
+  EXPECT_EQ(scan(padding + "\n").result.nulBytes, 5000U) << "no text at all";
+}
+
+// What the bad bytes are measured against: with the padding in it, a text in another encoding would pass.
+TEST(TxtScan, TheTextEndsBeforeThePadding) {
+  const std::string padding(5000, '\0');
+  EXPECT_EQ(scan("Rain.\n" + padding + "\n \n").result.textBytes, 5U);
+  EXPECT_EQ(scan(padding + "Rain." + padding).result.textBytes, 5005U);
+  EXPECT_EQ(scan(padding + "\n").result.textBytes, 5000U) << "no text at all";
 }
 
 TEST(TxtScan, TheSinkStopsIt) {
