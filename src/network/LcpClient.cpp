@@ -87,7 +87,13 @@ Unlock unlock(const std::string& license, const std::string& userKeyHex, const s
       if (result != Unlock::OK) break;
     }
     std::string response;
-    const int status = postJson(lcp::UNLOCK_URL, lcp::unlockRequest(deviceId, userKeyHex, license), response);
+    const std::string request = lcp::unlockRequest(deviceId, userKeyHex, license);
+    if (request.empty()) {
+      LOG_ERR("LCP", "No memory to send a license of %u bytes", static_cast<unsigned>(license.size()));
+      result = Unlock::FAILED;
+      break;
+    }
+    const int status = postJson(lcp::UNLOCK_URL, request, response);
     if (status == lcp::STATUS_UNKNOWN_DEVICE && attempt == 0) {
       LOG_INF("LCP", "The service does not know this reader: enrolling again");
       LcpStore::forgetEnrollment();

@@ -32,6 +32,7 @@ target_include_directories(LcpLoanTest PRIVATE
   ${REPO_ROOT}/lib/BssMutex
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
 )
 
 target_link_libraries(LcpLoanTest PRIVATE
