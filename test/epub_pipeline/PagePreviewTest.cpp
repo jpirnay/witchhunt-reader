@@ -335,13 +335,15 @@ Place placeOf(const std::string& html, const uint32_t offset,
   const fs::path file = fs::temp_directory_path() / ("page_preview_" + std::to_string(getpid()) + ".xhtml");
   std::ofstream(file, std::ios::binary) << html;
   Place place;
-  PagePreviewFinder finder;
-  if (finder.begin(file.string(), offset, starts, from)) {
-    place.found = finder.step(0) == PagePreviewFinder::Step::Found;
+  {
+    PagePreviewFinder finder;  // closes the file, which Windows does not delete open
+    if (finder.begin(file.string(), offset, starts, from)) {
+      place.found = finder.step(0) == PagePreviewFinder::Step::Found;
+    }
+    if (place.found) place.preview = finder.found();
   }
   fs::remove(file);
   if (!place.found) return place;
-  place.preview = finder.found();
   place.rest = html.substr(place.preview.begin);
   for (int i = 0; i < place.preview.tagCount; ++i) {
     const uint32_t tag = place.preview.tags[i].begin;
@@ -795,11 +797,13 @@ TEST(PagePreviewFinder, ReadsALongChapterInSteps) {
   const fs::path file = fs::temp_directory_path() / ("page_preview_steps_" + std::to_string(getpid()) + ".xhtml");
   std::ofstream(file, std::ios::binary) << html;
   const host_clock::Ticking ticking;
-  PagePreviewFinder finder;
-  ASSERT_TRUE(finder.begin(file.string(), 48000, PagePreviewFinder::Starts::Text));
   int steps = 1;
-  while (finder.step(1) == PagePreviewFinder::Step::More) ++steps;
+  {
+    PagePreviewFinder finder;  // closes the file, which Windows does not delete open
+    ASSERT_TRUE(finder.begin(file.string(), 48000, PagePreviewFinder::Starts::Text));
+    while (finder.step(1) == PagePreviewFinder::Step::More) ++steps;
+    EXPECT_EQ(html.find("<p>last"), finder.found().begin);
+  }
   fs::remove(file);
   EXPECT_GT(steps, 1);
-  EXPECT_EQ(html.find("<p>last"), finder.found().begin);
 }
