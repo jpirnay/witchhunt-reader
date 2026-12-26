@@ -365,8 +365,32 @@ TEST(RegistryManyFamilies, EachNamedFamilyIsVisitedOnceWithItsFiles) {
   for (uint8_t i = 0; i < registry.nameCount(); ++i) EXPECT_EQ(registry.name(i), visited.names[i]);
 }
 
+// The names read in a book with an outline font hold every family; the list read later in Settings lacks one that is
+// too large for the font area. The font picker showed each row after it in its neighbour's font.
+TEST(RegistryOnDemand, AFamilyTheListLacksShiftsNoOther) {
+  const Card card;
+  fill(card);
+  SdCardFontRegistry registry(card.roots, 3);
+  registry.setTtfFits([](const uint32_t*, const uint32_t*, uint8_t) { return true; });
+  ASSERT_EQ(5, registry.nameCount());
+  registry.setTtfFits([](const uint32_t*, const uint32_t*, uint8_t) { return false; });
+  ASSERT_EQ(4, registry.getFamilyCount());
+  for (uint8_t i = 0; i < registry.nameCount(); ++i) {
+    const std::string name = registry.name(i);
+    const SdCardFontFamilyInfo* const family = registry.findFamily(name);
+    if (name == "Literata") {
+      EXPECT_EQ(nullptr, family);
+    } else {
+      ASSERT_NE(nullptr, family) << name;
+      EXPECT_EQ(name, family->name);
+    }
+  }
+  EXPECT_NE(registry.getFamilies()[1].name, registry.name(1)) << "the place in the list says nothing";
+  EXPECT_FALSE(registry.wholeList());
+}
+
 // The list with the families' files takes about 0.5 KB each. It stops where the heap gets low, and stays the start of
-// the names, by which the font picker finds a row's family.
+// the names.
 TEST(RegistryManyFamilies, TheListStopsBeforeTheHeapEnds) {
   const Card card;
   fillWithFamilies(card, 120);

@@ -53,7 +53,8 @@ static_assert(sizeof(SdCardFontFamilyInfo) == sizeof(std::string) + sizeof(std::
 // A card can hold more families than the reader can: somebody copies a whole collection. Every read goes through the
 // folders one family at a time and keeps the first MAX_SD_FAMILIES names in alphabetical order (name(), what the menus
 // and settings offer) and, when the list is asked for, the records with their files as far as the heap has room. The
-// list is always the start of the names, so an index means the same in both.
+// list follows the same order, but an index is not the same in both: read at another time than the names it can lack
+// one of them, so a name's family is asked for by the name (findFamily()).
 class SdCardFontRegistry {
  public:
   static constexpr int MAX_SD_FAMILIES = 128;

@@ -50,6 +50,8 @@ class FontSelectionActivity final : public UiListActivity {
   void updatePreviewFont(int index);
   void updatePreviewFontLocked(int index);
   int previewOptionIndex(int index) const;
+  // The card's family behind a font option, null for a built-in font and for a family the list does not hold.
+  const SdCardFontFamilyInfo* familyOfOption(int optionIndex) const;
   uint8_t selectedFontSize() const;
   // Decide how the next render draws this family: from a cached strip when one
   // matches, otherwise by loading the font. Returns the font id to draw with,

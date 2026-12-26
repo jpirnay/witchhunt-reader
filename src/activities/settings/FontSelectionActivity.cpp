@@ -108,6 +108,15 @@ void FontSelectionActivity::updatePreviewFont(const int index) {
   updatePreviewFontLocked(index);
 }
 
+// By the name the row shows, not by its place: the list is read later than the names, and one that lacks a family of
+// theirs (too large for the font area now, or not readable just then) gave every row after it its neighbour's font.
+const SdCardFontFamilyInfo* FontSelectionActivity::familyOfOption(const int optionIndex) const {
+  const SdCardFontRegistry& registry = sdFontSystem.registry();
+  const int index = optionIndex - CrossPointSettings::BUILTIN_FONT_COUNT;
+  if (index < 0 || index >= registry.nameCount()) return nullptr;
+  return registry.findFamily(registry.name(static_cast<uint8_t>(index)));
+}
+
 bool FontSelectionActivity::previewKey(FontPreviewCache::Key& key) const {
   if (previewFamily.empty() || previewW <= 0 || previewH <= 0) return false;
   key.familyName = previewFamily.c_str();
@@ -186,10 +195,8 @@ void FontSelectionActivity::updatePreviewFontLocked(const int index) {
     previewFontId =
         CrossPointSettings::getBuiltinReaderFontIdForPoints(static_cast<uint8_t>(optionIndex), selectedFontSize());
   } else {
-    const auto& families = sdFontSystem.registry().getFamilies();
-    const size_t familyIndex = static_cast<size_t>(optionIndex - CrossPointSettings::BUILTIN_FONT_COUNT);
-    if (familyIndex < families.size()) {
-      previewFontId = prepareSdPreview(families[familyIndex]);
+    if (const SdCardFontFamilyInfo* const family = familyOfOption(optionIndex)) {
+      previewFontId = prepareSdPreview(*family);
     } else {
       previewFamily.clear();
     }
@@ -279,8 +286,8 @@ void FontSelectionActivity::handlePreviewStrip() {
 }
 
 void FontSelectionActivity::scanForMissingPreviews() {
-  const auto& families = sdFontSystem.registry().getFamilies();
-  if (families.empty() || previewW <= 0 || previewH <= 0) return;
+  const size_t families = sdFontSystem.registry().getFamilies().size();
+  if (families == 0 || previewW <= 0 || previewH <= 0) return;
 
   const auto language = static_cast<uint8_t>(I18N.getLanguage());
 
@@ -288,26 +295,24 @@ void FontSelectionActivity::scanForMissingPreviews() {
   // row, so the same family can appear twice. Warming it twice would cost a
   // whole font load for nothing.
   std::vector<int> seen;
-  seen.reserve(families.size());
-  warmupQueue.reserve(families.size());
+  seen.reserve(families);
+  warmupQueue.reserve(families);
 
   for (int row = 0; row < fontCount; ++row) {
     const int optionIndex = previewOptionIndex(row);
-    if (optionIndex < CrossPointSettings::BUILTIN_FONT_COUNT) continue;  // built-ins live in flash
-    const auto familyIndex = static_cast<size_t>(optionIndex - CrossPointSettings::BUILTIN_FONT_COUNT);
-    if (familyIndex >= families.size()) continue;
+    const SdCardFontFamilyInfo* const family = familyOfOption(optionIndex);
+    if (!family) continue;  // a built-in one, in flash, or one the list lacks
     if (std::find(seen.begin(), seen.end(), optionIndex) != seen.end()) continue;
     seen.push_back(optionIndex);
 
-    const auto& family = families[familyIndex];
     // Per family: each draws the selected size snapped to its own list, and that is the size
     // prepareSdPreview() keys the preview on.
-    const uint8_t targetPt = sdFontSystem.sizeListFor(family.name.c_str()).snap(selectedFontSize());
-    const SdCardFontFileInfo* file = family.pickClosestSize(targetPt);
+    const uint8_t targetPt = sdFontSystem.sizeListFor(family->name.c_str()).snap(selectedFontSize());
+    const SdCardFontFileInfo* file = family->pickClosestSize(targetPt);
     if (!file) continue;
 
     FontPreviewCache::Key key;
-    key.familyName = family.name.c_str();
+    key.familyName = family->name.c_str();
     key.sourceSize = file->fileBytes;
     key.width = static_cast<uint16_t>(previewW);
     key.height = static_cast<uint16_t>(previewH);
