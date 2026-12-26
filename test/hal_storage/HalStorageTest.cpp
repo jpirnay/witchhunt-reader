@@ -74,7 +74,7 @@ class RamCard final : public FsBlockDeviceInterface {
 
   bool isBusy() override { return false; }
   bool readSector(const Sector_t sector, uint8_t* dst) override {
-    if (sector >= sectors_ || failReads) return false;
+    if (sector >= sectors_ || failReads || sector == badSector) return false;
     ++reads_;
     const auto it = data_.find(sector);
     if (it == data_.end()) {
@@ -93,6 +93,15 @@ class RamCard final : public FsBlockDeviceInterface {
   Sector_t sectorCount() override { return sectors_; }
   size_t reads() const { return reads_; }  // sectors read from the card so far
   bool failReads = false;                  // every read answers with an error
+  static constexpr Sector_t kNone = static_cast<Sector_t>(-1);
+  Sector_t badSector = kNone;  // one that can never be read again
+  // The sector that begins with `text`.
+  Sector_t sectorHolding(const std::string& text) const {
+    for (const auto& [sector, bytes] : data_) {
+      if (memcmp(bytes.data(), text.data(), text.size()) == 0) return sector;
+    }
+    return kNone;
+  }
 
   using Sector = std::array<uint8_t, 512>;
   bool logWrites = false;  // keep every sector written from here on, in order
@@ -236,7 +245,46 @@ TEST_F(HalStorageTest, ASavedFileThatIsThereIsLeftAsItIs) {
 TEST_F(HalStorageTest, ASavedFileNeverWrittenIsMissing) {
   ASSERT_TRUE(vol_.mkdir("/.crosspoint"));
   EXPECT_FALSE(Storage.savedFileExists("/.crosspoint/settings.json"));
+  EXPECT_EQ(Storage.lookUpSaved("/.crosspoint/settings.json"), HalStorage::Found::No);
   EXPECT_EQ(contents("/.crosspoint/settings.json"), "<none>");
+}
+
+// A card error on the way to it, or to its .bak, is no first start.
+TEST_F(HalStorageTest, ASavedFileTheCardCannotLookForMayBeThere) {
+  ASSERT_TRUE(vol_.mkdir("/.crosspoint"));
+  put("/.crosspoint/settings.json", "kept");
+  put("/.crosspoint/wifi.json.bak", "previous");
+  put("/other.txt", "elsewhere");
+  for (const char* path : {"/.crosspoint/settings.json", "/.crosspoint/wifi.json"}) {
+    EXPECT_EQ(contents("/other.txt"), "elsewhere");  // the sector SdFat keeps is none of the lookup's
+    card_.failReads = true;
+    EXPECT_EQ(Storage.lookUpSaved(path), HalStorage::Found::Unknown) << path;
+    EXPECT_FALSE(Storage.savedFileExists(path));
+    card_.failReads = false;
+    EXPECT_EQ(Storage.lookUpSaved(path), HalStorage::Found::Yes) << path;
+  }
+  EXPECT_EQ(contents("/.crosspoint/settings.json"), "kept");
+  EXPECT_EQ(contents("/.crosspoint/wifi.json"), "previous");
+}
+
+// readFile(): the whole file or nothing. A part of one parses as corrupt, or as valid.
+TEST_F(HalStorageTest, AWholeFileThatCannotBeHadComesBackEmpty) {
+  const std::string text = std::string(700, 'a') + std::string(700, 'b');
+  put("/whole.json", text);
+  put("/old.json.bak", "previous");
+  EXPECT_EQ(std::string(Storage.readFile("/whole.json").c_str()), text);
+  EXPECT_STREQ(Storage.readFile("/old.json").c_str(), "previous");
+  EXPECT_STREQ(Storage.readFile("/none.json").c_str(), "");
+
+  card_.badSector = card_.sectorHolding(text.substr(512, 512));
+  ASSERT_NE(card_.badSector, RamCard::kNone);
+  EXPECT_STREQ(Storage.readFile("/whole.json").c_str(), "");
+  card_.badSector = RamCard::kNone;
+
+  String::growLimit() = 1000;
+  EXPECT_STREQ(Storage.readFile("/whole.json").c_str(), "");
+  String::growLimit() = static_cast<size_t>(-1);
+  EXPECT_EQ(std::string(Storage.readFile("/whole.json").c_str()), text);
 }
 
 TEST_F(HalStorageTest, AFailedOpenTakesNoHeapAndMayBeClosed) {
@@ -492,6 +540,9 @@ TEST_F(CacheCipherStorageTest, TheWholeFileHelpersGoThroughTheCipher) {
   ASSERT_TRUE(Storage.writeFile(path, String("0123456789abcdef")));
   EXPECT_EQ(contents(path).find("0123456789"), std::string::npos);
   EXPECT_STREQ(Storage.readFile(path).c_str(), "0123456789abcdef");
+  String::growLimit() = 10;  // no room for it: nothing, not a text with a hole
+  EXPECT_STREQ(Storage.readFile(path).c_str(), "");
+  String::growLimit() = static_cast<size_t>(-1);
   char buffer[8];
   EXPECT_EQ(Storage.readFileToBuffer(path, buffer, sizeof(buffer)), 7u);
   EXPECT_STREQ(buffer, "0123456");
