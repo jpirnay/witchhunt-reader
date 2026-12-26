@@ -1,4 +1,5 @@
 #include <DeviceSecret.h>
+#include <HalStorage.h>
 #include <gtest/gtest.h>
 #include <nvs.h>
 #include <openssl/evp.h>
