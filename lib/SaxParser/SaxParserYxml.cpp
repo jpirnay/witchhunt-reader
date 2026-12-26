@@ -4,6 +4,7 @@
 #include <new>
 #include <type_traits>
 
+#include "SaxParser/HtmlEntities.h"
 #include "SaxParser/SaxParser.h"
 #include "yxml.h"
 
@@ -120,9 +121,7 @@ struct SaxParserImpl {
   // limits were hit (and silently truncated) over the lifetime of the parse.
   uint32_t truncFlags = 0;
 
-  // Entity pre-processor: buffers '&' + name chars until ';' is seen, then
-  // either passes the sequence through to yxml (XML built-ins / numeric refs)
-  // or routes it to defaultCb (HTML named entities like &nbsp;).
+  // Holds back an '&' and the name behind it until ';' or a byte that is in no name: see takeReference in feed().
   // Longest standard HTML entity name is ~8 chars; 24 bytes covers all cases.
   char entityBuf[24];
   int entityLen = 0;  // 0 = not accumulating
@@ -442,6 +441,52 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
   auto feedByte = [&](unsigned char c) -> bool { return dispatchToken(yxml_parse(&impl->x, static_cast<int>(c))); };
 
   // ---------------------------------------------------------------------------
+  // References
+  //
+  // XHTML names characters that only its DTD defines (&nbsp;, &eacute;). yxml reads no DTD: it knows numbers and the
+  // five names of XML, and ends the parse at any other. It ends it as well at an '&' that begins no reference at all,
+  // as in "AT&T" or href="a?b=1&c=2", which every browser shows as it is written.
+  //
+  // So nothing but what yxml knows is given to it as a reference. entityBuf holds a `whole` one ("&nbsp;"), or an '&'
+  // with the letters behind it. In text a named one goes to defaultCb, whose owner knows what it means there. In an
+  // attribute's value, and for the parsers without a defaultCb (contents, OPF, OPDS), its character is put in its
+  // place. What nobody knows stays as it is written.
+  // ---------------------------------------------------------------------------
+  auto takeReference = [&](const bool whole) -> bool {
+    const char* const ref = impl->entityBuf;
+    const auto feedText = [&](const char* s) -> bool {
+      for (; *s != '\0' && !stopped_; ++s) {
+        if (!feedByte(static_cast<unsigned char>(*s))) return false;
+      }
+      return true;
+    };
+    const bool knownToYxml = ref[1] == '#' || strcmp(ref, "&amp;") == 0 || strcmp(ref, "&lt;") == 0 ||
+                             strcmp(ref, "&gt;") == 0 || strcmp(ref, "&quot;") == 0 || strcmp(ref, "&apos;") == 0;
+    const yxml_place_t place = yxml_place(&impl->x);
+    const uint64_t sourceBytes = impl->x.total + strlen(ref);
+    bool ok = true;
+    if (place == YXML_INLITERAL || (whole && knownToYxml)) {
+      ok = feedText(ref);
+    } else if (place == YXML_INMARKUP) {
+      // Around the root or between attributes: it means nothing, and what follows is good.
+      if (!whole) ok = feedText(ref);
+    } else if (whole && place == YXML_INCONTENT && impl->defaultCb) {
+      // The start of the element and the text before it come first.
+      if (impl->inOpeningTag) {
+        impl->byteOffset = static_cast<uint32_t>(impl->x.total);
+        fireStart(impl);
+      }
+      flushChar(impl);
+      impl->defaultCb(impl->userData, ref, impl->entityLen);
+    } else {
+      const char* const value = whole ? lookupHtmlEntity(ref, static_cast<size_t>(impl->entityLen)) : nullptr;
+      ok = value ? feedText(value) : feedText("&amp;") && feedText(ref + 1);
+    }
+    impl->x.total = sourceBytes;  // byteOffset() counts the document's bytes, not those given for them
+    return ok;
+  };
+
+  // ---------------------------------------------------------------------------
   // HTML void-element pre-processor
   //
   // Real-world EPUB/OPDS/XHTML content frequently contains HTML-style void
@@ -700,70 +745,24 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     if (!tagScanByte(c)) return false;
     if (stopped_) break;
 
-    // ---------------------------------------------------------------------------
-    // HTML entity pre-processor
-    //
-    // XHTML files frequently contain HTML named entities (e.g. &nbsp;) that are
-    // defined in the XHTML DTD but are not XML built-ins. yxml does not load
-    // external DTDs, so it returns YXML_EREF for these and aborts the parse.
-    //
-    // We intercept &name; sequences before yxml sees them:
-    //   - XML built-ins (&amp; &lt; &gt; &quot; &apos;) and numeric refs
-    //     (&#N; &#xN;) pass straight through to yxml unchanged.
-    //   - All other named entities are routed to defaultCb (same contract as
-    //     expat's DefaultHandlerExpand), which lets ChapterHtmlSlimParser resolve
-    //     them via lookupHtmlEntity(). yxml never sees these bytes.
-    //   - If no defaultCb is registered the bytes pass to yxml → YXML_EREF →
-    //     error, preserving the pre-existing behaviour for non-HTML parsers.
-    // ---------------------------------------------------------------------------
+    // A reference is held back until it is whole, or shows that it is none: see takeReference.
     if (impl->entityLen > 0) {
       const bool isNameChar = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '#' ||
                               c == '_' || c == ':';
-      if (c == ';') {
-        if (impl->entityLen < (int)sizeof(impl->entityBuf) - 1) {
-          impl->entityBuf[impl->entityLen++] = ';';
-          impl->entityBuf[impl->entityLen] = '\0';
-        }
-        // Numeric refs and the five XML built-ins pass through to yxml.
-        const bool isXmlBuiltin = (impl->entityLen > 1 && impl->entityBuf[1] == '#') ||
-                                  strcmp(impl->entityBuf, "&amp;") == 0 || strcmp(impl->entityBuf, "&lt;") == 0 ||
-                                  strcmp(impl->entityBuf, "&gt;") == 0 || strcmp(impl->entityBuf, "&quot;") == 0 ||
-                                  strcmp(impl->entityBuf, "&apos;") == 0;
-        if (isXmlBuiltin) {
-          for (int j = 0; j < impl->entityLen && !stopped_; ++j) {
-            if (!feedByte((unsigned char)impl->entityBuf[j])) return false;
-          }
-        } else if (impl->defaultCb) {
-          // Route to defaultCb — mirrors expat's DefaultHandlerExpand behaviour.
-          // Fire any pending element start and flush char data first so that the
-          // entity expansion arrives in the correct document order.
-          if (impl->inOpeningTag) {
-            impl->byteOffset = static_cast<uint32_t>(impl->x.total);
-            fireStart(impl);
-          }
-          flushChar(impl);
-          impl->defaultCb(impl->userData, impl->entityBuf, impl->entityLen);
-        } else {
-          // No resolver: pass to yxml, which will return YXML_EREF → error.
-          for (int j = 0; j < impl->entityLen && !stopped_; ++j) {
-            if (!feedByte((unsigned char)impl->entityBuf[j])) return false;
-          }
-        }
-        impl->entityLen = 0;
-        continue;
-      } else if (isNameChar && impl->entityLen < (int)sizeof(impl->entityBuf) - 2) {
+      if (isNameChar && impl->entityLen < (int)sizeof(impl->entityBuf) - 2) {
         impl->entityBuf[impl->entityLen++] = c;
         continue;
-      } else {
-        // Not a valid entity sequence (invalid char or name too long): flush
-        // the buffered bytes to yxml and fall through to process c normally.
-        for (int j = 0; j < impl->entityLen && !stopped_; ++j) {
-          if (!feedByte((unsigned char)impl->entityBuf[j])) return false;
-        }
-        impl->entityLen = 0;
-        // fall through
       }
-    } else if (c == '&') {
+      const bool whole = c == ';' && impl->entityLen > 1;
+      if (whole) impl->entityBuf[impl->entityLen++] = ';';
+      impl->entityBuf[impl->entityLen] = '\0';
+      if (!takeReference(whole)) return false;
+      impl->entityLen = 0;
+      if (whole) continue;
+      if (stopped_) break;
+      // c is not part of it: read below like any other byte, or begins the next one.
+    }
+    if (c == '&') {
       impl->entityBuf[0] = '&';
       impl->entityLen = 1;
       continue;

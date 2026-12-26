@@ -73,7 +73,7 @@ class SaxParser {
 
   // Inside the start callback: where the reported element's '<' stands in the bytes given to feed(), counted from the
   // first one. Unlike byteOffset() it does not drift from the source (a repaired void tag adds a byte to what yxml
-  // counts, a named entity takes its bytes out), so the tag can be read again from there (PagePreviewFinder).
+  // counts), so the tag can be read again from there (PagePreviewFinder).
   uint32_t elementStart() const;
 
   // Delivers the text gathered so far now, rather than at the next tag or a full buffer: what the bytes fed hold is
