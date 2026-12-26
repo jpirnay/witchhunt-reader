@@ -317,6 +317,8 @@ class ChapterHtmlSlimParser final : public Print {
   // emitPage's two halves: the open boxes' frames on the page that ends, then their seats on the page that begins.
   void sliceBoxesAtPageEnd();
   void seatBoxesOnNewPage();
+  // Where the next page's content starts: 0, or under the tops of the boxes that have nothing on a page yet.
+  [[nodiscard]] int nextPageTop() const;
   // The x of a picture placed as a block, `width` wide: centred on the page, or in the innermost open box.
   [[nodiscard]] int16_t blockPictureX(int width) const;
   // Emphasis that holds to an element's end whatever the CSS inside it says: a picture's alt text in italic, the line

@@ -104,8 +104,14 @@ class GfxRenderer {
   // page element draws. Null: nothing.
   inline static void (*onFill)(int x, int y, int w, int h, int color) = nullptr;
   void drawPixel(int, int, bool = true) const {}
+  // Test seam: the rows of pixels a table's horizontal lines take, top first; its box's two are not among them.
+  mutable std::vector<int>* ruleDraws = nullptr;
   void drawLine(int, int, int, int, bool = true) const {}
-  void drawLine(int, int, int, int, int, bool) const {}
+  void drawLine(int, const int y1, int, const int y2, const int width, bool) const {
+    if (ruleDraws != nullptr && y1 == y2) {
+      for (int i = 0; i < width; ++i) ruleDraws->push_back(y1 + i);
+    }
+  }
   void drawRect(int, int, int, int, bool = true) const {}
   void drawRect(const int x, const int y, const int w, const int h, int, bool) const {
     ++rectsDrawn;

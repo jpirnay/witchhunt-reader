@@ -469,7 +469,7 @@ TEST_F(Gray8PictureFixture, APageOffersEveryPictureATableCellsToo) {
   rows[0].height = kRowHeight;
   rows[0].cells.resize(2);
   rows[0].cells[1].image = std::make_unique<ImageBlock>(path, 60, 80, "", kPngBook, "OEBPS/images/scaling_test.png");
-  page.elements.push_back(std::make_unique<PageTableFragment>(2, TableColumnWidths{100, 100}, 200, kRowHeight,
+  page.elements.push_back(std::make_unique<PageTableFragment>(2, TableColumnWidths{100, 100}, 200, kRowHeight + 2,
                                                               /*lineHeight=*/24, std::move(rows), 100, 150));
   // A picture the B/W pass drew as a placeholder: offered, and left alone.
   page.elements.push_back(std::make_unique<PageImage>(
@@ -480,8 +480,9 @@ TEST_F(Gray8PictureFixture, APageOffersEveryPictureATableCellsToo) {
   EXPECT_EQ(count.offered, 3);
   EXPECT_EQ(count.inGray, 2);
   const Box picture{10 + 5, 20 + 7, 60, 80};
-  // The cell's picture: the table's second column starts halfway across its 200 px, below the cell padding.
-  const Box cell{100 + 5 + 100 + TABLE_CELL_PADDING, 150 + 7 + TABLE_CELL_PADDING, 60, 80};
+  // The cell's picture: the table's second column starts halfway across its 200 px, below the box's line and the cell
+  // padding.
+  const Box cell{100 + 5 + 100 + TABLE_CELL_PADDING, 150 + 7 + 1 + TABLE_CELL_PADDING, 60, 80};
   EXPECT_EQ(writtenIn(picture), picture.w * picture.h);
   EXPECT_EQ(writtenIn(cell), cell.w * cell.h);
   int stray = 0;
