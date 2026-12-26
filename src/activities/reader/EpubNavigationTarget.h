@@ -140,6 +140,11 @@ struct EpubNavigationTarget {
   // while it still starts on the saved text, else from restoreOffset, else from restoreParagraph. nullopt when neither
   // says anything. The offset also sees through a new layout that happens to have the same page count.
   std::optional<int> relaidOutRestorePage(const Section& section, int spineIndex) const;
+  // For a chapter about to be laid out again while `section` still holds the layout the saved page is of: takes the
+  // text the page starts on, where the save had none (the one at each page turn: progress.bin of a book that was not
+  // left in the ordinary way). True when it did; the caller then writes it to progress.bin too, or a restart once the
+  // new layout is in place would scale the page number.
+  bool pinToText(const Section& section, int spineIndex);
   // A saved position with an offset, as a target that waits for the text rather than the page number: the one a build
   // of its chapter needs, since it draws a Page target as soon as a page of that number exists, and that number
   // belongs to the old layout. The page stays as the fallback.

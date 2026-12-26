@@ -499,7 +499,9 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   with its status bits. When the reader opens such a chapter from its cache, `buildSection()` builds it again, once per
   spine while the book is open (`ChapterRebuilds`). A chapter cut off where the heap ran out goes straight to the
   released blocking build, and into a file beside the one it has (`Section::rebuildBesideCut()`), which it replaces
-  only when it got further (`settleRebuild()`): a rebuild that fails leaves the pages there were.
+  only when it got further (`settleRebuild()`): a rebuild that fails leaves the pages there were. That build takes no
+  input, so it is tried once per cut file, not per session: the file is marked before the build starts, and one that
+  gets no further, crashes or is cut by a power loss leaves a chapter that opens at once.
 
 ### Build mode — `chooseSectionBuildMode()`
 

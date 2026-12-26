@@ -26,6 +26,18 @@ std::optional<int> EpubNavigationTarget::relaidOutRestorePage(const Section& sec
   return *p;
 }
 
+bool EpubNavigationTarget::pinToText(const Section& sec, const int spineIndex) {
+  // Another page count is another layout: its page numbers say nothing here.
+  if (kind != Kind::Page || restoreOffset != kNoOffset || page < 0 || cachedSpineIdx != spineIndex ||
+      cachedPageCount != sec.pageCount) {
+    return false;
+  }
+  const auto offset = sec.getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+  if (!offset) return false;
+  restoreOffset = *offset;
+  return true;
+}
+
 void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
   // Resolve to a baseline page first. Each branch records whether it produced a
   // precise page (LUT/anchor hit, percent jump, explicit page) or only an estimate.

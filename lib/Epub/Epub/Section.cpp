@@ -330,13 +330,18 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   spine per session, as for the table-row bit.
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
 //   kStatusCutForHeap: not complete, because the heap ran out during the parse (Section::isCutForHeap). The reader
-//   builds the chapter once more per session, beside this file. A file cut for another reason has neither this bit nor
-//   kStatusParseComplete; so has one written before the bit existed.
+//   builds the chapter once more, beside this file, and clears the bit here before it does (rebuildBesideCut). A file
+//   cut for another reason has neither this bit nor kStatusParseComplete; so has one written before the bit existed.
 constexpr uint8_t kStatusCutForHeap = 1 << 7;
 
 // What a rebuild beside a cut file is called until it takes its place (Section::rebuildBesideCut). Not a variant's
-// name (evictOldVariants); one that a power cut left is overwritten by the next rebuild.
+// name; one that a power cut left goes with the old variants (evictOldVariants).
 constexpr char kRebuildSuffix[] = ".new";
+
+bool endsWith(const char* text, const size_t len, const char* suffix) {
+  const size_t n = strlen(suffix);
+  return len >= n && strcmp(text + len - n, suffix) == 0;
+}
 
 // On-disk paragraph LUT entry: u32 visibleTextOffset + u16 paragraphIndex + u16 listItemIndex.
 // visibleTextOffset is the number of visible bytes (VisibleText.h) of the chapter's source text
@@ -767,6 +772,8 @@ void Section::evictOldVariants() const {
 
   const std::string bucketDir = Epub::spineCacheDir(epub->getCachePath(), spineIndex);
   std::vector<SectionVariant> variants;
+  // What a power cut left of a rebuild beside a cut file, or of its move into place. No rebuild is running here.
+  std::vector<std::string> leftovers;
 
   // Find all cache variants belonging to this spineIndex. Walked handle by handle: the entry's own
   // handle has the dates, where a name list would cap the scan and reopen every match by path.
@@ -779,14 +786,19 @@ void Section::evictOldVariants() const {
   for (FsFile f = dir.openNextFile(); f; f = dir.openNextFile()) {
     f.getName(name, sizeof(name));
     const size_t len = strlen(name);
-    if (len > prefixLen + 4 && strncmp(name, prefix, prefixLen) == 0 && strcmp(name + len - 4, ".bin") == 0) {
-      uint16_t md = 0, mt = 0;
-      f.getModifyDateTime(&md, &mt);
-      variants.push_back({name, md, mt});
+    if (len > prefixLen + 4 && strncmp(name, prefix, prefixLen) == 0) {
+      if (endsWith(name, len, ".bin")) {
+        uint16_t md = 0, mt = 0;
+        f.getModifyDateTime(&md, &mt);
+        variants.push_back({name, md, mt});
+      } else if (endsWith(name, len, kRebuildSuffix) || endsWith(name, len, FileReplace::kAsideSuffix)) {
+        leftovers.emplace_back(name);
+      }
     }
     f.close();
   }
   dir.close();
+  for (const std::string& name : leftovers) Storage.remove((bucketDir + "/" + name).c_str());
 
   if (variants.size() <= MAX_VARIANTS) return;
 
@@ -1182,29 +1194,43 @@ bool Section::clearCache() {
   return true;
 }
 
-void Section::rebuildBesideCut() {
+bool Section::rebuildBesideCut() {
+  if (!cutForHeap_ || embeddedStyleFallback) return false;
+  if (file) file.close();  // the next page load opens it again
+  FsFile cut;
+  bool marked = false;
+  if (Storage.openFileForUpdate("SCT", filePath, cut)) {
+    uint8_t status = 0;
+    marked = cut.seek(header::kParseComplete) && cut.read(&status, sizeof(status)) == sizeof(status);
+    status &= static_cast<uint8_t>(~kStatusCutForHeap);
+    marked = marked && cut.seek(header::kParseComplete) && cut.write(&status, sizeof(status)) == sizeof(status);
+    marked = cut.close() && marked;
+  }
+  if (!marked) {
+    LOG_ERR("SCT", "spine=%d: cannot mark the cut file as tried; not building the chapter again", spineIndex);
+    return false;
+  }
   cutPages_ = pageCount;
   cutFile_ = filePath;
   filePath += kRebuildSuffix;  // from here on nothing the build removes is the cut file
   dropLayout();
+  return true;
 }
 
 bool Section::settleRebuild(const bool built) {
   if (cutFile_.empty()) return built;
   const std::string cut = std::exchange(cutFile_, {});
-  if (built && (!truncatedCache || pageCount > cutPages_)) {
-    // The cut file's own name, unless the book's style was dropped or taken up between the two builds.
-    const std::string settled = filePath.substr(0, filePath.size() - (sizeof(kRebuildSuffix) - 1));
-    if (FileReplace::replaceOwn(filePath.c_str(), settled.c_str())) {
-      LOG_INF("SCT", "spine=%d: built again, %u pages instead of the %u it was cut off at%s", spineIndex, pageCount,
-              cutPages_, truncatedCache ? "; still cut off" : "");
-      if (settled != cut) Storage.remove(cut.c_str());
-      filePath = settled;
-      return true;
-    }
+  // A build that dropped the book's style has another name: a plain chapter would be built again at every entry.
+  const bool sameLayout = filePath == cut + kRebuildSuffix;
+  if (built && sameLayout && (!truncatedCache || pageCount > cutPages_) &&
+      FileReplace::replaceOwn(filePath.c_str(), cut.c_str())) {
+    LOG_INF("SCT", "spine=%d: built again, %u pages instead of the %u it was cut off at%s", spineIndex, pageCount,
+            cutPages_, truncatedCache ? "; still cut off" : "");
+    filePath = cut;
+    return true;
   }
-  LOG_INF("SCT", "spine=%d: built again, not kept (no further, or no place for it); the %u pages there were stay",
-          spineIndex, cutPages_);
+  LOG_INF("SCT", "spine=%d: built again, not kept (built=%d pages=%u complete=%d styled=%d); the %u pages stay",
+          spineIndex, built ? 1 : 0, pageCount, truncatedCache ? 0 : 1, sameLayout ? 1 : 0, cutPages_);
   clearCache();
   return false;
 }

@@ -952,8 +952,8 @@ void EpubReaderActivity::onExit() {
   // chapter and its printed page -- for the sleep screen's overlay, which runs right after this and
   // cannot lay the book out to work them out. Here, not per page turn: these lookups read the
   // section cache and the page index, and the per-page saves only need to survive a reboot, which
-  // comes back to the same layout. Past the last spine the finished-book flow has written its own
-  // 100% record; leave that alone.
+  // comes back to the same layout, or to a cut-off chapter that buildSection() takes the text from first. Past the last
+  // spine the finished-book flow has written its own 100% record; leave that alone.
   if (section && readerPhase_ == ReaderPhase::READING && !section->hasActiveBuild() && section->pageCount > 0 && epub &&
       currentSpineIndex < epub->getSpineItemsCount()) {
     const auto page = static_cast<uint16_t>(section->currentPage);
@@ -5900,23 +5900,29 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   // one comes out no better, reading on beats rebuilding on every entry.
   //
   // A chapter cut off is built with the buffer released, the most memory there is, and beside the
-  // file it has: should that build fail, the pages it had are still there to read.
+  // file it has: should that build fail, the pages it had are still there to read. It takes no input
+  // meanwhile, so the card remembers the try, and later sessions open what there is at once.
   bool cutRebuild = false;
   if (cacheHit && chapterRebuilds_.due(*section, currentSpineIndex)) {
-    cutRebuild = section->isCutForHeap();
     LOG_INF("ERS", "Section %d: cached %s; rebuilding once", currentSpineIndex,
-            cutRebuild                         ? "cut off where the heap ran out"
+            section->isCutForHeap()            ? "cut off where the heap ran out"
             : section->isImageHeaderDegraded() ? "without images the heap could not size"
             : section->isTableRowDegraded()    ? "with a table row demoted to paragraphs"
             : section->isShapingDegraded()     ? "with a shaped-script run laid out unshaped"
                                                : "with CSS lookups skipped");
-    if (cutRebuild) {
-      section->rebuildBesideCut();
-      forceBlockingBuildSpine_ = currentSpineIndex;
+    if (section->isCutForHeap()) {
+      if (navTarget.pinToText(*section, currentSpineIndex)) {
+        pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // no more recent than this page
+        saveProgress(currentSpineIndex, navTarget.page, navTarget.cachedPageCount, std::nullopt, std::nullopt,
+                     navTarget.restoreOffset);
+      }
+      cutRebuild = section->rebuildBesideCut();
+      if (cutRebuild) forceBlockingBuildSpine_ = currentSpineIndex;
+      cacheHit = !cutRebuild;
     } else {
       section->clearCache();
+      cacheHit = false;
     }
-    cacheHit = false;
   }
 
   // Deterministic: a fixed-capacity limit (footnotes per page, anchors per chapter, nesting

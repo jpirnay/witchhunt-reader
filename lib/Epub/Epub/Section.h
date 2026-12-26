@@ -367,10 +367,15 @@ class Section {
   bool clearCache();
   // Instead of clearCache() where the loaded file is a chapter cut for want of memory: the next build goes into a file
   // beside it. A build that fails, or a power cut in it, then leaves the pages there were.
-  void rebuildBesideCut();
+  //
+  // The cut file is marked as tried first (isCutForHeap() is false for it from then on): a chapter the heap can never
+  // hold opens at once the next time, also after a build that crashed. False, and the section as loaded, when the card
+  // does not take the mark, or for the no-CSS fallback, which the reader builds again in any case.
+  bool rebuildBesideCut();
   // Ends what rebuildBesideCut() began, once the build has (`built`: what it returned). A chapter that came out whole,
-  // or got further, takes the cut one's place: true. Otherwise the new file goes, the section is empty and the cut one
-  // is there to be loaded again: false. With no such rebuild begun it answers `built`.
+  // or got further, takes the cut one's place: true. One that got further and is cut again may be tried again, later.
+  // Otherwise the new file goes, the section is empty and the cut one is there to be loaded again: false. So it is with
+  // a chapter that only fitted without the book's style. With no such rebuild begun it answers `built`.
   bool settleRebuild(bool built);
   bool createSectionFile(const BuildParams& p, const std::function<void(int)>& progressFn, bool skipEviction);
 
@@ -488,7 +493,8 @@ class Section {
                           bool alsoWarmGrayscale = false, bool redecodeCoarse = false);
   bool isTruncatedCache() const { return truncatedCache; }
   // True when the chapter is truncated because the heap ran out while the last build, or the loaded cache's, laid it
-  // out: another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.
+  // out, and no rebuild of that file was tried: another build can get further. A chapter cut by its own markup, or by
+  // the page limit, is not one of these.
   bool isCutForHeap() const { return cutForHeap_; }
   bool isEmbeddedStyleFallback() const { return embeddedStyleFallback; }
   // True when the last build's CSS resolution hit low-heap skips (styles silently

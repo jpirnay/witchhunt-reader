@@ -1,8 +1,8 @@
 // A chapter whose build ran out of memory is kept with the pages it got, and says so. That file used to be served at
 // every later open, with memory to spare or not, so the end of the chapter stayed missing for good. It is built once
-// more per session now (ChapterRebuilds), beside the file that is there: only a build that got further takes its place
-// (Section::rebuildBesideCut). A chapter cut off by a fault of its own (broken markup) is left as it is: it would end
-// at the same place every time.
+// more now, beside the file that is there: only a build that got further takes its place (Section::rebuildBesideCut).
+// The file remembers the try, so a chapter the heap can never hold opens at once from then on. A chapter cut off by a
+// fault of its own (broken markup) is left as it is: it would end at the same place every time.
 #include <Arduino.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -50,10 +50,13 @@ std::string paragraphs(const char* tag, const int count) {
   return out;
 }
 
-// Paragraphs over several pages, a table whose text a test can refuse its memory, and as many paragraphs again.
+// A table whose text a test can refuse its memory.
+constexpr size_t kCellsPerTable = 2;
+constexpr char kTable[] = "<table>\n<tr><td>cell</td><td>cell</td></tr>\n</table>\n";
+
+// Paragraphs over several pages, a table, as many paragraphs again, and a second table near the end.
 std::string body() {
-  return paragraphs("lead", kLeadParagraphs) + "<table>\n<tr><td>cell</td><td>cell</td></tr>\n</table>\n" +
-         paragraphs("tail", kTailParagraphs) + "<p>end</p>\n";
+  return paragraphs("lead", kLeadParagraphs) + kTable + paragraphs("tail", kTailParagraphs) + kTable + "<p>end</p>\n";
 }
 
 struct Book {
@@ -77,15 +80,23 @@ struct Book {
 
   std::unique_ptr<Section> section() { return std::make_unique<Section>(epub, 0, renderer); }
 
-  // The chapter as a build leaves it that gets no memory for the table's text.
-  uint16_t buildCut() {
+  // The chapter as a build leaves it that gets no memory for the first table's text.
+  uint16_t buildCut(const Section::BuildParams& p = pages()) {
     const auto cut = section();
     tableCellTextsLeft() = 0;
-    EXPECT_TRUE(cut->createSectionFile(pages(), {}, /*skipEviction=*/true));
+    EXPECT_TRUE(cut->createSectionFile(p, {}, /*skipEviction=*/true));
     tableCellTextsLeft() = SIZE_MAX;
     EXPECT_TRUE(cut->isTruncatedCache());
     EXPECT_GT(cut->pageCount, 2);
     return cut->pageCount;
+  }
+
+  fs::path sectionPath(const std::string& name) const {
+    for (const auto& entry : fs::recursive_directory_iterator(work)) {
+      if (entry.path().filename().string() == name) return entry.path();
+    }
+    ADD_FAILURE() << name << " is not there";
+    return {};
   }
 
   // The chapter's files, by name.
@@ -208,7 +219,7 @@ TEST(CutChapterRebuild, ABuildThatGetsFurtherTakesTheCutOnesPlace) {
 
   const auto section = book.section();
   ASSERT_TRUE(section->loadSectionFile(pages()));
-  section->rebuildBesideCut();
+  ASSERT_TRUE(section->rebuildBesideCut());
   EXPECT_EQ(book.sectionFiles(), files) << "the cut chapter stays on the card while the new one is built";
   const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
   EXPECT_TRUE(built);
@@ -237,8 +248,96 @@ TEST(CutChapterRebuild, ABuildThatGetsNoFurtherLeavesTheCutOne) {
   EXPECT_TRUE(built);
   EXPECT_FALSE(section->settleRebuild(built));
   ASSERT_TRUE(section->loadSectionFile(pages()));
-  EXPECT_TRUE(section->isCutForHeap());
+  EXPECT_TRUE(section->isTruncatedCache());
   EXPECT_EQ(section->pageCount, cutPages);
+  EXPECT_EQ(book.sectionFiles(), files);
+  ChapterRebuilds next;
+  EXPECT_FALSE(next.due(*section, 0)) << "a chapter the heap can never hold opens at once from now on";
+}
+
+// The try is on the card before the build starts: one that crashes or loses its power is not begun again at the next
+// open, and at the one after that.
+TEST(CutChapterRebuild, ARebuildThatNeverEndedIsNotBegunAgain) {
+  Book book("never_ended");
+  const uint16_t cutPages = book.buildCut();
+  {
+    const auto section = book.section();
+    ASSERT_TRUE(section->loadSectionFile(pages()));
+    ASSERT_TRUE(section->rebuildBesideCut());
+  }
+  const auto later = book.section();
+  ASSERT_TRUE(later->loadSectionFile(pages()));
+  EXPECT_EQ(later->pageCount, cutPages);
+  EXPECT_TRUE(later->isTruncatedCache()) << "the reader still says that the chapter may be cut short";
+  EXPECT_NE(lastWord(*later), "no page");
+  ChapterRebuilds next;
+  EXPECT_FALSE(next.due(*later, 0));
+}
+
+// More pages than before, and still not all: kept, and worth another try another time.
+TEST(CutChapterRebuild, ABuildThatGetsFurtherButNotToTheEndIsKeptAndDueAgain) {
+  Book book("a_bit_further");
+  const uint16_t cutPages = book.buildCut();
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  ASSERT_TRUE(section->rebuildBesideCut());
+  tableCellTextsLeft() = kCellsPerTable;
+  const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
+  tableCellTextsLeft() = SIZE_MAX;
+  ASSERT_TRUE(section->settleRebuild(built));
+  const auto later = book.section();
+  ASSERT_TRUE(later->loadSectionFile(pages()));
+  EXPECT_GT(later->pageCount, cutPages);
+  EXPECT_TRUE(later->isCutForHeap());
+  ChapterRebuilds next;
+  EXPECT_TRUE(next.due(*later, 0));
+}
+
+// A build that finds no memory for a page with the book's style goes on without it, under that layout's name. Such a
+// chapter in the place of the styled one would be built again at every entry.
+TEST(CutChapterRebuild, AChapterWithoutTheBooksStyleDoesNotReplaceTheStyledOne) {
+  Book book("styled");
+  Section::BuildParams styled = pages();
+  styled.embeddedStyle = true;
+  const uint16_t cutPages = book.buildCut(styled);
+  const auto files = book.sectionFiles();
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(styled));
+  ASSERT_TRUE(section->rebuildBesideCut());
+  const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
+  EXPECT_TRUE(built);
+  EXPECT_FALSE(section->settleRebuild(built));
+  EXPECT_EQ(book.sectionFiles(), files);
+  ASSERT_TRUE(section->loadSectionFile(styled));
+  EXPECT_FALSE(section->isEmbeddedStyleFallback());
+  EXPECT_EQ(section->pageCount, cutPages);
+}
+
+// The card does not take the mark: no rebuild, and the chapter is read as it is.
+TEST(CutChapterRebuild, WithoutTheMarkThereIsNoRebuild) {
+  Book book("no_mark");
+  const uint16_t cutPages = book.buildCut();
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  HalFile::failWritesFrom = 0;
+  EXPECT_FALSE(section->rebuildBesideCut());
+  HalFile::failWritesFrom = -1;
+  EXPECT_EQ(section->pageCount, cutPages);
+  EXPECT_NE(lastWord(*section), "no page") << "the pages load again after the try";
+  EXPECT_TRUE(section->settleRebuild(true)) << "no rebuild was begun";
+  EXPECT_EQ(section->pageCount, cutPages);
+}
+
+// What a power cut leaves of a rebuild goes with the next build of the chapter.
+TEST(CutChapterRebuild, LeftoversOfARebuildAreRemoved) {
+  Book book("leftovers");
+  book.buildCut();
+  const auto files = book.sectionFiles();
+  for (const char* suffix : {".new", ".old"}) {
+    fs::copy_file(book.sectionPath(files.at(0)), fs::path(book.sectionPath(files.at(0)).string() + suffix));
+  }
+  ASSERT_EQ(book.sectionFiles().size(), 3u);
+  ASSERT_TRUE(book.section()->createSectionFile(pages(), {}, /*skipEviction=*/false));
   EXPECT_EQ(book.sectionFiles(), files);
 }
 
@@ -316,6 +415,43 @@ TEST(CutChapterRebuild, ASavedPositionStaysOnItsPageWhenTheChapterGetsLonger) {
     target.resolveInto(*section, 0);
     EXPECT_EQ(section->currentPage, pg);
   }
+}
+
+// The save at each page turn has the page and the page count, no text: what a book has after a crash or a reset. The
+// text comes from the cut chapter while it is still loaded.
+TEST(CutChapterRebuild, APositionSavedWithoutItsTextStaysOnItsPageToo) {
+  Book book("position_no_text");
+  const uint16_t cutPages = book.buildCut();
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  std::vector<EpubNavigationTarget> targets;
+  for (uint16_t pg = 0; pg < cutPages; ++pg) {
+    targets.push_back(EpubNavigationTarget::makeSavedPage(0, pg, cutPages, 0));
+    EXPECT_TRUE(targets.back().pinToText(*section, 0));
+    EXPECT_FALSE(targets.back().pinToText(*section, 0)) << "it has its text now";
+  }
+  ASSERT_TRUE(section->rebuildBesideCut());
+  const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
+  ASSERT_TRUE(section->settleRebuild(built));
+  ASSERT_GT(section->pageCount, cutPages);
+  for (uint16_t pg = 0; pg < cutPages; ++pg) {
+    section->currentPage = 0;
+    targets[pg].resolveInto(*section, 0);
+    EXPECT_EQ(section->currentPage, pg);
+  }
+}
+
+// A page of another layout, of another chapter, or no page at all has no text in this one.
+TEST(CutChapterRebuild, OnlyAPageOfTheLoadedLayoutTakesItsText) {
+  Book book("position_other");
+  const uint16_t cutPages = book.buildCut();
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  EXPECT_FALSE(EpubNavigationTarget::makeSavedPage(0, 1, cutPages + 1, 0).pinToText(*section, 0));
+  EXPECT_FALSE(EpubNavigationTarget::makeSavedPage(1, 1, cutPages, 0).pinToText(*section, 0));
+  EXPECT_FALSE(EpubNavigationTarget::makeSavedPage(0, cutPages, cutPages, 0).pinToText(*section, 0));
+  EXPECT_FALSE(EpubNavigationTarget::makePage(1).pinToText(*section, 0));
+  EXPECT_FALSE(EpubNavigationTarget::makeLastPage().pinToText(*section, 0));
 }
 
 TEST(CutChapterRebuild, BookmarksStayOnTheirPagesWhenTheChapterGetsLonger) {
