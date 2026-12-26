@@ -1,15 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "CrossPointState.h"
+#include "NextBookSearch.h"
 #include "activities/UiListActivity.h"
 
 namespace BookFinished {
-std::string findNextBookInDirectory(const std::string& currentBookPath, const std::string& currentBookSeries,
-                                    const std::string& currentBookSeriesIndex);
-
 // Moves the book and its sidecar files into /COMPLETED; outMovedPath gets its new path. Its reading
 // state follows it (BookRelocation): at once, or with `openInReader` once that reader has closed it.
 bool moveFinishedBookToCompleted(const std::string& currentBookPath, std::string& outMovedPath, bool openInReader);
@@ -18,11 +17,10 @@ bool moveFinishedBookToCompleted(const std::string& currentBookPath, std::string
 // path it has afterwards.
 std::string applyFinishedBookSettings(const std::string& bookPath, bool openInReader);
 
-enum class FinishedBookAction {
-  Stay = 0,
-  GoHome = 1,
-  OpenNextBook = 2,
-  SearchOpdsForAuthor = 3,
+enum class FinishedBookAction : uint8_t {
+  GoHome,
+  OpenNextBook,
+  SearchOpdsForAuthor,
 };
 
 // Launches the finished-book menu on top of `host` and handles its result:
@@ -62,15 +60,24 @@ void launchFinishedBookFlow(Activity& host, GfxRenderer& renderer, MappedInputMa
 // launchFinishedBookFlow) and by the file browser's "mark as read". The rows are actions (Home,
 // open the next book, search OPDS for the author) and switches (move to /COMPLETED, forget the
 // book, sync to KOReader) that the result handler applies once an action is picked. Above the
-// list sit the header, two lines of text and a preview of the next book.
+// list sit the header, two lines of text and a preview of the next book. That book is searched for
+// while the screen is up (NextBookSearch): its row and its panel say "Searching..." until then.
 class FinishedBookActivity final : public UiListActivity {
  public:
   bool drawsBookText() const override { return true; }
+  // `series` and `seriesIndex` are the finished book's, empty when they are not known: the next file by name follows
+  // then.
   FinishedBookActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string currentBookPath,
-                       std::string nextBookPath, std::string currentBookAuthor = {},
+                       std::string series = {}, const std::string& seriesIndex = {}, std::string currentBookAuthor = {},
                        bool koReaderSyncAvailable = false);
 
   void onEnter() override;
+  // Without these the main loop slows down and the reader goes to sleep under a long search.
+  bool skipLoopDelay() override { return search_.has_value(); }
+  bool preventAutoSleep() override { return search_.has_value(); }
+#if SERIAL_TEST_API
+  bool hasPendingBackgroundWork() override { return search_.has_value() || !nextBookMetadataLoaded_; }
+#endif
 
  private:
   // The rows that can appear, in display order. Which ones do depends on the book and the settings;
@@ -93,12 +100,18 @@ class FinishedBookActivity final : public UiListActivity {
   void homeFromList() override;
 
   void rebuildRows();
+  void takeSearchResult();
   void loadNextBookPreview();
   int layoutNextBookPreview(const Rect& content, int top);
   void finishWith(BookFinished::FinishedBookAction action);
   static void provideRow(void* ctx, uint16_t index, freeink::ui::ListItem& item);
+  // NextBookSearch::Details.
+  static bool recordedDetails(void* ctx, const std::string& path, uint32_t size, BookDetails& out);
+  static bool parseDetails(void* ctx, const std::string& path, uint32_t size, BookDetails& out);
 
   std::string currentBookPath_;
+  // Set until the folder has been looked through. Ended under RenderLock: the render task asks whether it is there.
+  std::optional<NextBookSearch> search_;
   std::string nextBookPath_;
   std::string currentBookAuthor_;
   // Read by the render task (the next-book row and the panel above the list); written on the loop
@@ -120,7 +133,7 @@ class FinishedBookActivity final : public UiListActivity {
   int coverY_ = 0;
   int coverW_ = 0;
   int coverH_ = 0;
-  bool nextBookAvailable_ = false;
+  bool nextBookAvailable_ = true;  // or searched for
   bool nextBookMetadataLoaded_ = false;
   bool koReaderSyncAvailable_ = false;
 };

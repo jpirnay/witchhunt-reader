@@ -5229,8 +5229,8 @@ void EpubReaderActivity::renderFinishedBookPass(const int spineCount) {
   finishedBookSyncPageCount_ = 0;
   // Arm only; loop() performs the launch on the loop task (see finishedBookLaunchPending_).
   // This pass used to drop the render lock and call launchFinishedBookFlow() from here, which
-  // both mutated ActivityManager's pending-activity state from the wrong task and did SD work
-  // (findNextBookInDirectory) on the render task's stack. The lock is now simply kept: nothing
+  // both mutated ActivityManager's pending-activity state from the wrong task and searched the
+  // folder for the next book on the render task's stack. The lock is now simply kept: nothing
   // below it is long-running any more.
   finishedBookLaunchPending_.store(true, std::memory_order_release);
 }
