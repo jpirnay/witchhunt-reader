@@ -62,6 +62,7 @@ class HalFile {
   size_t getName(char* name, size_t len) const;
   uint32_t dirIndex() const;
   HalFile openNextFile();
+  bool listingCut() const { return cut_; }
   // Device parity: the HAL asserts on closing a handle nothing opened.
   bool close() {
     if (key_.empty()) {
@@ -79,6 +80,7 @@ class HalFile {
   bool open_ = false;
   size_t position_ = 0;
   uint64_t nextMade_ = 0;  // a folder's walk goes on from here
+  bool cut_ = false;       // the walk ended before the folder did
 };
 
 using FsFile = HalFile;
@@ -142,7 +144,8 @@ class HalStorage {
     aliases[key(aliasPath)] = Alias{*real, sfn};
   }
   void failOpen(const std::string& path) { failedOpens.insert(key(path)); }
-  void failListing(const std::string& path) { failedListings.insert(key(path)); }
+  // The folder's walk finds nothing more from its entry `from` on (0: the first).
+  void failListing(const std::string& path, const size_t from = 0) { failedListings[key(path)] = from; }
   void failReadsFrom(const std::string& path, const long offset) { entry(path).failReadsFrom = offset; }
   // Content of the file at `path`; "<none>" when there is none.
   std::string content(const std::string& path) const {
@@ -287,10 +290,10 @@ class HalStorage {
     std::string key;  // of the entry it opens
     std::string sfn;  // as SdFat prints it
   };
-  std::map<std::string, Entry> entries;  // by key: the real path, folded
-  std::map<std::string, Alias> aliases;  // by folded alias path
-  std::set<std::string> failedOpens;     // folded paths whose open() fails
-  std::set<std::string> failedListings;  // keys of folders whose openNextFile() finds nothing
+  std::map<std::string, Entry> entries;          // by key: the real path, folded
+  std::map<std::string, Alias> aliases;          // by folded alias path
+  std::set<std::string> failedOpens;             // folded paths whose open() fails
+  std::map<std::string, size_t> failedListings;  // keys of folders, and the entry whose openNextFile() finds nothing
 
  private:
   static std::string key(const std::string& path) {
@@ -374,10 +377,16 @@ inline uint32_t HalFile::dirIndex() const {
 inline HalFile HalFile::openNextFile() {
   HalFile next;
   next.key_ = "?";
-  if (!open_ || !isDirectory() || Storage.failedListings.count(key_) != 0) return next;
+  if (!open_ || !isDirectory()) return next;
+  const auto failed = Storage.failedListings.find(key_);
+  size_t at = 0;
   // By place, not by count: an entry removed during the walk moves none of the others, as on a card.
   for (const std::string& child : Storage.childrenOf(key_)) {
     const uint64_t made = Storage.entries.at(child).made;
+    if (failed != Storage.failedListings.end() && at++ >= failed->second) {
+      cut_ = true;
+      break;
+    }
     if (made < nextMade_) continue;
     nextMade_ = made + 1;
     next.key_ = child;
