@@ -200,6 +200,7 @@ void ActivityManager::renderTaskLoop() {
       renderer.setRefreshBudgetPages(static_cast<uint8_t>(SETTINGS.getRefreshFrequency()));
       renderer.setCleanAfterPictures(SETTINGS.halfRefreshAfterImagePage != 0);
       renderer.countFastRefreshes(!clockOnly);
+      const uint32_t framesBefore = renderer.framesShipped();
       {
         // A screen that draws book text draws its first-sight glyphs in the secondary framebuffer, not on the heap:
         // black-and-white screens all. The reader keeps it for its grayscale passes and pre-renders.
@@ -208,6 +209,8 @@ void ActivityManager::renderTaskLoop() {
         currentActivity->render(std::move(lock));
       }
       renderer.countFastRefreshes(true);
+      // Before the pass ends: whoever finds the screen idle finds its frame counted.
+      if (renderer.framesShipped() != framesBefore) framePasses.fetch_add(1, std::memory_order_relaxed);
       // Cleared unconditionally on every exit path of render(): the call cannot throw
       // (-fno-exceptions) and every `return` inside it lands here.
       renderPassActive.store(false, std::memory_order_release);
