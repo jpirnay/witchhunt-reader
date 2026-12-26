@@ -253,4 +253,15 @@ class BufferedFileWriter {
   bool refused_ = false;
 };
 
+// copyBytes() (Serialization.h) into a writer, among what else it is given.
+[[maybe_unused]] static bool copyBytes(FsFile& in, BufferedFileWriter& out, uint32_t bytes) {
+  uint8_t chunk[COPY_CHUNK_BYTES];
+  while (bytes > 0) {
+    const size_t want = bytes < COPY_CHUNK_BYTES ? static_cast<size_t>(bytes) : COPY_CHUNK_BYTES;
+    if (in.read(chunk, want) != static_cast<int>(want) || !out.write(chunk, want)) return false;
+    bytes -= static_cast<uint32_t>(want);
+  }
+  return true;
+}
+
 }  // namespace serialization
