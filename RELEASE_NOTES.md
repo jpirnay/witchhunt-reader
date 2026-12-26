@@ -6,8 +6,9 @@ User-facing changes only. Full commit history is in git log.
 
 <!-- To finish before the release: the date; Reading Profiles (#1276) with "Applies to" on the Layout tab and the Next
      Profile action, and in the upgrade notes that 2.58 loses a book's choice of profile; #1306 (card font crash), #1307
-     (rename cut short), #1310 (padded text files open); the cut-off questions and chapters if they make it. The line
-     on USB after standby (#1308) waits for its run on the X3. -->
+     (rename cut short), #1310 (padded text files open); #1315 (Tables: a cell's lines keep to their row at every line spacing, and no
+     longer run over the row below at 80 or 90 %); #1313 (questions shown whole on a small screen) and #1311 (cut-off
+     chapters) if they make it. The line on USB after standby (#1308) waits for its run on the X3. -->
 
 **Text and Markdown files open in the same reader as EPUBs, a changed font or margin shows on the page at once, and
 books open faster, above all on the X3.** Characters your font lacks are drawn from a second font, the X3 gets its
