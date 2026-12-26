@@ -20,6 +20,7 @@
 #include "KOReaderDocumentId.h"
 #include "KOReaderSyncMetadata.h"
 #include "KOReaderSyncWorker.h"
+#include "LastPushFile.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "SilentRestart.h"
@@ -37,14 +38,6 @@
 
 namespace {
 constexpr time_t NTP_RESYNC_MIN_INTERVAL_SEC = 15 * 60;
-
-// Our last push of the book, beside its progress.bin (LastPushCache.h).
-constexpr const char* LAST_PUSH_FILE = "/kosync_push.bin";
-
-// The encoded record is ~240 bytes, past what a loop-task frame should hold; one heap block for it.
-struct LastPushBytes {
-  uint8_t bytes[LastPush::kMaxEncoded];
-};
 
 // Emits heap snapshots around sync stages so we can correlate TLS failures with
 // fragmentation and not just total free heap.
@@ -226,8 +219,10 @@ LocalReadingPosition KOReaderSyncActivity::localReadingPosition() const {
   return local;
 }
 
-ProgressComparison KOReaderSyncActivity::compareLocalToRemote() const {
-  return compareProgress(localReadingPosition(), localProgress.percentage, remotePosition, remoteProgress.percentage);
+SyncKeeps KOReaderSyncActivity::keptOfTheTwo() const {
+  return keptPlace(
+      compareProgress(localReadingPosition(), localProgress.percentage, remotePosition, remoteProgress.percentage),
+      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress).has_value());
 }
 
 bool KOReaderSyncActivity::smartSyncEnabled() const {
@@ -303,30 +298,30 @@ bool KOReaderSyncActivity::handleAutoPushPreflight() {
     requestUpdate(true);
     return false;
   }
-  // Auto-push must not overwrite progress that is already further along on the server, and has
-  // nothing to add when the server already holds this page. Judged by spine and paragraph from
-  // the record's XPath before its percentage: a KOReader chapter-start push reads as a higher
-  // percentage than our byte count gives the next ten pages of that chapter.
-  // Our own last push is known to the byte (spine, page, content offset), so it compares at the
-  // offset tier. Any other record is judged from its XPath string as before: auto-push never
-  // inflates the chapter, so it never needs the radio down.
-  ProgressComparison againstServer = ProgressComparison::Unknown;
+  // Auto-push must not overwrite progress that is already further along on the server, unless that is our own last push
+  // and the user has gone back since (keptPlace), and has nothing to add when the server already holds this page.
+  // Judged by spine and paragraph from the record's XPath before its percentage: a KOReader chapter-start push reads as
+  // a higher percentage than our byte count gives the next ten pages of that chapter. Our own last push is known to the
+  // byte (spine, page, content offset), so it compares at the offset tier. Any other record is judged from its XPath
+  // string as before: auto-push never inflates the chapter, so it never needs the radio down.
+  SyncKeeps kept = SyncKeeps::Unknown;
   if (warmupResult == KOReaderSyncClient::OK) {
-    const auto own = ownLastPushPosition(warmupProgress.progress);
+    const auto own = LastPushFile::matching(bookCachePath, documentHash, warmupProgress.progress);
     if (own) {
       LOG_DBG("KOSync", "AUTO_PUSH: the server holds our last push; comparing from the cache");
     }
-    againstServer = compareProgress(
+    const ProgressComparison againstServer = compareProgress(
         localReadingPosition(), localProgress.percentage,
-        own ? *own : ProgressMapper::peekRemote({warmupProgress.progress, warmupProgress.percentage}, spineCount),
+        own && own->hasVisibleOffset
+            ? own->position()
+            : ProgressMapper::peekRemote({warmupProgress.progress, warmupProgress.percentage}, spineCount),
         warmupProgress.percentage);
+    kept = keptPlace(againstServer, own.has_value());
   }
-  if (syncIntent == KOReaderSyncIntentState::AUTO_PUSH &&
-      (againstServer == ProgressComparison::RemoteAhead || againstServer == ProgressComparison::Synchronized)) {
+  if (syncIntent == KOReaderSyncIntentState::AUTO_PUSH && (kept == SyncKeeps::Remote || kept == SyncKeeps::Both)) {
     LOG_DBG("KOSync", "AUTO_PUSH skipped: server is %s (remote %lu ppb at %s, local %lu ppb spine=%d page=%d)",
-            againstServer == ProgressComparison::RemoteAhead ? "ahead" : "at this page",
-            logPpb(warmupProgress.percentage), warmupProgress.progress.c_str(), logPpb(localProgress.percentage),
-            currentSpineIndex, currentPage);
+            kept == SyncKeeps::Remote ? "ahead" : "at this page", logPpb(warmupProgress.percentage),
+            warmupProgress.progress.c_str(), logPpb(localProgress.percentage), currentSpineIndex, currentPage);
     KOReaderSyncClient::endPersistentSession();
     // Drop the radio while user reads the result; full teardown happens at the session end (wifi_session::end()).
     esp_wifi_stop();
@@ -469,15 +464,15 @@ void KOReaderSyncActivity::performFetchAndCompare() {
   // Local progress was precomputed before network; keep using the cached value.
   releaseEpubForMapping();
 
-  const ProgressComparison comparison = compareLocalToRemote();
+  const SyncKeeps kept = keptOfTheTwo();
 
   if (smartSyncEnabled()) {
     // Resolve it rather than asking. The chooser only ever had one sensible answer in these
     // cases, and it was already preselected — this just stops making the user confirm it.
     // Unknown (neither side has a usable percentage and the XPath settles nothing) is the one
     // case with no sensible default, so it falls through to the chooser.
-    switch (comparison) {
-      case ProgressComparison::Synchronized:
+    switch (kept) {
+      case SyncKeeps::Both:
         LOG_DBG("KOSync", "Smart sync: the two sides agree, nothing to do");
 #if CROSSPOINT_KOREADER_AUTOSYNC
         AUTOSYNC_STATE.markSynced(epubPath, currentSpineIndex, currentPage);
@@ -489,15 +484,15 @@ void KOReaderSyncActivity::performFetchAndCompare() {
         }
         requestUpdate(true);
         return;
-      case ProgressComparison::LocalAhead:
-        LOG_DBG("KOSync", "Smart sync: local is further, uploading");
+      case SyncKeeps::Local:
+        LOG_DBG("KOSync", "Smart sync: local is further, or the record is our own last push; uploading");
         uploadLocalProgress();
         return;
-      case ProgressComparison::RemoteAhead:
+      case SyncKeeps::Remote:
         LOG_DBG("KOSync", "Smart sync: remote is further, applying");
         applyRemoteAndFinish();
         return;
-      case ProgressComparison::Unknown:
+      case SyncKeeps::Unknown:
         LOG_DBG("KOSync", "Smart sync: cannot tell which side is further, asking");
         break;
     }
@@ -506,8 +501,8 @@ void KOReaderSyncActivity::performFetchAndCompare() {
   {
     RenderLock lock(*this);
     state = SHOWING_RESULT;
-    // Default to the option matching the furthest progress.
-    selectedOption = comparison == ProgressComparison::LocalAhead ? 1 /* Upload local */ : 0 /* Apply remote */;
+    // Default to the option "Use furthest" would take.
+    selectedOption = kept == SyncKeeps::Local ? 1 /* Upload local */ : 0 /* Apply remote */;
   }
   requestUpdate(true);
 }
@@ -1116,39 +1111,13 @@ void KOReaderSyncActivity::dropRadioForRemoteMapping() {
   logSyncMemSnapshot("after_wifi_down_before_remote_mapping");
 }
 
-std::optional<CrossPointPosition> KOReaderSyncActivity::ownLastPushPosition(const std::string& remoteXPath) const {
-  if (bookCachePath.empty() || documentHash.empty()) {
-    return std::nullopt;
-  }
-  const std::string path = bookCachePath + LAST_PUSH_FILE;
-  if (!Storage.exists(path.c_str())) {
-    return std::nullopt;
-  }
-  const std::unique_ptr<LastPushBytes> buffer(new (std::nothrow) LastPushBytes);
-  if (!buffer) {
-    return std::nullopt;
-  }
-  FsFile f;
-  if (!Storage.openFileForRead("KOSync", path, f)) {
-    return std::nullopt;
-  }
-  const int size = f.read(buffer->bytes, sizeof(buffer->bytes));
-  f.close();
-  const auto last = LastPush::decode(buffer->bytes, size > 0 ? static_cast<size_t>(size) : 0);
-  // Only a push from a page with a content offset is cached, but a record without one would
-  // still not be a position known to the byte: map it like any other.
-  if (!last || !last->hasVisibleOffset || !remoteIsOurLastPush(*last, documentHash.c_str(), remoteXPath.c_str())) {
-    return std::nullopt;
-  }
-  return last->position();
-}
-
 bool KOReaderSyncActivity::useOwnLastPush() {
-  const auto own = ownLastPushPosition(remoteProgress.progress);
-  if (!own) {
+  const auto own = LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress);
+  // Without its page's content offset it is no position known to the byte: mapped like any other record.
+  if (!own || !own->hasVisibleOffset) {
     return false;
   }
-  remotePosition = *own;
+  remotePosition = own->position();
   // The chapter label: ours when the push came from the chapter we are in (the usual case), else
   // the TOC, which needs the Epub's metadata but no chapter inflate.
   if (remotePosition.spineIndex == currentSpineIndex) {
@@ -1166,35 +1135,9 @@ bool KOReaderSyncActivity::useOwnLastPush() {
 }
 
 void KOReaderSyncActivity::saveOwnLastPush() const {
-  if (bookCachePath.empty()) {
-    return;
-  }
-  const std::string path = bookCachePath + LAST_PUSH_FILE;
-  // Cached only with the page's content offset: that is what makes the record a position known
-  // to the byte. A push without one (or with an XPath too long for the slot) removes an older
-  // record, so the file is always our last push or nothing.
-  const auto push = hasLocalVisibleOffset
-                        ? LastPush::make(documentHash.c_str(), localProgress.xpath.c_str(), currentSpineIndex,
-                                         currentPage, localVisibleOffsetAtPage, true)
-                        : std::nullopt;
-  if (!push) {
-    if (Storage.exists(path.c_str())) {
-      Storage.remove(path.c_str());
-    }
-    return;
-  }
-  const std::unique_ptr<LastPushBytes> buffer(new (std::nothrow) LastPushBytes);
-  if (!buffer) {
-    return;
-  }
-  const size_t size = push->encode(buffer->bytes);
-  FsFile f;
-  if (!Storage.openFileForWrite("KOSync", path, f)) {
-    LOG_ERR("KOSync", "Could not write the last-push cache: %s", path.c_str());
-    return;
-  }
-  f.write(buffer->bytes, size);
-  f.close();
+  LastPushFile::save(bookCachePath,
+                     LastPush::make(documentHash.c_str(), localProgress.xpath.c_str(), currentSpineIndex, currentPage,
+                                    hasLocalVisibleOffset ? localVisibleOffsetAtPage : 0, hasLocalVisibleOffset));
 }
 
 // The server has nothing for this book: offer to put our position there. The session is still
@@ -1351,7 +1294,7 @@ void KOReaderSyncActivity::loop() {
         // back and shows what "use furthest" actually resolves to for this book.
         {
           RenderLock lock(*this);
-          selectedOption = compareLocalToRemote() == ProgressComparison::LocalAhead ? 1 : 0;
+          selectedOption = keptOfTheTwo() == SyncKeeps::Local ? 1 : 0;
         }
         requestUpdate();
         return;

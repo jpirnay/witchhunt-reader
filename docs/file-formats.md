@@ -539,7 +539,7 @@ The body family's files sit in `fonts/`, accent family n's in `fonts/accent<n>/`
 
 ## `kosync_push.bin`
 
-Our own last successful KOReader push of the book (`LastPush` in `lib/KOReaderSync/LastPushCache.h`, written by `KOReaderSyncActivity::saveOwnLastPush`). A server record with the same document id and XPath is this push, so the sync screen takes its position from here instead of mapping the XPath back through the chapter.
+Our own last successful KOReader push of the book (`LastPush` in `lib/KOReaderSync/LastPushCache.h`, written through `LastPushFile` by the sync screen and by the silent pushes). A server record with the same document id and XPath is this push: the sync screen takes its position from here instead of mapping the XPath back through the chapter, and it never moves the reader on (`keptPlace`).
 
 ```text
 u8  version             LastPush::kVersion (1)
@@ -552,7 +552,7 @@ u32 visibleOffset       the page's visible-text offset (see the paragraph LUT ab
 u8  hasVisibleOffset
 ```
 
-The file is exactly `47 + xpathLen` bytes; anything else reads as no cached push. Only a push that carried the page's visible-text offset is recorded; any other push removes the file, so it always holds the last push or nothing.
+The file is exactly `47 + xpathLen` bytes; anything else reads as no cached push. A push without the page's visible-text offset is recorded with `hasVisibleOffset` 0 (the silent pushes) and is no position for the sync screen; one whose XPath does not fit removes the file, so it always holds the last push or nothing. So does opening the book without a readable `progress.bin`: its start must not win over the server's record as a place gone back to.
 
 ## `details.bin`
 

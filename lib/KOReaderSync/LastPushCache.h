@@ -13,7 +13,8 @@
 // that is exactly that push (same document id, same XPath) is therefore a position this device
 // already knows to the byte, and the sync screen takes it from here instead of inflating and
 // parsing the chapter. The reverse mapping is the sync's memory peak (up to 32 KB of inflate
-// window plus the parser), and a compare's record is most often our own last push.
+// window plus the parser), and a compare's record is most often our own last push. Nor does such a
+// record move the reader on (keptPlace in ProgressComparison.h).
 //
 // Plain data: a bounded XPath slot, no std::string. An XPath that does not fit is not cached.
 struct LastPush {

@@ -19,6 +19,8 @@
 #include "KOReaderDocumentId.h"
 #include "KOReaderSyncMetadata.h"
 #include "KOReaderSyncWorker.h"
+#include "LastPushFile.h"
+#include "ReaderActivity.h"
 #include "network/WifiSessionVerdict.h"
 
 AutoSyncState AutoSyncState::instance;
@@ -247,6 +249,10 @@ bool KOReaderAutoSync::finalizeSilentPush(const uint64_t seq) {
     return false;
   }
   AUTOSYNC_STATE.markSynced(job.path, job.spine, job.page);
+  // Without the page's content offset, which the job does not carry: enough to know the record again.
+  LastPushFile::save(ReaderActivity::bookCacheDir(job.path),
+                     LastPush::make(job.progress.document.c_str(), job.progress.progress.c_str(), job.spine, job.page,
+                                    0, /*hasOffset=*/false));
   LOG_DBG("AutoSync", "Silent push OK: %s (%lu ppb)", job.path.c_str(),
           static_cast<unsigned long>(job.progress.percentage ? job.progress.percentage->ppb() : 0));
   return true;

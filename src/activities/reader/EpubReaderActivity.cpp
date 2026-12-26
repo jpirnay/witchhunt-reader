@@ -80,6 +80,7 @@
 #include "InPlaceBuildGate.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
+#include "LastPushFile.h"
 #include "LayoutPreview.h"
 #include "LayoutPreviewPages.h"
 #include "MappedInputManager.h"
@@ -773,12 +774,17 @@ void EpubReaderActivity::onEnter() {
     }
     f.close();
   }
+  bool placeIsOurs = hadSavedProgress;
   if (currentSpineIndex < 0 || currentSpineIndex >= epub->getSpineItemsCount()) {
     LOG_ERR("ERS", "Invalid saved spine index %d (valid 0..%d), resetting to start", currentSpineIndex,
             epub->getSpineItemsCount() > 0 ? epub->getSpineItemsCount() - 1 : 0);
     currentSpineIndex = 0;
     navTarget = NavigationTarget::makePage(0);
+    placeIsOurs = false;
   }
+  // The start of a book whose place is lost is not one the reader went back to: known as our last push, the server's
+  // record would be overwritten with it (keptPlace).
+  if (!placeIsOurs) LastPushFile::save(epub->getCachePath(), std::nullopt);
 
   applyPendingSyncSession(hadSavedProgress);
   const bool bookmarkJumpApplied = applyPendingBookmarkJump();
