@@ -263,6 +263,7 @@ bool SerialTransferDevice::listDirBegin(const std::string& path) {
     return false;
   }
   dirHandle_.rewindDirectory();
+  dirWhole_ = true;
   emitStatus("Listing %s", path.c_str());
   return true;
 }
@@ -270,7 +271,11 @@ bool SerialTransferDevice::listDirBegin(const std::string& path) {
 bool SerialTransferDevice::listDirNext(serialtransfer::DirEntry& out) {
   char name[FsHelpers::MAX_FILE_NAME_BYTES];
   HalFile entry = dirHandle_.openNextFile();
-  while (entry && entry.getName(name, sizeof(name)) == 0) entry = dirHandle_.openNextFile();
+  while (entry && entry.getName(name, sizeof(name)) == 0) {
+    LOG_ERR("SXF", "Cannot name an entry of the folder; it is left out");
+    dirWhole_ = false;
+    entry = dirHandle_.openNextFile();
+  }
   if (!entry) return false;  // end of directory
   out.name = name;
   out.isDir = entry.isDirectory();
@@ -283,7 +288,7 @@ bool SerialTransferDevice::listDirNext(serialtransfer::DirEntry& out) {
 }
 
 bool SerialTransferDevice::listDirEnd() {
-  const bool whole = dirHandle_ && !dirHandle_.listingCut();
+  const bool whole = dirWhole_ && dirHandle_ && !dirHandle_.listingCut();
   if (dirHandle_) dirHandle_.close();
   return whole;
 }
