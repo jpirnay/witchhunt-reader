@@ -157,15 +157,15 @@ TEST(TableRowOnItsPage, EndsAbovePagesEdge) {
                            "</td></tr><tr><td>end</td></tr></tbody></table>";
   const std::string boxed = "<div style=\"border:3px solid black;padding:7px\"><table>";
   int book = 0;
-  int alone = 0;       // tall rows on a page without the header, for want of room
-  int withHeader = 0;  // and with it
   const std::string first = "<table><tr><td>short " + tall + "end</td></tr></table>";  // nothing above the row
   for (const std::string& body : {"<table>" + rows, "<table border=\"0\">" + rows, boxed + rows + "</div>",
                                   boxed.substr(0, boxed.size() - 7) + first + "</div>"}) {
     const std::string epub = syntheticBook(work, book, body)->getPath();
+    int alone = 0;       // tall rows on a page without the header, for want of room
+    int withHeader = 0;  // and with it
     for (const uint16_t height : {290, 298, 299, 300, 310, 320, 333, 334, 335, 346, 348, 350, 357, 358}) {
       pipeline_harness::Profile profile;
-      profile.viewportWidth = 100;  // a word a line
+      profile.viewportWidth = book < 2 ? 80 : 100;  // a word a line, in the box too
       profile.viewportHeight = height;
       std::string text;
       ASSERT_TRUE(pipeline_harness::forEachPage(
@@ -186,17 +186,17 @@ TEST(TableRowOnItsPage, EndsAbovePagesEdge) {
                     if (!row.isHeaderRow) text += std::string(line->wordText(w)) + " ";
                   }
                 }
-                if (book < 3 && row.cells.front().lines.size() > 5) ++(r > 0 ? withHeader : alone);
+                if (row.cells.front().lines.size() >= 12) ++(r > 0 ? withHeader : alone);
               }
             }
           }));
       EXPECT_NE(std::string::npos, text.find("short " + tall + "end"))
           << "book " << book << ", " << height << ": " << text;
     }
+    EXPECT_GT(alone, 0) << "book " << book;
+    EXPECT_EQ(withHeader > 0, book < 3) << "book " << book;
     ++book;
   }
-  EXPECT_GT(alone, 0);
-  EXPECT_GT(withHeader, 0);
   fs::remove_all(work);
 }
 
