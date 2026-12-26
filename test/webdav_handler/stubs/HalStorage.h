@@ -57,6 +57,11 @@ class HalFile {
   // A folder's is where its walk goes on, as SdFat's.
   uint32_t position() const;
   bool seekSet(uint32_t position);
+  // From where it is; as SdFat's, not past the end of a file.
+  bool seekCur(int64_t offset) {
+    const int64_t to = static_cast<int64_t>(position()) + offset;
+    return to >= 0 && to <= static_cast<int64_t>(size()) && seekSet(static_cast<uint32_t>(to));
+  }
   int read(void* buffer, size_t bytes);
   size_t write(const uint8_t* buffer, size_t bytes);
   size_t getName(char* name, size_t len) const;
