@@ -82,7 +82,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   (#1311).
 - **Books with long stylesheets** no longer restart the X3 and X4 at their first open (#1324). Where the memory does not
   reach for a book's styles, it opens without them and tries again at the next open. Up to 2.58, turning **Embedded
-  Style** off avoided the restart.
+  Style** off avoided the restart. A stylesheet of about 40 KB or more was never used on these two readers; now it is
+  (#1339).
 - **Three causes of restarts while a chapter is laid out** are gone (#1322, #1325). With little memory left, splitting a
   word at the end of a line, Bionic Reading and the cells of a table took more without asking whether there was any. A
   table that had to be shown as paragraphs for want of memory gets another try at a later opening.
@@ -158,8 +159,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 
 - **An update that does not start gives way to the version before it**, and the reader says so once. This works from the
   first update made with 2.60 on.
-- **Settings and passwords survive a power cut** in the middle of a save. So do a book's styles and bookmarks when the card
-  fails to read them once.
+- **Settings and passwords survive a power cut** in the middle of a save.
+- **One failed read of the card no longer empties a list** (#1334). A book keeps its own settings, its bookmarks and its
+  styles, and the recent books and the buttons of your Bluetooth remotes stay. Before, the reader took them for missing
+  and began anew.
 - **The File Manager deletes a folder with everything in it**, after telling you what it holds.
 - **The File Manager opens folders with a percent sign in their name**, such as `100%` (#1327).
 - **Every book that Optimize or the text converter replaces is kept** (#1327), with `.bak` behind its name, the next one
