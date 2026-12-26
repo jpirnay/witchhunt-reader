@@ -1336,8 +1336,8 @@ struct Section::BuildState {
   ZipFile::FileStatSlim spineStat = {};
   bool statValid = false;
   bool statResolved = false;  // resolveSpineStat ran (statValid/inflatedSize are meaningful)
-  // The book's sheet table had no heap (CssParser::sheetTableRefused): the build resolves against every sheet, and is
-  // cached CSS-degraded (scopeStylesheets).
+  // The book's rules did not load at setup, or its sheet table had no heap (CssParser::sheetTableRefused): the build
+  // resolves against none or against every sheet, and is cached CSS-degraded (runBuildSetup, scopeStylesheets).
   bool cssUnscoped = false;
   CssParser* cssParser = nullptr;
   // The parser stops a build at MAX_PAGES_PER_SECTION, so the table must never refuse below it.
@@ -1846,7 +1846,14 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
       // path, instead of only the borrowed one.
       st.cssParser->setLeanResolve(true);
       if (!st.cssParser->loadFromCache()) {
-        LOG_ERR("SCT", "Failed to load CSS from cache");
+        // No memory for the rules, or the card did not read. The chapter goes without styles the book has (a lookup
+        // that loads them after all resolves against every sheet), and cached as complete it stayed that way: degraded,
+        // the reader builds it once more. Without a rules cache (stylesheets too long for this board's memory) there is
+        // nothing to miss, and it is as complete as it gets; a stale one is gone by now, and the next open compiles the
+        // stylesheets and lays the chapters out again (Epub::load).
+        st.cssUnscoped = st.cssParser->hasCache();
+        LOG_ERR("SCT", "spine=%d: the CSS rules did not load%s", spineIndex,
+                st.cssUnscoped ? "; cached CSS-degraded" : "");
       }
       st.cssParser->resetResolveStats();
     }
@@ -2536,7 +2543,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     // 14-page background build discarded after a single 960-byte dip below the lean floor,
     // forcing the released-path foreground rebuild whose 52 KB framebuffer realloc is the
     // failure that ends the session.
-    // A stylesheet table the heap refused is lost whatever holds the rules: the chapter was not scoped.
+    // A stylesheet table the heap refused is lost whatever holds the rules: the chapter was not scoped. So are rules
+    // that did not load at setup.
     cssLowHeapDegraded_ =
         st.cssUnscoped || (!st.cssParser->isArenaResident() && st.cssParser->getResolveStats().lowHeapSkips > 0);
   }
@@ -3195,7 +3203,7 @@ bool Section::activeBuildCssDegraded() const {
   // is the mid-parse half of the same rule: Background-B polls this every slice and discards
   // the whole build the first time it returns true.
   if (!buildState_ || !buildState_->cssParser) return false;
-  if (buildState_->cssUnscoped) return true;  // no stylesheet table: degraded from its first slice, whatever the store
+  if (buildState_->cssUnscoped) return true;  // no rules or no sheet table: degraded from its first slice
   if (buildState_->cssParser->isArenaResident()) return false;
   return buildState_->cssParser->getResolveStats().lowHeapSkips > 0;
 }

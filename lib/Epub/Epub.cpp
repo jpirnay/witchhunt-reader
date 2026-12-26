@@ -973,8 +973,9 @@ void Epub::parseCssFiles() const {
     // stages rules to a temp SD file, so its heap need is a small base working set plus
     // per-selector bookkeeping that scales with the stylesheet — not the flat 64 KB the old gate
     // demanded (observed skipping a 3.3 KB stylesheet at 63.8 KB free, silently stripping the
-    // book's styles). Base covers parser state + SD buffers + reserve; 1x file size generously
-    // covers the selector-offset staging. Unknown size (lookup failed) gates on the base alone.
+    // book's styles). Base covers parser state + SD buffers + reserve; 1x file size covers what the
+    // compile holds a rule, 20 bytes with its index entry (CssParser::stagedRules_), which asks the
+    // heap itself besides. Unknown size (lookup failed) gates on the base alone.
     const uint32_t freeHeap = ESP.getFreeHeap();
     const size_t neededHeap = CSS_PARSE_BASE_HEAP_BYTES + cssFileSize;
     if (freeHeap < neededHeap) {
@@ -1101,8 +1102,10 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
   // Try to load existing cache first
   if (!retryLostToc && bookMetadataCache->load()) {
     if (!skipLoadingCss) {
-      // Rebuild CSS cache when missing or when cache version changed (loadFromCache removes stale file)
-      if (!cssParser->hasCache() || !cssParser->loadFromCache()) {
+      // Rebuild CSS cache when missing or when cache version changed (loadFromCache removes stale file). One whose
+      // rules there is no memory for right now is good: it stays, with the chapters laid out by it, and is asked for
+      // again by the next build.
+      if (!cssParser->hasCache() || (!cssParser->loadFromCache() && !cssParser->rulesRefused())) {
         LOG_DBG("EBP", "CSS rules cache missing or stale, attempting to parse CSS files");
         cssParser->deleteCache();
 
@@ -1122,8 +1125,9 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
         }
         if (sheetsKnown) {
           parseCssFiles();
-          // Invalidate section caches so they are rebuilt with the new CSS
-          removeSpineCaches();
+          // Invalidate section caches so they are rebuilt with the new CSS. Not when the stylesheets did not compile
+          // again, too long for this board's memory: nothing is new, and each open laid every chapter out again.
+          if (cssParser->hasCache()) removeSpineCaches();
         }
       }
     }

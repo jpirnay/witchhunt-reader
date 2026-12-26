@@ -65,7 +65,8 @@ a filter on `order`. The rule records do not change, and neither does the index.
   at a load (`CssParser::sheetTableRefused`) leaves the build resolving against every sheet: the section is cached
   CSS-degraded (`Section::scopeStylesheets`), which the reader rebuilds as it does a skipped rule lookup, and a
   background build stops at once. Heap mode keeps the index from build to build, so `CssParser::loadFromCache` asks for
-  the table again at each build's setup.
+  the table again at each build's setup. Rules that do not load at a build's setup at all, for memory or for the card,
+  mark the section the same way (`Section::runBuildSetup`), as long as the book has a rules cache to load them from.
 - **The log.** A build logs how many of the book's sheets it resolves against
   (`spine=N resolves against X of Y stylesheets`), so a report of a chapter that lost its styling can be read from its
   log.
