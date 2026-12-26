@@ -139,7 +139,6 @@ class TocSource : public testing::Test {
     for (int i = 0; i < epub.getTocItemsCount(); ++i) out.push_back(epub.getTocItem(i).title);
     return out;
   }
-  // As stored: getSpineIndexForTocIndex() reports an unmapped entry as spine 0.
   static std::vector<int> spineIndices(const Epub& epub) {
     std::vector<int> out;
     for (int i = 0; i < epub.getTocItemsCount(); ++i) out.push_back(epub.getTocItem(i).spineIndex);

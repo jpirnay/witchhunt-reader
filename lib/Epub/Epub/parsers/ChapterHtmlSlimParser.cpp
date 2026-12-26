@@ -2621,15 +2621,21 @@ void ChapterHtmlSlimParser::beginExternalPageBreakAnchors() {
   topOfFilePageLabelEmitted = false;
 }
 
-bool ChapterHtmlSlimParser::isTocAnchor(const std::string_view id) const {
+template <typename Fn>
+void ChapterHtmlSlimParser::forEachTocAnchorOf(const std::string_view id, Fn&& fn) const {
   std::string_view rest = tocAnchorPool;
-  while (!rest.empty()) {
+  for (size_t place = 0; !rest.empty(); place++) {
     const size_t end = rest.find('\0');
     if (end == std::string_view::npos) break;  // a pool always ends in its NUL
-    if (rest.substr(0, end) == id) return true;
+    if (rest.substr(0, end) == id && !fn(place)) break;
     rest.remove_prefix(end + 1);
   }
-  return false;
+}
+
+bool ChapterHtmlSlimParser::isTocAnchor(const std::string_view id) const {
+  bool found = false;
+  if (tocAnchorsStartPages_) forEachTocAnchorOf(id, [&found](size_t) { return !(found = true); });
+  return found;
 }
 
 // Not while a table's rows wait for their fragment: a block in a cell of a later row brings that row's anchor here (its
@@ -5709,12 +5715,29 @@ bool ChapterHtmlSlimParser::lookupAnchorInActiveBuild(const std::string& id, uin
   return found;
 }
 
+std::optional<uint16_t> ChapterHtmlSlimParser::lastTocAnchorUpTo(const uint16_t page) const {
+  std::optional<uint16_t> last;
+  for (size_t i = 0; i < tocStarts_.size(); i++) {
+    if (tocStarts_[i] == kNoTocStart || tocStarts_[i] > page) continue;
+    // Entries that share a page count in the TOC's order, as in the finished section (buildTocBoundariesFromFile).
+    if (!last || tocStarts_[i] >= tocStarts_[*last]) last = static_cast<uint16_t>(i);
+  }
+  return last;
+}
+
 void ChapterHtmlSlimParser::recordAnchor(std::string id, const uint16_t page) {
   // The on-disk anchor map counts with a uint16_t, so that is the hard ceiling whatever
   // MAX_ANCHORS_PER_CHAPTER says. Silently dropping past it is the same degradation as the cap:
   // the anchor is not navigable, the chapter still reads.
   if (anchorCount == UINT16_MAX || census_) {
     return;
+  }
+  if (!tocStarts_.empty()) {
+    forEachTocAnchorOf(id, [this, page](const size_t place) {
+      // The first element of an id is the one the finished section goes by.
+      if (place < tocStarts_.size() && tocStarts_[place] == kNoTocStart) tocStarts_[place] = page;
+      return true;
+    });
   }
   if (anchorSpillWriter.has_value()) {
     // Exactly the section cache's anchor-map encoding (u32 length, bytes, u16 page), so

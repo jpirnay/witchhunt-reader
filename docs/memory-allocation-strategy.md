@@ -810,7 +810,10 @@ pages kept; one at setup keeps the build from starting:
   pass over the TOC and filled in a second (`BuildState::tocAnchorPool`). On the C3s it is one heap block: in the
   lent region a 200-entry pool pushed the X4's 33,792 B inflate ring onto the heap (host, `--arena=48000`). On a
   PSRAM board (`kPoolInRegion`) it takes the build region when it is under a quarter of it. A refusal of both means
-  the build does not start: a TOC anchor drives a page break and navigation, so it is never dropped.
+  the build does not start: a TOC anchor drives a page break and navigation, so it is never dropped. In front of the
+  ids the block has the page each anchor starts on, 2 B an entry. In a book whose headings start no page (Markdown) the
+  pool only names the chapter of a page during the build: a refusal does not stop it. `MdScan` cuts a file at 128
+  headings, which is 1.8 KB at most.
 - The parser's per-element stacks (`inlineStyleStack`, `listStack`, `containerWidthStack_`, `backgroundImageScopes_`,
   `heldBottomSpacing_`, `blockInsetStack_`, `anchorsAwaitingLine_`) grow through one helper,
   `ChapterHtmlSlimParser::pushOrStop` (#842). They are not reserved at setup: that added about 2 KB to every build's

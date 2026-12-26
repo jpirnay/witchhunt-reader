@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <span>
 #include <utility>
 
 #include "BidiLine.h"
@@ -1351,6 +1352,11 @@ struct Section::BuildState {
   const char* tocAnchorPool = nullptr;
   size_t tocAnchorPoolBytes = 0;
   std::unique_ptr<char[]> tocAnchorHeap;
+  // The page each of them starts on, as the parse finds it (ChapterHtmlSlimParser::setTocStarts), in the pool's block.
+  std::span<uint16_t> tocStarts;
+  // The entry activeBuildTocIndexForPage() last found for an anchor of the pool, by the anchor's place in it.
+  int namedAnchor = -1;
+  int namedTocIndex = -1;
   // The pool's scope in the arena, when it is there (the arena rewinds newest-first, and the build gives back
   // everything it took): below chunkBlock, so released after it.
   BuildArena::Block tocPoolBlock;
@@ -1404,19 +1410,26 @@ struct Section::BuildState {
   bool takeTocAnchorPool(const Epub& epub, const int spine) {
     tocAnchorPool = nullptr;
     tocAnchorPoolBytes = 0;
+    tocStarts = {};
     tocAnchorHeap.reset();
     const int first = epub.getTocIndexForSpineIndex(spine);
     if (first < 0) return true;
     const int tocCount = epub.getTocItemsCount();
     size_t bytes = 0;
+    size_t anchors = 0;
     int end = first;
     for (; end < tocCount; end++) {
       const auto entry = epub.getTocItem(end);
       if (entry.spineIndex != spine) break;
-      if (!entry.anchor.empty()) bytes += entry.anchor.size() + 1;
+      if (entry.anchor.empty()) continue;
+      bytes += entry.anchor.size() + 1;
+      anchors++;
     }
     tocAnchorPoolBytes = bytes;
     if (bytes == 0) return true;
+    // Before the ids, where the block's own alignment is theirs.
+    const size_t startsBytes = anchors * sizeof(uint16_t);
+    const size_t blockBytes = startsBytes + bytes;
     char* pool = nullptr;
     BuildArena* const region = this->region();
     bool inArena = false;
@@ -1431,17 +1444,20 @@ struct Section::BuildState {
 #ifdef SECTION_SETUP_FAULT_INJECTION
     if (sectionSetupFaults().poolInRegion) poolInRegion = true;  // the host stands in for an S3 board
 #endif
-    if (poolInRegion && region && !arenaRefused && bytes <= region->capacity() / 4) {
+    if (poolInRegion && region && !arenaRefused && blockBytes <= region->capacity() / 4) {
       tocPoolBlock = region->reserveBlock();
-      pool = static_cast<char*>(region->alloc(bytes, 1));
+      pool = static_cast<char*>(region->alloc(blockBytes, alignof(uint16_t)));
       inArena = pool != nullptr;
       if (!pool) region->release(tocPoolBlock);
     }
     if (!pool && !heapRefused) {
-      tocAnchorHeap = makeUniqueNoThrow<char[]>(bytes);
+      tocAnchorHeap = makeUniqueNoThrow<char[]>(blockBytes);
       pool = tocAnchorHeap.get();
     }
     if (!pool) return false;
+    tocStarts = {reinterpret_cast<uint16_t*>(pool), anchors};
+    std::fill(tocStarts.begin(), tocStarts.end(), ChapterHtmlSlimParser::kNoTocStart);
+    pool += startsBytes;
     // The second pass writes no further than the first one counted, whatever the TOC does between them.
     size_t at = 0;
     for (int i = first; i < end; i++) {
@@ -1856,12 +1872,17 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   // block: how many there are is the book's to say (a book that is one XHTML file puts every TOC entry in one spine),
   // and a vector of strings grew with it. A page break and navigation hang on each, so none is dropped: with no room
   // for the pool the build does not start. The parser keeps a view of it, so it lives as long as the build does.
-  // Left empty, the ids are anchors like any other, and the TOC's entries still resolve by them.
-  if (epub->tocAnchorsStartPages() && !st.takeTocAnchorPool(*epub, spineIndex)) {
-    LOG_ERR("SCT", "spine=%d: no room for the %u-byte TOC anchor pool; the build does not start", spineIndex,
-            static_cast<unsigned>(st.tocAnchorPoolBytes));
-    abortSectionBuild();  // the section file is open: closes and removes it; `st` is gone
-    return BuildPhaseResult::Failed;
+  // Where they start no page they only name the chapter of a page while the build runs (getTocIndexForPage), which is
+  // no reason to stop it.
+  const bool tocAnchorsStartPages = epub->tocAnchorsStartPages();
+  if (!st.takeTocAnchorPool(*epub, spineIndex)) {
+    if (tocAnchorsStartPages) {
+      LOG_ERR("SCT", "spine=%d: no room for the %u-byte TOC anchor pool; the build does not start", spineIndex,
+              static_cast<unsigned>(st.tocAnchorPoolBytes));
+      abortSectionBuild();  // the section file is open: closes and removes it; `st` is gone
+      return BuildPhaseResult::Failed;
+    }
+    st.tocAnchorPoolBytes = 0;  // there is no pool to view
   }
 
   // The visitor's completePageFn captures &st.lut: BuildState lives in a stable unique_ptr,
@@ -1891,6 +1912,8 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
     abortSectionBuild();  // the section file is open: closes and removes it; `st` is gone
     return BuildPhaseResult::Failed;
   }
+  st.visitor->setTocAnchorsStartPages(tocAnchorsStartPages);
+  st.visitor->setTocStarts(st.tocStarts);
   // Load printed-page list entries (NCX <pageList> or EPUB 3 nav page-list) for this
   // chapter's href, if any, straight into the parser's packed store (no intermediate vector of
   // string pairs: memory audit 2026-09, build inventory). Format: u16 count, then per entry:
@@ -3130,7 +3153,7 @@ uint16_t Section::activeBuildPageCount() const {
   return pageCount;  // pageCount is incremented by onPageComplete() as each page is written
 }
 
-std::optional<uint16_t> Section::activeBuildPageForAnchor(const std::string& anchor) {
+std::optional<uint16_t> Section::activeBuildPageForAnchor(const std::string& anchor) const {
   if (!buildState_ || !buildState_->visitor || anchor.empty()) return std::nullopt;
   uint16_t page = 0;
   if (!buildState_->visitor->lookupAnchorInActiveBuild(anchor, page)) return std::nullopt;
@@ -3151,7 +3174,7 @@ std::optional<uint32_t> Section::activeBuildVisibleOffsetForPage(const uint16_t 
   return offset;
 }
 
-std::optional<uint16_t> Section::activeBuildPageForTocIndex(const int tocIndex) {
+std::optional<uint16_t> Section::activeBuildPageForTocIndex(const int tocIndex) const {
   if (!buildState_ || tocIndex < 0 || tocIndex >= epub->getTocItemsCount()) return std::nullopt;
   const auto entry = epub->getTocItem(tocIndex);
   if (entry.spineIndex != spineIndex) return std::nullopt;
@@ -3366,10 +3389,11 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
       serialization::readPod(f, page);
       for (auto& tocAnchor : tocAnchorsToResolve) {
         if (!tocAnchor.anchor.empty() && key == tocAnchor.anchor) {
+          // And the next one of that id: a part and its first chapter can name the same one. Left at page 0, the
+          // chapter led to the start of the file.
           tocBoundaries[tocAnchor.tocIndex - startTocIndex].startPage = page;
           tocAnchor.anchor.clear();  // mark resolved
           unresolvedCount--;
-          break;
         }
       }
     }
@@ -3430,7 +3454,32 @@ void Section::buildPageBreakLabelsFromFile(FsFile& f) const {
   }
 }
 
+int Section::activeBuildTocIndexForPage(const int page) const {
+  const int first = epub->getTocIndexForSpineIndex(spineIndex);
+  if (first < 0 || page < 0) return first;
+  const auto ordinal = buildState_->visitor->lastTocAnchorUpTo(static_cast<uint16_t>(page));
+  if (!ordinal) return first;
+  if (buildState_->namedAnchor == *ordinal) return buildState_->namedTocIndex;
+  // The pool holds the entries that have an anchor, in the TOC's order. A read of the TOC an entry, so the answer is
+  // kept: the pages drawn during a build are mostly of one chapter.
+  const int tocCount = epub->getTocItemsCount();
+  int left = *ordinal;
+  for (int i = first; i < tocCount; i++) {
+    const auto entry = epub->getTocItem(i);
+    if (entry.spineIndex != spineIndex) break;
+    if (entry.anchor.empty() || left-- > 0) continue;
+    buildState_->namedAnchor = *ordinal;
+    buildState_->namedTocIndex = i;
+    return i;
+  }
+  return first;
+}
+
 int Section::getTocIndexForPage(const int page) const {
+  // The boundaries come with the finished file. Until then the build's own anchors tell: without them every page of a
+  // file with several chapters was named after its first, and the page drawn during the build stays on the panel with
+  // that name once it is done (EpubReaderActivity::keepBuildPageOnScreen).
+  if (buildState_ && buildState_->visitor) return activeBuildTocIndexForPage(page);
   if (tocBoundaries.empty()) {
     return epub->getTocIndexForSpineIndex(spineIndex);
   }
@@ -3454,6 +3503,15 @@ std::optional<int> Section::getPageForTocIndex(const int tocIndex) const {
 }
 
 int Section::tocIndexBefore(const int tocIndex) const {
+  if (const auto page = activeBuildPageForTocIndex(tocIndex)) {
+    const int first = epub->getTocIndexForSpineIndex(spineIndex);
+    for (int i = tocIndex - 1; first >= 0 && i >= first; i--) {
+      const auto earlier = activeBuildPageForTocIndex(i);
+      if (earlier && *earlier < *page) return i;
+    }
+  } else if (buildState_ && epub->getSpineIndexForTocIndex(tocIndex) == spineIndex) {
+    return tocIndexBefore(*epub, tocIndex);  // one the build has not come to
+  }
   if (const auto page = getPageForTocIndex(tocIndex)) {
     // The first entry on its page; the one before it is the last on an earlier page.
     const auto it = std::lower_bound(tocBoundaries.begin(), tocBoundaries.end(), *page,
@@ -3463,17 +3521,26 @@ int Section::tocIndexBefore(const int tocIndex) const {
   return epub->getTocIndexForSpineIndex(spineIndex) - 1;
 }
 
+int Section::tocIndexBefore(const Epub& epub, const int tocIndex) {
+  const auto entry = epub.getTocItem(tocIndex);
+  // One without an anchor is the whole file, as those before it in the file are.
+  return (entry.anchor.empty() ? epub.getTocIndexForSpineIndex(entry.spineIndex) : tocIndex) - 1;
+}
+
 int Section::tocIndexAfter(const int tocIndex) const {
-  int next = tocIndex + 1;
   // In the boundaries' order `tocIndex` is the last entry on its page.
-  if (!tocBoundaries.empty()) return next;
+  return tocBoundaries.empty() ? tocIndexAfter(*epub, tocIndex) : tocIndex + 1;
+}
+
+int Section::tocIndexAfter(const Epub& epub, const int tocIndex) {
+  int next = tocIndex + 1;
   // Without boundaries it is the first entry of its file, and those after it that have no anchor ("Part One" and
   // "Chapter 1", both the whole file) start at page 0 with it: a step to one of them moves nothing. An anchored entry
   // here is one whose page is not known, as while the section builds. It is not passed: that would skip its text.
-  const int tocCount = epub->getTocItemsCount();
-  const int fileOfEntry = epub->getTocItem(tocIndex).spineIndex;
+  const int tocCount = epub.getTocItemsCount();
+  const int fileOfEntry = epub.getTocItem(tocIndex).spineIndex;
   for (; next < tocCount; ++next) {
-    const auto entry = epub->getTocItem(next);
+    const auto entry = epub.getTocItem(next);
     if (entry.spineIndex != fileOfEntry || !entry.anchor.empty()) break;
   }
   return next;

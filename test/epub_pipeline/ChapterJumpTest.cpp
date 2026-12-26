@@ -1,0 +1,328 @@
+// Next Section, Previous Section and the chapter list in a book that is one file: its chapters are places in a file
+// that takes seconds to lay out, and the reader does not wait for that to press the key again.
+#include <Arduino.h>
+#include <gtest/gtest.h>
+#include <unistd.h>
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "Epub.h"
+#include "Epub/Section.h"
+#include "GfxRenderer.h"
+#include "StoredZipWriter.h"
+#include "src/activities/reader/ChapterJump.h"
+
+namespace fs = std::filesystem;
+using Kind = EpubNavigationTarget::Kind;
+
+namespace {
+
+constexpr int kFront = 0;  // the files
+constexpr int kAll = 1;
+constexpr int kEnd = 2;
+constexpr int kChapters = 6;
+constexpr int kFirst = 1;  // the contents: Front, the six chapters, one of no file, End
+constexpr int kLast = kFirst + kChapters - 1;
+constexpr int kNoFile = kLast + 1;
+constexpr int kAfter = kNoFile + 1;
+
+std::string document(const std::string& body) {
+  return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>C"
+         "</title></head><body>" +
+         body + "</body></html>\n";
+}
+
+std::string chapter(const int number) {
+  std::string body = "<h1 id=\"c" + std::to_string(number) + "\">Chapter " + std::to_string(number) + "</h1>";
+  for (int i = 0; i < 200; ++i) body += "<p>It rained on the town, and on the hills behind it, all day long.</p>\n";
+  return body;
+}
+
+struct ChapterJumpTest : testing::Test {
+  fs::path work;
+  GfxRenderer renderer;
+  std::shared_ptr<Epub> epub;
+
+  // The reader, as EpubReaderActivity keeps it.
+  int spine = kAll;
+  std::unique_ptr<Section> section;
+  EpubNavigationTarget target;
+
+  void SetUp() override {
+    work = fs::temp_directory_path() / ("chapter_jump_" + std::to_string(getpid()) + "_" +
+                                        testing::UnitTest::GetInstance()->current_test_info()->name());
+    fs::remove_all(work);
+    fs::create_directories(work);
+    std::vector<std::pair<std::string, std::string>> contents = {{"front.xhtml", "Front"}};
+    for (int i = 0; i < kChapters; ++i) {
+      contents.push_back({"all.xhtml#c" + std::to_string(i), "Chapter " + std::to_string(i)});
+    }
+    contents.push_back({"not-in-this-sample.xhtml", "Not here"});
+    contents.push_back({"end.xhtml", "End"});
+    open(contents);
+  }
+  void TearDown() override {
+    section.reset();
+    epub.reset();
+    std::error_code ec;  // Windows keeps a just-closed file busy for a moment; a leftover temp dir is harmless
+    fs::remove_all(work, ec);
+  }
+
+  void open(const std::vector<std::pair<std::string, std::string>>& contents) {
+    test_zip::StoredZipWriter zip;
+    zip.add("mimetype", "application/epub+zip");
+    zip.add("META-INF/container.xml",
+            "<?xml version=\"1.0\"?>\n<container version=\"1.0\" "
+            "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"content.opf\" "
+            "media-type=\"application/oebps-package+xml\"/></rootfiles></container>\n");
+    zip.add(
+        "content.opf",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" "
+        "unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">"
+        "jump</dc:identifier><dc:title>Jump</dc:title><dc:language>en</dc:language></metadata><manifest>"
+        "<item id=\"nav\" href=\"nav.xhtml\" properties=\"nav\" media-type=\"application/xhtml+xml\"/>"
+        "<item id=\"f\" href=\"front.xhtml\" media-type=\"application/xhtml+xml\"/>"
+        "<item id=\"a\" href=\"all.xhtml\" media-type=\"application/xhtml+xml\"/>"
+        "<item id=\"e\" href=\"end.xhtml\" media-type=\"application/xhtml+xml\"/></manifest>"
+        "<spine><itemref idref=\"f\"/><itemref idref=\"a\"/><itemref idref=\"e\"/></spine></package>\n");
+    std::string nav;
+    for (const auto& [href, title] : contents) nav += "<li><a href=\"" + href + "\">" + title + "</a></li>";
+    zip.add("nav.xhtml",
+            document("<nav epub:type=\"toc\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><ol>" + nav + "</ol></nav>"));
+    std::string all;
+    for (int i = 0; i < kChapters; ++i) all += chapter(i);
+    zip.add("front.xhtml", document("<p>Front.</p>"));
+    zip.add("all.xhtml", document(all));
+    zip.add("end.xhtml", document("<p>End.</p>"));
+    const std::string path = (work / ("book" + std::to_string(contents.size()) + ".epub")).generic_string();
+    zip.write(path);
+    epub = std::make_shared<Epub>(path, (work / "cache").string());
+    ASSERT_TRUE(epub->load(true));
+    epub->setupCacheDir();
+    ASSERT_EQ(epub->getTocItemsCount(), static_cast<int>(contents.size()));
+  }
+
+  static Section::BuildParams params() {
+    Section::BuildParams p;
+    p.fontId = 1;
+    p.viewportWidth = 460;
+    p.viewportHeight = 760;
+    p.embeddedStyle = false;
+    return p;
+  }
+
+  // EpubReaderActivity::jumpToChapter.
+  void go(const ChapterJump& jump) {
+    target = jump.target;
+    if (!jump.staysInSection) {
+      spine = jump.spine;
+      section.reset();
+      return;
+    }
+    if (!jump.page) return;
+    section->currentPage = *jump.page;
+    target = EpubNavigationTarget::makePage(*jump.page);
+  }
+  // Next Section or Previous Section. False when the press does nothing.
+  bool press(const bool forward) {
+    const auto entry = ChapterJump::entryAt(*epub, spine, section.get(), target);
+    if (!entry) return false;
+    const auto jump = ChapterJump::toNeighbour(*epub, spine, section.get(), *entry, forward);
+    if (jump) go(*jump);
+    return jump.has_value();
+  }
+  // Lays the reader's file out in slices, as stepCurrentSectionBuild does, until `enough` or the end.
+  void layOut(const std::function<bool()>& enough = [] { return false; }) {
+    if (!section) section = std::make_unique<Section>(epub, spine, renderer);
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000; ++i) {
+      const auto step = section->stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
+      ASSERT_NE(step, Section::BuildStep::Failed);
+      if (step == Section::BuildStep::Done) {
+        target.resolveInto(*section, spine);
+        target = EpubNavigationTarget::makePage(section->currentPage);
+        return;
+      }
+      if (target.kind == Kind::TocIndex) {
+        if (const auto page = section->activeBuildPageForTocIndex(target.tocIndex)) {
+          section->currentPage = *page;
+          target = EpubNavigationTarget::makePage(*page);
+        }
+      }
+      if (enough()) return;
+    }
+    FAIL() << "the layout does not end";
+  }
+  // The file is being laid out, and the reader on its first page.
+  void openAll() {
+    spine = kAll;
+    section.reset();
+    target = EpubNavigationTarget::makePage(0);
+    layOut([this] { return section->activeBuildPageCount() > 1; });
+    ASSERT_TRUE(section->hasActiveBuild());
+    ASSERT_FALSE(section->activeBuildPageForTocIndex(kFirst + 1)) << "fixture: the second chapter is still to come";
+  }
+  int chapterShown() const { return section->getTocIndexForPage(section->currentPage); }
+};
+
+}  // namespace
+
+TEST_F(ChapterJumpTest, EachPressGoesOnFromTheChapterPressedForWhileTheFileIsLaidOut) {
+  openAll();
+  const Section* const laidOut = section.get();
+  ASSERT_TRUE(press(true));
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(section.get(), laidOut) << "the layout goes on, from where it is";
+  EXPECT_EQ(ChapterJump::entryAt(*epub, spine, section.get(), target), kFirst + 2);
+  layOut();
+  EXPECT_EQ(spine, kAll);
+  EXPECT_EQ(chapterShown(), kFirst + 2);
+  EXPECT_EQ(section->currentPage, section->getPageForTocIndex(kFirst + 2));
+}
+
+TEST_F(ChapterJumpTest, EachPressGoesOnBeforeTheFileIsLoaded) {
+  spine = kFront;
+  section = std::make_unique<Section>(epub, spine, renderer);
+  ASSERT_TRUE(section->createSectionFile(params(), {}, /*skipEviction=*/true));
+  ASSERT_TRUE(press(true));
+  EXPECT_FALSE(section);
+  ASSERT_TRUE(press(true));
+  ASSERT_TRUE(press(true));
+  ASSERT_TRUE(press(false));
+  layOut();
+  EXPECT_EQ(spine, kAll);
+  EXPECT_EQ(chapterShown(), kFirst + 1);
+}
+
+TEST_F(ChapterJumpTest, ThePressBackTakesTheOneOnBack) {
+  openAll();
+  ASSERT_TRUE(press(true));
+  ASSERT_TRUE(press(true));
+  ASSERT_TRUE(press(false));
+  EXPECT_EQ(ChapterJump::entryAt(*epub, spine, section.get(), target), kFirst + 1);
+  ASSERT_TRUE(press(false));
+  EXPECT_EQ(target.kind, Kind::Page) << "the first chapter is there already";
+  EXPECT_EQ(section->currentPage, 0);
+  layOut();
+  EXPECT_EQ(section->currentPage, 0);
+}
+
+TEST_F(ChapterJumpTest, ToAChapterTheLayoutHasAtOnce) {
+  openAll();
+  layOut([this] { return section->activeBuildPageForTocIndex(kFirst + 3).has_value(); });
+  ASSERT_TRUE(section->hasActiveBuild());
+  const auto jump = ChapterJump::toEntry(*epub, spine, section.get(), kFirst + 2);
+  ASSERT_TRUE(jump.page);
+  go(jump);
+  EXPECT_EQ(chapterShown(), kFirst + 2);
+  layOut();
+  EXPECT_EQ(section->currentPage, section->getPageForTocIndex(kFirst + 2));
+}
+
+// The page a chapter begins on is known before it is finished, and the jump goes there at once. A press then did
+// nothing.
+TEST_F(ChapterJumpTest, APressGoesOnFromAChapterWhosePageIsNotFinished) {
+  openAll();
+  int unfinished = 0;
+  for (int entry = kFirst + 1; entry < kLast; ++entry) {
+    layOut([&] { return section->activeBuildPageForTocIndex(entry).has_value(); });
+    ASSERT_TRUE(section->hasActiveBuild());
+    const auto jump = ChapterJump::toEntry(*epub, spine, section.get(), entry);
+    ASSERT_TRUE(jump.page);
+    if (*jump.page < section->activeBuildPageCount()) continue;
+    ++unfinished;
+    go(jump);
+    EXPECT_EQ(ChapterJump::entryAt(*epub, spine, section.get(), target), entry);
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(target.tocIndex, entry + 1);
+    ASSERT_TRUE(press(false));
+    EXPECT_EQ(ChapterJump::entryAt(*epub, spine, section.get(), target), entry);
+  }
+  EXPECT_GT(unfinished, 0) << "fixture: no chapter begins on the page being laid out";
+}
+
+// A place in the text, as after a change of size or orientation: which chapter it is in, only the layout can tell. The
+// press led on from the file's first chapter.
+TEST_F(ChapterJumpTest, NoStepFromAChapterThatIsNotKnown) {
+  openAll();
+  target = EpubNavigationTarget::makeVisibleOffset(9000);
+  EXPECT_FALSE(press(true));
+  EXPECT_FALSE(press(false));
+  target = EpubNavigationTarget::makePage(500);
+  section->currentPage = 500;
+  EXPECT_FALSE(press(true));
+  // Where the file is one chapter, it is that one.
+  spine = kEnd;
+  section.reset();
+  target = EpubNavigationTarget::makeVisibleOffset(2);
+  ASSERT_TRUE(press(false));
+  EXPECT_EQ(spine, kAll);
+  EXPECT_EQ(target.tocIndex, kLast);
+}
+
+// Turned back into the file from the one after it.
+TEST_F(ChapterJumpTest, FromTheLastPageStillToComeItIsTheLastChapter) {
+  openAll();
+  target = EpubNavigationTarget::makeLastPage();
+  ASSERT_TRUE(press(false));
+  EXPECT_EQ(target.kind, Kind::TocIndex);
+  EXPECT_EQ(target.tocIndex, kLast - 1);
+  target = EpubNavigationTarget::makeLastPage();
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(spine, kEnd);
+}
+
+// It counted as the first file of the book, and the step led there.
+TEST_F(ChapterJumpTest, AnEntryThatNamesNoFileIsPassed) {
+  EXPECT_EQ(epub->getSpineIndexForTocIndex(kNoFile), -1);
+  spine = kAll;
+  target = EpubNavigationTarget::makeLastPage();
+  layOut();
+  section->currentPage = section->pageCount - 1;
+  ASSERT_EQ(chapterShown(), kLast);
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(spine, kEnd);
+  EXPECT_EQ(target.tocIndex, kAfter);
+  ASSERT_TRUE(press(false));
+  EXPECT_EQ(spine, kAll);
+  EXPECT_EQ(target.tocIndex, kLast);
+}
+
+TEST_F(ChapterJumpTest, PastTheLastChapterIsTheEndOfTheBook) {
+  spine = kEnd;
+  target = EpubNavigationTarget::makePage(0);
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(spine, epub->getSpineItemsCount());
+}
+
+// A part and its first chapter often name the same place. The second of them stood for the start of the file.
+TEST_F(ChapterJumpTest, TwoEntriesOfOnePlaceBothLeadThere) {
+  open({{"all.xhtml#c0", "Chapter 0"},
+        {"all.xhtml#c2", "Part Two"},
+        {"all.xhtml#c2", "Chapter 2"},
+        {"all.xhtml#c3", "Chapter 3"},
+        {"end.xhtml", "End"}});
+  spine = kAll;
+  target = EpubNavigationTarget::makePage(0);
+  std::vector<int> named;
+  layOut([&] {
+    for (int page = static_cast<int>(named.size()); page < section->activeBuildPageCount(); ++page) {
+      named.push_back(section->getTocIndexForPage(page));
+    }
+    return false;
+  });
+  ASSERT_TRUE(section->getPageForTocIndex(1));
+  EXPECT_GT(*section->getPageForTocIndex(1), 0);
+  EXPECT_EQ(section->getPageForTocIndex(2), section->getPageForTocIndex(1));
+  EXPECT_EQ(section->getTocIndexForPage(0), 0);
+  ASSERT_GT(named.size(), 3u);
+  for (size_t page = 0; page < named.size(); ++page) {
+    EXPECT_EQ(named[page], section->getTocIndexForPage(static_cast<int>(page))) << "page " << page;
+  }
+}

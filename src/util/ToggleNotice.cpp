@@ -55,6 +55,15 @@ void paintOverPanel(GfxRenderer& renderer, const char* text) {
   GUI.drawPopup(renderer, text, /*overlayDisplayedFrame=*/false);
 }
 
+// With the display's copy of the frame on the panel lent out, the screen draws the message into a page of its own.
+// False where it cannot now after all: a later pass.
+bool handToScreen(const char* text) {
+  RenderLock lock;
+  if (!activityManager.drawMessageInNextFrame(text)) return false;
+  LOG_DBG("TGL", "Message handed to the screen, for its next frame");
+  return true;
+}
+
 void takeDownWhenDue(GfxRenderer& renderer, const ToggleNoticeGate::Now& now) {
   switch (ToggleNoticeGate::clear(shown, now)) {
     case ToggleNoticeGate::Clear::Keep:
@@ -63,15 +72,29 @@ void takeDownWhenDue(GfxRenderer& renderer, const ToggleNoticeGate::Now& now) {
       onPanel = false;
       std::string().swap(shownText);
       return;
-    case ToggleNoticeGate::Clear::Redraw:
+    case ToggleNoticeGate::Clear::Arrived:
+      shown.awaitsFrame = false;
+      shown.atMs = now.ms;
+      shown.framePasses = now.framePasses;
+      return;
+    case ToggleNoticeGate::Clear::Redraw: {
       onPanel = false;
       std::string().swap(shownText);
       // The screen's own frame takes it down: in a book the page on the panel drawn again, as a clock tick draws it
       // (a fast refresh, not billed to the ghosting budget), with its gray planes.
+      {
+        RenderLock lock;
+        activityManager.owePanelFrame();
+      }
       activityManager.requestUpdate();
       LOG_DBG("TGL", "Message taken down");
       return;
+    }
     case ToggleNoticeGate::Clear::Repaint: {
+      if (now.frameLent) {
+        shown.awaitsFrame = handToScreen(shownText.c_str());
+        return;
+      }
       RenderLock lock;
       if (renderer.isRefreshPending()) return;
       paintOverPanel(renderer, shownText.c_str());
@@ -109,9 +132,12 @@ void service(GfxRenderer& renderer) {
   now.ms = millis();
   now.activityChanges = activityManager.activityChangeCount();
   now.renderPasses = activityManager.renderPassCount();
-  // Also waits while the secondary buffer is lent out (a chapter build on the C3s): the frame on the panel cannot be
-  // put back in the write buffer then, and the box would go up on a stale frame (ActivityManager::showBusyIndicator()).
-  now.busy = activityManager.busyReason(/*includeBackground=*/false) != nullptr || !renderer.hasSecondaryBuffer();
+  now.busy = activityManager.busyReason(/*includeBackground=*/false, /*withPictures=*/false) != nullptr;
+  // While the secondary buffer is lent out (a chapter build on the C3s) the frame on the panel cannot be put back in
+  // the write buffer, and the box would go up on a stale frame (ActivityManager::showBusyIndicator()). Asked of an idle
+  // screen only: the render task writes what it answers by.
+  now.frameLent = !renderer.hasSecondaryBuffer();
+  now.screenDraws = now.frameLent && !now.busy && activityManager.canDrawMessage();
   // After `busy`: a pass counts its frame before it ends, so an idle screen's last frame is in the count.
   now.framePasses = activityManager.framePassCount();
   now.presses = presses;
@@ -122,7 +148,8 @@ void service(GfxRenderer& renderer) {
     return;
   }
 
-  switch (ToggleNoticeGate::step(pending.asked, now)) {
+  const auto step = ToggleNoticeGate::step(pending.asked, now);
+  switch (step) {
     case ToggleNoticeGate::Step::Wait:
       return;
     case ToggleNoticeGate::Step::Drop:
@@ -130,20 +157,25 @@ void service(GfxRenderer& renderer) {
       forgetMessage();
       LOG_DBG("TGL", "Message not shown: the screen changed or stayed busy");
       return;
+    case ToggleNoticeGate::Step::Hand:
     case ToggleNoticeGate::Step::Paint:
       break;
   }
+
+  char text[96];
+  const bool message = !pending.message.empty();
+  if (!message) snprintf(text, sizeof(text), "%s: %s", I18N.get(pending.name), pending.on ? tr(STR_ON) : tr(STR_OFF));
+  const char* const words = message ? pending.message.c_str() : text;
+  const bool handed = step == ToggleNoticeGate::Step::Hand;
+  if (handed && !handToScreen(words)) return;
 
   void (*onShown)() = nullptr;
   {
     RenderLock lock;
     // A refresh still uses the buffers: a later pass.
-    if (renderer.isRefreshPending()) return;
+    if (!handed && renderer.isRefreshPending()) return;
     pending.armed = false;
-    char text[96];
-    const bool message = !pending.message.empty();
-    if (!message) snprintf(text, sizeof(text), "%s: %s", I18N.get(pending.name), pending.on ? tr(STR_ON) : tr(STR_OFF));
-    paintOverPanel(renderer, message ? pending.message.c_str() : text);
+    if (!handed) paintOverPanel(renderer, words);
     // Timed from the end of the refresh that put it up. The counts are the ones read before it: no render pass starts
     // while this holds the lock, so a frame asked for meanwhile counts as one that drew over the message.
     onPanel = true;
@@ -152,6 +184,7 @@ void service(GfxRenderer& renderer) {
     shown.framePasses = now.framePasses;
     shown.untilPress = message && pending.stays == Stays::UntilPress;
     shown.presses = now.presses;
+    shown.awaitsFrame = handed;
     onShown = pending.onShown;
     std::string().swap(shownText);
     if (shown.untilPress) {

@@ -931,6 +931,16 @@ bool ActivityManager::ensureWriteBufferShowsPanel(const char* what) {
   return false;
 }
 
+bool ActivityManager::canDrawMessage() const { return currentActivity && currentActivity->canDrawMessage(); }
+
+bool ActivityManager::drawMessageInNextFrame(const char* text) {
+  return currentActivity && currentActivity->drawMessageInNextFrame(text);
+}
+
+void ActivityManager::owePanelFrame() {
+  if (currentActivity) currentActivity->owePanelFrame();
+}
+
 ScreenshotInfo ActivityManager::screenshotInfo() const {
   return currentActivity ? currentActivity->screenshotInfo() : ScreenshotInfo{};
 }
@@ -957,7 +967,7 @@ const char* ActivityManager::sendPageOnScreen() {
 }
 #endif
 
-const char* ActivityManager::busyReason(const bool includeBackground) {
+const char* ActivityManager::busyReason(const bool includeBackground, const bool withPictures) {
   if (pendingAction != PendingAction::None) return "transition";
   // A press the loop has not taken in yet, or one the classifier is still deciding about. Not
   // isGestureInFlight(): its emitted-but-unconsumed events can stay queued for a screen's life.
@@ -975,9 +985,7 @@ const char* ActivityManager::busyReason(const bool includeBackground) {
   }
   // Between taking its notification and taking the mutex the render task shows none of the above
   // for an instant; CMD:IDLE's quiet window (IdleGate) is long enough to see the pass that follows.
-#if CP_SCREEN_WORK_QUERY
-  if (currentActivity && currentActivity->hasPendingScreenWork()) return "render";
-#endif
+  if (currentActivity && currentActivity->hasPendingScreenWork(withPictures)) return "render";
 #if SERIAL_TEST_API
   if (includeBackground && currentActivity && currentActivity->hasPendingBackgroundWork()) return "background";
 #else

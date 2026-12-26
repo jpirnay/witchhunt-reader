@@ -96,27 +96,11 @@ the X3 and X4 only: the other boards have PSRAM.
   and the lowest free heap of that open was 50 KB.
 - Next step: only if a larger book fails there, lend the framebuffer for this call too.
 
-## Next Profile's name in a book of one very large chapter
-
-The name of the profile picked with Next Profile shows for two seconds (`ToggleNotice`). In a book with 369 KB in one
-chapter, both seen on 2026-12-26 with #1314:
-
-- On the X3 it never shows. The framebuffer is lent to the chapter's build, `ToggleNotice::service()` waits for it, and
-  after `kMaxWaitMs` (5 s) it drops the message.
-- On the Murphy it stays 12 to 14 s. `takeDownWhenDue()` asks for a frame, but the reader does not draw its page again
-  while that chapter is laid out.
-- Next step: for the second, a screen hook that owes the build's page (`EpubReaderActivity::oweBuildPageAfterOverlay()`)
-  in place of the bare `requestUpdate()`. For the first, show the name before the build borrows the buffer.
-
 ## Several layout changes in a row, before the chapter is laid out
 
 What is left for a book whose size or spacing changes again while the chapter is still being laid out for the change
 before. The page on screen is right in all three.
 
-- **The page counter is wrong for a few seconds.** Seen on the X3: "27/~21" at the fourth change, and the name of the
-  chapter before. `aimAtPreviewedPlace()` leaves `cachedPageCount` at 0 during a build, so the status bar takes the new
-  build's own estimate, far too low after a few pages. Next step: `Section::estimatedTotalPages()` of the build given up,
-  as `EpubNavigationTarget::acrossRelayout()` does.
 - **After turned pages, `section->currentPage` is the page from before the turns** (size changed, pages turned, size
   changed twice more). A bookmark set at that moment goes to that page, and the status bar counts from it until the next
   turn. Found by reading the code. Next step: look the page up by the previewed page's text offset in the section just

@@ -179,6 +179,48 @@ TEST_F(MdBook, EachHeadingIsFoundOnItsPage) {
   }
 }
 
+// Its headings start no page, and name the pages they are on all the same.
+TEST_F(MdBook, EachHeadingNamesItsPageWhileItIsLaidOut) {
+  const auto epub = book(sections(40, 3));
+  Section live(epub, 0, renderer);
+  std::vector<int> named;  // each page as the slice that finished it left it
+  auto step = Section::BuildStep::More;
+  {
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+      step = live.stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
+      if (!live.hasActiveBuild()) continue;
+      for (int page = static_cast<int>(named.size()); page < live.activeBuildPageCount(); ++page) {
+        named.push_back(live.getTocIndexForPage(page));
+      }
+    }
+  }
+  ASSERT_EQ(step, Section::BuildStep::Done);
+  ASSERT_GT(named.size(), 3u);
+  Section loaded(epub, 0, renderer);
+  ASSERT_TRUE(loaded.loadSectionFile(params()));
+  EXPECT_LT(loaded.pageCount, 20) << "a page a section";
+  for (size_t page = 0; page < named.size(); ++page) {
+    EXPECT_EQ(named[page], loaded.getTocIndexForPage(static_cast<int>(page))) << page;
+  }
+}
+
+// With no memory for the list of its headings the chapter is laid out all the same: they start no page in it.
+TEST_F(MdBook, IsLaidOutWithoutRoomForItsHeadings) {
+  const auto epub = book(sections(40, 3));
+  Section whole(epub, 0, renderer);
+  ASSERT_TRUE(whole.createSectionFile(params(), {}, /*skipEviction=*/true));
+  const int pages = whole.pageCount;
+  whole.clearCache();
+  Section refused(epub, 0, renderer);
+  sectionSetupFaults().refuseTocPoolHeap = true;
+  const bool built = refused.createSectionFile(params(), {}, /*skipEviction=*/true);
+  sectionSetupFaults() = {};
+  ASSERT_TRUE(built);
+  EXPECT_EQ(refused.pageCount, pages);
+  EXPECT_GT(refused.getTocIndexForPage(pages - 1), refused.getTocIndexForPage(0)) << "the finished file names them";
+}
+
 // A code block too long for one item goes on in the next, which its href says.
 TEST_F(MdBook, ACodeBlockGoesOnInTheNextItem) {
   std::string text = "Before.\n\n~~~~\n";
