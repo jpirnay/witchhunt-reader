@@ -1250,6 +1250,8 @@ class EpubReaderActivity final : public Activity {
   // The reader goes to a place it was asked for (UnreadPlace::settle()), also where loop() was about to go to the
   // saved one. With the render lock held.
   void placeWasAskedFor() {
+    // The book's start, drawn before this in place of the saved one, is not to go over it.
+    if (savedPlaceAwaited()) pendingProgressSave.pending.store(false, std::memory_order_relaxed);
     unreadPlace_.settle();
     savedPlaceFound_.store(false, std::memory_order_relaxed);
   }
