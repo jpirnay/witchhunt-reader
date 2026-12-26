@@ -52,10 +52,17 @@
 #include "components/UITheme.h"
 #include "components/icons/folder.h"
 #include "fontIds.h"
+#include "util/ToggleNotice.h"
 
 namespace fui = freeink::ui;
 
 namespace {
+// Over the list once it is on the panel again. Drawn by the handler of a closed screen itself, a message was painted
+// over by the frame that follows every such handler, before it could be read.
+void sayOverList(const char* text, const ToggleNotice::Stays stays = ToggleNotice::Stays::UntilPress) {
+  ToggleNotice::showMessage(text, stays, /*afterFrame=*/true);
+}
+
 // The builder's resolver: the author the book lists already show, from details.bin when it is there
 // and from the book (and its sidecar) when not. False -- try again next build -- when that parse
 // could not run just now.
@@ -1228,9 +1235,7 @@ void FileBrowserActivity::createFolderHere() {
 
         const bool made = Storage.mkdir(target.c_str(), /*pFlag=*/false);
         if (!made) {
-          RenderLock lock(*this);
-          renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-          GUI.drawPopup(renderer, tr(STR_NEW_FOLDER_FAILED));
+          sayOverList(tr(STR_NEW_FOLDER_FAILED));
         } else if (model.getMode() == Mode::Books) {
           // Books lists no folder without a book in it, so the new one is opened instead: that is
           // where its books go next.
@@ -1285,9 +1290,7 @@ void FileBrowserActivity::moveToFolder(const std::string& fullPath) {
         }
 
         if (message != nullptr) {
-          RenderLock lock(*this);
-          renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-          GUI.drawPopup(renderer, message);
+          sayOverList(message);
         } else {
           // The book keeps its reading position, bookmarks and history under the new path.
           BookRelocation::moved(fullPath, target);
@@ -1700,12 +1703,10 @@ void FileBrowserActivity::doSetAsSleepCover(const std::string& fullPath) {
         return;
       }
       const bool success = BmpViewerActivity::setBmpFileAsSleepScreen(fullPath);
-      {
-        RenderLock lock(*this);
-        const char* msg = success ? tr(STR_SLEEP_SCREEN_SET) : tr(STR_FAILED_TO_SET_SLEEP_SCREEN);
-        // drawPopup ships the frame; preseed its refresh mode to HALF instead of shipping twice.
-        renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-        GUI.drawPopup(renderer, msg);
+      if (success) {
+        sayOverList(tr(STR_SLEEP_SCREEN_SET), ToggleNotice::Stays::Briefly);
+      } else {
+        sayOverList(tr(STR_FAILED_TO_SET_SLEEP_SCREEN));
       }
       requestUpdate();
     });
@@ -1774,11 +1775,7 @@ void FileBrowserActivity::doRemove(const std::string& fullPath, const std::strin
                              } else {
                                // Said on screen too: the list as it was is all the user would see.
                                LOG_ERR("FBR", "Failed to delete: %s", fullPath.c_str());
-                               {
-                                 RenderLock lock(*this);
-                                 renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-                                 GUI.drawPopup(renderer, tr(STR_DELETE_FAILED));
-                               }
+                               sayOverList(tr(STR_DELETE_FAILED));
                                requestUpdate();
                              }
                            } else {
