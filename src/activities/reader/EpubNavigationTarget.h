@@ -3,6 +3,7 @@
 #include <Epub/ProgressPpb.h>
 #include <Epub/Section.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -215,5 +216,23 @@ struct EpubNavigationTarget {
   [[nodiscard]] std::optional<uint32_t> textKept(const int spineIndex) const {
     if (const auto awaited = awaitedText(spineIndex)) return awaited->offset;
     return awaitsItsText() && cachedSpineIdx == spineIndex ? std::optional<uint32_t>(restoreOffset) : std::nullopt;
+  }
+
+  // Where the reader is in a chapter, for a sync.
+  struct SyncPlace {
+    int page = 0;
+    int pageCount = 0;  // 0 = the page is of no layout: its share of the chapter is the text's
+    // Where the page starts in the chapter's text, if no finished layout has the page.
+    std::optional<uint32_t> text = std::nullopt;
+  };
+  // The place this target keeps while the chapter is laid out: the page and the count of the layout before, and the
+  // text. A jump to a text (a bookmark, a search hit) has the text alone. nullopt for a target that says neither.
+  [[nodiscard]] std::optional<SyncPlace> placeKept(const int spineIndex) const {
+    const std::optional<uint32_t> text = textKept(spineIndex);
+    const bool counted = cachedPageCount > 0 && cachedSpineIdx == spineIndex;
+    if (!counted && !text) return std::nullopt;
+    const int shown = kind == Kind::Page ? page : fallbackPage;
+    // Page 0 would claim all the text before it.
+    return SyncPlace{text.value_or(0) > 0 ? std::max(shown, 1) : shown, counted ? cachedPageCount : 0, text};
   }
 };

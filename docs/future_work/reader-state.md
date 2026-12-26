@@ -37,6 +37,11 @@ anchor, a share of the chapter (Go to %), a page turned to before it was laid ou
 
 - Next step: defer the sync until the build has come to the target.
 
+A remote record with a percentage and no usable XPath, applied by such a sync or by the one that runs before a book
+opens, lands on the start of its chapter: `ProgressMapper::toCrossPoint()` has no page count to take the share of.
+
+- Next step: hand the share itself to the reader, which knows the count once the chapter is laid out.
+
 ## Front matter skipped after a first-open pull
 
 `EpubReaderActivity::onEnter()` skips the front matter on a book's first open (no `progress.bin`) after

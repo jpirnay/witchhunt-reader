@@ -596,6 +596,29 @@ TEST(RelayoutKeepsPlace, ASyncIsToldTheTextOfThePage) {
   EXPECT_EQ(saved.textKept(kSpine), offset);
   EXPECT_EQ(saved.textKept(kSpine + 1), std::nullopt);
   EXPECT_EQ(EpubNavigationTarget::makePage(page).textKept(kSpine), std::nullopt);
+
+  const auto kept = reader.target.placeKept(kSpine);
+  ASSERT_TRUE(kept.has_value());
+  EXPECT_EQ(kept->page, page);
+  EXPECT_EQ(kept->pageCount, pages);
+  EXPECT_EQ(kept->text, offset);
+}
+
+// A jump to a search hit has its text and no page: with the length estimated for the chapter, "page 1 of 40" went out,
+// the chapter's start, for a hit at its end.
+TEST(RelayoutKeepsPlace, AJumpToATextIsSyncedWithNoPageCount) {
+  auto jump = EpubNavigationTarget::makeVisibleOffset(5000, 0);
+  jump.cachedSpineIdx = kSpine;
+  const auto kept = jump.placeKept(kSpine);
+  ASSERT_TRUE(kept.has_value());
+  EXPECT_EQ(kept->page, 1) << "page 0 is the chapter's start";
+  EXPECT_EQ(kept->pageCount, 0);
+  EXPECT_EQ(kept->text, 5000u);
+
+  const auto toStart = EpubNavigationTarget::makeVisibleOffset(0, 0).placeKept(kSpine);
+  ASSERT_TRUE(toStart.has_value());
+  EXPECT_EQ(toStart->page, 0);
+  EXPECT_FALSE(EpubNavigationTarget::makePage(3).placeKept(kSpine).has_value()) << "neither a count nor a text";
 }
 
 // Turned on faster than the chapter is laid out: no text is known for that page. Its number stands, unscaled.

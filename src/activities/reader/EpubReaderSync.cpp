@@ -10,8 +10,6 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 
-#include <algorithm>
-
 #include "CrossPointState.h"
 #include "EpubReaderActivity.h"
 #include "KOReaderCredentialStore.h"
@@ -43,15 +41,12 @@ EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
   // chapter. A jump to a text (a bookmark, a search hit) has the text alone; one to an anchor keeps 0/0.
   // The same for a build that has not come to that page, whose number is of the layout before, as the count is: until
   // then the section is on page 0.
-  const std::optional<uint32_t> text = navTarget.textKept(currentSpineIndex);
-  const bool counted = navTarget.cachedPageCount > 0 && navTarget.cachedSpineIdx == currentSpineIndex;
-  if ((!section || section->hasActiveBuild()) && (counted || text)) {
-    int page = navTarget.kind == NavigationTarget::Kind::Page ? navTarget.page : navTarget.fallbackPage;
-    if (text.value_or(0) > 0) page = std::max(page, 1);  // page 0 would claim all the text before it
-    const int count = counted ? navTarget.cachedPageCount : (section ? section->estimatedTotalPages() : 0);
-    LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it, text %s", page, count,
-            currentSpineIndex, text ? "known" : "not known");
-    return {page, count, text};
+  if (!section || section->hasActiveBuild()) {
+    if (const auto kept = navTarget.placeKept(currentSpineIndex)) {
+      LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it, text %s", kept->page,
+              kept->pageCount, currentSpineIndex, kept->text ? "known" : "not known");
+      return *kept;
+    }
   }
   if (!section) return {};
   // Of a chapter still being laid out the estimate: its pageCount is the pages so far, and page 11 of 13 is a place

@@ -61,7 +61,10 @@ std::string hashFor(const std::string& path, const DocumentMatchMethod method) {
 
 // The caller holds the render lock (see above).
 bool EpubReaderActivity::autoSyncReaderIsQuiet() const {
-  return epub != nullptr && section != nullptr && !section->hasActiveBuild() && readerPhase_ == ReaderPhase::READING;
+  // Under a page laid out alone (a change on the Layout tab) the section is of the layout before, on the page before
+  // the turns since: not the reader's place.
+  return epub != nullptr && section != nullptr && !section->hasActiveBuild() && !sectionStale() &&
+         readerPhase_ == ReaderPhase::READING;
 }
 
 // The caller holds the render lock: this reads `section`'s lookup tables, and ProgressMapper reads

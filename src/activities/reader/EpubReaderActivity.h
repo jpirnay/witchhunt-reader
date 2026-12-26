@@ -1262,11 +1262,7 @@ class EpubReaderActivity final : public Activity {
   // The deferred AA and the pre-render staged for the page dropped, `by` named in the log. Under RenderLock.
   void dropStagedPageWork(const char* by);
   // The page a sync sends as the reader's, and its chapter's length. The caller holds the render lock.
-  struct SyncPlace {
-    int page = 0;
-    int pageCount = 0;
-    std::optional<uint32_t> text;  // where the page starts in the chapter's text, if no finished layout has the page
-  };
+  using SyncPlace = NavigationTarget::SyncPlace;
   [[nodiscard]] SyncPlace placeForSync() const;
   void launchKOReaderSync(SyncLaunchMode mode = SyncLaunchMode::COMPARE,
                           const SyncPositionOverride* positionOverride = nullptr,
