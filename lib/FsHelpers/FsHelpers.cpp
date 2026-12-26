@@ -130,6 +130,13 @@ std::string extractFolderPath(const std::string& filePath) {
   return filePath.substr(0, lastSlash);
 }
 
+std::string pathInFolder(const std::string& folder, const std::string& filePath) {
+  std::string path = folder;
+  if (path.empty() || path.back() != '/') path += '/';
+  const auto lastSlash = filePath.find_last_of('/');
+  return path.append(filePath, lastSlash == std::string::npos ? 0 : lastSlash + 1, std::string::npos);
+}
+
 void sanitizePathComponentForFat32(const char* input, char* output, size_t maxLen) {
   if (maxLen == 0) {
     return;
