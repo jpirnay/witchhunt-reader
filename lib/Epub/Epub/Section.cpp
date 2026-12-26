@@ -327,8 +327,9 @@ constexpr uint8_t kStatusSimplified = 1 << 4;
 //   depends on the chapter.
 constexpr uint8_t kStatusVertical = 1 << 5;
 //   kStatusShapingDegraded: a shaped-script run was laid out as code points (no memory for it, or the font could not
-//   shape it), or as IndicReorder's form because its font's face was refused its memory; the reader rebuilds once per
-//   spine per session, as for the table-row bit.
+//   shape it), or as IndicReorder's form because its font's face was refused its memory, or a word of any script was
+//   not split at a line's end for want of memory (ParsedText::hyphenateWordAtIndex); the reader rebuilds once per spine
+//   per session, as for the table-row bit.
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
 //   kStatusCutForHeap: not complete, because the heap ran out during the parse (Section::isCutForHeap). The reader
 //   builds the chapter once more, beside this file, and clears the bit here before it does (rebuildBesideCut). A file
@@ -2513,8 +2514,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
   if (st.visitor->shapingDegraded()) {
     shapingDegraded_ = true;
     LOG_INF("SCT",
-            "spine=%d shaping degraded: a shaped-script run was laid out unshaped (no memory for it, or the font could "
-            "not shape it)",
+            "spine=%d shaping degraded: a shaped-script run was laid out unshaped or a word not split (no memory, or "
+            "the font could not shape it)",
             spineIndex);
   }
   if (st.visitor->capOverflowFlags() != 0) {
