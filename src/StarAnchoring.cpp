@@ -33,6 +33,13 @@ std::optional<uint32_t> resolveXPath(const std::shared_ptr<Epub>& epub, const in
   return offset;
 }
 
+// The offset the star has from another section format, when it has no better: the count may have changed since, and
+// still it is nearer to the text than a page number of another layout. Its XPath, where it has one, comes first.
+std::optional<uint32_t> offsetOfAnotherFormat(const StarAnchor& anchor) {
+  if (anchor.offset == StarAnchor::kNoOffset || anchor.offsetFormat == Section::formatVersion()) return std::nullopt;
+  return anchor.offset;
+}
+
 // The page `offset` is on: the star's own page while that still starts there (a page that shares its start with the
 // next, an image before the text, stays itself), else the one the table finds.
 std::optional<uint16_t> pageHolding(const Section& section, const uint16_t page, const uint32_t offset) {
@@ -147,9 +154,14 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
     }
     if (standsIn(anchor, section)) continue;
     if (!knownOffset(anchor)) {
-      if (anchor.layout != section.layoutFingerprint() || !anchor.xpath.empty()) continue;  // for parseNext()
-      // Starred while this layout was still being built, before the page had an offset in the table.
-      if (const auto offset = section.getVisibleTextOffsetForPage(stars[i].pageNumber)) {
+      if (!anchor.xpath.empty()) continue;  // for parseNext()
+      if (const auto old = offsetOfAnotherFormat(anchor)) {
+        store.setOffset(i, *old, Section::formatVersion());
+        store.noteNameOwed(i);  // named, it finds its text under the next format too
+      } else if (anchor.layout != section.layoutFingerprint()) {
+        continue;  // nothing says where its text is
+      } else if (const auto offset = section.getVisibleTextOffsetForPage(stars[i].pageNumber)) {
+        // Starred while this layout was still being built, before the page had an offset in the table.
         store.setOffset(i, *offset, Section::formatVersion());
       } else {
         store.noteMappingFailed(i);
@@ -173,7 +185,9 @@ Work parseNext(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Se
       const StarAnchor& anchor = anchors[i];
       if (stars[i].spineIndex != spineIndex || anchor.layout == 0 || anchor.mappingFailed) continue;
       if (standsIn(anchor, *section) || knownOffset(anchor) || anchor.xpath.empty()) continue;
-      if (const auto offset = resolveXPath(epub, spineIndex, anchor.xpath, scratch)) {
+      auto offset = resolveXPath(epub, spineIndex, anchor.xpath, scratch);
+      if (!offset) offset = offsetOfAnotherFormat(anchor);
+      if (offset) {
         store.setOffset(i, *offset, Section::formatVersion());
         settle(store, i, *section, spineIndex);
       } else {
@@ -216,11 +230,13 @@ std::optional<uint32_t> textOffset(BookmarkStore& store, const size_t index, con
   if (index >= store.getAll().size()) return std::nullopt;
   const StarAnchor& anchor = store.getAnchors()[index];
   if (const auto known = knownOffset(anchor)) return known;
-  if (anchor.xpath.empty() || anchor.mappingFailed) return std::nullopt;
-  const auto offset = resolveXPath(epub, store.getAll()[index].spineIndex, anchor.xpath, scratch);
+  if (anchor.mappingFailed) return std::nullopt;
+  std::optional<uint32_t> offset;
+  if (!anchor.xpath.empty()) offset = resolveXPath(epub, store.getAll()[index].spineIndex, anchor.xpath, scratch);
+  if (!offset) offset = offsetOfAnotherFormat(anchor);
   if (offset) {
     store.setOffset(index, *offset, Section::formatVersion());
-  } else {
+  } else if (!anchor.xpath.empty()) {
     store.noteMappingFailed(index);
   }
   return offset;
