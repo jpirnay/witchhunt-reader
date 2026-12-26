@@ -194,42 +194,6 @@ bool finishUploadPart(FsFile& file, const String& filePath) {
   return FileReplace::replace(partPath.c_str(), filePath.c_str());
 }
 
-// Recursively clear book caches for all ebooks inside a directory
-void clearBookCachesInDirectory(const String& dirPath) {
-  HalSystem::feedWatchdog();
-  yield();
-  FsFile dir = Storage.open(dirPath.c_str());
-  if (!dir || !dir.isDirectory()) {
-    if (dir) dir.close();
-    return;
-  }
-  // A name that did not fit would come back empty, and a folder's child would be the folder itself.
-  const auto name = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
-  if (!name) {
-    LOG_ERR("WEB", "OOM: name buffer for %s", dirPath.c_str());
-    dir.close();
-    return;
-  }
-  FsFile entry = dir.openNextFile();
-  while (entry) {
-    HalSystem::feedWatchdog();
-    yield();
-    entry.getName(name.get(), FsHelpers::MAX_FILE_NAME_BYTES);
-    String childPath = dirPath;
-    if (!childPath.endsWith("/")) childPath += "/";
-    childPath += name.get();
-    if (entry.isDirectory()) {
-      entry.close();
-      clearBookCachesInDirectory(childPath);
-    } else {
-      entry.close();
-      clearBookCacheIfNeeded(childPath, BookCache::Keep::Nothing);
-    }
-    entry = dir.openNextFile();
-  }
-  dir.close();
-}
-
 String normalizeWebPath(const String& inputPath) {
   if (inputPath.isEmpty() || inputPath == "/") {
     return "/";
