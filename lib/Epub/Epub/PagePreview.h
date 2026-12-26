@@ -29,6 +29,9 @@ struct PagePreview {
   // Set by the search for a page that starts with text: `begin` comes after a picture or a rule that stands before that
   // text. Not so where they are in one paragraph, which the page then begins with, the picture with it.
   bool pastPicture = false;
+  // And that picture is in the paragraph the text goes on in: a small one, set in the text's own line or in the one
+  // before it. The names of the elements do not tell which.
+  bool afterLinePicture = false;
 
   // How the page ends, set before its build, for a page that goes on from one laid out alone and is to bring the reader
   // back to the chapter's own pages. `breakAt`: before the line that starts at this offset, where one of those begins.

@@ -61,14 +61,12 @@ struct EpubNavigationTarget {
   // kNoOffset: not saved, the record is older or the position is not the reader's own.
   static constexpr uint32_t kNoOffset = UINT32_MAX;
   uint32_t restoreOffset = kNoOffset;
-  // Kind::VisibleOffset: pages with nothing but pictures start at the offset of the text after them, and the lookup
-  // answers the last page that starts there, the one with that text. This is which of the pages before it is meant.
-  struct PicturePage {
-    int number = -1;  // 0 the first; -1 none of them, the page with the text
-    int of = 0;  // how many there are; 0 not known: a build has not come to that text, or the heap ran out before it
-  };
+  // Kind::VisibleOffset, or beside restoreOffset: pages with nothing but pictures start at the offset of the text after
+  // them, and the lookup answers the last page that starts there, the one with that text. This is which of the pages
+  // before it is meant.
+  using PicturePage = EpubProgressRecord::PicturePage;
   PicturePage picture;
-  // Kind::Page from makeSavedPage(): a number of the layout it was saved in.
+  // Kind::Page from makeSavedPage(), or that at its text (atItsText): a number of the layout it was saved in.
   bool savedPage = false;
   // The place the book was opened at: progress.bin says it already, with more than a target can, or there is none.
   bool asOpened = false;
@@ -152,11 +150,13 @@ struct EpubNavigationTarget {
   // see Section::getParagraphIndexForPage), the first of a run of pages that share one index. Back
   // from a note landed pages before the one the reader had left (issue #604).
   static EpubNavigationTarget makeSavedPage(const int spineIndex, const int page, const int pageCount,
-                                            const uint16_t paragraph, const uint32_t offset = kNoOffset) {
+                                            const uint16_t paragraph, const uint32_t offset = kNoOffset,
+                                            const PicturePage picture = {}) {
     EpubNavigationTarget t = makePage(page);
     t.savedPage = true;
     t.restoreParagraph = paragraph;
     t.restoreOffset = offset;
+    t.picture = picture;
     t.cachedSpineIdx = spineIndex;
     t.cachedPageCount = pageCount;
     return t;
@@ -169,6 +169,10 @@ struct EpubNavigationTarget {
   // found by its offset alone; for what is no text the page is read for turnsFrom. Not for a turn back from a page that
   // starts with a picture at offset 0: that one is the chapter's first.
   void turnOff(Section& shown, const PagePreview& place, bool startsWithPicture, bool forward);
+  // Whether the page of `section` on screen, which starts with a picture or a rule, starts with the first one after the
+  // text before it. The search for its place goes by that text alone (PagePreviewFinder::Starts::Other), and would come
+  // to an earlier picture's page. Reads the page before it; false where that fails.
+  [[nodiscard]] static bool isFirstAfterText(Section& section);
   // Kind::VisibleOffset: its page in `section`, laid out or being laid out; nullopt until the build has come past it.
   // -1 for a turn back out of the chapter. A turn reads up to six pages for it: asked once, not in a pass that
   // repeats.
@@ -192,8 +196,10 @@ struct EpubNavigationTarget {
   [[nodiscard]] bool awaitsItsText() const { return kind == Kind::Page && restoreOffset != kNoOffset; }
   [[nodiscard]] EpubNavigationTarget atItsText() const {
     EpubNavigationTarget t = makeVisibleOffset(restoreOffset, page);
+    t.savedPage = true;
     t.cachedSpineIdx = cachedSpineIdx;
     t.cachedPageCount = cachedPageCount;
+    t.picture = picture;
     t.asOpened = asOpened;
     return t;
   }
@@ -217,6 +223,8 @@ struct EpubNavigationTarget {
     uint32_t offset = 0;
     PicturePage picture;
   };
+  // `picture` for the page of `section` that starts at `offset`.
+  static PicturePage picturePageOf(const Section& section, uint32_t offset, int page);
   // This target once the chapter in `shown`, finished or still being laid out, is given up for another layout of it
   // (an orientation, a font, a status bar of another height): the place the reader is at. `landed` is what they landed
   // on and have not turned from, `pageStart` where the page shown starts in the text; each if known.
@@ -247,7 +255,7 @@ struct EpubNavigationTarget {
     int page = 0;
     int pageCount = 0;  // 0 = unknown; EpubProgressRecord::kShareParts = `page` is a share
     std::optional<uint16_t> paragraph = std::nullopt;
-    std::optional<uint32_t> offset = std::nullopt;
+    std::optional<TextPlace> text = std::nullopt;
   };
   [[nodiscard]] std::optional<PlaceToSave> placeToSave(int spineIndex, const Section* building) const;
 

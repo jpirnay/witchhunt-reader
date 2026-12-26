@@ -75,6 +75,77 @@ TEST(BleRemoteKeyFile, AFullFileDropsItsOldestRecord) {
   EXPECT_TRUE(File::load(data, len, addr).any());
 }
 
+// A remote that reports presses only is marked in the byte behind its address, with keys taught to it or without.
+TEST(BleRemoteKeyFile, KeepsThatARemoteReportsPressesOnly) {
+  uint8_t data[File::kMaxBytes] = {};
+  KeyTable marked;
+  marked.pressesOnly = true;
+  EXPECT_FALSE(marked.any());
+  size_t len = File::put(data, 0, "aa:bb:cc:dd:ee:01", marked);
+  EXPECT_EQ(File::recordCount(data, len), 1);
+  EXPECT_EQ(data[File::kHeaderBytes + 17], 1);
+  EXPECT_TRUE(File::load(data, len, "AA:BB:CC:DD:EE:01").pressesOnly);
+  EXPECT_FALSE(File::load(data, len, "aa:bb:cc:dd:ee:02").pressesOnly);
+
+  KeyTable both = free2Keys();
+  both.pressesOnly = true;
+  len = File::put(data, len, "aa:bb:cc:dd:ee:01", both);
+  EXPECT_EQ(File::recordCount(data, len), 1);
+  expectSame(File::load(data, len, "aa:bb:cc:dd:ee:01"), both);
+  EXPECT_TRUE(File::load(data, len, "aa:bb:cc:dd:ee:01").pressesOnly);
+
+  // It sends releases after all: the mark goes, the keys stay, and the byte is the NUL 2.58 wrote.
+  len = File::put(data, len, "aa:bb:cc:dd:ee:01", free2Keys());
+  EXPECT_EQ(data[File::kHeaderBytes + 17], 0);
+  expectSame(File::load(data, len, "aa:bb:cc:dd:ee:01"), free2Keys());
+  EXPECT_FALSE(File::load(data, len, "aa:bb:cc:dd:ee:01").pressesOnly);
+  len = File::put(data, len, "aa:bb:cc:dd:ee:01", KeyTable{});
+  EXPECT_EQ(len, File::kHeaderBytes);
+}
+
+// 2.58 does not find a marked record and adds one of its own when a key is taught there: that one is the newer.
+// A failed read at the link leaves the router without the taught keys. What is saved next, the remote's kind or one
+// more key, starts from the file.
+TEST(BleRemoteKeyFile, AChangeKeepsWhatTheFileHas) {
+  uint8_t data[File::kMaxBytes] = {};
+  size_t len = File::put(data, 0, "aa:bb:cc:dd:ee:01", free2Keys());
+  len = File::put(data, len, "aa:bb:cc:dd:ee:02", free2Keys());
+  KeyTable now;  // as the router has it
+  len = File::change(data, len, "aa:bb:cc:dd:ee:01", now, [](KeyTable& keys) { keys.pressesOnly = true; });
+  expectSame(now, free2Keys());
+  expectSame(File::load(data, len, "aa:bb:cc:dd:ee:01"), free2Keys());
+  EXPECT_TRUE(File::load(data, len, "aa:bb:cc:dd:ee:01").pressesOnly);
+
+  len = File::change(data, len, "aa:bb:cc:dd:ee:01", now,
+                     [](KeyTable& keys) { keys.learn(Slot::Confirm, 0x010228, 0x28); });
+  KeyTable taught = free2Keys();
+  taught.learn(Slot::Confirm, 0x010228, 0x28);
+  expectSame(File::load(data, len, "aa:bb:cc:dd:ee:01"), taught);
+  EXPECT_TRUE(File::load(data, len, "aa:bb:cc:dd:ee:01").pressesOnly) << "teaching a key says nothing of the kind";
+
+  // The first change of a remote the file does not have.
+  len = File::change(data, len, "aa:bb:cc:dd:ee:03", now, [](KeyTable& keys) { keys.pressesOnly = true; });
+  EXPECT_FALSE(now.any());
+  EXPECT_EQ(File::recordCount(data, len), 3);
+  expectSame(File::load(data, len, "aa:bb:cc:dd:ee:02"), free2Keys());
+}
+
+TEST(BleRemoteKeyFile, TheLastRecordOfAnAddressCountsAndASaveDropsTheOther) {
+  uint8_t data[File::kMaxBytes] = {};
+  KeyTable marked;
+  marked.pressesOnly = true;
+  File::put(data, 0, "aa:bb:cc:dd:ee:01", marked);
+  uint8_t second[File::kMaxBytes] = {};
+  File::put(second, 0, "aa:bb:cc:dd:ee:01", free2Keys());
+  size_t len = File::kHeaderBytes + 2 * File::kRecordBytes;
+  std::memcpy(data + File::kHeaderBytes + File::kRecordBytes, second + File::kHeaderBytes, File::kRecordBytes);
+  data[4] = 2;
+  expectSame(File::load(data, len, "aa:bb:cc:dd:ee:01"), free2Keys());
+  len = File::put(data, len, "aa:bb:cc:dd:ee:01", marked);
+  EXPECT_EQ(File::recordCount(data, len), 1);
+  EXPECT_FALSE(File::load(data, len, "aa:bb:cc:dd:ee:01").any());
+}
+
 // Another version, a short file or a count that does not match the length is no file: nothing loads, and a save starts
 // it over.
 TEST(BleRemoteKeyFile, AFileItCannotReadIsStartedOver) {

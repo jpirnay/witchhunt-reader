@@ -15,6 +15,36 @@ cached copy of any sector in the run. Without the block (calloc fails)
 it zeroes the cluster as before. The order of the writes on the card is
 unchanged.
 
+The other hunks are for a folder after a power cut (see 0009 and 0011):
+
+remove(), truncate() and rename() are as 0005 and 0009 have them for FAT:
+the entry before the clusters, no failure once the file is gone, and never
+one file by two names. A contiguous file without a length, which the FAT
+says nothing about, frees its one cluster: truncate() counted 0, which
+bitmapModify() took for as many as there are (0010).
+
+A write() whose later piece was refused left an entry with a valid length
+and no length, which is such a file. The length now covers the pieces
+before it. addCluster() calls a file a chain once the chain is whole, and
+sync() tries again an entry that could not be written.
+
+addDirCluster() puts a new folder's first cluster into its entry with the
+folder's length. The first of the two writes had the length only: cut
+there, the folder could be neither listed nor removed.
+
+rmdir() takes a folder for empty when no file in it can be opened, and
+removes one that has no cluster yet. Entries that a cut left without their
+others belong to no file and cannot be removed first.
+
+mkdir() takes the name back when the folder cannot be made, and
+addDirCluster() gives back a cluster it could not zero, as 0005 has them
+for FAT.
+
+rename() marks both names, and writes the new one with its clusters, as 0005
+has it for FAT, and rmdir() takes a marked folder's name as it does there.
+syncDir() writes the first entry of a set last, and only then is a new one in
+use (0011).
+
 ---
 --- a/src/ExFatLib/ExFatFileWrite.cpp
 +++ b/src/ExFatLib/ExFatFileWrite.cpp
@@ -27,7 +57,34 @@ unchanged.
  #include "../common/DebugMacros.h"
  #include "ExFatLib.h"
  //==============================================================================
-@@ -128,14 +130,33 @@
+@@ -84,8 +86,6 @@ bool ExFatFile::addCluster() {
+       goto done;
+     }
+     // No longer contiguous so make FAT chain.
+-    m_flags &= ~FILE_FLAG_CONTIGUOUS;
+-
+     for (Cluster_t c = m_firstCluster; c < m_curCluster; c++) {
+       if (!m_vol->fatPut(c, c + 1)) {
+         DBG_FAIL_MACRO;
+@@ -105,6 +105,9 @@ bool ExFatFile::addCluster() {
+       goto fail;
+     }
+   }
++  // Now that the chain is whole: an entry written after a failure above still
++  // says that the clusters it has are contiguous.
++  m_flags &= ~FILE_FLAG_CONTIGUOUS;
+ 
+ done:
+   m_curCluster = find;
+@@ -115,6 +118,7 @@ fail:
+ }
+ //------------------------------------------------------------------------------
+ bool ExFatFile::addDirCluster() {
++  const Cluster_t last = m_curCluster;
+   Sector_t sector;
+   uint32_t dl = isRoot() ? m_vol->rootLength() : m_dataLength;
+   uint8_t* cache;
+@@ -128,22 +132,54 @@ bool ExFatFile::addDirCluster() {
      goto fail;
    }
    sector = m_vol->clusterStartSector(m_curCluster);
@@ -51,7 +108,7 @@ unchanged.
 +      free(zeros);
 +      if (!ok) {
 +        DBG_FAIL_MACRO;
-+        goto fail;
++        goto giveBack;
 +      }
 +    } else {
 +      for (uint32_t i = 0; i < spc; i++) {
@@ -59,7 +116,7 @@ unchanged.
 +                                        FsCache::CACHE_RESERVE_FOR_WRITE);
 +        if (!cache) {
 +          DBG_FAIL_MACRO;
-+          goto fail;
++          goto giveBack;
 +        }
 +        memset(cache, 0, m_vol->bytesPerSector());
 +      }
@@ -67,4 +124,455 @@ unchanged.
 -    memset(cache, 0, m_vol->bytesPerSector());
    }
    if (!isRoot()) {
++    // A new folder's first: its entry is never on the card with a length and no
++    // cluster, which could be neither listed nor removed.
++    if (m_firstCluster == 0) {
++      m_firstCluster = m_curCluster;
++    }
      m_flags |= FILE_FLAG_DIR_DIRTY;
+     m_dataLength += m_vol->bytesPerCluster();
+     m_validLength += m_vol->bytesPerCluster();
+   }
+   return sync();
+ 
++giveBack:
++  // The folder does not keep a cluster that still holds what a file left there:
++  // that would be read as entries. The FAT says nothing about one in one piece.
++  if (!last || isContiguous() || m_vol->fatPut(last, EXFAT_EOC)) {
++    m_vol->bitmapModify(m_curCluster, 1, 0);
++  }
++  m_curCluster = last;
++
+ fail:
+   return false;
+ }
+@@ -206,14 +242,30 @@ bool ExFatFile::mkdir(ExFatFile* parent, ExName_t* fname) {
+   // allocate and zero first cluster
+   if (!addDirCluster()) {
+     DBG_FAIL_MACRO;
+-    goto fail;
++    goto takeBack;
+   }
+   m_firstCluster = m_curCluster;
+ 
+   // Set to start of dir
+   rewind();
+   m_flags = FILE_FLAG_READ | FILE_FLAG_CONTIGUOUS | FILE_FLAG_DIR_DIRTY;
+-  return sync();
++  if (sync()) {
++    return true;
++  }
++  DBG_FAIL_MACRO;
++
++takeBack:
++  // No folder, then no name either: a file by it would be in the way of every
++  // later try. With a second try, as in rename().
++  for (uint8_t i = 0; i < 2; i++) {
++    m_attributes = FILE_ATTR_FILE;
++    m_flags = FILE_FLAG_WRITE | FILE_FLAG_CONTIGUOUS;
++    if (remove()) {
++      break;
++    }
++  }
++  m_attributes = FILE_ATTR_CLOSED;
++  m_flags = 0;
+ 
+ fail:
+   return false;
+@@ -251,31 +303,29 @@ fail:
+ //------------------------------------------------------------------------------
+ bool ExFatFile::remove() {
+   uint8_t* cache;
++  uint8_t marked = 0;
++  uint8_t type0 = 0;
++  bool shared = false;
++  Sector_t fileSector = 0;
++  const bool contiguous = isContiguous();
+   if (!isWritable()) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
+-  // Free any clusters.
+-  if (m_firstCluster) {
+-    if (isContiguous()) {
+-      uint32_t nc = 1 + ((m_dataLength - 1) >> m_vol->bytesPerClusterShift());
+-      if (!m_vol->bitmapModify(m_firstCluster, nc, 0)) {
+-        DBG_FAIL_MACRO;
+-        goto fail;
+-      }
+-    } else {
+-      if (!m_vol->freeChain(m_firstCluster)) {
+-        DBG_FAIL_MACRO;
++  for (; marked <= m_setCount; marked++) {
++    cache = dirCache(marked, FsCache::CACHE_FOR_WRITE);
++    if (!cache) {
++      DBG_FAIL_MACRO;
++      if (marked == 0) {
+         goto fail;
+       }
++      // Without its first entry it is no file, whatever is left of the set.
++      break;
+     }
+-  }
+-
+-  for (uint8_t is = 0; is <= m_setCount; is++) {
+-    cache = dirCache(is, FsCache::CACHE_FOR_WRITE);
+-    if (!cache) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
++    if (marked == 0) {
++      fileSector = m_vol->dataCacheSector();
++      type0 = cache[0];
++      shared = reinterpret_cast<DirFile_t*>(cache)->reserved1[0] & EXFAT_SHARED;
+     }
+     // Mark entry not used.
+     cache[0] &= 0x7F;
+@@ -285,7 +335,38 @@ bool ExFatFile::remove() {
+   m_flags = 0;
+ 
+   // Write entry to device.
+-  return m_vol->cacheSync();
++  if (!m_vol->cacheSync() && !m_vol->dataCacheSync() &&
++      m_vol->dataCacheSector() == fileSector) {
++    // The card did not take the first entry. The file is still there, and a
++    // later write of this sector must not remove it.
++    while (marked--) {
++      cache = dirCache(marked, FsCache::CACHE_FOR_WRITE);
++      if (cache) {
++        cache[0] = marked ? cache[0] | 0x80 : type0;
++      }
++    }
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
++  // The file is gone, and nothing from here on makes that a failure: a caller
++  // told that it failed would take the file to be there.
++  if (!m_firstCluster || shared) {
++    return true;
++  }
++  // Free any clusters, now that no entry names them: a power cut in between
++  // leaves them unused, not a file whose clusters the next one written gets.
++  if (contiguous) {
++    // The FAT says nothing about a contiguous file's clusters.
++    uint32_t nc = 1;
++    if (m_dataLength) {
++      nc += (m_dataLength - 1) >> m_vol->bytesPerClusterShift();
++    }
++    m_vol->bitmapModify(m_firstCluster, nc, 0);
++  } else {
++    m_vol->freeChain(m_firstCluster);
++  }
++  m_vol->cacheSync();
++  return true;
+ 
+ fail:
+   return false;
+@@ -298,6 +379,34 @@ bool ExFatFile::rename(const char* newPath) {
+ bool ExFatFile::rename(ExFatFile* dirFile, const char* newPath) {
+   ExFatFile file;
+   ExFatFile oldFile;
++  bool wasShared = false;
++  // An entry without its clusters, with a second try: there is no good way on
++  // from both names.
++  const auto removeName = [](ExFatFile& named) {
++    for (uint8_t i = 0; i < 2; i++) {
++      named.m_firstCluster = 0;
++      named.m_flags = FILE_FLAG_WRITE;
++      named.m_attributes = FILE_ATTR_FILE;
++      if (named.remove()) {
++        return true;
++      }
++    }
++    named.m_attributes = FILE_ATTR_CLOSED;
++    named.m_flags = 0;
++    return false;
++  };
++  // Writes an entry with EXFAT_SHARED, or without it.
++  const auto share = [](ExFatFile& named, bool on) {
++    DirFile_t* df = reinterpret_cast<DirFile_t*>(
++        named.dirCache(0, FsCache::CACHE_FOR_WRITE));
++    if (!df) {
++      return false;
++    }
++    df->reserved1[0] &= ~EXFAT_SHARED;
++    df->reserved1[0] |= on ? EXFAT_SHARED : 0;
++    named.m_flags |= FILE_FLAG_DIR_DIRTY;
++    return named.sync();
++  };
+ 
+   // Must be an open file or subdirectory.
+   if (!(isFile() || isSubDir())) {
+@@ -309,51 +418,79 @@ bool ExFatFile::rename(ExFatFile* dirFile, const char* newPath) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
+-  if (!file.open(dirFile, newPath, O_CREAT | O_EXCL | O_WRONLY)) {
++  if (!file.open(dirFile, newPath, O_CREAT | O_EXCL | O_UNNAMED)) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
+   oldFile.copy(this);
++  {
++    const uint8_t* cache = dirCache(0, FsCache::CACHE_FOR_READ);
++    wasShared = cache && (reinterpret_cast<const DirFile_t*>(cache)
++                              ->reserved1[0] & EXFAT_SHARED);
++  }
++  // From here until the old name is gone both may be on the card.
++  if (!share(*this, true)) {
++    DBG_FAIL_MACRO;
++    removeName(file);
++    share(oldFile, wasShared);
++    goto fail;
++  }
+   m_dirPos = file.m_dirPos;
+   m_setCount = file.m_setCount;
+-  m_flags |= FILE_FLAG_DIR_DIRTY;
+-  if (!sync()) {
++  // mark closed: its close would write the entry without the clusters
++  file.m_attributes = FILE_ATTR_CLOSED;
++  file.m_flags = 0;
++  // Remove old directory entry;
++  if (!share(*this, true) || !removeName(oldFile)) {
+     DBG_FAIL_MACRO;
++    // Not both names. Nor the new one alone, which has no clusters yet.
++    file.copy(this);
++    removeName(file);
++    m_dirPos = oldFile.m_dirPos;
++    m_setCount = oldFile.m_setCount;
++    share(*this, wasShared);
+     goto fail;
+   }
+-  // Remove old directory entry;
+-  oldFile.m_firstCluster = 0;
+-  oldFile.m_flags = FILE_FLAG_WRITE;
+-  oldFile.m_attributes = FILE_ATTR_FILE;
+-  return oldFile.remove();
++  if (!wasShared) {
++    // Where that fails the file is whole, and only its clusters stay unused when
++    // it is removed.
++    share(*this, false);
++  }
++  return true;
+ 
+ fail:
+   return false;
+ }
+ //------------------------------------------------------------------------------
+ bool ExFatFile::rmdir() {
+-  int n;
+-  uint8_t dir[FS_DIR_SIZE];
++  ExFatFile file;
++  const DirFile_t* own;
++  bool shared;
+   // must be open subdirectory
+   if (!isSubDir()) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
++  if (m_firstCluster == 0) {
++    // Cut short as it was made, before addDirCluster() set it first: empty.
++    m_attributes = FILE_ATTR_FILE;
++    m_flags = FILE_FLAG_WRITE;
++    return remove();
++  }
++  own = reinterpret_cast<DirFile_t*>(dirCache(0, FsCache::CACHE_FOR_READ));
++  if (!own) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
++  shared = own->reserved1[0] & EXFAT_SHARED;
+   rewind();
+ 
+-  // make sure directory is empty
+-  while (1) {
+-    n = read(dir, FS_DIR_SIZE);
+-    if (n == 0) {
+-      break;
+-    }
+-    if (n != FS_DIR_SIZE || dir[0] & 0X80) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
+-    }
+-    if (dir[0] == 0) {
+-      break;
+-    }
++  // make sure directory is empty: of files that can be opened. An entry that a
++  // power cut left without its others is nobody's, and cannot be removed first.
++  // What another name may have, too, stays: remove() takes this name only.
++  if (!shared && (file.openNext(this, O_RDONLY) || getError())) {
++    DBG_FAIL_MACRO;
++    goto fail;
+   }
+   // convert empty directory to normal file for remove
+   m_attributes = FILE_ATTR_FILE;
+@@ -369,9 +506,13 @@ bool ExFatFile::sync() {
+     return true;
+   }
+   if (m_flags & FILE_FLAG_DIR_DIRTY) {
++    if (!syncDir()) {
++      DBG_FAIL_MACRO;
++      goto fail;
++    }
+     // clear directory dirty
+     m_flags &= ~FILE_FLAG_DIR_DIRTY;
+-    return syncDir();
++    return true;
+   }
+   if (!m_vol->cacheSync()) {
+     DBG_FAIL_MACRO;
+@@ -397,6 +538,7 @@ bool ExFatFile::syncDir() {
+       goto fail;
+     }
+     switch (cache[0]) {
++      case EXFAT_TYPE_FILE & ~EXFAT_TYPE_USED:  // a new one
+       case EXFAT_TYPE_FILE:
+         df = reinterpret_cast<DirFile_t*>(cache);
+         setLe16(df->attributes, m_attributes & FS_ATTRIB_COPY);
+@@ -434,7 +576,15 @@ bool ExFatFile::syncDir() {
+         goto fail;
+         break;
+     }
+-    checksum = exFatDirChecksum(cache, checksum);
++    if (is == 0) {
++      // The checksum is that of a file, which a new one becomes with it below.
++      const uint8_t type = cache[0];
++      cache[0] = EXFAT_TYPE_FILE;
++      checksum = exFatDirChecksum(cache, checksum);
++      cache[0] = type;
++    } else {
++      checksum = exFatDirChecksum(cache, checksum);
++    }
+   }
+   df = reinterpret_cast<DirFile_t*>(
+       m_vol->dirCache(&m_dirPos, FsCache::CACHE_FOR_WRITE));
+@@ -442,6 +592,7 @@ bool ExFatFile::syncDir() {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
++  df->type = EXFAT_TYPE_FILE;
+   setLe16(df->setChecksum, checksum);
+   if (!m_vol->cacheSync()) {
+     DBG_FAIL_MACRO;
+@@ -538,7 +689,11 @@ fail:
+ }
+ //------------------------------------------------------------------------------
+ bool ExFatFile::truncate() {
+-  uint32_t toFree;
++  uint32_t toFree = 0;
++  uint32_t nc = 0;
++  bool shared;
++  DirFile_t* df;
++  const bool contiguous = isContiguous();
+   // error if not a normal file or read-only
+   if (!isWritable()) {
+     DBG_FAIL_MACRO;
+@@ -547,50 +702,65 @@ bool ExFatFile::truncate() {
+   if (m_firstCluster == 0) {
+     return true;
+   }
+-  if (isContiguous()) {
+-    uint32_t nc = 1 + ((m_dataLength - 1) >> m_vol->bytesPerClusterShift());
++  if (contiguous) {
++    nc = 1;
++    if (m_dataLength) {
++      nc += (m_dataLength - 1) >> m_vol->bytesPerClusterShift();
++    }
++    toFree = m_firstCluster;
+     if (m_curCluster) {
++      const uint32_t kept = 1 + m_curCluster - m_firstCluster;
+       toFree = m_curCluster + 1;
+-      nc -= 1 + m_curCluster - m_firstCluster;
+-    } else {
+-      toFree = m_firstCluster;
+-      m_firstCluster = 0;
++      nc = nc > kept ? nc - kept : 0;
+     }
+-    if (nc && !m_vol->bitmapModify(toFree, nc, 0)) {
++  } else if (m_curCluster) {
++    int8_t fg = m_vol->fatGet(m_curCluster, &toFree);
++    if (fg < 0) {
+       DBG_FAIL_MACRO;
+       goto fail;
+     }
+-  } else {
+-    // need to free chain
+-    if (m_curCluster) {
++    if (fg == 0) {
+       toFree = 0;
+-      int8_t fg = m_vol->fatGet(m_curCluster, &toFree);
+-      if (fg < 0) {
+-        DBG_FAIL_MACRO;
+-        goto fail;
+-      }
+-      if (fg) {
+-        // current cluster is end of chain
+-        if (!m_vol->fatPut(m_curCluster, EXFAT_EOC)) {
+-          DBG_FAIL_MACRO;
+-          goto fail;
+-        }
+-      }
+-    } else {
+-      toFree = m_firstCluster;
+-      m_firstCluster = 0;
+-    }
+-    if (toFree) {
+-      if (!m_vol->freeChain(toFree)) {
+-        DBG_FAIL_MACRO;
+-        goto fail;
+-      }
+     }
++  } else {
++    toFree = m_firstCluster;
++  }
++  if (m_curCluster == 0) {
++    m_firstCluster = 0;
+   }
+   m_validLength = m_curPosition > m_validLength ? m_validLength : m_curPosition;
+   m_dataLength = m_curPosition;
+   m_flags |= FILE_FLAG_DIR_DIRTY;
+-  return sync();
++  df = reinterpret_cast<DirFile_t*>(dirCache(0, FsCache::CACHE_FOR_WRITE));
++  if (!df) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
++  shared = df->reserved1[0] & EXFAT_SHARED;
++  if (!m_curCluster) {
++    df->reserved1[0] &= ~EXFAT_SHARED;
++  }
++  // The entry lets go of the clusters before they are free for the next file:
++  // see remove(). Those that cannot be freed stay unused.
++  if (!sync()) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
++  if (shared) {
++    return true;
++  }
++  if (contiguous) {
++    m_vol->bitmapModify(toFree, nc, 0);
++  } else if (toFree) {
++    // current cluster is end of chain, on the card before the bitmap changes:
++    // the two have a cache each
++    if (!m_curCluster ||
++        (m_vol->fatPut(m_curCluster, EXFAT_EOC) && m_vol->cacheSync())) {
++      m_vol->freeChain(toFree);
++    }
++  }
++  m_vol->cacheSync();
++  return true;
+ 
+ fail:
+   return false;
+@@ -758,6 +928,11 @@ size_t ExFatFile::write(const void* buf, size_t nbyte) {
+   return nbyte;
+ 
+ fail:
++  if (m_curPosition > m_dataLength && m_validLength > m_dataLength) {
++    // Pieces before the one that failed: never an entry whose valid length is
++    // larger than its length.
++    m_dataLength = m_validLength;
++  }
+   // return for write error
+   m_error |= WRITE_ERROR;
+   return 0;

@@ -353,6 +353,59 @@ TEST(FootnotePreviewStore, MergesHundredsOfNotesAcrossPasses) {
   EXPECT_EQ(wrong, 0) << wrong << " notes resolved to another note's text";
 }
 
+// The footnote list keeps where each text stands and reads the ones it draws. The place has to give that note's text,
+// also after other chapters added theirs: a pass writes over the index, never over a text.
+TEST(FootnotePreviewStore, ATextIsReadByItsPlaceAlsoAfterMoreWereAdded) {
+  constexpr int kPerChapter = 64;
+  const std::string dir = freshDir("text_by_place");
+  const std::string book = makeManyNotesBook(dir, /*chapters=*/3, kPerChapter);
+  auto epub = openBook(book, dir + "/cache");
+  ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 0));
+
+  std::vector<uint32_t> places(kPerChapter + 1, 0);
+  {
+    FootnotePreviews::Lookup lookup;
+    ASSERT_TRUE(lookup.open(epub->getCachePath(), epub.get(), /*currentSpineIndex=*/0));
+    for (int id = 1; id <= kPerChapter; ++id) {
+      places[id] = lookup.locate(("notes.xhtml#ft_" + std::to_string(id)).c_str());
+      EXPECT_NE(places[id], FootnotePreviews::NO_TEXT) << "note " << id;
+    }
+    EXPECT_EQ(lookup.locate("notes.xhtml#ft_9999"), FootnotePreviews::NO_TEXT);
+    EXPECT_EQ(lookup.locate("notes.xhtml"), FootnotePreviews::NO_TEXT) << "a link to a document, not into it";
+  }
+  const auto wrongTexts = [&] {
+    FootnotePreviews::TextReader texts(epub->getCachePath());
+    int wrong = 0;
+    for (int id = 1; id <= kPerChapter; ++id) {
+      std::string text;
+      if (!texts.read(places[id], text) || text != noteTextFor(id)) ++wrong;
+    }
+    return wrong;
+  };
+  EXPECT_EQ(wrongTexts(), 0);
+
+  const auto before = storeSize(*epub);
+  ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 1));
+  ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 2));
+  ASSERT_GT(storeSize(*epub), before) << "nothing was added, so this says nothing";
+  EXPECT_EQ(wrongTexts(), 0) << "a text moved when more were added";
+}
+
+TEST(FootnotePreviewStore, NoTextWhereThereIsNone) {
+  const std::string dir = freshDir("no_text");
+  const std::string book = makeManyNotesBook(dir, /*chapters=*/1, /*notesPerChapter=*/3);
+  auto epub = openBook(book, dir + "/cache");
+  std::string text;
+  EXPECT_FALSE(FootnotePreviews::TextReader(epub->getCachePath()).read(kBlobStart, text)) << "no store yet";
+
+  ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 0));
+  FootnotePreviews::TextReader texts(epub->getCachePath());
+  EXPECT_FALSE(texts.read(FootnotePreviews::NO_TEXT, text));
+  EXPECT_FALSE(texts.read(kHeaderBytes, text)) << "inside the header";
+  EXPECT_FALSE(texts.read(static_cast<uint32_t>(storeSize(*epub)) + 100, text)) << "behind the end";
+  EXPECT_TRUE(texts.read(kBlobStart, text)) << "one bad place must not end the reading";
+}
+
 // A note a chapter reaches that an earlier chapter already stored must not be appended again.
 // What makes that true is contains() filtering the pass's targets against the on-disk index before
 // anything is appended; the pass then appends only the new notes and merges them with the parked

@@ -111,6 +111,7 @@ StopReason pendingStop = StopReason::None;
 uint32_t stopStartedMs = 0;
 BleRemoteKeys::Router router;  // routeInput()
 bool routerLinked = false;     // the link state the router was last told about
+bool pressesOnly = false;      // the linked remote's kind as last kept (keepRemoteKind())
 // catchKeys(): the Remote Keys screen takes the linked remote's next press.
 BleRemoteKeys::Catcher catcher;
 bool catching = false;
@@ -335,15 +336,8 @@ BleRemoteKeys::KeyTable loadKeys(const char* addr) {
   return BleRemoteKeyFile::load(data, len, addr);
 }
 
-// `addr`'s keys into the file; an empty table drops its record, and the file goes with its last record.
-bool saveKeys(const char* addr, const BleRemoteKeys::KeyTable& keys) {
-  uint8_t data[BleRemoteKeyFile::kMaxBytes];
-  size_t len = 0;
-  if (!readKeyFile(data, len)) {
-    LOG_ERR("BLE", "%s unreadable: not saved", BleRemoteKeyFile::kPath);
-    return false;
-  }
-  len = BleRemoteKeyFile::put(data, len, addr, keys);
+// The whole file, which goes with its last record.
+bool saveKeyFile(const uint8_t* data, const size_t len) {
   if (len == BleRemoteKeyFile::kHeaderBytes) {
     if (FileReplace::removeOwn(BleRemoteKeyFile::kPath)) return true;
     LOG_ERR("BLE", "could not remove %s", BleRemoteKeyFile::kPath);
@@ -365,12 +359,42 @@ bool saveKeys(const char* addr, const BleRemoteKeys::KeyTable& keys) {
   return true;
 }
 
-// The linked remote's new table: on the card first, then in the router.
-bool setTaughtKeys(const BleRemoteKeys::KeyTable& keys) {
-  if (!state.on || !routerLinked) return false;
-  if (!saveKeys(BleHid.connectedAddr(), keys)) return false;
+// One change to `addr`'s keys on the card (BleRemoteKeyFile::change()). A remote left without any loses its record.
+template <typename Change>
+bool changeSavedKeys(const char* addr, BleRemoteKeys::KeyTable& keys, const Change& apply) {
+  uint8_t data[BleRemoteKeyFile::kMaxBytes];
+  size_t len = 0;
+  if (!readKeyFile(data, len)) {
+    LOG_ERR("BLE", "%s unreadable: not saved", BleRemoteKeyFile::kPath);
+    return false;
+  }
+  len = BleRemoteKeyFile::change(data, len, addr, keys, apply);
+  return saveKeyFile(data, len);
+}
+
+// One change to the linked remote's keys: on the card first, then in the router.
+template <typename Change>
+bool changeKeys(const Change& apply) {
+  char addr[BleRemoteKeyFile::kAddrBytes + 1];
+  snprintf(addr, sizeof(addr), "%s", BleHid.connectedAddr());
+  // The link asked last: the SDK forgets the address when it drops, on a task of its own.
+  if (!state.on || !routerLinked || !BleHid.isConnected()) return false;
+  BleRemoteKeys::KeyTable keys;
+  if (!changeSavedKeys(addr, keys, apply)) return false;
   router.setKeys(keys);
   return true;
+}
+
+// Whether the linked remote reports presses only, on the card once the SDK's answer changes: at its second press, and
+// back at the first release frame if that was a slow repeat. A save that fails waits for the next link.
+void keepRemoteKind() {
+  const bool now = BleHid.reportsPressesOnly();
+  // Asked last: the SDK forgets the answer when the link drops, on a task of its own.
+  if (now == pressesOnly || !BleHid.isConnected()) return;
+  pressesOnly = now;
+  if (changeKeys([now](BleRemoteKeys::KeyTable& keys) { keys.pressesOnly = now; })) {
+    LOG_INF("BLE", "the remote reports %s", now ? "presses only" : "its releases");
+  }
 }
 
 MappedInputManager::Button buttonFor(const BleRemoteKeys::Target target) {
@@ -395,6 +419,8 @@ void routeInput(const bool linked) {
   if (linked != routerLinked) {
     router.setRemote(linked ? BleHid.connectedName() : nullptr);
     router.setKeys(linked ? loadKeys(BleHid.connectedAddr()) : BleRemoteKeys::KeyTable{});
+    pressesOnly = router.keys().pressesOnly;
+    if (pressesOnly) BleHid.setReportsPressesOnly();
   }
   routerLinked = linked;
   // Swap Remote Keys: for a remote whose two keys turn the wrong way (the Free2 on its Kobo/PC firmware sends Left
@@ -420,6 +446,7 @@ void routeInput(const bool linked) {
     mappedInputManager.injectRawPress(mappedInputManager.rawIndex(button), press.hold, press.atMs);
     LOG_DBG("BLE", "remote presses button %d%s", static_cast<int>(button), press.hold ? " (hold)" : "");
   }
+  if (linked) keepRemoteKind();
 }
 
 StartResult startRadio() {
@@ -786,7 +813,8 @@ bool forget(const char* addr) {
   if (!state.on || state.stopping || addr == nullptr) return false;
   // Before the bond goes: forgetting the linked remote may end the link, and with it the address.
   if (routerLinked && strcasecmp(addr, BleHid.connectedAddr()) == 0) router.setKeys({});
-  saveKeys(addr, {});
+  BleRemoteKeys::KeyTable none;
+  changeSavedKeys(addr, none, [](BleRemoteKeys::KeyTable& keys) { keys = {}; });
   BleHid.forget(addr);
   savedCount = BleHid.pairedCount();
   LOG_INF("BLE", "forgot %s, %d saved", addr, savedCount);
@@ -829,15 +857,18 @@ bool takeCaughtKey(BleRemoteKeys::CaughtKey& out) {
 
 BleRemoteKeys::KeyTable taughtKeys() {
   RadioGuard guard;
-  return state.on && routerLinked ? router.keys() : BleRemoteKeys::KeyTable{};
+  if (!state.on || !routerLinked) return {};
+  BleRemoteKeys::KeyTable keys = router.keys();
+  keys.pressesOnly = pressesOnly;
+  return keys;
 }
 
 bool teachKey(const BleRemoteKeys::Slot slot, const BleRemoteKeys::CaughtKey& key) {
   RadioGuard guard;
   if (key.code == 0) return false;
-  BleRemoteKeys::KeyTable keys = taughtKeys();
-  keys.learn(slot, key.code, key.keycode);
-  if (!setTaughtKeys(keys)) return false;
+  if (!changeKeys([slot, &key](BleRemoteKeys::KeyTable& keys) { keys.learn(slot, key.code, key.keycode); })) {
+    return false;
+  }
   LOG_INF("BLE", "taught %06lx (key %02x) to slot %u", static_cast<unsigned long>(key.code),
           static_cast<unsigned>(key.keycode), static_cast<unsigned>(slot));
   return true;
@@ -845,14 +876,14 @@ bool teachKey(const BleRemoteKeys::Slot slot, const BleRemoteKeys::CaughtKey& ke
 
 bool clearKey(const BleRemoteKeys::Slot slot) {
   RadioGuard guard;
-  BleRemoteKeys::KeyTable keys = taughtKeys();
-  keys.clear(slot);
-  return setTaughtKeys(keys);
+  return changeKeys([slot](BleRemoteKeys::KeyTable& keys) { keys.clear(slot); });
 }
 
 bool clearKeys() {
   RadioGuard guard;
-  return setTaughtKeys({});
+  return changeKeys([](BleRemoteKeys::KeyTable& keys) {
+    for (BleRemoteKeys::LearnedKey& key : keys.slots) key = {};
+  });
 }
 #endif
 

@@ -91,7 +91,13 @@ void HalPowerManager::begin() {
   // charger. Based on crosspoint-reader PR #3947 (Justin Mitchell).
   {
     const HalI2cBus::Lock i2cLock;
-    if (BatteryMonitor::configureCharger()) LOG_INF("PWR", "Charger configured");
+    if (BatteryMonitor::configureCharger()) {
+      LOG_INF("PWR", "Charger configured");
+    } else if (BatteryMonitor::chargerSetupOwed()) {
+      LOG_ERR("PWR", "Charger did not answer: its setup is tried again later");
+      _chargerTriesLeft = CHARGER_TRIES;
+      _chargerTriedMs = millis();
+    }
   }
   // An audio codec on a rail that stays up: the Murphy M3's ES8388 shares the one that keeps touch powered
   // (PowerConfig latch0, GPIO43). The firmware plays no sound, so the codec is powered down once here instead of
@@ -823,6 +829,28 @@ bool HalPowerManager::readGaugeCapacity(GaugeCapacity& out) const {
   // can sit on Wire1 (Sticky).
   const HalI2cBus::Lock i2cLock;
   return BatteryMonitor::readCapacity(out);
+}
+
+void HalPowerManager::serviceChargerSetup() {
+  if (_chargerTriesLeft == 0) return;
+  // 10, 20, 40, 80 and 160 s after the try before: with a dead charger each is four failed transfers on the bus that
+  // touch shares.
+  const unsigned long waitMs = CHARGER_FIRST_WAIT_MS << (CHARGER_TRIES - _chargerTriesLeft);
+  if (millis() - _chargerTriedMs < waitMs) return;
+  bool configured = false;
+  bool owed = false;
+  {
+    const HalI2cBus::Lock i2cLock;
+    configured = BatteryMonitor::configureCharger();
+    owed = BatteryMonitor::chargerSetupOwed();
+  }
+  _chargerTriedMs = millis();
+  _chargerTriesLeft = owed ? _chargerTriesLeft - 1 : 0;
+  if (!owed) {
+    LOG_INF("PWR", "Charger answers now%s", configured ? ": configured" : ", nothing to set up");
+  } else if (_chargerTriesLeft == 0) {
+    LOG_ERR("PWR", "Charger still does not answer: not asked again before the next boot");
+  }
 }
 
 namespace {

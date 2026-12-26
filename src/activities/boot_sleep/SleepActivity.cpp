@@ -20,14 +20,12 @@
 #include <Serialization.h>
 #include <Txt.h>
 #include <Xtc.h>
-#include <esp_system.h>
 
 #include <algorithm>
 #include <cstring>
 #include <functional>
 #include <memory>
 #include <new>
-#include <vector>
 
 #include "../reader/BookEnd.h"
 #include "../reader/EpubProgressRecord.h"
@@ -40,12 +38,14 @@
 #include "SleepEqualizeBlend.h"
 #include "SleepImagePlacement.h"
 #include "SleepPictureDrive.h"
+#include "SleepPictures.h"
 #include "SleepPixelCacheStamp.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
 #include "util/PrintfDouble.h"
+#include "util/SleepBmp.h"
 
 namespace {
 
@@ -63,7 +63,7 @@ namespace {
 // no hook to miss when the setting is edited. Stale entries for filters the user
 // abandoned are a few KB and are overwritten if that filter is chosen again.
 //
-// The leading dot keeps it out of collectSleepImages(), which skips dotfiles, so a
+// The leading dot keeps it out of SleepPictures::pick(), which skips dotfiles, so a
 // cache can never be picked as a sleep image itself.
 std::string sleepSidecarPath(const std::string& imagePath, const std::string& suffix) {
   const size_t slash = imagePath.find_last_of('/');
@@ -81,11 +81,11 @@ std::string sleepPixelCachePath(const std::string& imagePath, uint8_t filter) {
 // or ".t0m.rows" for the black-and-white rows of the 1-bit filters. Keyed by what the filter changes in the rows, the
 // tone mapping and the levels, rather than by the filter: the two 1-bit filters share one file (Inverted flips the
 // frame, not the rows). Everything else that makes the rows is in its header.
-constexpr char ROW_CACHE_SUFFIX[] = ".rows";
 std::string sleepRowCachePath(const std::string& imagePath, const BitmapToneMapping toneMapping,
                               const BitmapLevels levels) {
   return sleepSidecarPath(imagePath, ".t" + std::to_string(static_cast<int>(toneMapping)) +
-                                         (levels == BitmapLevels::Monochrome ? "m" : "") + ROW_CACHE_SUFFIX);
+                                         (levels == BitmapLevels::Monochrome ? "m" : "") +
+                                         SleepPictures::kRowCacheSuffix);
 }
 
 // Header and rows of a width x height sleep pixel cache: where its source stamp starts.
@@ -541,84 +541,17 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
   return true;
 }
 
-// Collects full paths of valid image files from /.sleep and /sleep, with no preference between
-// the two directories. BMP files are validated by parsing their headers; invalid BMPs are skipped.
-// When allowPng is true, .png files are also accepted (PNG validation happens later at decode time).
-std::vector<std::string> collectSleepImages(bool allowPng) {
-  std::vector<std::string> files;
-  for (const char* sleepDir : {"/.sleep", "/sleep"}) {
-    auto dir = Storage.open(sleepDir);
-    if (!dir || !dir.isDirectory()) {
-      if (dir) dir.close();
-      continue;
-    }
-    char name[500];
-    // Every file's name, and the row caches among the dotfiles (sleepRowCachePath()), to drop the caches whose
-    // picture is gone: nothing else removes them, and each is a quarter of its picture's pixel count in bytes.
-    std::vector<std::string> names;
-    std::vector<std::string> rowCaches;
-    for (auto file = dir.openNextFile(); file; file = dir.openNextFile()) {
-      if (file.isDirectory()) {
-        file.close();
-        continue;
-      }
-      file.getName(name, sizeof(name));
-      auto filename = std::string(name);
-      if (filename[0] == '.') {
-        if (filename.find(ROW_CACHE_SUFFIX) != std::string::npos) rowCaches.push_back(filename);
-        file.close();
-        continue;
-      }
-      names.push_back(filename);
-      const bool isBmp = FsHelpers::hasBmpExtension(filename);
-      const bool isPng = allowPng && FsHelpers::hasPngExtension(filename);
-      if (!isBmp && !isPng) {
-        file.close();
-        continue;
-      }
-      if (isBmp) {
-        Bitmap bmp(file);
-        if (bmp.parseHeaders() != BmpReaderError::Ok) {
-          LOG_DBG("SLP", "Skipping invalid BMP file: %s", name);
-          file.close();
-          continue;
-        }
-      }
-      files.emplace_back(std::string(sleepDir) + "/" + filename);
-      file.close();
-    }
-    dir.close();
-    for (const auto& cache : rowCaches) {
-      // ".<picture>.t<n>[m].rows", or a recording's ".part" of one: the picture is what lies between the dot and ".t".
-      const size_t tone = cache.rfind(".t", cache.find(ROW_CACHE_SUFFIX));
-      if (tone == std::string::npos || tone < 2) continue;
-      const std::string picture = cache.substr(1, tone - 1);
-      if (std::find(names.begin(), names.end(), picture) != names.end()) continue;
-      const std::string path = std::string(sleepDir) + "/" + cache;
-      LOG_INF("SLP", "Removing the row cache of a picture that is gone: %s", path.c_str());
-      Storage.remove(path.c_str());
-    }
-  }
-  // Sort by full path so the order is deterministic across reboots — required for sequential
-  // pick mode, harmless for random pick mode.
-  std::sort(files.begin(), files.end());
-  return files;
+std::string pickSleepPicture(const SleepPictures::Order order, const std::string& last) {
+  return SleepPictures::pick(order, last, [](HalFile& file) {
+    Bitmap bitmap(file);
+    return bitmap.parseHeaders() == BmpReaderError::Ok;
+  });
 }
 
-// Picks the next file index based on the user's pick mode.
-// RANDOM: uniform random with single reroll to avoid immediate repeats.
-// SEQUENTIAL: advances from APP_STATE.lastSleepImage, wrapping at numFiles.
-size_t pickSleepImageIndex(size_t numFiles) {
-  if (SETTINGS.sleepImagePickMode == CrossPointSettings::SLEEP_IMAGE_PICK_MODE::PICK_SEQUENTIAL) {
-    const size_t last = APP_STATE.lastSleepImage;
-    if (last == SIZE_MAX || last >= numFiles) return 0;
-    return (last + 1) % numFiles;
-  }
-  size_t idx = static_cast<size_t>(esp_random() % numFiles);
-  while (numFiles > 1 && APP_STATE.lastSleepImage != SIZE_MAX && idx == APP_STATE.lastSleepImage) {
-    idx = static_cast<size_t>(esp_random() % numFiles);
-  }
-  return idx;
+std::string pickSleepPicture() {
+  const bool byName = SETTINGS.sleepImagePickMode == CrossPointSettings::SLEEP_IMAGE_PICK_MODE::PICK_SEQUENTIAL;
+  return pickSleepPicture(byName ? SleepPictures::Order::ByName : SleepPictures::Order::Random,
+                          APP_STATE.lastSleepPicture);
 }
 
 // True when renderCoverSleepScreen() is about to BUILD this book's sleep cover rather than just
@@ -750,7 +683,8 @@ void SleepActivity::renderCustomSleepScreen() const {
 
   // An explicitly selected custom sleep image should override random images from /.sleep or /sleep.
   FsFile explicitSleepFile;
-  if (Storage.openFileForRead("SLP", "/sleep.bmp", explicitSleepFile)) {
+  const auto openSleepBmp = [&] { return Storage.openFileForRead("SLP", SleepBmp::kPath, explicitSleepFile); };
+  if (openSleepBmp() || (SleepBmp::recover() && openSleepBmp())) {
     Bitmap bitmap(explicitSleepFile, true, sleepImageToneMapping(), sleepEqualizeBlend(renderer), sleepBitmapLevels());
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Loading explicit custom sleep image: /sleep.bmp");
@@ -772,10 +706,8 @@ void SleepActivity::renderCustomSleepScreen() const {
     }
   }
 
-  // Collect valid BMP and PNG files from both /.sleep and /sleep directories (no preference between them)
-  const auto files = collectSleepImages(/*allowPng=*/true);
-  const auto numFiles = files.size();
-  if (numFiles > 0) {
+  std::string picture = pickSleepPicture();
+  if (!picture.empty()) {
     const BookOverlayInfo resolvedOverlayInfo =
         shouldLoadOverlayInfo ? getBookOverlayInfo(APP_STATE.openEpubPath) : overlayInfo;
     const auto renderSleepImage = [&](const std::string& filename) -> bool {
@@ -791,23 +723,22 @@ void SleepActivity::renderCustomSleepScreen() const {
       return parsed;
     };
 
-    // The picked image first, then the ones after it. A PNG is only validated by decoding it, so
+    // The picked image first, then the ones after it by name. A PNG is only validated by decoding it, so
     // a truncated or unsupported one should cost the user that one picture, not all of them. A
     // failed PNG can take two decodes (tone analysis, then the render) and the device sleeps only
     // after this returns, so a folder of broken images gets a few tries, not one per file.
-    constexpr size_t MAX_SLEEP_IMAGE_ATTEMPTS = 3;
-    const auto pickedIndex = pickSleepImageIndex(numFiles);
-    const size_t attempts = std::min(numFiles, MAX_SLEEP_IMAGE_ATTEMPTS);
-    for (size_t attempt = 0; attempt < attempts; ++attempt) {
-      const size_t index = (pickedIndex + attempt) % numFiles;
+    constexpr int MAX_SLEEP_IMAGE_ATTEMPTS = 3;
+    const std::string picked = picture;
+    for (int attempt = 0; attempt < MAX_SLEEP_IMAGE_ATTEMPTS; ++attempt) {
+      if (attempt > 0) picture = pickSleepPicture(SleepPictures::Order::ByName, picture);
+      if (picture.empty() || (attempt > 0 && picture == picked)) break;
       // Saved before the attempt rather than after it, as before: an image that takes the device
       // down mid-decode is then not the next pick as well.
-      APP_STATE.lastSleepImage = index;
+      APP_STATE.lastSleepPicture = picture;
       APP_STATE.saveToFile();
-      const auto& filename = files[index];
-      LOG_DBG("SLP", "Loading sleep image: %s", filename.c_str());
-      if (renderSleepImage(filename)) return;
-      LOG_ERR("SLP", "Sleep image failed: %s", filename.c_str());
+      LOG_DBG("SLP", "Loading sleep image: %s", picture.c_str());
+      if (renderSleepImage(picture)) return;
+      LOG_ERR("SLP", "Sleep image failed: %s", picture.c_str());
     }
   }
 
@@ -1463,16 +1394,11 @@ void SleepActivity::renderOverlaySleepScreen() const {
     return ok;
   };
 
-  // Collect images from both /.sleep and /sleep directories (no preference between them).
-  // Accepts both .bmp and .png files; .bmp headers are validated during the scan.
   bool overlayDrawn = false;
-  const auto files = collectSleepImages(/*allowPng=*/true);
-  const auto numFiles = files.size();
-  if (numFiles > 0) {
-    const auto pickedIndex = pickSleepImageIndex(numFiles);
-    APP_STATE.lastSleepImage = pickedIndex;
+  const std::string selected = pickSleepPicture();
+  if (!selected.empty()) {
+    APP_STATE.lastSleepPicture = selected;
     APP_STATE.saveToFile();
-    const std::string& selected = files[pickedIndex];
     if (FsHelpers::hasPngExtension(selected)) {
       overlayDrawn = tryDrawPngOverlay(selected);
     } else {
@@ -1481,7 +1407,8 @@ void SleepActivity::renderOverlaySleepScreen() const {
   }
 
   if (!overlayDrawn) {
-    overlayDrawn = tryDrawOverlay("/sleep.bmp");
+    SleepBmp::recover();
+    overlayDrawn = tryDrawOverlay(SleepBmp::kPath);
   }
   if (!overlayDrawn) {
     overlayDrawn = tryDrawPngOverlay("/sleep.png");

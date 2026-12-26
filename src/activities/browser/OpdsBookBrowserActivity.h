@@ -75,7 +75,10 @@ class OpdsBookBrowserActivity final : public Activity {
   OpdsBackTo backTo;
   // Set by leave() on its way to File Transfer, so onExit()'s reboot lands there and not on Home.
   bool leavingToFileTransfer = false;
+  // The search the browser was opened for (an author's other books): loop() starts it once a page has named the
+  // template for it.
   std::string initialQuery_;
+  bool initialSearchReady() const { return !initialQuery_.empty() && !searchTemplate.empty(); }
 
   OpdsEntry getEntry(size_t index) const;
   void drawFormatNotice() const;
