@@ -11,6 +11,9 @@ eight widths of its words, each in the weight the book's tags and CSS give it. I
 - **Sizes other than the body's.** A cell whose text the book sets larger is measured too narrow, and a word of it may
   still be cut.
 - **The rows past the first 16 KB** (`kMaxBytes`). A longer word further down is cut as before.
+- **CSS that takes bold off a `<b>` or a heading, when there was no memory to ask the stylesheet** and the tags alone
+  were read. The column is then a few pixels wider than its words need. The chapter is not laid out again for that, as
+  it is where the CSS makes a word bold.
 - **How much longer one long cell is than another.** A line is measured up to the table's width, so two columns of
   paragraphs, one of 100 characters and one of 1,000, get about the same width.
 
