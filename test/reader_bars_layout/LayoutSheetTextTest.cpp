@@ -118,7 +118,8 @@ TEST(LayoutSheetText, EveryLabelAndValueIsWholeInEveryLanguage) {
           texts.reserve(4 + 2 * ReaderLayout::kControlCount);
           const auto keep = [&](const std::string& text) { return texts.emplace_back(text).c_str(); };
           ReaderLayoutSheet::Model sheet;
-          sheet.font = {keep(textOf("STR_LAYOUT_FONT")), "Literata"};
+          // The family's name, or that the book's own fonts are used (ReaderBarsController::fontOptionLabel()).
+          sheet.font = {keep(textOf("STR_LAYOUT_FONT")), keep(pass % 2 ? "Literata" : textOf("STR_BOOK_FONTS"))};
           sheet.scope = {keep(textOf("STR_LAYOUT_SCOPE")),
                          keep(textOf(pass % 2 ? "STR_LAYOUT_SCOPE_ALL" : "STR_LAYOUT_SCOPE_BOOK"))};
           for (uint8_t c = 0; c < ReaderLayout::kControlCount; ++c) {
