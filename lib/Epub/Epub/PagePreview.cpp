@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 #include "VisibleText.h"
 #include "htmlEntities.h"
@@ -14,6 +15,19 @@ namespace {
 // Within this of the page the file is read byte by byte. More than an entity is long (SaxParser withholds one until its
 // ';'), so an entity the last larger piece was cut in never reaches the page's offset.
 constexpr uint32_t kByteByByte = 32;
+
+// Kind::Block: the names the layout parser has for a block (HEADER_TAGS, BLOCK_TAGS and INSET_CONTAINER_TAGS in
+// ChapterHtmlSlimParser.cpp) but those with a kind of their own, and the rule.
+constexpr const char* const kBlocks[] = {
+    "p",      "div",     "br",      "h1",         "h2",      "h3",     "h4",     "h5",   "h6",
+    "hr",     "section", "article", "blockquote", "pre",     "figure", "aside",  "main", "figcaption",
+    "dl",     "dt",      "dd",      "center",     "address", "header", "footer", "nav",  "caption",
+    "hgroup", "details", "summary", "fieldset",   "legend",  "form"};
+
+// What a page can show with no text to it: a picture (the layout parser's IMAGE_TAGS) or a rule.
+bool isPicture(const char* name) {
+  return strcmp(name, "img") == 0 || strcmp(name, "image") == 0 || strcmp(name, "hr") == 0;
+}
 }  // namespace
 
 PagePreviewFinder::Kind PagePreviewFinder::kindOf(const char* name) {
@@ -23,7 +37,9 @@ PagePreviewFinder::Kind PagePreviewFinder::kindOf(const char* name) {
   if (strcmp(name, "li") == 0) return Kind::Item;
   if (strcmp(name, "table") == 0) return Kind::Table;
   if (strcmp(name, "tr") == 0) return Kind::Row;
-  return Kind::Other;
+  const bool block =
+      std::any_of(std::begin(kBlocks), std::end(kBlocks), [name](const char* tag) { return strcmp(name, tag) == 0; });
+  return block ? Kind::Block : Kind::Other;
 }
 
 int PagePreviewFinder::listBelow(const int depth) const {
@@ -33,10 +49,35 @@ int PagePreviewFinder::listBelow(const int depth) const {
   return -1;
 }
 
+int PagePreviewFinder::pictureBlock(const int depth) const {
+  // A table: a row set as paragraphs has its pictures below the text of its cells, or below each cell's.
+  for (int i = depth; i > bodyDepth_; --i) {
+    if (open_[i].kind == Kind::Table) return i;
+  }
+  int block = depth;
+  while (block > bodyDepth_ && open_[block].kind == Kind::Other) --block;
+  return block;
+}
+
+bool PagePreviewFinder::afterMarker() const {
+  if (readOn_) return false;
+  for (int i = std::max(bodyDepth_ + 1, begunBefore_); i < depth_; ++i) {
+    if (open_[i].kind == Kind::Item && open_[i].visible >= target_) return true;
+  }
+  return false;
+}
+
+void PagePreviewFinder::passPicture() {
+  pictureBlock_ = -1;
+  begunBefore_ = depth_;
+  break_ = kNone;
+}
+
 bool PagePreviewFinder::begin(const std::string& path, const uint32_t offset, const Starts starts,
                               const PagePreview* const from) {
   target_ = offset;
   starts_ = starts;
+  readOn_ = from != nullptr;
   if (!Storage.openFileForRead("PPV", path, file_)) return false;
   // As the layout parser reads a chapter: HTML's bare void tags repaired. Lean: no attributes are wanted.
   if (!parser_.init(this, onStart, onEnd, onText, onDefault, /*htmlVoidTagRepair=*/true, SaxParser::Profile::Lean)) {
@@ -72,6 +113,7 @@ bool PagePreviewFinder::openAt(const PagePreview& from) {
   parser_.flushText();
   opening_ = nullptr;
   if (depth_ != from.tagCount || bodyDepth_ != 0 || !file_.seek(from.begin)) return false;
+  begunBefore_ = depth_;
   visible_ = from.offset;
   position_ = from.begin;
   skipped_ = from.begin - fed;
@@ -129,8 +171,9 @@ PagePreviewFinder::Step PagePreviewFinder::step(const uint32_t budgetMs) {
 
 void PagePreviewFinder::settleAtText(const uint32_t at) {
   // The outermost element opened since the text before the page starts with it: a paragraph, an item with its number.
-  // Not one that opened before: its text goes on.
-  int depth = bodyDepth_ + 1;
+  // Not one that opened before: its text goes on. Nor one that a page before has the start of without any text: a
+  // wrapper around a picture and the paragraph after it.
+  int depth = std::max(bodyDepth_ + 1, begunBefore_);
   while (depth < depth_ && open_[depth].visible < target_) ++depth;
   // The line break before that: what starts the page is a line of its own, which a poem's indent is set on.
   if (break_ != kNone && breakDepth_ <= depth) return settle(breakDepth_, break_, target_);
@@ -162,6 +205,7 @@ void PagePreviewFinder::settle(int depth, uint32_t begin, uint32_t offset) {
   }
   found_.offset = offset;
   found_.begin = begin;
+  found_.pastPicture = picture_ < begin;  // kNone is not
   found_.tagCount = 0;
   for (int i = bodyDepth_; i < depth; ++i) found_.tags[found_.tagCount++] = {open_[i].begin, open_[i].items};
 }
@@ -170,7 +214,6 @@ void PagePreviewFinder::onStart(void* self, const char* name, const char** /*att
   auto* finder = static_cast<PagePreviewFinder*>(self);
   if (finder->done_) return;
   if (finder->opening_ != nullptr) {
-    // Text came before each of these: they are not the page's own (settleAtText).
     if (finder->depth_ < finder->opening_->tagCount) {
       const PagePreview::Tag& tag = finder->opening_->tags[finder->depth_];
       finder->open_[finder->depth_] = {tag.begin, finder->opening_->offset, tag.items, kindOf(name)};
@@ -180,9 +223,14 @@ void PagePreviewFinder::onStart(void* self, const char* name, const char** /*att
   }
   if (VisibleText::isNonVisibleTag(name)) finder->nonVisible_++;
   const int depth = finder->depth_;
+  const Kind kind = kindOf(name);
+  // The paragraph the picture is in ends here, without any text.
+  if (kind != Kind::Other && finder->pictureBlock_ >= 0 && finder->open_[finder->pictureBlock_].kind != Kind::Table) {
+    finder->passPicture();
+  }
   // Deeper ones are not reported (SaxParser::kTruncMaxDepth, which step() refuses).
   if (depth < PagePreview::kMaxTags) {
-    finder->open_[depth] = {finder->elementBegin(), finder->visible_, 0, kindOf(name)};
+    finder->open_[depth] = {finder->elementBegin(), finder->visible_, 0, kind};
   }
   finder->depth_++;
   if (finder->bodyDepth_ < 0) {
@@ -193,6 +241,11 @@ void PagePreviewFinder::onStart(void* self, const char* name, const char** /*att
   if (finder->visible_ >= finder->target_ && strcmp(name, "br") == 0) {
     finder->break_ = finder->elementBegin();
     finder->breakDepth_ = depth;
+  }
+  if (finder->visible_ >= finder->target_ && finder->starts_ == Starts::Text && isPicture(name)) {
+    if (finder->afterMarker()) return finder->settleAtText(finder->elementBegin());
+    finder->picture_ = finder->elementBegin();
+    finder->pictureBlock_ = finder->pictureBlock(depth);
   }
   if (finder->starts_ == Starts::Other && finder->nonVisible_ == 0 && finder->visible_ == finder->target_) {
     finder->settle(depth, finder->open_[depth].begin, finder->target_);
@@ -207,6 +260,8 @@ void PagePreviewFinder::onEnd(void* self, const char* name) {
   if (finder->depth_ == 0) return;
   const Open& ended = finder->open_[--finder->depth_];
   if (finder->depth_ < finder->breakDepth_) finder->break_ = kNone;
+  finder->begunBefore_ = std::min(finder->begunBefore_, finder->depth_);
+  if (finder->depth_ == finder->pictureBlock_) finder->passPicture();
   if (ended.kind != Kind::Item) return;
   const int list = finder->listBelow(finder->depth_);
   if (list >= 0 && finder->open_[list].items < UINT16_MAX) finder->open_[list].items++;

@@ -20,8 +20,9 @@ struct Pending {
   StrId name = StrId::STR_ON;
   bool on = false;
   ToggleNoticeGate::Asked asked;
-  // showMessage()'s: on the heap only while one waits, as one comes at most once a boot.
+  // showMessage()'s: on the heap only while one waits.
   std::string message;
+  ToggleNotice::Stays stays = ToggleNotice::Stays::Briefly;
   void (*onShown)() = nullptr;
 };
 Pending pending;
@@ -75,7 +76,7 @@ void takeDownWhenDue(GfxRenderer& renderer, const ToggleNoticeGate::Now& now) {
       if (renderer.isRefreshPending()) return;
       paintOverPanel(renderer, shownText.c_str());
       // The count read before the lock, as for the first paint: a frame asked for meanwhile draws over it again.
-      shown.renderPasses = now.renderPasses;
+      shown.framePasses = now.framePasses;
       LOG_DBG("TGL", "Message painted again over a frame no press asked for");
       return;
     }
@@ -95,8 +96,9 @@ void show(const StrId name, const bool on, const bool afterFrame) {
 
 void notePress() { presses++; }
 
-void showMessage(const char* text, const bool afterFrame, void (*onShown)()) {
+void showMessage(const char* text, const Stays stays, const bool afterFrame, void (*onShown)()) {
   pending.message = text;
+  pending.stays = stays;
   pending.onShown = onShown;
   ask(afterFrame);
 }
@@ -110,6 +112,8 @@ void service(GfxRenderer& renderer) {
   // Also waits while the secondary buffer is lent out (a chapter build on the C3s): the frame on the panel cannot be
   // put back in the write buffer then, and the box would go up on a stale frame (ActivityManager::showBusyIndicator()).
   now.busy = activityManager.busyReason(/*includeBackground=*/false) != nullptr || !renderer.hasSecondaryBuffer();
+  // After `busy`: a pass counts its frame before it ends, so an idle screen's last frame is in the count.
+  now.framePasses = activityManager.framePassCount();
   now.presses = presses;
 
   // Nothing to paint: the message on the panel comes down when due. One still to paint goes first and replaces it.
@@ -145,18 +149,20 @@ void service(GfxRenderer& renderer) {
     onPanel = true;
     shown.atMs = millis();
     shown.activityChanges = now.activityChanges;
-    shown.renderPasses = now.renderPasses;
-    shown.untilPress = message;
+    shown.framePasses = now.framePasses;
+    shown.untilPress = message && pending.stays == Stays::UntilPress;
     shown.presses = now.presses;
-    if (message) {
-      onShown = pending.onShown;
+    onShown = pending.onShown;
+    std::string().swap(shownText);
+    if (shown.untilPress) {
       shownText.swap(pending.message);
-      forgetMessage();
       LOG_DBG("TGL", "Message shown, until a press");
+    } else if (message) {
+      LOG_DBG("TGL", "Message shown, briefly");
     } else {
-      std::string().swap(shownText);
       LOG_DBG("TGL", "Message shown (%s)", pending.on ? "on" : "off");
     }
+    forgetMessage();
   }
   // Outside the lock: it may write (the sleep join's notice clears its NVS flag).
   if (onShown != nullptr) onShown();

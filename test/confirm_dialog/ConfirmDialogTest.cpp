@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "components/ConfirmDialog.h"
@@ -196,6 +197,8 @@ struct Question {
   uint8_t titleMaxLines = 1;
   uint8_t messageMaxLines = ConfirmDialog::Spec{}.messageMaxLines;
 };
+// As long as a reading profile's name can be (ReadingProfiles::kMaxNameBytes).
+constexpr char PROFILE_NAME[] = "Chinese novels, vertical, large";
 const Question QUESTIONS[] = {
     {"STR_DELETE_FOLDER_QUESTION", {"Books"}},
     {"STR_DELETE_QUESTION", {"Books"}},
@@ -221,6 +224,8 @@ const Question QUESTIONS[] = {
     {"STR_PROTECTED_BOOK", {"STR_PROTECTED_OTHER_DEVICE"}, "STR_BACK", "STR_OK_BUTTON"},
     {"STR_PROTECTED_BOOK", {"STR_PROTECTED_EXPIRED"}, "STR_BACK", "STR_OK_BUTTON"},
     {"STR_PROTECTED_BOOK", {"STR_PROTECTED_NEEDS_TIME"}, "STR_BACK", "STR_OK_BUTTON"},
+    {PROFILE_NAME, {"STR_DELETE_PROFILE"}, "STR_CANCEL", "STR_DELETE", nullptr, nullptr, 1, 8},
+    {PROFILE_NAME, {"STR_REPLACE_PROFILE"}, "STR_CANCEL", "STR_REPLACE", nullptr, nullptr, 1, 8},
     {"STR_KEEP_PROGRESS_QUESTION",
      {"Moby Dick"},
      "STR_CANCEL",
@@ -300,6 +305,37 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
   EXPECT_LE(cut, KNOWN_CUT);
 }
 
+// A profile's name is no question: what is asked is the text under it, with the answer's word.
+TEST(ConfirmDialog, WhatIsAskedAboutAProfileIsReadWhole) {
+  const std::vector<Language> all = languages();
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    int measured = 0;
+    for (const Language& language : all) {
+      SCOPED_TRACE(language.name);
+      for (const auto& [text, answer] :
+           {std::pair{"STR_DELETE_PROFILE", "STR_DELETE"}, std::pair{"STR_REPLACE_PROFILE", "STR_REPLACE"}}) {
+        const auto message = language.strings.find(text);
+        const auto accept = language.strings.find(answer);
+        const auto cancel = language.strings.find("STR_CANCEL");
+        if (message == language.strings.end() || accept == language.strings.end() || cancel == language.strings.end() ||
+            !inBuiltInFaces(message->second + accept->second + cancel->second)) {
+          continue;
+        }
+        ConfirmDialog::Spec spec =
+            ask(PROFILE_NAME, message->second.c_str(), cancel->second.c_str(), accept->second.c_str());
+        spec.messageMaxLines = 8;
+        const Drawn drawn = draw(board, spec);
+        std::string joined;
+        for (const std::string& line : drawn.lines) joined += line;
+        EXPECT_NE(withoutSpaces(joined).find(withoutSpaces(message->second)), std::string::npos) << drawn.all();
+        ++measured;
+      }
+    }
+    EXPECT_GE(measured, 25 * 2);
+  }
+}
+
 // The answers questions are given: Cancel's side, accept, and the one between them where there is one.
 struct Answers {
   const char* cancel;
@@ -313,6 +349,8 @@ constexpr Answers ANSWERS[] = {
     {"STR_CANCEL", "STR_UPDATE"},
     {"STR_CANCEL", "STR_START"},
     {"STR_CANCEL", "STR_RESTART"},
+    {"STR_CANCEL", "STR_DELETE"},
+    {"STR_CANCEL", "STR_REPLACE"},
     {"STR_NO", "STR_YES"},
     {"STR_NO", "STR_DOWNLOAD"},
     {"STR_BACK", "STR_OK_BUTTON"},

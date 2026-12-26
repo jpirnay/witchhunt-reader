@@ -109,7 +109,11 @@ bool EpubReaderActivity::goBackToWholeSection() {
   section->currentPage = whole.page;
   layoutPreview_->sectionValues = whole.values;
   layoutPreview_->page = whole.page;
+  layoutPreview_->leadsTo = LayoutPreview::kNoPage;  // a page of the layout given up
   layoutPreview_->pageIsSections = whole.pageIsSections;
+  // Pages turned alone since `whole` was noted are not in its page: the reader's place is where the page on screen
+  // starts (readingOffset()), for a book left now, and for a change that lays the chapter out at once.
+  if (layoutPreview_->needed()) landedText_ = {currentSpineIndex, whole.page, layoutPreview_->place.offset};
   anchorNavTargetToCurrentPage();
   readerPhase_ = ReaderPhase::READING;
   backgroundBuildPercent_ = -1;
@@ -165,9 +169,13 @@ bool EpubReaderActivity::previewLayoutChange(const ReaderLayoutValues& before) {
   if (!beginPreview(before) || !lookForPreviewPlace(0) || !atPreviewedPlace()) return false;
   layoutPreview_->wanted = effectiveLayoutValues();
   // A page turned to since the change before (turnOnAlone) ended where it suited that layout, as those behind it did.
+  // The page it led to is a number of that layout too, and stands for other text in the next one.
   layoutPreview_->place.breakAt = UINT32_MAX;
   layoutPreview_->place.shorter = false;
   layoutPreview_->behindCount = 0;
+  layoutPreview_->leadsTo = LayoutPreview::kNoPage;
+  // The chapter may have been about to be laid out behind the page on the glass: this one is not there yet.
+  layoutPreview_->onGlass = false;
   if (sectionStale() && section->hasActiveBuild()) {
     // Still being laid out for the change before this one: given up, and begun again once this one's page is up.
     if (!goBackToWholeSection()) {
@@ -276,7 +284,9 @@ void EpubReaderActivity::aimAtPreviewedPlace() {
   navTarget.cachedPageCount = section && !section->hasActiveBuild() ? section->pageCount : 0;
   navTarget.cachedSpineIdx = currentSpineIndex;
   landedText_ = {};
+  // Both are pages of the layout that goes now.
   layoutPreview_->page = LayoutPreview::kNoPage;
+  layoutPreview_->leadsTo = LayoutPreview::kNoPage;
 }
 
 bool EpubReaderActivity::relayoutMayStart() const {
@@ -306,10 +316,7 @@ bool EpubReaderActivity::startRelayoutBehindPreview() {
 }
 
 std::optional<int> EpubReaderActivity::sectionPageAt(const uint32_t offset) const {
-  const auto page = section->hasActiveBuild() ? section->activeBuildPageForVisibleOffset(offset)
-                                              : section->getPageForVisibleTextOffset(offset);
-  if (!page) return std::nullopt;
-  return static_cast<int>(*page);
+  return NavigationTarget::makeVisibleOffset(offset).pageIn(*section);
 }
 
 std::optional<int> EpubReaderActivity::previewedPageInSection() const {
@@ -320,7 +327,7 @@ std::optional<int> EpubReaderActivity::previewedPageInSection() const {
   }
   const auto next = sectionPageAt(place.end);
   if (!next) return std::nullopt;
-  const bool picture = place.end <= place.offset;  // no text on it
+  const bool picture = !place.hasText;
   const uint32_t lastEnd = picture ? place.offset : place.end;
   int last = -1;
   if (lastEnd > 0) {
@@ -328,7 +335,7 @@ std::optional<int> EpubReaderActivity::previewedPageInSection() const {
     if (!page) return std::nullopt;
     last = *page;
   }
-  return LayoutPreviewPages::pageAfter(last, *next, picture) - 1;
+  return LayoutPreviewPages::standsFor(last, *next, picture);
 }
 
 void EpubReaderActivity::landOnPreviewedPage(const int page) {
@@ -339,7 +346,7 @@ void EpubReaderActivity::landOnPreviewedPage(const int page) {
   layoutPreview_->pageIsSections = false;
   layoutPreview_->leadsTo = LayoutPreview::kNoPage;
   if (const PagePreview& place = layoutPreview_->place; place.endsAtText && place.end != UINT32_MAX && place.end > 0) {
-    // One begins there when the text before it is on another.
+    // One begins there when the text before it is on another. What the chapter has between the two is on this page.
     const auto next = sectionPageAt(place.end);
     const auto last = sectionPageAt(place.end - 1);
     if (next && last && *next != *last) layoutPreview_->leadsTo = *next;
@@ -358,8 +365,7 @@ void EpubReaderActivity::resolveTargetInSection() {
 }
 
 bool EpubReaderActivity::turnsToNextPage() const {
-  if (!previewShown() || !layoutPreview_->place.endsAtText) return true;
-  return section && layoutPreview_->leadsTo == section->currentPage + 1;
+  return !previewShown() || (section && layoutPreview_->leadsTo == section->currentPage + 1);
 }
 
 bool EpubReaderActivity::turnOnAlone() {
@@ -367,7 +373,7 @@ bool EpubReaderActivity::turnOnAlone() {
   const PagePreview& shown = preview.place;
   if (!shown.endsAtText || shown.end == UINT32_MAX) return false;
   const auto next = placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), shown, shown.end);
-  if (!next) return false;
+  if (!next || !LayoutPreviewPages::movesOn(shown.offset, next->offset, next->pastPicture)) return false;
   if (section && !section->hasActiveBuild() && !sectionStale()) {
     const auto at = sectionPageAt(next->offset);
     const auto pageStart = at ? section->getVisibleTextOffsetForPage(static_cast<uint16_t>(*at)) : std::nullopt;
@@ -378,10 +384,15 @@ bool EpubReaderActivity::turnOnAlone() {
       next->shorter = ending == LayoutPreviewPages::Ending::Shorter;
     }
   }
-  if (preview.behindCount == 0) preview.first = shown;
+  if (preview.behindCount == 0) {
+    preview.first = shown;
+    preview.firstStartsWithPicture = preview.startsWithPicture;
+    preview.firstIsBehind = true;
+  }
   if (preview.behindCount == LayoutPreview::kMaxBehind) {
     std::move(preview.behind.begin() + 1, preview.behind.end(), preview.behind.begin());
     preview.behindCount--;
+    preview.firstIsBehind = false;
   }
   preview.behind[preview.behindCount++] = shown.offset;
   showAlone(*next, 1);
@@ -392,15 +403,17 @@ bool EpubReaderActivity::turnBackAlone() {
   LayoutPreview& preview = *layoutPreview_;
   if (preview.behindCount == 0) return false;
   const uint32_t start = preview.behind[preview.behindCount - 1];
+  // Not by its offset: where the first is a picture's page, the page of the text after it has the same.
+  const bool toFirst = preview.behindCount == 1 && preview.firstIsBehind;
   const auto before =
-      start == preview.first.offset
-          ? makeUniqueNoThrow<PagePreview>(preview.first)
-          : placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), preview.first, start);
+      toFirst ? makeUniqueNoThrow<PagePreview>(preview.first)
+              : placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), preview.first, start);
   if (!before) return false;
   before->breakAt = preview.place.offset;  // the page as it was
   before->shorter = false;
   preview.behindCount--;
   showAlone(*before, -1);
+  preview.startsWithPicture = toFirst && preview.firstStartsWithPicture;
   return true;
 }
 
@@ -436,6 +449,9 @@ void EpubReaderActivity::showAlone(const PagePreview& next, const int step) {
 std::optional<bool> EpubReaderActivity::turnFromPreview(const bool isForwardTurn) {
   if (!previewShown()) return std::nullopt;
   const PagePreview& place = layoutPreview_->place;
+  // The chapter's last page, or its first: one of text that starts at 0 can have a picture's before it.
+  const bool leaves = isForwardTurn ? place.end == UINT32_MAX
+                                    : place.fromStart() || (place.offset == 0 && layoutPreview_->startsWithPicture);
   if (isForwardTurn && !sectionStale() && layoutPreview_->leadsTo != LayoutPreview::kNoPage) {
     section->currentPage = layoutPreview_->leadsTo;
     anchorNavTargetToCurrentPage();
@@ -446,15 +462,14 @@ std::optional<bool> EpubReaderActivity::turnFromPreview(const bool isForwardTurn
     pageHasPlaceholders = false;
     return true;
   } else if (!sectionStale() && !layoutPreview_->awaitsPage()) {
-    // It stands for the page before the one a turn forward goes to. Back, the page with the text before it: the same
-    // one where that holds some of its own text too.
-    if (isForwardTurn || place.offset == 0) return std::nullopt;
-    const auto before = sectionPageAt(place.offset - 1);
-    const auto at = sectionPageAt(place.offset);
-    if (!before || !at) return std::nullopt;
-    section->currentPage = LayoutPreviewPages::pageBefore(*before, *at, layoutPreview_->startsWithPicture);
+    if (leaves) return std::nullopt;  // as any page, from the one it stands for
+    auto target = NavigationTarget::makeVisibleOffset(place.offset);
+    target.turnOff(*layoutPreview_->laidOut, place, layoutPreview_->startsWithPicture, isForwardTurn);
+    const auto page = target.pageIn(*section);
+    if (!page || *page < 0) return std::nullopt;  // the chapter's first page after all
+    section->currentPage = *page;
     anchorNavTargetToCurrentPage();
-  } else if (isForwardTurn ? place.end == UINT32_MAX : place.offset == 0) {
+  } else if (leaves) {
     // Out of the chapter, which then need not be laid out anew now.
     if (!isForwardTurn && currentSpineIndex == 0) return false;
     currentSpineIndex += isForwardTurn ? 1 : -1;
@@ -462,10 +477,10 @@ std::optional<bool> EpubReaderActivity::turnFromPreview(const bool isForwardTurn
                                                                                 : NavigationTarget::makeLastPage();
     section.reset();
   } else {
-    // The chapter is not laid out that far yet: it lands on the text once it is.
+    // The chapter is not laid out that far yet: it lands there once it is.
     const bool stale = sectionStale();
     aimAtPreviewedPlace();  // with the page it was on, for a book left before that (savePlaceInText)
-    navTarget.visibleOffset = isForwardTurn ? place.end : place.offset - 1;
+    navTarget.turnOff(*layoutPreview_->laidOut, place, layoutPreview_->startsWithPicture, isForwardTurn);
     if (stale) section.reset();
   }
   layoutPreview_.reset();

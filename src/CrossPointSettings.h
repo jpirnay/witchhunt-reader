@@ -1036,6 +1036,8 @@ class CrossPointSettings {
     // (ActivityManager::goToSyncTime). Global. For the X4, whose clock stops in sleep with Use Clock off: one press
     // sets it, where otherwise only a trip to Clock Settings or a screen that joins Wi-Fi does (#1142).
     BTN_SYNC_TIME,
+    // Pick the next reading profile for the open book: None, then the profiles, and round. EPUB reader only.
+    BTN_NEXT_PROFILE,
     BUTTON_ACTION_COUNT
   };
 

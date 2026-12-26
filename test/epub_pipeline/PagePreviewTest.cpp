@@ -19,6 +19,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/LayoutPreviewPages.h"
 
 namespace fs = std::filesystem;
@@ -262,7 +263,7 @@ void chain(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& rend
       }
       const uint16_t at = chapter.getPageForVisibleTextOffset(place.end).value_or(0);
       const uint32_t pageStart = chapter.getVisibleTextOffsetForPage(at).value_or(0);
-      if (pageStart == place.end) {
+      if (place.end > 0 && chapter.getPageForVisibleTextOffset(place.end - 1) != at) {
         out.met++;
         out.pages += alone;
         out.longest = std::max(out.longest, alone);
@@ -273,10 +274,12 @@ void chain(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& rend
       ASSERT_TRUE(onward.begin(html, place.end, starts, &place)) << where;
       ASSERT_EQ(PagePreviewFinder::Step::Found, onward.step(0)) << where;
       PagePreviewFinder fromStart;
-      ASSERT_TRUE(fromStart.begin(html, place.end, starts)) << where;
+      const PagePreview start;
+      ASSERT_TRUE(fromStart.begin(html, place.end, starts, &start)) << where;
       ASSERT_EQ(PagePreviewFinder::Step::Found, fromStart.step(0)) << where;
       EXPECT_TRUE(samePlace(fromStart.found(), onward.found())) << where << " after " << alone;
-      if (onward.found().offset != place.end) {
+      if (onward.found().offset != place.end ||
+          !LayoutPreviewPages::movesOn(place.offset, onward.found().offset, onward.found().pastPicture)) {
         out.gaveUp++;
         out.chains--;
         break;
@@ -317,8 +320,8 @@ void chain(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& rend
   }
 }
 
-// `html` as a chapter's file, with the page that starts at `offset` found in it: the text from its place on, and the
-// names of the elements open there.
+// `html` as a chapter's file, with the page that starts at `offset` found in it, read on from `from` where given: the
+// text from its place on, and the names of the elements open there.
 struct Place {
   bool found = false;
   std::string rest;
@@ -327,12 +330,13 @@ struct Place {
 };
 
 Place placeOf(const std::string& html, const uint32_t offset,
-              const PagePreviewFinder::Starts starts = PagePreviewFinder::Starts::Text) {
+              const PagePreviewFinder::Starts starts = PagePreviewFinder::Starts::Text,
+              const PagePreview* const from = nullptr) {
   const fs::path file = fs::temp_directory_path() / ("page_preview_" + std::to_string(getpid()) + ".xhtml");
   std::ofstream(file, std::ios::binary) << html;
   Place place;
   PagePreviewFinder finder;
-  if (finder.begin(file.string(), offset, starts)) {
+  if (finder.begin(file.string(), offset, starts, from)) {
     place.found = finder.step(0) == PagePreviewFinder::Step::Found;
   }
   fs::remove(file);
@@ -348,6 +352,22 @@ Place placeOf(const std::string& html, const uint32_t offset,
 }
 
 bool begins(const std::string& text, const char* with) { return text.rfind(with, 0) == 0; }
+
+// The page of text at `offset`, looked for as the reader does from the page of the picture before that text: the place
+// of the picture's page first, then read on from there. The chapter read from its start has to give the same.
+Place afterThePicture(const std::string& html, const uint32_t offset) {
+  const Place picture = placeOf(html, offset, PagePreviewFinder::Starts::Other);
+  EXPECT_TRUE(picture.found) << html;
+  const Place text = placeOf(html, offset, PagePreviewFinder::Starts::Text, &picture.preview);
+  EXPECT_TRUE(text.found) << html;
+  const Place fromStart = placeOf(html, offset);
+  EXPECT_TRUE(fromStart.found) << html;
+  EXPECT_TRUE(samePlace(fromStart.preview, text.preview)) << html << "\n" << fromStart.rest << "\n" << text.rest;
+  EXPECT_EQ(fromStart.preview.pastPicture, text.preview.pastPicture) << html;
+  return text;
+}
+
+std::string document(const std::string& body) { return "<html><body>" + body + "</body></html>"; }
 
 }  // namespace
 
@@ -422,6 +442,111 @@ TEST(PagePreview, LeadsBackToTheChaptersOwnPages) {
   fs::remove_all(work);
 }
 
+// From a page that holds only a picture, laid out alone, to the text after it: laid out alone as well, or, where the
+// two are in one paragraph, the page of the chapter's own that the reader goes to instead. The picture is on neither.
+TEST(PagePreview, TurnsOnFromAPicturesPageToTheText) {
+  struct Case {
+    const char* name;
+    std::string body;
+    bool alone;
+  };
+  const std::string picture = "<img src=\"full.png\" alt=\"\"/>";
+  const Case cases[] = {
+      {"at the chapter's start, in a wrapper", "<div><p>" + picture + "</p><p>Text</p></div>", true},
+      {"in mid-chapter, in a wrapper", "<div><p>aaa</p><p>" + picture + "</p><p>Text</p></div>", true},
+      {"at the chapter's start, in the text's paragraph", "<p>" + picture + "Text</p>", false},
+      {"in mid-chapter, in the text's paragraph", "<p>aaa</p><p>" + picture + "Text</p>", false},
+  };
+  const fs::path work = fs::temp_directory_path() / ("page_preview_picture_" + std::to_string(getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  const Section::BuildParams p = params(300, 240);
+  GfxRenderer renderer;
+  int book = 0;
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.name);
+    const auto epub = syntheticBook(work, book++, c.body, {{"full.png", "image/png", syntheticPngHeader(300, 240)}});
+    const std::string html = Section::sectionHtmlCachePath(epub->getCachePath(), 0);
+    Section chapter(epub, 0, renderer);
+    ASSERT_TRUE(chapter.createSectionFile(p, {}, /*skipEviction=*/true));
+    ASSERT_TRUE(chapter.loadSectionFile(p));
+    // The picture's page, and the text's right after it.
+    ASSERT_GE(chapter.pageCount, 2);
+    const uint16_t text = static_cast<uint16_t>(chapter.pageCount - 1);
+    const uint16_t shown = static_cast<uint16_t>(text - 1);
+    chapter.currentPage = shown;
+    const auto shownPage = chapter.loadPageFromSectionFile();
+    ASSERT_TRUE(shownPage);
+    ASSERT_TRUE(shownPage->isImageOnly());
+    PagePreview place;
+    if (shown > 0) {
+      PagePreviewFinder finder;
+      ASSERT_TRUE(finder.begin(html, *chapter.getVisibleTextOffsetForPage(shown), startsWith(*shownPage)));
+      ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0));
+      place = finder.found();
+    }
+    {
+      Section preview(epub, 0, renderer);
+      preview.setPagePreview(&place);
+      ASSERT_TRUE(preview.createSectionFile(p, {}, /*skipEviction=*/false));
+    }
+    ASSERT_EQ(place.offset, place.end);
+    ASSERT_TRUE(place.endsAtText);
+
+    PagePreviewFinder onward;
+    ASSERT_TRUE(onward.begin(html, place.end, PagePreviewFinder::Starts::Text, &place));
+    ASSERT_EQ(PagePreviewFinder::Step::Found, onward.step(0));
+    PagePreview next = onward.found();
+    ASSERT_EQ(place.end, next.offset);
+    EXPECT_EQ(c.alone, LayoutPreviewPages::movesOn(place.offset, next.offset, next.pastPicture));
+    if (c.alone) {
+      Section preview(epub, 0, renderer);
+      preview.setPagePreview(&next);
+      ASSERT_TRUE(preview.createSectionFile(p, {}, /*skipEviction=*/false));
+      const auto page = preview.loadPageFromSectionFile();
+      ASSERT_TRUE(page);
+      EXPECT_FALSE(page->hasImages());
+      std::vector<std::string> words;
+      addWords(*page, words);
+      EXPECT_EQ("Text", joined(words));
+    }
+
+    // EpubReaderActivity::turnFromPreview without a page of its own to go to: the page of the text after the picture.
+    EXPECT_EQ(text, EpubNavigationTarget::makeVisibleOffset(place.end).pageIn(chapter));
+    chapter.currentPage = text;
+    const auto textPage = chapter.loadPageFromSectionFile();
+    ASSERT_TRUE(textPage);
+    EXPECT_FALSE(textPage->hasImages());
+  }
+  fs::remove_all(work);
+}
+
+// A page that starts with the line that names a picture is not turned on to by its text, which is after that line.
+TEST(PagePreview, DoesNotTakeAPicturesAltTextForTheBooks) {
+  const fs::path work = fs::temp_directory_path() / ("page_preview_alt_" + std::to_string(getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  const Section::BuildParams p = params(300, 240);
+  GfxRenderer renderer;
+  const std::string full = "<p><img src=\"full.png\" alt=\"\"/></p>";
+  const auto endsAtText = [&](const int book, const std::string& body) {
+    const auto epub = syntheticBook(work, book, body, {{"full.png", "image/png", syntheticPngHeader(300, 240)}});
+    PagePreview place;
+    Section preview(epub, 0, renderer);
+    preview.setPagePreview(&place);
+    EXPECT_TRUE(preview.createSectionFile(p, {}, /*skipEviction=*/false));
+    EXPECT_EQ(0u, place.end);
+    return place.endsAtText;
+  };
+  const std::string named = "<img src=\"missing.png\" alt=\"x\"/>";
+  EXPECT_FALSE(endsAtText(0, full + "<p>" + named + "</p><p>bbb</p>"));
+  // With the text in its own paragraph the page is looked for from there, the line with it.
+  EXPECT_TRUE(endsAtText(1, full + "<p>" + named + "bbb</p>"));
+  // An item's marker comes before the line, and is no text of the book's either.
+  EXPECT_FALSE(endsAtText(2, full + "<ul><li><p>" + named + "</p></li><li>bbb</li></ul>"));
+  fs::remove_all(work);
+}
+
 TEST(PagePreviewFinder, NamesTheBlockThatStartsThePage) {
   const std::string html =
       "<html><head><title>T</title><style>p { x: y }</style></head><body><div class=\"a > b\"><p>One two</p>"
@@ -493,6 +618,167 @@ TEST(PagePreviewFinder, StartsAtAPictureWhereThePageDoes) {
   const std::string html = "<html><body><p>One</p><div><img src=\"a.png\"/></div><p>two</p></body></html>";
   EXPECT_TRUE(begins(placeOf(html, 3, PagePreviewFinder::Starts::Other).rest, "<div><img"));
   EXPECT_TRUE(begins(placeOf(html, 3).rest, "<p>two"));
+}
+
+// A page that holds a picture alone has no text: the page after it starts at the same offset, and must not start with
+// the wrapper that opened at that offset too and holds both.
+TEST(PagePreviewFinder, ReadsOnFromAPictureAtTheChaptersStart) {
+  const PagePreview start;
+  const Place text = placeOf(document("<div><p><img src=\"a.png\"/></p><p>Text</p></div>"), 0,
+                             PagePreviewFinder::Starts::Text, &start);
+  ASSERT_TRUE(text.found);
+  EXPECT_TRUE(begins(text.rest, "<p>Text")) << text.rest;
+  EXPECT_EQ("body div ", text.open);
+  EXPECT_EQ(0u, text.preview.offset);
+  EXPECT_TRUE(text.preview.pastPicture);
+  const Place bare =
+      placeOf(document("<p><img src=\"a.png\"/></p><p>Text</p>"), 0, PagePreviewFinder::Starts::Text, &start);
+  EXPECT_TRUE(begins(bare.rest, "<p>Text")) << bare.rest;
+  EXPECT_EQ("body ", bare.open);
+}
+
+TEST(PagePreviewFinder, ReadsOnFromAPictureInsideTheElementsAroundIt) {
+  const std::string html = document("<div><p>aaa</p><p><img src=\"a.png\"/></p><p>bbb</p></div>");
+  EXPECT_TRUE(begins(placeOf(html, 3, PagePreviewFinder::Starts::Other).rest, "<p><img"));
+  const Place text = afterThePicture(html, 3);
+  EXPECT_TRUE(begins(text.rest, "<p>bbb")) << text.rest;
+  EXPECT_EQ("body div ", text.open);
+  EXPECT_TRUE(text.preview.pastPicture);
+}
+
+// The page before has text and then the picture, or the picture alone: the wrapper opened there either way.
+TEST(PagePreviewFinder, LeavesAPictureBeforeTheTextOnThePageBefore) {
+  const Place one = afterThePicture(document("<p>aaa</p><div><p><img src=\"a.png\"/></p><p>bbb</p></div>"), 3);
+  EXPECT_TRUE(begins(one.rest, "<p>bbb")) << one.rest;
+  EXPECT_EQ("body div ", one.open);
+  const Place two = afterThePicture(
+      document("<p>aaa</p><div><p><img src=\"a.png\"/></p><p><img src=\"b.png\"/></p><p>bbb</p></div>"), 3);
+  EXPECT_TRUE(begins(two.rest, "<p>bbb")) << two.rest;
+  EXPECT_EQ("body div ", two.open);
+  // A <br> of a block before the picture is before it too.
+  const Place spaced = afterThePicture(document("<p>aaa</p><br/><p><img src=\"a.png\"/></p><p>bbb</p>"), 3);
+  EXPECT_TRUE(begins(spaced.rest, "<p>bbb")) << spaced.rest;
+  // In an item whose text began on a page before, so its marker is there too.
+  const Place item = afterThePicture(document("<ul><li><p>aaa</p><p><img src=\"a.png\"/></p><p>bbb</p></li></ul>"), 3);
+  EXPECT_TRUE(begins(item.rest, "<p>bbb")) << item.rest;
+  EXPECT_EQ("body ul li ", item.open);
+  EXPECT_TRUE(item.preview.pastPicture);
+}
+
+// The marker of an item is a line of text at the picture's offset, so a page of text can start with it. The names do
+// not tell whether one does, and an item shown twice is better than one left out. Read on from a page before, the text
+// itself starts the page (PagePreview::endsAtText), and the item with its picture is behind it.
+TEST(PagePreviewFinder, KeepsAPictureWithTheItemItStarts) {
+  constexpr auto kText = PagePreviewFinder::Starts::Text;
+  const auto startsAt = [&](const std::string& body, const char* at, const char* open, const char* textAt,
+                            const char* textOpen) {
+    SCOPED_TRACE(body);
+    const std::string html = document(body);
+    const Place item = placeOf(html, 3);
+    ASSERT_TRUE(item.found);
+    EXPECT_TRUE(begins(item.rest, at)) << item.rest;
+    EXPECT_EQ(open, item.open);
+    EXPECT_FALSE(item.preview.pastPicture);
+    const PagePreview start;
+    const Place picture = placeOf(html, 3, PagePreviewFinder::Starts::Other);
+    for (const PagePreview* from : {&start, &picture.preview, &item.preview}) {
+      const Place text = placeOf(html, 3, kText, from);
+      ASSERT_TRUE(text.found);
+      EXPECT_TRUE(begins(text.rest, textAt)) << text.rest;
+      EXPECT_EQ(textOpen, text.open);
+      EXPECT_TRUE(text.preview.pastPicture);
+    }
+  };
+  startsAt("<p>aaa</p><ul><li><p><img src=\"a.png\"/></p></li><li>bbb</li></ul>", "<ul><li><p><img", "body ", "<li>bbb",
+           "body ul ");
+  startsAt("<ol><li>aaa</li><li><p><img src=\"a.png\"/></p></li><li>b</li></ol>", "<li><p><img", "body ol ", "<li>b<",
+           "body ol ");
+  startsAt("<p>aaa</p><ul><li><p><img src=\"a.png\"/></p><p>bbb</p></li></ul>", "<ul><li><p><img", "body ", "<p>bbb",
+           "body ul li ");
+  startsAt("<p>aaa</p><ul><li><img src=\"a.png\"/></li></ul><p>bbb</p>", "<ul><li><img", "body ", "<p>bbb", "body ");
+  startsAt("<p>aaa</p><ul><li><hr/></li><li>bbb</li></ul>", "<ul><li><hr", "body ", "<li>bbb", "body ul ");
+
+  // The items before it have been counted.
+  const std::string numbered = document("<ol><li>aaa</li><li><img src=\"a.png\"/></li><li>b</li></ol>");
+  const Place second = placeOf(numbered, 3);
+  EXPECT_EQ(1, second.preview.tags[1].items);
+  EXPECT_EQ(2, placeOf(numbered, 3, kText, &second.preview).preview.tags[1].items);
+
+  // A picture before the list is on a page before.
+  const std::string both =
+      document("<p>aaa</p><p><img src=\"a.png\"/></p><ul><li><img src=\"b.png\"/></li><li>bbb</li></ul>");
+  const Place list = placeOf(both, 3);
+  EXPECT_TRUE(begins(list.rest, "<ul><li><img src=\"b.png\"")) << list.rest;
+  EXPECT_TRUE(list.preview.pastPicture);
+  const Place text = placeOf(both, 3, kText, &list.preview);
+  EXPECT_TRUE(begins(text.rest, "<li>bbb")) << text.rest;
+  EXPECT_TRUE(text.preview.pastPicture);
+}
+
+// The start of the next block, or a line break, ends the picture's paragraph as its own end does.
+TEST(PagePreviewFinder, LeavesAPictureBeforeItsCaptionOnThePageBefore) {
+  const Place caption =
+      afterThePicture(document("<p>aaa</p><figure><img src=\"a.png\"/><figcaption>bbb</figcaption></figure>"), 3);
+  EXPECT_TRUE(begins(caption.rest, "<figcaption>bbb")) << caption.rest;
+  EXPECT_EQ("body figure ", caption.open);
+  const Place line = afterThePicture(document("<p>aaa</p><p><img src=\"a.png\"/><br/>bbb</p>"), 3);
+  EXPECT_TRUE(begins(line.rest, "<br/>bbb")) << line.rest;
+  EXPECT_EQ("body p ", line.open);
+  EXPECT_TRUE(line.preview.pastPicture);
+}
+
+TEST(PagePreviewFinder, LeavesAFloatedFigureOrARuleOnThePageBefore) {
+  const std::string figure = "<div class=\"figleft\"><img src=\"a.png\"/></div><p>bbb</p>";
+  const Place bare = afterThePicture(document("<p>aaa</p>" + figure), 3);
+  EXPECT_TRUE(begins(bare.rest, "<p>bbb")) << bare.rest;
+  const Place wrapped = afterThePicture(document("<p>aaa</p><div>" + figure + "</div>"), 3);
+  EXPECT_TRUE(begins(wrapped.rest, "<p>bbb")) << wrapped.rest;
+  EXPECT_EQ("body div ", wrapped.open);
+  const Place rule = afterThePicture(document("<p>aaa</p><div><hr/><p>bbb</p></div>"), 3);
+  EXPECT_TRUE(begins(rule.rest, "<p>bbb")) << rule.rest;
+  EXPECT_EQ("body div ", rule.open);
+  EXPECT_TRUE(rule.preview.pastPicture);
+}
+
+// A drop cap is a picture too. The names do not tell it from a page's picture with its text in the same paragraph,
+// which the reader does not turn on to alone (LayoutPreviewPages::movesOn).
+TEST(PagePreviewFinder, KeepsAPictureWithTheTextOfItsParagraph) {
+  const std::string cap = "<p>aaa</p><p><span><img src=\"T.png\"/></span>bbb</p>";
+  EXPECT_TRUE(begins(placeOf(document(cap), 3).rest, "<p><span><img"));
+  EXPECT_EQ("body ", placeOf(document(cap), 3).open);
+  EXPECT_FALSE(placeOf(document(cap), 3).preview.pastPicture);
+  const Place wrapped = placeOf(document("<div><p>aaa</p><p><span><img src=\"T.png\"/></span>bbb</p></div>"), 3);
+  EXPECT_TRUE(begins(wrapped.rest, "<p><span><img")) << wrapped.rest;
+  EXPECT_EQ("body div ", wrapped.open);
+
+  const Place paragraph = afterThePicture(document("<p>aaa</p><p><img src=\"a.png\"/>bbb</p>"), 3);
+  EXPECT_TRUE(begins(paragraph.rest, "<p><img")) << paragraph.rest;
+  EXPECT_FALSE(paragraph.preview.pastPicture);
+  const PagePreview start;
+  const Place first = placeOf(document("<p><img src=\"a.png\"/>Text</p>"), 0, PagePreviewFinder::Starts::Text, &start);
+  EXPECT_TRUE(begins(first.rest, "<p><img")) << first.rest;
+  EXPECT_FALSE(first.preview.pastPicture);
+}
+
+// One between the words of a paragraph: its place is its own tag, and the text goes on after it.
+TEST(PagePreviewFinder, ReadsOnFromAPictureInsideAParagraphsText) {
+  const std::string html = document("<p>aaa <img src=\"a.png\"/> bbb</p>");
+  EXPECT_TRUE(begins(placeOf(html, 3, PagePreviewFinder::Starts::Other).rest, "<img"));
+  const Place text = afterThePicture(html, 3);
+  EXPECT_TRUE(begins(text.rest, "bbb</p>")) << text.rest;
+  EXPECT_EQ("body p ", text.open);
+  EXPECT_TRUE(text.preview.pastPicture);
+}
+
+// A row set as paragraphs can have its pictures below its text: they are past once the table is.
+TEST(PagePreviewFinder, KeepsARowsPictureUntilTheTableEnds) {
+  const std::string row = document("<p>aaa</p><table><tr><td><img src=\"a.png\"/></td><td>bbb</td></tr></table>");
+  EXPECT_TRUE(begins(placeOf(row, 3).rest, "<table><tr><td><img"));
+  EXPECT_TRUE(begins(placeOf(row, 3, PagePreviewFinder::Starts::Table).rest, "<table><tr><td><img"));
+  const Place text = afterThePicture(
+      document("<p>aaa</p><div><table><tr><td><img src=\"a.png\"/></td></tr></table><p>bbb</p></div>"), 3);
+  EXPECT_TRUE(begins(text.rest, "<p>bbb")) << text.rest;
+  EXPECT_EQ("body div ", text.open);
 }
 
 TEST(PagePreviewFinder, FailsPastTheEndAndOnWhatDoesNotParse) {

@@ -16,11 +16,11 @@ std::string seriesLabel(const std::string& series, const std::string& index) {
   return !series.empty() && !index.empty() ? series + " #" + index : series;
 }
 
+}  // namespace
+
 bool isBookOfEpubReader(const std::string& path) {
   return FsHelpers::hasEpubExtension(path) || FsHelpers::hasTextBookExtension(path);
 }
-
-}  // namespace
 
 uint32_t openStamp(const std::string& path) { return isBookOfEpubReader(path) ? SidecarFiles::metadataStamp(path) : 0; }
 

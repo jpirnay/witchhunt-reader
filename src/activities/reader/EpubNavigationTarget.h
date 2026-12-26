@@ -7,6 +7,8 @@
 #include <optional>
 #include <string>
 
+#include "PageElementKey.h"
+
 // Encodes pending navigation intent — where to land once the target section is loaded.
 // Replaces the scattered nextPageNumber / pendingTocIndex / pendingAnchor /
 // cachedSpineIndex / cachedChapterTotalPageCount / pendingPercent* / pendingParagraph* fields.
@@ -57,13 +59,19 @@ struct EpubNavigationTarget {
   // answers the last page that starts there, the one with that text. This is which of the pages before it is meant.
   struct PicturePage {
     int number = -1;  // 0 the first; -1 none of them, the page with the text
-    int of = 0;       // how many there are; 0 not known, in a build that has not come to that text
+    int of = 0;  // how many there are; 0 not known: a build has not come to that text, or the heap ran out before it
   };
   PicturePage picture;
   // Kind::Anchor from a followed link that pushed a Back entry: where it lands is checked once
   // against the Back stack (settleFollowedLink). Any other navigation assigns a new target, which
   // clears it.
   bool followedLink = false;
+  // Kind::VisibleOffset of a turn off a page laid out alone (turnOff), whose end the offset is, or for Back its start:
+  // the page to go to is near the offset's, and found by the page left (LayoutPreviewPages::Pages).
+  enum class Turn : uint8_t { None, Forward, Back };
+  Turn turn = Turn::None;
+  bool turnsFromText = false;  // it has text
+  PageElementKey turnsFrom;    // its last element, Back its first
 
   EpubNavigationTarget() : kind(Kind::Page), page(0) {}
 
@@ -140,13 +148,27 @@ struct EpubNavigationTarget {
     return t;
   }
 
+  // This Kind::VisibleOffset is the turn off the page at `place`, laid out alone in `shown`. Text next to that page is
+  // found by its offset alone; for what is no text the page is read for turnsFrom. Not for a turn back from a page that
+  // starts with a picture at offset 0: that one is the chapter's first.
+  void turnOff(Section& shown, const PagePreview& place, bool startsWithPicture, bool forward);
+  // Kind::VisibleOffset: its page in `section`, laid out or being laid out; nullopt until the build has come past it.
+  // -1 for a turn back out of the chapter. A turn reads up to six pages for it: asked once, not in a pass that
+  // repeats.
+  std::optional<int> pageIn(Section& section) const;
+
   // Resolves the target into section.currentPage. Must be called on the render task
   // after the section has been loaded (pageCount is known).
   void resolveInto(Section& section, int spineIndex) const;
-  // The page a saved position lands on when `section` has been laid out anew since it was saved:
-  // from restoreOffset, else restoreParagraph. nullopt when the saved page stands, or nothing says
-  // otherwise. The offset also sees through a new layout that happens to have the same page count.
+  // The page a saved position lands on when `section` has been laid out anew since it was saved: the saved page itself
+  // while it still starts on the saved text, else from restoreOffset, else from restoreParagraph. nullopt when neither
+  // says anything. The offset also sees through a new layout that happens to have the same page count.
   std::optional<int> relaidOutRestorePage(const Section& section, int spineIndex) const;
+  // For a chapter about to be laid out again while `section` still holds the layout the saved page is of: takes the
+  // text the page starts on, where the save had none (the one at each page turn: progress.bin of a book that was not
+  // left in the ordinary way). True when it did; the caller then writes it to progress.bin too, or a restart once the
+  // new layout is in place would scale the page number.
+  bool pinToText(const Section& section, int spineIndex);
   // A saved position with an offset, as a target that waits for the text rather than the page number: the one a build
   // of its chapter needs, since it draws a Page target as soon as a page of that number exists, and that number
   // belongs to the old layout. The page stays as the fallback.
@@ -176,7 +198,8 @@ struct EpubNavigationTarget {
   // The text a target waits for while its chapter is being laid out, with the page that text was on last: what
   // progress.bin says of a book left meanwhile. The page is of the layout given up, and the next open would go by its
   // number in the new one. nullopt for any other target, one that still awaitsItsText() included: it came from such a
-  // record. `pageCount` 0 = unknown.
+  // record. `pageCount` 0 = unknown. A turn forward names the character before what it waits for, which is no text:
+  // that one's page is never past it, as the offset's own can be.
   struct AwaitedText {
     uint32_t offset = 0;
     int page = 0;
@@ -184,6 +207,7 @@ struct EpubNavigationTarget {
   };
   [[nodiscard]] std::optional<AwaitedText> awaitedText(const int spineIndex) const {
     if (kind != Kind::VisibleOffset) return std::nullopt;
-    return AwaitedText{visibleOffset, fallbackPage, cachedSpineIdx == spineIndex ? cachedPageCount : 0};
+    const uint32_t offset = turn == Turn::Forward && visibleOffset > 0 ? visibleOffset - 1 : visibleOffset;
+    return AwaitedText{offset, fallbackPage, cachedSpineIdx == spineIndex ? cachedPageCount : 0};
   }
 };

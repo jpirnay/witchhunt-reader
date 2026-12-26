@@ -544,8 +544,12 @@ class ChapterHtmlSlimParser final : public Print {
   // whether it ends before the line that starts at `offset`. The page after it, the build's last, is like any other.
   uint32_t previewBreakAt_ = UINT32_MAX;
   uint16_t previewCut_ = 0;
-  bool pageStartsWithText_ = false;  // the page being laid out: with a line of text alone, or a drop cap
+  // The page being laid out: with a line of the chapter's text and no picture in it, or a drop cap.
+  bool pageStartsWithText_ = false;
   bool secondPageStartsWithText_ = false;
+  // The offset of the last picture's name set after other content of its paragraph. It starts a block, but a page is
+  // looked for from the start of its paragraph or from the text after the name, never from the name.
+  uint32_t nameInText_ = UINT32_MAX;
   int textBottom() const;
   bool previewEndsBefore(uint32_t offset) const;
   // A start tag while resume_: one of the open elements', or the first of the page's own.
@@ -1153,6 +1157,7 @@ class ChapterHtmlSlimParser final : public Print {
   int progressStepPercent = 0;
   bool progressUiEnabled = true;
   bool streamFailed = false;
+  bool stoppedForHeap_ = false;  // see stoppedForHeap()
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
   bool imageHeaderSkippedForHeap = false;
@@ -1801,6 +1806,9 @@ class ChapterHtmlSlimParser final : public Print {
   bool setup(size_t totalInflatedSize);
   bool finalize();
   [[nodiscard]] bool streamSucceeded() const { return !streamFailed; }
+  // True when the parse stopped because the heap refused it something: with more memory it gets further. False for a
+  // stop that comes at the same place every time (broken markup, a chapter past the page limit).
+  [[nodiscard]] bool stoppedForHeap() const { return stoppedForHeap_; }
   // True when at least one image was dropped to alt text because the heap gate refused its
   // header read, or dropped because the heap could not hold its page element — a transient
   // condition, unlike an unreadable or unsupported image. The pages are usable but incomplete,
@@ -1837,7 +1845,7 @@ class ChapterHtmlSlimParser final : public Print {
 
   ParsedText::LineProcessResult addLineToPage(std::unique_ptr<TextBlock> line, bool lineEndsWithHyphenatedWord,
                                               bool suppressHyphenationRetry, uint32_t lineVisibleOffset,
-                                              uint32_t lineTokenCount);
+                                              uint32_t lineNextOffset, uint32_t lineTokenCount);
   // Anchors reach the section cache through the spill file, not through this vector: see
   // setAnchorSpillPath. Non-empty only when the spill could not be opened, in which case these
   // are all the anchors there are and the finalizer writes them itself.
@@ -1950,7 +1958,7 @@ class ChapterHtmlSlimParser final : public Print {
   // space above or a drop cap; an item without its marker; a frame without its top edge; an ordered list counts on.
   // Offsets are the chapter's. `preview` must outlive the parse.
   void resumeAt(const PagePreview& preview);
-  // Where the second page starts, and whether with text (PagePreview::end, ::endsAtText), once something is on it.
+  // How the first page ends (PagePreview::end, ::endsAtText, ::hasText). True once something is on the second.
   bool secondPageStart(PagePreview& preview) const;
   // Nothing after the pages laid out so far is wanted: the feed ends here, and finalize() completes the parse.
   void endAfterPages();

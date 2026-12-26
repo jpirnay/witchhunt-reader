@@ -215,13 +215,14 @@ same lookup with alef (`U+05D0`) as the probe. When the reader font has no lette
 `SdCardFontSystem::selectLanguageFamily` takes an installed `NotoSans<Script>` or `NotoSerif<Script>` (for Arabic,
 `NotoSansArabic` or `NotoNaskhArabic`; for Hebrew, `NotoSansHebrew` or `NotoSerifHebrew`; for Myanmar,
 `NotoSansMyanmar` or `NotoSerifMyanmar`). Sans first when the reader font's name contains "Sans", else Serif (Naskh)
-first, the other as the fallback, as for a CJK book. A reader font that has the script is kept. While the book's language is not yet known,
-and any Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed (`isIndicFamily`, `isArabicFamily`,
-`isHebrewFamily`, `isMyanmarFamily`), the book's font waits for it
+first, the other as the fallback, as for a CJK book. A reader font that has the script is kept. While the book's
+language is not yet known, and any Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed (`isIndicFamily`,
+`isArabicFamily`, `isHebrewFamily`, `isMyanmarFamily`), the book's font waits for it
 (`SdCardFontSystem::waitsForReaderLanguage`), so a book opened from a cold cache goes straight to the family rather than
-installing the reader font first. With no family of the script installed the reader font stays, and the script draws as
-replacement glyphs. `TypographyProfile` sets an Arabic-script or Hebrew book right to left, and marks Indic, Arabic,
-and Myanmar books as shaped-script (`shapedScript`) for the X4's in-place gate.
+installing the reader font first. It waits in the same way while the language could decide the book's reading profile
+(`BookReaderSettings::profileAwaitsLanguage`), which may have another font. With no family of the script installed the
+reader font stays, and the script draws as replacement glyphs. `TypographyProfile` sets an Arabic-script or Hebrew book
+right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`shapedScript`) for the X4's in-place gate.
 
 ## The face and its plans
 
@@ -432,7 +433,7 @@ The latch (`ParsedText::setShapingLatch`) sets `ChapterHtmlSlimParser::shapingDe
 status bit 6, `kStatusShapingDegraded`, and logs `spine=<n> shaping degraded`. As for a demoted table row
 (memory strategy §6, invariant 6):
 - a cache read with the bit is rebuilt once per spine per session (`EpubReaderActivity::buildSection`,
-  `degradedLayoutRebuildSpine_`); a rebuild that degrades again is read as it is;
+  `ChapterRebuilds`); a rebuild that degrades again is read as it is;
 - Background-B discards such a build for a foreground rebuild, and the current section's build falls back to the
   released rebuild;
 - a degraded build's page count is not recorded.

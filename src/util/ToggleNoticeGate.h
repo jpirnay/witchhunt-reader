@@ -21,8 +21,9 @@ struct Now {
   unsigned long ms = 0;
   uint32_t activityChanges = 0;
   uint32_t renderPasses = 0;
-  bool busy = false;     // a frame queued, drawn or still going onto the panel, a transition, a press not taken in
-  uint32_t presses = 0;  // the button presses and taps the loop has counted (ToggleNotice::notePress())
+  uint32_t framePasses = 0;  // ActivityManager::framePassCount()
+  bool busy = false;         // a frame queued, drawn or still going onto the panel, a transition, a press not taken in
+  uint32_t presses = 0;      // the button presses and taps the loop has counted (ToggleNotice::notePress())
 };
 
 // Past this the message is old news: a chapter laid out again for Auto Page Turn's status band can keep the reader
@@ -43,7 +44,7 @@ constexpr Step step(const Asked& asked, const Now& now) {
 struct Shown {
   unsigned long atMs = 0;
   uint32_t activityChanges = 0;
-  uint32_t renderPasses = 0;
+  uint32_t framePasses = 0;
   // A message to be read, not glanced at: it stays until a press or a tap, and a frame drawn without one (the reader's
   // clock tick) gets it painted again.
   bool untilPress = false;
@@ -60,7 +61,9 @@ constexpr unsigned long kShowMs = 2000;
 constexpr Clear clear(const Shown& shown, const Now& now) {
   // Another screen has replaced the one it went up over.
   if (now.activityChanges != shown.activityChanges) return Clear::Gone;
-  const bool drawnOver = now.renderPasses != shown.renderPasses;
+  // Not by any render pass: the reader draws the next page ahead in one, which leaves the panel, and the message on it,
+  // as they are.
+  const bool drawnOver = now.framePasses != shown.framePasses;
   if (shown.untilPress) {
     // The frame on the panel has to be whole before anything goes over it or asks for another.
     if (now.presses == shown.presses) return drawnOver && !now.busy ? Clear::Repaint : Clear::Keep;

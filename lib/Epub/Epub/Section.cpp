@@ -1,6 +1,7 @@
 #include "Section.h"
 
 #include <BufferedFileIO.h>
+#include <FileReplace.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -26,6 +27,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "BidiLine.h"
 #include "Epub/css/CssParser.h"
@@ -328,6 +330,19 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   shape it), or as IndicReorder's form because its font's face was refused its memory; the reader rebuilds once per
 //   spine per session, as for the table-row bit.
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
+//   kStatusCutForHeap: not complete, because the heap ran out during the parse (Section::isCutForHeap). The reader
+//   builds the chapter once more, beside this file, and clears the bit here before it does (rebuildBesideCut). A file
+//   cut for another reason has neither this bit nor kStatusParseComplete; so has one written before the bit existed.
+constexpr uint8_t kStatusCutForHeap = 1 << 7;
+
+// What a rebuild beside a cut file is called until it takes its place (Section::rebuildBesideCut). Not a variant's
+// name; one that a power cut left goes with the old variants (evictOldVariants).
+constexpr char kRebuildSuffix[] = ".new";
+
+bool endsWith(const char* text, const size_t len, const char* suffix) {
+  const size_t n = strlen(suffix);
+  return len >= n && strcmp(text + len - n, suffix) == 0;
+}
 
 // On-disk paragraph LUT entry: u32 visibleTextOffset + u16 paragraphIndex + u16 listItemIndex.
 // visibleTextOffset is the number of visible bytes (VisibleText.h) of the chapter's source text
@@ -753,9 +768,13 @@ struct SectionVariant {
 void Section::evictOldVariants() const {
   // We keep up to 5 most recently accessed/modified variants to prevent SD card bloat
   constexpr size_t MAX_VARIANTS = 5;
+  // A rebuild adds no variant, and the cut one it may have to fall back on can be the oldest.
+  if (!cutFile_.empty()) return;
 
   const std::string bucketDir = Epub::spineCacheDir(epub->getCachePath(), spineIndex);
   std::vector<SectionVariant> variants;
+  // What a power cut left of a rebuild beside a cut file, or of its move into place. No rebuild is running here.
+  std::vector<std::string> leftovers;
 
   // Find all cache variants belonging to this spineIndex. Walked handle by handle: the entry's own
   // handle has the dates, where a name list would cap the scan and reopen every match by path.
@@ -768,14 +787,19 @@ void Section::evictOldVariants() const {
   for (FsFile f = dir.openNextFile(); f; f = dir.openNextFile()) {
     f.getName(name, sizeof(name));
     const size_t len = strlen(name);
-    if (len > prefixLen + 4 && strncmp(name, prefix, prefixLen) == 0 && strcmp(name + len - 4, ".bin") == 0) {
-      uint16_t md = 0, mt = 0;
-      f.getModifyDateTime(&md, &mt);
-      variants.push_back({name, md, mt});
+    if (len > prefixLen + 4 && strncmp(name, prefix, prefixLen) == 0) {
+      if (endsWith(name, len, ".bin")) {
+        uint16_t md = 0, mt = 0;
+        f.getModifyDateTime(&md, &mt);
+        variants.push_back({name, md, mt});
+      } else if (endsWith(name, len, kRebuildSuffix) || endsWith(name, len, FileReplace::kAsideSuffix)) {
+        leftovers.emplace_back(name);
+      }
     }
     f.close();
   }
   dir.close();
+  for (const std::string& name : leftovers) Storage.remove((bucketDir + "/" + name).c_str());
 
   if (variants.size() <= MAX_VARIANTS) return;
 
@@ -939,6 +963,7 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
 bool Section::loadSectionFile(const BuildParams& p) {
   forgetPagesWithoutPictures();
   truncatedCache = false;
+  cutForHeap_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -1041,6 +1066,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
     }
 
     truncatedCache = (fileStatus & kStatusParseComplete) == 0;
+    cutForHeap_ = (fileStatus & kStatusCutForHeap) != 0;
     imageHeaderDegraded_ = (fileStatus & kStatusImageHeaderDegraded) != 0;
     tableRowDegraded_ = (fileStatus & kStatusTableRowDegraded) != 0;
     shapingDegraded_ = (fileStatus & kStatusShapingDegraded) != 0;
@@ -1127,7 +1153,7 @@ void Section::forgetPagesWithoutPictures() {
   pagesWithoutPicturesNext_ = 0;
 }
 
-bool Section::clearCache() {
+void Section::dropLayout() {
   forgetPagesWithoutPictures();
   // Only close a handle we actually opened: a Section whose cache is cleared before it ever
   // loaded or built (settings change on a freshly constructed Section) still holds the default
@@ -1141,6 +1167,7 @@ bool Section::clearCache() {
   currentPage = 0;
   layoutFingerprint_ = 0;
   truncatedCache = false;
+  cutForHeap_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -1149,6 +1176,10 @@ bool Section::clearCache() {
   request_ = VerticalText::Off;  // a fresh section's, until a load or a build names one
   vertical_ = false;
   carriesHeading_ = false;
+}
+
+bool Section::clearCache() {
+  dropLayout();
 
   if (!Storage.exists(filePath.c_str())) {
     LOG_DBG("SCT", "Cache does not exist, no action needed");
@@ -1162,6 +1193,47 @@ bool Section::clearCache() {
 
   LOG_DBG("SCT", "Cache cleared successfully");
   return true;
+}
+
+bool Section::rebuildBesideCut() {
+  if (!cutForHeap_ || embeddedStyleFallback) return false;
+  if (file) file.close();  // the next page load opens it again
+  FsFile cut;
+  bool marked = false;
+  if (Storage.openFileForUpdate("SCT", filePath, cut)) {
+    uint8_t status = 0;
+    marked = cut.seek(header::kParseComplete) && cut.read(&status, sizeof(status)) == sizeof(status);
+    status &= static_cast<uint8_t>(~kStatusCutForHeap);
+    marked = marked && cut.seek(header::kParseComplete) && cut.write(&status, sizeof(status)) == sizeof(status);
+    marked = cut.close() && marked;
+  }
+  if (!marked) {
+    LOG_ERR("SCT", "spine=%d: cannot mark the cut file as tried; not building the chapter again", spineIndex);
+    return false;
+  }
+  cutPages_ = pageCount;
+  cutFile_ = filePath;
+  filePath += kRebuildSuffix;  // from here on nothing the build removes is the cut file
+  dropLayout();
+  return true;
+}
+
+bool Section::settleRebuild(const bool built) {
+  if (cutFile_.empty()) return built;
+  const std::string cut = std::exchange(cutFile_, {});
+  // A build that dropped the book's style has another name: a plain chapter would be built again at every entry.
+  const bool sameLayout = filePath == cut + kRebuildSuffix;
+  if (built && sameLayout && (!truncatedCache || pageCount > cutPages_) &&
+      FileReplace::replaceOwn(filePath.c_str(), cut.c_str())) {
+    LOG_INF("SCT", "spine=%d: built again, %u pages instead of the %u it was cut off at%s", spineIndex, pageCount,
+            cutPages_, truncatedCache ? "; still cut off" : "");
+    filePath = cut;
+    return true;
+  }
+  LOG_INF("SCT", "spine=%d: built again, not kept (built=%d pages=%u complete=%d styled=%d); the %u pages stay",
+          spineIndex, built ? 1 : 0, pageCount, truncatedCache ? 0 : 1, sameLayout ? 1 : 0, cutPages_);
+  clearCache();
+  return false;
 }
 
 // The page writer's buffer (BuildState::pageWriter), from the heap and held for the build. Measured 2026-11-13, a page
@@ -1682,6 +1754,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   }
   const uint32_t fileHash = st.carry.spine >= 0 ? carryingHash(st.propertyHash) : st.propertyHash;
   filePath = preview_ != nullptr ? getPreviewFilePath() : getSectionFilePath(fileHash);
+  if (!cutFile_.empty()) filePath += kRebuildSuffix;
   layoutFingerprint_ = layoutFingerprintOf(fileHash);
   carriesHeading_ = st.carry.spine >= 0;
 
@@ -1716,6 +1789,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   this->lut.clear();
   cssLowHeapDegraded_ = false;
   footnotePreviewsUnresolved_ = false;
+  cutForHeap_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -2430,6 +2504,9 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
   if (st.visitor->imageHeaderDegraded()) {
     imageHeaderDegraded_ = true;
   }
+  if (st.visitor->stoppedForHeap()) {
+    cutForHeap_ = true;
+  }
   if (st.visitor->tableRowDegraded()) {
     tableRowDegraded_ = true;
   }
@@ -2624,11 +2701,11 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
     Storage.remove(filePath.c_str());
     return BuildPhaseResult::Failed;
   }
-  const uint8_t status = (parseComplete ? kStatusParseComplete : 0) |
-                         (imageHeaderDegraded_ ? kStatusImageHeaderDegraded : 0) |
-                         (tableRowDegraded_ ? kStatusTableRowDegraded : 0) |
-                         (cssLowHeapDegraded_ ? kStatusCssDegraded : 0) | (simplified_ ? kStatusSimplified : 0) |
-                         (vertical_ ? kStatusVertical : 0) | (shapingDegraded_ ? kStatusShapingDegraded : 0);
+  const uint8_t status =
+      (parseComplete ? kStatusParseComplete : 0) | (imageHeaderDegraded_ ? kStatusImageHeaderDegraded : 0) |
+      (tableRowDegraded_ ? kStatusTableRowDegraded : 0) | (cssLowHeapDegraded_ ? kStatusCssDegraded : 0) |
+      (simplified_ ? kStatusSimplified : 0) | (vertical_ ? kStatusVertical : 0) |
+      (shapingDegraded_ ? kStatusShapingDegraded : 0) | (cutForHeap_ ? kStatusCutForHeap : 0);
   serialization::writePod(file, status);
   serialization::writePod(file, pageCount);
   serialization::writePod(file, lutOffset);

@@ -29,13 +29,16 @@ struct LayoutPreview {
   // The page of the chapter's section that this one stands for: the one it was on as the tab opened, then the one of
   // the new layout. kNoPage while that layout has not reached it.
   int page = kNoPage;
-  // The page of the new layout that begins exactly where this one ends, which a turn forward then goes to. kNoPage
+  // The page of the new layout that begins with the text after this one, which a turn forward then goes to. kNoPage
   // where none does, or while that layout has not reached it: the next page is laid out alone as well (turnOnAlone).
+  // Nor where no text comes next: the page is looked for once the reader turns (EpubNavigationTarget::turnOff).
   int leadsTo = kNoPage;
   // The pages laid out alone before this one, for a turn back to them: where the first of them starts, and the offset
   // each does, the last one last. The oldest go when there are more.
   static constexpr uint8_t kMaxBehind = 16;
   PagePreview first;
+  bool firstStartsWithPicture = false;
+  bool firstIsBehind = false;  // false once it went: the places of the others are still read on from it
   std::array<uint32_t, kMaxBehind> behind{};
   uint8_t behindCount = 0;
   // The chapter's section has the page as it is: the layout the tab opened on, going back to which needs nothing laid

@@ -173,6 +173,7 @@ bool CrossPointSettings::isReaderScopedAction(const uint8_t action) {
     case BTN_QUICK_OVERRIDES:
     case BTN_DICTIONARY:
     case BTN_AUTO_PAGE_TURN:
+    case BTN_NEXT_PROFILE:
       return true;
     default:
       // BTN_GO_HOME / BTN_SLEEP / BTN_FORCE_*_REFRESH / BTN_OPEN_BOOKMARKS /

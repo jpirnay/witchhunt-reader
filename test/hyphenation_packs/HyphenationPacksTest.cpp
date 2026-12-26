@@ -17,6 +17,7 @@
 #include "FlashFontPartition.h"
 #include "HalStorage.h"
 #include "HyphenationPacks.h"
+#include "LanguageNames.h"
 #include "SimFlashArea.h"
 #include "SimNorFlash.h"
 
@@ -136,6 +137,14 @@ TEST_F(HyphenationPacksTest, TheNextBookOpenTriesTheStoreAgain) {
   openGermanBook();
   EXPECT_EQ(Hyphenator::layoutKey("de", true), storeKey);
   EXPECT_EQ(1u, area.mappings()) << "the trie is mapped from the store again";
+}
+
+// The offer of a pack names its language.
+TEST(HyphenationPackNames, EveryPackLanguageHasAName) {
+  for (const LanguageEntry& entry : getLanguageEntries()) {
+    if (entry.builtIn) continue;
+    EXPECT_STRNE(LanguageNames::languageName(entry.primaryTag), entry.primaryTag);
+  }
 }
 
 // A pack taken off the card stops hyphenating its books, though the flash store still holds its trie: for every

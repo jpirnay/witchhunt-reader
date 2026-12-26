@@ -441,24 +441,6 @@ bool packOnCard(const char* code) {
   return code && findPack(code, path);
 }
 
-namespace {
-
-// Each pack language's name for the offer. The interface fonts draw Latin, Cyrillic and Greek, not the Indic scripts.
-struct Name {
-  const char* code;
-  const char* name;
-};
-constexpr Name kNames[] = {{"de", "Deutsch"},     {"fr", "Français"},   {"es", "Español"},  {"it", "Italiano"},
-                           {"pt", "Português"},   {"pl", "Polski"},     {"ru", "Русский"},  {"uk", "Українська"},
-                           {"sv", "Svenska"},     {"nl", "Nederlands"}, {"cs", "Čeština"},  {"da", "Dansk"},
-                           {"sl", "Slovenščina"}, {"lt", "Lietuvių"},   {"ca", "Català"},   {"be", "Беларуская"},
-                           {"fi", "Suomi"},       {"tr", "Türkçe"},     {"as", "Assamese"}, {"bn", "Bengali"},
-                           {"gu", "Gujarati"},    {"hi", "Hindi"},      {"kn", "Kannada"},  {"ml", "Malayalam"},
-                           {"mr", "Marathi"},     {"or", "Odia"},       {"pa", "Punjabi"},  {"sa", "Sanskrit"},
-                           {"ta", "Tamil"},       {"te", "Telugu"},     {"hu", "Magyar"},   {"el", "Ελληνικά"}};
-
-}  // namespace
-
 bool declined(const char* code) {
   const std::string& list = APP_STATE.hyphenationOffersDeclined;
   for (size_t i = 0; i + 1 < list.size(); i += 2) {
@@ -484,13 +466,6 @@ void declineOffer(const char* code) {
   if (!code || std::strlen(code) != 2 || declined(code)) return;
   APP_STATE.hyphenationOffersDeclined.append(code, 2);
   APP_STATE.saveToFile();
-}
-
-const char* languageName(const char* code) {
-  for (const auto& entry : kNames) {
-    if (code && std::strcmp(code, entry.code) == 0) return entry.name;
-  }
-  return code ? code : "";
 }
 
 void packRemoved(const char* code) {

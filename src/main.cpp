@@ -1067,7 +1067,8 @@ static void askForSleepJoinNotice() {
   std::string ssid = WIFI_STORE.getLastConnectedSsid();
   if (ssid.empty() && !WIFI_STORE.getCredentials().empty()) ssid = WIFI_STORE.getCredentials().front().ssid;
   const std::string text = plugin_events::sleepJoinNotice(tr(STR_SLEEP_JOIN_FAILED), ssid.c_str());
-  ToggleNotice::showMessage(text.c_str(), /*afterFrame=*/false, plugin_events::clearSleepJoinNotice);
+  ToggleNotice::showMessage(text.c_str(), ToggleNotice::Stays::UntilPress, /*afterFrame=*/false,
+                            plugin_events::clearSleepJoinNotice);
 }
 
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
@@ -1451,18 +1452,12 @@ void unloadSdFontIfLoaded() {
 }
 
 namespace {
-// The Publisher Fonts the book is drawn with: its own choice, else the base's.
-uint8_t publisherFontsMode(const BookReaderSettings& book) {
-  return CrossPointSettings::publisherFontsFor(
-      book.own.publisherFontsOverride, static_cast<uint8_t>(book.base(BookReaderOverrides::Field::PublisherFonts)));
-}
-
 // The cache of the EPUB at `path` when Publisher Fonts apply to it, else "": they are on for the book, its own style
 // is in use, and no font family has been chosen for it (a family chosen for a book still beats them).
 std::string publisherFontsCache(const char* path, const BookReaderSettings& book) {
   const bool embeddedStyle = book.value(BookReaderOverrides::Field::EmbeddedStyle) != 0;
   if (!FsHelpers::hasEpubExtension(std::string_view(path)) ||  // a TXT brings no fonts
-      publisherFontsMode(book) == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle || book.hasOwnFont()) {
+      book.publisherFonts() == CrossPointSettings::PUBLISHER_FONTS_OFF || !embeddedStyle || book.hasOwnFont()) {
     return {};
   }
   return Epub::cachePathFor(path, "/.crosspoint");
@@ -1479,12 +1474,14 @@ struct EpubFonts {
 };
 
 // Those of the EPUB at `path`. False, choosing nothing, while they wait (`wait`): Publisher Fonts have not examined the
-// book, or a first open does not know its language yet. `opening`: a book open, which also tries the accent families
+// book, or an open does not know its language yet. `opening`: a book open, which also tries the accent families
 // again that the memory ladder left out (BookFonts::accentLimit).
 bool chooseEpubFonts(const char* path, const bool wait, const bool opening, EpubFonts& fonts) {
   // For EPUB: honour per-book SD font and/or size overrides. The reader activity has not started yet, but the book's
   // own settings are on the card already (bookReaderSettings).
   const BookReaderSettings book = bookReaderSettings(path);
+  // Before anything is done with these settings: every one of them, Publisher Fonts too, may be another profile's.
+  if (wait && book.profileAwaitsLanguage) return false;
   fonts.size = static_cast<uint8_t>(book.value(BookReaderOverrides::Field::FontSize));
 
   // Publisher Fonts: not examined yet, what is loaded stays, until the reader has examined the book and asks again.
@@ -1496,7 +1493,7 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening, Epub
     BookFonts::setAccentLimit(Epub::cachePathFor(path, "/.crosspoint"), 0, BookFonts::kMaxAccents);
   }
 
-  // The book's language picks the font below (SdCardFontSystem): a first open waits for it.
+  // The book's language picks the font below (SdCardFontSystem): an open that does not know it yet waits for it.
   if (wait && sdFontSystem.waitsForReaderLanguage()) return false;
   // No family override: the base's SD font (if any), at the effective size.
   const char* family = book.baseSdFontFamily();
@@ -1513,7 +1510,7 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening, Epub
   fonts.body = sdFontSystem.effectiveReaderFamily(family);
   // The families BookFonts copied out of the book: its body family in place of the reader's font, and its accent
   // families beside whichever draws the body. They load together, the body's first and the most used accent next.
-  sdFontSystem.selectBookFamilies(cachePath, publisherFontsMode(book), fonts.body.c_str());
+  sdFontSystem.selectBookFamilies(cachePath, book.publisherFonts(), fonts.body.c_str());
   const char* const bookFamily = sdFontSystem.bookFamilyName();
   fonts.families[0] = bookFamily[0] != '\0' ? bookFamily : fonts.body.c_str();
   fonts.backup = sdFontSystem.backupFamilyBeside(fonts.families[0]);
@@ -1523,11 +1520,13 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening, Epub
 }
 }  // namespace
 
-bool bookFontsPendingForPath(const char* path) {
+bool bookFontsPendingForPath(const char* path, bool* const profileAwaitsLanguage) {
   // No shortcut on the setting being Off: a book can have them on of its own
   // (BookReaderOverrides::publisherFontsOverride).
   if (!path || !FsHelpers::hasEpubExtension(std::string_view(path))) return false;
-  const std::string cachePath = publisherFontsCache(path, bookReaderSettings(path));
+  const BookReaderSettings book = bookReaderSettings(path);
+  if (profileAwaitsLanguage != nullptr) *profileAwaitsLanguage = book.profileAwaitsLanguage;
+  const std::string cachePath = publisherFontsCache(path, book);
   return !cachePath.empty() && BookFonts::read(cachePath) == BookFonts::State::Pending;
 }
 
@@ -1550,9 +1549,10 @@ bool uiBookFontsWanted = false;
 bool uiBookFontsTried = false;
 bool uiBookFontsOpen = false;
 
-// The last book's fonts as its open chose them, in the language it was read in, read-only: when the glyph store holds
-// them. Asked only by a string with a character the UI faces lack; one the book's font lacks too falls through to the
-// UI faces (FallbackFaceProvider). Inside a render pass, under the RenderLock
+// The last book's fonts as its open chose them, in the language book.bin has, read-only: when the glyph store holds
+// them. A metadata sidecar is not asked for the language, so the titles may be drawn in the font of another reading
+// profile than the book. Asked only by a string with a character the UI faces lack; one the book's font lacks too falls
+// through to the UI faces (FallbackFaceProvider). Inside a render pass, under the RenderLock
 // (CjkUiFonts::readerFaceAt): a screen's cover work, done before it draws (BookInfoActivity::onEnter) or while it does
 // not, never has them on the heap.
 void openUiBookFonts() {
@@ -1561,8 +1561,9 @@ void openUiBookFonts() {
   if (!FsHelpers::hasEpubExtension(APP_STATE.openEpubPath)) return;
   const char* path = APP_STATE.openEpubPath.c_str();
   std::string language;
-  if (BookMetadataCache::readLanguage(Epub::cachePathFor(path, "/.crosspoint"), language)) {
-    sdFontSystem.setReaderLanguage(language);
+  bool rightToLeft = false;
+  if (BookMetadataCache::readLanguage(Epub::cachePathFor(path, "/.crosspoint"), language, rightToLeft)) {
+    sdFontSystem.setReaderLanguage(language, rightToLeft);
   }
   EpubFonts fonts;
   if (!chooseEpubFonts(path, /*wait=*/false, /*opening=*/false, fonts)) return;

@@ -9,6 +9,7 @@
 
 #include "CrossPointState.h"
 #include "HyphenationPacks.h"
+#include "LanguageNames.h"
 #include "ReadingFontScript.h"
 #include "UiLanguagePacks.h"
 #include "activities/Activity.h"
@@ -36,15 +37,14 @@ ConfirmationActivity::Question question(const Offer& offer) {
     snprintf(message, sizeof(message), tr(STR_INTERFACE_PACK_OFFER), name);
   } else if (offer.family[0] == '\0') {
     question.headline = tr(STR_HYPHENATION);
-    snprintf(message, sizeof(message), tr(STR_HYPHENATION_PACK_OFFER),
-             HyphenationPacks::languageName(offer.hyphenation));
+    snprintf(message, sizeof(message), tr(STR_HYPHENATION_PACK_OFFER), LanguageNames::languageName(offer.hyphenation));
   } else if (offer.hyphenation[0] == '\0') {
     question.headline = offer.family;
     snprintf(message, sizeof(message), tr(STR_READING_FONT_OFFER), offer.family);
   } else {
     question.headline = offer.family;
     snprintf(message, sizeof(message), tr(STR_READING_FONT_HYPHENATION_OFFER), offer.family,
-             HyphenationPacks::languageName(offer.hyphenation));
+             LanguageNames::languageName(offer.hyphenation));
   }
   question.message = message;
   question.cancelLabel = StrId::STR_NO;

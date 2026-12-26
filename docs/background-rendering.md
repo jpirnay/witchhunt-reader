@@ -495,6 +495,13 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   at once. A page with pictures is drawn again, with them.
 - **Failure (failed / truncated / css-degraded):** discard, latch `forceBlockingBuildSpine_`, and
   fall back to the **blocking** path (which builds with the buffer released for ~52 KB headroom).
+- **A cache that is less than the chapter:** what the blocking path still had to cut short or lay out plainer is kept,
+  with its status bits. When the reader opens such a chapter from its cache, `buildSection()` builds it again, once per
+  spine while the book is open (`ChapterRebuilds`). A chapter cut off where the heap ran out goes straight to the
+  released blocking build, and into a file beside the one it has (`Section::rebuildBesideCut()`), which it replaces
+  only when it got further (`settleRebuild()`): a rebuild that fails leaves the pages there were. That build takes no
+  input, so it is tried once per cut file, not per session: the file is marked before the build starts, and one that
+  gets no further, crashes or is cut by a power loss leaves a chapter that opens at once.
 
 ### Build mode — `chooseSectionBuildMode()`
 

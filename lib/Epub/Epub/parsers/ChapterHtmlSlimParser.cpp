@@ -1242,6 +1242,7 @@ bool ChapterHtmlSlimParser::ensureHeapForTextLayout(const char* phase, const Par
     LOG_ERR("EHP", "Word vector growth refused (%u free, %u max alloc), aborting parse before %s", ESP.getFreeHeap(),
             ESP.getMaxAllocHeap(), phase);
     streamFailed = true;
+    stoppedForHeap_ = true;
     layoutFailed = true;
     saxParser_.stop();
     return false;
@@ -1287,6 +1288,7 @@ bool ChapterHtmlSlimParser::ensureHeapForTextLayout(const char* phase, const Par
 
   LOG_ERR("EHP", "Low heap (%u free, %u max alloc), aborting parse before %s", freeHeap, maxAllocHeap, phase);
   streamFailed = true;
+  stoppedForHeap_ = true;
   layoutFailed = true;
   saxParser_.stop();
   return false;
@@ -1718,7 +1720,8 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
       [this](std::unique_ptr<TextBlock> textBlock, const bool lineEndsWithHyphenatedWord,
              const bool suppressHyphenationRetry) {
         return addLineToPage(std::move(textBlock), lineEndsWithHyphenatedWord, suppressHyphenationRetry,
-                             currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineTokenCount());
+                             currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineNextOffset(),
+                             currentTextBlock->lastLineTokenCount());
       },
       false, static_cast<int16_t>(currentPageNextY), splitLineHeight);
   if (pendingBases <= currentTextBlock->size()) rubyGroupStart_ = currentTextBlock->size() - pendingBases;
@@ -2357,6 +2360,7 @@ void ChapterHtmlSlimParser::stopForHeap(const char* what, const size_t bytes) {
   if (!streamFailed) {
     LOG_ERR("EHP", "No heap for %s (%u B; %u free, %u max alloc); stopping the parse", what,
             static_cast<unsigned>(bytes), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    stoppedForHeap_ = true;  // a parse that had stopped for another reason keeps that one
   }
   streamFailed = true;
   layoutFailed = true;
@@ -2383,6 +2387,7 @@ void ChapterHtmlSlimParser::stopOnFullPageTable() {
   LOG_ERR("EHP", "Page table full at %d pages (%u free, %u max alloc); stopping the parse", completedPageCount,
           ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   streamFailed = true;
+  stoppedForHeap_ = true;
   layoutFailed = true;
   saxParser_.stop();
 }
@@ -3848,7 +3853,9 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         // Fallback to alt text if image processing fails.
         if (!alt.empty()) {
           alt = "[Image: " + alt + "]";
+          const bool inText = self->pictureOnLine_ || (self->currentTextBlock && !self->currentTextBlock->isEmpty());
           self->startNewTextBlock(centeredBlockStyle);
+          if (inText) self->nameInText_ = self->visibleTextOffset_;
           self->italicUntilDepth = std::min(self->italicUntilDepth, self->depth);
           self->depth += 1;
           self->consumeText(userData, alt.c_str(), alt.length(), self->visibleTextOffset_, /*source=*/false);
@@ -5881,11 +5888,14 @@ bool ChapterHtmlSlimParser::secondPageStart(PagePreview& preview) const {
   if (paragraphLutPerPage.size() - pageStartsAwaitingElement_ > 1) {
     preview.end = paragraphLutPerPage[1].visibleTextOffset;
     preview.endsAtText = secondPageStartsWithText_;
-    return true;
+  } else if (paragraphLutPerPage.size() == 1 && currentPageVisibleOffsetSet_) {
+    preview.end = currentPageVisibleOffset_;
+    preview.endsAtText = pageStartsWithText_;
+  } else {
+    preview.hasText = visibleTextOffset_ > preview.offset;  // all of it so far is on the first page
+    return false;
   }
-  if (paragraphLutPerPage.size() != 1 || !currentPageVisibleOffsetSet_) return false;
-  preview.end = currentPageVisibleOffset_;
-  preview.endsAtText = pageStartsWithText_;
+  preview.hasText = preview.end > preview.offset;
   return true;
 }
 
@@ -6108,11 +6118,9 @@ int ChapterHtmlSlimParser::effectiveLineHeight(const BlockStyle& bs) const {
   return (compression * bs.fontSizeMultiplier).apply(renderer.getLineHeight(effectiveFontId(bs)));
 }
 
-ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_ptr<TextBlock> line,
-                                                                   const bool lineEndsWithHyphenatedWord,
-                                                                   const bool suppressHyphenationRetry,
-                                                                   const uint32_t lineVisibleOffset,
-                                                                   const uint32_t lineTokenCount) {
+ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
+    std::unique_ptr<TextBlock> line, const bool lineEndsWithHyphenatedWord, const bool suppressHyphenationRetry,
+    const uint32_t lineVisibleOffset, const uint32_t lineNextOffset, const uint32_t lineTokenCount) {
   // Spacing (insets, float zones) lives on the ParsedText that produced this line,
   // not on the line itself: a TextBlock only keeps the render slice, because by the
   // time a line is resident the spacing has already been baked into its xpos/y here.
@@ -6213,7 +6221,13 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
     }
     if (!addPageElement(std::move(pageLine))) return ParsedText::LineProcessResult::Accepted;
   }
-  if (!currentPageVisibleOffsetSet_) pageStartsWithText_ = images.empty();
+  // No text counted up to the next word: the line starts with a footnote's text or a picture's name, or is an item's
+  // marker alone. The source does not have that, and a page looked for by the text after it would leave it out. A
+  // block's last word has none after it, and the count stands at the block's end.
+  if (!currentPageVisibleOffsetSet_) {
+    pageStartsWithText_ = images.empty() && lineVisibleOffset != nameInText_ &&
+                          std::min(lineNextOffset, visibleTextOffset_) > lineVisibleOffset;
+  }
   noteElementOnPage(lineVisibleOffset);
   if (!images.empty()) placeLineImages(images, text, xOffset, currentPageNextY + box.textTop);
   const bool paragraphStart = currentTextBlock && currentTextBlock->linePlace().paragraphStart;
@@ -6450,7 +6464,8 @@ void ChapterHtmlSlimParser::makePages() {
       [this](std::unique_ptr<TextBlock> textBlock, const bool lineEndsWithHyphenatedWord,
              const bool suppressHyphenationRetry) {
         return addLineToPage(std::move(textBlock), lineEndsWithHyphenatedWord, suppressHyphenationRetry,
-                             currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineTokenCount());
+                             currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineNextOffset(),
+                             currentTextBlock->lastLineTokenCount());
       },
       /*includeLastLine=*/true, static_cast<int16_t>(currentPageNextY), lineHeightForFloat);
   // The paragraph is laid out: what a long line or a big store grew would otherwise stay in front of what follows.
@@ -7828,7 +7843,7 @@ bool ChapterHtmlSlimParser::layOutCellText(ParsedText& text, const bool includeL
       renderer, fontId, viewportWidth,
       [this, &text](std::unique_ptr<TextBlock> tb, bool lineEndsWithHyphen, bool suppressRetry) {
         return addLineToPage(std::move(tb), lineEndsWithHyphen, suppressRetry, text.lastLineVisibleOffset(),
-                             text.lastLineTokenCount());
+                             text.lastLineNextOffset(), text.lastLineTokenCount());
       },
       includeLastLine);
   return true;

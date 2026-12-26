@@ -23,6 +23,7 @@
 #include "LanguageSelectActivity.h"
 #include "OpdsServerListActivity.h"
 #include "OtaUpdateActivity.h"
+#include "ReadingProfilesActivity.h"
 #include "ReadingStatsActivity.h"
 #include "ScreenRepairActivity.h"
 #include "SdCardFontGlobals.h"
@@ -50,6 +51,8 @@ std::unique_ptr<Activity> createActivityForAction(SettingAction action, GfxRende
 #endif
     case SettingAction::CustomiseStatusBar:
       return std::make_unique<StatusBarSettingsActivity>(renderer, mappedInput);
+    case SettingAction::ReadingProfiles:
+      return std::make_unique<ReadingProfilesActivity>(renderer, mappedInput, ReadingProfilesActivity::Mode::Manage);
     case SettingAction::DownloadFonts:
       return std::make_unique<FontDownloadActivity>(renderer, mappedInput);
     case SettingAction::ClockSettings:

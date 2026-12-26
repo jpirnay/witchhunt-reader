@@ -20,6 +20,7 @@
 #include "BuildPageGray.h"
 #include "BuildThroughGate.h"
 #include "ChapterPageSpan.h"
+#include "ChapterRebuilds.h"
 #include "CrossPointState.h"
 #include "DiagnosticScreens.h"  // ENABLE_BENCHMARKS: the reader menu's Render Benchmark
 #include "EpubLinkBackStack.h"
@@ -36,6 +37,7 @@
 #include "PackOffer.h"
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
+#include "ReadingProfileChoice.h"
 #include "activities/Activity.h"
 #include "components/themes/BaseTheme.h"
 #include "components/themes/TapTargets.h"
@@ -43,6 +45,9 @@
 class ReaderBarsController;
 class FootnoteSheet;
 struct LayoutPreview;
+namespace ReaderLayout {
+struct TabState;
+}
 
 class EpubReaderActivity final : public Activity {
   // Reader can launch sync in several UX modes:
@@ -260,13 +265,9 @@ class EpubReaderActivity final : public Activity {
   bool showTruncatedSectionHintThisRender = false;
   uint8_t truncatedSectionHintRendersRemaining = 0;
   int lastWarnedTruncatedSpineIndex = -1;
-  // Spine whose image-degraded cache was already discarded for a rebuild this session (see the
-  // cache probe in buildSection): one retry, not one per entry.
-  int imageHeaderRebuildSpine_ = -1;
-  // Same one-shot for a cache whose build demoted a table row, skipped CSS lookups on the heap,
-  // or laid a shaped-script run out unshaped (Section::isTableRowDegraded / isCssLowHeapDegraded /
-  // isShapingDegraded, persisted in the status byte).
-  int degradedLayoutRebuildSpine_ = -1;
+  // The chapters built again this session because their cached layout is less than the book's (see the cache probe in
+  // buildSection): one retry each, not one per entry.
+  ChapterRebuilds chapterRebuilds_;
   struct RenderPhaseStats {
     unsigned long prewarmMs = 0UL;
     unsigned long bwRenderMs = 0UL;
@@ -1250,6 +1251,10 @@ class EpubReaderActivity final : public Activity {
   // nothing worth having and cost the next visit a needless re-open.
   void suspendBackgroundWork();
   void resumeBackgroundWork();
+  // Takes down the live bars and the note, and stores what the Layout tab still owes. Call it before a screen takes a
+  // copy of the settings; startActivityForResult() calls it too, and a second call in one pass finds nothing to do.
+  // True when the book is being opened again: the caller then opens no screen.
+  bool settleForScreen(const char* screen);
   // Before a screen opens over the page, the bars' own or another (startActivityForResult): Background-B's borrow
   // handed back and the work staged for the page under it dropped. Under RenderLock.
   void prepareForOverlay(const char* overlay);
@@ -1310,8 +1315,12 @@ class EpubReaderActivity final : public Activity {
   void stopAutomaticPageTurn();
   // Takes `next` as the book's own settings, saves them and lays the book out again where they need it. True when
   // the change reopens the book (Publisher Fonts it has not examined yet): this reader is on its way out, so the
-  // caller does nothing more with it.
-  bool applyBookReaderOverrides(BookReaderOverrides next);
+  // caller does nothing more with it. `profilesSaved`: a profile was written, so the book's is read again.
+  bool applyBookReaderOverrides(BookReaderOverrides next, bool profilesSaved = false);
+  // The same with the book's profile looked up already.
+  bool applyBookReaderSettings(BookReaderSettings after);
+  // The "Next profile" action: picks it and names it on the screen.
+  void pickNextProfile();
   void openReaderMenu();
   // The reader bars over the page: Confirm, a centre tap and a status-bar tap open them; a key bound to the reader
   // menu still opens the full menu, which the bars reach through More. Drawn by the reader itself, which lays the page
@@ -1378,6 +1387,9 @@ class EpubReaderActivity final : public Activity {
   // The bars on the panel are not the ones the controller would draw now: they opened, or their input changed them.
   // Without it a pass with no page to draw draws nothing. Under RenderLock.
   bool liveOverlayStale_ = false;
+  // A message went up over the live bars (applyLiveLayout): until they close each pass draws the page under them again,
+  // or the bars painted alone left the message on the page. Under RenderLock.
+  bool liveMessageShown_ = false;
   // A live overlay came down and the panel still shows it over the page: set by dismissLiveBars/dismissLiveNote,
   // cleared where a pass pins the page it puts on the panel (lastRendered*). Until then the page drawn last is not the
   // frame on the panel, and the pre-render must not be armed for it: the pass the close asked for would be classified
@@ -1413,7 +1425,8 @@ class EpubReaderActivity final : public Activity {
   // One loop() pass with the live bars open: their input, then what it asked for.
   void serviceLiveBars();
   // The Layout tab's values applied as they changed, the page owed, and the bars told what the book is read with now.
-  void applyLiveLayout();
+  // True when the book is opened again instead.
+  bool applyLiveLayout();
   // The bars closed by their own input: they come down, and the reader does what they asked (onReaderBarsClosed).
   void closeLiveBars();
   // The bars down without their result: the reader is leaving, or another screen opens over it. Under RenderLock.
@@ -1436,23 +1449,29 @@ class EpubReaderActivity final : public Activity {
   void drawLiveOverlayOverPage(const Page& page, int pageY, bool redrawWhenBuilt);
   // The sizes the reader's font offers, for the Layout tab.
   ReaderSizeList layoutSheetSizes() const;
-  // The Layout tab's values (ReaderLayoutValues): as the book is read now, and as the global settings have them.
-  ReaderLayoutValues effectiveLayoutValues() const;
-  static ReaderLayoutValues globalLayoutValues();
-  // The book has settings of its own that the Layout tab shows: its font, or any of the tab's values.
-  bool hasOwnLayout() const;
-  // Lays the book out with the Layout tab's values, as the book's own (`thisBookOnly`) or as the global settings, the
-  // book's own for them, its font among them, dropped then. True when the book is opened again instead.
-  bool applyReaderLayout(const ReaderLayoutValues& values, bool thisBookOnly);
-  // Its first half: the values are the book's or the settings' from here on, and the chapter keeps the layout it has.
-  void storeReaderLayout(const ReaderLayoutValues& values, bool thisBookOnly);
-  // What the Layout tab shows and the book is not laid out with yet, for bars that are taken down without their result:
-  // a font that waits for them to close, or a change that waits for them to be painted. Loop task.
-  struct OwedLayout {
-    ReaderLayoutValues values;
-    bool thisBookOnly = false;
+  // The Layout tab's values (ReaderLayoutValues) of a book read with `settings`: as this one is read now, and as the
+  // global settings alone have them.
+  static ReaderLayoutValues layoutValuesOf(const BookReaderSettings& settings);
+  ReaderLayoutValues effectiveLayoutValues() const { return layoutValuesOf(settings_); }
+  static ReaderLayoutValues globalLayoutValues() { return layoutValuesOf({}); }
+  // What the Layout tab offers. Kept until the bars open again, as a change can be stored after they are gone. Loop
+  // task.
+  OfferedProfile offeredProfile_;
+  enum class LayoutApplied : uint8_t {
+    Done,
+    NotStored,   // the profile could not be written: it keeps its values, and a message says so
+    BookReopens  // instead of being laid out: this reader is on its way out
   };
-  std::optional<OwedLayout> owedLiveLayout() const;
+  // Stores a change on the Layout tab where its scope says, and lays the book out with it. `fontAtEntry`: the tab's
+  // (TabState::fontAtEntry()).
+  LayoutApplied applyReaderLayout(const ReaderLayoutChange& change, std::optional<ScopeFont>* fontAtEntry);
+  // Its first half: the values are the book's, the settings' or the profile's from here on, and the chapter keeps the
+  // layout it has. False when the profile could not be written; the scope counts all the same. Reads and writes the
+  // card. The caller may hold the render lock.
+  bool storeReaderLayout(ReaderLayoutChange change, std::optional<ScopeFont>* fontAtEntry);
+  // The Layout tab where it shows what the book is not laid out with yet, for bars that are taken down without their
+  // result: a font that waits for them to close, or a change that waits for them to be painted. Loop task.
+  std::optional<ReaderLayout::TabState> owedLiveLayout() const;
   // settings.json for the Layout tab's last change, owed until that change's page is up: 0.2 s on the X3 that the page
   // waited for at each step. Whatever ends the reader or opens a screen over it before that writes it first, and the
   // chapter's layout, which leaves no heap for it, waits for it. Nothing reads the file meanwhile. Loop
@@ -1510,23 +1529,24 @@ class EpubReaderActivity final : public Activity {
   void noteWholeSection();
   bool goBackToWholeSection();
   // A turn from the page laid out alone to the next one, laid out alone too, from its first word; or back to the one
-  // before it, as it was. False where that cannot be done (a page that starts with a picture, the first of them), with
-  // nothing changed. Under RenderLock.
+  // before it, as it was. False where that cannot be done (a next page that does not start with text, or that would be
+  // the same one again; the first of them, back), with nothing changed. Under RenderLock.
   bool turnOnAlone();
   bool turnBackAlone();
   // The page on screen is to be the one at `next`, its number `step` from this one's until the new layout gives it one.
   void showAlone(const PagePreview& next, int step);
-  // A turn forward goes to the section's next page, which is worth drawing ahead.
+  // A turn forward goes to the section's next page, which is worth drawing ahead. No as well where only a look at the
+  // section's pages would tell (EpubNavigationTarget::pageIn): the turn does that, once.
   bool turnsToNextPage() const;
   // The page of the section, or of its running build, an offset of the chapter's visible text falls on.
   std::optional<int> sectionPageAt(uint32_t offset) const;
-  // The page of the new layout that the preview's stands for (LayoutPreviewPages::pageAfter, less one), once the build
-  // has come past it; and the reader put there.
+  // The page of the new layout that the preview's stands for (LayoutPreviewPages::standsFor), once the build has come
+  // past it; and the reader put there.
   std::optional<int> previewedPageInSection() const;
   void landOnPreviewedPage(int page);
   // navTarget resolved in the section, complete now: the page it names, or the one the preview stands for.
   void resolveTargetInSection();
-  // A turn from the preview's page: to the text after it or before it, which lies on no page of the section it can be
+  // A turn from the preview's page: to what comes after it or before it, which lies on no page of the section it can be
   // counted from. nullopt: turned as any page.
   std::optional<bool> turnFromPreview(bool isForwardTurn);
   // The pages the status bar counts for the spine item on screen: an estimate while it is being laid out.

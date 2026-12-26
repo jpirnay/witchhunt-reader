@@ -8,6 +8,7 @@
 
 #include "../TabbedUiListActivity.h"
 #include "BookReaderSettings.h"
+#include "ProfileRow.h"
 #include "ReaderFontSizes.h"
 #include "activities/settings/SettingInfo.h"
 #include "components/UITheme.h"
@@ -59,7 +60,7 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
                                   const bool hasFootnotes, BookReaderSettings initial,
                                   const uint8_t initialTextDarkness, const bool verticalAllowed,
                                   const bool hasStarredPages, const bool isCurrentPageStarred,
-                                  const bool hasPrintedPages, const bool canSync);
+                                  const bool hasPrintedPages, const bool canSync, const std::string& bookPath);
 
   void onExit() override;
 
@@ -78,6 +79,8 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
   bool currentPageStarred = false;
   void finishWithAction(MenuAction action);
   void openAutoTurnPicker();
+  void openSaveToProfile();
+  bool profilesSaved = false;
 
   // UiListActivity / TabbedUiListActivity overrides
   int listCount() const override { return static_cast<int>(activeMenuItems().size()); }
@@ -131,6 +134,7 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
   // The row shows Off / On, what the page does; the book's override, and the one it opened with, travel behind it
   // (see OnOffOverride).
   int8_t openedBionicReadingOverride = -1;
+  ProfileRow profileRow{pending, &openedBionicReadingOverride};
 
   std::string title = "Reader Menu";
   // Empty for a place the table of contents does not name. A compact panel has no room for the line.
@@ -139,4 +143,5 @@ class EpubReaderMenuActivity final : public TabbedUiListActivity {
   int currentPage = 0;
   int totalPages = 0;
   int bookProgressPercent = 0;
+  std::string bookPath;
 };

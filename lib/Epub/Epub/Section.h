@@ -76,6 +76,8 @@ class Section {
   // See layoutFingerprint(). 0 until a load or a build names the variant, and again once the cache is cleared.
   uint32_t layoutFingerprint_ = 0;
   bool truncatedCache = false;
+  // The pages end where the heap ran out (isCutForHeap). Persisted in the status byte (kStatusCutForHeap).
+  bool cutForHeap_ = false;
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
   // (lowHeapSkips > 0): some elements were cached without their styles. The cache is
@@ -110,6 +112,12 @@ class Section {
   // the missing image would otherwise be permanent — background callers discard instead.
   bool imageHeaderDegraded_ = false;
 
+  // Between rebuildBesideCut() and settleRebuild(): the cut file that stays on the card, and the pages it has.
+  std::string cutFile_;
+  uint16_t cutPages_ = 0;
+
+  // What clearCache() does short of removing the file.
+  void dropLayout();
   // Records this spine's page count in the book's SpinePageIndex under `requestedHash`. No-op for
   // a truncated or empty section.
   void recordPageCount(uint32_t requestedHash) const;
@@ -357,6 +365,18 @@ class Section {
   ~Section();
   bool loadSectionFile(const BuildParams& p);
   bool clearCache();
+  // Instead of clearCache() where the loaded file is a chapter cut for want of memory: the next build goes into a file
+  // beside it. A build that fails, or a power cut in it, then leaves the pages there were.
+  //
+  // The cut file is marked as tried first (isCutForHeap() is false for it from then on): a chapter the heap can never
+  // hold opens at once the next time, also after a build that crashed. False, and the section as loaded, when the card
+  // does not take the mark, or for the no-CSS fallback, which the reader builds again in any case.
+  bool rebuildBesideCut();
+  // Ends what rebuildBesideCut() began, once the build has (`built`: what it returned). A chapter that came out whole,
+  // or got further, takes the cut one's place: true. One that got further and is cut again may be tried again, later.
+  // Otherwise the new file goes, the section is empty and the cut one is there to be loaded again: false. So it is with
+  // a chapter that only fitted without the book's style. With no such rebuild begun it answers `built`.
+  bool settleRebuild(bool built);
   bool createSectionFile(const BuildParams& p, const std::function<void(int)>& progressFn, bool skipEviction);
 
   // Incremental section-cache build. Advances the build by at most ~budgetMs of work
@@ -474,6 +494,10 @@ class Section {
   void warmAllImageCaches(int xOffset, int yOffset, bool forceLoad, bool monochromeOutput = true,
                           bool alsoWarmGrayscale = false, bool redecodeCoarse = false);
   bool isTruncatedCache() const { return truncatedCache; }
+  // True when the chapter is truncated because the heap ran out while the last build, or the loaded cache's, laid it
+  // out, and no rebuild of that file was tried: another build can get further. A chapter cut by its own markup, or by
+  // the page limit, is not one of these.
+  bool isCutForHeap() const { return cutForHeap_; }
   bool isEmbeddedStyleFallback() const { return embeddedStyleFallback; }
   // True when the last build's CSS resolution hit low-heap skips (styles silently
   // missing from the cached pages), or when the loaded cache was written by such a build.

@@ -36,8 +36,10 @@ struct MenuResult {
   uint8_t showFileExtensions = 0;
   // Browse Files view (CrossPointSettings::FILE_BROWSER_VIEW), appended like the above.
   uint8_t browserView = 0;
-  // The book's own reader settings, as the reader menu and Quick Overrides hand them back. Last, like the above.
+  // The book's own reader settings, as the reader menu and Quick Overrides hand them back. Appended like the above.
   BookReaderOverrides overrides;
+  // A reading profile was written while the menu was open, so the reader's copy of the book's profile may be old.
+  bool profilesSaved = false;
 };
 
 struct ChapterResult {
@@ -156,17 +158,22 @@ struct ReaderBarsResult {
   // Auto-Rotate was switched an odd number of times on the Orientation tab: the reader flips the setting.
   bool autoRotateToggled = false;
   // A font that waited for the bars to close (HalCapabilities::defersLiveFontChange): the Layout tab's values to lay
-  // the book out with, and whether they are the book's own ("This book only") or the global settings. The reader
-  // applies them before it acts on `action`; every other change it applied while the bars were open.
+  // the book out with, and what they apply to. The reader applies them before it acts on `action`; every other change
+  // it applied while the bars were open.
   bool layoutChanged = false;
-  bool thisBookOnly = false;
-  ReaderLayoutValues layout{};
+  ReaderLayoutChange layout{};
 };
 
-using ResultVariant = std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult,
-                                   PageResult, SyncResult, NetworkModeResult, FootnoteResult, FilePathResult,
-                                   StarredPageResult, PrintedPageResult, DictionaryDefinitionResult, ConfirmResult,
-                                   ReaderBarsResult, BookSearchResult, WordSearchResult, DictionarySuggestionResult>;
+// The reading profile a book's settings were saved to (ReadingProfilesActivity).
+struct ReadingProfileResult {
+  uint8_t id = 0;
+};
+
+using ResultVariant =
+    std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, PageResult,
+                 SyncResult, NetworkModeResult, FootnoteResult, FilePathResult, StarredPageResult, PrintedPageResult,
+                 DictionaryDefinitionResult, ConfirmResult, ReaderBarsResult, BookSearchResult, WordSearchResult,
+                 DictionarySuggestionResult, ReadingProfileResult>;
 
 struct ActivityResult {
   bool isCancelled = false;
