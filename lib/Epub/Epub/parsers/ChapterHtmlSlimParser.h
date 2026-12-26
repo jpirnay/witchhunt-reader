@@ -1246,9 +1246,13 @@ class ChapterHtmlSlimParser final : public Print {
   // earlier, clear theirs so a descendant never sees a stale sibling's mask.
   static constexpr size_t kMaxCssAncestors = 32;
   uint64_t cssAncestorMasks_[kMaxCssAncestors] = {};
-  // The ancestry of the element opening at `depth` (whose own mask it computes).
-  CssParser::Ancestry cssAncestry(const std::string& tagName, const std::string& classAttr,
-                                  const std::string& idAttr) const;
+  // The ancestry of the element opening at `atDepth` (whose own mask it computes).
+  CssParser::Ancestry cssAncestry(const std::string& tagName, const std::string& classAttr, const std::string& idAttr,
+                                  int atDepth) const;
+  // The style the book's CSS gives the element opening at `atDepth`, its style attribute over the sheet's rules, and
+  // its slot in cssAncestorMasks_ with it. Requires cssParser != nullptr.
+  CssStyle elementStyle(const std::string& name, const std::string& classAttr, const std::string& idAttr,
+                        const std::string& styleAttr, int atDepth);
 
   // The inherited values layout reads (writing mode, direction, line-height, white-space, text-transform, text-align),
   // where an open element changes one: an element takes the innermost entry above it. Trimmed by depth at every start
@@ -1538,8 +1542,11 @@ class ChapterHtmlSlimParser final : public Print {
   // From a line of a cell to the next: a row is as high as its lines at it, and the page draws them so.
   uint16_t cellLineHeight() const;
   // At a <table>'s start tag: what its columns need, from its rows read ahead. Without the memory for that the columns
-  // are even, and the layout counts as one the heap chose (tableRowDegraded).
+  // are even, or made without the weight the book's CSS gives a word, and the layout counts as one the heap chose
+  // (tableRowDegraded).
   void measureTable();
+  // The font-weight the book's CSS gives an element of a table read ahead, `level` below the element opening now.
+  std::optional<CssFontWeight> cssWeightBelow(const char* name, const char** atts, int level);
   // Emit the packed rows as one PageTableFragment, page-breaking first if it does not fit, and
   // reset the packer. No-op when nothing is packed.
   void flushTableFragment(TableFragmentPacker& packer);

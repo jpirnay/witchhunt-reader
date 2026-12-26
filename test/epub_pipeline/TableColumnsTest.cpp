@@ -426,6 +426,8 @@ struct Table {
   std::vector<int> widths;
   // The rows' cells, their lines parted by '|'.
   std::vector<std::vector<std::string>> rows;
+  // The words drawn in bold, in reading order.
+  std::string bold;
 };
 
 class TableColumnsLayout : public testing::Test {
@@ -433,7 +435,9 @@ class TableColumnsLayout : public testing::Test {
   fs::path work;
   int books = 0;
   std::string language = "en";
+  std::string css;  // the chapter's stylesheet; empty: none
   Section::BuildParams params;
+  size_t arenaBytes = 48 * 1024;
   bool degraded = false;  // the last build's
 
   void SetUp() override {
@@ -448,12 +452,21 @@ class TableColumnsLayout : public testing::Test {
   }
   void TearDown() override { fs::remove_all(work); }
 
+  std::shared_ptr<Epub> styledBook(const std::string& body) {
+    return syntheticBookFromDocument(work, books++,
+                                     "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html "
+                                     "xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>C</title>"
+                                     "<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>" +
+                                         body + "</body></html>",
+                                     {{"style.css", "text/css", css}}, language);
+  }
+
   enum class Build { Heap, Arena, Slices };
   std::vector<Table> layout(const std::string& body, const Build build = Build::Heap) {
-    const auto epub = syntheticBook(work, books++, body, {}, language);
+    const auto epub = css.empty() ? syntheticBook(work, books++, body, {}, language) : styledBook(body);
     GfxRenderer renderer;
     Section section(epub, 0, renderer);
-    BuildArena arena(48 * 1024);
+    BuildArena arena(arenaBytes);
     if (build != Build::Heap) section.setExternalBuildScratch(&arena);
     if (build == Build::Slices) {
       const host_clock::Ticking clock;
@@ -495,7 +508,10 @@ class TableColumnsLayout : public testing::Test {
         std::string text;
         for (const auto& line : cell.lines) {
           if (!text.empty()) text += "|";
-          for (uint16_t w = 0; w < line->wordCount(); ++w) text += (w == 0 ? "" : " ") + std::string(line->wordText(w));
+          for (uint16_t w = 0; w < line->wordCount(); ++w) {
+            text += (w == 0 ? "" : " ") + std::string(line->wordText(w));
+            if ((line->wordStyle(w) & EpdFontFamily::BOLD) != 0) table.bold += std::string(line->wordText(w)) + " ";
+          }
         }
         cells.push_back(text);
       }
@@ -600,6 +616,115 @@ TEST_F(TableColumnsLayout, DrawsARightToLeftTablesColumnsFromTheRight) {
   ASSERT_EQ(1u, ltr.size());
   ASSERT_EQ(1u, rtl.size());
   EXPECT_EQ(std::vector<int>(ltr[0].widths.rbegin(), ltr[0].widths.rend()), rtl[0].widths);
+}
+
+// A header whose words the book sets in bold: what opens and closes before and after each of them, and around the
+// table.
+struct BoldBy {
+  const char* name;
+  std::string css;
+  std::string cell;   // its start tag
+  std::string opens;  // in the cell
+  std::string closes;
+  bool bold = true;
+  std::string before = {};  // the table
+  std::string after = {};
+};
+std::string headed(const BoldBy& by) {
+  std::string rows = "<thead><tr class=\"top\">";
+  for (const char* head : {"Ingredients", "Ounces", "Remarks"}) rows += by.cell + by.opens + head + by.closes + "</td>";
+  rows += "</tr></thead><tbody>";
+  rows += "<tr><td>Rice</td><td>16</td><td>Boiled with salt every second evening at the camp</td></tr>";
+  return by.before + "<table>" + rows + "</tbody></table>" + by.after + "<p>After.</p>";
+}
+
+TEST_F(TableColumnsLayout, HasRoomForAWordTheStylesheetSetsInBold) {
+  params.viewportWidth = 300;
+  css = "p { margin: 0 }";
+  const auto only = [this](const BoldBy& by, const Build build = Build::Heap) {
+    css = "p { margin: 0 }\n" + by.css;
+    const std::vector<Table> tables = layout(headed(by), build);
+    EXPECT_EQ(1u, tables.size()) << by.name;
+    return tables.empty() ? Table{} : tables[0];
+  };
+  const Table bold = only({"tag", "", "<td>", "<b>", "</b>"});
+  const Table plain = only({"none", "", "<td>", "", "", false});
+  ASSERT_EQ("Ingredients Ounces Remarks ", bold.bold);
+  ASSERT_EQ("", plain.bold);
+  ASSERT_NE(bold.widths, plain.widths) << "a table that shows no difference";
+  ASSERT_EQ((std::vector<std::string>{"Ingredients", "Ounces", "Remarks"}), bold.rows[0]);
+
+  const std::vector<BoldBy> all = {
+      {"a class", ".hd { font-weight: bold }", "<td>", "<span class=\"hd\">", "</span>"},
+      {"a weight in numbers", ".hd { font-weight: 600 }", "<td>", "<span class=\"hd\">", "</span>"},
+      {"a paragraph's class", ".hd { font-weight: bold }", "<td>", "<p class=\"x hd\">", "</p>"},
+      {"a style attribute", "", "<td>", "<span style=\"font-weight: bold\">", "</span>"},
+      {"an id", "#h { font-weight: bold }", "<td>", "<span id=\"h\">", "</span>"},
+      {"the row above it", ".top span { font-weight: bold }", "<td>", "<span>", "</span>"},
+      {"the cell above it", "td.hd > span { font-weight: bold }", "<td class=\"hd\">", "<span>", "</span>"},
+      {"the element around it", ".hd { font-weight: bold }", "<td>", "<div class=\"hd\"><i>", "</i></div>"},
+      {"the table's head", "thead { font-weight: bold }", "<td>", "", ""},
+      {"bold again in what is not", ".n { font-weight: normal }", "<td>", "<b><i class=\"n\"><b>", "</b></i></b>"},
+      {"a tag not bold", "b { font-weight: normal }", "<td>", "<b>", "</b>", false},
+      {"not bold within bold", ".n { font-weight: normal }", "<td>", "<b><span class=\"n\">", "</span></b>", false},
+      {"a tag that inherits", "b { font-weight: inherit }", "<td>", "<b>", "</b>", false},
+      // The grid draws a cell in the weight of what is in it, not in its own.
+      {"the cell", ".hd { font-weight: bold }", "<td class=\"hd\">", "", "", false},
+  };
+  for (const BoldBy& by : all) {
+    for (const Build build : {Build::Heap, Build::Arena, Build::Slices}) {
+      const Table got = only(by, build);
+      EXPECT_EQ(by.bold ? bold.bold : "", got.bold) << by.name << ": how it is drawn";
+      EXPECT_EQ(by.bold ? bold.widths : plain.widths, got.widths) << by.name;
+      EXPECT_EQ(by.bold ? bold.rows : plain.rows, got.rows) << by.name;
+      EXPECT_FALSE(degraded) << by.name;
+    }
+  }
+}
+
+// On the heap a build without the room for it reads no CSS at all. In a lent region the CSS can have its place and the
+// attributes none.
+TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysSoWithoutTheMemoryToReadAttributes) {
+  params.viewportWidth = 300;
+  css = ".hd { font-weight: bold }";
+  const std::string body = headed({"a class", "", "<td>", "<span class=\"hd\">", "</span>"});
+  const std::vector<Table> styled = layout(body);
+  const std::vector<Table> plain = layout(headed({"none", "", "<td>", "", ""}));
+  ASSERT_EQ(1u, styled.size());
+  ASSERT_EQ(1u, plain.size());
+  ASSERT_NE(plain[0].widths, styled[0].widths);
+
+  int byTags = 0;
+  const HostLargestFreeBlock heap(TableColumnReader::stateBytes());
+  for (arenaBytes = 48 * 1024; arenaBytes >= 16 * 1024; arenaBytes -= 1024) {
+    const std::vector<Table> tables = layout(body, Build::Arena);
+    ASSERT_EQ(1u, tables.size()) << arenaBytes;
+    ASSERT_FALSE(tables[0].bold.empty()) << arenaBytes;  // the CSS was read
+    if (!degraded) {
+      EXPECT_EQ(styled[0].widths, tables[0].widths) << arenaBytes;
+    } else if (tables[0].widths == plain[0].widths) {
+      ++byTags;
+    }
+  }
+  EXPECT_GT(byTags, 0);
+}
+
+TEST_F(TableColumnsLayout, HasRoomForTheWordsOfATableSetInBold) {
+  params.viewportWidth = 300;
+  const std::string rows =
+      "<table><tr><td>Ingredients</td><td>Ounces</td><td>Boiled with salt every second evening</td></tr></table>";
+  const std::vector<Table> tag = layout("<p>a</p><b>" + rows + "</b>");
+  css = ".b { font-weight: bold }";
+  const std::vector<Table> around = layout("<p>a</p><div class=\"b\">" + rows + "</div>");
+  const std::vector<Table> plain = layout("<p>a</p><div>" + rows + "</div>");
+  ASSERT_EQ(1u, tag.size());
+  ASSERT_EQ(1u, around.size());
+  ASSERT_EQ(1u, plain.size());
+  EXPECT_EQ("Ingredients", around[0].rows[0][0]);
+  EXPECT_EQ("Ounces", around[0].rows[0][1]);
+  EXPECT_NE("", around[0].bold);
+  EXPECT_NE(plain[0].widths, around[0].widths);
+  EXPECT_EQ(tag[0].widths, around[0].widths);
 }
 
 TEST_F(TableColumnsLayout, HasEvenColumnsAndSaysSoWithoutTheMemoryToMeasure) {

@@ -220,11 +220,12 @@ TableColumnWidths divideTableWidth(const TableColumnNeeds& needs, const uint16_t
 }
 
 bool TableColumnReader::begin(void* state) {
-  parser_.setExternalState(state, parserBytes());
-  kept_ = new (static_cast<uint8_t*>(state) + parserBytes()) Kept{};
+  const bool styled = styles_ != nullptr;
+  parser_.setExternalState(state, parserBytes(styled));
+  kept_ = new (static_cast<uint8_t*>(state) + parserBytes(styled)) Kept{};
   renderer_.ensureFontReady(fontId_, " ");  // endWord() asks for its width
   // As the layout reads the chapter: HTML's bare void tags repaired.
-  if (parser_.init(this, onStart, onEnd, onText, onEntity, /*htmlVoidTagRepair=*/true, SaxParser::Profile::Lean)) {
+  if (parser_.init(this, onStart, onEnd, onText, onEntity, /*htmlVoidTagRepair=*/true, profile(styled))) {
     return true;
   }
   LOG_ERR("TBL", "%s", parser_.errorString());
@@ -240,7 +241,7 @@ bool TableColumnReader::feed(const uint8_t* data, const size_t size) {
   return !done_ && fed_ < kMaxBytes;
 }
 
-void TableColumnReader::onStart(void* self, const char* name, const char** /*atts*/) {
+void TableColumnReader::onStart(void* self, const char* name, const char** atts) {
   auto& r = *static_cast<TableColumnReader*>(self);
   if (r.done_) return;
   if (strcmp(name, "table") == 0) {
@@ -269,7 +270,7 @@ void TableColumnReader::onStart(void* self, const char* name, const char** /*att
   } else if (strcmp(name, "code") == 0) {
     r.wordWidth_ += r.codePad_;  // of the word it opens before
   }
-  if (isBold(name)) r.setBold(r.bold_ + 1);
+  r.open(name, atts);
 }
 
 void TableColumnReader::onEnd(void* self, const char* name) {
@@ -288,7 +289,7 @@ void TableColumnReader::onEnd(void* self, const char* name) {
   } else if (strcmp(name, "code") == 0) {
     r.wordWidth_ += r.codePad_;
   }
-  if (isBold(name) && r.bold_ > 0) r.setBold(r.bold_ - 1);
+  r.close();
 }
 
 void TableColumnReader::onEntity(void* self, const char* text, const int size) {
@@ -352,18 +353,41 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   digit_ = digit_ || (codepoint >= '0' && codepoint <= '9');
 }
 
-void TableColumnReader::setBold(const int open) {
+void TableColumnReader::open(const char* name, const char** atts) {
+  bool bold = isBoldNow();
+  if (level_ > 0) {
+    const std::optional<CssFontWeight> weight =
+        styles_ != nullptr ? styles_->weightOf(name, atts, level_) : std::nullopt;
+    // As the layout does: the grid sets a cell's text in the weight of the elements in the cell and around the rows,
+    // not in the row's or the cell's own.
+    if (!isOneOf(name, {"tr", "td", "th"})) {
+      if (weight.value_or(CssFontWeight::Inherit) != CssFontWeight::Inherit) {
+        bold = *weight == CssFontWeight::Bold;
+      } else if (!weight && isBold(name)) {
+        bold = true;
+      }
+    }
+  }
   // The letters before the tag are in the weight they were read in: a word is still open where its </b> stands.
-  if ((open > 0) != (bold_ > 0)) measurePiece();
-  bold_ = open;
+  if (bold != isBoldNow()) measurePiece();
+  bold_ = bold_ << 1 | (bold ? 1 : 0);
+  ++level_;
+}
+
+void TableColumnReader::close() {
+  if (level_ == 0) return;
+  const uint64_t around = bold_ >> 1;
+  if ((around & 1) != (bold_ & 1)) measurePiece();
+  bold_ = around;
+  --level_;
 }
 
 void TableColumnReader::measurePiece() {
   if (wordBytes_ == 0) return;
   word_[wordBytes_] = '\0';
-  const auto style = bold_ > 0 ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+  const auto style = isBoldNow() ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const bool oneCjk = utf8IsUnspacedCjk(last_) && wordBytes_ <= sizeof(partial_) && wordWidth_ == 0;
-  uint16_t& cjk = cjkWidth_[bold_ > 0 ? 1 : 0];
+  uint16_t& cjk = cjkWidth_[isBoldNow() ? 1 : 0];
   int width = oneCjk ? cjk : 0;
   if (width == 0) {
     // As the layout before it measures: a card font reads a letter it was not told of from the card, one at a time.
