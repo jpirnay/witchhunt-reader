@@ -3023,11 +3023,10 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
       if (const auto page = previewedPageInSection()) landOnPreviewedPage(*page);
     } else if (navTarget.kind == NavigationTarget::Kind::TocIndex || navTarget.kind == NavigationTarget::Kind::Anchor ||
                navTarget.kind == NavigationTarget::Kind::VisibleOffset) {
-      const std::optional<uint16_t> landed = navTarget.kind == NavigationTarget::Kind::TocIndex
-                                                 ? section->activeBuildPageForTocIndex(navTarget.tocIndex)
-                                             : navTarget.kind == NavigationTarget::Kind::VisibleOffset
-                                                 ? section->activeBuildPageForVisibleOffset(navTarget.visibleOffset)
-                                                 : section->activeBuildPageForAnchor(navTarget.anchorStr);
+      const auto landed = navTarget.kind == NavigationTarget::Kind::VisibleOffset ? navTarget.placeIn(*section)
+                          : navTarget.kind == NavigationTarget::Kind::TocIndex
+                              ? std::optional<int>(section->activeBuildPageForTocIndex(navTarget.tocIndex))
+                              : std::optional<int>(section->activeBuildPageForAnchor(navTarget.anchorStr));
       if (landed) {
         LOG_INF("ERS", "Background-C spine=%d: target resolved mid-build to page %u", currentSpineIndex,
                 static_cast<unsigned>(*landed));
@@ -4106,7 +4105,7 @@ bool EpubReaderActivity::relayoutWithChangedSettings(const bool stylesSwitchedOn
 }
 
 void EpubReaderActivity::resetSectionKeepingPosition() {
-  if (section) navTarget = navTarget.acrossRelayout(*section, currentSpineIndex, readingOffset());
+  if (section) navTarget = navTarget.acrossRelayout(*section, currentSpineIndex, landedPlace(), readingOffset());
   section.reset();
 }
 
@@ -4471,12 +4470,20 @@ static void buildBackupFonts(BackupFontSet& backups, const int bodyFontId, const
 void EpubReaderActivity::noteLandedText(const NavigationTarget& target) {
   const bool offsetTarget = target.kind == NavigationTarget::Kind::VisibleOffset;
   if (!section || (!offsetTarget && !target.awaitsItsText())) return;
-  landedText_ = {currentSpineIndex, section->currentPage, offsetTarget ? target.visibleOffset : target.restoreOffset};
+  landedText_ = {currentSpineIndex, section->currentPage, offsetTarget ? target.visibleOffset : target.restoreOffset,
+                 target.picture};
+}
+
+std::optional<EpubNavigationTarget::TextPlace> EpubReaderActivity::landedPlace() const {
+  if (!section || landedText_.spine != currentSpineIndex || landedText_.page != section->currentPage) {
+    return std::nullopt;
+  }
+  return NavigationTarget::TextPlace{landedText_.offset, landedText_.picture};
 }
 
 std::optional<uint32_t> EpubReaderActivity::readingOffset() const {
   if (!section) return std::nullopt;
-  if (landedText_.spine == currentSpineIndex && landedText_.page == section->currentPage) return landedText_.offset;
+  if (const auto landed = landedPlace()) return landed->offset;
   const auto page = static_cast<uint16_t>(section->currentPage);
   return section->hasActiveBuild() ? section->activeBuildVisibleOffsetForPage(page)
                                    : section->getVisibleTextOffsetForPage(page);

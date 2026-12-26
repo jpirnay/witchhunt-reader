@@ -2,6 +2,9 @@
 
 #include <Logging.h>
 
+#include <algorithm>
+#include <cstdlib>
+
 std::optional<int> EpubNavigationTarget::relaidOutRestorePage(const Section& sec, const int spineIndex) const {
   if (restoreOffset != kNoOffset && cachedSpineIdx == spineIndex) {
     // The page still starts on the same text: the layout has not moved it, and the page number is
@@ -88,7 +91,7 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
     }
 
     case Kind::VisibleOffset: {
-      if (const auto p = sec.getPageForVisibleTextOffset(visibleOffset)) {
+      if (const auto p = placeIn(sec)) {
         sec.currentPage = *p;
         LOG_DBG("ERS", "Resolved offset %u -> page %d", visibleOffset, *p);
       } else {
@@ -152,18 +155,71 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
   }
 }
 
+namespace {
+std::optional<int> pageOfText(const Section& section, const uint32_t offset) {
+  const auto page = section.hasActiveBuild() ? section.activeBuildPageForVisibleOffset(offset)
+                                             : section.getPageForVisibleTextOffset(offset);
+  return page ? std::optional<int>(*page) : std::nullopt;
+}
+
+std::optional<uint32_t> startOfPage(const Section& section, const int page) {
+  return section.hasActiveBuild() ? section.activeBuildVisibleOffsetForPage(static_cast<uint16_t>(page))
+                                  : section.getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+}
+
+// The first page that starts at `offset`, or the one after the text before it where none does.
+std::optional<int> firstPageFrom(const Section& section, const uint32_t offset) {
+  if (offset == 0) return 0;
+  const auto before = pageOfText(section, offset - 1);
+  if (!before) return std::nullopt;
+  // A chapter that opens with hidden text: page 0 starts behind it, and answers for it too.
+  return startOfPage(section, *before) == offset ? *before : *before + 1;
+}
+
+// EpubNavigationTarget::picture for a place at `offset` on `page`.
+EpubNavigationTarget::PicturePage picturePageOf(const Section& section, const uint32_t offset, const int page) {
+  if (startOfPage(section, page) != offset) return {};
+  const auto text = pageOfText(section, offset);
+  if (text == page) return {};
+  const auto first = firstPageFrom(section, offset);
+  if (!first) return {};
+  return {page - *first, text ? *text - *first : 0};
+}
+}  // namespace
+
+std::optional<int> EpubNavigationTarget::placeIn(const Section& section) const {
+  const auto text = pageOfText(section, visibleOffset);
+  if (picture.number < 0) return text;
+  const auto first = firstPageFrom(section, visibleOffset);
+  if (!first) return std::nullopt;
+  if (text) {
+    // This layout can have more of these pages, or fewer: two wide pictures share an upright page. Down to none. One
+    // more or less is the last picture on the page of the text, and the others are the pages they were.
+    const int count = *text - *first;
+    const bool scaled = picture.of > 0 && std::abs(count - picture.of) > 1;
+    return std::min(*first + (scaled ? picture.number * count / picture.of : picture.number), *text);
+  }
+  // A build that has not come to that text, as in a chapter of pictures: not worth the wait for its end.
+  const int picturePage = *first + picture.number;
+  return startOfPage(section, picturePage) == visibleOffset ? std::optional<int>(picturePage) : std::nullopt;
+}
+
 EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, const int spineIndex,
-                                                          const std::optional<uint32_t> textOffset) const {
+                                                          const std::optional<TextPlace>& landed,
+                                                          const std::optional<uint32_t> pageStart) const {
   const bool building = shown.hasActiveBuild();
   const bool savedElsewhere = awaitsItsText() || (cachedPageCount > 0 && cachedSpineIdx == spineIndex);
   EpubNavigationTarget t = *this;
-  if (building && (kind != Kind::Page || savedElsewhere)) {
+  if (building && (kind != Kind::Page || (savedElsewhere && !landed))) {
     // The build has not reached what it was started for, or the page is one saved in a finished layout and not turned
     // from since: the next layout goes by the same. The page shown meanwhile has a number from the layout given up.
     LOG_DBG("ERS", "Keeping the target the build was waiting for across a relayout (page %d shown)", shown.currentPage);
-  } else if (textOffset) {
-    // The text, which outlives the layout.
-    t = makeVisibleOffset(*textOffset, shown.currentPage);
+  } else if (landed || pageStart) {
+    // The text, which outlives the layout. The page's number does not: a build shows the page of that number unscaled.
+    t = makeVisibleOffset(landed ? landed->offset : *pageStart, shown.currentPage);
+    // What was landed on by its picture stays that: turned back, it is the page it was.
+    t.picture = landed && landed->picture.number >= 0 ? landed->picture
+                                                      : picturePageOf(shown, t.visibleOffset, shown.currentPage);
   } else if (const auto paragraph =
                  building ? std::nullopt : shown.getParagraphIndexForPage(static_cast<uint16_t>(shown.currentPage))) {
     // For a cache too old to have the text: it lands where the paragraph starts, and a Calibre book has none.

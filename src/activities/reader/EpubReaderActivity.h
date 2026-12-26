@@ -603,6 +603,7 @@ class EpubReaderActivity final : public Activity {
     int spine = -1;
     int page = -1;
     uint32_t offset = 0;
+    NavigationTarget::PicturePage picture;
   };
   LandedText landedText_;
   // True while pageTurn() waits for the render lock: the one sign the render task can read that a turn is on its way.
@@ -1582,6 +1583,8 @@ class EpubReaderActivity final : public Activity {
   void anchorNavTargetToCurrentPage();
   // Records the text `target` landed on, for readingOffset().
   void noteLandedText(const NavigationTarget& target);
+  // That text while the reader has not turned from its page.
+  [[nodiscard]] std::optional<NavigationTarget::TextPlace> landedPlace() const;
   // Where the reader is in the chapter's text, for a position that has to outlive the layout: the text they landed on
   // while they stay on that page, otherwise the page's start. The landed text sits somewhere on its page, so the
   // page's start would lie before it and every relayout would walk the reader back a little.
