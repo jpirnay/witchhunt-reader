@@ -56,6 +56,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
   numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
   the heading above it.
+- **A picture that the book sets apart from its text** (`float: none`) stands on its own instead of having the text run
+  beside it (#1343). With **Reader Line Spacing** on **Book's Style**, text with `line-height: normal` gets the font's
+  own spacing.
 - **A book's language is recognised in more cases** (#1333): when it names several, when the tag has a line break in it,
   and with three-letter codes such as "hun". Such books were not hyphenated, or got no font and reading direction of
   their own.
@@ -87,6 +90,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A KOReader sync right after a change of the text size, or after a jump to a bookmark or a search hit,** sends the place
   you are at, and one that is cancelled or fails no longer moves you (#1328). While the chapter was still being laid out,
   the page number of the old layout was sent and saved.
+- **A KOReader sync keeps the place you went back to** (#1347). With **Use furthest**, the reader's own older upload threw
+  you forward again. A place from another device that is further on still wins.
+- **A synced place that is only a percentage**, as a web reader or a Kobo sends it, opens at that share of the chapter
+  (#1349). It could open far from it.
 - **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
   (#1311).
 - **A chapter with an error in its markup** is shown up to the error (#1340). The last page before it was lost, with the
