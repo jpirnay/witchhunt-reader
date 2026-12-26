@@ -439,9 +439,6 @@ esp_err_t performKoRequest(const char* method, const std::string& url, const cha
     case crosspoint::SecureHttpClient::ERR_TRUNCATED:
     case crosspoint::SecureHttpClient::ERR_SEND:
       return KO_ERR_EAGAIN;
-    case crosspoint::SecureHttpClient::ERR_NO_MEMORY:
-      refreshHeapSnapshot();
-      return ESP_ERR_NO_MEM;
     default:
       return ESP_FAIL;
   }

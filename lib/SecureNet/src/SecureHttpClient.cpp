@@ -598,20 +598,20 @@ int SecureHttpClient::request(const char* method, const std::string& url, const 
       n = _maxBufferedBody - _body.size();
       _bodyTruncated = true;
     }
-    // The server decides how long the answer is, and a string that cannot grow restarts the C3 (-fno-exceptions).
-    if (!heapReserveFor(_body, n)) {
+    // The server decides how long the answer is, and a string that cannot grow restarts the C3 (-fno-exceptions). Of a
+    // piece that does not fit, the start is kept: a web page is known by it, and an empty body would mean something to
+    // a caller (a sync server with nothing stored sends one). A few bytes always fit, in the string itself.
+    while (n > 0 && !heapReserveFor(_body, n)) {
+      n /= 2;
       _bodyTruncated = true;
       refusedByHeap = true;
-      return true;
     }
     _body.append(reinterpret_cast<const char*>(d), n);
     return true;
   };
   const int status = request(method, url, body, sink);
-  if (!refusedByHeap) return status;
-  LOG_ERR("HTTP", "No room for the whole answer; kept %u B", static_cast<unsigned>(_body.size()));
-  // An empty body means something to a caller: a sync server with nothing stored sends one.
-  return status >= 200 && status < 300 && _body.empty() ? static_cast<int>(ERR_NO_MEMORY) : status;
+  if (refusedByHeap) LOG_ERR("HTTP", "No room for the whole answer; kept %u B", static_cast<unsigned>(_body.size()));
+  return status;
 }
 
 int SecureHttpClient::request(const char* method, const std::string& url, const std::string_view body,

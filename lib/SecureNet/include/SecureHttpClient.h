@@ -182,7 +182,6 @@ class SecureHttpClient {
     ERR_TOO_MANY_REDIRECTS = -5,
     ERR_ABORTED = -6,
     ERR_TRUNCATED = -7,
-    ERR_NO_MEMORY = -8,  // buffered request() only: the heap had no room for any of a 2xx answer's body
   };
 
  private:

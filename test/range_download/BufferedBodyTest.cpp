@@ -54,20 +54,28 @@ TEST_F(BufferedBody, TheConnectionIsKeptAfterACutAnswer) {
 // An empty answer means something to a caller: a sync server that has nothing stored sends one, and the reader answers
 // it with an upload. An answer the heap had no room for must not pass for that.
 TEST_F(BufferedBody, AnAnswerWithNoRoomAtAllIsNotAnEmptyOne) {
-  FakeNet::replies().push_back(page(R"({"document":"abc","progress":"/body/DocFragment[20]","percentage":0.42})"));
+  const std::string json =
+      R"({"document":"abc","progress":"/body/DocFragment[20]","percentage":0.42})" + std::string(200, ' ');
+  FakeNet::replies().push_back(page(json));
   const HostLargestFreeBlock heap(120);  // room for a short header line
-  EXPECT_EQ(http.GET("https://sync.example/syncs/progress/abc"), crosspoint::SecureHttpClient::ERR_NO_MEMORY);
+  EXPECT_EQ(http.GET("https://sync.example/syncs/progress/abc"), 200);
+  EXPECT_TRUE(http.bodyTruncated());
+  ASSERT_FALSE(http.getBody().empty());
+  EXPECT_LT(http.getBody().size(), 120u);
+  EXPECT_EQ(http.getBody(), json.substr(0, http.getBody().size()));
 }
 
-// A refused login is one without its body.
-TEST_F(BufferedBody, AnErrorStatusComesThroughWithoutItsBody) {
-  const std::string page(3000, 'x');
+// Enough of a web page to know it for one: a sync client must not take its 404 for "nothing stored".
+TEST_F(BufferedBody, TheStartOfALongPieceIsKeptWhereAllOfItDoesNotFit) {
+  const std::string html = "<!doctype html>" + std::string(3000, 'x');
   FakeNet::replies().push_back(
-      {"HTTP/1.1 401 Unauthorized\r\nContent-Length: 3000\r\n\r\n" + page, FakeReply::End::KeepOpen});
+      {"HTTP/1.1 404 Not Found\r\nContent-Length: " + std::to_string(html.size()) + "\r\n\r\n" + html,
+       FakeReply::End::KeepOpen});
   const HostLargestFreeBlock heap(400);
-  EXPECT_EQ(http.GET("https://sync.example/users/auth"), 401);
+  EXPECT_EQ(http.GET("https://sync.example/syncs/progress/abc"), 404);
   EXPECT_TRUE(http.bodyTruncated());
-  EXPECT_TRUE(http.getBody().empty());
+  ASSERT_GE(http.getBody().size(), 128u);
+  EXPECT_EQ(http.getBody(), html.substr(0, http.getBody().size()));
 }
 
 TEST_F(BufferedBody, AnEmptyAnswerNeedsNoRoom) {
@@ -86,7 +94,7 @@ TEST_F(BufferedBody, NothingIsAddedAfterTheCut) {
   const HostLargestFreeBlock heap(1000);
   EXPECT_EQ(http.GET("https://sync.example/a"), 200);
   EXPECT_TRUE(http.bodyTruncated());
-  EXPECT_EQ(http.getBody(), std::string(100, 'a'));
+  EXPECT_EQ(http.getBody(), (std::string(100, 'a') + std::string(2000, 'b')).substr(0, http.getBody().size()));
 }
 
 TEST_F(BufferedBody, TakenBodyIsMovedOut) {
