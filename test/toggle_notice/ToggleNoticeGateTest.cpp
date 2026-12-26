@@ -65,6 +65,25 @@ TEST(ToggleNoticeGate, MeasuresTheWaitAcrossTheClockWrapping) {
   EXPECT_EQ(step(a, now(100)), Step::Paint);
 }
 
+// The frame on the panel is lent to a chapter build (the C3s): it cannot be painted over.
+Now lent(const unsigned long ms, const bool screenDraws, const uint32_t renderPasses = 20, const bool busy = false) {
+  Now n = now(ms, renderPasses, busy);
+  n.frameLent = true;
+  n.screenDraws = screenDraws;
+  return n;
+}
+
+// The X3 with a book of one 369 KB chapter: laying it out took longer than the message waits, and Next Profile named no
+// profile. The reader can draw the build's page again, with the name over it.
+TEST(ToggleNoticeGate, IsHandedToAScreenThatCanDrawItWhileTheFrameIsLent) {
+  EXPECT_EQ(step(asked(false), lent(1200, /*screenDraws=*/true)), Step::Hand);
+  EXPECT_EQ(step(asked(false), lent(1200, /*screenDraws=*/false)), Step::Wait);
+  EXPECT_EQ(step(asked(false), lent(1200, true, 20, /*busy=*/true)), Step::Wait);
+  EXPECT_EQ(step(asked(true), lent(1200, true, /*renderPasses=*/20)), Step::Wait) << "the frame it is about first";
+  EXPECT_EQ(step(asked(true), lent(1200, true, /*renderPasses=*/21)), Step::Hand);
+  EXPECT_EQ(step(asked(false), lent(1000 + ToggleNoticeGate::kMaxWaitMs + 1, false)), Step::Drop);
+}
+
 using ToggleNoticeGate::Clear;
 using ToggleNoticeGate::clear;
 using ToggleNoticeGate::kShowMs;
@@ -109,6 +128,23 @@ TEST(ToggleNoticeGate, MeasuresTheTimeUpAcrossTheClockWrapping) {
   EXPECT_EQ(clear(s, now(kShowMs - 500)), Clear::Redraw);
 }
 
+// Its time runs from the screen's frame with it, not from the moment the screen took it over.
+TEST(ToggleNoticeGate, AMessageTheScreenDrawsCountsFromThatFrame) {
+  Shown s = shown();
+  s.awaitsFrame = true;
+  EXPECT_EQ(clear(s, lent(1100, true, 20, /*busy=*/true)), Clear::Keep);
+  EXPECT_EQ(clear(s, lent(1000 + 2 * kShowMs, true, 21, /*busy=*/true)), Clear::Keep);
+  EXPECT_EQ(clear(s, lent(1600, true, 21)), Clear::Arrived);
+  EXPECT_EQ(clear(s, now(1200, 20, false, /*activityChanges=*/8)), Clear::Gone);
+}
+
+// Asking for a frame takes back what is lent out, so only a screen that draws beside the build is asked.
+TEST(ToggleNoticeGate, IsTakenDownWhileTheFrameIsLentOnlyByAScreenThatDraws) {
+  EXPECT_EQ(clear(shown(), lent(1000 + kShowMs, /*screenDraws=*/true)), Clear::Redraw);
+  EXPECT_EQ(clear(shown(), lent(1000 + kShowMs, /*screenDraws=*/false)), Clear::Keep);
+  EXPECT_EQ(clear(shown(), lent(1000 + kShowMs - 1, true)), Clear::Keep);
+}
+
 // A message to be read, not glanced at (the sleep join's notice): it stays until a press or a tap.
 Shown untilPress() {
   Shown s = shown();
@@ -140,6 +176,14 @@ TEST(ToggleNoticeGate, AMessageUntilAPressWaitsForTheFrameOverItToBeOnThePanel) 
   Now n = now(1000 + 5000, /*renderPasses=*/21, /*busy=*/true);
   n.presses = 4;
   EXPECT_EQ(clear(untilPress(), n), Clear::Keep);
+}
+
+TEST(ToggleNoticeGate, AMessageUntilAPressWaitsForTheLentFrameToBePaintedAgain) {
+  Now n = lent(1000 + 5000, /*screenDraws=*/false, /*renderPasses=*/21);
+  n.presses = 4;
+  EXPECT_EQ(clear(untilPress(), n), Clear::Keep);
+  n.screenDraws = true;
+  EXPECT_EQ(clear(untilPress(), n), Clear::Repaint);
 }
 
 TEST(ToggleNoticeGate, AMessageUntilAPressIsGoneOnceThePressDrewOverIt) {

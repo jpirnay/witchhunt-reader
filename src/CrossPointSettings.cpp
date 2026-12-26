@@ -5,6 +5,7 @@
 #include <Epub/ParagraphIndent.h>
 #include <HalCapabilities.h>
 #include <HalStorage.h>
+#include <JsonFile.h>
 #include <JsonSettingsIO.h>
 #include <Logging.h>
 
@@ -287,8 +288,11 @@ void CrossPointSettings::saveStartupToNvs() const {
 
 bool CrossPointSettings::saveToFile() const {
   Storage.mkdir("/.crosspoint");
+  // The flash copy follows the file: with a save refused (JsonFile::save()) it would hold the defaults
+  // that the file was kept from.
+  if (!JsonSettingsIO::saveSettings(*this, SETTINGS_FILE_JSON)) return false;
   saveStartupToNvs();
-  return JsonSettingsIO::saveSettings(*this, SETTINGS_FILE_JSON);
+  return true;
 }
 
 bool CrossPointSettings::loadFromFile() {
@@ -300,28 +304,20 @@ bool CrossPointSettings::loadFromFile() {
   applyDeviceTouchDefaults();
 #endif
 
-  // Try JSON first
-  if (Storage.savedFileExists(SETTINGS_FILE_JSON)) {
-    String json = Storage.readFile(SETTINGS_FILE_JSON);
-    if (!json.isEmpty()) {
-      bool resave = false;
-      bool result = JsonSettingsIO::loadSettings(*this, json.c_str(), &resave);
-      if (result) {
-        enforceFixedShortActions(*this);
-        saveStartupToNvs();  // Ensure NVS is in sync on boot
-        if (resave) {
-          if (saveToFile()) {
-            LOG_DBG("CPS", "Resaved settings to update format");
-          } else {
-            LOG_ERR("CPS", "Failed to resave settings after format update");
-          }
-        }
-      }
-      return result;
+  JsonDocument doc;
+  if (JsonFile::load("CPS", SETTINGS_FILE_JSON, doc) != JsonFile::Loaded::Yes) return false;
+  bool resave = false;
+  JsonSettingsIO::loadSettings(*this, doc, &resave);
+  enforceFixedShortActions(*this);
+  saveStartupToNvs();  // Ensure NVS is in sync on boot
+  if (resave) {
+    if (saveToFile()) {
+      LOG_DBG("CPS", "Resaved settings to update format");
+    } else {
+      LOG_ERR("CPS", "Failed to resave settings after format update");
     }
   }
-
-  return false;
+  return true;
 }
 
 static_assert(CrossPointSettings::LINE_SPACING_80 == static_cast<uint8_t>(LineSpacingStep::Pct80) &&

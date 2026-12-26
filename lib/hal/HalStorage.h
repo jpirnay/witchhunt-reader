@@ -99,7 +99,9 @@ class HalStorage {
   // to <path>.bak before it moves the new one in, so a power cut between the two leaves only the .bak, and a load
   // that asked exists() fell back to defaults that the next save then wrote over it. When `path` is missing, this
   // puts that copy back first. While the file is there it costs what exists() does.
-  bool savedFileExists(const char* path);
+  bool savedFileExists(const char* path) { return lookUpSaved(path) == Found::Yes; }
+  // lookUp() for such a file. Unknown too when the copy is there and could not be put back.
+  Found lookUpSaved(const char* path);
   bool remove(const char* path);
   bool rename(const char* oldPath, const char* newPath);
   bool rmdir(const char* path);

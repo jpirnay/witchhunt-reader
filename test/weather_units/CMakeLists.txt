@@ -3,6 +3,7 @@
 # card is json_file's.
 add_executable(WeatherUnitsTest
   WeatherUnitsTest.cpp
+  ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
   ${REPO_ROOT}/lib/Serialization/FixedDecimal.cpp
   ${REPO_ROOT}/lib/Serialization/JsonFile.cpp
   ${REPO_ROOT}/lib/Serialization/JsonText.cpp
@@ -14,6 +15,7 @@ target_include_directories(WeatherUnitsTest PRIVATE
   # The in-memory HalStorage.h; shadows the test/shims stub.
   ${REPO_ROOT}/test/json_file/stubs
   ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Serialization
   ${REPO_ROOT}/lib/Weather

@@ -1,6 +1,9 @@
 #pragma once
 
+#include <Epub/ProgressPpb.h>
+
 #include <cstdint>
+#include <optional>
 
 /**
  * A reading position in CrossPoint's terms: a spine item and a page within it, plus whatever
@@ -25,4 +28,7 @@ struct CrossPointPosition {
   // True when spineIndex came from the record's own DocFragment (or from local state), not from
   // the percentage. A percentage-derived spine is an estimate that must not outrank one.
   bool hasResolvedSpineIndex = false;
+  // A pull's place as a share of the spine item. pageNumber is that share of totalPages, which is a guess from another
+  // chapter's count, or 0 where no chapter was laid out: only the share still says where the place is.
+  std::optional<ProgressPpb> spineShare;
 };

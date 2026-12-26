@@ -58,8 +58,16 @@ String writer stops appending, without an error, when the String cannot grow), i
 the card stays as it was. The old file waits as `<file>.bak` while the new one moves in, so a save cut short between
 the two leaves that alone. At a boot that follows neither a sleep nor a planned restart (the sleep log in
 `bootdiag.bin` tells), `JsonFile::recoverCutSaves()` puts every such `.json.bak` of `/.crosspoint` back before anything
-is loaded, and removes one whose file is there. `state.json` is streamed to its file and checked against
-`measureJson()` the same way.
+is loaded, and removes one whose file is there.
+
+A file that is there and cannot be read (`JsonFile::load()`: a card error, or no memory for it) is not taken for a
+missing one. A save of its store is refused while the file can be read again or cannot be looked for, and the next start
+loads it. One whose content still cannot be read at the save, twice, goes to `<file>.unread` (later ones to `.unread2`
+and `.unread3`; a fourth is removed), and a new file is written. A file that is read whole but holds no JSON is started
+anew. `lcp.json` and `plugin-hosts.json`, which no store holds in RAM, are asked the same way before each change
+(`JsonFile::readToChange()`).
+
+`state.json` is streamed to its file and checked against `measureJson()` the same way.
 It is rewritten in place, as `FileReplace` would have to create names in a `/.crosspoint` that holds a folder per
 book (each a scan of the whole folder), so a save writes `state-copy.json` first: a save cut short leaves one of the
 two whole, and a `state.json` that is there but cannot be read is loaded from the copy. A wake's saves skip the copy
@@ -85,7 +93,7 @@ on.
 `Epub`, `Xtc` and `Txt` constructors; `ReaderActivity::bookCacheDir`). TXT and Markdown books share
 `txt_`. Settings → System → Clear Reading Cache (`ClearCacheActivity`, which also removes
 `fontprev/` and `aside_0/`) and a book's Delete Book Cache clear them through `BookCache` (`lib/FsHelpers/`):
-**Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`,
+**Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`, `kosync_push.bin`,
 `koreader_syncmethod.txt`, `overrides.bin` and an old `index.bin` (`BookCache::isReadingState`), and removes the rest;
 **Reset** removes the directory whole.
 
@@ -111,7 +119,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `book.bin` | EPUB, TXT, Markdown | `BOOK_CACHE_VERSION` (21) | Metadata, spine and TOC: [below](#bookbin) |
 | `fingerprint.bin`, `toc.retry` | EPUB; TXT and Markdown `fingerprint.bin` only | none | [below](#fingerprintbin-and-tocretry) |
 | `pagelist.bin` | EPUB | none | The printed-page list: [below](#pagelistbin) |
-| `css_rules.cache`, `css_bg.bin`, `css_fonts.bin` | EPUB | `CSS_CACHE_VERSION` (40), `BACKGROUND_IMAGES_FILE_VERSION` (1) | [below](#css_rulescache-css_bgbin-and-css_fontsbin) |
+| `css_rules.cache`, `css_bg.bin`, `css_fonts.bin` | EPUB | `CSS_CACHE_VERSION` (42), `BACKGROUND_IMAGES_FILE_VERSION` (1) | [below](#css_rulescache-css_bgbin-and-css_fontsbin) |
 | `spines/<n>/<spine>_<hash>.bin` | EPUB, TXT, Markdown | `SECTION_FILE_VERSION` | Laid-out pages: [`section.bin`](#sectionbin) |
 | `spines/<n>/html_<spine>.bin` | EPUB, TXT, Markdown | none | The spine item's inflated XHTML, banked by its build for the footnote pass and later builds, and by the next item's build for a heading file it carries (below); checked against the inflated size. A TXT's or a Markdown file's is the HTML written from the chapter's bytes, whole when it ends with `</body></html>` |
 | `pages.bin` | EPUB, TXT, Markdown | `kFormatVersion` (1) in `SpinePageIndex.cpp`, plus the section version and property hash | Each spine item's page count and size under one render variant (`SpinePageIndex`), to count pages across a chapter split over several files. A carried heading file (below) is 0 pages and 0xFFFFFFFF bytes (`SpinePageIndex::kCarriedBytes`): a file of no pages to this firmware, "not recorded" to older firmware, which reads every 0-page entry so |
@@ -122,7 +130,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `linkstack.bin` | EPUB, TXT, Markdown | `EpubLinkBackStack::kVersion` (1) | The link Back stack: [below](#linkstackbin) |
 | `fonts.bin`, `fonts/<style>.ttf`, `fonts/accent<n>/<style>.ttf` | EPUB | `BookFonts::kVersion` (7) | The book's embedded body and accent fonts (Publisher Fonts): [below](#fontsbin) |
 | `bodysize.bin` | EPUB, TXT, Markdown | `BodySize::kVersion` (1) | The size of the book's running text, for Normalize Font Size (`lib/Epub/Epub/BodySize.h`): `u8` version, `u8` body size in percent of the reader's size (0: an older firmware's measurement failed), `u8` its failed attempts. Written by the first chapter build with 8,000 characters of running text (`BodySize::kDecideChars`) while the book has none, removed when the CSS is compiled again |
-| `kosync_push.bin` | EPUB | `LastPush::kVersion` (1) | Our last KOReader push: [below](#kosync_pushbin) |
+| `kosync_push.bin` | EPUB | `LastPush::kVersion` (2) | Our last KOReader push: [below](#kosync_pushbin) |
 | `koreader_docid.txt`, `koreader_syncmethod.txt` | EPUB | none | The KOReader document id, after the file size and fingerprint it was computed for, and the match method learned for the book |
 | `index.bin` | TXT, Markdown | `TXT_VERSION` (2, magic `TXTI`), `MD_VERSION` (12, `MKDI`), `LineIndexHeader.h` | The page offsets of the reader these files had before the EPUB reader took them. The first open finds the old progress and a TXT's old bookmarks by it and removes it (`TxtStateMigration`) |
 | `page_<n>.bw1`, `page_<n>.gr2` | XTC | none | Up to four pages' planes, transposed for drawing (`Xtc::kPageCacheMax`) |
@@ -458,7 +466,7 @@ count x {
 `css_fonts.bin` holds the book's `@font-face` rules (`CssParser::loadFontFaces`, read one at a time by `CssParser::nextFontFace`), in source order, for its embedded fonts: at most `MAX_FONT_FACES` (32). Absent when the book declares none.
 
 ```text
-u8  version             CSS_CACHE_VERSION (39)
+u8  version             CSS_CACHE_VERSION (42)
 then, to the end of the file, one record per face {
     u16 weight          font-weight, 100-900 (normal 400, bold 700)
     u8  italic          1 when font-style is not normal
@@ -511,6 +519,8 @@ u32 visibleOffset       where the page starts in the chapter's text (VisibleText
 
 Everything after `percent` is optional. The reader writes the first 7 bytes as pages turn, and the paragraph and the status-bar tail when it closes the book (`EpubReaderActivity::onExit`); the tail is for the sleep screen, which cannot lay the book out to count pages itself. `EpubProgressRecord::decode` accepts 4, 6, 7, 9 and 14 or more bytes: a 5-byte file is a torn write and is rejected, and a record torn inside the tail keeps what came before it. Ten bytes are a CrossPoint record (`u16 spine`, `u16 page`, `u16 pageCount`, `u32` text offset), from a card that was in a reader with CrossPoint 1.5 to 2.0: only its page is taken. Every format's record is written over the old one (`RecordFile`, `lib/FsHelpers/RecordFile.h`), so a save cut short leaves one of the two, never an empty file. The progress badge in book lists reads only the percent byte (`BookProgressPresentation`).
 
+A record that is there and cannot be read (`RecordFile::read()`) is not taken for a missing one: the book opens at its start, but that place is neither saved nor synced. Each save asks for the old record again and goes to its place once it can be read; after ten, or once the reader has gone to a bookmark, a chapter, a percentage or a search hit, it is moved to `progress.bin.unread` and the place shown is saved (`UnreadPlace`). A text file's old record (below) that can be read again is turned into the new one first.
+
 **TXT and Markdown**: the EPUB record, always 9 bytes or more: the paragraph is written as 0 where there is none. A shorter one is that of the reader these files had before, or the file browser's **Mark as read**: `u16 page`, `u32` byte offset of the page, `u8 percent`, or in older ones the page alone. The next open turns it into the EPUB record (`TxtStateMigration`), at the text the offset names; without an offset, or with one past the end of the file, at the one `index.bin` has for the page.
 
 **XTC**: `u32 page`, `u8 percent`.
@@ -548,10 +558,10 @@ The body family's files sit in `fonts/`, accent family n's in `fonts/accent<n>/`
 
 ## `kosync_push.bin`
 
-Our own last successful KOReader push of the book (`LastPush` in `lib/KOReaderSync/LastPushCache.h`, written by `KOReaderSyncActivity::saveOwnLastPush`). A server record with the same document id and XPath is this push, so the sync screen takes its position from here instead of mapping the XPath back through the chapter.
+Our own last successful KOReader push of the book (`LastPush` in `lib/KOReaderSync/LastPushCache.h`, written through `LastPushFile` by the sync screen and by the silent pushes). A server record with the same document id and XPath is this push: the sync screen takes its position from here instead of mapping the XPath back through the chapter, and it never moves the reader on (`keptPlace`).
 
 ```text
-u8  version             LastPush::kVersion (1)
+u8  version             LastPush::kVersion (2); 1 (up to 2.60.0-rc.1) ends before the percentage
     documentId          32 ASCII hex characters, no terminator
 u8  xpathLen            1..191
     xpath               no terminator
@@ -559,9 +569,10 @@ s32 spine
 s32 page
 u32 visibleOffset       the page's visible-text offset (see the paragraph LUT above)
 u8  hasVisibleOffset
+u32 percentage          of the whole book, in billionths; 0xFFFFFFFF: none sent
 ```
 
-The file is exactly `47 + xpathLen` bytes; anything else reads as no cached push. Only a push that carried the page's visible-text offset is recorded; any other push removes the file, so it always holds the last push or nothing.
+The file is exactly `51 + xpathLen` bytes (version 1: `47 + xpathLen`); anything else reads as no cached push. A push without the page's visible-text offset is recorded with `hasVisibleOffset` 0 (the silent pushes) and is no position for the sync screen; one whose XPath does not fit removes the file, so it always holds the last push or nothing. So does opening the book without a readable `progress.bin`: its start must not win over the server's record as a place gone back to. An XPath that names only the chapter (`/body/DocFragment[N]/body`, sent for a chapter without text, as a page of a comic, and for one that could not be read) is the same for every place in it: such a record is this push only when its percentage is the same too, to 0.001 %, and it carries no offset.
 
 ## `details.bin`
 

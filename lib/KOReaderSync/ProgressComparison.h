@@ -47,6 +47,25 @@ struct LocalReadingPosition {
 ProgressComparison compareProgress(const LocalReadingPosition& local, std::optional<ProgressPpb> localPercentage,
                                    const CrossPointPosition& remote, std::optional<ProgressPpb> remotePercentage);
 
+// Which side's place stands where a sync settles it without asking ("Use furthest", and the push on closing a book).
+// The side further along, except against a record that is our own last push (LastPushCache.h): the reader has moved
+// since, and a place before it is one the user went back to. Taking that record threw them forward again.
+enum class SyncKeeps : uint8_t { Both, Local, Remote, Unknown };
+
+constexpr SyncKeeps keptPlace(const ProgressComparison comparison, const bool remoteIsOurLastPush) {
+  switch (comparison) {
+    case ProgressComparison::Synchronized:
+      return SyncKeeps::Both;
+    case ProgressComparison::LocalAhead:
+      return SyncKeeps::Local;
+    case ProgressComparison::RemoteAhead:
+      return remoteIsOurLastPush ? SyncKeeps::Local : SyncKeeps::Remote;
+    case ProgressComparison::Unknown:
+      break;
+  }
+  return remoteIsOurLastPush ? SyncKeeps::Local : SyncKeeps::Unknown;
+}
+
 // Two records for the same book under two document ids (filename and binary hash): which one is
 // the live position. Primary unless the alternate is strictly further by the same evidence order
 // (spine, then paragraph index, then percentage); a tie or an unknown keeps the primary, which is

@@ -49,6 +49,7 @@ target_include_directories(RecentBooksStoreTest PRIVATE
 )
 
 target_link_libraries(RecentBooksStoreTest PRIVATE
+  ArduinoJson
   crosspoint_test_common
   GTest::gtest_main
 )

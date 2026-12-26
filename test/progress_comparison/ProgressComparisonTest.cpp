@@ -206,6 +206,24 @@ TEST(CompareProgress, OneSideWithoutAnOffsetFallsThrough) {
             ProgressComparison::RemoteAhead);  // no local offset, no remote paragraph: percentage
 }
 
+// --- which place stands -------------------------------------------------------------------------------
+
+TEST(KeptPlace, TheFurtherSideStands) {
+  EXPECT_EQ(keptPlace(ProgressComparison::Synchronized, false), SyncKeeps::Both);
+  EXPECT_EQ(keptPlace(ProgressComparison::LocalAhead, false), SyncKeeps::Local);
+  EXPECT_EQ(keptPlace(ProgressComparison::RemoteAhead, false), SyncKeeps::Remote);
+  EXPECT_EQ(keptPlace(ProgressComparison::Unknown, false), SyncKeeps::Unknown);
+}
+
+// Gone back in the book, asleep without a network, awake with one: the server has the place from before, sent by this
+// reader. It was applied, without a question and with no way back.
+TEST(KeptPlace, OurOwnLastPushNeverMovesTheReaderOn) {
+  EXPECT_EQ(keptPlace(ProgressComparison::RemoteAhead, true), SyncKeeps::Local);
+  EXPECT_EQ(keptPlace(ProgressComparison::LocalAhead, true), SyncKeeps::Local);
+  EXPECT_EQ(keptPlace(ProgressComparison::Unknown, true), SyncKeeps::Local);
+  EXPECT_EQ(keptPlace(ProgressComparison::Synchronized, true), SyncKeeps::Both) << "nothing to send";
+}
+
 // --- choosing between two remote records --------------------------------------------------------------
 
 TEST(SelectRemoteRecord, AlternateMustBeStrictlyAhead) {

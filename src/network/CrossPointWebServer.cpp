@@ -194,42 +194,6 @@ bool finishUploadPart(FsFile& file, const String& filePath) {
   return FileReplace::replace(partPath.c_str(), filePath.c_str());
 }
 
-// Recursively clear book caches for all ebooks inside a directory
-void clearBookCachesInDirectory(const String& dirPath) {
-  HalSystem::feedWatchdog();
-  yield();
-  FsFile dir = Storage.open(dirPath.c_str());
-  if (!dir || !dir.isDirectory()) {
-    if (dir) dir.close();
-    return;
-  }
-  // A name that did not fit would come back empty, and a folder's child would be the folder itself.
-  const auto name = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
-  if (!name) {
-    LOG_ERR("WEB", "OOM: name buffer for %s", dirPath.c_str());
-    dir.close();
-    return;
-  }
-  FsFile entry = dir.openNextFile();
-  while (entry) {
-    HalSystem::feedWatchdog();
-    yield();
-    entry.getName(name.get(), FsHelpers::MAX_FILE_NAME_BYTES);
-    String childPath = dirPath;
-    if (!childPath.endsWith("/")) childPath += "/";
-    childPath += name.get();
-    if (entry.isDirectory()) {
-      entry.close();
-      clearBookCachesInDirectory(childPath);
-    } else {
-      entry.close();
-      clearBookCacheIfNeeded(childPath, BookCache::Keep::Nothing);
-    }
-    entry = dir.openNextFile();
-  }
-  dir.close();
-}
-
 String normalizeWebPath(const String& inputPath) {
   if (inputPath.isEmpty() || inputPath == "/") {
     return "/";
@@ -4251,7 +4215,10 @@ void CrossPointWebServer::fetchToSd(const String& plugin, const std::string& url
 // GET /api/plugins/hosts -> {"<plugin>": ["host", ...]}: the hosts the user approved.
 void CrossPointWebServer::handlePluginHostsList() const {
   JsonDocument doc;
-  PluginReach::loadApprovals(doc);
+  if (!PluginReach::loadApprovals(doc)) {
+    server->send(500, "application/json", "{\"error\":\"could not read the approvals\"}");
+    return;
+  }
   sendJson(server.get(), 200, doc);
 }
 
@@ -4296,7 +4263,10 @@ void CrossPointWebServer::handlePluginHostsSet() const {
     return;
   }
   JsonDocument doc;
-  PluginReach::loadApprovals(doc);
+  if (!PluginReach::loadApprovalsToChange(doc)) {
+    server->send(500, "application/json", "{\"error\":\"could not save\"}");
+    return;
+  }
   JsonArray hosts =
       doc[plugin.c_str()].is<JsonArray>() ? doc[plugin.c_str()].as<JsonArray>() : doc[plugin.c_str()].to<JsonArray>();
   for (size_t i = hosts.size(); i-- > 0;) {
@@ -4637,8 +4607,9 @@ void CrossPointWebServer::handlePluginRemove() const {
   }
   // Its approvals go with it: a later plugin of the same name starts without them.
   JsonDocument hosts;
-  PluginReach::loadApprovals(hosts);
-  if (hosts[name.c_str()].is<JsonArray>()) {
+  if (!PluginReach::loadApprovalsToChange(hosts)) {
+    LOG_ERR("WEB", "Could not read the approved hosts to drop those of %s", name.c_str());
+  } else if (hosts[name.c_str()].is<JsonArray>()) {
     hosts.remove(name.c_str());
     if (!PluginReach::saveApprovals(hosts)) LOG_ERR("WEB", "Could not drop the approved hosts of %s", name.c_str());
   }

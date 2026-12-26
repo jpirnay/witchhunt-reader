@@ -6,7 +6,8 @@
 // the host can test it (test/toggle_notice).
 namespace ToggleNoticeGate {
 
-enum class Step : uint8_t { Wait, Paint, Drop };
+// Hand: the screen draws it into its own next frame (Activity::drawMessageInNextFrame).
+enum class Step : uint8_t { Wait, Paint, Hand, Drop };
 
 // The moment the message was asked for.
 struct Asked {
@@ -24,7 +25,14 @@ struct Now {
   uint32_t framePasses = 0;  // ActivityManager::framePassCount()
   bool busy = false;         // a frame queued, drawn or still going onto the panel, a transition, a press not taken in
   uint32_t presses = 0;      // the button presses and taps the loop has counted (ToggleNotice::notePress())
+  // The display's copy of the frame on the panel is lent out (a chapter build on the C3s): nothing can be painted over
+  // that frame. A screen that draws a page of its own meanwhile can have the message in it.
+  bool frameLent = false;
+  bool screenDraws = false;  // it can now (Activity::canDrawMessage)
 };
+
+// The frame on the panel is out of reach, and the screen has no page to draw instead.
+constexpr bool outOfReach(const Now& now) { return now.frameLent && !now.screenDraws; }
 
 // Past this the message is old news: a chapter laid out again for Auto Page Turn's status band can keep the reader
 // busy that long.
@@ -34,10 +42,10 @@ constexpr Step step(const Asked& asked, const Now& now) {
   // About the screen it was asked on, not the one that has replaced it.
   if (now.activityChanges != asked.activityChanges) return Step::Drop;
   if (now.ms - asked.atMs > kMaxWaitMs) return Step::Drop;
-  if (now.busy) return Step::Wait;
+  if (now.busy || outOfReach(now)) return Step::Wait;
   // Painted before the frame the switch asked for (a page laid out again), it would be drawn over at once.
   if (asked.afterFrame && now.renderPasses == asked.renderPasses) return Step::Wait;
-  return Step::Paint;
+  return now.frameLent ? Step::Hand : Step::Paint;
 }
 
 // The message on the panel: when it went up, and the screen and frame it went up over.
@@ -49,10 +57,14 @@ struct Shown {
   // clock tick) gets it painted again.
   bool untilPress = false;
   uint32_t presses = 0;  // Now::presses when it went up
+  // Handed to the screen (Step::Hand), whose frame with it is not on the panel yet: `atMs` and `framePasses` are to
+  // come from it.
+  bool awaitsFrame = false;
 };
 
 // Repaint: a frame nobody asked for drew over a message that stays until a press; it goes up again over that frame.
-enum class Clear : uint8_t { Keep, Redraw, Gone, Repaint };
+// Arrived: the screen's frame with the message is on the panel, and its time runs from now.
+enum class Clear : uint8_t { Keep, Redraw, Gone, Repaint, Arrived };
 
 // How long it stays up when nothing else draws over it. In a book nothing does until the next page turn, and the
 // message stayed over the page for as long as it was read (issue #930).
@@ -61,22 +73,24 @@ constexpr unsigned long kShowMs = 2000;
 constexpr Clear clear(const Shown& shown, const Now& now) {
   // Another screen has replaced the one it went up over.
   if (now.activityChanges != shown.activityChanges) return Clear::Gone;
+  if (shown.awaitsFrame) return now.busy ? Clear::Keep : Clear::Arrived;
   // Not by any render pass: the reader draws the next page ahead in one, which leaves the panel, and the message on it,
   // as they are.
   const bool drawnOver = now.framePasses != shown.framePasses;
   if (shown.untilPress) {
     // The frame on the panel has to be whole before anything goes over it or asks for another.
-    if (now.presses == shown.presses) return drawnOver && !now.busy ? Clear::Repaint : Clear::Keep;
+    const bool wait = now.busy || outOfReach(now);
+    if (now.presses == shown.presses) return drawnOver && !wait ? Clear::Repaint : Clear::Keep;
     // Read: the frame the press brought takes it down, or one asked for when the press brought none.
     if (drawnOver) return Clear::Gone;
-    return now.busy ? Clear::Keep : Clear::Redraw;
+    return wait ? Clear::Keep : Clear::Redraw;
   }
   // A frame of the screen's own has already drawn over it.
   if (drawnOver) return Clear::Gone;
   if (now.ms - shown.atMs < kShowMs) return Clear::Keep;
-  // A frame is coming anyway, or a press is about to bring one, or the frame on the panel is lent out (a chapter
-  // build on the C3s).
-  if (now.busy) return Clear::Keep;
+  // A frame is coming anyway, or a press is about to bring one, or a frame asked for now would take back what is lent
+  // out (the next chapter's build on the C3s).
+  if (now.busy || outOfReach(now)) return Clear::Keep;
   return Clear::Redraw;
 }
 

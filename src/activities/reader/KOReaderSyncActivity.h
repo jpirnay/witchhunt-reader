@@ -7,7 +7,6 @@
 #include "CrossPointState.h"
 #include "KOReaderCredentialStore.h"  // DocumentMatchMethod
 #include "KOReaderSyncClient.h"
-#include "LastPushCache.h"
 #include "ProgressComparison.h"
 #include "ProgressMapper.h"
 #include "activities/Activity.h"
@@ -44,7 +43,7 @@ struct SyncLocalPosition {
  *   screen and let the user choose Apply or Upload; under SMART, resolve it in favour
  *   of whichever side is further and report the outcome.
  * - PULL_REMOTE: fetch and map remote progress, show success feedback, then
- *   persist an applied SyncResult for the reopened reader.
+ *   persist an applied remote position for the reopened reader.
  * - PUSH_LOCAL: compute local mapping, warm session with GET, then upload via
  *   reused connection to avoid a second full TLS handshake.
  */
@@ -113,7 +112,7 @@ class KOReaderSyncActivity final : public Activity {
   // DocFragment be range-checked after the Epub has been released for TLS.
   int spineCount = 0;
   // The book's cache directory (Epub::getCachePath), known once the Epub was loaded for mapping:
-  // where our last push is kept (LastPushCache.h). Empty until then.
+  // where our last push is kept (LastPushFile.h). Empty until then.
   std::string bookCachePath;
   // WiFi was taken fully down after the GET so the remote mapping runs with the radio's memory
   // back (a pull, or a compare against a record that is not our own last push). An upload then
@@ -182,8 +181,8 @@ class KOReaderSyncActivity final : public Activity {
   // further along. When false, any hit wins because we had nothing.
   bool probeAlternateDocumentId(bool havePrimaryRecord);
   bool smartSyncEnabled() const;
-  // Which side is further, by spine, then the paragraph LUT, then percentage (ProgressComparison).
-  ProgressComparison compareLocalToRemote() const;
+  // Our place or the fetched record: which of the two "Use furthest" keeps (keptPlace in ProgressComparison.h).
+  SyncKeeps keptOfTheTwo() const;
   // The reader's position as ProgressComparison wants it.
   LocalReadingPosition localReadingPosition() const;
   // Persist the mapped remote position and show the apply confirmation (or return straight
@@ -193,7 +192,9 @@ class KOReaderSyncActivity final : public Activity {
   void performFetchAndCompare();
   void performUpload();
   void closeCancelled();
-  void resumeReader(KOReaderSyncOutcomeState outcome, const SyncResult* appliedResult = nullptr);
+  // Hands remotePosition to the session, for the reader that opens after the sync.
+  void storeRemoteResult() const;
+  void resumeReader(KOReaderSyncOutcomeState outcome);
   bool ensureEpubLoadedForMapping();
   void releaseEpubForMapping();
   bool computeLocalProgressAndChapter();
@@ -201,10 +202,8 @@ class KOReaderSyncActivity final : public Activity {
   bool ensureRemotePositionMapped(bool closeSessionBeforeMapping = true);
   // End the TLS session and take WiFi fully down before the remote mapping; idempotent.
   void dropRadioForRemoteMapping();
-  // Our last push of this book, when the server's record is exactly it: its position as the
-  // mapping would resolve it, without the mapping. nullopt otherwise (or without a cached push).
-  std::optional<CrossPointPosition> ownLastPushPosition(const std::string& remoteXPath) const;
-  // Fill the remote position from our last push when the fetched record is that push.
+  // Fill the remote position from our last push when the fetched record is that push: its position as the
+  // mapping would resolve it, without the mapping.
   bool useOwnLastPush();
   // Remember a successful upload as our last push (or forget an older one it replaced).
   void saveOwnLastPush() const;

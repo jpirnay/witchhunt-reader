@@ -10,6 +10,7 @@
 #include "CrossPointState.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
+#include "LastPushFile.h"
 #include "ProgressComparison.h"
 #include "activities/ActivityManager.h"
 
@@ -63,8 +64,10 @@ std::string hashFor(const std::string& path, const DocumentMatchMethod method) {
 bool EpubReaderActivity::autoSyncReaderIsQuiet() const {
   // Under a page laid out alone (a change on the Layout tab) the section is of the layout before, on the page before
   // the turns since: not the reader's place.
+  // Nor is the page shown while the saved place is awaited: compared with it, a server's older place counts as the
+  // further one, and would be written over the reader's.
   return epub != nullptr && section != nullptr && !section->hasActiveBuild() && !sectionStale() &&
-         readerPhase_ == ReaderPhase::READING;
+         !savedPlaceAwaited() && readerPhase_ == ReaderPhase::READING;
 }
 
 // The caller holds the render lock: this reads `section`'s lookup tables, and ProgressMapper reads
@@ -183,6 +186,7 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
 
   KOReaderSyncClient::Error result = job.result;
   KOReaderProgress remote = std::move(job.remote);
+  std::string remoteHash = std::move(job.primaryHash);
   if (smart && job.altResult == KOReaderSyncClient::OK && !job.altHash.empty() &&
       (result == KOReaderSyncClient::NOT_FOUND ||
        selectRemoteRecord(peek(remote), remote.percentage, peek(job.altRemote), job.altRemote.percentage) ==
@@ -191,6 +195,7 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
     LOG_INF("AutoSync", "Wake pull: found remote progress under the alternate id; adopting it");
     KOReaderDocumentId::saveLearnedMatchMethod(path, altMethod);
     remote = std::move(job.altRemote);
+    remoteHash = std::move(job.altHash);
     result = KOReaderSyncClient::OK;
   }
 
@@ -215,27 +220,30 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   const ProgressPpb localPercentage = ProgressMapper::percentageFor(epub, currentSpineIndex, page, total);
   const ProgressComparison comparison = compareProgress(localReadingPosition(*section, currentSpineIndex, page),
                                                         localPercentage, peek(remote), remote.percentage);
-  switch (comparison) {
-    case ProgressComparison::Synchronized:
+  const bool ownRecord =
+      LastPushFile::matching(epub->getCachePath(), remoteHash, remote.progress, remote.percentage).has_value();
+  switch (keptPlace(comparison, ownRecord)) {
+    case SyncKeeps::Both:
       AUTOSYNC_STATE.markSynced(path, currentSpineIndex, page);
       LOG_DBG("AutoSync", "Wake pull: remote matches local (%lu ppb at %s); nothing to do",
               static_cast<unsigned long>(remote.percentage ? remote.percentage->ppb() : 0), remote.progress.c_str());
       return false;
-    case ProgressComparison::LocalAhead:
+    case SyncKeeps::Local:
       if (smart) {
-        LOG_DBG("AutoSync", "Wake pull: local ahead, uploading silently");
+        LOG_DBG("AutoSync", "Wake pull: %s, uploading silently",
+                ownRecord ? "the record is our own last push" : "local ahead");
         silentUploadCurrentPosition();
         return false;
       }
       break;
-    case ProgressComparison::RemoteAhead:
+    case SyncKeeps::Remote:
       if (smart) {
         LOG_DBG("AutoSync", "Wake pull: remote ahead, applying silently");
         silentApplyRemote(remote);
         return false;
       }
       break;
-    case ProgressComparison::Unknown:
+    case SyncKeeps::Unknown:
       LOG_DBG("AutoSync", "Wake pull: cannot tell which side is further; asking");
       break;
   }
@@ -258,7 +266,7 @@ void EpubReaderActivity::silentUploadCurrentPosition() {
     LOG_DBG("AutoSync", "Wake upload deferred: another push in flight");
     return;
   }
-  if (!epub || !section) {
+  if (!epub || !section || savedPlaceAwaited()) {
     return;
   }
   const int page = section->currentPage;
@@ -286,25 +294,14 @@ void EpubReaderActivity::silentApplyRemote(const KOReaderProgress& remote) {
     return;
   }
 
-  NavigationTarget target;
-  if (remotePos.hasVisibleTextOffset) {
-    target = NavigationTarget::makeVisibleOffset(remotePos.visibleTextOffset, remotePos.pageNumber);
-  } else if (remotePos.hasListItemIndex) {
-    target = NavigationTarget::makeListItem(remotePos.listItemIndex, remotePos.pageNumber);
-  } else if (remotePos.hasParagraphIndex) {
-    target = NavigationTarget::makeParagraph(remotePos.paragraphIndex, remotePos.pageNumber);
-  } else {
-    target = NavigationTarget::makePage(remotePos.pageNumber);
-  }
-  target.cachedSpineIdx = remotePos.spineIndex;
-
   currentSpineIndex = remotePos.spineIndex;
-  navTarget = target;
+  navTarget = NavigationTarget::makeSynced(remotePos);
   section.reset();
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), remotePos.spineIndex, remotePos.pageNumber, 0,
                                 0)) {
     LOG_ERR("AutoSync", "Wake apply: failed to persist remote position; live state still seeded");
   }
+  placeWasAskedFor();
   AUTOSYNC_STATE.markSynced(epub->getPath(), remotePos.spineIndex, remotePos.pageNumber);
   requestUpdate();
   LOG_DBG("AutoSync", "Wake apply: jumped to spine %d page %d (%lu ppb)", remotePos.spineIndex, remotePos.pageNumber,
@@ -395,7 +392,7 @@ void EpubReaderActivity::serviceAutoSync() {
     if (!lock.ownsLock()) {
       return;
     }
-    if (epub == nullptr || section == nullptr) {
+    if (epub == nullptr || section == nullptr || savedPlaceAwaited()) {
       return;
     }
     spine = currentSpineIndex;
@@ -423,6 +420,7 @@ void EpubReaderActivity::releaseAutoSyncSlot() {
 // epub reads here are already covered.
 void EpubReaderActivity::maybeAutoPushOnSleep() {
   if (epub && !epub->hasSyncPositions()) return;  // a TXT is never synced
+  if (savedPlaceAwaited()) return;                // the page shown is not where the reader left off
   const SyncPlace place = placeForSync();
   if (epub != nullptr && section != nullptr) {
     AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, place.page);

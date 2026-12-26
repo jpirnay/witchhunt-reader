@@ -43,8 +43,7 @@ struct MenuResult {
 };
 
 struct ChapterResult {
-  int spineIndex = 0;
-  std::optional<int> tocIndex;
+  int tocIndex = 0;
 };
 
 struct PercentResult {
@@ -57,17 +56,6 @@ struct PrintedPageResult {
 
 struct PageResult {
   uint32_t page = 0;
-};
-
-struct SyncResult {
-  int spineIndex = 0;
-  int page = 0;                    // estimated page (fallback)
-  uint16_t paragraphIndex = 0;     // 1-based <p> index from XPath
-  bool hasParagraphIndex = false;  // true when paragraphIndex is available
-  uint16_t listItemIndex = 0;      // running <li> count when XPath ends in /li[N]
-  bool hasListItemIndex = false;   // true when listItemIndex is available
-  uint32_t visibleOffset = 0;
-  bool hasVisibleOffset = false;  // content offset in the spine (exact page via the section LUT)
 };
 
 enum class NetworkMode;
@@ -171,7 +159,7 @@ struct ReadingProfileResult {
 
 using ResultVariant =
     std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, PageResult,
-                 SyncResult, NetworkModeResult, FootnoteResult, FilePathResult, StarredPageResult, PrintedPageResult,
+                 NetworkModeResult, FootnoteResult, FilePathResult, StarredPageResult, PrintedPageResult,
                  DictionaryDefinitionResult, ConfirmResult, ReaderBarsResult, BookSearchResult, WordSearchResult,
                  DictionarySuggestionResult, ReadingProfileResult>;
 

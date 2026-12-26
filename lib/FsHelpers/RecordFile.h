@@ -23,4 +23,17 @@ namespace RecordFile {
 // the longer of the two: a format saved this way must read a record cut to a length it is ever saved at.
 bool write(const char* moduleName, const std::string& path, const uint8_t* record, size_t size);
 
+enum class Read : uint8_t {
+  Whole,   // `record` holds the first `size` bytes of it: all of them, or `capacity`
+  None,    // there is no such file, or it is empty
+  Unread,  // it is there, or may be, and the card gave an error, which is logged: no reason to start it anew
+};
+
+// Reads the record, a second time when the first one fails.
+Read read(const char* moduleName, const std::string& path, uint8_t* record, size_t capacity, size_t& size);
+
+// Moves a file that cannot be read out of the way, to <path>.unread, or, where earlier ones are there, .unread2 or
+// .unread3. Past those it is removed. False when the card failed: the file is still there then.
+bool setAside(const char* moduleName, const std::string& path);
+
 }  // namespace RecordFile
