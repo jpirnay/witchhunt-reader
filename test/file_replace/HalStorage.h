@@ -1,6 +1,6 @@
 #pragma once
-// In-memory card for FileReplaceTest, BookmarksTest and FontInstallerTest. Shadows test/shims/HalStorage.h, whose
-// exists() is always false. Names compare without regard to case, as on FAT, so one file can be named two ways; a
+// In-memory card for FileReplaceTest, BookmarksTest, FontInstallerTest and others. Shadows test/shims/HalStorage.h,
+// whose exists() is always false. Names compare without regard to case, as on FAT, so one file can be named two ways; a
 // rename onto a taken name fails, as SdFat's does (it creates the new entry with O_EXCL); and any
 // rename or remove can be made to fail.
 
@@ -46,6 +46,7 @@ class HalFile {
   }
   int available() const { return data_ == nullptr ? 0 : static_cast<int>(data_->size() - position_); }
   size_t fileSize() const { return data_ == nullptr ? 0 : data_->size(); }
+  size_t position() const { return position_; }
   bool seekSet(const size_t position) {
     if (data_ == nullptr || position > data_->size()) return false;
     position_ = position;
@@ -169,6 +170,14 @@ class HalStorage {
     for (auto inside = entries.lower_bound(prefix); inside != entries.end() && inside->first.rfind(prefix, 0) == 0;) {
       inside = entries.erase(inside);
     }
+    return true;
+  }
+  // Whole, or not at all.
+  bool copyFile(const char*, const std::string& from, const char* to) {
+    const auto it = entries.find(key(from));
+    if (it == entries.end() || it->second.folder || failOpen.count(key(from)) != 0) return false;
+    if (writeBudget >= 0 && it->second.content.size() > static_cast<size_t>(writeBudget)) return false;
+    put(to, std::string(it->second.content));
     return true;
   }
   uint64_t sdFreeBytes() const { return freeBytes; }

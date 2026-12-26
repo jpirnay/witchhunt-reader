@@ -13,6 +13,7 @@
 #include "OpdsServerStore.h"
 #include "network/HttpDownloader.h"
 #include "network/LcpClient.h"
+#include "util/OpdsEntryList.h"
 #include "util/OpdsLoan.h"
 
 /**
@@ -53,7 +54,7 @@ class OpdsBookBrowserActivity final : public Activity {
 
  private:
   BrowserState state = BrowserState::LOADING;
-  std::vector<uint32_t> entryOffsets;
+  OpdsEntryList entries;  // the page on screen
   std::vector<std::string> navigationHistory;
   std::string currentPath;
   std::string searchTemplate;
@@ -80,7 +81,6 @@ class OpdsBookBrowserActivity final : public Activity {
   std::string initialQuery_;
   bool initialSearchReady() const { return !initialQuery_.empty() && !searchTemplate.empty(); }
 
-  OpdsEntry getEntry(size_t index) const;
   void drawFormatNotice() const;
   // The TLS policy of every request to this catalog (see the definition).
   crosspoint::TlsPolicy catalogTlsPolicy() const;

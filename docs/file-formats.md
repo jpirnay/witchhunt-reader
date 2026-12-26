@@ -48,11 +48,11 @@ truncates the file in place.
 | `lang/<code>.cplang` | Font Manager, web font page, copied by hand, or the conversion of a 2.40 or 2.41RC slot | `langpack::FORMAT_VERSION` (1) | One UI language's strings, magic `CPLG`, `<code>` the language's code in lower case (`de`). Strings by the FNV-1a of their key's name, so one file serves every firmware from 2.41 on. See [i18n.md](i18n.md#how-the-strings-reach-the-screen) |
 | `lang/strings.bin` | `langcard::CardStrings` (`CardStringsFile`) | `langcard::FORMAT_VERSION` (1) | Unpacked active UI language strings for card mode (when flash has no room for the language slot), magic `CPLS`, read on demand into a 1 KB-chunk arena |
 | `fontprev/*.fpv` | `FontPreviewCache::store` | `FORMAT_VERSION` (2) | Rendered font previews, magic `CPFP` |
-| `opds_<hash>_disc.json` | `saveOpdsDiscovery` | `"v"` (`OPDS_DISCOVERY_VERSION`, 2) | An OPDS server's navigation entries and search template; `<hash>` is FNV-1a of the server's URL. Version 2: a template from an OpenSearch description is its Atom one |
+| `opds_<hash>_disc.bin` | `OpdsRootPage::keep` (`src/util/OpdsEntryList.h`) | `kVersion` (3) in `src/util/OpdsEntryList.cpp` | An OPDS server's root page: its entries, where each starts, and the search template; `<hash>` is FNV-1a of the server's URL. The same file as `/.tmp_opds_cache.dat` below, copied whole. Kept only for a root without books. Earlier firmware kept its folders alone, in `opds_<hash>_disc.json`: that one goes when the new one is written |
 | `epub_<hash>/`, `xtc_<hash>/`, `txt_<hash>/` | | | One per book: next table |
 
 The JSON files above but `state.json` (`settings.json`, the four credential stores including `lcp.json`, `autosync.json`, both weather
-files, `opds_<hash>_disc.json`) go through `JsonFile::save()` (`lib/Serialization/JsonFile.h`): written whole or not
+files) go through `JsonFile::save()` (`lib/Serialization/JsonFile.h`): written whole or not
 at all. A document that ran out of memory as it was built, or a text shorter than `measureJson()` says (ArduinoJson's
 String writer stops appending, without an error, when the String cannot grow), is refused and logged, and the file on
 the card stays as it was. The old file waits as `<file>.bak` while the new one moves in, so a save cut short between
@@ -146,7 +146,7 @@ alone for a change on the Layout tab, `Section::setPagePreview()`), `footnotes.b
 |---|---|---|
 | `/fonts_families.bin` | Font Manager | The family list, parked during a download: [below](#fonts_familiesbin) |
 | `/fonts_manifest.tmp`, `/fonts_manifest_web.tmp` | Font Manager, web UI | The downloaded font manifest; removed once parsed |
-| `/.tmp_opds_cache.dat`, `/.tmp_opds_cover.*` | `OpdsBookBrowserActivity` | The OPDS browser's entries and the cover being shown; removed when it closes, and the cover files also when it opens (a power cut or a crash leaves them) |
+| `/.tmp_opds_cache.dat`, `/.tmp_opds_cover.*` | `OpdsEntryList`, `OpdsBookBrowserActivity` | The entries of the OPDS page on screen (layout in `src/util/OpdsEntryList.cpp`; `/.tmp_opds_cache.idx` beside it while the page arrives) and the cover being shown; removed when the browser closes, and when it opens (a power cut or a crash leaves them) |
 | `/sleep.bmp` | `BmpViewerActivity` | An image set as the sleep screen. A rendered one goes through `/sleep.bmp.tmp`, the old file kept as `/sleep.bmp.bak` until the swap is done |
 | `/sleep/weather.bmp` | `WeatherActivity` | The last fetched forecast as a custom sleep image, the panel's pixels in portrait as `ScreenshotUtil` writes them. Goes through `/sleep/weather.bmp.tmp` and `FileReplace` |
 | `.<image>.png.f<filter>.pxc` beside a sleep PNG | `SleepActivity` | The PNG's dithered pixels under one sleep filter: the `.pxc` layout of the book caches above, then a 12-byte stamp of the PNG it was decoded from (`SPS3`, `u32` size, `u16` FAT modify date, `u16` time; `SleepPixelCacheStamp.h`). A cache with no stamp, with another file's, or with an earlier version's is deleted and the PNG decoded again |
