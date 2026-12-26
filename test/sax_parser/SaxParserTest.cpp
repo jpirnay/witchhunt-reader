@@ -266,6 +266,20 @@ TEST(SaxParser, AnEntityInAnAttributeIsPartOfItsValue) {
   }
 }
 
+// A value is kept up to some length. One with entities is cut where the same value with the characters themselves is,
+// and what stands behind it is not lost.
+TEST(SaxParser, AnEntityAtTheCutOfALongValueIsCutLikeItsCharacter) {
+  for (const size_t limit : {383, 2295}) {
+    for (size_t before = limit - 8; before <= limit + 2; ++before) {
+      const std::string start = "<a title=\"" + std::string(before, 't');
+      const std::string end = "\" href=\"n.html\" id=\"i\">x</a>";
+      const std::string twin = lineOf(start + "\xC3\xA9\xE2\x80\xA6&amp;foo;&amp;\xE4\xB8\xAD" + end, true);
+      EXPECT_EQ(lineOf(start + "&eacute;&hellip;&foo;&&#x4E2D;" + end, true), twin) << before;
+      EXPECT_NE(twin.find(" href=[n.html] id=[i]>x</a>"), std::string::npos) << before;
+    }
+  }
+}
+
 TEST(SaxParser, AnEntityNobodyKnowsStaysAsItIsWritten) {
   EXPECT_EQ(lineOf("<p><a title=\"&foo;\" href=\"h\">t</a>&foo;</p>", true),
             "<p><a title=[&foo;] href=[h]>t</a>{&foo;}</p>");
