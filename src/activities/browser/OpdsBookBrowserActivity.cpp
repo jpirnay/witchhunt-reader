@@ -2,6 +2,9 @@
 
 #include <ArduinoJson.h>
 #include <BookKey.h>
+#include <Epub.h>
+#include <FileReplace.h>
+#include <FreePath.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -969,6 +972,20 @@ void OpdsBookBrowserActivity::chooseBookFormat(const OpdsEntry& book) {
   requestUpdate();
 }
 
+namespace {
+
+// Whether the book just saved at `path` may take the place of the file at `wanted`, whose name it was to get. A newer
+// copy of a book does, and goes on where the old one was left (BookCacheReset.h), and so does a loan borrowed again.
+// Two books can want one name all the same: the volumes of an edition whose names are cut to the same 100 bytes, or two
+// called "Poems" where the name is the title alone. A loan ends, so it never takes the place of a book that is owned.
+bool replacesOlderCopy(const std::string& path, const std::string& wanted, const bool loan) {
+  size_t licenseBytes = 0;
+  if (loan && !Epub(wanted, "").getItemSize("META-INF/license.lcpl", &licenseBytes)) return false;
+  return Epub::isSameBook(path, wanted);
+}
+
+}  // namespace
+
 // Downloads the selected book's acquisition link and saves it to the SD card.
 void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcquisitionLink& acquisition) {
   const bool loan = acquisition.formatKey == "lcp";
@@ -1001,12 +1018,21 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   // downloadToFile() needs a std::string, and titles are unbounded (a fixed
   // char[] would truncate). Cold path (a multi-second download follows), so one
   // reserve'd, in-place-appended owning string is the right call.
-  std::string filename;
-  filename.reserve(96);
-  if (haveFolder) filename += folder;
-  filename += '/';
-  filename += opdsBookFilename(book.author, book.title, static_cast<OpdsFilenameFormat>(SETTINGS.opdsFilenameFormat),
-                               acquisition.fileExtension);
+  std::string wantedName;
+  wantedName.reserve(96);
+  if (haveFolder) wantedName += folder;
+  wantedName += '/';
+  wantedName += opdsBookFilename(book.author, book.title, static_cast<OpdsFilenameFormat>(SETTINGS.opdsFilenameFormat),
+                                 acquisition.fileExtension);
+  // Beside a file of that name first: only the book itself tells whether it is the same one.
+  std::string filename = FreePath::of(wantedName);
+  if (filename.empty()) {
+    LOG_ERR("OPDS", "No free name for %s", wantedName.c_str());
+    state = BrowserState::ERROR;
+    errorMessage = tr(STR_DOWNLOAD_FAILED);
+    requestUpdate();
+    return;
+  }
   LOG_DBG("OPDS", "Downloading: %s -> %s", downloadUrl.c_str(), filename.c_str());
 
   HttpDownloader::DownloadError result;
@@ -1036,17 +1062,25 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
     }
     downloadedFile.close();
 
+    if (filename != wantedName && replacesOlderCopy(filename, wantedName, loan) &&
+        FileReplace::replace(filename.c_str(), wantedName.c_str())) {
+      filename = wantedName;
+    }
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
     if (loan) {
+      // The key of an earlier loan of this book opens nothing of the new file.
+      const std::string oldKey = bookkey::keyPath(filename);
+      if (Storage.exists(oldKey.c_str())) Storage.remove(oldKey.c_str());
+      pendingLoan.bookPath = filename;
       // Its cover once it is unlocked: a loan the service cannot open is deleted again.
       pendingLoan.imageHref = book.imageHref;
     } else if (acquisition.mimeType == "application/epub+zip") {
       downloadCoverSidecar(book.imageHref, filename);
     }
-    // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. The
-    // shared helper clears every format's cache folder.
-    clearBookCacheIfNeeded(filename, BookCache::Keep::ReadingState);
+    // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. What is
+    // kept for a name that was free is of a file that is gone. The shared helper clears every format's cache folder.
+    clearBookCacheIfNeeded(filename, filename == wantedName ? BookCache::Keep::ReadingState : BookCache::Keep::Nothing);
     if (loan) {
       unlockLoan();
       return;
@@ -1176,14 +1210,10 @@ HttpDownloader::DownloadError OpdsBookBrowserActivity::fulfilLoan(const std::str
     Storage.remove(bookPath.c_str());
     return HttpDownloader::HTTP_ERROR;
   }
-  // The key of an earlier loan of this book opens nothing of the new file.
-  const std::string oldKey = bookkey::keyPath(bookPath);
-  if (Storage.exists(oldKey.c_str())) Storage.remove(oldKey.c_str());
 
   pendingLoan.license = std::move(license);
   pendingLoan.provider = std::move(parsed.provider);
   pendingLoan.hint = std::move(parsed.hint);
-  pendingLoan.bookPath = bookPath;
   return HttpDownloader::OK;
 }
 

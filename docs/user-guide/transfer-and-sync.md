@@ -103,7 +103,7 @@ Full credit to CidVonHighwind for the original protocol and tooling. While a tra
 
 ## OPDS Catalogs
 
-Once at least one OPDS server is set up, **File Transfer** lists **OPDS Browser**. It connects to Wi-Fi by itself and opens the catalog; with more than one server, you pick the server first. Books you download are saved to the **Download folder** chosen under **Settings → System → OPDS Servers** (the card's root unless you change it).
+Once at least one OPDS server is set up, **File Transfer** lists **OPDS Browser**. It connects to Wi-Fi by itself and opens the catalog; with more than one server, you pick the server first. Books you download are saved to the **Download folder** chosen under **Settings → System → OPDS Servers** (the card's root unless you change it). If a file of that name is already there, a newer copy of the same book takes its place and opens where you left off. Another book is saved beside it, as "Name (1).epub".
 
 The browser reads both kinds of catalog: OPDS 1 (Atom feeds, such as Calibre's) and OPDS 2 (JSON feeds). It tells them apart by itself, so whichever address a server gives works.
 
