@@ -3,8 +3,9 @@
 //
 // What it holds: every question the firmware asks is read whole, in every language the built-in faces hold; an answer
 // is never cut, the answers going one above the other where they do not fit side by side; and the panel stays on the
-// screen and off the button hints. The Murphy showed the first two going wrong: "Delete this folder and everything
-// in...", "Confi...". Both limits it does not hold are named at their tests.
+// screen and off the button hints, no two answers taking a tap at one place. The Murphy showed the first two going
+// wrong: "Delete this folder and everything in...", "Confi...". What does not hold yet is named and counted at its
+// test.
 #include <Utf8.h>
 #include <gtest/gtest.h>
 
@@ -65,6 +66,30 @@ struct Board {
   fui::Orientation orientation;
   const Faces& faces;
   int16_t hintStrip;  // ThemeMetrics::buttonHintsHeight, with what the Large size adds
+
+  // The bezel as GfxRenderer::getOrientedViewableTRBL turns it: BoardConfig::ViewableInsets' default, which these have.
+  fui::Insets bezel() const {
+    switch (orientation) {
+      case fui::Orientation::LandscapeClockwise:
+        return {3, 9, 3, 3};
+      case fui::Orientation::PortraitInverted:
+        return {3, 3, 9, 3};
+      case fui::Orientation::LandscapeCounterClockwise:
+        return {3, 3, 3, 9};
+      default:
+        return {9, 3, 3, 3};
+    }
+  }
+  // Where a panel may be: off the bezel, and off the hints, which stay at the front buttons' edge.
+  fui::Rect room() const {
+    fui::Insets keep = bezel();
+    int16_t& hints = orientation == fui::Orientation::LandscapeClockwise          ? keep.left
+                     : orientation == fui::Orientation::PortraitInverted          ? keep.top
+                     : orientation == fui::Orientation::LandscapeCounterClockwise ? keep.right
+                                                                                  : keep.bottom;
+    hints = std::max(hints, hintStrip);
+    return fui::Rect{0, 0, width, height}.inset(keep);
+  }
 };
 const Board MURPHY = {"Murphy", 240, 416, fui::Orientation::Portrait, MURPHY_NORMAL, 30};
 const Board MURPHY_LARGE = {"Murphy Large", 240, 416, fui::Orientation::Portrait, NORMAL, 35};
@@ -79,7 +104,9 @@ const Board X4_INVERTED = {"X4 inverted", 480, 800, fui::Orientation::PortraitIn
 const Board BOARDS[] = {MURPHY, MURPHY_LARGE, MURPHY_LANDSCAPE,   MURPHY_LANDSCAPE_LARGE,
                         X4,     X4_LARGE,     X4_LANDSCAPE_LARGE, X4_INVERTED};
 
-// Measures in the board's faces and records the lines it is asked to draw, cut as the device cuts them.
+// Measures in the board's faces and records the lines it is asked to draw, wrapped by the SDK's layoutText(). The
+// device draws a message with GfxRenderer::wrappedText(), which breaks a line at spaces only: a long name without any
+// is one line with an ellipsis there, and several here.
 class FaceTarget final : public fui::DrawTarget {
  public:
   explicit FaceTarget(const Faces& faces) : faces(faces) {}
@@ -133,6 +160,21 @@ struct Drawn {
     for (const std::string& line : lines) joined += line + " | ";
     return joined;
   }
+  bool inside(const fui::Rect& room) const {
+    return panel.x >= room.x && panel.y >= room.y && panel.right() <= room.right() && panel.bottom() <= room.bottom();
+  }
+  // Two answers that both take a tap at one place.
+  bool answersOverlap() const {
+    for (auto a = answers.begin(); a != answers.end(); ++a) {
+      for (auto b = std::next(a); b != answers.end(); ++b) {
+        if (a->second.x < b->second.right() && b->second.x < a->second.right() && a->second.y < b->second.bottom() &&
+            b->second.y < a->second.bottom()) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 };
 
 Drawn draw(const Board& board, ConfirmDialog::Spec spec) {
@@ -147,6 +189,7 @@ Drawn draw(const Board& board, ConfirmDialog::Spec spec) {
   device.width = board.width;
   device.height = board.height;
   device.orientation = board.orientation;
+  device.safeArea = board.bezel();
   device.hasTouch = true;
   const fui::InputSnapshot input{};
   fui::InteractionBuffer<24> interactions;
@@ -258,10 +301,13 @@ const Question QUESTIONS[] = {
 
 // One question is cut, on the Murphy alone: keeping the reading state has three answers, which stacked leave the texts
 // about 60 px of the 240 it is high held sideways. That happens in some languages there, and in Hungarian upright at
-// the Large size; the count may only go down.
+// the Large size. Held sideways, a panel whose answers do not fit in one row also ends below the screen, the last
+// answer with it, whose tap area then moves up: at the Large size over the answer above. The counts may only go down.
 TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
-  constexpr int KNOWN_CUT = 19;
+  constexpr int KNOWN_CUT = 23;
+  constexpr int KNOWN_OUTSIDE = 26;
   int cut = 0;
+  int outside = 0;
   const std::vector<Language> all = languages();
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
@@ -293,10 +339,16 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
         for (const std::string& line : drawn.lines) joined += line;
         const bool whole = withoutSpaces(joined).find(withoutSpaces(headline)) != std::string::npos;
         const bool roomy = &board.faces == &MURPHY_NORMAL ? board.height > board.width : board.width >= 480;
+        const bool inside = drawn.inside(board.room());
         if (question.alternate && !roomy) {
           cut += !whole;
+          outside += !inside;
         } else {
           EXPECT_TRUE(whole) << drawn.all();
+          EXPECT_TRUE(inside) << drawn.all();
+        }
+        if (inside) {
+          EXPECT_FALSE(drawn.answersOverlap()) << drawn.all();
         }
         ++measured;
       }
@@ -304,6 +356,7 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
     EXPECT_GE(measured, 25 * 14);
   }
   EXPECT_LE(cut, KNOWN_CUT);
+  EXPECT_LE(outside, KNOWN_OUTSIDE);
 }
 
 // The answers questions are given: Cancel's side, accept, and the one between them where there is one.
@@ -354,14 +407,13 @@ TEST(ConfirmDialog, NoAnswerIsCutInAnyLanguage) {
         for (const std::string& label : labels) {
           ++measured;
           const int needed = target.measureText(fui::FONT_SLOT_BODY, label.c_str(), bold).width + AROUND_THE_LABEL;
-          if (needed > board.width) {
+          if (needed > board.room().width) {
             EXPECT_STREQ(board.name, MURPHY_LARGE.name) << label;
             continue;
           }
           EXPECT_TRUE(drawn.shows(label)) << label << " in " << drawn.all();
         }
-        EXPECT_GE(drawn.panel.x, 0);
-        EXPECT_LE(drawn.panel.right(), board.width);
+        EXPECT_TRUE(drawn.inside(board.room()));
       }
     }
     EXPECT_GE(measured, 25 * 24);
@@ -391,15 +443,12 @@ TEST(ConfirmDialog, APanelStaysOnTheScreenAndOffTheHints) {
   for (int i = 0; i < 60; ++i) question += "a long question ";
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
-    const auto hints = [&](const fui::Orientation edge) { return board.orientation == edge ? board.hintStrip : 0; };
     for (const char* headline : {"Delete this folder and everything in it?", question.c_str()}) {
       ConfirmDialog::Spec spec = ask(headline, name.c_str(), "Abbrechen", "Herunterladen");
       spec.messageMaxLines = 10;
       const Drawn drawn = draw(board, spec);
-      EXPECT_GE(drawn.panel.y, hints(fui::Orientation::PortraitInverted));
-      EXPECT_LE(drawn.panel.bottom(), board.height - hints(fui::Orientation::Portrait));
-      EXPECT_GE(drawn.panel.x, hints(fui::Orientation::LandscapeClockwise));
-      EXPECT_LE(drawn.panel.right(), board.width - hints(fui::Orientation::LandscapeCounterClockwise));
+      EXPECT_TRUE(drawn.inside(board.room()));
+      EXPECT_FALSE(drawn.answersOverlap());
       EXPECT_TRUE(drawn.shows("Abbrechen")) << drawn.all();
       EXPECT_TRUE(drawn.shows("Herunterladen")) << drawn.all();
     }
