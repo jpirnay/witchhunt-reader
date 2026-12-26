@@ -241,7 +241,7 @@ struct Metadata {
     String textReferenceHref [[comment("Path to guided first text reference")]];
     String series [[comment("Series name")]];
     String seriesIndex [[comment("Series index/position")]];
-    String description [[comment("Book description / blurb")]];
+    String description [[comment("Book description / blurb as plain text: up to 1,000 letters, then an ellipsis")]];
     u8 pageProgression [[comment("Spine page-progression-direction: 0 default, 1 ltr, 2 rtl (v18)")]];
 } [[comment("Book metadata information")]];
 

@@ -27,6 +27,8 @@ class BookMetadataCache {
     std::string textReferenceHref;
     std::string series;
     std::string seriesIndex;
+    // Of a fresh OPF parse only: load() leaves it on the card (readDescription()), for one screen shows it and the book
+    // is open for hours.
     std::string description;
     PageProgression pageProgression = PageProgression::Default;  // the spine's page-progression-direction (v18)
     // Not stored in book.bin: its version would have to go up and every book be cached again. Set by
@@ -74,6 +76,7 @@ class BookMetadataCache {
  private:
   std::string cachePath;
   uint32_t lutOffset;
+  uint32_t descriptionAt_ = 0;  // in book.bin; 0 until load()
   uint16_t spineCount;
   uint16_t tocCount;
   bool tocReliable;
@@ -237,6 +240,8 @@ class BookMetadataCache {
 
   // Reading phase (read mode)
   bool load();
+  // The book's description, from the card; empty when it has none or cannot be read. After load().
+  std::string readDescription() const;
   SpineEntry getSpineEntry(int index);
   // The first spine item, in spine order, whose href is `target`; failing that, the first whose href
   // is `alternate` (when given); with `byFilename`, failing both, the first that names the same file

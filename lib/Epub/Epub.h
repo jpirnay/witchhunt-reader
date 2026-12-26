@@ -350,7 +350,8 @@ class Epub {
   PageProgression pageProgression() const;
   const std::string& getSeries() const;
   const std::string& getSeriesIndex() const;
-  const std::string& getDescription() const;
+  // Read from the card at each call: the open book does not hold it. A metadata sidecar's stands before the book's own.
+  std::string getDescription() const;
   // ISBN and Amazon ASIN, like the primary author not kept in book.bin: set by a fresh OPF parse
   // (loadForMetadata past book.bin) and by the metadata sidecar. Empty when the book gives none.
   const std::string& getIsbn() const;

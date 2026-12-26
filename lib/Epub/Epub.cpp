@@ -244,7 +244,7 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCac
   bookMetadata.coverItemHref = opfParser.coverItemHref;
   bookMetadata.series = opfParser.series;
   bookMetadata.seriesIndex = opfParser.seriesIndex;
-  bookMetadata.description = opfParser.description;
+  bookMetadata.description = std::move(opfParser.description);
   bookMetadata.primaryAuthor = opfParser.primaryAuthor;
   bookMetadata.authorSort = opfParser.authorSort;
   bookMetadata.isbn = opfParser.isbn;
@@ -1125,6 +1125,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
           // but are still referenced by HTML files - discover and parse them too
           discoverCssFilesFromZip();
         }
+        std::string().swap(bookMetadataCache->coreMetadata.description);  // read here for the stylesheets alone
         if (sheetsKnown) {
           parseCssFiles();
           // Invalidate section caches so they are rebuilt with the new CSS. Not when the stylesheets did not compile
@@ -1372,7 +1373,7 @@ void Epub::applyMetadataSidecar() const {
   if (!sidecar.language.empty()) md.language = sidecar.language;
   if (!sidecar.series.empty()) md.series = sidecar.series;
   if (!sidecar.seriesIndex.empty()) md.seriesIndex = sidecar.seriesIndex;
-  if (!sidecar.description.empty()) md.description = sidecar.description;
+  // The description is read when it is asked for (getDescription()).
   if (!sidecar.isbn.empty()) md.isbn = sidecar.isbn;
   if (!sidecar.asin.empty()) md.asin = sidecar.asin;
   LOG_DBG("EBP", "Applied metadata sidecar for %s", filepath.c_str());
@@ -1472,6 +1473,7 @@ bool Epub::loadForCover(BuildArena* scratch) {
     g_coverMemo = CoverMetadataMemo{};
     g_coverMemo.path = filepath;
     g_coverMemo.size = memoKey;
+    std::string().swap(bookMetadataCache->coreMetadata.description);  // no cover needs it
     g_coverMemo.meta = bookMetadataCache->coreMetadata;
     g_coverMemo.valid = true;
   }
@@ -1650,12 +1652,14 @@ const std::string& Epub::getSeriesIndex() const {
   return bookMetadataCache->coreMetadata.seriesIndex;
 }
 
-const std::string& Epub::getDescription() const {
-  static std::string blank;
-  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
-    return blank;
+std::string Epub::getDescription() const {
+  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  MetadataSidecarFields sidecar;
+  if (MetadataSidecar::read(filepath, sidecar) == MetadataSidecar::Result::Read && !sidecar.description.empty()) {
+    return std::move(sidecar.description);
   }
-  return bookMetadataCache->coreMetadata.description;
+  if (!bookMetadataCache->coreMetadata.description.empty()) return bookMetadataCache->coreMetadata.description;
+  return bookMetadataCache->readDescription();
 }
 
 std::string Epub::getCoverBmpPath(bool cropped) const {

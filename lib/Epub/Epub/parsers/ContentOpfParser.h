@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../PageProgression.h"
+#include "DescriptionText.h"
 #include "Epub.h"
 #include "XmlPrefix.h"
 
@@ -143,6 +144,7 @@ class ContentOpfParser final : public Print {
   static constexpr size_t MAX_IDENTIFIER = 256;
   IdentifierScheme identifierScheme_ = IdentifierScheme::Other;
   std::string identifierText_;
+  DescriptionText descriptionText_;
   bool identifierTooLong_ = false;
   bool identifierIsUnique_ = false;
   std::string uniqueIdentifierId_;  // the package's unique-identifier attribute
@@ -182,7 +184,7 @@ class ContentOpfParser final : public Print {
   std::string authorSort;
   std::string language;                                        // the first dc:language that names one (firstLanguageIn)
   PageProgression pageProgression = PageProgression::Default;  // the spine's page-progression-direction
-  std::string description;
+  std::string description;                                     // plain text, not all of a long one (DescriptionText)
   std::string series;
   std::string seriesIndex;
   // The first dc:identifier that is an ISBN, and the first that is an Amazon ASIN, without their

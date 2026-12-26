@@ -39,6 +39,7 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ChapterPageList.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContainerParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContentOpfParser.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/DescriptionText.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/PageListSink.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/PageMapParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/TocNavParser.cpp
