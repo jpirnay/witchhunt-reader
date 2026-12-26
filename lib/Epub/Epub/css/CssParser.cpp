@@ -3259,11 +3259,9 @@ void CssBox::cascadeFrom(const CssBox& base, const uint32_t rank, uint32_t* cons
 constexpr size_t kMaxCompressedStyle = 4 + 2 + 1 + 2 + 1 + CssBox::kBytes + 2 + 11 * 5 + 2 * 4 + 4 + 1;
 
 // Canonical "which properties are set" mask: the defined bits of the first 27 properties (0-26; the extra byte below
-// flags font-family, text-emphasis and the flow properties, which have no defined bit), then the three boolean
-// VALUES of the invisibility properties in bits 27-29 and the high bit of `display` in bit 30 --
-// the uint16 of enum values below is full. (By the CssStyle invariant a defined invisibility
-// property is currently always true, so bits 27-29 mirror bits 24-26; they are carried for
-// uniformity, not information.) Bit
+// flags font-family, text-emphasis and the flow properties, which have no defined bit), then the high bit of
+// `display` in bit 30 -- the uint16 of enum values below is full. Bits 27-29 are free. The invisibility properties
+// (bits 24-26) have no value bit: by the CssStyle invariant a defined one is always true. Bit
 // order is the pool's dedup key and must stay stable within a build (the pool is rebuilt each
 // load, so it never persists to disk).
 static uint32_t packDefinedMask(const CssPropertyFlags& d) {
@@ -3280,9 +3278,6 @@ static uint32_t packDefinedMask(const CssPropertyFlags& d) {
 static size_t compressStyle(const CssStyle& s, uint8_t* out) {
   uint8_t* p = out;
   uint32_t mask = packDefinedMask(s.defined);
-  if (s.defined.colorTransparent && s.colorTransparent) mask |= 1u << 27;
-  if (s.defined.opacityZero && s.opacityZero) mask |= 1u << 28;
-  if (s.defined.visibilityHidden && s.visibilityHidden) mask |= 1u << 29;
   if (s.defined.display && (static_cast<unsigned>(s.display) & 2u)) mask |= 1u << 30;
   // Bit 31 announces a byte of values the uint16 below has no room for, written after it: an
   // explicit `inherit` of font-weight (bit 0) and of font-style (bit 1), a font-size relative to
@@ -3439,9 +3434,9 @@ static void decompressStyle(const uint8_t* in, CssStyle& out) {
   d.visibilityHidden = isDefined(26);
   d.fontFamily = (extra & 0x08) != 0 ? 1 : 0;
   d.textEmphasis = (extra & 0x20) != 0 ? 1 : 0;
-  if (d.colorTransparent) out.colorTransparent = ((mask >> 27) & 1u) != 0;
-  if (d.opacityZero) out.opacityZero = ((mask >> 28) & 1u) != 0;
-  if (d.visibilityHidden) out.visibilityHidden = ((mask >> 29) & 1u) != 0;
+  out.colorTransparent = d.colorTransparent;  // defined is true (packDefinedMask)
+  out.opacityZero = d.opacityZero;
+  out.visibilityHidden = d.visibilityHidden;
   if (d.textAlign) out.textAlign = static_cast<CssTextAlign>(enums & 7u);
   if (d.fontStyle) {
     out.fontStyle = (extra & 0x02) ? CssFontStyle::Inherit : static_cast<CssFontStyle>((enums >> 3) & 1u);
