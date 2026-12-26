@@ -29,8 +29,9 @@ constexpr size_t kRecordBytes = 4 + 8 + 1;
 // The scan stops here in a file of another encoding, which is refused each time it is opened.
 constexpr uint32_t kSampleBytes = 64 * 1024;
 static_assert(kSampleBytes % kReadBytes == 0, "the scan is asked at the end of a read");
-// For the heap of the C3 boards: BookMetadataCache::buildBookBin() keeps an entry per spine item, and aborts where that
-// does not fit. A first open of 12,000 took 40 KB of heap at its peak in a host test; an X3 has had 43 KB free there.
+// Set for the heap of the C3 boards when BookMetadataCache::buildBookBin() held an entry per spine item: a first open
+// of 12,000 took 40 KB at its peak in a host test. What it holds is the same for a book of any length now, but no
+// longer one has been tried on a reader. The text after the last one belongs to it.
 constexpr uint32_t kMaxSpines = 8000;
 
 // The scan's spines on their way to book.bin: the spine records at once, the headings into a file, as the TOC is
