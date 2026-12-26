@@ -16,9 +16,10 @@ class OpenBookkeeping {
   void owe(const std::string& path, std::string title, std::string author, std::string series);
   // Render task: a page of this book is on the panel.
   void notePageShown() { pageShown_.store(true, std::memory_order_release); }
+  bool pageShown() const { return pageShown_.load(std::memory_order_acquire); }
   // Loop task: the writes, once a page has been shown.
   void writeOnceShown() {
-    if (owed_ && pageShown_.load(std::memory_order_acquire)) write();
+    if (owed_ && pageShown()) write();
   }
   // Loop task, before the reader goes: the writes still owed.
   void writeIfOwed() {

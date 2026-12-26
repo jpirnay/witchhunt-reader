@@ -28,7 +28,8 @@
 //   'L' replies "BOOKS:", a line path|title|author for each book, then "END". The lines come as the books are found, so
 //   there is no count, and blanks may stand before a line: a reader that finds nothing for a while sends one now and
 //   then, because MicroReader's Calibre plugin takes 5 s without a byte for the end of the list (it strips the blanks).
-//   A listing ('L' or 'A') the card cut short ends with "ERR:list" instead of "END": what it lacks is not missing.
+//   A listing ('L' or 'A') the card cut short, or in which it gives an entry no name, ends with "ERR:list" instead of
+//   "END": what it lacks is not missing.
 //   A path or upload name holding a NUL or another control byte (< 0x20) is refused with "ERR:badpath" (an upload's
 //   after its <u32 dataLen>, before "READY").
 

@@ -99,6 +99,7 @@ class ReadingProfilesTest : public ::testing::Test {
     HalFile::failReadsFrom = -1;
     HalStorage::failReadOpens = false;
     EXPECT_TRUE(profiles.all().empty());
+    EXPECT_TRUE(profiles.unreadable()) << "else it looks like no profiles";
     uint8_t id = 77;
     EXPECT_EQ(profiles.add("New", someValues(), id), Change::CardError);
     EXPECT_EQ(id, 77);
@@ -134,6 +135,7 @@ TEST_F(ReadingProfilesTest, WithNoFileThereAreNoneAndTheFirstChangeMakesIt) {
   fs::remove_all("card");
   ReadingProfiles profiles = ReadingProfiles::load();
   EXPECT_TRUE(profiles.all().empty());
+  EXPECT_FALSE(profiles.unreadable());
   EXPECT_FALSE(fs::exists(kFile));
   EXPECT_EQ(addNamed(profiles, "First"), 1);
   EXPECT_TRUE(fs::exists(kFile));
@@ -324,6 +326,7 @@ TEST_F(ReadingProfilesTest, AFileTheLookupMissedIsNotWrittenOver) {
   ReadingProfiles profiles = ReadingProfiles::load();
   HalStorage::failLookups = 0;
   EXPECT_TRUE(profiles.all().empty());
+  EXPECT_TRUE(profiles.unreadable()) << "else it looks like no profiles";
   uint8_t id = 77;
   EXPECT_EQ(profiles.add("New", someValues(), id), Change::CardError);
   EXPECT_EQ(id, 77);
@@ -333,18 +336,18 @@ TEST_F(ReadingProfilesTest, AFileTheLookupMissedIsNotWrittenOver) {
   EXPECT_FALSE(fs::exists("card/profiles.bin.old"));
 }
 
-TEST_F(ReadingProfilesTest, AStaleSetAsideCopyReadForAMissedFileReplacesNothing) {
+TEST_F(ReadingProfilesTest, AStaleSetAsideCopyIsNotTakenForAMissedFile) {
   const std::string older = header(1) + record({.id = 1, .name = "older"});
   const std::string newer = header(2) + record({.id = 1, .name = "older"}) + record({.id = 2, .name = "newer"});
   writeBytes(older, "card/profiles.bin.old");
   writeBytes(newer);
   HalStorage::failLookups = 1;
   ReadingProfiles profiles = ReadingProfiles::load();
-  ASSERT_EQ(profiles.all().size(), 1u);
+  EXPECT_TRUE(profiles.all().empty());
+  EXPECT_TRUE(profiles.unreadable());
   uint8_t id = 0;
   EXPECT_EQ(profiles.add("New", someValues(), id), Change::CardError);
   EXPECT_EQ(profiles.remove(1), Change::CardError);
-  EXPECT_EQ(profiles.all().size(), 1u);
   EXPECT_EQ(readBytes(), newer);
   EXPECT_EQ(readBytes("card/profiles.bin.old"), older);
   EXPECT_FALSE(fs::exists("card/profiles.bin.tmp"));
@@ -785,7 +788,6 @@ TEST_F(ReadingProfilesTest, AFileThatWasNotReadMayNameALanguage) {
   EXPECT_TRUE(ReadingProfiles::hasLanguageDefaultFor(BookFormat::Epub));
 }
 
-// Storage.exists() says "no file" for a card that does not answer, too.
 TEST_F(ReadingProfilesTest, ACardThatDoesNotAnswerSaysNothingAboutDefaults) {
   writeBytes(header(1) + record({.id = 1, .fileType = 1}));
   ReadingProfiles::forgetDefaults();
@@ -795,12 +797,12 @@ TEST_F(ReadingProfilesTest, ACardThatDoesNotAnswerSaysNothingAboutDefaults) {
   EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
 }
 
+// As when it is copied to the card over USB meanwhile.
 TEST_F(ReadingProfilesTest, AFileThatTurnsUpAfterAllTakesBackWhatWasNoted) {
-  writeBytes(header(1) + record({.id = 1, .fileType = 1}));
   ReadingProfiles::forgetDefaults();
-  HalStorage::failLookups = 2;  // the file and its set-aside copy; their folder answers
   ReadingProfiles profiles = ReadingProfiles::load();
   EXPECT_FALSE(ReadingProfiles::neededFor(-1, BookFormat::Epub));
+  writeBytes(header(1) + record({.id = 1, .fileType = 1}));
   uint8_t id = 0;
   EXPECT_EQ(profiles.add("New", someValues(), id), Change::CardError);
   EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub));

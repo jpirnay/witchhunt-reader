@@ -103,8 +103,16 @@ Removal removeTree(const std::string& dir, const RemovedVisitor removed, void* c
     return Removal::Failed;
   }
 
+  bool entered = true;  // for the first time, not back from a subfolder
   while (true) {
-    bool descended = false;
+    // Before the files in it are touched: see HalStorage::removeDir().
+    if (entered && Storage.rmdir(path.c_str())) {
+      if (path.size() == top) return Removal::Done;
+      path.resize(path.rfind('/'));
+      entered = false;
+      continue;
+    }
+    entered = false;
     {
       HalFile folder = Storage.open(path.c_str());
       if (!folder || !folder.isDirectory()) {
@@ -124,7 +132,7 @@ Removal removeTree(const std::string& dir, const RemovedVisitor removed, void* c
         const size_t folderEnd = path.size();
         append(path, name.get());
         if (isFolder) {
-          descended = true;
+          entered = true;
           break;
         }
         if (!Storage.remove(path.c_str())) {
@@ -136,7 +144,7 @@ Removal removeTree(const std::string& dir, const RemovedVisitor removed, void* c
         if (!goOn) return Removal::More;
       }
     }  // closed before it is removed
-    if (descended) continue;
+    if (entered) continue;
     if (!Storage.rmdir(path.c_str())) {
       LOG_ERR("FWK", "Cannot remove the folder %s", path.c_str());
       return Removal::Failed;

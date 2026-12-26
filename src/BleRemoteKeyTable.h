@@ -33,6 +33,9 @@ struct LearnedKey {
 
 struct KeyTable {
   LearnedKey slots[kSlotCount] = {};
+  // The remote reports presses and never a release (BleKeyboardHost::reportsPressesOnly()): told to the SDK at the next
+  // link, so the first press ends like the others. Seen, not taught: BleRadio.cpp keeps it, any() leaves it out.
+  bool pressesOnly = false;
 
   [[nodiscard]] bool learned(const Slot slot) const { return slots[static_cast<uint8_t>(slot)].code != 0; }
   [[nodiscard]] const LearnedKey& at(const Slot slot) const { return slots[static_cast<uint8_t>(slot)]; }

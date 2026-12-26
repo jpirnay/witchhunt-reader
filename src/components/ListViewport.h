@@ -2,7 +2,8 @@
 
 #include <FreeInkUI.h>
 
-// Which rows of a list are on the screen: ListNav::syncToProps(), corrected by what the last frame measured.
+// Which rows of a list are on the screen: ListNav::syncToProps(), corrected by what the last frame measured. Render
+// task, or under the RenderLock.
 namespace ListViewport {
 
 inline void sync(freeink::ui::ListNav& nav, const freeink::ui::Rect& body, const int count,
@@ -25,6 +26,33 @@ inline void sync(freeink::ui::ListNav& nav, const freeink::ui::Rect& body, const
   // And the selection stays on the screen, whatever drew the list again: a changed setting whose
   // value moves below its label makes its row a line taller, and pushed itself off the foot.
   nav.followPending = true;
+}
+
+// A page turned back on `nav`: the row above the page it left, which the new page has to reach.
+struct PageBack {
+  const freeink::ui::ListNav* nav = nullptr;
+  int lastRow = -1;
+};
+
+// Whether the list just drawn has to be drawn again, further down: its selection is not on the page, or a page turned
+// back does not reach the one it came from. `selectable(row)`: not a heading.
+template <typename Selectable>
+bool moved(freeink::ui::ListNav& nav, PageBack& back, const Selectable& selectable) {
+  if (nav.consumeRebuildNeeded()) return true;
+  const int missing = back.nav == &nav ? back.lastRow - (nav.top + nav.drawnRows - 1) : 0;
+  if (missing <= 0) {
+    back = {};
+    return false;
+  }
+  nav.top += missing;
+  // The selection keeps its row, or is the first of the page that has left it behind.
+  int selected = nav.selected.load();
+  if (selected < nav.top) {
+    int row = nav.top;
+    while (row < back.lastRow && !selectable(row)) ++row;
+    nav.selected.compare_exchange_strong(selected, row);
+  }
+  return true;
 }
 
 }  // namespace ListViewport

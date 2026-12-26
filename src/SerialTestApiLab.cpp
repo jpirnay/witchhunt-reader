@@ -704,14 +704,16 @@ void cmdImu(std::string_view /*arg*/) {
 // CMD:BLE[:ON|:OFF|:YIELD|:KEYS]: the Bluetooth LE radio's owner (src/BleRadio.h), started, stopped or only reported.
 // ON keeps the radio up whatever the Bluetooth Remote setting says; OFF ends that, and a radio the setting wants starts
 // again. YIELD steps it aside as for a background Wi-Fi session (BleRadio::yieldForWifi). KEYS lists the keys taught to
-// the linked remote (BleRemoteKeyTable.h), each as its raw code and the key the SDK read from it, 0 for none.
+// the linked remote (BleRemoteKeyTable.h), each as its raw code and the key the SDK read from it, 0 for none, and
+// whether the remote is known to report presses only.
 void cmdBle(const std::string_view arg) {
   if (arg == "KEYS") {
     const BleRemoteKeys::KeyTable keys = BleRadio::taughtKeys();
     static constexpr const char* kNames[BleRemoteKeys::kSlotCount] = {"fwd",       "back",    "fwd_hold",
                                                                       "back_hold", "confirm", "back_button"};
-    char line[160];
-    int used = snprintf(line, sizeof(line), "BLE_KEYS:linked=%d", BleRadio::status().linked ? 1 : 0);
+    char line[176];
+    int used = snprintf(line, sizeof(line), "BLE_KEYS:linked=%d presses_only=%d", BleRadio::status().linked ? 1 : 0,
+                        keys.pressesOnly ? 1 : 0);
     for (uint8_t i = 0; i < BleRemoteKeys::kSlotCount && used > 0 && used < static_cast<int>(sizeof(line)); ++i) {
       used += snprintf(line + used, sizeof(line) - static_cast<size_t>(used), " %s=%06lx/%02x", kNames[i],
                        static_cast<unsigned long>(keys.slots[i].code), static_cast<unsigned>(keys.slots[i].keycode));

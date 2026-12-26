@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "BookmarkStore.h"
+#include "activities/reader/EpubProgressRecord.h"
 
 // Starred EPUB pages through a relayout, by the route KOReader sync takes. A star names its page's first text with the
 // KOReader XPath, as a push does (ChapterXPathIndexer::findXPathForVisibleOffset), and finds that text again in
@@ -26,6 +27,9 @@ namespace StarAnchoring {
 // format the count may differ, and the XPath finds the text again (parseNext(), textOffset()), which refreshes it. A
 // star with no XPath, or one that does not resolve, goes by the old count.
 std::optional<uint32_t> knownOffset(const StarAnchor& anchor);
+
+// Which of the pages of pictures before its text the star is on, if any: what the offset alone does not say.
+EpubProgressRecord::PicturePage pictureOf(const StarAnchor& anchor);
 
 // The anchor a new star on `page` of `section` gets: the section's layout, its page count once the build is done (0
 // while it runs), and where the page's text starts when the section's table says. The XPath is left to parseNext().

@@ -3,7 +3,6 @@
 #include <ArduinoJson.h>
 #include <BookKey.h>
 #include <Epub.h>
-#include <FileReplace.h>
 #include <FreePath.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -316,12 +315,9 @@ void OpdsBookBrowserActivity::onEnter() {
         LOG_DBG("OPDS", "Discovery cache hit: %zu nav entries", entryOffsets.size());
         cacheFile.flush();
         cacheFile.close();
+        if (initialSearchReady()) return;  // loop() starts it
         state = BrowserState::BROWSING;
         requestUpdate();
-        if (!initialQuery_.empty() && !searchTemplate.empty()) {
-          performSearch(std::move(initialQuery_));
-          initialQuery_.clear();
-        }
         return;  // WiFi connects lazily on first navigation
       }
       cacheFile.close();
@@ -359,6 +355,13 @@ void OpdsBookBrowserActivity::onExit() {
 
 void OpdsBookBrowserActivity::loop() {
   if (state == BrowserState::WIFI_SELECTION || state == BrowserState::SEARCH_INPUT) {
+    return;
+  }
+
+  if (initialSearchReady()) {
+    // Taken out first: the page of results names a template too, and would start the search anew.
+    const std::string query = std::exchange(initialQuery_, {});
+    performSearch(query);
     return;
   }
 
@@ -888,9 +891,6 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   searchTemplate = parser.getSearchTemplate();
   if (searchTemplate.empty() && !parser.getOsdUrl().empty()) {
     fetchOsdTemplate(UrlUtils::buildUrl(url, parser.getOsdUrl()));
-  } else if (!initialQuery_.empty() && !searchTemplate.empty()) {
-    performSearch(std::move(initialQuery_));
-    initialQuery_.clear();
   }
 
   if (isRootFeed) {
@@ -912,6 +912,8 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     entryOffsets.push_back(cacheFile.position());
     writeEntryToCache(cacheFile, nextEntry);
   }
+
+  if (initialSearchReady()) return;  // loop() starts it: from here it would run inside this page's own fetch
 
   selectorIndex = 0;
   state = entryOffsets.empty() ? BrowserState::ERROR : BrowserState::BROWSING;
@@ -1056,7 +1058,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
             static_cast<unsigned>(ESP.getMaxAllocHeap()));
     std::string olderCopy = opdsOlderCopy(filename, wantedName, loan);
     // A loan takes the earlier one's place once it is unlocked (finishLoan()).
-    const bool replaced = !loan && !olderCopy.empty() && FileReplace::replace(filename.c_str(), olderCopy.c_str());
+    const bool replaced = !loan && !olderCopy.empty() && replaceBookFile(filename, olderCopy);
     if (replaced) filename = olderCopy;
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
@@ -1277,9 +1279,14 @@ void OpdsBookBrowserActivity::finishLoan(const LcpClient::Unlock result) {
   bool opens = false;
   switch (result) {
     case LcpClient::Unlock::OK: {
+      const std::string& older = pendingLoan.file.older;
+      const std::string olderOnCard = older.empty() ? std::string() : spellingOnCard(older);
       const std::string path = keepOpdsLoan(pendingLoan.file);
       // As for any newer copy: the layout and the covers were about the old bytes, the reading place stays.
-      if (path != pendingLoan.file.path) clearBookCacheIfNeeded(pendingLoan.file.older, BookCache::Keep::ReadingState);
+      if (path != pendingLoan.file.path) {
+        bookRespelled(olderOnCard, older);
+        clearBookCacheIfNeeded(older, BookCache::Keep::ReadingState);
+      }
       opens = !path.empty();
       if (opens) {
         downloadCoverSidecar(pendingLoan.imageHref, path);
@@ -1323,10 +1330,6 @@ void OpdsBookBrowserActivity::fetchOsdTemplate(const std::string& osdUrl) {
     return;
   }
   searchTemplate = UrlUtils::buildUrl(osdUrl, templateUrl);
-  if (!initialQuery_.empty()) {
-    performSearch(std::move(initialQuery_));
-    initialQuery_.clear();
-  }
 }
 
 void OpdsBookBrowserActivity::launchSearch() {

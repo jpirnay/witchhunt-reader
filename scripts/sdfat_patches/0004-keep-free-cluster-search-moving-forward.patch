@@ -57,6 +57,11 @@ without its signatures is never written. Advisory, like the hint itself:
 a failed read or write is dropped without failing the sync, and FSInfo is
 left alone for the rest of the mount.
 
+freeChain() stops, without an error, at a cluster that is free already
+(ours, for 0009). A removal that a power cut or a refused access had ended
+between the FAT and the entry left a file whose clusters were free, and
+freeing them again failed: the file could never be removed or rewritten.
+
 ---
 --- a/src/FatLib/FatPartition.cpp
 +++ b/src/FatLib/FatPartition.cpp
@@ -68,7 +73,7 @@ left alone for the rest of the mount.
    if (m_allocSearchStart < current) {
      // Try to keep file contiguous. Start just after current cluster.
      find = current;
-@@ -40,21 +41,31 @@
+@@ -40,21 +41,31 @@ bool FatPartition::allocateCluster(Cluster_t current, Cluster_t* next) {
    }
    while (1) {
      find++;
@@ -106,7 +111,7 @@ left alone for the rest of the mount.
      uint32_t f;
      int8_t fg = fatGet(find, &f);
      if (fg < 0) {
-@@ -100,8 +111,15 @@
+@@ -100,8 +111,15 @@ bool FatPartition::allocContiguous(uint32_t count, Cluster_t* firstCluster) {
    endCluster = bgnCluster = m_allocSearchStart + 1;
  
    // search the FAT for free clusters
@@ -122,7 +127,19 @@ left alone for the rest of the mount.
        // Can't find space.
        DBG_FAIL_MACRO;
        goto fail;
-@@ -314,9 +332,6 @@
+@@ -307,6 +325,11 @@ bool FatPartition::freeChain(Cluster_t cluster) {
+       DBG_FAIL_MACRO;
+       goto fail;
+     }
++    // Free already, and so is what followed it: a removal that a power cut
++    // ended after the FAT and before the entry.
++    if (fg && next == 0) {
++      break;
++    }
+     // free cluster
+     if (!fatPut(cluster, 0)) {
+       DBG_FAIL_MACRO;
+@@ -314,9 +337,6 @@ bool FatPartition::freeChain(Cluster_t cluster) {
      }
      // Add one to count of free clusters.
      updateFreeClusterCount(1);
@@ -132,7 +149,7 @@ left alone for the rest of the mount.
      cluster = next;
    } while (fg);
  
-@@ -390,6 +405,13 @@
+@@ -390,6 +410,13 @@ fail:
    return -1;
  }
  //------------------------------------------------------------------------------
@@ -146,7 +163,7 @@ left alone for the rest of the mount.
  bool FatPartition::init(FsBlockDevice* dev, uint8_t part,
                          Sector_t startSector) {
    Cluster_t countOfClusters;
-@@ -399,8 +421,10 @@
+@@ -399,8 +426,10 @@ bool FatPartition::init(FsBlockDevice* dev, uint8_t part,
    const BpbFat32_t* bpb;
    const MbrSector_t* mbr;
    uint8_t tmp;
@@ -157,7 +174,7 @@ left alone for the rest of the mount.
    m_cache.init(dev);
  #if USE_SEPARATE_FAT_CACHE
    m_fatCache.init(dev);
-@@ -495,13 +519,72 @@
+@@ -495,13 +524,72 @@ bool FatPartition::init(FsBlockDevice* dev, uint8_t part,
    } else {
      m_rootDirStart = getLe32(bpb->fat32RootCluster);
      m_fatType = 32;

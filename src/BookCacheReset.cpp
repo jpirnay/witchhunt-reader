@@ -2,13 +2,14 @@
 
 #include <Arduino.h>
 #include <BookSession.h>
+#include <FileReplace.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <cstring>
 #include <string_view>
-#include <vector>
 
 #include "BookRelocation.h"
 
@@ -37,19 +38,24 @@ void dropThumbnailsForCover(const std::string& imagePath) {
       if (dir) dir.close();
       continue;
     }
-    std::vector<std::string> stale;
+    [[maybe_unused]] unsigned dropped = 0;
     char name[64];
+    // Removed as they are listed, as BookCache::clear() does it: no list of them, and one that stays holds up no other.
     for (FsFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
       entry.getName(name, sizeof(name));
       entry.close();
       const size_t len = strlen(name);
       const bool thumb = strncmp(name, "thumb_", 6) == 0 && len > 4 && strcmp(name + len - 4, ".bmp") == 0;
-      if (thumb || strcmp(name, "cover.bmp") == 0) stale.emplace_back(cacheDir + "/" + name);
+      if (!thumb && strcmp(name, "cover.bmp") != 0) continue;
+      const std::string file = cacheDir + "/" + name;
+      if (Storage.remove(file.c_str())) {
+        dropped++;
+      } else {
+        LOG_ERR("BCR", "Failed to remove %s", file.c_str());
+      }
     }
     dir.close();
-    for (const std::string& file : stale) Storage.remove(file.c_str());
-    LOG_DBG("BCR", "New cover for %s: dropped %u cached cover images", bookPath.c_str(),
-            static_cast<unsigned>(stale.size()));
+    LOG_DBG("BCR", "New cover for %s: dropped %u cached cover images", bookPath.c_str(), dropped);
   }
 }
 
@@ -70,6 +76,25 @@ void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep,
   } else {
     LOG_ERR("BCR", "Could not clear the cache of %s", path.c_str());
   }
+}
+
+std::string spellingOnCard(const std::string& path) {
+  HalFile file = Storage.open(path.c_str());
+  if (!file) return {};
+  const auto name = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
+  if (!name || file.getName(name.get(), FsHelpers::MAX_FILE_NAME_BYTES) == 0) return {};
+  return path.substr(0, path.rfind('/') + 1) + name.get();
+}
+
+void bookRespelled(const std::string& before, const std::string& path) {
+  if (!before.empty() && before != path) BookRelocation::bookMoved(before, path);
+}
+
+bool replaceBookFile(const std::string& fromPath, const std::string& destPath) {
+  const std::string before = spellingOnCard(destPath);
+  if (!FileReplace::replace(fromPath.c_str(), destPath.c_str())) return false;
+  bookRespelled(before, destPath);
+  return true;
 }
 
 bool removeWithBookCaches(const std::string& path, const BookCache::Removal removal) {
