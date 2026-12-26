@@ -60,9 +60,9 @@ class OpdsBookBrowserActivity final : public Activity {
   std::string searchTemplate;
   bool memoryTrimmed = false;
   bool coverAvailable = false;
-  int selectorIndex = 0;
+  std::atomic<int> selectorIndex{0};
   int selectedBookIndex = -1;
-  int formatSelectorIndex = 0;
+  std::atomic<int> formatSelectorIndex{0};
   std::vector<std::string> formatSelectionLabels;
   std::string errorMessage;
   std::string statusMessage;
@@ -139,7 +139,12 @@ class OpdsBookBrowserActivity final : public Activity {
   std::atomic<int> catalogTop{0};
   std::atomic<int> formatTop{0};
   void showBookDetail(const OpdsEntry& entry);
-  void closeFormatPicker();
+  // What render() reads changes under the RenderLock, a state together with what it draws: the render task takes turns
+  // with this one, and a frame on its way would draw from a text or a list being changed.
+  void showList();  // the page of the catalog, the format picker closed
+  void showError(const char* message);
+  // The caller asks for the frame: at once, or waiting for it.
+  void setStatus(BrowserState next, const std::string& message);
 
   // Short Left/Right on the catalog: Search where the feed offers one, Info on a book, and never a
   // step (an action that does not apply leaves its side doing nothing). The format picker keeps

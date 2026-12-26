@@ -189,7 +189,7 @@ void OpdsBookBrowserActivity::loop() {
   if (state == BrowserState::FORMAT_SELECTION) {
     if (selectedBookIndex < 0 || selectedBookIndex >= static_cast<int>(entries.size()) ||
         entries.at(selectedBookIndex).acquisitionLinks.empty()) {
-      closeFormatPicker();
+      showList();
       return;
     }
     formatList.update();
@@ -219,17 +219,13 @@ void OpdsBookBrowserActivity::loop() {
     } else if (state == BrowserState::BOOK_DETAIL) {
       if (button == MappedInputManager::Button::Back ||
           MappedInputManager::isDirection(button, MappedInputManager::Direction::Right)) {
-        state = BrowserState::BROWSING;
-        requestUpdate();
+        showList();
         return;
       }
       if (button == MappedInputManager::Button::Confirm) {
         const auto entry = entries.at(selectorIndex);
         // A book the reader cannot open keeps its detail screen under the notice.
-        if (!entry.acquisitionLinks.empty()) {
-          state = BrowserState::BROWSING;
-          requestUpdate();
-        }
+        if (!entry.acquisitionLinks.empty()) showList();
         chooseBookFormat(entry);
         return;
       }
@@ -267,19 +263,40 @@ int OpdsBookBrowserActivity::catalogRowsPerPage() const {
 }
 
 void OpdsBookBrowserActivity::showBookDetail(const OpdsEntry& entry) {
-  state = BrowserState::LOADING;
-  statusMessage = tr(STR_LOADING);
+  setStatus(BrowserState::LOADING, tr(STR_LOADING));
   requestUpdateAndWait();
   fetchCoverForEntry(entry);
   state = BrowserState::BOOK_DETAIL;
   requestUpdate();
 }
 
-void OpdsBookBrowserActivity::closeFormatPicker() {
-  state = BrowserState::BROWSING;
-  selectedBookIndex = -1;
-  formatSelectionLabels.clear();
+void OpdsBookBrowserActivity::showList() {
+  {
+    RenderLock lock(*this);
+    state = BrowserState::BROWSING;
+    selectedBookIndex = -1;
+    formatSelectionLabels.clear();
+  }
   requestUpdate();
+}
+
+void OpdsBookBrowserActivity::showError(const char* message) {
+  {
+    RenderLock lock(*this);
+    state = BrowserState::ERROR;
+    errorMessage = message;
+    selectedBookIndex = -1;
+    formatSelectionLabels.clear();
+  }
+  requestUpdate();
+}
+
+void OpdsBookBrowserActivity::setStatus(const BrowserState next, const std::string& message) {
+  RenderLock lock(*this);
+  state = next;
+  statusMessage = message;
+  downloadProgress = 0;
+  downloadTotal = 0;
 }
 
 int OpdsBookBrowserActivity::CatalogHost::listCount() const { return static_cast<int>(browser.entries.size()); }
@@ -346,7 +363,7 @@ void OpdsBookBrowserActivity::FormatHost::onListActivate(const int row, bool /*l
   browser.downloadBook(entry, entry.acquisitionLinks[row]);
 }
 
-void OpdsBookBrowserActivity::FormatHost::onListBack() { browser.closeFormatPicker(); }
+void OpdsBookBrowserActivity::FormatHost::onListBack() { browser.showList(); }
 
 void OpdsBookBrowserActivity::FormatHost::onListHome() { browser.onGoHome(); }
 
@@ -420,7 +437,8 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
     const int listTop = midY + 20;
     const int itemsPerPage = formatItemsPerPage(body);
     formatPageRows.store(itemsPerPage);
-    const int pageStartIndex = formatSelectorIndex / itemsPerPage * itemsPerPage;
+    const int selected = formatSelectorIndex;  // one for the frame: a press may move it meanwhile
+    const int pageStartIndex = selected / itemsPerPage * itemsPerPage;
     formatTop.store(pageStartIndex);
     // Format rows published for touch. This screen has TWO lists in two different states, and
     // only one is on screen at a time; the recorders are cleared at the top of each render pass,
@@ -428,14 +446,14 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
     ListTouchBand::recordUniformRows(
         body.x, body.width - 1, listTop - 2, FORMAT_ITEM_HEIGHT, pageStartIndex,
         std::min(itemsPerPage, static_cast<int>(entry.acquisitionLinks.size()) - pageStartIndex));
-    renderer.fillRect(body.x, listTop + (formatSelectorIndex - pageStartIndex) * FORMAT_ITEM_HEIGHT - 2, body.width - 1,
+    renderer.fillRect(body.x, listTop + (selected - pageStartIndex) * FORMAT_ITEM_HEIGHT - 2, body.width - 1,
                       FORMAT_ITEM_HEIGHT);
     for (int i = pageStartIndex;
          i < static_cast<int>(entry.acquisitionLinks.size()) && i < pageStartIndex + itemsPerPage; i++) {
       const char* label = i < static_cast<int>(formatSelectionLabels.size()) ? formatSelectionLabels[i].c_str() : "";
       auto item = renderer.truncatedText(UI_10_FONT_ID, label, body.width - 40);
       renderer.drawText(UI_10_FONT_ID, body.x + 20, listTop + (i - pageStartIndex) * FORMAT_ITEM_HEIGHT, item.c_str(),
-                        i != formatSelectorIndex);
+                        i != selected);
     }
 
     formatList.drawHints(renderer, tr(STR_BACK), tr(STR_DOWNLOAD));
@@ -520,8 +538,9 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
 
   // Browsing state. The selected entry's type decides the Confirm label; the Left/Right labels
   // come from the catalog's declaration (Search / Info, or the page glyph alone).
+  const int selected = selectorIndex;  // one for the frame: a press may move it meanwhile
   OpdsEntryList::Reader page(entries);
-  const bool selectedIsBook = !entries.empty() && page.at(selectorIndex).type == OpdsEntryType::BOOK;
+  const bool selectedIsBook = !entries.empty() && page.at(selected).type == OpdsEntryType::BOOK;
   catalogList.drawHints(renderer, tr(STR_BACK), selectedIsBook ? tr(STR_DOWNLOAD) : tr(STR_OPEN));
 
   if (entries.empty()) {
@@ -532,13 +551,13 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
 
   const int rowsPerPage = catalogRowsPerPage();
   catalogPageRows.store(rowsPerPage);
-  const auto pageStartIndex = selectorIndex / rowsPerPage * rowsPerPage;
+  const auto pageStartIndex = selected / rowsPerPage * rowsPerPage;
   catalogTop.store(pageStartIndex);
   // Entry rows published for touch, from the same top as the fill below, which is where the row
   // visibly is.
   ListTouchBand::recordUniformRows(body.x, body.width - 1, body.y - 2, CATALOG_ROW_HEIGHT, pageStartIndex,
                                    std::min<int>(rowsPerPage, static_cast<int>(entries.size()) - pageStartIndex));
-  renderer.fillRect(body.x, body.y + (selectorIndex % rowsPerPage) * CATALOG_ROW_HEIGHT - 2, body.width - 1,
+  renderer.fillRect(body.x, body.y + (selected % rowsPerPage) * CATALOG_ROW_HEIGHT - 2, body.width - 1,
                     CATALOG_ROW_HEIGHT);
 
   for (size_t i = pageStartIndex; i < entries.size() && i < static_cast<size_t>(pageStartIndex + rowsPerPage); i++) {
@@ -562,7 +581,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
 
     auto item = renderer.truncatedText(UI_10_FONT_ID, displayText.c_str(), body.width - 40);
     renderer.drawText(UI_10_FONT_ID, body.x + 20, body.y + (i % rowsPerPage) * CATALOG_ROW_HEIGHT, item.c_str(),
-                      i != static_cast<size_t>(selectorIndex));
+                      i != static_cast<size_t>(selected));
   }
 
   drawFormatNotice();
@@ -605,9 +624,7 @@ void OpdsBookBrowserActivity::dismissFormatNotice() {
 
 void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   if (server.url.empty()) {
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_NO_SERVER_URL);
-    requestUpdate();
+    showError(tr(STR_NO_SERVER_URL));
     return;
   }
 
@@ -628,11 +645,10 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   // Without the release key the LCP service enrols no reader, so a loan is not offered at all.
   parser.offerLoans = LcpClient::officialBuild();
 
+  // Nothing draws the list from here on: the screen is on "Loading".
   const auto fail = [this](const char* message) {
     entries.clear();
-    state = BrowserState::ERROR;
-    errorMessage = message;
-    requestUpdate();
+    showError(message);
   };
 
   if (!entries.begin()) {
@@ -695,16 +711,17 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   if (initialSearchReady()) return;  // loop() starts it: from here it would run inside this page's own fetch
   initialQuery_.clear();             // the catalog offers no search: not on a later page either, one opened by hand
 
+  if (entries.empty()) {
+    showError(tr(STR_NO_ENTRIES));
+    return;
+  }
   selectorIndex = 0;
-  state = entries.empty() ? BrowserState::ERROR : BrowserState::BROWSING;
-  if (entries.empty()) errorMessage = tr(STR_NO_ENTRIES);
-  requestUpdate();
+  showList();
 }
 
 void OpdsBookBrowserActivity::navigateToEntry(const OpdsEntry& entry) {
   navigationHistory.push_back(currentPath);
   currentPath = entry.href;
-  selectorIndex = 0;
   checkAndConnectWifi();
 }
 
@@ -714,7 +731,6 @@ void OpdsBookBrowserActivity::navigateBack() {
   } else {
     currentPath = navigationHistory.back();
     navigationHistory.pop_back();
-    selectorIndex = 0;
     checkAndConnectWifi();
   }
 }
@@ -748,10 +764,14 @@ void OpdsBookBrowserActivity::chooseBookFormat(const OpdsEntry& book) {
     return;
   }
 
-  selectedBookIndex = selectorIndex;
-  formatSelectorIndex = 0;
-  formatSelectionLabels = buildOpdsFormatSelectionLabels(book.acquisitionLinks, server.url);
-  state = BrowserState::FORMAT_SELECTION;
+  auto labels = buildOpdsFormatSelectionLabels(book.acquisitionLinks, server.url);
+  {
+    RenderLock lock(*this);
+    selectedBookIndex = selectorIndex;
+    formatSelectorIndex = 0;
+    formatSelectionLabels = std::move(labels);
+    state = BrowserState::FORMAT_SELECTION;
+  }
   requestUpdate();
 }
 
@@ -760,16 +780,11 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   const bool loan = acquisition.formatKey == "lcp";
   if (loan && !LcpClient::officialBuild()) {
     // Said before anything is fetched: the LCP service enrols no reader whose build carries no release key.
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_LCP_OFFICIAL_BUILD);
-    requestUpdate();
+    showError(tr(STR_LCP_OFFICIAL_BUILD));
     return;
   }
 
-  state = BrowserState::DOWNLOADING;
-  statusMessage = book.title;
-  downloadProgress = 0;
-  downloadTotal = 0;
+  setStatus(BrowserState::DOWNLOADING, book.title);
   requestUpdate(true);
 
   std::string downloadUrl =
@@ -797,9 +812,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   std::string filename = FreePath::of(wantedName);
   if (filename.empty()) {
     LOG_ERR("OPDS", "No free name for %s", wantedName.c_str());
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_DOWNLOAD_FAILED);
-    requestUpdate();
+    showError(tr(STR_DOWNLOAD_FAILED));
     return;
   }
   LOG_DBG("OPDS", "Downloading: %s -> %s", downloadUrl.c_str(), filename.c_str());
@@ -824,9 +837,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
         downloadedFile.close();
       }
       Storage.remove(filename.c_str());
-      state = BrowserState::ERROR;
-      errorMessage = tr(STR_DOWNLOAD_FAILED);
-      requestUpdate();
+      showError(tr(STR_DOWNLOAD_FAILED));
       return;
     }
     downloadedFile.close();
@@ -858,21 +869,11 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
       unlockLoan();
       return;
     }
-    selectedBookIndex = -1;
-    formatSelectionLabels.clear();
-    state = BrowserState::BROWSING;
-    requestUpdate();
+    showList();
   } else if (result == HttpDownloader::ABORTED) {
-    selectedBookIndex = -1;
-    formatSelectionLabels.clear();
-    state = BrowserState::BROWSING;
-    requestUpdate();
+    showList();
   } else {
-    selectedBookIndex = -1;
-    formatSelectionLabels.clear();
-    state = BrowserState::ERROR;
-    errorMessage = result == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_DOWNLOAD_FAILED);
-    requestUpdate();
+    showError(result == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_DOWNLOAD_FAILED));
   }
 }
 
@@ -1006,9 +1007,7 @@ void OpdsBookBrowserActivity::unlockLoan() {
 }
 
 LcpClient::Unlock OpdsBookBrowserActivity::requestUnlock(const std::string& userKeyHex) {
-  statusMessage = tr(STR_LCP_UNLOCKING);
-  downloadProgress = 0;
-  downloadTotal = 0;
+  setStatus(BrowserState::DOWNLOADING, tr(STR_LCP_UNLOCKING));
   requestUpdate(true);
   return LcpClient::unlock(pendingLoan.license, userKeyHex, pendingLoan.file.path);
 }
@@ -1029,10 +1028,7 @@ void OpdsBookBrowserActivity::promptLoanPassphrase(const bool retry) {
     if (result.isCancelled) {
       // Downloading it again asks again.
       dropPendingLoan(false);
-      selectedBookIndex = -1;
-      formatSelectionLabels.clear();
-      state = BrowserState::BROWSING;
-      requestUpdate();
+      showList();
       return;
     }
     const std::string userKeyHex = LcpClient::userKeyHex(std::get<KeyboardResult>(result.data).text);
@@ -1054,17 +1050,16 @@ bool OpdsBookBrowserActivity::dropPendingLoan(const bool neverOpens) {
 }
 
 void OpdsBookBrowserActivity::finishLoan(const LcpClient::Unlock result) {
-  bool opens = false;
+  const char* error = nullptr;
   switch (result) {
     case LcpClient::Unlock::OK: {
       const std::string path = keepOpdsLoan(pendingLoan.file);
       // As for any newer copy: the layout and the covers were about the old bytes, the reading place stays.
       if (path != pendingLoan.file.path) clearBookCacheIfNeeded(pendingLoan.file.older, BookCache::Keep::ReadingState);
-      opens = !path.empty();
-      if (opens) {
+      if (!path.empty()) {
         downloadCoverSidecar(pendingLoan.imageHref, path);
       } else {
-        errorMessage = tr(STR_LCP_NOT_UNLOCKED);
+        error = tr(STR_LCP_NOT_UNLOCKED);
       }
       pendingLoan = {};
       break;
@@ -1072,22 +1067,19 @@ void OpdsBookBrowserActivity::finishLoan(const LcpClient::Unlock result) {
     case LcpClient::Unlock::UNSUPPORTED_PROFILE:
       // No passphrase opens it: the book goes.
       dropPendingLoan(true);
-      errorMessage = tr(STR_LCP_UNSUPPORTED);
+      error = tr(STR_LCP_UNSUPPORTED);
       break;
     case LcpClient::Unlock::NOT_OFFICIAL_BUILD:
       dropPendingLoan(false);
-      errorMessage = tr(STR_LCP_OFFICIAL_BUILD);
+      error = tr(STR_LCP_OFFICIAL_BUILD);
       break;
     case LcpClient::Unlock::WRONG_PASSPHRASE:  // asked again before it gets here
     case LcpClient::Unlock::FAILED:
       // Beside an earlier loan nothing of this one was saved.
-      errorMessage = dropPendingLoan(false) ? tr(STR_LCP_NOT_UNLOCKED) : tr(STR_DOWNLOAD_FAILED);
+      error = dropPendingLoan(false) ? tr(STR_LCP_NOT_UNLOCKED) : tr(STR_DOWNLOAD_FAILED);
       break;
   }
-  selectedBookIndex = -1;
-  formatSelectionLabels.clear();
-  state = opens ? BrowserState::BROWSING : BrowserState::ERROR;
-  requestUpdate();
+  error ? showError(error) : showList();
 }
 
 void OpdsBookBrowserActivity::fetchOsdTemplate(const std::string& osdUrl) {
@@ -1111,12 +1103,8 @@ void OpdsBookBrowserActivity::launchSearch() {
 
   auto keyboard = std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_SEARCH));
   startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
-    state = BrowserState::BROWSING;
-    if (!result.isCancelled) {
-      performSearch(std::get<KeyboardResult>(result.data).text);
-    } else {
-      requestUpdate();
-    }
+    showList();
+    if (!result.isCancelled) performSearch(std::get<KeyboardResult>(result.data).text);
   });
 }
 
@@ -1163,8 +1151,7 @@ void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
 
 void OpdsBookBrowserActivity::performSearch(const std::string& query) {
   if (query.empty() || searchTemplate.empty()) {
-    state = BrowserState::BROWSING;
-    requestUpdate();
+    showList();
     return;
   }
 
@@ -1177,8 +1164,7 @@ void OpdsBookBrowserActivity::performSearch(const std::string& query) {
 void OpdsBookBrowserActivity::checkAndConnectWifi() {
   // Already connected? Verify connection is valid by checking IP
   if (WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0)) {
-    state = BrowserState::LOADING;
-    statusMessage = tr(STR_LOADING);
+    setStatus(BrowserState::LOADING, tr(STR_LOADING));
     requestUpdate();
     fetchFeed(currentPath);
     return;
@@ -1196,15 +1182,12 @@ void OpdsBookBrowserActivity::launchWifiSelection() {
 
 void OpdsBookBrowserActivity::onWifiSelectionComplete(const bool connected) {
   if (connected) {
-    state = BrowserState::LOADING;
-    statusMessage = tr(STR_LOADING);
+    setStatus(BrowserState::LOADING, tr(STR_LOADING));
     requestUpdate(true);
     fetchFeed(currentPath);
   } else {
     // Leave WiFi up; onExit's session end (wifi_session::end()) tears it down.
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_WIFI_CONN_FAILED);
-    requestUpdate();
+    showError(tr(STR_WIFI_CONN_FAILED));
   }
 }
 
