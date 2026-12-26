@@ -246,6 +246,8 @@ TEST_F(TocSharedPage, NextSectionPassesTheOtherEntriesForTheSameFile) {
   Section unnamed(epub, 2, renderer);
   ASSERT_TRUE(unnamed.createSectionFile(params(), {}, /*skipEviction=*/true));
   EXPECT_EQ(unnamed.tocIndexAfter(unnamed.getTocIndexForPage(0)), 4);
+  EXPECT_EQ(unnamed.tocIndexBefore(unnamed.getTocIndexForPage(0)), 0);
+  EXPECT_EQ(Section::tocIndexBefore(*epub, epub->getTocIndexForSpineIndex(2)), 0) << "the same before it is loaded";
 
   // At the book's end: one past the last entry, which the reader takes for the end of the book.
   Section last(epub, 3, renderer);

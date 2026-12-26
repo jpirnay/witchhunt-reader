@@ -3559,7 +3559,8 @@ int Section::tocIndexBefore(const int tocIndex) const {
                                      [](const TocBoundary& boundary, const int p) { return boundary.startPage < p; });
     if (it != tocBoundaries.begin()) return std::prev(it)->tocIndex;
   }
-  return epub->getTocIndexForSpineIndex(spineIndex) - 1;
+  // A file without an entry goes on with the last of the file before it, whose other entries may start with that one.
+  return tocIndexBefore(*epub, epub->getTocIndexForSpineIndex(spineIndex));
 }
 
 int Section::tocIndexBefore(const Epub& epub, const int tocIndex) {
