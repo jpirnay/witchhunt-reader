@@ -10,6 +10,7 @@
 #include <Arduino.h>
 #include <BookCache.h>
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <filesystem>
 #include <fstream>
@@ -75,6 +76,30 @@ std::string readFile(const std::string& path) {
 }
 
 }  // namespace
+
+// A firmware whose book.bin has another format (BOOK_CACHE_VERSION) indexes each book again at its first open. The
+// place, the way back from a note, the bookmarks and the book's own settings stay as they are.
+TEST(KeptReadingState, IndexingAgainForAnotherFormatKeepsWhatTheReaderMade) {
+  const auto cacheRoot = fs::temp_directory_path() / ("kept_reading_state_format_" + std::to_string(getpid()));
+  fs::remove_all(cacheRoot);
+  fs::create_directories(cacheRoot);
+  const std::string cacheDir = open(cacheRoot.string()).epub->getCachePath();
+  const std::string index = readFile(cacheDir + "/book.bin");
+  ASSERT_FALSE(index.empty());
+
+  const char* const kept[] = {"progress.bin", "linkstack.bin", "bookmarks.bin", "overrides.bin"};
+  for (const char* name : kept) std::ofstream(cacheDir + "/" + name, std::ios::binary) << "as left: " << name;
+  std::string older = index;
+  older[0] = static_cast<char>(older[0] - 1);  // the version is the first byte
+  std::ofstream(cacheDir + "/book.bin", std::ios::binary) << older;
+
+  const auto book = open(cacheRoot.string());
+  EXPECT_EQ(readFile(cacheDir + "/book.bin"), index) << "indexed again";
+  EXPECT_GT(book.section->pageCount, 0);
+  for (const char* name : kept) EXPECT_EQ(readFile(cacheDir + "/" + name), std::string("as left: ") + name);
+  std::error_code ec;  // the book still holds its book.bin open, which Windows does not remove
+  fs::remove_all(cacheRoot, ec);
+}
 
 TEST(KeptReadingState, AReopenAfterAKeptClearLandsOnTheSavedPageAndBookmark) {
   const auto cacheRoot = fs::temp_directory_path() / "kept_reading_state_test";

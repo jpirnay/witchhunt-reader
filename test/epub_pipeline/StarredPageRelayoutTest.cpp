@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -143,7 +144,8 @@ struct StarredPageRelayout : testing::TestWithParam<std::string> {
     return starred;
   }
 
-  void reopenUnderAnotherLayout(const std::vector<Starred>& starred, bool offsetsKept);
+  void reopenUnderAnotherLayout(const std::vector<Starred>& starred, bool offsetsKept,
+                                std::optional<uint32_t> staleBy = std::nullopt);
 
   // The book's stars as a version 3 file has them: no offset, the XPath alone.
   void forgetOffsets() const {
@@ -203,8 +205,10 @@ bool pageHolds(const Section& section, const uint16_t page, const uint32_t offse
 
 // The book opened again under layout B with what the file keeps: every star on the page holding its text. With the
 // offsets kept (`offsetsKept`), not one chapter is parsed for it; without them (a version 3 file, or an offset of
-// another section format) each named star's XPath is resolved once, and a star with no name keeps its page.
-void StarredPageRelayout::reopenUnderAnotherLayout(const std::vector<Starred>& starred, const bool offsetsKept) {
+// another section format) each named star's XPath is resolved once. A star with no name goes by that offset
+// (`staleBy` off from this one's), and without any offset keeps its page.
+void StarredPageRelayout::reopenUnderAnotherLayout(const std::vector<Starred>& starred, const bool offsetsKept,
+                                                   const std::optional<uint32_t> staleBy) {
   BookmarkStore store;
   store.load(epub->getCachePath());
   ASSERT_EQ(store.getAll().size(), starred.size());
@@ -223,16 +227,17 @@ void StarredPageRelayout::reopenUnderAnotherLayout(const std::vector<Starred>& s
     for (size_t i = 0; i < starred.size(); ++i) {
       if (starred[i].spine != spine) continue;
       const uint16_t page = store.getAll()[i].pageNumber;
-      if (!starred[i].named && !offsetsKept) {
+      if (!starred[i].named && !offsetsKept && !staleBy) {
         EXPECT_EQ(page, starred[i].page) << "spine " << spine << ": nothing to find it by, so its page stands";
         continue;
       }
-      EXPECT_TRUE(pageHolds(*section, page, starred[i].offset))
-          << "spine " << spine << ": the star of page " << starred[i].page << " (text at " << starred[i].offset
-          << ") is on page " << page << "/" << section->pageCount << " via " << store.getAnchors()[i].xpath;
+      const uint32_t text = starred[i].offset + (starred[i].named ? 0 : staleBy.value_or(0));
+      EXPECT_TRUE(pageHolds(*section, page, text))
+          << "spine " << spine << ": the star of page " << starred[i].page << " (text at " << text << ") is on page "
+          << page << "/" << section->pageCount << " via " << store.getAnchors()[i].xpath;
       EXPECT_EQ(store.getAnchors()[i].layout, section->layoutFingerprint());
       EXPECT_EQ(store.getAnchors()[i].pageCount, section->pageCount);
-      EXPECT_EQ(store.getAnchors()[i].offset, starred[i].offset);
+      EXPECT_EQ(store.getAnchors()[i].offset, text);
       EXPECT_EQ(store.getAnchors()[i].offsetFormat, Section::formatVersion());
     }
   }
@@ -253,8 +258,8 @@ TEST_P(StarredPageRelayout, EveryStarredPageFindsItsTextInAnotherLayoutWithoutAP
   reopenUnderAnotherLayout(starred, /*offsetsKept=*/true);
 }
 
-// An offset counted under another section format is not trusted: the XPath finds the text and the offset is counted
-// again, under this format. A star with no XPath keeps its page rather than follow such an offset.
+// An offset counted under another section format gives way: the XPath finds the text and the offset is counted again,
+// under this format. A star with no XPath has only that offset, and follows it rather than keep its page.
 TEST_P(StarredPageRelayout, AnOffsetOfAnotherSectionFormatGivesWayToTheXPath) {
   const std::vector<Starred> starred = starEveryPage();
   if (starred.empty()) GTEST_SKIP() << "no page with text";
@@ -264,7 +269,7 @@ TEST_P(StarredPageRelayout, AnOffsetOfAnotherSectionFormatGivesWayToTheXPath) {
     store.load(epub->getCachePath());
     for (const StarAnchor& anchor : store.getAnchors()) EXPECT_FALSE(StarAnchoring::knownOffset(anchor).has_value());
   }
-  reopenUnderAnotherLayout(starred, /*offsetsKept=*/false);
+  reopenUnderAnotherLayout(starred, /*offsetsKept=*/false, /*staleBy=*/7);
 }
 
 TEST_P(StarredPageRelayout, WithoutItsOffsetAStarFindsItsTextByItsXPath) {
@@ -503,6 +508,81 @@ TEST(StarredPageDuringABuild, GetsItsTextOnceTheBuildIsDone) {
   EXPECT_FALSE(store.getAnchors()[0].xpath.empty());
   EXPECT_EQ(store.getAnchors()[0].pageCount, section.pageCount);
   fs::remove_all(work);
+}
+
+// A star whose text was not named before the book closed, opened by a firmware with another section format and in
+// another layout: it has no XPath, and its offset of the old format is what finds its text. It stayed on its page
+// number for good. Named then, so the next format finds it by its XPath.
+TEST(StarredPageWithoutAName, GoesByItsOffsetOfAnotherSectionFormat) {
+  const auto work = fs::temp_directory_path() / ("starred_page_unnamed_" + std::to_string(::getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  auto epub = std::make_shared<Epub>(std::string(CORPUS_DIR) + "/test_wrapped_paragraphs.epub", work.string());
+  ASSERT_TRUE(epub->load(true));
+  epub->setupCacheDir();
+  GfxRenderer renderer;
+  constexpr int kSpine = 1;
+  Section a(epub, kSpine, renderer);
+  ASSERT_TRUE(a.createSectionFile(layoutA(), {}, true));
+  ASSERT_TRUE(a.loadSectionFile(layoutA()));
+  Section b(epub, kSpine, renderer);
+  ASSERT_TRUE(b.createSectionFile(layoutB(), {}, true));
+  ASSERT_TRUE(b.loadSectionFile(layoutB()));
+  const auto page = static_cast<uint16_t>(a.pageCount - 1);
+  StarAnchor anchor = StarAnchoring::forPage(a, page);
+  ASSERT_NE(anchor.offset, StarAnchor::kNoOffset);
+  const uint32_t offset = anchor.offset;
+  ASSERT_FALSE(pageHolds(b, page, offset)) << "the page number alone must not do";
+  anchor.offsetFormat = static_cast<uint8_t>(Section::formatVersion() - 1);
+  anchor.nameOwed = false;  // as loaded from the card
+
+  BookmarkStore jumped;  // from the list of bookmarks, before the chapter is laid out
+  ASSERT_TRUE(jumped.toggle(kSpine, page, anchor));
+  EXPECT_EQ(StarAnchoring::textOffset(jumped, 0, epub), offset);
+
+  BookmarkStore store;
+  ASSERT_TRUE(store.toggle(kSpine, page, anchor));
+  EXPECT_FALSE(StarAnchoring::parseOwed(store, &b, kSpine)) << "found without a parse";
+  EXPECT_EQ(StarAnchoring::step(store, epub, &b, kSpine), StarAnchoring::Work::Cheap);
+  EXPECT_TRUE(pageHolds(b, store.getAll()[0].pageNumber, offset));
+  EXPECT_EQ(StarAnchoring::knownOffset(store.getAnchors()[0]), offset);
+  EXPECT_EQ(StarAnchoring::step(store, epub, &b, kSpine), StarAnchoring::Work::Parsed);
+  EXPECT_FALSE(store.getAnchors()[0].xpath.empty());
+  EXPECT_EQ(StarAnchoring::step(store, epub, &b, kSpine), StarAnchoring::Work::None);
+  std::error_code ec;  // Windows keeps a file open for a moment; a leftover temp dir is harmless
+  fs::remove_all(work, ec);
+}
+
+// One whose XPath names no text of this book (a book file replaced by another edition) goes by that offset as well.
+TEST(StarredPageWithoutAName, NorWithOneThatDoesNotResolve) {
+  const auto work = fs::temp_directory_path() / ("starred_page_unresolved_" + std::to_string(::getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  auto epub = std::make_shared<Epub>(std::string(CORPUS_DIR) + "/test_wrapped_paragraphs.epub", work.string());
+  ASSERT_TRUE(epub->load(true));
+  epub->setupCacheDir();
+  GfxRenderer renderer;
+  constexpr int kSpine = 1;
+  Section b(epub, kSpine, renderer);
+  ASSERT_TRUE(b.createSectionFile(layoutB(), {}, true));
+  ASSERT_TRUE(b.loadSectionFile(layoutB()));
+  ASSERT_GT(b.pageCount, 2);
+  const auto offset = b.getVisibleTextOffsetForPage(static_cast<uint16_t>(b.pageCount - 1));
+  ASSERT_TRUE(offset.has_value());
+
+  StarAnchor anchor;
+  anchor.layout = 2;  // no layout here
+  anchor.pageCount = 1;
+  anchor.offset = *offset;
+  anchor.offsetFormat = static_cast<uint8_t>(Section::formatVersion() - 1);
+  anchor.xpath = "/body/DocFragment[2]/body/section[99]/p[99]/text().0";
+  BookmarkStore store;
+  ASSERT_TRUE(store.toggle(kSpine, 0, anchor));
+  while (StarAnchoring::step(store, epub, &b, kSpine) != StarAnchoring::Work::None) {
+  }
+  EXPECT_TRUE(pageHolds(b, store.getAll()[0].pageNumber, *offset)) << "page " << store.getAll()[0].pageNumber;
+  std::error_code ec;  // Windows keeps a file open for a moment; a leftover temp dir is harmless
+  fs::remove_all(work, ec);
 }
 
 namespace {

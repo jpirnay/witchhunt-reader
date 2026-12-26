@@ -31,7 +31,9 @@ namespace {
 //      entries unmapped (-1). Layout unchanged.
 // v20: TOC titles are stored without soft hyphens; a v19 cache holds them as the nav or NCX gave them. Layout
 //      unchanged.
-constexpr uint8_t BOOK_CACHE_VERSION = 20;
+// v21: the language is the first dc:language, trimmed; a v20 cache holds all of a book's in a row ("enfr"). Layout
+//      unchanged.
+constexpr uint8_t BOOK_CACHE_VERSION = 21;
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";

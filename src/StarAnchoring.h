@@ -23,7 +23,8 @@
 namespace StarAnchoring {
 
 // The star's text offset while it can be trusted: counted under the section format this firmware has. Under another
-// format the count may differ, and the XPath finds the text again (parseNext(), textOffset()), which refreshes it.
+// format the count may differ, and the XPath finds the text again (parseNext(), textOffset()), which refreshes it. A
+// star with no XPath, or one that does not resolve, goes by the old count.
 std::optional<uint32_t> knownOffset(const StarAnchor& anchor);
 
 // The anchor a new star on `page` of `section` gets: the section's layout, its page count once the build is done (0
@@ -62,7 +63,8 @@ Work step(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Section
           BuildArena* scratch = nullptr);
 
 // Where star `index`'s text starts, for a jump to it: what this session knows, else its XPath resolved (one chapter
-// parse). nullopt: no XPath, or it did not resolve; the jump then goes by the page number.
+// parse; none without an XPath), else its offset of another section format. nullopt: none of them; the jump then goes
+// by the page number.
 std::optional<uint32_t> textOffset(BookmarkStore& store, size_t index, const std::shared_ptr<Epub>& epub,
                                    BuildArena* scratch = nullptr);
 

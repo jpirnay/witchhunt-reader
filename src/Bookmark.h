@@ -30,7 +30,8 @@ struct StarAnchor {
   // Where that text starts in the chapter (Section::getVisibleTextOffsetForPage, VisibleText.h), and the section
   // format it was counted under (Section::formatVersion()): from the page when the star was made, or from resolving
   // the XPath. The count is about the book's source, not its layout, so a relayout needs nothing else; under another
-  // format it is not to be trusted, and the XPath is resolved again. kNoOffset and 0: not known.
+  // format the XPath is resolved again, and the old count is only what there is without one. kNoOffset and 0: not
+  // known.
   uint32_t offset = kNoOffset;
   uint8_t offsetFormat = 0;
 

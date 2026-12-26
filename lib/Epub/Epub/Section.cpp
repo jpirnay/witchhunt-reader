@@ -43,7 +43,10 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 154;  // v154: a table's column has room for a word the book's CSS sets bold;
+constexpr uint8_t SECTION_FILE_VERSION = 155;  // v155: a book tagged "zho" is laid out as one tagged "zh" (every
+                                               // three-letter code), and by the first dc:language
+                                               // that names one; <a name> is in the anchor map;
+                                               // v154: a table's column has room for a word the book's CSS sets bold;
                                                // v153: a table's lines stand as far apart as its rows were made for;
                                                // v152: a table row inside a cell ends the cell and its row;
                                                // v151: a table's column has room for a bold word;
