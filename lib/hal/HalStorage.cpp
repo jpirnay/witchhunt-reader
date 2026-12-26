@@ -420,15 +420,16 @@ bool cardMkdir(const char* path, const bool pFlag) {
   return SDCard.mkdir(path, pFlag);
 }
 
-// Removes the empty file that stands where the folder `path`, or one above it, goes. Only inside /.crosspoint, where
-// nobody but the firmware names anything, and only one the card has shown to be empty: a name that does not open is
-// left alone, whether it is not there or the card gave an error.
+// Removes the empty file that stands where the folder `path`, or one above it, goes. Only for /.crosspoint and what is
+// in it, where nobody but the firmware names anything, and only one the card has shown to be empty: a name that does
+// not open is left alone, whether it is not there or the card gave an error.
 bool clearWayForFolder(const char* path) {
-  constexpr char kOurs[] = "/.crosspoint/";
+  constexpr char kOurs[] = "/.crosspoint";
   constexpr size_t kOursLength = sizeof(kOurs) - 1;
   char at[160];
   const size_t length = strlen(path);
   if (strncmp(path, kOurs, kOursLength) != 0 || length >= sizeof(at)) return false;
+  if (path[kOursLength] != '\0' && path[kOursLength] != '/') return false;
   // The folder itself first. Mostly it is there already, and nothing above it needs to be looked for.
   size_t end = length;
   while (true) {
@@ -441,9 +442,10 @@ bool clearWayForFolder(const char* path) {
       return cardRemove(at);
     }
     if (entry.isOpen()) return false;
-    while (end > kOursLength && path[end - 1] != '/') --end;
     if (end <= kOursLength) return false;
-    --end;
+    do {
+      --end;
+    } while (path[end] != '/');
   }
 }
 
@@ -981,9 +983,11 @@ void HalStorage::setCacheKeySource(const cache_cipher::KeySource source) {
 cache_cipher::FolderState HalStorage::cacheFolderState(const char* path, const size_t folderLen,
                                                        uint8_t (&key)[cache_cipher::kKeyBytes]) {
   const auto readMarker = [](const char* markerPath, uint8_t* bytes, const size_t cap) -> int {
-    if (!cardExists(markerPath)) return 0;
+    if (cardLookUp(markerPath) == Found::No) return 0;
+    // There, or the card gave an error, and not readable: refuse the folder rather than take it as plain, which wrote
+    // the book's text on the card in the clear and lost what was there enciphered.
     FsFile marker = cardOpen(markerPath, O_RDONLY);
-    if (!marker) return -1;  // there and not readable: refuse the folder rather than take it as plain
+    if (!marker) return -1;
     const int got = marker.read(bytes, cap);
     marker.close();
     return got > 0 ? got : -1;
@@ -1065,7 +1069,7 @@ bool HalStorage::cacheFolderRefuses(const char* path) {
   uint8_t key[cache_cipher::kKeyBytes];
   const bool refused = cacheFolderState(path, folderLen, key) == cache_cipher::FolderState::Unreadable;
   memset(key, 0, sizeof(key));
-  if (refused) LOG_ERR("SD", "%s: its folder is enciphered under a key this device does not have", path);
+  if (refused) LOG_ERR("SD", "%s: its folder's marker cannot be read, or its key is another device's", path);
   return refused;
 }
 

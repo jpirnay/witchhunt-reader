@@ -149,6 +149,10 @@ void ClearCacheActivity::clearCache(const BookCache::Keep keep) {
       file.close();
     }
   }
+  if (root.listingCut()) {
+    LOG_ERR("CLEAR_CACHE", "The listing of /.crosspoint was cut short: caches behind the cut are still there");
+    failedCount++;
+  }
   root.close();
 
   // The bookmarks went with the folders: the Bookmarks list forgets them now, not at its next open.
