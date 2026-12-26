@@ -44,6 +44,9 @@
 class ReaderBarsController;
 class FootnoteSheet;
 struct LayoutPreview;
+namespace ReaderLayout {
+struct TabState;
+}
 
 class EpubReaderActivity final : public Activity {
   // Reader can launch sync in several UX modes:
@@ -1455,15 +1458,16 @@ class EpubReaderActivity final : public Activity {
     NotStored,   // the profile could not be written: it keeps its values, and a message says so
     BookReopens  // instead of being laid out: this reader is on its way out
   };
-  // Stores a change on the Layout tab where its scope says, and lays the book out with it.
-  LayoutApplied applyReaderLayout(const ReaderLayoutChange& change);
+  // Stores a change on the Layout tab where its scope says, and lays the book out with it. `fontAtEntry`: the tab's
+  // (TabState::fontAtEntry()).
+  LayoutApplied applyReaderLayout(const ReaderLayoutChange& change, std::optional<ScopeFont>* fontAtEntry);
   // Its first half: the values are the book's, the settings' or the profile's from here on, and the chapter keeps the
   // layout it has. False when the profile could not be written; the scope counts all the same. Reads and writes the
   // card. The caller may hold the render lock.
-  bool storeReaderLayout(ReaderLayoutChange change);
-  // What the Layout tab shows and the book is not laid out with yet, for bars that are taken down without their result:
-  // a font that waits for them to close, or a change that waits for them to be painted. Loop task.
-  std::optional<ReaderLayoutChange> owedLiveLayout() const;
+  bool storeReaderLayout(ReaderLayoutChange change, std::optional<ScopeFont>* fontAtEntry);
+  // The Layout tab where it shows what the book is not laid out with yet, for bars that are taken down without their
+  // result: a font that waits for them to close, or a change that waits for them to be painted. Loop task.
+  std::optional<ReaderLayout::TabState> owedLiveLayout() const;
   // settings.json for the Layout tab's last change, owed until that change's page is up: 0.2 s on the X3 that the page
   // waited for at each step. Whatever ends the reader or opens a screen over it before that writes it first, and the
   // chapter's layout, which leaves no heap for it, waits for it. Nothing reads the file meanwhile. Loop

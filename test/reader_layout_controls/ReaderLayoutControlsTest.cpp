@@ -120,7 +120,7 @@ struct Tab {
   ReaderLayoutValues profile = valuesOfSize(16, kProfileFont);
   bool hasProfile = true;
 
-  explicit Tab(const bool waits) { state.open(LayoutScope::ThisBook, valuesOfSize(14, kOwnFont), kOwnFont, waits); }
+  explicit Tab(const bool waits) { state.open(LayoutScope::ThisBook, valuesOfSize(14, kOwnFont), kOwnFont, waits, {}); }
   // What the reader does with each change once the bars showing it are painted: the book is drawn in the font that is
   // not held.
   void apply() { state.applied(state.live().values.font); }
@@ -205,6 +205,44 @@ TEST(ReaderLayoutTab, AFontThatWentInIsTheScopes) {
     EXPECT_TRUE(tab.fontPressed()) << static_cast<int>(scope);
     EXPECT_FALSE(tab.state.fontOwed());
   }
+}
+
+// Where a font goes in at once: the one the scope was entered with takes its settings of that time, which the tab
+// keeps.
+TEST(ReaderLayoutTab, TheFontOfTheEntryIsToldFromAnyOther) {
+  for (const LayoutScope scope : kScopes) {
+    Tab tab(false);
+    tab.enter(scope);
+    tab.apply();
+    const uint8_t entered = tab.state.change.values.font;
+    for (int round = 0; round < 2; ++round) {
+      tab.state.pressFont(kOtherFont);
+      EXPECT_FALSE(tab.state.change.fontOfEntry) << static_cast<int>(scope);
+      tab.apply();
+      tab.state.pressFont(entered);
+      EXPECT_TRUE(tab.state.change.fontOfEntry) << static_cast<int>(scope);
+      tab.apply();
+      EXPECT_FALSE(tab.state.change.fontOfEntry) << static_cast<int>(scope);
+    }
+  }
+}
+
+TEST(ReaderLayoutTab, TheEntrysFontSettingsAreKeptUntilTheNextScope) {
+  Tab tab(false);
+  // The book's own are there from the start: opened on them.
+  ASSERT_NE(tab.state.fontAtEntry(), nullptr);
+  EXPECT_TRUE(tab.state.fontAtEntry()->has_value());
+  tab.enter(LayoutScope::AllBooks);
+  EXPECT_FALSE(tab.state.fontAtEntry()->has_value());
+  *tab.state.fontAtEntry() = ScopeFont{{-1, "Global"}, 1};
+  tab.state.pressFont(kOtherFont);
+  tab.apply();
+  EXPECT_TRUE(tab.state.fontAtEntry()->has_value());
+  tab.enter(LayoutScope::Profile);
+  EXPECT_FALSE(tab.state.fontAtEntry()->has_value());
+  // Where a font waits it is stored once.
+  Tab waiting(true);
+  EXPECT_EQ(waiting.state.fontAtEntry(), nullptr);
 }
 
 TEST(ReaderLayoutTab, AFontThatWaitsIsNeverReported) {
@@ -350,4 +388,18 @@ TEST(ReaderLayoutTab, AProfileThatCouldNotBeWrittenIsShownAsItIs) {
   EXPECT_TRUE(tab.fontPressed());
   tab.state.pressFont(kProfileFont);
   EXPECT_FALSE(tab.fontPressed());
+
+  // Refused later, with another font in the profile: that is the scope's, and the one of the entry is still told.
+  tab.state.pressFont(kOtherFont);
+  tab.apply();
+  ReaderLayoutValues stored = tab.profile;
+  stored.font = kOtherFont;
+  tab.state.pressFont(kGlobalFont);
+  tab.state.applied(kOtherFont);
+  tab.state.refused(stored);
+  EXPECT_EQ(tab.state.change.values.font, kOtherFont);
+  EXPECT_FALSE(tab.state.change.fontOfEntry);
+  tab.state.pressFont(kProfileFont);
+  EXPECT_TRUE(tab.fontPressed());
+  EXPECT_TRUE(tab.state.change.fontOfEntry);
 }

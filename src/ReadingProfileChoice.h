@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -65,6 +66,18 @@ struct LayoutFont {
   std::string card;
 };
 
+// The font settings of a scope as they are stored, for the book, the profile or all books. The tab's one number for
+// them does not tell Body Text from All Text, nor a font that is set from one that is only followed.
+struct ScopeFont {
+  // All books have both: the family draws where the card font cannot be loaded.
+  LayoutFont font;
+  int8_t publisherFonts = -1;
+
+  static ScopeFont of(const BookReaderOverrides& values) {
+    return {{values.fontFamilyOverride, values.sdFontFamilyOverride}, values.publisherFontsOverride};
+  }
+};
+
 // The reading profile the Layout tab offers, as it was when the reader bars opened: All books takes the book out of it.
 struct OfferedProfile {
   // The book with nothing but the profile: what it has without values of its own. Its profileId is 0 without one.
@@ -91,9 +104,12 @@ struct LayoutStores {
 // Where a change on the Layout tab goes. `before`: what the book is read with. `onCard`: the offered profile as the
 // card has it, for a change that has something to store there; else null. `languageFontStandsIn`: the book is drawn in
 // a font its language needs, or would be with the offered profile alone (ReaderLayoutChange::takesFontOfBase()); a font
-// of the book's own would take it away.
+// of the book's own would take it away. `atEntry`: the tab's (TabState::fontAtEntry()), the scope's font settings when
+// it was entered: filled in here while they are not known, and put back for ReaderLayoutChange::fontOfEntry. Null where
+// the scope's font is stored only once.
 LayoutStores storesFor(const ReaderLayoutChange& change, const LayoutFont& font, const BookReaderSettings& before,
-                       const OfferedProfile& offered, const ReadingProfile* onCard, bool languageFontStandsIn);
+                       const OfferedProfile& offered, const ReadingProfile* onCard, bool languageFontStandsIn,
+                       std::optional<ScopeFont>* atEntry);
 
 // What the book was laid out with before a change on the Layout tab.
 struct LaidOutWith {

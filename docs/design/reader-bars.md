@@ -78,8 +78,12 @@ the font the book is in (`ReaderBarsController::liveLayoutChange()`); and when t
 `ReaderBarsResult::layoutChanged` carries the font, which the reader applies once. Until then neither the settings nor
 a profile gets it, and a book whose scope would bring another font is held in its own (`ReaderLayoutChange::fontHeld`).
 A press goes on to the next font, so one round of them ends where it began: a font counts as chosen only while it is not
-the one the scope has. `ReaderLayout::TabState` holds these rules, host-tested. The PSRAM boards lay a new font out at
-once.
+the one the scope has. `ReaderLayout::TabState` holds these rules, host-tested.
+
+The PSRAM boards lay a new font out at once and store it, so there a round goes through every font. The tab keeps the
+font settings the scope was entered with (`TabState::fontAtEntry()`, while the bars are open), and a round back to that
+font puts them back as they were. What the cell shows is not enough for it: "Book Fonts" is Body Text, Accents and All
+Text alike, and a family can be one the scope only follows, or one that a Noto font stands in for.
 
 ## Less waiting (#751, #753, #761)
 

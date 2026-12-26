@@ -168,8 +168,19 @@ void keepFontInEffect(BookReaderOverrides& own, const BookReaderSettings& settin
   if (own.sdFontFamilyOverride.empty()) own.fontFamilyOverride = static_cast<int8_t>(settings.baseFontFamily());
 }
 
-// The pressed values into a set that other books are read with, too.
-void storePressed(BookReaderOverrides& values, const ReaderLayoutChange& change, const LayoutFont& font) {
+void setScopeFont(BookReaderOverrides& values, const ScopeFont& font) {
+  setFamily(values, font.font);
+  values.publisherFontsOverride = font.publisherFonts;
+}
+
+ScopeFont globalFont() {
+  return {{globalReaderValue(BookReaderOverrides::Field::FontFamily), SETTINGS.sdFontFamilyName},
+          globalReaderValue(BookReaderOverrides::Field::PublisherFonts)};
+}
+
+// The pressed values into a set that other books are read with, too. `atEntry`: storesFor()'s, filled in.
+void storePressed(BookReaderOverrides& values, const ReaderLayoutChange& change, const LayoutFont& font,
+                  const std::optional<ScopeFont>* const atEntry) {
   for (uint8_t i = 0; i < ReaderLayout::kControlCount; ++i) {
     const auto control = static_cast<Control>(i);
     if ((change.toStore() & ReaderLayoutChange::bitOf(control)) != 0) {
@@ -177,6 +188,10 @@ void storePressed(BookReaderOverrides& values, const ReaderLayoutChange& change,
     }
   }
   if ((change.toStore() & ReaderLayoutChange::kFontBit) == 0) return;
+  if (change.fontOfEntry && atEntry != nullptr) {
+    setScopeFont(values, **atEntry);
+    return;
+  }
   // Under the books' own fonts the family stays: it draws where a book has none. With a family they must be off, as
   // they come before one that is not the book's own.
   if (!isBooksOwn(font)) setFamily(values, font);
@@ -200,11 +215,12 @@ const char* baseCardFont(const LayoutScope scope, const OfferedProfile& offered)
 
 LayoutStores storesFor(const ReaderLayoutChange& change, const LayoutFont& font, const BookReaderSettings& before,
                        const OfferedProfile& offered, const ReadingProfile* const onCard,
-                       const bool languageFontStandsIn) {
+                       const bool languageFontStandsIn, std::optional<ScopeFont>* const atEntry) {
   LayoutStores stores;
   stores.own = before.own;
   BookReaderOverrides& own = stores.own;
   const bool thisBook = change.scope == LayoutScope::ThisBook;
+  const bool entryUnknown = atEntry != nullptr && !atEntry->has_value();
   for (uint8_t i = 0; i < ReaderLayout::kControlCount; ++i) {
     const auto control = static_cast<Control>(i);
     settingOf(own, control) = thisBook ? valueOf(change.values, control) : int8_t{-1};
@@ -217,14 +233,16 @@ LayoutStores storesFor(const ReaderLayoutChange& change, const LayoutFont& font,
     case LayoutScope::AllBooks:
       // In its profile the book would not show the values it shares with all books.
       if (before.profileId != 0) own.profileOverride = 0;
-      storePressed(stores.globals, change, font);
+      if (entryUnknown) *atEntry = globalFont();
+      storePressed(stores.globals, change, font, atEntry);
       stores.writeGlobals = change.toStore() != 0;
       break;
     case LayoutScope::Profile:
       own.profileOverride = offered.choice;
       if (onCard == nullptr) break;
       stores.profile = onCard->values;
-      storePressed(stores.profile, change, font);
+      if (entryUnknown) *atEntry = ScopeFont::of(onCard->values);
+      storePressed(stores.profile, change, font, atEntry);
       stores.writeProfile = !(stores.profile == onCard->values);
       break;
   }
@@ -235,13 +253,20 @@ LayoutStores storesFor(const ReaderLayoutChange& change, const LayoutFont& font,
     if (own.profileOverride != before.own.profileOverride) keepFontInEffect(own, before, languageFontStandsIn);
   } else if (!thisBook) {
     clearOwnFont(own);
-  } else if (change.fontOfBase) {
-    clearOwnFont(own);
-    keepFontInEffect(own, offered.settings, languageFontStandsIn);
-  } else if ((change.pressed & ReaderLayoutChange::kFontBit) != 0) {
-    setOwnFont(own, font);
   } else {
-    keepFontInEffect(own, before, languageFontStandsIn);
+    // The book's with the scope, before a font is pressed.
+    if (change.fontOfBase) {
+      clearOwnFont(own);
+      keepFontInEffect(own, offered.settings, languageFontStandsIn);
+    } else {
+      keepFontInEffect(own, before, languageFontStandsIn);
+    }
+    if (entryUnknown) *atEntry = ScopeFont::of(own);
+    if (change.fontOfEntry && atEntry != nullptr) {
+      setScopeFont(own, **atEntry);
+    } else if ((change.pressed & ReaderLayoutChange::kFontBit) != 0) {
+      setOwnFont(own, font);
+    }
   }
   return stores;
 }

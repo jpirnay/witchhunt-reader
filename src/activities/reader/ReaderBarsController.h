@@ -86,8 +86,8 @@ class ReaderBarsController final : private UiAppHost {
 
   // `touch`: the cursor waits for a key. A Layout change is reported at once (Event::LayoutChanged); with `fontWaits`
   // a new font is not, but carried in the result, for the reader to lay the book out with once the bars close
-  // (HalCapabilities::defersLiveFontChange).
-  void begin(bool touch, bool fontWaits);
+  // (HalCapabilities::defersLiveFontChange). `own`: the book's own values.
+  void begin(bool touch, bool fontWaits, const BookReaderOverrides& own);
   void end();
   Event loop(MappedInputManager& mappedInput);
   // After Event::ScopePressed: the Layout tab goes on to the next scope, and shows its values. What that asks for. A
@@ -110,8 +110,10 @@ class ReaderBarsController final : private UiAppHost {
   // The change to lay the book out with now. The Layout tab's, but for a font that waits for the bars to close:
   // the book keeps the one it is laid out in.
   ReaderLayoutChange liveLayoutChange() const { return layout.live(); }
-  // The change as the tab shows it, a font that waits among it.
-  const ReaderLayoutChange& shownLayoutChange() const { return layout.change; }
+  // What goes with it to storesFor() (TabState::fontAtEntry()).
+  std::optional<ScopeFont>* fontAtEntry() { return layout.fontAtEntry(); }
+  // The tab as it is, its change with a font that waits among it.
+  const ReaderLayout::TabState& layoutTab() const { return layout; }
   // The Layout tab is the open panel. Loop task.
   bool layoutOpen() const { return panel == Panel::Layout; }
   // After liveLayoutChange() was applied: the font the book is drawn in now (ReaderLayoutValues::font) and the sizes it

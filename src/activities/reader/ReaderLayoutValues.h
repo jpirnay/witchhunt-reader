@@ -58,6 +58,9 @@ struct ReaderLayoutChange {
   // LayoutScope::ThisBook: the font on show is that of the scope before, which the book was not drawn in yet. Once it
   // is not held, the book's own is what it has without one: its profile's, else the global one.
   bool fontOfBase = false;
+  // The presses on the font came round to the one the scope was entered with: its settings are to be what they were
+  // then (ScopeFont, ReadingProfileChoice.h), which `values.font` cannot say.
+  bool fontOfEntry = false;
 
   // The changed values that are stored now.
   uint16_t toStore() const { return fontHeld ? static_cast<uint16_t>(pressed & ~kFontBit) : pressed; }

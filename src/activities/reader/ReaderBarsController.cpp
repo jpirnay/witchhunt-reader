@@ -46,12 +46,12 @@ const char* onOff(const bool on) { return text(on ? StrId::STR_ON : StrId::STR_O
 ReaderBarsController::ReaderBarsController(GfxRenderer& renderer, Info info, const OfferedProfile& offered)
     : UiAppHost(renderer), renderer(renderer), info(std::move(info)), offered(offered) {}
 
-void ReaderBarsController::begin(const bool touch, const bool fontWaits) {
+void ReaderBarsController::begin(const bool touch, const bool fontWaits, const BookReaderOverrides& own) {
   starred = info.starred;
   autoRotate = info.autoRotate;
   formatAutoRotateLabel();
   layout.open(info.scope, info.scope == LayoutScope::AllBooks ? info.globalValues : info.bookValues,
-              info.bookValues.font, fontWaits);
+              info.bookValues.font, fontWaits, own);
   // Keys show their cursor from the start where they are the only way in; a touch board waits for a key.
   focus = touch ? Focus::None : Focus::Tabs;
   unfoldHint = touch ? StrId::STR_LAYOUT_UNFOLD_TAP : StrId::STR_LAYOUT_UNFOLD_KEYS;
