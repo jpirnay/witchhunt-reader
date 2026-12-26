@@ -1,4 +1,4 @@
-Subject: [PATCH] ExFatPartition: freeing a free cluster is no error
+Subject: [PATCH] ExFatPartition: free no more and no less than asked
 
 Not from upstream SdFat: the exFAT half of what 0004 does in freeChain().
 
@@ -7,10 +7,29 @@ a file whose clusters were free, and freeing them again failed: the file
 could never be removed or rewritten. bitmapModify() still refuses to take
 a cluster that is taken.
 
+It also does nothing for a count of 0, which it took for 2^32, and refuses
+what goes past the end of the bitmap: the first files are behind it.
+
 ---
 --- a/src/ExFatLib/ExFatPartition.cpp
 +++ b/src/ExFatLib/ExFatPartition.cpp
-@@ -108,10 +108,15 @@ bool ExFatPartition::bitmapModify(Cluster_t cluster, uint32_t count,
+@@ -83,10 +83,14 @@ bool ExFatPartition::bitmapModify(Cluster_t cluster, uint32_t count,
+   uint8_t* cache;
+   uint8_t mask;
+   cluster -= 2;
+-  if ((start + count) > m_clusterCount) {
++  // Never past the end of the bitmap: what follows it is the first files.
++  if (count > m_clusterCount || start > m_clusterCount - count) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
++  if (count == 0) {
++    return true;
++  }
+   if (value) {
+     if (start <= m_bitmapStart && m_bitmapStart < (start + count)) {
+       m_bitmapStart = (start + count) < m_clusterCount ? start + count : 0;
+@@ -108,10 +112,15 @@ bool ExFatPartition::bitmapModify(Cluster_t cluster, uint32_t count,
      for (; i < m_bytesPerSector; i++) {
        for (; mask; mask <<= 1) {
          if (value == static_cast<bool>(cache[i] & mask)) {
@@ -29,7 +48,7 @@ a cluster that is taken.
          if (--count == 0) {
            return true;
          }
-@@ -216,6 +221,10 @@ bool ExFatPartition::freeChain(Cluster_t cluster) {
+@@ -216,6 +225,10 @@ bool ExFatPartition::freeChain(Cluster_t cluster) {
        DBG_FAIL_MACRO;
        goto fail;
      }

@@ -58,9 +58,9 @@ a failed read or write is dropped without failing the sync, and FSInfo is
 left alone for the rest of the mount.
 
 freeChain() stops, without an error, at a cluster that is free already
-(ours, for 0009). A removal that a power cut had ended between the FAT and
-the entry left a file whose clusters were free, and freeing them again
-failed: the file could never be removed or rewritten.
+(ours, for 0009). A removal that a power cut or a refused access had ended
+between the FAT and the entry left a file whose clusters were free, and
+freeing them again failed: the file could never be removed or rewritten.
 
 ---
 --- a/src/FatLib/FatPartition.cpp

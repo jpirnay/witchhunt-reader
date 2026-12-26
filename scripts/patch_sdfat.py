@@ -135,13 +135,13 @@ PATCHES = (
         "0005-zero-new-folder-cluster-fat.patch",
         "src/FatLib/FatFile.cpp",
         "c1757a57ea134df2aab650d2db109b7d731f66cf309e5a070a9b50667c258948",
-        "4beb3e1ef2bc928e6de23e159e44f67a9fc6f2104944a96eedb4e12ae10b55a3",
+        "907470361b454aefc1abf0d77d2dec01b1f88e573e50c318cd8e8d72f4fa0ce3",
     ),
     (
         "0006-zero-new-folder-cluster-exfat.patch",
         "src/ExFatLib/ExFatFileWrite.cpp",
         "439e1fe566bc04c8e53962eeb8bdd91c89d5358cfff20bcf8be90c742e683ea4",
-        "4b2e0ce335aab6606e25999713e06b1bdd91b02004eb13d0207ee42d279aaddb",
+        "84563860f4a06f383e81cd24c4c7c9004d2779cd10fff968283df65159ac94bd",
     ),
     (
         "0007-fail-card-reads-in-test-builds.patch",
@@ -159,19 +159,19 @@ PATCHES = (
         "0009-keep-a-folder-usable-after-a-power-cut-fat.patch",
         "src/FatLib/FatFileLFN.cpp",
         "e7a13328625505c5f2c18279087a36d90b308bc7c97513371a6ce14884026be2",
-        "6f54b3e8201c450a1a26cabd8acea09497590abd4c70fec3e9c95c1789f81fa8",
+        "fc96efc9ad3f8861d95233b67ba918c010a8558662013068f9759aef9b80f53c",
     ),
     (
         "0010-free-clusters-that-are-free-exfat.patch",
         "src/ExFatLib/ExFatPartition.cpp",
         "50f5d03be0f0f6c282bbbecd5b1d20c76c1ee095850c057394e977689f77aa3b",
-        "0e8b4ea1f718154263c71fa4c921064077789fef4bdc4accae450457656a23e5",
+        "15301ff5d45c37f5eacf32c4c9ac96a038e0241fcc03501f9d7a450bdf7f1a63",
     ),
     (
         "0011-keep-a-folder-usable-after-a-power-cut-exfat.patch",
         "src/ExFatLib/ExFatFile.cpp",
         "ebcdb4c15e9200caf15a93095a37428d987e96da0f85733104550373ce6f0aa0",
-        "d27c35695f4bff3bae128e3e0163f6bc787c31fa427f9e58ef7a7a01adafed89",
+        "001a3e32a0e8872412555b77578b6f1f38e7494ecd086a2ba054d47aa049789c",
     ),
 )
 

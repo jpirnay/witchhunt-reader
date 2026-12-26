@@ -1,5 +1,5 @@
-// A folder after the power was cut at any write to the card, on SdFat as the firmware builds it
-// (scripts/sdfat_patches/), over an in-memory card.
+// A card after the power was cut at any write to it, and after it refused any read or write, on SdFat as the firmware
+// builds it (scripts/sdfat_patches/), over an in-memory card.
 //
 // One operation on one file or folder is recorded write by write. For each point at which the power can go, a card is
 // put together from the writes made until then and mounted, as at the next start. Whatever the operation left behind,
@@ -7,6 +7,7 @@
 // - the file itself is as it was, or as it was to become, or empty where it was being written;
 // - the operation can be done again, and files written afterwards take no cluster of a file that is there;
 // - the folder can be emptied and removed.
+// The same after each read and each write the card can refuse, and then the operation says what it did, too.
 #include <FsLib/FsLib.h>
 #include <gtest/gtest.h>
 
@@ -40,10 +41,20 @@ class RecordingCard final : public FsBlockDeviceInterface {
   std::vector<std::pair<Sector_t, Sector>> writes;
   std::vector<size_t> cuts;  // numbers of writes after which the power may go
 
+  // The reads, or the writes, from number `failFrom` on fail, `failCount` of them.
+  enum class Failing : uint8_t { Nothing, Reads, Writes } failing = Failing::Nothing;
+  size_t failFrom = 0;
+  size_t failCount = 0;
+  size_t accesses = 0;  // of the kind that fails
+
   bool isBusy() override { return false; }
   bool syncDevice() override { return true; }
   Sector_t sectorCount() override { return sectors_; }
   bool readSector(const Sector_t sector, uint8_t* dst) override {
+    if (fails(Failing::Reads)) {
+      memset(dst, 0xA5, 256);  // half a transfer
+      return false;
+    }
     const auto it = image.find(sector);
     if (it == image.end()) {
       memset(dst, 0, 512);
@@ -53,11 +64,14 @@ class RecordingCard final : public FsBlockDeviceInterface {
     return true;
   }
   bool readSectors(const Sector_t sector, uint8_t* dst, const size_t count) override {
-    for (size_t i = 0; i < count; ++i) readSector(sector + i, dst + 512 * i);
+    for (size_t i = 0; i < count; ++i) {
+      if (!readSector(sector + i, dst + 512 * i)) return false;
+    }
     return true;
   }
   bool writeSector(const Sector_t sector, const uint8_t* src) override { return writeSectors(sector, src, 1); }
   bool writeSectors(const Sector_t sector, const uint8_t* src, const size_t count) override {
+    if (fails(Failing::Writes)) return false;
     // In the middle of a write of many sectors too, but not after each of them.
     if (recording && count > 1) cuts.push_back(writes.size() + count / 2);
     for (size_t i = 0; i < count; ++i) {
@@ -71,15 +85,32 @@ class RecordingCard final : public FsBlockDeviceInterface {
   }
 
  private:
+  bool fails(const Failing kind) {
+    if (failing != kind) return false;
+    const size_t number = accesses++;
+    return number >= failFrom && number - failFrom < failCount;
+  }
+
   Sector_t sectors_;
 };
 
 enum class CardFormat : uint8_t { Fat16, Fat32, ExFat };
-enum class Operation : uint8_t { Create, CreateShort, Append, Rewrite, Remove, Rename, Move, MakeFolder, RemoveFolder };
+enum class Operation : uint8_t {
+  Create,
+  CreateShort,
+  Append,
+  Rewrite,
+  Shorten,
+  Remove,
+  Rename,
+  Move,
+  MakeFolder,
+  RemoveFolder
+};
 
-constexpr Operation kOperations[] = {Operation::Create,  Operation::CreateShort, Operation::Append,
-                                     Operation::Rewrite, Operation::Remove,      Operation::Rename,
-                                     Operation::Move,    Operation::MakeFolder,  Operation::RemoveFolder};
+constexpr Operation kOperations[] = {
+    Operation::Create, Operation::CreateShort, Operation::Append, Operation::Rewrite,    Operation::Shorten,
+    Operation::Remove, Operation::Rename,      Operation::Move,   Operation::MakeFolder, Operation::RemoveFolder};
 
 const char* nameOf(const Operation operation) {
   switch (operation) {
@@ -91,6 +122,8 @@ const char* nameOf(const Operation operation) {
       return "append to a file";
     case Operation::Rewrite:
       return "rewrite a file";
+    case Operation::Shorten:
+      return "shorten a file";
     case Operation::Remove:
       return "remove a file";
     case Operation::Rename:
@@ -113,6 +146,7 @@ constexpr char kRenamed[] = "/box/the file by its new name.bin";
 constexpr char kMoved[] = "/other/the file it is about.bin";
 constexpr char kBefore[] = "/box/a file that was there before.bin";
 constexpr char kAfter[] = "/box/a file that came after it.bin";
+constexpr const char* kNew[] = {"/box/N0.BIN", "/box/a new file with a long name.bin", "/box/N1.BIN", "/box/N2.BIN"};
 
 std::string textOf(const std::string& word, const size_t length) {
   std::string text;
@@ -149,6 +183,7 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
     std::string after() const { return textOf("Came after it. ", 700); }
     std::string first() const { return textOf("As it was. ", longText); }
     std::string second() const { return textOf("As it is to become. ", longText - 60); }
+    std::string shortened() const { return first().substr(0, 600); }
   };
 
   void SetUp() override {
@@ -187,6 +222,7 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
         break;
       case Operation::Append:
       case Operation::Rewrite:
+      case Operation::Shorten:
       case Operation::Remove:
       case Operation::Rename:
       case Operation::Move:
@@ -221,6 +257,10 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
         return m.put(kObject, m.second(), O_AT_END);
       case Operation::Rewrite:
         return m.put(kObject, m.second());
+      case Operation::Shorten: {
+        FsFile file = m.vol.open(kObject, O_RDWR);
+        return file && file.truncate(m.shortened().size()) && file.close();
+      }
       case Operation::Remove:
         return m.vol.remove(kObject);
       case Operation::Rename:
@@ -265,39 +305,77 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
     EXPECT_TRUE(m.get(kAfter) == m.after()) << "the file after it";
   }
 
-  // What the file may be: as it was, as it is to become, or empty while it is written.
-  static void objectIsOneOrTheOther(Mounted& m, const Operation operation) {
-    const auto is = [&](const char* path, const std::vector<std::string>& texts) {
-      const std::string text = m.get(path);
-      return std::find(texts.begin(), texts.end(), text) != texts.end();
-    };
+  // What the file may be: as it was, as it is to become, or empty while it is written. After a write the card refused
+  // (`refused`), also as far as it was written: the writer is told.
+  static void objectIsOneOrTheOther(Mounted& m, const Operation operation, const bool refused) {
     const auto there = [&](const char* path) { return m.vol.exists(path); };
+    const auto isWritten = [&](const char* path, const std::string& before, const std::string& after) {
+      const std::string text = m.get(path);
+      if (text == before || text == after) return true;
+      return refused && text.size() < after.size() && after.compare(0, text.size(), text) == 0;
+    };
     switch (operation) {
       case Operation::Create:
-        EXPECT_TRUE(!there(kObject) || is(kObject, {"", m.first()}));
+        EXPECT_TRUE(!there(kObject) || isWritten(kObject, "", m.first()));
         break;
       case Operation::CreateShort:
-        EXPECT_TRUE(!there(kShortObject) || is(kShortObject, {"", m.first()}));
+        EXPECT_TRUE(!there(kShortObject) || isWritten(kShortObject, "", m.first()));
         break;
       case Operation::Append:
-        EXPECT_TRUE(is(kObject, {m.first(), m.first() + m.second()}));
+        EXPECT_TRUE(isWritten(kObject, m.first(), m.first() + m.second()));
+        EXPECT_GE(m.get(kObject).size(), m.first().size());
         break;
       case Operation::Rewrite:
-        EXPECT_TRUE(is(kObject, {m.first(), "", m.second()}));
+        EXPECT_TRUE(isWritten(kObject, m.first(), m.second()) || m.get(kObject).empty());
+        break;
+      case Operation::Shorten:
+        EXPECT_TRUE(isWritten(kObject, m.first(), m.shortened()));
+        EXPECT_GE(m.get(kObject).size(), m.shortened().size());
         break;
       case Operation::Remove:
-        EXPECT_TRUE(!there(kObject) || is(kObject, {m.first()}));
+        EXPECT_TRUE(!there(kObject) || m.get(kObject) == m.first());
         break;
       case Operation::Rename:
       case Operation::Move: {
         const char* target = operation == Operation::Rename ? kRenamed : kMoved;
-        EXPECT_TRUE(is(kObject, {m.first()}) || is(target, {m.first()})) << "by neither name";
+        EXPECT_TRUE(there(kObject) || there(target)) << "by neither name";
+        EXPECT_TRUE(!there(kObject) || m.get(kObject) == m.first()) << "by its old name";
+        // Its new name is on the card before its clusters are.
+        EXPECT_TRUE(!there(target) || m.get(target) == m.first() || (there(kObject) && m.get(target).empty()))
+            << "by its new name";
         break;
       }
       case Operation::MakeFolder:
       case Operation::RemoveFolder:
         break;
     }
+  }
+
+  // Whether the operation has been done, by what is on the card.
+  static bool isDone(Mounted& m, const Operation operation) {
+    const auto there = [&](const char* path) { return m.vol.exists(path); };
+    switch (operation) {
+      case Operation::Create:
+        return m.get(kObject) == m.first();
+      case Operation::CreateShort:
+        return m.get(kShortObject) == m.first();
+      case Operation::Append:
+        return m.get(kObject) == m.first() + m.second();
+      case Operation::Rewrite:
+        return m.get(kObject) == m.second();
+      case Operation::Shorten:
+        return m.get(kObject) == m.shortened();
+      case Operation::Rename:
+        return there(kRenamed) && !there(kObject);
+      case Operation::Move:
+        return there(kMoved) && !there(kObject);
+      case Operation::MakeFolder:
+        return there(kObject);
+      case Operation::Remove:
+      case Operation::RemoveFolder:
+        return !there(kObject);
+    }
+    return false;
   }
 
   static bool removeWhateverItIs(Mounted& m, const char* path) {
@@ -321,6 +399,10 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
       }
       case Operation::Append:
         EXPECT_TRUE(m.put(kObject, m.second(), O_AT_END));
+        break;
+      case Operation::Shorten:
+        EXPECT_TRUE(run(m, operation));
+        EXPECT_TRUE(m.get(kObject) == m.shortened());
         break;
       case Operation::Remove:
         EXPECT_TRUE(!m.vol.exists(kObject) || run(m, operation));
@@ -347,9 +429,11 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
   // New files with short names, each right after the last entry of the folder, and long ones; none of them takes a
   // cluster of a file that is there.
   static void newFilesAreTheirOwn(Mounted& m) {
-    const std::string paths[] = {"/box/N0.BIN", "/box/a new file with a long name.bin", "/box/N1.BIN", "/box/N2.BIN"};
-    for (const std::string& path : paths) EXPECT_TRUE(m.put(path.c_str(), textOf(path, m.longText))) << path;
-    for (const std::string& path : paths) EXPECT_TRUE(m.get(path.c_str()) == textOf(path, m.longText)) << path;
+    for (const std::string path : kNew) EXPECT_TRUE(m.put(path.c_str(), textOf(path, m.longText))) << path;
+    newFilesAreWhole(m);
+  }
+  static void newFilesAreWhole(Mounted& m) {
+    for (const std::string path : kNew) EXPECT_TRUE(m.get(path.c_str()) == textOf(path, m.longText)) << path;
   }
 
   static void folderCanBeEmptiedAndRemoved(Mounted& m) {
@@ -363,6 +447,65 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
   Sector_t sectors_ = 0;
   Image formatted_;
 };
+
+// The card refuses one access of an operation, two in a row, or all from one on. The reader goes on without a restart,
+// or is started again; either way no file is on clusters that another one is on, or gets later.
+TEST_P(SdFatPowerCut, NoFileLosesItsClustersToOneThatFailed) {
+  size_t failuresTried = 0;
+  for (const Operation operation : kOperations) {
+    // One of them puts the entries over two sectors: those of the file, of a new one, of the new name.
+    for (const int padding : GetParam() == CardFormat::ExFat ? std::vector{0, 1, 3} : std::vector{0, 5, 9}) {
+      const Image image = prepare(operation, padding);
+      for (const auto failing : {RecordingCard::Failing::Reads, RecordingCard::Failing::Writes}) {
+        for (const size_t count : {size_t{1}, size_t{2}, size_t{1000}}) {
+          for (size_t from = 0;; ++from) {
+            SCOPED_TRACE(std::string(nameOf(operation)) + ", " + std::to_string(padding) + " files before it, " +
+                         std::to_string(count) + (failing == RecordingCard::Failing::Reads ? " reads" : " writes") +
+                         " refused from number " + std::to_string(from) + " on");
+            Mounted m(sectors_, image);
+            m.card.accesses = 0;
+            m.card.failing = failing;
+            m.card.failFrom = from;
+            m.card.failCount = count;
+            const bool done = run(m, operation);
+            m.card.failing = RecordingCard::Failing::Nothing;
+            if (m.card.accesses <= from) {
+              EXPECT_TRUE(done);
+              break;
+            }
+            Mounted restarted(sectors_, m.card.image);
+            for (Mounted* reader : {&m, &restarted}) {
+              SCOPED_TRACE(reader == &m ? "without a restart" : "after a restart");
+              if (done) EXPECT_TRUE(isDone(*reader, operation)) << "said to be done";
+              // Told that a file could not be removed or renamed, a caller goes on with the file as it was.
+              if (!done && reader == &m &&
+                  (operation == Operation::Remove || operation == Operation::RemoveFolder ||
+                   operation == Operation::Rename || operation == Operation::Move)) {
+                EXPECT_FALSE(isDone(*reader, operation)) << "said to have failed";
+              }
+              othersAreWhole(*reader, padding);
+              objectIsOneOrTheOther(*reader, operation, true);
+              newFilesAreTheirOwn(*reader);
+              objectIsOneOrTheOther(*reader, operation, true);
+              if (count < 1000) {
+                // Under both names it would be one file whose clusters go with either.
+                EXPECT_FALSE(reader->vol.exists(kObject) &&
+                             (reader->vol.exists(kRenamed) || reader->vol.exists(kMoved)));
+              }
+              again(*reader, operation);
+              newFilesAreWhole(*reader);
+              othersAreWhole(*reader, padding);
+              folderCanBeEmptiedAndRemoved(*reader);
+              if (HasFailure()) return;
+            }
+            ++failuresTried;
+          }
+        }
+      }
+    }
+  }
+  EXPECT_GT(failuresTried, 500u);
+}
 
 TEST_P(SdFatPowerCut, AFolderGoesOnWhateverTheCutLeft) {
   size_t cutsTried = 0;
@@ -385,7 +528,7 @@ TEST_P(SdFatPowerCut, AFolderGoesOnWhateverTheCutLeft) {
         for (; written < cut; ++written) store(image, writes[written].first, writes[written].second);
         Mounted m(sectors_, image);
         othersAreWhole(m, padding);
-        objectIsOneOrTheOther(m, operation);
+        objectIsOneOrTheOther(m, operation, false);
         again(m, operation);
         if (operation != Operation::Rename && operation != Operation::Move) newFilesAreTheirOwn(m);
         othersAreWhole(m, padding);
@@ -396,6 +539,33 @@ TEST_P(SdFatPowerCut, AFolderGoesOnWhateverTheCutLeft) {
     }
   }
   EXPECT_GT(cutsTried, 500u);
+}
+
+// What SdFat left before our patches when the power went, or a read was refused, between the clusters and the entry: a
+// file whose clusters are free. Opening it to write it anew failed for good, and so did removing it.
+TEST_P(SdFatPowerCut, AFileOnFreeClustersCanBeWrittenAnewAndRemoved) {
+  for (const int padding : {0, 1}) {  // the file in one piece, and in two
+    Image damaged = prepare(Operation::Remove, padding);
+    Mounted removed(sectors_, damaged);
+    ASSERT_TRUE(run(removed, Operation::Remove));
+    // The tables from after the removal, everything else from before it. exFAT's bitmap is the first of the clusters.
+    Sector_t files = removed.vol.dataStartSector();
+    if (GetParam() == CardFormat::ExFat) files += removed.vol.clusterCount() / (8 * 512) + 1;
+    std::erase_if(damaged, [&](const auto& entry) { return entry.first < files; });
+    for (const auto& [sector, data] : removed.card.image) {
+      if (sector < files) damaged[sector] = data;
+    }
+    for (const Operation operation : {Operation::Rewrite, Operation::Remove}) {
+      SCOPED_TRACE(std::string(nameOf(operation)) + ", " + std::to_string(padding) + " files before it");
+      Mounted m(sectors_, damaged);
+      ASSERT_TRUE(m.vol.exists(kObject));
+      EXPECT_TRUE(run(m, operation));
+      EXPECT_TRUE(isDone(m, operation));
+      newFilesAreTheirOwn(m);
+      EXPECT_TRUE(isDone(m, operation));
+      othersAreWhole(m, padding);
+    }
+  }
 }
 
 INSTANTIATE_TEST_SUITE_P(Formats, SdFatPowerCut,

@@ -13,6 +13,9 @@ open() and openNext() read a file's first entry as the start of a set also
 where the one before it is not whole. They read past it until now, and the
 file there was not found.
 
+A new file whose entries the card refused is taken back: the caller is told
+that there is none.
+
 ---
 --- a/src/ExFatLib/ExFatFile.cpp
 +++ b/src/ExFatLib/ExFatFile.cpp
@@ -74,3 +77,17 @@ file there was not found.
      } else {
        inSet = false;
      }
+@@ -510,7 +531,12 @@ create:
+       }
+     }
+   }
+-  return sync();
++  if (sync() || sync()) {
++    return true;
++  }
++  // Not a file that the caller is told was not made: rename() made it.
++  DBG_FAIL_MACRO;
++  remove();
+ #endif  // EXFAT_READ_ONLY
+ 
+ fail:
