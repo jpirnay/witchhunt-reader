@@ -154,6 +154,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Questions and messages are shown whole** (#1313, #1326), on the small screen of the Murphy M3 and in languages with
   long words. A long title goes down a size before it is cut, and in System Information a value that does not fit beside
   its name stands below it. Held sideways, a question on the Murphy could lose its last answer.
+- **Button labels and the Layout tab are readable in every language** (#1331): the four labels at the bottom of the
+  screen share its width by need, so "Abbrechen" is whole where it ended in an ellipsis beside two empty boxes. On the
+  Murphy M3, a few screens with four long labels still shorten one.
 
 ### Files, Wi-Fi and updates
 
