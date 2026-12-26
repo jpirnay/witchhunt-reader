@@ -7736,7 +7736,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       bufCell.text->setBeforeLineHook(nullptr);
       bufCell.text->setGridCell(true);
       resolveBackupFont(*bufCell.text);
-      bufCell.text->layoutAndExtractLines(
+      const bool laidOut = bufCell.text->layoutAndExtractLines(
           renderer, fontId, renderInnerWidth,
           [&sink](std::unique_ptr<TextBlock> tb, bool, bool) {
             ++sink.produced;
@@ -7749,6 +7749,10 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
             return ParsedText::LineProcessResult::Accepted;
           },
           /*includeLastLine=*/true, /*blockStartY=*/0, /*lineHeight=*/0, /*preserveSource=*/true);
+      if (!laidOut) {
+        tableRowDegradedAny_ = true;  // for want of heap, as in commitPendingRow
+        return false;
+      }
       // A cell that lays out to more lines than the grid can carry used to be TRUNCATED here --
       // silently, with no log and no fallback, so the tail of the cell was simply deleted from
       // the book. Measured on alice-illustrated: 189 words lost from one cell. Fall back to

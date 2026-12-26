@@ -18,6 +18,7 @@
 #include <functional>
 #include <limits>
 #include <set>
+#include <type_traits>
 #include <vector>
 
 #include "BackupFont.h"
@@ -380,6 +381,30 @@ size_t scratchBytesFor(const ShapedStore& store, const std::span<const ShapedSto
 // under -fno-exceptions a growth the heap refuses aborts.
 using heap_growth::growthBytes;
 using heap_growth::heapAllows;
+
+// The free heap the copy of a source text leaves for its layout (layoutAndExtractLines' preserveSource): a table cell's
+// line objects and its scratch, 2 to 3 KB (ChapterHtmlSlimParser::heapAllowsTableRowLayout).
+constexpr size_t kSourceCopyFreeFloor = 4 * 1024;
+
+// What a copy of `list` asks of the heap: its block and, for strings, one for each past a string's own characters.
+template <typename T>
+size_t copyBytes(const std::vector<T>& list) {
+  size_t bytes = growthBytes(std::vector<T>(), list.size());
+  if constexpr (std::is_same_v<T, std::string>) {
+    for (const std::string& text : list) {
+      if (text.size() > std::string().capacity()) bytes += text.size() + 1 + heap_growth::kAllocSlack;
+    }
+  }
+  return bytes;
+}
+
+template <typename T>
+bool copyIfRoom(std::vector<T>& copy, const std::vector<T>& list) {
+  if (!heapAllows(growthBytes(copy, list.size()))) return false;
+  copy.reserve(list.size());
+  copy = list;
+  return true;
+}
 
 // FNV-1a over a value's bytes, folded into a running key (`key` starts at kKeySeed).
 constexpr uint32_t kKeySeed = 2166136261u;
@@ -1585,12 +1610,12 @@ class ParsedText::ScratchPass {
   LayoutScratch* previous_;
 };
 
-void ParsedText::layoutAndExtractLines(
+bool ParsedText::layoutAndExtractLines(
     const GfxRenderer& renderer, const int bodyFontId, const uint16_t viewportWidth,
     const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
     const bool includeLastLine, const int16_t blockStartY, const int lineHeight, const bool preserveSource) {
   if (words.empty()) {
-    return;
+    return true;
   }
   LayoutScratch* scratch = lentScratch_;
   if (scratch == nullptr || scratch->inUse) {
@@ -1605,32 +1630,31 @@ void ParsedText::layoutAndExtractLines(
     // end.
     LOG_ERR("PTX", "OOM: layout scratch (%u B): the pass keeps it on its stack",
             static_cast<unsigned>(sizeof(LayoutScratch)));
-    layoutInStackScratch(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
-                         preserveSource);
-    return;
+    return layoutInStackScratch(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY,
+                                lineHeight, preserveSource);
   }
   const ScratchPass pass(*this, *scratch);
-  runLayoutPass(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
-                preserveSource);
+  return runLayoutPass(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
+                       preserveSource);
 }
 
 // Out of line, so only a pass that needs it carries a LayoutScratch on its stack frame.
-__attribute__((noinline)) void ParsedText::layoutInStackScratch(
+__attribute__((noinline)) bool ParsedText::layoutInStackScratch(
     const GfxRenderer& renderer, const int bodyFontId, const uint16_t viewportWidth,
     const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
     const bool includeLastLine, const int16_t blockStartY, const int lineHeight, const bool preserveSource) {
   LayoutScratch local;
   const ScratchPass pass(*this, local);
-  runLayoutPass(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
-                preserveSource);
+  return runLayoutPass(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
+                       preserveSource);
 }
 
-void ParsedText::runLayoutPass(
+bool ParsedText::runLayoutPass(
     const GfxRenderer& renderer, const int bodyFontId, const uint16_t viewportWidth,
     const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
     const bool includeLastLine, const int16_t blockStartY, const int lineHeight, const bool preserveSource) {
   if (words.empty()) {
-    return;
+    return true;
   }
   spaceParts.clear();
   // Whether the paragraph needs bidi and which way it runs, before anything reads its words or its alignment. A pass
@@ -1642,7 +1666,7 @@ void ParsedText::runLayoutPass(
     // parser may merge the next one into the block, which then decides its own direction.
     if (includeLastLine && !preserveSource) forgetParagraph();
     unmergedFrom_ = SIZE_MAX;
-    return;
+    return true;
   }
 
   // Heading blocks lay out (and below render) with a taller real font instead of scaling the
@@ -1685,13 +1709,21 @@ void ParsedText::runLayoutPass(
   size_t savedBionicWatermark = 0;
   BidiLine::OpenControls savedOpenControls;
   if (preserveSource) {
-    savedWords = words;
-    savedStyles = wordStyles;
-    savedSizes = wordSizes;
-    savedOffsets = wordVisibleOffsets;
-    savedBoundaries = wordBoundaries;
-    savedRubyTexts = rubyTexts_;
-    savedObjects = objects_;
+    // Asked for, list by list, and all of it of the free heap: a word past a std::string's own 15 characters is a block
+    // of its own. Without room nothing is laid out, and the caller has its text to set another way.
+    const size_t bytes = copyBytes(words) + copyBytes(wordStyles) + copyBytes(wordSizes) +
+                         copyBytes(wordVisibleOffsets) + copyBytes(wordBoundaries) + copyBytes(rubyTexts_) +
+                         copyBytes(objects_);
+    if (!heap_growth::heapLeaves(bytes, kSourceCopyFreeFloor) || !copyIfRoom(savedWords, words) ||
+        !copyIfRoom(savedStyles, wordStyles) || !copyIfRoom(savedSizes, wordSizes) ||
+        !copyIfRoom(savedOffsets, wordVisibleOffsets) || !copyIfRoom(savedBoundaries, wordBoundaries) ||
+        !copyIfRoom(savedRubyTexts, rubyTexts_) || !copyIfRoom(savedObjects, objects_)) {
+      LOG_ERR("PTX", "No room to copy %u words (%u B; %u free, largest block %u): not laid out",
+              static_cast<unsigned>(words.size()), static_cast<unsigned>(bytes),
+              static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+      forgetFaceAnswers();
+      return false;
+    }
     savedIsContinuation = isContinuation_;
     savedHang = hang_;
     savedBionicWatermark = bionicTransformedUpTo_;
@@ -2025,6 +2057,7 @@ void ParsedText::runLayoutPass(
     // store starts again.
     if (shapingState_) shapingState_->store.reset();
   }
+  return true;
 }
 
 size_t ParsedText::leadersBefore(const size_t tokenIndex) const {

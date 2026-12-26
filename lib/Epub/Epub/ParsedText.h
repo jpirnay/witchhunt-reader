@@ -167,10 +167,10 @@ class ParsedText {
   LayoutScratch* idleScratch() const { return lentScratch_ != nullptr ? lentScratch_ : ownScratch_.get(); }
   // layoutAndExtractLines' pass, run in scratch_ (ScratchPass); and the same with the scratch on its own stack frame,
   // for when the heap has no room for a box of the block's own.
-  void runLayoutPass(const GfxRenderer& renderer, int fontId, uint16_t viewportWidth,
+  bool runLayoutPass(const GfxRenderer& renderer, int fontId, uint16_t viewportWidth,
                      const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
                      bool includeLastLine, int16_t blockStartY, int lineHeight, bool preserveSource);
-  void layoutInStackScratch(const GfxRenderer& renderer, int fontId, uint16_t viewportWidth,
+  bool layoutInStackScratch(const GfxRenderer& renderer, int fontId, uint16_t viewportWidth,
                             const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
                             bool includeLastLine, int16_t blockStartY, int lineHeight, bool preserveSource);
   // How far the block's lines sit in from the left: half of what rounding the width down to whole ems took (the CJK
@@ -890,11 +890,12 @@ class ParsedText {
   // back exactly what it passed in. Suppressing the erase alone would not be enough: layout also
   // force-splits any word too wide for the line (inserting a hyphen), and applies the paragraph
   // indent and bionic transform in place. It costs one copy of the word vectors for the duration
-  // of the call, so it is opt-in and only the table grid path uses it.
+  // of the call, so it is opt-in and only the table grid path uses it. Without room for the copy it returns false: no
+  // line was laid out, and the words are all there.
   // Test seam: false lays out every gap with GfxRenderer::getSpaceAdvance(), without the pass's memory of its parts.
   inline static bool rememberSpaceParts = true;
 
-  void layoutAndExtractLines(
+  bool layoutAndExtractLines(
       const GfxRenderer& renderer, int fontId, uint16_t viewportWidth,
       const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
       bool includeLastLine = true,

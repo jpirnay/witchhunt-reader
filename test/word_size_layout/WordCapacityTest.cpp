@@ -241,4 +241,51 @@ TEST(WordCapacity, ManySplitsInAFullBlockLayOutAsWithRoom) {
   Hyphenator::setPreferredLanguage("");
 }
 
+// A table cell is laid out from a copy of its words, so that its row can still go out as paragraphs. The copy was
+// taken unasked: 6,144 B for the longest cell on the device.
+TEST(WordCapacity, WithoutRoomForItsCopyACellIsNotLaidOut) {
+  ParsedText cell(false, false, noIndent());
+  addWords(cell, kFull);
+  const GfxRenderer renderer;
+  int lines = 0;
+  const auto count = [&](std::unique_ptr<TextBlock>, bool, bool) {
+    ++lines;
+    return ParsedText::LineProcessResult::Accepted;
+  };
+  const auto layOut = [&] {
+    return cell.layoutAndExtractLines(renderer, 1, 100, count, true, 0, 0, /*preserveSource=*/true);
+  };
+  bool laidOut = true;
+  {
+    const ShortHeap heap(kFull * sizeof(std::string) + 16);
+    ASSERT_NO_THROW(laidOut = layOut());
+  }
+  EXPECT_FALSE(laidOut);
+  EXPECT_EQ(lines, 0);
+  EXPECT_EQ(cell.size(), static_cast<size_t>(kFull));
+  {
+    const ShortHeap heap(kFull * sizeof(std::string) + 17);
+    ASSERT_NO_THROW(laidOut = layOut());
+  }
+  EXPECT_TRUE(laidOut);
+  EXPECT_GT(lines, 1);
+  EXPECT_EQ(cell.size(), static_cast<size_t>(kFull));
+}
+
+// Words past a std::string's own 15 characters are a block each in the copy: small, but the heap has to hold them all.
+TEST(WordCapacity, ACellsCopyLeavesTheHeapForItsLayout) {
+  ParsedText cell(false, false, noIndent());
+  for (int i = 0; i < 40; ++i) cell.addWord(std::string(100, 'w'), EpdFontFamily::REGULAR);
+  const GfxRenderer renderer;
+  const auto drop = [](std::unique_ptr<TextBlock>, bool, bool) { return ParsedText::LineProcessResult::Accepted; };
+  const uint32_t saved = ESP.getFreeHeap();
+  ESP.setFreeHeap(8 * 1024);  // the copy takes 40 x (32 + 101) B and more
+  const bool tight = cell.layoutAndExtractLines(renderer, 1, 1200, drop, true, 0, 0, /*preserveSource=*/true);
+  ESP.setFreeHeap(16 * 1024);
+  const bool roomy = cell.layoutAndExtractLines(renderer, 1, 1200, drop, true, 0, 0, /*preserveSource=*/true);
+  ESP.setFreeHeap(saved);
+  EXPECT_FALSE(tight);
+  EXPECT_TRUE(roomy);
+}
+
 }  // namespace
