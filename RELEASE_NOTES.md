@@ -80,6 +80,11 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   the page number of the old layout was sent and saved.
 - **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
   (#1311).
+- **A chapter with an error in its markup** is shown up to the error (#1340). The last page before it was lost, with the
+  rows of a table still open there, and a chapter with the error on its first page did not open. The text after the error
+  stays missing.
+- **Putting the reader to sleep during a search in a book** no longer freezes it (#1356). No key was answered until a
+  reset.
 - **Books with long stylesheets** no longer restart the X3 and X4 at their first open (#1324). Where the memory does not
   reach for a book's styles, it opens without them and tries again at the next open. Up to 2.58, turning **Embedded
   Style** off avoided the restart. A stylesheet of about 40 KB or more was never used on these two readers; now it is
@@ -179,6 +184,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   was lost.
 - **USB Transfer** (X3, X4): deleting a book takes its place and bookmarks along, as on the web page. A new book under
   the same name used to open where the old one had been left.
+- **USB Transfer lists every book on the card** (X3, X4, #1350). The list stopped at 500 books without saying so, and a
+  book with a very long file name stood in it without a name.
+- **A KOReader sync server that answers with a long web page** no longer restarts the X3 and X4 (#1341). A wrong server
+  address could do that at every sync; the reader now asks you to check it.
 - **A reader on the cable answers again after the computer was on standby** (#1308). Flashing and USB Transfer found it
   silent until you pulled the cable.
 - **A rename can change only capital letters**, such as `dune.epub` to `Dune.epub`. If the power fails in the middle of it,
