@@ -199,6 +199,9 @@ design record [design/cache-cipher.md](design/cache-cipher.md)):
 - A protected book's directory made before (by an older firmware) is emptied on the book's next open or the next look
   at it (Home, the library): the reading state and `protect.bin` are written back enciphered, everything else is made
   again. Freed sectors keep what they held until written over.
+- `plain/`, a folder in the directory only while that is done: copies of those files in the clear, and `whole`, an empty
+  file that says all of them are there. A power cut can leave it. With `whole` the copies are the reading state, beside a
+  marker or not; without it the files in the directory itself are. The next open goes on from there and removes it.
 
 ## `book.bin`
 
