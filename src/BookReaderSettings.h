@@ -6,6 +6,8 @@
 #include "BookReaderOverrides.h"
 #include "ReadingProfiles.h"
 
+class Epub;
+
 // The order in which the values an open book is read with are resolved: the book's own, else the base. The base is the
 // value of the book's reading profile, else the global setting. Everything that reads such a value for a book asks
 // here.
@@ -30,6 +32,9 @@ struct BookReaderSettings {
   std::string profileName;
   // What these were resolved for. Whoever resolves the book again hands them on.
   BookTraits traits;
+  // The language is still pending (traits) and could decide which profile the book takes: the one here, or none, may
+  // not be the one it is read with. What costs time to change later, such as an installed font, waits for the language.
+  bool profileAwaitsLanguage = false;
 
   // What the book has without a value of its own.
   int8_t base(BookReaderOverrides::Field field) const;
@@ -66,10 +71,17 @@ bool sameLayout(const BookReaderSettings& a, const BookReaderSettings& b);
 
 // The settings of the book at `path` (RecentBooksStore::readerOverrides), which is the open one or the one being
 // opened: its file type is the path's, its language and direction are those the reader's fonts are chosen by
-// (SdCardFontSystem::setReaderLanguage), none while a first open has yet to learn them. This and the two below are
-// defined apart from the rest (BookReaderSettingsLookup.cpp), which the host tests build without the card and the
-// stores.
+// (SdCardFontSystem::setReaderLanguage), pending while the load has yet to tell them. This and those below are defined
+// apart from the rest (BookReaderSettingsLookup.cpp), which the host tests build without the card and the stores.
 BookReaderSettings bookReaderSettings(const std::string& path);
+// What it resolves them for.
+BookTraits bookTraits(const std::string& path);
+
+// Before the load of `epub`: gives sdFontSystem, and so bookReaderSettings(), the book's language and direction as
+// book.bin has them. False, with both left pending, when only the load can tell: book.bin has none at a first open, and
+// it never has the language of a metadata sidecar, which counts where it could decide the book's profile. The caller
+// sets the loaded book's then. Only where SdCardFontSystem::setReaderLanguage() may be called.
+bool setReaderLanguageBeforeLoad(const Epub& epub, std::string& language, bool& rightToLeft);
 
 // The settings of a book with the values `own`, its profile read from the card and its card font checked there.
 BookReaderSettings bookReaderSettings(BookReaderOverrides own, const BookTraits& traits);

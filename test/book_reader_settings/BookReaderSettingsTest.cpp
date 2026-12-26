@@ -530,6 +530,45 @@ TEST_F(BookReaderSettingsTest, ADefaultForALanguageIsForItsBooksWithNothingPicke
   }
 }
 
+TEST_F(BookReaderSettingsTest, AProfileAwaitsTheLanguageOnlyWhereItIsPendingAndCouldDecide) {
+  const int8_t txt = addDefault(FileType::Txt, only(Field::LineSpacing, 0));
+  addDefault({FileType::Epub, "zh", false}, only(Field::EmbeddedStyle, 1));
+  BookTraits pending = kEpub;
+  pending.languagePending = true;
+
+  EXPECT_TRUE(readBookReaderSettings(picking(-1), pending, onCard).profileAwaitsLanguage);
+  EXPECT_FALSE(readBookReaderSettings(picking(0), pending, onCard).profileAwaitsLanguage) << "None";
+  EXPECT_FALSE(readBookReaderSettings(picking(txt), pending, onCard).profileAwaitsLanguage) << "a profile picked";
+  EXPECT_FALSE(withoutProfile(readBookReaderSettings(picking(-1), pending, onCard)).profileAwaitsLanguage);
+
+  EXPECT_FALSE(readBookReaderSettings(picking(-1), {BookFormat::Epub, "zh", false}, onCard).profileAwaitsLanguage);
+  EXPECT_FALSE(readBookReaderSettings(picking(-1), kEpub, onCard).profileAwaitsLanguage) << "known to have none";
+
+  pending.format = BookFormat::Txt;
+  const BookReaderSettings plain = readBookReaderSettings(picking(-1), pending, onCard);
+  EXPECT_FALSE(plain.profileAwaitsLanguage) << "no default for a language could take a TXT";
+  EXPECT_EQ(plain.profileId, txt);
+}
+
+TEST_F(BookReaderSettingsTest, TheDefaultForTheTypeAloneStandsInWhileTheLanguageIsPending) {
+  const int8_t epub = addDefault(FileType::Epub, only(Field::LineSpacing, 0));
+  const int8_t chinese = addDefault({FileType::Epub, "zh", false}, only(Field::LineSpacing, 1));
+  BookTraits book = kEpub;
+  book.languagePending = true;
+
+  const BookReaderSettings before = readBookReaderSettings(picking(-1), book, onCard);
+  EXPECT_EQ(before.profileId, epub);
+  EXPECT_TRUE(before.profileAwaitsLanguage);
+
+  book.language = "zh";
+  book.languagePending = false;
+  EXPECT_NE(book, before.traits) << "what tells that the book is to be resolved again";
+  const BookReaderSettings after = readBookReaderSettings(picking(-1), book, onCard);
+  EXPECT_EQ(after.profileId, chinese);
+  EXPECT_FALSE(after.profileAwaitsLanguage);
+  EXPECT_EQ(book, after.traits);
+}
+
 TEST_F(BookReaderSettingsTest, ADefaultsMissingCardFontCountsAsUnset) {
   addDefault(FileType::Markdown, cardFont("Literata"));
   const BookReaderSettings settings =
@@ -571,6 +610,10 @@ TEST_F(BookReaderSettingsTest, BooksWithoutDefaultsDoNotOpenTheProfiles) {
   ASSERT_EQ(profiles.update(changed), ReadingProfiles::Change::Ok);
   EXPECT_EQ(opensFor(-1), 1u);
   EXPECT_EQ(opensFor(-1, kEpub), 0u) << "no default could apply to an EPUB";
+  BookTraits pending = kEpub;
+  pending.languagePending = true;
+  EXPECT_EQ(opensFor(-1, pending), 0u) << "nor whatever its language turns out to be";
+  EXPECT_FALSE(readBookReaderSettings(picking(-1), pending, onCard).profileAwaitsLanguage);
   EXPECT_EQ(readBookReaderSettings(picking(-1), kMarkdown, onCard).profileId, id);
   EXPECT_EQ(readBookReaderSettings(picking(-1), kEpub, onCard).profileId, 0);
   EXPECT_EQ(opensFor(0), 0u);

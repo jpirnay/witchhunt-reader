@@ -746,9 +746,13 @@ std::unique_ptr<Epub> ReaderActivity::loadEpub(const std::string& path, BuildAre
   epub->setBuildProgress(progress, progressCtx);
   // Skipped only when both are off. A book read with styles needs its sheet compiled. And with the setting on, a book
   // whose own value is Off would show the indexing popup at every open, because needsFirstOpenIndexing() counts a
-  // missing rules cache.
-  const bool skipCss =
-      SETTINGS.embeddedStyle == 0 && bookReaderSettings(path).value(BookReaderOverrides::Field::EmbeddedStyle) == 0;
+  // missing rules cache. Not skipped either while the language this load learns could give the book a profile with
+  // styles.
+  bool skipCss = false;
+  if (SETTINGS.embeddedStyle == 0) {
+    const BookReaderSettings book = bookReaderSettings(path);
+    skipCss = book.value(BookReaderOverrides::Field::EmbeddedStyle) == 0 && !book.profileAwaitsLanguage;
+  }
   const bool loaded = epub->load(true, skipCss, scratch);
   epub->setBuildProgress(nullptr, nullptr);
   if (loaded) {
@@ -873,15 +877,13 @@ void ReaderActivity::onEnter() {
   }
   // The book's language picks the regional sibling of a Noto CJK reader font (SdCardFontSystem) and, with the direction
   // of its spine, the reading profile that is its default (bookReaderSettings()). book.bin holds both from the second
-  // open on; a first open learns them from the load below, and such a font waits for it there.
+  // open on; a first open learns them from the load below, as does a book whose sidecar could change that profile. Such
+  // a font, and any font the profile could change, waits for it there.
   std::string cachedLanguage;
   bool cachedRightToLeft = false;
   bool languagePending = false;
-  if (probedEpub && probedEpub->readCachedLanguage(cachedLanguage, cachedRightToLeft)) {
-    sdFontSystem.setReaderLanguage(cachedLanguage, cachedRightToLeft);
-  } else if (probedEpub) {
-    sdFontSystem.setReaderLanguagePending();
-    languagePending = true;
+  if (probedEpub) {
+    languagePending = !setReaderLanguageBeforeLoad(*probedEpub, cachedLanguage, cachedRightToLeft);
   } else {
     sdFontSystem.clearReaderLanguage();
   }
@@ -1032,9 +1034,18 @@ void ReaderActivity::onEnter() {
     auto epub = loadEpub(initialBookPath, indexingScratch.valid() ? &indexingScratch : nullptr,
                          showsProgress ? +onBuildProgress : nullptr, showsProgress ? &indexingProgress : nullptr,
                          std::move(probedEpub), &protection, &notUtf8);
-    if (epub && bookFontsPending) {
-      // load() left nothing in the region: its rings were scoped to each read.
-      BookFonts::prepare(*epub, indexingScratch.valid() ? &indexingScratch : nullptr);
+    // load() also applies the book's metadata sidecar, whose language book.bin does not keep. Set here, while the
+    // framebuffer is still lent: with the language the book may have another profile, and with that Publisher Fonts.
+    bool languageLearned = false;
+    if (epub) {
+      const bool rightToLeft = epub->pageProgression() == PageProgression::Rtl;
+      languageLearned = languagePending || epub->getLanguage() != cachedLanguage || rightToLeft != cachedRightToLeft;
+      if (languageLearned) sdFontSystem.setReaderLanguage(epub->getLanguage(), rightToLeft);
+      const bool profileMayDiffer = languagePending && ReadingProfiles::hasLanguageDefaultFor(epub->format());
+      if (bookFontsPending || (profileMayDiffer && bookFontsPendingForPath(initialBookPath.c_str()))) {
+        // load() left nothing in the region: its rings were scoped to each read.
+        BookFonts::prepare(*epub, indexingScratch.valid() ? &indexingScratch : nullptr);
+      }
     }
     if (indexWhilePopupPaints) {
       RenderLock lock;
@@ -1057,11 +1068,6 @@ void ReaderActivity::onEnter() {
       }
       return;
     }
-    // load() also applies the book's metadata sidecar, whose language book.bin does not keep.
-    const bool rightToLeft = epub->pageProgression() == PageProgression::Rtl;
-    const bool languageLearned =
-        languagePending || epub->getLanguage() != cachedLanguage || rightToLeft != cachedRightToLeft;
-    if (languageLearned) sdFontSystem.setReaderLanguage(epub->getLanguage(), rightToLeft);
     if (bookFontsPending || languageLearned) {
       RenderLock lock;  // as at the start of onEnter(): a font install draws its popup
       ensureSdFontLoadedForPath(initialBookPath.c_str(), /*waitForBookFonts=*/false);

@@ -500,7 +500,7 @@ void SdCardFontSystem::setReaderLanguagePending() {
 }
 
 bool SdCardFontSystem::waitsForReaderLanguage() const {
-  if (readerCjkRegion_ != ReaderCjkRegion::Pending) return false;
+  if (!readerLanguagePending()) return false;
   // The language may give the book a regional sibling, or a Noto CJK family in place of a font without its script,
   // whenever one is installed. The folders' names tell, with no font file read and no list held: a folder with no font
   // the reader draws in it only makes a first open wait for its language.

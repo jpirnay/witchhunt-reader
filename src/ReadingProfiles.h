@@ -15,8 +15,10 @@
 // What of a book decides which profile is its default.
 struct BookTraits {
   BookFormat format = BookFormat::Epub;
-  std::string language;      // the book's tag or its main part; "" for none, and for one that is not known yet
-  bool rightToLeft = false;  // what its spine says (page-progression-direction), not what its language does
+  std::string language;          // the book's tag or its main part; "" for none, and for one that is not known yet
+  bool rightToLeft = false;      // what its spine says (page-progression-direction), not what its language does
+  bool languagePending = false;  // neither of the two is known yet
+  bool operator==(const BookTraits&) const = default;
 };
 
 // A named set of reading settings that many books share.
@@ -59,6 +61,9 @@ class ReadingProfiles {
   // all that is kept between uses: what the last load() or change found, so a file changed from outside is seen at the
   // next of those.
   static bool neededFor(int8_t choice, BookFormat format);
+  // False when no profile is a default for a language that a book of `format` could have. Kept in the same way, but the
+  // file is read here while it is not known.
+  static bool hasLanguageDefaultFor(BookFormat format);
   // Back to not knowing, as after a start. For host tests, which share one process.
   static void forgetDefaults() { knownDefaults_.store(0, std::memory_order_relaxed); }
 
@@ -68,6 +73,9 @@ class ReadingProfiles {
   // The profile a book with `traits` takes when none is picked for it, else null: of those whose whole condition holds,
   // one for a file type before one for a language alone, then the one that says more.
   const ReadingProfile* defaultFor(const BookTraits& traits) const;
+  // Whether the language of a book of `format` with the values `own` could decide which profile it takes: none is
+  // picked for it, and one is the default for a language, for books of any type or of this one.
+  bool languageCouldDecide(const BookReaderOverrides& own, BookFormat format) const;
 
   // Each change writes the file, and is Ok only when it is on the card; otherwise the object stays as it was. A name
   // is cut to kMaxNameBytes at a whole character.
@@ -78,9 +86,11 @@ class ReadingProfiles {
 
  private:
   // 0 while unknown. Else kDefaultsKnown and, per DefaultFor::FileType but Any, the bit 1 << type where a default could
-  // apply to a book of that type. The loop task and the render task (openUiBookFonts()) both get here; each change is
-  // one store of the whole value, which needs no order with other memory.
+  // apply to a book of that type, and that bit << kLanguageShift where one for a language could. The loop task and the
+  // render task (openUiBookFonts()) both get here; each change is one store of the whole value, which needs no order
+  // with other memory.
   static constexpr uint8_t kDefaultsKnown = 1;
+  static constexpr uint8_t kLanguageShift = 3;
   static inline std::atomic<uint8_t> knownDefaults_{0};
 
   // load()'s work: fills this object, which is empty.

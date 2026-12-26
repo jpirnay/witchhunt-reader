@@ -9219,8 +9219,27 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   // (global setting resolved against the book override), mirroring the reader's
   // getEffective*() helpers. Passing raw SETTINGS values here diverges the section property
   // hash from the reader's whenever an override is set, and this path then silently rebuilds
-  // a duplicate section variant during sleep preparation.
-  const BookReaderSettings settings = bookReaderSettings(filePath);
+  // a duplicate section variant during sleep preparation. The language comes before them, as at
+  // the book's open: it may give the book another profile.
+  auto epub = std::make_shared<Epub>(filePath, "/.crosspoint");
+  std::string cachedLanguage;
+  bool cachedRightToLeft = false;
+  setReaderLanguageBeforeLoad(*epub, cachedLanguage, cachedRightToLeft);
+  BookReaderSettings settings = bookReaderSettings(filePath);
+
+  // Load CSS when embeddedStyle is effectively enabled, as createSectionFile may need it to
+  // rebuild the cache, and while the language could still give the book a profile that enables it.
+  // A text not opened since it became one of these books is not scanned on the way to sleep.
+  const bool skipCss = settings.value(Field::EmbeddedStyle) == 0 && !settings.profileAwaitsLanguage;
+  if (!epub->load(!isTextFile(epub->format()), skipCss)) {
+    LOG_DBG("SLP", "EPUB: failed to load %s", filePath.c_str());
+    return false;
+  }
+
+  epub->setupCacheDir();
+
+  sdFontSystem.setReaderLanguage(epub->getLanguage(), epub->pageProgression() == PageProgression::Rtl);
+  if (bookTraits(filePath) != settings.traits) settings = bookReaderSettings(filePath);
   const bool effectiveEmbeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
   const bool effectiveHyphenation = settings.value(Field::Hyphenation) != 0;
   const bool effectiveFontSizeNormalization = settings.value(Field::FontSizeNormalization) != 0;
@@ -9229,21 +9248,9 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   const auto effectiveParagraphAlignment = static_cast<uint8_t>(settings.value(Field::ParagraphAlignment));
   const auto effectiveImageRendering = static_cast<uint8_t>(settings.value(Field::ImageRendering));
 
-  auto epub = std::make_shared<Epub>(filePath, "/.crosspoint");
-  // Load CSS when embeddedStyle is effectively enabled, as createSectionFile may need it to
-  // rebuild the cache.
-  // A text not opened since it became one of these books is not scanned on the way to sleep.
-  if (!epub->load(!isTextFile(epub->format()), !effectiveEmbeddedStyle)) {
-    LOG_DBG("SLP", "EPUB: failed to load %s", filePath.c_str());
-    return false;
-  }
-
-  epub->setupCacheDir();
-
   // The book's fonts went when its reader closed, and every font ID below asks for one that is loaded: without them the
   // page came out in a built-in face, a replacement mark for each Chinese character, and its chapter was laid out anew
   // in that face.
-  sdFontSystem.setReaderLanguage(epub->getLanguage(), epub->pageProgression() == PageProgression::Rtl);
   ensureSdFontLoadedForPath(filePath.c_str(), /*waitForBookFonts=*/false);
 
   // Load saved spine index and page number

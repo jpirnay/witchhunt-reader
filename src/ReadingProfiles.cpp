@@ -191,16 +191,27 @@ bool ReadingProfiles::neededFor(const int8_t choice, const BookFormat format) {
   return (known & kDefaultsKnown) == 0 || (known & (1U << static_cast<uint8_t>(fileTypeOf(format)))) != 0;
 }
 
+bool ReadingProfiles::hasLanguageDefaultFor(const BookFormat format) {
+  if ((knownDefaults_.load(std::memory_order_relaxed) & kDefaultsKnown) == 0) load();
+  const uint8_t known = knownDefaults_.load(std::memory_order_relaxed);
+  // Still unknown: the card did not answer, or the file cannot be read.
+  return (known & kDefaultsKnown) == 0 ||
+         (known & (1U << (static_cast<uint8_t>(fileTypeOf(format)) + kLanguageShift))) != 0;
+}
+
 void ReadingProfiles::noteDefaults() const {
   using FileType = ReadingProfile::DefaultFor::FileType;
   constexpr uint8_t kAllTypes = 1U << static_cast<uint8_t>(FileType::Epub) | 1U << static_cast<uint8_t>(FileType::Txt) |
                                 1U << static_cast<uint8_t>(FileType::Markdown);
+  static_assert(static_cast<uint8_t>(FileType::Markdown) <= kLanguageShift, "the two sets of bits overlap");
   uint8_t known = kDefaultsKnown;
   for (const ReadingProfile& profile : profiles_) {
     if (!profile.defaultFor.any()) continue;
     // With a language alone it is for every file type.
     const FileType type = profile.defaultFor.fileType;
-    known |= type == FileType::Any ? kAllTypes : static_cast<uint8_t>(1U << static_cast<uint8_t>(type));
+    const uint8_t types = type == FileType::Any ? kAllTypes : static_cast<uint8_t>(1U << static_cast<uint8_t>(type));
+    known |= types;
+    if (!profile.defaultFor.language.empty()) known |= static_cast<uint8_t>(types << kLanguageShift);
   }
   knownDefaults_.store(known, std::memory_order_relaxed);
 }
@@ -308,6 +319,17 @@ const ReadingProfile* ReadingProfiles::defaultFor(const BookTraits& traits) cons
     firstRank = rank;
   }
   return first;
+}
+
+bool ReadingProfiles::languageCouldDecide(const BookReaderOverrides& own, const BookFormat format) const {
+  const int8_t choice = own.profileOverride;
+  if (choice == 0 || (choice > 0 && find(static_cast<uint8_t>(choice)) != nullptr)) return false;
+  const auto fileType = fileTypeOf(format);
+  return std::any_of(profiles_.begin(), profiles_.end(), [fileType](const ReadingProfile& profile) {
+    const ReadingProfile::DefaultFor& condition = profile.defaultFor;
+    return !condition.language.empty() &&
+           (condition.fileType == ReadingProfile::DefaultFor::FileType::Any || condition.fileType == fileType);
+  });
 }
 
 ReadingProfiles::Change ReadingProfiles::add(const std::string_view name, const BookReaderOverrides& values,

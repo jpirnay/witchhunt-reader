@@ -54,7 +54,8 @@ class SdCardFontSystem {
   ///
   /// Nothing here is guarded, so who may call this, clearReaderLanguage() and setReaderLanguagePending() is fixed:
   /// - the loop task, for a book it opens (ReaderActivity::onEnter(), without the RenderLock) or draws once more for
-  ///   the sleep screen (EpubReaderActivity::drawCurrentPageToBuffer());
+  ///   the sleep screen (EpubReaderActivity::drawCurrentPageToBuffer()), both through setReaderLanguageBeforeLoad()
+  ///   (BookReaderSettings.h) first;
   /// - openUiBookFonts() (main.cpp), under the RenderLock and mostly on the render task, but only while a screen
   ///   outside the reader that draws book text is current: syncUiBookFonts() ends that before the next screen's
   ///   onEnter(), under the lock ActivityManager changes screens with.
@@ -68,8 +69,10 @@ class SdCardFontSystem {
   /// The open book's language is not known yet: a first open learns it from the load that builds book.bin. While a
   /// Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed, which the language may pick
   /// (effectiveReaderFamily, selectLanguageFamily), the book's font waits for it (waitsForReaderLanguage) rather than
-  /// install one face and then another.
+  /// install one face and then another. It waits too while the language could decide the book's reading profile
+  /// (BookReaderSettings::profileAwaitsLanguage).
   void setReaderLanguagePending();
+  bool readerLanguagePending() const { return readerCjkRegion_ == ReaderCjkRegion::Pending; }
   bool waitsForReaderLanguage() const;
 
   /// A Chinese, Japanese, Korean, Indic, Arabic-script, Hebrew-script or Myanmar-script book (by its language) whose

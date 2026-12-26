@@ -1472,12 +1472,14 @@ struct EpubFonts {
 };
 
 // Those of the EPUB at `path`. False, choosing nothing, while they wait (`wait`): Publisher Fonts have not examined the
-// book, or a first open does not know its language yet. `opening`: a book open, which also tries the accent families
+// book, or an open does not know its language yet. `opening`: a book open, which also tries the accent families
 // again that the memory ladder left out (BookFonts::accentLimit).
 bool chooseEpubFonts(const char* path, const bool wait, const bool opening, EpubFonts& fonts) {
   // For EPUB: honour per-book SD font and/or size overrides. The reader activity has not started yet, but the book's
   // own settings are on the card already (bookReaderSettings).
   const BookReaderSettings book = bookReaderSettings(path);
+  // Before anything is done with these settings: every one of them, Publisher Fonts too, may be another profile's.
+  if (wait && book.profileAwaitsLanguage) return false;
   fonts.size = static_cast<uint8_t>(book.value(BookReaderOverrides::Field::FontSize));
 
   // Publisher Fonts: not examined yet, what is loaded stays, until the reader has examined the book and asks again.
@@ -1543,9 +1545,10 @@ bool uiBookFontsWanted = false;
 bool uiBookFontsTried = false;
 bool uiBookFontsOpen = false;
 
-// The last book's fonts as its open chose them, in the language it was read in, read-only: when the glyph store holds
-// them. Asked only by a string with a character the UI faces lack; one the book's font lacks too falls through to the
-// UI faces (FallbackFaceProvider). Inside a render pass, under the RenderLock
+// The last book's fonts as its open chose them, in the language book.bin has, read-only: when the glyph store holds
+// them. A metadata sidecar is not asked for the language, so the titles may be drawn in the font of another reading
+// profile than the book. Asked only by a string with a character the UI faces lack; one the book's font lacks too falls
+// through to the UI faces (FallbackFaceProvider). Inside a render pass, under the RenderLock
 // (CjkUiFonts::readerFaceAt): a screen's cover work, done before it draws (BookInfoActivity::onEnter) or while it does
 // not, never has them on the heap.
 void openUiBookFonts() {

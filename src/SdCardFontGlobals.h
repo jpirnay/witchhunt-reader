@@ -15,8 +15,9 @@ extern SdCardFontSystem sdFontSystem;
 // Defined in main.cpp.
 // Publisher Fonts: an EPUB whose embedded fonts have not been examined yet (bookFontsPendingForPath) keeps the
 // font that is loaded while waitForBookFonts holds, so the family the setting replaces is not installed first;
-// the reader examines them while the book opens and calls again with waitForBookFonts false. The same holds for a
-// regional Noto CJK or Indic family while the book's language is pending (SdCardFontSystem::waitsForReaderLanguage).
+// the reader examines them while the book opens and calls again with waitForBookFonts false. The same holds while the
+// book's language is pending and could pick a regional Noto CJK or Indic family
+// (SdCardFontSystem::waitsForReaderLanguage) or the book's reading profile (BookReaderSettings::profileAwaitsLanguage).
 extern void ensureSdFontLoadedForPath(const char* path, bool waitForBookFonts = true);
 
 // Book text outside the reader (Home, the Library, book information, the bookmark and reading-stats lists): while such

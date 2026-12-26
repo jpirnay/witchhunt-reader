@@ -119,7 +119,10 @@ The sidecar is deliberately **not** baked into the `book.bin` cache. That cache
 is only rebuilt when the EPUB's own bytes change, so a baked value would leave an
 edited sidecar silently ineffective. Instead the overlay is applied on every
 load, including the cached path (`Epub::applyMetadataSidecar()`). Cost when no
-sidecar exists is one file-existence check (`.opf`, which also finds `.OPF`).
+sidecar exists is one file-existence check (`.opf`, which also finds `.OPF`). A
+second one comes before the load when a reading profile is the default for a
+language and could apply to the book: the sidecar's language may then choose the
+profile, so the book's font waits for the load (`setReaderLanguageBeforeLoad()`).
 
 Deleting the sidecar restores the book's embedded metadata, again on next load.
 

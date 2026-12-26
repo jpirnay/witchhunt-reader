@@ -113,6 +113,7 @@ BookReaderSettings resolveBookReaderSettings(BookReaderOverrides own, const Read
   settings.traits = traits;
   const int8_t choice = settings.own.profileOverride;
   if (choice == 0) return settings;
+  settings.profileAwaitsLanguage = traits.languagePending && profiles.languageCouldDecide(settings.own, traits.format);
   const ReadingProfile* picked = choice > 0 ? profiles.find(static_cast<uint8_t>(choice)) : nullptr;
   if (picked == nullptr) picked = profiles.defaultFor(traits);
   if (picked == nullptr) return settings;
@@ -128,6 +129,7 @@ BookReaderSettings withoutProfile(BookReaderSettings settings) {
   settings.profile = {};
   settings.profileId = 0;
   settings.profileName.clear();
+  settings.profileAwaitsLanguage = false;
   return settings;
 }
 

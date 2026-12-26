@@ -219,7 +219,8 @@ first, the other as the fallback, as for a CJK book. A reader font that has the 
 and any Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed (`isIndicFamily`, `isArabicFamily`,
 `isHebrewFamily`, `isMyanmarFamily`), the book's font waits for it
 (`SdCardFontSystem::waitsForReaderLanguage`), so a book opened from a cold cache goes straight to the family rather than
-installing the reader font first. With no family of the script installed the reader font stays, and the script draws as
+installing the reader font first. It waits in the same way while the language could decide the book's reading profile
+(`BookReaderSettings::profileAwaitsLanguage`), which may have another font. With no family of the script installed the reader font stays, and the script draws as
 replacement glyphs. `TypographyProfile` sets an Arabic-script or Hebrew book right to left, and marks Indic, Arabic,
 and Myanmar books as shaped-script (`shapedScript`) for the X4's in-place gate.
 

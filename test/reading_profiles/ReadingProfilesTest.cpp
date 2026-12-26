@@ -715,6 +715,76 @@ TEST_F(ReadingProfilesTest, WhetherADefaultCouldApplyIsKnownPerFileType) {
   EXPECT_EQ(needed(), "etm");
 }
 
+TEST_F(ReadingProfilesTest, ALanguageCouldDecideWhereOneOfTheDefaultsForTheTypeNamesALanguage) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  const uint8_t plain = addNamed(profiles, "Plain");
+  const uint8_t chinese = addNamed(profiles, "Chinese");
+  const BookReaderOverrides nothingPicked;
+  const auto decides = [&profiles, &nothingPicked] {
+    std::string formats;
+    if (profiles.languageCouldDecide(nothingPicked, BookFormat::Epub)) formats += 'e';
+    if (profiles.languageCouldDecide(nothingPicked, BookFormat::Txt)) formats += 't';
+    if (profiles.languageCouldDecide(nothingPicked, BookFormat::Markdown)) formats += 'm';
+    return formats;
+  };
+  EXPECT_EQ(decides(), "") << "no default at all";
+  makeDefault(profiles, plain, {FileType::Epub, "", false});
+  EXPECT_EQ(decides(), "") << "the file type alone is known before the book is loaded";
+  makeDefault(profiles, chinese, {FileType::Markdown, "zh", false});
+  EXPECT_EQ(decides(), "m") << "a language for another file type only";
+  makeDefault(profiles, chinese, {FileType::Epub, "zh", true});
+  EXPECT_EQ(decides(), "e") << "beside a default for the type alone";
+  makeDefault(profiles, chinese, {FileType::Any, "zh", false});
+  EXPECT_EQ(decides(), "etm");
+}
+
+TEST_F(ReadingProfilesTest, ALanguageDecidesNothingForABookWithAProfileOrNonePicked) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  const uint8_t picked = addNamed(profiles, "Picked");
+  makeDefault(profiles, addNamed(profiles, "Chinese"), {FileType::Any, "zh", false});
+  BookReaderOverrides own;
+  own.profileOverride = 0;
+  EXPECT_FALSE(profiles.languageCouldDecide(own, BookFormat::Epub)) << "None";
+  own.profileOverride = static_cast<int8_t>(picked);
+  EXPECT_FALSE(profiles.languageCouldDecide(own, BookFormat::Epub));
+  ASSERT_EQ(profiles.remove(picked), Change::Ok);
+  EXPECT_TRUE(profiles.languageCouldDecide(own, BookFormat::Epub)) << "a profile that is gone counts as none picked";
+}
+
+TEST_F(ReadingProfilesTest, WhetherADefaultNamesALanguageIsKnownPerFileTypeWithoutTheFile) {
+  ReadingProfiles profiles = ReadingProfiles::load();
+  const uint8_t plain = addNamed(profiles, "Plain");
+  const uint8_t chinese = addNamed(profiles, "Chinese");
+  const auto named = [] {
+    const size_t before = HalFile::opens;
+    std::string formats;
+    if (ReadingProfiles::hasLanguageDefaultFor(BookFormat::Epub)) formats += 'e';
+    if (ReadingProfiles::hasLanguageDefaultFor(BookFormat::Txt)) formats += 't';
+    if (ReadingProfiles::hasLanguageDefaultFor(BookFormat::Markdown)) formats += 'm';
+    return formats + std::to_string(HalFile::opens - before);
+  };
+  EXPECT_EQ(named(), "0");
+  makeDefault(profiles, plain, {FileType::Epub, "", false});
+  EXPECT_EQ(named(), "0") << "a default for a file type alone names none";
+  makeDefault(profiles, chinese, {FileType::Markdown, "zh", false});
+  EXPECT_EQ(named(), "m0");
+  makeDefault(profiles, chinese, {FileType::Any, "zh", true});
+  EXPECT_EQ(named(), "etm0");
+
+  ReadingProfiles::forgetDefaults();
+  EXPECT_EQ(named(), "etm1") << "after a start the first question reads the file, once";
+  ASSERT_EQ(profiles.remove(chinese), Change::Ok);
+  ReadingProfiles::forgetDefaults();
+  EXPECT_EQ(named(), "1");
+  EXPECT_TRUE(ReadingProfiles::neededFor(-1, BookFormat::Epub)) << "the default for the type is still one";
+}
+
+TEST_F(ReadingProfilesTest, AFileThatWasNotReadMayNameALanguage) {
+  writeBytes(header(1, 10, 2) + record({}));  // a later version
+  ReadingProfiles::forgetDefaults();
+  EXPECT_TRUE(ReadingProfiles::hasLanguageDefaultFor(BookFormat::Epub));
+}
+
 // Storage.exists() says "no file" for a card that does not answer, too.
 TEST_F(ReadingProfilesTest, ACardThatDoesNotAnswerSaysNothingAboutDefaults) {
   writeBytes(header(1) + record({.id = 1, .fileType = 1}));
