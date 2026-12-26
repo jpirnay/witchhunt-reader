@@ -396,14 +396,25 @@ void iconButton(ScreenT& screen, const fui::Rect rect, const freeink::Icon& icon
   screen.button(props, rect);
 }
 
-// A text button of the Progress row, framed, inverted while the keys' cursor is on it.
+// A text button of a panel, framed, inverted while the keys' cursor is on it. A label with no room on its line takes a
+// second one, in a button that is high enough, or goes down a face. `aside`: what it leaves free at either end, for a
+// mark at the start.
 template <typename ScreenT>
-void textButton(ScreenT& screen, const fui::Rect rect, const char* label, const Button button, const bool focused) {
+void textButton(ScreenT& screen, const fui::Rect rect, const char* label, const Button button, const bool focused,
+                const int16_t aside = 0) {
   fui::ButtonProps props;
   props.label = label;
   props.action = ACTION_BAR;
   props.value = static_cast<int16_t>(button);
+  props.padding.left = props.padding.right = std::max(props.padding.left, aside);
   props.text = screen.theme().bodyText;
+  // Said here too: the small face with nothing else set reads as no style at all, and is drawn as body text.
+  props.text.align = fui::TextAlign::Center;
+  const fui::Rect inside = rect.inset(props.padding);
+  // Two lines stay as clear of the frame as the padding has one at the ends.
+  UiTextRoom::fitLabel(screen.target(), label, props.text,
+                       fui::Size{inside.width, static_cast<int16_t>(inside.height - 2 * props.padding.top)},
+                       {props.text.font, screen.theme().smallText.font, FONT_SLOT_FIT});
   props.state = focused ? fui::StateSelected : fui::StateNormal;
   props.styles.normal.border = fui::Paint::solid(fui::Color::Black);
   props.styles.normal.borderWidth = 2;
@@ -494,10 +505,11 @@ void build(ScreenT& screen, const Model& model, const Metrics& metrics, const fu
       const ListRow& row = model.list[i];
       const fui::Rect cell = listCell(rect, metrics, theme, columns, i);
       const bool focused = model.focus == Focus::List && model.listFocus == i;
-      textButton(screen, cell, row.label, row.button, focused);
+      const int16_t dot = static_cast<int16_t>(std::max<int>(8, metrics.button / 5));
+      textButton(screen, cell, row.label, row.button, focused,
+                 row.marked ? static_cast<int16_t>(theme.spaceMd + dot + theme.spaceSm) : int16_t{0});
       // The orientation the book is read in: a dot at the row's start, in the button's own ink.
       if (row.marked) {
-        const int16_t dot = static_cast<int16_t>(std::max<int>(8, metrics.button / 5));
         target.fill(fui::Rect{static_cast<int16_t>(cell.x + theme.spaceMd),
                               static_cast<int16_t>(cell.y + (cell.height - dot) / 2), dot, dot},
                     focused ? white : black, static_cast<int16_t>(dot / 2));
@@ -510,13 +522,19 @@ void build(ScreenT& screen, const Model& model, const Metrics& metrics, const fu
   const int16_t left = static_cast<int16_t>(bottom.x + metrics.sideInset);
   const int16_t width = static_cast<int16_t>(bottom.width - 2 * metrics.sideInset);
   int16_t y = static_cast<int16_t>(bottom.y + metrics.rule);
-  // A label on the left, its value on the right. Plain text: the rows take no input.
+  // A label on the left, its value on the right, both down a face where one line has no room for them. Plain text: the
+  // rows take no input.
   fui::TextStyle labelStyle = theme.bodyText;
   fui::TextStyle valueStyle = theme.bodyText;
   valueStyle.align = fui::TextAlign::Right;
   const auto addRow = [&](const char* label, const char* value) {
     if (!value) return;
     const fui::Rect rect{left, y, width, metrics.row};
+    for (const fui::FontId font : {theme.bodyText.font, theme.smallText.font, FONT_SLOT_FIT}) {
+      labelStyle.font = valueStyle.font = font;
+      const int labelNeeds = label ? target.measureText(font, label, labelStyle).width + theme.spaceMd : 0;
+      if (labelNeeds + target.measureText(font, value, valueStyle).width <= width) break;
+    }
     if (label) target.text(rect, label, labelStyle);
     target.text(rect, value, valueStyle);
     y = static_cast<int16_t>(y + metrics.row);
@@ -536,7 +554,13 @@ void build(ScreenT& screen, const Model& model, const Metrics& metrics, const fu
   }
 
   y = static_cast<int16_t>(y + metrics.gap);
-  const int16_t chapterWidth = static_cast<int16_t>(metrics.button + metrics.button / 2);
+  // The chapter buttons give way, down to a square, to a Go To that needs the room.
+  int16_t chapterWidth = static_cast<int16_t>(metrics.button + metrics.button / 2);
+  if (model.goToLabel &&
+      target.measureText(theme.bodyText.font, model.goToLabel, theme.bodyText).width + theme.spaceMd >
+          width - 2 * (chapterWidth + theme.spaceMd)) {
+    chapterWidth = metrics.button;
+  }
   textButton(screen, fui::Rect{left, y, chapterWidth, metrics.button}, "\xC2\xAB", Button::PrevChapter,
              model.focus == Focus::PrevChapter);
   textButton(screen,
