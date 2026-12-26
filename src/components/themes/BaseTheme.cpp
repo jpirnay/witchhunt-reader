@@ -607,10 +607,21 @@ void BaseTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
 
   for (int i = pageStartIndex; i < itemCount && i < pageStartIndex + pageItems; i++) {
     const int itemY = rect.y + (i % pageItems) * rowHeight;
-    int textWidth = contentWidth - BaseMetrics::values.contentSidePadding * 2 - (rowValue != nullptr ? 60 : 0);
+    int textWidth = contentWidth - BaseMetrics::values.contentSidePadding * 2;
+    auto font = (rowSubtitle != nullptr) ? UI_12_FONT_ID : UI_10_FONT_ID;
 
     // Draw name
     auto itemName = rowTitle(i);
+    BodyText::Fitted value;
+    int valueWidth = 0;
+    if (rowValue != nullptr) {
+      constexpr int gap = 10;
+      const std::string valueText = rowValue(i);
+      value = BodyText::fitRowValue(renderer, valueText.c_str(), UI_10_FONT_ID, EpdFontFamily::REGULAR,
+                                    renderer.getTextWidth(font, itemName.c_str()), gap, textWidth);
+      if (!value.lines.empty()) valueWidth = renderer.getTextWidth(value.fontId, value.lines.front().c_str());
+      textWidth -= std::max(60, valueWidth + gap);
+    }
     if (i == selectedIndex) SerialTestApi::noteSelection(i, itemName.c_str());  // CMD:STATE sel=, label=
     const bool isSeparator = UITheme::isSeparatorTitle(itemName);
     touchBand.addRow(itemY, rowHeight, !isSeparator);
@@ -623,9 +634,9 @@ void BaseTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
       continue;
     }
 
-    auto font = (rowSubtitle != nullptr) ? UI_12_FONT_ID : UI_10_FONT_ID;
-    auto item = renderer.truncatedText(font, itemName.c_str(), textWidth);
-    renderer.drawText(font, rect.x + BaseMetrics::values.contentSidePadding, itemY, item.c_str(), i != selectedIndex);
+    BodyText::drawLine(renderer, BodyText::fitLine(renderer, itemName.c_str(), font, EpdFontFamily::REGULAR, textWidth),
+                       font, EpdFontFamily::REGULAR, rect.x + BaseMetrics::values.contentSidePadding, itemY,
+                       i != selectedIndex);
 
     if (rowSubtitle != nullptr) {
       // Draw subtitle; if the text is newline-separated (author\nseries), join with • for single-line display
@@ -643,13 +654,10 @@ void BaseTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
                         subtitle.c_str(), i != selectedIndex);
     }
 
-    if (rowValue != nullptr) {
-      // Draw value
-      std::string valueText = rowValue(i);
-      const auto valueTextWidth = renderer.getTextWidth(UI_10_FONT_ID, valueText.c_str());
-      renderer.drawText(UI_10_FONT_ID, rect.x + contentWidth - BaseMetrics::values.contentSidePadding - valueTextWidth,
-                        itemY, valueText.c_str(), i != selectedIndex);
-    }
+    // Draw value
+    BodyText::drawLine(renderer, value, UI_10_FONT_ID, EpdFontFamily::REGULAR,
+                       rect.x + contentWidth - BaseMetrics::values.contentSidePadding - valueWidth, itemY,
+                       i != selectedIndex);
   }
 
   touchBand.commit();

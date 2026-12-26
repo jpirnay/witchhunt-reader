@@ -111,9 +111,12 @@ class UiListActivity : public Activity, protected UiAppHost {
   // line a theme that draws it below the body (Base) keeps for it (UITheme::getBodyRect()).
   void layoutListArea(UiScreen& screen, int16_t extraTop = 0, int16_t extraBottom = 0, bool spacer = true,
                       const char* headerSubtitle = nullptr);
-  // The props every list here starts from: rows act on tap, touch input, body-text labels up to two
-  // lines. The caller sets items / count / rowProvider and anything it draws differently.
+  // The props every list here starts from: rows act on tap, touch input, texts as UiTextRoom::giveRows() has them.
+  // The caller sets items / count / rowProvider and anything it draws differently.
   [[nodiscard]] freeink::ui::ListProps listProps(UiScreen& screen) const;
+  // The same for a list of books, a title over its author: one line each and one size, however long they are, so that
+  // the rows stay even.
+  [[nodiscard]] freeink::ui::ListProps bookListProps(UiScreen& screen) const;
   // Syncs the viewport (subtitle rows are taller on button-only boards) and adds the list.
   void addList(UiScreen& screen, freeink::ui::ListProps& props, bool hasSubtitle = false);
   // Tells the serial test interface which row `props` highlights and its label (CMD:STATE sel=,
