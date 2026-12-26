@@ -241,6 +241,79 @@ TEST(WordCapacity, ManySplitsInAFullBlockLayOutAsWithRoom) {
   Hyphenator::setPreferredLanguage("");
 }
 
+// Bionic Reading makes a token of each part of a word: its bold start, its rest, and the punctuation inside it.
+
+ParsedText bionicBlock(const std::string& word) {
+  ParsedText text(false, false, noIndent(), /*bionicReadingEnabled=*/true);
+  text.setSplitCapacity(kFull);
+  for (int i = 0; i < kFull; ++i) text.addWord(word, EpdFontFamily::REGULAR);
+  return text;
+}
+
+std::string repeated(const std::string& word, const int times) {
+  std::string out;
+  for (int i = 0; i < times; ++i) out += word;
+  return out;
+}
+
+// "well+read" is five tokens. Room for two a word was reserved, and past it the list doubled, unasked.
+TEST(WordCapacity, BionicReadingAsksForTheTokensItMakes) {
+  constexpr int kTokens = 5 * kFull;
+  ParsedText text = bionicBlock("well+read");
+  bool degraded = false;
+  text.setShapingLatch(&degraded);
+  std::vector<std::string> lines;
+  {
+    const ShortHeap heap(kTokens * sizeof(std::string) + 17);
+    ASSERT_NO_THROW(lines = linesOf(text, 200));
+  }
+  EXPECT_EQ(lettersOf(lines), repeated("well+read", kFull));
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines[0].substr(0, 13), "we ll + re ad");
+  EXPECT_FALSE(degraded);
+}
+
+TEST(WordCapacity, WithoutRoomBionicReadingLeavesTheWordsPlain) {
+  constexpr int kTokens = 5 * kFull;
+  ParsedText text = bionicBlock("well+read");
+  bool degraded = false;
+  text.setShapingLatch(&degraded);
+  std::vector<std::string> lines;
+  {
+    const ShortHeap heap(kTokens * sizeof(std::string));
+    ASSERT_NO_THROW(lines = linesOf(text, 200));
+  }
+  EXPECT_EQ(lettersOf(lines), repeated("well+read", kFull));
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines[0].substr(0, 9), "well+read");
+  EXPECT_TRUE(degraded);  // the chapter is laid out again with more memory
+}
+
+// The words a long block's split kept are tokens already; the ones that follow join them.
+TEST(WordCapacity, BionicReadingGoesOnAfterTheWordsASplitKept) {
+  const auto layOutInTwo = [](ParsedText& text, std::vector<std::string>& lines) {
+    const GfxRenderer renderer;
+    const auto collect = [&](std::unique_ptr<TextBlock> line, bool, bool) {
+      for (uint16_t i = 0; i < line->wordCount(); ++i) lines.push_back(line->wordText(i));
+      return ParsedText::LineProcessResult::Accepted;
+    };
+    text.layoutAndExtractLines(renderer, 1, 200, collect, /*includeLastLine=*/false);
+    ASSERT_GT(text.size(), 0u);
+    text.addWord("reading", EpdFontFamily::REGULAR);
+    text.layoutAndExtractLines(renderer, 1, 200, collect);
+  };
+  ParsedText text = bionicBlock("word");
+  std::vector<std::string> tokens;
+  ASSERT_NO_FATAL_FAILURE(layOutInTwo(text, tokens));
+  ASSERT_EQ(tokens.size(), 2u * kFull + 2);
+  for (int i = 0; i < kFull; ++i) {
+    ASSERT_EQ(tokens[2 * i], "wo") << i;
+    ASSERT_EQ(tokens[2 * i + 1], "rd") << i;
+  }
+  EXPECT_EQ(tokens[2 * kFull], "read");
+  EXPECT_EQ(tokens[2 * kFull + 1], "ing");
+}
+
 // A table cell is laid out from a copy of its words, so that its row can still go out as paragraphs. The copy was
 // taken unasked: 6,144 B for the longest cell on the device.
 TEST(WordCapacity, WithoutRoomForItsCopyACellIsNotLaidOut) {

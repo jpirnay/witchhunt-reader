@@ -158,8 +158,8 @@ static_assert(heap_growth::kShapedFreeFloor > EHP_TEXT_LAYOUT_HARD_MIN_FREE_HEAP
 // line's TextBlock bytes came from the heap too; keeping it for arena builds aborted Strange
 // Pictures' Chapter 3 at page 146 with 3,956 B contiguous and 14 KB free (device run 10), and
 // the released rebuild that followed is what fragments the heap for the rest of the session.
-// Bionic reading doubles the word count of the layout scratch and builds a transformed copy of
-// the block's tail (up to 2 * 97 entries), so it keeps a higher floor.
+// Bionic reading makes two tokens of most words, more of one with punctuation inside, so it keeps a
+// higher floor: room for 2 * 97 entries. More than that asks first (applyBionicReadingTransform).
 #ifndef EHP_TEXT_LAYOUT_HARD_MIN_MAX_ALLOC_ARENA
 #define EHP_TEXT_LAYOUT_HARD_MIN_MAX_ALLOC_ARENA (3584)
 #endif

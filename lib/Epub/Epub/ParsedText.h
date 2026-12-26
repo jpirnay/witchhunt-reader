@@ -491,6 +491,7 @@ class ParsedText {
   size_t leadersBefore(size_t tokenIndex) const;
   void applyParagraphIndent(const GfxRenderer& renderer, int fontId);
   void applyBionicReadingTransform();
+  bool staysWholeInBionicReading(size_t wordIndex) const;
   // Effective measurement scale of words[i]: the block-level multiplier (a word font's own scale for a word in
   // another family) combined with the word's own inline size percentage.
   TextScale wordScale(const size_t i) const {
@@ -822,7 +823,8 @@ class ParsedText {
     lineRoom_ = room;
   }
   // A run laid out as its code points because it could not be shaped (no memory, or the font failed it), or a word not
-  // split for want of memory, sets *latch (Section's kStatusShapingDegraded). Survives reset().
+  // split or left without Bionic Reading's bold start for want of memory, sets *latch (Section's
+  // kStatusShapingDegraded). Survives reset().
   void setShapingLatch(bool* latch) { shapingLatch_ = latch; }
   // Where the characters a word's font lacks are drawn: addWord puts them in BackupFont::slotOf(n), which the parser
   // fills before a layout pass, as it fills the families' slots. nullptr: nowhere, every word stays in its font. The
