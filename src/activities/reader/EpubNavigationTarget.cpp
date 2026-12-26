@@ -34,7 +34,10 @@ void EpubNavigationTarget::turnOff(Section& shown, const PagePreview& place, con
   }
   turn = forward ? Turn::Forward : Turn::Back;
   turnsFromText = place.hasText;
-  if (const auto page = readPage(shown, 0)) turnsFrom = forward ? PageLook(*page).last : PageLook(*page).first;
+  if (const auto shownPage = readPage(shown, 0)) {
+    const PageLook look(*shownPage);
+    turnsFrom = forward ? look.last : look.first;
+  }
 }
 
 std::optional<int> EpubNavigationTarget::pageIn(Section& section) const {
@@ -66,12 +69,12 @@ std::optional<int> EpubNavigationTarget::pageIn(Section& section) const {
   const auto pages =
       forward ? Rule::pagesForward(*before, *at, turnsFromText) : Rule::pagesBack(*before, *at, turnsFromText);
   if (!found) found = findElement(turnsFrom, pages, load);
-  const int page =
+  const int turnedTo =
       forward ? Rule::pageForward(*before, *at, found) : Rule::pageBack(*before, *at, turnsFromText, found);
   LOG_DBG("ERS", "Turn %s at text %lu, between pages %d and %d: %d read in %lu ms, %s, to page %d",
           forward ? "on" : "back", static_cast<unsigned long>(visibleOffset), *before + 1, *at + 1, read,
-          millis() - startMs, found ? "found" : "not found", page + 1);
-  return page;
+          millis() - startMs, found ? "found" : "not found", turnedTo + 1);
+  return turnedTo;
 }
 
 std::optional<int> EpubNavigationTarget::relaidOutRestorePage(const Section& sec, const int spineIndex) const {

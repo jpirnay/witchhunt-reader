@@ -18,8 +18,8 @@ uint32_t hashWords(uint32_t hash, const TextBlock& line) {
 PageLook::PageLook(const Page& page, const PageElementKey& key) {
   const auto see = [&](const PageElementTag kind, const uint32_t hash) {
     const bool top = first.kind == 0;
+    if (top) first = {kind, hash};
     last = {kind, hash};
-    if (top) first = last;
     if (found) {
       found->last = false;
     } else if (last == key) {
