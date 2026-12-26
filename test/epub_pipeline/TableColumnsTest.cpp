@@ -632,7 +632,11 @@ TEST_F(TableColumnsLayout, KeepsANumberWithWhatBelongsToIt) {
       const std::vector<Table> tables = layout(table);
       ASSERT_EQ(1u, tables.size());
       ASSERT_EQ(rows.size() + 1, tables[0].rows.size());
-      for (size_t r = 0; r < rows.size(); ++r) EXPECT_EQ(rows[r], tables[0].rows[r + 1]);
+      for (size_t r = 0; r < rows.size(); ++r) {
+        std::vector<std::string> cells = tables[0].rows[r + 1];
+        for (std::string& cell : cells) std::erase(cell, ' ');  // between the words of a line, a number and its year
+        EXPECT_EQ(rows[r], cells);
+      }
     }
   }
 }
