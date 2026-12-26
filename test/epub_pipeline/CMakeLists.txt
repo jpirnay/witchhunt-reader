@@ -31,7 +31,6 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/FootnotePreviews.cpp
   ${REPO_ROOT}/lib/Epub/Epub/FootnoteShape.cpp
   ${REPO_ROOT}/lib/Epub/Epub/EpubImageManifest.cpp
-  ${REPO_ROOT}/lib/Epub/Epub/htmlEntities.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearch.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearchHitFile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/css/CssParser.cpp

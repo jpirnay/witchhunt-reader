@@ -2,6 +2,7 @@
 
 #include <FsHelpers.h>
 #include <Logging.h>
+#include <SaxParser/HtmlEntities.h>
 #include <Serialization.h>
 #include <strings.h>
 
@@ -12,7 +13,6 @@
 
 #include "../BookMetadataCache.h"
 #include "../HashUtils.h"
-#include "../htmlEntities.h"
 
 namespace {
 constexpr char MEDIA_TYPE_NCX[] = "application/x-dtbncx+xml";

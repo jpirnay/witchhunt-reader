@@ -1,6 +1,6 @@
 #include "HtmlToPlainText.h"
 
-#include <Epub/htmlEntities.h>
+#include <SaxParser/HtmlEntities.h>
 
 #include <cctype>
 #include <cstdint>
