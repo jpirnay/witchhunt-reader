@@ -187,10 +187,16 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   KOReaderSyncClient::Error result = job.result;
   KOReaderProgress remote = std::move(job.remote);
   std::string remoteHash = std::move(job.primaryHash);
+  const auto alternateIsLive = [&] {
+    const auto further =
+        selectRemoteRecord(peek(remote), remote.percentage, peek(job.altRemote), job.altRemote.percentage);
+    return LastPushFile::liveRecord(
+               epub->getCachePath(), further, {remoteHash, remote.progress, remote.percentage, remote.timestamp},
+               {job.altHash, job.altRemote.progress, job.altRemote.percentage, job.altRemote.timestamp}) ==
+           RemoteRecordChoice::Alternate;
+  };
   if (smart && job.altResult == KOReaderSyncClient::OK && !job.altHash.empty() &&
-      (result == KOReaderSyncClient::NOT_FOUND ||
-       selectRemoteRecord(peek(remote), remote.percentage, peek(job.altRemote), job.altRemote.percentage) ==
-           RemoteRecordChoice::Alternate)) {
+      (result == KOReaderSyncClient::NOT_FOUND || alternateIsLive())) {
     const DocumentMatchMethod altMethod = otherMethod(KOReaderAutoSync::effectiveMatchMethod(path));
     LOG_INF("AutoSync", "Wake pull: found remote progress under the alternate id; adopting it");
     KOReaderDocumentId::saveLearnedMatchMethod(path, altMethod);
@@ -220,9 +226,9 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   const ProgressPpb localPercentage = ProgressMapper::percentageFor(epub, currentSpineIndex, page, total);
   const ProgressComparison comparison = compareProgress(localReadingPosition(*section, currentSpineIndex, page),
                                                         localPercentage, peek(remote), remote.percentage);
-  const bool ownRecord =
-      LastPushFile::matching(epub->getCachePath(), remoteHash, remote.progress, remote.percentage).has_value();
-  switch (keptPlace(comparison, ownRecord)) {
+  const RecordOwner owner =
+      LastPushFile::matching(epub->getCachePath(), remoteHash, remote.progress, remote.percentage).owner;
+  switch (keptPlace(comparison, owner)) {
     case SyncKeeps::Both:
       AUTOSYNC_STATE.markSynced(path, currentSpineIndex, page);
       LOG_DBG("AutoSync", "Wake pull: remote matches local (%lu ppb at %s); nothing to do",
@@ -231,7 +237,7 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
     case SyncKeeps::Local:
       if (smart) {
         LOG_DBG("AutoSync", "Wake pull: %s, uploading silently",
-                ownRecord ? "the record is our own last push" : "local ahead");
+                owner == RecordOwner::Us ? "the record is our own last push" : "local ahead");
         silentUploadCurrentPosition();
         return false;
       }

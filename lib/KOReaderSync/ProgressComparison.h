@@ -47,23 +47,32 @@ struct LocalReadingPosition {
 ProgressComparison compareProgress(const LocalReadingPosition& local, std::optional<ProgressPpb> localPercentage,
                                    const CrossPointPosition& remote, std::optional<ProgressPpb> remotePercentage);
 
+// Whose the server's record is, by our last push as noted on the card (LastPushFile.h).
+enum class RecordOwner : uint8_t {
+  Us,             // it is our last push
+  AnotherReader,  // it is not, or we have pushed nothing
+  NotKnown,       // the note is there, or may be, and could not be read
+};
+
 // Which side's place stands where a sync settles it without asking ("Use furthest", and the push on closing a book).
 // The side further along, except against a record that is our own last push (LastPushCache.h): the reader has moved
-// since, and a place before it is one the user went back to. Taking that record threw them forward again.
+// since, and a place before it is one the user went back to. Taking that record threw them forward again. A further
+// record that may be ours is therefore not taken either: Unknown.
 enum class SyncKeeps : uint8_t { Both, Local, Remote, Unknown };
 
-constexpr SyncKeeps keptPlace(const ProgressComparison comparison, const bool remoteIsOurLastPush) {
+constexpr SyncKeeps keptPlace(const ProgressComparison comparison, const RecordOwner owner) {
   switch (comparison) {
     case ProgressComparison::Synchronized:
       return SyncKeeps::Both;
     case ProgressComparison::LocalAhead:
       return SyncKeeps::Local;
     case ProgressComparison::RemoteAhead:
-      return remoteIsOurLastPush ? SyncKeeps::Local : SyncKeeps::Remote;
+      if (owner == RecordOwner::AnotherReader) return SyncKeeps::Remote;
+      break;
     case ProgressComparison::Unknown:
       break;
   }
-  return remoteIsOurLastPush ? SyncKeeps::Local : SyncKeeps::Unknown;
+  return owner == RecordOwner::Us ? SyncKeeps::Local : SyncKeeps::Unknown;
 }
 
 // Two records for the same book under two document ids (filename and binary hash): which one is
