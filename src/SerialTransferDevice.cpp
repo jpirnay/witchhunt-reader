@@ -1,7 +1,6 @@
 #include "SerialTransferDevice.h"
 
 #include <Arduino.h>
-#include <FileReplace.h>
 #include <FileRespell.h>
 #include <FolderWalk.h>
 #include <FsHelpers.h>
@@ -196,7 +195,7 @@ void SerialTransferDevice::fileEnd(bool keep) {
   uploadOpen_ = false;
   std::vector<uint8_t>().swap(coalesce_);
   const std::string partPath = uploadPartPath(uploadPath_);
-  if (ok) ok = FileReplace::replace(partPath.c_str(), uploadPath_.c_str());
+  if (ok) ok = replaceBookFile(partPath, cardPath(uploadPath_));
 
   if (ok) {
     const unsigned long elapsed = millis() - uploadStartMs_;
