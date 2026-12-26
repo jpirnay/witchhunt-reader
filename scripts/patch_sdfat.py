@@ -48,8 +48,9 @@ And two are ours for the serial test API (CMD:CARDFAULT, lib/hal/CardReadFault.h
         same code as without the patch.
   0008  ExFatPartition: the same for exFAT.
 
-And three are ours for what a power cut leaves in a folder; 0004, 0005 and 0006 hold the
-rest of it, since one patch owns each file (test/sdfat_alloc/SdFatPowerCutTest.cpp):
+And three are ours for what a power cut or a refused access leaves in a folder; 0004, 0005
+and 0006 hold the rest of it, since one patch owns each file
+(test/sdfat_alloc/SdFatPowerCutTest.cpp):
 
   0009  FatFileLFN: a long name whose entry was never written no longer hides the
         files after it, and the entry of a removed or emptied file goes before its clusters.
@@ -136,13 +137,13 @@ PATCHES = (
         "0005-zero-new-folder-cluster-fat.patch",
         "src/FatLib/FatFile.cpp",
         "c1757a57ea134df2aab650d2db109b7d731f66cf309e5a070a9b50667c258948",
-        "907470361b454aefc1abf0d77d2dec01b1f88e573e50c318cd8e8d72f4fa0ce3",
+        "2bdedee269c8cd149541007efd9a3d63aef6885ffd2be466b1dc2391daca05e3",
     ),
     (
         "0006-zero-new-folder-cluster-exfat.patch",
         "src/ExFatLib/ExFatFileWrite.cpp",
         "439e1fe566bc04c8e53962eeb8bdd91c89d5358cfff20bcf8be90c742e683ea4",
-        "84563860f4a06f383e81cd24c4c7c9004d2779cd10fff968283df65159ac94bd",
+        "2b26de23b3d11b88ad314b5427756bdec4aa0ccc699b7959527ec9074aa68002",
     ),
     (
         "0007-fail-card-reads-in-test-builds.patch",
@@ -166,7 +167,7 @@ PATCHES = (
         "0010-free-clusters-that-are-free-exfat.patch",
         "src/ExFatLib/ExFatPartition.cpp",
         "50f5d03be0f0f6c282bbbecd5b1d20c76c1ee095850c057394e977689f77aa3b",
-        "6c844626b59fff2dd971bfbbda3f57228f13c76b9468e23aabefdfb732e796f9",
+        "c0606feb1e129e7252dd1827872041bab6caa5d5e05426c7a50f67c4c401f2bb",
     ),
     (
         "0011-keep-a-folder-usable-after-a-power-cut-exfat.patch",

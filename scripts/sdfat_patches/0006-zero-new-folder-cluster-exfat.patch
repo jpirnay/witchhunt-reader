@@ -36,6 +36,10 @@ rmdir() takes a folder for empty when no file in it can be opened, and
 removes one that has no cluster yet. Entries that a cut left without their
 others belong to no file and cannot be removed first.
 
+mkdir() takes the name back when the folder cannot be made, and
+addDirCluster() gives back a cluster it could not zero, as 0005 has them
+for FAT.
+
 ---
 --- a/src/ExFatLib/ExFatFileWrite.cpp
 +++ b/src/ExFatLib/ExFatFileWrite.cpp
@@ -67,7 +71,15 @@ others belong to no file and cannot be removed first.
  
  done:
    m_curCluster = find;
-@@ -128,16 +131,40 @@ bool ExFatFile::addDirCluster() {
+@@ -115,6 +118,7 @@ fail:
+ }
+ //------------------------------------------------------------------------------
+ bool ExFatFile::addDirCluster() {
++  const Cluster_t last = m_curCluster;
+   Sector_t sector;
+   uint32_t dl = isRoot() ? m_vol->rootLength() : m_dataLength;
+   uint8_t* cache;
+@@ -128,22 +132,54 @@ bool ExFatFile::addDirCluster() {
      goto fail;
    }
    sector = m_vol->clusterStartSector(m_curCluster);
@@ -91,7 +103,7 @@ others belong to no file and cannot be removed first.
 +      free(zeros);
 +      if (!ok) {
 +        DBG_FAIL_MACRO;
-+        goto fail;
++        goto giveBack;
 +      }
 +    } else {
 +      for (uint32_t i = 0; i < spc; i++) {
@@ -99,7 +111,7 @@ others belong to no file and cannot be removed first.
 +                                        FsCache::CACHE_RESERVE_FOR_WRITE);
 +        if (!cache) {
 +          DBG_FAIL_MACRO;
-+          goto fail;
++          goto giveBack;
 +        }
 +        memset(cache, 0, m_vol->bytesPerSector());
 +      }
@@ -115,7 +127,54 @@ others belong to no file and cannot be removed first.
      m_flags |= FILE_FLAG_DIR_DIRTY;
      m_dataLength += m_vol->bytesPerCluster();
      m_validLength += m_vol->bytesPerCluster();
-@@ -251,31 +278,25 @@ fail:
+   }
+   return sync();
+ 
++giveBack:
++  // The folder does not keep a cluster that still holds what a file left there:
++  // that would be read as entries. The FAT says nothing about one in one piece.
++  if (!last || isContiguous() || m_vol->fatPut(last, EXFAT_EOC)) {
++    m_vol->bitmapModify(m_curCluster, 1, 0);
++  }
++  m_curCluster = last;
++
+ fail:
+   return false;
+ }
+@@ -206,14 +242,30 @@ bool ExFatFile::mkdir(ExFatFile* parent, ExName_t* fname) {
+   // allocate and zero first cluster
+   if (!addDirCluster()) {
+     DBG_FAIL_MACRO;
+-    goto fail;
++    goto takeBack;
+   }
+   m_firstCluster = m_curCluster;
+ 
+   // Set to start of dir
+   rewind();
+   m_flags = FILE_FLAG_READ | FILE_FLAG_CONTIGUOUS | FILE_FLAG_DIR_DIRTY;
+-  return sync();
++  if (sync()) {
++    return true;
++  }
++  DBG_FAIL_MACRO;
++
++takeBack:
++  // No folder, then no name either: a file by it would be in the way of every
++  // later try. With a second try, as in rename().
++  for (uint8_t i = 0; i < 2; i++) {
++    m_attributes = FILE_ATTR_FILE;
++    m_flags = FILE_FLAG_WRITE | FILE_FLAG_CONTIGUOUS;
++    if (remove()) {
++      break;
++    }
++  }
++  m_attributes = FILE_ATTR_CLOSED;
++  m_flags = 0;
+ 
+ fail:
+   return false;
+@@ -251,31 +303,25 @@ fail:
  //------------------------------------------------------------------------------
  bool ExFatFile::remove() {
    uint8_t* cache;
@@ -159,7 +218,7 @@ others belong to no file and cannot be removed first.
      }
      // Mark entry not used.
      cache[0] &= 0x7F;
-@@ -285,7 +306,38 @@ bool ExFatFile::remove() {
+@@ -285,7 +331,38 @@ bool ExFatFile::remove() {
    m_flags = 0;
  
    // Write entry to device.
@@ -199,7 +258,7 @@ others belong to no file and cannot be removed first.
  
  fail:
    return false;
-@@ -298,6 +350,21 @@ bool ExFatFile::rename(const char* newPath) {
+@@ -298,6 +375,21 @@ bool ExFatFile::rename(const char* newPath) {
  bool ExFatFile::rename(ExFatFile* dirFile, const char* newPath) {
    ExFatFile file;
    ExFatFile oldFile;
@@ -221,7 +280,7 @@ others belong to no file and cannot be removed first.
  
    // Must be an open file or subdirectory.
    if (!(isFile() || isSubDir())) {
-@@ -317,43 +384,43 @@ bool ExFatFile::rename(ExFatFile* dirFile, const char* newPath) {
+@@ -317,43 +409,43 @@ bool ExFatFile::rename(ExFatFile* dirFile, const char* newPath) {
    m_dirPos = file.m_dirPos;
    m_setCount = file.m_setCount;
    m_flags |= FILE_FLAG_DIR_DIRTY;
@@ -286,7 +345,7 @@ others belong to no file and cannot be removed first.
    }
    // convert empty directory to normal file for remove
    m_attributes = FILE_ATTR_FILE;
-@@ -369,9 +436,13 @@ bool ExFatFile::sync() {
+@@ -369,9 +461,13 @@ bool ExFatFile::sync() {
      return true;
    }
    if (m_flags & FILE_FLAG_DIR_DIRTY) {
@@ -301,7 +360,7 @@ others belong to no file and cannot be removed first.
    }
    if (!m_vol->cacheSync()) {
      DBG_FAIL_MACRO;
-@@ -538,7 +609,9 @@ fail:
+@@ -538,7 +634,9 @@ fail:
  }
  //------------------------------------------------------------------------------
  bool ExFatFile::truncate() {
@@ -312,7 +371,7 @@ others belong to no file and cannot be removed first.
    // error if not a normal file or read-only
    if (!isWritable()) {
      DBG_FAIL_MACRO;
-@@ -547,50 +620,53 @@ bool ExFatFile::truncate() {
+@@ -547,50 +645,53 @@ bool ExFatFile::truncate() {
    if (m_firstCluster == 0) {
      return true;
    }
@@ -398,7 +457,7 @@ others belong to no file and cannot be removed first.
  
  fail:
    return false;
-@@ -758,6 +834,11 @@ size_t ExFatFile::write(const void* buf, size_t nbyte) {
+@@ -758,6 +859,11 @@ size_t ExFatFile::write(const void* buf, size_t nbyte) {
    return nbyte;
  
  fail:
