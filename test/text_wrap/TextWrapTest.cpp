@@ -99,8 +99,8 @@ TEST(TextWrap, LatinEdgesWrapAsTheyAlwaysHave) {
   EXPECT_EQ(wrap("a  b", 100, 3), (Lines{"a  b"}));
 }
 
-// GfxRenderer::wrappedText before CJK breaks, verbatim but for the measure: the reference Latin text
-// must still wrap by.
+// GfxRenderer::wrappedText before CJK breaks, but for the measure and for a word wider than the line, which no
+// longer ends the text: the reference Latin text must still wrap by.
 Lines spaceOnlyWrap(const char* text, const int maxWidth, const int maxLines) {
   Lines lines;
   if (!text || maxWidth <= 0 || maxLines <= 0) return lines;
@@ -135,7 +135,7 @@ Lines spaceOnlyWrap(const char* text, const int maxWidth, const int maxLines) {
       }
     } else {
       lines.push_back(truncateTo(word, maxWidth));
-      return lines;
+      if (static_cast<int>(lines.size()) >= maxLines) return lines;
     }
   }
   if (!currentLine.empty() && static_cast<int>(lines.size()) < maxLines) lines.push_back(currentLine);
@@ -203,6 +203,16 @@ TEST(TextWrap, WholeSaysATitleTheLinesCutFromOneTheyHold) {
 TEST(TextWrap, WholeCountsAWordWiderThanALineAsCutWithLinesToSpare) {
   EXPECT_FALSE(wrapsWhole("Supercalifragilistic", 100, 3));
   EXPECT_FALSE(wrapsWhole("Mary Supercalifragilistic", 100, 3));
+}
+
+TEST(TextWrap, TheTextGoesOnAfterAWordWiderThanALine) {
+  // A book description that opens with a link lost all the rest, and so did two such words in a row.
+  EXPECT_EQ(wrap("https://example.org is the site", 100, 5), (Lines{"https://e\xE2\x80\xA6", "is the", "site"}));
+  EXPECT_EQ(wrap("The https://example.org https://example.com end", 100, 5),
+            (Lines{"The", "https://e\xE2\x80\xA6", "https://e\xE2\x80\xA6", "end"}));
+  // No more than there are lines for.
+  EXPECT_EQ(wrap("https://example.org https://example.com end", 100, 2),
+            (Lines{"https://e\xE2\x80\xA6", "https://e\xE2\x80\xA6"}));
 }
 
 TEST(TextWrap, WholeHoldsWhenTheLastLineIsExactlyFull) {

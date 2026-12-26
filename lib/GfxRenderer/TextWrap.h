@@ -68,24 +68,16 @@ std::vector<std::string> wrapLines(const char* text, const int maxWidth, const i
       if (width(testLine) <= maxWidth) {
         currentLine = testLine;
       } else {
-        if (!currentLine.empty()) {
-          lines.push_back(currentLine);
-          // If the carried-over piece itself exceeds maxWidth, truncate it and
-          // push it as a complete line immediately — storing it in currentLine
-          // would allow a subsequent short word to be appended after the ellipsis.
-          if (width(piece) > maxWidth) {
-            lines.push_back(fitted(piece));
-            currentLine.clear();
-            if (static_cast<int>(lines.size()) >= maxLines) return lines;
-          } else {
-            currentLine = piece;
-          }
-        } else {
-          // Single word wider than maxWidth: truncate and stop to avoid complicated
-          // splitting rules (different between languages). Results in an aesthetically
-          // pleasing end.
+        if (!currentLine.empty()) lines.push_back(currentLine);
+        // If the piece itself exceeds maxWidth, truncate it (splitting rules differ between languages)
+        // and push it as a complete line immediately — storing it in currentLine would allow a
+        // subsequent short word to be appended after the ellipsis. The text goes on below it.
+        if (width(piece) > maxWidth) {
           lines.push_back(fitted(piece));
-          return lines;
+          currentLine.clear();
+          if (static_cast<int>(lines.size()) >= maxLines) return lines;
+        } else {
+          currentLine = piece;
         }
       }
     }
