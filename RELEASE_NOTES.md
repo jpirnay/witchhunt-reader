@@ -87,6 +87,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A chapter that is still being laid out keeps your place** (#1346). A press of Next during "Indexing", after an update
   or a change of the font, could open the book tens of pages off or in the next chapter. A jump into such a chapter is
   saved too when you leave the book, or the reader goes to sleep, before it is ready.
+- **While a chapter is still being laid out**, the status bar names the right chapter and keeps its page count, Next and
+  Previous Section work, and messages such as the name of the next profile are shown (#1329).
 - **A KOReader sync right after a change of the text size, or after a jump to a bookmark or a search hit,** sends the place
   you are at, and one that is cancelled or fails no longer moves you (#1328). While the chapter was still being laid out,
   the page number of the old layout was sent and saved.
@@ -196,7 +198,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Settings and passwords survive a power cut** in the middle of a save.
 - **One failed read of the card no longer empties a list** (#1334). A book keeps its own settings, its bookmarks and its
   styles, and the recent books and the buttons of your Bluetooth remotes stay. Before, the reader took them for missing
-  and began anew.
+  and began anew. The same goes for your settings, your accounts and your place in a book (#1351). A file that stays
+  unreadable is kept beside the new one, with `.unread` behind its name.
 - **The File Manager deletes a folder with everything in it**, after telling you what it holds.
 - **The File Manager opens folders with a percent sign in their name**, such as `100%` (#1327).
 - **Every book that Optimize or the text converter replaces is kept** (#1327), with `.bak` behind its name, the next one
