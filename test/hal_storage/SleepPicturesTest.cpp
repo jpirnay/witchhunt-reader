@@ -272,10 +272,13 @@ TEST_F(SleepPicturesTest, TheRowsOfAPictureThatIsGoneGoToo) {
   put("/sleep/.here.bmp.t0.rows");
   put("/sleep/.gone.bmp.t0m.rows");
   put("/sleep/.gone too.bmp.t1.rows.part");
-  EXPECT_EQ(next(""), "/sleep/here.bmp");
+  const auto someAreLeft = [this] {
+    return vol_.exists("/sleep/.gone.bmp.t0m.rows") || vol_.exists("/sleep/.gone too.bmp.t1.rows.part");
+  };
+  // A sleep looks at one of the three.
+  for (int night = 0; night < 200 && someAreLeft(); ++night) EXPECT_EQ(next(""), "/sleep/here.bmp");
+  EXPECT_FALSE(someAreLeft());
   EXPECT_TRUE(vol_.exists("/sleep/.here.bmp.t0.rows"));
-  EXPECT_FALSE(vol_.exists("/sleep/.gone.bmp.t0m.rows"));
-  EXPECT_FALSE(vol_.exists("/sleep/.gone too.bmp.t1.rows.part"));
 }
 
 TEST_F(SleepPicturesTest, ManyLeftOverRowsGoOneASleep) {
