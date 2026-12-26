@@ -934,8 +934,40 @@ TEST_P(HeldFolderTest, AnEmptyFileWhereAnyOfOurFoldersGoesGivesWay) {
   EXPECT_EQ(contents("/.crosspoint/library/index.bin"), "books");
 }
 
+// /.crosspoint itself, which the first start with a new card makes: with a file there, nothing was ever saved on it.
+TEST_P(HeldFolderTest, AnEmptyFileWhereOurOwnFolderGoesGivesWay) {
+  const std::vector<std::pair<const char*, std::function<bool()>>> ways = {
+      {"mkdir", [] { return Storage.mkdir("/.crosspoint"); }},
+      {"ensure", [] { return Storage.ensureDirectoryExists("/.crosspoint"); }},
+      {"a book's folder", [] { return Storage.mkdir("/.crosspoint/epub_7"); }},
+      {"the chapters' folder", [] { return Storage.mkdir("/.crosspoint/epub_7/spines/0"); }},
+      {"a folder of ours", [] { return Storage.ensureDirectoryExists("/.crosspoint/library"); }}};
+  for (const auto& [name, make] : ways) {
+    SCOPED_TRACE(name);
+    put("/.crosspoint", "");
+    EXPECT_FALSE(Storage.exists("/.crosspoint/epub_7"));
+
+    EXPECT_TRUE(make());
+
+    write("/.crosspoint/settings.json", "{}");
+    EXPECT_EQ(contents("/.crosspoint/settings.json"), "{}");
+    ASSERT_TRUE(Storage.removeDir("/.crosspoint"));
+  }
+}
+
 // Nothing that holds something goes, and nothing outside /.crosspoint, where the reader's own files are.
 TEST_P(HeldFolderTest, OnlyAnEmptyFileOfOursGivesWayToAFolder) {
+  put("/.crosspoint", "not a folder");
+  EXPECT_FALSE(Storage.mkdir("/.crosspoint"));
+  EXPECT_FALSE(Storage.mkdir("/.crosspoint/epub_7"));
+  EXPECT_EQ(contents("/.crosspoint"), "not a folder");
+  ASSERT_TRUE(vol_.remove("/.crosspoint"));
+
+  put("/.crosspoint2", "");
+  EXPECT_FALSE(Storage.mkdir("/.crosspoint2"));
+  EXPECT_FALSE(Storage.mkdir("/.crosspoint2/epub_7"));
+  EXPECT_EQ(contents("/.crosspoint2"), "");
+
   makeBookFolders(1);
   put("/.crosspoint/epub_7", "not a folder");
   EXPECT_FALSE(Storage.mkdir("/.crosspoint/epub_7"));

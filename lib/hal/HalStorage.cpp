@@ -420,15 +420,16 @@ bool cardMkdir(const char* path, const bool pFlag) {
   return SDCard.mkdir(path, pFlag);
 }
 
-// Removes the empty file that stands where the folder `path`, or one above it, goes. Only inside /.crosspoint, where
-// nobody but the firmware names anything, and only one the card has shown to be empty: a name that does not open is
-// left alone, whether it is not there or the card gave an error.
+// Removes the empty file that stands where the folder `path`, or one above it, goes. Only for /.crosspoint and what is
+// in it, where nobody but the firmware names anything, and only one the card has shown to be empty: a name that does
+// not open is left alone, whether it is not there or the card gave an error.
 bool clearWayForFolder(const char* path) {
-  constexpr char kOurs[] = "/.crosspoint/";
+  constexpr char kOurs[] = "/.crosspoint";
   constexpr size_t kOursLength = sizeof(kOurs) - 1;
   char at[160];
   const size_t length = strlen(path);
   if (strncmp(path, kOurs, kOursLength) != 0 || length >= sizeof(at)) return false;
+  if (path[kOursLength] != '\0' && path[kOursLength] != '/') return false;
   // The folder itself first. Mostly it is there already, and nothing above it needs to be looked for.
   size_t end = length;
   while (true) {
@@ -441,9 +442,10 @@ bool clearWayForFolder(const char* path) {
       return cardRemove(at);
     }
     if (entry.isOpen()) return false;
-    while (end > kOursLength && path[end - 1] != '/') --end;
     if (end <= kOursLength) return false;
-    --end;
+    do {
+      --end;
+    } while (path[end] != '/');
   }
 }
 
