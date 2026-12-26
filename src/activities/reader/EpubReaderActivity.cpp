@@ -3719,6 +3719,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             }
             {
               RenderLock lock(*this);
+              placeWasAskedFor();
               currentSpineIndex = spineIdx;
               navTarget =
                   entry->anchor.empty() ? NavigationTarget::makePage(0) : NavigationTarget::makeAnchor(entry->anchor);
@@ -3820,6 +3821,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       // been before the mark.
       {
         RenderLock lock(*this);
+        placeWasAskedFor();
         navTarget = NavigationTarget::makeLastPage();
         currentSpineIndex = epub->getSpineItemsCount();
         section.reset();
@@ -3965,6 +3967,7 @@ void EpubReaderActivity::applyPendingPercentJump() {
   if (resolvePercent(jump.percent, spine, progress)) {
     LOG_DBG("ERS", "Applying pending percent jump: %d%% -> spine=%d at %lu ppb", jump.percent, spine,
             static_cast<unsigned long>(progress.ppb()));
+    placeWasAskedFor();
     currentSpineIndex = spine;
     navTarget = NavigationTarget::makePercent(progress);
   }
