@@ -35,8 +35,10 @@ class TxtScan final : public TextScan {
   // A spine this long ends with the line it is in. A section is built whole, so this bounds how long a reader waits for
   // one. To be tuned on a device.
   static constexpr uint32_t kSpineBytes = 64 * 1024;
-  // Without a line end in all this, it ends inside the line.
+  // Without a line end in all this, it ends inside the line, before the next word: in a text without spaces, or in the
+  // middle of a word that goes on for so much longer, before any character.
   static constexpr uint32_t kSpineHardBytes = 2 * kSpineBytes;
+  static constexpr uint32_t kWordBytes = 256;
 
   explicit TxtScan(TextScanSink& sink) : sink_(sink) {}
 
@@ -83,6 +85,7 @@ class TxtScan final : public TextScan {
   uint16_t lineLength_ = 0;
   bool lineOverflow_ = false;
   bool lineHasText_ = false;
+  bool afterBlank_ = false;    // the character before was a blank one
   uint8_t columns_ = 0;        // all of the line, its leading space too
   uint8_t columnsToText_ = 0;  // up to its last character that is not blank
 

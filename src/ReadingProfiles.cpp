@@ -181,10 +181,7 @@ bool writeFile(const std::vector<ReadingProfile>& profiles, const uint8_t nextId
 ReadingProfiles ReadingProfiles::load() {
   ReadingProfiles result;
   result.read();
-  // A file that was not read says nothing about it. Nor does one that was not found by a card that does not answer:
-  // exists() says "not there" for that too, so the folder has to be seen.
-  const bool noFile = result.fileMissing_ && result.asideMissing_;
-  if (!result.locked_ && (!noFile || Storage.exists(READING_PROFILES_DIR))) result.noteDefaults();
+  if (!result.locked_) result.noteDefaults();  // a file that was not read says nothing about them
   return result;
 }
 
@@ -222,19 +219,26 @@ void ReadingProfiles::noteDefaults() const {
 
 void ReadingProfiles::read() {
   std::string path = kPath;
-  if (!Storage.exists(path.c_str())) {
-    fileMissing_ = true;
-    // A replace cut short between its two renames leaves only the old file (FileReplace::replace).
-    path += FileReplace::kAsideSuffix;
-    if (!Storage.exists(path.c_str())) {
-      asideMissing_ = true;
-      return;
-    }
-  }
   const auto leaveAlone = [this, &path]([[maybe_unused]] const char* why) {
     LOG_ERR("RPR", "Not reading %s, and not writing it: %s", path.c_str(), why);
     locked_ = true;
   };
+  using Found = HalStorage::Found;
+  Found found = Storage.lookUp(path.c_str());
+  if (found == Found::No) {
+    fileMissing_ = true;
+    // A replace cut short between its two renames leaves only the old file (FileReplace::replace).
+    path += FileReplace::kAsideSuffix;
+    found = Storage.lookUp(path.c_str());
+    if (found == Found::No) {
+      asideMissing_ = true;
+      return;
+    }
+  }
+  if (found == Found::Unknown) {
+    leaveAlone("the card does not say whether it is there");
+    return;
+  }
 
   // Not Storage.readFileToString(): it fails alike for an empty file, which may be replaced, and a failed read.
   std::string bytes;
@@ -407,8 +411,7 @@ ReadingProfiles::Change ReadingProfiles::commit(std::vector<ReadingProfile>& pro
   return Change::Ok;
 }
 
-// Storage.exists() opens the path, so a card that does not answer reads as "no file". What load() did not find and is
-// there now was never read: writing would destroy it.
+// What load() did not find and is there now was never read: writing would destroy it.
 bool ReadingProfiles::appearedSinceLoad() const {
   const bool appeared = (fileMissing_ && Storage.exists(kPath)) ||
                         (asideMissing_ && Storage.exists((std::string(kPath) + FileReplace::kAsideSuffix).c_str()));

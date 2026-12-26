@@ -17,6 +17,8 @@ Usage (open the USB Transfer screen on the device first):
     serial_transfer.py mkdir /notes
 
 Notes
+- Update this tool together with the firmware: an older one takes what came in 15 s for the whole list, and the
+  device's ERR:list for a book. An older firmware does not say when a list lacks something.
 - Opening the port hardware-resets the ESP32-C3; the device reboots straight
   back into the USB Transfer screen (~2s) and this tool waits that out. Keep one
   process talking to the port at a time.
@@ -46,6 +48,14 @@ CMND = b"CMND"
 
 class TransferError(Exception):
     pass
+
+
+class PartialList(TransferError):
+    """A list that ended before all of it was there. `entries` holds what came."""
+
+    def __init__(self, message, entries):
+        super().__init__(message)
+        self.entries = entries
 
 
 class CrossPointSerial:
@@ -157,24 +167,26 @@ class CrossPointSerial:
         if resp != "OK":
             raise TransferError(f"{what} failed: {resp or '<no reply>'}")
 
-    def _entries(self, what):
-        """The lines of a list up to its END, however long it takes: only silence is given a time.
+    def _entries(self, what, entry_of):
+        """What `entry_of` makes of each line of a list up to its END, however long it takes: only silence is given a time.
 
         The device sends a blank every 2 s while it looks for the next entry; one can stand at the
-        start of a line. A list it could not read to its end finishes with ERR: in place of END.
+        start of a line. A list it could not read to its end finishes with ERR: in place of END: PartialList.
         """
         self.s.timeout = 5.0
+        entries = []
         while True:
             raw = self.s.readline()
             if not raw.endswith(b"\n"):
-                raise TransferError(f"{what}: the list stopped before its end")
+                raise PartialList(f"{what}: the list stopped before its end", entries)
             line = raw.decode("utf-8", "replace").lstrip(" ").rstrip("\r\n")
             if line == "END":
-                return
+                return entries
             if line.startswith("ERR:"):
-                raise TransferError(f"{what}: the device could not read all of it ({line})")
-            if line:
-                yield line
+                raise PartialList(f"{what}: the device could not read all of it ({line})", entries)
+            entry = entry_of(line) if line else None
+            if entry:
+                entries.append(entry)
 
     # -- operations ---------------------------------------------------------
     def status(self):
@@ -192,18 +204,18 @@ class CrossPointSerial:
         head = self._read_until(("DIR:", "ERR:"), timeout=5.0)
         if head is None or head.startswith("ERR:"):
             raise TransferError(f"ls {path} failed: {head or '<no reply>'}")
-        entries = []
-        for line in self._entries(f"ls {path}"):
+
+        def entry_of(line):
             parts = line.split("|")
             if parts[0] == "d" and len(parts) >= 2:
-                entries.append({"name": parts[1], "is_dir": True, "size": 0, "mtime": 0,
-                                "path": _join(path, parts[1])})
-            elif parts[0] == "f" and len(parts) >= 2:
+                return {"name": parts[1], "is_dir": True, "size": 0, "mtime": 0, "path": _join(path, parts[1])}
+            if parts[0] == "f" and len(parts) >= 2:
                 size = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
                 mtime = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
-                entries.append({"name": parts[1], "is_dir": False, "size": size,
-                                "mtime": mtime, "path": _join(path, parts[1])})
-        return entries
+                return {"name": parts[1], "is_dir": False, "size": size, "mtime": mtime, "path": _join(path, parts[1])}
+            return None
+
+        return self._entries(f"ls {path}", entry_of)
 
     def list_books(self):
         """Return a list of dicts: {path, title, author}."""
@@ -211,13 +223,14 @@ class CrossPointSerial:
         self.s.write(CMND + b"L")
         if self._read_until(("BOOKS:",), timeout=5.0) is None:
             raise TransferError("no BOOKS reply")
-        books = []
-        for line in self._entries("books"):
+
+        def entry_of(line):
             parts = line.split("|")
-            books.append({"path": parts[0],
-                          "title": parts[1] if len(parts) > 1 else "",
-                          "author": parts[2] if len(parts) > 2 else ""})
-        return books
+            return {"path": parts[0],
+                    "title": parts[1] if len(parts) > 1 else "",
+                    "author": parts[2] if len(parts) > 2 else ""}
+
+        return self._entries("books", entry_of)
 
     def download(self, remote, local):
         # Retry a few times: a download can occasionally stall on a transient
@@ -390,21 +403,34 @@ def _run_shell(cp, parser):
             print(f"error: {e}", file=sys.stderr)
 
 
+def _listed(list_it):
+    """What `list_it` returns and None, or what there is of it and the error to raise once that is printed."""
+    try:
+        return list_it(), None
+    except PartialList as e:
+        return e.entries, e
+
+
 def _dispatch(cp, args):
     if args.cmd == "status":
         print(cp.status())
     elif args.cmd == "ls":
-        entries = sorted(cp.list_dir(args.path), key=lambda e: (not e["is_dir"], e["name"].lower()))
-        for e in entries:
+        entries, gap = _listed(lambda: cp.list_dir(args.path))
+        for e in sorted(entries, key=lambda e: (not e["is_dir"], e["name"].lower())):
             kind = "d" if e["is_dir"] else "-"
             size = "" if e["is_dir"] else _fmt_size(e["size"])
             print(f"{kind} {size:>8}  {_human_time(e['mtime']):>16}  {e['name']}")
         print(f"({len(entries)} entries)")
+        if gap:
+            raise gap
     elif args.cmd == "books":
-        for b in cp.list_books():
+        books, gap = _listed(cp.list_books)
+        for b in books:
             title = b["title"] or os.path.splitext(os.path.basename(b["path"]))[0]
             author = f" — {b['author']}" if b["author"] else ""
             print(f"{b['path']}\n    {title}{author}")
+        if gap:
+            raise gap
     elif args.cmd == "get":
         local = args.local or os.path.basename(args.remote)
         n = cp.download(args.remote, local)

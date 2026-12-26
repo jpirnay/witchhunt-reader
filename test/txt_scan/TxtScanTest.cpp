@@ -207,15 +207,31 @@ TEST(TxtScan, ALineWithoutEndIsCutBetweenCharacters) {
   const std::string text = "ab" + repeat("雨", 70000);  // 210 KB
   const Scanned scanned = scan(text);
   ASSERT_EQ(scanned.spines.size(), 2U);
-  EXPECT_GE(scanned.spines[0].end, TxtScan::kSpineHardBytes);
-  EXPECT_LT(scanned.spines[0].end, TxtScan::kSpineHardBytes + 4);
+  EXPECT_GE(scanned.spines[0].end, TxtScan::kSpineHardBytes + TxtScan::kWordBytes);
+  EXPECT_LT(scanned.spines[0].end, TxtScan::kSpineHardBytes + TxtScan::kWordBytes + 4);
   EXPECT_EQ((scanned.spines[0].end - 2) % 3, 0U);
   EXPECT_EQ(scanned.spines[1].end, text.size());
 }
 
+// A file saved without its line ends: a word cut in two reads as two, on two pages.
+TEST(TxtScan, ATextWithoutLineEndsIsCutBetweenWords) {
+  std::string text;
+  while (text.size() < 3 * TxtScan::kSpineHardBytes) text += "words and longer ones ";
+  const Scanned scanned = scan(text);
+  ASSERT_GE(scanned.spines.size(), 3u);
+  for (size_t i = 1; i < scanned.spines.size(); ++i) {
+    const uint32_t begin = scanned.spines[i].begin;
+    EXPECT_EQ(scanned.spines[i - 1].end, begin);
+    EXPECT_EQ(text[begin - 1], ' ') << "spine " << i << " starts inside \"" << text.substr(begin - 6, 12) << '"';
+    EXPECT_NE(text[begin], ' ');
+    EXPECT_GE(begin - scanned.spines[i - 1].begin, TxtScan::kSpineHardBytes);
+    EXPECT_LT(begin - scanned.spines[i - 1].begin, TxtScan::kSpineHardBytes + 8);
+  }
+}
+
 // The rest of a cut line is a spine of its own whatever it starts with, and none when it is blank.
 TEST(TxtScan, TheRestOfACutLine) {
-  const std::string head(TxtScan::kSpineHardBytes, 'a');
+  const std::string head(TxtScan::kSpineHardBytes + TxtScan::kWordBytes, 'a');
   EXPECT_EQ(scan(head + "\n").spines.size(), 1U);
   EXPECT_EQ(scan(head + "   \n").spines.size(), 1U);
   EXPECT_EQ(scan(head + "   b\n").spines.size(), 2U);
@@ -227,7 +243,8 @@ TEST(TxtScan, ABlankStretchOfALongLineIsNoSpine) {
   EXPECT_EQ(scan(text).spines.size(), 1U);
   const Scanned resumed = scan(text + "b\n");
   EXPECT_EQ(resumed.spines.size(), 2U);
-  EXPECT_EQ(resumed.spines[1].end, text.size() + 2);
+  EXPECT_EQ(resumed.spines[1].begin, text.size()) << "the blanks stay behind the text before them";
+  EXPECT_EQ(resumed.spines[1].end, text.size() + 1);
 }
 
 // Headings still held back when their text turns out to be one endless line: they are spines before it is cut.
