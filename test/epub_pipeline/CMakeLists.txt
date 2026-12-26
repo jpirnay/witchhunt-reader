@@ -152,6 +152,7 @@ add_executable(EpubPipelineTest
   ParagraphAnchorTest.cpp
   PageLineCoverTest.cpp
   PagePreviewTest.cpp
+  PreviewTurnTest.cpp
   SavedPositionRestoreTest.cpp
   KeptReadingStateTest.cpp
   LayoutFingerprintTest.cpp
@@ -267,8 +268,10 @@ add_executable(EpubPipelineTest
   # A book's embedded body font (Publisher Fonts): the probe and the extraction. Its SHA-1 comes from
   # test/shims/wolfssl, standing in for wolfCrypt.
   ${REPO_ROOT}/lib/Epub/Epub/BookFonts.cpp
-  # The reader's navigation target: resolves a saved position against a built Section.
+  # The reader's navigation target: resolves a saved position, or a turn off a page laid out alone, against a built
+  # Section.
   ${REPO_ROOT}/src/activities/reader/EpubNavigationTarget.cpp
+  ${REPO_ROOT}/src/activities/reader/PageElementKey.cpp
   # Starred pages through a relayout, by the KOReader mappers below.
   ${REPO_ROOT}/src/StarAnchoring.cpp
   # The old TXT reader's state, which places its bookmarks by a Section's offsets.

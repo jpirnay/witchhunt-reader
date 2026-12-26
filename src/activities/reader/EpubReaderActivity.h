@@ -1521,23 +1521,24 @@ class EpubReaderActivity final : public Activity {
   void noteWholeSection();
   bool goBackToWholeSection();
   // A turn from the page laid out alone to the next one, laid out alone too, from its first word; or back to the one
-  // before it, as it was. False where that cannot be done (a page that starts with a picture, the first of them), with
-  // nothing changed. Under RenderLock.
+  // before it, as it was. False where that cannot be done (a next page that does not start with text, or that would be
+  // the same one again; the first of them, back), with nothing changed. Under RenderLock.
   bool turnOnAlone();
   bool turnBackAlone();
   // The page on screen is to be the one at `next`, its number `step` from this one's until the new layout gives it one.
   void showAlone(const PagePreview& next, int step);
-  // A turn forward goes to the section's next page, which is worth drawing ahead.
+  // A turn forward goes to the section's next page, which is worth drawing ahead. No as well where only a look at the
+  // section's pages would tell (EpubNavigationTarget::pageIn): the turn does that, once.
   bool turnsToNextPage() const;
   // The page of the section, or of its running build, an offset of the chapter's visible text falls on.
   std::optional<int> sectionPageAt(uint32_t offset) const;
-  // The page of the new layout that the preview's stands for (LayoutPreviewPages::pageAfter, less one), once the build
-  // has come past it; and the reader put there.
+  // The page of the new layout that the preview's stands for (LayoutPreviewPages::standsFor), once the build has come
+  // past it; and the reader put there.
   std::optional<int> previewedPageInSection() const;
   void landOnPreviewedPage(int page);
   // navTarget resolved in the section, complete now: the page it names, or the one the preview stands for.
   void resolveTargetInSection();
-  // A turn from the preview's page: to the text after it or before it, which lies on no page of the section it can be
+  // A turn from the preview's page: to what comes after it or before it, which lies on no page of the section it can be
   // counted from. nullopt: turned as any page.
   std::optional<bool> turnFromPreview(bool isForwardTurn);
   // The pages the status bar counts for the spine item on screen: an estimate while it is being laid out.

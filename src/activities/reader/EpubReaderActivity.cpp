@@ -3030,18 +3030,17 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
       if (const auto page = previewedPageInSection()) landOnPreviewedPage(*page);
     } else if (navTarget.kind == NavigationTarget::Kind::TocIndex || navTarget.kind == NavigationTarget::Kind::Anchor ||
                navTarget.kind == NavigationTarget::Kind::VisibleOffset) {
-      const std::optional<uint16_t> landed = navTarget.kind == NavigationTarget::Kind::TocIndex
-                                                 ? section->activeBuildPageForTocIndex(navTarget.tocIndex)
-                                             : navTarget.kind == NavigationTarget::Kind::VisibleOffset
-                                                 ? section->activeBuildPageForVisibleOffset(navTarget.visibleOffset)
-                                                 : section->activeBuildPageForAnchor(navTarget.anchorStr);
+      const auto landed = navTarget.kind == NavigationTarget::Kind::VisibleOffset ? navTarget.pageIn(*section)
+                          : navTarget.kind == NavigationTarget::Kind::TocIndex
+                              ? std::optional<int>(section->activeBuildPageForTocIndex(navTarget.tocIndex))
+                              : std::optional<int>(section->activeBuildPageForAnchor(navTarget.anchorStr));
       if (landed) {
-        LOG_INF("ERS", "Background-C spine=%d: target resolved mid-build to page %u", currentSpineIndex,
-                static_cast<unsigned>(*landed));
-        section->currentPage = *landed;
-        settleFollowedLink(*landed);
+        section->currentPage = std::max(0, *landed);  // a turn back out of the chapter: its first page
+        LOG_INF("ERS", "Background-C spine=%d: target resolved mid-build to page %d", currentSpineIndex,
+                section->currentPage);
+        settleFollowedLink(section->currentPage);
         noteLandedText(navTarget);
-        navTarget = NavigationTarget::makePage(*landed);
+        navTarget = NavigationTarget::makePage(section->currentPage);
       }
     }
     // If the page the user is waiting on just became readable, ask the render task to draw it. Once: the pass that
@@ -4557,7 +4556,11 @@ static void buildBackupFonts(BackupFontSet& backups, const int bodyFontId, const
 void EpubReaderActivity::noteLandedText(const NavigationTarget& target) {
   const bool offsetTarget = target.kind == NavigationTarget::Kind::VisibleOffset;
   if (!section || (!offsetTarget && !target.awaitsItsText())) return;
-  landedText_ = {currentSpineIndex, section->currentPage, offsetTarget ? target.visibleOffset : target.restoreOffset};
+  uint32_t offset = offsetTarget ? target.visibleOffset : target.restoreOffset;
+  // A turn can land on the page before those that start at its offset: that one has the text before it.
+  const bool turned = target.turn != NavigationTarget::Turn::None && offset > 0;
+  if (turned && sectionPageAt(offset - 1) == section->currentPage) offset--;
+  landedText_ = {currentSpineIndex, section->currentPage, offset};
 }
 
 std::optional<uint32_t> EpubReaderActivity::readingOffset() const {

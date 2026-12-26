@@ -6207,7 +6207,9 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
     }
     if (!addPageElement(std::move(pageLine))) return ParsedText::LineProcessResult::Accepted;
   }
-  if (!currentPageVisibleOffsetSet_) pageStartsWithText_ = images.empty();
+  // No text counted since the line's start: it is an item's marker or a picture's name alone, which the source does not
+  // have, and a page looked for by its text would start after it.
+  if (!currentPageVisibleOffsetSet_) pageStartsWithText_ = images.empty() && visibleTextOffset_ > lineVisibleOffset;
   noteElementOnPage(lineVisibleOffset);
   if (!images.empty()) placeLineImages(images, text, xOffset, currentPageNextY + box.textTop);
   const bool paragraphStart = currentTextBlock && currentTextBlock->linePlace().paragraphStart;

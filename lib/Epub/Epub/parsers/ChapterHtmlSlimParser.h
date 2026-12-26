@@ -544,7 +544,8 @@ class ChapterHtmlSlimParser final : public Print {
   // whether it ends before the line that starts at `offset`. The page after it, the build's last, is like any other.
   uint32_t previewBreakAt_ = UINT32_MAX;
   uint16_t previewCut_ = 0;
-  bool pageStartsWithText_ = false;  // the page being laid out: with a line of text alone, or a drop cap
+  // The page being laid out: with a line of the chapter's text and no picture in it, or a drop cap.
+  bool pageStartsWithText_ = false;
   bool secondPageStartsWithText_ = false;
   int textBottom() const;
   bool previewEndsBefore(uint32_t offset) const;
