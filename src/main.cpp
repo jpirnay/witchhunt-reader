@@ -2604,6 +2604,7 @@ void loop() {
                        static_cast<CrossPointOrientation::Value>(SETTINGS.orientation), SETTINGS.autoRotate != 0,
                        activityManager.isReaderActivity());
   powerManager.serviceGaugeCapacityLoad();
+  powerManager.serviceChargerSetup();
 
   renderer.setFadingFix(SETTINGS.fadingFix);
   display.setThoroughHalfRefresh(SETTINGS.thoroughFullRefresh != 0);

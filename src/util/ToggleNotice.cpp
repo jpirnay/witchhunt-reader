@@ -72,11 +72,13 @@ void takeDownWhenDue(GfxRenderer& renderer, const ToggleNoticeGate::Now& now) {
       onPanel = false;
       std::string().swap(shownText);
       return;
-    case ToggleNoticeGate::Clear::Arrived:
+    case ToggleNoticeGate::Clear::Arrived: {
+      RenderLock lock;  // a render pass asks onFrame()
       shown.awaitsFrame = false;
       shown.atMs = now.ms;
       shown.framePasses = now.framePasses;
       return;
+    }
     case ToggleNoticeGate::Clear::Redraw: {
       onPanel = false;
       std::string().swap(shownText);
@@ -118,6 +120,11 @@ void show(const StrId name, const bool on, const bool afterFrame) {
 }
 
 void notePress() { presses++; }
+
+bool onFrame() {
+  // Not `onPanel`: that ends when the take-down is asked for, and the message stays up until the frame that brings.
+  return ToggleNoticeGate::onFrame(shown, activityManager.activityChangeCount(), activityManager.framePassCount());
+}
 
 void showMessage(const char* text, const Stays stays, const bool afterFrame, void (*onShown)()) {
   pending.message = text;

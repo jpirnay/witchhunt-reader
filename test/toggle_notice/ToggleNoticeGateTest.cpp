@@ -229,4 +229,32 @@ TEST(ToggleNoticeGate, AMessageUntilAPressIsNotPaintedAgainAfterAPassThatPutNoth
   EXPECT_EQ(clear(untilPress(), read), Clear::Redraw);
 }
 
+// The reader bars opened over a page with "Profile: Large" on it kept half of the message beside them (Murphy M3).
+TEST(ToggleNoticeGate, IsOnTheFrameUntilTheScreenDrawsAnother) {
+  ToggleNoticeGate::Shown shown;
+  shown.activityChanges = 7;
+  shown.framePasses = 20;
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(shown, 7, 20));
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(shown, 7, 21)) << "a frame of the screen's own has drawn over it";
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(shown, 8, 20)) << "another screen has replaced the one it went up over";
+}
+
+// "Touch Lock: On" over the open reader bars stayed until they closed: the pass that was to take it down painted
+// nothing, as the bars had not changed. That pass still finds it on the frame.
+TEST(ToggleNoticeGate, IsStillOnTheFrameInThePassThatTakesItDown) {
+  const Now due = now(1000 + kShowMs);
+  ASSERT_EQ(clear(shown(), due), Clear::Redraw);
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(shown(), due.activityChanges, due.framePasses));
+}
+
+// A message the page itself is to draw, during a chapter's build: the bars opened before the loop noted which frame it
+// came with.
+TEST(ToggleNoticeGate, IsOnTheFrameFromTheHandover) {
+  Shown handed = shown();
+  handed.awaitsFrame = true;
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(handed, handed.activityChanges, handed.framePasses));
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(handed, handed.activityChanges, handed.framePasses + 1));
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(handed, handed.activityChanges + 1, handed.framePasses + 1));
+}
+
 }  // namespace
