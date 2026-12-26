@@ -246,8 +246,7 @@ TEST_P(VerticalRules, EveryLineAndImageOfAVerticalPageIsTurned) {
               for (const auto& row : static_cast<const PageTableFragment&>(*element).getRows()) {
                 for (const auto& cell : row.cells) {
                   for (const auto& line : cell.lines) EXPECT_EQ(vertical, line->isVertical());
-                  if (!cell.image) continue;
-                  EXPECT_EQ(vertical, cell.image->isTurned());
+                  for (const auto& image : cell.images) EXPECT_EQ(vertical, image->isTurned());
                 }
               }
               break;

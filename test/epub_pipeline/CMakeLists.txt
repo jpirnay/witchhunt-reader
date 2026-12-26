@@ -166,6 +166,7 @@ add_executable(EpubPipelineTest
   TableCellTextHeapTest.cpp
   TableLineSpacingTest.cpp
   TableRowInCellTest.cpp
+  LostInChapterTest.cpp
   BlockImageHeapTest.cpp
   PageHeapTest.cpp
   StackHeapTest.cpp
@@ -316,6 +317,8 @@ target_compile_definitions(EpubPipelineTest PRIVATE
   # and a table's row, cell-list and fragment growth (reserveRowCell, layoutTableRow, reservePackerRows,
   # flushTableFragment). Inert otherwise.
   TABLE_CELL_FAULT_INJECTION
+  # LostInChapterTest refuses the n-th line of text (ParsedText::emitLine). Inert otherwise.
+  LINE_FAULT_INJECTION
   # BlockImageHeapTest refuses block images their ImageBlock (ChapterHtmlSlimParser::placeImageWithBlockSpacing).
   BLOCK_IMAGE_FAULT_INJECTION
   # PageHeapTest refuses the build its pages (ChapterHtmlSlimParser::ensurePage). Inert otherwise.

@@ -468,7 +468,8 @@ TEST_F(Gray8PictureFixture, APageOffersEveryPictureATableCellsToo) {
   std::vector<TableRow> rows(1);
   rows[0].height = kRowHeight;
   rows[0].cells.resize(2);
-  rows[0].cells[1].image = std::make_unique<ImageBlock>(path, 60, 80, "", kPngBook, "OEBPS/images/scaling_test.png");
+  rows[0].cells[1].images.push_back(
+      std::make_unique<ImageBlock>(path, 60, 80, "", kPngBook, "OEBPS/images/scaling_test.png"));
   page.elements.push_back(std::make_unique<PageTableFragment>(2, TableColumnWidths{100, 100}, 200, kRowHeight + 2,
                                                               /*lineHeight=*/24, std::move(rows), 100, 150));
   // A picture the B/W pass drew as a placeholder: offered, and left alone.

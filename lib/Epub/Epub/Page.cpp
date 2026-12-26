@@ -275,7 +275,11 @@ std::unique_ptr<PageBox> PageBox::deserialize(serialization::BufferedFileReader&
 int PageTableFragment::cellContentHeight(const GfxRenderer& renderer, const TableCell& cell, const int fontId,
                                          const uint16_t lineHeight) {
   const CellTextEnd end = walkCellLines(renderer, cell, fontId, lineHeight, 0, [](const TextBlock&, int) {});
-  if (cell.image) return end.graphic() + cell.image->getRenderedHeight();
+  if (!cell.images.empty()) {
+    int bottom = end.graphic();
+    for (const auto& image : cell.images) bottom += image->getRenderedHeight();
+    return bottom;
+  }
   return std::max(end.nextLine, end.letters - (TABLE_CELL_PADDING - kClearAboveRowLine));
 }
 
@@ -312,11 +316,13 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
       const CellTextEnd textEnd =
           walkCellLines(renderer, cell, fontId, lineHeight, rowY + rowLine() + TABLE_CELL_PADDING,
                         [&](const TextBlock& line, const int y) { line.render(renderer, fontId, x, y); });
-      // In-cell graphic, drawn below the cell text. Always 1-bit (BW) thumbnails:
+      // In-cell graphics, drawn below the cell text. Always 1-bit (BW) thumbnails:
       // the decode/cache machinery lives in ImageBlock; the BW cache is built during
       // the warm pass and simply blitted here (and again in grayscale strip passes).
-      if (cell.image) {
-        cell.image->render(renderer, x, textEnd.graphic(), /*forceLoad=*/true, /*monochromeOutput=*/true);
+      int imageY = textEnd.graphic();
+      for (const auto& image : cell.images) {
+        image->render(renderer, x, imageY, /*forceLoad=*/true, /*monochromeOutput=*/true);
+        imageY += image->getRenderedHeight();
       }
       col = static_cast<uint8_t>(col + span);
       if (hasBorder && col < columnCount) {
@@ -341,13 +347,16 @@ void PageTableFragment::renderImagesGray8(GfxRenderer& renderer, const int fontI
     uint8_t col = 0;
     for (const TableCell& cell : row.cells) {
       if (col >= columnCount) break;
-      if (cell.image) {
+      if (!cell.images.empty()) {
         const int x = colX[col] + TABLE_CELL_PADDING;
-        const int imageY = walkCellLines(renderer, cell, fontId, lineHeight, rowY + rowLine() + TABLE_CELL_PADDING,
-                                         [](const TextBlock&, int) {})
-                               .graphic();
-        count.offered++;
-        if (cell.image->renderGray8(renderer, x, imageY, canvas, stride)) count.inGray++;
+        int imageY = walkCellLines(renderer, cell, fontId, lineHeight, rowY + rowLine() + TABLE_CELL_PADDING,
+                                   [](const TextBlock&, int) {})
+                         .graphic();
+        for (const auto& image : cell.images) {
+          count.offered++;
+          if (image->renderGray8(renderer, x, imageY, canvas, stride)) count.inGray++;
+          imageY += image->getRenderedHeight();
+        }
       }
       col = static_cast<uint8_t>(col + std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col));
     }
@@ -358,7 +367,7 @@ void PageTableFragment::renderImagesGray8(GfxRenderer& renderer, const int fontI
 bool PageTableFragment::hasImages() const {
   for (const auto& row : rows) {
     for (const auto& cell : row.cells) {
-      if (cell.image) return true;
+      if (!cell.images.empty()) return true;
     }
   }
   return false;
@@ -368,11 +377,12 @@ bool PageTableFragment::hasUncachedImages(const bool forceLoad, const bool monoc
                                           const bool alsoWarmGrayscale) const {
   for (const auto& row : rows) {
     for (const auto& cell : row.cells) {
-      if (!cell.image) continue;
-      if (cell.image->wouldShowPlaceholder(forceLoad, monochromeOutput)) continue;
-      const bool cached = monochromeOutput ? cell.image->hasPixelCache() : cell.image->hasGrayscaleCache();
-      if (!cached) return true;
-      if (alsoWarmGrayscale && monochromeOutput && !cell.image->hasGrayVariantCache()) return true;
+      for (const auto& image : cell.images) {
+        if (image->wouldShowPlaceholder(forceLoad, monochromeOutput)) continue;
+        const bool cached = monochromeOutput ? image->hasPixelCache() : image->hasGrayscaleCache();
+        if (!cached) return true;
+        if (alsoWarmGrayscale && monochromeOutput && !image->hasGrayVariantCache()) return true;
+      }
     }
   }
   return false;
@@ -382,23 +392,24 @@ bool PageTableFragment::warmCellImages(GfxRenderer& renderer, const bool forceLo
                                        const bool alsoWarmGrayscale) const {
   for (const auto& row : rows) {
     for (const auto& cell : row.cells) {
-      if (!cell.image) continue;
-      if (cell.image->wouldShowPlaceholder(forceLoad, monochromeOutput)) continue;
-      const bool cached = monochromeOutput ? cell.image->hasPixelCache() : cell.image->hasGrayscaleCache();
-      // The decode is the heap-hungry work; do it now (caller has freed the secondary buffer).
-      // The cache is position-independent, so warm at the origin — the framebuffer write is
-      // discarded by the caller's clearScreen().
-      if (!cached) {
-        const uint32_t shortBefore = image_scratch::heapShortCount();
-        cell.image->render(renderer, 0, 0, forceLoad, monochromeOutput);
-        if (CooperativeAbort::wasAborted()) return false;  // see Page::warmImageCaches
-        if (refusalEndsWarm(*cell.image, shortBefore, monochromeOutput)) return false;
-      }
-      if (alsoWarmGrayscale && monochromeOutput && !cell.image->hasGrayVariantCache()) {
-        const uint32_t shortBefore = image_scratch::heapShortCount();
-        cell.image->warmGrayVariant(renderer, 0, 0, forceLoad);
-        if (CooperativeAbort::wasAborted()) return false;
-        if (refusalEndsWarm(*cell.image, shortBefore, /*monochromeOutput=*/false)) return false;
+      for (const auto& image : cell.images) {
+        if (image->wouldShowPlaceholder(forceLoad, monochromeOutput)) continue;
+        const bool cached = monochromeOutput ? image->hasPixelCache() : image->hasGrayscaleCache();
+        // The decode is the heap-hungry work; do it now (caller has freed the secondary buffer).
+        // The cache is position-independent, so warm at the origin — the framebuffer write is
+        // discarded by the caller's clearScreen().
+        if (!cached) {
+          const uint32_t shortBefore = image_scratch::heapShortCount();
+          image->render(renderer, 0, 0, forceLoad, monochromeOutput);
+          if (CooperativeAbort::wasAborted()) return false;  // see Page::warmImageCaches
+          if (refusalEndsWarm(*image, shortBefore, monochromeOutput)) return false;
+        }
+        if (alsoWarmGrayscale && monochromeOutput && !image->hasGrayVariantCache()) {
+          const uint32_t shortBefore = image_scratch::heapShortCount();
+          image->warmGrayVariant(renderer, 0, 0, forceLoad);
+          if (CooperativeAbort::wasAborted()) return false;
+          if (refusalEndsWarm(*image, shortBefore, /*monochromeOutput=*/false)) return false;
+        }
       }
     }
   }
@@ -429,9 +440,11 @@ bool PageTableFragment::serialize(serialization::BufferedFileWriter& out) {
       for (const auto& line : cell.lines) {
         if (!line->serialize(out)) return false;
       }
-      const bool hasImage = static_cast<bool>(cell.image);
-      out.writePod(hasImage);
-      if (hasImage && !cell.image->serialize(out)) return false;
+      const uint8_t imageCount = static_cast<uint8_t>(cell.images.size());  // MAX_CELL_IMAGES at most
+      out.writePod(imageCount);
+      for (const auto& image : cell.images) {
+        if (!image->serialize(out)) return false;
+      }
     }
   }
   return true;
@@ -512,14 +525,23 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(serialization:
         }
         cell.lines.push_back(std::move(tb));
       }
-      bool hasImage = false;
-      in.readPod(hasImage);
-      if (hasImage) {
-        cell.image = ImageBlock::deserialize(in);
-        if (!cell.image) {
+      uint8_t imageCount = 0;
+      in.readPod(imageCount);
+      if (imageCount > MAX_CELL_IMAGES) {
+        LOG_ERR("PGE", "TableFragment: invalid imageCount %u at row %u cell %u", imageCount, r, c);
+        return nullptr;
+      }
+      if (imageCount > 0 && !heapReserveFor(cell.images, imageCount)) {
+        LOG_ERR("PGE", "TableFragment: no heap for %u images at row %u cell %u", imageCount, r, c);
+        return nullptr;
+      }
+      for (uint8_t i = 0; i < imageCount; i++) {
+        auto image = ImageBlock::deserialize(in);
+        if (!image) {
           LOG_ERR("PGE", "TableFragment: ImageBlock deserialize failed at row %u cell %u", r, c);
           return nullptr;
         }
+        cell.images.push_back(std::move(image));
       }
       row.cells.push_back(std::move(cell));
     }

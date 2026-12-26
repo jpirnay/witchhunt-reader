@@ -41,6 +41,7 @@
 #include "../WordShapeCache.h"
 #include "../blocks/ImageBlock.h"
 #include "../blocks/TextBlock.h"
+#include "../converters/ImageToFramebufferDecoder.h"
 #include "../css/CssParser.h"
 #include "../css/CssStyle.h"
 #include "Epub/VisibleText.h"
@@ -402,6 +403,30 @@ class ChapterHtmlSlimParser final : public Print {
     partWordBufferIndex = 0;
     partWordControlsOnly_ = false;
   }
+  // The open <q> elements, the innermost last, as deep as they get marks. A quotation's opening mark waits for its
+  // first letter: it stands at the word, whatever elements and spaces come first, and not at all in an empty one or
+  // where the book writes its own.
+  struct OpenQuote {
+    enum class State : uint8_t {
+      Waiting,
+      Marked,
+      Plain,    // the book's own marks
+      Resumed,  // begun on a page before this one, laid out alone (resumeAt)
+    };
+    int depth;
+    State state;
+  };
+  static constexpr uint8_t kMaxQuotes = 8;
+  OpenQuote openQuotes_[kMaxQuotes] = {};
+  uint8_t openQuoteCount_ = 0;
+  uint8_t waitingQuotes_ = 0;  // how many of them wait: always the innermost
+  void openQuote();
+  // Writes the marks of the waiting quotations, `next` the first letter of their text, at `offset`.
+  void markQuotes(uint32_t next, uint32_t offset);
+  // Ends the quotations of the element at `elementDepth` and of those inside it.
+  void closeQuotes(int elementDepth);
+  // The last character of the text so far where the next one follows it without a space, else 0.
+  uint32_t adjacentCodepoint() const;
   // A no-break space (U+00A0 or U+202F) at `offset`, a token of its own glued to both neighbours (consumeText). False
   // when the stream failed.
   bool addNoBreakSpace(uint32_t offset);
@@ -454,8 +479,10 @@ class ChapterHtmlSlimParser final : public Print {
   // <ruby>: a group is made when an <rt> closes, over the tokens the target got since the last group (see
   // startElement).
   static constexpr size_t kNoRubyGroup = SIZE_MAX;
-  static constexpr size_t kSplitRegrowth = 48;  // tokens past the last split's kept line before the next split
-  size_t splitKeptTokens_ = 0;                  // tokens the current block kept after its last long-block split
+  static constexpr size_t kSplitRegrowth = 48;       // tokens past the last split's kept line before the next split
+  size_t splitKeptTokens_ = 0;                       // tokens the current block kept after its last long-block split
+  static constexpr uint32_t kSplitTextBytes = 4096;  // text since the last split that brings the next one on
+  uint32_t splitTextBytes_ = 0;                      // text the current block took since its last split
   // The token count past which the block splits (flushPartWordBuffer), and the word-array capacity it implies
   // (ParsedText::setSplitCapacity), applied wherever splitKeptTokens_ changes.
   size_t splitThreshold() const;
@@ -580,7 +607,11 @@ class ChapterHtmlSlimParser final : public Print {
     // epubFilePath is not stored — epub->getPath() is read at ImageBlock construction time
     // to avoid a redundant heap copy of a constant string.
   };
-  PendingInlineImage pendingInlineImage_;   // active=true when a float-context image is deferred
+  PendingInlineImage pendingInlineImage_;  // active=true when a float-context image is deferred
+  // Those that came before it in the paragraph that is being read: each is placed on its side, above the next, once the
+  // paragraph is laid out. Never more than kMaxEarlierFloats: a chapter can have any number of them.
+  static constexpr size_t kMaxEarlierFloats = 4;
+  std::vector<PendingInlineImage> earlierFloats_;
   PageImage* deferredPageImage_ = nullptr;  // borrowed from currentPage; its yPos needs updating
 
   // Line images: small images set in their line of text as a word is (takesLineImage). Each is a token of
@@ -817,17 +848,22 @@ class ChapterHtmlSlimParser final : public Print {
   // (TableColumns.h). The column count is not taken from there, a colspan being unknown to it:
   // widening rows flush the fragment and start a new one at the wider count; narrower rows still
   // pad, which keeps a ragged row aligned with its neighbours.
+  // A picture of a table, from its <img> until it is laid out.
+  struct CellPicture {
+    std::string path;  // its entry in the EPUB
+    std::string alt;
+    ImageDimensions size = {0, 0};  // the picture's own
+  };
   struct BufferedTableCell {
     std::unique_ptr<ParsedText> text;
-    std::string imageSrc;  // first image found in this cell (empty if none)
-    std::string imageAlt;
+    std::vector<CellPicture> pictures;  // in their order; a cell laid out as paragraphs holds one at a time
     bool isHeader = false;
     uint8_t colSpan = 1;
-    // Opened by openStreamedCell (a nested table's cell, or a cell's rest after one): never a grid cell, so a second
-    // picture streams the cell so far instead of waiting for the one slot.
+    // Opened by openStreamedCell (a nested table's cell, or a cell's rest after one): never a grid cell.
     bool streamed = false;
     // Tokens its text kept after the last part of it went out (layOutParagraphCell): the next part's threshold.
     uint16_t splitKept = 0;
+    uint32_t splitTextBytes = 0;  // splitTextBytes_ for the cell
   };
   struct BufferedTableRow {
     std::vector<BufferedTableCell> cells;
@@ -1065,6 +1101,10 @@ class ChapterHtmlSlimParser final : public Print {
   FsFile anchorSpillFile;
   std::optional<serialization::BufferedFileWriter> anchorSpillWriter;
   uint16_t anchorCount = 0;
+  // How far lookupAnchorInActiveBuild has read the spill for the id it is asked for.
+  std::string anchorSearchId_;
+  uint32_t anchorSearchAt_ = 0;
+  uint16_t anchorsSearched_ = 0;
   // Latched when a spill write or flush failed. The spill is then a truncated record stream that
   // cannot be trusted, so the map is abandoned rather than half-written -- and this stops the
   // resident fallback from picking up the remaining anchors and producing a map that silently
@@ -1619,7 +1659,8 @@ class ChapterHtmlSlimParser final : public Print {
   bool emitRowAsParagraphs(BufferedTableRow& row);
   // Paragraph path only: emit each cell's image as a full-width block image, then drop the cells.
   void emitRowImagesAsBlocks(BufferedTableRow& row);
-  // Emit one buffered cell as a paragraph (plus its image, when emitImage) and free the cell's
+  void placePicturesAsBlocks(std::vector<CellPicture>& pictures);
+  // Emit one buffered cell as a paragraph (plus its images, when emitImage) and free the cell's
   // ParsedText before returning. Shared by the row fallback and the degraded path so both
   // produce identical output. Returns false when the heap guard stopped the parse.
   bool emitCellAsParagraph(BufferedTableCell& cell, bool emitImage);
@@ -1662,16 +1703,19 @@ class ChapterHtmlSlimParser final : public Print {
   // A table cell's text: no paragraph spacing, no hyphenation, the block's typography, shaping latch and writing mode.
   // Null when the heap cannot hold it; the parse then stops, as any low-heap stop does (the pages so far are kept).
   std::unique_ptr<ParsedText> makeCellText();
-  // Resolve an image src to a sized ImageBlock (lazy-extracted from the EPUB), scaled to fit
-  // maxWidth/maxHeight. Returns nullptr when the image is unsupported or its dimensions
-  // cannot be resolved. The cache path is derived from the archive entry, not from parse order.
-  std::unique_ptr<ImageBlock> buildCellImage(const std::string& src, const std::string& alt, uint16_t maxWidth,
-                                             uint16_t maxHeight);
-  // buildCellImage for a path already resolved inside the EPUB. `nativeWidth`/`nativeHeight`, when
-  // given, receive the picture's own size.
-  std::unique_ptr<ImageBlock> buildImageFromEpubPath(const std::string& resolvedPath, const std::string& alt,
-                                                     uint16_t maxWidth, uint16_t maxHeight,
-                                                     uint16_t* nativeWidth = nullptr, uint16_t* nativeHeight = nullptr);
+  // An <img> of a table: its picture goes to the open cell, below whose text it is laid out, or, between the cells of a
+  // table inside a table, on the page below the text so far. One that cannot be shown leaves its name in its place.
+  // `declared`: the size the tag gives it, 0 where it gives none.
+  void takeTableImage(const std::string& src, const std::string& alt, ImageDimensions declared);
+  // "[Image: alt]" as words of the text being taken in.
+  void nameTableImage(const std::string& alt);
+  // What the header of the picture at `path` says of it. NoMemory: nothing yet, for want of heap; the section is then
+  // marked for another build (noteImageDroppedForHeap).
+  enum class ImageProbe : uint8_t { Sized, Unreadable, NoMemory };
+  ImageProbe probeImage(const std::string& path, ImageDimensions& size);
+  // The picture as an ImageBlock (lazy-extracted from the EPUB), scaled down to fit maxWidth/maxHeight. nullptr when
+  // the heap refused it. The cache path is derived from the archive entry, not from parse order.
+  std::unique_ptr<ImageBlock> buildImage(const CellPicture& picture, uint16_t maxWidth, uint16_t maxHeight);
   // Background pictures (CssParser::backgroundImageFor). The renderer cannot draw text over a
   // picture, so a block's background picture becomes a picture of its own, placed after the
   // block's content: noteBackgroundImage opens the scope on the element, endElement places the
@@ -1794,9 +1838,17 @@ class ChapterHtmlSlimParser final : public Print {
   // where the content before the break has been laid out and the next is about to be placed.
   void applyPendingPageBreak();
   void recordPageBreakLabel(const std::string& label);
-  // Attach the pending inline float image to `bs` and place it on the current page.
+  // Attach the pending inline float image to `bs` and place it on the current page, below the ones before it.
   // Clears pendingInlineImage_ on return.  No-op if pendingInlineImage_ is not active.
   void attachPendingFloatImage(BlockStyle& bs);
+  // Before what does not stand beside a floated picture (a table, a picture of its own line, the chapter's end): places
+  // the one still waiting for text, and goes on below those that stand.
+  void moveBelowFloats();
+  // Before another float takes the place of the one that waits (pendingInlineImage_).
+  void letGoOfWaitingFloat();
+  // Puts a floated picture on the page at its side, on the next one if it does not fit below what is there. The page's
+  // element, or nullptr when it was refused.
+  PageImage* placeFloatImage(const PendingInlineImage& image, const BlockStyle& bs);
   // Begin drop-cap capture when a left-floated large-font inline element, or one with an initial-letter, opens at the
   // start of an empty paragraph. Returns true when capture started (the element must
   // then not push an inline style entry).

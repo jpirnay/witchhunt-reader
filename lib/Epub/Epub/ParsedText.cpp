@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "BackupFont.h"
+#include "BionicReading.h"
 #include "CjkLineBreak.h"
 #include "CjkPunctuation.h"
 #include "Epub/VisibleText.h"
@@ -610,66 +611,6 @@ std::string buildLinePreview(const std::vector<std::string>& words,
     }
   }
   return preview;
-}
-
-constexpr int kBionicReadingMinCodepoints = 4;
-constexpr int kBionicReadingMinBoldPrefix = 1;
-constexpr int kBionicReadingBoldPrefixNumerator = 1;
-constexpr int kBionicReadingBoldPrefixDenominator = 2;
-
-static int computeBionicBoldPrefixCount(const int codepointCount) {
-  return std::max(kBionicReadingMinBoldPrefix,
-                  (codepointCount * kBionicReadingBoldPrefixNumerator + kBionicReadingBoldPrefixDenominator - 1) /
-                      kBionicReadingBoldPrefixDenominator);
-}
-
-static bool isBionicWordCodepoint(const uint32_t cp) {
-  if (cp == 0) {
-    return false;
-  }
-  if (utf8IsCombiningMark(cp)) {
-    return true;
-  }
-  return isAlphabetic(cp) || isAsciiDigit(cp) || isApostrophe(cp);
-}
-
-// The tokens Bionic Reading makes of a word, in their order: emit(start, end, bold) over its bytes. A stretch of
-// letters, digits and apostrophes of at least kBionicReadingMinCodepoints gives its bold start and its rest; a shorter
-// one, and what stands between them, gives itself.
-template <typename Emit>
-void forEachBionicPiece(const std::string& word, Emit&& emit) {
-  const auto* const base = reinterpret_cast<const unsigned char*>(word.c_str());
-  const auto emitStretch = [&](const size_t start, const size_t end, const bool isWord, const int codepoints) {
-    size_t cut = start;
-    if (isWord && codepoints >= kBionicReadingMinCodepoints) {
-      const unsigned char* ptr = base + start;
-      for (int i = computeBionicBoldPrefixCount(codepoints); i > 0; --i) utf8NextCodepoint(&ptr);
-      cut = static_cast<size_t>(ptr - base);
-      emit(start, cut, true);
-    }
-    if (cut < end) emit(cut, end, false);
-  };
-
-  const unsigned char* ptr = base;
-  size_t start = 0;
-  int codepoints = 0;
-  bool isWord = false;
-  while (true) {
-    const size_t at = static_cast<size_t>(ptr - base);
-    const uint32_t cp = utf8NextCodepoint(&ptr);
-    if (cp == 0) break;
-    const bool cpIsWord = isBionicWordCodepoint(cp);
-    if (codepoints == 0) {
-      isWord = cpIsWord;
-    } else if (!utf8IsCombiningMark(cp) && cpIsWord != isWord) {
-      emitStretch(start, at, isWord, codepoints);
-      start = at;
-      codepoints = 0;
-      isWord = cpIsWord;
-    }
-    ++codepoints;
-  }
-  if (codepoints > 0) emitStretch(start, word.size(), isWord, codepoints);
 }
 
 }  // namespace
@@ -1760,9 +1701,19 @@ bool ParsedText::runLayoutPass(
     if (slot >= 0 && (font == 0 || (fontSlotsUsed_ & (1u << slot)) == 0)) continue;
     std::string& allText = scratch_->allText_;
     allText.clear();
-    allText.reserve(totalSize);
+    // In one string where there is a block for it, else in pieces of what fits a small one: the font adds them up.
+    constexpr size_t kPieceBytes = 256;
+    const int readyFont = font != 0 ? font : fontId;
+    const bool whole = heapAllows(growthBytes(allText, totalSize));
+    if (whole) allText.reserve(totalSize);
+    const auto makeRoomFor = [&](const size_t bytes) {
+      if (whole || allText.empty() || allText.size() + bytes < kPieceBytes) return;
+      renderer.ensureFontReady(readyFont, allText.c_str());
+      allText.clear();
+    };
     for (size_t i = 0; i < words.size(); i++) {
       if (fontSlots_[wordSizes[i].fontSlot].fontId != font || isObject(i)) continue;
+      makeRoomFor(1 + words[i].size());
       if (!allText.empty() && TokenBoundary::hasSpace(wordBoundaries[i])) allText += ' ';
       uint32_t ppem = 0;
       if (shapes_ && shapedText(words[i]) && shapingFaceFor(renderer, fontId, i, &ppem) != nullptr) {
@@ -1780,6 +1731,7 @@ bool ParsedText::runLayoutPass(
       const uint32_t cp = TextEmphasis::markCodepoint(mark);
       if (cp == 0) continue;
       // The mark glyphs are all in the BMP above U+0800: three bytes.
+      makeRoomFor(3);
       allText += static_cast<char>(0xE0 | (cp >> 12));
       allText += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
       allText += static_cast<char>(0x80 | (cp & 0x3F));
@@ -1788,11 +1740,12 @@ bool ParsedText::runLayoutPass(
       if (TokenBoundary::rubyRole(wordBoundaries[i]) != TokenBoundary::RubyRole::Leader) continue;
       const std::string& ruby = rubyTexts_[ordinal++];
       if (fontSlots_[wordSizes[i].fontSlot].fontId != font) continue;
+      makeRoomFor(1 + ruby.size());
       allText += ' ';
       allText += ruby;
     }
     allText += '-';
-    renderer.ensureFontReady(font != 0 ? font : fontId, allText.c_str());
+    renderer.ensureFontReady(readyFont, allText.c_str());
   }
 
   int pageWidth = viewportWidth;
@@ -1892,6 +1845,7 @@ bool ParsedText::runLayoutPass(
   }
   size_t lineCount = includeLastLine ? lineBreakIndices.size() : lineBreakIndices.size() - 1;
 
+  lineRefused_ = false;
   for (size_t i = 0; i < lineCount; ++i) {
     const bool lineEndedWithHyphenation = i < lineEndsWithHyphenatedWord.size() ? lineEndsWithHyphenatedWord[i] : false;
     // A retried line below keeps this place: it is the same line, laid out again.
@@ -1901,6 +1855,10 @@ bool ParsedText::runLayoutPass(
                         : 0;
     const auto result = extractLine(i, pageWidth, wordWidths, wordBoundaries, lineBreakIndices, processLine, renderer,
                                     fontId, lineEndedWithHyphenation, false, firstLineIndent, blockStartY, lineHeight);
+    if (lineRefused_) {
+      lineCount = i;
+      break;
+    }
 
     if (result == LineProcessResult::RetryWithoutHyphenation && lineEndedWithHyphenation) {
       const size_t lineStart = i > 0 ? lineBreakIndices[i - 1] : 0;
@@ -1971,6 +1929,10 @@ bool ParsedText::runLayoutPass(
                 retryPreview.c_str());
         extractLine(i, pageWidth, wordWidths, wordBoundaries, lineBreakIndices, processLine, renderer, fontId, false,
                     true, firstLineIndent, blockStartY, lineHeight);
+        if (lineRefused_) {
+          lineCount = i;
+          break;
+        }
 
         // Resume regular hyphenation from the first word after the retried line.
         const size_t resumeIndex = lineBreakIndices[i];
@@ -2053,7 +2015,7 @@ bool ParsedText::runLayoutPass(
     // store starts again.
     if (shapingState_) shapingState_->store.reset();
   }
-  return true;
+  return !lineRefused_;
 }
 
 size_t ParsedText::leadersBefore(const size_t tokenIndex) const {
@@ -2928,7 +2890,7 @@ void ParsedText::applyBionicReadingTransform() {
   size_t total = first;
   for (size_t i = first; i < count; ++i) {
     size_t pieces = 0;
-    if (!staysWholeInBionicReading(i)) forEachBionicPiece(words[i], [&](size_t, size_t, bool) { ++pieces; });
+    if (!staysWholeInBionicReading(i)) bionic_reading::forEachPiece(words[i], [&](size_t, size_t, bool) { ++pieces; });
     total += std::max<size_t>(pieces, 1);
   }
   if (total == count) {
@@ -2997,7 +2959,7 @@ void ParsedText::applyBionicReadingTransform() {
     glued.splitPart = true;
     const size_t before = out;
     if (!whole) {
-      forEachBionicPiece(source, [&](const size_t start, const size_t end, const bool bold) {
+      bionic_reading::forEachPiece(source, [&](const size_t start, const size_t end, const bool bold) {
         put(source.substr(start, end - start), bold);
         boundary = glued;
       });
@@ -3294,6 +3256,17 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   // syllables or Arabic clusters, and Myanmar's syllable breaks reach one in practice: no language's patterns cut
   // Indic or Myanmar letters, and an Arabic book has no patterns.
   const bool shapedWord = shapes_ && shapedText(word);
+
+  // The breaks of a long token (an address, a phrase of a script without spaces) are looked for in lists as long as it
+  // is, which nobody can refuse: without room for them it stays whole, over the line's end.
+  constexpr size_t kShortWordBytes = 64;
+  constexpr size_t kBreakBytesPerByte = 32;  // its letters, the breaks among them and the lists' last growth
+  if (word.size() > kShortWordBytes && (!heapAllows(sizeof(CodepointInfo) * word.size() + heap_growth::kAllocSlack) ||
+                                        !heap_growth::heapLeaves(kBreakBytesPerByte * word.size(), kPassFreeFloor))) {
+    LOG_ERR("PTX", "No room for the breaks of a %u B word: not split", static_cast<unsigned>(word.size()));
+    latchShapingDegraded();
+    return false;
+  }
 
   // Collect candidate breakpoints (byte offsets and hyphen requirements), in three lists. A Hangul word may split
   // between syllables at a line end, without a hyphen; those breaks come first, so they win a width tie. From
@@ -4776,12 +4749,22 @@ ParsedText::LineProcessResult ParsedText::emitLine(
   if (beforeLine_) beforeLine_(maxSizePct, band);
 
   // TextBlock flattens the range into its arena on construct; on arena OOM the
-  // block is invalid, so drop the line rather than render/serialize garbage.
+  // block is invalid: the pass ends there and says so, and the caller stops or sets the text another way. A line no
+  // memory would make (over a limit of the format) is left out, or its chapter could never be read.
   auto block = TextBlock::make(*line, *xs, blockStyle, lineArena_, lineRoom_);
+#ifdef LINE_FAULT_INJECTION
+  if (textLinesLeft() == 0) {
+    block.reset();
+    if (textLinesToRefuse() != SIZE_MAX && --textLinesToRefuse() == 0) textLinesLeft() = SIZE_MAX;
+  } else if (textLinesLeft() != SIZE_MAX) {
+    --textLinesLeft();
+  }
+#endif
   if (!block || !block->valid()) {
-    LOG_ERR("PTX", "Dropping line: TextBlock arena allocation failed");
+    lineRefused_ = !block || block->refusedForHeap();
+    LOG_ERR("PTX", "No line made of %u words (%u free, largest block %u)", static_cast<unsigned>(end - first),
+            static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
     controlsOnlyTokens_ = 0;
-    stepOpenControls(first, end);
     return LineProcessResult::Accepted;
   }
   const LineProcessResult result = processLine(std::move(block), lineEndsWithHyphenatedWord, suppressHyphenationRetry);

@@ -92,15 +92,16 @@ class TableColumnReader {
   // `marks`: the columns of a vertical page. `codePad`: what a frame around inline code adds at either end. `total`:
   // the table's width; a cell's line is not measured past it. `bold`: the text around the table is. `styles`: null
   // where only the tags are to tell what is bold; the parser then runs without attributes, whose table is as large as
-  // the rest of its state.
+  // the rest of its state. `bionic`: a word that is not bold is set in Bionic Reading's pieces.
   TableColumnReader(const GfxRenderer& renderer, int fontId, std::optional<ColumnMarks> marks, uint8_t codePad,
-                    uint16_t total, bool bold = false, CellStyles* styles = nullptr)
+                    uint16_t total, bool bold = false, CellStyles* styles = nullptr, bool bionic = false)
       : renderer_(renderer),
         fontId_(fontId),
         marks_(marks),
         codePad_(codePad),
         total_(total),
         styles_(styles),
+        bionic_(bionic),
         bold_(bold ? 1 : 0) {}
 
   // Whether an element holds bold text by a weight the CSS gives it, which the reader does not see without `styles`.
@@ -136,6 +137,7 @@ class TableColumnReader {
   void character(uint32_t codepoint, const char* bytes, size_t size);
   // Measures what word_ holds into wordWidth_ and empties it.
   void measurePiece();
+  int advanceOf(const char* text, bool bold) const;
   // An element opens or closes, and its text's weight with it.
   void open(const char* name, const char** atts);
   void close();
@@ -152,6 +154,7 @@ class TableColumnReader {
   const uint8_t codePad_;
   const uint16_t total_;
   CellStyles* const styles_;
+  const bool bionic_;
 
   SaxParser parser_;
   uint32_t fed_ = 0;

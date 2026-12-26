@@ -30,6 +30,20 @@ namespace IndicShaper {
 enum class Outcome : uint8_t;
 }
 
+#ifdef LINE_FAULT_INJECTION
+// Host tests only (firmware never defines it): how many more lines of text may be made before each one is refused as
+// if the heap were out. SIZE_MAX = never refuse.
+inline size_t& textLinesLeft() {
+  static size_t left = SIZE_MAX;
+  return left;
+}
+// And how many are refused before the heap has room again. SIZE_MAX = every one.
+inline size_t& textLinesToRefuse() {
+  static size_t refusals = SIZE_MAX;
+  return refusals;
+}
+#endif
+
 class ParsedText {
  public:
   enum class LineProcessResult {
@@ -227,6 +241,7 @@ class ParsedText {
   // parts (TokenBoundary::Boundary::merged). A bidi line stores pieces, so wordCount() is not this.
   uint32_t lastLineTokenCount_ = 0;
   uint32_t controlsOnlyTokens_ = 0;  // tokens of controls-only lines not yet charged to a handed-over line
+  bool lineRefused_ = false;         // the heap refused a line of the running pass, which ends before it
   // The ruby text of each Leader token (TokenBoundary::RubyRole) of the block, in token order: the n-th Leader owns the
   // n-th text. Moves with the tokens through every erase, snapshot and reset.
   std::vector<std::string> rubyTexts_;
@@ -894,6 +909,7 @@ class ParsedText {
   // indent and bionic transform in place. It costs one copy of the word vectors for the duration
   // of the call, so it is opt-in and only the table grid path uses it. Without room for the copy it returns false: no
   // line was laid out, and the words are all there.
+  // False too where the heap refused a line: the lines before it are out, and the caller stops the build.
   // Test seam: false lays out every gap with GfxRenderer::getSpaceAdvance(), without the pass's memory of its parts.
   inline static bool rememberSpaceParts = true;
 

@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "../../Epub.h"
+#include "../AnchorRecords.h"
 #include "../BidiLine.h"
 #include "../HashUtils.h"
 #include "../HeapGrowth.h"
@@ -70,6 +71,13 @@ std::string imageCachePathFor(const std::string& imageBasePath, const std::strin
 bool isImageCandidate(const std::string& resolvedPath) {
   return hasNoFileExtension(resolvedPath) || ImageDecoderFactory::isFormatSupported(resolvedPath);
 }
+
+// The size a tag's width and height give its picture: nothing unless it has both.
+ImageDimensions declaredSize(const int width, const int height) {
+  if (width <= 0 || height <= 0) return {0, 0};
+  return {static_cast<int16_t>(std::min<int>(width, INT16_MAX)),
+          static_cast<int16_t>(std::min<int>(height, INT16_MAX))};
+}
 }  // namespace
 
 const char* const HEADER_TAGS[] = {"h1", "h2", "h3", "h4", "h5", "h6"};
@@ -90,36 +98,22 @@ constexpr size_t MIN_CONTIG_HEAP_FOR_INDEXING_POPUP = 12 * 1024;
 
 constexpr size_t PARSE_BUFFER_SIZE = 1024;
 
-// Hard cap on the number of anchor IDs recorded per chapter. Legitimate navigation
-// anchors (TOC entries, footnotes, cross-references) rarely exceed a few hundred per
-// chapter. A runaway count usually means a converter injected machine-generated IDs on
-// every text fragment (e.g. Kobo KePub spans). The cap prevents unbounded heap growth
-// on resource-constrained devices. TOC anchors bypass this cap.
-// What bounds this is no longer the heap. Anchors stream to SD (see setAnchorSpillPath), so a
-// chapter with ten thousand of them would cost the same RAM as one with ten. Two costs remain,
-// and both are why the cap is still here rather than raised to the uint16_t the format allows:
-// every anchor adds ~14 bytes to the section cache, and getPageForAnchor is a LINEAR scan that
-// reads entries one at a time off the card, so the cap is also the worst-case cost of a single
-// footnote jump. Raising it trades navigation latency for reach.
-//
-// 1024 covers the books measured: the heaviest real chapters seen here are an endnotes document
-// at 545 and an index chapter at 675, and converters that split notes across many small files
-// keep per-chapter counts lower still. Raise it when a real book is found that needs it -- and
-// give getPageForAnchor an index first if the number goes far past this.
-constexpr size_t MAX_ANCHORS_PER_CHAPTER = 1024;
+// The ids recorded per chapter, for contents entries, notes and cross references. They go to the card as they come
+// (setAnchorSpillPath), so their number costs no memory; the bound is the map's count, a uint16_t, shared with the
+// span ids below. An encyclopedia or a notes file in one document has thousands. An id takes about 14 bytes of the
+// chapter's file, and a jump reads those before its own through a window (AnchorRecords.h). TOC anchors bypass this.
+constexpr size_t MAX_ANCHORS_PER_CHAPTER = 32767;
 // The bound when anchors could NOT be spilled and are being held in RAM instead. Much lower than
 // the spilled cap on purpose: the resident path exists only for a chapter whose spill file would
-// not open, which means the SD is already unhappy -- and holding 1024 std::pairs (28.7 KB, the
-// exact allocation the spill was introduced to remove, on a plain vector whose push_back aborts
-// under -fno-exceptions) is the worst possible response to that. 256 keeps a chapter's early
+// not open, which means the SD is already unhappy -- and holding a std::pair for each of
+// thousands (28.7 KB for 1,024, the allocation the spill was introduced to remove) is the worst
+// possible response to that. 256 keeps a chapter's early
 // anchors navigable for ~7 KB; the rest degrade the same way they do past any cap.
 constexpr size_t MAX_RESIDENT_ANCHORS = 256;
-// Ids on <span> recorded per chapter, on top of MAX_ANCHORS_PER_CHAPTER (recordSpanAnchor). Some
-// books put their link targets on spans -- FB2 conversions wrap every note in one -- and a notes
-// chapter measured 151 of them; converters that tag every text run with a span id would otherwise
-// add thousands of entries no link names. Half the general cap: room for any notes chapter seen,
-// and a bound on what a converter-tagged chapter adds to the map and to a footnote jump's scan.
-constexpr size_t MAX_SPAN_ANCHORS_PER_CHAPTER = 512;
+// Ids on <span> recorded per chapter, on top of MAX_ANCHORS_PER_CHAPTER (recordSpanAnchor): books put note targets on
+// them (FB2 conversions wrap every note in one). Counted apart, so that a converter that tags every run of text with
+// one takes no place from the ids of the other elements.
+constexpr size_t MAX_SPAN_ANCHORS_PER_CHAPTER = 32767;
 // Write buffer for the anchor spill; see the emplace site in setup().
 constexpr size_t ANCHOR_SPILL_BUFFER_BYTES = 512;
 // Anchors that may wait for their line at once: a paragraph's inline ids, each until the line that reaches its word,
@@ -260,9 +254,12 @@ constexpr size_t MAX_TABLE_ROW_BUFFER_BYTES = EHP_TABLE_BUFFER_BUDGET_BYTES;
 constexpr size_t TABLE_BUFFER_BYTES_PER_WORD = 48;
 // Words past the SSO capacity additionally allocate their own heap block.
 constexpr size_t TABLE_BUFFER_SSO_CAPACITY = 15;
-// One buffered cell: BufferedTableCell (two std::string members, colSpan/isHeader, the owning
+// One buffered cell: BufferedTableCell (its picture list, colSpan/isHeader, the owning
 // pointer) plus the heap-allocated ParsedText and its five empty vectors.
 constexpr size_t TABLE_BUFFER_BYTES_PER_CELL = 128;
+// One picture of a cell: its CellPicture (two std::string and a size, 52 B on the device) and a part of the list's
+// growth headroom. A path or a name past the strings' own room is charged beside it.
+constexpr size_t TABLE_BUFFER_BYTES_PER_PICTURE = 80;
 
 // The separate 96-word bound on a single cell is gone. It existed only because the old whole-table
 // budget could not act with a cell open, so a one-cell table -- X3 alice spine 2's
@@ -432,6 +429,34 @@ static bool leadsFirstLetter(const uint32_t cp) {
 // Quotation marks. In CJK text they are CJK punctuation, so a source line break between one and
 // unspaced CJK text vanishes as one between two CJK characters does (cjkSegmentBreakPending_). With a
 // quote on both sides, or Latin on either, the line break stays a space.
+// Whether a text that starts with `cp` starts with a quotation mark of any language: not the apostrophe's ' and U+2019,
+// which start words.
+static bool opensQuotation(const uint32_t cp) {
+  switch (cp) {
+    case '"':
+    case 0x00AB:  // «
+    case 0x00BB:  // »
+    case 0x2018:  // ‘
+    case 0x201A:  // ‚
+    case 0x201C:  // “
+    case 0x201D:  // ”
+    case 0x201E:  // „
+    case 0x201F:  // ‟
+    case 0x2039:  // ‹
+    case 0x203A:  // ›
+    case 0x300C:  // 「
+    case 0x300E:  // 『
+    case 0xFF02:  // ＂
+      return true;
+    default:
+      return false;
+  }
+}
+
+static bool closesQuotation(const uint32_t cp) {
+  return cp == 0x2019 || cp == 0x300D || cp == 0x300F || (opensQuotation(cp) && cp != 0x300C && cp != 0x300E);
+}
+
 static bool isQuotationMark(const uint32_t cp) {
   switch (cp) {
     case '"':
@@ -1670,8 +1695,10 @@ bool ChapterHtmlSlimParser::flushPartWordBuffer() {
     // A cell laid out as the page's paragraphs has no such budget, and a nested table's cell can hold a chapter (#832):
     // it goes out in parts at the main block's threshold, its last line kept for the words to come, as a long block
     // does (splitLongBlock). Not inside a ruby, whose bases wait for their reading.
+    currentTableCell->splitTextBytes += static_cast<uint32_t>(partWordBufferIndex);
     if (paragraphCellOpen() && rubyDepth_ < 0 &&
-        currentTableCell->text->size() > splitThresholdAfter(currentTableCell->splitKept) &&
+        (currentTableCell->text->size() > splitThresholdAfter(currentTableCell->splitKept) ||
+         currentTableCell->splitTextBytes > kSplitTextBytes) &&
         !layOutParagraphCell(/*whole=*/false)) {
       partWordBufferIndex = 0;
       nextWordContinues = false;
@@ -1714,9 +1741,11 @@ bool ChapterHtmlSlimParser::flushPartWordBuffer() {
     // A split waits for a ruby that is open, up to kRubyGroupSlack tokens, so its group is made whole. It also waits
     // for the block to grow kSplitRegrowth tokens past what the last split kept (the last line): a line of more
     // than 96 tokens would otherwise leave the block above 96 and split it again on every following word. A kept
-    // line of kSplitRegrowth tokens or fewer leaves the threshold at 96, as before.
+    // line of kSplitRegrowth tokens or fewer leaves the threshold at 96, as before. Long words (addresses, phrases of
+    // a script without spaces) split it by their bytes before that.
+    splitTextBytes_ += static_cast<uint32_t>(partWordBufferIndex);
     const size_t threshold = splitThreshold();
-    if (currentTextBlock->size() > threshold &&
+    if ((currentTextBlock->size() > threshold || splitTextBytes_ > kSplitTextBytes) &&
         !(rubyDepth_ >= 0 && currentTextBlock->size() <= threshold + kRubyGroupSlack) && !splitLongBlock()) {
       partWordBufferIndex = 0;
       nextWordContinues = false;
@@ -1786,7 +1815,7 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
   // makes them a group.
   if (pendingBases != kNoRubyGroup) currentTextBlock->keepUnmergedFrom(currentTextBlock->size() - pendingBases);
   resolveBackupFont(*currentTextBlock);
-  currentTextBlock->layoutAndExtractLines(
+  const bool laidOut = currentTextBlock->layoutAndExtractLines(
       renderer, fontId, effectiveWidth,
       [this](std::unique_ptr<TextBlock> textBlock, const bool lineEndsWithHyphenatedWord,
              const bool suppressHyphenationRetry) {
@@ -1795,8 +1824,13 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
                              currentTextBlock->lastLineTokenCount());
       },
       false, static_cast<int16_t>(currentPageNextY), splitLineHeight);
+  if (!laidOut) {
+    stopForHeap("a line", sizeof(TextBlock));
+    return false;
+  }
   if (pendingBases <= currentTextBlock->size()) rubyGroupStart_ = currentTextBlock->size() - pendingBases;
   splitKeptTokens_ = currentTextBlock->size();
+  splitTextBytes_ = 0;
   applySplitCapacity();
   // emitPage() clears floatZoneCount mid-layout when the page overflows — that's
   // intentional: lines on the continuation page should not be narrowed for an
@@ -1912,6 +1946,61 @@ void ChapterHtmlSlimParser::closeBidiEdges(const int elementDepth) {
         appendBidiControl(edge.closers[i]);
       }
     }
+  }
+}
+
+uint32_t ChapterHtmlSlimParser::adjacentCodepoint() const {
+  if (partWordHasText()) return lastCodepointOf(partWordBuffer, partWordTextEnd());
+  return nextWordContinues ? lastTextCodepoint_ : 0;
+}
+
+void ChapterHtmlSlimParser::openQuote() {
+  // The census weighs the book's text, and a deeper quotation than any book has goes without marks.
+  if (census_ || openQuoteCount_ == kMaxQuotes) return;
+  const bool resumed = resume_ != nullptr;
+  openQuotes_[openQuoteCount_++] = {depth, resumed ? OpenQuote::State::Resumed : OpenQuote::State::Waiting};
+  if (!resumed) ++waitingQuotes_;
+}
+
+void ChapterHtmlSlimParser::markQuotes(const uint32_t next, const uint32_t offset) {
+  const uint8_t first = static_cast<uint8_t>(openQuoteCount_ - std::exchange(waitingQuotes_, 0));
+  // Many books write the marks themselves, inside the element or around it, against a reader that sets none.
+  const bool inside = opensQuotation(next);
+  const uint32_t before = adjacentCodepoint();
+  const bool around = before != 0x201D && opensQuotation(before);  // ” ends the quotation before
+  for (uint8_t i = first; i < openQuoteCount_; ++i) {
+    if (inside || (around && i == first)) {
+      openQuotes_[i].state = OpenQuote::State::Plain;
+      continue;
+    }
+    openQuotes_[i].state = OpenQuote::State::Marked;
+    const QuotationMarks& marks = *typography_.quotationMarks;
+    const char* const mark = i % 2 == 0 ? marks.open : marks.innerOpen;
+    consumeText(this, mark, static_cast<int>(strlen(mark)), offset, /*source=*/false);
+  }
+}
+
+void ChapterHtmlSlimParser::closeQuotes(const int elementDepth) {
+  while (openQuoteCount_ > 0 && openQuotes_[openQuoteCount_ - 1].depth >= elementDepth) {
+    const uint8_t level = --openQuoteCount_;
+    const OpenQuote::State state = openQuotes_[level].state;
+    if (state == OpenQuote::State::Waiting) --waitingQuotes_;
+    if (state == OpenQuote::State::Waiting || state == OpenQuote::State::Plain) continue;
+    const bool inWord = partWordHasText();
+    // Whether the book writes its own was seen where a resumed one began.
+    if (state == OpenQuote::State::Resumed && closesQuotation(inWord ? adjacentCodepoint() : lastTextCodepoint_)) {
+      continue;
+    }
+    // The mark ends the quotation's last word, over a space or a paragraph's end between them. After a table or a
+    // picture there is no word, and it would stand on a line alone.
+    const ParsedText* const target = wordTarget();
+    if (!inWord && (target == nullptr || target->isEmpty())) continue;
+    const bool spaceFollows = !inWord && !nextWordContinues;
+    if (!inWord) nextWordContinues = true;
+    const QuotationMarks& marks = *typography_.quotationMarks;
+    const char* const mark = level % 2 == 0 ? marks.close : marks.innerClose;
+    consumeText(this, mark, static_cast<int>(strlen(mark)), visibleTextOffset_, /*source=*/false);
+    if (spaceFollows && partWordHasText() && !flushPartWordBuffer()) return;
   }
 }
 
@@ -2758,52 +2847,65 @@ void ChapterHtmlSlimParser::endExternalPageBreakAnchors() {
   heapReserveFor(pageBreakLabelPool, externalPageBreakLabelBytes);
 }
 
-void ChapterHtmlSlimParser::attachPendingFloatImage(BlockStyle& bs) {
-  if (!pendingInlineImage_.active) return;
-  if (!ensurePage()) return;
-
-  const int16_t imgH = pendingInlineImage_.height;
-  const int16_t imgW = pendingInlineImage_.width;
-  const bool imgIsRight = pendingInlineImage_.isRight;
-
+PageImage* ChapterHtmlSlimParser::placeFloatImage(const PendingInlineImage& image, const BlockStyle& bs) {
+  if (!ensurePage()) return nullptr;
+  // Below a float that still stands beside the text above: two would share the side, or leave the text no room.
+  if (activeFloatBottom_ > currentPageNextY) {
+    currentPageNextY = activeFloatBottom_;
+    lastBlockMarginBottom = 0;
+  }
   // A floated image is never split across a page boundary. If it would not fit in the
   // space left on this page, break first so it floats at the top of a fresh page —
   // its height is capped at one viewport by the float gate, so a fresh page always
   // has room. This avoids the fragile cross-page tile/continuation path entirely and
   // lets the whole image (with text wrapping beside it) live on a single page.
-  if (imgH > static_cast<int16_t>(viewportHeight - currentPageNextY) && !currentPage->elements.empty()) {
-    emitPage();                // resets currentPage + currentPageNextY=0, clears stale float state
-    if (!currentPage) return;  // no heap for the next page: emitPage stopped the build
+  if (image.height > viewportHeight - currentPageNextY && !currentPage->elements.empty()) {
+    emitPage();                        // resets currentPage + currentPageNextY=0, clears stale float state
+    if (!currentPage) return nullptr;  // no heap for the next page: emitPage stopped the build
   }
 
   // At the page's edge; in a box, at the edge of the paragraph's column, which the text beside it starts from.
-  int16_t imgX = imgIsRight ? static_cast<int16_t>(viewportWidth - imgW) : 0;
+  int16_t imgX = image.isRight ? static_cast<int16_t>(viewportWidth - image.width) : 0;
   if (!boxScopes_.empty()) {
-    imgX = imgIsRight ? static_cast<int16_t>(viewportWidth - bs.rightInset() - imgW) : bs.leftInset();
+    imgX = image.isRight ? static_cast<int16_t>(viewportWidth - bs.rightInset() - image.width) : bs.leftInset();
   }
-  const int16_t top = static_cast<int16_t>(currentPageNextY);
 
-  auto fullImageBlock =
-      makeUniqueNoThrow<ImageBlock>(pendingInlineImage_.cachedPath, imgW, imgH, pendingInlineImage_.alt,
-                                    epub->getPath(), pendingInlineImage_.epubEntryPath);
+  auto fullImageBlock = makeUniqueNoThrow<ImageBlock>(image.cachedPath, image.width, image.height, image.alt,
+                                                      epub->getPath(), image.epubEntryPath);
   turnIfVertical(fullImageBlock.get());
-  auto pageImage = fullImageBlock ? makeUniqueNoThrow<PageImage>(std::move(fullImageBlock), imgX, top, /*inLine=*/false,
-                                                                 pendingInlineImage_.linkHash)
+  auto pageImage = fullImageBlock ? makeUniqueNoThrow<PageImage>(std::move(fullImageBlock), imgX,
+                                                                 static_cast<int16_t>(currentPageNextY),
+                                                                 /*inLine=*/false, image.linkHash)
                                   : nullptr;
   if (!pageImage) {
     LOG_ERR("EHP", "Float image dropped: allocation failed");
     noteImageDroppedForHeap();
-    return;
+    return nullptr;
   }
+  PageImage* const placed = pageImage.get();
+  noteElementOnPage(placementOffset());
+  return addPageElement(std::move(pageImage)) ? placed : nullptr;
+}
+
+void ChapterHtmlSlimParser::attachPendingFloatImage(BlockStyle& bs) {
+  if (!pendingInlineImage_.active) return;
+
+  for (const PendingInlineImage& earlier : earlierFloats_) {
+    if (placeFloatImage(earlier, bs) == nullptr) continue;
+    currentPageNextY += earlier.height;
+    lastBlockMarginBottom = 0;
+    noteBoxContent(currentPageNextY);
+  }
+  std::vector<PendingInlineImage>().swap(earlierFloats_);
+  const PendingInlineImage image = std::move(pendingInlineImage_);
+  pendingInlineImage_ = {};
+
   // The page owns it from here; this is a borrowed pointer purely so the first line of
   // the block can re-base its yPos below. emitPage() clears it before handing the page
   // on, so it never outlives the element it points at.
-  deferredPageImage_ = pageImage.get();
-  noteElementOnPage(placementOffset());
-  if (!addPageElement(std::move(pageImage))) {
-    deferredPageImage_ = nullptr;  // the refused element is gone
-    return;
-  }
+  deferredPageImage_ = placeFloatImage(image, bs);
+  if (deferredPageImage_ == nullptr) return;
+  const int16_t top = deferredPageImage_->yPos;
 
   // Attach the float zone to the originating block (the caption/first paragraph).
   // makePages() re-anchors it to the first line and then propagates it to every
@@ -2811,22 +2913,56 @@ void ChapterHtmlSlimParser::attachPendingFloatImage(BlockStyle& bs) {
   if (bs.floatZoneCount < BlockStyle::kMaxFloatZones) {
     auto& z = bs.floatZones[bs.floatZoneCount++];
     z.top = top;
-    z.bottom = static_cast<int16_t>(top + imgH);
-    z.width = static_cast<int16_t>(imgW + 4);
-    z.isRight = imgIsRight;
+    z.bottom = static_cast<int16_t>(top + image.height);
+    z.width = static_cast<int16_t>(image.width + 4);
+    z.isRight = image.isRight;
   }
   // Provisional active-float extent; makePages() finalises top/bottom once the
   // originating block's first line (and thus the image top) is positioned.
   activeFloatTop_ = top;
-  activeFloatBottom_ = static_cast<int16_t>(top + imgH);
-  activeFloatWidth_ = static_cast<int16_t>(imgW + 4);
-  activeFloatIsRight_ = imgIsRight;
+  activeFloatBottom_ = static_cast<int16_t>(top + image.height);
+  activeFloatWidth_ = static_cast<int16_t>(image.width + 4);
+  activeFloatIsRight_ = image.isRight;
+}
 
-  pendingInlineImage_.active = false;
-  pendingInlineImage_.linkHash = 0;
-  pendingInlineImage_.cachedPath.clear();
-  pendingInlineImage_.epubEntryPath.clear();
-  pendingInlineImage_.alt.clear();
+void ChapterHtmlSlimParser::letGoOfWaitingFloat() {
+  if (census_ || layoutFailed) {  // nothing is placed any more
+    pendingInlineImage_ = {};
+    return;
+  }
+  const bool textWaits = partWordHasText() || (currentTextBlock && !currentTextBlock->isEmpty());
+  // Nothing came to stand beside it: it goes onto the page, and the next one below it.
+  if (!textWaits) moveBelowFloats();
+  if (!pendingInlineImage_.active) return;
+  // In the middle of a paragraph it waits for the paragraph's end, which its place would tear apart.
+  if (earlierFloats_.size() < kMaxEarlierFloats && heapReserveFor(earlierFloats_, 1)) {
+    earlierFloats_.push_back(std::move(pendingInlineImage_));
+    pendingInlineImage_ = {};
+    return;
+  }
+  // Unless too many wait there. The line ends here, and those that wait are placed below it.
+  if (currentTextBlock && (partWordBufferIndex == 0 || flushPartWordBuffer())) {
+    startNewTextBlock(lineFeedBlockStyle());
+  }
+  if (!pendingInlineImage_.active) return;
+  LOG_ERR("EHP", "Float image dropped: it could not be placed");
+  noteImageDroppedForHeap();
+  pendingInlineImage_ = {};
+}
+
+void ChapterHtmlSlimParser::moveBelowFloats() {
+  // A drop cap still waiting for its line is placed with that line, wherever it comes.
+  if (!currentTextBlock || layoutFailed || census_ || deferredDropCapLine_) return;
+  BlockStyle& bs = currentTextBlock->getBlockStyle();
+  attachPendingFloatImage(bs);
+  if (currentPage && activeFloatBottom_ > currentPageNextY) {
+    currentPageNextY = activeFloatBottom_;
+    lastBlockMarginBottom = 0;
+    noteBoxContent(currentPageNextY);
+  }
+  activeFloatBottom_ = 0;
+  deferredPageImage_ = nullptr;  // no first line to be moved to: it stays where it was placed
+  bs.floatZoneCount = 0;
 }
 
 bool ChapterHtmlSlimParser::dropCapPositionAllows() const {
@@ -3319,6 +3455,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
     currentTextBlock->setParagraphIndent(paragraphIndent_, typography_.defaultIndentEms);
   }
   splitKeptTokens_ = 0;  // a new block has had no split
+  splitTextBytes_ = 0;
   applySplitCapacity();
   wireTextBlock();
   wordsExtractedInBlock = 0;
@@ -3687,6 +3824,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->clearSpentBlockHeadingStyle();
     self->clearSpentBlockStyle(self->depth);  // and what else it had, for the same reason
     self->applyPendingPageBreak();
+    self->moveBelowFloats();
     // The main block sits idle through the whole table while the rows buffer their cells beside it. Empty, it gives
     // its word arrays back now (swapped out, as at a slice yield) rather than hold a paragraph's capacity through the
     // table; the paragraph after the table grows them again.
@@ -3869,49 +4007,6 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         }
       }
 
-      // Image inside a table cell: attach it to the cell so the layout can place it inside the
-      // grid (first image per cell wins). The fragment layout sizes the cell to fit it; the
-      // paragraph fallback re-emits it as a block image below the table.
-      if (self->currentTableCell && self->currentTable && !src.empty() && self->imageRendering != 2) {
-        if (!self->currentTableCell->imageSrc.empty() && self->currentTableCell->streamed) {
-          // A streamed cell (a nested table's, or a cell's rest after one) holds a picture already,
-          // and its slot holds one: the cell so far goes out (its text, then that picture, as at
-          // </td>) and goes on holding this one, so none of its pictures is dropped.
-          if (self->partWordBufferIndex > 0 && !self->flushPartWordBuffer()) {
-            self->depth += 1;
-            return;
-          }
-          const CssDirection direction = self->currentTableCell->text
-                                             ? self->currentTableCell->text->getBlockStyle().direction
-                                             : CssDirection::Unset;
-          const bool isHeader = self->currentTableCell->isHeader;
-          self->streamClosedCell(self->currentTable->pendingRow);
-          self->currentTableCell = nullptr;  // popped
-          self->openStreamedCell(direction, isHeader);
-        }
-        if (self->currentTableCell && self->currentTableCell->imageSrc.empty()) {
-          self->currentTableCell->imageSrc = src;
-          self->currentTableCell->imageAlt = alt;
-        }
-        self->depth += 1;
-        return;
-      }
-      // Image inside a table inside a table: no cell holds it, so it goes out as a block below the
-      // text before it, as a degraded cell's image does (emitCellAsParagraph).
-      if (self->currentTable && self->currentTable->depth > 1 && !src.empty() && self->imageRendering != 2) {
-        if (self->partWordBufferIndex > 0 && !self->flushPartWordBuffer()) {
-          self->depth += 1;
-          return;
-        }
-        if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
-          const BlockStyle cellStyle = self->currentTextBlock->getBlockStyle();
-          self->startNewTextBlock(cellStyle);
-        }
-        self->placeImageBlockAsBlock(self->buildCellImage(src, alt, self->viewportWidth, self->viewportHeight));
-        self->depth += 1;
-        return;
-      }
-
       // imageRendering: 0=display, 1=placeholder (alt text only), 2=suppress entirely
       if (self->imageRendering == 2) {
         // Suppressing an image should not leak accumulated wrapper block spacing
@@ -3953,6 +4048,12 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         }
       }
 
+      if (self->currentTable && (self->currentTableCell || self->currentTable->depth > 1)) {
+        self->depth += 1;
+        self->takeTableImage(src, alt, declaredSize(attrWidth, attrHeight));
+        return;
+      }
+
       const auto handleImageFallback = [&]() {
         // Fallback to alt text if image processing fails.
         if (!alt.empty()) {
@@ -3986,93 +4087,19 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
 
             // Get dimensions, cheapest ring-free source first:
             //  1. explicit width/height on the tag (an SVG cover / sized <img>) — no ZIP read at all;
-            //  2. the image manifest (each header read at most once ever; a header the probe
-            //     window cannot reach is walked only when the heap can host the ring, else deferred
-            //     to the build's end — see the Deferred branch);
-            //  3. without a manifest, read the ZIP entry header directly — a ~32 KB inflate ring
-            //     that can OOM on the reader's tight heap (this is what left the cover.jpeg
-            //     titlepage blank).
+            //  2. the picture's own header (probeImage).
             ImageDimensions dims = {0, 0};
-            bool dimsOk = false;
-            bool manifestAnswered = false;
-            bool imageDeferred = false;
+            ImageProbe probe = ImageProbe::Unreadable;
             // A name without an extension promises nothing: its dimensions must come from its bytes,
             // which is what proves it is an image at all, so the tag's own size cannot stand in.
             if (attrWidth > 0 && attrHeight > 0 && !hasNoFileExtension(resolvedPath)) {
               dims.width = attrWidth;
               dims.height = attrHeight;
-              dimsOk = true;
+              probe = ImageProbe::Sized;
+            } else {
+              probe = self->probeImage(resolvedPath, dims);
             }
-            if (!dimsOk && self->imageManifest) {
-              // Resolve + cache on a miss: each image's header is read at most once ever.
-              switch (self->imageManifest->resolve(self->epub->getPath(), resolvedPath, dims, self->buildArena_)) {
-                case EpubImageManifest::Resolve::Resolved:
-                  dimsOk = true;
-                  manifestAnswered = true;
-                  break;
-                case EpubImageManifest::Resolve::Unreadable:
-                  // Missing, unknown format or corrupt: alt text for good. The direct read below
-                  // would only repeat the same probe on the same bytes.
-                  manifestAnswered = true;
-                  break;
-                case EpubImageManifest::Resolve::Deferred: {
-                  // A valid JPEG whose SOF lies beyond the probe window (Exif/IPTC/XMP/ICC ahead
-                  // of it — 10-29 KB per image in the books this was measured on). Reaching it
-                  // means walking the entry through an inflate ring: 16 KB for the first stage,
-                  // the entry's size (≤32 KB) only when the header runs past that. The heap is
-                  // asked for exactly the stage the walk takes, within what it can spare now
-                  // (imageWalkBudget); a stage that does not fit is latched provisional and left
-                  // to the build's end (Epub::persistImageManifest), after which the caller
-                  // rebuilds clean. On the reporter's X3 the old entry-sized ring OOMed at page
-                  // 54 of a 58-page chapter and the alt text was cached as if the file were
-                  // corrupt.
-                  using Walk = EpubImageManifest::Walk;
-                  // The walk's ring comes from the build arena when it has the room (the entry
-                  // reader scopes its block above the page block and releases it before returning),
-                  // else from the heap within imageWalkBudget().
-                  Walk walk = self->imageManifest->resolveDeferredNow(self->epub->getPath(), resolvedPath, dims,
-                                                                      self->imageWalkBudget(), self->buildArena_);
-                  if (walk == Walk::NeedsHeap && self->recoverHeapForImageHeader()) {
-                    walk = self->imageManifest->resolveDeferredNow(self->epub->getPath(), resolvedPath, dims,
-                                                                   self->imageWalkBudget(), self->buildArena_);
-                  }
-                  if (walk == Walk::Resolved) {
-                    dimsOk = true;
-                  } else {
-                    // The ring did not fit, or the walk found nothing: both are retried at the
-                    // build's end, so neither may be cached as final.
-                    if (walk == Walk::NeedsHeap) {
-                      LOG_DBG("EHP",
-                              "Image header walk deferred to build end (%u bytes for its first stage; %u free, %u max "
-                              "alloc)",
-                              static_cast<unsigned>(self->imageManifest->deferredWalkBytes(resolvedPath)),
-                              ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-                    }
-                    self->imageHeaderSkippedForHeap = true;
-                    imageDeferred = true;
-                  }
-                  manifestAnswered = true;
-                  break;
-                }
-              }
-            }
-            if (!dimsOk && !manifestAnswered) {
-              // Only reached when neither the tag nor the manifest could supply dimensions. On
-              // refusal dimsOk stays false and the code below already falls through to
-              // handleImageFallback(), so a tight heap degrades exactly this image and no other.
-              if (self->heapAllowsImageHeaderRead() ||
-                  (self->recoverHeapForImageHeader() && self->heapAllowsImageHeaderRead())) {
-                dimsOk = ImageDecoderFactory::getDimensionsFromZipEntry(self->epub->getPath(), resolvedPath, dims);
-              } else {
-                // Latched, because the two ways of arriving at alt text are not the same thing.
-                // An unreadable or unsupported image is alt text for good, and caching that is
-                // correct. A heap refusal is a statement about this moment only — the same image
-                // resolves fine from a build with more headroom — so the result must not be kept.
-                // Background callers discard on this; see Section::isImageHeaderDegraded().
-                self->imageHeaderSkippedForHeap = true;
-              }
-            }
-            if (dimsOk) {
+            if (probe == ImageProbe::Sized) {
               self->turnIfVertical(dims);
               LOG_TRC("EHP", "Image dimensions: %dx%d", dims.width, dims.height);
               {
@@ -4220,6 +4247,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
                 const bool isInlineCandidate = self->floatDepth_ > 0 && displayWidth <= self->viewportWidth / 2 &&
                                                displayHeight <= self->viewportHeight;
                 if (isInlineCandidate) {
+                  if (self->pendingInlineImage_.active) self->letGoOfWaitingFloat();
                   self->pendingInlineImage_.cachedPath = std::move(cachedImagePath);
                   self->pendingInlineImage_.epubEntryPath = resolvedPath;
                   self->pendingInlineImage_.width = static_cast<int16_t>(displayWidth);
@@ -4274,8 +4302,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
                 self->depth += 1;
                 return;
               }  // layout geometry block
-            } else if (imageDeferred) {
-              LOG_DBG("EHP", "Image header deferred to the build's end: %s", resolvedPath.c_str());
+            } else if (probe == ImageProbe::NoMemory) {
+              LOG_DBG("EHP", "Image header left for a later build: %s", resolvedPath.c_str());
             } else {
               LOG_ERR("EHP", "Failed to read image dimensions from ZIP: %s", resolvedPath.c_str());
             }
@@ -4737,6 +4765,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     }
     self->clearSpentBlockStyle(self->depth);
     self->applyPendingPageBreak();
+    // Beside a picture that already stands the rule stays: it is no taller than a line's blank.
+    if (self->pendingInlineImage_.active) self->moveBelowFloats();
     // A rule the book leaves nothing to draw of has no line: a section break that is a centred dash, with the <hr> kept
     // for the structure, or a blank the <hr>'s height makes (#1081), which keeps its room.
     if (self->embeddedStyle && cssStyle.hidesRule()) {
@@ -4854,6 +4884,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       self->updateEffectiveInlineStyle();
     }
   }
+
+  if (strcmp(name, "q") == 0) self->openQuote();
 
   // The element's bidi markup goes into its text, after any flush above and once its block, if it opens one, has
   // started (deviation 5). A block the parser does not open (html, body, a list, a table) inserts nothing. Most
@@ -4973,6 +5005,23 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
       }
     }
     return;
+  }
+
+  // A quotation begins with its first letter: what comes before that goes in first, then the marks.
+  if (self->waitingQuotes_ > 0) {
+    int first = 0;
+    while (first < len) {
+      const int ignorable = isWhitespace(s[first]) ? 1 : defaultIgnorableLen(s, first, len);
+      if (ignorable <= 0) break;
+      first += ignorable;
+    }
+    if (first < len) {
+      const uint32_t at = source ? baseOffset + static_cast<uint32_t>(VisibleText::visibleBytes(s, first)) : baseOffset;
+      if (first > 0) consumeText(self, s, first, baseOffset, source);
+      self->markQuotes(codepointAt(s + first, len - first), at);
+      consumeText(self, s + first, len - first, at, source);
+      return;
+    }
   }
 
   if (self->insideFootnoteLink) self->appendLinkText(s, len);
@@ -5338,6 +5387,8 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   // A block's or a cell's end ends its word, and a joiner held at it (a chillu's) goes in last: ahead of the closers
   // below, which stay at the word's end.
   if (headerOrBlockTag || closesBlockSpan || tableStructuralTag || self->depth == 1) self->endJoinerContext();
+
+  self->closeQuotes(self->depth - 1);
 
   // The element's bidi closers end its text, in the word they follow, before any flush below takes that word.
   self->closeBidiEdges(self->depth - 1);
@@ -5776,6 +5827,13 @@ bool ChapterHtmlSlimParser::lookupAnchorInActiveBuild(const std::string& id, uin
     }
     return false;
   }
+  // Asked again with every slice of a build until the id comes: each time only the ids recorded since.
+  if (anchorSearchId_ != id) {
+    anchorSearchId_ = id;
+    anchorSearchAt_ = 0;
+    anchorsSearched_ = 0;
+  }
+  if (anchorsSearched_ >= anchorCount) return false;
   // Commit the buffered tail so a second handle sees every record written so far. SdFat's
   // flush() is a sync (sector + directory entry), the same trick Section::loadPageFromActiveBuild
   // uses on the section file.
@@ -5783,20 +5841,21 @@ bool ChapterHtmlSlimParser::lookupAnchorInActiveBuild(const std::string& id, uin
   anchorSpillFile.flush();
   FsFile reader;
   if (!Storage.openFileForRead("EHP", anchorSpillPath, reader)) return false;
-  bool found = false;
-  std::string key;
-  for (uint16_t i = 0; i < anchorCount; ++i) {
+  reader.seek(anchorSearchAt_);
+  uint8_t window[anchor_records::kWindowBytes];
+  serialization::BufferedFileReader records(reader, window, sizeof(window));
+  while (anchorsSearched_ < anchorCount) {
+    bool same = false;
     uint16_t recordedPage = 0;
-    if (!serialization::readString(reader, key)) break;  // short file: the tail is not there yet
-    serialization::readPod(reader, recordedPage);
-    if (key == id) {
+    if (!anchor_records::next(records, id, same, recordedPage)) break;  // short file: the tail is not there yet
+    if (same) {
       page = recordedPage;
-      found = true;
-      break;
+      return true;
     }
+    anchorSearchAt_ = records.position();
+    ++anchorsSearched_;
   }
-  reader.close();
-  return found;
+  return false;
 }
 
 std::optional<uint16_t> ChapterHtmlSlimParser::lastTocAnchorUpTo(const uint16_t page) const {
@@ -6119,6 +6178,11 @@ bool ChapterHtmlSlimParser::finalize() {
   // success scenario still flushes whatever pages were produced.
   if (currentTextBlock) {
     makePages();
+    // A floated picture that no text came after stands on its side below the last line.
+    if (!layoutFailed && pendingInlineImage_.active) {
+      applyPendingPageBreak();
+      moveBelowFloats();
+    }
     // A box whose element never closed closes with the chapter; a parse that stopped early leaves its boxes to the last
     // page's slice, open below.
     while (!boxScopes_.empty() && !layoutFailed && streamSucceeded()) closeBox();
@@ -6352,8 +6416,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
     auto pageLine = PageLine::make(std::move(line), xOffset, static_cast<int16_t>(currentPageNextY + box.textTop),
                                    buildArena_, lineRoom());
     if (!pageLine) {
-      // Accepted, not a retry: the line is gone either way, and retrying would just fail again.
-      LOG_ERR("EHP", "Dropping line: PageLine allocation failed");
+      // Accepted, not a retry, which would just fail again: the chapter is built again with more room.
+      stopForHeap("a page's line", sizeof(PageLine));
       return ParsedText::LineProcessResult::Accepted;
     }
     if (!addPageElement(std::move(pageLine))) return ParsedText::LineProcessResult::Accepted;
@@ -6504,6 +6568,7 @@ void ChapterHtmlSlimParser::applySplitCapacity() {
 
 void ChapterHtmlSlimParser::makePages() {
   splitKeptTokens_ = 0;  // the block is drained here (a table, hr or caption opens without startNewTextBlock)
+  splitTextBytes_ = 0;
   applySplitCapacity();
   if (rubyDepth_ >= 0) rubyGroupStart_ = kNoRubyGroup;  // the block is laid out and drained: a ruby's bases go with it
   lineImagesKeptAtSplit_ = 0;
@@ -6596,7 +6661,7 @@ void ChapterHtmlSlimParser::makePages() {
     activeFloatBottom_ = static_cast<int16_t>(currentPageNextY + (mbs.floatZones[0].bottom - mbs.floatZones[0].top));
   }
   resolveBackupFont(*currentTextBlock);
-  currentTextBlock->layoutAndExtractLines(
+  const bool laidOut = currentTextBlock->layoutAndExtractLines(
       renderer, fontId, effectiveWidth,
       [this](std::unique_ptr<TextBlock> textBlock, const bool lineEndsWithHyphenatedWord,
              const bool suppressHyphenationRetry) {
@@ -6605,6 +6670,12 @@ void ChapterHtmlSlimParser::makePages() {
                              currentTextBlock->lastLineTokenCount());
       },
       /*includeLastLine=*/true, static_cast<int16_t>(currentPageNextY), lineHeightForFloat);
+  if (!laidOut) {
+    stopForHeap("a line", sizeof(TextBlock));
+    currentTextBlock.reset();
+    pendingLineImages_.clear();
+    return;
+  }
   // The paragraph is laid out: what a long line or a big store grew would otherwise stay in front of what follows.
   if (currentTextBlock) currentTextBlock->releaseOversizedLayoutBuffers();
   // Every line of the block is placed: a record left is an image whose line was dropped (no memory for it).
@@ -6941,33 +7012,143 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   t.pendingRowBytes = 0;
 }
 
-std::unique_ptr<ImageBlock> ChapterHtmlSlimParser::buildCellImage(const std::string& src, const std::string& alt,
-                                                                  const uint16_t maxWidth, const uint16_t maxHeight) {
-  if (src.empty()) return nullptr;
-  return buildImageFromEpubPath(FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(contentBase + src)), alt, maxWidth,
-                                maxHeight);
+ChapterHtmlSlimParser::ImageProbe ChapterHtmlSlimParser::probeImage(const std::string& path, ImageDimensions& size) {
+  if (imageManifest) {
+    // Resolve + cache on a miss: each image's header is read at most once ever.
+    switch (imageManifest->resolve(epub->getPath(), path, size, buildArena_)) {
+      case EpubImageManifest::Resolve::Resolved:
+        return ImageProbe::Sized;
+      case EpubImageManifest::Resolve::Unreadable:
+        // Missing, unknown format or corrupt: alt text for good. The direct read below
+        // would only repeat the same probe on the same bytes.
+        return ImageProbe::Unreadable;
+      case EpubImageManifest::Resolve::Deferred: {
+        // A valid JPEG whose SOF lies beyond the probe window (Exif/IPTC/XMP/ICC ahead
+        // of it — 10-29 KB per image in the books this was measured on). Reaching it
+        // means walking the entry through an inflate ring: 16 KB for the first stage,
+        // the entry's size (≤32 KB) only when the header runs past that. The heap is
+        // asked for exactly the stage the walk takes, within what it can spare now
+        // (imageWalkBudget); a stage that does not fit is latched provisional and left
+        // to the build's end (Epub::persistImageManifest), after which the caller
+        // rebuilds clean. On the reporter's X3 the old entry-sized ring OOMed at page
+        // 54 of a 58-page chapter and the alt text was cached as if the file were
+        // corrupt.
+        using Walk = EpubImageManifest::Walk;
+        // The walk's ring comes from the build arena when it has the room (the entry
+        // reader scopes its block above the page block and releases it before returning),
+        // else from the heap within imageWalkBudget().
+        Walk walk = imageManifest->resolveDeferredNow(epub->getPath(), path, size, imageWalkBudget(), buildArena_);
+        if (walk == Walk::NeedsHeap && recoverHeapForImageHeader()) {
+          walk = imageManifest->resolveDeferredNow(epub->getPath(), path, size, imageWalkBudget(), buildArena_);
+        }
+        if (walk == Walk::Resolved) return ImageProbe::Sized;
+        // The ring did not fit, or the walk found nothing: both are retried at the
+        // build's end, so neither may be cached as final.
+        if (walk == Walk::NeedsHeap) {
+          LOG_DBG("EHP",
+                  "Image header walk deferred to build end (%u bytes for its first stage; %u free, %u max "
+                  "alloc)",
+                  static_cast<unsigned>(imageManifest->deferredWalkBytes(path)), ESP.getFreeHeap(),
+                  ESP.getMaxAllocHeap());
+        }
+        noteImageDroppedForHeap();
+        return ImageProbe::NoMemory;
+      }
+    }
+  }
+  // Without a manifest the ZIP entry's header is read directly: a ~32 KB inflate ring that can OOM on the reader's
+  // tight heap (this is what left the cover.jpeg titlepage blank), so a tight heap costs exactly this image.
+  if (!heapAllowsImageHeaderRead() && !(recoverHeapForImageHeader() && heapAllowsImageHeaderRead())) {
+    // Latched, because the two ways of arriving at alt text are not the same thing.
+    // An unreadable or unsupported image is alt text for good, and caching that is
+    // correct. A heap refusal is a statement about this moment only — the same image
+    // resolves fine from a build with more headroom — so the result must not be kept.
+    // Background callers discard on this; see Section::isImageHeaderDegraded().
+    noteImageDroppedForHeap();
+    return ImageProbe::NoMemory;
+  }
+  return ImageDecoderFactory::getDimensionsFromZipEntry(epub->getPath(), path, size) ? ImageProbe::Sized
+                                                                                     : ImageProbe::Unreadable;
 }
 
-std::unique_ptr<ImageBlock> ChapterHtmlSlimParser::buildImageFromEpubPath(
-    const std::string& resolvedPath, const std::string& alt, const uint16_t maxWidth, const uint16_t maxHeight,
-    uint16_t* nativeWidth, uint16_t* nativeHeight) {
-  if (resolvedPath.empty() || maxWidth == 0 || maxHeight == 0) return nullptr;
-  if (!isImageCandidate(resolvedPath)) return nullptr;
+void ChapterHtmlSlimParser::nameTableImage(const std::string& alt) {
+  if (alt.empty()) return;
+  if (partWordBufferIndex > 0 && !flushPartWordBuffer()) return;
+  nextWordContinues = false;
+  const std::string name = "[Image: " + alt + "]";
+  const int around = italicUntilDepth;
+  italicUntilDepth = std::min(italicUntilDepth, depth - 1);  // the <img> is counted as open already
+  consumeText(this, name.c_str(), static_cast<int>(name.size()), visibleTextOffset_, /*source=*/false);
+  if (partWordBufferIndex > 0) flushPartWordBuffer();
+  italicUntilDepth = around;
+  nextWordContinues = false;
+}
 
-  ImageDimensions dims = {0, 0};
-  bool dimsOk = false;
-  if (imageManifest) {
-    dimsOk = imageManifest->ensureResolved(epub->getPath(), resolvedPath, dims);
+void ChapterHtmlSlimParser::takeTableImage(const std::string& src, const std::string& alt,
+                                           const ImageDimensions declared) {
+  CellPicture picture;
+  bool shown = false;
+  if (!src.empty() && imageRendering != 1) {
+    picture.path = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(contentBase + src));
+    picture.alt = alt;
+    if (isImageCandidate(picture.path)) {
+      const ImageProbe probe = probeImage(picture.path, picture.size);
+      // Its header has to wait for more memory: the size the tag gives it does until then.
+      if (probe == ImageProbe::NoMemory && !hasNoFileExtension(picture.path)) picture.size = declared;
+      shown = probe != ImageProbe::Unreadable && picture.size.width > 0 && picture.size.height > 0;
+    }
   }
-  if (!dimsOk) {
-    dimsOk = ImageDecoderFactory::getDimensionsFromZipEntry(epub->getPath(), resolvedPath, dims);
+  if (!shown) {
+    LOG_DBG("EHP", "Table image not shown: %s", src.c_str());
+    nameTableImage(alt);
+    return;
   }
-  if (!dimsOk || dims.width == 0 || dims.height == 0) {
-    LOG_DBG("EHP", "Image: no dims for %s", resolvedPath.c_str());
-    return nullptr;
+
+  if (!currentTableCell) {
+    // Inside a table inside a table and in none of its cells: below the text before it, as a degraded cell's is.
+    if (partWordBufferIndex > 0 && !flushPartWordBuffer()) return;
+    if (currentTextBlock && !currentTextBlock->isEmpty()) {
+      const BlockStyle cellStyle = currentTextBlock->getBlockStyle();
+      startNewTextBlock(cellStyle);
+    }
+    placeImageBlockAsBlock(buildImage(picture, viewportWidth, viewportHeight));
+    return;
   }
-  if (nativeWidth) *nativeWidth = static_cast<uint16_t>(std::min<uint32_t>(dims.width, UINT16_MAX));
-  if (nativeHeight) *nativeHeight = static_cast<uint16_t>(std::min<uint32_t>(dims.height, UINT16_MAX));
+
+  if (!paragraphCellOpen()) {
+    size_t charge = TABLE_BUFFER_BYTES_PER_PICTURE;
+    if (picture.path.size() > TABLE_BUFFER_SSO_CAPACITY) charge += picture.path.size() + 1;
+    if (picture.alt.size() > TABLE_BUFFER_SSO_CAPACITY) charge += picture.alt.size() + 1;
+    if (currentTableCell->pictures.size() >= MAX_CELL_IMAGES ||
+        currentTable->pendingRowBytes + charge >= MAX_TABLE_ROW_BUFFER_BYTES) {
+      if (!degradeRowAtOpenCell("a cell's pictures")) return;
+    } else {
+      currentTable->pendingRowBytes += charge;
+    }
+  }
+  if (paragraphCellOpen() && !currentTableCell->pictures.empty()) {
+    // Laid out as paragraphs, the cell so far goes out (its text, then its pictures, as at </td>) and goes on holding
+    // this one: each stands below the text it came after.
+    if (partWordBufferIndex > 0 && !flushPartWordBuffer()) return;
+    const CssDirection direction = currentTableCell->text->getBlockStyle().direction;
+    const bool isHeader = currentTableCell->isHeader;
+    streamClosedCell(currentTable->pendingRow);
+    currentTableCell = nullptr;  // popped
+    if (!openStreamedCell(direction, isHeader)) return;
+  }
+  if (!heapReserveFor(currentTableCell->pictures, 1)) {
+    LOG_ERR("EHP", "Table image dropped: no heap for a cell's list of them");
+    noteImageDroppedForHeap();
+    nameTableImage(alt);
+    return;
+  }
+  currentTableCell->pictures.push_back(std::move(picture));
+}
+
+std::unique_ptr<ImageBlock> ChapterHtmlSlimParser::buildImage(const CellPicture& picture, const uint16_t maxWidth,
+                                                              const uint16_t maxHeight) {
+  if (maxWidth == 0 || maxHeight == 0) return nullptr;
+  ImageDimensions dims = picture.size;
   turnIfVertical(dims);
 
   // Scale to fit the cell box, preserving aspect ratio. Never upscale.
@@ -6978,10 +7159,9 @@ std::unique_ptr<ImageBlock> ChapterHtmlSlimParser::buildImageFromEpubPath(
   const int displayWidth = std::max(1, scale.apply(dims.width));
   const int displayHeight = std::max(1, scale.apply(dims.height));
 
-  const std::string cachedPath = imageCachePathFor(imageBasePath, resolvedPath);
-
-  auto image = makeUniqueNoThrow<ImageBlock>(cachedPath, static_cast<int16_t>(displayWidth),
-                                             static_cast<int16_t>(displayHeight), alt, epub->getPath(), resolvedPath);
+  auto image =
+      makeUniqueNoThrow<ImageBlock>(imageCachePathFor(imageBasePath, picture.path), static_cast<int16_t>(displayWidth),
+                                    static_cast<int16_t>(displayHeight), picture.alt, epub->getPath(), picture.path);
   if (!image) {
     LOG_ERR("EHP", "Image dropped: ImageBlock allocation failed");
     noteImageDroppedForHeap();
@@ -7035,19 +7215,17 @@ void ChapterHtmlSlimParser::placeBackgroundImage(const std::string& resolvedPath
   // That drained the block after the element's close-tag reset had run: the next paragraph merges into it.
   clearSpentBlockStyle(elementDepth);
   applyPendingPageBreak();
-  uint16_t nativeWidth = 0;
-  uint16_t nativeHeight = 0;
-  auto image = buildImageFromEpubPath(resolvedPath, {}, static_cast<uint16_t>(viewportWidth),
-                                      static_cast<uint16_t>(viewportHeight), &nativeWidth, &nativeHeight);
-  if (!image) return;
-  if (nativeWidth < MIN_BACKGROUND_PICTURE_SIDE || nativeHeight < MIN_BACKGROUND_PICTURE_SIDE) {
-    LOG_DBG("EHP", "Background picture %ux%u is decoration, not placed: %s", nativeWidth, nativeHeight,
+  CellPicture picture;
+  picture.path = resolvedPath;
+  if (probeImage(resolvedPath, picture.size) != ImageProbe::Sized) return;
+  if (picture.size.width < MIN_BACKGROUND_PICTURE_SIDE || picture.size.height < MIN_BACKGROUND_PICTURE_SIDE) {
+    LOG_DBG("EHP", "Background picture %dx%d is decoration, not placed: %s", picture.size.width, picture.size.height,
             resolvedPath.c_str());
     return;
   }
-  LOG_DBG("EHP", "Background picture placed after its block: %s (%ux%u)", resolvedPath.c_str(), nativeWidth,
-          nativeHeight);
-  placeImageBlockAsBlock(std::move(image));
+  LOG_DBG("EHP", "Background picture placed after its block: %s (%dx%d)", resolvedPath.c_str(), picture.size.width,
+          picture.size.height);
+  placeImageBlockAsBlock(buildImage(picture, viewportWidth, viewportHeight));
 }
 
 bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
@@ -7055,6 +7233,7 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
                                                        const int displayHeight, const uint32_t visibleOffset,
                                                        const uint32_t linkHash) {
   applyPendingPageBreak();
+  moveBelowFloats();
 
   // If the current text block is still empty, it may carry accumulated parent
   // block spacing (e.g. div/figure/h1 wrappers). Apply that spacing around the
@@ -7574,8 +7753,8 @@ bool ChapterHtmlSlimParser::degradeRowAtOpenCell(const char* reason) {
     degradeRow(reason);
   }
 
-  // The open cell's words come after everything buffered before it, in document order. Its image
-  // does NOT go out here — a degraded cell emits its image at </td>, and `open` keeps it.
+  // The open cell's words come after everything buffered before it, in document order. Its images
+  // do NOT go out here — a degraded cell emits its images at </td>, and `open` keeps them.
   bool ok = true;
   if (open.text && !open.text->isEmpty()) {
     BufferedTableCell chunk;
@@ -7616,9 +7795,9 @@ std::unique_ptr<ParsedText> ChapterHtmlSlimParser::makeCellText() {
 #ifdef TABLE_CELL_FAULT_INJECTION
   const bool refused = tableCellTextsLeft() == 0;
   if (!refused && tableCellTextsLeft() != SIZE_MAX) --tableCellTextsLeft();
-  auto text = refused ? nullptr : makeUniqueNoThrow<ParsedText>(false, false);
+  auto text = refused ? nullptr : makeUniqueNoThrow<ParsedText>(false, false, BlockStyle(), bionicReadingEnabled);
 #else
-  auto text = makeUniqueNoThrow<ParsedText>(false, false);
+  auto text = makeUniqueNoThrow<ParsedText>(false, false, BlockStyle(), bionicReadingEnabled);
 #endif
   if (!text) {
     stopForHeap("a table cell's text", sizeof(ParsedText));
@@ -7683,10 +7862,14 @@ void ChapterHtmlSlimParser::emitRowImagesAsBlocks(BufferedTableRow& row) {
   // full-width block image below them, one per line — same as any other block image. Runs after
   // emitRowAsParagraphs, which has already released every cell's ParsedText, so the image decodes
   // below get the heap the text was holding.
-  for (auto& cell : row.cells) {
-    if (cell.imageSrc.empty()) continue;
-    placeImageBlockAsBlock(buildCellImage(cell.imageSrc, cell.imageAlt, viewportWidth, viewportHeight));
+  for (auto& cell : row.cells) placePicturesAsBlocks(cell.pictures);
+}
+
+void ChapterHtmlSlimParser::placePicturesAsBlocks(std::vector<CellPicture>& pictures) {
+  for (const CellPicture& picture : pictures) {
+    placeImageBlockAsBlock(buildImage(picture, viewportWidth, viewportHeight));
   }
+  std::vector<CellPicture>().swap(pictures);
 }
 
 namespace {
@@ -7759,7 +7942,7 @@ void ChapterHtmlSlimParser::measureTable() {
     const auto marks = vertical_ ? std::optional<ColumnMarks>(typography_.columnMarks) : std::nullopt;
     const uint8_t codePad = codeStyle_ && !vertical_ ? ParsedText::kCodePad : 0;
     TableColumnReader reader(renderer, fontId, marks, codePad, currentTable->contentWidth, effectiveBold,
-                             styled ? &styles : nullptr);
+                             styled ? &styles : nullptr, bionicReadingEnabled);
     uint8_t* const piece = memory + TableColumnReader::stateBytes(styled);
     [[maybe_unused]] const uint32_t startedMs = millis();
     const uint32_t from = saxParser_.elementStart();
@@ -7795,7 +7978,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   const TableColumnWidths& widths = currentTable->widths;
 
   // Cap an in-cell graphic so it never alone overflows the viewport (which would force the
-  // paragraph fallback and drop the image).
+  // paragraph fallback).
   const uint16_t cellImageMaxHeight = static_cast<uint16_t>(
       std::min<int>(MAX_CELL_IMAGE_HEIGHT, std::max<int>(1, viewportHeight - 2 * TABLE_CELL_PADDING)));
   const uint16_t lineHeight = cellLineHeight();
@@ -7842,7 +8025,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
     std::vector<std::unique_ptr<TextBlock>>& v;
     ~ScratchGuard() { v.clear(); }
   } scratchGuard{cellLineScratch_};
-  uint16_t maxContentHeight = 0;  // tallest cell's text + image, in pixels
+  uint16_t maxContentHeight = 0;  // tallest cell's text + images, in pixels
   uint8_t col = 0;                // first grid column of the cell being laid out
 
   for (auto& bufCell : bufRow.cells) {
@@ -7937,8 +8120,17 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       }
     }
 
-    if (!bufCell.imageSrc.empty()) {
-      cell.image = buildCellImage(bufCell.imageSrc, bufCell.imageAlt, cellImageMaxWidth, cellImageMaxHeight);
+    if (!bufCell.pictures.empty()) {
+      if (!heapReserveFor(cell.images, bufCell.pictures.size())) {
+        LOG_DBG("EHP", "No heap for a cell's %u images — falling back to paragraphs",
+                static_cast<unsigned>(bufCell.pictures.size()));
+        tableRowDegradedAny_ = true;
+        return false;
+      }
+      for (const CellPicture& picture : bufCell.pictures) {
+        auto image = buildImage(picture, cellImageMaxWidth, cellImageMaxHeight);
+        if (image) cell.images.push_back(std::move(image));
+      }
     }
 
     for (const auto& cellLine : cell.lines) {
@@ -8049,14 +8241,15 @@ bool ChapterHtmlSlimParser::layOutCellText(ParsedText& text, const bool includeL
   // where a cell holding a tall picture fell back to paragraphs. Arena builds only.
   wireParagraphLines(text);
   resolveBackupFont(text);
-  text.layoutAndExtractLines(
+  const bool laidOut = text.layoutAndExtractLines(
       renderer, fontId, viewportWidth,
       [this, &text](std::unique_ptr<TextBlock> tb, bool lineEndsWithHyphen, bool suppressRetry) {
         return addLineToPage(std::move(tb), lineEndsWithHyphen, suppressRetry, text.lastLineVisibleOffset(),
                              text.lastLineNextOffset(), text.lastLineTokenCount());
       },
       includeLastLine);
-  return true;
+  if (!laidOut) stopForHeap("a table cell's line", sizeof(TextBlock));
+  return laidOut;
 }
 
 bool ChapterHtmlSlimParser::paragraphCellOpen() const {
@@ -8097,14 +8290,8 @@ bool ChapterHtmlSlimParser::emitCellAsParagraph(BufferedTableCell& cell, const b
 
   // degradeRow() emits images in a second pass (emitRowImagesAsBlocks) to keep all of the row's
   // text above all of its images, matching the historical fallback order. A cell closed while
-  // already degraded has no second pass, so it emits its image inline here.
-  if (emitImage && !cell.imageSrc.empty()) {
-    placeImageBlockAsBlock(buildCellImage(cell.imageSrc, cell.imageAlt, viewportWidth, viewportHeight));
-    cell.imageSrc.clear();
-    cell.imageSrc.shrink_to_fit();
-    cell.imageAlt.clear();
-    cell.imageAlt.shrink_to_fit();
-  }
+  // already degraded has no second pass, so it emits its images inline here.
+  if (emitImage) placePicturesAsBlocks(cell.pictures);
   return true;
 }
 
@@ -8112,7 +8299,7 @@ bool ChapterHtmlSlimParser::emitRowAsParagraphs(BufferedTableRow& row) {
   // Emit each cell as a sequential paragraph (content-preserving fallback).
   // Each cell's ParsedText is released as it is laid out (see emitCellAsParagraph), so the
   // buffer shrinks while the emit grows instead of both peaking together. The cell shells stay
-  // until emitRowImagesAsBlocks has run — it still needs imageSrc — and are dropped by the caller.
+  // until emitRowImagesAsBlocks has run — it still needs the pictures — and are dropped by the caller.
   for (auto& cell : row.cells) {
     if (!emitCellAsParagraph(cell, /*emitImage=*/false)) {
       // Heap guard stopped the parse. Drop the remaining buffered text now rather than holding it

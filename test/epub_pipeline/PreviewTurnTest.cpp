@@ -77,7 +77,7 @@ Tokens tokensOf(const Page& page) {
         for (const auto& row : static_cast<const PageTableFragment&>(*el).getRows()) {
           for (const auto& cell : row.cells) {
             for (const auto& line : cell.lines) addWords(*line);
-            if (cell.image) addPicture(*cell.image);
+            for (const auto& image : cell.images) addPicture(*image);
           }
         }
         break;

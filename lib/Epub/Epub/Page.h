@@ -37,6 +37,8 @@ static constexpr uint8_t MAX_CELL_LINES = 64;
 // Cap on the rendered height of an in-cell graphic, so a single image never blows
 // a row past the viewport (which would force the paragraph fallback and drop it).
 static constexpr uint16_t MAX_CELL_IMAGE_HEIGHT = 240;
+// The pictures of one cell in a grid row; a cell with more goes out as paragraphs.
+static constexpr uint8_t MAX_CELL_IMAGES = 32;
 
 enum PageElementTag : uint8_t {
   TAG_PageLine = 1,
@@ -198,7 +200,7 @@ class PageBox final : public PageElement {
 
 struct TableCell {
   std::vector<std::unique_ptr<TextBlock>> lines;
-  std::unique_ptr<ImageBlock> image;  // optional in-cell graphic, drawn below any cell text
+  std::vector<std::unique_ptr<ImageBlock>> images;  // in-cell graphics, drawn below any cell text, one under the other
   bool isHeader = false;
   // Number of grid columns this cell occupies. A row's spans always sum to the fragment's
   // columnCount (layout pads short rows), so the renderer can walk cells and accumulate.
@@ -238,8 +240,8 @@ class PageTableFragment final : public PageElement {
         hasBorder(hasBorder) {}
 
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
-  // The height a cell's lines and its graphic take between its paddings, as render() places them: what its row's height
-  // is made of. `lineHeight` as above.
+  // The height a cell's lines and its graphics take between its paddings, as render() places them: what its row's
+  // height is made of. `lineHeight` as above.
   static int cellContentHeight(const GfxRenderer& renderer, const TableCell& cell, int fontId, uint16_t lineHeight);
   bool serialize(serialization::BufferedFileWriter& out) override;
   static std::unique_ptr<PageTableFragment> deserialize(serialization::BufferedFileReader& in,

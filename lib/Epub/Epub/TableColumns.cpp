@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <string_view>
+#include <utility>
 
+#include "BionicReading.h"
 #include "CjkLineBreak.h"
 #include "TokenBoundary.h"
 #include "VerticalDraw.h"
@@ -387,18 +390,31 @@ void TableColumnReader::close() {
   --level_;
 }
 
+int TableColumnReader::advanceOf(const char* text, const bool bold) const {
+  const auto style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+  return marks_ ? verticalTextAdvance(renderer_, fontId_, text, style, TextScale(), *marks_)
+                : renderer_.getTextAdvanceX(fontId_, text, style);
+}
+
 void TableColumnReader::measurePiece() {
   if (wordBytes_ == 0) return;
   word_[wordBytes_] = '\0';
-  const auto style = isBoldNow() ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const bool oneCjk = utf8IsUnspacedCjk(last_) && wordBytes_ <= sizeof(partial_) && wordWidth_ == 0;
   uint16_t& cjk = cjkWidth_[isBoldNow() ? 1 : 0];
   int width = oneCjk ? cjk : 0;
   if (width == 0) {
     // As the layout before it measures: a card font reads a letter it was not told of from the card, one at a time.
     renderer_.ensureFontReady(fontId_, word_);
-    width = marks_ ? verticalTextAdvance(renderer_, fontId_, word_, style, TextScale(), *marks_)
-                   : renderer_.getTextAdvanceX(fontId_, word_, style);
+    if (bionic_ && !isBoldNow()) {
+      bionic_reading::forEachPiece(std::string_view(word_, wordBytes_),
+                                   [&](const size_t start, const size_t end, const bool bold) {
+                                     const char after = std::exchange(word_[end], '\0');
+                                     width += advanceOf(word_ + start, bold);
+                                     word_[end] = after;
+                                   });
+    } else {
+      width = advanceOf(word_, isBoldNow());
+    }
     if (oneCjk) cjk = static_cast<uint16_t>(std::max(width, 0));
   }
   wordWidth_ += static_cast<uint32_t>(std::max(width, 0));
