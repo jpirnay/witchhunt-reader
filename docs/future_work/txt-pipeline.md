@@ -271,6 +271,12 @@ ones. The limits come from the same files:
 **So the user decides.** The dialog has the suggestion, a list to change it, a preview of the first lines outside ASCII and the
 number of characters that cannot be read. `gb18030` covers GB2312 and GBK; `euc-kr` covers cp949.
 
+The list also has encodings that are never suggested: Central European (`windows-1250`, `iso-8859-2`), Baltic, Turkish, Greek,
+Hebrew and Arabic. Polish, Croatian, Romanian or Turkish prose has few enough bytes outside ASCII to be taken for
+`windows-1252`, which reads every one of them without an error. "Do the same for the other files" therefore remembers what was
+chosen in place of a suggestion and uses it wherever that suggestion comes again. A French text among the Polish ones is then
+converted as Polish: nothing in the bytes tells them apart.
+
 A 19.7 MB file in GBK took 0.15 s in Chrome and 0.12 s in Safari on a Mac.
 
 ## Tests

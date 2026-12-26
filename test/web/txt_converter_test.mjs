@@ -50,6 +50,26 @@ const TEXTS = [
 ];
 const CYRILLIC = [['anna', 'windows-1251'], ['anna', 'koi8-r']];
 
+// Encodings of one byte a character, and a text in each: openings of works in the public domain.
+const PAN_TADEUSZ = 'Litwo! Ojczyzno moja! ty jesteś jak zdrowie.\nIle cię trzeba cenić, ten tylko się dowie,\nKto cię stracił. Dziś piękność twą w całej ozdobie\nWidzę i opisuję, bo tęsknię po tobie.\n';
+const LUCEAFARUL = 'A fost odată ca-n poveşti,\nA fost ca niciodată,\nDin rude mari împărăteşti,\nO prea frumoasă fată.\n';
+const ONE_BYTE = [
+  ['windows-1250', PAN_TADEUSZ], ['iso-8859-2', PAN_TADEUSZ], ['windows-1250', LUCEAFARUL],
+  ['windows-1254', 'Korkma, sönmez bu şafaklarda yüzen al sancak;\nSönmeden yurdumun üstünde tüten en son ocak.\nO benim milletimin yıldızıdır, parlayacak;\n'],
+  ['windows-1257', 'Lietuva, Tėvyne mūsų, tu didvyrių žeme,\nIš praeities Tavo sūnūs te stiprybę semia.\n'],
+  ['windows-1253', 'Σα βγεις στον πηγαιμό για την Ιθάκη,\nνα εύχεσαι νάναι μακρύς ο δρόμος.\n'],
+  ['windows-1255', 'בראשית ברא אלהים את השמים ואת הארץ\n'],
+  ['windows-1256', 'بلغني أيها الملك السعيد أنه كان في قديم الزمان\n']
+];
+// Node writes none of them: the bytes come from its table for reading.
+function inOneByte(text, label) {
+  const table = new Map(Array.from({ length: 256 }, (_, b) => [new TextDecoder(label).decode(Uint8Array.of(b)), b]));
+  return Buffer.from([...text].map((ch) => {
+    if (!table.has(ch)) throw new Error(`${label} has no ${ch}`);
+    return table.get(ch);
+  }));
+}
+
 function resolveIncludes(html) {
   for (let depth = 0; depth < 8; depth++) {
     let count = 0;
@@ -220,6 +240,14 @@ console.log('- the converter');
     const { file } = await T.convert(new File([bytes], 'x.txt'), label);
     check(utf8Of(text).equals(Buffer.from(await file.arrayBuffer())), 'and is converted when its encoding is chosen');
   }
+  for (const [label, text] of ONE_BYTE) {
+    const what = `${JSON.stringify(text.slice(0, 12))} in ${label}`;
+    if (!check(T.ENCODINGS.some(([listed]) => listed === label), `${what} can be chosen`)) continue;
+    const bytes = inOneByte(text, label);
+    check(!await isUtf8(bytes), 'is not UTF-8');
+    const { file, bad } = await T.convert(new File([bytes], 'x.txt'), label);
+    check(Buffer.from(text).equals(Buffer.from(await file.arrayBuffer())) && bad === 0, 'and is converted to its text');
+  }
   for (const text of ['laocan-simp', 'neko', 'unsu', 'candide', 'anna']) {
     check(await isUtf8(utf8Of(text)), `${text} in UTF-8 needs nothing`);
     check(await isUtf8(damaged(utf8Of(text))), 'nor with a damaged byte');
@@ -339,6 +367,41 @@ console.log('- File Manager uploads');
   page.el('txtConvertBtn').click();
   await uploadsDone(page);
   check(['laocan-trad', 'neko', 'anna'].every((t, i) => page.sent.uploads[i].bytes.equals(utf8Of(t))), 'all three arrive in UTF-8');
+  page.close();
+}
+{
+  // Polish looks like Western European to the converter. What the user chose instead counts for the others like it.
+  const page = await openPage();
+  const polish = inOneByte(PAN_TADEUSZ, 'windows-1250');
+  startUpload(page, [[polish, 'a.txt'], [fixture('laocan-trad.big5'), 'b.txt'], [polish, 'c.txt'], [fixture('anna.koi8-r'), 'd.txt']]);
+  await dialog(page);
+  same(page.el('txtEncoding').value, 'windows-1252', 'a Polish text is taken for Western European');
+  await choose(page, 'windows-1250');
+  page.el('txtApplyAll').checked = true;
+  page.el('txtConvertBtn').click();
+  await until(() => page.el('txtModal'));
+  same(page.el('txtName').textContent, 'd.txt', 'Do the same asks no more about the others');
+  page.el('txtKeepBtn').click();
+  await uploadsDone(page);
+  const up = page.sent.uploads.map((u) => u.bytes);
+  check(up[0].equals(Buffer.from(PAN_TADEUSZ)), 'the first is converted from the encoding chosen');
+  check(up[1].equals(utf8Of('laocan-trad')), 'a text that looks different from its own');
+  check(up[2].equals(Buffer.from(PAN_TADEUSZ)), 'and one that looks like the first from the one chosen for that');
+  page.close();
+}
+{
+  // Without Do the same a choice is for its own file.
+  const page = await openPage();
+  startUpload(page, [[inOneByte(PAN_TADEUSZ, 'windows-1250'), 'a.txt'], [fixture('candide.windows-1252'), 'b.txt']]);
+  await dialog(page);
+  await choose(page, 'windows-1250');
+  page.el('txtConvertBtn').click();
+  await until(() => page.el('txtModal') && page.el('txtName').textContent === 'b.txt');
+  await dialog(page);
+  same(page.el('txtEncoding').value, 'windows-1252', 'a choice for one file changes no suggestion for the next');
+  page.el('txtConvertBtn').click();
+  await uploadsDone(page);
+  check(page.sent.uploads[1].bytes.equals(utf8Of('candide')), 'which is converted as suggested');
   page.close();
 }
 {

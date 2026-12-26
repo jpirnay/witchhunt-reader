@@ -13,8 +13,15 @@
     ['iso-2022-jp', 'Japanese (ISO-2022-JP)'],
     ['euc-kr', 'Korean (EUC-KR, CP949)'],
     ['windows-1252', 'Western European (Windows-1252)'],
+    ['windows-1250', 'Central European (Windows-1250)'],
+    ['iso-8859-2', 'Central European (ISO-8859-2)'],
+    ['windows-1257', 'Baltic (Windows-1257)'],
+    ['windows-1254', 'Turkish (Windows-1254)'],
     ['windows-1251', 'Cyrillic (Windows-1251)'],
     ['koi8-r', 'Cyrillic (KOI8-R)'],
+    ['windows-1253', 'Greek (Windows-1253)'],
+    ['windows-1255', 'Hebrew (Windows-1255)'],
+    ['windows-1256', 'Arabic (Windows-1256)'],
     ['utf-16le', 'Unicode (UTF-16 LE)'],
     ['utf-16be', 'Unicode (UTF-16 BE)']
   ].filter(([label]) => {
@@ -157,7 +164,8 @@
   }
 
   // Asks what to do with `file`, judged as `found` by detect(). Resolves to { action: 'convert' | 'keep' | 'skip' |
-  // 'cancel', all, file }, `file` being the converted one. A click beside the dialog is no answer: the caller waits.
+  // 'cancel', all, file, label }, `file` being the converted one and `label` the encoding it was in. A click beside the
+  // dialog is no answer: the caller waits.
   function ask(file, found, { keepLabel, canSkip }) {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay open';
@@ -170,7 +178,8 @@
       '<pre id="txtPreview" class="txt-preview"></pre>' +
       '<p id="txtBad" class="file-info" role="status"></p>' +
       '<label style="display:block; margin:8px 0;"><input type="checkbox" id="txtApplyAll"> Do the same for the other ' +
-      'files, each from the encoding it seems to be in</label>' +
+      (found.suggestion ? 'files: those that look like this one from the encoding chosen here, the rest from the one ' +
+        'they seem to be in' : 'files, each from the encoding it seems to be in') + '</label>' +
       '<button class="move-btn-confirm" id="txtConvertBtn">Convert to UTF-8</button>' +
       '<button class="delete-btn-cancel" id="txtKeepBtn"></button>' +
       (canSkip ? '<button class="delete-btn-cancel" id="txtSkipBtn">Skip</button>' : '') +
@@ -209,7 +218,7 @@
       }
       el('txtBad').classList.add('txt-bad');
     }
-    const reply = (action) => answer({ action, all: el('txtApplyAll').checked, file: converted });
+    const reply = (action) => answer({ action, all: el('txtApplyAll').checked, file: converted, label: select.value });
     select.onchange = show;
     el('txtConvertBtn').onclick = () => reply('convert');
     el('txtKeepBtn').onclick = () => reply('keep');
@@ -221,21 +230,23 @@
   }
 
   // Makes one text file of a run ready, asking where it must. `run` is an object of the caller's, one per run: it
-  // remembers an answer given for the rest. Resolves to { status, file }: 'utf8' and 'kept' with the file as it was,
-  // 'converted' with the new one, 'skipped' and 'cancelled' with none. `options`: keepLabel, the button that takes the
-  // file as it is; canSkip, whether leaving it out is something else than that; isCancelled().
+  // remembers an answer given for the rest, and in `chosen` the encoding taken instead of a suggestion. Resolves to
+  // { status, file }: 'utf8' and 'kept' with the file as it was, 'converted' with the new one, 'skipped' and
+  // 'cancelled' with none. `options`: keepLabel, the button that takes the file as it is; canSkip, whether leaving it
+  // out is something else than that; isCancelled().
   async function prepare(file, run, options) {
     const found = await detect(file);
     if (found.utf8) return { status: 'utf8', file };
     if (run.all === 'keep') return { status: 'kept', file };
     if (run.all === 'skip') return { status: 'skipped', file: null };
     if (run.all === 'convert' && found.suggestion) {
-      const result = await convert(file, found.suggestion);
+      const result = await convert(file, run.chosen?.[found.suggestion] || found.suggestion);
       if (result.bad <= FEW_BAD) return { status: 'converted', file: result.file };
     }
     if (options.isCancelled()) return { status: 'cancelled', file: null };
-    const { action, all, file: converted } = await ask(file, found, options);
+    const { action, all, file: converted, label } = await ask(file, found, options);
     if (all) run.all = action;
+    if (all && action === 'convert' && found.suggestion) run.chosen = { ...run.chosen, [found.suggestion]: label };
     switch (action) {
       case 'convert': return { status: 'converted', file: converted };
       case 'keep': return { status: 'kept', file };
