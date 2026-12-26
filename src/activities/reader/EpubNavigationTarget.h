@@ -136,9 +136,9 @@ struct EpubNavigationTarget {
   // Resolves the target into section.currentPage. Must be called on the render task
   // after the section has been loaded (pageCount is known).
   void resolveInto(Section& section, int spineIndex) const;
-  // The page a saved position lands on when `section` has been laid out anew since it was saved:
-  // from restoreOffset, else restoreParagraph. nullopt when the saved page stands, or nothing says
-  // otherwise. The offset also sees through a new layout that happens to have the same page count.
+  // The page a saved position lands on when `section` has been laid out anew since it was saved: the saved page itself
+  // while it still starts on the saved text, else from restoreOffset, else from restoreParagraph. nullopt when neither
+  // says anything. The offset also sees through a new layout that happens to have the same page count.
   std::optional<int> relaidOutRestorePage(const Section& section, int spineIndex) const;
   // A saved position with an offset, as a target that waits for the text rather than the page number: the one a build
   // of its chapter needs, since it draws a Page target as soon as a page of that number exists, and that number
