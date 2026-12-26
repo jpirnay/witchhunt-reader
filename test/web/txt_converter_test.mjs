@@ -264,6 +264,19 @@ console.log('- the converter');
   check(T.preview(found.sample, 'big5').startsWith('話說山東登州府'), 'and the preview starts with it');
   check(await isUtf8(Buffer.concat([preface, utf8Of('laocan-trad')])), 'UTF-8 behind it needs nothing');
 
+  // The same preface in a text with the line ends of an old Mac, and in one with none: the sample began at the last
+  // line feed, held the preface alone, and the text passed for UTF-8.
+  for (const [what, end] of [['CR line ends', '\r'], ['no line ends', ' ']]) {
+    const ascii = Buffer.from(preface.toString().replaceAll('\n', end));
+    const big5 = Buffer.concat([ascii, fixture('laocan-trad.big5')]);
+    same(await suggestion(big5), 'big5', `Big5 behind a long preface with ${what} is recognised`);
+    check(T.preview((await detect(big5)).sample, 'big5').includes('話說山東登州府'), 'and the preview shows it');
+    const western = Buffer.concat([ascii, Buffer.from('Un caf\xE9 na\xEFf. '.repeat(40), 'latin1')]);
+    check(!await isUtf8(western), `nor is Windows-1252 behind one with ${what} UTF-8`);
+    check(T.preview((await detect(western)).sample, 'windows-1252').includes('café naïf'), 'and the preview shows the accents');
+    check(await isUtf8(Buffer.concat([ascii, utf8Of('laocan-trad')])), `UTF-8 behind one with ${what} needs nothing`);
+  }
+
   // One damaged byte near the start, and the first accent far behind the sample.
   const stray = Buffer.concat([Buffer.from('Don'), Buffer.from([0x92]), Buffer.from('t panic.\n'), preface]);
   check(await isUtf8(Buffer.concat([stray, utf8Of('candide')])), 'UTF-8 with a stray byte long before its first accent needs nothing');
