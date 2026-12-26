@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Bookmark.h"
 
@@ -98,6 +99,52 @@ inline bool writeStarAnchor(FsFile& f, const StarAnchor& anchor) {
   const bool xpath =
       anchor.xpath.size() > kMaxXPathBytes ? writePod(f, uint16_t{0}) : writeString(f, anchor.xpath, kMaxXPathBytes);
   return xpath && writePod(f, anchor.offsetFormat) && writePod(f, anchor.offset);
+}
+
+// What bookmarks.bin has behind its last bookmark: blocks that older firmware, which reads as many bookmarks as the
+// count says and closes the file, does not see. A higher FILE_VERSION instead would lose every bookmark there: a
+// version it does not know reads as no bookmarks, and its next save writes over them. It saves without these blocks.
+// A block is u8 kind (never 0), u16 length and that many bytes, so one of a kind not known here is passed over.
+// One kind so far, kPicturePages: per star that says it (StarAnchor::picture) its place in the list, `picture` and
+// `pictures`, a u16 each.
+inline constexpr uint8_t kPicturePages = 1;
+inline constexpr size_t kPicturePageBytes = 3 * sizeof(uint16_t);
+
+inline bool saysPicture(const StarAnchor& anchor) { return anchor.picture != StarAnchor::kPictureNotSaid; }
+
+// Damaged where a block is cut off or says something impossible, which costs no bookmark: what it says of a star that
+// is there stands, the rest is left. Unreadable where the card failed, as for a bookmark.
+inline ReadResult readBlocks(FsFile& f, std::vector<StarAnchor>& anchors) {
+  while (f.available() > 0) {
+    uint8_t kind = 0;
+    uint16_t length = 0;
+    if (!readPod(f, kind) || !readPod(f, length)) return shortRead(f);
+    if (kind == 0) return ReadResult::Damaged;
+    for (; kind == kPicturePages && length >= kPicturePageBytes; length -= kPicturePageBytes) {
+      uint16_t star = 0;
+      uint16_t picture = 0;
+      uint16_t pictures = 0;
+      if (!readPod(f, star) || !readPod(f, picture) || !readPod(f, pictures)) return shortRead(f);
+      if (star >= anchors.size()) continue;
+      anchors[star].picture = picture;
+      anchors[star].pictures = pictures;
+    }
+    if (length > f.available()) return ReadResult::Damaged;
+    if (length > 0 && !f.seekCur(length)) return ReadResult::Unreadable;
+  }
+  return ReadResult::Ok;
+}
+
+// Nothing where no star says it.
+inline bool writePicturePages(FsFile& f, const std::vector<StarAnchor>& anchors) {
+  const auto count = static_cast<size_t>(std::count_if(anchors.begin(), anchors.end(), saysPicture));
+  if (count == 0) return true;
+  bool ok = writePod(f, kPicturePages) && writePod(f, static_cast<uint16_t>(count * kPicturePageBytes));
+  for (size_t i = 0; ok && i < anchors.size(); i++) {
+    if (!saysPicture(anchors[i])) continue;
+    ok = writePod(f, static_cast<uint16_t>(i)) && writePod(f, anchors[i].picture) && writePod(f, anchors[i].pictures);
+  }
+  return ok;
 }
 
 // Writes `path` by way of a new file, so a write that fails, or a card that fills, leaves the old one standing.
