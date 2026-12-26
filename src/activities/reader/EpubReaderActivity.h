@@ -39,6 +39,7 @@
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
 #include "ReadingProfileChoice.h"
+#include "SavedPercent.h"
 #include "TxtStateMigration.h"
 #include "UnreadPlace.h"
 #include "activities/Activity.h"
@@ -709,13 +710,21 @@ class EpubReaderActivity final : public Activity {
   // sees a coherent snapshot when it observes pending==true via acquire. An exit that skips loop() writes it instead
   // (writeOwedPageSave), and a restart's save of the live page drops it; every one of them, loop() included, holds
   // the RenderLock, so one write per post.
-  struct PendingProgressSave {
-    std::atomic<bool> pending{false};
+  struct PageSave {
     int spineIndex = 0;
     int page = 0;
     int pageCount = 0;
+    std::optional<NavigationTarget::TextPlace> text;  // where the page's number is of a layout given up
+  };
+  struct PendingProgressSave {
+    std::atomic<bool> pending{false};
+    PageSave save;
   };
   PendingProgressSave pendingProgressSave;
+  void postPageSave(const PageSave& save);
+  // The caller has taken `pending`, under the RenderLock.
+  void writePostedPageSave();
+  SavedPercent savedPercent_;
   // state.json's last book and the recent books, owed from onEnter() until the first page is up.
   OpenBookkeeping openBookkeeping_;
   bool pendingScreenshot = false;
@@ -1246,6 +1255,8 @@ class EpubReaderActivity final : public Activity {
   // The reader goes to a place it was asked for (UnreadPlace::settle()), also where loop() was about to go to the
   // saved one. With the render lock held.
   void placeWasAskedFor() {
+    // The book's start, drawn before this in place of the saved one, is not to go over it.
+    if (savedPlaceAwaited()) pendingProgressSave.pending.store(false, std::memory_order_relaxed);
     unreadPlace_.settle();
     savedPlaceFound_.store(false, std::memory_order_relaxed);
   }
@@ -1268,6 +1279,9 @@ class EpubReaderActivity final : public Activity {
                                        std::optional<uint16_t> paragraphIndex = std::nullopt,
                                        const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,
                                        const std::optional<NavigationTarget::TextPlace>& text = std::nullopt);
+  // The percent saved with a place that a sync gives: where its share of the chapter falls in the book, or without one
+  // where the chapter begins. Never 100, the finished book's mark.
+  uint8_t percentOfShare(int spineIndex, const std::optional<ProgressPpb>& share) const;
   // Jump to a percentage of the book (0-100), mapping it to spine and page.
   void jumpToPercent(int percent);
   // The spine and the position within it that `percent` (0-100) of the book falls on. False

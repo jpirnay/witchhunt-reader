@@ -28,7 +28,9 @@
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "src/BookmarkStore.h"
 #include "src/CrossPointState.h"
+#include "src/StarAnchoring.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/EpubProgressRecord.h"
 
@@ -1344,6 +1346,82 @@ TEST(RelayoutKeepsPlace, TheTextAfterPicturesReopenedUnderAnotherLayoutStaysOnSc
       << "the number is no picture's there: the test says nothing";
   reader.target = EpubNavigationTarget::makeFromRecord(*read);
   const auto shown = reader.look(reader.load(kSidewaysWidth));
+  EXPECT_TRUE(shown.words);
+  EXPECT_TRUE(shown.pictures.empty());
+}
+
+// A bookmark on such a page, the book closed in between: in the other layout it is on the same picture, and back in the
+// first one on its own page. A jump to it, before its chapter is shown, lands there too.
+TEST(RelayoutKeepsPlace, ABookmarkOnAPictureStaysOnIt) {
+  for (const std::string parts : {"TPT", "TPPPPT", "TPTPTPT", "PPPT"}) {
+    SCOPED_TRACE(parts);
+    const auto epub = picturedBook("starred_" + parts, parts);
+    TurnedReader reader(epub, 0);
+    const auto pages = picturePages(reader);
+    ASSERT_FALSE(pages.empty());
+    std::vector<std::set<std::string>> shown;
+    {
+      BookmarkStore store;
+      store.load(epub->getCachePath());
+      for (const int page : pages) {
+        shown.push_back(reader.look(page).pictures);
+        ASSERT_TRUE(store.toggle(0, static_cast<uint16_t>(page), StarAnchoring::forPage(*reader.section, page)));
+      }
+      store.save();
+    }
+    reader.section.reset();
+    reader.finishSideways();
+    ASSERT_FALSE(HasFatalFailure());
+    BookmarkStore store;
+    store.load(epub->getCachePath());
+    ASSERT_EQ(store.getAll().size(), pages.size());
+    for (size_t i = 0; i < pages.size(); ++i) {
+      SCOPED_TRACE("jump to the star on page " + std::to_string(pages[i]));
+      const StarAnchor& anchor = store.getAnchors()[i];
+      reader.target = EpubNavigationTarget::makeSavedPage(0, pages[i], 0, 0, *StarAnchoring::knownOffset(anchor),
+                                                          StarAnchoring::pictureOf(anchor));
+      const int landed = reader.load(kSidewaysWidth);
+      EXPECT_TRUE(share(reader.look(landed).pictures, shown[i])) << "sideways page " << landed;
+    }
+    EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+    for (size_t i = 0; i < pages.size(); ++i) {
+      const int page = store.getAll()[i].pageNumber;
+      EXPECT_TRUE(share(reader.look(page).pictures, shown[i])) << "page " << pages[i] << " -> " << page;
+    }
+    store.save();
+    reader.section.reset();
+    reader.target = EpubNavigationTarget::makePage(0);
+    reader.loadUpright();
+    BookmarkStore again;
+    again.load(epub->getCachePath());
+    EXPECT_TRUE(StarAnchoring::settleKnown(again, *reader.section, 0));
+    for (size_t i = 0; i < pages.size(); ++i) EXPECT_EQ(again.getAll()[i].pageNumber, pages[i]);
+  }
+}
+
+// A bookmark on the page of the text after them starts at the same offset, and says it is on the text: under another
+// layout its number is that of a picture.
+TEST(RelayoutKeepsPlace, ABookmarkOnTheTextAfterPicturesStaysOnIt) {
+  const auto epub = picturedBook("starred_text", "TPPPPT");
+  TurnedReader reader(epub, 0);
+  const int page = picturePages(reader).back() + 1;
+  {
+    BookmarkStore store;
+    store.load(epub->getCachePath());
+    ASSERT_TRUE(store.toggle(0, static_cast<uint16_t>(page), StarAnchoring::forPage(*reader.section, page)));
+    store.save();
+  }
+  reader.section.reset();
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  BookmarkStore store;
+  store.load(epub->getCachePath());
+  ASSERT_EQ(store.getAll().size(), 1u);
+  const uint32_t offset = *StarAnchoring::knownOffset(store.getAnchors()[0]);
+  ASSERT_EQ(reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page)), offset)
+      << "the number is no picture's there: the test says nothing";
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  const auto shown = reader.look(store.getAll()[0].pageNumber);
   EXPECT_TRUE(shown.words);
   EXPECT_TRUE(shown.pictures.empty());
 }

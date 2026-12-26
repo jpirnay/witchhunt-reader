@@ -13,6 +13,9 @@
 // bookmarks, and its cache stayed behind under the old path. A protected book's key and licence,
 // keyed by its name beside it, move too (SidecarFiles::moveProtection()), whoever moved the book.
 //
+// A new name that is no book's, or another kind of book's ("book.epub.bak"), takes nothing along: the reading state
+// waits under the old path until a book comes back to it (BookCache::Keep::ReadingState), the rest of the cache goes.
+//
 // Call after the rename itself has succeeded. Files that are not books are ignored.
 namespace BookRelocation {
 

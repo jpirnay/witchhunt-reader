@@ -1,0 +1,32 @@
+Subject: [PATCH] FsStructs: names for an entry that shares its clusters
+
+Not from upstream SdFat: written for witchhunt-reader, for rename() (0005 and
+0006). Both marks are bits that the FAT and exFAT specifications reserve.
+They are on the card while a rename runs, and stay only after a power cut.
+
+---
+--- a/src/common/FsStructs.h
++++ b/src/common/FsStructs.h
+@@ -313,6 +313,10 @@ const uint8_t FAT_ATTRIB_LONG_NAME = 0X0F;
+ const uint8_t FAT_CASE_LC_BASE = 0X08;
+ /** Filename extension is all lower case.*/
+ const uint8_t FAT_CASE_LC_EXT = 0X10;
++// One of the reserved bits: the entry's clusters may be another name's, too.
++// Both names have it while a file is renamed. A power cut in the middle leaves
++// both on the card, and neither takes the clusters with it when it goes.
++const uint8_t FAT_CASE_SHARED = 0X80;
+ 
+ typedef struct {
+   uint8_t name[11];
+@@ -429,6 +433,11 @@ const uint8_t EXFAT_TYPE_END_DIR = 0X00;
+ // Entry is used if bit is set.
+ const uint8_t EXFAT_TYPE_USED = 0X80;
+ const uint8_t EXFAT_TYPE_FILE = 0X85;
++// In a file entry's reserved bytes, as FAT_CASE_SHARED.
++const uint8_t EXFAT_SHARED = 0X80;
++// An access mode for rename(), with O_CREAT and O_EXCL. The new entry is no
++// file's yet: rename() makes it one in the same write as it adds the clusters.
++#define O_UNNAMED O_ACCMODE
+ // File attribute reserved since used for FAT volume label.
+ const uint8_t EXFAT_ATTRIB_RESERVED = 0x08;
+ 

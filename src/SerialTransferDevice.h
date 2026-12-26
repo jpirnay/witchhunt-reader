@@ -116,6 +116,7 @@ class SerialTransferDevice : public serialtransfer::SerialTransferHost {
 
   // In-progress directory listing (CMND 'A') handle.
   HalFile dirHandle_;
+  bool dirWhole_ = true;  // no entry of dirHandle_ was left out for want of its name
 
   StatusFn statusFn_ = nullptr;
   void* statusCtx_ = nullptr;
