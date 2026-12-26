@@ -1243,7 +1243,9 @@ bool HalStorage::removeDir(const char* path) {
   StorageLock lock;
   cipherFolders_.forget(path);
   heldFolder.forget();
-  return SDCard.removeDir(path);
+  // A power cut in the middle of a rename can leave a folder with two names, which both show its files. SdFat's rmdir()
+  // takes one name of such a folder and leaves the files, and refuses any other folder that is not empty.
+  return SDCard.rmdir(path) || SDCard.removeDir(path);
 }
 
 bool HalStorage::copyFile(const char* moduleName, const std::string& srcPath, const char* dstPath) {
