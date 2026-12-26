@@ -27,6 +27,7 @@
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "src/CrossPointState.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/EpubProgressRecord.h"
 
@@ -323,6 +324,28 @@ TEST(SavedPositionRestore, ALiveBuildAnswersAsTheFinishedChapterWill) {
   EXPECT_EQ(answered, section.getPageForVisibleTextOffset(*offset));
 }
 
+// A sync pushed, cancelled or failed leaves the place the reader saved before it, with its text. A cancelled or failed
+// one used to write its own page over that, a bare number, and once the chapter was laid out anew the book opened pages
+// off (X3, 2026-12-26).
+TEST(SavedPositionRestore, OnlyAnAppliedRemotePlaceGoesOverTheSavedOne) {
+  using Intent = KOReaderSyncIntentState;
+  using Outcome = KOReaderSyncOutcomeState;
+  for (const Intent intent :
+       {Intent::COMPARE, Intent::PULL_REMOTE, Intent::PUSH_LOCAL, Intent::AUTO_PUSH, Intent::AUTO_PULL}) {
+    for (const Outcome outcome : {Outcome::NONE, Outcome::PENDING, Outcome::CANCELLED, Outcome::FAILED,
+                                  Outcome::UPLOAD_COMPLETE, Outcome::APPLIED_REMOTE}) {
+      SCOPED_TRACE(std::to_string(static_cast<int>(intent)) + "/" + std::to_string(static_cast<int>(outcome)));
+      KOReaderSyncSessionState session;
+      session.intent = intent;
+      session.outcome = outcome;
+      const bool applied = outcome == Outcome::APPLIED_REMOTE;
+      EXPECT_EQ(session.leavesSavedPlace(/*savedPlace=*/true), !applied);
+      // Without one the session's page is all there is, but for a pull at the open: that was handed none.
+      EXPECT_EQ(session.leavesSavedPlace(/*savedPlace=*/false), !applied && intent == Intent::AUTO_PULL);
+    }
+  }
+}
+
 // A chapter given up for another layout of it while the reader is in the middle: the orientation cycled or the reader
 // turned, and turned back before the chapter is laid out sideways. The upright layout is on the card, so the second
 // turn loads it at once. The count of the pages laid out so far was taken for the chapter's, and the page scaled by it:
@@ -554,6 +577,25 @@ TEST(RelayoutKeepsPlace, APlaceInAnUnfinishedChapterCarriesItsEstimatedLength) {
   reader.giveUpLayout();
   EXPECT_EQ(reader.target.fallbackPage, 6);
   EXPECT_EQ(reader.target.cachedPageCount, estimated);
+}
+
+// A sync asked for while the chapter is laid out anew, from the menu the change was made in, sends the text of the page
+// the reader was on. Its number means nothing to the new layout's tables, which were asked for it.
+TEST(RelayoutKeepsPlace, ASyncIsToldTheTextOfThePage) {
+  TurnedReader reader("sync_text");
+  const int pages = reader.section->pageCount;
+  const int page = pages * 2 / 3;
+  reader.goTo(page);
+  const auto offset = reader.readingOffset();
+  ASSERT_TRUE(offset.has_value());
+  reader.giveUpLayout();
+  EXPECT_EQ(reader.target.textKept(kSpine), offset);
+
+  // The same for a book opened under another layout than it was left in.
+  const auto saved = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, /*paragraph=*/0, *offset);
+  EXPECT_EQ(saved.textKept(kSpine), offset);
+  EXPECT_EQ(saved.textKept(kSpine + 1), std::nullopt);
+  EXPECT_EQ(EpubNavigationTarget::makePage(page).textKept(kSpine), std::nullopt);
 }
 
 // Turned on faster than the chapter is laid out: no text is known for that page. Its number stands, unscaled.

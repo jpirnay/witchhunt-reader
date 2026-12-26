@@ -210,4 +210,10 @@ struct EpubNavigationTarget {
     const uint32_t offset = turn == Turn::Forward && visibleOffset > 0 ? visibleOffset - 1 : visibleOffset;
     return AwaitedText{offset, fallbackPage, cachedSpineIdx == spineIndex ? cachedPageCount : 0};
   }
+  // Where the page this target stands for starts in the text, saved or awaited: what a sync sends while no layout of
+  // the chapter has that page. nullopt when no text is known.
+  [[nodiscard]] std::optional<uint32_t> textKept(const int spineIndex) const {
+    if (const auto awaited = awaitedText(spineIndex)) return awaited->offset;
+    return awaitsItsText() && cachedSpineIdx == spineIndex ? std::optional<uint32_t>(restoreOffset) : std::nullopt;
+  }
 };

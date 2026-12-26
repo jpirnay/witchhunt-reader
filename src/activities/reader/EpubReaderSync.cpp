@@ -10,6 +10,8 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 
+#include <algorithm>
+
 #include "CrossPointState.h"
 #include "EpubReaderActivity.h"
 #include "KOReaderCredentialStore.h"
@@ -35,25 +37,28 @@ inline void logReaderMemSnapshot(const char*) {}
 EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
   // No live section, typically because the reader menu dropped it for a relayout (a changed layout
   // override, the orientation, the auto-turn status band) before running the sync it was closed
-  // with. The drop kept the page and the chapter's page count in navTarget
+  // with. The drop kept the page, the chapter's page count and the text in navTarget
   // (resetSectionKeepingPosition() and its siblings), so sync that page. The session used to get
   // 0/0: X3, 2026-10-21, a push from the menu on page 19 of 83 uploaded the first page of the
-  // chapter, and a session that ends without applying the remote (a failed push, a cancelled pull
-  // or compare) restores the reader to the page it was handed. A jump's target carries no page count
-  // of this spine and keeps 0/0.
+  // chapter. A jump to a text (a bookmark, a search hit) has the text alone; one to an anchor keeps 0/0.
   // The same for a build that has not come to that page, whose number is of the layout before, as the count is: until
   // then the section is on page 0.
-  if ((!section || section->hasActiveBuild()) && navTarget.cachedPageCount > 0 &&
-      navTarget.cachedSpineIdx == currentSpineIndex) {
-    const int page = navTarget.kind == NavigationTarget::Kind::Page ? navTarget.page : navTarget.fallbackPage;
-    LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it", page,
-            navTarget.cachedPageCount, currentSpineIndex);
-    return {page, navTarget.cachedPageCount};
+  const std::optional<uint32_t> text = navTarget.textKept(currentSpineIndex);
+  const bool counted = navTarget.cachedPageCount > 0 && navTarget.cachedSpineIdx == currentSpineIndex;
+  if ((!section || section->hasActiveBuild()) && (counted || text)) {
+    int page = navTarget.kind == NavigationTarget::Kind::Page ? navTarget.page : navTarget.fallbackPage;
+    if (text.value_or(0) > 0) page = std::max(page, 1);  // page 0 would claim all the text before it
+    const int count = counted ? navTarget.cachedPageCount : (section ? section->estimatedTotalPages() : 0);
+    LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it, text %s", page, count,
+            currentSpineIndex, text ? "known" : "not known");
+    return {page, count, text};
   }
+  if (!section) return {};
   // Of a chapter still being laid out the estimate: its pageCount is the pages so far, and page 11 of 13 is a place
-  // near the chapter's end, for the server and for the reader who comes back from a session that applied nothing.
-  if (section) return {section->currentPage, section->estimatedTotalPages()};
-  return {};
+  // near the chapter's end. Its tables come with its end, and under a page laid out alone they are of the layout
+  // before.
+  const bool tablesFit = !section->hasActiveBuild() && !sectionStale();
+  return {section->currentPage, section->estimatedTotalPages(), tablesFit ? std::nullopt : readingOffset()};
 }
 
 void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
@@ -113,7 +118,13 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   sync.visibleOffsetAtPage = 0;
   sync.visibleOffsetAtNextPage = UINT32_MAX;
   sync.hasVisibleOffset = false;
-  if (section && !positionOverride) {
+  if (place.text) {
+    // Not from the section's tables: they are of another layout than the page, or not there yet. Its end is not known,
+    // so only its first character is the same place to a comparison.
+    sync.visibleOffsetAtPage = *place.text;
+    sync.visibleOffsetAtNextPage = *place.text + 1;
+    sync.hasVisibleOffset = true;
+  } else if (section && !section->hasActiveBuild() && !positionOverride) {
     if (const auto pIdx = section->getParagraphIndexForPage(static_cast<uint16_t>(currentPage))) {
       sync.paragraphIndex = *pIdx;
       sync.hasParagraphIndex = true;
@@ -228,7 +239,7 @@ bool EpubReaderActivity::tryAutoPushOnClose() {
   return true;
 }
 
-void EpubReaderActivity::applyPendingSyncSession() {
+void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
   auto& sync = APP_STATE.koReaderSyncSession;
   if (!sync.active || !epub || sync.epubPath != epub->getPath()) {
     return;
@@ -237,21 +248,11 @@ void EpubReaderActivity::applyPendingSyncSession() {
   LOG_DBG("ERS", "Applying pending sync session outcome=%d path=%s", static_cast<int>(sync.outcome),
           sync.epubPath.c_str());
 
-  // Upload-complete returns to the same local position the reader already persisted
-  // before sync launched, so there is no need to rewrite progress.bin here.
-  if (sync.outcome == KOReaderSyncOutcomeState::UPLOAD_COMPLETE) {
-    LOG_DBG("ERS", "Upload-complete resume keeps existing local progress.bin unchanged");
-    sync.clear();
-    APP_STATE.saveToFile();
-    logReaderMemSnapshot("after_apply_pending_sync_session");
-    return;
-  }
-
-  // AUTO_PULL handed off zeroed local state (the reader was not yet running when sync started),
-  // so on cancel/fail we must NOT restore those zeros to progress.bin — they would clobber the
-  // user's real local progress. Just clear the session and let the normal startup load progress.bin.
-  if (sync.intent == KOReaderSyncIntentState::AUTO_PULL && sync.outcome != KOReaderSyncOutcomeState::APPLIED_REMOTE) {
-    LOG_DBG("ERS", "AUTO_PULL non-success outcome=%d: leaving progress.bin untouched", static_cast<int>(sync.outcome));
+  // The reader saved its place as it closed for the session (onExit()), text included, and has it back from
+  // progress.bin by now. A cancelled or failed session used to write its own page over that, a bare number: with the
+  // chapter laid out anew meanwhile, or its layout changed later, the book opened pages off.
+  if (sync.leavesSavedPlace(savedPlace)) {
+    LOG_DBG("ERS", "Sync outcome=%d applied nothing: progress.bin stands", static_cast<int>(sync.outcome));
     sync.clear();
     APP_STATE.saveToFile();
     logReaderMemSnapshot("after_apply_pending_sync_session");

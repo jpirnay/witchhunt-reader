@@ -1264,6 +1264,7 @@ class EpubReaderActivity final : public Activity {
   struct SyncPlace {
     int page = 0;
     int pageCount = 0;
+    std::optional<uint32_t> text;  // where the page starts in the chapter's text, if no finished layout has the page
   };
   [[nodiscard]] SyncPlace placeForSync() const;
   void launchKOReaderSync(SyncLaunchMode mode = SyncLaunchMode::COMPARE,
@@ -1295,11 +1296,10 @@ class EpubReaderActivity final : public Activity {
   // this session than SETTINGS.koSyncMinSessionPages),
   // letting the caller take its normal exit path.
   bool tryAutoPushOnClose();
-  // Consume a persisted standalone KOReader sync session for this EPUB. Remote
-  // apply writes the mapped reopen position into progress.bin before the normal
-  // reader startup path reads it. Upload-complete leaves the existing local
-  // progress.bin untouched and simply clears the pending session marker.
-  void applyPendingSyncSession();
+  // Consume a persisted standalone KOReader sync session for this EPUB, once progress.bin is
+  // loaded (`savedPlace`: it held a place). An applied remote position goes over that place, here
+  // and in progress.bin; a session that applied nothing leaves both as they are.
+  void applyPendingSyncSession(bool savedPlace);
   // Consume a persisted bookmark-jump request (from GlobalBookmarksActivity) for
   // this book. Rewrites progress.bin to the bookmarked position before the normal
   // reader startup path reads it. True when it applied one: onEnter() then lets the
