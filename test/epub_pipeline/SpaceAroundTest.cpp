@@ -154,6 +154,25 @@ TEST_F(SpaceAround, AParagraphsPictureHasNoSpaceOfTheParagraphs) {
   EXPECT_EQ(pictures[1].y + pictures[1].height + 20, line("B").y);
 }
 
+TEST_F(SpaceAround, APictureHasMarginsOfItsOwn) {
+  const auto picture = [](const std::string& file, const std::string& margin) {
+    return "<img src=\"" + file + "\" alt=\"P\" style=\"margin:" + margin + "\"/>";
+  };
+  for (const std::string file : {"tall.png", "a.png"}) {
+    SCOPED_TRACE(file);
+    shown(p("A", "20px 0") + "<div>" + picture(file, "30px 0 40px") + "</div>" + p("B", "20px 0"));
+    EXPECT_EQ(30, above());
+    EXPECT_EQ(40, below());
+    shown(p("A", "20px 0") + p(picture(file, "5px 0"), "25px 0") + p("B", "20px 0"));
+    EXPECT_EQ(25, above());
+    EXPECT_EQ(25, below());
+  }
+  // It gives way as any space does.
+  shown("<div style=\"margin:0\"><img src=\"tall.png\" alt=\"P\" style=\"margin:500px 0\"/></div>");
+  expectOnThePages();
+  EXPECT_EQ(1, pages);
+}
+
 // A picture that floats beside no text is below the space above it too.
 TEST_F(SpaceAround, AFloatStandsBelowTheSpace) {
   shown(p("A", "0") +

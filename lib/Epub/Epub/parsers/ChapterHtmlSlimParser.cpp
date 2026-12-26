@@ -4375,8 +4375,13 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
                 } else if (self->effectiveSup || self->effectiveSub) {
                   lineAlign.align = self->effectiveSup ? CssVerticalAlign::Super : CssVerticalAlign::Sub;
                 }
+                const ImageMargins margins{
+                    std::max<int16_t>(
+                        imgStyle.marginTop.toPixelsInt16(emSize, self->viewportWidth, self->cssViewport()), 0),
+                    std::max<int16_t>(
+                        imgStyle.marginBottom.toPixelsInt16(emSize, self->viewportWidth, self->cssViewport()), 0)};
                 if (self->takesLineImage(imgStyle, displayWidth, displayHeight) &&
-                    self->addLineImage(resolvedPath, alt, displayWidth, displayHeight, lineAlign)) {
+                    self->addLineImage(resolvedPath, alt, displayWidth, displayHeight, lineAlign, margins)) {
                   self->depth += 1;
                   return;
                 }
@@ -4403,7 +4408,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
                 }
                 self->queuePendingAnchorsHere();
                 self->placeImageWithBlockSpacing(cachedImagePath, resolvedPath, alt, displayWidth, displayHeight,
-                                                 self->visibleTextOffset_,
+                                                 margins, self->visibleTextOffset_,
                                                  self->imageLinkHash(displayWidth, displayHeight));
                 self->pictureOnLine_ = true;
                 self->depth += 1;
@@ -7361,14 +7366,14 @@ void ChapterHtmlSlimParser::placeBackgroundImage(const std::string& resolvedPath
 
 bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
                                                        const std::string& alt, const int displayWidth,
-                                                       const int displayHeight, const uint32_t visibleOffset,
-                                                       const uint32_t linkHash) {
+                                                       const int displayHeight, const ImageMargins margins,
+                                                       const uint32_t visibleOffset, const uint32_t linkHash) {
   applyPendingPageBreak();
   moveBelowFloats();
 
   // Below the space the empty block holds (a figure's, a heading's): a page that has no room for the image after it
   // ends, and the space with it.
-  if (!placeSpaceAbove() || !makeRoomFor(displayHeight)) return false;
+  if (!placeSpaceAbove(margins.top) || !makeRoomFor(displayHeight)) return false;
   LOG_DBG("EHP", "Image layout: src=%s display=%dx%d y=%d", entryPath.c_str(), displayWidth, displayHeight,
           currentPageNextY);
 
@@ -7412,10 +7417,11 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
   // Text that goes on after the image is the next line of the paragraph it stands in, in that paragraph's indent,
   // alignment and size (it was set as a paragraph of its own, at the page's edge), or loose in the elements around it.
   // Where the image opens the paragraph, that text is its first line, with a first line's indent.
+  BlockStyle below;
   if (currentTextBlock && currentTextBlock->isEmpty()) {
-    BlockStyle next = currentTextBlock->getBlockStyle();
-    placeSpaceBelow(next);
-    if (next.fromBrElement || next.fromLineFeed || currentTextBlock->isContinuation()) {
+    below = currentTextBlock->getBlockStyle();
+    BlockStyle next = below;
+    if (below.fromBrElement || below.fromLineFeed || currentTextBlock->isContinuation()) {
       next = lineFeedBlockStyle();
     } else {
       next.clearVerticalSpacing();
@@ -7425,6 +7431,8 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
     clearSpentBlockStyle(depth);
     currentTextBlock->startParagraph();  // also where the paragraph it stands in goes on from a page before (resumeAt)
   }
+  below.marginBottom = std::max(below.marginBottom, margins.bottom);
+  placeSpaceBelow(below);
   return true;
 }
 
@@ -7446,7 +7454,7 @@ bool ChapterHtmlSlimParser::takesLineImage(const CssStyle& imgStyle, const int d
 }
 
 bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::string alt, int displayWidth,
-                                         int displayHeight, const LineImageAlign align) {
+                                         int displayHeight, const LineImageAlign align, const ImageMargins margins) {
   if (!heapReserveFor(pendingLineImages_, 1)) {
     LOG_ERR("EHP", "No room for an inline image's record: placed as a block");
     return false;
@@ -7493,6 +7501,7 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   image.height = static_cast<int16_t>(displayHeight);
   image.blockWidth = static_cast<int16_t>(blockWidth);
   image.blockHeight = static_cast<int16_t>(blockHeight);
+  image.margins = margins;
   image.align = align;
   image.visibleOffset = visibleTextOffset_;
   image.linkHash = imageLinkHash(displayWidth, displayHeight);
@@ -7700,7 +7709,8 @@ bool ChapterHtmlSlimParser::placeImageOnlyParagraph() {
   currentTextBlock->reset(above);
   for (const PendingLineImage& image : pendingLineImages_) {
     if (!placeImageWithBlockSpacing(imageCachePathFor(imageBasePath, image.entryPath), image.entryPath, image.alt,
-                                    image.blockWidth, image.blockHeight, image.visibleOffset, image.linkHash)) {
+                                    image.blockWidth, image.blockHeight, image.margins, image.visibleOffset,
+                                    image.linkHash)) {
       break;
     }
   }

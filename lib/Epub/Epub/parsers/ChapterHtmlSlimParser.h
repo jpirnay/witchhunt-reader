@@ -632,6 +632,11 @@ class ChapterHtmlSlimParser final : public Print {
     int8_t shift = 0;  // CssStyle::verticalAlignShift: 1/16 em, or percent of the line height with shiftPercent
     bool shiftPercent = false;
   };
+  // An image's own margin-top and margin-bottom, in pixels: on a line of its own they collapse with those around it.
+  struct ImageMargins {
+    int16_t top = 0;
+    int16_t bottom = 0;
+  };
   struct PendingLineImage {
     uint16_t id = 0;
     int16_t width = 0;
@@ -639,6 +644,7 @@ class ChapterHtmlSlimParser final : public Print {
     // The size it has on a line of its own: a column makes it smaller (addLineImage).
     int16_t blockWidth = 0;
     int16_t blockHeight = 0;
+    ImageMargins margins;
     LineImageAlign align;
     uint32_t visibleOffset = 0;
     uint32_t linkHash = 0;  // the internal link it is inside (linkHrefHash), 0: none
@@ -1764,8 +1770,8 @@ class ChapterHtmlSlimParser final : public Print {
   // ends. False when no page or image could be had.
   // linkHash: the link the image is inside (PageImage::linkHash).
   bool placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
-                                  const std::string& alt, int displayWidth, int displayHeight, uint32_t visibleOffset,
-                                  uint32_t linkHash = 0);
+                                  const std::string& alt, int displayWidth, int displayHeight, ImageMargins margins,
+                                  uint32_t visibleOffset, uint32_t linkHash = 0);
   // Whether an <img> of this style and display size is set in its line (PendingLineImage): at most kLineImageMaxLines
   // of the paragraph's lines tall (across them: in a vertical section the size is the content frame's, the image
   // turned), or at most kColumnImageMaxLines of them along a column; not floated or made a block by the book, and not
@@ -1778,7 +1784,7 @@ class ChapterHtmlSlimParser final : public Print {
   // foot of a paragraph it gives way when that keeps the paragraph to one column (ParsedText::yieldEdgeObjects). False,
   // nothing added, when the heap holds no room for its record: the image is then placed as a block.
   bool addLineImage(const std::string& entryPath, std::string alt, int displayWidth, int displayHeight,
-                    LineImageAlign align);
+                    LineImageAlign align, ImageMargins margins);
   const PendingLineImage* pendingLineImage(uint16_t id) const;
   // A line's text as its images are placed against it, from the text's top: its height, its baseline (the annotation
   // band and the ascent TextBlock::render draws at), its font's ascent and the descent below the baseline.
