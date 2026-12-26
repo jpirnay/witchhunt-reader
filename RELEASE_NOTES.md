@@ -195,10 +195,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **An update that does not start gives way to the version before it**, and the reader says so once. This works from the
   first update made with 2.60 on.
 - **Settings and passwords survive a power cut** in the middle of a save.
-- **One failed read of the card no longer empties a list** (#1334). A book keeps its own settings, its bookmarks and its
-  styles, and the recent books and the buttons of your Bluetooth remotes stay. Before, the reader took them for missing
-  and began anew. The same goes for your settings, your accounts and your place in a book (#1351). A file that stays
-  unreadable is kept beside the new one, with `.unread` behind its name.
+- **When the card fails to give a file as the reader starts or a book opens**, the reader no longer begins that file anew
+  (#1334, #1351). This holds for your settings, your accounts, your place in a book, a book's own settings, bookmarks and
+  styles, the recent books and the buttons of your Bluetooth remotes. A file that stays unreadable is kept beside the new
+  one, with `.unread` behind its name.
 - **The File Manager deletes a folder with everything in it**, after telling you what it holds.
 - **The File Manager opens folders with a percent sign in their name**, such as `100%` (#1327).
 - **Every book that Optimize or the text converter replaces is kept** (#1327), with `.bak` behind its name, the next one
