@@ -9,6 +9,7 @@
 #include "components/UITheme.h"
 #include "components/themes/ListTouchBand.h"
 #include "fontIds.h"
+#include "util/ToggleNotice.h"
 
 int XtcReaderChapterSelectionActivity::getPageItems() const {
   constexpr int lineHeight = 30;
@@ -74,6 +75,8 @@ void XtcReaderChapterSelectionActivity::loop() {
       if (page) {
         setResult(PageResult{*page});
         finish();
+      } else if (totalItems > 0) {
+        ToggleNotice::showMessage(tr(STR_SD_CARD_ERROR), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/false);
       }
       return;
     }

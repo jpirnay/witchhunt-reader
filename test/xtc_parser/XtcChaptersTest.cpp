@@ -185,6 +185,16 @@ TEST_F(XtcChapters, TheChapterStartsAroundAPage) {
   EXPECT_EQ(parser.chapterStartBefore(0), std::nullopt);
 }
 
+// The last start read before the error is far from the page asked about.
+TEST_F(XtcChapters, NoChapterStartBeforeAPageWhereTheCardFailsOnTheWay) {
+  open(tenPageChapters(500));
+  HalFile::failReadsFrom = 5000;
+  EXPECT_EQ(parser.chapterStartBefore(4995), std::nullopt);
+  EXPECT_EQ(parser.chapterStartAfter(0), std::optional<uint16_t>(10));  // found before the error
+  HalFile::failReadsFrom = -1;
+  EXPECT_EQ(parser.chapterStartBefore(4995), std::optional<uint16_t>(4990));
+}
+
 TEST_F(XtcChapters, TheFileIsClosedAfterwards) {
   HalFile::trackOpenPaths = true;
   open(tenPageChapters(20));

@@ -367,11 +367,12 @@ std::optional<uint16_t> XtcParser::chapterStartAfter(const uint32_t page) {
 
 std::optional<uint16_t> XtcParser::chapterStartBefore(const uint32_t page) {
   std::optional<uint16_t> start;
-  visitChapters(0, [&](size_t, const ChapterInfo& chapter) {
+  const bool toItsEnd = visitChapters(0, [&](size_t, const ChapterInfo& chapter) {
     if (chapter.startPage < page) start = chapter.startPage;
     return true;
   });
-  return start;
+  // The last one read before an error may lie far before the one asked for.
+  return toItsEnd ? start : std::nullopt;
 }
 
 bool XtcParser::getPageInfo(uint32_t pageIndex, PageInfo& info) { return readPageTableEntry(pageIndex, info); }
