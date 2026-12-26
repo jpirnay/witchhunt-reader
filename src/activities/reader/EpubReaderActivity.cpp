@@ -8989,12 +8989,14 @@ bool EpubReaderActivity::openFootnoteSheet(const size_t link, const bool atLastP
   {
     RenderLock lock(*this);
     // Painted over the frame on the panel when that is the page, or an earlier sheet this one covers all of; the page
-    // is drawn again under it otherwise (the footnote list on the panel, a sheet that moved or shrank).
-    const bool paintOver = pageOnPanel && (!liveNote_ || sheet->covers(*liveNote_));
+    // is drawn again under it otherwise (the footnote list on the panel, a sheet that moved or shrank, a message still
+    // on the page).
+    const bool paintOver = pageOnPanel && !ToggleNotice::onFrame() && (!liveNote_ || sheet->covers(*liveNote_));
     liveNote_ = std::move(sheet);
     liveNoteLink_ = link;
     liveOverlayStale_ = true;
     liveOverlayPageOwed_ = !paintOver;
+    if (liveOverlayPageOwed_) oweBuildPageAfterOverlay();
     liveOverlayRedrawWhenBuilt_ = false;
   }
   requestUpdate();
@@ -9556,7 +9558,10 @@ void EpubReaderActivity::openReaderBars() {
     if (preRenderedPage.ready) redrawVisibleFrame();
     prepareForOverlay("ReaderBars");
     liveBars_ = std::move(bars);
-    liveOverlayPageOwed_ = false;
+    // A message still on the page (the profile a press chose) would stay beside them: the page is drawn under them
+    // then.
+    liveOverlayPageOwed_ = ToggleNotice::onFrame();
+    if (liveOverlayPageOwed_) oweBuildPageAfterOverlay();
     liveOverlayRedrawWhenBuilt_ = section && section->hasActiveBuild();
     liveOverlayStale_ = true;
     noteLiveLayoutBuilt();

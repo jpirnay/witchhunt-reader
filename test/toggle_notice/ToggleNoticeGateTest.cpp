@@ -185,4 +185,14 @@ TEST(ToggleNoticeGate, AMessageUntilAPressIsNotPaintedAgainAfterAPassThatPutNoth
   EXPECT_EQ(clear(untilPress(), read), Clear::Redraw);
 }
 
+// The reader bars opened over a page with "Profile: Large" on it kept half of the message beside them (Murphy M3).
+TEST(ToggleNoticeGate, IsOnTheFrameUntilTheScreenDrawsAnother) {
+  ToggleNoticeGate::Shown shown;
+  shown.activityChanges = 7;
+  shown.framePasses = 20;
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(shown, 7, 20));
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(shown, 7, 21)) << "a frame of the screen's own has drawn over it";
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(shown, 8, 20)) << "another screen has replaced the one it went up over";
+}
+
 }  // namespace

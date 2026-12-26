@@ -80,4 +80,11 @@ constexpr Clear clear(const Shown& shown, const Now& now) {
   return Clear::Redraw;
 }
 
+// Whether the frame on the panel still has the message on it. What is painted over that frame (the reader bars, a
+// footnote sheet) covers only a part of it, and the message stayed beside it until it closed: the screen's own frame
+// has to be drawn under it then.
+constexpr bool onFrame(const Shown& shown, const uint32_t activityChanges, const uint32_t framePasses) {
+  return activityChanges == shown.activityChanges && framePasses == shown.framePasses;
+}
+
 }  // namespace ToggleNoticeGate

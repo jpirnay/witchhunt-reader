@@ -96,6 +96,11 @@ void show(const StrId name, const bool on, const bool afterFrame) {
 
 void notePress() { presses++; }
 
+bool onFrame() {
+  return onPanel &&
+         ToggleNoticeGate::onFrame(shown, activityManager.activityChangeCount(), activityManager.framePassCount());
+}
+
 void showMessage(const char* text, const Stays stays, const bool afterFrame, void (*onShown)()) {
   pending.message = text;
   pending.stays = stays;

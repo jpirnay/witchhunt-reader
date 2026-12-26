@@ -35,6 +35,10 @@ void showMessage(const char* text, Stays stays, bool afterFrame, void (*onShown)
 // before anything can end the pass early.
 void notePress();
 
+// Whether the frame on the panel has a message on it: who paints over a part of that frame has the screen's own frame
+// drawn under it instead (ToggleNoticeGate::onFrame).
+bool onFrame();
+
 // Paints the message once the screen is idle, or drops it when the screen changed or it waited too long, and takes it
 // down again (ToggleNoticeGate). The main loop calls it on every pass, after the activity's.
 void service(GfxRenderer& renderer);
