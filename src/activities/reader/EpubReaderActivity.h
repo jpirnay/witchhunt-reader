@@ -612,6 +612,7 @@ class EpubReaderActivity final : public Activity {
     int page = -1;
     uint32_t offset = 0;
     NavigationTarget::PicturePage picture;
+    PageElementKey pictureShown;
   };
   LandedText landedText_;
   // True while pageTurn() waits for the render lock: the one sign the render task can read that a turn is on its way.

@@ -59,7 +59,10 @@ void EpubNavigationTarget::turnOff(Section& shown, const PagePreview& place, con
 }
 
 std::optional<int> EpubNavigationTarget::pageIn(Section& section) const {
-  if (turn == Turn::None) return placeIn(section);
+  if (turn == Turn::None) {
+    const auto place = placeIn(section);
+    return place && picture.number >= 0 ? pageOfPicture(section, *place) : place;
+  }
 
   const auto pageAt = [&section](const uint32_t offset) {
     return std::optional<int>(section.hasActiveBuild() ? section.activeBuildPageForVisibleOffset(offset)
@@ -400,7 +403,33 @@ std::optional<int> EpubNavigationTarget::placeIn(const Section& section) const {
   return startOfPage(section, picturePage) == visibleOffset ? std::optional<int>(picturePage) : std::nullopt;
 }
 
-EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, const int spineIndex,
+std::optional<int> EpubNavigationTarget::pageOfPicture(Section& section, const int estimate) const {
+  if (pictureShown.kind == 0) return estimate;
+  // The build may have begun again, with the pages looked at gone.
+  const auto text = pageOfText(section, visibleOffset);
+  const int first = firstPageFrom(section, visibleOffset).value_or(estimate);
+  const int last = text ? *text : section.activeBuildPageCount() - 1;
+  if (!section.hasActiveBuild() || last < pictureLookedTo) pictureLookedTo = -1;
+  // As far on as twice the pages there were before it, which is where it comes when two pictures shared a page. A
+  // picture that is not found, one that cannot be read now, does not hold up the page for longer.
+  const int furthest = estimate + picture.number + kPicturePagesOn;
+  const int until = std::min(last, furthest);
+  // The nearest one first: a picture can be there twice.
+  for (int step = 0; estimate - step / 2 >= first || estimate + step / 2 <= until; ++step) {
+    const int page = step % 2 == 0 ? estimate + step / 2 : estimate - step / 2 - 1;
+    if (page < first || page > until || page <= pictureLookedTo) continue;
+    const auto read = readPage(section, page);
+    if (!read) return estimate;
+    if (!PageLook(*read, pictureShown).found) continue;
+    if (page != estimate) LOG_DBG("ERS", "The picture shown is on page %d, not %d", page + 1, estimate + 1);
+    return page;
+  }
+  if (text || last >= furthest) return estimate;
+  pictureLookedTo = last;
+  return std::nullopt;  // it may come on one of the next pages
+}
+
+EpubNavigationTarget EpubNavigationTarget::acrossRelayout(Section& shown, const int spineIndex,
                                                           const std::optional<TextPlace>& landed,
                                                           const std::optional<uint32_t> pageStart) const {
   const bool building = shown.hasActiveBuild();
@@ -414,8 +443,12 @@ EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, 
     // The text, which outlives the layout. The page's number does not: a build shows the page of that number unscaled.
     t = makeVisibleOffset(landed ? landed->offset : *pageStart, shown.currentPage);
     // What was landed on by its picture stays that: turned back, it is the page it was.
-    t.picture = landed && landed->picture.number >= 0 ? landed->picture
-                                                      : picturePageOf(shown, t.visibleOffset, shown.currentPage);
+    const bool byPicture = landed && landed->picture.number >= 0;
+    t.picture = byPicture ? landed->picture : picturePageOf(shown, t.visibleOffset, shown.currentPage);
+    if (byPicture) t.pictureShown = landed->pictureShown;
+    if (t.picture.number >= 0 && t.pictureShown.kind == 0) {
+      if (const auto page = readPage(shown, shown.currentPage)) t.pictureShown = PageLook(*page).first;
+    }
   } else if (const auto paragraph =
                  building ? std::nullopt : shown.getParagraphIndexForPage(static_cast<uint16_t>(shown.currentPage))) {
     // For a cache too old to have the text: it lands where the paragraph starts, and a Calibre book has none.
@@ -431,6 +464,7 @@ EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, 
   } else if (t.kind == Kind::VisibleOffset && t.cachedPageCount == 0) {
     t.cachedPageCount = shown.estimatedTotalPages();
   }
+  t.pictureLookedTo = -1;
   t.cachedSpineIdx = spineIndex;
   return t;
 }
