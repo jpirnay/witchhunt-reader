@@ -154,7 +154,7 @@ void ReaderBarsController::fillList(ReaderBarsLayout::Model& model, const Panel 
         add(kNames[o], static_cast<Button>(static_cast<uint8_t>(Button::Portrait) + o), o == info.orientation);
       }
       if (info.hasAutoRotate && count < kMaxListRows)
-        model.list[count++] = {autoRotateLabel, Button::AutoRotate, false};
+        model.list[count++] = {autoRotateLabel.c_str(), Button::AutoRotate, false};
       break;
     }
     case Panel::None:
@@ -171,8 +171,8 @@ ReaderLayoutSheet::Model ReaderBarsController::sheetModel() {
   // then.
   const char* fontName = text(StrId::STR_LAYOUT_FONT);
   if (layout.fontOwed()) {
-    snprintf(fontCellLabel, sizeof(fontCellLabel), "%s *", fontName);
-    fontName = fontCellLabel;
+    fontCellLabel = std::string(fontName) + " *";
+    fontName = fontCellLabel.c_str();
   }
   sheet.font = {fontName, fontLabel.c_str()};
   sheet.scope = {text(StrId::STR_LAYOUT_SCOPE), scopeName()};
@@ -300,7 +300,7 @@ void ReaderBarsController::toggleAutoRotate() {
 }
 
 void ReaderBarsController::formatAutoRotateLabel() {
-  snprintf(autoRotateLabel, sizeof(autoRotateLabel), "%s: %s", text(StrId::STR_AUTO_ROTATE), onOff(autoRotate));
+  autoRotateLabel = std::string(text(StrId::STR_AUTO_ROTATE)) + ": " + onOff(autoRotate);
 }
 
 void ReaderBarsController::openTab(const Tab tab) {

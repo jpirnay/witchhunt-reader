@@ -106,8 +106,7 @@ class TocSharedPage : public testing::Test {
   }
 
   // Spine 0 and 2 are plain chapters, one TOC entry each. Spine 1 is a table whose every row has a TOC entry, behind
-  // the entry for the file: TOC index 0 | 1, 2 .. kRows + 1 | kRows + 2. A row's id needs the <p>: without a block in
-  // the row the parser drops it for the next row's (pendingAnchorId is one slot).
+  // the entry for the file: TOC index 0 | 1, 2 .. kRows + 1 | kRows + 2.
   static constexpr int kRows = 80;
   static constexpr int kTableSpine = 1;
   static constexpr int kFirstOfTable = 1;

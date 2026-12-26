@@ -36,19 +36,17 @@ minimums on a 230 px column, the TXT and Markdown body layout beyond its constan
 
 The texts a screen draws into its own body wrap in the room there is and go down a face before they are cut
 (`GUI.drawBodyText()`, `BodyText.h`), and so do the popups and the questions (`ConfirmDialog.h`); a header's title goes
-down a face too. `BodyTextTest` takes the texts from the sources and `ConfirmDialogTest` lists the questions; both
-measure every translation at every size. Still cut:
-- "Hintergrund-Synchronisierung" (Sync Time and three others), at the Large size: one word wider than the panel. A
-  break after a hyphen in `textWrap::wrapLines` would do it, for every wrapped text at once.
+down a face too. List rows and tab bars give a text room as `UiTextRoom.h` says: a value goes below its label, a long
+tab takes room from the short ones, then a face down. `BodyTextTest` takes the texts from the sources,
+`ConfirmDialogTest` lists the questions, `ListLabelsTest` has the settings rows and the tabs; all measure every
+translation at every size. Still cut:
 - The longest titles at the Large size ("Netzwerknamen eingeben (SSID)"): 63 across all languages. Two small lines have
   no room in the 52 px header. In Classic, where the title stands between the clock and the battery, more of them, at
   Normal too.
 - The labels of the button hints, where all four are long: a box takes the room its neighbours leave, and the arrow
   before a word goes ("« Zurück") before a letter is cut. Left on the Murphy: 134 of 7,256 strips over all languages
   (`HintLabelsTest`).
-- A list row's label beside its value, switch or arrow ("HTTPS-Prüfung", at Large "WLAN-Netzwerke"), the settings
-  tabs ("Bedienung"), a section heading at Large ("Alternative Firmware-Updates"), and the Wi-Fi list's subtitle
-  beside its title.
+- The Wi-Fi list's subtitle beside its title.
 
 A background build on the S3 boards still gives way to a render, although the PSRAM arena it builds in holds nothing
 the page needs: in [reader-priority-scheme.md](reader-priority-scheme.md), "A page turn on an S3 board discards
@@ -114,7 +112,6 @@ bookmarks: `useWeather` and every `show*OnHome` default to 1 (`CrossPointSetting
 
 | Sev | Where | Constant / expression | What happens at 240x416 / 416x240 | Fix |
 |---|---|---|---|---|
-| S2 | `measureListRow` in the SDK's `list.h`, `UiListActivity::listProps` | content = 202-40 = 162, value width unbounded, `maxLines = 2` | Toggle rows leave 114 px for the label: 94 of the 254 strings referenced from `SettingsList.h` need a second line, 4 are ellipsized. A value row with a 100 px value leaves a 52 px label. A value over 152 px gives label width 0 and the value runs left out of its band (the value draw in `list.h`). Not truncated. The 3/5 cap there (`balanceWrappedLabelWithValue`) narrows a wrapping label, not the value. | SDK: cap the value width at 60 % |
 | S3 | `GfxRendererTarget::text` in the SDK, drawing `ConfirmDialog`'s message | `wrappedText()` breaks at spaces only, `measureWrappedText()` inside words too | Every board: a file name without spaces that is wider than the panel is one line with an ellipsis, in room kept for the lines it was measured at. | SDK: break a word wider than the line, as `layoutText()` does |
 
 ## Settings-side activities

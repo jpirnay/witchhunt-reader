@@ -207,8 +207,7 @@ void ReadingStatsBookListActivity::buildScreen(UiScreen& screen) {
     return;
   }
 
-  fui::ListProps props = listProps(screen);
-  props.labelText = {};  // default label style, not the body-text preset
+  fui::ListProps props = bookListProps(screen);
   props.rowProvider = &ReadingStatsBookListActivity::provideRow;
   props.rowProviderCtx = this;
   props.count = static_cast<uint16_t>(index_.size());

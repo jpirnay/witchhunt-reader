@@ -45,7 +45,13 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 158;  // v158: a chapter that ends at an error of its markup keeps its last
+constexpr uint8_t SECTION_FILE_VERSION = 159;  // v159: a book tagged "zho" is laid out as one tagged "zh" (every
+                                               // three-letter code), and by the first dc:language
+                                               // that names one; <a name> is in the anchor map; a
+                                               // chapter whose place is inside its heading starts
+                                               // its page with the heading; an id before a picture
+                                               // names the picture's page;
+                                               // v158: a chapter that ends at an error of its markup keeps its last
                                                // page up to the error, a table's rows included, and a heading file
                                                // with such an error is not laid out with the next file;
                                                // v156: a table's rows have room for larger words and, under a tight
@@ -3347,7 +3353,7 @@ void Section::warmAllImageCaches(const int xOffset, const int yOffset, const boo
 // BookMetadataCache), then streams through on-disk anchors matching only those, stopping as
 // soon as all are found.
 void Section::buildTocBoundariesFromFile(FsFile& f) {
-  tocBoundaries.clear();  // of a layout before this one
+  tocBoundaries.clear();  // of a layout before this one, or this one's, laid out and then loaded
   const int startTocIndex = epub->getTocIndexForSpineIndex(spineIndex);
   if (startTocIndex < 0) return;
 

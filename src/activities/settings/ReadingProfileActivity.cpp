@@ -115,9 +115,6 @@ void ReadingProfileActivity::buildScreen(UiScreen& screen) {
   props.items = rowItems_;
   props.count = ROWS;
   props.valueInset = 8;  // air between the value and the row edge
-  // The row with a subtitle grows by it. Wrapped: it is longer than the narrowest screen is wide.
-  props.subtitleText = screen.theme().smallText;
-  props.subtitleText.maxLines = 2;
   addList(screen, props);
 }
 
