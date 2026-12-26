@@ -464,7 +464,8 @@ class TableColumnsLayout : public testing::Test {
   std::string css;  // the chapter's stylesheet; empty: none
   Section::BuildParams params;
   size_t arenaBytes = 48 * 1024;
-  bool degraded = false;  // the last build's
+  bool degraded = false;    // the last build's
+  size_t wordsOnPages = 0;  // the last build's, outside its tables
 
   void SetUp() override {
     work = fs::temp_directory_path() / ("epub_columns_" + std::to_string(getpid()) + "_" +
@@ -510,6 +511,7 @@ class TableColumnsLayout : public testing::Test {
     degraded = section.isTableRowDegraded();
     EXPECT_TRUE(section.loadSectionFile(params));
     std::vector<Table> tables;
+    wordsOnPages = 0;
     for (uint16_t i = 0; i < section.pageCount; ++i) {
       section.currentPage = i;
       const auto page = section.loadPageFromSectionFile();
@@ -519,6 +521,7 @@ class TableColumnsLayout : public testing::Test {
       }
       for (const auto& el : page->elements) {
         if (el->getTag() == TAG_PageTable) tables.push_back(tableOf(static_cast<const PageTableFragment&>(*el)));
+        if (el->getTag() == TAG_PageLine) wordsOnPages += static_cast<const PageLine&>(*el).getBlock()->wordCount();
       }
     }
     return tables;
@@ -826,6 +829,30 @@ TEST_F(TableColumnsLayout, HasEvenColumnsAndSaysSoWithoutTheMemoryToMeasure) {
   tables = layout(kLopsided);
   EXPECT_GT(tables.at(0).widths[0], 92);
   EXPECT_FALSE(degraded);
+}
+
+// A cell is laid out from a copy of its words. Without the room for it the row goes out as paragraphs, whole.
+TEST_F(TableColumnsLayout, SetsARowAsParagraphsAndSaysSoWithoutTheMemoryToCopyACell) {
+  const auto cellOf = [](const int words) {
+    std::string text;
+    for (int i = 0; i < words; ++i) text += (i == 0 ? "" : " ") + std::to_string(i % 10);
+    return "<table><tr><td>" + text + "</td></tr></table>";
+  };
+  constexpr int kLong = 200;  // 43 B a word on the host
+  ASSERT_EQ(1u, layout(cellOf(kLong), Build::Arena).size());
+  EXPECT_FALSE(degraded);
+
+  const uint32_t saved = ESP.getFreeHeap();
+  ESP.setFreeHeap(11776);  // over the 10 KB a row asks for in the lent region
+  const std::vector<Table> shortCell = layout(cellOf(20), Build::Arena);
+  const bool shortDegraded = degraded;
+  const std::vector<Table> longCell = layout(cellOf(kLong), Build::Arena);
+  ESP.setFreeHeap(saved);
+  EXPECT_EQ(1u, shortCell.size());
+  EXPECT_FALSE(shortDegraded);
+  EXPECT_TRUE(longCell.empty());
+  EXPECT_TRUE(degraded) << "the reader rebuilds the chapter once";
+  EXPECT_EQ(static_cast<size_t>(kLong), wordsOnPages);
 }
 
 }  // namespace

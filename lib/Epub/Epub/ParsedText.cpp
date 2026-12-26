@@ -18,6 +18,7 @@
 #include <functional>
 #include <limits>
 #include <set>
+#include <type_traits>
 #include <vector>
 
 #include "BackupFont.h"
@@ -381,6 +382,31 @@ size_t scratchBytesFor(const ShapedStore& store, const std::span<const ShapedSto
 using heap_growth::growthBytes;
 using heap_growth::heapAllows;
 
+// The free heap that what a pass can do without leaves for the pass itself: the copy of a source text
+// (layoutAndExtractLines' preserveSource) and Bionic Reading's tokens. Its line objects and small buffers take 2 to
+// 3 KB (ChapterHtmlSlimParser::heapAllowsTableRowLayout).
+constexpr size_t kPassFreeFloor = 4 * 1024;
+
+// What a copy of `list` asks of the heap: its block and, for strings, one for each past a string's own characters.
+template <typename T>
+size_t copyBytes(const std::vector<T>& list) {
+  size_t bytes = growthBytes(std::vector<T>(), list.size());
+  if constexpr (std::is_same_v<T, std::string>) {
+    for (const std::string& text : list) {
+      if (text.size() > std::string().capacity()) bytes += text.size() + 1 + heap_growth::kAllocSlack;
+    }
+  }
+  return bytes;
+}
+
+template <typename T>
+bool copyIfRoom(std::vector<T>& copy, const std::vector<T>& list) {
+  if (!heapAllows(growthBytes(copy, list.size()))) return false;
+  copy.reserve(list.size());
+  copy = list;
+  return true;
+}
+
 // FNV-1a over a value's bytes, folded into a running key (`key` starts at kKeySeed).
 constexpr uint32_t kKeySeed = 2166136261u;
 template <typename T>
@@ -591,12 +617,6 @@ constexpr int kBionicReadingMinBoldPrefix = 1;
 constexpr int kBionicReadingBoldPrefixNumerator = 1;
 constexpr int kBionicReadingBoldPrefixDenominator = 2;
 
-struct TokenSpan {
-  size_t start;
-  size_t end;
-  bool isWord;
-};
-
 static int computeBionicBoldPrefixCount(const int codepointCount) {
   return std::max(kBionicReadingMinBoldPrefix,
                   (codepointCount * kBionicReadingBoldPrefixNumerator + kBionicReadingBoldPrefixDenominator - 1) /
@@ -613,42 +633,43 @@ static bool isBionicWordCodepoint(const uint32_t cp) {
   return isAlphabetic(cp) || isAsciiDigit(cp) || isApostrophe(cp);
 }
 
-// Split a word token into contiguous spans of "word-like" characters and non-word characters.
-// This avoids applying bionic bolding to punctuation, digits-only runs, or other separators.
-// Only spans marked as word-like are eligible for the bionic prefix transform.
-static std::vector<TokenSpan> tokenizeBionicWord(const std::string& word) {
-  std::vector<TokenSpan> spans;
-  spans.reserve(2);
+// The tokens Bionic Reading makes of a word, in their order: emit(start, end, bold) over its bytes. A stretch of
+// letters, digits and apostrophes of at least kBionicReadingMinCodepoints gives its bold start and its rest; a shorter
+// one, and what stands between them, gives itself.
+template <typename Emit>
+void forEachBionicPiece(const std::string& word, Emit&& emit) {
+  const auto* const base = reinterpret_cast<const unsigned char*>(word.c_str());
+  const auto emitStretch = [&](const size_t start, const size_t end, const bool isWord, const int codepoints) {
+    size_t cut = start;
+    if (isWord && codepoints >= kBionicReadingMinCodepoints) {
+      const unsigned char* ptr = base + start;
+      for (int i = computeBionicBoldPrefixCount(codepoints); i > 0; --i) utf8NextCodepoint(&ptr);
+      cut = static_cast<size_t>(ptr - base);
+      emit(start, cut, true);
+    }
+    if (cut < end) emit(cut, end, false);
+  };
 
-  const unsigned char* base = reinterpret_cast<const unsigned char*>(word.c_str());
   const unsigned char* ptr = base;
-  const unsigned char* segmentStart = ptr;
-  bool currentIsWord = false;
-  bool haveCurrent = false;
-
+  size_t start = 0;
+  int codepoints = 0;
+  bool isWord = false;
   while (true) {
-    const unsigned char* cpStart = ptr;
-    uint32_t cp = utf8NextCodepoint(&ptr);
-    if (cp == 0) {
-      break;
+    const size_t at = static_cast<size_t>(ptr - base);
+    const uint32_t cp = utf8NextCodepoint(&ptr);
+    if (cp == 0) break;
+    const bool cpIsWord = isBionicWordCodepoint(cp);
+    if (codepoints == 0) {
+      isWord = cpIsWord;
+    } else if (!utf8IsCombiningMark(cp) && cpIsWord != isWord) {
+      emitStretch(start, at, isWord, codepoints);
+      start = at;
+      codepoints = 0;
+      isWord = cpIsWord;
     }
-
-    bool cpIsWord = isBionicWordCodepoint(cp);
-    if (!haveCurrent) {
-      currentIsWord = cpIsWord;
-      haveCurrent = true;
-    } else if (!utf8IsCombiningMark(cp) && cpIsWord != currentIsWord) {
-      spans.push_back({static_cast<size_t>(segmentStart - base), static_cast<size_t>(cpStart - base), currentIsWord});
-      segmentStart = cpStart;
-      currentIsWord = cpIsWord;
-    }
+    ++codepoints;
   }
-
-  if (haveCurrent) {
-    spans.push_back({static_cast<size_t>(segmentStart - base), word.size(), currentIsWord});
-  }
-
-  return spans;
+  if (codepoints > 0) emitStretch(start, word.size(), isWord, codepoints);
 }
 
 }  // namespace
@@ -1585,12 +1606,12 @@ class ParsedText::ScratchPass {
   LayoutScratch* previous_;
 };
 
-void ParsedText::layoutAndExtractLines(
+bool ParsedText::layoutAndExtractLines(
     const GfxRenderer& renderer, const int bodyFontId, const uint16_t viewportWidth,
     const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
     const bool includeLastLine, const int16_t blockStartY, const int lineHeight, const bool preserveSource) {
   if (words.empty()) {
-    return;
+    return true;
   }
   LayoutScratch* scratch = lentScratch_;
   if (scratch == nullptr || scratch->inUse) {
@@ -1605,32 +1626,31 @@ void ParsedText::layoutAndExtractLines(
     // end.
     LOG_ERR("PTX", "OOM: layout scratch (%u B): the pass keeps it on its stack",
             static_cast<unsigned>(sizeof(LayoutScratch)));
-    layoutInStackScratch(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
-                         preserveSource);
-    return;
+    return layoutInStackScratch(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY,
+                                lineHeight, preserveSource);
   }
   const ScratchPass pass(*this, *scratch);
-  runLayoutPass(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
-                preserveSource);
+  return runLayoutPass(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
+                       preserveSource);
 }
 
 // Out of line, so only a pass that needs it carries a LayoutScratch on its stack frame.
-__attribute__((noinline)) void ParsedText::layoutInStackScratch(
+__attribute__((noinline)) bool ParsedText::layoutInStackScratch(
     const GfxRenderer& renderer, const int bodyFontId, const uint16_t viewportWidth,
     const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
     const bool includeLastLine, const int16_t blockStartY, const int lineHeight, const bool preserveSource) {
   LayoutScratch local;
   const ScratchPass pass(*this, local);
-  runLayoutPass(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
-                preserveSource);
+  return runLayoutPass(renderer, bodyFontId, viewportWidth, processLine, includeLastLine, blockStartY, lineHeight,
+                       preserveSource);
 }
 
-void ParsedText::runLayoutPass(
+bool ParsedText::runLayoutPass(
     const GfxRenderer& renderer, const int bodyFontId, const uint16_t viewportWidth,
     const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
     const bool includeLastLine, const int16_t blockStartY, const int lineHeight, const bool preserveSource) {
   if (words.empty()) {
-    return;
+    return true;
   }
   spaceParts.clear();
   // Whether the paragraph needs bidi and which way it runs, before anything reads its words or its alignment. A pass
@@ -1642,7 +1662,7 @@ void ParsedText::runLayoutPass(
     // parser may merge the next one into the block, which then decides its own direction.
     if (includeLastLine && !preserveSource) forgetParagraph();
     unmergedFrom_ = SIZE_MAX;
-    return;
+    return true;
   }
 
   // Heading blocks lay out (and below render) with a taller real font instead of scaling the
@@ -1685,13 +1705,21 @@ void ParsedText::runLayoutPass(
   size_t savedBionicWatermark = 0;
   BidiLine::OpenControls savedOpenControls;
   if (preserveSource) {
-    savedWords = words;
-    savedStyles = wordStyles;
-    savedSizes = wordSizes;
-    savedOffsets = wordVisibleOffsets;
-    savedBoundaries = wordBoundaries;
-    savedRubyTexts = rubyTexts_;
-    savedObjects = objects_;
+    // Asked for, list by list, and all of it of the free heap: a word past a std::string's own 15 characters is a block
+    // of its own. Without room nothing is laid out, and the caller has its text to set another way.
+    const size_t bytes = copyBytes(words) + copyBytes(wordStyles) + copyBytes(wordSizes) +
+                         copyBytes(wordVisibleOffsets) + copyBytes(wordBoundaries) + copyBytes(rubyTexts_) +
+                         copyBytes(objects_);
+    if (!heap_growth::heapLeaves(bytes, kPassFreeFloor) || !copyIfRoom(savedWords, words) ||
+        !copyIfRoom(savedStyles, wordStyles) || !copyIfRoom(savedSizes, wordSizes) ||
+        !copyIfRoom(savedOffsets, wordVisibleOffsets) || !copyIfRoom(savedBoundaries, wordBoundaries) ||
+        !copyIfRoom(savedRubyTexts, rubyTexts_) || !copyIfRoom(savedObjects, objects_)) {
+      LOG_ERR("PTX", "No room to copy %u words (%u B; %u free, largest block %u): not laid out",
+              static_cast<unsigned>(words.size()), static_cast<unsigned>(bytes),
+              static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+      forgetFaceAnswers();
+      return false;
+    }
     savedIsContinuation = isContinuation_;
     savedHang = hang_;
     savedBionicWatermark = bionicTransformedUpTo_;
@@ -2025,6 +2053,7 @@ void ParsedText::runLayoutPass(
     // store starts again.
     if (shapingState_) shapingState_->store.reset();
   }
+  return true;
 }
 
 size_t ParsedText::leadersBefore(const size_t tokenIndex) const {
@@ -2869,140 +2898,113 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
   blockStyle.textIndentIsDefault = indent.defined && !in.bookDefined;
 }
 
+bool ParsedText::staysWholeInBionicReading(const size_t wordIndex) const {
+  // A run the book asks to set upright down a column stays one token: a bold prefix would cut it. An object has no
+  // letters to embolden.
+  const TokenBoundary::Boundary boundary = wordBoundaries[wordIndex];
+  if ((vertical_ && TokenBoundary::combineRequested(boundary)) || TokenBoundary::isObject(boundary)) return true;
+  // Complex-script words never take a focus split: each half would shape on its own.
+  // Ported from crosspoint-reader PR #3787 ("feat: add Indic language support without HarfBuzz", SSafayet /
+  // @SSafayet).
+  const std::string& word = words[wordIndex];
+  return (ScriptBytes::mayHoldIndic(scriptBytes_) && indic::containsIndic(word.c_str())) ||
+         (ScriptBytes::mayHoldArabic(scriptBytes_) && arabic::holdsArabic(word.c_str(), word.size())) ||
+         (ScriptBytes::mayHoldMyanmar(scriptBytes_) && myanmar::holdsMyanmar(word.c_str(), word.size()));
+}
+
 void ParsedText::applyBionicReadingTransform() {
   // Only transform words that haven't been processed yet.  On a fresh block
   // bionicTransformedUpTo_ == 0 so all words are processed.  After an
   // intermediate flush, only the new raw words appended since the last flush
   // (indices bionicTransformedUpTo_..words.size()-1) need transformation.
-  if (words.empty() || bionicTransformedUpTo_ >= words.size()) {
+  const size_t count = words.size();
+  if (bionicTransformedUpTo_ >= count) return;
+  const size_t first = bionicTransformedUpTo_;
+
+  // The tokens are counted before a word is touched, and the lists grown to them: punctuation inside a word makes more
+  // than two of it. Each list asks for its block right before it grows: 194 tokens, two for each word of a 97-word
+  // block, want one of 4.7 KB. All of them have to leave the free heap for the lists the pass fills next, one entry a
+  // token in each and nobody asked: 4.4 KB for those tokens.
+  size_t total = first;
+  for (size_t i = first; i < count; ++i) {
+    size_t pieces = 0;
+    if (!staysWholeInBionicReading(i)) forEachBionicPiece(words[i], [&](size_t, size_t, bool) { ++pieces; });
+    total += std::max<size_t>(pieces, 1);
+  }
+  if (total == count) {
+    bionicTransformedUpTo_ = count;
+    return;
+  }
+  const auto growthOf = [total](const auto&... lists) { return (growthBytes(lists, total) + ...); };
+  const LayoutScratch& pass = *scratch_;
+  size_t bytes = growthOf(words, wordStyles, wordSizes, wordVisibleOffsets, wordBoundaries);
+  bytes += growthOf(pass.wordWidths_, pass.markClass_, pass.edgeTrim_, pass.shrink_, pass.edgeShrink_,
+                    pass.interWordGaps_, pass.lineIndexForWord_, pass.dp_, pass.ans_);
+  if (vertical_) bytes += growthOf(pass.combined_);
+  if (bidi_) bytes += growthOf(pass.plainForm_);
+  if (!rubyTexts_.empty()) bytes += growthOf(pass.rubyEdge_);
+  const auto grow = [total](auto& list) {
+    if (!heapAllows(growthBytes(list, total))) return false;
+    list.reserve(total);
+    return true;
+  };
+  if (!heap_growth::heapLeaves(bytes, kPassFreeFloor) || !grow(words) || !grow(wordStyles) || !grow(wordSizes) ||
+      !grow(wordVisibleOffsets) || !grow(wordBoundaries)) {
+    // The words stay plain in this layout, and the chapter is laid out again with more memory.
+    LOG_ERR("PTX", "No room for Bionic Reading's %u tokens (%u B; %u free, largest block %u): words left plain",
+            static_cast<unsigned>(total), static_cast<unsigned>(bytes), static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    latchShapingDegraded();
+    bionicTransformedUpTo_ = count;
     return;
   }
 
-  const size_t suffixStart = bionicTransformedUpTo_;
-  std::vector<std::string> transformedSuffix;
-  std::vector<EpdFontFamily::Style> transformedSuffixStyles;
-  std::vector<TokenBoundary::Boundary> transformedSuffixBoundaries;
-  std::vector<TextBlock::WordSize> transformedSuffixSizes;
-  // Each original word became one or two transformed words; both halves keep the word's offset.
-  std::vector<uint32_t> transformedSuffixOffsets;
-  transformedSuffix.reserve((words.size() - suffixStart) * 2);
-  transformedSuffixStyles.reserve(transformedSuffix.capacity());
-  transformedSuffixBoundaries.reserve(transformedSuffix.capacity());
-  transformedSuffixSizes.reserve(transformedSuffix.capacity());
-  transformedSuffixOffsets.reserve(transformedSuffix.capacity());
+  // The words move to the lists' end, and their tokens are written from the front: never past the word being read, as
+  // each of the words after it makes at least one.
+  const auto moveToEnd = [&](auto& list) {
+    list.resize(total);
+    std::move_backward(list.begin() + first, list.begin() + count, list.end());
+  };
+  moveToEnd(words);
+  moveToEnd(wordStyles);
+  moveToEnd(wordSizes);
+  moveToEnd(wordVisibleOffsets);
+  moveToEnd(wordBoundaries);
 
-  for (size_t i = suffixStart; i < words.size(); ++i) {
+  size_t out = first;
+  for (size_t i = total - (count - first); i < total; ++i) {
+    const EpdFontFamily::Style style = wordStyles[i];
+    const TextBlock::WordSize size = wordSizes[i];
+    const uint32_t offset = wordVisibleOffsets[i];  // every token keeps its word's
+    TokenBoundary::Boundary boundary = wordBoundaries[i];
+    const bool whole = staysWholeInBionicReading(i);
     std::string source = std::move(words[i]);
-    const auto originalStyle = wordStyles[i];
-    const TokenBoundary::Boundary originalBoundary = wordBoundaries[i];
-    const TextBlock::WordSize originalSize = wordSizes[i];
-    const uint32_t originalOffset = wordVisibleOffsets[i];
-
-    // A run the book asks to set upright down a column stays one token: a bold prefix would cut it. An object has no
-    // letters to embolden.
-    if ((vertical_ && TokenBoundary::combineRequested(originalBoundary)) || TokenBoundary::isObject(originalBoundary)) {
-      transformedSuffix.push_back(std::move(source));
-      transformedSuffixStyles.push_back(originalStyle);
-      transformedSuffixBoundaries.push_back(originalBoundary);
-      transformedSuffixSizes.push_back(originalSize);
-      transformedSuffixOffsets.push_back(originalOffset);
-      continue;
+    const auto put = [&](std::string&& token, const bool bold) {
+      words[out] = std::move(token);
+      wordStyles[out] = bold ? static_cast<EpdFontFamily::Style>(style | EpdFontFamily::BOLD) : style;
+      wordSizes[out] = size;
+      wordVisibleOffsets[out] = offset;
+      wordBoundaries[out] = boundary;
+      ++out;
+    };
+    // The first token keeps the word's own boundary; every token after it is glued to the one before. A token of a ruby
+    // base after the first belongs to the base's group. Every token keeps the word's emphasis mark and combine request.
+    TokenBoundary::Boundary glued = TokenBoundary::withWordMarks(TokenBoundary::Boundary{true, false}, boundary);
+    if (TokenBoundary::rubyRole(boundary) != TokenBoundary::RubyRole::None) {
+      glued = TokenBoundary::withRubyRole(glued, TokenBoundary::RubyRole::Follower);
     }
-
-    // Complex-script words never take a focus split: each half would shape on its own.
-    // Ported from crosspoint-reader PR #3787 ("feat: add Indic language support without HarfBuzz", SSafayet /
-    // @SSafayet).
-    if ((ScriptBytes::mayHoldIndic(scriptBytes_) && indic::containsIndic(source.c_str())) ||
-        (ScriptBytes::mayHoldArabic(scriptBytes_) && arabic::holdsArabic(source.c_str(), source.size())) ||
-        (ScriptBytes::mayHoldMyanmar(scriptBytes_) && myanmar::holdsMyanmar(source.c_str(), source.size()))) {
-      transformedSuffix.push_back(std::move(source));
-      transformedSuffixStyles.push_back(originalStyle);
-      transformedSuffixBoundaries.push_back(originalBoundary);
-      transformedSuffixSizes.push_back(originalSize);
-      transformedSuffixOffsets.push_back(originalOffset);
-      continue;
+    // A token after the first is a piece of the parser's token, which the first counts (TokenBoundary::parserTokens).
+    glued.splitPart = true;
+    const size_t before = out;
+    if (!whole) {
+      forEachBionicPiece(source, [&](const size_t start, const size_t end, const bool bold) {
+        put(source.substr(start, end - start), bold);
+        boundary = glued;
+      });
     }
-
-    const auto spans = tokenizeBionicWord(source);
-    if (spans.empty()) {
-      continue;
-    }
-
-    // The first span keeps the word's own boundary; every span after it is glued to the one before.
-    // A span of a ruby base after the first belongs to the base's group.
-    // Every span keeps the word's emphasis mark and combine request.
-    TokenBoundary::Boundary kGlued =
-        TokenBoundary::withWordMarks(TokenBoundary::Boundary{true, false}, originalBoundary);
-    if (TokenBoundary::rubyRole(originalBoundary) != TokenBoundary::RubyRole::None) {
-      kGlued = TokenBoundary::withRubyRole(kGlued, TokenBoundary::RubyRole::Follower);
-    }
-    // A span after the first is a piece of the parser's token, which the first counts (TokenBoundary::parserTokens).
-    kGlued.splitPart = true;
-    TokenBoundary::Boundary boundary = originalBoundary;
-    for (size_t spanIndex = 0; spanIndex < spans.size(); ++spanIndex) {
-      const TokenSpan span = spans[spanIndex];
-      const size_t spanLength = span.end - span.start;
-      std::string token = source.substr(span.start, spanLength);
-
-      if (span.isWord) {
-        const unsigned char* ptr = reinterpret_cast<const unsigned char*>(token.c_str());
-        int codepointCount = 0;
-        while (utf8NextCodepoint(&ptr)) {
-          codepointCount++;
-        }
-
-        if (codepointCount >= kBionicReadingMinCodepoints) {
-          const int boldPrefixCount = computeBionicBoldPrefixCount(codepointCount);
-          ptr = reinterpret_cast<const unsigned char*>(token.c_str());
-          const unsigned char* prefixEnd = ptr;
-          for (int j = 0; j < boldPrefixCount && *prefixEnd; ++j) {
-            utf8NextCodepoint(&prefixEnd);
-          }
-          const size_t prefixByteCount =
-              static_cast<size_t>(prefixEnd - reinterpret_cast<const unsigned char*>(token.c_str()));
-          if (prefixByteCount < token.size()) {
-            std::string suffix(reinterpret_cast<const char*>(prefixEnd), token.size() - prefixByteCount);
-            token.resize(prefixByteCount);
-            const auto boldStyle = static_cast<EpdFontFamily::Style>(originalStyle | EpdFontFamily::BOLD);
-            transformedSuffix.push_back(std::move(token));
-            transformedSuffixStyles.push_back(boldStyle);
-            transformedSuffixBoundaries.push_back(boundary);
-            transformedSuffixSizes.push_back(originalSize);
-            transformedSuffixOffsets.push_back(originalOffset);
-
-            transformedSuffix.push_back(std::move(suffix));
-            transformedSuffixStyles.push_back(originalStyle);
-            transformedSuffixBoundaries.push_back(kGlued);
-            transformedSuffixSizes.push_back(originalSize);
-            transformedSuffixOffsets.push_back(originalOffset);
-            boundary = kGlued;
-            continue;
-          }
-        }
-      }
-
-      transformedSuffix.push_back(std::move(token));
-      transformedSuffixStyles.push_back(originalStyle);
-      transformedSuffixBoundaries.push_back(boundary);
-      transformedSuffixSizes.push_back(originalSize);
-      transformedSuffixOffsets.push_back(originalOffset);
-      boundary = kGlued;
-    }
+    if (out == before) put(std::move(source), false);
   }
-
-  // Replace the (now move-emptied) suffix with the transformed version.
-  words.resize(suffixStart);
-  wordStyles.resize(suffixStart);
-  wordBoundaries.resize(suffixStart);
-  wordSizes.resize(suffixStart);
-  wordVisibleOffsets.resize(suffixStart);
-  words.insert(words.end(), std::make_move_iterator(transformedSuffix.begin()),
-               std::make_move_iterator(transformedSuffix.end()));
-  wordStyles.insert(wordStyles.end(), transformedSuffixStyles.begin(), transformedSuffixStyles.end());
-  wordBoundaries.insert(wordBoundaries.end(), transformedSuffixBoundaries.begin(), transformedSuffixBoundaries.end());
-  wordSizes.insert(wordSizes.end(), transformedSuffixSizes.begin(), transformedSuffixSizes.end());
-  wordVisibleOffsets.insert(wordVisibleOffsets.end(), transformedSuffixOffsets.begin(), transformedSuffixOffsets.end());
-  bionicTransformedUpTo_ = words.size();
+  bionicTransformedUpTo_ = total;
 }
 
 // Builds break indices while opportunistically splitting the word that would overflow the current line.

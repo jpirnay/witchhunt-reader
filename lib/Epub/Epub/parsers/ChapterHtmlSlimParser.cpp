@@ -158,8 +158,8 @@ static_assert(heap_growth::kShapedFreeFloor > EHP_TEXT_LAYOUT_HARD_MIN_FREE_HEAP
 // line's TextBlock bytes came from the heap too; keeping it for arena builds aborted Strange
 // Pictures' Chapter 3 at page 146 with 3,956 B contiguous and 14 KB free (device run 10), and
 // the released rebuild that followed is what fragments the heap for the rest of the session.
-// Bionic reading doubles the word count of the layout scratch and builds a transformed copy of
-// the block's tail (up to 2 * 97 entries), so it keeps a higher floor.
+// Bionic reading makes two tokens of most words, more of one with punctuation inside, so it keeps a
+// higher floor: room for 2 * 97 entries. More than that asks first (applyBionicReadingTransform).
 #ifndef EHP_TEXT_LAYOUT_HARD_MIN_MAX_ALLOC_ARENA
 #define EHP_TEXT_LAYOUT_HARD_MIN_MAX_ALLOC_ARENA (3584)
 #endif
@@ -3707,6 +3707,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     // second ask is for that one cell: in the capacity the emptied list kept when it had any, else a fresh block, and a
     // refusal of that stops the build with its pages kept.
     if (!self->reserveRowCell(row)) {
+      self->tableRowDegradedAny_ = true;  // for want of heap, as in commitPendingRow
       self->degradeRow("no heap for the row");
       if (!self->reserveRowCell(row)) {
         self->currentTableCell = nullptr;
@@ -6703,6 +6704,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   {
     const auto rowsNeeded = [&] { return size_t{1} + ((repeatHeaderHere && t.packer.rows.empty()) ? 1 : 0); };
     if (!reservePackerRows(t.packer, rowsNeeded())) {
+      if (!t.packer.rows.empty()) tableRowDegradedAny_ = true;  // the table is cut in two here for want of heap
       flushFragmentBeforeRow();
       t.openFragment();
       if (!currentPage || streamFailed || !reservePackerRows(t.packer, rowsNeeded())) {
@@ -6754,6 +6756,8 @@ void ChapterHtmlSlimParser::commitPendingRow() {
       if (header) {
         t.repeatHeader = std::move(header);
         t.repeatHeaderHeight = lr.height;
+      } else {
+        tableRowDegradedAny_ = true;  // for want of heap the table goes on without its header on later pages
       }
     }
   }
@@ -7670,6 +7674,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   if (cellsRefused) {
     LOG_DBG("EHP", "No heap for a row's %u laid-out cells - falling back to paragraphs",
             static_cast<unsigned>(columnCount));
+    tableRowDegradedAny_ = true;  // for want of heap, as in commitPendingRow; so are the three below
     return false;
   }
   // The table's first grid row reserves the shared line scratch; later rows find it in place. A refusal sends the row
@@ -7691,6 +7696,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   if (scratchRefused) {
     LOG_DBG("EHP", "No heap for the cell line scratch (%u B) — falling back to paragraphs",
             static_cast<unsigned>(MAX_CELL_LINES * sizeof(std::unique_ptr<TextBlock>)));
+    tableRowDegradedAny_ = true;
     return false;
   }
   struct ScratchGuard {
@@ -7736,7 +7742,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       bufCell.text->setBeforeLineHook(nullptr);
       bufCell.text->setGridCell(true);
       resolveBackupFont(*bufCell.text);
-      bufCell.text->layoutAndExtractLines(
+      const bool laidOut = bufCell.text->layoutAndExtractLines(
           renderer, fontId, renderInnerWidth,
           [&sink](std::unique_ptr<TextBlock> tb, bool, bool) {
             ++sink.produced;
@@ -7749,6 +7755,10 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
             return ParsedText::LineProcessResult::Accepted;
           },
           /*includeLastLine=*/true, /*blockStartY=*/0, /*lineHeight=*/0, /*preserveSource=*/true);
+      if (!laidOut) {
+        tableRowDegradedAny_ = true;
+        return false;
+      }
       // A cell that lays out to more lines than the grid can carry used to be TRUNCATED here --
       // silently, with no log and no fallback, so the tail of the cell was simply deleted from
       // the book. Measured on alice-illustrated: 189 words lost from one cell. Fall back to
@@ -7780,6 +7790,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
         if (refused) {
           LOG_DBG("EHP", "No heap for a cell's %u lines — falling back to paragraphs",
                   static_cast<unsigned>(cellLineScratch_.size()));
+          tableRowDegradedAny_ = true;
           return false;
         }
         for (auto& line : cellLineScratch_) cell.lines.push_back(std::move(line));
