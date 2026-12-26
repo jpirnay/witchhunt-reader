@@ -3,6 +3,9 @@
 #include <FreeInkApp.h>
 
 #include <algorithm>
+#include <cstring>
+#include <initializer_list>
+#include <string>
 
 // One dialog, themed once, for every screen that asks a yes/no question -- or a question with a
 // third answer between those two.
@@ -46,6 +49,34 @@ inline int answerWidth(const freeink::ui::DrawTarget& target, const freeink::ui:
                        const char* label) {
   const freeink::ui::Insets inset = freeink::ui::ButtonProps{}.padding;
   return target.measureText(props.buttonText.font, label, props.buttonText).width + inset.left + inset.right;
+}
+
+// The width of the widest word of `text`, which no line may break.
+inline int widestWord(const freeink::ui::DrawTarget& target, const char* text, const freeink::ui::TextStyle& style) {
+  int widest = 0;
+  std::string word;
+  while (text && *text) {
+    const size_t length = strcspn(text, " \n");
+    word.assign(text, length);
+    widest = std::max<int>(widest, target.measureText(style.font, word.c_str(), style).width);
+    text += length;
+    text += strspn(text, " \n");
+  }
+  return widest;
+}
+
+// Takes the first of `fonts`, the largest first, that has every word of `text` in `width`. Where none has, as for a
+// long file name, the text keeps its own.
+inline void fitWords(const freeink::ui::DrawTarget& target, const char* text, freeink::ui::TextStyle& style,
+                     const int width, const std::initializer_list<freeink::ui::FontId> fonts) {
+  if (widestWord(target, text, style) <= width) return;
+  for (const freeink::ui::FontId font : fonts) {
+    freeink::ui::TextStyle smaller = style;
+    smaller.font = font;
+    if (widestWord(target, text, smaller) > width) continue;
+    style = smaller;
+    return;
+  }
 }
 
 // Cancel left, accept right (stacked: Cancel above), fixed, and the alternate between them. The hint strip's order DOES
@@ -151,9 +182,21 @@ void draw(ScreenT& screen, const Spec& spec) {
   // panel, and translated labels ("Réinitialiser les infos") do not fit in that. Two are stacked
   // where half a panel is too little: "Bestätigen" on the Murphy, "Standby-Bild setzen" on an X4.
   // The panel is as wide as Screen::dialog()'s default; a stacked answer longer than that widens it,
-  // and one longer than the screen goes down to the caption's size.
+  // and one longer than the screen goes down to the caption's size. So does a text's widest word:
+  // lines end at spaces only, and a word with no room was broken anywhere, "Silbentrennun" / "g".
   const fui::Rect safe = screen.frame().safeRect();
   int width = safe.width * 4 / 5;
+  constexpr fui::Insets TIGHT{6, 6, 6, 6};
+  const int word = std::max({widestWord(screen.target(), props.title, props.titleText),
+                             widestWord(screen.target(), props.headline, props.headlineText),
+                             widestWord(screen.target(), props.message, props.messageText)});
+  if (word + sides() > width) {
+    if (word + sides() > area.width) props.padding = TIGHT;
+    width = std::min<int>(area.width, word + sides());
+    fitWords(screen.target(), props.headline, props.headlineText, width - sides(),
+             {props.messageText.font, props.titleText.font});
+    fitWords(screen.target(), props.message, props.messageText, width - sides(), {props.titleText.font});
+  }
   props.verticalOptions = optionCount > 2 || !fitOneRow(width);
   if (props.verticalOptions && answer + sides() > area.width) {
     props.buttonText.font = props.titleText.font;
@@ -169,11 +212,14 @@ void draw(ScreenT& screen, const Spec& spec) {
   // one ending in an ellipsis.
   if (tooTall(width)) {
     width = area.width;
-    props.padding = fui::Insets{6, 6, 6, 6};
+    props.padding = TIGHT;
     props.verticalOptions = !toOneRow(width);
   }
-  if (tooTall(width)) props.headlineText.font = props.messageText.font;
-  if (tooTall(width)) props.messageText.font = props.titleText.font;
+  const auto goDownTo = [&](fui::TextStyle& style, const fui::FontId font) {
+    if (screen.target().lineHeight(font) < screen.target().lineHeight(style.font)) style.font = font;
+  };
+  if (tooTall(width)) goDownTo(props.headlineText, props.messageText.font);
+  if (tooTall(width)) goDownTo(props.messageText, props.titleText.font);
   if (tooTall(width) && props.verticalOptions) {
     const fui::FontId font = props.buttonText.font;
     props.buttonText.font = props.titleText.font;
@@ -187,7 +233,7 @@ void draw(ScreenT& screen, const Spec& spec) {
     if (props.verticalOptions) lowest = std::max(lowest, props.buttonHeight - props.gap);
     props.buttonHeight = std::min(props.buttonHeight, static_cast<int16_t>(lowest));
   }
-  if (tooTall(width)) props.headlineText.font = props.titleText.font;
+  if (tooTall(width)) goDownTo(props.headlineText, props.titleText.font);
   while (props.message && props.messageText.maxLines > 1 && tooTall(width)) --props.messageText.maxLines;
   while (props.headline && props.headlineText.maxLines > 1 && tooTall(width)) --props.headlineText.maxLines;
   while (props.title && props.titleText.maxLines > 1 && tooTall(width)) --props.titleText.maxLines;

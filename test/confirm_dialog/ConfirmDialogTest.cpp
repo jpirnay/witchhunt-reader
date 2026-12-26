@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -177,6 +178,18 @@ ConfirmDialog::Spec ask(const char* headline, const char* message, const char* c
   return spec;
 }
 
+// The first word of `text` that no line has whole. A question breaks at its spaces only: the device ends a line whose
+// one word is too long in an ellipsis, or breaks it anywhere.
+std::string brokenWord(const Drawn& drawn, const std::string& text) {
+  std::string lines = " ";
+  for (const std::string& line : drawn.lines) lines += line + " ";
+  std::istringstream words(text);
+  for (std::string word; words >> word;) {
+    if (lines.find(" " + word + " ") == std::string::npos) return word;
+  }
+  return "";
+}
+
 std::string withoutSpaces(std::string text) {
   text.erase(std::remove(text.begin(), text.end(), ' '), text.end());
   return text;
@@ -281,6 +294,7 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
                            joined.find(withoutSpaces(headline)) != std::string::npos &&
                            joined.find(withoutSpaces(message)) != std::string::npos;
         EXPECT_TRUE(whole) << drawn.all();
+        EXPECT_EQ(brokenWord(drawn, title + " " + headline + " " + message), "") << drawn.all();
         EXPECT_TRUE(drawn.inside(board.room())) << drawn.all();
         EXPECT_FALSE(drawn.answersOverlap()) << drawn.all();
         ++measured;
@@ -328,6 +342,7 @@ TEST(ConfirmDialog, AnUpdateWithNotesShowsItsNameItsVersionsAndItsAnswers) {
         EXPECT_NE(joined.find(withoutSpaces(version)), std::string::npos) << drawn.all();
       }
       EXPECT_NE(joined.find(withoutSpaces(title)), std::string::npos) << drawn.all();
+      EXPECT_EQ(brokenWord(drawn, title + " " + name + " " + versions[0] + " " + versions[1]), "") << drawn.all();
       EXPECT_NE(joined.find(withoutSpaces(name)), std::string::npos) << drawn.all();
       EXPECT_TRUE(drawn.shows(cancel) && drawn.shows(accept)) << drawn.all();
       EXPECT_TRUE(drawn.inside(board.room())) << drawn.all();
