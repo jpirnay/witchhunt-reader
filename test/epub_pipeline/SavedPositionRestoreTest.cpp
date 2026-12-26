@@ -937,12 +937,13 @@ TEST(RelayoutKeepsPlace, OnlyAChapterTheHeapCutLeavesTheNumberOfItsPicturesOpen)
     ASSERT_TRUE(reader.section->isTruncatedCache());
     ASSERT_EQ(reader.section->isCutForHeap(), cutForHeap);
     const auto pages = picturePages(reader);
-    // The page a build is at when the heap runs out is gone; markup that ends it leaves that page.
+    // The page a build is at when the heap runs out is gone; markup that ends it leaves that page, and the word before
+    // the error on one more.
     ASSERT_EQ(pages.size(), cutForHeap ? 3u : 4u);
     reader.goTo(pages[1]);
     reader.giveUpLayout();
     EXPECT_EQ(reader.target.picture.number, 1);
-    EXPECT_EQ(reader.target.picture.of, cutForHeap ? 0 : 3);
+    EXPECT_EQ(reader.target.picture.of, cutForHeap ? 0 : 4);
   }
 }
 
