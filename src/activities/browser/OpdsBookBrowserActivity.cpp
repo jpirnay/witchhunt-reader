@@ -316,12 +316,9 @@ void OpdsBookBrowserActivity::onEnter() {
         LOG_DBG("OPDS", "Discovery cache hit: %zu nav entries", entryOffsets.size());
         cacheFile.flush();
         cacheFile.close();
+        if (initialSearchReady()) return;  // loop() starts it
         state = BrowserState::BROWSING;
         requestUpdate();
-        if (!initialQuery_.empty() && !searchTemplate.empty()) {
-          performSearch(std::move(initialQuery_));
-          initialQuery_.clear();
-        }
         return;  // WiFi connects lazily on first navigation
       }
       cacheFile.close();
@@ -357,6 +354,13 @@ void OpdsBookBrowserActivity::onExit() {
 
 void OpdsBookBrowserActivity::loop() {
   if (state == BrowserState::WIFI_SELECTION || state == BrowserState::SEARCH_INPUT) {
+    return;
+  }
+
+  if (initialSearchReady()) {
+    // Taken out first: the page of results names a template too, and would start the search anew.
+    const std::string query = std::exchange(initialQuery_, {});
+    performSearch(query);
     return;
   }
 
@@ -886,9 +890,6 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   searchTemplate = parser.getSearchTemplate();
   if (searchTemplate.empty() && !parser.getOsdUrl().empty()) {
     fetchOsdTemplate(UrlUtils::buildUrl(url, parser.getOsdUrl()));
-  } else if (!initialQuery_.empty() && !searchTemplate.empty()) {
-    performSearch(std::move(initialQuery_));
-    initialQuery_.clear();
   }
 
   if (isRootFeed) {
@@ -910,6 +911,8 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     entryOffsets.push_back(cacheFile.position());
     writeEntryToCache(cacheFile, nextEntry);
   }
+
+  if (initialSearchReady()) return;  // loop() starts it: from here it would run inside this page's own fetch
 
   selectorIndex = 0;
   state = entryOffsets.empty() ? BrowserState::ERROR : BrowserState::BROWSING;
@@ -1302,10 +1305,6 @@ void OpdsBookBrowserActivity::fetchOsdTemplate(const std::string& osdUrl) {
     return;
   }
   searchTemplate = UrlUtils::buildUrl(osdUrl, templateUrl);
-  if (!initialQuery_.empty()) {
-    performSearch(std::move(initialQuery_));
-    initialQuery_.clear();
-  }
 }
 
 void OpdsBookBrowserActivity::launchSearch() {
