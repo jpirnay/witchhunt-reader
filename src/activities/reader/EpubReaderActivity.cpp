@@ -4126,7 +4126,8 @@ void EpubReaderActivity::pickNextProfile() {
   if (!epub) return;
   const ReadingProfiles profiles = ReadingProfiles::load();
   if (profiles.all().empty()) {
-    ToggleNotice::showMessage(tr(STR_NO_READING_PROFILES), ToggleNotice::Stays::UntilPress, /*afterFrame=*/false);
+    ToggleNotice::showMessage(profiles.unreadable() ? tr(STR_READING_PROFILES_UNREADABLE) : tr(STR_NO_READING_PROFILES),
+                              ToggleNotice::Stays::UntilPress, /*afterFrame=*/false);
     return;
   }
   const int8_t choice = nextChoice(settings_, profiles);
