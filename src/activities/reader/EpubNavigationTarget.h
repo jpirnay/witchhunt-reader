@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 
+#include "EpubProgressRecord.h"
 #include "PageElementKey.h"
 
 // Encodes pending navigation intent — where to land once the target section is loaded.
@@ -154,6 +155,9 @@ struct EpubNavigationTarget {
     return t;
   }
 
+  // The place progress.bin names.
+  static EpubNavigationTarget makeFromRecord(const EpubProgressRecord& record);
+
   // This Kind::VisibleOffset is the turn off the page at `place`, laid out alone in `shown`. Text next to that page is
   // found by its offset alone; for what is no text the page is read for turnsFrom. Not for a turn back from a page that
   // starts with a picture at offset 0: that one is the chapter's first.
@@ -191,9 +195,12 @@ struct EpubNavigationTarget {
   // places it once the page count is known. Any other number was counted in the build itself, or is the chapter's
   // start.
   [[nodiscard]] bool ofAnotherLayout() const { return kind == Kind::Page && (savedPage || cachedPageCount > 0); }
-  // While the chapter is being laid out, with `builtPages` so far: whether a turn may count from this page. Until the
-  // build has a page of a number of another layout, the reader has seen none and turns from the place, not from a page.
-  [[nodiscard]] bool turnsFromPage(const int builtPages) const { return !ofAnotherLayout() || page < builtPages; }
+  // While the chapter is being laid out, with `builtPages` so far: whether a press of Next or Back turns the page. Only
+  // from a page the reader has seen, or the chapter's start: a place not reached yet has a number of another layout, or
+  // none, and a turn counted from that number drops what the place was saved with.
+  [[nodiscard]] bool turnsDuringBuild(const int builtPages) const {
+    return kind == Kind::Page && !awaitsItsText() && (!ofAnotherLayout() || page <= 0 || page < builtPages);
+  }
 
   // Kind::VisibleOffset: its page in `section`, finished or being laid out. nullopt until a build has come to it.
   [[nodiscard]] std::optional<int> placeIn(const Section& section) const;
@@ -252,8 +259,13 @@ struct EpubNavigationTarget {
     std::optional<uint32_t> text = std::nullopt;
   };
   // The place this target keeps while the chapter is laid out: the page and the count of the layout before, and the
-  // text. A jump to a text (a bookmark, a search hit) has the text alone. nullopt for a target that says neither.
+  // text. A jump to a text (a bookmark, a search hit) has the text alone, one to a share of the chapter that share, as
+  // in the record. nullopt for a target that says none of these.
   [[nodiscard]] std::optional<SyncPlace> placeKept(const int spineIndex) const {
+    if (kind == Kind::Percent) {
+      constexpr int kParts = EpubProgressRecord::kShareParts;
+      return SyncPlace{static_cast<int>(ProgressPpb(spineProgress).partOf(kParts)), kParts};
+    }
     const std::optional<uint32_t> text = textKept(spineIndex);
     const bool counted = cachedPageCount > 0 && cachedSpineIdx == spineIndex;
     if (!counted && !text) return std::nullopt;

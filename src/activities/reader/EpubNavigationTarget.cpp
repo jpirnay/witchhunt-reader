@@ -9,8 +9,6 @@
 #include <cstdlib>
 #include <utility>
 
-#include "EpubProgressRecord.h"
-
 namespace {
 // A page read only to be looked at. Null where the heap has too little: Page::deserialize() cannot be refused its list
 // of elements or a table's rows without a reboot (-fno-exceptions). A page drawn beside a section build put about 10.5
@@ -27,6 +25,16 @@ std::unique_ptr<Page> readPage(Section& section, const int page) {
   return read;
 }
 }  // namespace
+
+EpubNavigationTarget EpubNavigationTarget::makeFromRecord(const EpubProgressRecord& record) {
+  // A share is no page number: a build shows a page target as soon as it has a page of that number. None of the chapter
+  // is its first page, which the build has at once.
+  if (record.pageCount == EpubProgressRecord::kShareParts) {
+    return record.page == 0 ? makePage(0) : makePercent(ProgressPpb::of(record.page, record.pageCount));
+  }
+  return makeSavedPage(record.spineIndex, record.page, record.pageCount, record.paragraph.value_or(0),
+                       record.visibleOffset.value_or(kNoOffset));
+}
 
 void EpubNavigationTarget::turnOff(Section& shown, const PagePreview& place, const bool startsWithPicture,
                                    const bool forward) {
@@ -134,8 +142,11 @@ std::optional<EpubNavigationTarget::PlaceToSave> EpubNavigationTarget::placeToSa
       return PlaceToSave{kParts - 1, kParts};
     case Kind::Paragraph:
       return PlaceToSave{fallbackPage, 0, lutIndex};
+    case Kind::ListItem:
+      // The build finds it at its end only, and the record has no place for it: the page estimated for it.
+      return PlaceToSave{fallbackPage, count};
     case Kind::Page: {
-      if (!turnsFromPage(built)) {
+      if (ofAnotherLayout()) {
         return PlaceToSave{page, count,
                            restoreParagraph != 0 ? std::optional<uint16_t>(restoreParagraph) : std::nullopt};
       }
@@ -144,7 +155,6 @@ std::optional<EpubNavigationTarget::PlaceToSave> EpubNavigationTarget::placeToSa
     }
     case Kind::Anchor:
     case Kind::TocIndex:
-    case Kind::ListItem:
     case Kind::VisibleOffset:  // awaitedText()
       break;
   }

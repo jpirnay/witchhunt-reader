@@ -764,9 +764,7 @@ void EpubReaderActivity::onEnter() {
       currentSpineIndex = record->spineIndex;
       // A Page target even when the text is known: it stands while the layout has not moved, and
       // only a rebuilt chapter needs the offset or the paragraph.
-      navTarget = NavigationTarget::makeSavedPage(currentSpineIndex, record->page, record->pageCount,
-                                                  record->paragraph.value_or(0),
-                                                  record->visibleOffset.value_or(NavigationTarget::kNoOffset));
+      navTarget = NavigationTarget::makeFromRecord(*record);
       hadSavedProgress = true;
       LOG_DBG("ERS", "Loaded cache: %d, %d (paragraph %d)", currentSpineIndex, record->page,
               record->paragraph ? *record->paragraph : -1);
@@ -4554,16 +4552,13 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
   if (const auto turned = turnFromPreview(isForwardTurn)) return *turned;
 
   // Background-C in progress: the final page count isn't known yet, so navigate optimistically.
-  // Only an explicit Page target has a meaningful position before completion (other targets are
-  // resolved when the build finishes); for those, swallow the turn. Forward advances the display
+  // Only a page the reader has seen has a meaningful position before completion (turnsDuringBuild; other
+  // targets are resolved when the build finishes); for those, swallow the turn. Forward advances the display
   // cursor (the SectionBuilding pass shows the page once C builds it, or the popup until then);
   // running past the real end is reconciled at completion (clamp / cross to the next spine). Back
   // past page 0 leaves the chapter, aborting the in-flight build via ~Section.
   if (section->hasActiveBuild()) {
-    if (navTarget.kind != NavigationTarget::Kind::Page) {
-      return false;
-    }
-    const bool fromPage = navTarget.turnsFromPage(section->activeBuildPageCount());
+    if (!navTarget.turnsDuringBuild(section->activeBuildPageCount())) return false;
     if (isForwardTurn) {
       section->currentPage++;
     } else if (section->currentPage > 0) {
@@ -4580,9 +4575,7 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
     // #75). pageCount 0 = "unknown until completion" — the loader skips rescaling for it and the
     // first post-build render overwrites with the real count. Skipped when the back-cross branch
     // reset the section (position resolves when the previous spine loads).
-    if (section && !fromPage) {
-      navTarget.page = section->currentPage;  // still a number of the layout it was saved in
-    } else if (section) {
+    if (section) {
       // Mid-build turns are exactly the case the anchor was losing: a build that then falls
       // back to the released path restarts this chapter from navTarget.
       anchorNavTargetToCurrentPage();
