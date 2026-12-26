@@ -1976,6 +1976,12 @@ bool ChapterHtmlSlimParser::lookupVisibleOffsetInActiveBuild(const uint32_t offs
   return false;
 }
 
+bool ChapterHtmlSlimParser::lookupPageStartInActiveBuild(const uint16_t page, uint32_t& offset) const {
+  if (page >= paragraphLutPerPage.size() - pageStartsAwaitingElement_) return false;
+  offset = paragraphLutPerPage[page].visibleTextOffset;
+  return true;
+}
+
 // Emit the current page, keeping paragraphLutPerPage and completedPageCount in lockstep.
 // Callers must ensure currentPage is non-null and carries content; the helper resets
 // currentPage to a fresh Page and zeroes currentPageNextY so the caller can keep building.

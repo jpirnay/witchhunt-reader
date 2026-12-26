@@ -1201,8 +1201,8 @@ class EpubReaderActivity final : public Activity {
   // What a restart to the reader must save first, since it skips onExit: the position, when it is authoritative (else
   // a page save still owed), and the link back stack.
   void saveStateForRestart();
-  // A layout change mid-session (a per-book override, the memory ladder's fewer families): the section goes, and
-  // the next render builds it again at the text on screen.
+  // A layout change mid-session (a per-book override, the orientation, a status bar of another height, the memory
+  // ladder's fewer families): the section goes, and the next render builds it again at the text on screen.
   void resetSectionKeepingPosition();
   void saveProgress(int spineIndex, int currentPage, int pageCount,
                     std::optional<uint16_t> paragraphIndex = std::nullopt,

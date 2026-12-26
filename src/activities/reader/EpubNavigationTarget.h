@@ -151,6 +151,12 @@ struct EpubNavigationTarget {
     return t;
   }
 
+  // This target once the chapter in `shown`, finished or still being laid out, is given up for another layout of it
+  // (an orientation, a font, a status bar of another height): the place the reader is at. `textOffset` is where that
+  // is in the text (EpubReaderActivity::readingOffset), if known.
+  [[nodiscard]] EpubNavigationTarget acrossRelayout(const Section& shown, int spineIndex,
+                                                    std::optional<uint32_t> textOffset) const;
+
   // The text a target waits for while its chapter is being laid out, with the page that text was on last: what
   // progress.bin says of a book left meanwhile. The page is of the layout given up, and the next open would go by its
   // number in the new one. nullopt for any other target, one that still awaitsItsText() included: it came from such a

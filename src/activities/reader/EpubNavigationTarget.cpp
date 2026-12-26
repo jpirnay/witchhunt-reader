@@ -151,3 +151,29 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
     sec.currentPage = sec.pageCount - 1;
   }
 }
+
+EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, const int spineIndex,
+                                                          const std::optional<uint32_t> textOffset) const {
+  const bool building = shown.hasActiveBuild();
+  const bool savedElsewhere = awaitsItsText() || (cachedPageCount > 0 && cachedSpineIdx == spineIndex);
+  EpubNavigationTarget t = *this;
+  if (building && (kind != Kind::Page || savedElsewhere)) {
+    // The build has not reached what it was started for, or the page is one saved in a finished layout and not turned
+    // from since: the next layout goes by the same. The page shown meanwhile has a number from the layout given up.
+    LOG_DBG("ERS", "Keeping the target the build was waiting for across a relayout (page %d shown)", shown.currentPage);
+  } else if (textOffset) {
+    // The text, which outlives the layout.
+    t = makeVisibleOffset(*textOffset, shown.currentPage);
+  } else if (const auto paragraph =
+                 building ? std::nullopt : shown.getParagraphIndexForPage(static_cast<uint16_t>(shown.currentPage))) {
+    // For a cache too old to have the text: it lands where the paragraph starts, and a Calibre book has none.
+    t = makeParagraph(*paragraph, shown.currentPage);
+  } else {
+    // During a build, a page turned to that it has not laid out yet.
+    t = makePage(shown.currentPage);
+  }
+  // A build's pageCount is the number of pages so far. Taken for the chapter's, it scales the page far ahead.
+  if (!building) t.cachedPageCount = shown.pageCount;
+  t.cachedSpineIdx = spineIndex;
+  return t;
+}

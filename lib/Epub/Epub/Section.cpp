@@ -3063,6 +3063,13 @@ std::optional<uint16_t> Section::activeBuildPageForVisibleOffset(const uint32_t 
   return page;
 }
 
+std::optional<uint32_t> Section::activeBuildVisibleOffsetForPage(const uint16_t page) const {
+  if (!buildState_ || !buildState_->visitor) return std::nullopt;
+  uint32_t offset = 0;
+  if (!buildState_->visitor->lookupPageStartInActiveBuild(page, offset)) return std::nullopt;
+  return offset;
+}
+
 std::optional<uint16_t> Section::activeBuildPageForTocIndex(const int tocIndex) {
   if (!buildState_ || tocIndex < 0 || tocIndex >= epub->getTocItemsCount()) return std::nullopt;
   const auto entry = epub->getTocItem(tocIndex);

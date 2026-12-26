@@ -1907,6 +1907,8 @@ class ChapterHtmlSlimParser final : public Print {
   }
   // The page `offset` falls on, once a later page starts past it: until then a page still to come may hold it.
   bool lookupVisibleOffsetInActiveBuild(uint32_t offset, uint16_t& page) const;
+  // The other way round: where `page` starts. False for a page not laid out yet, or still without its first element.
+  bool lookupPageStartInActiveBuild(uint16_t page, uint32_t& offset) const;
   const ParagraphLut& getParagraphLutPerPage() const { return paragraphLutPerPage; }
 
   // Supplies printed-page labels from NCX <pageList> for this chapter. `anchors` maps
