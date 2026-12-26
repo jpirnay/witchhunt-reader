@@ -214,7 +214,7 @@ void SystemInformationActivity::render(RenderLock&&) {
   // Two-column layout with interleaved section headers (drawn via the theme's
   // subheader so the full-width underline is consistent with the rest of the
   // UI). Data rows use a bold label on the left and the value at the column
-  // midpoint.
+  // midpoint, or below the label where one of the two is too long for that.
   //
   // The rows are laid out as one continuous flow that breaks onto a new page
   // whenever the next section would run past the bottom, so the page count
@@ -239,26 +239,22 @@ void SystemInformationActivity::render(RenderLock&&) {
     }
   };
   // `rows` keeps a section's header together with its rows; a section taller
-  // than a page still breaks row by row in drawRow.
+  // than a page still breaks row by row in drawRow. A single row may take two
+  // lines, its value below its label.
   auto drawSection = [&](const char* title, int rows) {
-    breakIfShort(subHeaderHeight + 2 + rows * rowStep);
+    breakIfShort(subHeaderHeight + 2 + std::max(rows, 2) * rowStep);
     if (layoutPage == page_) {
       GUI.drawSubHeader(renderer, Rect{contentRect.x, y, contentRect.width, subHeaderHeight}, title);
     }
     y += subHeaderHeight + 2;
   };
   auto drawRow = [&](const char* label, const std::string& value) {
-    breakIfShort(rowStep);
-    if (layoutPage == page_) {
-      const int labelWidth = valueX - leftX - 4;
-      const int valueWidth = contentRect.x + contentRect.width - valueX;
-      renderer.drawText(UI_10_FONT_ID, leftX, y,
-                        renderer.truncatedText(UI_10_FONT_ID, label, labelWidth, EpdFontFamily::BOLD).c_str(), true,
-                        EpdFontFamily::BOLD);
-      renderer.drawText(UI_10_FONT_ID, valueX, y,
-                        renderer.truncatedText(UI_10_FONT_ID, value.c_str(), valueWidth).c_str());
-    }
-    y += rowStep;
+    const int rightX = contentRect.x + contentRect.width - metrics.contentSidePadding;
+    const Rect area{leftX, pageTop, rightX - leftX, pageBottom - pageTop};
+    const BodyText::Row row = GUI.fitBodyRow(renderer, area, valueX, label, value.c_str());
+    breakIfShort(row.height + 2);
+    if (layoutPage == page_) GUI.drawBodyRow(renderer, area, valueX, y, row);
+    y += row.height + 2;
   };
 
   if (!status_.has_value()) {

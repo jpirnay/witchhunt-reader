@@ -23,6 +23,7 @@
 #include "components/themes/CardTextFit.h"
 #include "components/themes/HeaderLayout.h"
 #include "components/themes/ListTouchBand.h"
+#include "components/themes/PopupLayout.h"
 #include "components/themes/TapTargets.h"
 #include "fontIds.h"
 
@@ -231,6 +232,61 @@ BaseTheme::FittedMessage BaseTheme::fitMessage(const GfxRenderer& renderer, cons
   const int width = std::max(1, maxWidth);
   const int fitted = renderer.getTextWidth(fontId, text, style) <= width ? fontId : smallerFontId;
   return {fitted, renderer.wrappedText(fitted, text, width, maxLines, style)};
+}
+
+namespace {
+
+EpdFontFamily::Style fontStyle(const bool bold) { return bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR; }
+
+// The column a body text takes in `area`, inside the margins a screen keeps its texts to. A centred one stands in the
+// middle of the screen, as drawCenteredText() has it, and is clear of a hint column on both sides then.
+Rect textColumn(const GfxRenderer& renderer, const Rect& area, const bool centered) {
+  const int margin = UITheme::getInstance().getMetrics().contentSidePadding;
+  int left = area.x;
+  int right = renderer.getScreenWidth() - area.x - area.width;
+  if (centered) left = right = std::max(left, right);
+  return Rect{left + margin, area.y, std::max(1, renderer.getScreenWidth() - left - right - margin * 2), area.height};
+}
+
+}  // namespace
+
+BodyText::Fitted BaseTheme::fitBodyText(const GfxRenderer& renderer, const Rect& area, const char* text,
+                                        const int height, const BodyText::Style& style) {
+  const int width = textColumn(renderer, area, style.centered).width;
+  return BodyText::fit(renderer, text, style.fontId, fontStyle(style.bold), width, height);
+}
+
+int BaseTheme::drawFittedText(const GfxRenderer& renderer, const Rect& area, const int y, const BodyText::Fitted& text,
+                              const BodyText::Style& style) {
+  const Rect column = textColumn(renderer, area, style.centered);
+  return BodyText::draw(renderer, text, fontStyle(style.bold), style.centered, column.x, column.width, y);
+}
+
+int BaseTheme::drawBodyText(const GfxRenderer& renderer, const Rect& area, const int y, const char* text,
+                            const BodyText::Style& style) {
+  return drawFittedText(renderer, area, y, fitBodyText(renderer, area, text, area.y + area.height - y, style), style);
+}
+
+void BaseTheme::drawOverlayTitle(const GfxRenderer& renderer, const Rect& content, const char* title) {
+  // As wide as the theme header (UITheme::getHeaderRect): the side boxes sit below it.
+  const Rect wide = UITheme::getContentRect(renderer, /*hasBottomHints=*/true, /*hasSideHints=*/false);
+  const BodyText::Fitted fitted = BodyText::fitTitle(renderer, title, UI_12_FONT_ID, EpdFontFamily::BOLD, wide.width);
+  // Two lines grow up into the space above the title; the body starts right below it.
+  const int titleY = HeaderLayout::overlayTitleY(content);
+  const int bottom = HeaderLayout::overlayTitleBottom(content, renderer.getLineHeight(UI_12_FONT_ID));
+  BodyText::draw(renderer, fitted, EpdFontFamily::BOLD, /*centered=*/true, wide.x, wide.width,
+                 std::min(titleY, bottom - BodyText::heightOf(renderer, fitted)));
+}
+
+BodyText::Row BaseTheme::fitBodyRow(const GfxRenderer& renderer, const Rect& area, const int valueX, const char* label,
+                                    const char* value) {
+  return BodyText::fitRow(renderer, label, value, UI_10_FONT_ID, EpdFontFamily::BOLD, EpdFontFamily::REGULAR,
+                          valueX - area.x, area.width);
+}
+
+void BaseTheme::drawBodyRow(const GfxRenderer& renderer, const Rect& area, const int valueX, const int y,
+                            const BodyText::Row& row) {
+  BodyText::drawRow(renderer, row, EpdFontFamily::BOLD, EpdFontFamily::REGULAR, area.x, valueX, y);
 }
 
 BaseTheme::CoverThumb BaseTheme::withCoverThumb(const std::string& thumbPath,
@@ -647,19 +703,20 @@ void BaseTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
 
   if (title) {
     int padding = rect.width - batteryX + BaseMetrics::values.batteryWidth;
-    auto truncatedTitle = renderer.truncatedText(UI_12_FONT_ID, title,
-                                                 rect.width - padding * 2 - BaseMetrics::values.contentSidePadding * 2,
-                                                 EpdFontFamily::BOLD);
+    const BodyText::Fitted fitted =
+        BodyText::fitLine(renderer, title, UI_12_FONT_ID, EpdFontFamily::BOLD,
+                          rect.width - padding * 2 - BaseMetrics::values.contentSidePadding * 2);
+    const int titleWidth =
+        fitted.lines.empty() ? 0
+                             : renderer.getTextWidth(fitted.fontId, fitted.lines.front().c_str(), EpdFontFamily::BOLD);
+    int titleX = (renderer.getScreenWidth() - titleWidth) / 2;  // as drawCenteredText() has it
     if (PanelMetrics::COMPACT) {
       // Centred where it fits, but a narrow panel has the battery text in the title's way.
-      const int titleWidth = renderer.getTextWidth(UI_12_FONT_ID, truncatedTitle.c_str(), EpdFontFamily::BOLD);
       const int centredX = rect.x + (rect.width - titleWidth) / 2;
       const int clearOfBattery = rect.x + rect.width - maxBatteryWidth - titleWidth;
-      renderer.drawText(UI_12_FONT_ID, std::max(rect.x, std::min(centredX, clearOfBattery)), status.y,
-                        truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
-    } else {
-      renderer.drawCenteredText(UI_12_FONT_ID, status.y, truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
+      titleX = std::max(rect.x, std::min(centredX, clearOfBattery));
     }
+    BodyText::drawLine(renderer, fitted, UI_12_FONT_ID, EpdFontFamily::BOLD, titleX, status.y);
   }
 
   // The band has no room for a second line, so the subtitle goes in the line kept for it at the foot
@@ -695,9 +752,9 @@ void BaseTheme::drawSubHeader(const GfxRenderer& renderer, Rect rect, const char
   }
 
   if (labelWidth > 0) {
-    auto truncatedLabel = renderer.truncatedText(UI_12_FONT_ID, label, labelWidth, EpdFontFamily::REGULAR);
-    renderer.drawText(UI_12_FONT_ID, rect.x + BaseMetrics::values.contentSidePadding, rect.y, truncatedLabel.c_str(),
-                      true, EpdFontFamily::REGULAR);
+    const auto fitted = BodyText::fitLine(renderer, label, UI_12_FONT_ID, EpdFontFamily::REGULAR, labelWidth);
+    BodyText::drawLine(renderer, fitted, UI_12_FONT_ID, EpdFontFamily::REGULAR,
+                       rect.x + BaseMetrics::values.contentSidePadding, rect.y);
   }
 }
 
@@ -1121,39 +1178,17 @@ Rect BaseTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   // Re-seed the write buffer from the frame on screen so the box overlays current content, not the
   // stale two-refreshes-ago frame left by the last buffer swap. Compose-then-popup callers skip this.
   if (overlayDisplayedFrame) overlayOnDisplayedFrame(renderer, "Popup");
-  constexpr int margin = 15;
-  constexpr int y = 60;
-  int textWidth = 0;
-  const std::vector<std::string> lines =
-      popupLines(renderer, message, renderer.getScreenWidth() - (margin + 2) * 2, /*bold=*/true, textWidth);
-  const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
-  const int w = textWidth + margin * 2;
-  const int h = lineHeight * static_cast<int>(lines.size()) + margin * 2;
-  const int x = (renderer.getScreenWidth() - w) / 2;
+  constexpr PopupLayout::Look look = PopupLayout::CLASSIC;
+  const PopupLayout::Box box = PopupLayout::layOut(renderer, message, look, EpdFontFamily::BOLD);
 
-  renderer.fillRect(x - 2, y - 2, w + 4, h + 4, true);  // frame thickness 2
-  renderer.fillRect(x, y, w, h, false);
+  renderer.fillRect(box.x - look.frame, box.y - look.frame, box.width + 2 * look.frame, box.height + 2 * look.frame,
+                    true);
+  renderer.fillRect(box.x, box.y, box.width, box.height, false);
 
-  int textY = y + margin - 2;
-  for (const std::string& line : lines) {
-    const int lineWidth = renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), EpdFontFamily::BOLD);
-    renderer.drawText(UI_12_FONT_ID, x + (w - lineWidth) / 2, textY, line.c_str(), true, EpdFontFamily::BOLD);
-    textY += lineHeight;
-  }
+  BodyText::draw(renderer, box.text, EpdFontFamily::BOLD, /*centered=*/true, box.x, box.width,
+                 box.y + look.marginY - 2);
   shipPopup(renderer, ship);
-  return Rect{x, y, w, h};
-}
-
-std::vector<std::string> BaseTheme::popupLines(const GfxRenderer& renderer, const char* message, const int maxWidth,
-                                               const bool bold, int& widest) {
-  const EpdFontFamily::Style style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-  std::vector<std::string> lines = renderer.wrappedText(UI_12_FONT_ID, message, maxWidth, POPUP_MAX_LINES, style);
-  if (lines.empty()) lines.emplace_back();  // an empty message: the box keeps its one line
-  widest = 0;
-  for (const std::string& line : lines) {
-    widest = std::max(widest, renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), style));
-  }
-  return lines;
+  return Rect{box.x, box.y, box.width, box.height};
 }
 
 // Lucide's "hourglass" on its native 24x24 grid, drawn as STROKES rather than blitted from a
@@ -1413,9 +1448,9 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
 
 void BaseTheme::drawHelpText(const GfxRenderer& renderer, Rect rect, const char* label) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  auto truncatedLabel =
-      renderer.truncatedText(SMALL_FONT_ID, label, rect.width - metrics.contentSidePadding * 2, EpdFontFamily::REGULAR);
-  renderer.drawCenteredText(SMALL_FONT_ID, rect.y, truncatedLabel.c_str());
+  const FittedHintLabel fitted =
+      fitHintLabel(renderer, SMALL_FONT_ID, label, rect.width - metrics.contentSidePadding * 2);
+  renderer.drawCenteredText(fitted.fontId, rect.y, fitted.text.c_str());
 }
 
 void BaseTheme::drawTextField(const GfxRenderer& renderer, Rect rect, const int textWidth, bool cursorMode,

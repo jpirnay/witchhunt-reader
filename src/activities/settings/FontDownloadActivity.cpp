@@ -1049,23 +1049,18 @@ void FontDownloadActivity::drawChrome() {
   const auto lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
   const auto centerY = (pageHeight - lineHeight) / 2;
 
-  // Translated notes and error text can outrun the screen on one line; wrap within the content margins.
-  const int maxTextWidth = pageWidth - metrics.contentSidePadding * 2;
-  auto drawWrappedCentered = [&](int y, const char* text, int maxLines) {
-    for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, text, maxTextWidth, maxLines)) {
-      renderer.drawCenteredText(UI_10_FONT_ID, y, line.c_str());
-      y += lineHeight;
-    }
-  };
+  const Rect content = UITheme::getContentRect(renderer, true, false);
 
   if (state_ == LOADING_MANIFEST) {
-    renderer.drawCenteredText(UI_10_FONT_ID, centerY, tr(STR_LOADING_FONT_LIST));
+    GUI.drawBodyText(renderer, content, centerY, tr(STR_LOADING_FONT_LIST));
   } else if (state_ == DOWNLOADING) {
     // families_ is stashed to SD during downloadFamily(); read the cached
     // name instead of indexing families_.
     std::string statusText = std::string(tr(STR_DOWNLOADING)) + " " + downloadingFamilyName_ + " (" +
                              std::to_string(currentFileIndex_ + 1) + "/" + std::to_string(currentFileTotal_) + ")";
-    renderer.drawCenteredText(UI_10_FONT_ID, centerY - lineHeight, statusText.c_str());
+    // Over the bar, growing upwards.
+    const auto status = GUI.fitBodyText(renderer, content, statusText.c_str(), 3 * lineHeight);
+    GUI.drawFittedText(renderer, content, centerY - BodyText::heightOf(renderer, status), status);
 
     const int percent = fileTotal_ > 0 ? static_cast<int>(uint64_t{fileProgress_} * 100 / fileTotal_) : 0;
 
@@ -1075,20 +1070,20 @@ void FontDownloadActivity::drawChrome() {
         Rect{metrics.contentSidePadding, barY, pageWidth - metrics.contentSidePadding * 2, metrics.progressBarHeight},
         percent, 100);
   } else if (state_ == COMPLETE) {
-    renderer.drawCenteredText(UI_10_FONT_ID, centerY,
-                              completed_ == Completed::Hyphenation ? tr(STR_HYPHENATION_INSTALLED)
-                              : completed_ == Completed::Language  ? tr(STR_LANGUAGE_INSTALLED)
-                              : completed_ == Completed::Update    ? tr(STR_UPDATE_COMPLETE)
-                                                                   : tr(STR_FONT_INSTALLED),
-                              true, EpdFontFamily::BOLD);
+    const int below = GUI.drawBodyText(renderer, content, centerY,
+                                       completed_ == Completed::Hyphenation ? tr(STR_HYPHENATION_INSTALLED)
+                                       : completed_ == Completed::Language  ? tr(STR_LANGUAGE_INSTALLED)
+                                       : completed_ == Completed::Update    ? tr(STR_UPDATE_COMPLETE)
+                                                                            : tr(STR_FONT_INSTALLED),
+                                       {.bold = true});
     if (completeNote_ != nullptr) {
-      drawWrappedCentered(centerY + lineHeight + metrics.verticalSpacing, completeNote_, 2);
+      GUI.drawBodyText(renderer, content, below + metrics.verticalSpacing, completeNote_);
     }
   } else if (state_ == ERROR) {
-    renderer.drawCenteredText(UI_10_FONT_ID, centerY - lineHeight, tr(STR_FONT_INSTALL_FAILED), true,
-                              EpdFontFamily::BOLD);
+    const int below =
+        GUI.drawBodyText(renderer, content, centerY - lineHeight, tr(STR_FONT_INSTALL_FAILED), {.bold = true});
     if (!errorMessage_.empty()) {
-      drawWrappedCentered(centerY + metrics.verticalSpacing, errorMessage_.c_str(), 3);
+      GUI.drawBodyText(renderer, content, below + metrics.verticalSpacing, errorMessage_.c_str());
     }
   }
 }

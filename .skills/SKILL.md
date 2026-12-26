@@ -172,6 +172,8 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
   and bind global actions; route through `onButtonAction()`/`takesButtonAction()`.
 - Rendering goes through `GUI` (UITheme) and its tokens. Do not hardcode fonts, metrics or colours.
   Dark Mode inverts output per screen (`outputPolarity()`).
+- A status, hint or error in a screen's own body goes through `GUI.drawBodyText()` (`BodyText.h`), never a bare
+  `drawCenteredText()` or a wrap loop with a line cap: translations are longer, and the Murphy is 240 px wide.
 - User-facing text uses `tr(STR_*)`. Log lines do not.
 
 ## Code conventions

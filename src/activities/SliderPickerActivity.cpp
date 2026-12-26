@@ -177,8 +177,7 @@ void SliderPickerActivity::loop() {
 void SliderPickerActivity::render(RenderLock&&) {
   renderer.clearScreen();
 
-  renderer.drawCenteredText(UI_12_FONT_ID, HeaderLayout::overlayTitleY(contentArea(renderer)), I18N.get(cfg.titleId),
-                            true, EpdFontFamily::BOLD);
+  GUI.drawOverlayTitle(renderer, contentArea(renderer), I18N.get(cfg.titleId));
 
   std::string valueText;
   if (!cfg.zeroLabel.empty() && value == cfg.minValue) {
@@ -208,7 +207,7 @@ void SliderPickerActivity::render(RenderLock&&) {
   const int knobX = (cfg.reversed ? fillX : fillX + fillWidth) - 2;
   renderer.fillRect(knobX, barY - 4, 4, kBarHeight + 8, true);
 
-  renderer.drawCenteredText(SMALL_FONT_ID, barY + 30, I18N.get(cfg.hintId), true);
+  GUI.drawBodyText(renderer, contentArea(renderer), barY + 30, I18N.get(cfg.hintId), {.fontId = SMALL_FONT_ID});
 
   // The slider runs across the screen, so - / + ride logical Left/Right and move to whichever
   // button pair lies on that axis; the coarse step rides logical Up/Down and is unlabelled.

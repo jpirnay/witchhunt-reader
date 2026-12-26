@@ -21,8 +21,6 @@ audit and left out of that PR.
 - **Dictionary definition:** the headword and the status text collide inside the header band.
   `DictionaryDefinitionActivity::render` trims the status (dictionary name, page) to half the width but
   draws it mid-band beside a centred headword that has no width limit of its own.
-- **Detect Timezone:** its two lines sit 20 px apart (`DetectTimezoneActivity::render`, the success
-  state: the zone and the DST line).
 
 ## Wrong arithmetic
 

@@ -202,31 +202,17 @@ void UsbDriveActivity::render(RenderLock&&) {
     }
   }
 
-  const int x = contentRect.x + metrics.contentSidePadding;
-  const int maxWidth = contentRect.width - 2 * metrics.contentSidePadding;
-  const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
   int y = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing * 3;
-
-  auto drawWrapped = [&](const char* text, int maxLines, EpdFontFamily::Style style) {
-    for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, text, maxWidth, maxLines, style)) {
-      renderer.drawText(UI_10_FONT_ID, x, y, line.c_str(), true, style);
-      y += lineH;
-    }
-  };
-
-  drawWrapped(message, 2, EpdFontFamily::BOLD);
-  if (detail) {
-    y += metrics.verticalSpacing * 2;
-    drawWrapped(detail, 3, EpdFontFamily::REGULAR);
-  }
-  if (secondaryDetail) {
-    y += metrics.verticalSpacing * 2;
-    drawWrapped(secondaryDetail, 3, EpdFontFamily::REGULAR);
+  y = GUI.drawBodyText(renderer, contentRect, y, message, {.bold = true, .centered = false});
+  for (const char* text : {detail, secondaryDetail}) {
+    if (!text) continue;
+    y = GUI.drawBodyText(renderer, contentRect, y + metrics.verticalSpacing * 2, text, {.centered = false});
   }
 
   // Only offer Back when it actually works — see the gate in loop().
   if (state == UsbDriveState::WaitingForHost || startFailed) {
-    TouchExitButton::draw(renderer, mappedInput, x, y + metrics.verticalSpacing * 3, maxWidth);
+    TouchExitButton::draw(renderer, mappedInput, contentRect.x + metrics.contentSidePadding,
+                          y + metrics.verticalSpacing * 3, contentRect.width - 2 * metrics.contentSidePadding);
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else {
