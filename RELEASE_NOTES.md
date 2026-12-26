@@ -110,8 +110,15 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Three causes of restarts while a chapter is laid out** are gone (#1322, #1325). With little memory left, splitting a
   word at the end of a line, Bionic Reading and the cells of a table took more without asking whether there was any. A
   table that had to be shown as paragraphs for want of memory gets another try at a later opening.
-- **A page with only a picture stays on the screen** when you change the font or turn the reader. It went to the text
-  after the picture.
+- **A page with only a picture stays on the screen** when you change the font or turn the reader, and when you open the
+  book again after such a change (#1375). It went to the text after the picture. A bookmark set on a picture stays on it
+  too (#1382); one from before the update does so once you set it again.
+- **Your place is right after a change of the text size** (#1374), also when you switch the reader off at once. Until the
+  chapter was laid out again, Home could show 0 % for the book.
+- **The list of a page's footnotes** reads its texts from the card as you scroll (#1366). It held them all in memory, up
+  to 15 KB on a page with many notes.
+- **A book that shows its pictures by its own setting**, while **Images** suppresses them for all others, no longer reads
+  each picture anew for every chapter (#1371).
 - **The reader bars over a picture page** no longer let the picture shine through.
 - **A font picked on the Layout tab** is kept when the reader goes to sleep or Home with the bars still open.
 - **A bookmark is saved as soon as you set it** (#1348). It went to the card when the book was closed, and a restart, a
@@ -179,6 +186,12 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   stayed where it was, and the message about it was painted over at once. A moved book keeps its row under the new path,
   a deleted one leaves the list, and such messages stay until you press a key.
 - **The settings are called Font Family and Font Size** now, since they count for text files too.
+- **The Library says when a list is not complete** (#1345): `64+` for **Search all folders**, `1024+` for **Search**, and
+  `2000+` for **New** and **Authors** on a card with more books. Such a list looked like all there is.
+- **Paging back in a list shows every row** (#1360). In the Settings, the row before nearly every heading was passed over.
+- **Sleep pictures of your own** are picked from a folder of any size, **Random** or **Sequential** (#1353). Several
+  hundred of them could restart the X3 and X4 at every sleep. **Set Sleep** saves the picture you see, and when that fails
+  you keep the one you had. **Sequential** starts once from the first picture after the update.
 - **Questions and messages are shown whole** (#1313, #1326), on the small screen of the Murphy M3 and in languages with
   long words. A long title goes down a size before it is cut, and in System Information a value that does not fit beside
   its name stands below it. Held sideways, a question on the Murphy could lose its last answer.
@@ -195,6 +208,14 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **An update that does not start gives way to the version before it**, and the reader says so once. This works from the
   first update made with 2.60 on.
 - **Settings and passwords survive a power cut** in the middle of a save.
+- **A power cut or a card error no longer damages other files** (#1363, #1379). When it came while a file was saved, renamed
+  or deleted, another file could lose its content later, or the books behind it in the folder were gone from every list. On
+  a full card, a new book could keep neither its place nor its bookmarks, and with exFAT the reader could hang at its next
+  save. This does not repair a card that is damaged already: have a computer check it (on Windows `chkdsk /f`).
+- **A book's place, bookmarks and settings stay** when the power goes or the card fails while the reader tidies that book's
+  cache (#1364, #1370). For a copy-protected book, one failed read could delete them all.
+- **A book sent again with other capital letters in its name**, such as `Dune.epub` over `dune.epub`, keeps its place,
+  bookmarks and settings (#1383). So does one that you rename to `dune.epub.bak` and back.
 - **When the card fails to give a file as the reader starts or a book opens**, the reader no longer begins that file anew
   (#1334, #1351). This holds for your settings, your accounts, your place in a book, a book's own settings, bookmarks and
   styles, the recent books and the buttons of your Bluetooth remotes. A file that stays unreadable is kept beside the new
@@ -210,6 +231,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A book downloaded from a catalog no longer replaces another one with the same name** (#1357), and no longer opens at
   that book's place with its bookmarks. It is saved as "Poems (1).epub", for example. A newer copy of the same book still
   takes the old one's place and keeps yours.
+- **Find more by this author**, on the screen after a book's last page, no longer restarts the reader (#1362). It did
+  with catalogs whose first page the reader had not kept from an earlier visit.
+- **Borrowing a library book again** keeps the earlier loan until the new one is unlocked (#1361). After a wrong or
+  cancelled passphrase, no loan was left that opened.
 - **Phone hotspots on some mobile networks** let the reader through: every connection timed out there.
 - **WebDAV:** an upload sent in pieces left an empty book, a `+` in a name became a space, and a folder moved into itself
   was lost.
@@ -224,6 +249,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A rename can change only capital letters**, such as `dune.epub` to `Dune.epub`. If the power fails in the middle of it,
   the file has its old name back at the next start (#1307).
 - **A wrong Wi-Fi password** says "Authentication failed", and on touch boards a tap on **[abc]** shows what you typed.
+- **Bluetooth remotes that report only presses** have every press counted (#1369). The reader recognises such a remote
+  after two presses of one button and remembers it. We have none here:
+  [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if yours misses a press or adds one.
 - **Bluetooth keyboards** that send the same byte in every report, such as the Keychron K2 HE, no longer press keys on
   their own.
 
