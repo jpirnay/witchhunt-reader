@@ -178,6 +178,19 @@ TEST(CssCascade, ClassBeatsAnElementRuleThatComesLater) {
   expectWeight(css, {"p", "a"}, CssFontWeight::Bold);
 }
 
+// An explicit `float: none` takes a lower rule's float off. The compiled cache kept the value and lost that it was
+// declared, so the picture stayed floated in every store but the in-RAM parse.
+TEST(CssCascade, FloatNoneTakesALowerRulesFloatOff) {
+  const std::vector<std::string> css = {"img { float: left; }\n.plate { float: none; }\n"};
+  resolveEverywhere(css, {"img", "plate"}, [](const Store store, const CssStyle& style) {
+    EXPECT_TRUE(style.hasCssFloat()) << storeName(store);
+    EXPECT_EQ(style.cssFloat, CssFloat::None) << storeName(store);
+  });
+  resolveEverywhere(css, {"img", ""}, [](const Store store, const CssStyle& style) {
+    EXPECT_EQ(style.cssFloat, CssFloat::Left) << storeName(store);
+  });
+}
+
 // An id beats any number of classes and elements, wherever it stands.
 TEST(CssCascade, IdBeatsClassesAndElements) {
   const std::vector<std::string> css = {

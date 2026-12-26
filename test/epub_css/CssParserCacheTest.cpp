@@ -2044,3 +2044,65 @@ TEST(CssSheetScope, EverySheetAndTheFold) {
   EXPECT_EQ(parser.resolveStyle("p", "s65").fontWeight, CssFontWeight::Bold) << "the fold";
   EXPECT_EQ(scopeTo(parser, {{"../Styles/s64.css"}}), 0);
 }
+
+// A value the cache's codecs drop is lost for every stylesheet, while the in-RAM parse and a style attribute keep it:
+// font-size (v13), list markers and page breaks (v14) and `float: none` (v42) went that way. So each value a
+// declaration can set, the initial ones included, comes back from the compiled cache and from the arena's records as it
+// was parsed.
+TEST(CssParserCache, EveryDeclaredValueSurvivesTheCodecs) {
+  const std::vector<std::pair<std::string, std::vector<std::string>>> values = {
+      {"text-align", {"justify", "left", "center", "right", "start", "end", "inherit"}},
+      {"font-style", {"normal", "italic", "inherit"}},
+      {"font-weight", {"normal", "bold", "inherit"}},
+      {"text-decoration", {"none", "underline", "line-through", "underline line-through"}},
+      {"text-indent", {"0", "2em"}},
+      {"margin", {"0", "7px 5% 1em 2rem"}},
+      {"padding", {"0", "7px 5% 1em 2rem"}},
+      {"height", {"auto", "0", "50vh"}},
+      {"width", {"auto", "0", "50%"}},
+      {"display", {"block", "none", "inline"}},
+      {"vertical-align",
+       {"baseline", "super", "sub", "middle", "text-top", "text-bottom", "top", "bottom", "0.5em", "-20%"}},
+      {"list-style-type", {"disc", "none", "decimal", "lower-alpha", "upper-alpha", "lower-roman", "upper-roman"}},
+      {"page-break-before", {"always", "auto"}},
+      {"page-break-after", {"always", "auto"}},
+      {"line-height", {"1.5"}},
+      {"font-size", {"1em", "120%", "1.25rem"}},
+      {"float", {"none", "left", "right"}},
+      {"font-variant", {"normal", "small-caps"}},
+      {"color", {"transparent"}},
+      {"opacity", {"0"}},
+      {"visibility", {"hidden"}},
+      {"font-family", {"serif", "sans-serif", "'EB Garamond', serif"}},
+      {"text-emphasis-style", {"none", "dot", "circle", "double-circle", "triangle", "open sesame"}},
+      {"writing-mode", {"horizontal-tb", "vertical-rl", "vertical-lr"}},
+      {"text-combine-upright", {"none", "all", "digits 2", "digits 3", "digits 4"}},
+      {"direction", {"ltr", "rtl"}},
+      {"unicode-bidi", {"normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"}},
+      {"white-space", {"normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces"}},
+      {"text-transform", {"none", "uppercase", "lowercase", "capitalize"}},
+      {"initial-letter", {"normal", "3", "3 2"}},
+      {"border-style", {"none", "solid double dotted dashed"}},
+      {"border-width", {"0", "0 1px 2px 3px"}},
+      {"background-color", {"transparent", "#ccc"}},
+  };
+  std::vector<std::string> declarations;
+  std::string css;
+  for (const auto& [property, propertyValues] : values) {
+    for (const std::string& value : propertyValues) {
+      css += ".c" + std::to_string(declarations.size()) + " { " + property + ": " + value + "; }\n";
+      declarations.push_back(property + ": " + value);
+    }
+  }
+  for (const bool resident : {false, true}) {
+    CompiledSheet sheet;
+    ASSERT_TRUE(sheet.load(css, resident));
+    ASSERT_EQ(resident, sheet.parser.isArenaResident());
+    for (size_t i = 0; i < declarations.size(); ++i) {
+      const CssStyle parsed = CssParser::parseInlineStyle(declarations[i]);
+      EXPECT_TRUE(parsed.anyDefined()) << declarations[i];
+      EXPECT_TRUE(stylesEqual(parsed, sheet.parser.resolveStyle("p", "c" + std::to_string(i))))
+          << declarations[i] << (resident ? " (arena records)" : " (compiled cache)");
+    }
+  }
+}

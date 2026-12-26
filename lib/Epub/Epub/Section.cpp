@@ -43,7 +43,8 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 156;  // v156: a table's rows have room for larger words and, under a tight
+constexpr uint8_t SECTION_FILE_VERSION = 160;  // v160: a stylesheet's `float: none` takes a lower rule's float off;
+                                               // v156: a table's rows have room for larger words and, under a tight
                                                // spacing, for the letters of their last line;
                                                // v154: a table's column has room for a word the book's CSS sets bold;
                                                // v153: a table's lines stand as far apart as its rows were made for;

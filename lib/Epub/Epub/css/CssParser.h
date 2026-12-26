@@ -166,7 +166,9 @@ class CssParser {
   // v39: `text-transform` is persisted, in bits 4-6 of the font-size flags byte; a v38 cache never recorded it.
   // v40: list-style-type is persisted, not only `none` of it: its upper two bits in bits 6-7 of the block flags byte.
   // v41: a font-weight of 501 to 699 is stored as bold; a v40 cache holds it as normal.
-  static constexpr uint8_t CSS_CACHE_VERSION = 41;
+  // v42: `float: none` is kept as declared (bit 2 of the cssFloat byte), so it takes a lower rule's float off; a v41
+  //      cache holds it as not declared.
+  static constexpr uint8_t CSS_CACHE_VERSION = 42;
   // Bytes before the complex-rule table and the sorted offset index: version(1) + ruleCount(2) +
   // totalSelectorCandidates(4) + unsupportedSelectorSkips(4) + flags(1) + complexTableBytes(2).
   static constexpr uint32_t CSS_CACHE_HEADER_BYTES = 14;

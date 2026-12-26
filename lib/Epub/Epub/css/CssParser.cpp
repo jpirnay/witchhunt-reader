@@ -100,7 +100,7 @@ constexpr size_t MAX_SELECTOR_LENGTH = 256;
 constexpr size_t CSS_LENGTH_FIELD_COUNT = 11;
 constexpr size_t CSS_LENGTH_BYTES = sizeof(int32_t) + sizeof(uint8_t);
 // Layout: 4 enum bytes + 11 lengths + display byte + definedBits uint16 + 3 vertAlign bytes (value, defined and
-//         percent flags, the length; v35) + cssFloat byte
+//         percent flags, the length; v35) + cssFloat byte (bits 0-1 = value, bit 2 = defined; v42)
 //         + smallCaps byte (bit 2 = text-emphasis defined, bits 3-6 = its mark; v31) + fontSizeMultiplier u32 +
 //         fontSize flags byte + block flags byte (list-style-type / pageBreakBefore / pageBreakAfter value+defined
 //         pairs; the list-style-type's upper two bits are bits 6-7; v40)
@@ -2692,8 +2692,8 @@ bool CssParser::decodeCssStylePayload(const uint8_t* const bytes, CssStyle& styl
   if (!get(&cssFloatVal, 1)) {
     return false;
   }
-  style.cssFloat = static_cast<CssFloat>(cssFloatVal);
-  style.defined.cssFloat = (cssFloatVal != static_cast<uint8_t>(CssFloat::None)) ? 1 : 0;
+  style.cssFloat = static_cast<CssFloat>(cssFloatVal & 0x3);
+  style.defined.cssFloat = (cssFloatVal & 0x4) != 0 ? 1 : 0;
   uint8_t smallCapsVal = 0;
   if (!get(&smallCapsVal, 1)) {
     return false;
@@ -2813,7 +2813,8 @@ size_t CssParser::encodeCssStylePayload(const CssStyle& style, uint8_t* const pa
   // bit 0 = defined, bit 1 = its length is a percentage; the length's byte follows (v35)
   put8(static_cast<uint8_t>((style.defined.verticalAlign ? 0x1 : 0x0) | (style.verticalAlignPercent ? 0x2 : 0x0)));
   put8(static_cast<uint8_t>(style.verticalAlignShift));
-  put8(static_cast<uint8_t>(style.cssFloat));
+  // bits 0-1 = value, bit 2 = defined: an explicit "none" takes a lower rule's float off (v42)
+  put8(static_cast<uint8_t>(static_cast<uint8_t>(style.cssFloat) | (style.defined.cssFloat ? 0x4 : 0x0)));
   // bit 0 = value, bit 1 = defined (distinguishes explicit "normal" from unset), bit 2 = text-emphasis
   // defined, bits 3-6 = its mark (v31)
   uint8_t smallCapsVal = (style.smallCaps ? 0x1 : 0x0) | (style.defined.smallCaps ? 0x2 : 0x0);
