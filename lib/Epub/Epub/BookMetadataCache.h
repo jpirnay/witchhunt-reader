@@ -79,6 +79,11 @@ class BookMetadataCache {
   bool tocReliable;
   bool loaded;
   bool buildMode;
+  // tocIndexForSpine's last answer for an item without an entry: a chapter can take up a long run of them. The entry
+  // their records name, its item, and the last entry of that item, or -1 while nobody has asked for it.
+  int namedToc_ = -1;
+  int namedTocSpine_ = -1;
+  int lastTocOfSpine_ = -1;
 
   FsFile bookFile;
   // Temp file handles during build
@@ -248,6 +253,10 @@ class BookMetadataCache {
   // window; -1 when there is none or every size is 0. Read mode only.
   int largestSpineIndex();
   TocEntry getTocEntry(int index);
+  // The TOC entry a spine item belongs to: the first of its own, or, without one, the last of the item before it that
+  // has any. -1 when there is none before it either. A record names the first in both cases (SpineEntry::tocIndex).
+  // Read mode only.
+  int tocIndexForSpine(int spineIndex);
   int getSpineCount() const { return spineCount; }
   int getTocCount() const { return tocCount; }
   // Build-pass only (see tocMappedCount_); 0 in read mode. Looks up the spine items of the entries

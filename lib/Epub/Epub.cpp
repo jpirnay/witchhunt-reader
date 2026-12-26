@@ -2724,7 +2724,7 @@ int Epub::getTocIndexForSpineIndex(const int spineIndex) const {
   }
 
   if (tocForSpineMemoSpine_ != spineIndex) {
-    tocForSpineMemoToc_ = bookMetadataCache->getSpineEntry(spineIndex).tocIndex;
+    tocForSpineMemoToc_ = bookMetadataCache->tocIndexForSpine(spineIndex);
     tocForSpineMemoSpine_ = spineIndex;
   }
   return tocForSpineMemoToc_;

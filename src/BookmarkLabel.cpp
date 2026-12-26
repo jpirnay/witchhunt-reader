@@ -12,8 +12,8 @@ std::string chapterTitle(BookMetadataCache& book, const int spineIndex, const bo
   // A bookmark can outlive the book it was made in, replaced by another at the same path.
   if (!book.isLoaded() || spineIndex < 0 || spineIndex >= book.getSpineCount()) return {};
   if (sectionsForPoorToc && !book.isTocReliable()) return {};
-  const int tocIndex = book.getSpineEntry(spineIndex).tocIndex;
-  if (tocIndex < 0 || tocIndex >= book.getTocCount()) return {};
+  const int tocIndex = book.tocIndexForSpine(spineIndex);
+  if (tocIndex < 0) return {};
   return book.getTocEntry(tocIndex).title;
 }
 

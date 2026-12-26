@@ -887,6 +887,7 @@ bool BookMetadataCache::load() {
   }
 
   loaded = true;
+  namedToc_ = -1;
   LOG_DBG("BMC", "Loaded cache data: %d spine, %d TOC entries", spineCount, tocCount);
   return true;
 }
@@ -981,6 +982,26 @@ BookMetadataCache::TocEntry BookMetadataCache::getTocEntry(const int index) {
   serialization::readPod(bookFile, tocEntryPos);
   bookFile.seek(tocEntryPos);
   return readTocEntry(bookFile);
+}
+
+int BookMetadataCache::tocIndexForSpine(const int spineIndex) {
+  const int named = getSpineEntry(spineIndex).tocIndex;
+  if (named < 0 || named >= tocCount) return -1;
+  if (named != namedToc_) {
+    const int spine = getTocEntry(named).spineIndex;
+    if (spine < 0) return named;  // the card did not give it
+    namedToc_ = named;
+    namedTocSpine_ = spine;
+    lastTocOfSpine_ = -1;
+  }
+  if (namedTocSpine_ == spineIndex) return named;
+  if (lastTocOfSpine_ < 0) {
+    lastTocOfSpine_ = named;
+    while (lastTocOfSpine_ + 1 < tocCount && getTocEntry(lastTocOfSpine_ + 1).spineIndex == namedTocSpine_) {
+      ++lastTocOfSpine_;
+    }
+  }
+  return lastTocOfSpine_;
 }
 
 void BookMetadataCache::readSpineEntry(FsFile& file, SpineEntry& out) const {
