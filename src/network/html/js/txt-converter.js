@@ -34,6 +34,7 @@
   const CANDIDATES = ['gb18030', 'big5', 'shift_jis', 'euc-jp', 'euc-kr'];
 
   const SAMPLE_BYTES = 64 * 1024;
+  const SAMPLE_LEAD = 1024;  // of it, at most this much before the first byte outside ASCII
   const CHUNK_BYTES = 1024 * 1024;
   // Measured on 305 files, five Asian encodings and others: the right encoding scored 0.219 or more, the best of
   // the five on a file in none of them 0.091 or less.
@@ -50,6 +51,7 @@
 
   const PREVIEW_LINES = 8;
   const PREVIEW_WIDTH = 60;
+  const PREVIEW_LEAD = 20;  // characters before the first one outside ASCII, in a line that has none for long
 
   const isHigh = (b) => b > 0x7F;
   const read = async (blob) => new Uint8Array(await blob.arrayBuffer());
@@ -90,13 +92,16 @@
 
   // The bytes to judge by: from the line with the first byte outside ASCII, which may be far in, behind a licence
   // in English. ISO-2022-JP has no such byte, but its escape sequence. Null when the whole file is ASCII.
+  // Not from a line that begins long before it: a text with the line ends of an old Mac (CR), or with none, is one
+  // line, and its first 64 KB can be all ASCII. What stands before that byte is ASCII, so no character is cut.
   async function findSample(file) {
     for (let at = 0; at < file.size; at += CHUNK_BYTES) {
       const chunk = await read(file.slice(at, at + CHUNK_BYTES));
       const first = chunk.findIndex((b, i) => isHigh(b) || (b === 0x1B && chunk[i + 1] === 0x24));
       if (first < 0) continue;
       const line = first ? chunk.lastIndexOf(0x0A, first - 1) + 1 : 0;
-      const bytes = await read(file.slice(at + line, at + line + SAMPLE_BYTES));
+      const from = at + Math.max(line, first - SAMPLE_LEAD);
+      const bytes = await read(file.slice(from, from + SAMPLE_BYTES));
       return { bytes, escape: !isHigh(chunk[first]) };
     }
     return null;
@@ -156,11 +161,17 @@
     return { file: new File(parts, file.name, { type: file.type, lastModified: file.lastModified }), bad };
   }
 
-  // The first lines that show the encoding, those with a character outside ASCII.
+  // The first lines that show the encoding, those with a character outside ASCII, each from its start or, where that
+  // character comes late, from shortly before it.
   function preview(sample, label) {
     return decodeSample(label, sample).split(/\r\n|\r|\n/).map((line) => line.trim())
       .filter((line) => /[^\x00-\x7F]/.test(line)).slice(0, PREVIEW_LINES)
-      .map((line) => [...line].slice(0, PREVIEW_WIDTH).join('')).join('\n');
+      .map((line) => {
+        const chars = [...line];
+        const first = chars.findIndex((ch) => ch > '\x7F');
+        const from = first + PREVIEW_LEAD < PREVIEW_WIDTH ? 0 : first - PREVIEW_LEAD;
+        return (from ? '…' : '') + chars.slice(from, from + PREVIEW_WIDTH).join('');
+      }).join('\n');
   }
 
   // The dialog waiting for an answer: { overlay, resolve }.
