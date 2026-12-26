@@ -12,7 +12,7 @@ Each `SdCardFont` holds up to `MAX_STYLES` (currently 4) `PerStyle` entries, one
 |---|---|---|
 | `header` | `CpFontHeader` | Read from TOC entry |
 | `fullIntervals` | `EpdUnicodeInterval*` | Heap (always; shared across styles with identical coverage) |
-| `intervalsOwner` | `int8_t` | Index of an earlier style whose `fullIntervals` this style borrows, or `-1` when owned; survives `unloadMetadata()` so `reloadMetadata()` re-points borrowers |
+| `intervalsOwner` | `int8_t` | Index of an earlier style whose `fullIntervals` this style borrows, or `-1` when owned; only the owner frees |
 | `kernLeftClasses` | `EpdKernClassEntry*` | Heap (SD) or flash alias (mmap) |
 | `kernRightClasses` | `EpdKernClassEntry*` | Heap (SD) or flash alias (mmap) |
 | `ligaturePairs` | `EpdLigaturePair*` | Heap (always) |
@@ -83,17 +83,11 @@ One exception: the glyph-miss ring's bitmaps (`OverflowEntry::bitmap`) stay on t
 
 Only the font selector's previews use it: `FontSelectionActivity::loadPreviewFont` passes a block of the lent secondary framebuffer through `SdCardFontSystem::ensureLoadedForPreview` and `SdCardFontManager::loadFamily`, and rewinds the block after unloading the font. If the font does not load into the arena, it is loaded again on the heap. The reader never uses an arena.
 
-## Metadata unload/reload
+## What a section build gives back
 
-Font metadata (interval tables, kern/lig tables) can be temporarily released between chapters to make room for `createSectionFile`. This is owned by `GfxRenderer`: `GfxRenderer::dropFontMetadata()` and `GfxRenderer::restoreFontMetadata()` iterate `sdCardFonts_` and call `unloadMetadata()` / `reloadMetadata()` around each blocking build, invoked from `EpubReaderActivity::compileSectionCache()`.
+Before a blocking build, `EpubReaderActivity::compileSectionCache()` calls `GfxRenderer::releaseFontKernClasses()`, and that calls `SdCardFont::releaseKernClasses()` for the loaded card font. It frees `kernLeftClasses` and `kernRightClasses` of every style. Only the mini kern matrix of a page draw reads them, and the next full prewarm loads them again through `loadStyleKernLigatureData`, so there is no restore step. For a font mapped from flash it does nothing.
 
-**`unloadMetadata()`**:
-- No-op for mmap fonts — the data is in flash address space and always accessible.
-- For SD fonts: frees `fullIntervals` only on owning styles (`s.intervalsOwner < 0`, preserving `intervalsOwner` on borrowers); calls `freeStyleKernLigatureData`. File offsets (`intervalsFileOffset` etc.) are preserved so reload can re-read from the right position.
-
-**`reloadMetadata()`**:
-- No-op for mmap fonts.
-- For SD fonts: reopens `filePath_`, re-points borrowing styles (`s.intervalsOwner >= 0`) at their owner's newly reloaded `fullIntervals`, and seeks to `intervalsFileOffset` to re-read owned `fullIntervals`. Kern/lig tables are **not** reloaded eagerly — they lazy-load on the next prewarm call via `loadStyleKernLigatureData`, which checks `kernClassesLoaded` and `ligLoaded` flags.
+`fullIntervals` and `ligaturePairs` stay resident for the font's lifetime. Layout looks up every character it measures in `fullIntervals`, so a build cannot do without them. Up to 2.58 they were freed as well and restored after the build, which crashed at the first word of a blocking build when the font was read from the card.
 
 ## Mini prewarm lifecycle
 

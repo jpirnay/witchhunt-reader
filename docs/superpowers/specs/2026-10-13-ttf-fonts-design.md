@@ -1644,9 +1644,10 @@ the multi-family store and the manager's family set; (3) per-word font slots, an
 
 ## 12. Side findings (separate from this work)
 
-- **Possible null dereference (unverified, code reading only).** For a `.cpfont` loaded from SD (not
-  mmap), `unloadMetadata()` sets `fullIntervals` to null before the section build, but
-  `findGlobalGlyphIndex` indexes it with no null check during layout prewarm.
+- **Null dereference (found by code reading, fixed December 2026).** For a `.cpfont` loaded from SD (not
+  mmap), `unloadMetadata()` set `fullIntervals` to null before a blocking section build, but
+  `findGlobalGlyphIndex` indexes it during layout prewarm. The build now frees the kern classes only
+  (`SdCardFont::releaseKernClasses`).
 - **Stale comments:** the `SdCardFont::loadFromMmap` header comment says "no heap allocation", and the
   `prewarmStyle` mmap comment says bitmaps are not in the mapping. Both are wrong.
 - **Performance:** a full prewarm reads glyph records from SD even for mmap fonts, and `onGlyphMiss` has
