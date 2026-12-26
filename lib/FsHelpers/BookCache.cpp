@@ -16,7 +16,7 @@ namespace {
 // Moves the folder at `path` (a book's cache folder or one in it) to the set-aside folder of `cacheRoot`.
 bool setAside(const std::string& cacheRoot, const std::string& path) {
   const std::string folder = cacheRoot + "/" + kSetAsideFolder;
-  if (!Storage.exists(folder.c_str()) && !Storage.mkdir(folder.c_str())) return false;
+  if (!Storage.ensureDirectoryExists(folder.c_str())) return false;
   // "epub_123/spines" becomes "epub_123.spines"; numbered when an earlier one still waits there.
   std::string name = path.substr(cacheRoot.size() + 1);
   for (char& c : name) {

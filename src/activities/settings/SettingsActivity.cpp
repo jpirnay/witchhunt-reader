@@ -478,7 +478,7 @@ void SettingsActivity::render(RenderLock&&) {
   renderer.clearScreen();
   drawChrome();
   renderUi();
-  for (int pass = 0; activeNav().consumeRebuildNeeded() && pass < 8; ++pass) {
+  for (int pass = 0; pass < 8 && listMoved(); ++pass) {
     renderer.clearScreen();
     drawChrome();
     renderUi();
