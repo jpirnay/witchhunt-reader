@@ -78,7 +78,7 @@ SPINE 0 href=OEBPS/text/first.xhtml pages=1 truncated=0 cssFallback=0
    W x=151 s=0 z=100 t=row,
    W x=191 s=0 z=100 t=second
    W x=253 s=0 z=100 t=cell.
-  LINE y=375 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=384 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=36 s=0 z=100 t=FIRSTAFTER
    W x=129 s=0 z=100 t=Text
    W x=167 s=0 z=100 t=after
@@ -166,7 +166,7 @@ SPINE 1 href=OEBPS/text/level.xhtml pages=1 truncated=0 cssFallback=0
    W x=124 s=0 z=100 t=Its
    W x=158 s=0 z=100 t=second
    W x=220 s=0 z=100 t=cell.
-  LINE y=375 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=384 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=36 s=0 z=100 t=LEVELAFTER
    W x=141 s=0 z=100 t=Text
    W x=179 s=0 z=100 t=after
@@ -175,10 +175,10 @@ SPINE 1 href=OEBPS/text/level.xhtml pages=1 truncated=0 cssFallback=0
    W x=331 s=0 z=100 t=back
    W x=370 s=0 z=100 t=in
    W x=393 s=0 z=100 t=normal
-  LINE y=399 x=0 align=0 mult=1.000 hfid=0 words=2
+  LINE y=408 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=block
    W x=48 s=0 z=100 t=layout.
-  TABLE y=444 x=0 w=460 h=36 cols=2 border=1 rows=1
+  TABLE y=453 x=0 w=460 h=36 cols=2 border=1 rows=1
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=2
@@ -241,7 +241,7 @@ SPINE 2 href=OEBPS/text/img.xhtml pages=1 truncated=0 cssFallback=0
    W x=132 s=0 z=100 t=second
    W x=194 s=0 z=100 t=outer
    W x=250 s=0 z=100 t=cell.
-  LINE y=379 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=388 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=36 s=0 z=100 t=IMGTAILCASE
    W x=141 s=0 z=100 t=An
    W x=166 s=0 z=100 t=outer
@@ -250,7 +250,7 @@ SPINE 2 href=OEBPS/text/img.xhtml pages=1 truncated=0 cssFallback=0
    W x=323 s=0 z=100 t=after
    W x=378 s=0 z=100 t=its
    W x=409 s=0 z=100 t=inner
-  LINE y=403 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=412 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=table,
    W x=60 s=0 z=100 t=the
    W x=97 s=0 z=100 t=next
@@ -259,18 +259,18 @@ SPINE 2 href=OEBPS/text/img.xhtml pages=1 truncated=0 cssFallback=0
    W x=236 s=0 z=100 t=a
    W x=254 s=0 z=100 t=picture
    W x=317 s=0 z=100 t=alone.
-  LINE y=448 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=457 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=18 s=0 z=100 t=TAILOUTER
    W x=103 s=0 z=100 t=Before
    W x=166 s=0 z=100 t=the
    W x=203 s=0 z=100 t=inner
    W x=254 s=0 z=100 t=table.
-  LINE y=472 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=481 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=TAILINNER
    W x=105 s=0 z=100 t=The
    W x=138 s=0 z=100 t=inner
    W x=189 s=0 z=100 t=cell.
-  LINE y=496 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=505 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=18 s=0 z=100 t=TAILA
    W x=69 s=0 z=100 t=The
    W x=104 s=0 z=100 t=outer
@@ -280,18 +280,18 @@ SPINE 2 href=OEBPS/text/img.xhtml pages=1 truncated=0 cssFallback=0
    W x=294 s=0 z=100 t=inner
    W x=347 s=0 z=100 t=table.
    W x=411 s=0 z=100 t=TAILB
-  LINE y=520 x=0 align=0 mult=1.000 hfid=0 words=3
+  LINE y=529 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=0 s=0 z=100 t=Between
    W x=69 s=0 z=100 t=its
    W x=100 s=0 z=100 t=pictures.
-  IMG y=544 x=150 w=160 h=100 src=<cache>/epub_<hash>/img_6b023fb8b7c022f2.png
-  LINE y=644 x=0 align=0 mult=1.000 hfid=0 words=3
+  IMG y=553 x=150 w=160 h=100 src=<cache>/epub_<hash>/img_6b023fb8b7c022f2.png
+  LINE y=653 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=18 s=0 z=100 t=TAILC
    W x=69 s=0 z=100 t=After
    W x=120 s=0 z=100 t=them.
-  IMG y=668 x=170 w=120 h=24 src=<cache>/epub_<hash>/img_2a59aedfafd163cc.png
-  IMG y=692 x=170 w=120 h=24 src=<cache>/epub_<hash>/img_2a59aedfafd163cc.png
-  LINE y=716 x=0 align=0 mult=1.000 hfid=0 words=5
+  IMG y=677 x=170 w=120 h=24 src=<cache>/epub_<hash>/img_2a59aedfafd163cc.png
+  IMG y=701 x=170 w=120 h=24 src=<cache>/epub_<hash>/img_2a59aedfafd163cc.png
+  LINE y=734 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=36 s=0 z=100 t=IMGAFTERTABLE
    W x=154 s=0 z=100 t=Text
    W x=192 s=0 z=100 t=after
@@ -348,7 +348,7 @@ SPINE 3 href=OEBPS/text/rtl.xhtml pages=1 truncated=0 cssFallback=0
    W x=177 s=0 z=100 t=cell
    W x=217 s=0 z=100 t=after
    W x=272 s=0 z=100 t=it.
-  LINE y=207 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=216 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=36 s=0 z=100 t=RTLAFTER
    W x=114 s=0 z=100 t=Text
    W x=152 s=0 z=100 t=after
@@ -1357,7 +1357,7 @@ SPINE 5 href=OEBPS/text/same.xhtml pages=1 truncated=0 cssFallback=0
    W x=411 s=0 z=100 t=inner
   LINE y=303 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=table.
-  LINE y=327 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=336 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=36 s=0 z=100 t=SAMEAFTER
    W x=123 s=0 z=100 t=Text
    W x=161 s=0 z=100 t=after

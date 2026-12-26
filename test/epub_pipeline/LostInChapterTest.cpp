@@ -317,11 +317,12 @@ TEST_F(LostInChapter, ASpaceTallerThanThePageHidesNothing) {
     EXPECT_EQ("after/", shown(under("<hr/>") + "<p>after</p>"));
     expectOnThePages();
     EXPECT_EQ(1, blocks.size());
-    EXPECT_EQ(1, pages);
+    // A rule still has room under 740 px, and the text after it goes to the next page.
+    EXPECT_EQ(space == "margin-top: 740px" ? 2 : 1, pages);
     EXPECT_EQ("one|two/after/", shown(under("<table><tr><td>one</td><td>two</td></tr></table>") + "<p>after</p>"));
-    EXPECT_EQ(0, emptyPages);
-    ASSERT_EQ(1, blocks.size());
-    EXPECT_EQ(0, blocks[0].page);
+    expectOnThePages();
+    EXPECT_EQ(1, blocks.size());
+    EXPECT_EQ(1, pages);
     EXPECT_EQ("{AAA}beside it/after/",
               shown(under("<div style=\"float: left\">" + kA + "</div><p>beside it</p>") + "<p>after</p>"));
     expectOnThePages();

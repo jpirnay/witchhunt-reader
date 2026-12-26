@@ -550,7 +550,9 @@ class ChapterHtmlSlimParser final : public Print {
   std::unique_ptr<ParsedText> currentTextBlock = nullptr;
   std::unique_ptr<Page> currentPage = nullptr;
   int16_t currentPageNextY = 0;
-  int16_t lastBlockMarginBottom = 0;  // tracks previous block's marginBottom for CSS margin collapsing
+  // The margin the page ends in so far, which the next block's margin-top collapses with: the last block's
+  // margin-bottom, 0 under a line, a table, a rule or a picture.
+  int16_t lastBlockMarginBottom = 0;
 
   // CSS page-break-before / page-break-after: a break waiting for the next content. It is taken
   // once the text before it is laid out (applyPendingPageBreak), not at the tag: at a start tag
@@ -933,7 +935,8 @@ class ChapterHtmlSlimParser final : public Print {
       packer.widths = widths;
       if (rtl) std::reverse(packer.widths.begin(), packer.widths.begin() + widthCols);
     }
-    int depth = 0;  // nesting depth; > 1 means we're inside a nested table
+    int16_t marginBottom = 0;  // the <table>'s own, for its end
+    int depth = 0;             // nesting depth; > 1 means we're inside a nested table
     // Bit d - 2: the table nested at depth d opened inside a cell, whose rest (its text after the
     // inner table) is a cell of its own. Past the mask, a table is taken to sit in a cell.
     uint32_t nestedInCellBits = 0;
@@ -1177,6 +1180,8 @@ class ChapterHtmlSlimParser final : public Print {
   // The block's lines or pictures are all placed: a place that waits for a word it does not have goes on to what comes
   // next, or names the page they reached (AfterBlock).
   void settleAnchorsAfterBlock();
+  // The links of the block just laid out that no line took go to the current page.
+  void placeLeftoverFootnotes();
 
   // External printed-page labels sourced from NCX <pageList> or EPUB 3 nav page-list.
   // Keyed by HTML id (anchor fragment). When the parser encounters an element whose id
@@ -1754,9 +1759,9 @@ class ChapterHtmlSlimParser final : public Print {
   // the same latch, and the section is rebuilt as for a refused header (imageHeaderDegraded()) instead of being cached
   // without the image for good.
   void noteImageDroppedForHeap() { imageHeaderSkippedForHeap = true; }
-  // An image of the flow on a line of its own, centred, with the spacing of the empty block it stands in (a figure's or
-  // a paragraph's margins), which it uses up: the block's style is reset for the text after it. A page break pending
-  // goes first, and a page that has no room for it ends. False when no page or image could be had.
+  // An image of the flow on a line of its own, centred, under the space the empty block it stands in holds (a figure's
+  // or a paragraph's margins; placeSpaceAbove). A page break pending goes first, and a page that has no room for it
+  // ends. False when no page or image could be had.
   // linkHash: the link the image is inside (PageImage::linkHash).
   bool placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
                                   const std::string& alt, int displayWidth, int displayHeight, uint32_t visibleOffset,
@@ -1826,6 +1831,15 @@ class ChapterHtmlSlimParser final : public Print {
   [[nodiscard]] bool makeRoomFor(int height, BlockStyle* under = nullptr);
   // What a block's margin-top and padding-top add to the page, below the block above it.
   [[nodiscard]] int spaceAbove(const BlockStyle& style) const;
+  // Puts the space on the page that belongs above what is no text (a table, a rule, a picture): what the empty block
+  // holds of the elements around it, those closed before it and blank lines, and `ownMargin`, its own margin-top, which
+  // collapses with theirs. The block keeps none of it. Called after a pending page break and before the room is asked
+  // for, so that the space is lost at a page's end as a paragraph's is. False when no page could be had.
+  [[nodiscard]] bool placeSpaceAbove(int ownMargin = 0);
+  // And what is below a block, a table or a picture.
+  void placeSpaceBelow(const BlockStyle& style);
+  // Moves the place of what comes next down the page. A book's CSS can name any space: the sum stays an int16_t.
+  void goDown(int by);
   // The page the next element goes on: the current one, else a new one at y 0. False when the heap holds no Page: the
   // build then stops as any build the heap refuses stops (streamFailed, layoutFailed, the parser stopped), the pages
   // so far kept and the section marked truncated, and the caller places nothing. A bare `new Page()` aborted the

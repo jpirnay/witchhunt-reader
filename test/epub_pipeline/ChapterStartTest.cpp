@@ -495,6 +495,10 @@ TEST_F(ChapterStartTest, ThePageLaidOutAloneIsTheSame) {
       kBefore + "<h2 style=\"margin-top: 900px\" id=\"ch3\">HEADING</h2>",
       kBefore + "<h2 style=\"margin-top: 900px; border: 1px solid; padding: 10px\" id=\"ch3\">HEADING</h2>",
       kBefore + "<div style=\"margin-top: 900px\" id=\"ch3\"><img src=\"small.png\" alt=\"\"/></div>",
+      // The space above what is no text, and the paragraph after it.
+      kBefore + "<div style=\"margin-top: 80px\" id=\"ch3\"><hr/></div>",
+      kBefore + "<div style=\"margin-top: 80px\" id=\"ch3\"><table><tr><td>one</td></tr></table></div>",
+      kBefore + "<div style=\"margin-top: 80px\" id=\"ch3\"><img src=\"small.png\" alt=\"\"/></div>",
   };
   for (const std::string& body : bodies) {
     SCOPED_TRACE(body);
