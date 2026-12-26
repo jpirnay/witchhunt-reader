@@ -1090,7 +1090,7 @@ class ChapterHtmlSlimParser final : public Print {
     ids.swap(pendingAnchors_);  // the memory goes with it
     pendingTocAnchor_ = false;
     for (size_t at = 0; at < ids.size();) {
-      std::string id(ids.c_str() + at);
+      std::string id = ids.substr(at, ids.find('\0', at) - at);
       at += id.size() + 1;
       take(std::move(id));
     }
