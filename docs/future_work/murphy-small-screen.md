@@ -38,14 +38,15 @@ The texts a screen draws into its own body wrap in the room there is and go down
 (`GUI.drawBodyText()`, `BodyText.h`), and so do the popups and the questions (`ConfirmDialog.h`); a header's title goes
 down a face too. `BodyTextTest` takes the texts from the sources and `ConfirmDialogTest` lists the questions; both
 measure every translation at every size. Still cut:
-- Questions with three answers, at the Large size: clearing the cache in Catalan and Hungarian, a network's options in
-  Finnish and German, and in L in Greek, lose their last words.
 - "Hintergrund-Synchronisierung" (Sync Time and three others), at the Large size: one word wider than the panel. A
   break after a hyphen in `textWrap::wrapLines` would do it, for every wrapped text at once.
 - The longest titles at the Large size ("Netzwerknamen eingeben (SSID)"): 63 across all languages. Two small lines have
   no room in the 52 px header. In Classic, where the title stands between the clock and the battery, more of them, at
   Normal too.
 - The labels of the button hints ("Zurücksetzen", "Abbrechen"): a quarter of the width each, in the smallest face.
+- A list row's label beside its value, switch or arrow ("HTTPS-Prüfung", at Large "WLAN-Netzwerke"), the settings
+  tabs ("Bedienung"), a section heading at Large ("Alternative Firmware-Updates"), and the Wi-Fi list's subtitle
+  beside its title.
 
 A background build on the S3 boards still gives way to a render, although the PSRAM arena it builds in holds nothing
 the page needs: in [reader-priority-scheme.md](reader-priority-scheme.md), "A page turn on an S3 board discards

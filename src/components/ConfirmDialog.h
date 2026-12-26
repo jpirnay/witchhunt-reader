@@ -22,9 +22,9 @@ namespace ConfirmDialog {
 // `title` is a small caption, `headline` a prominent bold line (a book title, "New update"),
 // `message` a body line. The wrap caps are deliberate rather than unbounded: a book title or a
 // cache warning is not guaranteed short, and optionDialogHeight() honours the same maxLines, so
-// what the panel reserves is what gets drawn. The headline's and the message's leave room for any
-// text of ours: at 3 lines the Murphy asked "Delete this folder and everything in...", and at 10 its
-// offer of a language pack ended before it said what declining means.
+// what the panel reserves is what gets drawn. They leave room for any text of ours: with one line the
+// Murphy captioned an update "Nova actualització...", with 3 it asked "Delete this folder and
+// everything in...", and with 10 its offer of a language pack ended before it said what declining means.
 struct Spec {
   const char* title = nullptr;
   const char* headline = nullptr;
@@ -36,9 +36,7 @@ struct Spec {
   freeink::ui::ActionId cancelAction = freeink::ui::NO_ACTION;
   freeink::ui::ActionId acceptAction = freeink::ui::NO_ACTION;
   freeink::ui::ActionId alternateAction = freeink::ui::NO_ACTION;
-  // Default 1 keeps `title` a caption, which is what optionDialog assumes. A caller whose title is
-  // really a sentence (the clear-cache warning) raises it.
-  uint8_t titleMaxLines = 1;
+  uint8_t titleMaxLines = 3;
   uint8_t headlineMaxLines = 8;
   uint8_t messageMaxLines = 16;
 };
@@ -166,11 +164,12 @@ void draw(ScreenT& screen, const Spec& spec) {
   // The panel is sized to its text and is not clipped, so a long text could push it off the screen
   // or under the hints. Before a word is cut it takes all the room there is, with the answers in
   // one row where they fit it, three as well, each as wide as its own label asks if need be. Then
-  // the headline goes down to the message's size, and the message to the caption's. After that the
-  // message gives up lines first, and the headline after it, the last one ending in an ellipsis.
+  // the headline goes down to the message's size, the message to the caption's, and at the end the
+  // headline too. After that the message gives up lines first, and the headline after it, the last
+  // one ending in an ellipsis.
   if (tooTall(width)) {
     width = area.width;
-    props.padding = fui::Insets{6, 8, 6, 8};
+    props.padding = fui::Insets{6, 6, 6, 6};
     props.verticalOptions = !toOneRow(width);
   }
   if (tooTall(width)) props.headlineText.font = props.messageText.font;
@@ -188,8 +187,10 @@ void draw(ScreenT& screen, const Spec& spec) {
     if (props.verticalOptions) lowest = std::max(lowest, props.buttonHeight - props.gap);
     props.buttonHeight = std::min(props.buttonHeight, static_cast<int16_t>(lowest));
   }
+  if (tooTall(width)) props.headlineText.font = props.titleText.font;
   while (props.message && props.messageText.maxLines > 1 && tooTall(width)) --props.messageText.maxLines;
   while (props.headline && props.headlineText.maxLines > 1 && tooTall(width)) --props.headlineText.maxLines;
+  while (props.title && props.titleText.maxLines > 1 && tooTall(width)) --props.titleText.maxLines;
 
   // Centred on the screen, moved only as far as the hints ask.
   const auto panelWidth = static_cast<int16_t>(width);

@@ -39,9 +39,7 @@ void ClearCacheActivity::onEnter() {
 
   state = WARNING;
   ConfirmationActivity::Question question;
-  // Warning 1 is a sentence, not a caption, so it may wrap.
   question.title = tr(STR_CLEAR_CACHE_WARNING_1);
-  question.titleMaxLines = 3;
   askToKeepReadingState(question);
   // Warnings 3 and 4 are one sentence split across two keys.
   question.message = std::string(tr(STR_CLEAR_CACHE_WARNING_3)) + " " + tr(STR_CLEAR_CACHE_WARNING_4);

@@ -21,9 +21,9 @@ class ConfirmationActivity : public Activity, private UiAppHost {
  public:
   // What the prompt says, and what its answers are called. A headline or a message is enough; the
   // labels default to Cancel / Confirm. An answer that starts something names it ("Update",
-  // "Clear"), and a question that is not about doing something is answered No / Yes. The line caps
-  // are ConfirmDialog::Spec's: the message, then the headline, gives lines back if the panel would
-  // not fit the screen.
+  // "Clear"), and a question that is not about doing something is answered No / Yes. The message
+  // may set its own line cap; all three slots give lines back if the panel would not fit the screen
+  // (ConfirmDialog::Spec).
   struct Question {
     std::string title;  // a small caption above the headline
     std::string headline;
@@ -33,8 +33,6 @@ class ConfirmationActivity : public Activity, private UiAppHost {
     // A third answer, drawn between the other two and reported as ConfirmResult::alternate. With
     // one, Back is labelled as Cancel and the two front-strip keys answer alternate and accept.
     std::optional<StrId> alternateLabel;
-    uint8_t titleMaxLines = 1;
-    uint8_t headlineMaxLines = 8;
     uint8_t messageMaxLines = 16;
   };
 

@@ -76,7 +76,6 @@ void OtaUpdateActivity::askToUpdate() {
   } else {
     question.title = tr(STR_NEW_UPDATE);
     question.headline = updater.getReleaseName();
-    question.headlineMaxLines = 2;
   }
   // Several lines in one slot: FUI's layoutText() breaks on \n explicitly and keeps a blank
   // line (FreeInkUICore.h), so the two versions and, below a gap, the opening lines of the

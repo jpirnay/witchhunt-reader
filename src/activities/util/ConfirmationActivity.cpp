@@ -78,8 +78,6 @@ void ConfirmationActivity::buildDialogScreen(UiScreen& screen) {
   spec.cancelAction = ACTION_CANCEL;
   spec.acceptAction = ACTION_CONFIRM;
   spec.alternateAction = ACTION_ALTERNATE;
-  spec.titleMaxLines = question.titleMaxLines;
-  spec.headlineMaxLines = question.headlineMaxLines;
   spec.messageMaxLines = question.messageMaxLines;
   ConfirmDialog::draw(screen, spec);
 }

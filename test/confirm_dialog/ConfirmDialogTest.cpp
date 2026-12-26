@@ -194,7 +194,6 @@ struct Question {
   const char* accept = "STR_CONFIRM";
   const char* alternate = nullptr;
   const char* title = nullptr;
-  uint8_t titleMaxLines = 1;
 };
 // As long as a reading profile's name can be (ReadingProfiles::kMaxNameBytes).
 constexpr char PROFILE_NAME[] = "Chinese novels, vertical, large";
@@ -236,8 +235,7 @@ const Question QUESTIONS[] = {
      "STR_CANCEL",
      "STR_KEEP_BUTTON",
      "STR_RESET_BUTTON",
-     "STR_CLEAR_CACHE_WARNING_1",
-     3},
+     "STR_CLEAR_CACHE_WARNING_1"},
     {"home",
      {"STR_RESET_INFO_BUTTON", "STR_RESET_INFO_DESC", "STR_FORGET_AND_REMOVE"},
      "STR_CANCEL",
@@ -246,12 +244,7 @@ const Question QUESTIONS[] = {
      "STR_NETWORK_OPTIONS"},
 };
 
-// Two questions lose their last words, on the Murphy at the Large size alone: clearing the cache in Catalan and
-// Hungarian, a network's options in Finnish, German and, held sideways, Greek. Both have three answers, which leave the
-// texts little of that panel. The count may only go down.
 TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
-  constexpr int KNOWN_CUT = 5;
-  int cut = 0;
   const std::vector<Language> all = languages();
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
@@ -280,19 +273,14 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
         ConfirmDialog::Spec spec = ask(headline.c_str(), message.c_str(), cancel.c_str(), accept.c_str());
         if (question.title) spec.title = title.c_str();
         if (question.alternate) spec.alternateLabel = alternate.c_str();
-        spec.titleMaxLines = question.titleMaxLines;
         const Drawn drawn = draw(board, spec);
         std::string joined;
         for (const std::string& line : drawn.lines) joined += line;
         joined = withoutSpaces(joined);
-        const bool whole = joined.find(withoutSpaces(headline)) != std::string::npos &&
+        const bool whole = joined.find(withoutSpaces(title)) != std::string::npos &&
+                           joined.find(withoutSpaces(headline)) != std::string::npos &&
                            joined.find(withoutSpaces(message)) != std::string::npos;
-        const bool tight = &board.faces != &MURPHY_NORMAL && std::min(board.width, board.height) == MURPHY.width;
-        if (question.alternate && tight) {
-          cut += !whole;
-        } else {
-          EXPECT_TRUE(whole) << drawn.all();
-        }
+        EXPECT_TRUE(whole) << drawn.all();
         EXPECT_TRUE(drawn.inside(board.room())) << drawn.all();
         EXPECT_FALSE(drawn.answersOverlap()) << drawn.all();
         ++measured;
@@ -300,7 +288,54 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
     }
     EXPECT_GE(measured, 25 * 25);
   }
-  EXPECT_LE(cut, KNOWN_CUT);
+}
+
+// The offer of an update, as OtaUpdateActivity::askToUpdate() words it: the release's name, both versions, and the
+// opening of its notes, which is as much as there is room for. A name as long as 2.57's and the versions are read
+// whole, and the answers are on the screen, however long the notes.
+TEST(ConfirmDialog, AnUpdateWithNotesShowsItsNameItsVersionsAndItsAnswers) {
+  const std::string name = "2.57 - X4 Classic and EEGO A4, sharper TrueType text and a cleaner X4 screen";
+  const std::string notes =
+      "Questions, titles and messages are shown in full on small screens. Reading profiles keep a set of layout "
+      "values for several books, for a file type or for a language. Text and Markdown files open faster.\n\n"
+      "Every reader needs one full install for this release, see the instructions on the release page.";
+  const std::vector<Language> all = languages();
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    int measured = 0;
+    for (const Language& language : all) {
+      SCOPED_TRACE(language.name);
+      const auto textOf = [&](const char* key) {
+        const auto found = language.strings.find(key);
+        return found == language.strings.end() ? std::string() : found->second;
+      };
+      const std::string title = textOf("STR_NEW_UPDATE"), cancel = textOf("STR_CANCEL"), accept = textOf("STR_UPDATE");
+      const std::string versions[] = {textOf("STR_CURRENT_VERSION") + "2.58-murphy",
+                                      textOf("STR_NEW_VERSION") + "2.60"};
+      if (title.empty() || cancel.empty() || accept.empty() ||
+          !inBuiltInFaces(title + cancel + accept + versions[0] + versions[1])) {
+        continue;
+      }
+      const std::string message = versions[0] + "\n" + versions[1] + "\n\n" + notes;
+      ConfirmDialog::Spec spec = ask(name.c_str(), message.c_str(), cancel.c_str(), accept.c_str());
+      spec.title = title.c_str();
+      spec.messageMaxLines = 8;
+      const Drawn drawn = draw(board, spec);
+      std::string joined;
+      for (const std::string& line : drawn.lines) joined += line;
+      joined = withoutSpaces(joined);
+      for (const std::string& version : versions) {
+        EXPECT_NE(joined.find(withoutSpaces(version)), std::string::npos) << drawn.all();
+      }
+      EXPECT_NE(joined.find(withoutSpaces(title)), std::string::npos) << drawn.all();
+      EXPECT_NE(joined.find(withoutSpaces(name)), std::string::npos) << drawn.all();
+      EXPECT_TRUE(drawn.shows(cancel) && drawn.shows(accept)) << drawn.all();
+      EXPECT_TRUE(drawn.inside(board.room())) << drawn.all();
+      EXPECT_FALSE(drawn.answersOverlap()) << drawn.all();
+      ++measured;
+    }
+    EXPECT_GE(measured, 25);
+  }
 }
 
 // The answers questions are given: Cancel's side, accept, and the one between them where there is one.
