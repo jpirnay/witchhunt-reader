@@ -39,7 +39,10 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   }
 
   int currentPage = positionOverride ? positionOverride->page : (section ? section->currentPage : 0);
-  int totalPages = positionOverride ? positionOverride->pageCount : (section ? section->pageCount : 0);
+  // Of a chapter still being laid out the estimate, as the push on sleep sends it (maybeAutoPushOnSleep): its pageCount
+  // is the pages so far, and page 11 of 13 is a place near the chapter's end, for the server and for the reader who
+  // comes back from a session that applied nothing.
+  int totalPages = positionOverride ? positionOverride->pageCount : (section ? section->estimatedTotalPages() : 0);
 
   // No live section, typically because the reader menu dropped it for a relayout (a changed layout
   // override, the orientation, the auto-turn status band) before running the sync it was closed
@@ -49,11 +52,14 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   // chapter, and a session that ends without applying the remote (a failed push, a cancelled pull
   // or compare) restores the reader to the page it was handed. A jump's target carries no page count
   // of this spine and keeps 0/0.
-  if (!positionOverride && !section && navTarget.cachedPageCount > 0 && navTarget.cachedSpineIdx == currentSpineIndex) {
+  // The same for a build that has not come to that page, whose number is of the layout before, as the count is.
+  const bool placeIsTargets = !section || section->hasActiveBuild();
+  if (!positionOverride && placeIsTargets && navTarget.cachedPageCount > 0 &&
+      navTarget.cachedSpineIdx == currentSpineIndex) {
     currentPage = navTarget.kind == NavigationTarget::Kind::Page ? navTarget.page : navTarget.fallbackPage;
     totalPages = navTarget.cachedPageCount;
-    LOG_DBG("ERS", "Sync without a live section: page %d/%d of spine %d kept from before the relayout", currentPage,
-            totalPages, currentSpineIndex);
+    LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it", currentPage, totalPages,
+            currentSpineIndex);
   }
 
   // An override only ever comes from the finished-book flow, so it always means "the reader

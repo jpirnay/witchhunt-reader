@@ -436,6 +436,22 @@ TEST(RelayoutKeepsPlace, TurnedBackBeforeTheBuildHasComeToThePage) {
   EXPECT_EQ(reader.loadUpright(), page);
 }
 
+// What a sync or progress.bin says of the chapter's length meanwhile: page 9 of 10 laid out so far is not its end.
+TEST(RelayoutKeepsPlace, APlaceInAnUnfinishedChapterCarriesItsEstimatedLength) {
+  TurnedReader reader("estimated");
+  reader.section.reset();
+  reader.target = EpubNavigationTarget::makePage(0);
+  reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildVisibleOffsetForPage(6).has_value(); });
+  ASSERT_FALSE(HasFatalFailure());
+  reader.goTo(6);
+  const int soFar = reader.section->activeBuildPageCount();
+  const int estimated = reader.section->estimatedTotalPages();
+  ASSERT_GT(estimated, soFar);
+  reader.giveUpLayout();
+  EXPECT_EQ(reader.target.fallbackPage, 6);
+  EXPECT_EQ(reader.target.cachedPageCount, estimated);
+}
+
 // Turned on faster than the chapter is laid out: no text is known for that page. Its number stands, unscaled.
 TEST(RelayoutKeepsPlace, APageNotLaidOutYetKeepsItsNumber) {
   TurnedReader reader("not_laid_out");

@@ -172,8 +172,13 @@ EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, 
     // During a build, a page turned to that it has not laid out yet.
     t = makePage(shown.currentPage);
   }
-  // A build's pageCount is the number of pages so far. Taken for the chapter's, it scales the page far ahead.
-  if (!building) t.cachedPageCount = shown.pageCount;
+  // A build's pageCount is the number of pages so far. Taken for the chapter's, it scales the page far ahead. With the
+  // text known the page is not scaled, and the estimate serves the percent of a book left or synced meanwhile.
+  if (!building) {
+    t.cachedPageCount = shown.pageCount;
+  } else if (t.kind == Kind::VisibleOffset && t.cachedPageCount == 0) {
+    t.cachedPageCount = shown.estimatedTotalPages();
+  }
   t.cachedSpineIdx = spineIndex;
   return t;
 }

@@ -3626,7 +3626,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
         RenderLock lock(*this);
         if (epub && epub->getBookSize() > 0 && section && section->pageCount > 0) {
           bookProgress =
-              epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, section->pageCount));
+              epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, shownPageCount()));
         }
       }
       const int initialPercent = clampPercent(bookProgress.percentHalfUp());
@@ -9292,10 +9292,9 @@ void EpubReaderActivity::openReaderMenu() {
     RenderLock lock(*this);
     menuChapter = chapterTitle();
     currentPage = section ? section->currentPage + 1 : 0;
-    totalPages = section ? section->pageCount : 0;
+    totalPages = section ? shownPageCount() : 0;
     if (epub->getBookSize() > 0 && section && section->pageCount > 0) {
-      bookProgress =
-          epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, section->pageCount));
+      bookProgress = epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, totalPages));
     }
     isCurrentPageStarred = pageStarred();
   }
