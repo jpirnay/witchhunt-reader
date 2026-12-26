@@ -8087,7 +8087,7 @@ void ChapterHtmlSlimParser::measureTable() {
     const auto marks = vertical_ ? std::optional<ColumnMarks>(typography_.columnMarks) : std::nullopt;
     const uint8_t codePad = codeStyle_ && !vertical_ ? ParsedText::kCodePad : 0;
     TableColumnReader reader(renderer, fontId, marks, codePad, currentTable->contentWidth, effectiveBold,
-                             styled ? &styles : nullptr, bionicReadingEnabled);
+                             styled ? &styles : nullptr, bionicReadingEnabled, typography_.cjkLatinGap);
     uint8_t* const piece = memory + TableColumnReader::stateBytes(styled);
     [[maybe_unused]] const uint32_t startedMs = millis();
     const uint32_t from = saxParser_.elementStart();

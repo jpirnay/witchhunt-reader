@@ -92,9 +92,11 @@ class TableColumnReader {
   // `marks`: the columns of a vertical page. `codePad`: what a frame around inline code adds at either end. `total`:
   // the table's width; a cell's line is not measured past it. `bold`: the text around the table is. `styles`: null
   // where only the tags are to tell what is bold; the parser then runs without attributes, whose table is as large as
-  // the rest of its state. `bionic`: a word that is not bold is set in Bionic Reading's pieces.
+  // the rest of its state. `bionic`: a word that is not bold is set in Bionic Reading's pieces. `cjkLatinGap`: the
+  // language sets a gap between a CJK character and a letter or digit (TypographyProfile).
   TableColumnReader(const GfxRenderer& renderer, int fontId, std::optional<ColumnMarks> marks, uint8_t codePad,
-                    uint16_t total, bool bold = false, CellStyles* styles = nullptr, bool bionic = false)
+                    uint16_t total, bool bold = false, CellStyles* styles = nullptr, bool bionic = false,
+                    bool cjkLatinGap = false)
       : renderer_(renderer),
         fontId_(fontId),
         marks_(marks),
@@ -102,6 +104,7 @@ class TableColumnReader {
         total_(total),
         styles_(styles),
         bionic_(bionic),
+        cjkLatinGap_(cjkLatinGap),
         bold_(bold ? 1 : 0) {}
 
   // Whether an element holds bold text by a weight the CSS gives it, which the reader does not see without `styles`.
@@ -155,6 +158,7 @@ class TableColumnReader {
   const uint16_t total_;
   CellStyles* const styles_;
   const bool bionic_;
+  const bool cjkLatinGap_;
 
   SaxParser parser_;
   uint32_t fed_ = 0;
@@ -171,6 +175,7 @@ class TableColumnReader {
   uint32_t line_ = 0;
   bool spaceBefore_ = false;  // white space since the last word
   uint8_t longestBytes_ = 0;  // of the column's words measured so far
+  uint8_t gaps_ = 0;          // between a CJK character and a letter or digit
 
   // The open word. A longer one than word_ is measured in pieces.
   char word_[48] = {};

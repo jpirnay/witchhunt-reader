@@ -12,6 +12,7 @@
 
 #include "BionicReading.h"
 #include "CjkLineBreak.h"
+#include "CjkPunctuation.h"
 #include "TokenBoundary.h"
 #include "VerticalDraw.h"
 #include "htmlEntities.h"
@@ -263,6 +264,7 @@ void TableColumnReader::onStart(void* self, const char* name, const char** atts)
     r.line_ = 0;
     r.spaceBefore_ = false;
     r.longestBytes_ = 0;
+    r.gaps_ = 0;
     r.wordWidth_ = 0;
     // Counted past the table's most, so that such a row is told from a whole one.
     if (r.kept_->row.columns <= MAX_TABLE_COLS) ++r.kept_->row.columns;
@@ -344,6 +346,7 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   if (codepoint == kSoftHyphen || utf8IsDefaultIgnorable(codepoint)) return;
   if (last_ != 0 && (CjkLineBreak::isGapBetween(last_, codepoint) ||
                      (dashEnds_ && TokenBoundary::mayBreakAfterDash(last_, codepoint)))) {
+    if (cjkLatinGap_ && gaps_ < UINT8_MAX && CjkPunctuation::takesCjkLatinGap(last_, codepoint)) ++gaps_;
     endWord();
   }
   // A dash that opens a word stays on it.
@@ -450,6 +453,9 @@ void TableColumnReader::endCell() {
   if (!inCell_) return;
   if (kept_->row.columns <= MAX_TABLE_COLS) {
     endWord();
+    // Of the character's em, which the characters beside the gaps have shown by now.
+    const uint32_t em = std::max(cjkWidth_[0], cjkWidth_[1]);
+    line_ += gaps_ * ((em * CjkPunctuation::kCjkLatinGap + 4) / 8);
     kept_->row.of[kept_->row.columns - 1].line = static_cast<uint16_t>(std::min<uint32_t>(line_, UINT16_MAX));
   }
   inCell_ = false;
