@@ -1431,6 +1431,7 @@ class EpubReaderActivity final : public Activity {
   void drawBookSearchOverlay(const Page& page, int marginLeft, int contentTop) const;
   // Where the reader is, onto the link Back stack, as a followed link saves it. False with no section to save.
   bool pushLinkOrigin();
+  static NavigationTarget savedPositionTarget(const SavedPosition& saved);
 
   // --- The reader bars, live ---
   // Open while the bars are over the page and the reader runs under them: their input in loop(), the build of a
