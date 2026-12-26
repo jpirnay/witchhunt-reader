@@ -8,12 +8,15 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "BookRelocation.h"
 #include "HalStorage.h"
 #include "RecentBooksStore.h"
 #include "SerialTransferDevice.h"
+
+extern std::vector<std::pair<std::string, std::string>> singleBookMoves;  // stubs/BookRelocation.cpp
 
 // The recent list, which only the book listing reads: the books in it, and how often it was asked.
 namespace {
@@ -128,6 +131,24 @@ TEST_F(SerialTransferDeviceTest, AReplacedPictureDropsTheThumbnailsOnly) {
   EXPECT_FALSE(has(dir, "cover.bmp"));
   EXPECT_TRUE(has(dir, "progress.bin"));
   EXPECT_TRUE(has(dir, "spines/0/0_1a2b3c4d.bin"));
+}
+
+// "Novel.epub" replaces "novel.epub", one name on FAT, and what the reader keeps for a book goes by its path as
+// spelled: it has to go along, or the new copy opens at its first page.
+TEST_F(SerialTransferDeviceTest, ABookSentUnderAnotherSpellingTakesThePlaceAlong) {
+  Storage.put("/Books/novel.epub", "old bytes");
+  singleBookMoves.clear();
+  upload("/Books/Novel.epub");
+  EXPECT_EQ(Storage.content("/Books/Novel.epub"), "new bytes");
+  const std::vector<std::pair<std::string, std::string>> along = {{"/Books/novel.epub", "/Books/Novel.epub"}};
+  EXPECT_EQ(singleBookMoves, along);
+
+  // The same spelling, a name that was free, an upload that failed: nothing to take along.
+  singleBookMoves.clear();
+  upload("/Books/Novel.epub");
+  upload("/Books/another.epub");
+  upload("/Books/NOVEL.epub", /*keep=*/false);
+  EXPECT_TRUE(singleBookMoves.empty());
 }
 
 TEST_F(SerialTransferDeviceTest, AFailedUploadLeavesTheBookAndItsCache) {

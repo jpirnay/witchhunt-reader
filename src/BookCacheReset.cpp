@@ -2,9 +2,11 @@
 
 #include <Arduino.h>
 #include <BookSession.h>
+#include <FileReplace.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <cstring>
 #include <string_view>
@@ -70,6 +72,25 @@ void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep,
   } else {
     LOG_ERR("BCR", "Could not clear the cache of %s", path.c_str());
   }
+}
+
+std::string spellingOnCard(const std::string& path) {
+  HalFile file = Storage.open(path.c_str());
+  if (!file) return {};
+  const auto name = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
+  if (!name || file.getName(name.get(), FsHelpers::MAX_FILE_NAME_BYTES) == 0) return {};
+  return path.substr(0, path.rfind('/') + 1) + name.get();
+}
+
+void bookRespelled(const std::string& before, const std::string& path) {
+  if (!before.empty() && before != path) BookRelocation::bookMoved(before, path);
+}
+
+bool replaceBookFile(const std::string& fromPath, const std::string& destPath) {
+  const std::string before = spellingOnCard(destPath);
+  if (!FileReplace::replace(fromPath.c_str(), destPath.c_str())) return false;
+  bookRespelled(before, destPath);
+  return true;
 }
 
 bool removeWithBookCaches(const std::string& path, const BookCache::Removal removal) {

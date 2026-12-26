@@ -3,7 +3,6 @@
 #include <ArduinoJson.h>
 #include <BookKey.h>
 #include <Epub.h>
-#include <FileReplace.h>
 #include <FreePath.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -1059,7 +1058,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
             static_cast<unsigned>(ESP.getMaxAllocHeap()));
     std::string olderCopy = opdsOlderCopy(filename, wantedName, loan);
     // A loan takes the earlier one's place once it is unlocked (finishLoan()).
-    const bool replaced = !loan && !olderCopy.empty() && FileReplace::replace(filename.c_str(), olderCopy.c_str());
+    const bool replaced = !loan && !olderCopy.empty() && replaceBookFile(filename, olderCopy);
     if (replaced) filename = olderCopy;
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
@@ -1280,9 +1279,14 @@ void OpdsBookBrowserActivity::finishLoan(const LcpClient::Unlock result) {
   bool opens = false;
   switch (result) {
     case LcpClient::Unlock::OK: {
+      const std::string& older = pendingLoan.file.older;
+      const std::string olderOnCard = older.empty() ? std::string() : spellingOnCard(older);
       const std::string path = keepOpdsLoan(pendingLoan.file);
       // As for any newer copy: the layout and the covers were about the old bytes, the reading place stays.
-      if (path != pendingLoan.file.path) clearBookCacheIfNeeded(pendingLoan.file.older, BookCache::Keep::ReadingState);
+      if (path != pendingLoan.file.path) {
+        bookRespelled(olderOnCard, older);
+        clearBookCacheIfNeeded(older, BookCache::Keep::ReadingState);
+      }
       opens = !path.empty();
       if (opens) {
         downloadCoverSidecar(pendingLoan.imageHref, path);
