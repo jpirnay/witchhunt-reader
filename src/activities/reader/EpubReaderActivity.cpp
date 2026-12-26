@@ -1466,6 +1466,7 @@ void EpubReaderActivity::serviceBackgroundWork() {
   // Room in the glyph store comes before Background-B's look-ahead; the section the reader waits on and the AA pass
   // keep priority.
   if (stepGlyphStoreRoom()) return;
+  if (saveChangedStars()) return;
   if (stepStarredPages()) return;
   stepBackgroundSectionBuild();
 }
@@ -1491,6 +1492,17 @@ bool EpubReaderActivity::stepGlyphStoreRoom() {
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock() || !lookAheadMayRun()) return false;
   return sdFontSystem.makeTtfRoom(FlashGlyphStore::Budget::Idle, {});
+}
+
+bool EpubReaderActivity::saveChangedStars() {
+  // No quiet period as for the upkeep below: one small file, and until it is written a crash or an empty battery takes
+  // the star. The naming that follows is a change of its own, and saved the same way.
+  if (!bookmarkStore.isSaveDue() || !lookAheadMayRun()) return false;
+  // A restart out of a render pass saves the stars too (saveStateForRestart), by way of the same new file.
+  RenderLock lock(RenderLock::Mode::Try);
+  if (!lock.ownsLock() || !lookAheadMayRun()) return false;
+  bookmarkStore.save();
+  return true;
 }
 
 bool EpubReaderActivity::stepStarredPages() {
@@ -1777,6 +1789,7 @@ bool EpubReaderActivity::settleForScreen(const char* screen) {
     dismissLiveBars();
     dismissLiveNote();
     prepareForOverlay(screen);
+    bookmarkStore.save();  // as the settings below: a restart under the screen skips onExit()
   }
   // As when the bars close and then open a screen (onReaderBarsClosed). True: the book opens again, without the screen.
   if (owedLayout && applyReaderLayout(owedLayout->change, owedLayout->fontAtEntry()) == LayoutApplied::BookReopens) {
@@ -6898,6 +6911,7 @@ void EpubReaderActivity::saveStateForRestart() {
   // The reboot skips onExit, which is where the stack is otherwise saved. Unlike the position it
   // does not depend on the build phase: every entry was recorded when its link was followed.
   saveLinkBackStack();
+  bookmarkStore.save();  // a star made since the reader was last idle
   // The reboot reopens the book state.json names: a restart before the first page is up has not written it yet.
   openBookkeeping_.writeIfOwed();
   saveOwedSettings();
@@ -8111,6 +8125,7 @@ bool EpubReaderActivity::hasPendingBackgroundWork() {
   // The look-ahead and the glyph store's room wait while the live bars are open (lookAheadMayRun).
   if (!epub || !section || readerPhase_ != ReaderPhase::READING || backgroundWorkSuspended_ || liveOverlayOpen())
     return false;
+  if (bookmarkStore.isSaveDue()) return true;
   if (sdFontSystem.ttfNeedsIdleRoom()) return true;  // a glyph-store step is due in idle time (room, or use counts)
   // Work that has not started yet but will on its own. Background-B waits out its quiet period
   // after a page appears (and rechecks its gates once a second) before it borrows the buffer; past

@@ -70,8 +70,9 @@ if (section && section->hasActiveBuild()) {   // 2. the page on screen's gray an
 }
 if (!InputFirst::mayRunSlice(LookAhead, press)) return;
 if (stepGlyphStoreRoom()) return;             // 3. room in the TrueType glyph store
-if (stepStarredPages()) return;               // 4. starred pages' upkeep (below)
-stepBackgroundSectionBuild();                 // 5. Background A re-arm, the image lane, then Background B
+if (saveChangedStars()) return;               // 4. a star made or removed goes to the card (below)
+if (stepStarredPages()) return;               // 5. starred pages' upkeep (below)
+stepBackgroundSectionBuild();                 // 6. Background A re-arm, the image lane, then Background B
 ```
 
 Rationale: deferred AA finishes the current page's quality; **C** unblocks reading (you can't
@@ -82,7 +83,7 @@ once the lane has nothing left to decode (`LaneBeforeBuild.h`, see the image lan
 
 **Input first** (`InputFirst.h`): `loop()` gets here on every pass that found no input *event*, and a press is no
 event until it is released and read. While one is on its way (an edge the loop has not taken in, a button held, a
-release waiting out its double-press window) steps 3 to 5 do not run. Each slice of B's build held the loop for 40 ms
+release waiting out its double-press window) steps 3 to 6 do not run. Each slice of B's build held the loop for 40 ms
 and a parse chunk, so the press was read three to four slices late: on the X4 the turn was seen 363 ms after the press
 with B building, against 111 ms without (2026-11-16), and the build those slices fed was thrown away by the turn. C
 slices through a press while the page the reader asked for is not drawn yet (it may be one C has not laid out), and
@@ -104,6 +105,13 @@ look-ahead gates and `BG_BUILD_BORROW_QUIET_MS` since the last page landed) and 
 most once a tick, and does it in the lent secondary framebuffer, never on the heap. A star-marker change found while
 input waits is redrawn only once input is idle and the page is still on screen (`starMarkerRedraw_`). A jump goes by
 the offset; without one it resolves the XPath on the spot. Each parse logs `STAR` at INF with its time.
+
+What changed is written to `bookmarks.bin` one step before (`saveChangedStars()`), without the quiet period: it used to
+wait for the book to close, and a restart, a crash or an empty battery took every star of the session. A restart and a
+screen opened over the reader save them too (`saveStateForRestart()`, `settleForScreen()`), because neither is sure to
+pass `onExit()`. A save the card refuses is due again only with the next change (`BookmarkStore::isSaveDue()`), and is
+tried once more when the book closes. The list of all books' bookmarks (`global_bookmarks.bin`) still follows at the
+close.
 
 Accepted: one slower page turn per relayout. When a star settles onto the page on screen, or off it, the reader redraws
 that page for the status bar's star. If that redraw has already started when a turn is pressed, the turn waits for its

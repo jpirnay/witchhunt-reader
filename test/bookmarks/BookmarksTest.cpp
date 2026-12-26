@@ -494,6 +494,75 @@ TEST_F(Bookmarks, AFailedStoreSaveKeepsTheFileItWouldHaveReplaced) {
   EXPECT_FALSE(Storage.exists("/.crosspoint/epub_1/bookmarks.bin.part"));
 }
 
+// ---- When the reader saves a star: at its next idle moment, not only when the book closes
+
+TEST_F(Bookmarks, AStarIsDueForSavingUntilItIsOnTheCard) {
+  BookmarkStore store;
+  store.load(kCache);
+  EXPECT_FALSE(store.isSaveDue());
+  store.toggle(1, 2);
+  EXPECT_TRUE(store.isSaveDue());
+  store.save();
+  EXPECT_FALSE(store.isSaveDue());
+
+  // The last star taken off leaves an empty list, and a file that still has the star.
+  store.toggle(1, 2);
+  ASSERT_TRUE(store.isEmpty());
+  EXPECT_TRUE(store.isSaveDue());
+  store.save();
+  BookmarkStore again;
+  again.load(kCache);
+  EXPECT_TRUE(again.isEmpty());
+  EXPECT_FALSE(again.isSaveDue());
+}
+
+// An idle reader asks on every pass of its loop: a full card would be written to without end.
+TEST_F(Bookmarks, ASaveTheCardRefusedIsDueAgainWithTheNextChangeOnly) {
+  BookmarkStore store;
+  store.load(kCache);
+  store.toggle(1, 2);
+  Storage.writeBudget = 3;
+  store.save();
+  EXPECT_TRUE(store.isDirty());
+  EXPECT_FALSE(store.isSaveDue());
+
+  Storage.writeBudget = -1;
+  store.toggle(3, 4);
+  EXPECT_TRUE(store.isSaveDue());
+  store.save();
+  EXPECT_FALSE(store.isDirty());
+  BookmarkStore again;
+  again.load(kCache);
+  EXPECT_EQ(again.getAll().size(), 2u);
+}
+
+// Closing the book, or a restart, tries once more whatever came of it before.
+TEST_F(Bookmarks, ASaveTheCardRefusedIsTriedAgainWhenAskedFor) {
+  BookmarkStore store;
+  store.load(kCache);
+  store.toggle(1, 2);
+  Storage.writeBudget = 3;
+  store.save();
+  Storage.writeBudget = -1;
+  store.save();
+  BookmarkStore again;
+  again.load(kCache);
+  EXPECT_TRUE(again.has(1, 2));
+}
+
+TEST_F(Bookmarks, AStoreThatMayNotBeSavedIsNeverDue) {
+  std::string body;
+  putBookmark(body, 1, 2, "mine");
+  Storage.put(kStorePath, storeFile(1, body));
+  BookmarkStore store;
+  Storage.failOpen.insert(kStorePath);
+  store.load(kCache);
+  Storage.failOpen.clear();
+  store.toggle(9, 9);
+  EXPECT_TRUE(store.isDirty());
+  EXPECT_FALSE(store.isSaveDue());
+}
+
 // ---- What finds a starred page's text again (version 3)
 
 TEST_F(Bookmarks, AStoreKeepsEachStarsAnchor) {
