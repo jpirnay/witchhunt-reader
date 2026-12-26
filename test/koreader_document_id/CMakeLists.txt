@@ -1,3 +1,4 @@
+# ArduinoJson, for KOReaderCredentialStore.h, is the target kosync_progress_reply fetches.
 add_executable(KOReaderDocumentIdTest
   KOReaderDocumentIdTest.cpp
   ${REPO_ROOT}/lib/KOReaderSync/KOReaderDocumentId.cpp
@@ -14,6 +15,7 @@ target_include_directories(KOReaderDocumentIdTest PRIVATE
 
 target_link_libraries(KOReaderDocumentIdTest PRIVATE
   crosspoint_test_common
+  ArduinoJson
   GTest::gtest_main
 )
 

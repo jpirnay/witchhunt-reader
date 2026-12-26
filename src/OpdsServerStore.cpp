@@ -1,6 +1,7 @@
 #include "OpdsServerStore.h"
 
 #include <HalStorage.h>
+#include <JsonFile.h>
 #include <JsonSettingsIO.h>
 #include <Logging.h>
 
@@ -51,30 +52,18 @@ bool OpdsServerStore::saveToFile() const {
 }
 
 bool OpdsServerStore::loadFromFile() {
-  if (Storage.savedFileExists(OPDS_FILE_JSON)) {
-    String json = Storage.readFile(OPDS_FILE_JSON);
-    if (json.isEmpty()) {
-      LOG_ERR("OPS", "Failed to parse %s", OPDS_FILE_JSON);
-      return false;
+  JsonDocument doc;
+  if (JsonFile::load("OPS", OPDS_FILE_JSON, doc) != JsonFile::Loaded::Yes) return false;
+  // resave flag is set when passwords were stored in plaintext and need re-obfuscation
+  bool resave = false;
+  JsonSettingsIO::loadOpds(*this, doc, &resave);
+  if (resave) {
+    LOG_DBG("OPS", "Resaving JSON with obfuscated passwords");
+    if (!saveToFile()) {
+      LOG_ERR("OPS", "Failed to resave %s after password migration", OPDS_FILE_JSON);
     }
-
-    // resave flag is set when passwords were stored in plaintext and need re-obfuscation
-    bool resave = false;
-    bool result = JsonSettingsIO::loadOpds(*this, json.c_str(), &resave);
-    if (!result) {
-      LOG_ERR("OPS", "Failed to parse %s", OPDS_FILE_JSON);
-      return false;
-    }
-    if (resave) {
-      LOG_DBG("OPS", "Resaving JSON with obfuscated passwords");
-      if (!saveToFile()) {
-        LOG_ERR("OPS", "Failed to resave %s after password migration", OPDS_FILE_JSON);
-      }
-    }
-    return true;
   }
-
-  return false;
+  return true;
 }
 
 std::optional<size_t> OpdsServerStore::addServer(const OpdsServer& server) {

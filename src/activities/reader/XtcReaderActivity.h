@@ -9,9 +9,12 @@
 
 #include <Xtc.h>
 
+#include <optional>
+
 #include "DeferredProgressSave.h"
 #include "OpenBookkeeping.h"
 #include "ReaderUtils.h"
+#include "UnreadPlace.h"
 #include "activities/Activity.h"
 
 class XtcReaderActivity final : public Activity {
@@ -26,8 +29,12 @@ class XtcReaderActivity final : public Activity {
   OpenBookkeeping openBookkeeping;
 
   void renderPage();
-  void saveProgress(uint32_t page) const;
+  // progress.bin: the page, and a percent byte that only the home screen reads.
+  static constexpr size_t RECORD_PAGE_BYTES = sizeof(uint32_t);
+  UnreadPlace unreadPlace_;
+  void saveProgress(uint32_t page);
   void loadProgress();
+  std::optional<uint32_t> pageInRecord(const uint8_t* data, size_t size) const;
   // Open the chapter list. False when the book has none, so the caller can let the input that
   // asked for it go on to mean something else. Shared by Confirm and the touch menu gesture --
   // one entry point, so the two can never open different things.

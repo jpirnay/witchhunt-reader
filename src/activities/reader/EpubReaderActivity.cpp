@@ -716,6 +716,13 @@ void EpubReaderActivity::onEnter() {
     return;
   }
 
+  if (!noticeAfterReopen_.text.empty()) {
+    const NoticeAfterReopen notice = std::exchange(noticeAfterReopen_, {});
+    if (notice.bookPath == epub->getPath()) {
+      ToggleNotice::showMessage(notice.text.c_str(), ToggleNotice::Stays::Briefly, /*afterFrame=*/true);
+    }
+  }
+
   // Configure screen orientation based on settings
   // NOTE: This affects layout math and must be applied before any render calls.
   {
@@ -736,13 +743,12 @@ void EpubReaderActivity::onEnter() {
 
   // What the old readers of text files left, before anything here reads it. The jump the user asked for names one of
   // those bookmarks.
+  bool stateMoved = true;
   if (isTextFile(epub->format())) {
     auto& asked = APP_STATE.pendingBookmarkJump;
     TxtStateMigration::Jump jump{asked.spineIndex, asked.pageNumber};
     const bool ours = asked.active && asked.bookPath == epub->getPath();
-    TxtStateMigration::run(*epub, ours ? &jump : nullptr, [this](const BookmarkStore& moved) {
-      GLOBAL_BOOKMARKS.syncFromStore(moved, epub->getPath(), epub->getCachePath(), epub->getTitle(), false);
-    });
+    stateMoved = moveOldTextState(ours ? &jump : nullptr);
     if (ours) {
       asked.spineIndex = jump.spineIndex;
       asked.pageNumber = jump.pageNumber;
@@ -755,22 +761,25 @@ void EpubReaderActivity::onEnter() {
   // applyPendingSyncSession survive into render(). The previous order (apply then load)
   // clobbered the LUT target with Kind::Page from progress.bin, which is why XPath-precision
   // sync silently degraded to the rough page estimate.
-  FsFile f;
   bool hadSavedProgress = false;
-  if (Storage.openFileForRead("ERS", epub->getCachePath() + "/progress.bin", f)) {
+  if (!stateMoved) {
+    unreadPlace_.begin();
+  } else {
     uint8_t data[EpubProgressRecord::kMaxSize];
-    const int dataSize = f.read(data, sizeof(data));
-    const size_t size = dataSize > 0 ? static_cast<size_t>(dataSize) : 0;
-    if (const auto record = EpubProgressRecord::decode(data, size, epub->format())) {
-      currentSpineIndex = record->spineIndex;
-      // A Page target even when the text is known: it stands while the layout has not moved, and
-      // only a rebuilt chapter needs the offset or the paragraph.
-      navTarget = NavigationTarget::makeFromRecord(*record);
-      hadSavedProgress = true;
-      LOG_DBG("ERS", "Loaded cache: %d, %d (paragraph %d)", currentSpineIndex, record->page,
-              record->paragraph ? *record->paragraph : -1);
+    size_t size = 0;
+    switch (RecordFile::read("ERS", epub->getCachePath() + "/progress.bin", data, sizeof(data), size)) {
+      case RecordFile::Read::Whole:
+        if (const auto record = EpubProgressRecord::decode(data, size, epub->format())) {
+          goToSavedPlace(*record);
+          hadSavedProgress = true;
+        }
+        break;
+      case RecordFile::Read::None:
+        break;
+      case RecordFile::Read::Unread:
+        unreadPlace_.begin();
+        break;
     }
-    f.close();
   }
   bool placeIsOurs = hadSavedProgress;
   if (currentSpineIndex < 0 || currentSpineIndex >= epub->getSpineItemsCount()) {
@@ -785,7 +794,8 @@ void EpubReaderActivity::onEnter() {
   // record would be overwritten with it (keptPlace).
   if (!placeIsOurs) LastPushFile::save(epub->getCachePath(), std::nullopt);
 
-  applyPendingSyncSession(hadSavedProgress);
+  // A place that could not be read is one all the same: a session that applied nothing leaves it.
+  applyPendingSyncSession(hadSavedProgress || unreadPlace_.waiting());
   const bool bookmarkJumpApplied = applyPendingBookmarkJump();
 #if SERIAL_TEST_API
   applyPendingPercentJump();
@@ -1124,6 +1134,16 @@ void EpubReaderActivity::loop() {
     if (lock.ownsLock() && pendingProgressSave.pending.exchange(false, std::memory_order_acquire)) {
       saveProgress(pendingProgressSave.spineIndex, pendingProgressSave.page, pendingProgressSave.pageCount);
     }
+  }
+  if (savedPlaceFound_.load(std::memory_order_acquire)) {
+    RenderLock lock(*this);
+    if (!savedPlace_) moveOldTextStateLate();
+    if (savedPlace_) {
+      goToSavedPlace(*savedPlace_);
+      section.reset();
+      requestUpdate();
+    }
+    savedPlaceFound_.store(false, std::memory_order_release);
   }
   // Outside the lock: the render task never waits for these writes.
   openBookkeeping_.writeOnceShown();
@@ -1824,6 +1844,8 @@ void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& acti
                                      {
                                        RenderLock lock(*this);
                                        dropStagedPageWork("Screen closed");
+                                       // A page or an Indexing popup a running build drew once is under that screen.
+                                       oweBuildPageAfterOverlay();
                                      }
                                      if (handler) handler(result);
                                    });
@@ -3057,6 +3079,8 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
                 section->currentPage);
         settleFollowedLink(section->currentPage);
         noteLandedText(navTarget);
+        // A target in the text is saved as that text (savePlaceInText).
+        if (navTarget.kind != NavigationTarget::Kind::VisibleOffset) postPlaceDuringBuild();
         navTarget = NavigationTarget::makePage(section->currentPage);
       }
     }
@@ -3172,7 +3196,8 @@ bool EpubReaderActivity::keepBuildPageOnScreen() {
   // their placeholders and is drawn again.
   const BuildPageOnScreen shown = buildPageOnScreen_;
   buildPageOnScreen_ = {};
-  if (!section || shown.spine != currentSpineIndex || shown.page != section->currentPage || shown.hasImages) {
+  if (!section || shown.spine != currentSpineIndex || shown.page != section->currentPage || shown.hasImages ||
+      shown.message) {
     return false;
   }
   if (previewShown()) noteWholeSection();
@@ -3329,7 +3354,8 @@ bool EpubReaderActivity::askBuildPageGray() {
   const BuildPageGray::Pass pass = buildPageGrayPass();
   if (!section || !section->hasActiveBuild() || shown.spine != currentSpineIndex ||
       shown.page != section->currentPage ||
-      !BuildPageGray::whileBuilding(pass, getEffectiveTextAntiAliasing(), shown.hasImages, uiOverPage()) ||
+      !BuildPageGray::whileBuilding(pass, getEffectiveTextAntiAliasing(), shown.hasImages,
+                                    uiOverPage() || shown.message) ||
       shown.gray != BuildPageGray::Gray::None) {
     buildPageGrayDue_.store(false, std::memory_order_release);  // the page it was set for has gone, or has its gray
     return false;
@@ -3481,6 +3507,7 @@ void EpubReaderActivity::jumpToPercent(const int percent) {
     currentSpineIndex = targetSpineIndex;
     navTarget = NavigationTarget::makePercent(spineProgress);
     section.reset();
+    placeWasAskedFor();
   }
 }
 
@@ -3586,8 +3613,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       {
         RenderLock lock(*this);
         spineIdx = currentSpineIndex;
-        tocIdx = section ? section->getTocIndexForPage(section->currentPage)
-                         : epub->getTocIndexForSpineIndex(currentSpineIndex);
+        tocIdx = chapterAtReader().value_or(shownTocIndex());
       }
       const std::string path = epub->getPath();
       startActivityForResult(
@@ -3600,21 +3626,8 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             // that still holds the chapter list's last frame.
             ReaderUtils::enforceExitFullRefresh(renderer);
             RenderLock lock(*this);
-            const auto& chapter = std::get<ChapterResult>(result.data);
-            auto resolvedPage = (chapter.tocIndex && chapter.spineIndex == currentSpineIndex && section)
-                                    ? section->getPageForTocIndex(*chapter.tocIndex)
-                                    : std::nullopt;
-            if (resolvedPage) {
-              section->currentPage = *resolvedPage;
-              anchorNavTargetToCurrentPage();
-              forceLoadLargeImages = false;
-              pageHasPlaceholders = false;
-            } else {
-              navTarget =
-                  chapter.tocIndex ? NavigationTarget::makeTocIndex(*chapter.tocIndex) : NavigationTarget::makePage(0);
-              currentSpineIndex = chapter.spineIndex;
-              section.reset();
-            }
+            const int entry = std::get<ChapterResult>(result.data).tocIndex;
+            jumpToChapter(ChapterJump::toEntry(*epub, currentSpineIndex, section.get(), entry));
           });
       break;
     }
@@ -3755,6 +3768,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             if (!result.isCancelled) {
               const auto& starred = std::get<StarredPageResult>(result.data);
               RenderLock lock(*this);
+              placeWasAskedFor();
               if (currentSpineIndex != starred.spineIndex || !section || section->currentPage != starred.pageNumber) {
                 navTarget =
                     starJumpTarget(static_cast<uint16_t>(starred.spineIndex), static_cast<uint16_t>(starred.pageNumber),
@@ -3891,6 +3905,7 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0, 0)) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
+  placeWasAskedFor();
   jump.clear();
   APP_STATE.saveToFile();
   return true;
@@ -4099,6 +4114,8 @@ bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
   return relayoutWithChangedSettings(stylesSwitchedOn);
 }
 
+EpubReaderActivity::NoticeAfterReopen EpubReaderActivity::noticeAfterReopen_;
+
 void EpubReaderActivity::pickNextProfile() {
   if (!epub) return;
   const ReadingProfiles profiles = ReadingProfiles::load();
@@ -4113,7 +4130,8 @@ void EpubReaderActivity::pickNextProfile() {
   snprintf(notice, sizeof(notice), "%s: %s", tr(STR_PROFILE), picked ? picked->name.c_str() : tr(STR_NONE_OPT));
   if (applyBookReaderSettings(
           bookReaderSettings(withChoice(settings_.own, choice, profiles), profiles, settings_.traits))) {
-    return;  // the book reopens: the message would be dropped with this screen
+    noticeAfterReopen_ = {epub->getPath(), notice};
+    return;
   }
   requestUpdate();
   ToggleNotice::showMessage(notice, ToggleNotice::Stays::Briefly, /*afterFrame=*/true);
@@ -4580,6 +4598,15 @@ void EpubReaderActivity::anchorNavTargetToCurrentPage() {
   }
 }
 
+void EpubReaderActivity::postPlaceDuringBuild() {
+  pendingProgressSave.spineIndex = currentSpineIndex;
+  pendingProgressSave.page = section->currentPage;
+  // "Unknown until completion": the loader skips rescaling for it, and the first render after the build overwrites it
+  // with the real count.
+  pendingProgressSave.pageCount = 0;
+  pendingProgressSave.pending.store(true, std::memory_order_release);
+}
+
 bool EpubReaderActivity::stepPageState(const bool isForwardTurn) {
   RenderLock lock(*this);
   return stepPageStateLocked(isForwardTurn);
@@ -4610,19 +4637,13 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
     } else {
       return false;
     }
-    // Persist mid-build turns too: the SectionBuilding pass never arms pendingProgressSave, so
-    // without this a sleep/power-off during a long build resumes at the build-entry page (issue
-    // #75). pageCount 0 = "unknown until completion" — the loader skips rescaling for it and the
-    // first post-build render overwrites with the real count. Skipped when the back-cross branch
-    // reset the section (position resolves when the previous spine loads).
+    // Persist mid-build turns too. Skipped when the back-cross branch reset the section (position
+    // resolves when the previous spine loads).
     if (section) {
       // Mid-build turns are exactly the case the anchor was losing: a build that then falls
       // back to the released path restarts this chapter from navTarget.
       anchorNavTargetToCurrentPage();
-      pendingProgressSave.spineIndex = currentSpineIndex;
-      pendingProgressSave.page = section->currentPage;
-      pendingProgressSave.pageCount = 0;
-      pendingProgressSave.pending.store(true, std::memory_order_release);
+      postPlaceDuringBuild();
     }
     lastPageTurnTime = millis();
     forceLoadLargeImages = false;
@@ -6359,6 +6380,7 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
   const int orientedMarginRight = layout.marginRight;
   const int orientedMarginBottom = layout.marginBottom;
   const int orientedMarginLeft = layout.marginLeft;
+  std::string().swap(messageForPage_);  // the build whose page it was for has ended
 
   renderer.clearScreen();
 
@@ -6562,6 +6584,7 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
   const int built = static_cast<int>(section->activeBuildPageCount());
   // Or the page laid out alone, where that is the one on screen: it needs nothing of the build.
   const bool preview = previewShown();
+  bool notDrawn = false;
   if (preview || (navTarget.kind == NavigationTarget::Kind::Page && target >= 0 && target < built)) {
     if (target == buildDisplayedPage_) {
       if (liveOverlayOpen())
@@ -6598,6 +6621,7 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
     // Image page or load failure: fall through to the popup until the build completes. The
     // page (and its bytes in the block) go first, then the block.
     if (drawBlock.valid()) drawArena->release(drawBlock);
+    notDrawn = true;
   }
 
   // Under the live bars the page they cover stays until the build reaches the text: the popup would land on them, and
@@ -6613,6 +6637,14 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
     // The popup covers the page, so the links under it must stop answering taps -- following a
     // marker nobody can see would be the phantom-target bug with an extra step.
     TapTargets::readerLinks().invalidate();
+    // And the page is to be drawn again should the reader turn back to it, unless it is the one that could not be.
+    if (!notDrawn) buildDisplayedPage_ = -1;
+    // A jump within the file leaves its HALF to the page that replaces the popup, as one into another file does
+    // (buildSection's halfOnContentPage).
+    if (renderer.fastRefreshNeedsHostFrame() && renderer.hasRefreshOverridePending()) {
+      renderer.clearRefreshOverride();
+      forceHalfRefreshAfterPopup_ = true;
+    }
     // Where the loop task's slices can run through the popup's refresh, it ships async and is waited for as a page the
     // build drew is (IndexingPopupGate::buildsThroughPopup): the build used to sit out its waveform behind the lock.
     const bool buildThrough = IndexingPopupGate::buildsThroughPopup(ReaderUtils::indexingPopupPanel(renderer));
@@ -6955,10 +6987,68 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
+void EpubReaderActivity::goToSavedPlace(const EpubProgressRecord& record) {
+  currentSpineIndex = record.spineIndex;
+  // A Page target even when the text is known: it stands while the layout has not moved, and
+  // only a rebuilt chapter needs the offset or the paragraph.
+  navTarget = NavigationTarget::makeFromRecord(record);
+  navTarget.asOpened = true;
+  LOG_DBG("ERS", "Loaded cache: %d, %d (paragraph %d)", currentSpineIndex, record.page,
+          record.paragraph ? *record.paragraph : -1);
+}
+
+bool EpubReaderActivity::maySavePlace() {
+  if (savedPlaceFound_.load(std::memory_order_acquire)) return false;  // loop() is about to go there
+  uint8_t data[EpubProgressRecord::kMaxSize];
+  size_t size = 0;
+  switch (unreadPlace_.beforeSave("ERS", epub->getCachePath() + "/progress.bin", data, sizeof(data), size)) {
+    case UnreadPlace::Save::Write:
+      return true;
+    case UnreadPlace::Save::PutOff:
+      return false;
+    case UnreadPlace::Save::GoBack:
+      break;
+  }
+  savedPlace_ = savedPlaceIn(data, size);
+  // No place, as at the open. A text's may be of the old form, which loop() moves first: the move needs that task's
+  // stack.
+  if (!savedPlace_ && !isTextFile(epub->format())) return true;
+  savedPlaceFound_.store(true, std::memory_order_release);
+  return false;
+}
+
+std::optional<EpubProgressRecord> EpubReaderActivity::savedPlaceIn(const uint8_t* const data, const size_t size) const {
+  auto record = EpubProgressRecord::decode(data, size, epub->format());
+  if (record && record->spineIndex >= epub->getSpineItemsCount()) record.reset();
+  return record;
+}
+
+bool EpubReaderActivity::moveOldTextState(TxtStateMigration::Jump* const jump) {
+  return TxtStateMigration::run(*epub, jump, [this](const BookmarkStore& moved) {
+    GLOBAL_BOOKMARKS.syncFromStore(moved, epub->getPath(), epub->getCachePath(), epub->getTitle(), false);
+  });
+}
+
+void EpubReaderActivity::moveOldTextStateLate() {
+  bookmarkStore.save();  // the bookmarks made since the open go along
+  if (moveOldTextState(nullptr)) {
+    bookmarkStore.load(epub->getCachePath());
+    StarAnchoring::oweNames(bookmarkStore);
+    uint8_t data[EpubProgressRecord::kMaxSize];
+    size_t size = 0;
+    if (RecordFile::read("ERS", epub->getCachePath() + "/progress.bin", data, sizeof(data), size) ==
+        RecordFile::Read::Whole) {
+      savedPlace_ = savedPlaceIn(data, size);
+    }
+  }
+  if (!savedPlace_) unreadPlace_.again();
+}
+
 void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount,
                                       const std::optional<uint16_t> paragraphIndex,
                                       const std::optional<EpubProgressRecord::Shown>& shown,
                                       const std::optional<uint32_t> visibleOffset) {
+  if (!maySavePlace()) return;
   const uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount);
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), spineIndex, currentPage, pageCount, percent,
                                 paragraphIndex, shown, visibleOffset)) {
@@ -7688,8 +7778,13 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
   // (askBuildPageGray()): the deferred one, or the Redraw pass where the build holds the secondary buffer (the C3s),
   // whose page goes out in black and white.
   const BuildPageGray::Pass grayPass = buildPageGrayPass();
+  const bool message = !messageForPage_.empty();
+  // The page as it is on the panel, with a message over it now, or to take one off: no turn for the ghosting budget.
+  const bool drawnForMessage =
+      message || (buildPageOnScreen_.message && buildPageOnScreen_.spine == currentSpineIndex &&
+                  buildPageOnScreen_.page == section->currentPage);
   const bool grayWhileBuilding =
-      BuildPageGray::whileBuilding(grayPass, getEffectiveTextAntiAliasing(), page.hasImages(), uiOverPage());
+      BuildPageGray::whileBuilding(grayPass, getEffectiveTextAntiAliasing(), page.hasImages(), uiOverPage() || message);
   const bool grayWithPush = grayWhileBuilding && grayPass == BuildPageGray::Pass::Restore;
   std::optional<ReaderUtils::OnePassTextScope> onePassText;
   if (grayWithPush) onePassText.emplace(onePassTextFor(page));
@@ -7731,9 +7826,16 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     // A page with pictures is drawn again once the build is done, with them; a page of text would come out the same.
     drawLiveOverlayOverPage(page, contentTop, /*redrawWhenBuilt=*/page.hasImages());
     if (capLsb) renderer.endGrayCapture();
+    if (message) {
+      GUI.drawPopup(renderer, messageForPage_.c_str(), /*overlayDisplayedFrame=*/false, PopupShip::Caller);
+      std::string().swap(messageForPage_);
+    }
     buildPageOnScreen_ = {currentSpineIndex, section->currentPage, page.hasImages(), layout.marginLeft, contentTop};
+    buildPageOnScreen_.message = message;
     HalDisplay::RefreshMode refreshMode;
-    if (forceHalfRefreshAfterPopup_) {
+    if (drawnForMessage && !forceHalfRefreshAfterPopup_) {
+      refreshMode = HalDisplay::FAST_REFRESH;
+    } else if (forceHalfRefreshAfterPopup_) {
       // First real page after the indexing popup: establish a clean baseline (see
       // forceHalfRefreshAfterPopup_) instead of compounding onto the popup's FAST refresh.
       forceHalfRefreshAfterPopup_ = false;
@@ -8108,8 +8210,7 @@ void EpubReaderActivity::appendDebugState(std::string& out) const {
 #endif
 }
 
-#if CP_SCREEN_WORK_QUERY
-bool EpubReaderActivity::hasPendingScreenWork() {
+bool EpubReaderActivity::hasPendingScreenWork(const bool withPictures) {
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock()) return true;  // a render pass or a build slice has it: busy by definition
   // The page asked for not on the panel yet, a page turn handed to the render task, the page's gray still to come. A
@@ -8123,14 +8224,14 @@ bool EpubReaderActivity::hasPendingScreenWork() {
   if (reader.buildLive) {
     const BuildPageOnScreen& shown = buildPageOnScreen_;
     reader.buildPage.shown = shown.spine == currentSpineIndex && shown.page == section->currentPage;
-    reader.buildPage.hasImages = shown.hasImages;
-    // As keepBuildPageOnScreen() decides at the build's end; under the bars or a search's strip the page stays B/W.
-    reader.buildPage.grayOwed =
-        getEffectiveTextAntiAliasing() && !uiOverPage() && BuildPageGray::owedAtBuildEnd(shown.gray);
+    reader.buildPage.hasImages = shown.hasImages && withPictures;
+    // As keepBuildPageOnScreen() decides at the build's end; under the bars, a search's strip or a message the page
+    // stays B/W.
+    reader.buildPage.grayOwed = getEffectiveTextAntiAliasing() && !uiOverPage() && !shown.message && !shown.hasImages &&
+                                BuildPageGray::owedAtBuildEnd(shown.gray);
   }
   return PageComplete::screenWorkPending(reader);
 }
-#endif  // CP_SCREEN_WORK_QUERY
 
 #if SERIAL_TEST_API
 bool EpubReaderActivity::hasPendingBackgroundWork() {
@@ -8197,6 +8298,25 @@ const char* EpubReaderActivity::sendPageOnScreen() {
   return SerialTestApi::sendPage(onScreen) ? nullptr : "no memory";
 }
 #endif  // SERIAL_TEST_API
+
+bool EpubReaderActivity::canDrawMessage() const {
+  return section && section->hasActiveBuild() && !uiOverPage() && buildPageOnScreen_.spine == currentSpineIndex &&
+         buildPageOnScreen_.page == section->currentPage;
+}
+
+bool EpubReaderActivity::drawMessageInNextFrame(const char* text) {
+  if (!canDrawMessage()) return false;
+  messageForPage_ = text;
+  owePanelFrame();
+  requestUpdate();
+  return true;
+}
+
+void EpubReaderActivity::owePanelFrame() {
+  // Not oweBuildPageAfterOverlay(): the caller asks for the pass, which the build's next slice need not do again, and
+  // where the page is still to come its Indexing popup stays as it is.
+  buildDisplayedPage_ = -1;
+}
 
 bool EpubReaderActivity::redrawVisibleFrame() {
   // The display's own copy, where it knows the frame on the panel: no page to lay out and no picture to decode. It
@@ -8268,9 +8388,43 @@ ProgressPpb EpubReaderActivity::statusBarBookProgress() const {
   return epub->calculateProgress(currentSpineIndex, ProgressPpb::of(currentPage, shownPageCount()));
 }
 
+int EpubReaderActivity::shownTocIndex() const {
+  if (!section) return epub->getTocIndexForSpineIndex(currentSpineIndex);
+  // The page's number is the old layout's until the build has come to its text (shownPageCount).
+  if (section->hasActiveBuild() && layoutPreview_ && layoutPreview_->awaitsPage() && layoutPreview_->tocIndex >= 0) {
+    return layoutPreview_->tocIndex;
+  }
+  return section->getTocIndexForPage(section->currentPage);
+}
+
+std::optional<int> EpubReaderActivity::chapterAtReader() const {
+  // Laid out again for another size: noted from the page the reader is at, in the layout before (aimAtPreviewedPlace).
+  if (atPreviewedPlace() && layoutPreview_->awaitsPage() && layoutPreview_->tocIndex >= 0) {
+    return layoutPreview_->tocIndex;
+  }
+  return ChapterJump::entryAt(*epub, currentSpineIndex, section.get(), navTarget);
+}
+
+void EpubReaderActivity::jumpToChapter(const ChapterJump& jump) {
+  placeWasAskedFor();
+  navTarget = jump.target;
+  if (!jump.staysInSection) {
+    currentSpineIndex = jump.spine;
+    section.reset();
+    return;
+  }
+  // Without a page the build goes on to it (stepCurrentSectionBuild): begun again, it had to lay out the file up to
+  // there a second time.
+  if (!jump.page) return;
+  section->currentPage = *jump.page;
+  anchorNavTargetToCurrentPage();
+  if (section->hasActiveBuild()) postPlaceDuringBuild();
+  forceLoadLargeImages = false;
+  pageHasPlaceholders = false;
+}
+
 std::string EpubReaderActivity::chapterTitle() const {
-  const int tocIndex =
-      section ? section->getTocIndexForPage(section->currentPage) : epub->getTocIndexForSpineIndex(currentSpineIndex);
+  const int tocIndex = shownTocIndex();
   if (tocIndex == -1) return tr(STR_UNNAMED);
   return epub->getTocItem(tocIndex).title;
 }
@@ -9183,23 +9337,16 @@ void EpubReaderActivity::restoreSavedPosition() {
 
 void EpubReaderActivity::loadLinkBackStack() {
   const std::string path = epub->getCachePath() + LINK_STACK_FILE;
-  // Absent is the normal case; asking first keeps the open from logging a failed read for it.
-  if (!Storage.exists(path.c_str())) return;
   // One byte more than the largest stack, so an over-long file reads as over-long, not as a stack.
   uint8_t data[EpubLinkBackStack::kMaxSize + 1];
-  int size = 0;
-  {
-    FsFile f;
-    if (!Storage.openFileForRead("ERS", path, f)) return;
-    size = f.read(data, sizeof(data));
-    f.close();
-  }
-  const int depth = EpubLinkBackStack::decode(data, size > 0 ? static_cast<size_t>(size) : 0,
-                                              epub->getSpineItemsCount(), savedPositions);
+  size_t size = 0;
+  // Absent is the normal case. One that could not be read is no torn one: it stays for the next open.
+  if (RecordFile::read("ERS", path, data, sizeof(data), size) != RecordFile::Read::Whole) return;
+  const int depth = EpubLinkBackStack::decode(data, size, epub->getSpineItemsCount(), savedPositions);
   if (depth == 0) {
     // Torn, from another version, or for a spine the book no longer has: no Back stack at all is
     // the safe reading, and removing the file stops it being read again on every open.
-    LOG_ERR("ERS", "Ignoring unusable link stack (%d bytes)", size);
+    LOG_ERR("ERS", "Ignoring unusable link stack (%u bytes)", static_cast<unsigned>(size));
     Storage.remove(path.c_str());
     return;
   }
@@ -9970,6 +10117,7 @@ void EpubReaderActivity::showSearchHit(const int index) {
     // Back from the search returns to where the reader was before its first hit.
     if (!search_->originSaved) search_->originSaved = pushLinkOrigin();
     search_->current = index;
+    placeWasAskedFor();
     navTarget = NavigationTarget::makeVisibleOffset(hit.offset, 0);
     currentSpineIndex = hit.spine;
     section.reset();
@@ -10284,8 +10432,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
         {
           RenderLock lock(*this);
           spineIdx = currentSpineIndex;
-          tocIdx = section ? section->getTocIndexForPage(section->currentPage)
-                           : epub->getTocIndexForSpineIndex(currentSpineIndex);
+          tocIdx = chapterAtReader().value_or(shownTocIndex());
         }
         ReaderUtils::enforceExitFullRefresh(renderer);
         startActivityForResult(std::make_unique<EpubReaderChapterSelectionActivity>(renderer, mappedInput, epub,
@@ -10297,72 +10444,33 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
                                  // the chapter list's own paint, so arm a fresh one for the resumed page.
                                  ReaderUtils::enforceExitFullRefresh(renderer);
                                  RenderLock lock(*this);
-                                 const auto& chapter = std::get<ChapterResult>(result.data);
-                                 auto resolvedPage =
-                                     (chapter.tocIndex && chapter.spineIndex == currentSpineIndex && section)
-                                         ? section->getPageForTocIndex(*chapter.tocIndex)
-                                         : std::nullopt;
-                                 if (resolvedPage) {
-                                   section->currentPage = *resolvedPage;
-                                   anchorNavTargetToCurrentPage();
-                                   forceLoadLargeImages = false;
-                                   pageHasPlaceholders = false;
-                                 } else {
-                                   navTarget = chapter.tocIndex ? NavigationTarget::makeTocIndex(*chapter.tocIndex)
-                                                                : NavigationTarget::makePage(0);
-                                   currentSpineIndex = chapter.spineIndex;
-                                   section.reset();
-                                 }
+                                 const int entry = std::get<ChapterResult>(result.data).tocIndex;
+                                 jumpToChapter(ChapterJump::toEntry(*epub, currentSpineIndex, section.get(), entry));
                                });
       }
       break;
     case BA::BTN_NEXT_SECTION:
     case BA::BTN_PREV_SECTION: {
       const bool forward = (action == BA::BTN_NEXT_SECTION);
-      // Deliberate chapter jump: arm a HALF refresh for the next displayed screen, exactly like the
-      // other deliberate jumps (percent / TOC / footnote / reader exit). The indexing popup consumes
-      // this override so hasRefreshOverridePending() reads true there, which arms
-      // forceHalfRefreshAfterPopup_; the first page of the target chapter then paints HALF instead of
-      // a FAST differential. Without it, the dramatic previous-chapter -> new-chapter transition
-      // under-drives on X4 and the previous chapter's text ghosts through the new page.
-      ReaderUtils::enforceExitFullRefresh(renderer);
       {
         RenderLock lock(*this);
-        if (section && section->pageCount > 0) {
-          const int curTocIndex = section->getTocIndexForPage(section->currentPage);
-          const int nextTocIndex = forward ? section->tocIndexAfter(curTocIndex) : section->tocIndexBefore(curTocIndex);
-          if (curTocIndex < 0) {
-            navTarget = NavigationTarget::makePage(0);
-            currentSpineIndex = forward ? currentSpineIndex + 1 : currentSpineIndex - 1;
-            section.reset();
-          } else if (nextTocIndex >= 0 && nextTocIndex < epub->getTocItemsCount()) {
-            const int newSpineIndex = epub->getSpineIndexForTocIndex(nextTocIndex);
-            if (newSpineIndex == currentSpineIndex) {
-              if (const auto resolvedPage = section->getPageForTocIndex(nextTocIndex)) {
-                section->currentPage = *resolvedPage;
-                anchorNavTargetToCurrentPage();
-                forceLoadLargeImages = false;
-                pageHasPlaceholders = false;
-              }
-            } else {
-              navTarget = NavigationTarget::makeTocIndex(nextTocIndex);
-              currentSpineIndex = newSpineIndex;
-              section.reset();
-            }
-          } else if (forward) {
-            navTarget = NavigationTarget::makePage(0);
-            currentSpineIndex = epub->getSpineItemsCount();
-            section.reset();
-          } else {
-            navTarget = NavigationTarget::makePage(0);
-            currentSpineIndex = epub->getTocItem(curTocIndex).spineIndex - 1;
-            section.reset();
-          }
-        } else {
-          navTarget = NavigationTarget::makePage(0);
-          currentSpineIndex = forward ? currentSpineIndex + 1 : currentSpineIndex - 1;
-          section.reset();
+        const auto entry = chapterAtReader();
+        const auto jump =
+            entry ? ChapterJump::toNeighbour(*epub, currentSpineIndex, section.get(), navTarget, *entry, forward)
+                  : std::nullopt;
+        if (!jump) {
+          // As a page turn then (stepPageStateLocked): from a chapter that is not the reader's it led to a wrong one.
+          LOG_DBG("ERS", "Section step ignored: the reader's chapter in spine %d is not known", currentSpineIndex);
+          break;
         }
+        // Deliberate chapter jump: arm a HALF refresh for the next displayed screen, exactly like the
+        // other deliberate jumps (percent / TOC / footnote / reader exit). The indexing popup consumes
+        // this override so hasRefreshOverridePending() reads true there, which arms
+        // forceHalfRefreshAfterPopup_; the first page of the target chapter then paints HALF instead of
+        // a FAST differential. Without it, the dramatic previous-chapter -> new-chapter transition
+        // under-drives on X4 and the previous chapter's text ghosts through the new page.
+        ReaderUtils::enforceExitFullRefresh(renderer);
+        jumpToChapter(*jump);
       }
       requestUpdate();
       break;

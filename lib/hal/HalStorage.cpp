@@ -693,25 +693,31 @@ std::vector<String> HalStorage::listFiles(const char* path, int maxFiles) {
 // SdFat's own whole-file helpers read and write the card's bytes, so a file of an enciphered cache folder goes
 // through HalFile instead, with the same limits.
 String HalStorage::readFile(const char* path) {
-  if (!insideEncipheredFolder(path)) {
-    HAL_STORAGE_WRAPPED_CALL(readFile, path);
-  }
+  // Puts back a .bak, as SDCardManager::readFile() does; an enciphered folder has none.
+  if (!insideEncipheredFolder(path) && !savedFileExists(path)) return String();
   HalFile file;
   String content;
   if (!openFileForRead("SD", path, file)) return content;
-  constexpr size_t kMaxSize = 50000;  // SDCardManager::readFile's limit
-  // Past it the file fails, as there, rather than coming back cut short: a partial file parses as corrupt or as valid.
+  // Whole or not at all: a file cut short, or with a hole where the heap had no room, parses as corrupt or as valid.
+  constexpr size_t kMaxSize = 50000;
   const uint64_t size = file.fileSize64();
   if (size > kMaxSize) {
     LOG_ERR("SD", "%s is too large for readFile (%llu B)", path, static_cast<unsigned long long>(size));
     return content;
   }
-  char buf[65];  // a chunk and its terminator: readFile() is for text, as SdFat's is
-  size_t total = 0;
-  int got = 0;
-  while (total < kMaxSize && (got = file.read(buf, std::min(sizeof(buf) - 1, kMaxSize - total))) > 0) {
-    buf[got] = '\0';
-    content += buf;
+  const size_t length = static_cast<size_t>(size);
+  if (length > 0 && !content.reserve(length)) {
+    LOG_ERR("SD", "No memory to read %s (%u B)", path, static_cast<unsigned>(length));
+    return content;
+  }
+  char buf[256];
+  for (size_t total = 0; total < length;) {
+    const int got = file.read(buf, std::min(sizeof(buf), length - total));
+    if (got <= 0 || !content.concat(buf, static_cast<unsigned int>(got))) {
+      LOG_ERR("SD", "%s read only up to byte %u of %u", path, static_cast<unsigned>(total),
+              static_cast<unsigned>(length));
+      return String();
+    }
     total += static_cast<size_t>(got);
   }
   return content;
@@ -1035,15 +1041,17 @@ HalStorage::Found HalStorage::lookUp(const char* path) {
   return cardLookUp(path);
 }
 
-bool HalStorage::savedFileExists(const char* path) {
+HalStorage::Found HalStorage::lookUpSaved(const char* path) {
   StorageLock lock;
-  if (cardExists(path)) return true;
-  if (insideEncipheredFolder(path)) return false;  // writeFile() writes these in place, with no .bak
-  heldFolder.forgetIfInside(path);                 // SdFat's helper renames from the root
-  if (!SDCard.recoverWrittenFile(path) || !SDCard.exists(path)) return false;
+  const Found found = cardLookUp(path);
+  if (found != Found::No || insideEncipheredFolder(path)) return found;  // writeFile() makes no .bak of the latter
+  const Found copy = cardLookUp((std::string(path) + ".bak").c_str());
+  if (copy != Found::Yes) return copy;
+  heldFolder.forgetIfInside(path);  // SdFat's helper renames from the root
+  if (!SDCard.recoverWrittenFile(path)) return Found::Unknown;
   noteContentChange(path);
   LOG_INF("SD", "Restored %s from the copy its interrupted save left", path);
-  return true;
+  return cardLookUp(path);
 }
 
 // SdFat removes a file by opening it for writing, and refuses that for a file with the FAT

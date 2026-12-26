@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ArduinoJson.h>
 #include <HalStorage.h>
 
 #include <cstdint>
@@ -17,27 +18,27 @@ namespace JsonSettingsIO {
 
 // CrossPointSettings
 bool saveSettings(const CrossPointSettings& s, const char* path);
-bool loadSettings(CrossPointSettings& s, const char* json, bool* needsResave = nullptr);
+void loadSettings(CrossPointSettings& s, const JsonDocument& doc, bool* needsResave = nullptr);
 
 // CrossPointState
 // Writes the state to `copyPath` first, when given, and then to `path`, from one document: a save cut short leaves
 // one of the two whole (CrossPointState::loadFromFile()).
 bool saveState(const CrossPointState& s, const char* path, const char* copyPath = nullptr);
-bool loadState(CrossPointState& s, const char* json);
+void loadState(CrossPointState& s, const JsonDocument& doc);
 
 // WifiCredentialStore
 bool saveWifi(const WifiCredentialStore& store, const char* path);
-bool loadWifi(WifiCredentialStore& store, const char* json, bool* needsResave = nullptr);
+void loadWifi(WifiCredentialStore& store, const JsonDocument& doc, bool* needsResave = nullptr);
 
 // KOReaderCredentialStore
 bool saveKOReader(const KOReaderCredentialStore& store, const char* path);
-bool loadKOReader(KOReaderCredentialStore& store, const char* json, bool* needsResave = nullptr);
+void loadKOReader(KOReaderCredentialStore& store, const JsonDocument& doc, bool* needsResave = nullptr);
 
 // recent.json, read once as the list moves to recent-books.bin (RecentBooksStore)
 RecentBooksLoad loadRecentBooks(std::vector<LegacyRecentBook>& out, const char* json);
 
 // OpdsServerStore
 bool saveOpds(const OpdsServerStore& store, const char* path);
-bool loadOpds(OpdsServerStore& store, const char* json, bool* needsResave = nullptr);
+void loadOpds(OpdsServerStore& store, const JsonDocument& doc, bool* needsResave = nullptr);
 
 }  // namespace JsonSettingsIO

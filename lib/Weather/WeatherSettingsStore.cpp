@@ -3,7 +3,6 @@
 #include <ArduinoJson.h>
 #include <HalStorage.h>
 #include <JsonFile.h>
-#include <JsonText.h>
 #include <Logging.h>
 
 WeatherSettingsStore WeatherSettingsStore::instance;
@@ -44,22 +43,8 @@ bool WeatherSettingsStore::saveToFile() const {
 }
 
 bool WeatherSettingsStore::loadFromFile() {
-  if (!Storage.savedFileExists(WEATHER_SETTINGS_FILE)) {
-    LOG_DBG("WEA", "No weather settings file found");
-    return false;
-  }
-
-  String json = Storage.readFile(WEATHER_SETTINGS_FILE);
-  if (json.isEmpty()) {
-    return false;
-  }
-
   JsonDocument doc;
-  auto error = JsonText::parse(doc, json);
-  if (error) {
-    LOG_ERR("WEA", "JSON parse error: %s", error.c_str());
-    return false;
-  }
+  if (JsonFile::load("WEA", WEATHER_SETTINGS_FILE, doc) != JsonFile::Loaded::Yes) return false;
 
   latitude = readDegrees(doc, "latitudeE6", "latitude");
   longitude = readDegrees(doc, "longitudeE6", "longitude");

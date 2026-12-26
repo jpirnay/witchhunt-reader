@@ -19,6 +19,7 @@
 #include "BookmarkStore.h"
 #include "BuildPageGray.h"
 #include "BuildThroughGate.h"
+#include "ChapterJump.h"
 #include "ChapterPageSpan.h"
 #include "ChapterRebuilds.h"
 #include "CrossPointState.h"
@@ -38,6 +39,8 @@
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
 #include "ReadingProfileChoice.h"
+#include "TxtStateMigration.h"
+#include "UnreadPlace.h"
 #include "activities/Activity.h"
 #include "components/themes/BaseTheme.h"
 #include "components/themes/TapTargets.h"
@@ -553,12 +556,15 @@ class EpubReaderActivity final : public Activity {
     int marginLeft = 0;
     int contentTop = 0;
     BuildPageGray::Gray gray = BuildPageGray::Gray::None;
+    bool message = false;  // with a toggle notice over it (messageForPage_): in black and white, and not to stay
     // framesShipped() right after its push. While unchanged, the panel and the framebuffer still hold the page: a gray
     // pass or a popup ships a frame, a draw happens only in a pass that pushes, and the build's slices run under the
     // render lock in the lent block.
     uint32_t frame = 0;
   };
   BuildPageOnScreen buildPageOnScreen_;
+  // What displayBuildPage() is to draw over its next page, once (drawMessageInNextFrame).
+  std::string messageForPage_;
   // The page a build-through sent out in black and white, its gray owed once the buffer is back
   // (serviceBuildThroughGray, BuildThroughGate::owedGray). frame: framesShipped() after its
   // refresh; while unchanged, the panel still shows that page. shown.spine -1: nothing owed.
@@ -1145,6 +1151,12 @@ class EpubReaderActivity final : public Activity {
   // The book percentage and the chapter title the status bar shows; section must be loaded.
   ProgressPpb statusBarBookProgress() const;
   std::string chapterTitle() const;
+  // The TOC entry of the page shown, -1 for none. Under the render lock.
+  int shownTocIndex() const;
+  // The one the reader is in: that of a jump whose page the build has not come to, while the page before it is still
+  // shown. nullopt while it is not known (ChapterJump::entryAt). Under the render lock.
+  std::optional<int> chapterAtReader() const;
+  void jumpToChapter(const ChapterJump& jump);
   // The status bar's chapter page counter: the current file's page and total, widened to the
   // whole TOC chapter when that spans several spine items (#325; see ChapterPageSpan).
   ChapterPageSpan::Display chapterPageDisplay() const;
@@ -1210,6 +1222,32 @@ class EpubReaderActivity final : public Activity {
   // A layout change mid-session (a per-book override, the orientation, a status bar of another height, the memory
   // ladder's fewer families): the section goes, and the next render builds it again at the text on screen.
   void resetSectionKeepingPosition();
+  // The place in the book's record becomes the one to open at.
+  void goToSavedPlace(const EpubProgressRecord& record);
+  // Whether the place shown may be saved: not over one that is on the card and has not been read yet (UnreadPlace).
+  // Found at last, loop() goes there.
+  bool maySavePlace();
+  // The place a record names, none for a torn one, one of the old form or a chapter the book does not have.
+  std::optional<EpubProgressRecord> savedPlaceIn(const uint8_t* data, size_t size) const;
+  // What the old readers of text files left (TxtStateMigration), at the open, or from loop() where it could not be read
+  // then and can be now. False: it still cannot.
+  bool moveOldTextState(TxtStateMigration::Jump* jump);
+  void moveOldTextStateLate();
+  // The page shown is not where the reader left off: that place could not be read, or loop() is about to go there. It
+  // is neither sent to a sync server nor compared with what one has.
+  [[nodiscard]] bool savedPlaceAwaited() const {
+    return unreadPlace_.waiting() || savedPlaceFound_.load(std::memory_order_acquire);
+  }
+  // The reader goes to a place it was asked for (UnreadPlace::settle()), also where loop() was about to go to the
+  // saved one. With the render lock held.
+  void placeWasAskedFor() {
+    unreadPlace_.settle();
+    savedPlaceFound_.store(false, std::memory_order_relaxed);
+  }
+  UnreadPlace unreadPlace_;
+  // Written before savedPlaceFound_ is set and read after. None: a text's record, of the old form or no record at all.
+  std::optional<EpubProgressRecord> savedPlace_;
+  std::atomic<bool> savedPlaceFound_{false};
   void saveProgress(int spineIndex, int currentPage, int pageCount,
                     std::optional<uint16_t> paragraphIndex = std::nullopt,
                     const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,
@@ -1324,6 +1362,13 @@ class EpubReaderActivity final : public Activity {
   void saveOwnSettings(BookReaderSettings& settings) const;
   // The "Next profile" action: picks it and names it on the screen.
   void pickNextProfile();
+  // The profile's name, where the change opens the book again: the message would be dropped with this screen, so the
+  // next one of this book shows it (onEnter). Loop task.
+  struct NoticeAfterReopen {
+    std::string bookPath;
+    std::string text;
+  };
+  static NoticeAfterReopen noticeAfterReopen_;
   void openReaderMenu();
   // The reader bars over the page: Confirm, a centre tap and a status-bar tap open them; a key bound to the reader
   // menu still opens the full menu, which the bars reach through More. Drawn by the reader itself, which lays the page
@@ -1610,6 +1655,9 @@ class EpubReaderActivity final : public Activity {
   // Re-point navTarget at the page currently displayed. Must be called after every move of
   // section->currentPage that stays inside the loaded section — see the definition for why.
   void anchorNavTargetToCurrentPage();
+  // The page the reader moved to while its chapter is being laid out, for loop() to save: the passes of a build post
+  // none, and without it a sleep or a power cut then opened the book where the build began (issue #75).
+  void postPlaceDuringBuild();
   // Records the text `target` landed on, for readingOffset().
   void noteLandedText(const NavigationTarget& target);
   // That text while the reader has not turned from its page.
@@ -1799,14 +1847,18 @@ class EpubReaderActivity final : public Activity {
   // A pending pre-render leaves the *next* page in the frame buffer; redraw the current page
   // so a screenshot (or any raw frame-buffer capture) matches what the user sees.
   bool redrawVisibleFrame() override;
+  // With the page a running build drew on the panel, which this can draw again with the text over it.
+  bool canDrawMessage() const override;
+  bool drawMessageInNextFrame(const char* text) override;
+  // The build's page is drawn once (buildDisplayedPage_), so a pass that finds nothing new drew nothing, and a notice
+  // over it stayed until the chapter was laid out (Murphy, 12 to 14 s).
+  void owePanelFrame() override;
   ScreenshotInfo screenshotInfo() const override;
   // " book=<path> spine=<i>/<count> page=<n>/<count> font=<family> font_pt=<size>", then with a
   // section loaded " chapter=<toc title> chapter_page=<n>/<total>[~] percent=<book %>" (1-based;
   // 0/0 while no section is loaded; ~ = the total is an estimate).
   void appendDebugState(std::string& out) const override;
-#if CP_SCREEN_WORK_QUERY
-  bool hasPendingScreenWork() override;
-#endif
+  bool hasPendingScreenWork(bool withPictures) override;
 #if SERIAL_TEST_API
   bool hasPendingBackgroundWork() override;
   const char* sendPageOnScreen() override;
