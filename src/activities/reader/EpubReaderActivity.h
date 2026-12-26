@@ -760,7 +760,8 @@ class EpubReaderActivity final : public Activity {
   void pollAutoSyncJob();
   void maybeAutoPushOnSleep();
   void releaseAutoSyncSlot();
-  KOReaderPosition currentKoPosition(int page, int pageCount) const;
+  // `text`: where the page starts in the chapter's text, when `section`'s tables do not have the page (SyncPlace).
+  KOReaderPosition currentKoPosition(int page, int pageCount, std::optional<uint32_t> text = std::nullopt) const;
 #endif  // CROSSPOINT_KOREADER_AUTOSYNC
 
   // What the book is read with: its own settings (a value of -1, the family name empty, for none) over the base.
