@@ -15,6 +15,7 @@
 #include "Epub/PagePreview.h"
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
+#include "PageStart.h"
 #include "StoredZipWriter.h"
 #include "SyntheticBook.h"
 
@@ -490,6 +491,10 @@ TEST_F(ChapterStartTest, ThePageLaidOutAloneIsTheSame) {
       kBefore + "<br/><h2 style=\"margin-top: 80px\" id=\"ch3\">HEADING</h2>",
       kBefore + "<br/><br/><h2 style=\"margin-top: 80px\" id=\"ch3\">HEADING</h2>",
       "<p style=\"page-break-after: always\">Before the chapter.</p><br/><br/>" + heading,
+      // A space that leaves the heading no room gives way to it.
+      kBefore + "<h2 style=\"margin-top: 900px\" id=\"ch3\">HEADING</h2>",
+      kBefore + "<h2 style=\"margin-top: 900px; border: 1px solid; padding: 10px\" id=\"ch3\">HEADING</h2>",
+      kBefore + "<div style=\"margin-top: 900px\" id=\"ch3\"><img src=\"small.png\" alt=\"\"/></div>",
   };
   for (const std::string& body : bodies) {
     SCOPED_TRACE(body);
@@ -500,7 +505,7 @@ TEST_F(ChapterStartTest, ThePageLaidOutAloneIsTheSame) {
     ASSERT_TRUE(page);
     PagePreviewFinder finder;
     ASSERT_TRUE(finder.begin(Section::sectionHtmlCachePath(epub->getCachePath(), 0),
-                             *section->getVisibleTextOffsetForPage(1), PagePreviewFinder::Starts::Text, nullptr,
+                             *section->getVisibleTextOffsetForPage(1), startsWith(*page), nullptr,
                              page->startsAtBreak));
     ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0));
     PagePreview place = finder.found();

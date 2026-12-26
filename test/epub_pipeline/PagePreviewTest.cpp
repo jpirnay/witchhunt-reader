@@ -18,6 +18,7 @@
 #include "Epub/PagePreview.h"
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
+#include "PageStart.h"
 #include "SyntheticBook.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/LayoutPreviewPages.h"
@@ -76,17 +77,6 @@ std::string describe(const Page& page) {
     out << "\n";
   }
   return out.str();
-}
-
-// What the page starts with, as the reader asks it (a frame around it is drawn first).
-PagePreviewFinder::Starts startsWith(const Page& page) {
-  for (const auto& el : page.elements) {
-    if (el->getTag() == TAG_PageBox) continue;
-    if (el->getTag() == TAG_PageLine) return PagePreviewFinder::Starts::Text;
-    if (el->getTag() == TAG_PageTable) return PagePreviewFinder::Starts::Table;
-    return PagePreviewFinder::Starts::Other;
-  }
-  return PagePreviewFinder::Starts::Text;
 }
 
 struct Compared {

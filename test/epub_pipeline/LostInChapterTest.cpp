@@ -3,7 +3,8 @@
 //   2. the name of a cell's picture that cannot be shown;
 //   3. a floated picture with no text after it, and each of several in one float but the last;
 //   4. a line of text whose memory was refused;
-//   5. the marks around a quotation (<q>).
+//   5. the marks around a quotation (<q>);
+//   6. a picture, a rule or a drop cap under a space that leaves it no room on its page.
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -44,6 +45,10 @@ struct LostInChapter : testing::Test {
   pipeline_harness::Profile profile;
   std::vector<Placed> pictures;  // of the last shown(), outside tables
   std::vector<Placed> blocks;    // its tables and rules
+  std::vector<Placed> frames;    // the frames around them
+  std::vector<Placed> lines;     // its lines of text, each under its words; 24 px or more tall
+  int pages = 0;                 // how many it has
+  int emptyPages = 0;            // and how many of them with nothing on them
   bool degraded = false;         // the last shown()'s chapter waits for a build with more memory
   bool cut = false;              // and it ends before the book's does
   std::string language = "en";
@@ -70,6 +75,9 @@ struct LostInChapter : testing::Test {
     std::string out;
     pictures.clear();
     blocks.clear();
+    frames.clear();
+    lines.clear();
+    emptyPages = 0;
     const std::vector<SyntheticFile> files = {
         {"a.png", "image/png", syntheticPngHeader(60, 40)}, {"b.png", "image/png", syntheticPngHeader(70, 50)},
         {"c.png", "image/png", syntheticPngHeader(80, 60)}, {"tall.png", "image/png", syntheticPngHeader(100, 300)},
@@ -80,12 +88,16 @@ struct LostInChapter : testing::Test {
     EXPECT_TRUE(pipeline_harness::forEachPage(
         epub, cache, profile, [&](int, const Section& section, const Page& page, GfxRenderer&) {
           ++pageNumber;
+          if (page.elements.empty()) ++emptyPages;
           degraded = section.isImageHeaderDegraded();
           cut = section.isTruncatedCache();
           for (const auto& element : page.elements) {
             if (element->getTag() == TAG_PageLine) {
               const auto& line = static_cast<const PageLine&>(*element).getBlock();
               if (line && line->wordCount() > 0) {
+                std::string words;
+                addWords(words, *line);
+                lines.push_back({words, pageNumber, element->xPos, element->yPos, 0, 24});
                 addWords(out, *line);
                 out += '/';
               }
@@ -96,6 +108,9 @@ struct LostInChapter : testing::Test {
                                   image.getRenderedHeight()});
             } else if (element->getTag() == TAG_PageHR) {
               blocks.push_back({"rule", pageNumber, 0, element->yPos, profile.viewportWidth, 1});
+            } else if (element->getTag() == TAG_PageBox) {
+              const auto& box = static_cast<const PageBox&>(*element);
+              frames.push_back({"frame", pageNumber, element->xPos, element->yPos, box.getWidth(), box.getHeight()});
             } else if (element->getTag() == TAG_PageTable) {
               const auto& table = static_cast<const PageTableFragment&>(*element);
               blocks.push_back(
@@ -111,7 +126,19 @@ struct LostInChapter : testing::Test {
             }
           }
         }));
+    pages = pageNumber + 1;
     return out;
+  }
+
+  // Everything of the last shown() stands on its page, whole, and no page is empty.
+  void expectOnThePages() const {
+    EXPECT_EQ(0, emptyPages);
+    for (const auto* placed : {&pictures, &blocks, &lines, &frames}) {
+      for (const Placed& it : *placed) {
+        EXPECT_GE(it.y, 0) << it.name << " on page " << it.page;
+        EXPECT_LE(it.y + it.height, profile.viewportHeight) << it.name << " on page " << it.page;
+      }
+    }
   }
 
   // No two pictures, tables or rules of a page over one another.
@@ -397,6 +424,102 @@ TEST_F(LostInChapter, AParagraphOfVeryLongWordsIsLaidOutInParts) {
             letters(shown("<table><tr><td rowspan=\"2\">" + body + "</td></tr><tr><td>last</td></tr></table>")))
       << "and in a table's cell";
   EXPECT_LE(GfxRenderer::longestReadyText, 5000u);
+}
+
+// ---- What a space leaves no room for ----
+
+// A title page that sets its title half a page down has no such half page on a small screen: the space gives way, and
+// what stands under it is on the page. It was on the next one after an empty page, or below the edge.
+TEST_F(LostInChapter, ASpaceTallerThanThePageHidesNothing) {
+  std::string blankLines;
+  for (int i = 0; i < 60; ++i) blankLines += "<br/>";
+  for (const std::string space : {"margin-top: 1200px", "padding-top: 1200px", "margin-top: 740px"}) {
+    SCOPED_TRACE(space);
+    const auto under = [&space](const std::string& what) { return "<div style=\"" + space + "\">" + what + "</div>"; };
+    EXPECT_EQ("TITLE/after/", shown("<h2 style=\"" + space + "\">TITLE</h2><p>after</p>"));
+    expectOnThePages();
+    EXPECT_EQ(1, pages);
+    EXPECT_EQ("{AAA}after/", shown(under(kA) + "<p>after</p>"));
+    expectOnThePages();
+    EXPECT_EQ(1, pages);
+    EXPECT_EQ("after/", shown(under("<hr/>") + "<p>after</p>"));
+    expectOnThePages();
+    EXPECT_EQ(1, blocks.size());
+    EXPECT_EQ(1, pages);
+    EXPECT_EQ("one|two/after/", shown(under("<table><tr><td>one</td><td>two</td></tr></table>") + "<p>after</p>"));
+    EXPECT_EQ(0, emptyPages);
+    ASSERT_EQ(1, blocks.size());
+    EXPECT_EQ(0, blocks[0].page);
+    EXPECT_EQ("{AAA}beside it/after/",
+              shown(under("<div style=\"float: left\">" + kA + "</div><p>beside it</p>") + "<p>after</p>"));
+    expectOnThePages();
+    EXPECT_EQ(1, pages);
+  }
+  EXPECT_EQ("TITLE/after/", shown("<p>" + blankLines + "TITLE</p><p>after</p>"));
+  expectOnThePages();
+  EXPECT_EQ(1, pages);
+}
+
+// Its frame too, and the rule a book draws as an empty element's border.
+TEST_F(LostInChapter, ASpaceTallerThanThePageHidesNoFrame) {
+  EXPECT_EQ("TITLE/after/",
+            shown("<h2 style=\"margin-top: 1200px; border: 1px solid; padding: 8px\">TITLE</h2><p>after</p>"));
+  expectOnThePages();
+  EXPECT_EQ(1, pages);
+  ASSERT_EQ(1, frames.size());
+  EXPECT_EQ(0, frames[0].y);
+  EXPECT_EQ("after/", shown("<div style=\"margin-top: 1200px; border-top: 2px solid\"></div><p>after</p>"));
+  expectOnThePages();
+  EXPECT_EQ(1, pages);
+  EXPECT_EQ(1, frames.size());
+}
+
+// A picture almost as tall as the page is shown whole, not cut by as much as the space above it.
+TEST_F(LostInChapter, ATallPictureUnderASpaceIsWhole) {
+  shown("<div style=\"margin-top: 500px\"><img src=\"tall.png\" alt=\"T\"/></div><p>after</p>");
+  expectOnThePages();
+  ASSERT_EQ(1, pictures.size());
+  EXPECT_EQ(0, pictures[0].page);
+}
+
+// A space there is room for stays.
+TEST_F(LostInChapter, ASpaceThatLeavesRoomStays) {
+  shown("<h2 style=\"margin-top: 400px\">TITLE</h2><p>after</p>");
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(400, lines[0].y);
+  shown("<div style=\"margin-top: 400px\">" + kA + "</div><p>after</p>");
+  ASSERT_EQ(1, pictures.size());
+  EXPECT_EQ(400, pictures[0].y);
+}
+
+// A floated picture and a drop cap are placed before the space above their paragraph is. Wherever on the page the
+// paragraph comes: the picture is whole, and both stand on the page of the first line beside them.
+TEST_F(LostInChapter, WhatStandsBesideTheFirstLineStaysWithIt) {
+  const std::string beside =
+      "some words that go on beside it for more than one line, and then for a few more below it, "
+      "until the paragraph has come to its end";
+  std::string before;
+  for (int i = 0; i < 34; ++i, before += "<p>line</p>") {
+    if (i < 22) continue;  // a page holds 31
+    SCOPED_TRACE(i);
+    shown(before + "<div style=\"float: left\">" + kA + "</div><p style=\"margin-top: 50px\">" + beside + "</p>");
+    expectOnThePages();
+    ASSERT_EQ(1, pictures.size());
+    const auto first = std::find_if(lines.begin(), lines.end(),
+                                    [](const Placed& line) { return line.name.rfind("some words", 0) == 0; });
+    ASSERT_NE(lines.end(), first);
+    EXPECT_EQ(first->page, pictures[0].page);
+    EXPECT_EQ(first->y, pictures[0].y);
+
+    shown(before +
+          "<p style=\"margin-top: 50px\"><span style=\"float: left; font-size: 3em; line-height: 1\">S</span>" +
+          beside.substr(1) + "</p>");
+    EXPECT_EQ(0, emptyPages);
+    const auto cap = std::find_if(lines.begin(), lines.end(), [](const Placed& line) { return line.name == "S"; });
+    ASSERT_NE(lines.end(), cap);
+    ASSERT_NE(lines.end(), cap + 1);
+    EXPECT_EQ((cap + 1)->page, cap->page) << (cap + 1)->name;
+  }
 }
 
 // ---- Quotations ----

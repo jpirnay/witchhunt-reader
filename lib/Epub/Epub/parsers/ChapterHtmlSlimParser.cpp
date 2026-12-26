@@ -2145,6 +2145,37 @@ bool ChapterHtmlSlimParser::lookupPageStartInActiveBuild(const uint16_t page, ui
   return true;
 }
 
+bool ChapterHtmlSlimParser::needsNextPage(const int height, const int bottom) {
+  if (!currentPage || currentPageNextY + height <= bottom) return false;
+  if (!currentPage->elements.empty()) return true;
+  currentPageNextY = 0;
+  lastBlockMarginBottom = 0;
+  if (!boxScopes_.empty()) seatBoxesOnNewPage();
+  return false;
+}
+
+bool ChapterHtmlSlimParser::makeRoomFor(const int height, BlockStyle* const under) {
+  if (!ensurePage()) return false;
+  const int space = under != nullptr ? spaceAbove(*under) : 0;
+  if (currentPageNextY + space + height <= viewportHeight) return true;
+  if (needsNextPage(space + height, viewportHeight)) {
+    emitPage();
+    if (!currentPage) return false;  // no heap for the next page: emitPage stopped the build
+  }
+  if (under != nullptr) {
+    under->marginTop = 0;
+    under->paddingTop = 0;
+  }
+  return true;
+}
+
+int ChapterHtmlSlimParser::spaceAbove(const BlockStyle& style) const {
+  // CSS margin collapsing: gap between adjacent blocks = max(prevMarginBottom, thisMarginTop). lastBlockMarginBottom
+  // was already added after the previous block; subtract the overlap.
+  const int margin = std::max<int>(style.marginTop, 0);
+  return margin - std::min<int>(lastBlockMarginBottom, margin) + std::max<int>(style.paddingTop, 0);
+}
+
 // Emit the current page, keeping paragraphLutPerPage and completedPageCount in lockstep.
 // Callers must ensure currentPage is non-null and carries content; the helper resets
 // currentPage to a fresh Page and zeroes currentPageNextY so the caller can keep building.
@@ -2374,14 +2405,17 @@ void ChapterHtmlSlimParser::closeBox() {
   }
   const int contentEnd = std::max<int>(currentPageNextY - trailingGap, box.contentBottom);
   int bottom = contentEnd + box.padBottom;
-  if (bottom > viewportHeight && box.contentBottom < 0 && !box.continued && !currentPage->elements.empty()) {
+  if (bottom > viewportHeight && box.contentBottom < 0 && !box.continued) {
     // A box with nothing in it (a rule drawn as a border) that does not fit goes to the next page whole.
-    emitPage();
-    if (!currentPage) {
-      boxScopes_.pop_back();
-      return;
+    const int height = bottom - box.top;
+    if (needsNextPage(bottom - currentPageNextY, viewportHeight)) {
+      emitPage();
+      if (!currentPage) {
+        boxScopes_.pop_back();
+        return;
+      }
     }
-    bottom = currentPageNextY + box.padBottom;
+    bottom = box.top + height;
   }
   bottom = std::min<int>(bottom, viewportHeight);
   const BoxScope closing = box;
@@ -2664,7 +2698,7 @@ void ChapterHtmlSlimParser::beforeLineHook(const uint8_t maxSizePct, const bool 
       takeLaidOutSizes(images);
       lineHeight = lineImageBox(lineText(bs, lineHeight, maxSizePct, band), images).height;
     }
-    bool breakHere = currentPageNextY + lineHeight > textBottom() || keepTogetherBreak(lineHeight) ||
+    bool breakHere = needsNextPage(lineHeight, textBottom()) || keepTogetherBreak(lineHeight) ||
                      lineImagesFillPage(images.size()) || previewEndsBefore(currentTextBlock->lastLineVisibleOffset());
 #ifdef PAGE_FAULT_INJECTION
     if (breakHere && skipEarlyFitBreak()) breakHere = false;
@@ -2886,7 +2920,8 @@ void ChapterHtmlSlimParser::endExternalPageBreakAnchors() {
   heapReserveFor(pageBreakLabelPool, externalPageBreakLabelBytes);
 }
 
-PageImage* ChapterHtmlSlimParser::placeFloatImage(const PendingInlineImage& image, const BlockStyle& bs) {
+PageImage* ChapterHtmlSlimParser::placeFloatImage(const PendingInlineImage& image, BlockStyle& bs,
+                                                  const bool besideText) {
   if (!ensurePage()) return nullptr;
   // Below a float that still stands beside the text above: two would share the side, or leave the text no room.
   if (activeFloatBottom_ > currentPageNextY) {
@@ -2897,11 +2932,9 @@ PageImage* ChapterHtmlSlimParser::placeFloatImage(const PendingInlineImage& imag
   // space left on this page, break first so it floats at the top of a fresh page —
   // its height is capped at one viewport by the float gate, so a fresh page always
   // has room. This avoids the fragile cross-page tile/continuation path entirely and
-  // lets the whole image (with text wrapping beside it) live on a single page.
-  if (image.height > viewportHeight - currentPageNextY && !currentPage->elements.empty()) {
-    emitPage();                        // resets currentPage + currentPageNextY=0, clears stale float state
-    if (!currentPage) return nullptr;  // no heap for the next page: emitPage stopped the build
-  }
+  // lets the whole image (with text wrapping beside it) live on a single page. It goes down
+  // to the first line beside it, below that block's space above, which once pushed it past the edge.
+  if (!makeRoomFor(image.height, besideText ? &bs : nullptr)) return nullptr;
 
   // At the page's edge; in a box, at the edge of the paragraph's column, which the text beside it starts from.
   int16_t imgX = image.isRight ? static_cast<int16_t>(viewportWidth - image.width) : 0;
@@ -2930,7 +2963,7 @@ void ChapterHtmlSlimParser::attachPendingFloatImage(BlockStyle& bs) {
   if (!pendingInlineImage_.active) return;
 
   for (const PendingInlineImage& earlier : earlierFloats_) {
-    if (placeFloatImage(earlier, bs) == nullptr) continue;
+    if (placeFloatImage(earlier, bs, /*besideText=*/false) == nullptr) continue;
     currentPageNextY += earlier.height;
     lastBlockMarginBottom = 0;
     noteBoxContent(currentPageNextY);
@@ -2942,7 +2975,7 @@ void ChapterHtmlSlimParser::attachPendingFloatImage(BlockStyle& bs) {
   // The page owns it from here; this is a borrowed pointer purely so the first line of
   // the block can re-base its yPos below. emitPage() clears it before handing the page
   // on, so it never outlives the element it points at.
-  deferredPageImage_ = placeFloatImage(image, bs);
+  deferredPageImage_ = placeFloatImage(image, bs, /*besideText=*/true);
   if (deferredPageImage_ == nullptr) return;
   const int16_t top = deferredPageImage_->yPos;
 
@@ -3214,12 +3247,9 @@ void ChapterHtmlSlimParser::finalizePendingDropCap() {
   // Zone spans from the first line's top to just below the cap's ink bottom.
   const int zoneHeight = bodyLeading + capInkHeightScaled + 2 + sinkShift;
 
-  if (!ensurePage()) return;
-  // A drop cap never crosses a page boundary — break first if it would not fit.
-  if (raise + zoneHeight > viewportHeight - currentPageNextY && !currentPage->elements.empty()) {
-    emitPage();
-    if (!currentPage) return;  // no heap for the next page: emitPage stopped the build
-  }
+  // A drop cap never crosses a page boundary — break first if it would not fit, below the space above its paragraph:
+  // the first line, which that space sent to the next page, left the cap behind on this one.
+  if (!makeRoomFor(raise + zoneHeight, &currentTextBlock->getBlockStyle())) return;
 
   BlockStyle capBlockStyle;
   capBlockStyle.headingFontId = capFontId;
@@ -4817,10 +4847,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       const int lineHeight = self->lineCompression.apply(self->renderer.getLineHeight(self->fontId));
       const int16_t marginV = static_cast<int16_t>(lineHeight / 2);
       self->currentPageNextY += marginV;
-      if (self->currentPageNextY + 1 + marginV > self->viewportHeight) {
-        self->emitPage();                // a fresh page, its y below any open box's top padding
-        if (!self->currentPage) return;  // no heap for it: emitPage stopped the build
-      }
+      if (!self->makeRoomFor(1 + marginV)) return;  // on a fresh page, its y is below any open box's top padding
       // Render the rule centered at 50% width (25%→75%) rather than edge-to-edge, matching
       // the conventional reader default. Books rarely set hr width in their own CSS. In a box, of the box's width.
       int areaLeft = 0;
@@ -6409,8 +6436,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
   // No page to put it on: the build has stopped (ensurePage, emitPage), and the line goes as a refused PageLine does.
   if (!ensurePage()) return ParsedText::LineProcessResult::Accepted;
 
-  if (currentPageNextY + lineHeight > textBottom() || keepTogetherBreak(lineHeight) ||
-      lineImagesFillPage(images.size()) || previewEndsBefore(lineVisibleOffset)) {
+  if (needsNextPage(lineHeight, textBottom()) || keepTogetherBreak(lineHeight) || lineImagesFillPage(images.size()) ||
+      previewEndsBefore(lineVisibleOffset)) {
     if (buildArena_ != nullptr) {
       // The line was made in this page's block, which emitPage() rewinds: beforeLineHook's test said it fits.
       line.reset();
@@ -6799,8 +6826,8 @@ bool ChapterHtmlSlimParser::applyBlockTopSpacing() {
   // flushes", Phạm Bình An / @brianhuster). Their fix routes the split through makePages(); ours
   // keeps the split's own path (isContinuation() already covers the indent half) and shares this.
   //
-  // Not clamped to the page: spacing that runs past the bottom is dropped by the first line's
-  // page break in addLineToPage(), which starts the new page at y = 0.
+  // Not clamped to the page: spacing that leaves the first line no room gives way to it, on the
+  // next page or on this one (needsNextPage).
   const bool atResumedTop = takeResumedTop();
   const BlockStyle& blockStyle = currentTextBlock->getBlockStyle();
   if (!currentTextBlock->isContinuation() && !atResumedTop) {
@@ -6812,15 +6839,7 @@ bool ChapterHtmlSlimParser::applyBlockTopSpacing() {
       currentPageNextY = static_cast<int16_t>(currentPageNextY - extraGap_);
       extraGapEnd_ = -1;
     }
-    if (blockStyle.marginTop > 0) {
-      // CSS margin collapsing: gap between adjacent blocks = max(prevMarginBottom, thisMarginTop).
-      // lastBlockMarginBottom was already added after the previous block; subtract the overlap.
-      const int16_t collapse = std::min(lastBlockMarginBottom, blockStyle.marginTop);
-      currentPageNextY += static_cast<int16_t>(blockStyle.marginTop - collapse);
-    }
-    if (blockStyle.paddingTop > 0) {
-      currentPageNextY += blockStyle.paddingTop;
-    }
+    currentPageNextY = static_cast<int16_t>(currentPageNextY + spaceAbove(blockStyle));
   }
   lastBlockMarginBottom = 0;
   return true;
@@ -6981,15 +7000,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   // it, and the table arrives on the next page split into a one-row box followed by the rest --
   // two bordered boxes where the reader should see one continuous table. Only reachable now that
   // tables span pages as grids rather than flattening at 48 rows.
-  const bool breakBeforeRow = t.packer.rows.empty() && currentPageNextY > 0 &&
-                              currentPageNextY + headerContrib + rowContrib + closingBorder > viewportHeight;
-  if (breakBeforeRow && currentPage && currentPage->elements.empty()) {
-    // Only space on the page so far (the margin above the table's box): that goes, as at every page break, and the row
-    // stays. The page would be an empty one.
-    currentPageNextY = 0;
-    lastBlockMarginBottom = 0;
-    if (!boxScopes_.empty()) seatBoxesOnNewPage();
-  } else if (breakBeforeRow) {
+  if (t.packer.rows.empty() && needsNextPage(headerContrib + rowContrib + closingBorder, viewportHeight)) {
     dropRowLayout();  // its bytes were in the page about to be emitted
     emitPage();
     if (!currentPage) return;  // no heap for the next page: emitPage stopped the build
@@ -7326,6 +7337,8 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
   }
 
   currentPageNextY += imageSpacingTop;
+  // On a page of its own, the space above it can still leave it no room: past the edge it was cut, or not seen at all.
+  if (!makeRoomFor(displayHeight)) return false;
 
   // Create ImageBlock with lazy-extraction source info.
   // The SD file at cachedImagePath does not exist yet — it will be extracted
@@ -7672,11 +7685,7 @@ void ChapterHtmlSlimParser::placeImageBlockAsBlock(std::unique_ptr<ImageBlock> i
   const int displayWidth = image->getWidth();
   const int displayHeight = image->getRenderedHeight();
 
-  if (!ensurePage()) return;
-  if (!currentPage->elements.empty() && currentPageNextY + displayHeight > viewportHeight) {
-    emitPage();
-    if (!currentPage) return;  // no heap for the next page: emitPage stopped the build
-  }
+  if (!makeRoomFor(displayHeight)) return;
 
   flushAnchorsInRange(0, 0);  // as in placeImageWithBlockSpacing
   const int xPos = blockPictureX(displayWidth);
@@ -8242,9 +8251,7 @@ void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {
   const uint16_t fragTotalHeight =
       packer.hasBorder ? static_cast<uint16_t>(packer.height + 1) : static_cast<uint16_t>(packer.height);
 
-  // Below a box's top padding on a fresh page there is nothing yet to leave behind.
-  const bool pageHasContent = currentPageNextY > 0 && (boxScopes_.empty() || !currentPage->elements.empty());
-  if (currentPageNextY + fragTotalHeight > viewportHeight && pageHasContent) {
+  if (needsNextPage(fragTotalHeight, viewportHeight)) {
     if (buildArena_ != nullptr) {
       // The rows were laid out in this page's block, which emitPage() rewinds: the packer's test said they fit.
       packer.reset();

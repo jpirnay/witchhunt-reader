@@ -1810,6 +1810,17 @@ class ChapterHtmlSlimParser final : public Print {
   // in lockstep. Every page break MUST go through this helper; open-coded completePageFn
   // calls risk desynchronising paragraphLutPerPage and failing the size check in Section.cpp.
   void emitPage();
+  // Whether `height` more belongs on the next page, this one ending at `bottom`. Where nothing but space is on the page
+  // yet (a margin, blank lines, the tops of boxes) it does not: the space gives way, as at every page break, and the
+  // page is used from its top. Ended there it was an empty page; what was placed all the same lay past the edge, never
+  // seen. What is taller than the page is cut by its edge on any page.
+  bool needsNextPage(int height, int bottom);
+  // The page has room for `height` more, the next one if this has not. `under` is the block whose space above comes
+  // between: what is placed before that space is and moves down with the block's first line (a floated picture, a drop
+  // cap) needs the room below it. False: no page could be had.
+  [[nodiscard]] bool makeRoomFor(int height, BlockStyle* under = nullptr);
+  // What a block's margin-top and padding-top add to the page, below the block above it.
+  [[nodiscard]] int spaceAbove(const BlockStyle& style) const;
   // The page the next element goes on: the current one, else a new one at y 0. False when the heap holds no Page: the
   // build then stops as any build the heap refuses stops (streamFailed, layoutFailed, the parser stopped), the pages
   // so far kept and the section marked truncated, and the caller places nothing. A bare `new Page()` aborted the
@@ -1864,9 +1875,10 @@ class ChapterHtmlSlimParser final : public Print {
   void moveBelowFloats();
   // Before another float takes the place of the one that waits (pendingInlineImage_).
   void letGoOfWaitingFloat();
-  // Puts a floated picture on the page at its side, on the next one if it does not fit below what is there. The page's
-  // element, or nullptr when it was refused.
-  PageImage* placeFloatImage(const PendingInlineImage& image, const BlockStyle& bs);
+  // Puts a floated picture on the page at its side, on the next one if it does not fit below what is there;
+  // `besideText`: it goes down to the first line of `bs`'s block, below that block's space above. The page's element,
+  // or nullptr when it was refused.
+  PageImage* placeFloatImage(const PendingInlineImage& image, BlockStyle& bs, bool besideText);
   // Begin drop-cap capture when a left-floated large-font inline element, or one with an initial-letter, opens at the
   // start of an empty paragraph. Returns true when capture started (the element must
   // then not push an inline style entry).
