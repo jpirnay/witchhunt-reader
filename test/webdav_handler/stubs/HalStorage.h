@@ -264,6 +264,9 @@ class HalStorage {
     const auto found = find(path);
     if (!found || !entries[*found].folder) return false;
     const std::string prefix = *found + "/";
+    for (const std::string& stays : failedRemoves) {
+      if (stays.rfind(prefix, 0) == 0) return false;
+    }
     for (auto it = entries.begin(); it != entries.end();) {
       it = (it->first == *found || it->first.rfind(prefix, 0) == 0) ? entries.erase(it) : std::next(it);
     }

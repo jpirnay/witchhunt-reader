@@ -69,6 +69,14 @@ class BookRelocationTest : public ::testing::Test {
     Storage.put(dir + "/spines/0.bin", "derived");
     return dir;
   }
+  // A book nobody opened that the library list shows: BookDetails and the covers have a folder for each of those.
+  static std::string listedBook(const std::string& path) {
+    Storage.put(path, "other bytes");
+    const std::string dir = BookRelocation::cacheDirFor(path);
+    Storage.putFolder(dir);
+    for (const char* name : {"details.bin", "thumb_78x130.bmp"}) Storage.put(dir + "/" + name, "its own");
+    return dir;
+  }
   // The rename as whoever renames does it: the file first.
   static void rename(const std::string& from, const std::string& to) {
     ASSERT_TRUE(Storage.rename(from.c_str(), to.c_str()));
@@ -148,6 +156,74 @@ TEST_F(BookRelocationTest, ABookWithAPlaceOfItsOwnReplacesTheOneThatWaits) {
   rename("/Books/two.epub", "/Books/one.epub");
   keepsThePlace(one, "page 3");
   EXPECT_EQ(Storage.content(one + "/book.bin"), "derived");
+  // Its row, with the bookmarks of the book that had the name, would name this one a second time.
+  EXPECT_EQ(g_bookmarksRemoved, std::vector<std::string>{"/Books/one.epub"});
+}
+
+// A book nobody opened brings no place, whether the library list has made a folder for it or not. The one that waits
+// stays: mostly it is a newer copy of the same book.
+TEST_F(BookRelocationTest, ABookNeverOpenedLeavesThePlaceThatWaits) {
+  for (const bool listed : {true, false}) {
+    SCOPED_TRACE(listed ? "listed in the library" : "unknown");
+    SetUp();
+    const std::string one = readBook("/Books/one.epub", "page 7");
+    rename("/Books/one.epub", "/Books/one.epub.bak");
+    if (listed) {
+      listedBook("/Books/two.epub");
+    } else {
+      Storage.put("/Books/two.epub", "other bytes");
+    }
+    rename("/Books/two.epub", "/Books/one.epub");
+    keepsThePlace(one, "page 7");
+    EXPECT_FALSE(Storage.exists(BookRelocation::cacheDirFor("/Books/two.epub").c_str()));
+    EXPECT_TRUE(g_bookmarksRemoved.empty());
+  }
+}
+
+// Moved over a book that is there, as WebDAV can: what was made from that book is not this one's.
+TEST_F(BookRelocationTest, ABookNeverOpenedTakesNothingMadeFromTheOneItReplaces) {
+  for (const bool listed : {true, false}) {
+    SCOPED_TRACE(listed ? "listed in the library" : "unknown");
+    SetUp();
+    const std::string one = readBook("/Books/one.epub", "page 7");
+    if (listed) {
+      listedBook("/Books/two.epub");
+    } else {
+      Storage.put("/Books/two.epub", "other bytes");
+    }
+    ASSERT_TRUE(Storage.remove("/Books/one.epub"));
+    rename("/Books/two.epub", "/Books/one.epub");
+    keepsThePlace(one, "page 7");
+    hasNothingDerived(one);
+  }
+}
+
+// A listing that breaks off names no place. That is no sign that there is none.
+TEST_F(BookRelocationTest, AFolderTheCardDoesNotShowGoesAlongWhole) {
+  readBook("/Books/one.epub", "page 7");
+  rename("/Books/one.epub", "/Books/one.epub.bak");
+  const std::string two = readBook("/Books/two.epub", "page 3");
+  Storage.failListing(two);
+  rename("/Books/two.epub", "/Books/one.epub");
+  keepsThePlace(BookRelocation::cacheDirFor("/Books/one.epub"), "page 3");
+}
+
+// The other book's folder does not go: this one starts afresh, and its place stays under its old name.
+TEST_F(BookRelocationTest, ANameWhoseFolderDoesNotGoCostsNoPlace) {
+  const std::string one = readBook("/Books/one.epub", "page 7");
+  rename("/Books/one.epub", "/Books/one.epub.bak");
+  const std::string two = readBook("/Books/two.epub", "page 3");
+  Storage.failRemove(one + "/progress.bin");
+  rename("/Books/two.epub", "/Books/one.epub");
+  keepsThePlace(two, "page 3");
+}
+
+TEST_F(BookRelocationTest, ABookNeverOpenedTakesItsFolderToAFreeName) {
+  const std::string two = listedBook("/Books/two.epub");
+  rename("/Books/two.epub", "/Books/three.epub");
+  const std::string three = BookRelocation::cacheDirFor("/Books/three.epub");
+  EXPECT_EQ(Storage.content(three + "/details.bin"), "its own");
+  EXPECT_FALSE(Storage.exists(two.c_str()));
 }
 
 TEST_F(BookRelocationTest, ABookNeverReadLeavesNoFolder) {

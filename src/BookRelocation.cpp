@@ -44,6 +44,19 @@ void keepReadingStateOnly(const std::string& cacheDir) {
   }
 }
 
+// Whether the book was ever opened. Its folder alone does not say so: the library makes one for each book it lists. A
+// folder the card does not show whole counts as holding something, since what is taken for a book never opened goes.
+bool holdsReadingState(const std::string& cacheDir) {
+  HalFile dir = Storage.open(cacheDir.c_str());
+  if (!dir || !dir.isDirectory()) return Storage.exists(cacheDir.c_str());
+  char name[128];
+  for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
+    entry.getName(name, sizeof(name));
+    if (BookCache::isReadingState(name)) return true;
+  }
+  return dir.listingCut();
+}
+
 // One move at a time: the reader that has the book open closes it right after the move.
 std::string pendingOldPath;
 std::string pendingNewPath;
@@ -84,10 +97,19 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
     GLOBAL_BOOKMARKS.removeBySourcePath(oldPath);
     keepReadingStateOnly(oldCache);
     keepReadingStateOnly(newCache);  // a place from when it had this name before
-  } else if (Storage.exists(oldCache.c_str())) {
-    // Whatever sits under the new path's key belonged to a book that is no longer there: this one brings its own place.
-    if (Storage.exists(newCache.c_str())) Storage.removeDir(newCache.c_str());
-    if (!Storage.rename(oldCache.c_str(), newCache.c_str())) {
+  } else {
+    // What sits under the new path's key is from a book that is no longer there. One that was opened brings its own
+    // place. For one that never was, the place that waits there stays: mostly it is a newer copy of the same book.
+    const bool opened = holdsReadingState(oldCache);
+    if (opened) {
+      if (Storage.exists(newCache.c_str())) Storage.removeDir(newCache.c_str());
+      GLOBAL_BOOKMARKS.removeBySourcePath(newPath);
+    } else {
+      keepReadingStateOnly(newCache);
+    }
+    if (!opened && Storage.exists(newCache.c_str())) {
+      if (Storage.exists(oldCache.c_str())) Storage.removeDir(oldCache.c_str());
+    } else if (Storage.exists(oldCache.c_str()) && !Storage.rename(oldCache.c_str(), newCache.c_str())) {
       LOG_ERR("BKR", "Could not move %s to %s; %s starts afresh", oldCache.c_str(), newCache.c_str(), newPath.c_str());
     }
   }

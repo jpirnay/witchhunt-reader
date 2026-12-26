@@ -96,7 +96,8 @@ on.
 **Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`, `kosync_push.bin`,
 `koreader_syncmethod.txt`, `overrides.bin` and an old `index.bin` (`BookCache::isReadingState`), and removes the rest;
 **Reset** removes the directory whole. A book renamed to a name that is no book's, or another kind of book's, leaves a
-directory cleared with **Keep** behind (`BookRelocation::bookMoved()`).
+directory cleared with **Keep** behind (`BookRelocation::bookMoved()`). The next book that gets the old name brings its
+own directory if it was ever opened. One that was not opens at the place that waits there, even if it is another book.
 
 A clear somebody waits for (an upload or a removal on the USB Transfer screen) moves the directory, or the folders in
 it, to `aside_0/` instead of deleting them (`BookCache::Removal::SetAside`): a rename, whatever their size. The screen
