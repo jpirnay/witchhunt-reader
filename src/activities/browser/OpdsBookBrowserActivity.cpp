@@ -187,11 +187,6 @@ void OpdsBookBrowserActivity::loop() {
   }
 
   if (state == BrowserState::FORMAT_SELECTION) {
-    if (selectedBookIndex < 0 || selectedBookIndex >= static_cast<int>(entries.size()) ||
-        entries.at(selectedBookIndex).acquisitionLinks.empty()) {
-      showList();
-      return;
-    }
     formatList.update();
     return;
   }
