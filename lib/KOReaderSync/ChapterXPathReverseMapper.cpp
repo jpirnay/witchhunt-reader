@@ -231,7 +231,8 @@ struct ReverseState : StackState {
 
 bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int spineIndex, const std::string& xpath,
                                   ProgressPpb& outIntraSpineProgress, bool& outExactMatch, uint16_t* outListItemIndex,
-                                  uint32_t* outVisibleOffset, bool* outIsTextPoint, BuildArena* const scratch) {
+                                  uint32_t* outVisibleOffset, bool* outIsTextPoint, BuildArena* const scratch,
+                                  bool* outSearched) {
   outIntraSpineProgress = ProgressPpb();
   outExactMatch = false;
   if (outListItemIndex) {
@@ -242,6 +243,9 @@ bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int s
   }
   if (outIsTextPoint) {
     *outIsTextPoint = false;
+  }
+  if (outSearched) {
+    *outSearched = false;
   }
 
   if (xpath.empty()) {
@@ -263,6 +267,7 @@ bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int s
     LOG_ERR("KOX", "XPath parse failed for spine=%d at line %d: %s", spineIndex, saxParser.errorLine(),
             saxParser.errorString());
   }
+  if (outSearched) *outSearched = parseOk;
 
   if (!parseOk || state.bestTier == MatchTier::NONE) {
     LOG_DBG("KOX", "Reverse: spine=%d no match for '%s'", spineIndex, xpath.c_str());
