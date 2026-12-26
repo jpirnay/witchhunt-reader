@@ -6233,6 +6233,10 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
 
   // Section is ready (cache hit, blocking build, or a tiny C build that finished in one slice):
   // the Background-C fallback latches for this spine have served their purpose.
+  // A cache hit can follow a build dropped half-way (the orientation turned and turned back, a jump, a turn back into
+  // the chapter before): left in its phase, the reader took itself for building until another chapter was built, with
+  // no look-ahead, no background sync and no links or words under a finger.
+  readerPhase_ = ReaderPhase::READING;
   if (needBuild) SerialTestApi::noteBuildDone(currentSpineIndex, section->pageCount);
   forceBlockingBuildSpine_ = -1;
   forceReleasedBuildSpine_ = -1;
