@@ -2,6 +2,7 @@
 // selector's text in a map: 700 rules with ordinary class names used up what was free, and a plain operator new that
 // is refused restarts the reader (-fno-exceptions). Seen on the X3, 2026-12-26: at 800 rules while they were read, at
 // 700 while the cache was written, and again at every open, since no cache was left.
+#include <Arduino.h>
 #include <BuildArena.h>
 #include <HalStorage.h>
 #include <esp_heap_caps.h>
@@ -368,4 +369,60 @@ TEST(CssCompileHeap, ALoadWithoutRoomIsToldFromACacheToCompileAgain) {
   EXPECT_FALSE(stale.loadFromCache());
   EXPECT_FALSE(stale.rulesRefused());
   EXPECT_FALSE(stale.hasCache());
+}
+
+// A parser that found no cache does not look for one again until it is told to: by a load, or by its own compile.
+TEST(CssCompileHeap, ACacheThatComesLaterIsFound) {
+  for (const bool ownCompile : {false, true}) {
+    SCOPED_TRACE(ownCompile ? "compiled by the same parser" : "loaded again");
+    const Folder folder;
+    const std::string path = folder.sheet(sheetOf(10, longName));
+    CssParser parser(folder.path());
+    EXPECT_FALSE(parser.loadFromCache());
+    EXPECT_FALSE(parser.rulesRefused());
+    EXPECT_FALSE(parser.resolveStyle("p", longName(3)).hasMarginTop());
+    if (ownCompile) {
+      ASSERT_TRUE(compile(parser, path));
+    } else {
+      CssParser other(folder.path());
+      ASSERT_TRUE(compile(other, path));
+      EXPECT_TRUE(parser.loadFromCache());
+    }
+    EXPECT_TRUE(parser.resolveStyle("p", longName(3)).hasMarginTop());
+  }
+}
+
+// Which lookups count as ones that may have missed a rule (lowHeapSkips), above the resolver's heap floor and below it.
+// A chapter built with one is degraded, and the measurements of the body size and of the book's font are void. A book
+// without rules misses none; one whose rules did not load does, whatever kept them.
+TEST(CssCompileHeap, OnlyRulesOnTheCardAreMissed) {
+  enum class Case { NoFile, NoRules, Refused, NotRead, NotOpened };
+  for (const Case what : {Case::NoFile, Case::NoRules, Case::Refused, Case::NotRead, Case::NotOpened}) {
+    for (const uint32_t freeHeap : {200u * 1024, 20u * 1024}) {
+      SCOPED_TRACE(std::to_string(static_cast<int>(what)) + " at " + std::to_string(freeHeap));
+      const Folder folder;
+      if (what != Case::NoFile) {
+        CssParser compiler(folder.path());
+        ASSERT_TRUE(compile(compiler, folder.sheet(what == Case::NoRules ? "" : sheetOf(700, longName))));
+      }
+      CssParser parser(folder.path());
+      parser.setLeanResolve(true);  // as every build does
+      const uint32_t before = ESP.getFreeHeap();
+      {
+        const HostLargestFreeBlock largest(what == Case::Refused ? 4096 : g_hostLargestFreeBlock);
+        if (what == Case::NotRead) HalFile::failReadAt = 7;
+        if (what == Case::NotOpened) HalStorage::failReadOpens = true;
+        EXPECT_EQ(what == Case::NoRules, parser.loadFromCache());
+        EXPECT_EQ(what == Case::Refused, parser.rulesRefused());
+        parser.resetResolveStats();
+        ESP.setFreeHeap(freeHeap);
+        parser.resolveStyle("p", longName(3));
+      }
+      ESP.setFreeHeap(before);
+      HalFile::failReadAt = -1;
+      HalStorage::failReadOpens = false;
+      const bool missed = what != Case::NoFile && what != Case::NoRules;
+      EXPECT_EQ(missed, parser.getResolveStats().lowHeapSkips > 0);
+    }
+  }
 }

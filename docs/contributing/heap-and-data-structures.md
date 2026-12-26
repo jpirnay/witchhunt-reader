@@ -70,7 +70,7 @@ The cover fallback in `Epub::parseContentOpf` previously iterated ~72 candidate 
 
 When a section build runs in the borrowed framebuffer, the parser keeps the ruleset in the build arena instead (`CssParser::setIndexArena`): either resident, as a sorted index plus a pool of distinct compressed styles, or as an arena-backed copy of the same 8-byte index. Every build also runs with `setLeanResolve(true)`, which skips the hot-rule cache.
 
-The compile that writes this index had the same fault for longer: `compileSelectorOffsets_`, an `unordered_map` from each selector to its record in the staging file. At a first open on the X3 (64.9 KB free), 700 rules with 20-letter class names used up the heap and restarted the reader, at every open of the book (2026-12-26). `stagedRules_` keeps a hash, an offset and an order per rule instead: 1,500 rules leave 29 KB free where 700 left nothing (`CssCompileHeapTest`, a heap modelled on the host).
+The compile that writes this index had the same fault for longer: `compileSelectorOffsets_`, an `unordered_map` from each selector to its record in the staging file. At a first open on the X3 (64.9 KB free), 700 rules with 20-letter class names used up the heap and restarted the reader, at every open of the book (2026-12-26). `stagedRules_` keeps a hash, an offset and an order per rule instead: 1,500 rules leave 29 KB free where 700 left nothing (`CssCompileHeapTest`, a heap modelled on the host: it counts what `operator new` takes, not the card's and the inflater's buffers).
 
 ## CSS bounds and other bounded caches
 

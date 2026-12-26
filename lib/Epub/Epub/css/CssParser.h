@@ -68,6 +68,8 @@ class CssParser {
  public:
   struct ResolveStats {
     uint32_t resolveCalls = 0;
+    // Resolves that may have gone without rules the book has: skipped below the heap floor, or its rules cache did not
+    // load, for memory or for the card. Never counted for a book without a rules cache, or whose cache holds no rule.
     uint32_t lowHeapSkips = 0;
     uint32_t lowHeapRescuedHits = 0;
     uint32_t lowHeapDiskBypasses = 0;
@@ -320,8 +322,7 @@ class CssParser {
    */
   bool loadFromCache();
   // The last load found the rules cache whole and had no memory for its rules: no block on the heap, or no room in the
-  // region lent to the build. That is no cache to compile again (Epub::load): the next load may well have the room. A
-  // lookup that goes without its rules for it counts in lowHeapSkips, as one skipped on low heap does.
+  // region lent to the build. That is no cache to compile again (Epub::load): the next load may well have the room.
   [[nodiscard]] bool rulesRefused() const { return rulesRefused_; }
 
   // Low-memory CSS compilation pipeline:
@@ -562,7 +563,8 @@ class CssParser {
   bool writeSheetTable(serialization::BufferedFileWriter& out) const;
   // Reads the table at the end of the open rules cache, which must not reach below `floor` (the end of the index), into
   // sheetRanges() and sheetImports(). Damaged: the file ends in no table that adds up.
-  enum class SheetTableLoad : uint8_t { Loaded, Damaged, NoMemory };
+  // Unread: the card failed a read, which says nothing about the file.
+  enum class SheetTableLoad : uint8_t { Loaded, Damaged, NoMemory, Unread };
   SheetTableLoad loadSheetTable(FsFile& file, size_t floor) const;
   // Whether a rule of this order is in the scope (scopeToSheets), which is on: a rule before the first range is of no
   // named sheet.
@@ -597,6 +599,10 @@ class CssParser {
   // bump-allocate again, on every lookup.
   mutable bool arenaLoadAttempted_ = false;
   mutable bool rulesRefused_ = false;  // see rulesRefused()
+  // There is no rules cache file: the book's stylesheets do not compile on this board, or are yet to be. Lookups leave
+  // the card alone until the next loadFromCache() or compile: each of them, one an element and two more a class,
+  // searched the book's folder for it. A file that is there and does not open or load is not missing.
+  mutable bool cacheMissing_ = false;
   mutable size_t cachedRuleCount_ = 0;
   mutable std::vector<SelectorEntry> cacheRuleOffsets_;  // heap backing (indexArena_ == nullptr)
   mutable uint32_t totalSelectorCandidates_ = 0;

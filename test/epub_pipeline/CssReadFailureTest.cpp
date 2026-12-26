@@ -13,6 +13,7 @@
 #include "Epub.h"
 #include "Epub/Page.h"
 #include "Epub/Section.h"
+#include "Epub/css/CssParser.h"
 #include "GfxRenderer.h"
 #include "HalStorage.h"
 #include "StoredZipWriter.h"
@@ -51,8 +52,8 @@ struct CssReadFailureTest : testing::Test {
     HalFile::failReadAtTimes = times;
   }
 
-  // `rules`: how many more the stylesheet has, none of them used.
-  void writeBook(const int rules = 0) {
+  // `rules`: how many more the stylesheet has, none of them used. `paragraphs`: how many more the chapter has.
+  void writeBook(const int rules = 0, const int paragraphs = 0) {
     test_zip::StoredZipWriter zip;
     zip.add("mimetype", "application/epub+zip");
     zip.add("META-INF/container.xml",
@@ -68,10 +69,13 @@ struct CssReadFailureTest : testing::Test {
             "<item id=\"gone\" href=\"gone.css\" media-type=\"text/css\"/>"
             "<item id=\"c\" href=\"c.xhtml\" media-type=\"application/xhtml+xml\"/>"
             "</manifest><spine><itemref idref=\"c\"/></spine></package>\n");
+    std::string body;
+    for (int i = 0; i < paragraphs; ++i) body += "<p class=\"one two\">More words.</p>";
     zip.add("c.xhtml",
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
             "<title>T</title><link rel=\"stylesheet\" href=\"main.css\" type=\"text/css\"/></head>"
-            "<body><p class=\"note\">Some words here.</p></body></html>\n");
+            "<body><p class=\"note\">Some words here.</p>" +
+                body + "</body></html>\n");
     std::string css = ".note { font-style: italic; }\n";
     for (int i = 0; i < rules; ++i) css += ".x" + std::to_string(i) + " { font-weight: bold; }\n";
     zip.add("main.css", css);
@@ -197,10 +201,12 @@ TEST_F(CssReadFailureTest, AChapterLaidOutWithoutRoomForTheRulesIsCachedCssDegra
   EXPECT_FALSE(degraded);
 }
 
-// Whatever the load failed on: here one read of the card, of the cache's version and of what follows. The cache stays,
-// too: a version byte that did not read was taken for another version's.
+// Whatever the load failed on: here one read of the card. The cache stays, too: a version byte that did not read was
+// taken for another version's, a sheet table that did not for a damaged one.
 TEST_F(CssReadFailureTest, AChapterLaidOutWhenTheRulesDidNotReadIsCachedCssDegraded) {
-  for (const uint32_t offset : {0u, 7u}) {
+  // The version, the header, and at the file's end the sheet table: its size, its counts and its one sheet.
+  const auto size = static_cast<uint32_t>(fs::file_size(rulesCache(*open())));
+  for (const uint32_t offset : {0u, 7u, size - 2, size - 12, size - 10}) {
     SCOPED_TRACE(offset);
     const auto epub = open();
     epub->getCssParser()->clearCaches(/*evictEverything=*/true);
@@ -244,4 +250,45 @@ TEST_F(CssReadFailureTest, ABookWhoseStylesNeverCompileKeepsItsChapters) {
   GfxRenderer renderer;
   EXPECT_FALSE(Section(epub, 0, renderer).loadSectionFile(params())) << "the plain chapter stayed";
   EXPECT_TRUE(styled(epub));
+}
+
+// Without a rules cache nothing is asked of the card for it but once a build. Every element looked for the file again,
+// by its tag and twice by each class, and each time the book's folder was searched for it.
+TEST_F(CssReadFailureTest, AChapterOfABookWithoutARulesCacheLooksForItOnce) {
+  const auto opensOf = [this](const int paragraphs) {
+    writeBook(0, paragraphs);
+    fs::remove_all(work / "cache");
+    const auto epub = open();
+    epub->getCssParser()->clear();
+    fs::remove(rulesCache(*epub));
+    const size_t before = HalFile::opens;
+    EXPECT_FALSE(styled(epub));
+    return HalFile::opens - before;
+  };
+  const size_t few = opensOf(1);
+  EXPECT_EQ(few, opensOf(200)) << "201 paragraphs, 200 of them with two classes";
+}
+
+// Short of heap, the lookups of a chapter are skipped, and it is degraded for it. Not where there is nothing to look
+// up: no rules cache, or one without rules, as every text file has.
+TEST_F(CssReadFailureTest, SkippedLookupsDegradeOnlyWhereThereAreRules) {
+  const auto degradedShortOfHeap = [](const std::shared_ptr<Epub>& epub) {
+    const uint32_t free = ESP.getFreeHeap();
+    ESP.setFreeHeap(20 * 1024);
+    bool degraded = false;
+    styled(epub, nullptr, &degraded);
+    ESP.setFreeHeap(free);
+    return degraded;
+  };
+  const auto epub = open();
+  EXPECT_TRUE(degradedShortOfHeap(epub)) << "the chapter's italics are missing";
+  {
+    CssParser compiler(epub->getCachePath());
+    ASSERT_TRUE(compiler.beginCacheCompile() && compiler.endCacheCompile());
+  }
+  epub->getCssParser()->clear();
+  EXPECT_FALSE(degradedShortOfHeap(epub)) << "a cache without rules";
+  epub->getCssParser()->clear();
+  fs::remove(rulesCache(*epub));
+  EXPECT_FALSE(degradedShortOfHeap(epub)) << "no cache";
 }

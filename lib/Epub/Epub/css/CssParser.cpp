@@ -2349,6 +2349,7 @@ bool CssParser::endCacheCompile(BuildArena* const scratch) {
   hotRuleLru_.clear();
   negativeRuleCache_.clear();
   dropIndex();
+  cacheMissing_ = false;
 
   return ensureCacheIndexLoaded();
 }
@@ -2530,6 +2531,7 @@ void CssParser::clear() {
   indexArena_ = nullptr;
   arenaLoadAttempted_ = false;
   rulesRefused_ = false;
+  cacheMissing_ = false;
   leanResolve_ = false;
 }
 
@@ -3000,7 +3002,7 @@ bool CssParser::lookupRules(const std::string& selector, const uint32_t specific
   // The ruleset lives in arena memory (a heap-free fill), so load it even under heap pressure.
   if (indexArena_) {
     if (!ensureCacheIndexLoaded()) {
-      if (rulesRefused_) resolveStats_.lowHeapSkips++;
+      if (!cacheMissing_) resolveStats_.lowHeapSkips++;
       return false;
     }
 
@@ -3039,7 +3041,7 @@ bool CssParser::lookupRules(const std::string& selector, const uint32_t specific
     return false;
   }
   if (!ensureCacheIndexLoaded()) {
-    if (rulesRefused_) resolveStats_.lowHeapSkips++;
+    if (!cacheMissing_) resolveStats_.lowHeapSkips++;
     return false;
   }
   return readAll(cacheRuleOffsets_.data(), cacheRuleOffsets_.data() + cacheRuleOffsets_.size(), true);
@@ -3049,6 +3051,7 @@ bool CssParser::ensureCacheIndexLoaded() const {
   if (cacheIndexLoaded_) {
     return true;
   }
+  if (cacheMissing_) return false;
   if (indexArena_ != nullptr) {
     if (arenaLoadAttempted_) return false;  // see the member: one load per build, at setup
     arenaLoadAttempted_ = true;
@@ -3056,11 +3059,13 @@ bool CssParser::ensureCacheIndexLoaded() const {
   rulesRefused_ = false;
 
   if (cachePath.empty()) {
+    cacheMissing_ = true;
     return false;
   }
 
   FsFile file;
   if (!Storage.openFileForRead("CSS", cachePath + rulesCache, file)) {
+    cacheMissing_ = !hasCache();
     return false;
   }
   // A cache of another version, or one that ends in no valid sheet table, goes: the open compiles the CSS again.
@@ -3137,10 +3142,17 @@ bool CssParser::ensureCacheIndexLoaded() const {
   // sheetTableRefused() says so, for the build to be cached CSS-degraded and asked again (loadFromCache).
   const size_t indexEnd =
       CSS_CACHE_HEADER_BYTES + complexBytes + static_cast<size_t>(ruleCount) * sizeof(SelectorEntry);
-  if (loadSheetTable(file, indexEnd) == SheetTableLoad::Damaged) {
+  const SheetTableLoad sheetTable = loadSheetTable(file, indexEnd);
+  if (sheetTable == SheetTableLoad::Damaged) {
     LOG_ERR("CSS", "Damaged sheet table: compiling the CSS again");
     dropIndex();
     return discard();
+  }
+  if (sheetTable == SheetTableLoad::Unread) {
+    LOG_ERR("CSS", "The sheet table did not read");
+    file.close();
+    dropIndex();
+    return false;
   }
   if (!file.seek(CSS_CACHE_HEADER_BYTES + complexBytes)) {
     file.close();
@@ -3827,7 +3839,10 @@ CssStyle CssParser::resolve(const std::string& tagName, const std::string& class
               leanResolve_ ? "LEAN" : "full", static_cast<unsigned>(resolveHeapFloor()),
               arenaResident_ ? "harmless: ruleset is arena-resident" : "styles may be missing");
     }
-    resolveStats_.lowHeapSkips++;
+    // Nothing is missed where there is nothing to look up: no rules cache, or one of a book without rules (every text
+    // file). Counted, it had the reader lay such a chapter out again. Rules that are only not loaded are missed.
+    const bool noRules = cacheMissing_ || (cacheIndexLoaded_ && cachedRuleCount_ == 0);
+    if (!noRules) resolveStats_.lowHeapSkips++;
   }
   // Every matching rule is merged in ranked by specificity, then stylesheet order, so the
   // lookups below may run in any order (Cascade, CssStyle::applyOver). The fixed sequence they
@@ -4290,14 +4305,21 @@ CssParser::SheetTableLoad CssParser::loadSheetTable(FsFile& file, const size_t f
   const size_t size = file.size();
   uint16_t tableBytes = 0;
   uint8_t counts[SHEET_TABLE_HEADER_BYTES] = {};
-  const bool found =
-      size >= floor + SHEET_TABLE_HEADER_BYTES + sizeof(tableBytes) && file.seek(size - sizeof(tableBytes)) &&
-      file.read(&tableBytes, sizeof(tableBytes)) == sizeof(tableBytes) && tableBytes >= SHEET_TABLE_HEADER_BYTES &&
-      tableBytes <= size - sizeof(tableBytes) - floor && file.seek(size - sizeof(tableBytes) - tableBytes) &&
-      file.read(counts, sizeof(counts)) == sizeof(counts) && counts[0] <= MAX_SHEETS &&
-      counts[1] <= MAX_SHEET_IMPORTS &&
-      tableBytes == SHEET_TABLE_HEADER_BYTES + counts[0] * SHEET_RANGE_BYTES + counts[1] * SHEET_IMPORT_BYTES;
-  if (!found) return SheetTableLoad::Damaged;
+  // Every read below is inside the file, so one that comes back short is the card's doing.
+  if (size < floor + SHEET_TABLE_HEADER_BYTES + sizeof(tableBytes)) return SheetTableLoad::Damaged;
+  if (!file.seek(size - sizeof(tableBytes)) || file.read(&tableBytes, sizeof(tableBytes)) != sizeof(tableBytes)) {
+    return SheetTableLoad::Unread;
+  }
+  if (tableBytes < SHEET_TABLE_HEADER_BYTES || tableBytes > size - sizeof(tableBytes) - floor) {
+    return SheetTableLoad::Damaged;
+  }
+  if (!file.seek(size - sizeof(tableBytes) - tableBytes) || file.read(counts, sizeof(counts)) != sizeof(counts)) {
+    return SheetTableLoad::Unread;
+  }
+  if (counts[0] > MAX_SHEETS || counts[1] > MAX_SHEET_IMPORTS ||
+      tableBytes != SHEET_TABLE_HEADER_BYTES + counts[0] * SHEET_RANGE_BYTES + counts[1] * SHEET_IMPORT_BYTES) {
+    return SheetTableLoad::Damaged;
+  }
   // 8 B a sheet and an import, 16 B to 1.5 KB, on the heap: a build's lent region has no room to spare for a block that
   // lives the whole build (see sheetRanges_).
   bool refused = false;
@@ -4325,20 +4347,22 @@ CssParser::SheetTableLoad CssParser::loadSheetTable(FsFile& file, const size_t f
                     offsetof(SheetRange, endOrder) == 6,
                 "a sheet range is read as it is stored");
   const size_t rangeBytes = counts[0] * SHEET_RANGE_BYTES;
-  bool ok = rangeBytes == 0 || file.read(ranges, rangeBytes) == static_cast<int>(rangeBytes);
-  for (uint8_t i = 0; ok && i < counts[0]; ++i) {
+  bool read = rangeBytes == 0 || file.read(ranges, rangeBytes) == static_cast<int>(rangeBytes);
+  bool sound = true;
+  for (uint8_t i = 0; read && sound && i < counts[0]; ++i) {
     // The ranges follow one another without a gap, as the orders ran.
-    ok = ranges[i].firstOrder <= ranges[i].endOrder && (i == 0 || ranges[i].firstOrder == ranges[i - 1].endOrder);
+    sound = ranges[i].firstOrder <= ranges[i].endOrder && (i == 0 || ranges[i].firstOrder == ranges[i - 1].endOrder);
   }
-  for (uint8_t i = 0; ok && i < counts[1]; ++i) {
-    uint8_t record[SHEET_IMPORT_BYTES];
-    ok = file.read(record, sizeof(record)) == static_cast<int>(sizeof(record)) && record[0] < counts[0];
+  for (uint8_t i = 0; read && sound && i < counts[1]; ++i) {
+    uint8_t record[SHEET_IMPORT_BYTES] = {};
+    read = file.read(record, sizeof(record)) == static_cast<int>(sizeof(record));
+    sound = record[0] < counts[0];
     imports[i].importer = record[0];
     std::memcpy(&imports[i].importedHash, record + 1, 4);
   }
-  if (!ok) {
+  if (!read || !sound) {
     freeSheetTable();
-    return SheetTableLoad::Damaged;
+    return read ? SheetTableLoad::Damaged : SheetTableLoad::Unread;
   }
   sheetCount_ = sheetCapacity_ = counts[0];
   importCount_ = importCapacity_ = counts[1];
@@ -4594,6 +4618,7 @@ bool CssParser::loadFromCache() {
 
   // A build starts here: it resolves against every sheet until it is scoped (scopeToSheets).
   scopedSheets_ = 0;
+  cacheMissing_ = false;
   // Drop parse-time in-memory rules and LRU caches.
   rulesBySelector_.clear();
   hotRuleCache_.clear();
@@ -4630,9 +4655,9 @@ void CssParser::retrySheetTable() const {
   file.close();
   if (load == SheetTableLoad::Loaded) {
     LOG_INF("CSS", "Sheet table loaded on a retry: chapters are scoped again");
-  } else if (load == SheetTableLoad::Damaged) {
+  } else if (load != SheetTableLoad::NoMemory) {
     // It read as whole a moment ago. Unscoped, the build is not to be cached as if it were scoped.
-    LOG_ERR("CSS", "Sheet table damaged on a retry");
+    LOG_ERR("CSS", "Sheet table %s on a retry", load == SheetTableLoad::Damaged ? "damaged" : "not read");
     sheetTableRefused_ = true;
   }
 }
