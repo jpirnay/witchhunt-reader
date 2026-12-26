@@ -20,6 +20,7 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <new>
@@ -304,6 +305,7 @@ TEST_F(FileBrowserModelTest, WithoutTheIndexAFolderIsListedInRam) {
   ASSERT_EQ(model.entryCount(), 300u);
   EXPECT_EQ(model.entryName(0), "Some Author - A Title Of Ordinary Length 0000.epub");
   EXPECT_EQ(model.entryName(299), "Some Author - A Title Of Ordinary Length 0299.epub");
+  EXPECT_FALSE(model.cutOffAt().has_value());
 }
 
 // ... and as much of it as the heap has room for when it has not, rather than aborting.
@@ -320,6 +322,27 @@ TEST_F(FileBrowserModelTest, WithoutTheIndexALowHeapShortensTheList) {
   EXPECT_LT(model.entryCount(), 300u);
   // Still sorted, whatever was left out.
   for (size_t i = 1; i < model.entryCount(); ++i) EXPECT_LT(model.entryName(i - 1), model.entryName(i));
+  EXPECT_EQ(model.cutOffAt(), model.entryCount());
+
+  // A search looks through the rows there are, so one that is among them can as well be among the rest.
+  model.setFilter("0000");
+  ASSERT_EQ(model.entryCount(), 1u);
+  EXPECT_EQ(model.cutOffAt(), 1u);
+}
+
+TEST_F(FileBrowserModelTest, AFolderListedWholeIsNotCutOffForTheOneBefore) {
+  books(300);
+  file("small/one.epub");
+  FileIndex::failOpen = true;
+  ESP.setFreeHeap(40 * 1024);
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  ASSERT_TRUE(model.cutOffAt().has_value());
+
+  model.setPath(root + "/small");
+  model.load();
+  EXPECT_FALSE(model.cutOffAt().has_value());
 }
 
 TEST_F(FileBrowserModelTest, WithoutTheIndexAFragmentedHeapShortensTheList) {
@@ -343,6 +366,31 @@ TEST_F(FileBrowserModelTest, WithoutTheIndexAHeapBelowTheFloorListsNothing) {
   model.load();
 
   EXPECT_EQ(model.entryCount(), 0u);
+  EXPECT_EQ(model.cutOffAt(), 0u);
+}
+
+TEST_F(FileBrowserModelTest, ASearchInAFolderSaysWhenItStoppedAtItsCap) {
+  books(1024);
+  FileIndex::failOpen = true;  // listed from RAM: the fake index reads the folder for every row
+  ESP.setFreeHeap(400 * 1024);
+  ESP.setMaxAllocHeap(300 * 1024);
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  ASSERT_EQ(model.entryCount(), 1024u);
+  model.setFilter("ordinary");
+  EXPECT_EQ(model.entryCount(), 1024u);
+  EXPECT_FALSE(model.cutOffAt().has_value()) << "as many as it holds, and no more in the folder";
+
+  file("ordinary, one more.epub");
+  model.load();
+  model.setFilter("");
+  model.setFilter("ordinary");
+  EXPECT_EQ(model.entryCount(), 1024u);
+  EXPECT_EQ(model.cutOffAt(), 1024u);
+
+  model.setFilter("");
+  EXPECT_FALSE(model.cutOffAt().has_value());
 }
 
 // The filter matches either case in Greek and Cyrillic as in Latin, and a Greek query need not
@@ -402,7 +450,7 @@ TEST_F(FileBrowserModelTest, SearchingEverywhereFindsBooksInFoldersBelow) {
   model.searchEverywhere("MATCH");
 
   ASSERT_TRUE(model.isDeepSearch());
-  EXPECT_FALSE(model.deepResultsTruncated());
+  EXPECT_FALSE(model.cutOffAt().has_value());
   ASSERT_EQ(model.entryCount(), 3u);
   std::vector<std::string> found;
   for (size_t i = 0; i < model.entryCount(); ++i) found.push_back(model.entryName(i));
@@ -629,16 +677,56 @@ TEST_F(FileBrowserModelTest, AResultMovedOutOfTheSearchedFolderLeavesTheList) {
 
 TEST_F(FileBrowserModelTest, SearchingEverywhereStopsAtItsCap) {
   char name[64];
-  for (int i = 0; i < 80; ++i) {
+  for (int i = 0; i < 64; ++i) {
     snprintf(name, sizeof(name), "folder %02d/match %02d.epub", i, i);
     file(name);
   }
+  file("folder 99/other.epub");
   FileBrowserModel model;
   model.setPath(root);
   model.searchEverywhere("match");
-
   EXPECT_EQ(model.entryCount(), 64u);
-  EXPECT_TRUE(model.deepResultsTruncated());
+  EXPECT_FALSE(model.cutOffAt().has_value()) << "as many as it holds, and no more on the card";
+
+  file("folder 99/match 99.epub");
+  model.searchEverywhere("match");
+  EXPECT_EQ(model.entryCount(), 64u);
+  EXPECT_EQ(model.cutOffAt(), 64u);
+
+  model.clearSearch();
+  EXPECT_FALSE(model.cutOffAt().has_value());
+}
+
+// New and Authors list the books of the index, and that holds no more than library::MAX_BOOKS of them.
+TEST_F(FileBrowserModelTest, NewAndAuthorsSayWhenTheIndexLeftBooksOut) {
+  const auto writeIndex = [](const uint8_t flags) {
+    library::Header header{};
+    std::memcpy(header.magic, library::MAGIC, sizeof(header.magic));
+    header.version = library::VERSION;
+    header.flags = flags;
+    header.bookCount = 2;
+    header.recordsOff = header.newOff = header.authorsOff = header.authorBooksOff = header.blobOff = sizeof(header);
+    fs::create_directories(library::DIR);
+    std::ofstream out(library::INDEX_PATH, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    out << std::string(header.bookCount * sizeof(library::BookRecord), '\0');
+  };
+  const fs::path before = fs::current_path();
+  fs::current_path(root);
+  for (const auto mode : {FileBrowserModel::Mode::Added, FileBrowserModel::Mode::Authors}) {
+    FileBrowserModel model(mode);
+    writeIndex(0);
+    model.load();
+    EXPECT_TRUE(model.index().isOpen());
+    EXPECT_FALSE(model.cutOffAt().has_value());
+
+    model.releaseIndex();
+    writeIndex(library::FLAG_PARTIAL);
+    model.load();
+    EXPECT_EQ(model.cutOffAt(), 2u);
+    model.releaseIndex();
+  }
+  fs::current_path(before);
 }
 
 }  // namespace

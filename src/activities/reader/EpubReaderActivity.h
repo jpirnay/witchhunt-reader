@@ -860,24 +860,27 @@ class EpubReaderActivity final : public Activity {
   // retrying once before reporting failure. Shared by the post-build and opportunistic
   // recovery paths.
   bool reallocSecondaryEvictingCaches();
+  // The sizes of the book's images (images.bin), once `imageRendering`, its own or its profile's, shows any. Without
+  // them a build reads each header through a ring of up to 32 KB, and on a small heap sets the alt text instead.
+  void loadImageManifestIfShown(uint8_t imageRendering);
   // Walk the image headers the manifest still has queued (walks that were short of memory) from
   // the borrowed secondary framebuffer, the one region of full-ring size a reader session can
   // always get. No-op without a resident buffer, a queue, or while a background build holds the
   // borrow. Returns true when at least one image was resolved.
   bool resolvePendingImageHeadersFromFramebuffer();
-  // Note text for each of currentPageFootnotes, for the footnote list activity (empty strings
-  // where the store has no entry). A pure read: note text is resolved by the section build that
-  // needs it, never by opening the list.
-  // Kind, and with `withPreviews` note text, for each of currentPageFootnotes: for the footnote list, and (kind only)
-  // for the footnote sheet's notes (pageNotes). One rule for both. The preview store decides once it opens for the
-  // chapter, in one pass: a hit gives the preview AND says the link is a note, a miss says it is navigation. Without it
-  // the link's own text decides, by the test the store's scan uses (FootnoteShape::isMarkerText): "12", "*", "[3]" are
-  // notes, "Chapter 2" is not. Takes the render lock itself.
+  // Kind of each of currentPageFootnotes, and where its note text stands: for the footnote list, and (kind only) for
+  // the footnote sheet's notes (pageNotes). One rule for both. The preview store decides once it opens for the chapter,
+  // in one pass: a hit gives the text's place AND says the link is a note, a miss says it is navigation. Without it the
+  // link's own text decides, by the test the store's scan uses (FootnoteShape::isMarkerText): "12", "*", "[3]" are
+  // notes, "Chapter 2" is not. A pure read: note text is resolved by the section build that needs it, never by opening
+  // the list. Both hold Page::MAX_FOOTNOTES_PER_PAGE entries at most. Takes the render lock itself.
   struct PageLinkInfo {
-    std::vector<std::string> previews;  // empty where the store has no text, or not asked for
-    std::vector<uint8_t> isNote;        // 1 = footnote, 0 = navigation
+    std::vector<uint32_t> textAt;  // in the preview store (FootnotePreviews::TextReader); NO_TEXT where it has none
+    std::vector<uint8_t> isNote;   // 1 = footnote, 0 = navigation
   };
-  PageLinkInfo pageLinkInfoForCurrentPage(bool withPreviews = true);
+  PageLinkInfo pageLinkInfoForCurrentPage();
+  // The page's links in a list, to pick one from.
+  void openFootnoteList();
   // Clamp currentSpineIndex into [0, spineCount]. spineCount itself is the finished-book sentinel.
   void clampSpineIndex(int spineCount);
   // Compute oriented + padded margins and the derived viewport for this render.
@@ -1227,6 +1230,8 @@ class EpubReaderActivity final : public Activity {
   // Whether the place shown may be saved: not over one that is on the card and has not been read yet (UnreadPlace).
   // Found at last, loop() goes there.
   bool maySavePlace();
+  // The place on the card is lost, or there never was one.
+  void forgetLastPush();
   // The place a record names, none for a torn one, one of the old form or a chapter the book does not have.
   std::optional<EpubProgressRecord> savedPlaceIn(const uint8_t* data, size_t size) const;
   // What the old readers of text files left (TxtStateMigration), at the open, or from loop() where it could not be read
@@ -1362,13 +1367,24 @@ class EpubReaderActivity final : public Activity {
   void saveOwnSettings(BookReaderSettings& settings) const;
   // The "Next profile" action: picks it and names it on the screen.
   void pickNextProfile();
-  // The profile's name, where the change opens the book again: the message would be dropped with this screen, so the
-  // next one of this book shows it (onEnter). Loop task.
-  struct NoticeAfterReopen {
-    std::string bookPath;
-    std::string text;
+  // What a change that opens the book again (relayoutWithChangedSettings) leaves to the reader that comes up for it, as
+  // this one is on its way out. Loop task.
+  struct AfterReopen {
+    std::string bookPath;          // empty: nothing is left
+    uint32_t activityChanges = 0;  // ActivityManager::activityChangeCount() when the book was asked for
+    std::string notice;            // the picked profile's name, which a message of this screen would lose
+    uint8_t autoTurnSeconds = 0;   // the automatic page turn that ran, 0 for none
+    std::function<void(EpubReaderActivity&)> then;  // what the same press or menu visit asked for, on the first page
+    bool screenGaveWay = false;                     // settleForScreen() turned a screen away: `then` is to open it
   };
-  static NoticeAfterReopen noticeAfterReopen_;
+  static AfterReopen afterReopen_;
+  // onEnter(): the notice and the automatic turn at once, `then` kept until a page is up (loop()).
+  void takeOverFromReopened();
+  std::function<void(EpubReaderActivity&)> onceShown_;
+  // onButtonAction() without what follows a reopening.
+  void carryOutButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead);
+  // An action that leaves the book: carried out in place of opening it again, which its next open makes up for.
+  static bool leavesTheBook(EpubReaderMenuActivity::MenuAction action);
   void openReaderMenu();
   // The reader bars over the page: Confirm, a centre tap and a status-bar tap open them; a key bound to the reader
   // menu still opens the full menu, which the bars reach through More. Drawn by the reader itself, which lays the page
@@ -1424,8 +1440,8 @@ class EpubReaderActivity final : public Activity {
   // and keepBuildPageOnScreen() then kept it. Under RenderLock.
   void oweBuildPageAfterOverlay();
   // A page is owed under the live overlay: a forced refresh asked for one, a Dark Mode change, a footnote sheet that
-  // does not cover the one before, or the bars shrank (a shorter panel, the Layout sheet folded). Cleared by the pass
-  // that draws a page (drawLiveOverlayOverPage). Under RenderLock.
+  // does not cover the one before, the bars shrank (a shorter panel, the Layout sheet folded), or a message is on the
+  // frame (render()). Cleared by the pass that draws a page (drawLiveOverlayOverPage). Under RenderLock.
   bool liveOverlayPageOwed_ = false;
   // The panel's polarity at the last render pass, to tell a Dark Mode change in the next one (render()). Render task.
   bool renderedInverted_ = false;

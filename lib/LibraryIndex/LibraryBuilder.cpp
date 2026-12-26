@@ -180,11 +180,12 @@ void LibraryBuilder::walkStep() {
       continue;
     }
     if (config_.isBook == nullptr || !config_.isBook(name_)) continue;
-    if (!stageBook(level, entry)) return fail("cannot stage a book");
-    if (found_ >= config_.maxBooks) {
+    if (found_ >= config_.maxBooks) {  // asked at the book after the last it holds: as many as that is not partial
       partial_ = true;
       levels_.clear();
+      continue;
     }
+    if (!stageBook(level, entry)) return fail("cannot stage a book");
   }
   if (!levels_.empty()) return;
   if (!stage_.close() || !paths_.close()) return fail("cannot finish the walk");

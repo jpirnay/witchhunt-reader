@@ -220,7 +220,11 @@ void FontSelectionActivity::updatePreviewFontLocked(const int index) {
           static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
 }
 
-void FontSelectionActivity::onSelectionChanged(const int index) { updatePreviewFont(index); }
+void FontSelectionActivity::onSelectionChanged(const int index) {
+  updatePreviewFont(index);
+  // Also where the render moved the selection with a page: the preview it drew is the row's before.
+  requestUpdate();
+}
 
 void FontSelectionActivity::afterUiRender() {
   handlePreviewStrip();

@@ -180,6 +180,16 @@ bool findIndexRow(FsFile& file, const uint32_t indexOffset, const uint16_t count
   return false;
 }
 
+// The text whose record stands at `place` in the store. False where none does.
+bool readTextAt(FsFile& file, const uint32_t place, std::string& outText) {
+  uint16_t len = 0;
+  if (place < BLOB_START || !file.seekSet(place)) return false;
+  serialization::readPod(file, len);
+  if (len == 0 || len > FootnotePreviews::MAX_TEXT_BYTES) return false;
+  outText.resize(len);
+  return file.read(reinterpret_cast<uint8_t*>(&outText[0]), len) == static_cast<int>(len);
+}
+
 // Pass A: SAX scan of one spine document collecting footnote-shaped link targets.
 class LinkScanner {
   SaxParser parser_;
@@ -1517,28 +1527,35 @@ int Lookup::resolveTargetSpine(const char* href, const size_t pathLen) {
 }
 
 bool Lookup::find(const char* href, std::string& outText) {
-  if (entryCount_ == 0 || !href) return false;
+  const uint32_t place = locate(href);
+  return place != NO_TEXT && readTextAt(file_, place, outText);
+}
+
+uint32_t Lookup::locate(const char* href) {
+  if (entryCount_ == 0 || !href) return NO_TEXT;
   const char* hash = strchr(href, '#');
-  if (!hash || hash[1] == '\0') return false;
+  if (!hash || hash[1] == '\0') return NO_TEXT;
   int targetSpine = currentSpineIndex_;
   if (href[0] != '#') {
-    if (!epub_) return false;
+    if (!epub_) return NO_TEXT;
     targetSpine = resolveTargetSpine(href, static_cast<size_t>(hash - href));
-    if (targetSpine < 0) return false;
+    if (targetSpine < 0) return NO_TEXT;
   }
   const uint32_t keyHash = makeKeyHash(targetSpine, hash + 1);
 
   // Searched where it lies, by the same helper the Store uses to ask whether it already holds a
   // note -- one implementation of the format for both sides.
-  uint32_t blobOffset = 0;
-  if (!findIndexRow(file_, indexOffset_, entryCount_, keyHash, blobOffset)) return false;
+  uint32_t blobOffset = NO_TEXT;
+  return findIndexRow(file_, indexOffset_, entryCount_, keyHash, blobOffset) ? blobOffset : NO_TEXT;
+}
 
-  uint16_t len = 0;
-  if (!file_.seekSet(blobOffset)) return false;
-  serialization::readPod(file_, len);
-  if (len == 0 || len > MAX_TEXT_BYTES) return false;
-  outText.resize(len);
-  return file_.read(reinterpret_cast<uint8_t*>(&outText[0]), len) == static_cast<int>(len);
+bool TextReader::read(const uint32_t place, std::string& outText) {
+  if (place == NO_TEXT) return false;
+  if (!opened_) {
+    opened_ = true;
+    if (!Storage.openFileForRead("FNP", path_, file_)) LOG_ERR("FNP", "No note texts: %s does not open", path_.c_str());
+  }
+  return file_ && readTextAt(file_, place, outText);
 }
 
 }  // namespace FootnotePreviews
