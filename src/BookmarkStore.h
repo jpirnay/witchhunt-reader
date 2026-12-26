@@ -39,7 +39,7 @@ class BookmarkStore {
     FileReplace::recover(path.c_str());
     FsFile f;
     if (!Storage.openFileForRead("BKM", path, f)) {
-      if (Storage.lookUp(path.c_str()) != HalStorage::Found::No) {
+      if (!FileReplace::isMissing(path.c_str())) {
         LOG_ERR("BKM", "Cannot open the bookmarks file");
         writable = false;
       }

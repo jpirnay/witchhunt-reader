@@ -52,8 +52,8 @@ Found openFrom(FsFile& from, const char* path, FsFile& out) {
     while (*path == '/') ++path;
     if (*path == '\0') break;
     const size_t n = strcspn(path, "/");
-    char name[256];  // the longest name a card has is 255
-    if (n >= sizeof(name)) return Found::No;
+    char name[256];                                // the longest name a card has is 255
+    if (n >= sizeof(name)) return Found::Unknown;  // not looked for
     memcpy(name, path, n);
     name[n] = '\0';
     FsFile next;

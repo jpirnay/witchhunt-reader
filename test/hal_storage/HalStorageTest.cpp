@@ -798,6 +798,7 @@ TEST_P(HeldFolderTest, ALookupTellsAMissingFileFromACardThatGaveAnError) {
   EXPECT_EQ(Storage.lookUp(bookFolder(3).c_str()), Found::Yes);
   EXPECT_EQ(Storage.lookUp("/.crosspoint/epub_42/overrides.bin"), Found::No);
   EXPECT_EQ(Storage.lookUp("/no-folder/book.txt"), Found::No);
+  EXPECT_EQ(Storage.lookUp(("/" + std::string(300, 'n')).c_str()), Found::Unknown) << "too long to be looked for";
 }
 
 // Whatever may make the folder lets go of what was found: each of these makes it after it was found missing, and what

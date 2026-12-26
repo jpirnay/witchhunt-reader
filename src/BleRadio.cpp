@@ -305,11 +305,9 @@ constexpr char kKeyFileTmp[] = "/.crosspoint/ble-remotes.bin.tmp";
 // write over the other remotes' keys; `len` 0 when there is none.
 bool readKeyFile(uint8_t* data, size_t& len) {
   len = 0;
-  if (!Storage.exists(BleRemoteKeyFile::kPath) && !FileReplace::recover(BleRemoteKeyFile::kPath)) {
-    const std::string aside = std::string(BleRemoteKeyFile::kPath) + FileReplace::kAsideSuffix;
-    const bool none = Storage.lookUp(BleRemoteKeyFile::kPath) == HalStorage::Found::No &&
-                      Storage.lookUp(aside.c_str()) == HalStorage::Found::No;
-    if (none) return true;
+  if (!Storage.exists(BleRemoteKeyFile::kPath) && !FileReplace::recover(BleRemoteKeyFile::kPath) &&
+      FileReplace::isMissing(BleRemoteKeyFile::kPath)) {
+    return true;
   }
   HalFile file;
   if (!Storage.openFileForRead("BLE", BleRemoteKeyFile::kPath, file)) return false;
@@ -347,7 +345,7 @@ bool saveKeys(const char* addr, const BleRemoteKeys::KeyTable& keys) {
   }
   len = BleRemoteKeyFile::put(data, len, addr, keys);
   if (len == BleRemoteKeyFile::kHeaderBytes) {
-    if (!Storage.exists(BleRemoteKeyFile::kPath) || Storage.remove(BleRemoteKeyFile::kPath)) return true;
+    if (FileReplace::removeOwn(BleRemoteKeyFile::kPath)) return true;
     LOG_ERR("BLE", "could not remove %s", BleRemoteKeyFile::kPath);
     return false;
   }
