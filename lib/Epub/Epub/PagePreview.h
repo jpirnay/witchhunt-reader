@@ -39,7 +39,9 @@ struct PagePreview {
   // Set by the build: the offset the page after the preview's starts at; UINT32_MAX, the chapter ends on it.
   uint32_t end = UINT32_MAX;
   // And whether that page starts with a line of the chapter's text, which can be found by its offset: not with a
-  // picture, a rule or a table, nor with a line that is not in the source (a list item's marker, a picture's name).
+  // picture, a rule or a table, nor with words that are not in the source (a list item's marker, a picture's name, a
+  // footnote's text shown in the line). Where a marker or a name starts its paragraph, text after it on the line will
+  // do: that leads to the paragraph's start.
   bool endsAtText = false;
   // Whether any of the chapter's text is on the page: `end` does not tell where the chapter ends on it.
   bool hasText = false;

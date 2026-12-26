@@ -86,17 +86,19 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    turn, one at a time, and none without 21 KB of free heap. While the chapter is still being laid out, the turn waits
    for the page of the offset.
 6. **Turning on** (`turnOnAlone()`). Only where the next page starts with a line of the chapter's text
-   (`PagePreview::endsAtText`): every picture before that text is then on this page or before it. The place of the next
-   page is read on from this one's (`PagePreviewFinder::begin()` with `from`), a page of text and not the chapter from
-   its start. Every such page holds one start of a chapter's page. It ends there (`PagePreview::breakAt`) if that leaves
-   it three quarters full, and the chapter's pages go on (`LayoutPreview::leadsTo`). If not, its text ends an eighth of
-   the page early (`PagePreview::shorter`), which brings the next start that much nearer
-   (`LayoutPreviewPages::endingFrom()`): at most six such pages before the last one, where the pages are alike. While the
-   chapter is still being laid out, that is given up for the page and begun again; where its pages start is not known
-   then, and the page is a full one. The offsets of the pages behind are kept for a turn back (`turnBackAlone()`), 16 of
-   them. A page that holds only a picture has no text, so the next one has its offset, and is known by its place, which
-   comes after the picture (`PagePreview::pastPicture`). Where it does not, the turn goes to the chapter's own page
-   instead (`LayoutPreviewPages::movesOn()`), so that no turn shows the same page again.
+   (`PagePreview::endsAtText`): every picture before that text is then on this page or before it. A line in the middle of
+   a paragraph that starts with a picture's name, or with a footnote's text shown in the line, is not one: the text after
+   those words has their offset, and a page begun at that text would leave them out. The place of the next page is read
+   on from this one's (`PagePreviewFinder::begin()` with `from`), a page of text and not the chapter from its start.
+   Every such page holds one start of a chapter's page. It ends there (`PagePreview::breakAt`) if that leaves it three
+   quarters full, and the chapter's pages go on (`LayoutPreview::leadsTo`). If not, its text ends an eighth of the page
+   early (`PagePreview::shorter`), which brings the next start that much nearer (`LayoutPreviewPages::endingFrom()`): at
+   most six such pages before the last one, where the pages are alike. While the chapter is still being laid out, that is
+   given up for the page and begun again; where its pages start is not known then, and the page is a full one. The
+   offsets of the pages behind are kept for a turn back (`turnBackAlone()`), 16 of them. A page that holds only a
+   picture has no text, so the next one has its offset, and is known by its place, which comes after the picture
+   (`PagePreview::pastPicture`). Where it does not, the turn goes to the chapter's own page instead
+   (`LayoutPreviewPages::movesOn()`), so that no turn shows the same page again.
 7. **Left before that** (`savePlaceInText()`). The book's record then names the text the new layout is built to land on,
    beside the page number of the old one. This holds for any chapter being laid out anew, not only for this one's. For a
    turn on to what is no text it names the text before that (`awaitedText()`), which is not on a later page.

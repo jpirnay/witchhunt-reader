@@ -218,6 +218,10 @@ class ParsedText {
   // The first word's offset of the line most recently handed to processLine. Read by the parser's
   // line callbacks, which only get the TextBlock.
   uint32_t lastLineVisibleOffset_ = 0;
+  // The offset of the word after that one, or, for a paragraph's first line, which an item's marker can start, of the
+  // word after the line. UINT32_MAX where the block has none there. The same as the line's: what is between the two is
+  // not in the source.
+  uint32_t lastLineNextOffset_ = UINT32_MAX;
   // The tokens the line most recently handed to processLine consumed: its token range, plus those of controls-only
   // lines before it that never reached processLine. Counted as the parser added them: a merged token counts as its
   // parts (TokenBoundary::Boundary::merged). A bidi line stores pieces, so wordCount() is not this.
@@ -848,6 +852,7 @@ class ParsedText {
   void setFirstWordReserve(const uint8_t tokens) { firstWordReserve_ = tokens; }
   size_t wordCapacity() const { return words.capacity(); }
   uint32_t lastLineVisibleOffset() const { return lastLineVisibleOffset_; }
+  uint32_t lastLineNextOffset() const { return lastLineNextOffset_; }
   uint32_t lastLineTokenCount() const { return lastLineTokenCount_; }
   const LinePlace& linePlace() const { return linePlace_; }
   std::optional<uint32_t> firstWordVisibleOffset() const {

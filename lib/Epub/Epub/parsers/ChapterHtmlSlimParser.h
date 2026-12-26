@@ -547,6 +547,9 @@ class ChapterHtmlSlimParser final : public Print {
   // The page being laid out: with a line of the chapter's text and no picture in it, or a drop cap.
   bool pageStartsWithText_ = false;
   bool secondPageStartsWithText_ = false;
+  // The offset of the last picture's name set after other content of its paragraph. It starts a block, but a page is
+  // looked for from the start of its paragraph or from the text after the name, never from the name.
+  uint32_t nameInText_ = UINT32_MAX;
   int textBottom() const;
   bool previewEndsBefore(uint32_t offset) const;
   // A start tag while resume_: one of the open elements', or the first of the page's own.
@@ -1836,7 +1839,7 @@ class ChapterHtmlSlimParser final : public Print {
 
   ParsedText::LineProcessResult addLineToPage(std::unique_ptr<TextBlock> line, bool lineEndsWithHyphenatedWord,
                                               bool suppressHyphenationRetry, uint32_t lineVisibleOffset,
-                                              uint32_t lineTokenCount);
+                                              uint32_t lineNextOffset, uint32_t lineTokenCount);
   // Anchors reach the section cache through the spill file, not through this vector: see
   // setAnchorSpillPath. Non-empty only when the spill could not be opened, in which case these
   // are all the anchors there are and the finalizer writes them itself.

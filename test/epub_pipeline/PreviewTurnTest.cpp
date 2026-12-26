@@ -125,7 +125,8 @@ std::string image(const std::string& name) { return "<img src=\"" + name + ".png
 std::string picture(const std::string& name) { return "<p>" + image(name) + "</p>"; }
 std::string row(const std::string& cell) { return "<tr><td>" + cell + "</td></tr>"; }
 // A picture that is not in the book is set as the line that names it: "[Image: x]".
-std::string named(const std::string& alt) { return "<p><img src=\"missing.png\" alt=\"" + alt + "\"/></p>"; }
+std::string missing(const std::string& alt) { return "<img src=\"missing.png\" alt=\"" + alt + "\"/>"; }
+std::string named(const std::string& alt) { return "<p>" + missing(alt) + "</p>"; }
 
 SyntheticFile png(const std::string& name, const int width, const int height) {
   return {name + ".png", "image/png", syntheticPngHeader(width, height)};
@@ -516,6 +517,48 @@ TEST_F(PreviewTurn, OnFromAnOrnamentThatComesTwice) {
   EXPECT_EQ(0, turn(kOn));
 }
 
+// The name starts a line, with the text of its paragraph after it on that line. The text has the name's offset, and a
+// page begun at the text would leave the name out.
+TEST_F(PreviewTurn, OnToAPicturesNameInsideAParagraph) {
+  ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 9) + "<p>aaa " + missing("x") + " bbb</p>"));
+  ASSERT_EQ(words("l", 1, 9) + " aaa | [Image: x] bbb", shape(*chapter_));
+  ASSERT_NO_FATAL_FAILURE(aloneFromTheStart());
+  ASSERT_EQ(words("l", 1, 9) + " aaa", joined(shown_));
+  EXPECT_FALSE(place_.endsAtText);
+  EXPECT_EQ(1, turn(kOn));
+}
+
+// So has the text after a footnote's text that is shown behind its link, where the first page ends inside that.
+TEST_F(PreviewTurn, OnToTheRestOfAFootnotesText) {
+  Section::BuildParams withNotes = params();
+  withNotes.inlineFootnotePreviews = true;
+  ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 8) + "<p>aaa<a href=\"chapter.xhtml#n1\">1</a> " + words("b", 1, 40) +
+                                   "</p><p id=\"n1\">" + words("n", 1, 40) + "</p>",
+                               {}, withNotes));
+  const std::string second = textOf(*chapter_, 1);
+  ASSERT_EQ('n', second[0]) << shape(*chapter_);
+  ASSERT_NE(std::string::npos, second.find(" b1 b2 ")) << shape(*chapter_);
+  ASSERT_NO_FATAL_FAILURE(aloneFromTheStart());
+  EXPECT_FALSE(place_.endsAtText);
+  EXPECT_EQ(1, turn(kOn));
+}
+
+// The next page can be laid out alone where a line starts with text, though two words have one offset there: the two
+// parts Bionic Reading makes of a word, and an item's marker and the text after it.
+TEST_F(PreviewTurn, EndsAtTextWhereTwoWordsHaveOneOffset) {
+  Section::BuildParams bionic = params();
+  bionic.bionicReadingEnabled = true;
+  ASSERT_NO_FATAL_FAILURE(open("<p>" + words("word", 1, 200) + "</p>", {}, bionic));
+  ASSERT_GT(chapter_->pageCount, 1);
+  ASSERT_NO_FATAL_FAILURE(aloneFromTheStart());
+  EXPECT_TRUE(place_.endsAtText);
+
+  ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 10) + "<ul><li>i1 i2 i3</li></ul>"));
+  ASSERT_EQ(words("l", 1, 10) + " | * i1 i2 i3", shape(*chapter_));
+  ASSERT_NO_FATAL_FAILURE(aloneFromTheStart());
+  EXPECT_TRUE(place_.endsAtText);
+}
+
 // --- back: the page with what comes before -----------------------------------------------------
 
 TEST_F(PreviewTurn, BackToThePictureBeforeTheText) {
@@ -831,6 +874,18 @@ TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
        }},
       {"a picture in its text's paragraph",
        [](Unit u) { return "<p>" + image("a" + u) + words("t" + u + "x", 1, 20) + "</p>"; }},
+      {"a picture's name in its text's paragraph",
+       [](Unit u) {
+         return "<p>" + words("t" + u + "x", 1, 20) + " " + missing("n" + u) + " " + words("s" + u + "x", 1, 20) +
+                "</p>";
+       }},
+      {"a picture's name before its paragraph's text",
+       [](Unit u) { return "<p>" + missing("n" + u) + " " + words("s" + u + "x", 1, 20) + "</p>"; }},
+      {"a picture's long name in its text's paragraph",
+       [](Unit u) {
+         return "<p>" + words("t" + u + "x", 1, 20) + " " + missing(words("n" + u + "x", 1, 40)) + " " +
+                words("s" + u + "x", 1, 20) + "</p>";
+       }},
   };
   std::vector<SyntheticFile> files = {png("orn", 100, 60)};
   for (int i = 0; i <= kUnits; ++i) {

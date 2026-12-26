@@ -1718,7 +1718,8 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
       [this](std::unique_ptr<TextBlock> textBlock, const bool lineEndsWithHyphenatedWord,
              const bool suppressHyphenationRetry) {
         return addLineToPage(std::move(textBlock), lineEndsWithHyphenatedWord, suppressHyphenationRetry,
-                             currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineTokenCount());
+                             currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineNextOffset(),
+                             currentTextBlock->lastLineTokenCount());
       },
       false, static_cast<int16_t>(currentPageNextY), splitLineHeight);
   if (pendingBases <= currentTextBlock->size()) rubyGroupStart_ = currentTextBlock->size() - pendingBases;
@@ -3842,7 +3843,9 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         // Fallback to alt text if image processing fails.
         if (!alt.empty()) {
           alt = "[Image: " + alt + "]";
+          const bool inText = self->pictureOnLine_ || (self->currentTextBlock && !self->currentTextBlock->isEmpty());
           self->startNewTextBlock(centeredBlockStyle);
+          if (inText) self->nameInText_ = self->visibleTextOffset_;
           self->italicUntilDepth = std::min(self->italicUntilDepth, self->depth);
           self->depth += 1;
           self->consumeText(userData, alt.c_str(), alt.length(), self->visibleTextOffset_, /*source=*/false);
@@ -6105,11 +6108,9 @@ int ChapterHtmlSlimParser::effectiveLineHeight(const BlockStyle& bs) const {
   return (compression * bs.fontSizeMultiplier).apply(renderer.getLineHeight(effectiveFontId(bs)));
 }
 
-ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_ptr<TextBlock> line,
-                                                                   const bool lineEndsWithHyphenatedWord,
-                                                                   const bool suppressHyphenationRetry,
-                                                                   const uint32_t lineVisibleOffset,
-                                                                   const uint32_t lineTokenCount) {
+ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
+    std::unique_ptr<TextBlock> line, const bool lineEndsWithHyphenatedWord, const bool suppressHyphenationRetry,
+    const uint32_t lineVisibleOffset, const uint32_t lineNextOffset, const uint32_t lineTokenCount) {
   // Spacing (insets, float zones) lives on the ParsedText that produced this line,
   // not on the line itself: a TextBlock only keeps the render slice, because by the
   // time a line is resident the spacing has already been baked into its xpos/y here.
@@ -6210,9 +6211,13 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(std::unique_p
     }
     if (!addPageElement(std::move(pageLine))) return ParsedText::LineProcessResult::Accepted;
   }
-  // No text counted since the line's start: it is an item's marker or a picture's name alone, which the source does not
-  // have, and a page looked for by its text would start after it.
-  if (!currentPageVisibleOffsetSet_) pageStartsWithText_ = images.empty() && visibleTextOffset_ > lineVisibleOffset;
+  // No text counted up to the next word: the line starts with a footnote's text or a picture's name, or is an item's
+  // marker alone. The source does not have that, and a page looked for by the text after it would leave it out. A
+  // block's last word has none after it, and the count stands at the block's end.
+  if (!currentPageVisibleOffsetSet_) {
+    pageStartsWithText_ = images.empty() && lineVisibleOffset != nameInText_ &&
+                          std::min(lineNextOffset, visibleTextOffset_) > lineVisibleOffset;
+  }
   noteElementOnPage(lineVisibleOffset);
   if (!images.empty()) placeLineImages(images, text, xOffset, currentPageNextY + box.textTop);
   const bool paragraphStart = currentTextBlock && currentTextBlock->linePlace().paragraphStart;
@@ -6449,7 +6454,8 @@ void ChapterHtmlSlimParser::makePages() {
       [this](std::unique_ptr<TextBlock> textBlock, const bool lineEndsWithHyphenatedWord,
              const bool suppressHyphenationRetry) {
         return addLineToPage(std::move(textBlock), lineEndsWithHyphenatedWord, suppressHyphenationRetry,
-                             currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineTokenCount());
+                             currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineNextOffset(),
+                             currentTextBlock->lastLineTokenCount());
       },
       /*includeLastLine=*/true, static_cast<int16_t>(currentPageNextY), lineHeightForFloat);
   // The paragraph is laid out: what a long line or a big store grew would otherwise stay in front of what follows.
@@ -7822,7 +7828,7 @@ bool ChapterHtmlSlimParser::layOutCellText(ParsedText& text, const bool includeL
       renderer, fontId, viewportWidth,
       [this, &text](std::unique_ptr<TextBlock> tb, bool lineEndsWithHyphen, bool suppressRetry) {
         return addLineToPage(std::move(tb), lineEndsWithHyphen, suppressRetry, text.lastLineVisibleOffset(),
-                             text.lastLineTokenCount());
+                             text.lastLineNextOffset(), text.lastLineTokenCount());
       },
       includeLastLine);
   return true;
