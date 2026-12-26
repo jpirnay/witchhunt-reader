@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Bookmark.h"
 
@@ -97,6 +98,44 @@ inline bool writeStarAnchor(FsFile& f, const StarAnchor& anchor) {
   const bool xpath =
       anchor.xpath.size() > kMaxXPathBytes ? writePod(f, uint16_t{0}) : writeString(f, anchor.xpath, kMaxXPathBytes);
   return xpath && writePod(f, anchor.offsetFormat) && writePod(f, anchor.offset);
+}
+
+// What bookmarks.bin has behind its last bookmark: blocks that older firmware, which reads as many bookmarks as the
+// count says and closes the file, does not see. A higher FILE_VERSION instead would lose every bookmark there: a
+// version it does not know reads as no bookmarks, and its next save writes over them. It saves without these blocks.
+// One block so far: kPicturePages, u16 count, then per star that says it (StarAnchor::picture) its place in the list,
+// `picture` and `pictures`, a u16 each.
+inline constexpr uint8_t kPicturePages = 1;
+
+inline bool saysPicture(const StarAnchor& anchor) { return anchor.picture != StarAnchor::kPictureNotSaid; }
+
+// A block that is cut off or says something impossible is worth no bookmark: what it says of a star that is there
+// stands, the rest is left.
+inline void readPicturePages(FsFile& f, std::vector<StarAnchor>& anchors) {
+  uint8_t kind = 0;
+  uint16_t count = 0;
+  if (f.available() <= 0 || !readPod(f, kind) || kind != kPicturePages || !readPod(f, count)) return;
+  for (uint16_t i = 0; i < count; i++) {
+    uint16_t star = 0;
+    uint16_t picture = 0;
+    uint16_t pictures = 0;
+    if (!readPod(f, star) || !readPod(f, picture) || !readPod(f, pictures)) return;
+    if (star >= anchors.size()) continue;
+    anchors[star].picture = picture;
+    anchors[star].pictures = pictures;
+  }
+}
+
+// Nothing where no star says it.
+inline bool writePicturePages(FsFile& f, const std::vector<StarAnchor>& anchors) {
+  const auto count = static_cast<uint16_t>(std::count_if(anchors.begin(), anchors.end(), saysPicture));
+  if (count == 0) return true;
+  bool ok = writePod(f, kPicturePages) && writePod(f, count);
+  for (size_t i = 0; ok && i < anchors.size(); i++) {
+    if (!saysPicture(anchors[i])) continue;
+    ok = writePod(f, static_cast<uint16_t>(i)) && writePod(f, anchors[i].picture) && writePod(f, anchors[i].pictures);
+  }
+  return ok;
 }
 
 // Writes `path` by way of a new file, so a write that fails, or a card that fills, leaves the old one standing.

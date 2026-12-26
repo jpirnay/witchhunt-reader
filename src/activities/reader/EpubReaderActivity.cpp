@@ -3933,7 +3933,8 @@ EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const ui
   starsSettledFor_ = {};  // the star's text is known now: it settles without a parse
   // The page stands while it still starts on that text; otherwise the page holding it (EpubNavigationTarget). No page
   // count: the one it was counted in says nothing about the layout it lands in.
-  return NavigationTarget::makeSavedPage(spine, page, /*pageCount=*/0, /*paragraph=*/0, *offset);
+  return NavigationTarget::makeSavedPage(spine, page, /*pageCount=*/0, /*paragraph=*/0, *offset,
+                                         StarAnchoring::pictureOf(anchor));
 }
 
 #if SERIAL_TEST_API
