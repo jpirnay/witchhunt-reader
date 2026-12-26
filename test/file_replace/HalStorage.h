@@ -46,6 +46,7 @@ class HalFile {
   }
   int available() const { return data_ == nullptr ? 0 : static_cast<int>(data_->size() - position_); }
   size_t fileSize() const { return data_ == nullptr ? 0 : data_->size(); }
+  size_t position() const { return position_; }
   bool seekSet(const size_t position) {
     if (data_ == nullptr || position > data_->size()) return false;
     position_ = position;

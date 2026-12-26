@@ -147,17 +147,30 @@ inline bool writePicturePages(FsFile& f, const std::vector<StarAnchor>& anchors)
   return ok;
 }
 
-// Writes `path` by way of a new file, so a write that fails, or a card that fills, leaves the old one standing.
+// A new file for `path`, written beside it: a write that fails, or a card that fills, leaves the old one standing.
 template <typename Write>
-bool replaceFile(const char* module, const std::string& path, Write&& write) {
+bool writeNewFile(const char* module, const std::string& path, Write&& write) {
   const std::string part = path + ".part";
   FsFile f;
   if (!Storage.openFileForWrite(module, part.c_str(), f)) return false;
   const bool written = std::forward<Write>(write)(f);
   const bool closed = f.close();
-  if (written && closed && FileReplace::replaceOwn(part.c_str(), path.c_str())) return true;
+  if (written && closed) return true;
   Storage.remove(part.c_str());
   return false;
+}
+
+// Gives the file writeNewFile() wrote the place of the old one.
+inline bool putNewFile(const std::string& path) {
+  const std::string part = path + ".part";
+  if (FileReplace::replaceOwn(part.c_str(), path.c_str())) return true;
+  Storage.remove(part.c_str());
+  return false;
+}
+
+template <typename Write>
+bool replaceFile(const char* module, const std::string& path, Write&& write) {
+  return writeNewFile(module, path, std::forward<Write>(write)) && putNewFile(path);
 }
 
 }  // namespace bookmark_file
