@@ -1,5 +1,6 @@
 #include "LcpService.h"
 
+#include <HeapFit.h>
 #include <Memory.h>
 #include <StreamingJsonParser.h>
 
@@ -114,7 +115,7 @@ std::string unlockRequest(const std::string& deviceId, const std::string& userKe
   // device_id passed parseEnrollResponse()'s token check and the user key is hex; the license is
   // JSON that parseLicense() read whole, sent as it came.
   std::string request;
-  request.reserve(license.size() + deviceId.size() + userKeyHex.size() + 48);
+  if (!heapReserveFor(request, license.size() + deviceId.size() + userKeyHex.size() + 48)) return {};
   request += "{\"device_id\":\"";
   request += deviceId;
   request += "\",\"user_key\":\"";

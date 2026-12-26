@@ -1,6 +1,7 @@
 // The LCP service's messages: what the reader sends to /enroll and /unlock, and what it takes from
 // their answers.
 #include <LcpService.h>
+#include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -51,6 +52,13 @@ TEST(LcpService, EnrollResponseGivesAPlainDeviceId) {
 TEST(LcpService, UnlockRequestCarriesTheLicenseAsItCame) {
   EXPECT_EQ(lcp::unlockRequest("dev1", "00ff", R"({"id": "lic", "x": [1, 2]})"),
             R"({"device_id":"dev1","user_key":"00ff","license":{"id": "lic", "x": [1, 2]}})");
+}
+
+// The license stands in memory already, and a string that cannot have its block restarts the C3 (-fno-exceptions).
+TEST(LcpService, UnlockRequestIsEmptyWhereTheHeapHasNoRoomForASecondCopy) {
+  const std::string license = "{\"links\":\"" + std::string(6000, 'x') + "\"}";
+  const HostLargestFreeBlock heap(6000);
+  EXPECT_EQ(lcp::unlockRequest("dev1", "00ff", license), "");
 }
 
 TEST(LcpService, UnlockResponse) {
