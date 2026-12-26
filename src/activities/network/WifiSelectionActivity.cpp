@@ -1070,16 +1070,13 @@ void WifiSelectionActivity::loop() {
 
   // Handle connection failed state
   if (state == WifiSelectionState::CONNECTION_FAILED) {
-    if (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
-        mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
-      // If we were auto-connecting or using a saved credential, offer to forget
-      // the network
-      if (autoConnecting || usedSavedPassword) {
-        autoConnecting = false;
-        promptNetworkOptions();
-        return;
-      }
-      // Go back to network list on failure for non-saved credentials
+    const bool confirmPressed = mappedInput.wasPressed(MappedInputManager::Button::Confirm);
+    // Joined with its saved password: the key is labelled Options then, where the password can be forgotten.
+    if (confirmPressed && usedSavedPassword) {
+      promptNetworkOptions();
+      return;
+    }
+    if (confirmPressed || mappedInput.wasPressed(MappedInputManager::Button::Back)) {
       state = WifiSelectionState::NETWORK_LIST;
       requestUpdate();
       return;
@@ -1317,8 +1314,8 @@ void WifiSelectionActivity::renderConnectionFailed() const {
       GUI.drawBodyText(renderer, body, top - 20, tr(STR_CONNECTION_FAILED), {.fontId = UI_12_FONT_ID, .bold = true});
   GUI.drawBodyText(renderer, body, std::max(top + 20, below), connectionError.c_str());
 
-  // Use centralized button hints
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_DONE), "", "");
+  const auto labels =
+      mappedInput.mapLabels(tr(STR_BACK), usedSavedPassword ? tr(STR_OPTIONS_BUTTON) : tr(STR_DONE), "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
