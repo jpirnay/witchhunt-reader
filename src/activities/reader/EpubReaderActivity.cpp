@@ -8830,17 +8830,18 @@ void EpubReaderActivity::publishPageLinkTargets(const Page& page, const int marg
   (void)marginLeft;
   (void)contentTop;
 #else
-  TapTargets::Recorder::Builder targets;
+  static_assert(TapTargets::LinkRecorder::kMaxLinks >= Page::MAX_FOOTNOTES_PER_PAGE,
+                "every link a page lists can be tapped");
   if (currentPageFootnotes.empty()) {
-    TapTargets::readerLinks().record(targets);
+    TapTargets::readerLinks().invalidate();
     return;
   }
+  TapTargets::readerLinks().begin();
   const GfxRenderer::Orientation held = renderer.getHeldOrientation();
   struct Publish {
-    TapTargets::Recorder::Builder* targets;
     int screenW;
     int screenH;
-  } publish{&targets, renderer.getScreenWidth(held), renderer.getScreenHeight(held)};
+  } publish{renderer.getScreenWidth(held), renderer.getScreenHeight(held)};
   // A link's target over [left, right) x [top, bottom) in the reader's frame: grown by the pad, floored, kept on the
   // panel.
   visitPageLinkBoxes(
@@ -8859,10 +8860,10 @@ void EpubReaderActivity::publishPageLinkTargets(const Page& page, const int marg
         if (y < 0) y = 0;
         if (x + w > p.screenW) w = p.screenW - x;
         if (y + h > p.screenH) h = p.screenH - y;
-        if (w > 0 && h > 0) p.targets->add(x, y, w, h, static_cast<int>(link));
+        if (w > 0 && h > 0) TapTargets::readerLinks().add(x, y, w, h, static_cast<int>(link));
       },
       &publish);
-  TapTargets::readerLinks().record(targets);
+  TapTargets::readerLinks().publish();
 #endif  // CP_TOUCH_UI
 }
 
