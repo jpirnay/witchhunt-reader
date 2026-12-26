@@ -857,7 +857,7 @@ bool Epub::clearCacheIfContentChanged() const {
   return true;
 }
 
-bool Epub::indexCachesCurrent() const {
+bool Epub::indexCachesCurrent(const bool skipLoadingCss) const {
   // The caches a first open builds, which load() builds again when one is missing or of another
   // version: the spine and TOC with each spine item's ZIP stat (book.bin, content.opf + TOC/NCX),
   // and the compiled stylesheets (css_rules.cache; css_bg.bin and css_fonts.bin are written with
@@ -865,12 +865,14 @@ bool Epub::indexCachesCurrent() const {
   // framebuffer: the first open of every book after an update that bumped either version.
   // fingerprint.bin and toc.retry are needsFirstOpenIndexing()'s own; the book's embedded fonts
   // are examined apart (BookFonts::read() takes a stale fonts.bin for unexamined).
-  return BookMetadataCache::cacheIsCurrent(cachePath) && CssParser(cachePath).cacheIsCurrent();
+  // Without styles load() neither reads nor makes the stylesheets' cache. It counted all the same, so a book never
+  // opened with styles showed the popup, and lent the framebuffer, at every open.
+  return BookMetadataCache::cacheIsCurrent(cachePath) && (skipLoadingCss || CssParser(cachePath).cacheIsCurrent());
 }
 
-bool Epub::needsFirstOpenIndexing() const {
+bool Epub::needsFirstOpenIndexing(const bool skipLoadingCss) const {
   // A cache missing or stale -> load() rebuilds it.
-  if (!indexCachesCurrent()) return true;
+  if (!indexCachesCurrent(skipLoadingCss)) return true;
   // Book content changed at the same path -> load() wipes the cache and rebuilds.
   uint64_t zipFp = 0, storedFp = 0;
   if (txt_) return !txt_->cacheIsCurrent();
