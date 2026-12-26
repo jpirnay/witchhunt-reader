@@ -73,6 +73,9 @@ class MdHtmlWriter final : public TextHtmlWriter, private MdInline::Out {
   TxtUtf8 utf8_;
   MdLines lines_;
   MdFence fence_;
+  // The line's first piece said all there is to say: a rule, a fence, the marks under a table's header. What such a
+  // line goes on with is no text, and in a table it would be a cell outside a row, where the layout's parser stops.
+  bool restIsMarks_ = false;
 
   static constexpr size_t kNoLine = SIZE_MAX;
   static constexpr size_t kMaxDepth = 8;
