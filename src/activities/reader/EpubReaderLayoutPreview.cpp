@@ -55,6 +55,7 @@ bool EpubReaderActivity::beginPreview(const ReaderLayoutValues& sectionValues) {
     const auto offset = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(section->currentPage));
     bool canBeFound = page && offset;
     if (page) preview->lookedFor = PageStart(*page);
+    const bool atBreak = page && page->startsAtBreak;
     page.reset();  // before the next one is read
     const auto starts = preview->lookedFor.starts;
     preview->startsWithPicture = starts == PagePreviewFinder::Starts::Other;
@@ -62,7 +63,7 @@ bool EpubReaderActivity::beginPreview(const ReaderLayoutValues& sectionValues) {
     if (canBeFound) preview->finder = makeUniqueNoThrow<PagePreviewFinder>();
     if (!preview->finder ||
         !preview->finder->begin(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), *offset, starts,
-                                nullptr, page->startsAtBreak)) {
+                                nullptr, atBreak)) {
       LOG_INF("ERS", "Layout preview: no place for page %d of spine %d; the chapter is laid out at each change",
               section->currentPage + 1, currentSpineIndex);
       preview->finder.reset();
