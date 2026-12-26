@@ -12,7 +12,7 @@ TypographyProfile TypographyProfile::forLanguage(const std::string& tag) {
   const CjkRegion region = language_tag::cjkRegionOf(tag);
   TypographyProfile p;
   p.hyphenator = Hyphenator::forLanguage(tag);
-  p.shapingLanguage = ot::languageTagsFor(tag.c_str());
+  p.shapingLanguage = ot::languageTagsFor(t.c_str());
   p.dottedI = hasPrimary(t, "tr") || hasPrimary(t, "az");
   const bool arabicScript = language_tag::isArabicScript(tag);
   p.shapedScript = language_tag::indicScriptOf(tag) != nullptr || arabicScript || language_tag::isMyanmarScript(tag);
@@ -38,7 +38,7 @@ TypographyProfile TypographyProfile::forLanguage(const std::string& tag) {
     p.breaking = Breaking::KoreanWords;
     p.verticalAllowed = true;
     p.cjkRepertoire = true;
-  } else if (hasPrimary(t, "he") || hasPrimary(t, "iw") || hasPrimary(t, "yi") || arabicScript) {
+  } else if (language_tag::isHebrewScript(tag) || arabicScript) {
     p.direction = Direction::RightToLeft;
     p.hyphenator = nullptr;
   }

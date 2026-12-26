@@ -176,6 +176,7 @@ add_executable(EpubPipelineTest
   TocBoundariesAfterBuildTest.cpp
   TocSharedPageTest.cpp
   SpanAnchorTest.cpp
+  ChapterStartTest.cpp
   ImageExtractionTest.cpp
   ImageManifestTest.cpp
   ImageWrapperWidthTest.cpp

@@ -72,12 +72,15 @@ class ChapterXPathIndexer {
    *                 not, is anchored at its first direct text or, lacking any, at its END tag
    *                 (a Calibre <p><span>text</span></p>), which is no page start.
    * @param scratch Optional. A lent region for the parse, as for findXPathForVisibleOffset.
+   * @param outSearched Optional. When non-null, false when the chapter could not be read to its end (no memory, a card
+   *                 error, broken markup): a false return then says nothing about the XPath
    * @return true if any match was resolved; false means caller should fallback
    */
   static bool findProgressForXPath(const std::shared_ptr<Epub>& epub, int spineIndex, const std::string& xpath,
                                    ProgressPpb& outIntraSpineProgress, bool& outExactMatch,
                                    uint16_t* outListItemIndex = nullptr, uint32_t* outVisibleOffset = nullptr,
-                                   bool* outIsTextPoint = nullptr, BuildArena* scratch = nullptr);
+                                   bool* outIsTextPoint = nullptr, BuildArena* scratch = nullptr,
+                                   bool* outSearched = nullptr);
 
   /**
    * Parse DocFragment index from KOReader-style path segment:
