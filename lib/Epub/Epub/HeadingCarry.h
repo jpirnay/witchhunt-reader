@@ -7,6 +7,7 @@
 class BuildArena;
 class Epub;
 class HalFile;
+class SaxParser;
 
 // A converter can leave a chapter's heading in a spine file of its own and its text in the next: calibre's split cuts a
 // file where the source asked for a page break, so a chapter number ends up alone in `<stem>_split_000` and the text
@@ -19,7 +20,9 @@ class HalFile;
 //   1. it is not the last spine item, and its XHTML is at most kMaxFileBytes;
 //   2. the next file has no TOC entry of its own (it inherits this one's), and either this file's TOC entry starts at
 //      it with no fragment, or the two are calibre split siblings (splitSiblings);
-//   3. its body holds headings only (Shape::Heading), at most kMaxHeadingTextBytes of text, or nothing (Shape::Empty);
+//   3. its body holds headings only (Shape::Heading), at most kMaxHeadingTextBytes of text, or nothing (Shape::Empty),
+//      and the layout's parser reads it to its end: at a markup error ("Chapter 1 & more") a build stops, and joined it
+//      would take the next file's text with it;
 //   4. the next file is not such a file itself: of two heading files in a row only the last is carried.
 // A book laid out vertically joins nothing (Section decides, it knows the request).
 namespace HeadingCarry {
@@ -60,6 +63,9 @@ class Scanner {
   bool bodyStarted() const { return inBody_; }
   // Reports the head's <link> elements to `hook` (nullptr, the default: none). Nothing else of the scan changes.
   void setLinkHook(const LinkHook* hook) { hook_ = hook; }
+  // Gives feed()'s bytes from the body's start tag on to `parser` too (nullptr, the default: none), and rejects the
+  // document where it reports an error. It has been given a <body> of its own to stand in for that tag.
+  void setBodyParser(SaxParser* parser) { bodyParser_ = parser; }
 
  private:
   enum class State : uint8_t { Text, Open, Name, Attrs, AttrName, AttrValue, Comment, Bang, Cdata, Pi };
@@ -71,6 +77,7 @@ class Scanner {
   // The <link> being read for hook_: where its rel and href lie in the hook's buffer, which of the two the attribute
   // being read is (1 rel, 2 href, 0 neither) and whether its value is being kept.
   const LinkHook* hook_ = nullptr;
+  SaxParser* bodyParser_ = nullptr;
   uint16_t linkUsed_ = 0;
   uint16_t valueAt_ = 0;
   uint16_t relAt_ = 0;
@@ -116,8 +123,9 @@ bool splitSiblings(std::string_view first, std::string_view second);
 enum class Verdict : uint8_t { No, Yes, Unknown };
 
 // The rules above for spine item `spine` of `epub`. Unknown when a file it had to read could not be read (no memory
-// for the inflate, a card error): Epub::isCarriedSpine answers No and asks again later; a layout's question
-// (Epub::carriedSpineForLayout) keeps No for the session. `scratch`: as for scanSpine.
+// for the inflate or the parser that checks the markup, a card error): Epub::isCarriedSpine answers No and asks again
+// later; a layout's question (Epub::carriedSpineForLayout) keeps No for the session. `scratch`: as for scanSpine, and
+// for the parser's state (about 4.7 KB) when it has room, else that is from the heap for the call.
 Verdict decide(const Epub& epub, int spine, BuildArena* scratch = nullptr);
 
 // Feeds spine item `spine`'s XHTML into `scanner`: from its banked copy (Section::sectionHtmlCachePath) when that is

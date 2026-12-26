@@ -5902,7 +5902,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   }
 
   // A cache that is less than the book's chapter, because its build ran short of memory:
-  //   - the chapter ends where the heap ran out;
+  //   - the chapter ends where the heap ran out, or where its text could not be read on;
   //   - images are left out that the heap could not size right then (the header walk needs ~33 KB
   //     contiguous; X3 2026-09-25: a rebuild on a fragmented heap left all 27 images of a chapter
   //     out, and the heap-recovery reboot that followed would have had room for every one);
@@ -5919,7 +5919,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   bool cutRebuild = false;
   if (cacheHit && chapterRebuilds_.due(*section, currentSpineIndex)) {
     LOG_INF("ERS", "Section %d: cached %s; rebuilding once", currentSpineIndex,
-            section->isCutForHeap()            ? "cut off where the heap ran out"
+            section->isCutForHeap()            ? "cut off where the heap or a read failed"
             : section->isImageHeaderDegraded() ? "without images the heap could not size"
             : section->isTableRowDegraded()    ? "with a table row demoted to paragraphs"
             : section->isShapingDegraded()     ? "with a run laid out unshaped, or words not split or not bolded"
