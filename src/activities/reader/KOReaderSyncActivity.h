@@ -23,6 +23,7 @@ struct SyncLocalPosition {
   uint32_t visibleOffsetAtPage = 0;
   uint32_t visibleOffsetAtNextPage = UINT32_MAX;
   bool hasVisibleOffset = false;
+  bool savedPlaceUnread = false;
 };
 
 /**
@@ -41,7 +42,8 @@ struct SyncLocalPosition {
  * Intent-specific behavior:
  * - COMPARE: fetch remote progress. Under ASK_EVERY_TIME, show the full comparison
  *   screen and let the user choose Apply or Upload; under SMART, resolve it in favour
- *   of whichever side is further and report the outcome.
+ *   of whichever side is further and report the outcome. With the saved place unread
+ *   the page here is not where the reader left off, and SMART asks too.
  * - PULL_REMOTE: fetch and map remote progress, show success feedback, then
  *   persist an applied remote position for the reopened reader.
  * - PUSH_LOCAL: compute local mapping, warm session with GET, then upload via
@@ -63,6 +65,7 @@ class KOReaderSyncActivity final : public Activity {
         localVisibleOffsetAtPage(local.visibleOffsetAtPage),
         localVisibleOffsetAtNextPage(local.visibleOffsetAtNextPage),
         hasLocalVisibleOffset(local.hasVisibleOffset),
+        savedPlaceUnread(local.savedPlaceUnread),
         syncIntent(syncIntent),
         remoteProgress{},
         remotePosition{},
@@ -107,6 +110,7 @@ class KOReaderSyncActivity final : public Activity {
   uint32_t localVisibleOffsetAtPage;
   uint32_t localVisibleOffsetAtNextPage;
   bool hasLocalVisibleOffset;
+  bool savedPlaceUnread;
   KOReaderSyncIntentState syncIntent = KOReaderSyncIntentState::COMPARE;
   // Known once the Epub was loaded for local mapping; 0 until then. Lets a fetched record's
   // DocFragment be range-checked after the Epub has been released for TLS.
