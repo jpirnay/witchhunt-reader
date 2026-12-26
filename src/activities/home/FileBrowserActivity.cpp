@@ -244,14 +244,15 @@ FileBrowserActivity::CoverGrid FileBrowserActivity::coverGrid() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   CoverGrid g;
   g.content = UITheme::getContentRect(renderer, true, true);
-  const Rect body = UITheme::getBodyRect(renderer, true, true, headerStatus().c_str());
   const CoverGridLayout::Placement placed =
       CoverGridLayout::place({.contentWidth = g.content.width,
-                              .contentBottom = body.y + body.height,
+                              .contentBottom = g.content.y + g.content.height,
                               .topPadding = metrics.topPadding,
                               .headerHeight = metrics.headerHeight,
                               .verticalSpacing = metrics.verticalSpacing,
-                              .tabBarHeight = libraryTabs() ? ListTabBar::HEIGHT : 0});
+                              .tabBarHeight = libraryTabs() ? ListTabBar::HEIGHT : 0,
+                              .subtitleLine = metrics.headerSubtitleLine,
+                              .hasSubtitle = !headerStatus().empty()});
   g.top = placed.top;
   g.cells = placed.cells;
   g.perPage = std::max(1, g.cells.cols * g.cells.rows);
