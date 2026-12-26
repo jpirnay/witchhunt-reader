@@ -645,7 +645,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   // Without the release key the LCP service enrols no reader, so a loan is not offered at all.
   parser.offerLoans = LcpClient::officialBuild();
 
-  // Nothing draws the list from here on: the screen is on "Loading".
+  // Nothing draws the list from here on: the screen is on "Loading" (loadFeed()).
   const auto fail = [this](const char* message) {
     entries.clear();
     showError(message);
@@ -1164,12 +1164,17 @@ void OpdsBookBrowserActivity::performSearch(const std::string& query) {
 void OpdsBookBrowserActivity::checkAndConnectWifi() {
   // Already connected? Verify connection is valid by checking IP
   if (WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0)) {
-    setStatus(BrowserState::LOADING, tr(STR_LOADING));
-    requestUpdate();
-    fetchFeed(currentPath);
+    loadFeed();
     return;
   }
   launchWifiSelection();
+}
+
+void OpdsBookBrowserActivity::loadFeed() {
+  setStatus(BrowserState::LOADING, tr(STR_LOADING));
+  // At once: the fetch holds this task for seconds, and the page before it stood there as if nothing had been pressed.
+  requestUpdate(true);
+  fetchFeed(currentPath);
 }
 
 void OpdsBookBrowserActivity::launchWifiSelection() {
@@ -1182,9 +1187,7 @@ void OpdsBookBrowserActivity::launchWifiSelection() {
 
 void OpdsBookBrowserActivity::onWifiSelectionComplete(const bool connected) {
   if (connected) {
-    setStatus(BrowserState::LOADING, tr(STR_LOADING));
-    requestUpdate(true);
-    fetchFeed(currentPath);
+    loadFeed();
   } else {
     // Leave WiFi up; onExit's session end (wifi_session::end()) tears it down.
     showError(tr(STR_WIFI_CONN_FAILED));
