@@ -79,6 +79,8 @@ Details: `docs/memory-allocation-strategy.md`, `docs/contributing/heap-and-data-
 - Data per spine item, per page or per book goes on the SD card in one compact file, read in ranges.
   Never hold a RAM table sized by spine count: books with 1,700+ spine items exist. Avoid one file open
   per spine item, because a FAT open scans the directory linearly.
+- A list whose length the card, a book or a server decides is passed on entry by entry, or kept on the card and
+  read by window; a cap that stays must tell the reader that more exists.
 - Stacks: the loop task has 16 KB (it also runs sliced background section builds) and the render task
   10 KB. The render task's stack abuts the heap, so an overflow looks like heap corruption. Keep large
   buffers off the stack. A function-local `static` with a constructor takes a guard mutex on first use,
