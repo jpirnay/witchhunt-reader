@@ -74,6 +74,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **"Mark as read" lasts.** Leaving the book put its old position back.
 - **Turning the reader twice in a row keeps your place** (#1316). Turned back while the chapter was still being laid out,
   it landed far ahead and saved that place. Starting or stopping Auto Turn could do the same.
+- **A KOReader sync right after a change of the text size, or after a jump to a bookmark or a search hit,** sends the place
+  you are at, and one that is cancelled or fails no longer moves you (#1328). While the chapter was still being laid out,
+  the page number of the old layout was sent and saved.
 - **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
   (#1311).
 - **Books with long stylesheets** no longer restart the X3 and X4 at their first open (#1324). Where the memory does not
