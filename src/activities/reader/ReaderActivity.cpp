@@ -747,7 +747,8 @@ std::unique_ptr<Epub> ReaderActivity::loadEpub(const std::string& path, BuildAre
   // Skipped only when both are off. A book read with styles needs its sheet compiled. And with the setting on, a book
   // whose own value is Off would show the indexing popup at every open, because needsFirstOpenIndexing() counts a
   // missing rules cache. Not skipped either while the language this load learns could give the book a profile with
-  // styles.
+  // styles. For a book with a metadata sidecar that is so at every open. The first of them after opens that skipped the
+  // styles finds no rules cache, makes it, and drops the book's laid-out chapters, once (Epub::load).
   bool skipCss = false;
   if (SETTINGS.embeddedStyle == 0) {
     const BookReaderSettings book = bookReaderSettings(path);

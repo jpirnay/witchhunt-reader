@@ -170,9 +170,9 @@ The book now uses the new profile and has no settings of its own. You can have u
 
 The **Profile** row is at the top of the reader menu's **Settings** tab and of **Quick Overrides**. It offers **Automatic**, **None** and your profiles. A book starts on **Automatic**, which uses the [default](#defaults) for the book and names it, as in **Automatic (Notes)**. Without a default it uses no profile. **None** always uses no profile.
 
-You can also give a button or gesture the action **Next Profile** (see [Button Actions](controls-and-touch.md#button-actions)). Each press takes the next profile, then **None**, then starts again. A short message names it, unless the book has to be opened again to show the change.
+You can also give a button or gesture the action **Next Profile** (see [Button Actions](controls-and-touch.md#button-actions)). Each press takes the next profile, then **None**, then starts again. A short message names it, unless the book has to be opened again to show the change. The round never comes back to **Automatic**: choose that in the **Profile** row.
 
-When you pick a profile, the book drops its own settings for what the profile sets, and keeps the others. The font counts as one setting: **Font Family** and **Publisher Fonts** go together. Picking **None** or **Automatic** drops nothing.
+When you pick a profile, the book drops its own settings for what the profile sets, and keeps the others. The font counts as one setting: **Font Family** and **Publisher Fonts** go together. Picking **None** or **Automatic** drops nothing. **Next Profile** picks each profile on its way, so after a whole round the book has lost its own value for every setting that any of the profiles sets.
 
 ### Defaults
 

@@ -1,8 +1,8 @@
 # Reader state
 
 Status: open items as of 2026-11-23, from the reader-menu and page-save work (PRs #539, #540, #541), with bookmarks and
-the link stack added after #785 and #787. The page-save items were found by reading the code and have not been seen on
-a device.
+the link stack added after #785 and #787, and the reading profiles after #1314. The page-save items were found by
+reading the code and have not been seen on a device.
 
 ## Mark as read can be overwritten by an older page save
 
@@ -69,6 +69,30 @@ Left over:
 - **The X3 has not run it.** The parse borrows the secondary framebuffer at idle (`ScratchLend` in
   `stepStarredPages()`); device results so far are Murphy and Picco. On the X3, check a large chapter's `STAR` parse
   time and the ghosting of the next page turn after a bookmark is named.
+
+## Reading profiles that cannot be read look like none
+
+`ReadingProfiles::load()` gives an empty list for a `profiles.bin` it could not read: one of a newer firmware, one it
+had no memory for, or a card error (`ReadingProfiles::locked_`). Nothing is lost, as such a file is never written over.
+But Settings then says there are no reading profiles and how to make one, Next Profile says "No reading profiles"
+(`EpubReaderActivity::pickNextProfile()`), the books are shown without their profiles, and an attempt to save one ends
+with "Could not save the profile". A damaged file is another case: what can still be read of it is listed, and the next
+change replaces it.
+
+- Next step: a way to ask the object whether it is locked, and a message of its own in the two places. That is a new
+  text in 32 languages.
+
+## Publisher Fonts that only the language's profile turns on are examined on the heap
+
+`ReaderActivity::onEnter()` decides on the Indexing box and lends the framebuffer before the load, but a book with a
+metadata sidecar has its language, and with it the profile that is the default for the language, only after the load.
+Where that profile alone turns Publisher Fonts on and the book was opened before without them, `BookFonts::prepare()`
+therefore runs after the load without the box, and takes its inflate ring (up to 32 KB) from the heap. When that does
+not fit, the book keeps the reader's font and the next open tries again; after three failed attempts the book counts as
+one without fonts (`kMaxAttempts` in `BookFonts.cpp`). Found by reading the code, not seen on a reader. It matters on
+the X3 and X4 only: the other boards have PSRAM.
+
+- Next step: the X3 run of #1314 measures it. If the ring does not fit there, lend the framebuffer for this call too.
 
 ## Back after a TOC, bookmark or percent jump (CrossPoint #4239): decide
 
