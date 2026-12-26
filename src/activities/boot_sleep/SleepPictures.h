@@ -23,7 +23,7 @@ using BmpCheck = bool (*)(HalFile& file);
 // ByName: the next one by path, from the front again after the last; `last` need not be there any more.
 // Random: any of them, each as likely as the others, but not `last` unless it is the only one.
 //
-// Removes kept rows (BitmapRowCache.h) whose picture is gone on the way, a few at each call.
+// Looks after one of the kept rows (BitmapRowCache.h) it met, and removes them if their picture is gone.
 std::string pick(Order order, const std::string& last, BmpCheck isGoodBmp);
 
 }  // namespace SleepPictures

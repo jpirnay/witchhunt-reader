@@ -196,6 +196,48 @@ TEST_F(SleepPicturesTest, RandomShowsAllAndNoneTwiceInARow) {
   }
 }
 
+// Which pictures are in the folder's front must not matter, nor which of the files are no pictures at all.
+TEST_F(SleepPicturesTest, RandomIsEvenAmongBmpsThatAreNone) {
+  for (int i = 0; i < 24; ++i) put("/sleep/" + std::to_string(i) + ".bmp", i % 6 == 0 ? "BM" : "xx");
+  std::map<std::string, int> shown;
+  constexpr int kNights = 4000;
+  for (int i = 0; i < kNights; ++i) ++shown[any("")];
+  ASSERT_EQ(shown.size(), 4u);
+  for (const auto& [picture, times] : shown) {
+    EXPECT_GT(times, kNights / 4 * 8 / 10) << picture;
+    EXPECT_LT(times, kNights / 4 * 12 / 10) << picture;
+  }
+}
+
+// A folder lists its files as they were made, not by their names.
+TEST_F(SleepPicturesTest, ByNameWhateverOrderTheyWereMadeIn) {
+  for (const char* name : {"d", "c", "b", "a"}) put(std::string("/sleep/") + name + ".bmp");
+  std::string last;
+  std::string shown;
+  for (int i = 0; i < 5; ++i) shown += (last = next(last)).substr(7, 1);
+  EXPECT_EQ(shown, "abcda");
+}
+
+// The card fails somewhere in the folders: one of the pictures met before is shown, or none.
+TEST_F(SleepPicturesTest, ACardErrorOnTheWayStillEndsInAPictureOrNone) {
+  for (int i = 0; i < 60; ++i) put("/sleep/a rather long name for a picture " + std::to_string(i) + ".bmp");
+  bool anyFailed = false;
+  for (uint32_t at = 0; at < 30; ++at) {
+    for (const Order order : {Order::ByName, Order::Random}) {
+      Storage.prepareForSleep();
+      vol_.end();
+      ASSERT_TRUE(vol_.begin(&card_));
+      ASSERT_TRUE(Storage.begin());
+      CardReadFault::arm(at, 1);
+      const std::string picture = SleepPictures::pick(order, "", startsWithBM);
+      anyFailed |= CardReadFault::status().failed > 0;
+      CardReadFault::off();
+      EXPECT_TRUE(picture.empty() || vol_.exists(picture.c_str())) << picture;
+    }
+  }
+  EXPECT_TRUE(anyFailed);
+}
+
 TEST_F(SleepPicturesTest, TheOnlyPictureIsShownAgain) {
   put("/sleep/only.bmp");
   EXPECT_EQ(any("/sleep/only.bmp"), "/sleep/only.bmp");
@@ -236,7 +278,7 @@ TEST_F(SleepPicturesTest, TheRowsOfAPictureThatIsGoneGoToo) {
   EXPECT_FALSE(vol_.exists("/sleep/.gone too.bmp.t1.rows.part"));
 }
 
-TEST_F(SleepPicturesTest, ManyLeftOverRowsGoAFewASleep) {
+TEST_F(SleepPicturesTest, ManyLeftOverRowsGoOneASleep) {
   put("/sleep/here.bmp");
   put("/sleep/.here.bmp.t0.rows");
   for (int i = 0; i < 20; ++i) put("/sleep/.gone" + std::to_string(i) + ".bmp.t0.rows");
@@ -246,9 +288,12 @@ TEST_F(SleepPicturesTest, ManyLeftOverRowsGoAFewASleep) {
     for (int i = 0; i < 20; ++i) count += vol_.exists(("/sleep/.gone" + std::to_string(i) + ".bmp.t0.rows").c_str());
     return count;
   };
-  for (; left() > 0 && nights < 200; ++nights) EXPECT_EQ(next(""), "/sleep/here.bmp");
+  for (; left() > 0 && nights < 2000; ++nights) {
+    const int before = left();
+    EXPECT_EQ(next(""), "/sleep/here.bmp");
+    EXPECT_GE(left(), before - 1);
+  }
   EXPECT_EQ(left(), 0);
-  EXPECT_GE(nights, 5);
   EXPECT_TRUE(vol_.exists("/sleep/.here.bmp.t0.rows"));
 }
 
