@@ -3407,6 +3407,12 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   CssStyle cssStyle;
   if (self->cssParser) {
     cssStyle = self->elementStyle(name, classAttr, idAttr, styleAttr, self->depth);
+    // Its column may be too narrow for the word (measureTable). A mark for every table measured so would have the
+    // reader lay out each such chapter twice.
+    if (self->currentTable && self->currentTable->measuredByTags && cssStyle.hasFontWeight() &&
+        TableColumnReader::isBoldByCssOnly(name, cssStyle.fontWeight)) {
+      self->tableRowDegradedAny_ = true;
+    }
   }
   // A <fieldset> is outlined, as a browser draws it, under whatever the book's CSS says of it: a 1 px line (a groove
   // reads as one on a 1-bit page) and the browser's padding. Browser styling, like a heading's size, so it stays with
@@ -7552,15 +7558,23 @@ void ChapterHtmlSlimParser::measureTable() {
   if (buildArena_ != nullptr) block = buildArena_->reserveBlock();
   const auto claim = [&](const bool styled) {
     const size_t bytes = TableColumnReader::stateBytes(styled) + kPiece;
+    // Styles are resolved while the memory is held: below its floor the resolver skips rules, and the chapter would be
+    // one without its styles. On top the strings of a lookup and the few styles a lent build keeps (elementStyle).
+    const size_t left = styled ? cssParser->resolveHeapFloor() + 2048 : 0;
     if (buildArena_ != nullptr) memory = static_cast<uint8_t*>(buildArena_->alloc(bytes));
-    if (memory == nullptr && heapHasBlockFor(bytes)) {
+    if (memory == nullptr && heapHasBlockFor(bytes) && heapHasFree(bytes + left)) {
       onHeap = makeUniqueNoThrow<uint8_t[]>(bytes);
       memory = onHeap.get();
     }
     if (memory != nullptr) return true;
-    LOG_ERR("EHP", "No %u bytes to measure a table's columns%s", static_cast<unsigned>(bytes),
-            styled ? " by the book's CSS" : ": they are even");
-    tableRowDegradedAny_ = true;
+    if (styled) {
+      LOG_INF("EHP", "No %u bytes to measure a table's columns by the book's CSS: by its tags",
+              static_cast<unsigned>(bytes));
+      currentTable->measuredByTags = true;
+    } else {
+      LOG_ERR("EHP", "No %u bytes to measure a table's columns: they are even", static_cast<unsigned>(bytes));
+      tableRowDegradedAny_ = true;
+    }
     return false;
   };
   // In a build that reads no CSS, or without the room to read attributes, the tags alone tell which words are bold.

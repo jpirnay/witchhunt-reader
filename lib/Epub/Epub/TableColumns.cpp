@@ -96,6 +96,9 @@ bool isOneOf(const char* name, const std::initializer_list<const char*> names) {
 
 bool isHeading(const char* name) { return name[0] == 'h' && name[1] >= '1' && name[1] <= '6' && name[2] == '\0'; }
 bool isBold(const char* name) { return isOneOf(name, {"b", "strong"}) || isHeading(name); }
+// As the layout does: the grid sets a cell's text in the weight of the elements in the cell and around the rows, not in
+// the row's or the cell's own.
+bool weighsText(const char* name) { return !isOneOf(name, {"tr", "td", "th"}); }
 // The tags that end a word without white space.
 bool endsWord(const char* name) {
   return isHeading(name) || isOneOf(name, {"p", "br", "div", "li", "dt", "dd", "pre", "blockquote", "hr"});
@@ -353,14 +356,16 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   digit_ = digit_ || (codepoint >= '0' && codepoint <= '9');
 }
 
+bool TableColumnReader::isBoldByCssOnly(const char* name, const CssFontWeight weight) {
+  return weight == CssFontWeight::Bold && weighsText(name) && !isBold(name);
+}
+
 void TableColumnReader::open(const char* name, const char** atts) {
   bool bold = isBoldNow();
   if (level_ > 0) {
     const std::optional<CssFontWeight> weight =
         styles_ != nullptr ? styles_->weightOf(name, atts, level_) : std::nullopt;
-    // As the layout does: the grid sets a cell's text in the weight of the elements in the cell and around the rows,
-    // not in the row's or the cell's own.
-    if (!isOneOf(name, {"tr", "td", "th"})) {
+    if (weighsText(name)) {
       if (weight.value_or(CssFontWeight::Inherit) != CssFontWeight::Inherit) {
         bold = *weight == CssFontWeight::Bold;
       } else if (!weight && isBold(name)) {

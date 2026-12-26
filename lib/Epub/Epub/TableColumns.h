@@ -101,6 +101,9 @@ class TableColumnReader {
         styles_(styles),
         bold_(bold ? 1 : 0) {}
 
+  // Whether an element holds bold text by a weight the CSS gives it, which the reader does not see without `styles`.
+  static bool isBoldByCssOnly(const char* name, CssFontWeight weight);
+
   // `styled`: with `styles`.
   static size_t stateBytes(const bool styled = false) { return parserBytes(styled) + sizeof(Kept); }
   // `state`: the memory, aligned as any object, and the reader's until it is gone. False when it does not start.

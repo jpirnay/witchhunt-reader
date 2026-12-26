@@ -709,6 +709,66 @@ TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysSoWithoutTheMemoryToReadAttribute
   EXPECT_GT(byTags, 0);
 }
 
+// The book's CSS is asked while the memory is held, and below 24 KB of free heap it skips its rules.
+TEST_F(TableColumnsLayout, LeavesTheStylesheetTheMemoryItNeeds) {
+  params.viewportWidth = 300;
+  css = ".hd { font-weight: bold }";
+  const std::string body = headed({"a class", "", "<td>", "<span class=\"hd\">", "</span>"});
+  const std::vector<Table> styled = layout(body);
+  ASSERT_EQ(1u, styled.size());
+
+  int byCss = 0;
+  int byTags = 0;
+  for (size_t free = 16 * 1024; free <= 48 * 1024; free += 1024) {
+    const HostFreeHeap heap(free);
+    const std::vector<Table> tables = layout(body);
+    ASSERT_EQ(1u, tables.size()) << free;
+    if (tables[0].widths == styled[0].widths) {
+      ++byCss;
+      EXPECT_GT(free, TableColumnReader::stateBytes(true) + 24 * 1024);
+      EXPECT_FALSE(degraded) << free;
+    } else {
+      ++byTags;
+      EXPECT_TRUE(degraded) << free;
+    }
+  }
+  EXPECT_GT(byCss, 0);
+  EXPECT_GT(byTags, 0);
+}
+
+// The mark costs a second layout of the chapter: only a table that the CSS makes a difference to is worth it.
+TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysNothingWhereTheyTellAll) {
+  params.viewportWidth = 300;
+  css =
+      ".hd, b, strong, h4 { font-weight: bold } .cell { font-weight: bold } .thin { font-weight: normal } "
+      ".room { padding: 0 }";
+  struct Kind {
+    BoldBy by;
+    bool told;
+  };
+  for (const Kind& kind : {Kind{{"no bold", "", "<td>", "", ""}, true}, Kind{{"b", "", "<td>", "<b>", "</b>"}, true},
+                           Kind{{"a heading", "", "<td>", "<h4>", "</h4>"}, true},
+                           Kind{{"another property", "", "<td>", "<span class=\"room\">", "</span>"}, true},
+                           Kind{{"a light span", "", "<td>", "<span class=\"thin\">", "</span>"}, true},
+                           // The grid does not draw a cell's own weight.
+                           Kind{{"a cell", "", "<td class=\"cell\">", "", ""}, true},
+                           Kind{{"a class", "", "<td>", "<span class=\"hd\">", "</span>"}, false},
+                           Kind{{"a paragraph", "", "<td>", "<p class=\"hd\">", "</p>"}, false},
+                           Kind{{"a style", "", "<td>", "<i style=\"font-weight: bold\">", "</i>"}, false}}) {
+    SCOPED_TRACE(kind.by.name);
+    const std::string body = headed(kind.by);
+    const std::vector<Table> styled = layout(body);
+    ASSERT_EQ(1u, styled.size());
+    const HostFreeHeap heap(26 * 1024);
+    const std::vector<Table> tables = layout(body);
+    ASSERT_EQ(1u, tables.size());
+    EXPECT_EQ(!kind.told, degraded);
+    if (kind.told) {
+      EXPECT_EQ(styled[0].widths, tables[0].widths);
+    }
+  }
+}
+
 TEST_F(TableColumnsLayout, HasRoomForTheWordsOfATableSetInBold) {
   params.viewportWidth = 300;
   const std::string rows =

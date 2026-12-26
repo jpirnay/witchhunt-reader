@@ -871,6 +871,8 @@ class ChapterHtmlSlimParser final : public Print {
     // widthCols columns, even where that is another count. In the order of a row's cells.
     TableColumnWidths measured{};
     uint8_t measuredCols = 0;
+    // The tags alone told which words are bold: there was no room to ask the book's CSS.
+    bool measuredByTags = false;
     TableColumnWidths widths{};
     uint8_t widthCols = 0;
     void divideWidth(const uint8_t columns) {
@@ -1542,8 +1544,8 @@ class ChapterHtmlSlimParser final : public Print {
   // From a line of a cell to the next: a row is as high as its lines at it, and the page draws them so.
   uint16_t cellLineHeight() const;
   // At a <table>'s start tag: what its columns need, from its rows read ahead. Without the memory for that the columns
-  // are even, or made without the weight the book's CSS gives a word, and the layout counts as one the heap chose
-  // (tableRowDegraded).
+  // are even, and the layout counts as one the heap chose (tableRowDegraded). With too little to ask the book's CSS for
+  // a word's weight it counts as one only when the CSS sets a word of the table in bold (startElement).
   void measureTable();
   // The font-weight the book's CSS gives an element of a table read ahead, `level` below the element opening now.
   std::optional<CssFontWeight> cssWeightBelow(const char* name, const char** atts, int level);

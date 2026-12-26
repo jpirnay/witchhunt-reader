@@ -179,8 +179,8 @@ is the CSS ruleset, the feed chunk and the SAX state (10,844 B on the X3's shape
    after, so users 2 and 4 are never in the arena at once, which would press the word cache's tail
    (`ParsedText::calculateWordWidths`); the line pass makes no shaping call under its workspace;
 5. at a `<table>` tag, the reader that measures its columns ahead of the layout (`measureTable`, about 11 KB: a SAX
-   state and a 512 B window; about 6 KB without the attributes, for a build that reads no CSS or where the 11 KB do
-   not fit), released before the table's first row;
+   state and a 512 B window; about 6 KB without the attributes, for a build that reads no CSS, or where the 11 KB do
+   not fit or would leave the heap less than the style lookup's floor), released before the table's first row;
 6. table row blocks, committed into the page scope or released (§8.4a);
 7. a mid-build draw (Background-C only, between slices): the page's bytes, the font slots and its
    misses, closed before the render lock is released.
