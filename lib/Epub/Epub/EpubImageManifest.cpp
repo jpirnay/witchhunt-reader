@@ -6,6 +6,7 @@
 #include <FileReplace.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <HeapFit.h>
 #include <InflateReader.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -42,8 +43,47 @@ constexpr size_t kWalkHeapSlack = 64;
 // images.bin: the version, the number of records, and those.
 constexpr uint32_t kStoredHeaderBytes = 1 + 2;
 constexpr size_t kRecordBytes = 12;
-// For each of the two files of a merge. The card's own buffer holds one sector for both, and would go back and forth.
-constexpr size_t kMergeBufferBytes = 512;
+
+// The buffers of a merge, one for each of its two files: the card's own holds one sector for both, and would go back
+// and forth. The card takes several sectors in about the time of one, so they are large where there is room for a
+// moment: in the build's arena, else in a heap that has twice as much. 3,000 images, 36 KB, were 72 reads and 72 writes
+// with the small ones, for each merge.
+class MergeBuffers {
+ public:
+  explicit MergeBuffers(BuildArena* const arena) {
+    if (arena != nullptr && arena->valid()) {
+      block_ = arena->reserveBlock();
+      base_ = static_cast<uint8_t*>(arena->alloc(2 * kLargeBytes));
+      if (base_ != nullptr) {
+        arena_ = arena;
+        return;
+      }
+      arena->release(block_);
+    }
+    if (!heapHasBlockFor(4 * kLargeBytes)) size_ = kSmallBytes;
+    heap_ = makeUniqueNoThrow<uint8_t[]>(2 * size_);
+    base_ = heap_.get();  // none: straight to the files
+  }
+  ~MergeBuffers() {
+    if (arena_ != nullptr) arena_->release(block_);
+  }
+  MergeBuffers(const MergeBuffers&) = delete;
+  MergeBuffers& operator=(const MergeBuffers&) = delete;
+
+  uint8_t* reading() const { return base_; }
+  uint8_t* writing() const { return base_ != nullptr ? base_ + size_ : nullptr; }
+  size_t size() const { return size_; }
+
+ private:
+  static constexpr size_t kLargeBytes = 4096;
+  static constexpr size_t kSmallBytes = 512;
+
+  BuildArena* arena_ = nullptr;
+  BuildArena::Block block_;
+  std::unique_ptr<uint8_t[]> heap_;
+  uint8_t* base_ = nullptr;
+  size_t size_ = kLargeBytes;
+};
 
 // Parse image dimensions by detecting format and delegating to the appropriate converter.
 // needMore (JPEG only) reports a header that continues past the buffer, as distinct from one
@@ -93,6 +133,7 @@ bool EpubImageManifest::load(const std::string& cachePath) {
   closeHandles();
   storedCount_ = 0;
   added_.reset();
+  addedRoom_ = 0;
   addedCount_ = 0;
   pendingLive_ = 0;
   cachePath_ = cachePath;
@@ -220,9 +261,13 @@ bool EpubImageManifest::find(const std::string& epubEntryPath, ImageDimensions& 
   return true;
 }
 
-bool EpubImageManifest::insertEntry(const uint64_t key, const ImageDimensions& dims) {
-  if (!added_) added_ = makeUniqueNoThrow<Record[]>(kAddedRecords);
-  if (!added_ || (addedCount_ == kAddedRecords && !mergeAdded())) {
+bool EpubImageManifest::insertEntry(const uint64_t key, const ImageDimensions& dims, BuildArena* const scratch) {
+  for (const uint16_t room : {kAddedRecords, kFewAddedRecords}) {
+    if (added_) break;
+    added_ = makeUniqueNoThrow<Record[]>(room);
+    addedRoom_ = room;
+  }
+  if (!added_ || (addedCount_ == addedRoom_ && !mergeAdded(scratch))) {
     LOG_ERR("IMF", "No room to remember image %u of this book; resolved for this build only",
             static_cast<unsigned>(entryCount() + 1));
     return false;
@@ -239,7 +284,7 @@ bool EpubImageManifest::insertEntry(const uint64_t key, const ImageDimensions& d
   return true;
 }
 
-bool EpubImageManifest::mergeAdded() {
+bool EpubImageManifest::mergeAdded(BuildArena* const scratch) {
   if (addedCount_ == 0) return true;
   if (stored_) stored_.close();
   const std::string path = cachePath_ + kImagesBinFile;
@@ -247,13 +292,14 @@ bool EpubImageManifest::mergeAdded() {
   uint32_t count = 0;
   bool ok = false;
   {
+    const MergeBuffers buffers(scratch);
     FsFile in;
     FsFile out;
     if (storedCount_ > 0 && (!Storage.openFileForRead("IMF", path, in) || !in.seek(kStoredHeaderBytes))) return false;
     if (!Storage.openFileForWrite("IMF", temp, out)) return false;
     std::optional<serialization::BufferedFileReader> reader;
-    if (in) reader.emplace(in, kMergeBufferBytes);
-    serialization::BufferedFileWriter writer(out, kMergeBufferBytes);
+    if (in) reader.emplace(in, buffers.reading(), buffers.size());
+    serialization::BufferedFileWriter writer(out, buffers.writing(), buffers.size());
     // The number of records is known at the end.
     ok = writer.writePod(VERSION) && writer.writePod(static_cast<uint16_t>(0));
     uint16_t left = storedCount_;
@@ -374,7 +420,7 @@ EpubImageManifest::Resolve EpubImageManifest::resolve(const std::string& epubPat
   headerBuf = nullptr;
 
   if (ok && dims.width > 0 && dims.height > 0) {
-    insertEntry(key, dims);
+    insertEntry(key, dims, scratch);
     LOG_DBG("IMF", "Resolved %s -> %dx%d (%u cached)", epubEntryPath.c_str(), dims.width, dims.height,
             static_cast<unsigned>(entryCount()));
     out = dims;
@@ -499,7 +545,7 @@ EpubImageManifest::Walk EpubImageManifest::resolveDeferredNow(const std::string&
   ImageDimensions dims = {0, 0};
   const Walk walk = walkEntry(stat, dims, arena, heapBudget);
   if (walk != Walk::Resolved) return walk;
-  insertEntry(key, dims);
+  insertEntry(key, dims, arena);
   LOG_DBG("IMF", "Resolved %s -> %dx%d by walk (%u cached)", epubEntryPath.c_str(), dims.width, dims.height,
           static_cast<unsigned>(entryCount()));
   out = dims;
@@ -540,7 +586,7 @@ size_t EpubImageManifest::resolvePending(BuildArena* walkArena, const std::strin
     ImageDimensions dims = {0, 0};
     switch (walkEntry(stat, dims, walkArena, heapBudget)) {
       case Walk::Resolved:
-        insertEntry(key, dims);
+        insertEntry(key, dims, walkArena);
         ++resolved;
         break;
       case Walk::NeedsHeap:
@@ -603,7 +649,7 @@ void EpubImageManifest::closeHandles() {
   if (resolveZip_) resolveZip_->close();
 }
 
-void EpubImageManifest::persistIfDirty() {
+void EpubImageManifest::persistIfDirty(BuildArena* const scratch) {
   // The build whose resolves just ran is finished — release the handle they kept open.
   closeHandles();
   recent_.reset();
@@ -614,12 +660,15 @@ void EpubImageManifest::persistIfDirty() {
   // Ensure img/ subdir exists (extracted images land there at render time).
   const std::string imgDir = cachePath_ + "/img";
   Storage.ensureDirectoryExists(imgDir.c_str());
-  (void)mergeAdded();  // what it could not write waits for the next build's end
+  if (!mergeAdded(scratch)) return;  // what it could not write waits for the next build's end
+  added_.reset();
+  addedRoom_ = 0;
 }
 
 void EpubImageManifest::releaseMemory() {
   persistIfDirty();
   added_.reset();
+  addedRoom_ = 0;
   addedCount_ = 0;
   storedCount_ = 0;
   resolveZip_.reset();

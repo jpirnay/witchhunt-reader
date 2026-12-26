@@ -537,7 +537,7 @@ class Epub {
   bool persistImageManifest(BuildArena* walkArena = nullptr) {
     if (!imageManifest) return false;
     const bool resolvedDeferred = imageManifest->resolvePending(walkArena, getPath()) > 0;
-    imageManifest->persistIfDirty();
+    imageManifest->persistIfDirty(walkArena);
     return resolvedDeferred;
   }
   // The spine item a href leads to. `href` is relative to `linkBase`, the folder (a book path ending in '/') of the

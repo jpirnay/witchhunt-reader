@@ -38,6 +38,7 @@
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
+#include "esp_heap_caps.h"
 
 namespace fs = std::filesystem;
 
@@ -299,7 +300,7 @@ std::string jpegWithLateSof(const size_t metadataBytes, const uint16_t width, co
 }
 
 struct ManyImagesFixture : ImageManifestFixture {
-  static constexpr int kImages = 70;  // more than the added records that wait in memory at once, twice over
+  static constexpr int kImages = 270;  // more than the added records that wait in memory at once, twice over
   std::string book;
 
   void SetUp() override {
@@ -486,6 +487,70 @@ TEST_F(ManyImagesFixture, NewImagesComeIntoALongList) {
   }
   EXPECT_FALSE(fs::exists(cacheDir + "/images.bin.tmp"));
   EXPECT_FALSE(fs::exists(cacheDir + "/images.bin.old"));
+}
+
+// Every merge writes the whole list, so what a new image costs grows with it: few merges, in large pieces.
+TEST_F(ImageManifestFixture, NewImagesCostLittleMoreInALongList) {
+  constexpr int kNew = 256;
+  test_zip::StoredZipWriter zip;
+  zip.add("mimetype", "application/epub+zip");
+  const auto entry = [](const int i) { return "OEBPS/images/p" + std::to_string(i) + ".jpg"; };
+  for (int i = 0; i < kNew; ++i) zip.add(entry(i), jpegWithLateSof(100, static_cast<uint16_t>(100 + i), 50));
+  const std::string book = (work / "new.epub").string();
+  zip.write(book);
+
+  size_t bytesWithNone = 0;
+  size_t callsWithNone = 0;
+  for (const int known : {0, 1000, 3000}) {
+    SCOPED_TRACE(known);
+    std::vector<std::string> names;
+    for (int i = 0; i < known; ++i) names.push_back("OEBPS/images/other" + std::to_string(i) + ".jpg");
+    writeSizes(cacheDir + "/images.bin", names);
+    EpubImageManifest manifest;
+    ASSERT_TRUE(manifest.load(cacheDir));
+    ImageDimensions d = {0, 0};
+    const size_t bytesBefore = HalFile::bytesRead;
+    const size_t callsBefore = HalFile::calls;
+    for (int i = 0; i < kNew; ++i) {
+      ASSERT_EQ(manifest.resolve(book, entry(i), d), EpubImageManifest::Resolve::Resolved) << entry(i);
+    }
+    const size_t callsBeforeMerge = HalFile::calls;
+    manifest.persistIfDirty();
+    const size_t mergeCalls = HalFile::calls - callsBeforeMerge;
+    const size_t bytes = HalFile::bytesRead - bytesBefore;
+    const size_t calls = HalFile::calls - callsBefore;
+    if (known == 0) {
+      bytesWithNone = bytes;
+      callsWithNone = calls;
+    }
+    printf("%d known, %d new: %u calls and %u bytes read more than with none, %u calls for the last merge\n", known,
+           kNew, static_cast<unsigned>(calls - callsWithNone), static_cast<unsigned>(bytes - bytesWithNone),
+           static_cast<unsigned>(mergeCalls));
+    EXPECT_EQ(manifest.entryCount(), static_cast<size_t>(known + kNew));
+    EXPECT_LE(bytes - bytesWithNone, 3u * known * 12 + kNew * 120u) << "two merges, and a dozen records for each image";
+    EXPECT_LE(mergeCalls, 40u) << "36 KB in pieces of 4";
+  }
+}
+
+// Without room for that, in memory and for the files: slower, and the list is the same.
+TEST_F(ImageManifestFixture, AShortHeapWritesTheListInSmallPieces) {
+  std::vector<std::string> names;
+  for (int i = 0; i < 1000; ++i) names.push_back("OEBPS/images/other" + std::to_string(i) + ".jpg");
+  writeSizes(cacheDir + "/images.bin", names);
+  const HostLargestFreeBlock block(8 * 1024);
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  ImageDimensions d = {0, 0};
+  ASSERT_EQ(manifest.resolve(kPngBook, kPngEntry, d), EpubImageManifest::Resolve::Resolved);
+  manifest.persistIfDirty();
+  EpubImageManifest reloaded;
+  ASSERT_TRUE(reloaded.load(cacheDir));
+  EXPECT_EQ(reloaded.entryCount(), names.size() + 1);
+  EXPECT_TRUE(reloaded.find(kPngEntry, d));
+  for (int i = 0; i < 1000; ++i) {
+    ASSERT_TRUE(reloaded.find(names[i], d)) << names[i];
+    EXPECT_EQ(d.width, i + 1);
+  }
 }
 
 // A list cut short is not used, and the next save puts a whole one in its place.

@@ -22,9 +22,10 @@ struct ImageDimensions;  // converters/ImageToFramebufferDecoder.h — by refere
 //   - a resolved image is a 12-byte record (64-bit FNV-1a of its normalised entry path, width,
 //     height) in images.bin on the card, sorted by the hash, and is looked up there. All of them
 //     used to be held in one block while the book was open, 12 KB for 1,000 images.
-//   - the images resolved since images.bin was last written wait in memory, kAddedRecords at
-//     most: then, and at each build's end, they are merged into it. Where the heap or the card
-//     refuses that, the image is still answered for this build, it just is not remembered.
+//   - the images resolved since images.bin was last written wait in memory for the time of a
+//     build, kAddedRecords at most: then, and at the build's end, they are merged into it. Where
+//     the heap or the card refuses that, the image is still answered for this build, it just is
+//     not remembered.
 //   - an image whose header lies beyond the probe window (Photoshop-style exports: 10-29 KB of
 //     Exif/IPTC/XMP/ICC before SOF) waits in images.pending on the card -- key + ZIP stat, 22 B
 //     each, unbounded -- for the streaming walk. That queue survives a reboot, which is exactly
@@ -111,7 +112,8 @@ class EpubImageManifest {
   // Merge the entries added since the last persist into images.bin. Cheap no-op without any.
   // Also releases the files kept open (see closeHandles): callers invoke this at
   // each build's end, which is also when the run of resolves is finished.
-  void persistIfDirty();
+  // `scratch`: an idle arena for the merge's buffers.
+  void persistIfDirty(BuildArena* scratch = nullptr);
 
   // Persist, then give back every heap block the manifest holds (the added records, the kept
   // files) and mark it unloaded; Epub::loadImageManifest() takes images.bin up again.
@@ -145,9 +147,13 @@ class EpubImageManifest {
   // images.bin: how many records it holds, sorted by key, and the file while a build looks up in it.
   uint16_t storedCount_ = 0;
   FsFile stored_;
-  // The records it does not hold yet, sorted by key as well. The block is there from the first of them on.
-  static constexpr uint16_t kAddedRecords = 32;
+  // The records it does not hold yet, sorted by key as well: 1.5 KB from a build's first new image to its end, or a
+  // quarter of that where the heap has no such block. Every merge writes all of images.bin, so few of them make many
+  // new images slow in a book that knows thousands.
+  static constexpr uint16_t kAddedRecords = 128;
+  static constexpr uint16_t kFewAddedRecords = 32;
   std::unique_ptr<Record[]> added_;
+  uint16_t addedRoom_ = 0;
   uint16_t addedCount_ = 0;
   // The records found there last, for as long as a build runs: a sign set as a picture comes hundreds of times in a
   // chapter, and each time is asked for.
@@ -165,7 +171,7 @@ class EpubImageManifest {
   std::string pendingPath() const;
   // Records the dimensions under the key; false when they could not be kept (the caller
   // still has the dimensions -- the image is answered, just not remembered).
-  bool insertEntry(uint64_t key, const ImageDimensions& dims);
+  bool insertEntry(uint64_t key, const ImageDimensions& dims, BuildArena* scratch);
   // `cardError`: none was found, and there may be one, which the card did not give.
   std::optional<Record> findRecord(uint64_t key, bool& cardError);
   void keepRecent(const Record& record);
@@ -173,7 +179,7 @@ class EpubImageManifest {
   std::optional<Record> searchStored(uint64_t key, bool& cardError);
   // Writes images.bin anew with the added records in it. They stay in memory where that fails, and images.bin is as it
   // was.
-  bool mergeAdded();
+  bool mergeAdded(BuildArena* scratch);
 
   bool openResolveZip(const std::string& epubPath);
   // Queue the image for the walk (no-op if already queued) and report Deferred.
